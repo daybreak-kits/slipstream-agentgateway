@@ -1,7 +1,7 @@
 # 10 · 数据面上游能力与修复状态复核
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 无
 
 ## Question
