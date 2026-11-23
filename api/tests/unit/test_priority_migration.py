@@ -10,11 +10,8 @@ from __future__ import annotations
 import json
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from l04_repo.base import init_db
 from l04_repo.orm import AppSettingORM, ModelTargetORM, PublicModelORM
 from l04_repo.repository import get_setting
 from l05_service.priority_migration import (
@@ -27,15 +24,13 @@ from l05_service.priority_migration import (
 )
 
 
-def _factory():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        future=True,
+@pytest.fixture()
+def factory(control_plane_engine):
+    # The control-plane DB follows the dialect switch (in-memory SQLite by
+    # default, a private PostgreSQL database when the switch is on).
+    return sessionmaker(
+        bind=control_plane_engine, expire_on_commit=False, autoflush=False, future=True
     )
-    init_db(engine)
-    return sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
 
 
 def _seed(session) -> None:
@@ -79,8 +74,7 @@ def _seed(session) -> None:
     session.commit()
 
 
-def test_plan_flips_only_failover_targets_per_model() -> None:
-    factory = _factory()
+def test_plan_flips_only_failover_targets_per_model(factory) -> None:
     with factory() as session:
         _seed(session)
         plan = plan_priority_migration(session)
@@ -95,8 +89,7 @@ def test_plan_flips_only_failover_targets_per_model() -> None:
         assert mapping == {"mt_f1": (10, 20), "mt_f2": (20, 10), "mt_f3": (30, 0)}
 
 
-def test_plan_is_dry_run_until_applied() -> None:
-    factory = _factory()
+def test_plan_is_dry_run_until_applied(factory) -> None:
     with factory() as session:
         _seed(session)
         plan_priority_migration(session)
@@ -107,8 +100,7 @@ def test_plan_is_dry_run_until_applied() -> None:
         assert get_setting(session, SEMANTICS_KEY) is None
 
 
-def test_apply_flips_priorities_and_records_v2_marker() -> None:
-    factory = _factory()
+def test_apply_flips_priorities_and_records_v2_marker(factory) -> None:
     with factory() as session:
         _seed(session)
         plan = plan_priority_migration(session)
@@ -128,8 +120,7 @@ def test_apply_flips_priorities_and_records_v2_marker() -> None:
         assert marker["semantics"] == SEMANTICS_V2
 
 
-def test_second_run_is_idempotent() -> None:
-    factory = _factory()
+def test_second_run_is_idempotent(factory) -> None:
     with factory() as session:
         _seed(session)
         apply_priority_migration(session, plan_priority_migration(session))
@@ -143,8 +134,7 @@ def test_second_run_is_idempotent() -> None:
         assert priorities["mt_f1"] == 20 and priorities["mt_f3"] == 0
 
 
-def test_explicit_v2_marks_data_without_flipping() -> None:
-    factory = _factory()
+def test_explicit_v2_marks_data_without_flipping(factory) -> None:
     with factory() as session:
         _seed(session)
         plan = plan_priority_migration(session, semantics=SEMANTICS_V2)
@@ -157,8 +147,7 @@ def test_explicit_v2_marks_data_without_flipping() -> None:
         assert session.get(AppSettingORM, SEMANTICS_KEY) is not None
 
 
-def test_unknown_semantics_is_rejected() -> None:
-    factory = _factory()
+def test_unknown_semantics_is_rejected(factory) -> None:
     with factory() as session:
         with pytest.raises(ValueError):
             plan_priority_migration(session, semantics="guess")

@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.crypto import AesGcmBox, SecretBox, sha256_hex
-from l04_repo.base import init_db
 from l04_repo.orm import UserORM
 from l05_service.client_keys import (
     CANONICAL_CHARSET,
@@ -22,10 +20,10 @@ from l05_service.crud import create_upstream
 
 
 @pytest.fixture()
-def session():
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-    init_db(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+def session(control_plane_engine):
+    # The control-plane DB follows the dialect switch (in-memory SQLite by
+    # default, a private PostgreSQL database when the switch is on).
+    factory = sessionmaker(bind=control_plane_engine, expire_on_commit=False, future=True)
     with factory() as db:
         yield db
 

@@ -16,7 +16,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dialect import sqlite_only
+
 API_ROOT = Path(__file__).resolve().parents[2]
+
+#: The subject of this module is a SQLite *file* the CLI migrates in place.
+pytestmark = sqlite_only("迁移脚本跑在 SQLite 库文件上")
 
 # The retired admin_users shape (ADR-019), created only in this test to
 # simulate a pre-unification database; the live schema never creates it.

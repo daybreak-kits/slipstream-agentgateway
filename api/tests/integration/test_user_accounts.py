@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from dialect import sqlite_only
 from l06_api.app import create_app
 
 API_ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +85,7 @@ def _user_rows(payload: object) -> list[dict]:
     return list(payload.get("nodes", []))
 
 
+@sqlite_only("seed 出来的 SQLite 库文件与 sqlite3 原始读取")
 def test_every_seeded_user_has_credentials_and_can_log_in(seeded_db, seeded_client):
     """No "无登录帐户" row: every seeded user has a username, a hash and a login."""
     rows = _query(
@@ -99,6 +101,7 @@ def test_every_seeded_user_has_credentials_and_can_log_in(seeded_db, seeded_clie
         assert response.json()["user"]["username"] == username
 
 
+@sqlite_only("seed 出来的 SQLite 库文件")
 def test_user_api_exposes_no_type_field_and_always_a_username(seeded_client):
     """The user payloads carry a login name and no console/API type column."""
     assert _login(seeded_client, "admin", DEMO_PASSWORD).status_code == 200

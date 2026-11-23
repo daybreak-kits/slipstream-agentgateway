@@ -1,4 +1,11 @@
-"""Shared fixtures: in-memory SQLite, injected sessionmaker, app client, seeded data."""
+"""Shared fixtures: in-memory SQLite, injected sessionmaker, app client, seeded data.
+
+W10 ticket 26: the control-plane database follows the dialect switch in
+``tests/dialect.py``. Unset (the default) it is the in-memory SQLite database
+this file has always built; set ``SLIPSTREAM_TEST_DATABASE_URL`` to a
+PostgreSQL maintenance connection and every test gets its own throw-away
+PostgreSQL database instead.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +18,12 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
+import dialect
 from l01_core.crypto import AesGcmBox, SecretBox
 from l01_core.settings import reset_settings_cache
 from l03_adapters.agentgateway.deployment import reset_deployment_cache
-from l04_repo.base import init_db
 from l04_repo.orm import (
     ModelTargetORM,
     PublicModelORM,
@@ -167,6 +172,21 @@ def _cleanup_repo_local_test_dirs():
     _sweep_repo_local_test_dirs()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _postgres_session_cleanup():
+    """PostgreSQL runs: sweep the databases an interrupted run left behind.
+
+    The switch is off by default, so this fixture does nothing on SQLite.
+    """
+
+    dialect.cleanup_leftover_databases()
+    yield
+    summary = dialect.deferred_fk_summary()
+    if summary["databases"]:
+        dialect.append_deferred_report(f"summary={summary}")
+    dialect.shutdown()
+
+
 class _RepoPathFactory:
     """pytest's tmp dirs use mode=0700, which the Windows file sandbox makes
     unreadable after creation. Keep test temp trees inside the repo with the
@@ -224,6 +244,19 @@ def tmp_path(tmp_path_factory) -> Path:
 
 
 @pytest.fixture()
+def control_plane_engine():
+    """Control-plane engine for the active dialect (see tests/dialect.py).
+
+    Tests that build their own engine (instead of using
+    ``engine_and_sessionmaker``) take this fixture so they follow the
+    PostgreSQL switch too.
+    """
+
+    with dialect.control_plane_engine() as engine:
+        yield engine
+
+
+@pytest.fixture()
 def engine_and_sessionmaker():
     os.environ["SLIPSTREAM_SECRET_KEY"] = "test-secret"
     # Inside the repo, plain makedirs: the host sandbox denies writes inside
@@ -238,22 +271,18 @@ def engine_and_sessionmaker():
     # The adapter deployment namespace caches its own env read (ADR-029 t04);
     # keep it in step with the settings cache so each test sees its env.
     reset_deployment_cache()
-    # Shared in-memory DB across threads: TestClient runs sync endpoints in a
-    # threadpool, so the pool must hand back the ONE :memory: connection.
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        future=True,
-    )
-    init_db(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
-    # The operations timezone stays at the app default (Asia/Shanghai, same as
-    # the reports). Availability tests that assert fixed window instants pin
-    # timezone to UTC per-module via _pin_utc().
-    # Hold the dir lock across the test so concurrent sessions cannot sweep it.
-    with _hold_dir_lock(Path(ag_dir)):
-        yield engine, factory
+    # The control-plane DB follows the dialect switch: in-memory SQLite (one
+    # shared connection across threads, because TestClient runs sync endpoints
+    # in a threadpool) by default, a private PostgreSQL database when
+    # SLIPSTREAM_TEST_DATABASE_URL is set.
+    with dialect.control_plane_engine() as engine:
+        factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
+        # The operations timezone stays at the app default (Asia/Shanghai, same as
+        # the reports). Availability tests that assert fixed window instants pin
+        # timezone to UTC per-module via _pin_utc().
+        # Hold the dir lock across the test so concurrent sessions cannot sweep it.
+        with _hold_dir_lock(Path(ag_dir)):
+            yield engine, factory
     _rmtree_retry(ag_dir)
     reset_settings_cache()
     reset_deployment_cache()

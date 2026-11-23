@@ -13,7 +13,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dialect import sqlite_only
+
 API_ROOT = Path(__file__).resolve().parents[2]
+
+#: The subject of this module is the seeded SQLite *file* (and its raw SQLite
+#: catalogue reads), so it never runs on PostgreSQL.
+pytestmark = sqlite_only("seed 出来的 SQLite 库文件与 sqlite_master/PRAGMA 断言")
 
 #: 厂商删除前 seed（seed=42）实测的账单黄金（单位：micro CNY）。
 GOLDEN_COST_TOTAL = 1_338_531

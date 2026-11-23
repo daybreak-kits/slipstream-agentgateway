@@ -21,7 +21,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dialect import sqlite_only
+
 API_ROOT = Path(__file__).resolve().parents[2]
+
+#: The subject of this module is a seeded SQLite *file* the migration rewrites.
+pytestmark = sqlite_only("迁移脚本跑在 seed 出来的 SQLite 库文件上")
+
 COUNTED_TABLES = (
     "model_targets",
     "public_models",

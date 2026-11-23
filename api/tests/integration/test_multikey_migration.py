@@ -14,11 +14,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dialect import sqlite_only
 from l01_core.crypto import SecretBox
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import UpstreamKeyORM, UpstreamORM
 
 API_ROOT = Path(__file__).resolve().parents[2]
+
+#: The subject of this module is a SQLite *file* the CLI migrates in place.
+pytestmark = sqlite_only("迁移脚本跑在 SQLite 库文件上")
 
 LEGACY_KEY = "sk-legacy-9999"
 

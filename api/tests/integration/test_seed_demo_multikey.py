@@ -20,8 +20,13 @@ from pathlib import Path
 
 import pytest
 
+from dialect import sqlite_only
+
 API_ROOT = Path(__file__).resolve().parents[2]
 ZAI_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
+
+#: The subject of this module is the seeded SQLite *file* (raw sqlite3 reads).
+pytestmark = sqlite_only("seed 出来的 SQLite 库文件与 sqlite3 原始读取")
 
 
 def _env(db_path: Path) -> dict[str, str]:

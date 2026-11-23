@@ -5,8 +5,13 @@ from __future__ import annotations
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
+from dialect import sqlite_only
 from l04_repo.base import init_db
 from l04_repo.orm import UpstreamKeyORM
+
+#: The subject of this module is an old SQLite *file* that init_db has to
+#: upgrade; the file mechanism is the point, so it never runs on PostgreSQL.
+pytestmark = sqlite_only("构造旧 SQLite 库文件并跑 init_db 迁移")
 
 
 def test_init_db_adds_ticket_08_columns_to_existing_table(tmp_path) -> None:

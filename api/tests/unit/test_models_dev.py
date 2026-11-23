@@ -14,12 +14,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from l01_core.timeutil import now_ms
-from l04_repo.base import init_db
 from l04_repo.orm import FxSnapshotORM, UpstreamModelORM, UpstreamORM
 from l05_service import models_dev
 
@@ -29,15 +27,12 @@ USD_RATE_MICRO = 7_200_000  # micro-CNY per 1 USD, deliberately NOT applied
 
 
 @pytest.fixture()
-def session_factory():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        future=True,
+def session_factory(control_plane_engine):
+    # The control-plane DB follows the dialect switch (in-memory SQLite by
+    # default, a private PostgreSQL database when the switch is on).
+    factory = sessionmaker(
+        bind=control_plane_engine, expire_on_commit=False, autoflush=False, future=True
     )
-    init_db(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
     with factory() as session:
         session.add(
             UpstreamORM(

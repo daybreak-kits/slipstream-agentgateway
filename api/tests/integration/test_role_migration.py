@@ -25,6 +25,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from tests.conftest import DEMO_PASSWORD, _app_client, make_admin, new_session_token
 
+from dialect import sqlite_only
 from l04_repo.base import init_db
 from l04_repo.orm import AdminRoleORM, UserORM
 from l05_service import rbac
@@ -418,6 +419,7 @@ def _run_cli(db_path: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+@sqlite_only("迁移 CLI 跑在 SQLite 库文件上")
 def test_cli_dry_run_apply_and_second_run_noop(tmp_path: Path):
     db_path = tmp_path / "roles.db"
     engine, factory = _sqlite_factory(db_path)
