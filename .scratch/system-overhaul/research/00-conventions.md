@@ -24,7 +24,7 @@
 目标标签用于按用户取舍顺序排期（稳定 > 性能 > 整齐 > 便捷 > 美观）：
 
 - 用户目标：`稳定` `性能` `整齐` `便捷` `美观`
-- 附加视角：`安全` `可诊断` `上手`
+- 附加视角：`安全` `可诊断` `上手`。2026-11-24 用户采纳为子目标：安全与可诊断归「稳定」，上手归「便捷」；另有「验证可信度」不占排序位，作为每条结论的硬要求（实测优先于静态分析，真实数据面优先于夹具）。
 
 一条发现可打多个标签，第一个为主。「整齐」= 代码、表结构、界面布局、文档四方面的秩序与一致性。
 
@@ -45,7 +45,7 @@
 ## 4. 隔离与安全红线
 
 - **只读审计**：不修改仓库里任何已有文件；不执行 `git add/commit/switch/branch/stash/reset/checkout`；不运行会改写仓库的命令（`npm install`、格式化、带 `--apply` 的迁移脚本、对默认库跑 `seed_demo.py`）。
-- **不碰用户实例**：3700、3600、8000 端口由 `wslrelay` 转发到用户在 WSL/Docker 里的实例，任何请求都不要打过去；不执行任何 `docker` 命令；不读写 `api/.data_store/`。
+- **不碰用户实例**：3700、3600、8000 端口由 `wslrelay` 转发到用户在 WSL/Docker 里的实例，任何请求都不要打过去；不执行任何 `docker` 命令（仅任务票 26 有用户开的例外，见 §7）；不读写 `api/.data_store/`。
 - **不用真实凭据**：不读取、不使用 `ops/experiments/ag-lab/.env.e15`；不向任何真实上游发请求。
 - **唯一可写范围**：自己的 `research/<NN>-*.md` 与 `evidence/<NN>-*/`。临时脚本、临时库、截图、日志都放证据目录（其中除 `.md` 外均被 git 忽略）。
 - **自己起的进程自己收**：uvicorn、agentgateway、mock 上游在收尾前必须全部结束，并在「证据索引」里注明用过的端口。
@@ -130,3 +130,20 @@ Lead 于 2026-11-23 在 R01 的站点上实测跑通，步骤如下。
 | L9 | 一次带二进制预校验的下发约 1.1 秒（单次测量）。 | 站点 A 实测 | 05 |
 | L10 | 模拟上游返回 501 期间，一条公开模型请求的尝试链显示第 1 层 500 后同请求内切到第 2 层并返回 200，与「默认不做请求内重试」的文档表述可能不一致，需受控复测。 | 站点 A 临时库 | 05 |
 | L11 | 适配层不渲染数据面自己的监听地址（钉住的 schema 里有 `config.adminAddr`、`config.statsAddr`、`config.readinessAddr`）。数据面因此固定占用 15000、15020、15021，其中指标与就绪两个监听默认绑在全网卡地址上；同一主机跑不了第二个数据面；控制面想探测数据面也没有一个自己可控的地址。同一段 schema 里还有 `config.storage`（界面管理的配置写文件还是写数据库覆盖层）、`config.sensitiveHeaders`、`config.modelCatalog`、`config.standardAttributes`，适配层均未渲染，各自意味着什么待核实。 | `ops/experiments/ag-lab/schema-config.json` 的 `RawConfig`；站点 A 数据面启动日志 | 05、07 |
+
+## 7. 任务票 26 的一次性 PostgreSQL（用户 2026-11-24 开的例外，仅限本票）
+
+用户裁定：一次性 PostgreSQL 在 WSL 默认发行版 `Ubuntu`（26.04，用户称 tst）的 Docker 里搭；**Windows 上不安装任何东西**。该 Docker 同时跑着用户的在线服务（`slipstream-app-1`、`slipstream-gateway-1`、`slipstream-db-1` 及另外二十多个容器），规则从严。开工前先读 `evidence/26-postgres/00-docker-before.txt`。
+
+- **入口**：所有 Docker 操作经由 `wsl.exe -d Ubuntu -- bash -lc '<命令>'` 执行。另一个发行版 `ubuntu-pre` 与 `docker-desktop` 不碰。
+- **只允许三个对象**，全部带标签 `slipstream.w10.ticket=26`：内部网络 `slpgv26-net`（`--internal`，不通外网也不通宿主）、数据库容器 `slpgv26-db`、测试容器 `slpgv26-runner`。不构建镜像：测试容器直接从本地 `python:3.12-slim` 起出，依赖用 `pip install --no-cache-dir` 装进容器自己的可写层，删容器即清空，不留构建缓存。
+- **测试容器的两段联网**：装依赖时它挂在默认的 `bridge` 网络上（不发布端口），只跑 `pip install`；装完先 `docker network disconnect bridge slpgv26-runner`，再 `docker network connect slpgv26-net slpgv26-runner`，之后才允许运行仓库里的任何代码。`docker network connect` 与 `disconnect` 的对象只能是本票的两个容器。
+- **容器参数禁区**：不得带 `-p`、`-P`、`--publish`、`--network host`、`--pid=host`、`--privileged`，不得挂载 `/var/run/docker.sock`。
+- **镜像**：只用本地已有的 `postgres:16-alpine` 与 `python:3.12-slim`，构建与运行一律 `--pull=never`。不拉取、不删除、不给任何已有镜像改标签。
+- **禁止命令**：任何 `docker compose`；任何 `prune`；对上述三个名字以外的容器、网络、数据卷、镜像做任何写操作（`stop`、`rm`、`rmi`、`exec`、`cp`、`restart`、`update`、`rename` 等）；读写用户的数据卷。
+- **数据库容器**：不建数据卷，数据放 `--tmpfs /var/lib/postgresql/data:rw,size=1g`；账号、库名、口令沿用编排文件的演示默认值（`slipstream` / `slipstream` / `slipstream_demo_change_me`），与生产同形；`--memory 1g --cpus 1`。测试容器 `--memory 3g --cpus 2`。
+- **仓库只走只读拷贝**：从 `/mnt/c/Users/microsoft/worksapce/webdev/slipstream-agentgateway` 拷到 WSL 家目录下的 `~/slipstream-w10-pgverify-26/`，再把该目录挂进容器。不把 Windows 目录直接挂进容器，免得容器往仓库里写文件。拷贝时**必须排除** `api/.data_store/`、`api/.venv/`、`ops/experiments/`（内含真实凭据 `.env.e15`）、`node_modules/`、`.git/`、`.scratch/`、`api/ag-cfg-*`、`api/relay-cfg-*`、`api/pytest-tmp-*`。
+- **依赖只进测试容器**：版本照抄 `evidence/26-postgres/01-win-venv-packages.txt`，另加 `psycopg[binary]`。不在 WSL 宿主上装包，不在 Windows 上装包。
+- **对照**：同一个测试容器里先按默认方式（内存 SQLite）跑一遍全量，作为平台对照；再带方言开关跑 PostgreSQL。两次都失败的算平台或环境差异，只有 PostgreSQL 失败的才算方言问题。
+- **收尾比对**：收尾后再存一份 `docker ps -a`、`docker images`、`docker network ls`、`docker volume ls` 到 `evidence/26-postgres/00-docker-after.txt`，与开工前逐项比对，除本票三个对象外不得有任何增减或状态变化。比对不一致时立即停手报告，不要自行处置。
+- 任何一步出现规则之外的情况（命令报错涉及别人的对象、磁盘或内存异常、用户容器状态变化），立即停手并向 Lead 报告。
