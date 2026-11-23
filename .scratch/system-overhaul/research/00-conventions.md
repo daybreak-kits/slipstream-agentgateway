@@ -97,10 +97,10 @@ cd "$ROOT/api" && "$PY" scripts/seed_demo.py && "$PY" -m uvicorn l06_api.app:cre
 | Lead 预起，R02 用 | 控制面 + 管理台（无数据面） | API 3892，OTLP 4392 |
 | Lead 预起，R03 用 | 控制面 + 管理台（无数据面，性能测量专用） | API 3893，OTLP 4393 |
 | R04 自起 | 契约实测 | API 3894，OTLP 4394 |
-| R05 自起 | 控制面 + 数据面 + mock 上游 | API 3895，OTLP 4395，数据面 3885，mock 上游 3805 |
+| R05 自起 | 控制面 + 数据面 + mock 上游 | API 3895，OTLP 4395，数据面 3885，数据面管理 3865，指标 3866，就绪 3867，mock 上游 3805 |
 | R06 自起（如需） | 查询计划实测 | API 3896，OTLP 4396 |
 | R07 自起 | 安全探测 | API 3897，OTLP 4397 |
-| R08 自起 | 控制面 + 数据面 + mock 上游 | API 3898，OTLP 4398，数据面 3888，mock 上游 3808 |
+| R08 自起 | 控制面 + 数据面 + mock 上游 | API 3898，OTLP 4398，数据面 3888，数据面管理 3868，指标 3869，就绪 3870，mock 上游 3808 |
 
 ### 5.4 带真实数据面的隔离栈
 
@@ -110,6 +110,7 @@ Lead 于 2026-11-23 在 R01 的站点上实测跑通，步骤如下。
 2. **控制面额外设置**：`SLIPSTREAM_AG_LLM_PORT=<数据面端口>`、`SLIPSTREAM_DATA_PLANE_BASE_URL=http://127.0.0.1:<数据面端口>`、`SLIPSTREAM_AG_BINARY=<二进制路径>`、`SLIPSTREAM_JOBS_ENABLED=1`。入口必须用组合根 `server:create_app`，后台任务与遥测接收都挂在这里；`l06_api.app:create_app` 不带。
 3. **seed 之后、启动之前改上游地址**：`api/.venv/Scripts/python.exe .scratch/system-overhaul/evidence/lead-sites/repoint_seed_upstreams.py <临时库>`。seed 的第一个上游指向真实域名 `open.bigmodel.cn`，不改就会把演示密钥发到真实服务。
 4. **下发并起数据面**：登录后 `POST /admin/config/apply`（请求体 `{"reason":"..."}`）写出配置，然后在配置目录里执行 `agentgateway.exe -f config.yaml`。数据面启动后会在配置文件里追加 `config.session.key`，控制面的漂移比对已对它做归一化（`api/src/l03_adapters/agentgateway/apply.py` 的 `normalized_text`）。
+   **同一主机上起第二个数据面必须改端口**：控制面渲染的配置里没有数据面自己的管理、指标、就绪三个监听地址，数据面于是用默认值（管理界面 `127.0.0.1:15000`、指标 `[::]:15020`、就绪 `[::]:15021`），与 Lead 的站点 A 冲突。做法是在自己的 `config.yaml` 顶层 `config:` 段里写入 `adminAddr`、`statsAddr`、`readinessAddr` 三项（值为 `127.0.0.1:<端口>`，按 5.3 分配），再启动数据面。每次下发都会重写配置文件，所以每次下发后要重新注入这三项。这本身就是一条发现，见线索 L11。
 5. **回流**：数据面把请求日志写进配置目录的 `ag-data.db`，控制面每 60 秒拉取一次；尝试链经遥测端口秒级到达。
 
 ## 6. Lead 实测线索（供核对，不是结论）
@@ -128,3 +129,4 @@ Lead 于 2026-11-23 在 R01 的站点上实测跑通，步骤如下。
 | L8 | seed 写入的 252 条演示用量事件时间跨度从 147 小时前到 12.7 小时后，其中 27 条在「未来」，默认排序下真实新请求被压在后面。这是演示数据质量问题。 | 站点 A 临时库 | 06、09 |
 | L9 | 一次带二进制预校验的下发约 1.1 秒（单次测量）。 | 站点 A 实测 | 05 |
 | L10 | 模拟上游返回 501 期间，一条公开模型请求的尝试链显示第 1 层 500 后同请求内切到第 2 层并返回 200，与「默认不做请求内重试」的文档表述可能不一致，需受控复测。 | 站点 A 临时库 | 05 |
+| L11 | 适配层不渲染数据面自己的监听地址（钉住的 schema 里有 `config.adminAddr`、`config.statsAddr`、`config.readinessAddr`）。数据面因此固定占用 15000、15020、15021，其中指标与就绪两个监听默认绑在全网卡地址上；同一主机跑不了第二个数据面；控制面想探测数据面也没有一个自己可控的地址。同一段 schema 里还有 `config.storage`（界面管理的配置写文件还是写数据库覆盖层）、`config.sensitiveHeaders`、`config.modelCatalog`、`config.standardAttributes`，适配层均未渲染，各自意味着什么待核实。 | `ops/experiments/ag-lab/schema-config.json` 的 `RawConfig`；站点 A 数据面启动日志 | 05、07 |

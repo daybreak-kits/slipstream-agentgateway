@@ -1,7 +1,7 @@
 # 07 · 安全、认证与权限审计
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 无
 
 ## Question

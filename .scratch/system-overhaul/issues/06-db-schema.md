@@ -1,7 +1,7 @@
 # 06 · 数据库表结构与数据层审计
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 无
 
 ## Question

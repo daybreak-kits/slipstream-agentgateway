@@ -1,7 +1,7 @@
 # 08 · 运行时稳定性与故障恢复审计
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 无
 
 ## Question
