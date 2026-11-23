@@ -1,0 +1,130 @@
+# 研究约定（所有研究票共用，研究子智能体开工前必读）
+
+本文件属于 wayfinder 图 [`../map.md`](../map.md)。每张 `Type: research` 票由一个全新上下文的子智能体独立完成，产出一份数据有据的研究报告。工单在 [`../issues/`](../issues/)。
+
+## 1. 一手来源优先
+
+结论必须落到一手证据：
+
+- 源码：`路径:行号`（相对仓库根，行号以当前工作树为准）。
+- 运行中的隔离实例：复现步骤 + 截图/日志路径 + 命令与输出。
+- 官方文档或上游仓库：给出链接。
+
+二手总结只用于定位。拿不准的写「推断」并给出验证办法，不得把推断写成事实。P0/P1 级发现必须有可复现证据或明确的代码路径，不能只凭阅读印象。
+
+## 2. 严重度与目标标签
+
+| 严重度 | 含义 |
+|---|---|
+| P0 | 数据错误或丢失、安全漏洞、核心功能不可用、会造成错误计费或错误下发 |
+| P1 | 明确影响稳定、性能或高频路径，用户大概率会撞上 |
+| P2 | 体验缺口、结构与一致性债务、低频路径的问题 |
+| P3 | 打磨项 |
+
+目标标签用于按用户取舍顺序排期（稳定 > 性能 > 整齐 > 便捷 > 美观）：
+
+- 用户目标：`稳定` `性能` `整齐` `便捷` `美观`
+- 附加视角：`安全` `可诊断` `上手`
+
+一条发现可打多个标签，第一个为主。「整齐」= 代码、表结构、界面布局、文档四方面的秩序与一致性。
+
+## 3. 报告格式
+
+写到 `research/<NN>-<slug>.md`（与工单同名），中文，结构固定：
+
+1. `## 结论`：5 至 10 条，每条一句话加严重度。
+2. `## 发现清单`：表格，列为 ID、严重度、目标标签、现象、证据、根因、建议方向、置信度。
+3. `## 专项测量`：本票要求的数据表与截图索引。
+4. `## 可立即执行的小修`：低风险、不改契约、可单独派工的项。
+5. `## 待用户裁决`：给决策票的输入，每个问题写清选项与你的推荐。
+6. `## 局限与未覆盖`
+7. `## 证据索引`：文件路径、起止端口、运行过的命令。
+
+发现 ID 用票号前缀，如 `R06-003`。术语按 [`docs/GLOSSARY.md`](../../../docs/GLOSSARY.md)，引用决策用「ADR-0xx」。
+
+## 4. 隔离与安全红线
+
+- **只读审计**：不修改仓库里任何已有文件；不执行 `git add/commit/switch/branch/stash/reset/checkout`；不运行会改写仓库的命令（`npm install`、格式化、带 `--apply` 的迁移脚本、对默认库跑 `seed_demo.py`）。
+- **不碰用户实例**：3700、3600、8000 端口由 `wslrelay` 转发到用户在 WSL/Docker 里的实例，任何请求都不要打过去；不执行任何 `docker` 命令；不读写 `api/.data_store/`。
+- **不用真实凭据**：不读取、不使用 `ops/experiments/ag-lab/.env.e15`；不向任何真实上游发请求。
+- **唯一可写范围**：自己的 `research/<NN>-*.md` 与 `evidence/<NN>-*/`。临时脚本、临时库、截图、日志都放证据目录（其中除 `.md` 外均被 git 忽略）。
+- **自己起的进程自己收**：uvicorn、agentgateway、mock 上游在收尾前必须全部结束，并在「证据索引」里注明用过的端口。
+
+## 5. 隔离环境手册
+
+### 5.1 工具位置
+
+| 用途 | 位置 |
+|---|---|
+| Python | `api/.venv/Scripts/python.exe`（uv 创建，无 pip；本图原则上不装新包） |
+| 前端 | `web/`，`node_modules` 已就位，`web/dist` 是 HEAD 的构建产物 |
+| 浏览器自动化 | `playwright-core` + Edge 通道；登录与截图原语见 `ops/checks/lib/session.mjs`（`openSession`、`loginAs`、`visit`、`shot`）与 `ops/checks/lib/cli.mjs` |
+| 数据面二进制 | `ops/experiments/ag-lab/bin-e14/agentgateway.exe`（1.7.0） |
+| mock 上游 | `api/.venv/Scripts/python.exe ops/experiments/ag-lab/mock_upstream.py --port <N>` |
+| 实验台（只读参考） | `ops/experiments/ag-lab/lab.py`，勿改 |
+| 全量后端测试 | `cd api && .venv/Scripts/python.exe -m pytest`（数分钟；全量只由 R08 跑一次，其余票只跑子集） |
+
+### 5.2 起一个隔离控制面（单端口，API 同源托管管理台）
+
+Git Bash 写法，把 `<NN>` 换成自己的票号、端口按 5.3 分配：
+
+```bash
+ROOT="C:/Users/microsoft/worksapce/webdev/slipstream-agentgateway"
+S="$ROOT/.scratch/system-overhaul/evidence/<NN>/site"; mkdir -p "$S/ag-config"
+PY="$ROOT/api/.venv/Scripts/python.exe"
+export PYTHONPATH="$ROOT/api/src" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+export SLIPSTREAM_DATABASE_URL="sqlite:///$S/audit.db"
+export SLIPSTREAM_DATA_PLANE_CONFIG_DIR="$S/ag-config"
+export SLIPSTREAM_AG_DB_PATH="$S/ag-config/ag-data.db"
+export SLIPSTREAM_WEB_DIST_DIR="$ROOT/web/dist"
+export SLIPSTREAM_JOBS_ENABLED=0
+export SLIPSTREAM_ADMIN_USERNAME=admin SLIPSTREAM_ADMIN_PASSWORD=audit-admin-pass
+export SLIPSTREAM_SECRET_KEY=audit-only-secret-key SLIPSTREAM_COOKIE_SECURE=0
+export SLIPSTREAM_AG_BINARY="" SLIPSTREAM_AG_LLM_PORT=0 SLIPSTREAM_AG_TRACE_PORT=<OTLP 端口>
+cd "$ROOT/api" && "$PY" scripts/seed_demo.py && "$PY" -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port <API 端口>
+```
+
+- `seed_demo.py` 只在 `SLIPSTREAM_DATABASE_URL` 指向证据目录里的临时库时才允许运行；它默认 DROP 重建。
+- 演示账号（seed 默认，全部同密码 `admin12345`）：`admin`、`root`（管理员）、`lisi`（分销商）、`wangwu` / `finance` / `loadtest`（客户）。
+- seed 的上游指向 `127.0.0.1:8000` 与 `127.0.0.1:8001`，其中 **8000 被 WSL 转发占用**，不要让任何请求打到 8000。
+- 入口用 `l06_api.app:create_app` 时不带后台任务；要观察后台任务用组合根 `server:create_app` 并设 `SLIPSTREAM_JOBS_ENABLED=1`。
+
+### 5.3 端口分配
+
+| 持有者 | 用途 | 端口 |
+|---|---|---|
+| Lead 预起，R01 用 | 控制面 + 管理台（含真实数据面） | API 3891，OTLP 4391，数据面 3881，mock 上游 3801 / 3802 |
+| Lead 预起，R02 用 | 控制面 + 管理台（无数据面） | API 3892，OTLP 4392 |
+| Lead 预起，R03 用 | 控制面 + 管理台（无数据面，性能测量专用） | API 3893，OTLP 4393 |
+| R04 自起 | 契约实测 | API 3894，OTLP 4394 |
+| R05 自起 | 控制面 + 数据面 + mock 上游 | API 3895，OTLP 4395，数据面 3885，mock 上游 3805 |
+| R06 自起（如需） | 查询计划实测 | API 3896，OTLP 4396 |
+| R07 自起 | 安全探测 | API 3897，OTLP 4397 |
+| R08 自起 | 控制面 + 数据面 + mock 上游 | API 3898，OTLP 4398，数据面 3888，mock 上游 3808 |
+
+### 5.4 带真实数据面的隔离栈
+
+Lead 于 2026-11-23 在 R01 的站点上实测跑通，步骤如下。
+
+1. **起模拟上游**：`api/.venv/Scripts/python.exe .scratch/system-overhaul/evidence/lead-sites/audit_mock_upstream.py --port <N> --key <上游密钥，可重复>`。它兼容 OpenAI 与 Anthropic 两种请求形状，支持流式与 embeddings。模型 `mistral-large` 恒返回 500，`flaky-` 前缀隔次失败，`code-NNN` 前缀返回该状态码，其余成功。数据面对 Anthropic 风格的上游用 `x-api-key` 头送密钥，对 OpenAI 风格用 `Authorization: Bearer`。
+2. **控制面额外设置**：`SLIPSTREAM_AG_LLM_PORT=<数据面端口>`、`SLIPSTREAM_DATA_PLANE_BASE_URL=http://127.0.0.1:<数据面端口>`、`SLIPSTREAM_AG_BINARY=<二进制路径>`、`SLIPSTREAM_JOBS_ENABLED=1`。入口必须用组合根 `server:create_app`，后台任务与遥测接收都挂在这里；`l06_api.app:create_app` 不带。
+3. **seed 之后、启动之前改上游地址**：`api/.venv/Scripts/python.exe .scratch/system-overhaul/evidence/lead-sites/repoint_seed_upstreams.py <临时库>`。seed 的第一个上游指向真实域名 `open.bigmodel.cn`，不改就会把演示密钥发到真实服务。
+4. **下发并起数据面**：登录后 `POST /admin/config/apply`（请求体 `{"reason":"..."}`）写出配置，然后在配置目录里执行 `agentgateway.exe -f config.yaml`。数据面启动后会在配置文件里追加 `config.session.key`，控制面的漂移比对已对它做归一化（`api/src/l03_adapters/agentgateway/apply.py` 的 `normalized_text`）。
+5. **回流**：数据面把请求日志写进配置目录的 `ag-data.db`，控制面每 60 秒拉取一次；尝试链经遥测端口秒级到达。
+
+## 6. Lead 实测线索（供核对，不是结论）
+
+以下是 Lead 搭隔离栈时在真实数据面上看到的现象。相关研究票应独立复现并定级，报告里注明「已复现」或「未能复现」。
+
+| 编号 | 现象 | 证据位置 | 相关票 |
+|---|---|---|---|
+| L1 | 数据面进程在运行并正常服务，`GET /admin/config/status` 仍返回 `listening: false`、`process_version: "unknown"`。适配器的 `status()` 只比对配置文件哈希，从不探测进程或端口（`adapter.py:383` 至 `403`）。 | 站点 A 实测；`api/src/l03_adapters/agentgateway/adapter.py`、`apply.py:187` 至 `216` | 05、08 |
+| L2 | 请求经 Anthropic 风格上游时，用量事件的 `public_model` 记成上游模型名、`provider` 记成协议名 `anthropic`；对应花费条目的 `public_model_id` 为空。原始附件里 `gen_ai_provider_name` 即为 `anthropic`。 | 站点 A 临时库 `.scratch/system-overhaul/evidence/lead-sites/site-a/audit.db`，起始时间见同目录 `controlled_t0.txt` | 05、06 |
+| L3 | 每个请求的尝试链多出一条伪尝试：`upstream_ref` 为 `/response`，`outcome` 为 `unknown`，`error_type` 为 `NoHealthyBackend`。经 Anthropic 风格上游时，真正的尝试其 `upstream_ref` 是路径 `/v1/messages` 而不是上游身份。 | 同上 | 05 |
+| L4 | 数据面未启动时，用量拉取任务每个周期打一条 ERROR 级日志并附完整堆栈，而这是预期的启动前状态。 | `api/src/l07_jobs/runner.py:90`、`api/src/l05_service/usage_pull.py:23` | 08 |
+| L5 | 摄取时出现 SQLAlchemy 告警：Identity map already had an identity for CostDailyORM。 | `api/src/l05_service/usage_ingest.py:667` | 06、08 |
+| L6 | `GET /admin/logs?page_size=3` 返回 422，文案是英文元组 `page_size must be one of (25, 50, 100, 200)`。 | 站点 A 实测 | 04 |
+| L7 | 渲染出的数据面监听是全网卡地址；数据面自带的管理界面监听 `127.0.0.1:15000`。监听地址是否可配、管理界面有无鉴权待核实。 | 站点 A 的 `ag-config/config.yaml` 与数据面启动日志 | 05、07 |
+| L8 | seed 写入的 252 条演示用量事件时间跨度从 147 小时前到 12.7 小时后，其中 27 条在「未来」，默认排序下真实新请求被压在后面。这是演示数据质量问题。 | 站点 A 临时库 | 06、09 |
+| L9 | 一次带二进制预校验的下发约 1.1 秒（单次测量）。 | 站点 A 实测 | 05 |
+| L10 | 模拟上游返回 501 期间，一条公开模型请求的尝试链显示第 1 层 500 后同请求内切到第 2 层并返回 200，与「默认不做请求内重试」的文档表述可能不一致，需受控复测。 | 站点 A 临时库 | 05 |
