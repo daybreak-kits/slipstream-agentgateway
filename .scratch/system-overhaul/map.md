@@ -1,7 +1,8 @@
 # Wayfinder 图 · Slipstream 全系统优化总纲（W10 规划）
 
 - 立图：2026-11-23，分支 `w10/system-review`，tracker 为本地 markdown（约定见 `docs/agents/issue-tracker.md`）。
-- 收图：2026-11-24，27 张票全部销完（研究票 10 张、决策票 17 张，其中票 27 是销票过程中新立的）。终点产物是《全系统优化总纲（W10 规划稿）》，在仓库的 `docs/plans/w10-system-overhaul.md`。下面「还开着的与待用户过目的」一节列的是 Lead 的对齐与理解，以及实施前还要用户点头的几件事。
+- 收图：2026-11-24，27 张票全部销完（研究票 10 张、决策票 16 张、任务票 1 张，其中票 27 是销票过程中新立的）。终点产物是《全系统优化总纲（W10 规划稿）》，在仓库的 `docs/plans/w10-system-overhaul.md`。下面「还开着的与待用户过目的」一节列的是 Lead 的对齐与理解，以及实施前还要用户点头的几件事。
+- 交底：2026-11-25 用户裁定「只规划、不实施，实施由用户另安排 agent，晚点再安排 Lead 检查」。每一波的交底已写好并入库，在 `docs/plans/` 下以 `w10-` 开头：`w10-00-basics.md`（通用约定）与 `w10-w0` 至 `w10-w7`，另有目标表结构规格的入库副本 `w10-w2-target-schema.md`。本图不再领票。
 - 前沿查询：按下方「裁决顺序」从上往下，取第一张 `Status: open` 的票。`Blocked by:` 只记真实依赖（上游那张的答案会改变这张要问的问题），所以同时可领的票可能不止一张；相邻而不互为依赖的票，只是按轻重缓急排的先后。编号小者优先是 tracker 的默认，本图不用。
 - 领票：动手前把票的 `Status:` 改成 `claimed`。销票：在票里 `## Answer` 下写结论、`Status: resolved`，再往本图「Decisions so far」追加一行。
 - 研究报告在 `research/`，证据（截图、日志，git 忽略）在 `evidence/`，图内定下的设计稿在 `design/`（现有 [`design/target-schema.md`](design/target-schema.md)：目标表结构，逐表逐列）。研究子智能体开工前必读 [`research/00-conventions.md`](research/00-conventions.md)。
