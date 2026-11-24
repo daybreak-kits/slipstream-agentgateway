@@ -4,7 +4,7 @@
 - 规格：[`w10-w2-target-schema.md`](w10-w2-target-schema.md)，逐表逐列，照它做。
 - 决策：ADR-031、032、033；ADR-007、011、013、020、030 的修订注记；ADR-040 第 3 条（余额不足即停用）；ADR-039 第 6 条（待补价）；ADR-036（模型试验身份）；ADR-019 的修订注记（数据边界）；ADR-044 第 4 项（客户看不到上游）。术语见 `docs/GLOSSARY.md` 第 5 节。
 - 开工条件（缺了不要开工，在回执里写明）：
-  1. psycopg 已经在依赖清单里；alembic 现在还不在。先确认用户同意，再把 alembic 加进 `api/pyproject.toml` 的运行时依赖（ADR-032），然后把两样装进 `api/.venv`。
+  1. psycopg 已经在依赖清单里；alembic 现在还不在。用户已在 2026-11-25 同意。把 alembic 加进 `api/pyproject.toml` 的运行时依赖（ADR-032），然后把两样装进 `api/.venv`。
   2. 用户给了 PostgreSQL 测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）。基线（2.0）只要求 SQLite 全绿，可以先行；第一轮的丁没有它做不了。
 - 顺序：先做 **2.0 基线**，一个工位，不拆。基线提交之后进第一轮，三个工位并行（甲、乙、丁）。第一轮提交之后进第二轮（丙）。
 
