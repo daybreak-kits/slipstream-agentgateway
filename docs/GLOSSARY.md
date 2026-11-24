@@ -128,10 +128,10 @@
 |---|---|---|---|
 | 角色 Role | `admin_roles` + `users.role` | 权限集合的命名行；内置三角色 + 管理员自建角色 | 不是“用户类型”：角色只表达控制台权限；W7 起没有「无登录」用户，不要再用角色倒推账号形态 |
 | 管理用户 Admin | 内置角色 `admin` | 拥有全部 39 个权限，可维护角色、管理员与所有配置 | 不是“管理员账号”这个具体人；具体人见 `users` |
-| 分销商 Reseller | 内置角色 `reseller` | 客户权限 + `users:read/create/update` + `billing:subtree`；可在可见子树内**代客户签发**连接密钥（W7 B 方案） | 旧显示名“代理用户”、旧 key `agent` 均已废弃；是控制台角色，不是法律代理人 |
-| 客户 Customer | 内置角色 `customer` | 只读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use`；**只能给自己签发/维护连接密钥**（`apikeys:read/write`，W7 B 方案，界面上不出现用户选择） | 旧显示名“普通用户”、旧 key `user` 均已废弃；客户是 `users` 表里 role=customer 的一行，同表同登录规则（ADR-019） |
+| 分销商 Reseller | 内置角色 `reseller` | 客户权限 + `users:read/create/update` + `billing:subtree`；看自己与下级；可在可见子树内**代客户签发**连接密钥（W7 B 方案）；**只能创建和维护客户**，不能揭示下级已有密钥的明文（十期裁决，待实施） | 旧显示名“代理用户”、旧 key `agent` 均已废弃；是控制台角色，不是法律代理人 |
+| 客户 Customer | 内置角色 `customer` | 只看自己的：用量、日志、花费、账本、报表只含本人；模型页只列出已启用的公开模型与售价；可用模型试验；**只能给自己签发/维护连接密钥**（`apikeys:read/write`，W7 B 方案，界面上不出现用户选择）（十期裁决，待实施） | 旧显示名“普通用户”、旧 key `user` 均已废弃，裁决保持叫「客户」；客户是 `users` 表里 role=customer 的一行，同表同登录规则（ADR-019） |
 | 用户 User | `users` | 唯一用户表（ADR-019）：每个用户都有 `username`（唯一、不可改）与非空 `password_hash`，即全员可登录；持有 `api_keys` 与额度，支持 `parent_id` 树与分销层级；创建时可按 ADR-019 自动生成用户名/12 位一次性密码，也可显式提供，落库后凭证必须存在 | 控制台角色是这一行上的 `role` 字段；不要再造“控制台账号/API 用户”两套实体或“无登录帐户”的行 |
-| 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 39 个键 | 不是角色名；后端只校验权限键 |
+| 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 39 个键；十期裁决退役 `admins:read` 与 `admins:write` 两个从未被使用的键，之后是 37 个（待实施） | 不是角色名；后端只校验权限键 |
 | 权限矩阵 PermissionMatrix | `GET /admin/permissions` | 按 7 组返回的权限键清单，前端据此渲染勾选矩阵 | 不是静态文档；注册表是唯一来源 |
 | 自定义角色 CustomRole | `admin_roles`（builtin=false） | 管理员自建的角色，权限必须是已注册键；有成员时不可删 | 不是“临时授权”；它就是一等角色 |
 
