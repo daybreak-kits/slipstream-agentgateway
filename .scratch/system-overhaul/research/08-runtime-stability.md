@@ -2,10 +2,10 @@
 
 ## 结论
 
-1. **P0** 数据面进程死活与控制面三个可观测端点完全解耦：杀死数据面前后 `/admin/config/status`、`/admin/health`、`/admin/system-status` 的输出逐字相同，日报状态检查还报 `config_hash: ok`（L1，已复现）。
+1. **P0** 基座网关进程死活与用户平台三个可观测端点完全解耦：杀死基座网关前后 `/admin/config/status`、`/admin/health`、`/admin/system-status` 的输出逐字相同，日报状态检查还报 `config_hash: ok`（L1，已复现）。
 2. **P0** 下发失败（含回滚失败）后 FAILED 版本行被请求异常的 session 回滚吞掉，运维在配置版本页看不到任何失败留档，与 GLOSSARY「配置版本 = 每次下发的留档，含失败详情」冲突。
 3. **P1** 回滚路径从不调用 `materialize_credentials()`，密钥文件被清理后回滚到旧版本必然校验失败；错误提示正确但版本留档缺失。
-4. **P1** 数据面未启动时用量拉取任务每 60s 打一条 ERROR + 完整堆栈（预期状态被当异常）；任务无退避、无运行历史、无用户可见提示（L4，已复现）。
+4. **P1** 基座网关未启动时用量拉取任务每 60s 打一条 ERROR + 完整堆栈（预期状态被当异常）；任务无退避、无运行历史、无用户可见提示（L4，已复现）。
 5. **P1** `async def` 的 `/admin/playground/stream` 仍在事件循环里做同步 DB 读（routers_ops.py:522/533）；实测 SQLite 锁等待期间并发 `/admin/health` 从 ~2ms 劣化到 4.2s（最近一次提交只修了 SSE 网络部分）。
 6. **P1** 多 worker 启动第二个进程时遥测端口绑定失败只打一条 WARNING 就静默降级，尝试链丢数据；启动脚本/文档没有单 worker 约束（L11，已复现）。
 7. **P2** seed 把 25 条未来用量事件写进今天（最多 +11.8h），占据日志默认排序顶部；根因是 `seed_demo.py:450` 用 UTC 当天 08:00–23:59 生成事件（L8，已复现，数量与 Lead 的 27 条差异来自运行时刻不同）。
@@ -17,10 +17,10 @@
 
 | ID | 严重度 | 目标标签 | 现象 | 证据 | 根因 | 建议方向 | 置信度 |
 |---|---|---|---|---|---|---|---|
-| R08-001 | P0 | 稳定 / 可诊断 | 数据面进程在跑与已死，`/admin/config/status`、`/admin/health`、`/admin/system-status` 输出无法区分；日报检查报 ok | 杀进程前后 status 均为 `listening:false`/`process_version:unknown`/`detail:"config file matches last applied hash"`；手工 run_status_check 在进程死后返回 `config_hash: ok`（`site/control-plane.log`，实测 19:53–19:54） | `ConfigApplier.status()` 只读磁盘文件 + 内存 marker，从不探测进程/端口；`adapter.status()` 无健康/版本信息（apply.py:187-216、adapter.py:383-403）；日报检查的 `actual` 就是文件 hash（status_notice.py:76-113） | 适配层增加 `ready()` 探测（readiness 地址或数据面端口），status() 合并进程态；日报检查分别比「活跃 revision hash vs 运行 hash」与「进程存活」，未知不报 ok | 高（实测） |
+| R08-001 | P0 | 稳定 / 可诊断 | 基座网关进程在跑与已死，`/admin/config/status`、`/admin/health`、`/admin/system-status` 输出无法区分；日报检查报 ok | 杀进程前后 status 均为 `listening:false`/`process_version:unknown`/`detail:"config file matches last applied hash"`；手工 run_status_check 在进程死后返回 `config_hash: ok`（`site/control-plane.log`，实测 19:53–19:54） | `ConfigApplier.status()` 只读磁盘文件 + 内存 marker，从不探测进程/端口；`adapter.status()` 无健康/版本信息（apply.py:187-216、adapter.py:383-403）；日报检查的 `actual` 就是文件 hash（status_notice.py:76-113） | 适配层增加 `ready()` 探测（readiness 地址或基座网关端口），status() 合并进程态；日报检查分别比「活跃 revision hash vs 运行 hash」与「进程存活」，未知不报 ok | 高（实测） |
 | R08-002 | P0 | 稳定 / 可诊断 | 下发/回滚失败时 FAILED 版本行没有落库，配置版本页看不到失败留档 | 密钥文件缺失触发回滚失败后 `config_revisions` 无新增行（仍 7 行）；`Rollout._archive` 会写 FAILED 行，但 `routers_config.rollback` raise APPLY_FAILED，`session_of`（deps.py:81-85）的 `with` 不 commit，异常退出回滚 | session 生命周期在异常路径丢失审计写入；`on_failure="keep-booked"` 只用于自动下发路径，手工 apply/rollback 默认 `raise` | 失败留档用独立 session 或在异常处理器内 commit；给失败下发也写审计日志 | 高（实测 + 代码路径） |
 | R08-003 | P1 | 稳定 | 回滚到密钥文件已被清理的旧版本必然失败（校验拒绝、旧配置继续服务），且无失败留档 | 删除 keys/ 中一个 `.key` 后 rollback 返回 502 APPLY_FAILED，错误列出缺失文件；版本表无 FAILED 行（site/rollback.json） | `Rollout.rollback`（rollout.py:152-175）只调 `adapter.rollback/apply`，不调 `materialize_credentials()`，而 apply 路径在 rollout.py:96 有该调用 | 回滚前按目标 artifact 的 key_files 重建凭据；或在归档里存凭据快照 | 高（实测） |
-| R08-004 | P1 | 稳定 / 可诊断 | 数据面未启动时 usage_pull 每 60s 一条 ERROR + 完整堆栈，预期状态被当异常，任务无历史 | 隔离栈起来后 19:51:41 与 19:52:41 两条完全相同的 ERROR 堆栈（`site/control-plane.log`，L4-usage-pull-errors.log） | `open_readonly`（usage.py:69-74）对缺库抛 AppError；`JobRunner.run_forever`（runner.py:89-95）对所有异常 `LOGGER.exception` 后按固定间隔重试，无退避/抑制/运行历史 | 区分「依赖未就绪」与「真失败`：缺库降级为 INFO/WARN 一次；加指数退避与 `job_runs` 历史表/API | 高（实测） |
+| R08-004 | P1 | 稳定 / 可诊断 | 基座网关未启动时 usage_pull 每 60s 一条 ERROR + 完整堆栈，预期状态被当异常，任务无历史 | 隔离栈起来后 19:51:41 与 19:52:41 两条完全相同的 ERROR 堆栈（`site/control-plane.log`，L4-usage-pull-errors.log） | `open_readonly`（usage.py:69-74）对缺库抛 AppError；`JobRunner.run_forever`（runner.py:89-95）对所有异常 `LOGGER.exception` 后按固定间隔重试，无退避/抑制/运行历史 | 区分「依赖未就绪」与「真失败`：缺库降级为 INFO/WARN 一次；加指数退避与 `job_runs` 历史表/API | 高（实测） |
 | R08-005 | P1 | 性能 / 稳定 | `async def /admin/playground/stream` 在事件循环里同步查库；并发 health 被卡 4.2s | `routers_ops.py:522` `_registered_max_output_tokens`（内含 `user_model_parameters(session)`）+ `:533` `ensure_playground_identity(session, commit=True)`；EXCLUSIVE 锁实测见 repro_async_stall.py 输出：playground 5.5s、并发 health 4.2s（正常 ~2ms） | W9/75fc3d4 只把 SSE 转发从 `httpx.Client` 改 `AsyncClient`，路由前段同步 DB 调用未改；其余端点都是 sync def 在线程池不受影响 | 把这两处 DB 调用挪到 `run_in_threadpool` 或在依赖层异步化；事件循环上禁止 session I/O | 高（实测） |
 | R08-006 | P1 | 稳定 | 多 worker / 多副本第二进程遥测端口绑定失败只 WARNING 静默降级，尝试链丢数 | 在 3899 起第二个 `server:create_app`（同 4398），日志 `agentgateway 遥测接收器 127.0.0.1:4398 绑定失败…请求尝试链降级`，health 仍 200（L11-multi-worker-telemetry.log） | `TelemetryReceiver.start`（telemetry.py:251-285）用 `_port_available` 探测后失败即 WARN+return False，无启动失败升级；文档只说「多副本只一个进程开任务」，无 worker/遥测约束（DELIVERY §6.3） | 启动时把遥测不可用暴露到 system-status/health；文档钉死单 worker 或给遥测端口独立 per-worker 分配 | 高（实测） |
 | R08-007 | P1 | 稳定 / 整齐 | 文档间隔环境变量名与代码不一致，设置的 job 间隔被忽略 | DELIVERY §6.3 写 `SLIPSTREAM_JOBS_INTERVAL_SECONDS`，代码 `settings.py:132` 字段 `job_interval_seconds` → `SLIPSTREAM_JOB_INTERVAL_SECONDS`；实测设 `JOBS=5` 后仍 60s 才重现第二条 ERROR | 文档拼写错误（复数） | 修正文档或兼容别名 | 高（实测 + 代码） |
@@ -77,22 +77,22 @@
 
 ### L1 可诊断性实测表
 
-| 观测点 | 数据面运行 | 数据面已杀 | 能发现「挂了」？ |
+| 观测点 | 基座网关运行 | 基座网关已杀 | 能发现「挂了」？ |
 |---|---|---|---|
 | `/admin/health` | `status:ok` | `status:ok` | ❌ |
 | `/admin/config/status` | hash 匹配、`listening:false`、`process_version:unknown` | 逐字相同 | ❌ |
 | `/admin/system-status` | checks 空（日报未跑）；手工跑后 `config_hash: ok` | 手工跑后仍 `config_hash: ok` | ❌（反而误报正常） |
-| 数据面 readiness 端口 3870 | 404（端口在） | 连接拒绝 | ✅ 但要人工知道这个地址 |
-| 数据面自己的 admin UI 3868 | 308 | 连接拒绝 | ✅ 同上 |
+| 基座网关 readiness 端口 3870 | 404（端口在） | 连接拒绝 | ✅ 但要人工知道这个地址 |
+| 基座网关自己的 admin UI 3868 | 308 | 连接拒绝 | ✅ 同上 |
 
 ### 故障矩阵
 
 | 场景 | 用户可见表现 | 日志线索 | 可自愈 |
 |---|---|---|---|
-| 数据面进程不在 | 调用 `/v1` 连接拒绝；控制台三端点全报正常 | usage_pull 每 60s ERROR+堆栈（L4） | 否，需人工起进程；且无提醒 |
+| 基座网关进程不在 | 调用 `/v1` 连接拒绝；控制台三端点全报正常 | usage_pull 每 60s ERROR+堆栈（L4） | 否，需人工起进程；且无提醒 |
 | 遥测端口被占 | 尝试链图标消失/无链路记录；无任何控制台提示 | `telemetry.py:253` WARNING 一次 | 否（R08-006） |
 | 二进制缺失/预校验失败 | apply 返回 502 APPLY_FAILED「配置未通过 --validate-only…」，旧配置继续服务 | 响应 `details.errors`；版本表无 FAILED 行（R08-002） | 修好后重试 apply |
-| 主密钥被改/失效 | 对上游 401，用量仍记；密钥行标红需手动测试 | 数据面访问日志 | 否 |
+| 主密钥被改/失效 | 对上游 401，用量仍记；密钥行标红需手动测试 | 基座网关访问日志 | 否 |
 | models.dev 不可达 | 日报 models_dev_sync 静默跳过，价目不更新 | job 异常堆栈（同 L4 机制） | 次日重试 |
 | mock/真实上游超时 | 请求慢/超时；模型试验 SSE 首字节前修复后不卡事件循环 | 尝试链/错误日志 | 视上游 |
 | DB 重启连接池 | SQLAlchemy Engine 重连可用；后台 job 下次周期恢复 | 可能短暂 ERROR | 是（60s 内） |
@@ -123,14 +123,14 @@
 
 ## 待用户裁决
 
-**问题：决策票「数据面运行态可见性」需要哪些输入？**
+**问题：决策票「基座网关运行态可见性」需要哪些输入？**
 
-- **现在能看见**：配置文件 hash 与上次 apply marker 的差异（`config.yaml.hash`）、活跃版本行与 artifact、前端构建版本；数据面自己的 readiness/admin 端口（地址需人工知道，且 `listening:false` 不反映它）；日志里的任务异常堆栈。
-- **现在看不见**：数据面进程是否存活、实际监听版本、遥测接收器是否在收、当前 trial 下发是否真的热加载成功（文件一致≠运行一致）、后台任务失败历史、失败 apply/rollback 的版本留档。
-- **推荐最小补齐（做到「三分钟定位」）**：① 适配层给 `status()` 加 readiness 探测与 `process_version`（从数据面 admin 接口/版本文件取），`listening` 反映真实端口；② `system-status` 增加 `data_plane_alive` 与 `telemetry_alive` 两项，缺则显式 `unknown`/`mismatch` 并推通知；③ 失败下发/回滚写独立 session 的 FAILED 版本行 + `request_id`；④ 任务运行历史表（最近 N 次状态/耗时/错误摘要）暴露到 `/admin/system-status` 或新端点。
+- **现在能看见**：配置文件 hash 与上次 apply marker 的差异（`config.yaml.hash`）、活跃版本行与 artifact、前端构建版本；基座网关自己的 readiness/admin 端口（地址需人工知道，且 `listening:false` 不反映它）；日志里的任务异常堆栈。
+- **现在看不见**：基座网关进程是否存活、实际监听版本、遥测接收器是否在收、当前 trial 下发是否真的热加载成功（文件一致≠运行一致）、后台任务失败历史、失败 apply/rollback 的版本留档。
+- **推荐最小补齐（做到「三分钟定位」）**：① 适配层给 `status()` 加 readiness 探测与 `process_version`（从基座网关 admin 接口/版本文件取），`listening` 反映真实端口；② `system-status` 增加 `data_plane_alive` 与 `telemetry_alive` 两项，缺则显式 `unknown`/`mismatch` 并推通知；③ 失败下发/回滚写独立 session 的 FAILED 版本行 + `request_id`；④ 任务运行历史表（最近 N 次状态/耗时/错误摘要）暴露到 `/admin/system-status` 或新端点。
 - **选项**：A（推荐）上述四项全做；B 只做①②（先能发现）；C 仅修文档与小修项不改契约。
 
-**与既有 ADR/文档表述冲突**：DELIVERY §6.3 说日报检查「比对活跃配置 revision hash 与数据面运行 hash」，实测 `actual` 是配置文件 hash（status_notice.py:76-113），与「运行 hash」表述冲突，请裁决按哪一口径修订。GLOSSARY §6「配置版本 = 每次下发的留档，含失败详情」与 R08-002 的失败不留档冲突。
+**与既有 ADR/文档表述冲突**：DELIVERY §6.3 说日报检查「比对活跃配置 revision hash 与基座网关运行 hash」，实测 `actual` 是配置文件 hash（status_notice.py:76-113），与「运行 hash」表述冲突，请裁决按哪一口径修订。GLOSSARY §6「配置版本 = 每次下发的留档，含失败详情」与 R08-002 的失败不留档冲突。
 
 ## 局限与未覆盖
 
@@ -139,7 +139,7 @@
 - 未覆盖浏览器在流式响应中途关闭的端到端 UI 行为（只确认服务端 generator finally 关闭）。
 - 未逐一模拟 models.dev 不可达、主密钥轮换、磁盘满的真实进程实验（后者在 pytest 中有模拟测试且全绿）。
 - L8 的未来事件数（25）与 Lead 的 27 不同：seed 是相对运行时刻生成的，差异来自运行时刻不同，非矛盾。
-- 第 2 个控制面用 3899 端口（非分配端口）做多 worker 模拟，用完已结束；未影响分配端口。
+- 第 2 个用户平台用 3899 端口（非分配端口）做多 worker 模拟，用完已结束；未影响分配端口。
 
 ## 证据索引
 
@@ -151,7 +151,7 @@
 - `repro_async_stall.py`（async 事件循环卡顿复现）
 - `repoint_to_3808.py`（把 seed 4 个上游改到 3808，避免真实域名）
 - `L4-usage-pull-errors.log`、`L11-multi-worker-telemetry.log`
-- `site/`（临时库 audit.db、配置目录 ag-config、控制面/数据面/模拟上游日志、cookie、apply/rollback 响应）
+- `site/`（临时库 audit.db、配置目录 ag-config、用户平台/基座网关/模拟上游日志、cookie、apply/rollback 响应）
 
 **起过的进程与端口**（全部已结束，见下）：
 | 进程 | 端口 | 结束方式 |
@@ -159,11 +159,11 @@
 | 模拟上游（初版 key） | 3808 (PID 51792) | `taskkill //PID //T //F` |
 | 模拟上游（client key 版） | 3808 (PID 42088) | 同上 |
 | 模拟上游（6 upstream keys 版） | 3808 (PID 14804/32804) | 同上 |
-| 控制面 uvicorn | 3898, 4398 (PID 37576) | 收尾结束 |
-| 控制面 #2（多 worker 模拟） | 3899 | `taskkill` |
-| 数据面 agentgateway #1 | 3888/3868/3869/3870 (PID 49320) | `taskkill` |
-| 数据面 agentgateway #2/#3（失败启动） | 无（配置错退出） | 自行退出 |
-| 数据面 agentgateway #4 | 3888/3868/3869/3870 (PID 41856) | 收尾结束 |
+| 用户平台 uvicorn | 3898, 4398 (PID 37576) | 收尾结束 |
+| 用户平台 #2（多 worker 模拟） | 3899 | `taskkill` |
+| 基座网关 agentgateway #1 | 3888/3868/3869/3870 (PID 49320) | `taskkill` |
+| 基座网关 agentgateway #2/#3（失败启动） | 无（配置错退出） | 自行退出 |
+| 基座网关 agentgateway #4 | 3888/3868/3869/3870 (PID 41856) | 收尾结束 |
 
 **关键命令**：
 ```

@@ -5,7 +5,7 @@
 
 ## 结论
 
-1. **P1** 首屏 4 个基础 chunk 原始 604 KB / gzip 204 KB，但控制面对 `/assets/*` 与所有 API 响应均不发 `Content-Encoding`（单端口没有压缩中间件），实测每条路由线路传输 713 KB（404 页）至 1,692 KB（看板），gzip 门禁用不上；建议派 P1：在 ASGI 层加 GZip/Brotli。
+1. **P1** 首屏 4 个基础 chunk 原始 604 KB / gzip 204 KB，但用户平台对 `/assets/*` 与所有 API 响应均不发 `Content-Encoding`（单端口没有压缩中间件），实测每条路由线路传输 713 KB（404 页）至 1,692 KB（看板），gzip 门禁用不上；建议派 P1：在 ASGI 层加 GZip/Brotli。
 2. **P1** 数据看板默认视图同时下载 echarts（437.9 KB）与 recharts（388.1 KB）两套图表库共 826 KB 原始，其中默认视图 `?tab=bar` 只渲染 recharts，echarts 仅在切到「分流」tab 才用；看板首屏线路合计 1,692 KB，是第二轻页面的 2.3 倍。
 3. **P1** 首屏存在约 300 ms 的固定空窗：4 个壳层 API（`auth/me`/`auth/preferences`/`config/revisions?limit=1`/`system-status`）在 45–75 ms 并发发出并约 130 ms 完成，页面数据直到 370–400 ms 才发出，CDP trace 显示主线程 207–384 ms 空闲 176 ms；推断是 Vite 路由级动态 import 的模块解析/加载序列化，非数据串行等待，需进一步验证。
 4. **P2** 全局 `QueryClient` 只设 `staleTime: 15s`、未设 `gcTime`，19 处调用点另写 15/30/60/300 s/Infinity 五档，`refetchOnWindowFocus: false` 虽关掉聚焦风暴但缓存口径散乱；实测同页并发 API 4–9 个，未见重取风暴。
@@ -136,7 +136,7 @@
 
 - **请求层**：`http-adapter.ts:103` 默认 30 s 超时；`:177-185` AbortController 透传；`:214-218` 401 跳登录；`:27-31` `queryRetry` 4xx 不重试、5xx/网络错误最多 1 次；`:131-155` 查询失败进通知中心去重、写操作 toast。
 - **表单**：全站用 react-hook-form 之外的自管 state（该依赖零使用）；提交防重复靠 `isPending` disabled（`ui/dialog.tsx` 统一提交中防重复 + 焦点陷阱，DESIGN-AUDIT §1.2），未见幂等 token/请求指纹。
-- **SSE**：`lib/chat/sse.ts` 解析健壮（半帧缓冲、坏 JSON 忽略），页面有 stop/Esc abort，卸载未 abort（R03-011）；站点无数据面，模型试验返回 503（预期），未做功能审计。
+- **SSE**：`lib/chat/sse.ts` 解析健壮（半帧缓冲、坏 JSON 忽略），页面有 stop/Esc abort，卸载未 abort（R03-011）；站点无基座网关，模型试验返回 503（预期），未做功能审计。
 - **ESLint/TS/Prettier**：`tsconfig.json:16-22` 开 `strict`/`noUnusedLocals`/`noUnusedParameters`/`noUncheckedIndexedAccess`/`verbatimModuleSyntax`；`eslint.config.js` 用 typescript-eslint recommended + react-hooks，仅 `react-refresh/only-export-components` 为 warn；prettier 只在 `package.json:15` 的手动脚本里，`verify_web.sh` 不含格式检查。
 - **测试覆盖**：vitest 23 文件 / 225 用例 2.39 s 全绿；集中在 `lib/chat`、`lib/control-plane`、`lib/transforms`、`lib/pricing` 与纯函数；页面组件 0 测试。
 
@@ -160,7 +160,7 @@
 
 ## 局限与未覆盖
 
-- **性能测量站点无数据面**：模型试验/模型测试返回 503 属预期，未做 SSE 真实流性能、中断/错误路径实测；结论来自源码。
+- **性能测量站点无基座网关**：模型试验/模型测试返回 503 属预期，未做 SSE 真实流性能、中断/错误路径实测；结论来自源码。
 - **根因 R03-003 为推断**：已用 fetch trace + CDP trace 定位到空窗，但未逐 chunk 证明是 Vite 动态 import 解析还是 React Suspense commit 阶段；给出验证办法（预加载当前路由 chunk 复测）。
 - **冷缓存口径**：所有逐路由表用「新 context + 禁用缓存」，与真实二次访问（assets immutable）不同；已说明。
 - **长任务口径**：本机 Edge headless 不投递 `longtask` 条目，改用 LoAF；数字不能直接与其他浏览器的 Long Task 口径比较。

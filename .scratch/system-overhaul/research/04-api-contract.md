@@ -1,7 +1,7 @@
 # 04 · 管理面 HTTP 契约与前端消费的对接审计
 
 > 研究票：[`../issues/04-api-contract.md`](../issues/04-api-contract.md)｜约定：[`../research/00-conventions.md`](../research/00-conventions.md)
-> 审计日期：2026-11-23｜实例：隔离控制面 `http://127.0.0.1:3894`（临时库 `.scratch/system-overhaul/evidence/04-api-contract/site/audit.db`，seed 演示数据）
+> 审计日期：2026-11-23｜实例：隔离用户平台 `http://127.0.0.1:3894`（临时库 `.scratch/system-overhaul/evidence/04-api-contract/site/audit.db`，seed 演示数据）
 > 一手来源：源码 `路径:行号`、`/openapi.json` 实测（101 路径 / 133 操作 / 95 schema）、隔离实例真实请求、生成器 `--check` 输出、vitest 断言。
 
 ## 结论
@@ -25,8 +25,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | R04-01 | P1 | 稳定 | 公开模型/上游模型/成员行列表在第 50 行静默截断；响应裸数组无 `total`；前端无翻页。模型数 >50 后列表页搜不到、详情页打不开、playground 清单缺模型且 `targetCount` join 统计错 | `probe_part3_pagination.json`：库内 84 个公开模型，`GET /admin/public-models`→50、`?page_size=200`→84；上游模型 76→50；成员行 152→50。`api/src/l06_api/deps.py:17-18`（档位 25/50/100/200、默认 50）、`api/src/l06_api/routers_models.py:237,526,701`（`list_*` 只回 `limit` 条裸数组）；前端 `web/src/lib/control-plane/http-adapter.ts:282`（`pageQuery` 只在 `options.pageSize` 存在时拼 `page_size`）、`web/src/pages/models.tsx:752`（`listPublicModels()` 无参）、`web/src/lib/chat/models.ts:32`（`listModelTargets()`） | 后端裸数组端点既不返回 `total` 也不在契约文档里写「默认只给前 50 行」（`docs/api-contract.md:96-107`）；前端把裸数组当全量，模型页只有本地搜索没有分页控件 | 决策 A（见「待用户裁决」）：要么裸数组端点统一改成 `{items,total,next_offset}` 信封，要么契约文档明确「裸数组默认 50 行」并让前端按 `page_size=200` + 翻页消费 | 高（实测复现 + 源码双证） |
 | R04-02 | P1 | 稳定、便捷 | Pydantic 形状校验的 422 在界面变成「request validation failed」或「[object Object]」，看不到字段名 | `probe_part1.json:validation_samples`：`POST /admin/public-models {}` → `{"code":"VALIDATION_ERROR","message":"request validation failed","details":{"errors":[{"type":"missing","loc":["body","name"],"msg":"Field required"}]}}`；`POST /admin/users {}` 同形；`PUT /admin/guardrails` 越界同形。前端 `web/src/lib/control-plane/errors.ts:43-49`（`errorLines()` 假设 `details.errors` 是字符串数组，`String(item)` 对对象得 `[object Object]`，node 实测确认）、`web/src/components/users/api-error.ts:13`（拼在 message 后）、`web/src/pages/models.tsx:669`（只用 `e.message`，连 details 都不看） | 后端 `RequestValidationError` 处理器原样透出 Pydantic 错误对象（`docs/api-contract.md:78` 承认「`details.errors` 为原始错误列表」），而前端 `errorLines()` 的契约假设是字符串数组，两边对同一字段的理解不同 | 后端把 `details.errors` 归一成 `{loc, msg}` 的字符串数组（或前端 `errorLines()` 同时支持对象数组，取 `loc.join('.') + ': ' + msg`）；页面错误文案统一走 `describeApiError` 而不是裸 `e.message` | 高（实测复现 + 源码双证） |
-| R04-03 | P1 | 稳定 | 模型试验的「调用密钥」输入框无效：前端发送 `Authorization: Bearer <用户密钥>`，后端用内部 playground 身份密钥覆盖，从不读客户端 `Authorization` | 前端 `web/src/components/playground/params-panel.tsx:233-243`（输入框）、`web/src/lib/chat/params.ts:492`（提示「留空用登录凭证」「只留在浏览器内存，随请求发 Authorization」）、`web/src/lib/control-plane/http-adapter.ts:677-679`（发 `Authorization` 头）；后端 `api/src/l06_api/routers_ops.py:546-551`（`headers = {"Authorization": "Bearer " + plaintext, ...}`，plaintext 是内部身份密钥，请求头从不透传） | 后端按 ADR-019/ADR-005 用固定内部身份跑模型试验；前端文案与实际转发行为不一致，等于给用户一个无效开关 | 二选一：后端支持「用请求头里的密钥代跑」（并按该密钥计费归属），或前端删掉该输入框并在面板上写明「模型试验始终使用系统内置试用身份，用量记在系统账户」 | 高（源码链完整核对；未起数据面跑通一次带用户密钥的真实流） |
-| R04-04 | P1 | 稳定 | 写端点无版本号/条件更新，两人同时编辑后写静默覆盖先写；公开模型整页保存最严重 | 全仓 grep 无 `If-Match`/`ETag`/`expected_version`/`乐观锁` 命中（`api/src/**`、`web/src/**` 零命中）。`probe_part2.json:A2`：会话 X 把成员 `priority` 改成 5、会话 Y 基于旧快照整表回灌，Y 的 200 响应把 X 的改动整体抹掉，最终 `priority` 是旧值。`api/src/l06_api/routers_models.py:580-660`（PATCH 直接赋值，无版本比较）；`docs/api-contract.md:425`（`targets` 缺省=成员不变、给定=全量替换） | 控制面是「读-改-写」全量提交模型，没有乐观锁版本列；公开模型页是整页编辑器（GLOSSARY §8），编辑期可能很长，重叠概率高 | 给可编辑资源加 `version`（或 `updated_at_ms`）字段，PATCH 支持 `If-Match`/期望版本，不匹配返 409 `CONFLICT`（前端提示「已被他人修改，请刷新」）；公开模型整页保存尤其需要 | 高（实测复现 + 全仓 grep 无乐观锁） |
+| R04-03 | P1 | 稳定 | 模型试验的「调用密钥」输入框无效：前端发送 `Authorization: Bearer <用户密钥>`，后端用内部 playground 身份密钥覆盖，从不读客户端 `Authorization` | 前端 `web/src/components/playground/params-panel.tsx:233-243`（输入框）、`web/src/lib/chat/params.ts:492`（提示「留空用登录凭证」「只留在浏览器内存，随请求发 Authorization」）、`web/src/lib/control-plane/http-adapter.ts:677-679`（发 `Authorization` 头）；后端 `api/src/l06_api/routers_ops.py:546-551`（`headers = {"Authorization": "Bearer " + plaintext, ...}`，plaintext 是内部身份密钥，请求头从不透传） | 后端按 ADR-019/ADR-005 用固定内部身份跑模型试验；前端文案与实际转发行为不一致，等于给用户一个无效开关 | 二选一：后端支持「用请求头里的密钥代跑」（并按该密钥计费归属），或前端删掉该输入框并在面板上写明「模型试验始终使用系统内置试用身份，用量记在系统账户」 | 高（源码链完整核对；未起基座网关跑通一次带用户密钥的真实流） |
+| R04-04 | P1 | 稳定 | 写端点无版本号/条件更新，两人同时编辑后写静默覆盖先写；公开模型整页保存最严重 | 全仓 grep 无 `If-Match`/`ETag`/`expected_version`/`乐观锁` 命中（`api/src/**`、`web/src/**` 零命中）。`probe_part2.json:A2`：会话 X 把成员 `priority` 改成 5、会话 Y 基于旧快照整表回灌，Y 的 200 响应把 X 的改动整体抹掉，最终 `priority` 是旧值。`api/src/l06_api/routers_models.py:580-660`（PATCH 直接赋值，无版本比较）；`docs/api-contract.md:425`（`targets` 缺省=成员不变、给定=全量替换） | 用户平台是「读-改-写」全量提交模型，没有乐观锁版本列；公开模型页是整页编辑器（GLOSSARY §8），编辑期可能很长，重叠概率高 | 给可编辑资源加 `version`（或 `updated_at_ms`）字段，PATCH 支持 `If-Match`/期望版本，不匹配返 409 `CONFLICT`（前端提示「已被他人修改，请刷新」）；公开模型整页保存尤其需要 | 高（实测复现 + 全仓 grep 无乐观锁） |
 | R04-05 | P1 | 稳定 | 报表时间窗参数不成对时行为不一致：overview 单边被静默忽略并返回全时段，latency/heatmap/timeseries/flow 一律 422，trend/my-spend 完全忽略 | `probe_part2.json:J`：`/admin/reports/overview?from_ms=100`→200（`requests=252`＝全时段）、`?to_ms=100`→200；`/admin/reports/latency?from_ms=100`→422「from_ms and to_ms must be provided together」；`heatmap`/`timeseries`/`flow` 同；`/admin/reports/trend?from_ms=100&to_ms=50`→200（仍按 `range=30d`）；`/admin/bills/my-spend?from_ms=100&to_ms=50`→200。`docs/api-contract.md:560` 只对 latency 写明「给任一则必须成对否则 422」 | 报表窗口校验散落在各路由里，没有单一入口；overview/trend 的 `from_ms`/`to_ms` 是「尽力而为」参数（给了就用、不成对就当没给） | 把窗口解析收口成一个共用依赖：要么两参数都缺省=全时段、要么必须成对，否则统一 422；trend/my-spend 若不支持自定义窗口就显式拒绝这两个参数 | 高（实测复现） |
 | R04-06 | P2 | 整齐 | `docs/api-contract.md` 的基线数字与端点表都过期 | 文档 `docs/api-contract.md:11`：「OpenAPI 实测 **98 条路径 / 130 个操作**」「W6 基线 100/134 各减 4」。实测（与 `ops/contract/gen_ts.py` 同源构造 app 后取 `app.openapi()`）：**paths=101 operations=133 schemas=95**。文档漏掉的活操作（9 个）：`GET /admin/logs/query-syntax`、`POST /admin/model-targets`、`PATCH/DELETE /admin/upstream-models/{id}`、`DELETE /admin/public-models/{id}`、`POST /admin/auth/change-password`、`PUT/DELETE /admin/guardrails`、`POST /admin/guardrails/validate`；文档仍写着 `GET/POST /admin/prices/charge`（`docs/api-contract.md:579`），实测 404（ADR-020 已整书退役） | 契约文档的基线数字与端点表靠人工同步，路由演进后没有回归检查 | 把「路径数/操作数」与「文档端点表 vs OpenAPI 的差集」做成一条 CI 检查（与 `gen_ts.py --check` 同级）；重排 `docs/api-contract.md` §4.3 的价目表，删掉已退役的 `/admin/prices/charge` | 高（实测 + 文档比对表） |
 | R04-07 | P2 | 整齐 | 生成契约只覆盖 18/133 个操作的响应形状，92 个操作是 `Record<string, unknown>`；`web/src/types.ts` 仍手写 wire 类型，其中 5 处与生成类型重复、1 处是死类型 | 按 2xx 响应 schema 分类：typed 16 + array\<typed\> 2 = 18；map 90 + array\<map\> 17 = 92；无 json schema 6 + untyped 2。重复项：`types.ts:300 ConfigRevision` ≡ `contract:ConfigRevisionOut`（10 字段完全一致）；`types.ts:110 ModelParameters` ≡ `contract:MyModelParameters`（11 字段一致，仅可选性不同）；`types.ts:445 UserPreferences` ≡ `contract:PreferencesIn`；`types.ts:385 TransformSamplePhase` ≡ `contract:TransformSamplePhaseIn`；`types.ts:391 TransformSampleInput` ≡ `contract:TransformSampleIn`。死类型：`types.ts:7 OverviewStats` 只被 `memory/fixtures.ts:917` 引用，比 `ReportsOverviewOut` 少 `error_count/cache_read_tokens/cache_write_tokens/active_minutes/fx_missing/latency/money_scope` 7 个字段 | 后端大部分路由返回 dict 未声明 `response_model`（`api/src/l06_api/routers_*.py`），`gen_ts.py` 只能从 `components.schemas` 生成；`types.ts:163-171` 已为 W4-H 的 models.dev 类型做过一次「删手写、留 re-export」清理，其余同类未清 | 逐资源给列表/详情路由补 `response_model`（先补公开模型、上游模型、成员行、用户树、配置版本），前端相应删手写类型只留 re-export | 高（实测分类 + 字段集逐项比对） |
@@ -45,7 +45,7 @@
 
 - **ADR-016 字段级金额缺键实现一致**：中间件 `MoneyVisibilityMiddleware`（`api/src/l06_api/money_filter.py`）+ 词表 `field_filter.py:15-30` 对所有 `/admin` JSON 响应统一过滤。实测客户账号 `wangwu`：`/admin/charge/entries` 的 `cost_micro`、`/admin/billing/ledger` 的 `cost_micro`/`margin_micro`、`/admin/reports/overview` 的 `cost_micro`/`margin_micro`、`/admin/upstream-models` 的 `cost_input_per_1m`/`cost_output_per_1m`/`markup`、`/admin/prices/export` 的成本/倍率键**全部整键缺失**（不是 null），与 ADR-016「后端在序列化前删键」一致；`billing:spend` 可见的 `charge_micro`/`price_input_per_1m` 保留正常。
 - **`request_id` 贯通正常**：422/200/401 响应都带 `X-Request-Id` 头，且与 body 的 `request_id` 一致；客户端自带 `X-Request-Id` 会被沿用（`probe_part2.json:K`）。前端 `reportFailure`（`http-adapter.ts:131-146`）把 `code：message（request_id …）` 拼进 toast/通知中心，可见。
-- **状态码使用合理**：403 `FORBIDDEN`（缺权限键，含 `details.permission`）、404 `NOT_FOUND`、409 `CONFLICT`（删被引用上游返回 `details.models` + `target_count`）、422 `VALIDATION_ERROR`、503 `DATA_PLANE_UNAVAILABLE`（playground 无数据面时带 `details.endpoint`）、502 `APPLY_FAILED`（`details.errors` 为字符串数组）均有实测样例。
+- **状态码使用合理**：403 `FORBIDDEN`（缺权限键，含 `details.permission`）、404 `NOT_FOUND`、409 `CONFLICT`（删被引用上游返回 `details.models` + `target_count`）、422 `VALIDATION_ERROR`、503 `DATA_PLANE_UNAVAILABLE`（playground 无基座网关时带 `details.endpoint`）、502 `APPLY_FAILED`（`details.errors` 为字符串数组）均有实测样例。
 - **两套适配器方法名同形**：`web/src/lib/control-plane/parity.test.ts`、`models-parity.test.ts`、`logs-parity.test.ts` 实跑通过（vitest 5.1.1，3 文件 7 用例全绿），没有「只有内存适配器实现」的前端分支；缺口只在**返回形状**（见 R04-07）。
 - **旧入口 `web/src/lib/api.ts` 已彻底移除**：`web/src/lib/` 下无该文件，全仓 `import … from "@/lib/api"` 零命中。
 - **契约生成检查通过**：`api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` → 「web contract 已是最新」，退出码 0。
@@ -127,7 +127,7 @@
 | `GET …/flow?collapse=user,key,model,upstream,channel` | 422 | `collapse 后至少保留 2 个阶段` | `{"collapse":[…]}` | 领域校验，中文 |
 | `GET /admin/reports/overview?from_ms=100&to_ms=50` | 422 | `from_ms must be less than to_ms` | `{"from_ms":100,"to_ms":50}` | 领域校验，英文 |
 | `GET /admin/reports/latency?from_ms=100` | 422 | `from_ms and to_ms must be provided together` | `{"from_ms":100,"to_ms":null}` | 领域校验，英文 |
-| `POST /admin/playground/stream`（无数据面） | **503** | `数据面不可达：All connection attempts failed` | `{"endpoint":"/v1/chat/completions"}` | 稳定错误码 |
+| `POST /admin/playground/stream`（无基座网关） | **503** | `基座网关不可达：All connection attempts failed` | `{"endpoint":"/v1/chat/completions"}` | 稳定错误码 |
 | `POST /admin/playground/stream {"reasoning_effort":"bogus"}` | 422 | `request validation failed` | `{"errors":[{"type":"string_pattern_mismatch",…}]}` | Pydantic 对象数组 |
 | `POST /admin/config/apply`（IR 不合法） | **502** | `IR 自校验失败，拒绝下发` | `{"errors":["上游 … base_url 不是合法的绝对 http(s) URL: 'not-a-url'…"]}` | 领域校验，中文，字符串数组 |
 
@@ -224,7 +224,7 @@ POST   /admin/users/{X}/balance/refund
 
 ## 局限与未覆盖
 
-- **未起数据面**：本票只起了控制面（`l06_api.app:create_app`，无 AG 二进制、无 OTLP 接收端），因此 SSE 契约、模型探测、模型测试结果、日志正文、连接密钥测试、下发热加载均**只做了静态核对**（读 `api/src/l06_api/routers_ops.py`、`api/src/l03_adapters/**`、前端 `web/src/lib/chat/sse.ts`），没有跑通一次真实流。R04-03 的结论基于代码路径（后端从不读客户端 `Authorization`），未用真实数据面二次确认。
+- **未起基座网关**：本票只起了用户平台（`l06_api.app:create_app`，无 AG 二进制、无 OTLP 接收端），因此 SSE 契约、模型探测、模型测试结果、日志正文、连接密钥测试、下发热加载均**只做了静态核对**（读 `api/src/l06_api/routers_ops.py`、`api/src/l03_adapters/**`、前端 `web/src/lib/chat/sse.ts`），没有跑通一次真实流。R04-03 的结论基于代码路径（后端从不读客户端 `Authorization`），未用真实基座网关二次确认。
 - **未做浏览器端验证**：并发双击穿透（R04-10 的前端部分）、模型试验密钥的实际表现、422 文案在界面上的最终呈现，都只做了源码级推断，没有用 Playwright 打开管理台截图取证。
 - **并发只测了「两个管理员会话」**：没有测「同一管理员两个浏览器标签」「同一用户双击」「apply 与编辑交叠」等组合。
 - **没有做压测**：R04-01 的截断阈值取自后端默认 `page_size=50`，未测更大数据量下各列表端点的实际响应时间。
@@ -239,7 +239,7 @@ POST   /admin/users/{X}/balance/refund
 
 | 文件 | 内容 |
 | --- | --- |
-| `site/audit.db` | 隔离控制面临时库（seed 演示数据 + 探测阶段造的 60 个公开模型 / 60 个上游模型 / 2 个用户） |
+| `site/audit.db` | 隔离用户平台临时库（seed 演示数据 + 探测阶段造的 60 个公开模型 / 60 个上游模型 / 2 个用户） |
 | `site/uvicorn.log` | 隔离实例启动日志（`Uvicorn running on http://127.0.0.1:3894`） |
 | `openapi.json` | 隔离实例 `/openapi.json` 实测（101 路径 / 133 操作 / 95 schema） |
 | `probe.py` / `probe_part1.json` | 第一部分：认证、错误信封、分页参数、列表形状、422 样例、金额可见性、标识口径 |
@@ -257,7 +257,7 @@ POST   /admin/users/{X}/balance/refund
 api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check
 # → 「web contract 已是最新：…/web/src/generated/contract.ts」，退出码 0
 
-# 隔离控制面（API 3894 / OTLP 4394）
+# 隔离用户平台（API 3894 / OTLP 4394）
 ROOT="C:/Users/microsoft/worksapce/webdev/slipstream-agentgateway"
 S="$ROOT/.scratch/system-overhaul/evidence/04-api-contract/site"; mkdir -p "$S/ag-config"
 export PYTHONPATH="$ROOT/api/src" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
@@ -292,9 +292,9 @@ cd web && node_modules/.bin/vitest run \
 
 | 端口 | 用途 | 状态 |
 | --- | --- | --- |
-| 3894 | 隔离控制面 API（`l06_api.app:create_app`，临时库） | **已结束**（收尾时 `taskkill //PID <pid> //T //F`） |
+| 3894 | 隔离用户平台 API（`l06_api.app:create_app`，临时库） | **已结束**（收尾时 `taskkill //PID <pid> //T //F`） |
 | 4394 | 约定的 OTLP 遥测端口 | **未启动监听**——本票用的是 `l06_api.app:create_app`（不含组合根 `server:create_app`），没有遥测 intake，也未向任何上游发请求 |
-| 3700 / 3600 / 8000 | 用户实例 / 数据面 / WSL 转发 | **全程未触碰**（研究约定 §4 红线） |
+| 3700 / 3600 / 8000 | 用户实例 / 基座网关 / WSL 转发 | **全程未触碰**（研究约定 §4 红线） |
 
 ### 本票未执行的命令（红线）
 

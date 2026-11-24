@@ -25,9 +25,9 @@
 | R09-003 | P1 | 整齐 / 可诊断 | `terminology_audit --strict` exit 1（RESULT FAIL，warn 1），而非 strict 版 exit 0（warn 1） | `evidence/.../terminology-audit-strict.out`；warn 定位 `web/src/lib/control-plane/memory-logs.test.ts:88` 的 `（token` 契约词条 | 测试文件里的查询语法示例被当成 UI 文案扫描；DELIVERY §6.2/§7.4/§9.4 记的「warn 0」已不成立 | 术语门禁扫描范围排除 `*.test.ts`，或在契约词条上加豁免；然后把 `--strict` 重新纳入基线 | 高 |
 | R09-004 | P1 | 整齐 / 可诊断 | `ops/checks/routes.json` 落后于 `web/src/routes.ts`，但 `route-audit.mjs` 只打印警告仍 exit 0 | `evidence/.../route-audit.out` 警告行；`evidence/.../routes-json-stale.diff`（重新生成后与 HEAD 的差异：`/upstreams/:id` 缺 `permission: upstreams:read`，`/audits` 标题「审计」→「审计日志」） | `routes.json` 最后生成于 `0d96c84`，此后 `web/src/routes.ts` 又改了 4 次（`2d44861`/`e5ecfa2`/`ba5d8c9` 等）；门禁把「清单过期」当警告 | 把 routes.json 纳入 `gen_ts --check` 同级的「过期即失败」检查，或在 `route-audit` 里对 routes.json 新鲜度硬失败 | 高（差异已实测并留证） |
 | R09-005 | P1 | 稳定 / 性能 | 类型与格式检查完全不在门禁里：`mypy src` 136 errors / 25 files；`ruff format --check` 129/223 文件会被改写；`prettier --check` 228 个文件不合规 | `evidence/.../mypy.out`（`Found 136 errors in 25 files (checked 109 source files)`）、`ruff-format.out`、`prettier-check.out` | `api/pyproject.toml` 配了 `[tool.mypy]` 但从未在 CI/脚本里跑；ruff/prettier 只配了规则没跑过全仓格式化 | 先把 mypy 提到「零新增错误」棘轮（136 条存量记基线），再单开一票做格式化（一次 228 文件重排 + 单独 PR） | 高 |
-| R09-006 | P2 | 整齐 | README「设计要点」第一节仍写「**寻址**：Vendor（厂商）→ Upstream…」；同节「健康」条目仍写「控制面只做人工 Ban / Cooldown」 | `README.md:261`、`README.md:268`；GLOSSARY §1 明写厂商域已整体退役（ADR-030）、§3 明写「封禁 Ban」已废（2026-11-19 用户裁定） | README 写于 W7 之前，W7 t14 只更新了 GLOSSARY/DELIVERY/ACCEPTANCE，没回改 README | 按 GLOSSARY §1/§3 改写 README 两行：`Upstream（上游渠道）→ …`、可用性只写「关闭 / 冷却」 | 高 |
+| R09-006 | P2 | 整齐 | README「设计要点」第一节仍写「**寻址**：Vendor（厂商）→ Upstream…」；同节「健康」条目仍写「用户平台只做人工 Ban / Cooldown」 | `README.md:261`、`README.md:268`；GLOSSARY §1 明写厂商域已整体退役（ADR-030）、§3 明写「封禁 Ban」已废（2026-11-19 用户裁定） | README 写于 W7 之前，W7 t14 只更新了 GLOSSARY/DELIVERY/ACCEPTANCE，没回改 README | 按 GLOSSARY §1/§3 改写 README 两行：`Upstream（上游渠道）→ …`、可用性只写「关闭 / 冷却」 | 高 |
 | R09-007 | P2 | 整齐 | `docs/DELIVERY.md` §10.4 后端门禁一栏是占位符 `__PYTEST__`；同文件 §1/§9.4 记「pytest 1026 passed」「OpenAPI 98 路径 / 130 操作」 | `docs/DELIVERY.md:339`、`:13`、`:295`、`:297`；实测 `pytest --collect-only -q` 合计 **1072** 用例；用 `ops/contract/gen_ts.py` 同一 `_openapi_spec()` 实测 **101 路径 / 133 操作 / 95 schemas** | 数字随 W9 新端点（test-results、auto_generated 等）更新，但文档头部基线没回填；`__PYTEST__` 是模板残留 | 按 GLOSSARY §1.1「种子计数口径以 api-contract §6 为准」的同一原则，规定「接口面/用例数以 `gen_ts --check` + `pytest --collect-only` 为准」，并把 DELIVERY §1 的数字改成实测值或直接引用生成命令 | 高 |
-| R09-008 | P2 | 整齐 | 5 条奠基 ADR 的状态仍是「建议 · 待评审」：ADR-001（数据面选型）、ADR-002（三层命名）、ADR-003（路由）、ADR-005（用量账本）、ADR-006（分层规范） | `docs/DECISIONS.md:5,25,45,115,131`；对照 ADR-007~ADR-030 全部标「已定（日期 + 裁定来源）」 | ADR-004 当初被评审 #8 修订时顺手改成「已定」，其余 5 条没人回头改 | 统一把这 5 条改成「已定（<日期> 架构评审 #8；本票未改决议，只回填状态）」，与 ADR-004 的处理一致 | 高 |
+| R09-008 | P2 | 整齐 | 5 条奠基 ADR 的状态仍是「建议 · 待评审」：ADR-001（基座网关选型）、ADR-002（三层命名）、ADR-003（路由）、ADR-005（用量账本）、ADR-006（分层规范） | `docs/DECISIONS.md:5,25,45,115,131`；对照 ADR-007~ADR-030 全部标「已定（日期 + 裁定来源）」 | ADR-004 当初被评审 #8 修订时顺手改成「已定」，其余 5 条没人回头改 | 统一把这 5 条改成「已定（<日期> 架构评审 #8；本票未改决议，只回填状态）」，与 ADR-004 的处理一致 | 高 |
 | R09-009 | P2 | 整齐 | 被后续 ADR 推翻的条目没有任何「已被取代」标注：ADR-014（简化 llm 模式）被 ADR-024 推翻、ADR-016（41 权限键、/bills 重定向）被 ADR-019/023 推翻、ADR-018（导航表含账单/管理员/上游管理）被 ADR-023 推翻 | `docs/DECISIONS.md:277-300`（ADR-014 正文仍是「routing 四选一」简化模式矩阵）、`:339-348`（ADR-016 仍写 41 键、admin/agent/user）、`:358-370`（ADR-018 导航表）；推翻记录只写在 ADR-019/023/024 自己的状态行里 | ADR 文档只有「状态」字段，没有「取代关系」字段；ADR-004 是唯一在标题里加了「（部分被 ADR-027 修订）」的先例 | 给 DECISIONS.md 的每条 ADR 加一行「取代关系：ADR-0xx（YYYY-MM-DD）」，或在标题后追加「（已被 ADR-0xx 取代）」——沿用 ADR-004 的先例 | 高 |
 | R09-010 | P2 | 整齐 | `docs/plans/` 18 份计划中 10 份 W4 票文件（`w4-a1`…`w4-i`）**没有**「历史/已归档」横幅；另 3 份的状态行与实际进度不符 | `docs/plans/w4-a1-table-shell.md` 等 10 份首行仍是「交底文件：本文件落地实现…」；`docs/plans/w7-ui-refinement.md:3`「等待实施启动」（W7 已完成，见 DELIVERY §9）、`docs/plans/w8-ui-semantics.md:3`「已确认，待排期」（W8 七票已合入，DELIVERY §10）、`docs/plans/architecture-deepening.md:3`「已确认，待实施」（同文件有 20 个 `[x]`） | 每期开工时新写一份票文件，收口时没有回头加历史标记（对比 `docs/plans/m5-a-trace-backend.md` 有「已被 ADR-028 取代」横幅） | 给 `docs/plans/` 建立约定：每份文件首行必须有「状态：现行 / 已归档（<期>）」；把 10 份 W4 票一次性加归档横幅 | 高 |
 | R09-011 | P2 | 整齐 | 后端 6 个大文件各混 5–8 种职责 | `api/src/l05_service/aggregates.py` 1355 行（时区解析/汇率/口径/概览/延迟/趋势/时间序列/热力/分流投影）、`api/src/l05_service/upstream_ops.py` 1066 行（密钥 CRUD/密钥测试/模型拉取/协议自动探测/探测/导入/删上游/批量）、`api/src/l05_service/availability.py` 1066 行（规则 CRUD/互斥/投影/legacy 迁移/校验/视图）、`api/src/l06_api/routers_models.py` 895、`api/src/l06_api/schemas.py` 865（70+ 个 pydantic 模型横跨 8 个域）、`api/src/l05_service/models_dev.py` 865、`api/src/l05_service/usage_ingest.py` 708 | 按「文件 = 用例」而非「文件 = 域」组织；`schemas.py` 尤其平铺了整个系统的请求/响应模型 | 按域切分：`aggregates.py` → `aggregates/{stats,latency,trend,heatmap,flow}.py`；`upstream_ops.py` → `upstream_keys.py` / `model_discovery.py` / `api_style_detection.py`；`schemas.py` → `schemas/{upstreams,models,users,keys,billing,pricing,settings,policies,logs}.py`；`availability.py` → `availability/{rules,cooldown,projection}.py` | 中（切分点建议基于上述函数分组，未逐行验证耦合度） |
@@ -46,12 +46,12 @@
 | R09-024 | P3 | 整齐 | 术语命名残留：`MemberChipFlow` / `member-chip-flow.tsx` / `data-slot="member-chip-flow"` 描述的是已被 W7 t05 改成表格的「成员编排」；GLOSSARY §1.1 明写「不是 W5/W6 的『成员也是 chip』分层 chip 流」 | `web/src/components/models/member-chip-flow.tsx:56,237,304`；`public-model-page.tsx:9,31` 仍称「整页 chip 流」；组件内部 `data-slot="member-table"` 已是对的 | 改交互形态时没改名 | 改名 `MemberTableFlow` / `member-table-flow.tsx` / `data-slot="member-table-flow"`，同步 `public-model-page.tsx` 注释 | 高 |
 | R09-025 | P3 | 整齐 | `api/src/l05_service/models_dev.py` 沿用 vendor 字样：`_vendor_basename`、`_vendor_prefix`、`_normalize_provider`（9 处命中） | `models_dev.py:260,265,271,288,349,355,363` | 这些 vendor 指的是 models.dev 目录里模型名的供应商前缀（如 `minimaxai/minimax-m3.1-flash`），与已退役的「厂商」领域实体不是一回事，但同名 | 保留实现，改名为 `_source_prefix` / `_source_basename` / `_provider_prefix` 并在模块头注明「此处 vendor 指 models.dev 目录的供应商前缀，与已退役的厂商域无关」 | 高（语义已核实，非领域违规） |
 | R09-026 | P3 | 整齐 | `web/scripts/check-ui-foundation.mjs:5` 与 `:1313` 的注释仍写「本仓前端没有测试运行器（package.json 无 vitest/jest）」，但 `web/package.json:72` 有 `vitest: ^5.1.1`、`:13` 有 `"test": "vitest run"`，且 `web/src` 下有 23 个 `*.test.ts` | `web/scripts/check-ui-foundation.mjs:5,1313`；`find web/src -name '*.test.ts*'` → 23 个 | W8 引入 vitest 时没回头改这两个脚本头注释 | 改注释为「本仓前端有 vitest（仅纯 TS 模块，无 jsdom）；浏览器交互仍由 Playwright 脚本承担」 | 高 |
-| R09-027 | P3 | 整齐 | `docs/DELIVERY.md` §5「范围外 / 后续」4 条里至少 2 条已完成（①「接真实数据面」、③「趋势窗口化」） | `docs/DELIVERY.md:78-83`；① 已由 W9「模型测试走数据面」完成（§10.1）、③ 已由三期 W2 完成（§6.1） | 交付段的历史条目只增不减 | 每期收口时清一遍 §5，或把 §5 改成「本期未做」并随期滚动 | 高 |
+| R09-027 | P3 | 整齐 | `docs/DELIVERY.md` §5「范围外 / 后续」4 条里至少 2 条已完成（①「接真实基座网关」、③「趋势窗口化」） | `docs/DELIVERY.md:78-83`；① 已由 W9「模型测试走基座网关」完成（§10.1）、③ 已由三期 W2 完成（§6.1） | 交付段的历史条目只增不减 | 每期收口时清一遍 §5，或把 §5 改成「本期未做」并随期滚动 | 高 |
 | R09-028 | P3 | 整齐 | `ops/README.md` 描述了不存在的 `ops/shots/` 目录，且没列 11 个现行门禁脚本（`import_lint.py`、`edge_fx_scope.py`、`dashboard_date_guard.mjs`、`check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、`check-flow-mock.mjs`、`check-dashboard-date-guard.mjs`、`check-bundle.mjs`、`routes-json.mjs`、`responsive_matrix.mjs`、`w6_acceptance.mjs`、`acceptance/w7_*.mjs`×10） | `ops/README.md:12-16`（`shots/` 行）、`:22-34`（常用命令 6 条） | README 是二期写的，脚本集逐期增长没回头更新 | 重写 ops/README 为门禁清单表（脚本 / 检查什么 / 依赖 / 耗时 / 是否在 CI），并删 `shots/` 行 | 高 |
 
 ### 说明：本票未发现 P0
 
-按研究约定 §2 的定义，P0 = 数据错误或丢失、安全漏洞、核心功能不可用、错误计费或错误下发。本票审的是结构与文档一致性，未触及运行时数据面；唯二接近 P0 的候选（R09-001 报表时间窗断言、R09-002 汇率边界脚本）经查证均为**断言/脚本腐坏**而非产品缺陷（产品侧时间窗与汇率逻辑不在本票范围，且 R09-001 的断言字面量已与实现对不上，可判定是门禁陈旧），故定为 P1。
+按研究约定 §2 的定义，P0 = 数据错误或丢失、安全漏洞、核心功能不可用、错误计费或错误下发。本票审的是结构与文档一致性，未触及运行时基座网关；唯二接近 P0 的候选（R09-001 报表时间窗断言、R09-002 汇率边界脚本）经查证均为**断言/脚本腐坏**而非产品缺陷（产品侧时间窗与汇率逻辑不在本票范围，且 R09-001 的断言字面量已与实现对不上，可判定是门禁陈旧），故定为 P1。
 
 ## 专项测量
 
@@ -131,7 +131,7 @@
 | # | 文件 | 位置 | 现状 | 应以什么为准 |
 |---|---|---|---|---|
 | D-01 | `README.md` | :261 「设计要点」寻址 | 「**寻址**：Vendor（厂商）→ Upstream（上游，连接地址 + 协议风格 + 最多 20 把平权密钥）→ UpstreamModel…」 | GLOSSARY §1 + ADR-030：厂商域整体退役，第一层只有 Upstream；`docs/DECISIONS.md:37-38` 同口径 |
-| D-02 | `README.md` | :268 「健康」 | 「控制面只做人工 Ban / Cooldown（ADR-006）」 | GLOSSARY §3：「封禁 Ban」已废（2026-11-19 用户裁定），措施只有「关闭 / 冷却」；引用应是 ADR-025/027 |
+| D-02 | `README.md` | :268 「健康」 | 「用户平台只做人工 Ban / Cooldown（ADR-006）」 | GLOSSARY §3：「封禁 Ban」已废（2026-11-19 用户裁定），措施只有「关闭 / 冷却」；引用应是 ADR-025/027 |
 | D-03 | `README.md` | :93 seed 输出 | 「审计 64」 | `docs/api-contract.md` §6 = 61（DELIVERY §9.3 明写「较 W6 口径的 64 条少 3」） |
 | D-04 | `README.md` | :225 验证 | 「五期基线 836 passed / 18 warnings」 | 实测 1072 用例（`pytest --collect-only -q`）；现行基线应引用 DELIVERY 最新段或直接给命令 |
 | D-05 | `README.md` | :286 文档表 | 「`docs/DECISIONS.md` ADR-001 至 ADR-028」 | 实际到 ADR-030（`docs/DECISIONS.md:548`）；DELIVERY §1 :21 已写对 |
@@ -144,7 +144,7 @@
 | D-12 | `ops/checks/routes.json` | 整文件 | 生成于 `0d96c84`，之后 `web/src/routes.ts` 改了 4 次；重新生成后有 3 行差异（`/upstreams/:id` 缺 `permission: upstreams:read`，`/audits` 标题「审计」→「审计日志」） | `web/src/routes.ts`（GLOSSARY §8 声明的唯一清单来源） |
 | D-13 | `docs/DELIVERY.md` | :45 §2 演示数据规模 | 「**8 公开模型**（6 failover + 2 weighted）/ **16 目标**」 | `docs/api-contract.md` §6：「24 公开模型（16 自动 + 8 手建）/ 32 目标」——且 GLOSSARY §1.1 规定 DELIVERY「只引用不复写」 |
 | D-14 | `docs/DELIVERY.md` | :5 状态段 | 「…均未 push」 | 远端实际只有 `main` 与 `w8/docker-deploy`（`git branch -a`）；该句对 W5–W7 仍成立，但缺 W8/W9 的 push 状态，且掩盖了 44 条票分支未清理的事实 |
-| D-15 | `docs/DELIVERY.md` | :78-83 §5 范围外 | ①「接真实数据面」、③「趋势窗口化」均已完成 | §6.1（W2 看板）、§10.1（W9 模型测试走数据面） |
+| D-15 | `docs/DELIVERY.md` | :78-83 §5 范围外 | ①「接真实基座网关」、③「趋势窗口化」均已完成 | §6.1（W2 看板）、§10.1（W9 模型测试走基座网关） |
 | D-16 | `docs/DELIVERY.md` | :340 §10.4 | 「check-dashboard-date-guard 8/8」「terminology_audit PASS（error 0）」 | 实测该脚本共 9 项、现为 8/9（exit 1）；`--strict` 亦 exit 1 |
 | D-17 | `docs/DECISIONS.md` | :5,25,45,115,131 | ADR-001/002/003/005/006 状态「建议 · 待评审」 | 同文件 ADR-007~030 全部「已定（日期 + 来源）」；ADR-004 已按评审 #8 改过 |
 | D-18 | `docs/DECISIONS.md` | :277(ADR-014) / :339(ADR-016) / :358(ADR-018) | 无任何「已被取代」标注；正文仍写 41 权限键、admin/agent/user 三角色、导航含账单/管理员、简化 llm 模式四选一 | ADR-019/023/024（推翻记录只写在后者自己的状态行） |
@@ -260,7 +260,7 @@
 - **未跑全量 pytest**（按工单要求归 08 票）；本票只跑 `--collect-only` 统计用例数（1072）。
 - **未跑 `npm run build` / `vite build`**（避免覆盖其他研究票在用的 `web/dist`）；因此 `check-bundle` 的产物体积数据来自 HEAD 现有的 `web/dist`，不是本分支重建的结果；R09-014 的「删依赖」也未做 build 级验证。
 - **浏览器类门禁全部只列不跑**（`acceptance_browser.mjs`、`interaction_audit.mjs`、`responsive_matrix.mjs`、`w6_acceptance.mjs`、`acceptance/*.mjs` 11 个），故无法判断它们当前是否也腐坏——**很可能至少有部分已腐坏**（R09-001 已证明一个 W6 时代的浏览器脚本在 W9 UI 变更后失效）。
-- **未起控制面实例**，因此 OpenAPI 路径数是用 `ops/contract/gen_ts.py` 内部的 `_openapi_spec()`（同一份 app 构建）取的，与「起服务后 GET /openapi.json」等价但不是同一路径；若 Lead 要求严格实测，可用隔离端口 3899 起实例复测。
+- **未起用户平台实例**，因此 OpenAPI 路径数是用 `ops/contract/gen_ts.py` 内部的 `_openapi_spec()`（同一份 app 构建）取的，与「起服务后 GET /openapi.json」等价但不是同一路径；若 Lead 要求严格实测，可用隔离端口 3899 起实例复测。
 - **未审计 `web/dist` 构建产物内容**、**未审计 `api/.data_store/`**、**未读 `ops/experiments/ag-lab/.env.e15`**（红线）。
 - **未进入仓库外 4 个 worktree**（只列出），因此无法判断它们与主仓的漂移程度。
 - **依赖用量扫描用的是 import 字面量匹配**，能覆盖 `import X from "pkg"` / `require("pkg")` 形态；动态 `import("pkg")` 与 CSS 内 `@import` 未逐一枚举（tailwindcss/tw-animate-css 走 CSS，已单独核实）。
@@ -278,7 +278,7 @@
 
 ```
 /
-├── api/            控制面（l01~l07 分层，src/ scripts/ tests/）
+├── api/            用户平台（l01~l07 分层，src/ scripts/ tests/）
 ├── web/            管理台（src/ scripts/ public/，dist/ 不入库）
 ├── docs/           文档体系（见下）
 ├── ops/            质量门禁与实验证据（分门禁/实验两层）

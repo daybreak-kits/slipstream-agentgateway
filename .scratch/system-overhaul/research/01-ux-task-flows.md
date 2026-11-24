@@ -17,16 +17,16 @@
 
 | ID | 严重度 | 目标标签 | 现象 | 证据 | 根因 | 建议方向 | 置信度 |
 |---|---|---|---|---|---|---|---|
-| R01-001 | P1 | 便捷/整齐 | 新建上游到可用跨 3 页面，唯一 apply 入口不在上下文。实测 `/upstreams` → 新建 → 填地址/密钥 → 保存 → 拉取模型 → 导入 → 切模型页确认自动公开 → 切网关策略页下发；本实例界面没有 apply 按钮（脚本 `POST /admin/config/apply` 才生效），数据面 404 → 200 前用户无从得知「未生效」 | `t01-run.mjs`, `t01-continue.mjs`, `t01-verify.mjs`; `t01-01-list-entry.png`, `t01c-01-discover.png`, `t01-06-after-save.png`, `t01-03-quickstart-status-before-apply.png`; `web/src/pages/upstreams.tsx:452`, `web/src/pages/upstream_detail.tsx:361`, `web/src/components/upstreams/connection-tab.tsx:176`, `web/src/components/upstreams/discover-dialog.tsx:198`, `web/src/pages/gateway-policies.tsx:173` | 上游保存只写库（注释在 `upstream_detail.tsx:159`），apply 是策略页私有动作；快速上手页只显示「已生效」状态无 action | 上游详情/模型页提供「保存并下发」主按钮，或至少在快速上手页把状态卡改为可点击的下发入口；把「拉取模型 → 导入」后自动跳转/提示「已自动公开 17 个模型」 | 高 |
+| R01-001 | P1 | 便捷/整齐 | 新建上游到可用跨 3 页面，唯一 apply 入口不在上下文。实测 `/upstreams` → 新建 → 填地址/密钥 → 保存 → 拉取模型 → 导入 → 切模型页确认自动公开 → 切网关策略页下发；本实例界面没有 apply 按钮（脚本 `POST /admin/config/apply` 才生效），基座网关 404 → 200 前用户无从得知「未生效」 | `t01-run.mjs`, `t01-continue.mjs`, `t01-verify.mjs`; `t01-01-list-entry.png`, `t01c-01-discover.png`, `t01-06-after-save.png`, `t01-03-quickstart-status-before-apply.png`; `web/src/pages/upstreams.tsx:452`, `web/src/pages/upstream_detail.tsx:361`, `web/src/components/upstreams/connection-tab.tsx:176`, `web/src/components/upstreams/discover-dialog.tsx:198`, `web/src/pages/gateway-policies.tsx:173` | 上游保存只写库（注释在 `upstream_detail.tsx:159`），apply 是策略页私有动作；快速上手页只显示「已生效」状态无 action | 上游详情/模型页提供「保存并下发」主按钮，或至少在快速上手页把状态卡改为可点击的下发入口；把「拉取模型 → 导入」后自动跳转/提示「已自动公开 17 个模型」 | 高 |
 | R01-002 | P1 | 稳定/整齐 | 币种符号不一致：看板/日志金额 `$`，模型管理价格列与价目页 `¥`，用户管理流水 `¥`，运营设置基准币为 USD；充值输入只接受 `¥`/无前缀，输入 `$100` 后确认按钮禁用但不说明原因 | `clue-currency.mjs`; `clue-01-topup-yuan-symbol.png`, `clue-02-topup-dollar-input.png`, `t04-02-topup-dialog.png`, `t07-03-after-price-save.png`, `t12-01-dashboard.png`; `web/src/lib/format.ts:155-158`, `:196-207`, `:240-243`, `web/src/components/users/topup-dialog.tsx:38`, `web/src/components/users/users-panel.tsx:220` | `fmtPricePerM` 写死 CNY、`fmtSignedMicro` 写死 `¥`、`parseYuanToMicro` 只剥 `^¥`，与 `base_currency=USD` 的看板口径相悖 | 金额展示统一走 `fmtMoney(micro, baseCurrency)`，输入框接受 `$`/`¥` 双前缀并在标签明示币种；错误提示写明「只接受数字或 $ / ¥ 前缀」 | 高 |
 | R01-003 | P1 | 可诊断/稳定 | 使用日志成功请求旁显示「尝试 2 次」，展开后第 1 轮 200、第 2 轮「无状态 · /response」，运维容易误判为发生过重试或故障 | `clue-attempts.mjs`, `clue-attempts2.mjs`; `clue-03-attempt-twice-on-200.png`, `t05-04-attempt-popover.png`; `web/src/components/logs/request-attempt-chain.tsx`, `web/src/pages/logs.tsx:565` | 数据里确实有两行 attempt，伪尝试来自适配器（本票不查根因）；界面把原始行数无差别显示为「N 次尝试」 | 在计数与展示层过滤 `outcome=unknown` 的伪尝试，或对「无状态」行加「探测」标签并只在失败时计入尝试次数 | 高（体验），根因未查 |
-| R01-004 | P1 | 可诊断/便捷 | 使用日志回流延迟 60 秒且界面无提示：请求 19:47:09 发出后立刻查「没有匹配的日志」，点「刷新」也不拉数据；约 1 分钟后 API 已能看到，但用户无法从界面得知等待原因 | `latency.mjs`, `latency2.mjs`, `clue-refresh.mjs`; `x-latency-log-fresh.png`, `clue-04-logs-refresh.png`, `t05-03-5xx-results.png`; 请求时间由数据面 curl 记录（11:47:09 UTC）；`api/src/l07_jobs/runner.py` 后台任务 60 秒周期 | 日志来自后台拉取，界面不知道「数据未到」；刷新按钮只重查控制面现有库 | 日志页空态/筛选无结果时显示「使用日志每 60 秒回流一次，请稍后刷新」与最近回流时刻；刷新按钮给「正在等待数据面回流」反馈 | 高 |
+| R01-004 | P1 | 可诊断/便捷 | 使用日志回流延迟 60 秒且界面无提示：请求 19:47:09 发出后立刻查「没有匹配的日志」，点「刷新」也不拉数据；约 1 分钟后 API 已能看到，但用户无法从界面得知等待原因 | `latency.mjs`, `latency2.mjs`, `clue-refresh.mjs`; `x-latency-log-fresh.png`, `clue-04-logs-refresh.png`, `t05-03-5xx-results.png`; 请求时间由基座网关 curl 记录（11:47:09 UTC）；`api/src/l07_jobs/runner.py` 后台任务 60 秒周期 | 日志来自后台拉取，界面不知道「数据未到」；刷新按钮只重查用户平台现有库 | 日志页空态/筛选无结果时显示「使用日志每 60 秒回流一次，请稍后刷新」与最近回流时刻；刷新按钮给「正在等待基座网关回流」反馈 | 高 |
 | R01-005 | P2 | 便捷 | 关闭的上游模型 `glm-5.3` 不在原行变「启用」而是被稳定分区到末尾，25 行/页，用户须跳到末页才找到；关闭后 toast 仅「已关闭」未告知位置 | `t06-run.mjs`, `t06-run2.mjs`, `t06-run3.mjs`; `t06-02-after-close.png`, `t06-06-last-page-closed-row.png`, `t06-07-restored.png`; `web/src/lib/table-order.ts:6-14`, `web/src/components/models/availability.ts:211`, `web/src/pages/models.tsx:521` | `partitionClosedLast` 设计如此，toast 不说明 | toast 改为「已关闭，已移至列表末尾」；或给关闭行添加「已关闭」筛选/搜索快捷入口 | 高 |
 | R01-006 | P2 | 整齐/便捷 | 模型价格修改虽保存成功（后端 `3.0/9.0/1.5` 已核对），但价目页首屏 25 行里受上游排序影响不易定位，模型页进价列写「¥」而看板写「$」；用户核对需跨页 | `t07-run2.mjs`; `t07-02-dirty-fields.png`, `t07-04-pricing-page.png`; `web/src/pages/models.tsx:285-303`, `web/src/lib/format.ts:240` | 币种与位置问题叠加，无「变更后高亮/定位」 | 保存后 toast 提供「在价目页查看」链接；价目页支持 `?q=模型名` 深链定位 | 中 |
 | R01-007 | P2 | 便捷/整齐 | 「修改策略 → 保存并下发 → 回滚上一版」需三处：策略页编辑+页头「试运行校验/保存并下发」→ 配置版本页 → 点目标版本「详情」抽屉 → 「回滚到此版本」；策略页无「回滚上一版」快捷动作 | `t08-run3.mjs`, `t08-rollback2.mjs`; `t08-07-after-apply.png`, `t08-08-config-revisions.png`, `t08-10-rollback-confirm.png`, `t08-11-after-rollback.png`; `web/src/pages/gateway-policies.tsx:240-255`, `web/src/pages/config_revisions.tsx:136` | 页面按资源切分，缺少任务级串联 | 策略页保存成功 toast 增加「回滚此变更」深链；配置版本页支持列表行直接回滚（保留确认） | 高 |
 | R01-008 | P2 | 上手/安全 | 客户登录后侧栏仍列出 13 项（含网关策略、审计、配置版本、运营设置等），无权限页面仅靠路由守卫拦；进入会看到空/403 类页面，客户不知道自己能做什么 | `t15-customer.mjs`, `t15-customer2.mjs`, `clue-customer-nav.mjs`; `t15-01-customer-home.png`, `t15-03-customer-client-keys.png`; `web/src/components/layout/nav-items.ts:45-85`, `web/src/routes.ts` nav 配置 | 导航可见权限与路由守卫都从 `routes.ts` 派生，但部分项未挂 `permission`（如审计、配置版本挂了但仍对客户渲染；实测客户侧栏 13 项） | 侧栏按 `usePermissions().can` 严格过滤；客户首页只显示「模型试验/连接密钥/用户设置」三件可达任务 | 中 |
 | R01-009 | P2 | 整齐/便捷 | 模型试验声称可调「思考等级」，但参数面板中该项标「（只读）」，实际不可调；20 项参数折叠在多个二级面板中，首次调参需多次展开 | `t10-chat.mjs`, `t10-model.mjs`; `t10-02-after-send.png`, `t10-03-params-panel.png`; `web/src/pages/playground.tsx:238-252`, `web/src/components/playground/params-panel.tsx` | 思考等级由登记模型能力决定，UI 未解释「为何只读」 | 只读项旁给出「模型登记未声明思考档位，去模型管理补登记」的说明与深链，而不是裸「只读」 | 高 |
-| R01-010 | P2 | 整齐/上手 | 全局搜索入口在顶栏，文案提示 `⌘K / Ctrl+K`，实测 `Ctrl+K` 可打开；通知中心能打开，但里面混入「无法连接控制面 API」「登录成功」等自动通知，用户难以分辨哪些需要行动 | `t16-run.mjs`, `t16-notif.mjs`; `t16-01-global-search.png`, `t16-02-search-results.png`, `t16-03-notification-center.png`; `web/src/components/global-search.tsx:199-208`, `web/src/components/layout/notification-center.tsx:74` | 统一 toast 写入通知中心，未分级 | 通知加「需处理/信息」筛选，未读计数只算需处理项 | 中 |
+| R01-010 | P2 | 整齐/上手 | 全局搜索入口在顶栏，文案提示 `⌘K / Ctrl+K`，实测 `Ctrl+K` 可打开；通知中心能打开，但里面混入「无法连接用户平台 API」「登录成功」等自动通知，用户难以分辨哪些需要行动 | `t16-run.mjs`, `t16-notif.mjs`; `t16-01-global-search.png`, `t16-02-search-results.png`, `t16-03-notification-center.png`; `web/src/components/global-search.tsx:199-208`, `web/src/components/layout/notification-center.tsx:74` | 统一 toast 写入通知中心，未分级 | 通知加「需处理/信息」筛选，未读计数只算需处理项 | 中 |
 | R01-011 | P3 | 便捷 | 新建上游/用户/密钥等表单首控件有 autofocus，但键盘 Tab 从页顶到「新建上游渠道」需 24 次；任务 3 新建用户需 Tab 24 次到「新建用户」 | `keyboard-t1-t3.mjs`, `kb-t3.mjs`; `kb-t1-after-enter.png`, `kb-t03-after-keyboard-form.png`; `web/src/components/layout/nav-items.ts` 15 项侧栏 + topbar 按钮先于主内容 | 焦点顺序按 DOM，主操作在侧栏 15 项之后 | 加 `Skip to content` 链接或全局 `Alt+N` 新建快捷键；任务 1/3 纯键盘可完成但成本高 | 高 |
 | R01-012 | P3 | 整齐 | 1024×768 下 10 个关键页面无横向溢出；进入主内容约 640ms、骨架屏 0（内容先出框架后填数据），未见加载占位 | `cross.mjs`, `cross2.mjs`; `x-1024-upstreams.png`, `x-1024-users.png`, `x-1024-logs.png`; `ops/checks/lib/session.mjs:70-113` 同口径探测 | 页面本身响应快，但交互审计要求的「骨架/空态区分」在快速路径上不可见 | 保持；对慢接口（拉取模型/模型探测）单独补骨架 | 高 |
 
@@ -99,7 +99,7 @@ P0 0 条；P1 4 条（R01-001/002/003/004）；P2 6 条；P3 2 条。
 
 ## 待用户裁决
 
-1. **「保存」与「下发」的关系**：选项 A 上游/模型保存后自动下发（一步到位，但每次改动都影响数据面）；选项 B 增加显式「保存并下发」按钮（推荐，保留保存草稿能力）；选项 C 全局「待下发变更」横幅+一键下发（最规范但工作量大）。
+1. **「保存」与「下发」的关系**：选项 A 上游/模型保存后自动下发（一步到位，但每次改动都影响基座网关）；选项 B 增加显式「保存并下发」按钮（推荐，保留保存草稿能力）；选项 C 全局「待下发变更」横幅+一键下发（最规范但工作量大）。
 2. **页面合并边界**：选项 A 在「快速上手」页做一站式接入向导（新建上游→拉模型→签密钥→下发）；选项 B 仅在各页补跨页深链与提示（推荐，低成本）；选项 C 不动结构只改文案。
 3. **币种单一来源**：选项 A 全站跟随运营设置 base_currency（推荐，符合 GLOSSARY §5）；选项 B 全站固定 USD；选项 C 全站固定 CNY。当前三套并存不可接受。
 4. **尝试链计数口径**：选项 A 前端过滤伪尝试，尝试次数只算真实上游调用（推荐）；选项 B 保留原始计数但标注「含探测」；选项 C 等后端修根因后再改 UI。
@@ -109,7 +109,7 @@ P0 0 条；P1 4 条（R01-001/002/003/004）；P2 6 条；P3 2 条。
 ## 局限与未覆盖
 
 - 任务 14 的「构造校验失败 → 界面处理下发失败 → 回滚上一版」未能完整复现：前端在原始 JSON 阶段就把非法配置拦下（显示「无法保存：…」），网关策略表单也无法单独构造 4xx+无 health 的合法下发失败（默认重试码不含 4xx）；实际跑通的是策略成功下发 + 配置版本页回滚成功。下发失败后的错误展示与一键修复路径未覆盖。
-- 任务 1 的「确认已生效」依靠直接 `POST /admin/config/apply` + 数据面 curl 验证，因为界面没有 apply 入口；这本身就是 R01-001 的证据。
+- 任务 1 的「确认已生效」依靠直接 `POST /admin/config/apply` + 基座网关 curl 验证，因为界面没有 apply 入口；这本身就是 R01-001 的证据。
 - 任务 7 的价目页核对以 API 值 + 页面搜索为准，未逐一翻遍 33 行；工单所述「模型页与价目页一致」在币种符号层面不一致（R01-002）。
 - 键盘任务 1 只走完「Tab 到新建并 Enter 进入新页」，未纯键盘完成全字段录入（输入框 autofocus 与角色下拉键盘可用已在任务 3 验证）；任务 3 纯键盘到角色选择，最后提交用鼠标点按。
 - 回流时延只测到「约 1 分钟后 API 可见」，界面从「没有匹配」到自动出现新行的精确秒数未测（无自动轮询观察）；不把它写成精确 SLA。
@@ -121,8 +121,8 @@ P0 0 条；P1 4 条（R01-001/002/003/004）；P2 6 条；P3 2 条。
 - 报告路径：`.scratch/system-overhaul/research/01-ux-task-flows.md`
 - 证据目录：`.scratch/system-overhaul/evidence/01-ux-task-flows/`（130 张 PNG + 71 个 `.mjs` 脚本 + `lib.mjs`）
 - 起止端口：
-  - 控制面/管理台 `http://127.0.0.1:3891`（Lead 预起，未重启/关闭）
-  - 数据面 `http://127.0.0.1:3881`（Lead 预起，调用 `/v1/chat/completions` 产生真实流量）
+  - 用户平台/管理台 `http://127.0.0.1:3891`（Lead 预起，未重启/关闭）
+  - 基座网关 `http://127.0.0.1:3881`（Lead 预起，调用 `/v1/chat/completions` 产生真实流量）
   - 模拟上游 `127.0.0.1:3801`、`127.0.0.1:3802`（Lead 预起，未重启）
   - 未向 3700/3600/8000/任何真实上游发请求；未执行 docker；未读写 `api/.data_store/`
 - 运行过的命令（均在工作树根或证据目录）：

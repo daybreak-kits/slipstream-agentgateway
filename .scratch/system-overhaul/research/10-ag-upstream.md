@@ -1,4 +1,4 @@
-# 10 · 数据面上游能力与修复状态复核
+# 10 · 基座网关上游能力与修复状态复核
 
 **工作票**：`.scratch/system-overhaul/issues/10-ag-upstream.md`
 **对象**：开源项目 agentgateway，本仓钉版 **1.7.0**（Git revision `26f5aebe99a36a037fe54f8080a608aca5547e15`，二进制 `ops/experiments/ag-lab/bin-e14/agentgateway.exe`）
@@ -20,12 +20,12 @@
 2. **可准备删掉的绕行代码**：在**当前钉版 1.7.0 上，暂无可删**；它们都是在 1.7.0 缺位时做的必要绕行。若追上游 main：
    - 顶层 `policies[]` route-level retry 绕行（挂 `internal/llm:request` 实现 LLM 请求内重试）可考虑改用上游 `llm.policies.retry`（`LocalLLMPolicy.retry` + `http/retry.rs`，已合并但未发布）；
    - 基于 OTel span 树排序推断尝试次序的 `decode_attempts` 可考虑由 `upstreamCalls` CEL 字段直接取尝试目标/码/错误；
-   - 控制面为拿 `agw.ai.original_model` 做归因而做的 alias/路径拼接映射，可简化为直接读 `gen_ai_request_model` 旁的 `agw.ai.original_model`。
+   - 用户平台为拿 `agw.ai.original_model` 做归因而做的 alias/路径拼接映射，可简化为直接读 `gen_ai_request_model` 旁的 `agw.ai.original_model`。
    出处：`api/src/l03_adapters/agentgateway/render.py:26-48`（top-level retry 绕行注解）、`api/src/l03_adapters/agentgateway/telemetry.py:124-163`（`decode_attempts`）、`crates/agentgateway/src/telemetry/log.rs:1964`（`agw.ai.original_model`）。置信度：高。
 
 3. **会松动的设计前提**：
    - **单机共置**：上游 `localRateLimit` 明确是“每实例自行限流，跨实例共享需配远程限流服务”；`statsAddr`/`readinessAddr` 默认绑全网卡（`[::]:15020/15021`），同主机多实例必须显式配 `adminAddr/statsAddr/readinessAddr` 且每次下发后重新注入。单机共置假设会松动，应按多实例端口隔离设计。出处：`schema/config.md`（`localRateLimit`、`config.statsAddr`/`config.readinessAddr`）、`crates/agentgateway/src/config.rs:391-410`（默认值）。
-   - **自建账本**：上游 `modelCatalog` 已能按模型/密钥/服务层级产出 USD 成本，`budget` 已落盘并每 5s 刷新，`agctl standalone logs/analytics` 可查询用量；但预算计数仍在进程内、重启清零（源码 `budget/database.rs` 预加载但 `refresh` 按窗口重置），控制面账本仍是权威。自建账本可退为“诊断/兜底”，但不能立即删。出处：`schema/config.md`（`modelCatalog`、`storage`）、`crates/agentgateway/src/http/budget/database.rs:27-85`、`controller/pkg/cli/standalone/logs.go`。
+   - **自建账本**：上游 `modelCatalog` 已能按模型/密钥/服务层级产出 USD 成本，`budget` 已落盘并每 5s 刷新，`agctl standalone logs/analytics` 可查询用量；但预算计数仍在进程内、重启清零（源码 `budget/database.rs` 预加载但 `refresh` 按窗口重置），用户平台账本仍是权威。自建账本可退为“诊断/兜底”，但不能立即删。出处：`schema/config.md`（`modelCatalog`、`storage`）、`crates/agentgateway/src/http/budget/database.rs:27-85`、`controller/pkg/cli/standalone/logs.go`。
    - **混合渲染形态**：上游 1.7.0 已支持完整形态 `gateways/routes/backends[].ai` 并能在请求内跨组 failover（E16/E17 实测），简化 `llm` 模式不再是唯一可选；渲染层若想保持“无感重试”产品语义，未来应迁到完整形态。出处：`schema/config.md`（`backends[].ai`、`routes[].policies.retry`）、P0-RESULTS E16/E17。
    - **遥测走回环**：多 worker 下第二进程遥测端口绑定失败只警告静默降级（本仓 R08-006，已复现），上游无针对 multi-worker 的端口分配约束，遥测不可用不应降级为静默。出处：本仓 `08-runtime-stability.md` R08-006、`crates/agentgateway/src/management/`（admin/stats/readiness 各自绑定）。
 
@@ -51,14 +51,14 @@
 | R10-002 | P0 | 稳定 | E17 `outlierdetection` `SystemTime` overflow panic（OpenRouter `:free` 429 的 `x-ratelimit-reset` 纪元时间）**未修复** | `crates/agentgateway/src/http/outlierdetection.rs:60` 与 v1.7.0 字节相同（blob `a66e32a2`），HEAD 未改动 | `UNIX_EPOCH + Duration::from_secs(retry_after)` 后 `duration_since(now)` 在纪元远超当前时间时 panic | 接 429 上游前自行规避（限制 `retry_after` 范围或补丁）并追踪 upstream | 高 |
 | R10-003 | P1 | 可诊断 | E19 `upstreamCalls` CEL 在 v1.7.0 不存在 | `git grep upstreamCalls v1.7.0 -- crates/` 无结果；PR #4044（merged 2026-10-29）新增 | 功能在 1.7.0 后才合并 | 追 main 使用，或继续用 span 树推断 | 高 |
 | R10-004 | P1 | 可诊断 | `llm.policies.retry` 在 v1.7.0 被拒收（E13），HEAD 已原生支持 | `types/local.rs:2692` `LocalLLMPolicy.retry`（HEAD 独有）；v1.7.0 `LocalLLMPolicy` 无 retry 字段 | 1.7.0 LLM 配置面未开放 retry | 升级到 main 后可用原生 retry 替代顶层 `policies[]` 绕行；1.7.0 保留现有绕行 | 高 |
-| R10-005 | P2 | 可诊断 | `gen_ai.request_model`/`gen_ai.response_model`/`gen_ai.provider_name` 语义与 `agw.ai.original_model` 归因源澄清 | `telemetry/log.rs:900-960`（`gen_ai_*` 列填充）、`log.rs:1964`（`agw.ai.original_model`）、`model_router.rs:1441`（原始模型） | 请求体/上游/原始模型三者在重写后会分叉 | 控制面归因用 `agw.ai.original_model`（公开名），`gen_ai_request_model`（实际上游名）二者并存，不要混用 | 高 |
+| R10-005 | P2 | 可诊断 | `gen_ai.request_model`/`gen_ai.response_model`/`gen_ai.provider_name` 语义与 `agw.ai.original_model` 归因源澄清 | `telemetry/log.rs:900-960`（`gen_ai_*` 列填充）、`log.rs:1964`（`agw.ai.original_model`）、`model_router.rs:1441`（原始模型） | 请求体/上游/原始模型三者在重写后会分叉 | 用户平台归因用 `agw.ai.original_model`（公开名），`gen_ai_request_model`（实际上游名）二者并存，不要混用 | 高 |
 | R10-006 | P2 | 可诊断 | OTel span 中 `/response` 伪尝试被误当成上游尝试 | `httpproxy.rs:3203-3260`（Primary/Llm 客户端 span）、`webhook.rs:258`（Guardrail/回调 `/response`）、`log.rs:2734-2738`（`outbound.kind/subtype` 属性） | 护栏 webhook 调用也生成客户端 span | 仅按 `kind=Primary && subtype=Llm` 计入尝试，`/response` 视作内部处理 | 高 |
 | R10-007 | P2 | 安全 | 管理接口 `/api/runtime`、`/api/config/raw`、`/api/config/effective` **无可配鉴权**，默认靠 `adminAddr` 回环 `127.0.0.1:15000` 隔离；文档称“管理接口默认未鉴权、靠回环安全，不要搬离回环” | `crates/agentgateway/src/ui.rs:99-105`（路由无 auth 中间件）、`config.rs:391-395`（`admin_addr` 默认 localhost:15000）、`secure-ui` 文档（admin 接口保持未鉴权、按默认回环） | 设计上把管理面当本地运维口，不做 HTTP 级鉴权 | 不要把管理端口暴露到公网；如需鉴权在入口代理/网络层做；统一实例按 05 L11 注入非冲突地址 | 高 |
 | R10-008 | P2 | 稳定 | `config.storage.mode ∈ {file, hybrid, readOnly}`，默认 `file`；`file` 模式启动时会往配置文件写回 `config.session.key` | `lib.rs:546-556`（`ConfigStoreMode`）、`config.rs:463-469`（hybrid 要求 DB、readOnly 禁止写）、`config.rs:1219-1268`（`persist_session_key` 写文件） | UI 托管配置的写入目标由 storage 决定 | 若要避免写配置文件，用 `readOnly`（配合 `SESSION_KEY` 环境变量）或 `hybrid`（写 DB） | 高 |
 | R10-009 | P2 | 性能/稳定 | `modelCatalog` 原生成本追踪：按模型/服务层级/密钥 USD 成本，`cost` 取 响应模型 > 请求模型 > 原始模型；budget 按 key 且落盘每 5s 刷新，但**重启清零** | `schema/config.md:modelCatalog`、`llm/catalog/mod.rs:225-265`（成本查找回退）、`http/budget/database.rs:27-85`（预加载+5s flush） | 预算计数主体在内存，DB 只做预加载/刷新，窗口过期才重置 | 自建账本保留为权威，AG budget 只做单实例兜底 | 中 |
 | R10-010 | P2 | 可诊断 | 用量日志导出/查询：`/api/logs/search/get/tail`、`agctl standalone logs`（过滤状态/模型/提供方/trace-id）、OTLP 导出；无独立 UI 导出；SQLite 表结构 1.7.0 后**未变** | `ui.rs` (`/api/logs/*`)、`controller/pkg/cli/standalone/logs.go`、`sqlite_migrations` 仍 2 个且 `git diff` 无变更 | 设计上以管理 API + CLI + OTLP 为查询通道 | 用 `agctl standalone logs` 或直接查 `request_logs`（游标 `started_at + id`），无额外导出需开发 | 高 |
 | R10-011 | P2 | 整齐 | `config.sensitiveHeaders` 确切行为：在 `Authorization`/`Proxy-Authorization` 外再额外脱敏列出的头，仅对 trace/debug 输出生效 | `http/mod.rs:mark_sensitive_headers`、`schema/config.md:config.sensitiveHeaders` | 头被标记 `set_sensitive` 后日志/追踪脱敏 | 把系统保护头清单渲染进 `sensitiveHeaders`，不依赖 trace 输出做审计 | 中 |
-| R10-012 | P2 | 稳定 | 多实例：`statsAddr`/`readinessAddr` 默认绑全网卡 `[::]:15020/15021`，`adminAddr` 默认回环 `127.0.0.1:15000`；同主机多实例**必须**逐实例配三地址，且每次下发后重新注入 | `config.rs:391-410`（默认值）、`P0-RESULTS` L11（管理/指标/就绪地址可配但适配层未渲染）、`secure-ui` 文档 | 数据面自身三个监听各独立默认端口 | 控制面渲染 `config.adminAddr/statsAddr/readinessAddr`，每次下发后注入，避免端口冲突 | 高 |
+| R10-012 | P2 | 稳定 | 多实例：`statsAddr`/`readinessAddr` 默认绑全网卡 `[::]:15020/15021`，`adminAddr` 默认回环 `127.0.0.1:15000`；同主机多实例**必须**逐实例配三地址，且每次下发后重新注入 | `config.rs:391-410`（默认值）、`P0-RESULTS` L11（管理/指标/就绪地址可配但适配层未渲染）、`secure-ui` 文档 | 基座网关自身三个监听各独立默认端口 | 用户平台渲染 `config.adminAddr/statsAddr/readinessAddr`，每次下发后注入，避免端口冲突 | 高 |
 | R10-013 | P3 | 整齐 | 图片类调用 `/v1/images/generations` 不记词元、不改写模型名；与 1.7.0 行为一致（E14b 结论未被 HEAD 改动推翻） | `log.rs:1449`（`DetectedOperation.Image` → `image_generation`）、模型列表路由单一行，`model_router.rs:92` | images 响应无 `usage` 字段 | 账本对图片类调用按 0 词元或按请求计费，文档说明 | 中 |
 | R10-014 | P3 | 可诊断 | 路由**不能**直接按请求体里的 `model` 匹配；`llm.models[].matches` 只支持请求头匹配；虚拟模型 `routing.conditional` 用 CEL `when`（可引用 `llm.requestModel`） | `schema/config.md:llm.models[].matches[].headers`、`llm.virtualModels[].routing.conditional`、`cel.md:llm.requestModel` | 模型匹配在请求解析阶段，body 改写发生后才生效 | 混合形态仍按 public model 名 + conditional 路由，不依赖 body model 匹配 | 中 |
 | R10-015 | P2 | 整齐 | schema 趋势：`PricingTier` 新增 `ultrafast/fast` + `Unknown(String)` 兜底；`modelCatalog.serviceTier` 新增两值；budget 新增 DB 迁移；`llm.models[].displayName` 新增；`deny_unknown_fields` 保持，未来字段增量为主，破坏性变更少但不可排除 | `git diff v1.7.0 HEAD -- crates/llm/catalog/mod.rs`、`schema/config.md`、`P0-RESULTS` E8（validate-only 可捕未知字段） | 正向演进，未删除旧字段 | 升级门禁保留 `--validate-only` + 契约测试 + schema 断言，可应对 | 中 |
@@ -117,7 +117,7 @@
 
 以下均为低风险、不改契约、可单独派工：
 
-1. **在归因表达式中加入 `agw.ai.original_model`**：把控制面 `public_model` 回填为 `agw.ai.original_model`（公开模型名），保留 `gen_ai_request_model` 做实际上游名，消除 anthropic 风格下 `public_model_id` 为 NULL 的归因错误（对应 05 票 R05-001/003）。证据：`telemetry/log.rs:1964`、`cel.md:llm.originalModel`、05 票 L2 矩阵。
+1. **在归因表达式中加入 `agw.ai.original_model`**：把用户平台 `public_model` 回填为 `agw.ai.original_model`（公开模型名），保留 `gen_ai_request_model` 做实际上游名，消除 anthropic 风格下 `public_model_id` 为 NULL 的归因错误（对应 05 票 R05-001/003）。证据：`telemetry/log.rs:1964`、`cel.md:llm.originalModel`、05 票 L2 矩阵。
 2. **OTel 尝试识别按 `kind=Primary && subtype=Llm` 过滤**：把 `decode_attempts` 中把所有 client span 当尝试的逻辑改为只取 LLM 主出站调用，排除 `/response` 护栏回调。证据：`httpproxy.rs:3203-3260`、`webhook.rs:258`、`telemetry.py:124-163`。
 3. **渲染 `config.adminAddr/statsAddr/readinessAddr`**：每次下发后在配置顶层注入三地址，避免同主机多实例端口冲突（05 票 L11）。证据：`config.rs:391-410`、`schema/config.md`。
 4. **对接 429 上游前做 `retry_after` 范围守卫**：在调用 OpenRouter 等可能返回超大 `x-ratelimit-reset` 纪元时间的上游前，限制 `SystemTime` 运算范围，规避 E17 panic。证据：`outlierdetection.rs:60`（v1.7.0 与 HEAD 相同）。
@@ -129,7 +129,7 @@
 | 决策项 | 选项 | 推荐 | 依据 |
 |---|---|---|---|
 | 是否追踪上游 main（为 `llm.policies.retry` / `upstreamCalls` / `agctl standalone logs` 做准备） | A. 不追，继续钉 1.7.0 并保留所有绕行；B. 在隔离环境跑 main 验证后决定 | A（短期），B（下一版本窗口） | R10-001/R10-003/R10-004：新能力未发布，追 main 需自行承担未发布版本风险 |
-| 管理接口暴露面 | A. 保持回环 + 入口代理鉴权；B. 在数据面层给 `/api/*` 加鉴权 | A | R10-007：上游本身不提供管理 API 鉴权，官方明确依赖回环隔离 |
+| 管理接口暴露面 | A. 保持回环 + 入口代理鉴权；B. 在基座网关层给 `/api/*` 加鉴权 | A | R10-007：上游本身不提供管理 API 鉴权，官方明确依赖回环隔离 |
 | 自建账本与 AG budget 分工 | A. 账本权威 + AG budget 单实例兜底（现状）；B. 逐步把额度下放到 AG modelCatalog + budget | A（现阶段） | R10-009：AG budget 重启清零，不足以做持久精确计费 |
 | 混合渲染形态迁移到完整 `gateways/routes/backends[].ai` | A. 保持简化 `llm` 模式；B. 开始规划渲染层迁移 | B（长期） | R10-004/R10-012：完整形态已支持请求内跨组 failover，是“无感重试”的原生路径 |
 
@@ -141,7 +141,7 @@
 - `upstreamCalls` CEL 与 `llm.policies.retry` 的**运行时行为**仅从源码与 PR 描述断定，未在实例上跑；标记为“源码/文档断定，未实测”。
 - 带路径的 MCP webhook 端点（`mcp.endpoints`）对应 PR #4473 处于 open 状态，未合并到 v1.7.0，故列为“未合并、不可用”。
 - 未查清：上游是否对“管理端口暴露面”有正式的安全建议文档（仅在 secure-ui 文档中以“按默认回环、不要搬离”口头表达）；`gen_ai_provider_name` 在不同 api_style 下的确切取值与 05 票 L2 矩阵基本一致，未在文档站单独页落实（源码已确认）。
-- 未覆盖：Kubernetes/xDS 模式下的对应能力（本票聚焦 standalone 数据面）、`agctl` 的全部子命令与退出码、模型目录的离线导入流程（`agctl catalog import` 仅在 controller 目录见到，未展开）。
+- 未覆盖：Kubernetes/xDS 模式下的对应能力（本票聚焦 standalone 基座网关）、`agctl` 的全部子命令与退出码、模型目录的离线导入流程（`agctl catalog import` 仅在 controller 目录见到，未展开）。
 
 ---
 

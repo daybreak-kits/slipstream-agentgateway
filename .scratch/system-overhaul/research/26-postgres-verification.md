@@ -46,7 +46,7 @@
 - 严格模式下失败的 350 个全部来自 6 个测试造数入口，属于测试自身的假设。产品代码里 19 处相关写法静态排查全部安全，写接口实测也全部成功。
 - 真正的方言缺陷只有日志查询里的三处：`GLOB`（7 个用例）、`CASE`（4 个）、`round`（2 个）。
 
-**本票没有回答的**：`user_daily` 在混合币种下的表现；26 个标为 SQLite 专属而跳过的用例在 PostgreSQL 上的等价覆盖；三个迁移脚本在 PostgreSQL 上的运行；带真实数据面二进制的下发链路。
+**本票没有回答的**：`user_daily` 在混合币种下的表现；26 个标为 SQLite 专属而跳过的用例在 PostgreSQL 上的等价覆盖；三个迁移脚本在 PostgreSQL 上的运行；带真实基座网关二进制的下发链路。
 
 ## 结论
 
@@ -102,11 +102,11 @@
 
 - 数据库 `probe_write`（扫描后已删除），种子同样由 `seed_demo.py` 写入。
 - 53 次合法写请求（先建后改再删），跳过 SSE `/admin/playground/stream`。
-- 状态码：2xx 47、503 1（数据面未启动，预期）、401 1（演示密码已被前一轮改掉）、404 1（重复删同一密钥）、409 3（删除被引用的模型/上游、删除内置角色，均为产品的业务守卫）。
+- 状态码：2xx 47、503 1（基座网关未启动，预期）、401 1（演示密码已被前一轮改掉）、404 1（重复删同一密钥）、409 3（删除被引用的模型/上游、删除内置角色，均为产品的业务守卫）。
 - **没有任何方言导致的写接口失败**：先建父行、再建子行的标准流程全部 201；带成员的公开模型、带密钥/模型的上游在真实接口上都能创建；配置下发与回滚（`POST /admin/config/apply`、`POST /admin/config/rollback/{revision_id}`）在假适配器路径外也成功（200）；删公开模型级联成员 204。
 - 重点一（父子同请求）：`POST /admin/public-models` 带 `targets` 返回 201；`POST /admin/upstreams` 成功后再 `POST /admin/upstreams/{id}/keys`、`POST /admin/upstream-models` 均 201。
 - 重点二（带下游数据的删除）：只有价目行未被产品删除时会撞外键——见 `40-probe-02-delete.json`；写扫描里删的是无价目行的新建模型，故 204。
-- 重点三（下发与回滚）：进程内 `POST /admin/config/apply` 与 `POST /admin/config/rollback/{revision_id}` 都 200；未使用假适配器（容器内不能用真实数据面二进制），属于「真实适配器的写文件路径」，不是 `test_fake_adapter_main_flow.py` 的注入路径。
+- 重点三（下发与回滚）：进程内 `POST /admin/config/apply` 与 `POST /admin/config/rollback/{revision_id}` 都 200；未使用假适配器（容器内不能用真实基座网关二进制），属于「真实适配器的写文件路径」，不是 `test_fake_adapter_main_flow.py` 的注入路径。
 
 ### 全量测试四轮（`23-compare.txt`、`23b-compare.txt`；归因见 `27-triage.md`）
 
@@ -138,9 +138,9 @@
 
 ## 局限与未覆盖
 
-1. **方言开关新增的 26 个跳过**：四轮里 PG 各 skipped 34，SQLite 只 skipped 8；多出的 26 个是 `dialect.sqlite_only(...)` 标记的 SQLite 文件/迁移类用例（旧库文件、数据面日志库），它们的操作对象本身就是 SQLite 文件，所以**这些路径没有在 PostgreSQL 上验证**。本阶段补做了 3 个 `init_db` 旧库形状探针（40-probe-03/03b），但不是对那 26 个用例的逐条移植。
+1. **方言开关新增的 26 个跳过**：四轮里 PG 各 skipped 34，SQLite 只 skipped 8；多出的 26 个是 `dialect.sqlite_only(...)` 标记的 SQLite 文件/迁移类用例（旧库文件、基座网关日志库），它们的操作对象本身就是 SQLite 文件，所以**这些路径没有在 PostgreSQL 上验证**。本阶段补做了 3 个 `init_db` 旧库形状探针（40-probe-03/03b），但不是对那 26 个用例的逐条移植。
 2. **三个迁移脚本与 seed 相关用例只在 SQLite 上跑**：`api/scripts/migrate_priority_v2.py`、`migrate_multikey_v2.py`、`migrate_unify_users.py` 相关用例被 `sqlite_only` 跳过；本阶段只实测了 `seed_demo.py`（在 PG 上成功）与 `init_db` 的部分旧库形状。
-3. **没有 Linux 版数据面二进制**：8 个需要真实 `agentgateway` 的用例在两方言下都跳过；本阶段的下发/回滚只覆盖控制面写配置与写 revision，不覆盖二进制预校验、数据面启动与回流。
+3. **没有 Linux 版基座网关二进制**：8 个需要真实 `agentgateway` 的用例在两方言下都跳过；本阶段的下发/回滚只覆盖用户平台写配置与写 revision，不覆盖二进制预校验、基座网关启动与回流。
 4. **进程内应用没有监听端口**：所有 HTTP 请求都通过 `TestClient`，没有真实网络栈、没有 cookie/CSRF 的浏览器行为；对 CORS、TLS、代理头等中间件路径未验证。
 5. **写扫描的载荷是最小合法集合**：不是全参数组合；例如 `/admin/config/apply` 只用了 `{"reason": "probe"}`，各种带 policy/guardrail 的下发没有逐一测。
 6. **R06-002 的形态与研究票不同**：本探针只构造了「失败+成功两条 cost_entries」这一种触发方式；研究票里描述的那份 site-a 真实库没有复制进隔离环境（涉及 `.data_store/`，红线禁止读取）。

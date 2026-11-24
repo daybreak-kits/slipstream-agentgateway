@@ -1,6 +1,6 @@
 # 02 · 全站视觉体系与元素层次一致性审计
 
-研究票：`../issues/02-visual-consistency.md`。站点：Lead 预起的隔离实例 `http://127.0.0.1:3892`（无数据面，账号 admin/admin12345）。取样时间 2026-11-23。主体为 17 个功能页 + 上游详情 + 公开模型编辑 + 5 个用户设置分区 + 3 个运营设置分区 + 登录/404；截图 84 张（详见 §3）。所有结论以截图、DOM 计算样式、计算色对比度与源码为依据；术语按 `docs/GLOSSARY.md`，设计规范按 `docs/DESIGN-AUDIT.md`（三期 §1 至 §7、四期 §1 至 §17、W7 §21）。
+研究票：`../issues/02-visual-consistency.md`。站点：Lead 预起的隔离实例 `http://127.0.0.1:3892`（无基座网关，账号 admin/admin12345）。取样时间 2026-11-23。主体为 17 个功能页 + 上游详情 + 公开模型编辑 + 5 个用户设置分区 + 3 个运营设置分区 + 登录/404；截图 84 张（详见 §3）。所有结论以截图、DOM 计算样式、计算色对比度与源码为依据；术语按 `docs/GLOSSARY.md`，设计规范按 `docs/DESIGN-AUDIT.md`（三期 §1 至 §7、四期 §1 至 §17、W7 §21）。
 
 ## 结论
 
@@ -13,7 +13,7 @@
 7. 任意值类（Tailwind `[...]` 语法）共 137 处：原语层 42 处、页面/业务层 95 处；`components/ui` 中 `time-range-picker.tsx` 零引用，`users/pricing/playground` 三个页面文件直接写页头而不是引用 `PageHeader`（P2，原语层/页面层）。
 8. 浅色主题下 `--text-faint` = `#7b8494`，对 `--bg` 3.55:1、对 `--surface` 3.77:1、对 `--surface-2` 3.43:1，低于 4.5:1；主体文字 `--text-body` 13.81:1、标题 16.69:1，深色主题 `--text-faint` 对三种底色 5.5 / 5.08 / 4.66，全部达标（P1，token 层）。
 9. 窄视口没有横向溢出：375/768/1024 三档下 375 宽的登录、模型列表、日志列表 `scrollWidth = clientWidth`，off-canvas 导航、448/343px 弹窗、820px 上游模型抽屉、146×146 HoverInfo 均正常（P3，原语层）。
-10. 数据面不可用的空态表达成体系（快速上手页的「未启用（外部数据面）」用 muted 文案 + 不生成示例地址），不属于缺陷；但同一状态在多个位置重复解释，信息密度偏高（P3，页面层）。
+10. 基座网关不可用的空态表达成体系（快速上手页的「未启用（外部基座网关）」用 muted 文案 + 不生成示例地址），不属于缺陷；但同一状态在多个位置重复解释，信息密度偏高（P3，页面层）。
 
 ## 发现清单
 
@@ -56,7 +56,7 @@
 | settings-profile | light/dark | 1440 | faint 说明 3.55–3.77:1；卡片 padding 12 与 24 混用 | P1/P2 | `settings-profile-light-1440.png` |
 | public-model-edit | light/dark | 1440 | 9 个面板 4 种内边距；列宽 32/72/169/195 等非 4px 节奏 | P2 | `public-model-edit-light-1440.png` |
 | upstream-detail | light/dark | 1440 | 「操作」列 th/td align 不一致；其余 6 列一致 | P2 | `upstream-detail-light-1440.png` |
-| quick-start | light/dark | 1440 | 副标题 faint 3.55:1；「未启用（外部数据面）」重复 3 次（正常状态，不报缺陷） | P1/P3 | `quick-start-light-1440.png` |
+| quick-start | light/dark | 1440 | 副标题 faint 3.55:1；「未启用（外部基座网关）」重复 3 次（正常状态，不报缺陷） | P1/P3 | `quick-start-light-1440.png` |
 | playground | light/dark | 1440 | 3 处任意值；页面只 import `Button`；375 无溢出 | P2/P3 | `playground-light-1440.png` |
 | 其余 8 页 | light/dark | 1440 | 结构整齐，未见新 P1；沿用上述对齐/行高/token 结论 | P2/P3 | 对应 `*-{theme}-1440.png` |
 
@@ -139,7 +139,7 @@ grep -rnF '<button' web/src --include='*.tsx' | grep -v 'components.ui' | cut -d
 - VLM 图像理解工具在本会话耗尽配额，无法对 84 张 PNG 逐张用模型描述；改为 Read 工具逐张打开截图 + Pillow 像素取样 + DOM 几何/计算样式探针（`geometry.json`、`probe-*.json`）提供精确坐标与颜色。「截图必须亲自看」以人工打开 + 数值化复核完成，未用视觉模型做主观打分。
 - 未覆盖三态主题的「跟随系统」第三态（只测显式 light/dark）；未覆盖打印样式、高对比度模式、键盘焦点顺序的视觉呈现；未覆盖全部 33 条浏览器验收 URL 中的旧入口重定向页（8 条，均为瞬时跳转）。
 - 375 宽只抽查登录与 models/logs 列表；未覆盖 375 下的看板、表单长页、抽屉内滚动。
-- 弹窗/抽屉只截「打开未提交」态，未测校验错误、提交中、成功反馈的视觉；数据面不可用的错误态只在快速上手页与模型试验空会话里看到，未提交会触发 503 的请求（符合「只看不改」约束）。
+- 弹窗/抽屉只截「打开未提交」态，未测校验错误、提交中、成功反馈的视觉；基座网关不可用的错误态只在快速上手页与模型试验空会话里看到，未提交会触发 503 的请求（符合「只看不改」约束）。
 - 主题切换会写隔离实例里的用户偏好（`PUT /admin/auth/preferences`），属于工单允许范围；截图抓取期间未修改任何业务数据。
 
 ## 证据索引

@@ -33,7 +33,7 @@
 | R06-003 | P0 | 稳定 / 整齐 | 用量事件/账本按名称关联模型，公开模型改名即失联、同名即错账 | `evidence/06-db-schema/l2_attribution.txt`、`l2_wrong_model.txt`（Lead 站点 A 真实流量）：`provider` 出现协议名 `openai`(27)/`anthropic`(8)；`charge_entries.public_model_id` NULL 19 条、`cost_entries.upstream_model_id` NULL 20 条；88 条 `glm-5.3` 的 charge 全部记到手写公开模型 `glm-5.3`，而实际服务方是 3 个上游的 4 个上游模型；15 个上游模型名跨 2–3 个上游重名 | `usage_ingest.py:558`（`cache.public_model(row.public_model)` 名字查）、`usage_ingest.py:399-412`（`_resolve_cost_target` 按名字候选 + 「第一个 enabled 匹配」兜底，`select(UpstreamModelORM)` 无 ORDER BY）；`public_models.name` 有唯一约束但 `upstream_models.name` 没有，`(upstream_id, name)` 也没有 | 事件表落 `public_model_id` / `upstream_model_id` 三个可空 id 列（外键），名称只留作展示快照；给 `upstream_models` 加 `UNIQUE(upstream_id, name)`；`_resolve_cost_target` 的兜底改成确定性的 | 高（已在真实流量上量化） |
 | R06-004 | P0 | 稳定 | 裸关键词日志检索在 PostgreSQL 上必然 500 | `api/src/l05_service/log_query.py:318-321`：`expression.op("GLOB")("*[^ -~]*")`；调用点 `routers_ops.py:351` → `keyword_prefilter` → `_haystack_fallback` → `_non_ascii`；生产库是 `postgresql+psycopg://…@db:5432`（`docker-compose.yml:32`） | `GLOB` 是 SQLite 文件匹配算子，PostgreSQL 无此算子；该表达式没有方言分支 | 换成方言中立写法（`~ '^[ -~]*$'` 正则，或 `translate()`/`octet_length` 比较），或按方言分支；本机无 PostgreSQL 可测，**静态分析，未在 PostgreSQL 上实测** | 高（代码路径确定；SQL 方言事实确定） |
 | R06-005 | P1 | 稳定 / 整齐 | SQLite 上外键形同虚设；同样的删除代码在 PostgreSQL 上会失败 | `evidence/06-db-schema/pg_parity.txt` §1：`PRAGMA foreign_keys` 默认 `0`；打开后删 `upstream_models`（有 6 条 `upstream_prices` 指向它）→ `FOREIGN KEY constraint failed`；删带 `api_keys` 的 `users` → 同样失败。`make_engine`（`base.py:16-22`）只设 `check_same_thread=False`，从不设该 pragma | 全库只有 7 条外键且无一条 `ON DELETE CASCADE`；`delete_upstream`（`upstream_ops.py:988-1026`）删密钥/探测/模型但**不删 `upstream_prices`**；`delete_upstream_model`（`crud.py:530-552`）同样不删 | 补 `PRAGMA foreign_keys=ON`（SQLite 连接初始化事件）；给 `upstream_prices.upstream_model_id` 等加 `ON DELETE CASCADE`；把级联责任写进删除代码 | 高（SQLite 侧实测；PostgreSQL 侧静态分析） |
-| R06-006 | P1 | 性能 / 稳定 | 用量事件只增不删，且每行带原始附件 | `evidence/06-db-schema/measurements.txt` §D；site-a 实测 `gateway_usage_events` 占 167936 bytes / 297 行 = **565 字节/行**，`raw_json` 平均 300.3 字节、最大 1932 字节；`l07_jobs/log_cleanup.py:93` 只清 `request_attempts`，注释明写「usage events / ledger rows are never retention」；`grep` 全仓无 `gateway_usage_events` 的删除路径 | 事件表同时承担「不可变事实」与「可搜索原始记录」两个职责，ADR-021 的 `log_retention_days` 只作用于数据面自己的日志库 | 拆表：`gateway_usage_events` 只留归一化事实列，`raw_json` 落到独立的 `usage_event_payloads` 并挂留存；或给事件表加分区/按天归档 | 高（实测） |
+| R06-006 | P1 | 性能 / 稳定 | 用量事件只增不删，且每行带原始附件 | `evidence/06-db-schema/measurements.txt` §D；site-a 实测 `gateway_usage_events` 占 167936 bytes / 297 行 = **565 字节/行**，`raw_json` 平均 300.3 字节、最大 1932 字节；`l07_jobs/log_cleanup.py:93` 只清 `request_attempts`，注释明写「usage events / ledger rows are never retention」；`grep` 全仓无 `gateway_usage_events` 的删除路径 | 事件表同时承担「不可变事实」与「可搜索原始记录」两个职责，ADR-021 的 `log_retention_days` 只作用于基座网关自己的日志库 | 拆表：`gateway_usage_events` 只留归一化事实列，`raw_json` 落到独立的 `usage_event_payloads` 并挂留存；或给事件表加分区/按天归档 | 高（实测） |
 | R06-007 | P1 | 性能 | 计费 pass 把整张事件表读进内存 | `usage_ingest.py:282` `events = session.scalars(select(GatewayUsageEventORM)).all()`；`_BillingCache.__init__`（:83-114）再全量拉 `upstreams`/`upstream_models`/`public_models`/`upstream_prices`；`usage_ingest.py:276-281` 把两张结果表的 `gateway_event_id` 全量读成 set | 「把每事件一次 SQL 换成每批常数次 SQL」的优化只换了方向没换量级：批大小固定为全表 | 计费改成按时间窗/游标增量处理（只处理上次计费水位之后的事件）；`_BillingCache` 的参考表加载加 TTL 或按需 | 高（代码路径确定；量级推断） |
 | R06-008 | P1 | 稳定 | 旧库在 PostgreSQL 上启动会失败 | `base.py:59-64` 的顺序是 `create_all → _ensure_additive_columns → _backfill → _drop_retired_columns → _drop_retired_tables`；`_RETIRED_COLUMNS` 含 `upstreams.vendor_id` 等旧 FK 列，而 `vendors` 表在 `_drop_retired_tables` 里**之后**才删；SQLite 分支（`base.py:107-114`）显式跳过被 FK 约束的列，PostgreSQL 分支没有这个跳过 → `ALTER TABLE upstreams DROP COLUMN vendor_id` 会因 FK 依赖报 `DependentObjectsStillExist`；`base.py:120-123` 只 `except OperationalError`，而该错误在 SQLAlchemy 里不是 `OperationalError` | 退役清理是为 SQLite 写的，对 PostgreSQL 的依赖顺序没有处理 | 先删引用方表/约束再删被引用列；或按方言分支；或直接用迁移工具接管（见重设计选项） | 中高（SQLAlchemy 异常映射需在真 PostgreSQL 上确认；**静态分析，未在 PostgreSQL 上实测**） |
 | R06-009 | P1 | 整齐 / 可诊断 | 没有 schema 版本标记 | `base.py:48-66` 的 `init_db` 是唯一的 schema 演进机制（加列 / 删列 / 删表）；`api/scripts/` 下 4 个脚本全是**数据**迁移（多密钥、优先级语义、角色改名、用户合并），只有 `app_settings` 里的 `multikey_semantics` / `priority_semantics` 两个数据标记；无 `alembic_version` 表 | `init_db` 只能表达「加一列」「删一列」「删一张表」，改类型 / 改约束 / 改列名都要手写 SQL | 引入 Alembic（基线怎么定见 §5）；在此之前至少加一张 `schema_migrations` 表记录已执行的 DDL 步骤 | 高 |
@@ -221,7 +221,7 @@
 **对 PostgreSQL 的影响**：收益最大也最彻底（分区、JSONB/GIN、tsvector、`FOR UPDATE`、真正的外键图）。SQLite 侧只能退而求其次（无分区、无 JSONB、GIN），**SQLite 与 PostgreSQL 的能力差距会进一步拉大** —— 如果未来 SQLite 只用于开发/演示，需要接受两套行为。
 
 **与 ADR 的冲突（显式列出）**：
-- **与 ADR-007 冲突**：ADR-007 写「控制面：`ledger_entries` 记充值/扣减，**用户余额为权威值**」。档 C 把余额降级为缓存 → **与 ADR-007 冲突**，需要用户重新裁定「余额 vs 账本谁是权威」。这是档 C 最大的决策点。
+- **与 ADR-007 冲突**：ADR-007 写「用户平台：`ledger_entries` 记充值/扣减，**用户余额为权威值**」。档 C 把余额降级为缓存 → **与 ADR-007 冲突**，需要用户重新裁定「余额 vs 账本谁是权威」。这是档 C 最大的决策点。
 - **与 ADR-011 冲突（轻微）**：ADR-011 强调「每条账带 `price_version_id`，改价不重算历史」——档 C 的 id 化不影响这条。
 - **与 ADR-004 / ADR-027 冲突（轻微）**：档 C 若保留 `availability_rules` 唯一权威 + 投影列，需同步把 ADR-004 的「投影列不得删除」改成「投影列随迁移一并删除」，否则两处口径打架。
 - **与 ADR-019 冲突（轻微）**：ADR-019 明确「`admin_users` 表与 `users.admin_user_id` 关联退役」，档 C 物理删 `admin_user_id` 是**执行** ADR-019 而非冲突。
@@ -260,9 +260,9 @@
 
 1. **未在 PostgreSQL 上实测**：本机没有可用测试库（用户的库在 WSL/Docker 里，红线禁止触碰）。R06-004（GLOB）、R06-008（`init_db` 退役顺序与异常类型）、R06-005（删除路径的 FK 失败）三条结论均标注「**静态分析，未在 PostgreSQL 上实测**」；其中 R06-004 的 SQL 方言事实是确定的（PostgreSQL 无 `GLOB` 算子），R06-008 的异常类型需在真库上确认 SQLAlchemy 对 `DependentObjectsStillExist` 的映射。
 2. **未跑全量 pytest**（按研究约定 §5.1，全量由 R08 票统一跑）。本票只做了针对具体约束的脚本级验证。
-3. **未起 HTTP 服务**：本票不需要控制面进程，结论全部来自 seed 后临时库 + Lead 站点 A 临时库的只读查询 + 代码路径分析，因此**没有占用任何端口，也没有起过任何后台进程**。
+3. **未起 HTTP 服务**：本票不需要用户平台进程，结论全部来自 seed 后临时库 + Lead 站点 A 临时库的只读查询 + 代码路径分析，因此**没有占用任何端口，也没有起过任何后台进程**。
 4. **`cost_daily` 的日聚合正确性只在 SQLite 上验证**：R06-002 的机制（SQLAlchemy 把 delete+insert 折叠成 executemany UPDATE）已在 SQL 日志中钉死，但「PostgreSQL 上同样的 UPDATE 折叠是否产生同样的覆盖」未实测（SQLAlchemy 的 UOW 是方言无关的，但未实测）。
-5. **未评估数据面 SQLite（AG 自己的 `ag-data.db`）的表结构**：本票只审控制面库；数据面请求日志表由适配层拥有，属 05/08 票范围。
+5. **未评估基座网关 SQLite（AG 自己的 `ag-data.db`）的表结构**：本票只审用户平台库；基座网关请求日志表由适配层拥有，属 05/08 票范围。
 6. **未测并发下的 SQLite 锁行为**：`busy_timeout` 未设时写锁冲突的实际表现未在多进程下实测（R06-024 结论基于代码事实）。
 7. **`bills.my_spend` 的 Python 循环规模影响未量化**（R06-019）：给出了代码路径与 ADR-022 的冲突，未给出实际耗时的基线测量。
 8. **`raw_json` 增长是外推**：565 字节/行来自 Lead 站点 A 的 297 行真实流量（含 43 个自动暴露模型的流量特征），按 1000 req/min 外推，未做长期采样。
@@ -291,11 +291,11 @@
 | `.scratch/system-overhaul/evidence/06-db-schema/l2_wrong_model.txt` | 上述 l2_wrong_model.py 的完整输出 |
 | `.scratch/system-overhaul/evidence/06-db-schema/work/` | 复现脚本的工作副本（`l5.db` / `l5b.db` / `l5sql.db` / `pgparity.db`），均为 seed 库的拷贝 |
 
-只读参考（未修改）：`.scratch/system-overhaul/evidence/lead-sites/site-a/audit.db`（Lead 站点 A：297 条真实数据面流量 + seed 演示数据）。
+只读参考（未修改）：`.scratch/system-overhaul/evidence/lead-sites/site-a/audit.db`（Lead 站点 A：297 条真实基座网关流量 + seed 演示数据）。
 
 ### 起止端口
 
-**本票没有起任何进程、没有占用任何端口。** 未使用 3896 / 4396（分配给本票的端口未使用，因为本票的结论全部可由临时库只读查询得到，无需起控制面）。未向 3700 / 3600 / 8000 / 3891 / 3892 / 3893 / 3894 / 3895 / 3897 / 3898 / 3801 / 3802 / 3805 / 3808 发任何请求。收尾时用 `netstat -ano` 确认无本票遗留的监听进程。
+**本票没有起任何进程、没有占用任何端口。** 未使用 3896 / 4396（分配给本票的端口未使用，因为本票的结论全部可由临时库只读查询得到，无需起用户平台）。未向 3700 / 3600 / 8000 / 3891 / 3892 / 3893 / 3894 / 3895 / 3897 / 3898 / 3801 / 3802 / 3805 / 3808 发任何请求。收尾时用 `netstat -ano` 确认无本票遗留的监听进程。
 
 ### 运行过的命令
 
