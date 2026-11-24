@@ -26,7 +26,7 @@
 
 | 术语 | 定义 | 易混 |
 |---|---|---|
-| 模型探测 Model probe | `POST /admin/upstreams/{id}/models/probe`：对上游**已保存**模型逐个经基座网关发一次最小非流式 chat（16 token、单模型 60s 超时），使用自动公开名 `<上游>/<模型>` 与内置“测试专用”凭据；请求经 AG 鉴权、路由并写入用量日志，返回每模型 `ok/status/latency_ms/error_type/message/usage`。测试结果不再落私有 probe 表，可从 `GET /admin/upstreams/{id}/models/test-results` 按日志回读 | 与「拉取模型」不同：探测验证已知模型能否调用；与接口风格 `auto` 的「自动探测」不同：那是配置风格推断，不发起上游调用；与「连接密钥测试」不同：后者只验证密钥鉴权，不发模型请求 |
+| 模型探测 Model probe | `POST /admin/upstreams/{id}/models/probe`：对上游**已保存**模型逐个经基座网关发一次最小非流式 chat（16 token、单模型 60s 超时），使用自动公开名 `<上游>/<模型>` 与操作人自己的第一把有效连接密钥（十期裁决，待实施）；请求经 AG 鉴权、路由并写入用量日志，返回每模型 `ok/status/latency_ms/error_type/message/usage`。测试结果不再落私有 probe 表，可从 `GET /admin/upstreams/{id}/models/test-results` 按日志回读 | 与「拉取模型」不同：探测验证已知模型能否调用；与接口风格 `auto` 的「自动探测」不同：那是配置风格推断，不发起上游调用；与「连接密钥测试」不同：后者只验证密钥鉴权，不发模型请求 |
 | 模型拉取 Discover models | `POST /admin/upstreams/{id}/discover-models`：从上游拉取候选模型清单，不自动建记录，管理员再选择导入 | 旧名「发现模型」已废；不是探测（不做逐模型调用验证） |
 | 尝试链 / 路由链 RequestAttempt | ADR-028：一次客户端请求的逐次上游尝试（attempt_no、上游、模型、状态码、错误类型/文本、耗时、结果），存 `request_attempts`；数据仍经 `GET /admin/logs/{event_id}/attempts` 读取。W7 t06 起日志页**没有独立「尝试」列**：`attempts_count > 0` 时模型旁显示分叉图标，点开 popover 看每行模型/状态/耗时、可展开错误详情 | 不是请求日志本身（`request_logs` 仍 1 请求 1 行）；历史日志无链路记录时显示「无链路记录」；与 OTel/trace/span 概念无关（系统层不出现） |
 | 冷却互斥 Cooldown exclusivity | 同一 scope 的**单次冷却**与**周期冷却**互斥：一种生效时另一种的创建/改期返回 409 `CONFLICT`，`details` 固定 `{blocking_rule_ids, cooldown_until_ms, window_end_ms}`；仅改 note 的 PATCH 放行（ADR-027，取代 ADR-004 叠加口径） | 批量冷却的冲突项进 `failed[]`，不整体失败；关闭（closed）不参与互斥 |
@@ -49,9 +49,9 @@
 | 术语 | 定义 | 易混 |
 |---|---|---|
 | 自动公开模型 AutoPublicModel | `public_models.auto_generated=true` 的直调公开模型，名字固定为 `<上游名>/<模型名>`；创建/导入上游模型时自动生成，已有同名手建公开模型时复用或报冲突；上游模型删除时只清理自动行。客户可直接按这个名字调用，不必先手工编排公开模型 | 不是手建公开模型：手建行可自由命名、编排多成员；自动行只有一个成员；`auto_generated` 只表示来源，不改变路由能力 |
-| 测试专用凭据 Test credential | 系统内置的隐藏用户与 `sk-` 密钥（名为“测试专用”），在首次启动/首次下发前创建；只用于经基座网关的模型探测。明文仅服务端解密后使用，不出现在用户列表、密钥列表或前端 | 不是客户的连接密钥，也不是「模型试验」使用的 playground 凭据；不要把它暴露给上游或前端 |
-| 模型测试 Model test | 模型探测的实际动作：用户平台用自动公开名 + 测试专用凭据请求基座网关，非流式、`hi`、最多 16 输出 token；成功/失败都会写 AG 用量日志，因此 token 消耗可在使用日志看到。结果以日志为唯一事实源 | 不是管理面直连上游；不是连接密钥测试；不是拉取模型；不是模型试验对话 |
-| 模型测试结果 Test result | `GET /admin/upstreams/{id}/models/test-results`：按测试专用凭据和公开模型名取最近一条用量事件，返回 `ok/status/latency_ms/started_at_ms/input_tokens/output_tokens/error`；没有日志时省略该模型 | 从 `gateway_usage_events` 回读，不是单独的结果表；日志尚未拉取时可能暂时为空 |
+| 测试专用凭据 Test credential | 已退役（十期裁决，待实施） | 原先是系统内置的隐藏用户与一把 `sk-` 密钥，只用于经基座网关的模型探测。十期裁定「谁测的谁出钱」：模型试验与模型测试都用操作人自己的第一把有效连接密钥，隐藏用户与这把密钥不再存在（ADR-036） | 不是客户的连接密钥；不要把它暴露给上游或前端 |
+| 模型测试 Model test | 模型探测的实际动作：用户平台用自动公开名 + 操作人自己的第一把有效连接密钥请求基座网关，非流式、`hi`、最多 16 输出 token；成功/失败都会写 AG 用量日志，因此 token 消耗可在使用日志看到。结果以日志为唯一事实源 | 不是管理面直连上游；不是连接密钥测试；不是拉取模型；不是模型试验对话 |
+| 模型测试结果 Test result | `GET /admin/upstreams/{id}/models/test-results`：按操作人所用的那把连接密钥和公开模型名取最近一条用量事件，返回 `ok/status/latency_ms/started_at_ms/input_tokens/output_tokens/error`；没有日志时省略该模型 | 从 `gateway_usage_events` 回读，不是单独的结果表；日志尚未拉取时可能暂时为空 |
 
 ## 1.4 十期新增词条（W10，已裁决、待实施）
 
