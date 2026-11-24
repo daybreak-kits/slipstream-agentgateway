@@ -64,7 +64,7 @@ Blocked by: 18
 | `POST /admin/users/{id}/balance/refund` | 接上：账本抽屉的退款 |
 | `POST /admin/usage/pull` | 接上：日志页的刷新按钮（ADR-038） |
 | `GET /admin/config/status`、`GET /admin/config/revisions/latest` | 接上：系统状态页与配置版本页（ADR-038） |
-| `POST /admin/upstreams/{id}/test-connection` | 接上：上游表单的「测试连接」，由「首装到第一次调通的最短路径」票定 |
+| `POST /admin/upstreams/{id}/test-connection` | 删除：界面用的是逐把密钥的测试接口 `/{id}/keys/test`（上游详情页页头），这个整上游探测接口是旧的、没有调用方 |
 | `GET /admin/unpriced` | 清单并进日志页的筛选（成本或收费状态为待补价），接口删除 |
 | `POST /admin/unpriced/recompute` | 删除：待补价改为自动补算 |
 | `GET /admin/billing/ledger`、`GET /admin/usage/ledger` | 与 `GET /admin/users/{id}/ledger` 合并成一个账本列表，可见范围由后端过滤（「客户与分销商的数据边界」票） |
@@ -78,7 +78,7 @@ Blocked by: 18
 
 ### 给后续票的输入
 
-- 「首装到第一次调通的最短路径」：接口路径统一 `/api/v1/`；上游的「测试连接」接口接进表单；列表与下拉都是服务端搜索。
+- 「首装到第一次调通的最短路径」：接口路径统一 `/api/v1/`；列表与下拉都是服务端搜索。
 - 「性能专项的取舍」：大表总数封顶的数字；搜索与排序在各列表上要的索引。
 - 「CI 与门禁自动化」：接口清单闸、鉴权闸；`docs/api-contract.md` 按新路径与新形状重写后的权威性。
 - 「操作反馈与防呆规范」：冲突、重名、补算三种反馈的写法；422 文字行的展示。

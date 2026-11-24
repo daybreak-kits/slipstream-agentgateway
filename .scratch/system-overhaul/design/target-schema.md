@@ -199,7 +199,7 @@
 
 取代 `app_settings`（设置项与三份策略配置）、`fx_snapshots`，以及第一版的 `ops_settings` 与 `policy_configs`。设置页和网关策略页改的是同一行的不同列，所以版本号按段记：有人改护栏，不会让另一个正在改策略的人报冲突。汇率由每日任务更新，不动版本号。
 
-**不保留**两个「默认限流参数」（`default_tokens_per_minute`、`default_concurrency`）：界面上能改，没有代码读，密钥表也没有限速列；基座网关 1.7.0 只支持全局限速，做不到逐密钥限速（`api/src/l03_adapters/agentgateway/adapter.py:235`）。
+**不保留**两个「默认限流参数」（`default_tokens_per_minute`、`default_concurrency`）：界面上能改，没有代码读，密钥表也没有限速列；限速的真身在网关策略页，基座网关 1.7.0 只能给所有用户设同一档的每分钟限速，做不到逐密钥不同的限速（`api/src/l03_adapters/agentgateway/adapter.py:235`、`render.py:438-462`）。
 
 ### 运行
 
