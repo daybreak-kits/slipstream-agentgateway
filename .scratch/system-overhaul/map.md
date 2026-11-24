@@ -3,7 +3,7 @@
 - 立图：2026-11-23，分支 `w10/system-review`，tracker 为本地 markdown（约定见 `docs/agents/issue-tracker.md`）。
 - 前沿查询：按下方「裁决顺序」从上往下，取第一张 `Status: open` 的票。`Blocked by:` 只记真实依赖（上游那张的答案会改变这张要问的问题），所以同时可领的票可能不止一张；相邻而不互为依赖的票，只是按轻重缓急排的先后。编号小者优先是 tracker 的默认，本图不用。
 - 领票：动手前把票的 `Status:` 改成 `claimed`。销票：在票里 `## Answer` 下写结论、`Status: resolved`，再往本图「Decisions so far」追加一行。
-- 研究报告在 `research/`，证据（截图、日志，git 忽略）在 `evidence/`。研究子智能体开工前必读 [`research/00-conventions.md`](research/00-conventions.md)。
+- 研究报告在 `research/`，证据（截图、日志，git 忽略）在 `evidence/`，图内定下的设计稿在 `design/`（现有 [`design/target-schema.md`](design/target-schema.md)：目标表结构，逐表逐列）。研究子智能体开工前必读 [`research/00-conventions.md`](research/00-conventions.md)。
 
 ## Destination
 
