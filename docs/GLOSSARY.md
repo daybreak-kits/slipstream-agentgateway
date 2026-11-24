@@ -16,7 +16,7 @@
 | 术语 | 字段/表 | 定义 | 不要混用 |
 |---|---|---|---|
 | 上游渠道 Upstream | `upstreams` | 一个可调用的接入点 = 地址 + 协议风格 + 密钥组 + 改写规则；以唯一**上游标志**（`name`，ADR-023 #6 由连接地址生成、可手改、重名 422）区分，另有仅展示的**上游别名**（`alias`，可空，不参与路由，见 §1.2）。厂商维度已整体退役（ADR-030）：没有 `vendors` 表、没有厂商字段/筛选/展示 | UI 全站写「上游渠道」，简称「上游」；单独用「渠道」仍禁（2026-11-19 用户裁定）；不要再用「厂商」指上游或把别名当路由身份 |
-| 上游密钥 UpstreamKey | `upstream_keys` | 上游的一条凭据；每上游最多 20 把，有 label、掩码；**每把密钥在适配层展开为一个独立 AG 上游**（ADR-026，`{model}#k{seq}` 别名 + virtualModel 同层 targets，E18 裁决形态；分流为 P2C 概率性非均匀），失效密钥在编辑面板标红 | 旧名“渠道密钥”已废；**“主密钥”概念已废**（2026-11-19 用户裁定）；**按上游密钥的用量归因不可得**（request_logs 只记最终上游，E18），账本按最终上游计 |
+| 上游密钥 UpstreamKey | `upstreams.keys_json`（十期裁决，待实施；现为 `upstream_keys` 表） | 上游的一条凭据；每上游最多 20 把，有 label、掩码；**每把密钥在适配层展开为一个独立 AG 上游**（ADR-026，`{model}#k{seq}` 别名 + virtualModel 同层 targets，E18 裁决形态；分流为 P2C 概率性非均匀），失效密钥在编辑面板标红 | 旧名“渠道密钥”已废；**“主密钥”概念已废**（2026-11-19 用户裁定）；**按上游密钥的用量归因不可得**（request_logs 只记最终上游，E18），账本按最终上游计 |
 | 上游模型 UpstreamModel | `upstream_models` | 上游 `/models` 返回的原始名，也是真正发给上游的 `model` 字段 | 旧名“上游模型”沿用，但不再叫“渠道模型” |
 | 公开模型 PublicModel | `public_models` | 客户端唯一可写的名字，对应 AG 的 virtualModel；二期 UI/文档统一写“公开模型” | 旧名“调用模型 CallModel”“调用名”“调用串”“对外模型”全部已废（后端表名仍 `public_models`） |
 | 目标 ModelTarget | `model_targets` | 一条“公开模型 → 上游模型”的绑定，带 priority（weighted/conditional 另有 weight/when） | 在公开模型语境下也叫**成员**；旧名“渠道模型行”已废 |
@@ -101,21 +101,26 @@
 | 术语 | 字段/表 | 定义 | 易混 |
 |---|---|---|---|
 | 词元 Token | `input_tokens` / `output_tokens` / `total_tokens` | 模型计量的最小单位；界面统一写“词元”，不再写“Tokens” | 不是“字符”；中文/英文/代码的换算比例不同 |
-| 用量事件 UsageEvent | `gateway_usage_events` | 基座网关记录的一次上游调用，只追加、可重放 | 不是“日志”：进程日志另有其物 |
-| 账本条目 LedgerEntry | `ledger_entries` | 用量事件按价格快照算出的金额，带 `price_version` | 与事件 1:N 或 1:1，取决于定价规则 |
-| 成本 Cost | `cost_micro` | **上游进价**，运营视角；没有 `billing:cost` 时响应里不出现该键 | 不是“花费”：成本是我们付给上游的钱 |
-| 花费 Charge | `charge_micro` | **向用户计费/扣费**，营收视角；没有 `billing:spend` 时响应里不出现该键 | 不是“成本”：花费是用户付给我们的钱 |
+| 用量事件 UsageEvent | `gateway_usage_events` | 基座网关记录的一次上游调用，只追加、可重放。十期裁决：成本与花费记在同一行的成本组、收费组列上，一次请求一行（待实施） | 不是“日志”：进程日志另有其物 |
+| 余额流水 LedgerEntry | `ledger_entries` | 余额的每一次变动：充值、扣费、退款、调整各一行，带变动金额与变动后余额；只追加，不修改、不删除（十期裁决，待实施） | 不是成本或花费条目，那两样在用量事件上；它与一次扣费一条对一条 |
+| 成本 Cost | `cost_micro`；十期起是 `gateway_usage_events` 的成本组列（待实施） | **上游进价**，运营视角；没有 `billing:cost` 时响应里不出现该键 | 不是“花费”：成本是我们付给上游的钱 |
+| 花费 Charge | `charge_micro`；十期起是 `gateway_usage_events` 的收费组列（待实施） | **向用户计费/扣费**，营收视角；没有 `billing:spend` 时响应里不出现该键 | 不是“成本”：花费是用户付给我们的钱 |
 | 毛利 Margin | `margin_micro` | 花费 - 成本；同样受 `billing:cost` 控制 | 不是加价率；加价率是价格表里的 markup |
-| 倍率 Markup | `upstream_models.markup` | 花费 = 成本 × 倍率（ADR-017 口径，2026-11-19 重申）；公开模型售价 = 成员加权只读派生，**对外价不独立维护**；`charge_prices` 的 markup 行冗余退役 | 不是毛利率；毛利率=(花费−成本)÷花费 |
-| 价格版本 price_version | `ledger_entries.price_version` | 计价时使用的价格快照标识 | 价格调整不重算历史账 |
+| 倍率 Markup | `upstream_models.markup`（十期起改为整数万分比 `markup_bp`，待实施） | 花费 = 成本 × 倍率（ADR-017 口径，2026-11-19 重申）；公开模型售价 = 成员加权只读派生，**对外价不独立维护**；`charge_prices` 的 markup 行冗余退役 | 不是毛利率；毛利率=(花费−成本)÷花费 |
+| 价格版本 price_version | 无（十期裁决，待实施） | 不单独保存。金额在用量事件上冻结，价格调整不重算历史 | 现行代码里的 `price_version_id` 或为空、或指向缓存价目行、或只是模型行的编号，说明不了当时按什么价算；实施时这一列删除 |
 | 余额 Balance | `users.balance_micro` | 用户当前可用的额度，等于该用户全部账本流水的合计。流水只追加，不修改、不删除；余额与流水对不上时以流水合计为准（十期裁决，待实施） | 不是「充值总额」：充值、扣费、退款、调整都记在流水里 |
 | 报表币种 Report Currency | 运营设置 | 看板与报表把金额折算成哪种货币显示；默认美元，运营可在设置页修改（十期裁决，待实施） | 不是账本的记账货币：流水与余额按原货币记录，不随它变化 |
-| 汇率来源 Fx Source | `fx_snapshots` | 把一种货币折算成报表币种所用的比率从哪里来：运营手动填写，或配置一个汇率接口自动获取，从响应里按字段路径或正则取值；取不到时沿用上一次（十期裁决，待实施） | 不配置接口时只有手动一种来源 |
+| 汇率来源 Fx Source | 设置行 `settings` 的汇率列（十期裁决，待实施；现为 `fx_snapshots` 表） | 把一种货币折算成报表币种所用的比率从哪里来：运营手动填写，或配置一个汇率接口自动获取，从响应里按字段路径或正则取值；取不到时沿用上一次（十期裁决，待实施） | 不配置接口时只有手动一种来源 |
 | 速率 RPM / TPM | 报表 totals | RPM = 请求数 ÷ 活跃分钟；TPM = 词元总数 ÷ 活跃分钟；活跃分钟 = 有请求的独立分钟数（报表时区）。RPM 保留 2 位小数、TPM 为千分位整数（`fmtRpm` / `fmtInt`）；「最高峰」= 窗口内单分钟最大值 | 不是瞬时速率；分母是活跃分钟不是时间窗长度 |
 | 缓存命中率 Cache Hit | 派生（GLOSSARY §5 词元口径） | 缓 ÷（入 + 缓），入为扣除缓存后的净输入；展示 1 位小数百分比（`fmtPct` / `fmtPctPoint`）；无缓存显示「无缓存」 | 分母不含出词元 |
 | 尝试次数 Attempts | `request_attempts` 行数 | 一次请求的逐次上游尝试次数；展示为千分位整数（`fmtInt`，与计数同口径），无记录为 0 且 UI 显示「无链路记录」 | 不是请求数；1 请求可对应 N 次尝试（ADR-028） |
+| 原始附件 Payload | `usage_event_payloads` | 用量事件带来的原始内容，单独成表，按请求日志保留天数清理；事件本身长期保留（十期裁决，待实施） | 不是用量事件：检索与报表用的事件列都在 `gateway_usage_events` 上 |
+| 设置 Settings | `settings`（只有一行） | 运营设置、网关策略、护栏、MCP 与当前汇率都在这一行，各段分别记版本号；取代现在的键值表 `app_settings` 与汇率表（十期裁决，待实施） | 用户的个人设置在 `users.preferences_json`，不在这一行 |
+| 后台任务 Job | `jobs`（每个任务一行） | 用量回流、日志清理、models.dev 同步、每日状态检查等任务的游标、退避状态与最近运行记录（十期裁决，待实施） | 不是基座网关的进程，也不是「配置版本」 |
 
 金额一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；货币 `currency` 取 CNY/USD，系统默认 USD，显示时折算成哪种货币见「报表币种」。按天汇总在查询时现算，没有预聚合的日表（十期裁决，待实施）。
+
+表结构的三条规则（十期裁决，待实施）：别的表要引用的内容单独成表并声明外键，只跟着父行走、没有任何表引用的才放进父行的 JSON 列；每张表都要有读方；会增长的表都要有上限或保留期。重设计后共 17 张表：配置 9 张（`upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`），运行 6 张（`gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`），记录 2 张（`config_revisions`、`audit_logs`）。详见 ADR-033。
 
 
 ## 6. 下发
