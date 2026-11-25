@@ -31,6 +31,7 @@ from l04_repo.orm import (
     UserORM,
 )
 from l05_service import pricing
+from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
 
 _MISSING = object()
@@ -298,34 +299,56 @@ def _apply_balance_delta(
     ref_type: str,
     ref_id: str,
 ) -> None:
-    from l01_core.ids import new_id
-
-    user.balance_micro = (user.balance_micro or 0) + delta
-    session.add(
-        LedgerEntryORM(
-            id=new_id("led"),
-            user_id=user.id,
-            kind="adjust",
-            delta_micro=delta,
-            balance_after_micro=user.balance_micro,
-            currency=currency,
-            ref_type=ref_type,
-            ref_id=ref_id,
-            note="re-price adjustment",
-            created_by="billing",
-            created_at_ms=now_ms(),
-        )
+    """Re-price adjustment through the one atomic balance path in balances."""
+    _apply_ledger_delta(
+        session,
+        user,
+        kind="adjust",
+        delta_micro=delta,
+        currency=currency,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        note="re-price adjustment",
+        created_by="billing",
     )
+
+
+def _billable_events(session: Session, recompute: set[str]) -> list[GatewayUsageEventORM]:
+    """Rows this pass may act on: billed_at_ms is NULL, plus explicit re-prices.
+
+    Billing used to read the whole usage event table on every pass. The
+    watermark is billed_at_ms: once a row's cost/charge groups and stamp are
+    written it is never selected again, so a repeated pass charges nothing.
+    """
+    events = list(
+        session.scalars(
+            select(GatewayUsageEventORM).where(GatewayUsageEventORM.billed_at_ms.is_(None))
+        ).all()
+    )
+    if not recompute:
+        return events
+    known = {row.event_id for row in events}
+    for chunk in _batched_ids(event_id for event_id in recompute if event_id not in known):
+        events.extend(
+            session.scalars(
+                select(GatewayUsageEventORM).where(GatewayUsageEventORM.event_id.in_(chunk))
+            ).all()
+        )
+    return events
 
 
 def process_billing(session: Session, *, recompute_event_ids: list[str] | None = None) -> dict:
     """Fill the cost/charge groups for unbilled events; idempotent per event.
 
-    ``recompute_event_ids`` re-prices those events (the legacy recompute path).
-    Usage events are never duplicated, and the ledger stays append-only.
+    Only rows with billed_at_ms NULL are selected (plus the named re-price
+    events); a second pass charges nothing. ``recompute_event_ids`` re-prices
+    those events (the legacy recompute path). Usage events are never
+    duplicated, and the ledger stays append-only.
     """
     recompute = set(recompute_event_ids or [])
-    events = session.scalars(select(GatewayUsageEventORM)).all()
+    events = _billable_events(session, recompute)
+    if not events:
+        return {"cost_billed": 0, "charge_billed": 0, "recomputed": 0}
     cache = _BillingCache(session, events)
     # One preload for the whole recompute pass: per-event lookups would put an
     # N+1 back into the legacy re-price path.
