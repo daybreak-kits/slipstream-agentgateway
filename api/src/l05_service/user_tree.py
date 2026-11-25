@@ -299,11 +299,19 @@ def assert_parent_allowed(session: Session, principal: Principal, parent_id: str
 
 
 def assert_can_grant_role(session: Session, principal: Principal, role_key: str) -> str:
-    """Only an unrestricted role may create/anoint another 管理用户."""
-    if role_key == rbac.BUILTIN_ROLE_ADMIN and not has_global_scope(principal):
+    """Who may hand out which role (W10 ticket 44).
+
+    An unrestricted role may grant anything. Every other login that reaches this
+    point holds users:create/users:update (a 分销商), and a 分销商 may only create
+    or re-role customers: a reseller, an admin or a custom role all stay behind
+    the admin boundary, so a branch cannot widen its own rights.
+    """
+    if has_global_scope(principal):
+        return role_key
+    if role_key != rbac.BUILTIN_ROLE_CUSTOMER:
         raise AppError(
             ErrorCode.FORBIDDEN,
-            "只有管理用户可分配管理用户角色",
+            "只有管理用户可分配管理用户、分销商或自定义角色",
             details={"role": role_key},
         )
     return role_key
