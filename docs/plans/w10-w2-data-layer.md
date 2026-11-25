@@ -27,6 +27,7 @@
 
 - 新增 `api/alembic.ini`、`api/alembic/env.py`、`api/alembic/script.py.mako`、`api/alembic/versions/0001_baseline.py`。
 - `api/pyproject.toml` 的 `dependencies` 里加上 alembic（它是运行时依赖，服务启动时要迁移）。psycopg 那一行已经有了，不动。
+- 加完之后锁文件会过期（2026-11-25 第三轮核对时补）：票 36 已经提交过锁文件的话，这里要重跑一次冻结任务，新锁文件由用户取回后提交；不然镜像里没有 alembic，启动时的迁移会失败。票 36 还没做的不用管，到时冻出来的自然含它。
 - `env.py` 里 `target_metadata` 指向 `l04_repo.orm.Base.metadata`；数据库地址取自应用配置（`get_settings().database_url`），测试里可以传入别的地址。
 - 启动时的迁移：`api/src/l04_repo/base.py` 的 `init_db` 改成「程序内执行 `alembic upgrade head`」。删掉它的六个补丁函数（`_ensure_additive_columns`、`_backfill_usage_correlation_key`、`_drop_retired_columns`、`_drop_retired_tables`、`_ensure_username_index`、`_ensure_model_markup_default`）与两个退役清单（`_RETIRED_COLUMNS`、`_RETIRED_TABLES`）。
 - W1 留下的启动检查里，「表结构迁移到最新」是必要项，在这里接上。
@@ -74,6 +75,8 @@
 
 `l04_repo/repository.py` 里的 `get_setting`、`put_setting`（约第 70、75 行）删掉，调用方改用新的数据访问函数。应用启动时确保 `settings` 行存在（只有一行，编号固定为 1），没有就按默认值插入。
 
+新增的设置项要在 `api/src/l05_service/settings_schema.py` 的 `SETTING_GROUPS`（第 61 行起）里声明成可编辑的字段（标签、说明、控件、默认值、取值范围）。运营设置页是照这份声明画的，声明了才会出现（2026-11-25 第三轮核对时补）。已知要声明的是配置版本保留完整内容的上限 `revision_keep_full`（数字，默认 200）。用量回流的间隔不在这里：它是环境配置项，W4 交代。
+
 **搬了家的数据**：
 
 | 东西 | 从 | 到 | 读写的代码在哪 |
@@ -92,7 +95,7 @@
 - 写：`api/src/l03_adapters/agentgateway/usage.py` 第 198 行把原始内容拼成 `raw_json`，`api/src/l05_service/usage_ingest.py` 第 203 行把它写进用量事件行。改成入库时另写一行附件表，用量事件行上只留「有没有附件」的标记，`raw_json` 列删除。
 - 读：`api/src/l06_api/routers_ops.py` 第 177 行（日志详情取正文）与第 352 行（关键词检索把原始内容当检索列）、`api/src/l05_service/log_facts.py` 第 21 行的 `raw_of`。接口返回的形状不变，改成从附件表取。检索那一处等丙-1 的全文检索重做；基线里先保证关键词检索仍然搜得到正文（临时联表或子查询都行，丙会替换掉）。
 - 清理：`api/src/l07_jobs/log_cleanup.py` 的 `cleanup_job`（第 75 行起）现在只清基座网关的请求日志与尝试链，加一段按日志保留天数删过期的附件。用量事件本身长期保留。要有测试。
-- README 第 98 行附近的「旧库升级」一节改写为「重建库」（ADR-032 的后果；原先没有排进任何一张票）。
+- README 第 98 行附近的「旧库升级」一节改写为「重建库」（ADR-032 的后果；原先没有排进任何一张票）。这一节现在只提到四个旧迁移脚本里的前两个；整节重写之后，四个都不要再提。
 
 ### 2.0-4 测试夹具与演示数据
 

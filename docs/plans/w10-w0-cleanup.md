@@ -48,9 +48,10 @@ cd web && npx prettier --check "src/**/*.{ts,tsx,css}"
 做法：
 
 1. 动手前先留一份基线：`git status --ignored --porcelain > /tmp/w10-gitignore-before.txt`（Windows 上放到仓库外的临时目录，不要放进仓库）。
-2. 重写文件。保留两样东西：一份精简的通用样板（Python 编译产物、虚拟环境、Node 依赖、构建产物、编辑器目录、系统文件，大约 40 行）；本项目自己的规则原样照搬，从 `# === slipstream runtime` 到文件末尾一行不少，包括 `.scratch/**` 的三条、`api/.data_store/`、`ops/checks/.logs/`、`ops/experiments/ag-lab/` 下的四个临时目录、`/AGENTS.md`。
-3. 重写后再跑一遍第 1 步的命令，两份输出应该完全一样。有差别就查清是哪条规则造成的，要么补回来，要么在回执里说明为什么可以不要。
-4. 另外逐个确认下面这些路径仍然被忽略：`api/.data_store/`、`.env`、`.env.local`、`web/node_modules/`、`web/dist/`、`api/.venv/`、`.scratch/system-overhaul/evidence/`。并确认 `.scratch/system-overhaul/map.md` 这类 `.md` 文件仍然不被忽略（它们是要提交的）。
+2. 重写文件。保留两样东西：一份精简的通用样板（Python 编译产物、虚拟环境、Node 依赖、构建产物、编辑器目录、系统文件，大约 40 行）；本项目自己的规则原样照搬，从 `# === slipstream runtime` 到文件末尾一行不少，包括 `.scratch/**` 的三条（之后按第 5 步再加一行）、`api/.data_store/`、`ops/checks/.logs/`、`ops/experiments/ag-lab/` 下的四个临时目录、`/AGENTS.md`。
+3. 重写后再跑一遍第 1 步的命令，两份输出应该完全一样，唯一允许的差别是证据目录那一行从「未跟踪」变成「已忽略」（第 5 步）。有差别就查清是哪条规则造成的，要么补回来，要么在回执里说明为什么可以不要。
+4. 另外逐个确认下面这些路径仍然被忽略：`api/.data_store/`、`.env`、`.env.local`、`web/node_modules/`、`web/dist/`、`api/.venv/`。并确认 `.scratch/system-overhaul/map.md` 这类 `.md` 文件仍然不被忽略（它们是要提交的）。
+5. 证据目录整个忽略（2026-11-25 复核时补）。`.scratch/system-overhaul/evidence/` 现在只有非 `.md` 的文件被忽略：`.gitignore` 第 350 行的 `!.scratch/**/*.md` 把它下面的 `.md` 反选了，`git status` 里一直挂着一行未跟踪的记录。在那一行之后加一行 `.scratch/system-overhaul/evidence/`，让它整个被忽略，实施时的 `git add -A` 才不会把研究过程的草稿带进提交。
 
 注意：`.env.example` 必须继续不被忽略（现有规则是 `!.env.example`）。
 
@@ -107,7 +108,7 @@ cd api && .venv/Scripts/python.exe -m ruff format --check src tests scripts
 cd web && npx prettier --check "src/**/*.{ts,tsx,css}"
 ```
 
-两条都是干净的。`git log` 里格式化是单独一个提交。`git status --ignored` 的输出与重写 `.gitignore` 之前完全一样。
+两条都是干净的。`git log` 里格式化是单独一个提交。`git status --ignored` 的输出与重写 `.gitignore` 之前完全一样，唯一允许的差别是证据目录那一行从未跟踪变成已忽略。
 
 ## 回执里要写的
 

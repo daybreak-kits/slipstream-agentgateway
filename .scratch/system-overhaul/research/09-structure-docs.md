@@ -411,3 +411,5 @@ python ops/contract/gen_ts.py 内 _openapi_spec()（取 OpenAPI 路径/操作数
 ## 勘误（2026-11-25 核对全部材料时）
 
 - R09-028 引的 `ops/README.md:22-34`：该文件共 32 行，应为 22 至 32 行。
+- R09-005 的 `ruff format --check` 129/223：2026-11-25 复核是 135/230。
+- R09-004 现在的表现变了，结论不变：`routes.json` 仍然落后两个字段（`/upstreams/:id` 缺 `permission: upstreams:read`，`/audits` 的标题还是「审计」），但 2026-11-23 回退文件时更新了修改时间，`route-audit.mjs` 只比修改时间，于是连警告都不出、退出码 0。
