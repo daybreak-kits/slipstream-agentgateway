@@ -346,6 +346,8 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
         for entry in session.scalars(
             select(LedgerEntryORM).where(LedgerEntryORM.ref_id.in_(recompute))
         ).all():
+            if entry.ref_id is None:
+                continue
             if entry.ref_type == "usage_event":
                 ledger_by_event.setdefault(entry.ref_id, entry)
             elif entry.ref_type == "usage_event_adjust":

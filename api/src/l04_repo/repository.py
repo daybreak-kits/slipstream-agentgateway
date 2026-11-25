@@ -90,10 +90,12 @@ def get_settings_row(session: Session) -> SettingsORM:
     return ensure_settings_row(session)
 
 
-def get_job(session: Session, job: str, *, create: bool = True) -> JobORM | None:
+def get_job(session: Session, job: str, *, create: bool = True) -> JobORM:
     """One job row; create=True inserts an empty row on first use."""
     row = session.get(JobORM, job)
-    if row is None and create:
+    if row is None:
+        if not create:
+            raise LookupError(f"后台任务行不存在: {job}")
         row = JobORM(job=job, updated_at_ms=now_ms())
         session.add(row)
         session.flush()
@@ -103,7 +105,7 @@ def get_job(session: Session, job: str, *, create: bool = True) -> JobORM | None
 def job_state(session: Session, job: str) -> dict[str, Any]:
     """Decoded state_json for one job ({} when absent or malformed)."""
     row = get_job(session, job)
-    if row is None or not row.state_json:
+    if not row.state_json:
         return {}
     try:
         value = json.loads(row.state_json)
@@ -115,7 +117,6 @@ def job_state(session: Session, job: str) -> dict[str, Any]:
 def put_job_state(session: Session, job: str, state: dict[str, Any], *, stamp: int = 0) -> JobORM:
     """Replace one job's state_json and touch updated_at_ms."""
     row = get_job(session, job)
-    assert row is not None
     row.state_json = json.dumps(state, ensure_ascii=False)
     row.updated_at_ms = stamp or now_ms()
     session.flush()

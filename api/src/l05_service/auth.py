@@ -176,14 +176,15 @@ def resolve_session(session: Session, token: str | None) -> Principal | None:
     user = session.get(UserORM, row.admin_id)
     if user is None or user.status != "active":
         return None
+    role_key = user.role or rbac.BUILTIN_ROLE_CUSTOMER
     return Principal(
         admin_id=user.id,
         username=user.username or user.name,
         name=user.name or user.username or "",
-        role=user.role,
+        role=role_key,
         session_id=row.id,
         expires_at_ms=row.expires_at_ms,
-        permissions=roles.permissions_for(session, user.role),
+        permissions=roles.permissions_for(session, role_key),
     )
 
 
@@ -323,12 +324,13 @@ def authenticate(session: Session, *, username: str, password: str, client_ip: s
 
 def to_public(user: UserORM, permissions: frozenset[str] | None = None) -> dict:
     """Shape returned by login and /admin/auth/me, with the live grant set."""
-    granted = permissions if permissions is not None else rbac.permissions_for_role_key(user.role)
+    role_key = user.role or rbac.BUILTIN_ROLE_CUSTOMER
+    granted = permissions if permissions is not None else rbac.permissions_for_role_key(role_key)
     return {
         "id": user.id,
         "username": user.username,
         "name": user.name or user.username or "",
-        "role": user.role,
+        "role": role_key,
         "status": user.status,
         "permissions": sorted(granted),
     }

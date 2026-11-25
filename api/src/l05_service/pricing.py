@@ -293,7 +293,7 @@ def _locate_import_target(
     by_name: dict[str, list[UpstreamModelORM]],
     model_id: str,
     name: str,
-) -> UpstreamModelORM | None:
+) -> UpstreamModelORM:
     if model_id:
         if model_id not in models:
             raise LookupError(f"未知上游模型 id: {model_id}")

@@ -18,7 +18,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.timeutil import ms_to_iso, now_ms
 from l04_repo.orm import UserORM
-from l05_service import auth, roles
+from l05_service import auth, rbac, roles
 from l06_api.deps import (
     SESSION_COOKIE,
     UNAUTHENTICATED_MESSAGE,
@@ -88,7 +88,7 @@ def login(
         secure=settings.cookie_secure,
         path="/",
     )
-    permissions = roles.permissions_for(session, user.role)
+    permissions = roles.permissions_for(session, user.role or rbac.BUILTIN_ROLE_CUSTOMER)
     return {
         "user": auth.to_public(user, permissions),
         "expires_in": settings.session_ttl_seconds,
