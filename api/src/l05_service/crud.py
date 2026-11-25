@@ -39,9 +39,9 @@ from l04_repo.repository import (
 from l05_service import auto_public, availability
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.upstream_ops import (
+    _store_probe,
     create_initial_key,
     probe_key_plaintext,
-    _store_probe,
     resolve_auto_style,
     validate_base_url,
 )
