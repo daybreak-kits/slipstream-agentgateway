@@ -224,7 +224,7 @@ def test_adopt_fills_only_blank_keys(session_factory):
         assert params["max_output_tokens"] == 131_072
         assert params["tool_call"] is True
         assert params["input_types"] == ["text"]
-        # W9: USD costs are stored AS USD (no fx_snapshots conversion); the
+        # W9: USD costs are stored AS USD (no FX conversion); the
         # fixture row also carries a USD fx rate, which must be ignored.
         assert row.cost_input_per_1m_micro == 600000
         assert row.cost_output_per_1m_micro == 2200000
@@ -266,7 +266,7 @@ def test_adopt_never_overwrites_manual_values(session_factory):
 def test_adopt_stores_usd_cost_without_fx_conversion(session_factory):
     """W9: the cost book is USD, so models.dev prices are stored as-is.
 
-    No fx_snapshots rate is needed (and none may be applied): the old CNY
+    No settings.fx_rates_json entry is needed (and none may be applied): the old CNY
     conversion would have produced 3 x 7.2 = 21.6 here.
     """
     model_id = _seed_model(factory=session_factory, name="claude-sonnet-4-5")

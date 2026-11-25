@@ -22,9 +22,9 @@ def _install_append_only_triggers() -> None:
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         op.execute(
-            "CREATE FUNCTION ledger_entries_append_only() RETURNS trigger AS $ "
+            "CREATE FUNCTION ledger_entries_append_only() RETURNS trigger AS $$ "
             "BEGIN RAISE EXCEPTION 'ledger_entries is append-only'; END; "
-            "$ LANGUAGE plpgsql"
+            "$$ LANGUAGE plpgsql"
         )
         op.execute(
             "CREATE TRIGGER ledger_entries_no_update BEFORE UPDATE ON ledger_entries "

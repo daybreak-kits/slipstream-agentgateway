@@ -46,7 +46,7 @@ def test_new_upstream_has_one_masked_key(client):
     row = next(item for item in listed if item["id"] == upstream["id"])
     assert row["key_count"] == 1
     # ADR-026: the credential lives in the key row; has_api_key is derived from
-    # the key count, not from the retired api_key_enc mirror column.
+    # the key count, not from a retired inline-key mirror column.
     assert row["has_api_key"] is True
     assert row["model_count"] == 0
     assert row["last_probe"] is None

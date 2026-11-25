@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 
-from sqlalchemy import Text, and_, case, func, literal, or_, select
+from sqlalchemy import Integer, Numeric, Text, and_, case, func, literal, or_, select
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UsageEventPayloadORM, UserORM
@@ -194,7 +194,8 @@ def _log_stream_expr():
     """SQL twin of stream_verdict over the neutral column + ttft, usable in WHERE."""
     verdict = GatewayUsageEventORM.is_stream
     ttft = func.coalesce(GatewayUsageEventORM.time_to_first_token_ms, 0)
-    return case((verdict.is_not(None), verdict), else_=case((ttft > 0, 1), else_=0))
+    streamed = func.cast(verdict, Integer)
+    return case((verdict.is_not(None), streamed), else_=case((ttft > 0, 1), else_=0))
 
 
 def _log_has_error_expr():
@@ -207,7 +208,8 @@ def _log_cache_expr():
     cached = func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0)
     prompt = func.coalesce(GatewayUsageEventORM.input_tokens, 0)
     denominator = case((prompt >= cached, prompt), else_=prompt + cached)
-    ratio = func.round(cached * 100.0 / func.nullif(denominator, 0), 1)
+    raw_ratio = cached * 100.0 / func.nullif(denominator, 0)
+    ratio = func.round(func.cast(raw_ratio, Numeric(10, 4)), 1)
     return cached, ratio
 
 
@@ -311,28 +313,37 @@ _LOG_HAYSTACK_TEMPLATE = json.dumps(
 ).lower()
 
 
-def _non_ascii(expression):
-    """GLOB for any character outside printable ASCII (case folding differs there)."""
+def _non_ascii(expression, dialect: str):
+    """Any character outside printable ASCII (case folding differs there)."""
+    if dialect == "postgresql":
+        return expression.op("~")("[^ -~]")
     return expression.op("GLOB")("*[^ -~]*")
 
 
-def _haystack_fallback(raw_column):
+def _haystack_fallback(raw_column, dialect: str):
     """Rows a plain LIKE prefilter could miss: escapes, non-ASCII and null identities."""
+    def non_ascii(expression):
+        return _non_ascii(expression, dialect)
+
+    if dialect == "postgresql":
+        escaped_u = func.strpos(raw_column, "\\u") > 0
+    else:
+        escaped_u = func.instr(raw_column, "\\u") > 0
     return or_(
-        _non_ascii(raw_column),
-        _non_ascii(GatewayUsageEventORM.requested_model),
-        _non_ascii(GatewayUsageEventORM.correlation_key),
-        _non_ascii(GatewayUsageEventORM.error),
-        _non_ascii(GatewayUsageEventORM.event_id),
-        _non_ascii(GatewayUsageEventORM.public_model),
-        _non_ascii(GatewayUsageEventORM.upstream_model),
-        _non_ascii(GatewayUsageEventORM.upstream_name),
-        _non_ascii(GatewayUsageEventORM.api_key_id),
-        _non_ascii(ApiKeyORM.user_id),
-        _non_ascii(ApiKeyORM.prefix),
-        _non_ascii(ApiKeyORM.key_suffix),
-        _non_ascii(UserORM.name),
-        func.instr(raw_column, "\\u") > 0,
+        non_ascii(raw_column),
+        non_ascii(GatewayUsageEventORM.requested_model),
+        non_ascii(GatewayUsageEventORM.correlation_key),
+        non_ascii(GatewayUsageEventORM.error),
+        non_ascii(GatewayUsageEventORM.event_id),
+        non_ascii(GatewayUsageEventORM.public_model),
+        non_ascii(GatewayUsageEventORM.upstream_model),
+        non_ascii(GatewayUsageEventORM.upstream_name),
+        non_ascii(GatewayUsageEventORM.api_key_id),
+        non_ascii(ApiKeyORM.user_id),
+        non_ascii(ApiKeyORM.prefix),
+        non_ascii(ApiKeyORM.key_suffix),
+        non_ascii(UserORM.name),
+        escaped_u,
         GatewayUsageEventORM.api_key_id.is_(None),
     )
 
@@ -352,7 +363,9 @@ def payload_text_column():
     )
 
 
-def keyword_prefilter(keywords: list[str], *, raw_column) -> tuple[list, bool]:
+def keyword_prefilter(
+    keywords: list[str], *, raw_column, dialect: str = "sqlite"
+) -> tuple[list, bool]:
     """SQL LIKE window for bare keywords, or none when a token cannot be pushed down.
 
     A token is pushed down only when it consists of characters JSON keeps verbatim
@@ -369,7 +382,7 @@ def keyword_prefilter(keywords: list[str], *, raw_column) -> tuple[list, bool]:
             or _PREFILTER_LETTER.search(token) is None
         ):
             return [], False
-    fallback = _haystack_fallback(raw_column)
+    fallback = _haystack_fallback(raw_column, dialect)
     clauses = [
         or_(
             _like_contains(raw_column, token),
