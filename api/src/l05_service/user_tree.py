@@ -18,13 +18,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
-from l04_repo.orm import UserORM
+from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
 from l05_service import rbac
 
 if TYPE_CHECKING:
@@ -241,6 +241,56 @@ def get_visible(session: Session, principal: Principal, user_id: str) -> UserORM
             details={"user_id": user_id},
         )
     return row
+
+
+# ---------------------------------------------------------------- data scope
+#
+# W10 ticket 44: the five read surfaces behind the subtree rule (logs, ledger,
+# billing, reports, usage events) all filter through these two helpers - there
+# is no per-surface "own data only" endpoint. An event belongs to a user when
+# it was charged to them (billed, http 200) or when its client key is theirs
+# (failed requests never reach billing, so the key is the durable link).
+
+
+def event_scope_condition(visible: frozenset[str] | None):
+    """ORM/SQL condition keeping events owned by the visible users; None = all."""
+    if visible is None:
+        return None
+    if not visible:
+        return false()
+    member_ids = sorted(visible)
+    return or_(
+        GatewayUsageEventORM.charge_user_id.in_(member_ids),
+        GatewayUsageEventORM.api_key_id.in_(
+            select(ApiKeyORM.id).where(ApiKeyORM.user_id.in_(member_ids))
+        ),
+    )
+
+
+def event_owner_ids(session: Session, row: GatewayUsageEventORM) -> frozenset[str]:
+    """The users an event can be attributed to (charge recipient and key owner)."""
+    owners: set[str] = set()
+    if row.charge_user_id:
+        owners.add(row.charge_user_id)
+    if row.api_key_id:
+        owner = session.scalar(select(ApiKeyORM.user_id).where(ApiKeyORM.id == row.api_key_id))
+        if owner:
+            owners.add(owner)
+    return frozenset(owners)
+
+
+def assert_event_visible(
+    session: Session, principal: Principal, row: GatewayUsageEventORM, *, label: str = "用量记录"
+) -> GatewayUsageEventORM:
+    """403 when the event belongs to a branch this principal cannot read."""
+    visible = visible_ids(session, principal)
+    if visible is None or event_owner_ids(session, row) & visible:
+        return row
+    raise AppError(
+        ErrorCode.FORBIDDEN,
+        f"无权访问其它分支的{label}",
+        details={"event_id": row.event_id},
+    )
 
 
 def assert_parent_allowed(session: Session, principal: Principal, parent_id: str) -> UserORM:

@@ -43,17 +43,17 @@ def fixed_now(monkeypatch):
     return AT
 
 
-def _browser(factory, role: str, username: str):
-    admin_id = make_admin(factory, username=username, role=role)
+def _browser(factory, role: str, username: str, user_id: str = ""):
+    admin_id = make_admin(factory, username=username, role=role, user_id=user_id)
     client = _app_client(factory)
     client.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     return client
 
 
-def _custom_browser(admin_client, factory, name: str, permissions: list[str]):
+def _custom_browser(admin_client, factory, name: str, permissions: list[str], user_id: str = ""):
     created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
-    return _browser(factory, created.json()["key"], "u-" + name)
+    return _browser(factory, created.json()["key"], "u-" + name, user_id=user_id)
 
 
 def _add_event(
@@ -130,6 +130,16 @@ def _seed(factory, events: list[dict]) -> None:
             )
         for spec in events:
             _add_event(session, **spec)
+        session.commit()
+
+
+def _seed_own_event(factory, user_id: str, event_id: str) -> None:
+    """One priced event charged to a custom role own user row (ticket 44 scope)."""
+    with factory() as session:
+        ensure_settings_row(session).report_currency = "CNY"
+        if session.get(UserORM, user_id) is None:
+            session.add(UserORM(id=user_id, name=user_id, created_at_ms=AT))
+        _add_event(session, event_id=event_id, at_ms=AT - 1000, charge_user=user_id)
         session.commit()
 
 
@@ -714,9 +724,12 @@ def test_heatmap_shapes_and_cells(client, engine_and_sessionmaker, fixed_now):
 
 def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker, fixed_now):
     _, factory = engine_and_sessionmaker
-    _seed(factory, [{"event_id": "evt_money", "at_ms": AT - 1000}])
-
-    plain = _custom_browser(client, factory, "看板无金额", ["reports:read"])
+    # W10 ticket 44: reports follow the caller subtree, so each custom role gets
+    # one priced event on its own user row instead of the global seed event.
+    plain = _custom_browser(
+        client, factory, "看板无金额", ["reports:read"], user_id="usr_plain_money"
+    )
+    _seed_own_event(factory, "usr_plain_money", "evt_money_plain")
     series = plain.get("/admin/reports/timeseries?range=7d&dimension=combo&metric=tokens").json()
     assert not ({"cost_micro", "charge_micro"} & _keys(series))
     heat = plain.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
@@ -724,7 +737,14 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
     flow = plain.get("/admin/reports/flow").json()
     assert not ({"cost_micro", "charge_micro"} & _keys(flow))
 
-    cost_only = _custom_browser(client, factory, "看板仅成本", ["reports:read", "billing:cost"])
+    cost_only = _custom_browser(
+        client,
+        factory,
+        "看板仅成本",
+        ["reports:read", "billing:cost"],
+        user_id="usr_cost_only",
+    )
+    _seed_own_event(factory, "usr_cost_only", "evt_money_cost")
     cost_body = cost_only.get(
         "/admin/reports/timeseries?range=7d&dimension=combo&metric=cost"
     ).json()
@@ -733,7 +753,14 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
     assert "charge_micro" not in cost_body["totals"]
     assert "charge_micro" not in cost_body["members"][0]
 
-    spend_only = _custom_browser(client, factory, "看板仅花费", ["reports:read", "billing:spend"])
+    spend_only = _custom_browser(
+        client,
+        factory,
+        "看板仅花费",
+        ["reports:read", "billing:spend"],
+        user_id="usr_spend_only",
+    )
+    _seed_own_event(factory, "usr_spend_only", "evt_money_spend")
     spend_body = spend_only.get(
         "/admin/reports/timeseries?range=7d&dimension=combo&metric=spend"
     ).json()

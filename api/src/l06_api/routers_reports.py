@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
-from l05_service import aggregates, auth, rbac
+from l05_service import aggregates, auth, rbac, user_tree
 from l05_service.prices import margin_report
 from l06_api.deps import raise_span_over_cap, require, session_of, validate_window_pair
 from l06_api.report_schemas import (
@@ -182,13 +182,16 @@ def overview(
     not a custom window and stay untouched.
     """
     validate_window_pair(from_ms, to_ms)
-    stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms)
-    flat = aggregates.overview_flat_latency(session, from_ms=from_ms, to_ms=to_ms)
+    visible = user_tree.visible_ids(session, principal)
+    stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
+    flat = aggregates.overview_flat_latency(
+        session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible
+    )
 
     # Money must follow the SAME window as the request counters (the dashboard
     # labels this card "today"); the books also own currency normalisation, so
     # delegate instead of summing raw rows in mixed currencies.
-    money = margin_report(session, from_ms, to_ms)
+    money = margin_report(session, from_ms, to_ms, visible)
     report_currency = money["report_currency"]
     native = money["by_currency"].get(report_currency, {"charge_micro": 0, "cost_micro": 0})
     charge = money["report_currency_charge_micro"]
@@ -241,7 +244,9 @@ def trend(
         rbac.require_permission(principal.permissions, "billing:spend")
     to_ms = int(time.time() * 1000)
     from_ms, _ = _window(range, to_ms)
-    day_buckets = aggregates.trend_daily(session, from_ms=from_ms)
+    day_buckets = aggregates.trend_daily(
+        session, from_ms=from_ms, visible_ids=user_tree.visible_ids(session, principal)
+    )
     points = [
         {"day": day, "metric": metric, "value": values[metric]}
         for day, values in sorted(day_buckets.items())
@@ -287,7 +292,12 @@ def latency(
         "from_ms": window_from,
         "to_ms": window_to,
         "timezone": str(zone),
-        **aggregates.latency_report(session, from_ms=window_from, to_ms=window_to),
+        **aggregates.latency_report(
+            session,
+            from_ms=window_from,
+            to_ms=window_to,
+            visible_ids=user_tree.visible_ids(session, principal),
+        ),
         "estimate_note": _ESTIMATE_NOTE,
     }
     return payload
@@ -331,6 +341,13 @@ def timeseries(
     series = _parse_metrics(metrics, metric)
     for name in series:
         _require_metric_permission(principal, name)
+    if dimension in ("upstream", "channel") and "upstreams:read" not in principal.permissions:
+        # W10 ticket 44: splitting by an upstream dimension is an upstream read.
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "没有上游权限，不能按上游维度查看报表",
+            details={"dimension": dimension},
+        )
     zone = _timezone(session, tz)
     bucket_param = (bucket or "").strip().lower()
     override = _window_override(from_ms, to_ms)
@@ -365,6 +382,7 @@ def timeseries(
         top_n=top_n,
         tz=zone,
         metrics=series if len(series) > 1 else None,
+        visible_ids=user_tree.visible_ids(session, principal),
     )
     return payload
 
@@ -410,6 +428,7 @@ def heatmap(
         range_key=range_key,
         metric=metric,
         tz=zone,
+        visible_ids=user_tree.visible_ids(session, principal),
     )
     return payload
 
@@ -458,6 +477,10 @@ def flow(
             details={"collapse": unknown, "allowed": list(aggregates.FLOW_STAGE_IDS)},
         )
     hidden = list(dict.fromkeys(hidden))
+    if "upstreams:read" not in principal.permissions:
+        # W10 ticket 44 / ADR-019 注记: a customer's sankey stops at the public
+        # model - the upstream model and channel stages are upstream facts.
+        hidden = list(dict.fromkeys([*hidden, "upstream", "channel"]))
     if len(hidden) > len(aggregates.FLOW_STAGE_IDS) - 2:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
@@ -489,6 +512,7 @@ def flow(
         focus=focus,
         q=q,
         top_n=top_n,
+        visible_ids=user_tree.visible_ids(session, principal),
     )
     payload["range"] = range_key or "all"
     payload["from_ms"] = window_from

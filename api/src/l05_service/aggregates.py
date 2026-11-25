@@ -44,7 +44,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -309,25 +309,36 @@ def _fx_rates(session: Session) -> tuple[str, dict[str, int]]:
     return report_currency, rates
 
 
-def _active_currencies(session: Session, from_ms: int, to_ms: int) -> set[str]:
+def _active_currencies(
+    session: Session,
+    from_ms: int,
+    to_ms: int,
+    visible_ids: frozenset[str] | None = None,
+) -> set[str]:
     """Currencies of in-window entries that carry a non-zero amount.
 
     Legacy fx_missing only fired for non-zero amounts (data.money returned 0
     before ever consulting the rate table), so zero/NULL amounts never flag.
+    Scoped like every other report read: a customer must not learn which
+    foreign currencies other branches bill in.
     """
-    rows = session.execute(
-        text(
-            "SELECT DISTINCT UPPER(TRIM(e.cost_currency)) FROM gateway_usage_events e"
-            " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            " AND e.cost_amount_micro IS NOT NULL AND e.cost_amount_micro != 0"
-            " AND TRIM(COALESCE(e.cost_currency, '')) != ''"
-            " UNION"
-            " SELECT DISTINCT UPPER(TRIM(e.charge_currency)) FROM gateway_usage_events e"
-            " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            " AND e.charge_amount_micro IS NOT NULL AND e.charge_amount_micro != 0"
-            " AND TRIM(COALESCE(e.charge_currency, '')) != ''"
-        ),
-        {"from_ms": from_ms, "to_ms": to_ms},
+    scope = _scope(visible_ids)
+    params = _scope_params({"from_ms": from_ms, "to_ms": to_ms}, visible_ids)
+    rows = _execute(
+        session,
+        "SELECT DISTINCT UPPER(TRIM(e.cost_currency)) FROM gateway_usage_events e"
+        " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
+        " AND e.cost_amount_micro IS NOT NULL AND e.cost_amount_micro != 0"
+        " AND TRIM(COALESCE(e.cost_currency, '')) != ''"
+        f" AND {scope}"
+        " UNION"
+        " SELECT DISTINCT UPPER(TRIM(e.charge_currency)) FROM gateway_usage_events e"
+        " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
+        " AND e.charge_amount_micro IS NOT NULL AND e.charge_amount_micro != 0"
+        " AND TRIM(COALESCE(e.charge_currency, '')) != ''"
+        f" AND {scope}",
+        params,
+        visible_ids,
     ).all()
     return {row[0] for row in rows}
 
@@ -355,12 +366,66 @@ def _money_case(
     return "CASE " + " ".join(branches) + " ELSE 0 END"
 
 
-def _fx_missing(session: Session, from_ms: int, to_ms: int, rates: dict[str, int]) -> list[str]:
-    return sorted(code for code in _active_currencies(session, from_ms, to_ms) if code not in rates)
+def _fx_missing(
+    session: Session,
+    from_ms: int,
+    to_ms: int,
+    rates: dict[str, int],
+    visible_ids: frozenset[str] | None = None,
+) -> list[str]:
+    return sorted(
+        code
+        for code in _active_currencies(session, from_ms, to_ms, visible_ids)
+        if code not in rates
+    )
 
 
 def _window_params(from_ms: int, to_ms: int) -> dict:
     return {"from_ms": int(from_ms), "to_ms": int(to_ms)}
+
+
+# ------------------------------------------------------------ user scope
+#
+# W10 ticket 44 / ADR-019 注记 2026-11-24 第 1 条: a customer only ever reads
+# its own traffic. Every report query therefore takes the principal's
+# user_tree.visible_ids scope and folds it into the same WHERE clause. An event
+# belongs to a user when it was charged to them (successful, billed requests) or
+# when its client key belongs to them (failed requests never reach billing, so
+# owner-of-key is the durable link). None means "every user" (unrestricted role).
+
+_SCOPE_SQL = (
+    "(e.charge_user_id IN :scope_user_ids"
+    " OR e.api_key_id IN (SELECT k.id FROM api_keys k WHERE k.user_id IN :scope_user_ids))"
+)
+
+
+def _scope(visible_ids: frozenset[str] | None) -> str:
+    """SQL predicate for the caller's user scope ("1=1" when unrestricted)."""
+    if visible_ids is None:
+        return "1=1"
+    if not visible_ids:
+        # A login with no user row (deleted while the session lived) sees nothing.
+        return "1=0"
+    return _SCOPE_SQL
+
+
+def _scope_params(params: dict, visible_ids: frozenset[str] | None) -> dict:
+    if visible_ids is None:
+        return params
+    return {**params, "scope_user_ids": sorted(visible_ids)}
+
+
+def _execute(
+    session: Session,
+    sql: str,
+    params: dict,
+    visible_ids: frozenset[str] | None = None,
+):
+    """Run one text() statement, declaring the IN list as an expanding bind."""
+    statement = text(sql)
+    if visible_ids is not None:
+        statement = statement.bindparams(bindparam("scope_user_ids", expanding=True))
+    return session.execute(statement, params)
 
 
 def _position_value(
@@ -369,16 +434,17 @@ def _position_value(
     where: str,
     params: dict,
     offset: int,
+    visible_ids: frozenset[str] | None = None,
 ) -> int | None:
     """One ranked value via ORDER BY <col> LIMIT 1 OFFSET <k> (ADR-022 取位查询)."""
     if column not in _QUANTILE_COLUMNS:
         raise ValueError(f"column not allowed in quantile queries: {column}")
-    row = session.execute(
-        text(
-            f"SELECT e.{column} FROM gateway_usage_events e WHERE {where} "
-            f"ORDER BY e.{column} LIMIT 1 OFFSET :rank"
-        ),
+    row = _execute(
+        session,
+        f"SELECT e.{column} FROM gateway_usage_events e WHERE {where} "
+        f"ORDER BY e.{column} LIMIT 1 OFFSET :rank",
         {**params, "rank": int(offset)},
+        visible_ids,
     ).first()
     return None if row is None else int(row[0])
 
@@ -401,7 +467,9 @@ def _rounded_index(fraction: float, count: int) -> int | None:
 # ------------------------------------------------------------------ overview
 
 
-def overview_stats(session: Session, *, from_ms: int, to_ms: int) -> dict:
+def overview_stats(
+    session: Session, *, from_ms: int, to_ms: int, visible_ids: frozenset[str] | None = None
+) -> dict:
     """Overview counters, all in SQL.
 
     The legacy route only filtered rows when to_ms was set (an argument-less
@@ -411,23 +479,25 @@ def overview_stats(session: Session, *, from_ms: int, to_ms: int) -> dict:
     wall minute agree.
     """
     ensure_report_indexes(session)
+    scope = _scope(visible_ids)
     params: dict = {}
     if int(to_ms or 0) > 0:
         params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        where = "e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
+        where = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
     else:
-        where = "1=1"
+        where = scope
+    params = _scope_params(params, visible_ids)
     requests, input_tokens, output_tokens, cache_read, cache_write, error_count, active_minutes = (
-        session.execute(
-            text(
-                f"SELECT COUNT(*),"
-                f" COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0),"
-                f" COALESCE(SUM(e.cache_read_tokens), 0), COALESCE(SUM(e.cache_write_tokens), 0),"
-                f" {_ERROR_COUNT_SQL},"
-                f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS})"
-                f" FROM gateway_usage_events e WHERE {where}"
-            ),
+        _execute(
+            session,
+            f"SELECT COUNT(*),"
+            f" COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0),"
+            f" COALESCE(SUM(e.cache_read_tokens), 0), COALESCE(SUM(e.cache_write_tokens), 0),"
+            f" {_ERROR_COUNT_SQL},"
+            f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS})"
+            f" FROM gateway_usage_events e WHERE {where}",
             params,
+            visible_ids,
         ).one()
     )
     return {
@@ -442,7 +512,7 @@ def overview_stats(session: Session, *, from_ms: int, to_ms: int) -> dict:
         "cache_write_tokens": int(cache_write),
         "error_count": int(error_count),
         "active_minutes": int(active_minutes),
-        "latency": latency_report(session, from_ms=from_ms, to_ms=to_ms),
+        "latency": latency_report(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible_ids),
     }
 
 
@@ -470,24 +540,32 @@ def _latency_block_sql(
     *,
     min_samples: int,
     fractions: tuple[tuple[str, float], ...] = _PAIRED_FRACTIONS,
+    visible_ids: frozenset[str] | None = None,
 ) -> dict:
     """Nearest-rank quantiles over the ranked column via OFFSET position reads."""
-    count = session.execute(
-        text(f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}"), params
+    count = _execute(
+        session, f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}", params, visible_ids
     ).scalar_one()
     sufficient = count >= min_samples
     block: dict = {"samples": int(count)}
     for name, fraction in fractions:
         offset = _nearest_rank_offset(fraction, count) if sufficient else None
         value = (
-            _position_value(session, column, where, params, offset) if offset is not None else None
+            _position_value(session, column, where, params, offset, visible_ids)
+            if offset is not None
+            else None
         )
         block[name] = value
     return block
 
 
 def latency_report(
-    session: Session, *, from_ms: int, to_ms: int, min_samples: int = MIN_PERCENTILE_SAMPLES
+    session: Session,
+    *,
+    from_ms: int,
+    to_ms: int,
+    min_samples: int = MIN_PERCENTILE_SAMPLES,
+    visible_ids: frozenset[str] | None = None,
 ) -> dict:
     """TTFT/TOTAL quantiles in two calibres: the legacy paired set and W4-F all.
 
@@ -502,34 +580,52 @@ def latency_report(
     is None rather than a misleading 0.
     """
     ensure_report_indexes(session)
+    scope = _scope(visible_ids)
     params: dict = {}
     if int(to_ms or 0) > 0:
         params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        window = "e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
+        window = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
         paired_where = window + " AND e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
     else:
         # to_ms=0 keeps the legacy all-time calibre (0=全时段): no started_at
         # clause at all, only the pairing filter on the paired block.
-        window = "1=1"
-        paired_where = "e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
+        window = scope
+        paired_where = f"e.time_to_first_token_ms > 0 AND e.duration_ms > 0 AND {scope}"
+    params = _scope_params(params, visible_ids)
     paired_samples = int(
-        session.execute(
-            text(f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {paired_where}"), params
+        _execute(
+            session,
+            f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {paired_where}",
+            params,
+            visible_ids,
         ).scalar_one()
     )
     all_samples = int(
-        session.execute(
-            text(f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {window}"), params
+        _execute(
+            session,
+            f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {window}",
+            params,
+            visible_ids,
         ).scalar_one()
     )
     return {
         "paired_samples": paired_samples,
         "min_samples": min_samples,
         "ttft": _latency_block_sql(
-            session, paired_where, params, "time_to_first_token_ms", min_samples=min_samples
+            session,
+            paired_where,
+            params,
+            "time_to_first_token_ms",
+            min_samples=min_samples,
+            visible_ids=visible_ids,
         ),
         "total": _latency_block_sql(
-            session, paired_where, params, "duration_ms", min_samples=min_samples
+            session,
+            paired_where,
+            params,
+            "duration_ms",
+            min_samples=min_samples,
+            visible_ids=visible_ids,
         ),
         "all": {
             "samples": all_samples,
@@ -540,6 +636,7 @@ def latency_report(
                 "time_to_first_token_ms",
                 min_samples=min_samples,
                 fractions=_ALL_FRACTIONS,
+                visible_ids=visible_ids,
             ),
             "total": _latency_block_sql(
                 session,
@@ -548,39 +645,49 @@ def latency_report(
                 "duration_ms",
                 min_samples=min_samples,
                 fractions=_ALL_FRACTIONS,
+                visible_ids=visible_ids,
             ),
         },
     }
 
 
 def _legacy_flat_quantile(
-    session: Session, column: str, where: str, params: dict, fraction: float
+    session: Session,
+    column: str,
+    where: str,
+    params: dict,
+    fraction: float,
+    visible_ids: frozenset[str] | None = None,
 ) -> int:
     """The old overview quantile: index round(f*(n-1)) over the ranked column, 0 when empty."""
-    count = session.execute(
-        text(f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}"), params
+    count = _execute(
+        session, f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}", params, visible_ids
     ).scalar_one()
     index = _rounded_index(fraction, int(count))
     if index is None:
         return 0
-    value = _position_value(session, column, where, params, index)
+    value = _position_value(session, column, where, params, index, visible_ids)
     return int(value) if value is not None else 0
 
 
-def overview_flat_latency(session: Session, *, from_ms: int, to_ms: int) -> dict:
+def overview_flat_latency(
+    session: Session, *, from_ms: int, to_ms: int, visible_ids: frozenset[str] | None = None
+) -> dict:
     """latency_p50_ms / latency_p95_ms / ttft_p50_ms exactly as the legacy route."""
+    scope = _scope(visible_ids)
     params: dict = {}
     if int(to_ms or 0) > 0:
         params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        window = "e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
+        window = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
     else:
-        window = "1=1"
+        window = scope
+    params = _scope_params(params, visible_ids)
     return {
         "latency_p50_ms": _legacy_flat_quantile(
-            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.5
+            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.5, visible_ids
         ),
         "latency_p95_ms": _legacy_flat_quantile(
-            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.95
+            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.95, visible_ids
         ),
         "ttft_p50_ms": _legacy_flat_quantile(
             session,
@@ -588,6 +695,7 @@ def overview_flat_latency(session: Session, *, from_ms: int, to_ms: int) -> dict
             f"{window} AND e.time_to_first_token_ms > 0",
             params,
             0.5,
+            visible_ids,
         ),
     }
 
@@ -595,7 +703,9 @@ def overview_flat_latency(session: Session, *, from_ms: int, to_ms: int) -> dict
 # --------------------------------------------------------------------- trend
 
 
-def trend_daily(session: Session, *, from_ms: int) -> dict[str, dict[str, int]]:
+def trend_daily(
+    session: Session, *, from_ms: int, visible_ids: frozenset[str] | None = None
+) -> dict[str, dict[str, int]]:
     """Legacy UTC-day buckets for /admin/reports/trend, aggregated in SQL.
 
     Same semantics as the Python loop it replaces: events count from their
@@ -603,7 +713,8 @@ def trend_daily(session: Session, *, from_ms: int) -> dict[str, dict[str, int]]:
     in ok/free status; no upper bound (the caller owns the window).
     """
     ensure_report_indexes(session)
-    params = {"from_ms": int(from_ms)}
+    scope = _scope(visible_ids)
+    params = _scope_params({"from_ms": int(from_ms)}, visible_ids)
 
     def day_of(day_key: int) -> str:
         return (datetime(1970, 1, 1) + timedelta(days=int(day_key))).strftime("%Y-%m-%d")
@@ -622,38 +733,38 @@ def trend_daily(session: Session, *, from_ms: int) -> dict[str, dict[str, int]]:
             },
         )
 
-    for day_key, requests, input_tokens, output_tokens in session.execute(
-        text(
-            "SELECT e.started_at_ms/86400000 AS day_key, COUNT(*),"
-            " COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0)"
-            " FROM gateway_usage_events e WHERE e.started_at_ms >= :from_ms"
-            " GROUP BY day_key"
-        ),
+    for day_key, requests, input_tokens, output_tokens in _execute(
+        session,
+        "SELECT e.started_at_ms/86400000 AS day_key, COUNT(*),"
+        " COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0)"
+        f" FROM gateway_usage_events e WHERE e.started_at_ms >= :from_ms AND {scope}"
+        " GROUP BY day_key",
         params,
+        visible_ids,
     ).all():
         entry = _bucket_of(day_key)
         entry["requests"] += int(requests)
         entry["input_tokens"] += int(input_tokens)
         entry["output_tokens"] += int(output_tokens)
-    for day_key, amount in session.execute(
-        text(
-            "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.cost_amount_micro), 0)"
-            " FROM gateway_usage_events e"
-            " WHERE e.cost_amount_micro IS NOT NULL AND e.started_at_ms >= :from_ms"
-            " GROUP BY day_key"
-        ),
+    for day_key, amount in _execute(
+        session,
+        "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.cost_amount_micro), 0)"
+        " FROM gateway_usage_events e"
+        f" WHERE e.cost_amount_micro IS NOT NULL AND e.started_at_ms >= :from_ms AND {scope}"
+        " GROUP BY day_key",
         params,
+        visible_ids,
     ).all():
         _bucket_of(day_key)["cost_micro"] += int(amount)
-    for day_key, amount in session.execute(
-        text(
-            "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.charge_amount_micro), 0)"
-            " FROM gateway_usage_events e"
-            " WHERE e.charge_amount_micro IS NOT NULL AND e.charge_status IN ('ok', 'free')"
-            " AND e.started_at_ms >= :from_ms"
-            " GROUP BY day_key"
-        ),
+    for day_key, amount in _execute(
+        session,
+        "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.charge_amount_micro), 0)"
+        " FROM gateway_usage_events e"
+        " WHERE e.charge_amount_micro IS NOT NULL AND e.charge_status IN ('ok', 'free')"
+        f" AND e.started_at_ms >= :from_ms AND {scope}"
+        " GROUP BY day_key",
         params,
+        visible_ids,
     ).all():
         _bucket_of(day_key)["charge_micro"] += int(amount)
     return buckets
@@ -690,6 +801,7 @@ def build_timeseries(
     top_n: int,
     tz: ZoneInfo,
     metrics: list[str] | None = None,
+    visible_ids: frozenset[str] | None = None,
 ) -> dict:
     """Bucketed series split by one dimension, aggregated in SQL (ADR-022).
 
@@ -721,66 +833,67 @@ def build_timeseries(
         )
     ensure_report_indexes(session)
     starts = bucket_starts(from_ms, to_ms, bucket, tz)
-    params = _window_params(from_ms, to_ms)
+    scope = _scope(visible_ids)
+    params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
     _report_currency, rates = _fx_rates(session)
     cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
     charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     member_expr = _MEMBER_EXPR[dimension]
     local_expr = _local_ms_expr(_offset_segments(tz, from_ms, to_ms))
     bucket_key_sql = f"({local_expr}) / {_UNIT_MS[bucket]}"
-    grouped = session.execute(
-        text(
-            f"SELECT {bucket_key_sql} AS bucket_key, {member_expr} AS member,"
-            f" COUNT(*) AS requests,"
-            f" COALESCE(SUM(e.input_tokens), 0) AS input_tokens,"
-            f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
-            f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
-            f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
-            f" COALESCE(SUM({charge_case}), 0) AS charge_micro"
-            f" FROM gateway_usage_events e {_JOINS}"
-            f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            f" GROUP BY {bucket_key_sql}, {member_expr}"
-        ),
+    grouped = _execute(
+        session,
+        f"SELECT {bucket_key_sql} AS bucket_key, {member_expr} AS member,"
+        f" COUNT(*) AS requests,"
+        f" COALESCE(SUM(e.input_tokens), 0) AS input_tokens,"
+        f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
+        f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
+        f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
+        f" COALESCE(SUM({charge_case}), 0) AS charge_micro"
+        f" FROM gateway_usage_events e {_JOINS}"
+        f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        f" GROUP BY {bucket_key_sql}, {member_expr}",
         params,
+        visible_ids,
     ).all()
-    totals_row = session.execute(
-        text(
-            f"SELECT COUNT(*) AS requests,"
-            f" COALESCE(SUM(e.input_tokens), 0) AS input_tokens,"
-            f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
-            f" COALESCE(SUM(e.cache_read_tokens), 0) AS cache_read_tokens,"
-            f" COALESCE(SUM(e.cache_write_tokens), 0) AS cache_write_tokens,"
-            f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
-            f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
-            f" COALESCE(SUM({charge_case}), 0) AS charge_micro,"
-            f" {_ERROR_COUNT_SQL} AS error_count,"
-            f" COUNT(DISTINCT ({local_expr}) / {_MINUTE_MS}) AS active_minutes"
-            f" FROM gateway_usage_events e {_JOINS}"
-            f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-        ),
+    totals_row = _execute(
+        session,
+        f"SELECT COUNT(*) AS requests,"
+        f" COALESCE(SUM(e.input_tokens), 0) AS input_tokens,"
+        f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
+        f" COALESCE(SUM(e.cache_read_tokens), 0) AS cache_read_tokens,"
+        f" COALESCE(SUM(e.cache_write_tokens), 0) AS cache_write_tokens,"
+        f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
+        f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
+        f" COALESCE(SUM({charge_case}), 0) AS charge_micro,"
+        f" {_ERROR_COUNT_SQL} AS error_count,"
+        f" COUNT(DISTINCT ({local_expr}) / {_MINUTE_MS}) AS active_minutes"
+        f" FROM gateway_usage_events e {_JOINS}"
+        f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}",
         params,
+        visible_ids,
     ).one()
     # Single-minute peaks (GLOSSARY §5 「最高峰」): MAX over the per-minute GROUP
     # BY collapsed inside SQL (ADR-022 - no minute rows reach Python), on the
     # same LOCAL minute key as active_minutes. peak_tpm sums the same token
     # figure as the totals.tokens column (folded input + output).
-    peak_row = session.execute(
-        text(
-            f"SELECT COALESCE(("
-            f" SELECT MAX(per_minute.minute_requests) FROM ("
-            f"  SELECT COUNT(*) AS minute_requests FROM gateway_usage_events e"
-            f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
-            f" ) AS per_minute), 0),"
-            f" COALESCE(("
-            f" SELECT MAX(per_minute.minute_tokens) FROM ("
-            f"  SELECT COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS minute_tokens"
-            f"  FROM gateway_usage_events e"
-            f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
-            f" ) AS per_minute), 0)"
-        ),
+    peak_row = _execute(
+        session,
+        f"SELECT COALESCE(("
+        f" SELECT MAX(per_minute.minute_requests) FROM ("
+        f"  SELECT COUNT(*) AS minute_requests FROM gateway_usage_events e"
+        f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
+        f" ) AS per_minute), 0),"
+        f" COALESCE(("
+        f" SELECT MAX(per_minute.minute_tokens) FROM ("
+        f"  SELECT COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS minute_tokens"
+        f"  FROM gateway_usage_events e"
+        f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
+        f" ) AS per_minute), 0)",
         params,
+        visible_ids,
     ).one()
 
     # bucket_groups[bucket_position][member] = per-field sums; member_agg folds across buckets.
@@ -909,7 +1022,7 @@ def build_timeseries(
         },
         "metric_total": total_metric,
         "folded_members": len(folded),
-        "fx_missing": _fx_missing(session, from_ms, to_ms, rates),
+        "fx_missing": _fx_missing(session, from_ms, to_ms, rates, visible_ids),
         "estimate_note": ESTIMATE_NOTE,
     }
     return payload
@@ -926,6 +1039,7 @@ def build_heatmap(
     range_key: str,
     metric: str,
     tz: ZoneInfo,
+    visible_ids: frozenset[str] | None = None,
 ) -> dict:
     """Weekday×hour (7d) or date×hour (30d/365d) matrix in the report timezone.
 
@@ -975,7 +1089,8 @@ def build_heatmap(
             row_labels.append(day.strftime("%m-%d") if days <= 30 else day.isoformat())
     row_index = {key: index for index, key in enumerate(row_keys)}
     ensure_report_indexes(session)
-    params = _window_params(from_ms, to_ms)
+    scope = _scope(visible_ids)
+    params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
     _report_currency, rates = _fx_rates(session)
     joins = ""
     if canonical == "tokens":
@@ -988,16 +1103,16 @@ def build_heatmap(
             amount, currency = "e.charge_amount_micro", "e.charge_currency"
         value_sql = _money_case(amount, currency, params, rates)
     local_expr = _local_ms_expr(_offset_segments(tz, from_ms, to_ms))
-    rows = session.execute(
-        text(
-            f"SELECT ({local_expr}) / 86400000 AS day_key,"
-            f" (({local_expr}) / 3600000) % 24 AS hour_of_day,"
-            f" COALESCE(SUM({value_sql}), 0) AS value"
-            f" FROM gateway_usage_events e {joins}"
-            f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            f" GROUP BY day_key, hour_of_day"
-        ),
+    rows = _execute(
+        session,
+        f"SELECT ({local_expr}) / 86400000 AS day_key,"
+        f" (({local_expr}) / 3600000) % 24 AS hour_of_day,"
+        f" COALESCE(SUM({value_sql}), 0) AS value"
+        f" FROM gateway_usage_events e {joins}"
+        f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        " GROUP BY day_key, hour_of_day",
         params,
+        visible_ids,
     ).all()
     matrix = [[0 for _hour in range(24)] for _row in row_keys]
     for day_key, hour_of_day, value in rows:
@@ -1019,7 +1134,11 @@ def build_heatmap(
         ],
         "max": max((value for row in matrix for value in row), default=0),
         "total": sum(sum(row) for row in matrix),
-        "fx_missing": _fx_missing(session, from_ms, to_ms, rates) if canonical != "tokens" else [],
+        "fx_missing": (
+            _fx_missing(session, from_ms, to_ms, rates, visible_ids)
+            if canonical != "tokens"
+            else []
+        ),
         "estimate_note": ESTIMATE_NOTE,
     }
 
@@ -1147,6 +1266,7 @@ def build_flow(
     focus: str = "",
     q: str = "",
     top_n: int = 0,
+    visible_ids: frozenset[str] | None = None,
 ) -> dict:
     """Five-stage Sankey: 用户 -> 连接密钥 -> 公开模型 -> 上游模型 -> 上游.
 
@@ -1192,29 +1312,30 @@ def build_flow(
     if len(visible) < 2:
         raise ValueError("collapse 后至少保留 2 个阶段")
     ensure_report_indexes(session)
-    params = _window_params(from_ms, to_ms)
+    scope = _scope(visible_ids)
+    params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
     _report_currency, rates = _fx_rates(session)
     cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
     charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     model_expr = _MEMBER_EXPR["combo"]
     upstream_expr = _MEMBER_EXPR["upstream"]
     channel_expr = _MEMBER_EXPR["channel"]
-    paths = session.execute(
-        text(
-            f"SELECT e.charge_user_id AS user_id,"
-            f" e.api_key_id AS key_id,"
-            f" {model_expr} AS model_label,"
-            f" {upstream_expr} AS upstream_label,"
-            f" {channel_expr} AS channel_label,"
-            f" COUNT(*) AS requests,"
-            f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
-            f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
-            f" COALESCE(SUM({charge_case}), 0) AS charge_micro"
-            f" FROM gateway_usage_events e {_JOINS}"
-            f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            f" GROUP BY user_id, key_id, model_label, upstream_label, channel_label"
-        ),
+    paths = _execute(
+        session,
+        f"SELECT e.charge_user_id AS user_id,"
+        f" e.api_key_id AS key_id,"
+        f" {model_expr} AS model_label,"
+        f" {upstream_expr} AS upstream_label,"
+        f" {channel_expr} AS channel_label,"
+        f" COUNT(*) AS requests,"
+        f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
+        f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
+        f" COALESCE(SUM({charge_case}), 0) AS charge_micro"
+        f" FROM gateway_usage_events e {_JOINS}"
+        f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        " GROUP BY user_id, key_id, model_label, upstream_label, channel_label",
         params,
+        visible_ids,
     ).all()
     users = {row.id: row.name for row in session.scalars(select(UserORM)).all()}
     keys: dict[str, str] = {}
@@ -1337,6 +1458,6 @@ def build_flow(
         ],
         "totals": totals,
         "currency": _report_currency,
-        "fx_missing": _fx_missing(session, from_ms, to_ms, rates),
+        "fx_missing": _fx_missing(session, from_ms, to_ms, rates, visible_ids),
         "estimate_note": ESTIMATE_NOTE,
     }
