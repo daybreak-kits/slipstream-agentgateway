@@ -33,7 +33,7 @@ export interface MetricCardProps {
 
 /**
  * 全站唯一指标卡（ticket 22）：彩色图标方块 + 19px 数值 + 12px 标签 + 11px 说明。
- * 图标/底色只认 tone，页面不再自己拼颜色；旧 StatCard 是它的兼容薄壳。
+ * 图标/底色只认 tone，页面不再自己拼颜色。
  */
 export function MetricCard({
   label,
@@ -135,30 +135,4 @@ function TrendChip({ trend }: { trend: NonNullable<MetricCardProps["trend"]> }) 
       {trend.label !== undefined && <span className="text-faint">· {trend.label}</span>}
     </span>
   );
-}
-
-export interface StatCardProps {
-  label: string;
-  value: ReactNode | undefined;
-  hint?: string;
-  loading?: boolean;
-  error?: string | null;
-  onRetry?: () => void;
-  /** 旧页面语义；新代码用 MetricCard 的 tone + METRIC_ICONS */
-  tone?: "default" | "primary" | "warning";
-}
-
-/**
- * @deprecated 兼容旧页面的纯文本卡（users / policies 还在用）。
- * 新代码一律 <MetricCard icon={METRIC_ICONS.x.icon} tone={METRIC_ICONS.x.tone} />。
- * 旧 tone 映射到分类色板：default→neutral、primary→brand、warning→cost。
- */
-const LEGACY_TONE: Record<NonNullable<StatCardProps["tone"]>, MetricTone> = {
-  default: "neutral",
-  primary: "brand",
-  warning: "cost",
-};
-
-export function StatCard({ tone = "default", ...rest }: StatCardProps) {
-  return <MetricCard {...rest} tone={LEGACY_TONE[tone]} />;
 }
