@@ -15,12 +15,12 @@ from tests.conftest import _app_client, make_admin, new_session_token
 
 from l04_repo.orm import (
     ApiKeyORM,
-    ChargeEntryORM,
-    CostEntryORM,
     GatewayUsageEventORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
+    UpstreamORM,
+    UsageEventPayloadORM,
     UserORM,
 )
 from l05_service.log_facts import cache_ratio, identity_of, identity_tables, raw_of
@@ -43,6 +43,15 @@ def _browser(factory):
 def _seed(factory) -> None:
     """Reference data plus a mixed event matrix: raw_json shapes, money, ties."""
     with factory() as session:
+        session.add(
+            UpstreamORM(
+                id="ups_x",
+                name="parity-upstream",
+                base_url="https://parity.example/v1",
+                api_style="openai_chat",
+                created_at_ms=_T,
+            )
+        )
         session.add(UpstreamModelORM(id="umdl_glm", upstream_id="ups_x", name="glm-5.3"))
         session.add(UpstreamModelORM(id="umdl_bge", upstream_id="ups_x", name="bge-m3"))
         session.add(UpstreamModelORM(id="umdl_qwen", upstream_id="ups_x", name="qwen-max"))
@@ -379,7 +388,7 @@ def _seed(factory) -> None:
                     requested_model=requested,
                     public_model=public,
                     upstream_model=upstream,
-                    provider=provider,
+                    upstream_name=provider,
                     api_key_id=key,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
@@ -390,9 +399,18 @@ def _seed(factory) -> None:
                     has_payload=has_payload,
                     is_stream=is_stream,
                     correlation_key=correlation,
-                    raw_json=(raw if isinstance(raw, str) else json.dumps(raw)),
                 )
             )
+            if isinstance(raw, dict) and raw:
+                session.add(
+                    UsageEventPayloadORM(
+                        event_id=event_id,
+                        payload=raw,
+                        bytes=len(json.dumps(raw, ensure_ascii=False).encode("utf-8")),
+                        created_at_ms=_T,
+                    )
+                )
+        session.flush()
         money = [
             ("co_stream", "evt_stream", "co_stream", 800, "CNY", "ok"),
             ("ch_stream", "evt_stream", "ch_stream", 1000, "CNY", "ok"),
@@ -410,28 +428,17 @@ def _seed(factory) -> None:
             ("ch_tie_a", "evt_tie_a", "ch_tie_a", 9, "CNY", "ok"),
         ]
         for row_id, event_id, _id, amount, currency, status in money:
+            row = session.get(GatewayUsageEventORM, event_id)
+            if row is None:
+                continue
             if row_id.startswith("co_"):
-                session.add(
-                    CostEntryORM(
-                        id=row_id,
-                        gateway_event_id=event_id,
-                        amount_micro=amount,
-                        currency=currency,
-                        status=status,
-                        created_at_ms=_T,
-                    )
-                )
+                row.cost_status = status
+                row.cost_amount_micro = amount
+                row.cost_currency = currency
             else:
-                session.add(
-                    ChargeEntryORM(
-                        id=row_id,
-                        gateway_event_id=event_id,
-                        amount_micro=amount,
-                        currency=currency,
-                        status=status,
-                        created_at_ms=_T,
-                    )
-                )
+                row.charge_status = status
+                row.charge_amount_micro = amount
+                row.charge_currency = currency
         session.commit()
 
 
@@ -446,7 +453,7 @@ def _legacy_matches(row, parsed, *, identity, is_stream, cache_ratio, raw) -> bo
     """The in-memory twin of the endpoint's filter, kept as the parity oracle."""
     user_id, user_name, api_key_label = identity
     model_text = f"{row.public_model or ''} {row.upstream_model or ''}".lower()
-    upstream_text = f"{row.provider or ''} {row.upstream_model or ''}".lower()
+    upstream_text = f"{row.upstream_name or ''} {row.upstream_model or ''}".lower()
     if any(value not in model_text for value in parsed.models):
         return False
     if any(value not in upstream_text for value in parsed.upstreams):
@@ -477,7 +484,7 @@ def _legacy_matches(row, parsed, *, identity, is_stream, cache_ratio, raw) -> bo
         haystack = json.dumps(
             {
                 "id": row.event_id,
-                "models": [row.public_model, row.upstream_model, row.provider],
+                "models": [row.public_model, row.upstream_model, row.upstream_name],
                 "requested_model": row.requested_model,
                 "correlation_key": row.correlation_key,
                 "error": row.error,
@@ -514,7 +521,11 @@ def _legacy_search(
         ).all()
     )
     keys_by_id, users_by_id = identity_tables(session)
-    raws = {row.event_id: raw_of(row.raw_json) for row in rows}
+    payloads = {
+        row.event_id: row.payload
+        for row in session.scalars(select(UsageEventPayloadORM)).all()
+    }
+    raws = {row.event_id: raw_of(payloads.get(row.event_id)) for row in rows}
     identities = {
         row.event_id: identity_of(row.api_key_id, keys_by_id, users_by_id) for row in rows
     }
@@ -538,21 +549,13 @@ def _legacy_search(
         rows = [r for r in rows if r.started_at_ms < to_ms]
     if has_error is not None:
         rows = [r for r in rows if bool(r.error) == has_error]
-    charge_by_event = {
-        row.gateway_event_id: row for row in session.scalars(select(ChargeEntryORM)).all()
-    }
-    cost_by_event = {
-        row.gateway_event_id: row for row in session.scalars(select(CostEntryORM)).all()
-    }
     reverse = order == "desc"
 
     def _cost_amount(row) -> int:
-        entry = cost_by_event.get(row.event_id)
-        return entry.amount_micro if entry is not None and entry.amount_micro is not None else -1
+        return row.cost_amount_micro if row.cost_amount_micro is not None else -1
 
     def _charge_amount(row) -> int:
-        entry = charge_by_event.get(row.event_id)
-        return entry.amount_micro if entry is not None and entry.amount_micro is not None else -1
+        return row.charge_amount_micro if row.charge_amount_micro is not None else -1
 
     if sort == "started_at":
         rows.sort(key=lambda r: (r.started_at_ms, r.event_id), reverse=reverse)
@@ -578,8 +581,6 @@ def _legacy_search(
     for row in rows:
         public_id = public_by_name.get(row.public_model, "")
         umodel_id = umodel_ids_by_name.get(row.upstream_model, "")
-        charge = charge_by_event.get(row.event_id)
-        cost = cost_by_event.get(row.event_id)
         items.append(
             _log_item(
                 row,
@@ -588,9 +589,9 @@ def _legacy_search(
                 target_priority=target_priorities.get((public_id, umodel_id))
                 if public_id
                 else None,
-                cost_micro=cost.amount_micro if cost else None,
-                charge_micro=charge.amount_micro if charge else None,
-                currency=(charge.currency if charge else (cost.currency if cost else "")),
+                cost_micro=row.cost_amount_micro,
+                charge_micro=row.charge_amount_micro,
+                currency=(row.charge_currency or row.cost_currency or ""),
             )
         )
     next_offset = off + limit if off + limit < total else None

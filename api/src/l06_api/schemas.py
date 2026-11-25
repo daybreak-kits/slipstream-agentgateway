@@ -67,6 +67,8 @@ class UpstreamModelCreate(BaseModel):
     # Ticket 05: optional cost book + markup at creation time.
     cost_input_per_1m: Decimal | None = None
     cost_output_per_1m: Decimal | None = None
+    cache_read_per_1m: Decimal | None = None
+    cache_write_per_1m: Decimal | None = None
     markup: Decimal | None = None
 
 
@@ -84,6 +86,8 @@ class UpstreamModelPatch(BaseModel):
     cooldown_until_ms: int | None = Field(default=None, ge=0)
     cost_input_per_1m: Decimal | None = None
     cost_output_per_1m: Decimal | None = None
+    cache_read_per_1m: Decimal | None = None
+    cache_write_per_1m: Decimal | None = None
     markup: Decimal | None = None
 
 
@@ -287,10 +291,19 @@ class PriceImportRow(BaseModel):
     model_type: str | None = None
     cost_input_per_1m: Decimal | None = None
     cost_output_per_1m: Decimal | None = None
+    cache_read_per_1m: Decimal | None = None
+    cache_write_per_1m: Decimal | None = None
     markup: Decimal | None = None
 
     @field_validator(
-        "id", "name", "cost_input_per_1m", "cost_output_per_1m", "markup", mode="before"
+        "id",
+        "name",
+        "cost_input_per_1m",
+        "cost_output_per_1m",
+        "cache_read_per_1m",
+        "cache_write_per_1m",
+        "markup",
+        mode="before",
     )
     @classmethod
     def _blank_is_untouched(cls, value: object) -> object:

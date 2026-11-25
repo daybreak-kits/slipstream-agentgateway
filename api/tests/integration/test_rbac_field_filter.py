@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-import json
-
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import (
-    ChargeEntryORM,
-    CostEntryORM,
-    GatewayUsageEventORM,
-    LedgerEntryORM,
-    UserDailyORM,
-)
+from l04_repo.orm import GatewayUsageEventORM, LedgerEntryORM, UserORM
 from l06_api.deps import SESSION_COOKIE
 
 
@@ -27,6 +19,9 @@ def _browser(factory, role: str, username: str, user_id: str = ""):
 def _seed_books(factory, user_id: str = "usr_filter") -> None:
     now = now_ms()
     with factory() as session:
+        if session.get(UserORM, user_id) is None:
+            session.add(UserORM(id=user_id, name=user_id, created_at_ms=now - 2000))
+            session.flush()
         session.add(
             GatewayUsageEventORM(
                 event_id="evt_filter",
@@ -36,43 +31,18 @@ def _seed_books(factory, user_id: str = "usr_filter") -> None:
                 http_status=200,
                 public_model="flagship",
                 upstream_model="glm-5.3",
-                provider="testv",
+                upstream_name="testv",
                 input_tokens=10,
                 output_tokens=5,
                 total_tokens=15,
-                raw_json=json.dumps({"trace_id": "trace-filter", "cost": 0.002, "charge": 0.001}),
-            )
-        )
-        session.add(
-            CostEntryORM(
-                id="co_filter",
-                gateway_event_id="evt_filter",
-                amount_micro=800,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 1000,
-            )
-        )
-        session.add(
-            ChargeEntryORM(
-                id="ce_filter",
-                gateway_event_id="evt_filter",
-                user_id=user_id,
-                amount_micro=1000,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 1000,
-            )
-        )
-        session.add(
-            UserDailyORM(
-                day="2026-01-01",
-                user_id=user_id,
-                requests=1,
-                input_tokens=10,
-                output_tokens=5,
-                amount_micro=1000,
-                currency="CNY",
+                billed_at_ms=now - 1000,
+                cost_status="ok",
+                cost_amount_micro=800,
+                cost_currency="USD",
+                charge_status="ok",
+                charge_amount_micro=1000,
+                charge_currency="USD",
+                charge_user_id=user_id,
             )
         )
         session.add(
@@ -82,7 +52,7 @@ def _seed_books(factory, user_id: str = "usr_filter") -> None:
                 kind="charge",
                 delta_micro=-1000,
                 balance_after_micro=0,
-                currency="CNY",
+                currency="USD",
                 created_at_ms=now - 1000,
             )
         )
@@ -112,7 +82,6 @@ def test_ordinary_user_overview_hides_cost_keeps_spend(client, engine_and_sessio
 
 def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
-    _seed_books(factory)
     browser = _custom_role_browser(
         client,
         factory,
@@ -120,6 +89,7 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
         "无金额",
         user_id="usr_filter",
     )
+    _seed_books(factory)
 
     overview = browser.get("/admin/reports/overview").json()
     for key in ("cost_micro", "charge_micro", "margin_micro"):
@@ -137,9 +107,6 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
     # no money key can hide inside a raw JSON string the API no longer returns.
     assert "raw_json" not in detail
 
-    daily = browser.get("/admin/usage/daily").json()
-    assert daily and "amount_micro" not in daily[0]
-
     ledger = browser.get("/admin/usage/ledger").json()
     assert ledger
     assert "delta_micro" not in ledger[0]
@@ -148,10 +115,8 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
 
 def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
-    _seed_books(factory)
     browser = _browser(factory, "customer", "plain-spend", user_id="usr_filter")
-    daily = browser.get("/admin/usage/daily").json()
-    assert daily[0]["amount_micro"] == 1000
+    _seed_books(factory)
     ledger = browser.get("/admin/usage/ledger").json()
     assert ledger[0]["delta_micro"] == -1000
     assert ledger[0]["balance_after_micro"] == 0
@@ -165,9 +130,9 @@ def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
 def test_cost_endpoints_forbidden_without_billing_cost(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     browser = _browser(factory, "customer", "plain-forbidden")
-    assert browser.get("/admin/cost/entries").status_code == 403
+    assert browser.get("/admin/cost/entries").status_code == 404
     assert browser.get("/admin/reports/margin").status_code == 403
-    assert browser.get("/admin/charge/entries").status_code == 200
+    assert browser.get("/admin/charge/entries").status_code == 404
 
 
 # ---------------------------------------------------------------- 报表 payload 契约
@@ -197,10 +162,10 @@ REPORT_PATHS = (
 def test_report_payloads_omit_money_without_permission(client, engine_and_sessionmaker):
     """ticket 03: no billing permission -> the money KEY is absent, not null."""
     _, factory = engine_and_sessionmaker
-    _seed_books(factory)
     browser = _custom_role_browser(
         client, factory, ["reports:read"], "报表无金额", user_id="usr_filter"
     )
+    _seed_books(factory)
     for path in REPORT_PATHS:
         response = browser.get(path)
         assert response.status_code == 200, (path, response.text)
@@ -219,7 +184,6 @@ def test_report_payloads_omit_money_without_permission(client, engine_and_sessio
 def test_report_payloads_include_money_with_permission(client, engine_and_sessionmaker):
     """ticket 03: the same payload keeps the money VALUES when permitted."""
     _, factory = engine_and_sessionmaker
-    _seed_books(factory)
     browser = _custom_role_browser(
         client,
         factory,
@@ -227,6 +191,7 @@ def test_report_payloads_include_money_with_permission(client, engine_and_sessio
         "报表有金额",
         user_id="usr_filter",
     )
+    _seed_books(factory)
 
     overview = browser.get("/admin/reports/overview").json()
     assert overview["cost_micro"] == 800

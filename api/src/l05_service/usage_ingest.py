@@ -173,7 +173,7 @@ def _ingest_batch(
                 cache_read_tokens=event.cache_read_tokens,
                 cache_write_tokens=event.cache_write_tokens,
                 error=event.error,
-                has_payload=bool(event.has_payload and event.raw_json),
+                has_payload=bool(event.has_payload or event.raw_json),
                 is_stream=event.is_stream,
                 correlation_key=event.correlation_key,
                 ingested_at_ms=stamp,
@@ -260,7 +260,13 @@ def _ledger_for_event(session: Session, event_id: str) -> LedgerEntryORM | None:
 
 
 def _reprice_ledger(
-    session: Session, row: GatewayUsageEventORM, user: UserORM | None, new_amount: int | None
+    session: Session,
+    row: GatewayUsageEventORM,
+    user: UserORM | None,
+    new_amount: int | None,
+    *,
+    existing: LedgerEntryORM | None = None,
+    has_adjustment: bool = False,
 ) -> None:
     """Keep the append-only ledger consistent when an event is re-priced.
 
@@ -271,7 +277,8 @@ def _reprice_ledger(
     """
     if user is None:
         return
-    existing = _ledger_for_event(session, row.event_id)
+    if existing is None:
+        existing = _ledger_for_event(session, row.event_id)
     if existing is None:
         return
     old_amount = -existing.delta_micro
@@ -279,13 +286,7 @@ def _reprice_ledger(
     delta = old_amount - target
     if delta == 0:
         return
-    prior = session.scalars(
-        select(LedgerEntryORM).where(
-            LedgerEntryORM.ref_type == "usage_event_adjust",
-            LedgerEntryORM.ref_id == row.event_id,
-        )
-    ).first()
-    if prior is not None:
+    if has_adjustment:
         # One adjustment slot per event; a second change waits for the W3 re-price
         # ticket that designs history for repeated corrections.
         return
@@ -337,6 +338,18 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
     recompute = set(recompute_event_ids or [])
     events = session.scalars(select(GatewayUsageEventORM)).all()
     cache = _BillingCache(session, events)
+    # One preload for the whole recompute pass: per-event lookups would put an
+    # N+1 back into the legacy re-price path.
+    ledger_by_event: dict[str, LedgerEntryORM] = {}
+    adjusted_events: set[str] = set()
+    if recompute:
+        for entry in session.scalars(
+            select(LedgerEntryORM).where(LedgerEntryORM.ref_id.in_(recompute))
+        ).all():
+            if entry.ref_type == "usage_event":
+                ledger_by_event.setdefault(entry.ref_id, entry)
+            elif entry.ref_type == "usage_event_adjust":
+                adjusted_events.add(entry.ref_id)
     billed_cost = 0
     billed_charge = 0
     recomputed = 0
@@ -370,7 +383,7 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
             row.cost_currency = ""
             cost_amount = None
         else:
-            numerator = pricing.cost_micro(
+            numerator = pricing.cost_numerator(
                 row.input_tokens,
                 row.output_tokens,
                 model.cost_input_per_1m_micro,
@@ -382,6 +395,8 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
                 row.cost_currency = ""
                 cost_amount = None
             else:
+                # Cache is folded into the same numerator so the event is
+                # rounded exactly once, at the micro boundary.
                 numerator += _cache_numerator(row, model)
                 cost_amount = pricing.round_half_up_micro(numerator)
                 row.cost_status = "ok"
@@ -411,7 +426,14 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
                 row.charge_amount_micro = amount
                 row.charge_currency = "USD"
             if is_recompute:
-                _reprice_ledger(session, row, user, amount)
+                _reprice_ledger(
+                    session,
+                    row,
+                    user,
+                    amount,
+                    existing=ledger_by_event.get(row.event_id),
+                    has_adjustment=row.event_id in adjusted_events,
+                )
             elif amount is not None and row.charge_status == "ok" and user is not None:
                 deduct_for_charge(
                     session,
@@ -424,7 +446,7 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
         row.billed_at_ms = stamp
     session.flush()
     return {
-        "cost_entries": billed_cost,
-        "charge_entries": billed_charge,
+        "cost_billed": billed_cost,
+        "charge_billed": billed_charge,
         "recomputed": recomputed,
     }

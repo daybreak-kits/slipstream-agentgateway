@@ -1,7 +1,7 @@
-"""厂商维度彻底删除（W7 t03 / ADR-030）。
+"""厂商维度彻底删除（W7 t03 / ADR-030，W10 数据层基线）。
 
-从 API 与 DB 边界断言：旧 vendors 路由 404、上游/价目/成本流水不再有
-vendor 字段、缓存价只按 upstream_model_id 归属、vendors 权限键退场。
+从 API 与 DB 边界断言：旧 vendors 路由 404、上游/用量事件不再有 vendor 字段、
+旧价目/成本日聚合表已不存在、缓存价只按上游模型行归属、vendors 权限键退场。
 """
 
 from __future__ import annotations
@@ -10,10 +10,9 @@ from sqlalchemy import inspect
 from tests.conftest import seed_channel
 
 from l02_domain.models import UsageEvent
-from l04_repo.orm import UpstreamModelORM
+from l04_repo.orm import GatewayUsageEventORM, UpstreamModelORM
 from l05_service import rbac, usage_ingest
 
-PRICES_URL = "/admin/prices/upstream"
 T0 = 1_800_000_000_000
 
 
@@ -26,15 +25,17 @@ def _columns(engine, table: str) -> set[str]:
 
 def test_db_schema_has_no_vendor_tables_or_columns(engine_and_sessionmaker) -> None:
     engine, _factory = engine_and_sessionmaker
-    inspector = inspect(engine)
-    assert "vendors" not in inspector.get_table_names()
+    tables = set(inspect(engine).get_table_names())
+    assert "vendors" not in tables
+    # Retired tables from the old price/cost books.
+    retired = ("upstream_prices", "cost_entries", "charge_entries", "cost_daily", "user_daily")
+    for table in retired:
+        assert table not in tables
     assert "vendor_id" not in _columns(engine, "upstreams")
-    price_columns = _columns(engine, "upstream_prices")
-    assert "vendor_id" not in price_columns
-    assert "upstream_model" not in price_columns
-    assert "upstream_model_id" in price_columns
-    assert "vendor_id" not in _columns(engine, "cost_entries")
-    assert "vendor_id" not in _columns(engine, "cost_daily")
+    assert "vendor_id" not in _columns(engine, "upstream_models")
+    event_columns = _columns(engine, "gateway_usage_events")
+    assert "vendor_id" not in event_columns
+    assert {"cost_amount_micro", "charge_amount_micro"} <= event_columns
 
 
 def test_vendors_routes_are_gone(client) -> None:
@@ -63,114 +64,12 @@ def test_upstream_api_never_returns_vendor_fields(client, engine_and_sessionmake
     assert created.status_code == 201, created.text
     body = created.json()
     assert "vendor_id" not in body
-    # 名称由 base_url 生成（ADR-023 #6）：host:port 折叠为 - 分隔。
     assert body["name"] == "another-example"
 
-    listed = client.get("/admin/upstreams").json()
-    assert listed
-    for item in listed:
+    for item in client.get("/admin/upstreams").json():
         assert "vendor_id" not in item
-
     detail = client.get("/admin/upstreams/" + seed["upstream_id"]).json()
     assert "vendor_id" not in detail
-
-
-def test_cache_price_api_is_keyed_by_upstream_model_only(client, engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    seed = seed_channel(engine, factory)
-    model_id = seed["upstream_model_id"]
-
-    created = client.post(
-        PRICES_URL,
-        json={
-            "item": "cache_read",
-            "unit_price_micro": 1_000_000,
-            "currency": "CNY",
-            "upstream_model_id": model_id,
-            "effective_from_ms": T0,
-        },
-    )
-    assert created.status_code == 201, created.text
-
-    rows = client.get(PRICES_URL).json()
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["upstream_model_id"] == model_id
-    assert "vendor_id" not in row
-    assert "upstream_model" not in row
-
-
-def test_cache_price_api_rejects_the_legacy_vendor_key(client, engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    seed_channel(engine, factory)
-
-    legacy = client.post(
-        PRICES_URL,
-        json={
-            "item": "cache_read",
-            "unit_price_micro": 1_000_000,
-            "currency": "CNY",
-            "upstream_model": "glm-5.3",
-        },
-    )
-    assert legacy.status_code == 422
-    assert legacy.json()["code"] == "VALIDATION_ERROR"
-
-    nothing = client.post(
-        PRICES_URL,
-        json={"item": "cache_read", "unit_price_micro": 1_000_000, "currency": "CNY"},
-    )
-    assert nothing.status_code == 422
-    assert client.get(PRICES_URL).json() == []
-
-
-def test_cost_entry_response_has_no_vendor_field(client, engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    seed = seed_channel(engine, factory)
-    model_id = seed["upstream_model_id"]
-
-    patched = client.patch(
-        "/admin/upstream-models/" + model_id,
-        json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
-    )
-    assert patched.status_code == 200, patched.text
-    priced = client.post(
-        PRICES_URL,
-        json={
-            "item": "cache_read",
-            "unit_price_micro": 1_000_000,
-            "currency": "CNY",
-            "upstream_model_id": model_id,
-            "effective_from_ms": T0,
-        },
-    )
-    assert priced.status_code == 201, priced.text
-
-    with factory() as session:
-        event = UsageEvent(
-            event_id="evt_no_vendor",
-            started_at_ms=T0,
-            http_status=200,
-            public_model="flagship",
-            upstream_model="glm-5.3",
-            provider=seed["upstream_id"],
-            api_key_id=seed["key_id"],
-            input_tokens=1000,
-            output_tokens=2000,
-            total_tokens=3000,
-            cache_read_tokens=500,
-        )
-        usage_ingest.ingest_usage_events(session, [event])
-        usage_ingest.process_billing(session)
-        session.commit()
-
-    rows = client.get("/admin/cost/entries").json()
-    assert len(rows) == 1
-    row = rows[0]
-    assert "vendor_id" not in row
-    assert row["upstream_model_id"] == model_id
-    # 入 1000×2.5 + 出 2000×10 + 缓存读 500×1.0 = 23_000（缓存价按模型行取到）。
-    assert row["amount_micro"] == 23_000
 
 
 def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionmaker) -> None:
@@ -194,27 +93,18 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
     assert created.status_code == 201, created.text
     other_model_id = created.json()["id"]
 
-    for model_id, micro in ((seed["upstream_model_id"], 1_000_000), (other_model_id, 3_000_000)):
-        priced = client.post(
-            PRICES_URL,
+    for model_id, micro in ((seed["upstream_model_id"], "1.0"), (other_model_id, "3.0")):
+        priced = client.patch(
+            "/admin/upstream-models/" + model_id,
             json={
-                "item": "cache_read",
-                "unit_price_micro": micro,
-                "currency": "CNY",
-                "upstream_model_id": model_id,
-                "effective_from_ms": T0,
+                "cost_input_per_1m": "0",
+                "cost_output_per_1m": "0",
+                "cache_read_per_1m": micro,
             },
         )
-        assert priced.status_code == 201, priced.text
+        assert priced.status_code == 200, priced.text
 
     with factory() as session:
-        first = session.get(UpstreamModelORM, seed["upstream_model_id"])
-        first.cost_input_per_1m = 0
-        first.cost_output_per_1m = 0
-        second = session.get(UpstreamModelORM, other_model_id)
-        second.cost_input_per_1m = 0
-        second.cost_output_per_1m = 0
-        session.commit()
         events = [
             UsageEvent(
                 event_id="evt_model_key_a",
@@ -247,10 +137,15 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
         usage_ingest.process_billing(session)
         session.commit()
 
-    costs = {
-        row["gateway_event_id"]: row
-        for row in client.get("/admin/cost/entries", params={"page_size": 200}).json()
-    }
-    # cache_read 1000 tokens × 每 1M 单价 → 1_000 与 3_000；两行互不串价。
-    assert costs["evt_model_key_a"]["amount_micro"] == 1_000
-    assert costs["evt_model_key_b"]["amount_micro"] == 3_000
+    with factory() as session:
+        # cache_read 1000 tokens × 每 1M 单价 → 1_000 与 3_000；两行互不串价。
+        assert session.get(GatewayUsageEventORM, "evt_model_key_a").cost_amount_micro == 1_000
+        assert session.get(GatewayUsageEventORM, "evt_model_key_b").cost_amount_micro == 3_000
+        # Both events still point at their own upstream model row.
+        assert session.get(GatewayUsageEventORM, "evt_model_key_a").upstream_model_id == (
+            seed["upstream_model_id"]
+        )
+        assert session.get(GatewayUsageEventORM, "evt_model_key_b").upstream_model_id == (
+            other_model_id
+        )
+        assert session.get(UpstreamModelORM, other_model_id).cache_read_per_1m_micro == 3_000_000

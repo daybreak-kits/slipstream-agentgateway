@@ -10,7 +10,7 @@ Seams under test:
   meta, unknown-when-unavailable semantics;
 * ``GET /admin/system-status`` - the wire the notification center polls.
 
-The dedup state and the notices live in app_settings, so a control-plane
+The dedup state and the notices live in settings/jobs, so a control-plane
 restart does not reset the 24h window.
 """
 

@@ -34,13 +34,13 @@ PARAMETERS = {
 @pytest.fixture(autouse=True)
 def _pin_operations_timezone_to_utc(engine_and_sessionmaker):
     """_window_around_now builds HH:MM from the UTC wall clock; keep the
-    evaluator's operations timezone (app_settings) at UTC for these skip
+    evaluator's operations timezone (settings.timezone) at UTC for these skip
     semantics. The timezone itself is exercised in test_availability."""
     _, factory = engine_and_sessionmaker
-    from l04_repo.repository import put_setting
+    from l04_repo.repository import ensure_settings_row
 
     with factory() as session:
-        put_setting(session, "timezone", '"UTC"', now_ms())
+        ensure_settings_row(session).timezone = "UTC"
         session.commit()
 
 

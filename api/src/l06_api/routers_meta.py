@@ -3,7 +3,7 @@
 Five endpoints, all additive and isolated here so other router owners are not
 touched:
 
-* GET/PUT /admin/settings      - app_settings key/value store (label + updated_at)
+* GET/PUT /admin/settings      - typed settings row (label + updated_at)
 * GET /admin/audit-logs        - paged, filterable audit trail
 * GET /admin/config/revisions/latest - newest revision (404 when none)
 * GET /admin/overview          - alias of /admin/reports/overview

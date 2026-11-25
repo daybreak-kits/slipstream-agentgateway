@@ -13,7 +13,7 @@ pre-ADR Python algorithm over the same fixtures to pin the semantics:
   nearest-rank read over every window event with no pairing filter (p50/p75/p95
   only) so the log page can anchor semantic colour on the full calibre;
 * ranges are today/24h/7d/30d/365d and bucket boundaries follow the report
-  timezone from app_settings.timezone (default Asia/Shanghai). SQLite strftime
+  timezone from settings.timezone (default Asia/Shanghai). SQLite strftime
   cannot apply IANA rules, so the SQL groups on integer keys of LOCAL wall
   time: started_at_ms plus a per-segment UTC-offset CASE (segments exact to the
   minute via bisection), then integer-divides - hour key = local_ms/3600000,
@@ -90,7 +90,7 @@ _MINUTE_MS = 60_000
 
 # Event table alias plus the model joins every name aggregate needs. Money,
 # charge identity and statuses are columns on the event row since W2, so the
-# former cost_entries / charge_entries joins are gone (no fan-out possible).
+# cost/charge now live on the usage event itself (no joins, no fan-out).
 _JOINS = """
 LEFT JOIN public_models pm ON pm.id = e.public_model_id
 LEFT JOIN upstream_models um ON um.id = e.upstream_model_id

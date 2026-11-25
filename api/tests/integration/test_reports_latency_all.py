@@ -53,7 +53,7 @@ def _seed(factory, events: list[dict]) -> None:
                     http_status=200,
                     public_model="nebula-chat-1",
                     upstream_model="nebula-01",
-                    provider="青岚云",
+                    upstream_name="青岚云",
                     input_tokens=10,
                     output_tokens=5,
                     total_tokens=15,

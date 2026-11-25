@@ -1,11 +1,11 @@
 """Editable policy/guardrail/MCP configuration: storage, IR mapping, validation.
 
-The admin pages edit three JSON documents in app_settings. This module is the
+The admin pages edit three JSON documents in the settings row. This module is the
 single translator from those documents to the typed IR blocks, so the API's
 "effective" preview and the render path cannot diverge. Unsupported fields are
 rejected by the IR/adapter validation (422 at the API boundary), never dropped.
 
-Storage keys are plain app_settings rows; no schema migration is needed.
+Storage is three JSON columns on settings; no key/value table is needed.
 """
 
 from __future__ import annotations
@@ -147,13 +147,14 @@ def save_mcp_config(session: Session, config: dict) -> int:
     return _save(session, MCP_KEY, config)
 
 
-def reset_config(session: Session, key: str) -> None:
+def reset_config(session: Session, key: str) -> int:
     row = ensure_settings_row(session)
     column, version = _STORE[key]
     setattr(row, column, "{}")
     setattr(row, version, int(getattr(row, version) or 0) + 1)
     row.updated_at_ms = now_ms()
     session.flush()
+    return row.updated_at_ms
 
 
 def _cors_spec(config: dict) -> CorsPolicySpec:

@@ -1,7 +1,7 @@
 """Build the IR from repository state and drive one full configuration rollout.
 
 Single-render source of truth (ADR-002): every rollout renders the complete
-desired state from the DB. ADR-026 多密钥平权: every ``upstream_keys`` row of an
+desired state from the DB. ADR-026 多密钥平权: every key in an upstream
 upstream expands into its own IR upstream (provider id ``{upstream_id}#{seq}``,
 credential ref ``{upstream_id}#{seq}``) and its own copy of every upstream
 model (``{model_id}#k{seq}``); public-model targets expand the same way, so one

@@ -7,7 +7,7 @@ what an operator actually sees: which problems are currently active, whether a
 notice was already pushed for one inside the last 24 hours, and the wire
 payload ``GET /admin/system-status`` returns to the notification center.
 
-Both the notices and the dedup state live in app_settings and are rewritten
+Both the notices and the dedup state live in the daily-status jobs row and are rewritten
 only when a pass actually changes the conclusion (same statuses, same problems,
 same notices -> no write, W6 review P1-1), so restarting the control plane does
 not reset the 24-hour window. A check that reports ``unknown`` (say, an
@@ -81,7 +81,7 @@ def apply_check_result(
     and clears it; ``unknown`` leaves the problem and its window untouched.
 
     When the resulting conclusion matches what is already stored (same checks,
-    problems and notices), the two app_settings rows are left untouched instead
+    problems and notices), the jobs state is left untouched instead
     of being rewritten with only a newer timestamp (W6 review P1-1).
     """
     state = _load(session, STATUS_STATE_KEY)

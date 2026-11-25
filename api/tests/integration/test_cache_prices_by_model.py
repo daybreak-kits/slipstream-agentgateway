@@ -1,9 +1,8 @@
-"""缓存价按上游模型归属（W7 t03 / ADR-030）。
+"""缓存价按上游模型归属（W10 数据层基线）。
 
-The cache price book (upstream_prices) is keyed by the upstream model row
-(upstream_model_id). The legacy vendor_id + upstream_model key is retired with
-the vendor dimension: only the model key remains, and a price cannot hang off
-anything else.
+The cache price book (upstream_prices) is gone: cache read/write prices are
+columns on the upstream model row, next to input/output cost and markup. The
+model row is the only home, and billing reads those columns directly.
 """
 
 from __future__ import annotations
@@ -11,89 +10,47 @@ from __future__ import annotations
 from tests.conftest import seed_channel
 
 from l02_domain.models import UsageEvent
-from l04_repo.orm import CostEntryORM
+from l04_repo.orm import GatewayUsageEventORM
 from l05_service import usage_ingest
 
-PRICES_URL = "/admin/prices/upstream"
+PATCH_URL = "/admin/upstream-models/umdl_test"
 T0 = 1_800_000_000_000
-T1 = T0 + 86_400_000
-PRICE = {"item": "cache_read", "unit_price_micro": 1_000_000, "currency": "CNY"}
+PRICE = {
+    "cost_input_per_1m": "2.5",
+    "cost_output_per_1m": "10",
+    "cache_read_per_1m": "1.0",
+    "cache_write_per_1m": "0.5",
+    "markup": "1.2",
+}
 
 
-def _create(client, body: dict) -> dict:
-    """POST one price version; the API answers 201 with {id, version}."""
-    resp = client.post(PRICES_URL, json=body)
-    assert resp.status_code == 201, resp.text
+def _patch(client, body: dict) -> dict:
+    resp = client.patch(PATCH_URL, json=body)
+    assert resp.status_code == 200, resp.text
     return resp.json()
 
 
-def test_cache_price_is_created_and_read_by_upstream_model_id(client, engine_and_sessionmaker):
-    """The model key writes a price version and reads it back under the same key."""
+def test_cache_prices_are_written_on_the_upstream_model_row(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+
+    body = _patch(client, PRICE)
+    assert body["cost_input_per_1m"] == "2.500000"
+    assert body["cache_read_per_1m"] == "1.000000"
+    assert body["cache_write_per_1m"] == "0.500000"
+    assert body["markup"] == "1.2000"
+
+    listed = client.get("/admin/upstream-models").json()
+    row = next(item for item in listed if item["id"] == "umdl_test")
+    assert row["cache_read_per_1m"] == "1.000000"
+    assert row["cache_write_per_1m"] == "0.500000"
+
+
+def test_cache_billing_prices_cache_tokens_off_the_model_row(client, engine_and_sessionmaker):
+    """Billing reads cache prices from the model row: cache tokens are money."""
     engine, factory = engine_and_sessionmaker
     seed = seed_channel(engine, factory)
-    model_id = seed["upstream_model_id"]
-
-    created = _create(client, {**PRICE, "upstream_model_id": model_id, "effective_from_ms": T0})
-    assert created["version"] == 1
-
-    rows = client.get(PRICES_URL, params={"upstream_model_id": model_id}).json()
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["id"] == created["id"]
-    assert row["upstream_model_id"] == model_id
-    assert row["item"] == "cache_read"
-    assert row["unit_price_micro"] == 1_000_000
-    assert row["currency"] == "CNY"
-    assert row["effective_from_ms"] == T0
-    assert row["version"] == 1
-
-
-def test_version_window_by_upstream_model_id_selects_the_effective_row(
-    client, engine_and_sessionmaker
-):
-    """Versions stack per model+item; the effective row follows the time window."""
-    engine, factory = engine_and_sessionmaker
-    seed = seed_channel(engine, factory)
-    model_id = seed["upstream_model_id"]
-
-    first = _create(client, {**PRICE, "upstream_model_id": model_id, "effective_from_ms": T0})
-    second = _create(
-        client,
-        {
-            **PRICE,
-            "upstream_model_id": model_id,
-            "effective_from_ms": T1,
-            "unit_price_micro": 2_000_000,
-        },
-    )
-    assert (first["version"], second["version"]) == (1, 2)
-
-    # Before the first version starts, nothing is effective yet.
-    before = client.get(PRICES_URL, params={"upstream_model_id": model_id, "at_ms": T0 - 1}).json()
-    assert before == []
-    # Inside the first window the older version still prices.
-    rows = client.get(
-        PRICES_URL, params={"upstream_model_id": model_id, "item": "cache_read", "at_ms": T0}
-    ).json()
-    assert [row["unit_price_micro"] for row in rows] == [1_000_000]
-    # From the second version on, the newer price applies.
-    rows = client.get(
-        PRICES_URL, params={"upstream_model_id": model_id, "item": "cache_read", "at_ms": T1}
-    ).json()
-    assert [row["unit_price_micro"] for row in rows] == [2_000_000]
-
-
-def test_cache_billing_prices_cache_tokens_off_the_model_key(client, engine_and_sessionmaker):
-    """Billing reads the cache price per model+item: cache tokens are money."""
-    engine, factory = engine_and_sessionmaker
-    seed = seed_channel(engine, factory)
-    model_id = seed["upstream_model_id"]
-    patched = client.patch(
-        "/admin/upstream-models/umdl_test",
-        json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
-    )
-    assert patched.status_code == 200, patched.text
-    _create(client, {**PRICE, "upstream_model_id": model_id, "effective_from_ms": T0})
+    _patch(client, PRICE)
 
     with factory() as session:
         event = UsageEvent(
@@ -113,24 +70,22 @@ def test_cache_billing_prices_cache_tokens_off_the_model_key(client, engine_and_
         usage_ingest.process_billing(session)
         session.commit()
         # input 1000 x 2.5 + output 2000 x 10 = 22_500; cache_read 500 tokens x
-        # 1.0 per 1M = 500 -> 23_000.
-        cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_cache_key").one()
-        assert cost.amount_micro == 23_000
+        # 1.0 per 1M = 500 -> 23_000 (one rounding at the micro boundary).
+        row = session.get(GatewayUsageEventORM, "evt_cache_key")
+        assert row.cost_amount_micro == 23_000
 
-    # Recompute is stable: the same price keeps the same money.
+    # Recompute is stable: the same model row keeps the same money.
     with factory() as session:
         usage_ingest.process_billing(session, recompute_event_ids=["evt_cache_key"])
         session.commit()
-        cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_cache_key").one()
-        assert cost.amount_micro == 23_000
+        row = session.get(GatewayUsageEventORM, "evt_cache_key")
+        assert row.cost_amount_micro == 23_000
 
 
 def test_unknown_upstream_model_id_is_not_found(client, engine_and_sessionmaker):
-    """A price cannot hang off a model row that does not exist."""
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
 
-    resp = client.post(PRICES_URL, json={**PRICE, "upstream_model_id": "umdl_missing"})
+    resp = client.patch("/admin/upstream-models/umdl_missing", json=PRICE)
     assert resp.status_code == 404, resp.text
     assert resp.json()["code"] == "NOT_FOUND"
-    assert client.get(PRICES_URL).json() == []

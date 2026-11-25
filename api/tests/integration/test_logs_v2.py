@@ -7,7 +7,7 @@ import json
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ApiKeyORM, ChargeEntryORM, CostEntryORM, GatewayUsageEventORM, UserORM
+from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
 from l06_api.deps import SESSION_COOKIE
 
 
@@ -64,7 +64,7 @@ def _seed_logs(factory) -> None:
                 http_status=200,
                 public_model="flagship",
                 upstream_model="glm-5.3",
-                provider="testv",
+                upstream_name="testv",
                 api_key_id="key_alice",
                 input_tokens=1000,
                 output_tokens=600,
@@ -75,7 +75,14 @@ def _seed_logs(factory) -> None:
                 has_payload=True,
                 is_stream=True,
                 correlation_key="trace-stream",
-                raw_json=json.dumps({"cost": 0.002}),
+                billed_at_ms=now - 3000,
+                cost_status="ok",
+                cost_amount_micro=800,
+                cost_currency="CNY",
+                charge_status="ok",
+                charge_amount_micro=1000,
+                charge_currency="CNY",
+                charge_user_id="usr_alice",
             )
         )
         session.add(
@@ -88,7 +95,7 @@ def _seed_logs(factory) -> None:
                 http_status=429,
                 public_model="flagship",
                 upstream_model="glm-5.3",
-                provider="testv",
+                upstream_name="testv",
                 api_key_id="key_bob",
                 input_tokens=200,
                 output_tokens=120,
@@ -96,7 +103,11 @@ def _seed_logs(factory) -> None:
                 error="upstream rate limited",
                 has_payload=False,
                 is_stream=False,
-                raw_json="",
+                billed_at_ms=now - 2000,
+                charge_status="ok",
+                charge_amount_micro=400,
+                charge_currency="CNY",
+                charge_user_id="usr_bob",
             )
         )
         session.add(
@@ -109,44 +120,11 @@ def _seed_logs(factory) -> None:
                 http_status=200,
                 public_model="embed-small",
                 upstream_model="bge-m3",
-                provider="testv",
+                upstream_name="testv",
                 api_key_id="key_alice",
                 input_tokens=800,
                 output_tokens=0,
                 total_tokens=800,
-                raw_json=json.dumps({"seed": True}),
-            )
-        )
-        session.add(
-            CostEntryORM(
-                id="co_stream",
-                gateway_event_id="evt_stream",
-                amount_micro=800,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 3000,
-            )
-        )
-        session.add(
-            ChargeEntryORM(
-                id="ce_stream",
-                gateway_event_id="evt_stream",
-                user_id="usr_alice",
-                amount_micro=1000,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 3000,
-            )
-        )
-        session.add(
-            ChargeEntryORM(
-                id="ce_error",
-                gateway_event_id="evt_error",
-                user_id="usr_bob",
-                amount_micro=400,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 2000,
             )
         )
         session.commit()

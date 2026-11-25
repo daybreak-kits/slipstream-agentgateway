@@ -9,12 +9,10 @@ fill-blank rules are exercised against real payload shapes without network.
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.timeutil import now_ms

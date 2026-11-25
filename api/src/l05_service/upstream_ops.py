@@ -1,8 +1,8 @@
 """Upstream operations beyond CRUD (ticket 09): multi-key, probes, discovery, batch.
 
-ADR-026 多密钥平权: every ``upstream_keys`` row is an equal credential and the
+ADR-026 多密钥平权: every key in ``upstreams.keys_json`` is an equal credential and the
 renderer expands each row into its own AG provider/key file - there is no
-primary key, no rotation and no mirror into ``upstreams.api_key_enc`` (the
+primary key, no rotation and no mirror column (the
 legacy column is retired; ``_ensure_rows`` materializes it into a real row for
 databases that predate this table). Probe rows are append-only so the list can
 show the last outcome. ``fetch_models`` (one style) and ``detect_api_style``
@@ -597,7 +597,7 @@ def _detection_failure_message(steps: list[dict[str, Any]]) -> str:
 def _detection_message(result: dict[str, Any]) -> str:
     """Probe-row payload for an auto run: source + resolved style + every step.
 
-    upstream_probes has no steps column (must not grow one), so the structured
+    last_probe_json has no separate steps column (and must not grow one), so the structured
     detection record lives in the free-text message field as JSON.
     """
     return json.dumps(
@@ -836,18 +836,28 @@ def _detection_row(*, upstream_id: str, kind: str, result: dict[str, Any]) -> Pr
     )
 
 
-def resolve_auto_style(session: Session, *, upstream_id: str, base_url: str, api_key: str) -> str:
+def resolve_auto_style(
+    session: Session,
+    *,
+    upstream_id: str,
+    base_url: str,
+    api_key: str,
+    probe_sink: list[ProbeRecord] | None = None,
+) -> str:
     """Resolve api_style="auto" to a concrete style before anything is stored.
 
     Runs the detection sequence, records it as a probe row (kind="detect") and
     raises 422 with one failure line per protocol when nothing matched.
     """
     result = detect_api_style(base_url=base_url, api_key=api_key)
+    record = _detection_row(upstream_id=upstream_id, kind="detect", result=result)
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is not None:
-        _store_probe(
-            session, upstream, _detection_row(upstream_id=upstream_id, kind="detect", result=result)
-        )
+        _store_probe(session, upstream, record)
+    elif probe_sink is not None:
+        # The row does not exist yet (create flow): hand the record back so the
+        # caller can persist it right after the INSERT, instead of losing it.
+        probe_sink.append(record)
     session.flush()
     if result["protocol"] is None:
         raise AppError(

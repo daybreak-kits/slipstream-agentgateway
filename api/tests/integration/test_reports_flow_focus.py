@@ -88,19 +88,11 @@ def _seed_flow_paths(factory) -> None:
                 "public": public,
                 "upstream": upstream,
                 "provider": provider,
+                "charge_user": user,
             }
             for index, (user, public, upstream, provider) in enumerate(_PATHS)
         ],
     )
-    # _seed 的 charge 一律挂 usr_t12；重写 charge 的 user_id 让用户节点来自路径表。
-    from l04_repo.orm import ChargeEntryORM
-
-    with factory() as session:
-        for index, (user, _public, _upstream, _provider) in enumerate(_PATHS):
-            row = session.get(ChargeEntryORM, "ce_evt_flow_focus_" + str(index))
-            assert row is not None
-            row.user_id = user
-        session.commit()
 
 
 def _node_ids(body: dict) -> set[str]:
@@ -307,7 +299,7 @@ def test_flow_top_n_applies_per_visible_stage(flow_client, flow_factory, fixed_n
 
 def test_flow_top_n_ties_break_deterministically(client, engine_and_sessionmaker, fixed_now):
     """并列值按 (value desc, label asc, id asc) 取舍，结果可复现。"""
-    from l04_repo.orm import ChargeEntryORM, GatewayUsageEventORM, UserORM
+    from l04_repo.orm import GatewayUsageEventORM, UserORM
 
     _, factory = engine_and_sessionmaker
     with factory() as session:
@@ -325,21 +317,15 @@ def test_flow_top_n_ties_break_deterministically(client, engine_and_sessionmaker
                     http_status=200,
                     public_model=label,
                     upstream_model="tie-upstream",
-                    provider="tie-channel",
+                    upstream_name="tie-channel",
                     input_tokens=10,
                     output_tokens=5,
                     total_tokens=15,
-                )
-            )
-            session.merge(
-                ChargeEntryORM(
-                    id="ce_" + event_id,
-                    gateway_event_id=event_id,
-                    user_id="usr_tie",
-                    amount_micro=100,
-                    currency="CNY",
-                    status="ok",
-                    created_at_ms=AT,
+                    billed_at_ms=AT,
+                    charge_status="ok",
+                    charge_amount_micro=100,
+                    charge_currency="CNY",
+                    charge_user_id="usr_tie",
                 )
             )
         session.commit()

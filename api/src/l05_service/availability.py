@@ -403,7 +403,7 @@ def _skip_active_periodic_windows(
 def evaluate(session: Session, now_ms: int | None = None) -> AvailabilitySnapshot:
     """Evaluate every rule once; render and the API derive everything from this.
 
-    Recurring windows are interpreted in the operations timezone (app_settings
+    Recurring windows are interpreted in the operations timezone (settings
     `timezone`, GLOSSARY §3), not UTC; the zone rides on the snapshot so every
     view built from it reads the same wall clock.
     """

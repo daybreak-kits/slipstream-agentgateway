@@ -260,6 +260,8 @@ def engine_and_sessionmaker():
     ag_dir = str(TEST_TMP_ROOT / (".tmp-ag-test-" + uuid4().hex[:8]))
     os.makedirs(ag_dir, exist_ok=True)
     os.environ["SLIPSTREAM_AG_CONFIG_DIR"] = ag_dir
+    # models.dev snapshot is a file under the state dir; isolate it per test too.
+    os.environ["SLIPSTREAM_STATE_DIR"] = ag_dir
     # Hermetic tests: never invoke an installed gateway binary from the HTTP
     # layer; the real --validate-only path has its own opt-in test.
     os.environ["SLIPSTREAM_AG_BINARY"] = ""

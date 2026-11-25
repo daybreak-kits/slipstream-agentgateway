@@ -10,6 +10,8 @@ deployment default, and an explicit SLIPSTREAM_AG_DB_PATH keeps winning.
 
 from __future__ import annotations
 
+import json
+
 from l01_core.timeutil import now_ms
 from l02_domain.ir import (
     AccessLogSpec,
@@ -23,14 +25,16 @@ from l02_domain.ir import (
 )
 from l03_adapters.agentgateway.deployment import reset_deployment_cache
 from l03_adapters.agentgateway.render import render_config
-from l04_repo.orm import AppSettingORM
+from l04_repo.repository import ensure_settings_row
 from l05_service.rendering import ACCESS_LOG_LLM_KEY, _access_log_spec
 
 
 def _store_mode(session, value_json: str) -> None:
-    session.add(
-        AppSettingORM(key=ACCESS_LOG_LLM_KEY, value_json=value_json, updated_at_ms=now_ms())
-    )
+    """The switch now lives on the typed settings row (payload_logging)."""
+    assert ACCESS_LOG_LLM_KEY == "payload_logging"
+    row = ensure_settings_row(session)
+    row.payload_logging = json.loads(value_json)
+    row.updated_at_ms = now_ms()
     session.commit()
 
 

@@ -7,12 +7,10 @@ scope for v1 (meta.cache_prices = "not_included_v1").
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import UpstreamModelORM
+from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l06_api.deps import SESSION_COOKIE
 
 EXPORT_URL = "/admin/prices/export"
@@ -25,9 +23,9 @@ def _model_row(factory, model_id: str = "umdl_test") -> tuple:
         row = session.get(UpstreamModelORM, model_id)
         assert row is not None, model_id
         return (
-            row.cost_input_per_1m,
-            row.cost_output_per_1m,
-            row.markup,
+            row.cost_input_per_1m_micro,
+            row.cost_output_per_1m_micro,
+            row.markup_bp,
             row.enabled,
             row.model_type,
         )
@@ -36,10 +34,19 @@ def _model_row(factory, model_id: str = "umdl_test") -> tuple:
 def _add_model(factory, model_id: str, name: str) -> None:
     """A second model row, e.g. to make a name ambiguous across upstreams."""
     with factory() as session:
+        if session.get(UpstreamORM, "ups_test2") is None:
+            session.add(
+                UpstreamORM(
+                    id="ups_test2",
+                    name="second-upstream",
+                    base_url="https://second.example/v1",
+                    created_at_ms=now_ms(),
+                )
+            )
         session.add(
             UpstreamModelORM(
                 id=model_id,
-                upstream_id="ups_test",
+                upstream_id="ups_test2",
                 name=name,
                 model_type="chat",
                 created_at_ms=now_ms(),
@@ -60,7 +67,7 @@ def test_export_shape_and_seed_values(client, engine_and_sessionmaker):
     seed_channel(engine, factory)
     data = client.get(EXPORT_URL).json()
     assert data["schema_version"] == 1
-    assert data["meta"] == {"cache_prices": "not_included_v1"}
+    assert data["meta"] == {"cache_prices": "on_model_row"}
     assert data["exported_at_ms"] > 0
     assert data["upstream_models"] == [
         {
@@ -69,6 +76,8 @@ def test_export_shape_and_seed_values(client, engine_and_sessionmaker):
             "model_type": "chat",
             "cost_input_per_1m": None,  # seed model is unpriced
             "cost_output_per_1m": None,
+            "cache_read_per_1m": None,
+            "cache_write_per_1m": None,
             # ADR-020: a model row with no markup configured bills at 1.2.
             "markup": "1.2000",
         }
@@ -83,6 +92,7 @@ def test_export_shape_and_seed_values(client, engine_and_sessionmaker):
     row = client.get(EXPORT_URL).json()["upstream_models"][0]
     assert row["cost_input_per_1m"] == "2.500000"
     assert row["cost_output_per_1m"] == "10.000000"
+    assert row["cache_read_per_1m"] is None
     assert row["markup"] == "1.2000"
 
 
@@ -115,9 +125,9 @@ def test_import_updates_rows_and_keeps_non_price_fields(client, engine_and_sessi
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"changed": 1, "missing": [], "skipped": 0}
     cost_in, cost_out, markup, enabled, model_type = _model_row(factory)
-    assert cost_in == Decimal("3.500000")
-    assert cost_out == Decimal("10.000000")  # absent field = untouched
-    assert markup == Decimal("2.0000")
+    assert cost_in == 3_500_000
+    assert cost_out == 10_000_000  # absent field = untouched
+    assert markup == 20_000
     assert enabled is True
     assert model_type == "chat"
 
@@ -127,9 +137,9 @@ def test_import_updates_rows_and_keeps_non_price_fields(client, engine_and_sessi
     assert again.status_code == 200, again.text
     assert again.json()["changed"] == 1
     assert _model_row(factory)[:3] == (
-        Decimal("3.500000"),
-        Decimal("10.000000"),
-        Decimal("2.0000"),
+        3_500_000,
+        10_000_000,
+        20_000,
     )
 
 
@@ -144,9 +154,9 @@ def test_import_by_name_and_blank_fields_are_untouched(client, engine_and_sessio
     )
     assert resp.status_code == 200, resp.text
     cost_in, cost_out, markup, *_ = _model_row(factory)
-    assert cost_in == Decimal("4.000000")
+    assert cost_in == 4_000_000
     assert cost_out is None
-    assert markup == Decimal("1.2000")
+    assert markup == 12_000
 
     # Blank rows (locator only / null / "") change nothing and are counted as skipped.
     for blanks in (
@@ -158,9 +168,9 @@ def test_import_by_name_and_blank_fields_are_untouched(client, engine_and_sessio
         assert resp.status_code == 200, resp.text
         assert resp.json() == {"changed": 0, "missing": [], "skipped": 1}
     assert _model_row(factory)[:3] == (
-        Decimal("4.000000"),
+        4_000_000,
         None,
-        Decimal("1.2000"),
+        12_000,
     )
 
 
@@ -237,7 +247,7 @@ def test_import_value_bounds_and_duplicates_fail(client, engine_and_sessionmaker
         json={"upstream_models": [{"id": "umdl_test", "markup": "100", "cost_input_per_1m": "0"}]},
     )
     assert resp.status_code == 200, resp.text
-    assert _model_row(factory)[:3] == (Decimal("0.000000"), None, Decimal("100.0000"))
+    assert _model_row(factory)[:3] == (0, None, 1_000_000)
 
     # Duplicate entries: same id twice, and id + name resolving to the same row.
     assert "重复条目" in _first_message(
@@ -252,7 +262,7 @@ def test_import_value_bounds_and_duplicates_fail(client, engine_and_sessionmaker
             {"name": "glm-5.3", "markup": "3"},
         ]
     )
-    assert _model_row(factory)[2] == Decimal("100.0000")  # rejected batch stayed dry
+    assert _model_row(factory)[2] == 1_000_000  # rejected batch stayed dry
 
 
 def test_import_rejects_bad_envelopes(client, engine_and_sessionmaker):
@@ -312,4 +322,4 @@ def test_export_filters_cost_fields_without_billing_cost_and_import_denied(
     )
     assert denied.status_code == 403
     assert denied.json()["code"] == "FORBIDDEN"
-    assert _model_row(factory)[2] == Decimal("1.2000")
+    assert _model_row(factory)[2] == 12_000

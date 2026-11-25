@@ -324,7 +324,7 @@ def search_logs(
     order_by = _log_order_by(sort, order)
     if parsed.keywords:
         prefilter, prefilter_identity = log_query.keyword_prefilter(
-            parsed.keywords, raw_column=GatewayUsageEventORM.raw_json
+            parsed.keywords, raw_column=log_query.payload_text_column()
         )
         stmt = _log_join(
             select(GatewayUsageEventORM),

@@ -77,7 +77,7 @@ class Upstream:
 
 @dataclass(frozen=True, slots=True)
 class UpstreamModel:
-    """Prices live in the versioned upstream_prices book (ADR-011), not here."""
+    """Prices live on the upstream model row (input/output/cache + markup), not here."""
 
     id: str
     upstream_id: str

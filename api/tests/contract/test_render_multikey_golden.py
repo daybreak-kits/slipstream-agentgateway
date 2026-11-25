@@ -31,23 +31,23 @@ from l02_domain.ir import (
 )
 from l03_adapters.agentgateway.render import render_artifact, render_config
 from l03_adapters.mock import MockAdapter
-from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamKeyORM
+from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamORM
 from l05_service.rendering import build_render_plan, model_alias, provider_id
 
 
 def _add_second_key(engine, factory) -> None:
     from l01_core.crypto import SecretBox
+    from l05_service import upstream_ops
 
     with factory() as session:
-        session.add(
-            UpstreamKeyORM(
-                id="upk_test_2",
-                upstream_id="ups_test",
-                label="备用账号",
-                key_enc=SecretBox("test-secret").encrypt("raw-upstream-key-2"),
-                key_suffix="ey-2",
-                created_at_ms=now_ms() + 1,
-            )
+        upstream = session.get(UpstreamORM, "ups_test")
+        upstream_ops.add_key(
+            session,
+            upstream,
+            label="备用账号",
+            api_key="raw-upstream-key-2",
+            secret_box=SecretBox("test-secret"),
+            actor="test",
         )
         session.commit()
 
@@ -228,9 +228,8 @@ def test_keyless_enabled_upstream_blocks_the_rollout(engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     with factory() as session:
-        from sqlalchemy import delete
-
-        session.execute(delete(UpstreamKeyORM).where(UpstreamKeyORM.upstream_id == "ups_test"))
+        upstream = session.get(UpstreamORM, "ups_test")
+        upstream.keys_json = "[]"
         session.commit()
         try:
             build_render_plan(session, revision="rev_nokey", adapter=MockAdapter())

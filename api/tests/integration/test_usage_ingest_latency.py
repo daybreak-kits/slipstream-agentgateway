@@ -95,19 +95,6 @@ def test_last_used_at_updated_for_ingested_keys(engine_and_sessionmaker):
         assert stamp == later
 
 
-def test_ingest_skips_last_used_when_column_missing(engine_and_sessionmaker):
-    """Databases created before W1b lack the column; ingestion must not crash."""
-    _, factory = engine_and_sessionmaker
-    seed_channel(engine_and_sessionmaker[0], factory)
-    engine, _ = engine_and_sessionmaker
-    with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE api_keys DROP COLUMN last_used_at_ms"))
-    with factory() as session:
-        added = ingest_usage_events(session, [_ag_event("evt_nocol", 1_800_000_000_000)])
-        session.commit()
-        assert added == 1
-
-
 @pytest.mark.parametrize("event_id", ["evt_lat"])
 def test_replay_is_idempotent(engine_and_sessionmaker, event_id):
     _, factory = engine_and_sessionmaker

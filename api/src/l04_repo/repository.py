@@ -35,7 +35,7 @@ T = TypeVar("T", bound=Base)
 #: The settings table holds exactly one row whose primary key is fixed at 1.
 SETTINGS_ID = 1
 
-#: Job names in the single jobs table (replaces the old app_settings markers).
+#: Job names in the single jobs table (replaces the old key/value markers).
 JOB_USAGE_PULL = "usage_pull"
 JOB_LOG_CLEANUP = "log_cleanup"
 JOB_MODELS_DEV_SYNC = "models_dev_sync"

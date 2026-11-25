@@ -10,7 +10,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from tests.conftest import seed_channel
 
 from l01_core.errors import AppError, ErrorCode
@@ -50,7 +50,7 @@ def _set_timezone(session, value: str) -> None:
 @pytest.fixture(autouse=True)
 def _pin_operations_timezone_to_utc(engine_and_sessionmaker):
     """Fixed UTC instants keep their meaning: pin the operations timezone to
-    UTC for the session-based evaluator (which reads app_settings). The P1-6
+    UTC for the session-based evaluator (which reads settings/jobs). The P1-6
     timezone test overrides the row to Asia/Shanghai inside its own body."""
     _, factory = engine_and_sessionmaker
 
@@ -136,7 +136,7 @@ def test_recurring_windows_use_the_operations_timezone(engine_and_sessionmaker) 
 
     With the timezone row set to Asia/Shanghai, 02:00-04:00 Shanghai is
     18:00-20:00 UTC the day before; a fixed UTC instant inside that span is
-    active through the session-based evaluator (which reads app_settings).
+    active through the session-based evaluator (which reads settings/jobs).
     """
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)

@@ -13,7 +13,7 @@ def now_ms() -> int:
 def local_today() -> str:
     """The process-local calendar date (ISO ``YYYY-MM-DD``) right now.
 
-    Daily housekeeping jobs record it in app_settings as their last-run date so
+    Daily housekeeping jobs record it in the jobs table as their last-run date so
     a restart or a second replica never repeats the same local day's pass.
     """
     return datetime.now().astimezone().date().isoformat()

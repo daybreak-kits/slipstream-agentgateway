@@ -8,7 +8,7 @@ degradation) and the job still adopts from it, so an offline deployment
 converges from its last good snapshot instead of erroring out.
 
 The runner anchors the pass to just after local midnight, and the job itself
-carries a freshness gate: a pull younger than 24h (app_settings
+carries a freshness gate: a pull younger than 24h (jobs
 ``models_dev_last_fetch_ms``) satisfies the cadence, so a restart or a second
 replica never re-hits the external API on the same day (W6 review P1-1). The
 manual console buttons hit the adopt endpoints directly and are never gated.

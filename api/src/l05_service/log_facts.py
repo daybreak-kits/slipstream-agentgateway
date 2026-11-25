@@ -17,16 +17,19 @@ from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
 from l05_service import client_keys
 
 
-def raw_of(payload: str | None) -> dict:
-    """Parsed raw_json (the collected wire row); {} when absent or malformed.
+def raw_of(payload: str | dict | None) -> dict:
+    """Parsed raw attachment; {} when absent or malformed.
 
-    Diagnostic attachment only (ADR-029): keyword search rides it, but every
-    product fact below is a neutral column the adapter normalized at ingest
-    time; the system API never re-derives facts from wire attributes.
+    Payloads live in usage_event_payloads as JSON (JSONB on PostgreSQL), so the
+    caller may pass either the decoded object or its JSON text. Diagnostic
+    attachment only (ADR-029): keyword search rides it, but every product fact
+    below is a neutral column the adapter normalized at ingest time.
     """
+    if isinstance(payload, dict):
+        return payload
     try:
         value = json.loads(payload or "{}")
-    except ValueError:
+    except (TypeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
 

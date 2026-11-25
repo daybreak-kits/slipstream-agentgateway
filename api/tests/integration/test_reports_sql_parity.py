@@ -22,12 +22,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from l01_core.settings import get_settings
 from l04_repo.orm import (
     ApiKeyORM,
-    ChargeEntryORM,
-    CostEntryORM,
-    FxSnapshotORM,
     GatewayUsageEventORM,
     PublicModelORM,
     UpstreamModelORM,
@@ -63,10 +59,24 @@ def _legacy_tokens(event: GatewayUsageEventORM) -> int:
 
 
 @dataclass
+class _LegacyMoney:
+    """The retired cost/charge-entry fields, rebuilt from the event row's columns."""
+
+    amount_micro: int | None
+    currency: str
+    status: str
+    user_id: str | None = None
+    api_key_id: str | None = None
+    public_model_id: str | None = None
+    upstream_model_id: str | None = None
+    created_at_ms: int = 0
+
+
+@dataclass
 class _LegacyReportData:
     events: list[GatewayUsageEventORM]
-    costs: dict[str, CostEntryORM]
-    charges: dict[str, ChargeEntryORM]
+    costs: dict[str, _LegacyMoney]
+    charges: dict[str, _LegacyMoney]
     users: dict[str, str]
     keys: dict[str, str]
     public_models: dict[str, str]
@@ -91,25 +101,6 @@ class _LegacyReportData:
         return converted
 
 
-def _legacy_entries_for_events(
-    session: Session,
-    orm: type[CostEntryORM] | type[ChargeEntryORM],
-    event_ids: list[str],
-    from_ms: int,
-    to_ms: int,
-) -> dict:
-    rows: dict = {}
-    for row in session.scalars(
-        select(orm).where(orm.created_at_ms >= from_ms, orm.created_at_ms < to_ms)
-    ).all():
-        rows[row.gateway_event_id] = row
-    for offset in range(0, len(event_ids), 400):
-        chunk = event_ids[offset : offset + 400]
-        for row in session.scalars(select(orm).where(orm.gateway_event_id.in_(chunk))).all():
-            rows[row.gateway_event_id] = row
-    return rows
-
-
 def _legacy_load_report_data(session: Session, from_ms: int, to_ms: int) -> _LegacyReportData:
     events = list(
         session.scalars(
@@ -121,16 +112,29 @@ def _legacy_load_report_data(session: Session, from_ms: int, to_ms: int) -> _Leg
             .order_by(GatewayUsageEventORM.started_at_ms, GatewayUsageEventORM.event_id)
         ).all()
     )
-    event_ids = [event.event_id for event in events]
-    settings = get_settings()
-    report_currency = ((settings.report_currency or "").strip() or "CNY").upper()
-    fx_rates = {report_currency: MICRO}
-    for snapshot in session.scalars(
-        select(FxSnapshotORM).order_by(FxSnapshotORM.as_of_ms.desc())
-    ).all():
-        code = (snapshot.currency or "").strip().upper()
-        if code:
-            fx_rates.setdefault(code, snapshot.rate_micro)
+    report_currency, fx_rates = prices.fx_rates(session)
+    report_currency = report_currency.upper()
+    costs: dict[str, _LegacyMoney] = {}
+    charges: dict[str, _LegacyMoney] = {}
+    for event in events:
+        if event.cost_status is not None:
+            costs[event.event_id] = _LegacyMoney(
+                amount_micro=event.cost_amount_micro,
+                currency=event.cost_currency or "",
+                status=event.cost_status,
+                upstream_model_id=event.upstream_model_id,
+                created_at_ms=event.billed_at_ms or event.started_at_ms,
+            )
+        if event.charge_status is not None:
+            charges[event.event_id] = _LegacyMoney(
+                amount_micro=event.charge_amount_micro,
+                currency=event.charge_currency or "",
+                status=event.charge_status,
+                user_id=event.charge_user_id,
+                api_key_id=event.api_key_id,
+                public_model_id=event.public_model_id,
+                created_at_ms=event.billed_at_ms or event.started_at_ms,
+            )
     key_labels: dict[str, str] = {}
     for row in session.scalars(select(ApiKeyORM)).all():
         suffix = row.key_suffix or ""
@@ -140,8 +144,8 @@ def _legacy_load_report_data(session: Session, from_ms: int, to_ms: int) -> _Leg
     upstream_rows = list(session.scalars(select(UpstreamModelORM)).all())
     return _LegacyReportData(
         events=events,
-        costs=_legacy_entries_for_events(session, CostEntryORM, event_ids, from_ms, to_ms),
-        charges=_legacy_entries_for_events(session, ChargeEntryORM, event_ids, from_ms, to_ms),
+        costs=costs,
+        charges=charges,
         users={row.id: row.name for row in session.scalars(select(UserORM)).all()},
         keys=key_labels,
         public_models={row.id: row.name for row in session.scalars(select(PublicModelORM)).all()},
@@ -153,11 +157,11 @@ def _legacy_load_report_data(session: Session, from_ms: int, to_ms: int) -> _Leg
     )
 
 
-def _legacy_charge_of(data: _LegacyReportData, event_id: str) -> ChargeEntryORM | None:
+def _legacy_charge_of(data: _LegacyReportData, event_id: str) -> _LegacyMoney | None:
     return data.charges.get(event_id)
 
 
-def _legacy_cost_of(data: _LegacyReportData, event_id: str) -> CostEntryORM | None:
+def _legacy_cost_of(data: _LegacyReportData, event_id: str) -> _LegacyMoney | None:
     return data.costs.get(event_id)
 
 
@@ -178,7 +182,7 @@ def _legacy_member_identity(data: _LegacyReportData, event: GatewayUsageEventORM
             if cost and cost.upstream_model_id
             else ""
         )
-        label = label or event.provider or "未知上游"
+        label = label or event.upstream_name or "未知上游"
         return f"channel:{label}", label
     label = event.public_model or (
         data.public_models.get(charge.public_model_id) if charge and charge.public_model_id else ""
@@ -414,7 +418,7 @@ def _legacy_build_flow(data: _LegacyReportData, *, metric: str = "requests") -> 
         channel_name = ""
         if cost and cost.upstream_model_id:
             channel_name = data.channel_of_model.get(cost.upstream_model_id, "")
-        channel_name = channel_name or event.provider or "未知上游"
+        channel_name = channel_name or event.upstream_name or "未知上游"
         user_node = f"user:{user_id or 'anonymous'}"
         key_node = f"key:{key_id or 'none'}"
         model_node = f"model:{public_name}"
@@ -537,51 +541,45 @@ def _legacy_latency_report(
 def _legacy_margin_report(session: Session, from_ms: int = 0, to_ms: int = 0) -> dict:
     """Verbatim transcription of prices.margin_report before the W6 SQL rewrite
     (per-row Python summation over charged/成本 rows), kept only for parity."""
-    settings = get_settings()
-    report_currency = (settings.report_currency or "").strip() or "CNY"
+    report_currency, fx_rates = prices.fx_rates(session)
+    report_currency = report_currency.strip() or "USD"
     effective_from = max(int(from_ms or 0), 0)
     effective_to = int(to_ms or 0) if int(to_ms or 0) > 0 else _now_ms() + 1
 
     def _currency_of(value: str | None) -> str:
         return (value or "").strip()
 
+    rows = session.scalars(
+        select(GatewayUsageEventORM).where(
+            GatewayUsageEventORM.started_at_ms >= effective_from,
+            GatewayUsageEventORM.started_at_ms < effective_to,
+        )
+    ).all()
     charges: dict[str, int] = {}
-    for row in session.scalars(
-        select(ChargeEntryORM).where(
-            ChargeEntryORM.status.in_(("ok", "free")),
-            ChargeEntryORM.created_at_ms >= effective_from,
-            ChargeEntryORM.created_at_ms < effective_to,
-        )
-    ).all():
-        currency = _currency_of(row.currency)
-        if row.amount_micro is not None and currency:
-            charges[currency] = charges.get(currency, 0) + row.amount_micro
+    for row in rows:
+        if row.charge_status not in ("ok", "free"):
+            continue
+        currency = _currency_of(row.charge_currency)
+        if row.charge_amount_micro is not None and currency:
+            charges[currency] = charges.get(currency, 0) + row.charge_amount_micro
     costs: dict[str, int] = {}
-    for row in session.scalars(
-        select(CostEntryORM).where(
-            CostEntryORM.status == "ok",
-            CostEntryORM.created_at_ms >= effective_from,
-            CostEntryORM.created_at_ms < effective_to,
-        )
-    ).all():
-        currency = _currency_of(row.currency)
-        if row.amount_micro is not None and currency:
-            costs[currency] = costs.get(currency, 0) + row.amount_micro
+    for row in rows:
+        if row.cost_status != "ok":
+            continue
+        currency = _currency_of(row.cost_currency)
+        if row.cost_amount_micro is not None and currency:
+            costs[currency] = costs.get(currency, 0) + row.cost_amount_micro
     currencies = sorted(set(charges) | set(costs))
     fx: dict[str, int | None] = {}
     converted_charges = 0
     converted_costs = 0
     for currency in currencies:
         rate: int | None
-        if currency.upper() == report_currency.upper():
-            rate = MICRO
-        else:
-            snapshot = session.scalars(
-                select(FxSnapshotORM)
-                .where(FxSnapshotORM.currency == currency)
-                .order_by(FxSnapshotORM.as_of_ms.desc())
-            ).first()
-            rate = snapshot.rate_micro if snapshot else None
+        rate = (
+            MICRO
+            if currency.upper() == report_currency.upper()
+            else fx_rates.get(currency.upper())
+        )
         fx[currency] = rate
         if rate is not None:
             converted_charges += money.round_micro(charges.get(currency, 0) * rate, MICRO)
@@ -703,9 +701,14 @@ def seeded(engine_and_sessionmaker, monkeypatch):
                 created_at_ms=AT,
             )
         )
-        session.add(
-            FxSnapshotORM(currency="USD", rate_micro=1_500_000, as_of_ms=AT - 1000, source="t")
+        from l04_repo.repository import ensure_settings_row
+
+        settings_row = ensure_settings_row(session)
+        settings_row.report_currency = "CNY"
+        settings_row.fx_rates_json = json.dumps(
+            {"USD": {"rate_micro": 1_500_000, "as_of_ms": AT - 1000, "source": "t"}}
         )
+        EVENTS: dict[str, GatewayUsageEventORM] = {}
 
         def event(
             event_id,
@@ -723,8 +726,7 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             cache_read=0,
             cache_write=0,
         ):
-            session.add(
-                GatewayUsageEventORM(
+            row = GatewayUsageEventORM(
                     event_id=event_id,
                     started_at_ms=at_ms,
                     completed_at_ms=at_ms + duration,
@@ -733,29 +735,24 @@ def seeded(engine_and_sessionmaker, monkeypatch):
                     http_status=status,
                     public_model=public,
                     upstream_model=upstream,
-                    provider=provider,
+                    upstream_name=provider,
                     api_key_id=key_id,
                     input_tokens=inp,
                     output_tokens=outp,
                     total_tokens=inp + outp,
                     cache_read_tokens=cache_read,
                     cache_write_tokens=cache_write,
-                    raw_json=json.dumps({"event_id": event_id}),
-                )
             )
+            session.add(row)
+            EVENTS[event_id] = row
 
         def cost(event_id, amount, currency="CNY", umodel_id="um_a", created=None):
-            session.add(
-                CostEntryORM(
-                    id="co_" + event_id,
-                    gateway_event_id=event_id,
-                    upstream_model_id=umodel_id,
-                    amount_micro=amount,
-                    currency=currency,
-                    status="ok" if amount is not None else "unpriced",
-                    created_at_ms=created if created is not None else _created_of(event_id),
-                )
-            )
+            row = EVENTS[event_id]
+            row.upstream_model_id = umodel_id
+            row.cost_status = "ok" if amount is not None else "unpriced"
+            row.cost_amount_micro = amount
+            row.cost_currency = currency
+            row.billed_at_ms = created if created is not None else row.started_at_ms
 
         def charge(
             event_id,
@@ -767,26 +764,15 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             status="ok",
             created=None,
         ):
-            session.add(
-                ChargeEntryORM(
-                    id="ce_" + event_id,
-                    gateway_event_id=event_id,
-                    user_id=user_id,
-                    api_key_id=key_id,
-                    public_model_id=public_id,
-                    amount_micro=amount,
-                    currency=currency,
-                    status=status,
-                    created_at_ms=created if created is not None else _created_of(event_id),
-                )
-            )
+            row = EVENTS[event_id]
+            row.charge_user_id = user_id
+            row.api_key_id = key_id or row.api_key_id
+            row.public_model_id = public_id
+            row.charge_status = status
+            row.charge_amount_micro = amount
+            row.charge_currency = currency
+            row.billed_at_ms = created if created is not None else row.started_at_ms
 
-        def _created_of(event_id):
-            # entries are created at their event's instant (event ids carry no time,
-            # so the seed table below passes created explicitly when it matters)
-            return CREATED.pop(event_id, AT)
-
-        CREATED = {}
 
         # --- in-window events for the 7d/30d day buckets
         spec = [
@@ -883,10 +869,6 @@ def seeded(engine_and_sessionmaker, monkeypatch):
                 1,
             ),
         ]
-        created_map = {}
-        for row in spec:
-            created_map[row[0]] = row[1]
-        CREATED.update(created_map)
         for event_id, at, public, upstream, provider, key_id, status, ttft, dur, inp, outp in spec:
             event(
                 event_id,
@@ -918,8 +900,6 @@ def seeded(engine_and_sessionmaker, monkeypatch):
         # a charge whose public model row is gone (dangling) and one with no charge at all
         charge("e_ok_a3", 700, public_id="pm_gone")
         # an entry created the NEXT day for an in-window event (billing after midnight)
-        cost("e_ok_b2_alt", 123, umodel_id="um_b", created=_local_ms(2026, 3, 11, 0, 5))
-        CREATED["e_ok_b2_alt"] = _local_ms(2026, 3, 8, 12, 30, 0)
         event(
             "e_ok_b2_alt",
             _local_ms(2026, 3, 8, 12, 30, 0),
@@ -932,6 +912,7 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             inp=11,
             outp=4,
         )
+        cost("e_ok_b2_alt", 123, umodel_id="um_b", created=_local_ms(2026, 3, 11, 0, 5))
 
         # --- 45 paired latency samples spread over the last 3 local days
         values = [(i * 7 + (i % 3) * 11, 400 + i * 13) for i in range(45)]

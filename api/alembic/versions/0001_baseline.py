@@ -285,7 +285,7 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['public_model_id'], ['public_models.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['upstream_model_id'], ['upstream_models.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('public_model_id', 'upstream_model_id', name='uq_model_targets_public_upstream')
+    sa.UniqueConstraint('public_model_id', 'upstream_model_id', 'when_expr', name='uq_model_targets_public_upstream')
     )
     op.create_table('availability_rules',
     sa.Column('id', sa.String(length=64), nullable=False),

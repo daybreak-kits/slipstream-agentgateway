@@ -5,7 +5,7 @@ from __future__ import annotations
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ChargeEntryORM, CostEntryORM, PublicModelORM, UserORM
+from l04_repo.orm import GatewayUsageEventORM, PublicModelORM, UserORM
 from l06_api.deps import SESSION_COOKIE
 
 DAY_MS = 86_400_000
@@ -20,34 +20,34 @@ def _add_entry(
     cost: int | None = 50,
     charge: int | None = 100,
 ) -> None:
-    status = "ok" if charge is not None else "unpriced"
+    """Seed one usage event with its money groups (W10: no entry tables)."""
+    if session.get(PublicModelORM, "pmdl_test") is None:
+        session.add(PublicModelORM(id="pmdl_test", name="flagship", created_at_ms=at_ms))
+        session.flush()
     session.add(
-        ChargeEntryORM(
-            id="ce_" + event_id,
-            gateway_event_id=event_id,
-            user_id=user_id,
+        GatewayUsageEventORM(
+            event_id=event_id,
+            started_at_ms=at_ms,
+            completed_at_ms=at_ms + 10,
+            duration_ms=10,
+            http_status=200,
+            requested_model="flagship",
+            public_model="flagship",
             public_model_id="pmdl_test",
             input_tokens=10,
             output_tokens=5,
-            amount_micro=charge,
-            currency="CNY",
-            price_version_id=None,
-            status=status,
-            created_at_ms=at_ms,
+            total_tokens=15,
+            cost_status="ok" if cost is not None else "unpriced",
+            cost_amount_micro=cost,
+            cost_currency="" if cost is None else "USD",
+            charge_status="ok" if charge is not None else "unpriced",
+            charge_amount_micro=charge,
+            charge_currency="" if charge is None else "USD",
+            charge_user_id=user_id,
+            billed_at_ms=at_ms,
+            ingested_at_ms=at_ms,
         )
     )
-    if cost is not None or charge is None:
-        session.add(
-            CostEntryORM(
-                id="co_" + event_id,
-                gateway_event_id=event_id,
-                amount_micro=cost,
-                currency="CNY",
-                price_version_id=None,
-                status="ok" if cost is not None else "unpriced",
-                created_at_ms=at_ms,
-            )
-        )
 
 
 def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_sessionmaker):
@@ -57,7 +57,6 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     now = now_ms()
     agent_admin = make_admin(factory, username="bill-agent", role="reseller", user_id="u_agent")
     with factory() as session:
-        session.add(PublicModelORM(id="pmdl_test", name="flagship", created_at_ms=now))
         session.add_all(
             [
                 UserORM(
@@ -87,7 +86,7 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     self_body = agent.get("/admin/bills/my-spend?range=30d&scope=self").json()
     assert self_body["scope"] == "self"
     assert self_body["user"]["id"] == "u_agent"
-    assert self_body["summary"]["charge_micro"] == 100
+    assert self_body["summary"]["charge_micro"] == 100, self_body
     # 代理用户没有 billing:cost：成本/毛利键必须不存在，而不是 null。
     assert "cost_micro" not in self_body["summary"]
     assert "margin_micro" not in self_body["summary"]
@@ -202,26 +201,3 @@ def test_time_range_and_unpriced_count(client, engine_and_sessionmaker):
     assert browser.get("/admin/bills/my-spend?range=90d").status_code == 422
     assert browser.get("/admin/bills/my-spend?scope=everyone").status_code == 422
     assert browser.get("/admin/bills/my-spend?tz=Mars/Base").status_code == 422
-
-
-def test_charge_entries_pair_cost_and_hide_it_without_billing_cost(client, engine_and_sessionmaker):
-    """运营账单·营收把成本并进同一行；无 billing:cost 时 cost_micro 键不存在。"""
-    _, factory = engine_and_sessionmaker
-    now = now_ms()
-    admin_id = make_admin(factory, username="bill-charge", role="admin", user_id="u_charge")
-    with factory() as session:
-        _add_entry(session, "e_charge", "u_charge", now, cost=60, charge=120)
-        session.commit()
-
-    browser = _app_client(factory)
-    browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
-    rows = browser.get("/admin/charge/entries").json()
-    assert rows[0]["amount_micro"] == 120
-    assert rows[0]["cost_micro"] == 60
-
-    plain_admin = make_admin(factory, username="bill-charge-plain", role="customer")
-    plain = _app_client(factory)
-    plain.cookies.set(SESSION_COOKIE, new_session_token(factory, plain_admin))
-    plain_rows = plain.get("/admin/charge/entries").json()
-    assert plain_rows[0]["amount_micro"] == 120
-    assert "cost_micro" not in plain_rows[0]

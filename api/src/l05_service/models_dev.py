@@ -8,7 +8,7 @@ One service, three concerns:
    snapshot (warning logged). A retry is a human decision (click again), never
    a silent loop: models.dev is a slow external boundary and the console/job
    already degrade to the stored snapshot.
-2. **refresh + match** — a successful fetch replaces ``model_dev_snapshots``
+2. **refresh + match** — a successful fetch replaces the ``models-dev.json``
    wholesale (it IS a snapshot, not history). Upstream models are matched by
    NAME: exact case-sensitive first, then a UNIQUE case-insensitive hit, then
    the vendor-prefix form is stripped (``minimaxai/minimax-m3.1-flash`` ->
@@ -22,7 +22,7 @@ One service, three concerns:
    count as blank (0 = 未声明, old console semantics); a value the user typed
    is never overwritten. models.dev quotes USD per 1M tokens and the cost book
    now also stores USD (the system default currency), so cost adoption writes
-   the price through UNCHANGED — no fx_snapshots USD->CNY conversion (the
+   the price through UNCHANGED — no FX conversion (the
    legacy ``skipped-no-fx`` status stays defined for the API/web contract but
    is no longer emitted). When duplicate providers disagree on price, the row
    whose provider matches the upstream's provider clue wins and the group
@@ -692,7 +692,7 @@ def _adopt_from_snapshots(
         results[_PARAM_RESULT_PREFIX + "default_reasoning_level"] = SKIPPED_MANUAL
 
     # Costs: stored as USD per 1M tokens DIRECTLY (the system default currency);
-    # no fx_snapshots conversion. Only a NULL cost is blank — an explicit 0
+    # no FX conversion. Only a NULL cost is blank — an explicit 0
     # price is a deliberate manual value.
     for key, usd_key in (
         ("cost_input_per_1m_micro", "input"),

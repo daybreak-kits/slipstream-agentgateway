@@ -148,7 +148,8 @@ class ModelTargetORM(Base):
     __tablename__ = "model_targets"
     __table_args__ = (
         UniqueConstraint(
-            "public_model_id", "upstream_model_id", name="uq_model_targets_public_upstream"
+            "public_model_id", "upstream_model_id", "when_expr",
+            name="uq_model_targets_public_upstream",
         ),
     )
 

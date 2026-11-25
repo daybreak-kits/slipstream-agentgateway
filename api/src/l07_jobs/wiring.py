@@ -7,7 +7,7 @@ daily models.dev snapshot sync + adopt (W4-H) and the daily status check +
 notice (W6 ticket 08). The first three share one interval
 (``job_interval_seconds``); the three daily jobs keep their 24h registration
 interval and the runner anchors each of their passes to just after local
-midnight. Each daily job also self-gates on its app_settings last-run record,
+midnight. Each daily job also self-gates on its jobs last-run record,
 so a restart or a second replica never repeats a pass inside the same local
 day (W6 review P1-1: per-job next-due scheduling, not one shared fastest tick).
 

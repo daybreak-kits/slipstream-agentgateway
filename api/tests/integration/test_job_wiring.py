@@ -21,7 +21,14 @@ from fastapi import FastAPI
 from l01_core.settings import Settings
 from l01_core.timeutil import now_ms
 from l04_repo.orm import LedgerEntryORM, UserORM
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import (
+    JOB_DAILY_STATUS_CHECK,
+    JOB_LOG_CLEANUP,
+    JOB_MODELS_DEV_SYNC,
+    get_job,
+    job_state,
+    put_job_state,
+)
 from l07_jobs import wiring
 from l07_jobs.runner import JobRunner, next_local_midnight
 from server import create_app
@@ -244,7 +251,7 @@ def test_next_local_midnight_lands_on_the_next_local_midnight():
 
 # ---------------------------------------------------------------------------
 # Daily-job self gates (W6 review P1-1): a restart or second replica in the
-# same local day must not repeat a daily pass; state rides in app_settings.
+# same local day must not repeat a daily pass; state rides in settings/jobs.
 
 
 def test_status_check_job_runs_once_per_local_day(engine_and_sessionmaker, monkeypatch):
@@ -262,14 +269,16 @@ def test_status_check_job_runs_once_per_local_day(engine_and_sessionmaker, monke
 
     asyncio.run(job())
     asyncio.run(job())
-    assert calls["n"] == 1, "同日第二次触发必须跳过（app_settings 已记 last-run 日期）"
+    assert calls["n"] == 1, "同日第二次触发必须跳过（settings/jobs 已记 last-run 日期）"
     with factory() as session:
-        assert get_setting(session, job_module.STATUS_CHECK_LAST_RUN_KEY) == (
-            datetime.now().astimezone().date().isoformat()
-        )
+        assert job_state(session, JOB_DAILY_STATUS_CHECK).get(
+            job_module.STATUS_CHECK_LAST_RUN_KEY
+        ) == (datetime.now().astimezone().date().isoformat())
 
     with factory() as session:
-        put_setting(session, job_module.STATUS_CHECK_LAST_RUN_KEY, "2020-01-01", now_ms())
+        state = job_state(session, JOB_DAILY_STATUS_CHECK)
+        state[job_module.STATUS_CHECK_LAST_RUN_KEY] = "2020-01-01"
+        put_job_state(session, JOB_DAILY_STATUS_CHECK, state, stamp=now_ms())
         session.commit()
     asyncio.run(job())
     assert calls["n"] == 2, "记录的是昨天 -> 允许再跑一轮"
@@ -292,12 +301,14 @@ def test_log_cleanup_job_runs_once_per_local_day(engine_and_sessionmaker, monkey
     asyncio.run(job())
     assert calls["n"] == 1, "同日第二次触发必须跳过"
     with factory() as session:
-        assert get_setting(session, job_module.LOG_CLEANUP_LAST_RUN_KEY) == (
-            datetime.now().astimezone().date().isoformat()
-        )
+        assert job_state(session, JOB_LOG_CLEANUP).get(
+            job_module.LOG_CLEANUP_LAST_RUN_KEY
+        ) == (datetime.now().astimezone().date().isoformat())
 
     with factory() as session:
-        put_setting(session, job_module.LOG_CLEANUP_LAST_RUN_KEY, "2020-01-01", now_ms())
+        state = job_state(session, JOB_LOG_CLEANUP)
+        state[job_module.LOG_CLEANUP_LAST_RUN_KEY] = "2020-01-01"
+        put_job_state(session, JOB_LOG_CLEANUP, state, stamp=now_ms())
         session.commit()
     asyncio.run(job())
     assert calls["n"] == 2
@@ -328,12 +339,8 @@ def test_models_dev_job_freshness_gate_skips_a_recent_successful_pull(
     assert again["skipped"] is True
 
     with factory() as session:
-        put_setting(
-            session,
-            job_module.MODELS_DEV_LAST_FETCH_KEY,
-            str(now_ms() - 25 * 3600 * 1000),
-            now_ms(),
-        )
+        job = get_job(session, JOB_MODELS_DEV_SYNC)
+        job.last_run_at_ms = now_ms() - 25 * 3600 * 1000
         session.commit()
     job_module.models_dev_sync_job(factory)
     assert fetches["n"] == 2, "超过 24h 的记录放行新一轮拉取"

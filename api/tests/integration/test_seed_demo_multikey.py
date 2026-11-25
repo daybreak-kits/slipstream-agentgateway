@@ -1,11 +1,11 @@
-"""Ticket 15: the demo seed models ONE upstream channel with several keys.
+"""Ticket 15 / W10 baseline: the demo seed models ONE upstream channel with several keys.
 
-ADR-026 multi-key: an upstream owns N equal-peer credentials and the renderer
-expands every row into its own AG provider ("{upstream_id}#{seq}"). The seed
-used to fake multi-key by creating three same-base_url upstreams instead, which
-also made the billing attribution degenerate (every same-named model row landed
-on the first upstream). These tests pin the new demo shape and the ledger it
-produces, and they pin the migration trigger path for a freshly created DB.
+ADR-026 multi-key: an upstream owns N equal-peer credentials (now a JSON column
+on the upstream row) and the renderer expands every row into its own AG provider
+("{upstream_id}#{seq}"). The seed used to fake multi-key by creating three
+same-base_url upstreams instead, which also made the billing attribution
+degenerate (every same-named model row landed on the first upstream). These
+tests pin the new demo shape and the ledger it produces.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import os
 import sqlite3
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -35,6 +34,7 @@ def _env(db_path: Path) -> dict[str, str]:
         "SLIPSTREAM_DATABASE_URL": "sqlite:///" + db_path.as_posix(),
         "SLIPSTREAM_SECRET_KEY": "test-secret",
         "SLIPSTREAM_AG_CONFIG_DIR": str(db_path.parent / "ag-config"),
+        "SLIPSTREAM_STATE_DIR": str(db_path.parent / "state"),
     }
 
 
@@ -73,11 +73,13 @@ def seeded_demo(tmp_path_factory) -> tuple[Path, dict[str, str], subprocess.Comp
     return db_path, env, seeded
 
 
+def _keys(row: tuple) -> list[dict]:
+    return json.loads(row[0] or "[]")
+
+
 def test_seed_is_one_zai_channel_with_three_equal_keys(seeded_demo) -> None:
     db_path, _env_value, seeded = seeded_demo
-    channels = _query(
-        db_path, "SELECT id, name, base_url, api_key_enc FROM upstreams ORDER BY name"
-    )
+    channels = _query(db_path, "SELECT id, name, base_url, keys_json FROM upstreams ORDER BY name")
     assert [row[1] for row in channels] == [
         "127-0-0-1-8000",
         "127-0-0-1-8001",
@@ -88,22 +90,14 @@ def test_seed_is_one_zai_channel_with_three_equal_keys(seeded_demo) -> None:
     assert len({row[2] for row in channels}) == 4
 
     zai_id = next(row[0] for row in channels if row[2] == ZAI_BASE_URL)
-    # The retired mirror column must stay empty: key rows are the only home.
-    assert all(row[3] == "" for row in channels), "seed must not write api_key_enc"
-
-    keys = _query(
-        db_path,
-        "SELECT upstream_id, label, key_suffix FROM upstream_keys"
-        " ORDER BY upstream_id, created_at_ms, id",
-    )
-    per_channel = Counter(row[0] for row in keys)
-    zai_suffixes = [row[2] for row in keys if row[0] == zai_id]
+    per_channel = {row[0]: len(_keys((row[3],))) for row in channels}
+    zai_row = next(row for row in channels if row[0] == zai_id)
+    zai_suffixes = [key["key_suffix"] for key in _keys(zai_row[3:])]
     assert len(zai_suffixes) == 3, "one zai channel must own three equal keys"
     assert len(set(zai_suffixes)) == 3 and all(zai_suffixes)
-    # 3 + 1 + 1 + 1 rows: every channel stays usable, one channel is multi-key.
+    # 3 + 1 + 1 + 1 keys: every channel stays usable, one channel is multi-key.
     assert per_channel[zai_id] == 3
-    assert len(keys) == 6
-    assert set(per_channel) == {row[0] for row in channels}
+    assert sum(per_channel.values()) == 6
 
     counts = {
         table: _query(db_path, f"SELECT COUNT(*) FROM {table}")[0][0]
@@ -136,72 +130,39 @@ def test_seeded_usage_rows_carry_requested_model(seeded_demo) -> None:
 
 def test_seeded_ledger_attributes_every_event_to_its_own_channel(seeded_demo) -> None:
     db_path, _env_value, _seeded = seeded_demo
-    events = _query(db_path, "SELECT event_id, provider FROM gateway_usage_events")
+    events = _query(
+        db_path, "SELECT event_id, upstream_name, upstream_model_id FROM gateway_usage_events"
+    )
     assert events
-    # Real AG rows carry the ADR-026 expanded provider name; the demo data must
-    # exercise the same shape so the ledger path is the production one.
-    assert all("#" in provider for _event_id, provider in events)
+    assert all(name for _event_id, name, _model_id in events)
 
     attributed = _query(
         db_path,
         """
-        SELECT e.provider, e.upstream_model, ce.upstream_model_id, um.upstream_id
+        SELECT e.upstream_name, e.upstream_model_id, um.upstream_id, u.name
         FROM gateway_usage_events e
-        JOIN cost_entries ce ON ce.gateway_event_id = e.event_id
-        LEFT JOIN upstream_models um ON um.id = ce.upstream_model_id
+        JOIN upstream_models um ON um.id = e.upstream_model_id
+        JOIN upstreams u ON u.id = um.upstream_id
         """,
     )
     assert len(attributed) == len(events)
-    for provider, upstream_model, model_row_id, upstream_id in attributed:
-        assert model_row_id is not None, (provider, upstream_model)
-        assert upstream_id == provider.split("#", 1)[0], (provider, upstream_model, upstream_id)
+    for upstream_name, model_row_id, upstream_id, joined_name in attributed:
+        assert model_row_id is not None, upstream_name
+        assert upstream_id is not None
+        assert joined_name == upstream_name, (upstream_name, joined_name)
 
     # Both local instances expose llama-3.3-70b: their traffic must keep its own
-    # cost rows instead of collapsing onto the first same-named upstream.
+    # model rows instead of collapsing onto the first same-named upstream.
     dual = _query(
         db_path,
         """
         SELECT DISTINCT um.upstream_id
-        FROM cost_entries ce
-        JOIN gateway_usage_events e ON e.event_id = ce.gateway_event_id
-        JOIN upstream_models um ON um.id = ce.upstream_model_id
+        FROM gateway_usage_events e
+        JOIN upstream_models um ON um.id = e.upstream_model_id
         WHERE e.upstream_model = 'llama-3.3-70b'
         """,
     )
     assert len(dual) == 2, dual
-
-
-def test_new_database_needs_no_multikey_migration(tmp_path: Path) -> None:
-    """New-DB trigger path: init_db creates upstream_keys from the start and the
-    seed writes rows only, so the bulk migration has nothing to move - it just
-    records the v2 marker once and is a no-op afterwards."""
-    db_path = tmp_path / "fresh.db"
-    env, _seeded = _seed(db_path)
-
-    dry = _migrate(db_path, env)
-    assert dry["applied"] is False
-    assert dry["already_v2"] is False
-    assert dry["materialize"] == []
-    assert dry["clear_mirror"] == []
-
-    applied = _migrate(db_path, env, "--apply")
-    assert applied["applied"] is True
-    assert applied["stored_semantics"] == "v2"
-
-
-def _migrate(db_path: Path, env: dict[str, str], *extra: str) -> dict:
-    run = _run(
-        [
-            "scripts/migrate_multikey_v2.py",
-            "--database-url",
-            "sqlite:///" + db_path.as_posix(),
-            "--json",
-            *extra,
-        ],
-        env,
-    )
-    assert run.returncode == 0, run.stderr[-2000:]
-    return json.loads(run.stdout)
 
 
 def test_seeded_logs_include_real_failover_route_chains(seeded_demo) -> None:
@@ -232,12 +193,13 @@ def test_seeded_logs_include_real_failover_route_chains(seeded_demo) -> None:
 
     events = _query(
         db_path,
-        "SELECT event_id, correlation_key, provider, upstream_model FROM gateway_usage_events"
+        "SELECT event_id, correlation_key, upstream_name, upstream_model FROM gateway_usage_events"
         " WHERE correlation_key != '' ORDER BY correlation_key",
     )
     assert len(events) == 2
-    for event_id, key, provider, upstream_model in events:
+    for event_id, key, upstream_name, upstream_model in events:
         chain = chains[key]
         assert event_id.startswith("seed_evt_")
-        assert provider.split("#", 1)[0].startswith("ups")
+        assert "#" not in upstream_name
+        assert chain[1][1] == f"{upstream_name}#1"
         assert upstream_model == chain[1][2]

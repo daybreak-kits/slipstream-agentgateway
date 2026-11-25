@@ -151,9 +151,9 @@ def update_policies(payload: PolicyConfigIn, session: Session = Depends(session_
 
 @router.delete("/admin/policies", dependencies=[Depends(require("policies:write"))])
 def reset_policies(session: Session = Depends(session_of)) -> dict:
-    reset_config(session, POLICY_KEY)
+    updated = reset_config(session, POLICY_KEY)
     session.commit()
-    return _policy_payload(session, DEFAULT_POLICY_CONFIG, 0)
+    return _policy_payload(session, DEFAULT_POLICY_CONFIG, updated)
 
 
 @router.post(
@@ -223,9 +223,9 @@ def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(ses
 
 @router.delete("/admin/guardrails", dependencies=[Depends(require("policies:write"))])
 def reset_guardrails(session: Session = Depends(session_of)) -> dict:
-    reset_config(session, GUARDRAIL_KEY)
+    updated = reset_config(session, GUARDRAIL_KEY)
     session.commit()
-    return _guardrail_payload(session, DEFAULT_GUARDRAIL_CONFIG, 0)
+    return _guardrail_payload(session, DEFAULT_GUARDRAIL_CONFIG, updated)
 
 
 @router.post(

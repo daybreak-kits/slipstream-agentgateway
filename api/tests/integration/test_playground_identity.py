@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from l04_repo.orm import ApiKeyORM, UserORM
-from l04_repo.repository import get_setting
+from l04_repo.repository import JOB_PLAYGROUND_IDENTITY, job_state
 from l05_service.playground_identity import SETTING_KEY, ensure_playground_identity
 
 
@@ -26,4 +26,4 @@ def test_existing_system_user_without_setting_is_reused(engine_and_sessionmaker)
         assert first.user_id == "user_existing_playground"
         assert session.get(ApiKeyORM, first.id) is not None
         assert session.query(UserORM).filter_by(name="playground").count() == 1
-        assert get_setting(session, SETTING_KEY) is not None
+        assert job_state(session, JOB_PLAYGROUND_IDENTITY).get(SETTING_KEY) is not None

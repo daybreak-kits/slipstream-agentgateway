@@ -53,7 +53,7 @@ def _probe_summary(row) -> dict | None:
 
 def _body(session: Session, upstream: UpstreamORM) -> dict:
     probe = upstream_ops.latest_probe(session, upstream.id)
-    # ADR-026: keys are rows now. key_count only counts upstream_keys rows, so
+    # ADR-026: keys live in the parent row. key_count reads keys_json, so
     # an un-migrated legacy database reports 0 and the console prompts for the
     # migration instead of pretending the retired mirror is a live key.
     key_count = upstream_ops.key_count(session, upstream)

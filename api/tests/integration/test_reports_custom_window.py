@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from l04_repo.orm import ChargeEntryORM, CostEntryORM, GatewayUsageEventORM, UserORM
+from l04_repo.orm import GatewayUsageEventORM, UserORM
 
 TZ = ZoneInfo("Asia/Shanghai")
 AT = int(datetime(2026, 3, 10, 12, 0, tzinfo=TZ).timestamp() * 1000)
@@ -60,31 +60,18 @@ def _seed(factory, events: list[dict]) -> None:
                     http_status=200,
                     public_model="nebula-chat-1",
                     upstream_model="nebula-01",
-                    provider="青岚云",
+                    upstream_name="青岚云",
                     input_tokens=spec.get("input_tokens", 10),
                     output_tokens=spec.get("output_tokens", 5),
                     total_tokens=spec.get("input_tokens", 10) + spec.get("output_tokens", 5),
-                )
-            )
-            session.add(
-                CostEntryORM(
-                    id="co_" + event_id,
-                    gateway_event_id=event_id,
-                    amount_micro=800,
-                    currency="CNY",
-                    status="ok",
-                    created_at_ms=at_ms,
-                )
-            )
-            session.add(
-                ChargeEntryORM(
-                    id="ce_" + event_id,
-                    gateway_event_id=event_id,
-                    user_id="usr_t12",
-                    amount_micro=1000,
-                    currency="CNY",
-                    status="ok",
-                    created_at_ms=at_ms,
+                    billed_at_ms=at_ms,
+                    cost_status="ok",
+                    cost_amount_micro=800,
+                    cost_currency="USD",
+                    charge_status="ok",
+                    charge_amount_micro=1000,
+                    charge_currency="USD",
+                    charge_user_id="usr_t12",
                 )
             )
         session.commit()

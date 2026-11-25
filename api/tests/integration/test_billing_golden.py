@@ -1,35 +1,25 @@
-"""Golden rule: event -> cost/charge entries -> daily read models use one number.
+"""Golden rule: event -> cost/charge groups on the event row use one number.
 
-ADR-020 pricing: the model row owns cost and markup; only the cache items still
-live on the price book, so this test seeds no book row at all (unpriced cache).
+W10 moved the money groups onto gateway_usage_events; the ledger still records
+one debit per charged event (ref_type="usage_event"). ADR-020 pricing keeps cost
++ markup on the model row; cache columns are on that row too.
 """
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from tests.conftest import seed_channel
 
 from l02_domain.models import UsageEvent
-from l04_repo.orm import (
-    ChargeEntryORM,
-    CostDailyORM,
-    CostEntryORM,
-    LedgerEntryORM,
-    UpstreamModelORM,
-    UserDailyORM,
-    UserORM,
-)
+from l04_repo.orm import GatewayUsageEventORM, LedgerEntryORM, UpstreamModelORM, UserORM
 from l05_service import usage_ingest
 
 
-def _seed_prices(factory, seed: dict, now: int) -> None:
-    """Model-row cost (CNY/1M) + markup; both price books stay empty on purpose."""
+def _seed_prices(factory, seed: dict) -> None:
     with factory() as session:
         model = session.get(UpstreamModelORM, seed["upstream_model_id"])
-        model.cost_input_per_1m = Decimal("2.5")
-        model.cost_output_per_1m = Decimal("10")
-        model.markup = Decimal("1.2")
+        model.cost_input_per_1m_micro = 2_500_000
+        model.cost_output_per_1m_micro = 10_000_000
+        model.markup_bp = 12_000
         session.commit()
 
 
@@ -39,7 +29,7 @@ def test_one_event_prices_cost_once_and_writes_consistent_rows(
     _, factory = engine_and_sessionmaker
     seed = seed_channel(engine_and_sessionmaker[0], factory)
     now = 1_800_000_000_000
-    _seed_prices(factory, seed, now)
+    _seed_prices(factory, seed)
 
     event = UsageEvent(
         event_id="evt_golden",
@@ -58,40 +48,30 @@ def test_one_event_prices_cost_once_and_writes_consistent_rows(
         result = usage_ingest.process_billing(session)
         session.commit()
 
-        cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_golden").one()
-        charge = session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_golden").one()
+        row = session.get(GatewayUsageEventORM, "evt_golden")
         # 1000 x 2.5 + 2000 x 10 = 22_500 micro cost; x 1.2 markup = 27_000 charge.
-        assert cost.amount_micro == 22_500
-        assert cost.status == "ok"
-        assert charge.amount_micro == 27_000
-        assert charge.status == "ok"
-        assert result["cost_entries"] == 1
-        assert result["charge_entries"] == 1
+        assert row.cost_amount_micro == 22_500
+        assert row.cost_status == "ok"
+        assert row.charge_amount_micro == 27_000
+        assert row.charge_status == "ok"
+        assert row.charge_user_id == seed["user_id"]
+        assert result["cost_billed"] == 1
+        assert result["charge_billed"] == 1
 
         user = session.get(UserORM, seed["user_id"])
         assert user.balance_micro == 50_000_000 - 27_000
-        ledger = session.query(LedgerEntryORM).filter_by(ref_id=charge.id).one()
+        ledger = session.query(LedgerEntryORM).filter_by(ref_id="evt_golden").one()
+        assert ledger.ref_type == "usage_event"
         assert ledger.delta_micro == -27_000
         assert ledger.balance_after_micro == user.balance_micro
 
-        day = usage_ingest._day_of(now)
-        daily = session.query(UserDailyORM).filter_by(day=day).one()
-        assert daily.amount_micro == 27_000
-        cost_daily = session.query(CostDailyORM).filter_by(day=day).one()
-        assert cost_daily.amount_micro == 22_500
-
-        # Re-pricing is idempotent and still produces the same two numbers.
+        # Re-pricing is idempotent: same numbers, no extra ledger debit.
         ledger_before = session.query(LedgerEntryORM).count()
         balance_before = session.get(UserORM, seed["user_id"]).balance_micro
         usage_ingest.process_billing(session, recompute_event_ids=["evt_golden"])
         session.commit()
-        assert session.query(CostEntryORM).count() == 1
-        assert session.query(ChargeEntryORM).count() == 1
-        assert (
-            session.query(CostEntryORM).one().amount_micro,
-            session.query(ChargeEntryORM).one().amount_micro,
-        ) == (22_500, 27_000)
-        # The charge was replaced, not stacked: same ledger row count, and the
-        # balance was debited exactly once for the event.
+        assert session.query(GatewayUsageEventORM).count() == 1
+        again = session.get(GatewayUsageEventORM, "evt_golden")
+        assert (again.cost_amount_micro, again.charge_amount_micro) == (22_500, 27_000)
         assert session.query(LedgerEntryORM).count() == ledger_before
         assert session.get(UserORM, seed["user_id"]).balance_micro == balance_before

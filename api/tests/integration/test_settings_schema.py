@@ -11,9 +11,9 @@ from __future__ import annotations
 from l05_service import settings_schema
 
 
-def test_product_default_base_currency_is_usd() -> None:
-    """The product default is USD; the API test fixture pins CNY for legacy assertions."""
-    assert settings_schema.SETTING_FIELDS["base_currency"].default == "USD"
+def test_product_default_report_currency_is_usd() -> None:
+    """The product default is USD; the API test fixture may pin the DB row for legacy assertions."""
+    assert settings_schema.SETTING_FIELDS["report_currency"].default == "USD"
 
 
 def test_schema_covers_every_served_setting(client):
@@ -78,7 +78,7 @@ def test_validation_edges_are_422_and_do_not_overwrite(client):
     served = {item["key"]: item["value"] for item in client.get("/admin/settings").json()["items"]}
     assert served["gateway_base_url"] == ""
     assert served["timezone"] == "Asia/Shanghai"
-    assert served["base_currency"] == "USD"
+    assert served["report_currency"] == "USD"
 
 
 def test_unknown_key_still_rejected_and_errors_name_known_set(client):
@@ -86,7 +86,8 @@ def test_unknown_key_still_rejected_and_errors_name_known_set(client):
     assert response.status_code == 422
     detail = response.json()["details"]
     assert detail["unknown"] == ["default_rate_limit_rpm"]
-    assert "default_tokens_per_minute" in detail["known"]
+    assert "revision_keep_full" in detail["known"]
+    assert "default_tokens_per_minute" not in detail["known"]
 
 
 def test_schema_requires_authentication(anon_client):

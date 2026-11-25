@@ -15,14 +15,14 @@ from tests.conftest import seed_channel
 @pytest.fixture(autouse=True)
 def _pin_operations_timezone_to_utc(engine_and_sessionmaker):
     """_window_around_now builds HH:MM from the UTC wall clock; keep the
-    evaluator's operations timezone (app_settings) at UTC for these ticket-02
+    evaluator's operations timezone (settings/jobs) at UTC for these ticket-02
     mutual-exclusion cases. Timezone handling itself is covered in test_availability."""
     _, factory = engine_and_sessionmaker
-    from l01_core.timeutil import now_ms
-    from l04_repo.repository import put_setting
+    from l04_repo.repository import ensure_settings_row
 
     with factory() as session:
-        put_setting(session, "timezone", '"UTC"', now_ms())
+        row = ensure_settings_row(session)
+        row.timezone = "UTC"
         session.commit()
 
 

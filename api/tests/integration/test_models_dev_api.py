@@ -18,7 +18,7 @@ import pytest
 from tests.conftest import seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import FxSnapshotORM
+from l04_repo.repository import ensure_settings_row
 from l05_service import models_dev
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "models_dev_api.json"
@@ -38,10 +38,8 @@ def seeded_ids(client, engine_and_sessionmaker):
     with factory() as session:
         # W9: cost adoption stores USD directly, so this rate must be IGNORED
         # (it stays here to prove no fx conversion happens any more).
-        session.add(
-            FxSnapshotORM(
-                currency="USD", as_of_ms=now_ms(), rate_micro=7_200_000, created_at_ms=now_ms()
-            )
+        ensure_settings_row(session).fx_rates_json = json.dumps(
+            {"USD": {"rate_micro": 7_200_000, "as_of_ms": now_ms(), "source": "test"}}
         )
         session.commit()
     return ids
@@ -72,7 +70,7 @@ def test_adopt_single_fills_blank_and_reports_keys(client, seeded_ids):
     assert body["matched"] is True and body["provider"] == "zhipuai"
     assert body["params_source"] == "models.dev"
     assert body["results"]["parameters.max_input_tokens"] == "filled"
-    assert body["results"]["cost_input_per_1m"] == "filled"
+    assert body["results"]["cost_input_per_1m_micro"] == "filled"
 
     listed = client.get("/admin/upstream-models?page_size=200").json()
     row = next(item for item in listed if item["id"] == created["id"])

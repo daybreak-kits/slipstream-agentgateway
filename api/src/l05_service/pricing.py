@@ -96,16 +96,17 @@ def round_half_up_micro(value: int, denominator: int = MICRO) -> int:
     return -((-value + denominator // 2) // denominator)
 
 
-def cost_micro(
+def cost_numerator(
     input_tokens: int,
     output_tokens: int,
     cost_input_per_1m_micro: int | None,
     cost_output_per_1m_micro: int | None,
 ) -> int | None:
-    """Exact request cost in micro; None when a token bucket has no configured price.
+    """Unrounded micro numerator for one request; None when a bucket has no price.
 
-    micro-per-1M x tokens already carries the two 1M factors; one HALF_UP
-    division by 1M at the micro boundary is the single rounding step.
+    micro-per-1M x tokens still needs one division by 1M. Keep the numerator
+    unrounded so callers can add cache buckets and round exactly once at the
+    micro boundary (rounding twice loses small cache amounts).
     """
     input_tokens = max(int(input_tokens or 0), 0)
     output_tokens = max(int(output_tokens or 0), 0)
@@ -120,7 +121,20 @@ def cost_micro(
         numerator += input_tokens * int(cost_input_per_1m_micro)
     if cost_output_per_1m_micro is not None:
         numerator += output_tokens * int(cost_output_per_1m_micro)
-    return round_half_up_micro(numerator)
+    return numerator
+
+
+def cost_micro(
+    input_tokens: int,
+    output_tokens: int,
+    cost_input_per_1m_micro: int | None,
+    cost_output_per_1m_micro: int | None,
+) -> int | None:
+    """Exact request cost in micro; one HALF_UP division at the micro boundary."""
+    numerator = cost_numerator(
+        input_tokens, output_tokens, cost_input_per_1m_micro, cost_output_per_1m_micro
+    )
+    return None if numerator is None else round_half_up_micro(numerator)
 
 
 def spend_micro(cost_amount_micro: int | None, markup_bp: int | None) -> int | None:
@@ -265,6 +279,8 @@ def export_model_prices(session: Session) -> dict:
                 "model_type": row.model_type,
                 "cost_input_per_1m": micro_text(row.cost_input_per_1m_micro),
                 "cost_output_per_1m": micro_text(row.cost_output_per_1m_micro),
+                "cache_read_per_1m": micro_text(row.cache_read_per_1m_micro),
+                "cache_write_per_1m": micro_text(row.cache_write_per_1m_micro),
                 "markup": markup_text(row.markup_bp),
             }
             for row in rows
@@ -326,6 +342,8 @@ def import_model_prices(session: Session, rows: list[dict]) -> dict:
         for field, column in (
             ("cost_input_per_1m", "cost_input_per_1m_micro"),
             ("cost_output_per_1m", "cost_output_per_1m_micro"),
+            ("cache_read_per_1m", "cache_read_per_1m_micro"),
+            ("cache_write_per_1m", "cache_write_per_1m_micro"),
             ("markup", "markup_bp"),
         ):
             value = item.get(field)

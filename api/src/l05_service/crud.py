@@ -1,8 +1,8 @@
 """CRUD use-cases: the only place that assigns ids, enforces uniqueness and names.
 
-ADR-026 多密钥平权: a credential's only home is its `upstream_keys` row - each
+ADR-026 多密钥平权: a credential's only home is the parent upstream row - each
 row is expanded by the renderer into its own AG provider, so there is no primary
-key and no mirror into `upstreams.api_key_enc` (see l05_service/upstream_ops.py).
+key in `upstreams.keys_json` (see l05_service/upstream_ops.py).
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.upstream_ops import (
     create_initial_key,
     probe_key_plaintext,
+    _store_probe,
     resolve_auto_style,
     validate_base_url,
 )
@@ -148,11 +149,16 @@ def create_upstream(
     except ValueError:
         raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {api_style}") from None
     upstream_id = new_id("ups")
+    detected: list = []
     if api_style == ApiStyle.AUTO:
         # ADR-023 #6: "auto" is input-only - probe now, store the concrete style,
         # or fail 422 with one failure line per protocol.
         api_style = resolve_auto_style(
-            session, upstream_id=upstream_id, base_url=base_url, api_key=api_key
+            session,
+            upstream_id=upstream_id,
+            base_url=base_url,
+            api_key=api_key,
+            probe_sink=detected,
         )
     transforms_json = transforms_to_json(parse_transforms(transforms)) if transforms else ""
     if name:
@@ -172,6 +178,9 @@ def create_upstream(
         created_at_ms=now_ms(),
     )
     UPSTREAM_REPO.add(session, upstream)
+    session.flush()
+    if detected:
+        _store_probe(session, upstream, detected[0])
     create_initial_key(session, upstream, api_key=api_key, secret_box=secret_box)
     _audit(session, actor=actor, action="create", entity_type="upstream", entity_id=upstream.id)
     return upstream

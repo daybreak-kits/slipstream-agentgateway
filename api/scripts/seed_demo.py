@@ -1,21 +1,25 @@
-"""Demo seed for the Slipstream control plane (task-170, ticket 19).
+"""Demo seed for the Slipstream control plane (W10 data-layer baseline).
 
 Creates a realistic 7-day dataset so every frontend page has something to show:
-4 upstreams (one zai channel with THREE equal keys, ADR-026),
-16 upstream models (cost + 1.2x markup where the row is priced), 8 public
-models (failover + weighted, AG 1.7 小优先 priority), 6 consumers (root user D +
-two-level tree), 5 client keys (sk- + 64 upper case chars), price books
-(upstream + charge + fx), ~250 gateway usage events with
-cost/charge/ledger/daily aggregates, 3 unpriced rows, 2 availability rules
-(ban + cooldown; no scheduled windows), 2 config revisions, editable
-policy / guardrail / MCP sample documents and the audit trail produced by the
-service calls.
+4 upstreams (one zai channel with THREE equal keys, ADR-026), 16 upstream models
+(cost + 1.2x markup where the row is priced), 8 public models (failover +
+weighted, AG 1.7 小优先 priority), 6 consumers (root user D + two-level tree),
+5 client keys (sk- + 64 upper case chars), upstream prices and FX settings,
+~250 gateway usage events with cost/charge booked on the event row and ledger
+entries, 3 unpriced rows, 2 availability rules (ban + cooldown; no scheduled
+windows), 2 config revisions, editable policy / guardrail / MCP sample documents
+and the audit trail produced by the service calls.
 
-Repeatable and idempotent: by default the script DROPs and re-creates every
-table, then seeds from scratch — running it twice yields the same dataset.
---keep refuses to run when the schema already has data (it is only for an empty
-schema created by an older seed). Stop the API server first (it holds
+Repeatable: by default the script DROPs the whole schema and runs the Alembic
+baseline to head again, then seeds from scratch — running it twice yields the
+same dataset. --keep refuses to run when the schema already has data (it is only
+for an empty schema). Stop the API server first (it holds
 .data_store/slipstream.db open on Windows).
+
+There is no in-place upgrade from a pre-Alembic database: this wave replaces the
+old 25-table schema with the 17-table baseline, so rebuild the demo database
+instead of migrating it. (Operator data uses the same rule: archive the old file,
+start on a fresh database.)
 
 Run from the api directory so the default sqlite url
 (sqlite:///./.data_store/slipstream.db) matches the server:
@@ -24,23 +28,9 @@ Run from the api directory so the default sqlite url
     PYTHONPATH=src python scripts/seed_demo.py            # reset + seed + print client keys
     PYTHONPATH=src python scripts/seed_demo.py --keep     # only on an empty schema
 
-Old databases (三期外部数据) — flip legacy "bigger wins" priorities to v2 once:
-
-    cd slipstream/api
-    PYTHONPATH=src python scripts/migrate_priority_v2.py          # dry-run 预演
-    PYTHONPATH=src python scripts/migrate_priority_v2.py --apply  # 写入 + v2 标记
-
-Old databases also move the retired upstreams.api_key_enc mirror into
-upstream_keys once (ADR-026 多密钥); a database created by this code (new DB)
-already writes rows only, so the command just records the v2 marker there:
-
-    PYTHONPATH=src python scripts/migrate_multikey_v2.py          # dry-run 预演
-    PYTHONPATH=src python scripts/migrate_multikey_v2.py --apply  # 迁移 + v2 标记
-
 Console login (ticket 02 / ADR-019 + W7) — every seeded account shares one demo
 password. The seed writes the login credentials straight onto the unified
-users rows (username + password + role), so every user is a login account and
-no migration pass is involved:
+users rows (username + password + role), so every user is a login account:
 
     default password: admin12345
     override:         SLIPSTREAM_DEMO_ADMIN_PASSWORD=... python scripts/seed_demo.py
@@ -50,7 +40,6 @@ no migration pass is involved:
 
 Change the password after the first login (用户管理 or PUT /admin/users/{id}/password).
 """
-
 from __future__ import annotations
 
 import argparse
@@ -59,7 +48,6 @@ import os
 import random
 import sys
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,18 +63,14 @@ from l04_repo.base import init_db, make_engine, make_sessionmaker  # noqa: E402
 from l04_repo.orm import (  # noqa: E402
     AuditLogORM,
     Base,
-    ChargeEntryORM,
     ConfigRevisionORM,
-    CostDailyORM,
-    CostEntryORM,
     GatewayUsageEventORM,
     ModelTargetORM,
     PublicModelORM,
     RequestAttemptORM,
-    UserDailyORM,
     UserORM,
 )
-from l04_repo.repository import put_setting  # noqa: E402
+from l04_repo.repository import ensure_settings_row  # noqa: E402
 from l05_service import (  # noqa: E402
     auth,
     balances,
@@ -98,10 +82,6 @@ from l05_service import (  # noqa: E402
     upstream_ops,
     usage_ingest,
     user_tree,
-)
-from l05_service.priority_migration import (  # noqa: E402
-    SEMANTICS_KEY,
-    SEMANTICS_V2,
 )
 
 DAY_MS = 86_400_000
@@ -269,80 +249,6 @@ def _day_of_ms(at_ms: int) -> str:
     return datetime.fromtimestamp(at_ms / 1000, tz=UTC).strftime("%Y-%m-%d")
 
 
-def _rebuild_daily(session, days: set[str], currency: str) -> None:
-    """Seed-side daily rollup (temporary).
-
-    l05_service.refresh_cost_daily currently selects cost entries by
-    created_at_ms (always "today") and groups buckets by currency while the
-    table PK is (day, upstream model), so process_billing trips the UNIQUE
-    constraint. We neutralise those two functions while billing runs and
-    rebuild the read models here from the event's started_at day, merging all
-    currencies into the reporting currency.
-    """
-    for day in days:
-        for old in session.scalars(select(CostDailyORM).where(CostDailyORM.day == day)).all():
-            session.delete(old)
-        for old in session.scalars(select(UserDailyORM).where(UserDailyORM.day == day)).all():
-            session.delete(old)
-    session.flush()
-    events = {e.event_id: e for e in session.scalars(select(GatewayUsageEventORM)).all()}
-    cost_buckets: dict[tuple[str, str], dict[str, int]] = {}
-    for entry in session.scalars(select(CostEntryORM)).all():
-        event = events.get(entry.gateway_event_id)
-        if event is None:
-            continue
-        day = _day_of_ms(event.started_at_ms or 0)
-        if day not in days:
-            continue
-        key = (day, entry.upstream_model_id or "?")
-        bucket = cost_buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
-        bucket["requests"] += 1
-        bucket["input"] += entry.input_tokens
-        bucket["output"] += entry.output_tokens
-        bucket["amount"] += entry.amount_micro or 0
-    for (day, model_id), bucket in cost_buckets.items():
-        session.add(
-            CostDailyORM(
-                day=day,
-                upstream_model=model_id,
-                requests=bucket["requests"],
-                input_tokens=bucket["input"],
-                output_tokens=bucket["output"],
-                amount_micro=bucket["amount"],
-                currency=currency,
-                estimate_note="cache tokens folded into input",
-            )
-        )
-    user_buckets: dict[tuple[str, str], dict[str, int]] = {}
-    for entry in session.scalars(select(ChargeEntryORM)).all():
-        event = events.get(entry.gateway_event_id)
-        if event is None or entry.status not in ("ok", "free"):
-            continue
-        day = _day_of_ms(event.started_at_ms or 0)
-        if day not in days:
-            continue
-        key = (day, entry.user_id or "?")
-        bucket = user_buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
-        bucket["requests"] += 1
-        bucket["input"] += entry.input_tokens
-        bucket["output"] += entry.output_tokens
-        bucket["amount"] += entry.amount_micro or 0
-    for (day, user_id), bucket in user_buckets.items():
-        session.add(
-            UserDailyORM(
-                day=day,
-                user_id=user_id,
-                requests=bucket["requests"],
-                input_tokens=bucket["input"],
-                output_tokens=bucket["output"],
-                amount_micro=bucket["amount"],
-                currency=currency,
-                estimate_note="cache tokens folded into input",
-            )
-        )
-    session.flush()
-
-
 def seed(session, rng: random.Random) -> dict[str, object]:
     """Fill one clean database; returns a summary with ids and client key texts."""
     secret_key = get_settings().secret_key
@@ -374,10 +280,6 @@ def seed(session, rng: random.Random) -> dict[str, object]:
         upstreams[upstream.name] = upstream  # names derive from the base_url
         key_counts[upstream.name] = len(api_keys)
 
-    # W7-D6 mock route chains need human-readable provider refs in the popover;
-    # real AG rows carry the expanded provider id, but the demo should read like
-    # the old console (upstream name + key sequence), not a UUID.
-    upstream_name_by_id = {upstream.id: name for name, upstream in upstreams.items()}
 
     upstream_models: dict[tuple[str, str], object] = {}
     index_to_upstream = {i: up for i, up in enumerate(upstreams.values())}
@@ -394,9 +296,9 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             if name in UPSTREAM_PRICES:
                 # ticket 05：模型级成本（USD/1M 词元）+ 倍率；花费 = 成本 × markup
                 input_micro, output_micro = UPSTREAM_PRICES[name]
-                model.cost_input_per_1m = Decimal(input_micro) / Decimal(1_000_000)
-                model.cost_output_per_1m = Decimal(output_micro) / Decimal(1_000_000)
-                model.markup = Decimal("1.2000")
+                model.cost_input_per_1m_micro = input_micro
+                model.cost_output_per_1m_micro = output_micro
+                model.markup_bp = 12_000
             upstream_models[(upstream.name, name)] = model
 
     public_models: dict[str, object] = {}
@@ -466,25 +368,18 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             assert first == initial_micro
 
     # ---------------- price books ----------------
-    # ADR-020/ADR-030: cost + markup live on the model row (written above); the
-    # only rows left in upstream_prices are the cache prices, keyed by the
-    # upstream model row (upstream_model_id) and nothing else.
-    effective = now - 30 * DAY_MS
+    # ADR-020/ADR-030: cost + markup live on the upstream model row (written
+    # above). Cache prices are no longer a separate book: each model row holds
+    # its own cache read/write micro price, so seed them here.
     for index, models in UPSTREAM_MODELS.items():
         upstream = index_to_upstream[index]
         for model_name, _model_type, priced in models:
             if not priced:
                 continue
             model = upstream_models[(upstream.name, model_name)]
-            for item in ("cache_read", "cache_write"):
-                prices.create_upstream_price(
-                    session,
-                    upstream_model_id=model.id,
-                    item=item,
-                    unit_price_micro=CACHE_PRICE_MICRO,
-                    currency=CURRENCY,
-                    effective_from_ms=effective,
-                )
+            model.cache_read_per_1m_micro = CACHE_PRICE_MICRO
+            model.cache_write_per_1m_micro = CACHE_PRICE_MICRO
+    ensure_settings_row(session)
     prices.put_fx_snapshot(session, currency=CURRENCY, rate_micro=1_000_000, source="seed")
 
     # ---------------- 7 days of usage ----------------
@@ -535,6 +430,10 @@ def seed(session, rng: random.Random) -> dict[str, object]:
                 status = 429
             duration = rng.randint(280, 900) if is_embedding else rng.randint(900, 5200)
             ttft = 0 if is_embedding else rng.randint(120, 1400)
+            # Never seed a future event: today's random hour may still be ahead
+            # of the wall clock, and the console's default window would hide it
+            # (and the billing golden would drift). Shift it just into the past.
+            started_at = min(started_at, now - duration - 60_000)
             session.add(
                 GatewayUsageEventORM(
                     event_id=f"seed_evt_{day_offset}_{i:03d}",
@@ -547,24 +446,20 @@ def seed(session, rng: random.Random) -> dict[str, object]:
                     # seeded rows, otherwise the log table falls back to a gap.
                     requested_model=public_name,
                     public_model=public_name,
+                    public_model_id=public_models[public_name].id,
+                    request_upstream_model=upstream_model,
                     upstream_model=upstream_model,
-                    # ADR-026: real AG rows carry the expanded provider name
-                    # {upstream_id}#{seq}; the seq here is deterministic so the
-                    # generated dataset (and its counts) stay reproducible.
-                    provider=(
-                        f"{upstreams[upstream_name].id}"
-                        f"#{event_count % key_counts[upstream_name] + 1}"
-                    ),
+                    upstream_model_id=upstream_models[(upstream_name, upstream_model)].id,
+                    # Domain fact: the channel's display name. The expanded AG
+                    # provider id (#seq) stays an adapter detail.
+                    upstream_name=upstream_name,
                     api_key_id=keys[user_name].key_id,
+                    api_key_name="密钥 1",
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
                     total_tokens=input_tokens + output_tokens,
                     cache_read_tokens=cache_read,
                     cache_write_tokens=0,
-                    raw_json=json.dumps(
-                        {"seed": True, "model": public_name, "status": status},
-                        ensure_ascii=False,
-                    ),
                     ingested_at_ms=now,
                 )
             )
@@ -589,18 +484,15 @@ def seed(session, rng: random.Random) -> dict[str, object]:
     ).all()
     for chain_index, event in enumerate(chain_events):
         event.correlation_key = f"seed_trace_{chain_index + 1}"
-        # Keep the event's own provider/model attribution untouched: cost entries
-        # are already derived from it, and the billing golden must not move.
-        second_ref = event.provider or ""
-        second_provider_id = second_ref.split("#", 1)[0]
-        second_name = upstream_name_by_id.get(second_provider_id, second_provider_id)
-        second_key_seq = second_ref.split("#", 1)[1] if "#" in second_ref else "1"
-        second_model = event.upstream_model
-        first_upstream = next(
-            (upstream for upstream in upstreams.values() if upstream.id != second_provider_id),
-            next(iter(upstreams.values())),
+        # Keep the event's own channel/model attribution untouched: cost/charge
+        # are already booked on it, and the billing golden must not move.
+        second_name = event.upstream_name or next(iter(upstreams))
+        second_key_seq = "1"
+        second_model = event.upstream_model or ""
+        first_name = next(
+            (name for name in upstreams if name != second_name),
+            second_name,
         )
-        first_name = upstream_name_by_id[first_upstream.id]
         first_candidates = [
             model_name
             for (upstream_name, model_name) in upstream_models
@@ -649,22 +541,8 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             ]
         )
     session.flush()
-    saved_cost_refresh = usage_ingest.refresh_cost_daily
-    saved_user_refresh = usage_ingest.refresh_user_daily
-    usage_ingest.refresh_cost_daily = lambda session, day=None: day or ""
-    usage_ingest.refresh_user_daily = lambda session, day=None: day or ""
-    try:
-        billing = usage_ingest.process_billing(session)
-    finally:
-        usage_ingest.refresh_cost_daily = saved_cost_refresh
-        usage_ingest.refresh_user_daily = saved_user_refresh
+    billing = usage_ingest.process_billing(session)
     session.flush()
-    event_days = {
-        _day_of_ms(row.started_at_ms or 0)
-        for row in session.scalars(select(GatewayUsageEventORM)).all()
-    }
-    _rebuild_daily(session, event_days, CURRENCY)
-    billing["daily_days"] = len(event_days)
 
     # ---------------- availability rules ----------------
     crud.create_availability_rule(
@@ -710,27 +588,14 @@ def seed(session, rng: random.Random) -> dict[str, object]:
     )
     session.add_all([revision_one, revision_two])
     session.flush()
-    put_setting(session, "active_revision", json.dumps({"id": revision_two.id}), now)
-    put_setting(session, "report_currency", json.dumps(CURRENCY), now)
-    for key, value in (
-        ("base_currency", CURRENCY),
-        ("timezone", "Asia/Shanghai"),
-        ("log_retention_days", 30),
-        ("ag_access_log_llm", "metadata"),
-        ("audit_retention_days", 180),
-        ("default_tokens_per_minute", 60_000),
-        ("default_concurrency", 8),
-    ):
-        put_setting(session, key, json.dumps(value), now)
-
-    # 种子数据已经使用 AG 1.7 语义（数值小优先），打上 v2 标记后
-    # migrate_priority_v2.py 再跑就是 no-op，不会把数据翻回去（ticket 08/19）。
-    put_setting(
-        session,
-        SEMANTICS_KEY,
-        json.dumps({"semantics": SEMANTICS_V2, "migrated_at_ms": now}),
-        now,
-    )
+    settings_row = ensure_settings_row(session)
+    settings_row.report_currency = CURRENCY
+    settings_row.timezone = "Asia/Shanghai"
+    settings_row.log_retention_days = 30
+    settings_row.audit_retention_days = 180
+    settings_row.payload_logging = "metadata"
+    settings_row.revision_keep_full = 200
+    settings_row.updated_at_ms = now
 
     # 策略 / 护栏 / MCP 样例（ticket 11/19）：形态与 AG 1.7 validate-only
     # 集成测试覆盖的一致，页面打开就能看到可编辑的真实文档。
@@ -845,6 +710,26 @@ def yaml_placeholder(tag: str) -> str:
     )
 
 
+def _reset_schema(engine) -> None:
+    """Drop every object so the Alembic baseline can run from scratch.
+
+    SQLite: deleting the file (plus WAL/SHM) is the only complete reset —
+    dropping the 17 known tables would leave alembic_version behind and the
+    following upgrade would think the database is already at head.
+    PostgreSQL: drop the known tables, then the version table.
+    """
+    if engine.dialect.name == "sqlite":
+        path = engine.url.database
+        engine.dispose()
+        if path and path != ":memory:":
+            for suffix in ("", "-wal", "-shm"):
+                Path(f"{path}{suffix}").unlink(missing_ok=True)
+        return
+    Base.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Seed the Slipstream demo database")
     parser.add_argument("--keep", action="store_true", help="do not drop existing tables")
@@ -854,7 +739,8 @@ def main() -> int:
     settings = get_settings()
     engine = make_engine(settings.database_url)
     if not args.keep:
-        Base.metadata.drop_all(engine)
+        _reset_schema(engine)
+        engine = make_engine(settings.database_url)
     init_db(engine)
     session_factory = make_sessionmaker(engine)
 

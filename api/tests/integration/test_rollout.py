@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from tests.conftest import seed_channel
 
 from l02_domain.ir import GatewayIR
@@ -17,7 +15,7 @@ from l03_adapters.spi import (
     make_artifact,
 )
 from l04_repo.orm import ApiKeyORM, ConfigRevisionORM, UserORM
-from l04_repo.repository import get_setting
+from l04_repo.repository import JOB_PLAYGROUND_IDENTITY, job_state
 from l05_service.rendering import build_render_plan
 from l05_service.rollout import RevisionStatus, Rollout
 
@@ -185,14 +183,14 @@ def test_first_apply_bootstraps_playground_identity(engine_and_sessionmaker):
     seed_channel(engine, factory)
     adapter = _ScriptedAdapter(ApplyResult(ok=True))
     with factory() as session:
-        assert get_setting(session, "playground_user_id") is None
+        assert job_state(session, JOB_PLAYGROUND_IDENTITY).get("user_id") is None
         row = Rollout(session, adapter).apply("tester")
         assert row is not None and row.status == RevisionStatus.ACTIVE
         session.commit()
 
-        meta = json.loads(get_setting(session, "playground_user_id") or "{}")
+        meta = job_state(session, JOB_PLAYGROUND_IDENTITY)
         key = session.get(ApiKeyORM, meta.get("key_id", ""))
-        user = session.get(UserORM, meta.get("id", ""))
+        user = session.get(UserORM, meta.get("user_id", ""))
         assert key is not None and key.status == "active"
         assert user is not None and user.name == "playground"
 

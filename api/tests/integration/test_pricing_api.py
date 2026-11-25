@@ -5,12 +5,7 @@ from __future__ import annotations
 from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import (
-    ChargeEntryORM,
-    ChargePriceORM,
-    CostEntryORM,
-    GatewayUsageEventORM,
-)
+from l04_repo.orm import GatewayUsageEventORM
 from l06_api.deps import SESSION_COOKIE
 
 
@@ -87,9 +82,7 @@ def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionm
     assert flagship["available"] is True
     # Read-only means no write verb is exposed on this derived view.
     assert client.post("/admin/prices/public-models", json={}).status_code == 405
-    # Nothing was persisted by reading the average (the downstream book is retired).
-    with factory() as session:
-        assert session.query(ChargePriceORM).count() == 0
+    # Nothing is persisted by reading the derived average: it is computed.
 
 
 def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
@@ -106,27 +99,13 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
                 http_status=200,
                 public_model="flagship",
                 upstream_model="glm-5.3",
-            )
-        )
-        session.add(
-            CostEntryORM(
-                id="co_ledger",
-                gateway_event_id="evt_ledger",
-                amount_micro=800,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 1000,
-            )
-        )
-        session.add(
-            ChargeEntryORM(
-                id="ce_ledger",
-                gateway_event_id="evt_ledger",
-                user_id="usr_ledger",
-                amount_micro=960,
-                currency="CNY",
-                status="ok",
-                created_at_ms=now - 1000,
+                billed_at_ms=now - 1000,
+                cost_status="ok",
+                cost_amount_micro=800,
+                cost_currency="CNY",
+                charge_status="ok",
+                charge_amount_micro=960,
+                charge_currency="CNY",
             )
         )
         session.commit()
@@ -147,7 +126,7 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
     assert user_rows[0]["spend_micro"] == 960
     assert "cost_micro" not in user_rows[0]
     assert "margin_micro" not in user_rows[0]
-    assert browser.get("/admin/cost/entries").status_code == 403
+    assert browser.get("/admin/cost/entries").status_code == 404
 
 
 def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
@@ -222,7 +201,7 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
     markup are its columns, and the user is debited once.
     """
     from l02_domain.models import UsageEvent
-    from l04_repo.orm import ChargePriceORM, UpstreamPriceORM, UserORM
+    from l04_repo.orm import UserORM
     from l05_service import usage_ingest
 
     engine, factory = engine_and_sessionmaker
@@ -246,11 +225,7 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
     assert created.json()["markup"] == "1.2000"
     model_id = created.json()["id"]
 
-    # Empty price books: nothing to read but the cache channel, which stays empty.
     with factory() as session:
-        assert session.query(UpstreamPriceORM).count() == 0
-        assert session.query(ChargePriceORM).count() == 0
-
         event = UsageEvent(
             event_id="evt_ui_priced",
             started_at_ms=now,
@@ -267,27 +242,23 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
         usage_ingest.process_billing(session)
         session.commit()
 
-        cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_ui_priced").one()
-        charge = session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_ui_priced").one()
-        assert cost.amount_micro == 22_500  # 1000 x 2.5 + 2000 x 10
-        assert cost.status == "ok"
-        assert cost.upstream_model_id == model_id
+        row = session.get(GatewayUsageEventORM, "evt_ui_priced")
+        assert row.cost_amount_micro == 22_500  # 1000 x 2.5 + 2000 x 10
+        assert row.cost_status == "ok"
+        assert row.upstream_model_id == model_id
         # 22_500 x 1.2 = 27_000, rounded once at the micro boundary.
-        assert charge.amount_micro == 27_000
-        assert charge.status == "ok"
-        assert charge.price_version_id == model_id
+        assert row.charge_amount_micro == 27_000
+        assert row.charge_status == "ok"
         assert session.get(UserORM, seed["user_id"]).balance_micro == 50_000_000 - 27_000
 
 
-def test_unpriced_cache_costs_nothing_but_input_output_still_bill(client, engine_and_sessionmaker):
-    """ADR-020 cache exception: cache tokens follow the book price; absent = 0.
+def test_cache_price_on_the_model_row_bills_cache_tokens(client, engine_and_sessionmaker):
+    """Cache prices live on the model row now: cache tokens are money there.
 
-    With cache prices missing the cache tokens cost nothing (unpriced-cache),
-    while input/output still bill from the model row. A cache_read row shows the
-    book channel is still read for exactly those two items.
+    Input/output and the cache-read price are columns of the same row, so one
+    PATCH configures the whole price and billing has no second book to read.
     """
     from l02_domain.models import UsageEvent
-    from l04_repo.orm import UpstreamPriceORM
     from l05_service import usage_ingest
 
     engine, factory = engine_and_sessionmaker
@@ -295,23 +266,14 @@ def test_unpriced_cache_costs_nothing_but_input_output_still_bill(client, engine
     now = now_ms()
     client.patch(
         "/admin/upstream-models/umdl_test",
-        json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
+        json={
+            "cost_input_per_1m": "2.5",
+            "cost_output_per_1m": "10",
+            "cache_read_per_1m": "1.0",
+            "markup": "1.2",
+        },
     )
     with factory() as session:
-        session.add(
-            UpstreamPriceORM(
-                id="upr_cache",
-                upstream_model_id=seed["upstream_model_id"],
-                item="cache_read",
-                unit_price_micro=1_000_000,
-                currency="CNY",
-                effective_from_ms=0,
-                version=1,
-                created_at_ms=now,
-            )
-        )
-        session.commit()
-
         event = UsageEvent(
             event_id="evt_cache",
             started_at_ms=now,
@@ -329,8 +291,7 @@ def test_unpriced_cache_costs_nothing_but_input_output_still_bill(client, engine
         usage_ingest.process_billing(session)
         session.commit()
 
-        cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_cache").one()
-        charge = session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_cache").one()
+        row = session.get(GatewayUsageEventORM, "evt_cache")
         # input 1000 x 2.5 + output 2000 x 10 + cache_read 500 x 1.0 = 23_000.
-        assert cost.amount_micro == 23_000
-        assert charge.amount_micro == 27_600  # 23_000 x 1.2
+        assert row.cost_amount_micro == 23_000
+        assert row.charge_amount_micro == 27_600  # 23_000 x 1.2

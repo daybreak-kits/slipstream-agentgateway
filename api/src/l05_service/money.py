@@ -156,7 +156,7 @@ def _first_price(prices: Mapping[str, object]) -> object | None:
 def price_books(
     tokens_by_item: Mapping[str, int],
     cost_prices: Mapping[str, CostPrice],
-    charge_prices: Mapping[str, ChargePrice],
+    charge_books: Mapping[str, ChargePrice],
     per_request_items: int = 1,
 ) -> PriceResult:
     """Price one request from the two books in a single pass."""
@@ -165,7 +165,7 @@ def price_books(
     charge_micro = (
         None
         if numerator is None
-        else charge_from_cost_numerator(numerator, charge_prices, tokens_by_item, per_request_items)
+        else charge_from_cost_numerator(numerator, charge_books, tokens_by_item, per_request_items)
     )
     if cost_micro is None or charge_micro is None:
         status = PriceStatus.UNPRICED
@@ -175,7 +175,7 @@ def price_books(
         status = PriceStatus.OK
 
     cost_price = _first_price(cost_prices)
-    charge_price = _first_price(charge_prices)
+    charge_price = _first_price(charge_books)
     return PriceResult(
         cost_micro=cost_micro,
         charge_micro=charge_micro,

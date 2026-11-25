@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from tests.conftest import _app_client, make_admin, new_session_token
 
-from l04_repo.orm import ChargeEntryORM, CostEntryORM, GatewayUsageEventORM, UserORM
+from l04_repo.orm import GatewayUsageEventORM, UserORM
+from l04_repo.repository import ensure_settings_row
 from l06_api.deps import SESSION_COOKIE
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -73,6 +74,7 @@ def _add_event(
     charge: int | None = 1000,
     currency: str = "CNY",
     http_status: int = 200,
+    charge_user: str = "usr_t12",
 ) -> None:
     session.add(
         GatewayUsageEventORM(
@@ -84,41 +86,39 @@ def _add_event(
             http_status=http_status,
             public_model=public,
             upstream_model=upstream,
-            provider=provider,
+            upstream_name=provider,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=input_tokens + output_tokens,
             cache_read_tokens=cache_read,
             cache_write_tokens=cache_write,
+            billed_at_ms=at_ms,
+            **(
+                {
+                    "cost_status": "ok",
+                    "cost_amount_micro": cost,
+                    "cost_currency": currency,
+                }
+                if cost is not None
+                else {}
+            ),
+            **(
+                {
+                    "charge_status": "ok",
+                    "charge_amount_micro": charge,
+                    "charge_currency": currency,
+                    "charge_user_id": charge_user,
+                }
+                if charge is not None
+                else {}
+            ),
         )
     )
-    if cost is not None:
-        session.add(
-            CostEntryORM(
-                id="co_" + event_id,
-                gateway_event_id=event_id,
-                amount_micro=cost,
-                currency=currency,
-                status="ok",
-                created_at_ms=at_ms,
-            )
-        )
-    if charge is not None:
-        session.add(
-            ChargeEntryORM(
-                id="ce_" + event_id,
-                gateway_event_id=event_id,
-                user_id="usr_t12",
-                amount_micro=charge,
-                currency=currency,
-                status="ok",
-                created_at_ms=at_ms,
-            )
-        )
 
 
 def _seed(factory, events: list[dict]) -> None:
     with factory() as session:
+        ensure_settings_row(session).report_currency = "CNY"
         if session.get(UserORM, "usr_t12") is None:
             session.add(
                 UserORM(

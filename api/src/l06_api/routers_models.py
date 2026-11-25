@@ -115,6 +115,8 @@ def _um_body(
         # billing:cost by the central response filter, never turned into null.
         "cost_input_per_1m": pricing.micro_text(row.cost_input_per_1m_micro),
         "cost_output_per_1m": pricing.micro_text(row.cost_output_per_1m_micro),
+        "cache_read_per_1m": pricing.micro_text(row.cache_read_per_1m_micro),
+        "cache_write_per_1m": pricing.micro_text(row.cache_write_per_1m_micro),
         "markup": pricing.markup_text(row.markup_bp),
     }
     return body
@@ -192,6 +194,8 @@ def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
     for field, column in (
         ("cost_input_per_1m", "cost_input_per_1m_micro"),
         ("cost_output_per_1m", "cost_output_per_1m_micro"),
+        ("cache_read_per_1m", "cache_read_per_1m_micro"),
+        ("cache_write_per_1m", "cache_write_per_1m_micro"),
     ):
         if field in provided:
             setattr(row, column, pricing.validate_cost(getattr(payload, field), field))

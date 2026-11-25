@@ -15,10 +15,10 @@ import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 
-from sqlalchemy import and_, case, func, literal, or_
+from sqlalchemy import Text, and_, case, func, literal, or_, select
 
 from l01_core.errors import AppError, ErrorCode
-from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
+from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UsageEventPayloadORM, UserORM
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +168,7 @@ def _keyword_haystack(
     return json.dumps(
         {
             "id": row.event_id,
-            "models": [row.public_model, row.upstream_model, row.provider],
+            "models": [row.public_model, row.upstream_model, row.upstream_name],
             "requested_model": row.requested_model,
             "correlation_key": row.correlation_key,
             "error": row.error,
@@ -248,7 +248,7 @@ def filter_clauses(
     for token in parsed.upstreams:
         clauses.append(
             or_(
-                _like_contains(GatewayUsageEventORM.provider, token),
+                _like_contains(GatewayUsageEventORM.upstream_name, token),
                 _like_contains(GatewayUsageEventORM.upstream_model, token),
             )
         )
@@ -326,7 +326,7 @@ def _haystack_fallback(raw_column):
         _non_ascii(GatewayUsageEventORM.event_id),
         _non_ascii(GatewayUsageEventORM.public_model),
         _non_ascii(GatewayUsageEventORM.upstream_model),
-        _non_ascii(GatewayUsageEventORM.provider),
+        _non_ascii(GatewayUsageEventORM.upstream_name),
         _non_ascii(GatewayUsageEventORM.api_key_id),
         _non_ascii(ApiKeyORM.user_id),
         _non_ascii(ApiKeyORM.prefix),
@@ -334,6 +334,21 @@ def _haystack_fallback(raw_column):
         _non_ascii(UserORM.name),
         func.instr(raw_column, "\\u") > 0,
         GatewayUsageEventORM.api_key_id.is_(None),
+    )
+
+
+def payload_text_column():
+    """The raw attachment as text for LIKE prefiltering, correlated to the event row.
+
+    Payloads live in usage_event_payloads now; JSONB is cast to text because LIKE
+    is not defined for it. The exact in-memory check still runs on the parsed
+    payload, so this only narrows the SQL window.
+    """
+    return (
+        select(func.cast(UsageEventPayloadORM.payload, Text))
+        .where(UsageEventPayloadORM.event_id == GatewayUsageEventORM.event_id)
+        .correlate(GatewayUsageEventORM)
+        .scalar_subquery()
     )
 
 
@@ -364,7 +379,7 @@ def keyword_prefilter(keywords: list[str], *, raw_column) -> tuple[list, bool]:
             _like_contains(GatewayUsageEventORM.event_id, token),
             _like_contains(GatewayUsageEventORM.public_model, token),
             _like_contains(GatewayUsageEventORM.upstream_model, token),
-            _like_contains(GatewayUsageEventORM.provider, token),
+            _like_contains(GatewayUsageEventORM.upstream_name, token),
             _like_contains(GatewayUsageEventORM.api_key_id, token),
             _like_contains(ApiKeyORM.user_id, token),
             _like_contains(UserORM.name, token),

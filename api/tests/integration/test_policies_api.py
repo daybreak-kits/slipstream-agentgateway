@@ -43,7 +43,7 @@ def test_policies_get_exposes_editable_config_and_capabilities(client):
     assert body["capabilities"]["guardrails_webhook"]["supported"] is True
     assert body["effective"]["key_auth"]["enabled"] is True
     assert body["counts"]["upstreams"] == 0
-    assert body["updated_at_ms"] == 0
+    assert body["updated_at_ms"] > 0
 
 
 def test_put_policies_persists_and_previews_effective_data_plane(client):
@@ -141,7 +141,7 @@ def test_delete_policies_restores_defaults(client):
     assert response.status_code == 200
     body = response.json()
     assert body["config"]["timeout"]["request_timeout"] == ""
-    assert body["updated_at_ms"] == 0
+    assert body["updated_at_ms"] > 0
 
 
 def test_customer_cannot_write_policies(client, login_cookies):

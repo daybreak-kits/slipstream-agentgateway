@@ -13,7 +13,7 @@ gets responses with the keys absent rather than null):
 Every aggregate is computed in SQL (ADR-022): GROUP BY over the usage-event
 window, percentiles via ORDER BY + OFFSET position reads - no route loads the
 window's event rows into Python. Range keys are today/24h/7d/30d/365d; bucket
-boundaries follow app_settings timezone (default Asia/Shanghai). Money is
+boundaries follow settings.timezone (default Asia/Shanghai). Money is
 integer micro in the report currency.
 
 latency/timeseries/heatmap/flow also accept an explicit millisecond window via
@@ -113,7 +113,7 @@ def _echo_range(range_key: str) -> str:
 
 
 def _timezone(session: Session, tz: str):
-    """Explicit tz wins and is validated; omitted tz follows app_settings."""
+    """Explicit tz wins and is validated; omitted tz follows settings.timezone."""
     if tz:
         return aggregates.resolve_timezone(tz)
     return aggregates.report_timezone(session)

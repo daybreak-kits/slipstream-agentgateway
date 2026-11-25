@@ -8,6 +8,7 @@ an operator would see them.
 
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -16,8 +17,9 @@ from tests.conftest import make_admin
 from l01_core.crypto import AesGcmBox, SecretBox
 from l01_core.settings import DEV_ADMIN_PASSWORD, DEV_SECRET_KEY, reset_settings_cache
 from l01_core.timeutil import now_ms
-from l04_repo.orm import UpstreamKeyORM, UpstreamORM
+from l04_repo.orm import UpstreamORM
 from l05_service.client_keys import issue_client_key
+from l05_service.upstream_ops import UpstreamKey
 from l06_api.app import create_app
 
 _GOOD_KEY = "test-secret"
@@ -26,21 +28,19 @@ _GOOD_KEY = "test-secret"
 def _seed_upstream_key(factory) -> None:
     """One upstream + one encrypted upstream key, encrypted under the good key."""
     with factory() as session:
+        key = UpstreamKey(
+            id="upk_startup",
+            label="密钥 1",
+            key_enc=SecretBox(_GOOD_KEY).encrypt("sk-upstream-secret"),
+            created_at_ms=now_ms(),
+        )
         session.add(
             UpstreamORM(
                 id="ups_startup",
                 name="startup-check",
                 base_url="https://upstream.example/v1",
                 api_style="openai_chat",
-                created_at_ms=now_ms(),
-            )
-        )
-        session.add(
-            UpstreamKeyORM(
-                id="upk_startup",
-                upstream_id="ups_startup",
-                label="密钥 1",
-                key_enc=SecretBox(_GOOD_KEY).encrypt("sk-upstream-secret"),
+                keys_json=json.dumps([key.as_json()], ensure_ascii=False),
                 created_at_ms=now_ms(),
             )
         )

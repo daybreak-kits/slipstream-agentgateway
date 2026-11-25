@@ -304,7 +304,7 @@ def cleanup_expired_logs(
 
     Only agentgateway's own request_logs / request_log_payloads tables are
     touched. The control-plane ledger (ledger_entries, gateway_usage_events,
-    charge_entries) lives in a different SQLite database and is deliberately
+    charge facts) lives in a different SQLite database and is deliberately
     never opened here: money records are not retention data.
 
     Returns per-table deleted-row counts. A missing DB or missing tables yield

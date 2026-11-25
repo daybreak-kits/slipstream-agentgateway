@@ -10,12 +10,10 @@ degenerated to the first same-named upstream).
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from tests.conftest import seed_channel
 
 from l02_domain.models import UsageEvent
-from l04_repo.orm import CostEntryORM, UpstreamModelORM, UpstreamORM
+from l04_repo.orm import GatewayUsageEventORM, UpstreamModelORM, UpstreamORM
 from l05_service import usage_ingest
 
 NOW = 1_800_000_000_000
@@ -32,7 +30,6 @@ def _second_upstream_sharing_the_model_name(factory, seed: dict) -> None:
                 name="testv-02",
                 base_url="https://second.example/v1",
                 api_style="openai_chat",
-                api_key_enc="",
                 created_at_ms=NOW,
             )
         )
@@ -43,15 +40,15 @@ def _second_upstream_sharing_the_model_name(factory, seed: dict) -> None:
                 name="glm-5.3",
                 model_type="chat",
                 created_at_ms=NOW,
-                cost_input_per_1m=Decimal("5"),
-                cost_output_per_1m=Decimal("20"),
-                markup=Decimal("1.5"),
+                cost_input_per_1m_micro=5_000_000,
+                cost_output_per_1m_micro=20_000_000,
+                markup_bp=15_000,
             )
         )
         first = session.get(UpstreamModelORM, seed["upstream_model_id"])
-        first.cost_input_per_1m = Decimal("2.5")
-        first.cost_output_per_1m = Decimal("10")
-        first.markup = Decimal("1.2")
+        first.cost_input_per_1m_micro = 2_500_000
+        first.cost_output_per_1m_micro = 10_000_000
+        first.markup_bp = 12_000
         session.commit()
 
 
@@ -70,7 +67,7 @@ def _event(event_id: str, seed: dict, provider: str) -> UsageEvent:
     )
 
 
-def _billed_costs(engine_and_sessionmaker) -> dict[str, CostEntryORM]:
+def _billed_costs(engine_and_sessionmaker) -> dict[str, GatewayUsageEventORM]:
     engine, factory = engine_and_sessionmaker
     seed = seed_channel(engine, factory)
     _second_upstream_sharing_the_model_name(factory, seed)
@@ -84,7 +81,7 @@ def _billed_costs(engine_and_sessionmaker) -> dict[str, CostEntryORM]:
         assert usage_ingest.ingest_usage_events(session, events) == len(events)
         usage_ingest.process_billing(session)
         session.commit()
-        return {row.gateway_event_id: row for row in session.query(CostEntryORM).all()}
+        return {row.event_id: row for row in session.query(GatewayUsageEventORM).all()}
 
 
 def test_key_expanded_provider_selects_its_own_upstream_model_row(
@@ -97,16 +94,16 @@ def test_key_expanded_provider_selects_its_own_upstream_model_row(
     # which model row priced the event.
     first = costs["evt_first_key"]
     assert first.upstream_model_id == "umdl_test"
-    assert first.amount_micro == 22_500
+    assert first.cost_amount_micro == 22_500
 
     second = costs["evt_second_key"]
     assert second.upstream_model_id == SECOND_MODEL_ROW_ID
-    assert second.amount_micro == 45_000
+    assert second.cost_amount_micro == 45_000
 
     # Backward compatibility: a pre-ADR-026 row carried the bare upstream id.
     legacy = costs["evt_second_no_suffix"]
     assert legacy.upstream_model_id == SECOND_MODEL_ROW_ID
-    assert legacy.amount_micro == 45_000
+    assert legacy.cost_amount_micro == 45_000
 
 
 def test_unmatched_provider_keeps_the_documented_first_match_fallback(
@@ -116,4 +113,4 @@ def test_unmatched_provider_keeps_the_documented_first_match_fallback(
     same-named row (documented v1 approximation, unchanged by the strip)."""
     fallback = _billed_costs(engine_and_sessionmaker)["evt_unknown_provider"]
     assert fallback.upstream_model_id == "umdl_test"
-    assert fallback.amount_micro == 22_500
+    assert fallback.cost_amount_micro == 22_500

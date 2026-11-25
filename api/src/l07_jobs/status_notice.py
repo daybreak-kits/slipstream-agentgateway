@@ -1,7 +1,7 @@
 """Daily status check job (W6 ticket 08): config drift + build version drift.
 
 Once a day -- the runner anchors the first pass to just after local midnight
-and the wrapper self-gates on the app_settings last-run date, so a restart or
+and the wrapper self-gates on the jobs last-run date, so a restart or
 a second replica never repeats the pass inside the same local day (W6 review
 P1-1) -- the job runs two checks and hands the raw results to the notice store
 (l05_service.status_notice), which decides whether an operator-visible
@@ -43,7 +43,7 @@ LOGGER = logging.getLogger("slipstream.jobs")
 #: Daily housekeeping cadence, same as log_cleanup / models_dev_sync.
 STATUS_CHECK_INTERVAL_S = 24 * 3600
 
-#: app_settings key recording the last-run local date (restart/multi-replica gate).
+#: jobs state key recording the last-run local date (restart/multi-replica gate).
 STATUS_CHECK_LAST_RUN_KEY = "last_run_date"
 
 #: Neutral check ids reported in the notice payload.

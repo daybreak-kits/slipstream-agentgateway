@@ -50,11 +50,6 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
         "once",
         deadline,
     )
-    with factory() as session:
-        from l04_repo.orm import UpstreamModelORM
-
-        assert session.get(UpstreamModelORM, model_id).cooldown_until_ms == deadline
-
     released = client.patch(f"/admin/upstream-models/{model_id}", json={"cooldown_until_ms": 0})
     assert released.status_code == 200, released.text
     assert released.json()["availability"] == {
@@ -63,10 +58,6 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
         "window_skip_until_ms": 0,
     }
     assert all(rule["id"] != managed_id for rule in _rules(client))
-    with factory() as session:
-        from l04_repo.orm import UpstreamModelORM
-
-        assert session.get(UpstreamModelORM, model_id).cooldown_until_ms == 0
 
 
 def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_sessionmaker):

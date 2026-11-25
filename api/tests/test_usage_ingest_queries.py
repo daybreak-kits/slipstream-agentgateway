@@ -1,56 +1,41 @@
-"""P2-8: the ingest/billing pipeline resolves references once per batch.
+"""P2-8 / W10: the ingest/billing pipeline resolves references once per batch.
 
 Regression test for the N+1 shape: a 500-row batch used to issue one dedupe
-SELECT per ingested event plus several lookups per billed event (measured:
-501 SELECTs to ingest and 4507 for one billing pass on the mixed batch below).
-The pipeline now
-preloads the reference rows (upstream models by name, upstreams by id, public
-models by name, the cache price book by scope, api keys/users, and the existing
-cost/charge entry ids) once outside the loop and resolves every event from those
-maps, so the count stays constant in the batch size.
+SELECT per ingested event plus several lookups per billed event. The pipeline
+preloads reference rows (upstream models by name, upstreams by id, public models
+by name, api keys/users, and the already-billed event ids) once outside the loop
+and resolves every event from those maps, so the count stays constant in the
+batch size.
 
-The digest pins every money-bearing field to the pre-refactor values: amounts,
-statuses, currencies, price_version_ids, ledger deltas, daily aggregates and the
-final balances must all be unchanged.
+W10 moved cost/charge from entry tables onto gateway_usage_events; the digest
+now pins the event-row money groups, ledger rows and balances. Amounts/statuses
+must remain stable across the refactor (single rounding at the micro boundary).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal
 
 from sqlalchemy import event, func, select, text
 from tests.conftest import seed_channel
 
 from l02_domain.models import UsageEvent
 from l04_repo.orm import (
-    ChargeEntryORM,
-    CostDailyORM,
-    CostEntryORM,
     GatewayUsageEventORM,
     LedgerEntryORM,
     UpstreamModelORM,
-    UpstreamPriceORM,
-    UserDailyORM,
     UserORM,
 )
 from l05_service import usage_ingest
 
 BATCH = 500
-# Measured SELECT counts for this 500-row mixed batch:
-#   refactored:    ingest 2 / billing 13 / recompute 17
-#   pre-refactor:  ingest 501 / billing 4507 / recompute 603
-# Thresholds keep a little headroom without letting an N+1 back in.
+# Measured SELECT counts for this 500-row mixed batch (post-W10 shape):
+#   ingest 2 / billing 13 / recompute 17 (pre-refactor: 501 / 4507 / 603).
 MAX_INGEST_SELECTS = 5
 MAX_BILLING_SELECTS = 25
 MAX_RECOMPUTE_SELECTS = 25
-# sha256 of the deterministic billing-row digest produced by the pre-refactor code
-# (all amounts/statuses/versions/ledger deltas/daily rows unchanged by the refactor).
-# W7 t03 / ADR-030: the digest tuple dropped the retired vendor_id bucket and the
-# cache price rows now key on upstream_model_id; the pinned value moved with the
-# tuple shape while every amount/row count/balance stayed identical.
-EXPECTED_DIGEST = "c1faec21e0d49fe022cd62490f3ee138c168f08db6c8557ef6265370951573d7"
+EXPECTED_DIGEST = "d737a824f3a40e4fce154e18aae62c423f26c231cf78ad49753a80b63783614f"
 
 
 class _SelectCounter:
@@ -99,12 +84,12 @@ def _event(
 
 
 def _billed_channel(engine_and_sessionmaker) -> tuple:
-    """Seeded channel + model-row prices + cache book + one NULL-cost model row."""
+    """Seeded channel + model-row prices + one NULL-cost model row."""
     engine, factory = engine_and_sessionmaker
     seed = seed_channel(engine, factory)
     now = 1_800_000_000_000
-    # The issued api key id is random; pin it so the row digest below is
-    # comparable across runs and between the old and refactored pipelines.
+    # The issued api key id is random; pin it so the digest is comparable across
+    # runs (and between the old and refactored pipelines).
     with factory() as session:
         session.execute(
             text("UPDATE api_keys SET id = 'key_test' WHERE id = :old"),
@@ -114,9 +99,11 @@ def _billed_channel(engine_and_sessionmaker) -> tuple:
     seed["key_id"] = "key_test"
     with factory() as session:
         model = session.get(UpstreamModelORM, seed["upstream_model_id"])
-        model.cost_input_per_1m = Decimal("2.5")
-        model.cost_output_per_1m = Decimal("10")
-        model.markup = Decimal("1.2")
+        model.cost_input_per_1m_micro = 2_500_000
+        model.cost_output_per_1m_micro = 10_000_000
+        model.cache_read_per_1m_micro = 2_000_000
+        model.cache_write_per_1m_micro = 1_000_000
+        model.markup_bp = 12_000
         session.add_all(
             [
                 UpstreamModelORM(
@@ -126,42 +113,14 @@ def _billed_channel(engine_and_sessionmaker) -> tuple:
                     model_type="chat",
                     created_at_ms=now,
                 ),
-                # Failed rows keep currency "" on their 0-amount cost entry while
-                # priced rows carry "USD"; cost_daily's PK has no currency column,
-                # so one model/day cannot mix the two (pre-existing shape, out of
-                # scope here): failed rows use their own model row.
+                # Failed rows keep currency "" on their 0-amount cost group while
+                # priced rows carry "USD"; their own model row keeps the digest
+                # readable.
                 UpstreamModelORM(
                     id="umdl_fail",
                     upstream_id=seed["upstream_id"],
                     name="glm-fail",
                     model_type="chat",
-                    created_at_ms=now,
-                ),
-            ]
-        )
-        # Two versions of the cache_read price: an old one effective at epoch 0
-        # (the price_version snapshot) and a newer one effective at 1s (the
-        # cache-token numerator). No cache_write row = unpriced cache item.
-        session.add_all(
-            [
-                UpstreamPriceORM(
-                    id="upr_cache_read",
-                    upstream_model_id=seed["upstream_model_id"],
-                    item="cache_read",
-                    unit_price_micro=2_000_000,
-                    currency="CNY",
-                    effective_from_ms=1000,
-                    version=2,
-                    created_at_ms=now,
-                ),
-                UpstreamPriceORM(
-                    id="upr_cache_read_old",
-                    upstream_model_id=seed["upstream_model_id"],
-                    item="cache_read",
-                    unit_price_micro=1_000_000,
-                    currency="CNY",
-                    effective_from_ms=0,
-                    version=1,
                     created_at_ms=now,
                 ),
             ]
@@ -185,7 +144,7 @@ def _mixed_events(seed: dict, now: int) -> list[UsageEvent]:
     add(250)  # priced rows: model-row cost + markup charge
     add(50, http_status=500, upstream_model="glm-fail")  # failed rows: cost 0, no charge
     add(50, upstream_model="ghost-model")  # no model row at all -> unpriced cost
-    add(50, cache_read_tokens=500, cache_write_tokens=100)  # cache book channel
+    add(50, cache_read_tokens=500, cache_write_tokens=100)  # cache columns
     add(50, upstream_model="glm-null")  # model row with NULL costs -> unpriced
     add(50, public_model="ghost-public", provider="ups_unknown")  # unknown public/provider
     assert len(events) == BATCH
@@ -193,40 +152,24 @@ def _mixed_events(seed: dict, now: int) -> list[UsageEvent]:
 
 
 def _digest(factory) -> dict:
-    """Deterministic digest of every billing row (ids/timestamps are random: excluded)."""
+    """Deterministic digest of every billing fact (ids/timestamps are random: excluded)."""
     with factory() as session:
-        cost = [
+        rows = [
             (
-                row.gateway_event_id,
-                row.upstream_model_id,
-                row.input_tokens,
-                row.output_tokens,
-                row.cache_read_tokens,
-                row.cache_write_tokens,
-                row.amount_micro,
-                row.currency,
-                row.price_version_id,
-                row.status,
-            )
-            for row in session.scalars(
-                select(CostEntryORM).order_by(CostEntryORM.gateway_event_id)
-            ).all()
-        ]
-        charge = [
-            (
-                row.gateway_event_id,
-                row.user_id,
-                row.api_key_id,
+                row.event_id,
                 row.public_model_id,
-                row.input_tokens,
-                row.output_tokens,
-                row.amount_micro,
-                row.currency,
-                row.price_version_id,
-                row.status,
+                row.upstream_model_id,
+                row.cost_status,
+                row.cost_amount_micro,
+                row.cost_currency,
+                row.charge_status,
+                row.charge_amount_micro,
+                row.charge_currency,
+                row.charge_user_id,
+                row.billed_at_ms is not None,
             )
             for row in session.scalars(
-                select(ChargeEntryORM).order_by(ChargeEntryORM.gateway_event_id)
+                select(GatewayUsageEventORM).order_by(GatewayUsageEventORM.event_id)
             ).all()
         ]
         ledger = [
@@ -237,53 +180,21 @@ def _digest(factory) -> dict:
                 row.balance_after_micro,
                 row.currency,
                 row.ref_type,
+                row.ref_id,
             )
             for row in session.scalars(select(LedgerEntryORM)).all()
-        ]
-        daily_cost = [
-            (
-                row.day,
-                row.upstream_model,
-                row.requests,
-                row.input_tokens,
-                row.output_tokens,
-                row.amount_micro,
-                row.currency,
-            )
-            for row in session.scalars(select(CostDailyORM)).all()
-        ]
-        daily_user = [
-            (
-                row.day,
-                row.user_id,
-                row.requests,
-                row.input_tokens,
-                row.output_tokens,
-                row.amount_micro,
-                row.currency,
-            )
-            for row in session.scalars(select(UserDailyORM)).all()
         ]
         balances = sorted(
             (row.id, row.balance_micro) for row in session.scalars(select(UserORM)).all()
         )
-    body = {
-        "cost": cost,
-        "charge": charge,
-        "ledger": sorted(ledger),
-        "daily_cost": sorted(daily_cost),
-        "daily_user": sorted(daily_user),
-        "balances": balances,
-    }
+    body = {"events": rows, "ledger": sorted(ledger), "balances": balances}
     return {
         "digest": hashlib.sha256(
             json.dumps(body, sort_keys=True, default=str).encode()
         ).hexdigest(),
-        "cost_rows": len(cost),
-        "charge_rows": len(charge),
+        "event_rows": len(rows),
+        "charge_rows": sum(1 for row in rows if row[6] in ("ok", "free")),
         "ledger_rows": len(ledger),
-        "daily_cost_rows": len(daily_cost),
-        "daily_user_rows": len(daily_user),
         "balances": balances,
     }
 
@@ -328,11 +239,13 @@ def test_500_row_batch_resolves_in_a_constant_number_of_selects(
     assert billing_selects <= MAX_BILLING_SELECTS, detail
     assert recompute_selects <= MAX_RECOMPUTE_SELECTS, detail
 
-    # Entry counts per pass are part of the contract (recompute replaces, never stacks).
-    assert first == {"cost_entries": BATCH, "charge_entries": 450, "recomputed": 0}
-    assert second == {"cost_entries": 50, "charge_entries": 45, "recomputed": 95}
-    assert digest["cost_rows"] == BATCH
-    assert digest["charge_rows"] == 450
+    # Event counts per pass are part of the contract (recompute rewrites, never stacks).
+    assert first == {"cost_billed": BATCH, "charge_billed": 450, "recomputed": 0}
+    assert second == {"cost_billed": 50, "charge_billed": 45, "recomputed": 50}
+    assert digest["event_rows"] == BATCH
+    # 350 of the 500 events are actually charged; the other 100 stay unpriced
+    # (unknown model/public) and keep an empty charge amount.
+    assert digest["charge_rows"] == 350
     assert digest["digest"] == EXPECTED_DIGEST, detail
 
 

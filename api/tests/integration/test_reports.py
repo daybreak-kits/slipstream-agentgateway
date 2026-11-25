@@ -9,51 +9,56 @@ while its card claims "today".
 from __future__ import annotations
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ChargeEntryORM, CostEntryORM
+from l04_repo.orm import GatewayUsageEventORM
+from l04_repo.repository import ensure_settings_row
 
 DAY_MS = 86_400_000
+
+
+def _event(session, *, rid: str, at_ms: int, **money) -> None:
+    session.add(
+        GatewayUsageEventORM(
+            event_id="evt_" + rid,
+            started_at_ms=at_ms,
+            http_status=200,
+            public_model="flagship",
+            upstream_model="glm-5.3",
+            input_tokens=10,
+            output_tokens=5,
+            billed_at_ms=at_ms,
+            **money,
+        )
+    )
 
 
 def _charge(
     session, *, rid: str, amount: int, currency: str, at_ms: int, status: str = "ok"
 ) -> None:
-    session.add(
-        ChargeEntryORM(
-            id=rid,
-            gateway_event_id="evt_" + rid,
-            user_id="usr_1",
-            public_model_id="pmdl_1",
-            input_tokens=10,
-            output_tokens=5,
-            amount_micro=amount,
-            currency=currency,
-            price_version_id="cp_1",
-            status=status,
-            created_at_ms=at_ms,
-        )
+    _event(
+        session,
+        rid=rid,
+        at_ms=at_ms,
+        charge_status=status,
+        charge_amount_micro=amount,
+        charge_currency=currency,
     )
 
 
 def _cost(session, *, rid: str, amount: int, currency: str, at_ms: int) -> None:
-    session.add(
-        CostEntryORM(
-            id=rid,
-            gateway_event_id="evt_" + rid,
-            upstream_model_id="umdl_1",
-            input_tokens=10,
-            output_tokens=5,
-            amount_micro=amount,
-            currency=currency,
-            price_version_id="up_1",
-            status="ok",
-            created_at_ms=at_ms,
-        )
+    _event(
+        session,
+        rid=rid,
+        at_ms=at_ms,
+        cost_status="ok",
+        cost_amount_micro=amount,
+        cost_currency=currency,
     )
 
 
 def _seed_money(factory) -> None:
     now = now_ms()
     with factory() as session:
+        ensure_settings_row(session).report_currency = "CNY"
         _charge(session, rid="ce_today", amount=1_000_000, currency="CNY", at_ms=now - 1000)
         _cost(session, rid="co_today", amount=800_000, currency="CNY", at_ms=now - 1000)
         # failed request: zero amount, no currency (must not create a "" bucket)
@@ -97,6 +102,7 @@ def test_margin_foreign_currency_needs_fx_then_converts(client, engine_and_sessi
     _, factory = engine_and_sessionmaker
     now = now_ms()
     with factory() as session:
+        ensure_settings_row(session).report_currency = "CNY"
         _cost(session, rid="co_usd", amount=500_000, currency="USD", at_ms=now - 1000)
         session.commit()
     body = client.get("/admin/reports/margin").json()

@@ -160,7 +160,7 @@ class Settings(BaseSettings):
     client_key_length: int = 64
 
     # Billing (ADR-011): amounts are integer micro units; reports convert into
-    # report_currency via manual fx_snapshots. The data-plane bucket is token
+    # report_currency via the settings fx rates. The data-plane bucket is token
     # denominated, so rendering derives bucket tokens = balance_micro // micro_per_token.
     report_currency: str = "USD"
     bucket_micro_per_token: int = 1000

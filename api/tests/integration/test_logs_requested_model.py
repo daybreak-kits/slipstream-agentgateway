@@ -46,7 +46,7 @@ def _seed_legacy(factory, event_ids: list[str]) -> None:
                     http_status=200,
                     public_model="up-a",
                     upstream_model="up-a",
-                    provider="testv",
+                    upstream_name="testv",
                     input_tokens=10,
                     output_tokens=5,
                     total_tokens=15,
