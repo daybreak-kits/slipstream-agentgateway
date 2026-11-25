@@ -22,12 +22,14 @@ is None.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import re
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -179,7 +181,7 @@ class InstanceLock:
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
-        self._handle = None
+        self._handle: BinaryIO | None = None
 
     @property
     def locked(self) -> bool:
@@ -200,8 +202,8 @@ class InstanceLock:
                 handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:
-                import fcntl
-
+                # Windows 的类型存根没有 POSIX 的 flock/LOCK_*，运行期只有 Linux 走到这里。
+                fcntl = importlib.import_module("fcntl")
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             handle.close()
@@ -231,8 +233,7 @@ class InstanceLock:
                 handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
-                import fcntl
-
+                fcntl = importlib.import_module("fcntl")
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         except Exception:
             pass

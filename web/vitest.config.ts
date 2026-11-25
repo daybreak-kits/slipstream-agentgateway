@@ -12,7 +12,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    // src：纯 TS/node 单测；scripts：构建脚本（预压缩）的黑盒测试。
+    include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
     restoreMocks: true,
     testTimeout: 10_000,
   },
