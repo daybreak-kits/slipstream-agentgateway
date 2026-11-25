@@ -175,6 +175,9 @@ def fetch_events(
 def _row_to_event(row: sqlite3.Row) -> UsageEvent:
     keys = row.keys()
     raw = dict(row)
+    requested_model = _requested_model(raw)
+    request_model = _request_model(row)
+    response_model = _response_model(row)
     return UsageEvent(
         event_id=str(row["id"]),
         started_at_ms=_started_at_ms(row["started_at"]),
@@ -184,9 +187,16 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         if "time_to_first_token_ms" in keys
         else 0,
         http_status=int(row["http_status"] or 0),
-        requested_model=_requested_model(raw),
-        public_model=str(row["gen_ai_request_model"] or ""),
-        upstream_model=str(row["gen_ai_response_model"] or ""),
+        requested_model=requested_model,
+        # W10 ticket 40: the client's public model name, never the model sent
+        # upstream. Rows written before the W2 adapter change only record the
+        # request model; they degrade to that snapshot instead of inventing one.
+        public_model=requested_model or request_model,
+        # The pricing/attribution dimension: what AG asked the upstream for.
+        request_upstream_model=request_model or response_model,
+        # The upstream's own answer name (a fact). Upstream failures have none,
+        # so they keep the requested name here.
+        upstream_model=response_model or request_model,
         provider=str(row["gen_ai_provider_name"] or ""),
         api_key_id=str(row["agentgateway_user"] or "") or None,
         input_tokens=int(row["input_tokens"] or 0),
@@ -247,6 +257,16 @@ def _requested_model(raw: dict) -> str:
     """
     value = _attributes_of(raw).get(_REQUESTED_MODEL_ATTR)
     return value if isinstance(value, str) else ""
+
+
+def _request_model(row: sqlite3.Row) -> str:
+    """Model AG requested from the upstream ({provider} rewrites happen on the wire)."""
+    return str(row["gen_ai_request_model"] or "")
+
+
+def _response_model(row: sqlite3.Row) -> str:
+    """Model the upstream answered with; empty when the upstream never answered."""
+    return str(row["gen_ai_response_model"] or "")
 
 
 def _stream_verdict(raw: dict) -> bool | None:

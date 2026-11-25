@@ -99,6 +99,89 @@ def export(*spans: bytes) -> bytes:
     return bytes_field(1, resource_spans)
 
 
+def attempt_root_span(
+    *,
+    trace_id: str = TRACE_ID,
+    span_id: str = ROOT_SPAN_ID,
+    request_model: str = "mock-model",
+    response_model: str = "",
+    retry_attempt: int = 2,
+    status: int = 200,
+    start_ns: int = BASE_NS,
+    duration_ms: int = 20,
+) -> bytes:
+    """Server root span: model facts, retry ordinal, final status (E19 shape)."""
+    attributes = []
+    if request_model:
+        attributes.append(attr("gen_ai.request.model", string_value(request_model)))
+    if response_model:
+        attributes.append(attr("gen_ai.response.model", string_value(response_model)))
+    attributes.extend(
+        [
+            attr("http.response.status_code", int_value(status)),
+            attr("http.request.method", string_value("POST")),
+            attr("retry.attempt", int_value(retry_attempt)),
+            attr("duration", string_value(f"{duration_ms}ms")),
+            attr("gen_ai.usage.input_tokens", int_value(5)),
+            attr("gen_ai.request.stream", bool_value(True)),
+            attr("gen_ai.request.temperature", double_value(0.2)),
+            attr("client.address", string_value("127.0.0.1")),
+        ]
+    )
+    return span(
+        trace_id=trace_id,
+        span_id=span_id,
+        kind=2,
+        start_ns=start_ns,
+        end_ns=start_ns + duration_ms * _NANOS_PER_MS,
+        attributes=tuple(attributes),
+    )
+
+
+def upstream_call_span(
+    span_id: str,
+    *,
+    path: str,
+    status: int = 200,
+    error_type: str = "",
+    trace_id: str = TRACE_ID,
+    parent_span_id: str = ROOT_SPAN_ID,
+    outbound_kind: str | None = "Primary",
+    request_model: str = "",
+    start_ns: int | None = None,
+    duration_ms: int = 2,
+) -> bytes:
+    """Client span for one outbound call.
+
+    W10 ticket 40: the category marker lives on the CLIENT span (E19:
+    agentgateway.outbound.kind="Primary" + subtype="Llm"); the server root never
+    carries it. Guardrail callbacks are the same shape with another kind, and the
+    internal /response round-trip is a Primary span with the /response path.
+    """
+    if start_ns is None:
+        start_ns = BASE_NS + _NANOS_PER_MS
+    attributes = [
+        attr("http.path", string_value(path)),
+        attr("http.status", int_value(status)),
+    ]
+    if outbound_kind is not None:
+        attributes.append(attr("agentgateway.outbound.kind", string_value(outbound_kind)))
+        attributes.append(attr("agentgateway.outbound.subtype", string_value("Llm")))
+    if request_model:
+        attributes.append(attr("gen_ai.request.model", string_value(request_model)))
+    if error_type:
+        attributes.append(attr("error.type", string_value(error_type)))
+    return span(
+        trace_id=trace_id,
+        span_id=span_id,
+        parent_span_id=parent_span_id,
+        kind=3,
+        start_ns=start_ns,
+        end_ns=start_ns + duration_ms * _NANOS_PER_MS,
+        attributes=tuple(attributes),
+    )
+
+
 def e19_export(
     trace_id: str = TRACE_ID,
     *,
@@ -110,44 +193,22 @@ def e19_export(
     ),
 ) -> bytes:
     """The E19 tree: root status 200, retry.attempt = len(attempts)-1."""
-    root = span(
+    root = attempt_root_span(
         trace_id=trace_id,
         span_id=root_span_id,
-        kind=2,
-        start_ns=BASE_NS,
-        end_ns=BASE_NS + 20 * _NANOS_PER_MS,
-        attributes=(
-            attr("http.response.status_code", int_value(200)),
-            attr("http.request.method", string_value("POST")),
-            attr("retry.attempt", int_value(max(0, len(attempts) - 1))),
-            attr("duration", string_value("20ms")),
-            attr("gen_ai.request.model", string_value("mock-model")),
-            attr("gen_ai.usage.input_tokens", int_value(5)),
-            attr("gen_ai.request.stream", bool_value(True)),
-            attr("gen_ai.request.temperature", double_value(0.2)),
-            attr("client.address", string_value("127.0.0.1")),
-            attr("agentgateway.outbound.kind", string_value("Primary")),
-        ),
+        retry_attempt=max(0, len(attempts) - 1),
     )
     clients = []
     for index, (path, status, error_type) in enumerate(attempts):
-        start = BASE_NS + (1 + index * 4) * _NANOS_PER_MS
-        attrs = [
-            attr("http.path", string_value(path)),
-            attr("http.status", int_value(status)),
-            attr("agentgateway.outbound.subtype", string_value("Llm")),
-        ]
-        if error_type:
-            attrs.append(attr("error.type", string_value(error_type)))
         clients.append(
-            span(
+            upstream_call_span(
+                CLIENT_IDS[index],
+                path=path,
+                status=status,
+                error_type=error_type,
                 trace_id=trace_id,
-                span_id=CLIENT_IDS[index],
                 parent_span_id=root_span_id,
-                kind=3,
-                start_ns=start,
-                end_ns=start + 2 * _NANOS_PER_MS,
-                attributes=tuple(attrs),
+                start_ns=BASE_NS + (1 + index * 4) * _NANOS_PER_MS,
             )
         )
     return export(root, *clients)

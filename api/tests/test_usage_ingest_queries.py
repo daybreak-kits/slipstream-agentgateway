@@ -35,7 +35,10 @@ BATCH = 500
 MAX_INGEST_SELECTS = 5
 MAX_BILLING_SELECTS = 25
 MAX_RECOMPUTE_SELECTS = 25
-EXPECTED_DIGEST = "d737a824f3a40e4fce154e18aae62c423f26c231cf78ad49753a80b63783614f"
+# W10 ticket 40 re-pinned the digest: attribution now resolves by (request
+# upstream model, upstream access point) only, so the 50 "unknown provider" rows
+# are unpriced instead of borrowing the first same-named row's price.
+EXPECTED_DIGEST = "4a785b68606fdf34bbe3bbc1b5568d5f7b84b7acda79b514c00bb6ecfbd44255"
 
 
 class _SelectCounter:
@@ -71,7 +74,13 @@ def _event(
         event_id=event_id,
         started_at_ms=started_at_ms,
         http_status=http_status,
+        # W10 ticket 40 wire facts: the public name is the client name and the
+        # pricing dimension is the request upstream name (the answer name is a
+        # separate fact). Old rows without these columns degrade to the recorded
+        # names; the golden digest below pins the post-W2 attribution shape.
+        requested_model=public_model,
         public_model=public_model,
+        request_upstream_model=upstream_model,
         upstream_model=upstream_model,
         provider=seed["upstream_id"] if provider is None else provider,
         api_key_id=seed["key_id"],
@@ -243,9 +252,10 @@ def test_500_row_batch_resolves_in_a_constant_number_of_selects(
     assert first == {"cost_billed": BATCH, "charge_billed": 450, "recomputed": 0}
     assert second == {"cost_billed": 50, "charge_billed": 45, "recomputed": 50}
     assert digest["event_rows"] == BATCH
-    # 350 of the 500 events are actually charged; the other 100 stay unpriced
-    # (unknown model/public) and keep an empty charge amount.
-    assert digest["charge_rows"] == 350
+    # 300 of the 500 events are actually charged; the other 200 fail or stay
+    # unpriced (unknown model, NULL price row, unknown access point) and keep an
+    # empty charge amount.
+    assert digest["charge_rows"] == 300
     assert digest["digest"] == EXPECTED_DIGEST, detail
 
 

@@ -27,7 +27,6 @@ from l04_repo.orm import (
     LedgerEntryORM,
     PublicModelORM,
     UpstreamModelORM,
-    UpstreamORM,
     UsageEventPayloadORM,
     UserORM,
 )
@@ -67,17 +66,17 @@ class _BillingCache:
     """Reference rows for one billing pass; the event loop runs no SQL."""
 
     def __init__(self, session: Session, events: Sequence[GatewayUsageEventORM]) -> None:
-        self.upstreams: dict[str, UpstreamORM] = {
-            upstream.id: upstream for upstream in session.scalars(select(UpstreamORM)).all()
-        }
         self.models_by_id: dict[str, UpstreamModelORM] = {}
-        self.models_by_name: dict[str, list[UpstreamModelORM]] = {}
+        # W10 ticket 40: attribution is keyed by (upstream, request model name);
+        # the (upstream_id, name) pair is unique, so one event maps to one row.
+        self.models_by_access_point: dict[tuple[str, str], UpstreamModelORM] = {}
         for model in session.scalars(select(UpstreamModelORM)).all():
             self.models_by_id[model.id] = model
-            self.models_by_name.setdefault(model.name, []).append(model)
-        self.publics_by_name: dict[str, list[PublicModelORM]] = {}
-        for public in session.scalars(select(PublicModelORM)).all():
-            self.publics_by_name.setdefault(public.name, []).append(public)
+            self.models_by_access_point[(model.upstream_id, model.name)] = model
+        # Public model names are unique; a name snapshot without a row stays blank.
+        self.publics_by_name: dict[str, PublicModelORM] = {
+            public.name: public for public in session.scalars(select(PublicModelORM)).all()
+        }
         key_ids = sorted({row.api_key_id for row in events if row.api_key_id})
         self.keys: dict[str, ApiKeyORM] = {}
         for chunk in _batched_ids(key_ids):
@@ -92,8 +91,7 @@ class _BillingCache:
                 self.users[user.id] = user
 
     def public_model(self, name: str) -> PublicModelORM | None:
-        matches = self.publics_by_name.get(name)
-        return matches[0] if matches else None
+        return self.publics_by_name.get(name) if name else None
 
     def api_key(self, key_id: str | None) -> ApiKeyORM | None:
         return self.keys.get(key_id or "")
@@ -205,37 +203,28 @@ def _touch_api_keys_last_used(session: Session, stamps: dict[str, int]) -> None:
             key.last_used_at_ms = stamp
 
 
-def _resolve_cost_target(
-    cache: _BillingCache, row: GatewayUsageEventORM
-) -> tuple[str | None, str | None]:
-    """(our upstream model row id, upstream model name) for one event.
+def _resolve_cost_target(cache: _BillingCache, row: GatewayUsageEventORM) -> str | None:
+    """The upstream model row that prices one event, or None when unresolved.
 
-    An id attributed earlier wins. Otherwise the recorded upstream model name is
-    matched against our model rows; the event's upstream name (base id; the AG
-    provider is "{upstream_id}#{key_seq}") disambiguates same-name models.
+    W10 ticket 40: the row is located by request upstream model + upstream access
+    point (the AG provider "{upstream_id}#{key_seq}", base id stripped) and must be
+    unique. The response-reported model name is a fact only: it never prices or
+    attributes an event. An unresolved pair stays blank - there is deliberately no
+    first-same-named-row fallback.
+
+    Rows written before the request-name column carry only the recorded upstream
+    name; that is then the only available request fact and is used as-is.
     """
-    name = row.upstream_model
     if row.upstream_model_id:
         model = cache.models_by_id.get(row.upstream_model_id)
         if model is not None:
-            return model.id, name
-    if not name:
-        return None, None
-    provider_base = provider_base_id(row.upstream_name)
-    candidates = cache.models_by_name.get(name, [])
-    chosen = None
-    for candidate in candidates:
-        upstream = cache.upstreams.get(candidate.upstream_id)
-        if upstream is None or not upstream.enabled:
-            continue
-        if provider_base and provider_base == candidate.upstream_id:
-            chosen = candidate
-            break
-        if chosen is None:
-            chosen = candidate
-    if chosen is None:
-        return None, name
-    return chosen.id, name
+            return model.id
+    name = row.request_upstream_model or row.upstream_model
+    upstream_id = provider_base_id(row.upstream_name)
+    if not name or not upstream_id:
+        return None
+    model = cache.models_by_access_point.get((upstream_id, name))
+    return model.id if model is not None else None
 
 
 def _cache_numerator(row: GatewayUsageEventORM, model: UpstreamModelORM) -> int:
@@ -361,10 +350,12 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
         is_recompute = row.billed_at_ms is not None and row.event_id in recompute
         if is_recompute:
             recomputed += 1
-        public = cache.public_model(row.public_model)
+        # W10 ticket 40: the public model is the client's name (requested_model),
+        # never the model sent upstream and never a name-snapshot match alone.
+        public = cache.public_model(row.requested_model)
         if public is not None and not row.public_model_id:
             row.public_model_id = public.id
-        model_id, _model_name = _resolve_cost_target(cache, row)
+        model_id = _resolve_cost_target(cache, row)
         if model_id and not row.upstream_model_id:
             row.upstream_model_id = model_id
         model = cache.models_by_id.get(model_id) if model_id else None
