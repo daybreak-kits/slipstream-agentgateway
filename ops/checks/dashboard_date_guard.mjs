@@ -14,7 +14,8 @@
  *   3. midnight.boundary-366：「零点」产出恰好 366 天窗（上限边界）→ 后端放行 200。
  *   4. invalid-draft.no-request-and-red：草稿非法（结束≤开始）只标红字段 + 行内文案，
  *      聚合请求计数零增长；不插入推挤布局的提示块。
- *   5. preset-7d.regression：预设「近 7 天」回归——range=7d 请求照常发出且 200。
+ *   5. preset-7d.regression：预设「近 7 天」回归——选择状态切换生效（单选项勾选、触发
+ *      按钮文案变成新的日期区间），range=7d 请求照常发出且 200。
  *   6. logs.latency-422-visible：route 拦截 /admin/reports/latency 返回 422，日志页出现
  *      可见错误态（不再静默），通知中心同因落一条（票 07 语义），日志表格本身正常。
  *   7. network.aggregate：全程网络面板——凡带 from_ms/to_ms 的聚合请求跨度 ≤ 366 天，
@@ -133,8 +134,8 @@ async function waitForHealth(base, timeoutMs = 40_000) {
 }
 
 async function startIsolatedServer() {
-  if (PORT === 3700 || PORT === 3600) {
-    throw new GuardError("拒绝在 3700/3600 上运行探针（必须使用隔离端口，如 3778）");
+  if (PORT === 3700 || PORT === 3600 || PORT === 8000) {
+    throw new GuardError("拒绝在 3700/3600/8000 上运行探针（必须使用隔离端口，如 3778）");
   }
   const base = baseUrl();
   try {
@@ -404,17 +405,30 @@ async function main() {
       }
     });
 
-    await test("preset-7d.regression", "预设「近 7 天」回归：状态切换生效，range=7d 查询 200", async () => {
+    await test("preset-7d.regression", "预设「近 7 天」回归：选择状态切换生效，range=7d 查询 200", async () => {
+      // 触发按钮的文案早已改成显示日期区间（window.ts 的 timeWindowLabel），不再回显预设名；
+      // 因此「切换生效」分两步取证：按钮文案变成新的日期区间，且重开弹层后单选项处于勾选态。
+      const trigger = page.locator(TRIGGER);
+      const before = String((await trigger.getAttribute("aria-label")) || "");
       const popover = page.locator('[role="dialog"]');
-      await page.locator(TRIGGER).click();
+      await trigger.click();
       await popover.waitFor({ state: "visible", timeout: 5000 });
       await page.getByRole("radio", { name: "近 7 天", exact: true }).click();
+      const DATE_RANGE = /^时间区间：\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} 至 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/;
+      const switched = await waitFor(async () => {
+        const label = String((await trigger.getAttribute("aria-label")) || "");
+        return DATE_RANGE.test(label) && label !== before;
+      });
+      assert(switched, "预设 7d 未生效（触发按钮文案未切换为新的日期区间）");
+      // 选择预设后弹层自动关闭；重开不改窗口，只核对单选项勾选状态。
+      await trigger.click();
+      await popover.waitFor({ state: "visible", timeout: 5000 });
+      const radio7d = page.getByRole("radio", { name: "近 7 天", exact: true });
+      const checked = await waitFor(async () => (await radio7d.getAttribute("aria-checked")) === "true", 3000, 100);
+      assert(checked, "预设 7d 未生效（单选项未勾选）");
+      await page.keyboard.press("Escape").catch(() => {});
       // 切回 15s 内已缓存过的 range=7d 不会重发请求（QueryClient staleTime 15s）——
-      // 回归证据是状态切换生效 + 初载时的 range=7d 聚合请求返回 200。
-      const switched = await waitFor(async () =>
-        String(await page.locator(TRIGGER).getAttribute("aria-label")).includes("近 7 天"),
-      );
-      assert(switched, "预设 7d 未生效（触发按钮文案未切换）");
+      // 回归证据是状态切换生效 + range=7d 聚合请求（初载或本次）返回 200。
       await settle(page, { timeoutMs: 5000, quietMs: 200 });
       const presetRequest = reportRequests.find(
         (entry) => entry.path.endsWith("/timeseries") && entry.url.includes("range=7d") && entry.from_ms === null,

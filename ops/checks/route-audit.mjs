@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Slipstream 路由审计：以 ops/checks/routes.json（由 web/src/routes.ts 生成）为唯一输入，
 // 核对每个路由的页面文件存在、组件已导出、导航可见性、页头标题覆盖、FEATURE-PARITY 缺口。
-// 路由清单变更后先跑：cd web && npm run routes:json（清单过期会给出警告）
-// 用法：node ops/checks/route-audit.mjs   退出码：0 通过 / 2 有阻断缺失
+// 路由清单变更后先跑：cd web && npm run routes:json
+// 用法：node ops/checks/route-audit.mjs   退出码：0 通过 / 2 有阻断缺失（含清单与生成结果不一致）
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { ROUTES_FILE, loadRouteTable, matchRoute, variantsOf } from "./lib/routes.mjs";
@@ -47,9 +48,24 @@ for (const route of routes) {
   if (!route.title) blocking.push("路由 " + route.path + "：缺少 title（导航/页头/审计标签会退化）");
 }
 
-/* 2. 清单是否比 routes.ts 旧 */
-if (fs.existsSync(ROUTES_TS) && fs.statSync(ROUTES_TS).mtimeMs > fs.statSync(ROUTES_FILE).mtimeMs) {
-  warnings.push("routes.json 比 web/src/routes.ts 旧：先跑 cd web && npm run routes:json");
+/* 2. 清单必须与生成结果逐字一致（不按文件修改时间：新克隆的仓库 mtime 不可靠）。
+ *    调用的是同一套生成逻辑（web/scripts/routes-json.mjs），只比内容不写盘。 */
+if (fs.existsSync(ROUTES_TS)) {
+  const generated = spawnSync(
+    process.execPath,
+    [path.join(ROOT, "web", "scripts", "routes-json.mjs"), "--check"],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  if (generated.status !== 0) {
+    const detail = String(generated.stderr || generated.stdout || "")
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .join(" ");
+    blocking.push("routes.json 与 web/src/routes.ts 的生成结果不一致（逐字比对）" + (detail ? "：" + detail : ""));
+  }
+} else {
+  warnings.push("web/src/routes.ts 不存在，跳过清单过期比对");
 }
 
 /* 3. 导航项都要能落到路由（侧栏可点但 404 是阻断性体验问题） */

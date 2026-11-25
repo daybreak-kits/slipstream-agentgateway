@@ -463,9 +463,20 @@ function walk(dir) {
   }
 }
 
+/**
+ * 测试文件不是界面文案（ticket 30）：*.test.ts / *.test.tsx 与 __tests__ 目录里的
+ * 查询语法、用例名只是给开发者看的示例，混进 UI 用词门禁会把契约词条本身判成违规。
+ * 只跳过界面文案扫描；契约出参边界词表（scanBoundary）对这些文件保持原样。
+ */
+function isTestPath(file) {
+  const rel = path.relative(srcDir, file).replace(/\\/g, "/");
+  return /\.test\.tsx?$/.test(rel) || rel.split("/").includes("__tests__");
+}
+
 function scanFile(file) {
   scanBoundary(file);
   if (boundaryOnly) return; // 边界单跑：只做契约出参词表，不跑 UI 文案规则
+  if (isTestPath(file)) return; // 测试文件排除在界面文案扫描之外
   const source = fs.readFileSync(file, "utf8");
   scannedFiles += 1;
   skippedApiFields += (source.match(API_FIELD_COUNTER) ?? []).length;

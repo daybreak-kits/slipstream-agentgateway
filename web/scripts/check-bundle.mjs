@@ -11,17 +11,33 @@
  * 用法：
  *   npm run build && npm run check:bundle
  *   node scripts/check-bundle.mjs --json
+ *   node scripts/check-bundle.mjs <构建目录>        # 检查显式给的产物目录（ops/verify 用仓库外临时目录）
+ *   node scripts/check-bundle.mjs --dir <构建目录>  # 同上，显式写法
+ * 不给目录时仍读 web/dist，行为不变。目录参数可以是相对当前工作目录的路径。
  * 阈值可用环境变量覆盖：BUNDLE_MAX_FIRST_LOAD_KB / BUNDLE_MIN_CHUNKS。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const distDir = join(here, "..", "dist");
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
+/** 显式构建目录：位置参数，或 --dir <dir> / --dir=<dir>；缺省仍读 web/dist。 */
+const dirFlagIndex = args.findIndex((arg) => arg === "--dir" || arg.startsWith("--dir="));
+let explicitDir = null;
+if (dirFlagIndex >= 0) {
+  const flag = args[dirFlagIndex];
+  explicitDir = flag.startsWith("--dir=") ? flag.slice("--dir=".length) : args[dirFlagIndex + 1];
+  if (dirFlagIndex + 1 >= args.length && !flag.startsWith("--dir=")) {
+    console.error("[check-bundle] --dir 后面要跟构建目录");
+    process.exit(2);
+  }
+} else {
+  explicitDir = args.find((arg) => !arg.startsWith("--")) ?? null;
+}
+const distDir = explicitDir ? resolve(explicitDir) : join(here, "..", "dist");
 const maxFirstLoadKb = Number(process.env.BUNDLE_MAX_FIRST_LOAD_KB ?? 220);
 const minChunks = Number(process.env.BUNDLE_MIN_CHUNKS ?? 20);
 const maxChunkKb = Number(process.env.BUNDLE_MAX_CHUNK_KB ?? 400);
@@ -30,7 +46,7 @@ const kb = (bytes) => Math.round((bytes / 1024) * 10) / 10;
 const gz = (file) => kb(gzipSync(readFileSync(file), { level: 9 }).length);
 
 if (!existsSync(join(distDir, "index.html"))) {
-  console.error("[check-bundle] dist/index.html 不存在，先跑 npm run build");
+  console.error(`[check-bundle] ${join(distDir, "index.html")} 不存在，先跑 npm run build（或给对构建目录）`);
   process.exit(2);
 }
 
@@ -78,6 +94,7 @@ for (const chunk of chunks) {
 
 const report = {
   package: "slipstream-web",
+  buildDir: distDir,
   entry: entryName,
   firstLoad: { chunks: firstLoad.map((url) => url.split("/").pop()), gzipKb: Math.round(firstLoadKb * 10) / 10 },
   chunks,

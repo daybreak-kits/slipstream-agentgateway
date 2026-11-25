@@ -8,8 +8,9 @@
  * route-audit / interaction_audit 都读它，不再从 JSX 正则抠路由或手抄路径。
  *
  * 用法：cd web && npm run routes:json
+ *      cd web && node scripts/routes-json.mjs --check   # 只比对、不写盘（route-audit 用）
  */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,6 +20,8 @@ import ts from "typescript";
 const here = dirname(fileURLToPath(import.meta.url));
 const source = join(here, "..", "src", "routes.ts");
 const target = resolve(here, "..", "..", "ops", "checks", "routes.json");
+
+const CHECK = process.argv.includes("--check");
 
 const code = ts.transpileModule(readFileSync(source, "utf8"), {
   fileName: "routes.ts",
@@ -46,5 +49,22 @@ const payload = {
   sections: mod.NAV_SECTION_ORDER || [],
   routes: mod.ROUTES,
 };
-writeFileSync(target, JSON.stringify(payload, null, 2) + "\n", "utf8");
+const text = JSON.stringify(payload, null, 2) + "\n";
+
+// 逐字比对：内容与生成结果不一致即过期。不按文件修改时间判断——新克隆的仓库里
+// mtime 取决于检出时间，与内容新旧无关（ticket 30）。
+if (CHECK) {
+  const committed = existsSync(target) ? readFileSync(target, "utf8") : "";
+  if (committed !== text) {
+    console.error(
+      "[routes:json] " + target + " 与 web/src/routes.ts 的生成结果不一致（逐字比对）。\n" +
+        "请运行 cd web && npm run routes:json 并提交结果。",
+    );
+    process.exit(1);
+  }
+  console.log("[routes:json] 清单已是最新（逐字比对）：" + target);
+  process.exit(0);
+}
+
+writeFileSync(target, text, "utf8");
 console.log("[routes:json] " + payload.routes.length + " 条路由 -> " + target);

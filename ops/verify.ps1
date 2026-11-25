@@ -1,0 +1,344 @@
+﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+# 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
+# Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
+# 用法与 ops/verify.sh 一致：
+#   powershell -File ops/verify.ps1            # 默认：本机能跑的静态检查、测试、契约、构建与仓库审计
+#   powershell -File ops/verify.ps1 --fast     # 提交前用：只跑快的几项（目标 1 分钟以内）
+#   powershell -File ops/verify.ps1 --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制）
+#
+# 行为：逐道门禁执行，任何一道失败立即停止，指出是哪一道并打印它日志的末尾；结尾打印
+# 「门禁 / 耗时 / 结果」表格。类 Unix 用 ops/verify.sh，两者行为一致。
+# 构建输出到仓库外的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
+#
+# 环境：
+#   SLIPSTREAM_TEST_DATABASE_URL   --full 时若已设置，默认那遍 pytest 之后再用它跑一遍 PostgreSQL
+#   AG_BINARY                      --full 时若已设置（或找到 ops/experiments/ag-lab/bin-e14/agentgateway.exe），
+#                                  追加依赖基座网关二进制的测试
+
+$ErrorActionPreference = "Continue"
+
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$ApiDir = Join-Path $Root "api"
+$WebDir = Join-Path $Root "web"
+$PinnedAg = Join-Path $Root "ops/experiments/ag-lab/bin-e14/agentgateway.exe"
+
+function Show-Usage {
+  Write-Host @"
+用法：ops/verify.ps1 [--fast | --full]
+
+  （无参数）  默认：后端规范/格式/类型零新增/分层检查/SQLite 全部测试、生成物检查、
+              前端类型/规范/单测/三项契约检查/构建与包体检查、路由审计、术语门禁严格模式
+  --fast      只跑快的几项，给提交前钩子用（目标 1 分钟以内）：
+              ruff check、ruff format --check、npm typecheck、npm lint、npm test、
+              路由审计、术语门禁严格模式
+  --full      默认之后追加有条件才跑的：设置了 SLIPSTREAM_TEST_DATABASE_URL 就跑
+              PostgreSQL 后端一遍；设置了 AG_BINARY（或找得到钉住的二进制）就跑
+              依赖基座网关二进制的测试。条件不满足时在表里记 SKIP 并写明原因。
+
+每道门禁的名字、大约耗时、管什么、红了怎么修，见 ops/README.md 的「门禁清单」。
+"@
+}
+
+$Mode = "default"
+$sawFast = $false
+$sawFull = $false
+foreach ($arg in $args) {
+  switch -CaseSensitive ($arg) {
+    "--fast" { $sawFast = $true }
+    "--full" { $sawFull = $true }
+    { $_ -in @("-h", "--help") } { Show-Usage; exit 0 }
+    default {
+      Write-Host ("未知参数：{0}（可用：--fast、--full、--help）" -f $arg) -ForegroundColor Red
+      exit 2
+    }
+  }
+}
+if ($sawFast -and $sawFull) {
+  Write-Host "--fast 与 --full 只能二选一" -ForegroundColor Red
+  exit 2
+}
+if ($sawFast) { $Mode = "fast" }
+if ($sawFull) { $Mode = "full" }
+
+# ---- 解释器探测：Windows 布局 -> 类 Unix 布局 -> python3 --------------------
+$Python = $null
+foreach ($candidate in @((Join-Path $ApiDir ".venv/Scripts/python.exe"), (Join-Path $ApiDir ".venv/bin/python"))) {
+  if (Test-Path -LiteralPath $candidate) { $Python = $candidate; break }
+}
+if (-not $Python) {
+  if (Get-Command python3 -ErrorAction SilentlyContinue) {
+    $Python = "python3"
+  } else {
+    Write-Host "找不到 Python 解释器：api/.venv/Scripts/python.exe、api/.venv/bin/python、python3 都没有" -ForegroundColor Red
+    exit 2
+  }
+}
+
+# 从仓库根目录跑的 Python 脚本要能 import api/src。
+$srcPath = Join-Path $ApiDir "src"
+if ($env:PYTHONPATH) {
+  $env:PYTHONPATH = $srcPath + ";" + $env:PYTHONPATH
+} else {
+  $env:PYTHONPATH = $srcPath
+}
+
+# npm/npx 在 Windows 上是 .cmd 外壳；拿不到 .cmd 时退回裸名字。
+$Npm = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
+$Npx = if (Get-Command npx.cmd -ErrorAction SilentlyContinue) { "npx.cmd" } else { "npx" }
+
+# ---- 仓库外的临时目录（构建产物 + 每道门禁的日志） --------------------------
+$WorkDir = Join-Path ([System.IO.Path]::GetTempPath()) ("slipstream-verify-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$BuildDir = Join-Path $WorkDir "build"
+$LogDir = Join-Path $WorkDir "logs"
+New-Item -ItemType Directory -Force -Path $BuildDir, $LogDir | Out-Null
+
+# ---- 门禁定义 ---------------------------------------------------------------
+$script:GateMap = @{}
+function Add-Gate {
+  param(
+    [string]$Name,
+    [string]$Dir,
+    [string]$Exe,
+    [string[]]$GateArgs,
+    [string[]]$EnvRemove = @(),
+    [hashtable]$EnvSet = @{}
+  )
+  $script:GateMap[$Name] = @{
+    Name = $Name
+    Dir = $Dir
+    Exe = $Exe
+    Args = $GateArgs
+    EnvRemove = $EnvRemove
+    EnvSet = $EnvSet
+  }
+}
+
+Add-Gate "backend-ruff-check" "api" $Python @("-m", "ruff", "check", "src", "tests", "scripts")
+Add-Gate "backend-ruff-format" "api" $Python @("-m", "ruff", "format", "--check", "src", "tests", "scripts")
+Add-Gate "backend-mypy-ratchet" "" $Python @("ops/checks/mypy_ratchet.py")
+Add-Gate "backend-import-lint" "" $Python @("ops/checks/import_lint.py")
+# 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
+Add-Gate "backend-pytest" "api" $Python @("-m", "pytest") @("SLIPSTREAM_TEST_DATABASE_URL")
+Add-Gate "backend-pytest-postgres" "api" $Python @("-m", "pytest")
+# 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
+Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
+Add-Gate "frontend-typecheck" "web" $Npm @("run", "typecheck")
+Add-Gate "frontend-lint" "web" $Npm @("run", "lint")
+Add-Gate "frontend-test" "web" $Npm @("test")
+Add-Gate "frontend-contract-ui-foundation" "web" "node" @("scripts/check-ui-foundation.mjs")
+Add-Gate "frontend-contract-semantic-dirty" "web" "node" @("scripts/check-semantic-dirty.mjs")
+Add-Gate "frontend-contract-flow-mock" "web" "node" @("scripts/check-flow-mock.mjs")
+# 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
+Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "--emptyOutDir")
+Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
+Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
+Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
+
+# ---- 计划 -------------------------------------------------------------------
+$Plan = @(
+  "backend-ruff-check",
+  "backend-ruff-format",
+  "backend-mypy-ratchet",
+  "backend-import-lint",
+  "backend-pytest",
+  "generated-contract",
+  "frontend-typecheck",
+  "frontend-lint",
+  "frontend-test",
+  "frontend-contract-ui-foundation",
+  "frontend-contract-semantic-dirty",
+  "frontend-contract-flow-mock",
+  "frontend-build",
+  "frontend-bundle-check",
+  "repo-route-audit",
+  "repo-terminology"
+)
+$FastPlan = @(
+  "backend-ruff-check",
+  "backend-ruff-format",
+  "frontend-typecheck",
+  "frontend-lint",
+  "frontend-test",
+  "repo-route-audit",
+  "repo-terminology"
+)
+
+if ($Mode -eq "fast") {
+  $script:RunPlan = [System.Collections.Generic.List[string]]::new()
+  $FastPlan | ForEach-Object { $script:RunPlan.Add($_) }
+} else {
+  $script:RunPlan = [System.Collections.Generic.List[string]]::new()
+  $Plan | ForEach-Object { $script:RunPlan.Add($_) }
+}
+
+# --full 的两个条件在启动时判定，跳过也进表格并写明原因。
+$script:SkipRows = [System.Collections.Generic.List[hashtable]]::new()
+$AgBinaryPath = ""
+if ($Mode -eq "full") {
+  if ($env:SLIPSTREAM_TEST_DATABASE_URL) {
+    $script:RunPlan.Add("backend-pytest-postgres")
+  } else {
+    $script:SkipRows.Add(@{ Name = "backend-pytest-postgres"; Reason = "SLIPSTREAM_TEST_DATABASE_URL 未设置" })
+  }
+  if ($env:AG_BINARY) {
+    $AgBinaryPath = $env:AG_BINARY
+  } elseif (Test-Path -LiteralPath $PinnedAg) {
+    $AgBinaryPath = $PinnedAg
+  }
+  if ($AgBinaryPath) {
+    $script:GateMap["backend-binary-tests"] = @{
+      Name = "backend-binary-tests"
+      Dir = "api"
+      Exe = $Python
+      Args = @(
+        "-m", "pytest",
+        "tests/integration/test_ag_validate.py",
+        "tests/integration/test_apply_binary_gate_real.py",
+        "tests/unit/test_ag_binary_validate.py"
+      )
+      EnvRemove = @()
+      EnvSet = @{ AG_BINARY = $AgBinaryPath }
+    }
+    $script:RunPlan.Add("backend-binary-tests")
+  } else {
+    $script:SkipRows.Add(@{ Name = "backend-binary-tests"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
+  }
+}
+
+# ---- 结果表 -----------------------------------------------------------------
+$script:Results = @{}
+$script:Failure = $null
+
+function Format-Secs {
+  param([double]$Seconds)
+  if ($Seconds -lt 1) { return "<1s" }
+  return ([string][math]::Round($Seconds) + "s")
+}
+
+function Show-Table {
+  Write-Host ""
+  Write-Host "门禁结果"
+  Write-Host ("{0,-34} {1,9}  {2}" -f "GATE", "耗时", "结果")
+  Write-Host ("-" * 66)
+  foreach ($name in $script:RunPlan) {
+    $row = $script:Results[$name]
+    if ($null -eq $row) {
+      Write-Host ("{0,-34} {1,9}  {2}" -f $name, "-", "未运行（前面已失败）")
+    } else {
+      Write-Host ("{0,-34} {1,9}  {2}" -f $name, (Format-Secs $row.Seconds), $row.State)
+    }
+  }
+  foreach ($skip in $script:SkipRows) {
+    Write-Host ("{0,-34} {1,9}  {2}" -f $skip.Name, "-", ("SKIP（" + $skip.Reason + "）"))
+  }
+}
+
+function Remove-WorkDir {
+  if (Test-Path -LiteralPath $WorkDir) {
+    Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Invoke-Gate {
+  param([hashtable]$Gate)
+  $name = $Gate.Name
+  $log = Join-Path $LogDir ($name + ".log")
+  $dir = if ($Gate.Dir) { Join-Path $Root $Gate.Dir } else { $Root }
+  $command = (@($Gate.Exe) + $Gate.Args) -join " "
+  Write-Host ("==> {0,-34}" -f $name) -NoNewline
+
+  $savedRemove = @{}
+  foreach ($key in $Gate.EnvRemove) {
+    $savedRemove[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
+    Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+  }
+  $savedSet = @{}
+  foreach ($key in $Gate.EnvSet.Keys) {
+    $savedSet[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
+    Set-Item -Path ("Env:" + $key) -Value $Gate.EnvSet[$key]
+  }
+
+  $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+  $code = 1
+  Push-Location -LiteralPath $dir
+  try {
+    $global:LASTEXITCODE = $null
+    & $Gate.Exe @($Gate.Args) *> $log
+    if ($null -eq $LASTEXITCODE) { $code = 1 } else { $code = [int]$LASTEXITCODE }
+  } catch {
+    $_ | Out-String | Out-File -FilePath $log -Append -Encoding utf8
+    $code = 1
+  } finally {
+    Pop-Location
+    $stopwatch.Stop()
+    foreach ($key in $savedRemove.Keys) {
+      if ($null -eq $savedRemove[$key]) {
+        Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+      } else {
+        Set-Item -Path ("Env:" + $key) -Value $savedRemove[$key]
+      }
+    }
+    foreach ($key in $savedSet.Keys) {
+      if ($null -eq $savedSet[$key]) {
+        Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+      } else {
+        Set-Item -Path ("Env:" + $key) -Value $savedSet[$key]
+      }
+    }
+  }
+
+  $seconds = $stopwatch.Elapsed.TotalSeconds
+  if ($code -eq 0) {
+    $script:Results[$name] = @{ State = "PASS"; Seconds = $seconds }
+    Write-Host ("PASS  " + (Format-Secs $seconds))
+    return
+  }
+
+  $script:Results[$name] = @{ State = ("FAIL（退出码 " + $code + "）"); Seconds = $seconds }
+  Write-Host ("FAIL  " + (Format-Secs $seconds))
+  $script:Failure = $name
+  Show-Table
+  Write-Host ""
+  Write-Host ("门禁失败：" + $name + "（退出码 " + $code + "）")
+  Write-Host ("目录：" + $dir)
+  Write-Host ("命令：" + $command)
+  Write-Host ("日志：" + $log)
+  Write-Host "日志末尾："
+  if (Test-Path -LiteralPath $log) {
+    Get-Content -LiteralPath $log -Tail 25 | ForEach-Object { Write-Host $_ }
+  }
+  Write-Host ""
+  Write-Host "失败日志目录：$LogDir（成功跑完会删掉）"
+  Write-Host "修好之后再跑一次 ops/verify.ps1。"
+  exit 1
+}
+
+Write-Host "Slipstream 门禁检查"
+switch ($Mode) {
+  "fast" { Write-Host "模式：--fast（提交前快速档）" }
+  "full" { Write-Host "模式：--full（默认 + 有条件才跑项）" }
+  default { Write-Host "模式：默认" }
+}
+Write-Host ("仓库：" + $Root)
+Write-Host ("解释器：" + $Python)
+if ($Mode -ne "fast") {
+  Write-Host ("构建目录：" + $BuildDir + "（仓库外，成功后删除）")
+}
+foreach ($skip in $script:SkipRows) {
+  Write-Host ("跳过：" + $skip.Name + "（" + $skip.Reason + "）")
+}
+Write-Host ""
+
+foreach ($name in $script:RunPlan) {
+  Invoke-Gate $script:GateMap[$name]
+}
+
+Show-Table
+Write-Host ""
+$skipNote = ""
+if ($script:SkipRows.Count -gt 0) {
+  $skipNote = "；跳过 " + $script:SkipRows.Count + " 项，条件不满足"
+}
+Write-Host ("全部通过（" + $script:RunPlan.Count + " 项，模式：" + $Mode + $skipNote + "）。")
+Remove-WorkDir
+exit 0

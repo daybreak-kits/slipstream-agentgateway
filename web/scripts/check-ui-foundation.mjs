@@ -333,15 +333,18 @@ check("MetricCard：dense 档位更紧，trend 显示方向箭头与百分比", 
   expect(/text-danger-text/.test(down), "下降 trend 必须用 danger 色");
 });
 
-check("MetricCard：加载骨架、失败重试与 StatCard 向后兼容导出", async () => {
-  const { MetricCard, StatCard } = await load("/src/components/stat-card.tsx");
+check("MetricCard：加载骨架、失败重试与说明文案", async () => {
+  // W0 票 8840216 删掉了零引用的 StatCard 旧壳，这条不再要求向后兼容导出，只钉 MetricCard 的三态。
+  const { MetricCard } = await load("/src/components/stat-card.tsx");
   const { Activity } = await import("lucide-react");
   const failed = render(createElement(MetricCard, { label: "成本", value: undefined, icon: Activity, error: "boom", onRetry: () => {} }));
   expect(failed.includes("加载失败") && failed.includes("重试"), "失败态必须有「加载失败 + 重试」");
-  const legacy = render(createElement(StatCard, { label: "用户数", value: "12", hint: "API 消费者" }));
-  expect(legacy.includes("用户数") && legacy.includes("12") && legacy.includes("API 消费者"), "StatCard 旧调用（label/value/hint）必须仍可用");
-  const legacyTone = render(createElement(StatCard, { label: "余额合计", value: "¥1.0000", tone: "primary" }));
-  expect(legacyTone.includes("¥1.0000"), "StatCard 旧 tone=primary 调用必须仍可用");
+  const failedNoRetry = render(createElement(MetricCard, { label: "成本", value: undefined, error: "boom" }));
+  expect(failedNoRetry.includes("加载失败") && !failedNoRetry.includes("重试"), "没有 onRetry 时只报加载失败，不留死按钮");
+  const skeleton = render(createElement(MetricCard, { label: "成本", value: undefined }));
+  expect(skeleton.includes("animate-pulse") && !skeleton.includes("加载失败"), "无值且无错误时渲染骨架，不落失败态");
+  const hinted = render(createElement(MetricCard, { label: "用户数", value: "12", hint: "API 消费者" }));
+  expect(hinted.includes("用户数") && hinted.includes("12") && hinted.includes("API 消费者"), "label/value/hint 三件必须都渲染");
 });
 
 check("metric-icons：统一 icon/tone 映射覆盖指标条全部指标", () => {
@@ -2075,7 +2078,8 @@ check("模型对话框：底部档位随模型能力收敛（Radix Dialog 走 Po
     "对话框档位行必须按模型声明收敛且仅 chat 模型显示",
   );
   expect(!src.includes('"不指定"') && !src.includes("thinking 开关"), "旧的不指定/厂商开关档位必须移除");
-  expect(src.includes("默认档不发送 reasoning_effort"), "default 档位语义要有提示文案");
+  // W0 票 b499441 的全仓格式化把这句话折成了两行；按空白归一化比对，别把换行当成文案缺失。
+  expect(src.replace(/\s+/g, " ").includes("默认档不发送 reasoning_effort"), "default 档位语义要有提示文案（空白归一化后比对）");
   const page = read("src/pages/playground.tsx");
   includesAll(
     page,

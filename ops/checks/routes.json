@@ -78,7 +78,8 @@
       "layout": "app",
       "page": "upstream_detail",
       "component": "UpstreamDetailPage",
-      "title": "上游详情"
+      "title": "上游详情",
+      "permission": "upstreams:read"
     },
     {
       "path": "/models",
@@ -195,7 +196,7 @@
       "layout": "app",
       "page": "audits",
       "component": "AuditLogsPage",
-      "title": "审计",
+      "title": "审计日志",
       "nav": {
         "section": "系统",
         "icon": "ScrollText",
