@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # Single-port deployment: admin UI static assets; empty = auto-detect <repo>/web/dist.
     web_dist_dir: str = ""
 
+    # W10 ticket 34: /docs, /redoc and /openapi.json are an operator opt-in. The
+    # schema endpoint enumerates every internal route, so the production default
+    # is off; set SLIPSTREAM_DOCS_ENABLED=1 to expose the interactive docs again.
+    docs_enabled: bool = False
+
     # At-rest encryption master secret; MUST be overridden in real deployments.
     secret_key: str = DEV_SECRET_KEY
 

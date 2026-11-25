@@ -151,7 +151,18 @@ def create_app(
     init_tables: bool = True,
 ) -> FastAPI:
     """Build the app; tests inject their own sessionmaker (tables already created)."""
-    app = FastAPI(title="slipstream-control-plane", version="0.1.0")
+    settings = get_settings()
+    # W10 ticket 34: docs are off unless the operator opted in; the schema route
+    # is part of the same switch so /openapi.json cannot enumerate internals while
+    # the UI stays hidden.
+    docs_enabled = settings.docs_enabled
+    app = FastAPI(
+        title="slipstream-control-plane",
+        version="0.1.0",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+    )
     # Middleware added last is outermost: money visibility runs after the auth
     # gate (principal in scope state) but inside CORS; auth responses still carry
     # CORS headers because CORS is outermost.
@@ -165,7 +176,6 @@ def create_app(
         allow_credentials=True,  # session cookie must ride along from the Vite origin
         expose_headers=["x-request-id"],
     )
-    settings = get_settings()
     if session_factory is None:
         engine = make_engine(settings.database_url)
         if init_tables:

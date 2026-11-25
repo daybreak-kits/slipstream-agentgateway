@@ -121,7 +121,9 @@ def _schema_ref(spec: dict, path: str) -> str:
 
 
 def test_report_routes_declare_response_models(client):
-    spec = client.get("/openapi.json").json()
+    # W10 ticket 34: docs/schema HTTP routes are opt-in; the contract still reads
+    # the same generated schema directly from the app object.
+    spec = client.app.openapi()
     for path, model, fields in REPORT_CONTRACTS:
         assert _schema_ref(spec, path) == f"#/components/schemas/{model}", path
         properties = spec["components"]["schemas"][model]["properties"]
@@ -133,7 +135,9 @@ def test_report_routes_declare_response_models(client):
 
 def test_report_money_fields_are_optional_in_contract(client):
     """Money defaults to 0 -> optional in TS, and the middleware never emits null."""
-    spec = client.get("/openapi.json").json()
+    # W10 ticket 34: docs/schema HTTP routes are opt-in; the contract still reads
+    # the same generated schema directly from the app object.
+    spec = client.app.openapi()
     schemas = spec["components"]["schemas"]
     cases = {
         "ReportsOverviewOut": ("charge_micro", "cost_micro", "margin_micro"),
@@ -152,7 +156,9 @@ def test_report_money_fields_are_optional_in_contract(client):
 
 
 def test_report_range_literals_cover_custom_and_all(client):
-    spec = client.get("/openapi.json").json()
+    # W10 ticket 34: docs/schema HTTP routes are opt-in; the contract still reads
+    # the same generated schema directly from the app object.
+    spec = client.app.openapi()
     schemas = spec["components"]["schemas"]
 
     def _enum(model: str, field: str) -> list[str]:

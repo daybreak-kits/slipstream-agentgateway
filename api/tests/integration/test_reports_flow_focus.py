@@ -399,7 +399,8 @@ def test_flow_key_order_is_pinned(flow_client, flow_factory, fixed_now):
 
 def test_flow_response_schema_and_params_are_in_openapi_contract(client, fixed_now):
     """票 17：flow 的响应形状与新参数必须进入 OpenAPI，供 gen_ts 生成 TS 契约。"""
-    spec = client.get("/openapi.json").json()
+    # W10 ticket 34: docs routes are opt-in; read the generated schema directly.
+    spec = client.app.openapi()
     operation = spec["paths"]["/admin/reports/flow"]["get"]
     params = {item["name"] for item in operation.get("parameters", [])}
     assert {"collapse", "focus", "q", "top_n"} <= params
