@@ -31,6 +31,13 @@ def amount_class_for_scope(scope: Scope) -> field_filter.CostClass | None:
     return value if value in ("cost", "spend") else None
 
 
+def attempt_upstream_for_scope(scope: Scope) -> bool:
+    """True on the attempt-chain route, whose bare "model" field is upstream."""
+    route = scope.get("route")
+    extra = getattr(route, "openapi_extra", None) or {}
+    return bool(extra.get("x-attempt-upstream"))
+
+
 class MoneyVisibilityMiddleware:
     """Filter finished JSON responses by the caller's money permissions once."""
 
@@ -86,6 +93,7 @@ class MoneyVisibilityMiddleware:
                 payload,
                 principal.permissions,
                 amount_micro=amount_class_for_scope(scope),
+                attempt_upstream=attempt_upstream_for_scope(scope),
             )
             if cleaned == payload:
                 new_body = body
