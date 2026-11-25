@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.cors import cors_origins
+from l01_core.crypto import AesGcmBox, SecretBox
 from l01_core.errors import AppError, ErrorCode
-from l01_core.settings import get_settings
+from l01_core.settings import DEV_ADMIN_PASSWORD, DEV_SECRET_KEY, get_settings
 from l04_repo.base import init_db, make_engine, make_sessionmaker
+from l04_repo.orm import ApiKeyORM, UpstreamKeyORM
 from l05_service import auth, auto_public, availability, roles, user_tree
 from l05_service.playground_identity import ensure_playground_identity, ensure_test_identity
 from l06_api.auth_middleware import AdminSessionMiddleware
@@ -60,6 +64,70 @@ ALL_ROUTERS = (
 )
 
 
+logger = logging.getLogger("slipstream.startup")
+
+_DEFAULT_SECRET_KEY_WARNING = (
+    "安全告警：主密钥仍是开发默认值 dev-only-change-me。库里的上游密钥与连接密钥"
+    "实际上没有加密，任何拿到数据库文件的人都能读出明文。请设置环境变量 "
+    "SLIPSTREAM_SECRET_KEY 为足够长的随机字符串并重启；更换主密钥前先备份数据，"
+    "否则已加密的密钥将无法解密。"
+)
+
+_DEFAULT_ADMIN_PASSWORD_WARNING = (
+    "安全告警：初始管理员口令仍是默认值 admin。任何能访问本服务的人都能直接登录后台。"
+    "请设置环境变量 SLIPSTREAM_ADMIN_PASSWORD 为强口令并重启；账号已初始化过的，"
+    "请在「账号」页面立即修改口令。"
+)
+
+
+def _warn_on_default_credentials(settings) -> None:
+    """W10 ticket 33: warn (but still start) while a development default is live."""
+    if settings.secret_key == DEV_SECRET_KEY:
+        logger.warning(_DEFAULT_SECRET_KEY_WARNING)
+    if settings.admin_password == DEV_ADMIN_PASSWORD:
+        logger.warning(_DEFAULT_ADMIN_PASSWORD_WARNING)
+
+
+def _first_ciphertext(session, orm_class) -> str:
+    """One non-empty key_enc value from a credential table, or "" when empty."""
+    column = orm_class.key_enc
+    return session.scalars(select(column).where(column != "").limit(1)).first() or ""
+
+
+def _check_master_key(settings, session_factory) -> None:
+    """Refuse startup when existing ciphertext cannot be decrypted (W10 ticket 33).
+
+    A wrong SLIPSTREAM_SECRET_KEY used to surface only later, as an unexplained
+    "upstream key decryption failed" while using the console. Probing one
+    upstream key and one client key at startup pins the cause to the master key.
+    No ciphertext at all means a fresh database: nothing to compare, so skip.
+    """
+    upstream_key = SecretBox(settings.secret_key)
+    client_key = AesGcmBox(settings.secret_key)
+    # W2 note: upstream keys move into the upstream row in the schema rework;
+    # this probe must follow the new ciphertext column at that point.
+    with session_factory() as session:
+        probes = (
+            ("上游密钥", upstream_key, _first_ciphertext(session, UpstreamKeyORM)),
+            ("连接密钥", client_key, _first_ciphertext(session, ApiKeyORM)),
+        )
+    broken: list[str] = []
+    for label, box, token in probes:
+        if not token:
+            continue
+        try:
+            box.decrypt(token)
+        except AppError:
+            broken.append(label)
+    if broken:
+        raise RuntimeError(
+            "主密钥与库里的数据对不上：用当前的 SLIPSTREAM_SECRET_KEY 无法解密已有的"
+            + "、".join(broken)
+            + "密文。请把 SLIPSTREAM_SECRET_KEY 改回原来的值后重启；"
+            "确实要更换主密钥，请先备份数据并重新录入这些密钥。"
+        )
+
+
 def create_app(
     session_factory: sessionmaker | None = None,
     *,
@@ -80,13 +148,17 @@ def create_app(
         allow_credentials=True,  # session cookie must ride along from the Vite origin
         expose_headers=["x-request-id"],
     )
+    settings = get_settings()
     if session_factory is None:
-        settings = get_settings()
         engine = make_engine(settings.database_url)
         if init_tables:
             init_db(engine)
         session_factory = make_sessionmaker(engine)
     app.state.session_factory = session_factory
+    # W10 ticket 33: both startup checks are centralized here, before any seeding
+    # or router work. Warnings never block startup; a master-key mismatch does.
+    _warn_on_default_credentials(settings)
+    _check_master_key(settings, session_factory)
     # Built-in roles are data: seed missing rows once per app start (idempotent).
     with session_factory() as seed_session:
         roles.ensure_builtin_roles(seed_session)

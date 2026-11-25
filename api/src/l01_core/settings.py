@@ -31,6 +31,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 #: Fallback retention window when the operator setting is absent/invalid.
 DEFAULT_LOG_RETENTION_DAYS = 30
 
+#: Development-only credential defaults. The application factory prints a
+#: prominent warning (and still starts) while either is in effect (W10 ticket 33).
+DEV_SECRET_KEY = "dev-only-change-me"
+DEV_ADMIN_PASSWORD = "admin"
+
 #: Repository root, derived from this file (api/src/l01_core/settings.py).
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -98,7 +103,7 @@ class Settings(BaseSettings):
     web_dist_dir: str = ""
 
     # At-rest encryption master secret; MUST be overridden in real deployments.
-    secret_key: str = "dev-only-change-me"
+    secret_key: str = DEV_SECRET_KEY
 
     # Console auth: DB-backed session + httpOnly cookie. Session
     # lifetime is absolute (no sliding renewal); secure must be on behind TLS.
@@ -113,7 +118,7 @@ class Settings(BaseSettings):
     # The defaults keep the local demo working (previously hardcoded in seed);
     # real deployments MUST override SLIPSTREAM_ADMIN_PASSWORD.
     admin_username: str = "admin"
-    admin_password: str = "admin"
+    admin_password: str = DEV_ADMIN_PASSWORD
 
     # Client keys: sk- + N chars; canonical lengths use uppercase A-Z0-9._-.
     client_key_prefix: str = "sk-"

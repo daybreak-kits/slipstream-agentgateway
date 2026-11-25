@@ -42,6 +42,7 @@ from l05_service.upstream_ops import (
     create_initial_key,
     probe_key_plaintext,
     resolve_auto_style,
+    validate_base_url,
 )
 
 
@@ -141,6 +142,7 @@ def create_upstream(
     transforms (optional) is the structured rewrite-rule payload; it validates
     here (protected headers, fallback-last) and stores as canonical JSON.
     """
+    base_url = validate_base_url(base_url)
     try:
         ApiStyle(api_style)
     except ValueError:
@@ -194,6 +196,8 @@ def update_upstream(
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+    if "base_url" in fields:
+        fields["base_url"] = validate_base_url(fields["base_url"])
     if "transforms" in fields:
         payload = fields.pop("transforms")
         upstream.transforms_json = transforms_to_json(parse_transforms(payload)) if payload else ""

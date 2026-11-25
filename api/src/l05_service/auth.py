@@ -10,7 +10,10 @@ Security choices (ticket 02, unified accounts per ADR-019):
   replayed. Expiry is absolute and revocation is a column write (logout /
   password change). session.admin_id IS the users.id since ADR-019.
 - Login throttling is in-process (single control-plane process): N failures per
-  window per username+IP. The response never reveals whether the username exists.
+  window per username+IP, plus N failures per username alone (W10 ticket 33: a
+  forged X-Forwarded-For can rotate the per-IP bucket when uvicorn trusts local
+  proxy headers). Either bucket at the limit answers 429. The response never
+  reveals whether the username exists.
 """
 
 from __future__ import annotations
@@ -219,7 +222,16 @@ def revoke_other_sessions(session: Session, keep_session_id: str, admin_id: str)
 
 
 class _LoginThrottle:
-    """Bounded in-process failure log: at most N failures per (user, IP) per window."""
+    """Bounded in-process failure log: per (user, IP) and per username.
+
+    The per-username bucket is the W10 ticket 33 defence: the source address is
+    request.client.host, but uvicorn trusts forwarded headers from local peers,
+    so a forged X-Forwarded-For could otherwise rotate the composite key forever.
+    """
+
+    #: The username-only key is prefixed with a NUL sentinel so it can never
+    #: collide with the "username|ip" shape of the composite key.
+    _USERNAME_KEY_PREFIX = "\x00user:"
 
     def __init__(self) -> None:
         self._events: dict[str, list[float]] = {}
@@ -228,6 +240,11 @@ class _LoginThrottle:
     @staticmethod
     def key(username: str, client_ip: str) -> str:
         return (username or "").strip().lower() + "|" + (client_ip or "")
+
+    @classmethod
+    def username_key(cls, username: str) -> str:
+        """Global bucket key: one counter per username, ignoring the source address."""
+        return cls._USERNAME_KEY_PREFIX + (username or "").strip().lower()
 
     def _prune(self, key: str, window_seconds: int) -> list[float]:
         cutoff = time.monotonic() - window_seconds
@@ -269,16 +286,24 @@ def authenticate(session: Session, *, username: str, password: str, client_ip: s
     """Verify credentials or raise the unified 401/429 errors; never says which failed."""
     settings = get_settings()
     key = _LoginThrottle.key(username, client_ip)
+    username_key = _LoginThrottle.username_key(username)
     window = settings.login_rate_limit_window_seconds
-    if _throttle.blocked(key, settings.login_rate_limit_attempts, window):
+    limit = settings.login_rate_limit_attempts
+    # W10 ticket 33: check the username-only bucket too, so rotating a forged
+    # source address cannot buy extra attempts for the same account.
+    if _throttle.blocked(key, limit, window) or _throttle.blocked(username_key, limit, window):
         raise AppError(ErrorCode.RATE_LIMITED, THROTTLED_MESSAGE)
     row = session.scalars(select(UserORM).where(UserORM.username == username)).first()
     # Verify against a dummy hash for unknown users so timing does not leak existence.
     password_ok = verify_password(password, row.password_hash if row is not None else _DUMMY_HASH)
     if row is None or not password_ok or row.status != "active":
         _throttle.record(key, window)
+        _throttle.record(username_key, window)
         raise AppError(ErrorCode.UNAUTHORIZED, GENERIC_LOGIN_ERROR)
+    # A successful login clears both buckets, exactly like the existing
+    # per-username+IP counter (the caller gets a fresh window).
     _throttle.clear(key)
+    _throttle.clear(username_key)
     return row
 
 
