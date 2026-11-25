@@ -431,7 +431,7 @@ def refund_balance(
         user_id=user_id,
         amount_micro=payload.amount_micro,
         currency=payload.currency,
-        ref_type="charge_entry",
+        ref_type="usage_event",
         ref_id=payload.charge_entry_id,
         created_by=principal.username,
         note=payload.note,

@@ -38,13 +38,19 @@ from l02_domain.ir import (
 )
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import AppSettingORM
-from l04_repo.repository import put_setting
+from l04_repo.repository import ensure_settings_row
 from l05_service.policies import guardrails_spec, mcp_spec, policies_spec
 
 POLICY_KEY = "policy_config"
 GUARDRAIL_KEY = "guardrail_config"
 MCP_KEY = "mcp_config"
+
+#: Document key -> (settings JSON column, its section version column).
+_STORE = {
+    POLICY_KEY: ("policy_json", "policy_version"),
+    GUARDRAIL_KEY: ("guardrail_json", "guardrail_version"),
+    MCP_KEY: ("mcp_json", "mcp_version"),
+}
 
 DEFAULT_POLICY_CONFIG: dict = {
     "cors": {
@@ -96,11 +102,10 @@ def _merge(base: dict, stored: dict) -> dict:
 
 
 def _load(session: Session, key: str, default: dict) -> tuple[dict, int]:
-    row = session.get(AppSettingORM, key)
-    if row is None:
-        return _default(default), 0
+    row = ensure_settings_row(session)
+    column, _version = _STORE[key]
     try:
-        stored = json.loads(row.value_json)
+        stored = json.loads(getattr(row, column) or "{}")
     except (TypeError, ValueError):
         return _default(default), row.updated_at_ms
     if not isinstance(stored, dict):
@@ -120,36 +125,35 @@ def load_mcp_config(session: Session) -> tuple[dict, int]:
     return _load(session, MCP_KEY, DEFAULT_MCP_CONFIG)
 
 
+def _save(session: Session, key: str, config: dict) -> int:
+    row = ensure_settings_row(session)
+    column, version = _STORE[key]
+    setattr(row, column, json.dumps(config, ensure_ascii=False, sort_keys=True))
+    setattr(row, version, int(getattr(row, version) or 0) + 1)
+    row.updated_at_ms = now_ms()
+    session.flush()
+    return row.updated_at_ms
+
+
 def save_policy_config(session: Session, config: dict) -> int:
-    timestamp = now_ms()
-    put_setting(
-        session, POLICY_KEY, json.dumps(config, ensure_ascii=False, sort_keys=True), timestamp
-    )
-    return timestamp
+    return _save(session, POLICY_KEY, config)
 
 
 def save_guardrail_config(session: Session, config: dict) -> int:
-    timestamp = now_ms()
-    put_setting(
-        session,
-        GUARDRAIL_KEY,
-        json.dumps(config, ensure_ascii=False, sort_keys=True),
-        timestamp,
-    )
-    return timestamp
+    return _save(session, GUARDRAIL_KEY, config)
 
 
 def save_mcp_config(session: Session, config: dict) -> int:
-    timestamp = now_ms()
-    put_setting(session, MCP_KEY, json.dumps(config, ensure_ascii=False, sort_keys=True), timestamp)
-    return timestamp
+    return _save(session, MCP_KEY, config)
 
 
 def reset_config(session: Session, key: str) -> None:
-    row = session.get(AppSettingORM, key)
-    if row is not None:
-        session.delete(row)
-        session.flush()
+    row = ensure_settings_row(session)
+    column, version = _STORE[key]
+    setattr(row, column, "{}")
+    setattr(row, version, int(getattr(row, version) or 0) + 1)
+    row.updated_at_ms = now_ms()
+    session.flush()
 
 
 def _cors_spec(config: dict) -> CorsPolicySpec:

@@ -223,6 +223,48 @@ class AvailabilityRuleORM(Base):
         back_populates="availability_rules", foreign_keys=[model_target_id]
     )
 
+    #: Legacy scope vocabulary mapped onto the four typed owner columns; the
+    #: service layer keeps speaking (scope, scope_id) while the table stores one
+    #: real foreign key, so ownership deletes cascade in the database.
+    _SCOPE_COLUMNS = {
+        "upstream": "upstream_id",
+        "upstream_model": "upstream_model_id",
+        "public_model": "public_model_id",
+        "model_target": "model_target_id",
+    }
+
+    @property
+    def scope(self) -> str:
+        for scope, column in self._SCOPE_COLUMNS.items():
+            if getattr(self, column):
+                return scope
+        pending = getattr(self, "_pending_scope", "")
+        return pending if isinstance(pending, str) else ""
+
+    @scope.setter
+    def scope(self, value: str) -> None:
+        for column in self._SCOPE_COLUMNS.values():
+            setattr(self, column, None)
+        self._pending_scope = value
+
+    @property
+    def scope_id(self) -> str:
+        for column in self._SCOPE_COLUMNS.values():
+            value = getattr(self, column)
+            if value:
+                return str(value)
+        return ""
+
+    @scope_id.setter
+    def scope_id(self, value: str) -> None:
+        scope = getattr(self, "_pending_scope", "") or self.scope
+        column = self._SCOPE_COLUMNS.get(scope)
+        if column is None:
+            return
+        for other in self._SCOPE_COLUMNS.values():
+            setattr(self, other, None)
+        setattr(self, column, value)
+
 
 class UserORM(Base):
     """成员：消费账户与后台登录同一行；余额是整数微单位。"""

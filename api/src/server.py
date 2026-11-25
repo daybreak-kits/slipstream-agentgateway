@@ -38,7 +38,8 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
-from l04_repo.base import make_engine
+from l04_repo import base as schema_base
+from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l05_service.attempts import build_attempt_sink
 from l06_api.adapter_factory import make_adapter
 from l06_api.app import create_app as build_api_app
@@ -120,6 +121,30 @@ def _check_database(session_factory: sessionmaker | None) -> StartupCheck:
     return StartupCheck("database", label, True, "数据库连接正常")
 
 
+def _check_schema(session_factory: sessionmaker) -> StartupCheck:
+    label = "表结构迁移到最新"
+    try:
+        with session_factory() as session:
+            engine = session.get_bind()
+            current = schema_base.current_revision(engine)
+        head = schema_base.head_revision()
+    except Exception as exc:
+        return StartupCheck(
+            "schema",
+            label,
+            False,
+            f"无法读取表结构版本（{type(exc).__name__}: {_safe_error_text(exc)}）",
+        )
+    if current != head:
+        return StartupCheck(
+            "schema",
+            label,
+            False,
+            f"当前版本 {current or '空库'}，需要 {head}；迁移没有成功，请查看启动日志",
+        )
+    return StartupCheck("schema", label, True, f"版本 {head}")
+
+
 def _check_config_dir() -> StartupCheck:
     label = "配置目录可写"
     path = Path(get_settings().data_plane_config_dir)
@@ -169,7 +194,10 @@ def _check_telemetry() -> tuple[StartupCheck, StartupCheck | None]:
 
 def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport:
     """Evaluate the startup contract once; the caller decides refuse vs warn."""
-    necessary = [_check_database(session_factory), _check_config_dir()]
+    necessary = [_check_database(session_factory)]
+    if session_factory is not None:
+        necessary.append(_check_schema(session_factory))
+    necessary.append(_check_config_dir())
     bind_check, port_check = _check_telemetry()
     necessary.append(bind_check)
     degraded = [port_check] if port_check is not None else []
@@ -252,6 +280,13 @@ def create_app(
 ) -> FastAPI:
     """The full control plane; `jobs` overrides SLIPSTREAM_JOBS_ENABLED."""
     settings = get_settings()
+    # The schema check and every later reader need an up-to-date database, so the
+    # in-process Alembic upgrade runs before the startup contract is evaluated.
+    if session_factory is None:
+        engine = make_engine(settings.database_url)
+        if init_tables:
+            init_db(engine)
+        session_factory = make_sessionmaker(engine)
     report = startup_checks(session_factory=session_factory)
     for check in report.degraded:
         if not check.ok:
@@ -261,7 +296,7 @@ def create_app(
     lock = InstanceLock(Path(settings.data_plane_config_dir) / LOCK_FILENAME)
     lock.acquire()
     try:
-        app = build_api_app(session_factory=session_factory, init_tables=init_tables)
+        app = build_api_app(session_factory=session_factory, init_tables=False)
     except BaseException:
         lock.release()
         raise

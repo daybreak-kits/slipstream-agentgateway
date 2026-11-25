@@ -27,7 +27,6 @@ from l03_adapters.agentgateway.deployment import reset_deployment_cache
 from l04_repo.orm import (
     ModelTargetORM,
     PublicModelORM,
-    UpstreamKeyORM,
     UpstreamModelORM,
     UpstreamORM,
     UserORM,
@@ -181,9 +180,6 @@ def _postgres_session_cleanup():
 
     dialect.cleanup_leftover_databases()
     yield
-    summary = dialect.deferred_fk_summary()
-    if summary["databases"]:
-        dialect.append_deferred_report(f"summary={summary}")
     dialect.shutdown()
 
 
@@ -306,8 +302,10 @@ def make_admin(
     """
     from l01_core.ids import new_id
     from l01_core.timeutil import now_ms
+    from l05_service import roles
 
     with factory() as session:
+        roles.ensure_builtin_roles(session)
         row = UserORM(
             id=user_id or new_id("user"),
             username=username,
@@ -397,29 +395,29 @@ def seed_channel(engine, session_factory, *, transforms=None) -> dict:
     from l01_core.timeutil import now_ms
 
     with session_factory() as session:
+        import json
+
+        from l05_service.upstream_ops import UpstreamKey
+
         secret_box = SecretBox("test-secret")
+        key = UpstreamKey(
+            id="upk_test",
+            label="密钥 1",
+            key_enc=secret_box.encrypt("raw-upstream-key"),
+            key_suffix="-key",
+            created_at_ms=now_ms(),
+        )
+        # ADR-026/032: credentials live on the upstream row as keys_json.
         upstream = UpstreamORM(
             id="ups_test",
             name="upstream-example",
             base_url="https://upstream.example/v1",
             api_style="openai_chat",
-            # ADR-026: the inline column is retired; the key row below is what
-            # the renderer expands into its own provider.
-            api_key_enc=secret_box.encrypt("raw-upstream-key"),
+            keys_json=json.dumps([key.as_json()], ensure_ascii=False),
             transforms_json=transforms or "",
             created_at_ms=now_ms(),
         )
         session.add(upstream)
-        session.add(
-            UpstreamKeyORM(
-                id="upk_test",
-                upstream_id=upstream.id,
-                label="密钥 1",
-                key_enc=secret_box.encrypt("raw-upstream-key"),
-                key_suffix="-key",
-                created_at_ms=now_ms(),
-            )
-        )
         model = UpstreamModelORM(
             id="umdl_test",
             upstream_id=upstream.id,

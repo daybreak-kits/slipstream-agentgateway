@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,18 +31,10 @@ from l02_domain.models import ApiStyle, ModelType
 from l04_repo.orm import (
     AuditLogORM,
     ModelTargetORM,
-    UpstreamKeyORM,
     UpstreamModelORM,
     UpstreamORM,
-    UpstreamProbeORM,
 )
-from l04_repo.repository import (
-    AUDIT_REPO,
-    UPSTREAM_KEY_REPO,
-    UPSTREAM_MODEL_REPO,
-    UPSTREAM_PROBE_REPO,
-    UPSTREAM_REPO,
-)
+from l04_repo.repository import AUDIT_REPO, UPSTREAM_MODEL_REPO, UPSTREAM_REPO
 
 MAX_UPSTREAM_KEYS = 20
 PROBE_TIMEOUT_SECONDS = 8.0
@@ -118,13 +111,65 @@ def _audit(
     )
 
 
-def _key_rows(session: Session, upstream_id: str) -> list[UpstreamKeyORM]:
-    stmt = (
-        select(UpstreamKeyORM)
-        .where(UpstreamKeyORM.upstream_id == upstream_id)
-        .order_by(UpstreamKeyORM.created_at_ms, UpstreamKeyORM.id)
-    )
-    return list(session.scalars(stmt).all())
+@dataclass(slots=True)
+class UpstreamKey:
+    """One credential stored in the upstream row keys_json list (ADR-026 peers)."""
+
+    id: str
+    label: str = ""
+    key_enc: str = ""
+    key_suffix: str = ""
+    created_at_ms: int = 0
+    last_test_json: str = ""
+    last_test_at_ms: int = 0
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> UpstreamKey:
+        return cls(
+            id=str(data.get("id") or ""),
+            label=str(data.get("label") or ""),
+            key_enc=str(data.get("key_enc") or ""),
+            key_suffix=str(data.get("key_suffix") or ""),
+            created_at_ms=int(data.get("created_at_ms") or 0),
+            last_test_json=str(data.get("last_test_json") or ""),
+            last_test_at_ms=int(data.get("last_test_at_ms") or 0),
+        )
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "key_enc": self.key_enc,
+            "key_suffix": self.key_suffix,
+            "created_at_ms": self.created_at_ms,
+            "last_test_json": self.last_test_json,
+            "last_test_at_ms": self.last_test_at_ms,
+        }
+
+
+def _parse_keys(upstream: UpstreamORM) -> list[UpstreamKey]:
+    try:
+        stored = json.loads(upstream.keys_json or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(stored, list):
+        return []
+    return [UpstreamKey.from_json(item) for item in stored if isinstance(item, dict)]
+
+
+def _save_keys(
+    session: Session, upstream: UpstreamORM, rows: list[UpstreamKey], *, bump: bool = True
+) -> None:
+    upstream.keys_json = json.dumps([row.as_json() for row in rows], ensure_ascii=False)
+    upstream.updated_at_ms = now_ms()
+    if bump:
+        upstream.version = int(upstream.version or 1) + 1
+    session.flush()
+
+
+def _key_rows(session: Session, upstream_id: str) -> list[UpstreamKey]:
+    upstream = session.get(UpstreamORM, upstream_id)
+    return _parse_keys(upstream) if upstream is not None else []
 
 
 def _suffix(plaintext: str) -> str:
@@ -135,7 +180,7 @@ def _mask(suffix: str) -> str:
     return "…" + suffix if suffix else "…"
 
 
-def key_view(row: UpstreamKeyORM) -> dict[str, Any]:
+def key_view(row: UpstreamKey) -> dict[str, Any]:
     """Masked key row plus the last per-key test outcome (ADR-026 ③)."""
     return {
         "id": row.id,
@@ -157,69 +202,44 @@ def _decrypt(secret_box: SecretBox, ciphertext: str) -> str:
         return ""
 
 
-def list_keys(session: Session, upstream: UpstreamORM) -> list[dict[str, Any]]:
-    """Masked rows from upstream_keys only; the retired mirror is never faked.
+def key_rows(upstream: UpstreamORM) -> list[UpstreamKey]:
+    """The credential objects of one upstream row (render/list share one order)."""
+    return _parse_keys(upstream)
 
-    A database that predates this table keeps its credential in
-    upstreams.api_key_enc, but the console must see 0 keys and prompt the
-    operator to run scripts/migrate_multikey_v2.py (review fix, ticket 09).
-    """
-    return [key_view(row) for row in _key_rows(session, upstream.id)]
+
+def list_keys(session: Session, upstream: UpstreamORM) -> list[dict[str, Any]]:
+    """Masked rows from upstreams.keys_json; stored order is the render order."""
+    return [key_view(row) for row in _parse_keys(upstream)]
 
 
 def key_count(session: Session, upstream: UpstreamORM) -> int:
-    """Number of real key rows; 0 on an un-migrated legacy database."""
-    return len(_key_rows(session, upstream.id))
+    """Number of credentials on this upstream row."""
+    return len(_parse_keys(upstream))
 
 
 def _ensure_rows(
     session: Session, upstream: UpstreamORM, secret_box: SecretBox
-) -> list[UpstreamKeyORM]:
-    """Persist the legacy inline credential as the first key row when needed.
-
-    ADR-026 retired the mirror, but a database created before upstream_keys
-    still carries the credential in upstreams.api_key_enc; materializing it here
-    (write paths only, never on read) keeps that one inline key from being
-    orphaned by the first key-panel action. The bulk path is
-    scripts/migrate_multikey_v2.py.
-    """
-    rows = _key_rows(session, upstream.id)
-    if rows or not upstream.api_key_enc:
-        return rows
-    row = UpstreamKeyORM(
-        id=new_id("upk"),
-        upstream_id=upstream.id,
-        label="密钥 1",
-        key_enc=upstream.api_key_enc,
-        key_suffix=_suffix(_decrypt(secret_box, upstream.api_key_enc)),
-        created_at_ms=upstream.created_at_ms or now_ms(),
-    )
-    UPSTREAM_KEY_REPO.add(session, row)
-    return [row]
+) -> list[UpstreamKey]:
+    """Kept as the one entry point write paths share; no legacy mirror to adopt."""
+    return _parse_keys(upstream)
 
 
 def create_initial_key(
     session: Session, upstream: UpstreamORM, *, api_key: str, secret_box: SecretBox
-) -> UpstreamKeyORM:
-    """Create the first key row for a freshly created upstream.
-
-    ADR-026: this row is the credential's only home - ``upstreams.api_key_enc``
-    is no longer written, and the renderer expands the row into its own
-    provider/key file.
-    """
-    row = UpstreamKeyORM(
+) -> UpstreamKey:
+    """Create the first credential for a freshly created upstream."""
+    row = UpstreamKey(
         id=new_id("upk"),
-        upstream_id=upstream.id,
         label="密钥 1",
         key_enc=secret_box.encrypt(api_key),
         key_suffix=_suffix(api_key),
         created_at_ms=now_ms(),
     )
-    UPSTREAM_KEY_REPO.add(session, row)
+    _save_keys(session, upstream, [*_parse_keys(upstream), row], bump=False)
     return row
 
 
-def _resolve(rows: list[UpstreamKeyORM], key_id: str) -> UpstreamKeyORM:
+def _resolve(rows: list[UpstreamKey], key_id: str) -> UpstreamKey:
     for row in rows:
         if row.id == key_id:
             return row
@@ -234,8 +254,8 @@ def add_key(
     api_key: str,
     secret_box: SecretBox,
     actor: str = "",
-) -> UpstreamKeyORM:
-    """Add one equal credential row (ADR-026: no primary semantics)."""
+) -> UpstreamKey:
+    """Add one equal credential (ADR-026: no primary semantics)."""
     rows = _ensure_rows(session, upstream, secret_box)
     if len(rows) >= MAX_UPSTREAM_KEYS:
         raise AppError(
@@ -246,15 +266,14 @@ def add_key(
     for row in rows:
         if _decrypt(secret_box, row.key_enc) == api_key:
             raise AppError(ErrorCode.CONFLICT, "该密钥已存在，未重复添加")
-    row = UpstreamKeyORM(
+    row = UpstreamKey(
         id=new_id("upk"),
-        upstream_id=upstream.id,
         label=label,
         key_enc=secret_box.encrypt(api_key),
         key_suffix=_suffix(api_key),
         created_at_ms=now_ms(),
     )
-    UPSTREAM_KEY_REPO.add(session, row)
+    _save_keys(session, upstream, [*rows, row])
     _audit(
         session,
         actor=actor,
@@ -274,13 +293,13 @@ def update_key(
     label: str | None = None,
     secret_box: SecretBox,
     actor: str = "",
-) -> UpstreamKeyORM:
-    """Rename one key row; label is the only editable field (ADR-026 ②)."""
+) -> UpstreamKey:
+    """Rename one credential; label is the only editable field (ADR-026 ②)."""
     rows = _ensure_rows(session, upstream, secret_box)
     row = _resolve(rows, key_id)
     if label is not None:
         row.label = label
-    session.flush()
+    _save_keys(session, upstream, rows)
     _audit(
         session,
         actor=actor,
@@ -300,15 +319,15 @@ def delete_key(
     secret_box: SecretBox,
     actor: str = "",
 ) -> None:
-    """Delete one key row; the last remaining key is protected (ADR-026 ⑥)."""
+    """Delete one credential; the last remaining key is protected (ADR-026 ⑥)."""
     rows = _ensure_rows(session, upstream, secret_box)
-    row = _resolve(rows, key_id)
+    _resolve(rows, key_id)
     if len(rows) <= 1:
         raise AppError(
             ErrorCode.CONFLICT,
             "至少保留一把密钥；如需停止调用请直接停用上游",
         )
-    UPSTREAM_KEY_REPO.delete(session, row)
+    _save_keys(session, upstream, [row for row in rows if row.id != key_id])
     _audit(
         session,
         actor=actor,
@@ -327,11 +346,7 @@ def batch_delete_keys(
     secret_box: SecretBox,
     actor: str = "",
 ) -> dict[str, Any]:
-    """Delete many keys with a per-key report; the last key is refused (409).
-
-    Items report in request order; a missing id and the "at least one key"
-    refusal are per-item errors, never an abort of the whole batch.
-    """
+    """Delete many credentials with a per-key report; the last key is refused (409)."""
     rows = _ensure_rows(session, upstream, secret_box)
     by_id = {row.id: row for row in rows}
     items: list[dict[str, Any]] = []
@@ -350,22 +365,21 @@ def batch_delete_keys(
                 }
             )
             continue
-        UPSTREAM_KEY_REPO.delete(session, row)
         deleted.append(key_id)
         items.append({"key_id": key_id, "ok": True})
-    session.flush()
-    _audit(
-        session,
-        actor=actor,
-        action="batch_delete_keys",
-        entity_type="upstream",
-        entity_id=upstream.id,
-        detail_json=json.dumps({"deleted": deleted}),
-    )
+    if deleted:
+        _save_keys(session, upstream, [row for row in rows if row.id not in set(deleted)])
+        _audit(
+            session,
+            actor=actor,
+            action="batch_delete_keys",
+            entity_type="upstream",
+            entity_id=upstream.id,
+            detail_json=json.dumps({"deleted": deleted}),
+        )
     return {"items": items, "deleted": len(deleted)}
 
-
-def _test_targets(rows: list[UpstreamKeyORM], key_ids: list[str] | None) -> list[UpstreamKeyORM]:
+def _test_targets(rows: list[UpstreamKey], key_ids: list[str] | None) -> list[UpstreamKey]:
     """Rows one key test should probe (W8 ticket 04).
 
     None = every row (the detail page's test-all button). An explicit list keeps
@@ -376,7 +390,7 @@ def _test_targets(rows: list[UpstreamKeyORM], key_ids: list[str] | None) -> list
     if key_ids is None:
         return rows
     by_id = {row.id: row for row in rows}
-    targets: list[UpstreamKeyORM] = []
+    targets: list[UpstreamKey] = []
     seen: set[str] = set()
     for key_id in key_ids:
         if key_id in seen:
@@ -443,6 +457,7 @@ def test_keys(
         )
         row.last_test_json = json.dumps(items[-1], ensure_ascii=False)
         row.last_test_at_ms = now_ms()
+    _save_keys(session, upstream, rows, bump=False)
     session.flush()
     _audit(
         session,
@@ -748,20 +763,76 @@ def detect_api_style(
     }
 
 
-def _detection_row(*, upstream_id: str, kind: str, result: dict[str, Any]) -> UpstreamProbeORM:
-    """Probe row for one detection run; steps JSON rides in message (no new column)."""
+@dataclass(slots=True)
+class ProbeRecord:
+    """The single last probe result stored in upstreams.last_probe_json."""
+
+    id: str
+    kind: str
+    status: str
+    http_status: int
+    latency_ms: int
+    message: str
+    model_count: int
+    models: list[str]
+    tested_at_ms: int
+    steps: list[dict[str, Any]] = field(default_factory=list)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "status": self.status,
+            "http_status": self.http_status,
+            "latency_ms": self.latency_ms,
+            "message": self.message,
+            "model_count": self.model_count,
+            "models": self.models,
+            "tested_at_ms": self.tested_at_ms,
+            "steps": self.steps,
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> ProbeRecord:
+        models = data.get("models")
+        steps = data.get("steps")
+        return cls(
+            id=str(data.get("id") or ""),
+            kind=str(data.get("kind") or "connection"),
+            status=str(data.get("status") or "unknown"),
+            http_status=int(data.get("http_status") or 0),
+            latency_ms=int(data.get("latency_ms") or 0),
+            message=str(data.get("message") or ""),
+            model_count=int(data.get("model_count") or 0),
+            models=[str(item) for item in models] if isinstance(models, list) else [],
+            tested_at_ms=int(data.get("tested_at_ms") or 0),
+            steps=[step for step in steps if isinstance(step, dict)]
+            if isinstance(steps, list)
+            else [],
+        )
+
+
+def _store_probe(session: Session, upstream: UpstreamORM, record: ProbeRecord) -> None:
+    upstream.last_probe_json = json.dumps(record.as_json(), ensure_ascii=False)
+    upstream.updated_at_ms = now_ms()
+    upstream.version = int(upstream.version or 1) + 1
+    session.flush()
+
+
+def _detection_row(*, upstream_id: str, kind: str, result: dict[str, Any]) -> ProbeRecord:
+    """Probe record for one detection run; steps JSON rides in message (no new column)."""
     ok_steps = [step for step in result["steps"] if step["ok"]]
-    return UpstreamProbeORM(
+    return ProbeRecord(
         id=new_id("upr"),
-        upstream_id=upstream_id,
         kind=kind,
         status="ok" if result["protocol"] else "error",
         http_status=ok_steps[-1]["http_status"] if ok_steps else 0,
         latency_ms=result["latency_ms"],
         message=_detection_message(result),
         model_count=len(result["models"]),
-        models_json=json.dumps(result["models"]),
+        models=list(result["models"]),
         tested_at_ms=now_ms(),
+        steps=list(result["steps"]),
     )
 
 
@@ -772,9 +843,11 @@ def resolve_auto_style(session: Session, *, upstream_id: str, base_url: str, api
     raises 422 with one failure line per protocol when nothing matched.
     """
     result = detect_api_style(base_url=base_url, api_key=api_key)
-    UPSTREAM_PROBE_REPO.add(
-        session, _detection_row(upstream_id=upstream_id, kind="detect", result=result)
-    )
+    upstream = session.get(UpstreamORM, upstream_id)
+    if upstream is not None:
+        _store_probe(
+            session, upstream, _detection_row(upstream_id=upstream_id, kind="detect", result=result)
+        )
     session.flush()
     if result["protocol"] is None:
         raise AppError(
@@ -803,7 +876,7 @@ def probe_source(session: Session, upstream_id: str, api_style: str) -> str:
     return "manual"
 
 
-def probe_view(row: UpstreamProbeORM) -> dict[str, Any]:
+def probe_view(row: ProbeRecord) -> dict[str, Any]:
     return {
         "id": row.id,
         "kind": row.kind,
@@ -812,19 +885,20 @@ def probe_view(row: UpstreamProbeORM) -> dict[str, Any]:
         "latency_ms": row.latency_ms,
         "message": row.message,
         "model_count": row.model_count,
-        "models": json.loads(row.models_json or "[]"),
+        "models": list(row.models),
         "tested_at_ms": row.tested_at_ms,
     }
 
 
-def latest_probe(session: Session, upstream_id: str) -> UpstreamProbeORM | None:
-    stmt = (
-        select(UpstreamProbeORM)
-        .where(UpstreamProbeORM.upstream_id == upstream_id)
-        .order_by(UpstreamProbeORM.tested_at_ms.desc(), UpstreamProbeORM.id.desc())
-        .limit(1)
-    )
-    return session.scalars(stmt).first()
+def latest_probe(session: Session, upstream_id: str) -> ProbeRecord | None:
+    upstream = session.get(UpstreamORM, upstream_id)
+    if upstream is None or not upstream.last_probe_json:
+        return None
+    try:
+        stored = json.loads(upstream.last_probe_json)
+    except (TypeError, ValueError):
+        return None
+    return ProbeRecord.from_json(stored) if isinstance(stored, dict) else None
 
 
 def probe_key_plaintext(
@@ -898,16 +972,15 @@ def probe(
             http_status, models = 0, []
             latency_ms = int((time.perf_counter() - started) * 1000)
             status, message = "error", f"连接失败：{exc}"
-        record = UpstreamProbeORM(
+        record = ProbeRecord(
             id=new_id("upr"),
-            upstream_id=upstream.id,
             kind=kind,
             status=status,
             http_status=http_status,
             latency_ms=latency_ms,
             message=message,
             model_count=len(models),
-            models_json=json.dumps(models),
+            models=list(models),
             tested_at_ms=now_ms(),
         )
         protocol, source = requested, "manual"
@@ -923,7 +996,7 @@ def probe(
                 "detail": message,
             }
         ]
-    UPSTREAM_PROBE_REPO.add(session, record)
+    _store_probe(session, upstream, record)
     _audit(
         session,
         actor=actor,
@@ -1029,12 +1102,6 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
             "上游模型仍被公开模型引用，不能删除",
             details={"models": names, "target_count": len(references)},
         )
-    for row in _key_rows(session, upstream.id):
-        UPSTREAM_KEY_REPO.delete(session, row)
-    for probe_row in session.scalars(
-        select(UpstreamProbeORM).where(UpstreamProbeORM.upstream_id == upstream.id)
-    ).all():
-        UPSTREAM_PROBE_REPO.delete(session, probe_row)
     for model in models:
         UPSTREAM_MODEL_REPO.delete(session, model)
     UPSTREAM_REPO.delete(session, upstream)

@@ -22,7 +22,6 @@ priority=0), and failed rollouts are archived as status="failed" revisions.
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import replace
 
@@ -52,17 +51,17 @@ from l04_repo.orm import (
     ConfigRevisionORM,
     ModelTargetORM,
     PublicModelORM,
-    UpstreamKeyORM,
     UpstreamModelORM,
     UpstreamORM,
     UserORM,
 )
-from l04_repo.repository import get_setting
+from l04_repo.repository import get_settings_row
 from l05_service.availability import evaluate
 from l05_service.policy_store import stored_policy_blocks
+from l05_service.upstream_ops import UpstreamKey, key_rows
 
-#: ADR-021 app-settings key: metadata | full; anything else means "unset".
-ACCESS_LOG_LLM_KEY = "ag_access_log_llm"
+#: ADR-021 settings column: metadata | full; anything else means "unset".
+ACCESS_LOG_LLM_KEY = "payload_logging"
 ACCESS_LOG_LLM_MODES = ("metadata", "full")
 
 logger = logging.getLogger(__name__)
@@ -119,8 +118,7 @@ def build_render_plan(
             raise AppError(
                 ErrorCode.APPLY_FAILED,
                 f"上游 {upstream.name}（{upstream.id}）没有可用密钥行，拒绝下发："
-                "每把密钥展开为独立 provider，必须携带自己的密钥文件（E17 安全红线）；"
-                "旧库请先运行 scripts/migrate_multikey_v2.py",
+                "每把密钥展开为独立 provider，必须携带自己的密钥文件（E17 安全红线）。"
             )
         seqs: list[int] = []
         for seq, row in enumerate(key_rows, start=1):
@@ -256,14 +254,10 @@ def build_render_plan(
     return ir, tuple(credentials)
 
 
-def _upstream_key_rows(session: Session, upstream_id: str) -> list[UpstreamKeyORM]:
-    """The upstream's credential rows in the console's stable listing order."""
-    stmt = (
-        select(UpstreamKeyORM)
-        .where(UpstreamKeyORM.upstream_id == upstream_id)
-        .order_by(UpstreamKeyORM.created_at_ms, UpstreamKeyORM.id)
-    )
-    return list(session.scalars(stmt).all())
+def _upstream_key_rows(session: Session, upstream_id: str) -> list[UpstreamKey]:
+    """The upstream's credentials; keys_json order is the stable render order."""
+    upstream = session.get(UpstreamORM, upstream_id)
+    return key_rows(upstream) if upstream is not None else []
 
 
 def provider_id(upstream_id: str, seq: int) -> str:
@@ -287,16 +281,10 @@ def _access_log_spec(session: Session) -> AccessLogSpec:
     is adapter-owned (ADR-029 ticket 04), so database_url stays empty and the
     adapter renders its own deployment default.
     """
-    raw = get_setting(session, ACCESS_LOG_LLM_KEY)
-    mode = "metadata"
-    if raw is not None:
-        try:
-            value = json.loads(raw)
-        except (TypeError, ValueError):
-            value = raw
-        if isinstance(value, str) and value.strip() in ACCESS_LOG_LLM_MODES:
-            mode = value.strip()
-    return AccessLogSpec(database_url="", llm=mode)
+    mode = get_settings_row(session).payload_logging
+    if mode.strip() not in ACCESS_LOG_LLM_MODES:
+        mode = "metadata"
+    return AccessLogSpec(database_url="", llm=mode.strip())
 
 
 def apply_configuration(

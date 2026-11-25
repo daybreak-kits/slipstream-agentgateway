@@ -8,7 +8,6 @@ choose the failure policy explicitly instead of each re-inventing a try/except.
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
@@ -22,7 +21,7 @@ from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import ApplyResult, DataPlaneAdapter, DataPlaneStatus, make_artifact
 from l04_repo.orm import ConfigRevisionORM
-from l04_repo.repository import REVISION_REPO, put_setting
+from l04_repo.repository import REVISION_REPO
 from l05_service import rendering
 from l05_service.playground_identity import ensure_playground_identity, ensure_test_identity
 
@@ -226,12 +225,6 @@ class Rollout:
         if result.ok:
             for old in previous_rows:
                 old.status = RevisionStatus.SUPERSEDED.value
-            put_setting(
-                self._session,
-                "active_revision",
-                json.dumps({"id": revision}),
-                now_ms(),
-            )
         return row
 
     def _latest_active(self) -> ConfigRevisionORM | None:

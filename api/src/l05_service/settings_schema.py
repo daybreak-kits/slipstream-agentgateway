@@ -1,10 +1,10 @@
-"""Single-source declaration for editable app settings (architecture review #6).
+"""Single-source declaration for the editable application settings.
 
 The backend owns every machine-readable fact about a setting: key, group,
 label, description, widget kind, default, bounded range, options and the
-validation rule that PUT applies. The frontend fetches GET
-/admin/settings/schema and only keeps presentation choices (section layout,
-copy tone); it never carries its own field table again.
+validation rule that PUT applies. Since W2 the values live in the single
+``settings`` row (typed columns) instead of the retired key/value table; this
+module maps the public setting keys onto those columns.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from l01_core.errors import AppError, ErrorCode
+from l04_repo.orm import SettingsORM
 
 WidgetKind = Literal["text", "number", "select"]
 ValueType = Literal["text", "int", "currency", "url"]
@@ -62,12 +63,12 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
     SettingGroup(
         key="money",
         title="计量与货币",
-        description="账本与用量一律按整数 micro 记账；本币种只影响报表与账单展示。",
+        description="账本与用量一律按整数 micro 记账；报表币种只影响报表与账单展示。",
         fields=(
             SettingField(
-                key="base_currency",
-                label="基准币",
-                description="报表与账单的展示币种。USD 仅用于展示，请求级强制仍按账本 micro 记账。",
+                key="report_currency",
+                label="报表币种",
+                description="报表与账单的展示币种。账本微单位仍以 USD 为基准记账。",
                 kind="select",
                 value_type="currency",
                 default="USD",
@@ -94,12 +95,12 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
     SettingGroup(
         key="logs",
         title="日志与留存",
-        description="请求日志、审计与账本的保留周期；超期数据按天滚动清理。",
+        description="请求日志、审计与原始附件的保留周期；超期数据按天滚动清理。",
         fields=(
             SettingField(
                 key="log_retention_days",
                 label="请求日志保留",
-                description="usage_events / 请求日志的保留天数。",
+                description="用量事件附件与尝试链的保留天数。",
                 kind="number",
                 value_type="int",
                 default="30",
@@ -110,7 +111,7 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
             SettingField(
                 key="audit_retention_days",
                 label="审计日志保留",
-                description="审计与账本属于合规数据，默认保留更久。",
+                description="审计日志的保留天数，由每日清理任务执行。",
                 kind="number",
                 value_type="int",
                 default="180",
@@ -119,10 +120,10 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 max=3650,
             ),
             SettingField(
-                key="ag_access_log_llm",
+                key="payload_logging",
                 label="请求正文记录",
                 description=(
-                    "ADR-021：数据面请求日志是否保存 prompt/补全正文。metadata 只存元数据"
+                    "ADR-021：请求日志是否保存 prompt/补全正文。metadata 只存元数据"
                     "（默认，隐私与磁盘的保守选择）；full 额外存正文，随保留周期一并清理，"
                     "开启时注意存储与敏感信息风险。"
                 ),
@@ -137,31 +138,20 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
         ),
     ),
     SettingGroup(
-        key="limits",
-        title="默认限流参数",
-        description="新建客户端密钥 / 用户时的默认限流；单个密钥可在客户端密钥页覆盖。",
+        key="config",
+        title="配置版本",
+        description="配置版本表的保留策略；超限后清空完整内容，只留摘要。",
         fields=(
             SettingField(
-                key="default_tokens_per_minute",
-                label="默认 Token 限速（每密钥）",
-                description="新建密钥默认的 token 每分钟配额；0 表示不限制。",
+                key="revision_keep_full",
+                label="保留完整内容的版本数",
+                description="配置版本超过这个条数后，旧版本只保留摘要，不再保留完整渲染内容。",
                 kind="number",
                 value_type="int",
-                default="60000",
-                unit="token / min",
-                min=0,
-                max=1_000_000,
-            ),
-            SettingField(
-                key="default_concurrency",
-                label="默认并发上限（每密钥）",
-                description="新建密钥默认的并发请求上限；0 表示不限制。",
-                kind="number",
-                value_type="int",
-                default="8",
-                unit="并发",
-                min=0,
-                max=1_000,
+                default="200",
+                unit="条",
+                min=1,
+                max=10000,
             ),
         ),
     ),
@@ -189,10 +179,38 @@ SETTING_FIELDS: dict[str, SettingField] = {
     field.key: field for group in SETTING_GROUPS for field in group.fields
 }
 
+#: Public setting key -> typed column on the single settings row.
+SETTING_COLUMNS: dict[str, str] = {
+    "report_currency": "report_currency",
+    "timezone": "timezone",
+    "log_retention_days": "log_retention_days",
+    "audit_retention_days": "audit_retention_days",
+    "payload_logging": "payload_logging",
+    "revision_keep_full": "revision_keep_full",
+    "gateway_base_url": "gateway_base_url",
+}
+
+#: Settings that belong to the ops section (bump ops_version on write).
+OPS_SETTING_KEYS = frozenset(SETTING_COLUMNS)
+
 
 def default_text(key: str) -> str:
-    """Display fallback for a key that has no row in app_settings."""
+    """Display fallback for a setting that still holds its default."""
     return SETTING_FIELDS[key].default
+
+
+def read_setting(row: SettingsORM, key: str) -> str:
+    """Typed column rendered as the display/storage string of the schema."""
+    value = getattr(row, SETTING_COLUMNS[key])
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def write_setting(row: SettingsORM, key: str, text: str) -> None:
+    """Apply one already-validated value to its typed column."""
+    field = SETTING_FIELDS[key]
+    setattr(row, SETTING_COLUMNS[key], int(text) if field.value_type == "int" else text)
 
 
 def wire_groups() -> list[dict[str, Any]]:
@@ -265,11 +283,7 @@ def _validate_base_url(key: str, text: str) -> str:
 
 
 def coerce_setting(key: str, value: Any) -> str:
-    """Validate one incoming value; returns the string stored in app_settings.
-
-    This is the only authority for setting validation: the HTTP layer just
-    forwards to it, and the schema test drives every field through it.
-    """
+    """Validate one incoming value; returns the string written to its column."""
     field = SETTING_FIELDS.get(key)
     if field is None:
         raise AppError(

@@ -12,7 +12,6 @@ touched:
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -22,8 +21,8 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import ms_to_iso, now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import AppSettingORM, AuditLogORM, ConfigRevisionORM
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.orm import AuditLogORM, ConfigRevisionORM
+from l04_repo.repository import ensure_settings_row, get_settings_row
 from l05_service import auth, settings_schema, status_notice
 from l06_api.deps import current_principal, get_adapter, require, session_of
 from l06_api.report_schemas import ReportsOverviewOut
@@ -34,30 +33,16 @@ from l06_api.schemas import ConfigRevisionOut, SettingsSchemaOut
 router = APIRouter(tags=["meta"])
 
 
-def _read_value(session: Session, key: str) -> tuple[str, int]:
-    """Stored JSON value rendered as display text, plus updated_at_ms (0 = unset)."""
-    raw = get_setting(session, key)
-    if raw is None:
-        return settings_schema.default_text(key), 0
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError:
-        return raw, 0
-    row = session.get(AppSettingORM, key)
-    updated = row.updated_at_ms if row is not None else 0
-    if isinstance(value, bool):
-        return ("true" if value else "false"), updated
-    if isinstance(value, (int, float)):
-        return str(value), updated
-    if isinstance(value, str):
-        return value, updated
-    return json.dumps(value, ensure_ascii=False), updated
+def _read_value(row, key: str) -> tuple[str, int]:
+    """Typed settings column rendered as display text, plus updated_at_ms (0 = unset)."""
+    return settings_schema.read_setting(row, key), row.updated_at_ms
 
 
 def _settings_payload(session: Session) -> dict[str, Any]:
+    row = get_settings_row(session)
     items = []
     for key, field in settings_schema.SETTING_FIELDS.items():
-        value, updated_ms = _read_value(session, key)
+        value, updated_ms = _read_value(row, key)
         items.append(
             {
                 "key": key,
@@ -110,8 +95,11 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
     for key, raw in values.items():
         accepted[key] = settings_schema.coerce_setting(key, raw)
     stamp = now_ms()
+    row = ensure_settings_row(session)
     for key, text in accepted.items():
-        put_setting(session, key, json.dumps(text, ensure_ascii=False), stamp)
+        settings_schema.write_setting(row, key, text)
+    row.ops_version += 1
+    row.updated_at_ms = stamp
     session.commit()
     payload_out = _settings_payload(session)
     payload_out["values"] = accepted
@@ -141,16 +129,8 @@ def connection_info(
     端点清单与默认端口由适配器 client contract 提供（ADR-029 ticket 04），系统
     层不再硬编码数据面路径。
     """
-    raw = get_setting(session, "gateway_base_url")
-    configured = ""
-    if raw is not None:
-        try:
-            value = json.loads(raw)
-        except json.JSONDecodeError:
-            value = raw
-        if isinstance(value, str):
-            configured = value
-    row = session.get(AppSettingORM, "gateway_base_url")
+    row = get_settings_row(session)
+    configured = row.gateway_base_url
     # Connection facts are contract facts: the endpoint list is only what the
     # adapter declares it actually serves, in its declaration order.
     contract = adapter.client_contract()
@@ -159,7 +139,7 @@ def connection_info(
         "configured": bool(configured),
         "default_port": contract.default_port,
         "endpoints": list(contract.endpoint_paths()),
-        "updated_at": ms_to_iso(row.updated_at_ms) if row is not None and row.updated_at_ms else "",
+        "updated_at": ms_to_iso(row.updated_at_ms) if row.updated_at_ms else "",
         "editable": "settings:write" in principal.permissions,
     }
 

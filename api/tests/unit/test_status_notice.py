@@ -20,11 +20,9 @@ import json
 import tomllib
 from pathlib import Path
 
-from l04_repo.orm import AppSettingORM, ConfigRevisionORM
+from l04_repo.orm import ConfigRevisionORM, JobORM
 from l05_service.status_notice import (
     CONTROL_PLANE_VERSION,
-    STATUS_NOTICE_KEY,
-    STATUS_STATE_KEY,
     apply_check_result,
     read_status,
 )
@@ -138,41 +136,40 @@ def test_unknown_check_keeps_state_and_notice_untouched(engine_and_sessionmaker)
 def test_corrupt_persisted_state_is_treated_as_empty(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     with factory() as session:
-        from l04_repo.repository import put_setting
+        from l04_repo.repository import JOB_DAILY_STATUS_CHECK, get_job
 
-        put_setting(session, STATUS_STATE_KEY, "{not json", T0)
-        put_setting(session, STATUS_NOTICE_KEY, "garbage", T0)
+        job = get_job(session, JOB_DAILY_STATUS_CHECK)
+        job.state_json = '{not json'
         session.commit()
         notices = apply_check_result(session, {"config_hash": _mismatch()}, T0)
         session.commit()
     assert notices["config_hash"]["notified_at_ms"] == T0
 
 
-def test_unchanged_conclusion_skips_the_app_settings_writes(engine_and_sessionmaker):
-    """W6 review P1-1: a pass whose conclusion is unchanged writes no app_settings row."""
+def test_unchanged_conclusion_skips_the_job_write(engine_and_sessionmaker):
+    """W6 review P1-1: a pass whose conclusion is unchanged rewrites no job row."""
     _, factory = engine_and_sessionmaker
     with factory() as session:
         apply_check_result(session, {"config_hash": _mismatch()}, T0)
         session.commit()
-        first_notice = session.get(AppSettingORM, STATUS_NOTICE_KEY)
-        first_state = session.get(AppSettingORM, STATUS_STATE_KEY)
+        first = session.get(JobORM, "daily_status_check")
+        first_state_json = first.state_json
+        first_updated = first.updated_at_ms
 
     with factory() as session:
         apply_check_result(session, {"config_hash": _mismatch()}, T0 + 3600_000)
         session.commit()
-        second_notice = session.get(AppSettingORM, STATUS_NOTICE_KEY)
-        second_state = session.get(AppSettingORM, STATUS_STATE_KEY)
+        second = session.get(JobORM, "daily_status_check")
 
-    assert second_notice.value_json == first_notice.value_json
-    assert second_notice.updated_at_ms == first_notice.updated_at_ms, "同结论重跑不得重写 notice 行"
-    assert second_state.updated_at_ms == first_state.updated_at_ms, "同结论重跑不得重写 state 行"
+    assert second.state_json == first_state_json
+    assert second.updated_at_ms == first_updated, "同结论重跑不得重写 job 行"
 
     with factory() as session:
         apply_check_result(session, {"config_hash": _ok()}, T0 + 7200_000)
         session.commit()
-        third_notice = session.get(AppSettingORM, STATUS_NOTICE_KEY)
+        third = session.get(JobORM, "daily_status_check")
 
-    assert third_notice.updated_at_ms == T0 + 7200_000, "结论变化（恢复）仍要落库"
+    assert third.updated_at_ms == T0 + 7200_000, "结论变化（恢复）仍要落库"
 
 
 # ---------------------------------------------------------------------------

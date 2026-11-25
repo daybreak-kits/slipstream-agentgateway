@@ -18,7 +18,6 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.timeutil import ms_to_iso, now_ms
 from l04_repo.orm import UserORM
-from l04_repo.repository import get_setting, put_setting
 from l05_service import auth, roles
 from l06_api.deps import (
     SESSION_COOKIE,
@@ -45,7 +44,7 @@ class ProfileIn(BaseModel):
 
 
 class PreferencesIn(BaseModel):
-    """用户设置（主题 / 通知偏好），按账号存进 app_settings。"""
+    """用户设置（主题 / 通知偏好），按账号存进 users.preferences_json。"""
 
     theme: str = Field(default="system", max_length=16)
     notify_email: bool = True
@@ -163,9 +162,8 @@ def change_password(
 
 
 # ── 用户设置：主题与通知偏好（ticket 16）────────────────────────────────────
-# 存在 app_settings 的 user_pref:<admin_id> 键里：沿用已有的键值表，不需要新表；
-# GET /admin/settings 只遍历 SETTING_META，所以这些键不会混进运营设置列表。
-PREFERENCES_KEY_PREFIX = "user_pref:"
+# 存在 users.preferences_json 里（W2 表结构）；运营设置只遍历 SETTING_FIELDS，
+# 所以个人设置不会混进运营设置列表。
 DEFAULT_PREFERENCES: dict[str, object] = {
     "theme": "system",
     "notify_email": True,
@@ -176,18 +174,14 @@ DEFAULT_PREFERENCES: dict[str, object] = {
 THEMES = ("light", "dark", "system")
 
 
-def _preferences_key(admin_id: str) -> str:
-    return PREFERENCES_KEY_PREFIX + admin_id
-
-
 def _read_preferences(session: Session, admin_id: str) -> dict:
     """Stored preferences merged onto defaults; unknown/invalid stored keys are dropped."""
-    raw = get_setting(session, _preferences_key(admin_id))
     merged = dict(DEFAULT_PREFERENCES)
-    if raw is None:
+    user = session.get(UserORM, admin_id)
+    if user is None:
         return merged
     try:
-        stored = json.loads(raw)
+        stored = json.loads(user.preferences_json or "{}")
     except json.JSONDecodeError:
         return merged
     if not isinstance(stored, dict):
@@ -233,11 +227,10 @@ def put_preferences(
         "notify_weekly": payload.notify_weekly,
         "bio": payload.bio.strip()[:500],
     }
-    put_setting(
-        session,
-        _preferences_key(principal.admin_id),
-        json.dumps(values, ensure_ascii=False),
-        now_ms(),
-    )
+    user = session.get(UserORM, principal.admin_id)
+    if user is None:
+        raise AppError(ErrorCode.NOT_FOUND, "当前账号不存在")
+    user.preferences_json = json.dumps(values, ensure_ascii=False)
+    user.updated_at_ms = now_ms()
     session.commit()
     return values

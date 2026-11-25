@@ -11,20 +11,21 @@ from sqlalchemy.orm import Session
 
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter, UsageCursor
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import JOB_USAGE_PULL, get_job
 from l05_service.usage_ingest import ingest_usage_events, process_billing
-
-CURSOR_KEY = "usage_cursor"
 
 
 def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
     """One cursor-advanced pull plus the billing pass; replays are safe."""
-    cursor_raw = get_setting(session, CURSOR_KEY)
+    job = get_job(session, JOB_USAGE_PULL)
+    cursor_raw = job.cursor
     page = adapter.usage(UsageCursor(value=cursor_raw) if cursor_raw else None)
     added = ingest_usage_events(session, page.events)
     if added:
-        # cost/charge entries + ledger deduction + daily aggregates for new rows.
+        # cost/charge columns + ledger deduction on the event rows.
         process_billing(session)
     if page.next_cursor is not None:
-        put_setting(session, CURSOR_KEY, page.next_cursor.value, now_ms())
+        job.cursor = page.next_cursor.value
+    job.last_run_at_ms = now_ms()
+    job.last_status = "ok"
     return added

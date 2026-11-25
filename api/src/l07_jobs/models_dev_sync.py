@@ -22,15 +22,15 @@ from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import now_ms
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import JOB_MODELS_DEV_SYNC, get_job
 from l05_service.models_dev import adopt_all
 
 #: models.dev refreshes slowly; syncing daily is the ticketed cadence.
 MODELS_DEV_INTERVAL_S = 24 * 3600
 
-#: app_settings key recording the last SUCCESSFUL pull (epoch ms, raw string
-#: like the usage cursor); a pull younger than the cadence skips the fetch.
-MODELS_DEV_LAST_FETCH_KEY = "models_dev_last_fetch_ms"
+#: jobs row field recording the last SUCCESSFUL pull (epoch ms); a pull
+#: younger than the cadence skips the fetch.
+MODELS_DEV_LAST_FETCH_KEY = "last_success_at_ms"
 MODELS_DEV_FRESH_WINDOW_MS = MODELS_DEV_INTERVAL_S * 1000
 
 __all__ = [
@@ -51,16 +51,14 @@ def models_dev_sync_job(session_factory: sessionmaker, settings: Settings | None
     next scheduled pass.
     """
     with session_factory() as session:
-        last_raw = get_setting(session, MODELS_DEV_LAST_FETCH_KEY)
-        try:
-            last_ms = int(last_raw) if last_raw is not None else None
-        except (TypeError, ValueError):
-            last_ms = None  # corrupt record self-heals: treated as never pulled
-        if last_ms is not None and now_ms() - last_ms < MODELS_DEV_FRESH_WINDOW_MS:
+        job = get_job(session, JOB_MODELS_DEV_SYNC)
+        last_ms = job.last_run_at_ms
+        if last_ms and now_ms() - last_ms < MODELS_DEV_FRESH_WINDOW_MS:
             return {"refreshed": False, "skipped": True}
         summary = adopt_all(session, settings=settings, actor="job:models_dev_sync")
         if summary.get("refreshed"):
-            put_setting(session, MODELS_DEV_LAST_FETCH_KEY, str(now_ms()), now_ms())
+            job.last_run_at_ms = now_ms()
+            job.last_status = "ok"
         session.commit()
         return summary
 

@@ -9,8 +9,6 @@ endpoint.
 
 from __future__ import annotations
 
-import json
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,11 +17,16 @@ from l01_core.ids import new_id
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ApiKeyORM, UserORM
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import (
+    JOB_PLAYGROUND_IDENTITY,
+    job_state,
+    put_job_state,
+)
 from l05_service import client_keys
 
-SETTING_KEY = "playground_user_id"
-TEST_KEY_SETTING = "model_test_key_id"
+SETTING_KEY = "user_id"
+KEY_SETTING = "key_id"
+TEST_KEY_SETTING = "test_key_id"
 TEST_KEY_NAME = "测试专用"
 
 
@@ -34,16 +37,11 @@ def ensure_playground_identity(session: Session, *, commit: bool = False) -> tup
     transaction as the revision and the caller commits once. The router uses
     commit=True because it may be the first write in its own request.
     """
-    stored = get_setting(session, SETTING_KEY)
-    if stored:
-        try:
-            meta = json.loads(stored)
-        except json.JSONDecodeError:
-            meta = {}
-        key = session.get(ApiKeyORM, meta.get("key_id", ""))
-        user = session.get(UserORM, meta.get("id", ""))
-        if key is not None and user is not None and key.status == "active":
-            return key, False
+    state = job_state(session, JOB_PLAYGROUND_IDENTITY)
+    key = session.get(ApiKeyORM, state.get(KEY_SETTING, ""))
+    user = session.get(UserORM, state.get(SETTING_KEY, ""))
+    if key is not None and user is not None and key.status == "active":
+        return key, False
 
     settings = get_settings()
     # Older databases may have bootstrapped this account without persisting the
@@ -68,12 +66,9 @@ def ensure_playground_identity(session: Session, *, commit: bool = False) -> tup
             session, user_id=user.id, box=AesGcmBox(settings.secret_key)
         )
         key_id = issued.key_id
-    put_setting(
-        session,
-        SETTING_KEY,
-        json.dumps({"id": user.id, "key_id": key_id}),
-        now_ms(),
-    )
+    state[SETTING_KEY] = user.id
+    state[KEY_SETTING] = key_id
+    put_job_state(session, JOB_PLAYGROUND_IDENTITY, state)
     if commit:
         session.commit()
     key = session.get(ApiKeyORM, key_id)
@@ -90,7 +85,8 @@ def ensure_test_identity(session: Session, *, commit: bool = False) -> ApiKeyORM
     the control plane. The AG config includes it because every active ApiKey is
     rendered, so a model test can go through the data plane like a real call.
     """
-    stored = get_setting(session, TEST_KEY_SETTING)
+    state = job_state(session, JOB_PLAYGROUND_IDENTITY)
+    stored = state.get(TEST_KEY_SETTING, "")
     if stored:
         key = session.get(ApiKeyORM, stored)
         if key is not None and key.status == "active":
@@ -123,7 +119,8 @@ def ensure_test_identity(session: Session, *, commit: bool = False) -> ApiKeyORM
         key_id = issued.key_id
     else:
         key_id = existing.id
-    put_setting(session, TEST_KEY_SETTING, key_id, now_ms())
+    state[TEST_KEY_SETTING] = key_id
+    put_job_state(session, JOB_PLAYGROUND_IDENTITY, state)
     if commit:
         session.commit()
     key = session.get(ApiKeyORM, key_id)

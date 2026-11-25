@@ -164,17 +164,17 @@ def deduct_for_charge(
     user: UserORM,
     amount_micro: int,
     currency: str,
-    charge_entry_id: str,
+    event_id: str,
 ) -> LedgerEntryORM:
-    """Ledger side of a priced charge entry (negative delta, may go negative)."""
+    """Ledger side of a priced usage event (negative delta, may go negative)."""
     return _apply_delta(
         session,
         user,
         kind="charge",
         delta_micro=-amount_micro,
         currency=currency,
-        ref_type="charge_entry",
-        ref_id=charge_entry_id,
+        ref_type="usage_event",
+        ref_id=event_id,
         created_by="billing",
     )
 

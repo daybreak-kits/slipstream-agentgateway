@@ -113,9 +113,9 @@ def _um_body(
         # Ticket 05 price book; Decimal travels as a string so no float ever
         # touches a price. These keys are removed for callers without
         # billing:cost by the central response filter, never turned into null.
-        "cost_input_per_1m": pricing.decimal_text(row.cost_input_per_1m),
-        "cost_output_per_1m": pricing.decimal_text(row.cost_output_per_1m),
-        "markup": pricing.markup_text(row.markup),
+        "cost_input_per_1m": pricing.micro_text(row.cost_input_per_1m_micro),
+        "cost_output_per_1m": pricing.micro_text(row.cost_output_per_1m_micro),
+        "markup": pricing.markup_text(row.markup_bp),
     }
     return body
 
@@ -189,13 +189,16 @@ def _targets_by_public(
 
 def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
     provided = payload.model_fields_set
-    for field in ("cost_input_per_1m", "cost_output_per_1m"):
+    for field, column in (
+        ("cost_input_per_1m", "cost_input_per_1m_micro"),
+        ("cost_output_per_1m", "cost_output_per_1m_micro"),
+    ):
         if field in provided:
-            setattr(row, field, pricing.validate_cost(getattr(payload, field), field))
+            setattr(row, column, pricing.validate_cost(getattr(payload, field), field))
     if "markup" in provided:
         if payload.markup is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "markup 不能为空")
-        row.markup = pricing.validate_markup(payload.markup)
+        row.markup_bp = pricing.validate_markup(payload.markup)
 
 
 # ---------------------------------------------------------------- upstream models

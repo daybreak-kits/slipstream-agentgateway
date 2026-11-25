@@ -133,5 +133,7 @@ def test_cleanup_job_default_path_prunes_through_the_adapter(engine_and_sessionm
         "request_logs": 1,
         "request_log_payloads": 1,
         "request_attempts": 0,
+        "usage_event_payloads": 0,
+        "audit_logs": 0,
     }
     assert _ids(db, "request_logs") == ["evt_new"]

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from l01_core.timeutil import now_ms
 from l04_repo.orm import AvailabilityRuleORM
-from l05_service.availability import rules_changed_since, sync_all_cooldown_projections
+from l05_service.availability import rules_changed_since
 from l05_service.rollout import Rollout
 from l06_api.adapter_factory import get_adapter
 
@@ -29,7 +29,6 @@ def rerender_if_cooldowns_expired(
     if expired_since(session, since_ms):
         # Keep the legacy projection column in step with the rule table before
         # the new revision reads the evaluator.
-        sync_all_cooldown_projections(session)
         row = Rollout(session, get_adapter()).apply(operator, reason="cooldown-expiry")
         return row.id if row else None
     return None

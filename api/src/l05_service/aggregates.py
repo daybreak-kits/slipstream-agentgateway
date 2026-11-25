@@ -48,10 +48,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
-from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ApiKeyORM, FxSnapshotORM, UserORM
-from l04_repo.repository import get_setting
+from l04_repo.orm import ApiKeyORM, UserORM
+from l04_repo.repository import get_settings_row
 from l05_service import money
 
 MIN_PERCENTILE_SAMPLES = 5
@@ -89,14 +88,12 @@ ESTIMATE_NOTE = "token amounts fold cache into input (stage B pending)"
 _UNIT_MS = {"hour": 3_600_000, "day": 86_400_000}
 _MINUTE_MS = 60_000
 
-# Event table alias plus the entry/model joins every money/name aggregate needs.
-# One cost entry and at most one charge entry exist per event (idempotent
-# billing), so the LEFT JOINs never fan a row out.
+# Event table alias plus the model joins every name aggregate needs. Money,
+# charge identity and statuses are columns on the event row since W2, so the
+# former cost_entries / charge_entries joins are gone (no fan-out possible).
 _JOINS = """
-LEFT JOIN cost_entries c ON c.gateway_event_id = e.event_id
-LEFT JOIN charge_entries ch ON ch.gateway_event_id = e.event_id
-LEFT JOIN public_models pm ON pm.id = ch.public_model_id
-LEFT JOIN upstream_models um ON um.id = c.upstream_model_id
+LEFT JOIN public_models pm ON pm.id = e.public_model_id
+LEFT JOIN upstream_models um ON um.id = e.upstream_model_id
 LEFT JOIN upstreams us ON us.id = um.upstream_id
 """
 
@@ -105,7 +102,7 @@ LEFT JOIN upstreams us ON us.id = um.upstream_id
 _MEMBER_EXPR = {
     "combo": "COALESCE(NULLIF(e.public_model, ''), NULLIF(pm.name, ''), '未命名')",
     "upstream": "COALESCE(NULLIF(e.upstream_model, ''), NULLIF(um.name, ''), '未命名')",
-    "channel": "COALESCE(NULLIF(us.name, ''), NULLIF(e.provider, ''), '未知上游')",
+    "channel": "COALESCE(NULLIF(us.name, ''), NULLIF(e.upstream_name, ''), '未知上游')",
 }
 _MEMBER_PREFIX = {"combo": "model:", "upstream": "upstream:", "channel": "channel:"}
 
@@ -145,16 +142,8 @@ def resolve_timezone(name: str | None) -> ZoneInfo:
 
 
 def report_timezone(session: Session) -> ZoneInfo:
-    """Report timezone from app_settings, falling back to the default when unset/bad."""
-    raw = get_setting(session, "timezone")
-    name = DEFAULT_TIMEZONE
-    if raw:
-        try:
-            parsed = json.loads(raw)
-        except (TypeError, ValueError):
-            parsed = raw
-        if isinstance(parsed, str) and parsed.strip():
-            name = parsed.strip()
+    """Report timezone from the settings row, falling back to the default when bad."""
+    name = get_settings_row(session).timezone or DEFAULT_TIMEZONE
     try:
         return resolve_timezone(name)
     except AppError:
@@ -302,15 +291,21 @@ def _local_ms_expr(segments: list[tuple[int, int, int]], column: str = "e.starte
 
 def _fx_rates(session: Session) -> tuple[str, dict[str, int]]:
     """Report currency plus the latest rate per currency (MICRO-scaled)."""
-    settings = get_settings()
-    report_currency = ((settings.report_currency or "").strip() or "USD").upper()
+    row = get_settings_row(session)
+    report_currency = ((row.report_currency or "").strip() or "USD").upper()
     rates = {report_currency: _MICRO}
-    for snapshot in session.scalars(
-        select(FxSnapshotORM).order_by(FxSnapshotORM.as_of_ms.desc())
-    ).all():
-        code = (snapshot.currency or "").strip().upper()
-        if code:
-            rates.setdefault(code, int(snapshot.rate_micro))
+    try:
+        stored = json.loads(row.fx_rates_json or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    for code, entry in (stored.items() if isinstance(stored, dict) else ()):
+        try:
+            rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
+        except (KeyError, TypeError, ValueError):
+            continue
+        normalized = (code or "").strip().upper()
+        if normalized:
+            rates.setdefault(normalized, rate)
     return report_currency, rates
 
 
@@ -322,17 +317,15 @@ def _active_currencies(session: Session, from_ms: int, to_ms: int) -> set[str]:
     """
     rows = session.execute(
         text(
-            "SELECT DISTINCT UPPER(TRIM(c.currency)) FROM cost_entries c"
-            " JOIN gateway_usage_events e ON e.event_id = c.gateway_event_id"
+            "SELECT DISTINCT UPPER(TRIM(e.cost_currency)) FROM gateway_usage_events e"
             " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            " AND c.amount_micro IS NOT NULL AND c.amount_micro != 0"
-            " AND TRIM(COALESCE(c.currency, '')) != ''"
+            " AND e.cost_amount_micro IS NOT NULL AND e.cost_amount_micro != 0"
+            " AND TRIM(COALESCE(e.cost_currency, '')) != ''"
             " UNION"
-            " SELECT DISTINCT UPPER(TRIM(ch.currency)) FROM charge_entries ch"
-            " JOIN gateway_usage_events e ON e.event_id = ch.gateway_event_id"
+            " SELECT DISTINCT UPPER(TRIM(e.charge_currency)) FROM gateway_usage_events e"
             " WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms"
-            " AND ch.amount_micro IS NOT NULL AND ch.amount_micro != 0"
-            " AND TRIM(COALESCE(ch.currency, '')) != ''"
+            " AND e.charge_amount_micro IS NOT NULL AND e.charge_amount_micro != 0"
+            " AND TRIM(COALESCE(e.charge_currency, '')) != ''"
         ),
         {"from_ms": from_ms, "to_ms": to_ms},
     ).all()
@@ -644,9 +637,9 @@ def trend_daily(session: Session, *, from_ms: int) -> dict[str, dict[str, int]]:
         entry["output_tokens"] += int(output_tokens)
     for day_key, amount in session.execute(
         text(
-            "SELECT c.created_at_ms/86400000 AS day_key, COALESCE(SUM(c.amount_micro), 0)"
-            " FROM cost_entries c"
-            " WHERE c.amount_micro IS NOT NULL AND c.created_at_ms >= :from_ms"
+            "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.cost_amount_micro), 0)"
+            " FROM gateway_usage_events e"
+            " WHERE e.cost_amount_micro IS NOT NULL AND e.started_at_ms >= :from_ms"
             " GROUP BY day_key"
         ),
         params,
@@ -654,10 +647,10 @@ def trend_daily(session: Session, *, from_ms: int) -> dict[str, dict[str, int]]:
         _bucket_of(day_key)["cost_micro"] += int(amount)
     for day_key, amount in session.execute(
         text(
-            "SELECT ch.created_at_ms/86400000 AS day_key, COALESCE(SUM(ch.amount_micro), 0)"
-            " FROM charge_entries ch"
-            " WHERE ch.amount_micro IS NOT NULL AND ch.status IN ('ok', 'free')"
-            " AND ch.created_at_ms >= :from_ms"
+            "SELECT e.started_at_ms/86400000 AS day_key, COALESCE(SUM(e.charge_amount_micro), 0)"
+            " FROM gateway_usage_events e"
+            " WHERE e.charge_amount_micro IS NOT NULL AND e.charge_status IN ('ok', 'free')"
+            " AND e.started_at_ms >= :from_ms"
             " GROUP BY day_key"
         ),
         params,
@@ -730,8 +723,8 @@ def build_timeseries(
     starts = bucket_starts(from_ms, to_ms, bucket, tz)
     params = _window_params(from_ms, to_ms)
     _report_currency, rates = _fx_rates(session)
-    cost_case = _money_case("c.amount_micro", "c.currency", params, rates)
-    charge_case = _money_case("ch.amount_micro", "ch.currency", params, rates)
+    cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
+    charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     member_expr = _MEMBER_EXPR[dimension]
     local_expr = _local_ms_expr(_offset_segments(tz, from_ms, to_ms))
     bucket_key_sql = f"({local_expr}) / {_UNIT_MS[bucket]}"
@@ -990,9 +983,9 @@ def build_heatmap(
     else:
         joins = _JOINS
         if canonical == "cost_micro":
-            amount, currency = "c.amount_micro", "c.currency"
+            amount, currency = "e.cost_amount_micro", "e.cost_currency"
         else:
-            amount, currency = "ch.amount_micro", "ch.currency"
+            amount, currency = "e.charge_amount_micro", "e.charge_currency"
         value_sql = _money_case(amount, currency, params, rates)
     local_expr = _local_ms_expr(_offset_segments(tz, from_ms, to_ms))
     rows = session.execute(
@@ -1201,15 +1194,15 @@ def build_flow(
     ensure_report_indexes(session)
     params = _window_params(from_ms, to_ms)
     _report_currency, rates = _fx_rates(session)
-    cost_case = _money_case("c.amount_micro", "c.currency", params, rates)
-    charge_case = _money_case("ch.amount_micro", "ch.currency", params, rates)
+    cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
+    charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     model_expr = _MEMBER_EXPR["combo"]
     upstream_expr = _MEMBER_EXPR["upstream"]
     channel_expr = _MEMBER_EXPR["channel"]
     paths = session.execute(
         text(
-            f"SELECT ch.user_id AS user_id,"
-            f" COALESCE(ch.api_key_id, e.api_key_id) AS key_id,"
+            f"SELECT e.charge_user_id AS user_id,"
+            f" e.api_key_id AS key_id,"
             f" {model_expr} AS model_label,"
             f" {upstream_expr} AS upstream_label,"
             f" {channel_expr} AS channel_label,"

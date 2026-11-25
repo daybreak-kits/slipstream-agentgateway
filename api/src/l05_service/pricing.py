@@ -1,12 +1,13 @@
-"""Model-level pricing engine (phase2 ticket 05).
+"""Model-level pricing engine for integer micro columns (W2 target schema).
 
-One truth source per upstream model: a cost book (CNY per 1M tokens) plus ONE markup.
-Money is Decimal end to end and rounded HALF_UP exactly once per request, at the micro
-boundary. A missing unit price is "unpriced" (None), never a silent zero.
+One truth source per upstream model: five integer micro-per-1M prices plus one
+integer basis-point markup (12000 = 1.2x). Money stays integer end to end and is
+rounded HALF_UP exactly once per request, at the micro boundary. A missing unit
+price is "unpriced" (None), never a silent zero.
 
-The public-model price is derived and read-only: weighted average of the members'
-effective unit prices (cost x own markup). "weighted" routing uses member weight;
-failover / conditional use equal weights. No price is ever stored on a public model.
+The public HTTP shape keeps the historical decimal dollars form for this
+baseline (the contract workstream owns the wire change): helpers here convert
+between decimal display strings and the stored micro/bp integers.
 """
 
 from __future__ import annotations
@@ -20,12 +21,10 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM
 
-MICRO = Decimal("1000000")  # 1 CNY == 1_000_000 micro
-PER_MILLION = Decimal("1000000")  # unit prices are quoted per 1M tokens
-ONE = Decimal("1")
-MAX_MARKUP = Decimal("100")  # a 100x ceiling keeps typo pricing out of production
-_MICRO_QUANTUM = Decimal("1")
-_PRICE_QUANTUM = Decimal("0.000001")
+MICRO = 1_000_000  # 1 USD == 1_000_000 micro units
+BP_SCALE = 10_000  # markup 12000 bp == 1.2x
+MAX_MARKUP_BP = 1_000_000  # 100x ceiling for typos
+_MICRO_QUANTUM = Decimal("0.000001")
 _MARKUP_QUANTUM = Decimal("0.0001")
 
 
@@ -41,25 +40,28 @@ def _decimal(value: object) -> Decimal | None:
         return None
 
 
-def _money(micro: Decimal) -> int:
-    """Round a micro amount HALF_UP to the integer micro boundary."""
-    return int(micro.quantize(_MICRO_QUANTUM, rounding=ROUND_HALF_UP))
-
-
-def decimal_text(value: Decimal | None, quantum: Decimal = _PRICE_QUANTUM) -> str | None:
+def decimal_text(value: Decimal | None, quantum: Decimal = _MICRO_QUANTUM) -> str | None:
     """Stable string form for JSON (Decimal is not JSON-serialisable by default)."""
     if value is None:
         return None
     return format(value.quantize(quantum, rounding=ROUND_HALF_UP), "f")
 
 
-def markup_text(value: Decimal | None) -> str:
-    """Markup for JSON: four decimals, default 1.0000 when never configured."""
-    return decimal_text(value if value is not None else ONE, _MARKUP_QUANTUM) or "1.0000"
+def micro_text(micro: int | None) -> str | None:
+    """Stored micro-per-1M integer rendered as the historical dollar string."""
+    if micro is None:
+        return None
+    return decimal_text(Decimal(int(micro)) / MICRO)
 
 
-def validate_cost(value: object, field: str) -> Decimal | None:
-    """Validate one cost price: None clears it, otherwise a non-negative Decimal."""
+def markup_text(markup_bp: int | None) -> str:
+    """Stored basis points rendered as the historical ratio string (default 1.2000)."""
+    bp = 12_000 if markup_bp is None else int(markup_bp)
+    return format((Decimal(bp) / BP_SCALE).quantize(_MARKUP_QUANTUM), "f")
+
+
+def validate_cost(value: object, field: str) -> int | None:
+    """Validate one cost price given in dollars; returns micro per 1M tokens."""
     parsed = _decimal(value)
     if parsed is None:
         if value in (None, ""):
@@ -67,31 +69,28 @@ def validate_cost(value: object, field: str) -> Decimal | None:
         raise AppError(ErrorCode.VALIDATION_ERROR, field + " 必须是数字")
     if parsed < 0:
         raise AppError(ErrorCode.VALIDATION_ERROR, field + " 不能为负数")
-    return parsed.quantize(_PRICE_QUANTUM, rounding=ROUND_HALF_UP)
+    return int((parsed * MICRO).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def validate_markup(value: object) -> Decimal:
-    """Validate a markup: must be > 0 (no free rides) and <= 100."""
+def validate_markup(value: object) -> int:
+    """Validate a markup ratio; returns basis points (must be > 0 and <= 100)."""
     parsed = _decimal(value)
     if parsed is None:
         raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须是数字")
     if parsed <= 0:
         raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须大于 0（花费 = 成本 × 倍率）")
-    if parsed > MAX_MARKUP:
+    bp = int((parsed * BP_SCALE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    if bp > MAX_MARKUP_BP:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"markup 不能超过 {MAX_MARKUP}",
+            "markup 不能超过 100",
             details={"markup": decimal_text(parsed)},
         )
-    return parsed.quantize(_MARKUP_QUANTUM, rounding=ROUND_HALF_UP)
+    return bp
 
 
-def round_half_up_micro(value: int, denominator: int = 1_000_000) -> int:
-    """Integer half-up division by 1M, the one rounding rule for micro amounts.
-
-    Used where a micro numerator is built outside `cost_micro` (the cache-price
-    term of a cost entry); the model-row path rounds inside `cost_micro`.
-    """
+def round_half_up_micro(value: int, denominator: int = MICRO) -> int:
+    """Integer half-up division by 1M, the one rounding rule for micro amounts."""
     if value >= 0:
         return (value + denominator // 2) // denominator
     return -((-value + denominator // 2) // denominator)
@@ -100,37 +99,35 @@ def round_half_up_micro(value: int, denominator: int = 1_000_000) -> int:
 def cost_micro(
     input_tokens: int,
     output_tokens: int,
-    cost_input_per_1m: Decimal | None,
-    cost_output_per_1m: Decimal | None,
+    cost_input_per_1m_micro: int | None,
+    cost_output_per_1m_micro: int | None,
 ) -> int | None:
     """Exact request cost in micro; None when a token bucket has no configured price.
 
-    Zero-token buckets never require a price (a text-only request has no output
-    price dependency), and a fully unpriced model is None rather than 0.
+    micro-per-1M x tokens already carries the two 1M factors; one HALF_UP
+    division by 1M at the micro boundary is the single rounding step.
     """
     input_tokens = max(int(input_tokens or 0), 0)
     output_tokens = max(int(output_tokens or 0), 0)
-    if cost_input_per_1m is None and cost_output_per_1m is None:
+    if cost_input_per_1m_micro is None and cost_output_per_1m_micro is None:
         return None
-    if input_tokens > 0 and cost_input_per_1m is None:
+    if input_tokens > 0 and cost_input_per_1m_micro is None:
         return None
-    if output_tokens > 0 and cost_output_per_1m is None:
+    if output_tokens > 0 and cost_output_per_1m_micro is None:
         return None
-    # price is CNY per 1M tokens; micro = tokens x price (the two 1M factors cancel),
-    # so one HALF_UP rounding at the micro boundary is exact for this unit system.
-    numerator = Decimal(0)
-    if cost_input_per_1m is not None:
-        numerator += Decimal(input_tokens) * cost_input_per_1m
-    if cost_output_per_1m is not None:
-        numerator += Decimal(output_tokens) * cost_output_per_1m
-    return _money(numerator)
+    numerator = 0
+    if cost_input_per_1m_micro is not None:
+        numerator += input_tokens * int(cost_input_per_1m_micro)
+    if cost_output_per_1m_micro is not None:
+        numerator += output_tokens * int(cost_output_per_1m_micro)
+    return round_half_up_micro(numerator)
 
 
-def spend_micro(cost_amount_micro: int | None, markup: Decimal | None) -> int | None:
-    """花费 = 成本 × 倍率 (rounded once); None stays unpriced."""
-    if cost_amount_micro is None or markup is None:
+def spend_micro(cost_amount_micro: int | None, markup_bp: int | None) -> int | None:
+    """花费 = 成本 × 倍率 (one rounding); None stays unpriced."""
+    if cost_amount_micro is None or markup_bp is None:
         return None
-    return _money(Decimal(cost_amount_micro) * markup)
+    return round_half_up_micro(int(cost_amount_micro) * int(markup_bp), BP_SCALE)
 
 
 def margin_micro(spend: int | None, cost: int | None) -> int | None:
@@ -141,20 +138,26 @@ def margin_micro(spend: int | None, cost: int | None) -> int | None:
 
 
 def markup_ratio(spend: int | None, cost: int | None) -> Decimal | None:
-    """Effective markup = 花费 / 成本; None when cost is unknown or zero (no divide by 0)."""
+    """Effective markup = 花费 / 成本; None when cost is unknown or zero."""
     if spend is None or cost is None or cost == 0:
         return None
     return (Decimal(spend) / Decimal(cost)).quantize(_MARKUP_QUANTUM, rounding=ROUND_HALF_UP)
 
 
+def markup_bp_of_ratio(value: Decimal | None) -> int | None:
+    if value is None:
+        return None
+    return int((value * BP_SCALE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def unit_prices(model: UpstreamModelORM) -> tuple[Decimal | None, Decimal | None]:
-    """(input, output) effective unit prices = cost x markup for one upstream model."""
-    markup = _decimal(getattr(model, "markup", None)) or ONE
-    cost_input = _decimal(getattr(model, "cost_input_per_1m", None))
-    cost_output = _decimal(getattr(model, "cost_output_per_1m", None))
+    """(input, output) effective unit prices in micro-per-1M = cost x markup."""
+    markup = Decimal(int(getattr(model, "markup_bp", 12_000) or 12_000)) / BP_SCALE
+    cost_input = getattr(model, "cost_input_per_1m_micro", None)
+    cost_output = getattr(model, "cost_output_per_1m_micro", None)
     return (
-        cost_input * markup if cost_input is not None else None,
-        cost_output * markup if cost_output is not None else None,
+        (Decimal(int(cost_input)) * markup) if cost_input is not None else None,
+        (Decimal(int(cost_output)) * markup) if cost_output is not None else None,
     )
 
 
@@ -162,7 +165,7 @@ def _weight(context: str, target: ModelTargetORM) -> Decimal:
     """Member weight: routing mode decides; weighted uses the stored weight."""
     if context == "weighted":
         return Decimal(max(int(target.weight or 0), 0))
-    return ONE
+    return Decimal(1)
 
 
 def public_model_price(
@@ -207,8 +210,12 @@ def public_model_price(
         "name": model.name,
         "routing_mode": context,
         "currency": "USD",
-        "price_input_per_1m": decimal_text(price_input),
-        "price_output_per_1m": decimal_text(price_output),
+        "price_input_per_1m": (
+            decimal_text(price_input / MICRO) if price_input is not None else None
+        ),
+        "price_output_per_1m": (
+            decimal_text(price_output / MICRO) if price_output is not None else None
+        ),
         "priced_members": priced_members,
         "total_members": len(targets),
         "weight_basis": "weight" if context == "weighted" else "equal",
@@ -232,22 +239,16 @@ def public_model_price_rows(session: Session) -> list[dict]:
     return output
 
 
-# ------------------------------------------------------- ADR-020 price JSON export/import
+# ------------------------------------------------------- price JSON export/import
 
 PRICE_EXPORT_SCHEMA_VERSION = 1
-#: v1 scope note carried in every export payload and doc: cache prices stay on the
-#: legacy versioned book (/admin/prices/upstream) and are not part of this file.
-CACHE_PRICES_SCOPE = "not_included_v1"
+#: v1 scope note: cache prices live on the model row now and are still not part
+#: of the legacy three-field export file.
+CACHE_PRICES_SCOPE = "on_model_row"
 
 
 def export_model_prices(session: Session) -> dict:
-    """Current effective prices for every upstream model (ADR-020 authority).
-
-    Model rows are the one truth source, so the export covers exactly the three
-    editable fields (cost in / out per 1M + markup) plus the locators. Decimals
-    travel as strings in the same wire form as the model list endpoint, and
-    unpriced costs export as null - re-importing an unedited export is a no-op.
-    """
+    """Current effective prices for every upstream model (micro columns)."""
     rows = session.scalars(
         select(UpstreamModelORM).order_by(
             UpstreamModelORM.upstream_id, UpstreamModelORM.name, UpstreamModelORM.id
@@ -262,9 +263,9 @@ def export_model_prices(session: Session) -> dict:
                 "id": row.id,
                 "name": row.name,
                 "model_type": row.model_type,
-                "cost_input_per_1m": decimal_text(row.cost_input_per_1m),
-                "cost_output_per_1m": decimal_text(row.cost_output_per_1m),
-                "markup": markup_text(row.markup),
+                "cost_input_per_1m": micro_text(row.cost_input_per_1m_micro),
+                "cost_output_per_1m": micro_text(row.cost_output_per_1m_micro),
+                "markup": markup_text(row.markup_bp),
             }
             for row in rows
         ],
@@ -277,12 +278,6 @@ def _locate_import_target(
     model_id: str,
     name: str,
 ) -> UpstreamModelORM | None:
-    """Resolve one import row to an existing model row; None means "report an error".
-
-    id wins when present (an unknown id is an error, not a fallback: a silent
-    name fallback could price the wrong row); name is only used when id is
-    absent, and an ambiguous name is an error (names are not unique upstream).
-    """
     if model_id:
         if model_id not in models:
             raise LookupError(f"未知上游模型 id: {model_id}")
@@ -300,23 +295,14 @@ def _locate_import_target(
 
 
 def import_model_prices(session: Session, rows: list[dict]) -> dict:
-    """Validate the whole batch, then update model rows in one transaction.
-
-    Every row must resolve to an existing upstream_model (id first, then name);
-    provided prices must pass validate_cost / validate_markup (same bounds as
-    the single-row editor). Blank price fields (missing / null / "") leave that
-    field untouched - the console batch editor sends blanks for columns it does
-    not edit. Unknown models, out-of-range values and duplicate entries fail
-    the WHOLE import with per-line errors before any row is written; the
-    caller commits only on success, so a rejected batch changes nothing.
-    """
+    """Validate the whole batch, then update model rows in one transaction."""
     models = {row.id: row for row in session.scalars(select(UpstreamModelORM)).all()}
     by_name: dict[str, list[UpstreamModelORM]] = {}
     for row in models.values():
         by_name.setdefault(row.name, []).append(row)
 
     errors: list[dict] = []
-    updates: list[tuple[UpstreamModelORM, dict[str, Decimal]]] = []
+    updates: list[tuple[UpstreamModelORM, dict[str, int]]] = []
     claimed: set[str] = set()
     for index, item in enumerate(rows):
         model_id = str(item.get("id") or "").strip()
@@ -336,16 +322,22 @@ def import_model_prices(session: Session, rows: list[dict]) -> dict:
             )
             continue
         problems: list[str] = []
-        patch: dict[str, Decimal] = {}
-        for field in ("cost_input_per_1m", "cost_output_per_1m", "markup"):
+        patch: dict[str, int] = {}
+        for field, column in (
+            ("cost_input_per_1m", "cost_input_per_1m_micro"),
+            ("cost_output_per_1m", "cost_output_per_1m_micro"),
+            ("markup", "markup_bp"),
+        ):
             value = item.get(field)
-            if value is None:  # blank = untouched (validator normalized "" to None)
+            if value is None:
                 continue
             try:
                 if field == "markup":
-                    patch[field] = validate_markup(value)
+                    patch[column] = validate_markup(value)
                 else:
-                    patch[field] = validate_cost(value, field)
+                    parsed = validate_cost(value, field)
+                    if parsed is not None:
+                        patch[column] = parsed
             except AppError as exc:
                 problems.append(exc.message)
         if problems:
@@ -364,7 +356,7 @@ def import_model_prices(session: Session, rows: list[dict]) -> dict:
     changed = 0
     skipped = 0
     for target, patch in updates:
-        if not patch:  # locator-only row: nothing to write
+        if not patch:
             skipped += 1
             continue
         for field, value in patch.items():

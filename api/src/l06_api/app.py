@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 
@@ -19,8 +20,9 @@ from l01_core.crypto import AesGcmBox, SecretBox
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import DEV_ADMIN_PASSWORD, DEV_SECRET_KEY, get_settings
 from l04_repo.base import init_db, make_engine, make_sessionmaker
-from l04_repo.orm import ApiKeyORM, UpstreamKeyORM
-from l05_service import auth, auto_public, availability, roles, user_tree
+from l04_repo.orm import ApiKeyORM, UpstreamORM
+from l04_repo.repository import ensure_settings_row
+from l05_service import auth, auto_public, roles, user_tree
 from l05_service.playground_identity import ensure_playground_identity, ensure_test_identity
 from l06_api.auth_middleware import AdminSessionMiddleware
 from l06_api.money_filter import MoneyVisibilityMiddleware
@@ -312,6 +314,19 @@ def _first_ciphertext(session, orm_class) -> str:
     return session.scalars(select(column).where(column != "").limit(1)).first() or ""
 
 
+def _first_upstream_key_ciphertext(session) -> str:
+    """One non-empty ciphertext from upstreams.keys_json, or "" when empty."""
+    for keys_json in session.scalars(select(UpstreamORM.keys_json)).all():
+        try:
+            keys = json.loads(keys_json or "[]")
+        except ValueError:
+            continue
+        for key in keys if isinstance(keys, list) else ():
+            if isinstance(key, dict) and key.get("key_enc"):
+                return str(key["key_enc"])
+    return ""
+
+
 def _check_master_key(settings, session_factory) -> None:
     """Refuse startup when existing ciphertext cannot be decrypted (W10 ticket 33).
 
@@ -326,7 +341,7 @@ def _check_master_key(settings, session_factory) -> None:
     # this probe must follow the new ciphertext column at that point.
     with session_factory() as session:
         probes = (
-            ("上游密钥", upstream_key, _first_ciphertext(session, UpstreamKeyORM)),
+            ("上游密钥", upstream_key, _first_upstream_key_ciphertext(session)),
             ("连接密钥", client_key, _first_ciphertext(session, ApiKeyORM)),
         )
     broken: list[str] = []
@@ -405,6 +420,7 @@ def create_app(
     _check_master_key(settings, session_factory)
     # Built-in roles are data: seed missing rows once per app start (idempotent).
     with session_factory() as seed_session:
+        ensure_settings_row(seed_session)
         roles.ensure_builtin_roles(seed_session)
         # Root user D (ticket 04): every consumer account hangs under it.
         user_tree.ensure_root_user(seed_session)
@@ -415,9 +431,6 @@ def create_app(
         # first render/apply; otherwise the data plane 401s until the next save.
         ensure_playground_identity(seed_session)
         ensure_test_identity(seed_session)
-        # ADR-004: adopt any pre-existing row deadline into its managed rule so
-        # availability_rules is the only write authority (idempotent, additive).
-        availability.migrate_legacy_cooldowns(seed_session)
         # W9: existing databases get the direct-call <upstream>/<model> rows
         # backfilled once; new models are created by crud.create_upstream_model.
         try:

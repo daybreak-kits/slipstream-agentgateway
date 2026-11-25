@@ -166,6 +166,9 @@ class UsageEvent:
     requested_model: str = ""
     public_model: str = ""
     upstream_model: str = ""
+    #: The model the request asked the upstream for (attribution ticket fills it).
+    request_upstream_model: str = ""
+    #: Upstream access-point name; the W2 event column is upstream_name.
     provider: str = ""
     api_key_id: str | None = None
     input_tokens: int = 0

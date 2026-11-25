@@ -27,6 +27,7 @@ from pathlib import Path
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 #: Fallback retention window when the operator setting is absent/invalid.
 DEFAULT_LOG_RETENTION_DAYS = 30
@@ -174,7 +175,25 @@ class Settings(BaseSettings):
     # pointed at without a code change; the adopt pass degrades to the last
     # stored snapshot whenever the fetch fails.
     models_dev_url: str = "https://models.dev/api.json"
+    # W2: files that belong to the control plane but not to a table (the
+    # models.dev snapshot today). Empty = the directory of the SQLite database
+    # (./.data_store by default); Docker mounts it at /data.
+    state_dir: str = Field(default="", validation_alias="SLIPSTREAM_STATE_DIR")
     models_dev_timeout_seconds: float = 60.0
+
+    @model_validator(mode="after")
+    def _resolve_state_dir(self) -> Settings:
+        """Resolve the state directory, defaulting next to the SQLite database."""
+        if self.state_dir.strip():
+            self.state_dir = str(Path(self.state_dir).expanduser().resolve())
+            return self
+        url = make_url(self.database_url) if self.database_url else None
+        database = url.database if url is not None and url.get_backend_name() == "sqlite" else None
+        if database and database not in (":memory:",) and not database.startswith("file:"):
+            self.state_dir = str(Path(database).expanduser().resolve().parent)
+        else:
+            self.state_dir = str(Path("./.data_store").resolve())
+        return self
 
     @model_validator(mode="after")
     def _resolve_config_dir(self) -> Settings:

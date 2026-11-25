@@ -17,12 +17,11 @@ from l01_core.settings import Settings, get_settings
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import (
     ApiKeyORM,
-    ChargeEntryORM,
-    CostEntryORM,
     GatewayUsageEventORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
+    UsageEventPayloadORM,
     UserORM,
 )
 from l05_service import auth, log_facts, log_query
@@ -116,19 +115,6 @@ def _log_page_items(
     """Assemble items for the selected page only; money is lazy."""
     if not rows:
         return []
-    event_ids = [row.event_id for row in rows]
-    cost_by_event = {
-        entry.gateway_event_id: entry
-        for entry in session.scalars(
-            select(CostEntryORM).where(CostEntryORM.gateway_event_id.in_(event_ids))
-        )
-    }
-    charge_by_event = {
-        entry.gateway_event_id: entry
-        for entry in session.scalars(
-            select(ChargeEntryORM).where(ChargeEntryORM.gateway_event_id.in_(event_ids))
-        )
-    }
     if identities is None:
         identities = _identity_tables_for_rows(session, rows)
     upstream_ids_by_name, public_ids_by_name, priorities = _model_reference_maps(session)
@@ -138,8 +124,6 @@ def _log_page_items(
     for row in rows:
         public_id = public_ids_by_name.get(row.public_model, "")
         upstream_id = upstream_ids_by_name.get(row.upstream_model, "")
-        cost = cost_by_event.get(row.event_id)
-        charge = charge_by_event.get(row.event_id)
         attempts = attempts_by_key.get(row.correlation_key or "")
         items.append(
             _log_item(
@@ -147,9 +131,9 @@ def _log_page_items(
                 identity=identities[row.event_id],
                 upstream_model_id=upstream_id,
                 target_priority=priorities.get((public_id, upstream_id)) if public_id else None,
-                cost_micro=cost.amount_micro if cost else None,
-                charge_micro=charge.amount_micro if charge else None,
-                currency=(charge.currency if charge else (cost.currency if cost else "")),
+                cost_micro=row.cost_amount_micro,
+                charge_micro=row.charge_amount_micro,
+                currency=(row.charge_currency or row.cost_currency or ""),
                 attempts=attempts,
             )
         )
@@ -170,7 +154,8 @@ def _scan_log_keywords(
     page_rows: list[GatewayUsageEventORM] = []
     page_identities: dict[str, tuple[str, str, str]] = {}
     for row in session.scalars(stmt.execution_options(yield_per=500)):
-        raw = log_facts.raw_of(row.raw_json)
+        payload = session.get(UsageEventPayloadORM, row.event_id)
+        raw = log_facts.raw_of(payload.payload if payload is not None else None)
         identity = log_facts.identity_of(row.api_key_id, keys_by_id, users_by_id)
         if not log_query.matches_keywords(row, identity=identity, raw=raw, keywords=keywords):
             continue
@@ -225,7 +210,7 @@ def _log_item(
         "upstream_model": row.upstream_model,
         "upstream_model_id": upstream_model_id,
         "target_priority": target_priority,
-        "provider": row.provider,
+        "provider": row.upstream_name,
         "user_id": user_id,
         "user_name": user_name,
         "api_key_id": row.api_key_id or "",
@@ -255,19 +240,15 @@ def _log_item(
 
 
 def _log_join(selectable, *, identity: bool, cost: bool = False, charge: bool = False):
-    """Attach the joins a filter or an ORDER BY needs; every join is 1:1 on a key."""
+    """Attach the joins a filter or an ORDER BY needs; every join is 1:1 on a key.
+
+    cost/charge are accepted for call-site compatibility: since W2 both groups
+    are columns on the event row, so no money join exists anymore.
+    """
     if identity:
         selectable = selectable.outerjoin(
             ApiKeyORM, ApiKeyORM.id == GatewayUsageEventORM.api_key_id
         ).outerjoin(UserORM, UserORM.id == ApiKeyORM.user_id)
-    if cost:
-        selectable = selectable.outerjoin(
-            CostEntryORM, CostEntryORM.gateway_event_id == GatewayUsageEventORM.event_id
-        )
-    if charge:
-        selectable = selectable.outerjoin(
-            ChargeEntryORM, ChargeEntryORM.gateway_event_id == GatewayUsageEventORM.event_id
-        )
     return selectable
 
 
@@ -292,9 +273,9 @@ def _log_order_by(sort: str, order: str):
     elif sort == "total_tokens":
         primary = func.coalesce(GatewayUsageEventORM.total_tokens, 0)
     elif sort == "cost_micro":
-        primary = func.coalesce(CostEntryORM.amount_micro, -1)
+        primary = func.coalesce(GatewayUsageEventORM.cost_amount_micro, -1)
     else:
-        primary = func.coalesce(ChargeEntryORM.amount_micro, -1)
+        primary = func.coalesce(GatewayUsageEventORM.charge_amount_micro, -1)
     return (primary.desc() if descending else primary.asc(), *tiebreak)
 
 
@@ -446,10 +427,6 @@ def log_detail(
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"log entry not found: {event_id}")
     keys_by_id, users_by_id = log_facts.identity_tables(session)
-    cost = session.scalar(select(CostEntryORM).where(CostEntryORM.gateway_event_id == event_id))
-    charge = session.scalar(
-        select(ChargeEntryORM).where(ChargeEntryORM.gateway_event_id == event_id)
-    )
     public = session.scalar(select(PublicModelORM).where(PublicModelORM.name == row.public_model))
     umodel = session.scalar(
         select(UpstreamModelORM).where(UpstreamModelORM.name == row.upstream_model)
@@ -474,9 +451,9 @@ def log_detail(
         identity=log_facts.identity_of(row.api_key_id, keys_by_id, users_by_id),
         upstream_model_id=umodel.id if umodel is not None else "",
         target_priority=target.priority if target is not None else None,
-        cost_micro=cost.amount_micro if cost else None,
-        charge_micro=charge.amount_micro if charge else None,
-        currency=(charge.currency if charge else (cost.currency if cost else "")),
+        cost_micro=row.cost_amount_micro,
+        charge_micro=row.charge_amount_micro,
+        currency=(row.charge_currency or row.cost_currency or ""),
         attempts=attempts,
     )
 

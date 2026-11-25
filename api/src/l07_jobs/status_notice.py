@@ -32,7 +32,7 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import local_today, now_ms
 from l04_repo.orm import ConfigRevisionORM
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import JOB_DAILY_STATUS_CHECK, job_state, put_job_state
 from l05_service.rollout import RevisionStatus
 from l05_service.status_notice import CONTROL_PLANE_VERSION, apply_check_result
 from l06_api.adapter_factory import make_adapter
@@ -44,7 +44,7 @@ LOGGER = logging.getLogger("slipstream.jobs")
 STATUS_CHECK_INTERVAL_S = 24 * 3600
 
 #: app_settings key recording the last-run local date (restart/multi-replica gate).
-STATUS_CHECK_LAST_RUN_KEY = "daily_status_check_last_run"
+STATUS_CHECK_LAST_RUN_KEY = "last_run_date"
 
 #: Neutral check ids reported in the notice payload.
 CHECK_CONFIG_HASH = "config_hash"
@@ -186,13 +186,17 @@ def make_status_check_job(
 
     async def _job() -> dict:
         with session_factory() as session:
-            last_run_date = get_setting(session, STATUS_CHECK_LAST_RUN_KEY)
+            last_run_date = job_state(session, JOB_DAILY_STATUS_CHECK).get(
+                STATUS_CHECK_LAST_RUN_KEY
+            )
         if last_run_date == local_today():
             LOGGER.info("daily status check already ran today (%s); skipping", last_run_date)
             return {"skipped": True}
         result = run_status_check(session_factory, resolved)
         with session_factory() as session:
-            put_setting(session, STATUS_CHECK_LAST_RUN_KEY, local_today(), now_ms())
+            state = job_state(session, JOB_DAILY_STATUS_CHECK)
+            state[STATUS_CHECK_LAST_RUN_KEY] = local_today()
+            put_job_state(session, JOB_DAILY_STATUS_CHECK, state)
             session.commit()
         return result
 

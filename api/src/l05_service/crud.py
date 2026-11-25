@@ -166,9 +166,7 @@ def create_upstream(
         alias=alias.strip(),
         base_url=base_url,
         api_style=api_style,
-        # ADR-026: no inline credential anymore - the key row created below is
-        # the single source the renderer expands into per-key providers.
-        api_key_enc="",
+        # ADR-026/W2: credentials live in keys_json (created below).
         transforms_json=transforms_json,
         max_buffer_bytes=max_buffer_bytes,
         created_at_ms=now_ms(),

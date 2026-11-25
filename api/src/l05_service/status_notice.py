@@ -18,21 +18,25 @@ notify again.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from l01_core.timeutil import ms_to_iso
-from l04_repo.repository import get_setting, put_setting
+from l04_repo.repository import (
+    JOB_DAILY_STATUS_CHECK,
+    get_job,
+    job_state,
+    put_job_state,
+)
 
 #: The control-plane release version; a pin test keeps it in step with
 #: api/pyproject.toml and web/package.json (tests/unit/test_status_notice.py).
 CONTROL_PLANE_VERSION = "0.1.0"
 
-#: app_settings keys: the pollable notice payload and the dedup state.
-STATUS_NOTICE_KEY = "daily_status_notice"
-STATUS_STATE_KEY = "daily_status_check_state"
+#: jobs row slots: the pollable notice payload and the dedup state.
+STATUS_NOTICE_KEY = "notice_store"
+STATUS_STATE_KEY = "state"
 
 #: Same-problem dedup window: one reminder per problem per 24 hours.
 STATUS_NOTICE_WINDOW_MS = 24 * 3600 * 1000
@@ -45,14 +49,8 @@ CHECK_TITLES = {
 
 
 def _load(session: Session, key: str) -> dict[str, Any]:
-    """Stored JSON object, or {} when absent/corrupt (the store self-heals)."""
-    raw = get_setting(session, key)
-    if raw is None:
-        return {}
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return {}
+    """Stored JSON object from the daily_status_check jobs state, or {}."""
+    value = job_state(session, JOB_DAILY_STATUS_CHECK).get(key)
     return value if isinstance(value, dict) else {}
 
 
@@ -122,8 +120,13 @@ def apply_check_result(
         and notices == store.get("notices")
     )
     if not unchanged:
-        put_setting(session, STATUS_NOTICE_KEY, json.dumps(payload, ensure_ascii=False), now)
-        put_setting(session, STATUS_STATE_KEY, json.dumps({"problems": problems}), now)
+        state_payload = job_state(session, JOB_DAILY_STATUS_CHECK)
+        state_payload[STATUS_NOTICE_KEY] = payload
+        state_payload[STATUS_STATE_KEY] = {"problems": problems}
+        put_job_state(session, JOB_DAILY_STATUS_CHECK, state_payload, stamp=now)
+        job = get_job(session, JOB_DAILY_STATUS_CHECK)
+        job.last_run_at_ms = now
+        job.last_status = "ok"
     return notices
 
 

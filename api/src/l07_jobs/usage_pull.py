@@ -8,10 +8,10 @@ from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l03_adapters.spi import DataPlaneAdapter
-from l05_service.usage_pull import CURSOR_KEY, pull_once
+from l05_service.usage_pull import pull_once
 from l06_api.adapter_factory import make_adapter
 
-__all__ = ["CURSOR_KEY", "make_pull_job", "pull_job", "pull_once"]
+__all__ = ["make_pull_job", "pull_job", "pull_once"]
 
 
 async def pull_job(session_factory: sessionmaker, adapter: DataPlaneAdapter | None = None) -> int:

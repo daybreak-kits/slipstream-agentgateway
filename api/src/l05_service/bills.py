@@ -13,6 +13,7 @@ never sees a made-up number.
 
 from __future__ import annotations
 
+import json
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -21,8 +22,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
-from l01_core.settings import get_settings
-from l04_repo.orm import ChargeEntryORM, CostEntryORM, FxSnapshotORM, PublicModelORM, UserORM
+from l04_repo.orm import GatewayUsageEventORM, PublicModelORM, UserORM
+from l04_repo.repository import get_settings_row
 from l05_service import aggregates, money, user_tree
 from l05_service.auth import Principal
 
@@ -48,14 +49,21 @@ def _currency(value: str | None) -> str:
 
 def _rates(session: Session) -> tuple[str, dict[str, int]]:
     """Report currency plus the latest fx rate per currency (report currency = 1)."""
-    report_currency = _currency(get_settings().report_currency) or "USD"
+    row = get_settings_row(session)
+    report_currency = _currency(row.report_currency) or "USD"
     rates: dict[str, int] = {report_currency: MICRO}
-    for snapshot in session.scalars(
-        select(FxSnapshotORM).order_by(FxSnapshotORM.as_of_ms.desc())
-    ).all():
-        code = _currency(snapshot.currency)
-        if code:
-            rates.setdefault(code, snapshot.rate_micro)
+    try:
+        stored = json.loads(row.fx_rates_json or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    for code, entry in (stored.items() if isinstance(stored, dict) else ()):
+        try:
+            rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
+        except (KeyError, TypeError, ValueError):
+            continue
+        normalized = _currency(code)
+        if normalized:
+            rates.setdefault(normalized, rate)
     return report_currency, rates
 
 
@@ -106,32 +114,28 @@ def _body(bucket: _Bucket, rates: dict[str, int], report_currency: str, **extra)
     return payload
 
 
-def _add(bucket: _Bucket, charge: ChargeEntryORM, cost: CostEntryORM | None) -> None:
+def _add(bucket: _Bucket, event: GatewayUsageEventORM) -> None:
+    """One event row (cost and charge are columns on it since W2)."""
     bucket.requests += 1
-    bucket.input_tokens += int(charge.input_tokens or 0)
-    bucket.output_tokens += int(charge.output_tokens or 0)
-    charge_currency = _currency(charge.currency)
-    if charge.amount_micro is not None and charge_currency and charge.status in ("ok", "free"):
-        bucket.charges[charge_currency] += int(charge.amount_micro)
-    if cost is not None and cost.status == "ok" and cost.amount_micro is not None:
-        cost_currency = _currency(cost.currency)
+    bucket.input_tokens += int(event.input_tokens or 0)
+    bucket.output_tokens += int(event.output_tokens or 0)
+    charge_currency = _currency(event.charge_currency)
+    if (
+        event.charge_amount_micro is not None
+        and charge_currency
+        and event.charge_status in ("ok", "free")
+    ):
+        bucket.charges[charge_currency] += int(event.charge_amount_micro)
+    if event.cost_status == "ok" and event.cost_amount_micro is not None:
+        cost_currency = _currency(event.cost_currency)
         if cost_currency:
-            bucket.costs[cost_currency] += int(cost.amount_micro)
-    if charge.status == "unpriced" or cost is None or cost.status == "unpriced":
+            bucket.costs[cost_currency] += int(event.cost_amount_micro)
+    if (
+        event.billed_at_ms is None
+        or event.charge_status == "unpriced"
+        or event.cost_status == "unpriced"
+    ):
         bucket.unpriced += 1
-
-
-def _costs_for_events(session: Session, event_ids: set[str]) -> dict[str, CostEntryORM]:
-    """Cost rows for the given events; chunked to stay under SQLite's bind limit."""
-    found: dict[str, CostEntryORM] = {}
-    ids = sorted(event_ids)
-    for start in range(0, len(ids), 400):
-        chunk = ids[start : start + 400]
-        for row in session.scalars(
-            select(CostEntryORM).where(CostEntryORM.gateway_event_id.in_(chunk))
-        ).all():
-            found[row.gateway_event_id] = row
-    return found
 
 
 def my_spend(
@@ -183,18 +187,17 @@ def my_spend(
 
     charges = list(
         session.scalars(
-            select(ChargeEntryORM)
+            select(GatewayUsageEventORM)
             .where(
-                ChargeEntryORM.created_at_ms >= from_ms,
-                ChargeEntryORM.created_at_ms < to_ms,
+                GatewayUsageEventORM.started_at_ms >= from_ms,
+                GatewayUsageEventORM.started_at_ms < to_ms,
+                GatewayUsageEventORM.charge_user_id.is_not(None),
             )
-            .order_by(ChargeEntryORM.created_at_ms, ChargeEntryORM.id)
+            .order_by(GatewayUsageEventORM.started_at_ms, GatewayUsageEventORM.event_id)
         ).all()
     )
     if ids is not None:
-        charges = [row for row in charges if row.user_id in ids]
-
-    costs = _costs_for_events(session, {row.gateway_event_id for row in charges})
+        charges = [row for row in charges if row.charge_user_id in ids]
     starts = aggregates.bucket_starts(from_ms, to_ms, bucket, tz)
     series = [_Bucket() for _ in starts]
     summary = _Bucket()
@@ -202,17 +205,16 @@ def my_spend(
     by_model: dict[str, _Bucket] = {}
 
     for charge in charges:
-        cost = costs.get(charge.gateway_event_id)
-        position = bisect_right(starts, charge.created_at_ms) - 1
+        position = bisect_right(starts, charge.started_at_ms) - 1
         targets = [
             summary,
-            by_user.setdefault(charge.user_id or "", _Bucket()),
+            by_user.setdefault(charge.charge_user_id or "", _Bucket()),
             by_model.setdefault(charge.public_model_id or "", _Bucket()),
         ]
         if 0 <= position < len(series):
             targets.append(series[position])
         for item in targets:
-            _add(item, charge, cost)
+            _add(item, charge)
 
     user_names = {row.id: row.name for row in session.scalars(select(UserORM)).all()}
     model_names = {row.id: row.name for row in session.scalars(select(PublicModelORM)).all()}

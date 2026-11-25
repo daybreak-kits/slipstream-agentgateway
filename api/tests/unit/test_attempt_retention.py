@@ -89,7 +89,13 @@ def test_log_cleanup_job_appends_the_attempt_pass(engine_and_sessionmaker, tmp_p
     # deployment); the appended control-plane attempt pass must still run.
     counts = cleanup_job(factory, Settings(data_plane_config_dir=str(tmp_path / "ag-config")))
 
-    assert counts == {"request_logs": 0, "request_log_payloads": 0, "request_attempts": 1}
+    assert counts == {
+        "request_logs": 0,
+        "request_log_payloads": 0,
+        "request_attempts": 1,
+        "usage_event_payloads": 0,
+        "audit_logs": 0,
+    }
     with factory() as session:
         assert set(session.scalars(select(RequestAttemptORM.correlation_key)).all()) == {
             "trace_fresh"

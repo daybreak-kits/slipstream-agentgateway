@@ -8,13 +8,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
-from l04_repo.orm import (
-    ChargeEntryORM,
-    CostEntryORM,
-    GatewayUsageEventORM,
-    LedgerEntryORM,
-    UserDailyORM,
-)
+from l04_repo.orm import GatewayUsageEventORM, LedgerEntryORM
 from l05_service import auth, user_tree
 from l05_service.usage_pull import pull_once
 from l06_api.adapter_factory import make_adapter
@@ -34,7 +28,8 @@ def _event_body(row: GatewayUsageEventORM) -> dict:
         "http_status": row.http_status,
         "public_model": row.public_model,
         "upstream_model": row.upstream_model,
-        "provider": row.provider,
+        "provider": row.upstream_name,
+        "upstream_name": row.upstream_name,
         "api_key_id": row.api_key_id,
         "input_tokens": row.input_tokens,
         "output_tokens": row.output_tokens,
@@ -76,20 +71,22 @@ def event_detail(
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"usage event not found: {event_id}")
     body = _event_body(row)
-    cost = session.scalars(
-        select(CostEntryORM).where(CostEntryORM.gateway_event_id == event_id)
-    ).first()
-    charge = session.scalars(
-        select(ChargeEntryORM).where(ChargeEntryORM.gateway_event_id == event_id)
-    ).first()
     body["cost"] = (
-        {"amount_micro": cost.amount_micro, "currency": cost.currency, "status": cost.status}
-        if cost
+        {
+            "amount_micro": row.cost_amount_micro,
+            "currency": row.cost_currency,
+            "status": row.cost_status,
+        }
+        if row.cost_status
         else None
     )
     body["charge"] = (
-        {"amount_micro": charge.amount_micro, "currency": charge.currency, "status": charge.status}
-        if charge
+        {
+            "amount_micro": row.charge_amount_micro,
+            "currency": row.charge_currency,
+            "status": row.charge_status,
+        }
+        if row.charge_status
         else None
     )
     return body
@@ -128,35 +125,6 @@ def list_ledger(
             "ref_type": row.ref_type,
             "ref_id": row.ref_id,
             "created_at_ms": row.created_at_ms,
-        }
-        for row in rows
-    ]
-
-
-@router.get("/admin/usage/daily", openapi_extra={"x-money-amount-class": "spend"})
-def list_daily(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("logs:read")),
-    page_size: int = 50,
-    offset: int = 0,
-) -> list[dict]:
-    """User/day charge aggregates for the visible user set (revenue dashboard)."""
-    limit, off = page_params(page_size, offset)
-    visible = user_tree.visible_ids(session, principal)
-    query = select(UserDailyORM)
-    if visible is not None:
-        query = query.where(UserDailyORM.user_id.in_(visible))
-    rows = session.scalars(query.offset(off).limit(limit)).all()
-    return [
-        {
-            "day": row.day,
-            "user_id": row.user_id,
-            "requests": row.requests,
-            "input_tokens": row.input_tokens,
-            "output_tokens": row.output_tokens,
-            "amount_micro": row.amount_micro,
-            "currency": row.currency,
-            "estimate": True,
         }
         for row in rows
     ]

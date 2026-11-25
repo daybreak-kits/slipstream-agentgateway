@@ -6,10 +6,10 @@ first-class and stay supported.
 
 ``availability_rules`` is the only write authority. A model row's
 ``cooldown_until_ms`` is a projection/cache maintained by
-``sync_cooldown_projection``; rendering, the API and the console read the
+``cooldown_until_ms`` view; rendering, the API and the console read the
 evaluator below instead of interpreting that column independently. The column
 survives because old databases and the row-level "cooldown" action still have a
-single scalar to inspect; ``migrate_legacy_cooldowns`` turns a pre-existing
+single scalar to inspect; pre-existing row deadlines were folded into rules by
 future deadline into the managed rule on startup.
 
 State vocabulary shared by the API and rendering:
@@ -129,7 +129,7 @@ class AvailabilitySnapshot:
             scope=SCOPE_UPSTREAM_MODEL,
             scope_id=row.id,
             enabled=row.enabled,
-            cooldown_until_ms=row.cooldown_until_ms,
+            cooldown_until_ms=0,
             now_ms=self.now_ms,
             rules_by_scope=self.rules_by_scope,
             ancestor_scope=(SCOPE_UPSTREAM, upstream_id) if upstream_id else None,
@@ -141,7 +141,7 @@ class AvailabilitySnapshot:
             scope=SCOPE_PUBLIC_MODEL,
             scope_id=row.id,
             enabled=row.enabled,
-            cooldown_until_ms=row.cooldown_until_ms,
+            cooldown_until_ms=0,
             now_ms=self.now_ms,
             rules_by_scope=self.rules_by_scope,
         )
@@ -192,14 +192,30 @@ def rule_deadline_ms(rule: AvailabilityRuleORM, now_ms: int, tz: tzinfo | None =
 PUBLIC_MODEL_COOLDOWN_MESSAGE = "公开模型不支持冷却：冷却只属于上游模型（ADR-025）"
 
 
+def _owner_column(scope: str) -> Any:
+    """Typed owner column for a legacy scope name (four-FK availability table)."""
+    return getattr(
+        AvailabilityRuleORM,
+        {
+            SCOPE_UPSTREAM: "upstream_id",
+            SCOPE_UPSTREAM_MODEL: "upstream_model_id",
+            SCOPE_PUBLIC_MODEL: "public_model_id",
+            SCOPE_MODEL_TARGET: "model_target_id",
+        }.get(scope, ""),
+        None,
+    )
+
+
 def _cooldown_rules_of(session: Session, scope: str, scope_id: str) -> list[AvailabilityRuleORM]:
     """Every cooldown rule written for exactly one scope/id (bans excluded)."""
+    column = _owner_column(scope)
+    if column is None:
+        return []
     return list(
         session.scalars(
             select(AvailabilityRuleORM).where(
                 AvailabilityRuleORM.kind == "cooldown",
-                AvailabilityRuleORM.scope == scope,
-                AvailabilityRuleORM.scope_id == scope_id,
+                column == scope_id,
             )
         ).all()
     )
@@ -401,7 +417,6 @@ def evaluate(session: Session, now_ms: int | None = None) -> AvailabilitySnapsho
 
     targets = list(session.scalars(select(ModelTargetORM)).all())
     models = list(session.scalars(select(UpstreamModelORM)).all())
-    public_models = list(session.scalars(select(PublicModelORM)).all())
 
     targets_by_model: dict[str, set[str]] = {}
     targets_by_public: dict[str, set[str]] = {}
@@ -432,24 +447,6 @@ def evaluate(session: Session, now_ms: int | None = None) -> AvailabilitySnapsho
             blocked.add(rule.scope_id)
         else:
             raise AppError(ErrorCode.VALIDATION_ERROR, f"未知可用性 scope: {rule.scope}")
-
-    # Old databases may have a future deadline without a rule. It is read as a
-    # synthetic once-cooldown until migrate_legacy_cooldowns adopts it; the
-    # presence of a managed rule suppresses this fallback, so a stale projection
-    # can never extend a cooldown.
-    rule_ids = {rule.id for rule in rules}
-    for model in models:
-        if row_cooldown_rule_id(SCOPE_UPSTREAM_MODEL, model.id) in rule_ids:
-            continue
-        if int(model.cooldown_until_ms or 0) > moment:
-            excluded_models.add(model.id)
-            blocked.update(targets_by_model.get(model.id, ()))
-    for public in public_models:
-        if row_cooldown_rule_id(SCOPE_PUBLIC_MODEL, public.id) in rule_ids:
-            continue
-        if int(public.cooldown_until_ms or 0) > moment:
-            excluded_public.add(public.id)
-            blocked.update(targets_by_public.get(public.id, ()))
 
     return AvailabilitySnapshot(
         now_ms=moment,
@@ -508,7 +505,6 @@ def create_rule(
     )
     AVAILABILITY_REPO.add(session, rule)
     session.flush()
-    sync_cooldown_projection(session, scope=scope, scope_id=scope_id)
     return rule
 
 
@@ -533,7 +529,6 @@ def update_rule(session: Session, rule_id: str, changes: Mapping[str, Any]) -> A
     rule = AVAILABILITY_REPO.get(session, rule_id)
     if rule is None:
         raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
-    old_scope, old_scope_id = rule.scope, rule.scope_id
     merged: dict[str, Any] = {
         "kind": rule.kind,
         "scope": rule.scope,
@@ -568,8 +563,6 @@ def update_rule(session: Session, rule_id: str, changes: Mapping[str, Any]) -> A
         rule.skip_until_ms = 0
         rule.skip_set_at_ms = 0
     session.flush()
-    sync_cooldown_projection(session, scope=old_scope, scope_id=old_scope_id)
-    sync_cooldown_projection(session, scope=rule.scope, scope_id=rule.scope_id)
     return rule
 
 
@@ -578,11 +571,8 @@ def delete_rule(session: Session, rule_id: str) -> None:
     rule = AVAILABILITY_REPO.get(session, rule_id)
     if rule is None:
         raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
-    if rule.id == row_cooldown_rule_id(rule.scope, rule.scope_id):
-        _write_projection_column(session, rule.scope, rule.scope_id, 0)
     AVAILABILITY_REPO.delete(session, rule)
     session.flush()
-    sync_cooldown_projection(session, scope=rule.scope, scope_id=rule.scope_id)
 
 
 def validate_cooldown_until(until_ms: int | None) -> int:
@@ -643,9 +633,7 @@ def set_model_cooldown(session: Session, *, scope: str, scope_id: str, until_ms:
     else:
         if rule is not None:
             AVAILABILITY_REPO.delete(session, rule)
-        _write_projection_column(session, scope, scope_id, 0)
     session.flush()
-    sync_cooldown_projection(session, scope=scope, scope_id=scope_id)
     return deadline
 
 
@@ -720,97 +708,6 @@ def row_cooldown_rule_id(scope: str, scope_id: str) -> str:
     """Deterministic id for the rule that mirrors a model row's own cooldown."""
     digest = hashlib.sha256(f"{scope}:{scope_id}".encode()).hexdigest()[:32]
     return f"rule_row_{digest}"
-
-
-def sync_cooldown_projection(
-    session: Session, *, scope: str, scope_id: str, now_ms: int | None = None
-) -> int:
-    """Refresh one model row's legacy ``cooldown_until_ms`` from the rules."""
-    if scope not in MODEL_SCOPES:
-        return 0
-    moment = int(now_ms if now_ms is not None else utc_now_ms())
-    tz = report_timezone(session)
-    orm = UpstreamModelORM if scope == SCOPE_UPSTREAM_MODEL else PublicModelORM
-    row = session.get(orm, scope_id)
-    if row is None:
-        return 0
-    rules = list(
-        session.scalars(
-            select(AvailabilityRuleORM).where(
-                AvailabilityRuleORM.scope == scope,
-                AvailabilityRuleORM.scope_id == scope_id,
-            )
-        ).all()
-    )
-    deadline = _projected_deadline(rules, now_ms=moment, tz=tz)
-    if int(row.cooldown_until_ms or 0) != deadline:
-        row.cooldown_until_ms = deadline
-    return deadline
-
-
-def sync_all_cooldown_projections(session: Session, now_ms: int | None = None) -> int:
-    """Refresh every model row projection; used at startup and on window boundaries."""
-    moment = int(now_ms if now_ms is not None else utc_now_ms())
-    tz = report_timezone(session)
-    rules = list(session.scalars(select(AvailabilityRuleORM)).all())
-    by_scope: dict[tuple[str, str], list[AvailabilityRuleORM]] = {}
-    for rule in rules:
-        by_scope.setdefault((rule.scope, rule.scope_id), []).append(rule)
-    changed = 0
-    for scope, orm in (
-        (SCOPE_UPSTREAM_MODEL, UpstreamModelORM),
-        (SCOPE_PUBLIC_MODEL, PublicModelORM),
-    ):
-        for row in session.scalars(select(orm)).all():
-            deadline = _projected_deadline(by_scope.get((scope, row.id), []), now_ms=moment, tz=tz)
-            if int(row.cooldown_until_ms or 0) != deadline:
-                row.cooldown_until_ms = deadline
-                changed += 1
-    session.flush()
-    return changed
-
-
-def migrate_legacy_cooldowns(session: Session, now_ms: int | None = None) -> int:
-    """Adopt pre-existing row deadlines into managed rules; idempotent, additive.
-
-    Startup calls this so an old database becomes rule-authoritative without a
-    schema migration. A future deadline becomes the managed once-cooldown; an
-    expired one is cleared. No rule or column is dropped.
-    """
-    moment = int(now_ms if now_ms is not None else utc_now_ms())
-    adopted = 0
-    for scope, orm in (
-        (SCOPE_UPSTREAM_MODEL, UpstreamModelORM),
-        (SCOPE_PUBLIC_MODEL, PublicModelORM),
-    ):
-        for row in session.scalars(select(orm)).all():
-            managed_id = row_cooldown_rule_id(scope, row.id)
-            if session.get(AvailabilityRuleORM, managed_id) is not None:
-                continue
-            deadline = int(row.cooldown_until_ms or 0)
-            if deadline <= 0:
-                continue
-            if deadline <= moment:
-                row.cooldown_until_ms = 0
-                continue
-            AVAILABILITY_REPO.add(
-                session,
-                AvailabilityRuleORM(
-                    id=managed_id,
-                    kind="cooldown",
-                    scope=scope,
-                    scope_id=row.id,
-                    recurrence="once",
-                    expires_at_ms=deadline,
-                    schedule_json=None,
-                    note=LEGACY_NOTE,
-                    created_at_ms=moment,
-                ),
-            )
-            adopted += 1
-    session.flush()
-    sync_all_cooldown_projections(session, now_ms=moment)
-    return adopted
 
 
 def rules_changed_since(
@@ -897,41 +794,15 @@ def _row_view(
     if any(rule.kind == "ban" for rule in active):
         return AvailabilityView(AvailabilityState.CLOSED)
     deadlines = [rule_deadline_ms(rule, now_ms, tz) for rule in active if rule.kind == "cooldown"]
-    managed_id = row_cooldown_rule_id(scope, scope_id)
-    if not any(rule.id == managed_id for rule in rules_by_scope.get((scope, scope_id), ())):
-        legacy = int(cooldown_until_ms or 0)
-        if legacy > now_ms:
-            deadlines.append(legacy)
     skips = [
         int(rule.skip_until_ms or 0) for rule in rules if int(rule.skip_until_ms or 0) > now_ms
     ]
     window_skip = max(skips, default=0)
     if deadlines:
-        return AvailabilityView(AvailabilityState.COOLING, max(deadlines), window_skip)
+        return AvailabilityView(
+            AvailabilityState.COOLING, max(deadlines), window_skip
+        )
     return AvailabilityView(AvailabilityState.NORMAL, 0, window_skip)
-
-
-def _projected_deadline(
-    rules: list[AvailabilityRuleORM], *, now_ms: int, tz: tzinfo | None = None
-) -> int:
-    """The cache value is derived only from rules; a stale column never feeds itself."""
-    return max(
-        (
-            rule_deadline_ms(rule, now_ms, tz)
-            for rule in rules
-            if rule.kind == "cooldown" and rule_is_active(rule, now_ms, tz)
-        ),
-        default=0,
-    )
-
-
-def _write_projection_column(session: Session, scope: str, scope_id: str, value: int) -> None:
-    if scope not in MODEL_SCOPES:
-        return
-    orm = UpstreamModelORM if scope == SCOPE_UPSTREAM_MODEL else PublicModelORM
-    row = session.get(orm, scope_id)
-    if row is not None:
-        row.cooldown_until_ms = value
 
 
 def _require_scope_id(session: Session, scope: str, scope_id: str) -> None:

@@ -42,19 +42,21 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import now_ms
 from l04_repo.orm import (
-    ModelDevSnapshotORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
@@ -81,6 +83,81 @@ MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 #: to a background request loop (the daily job already degrades to the stored
 #: snapshot and only retries on the next calendar pass).
 FETCH_TIMEOUT_SECONDS = 60.0
+#: File name inside SLIPSTREAM_STATE_DIR; the snapshot is a cache, not history.
+SNAPSHOT_FILENAME = "models-dev.json"
+
+
+@dataclass(slots=True)
+class SnapshotRow:
+    """One models.dev provider/model row (the file shape mirrors the old table)."""
+
+    provider: str
+    model: str
+    params_json: str
+    pricing_json: str
+    fetched_at_ms: int
+
+
+def snapshot_path(settings: Settings | None = None) -> Path:
+    resolved = settings or get_settings()
+    return Path(resolved.state_dir) / SNAPSHOT_FILENAME
+
+
+def load_snapshot(settings: Settings | None = None) -> list[SnapshotRow]:
+    """Rows of the stored snapshot file; [] when missing or corrupt."""
+    path = snapshot_path(settings)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    raw_rows = payload.get("rows") if isinstance(payload, dict) else None
+    rows: list[SnapshotRow] = []
+    for item in raw_rows if isinstance(raw_rows, list) else ():
+        if not isinstance(item, dict):
+            continue
+        try:
+            rows.append(
+                SnapshotRow(
+                    provider=str(item["provider"]),
+                    model=str(item["model"]),
+                    params_json=str(item.get("params_json") or "{}"),
+                    pricing_json=str(item.get("pricing_json") or "{}"),
+                    fetched_at_ms=int(payload.get("fetched_at_ms") or 0),
+                )
+            )
+        except KeyError:
+            continue
+    return rows
+
+
+def _snapshot_rows() -> list[SnapshotRow]:
+    """Stored snapshot rows in the historical (provider, model) order."""
+    rows = load_snapshot()
+    rows.sort(key=lambda row: (row.provider, row.model))
+    return rows
+
+
+def save_snapshot(
+    rows: list[SnapshotRow], fetched_at_ms: int, settings: Settings | None = None
+) -> None:
+    """Whole-file replacement: write a temp file, then atomically rename."""
+    path = snapshot_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "fetched_at_ms": int(fetched_at_ms),
+        "rows": [
+            {
+                "provider": row.provider,
+                "model": row.model,
+                "params_json": row.params_json,
+                "pricing_json": row.pricing_json,
+            }
+            for row in rows
+        ],
+    }
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, path)
 
 #: adopt result statuses (returned per key, verbatim in the API contract).
 FILLED = "filled"
@@ -180,7 +257,7 @@ def refresh_snapshot(
     refetching.
     """
     fetched_at = fetched_at_ms if fetched_at_ms is not None else now_ms()
-    rows: list[ModelDevSnapshotORM] = []
+    rows: list[SnapshotRow] = []
     for provider_id, provider in sorted(raw.items()):
         if not isinstance(provider, dict):
             continue
@@ -192,7 +269,7 @@ def refresh_snapshot(
                 continue
             body = {key: value for key, value in model.items() if key != "cost"}
             rows.append(
-                ModelDevSnapshotORM(
+                SnapshotRow(
                     provider=str(provider_id),
                     model=str(model_id),
                     params_json=json.dumps(body, ensure_ascii=False, sort_keys=True),
@@ -202,9 +279,8 @@ def refresh_snapshot(
                     fetched_at_ms=fetched_at,
                 )
             )
-    # Snapshot semantics: a successful fetch makes the table exactly reflect it.
-    session.execute(delete(ModelDevSnapshotORM))
-    session.add_all(rows)
+    # Snapshot semantics: a successful fetch makes the file exactly reflect it.
+    save_snapshot(rows, fetched_at)
     return {
         "providers": len({row.provider for row in rows}),
         "models": len(rows),
@@ -218,21 +294,15 @@ def snapshot_status(session: Session) -> dict[str, Any]:
     Reads only the snapshot table (no fetch): models/providers counts and the
     newest fetched_at_ms (0 when the table is empty because nothing ever synced).
     """
-    models, providers, fetched_at_ms = session.execute(
-        select(
-            func.count(ModelDevSnapshotORM.model),
-            func.count(func.distinct(ModelDevSnapshotORM.provider)),
-            func.max(ModelDevSnapshotORM.fetched_at_ms),
-        )
-    ).one()
+    rows = load_snapshot()
     return {
-        "models": int(models or 0),
-        "providers": int(providers or 0),
-        "fetched_at_ms": int(fetched_at_ms or 0),
+        "models": len(rows),
+        "providers": len({row.provider for row in rows}),
+        "fetched_at_ms": rows[0].fetched_at_ms if rows else 0,
     }
 
 
-def _row_richness(row: ModelDevSnapshotORM) -> int:
+def _row_richness(row: SnapshotRow) -> int:
     """How much the snapshot row knows about THIS model (fields stored as received).
 
     Vendor rows carry capability flags + modalities + limits + costs; aggregator
@@ -243,7 +313,7 @@ def _row_richness(row: ModelDevSnapshotORM) -> int:
     return len(_params_of(row)) + len(_cost_of(row))
 
 
-def _sorted_group(rows: list[ModelDevSnapshotORM]) -> list[ModelDevSnapshotORM]:
+def _sorted_group(rows: list[SnapshotRow]) -> list[SnapshotRow]:
     """Deterministic merge order: richest row first, provider id as tiebreak."""
     return sorted(rows, key=lambda row: (-_row_richness(row), row.provider, row.model))
 
@@ -305,9 +375,9 @@ def _provider_matches(provider: str, hints: tuple[str, ...]) -> bool:
 
 
 def _order_group(
-    rows: list[ModelDevSnapshotORM],
+    rows: list[SnapshotRow],
     provider_hints: tuple[str, ...] = (),
-) -> list[ModelDevSnapshotORM]:
+) -> list[SnapshotRow]:
     """Merge order: provider-matching row first, then richest, then provider id."""
     if not provider_hints:
         return _sorted_group(rows)
@@ -323,8 +393,8 @@ def _order_group(
 
 
 def _match_from_rows(
-    rows: list[ModelDevSnapshotORM], name: str
-) -> tuple[bool, list[ModelDevSnapshotORM]]:
+    rows: list[SnapshotRow], name: str
+) -> tuple[bool, list[SnapshotRow]]:
     """Exact-first, unique-case-insensitive-second name match; never fuzzy.
 
     W9 adds a vendor-prefix aware third phase: upstream names may arrive as
@@ -361,22 +431,16 @@ def _match_from_rows(
     return False, []
 
 
-def match_snapshots(session: Session, name: str) -> tuple[bool, list[ModelDevSnapshotORM]]:
+def match_snapshots(session: Session, name: str) -> tuple[bool, list[SnapshotRow]]:
     """Single-name entry point (loads the table once per call)."""
-    rows = list(
-        session.scalars(
-            select(ModelDevSnapshotORM).order_by(
-                ModelDevSnapshotORM.provider, ModelDevSnapshotORM.model
-            )
-        ).all()
-    )
+    rows = _snapshot_rows()
     return _match_from_rows(rows, name)
 
 
 # --------------------------------------------------------------------- adopt
 
 
-def _params_of(row: ModelDevSnapshotORM) -> dict[str, Any]:
+def _params_of(row: SnapshotRow) -> dict[str, Any]:
     try:
         parsed = json.loads(row.params_json)
     except json.JSONDecodeError:
@@ -384,7 +448,7 @@ def _params_of(row: ModelDevSnapshotORM) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _cost_of(row: ModelDevSnapshotORM) -> dict[str, Any]:
+def _cost_of(row: SnapshotRow) -> dict[str, Any]:
     try:
         parsed = json.loads(row.pricing_json)
     except json.JSONDecodeError:
@@ -440,7 +504,7 @@ _BLANK_DEFAULTS = {
 _BOOL_PARAM_KEYS = ("tool_call", "reasoning", "attachment", "structured_output")
 
 
-def _merge_limits(snapshots: list[ModelDevSnapshotORM]) -> tuple[int, int]:
+def _merge_limits(snapshots: list[SnapshotRow]) -> tuple[int, int]:
     """(max input, max output) over the duplicate group; 0 = undeclared.
 
     Both models.dev's nested limit.context / limit.output and the flat
@@ -466,7 +530,7 @@ def _merge_limits(snapshots: list[ModelDevSnapshotORM]) -> tuple[int, int]:
 
 
 def _merge_modalities(
-    snapshots: list[ModelDevSnapshotORM],
+    snapshots: list[SnapshotRow],
     raw_field: str,
     allowed: tuple[str, ...],
     extra: dict[str, str],
@@ -482,7 +546,7 @@ def _merge_modalities(
     return merged
 
 
-def _merge_flags(snapshots: list[ModelDevSnapshotORM]) -> dict[str, bool]:
+def _merge_flags(snapshots: list[SnapshotRow]) -> dict[str, bool]:
     """Capability flags OR-ed over the duplicate group (True is authoritative)."""
     return {
         key: any(_params_of(snapshot).get(key) is True for snapshot in snapshots)
@@ -490,7 +554,7 @@ def _merge_flags(snapshots: list[ModelDevSnapshotORM]) -> dict[str, bool]:
     }
 
 
-def _merge_reasoning_levels(snapshots: list[ModelDevSnapshotORM]) -> list[str]:
+def _merge_reasoning_levels(snapshots: list[SnapshotRow]) -> list[str]:
     """Union of models.dev effort values mapped onto our reasoning levels.
 
     Only effort values that exist in REASONING_LEVELS are accepted. When the
@@ -525,7 +589,7 @@ def _usd_number(raw: object) -> int | float | None:
 
 
 def _usd_price(
-    snapshots: list[ModelDevSnapshotORM],
+    snapshots: list[SnapshotRow],
     key: str,
     provider_hints: tuple[str, ...],
 ) -> int | float | None:
@@ -553,7 +617,7 @@ def _usd_price(
 
 def _adopt_from_snapshots(
     row: UpstreamModelORM,
-    snapshots: list[ModelDevSnapshotORM],
+    snapshots: list[SnapshotRow],
     *,
     provider_hints: tuple[str, ...] = (),
 ) -> dict[str, str]:
@@ -631,8 +695,8 @@ def _adopt_from_snapshots(
     # no fx_snapshots conversion. Only a NULL cost is blank — an explicit 0
     # price is a deliberate manual value.
     for key, usd_key in (
-        ("cost_input_per_1m", "input"),
-        ("cost_output_per_1m", "output"),
+        ("cost_input_per_1m_micro", "input"),
+        ("cost_output_per_1m_micro", "output"),
     ):
         if getattr(row, key) is not None:
             results[key] = SKIPPED_MANUAL
@@ -675,7 +739,7 @@ def _refresh_best_effort(
 def _adopt_item(
     row: UpstreamModelORM,
     *,
-    rows: list[ModelDevSnapshotORM],
+    rows: list[SnapshotRow],
     refreshed: bool,
     provider_hints: tuple[str, ...] = (),
 ) -> dict[str, Any]:
@@ -720,13 +784,7 @@ def adopt_model(
     """
     resolved = settings or get_settings()
     refreshed, _counts = _refresh_best_effort(session, fetch=fetch, settings=resolved)
-    rows = list(
-        session.scalars(
-            select(ModelDevSnapshotORM).order_by(
-                ModelDevSnapshotORM.provider, ModelDevSnapshotORM.model
-            )
-        ).all()
-    )
+    rows = _snapshot_rows()
     return _adopt_item(
         row,
         rows=rows,
@@ -745,13 +803,7 @@ def adopt_all(
     """One adopt pass over every upstream model (batch endpoint / daily job)."""
     resolved = settings or get_settings()
     refreshed, counts = _refresh_best_effort(session, fetch=fetch, settings=resolved)
-    rows_snapshot = list(
-        session.scalars(
-            select(ModelDevSnapshotORM).order_by(
-                ModelDevSnapshotORM.provider, ModelDevSnapshotORM.model
-            )
-        ).all()
-    )
+    rows_snapshot = _snapshot_rows()
     items: list[dict[str, Any]] = []
     for row in session.scalars(select(UpstreamModelORM)).all():
         items.append(
