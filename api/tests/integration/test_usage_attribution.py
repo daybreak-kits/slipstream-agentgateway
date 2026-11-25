@@ -106,11 +106,14 @@ def test_key_expanded_provider_selects_its_own_upstream_model_row(
     assert legacy.cost_amount_micro == 45_000
 
 
-def test_unmatched_provider_keeps_the_documented_first_match_fallback(
+def test_unmatched_provider_stays_blank_without_a_row_fallback(
     engine_and_sessionmaker,
 ) -> None:
-    """A display-name/unrelated provider still falls back to the first enabled
-    same-named row (documented v1 approximation, unchanged by the strip)."""
+    """W10 ticket 40 removes the v1 approximation: a display-name/unrelated
+    provider no longer falls back to the first same-named row. The pair
+    (request upstream model, access point) has no match, so attribution stays
+    blank and the event stays unpriced instead of guessing a price row."""
     fallback = _billed_costs(engine_and_sessionmaker)["evt_unknown_provider"]
-    assert fallback.upstream_model_id == "umdl_test"
-    assert fallback.cost_amount_micro == 22_500
+    assert fallback.upstream_model_id is None
+    assert fallback.cost_status == "unpriced"
+    assert fallback.cost_amount_micro is None

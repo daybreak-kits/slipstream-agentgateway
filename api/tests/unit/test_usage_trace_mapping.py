@@ -83,8 +83,13 @@ def test_usage_reader_decodes_requested_model_from_wire_attributes() -> None:
         }
     )
     assert event.requested_model == "pub-a"
-    # The recorded model keeps its ledger meaning (final upstream model).
-    assert event.public_model == "up-a"
+    # W10 ticket 40: the public model is the client name itself; the model sent
+    # upstream is the pricing dimension, and the response name is a separate fact.
+    assert event.public_model == "pub-a"
+    assert event.request_upstream_model == "up-a"
+    # No response model on this row: the legacy answer-name column keeps the
+    # requested name (the documented degradation for unanswered/failed rows).
+    assert event.upstream_model == "up-a"
 
 
 def test_usage_reader_decodes_stream_flag_from_wire_attributes() -> None:
