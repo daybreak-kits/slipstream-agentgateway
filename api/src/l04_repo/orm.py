@@ -1,143 +1,123 @@
-"""SQLAlchemy 2.0 ORM models; snake_case tables per docs/PLAN.md §8 + billing.md.
+"""SQLAlchemy 2.0 ORM models for the W2 target schema (17 tables).
 
-Lead decisions round 2 + ADR-007/008/009/010/011:
-- upstream_keys holds up to 20 encrypted credentials per upstream (ticket 09);
-  the primary row mirrors into upstreams.api_key_enc because the data-plane
-  renderer still consumes exactly one credential per upstream.
-- api_keys: AES-GCM ciphertext copy + sha256 hash for the data plane
-  (hash form "sha256:<hex>", E11); lists show the mask only.
-- users: prepaid balance in integer micro-currency (ADR-011), no float anywhere.
-- billing: two independent price books (upstream_prices / charge_prices) and two
-  independent result books (cost_entries / charge_entries); ledger_entries only
-  records balance deltas (charge/topup/refund/adjust) with balance_after_micro.
-  Amounts are INTEGER micro units; price changes create new versions and never
-  rewrite history (billing.md §5). Unpriced rows keep amount_micro NULL.
+Source of truth: docs/plans/w10-w2-target-schema.md. Groups:
+
+- 配置 (9, editable/versioned): upstreams, upstream_models, public_models,
+  model_targets, availability_rules, users, api_keys, admin_roles, settings
+- 运行 (6): gateway_usage_events, usage_event_payloads, request_attempts,
+  ledger_entries, admin_sessions, jobs
+- 记录 (2): config_revisions, audit_logs
+
+Conventions (target-schema §3):
+- text ids, millisecond timestamps (suffix _ms);
+- money and prices are integer micro units (1 USD = 1,000,000), markups are
+  integer basis points (12000 = 1.2x); no float/decimal columns anywhere;
+- every FK is enforced on both databases and declares the delete behaviour in
+  the database (ondelete) and, for parent->child collections, an ORM cascade so
+  SQLAlchemy orders inserts by dependency;
+- editable rows carry version + updated_at_ms; settings keeps one row but four
+  independent section versions.
 """
 
 from __future__ import annotations
 
-from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
-    Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
     """Declarative base for every Slipstream control-plane table."""
 
 
+# ---------------------------------------------------------------- 配置
+
+
 class UpstreamORM(Base):
+    """上游接入点；上游密钥与最近一次探测并入本行的 JSON 列。"""
+
     __tablename__ = "upstreams"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    # ADR-023 #6 + W7 (ADR-030): name 是唯一「上游标志」，由 base_url 生成且可手改；
-    # alias 只是展示名，不参与路由，也不进入数据面。
     name: Mapped[str] = mapped_column(String(255), unique=True)
     alias: Mapped[str] = mapped_column(String(255), default="")
     base_url: Mapped[str] = mapped_column(String(512))
     api_style: Mapped[str] = mapped_column(String(64), default="openai_chat")
-    api_key_enc: Mapped[str] = mapped_column(Text, default="")
     transforms_json: Mapped[str] = mapped_column(Text, default="")
     max_buffer_bytes: Mapped[int] = mapped_column(Integer, default=2097152)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 每把密钥：id/标签/密文/末几位/创建时间/最近一次测试结果与时间，最多 20 把。
+    keys_json: Mapped[str] = mapped_column(Text, default="[]")
+    #: 最近一次探测（连通或发现、结果、状态码、耗时、逐步明细、发现的模型、时间）。
+    last_probe_json: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
-
-class UpstreamKeyORM(Base):
-    """One credential of an upstream; at most 20 rows per upstream (ticket 09).
-
-    ADR-026 多密钥平权: every row IS an independent data-plane credential - the
-    renderer expands each row into its own AG provider/key file, so there is no
-    primary row and no mirror into ``upstreams.api_key_enc`` (the legacy column
-    is kept one version for the migration, never written anymore). Keys are
-    equal peers: label/suffix for display, last_test_* for the per-key probe
-    result (upstream_ops.test_keys). Ticket 16 also retired the dead
-    is_primary column: init_db drops it from pre-existing databases.
-    """
-
-    __tablename__ = "upstream_keys"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    upstream_id: Mapped[str] = mapped_column(String(64), ForeignKey("upstreams.id"), index=True)
-    label: Mapped[str] = mapped_column(String(128), default="")
-    key_enc: Mapped[str] = mapped_column(Text, default="")
-    key_suffix: Mapped[str] = mapped_column(String(16), default="")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
-    # Per-key connectivity test (ADR-026 ③): the last POST keys/test outcome for
-    # THIS row as a JSON array fragment payload; empty means "never tested".
-    last_test_json: Mapped[str] = mapped_column(Text, default="")
-    last_test_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class UpstreamProbeORM(Base):
-    """Append-only connectivity / discovery result (ticket 09).
-
-    status: ok | error | timeout. kind: connection | discover. models_json holds
-    the discovered model ids so the console can show what the last probe saw.
-    """
-
-    __tablename__ = "upstream_probes"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    upstream_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16), default="connection")
-    status: Mapped[str] = mapped_column(String(16), default="unknown")
-    http_status: Mapped[int] = mapped_column(Integer, default=0)
-    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
-    message: Mapped[str] = mapped_column(Text, default="")
-    model_count: Mapped[int] = mapped_column(Integer, default=0)
-    models_json: Mapped[str] = mapped_column(Text, default="[]")
-    tested_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    models: Mapped[list[UpstreamModelORM]] = relationship(
+        back_populates="upstream", cascade="all, delete-orphan", passive_deletes=True
+    )
+    availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
+        back_populates="upstream", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class UpstreamModelORM(Base):
-    """Model-level cost book (ticket 05): CNY per 1M tokens plus ONE markup per model.
-
-    The value of this table is that availability, routing and price live on the same
-    row, so "what does this model cost us / sell for" has exactly one answer. The
-    legacy versioned upstream_prices/charge_prices books stay readable for history,
-    but new pricing is configured here. NULL cost = unpriced (never a silent 0).
-    """
+    """上游模型；五个整数价目列（进价 + 缓存价）与倍率都在这一行。"""
 
     __tablename__ = "upstream_models"
+    __table_args__ = (
+        UniqueConstraint("upstream_id", "name", name="uq_upstream_models_upstream_name"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    upstream_id: Mapped[str] = mapped_column(String(64), ForeignKey("upstreams.id"), index=True)
+    upstream_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("upstreams.id", ondelete="CASCADE")
+    )
     name: Mapped[str] = mapped_column(String(255))
     model_type: Mapped[str] = mapped_column(String(64), default="chat")
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    cost_input_per_1m: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
-    cost_output_per_1m: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
-    # ADR-020: spend = cost x markup, so the markup IS the price. A row created
-    # without one bills at the 1.2 house rate, not at cost (no margin).
-    markup: Mapped[Decimal] = mapped_column(Numeric(10, 4), default=Decimal("1.2000"))
-    # Ticket 10: the old channel-model metadata the console edits (类型来源 + 参数)
-    # plus row-level availability. cooldown_until_ms == 0 means "no cooldown"; a
-    # non-zero deadline self-heals on read, mirroring the old banned_until column.
-    # enabled == False is a manual, long-term 关闭.
     model_type_source: Mapped[str] = mapped_column(String(16), default="default")
     parameters_json: Mapped[str] = mapped_column(Text, default="")
-    # W4-H: where the current parameters came from ("manual" = human entry in
-    # the console, "models.dev" = the last adopt-modelsdev pass filled >= 1
-    # blank key). A later manual PATCH that actually changes the block flips it
-    # back to manual; adopt never overwrites a value the user typed, so the
-    # badge only ever claims what the console really last wrote.
     params_source: Mapped[str] = mapped_column(String(16), default="manual")
-    cooldown_until_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 进价，每百万词元的整数微单位；NULL = 未定价（绝非静默 0）。
+    cost_input_per_1m_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cost_output_per_1m_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cache_read_per_1m_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cache_write_per_1m_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 倍率，整数万分比；12000 = 1.2 倍。
+    markup_bp: Mapped[int] = mapped_column(Integer, default=12000)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    upstream: Mapped[UpstreamORM] = relationship(back_populates="models")
+    targets: Mapped[list[ModelTargetORM]] = relationship(
+        back_populates="upstream_model", cascade="all, delete-orphan", passive_deletes=True
+    )
+    availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
+        back_populates="upstream_model", cascade="all, delete-orphan", passive_deletes=True
+    )
+    usage_events: Mapped[list[GatewayUsageEventORM]] = relationship(
+        back_populates="upstream_model_ref", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class PublicModelORM(Base):
-    """Alias layer only: upstream model names are never auto-exposed (lead decision 5)."""
+    """公开模型（对外模型名）；成员与规则分开成表，因为都要被引用。"""
 
     __tablename__ = "public_models"
 
@@ -146,25 +126,38 @@ class PublicModelORM(Base):
     routing_mode: Mapped[str] = mapped_column(String(16), default="failover")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str] = mapped_column(Text, default="")
-    # W9: upstream models are auto-exposed under `<upstream>/<model>`; the flag
-    # keeps those rows separate from hand-authored public models (UI badge and
-    # safe cascade on upstream-model deletion).
     auto_generated: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Ticket 10: a public model cools down as a whole (all members skipped), the
-    # same deadline semantics as its upstream models.
-    cooldown_until_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    targets: Mapped[list[ModelTargetORM]] = relationship(
+        back_populates="public_model", cascade="all, delete-orphan", passive_deletes=True
+    )
+    availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
+        back_populates="public_model", cascade="all, delete-orphan", passive_deletes=True
+    )
+    usage_events: Mapped[list[GatewayUsageEventORM]] = relationship(
+        back_populates="public_model_ref", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class ModelTargetORM(Base):
+    """公开模型的成员（不单独加版本号，跟公开模型走）。"""
+
     __tablename__ = "model_targets"
+    __table_args__ = (
+        UniqueConstraint(
+            "public_model_id", "upstream_model_id", name="uq_model_targets_public_upstream"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     public_model_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("public_models.id"), index=True
+        String(64), ForeignKey("public_models.id", ondelete="CASCADE")
     )
     upstream_model_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("upstream_models.id"), index=True
+        String(64), ForeignKey("upstream_models.id", ondelete="CASCADE")
     )
     priority: Mapped[int] = mapped_column(Integer, default=1)
     weight: Mapped[int] = mapped_column(Integer, default=0)
@@ -172,57 +165,124 @@ class ModelTargetORM(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
+    public_model: Mapped[PublicModelORM] = relationship(back_populates="targets")
+    upstream_model: Mapped[UpstreamModelORM] = relationship(back_populates="targets")
+    availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
+        back_populates="model_target", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class AvailabilityRuleORM(Base):
+    """可用性规则；四个可空外键里恰好一列有值（数据库检查约束保证）。"""
+
+    __tablename__ = "availability_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "((CASE WHEN upstream_id IS NULL THEN 0 ELSE 1 END) + "
+            "(CASE WHEN upstream_model_id IS NULL THEN 0 ELSE 1 END) + "
+            "(CASE WHEN public_model_id IS NULL THEN 0 ELSE 1 END) + "
+            "(CASE WHEN model_target_id IS NULL THEN 0 ELSE 1 END)) = 1",
+            name="ck_availability_rules_exactly_one_owner",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    upstream_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("upstreams.id", ondelete="CASCADE"), nullable=True
+    )
+    upstream_model_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("upstream_models.id", ondelete="CASCADE"), nullable=True
+    )
+    public_model_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("public_models.id", ondelete="CASCADE"), nullable=True
+    )
+    model_target_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("model_targets.id", ondelete="CASCADE"), nullable=True
+    )
+    recurrence: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    expires_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    schedule_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    skip_until_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    skip_set_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    upstream: Mapped[UpstreamORM | None] = relationship(
+        back_populates="availability_rules", foreign_keys=[upstream_id]
+    )
+    upstream_model: Mapped[UpstreamModelORM | None] = relationship(
+        back_populates="availability_rules", foreign_keys=[upstream_model_id]
+    )
+    public_model: Mapped[PublicModelORM | None] = relationship(
+        back_populates="availability_rules", foreign_keys=[public_model_id]
+    )
+    model_target: Mapped[ModelTargetORM | None] = relationship(
+        back_populates="availability_rules", foreign_keys=[model_target_id]
+    )
+
 
 class UserORM(Base):
-    """The ONE user row (ADR-019): consumer + console account in a single line.
-
-    balance_micro is the ADR-011 authoritative prepaid value; username (unique)
-    plus password_hash make the same row a console login. Console access ==
-    has a role and a password; the retired admin_users table and this row's
-    legacy admin_user_id column are no longer read or written by services.
-
-    The data-plane localRateLimit bucket receives a token-equivalent estimate
-    derived at render time (AG buckets count tokens, not currency); the ledger
-    stays the source of truth (E10: the AG budget bills then blocks and resets
-    on restart).
-    """
+    """成员：消费账户与后台登录同一行；余额是整数微单位。"""
 
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
-    # Login name, unique and immutable once set (ADR-019); NULL for rows that
-    # predate the unification and were never given a console account.
     username: Mapped[str | None] = mapped_column(
         String(255), nullable=True, unique=True, index=True
     )
-    # One-way scrypt hash (l05_service.auth); empty string = cannot log in yet.
     password_hash: Mapped[str] = mapped_column(String(256), default="")
     balance_micro: Mapped[int] = mapped_column(BigInteger, default=0)
-    role: Mapped[str] = mapped_column(String(16), default="")
-    parent_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    #: 角色标识；NULL = 没有后台角色。余额扣减不动 version（ADR 并发规则）。
+    role: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("admin_roles.key", ondelete="RESTRICT"), nullable=True
+    )
+    parent_user_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(16), default="active")
-    # RETIRED (ADR-019): the old admin_users linkage. Kept as a column so old
-    # databases survive the additive migration; the one-shot unification script
-    # (scripts/migrate_unify_users.py) is its only remaining writer, no service
-    # reads it any more - the login IS this row (session.admin_id == users.id).
-    admin_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    preferences_json: Mapped[str] = mapped_column(Text, default="{}")
+    version: Mapped[int] = mapped_column(Integer, default=1)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
+    role_ref: Mapped[AdminRoleORM | None] = relationship(
+        back_populates="users", foreign_keys=[role]
+    )
+    parent: Mapped[UserORM | None] = relationship(
+        back_populates="children", remote_side=[id], foreign_keys=[parent_user_id]
+    )
+    children: Mapped[list[UserORM]] = relationship(
+        back_populates="parent", foreign_keys=[parent_user_id], passive_deletes=True
+    )
+    api_keys: Mapped[list[ApiKeyORM]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    admin_sessions: Mapped[list[AdminSessionORM]] = relationship(
+        back_populates="admin", cascade="all, delete-orphan", passive_deletes=True
+    )
+    ledger_entries: Mapped[list[LedgerEntryORM]] = relationship(
+        back_populates="user", passive_deletes=True
+    )
+    charge_events: Mapped[list[GatewayUsageEventORM]] = relationship(
+        back_populates="charge_user", foreign_keys="GatewayUsageEventORM.charge_user_id",
+        passive_deletes=True,
+    )
+
 
 class ApiKeyORM(Base):
-    """ADR-008: AES-GCM ciphertext copy + sha256 hash for AG; lists show the mask only.
-
-    ADR-023: one user may hold up to 50 keys, each with a display name and a
-    last_used_at_ms observation (written by usage ingestion; issuance/rotation
-    seed it with the current time as a fallback).
-    """
+    """连接密钥：AES-GCM 密文 + sha256 哈希；列表只显示掩码。"""
 
     __tablename__ = "api_keys"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_api_keys_user_name"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE")
+    )
     name: Mapped[str] = mapped_column(String(255), default="")
     prefix: Mapped[str] = mapped_column(String(32))
     key_hash: Mapped[str] = mapped_column(String(128), unique=True)
@@ -230,42 +290,71 @@ class ApiKeyORM(Base):
     key_suffix: Mapped[str] = mapped_column(String(8), default="")
     status: Mapped[str] = mapped_column(String(16), default="active")
     last_used_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    user: Mapped[UserORM] = relationship(back_populates="api_keys")
+    usage_events: Mapped[list[GatewayUsageEventORM]] = relationship(
+        back_populates="api_key_ref", passive_deletes=True
+    )
 
 
-class AvailabilityRuleORM(Base):
-    __tablename__ = "availability_rules"
+class AdminRoleORM(Base):
+    """角色定义；内置角色启动时补齐，不能删。"""
+
+    __tablename__ = "admin_roles"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(16))
-    scope: Mapped[str] = mapped_column(String(32), default="model_target")
-    scope_id: Mapped[str] = mapped_column(String(64), index=True)
-    recurrence: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    expires_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    schedule_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # GLOSSARY §3 一次性窗口例外：窗口期内人工「启用」= 仅跳过当前窗口。skip_until_ms
-    # 锚定该规则当前窗口的 deadline（rule_deadline_ms），过期即惰性失效，规则保留；
-    # skip_set_at_ms 记录例外创建时刻，供 rules_changed_since 把这次状态变化推给 job。
-    skip_until_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    skip_set_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    note: Mapped[str] = mapped_column(Text, default="")
+    key: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    all_permissions: Mapped[bool] = mapped_column(Boolean, default=False)
+    permissions_json: Mapped[str] = mapped_column(Text, default="[]")
+    version: Mapped[int] = mapped_column(Integer, default=1)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    users: Mapped[list[UserORM]] = relationship(
+        back_populates="role_ref", foreign_keys="UserORM.role", passive_deletes=True
+    )
+
+
+class SettingsORM(Base):
+    """应用设置：全库只有一行（id=1），四段配置各记各的版本号。"""
+
+    __tablename__ = "settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    report_currency: Mapped[str] = mapped_column(String(8), default="USD")
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Shanghai")
+    log_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    audit_retention_days: Mapped[int] = mapped_column(Integer, default=180)
+    payload_logging: Mapped[str] = mapped_column(String(16), default="metadata")
+    gateway_base_url: Mapped[str] = mapped_column(String(512), default="")
+    revision_keep_full: Mapped[int] = mapped_column(Integer, default=200)
+    fx_mode: Mapped[str] = mapped_column(String(16), default="manual")
+    fx_api_url: Mapped[str] = mapped_column(String(512), default="")
+    fx_extract_mode: Mapped[str] = mapped_column(String(16), default="field")
+    fx_rules_json: Mapped[str] = mapped_column(Text, default="{}")
+    #: 每种货币一条：汇率、时间与来源；1 单位该货币折合多少美元（微单位）。
+    fx_rates_json: Mapped[str] = mapped_column(Text, default="{}")
+    policy_json: Mapped[str] = mapped_column(Text, default="{}")
+    guardrail_json: Mapped[str] = mapped_column(Text, default="{}")
+    mcp_json: Mapped[str] = mapped_column(Text, default="{}")
+    ops_version: Mapped[int] = mapped_column(Integer, default=1)
+    policy_version: Mapped[int] = mapped_column(Integer, default=1)
+    guardrail_version: Mapped[int] = mapped_column(Integer, default=1)
+    mcp_version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+# ---------------------------------------------------------------- 运行
 
 
 class GatewayUsageEventORM(Base):
-    """Append-only store of normalized usage events; idempotent by event_id (E6).
-
-    Every column is a neutral system fact (ADR-029 whitelist): the adapter
-    decodes wire columns and attributes into requested_model / is_stream /
-    error / has_payload / correlation_key before ingest, so the system never
-    re-parses data-plane shapes. raw_json stays only as a diagnostic attachment
-    the adapter already collected (never interpreted here). Cache columns are
-    stored as facts but billing folds them into input per the lead's
-    conservative rule (billing.md §6); reports must label token amounts as
-    estimates. W6 ticket 05: the pre-neutrality join column was wire-named
-    (trace_id); its values moved into correlation_key at init time and ticket 06
-    retired the legacy column (base._RETIRED_COLUMNS).
-    """
+    """用量事件（只追加）：同时是成本流水与收费明细。"""
 
     __tablename__ = "gateway_usage_events"
 
@@ -275,13 +364,23 @@ class GatewayUsageEventORM(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     time_to_first_token_ms: Mapped[int] = mapped_column(Integer, default=0)
     http_status: Mapped[int] = mapped_column(Integer, default=0)
-    # The model the client asked for (normalized by the adapter); blank on rows
-    # that cannot answer, never backfilled from the recorded models.
     requested_model: Mapped[str] = mapped_column(String(255), default="")
+    public_model_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("public_models.id", ondelete="CASCADE"),
+        nullable=True, index=True,
+    )
     public_model: Mapped[str] = mapped_column(String(255), default="")
+    upstream_model_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("upstream_models.id", ondelete="CASCADE"),
+        nullable=True, index=True,
+    )
+    request_upstream_model: Mapped[str] = mapped_column(String(255), default="")
     upstream_model: Mapped[str] = mapped_column(String(255), default="")
-    provider: Mapped[str] = mapped_column(String(255), default="")
-    api_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    upstream_name: Mapped[str] = mapped_column(String(255), default="")
+    api_key_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    api_key_name: Mapped[str] = mapped_column(String(255), default="")
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
@@ -289,29 +388,65 @@ class GatewayUsageEventORM(Base):
     cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(Text, default="")
     has_payload: Mapped[bool] = mapped_column(Boolean, default=False)
-    raw_json: Mapped[str] = mapped_column(Text, default="")
-    # Adapter-verdicted streaming; NULL = no explicit signal, so reads fall back
-    # to the neutral TTFT rule.
     is_stream: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
-    # Cross-log/attempt-chain join key (ADR-028), normalized by the adapter.
-    correlation_key: Mapped[str] = mapped_column(String(64), default="")
+    correlation_key: Mapped[str] = mapped_column(String(64), default="", index=True)
     ingested_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    billed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cost_status: Mapped[str] = mapped_column(String(16), default="")
+    cost_amount_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cost_currency: Mapped[str] = mapped_column(String(8), default="")
+    charge_status: Mapped[str] = mapped_column(String(16), default="")
+    charge_amount_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    charge_currency: Mapped[str] = mapped_column(String(8), default="")
+    charge_user_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+
+    public_model_ref: Mapped[PublicModelORM | None] = relationship(
+        back_populates="usage_events", foreign_keys=[public_model_id]
+    )
+    upstream_model_ref: Mapped[UpstreamModelORM | None] = relationship(
+        back_populates="usage_events", foreign_keys=[upstream_model_id]
+    )
+    api_key_ref: Mapped[ApiKeyORM | None] = relationship(
+        back_populates="usage_events", foreign_keys=[api_key_id]
+    )
+    charge_user: Mapped[UserORM | None] = relationship(
+        back_populates="charge_events", foreign_keys=[charge_user_id]
+    )
+    payload: Mapped[UsageEventPayloadORM | None] = relationship(
+        back_populates="event", cascade="all, delete-orphan",
+        passive_deletes=True, uselist=False,
+    )
+
+
+class UsageEventPayloadORM(Base):
+    """用量事件的原始附件（只追加，按日志保留期清理）。
+
+    PostgreSQL 上是 JSONB，SQLite 上 JSON 以文本存储；payload 是解析后的
+    JSON 对象（无附件时整行不存在）。
+    """
+
+    __tablename__ = "usage_event_payloads"
+
+    event_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("gateway_usage_events.event_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    payload: Mapped[Any] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
+    bytes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    event: Mapped[GatewayUsageEventORM] = relationship(back_populates="payload")
 
 
 class RequestAttemptORM(Base):
-    """One upstream attempt of a client request (ADR-028, W5-W1.7).
-
-    The control plane owns the fact shape, not the collection mechanism: adapters
-    normalize their telemetry into :class:`RequestAttempt` and write it here.
-    `correlation_key` is the request-log join key (AG: request_logs.trace_id);
-    `attempt_no` is 1-based execution order. Composite primary key makes an
-    exporter retry idempotent without assuming the adapater can provide a span id.
-    No trace/span/parent/attributes columns exist on purpose.
-    """
+    """尝试链：一条请求的每次上游尝试；与用量事件不建外键（先到）。"""
 
     __tablename__ = "request_attempts"
     __table_args__ = (
         Index("ix_request_attempts_correlation_start", "correlation_key", "started_at_ms"),
+        Index("ix_request_attempts_recorded_at", "recorded_at_ms"),
     )
 
     correlation_key: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -328,205 +463,40 @@ class RequestAttemptORM(Base):
     recorded_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
-class UpstreamPriceORM(Base):
-    """Cache cost book, versioned: new row per price change, history never rewritten.
-
-    ADR-030: the only scope key left is the upstream model row (upstream_model_id);
-    the legacy vendor_id + upstream_model pair left with the vendor domain (W7 t03).
-    """
-
-    __tablename__ = "upstream_prices"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    upstream_model_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("upstream_models.id"), index=True
-    )
-    item: Mapped[str] = mapped_column(String(16))  # input|output|cache_read|cache_write|request
-    unit_price_micro: Mapped[int] = mapped_column(BigInteger)  # per 1M tokens, or per request
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
-    effective_from_ms: Mapped[int] = mapped_column(BigInteger, index=True)
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class ChargePriceORM(Base):
-    """Downstream price book: markup (basis points of ten-thousandths, 12000 = 1.2x)
-    over cost, or a fixed unit price; versioned like upstream_prices (ADR-011)."""
-
-    __tablename__ = "charge_prices"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    public_model_id: Mapped[str] = mapped_column(String(64), index=True)
-    item: Mapped[str] = mapped_column(String(16))  # input|output|cache_read|cache_write|request
-    mode: Mapped[str] = mapped_column(String(8))  # markup|fixed
-    # markup: ratio in ten-thousandths; fixed: micro unit
-    value: Mapped[int] = mapped_column(BigInteger)
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
-    effective_from_ms: Mapped[int] = mapped_column(BigInteger, index=True)
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class CostEntryORM(Base):
-    """What we pay upstream for one gateway event; amount stays NULL when unpriced."""
-
-    __tablename__ = "cost_entries"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    gateway_event_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
-    upstream_model_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    amount_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    currency: Mapped[str] = mapped_column(String(8), default="")
-    price_version_id: Mapped[str] = mapped_column(String(64), default="")
-    status: Mapped[str] = mapped_column(String(16), default="ok")  # ok|unpriced
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class ChargeEntryORM(Base):
-    """What the USER pays us for one gateway event; NULL amount when unpriced (never 0)."""
-
-    __tablename__ = "charge_entries"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    gateway_event_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
-    user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    api_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    public_model_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    amount_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    currency: Mapped[str] = mapped_column(String(8), default="")
-    price_version_id: Mapped[str] = mapped_column(String(64), default="")
-    status: Mapped[str] = mapped_column(String(16), default="ok")  # ok|unpriced|free
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
 class LedgerEntryORM(Base):
-    """Balance deltas only (charge|topup|refund|adjust); balance_after_micro mandatory.
-
-    Token amounts live on cost/charge entries; the ledger is money-only (ADR-011).
-    """
+    """余额流水（只追加）：数据库触发器禁止 UPDATE/DELETE。"""
 
     __tablename__ = "ledger_entries"
+    __table_args__ = (
+        UniqueConstraint("ref_type", "ref_id", name="uq_ledger_entries_ref"),
+        Index("ix_ledger_entries_user_created", "user_id", "created_at_ms"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16), index=True)  # charge|topup|refund|adjust
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(16))
     delta_micro: Mapped[int] = mapped_column(BigInteger)
     balance_after_micro: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(8), default="USD")
     ref_type: Mapped[str] = mapped_column(String(32), default="")
-    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(128), default="")
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
-
-class CostDailyORM(Base):
-    """Per upstream model/day cost aggregate; token totals are estimates (cache folded)."""
-
-    __tablename__ = "cost_daily"
-
-    day: Mapped[str] = mapped_column(String(10), primary_key=True)
-    upstream_model: Mapped[str] = mapped_column(String(255), primary_key=True)
-    requests: Mapped[int] = mapped_column(Integer, default=0)
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    amount_micro: Mapped[int] = mapped_column(BigInteger, default=0)
-    currency: Mapped[str] = mapped_column(String(8), default="")
-    estimate_note: Mapped[str] = mapped_column(Text, default="cache tokens folded into input")
-
-
-class UserDailyORM(Base):
-    """Per user/day charge aggregate backing the revenue dashboard."""
-
-    __tablename__ = "user_daily"
-
-    day: Mapped[str] = mapped_column(String(10), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    requests: Mapped[int] = mapped_column(Integer, default=0)
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    amount_micro: Mapped[int] = mapped_column(BigInteger, default=0)
-    currency: Mapped[str] = mapped_column(String(8), default="")
-    estimate_note: Mapped[str] = mapped_column(Text, default="cache tokens folded into input")
-
-
-class FxSnapshotORM(Base):
-    """Manual currency conversion table for reports (billing.md §5.3); no live rates."""
-
-    __tablename__ = "fx_snapshots"
-
-    currency: Mapped[str] = mapped_column(String(8), primary_key=True)
-    as_of_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    rate_micro: Mapped[int] = mapped_column(BigInteger)  # micro units of CNY per 1 currency unit
-    source: Mapped[str] = mapped_column(String(128), default="manual")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class ConfigRevisionORM(Base):
-    """One archived configuration rollout: artifact, hash, operator, status, lineage.
-
-    status: active | superseded | failed (failed rows record rejected rollouts,
-    E8: a bad apply must leave the previous revision serving).
-    """
-
-    __tablename__ = "config_revisions"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    artifact: Mapped[str] = mapped_column(Text)
-    artifact_hash: Mapped[str] = mapped_column(String(64))
-    adapter_id: Mapped[str] = mapped_column(String(64), default="")
-    operator: Mapped[str] = mapped_column(String(128), default="")
-    reason: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(32), default="active")
-    previous_revision_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Ticket 08: displayable failure reason and the recorded gate note (a
-    # skipped --validate-only is auditable instead of silent).
-    error_detail: Mapped[str] = mapped_column(Text, default="")
-    validation_note: Mapped[str] = mapped_column(Text, default="")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class AdminRoleORM(Base):
-    """Role definition: key, display name and a registry-validated permission list.
-
-    Built-in rows are seeded on startup and can never be deleted; the admin
-    built-in sets all_permissions so newly registered permissions are granted
-    automatically instead of going stale in a JSON snapshot.
-    """
-
-    __tablename__ = "admin_roles"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    key: Mapped[str] = mapped_column(String(32), unique=True, index=True)
-    name: Mapped[str] = mapped_column(String(64))
-    description: Mapped[str] = mapped_column(String(255), default="")
-    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
-    all_permissions: Mapped[bool] = mapped_column(Boolean, default=False)
-    permissions_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    user: Mapped[UserORM] = relationship(back_populates="ledger_entries")
 
 
 class AdminSessionORM(Base):
-    """Server-side console session (DB-backed so it can be revoked, not a signed cookie).
-
-    admin_id references the unified users row since ADR-019 (formerly
-    admin_users.id). Only the sha256 of the cookie token is stored: a database
-    leak cannot be replayed as a live cookie. expires_at_ms is enforced on
-    every request.
-    """
+    """后台登录会话（服务端可吊销）；只存令牌哈希。"""
 
     __tablename__ = "admin_sessions"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    admin_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
-    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    admin_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
     revoked_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -534,36 +504,62 @@ class AdminSessionORM(Base):
     user_agent: Mapped[str] = mapped_column(String(255), default="")
     client_ip: Mapped[str] = mapped_column(String(64), default="")
 
-
-class ModelDevSnapshotORM(Base):
-    """W4-H: local cache of one models.dev provider/model row (snapshot, not history).
-
-    params_json / pricing_json keep the models.dev payload AS RECEIVED (limit,
-    modalities, capability flags; cost input/output per 1M USD) so a later
-    re-adopt can recompute conversions without refetching. The composite PK
-    (provider, model) is the upstream models.dev identity; adoption matches an
-    upstream_models row by its name against the model key (exact first, then
-    case-insensitive, never fuzzy).
-    """
-
-    __tablename__ = "model_dev_snapshots"
-
-    provider: Mapped[str] = mapped_column(String(128), primary_key=True)
-    model: Mapped[str] = mapped_column(String(255), primary_key=True)
-    params_json: Mapped[str] = mapped_column(Text, default="{}")
-    pricing_json: Mapped[str] = mapped_column(Text, default="{}")
-    fetched_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    admin: Mapped[UserORM] = relationship(back_populates="admin_sessions")
 
 
-class AppSettingORM(Base):
-    __tablename__ = "app_settings"
+class JobORM(Base):
+    """后台任务状态：每个任务一行，运行记录放 recent_runs_json（最多 50 条）。"""
 
-    key: Mapped[str] = mapped_column(String(128), primary_key=True)
-    value_json: Mapped[str] = mapped_column(Text, default="{}")
+    __tablename__ = "jobs"
+
+    job: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cursor: Mapped[str] = mapped_column(Text, default="")
+    last_run_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_status: Mapped[str] = mapped_column(String(16), default="")
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    next_run_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    state_json: Mapped[str] = mapped_column(Text, default="{}")
+    recent_runs_json: Mapped[str] = mapped_column(Text, default="[]")
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
+# ---------------------------------------------------------------- 记录
+
+
+class ConfigRevisionORM(Base):
+    """配置版本：artifact/hash/状态/血缘；只追加。"""
+
+    __tablename__ = "config_revisions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    artifact: Mapped[str] = mapped_column(Text)
+    artifact_hash: Mapped[str] = mapped_column(String(64))
+    adapter_id: Mapped[str] = mapped_column(String(64), default="")
+    operator: Mapped[str] = mapped_column(String(128), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    previous_revision_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("config_revisions.id", ondelete="SET NULL"), nullable=True,
+        index=True,
+    )
+    error_detail: Mapped[str] = mapped_column(Text, default="")
+    validation_note: Mapped[str] = mapped_column(Text, default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    previous: Mapped[ConfigRevisionORM | None] = relationship(
+        back_populates="next_versions", remote_side=[id],
+        foreign_keys=[previous_revision_id],
+    )
+    next_versions: Mapped[list[ConfigRevisionORM]] = relationship(
+        back_populates="previous", foreign_keys=[previous_revision_id],
+        passive_deletes=True,
+    )
+
+
 class AuditLogORM(Base):
+    """审计日志：只追加，按审计保留天数清理。"""
+
     __tablename__ = "audit_logs"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -572,4 +568,4 @@ class AuditLogORM(Base):
     entity_type: Mapped[str] = mapped_column(String(64), default="")
     entity_id: Mapped[str] = mapped_column(String(128), default="")
     detail_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)

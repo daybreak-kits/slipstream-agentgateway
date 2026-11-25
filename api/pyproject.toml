@@ -7,6 +7,7 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn>=0.30",
   "sqlalchemy>=2.0.35",
+  "alembic>=1.13",
   "pydantic>=2.8",
   "pydantic-settings>=2.5",
   "cryptography>=43",
