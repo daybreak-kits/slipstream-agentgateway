@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
-from l01_core.settings import get_settings
+from l01_core.settings import Settings, get_settings
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import (
     ApiKeyORM,
@@ -495,6 +498,52 @@ def _registered_max_output_tokens(session: Session, model: str) -> int | None:
     return None
 
 
+def _prepare_playground_stream(
+    session: Session,
+    # PlaygroundRequest is a create_model() product, which mypy cannot use as an
+    # annotation; the route keeps the validated model instance.
+    payload: Any,
+    adapter: DataPlaneAdapter,
+    settings: Settings,
+) -> tuple[str, str, str]:
+    """All blocking pre-stream work, on one worker thread (W10 ticket 35).
+
+    The registered output-cap lookup, the playground identity upsert (a
+    committing write) and the AES-GCM decrypt used to run inside an async route,
+    i.e. on the single event loop: one person using the playground froze every
+    other admin request until the database was done. This is an ordinary
+    function so the route can hand it to run_in_threadpool.
+
+    It returns plain values only: the SQLAlchemy session is used on this one
+    thread and is never touched after the call returns.
+
+    Returns (server-side key plaintext, chat endpoint path, data-plane base URL).
+    """
+    # Ticket 19: the registered max_output_tokens is the backend backstop for
+    # the output token cap; the frontend inline hint is the first layer.
+    registered = _registered_max_output_tokens(session, payload.model)
+    if registered is not None:
+        for field in REGISTERED_OUTPUT_CAP_FIELDS:
+            value = getattr(payload, field)
+            if value is not None and value > registered:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"{field} 超过所选模型登记的最大输出词元 {registered}",
+                    details={"model": payload.model, "field": field, "registered": registered},
+                )
+    key, _created = ensure_playground_identity(session, commit=True)
+    plaintext = AesGcmBox(settings.secret_key).decrypt(key.key_enc)
+    contract = adapter.client_contract()
+    endpoint = contract.endpoint_for("chat.completions")
+    if endpoint is None:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "当前数据面没有提供模型试验所需的对话端点",
+            details={"adapter": settings.data_plane_adapter},
+        )
+    return plaintext, endpoint.path, contract.base_url()
+
+
 @router.post("/admin/playground/stream", dependencies=[Depends(require("playground:use"))])
 async def playground_stream(
     payload: PlaygroundRequest,
@@ -509,30 +558,12 @@ async def playground_stream(
     port or path. The server-side internal key stays here; the plaintext is
     decrypted per request and never persisted.
     """
-    # Ticket 19: the registered max_output_tokens is the backend backstop for
-    # the output token cap; the frontend inline hint is the first layer.
-    registered = _registered_max_output_tokens(session, payload.model)
-    if registered is not None:
-        for field in REGISTERED_OUTPUT_CAP_FIELDS:
-            value = getattr(payload, field)
-            if value is not None and value > registered:
-                raise AppError(
-                    ErrorCode.VALIDATION_ERROR,
-                    f"{field} 超过所选模型登记的最大输出词元 {registered}",
-                    details={"model": payload.model, "field": field, "registered": registered},
-                )
-    settings = get_settings()
-    key, _created = ensure_playground_identity(session, commit=True)
-    plaintext = AesGcmBox(settings.secret_key).decrypt(key.key_enc)
-    contract = adapter.client_contract()
-    endpoint = contract.endpoint_for("chat.completions")
-    if endpoint is None:
-        raise AppError(
-            ErrorCode.CONFLICT,
-            "当前数据面没有提供模型试验所需的对话端点",
-            details={"adapter": settings.data_plane_adapter},
-        )
-    base_url = contract.base_url()
+    # W10 ticket 35: DB reads/writes and the decrypt are blocking; run them off
+    # the event loop so a stream request cannot freeze /admin/health or any
+    # other admin call. One threadpool hop does the whole preparation.
+    plaintext, endpoint_path, base_url = await run_in_threadpool(
+        _prepare_playground_stream, session, payload, adapter, get_settings()
+    )
 
     # W9: open the data-plane request BEFORE constructing the StreamingResponse.
     # Previously an upstream 401/404/503 was relayed as a successful 200 SSE with
@@ -547,7 +578,7 @@ async def playground_stream(
     client = httpx.AsyncClient(timeout=300)
     try:
         upstream = await client.send(
-            client.build_request("POST", base_url + endpoint.path, json=body, headers=headers),
+            client.build_request("POST", base_url + endpoint_path, json=body, headers=headers),
             stream=True,
         )
     except httpx.HTTPError as exc:
@@ -555,7 +586,7 @@ async def playground_stream(
         raise AppError(
             ErrorCode.DATA_PLANE_UNAVAILABLE,
             f"数据面不可达：{exc}",
-            details={"endpoint": endpoint.path},
+            details={"endpoint": endpoint_path},
         ) from exc
 
     if upstream.status_code < 200 or upstream.status_code >= 300:
@@ -581,7 +612,7 @@ async def playground_stream(
         raise AppError(
             ErrorCode.DATA_PLANE_UNAVAILABLE,
             message,
-            details={"upstream_status": upstream.status_code, "endpoint": endpoint.path},
+            details={"upstream_status": upstream.status_code, "endpoint": endpoint_path},
         )
 
     content_type = upstream.headers.get("content-type", "text/event-stream")

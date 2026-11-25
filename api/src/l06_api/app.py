@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from starlette.datastructures import MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware
 
 from l01_core.cors import cors_origins
 from l01_core.crypto import AesGcmBox, SecretBox
@@ -364,10 +365,24 @@ def create_app(
         openapi_url="/openapi.json" if docs_enabled else None,
     )
     # Middleware added last is outermost. The final order is:
-    # request-id (decorator below, outermost) -> CORS -> body limit -> auth gate
-    # (principal in scope state) -> money filter. A huge body is rejected before
-    # auth; auth 401s and 413s still carry CORS headers because CORS is outside.
+    # security headers (outermost) -> request-id -> CORS -> body limit -> auth
+    # gate (principal in scope state) -> gzip -> money filter -> router. A huge
+    # body is rejected before auth; auth 401s and 413s still carry CORS headers
+    # because CORS is outside.
+    #
+    # W10 ticket 35: gzip is added right after the money filter so it sits
+    # immediately outside it. That placement matters twice:
+    #  - the money filter is a pure-ASGI response rewriter that must see plain
+    #    JSON (it buffers /admin JSON and re-emits one finished body), so gzip
+    #    must not compress before it;
+    #  - the filter re-emits a single body message, so gzip's 1000-byte floor
+    #    still applies. (BaseHTTPMiddleware layers elsewhere turn responses into
+    #    streaming bodies, which gzip always compresses regardless of size.)
+    # SSE is excluded by the middleware's default content-type list, and
+    # precompressed console files already carry a Content-Encoding so they are
+    # never compressed twice.
     app.add_middleware(MoneyVisibilityMiddleware)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(AdminSessionMiddleware)
     app.add_middleware(RequestBodyLimitMiddleware)
     app.add_middleware(
