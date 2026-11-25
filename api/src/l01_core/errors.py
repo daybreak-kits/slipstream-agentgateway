@@ -18,6 +18,9 @@ class ErrorCode(StrEnum):
     # W6 ticket 07: a missing/unreachable data plane is a dependency state, not
     # a server bug -- reads degrade to 503 with this stable code, never a 500.
     DATA_PLANE_UNAVAILABLE = "DATA_PLANE_UNAVAILABLE"
+    # W10 ticket 34: request bodies are capped before routing; 413 is a client
+    # contract error, not an internal failure.
+    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
     SCHEMA_MISMATCH = "SCHEMA_MISMATCH"
     APPLY_FAILED = "APPLY_FAILED"
     CRYPTO_FAILED = "CRYPTO_FAILED"
@@ -32,6 +35,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.DATA_PLANE_UNAVAILABLE: 503,
+    ErrorCode.PAYLOAD_TOO_LARGE: 413,
     ErrorCode.SCHEMA_MISMATCH: 500,
     ErrorCode.APPLY_FAILED: 502,
     ErrorCode.CRYPTO_FAILED: 500,

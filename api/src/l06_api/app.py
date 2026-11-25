@@ -83,6 +83,119 @@ def _accept_request_id(raw: str | None) -> str:
     return uuid.uuid4().hex
 
 
+#: W10 ticket 34: every request body is capped. Content-Length is only a hint
+#: (chunked requests omit it and clients can lie), so the cap is enforced on the
+#: bytes actually read from the ASGI channel.
+MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
+
+#: Bulk price import is the ONE admin endpoint that legitimately receives a
+#: large body (a full exported price book); it gets an explicit wider ceiling
+#: instead of the global default. Do not add entries without a real use case.
+REQUEST_BODY_LIMITS: dict[str, int] = {
+    "/admin/prices/import": 8 * 1024 * 1024,
+}
+
+_BODY_LIMIT_MESSAGE = "请求体超过大小上限（{limit}）：请减少提交的数据量后重试。"
+
+
+def _format_body_limit(limit: int) -> str:
+    if limit % (1024 * 1024) == 0:
+        return f"{limit // (1024 * 1024)} MB"
+    if limit % 1024 == 0:
+        return f"{limit // 1024} KB"
+    return f"{limit} 字节"
+
+
+def _declared_content_length(scope: dict) -> int | None:
+    """Read a usable Content-Length without trusting it as the final authority."""
+    for name, value in scope.get("headers", ()):
+        if name.lower() != b"content-length":
+            continue
+        try:
+            declared = int(value)
+        except ValueError:
+            return None
+        return declared if declared >= 0 else None
+    return None
+
+
+def _too_large_payload(limit: int) -> dict:
+    return {
+        "code": ErrorCode.PAYLOAD_TOO_LARGE.value,
+        "message": _BODY_LIMIT_MESSAGE.format(limit=_format_body_limit(limit)),
+        "details": {"limit_bytes": limit},
+    }
+
+
+class RequestBodyLimitMiddleware:
+    """Reject oversized request bodies before routing, auth or handlers run.
+
+    Content-Length is checked first for a cheap early 413; then the body is
+    counted while it is read, so a chunked or lying request cannot sneak past.
+    Bodies under the limit are buffered and replayed once to the real app -- the
+    admin control plane has no streaming uploads, so one capped buffer per
+    request is the whole memory cost.
+    """
+
+    def __init__(
+        self,
+        app,
+        *,
+        default_limit: int = MAX_REQUEST_BODY_BYTES,
+        path_limits: dict[str, int] | None = None,
+    ) -> None:
+        self.app = app
+        self.default_limit = default_limit
+        self.path_limits = dict(path_limits or REQUEST_BODY_LIMITS)
+
+    def _limit_for(self, path: str) -> int:
+        return self.path_limits.get(path.rstrip("/") or "/", self.default_limit)
+
+    async def __call__(self, scope: dict, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = self._limit_for(scope["path"])
+        declared = _declared_content_length(scope)
+        if declared is not None and declared > limit:
+            await self._reject(scope, receive, send, limit)
+            return
+        buffered = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(buffered) + len(chunk) > limit:
+                await self._reject(scope, receive, send, limit)
+                return
+            buffered.extend(chunk)
+            if not message.get("more_body", False):
+                break
+        replayed = False
+
+        async def _replay_receive():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {
+                    "type": "http.request",
+                    "body": bytes(buffered),
+                    "more_body": False,
+                }
+            # After the body, hand the real channel back: StreamingResponse's
+            # disconnect watcher must still observe the actual disconnect.
+            return await receive()
+
+        await self.app(scope, _replay_receive, send)
+
+    async def _reject(self, scope: dict, receive, send, limit: int) -> None:
+        state = scope.get("state") or {}
+        payload = _too_large_payload(limit)
+        payload["request_id"] = state.get("request_id", "")
+        await JSONResponse(status_code=413, content=payload)(scope, receive, send)
+
+
 _DEFAULT_SECRET_KEY_WARNING = (
     "安全告警：主密钥仍是开发默认值 dev-only-change-me。库里的上游密钥与连接密钥"
     "实际上没有加密，任何拿到数据库文件的人都能读出明文。请设置环境变量 "
@@ -163,11 +276,13 @@ def create_app(
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
     )
-    # Middleware added last is outermost: money visibility runs after the auth
-    # gate (principal in scope state) but inside CORS; auth responses still carry
-    # CORS headers because CORS is outermost.
+    # Middleware added last is outermost. The final order is:
+    # request-id (decorator below, outermost) -> CORS -> body limit -> auth gate
+    # (principal in scope state) -> money filter. A huge body is rejected before
+    # auth; auth 401s and 413s still carry CORS headers because CORS is outside.
     app.add_middleware(MoneyVisibilityMiddleware)
     app.add_middleware(AdminSessionMiddleware)
+    app.add_middleware(RequestBodyLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins(),
