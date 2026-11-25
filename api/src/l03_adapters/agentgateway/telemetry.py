@@ -164,14 +164,36 @@ def resolve_upstream(http_path: str) -> str:
     return refs.pop() if len(refs) == 1 else ""
 
 
-def _root_model(root: DecodedSpan | None) -> str:
-    if root is None:
+#: AG's fixed outbound category for a real upstream model call (E19). Guardrail
+#: callbacks and internal round-trips are client spans with another kind/path.
+PRIMARY_OUTBOUND_KIND = "Primary"
+#: Paths of gateway-internal client spans that are not upstream attempts.
+_INTERNAL_RESPONSE_PATHS = frozenset({"/response"})
+_INTERNAL_RESPONSE_PREFIX = "/response/"
+
+
+def _request_model(span: DecodedSpan | None) -> str:
+    """Requested upstream model recorded on a span (root or per-attempt client)."""
+    if span is None:
         return ""
-    for key in ("gen_ai.response.model", "gen_ai.request.model"):
-        value = root.attributes.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+    value = span.attributes.get("gen_ai.request.model")
+    return value if isinstance(value, str) else ""
+
+
+def _is_real_upstream_call(span: DecodedSpan) -> bool:
+    """True only for a Primary client span that is a real upstream call.
+
+    The category marker is the authoritative signal; the path guard catches the
+    internal `/response` round-trip, which reuses the Primary kind. A span
+    without the marker is not treated as an attempt: unknown categories must not
+    inflate the chain.
+    """
+    if span.outbound_kind.casefold() != PRIMARY_OUTBOUND_KIND.casefold():
+        return False
+    path = (span.http_path or "").split("?", 1)[0].rstrip("/")
+    if path in _INTERNAL_RESPONSE_PATHS:
+        return False
+    return not path.startswith(_INTERNAL_RESPONSE_PREFIX)
 
 
 def _outcome(status_code: int | None) -> str:
@@ -183,10 +205,13 @@ def _outcome(status_code: int | None) -> str:
 def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
     """Map one AG span tree to normalized attempts (1 server root + N clients).
 
-    AG 1.7 carries no explicit attempt ordinal (E19): client spans are sorted by
-    start time, exactly matching the hit matrix. The root span carries the model
-    and the request correlation id; client spans carry the per-attempt upstream
-    path/status/error/duration. Everything else is intentionally dropped here.
+    AG 1.7 carries no explicit attempt ordinal (E19): real upstream client spans
+    are sorted by start time, exactly matching the hit matrix. Only Primary
+    outbound calls count (W10 ticket 40): guardrail callbacks and the internal
+    `/response` round-trip are client spans too, but they are not attempts. The
+    root span carries the request correlation id and the requested upstream
+    model; each client span carries its own access point, requested model,
+    status, error and duration. The response-reported model is never used here.
     """
     roots: dict[str, DecodedSpan] = {}
     clients: dict[str, list[DecodedSpan]] = {}
@@ -200,8 +225,11 @@ def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
     attempts: list[RequestAttempt] = []
     for trace_id, spans_for_trace in clients.items():
         root = roots.get(trace_id)
-        model = _root_model(root)
-        ordered = sorted(spans_for_trace, key=lambda span: (span.start_ms, span.span_id))
+        root_model = _request_model(root)
+        ordered = sorted(
+            (span for span in spans_for_trace if _is_real_upstream_call(span)),
+            key=lambda span: (span.start_ms, span.span_id),
+        )
         for index, span in enumerate(ordered, start=1):
             status_code = span.http_status
             attempts.append(
@@ -209,7 +237,7 @@ def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
                     correlation_key=trace_id,
                     attempt_no=index,
                     upstream_ref=resolve_upstream(span.http_path) or span.http_path,
-                    model=model,
+                    model=_request_model(span) or root_model,
                     status_code=status_code,
                     error_type=span.error_type,
                     error_message="",

@@ -50,6 +50,12 @@ ATTRIBUTE_WHITELIST: frozenset[str] = frozenset(
 )
 ATTRIBUTE_PREFIXES: tuple[str, ...] = ("gen_ai.",)
 
+#: AG's fixed client-span category marker. The attribute itself is not part of
+#: the persisted whitelist, but the category is a first-class span fact: only
+#: "Primary" spans are real upstream calls (W10 ticket 40, E19 evidence).
+OUTBOUND_KIND_ATTR = "agentgateway.outbound.kind"
+OUTBOUND_SUBTYPE_ATTR = "agentgateway.outbound.subtype"
+
 _NANOS_PER_MS = 1_000_000
 
 
@@ -70,6 +76,10 @@ class DecodedSpan:
     http_status: int | None = None
     error_type: str = ""
     retry_attempt: int | None = None
+    #: Outbound category marker (agentgateway.outbound.kind/subtype), e.g.
+    #: "Primary"/"Llm" for a real upstream model call.
+    outbound_kind: str = ""
+    outbound_subtype: str = ""
     start_ms: int = 0
     end_ms: int = 0
     duration_ms: int = 0
@@ -223,6 +233,8 @@ def _decode_span(raw: bytes) -> DecodedSpan:
     start_unix_nano = 0
     end_unix_nano = 0
     attributes: dict[str, Any] = {}
+    outbound_kind = ""
+    outbound_subtype = ""
     for field, wire, value in _iter_fields(raw):
         if field == 1 and wire == 2:
             trace_id = value.hex()
@@ -238,7 +250,13 @@ def _decode_span(raw: bytes) -> DecodedSpan:
             end_unix_nano = int.from_bytes(value, "little")
         elif field == 9 and wire == 2:
             key, attr_value = _decode_key_value(value)
-            if key and _keep_attribute(key):
+            if not key:
+                continue
+            if key == OUTBOUND_KIND_ATTR:
+                outbound_kind = _as_text(attr_value)
+            elif key == OUTBOUND_SUBTYPE_ATTR:
+                outbound_subtype = _as_text(attr_value)
+            if _keep_attribute(key):
                 attributes[key] = attr_value
     status_value = attributes.get("http.status")
     if status_value is None:
@@ -256,6 +274,8 @@ def _decode_span(raw: bytes) -> DecodedSpan:
         http_status=_as_int(status_value),
         error_type=_as_text(attributes.get("error.type")),
         retry_attempt=_as_int(attributes.get("retry.attempt")),
+        outbound_kind=outbound_kind,
+        outbound_subtype=outbound_subtype,
         start_ms=start_ms,
         end_ms=end_ms,
         duration_ms=duration_ms,
@@ -300,6 +320,8 @@ __all__ = [
     "ATTRIBUTE_PREFIXES",
     "DecodedSpan",
     "ATTRIBUTE_WHITELIST",
+    "OUTBOUND_KIND_ATTR",
+    "OUTBOUND_SUBTYPE_ATTR",
     "OtlpDecodeError",
     "SPAN_KINDS",
     "decode_trace_export",
