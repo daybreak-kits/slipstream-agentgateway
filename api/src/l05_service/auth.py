@@ -133,6 +133,20 @@ def create_session(
     settings = get_settings()
     ttl = settings.session_ttl_seconds if ttl_seconds is None else ttl_seconds
     now = now_ms()
+    # W10 ticket 34: one live console session per account. Logging in replaces
+    # the account's previous browser session(s), so a stolen or forgotten cookie
+    # stops working the moment the legitimate user signs in again. Expired rows
+    # are already dead and are left untouched; the caller commits the revokes
+    # together with the new row.
+    previous = session.scalars(
+        select(AdminSessionORM).where(
+            AdminSessionORM.admin_id == admin_id,
+            AdminSessionORM.revoked_at_ms.is_(None),
+            AdminSessionORM.expires_at_ms > now,
+        )
+    ).all()
+    for stale in previous:
+        stale.revoked_at_ms = now
     token = secrets.token_urlsafe(32)
     row = AdminSessionORM(
         id=new_id("ses"),
