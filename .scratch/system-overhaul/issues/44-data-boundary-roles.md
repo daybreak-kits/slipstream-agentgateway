@@ -6,7 +6,7 @@
 
 **Blocked by:** 39（表结构基线：Alembic 接管、17 张表、旧表与旧脚本退役）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w2-data-layer.md` 工位乙的乙-1 到乙-4。
 

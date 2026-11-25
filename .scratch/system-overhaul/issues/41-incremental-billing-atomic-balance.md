@@ -6,7 +6,7 @@
 
 **Blocked by:** 40（归因与尝试链：按 id 归属，只把真正的上游调用算作尝试）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w2-data-layer.md` 工位甲的甲-2、甲-3、甲-7。
 
