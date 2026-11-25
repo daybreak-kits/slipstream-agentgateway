@@ -310,7 +310,7 @@ async function main() {
     assert(me.status === 200, "/admin/auth/me 返回 " + me.status);
     const permissions = (me.body && me.body.permissions) || [];
     assert(permissions.includes("billing:cost"), "管理员缺少 billing:cost 权限");
-    assert(permissions.includes("admins:read"), "管理员缺少 admins:read 权限");
+    assert(permissions.includes("roles:read"), "管理员缺少 roles:read 权限");
     admin.assertNoNewErrors(before, "登录后首页");
     await admin.shot("login-admin-home");
     return "权限 " + permissions.length + " 项 · 角色 " + (me.body && me.body.role);

@@ -27,13 +27,38 @@ MAX_ROLE_NAME = 64
 
 
 def ensure_builtin_roles(session: Session) -> None:
-    """Insert any missing built-in role rows; existing rows stay untouched."""
+    """Insert missing built-in role rows and re-sync their code-owned definition.
+
+    Built-in grant sets live in rbac.BUILTIN_ROLES; the console refuses to edit
+    them, so a stored row that disagrees with the definition is stale (a
+    registry widening/narrowing landing on an existing database) and is
+    rewritten here. Custom roles are never touched.
+    """
     changed = False
     for definition in rbac.BUILTIN_ROLES:
         existing = session.scalars(
             select(AdminRoleORM).where(AdminRoleORM.key == definition.key)
         ).first()
+        permissions_json = json.dumps(sorted(definition.permissions))
         if existing is not None:
+            updates = {
+                "name": definition.name,
+                "description": definition.description,
+                "builtin": True,
+                "all_permissions": definition.all_permissions,
+                "permissions_json": permissions_json,
+            }
+            drifted = {
+                field: value
+                for field, value in updates.items()
+                if getattr(existing, field) != value
+            }
+            if not drifted:
+                continue
+            for field, value in drifted.items():
+                setattr(existing, field, value)
+            existing.updated_at_ms = now_ms()
+            changed = True
             continue
         stamp = now_ms()
         session.add(
@@ -44,7 +69,7 @@ def ensure_builtin_roles(session: Session) -> None:
                 description=definition.description,
                 builtin=True,
                 all_permissions=definition.all_permissions,
-                permissions_json=json.dumps(sorted(definition.permissions)),
+                permissions_json=permissions_json,
                 created_at_ms=stamp,
                 updated_at_ms=stamp,
             )

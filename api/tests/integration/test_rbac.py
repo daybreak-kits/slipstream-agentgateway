@@ -6,8 +6,13 @@ custom roles granting exactly their own keys, and role assignment persistence.
 
 from __future__ import annotations
 
+import json
+
+from sqlalchemy import select
 from tests.conftest import _app_client, make_admin, new_session_token
 
+from l04_repo.orm import AdminRoleORM
+from l05_service import rbac, roles
 from l06_api.deps import SESSION_COOKIE
 
 
@@ -168,6 +173,23 @@ def test_role_assignment_persists_on_users(client, engine_and_sessionmaker):
     renamed = client.patch("/admin/users/" + user["id"], json={"username": "agent-two"})
     assert renamed.status_code == 422
     assert "username" in renamed.json()["message"]
+
+
+def test_startup_seed_resyncs_builtin_role_rows(engine_and_sessionmaker):
+    """内置角色的授予集以代码为准，既有库里的旧行随启动同步（票44 收窄生效）。"""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        roles.ensure_builtin_roles(session)
+        row = session.scalars(select(AdminRoleORM).where(AdminRoleORM.key == "customer")).one()
+        row.permissions_json = json.dumps(["upstreams:read", "logs:read", "prices:read"])
+        session.commit()
+        stale_id = row.id
+
+        roles.ensure_builtin_roles(session)
+        refreshed = session.get(AdminRoleORM, stale_id)
+        assert json.loads(refreshed.permissions_json) == sorted(
+            rbac.role_definition("customer").permissions
+        )
 
 
 def test_duplicate_username_is_conflict_and_derived_one_is_suffixed(client):

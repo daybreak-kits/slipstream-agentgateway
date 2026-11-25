@@ -226,9 +226,9 @@ export const ROUTES: RouteDef[] = [
     page: "roles",
     component: "AdminsPage",
     title: "角色管理",
-    permission: "admins:read",
-    nav: { section: "系统", icon: "UserCog", order: 3, permission: "admins:read" },
-    note: "ADR-023：管理用户页改角色管理（角色+权限矩阵）；权限键沿用 admins:read；页面内容重写归 F5 工位",
+    permission: "roles:read",
+    nav: { section: "系统", icon: "UserCog", order: 3, permission: "roles:read" },
+    note: "ADR-023：管理用户页改角色管理（角色+权限矩阵）；导航权限用 roles:read（与后端路由同键）；页面内容重写归 F5 工位",
   },
   {
     path: "/gateway-policies",

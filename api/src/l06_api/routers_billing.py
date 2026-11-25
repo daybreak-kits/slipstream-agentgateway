@@ -76,9 +76,15 @@ def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
     }
 
 
-@router.get("/admin/prices/public-models", dependencies=[Depends(require("prices:read"))])
+@router.get("/admin/prices/public-models", dependencies=[Depends(require("public_models:read"))])
 def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
-    """Derived, read-only public prices: weighted average of member unit prices."""
+    """Derived, read-only public prices: weighted average of member unit prices.
+
+    ticket 44: reading the price of a public model is part of reading the public
+    model itself, so the route follows public_models:read instead of the
+    operator price-book key. The cost side stays behind billing:cost (money
+    filter) and the raw price-book routes keep prices:read/write.
+    """
     return pricing.public_model_price_rows(session)
 
 

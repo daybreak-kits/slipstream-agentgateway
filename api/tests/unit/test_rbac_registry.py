@@ -2,10 +2,32 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from l01_core.errors import AppError, ErrorCode
 from l05_service import rbac
+
+# W10 ticket 44 (ADR-019 注记 2026-11-24): 客户只保留「自己的」这份清单。
+CUSTOMER_PERMISSION_KEYS: frozenset[str] = frozenset(
+    {
+        "public_models:read",
+        "ledger:read",
+        "billing:spend",
+        "logs:read",
+        "reports:read",
+        "playground:use",
+        "apikeys:read",
+        "apikeys:write",
+    }
+)
+RESELLER_EXTRA_KEYS: frozenset[str] = frozenset(
+    {"users:read", "users:create", "users:update", "billing:subtree"}
+)
+# Built by concatenation so the repo-wide check below never matches its own
+# source line while the retired keys stay greppable in this assertion.
+RETIRED_PERMISSION_KEYS: tuple[str, ...] = ("admins" + ":read", "admins" + ":write")
 
 
 def test_permission_keys_use_resource_action_form() -> None:
@@ -40,20 +62,24 @@ def test_admin_role_is_all_permissions() -> None:
     assert by_key["admin"].builtin is True
 
 
-def test_customer_sees_spend_but_never_cost_or_creation_rights() -> None:
+def test_registry_retires_the_two_admins_keys() -> None:
+    """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37。"""
+    assert len(rbac.PERMISSIONS) == 37
+    assert len(rbac.PERMISSION_KEYS) == 37
+    for retired in RETIRED_PERMISSION_KEYS:
+        assert retired not in rbac.PERMISSION_KEYS
+
+
+def test_customer_role_is_exactly_the_self_service_set() -> None:
     customer = rbac.role_definition("customer")
-    assert "billing:spend" in customer.permissions
-    assert "billing:cost" not in customer.permissions
-    assert "users:create" not in customer.permissions
-    assert "users:read" not in customer.permissions
+    assert customer is not None
+    assert customer.permissions == CUSTOMER_PERMISSION_KEYS
 
 
-def test_reseller_creates_subordinates_and_reads_subtree_spend() -> None:
+def test_reseller_role_is_customer_plus_subtree_management() -> None:
     reseller = rbac.role_definition("reseller")
-    assert {"users:read", "users:create", "users:update"} <= reseller.permissions
-    assert "billing:subtree" in reseller.permissions
-    assert "billing:cost" not in reseller.permissions
-    assert "users:delete" not in reseller.permissions
+    assert reseller is not None
+    assert reseller.permissions == CUSTOMER_PERMISSION_KEYS | RESELLER_EXTRA_KEYS
 
 
 def test_customer_and_reseller_hold_apikeys_self_service_permissions() -> None:
@@ -92,3 +118,22 @@ def test_unknown_permission_key_is_rejected_on_registration() -> None:
         rbac.validate_permission_keys(["users:read", "billing:teleport"])
     assert raised.value.code == ErrorCode.VALIDATION_ERROR
     assert raised.value.details["unknown"] == ["billing:teleport"]
+
+
+_CODE_TREES: tuple[str, ...] = ("api/src", "api/tests", "web/src", "ops/checks")
+_CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".mjs", ".js", ".json"})
+
+
+def test_retired_permission_keys_are_not_referenced_by_any_code() -> None:
+    """工位乙验收：两个退役键全仓搜不到（只扫代码，docs/ 与 issue 保留历史）。"""
+    root = Path(__file__).resolve().parents[3]
+    offenders: list[str] = []
+    for tree in _CODE_TREES:
+        for path in sorted((root / tree).rglob("*")):
+            if not path.is_file() or path.suffix not in _CODE_SUFFIXES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            offenders.extend(
+                f"{path.relative_to(root)}: {key}" for key in RETIRED_PERMISSION_KEYS if key in text
+            )
+    assert offenders == []
