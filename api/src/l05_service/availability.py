@@ -799,9 +799,7 @@ def _row_view(
     ]
     window_skip = max(skips, default=0)
     if deadlines:
-        return AvailabilityView(
-            AvailabilityState.COOLING, max(deadlines), window_skip
-        )
+        return AvailabilityView(AvailabilityState.COOLING, max(deadlines), window_skip)
     return AvailabilityView(AvailabilityState.NORMAL, 0, window_skip)
 
 

@@ -142,8 +142,9 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
         assert session.get(GatewayUsageEventORM, "evt_model_key_a").cost_amount_micro == 1_000
         assert session.get(GatewayUsageEventORM, "evt_model_key_b").cost_amount_micro == 3_000
         # Both events still point at their own upstream model row.
-        assert session.get(GatewayUsageEventORM, "evt_model_key_a").upstream_model_id == (
-            seed["upstream_model_id"]
+        assert (
+            session.get(GatewayUsageEventORM, "evt_model_key_a").upstream_model_id
+            == (seed["upstream_model_id"])
         )
         assert session.get(GatewayUsageEventORM, "evt_model_key_b").upstream_model_id == (
             other_model_id

@@ -159,6 +159,7 @@ def save_snapshot(
     temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
 
+
 #: adopt result statuses (returned per key, verbatim in the API contract).
 FILLED = "filled"
 SKIPPED_MANUAL = "skipped-manual"
@@ -392,9 +393,7 @@ def _order_group(
     )
 
 
-def _match_from_rows(
-    rows: list[SnapshotRow], name: str
-) -> tuple[bool, list[SnapshotRow]]:
+def _match_from_rows(rows: list[SnapshotRow], name: str) -> tuple[bool, list[SnapshotRow]]:
     """Exact-first, unique-case-insensitive-second name match; never fuzzy.
 
     W9 adds a vendor-prefix aware third phase: upstream names may arrive as

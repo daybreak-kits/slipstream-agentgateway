@@ -322,6 +322,7 @@ def _non_ascii(expression, dialect: str):
 
 def _haystack_fallback(raw_column, dialect: str):
     """Rows a plain LIKE prefilter could miss: escapes, non-ASCII and null identities."""
+
     def non_ascii(expression):
         return _non_ascii(expression, dialect)
 

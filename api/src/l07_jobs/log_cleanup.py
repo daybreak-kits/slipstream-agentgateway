@@ -98,9 +98,7 @@ def cleanup_job(
     with session_factory() as session:
         counts["usage_event_payloads"] = int(
             session.execute(
-                delete(UsageEventPayloadORM).where(
-                    UsageEventPayloadORM.created_at_ms < cutoff
-                )
+                delete(UsageEventPayloadORM).where(UsageEventPayloadORM.created_at_ms < cutoff)
             ).rowcount
             or 0
         )

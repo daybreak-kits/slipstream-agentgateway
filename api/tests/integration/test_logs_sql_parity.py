@@ -522,8 +522,7 @@ def _legacy_search(
     )
     keys_by_id, users_by_id = identity_tables(session)
     payloads = {
-        row.event_id: row.payload
-        for row in session.scalars(select(UsageEventPayloadORM)).all()
+        row.event_id: row.payload for row in session.scalars(select(UsageEventPayloadORM)).all()
     }
     raws = {row.event_id: raw_of(payloads.get(row.event_id)) for row in rows}
     identities = {

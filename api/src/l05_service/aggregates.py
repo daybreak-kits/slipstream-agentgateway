@@ -298,7 +298,7 @@ def _fx_rates(session: Session) -> tuple[str, dict[str, int]]:
         stored = json.loads(row.fx_rates_json or "{}")
     except (TypeError, ValueError):
         stored = {}
-    for code, entry in (stored.items() if isinstance(stored, dict) else ()):
+    for code, entry in stored.items() if isinstance(stored, dict) else ():
         try:
             rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
         except (KeyError, TypeError, ValueError):

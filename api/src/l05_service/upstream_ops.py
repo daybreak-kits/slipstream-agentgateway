@@ -379,6 +379,7 @@ def batch_delete_keys(
         )
     return {"items": items, "deleted": len(deleted)}
 
+
 def _test_targets(rows: list[UpstreamKey], key_ids: list[str] | None) -> list[UpstreamKey]:
     """Rows one key test should probe (W8 ticket 04).
 

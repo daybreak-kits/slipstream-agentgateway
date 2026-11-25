@@ -576,9 +576,7 @@ def _legacy_margin_report(session: Session, from_ms: int = 0, to_ms: int = 0) ->
     for currency in currencies:
         rate: int | None
         rate = (
-            MICRO
-            if currency.upper() == report_currency.upper()
-            else fx_rates.get(currency.upper())
+            MICRO if currency.upper() == report_currency.upper() else fx_rates.get(currency.upper())
         )
         fx[currency] = rate
         if rate is not None:
@@ -730,21 +728,21 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             cache_write=0,
         ):
             row = GatewayUsageEventORM(
-                    event_id=event_id,
-                    started_at_ms=at_ms,
-                    completed_at_ms=at_ms + duration,
-                    duration_ms=duration,
-                    time_to_first_token_ms=ttft,
-                    http_status=status,
-                    public_model=public,
-                    upstream_model=upstream,
-                    upstream_name=provider,
-                    api_key_id=key_id,
-                    input_tokens=inp,
-                    output_tokens=outp,
-                    total_tokens=inp + outp,
-                    cache_read_tokens=cache_read,
-                    cache_write_tokens=cache_write,
+                event_id=event_id,
+                started_at_ms=at_ms,
+                completed_at_ms=at_ms + duration,
+                duration_ms=duration,
+                time_to_first_token_ms=ttft,
+                http_status=status,
+                public_model=public,
+                upstream_model=upstream,
+                upstream_name=provider,
+                api_key_id=key_id,
+                input_tokens=inp,
+                output_tokens=outp,
+                total_tokens=inp + outp,
+                cache_read_tokens=cache_read,
+                cache_write_tokens=cache_write,
             )
             session.add(row)
             EVENTS[event_id] = row
@@ -775,7 +773,6 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             row.charge_amount_micro = amount
             row.charge_currency = currency
             row.billed_at_ms = created if created is not None else row.started_at_ms
-
 
         # --- in-window events for the 7d/30d day buckets
         spec = [

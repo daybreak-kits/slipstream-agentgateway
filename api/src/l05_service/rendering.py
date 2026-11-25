@@ -118,7 +118,7 @@ def build_render_plan(
             raise AppError(
                 ErrorCode.APPLY_FAILED,
                 f"上游 {upstream.name}（{upstream.id}）没有可用密钥行，拒绝下发："
-                "每把密钥展开为独立 provider，必须携带自己的密钥文件（E17 安全红线）。"
+                "每把密钥展开为独立 provider，必须携带自己的密钥文件（E17 安全红线）。",
             )
         seqs: list[int] = []
         for seq, row in enumerate(key_rows, start=1):

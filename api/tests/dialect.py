@@ -84,9 +84,7 @@ def _admin() -> Engine:
     if _admin_engine is None or _admin_url != url:
         shutdown()
         _admin_url = url
-        _admin_engine = create_engine(
-            _render(url), isolation_level="AUTOCOMMIT", future=True
-        )
+        _admin_engine = create_engine(_render(url), isolation_level="AUTOCOMMIT", future=True)
     return _admin_engine
 
 

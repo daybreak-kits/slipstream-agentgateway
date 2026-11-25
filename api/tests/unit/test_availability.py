@@ -196,7 +196,6 @@ def test_model_patch_cooldown_is_one_managed_rule_and_projection(
         assert evaluate(session).upstream_model_view(row).state is AvailabilityState.NORMAL
 
 
-
 def test_state_vocabulary_precedence_and_upstream_inheritance(
     engine_and_sessionmaker,
 ) -> None:
@@ -230,9 +229,6 @@ def test_state_vocabulary_precedence_and_upstream_inheritance(
         )
         session.flush()
         assert evaluate(session).upstream_model_view(row).state is AvailabilityState.CLOSED
-
-
-
 
 
 def test_rules_changed_since_covers_once_expiry_and_window_boundaries(
@@ -477,7 +473,6 @@ def test_closed_row_and_ban_still_win_over_a_window_skip(
             evaluate(session, _at(2, 3, 30)).upstream_model_view(row).state
             is AvailabilityState.CLOSED
         )
-
 
 
 def test_rules_changed_since_detects_window_skip_creation(

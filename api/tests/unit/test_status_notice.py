@@ -139,7 +139,7 @@ def test_corrupt_persisted_state_is_treated_as_empty(engine_and_sessionmaker):
         from l04_repo.repository import JOB_DAILY_STATUS_CHECK, get_job
 
         job = get_job(session, JOB_DAILY_STATUS_CHECK)
-        job.state_json = '{not json'
+        job.state_json = "{not json"
         session.commit()
         notices = apply_check_result(session, {"config_hash": _mismatch()}, T0)
         session.commit()

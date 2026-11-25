@@ -40,6 +40,7 @@ users rows (username + password + role), so every user is a login account:
 
 Change the password after the first login (用户管理 or PUT /admin/users/{id}/password).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -279,7 +280,6 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             )
         upstreams[upstream.name] = upstream  # names derive from the base_url
         key_counts[upstream.name] = len(api_keys)
-
 
     upstream_models: dict[tuple[str, str], object] = {}
     index_to_upstream = {i: up for i, up in enumerate(upstreams.values())}

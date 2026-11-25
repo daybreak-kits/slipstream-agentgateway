@@ -148,7 +148,9 @@ class ModelTargetORM(Base):
     __tablename__ = "model_targets"
     __table_args__ = (
         UniqueConstraint(
-            "public_model_id", "upstream_model_id", "when_expr",
+            "public_model_id",
+            "upstream_model_id",
+            "when_expr",
             name="uq_model_targets_public_upstream",
         ),
     )
@@ -311,7 +313,8 @@ class UserORM(Base):
         back_populates="user", passive_deletes=True
     )
     charge_events: Mapped[list[GatewayUsageEventORM]] = relationship(
-        back_populates="charge_user", foreign_keys="GatewayUsageEventORM.charge_user_id",
+        back_populates="charge_user",
+        foreign_keys="GatewayUsageEventORM.charge_user_id",
         passive_deletes=True,
     )
 
@@ -323,9 +326,7 @@ class ApiKeyORM(Base):
     __table_args__ = (UniqueConstraint("user_id", "name", name="uq_api_keys_user_name"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("users.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(255), default="")
     prefix: Mapped[str] = mapped_column(String(32))
     key_hash: Mapped[str] = mapped_column(String(128), unique=True)
@@ -409,13 +410,17 @@ class GatewayUsageEventORM(Base):
     http_status: Mapped[int] = mapped_column(Integer, default=0)
     requested_model: Mapped[str] = mapped_column(String(255), default="")
     public_model_id: Mapped[str | None] = mapped_column(
-        String(64), ForeignKey("public_models.id", ondelete="CASCADE"),
-        nullable=True, index=True,
+        String(64),
+        ForeignKey("public_models.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     public_model: Mapped[str] = mapped_column(String(255), default="")
     upstream_model_id: Mapped[str | None] = mapped_column(
-        String(64), ForeignKey("upstream_models.id", ondelete="CASCADE"),
-        nullable=True, index=True,
+        String(64),
+        ForeignKey("upstream_models.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     request_upstream_model: Mapped[str] = mapped_column(String(255), default="")
     upstream_model: Mapped[str] = mapped_column(String(255), default="")
@@ -458,8 +463,10 @@ class GatewayUsageEventORM(Base):
         back_populates="charge_events", foreign_keys=[charge_user_id]
     )
     payload: Mapped[UsageEventPayloadORM | None] = relationship(
-        back_populates="event", cascade="all, delete-orphan",
-        passive_deletes=True, uselist=False,
+        back_populates="event",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        uselist=False,
     )
 
 
@@ -473,7 +480,8 @@ class UsageEventPayloadORM(Base):
     __tablename__ = "usage_event_payloads"
 
     event_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("gateway_usage_events.event_id", ondelete="CASCADE"),
+        String(128),
+        ForeignKey("gateway_usage_events.event_id", ondelete="CASCADE"),
         primary_key=True,
     )
     payload: Mapped[Any] = mapped_column(JSON().with_variant(JSONB, "postgresql"))
@@ -536,9 +544,7 @@ class AdminSessionORM(Base):
     __tablename__ = "admin_sessions"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    admin_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("users.id", ondelete="CASCADE")
-    )
+    admin_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"))
     token_hash: Mapped[str] = mapped_column(String(128), unique=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
@@ -583,7 +589,9 @@ class ConfigRevisionORM(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(32), default="active")
     previous_revision_id: Mapped[str | None] = mapped_column(
-        String(64), ForeignKey("config_revisions.id", ondelete="SET NULL"), nullable=True,
+        String(64),
+        ForeignKey("config_revisions.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     error_detail: Mapped[str] = mapped_column(Text, default="")
@@ -591,11 +599,13 @@ class ConfigRevisionORM(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
     previous: Mapped[ConfigRevisionORM | None] = relationship(
-        back_populates="next_versions", remote_side=[id],
+        back_populates="next_versions",
+        remote_side=[id],
         foreign_keys=[previous_revision_id],
     )
     next_versions: Mapped[list[ConfigRevisionORM]] = relationship(
-        back_populates="previous", foreign_keys=[previous_revision_id],
+        back_populates="previous",
+        foreign_keys=[previous_revision_id],
         passive_deletes=True,
     )
 

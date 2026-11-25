@@ -301,9 +301,9 @@ def test_log_cleanup_job_runs_once_per_local_day(engine_and_sessionmaker, monkey
     asyncio.run(job())
     assert calls["n"] == 1, "同日第二次触发必须跳过"
     with factory() as session:
-        assert job_state(session, JOB_LOG_CLEANUP).get(
-            job_module.LOG_CLEANUP_LAST_RUN_KEY
-        ) == (datetime.now().astimezone().date().isoformat())
+        assert job_state(session, JOB_LOG_CLEANUP).get(job_module.LOG_CLEANUP_LAST_RUN_KEY) == (
+            datetime.now().astimezone().date().isoformat()
+        )
 
     with factory() as session:
         state = job_state(session, JOB_LOG_CLEANUP)
