@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
+from sqlalchemy import select
 from tests.conftest import seed_channel
+
+from l04_repo.orm import AuditLogORM
 
 TRANSFORMS = {
     "request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}],
@@ -119,6 +124,15 @@ def test_key_issue_once_mask_list_and_reveal(client, engine_and_sessionmaker):
     )
     assert revealed.status_code == 200
     assert revealed.json()["key"] == ids["key_plaintext"]
+
+    # W10 ticket 34: the reveal audit names the owner, not only the key id.
+    with factory() as session:
+        audit = session.scalars(select(AuditLogORM).where(AuditLogORM.action == "reveal_key")).one()
+    assert json.loads(audit.detail_json) == {
+        "user_id": ids["user_id"],
+        "username": "alice",
+        "key_name": "密钥 1",
+    }
 
 
 def test_balance_topup_books_ledger_and_user(client, engine_and_sessionmaker):

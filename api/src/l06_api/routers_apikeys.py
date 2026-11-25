@@ -9,6 +9,8 @@ with name / last_used_at_ms surfaced in list payloads.
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -660,14 +662,22 @@ def reveal_key(
     Visibility follows the caller's user scope (ADR-019): the built-in admin role
     sees every key, a subtree role only its own branch, everyone else is 403.
     """
-    _visible_key(session, principal, key_id)
+    key = _visible_key(session, principal, key_id)
     plaintext = client_keys.reveal_client_key(session, key_id, _box())
+    owner = session.get(UserORM, key.user_id)
     _audit(
         session,
         actor=principal.username,
         action="reveal_key",
         entity_id=key_id,
-        detail="plaintext revealed",
+        detail=json.dumps(
+            {
+                "user_id": key.user_id,
+                "username": (owner.username or owner.name) if owner else "",
+                "key_name": key.name,
+            },
+            ensure_ascii=False,
+        ),
     )
     session.commit()
     return {"id": key_id, "key": plaintext}
