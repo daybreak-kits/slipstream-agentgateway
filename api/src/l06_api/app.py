@@ -104,6 +104,8 @@ def _check_master_key(settings, session_factory) -> None:
     """
     upstream_key = SecretBox(settings.secret_key)
     client_key = AesGcmBox(settings.secret_key)
+    # W2 note: upstream keys move into the upstream row in the schema rework;
+    # this probe must follow the new ciphertext column at that point.
     with session_factory() as session:
         probes = (
             ("上游密钥", upstream_key, _first_ciphertext(session, UpstreamKeyORM)),
@@ -118,8 +120,6 @@ def _check_master_key(settings, session_factory) -> None:
         except AppError:
             broken.append(label)
     if broken:
-        # W2 note: upstream keys move into the upstream row in the schema rework;
-        # this probe must follow the new ciphertext column at that point.
         raise RuntimeError(
             "主密钥与库里的数据对不上：用当前的 SLIPSTREAM_SECRET_KEY 无法解密已有的"
             + "、".join(broken)
