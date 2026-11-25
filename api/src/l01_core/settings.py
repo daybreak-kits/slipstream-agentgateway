@@ -102,6 +102,35 @@ class Settings(BaseSettings):
     # Single-port deployment: admin UI static assets; empty = auto-detect <repo>/web/dist.
     web_dist_dir: str = ""
 
+    # 部署（deployment）段（W10 ticket 37）：用户平台与基座网关绑在同一台机器上的
+    # 三个连接事实，全部沿用 SLIPSTREAM_AG_* 历史命名。原生默认一律只绑回环；
+    # Docker 由 compose 提供 0.0.0.0 与 http://app:4318（见 docker-compose.yml）。
+    # 监听地址的取值是「地址:端口」，写 off 表示关闭该监听。
+    trace_host: str = Field(
+        default="http://127.0.0.1:4318",
+        validation_alias="SLIPSTREAM_AG_TRACE_HOST",
+    )
+    trace_bind: str = Field(
+        default="127.0.0.1",
+        validation_alias="SLIPSTREAM_AG_TRACE_BIND",
+    )
+    trace_token: str = Field(
+        default="",
+        validation_alias="SLIPSTREAM_AG_TRACE_TOKEN",
+    )
+    admin_addr: str = Field(
+        default="127.0.0.1:15000",
+        validation_alias="SLIPSTREAM_AG_ADMIN_ADDR",
+    )
+    stats_addr: str = Field(
+        default="127.0.0.1:15020",
+        validation_alias="SLIPSTREAM_AG_STATS_ADDR",
+    )
+    readiness_addr: str = Field(
+        default="127.0.0.1:15021",
+        validation_alias="SLIPSTREAM_AG_READINESS_ADDR",
+    )
+
     # W10 ticket 34: /docs, /redoc and /openapi.json are an operator opt-in. The
     # schema endpoint enumerates every internal route, so the production default
     # is off; set SLIPSTREAM_DOCS_ENABLED=1 to expose the interactive docs again.

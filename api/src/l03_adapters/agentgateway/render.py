@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+from l01_core.settings import get_settings
 from l02_domain.ir import (
     CorsPolicySpec,
     GatewayIR,
@@ -530,6 +531,22 @@ def _render_access_log(ir: GatewayIR) -> tuple[dict, dict]:
     return config_block, frontend
 
 
+def _tracing_endpoint(raw: str) -> str:
+    """Normalize SLIPSTREAM_AG_TRACE_HOST into AG's host:port form.
+
+    The setting is a URL (Docker: http://app:4318) because that is what an
+    operator can reason about; AG wants one host:port endpoint and uses its own
+    fixed path. A value without a scheme is passed through unchanged.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return f"{telemetry.TRACE_HOST}:{telemetry.trace_port()}"
+    if "://" in value:
+        parts = urlsplit(value)
+        value = parts.netloc or parts.path
+    return value.rstrip("/")
+
+
 def _render_tracing() -> dict:
     """Adapter-private OTLP export, emitted only while the adapter receiver runs.
 
@@ -538,17 +555,24 @@ def _render_tracing() -> dict:
     RequestAttempt facts. E19 pinned the shape: frontendPolicies.tracing, one
     host:port endpoint, OTLP/HTTP, fixed path, and randomSampling as the STRING
     "true" (AG 1.7 defaults to false and silently emits no spans otherwise).
+    W10 ticket 37 adds the deployment target and the shared bearer token; the
+    header shape (requestHeaderModifier.set map) is the one the pinned binary
+    accepts (see the ticket receipt for the --validate-only output).
     """
     if not telemetry.export_enabled():
         return {}
-    return {
-        "tracing": {
-            "host": f"{telemetry.TRACE_HOST}:{telemetry.trace_port()}",
-            "protocol": "http",
-            "path": telemetry.TRACE_PATH,
-            "randomSampling": "true",
-        }
+    tracing: dict = {
+        "host": _tracing_endpoint(telemetry.trace_host()),
+        "protocol": "http",
+        "path": telemetry.TRACE_PATH,
+        "randomSampling": "true",
     }
+    token = telemetry.trace_token()
+    if token:
+        tracing["policies"] = {
+            "requestHeaderModifier": {"set": {"Authorization": f"Bearer {token}"}}
+        }
+    return {"tracing": tracing}
 
 
 def _assert_no_duplicate_model_names(models: list[dict]) -> None:
@@ -650,8 +674,16 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
         config["mcp"] = mcp
     logging_block, frontend_policies = _render_access_log(ir)
     frontend_policies.update(_render_tracing())
-    if logging_block:
-        config["config"] = logging_block
+    # W10 ticket 37: the three agentgateway-owned listeners are deployment
+    # facts, always rendered next to the logging block. "off" is a legal value.
+    settings = get_settings()
+    config_block: dict = {
+        "adminAddr": settings.admin_addr,
+        "statsAddr": settings.stats_addr,
+        "readinessAddr": settings.readiness_addr,
+    }
+    config_block.update(logging_block)
+    config["config"] = config_block
     if frontend_policies:
         config["frontendPolicies"] = frontend_policies
     return config

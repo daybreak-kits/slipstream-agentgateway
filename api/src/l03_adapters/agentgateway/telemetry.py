@@ -9,13 +9,19 @@ adapter service on the app lifespan.
 Export is enabled only while this receiver is running. The renderer asks
 export_enabled() before adding frontendPolicies.tracing, so an API process that
 does not host the receiver (e.g. a test or a worker) never points AG at a dead
-endpoint. Host is fixed to loopback; AG only supports push, so a private local
-listener is the minimum possible surface. The receiver accepts only the fixed
-trace path, a protobuf content type and an 8 MB body.
+endpoint. The bind address and the shared bearer token are deployment facts
+(SLIPSTREAM_AG_TRACE_BIND / SLIPSTREAM_AG_TRACE_TOKEN, W10 ticket 37): the
+native default stays loopback, and a non-loopback bind is refused at startup
+unless a token is configured. With an empty token only loopback callers are
+accepted; that keeps a bare install on the minimum possible surface. The
+receiver accepts only the fixed trace path, a protobuf content type and an
+8 MB body.
 """
 
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import logging
 import os
 import socket
@@ -27,13 +33,14 @@ from urllib.parse import urlsplit
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
+from l01_core.settings import get_settings
 from l02_domain.models import AttemptSink, RequestAttempt
 from l03_adapters.agentgateway.otel import DecodedSpan, OtlpDecodeError, decode_trace_export
 
 logger = logging.getLogger("slipstream.agentgateway.telemetry")
 
-#: The data plane may only push to this loopback endpoint; the control plane
-#: does not expose a second LAN-visible service (user architecture decision).
+#: Historical loopback constant; the effective bind address now comes from
+#: SLIPSTREAM_AG_TRACE_BIND (W10 ticket 37).
 TRACE_HOST = "127.0.0.1"
 TRACE_PATH = "/v1/traces"
 DEFAULT_TRACE_PORT = 4318
@@ -44,6 +51,58 @@ _export_enabled = False
 _export_lock = threading.Lock()
 _path_map: tuple[tuple[str, str], ...] = ()
 _path_lock = threading.Lock()
+
+
+class TelemetryConfigError(RuntimeError):
+    """Unsafe receiver deployment (non-loopback bind without a shared token)."""
+
+
+def trace_bind() -> str:
+    """Receiver bind address (SLIPSTREAM_AG_TRACE_BIND); loopback by default."""
+    return get_settings().trace_bind.strip() or TRACE_HOST
+
+
+def trace_token() -> str:
+    """Shared bearer token for OTLP pushes (SLIPSTREAM_AG_TRACE_TOKEN)."""
+    return get_settings().trace_token
+
+
+def trace_host() -> str:
+    """Target the data plane pushes to (SLIPSTREAM_AG_TRACE_HOST)."""
+    return get_settings().trace_host.strip() or f"{TRACE_HOST}:{DEFAULT_TRACE_PORT}"
+
+
+#: Starlette's TestClient reports client.host == "testclient"; it is the
+#: in-process equivalent of a loopback caller (existing tests post directly).
+_LOOPBACK_SENTINELS = frozenset({"testclient", "localhost"})
+
+
+def is_loopback_host(host: str) -> bool:
+    """True for loopback IPs (127.0.0.0/8, ::1) and the local host names."""
+    raw = (host or "").strip()
+    if raw.startswith("[") and raw.endswith("]"):
+        raw = raw[1:-1]
+    if not raw:
+        return False
+    if raw.lower() in _LOOPBACK_SENTINELS:
+        return True
+    try:
+        return ipaddress.ip_address(raw).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_receiver_binding(host: str, token: str) -> None:
+    """Refuse a LAN-visible OTLP intake that nobody has to authenticate to."""
+    if token:
+        return
+    if is_loopback_host(host):
+        return
+    raise TelemetryConfigError(
+        f"遥测接收端绑定在非回环地址 {host} 上，却没有配置共享令牌"
+        "（SLIPSTREAM_AG_TRACE_TOKEN 为空）。这样局域网内任何人都能伪造请求尝试数据；"
+        "请设置一个随机令牌后重启，或把 SLIPSTREAM_AG_TRACE_BIND 改回 127.0.0.1。"
+    )
 
 
 def trace_port() -> int:
@@ -183,8 +242,29 @@ async def _read_limited(request: Request, limit: int) -> bytes:
     return bytes(body)
 
 
-def create_telemetry_app(sink: AttemptSink) -> FastAPI:
+def _authorize(request: Request, token: str) -> bool:
+    """OTLP push auth: exact bearer token, or loopback-only when unset."""
+    if token:
+        expected = f"Bearer {token}"
+        presented = request.headers.get("authorization", "")
+        if hmac.compare_digest(presented, expected):
+            return True
+        logger.warning("遥测推送鉴权失败（Authorization 头与共享令牌不一致），返回 401")
+        return False
+    client = request.client
+    host = client.host if client is not None else ""
+    if is_loopback_host(host):
+        return True
+    logger.warning(
+        "遥测接收端未配置共享令牌（SLIPSTREAM_AG_TRACE_TOKEN 为空），拒绝非回环来源 %s，返回 401",
+        host or "<unknown>",
+    )
+    return False
+
+
+def create_telemetry_app(sink: AttemptSink, *, token: str | None = None) -> FastAPI:
     """The adapter-private OTLP app; no console auth or system middleware."""
+    resolved_token = trace_token() if token is None else token
     app = FastAPI(
         title="slipstream-agentgateway-telemetry",
         version="0.1.0",
@@ -195,6 +275,8 @@ def create_telemetry_app(sink: AttemptSink) -> FastAPI:
 
     @app.post(TRACE_PATH)
     async def receive_traces(request: Request) -> Response:
+        if not _authorize(request, resolved_token):
+            return Response(status_code=401, content=b"invalid telemetry token")
         content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if content_type == "application/json":
             return Response(status_code=415, content=b"OTLP/JSON is not supported")
@@ -221,7 +303,7 @@ def create_telemetry_app(sink: AttemptSink) -> FastAPI:
     return app
 
 
-def _port_available(host: str, port: int) -> bool:
+def port_available(host: str, port: int) -> bool:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.bind((host, int(port)))
@@ -231,11 +313,23 @@ def _port_available(host: str, port: int) -> bool:
 
 
 class TelemetryReceiver:
-    """Runs the adapter OTLP app in a daemon thread; start/stop are failure-safe."""
+    """Runs the adapter OTLP app in a daemon thread; start/stop are failure-safe.
 
-    def __init__(self, sink: AttemptSink, host: str = TRACE_HOST, port: int | None = None) -> None:
-        self.app = create_telemetry_app(sink)
-        self.host = host
+    host / token default to the deployment settings; an unsafe bind
+    (non-loopback without a token) raises TelemetryConfigError from start(), so
+    the same refusal is visible even when the composition root is bypassed.
+    """
+
+    def __init__(
+        self,
+        sink: AttemptSink,
+        host: str | None = None,
+        port: int | None = None,
+        token: str | None = None,
+    ) -> None:
+        self.token = trace_token() if token is None else token
+        self.app = create_telemetry_app(sink, token=self.token)
+        self.host = trace_bind() if host is None else host
         self.port = trace_port() if port is None else int(port)
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
@@ -247,7 +341,8 @@ class TelemetryReceiver:
     def start(self) -> bool:
         if self.running:
             return True
-        if not _port_available(self.host, self.port):
+        validate_receiver_binding(self.host, self.token)
+        if not port_available(self.host, self.port):
             logger.warning(
                 "agentgateway 遥测接收器 %s:%d 绑定失败（端口被占用？），请求尝试链降级：",
                 self.host,
@@ -328,13 +423,20 @@ __all__ = [
     "MAX_OTLP_BODY_BYTES",
     "TRACE_HOST",
     "TRACE_PATH",
+    "TelemetryConfigError",
     "TelemetryReceiver",
     "create_telemetry_app",
     "decode_attempts",
     "export_enabled",
+    "is_loopback_host",
+    "port_available",
     "register_upstream_paths",
     "resolve_upstream",
     "set_export_enabled",
+    "trace_bind",
+    "trace_host",
     "trace_port",
+    "trace_token",
+    "validate_receiver_binding",
     "wire_telemetry",
 ]

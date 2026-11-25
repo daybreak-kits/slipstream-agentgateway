@@ -181,6 +181,9 @@ mcp:
       exposeHeaders:
         - "x-request-id"
 config:
+  adminAddr: "127.0.0.1:15000"
+  statsAddr: "127.0.0.1:15020"
+  readinessAddr: "127.0.0.1:15021"
   logging:
     database:
       url: "ag-data.db"

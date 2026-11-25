@@ -764,9 +764,11 @@ def test_api_key_toggle_omits_the_policy_block():
 # ── ADR-021 正文日志开关：config.logging.database.url + frontendPolicies ──────
 
 
-def test_access_log_unset_renders_neither_block():
+def test_access_log_unset_renders_no_logging_or_frontend_block():
     cfg = render_config(_ir(), 3600)
-    assert "config" not in cfg
+    # 部署段恒存在（票 37 的三项监听地址），日志段仍未渲染。
+    assert cfg["config"]["adminAddr"] == "127.0.0.1:15000"
+    assert "logging" not in cfg["config"]
     assert "frontendPolicies" not in cfg
 
 

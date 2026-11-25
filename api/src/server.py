@@ -4,8 +4,15 @@ ADR-010 (DECISIONS.md) forbids l06_api from importing l07_jobs, so the job
 wiring lives here, at the top of the dependency graph: l06 builds the app, l07
 starts the runner, and this module composes them. ADR-028 adds the adapter-owned
 telemetry intake; a bind failure is a warning, never a crash.
-This file is not a numbered layer (no lXX_ prefix), so the downward-import lint
-leaves it alone.
+
+W10 ticket 37 adds the deployment boundary the composition root owns:
+
+* one exclusive file lock per configuration directory, so two workers or two
+  replicas can never share the rendered artifact (the refusal is Chinese and
+  points at --workers / multiple replicas);
+* startup_checks: necessary items refuse startup (database unreachable,
+  configuration directory unwritable, an unauthenticated non-loopback telemetry
+  bind), degraded items only warn loudly (the telemetry port is taken).
 
 Run:  cd api && uvicorn server:create_app --factory --port 3700
 Disable the jobs with SLIPSTREAM_JOBS_ENABLED=0 (or jobs=False for tests and
@@ -15,15 +22,225 @@ is None.
 
 from __future__ import annotations
 
+import logging
+import os
+import re
+import weakref
+from dataclasses import dataclass
+from pathlib import Path
+
 from fastapi import FastAPI
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import get_settings
+from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
+from l04_repo.base import make_engine
 from l05_service.attempts import build_attempt_sink
 from l06_api.adapter_factory import make_adapter
 from l06_api.app import create_app as build_api_app
 from l07_jobs.wiring import start_runner
+
+logger = logging.getLogger("slipstream.startup")
+
+#: Lives inside the rendered-config directory: the same directory that must be
+#: single-writer, so the lock travels with the deployment fact it protects.
+LOCK_FILENAME = ".slipstream-app.lock"
+
+
+@dataclass(frozen=True)
+class StartupCheck:
+    """One startup fact, shaped for the console (W4 lists necessary/degraded)."""
+
+    key: str
+    label: str
+    ok: bool
+    detail: str = ""
+
+    def as_dict(self) -> dict:
+        return {"key": self.key, "label": self.label, "ok": self.ok, "detail": self.detail}
+
+
+@dataclass(frozen=True)
+class StartupReport:
+    """Necessary items (fail -> refuse) and degraded items (fail -> warn)."""
+
+    necessary: tuple[StartupCheck, ...]
+    degraded: tuple[StartupCheck, ...]
+
+    @property
+    def refused(self) -> bool:
+        return any(not check.ok for check in self.necessary)
+
+    def failure_message(self) -> str:
+        failed = [f"{check.label}：{check.detail}" for check in self.necessary if not check.ok]
+        return "启动检查未通过，已拒绝启动。" + "；".join(failed)
+
+    def as_dict(self) -> dict:
+        return {
+            "refused": self.refused,
+            "necessary": [check.as_dict() for check in self.necessary],
+            "degraded": [check.as_dict() for check in self.degraded],
+        }
+
+
+_CREDENTIAL_URL = re.compile(r"://[^@\s/]+@")
+
+
+def _safe_error_text(exc: BaseException) -> str:
+    """One line, and never echo credentials that may ride in a connection URL."""
+    first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+    return _CREDENTIAL_URL.sub("://***@", first)[:300]
+
+
+def _check_database(session_factory: sessionmaker | None) -> StartupCheck:
+    label = "数据库连接"
+    try:
+        if session_factory is not None:
+            with session_factory() as session:
+                session.execute(text("SELECT 1"))
+        else:
+            engine = make_engine(get_settings().database_url)
+            try:
+                with engine.connect() as connection:
+                    connection.execute(text("SELECT 1"))
+            finally:
+                engine.dispose()
+    except Exception as exc:
+        return StartupCheck(
+            "database",
+            label,
+            False,
+            f"连不上配置的数据库（{type(exc).__name__}: {_safe_error_text(exc)}），"
+            "请先启动数据库或修正 SLIPSTREAM_DATABASE_URL",
+        )
+    return StartupCheck("database", label, True, "数据库连接正常")
+
+
+def _check_config_dir() -> StartupCheck:
+    label = "配置目录可写"
+    path = Path(get_settings().data_plane_config_dir)
+    probe = path / f".startup-check-{os.getpid()}"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError as exc:
+        return StartupCheck(
+            "config_dir",
+            label,
+            False,
+            f"配置目录 {path} 不可写（{_safe_error_text(exc)}）；数据面配置无法落盘",
+        )
+    return StartupCheck("config_dir", label, True, str(path))
+
+
+def _check_telemetry() -> tuple[StartupCheck, StartupCheck | None]:
+    bind = telemetry.trace_bind()
+    token = telemetry.trace_token()
+    try:
+        telemetry.validate_receiver_binding(bind, token)
+    except telemetry.TelemetryConfigError as exc:
+        return (
+            StartupCheck("telemetry_bind", "遥测接收端鉴权", False, str(exc)),
+            None,
+        )
+    bind_check = StartupCheck(
+        "telemetry_bind",
+        "遥测接收端鉴权",
+        True,
+        f"绑定 {bind}（{'共享令牌' if token else '仅接受回环来源'}）",
+    )
+    port = telemetry.trace_port()
+    if telemetry.port_available(bind, port):
+        port_check = StartupCheck("telemetry_port", "遥测端口", True, f"{bind}:{port} 可绑定")
+    else:
+        port_check = StartupCheck(
+            "telemetry_port",
+            "遥测端口",
+            False,
+            f"{bind}:{port} 已被占用或无法绑定；请求尝试链降级（控制台与网关配置不受影响）",
+        )
+    return bind_check, port_check
+
+
+def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport:
+    """Evaluate the startup contract once; the caller decides refuse vs warn."""
+    necessary = [_check_database(session_factory), _check_config_dir()]
+    bind_check, port_check = _check_telemetry()
+    necessary.append(bind_check)
+    degraded = [port_check] if port_check is not None else []
+    return StartupReport(necessary=tuple(necessary), degraded=tuple(degraded))
+
+
+class InstanceLock:
+    """Exclusive single-writer lock on one configuration directory."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._handle = None
+
+    @property
+    def locked(self) -> bool:
+        return self._handle is not None
+
+    def acquire(self) -> None:
+        if self._handle is not None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(self.path, "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                handle.write(b"\0")
+                handle.flush()
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            handle.close()
+            raise RuntimeError(
+                "用户平台只支持单进程，请不要用 --workers 或多副本启动。"
+                f"配置目录 {self.path.parent} 已被另一个进程占用"
+                f"（锁文件 {self.path.name}）。"
+            ) from exc
+        try:
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"{os.getpid()}\n".encode())
+            handle.flush()
+        except OSError:
+            pass
+        self._handle = handle
+
+    def release(self) -> None:
+        handle = self._handle
+        if handle is None:
+            return
+        self._handle = None
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        finally:
+            try:
+                handle.close()
+            except Exception:
+                pass
 
 
 def create_app(
@@ -33,8 +250,26 @@ def create_app(
     jobs: bool | None = None,
 ) -> FastAPI:
     """The full control plane; `jobs` overrides SLIPSTREAM_JOBS_ENABLED."""
-    app = build_api_app(session_factory=session_factory, init_tables=init_tables)
     settings = get_settings()
+    report = startup_checks(session_factory=session_factory)
+    for check in report.degraded:
+        if not check.ok:
+            logger.warning("【告警】%s：%s", check.label, check.detail)
+    if report.refused:
+        raise RuntimeError(report.failure_message())
+    lock = InstanceLock(Path(settings.data_plane_config_dir) / LOCK_FILENAME)
+    lock.acquire()
+    try:
+        app = build_api_app(session_factory=session_factory, init_tables=init_tables)
+    except BaseException:
+        lock.release()
+        raise
+    # W4 reads these to show the startup contract; the lock handle is exposed so
+    # tests and embedders can release it deterministically.
+    app.state.instance_lock = lock
+    app.state.instance_lock_path = str(lock.path)
+    app.state.startup_report = report
+    weakref.finalize(app, lock.release)
     if jobs is not None:
         settings = settings.model_copy(update={"jobs_enabled": jobs})
     start_runner(app, app.state.session_factory, settings)
@@ -44,4 +279,16 @@ def create_app(
     # failure degrades to a warning and never stops the control plane.
     adapter = make_adapter(settings)
     start_telemetry(app, build_attempt_sink(app.state.session_factory), adapter)
+    # Registered after the telemetry hook so shutdown stops the receiver first.
+    app.router.add_event_handler("shutdown", lock.release)
     return app
+
+
+__all__ = [
+    "LOCK_FILENAME",
+    "InstanceLock",
+    "StartupCheck",
+    "StartupReport",
+    "create_app",
+    "startup_checks",
+]

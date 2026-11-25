@@ -123,6 +123,81 @@ def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path)
     assert "valid" in result.validation_note.lower()
 
 
+def _deployment_ir():
+    from l02_domain.ir import (
+        GatewayIR,
+        PoliciesSpec,
+        PublicModelSpec,
+        TargetSpec,
+        UpstreamModelSpec,
+        UpstreamSpec,
+    )
+
+    return GatewayIR(
+        revision="rev_t37",
+        upstreams=(
+            UpstreamSpec("ups_a", "https://api.example.com/v1", "openai_chat", "keys/ups_a.key"),
+        ),
+        models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
+        public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", 0),)),),
+        api_keys=(),
+        users=(),
+        policies=PoliciesSpec(),
+    )
+
+
+def _render_deployment_config(monkeypatch, **env: str) -> str:
+    import l01_core.settings as settings_module
+    from l03_adapters.agentgateway import telemetry
+    from l03_adapters.agentgateway.render import render_artifact
+
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    settings_module.reset_settings_cache()
+    telemetry.set_export_enabled(True)
+    try:
+        return render_artifact(_deployment_ir(), llm_port=3600).content
+    finally:
+        telemetry.set_export_enabled(False)
+        settings_module.reset_settings_cache()
+
+
+def test_deployment_token_and_listener_addresses_pass_validate_only(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Ticket 37: the tracing auth header and the three listener addresses validate."""
+    config = _render_deployment_config(
+        monkeypatch,
+        SLIPSTREAM_AG_TRACE_HOST="http://127.0.0.1:4318",
+        SLIPSTREAM_AG_TRACE_TOKEN="probe-shared-token",
+        SLIPSTREAM_AG_ADMIN_ADDR="0.0.0.0:15000",
+        SLIPSTREAM_AG_STATS_ADDR="off",
+        SLIPSTREAM_AG_READINESS_ADDR="off",
+    )
+    assert 'Authorization: "Bearer probe-shared-token"' in config
+    assert 'adminAddr: "0.0.0.0:15000"' in config
+    assert 'statsAddr: "off"' in config
+    assert 'readinessAddr: "off"' in config
+    result = _run_validate(config, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "valid" in (result.stdout + result.stderr).lower()
+
+
+def test_deployment_off_addresses_pass_validate_only(tmp_path: Path, monkeypatch) -> None:
+    """Ticket 37: all three listener addresses may be disabled with off."""
+    config = _render_deployment_config(
+        monkeypatch,
+        SLIPSTREAM_AG_TRACE_TOKEN="",
+        SLIPSTREAM_AG_ADMIN_ADDR="off",
+        SLIPSTREAM_AG_STATS_ADDR="off",
+        SLIPSTREAM_AG_READINESS_ADDR="off",
+    )
+    assert "requestHeaderModifier" not in config
+    result = _run_validate(config, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "valid" in (result.stdout + result.stderr).lower()
+
+
 def test_ag_1_7_rejects_llm_policies_retry(tmp_path: Path) -> None:
     """Capability-matrix evidence: retry is rejected at llm.policies in 1.7."""
     config = FIXTURE.read_text(encoding="utf-8").replace(
