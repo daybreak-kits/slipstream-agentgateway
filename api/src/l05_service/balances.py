@@ -9,8 +9,11 @@ overshooting request; the precheck endpoint exists for stricter callers.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+import logging
+
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
@@ -18,6 +21,8 @@ from l01_core.timeutil import now_ms
 from l04_repo.orm import AuditLogORM, LedgerEntryORM, UserORM
 
 LEDGER_KINDS = ("charge", "topup", "refund", "adjust")
+
+LOGGER = logging.getLogger("slipstream.balances")
 
 
 def _audit(session: Session, *, actor: str, action: str, user_id: str, detail: str) -> None:
@@ -46,20 +51,38 @@ def _apply_delta(
     note: str = "",
     created_by: str = "",
 ) -> LedgerEntryORM:
-    """Insert one ledger row and move the user balance; single source of movement."""
+    """Insert one ledger row and move the user balance; single source of movement.
+
+    The balance moves with one atomic UPDATE users SET balance_micro =
+    balance_micro + :delta ... RETURNING balance_micro, so concurrent charges
+    cannot overwrite each other with a stale read. The returned value is what
+    the ledger row records, and the in-memory user object is refreshed without
+    being marked dirty (a second UPDATE would only repeat the same write).
+
+    The passed user object may be stale; only its id is trusted.
+    """
     if kind not in LEDGER_KINDS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
             f"unknown ledger kind: {kind}",
             details={"kind": kind, "known": list(LEDGER_KINDS)},
         )
-    user.balance_micro = user.balance_micro + delta_micro
+    balance_after = session.execute(
+        update(UserORM)
+        .where(UserORM.id == user.id)
+        .values(balance_micro=UserORM.balance_micro + delta_micro)
+        .returning(UserORM.balance_micro)
+    ).scalar_one_or_none()
+    if balance_after is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user.id}")
+    balance_after = int(balance_after)
+    set_committed_value(user, "balance_micro", balance_after)
     row = LedgerEntryORM(
         id=new_id("led"),
         user_id=user.id,
         kind=kind,
         delta_micro=delta_micro,
-        balance_after_micro=user.balance_micro,
+        balance_after_micro=balance_after,
         currency=currency,
         ref_type=ref_type,
         ref_id=ref_id,
@@ -180,35 +203,35 @@ def deduct_for_charge(
 
 
 def reconcile_balances(session: Session) -> list[str]:
-    """Recompute balance_micro from ledger sums; fix drift, return changed user ids.
+    """Rewrite balance_micro from the ledger sums; warn on drift, return changed ids.
 
-    Idempotent: a clean book yields an empty list. Used by the periodic job and
-    after imports; each fix writes an adjust entry so the ledger still explains
-    the running balance.
+    The ledger is the authority, so a drifted balance is simply set back to the
+    sum of its rows with one UPDATE (users.version is left alone). No
+    correction row is appended: a row with delta = expected - balance would
+    make the new ledger sum disagree with the restored balance, and the next
+    daily pass would keep inflating both. Idempotent: a clean book returns [].
     """
-    sums: dict[str, int] = {}
-    for row in session.scalars(select(LedgerEntryORM)).all():
-        sums[row.user_id] = sums.get(row.user_id, 0) + row.delta_micro
+    sums = dict(
+        session.execute(
+            select(LedgerEntryORM.user_id, func.sum(LedgerEntryORM.delta_micro)).group_by(
+                LedgerEntryORM.user_id
+            )
+        ).all()
+    )
     changed: list[str] = []
     for user in session.scalars(select(UserORM)).all():
-        expected = sums.get(user.id, 0)
-        if user.balance_micro != expected:
-            drift = expected - user.balance_micro
-            user.balance_micro = expected
-            session.add(
-                LedgerEntryORM(
-                    id=new_id("led"),
-                    user_id=user.id,
-                    kind="adjust",
-                    delta_micro=drift,
-                    balance_after_micro=expected,
-                    currency="USD",
-                    ref_type="reconcile",
-                    note="balance drift corrected from ledger sum",
-                    created_by="reconcile-job",
-                    created_at_ms=now_ms(),
-                )
-            )
-            changed.append(user.id)
+        expected = int(sums.get(user.id, 0))
+        current = user.balance_micro or 0
+        if current == expected:
+            continue
+        LOGGER.warning(
+            "余额与流水合计不一致：user=%s 当前余额=%d 流水合计=%d，已按流水合计修正",
+            user.id,
+            current,
+            expected,
+        )
+        session.execute(update(UserORM).where(UserORM.id == user.id).values(balance_micro=expected))
+        set_committed_value(user, "balance_micro", expected)
+        changed.append(user.id)
     session.flush()
     return changed

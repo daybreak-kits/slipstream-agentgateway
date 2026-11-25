@@ -1,9 +1,11 @@
-"""Periodic reconcile job: ledger sums vs user balances (ADR-011 / billing §6).
+"""Daily reconcile job: ledger sums vs user balances (ADR-011 / billing §6).
 
 The AG budget bucket resets on restart and bills one request ahead, so the
-control-plane ledger is the only authority. On drift (manual DB edits, partial
-failures) this job rewrites balance_micro from ledger sums and then triggers one
-re-render so the data-plane buckets see corrected balances.
+control-plane ledger is the only authority. Once a day, on drift (manual DB
+edits, partial failures) this job warns, rewrites balance_micro from the ledger
+sums, and then triggers one re-render so the data-plane buckets see corrected
+balances. The interval is daily (86400s) per the W10 decision; the runner also
+anchors the job to local midnight.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from l05_service.balances import reconcile_balances
 from l05_service.rollout import Rollout
 from l06_api.adapter_factory import get_adapter
 
-RECONCILE_INTERVAL_S = 600
+RECONCILE_INTERVAL_S = 24 * 3600
 
 
 def reconcile_once(session: Session) -> list[str]:

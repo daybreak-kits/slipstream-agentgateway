@@ -68,11 +68,11 @@ def test_app_registers_the_runner_when_jobs_enabled(engine_and_sessionmaker):
         "models_dev_sync",
         "daily_status_check",
     }
-    # Three jobs share the configured interval; the three daily jobs run daily.
+    # Two jobs share the configured interval; the four daily jobs run daily.
     intervals = {name: interval for name, (_f, interval) in runner._jobs.items()}
-    assert intervals.pop("log_cleanup") == 86_400.0
-    assert intervals.pop("models_dev_sync") == 86_400.0
-    assert intervals.pop("daily_status_check") == 86_400.0
+    for daily in ("reconcile", "log_cleanup", "models_dev_sync", "daily_status_check"):
+        assert intervals.pop(daily) == 86_400.0
+        assert daily in runner._daily, f"{daily} 必须按每日节奏锚定"
     assert set(intervals.values()) == {60.0}
 
 
