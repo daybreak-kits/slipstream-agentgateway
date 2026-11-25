@@ -45,6 +45,8 @@ STATUS_NOTICE_WINDOW_MS = 24 * 3600 * 1000
 CHECK_TITLES = {
     "config_hash": "配置未生效：数据面运行版本与最新配置不一致",
     "frontend_version": "版本不一致：前端构建版本与后端版本不一致",
+    "attribution_missing": "归属缺失：用量事件未归属到公开模型或上游模型",
+    "unpriced_models": "有待补价：模型没有价格但已有请求",
 }
 
 

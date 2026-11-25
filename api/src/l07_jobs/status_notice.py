@@ -26,12 +26,17 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import local_today, now_ms
-from l04_repo.orm import ConfigRevisionORM
+from l04_repo.orm import (
+    ConfigRevisionORM,
+    GatewayUsageEventORM,
+    UpstreamModelORM,
+    UpstreamORM,
+)
 from l04_repo.repository import JOB_DAILY_STATUS_CHECK, job_state, put_job_state
 from l05_service.rollout import RevisionStatus
 from l05_service.status_notice import CONTROL_PLANE_VERSION, apply_check_result
@@ -49,12 +54,24 @@ STATUS_CHECK_LAST_RUN_KEY = "last_run_date"
 #: Neutral check ids reported in the notice payload.
 CHECK_CONFIG_HASH = "config_hash"
 CHECK_FRONTEND_VERSION = "frontend_version"
+CHECK_ATTRIBUTION_MISSING = "attribution_missing"
+CHECK_UNPRICED_MODELS = "unpriced_models"
 
 _APP_VERSION_META = re.compile(r'name="app-version"\s+content="([^"]+)"')
 
+#: "This event used tokens" for the daily attribution check: any token bucket.
+_USAGE_TOKENS = (
+    func.coalesce(GatewayUsageEventORM.input_tokens, 0)
+    + func.coalesce(GatewayUsageEventORM.output_tokens, 0)
+    + func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0)
+    + func.coalesce(GatewayUsageEventORM.cache_write_tokens, 0)
+)
+
 __all__ = [
+    "CHECK_ATTRIBUTION_MISSING",
     "CHECK_CONFIG_HASH",
     "CHECK_FRONTEND_VERSION",
+    "CHECK_UNPRICED_MODELS",
     "STATUS_CHECK_INTERVAL_S",
     "STATUS_CHECK_LAST_RUN_KEY",
     "frontend_build_version",
@@ -140,6 +157,137 @@ def _check_frontend_version(dist_dir: str | None) -> dict:
     }
 
 
+def _check_attribution_missing(session_factory: sessionmaker) -> dict:
+    """Usage events with tokens whose public or upstream attribution stayed blank.
+
+    Grouped by the model-name snapshots on the event row: the public name, and
+    the request upstream name (falling back to the response name for old rows).
+    Only events with token usage count; zero events is an ok check, so the
+    notice store stays silent on a clean book. "Model mismatch" is not this
+    check.
+    """
+    with session_factory() as session:
+        rows = session.execute(
+            select(
+                GatewayUsageEventORM.public_model,
+                GatewayUsageEventORM.request_upstream_model,
+                GatewayUsageEventORM.upstream_model,
+                func.count(),
+                func.coalesce(func.sum(GatewayUsageEventORM.cost_amount_micro), 0),
+                func.coalesce(func.sum(GatewayUsageEventORM.charge_amount_micro), 0),
+            )
+            .where(
+                _USAGE_TOKENS > 0,
+                or_(
+                    GatewayUsageEventORM.public_model_id.is_(None),
+                    GatewayUsageEventORM.upstream_model_id.is_(None),
+                ),
+            )
+            .group_by(
+                GatewayUsageEventORM.public_model,
+                GatewayUsageEventORM.request_upstream_model,
+                GatewayUsageEventORM.upstream_model,
+            )
+        ).all()
+
+    merged: dict[tuple[str, str], dict] = {}
+    for public_name, request_name, response_name, count, cost, charge in rows:
+        key = (public_name or "", request_name or response_name or "")
+        group = merged.setdefault(
+            key,
+            {
+                "public_model": key[0],
+                "upstream_model": key[1],
+                "count": 0,
+                "cost_amount_micro": 0,
+                "charge_amount_micro": 0,
+            },
+        )
+        group["count"] += int(count)
+        group["cost_amount_micro"] += int(cost or 0)
+        group["charge_amount_micro"] += int(charge or 0)
+
+    groups = sorted(
+        merged.values(),
+        key=lambda group: (
+            -group["count"],
+            group["public_model"],
+            group["upstream_model"],
+        ),
+    )
+    total = sum(group["count"] for group in groups)
+    if total == 0:
+        return {"status": "ok", "expected": 0, "actual": 0, "detail": ""}
+    shown = "；".join(
+        f"{group['public_model'] or '（空）'} → {group['upstream_model'] or '（空）'}："
+        f"{group['count']} 条，成本合计 {group['cost_amount_micro']} 微单位、"
+        f"花费合计 {group['charge_amount_micro']} 微单位"
+        for group in groups[:5]
+    )
+    return {
+        "status": "mismatch",
+        "expected": 0,
+        "actual": total,
+        "detail": f"{total} 条有用量的用量事件未归属到公开模型或上游模型；{shown}",
+        "groups": groups,
+    }
+
+
+def _check_unpriced_models(session_factory: sessionmaker) -> dict:
+    """Upstream models missing a cost price that already served requests.
+
+    The model row is listed with the number of usage events attributed to it.
+    A model without requests is not a pending-price item yet; a fully priced
+    model (including a deliberate zero price) is not listed.
+    """
+    with session_factory() as session:
+        rows = session.execute(
+            select(
+                UpstreamModelORM.id,
+                UpstreamModelORM.name,
+                UpstreamORM.name,
+                func.count(GatewayUsageEventORM.event_id),
+            )
+            .join(UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id)
+            .outerjoin(
+                GatewayUsageEventORM,
+                GatewayUsageEventORM.upstream_model_id == UpstreamModelORM.id,
+            )
+            .where(
+                or_(
+                    UpstreamModelORM.cost_input_per_1m_micro.is_(None),
+                    UpstreamModelORM.cost_output_per_1m_micro.is_(None),
+                )
+            )
+            .group_by(UpstreamModelORM.id, UpstreamModelORM.name, UpstreamORM.name)
+            .having(func.count(GatewayUsageEventORM.event_id) > 0)
+            .order_by(func.count(GatewayUsageEventORM.event_id).desc(), UpstreamModelORM.name)
+        ).all()
+
+    models = [
+        {
+            "upstream_model_id": model_id,
+            "name": name,
+            "upstream_name": upstream_name,
+            "request_count": int(request_count),
+        }
+        for model_id, name, upstream_name, request_count in rows
+    ]
+    if not models:
+        return {"status": "ok", "expected": 0, "actual": 0, "detail": ""}
+    shown = "；".join(
+        f"{model['name']}（上游 {model['upstream_name']}）：{model['request_count']} 次请求"
+        for model in models[:10]
+    )
+    return {
+        "status": "mismatch",
+        "expected": 0,
+        "actual": len(models),
+        "detail": f"{len(models)} 个模型没有价格但已有请求；{shown}",
+        "models": models,
+    }
+
+
 def run_status_check(
     session_factory: sessionmaker,
     settings: Settings | None = None,
@@ -159,6 +307,8 @@ def run_status_check(
     checks = {
         CHECK_CONFIG_HASH: _check_config_hash(session_factory, resolved_adapter),
         CHECK_FRONTEND_VERSION: _check_frontend_version(dist_dir),
+        CHECK_ATTRIBUTION_MISSING: _check_attribution_missing(session_factory),
+        CHECK_UNPRICED_MODELS: _check_unpriced_models(session_factory),
     }
     with session_factory() as session:
         notices = apply_check_result(session, checks, stamp)
