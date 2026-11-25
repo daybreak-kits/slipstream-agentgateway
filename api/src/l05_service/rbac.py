@@ -84,8 +84,10 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission("users:delete", "删除用户", "账号"),
     Permission("apikeys:read", "查看客户端密钥", "账号"),
     Permission("apikeys:write", "维护客户端密钥", "账号"),
-    Permission("admins:read", "查看管理员", "账号"),
-    Permission("admins:write", "维护管理员与角色分配", "账号"),
+    # W10 ticket 44: the two "admin screen" keys had zero enforcement points in
+    # the backend (role assignment is guarded by users:update plus the grant rule
+    # in user_tree) and the console nav gated the roles page on the view half of
+    # that dead pair while the route required roles:read. Retired per ADR-019 注记 8.
     Permission("roles:read", "查看角色与权限矩阵", "账号"),
     Permission("roles:write", "维护角色与权限矩阵", "账号"),
     # 模型试验
@@ -115,24 +117,18 @@ BUILTIN_ROLE_ADMIN = "admin"
 BUILTIN_ROLE_CUSTOMER = "customer"
 BUILTIN_ROLE_RESELLER = "reseller"
 
+# W10 ticket 44 (ADR-019 修订注记 2026-11-24 第 1 条): 客户只看自己的。上游
+# 渠道、网关策略、护栏与 MCP、审计日志、配置版本、运营设置、价目表与可用性/
+# 流量变换的只读权限一律去掉——客户能看的只有下面这一份清单。
+# 公开模型售价的读取挂在 public_models:read 下（price rows are part of the
+# public model read; see routers_billing.public_model_prices）。
 _CUSTOMER_PERMISSIONS: frozenset[str] = frozenset(
     {
-        # 只读：主数据/流量治理/治理/价目/用量报表
-        "upstreams:read",
-        "upstream_models:read",
         "public_models:read",
-        "model_targets:read",
-        "availability:read",
-        "transforms:read",
-        "config:read",
-        "settings:read",
-        "audits:read",
-        "policies:read",
-        "prices:read",
         "ledger:read",
         "logs:read",
         "reports:read",
-        # 自己的花费与试验台
+        # 自己的花费、自己的用量报表、模型试验台
         "billing:spend",
         "playground:use",
         # 自助连接密钥（W7 B 方案）：customer 只读/签发自己的密钥；
@@ -160,13 +156,13 @@ BUILTIN_ROLES: tuple[RoleDefinition, ...] = (
     RoleDefinition(
         key=BUILTIN_ROLE_CUSTOMER,
         name="客户",
-        description="只读查看，可看自己的花费并试用模型",
+        description="只看自己的日志、账本、报表与花费，可试用模型",
         permissions=_CUSTOMER_PERMISSIONS,
     ),
     RoleDefinition(
         key=BUILTIN_ROLE_RESELLER,
         name="分销商",
-        description="在客户基础上可创建下级并查看子树花费",
+        description="在客户基础上可创建下级客户并查看子树花费",
         permissions=_RESELLER_PERMISSIONS,
     ),
 )

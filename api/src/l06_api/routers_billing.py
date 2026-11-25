@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from l04_repo.orm import GatewayUsageEventORM
 from l04_repo.repository import get_settings_row
-from l05_service import auth, prices, pricing
+from l05_service import auth, prices, pricing, user_tree
 from l06_api.deps import page_params, require, session_of, validate_window_pair
 from l06_api.schemas import FxPut
 
@@ -76,9 +76,15 @@ def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
     }
 
 
-@router.get("/admin/prices/public-models", dependencies=[Depends(require("prices:read"))])
+@router.get("/admin/prices/public-models", dependencies=[Depends(require("public_models:read"))])
 def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
-    """Derived, read-only public prices: weighted average of member unit prices."""
+    """Derived, read-only public prices: weighted average of member unit prices.
+
+    ticket 44: reading the price of a public model is part of reading the public
+    model itself, so the route follows public_models:read instead of the
+    operator price-book key. The cost side stays behind billing:cost (money
+    filter) and the raw price-book routes keep prices:read/write.
+    """
     return pricing.public_model_price_rows(session)
 
 
@@ -96,12 +102,15 @@ def billing_ledger(
     billing:cost the cost/margin keys are stripped by the money filter.
     """
     limit, off = page_params(page_size, offset)
+    scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
+    amounts = (GatewayUsageEventORM.cost_amount_micro.is_not(None)) | (
+        GatewayUsageEventORM.charge_amount_micro.is_not(None)
+    )
+    if scope is not None:
+        amounts = amounts & scope
     rows = session.scalars(
         select(GatewayUsageEventORM)
-        .where(
-            (GatewayUsageEventORM.cost_amount_micro.is_not(None))
-            | (GatewayUsageEventORM.charge_amount_micro.is_not(None))
-        )
+        .where(amounts)
         .order_by(
             GatewayUsageEventORM.started_at_ms.desc(),
             GatewayUsageEventORM.event_id.desc(),

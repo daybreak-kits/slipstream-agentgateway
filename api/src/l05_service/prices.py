@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import GatewayUsageEventORM
+from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM
 from l04_repo.repository import get_settings_row
 from l05_service import money
 from l05_service.money import MICRO
@@ -80,17 +80,39 @@ def fx_rates(session: Session) -> tuple[str, dict[str, int]]:
     return report_currency, rates
 
 
-def margin_report(session: Session, from_ms: int = 0, to_ms: int = 0) -> dict:
+def margin_report(
+    session: Session,
+    from_ms: int = 0,
+    to_ms: int = 0,
+    visible_ids: frozenset[str] | None = None,
+) -> dict:
     """Gross margin by currency: charge - cost inside [from_ms, to_ms).
 
     Window defaults cover everything: from_ms <= 0 means "since the beginning"
     and to_ms <= 0 means "up to now". Cross-currency totals convert into the
     report currency through the stored settings rates; a foreign currency
     without a rate keeps the converted total unknown (fx_missing).
+
+    ``visible_ids`` is the caller's user_tree scope (W10 ticket 44): an event
+    belongs to a user when it was charged to them or its client key is theirs,
+    exactly like the SQL reports. None means every user.
     """
     report_currency, rates = fx_rates(session)
     effective_from = max(int(from_ms or 0), 0)
     effective_to = int(to_ms or 0) if int(to_ms or 0) > 0 else now_ms() + 1
+    scope_conditions: tuple = ()
+    if visible_ids is not None:
+        member_ids = sorted(visible_ids)
+        scope_conditions = (
+            false()
+            if not member_ids
+            else or_(
+                GatewayUsageEventORM.charge_user_id.in_(member_ids),
+                GatewayUsageEventORM.api_key_id.in_(
+                    select(ApiKeyORM.id).where(ApiKeyORM.user_id.in_(member_ids))
+                ),
+            ),
+        )
 
     def _sums(amount_column, currency_column, *status_conditions) -> dict[str, int]:
         rows = session.execute(
@@ -100,6 +122,7 @@ def margin_report(session: Session, from_ms: int = 0, to_ms: int = 0) -> dict:
                 GatewayUsageEventORM.started_at_ms < effective_to,
                 amount_column.is_not(None),
                 *status_conditions,
+                *scope_conditions,
             )
             .group_by(currency_column)
         ).all()

@@ -32,6 +32,7 @@ import {
 } from "@/components/models/model-vocab";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { PublicModelEditor } from "@/components/models/public-model-editor";
+import { usePublicPrices } from "@/components/pricing/queries";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { PageHeader } from "@/components/layout/page-header";
 import { ModelsTable, type ModelColumn } from "@/components/models/table";
@@ -65,12 +66,20 @@ import { StatusIcon } from "@/components/ui/status-icon";
 import { Tabs } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 
-import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM, fmtUnitPriceMicro } from "@/lib/format";
+import {
+  fmtInt,
+  fmtMarkup,
+  fmtMs,
+  fmtPriceAmount,
+  fmtPricePerM,
+  fmtUnitPriceMicro,
+} from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
+import { modelPageTabs } from "@/lib/model-page-tabs";
 import { usePermissions } from "@/lib/permissions";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
-import type { PublicModel, RoutingMode, UpstreamModel } from "@/types";
+import type { PublicModel, PublicModelPrice, RoutingMode, UpstreamModel } from "@/types";
 
 /** 周期冷却窗口语义增强（窗口期内启用=仅跳过当前窗口）待后端合入；本页文案按现行为描述。 */
 const ENABLE_SEMANTICS_NOTE =
@@ -975,6 +984,9 @@ function PublicModelCreateDialog({
 function PublicTab() {
   const { can } = usePermissions();
   const canWrite = can("public_models:write");
+  const canReadUpstreamModels = can("upstream_models:read");
+  // 新建公开模型要挑成员，必须能读上游模型清单；客户/只读角色不出现该入口。
+  const canCreate = canWrite && canReadUpstreamModels;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({
@@ -982,10 +994,19 @@ function PublicTab() {
     queryFn: () => controlPlane.models.listPublicModels(),
     refetchInterval: 30_000,
   });
+  // W10 票44：成员构成要上游模型清单；客户没有该权限时不发请求，也不渲染成员列。
   const qModels = useQuery({
     queryKey: ["upstream-models"],
     queryFn: () => controlPlane.models.listUpstreamModels(),
+    enabled: canReadUpstreamModels,
   });
+  // 公开模型售价按公开模型读权限开放（与 /admin/prices/public-models 同键）。
+  const qPrices = usePublicPrices(can("public_models:read"));
+  const priceByPublic = useMemo(() => {
+    const map = new Map<string, PublicModelPrice>();
+    for (const price of qPrices.data ?? []) map.set(price.public_model_id, price);
+    return map;
+  }, [qPrices.data]);
   const availability = useAvailabilityMutation("public");
   const batch = useBatchMutation("public");
 
@@ -1005,9 +1026,10 @@ function PublicTab() {
           return (
             row.name.toLowerCase().includes(needle) ||
             (row.note ?? "").toLowerCase().includes(needle) ||
-            (row.targets ?? []).some((t) =>
-              (t.upstream_model_name || "").toLowerCase().includes(needle),
-            )
+            (canReadUpstreamModels &&
+              (row.targets ?? []).some((t) =>
+                (t.upstream_model_name || "").toLowerCase().includes(needle),
+              ))
           );
         })
         // 手建模型排在自动注册之前，避免自动行淹没运维自己维护的公开模型。
@@ -1016,7 +1038,7 @@ function PublicTab() {
             Number(Boolean(a.auto_generated)) - Number(Boolean(b.auto_generated)) ||
             a.name.localeCompare(b.name),
         ),
-    [allItems, needle],
+    [allItems, needle, canReadUpstreamModels],
   );
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
@@ -1114,65 +1136,92 @@ function PublicTab() {
       },
     },
     {
-      key: "members",
-      label: "成员",
-      // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
+      key: "price",
+      label: "售价（入 / 出）",
+      width: "11rem",
+      className: "whitespace-nowrap text-right tnum",
+      // W10 票44：售价来自公开模型派生价（public_models:read），不暴露成本/毛利。
       cell: (row) => {
-        const targets = row.targets ?? [];
-        const count = row.target_count ?? targets.length;
+        const price = priceByPublic.get(row.id);
+        if (!price || !price.available) return <span className="text-faint">-</span>;
         return (
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-1.5"
-                aria-label={"查看 " + row.name + " 的成员"}
-                onClick={(event) => event.stopPropagation()}
-              >
-                <ACTION_ICONS.members className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="tnum">{fmtInt(count)}</span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="end"
-              className="w-80"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="mb-2 text-2sm font-medium text-title">成员 · {count}</div>
-              {targets.length === 0 ? (
-                <p className="text-2xs text-faint">暂无成员</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {targets.map((target) => (
-                    <li
-                      key={target.id}
-                      className="flex items-baseline justify-between gap-3 text-2sm"
-                    >
-                      <span
-                        className="min-w-0 truncate text-body"
-                        title={target.upstream_model_name || target.upstream_model_id}
-                      >
-                        {target.upstream_model_name || target.upstream_model_id}
-                      </span>
-                      <span className="shrink-0 text-2xs text-faint">
-                        优先级 <span className="tnum">{target.priority}</span>
-                        {target.weight ? (
-                          <>
-                            {" "}
-                            · 权重 <span className="tnum">{target.weight}</span>
-                          </>
-                        ) : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </PopoverContent>
-          </Popover>
+          <div className="space-y-0.5 text-2sm">
+            <div>
+              <span className="mr-1.5 text-2xs text-faint">入</span>
+              {fmtPriceAmount(price.price_input_per_1m, price.currency)}
+            </div>
+            <div>
+              <span className="mr-1.5 text-2xs text-faint">出</span>
+              {fmtPriceAmount(price.price_output_per_1m, price.currency)}
+            </div>
+          </div>
         );
       },
     },
+    ...(canReadUpstreamModels
+      ? [
+          {
+            key: "members",
+            label: "成员",
+            // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
+            cell: (row) => {
+              const targets = row.targets ?? [];
+              const count = row.target_count ?? targets.length;
+              return (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-1.5"
+                      aria-label={"查看 " + row.name + " 的成员"}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <ACTION_ICONS.members className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="tnum">{fmtInt(count)}</span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    className="w-80"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="mb-2 text-2sm font-medium text-title">成员 · {count}</div>
+                    {targets.length === 0 ? (
+                      <p className="text-2xs text-faint">暂无成员</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {targets.map((target) => (
+                          <li
+                            key={target.id}
+                            className="flex items-baseline justify-between gap-3 text-2sm"
+                          >
+                            <span
+                              className="min-w-0 truncate text-body"
+                              title={target.upstream_model_name || target.upstream_model_id}
+                            >
+                              {target.upstream_model_name || target.upstream_model_id}
+                            </span>
+                            <span className="shrink-0 text-2xs text-faint">
+                              优先级 <span className="tnum">{target.priority}</span>
+                              {target.weight ? (
+                                <>
+                                  {" "}
+                                  · 权重 <span className="tnum">{target.weight}</span>
+                                </>
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </PopoverContent>
+                </Popover>
+              );
+            },
+          } as ModelColumn<PublicModel>,
+        ]
+      : []),
     ...(canWrite
       ? [
           {
@@ -1271,9 +1320,11 @@ function PublicTab() {
           </Button>
         </>
       ) : null}
-      <Button size="sm" onClick={() => setCreateOpen(true)}>
-        <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建公开模型
-      </Button>
+      {canCreate ? (
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建公开模型
+        </Button>
+      ) : null}
     </>
   ) : null;
 
@@ -1297,13 +1348,13 @@ function PublicTab() {
         tabKey="public"
         searchText={search}
         onSearchChange={setSearch}
-        searchPlaceholder="搜索公开名、备注或成员"
+        searchPlaceholder={canReadUpstreamModels ? "搜索公开名、备注或成员" : "搜索公开名或备注"}
         toolbarEnd={toolbarEnd}
         emptyText="还没有公开模型"
         onClearFilters={() => setSearch("")}
         onRowClick={canWrite ? openEditor : undefined}
       />
-      {createOpen ? (
+      {createOpen && canCreate ? (
         <PublicModelCreateDialog
           upstreamModels={qModels.data ?? []}
           onClose={() => setCreateOpen(false)}
@@ -1339,8 +1390,10 @@ export function ModelsPage() {
   // W4-C：/models/public/:id 也挂在本页面模块（PAGE_MODULES 按文件懒加载），按路径分流到整页编辑器。
   const editorMatch = useMatch("/models/public/:id");
   const [params] = useSearchParams();
+  const { permissions } = usePermissions();
   if (editorMatch) return <PublicModelEditor id={editorMatch.params.id ?? ""} />;
-  const initialKey = params.get("tab") === "public" ? "public" : "upstream";
+  // W10 票44：页签由权限推导；客户只渲染公开模型，且默认落在公开模型。
+  const { tabs, initial } = modelPageTabs(permissions, params.get("tab"));
   return (
     <div className="space-y-4">
       <PageHeader
@@ -1348,11 +1401,11 @@ export function ModelsPage() {
         description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型。"
       />
       <Tabs
-        initialKey={initialKey}
-        items={[
-          { key: "upstream", label: "上游模型", content: <UpstreamTab /> },
-          { key: "public", label: "公开模型", content: <PublicTab /> },
-        ]}
+        initialKey={initial}
+        items={tabs.map((tab) => ({
+          ...tab,
+          content: tab.key === "upstream" ? <UpstreamTab /> : <PublicTab />,
+        }))}
       />
     </div>
   );

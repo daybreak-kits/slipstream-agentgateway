@@ -121,8 +121,8 @@ def _subtree_key_operator(client, factory):
     return _browser(factory, created.json()["key"], "key-scope-agent")
 
 
-def test_agent_cannot_reveal_a_key_outside_its_subtree(engine_and_sessionmaker, client):
-    """ADR-008/019: reveal follows the user tree, not just the apikeys:write gate."""
+def test_agent_can_only_reveal_its_own_key(engine_and_sessionmaker, client):
+    """W10 ticket 44：明文揭示只限自己的密钥，子树可见不等于可揭示。"""
     _, factory = engine_and_sessionmaker
     seed_channel(engine_and_sessionmaker[0], factory)
 
@@ -138,8 +138,17 @@ def test_agent_cannot_reveal_a_key_outside_its_subtree(engine_and_sessionmaker, 
     denied = agent.post(f"/admin/api-keys/{foreign_key_id}/reveal")
     assert denied.status_code == 403
     assert denied.json()["code"] == "FORBIDDEN"
-    # A key on a user inside the agent's own subtree stays revealable: the gate
-    # is scope, not a blanket ban on the agent role.
+    # Even a key on a user inside the agent's own subtree is not revealable:
+    # only the owner may read its plaintext (ticket 44 乙-2).
+    child = client.post("/admin/users", json={"name": "代理下级", "parent_user_id": agent_id})
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+    child_key = client.post(f"/admin/users/{child_id}/api-keys", json={"user_id": child_id})
+    assert child_key.status_code == 201, child_key.text
+    subtree_denied = agent.post(f"/admin/api-keys/{child_key.json()['id']}/reveal")
+    assert subtree_denied.status_code == 403, subtree_denied.text
+    assert "只能揭示自己的连接密钥" in subtree_denied.json()["message"]
+    # The operator's own key stays revealable.
     own_key = agent.post(f"/admin/users/{agent_id}/api-keys", json={"user_id": agent_id})
     assert own_key.status_code == 201, own_key.text
     assert agent.post(f"/admin/api-keys/{own_key.json()['id']}/reveal").status_code == 200

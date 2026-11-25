@@ -24,7 +24,7 @@ from l04_repo.orm import (
     UsageEventPayloadORM,
     UserORM,
 )
-from l05_service import auth, log_facts, log_query
+from l05_service import auth, log_facts, log_query, user_tree
 from l05_service.attempts import (
     AttemptChainSummary,
     attempt_summaries,
@@ -319,6 +319,10 @@ def search_logs(
     clauses, needs_identity = log_query.filter_clauses(
         parsed, from_ms=from_ms, to_ms=to_ms, has_error=has_error
     )
+    # W10 ticket 44: a customer reads only its own branch's traffic.
+    scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
+    if scope is not None:
+        clauses = [*clauses, scope]
     cost_sort = sort == "cost_micro"
     charge_sort = sort == "charge_micro"
     order_by = _log_order_by(sort, order)
@@ -374,7 +378,13 @@ def log_query_syntax(
     )
 
 
-@router.get("/admin/logs/{event_id}/attempts", response_model=LogAttemptsOut)
+@router.get(
+    "/admin/logs/{event_id}/attempts",
+    response_model=LogAttemptsOut,
+    # The bare "model" field is the upstream model: the money middleware treats
+    # it as an upstream fact and drops it without upstreams:read (ticket 44).
+    openapi_extra={"x-attempt-upstream": True},
+)
 def log_attempts(
     event_id: str,
     session: Session = Depends(session_of),
@@ -387,8 +397,10 @@ def log_attempts(
     adapter-specific upstream_ref never leaks into the console's display logic.
     """
     resolved = attempts_for_event(session, event_id)
-    if resolved is None:
+    row = session.get(GatewayUsageEventORM, event_id)
+    if resolved is None or row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"log entry not found: {event_id}")
+    user_tree.assert_event_visible(session, principal, row, label="日志")
     correlation_key, rows = resolved
     facts = resolve_attempt_upstream_facts(session, [row.upstream_ref for row in rows])
     return LogAttemptsOut(
@@ -428,6 +440,7 @@ def log_detail(
     row = session.get(GatewayUsageEventORM, event_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"log entry not found: {event_id}")
+    user_tree.assert_event_visible(session, principal, row, label="日志")
     keys_by_id, users_by_id = log_facts.identity_tables(session)
     public = session.scalar(select(PublicModelORM).where(PublicModelORM.name == row.public_model))
     umodel = session.scalar(

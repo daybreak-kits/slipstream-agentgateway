@@ -87,14 +87,14 @@
       "page": "models",
       "component": "ModelsPage",
       "title": "模型管理",
-      "permission": "upstream_models:read",
+      "permission": "public_models:read",
       "nav": {
         "section": "配置",
         "icon": "Layers",
         "order": 2,
-        "permission": "upstream_models:read"
+        "permission": "public_models:read"
       },
-      "note": "ticket 10：上游模型 / 公开模型两个 Tab"
+      "note": "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）"
     },
     {
       "path": "/models/public/:id",
@@ -167,14 +167,14 @@
       "page": "roles",
       "component": "AdminsPage",
       "title": "角色管理",
-      "permission": "admins:read",
+      "permission": "roles:read",
       "nav": {
         "section": "系统",
         "icon": "UserCog",
         "order": 3,
-        "permission": "admins:read"
+        "permission": "roles:read"
       },
-      "note": "ADR-023：管理用户页改角色管理（角色+权限矩阵）；权限键沿用 admins:read；页面内容重写归 F5 工位"
+      "note": "ADR-023：管理用户页改角色管理（角色+权限矩阵）；导航权限用 roles:read（与后端路由同键）；页面内容重写归 F5 工位"
     },
     {
       "path": "/gateway-policies",

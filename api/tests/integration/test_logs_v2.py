@@ -11,17 +11,28 @@ from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
 from l06_api.deps import SESSION_COOKIE
 
 
-def _browser(factory, role: str, username: str):
-    admin_id = make_admin(factory, username=username, role=role)
+def _browser(factory, role: str, username: str, user_id: str = ""):
+    admin_id = make_admin(factory, username=username, role=role, user_id=user_id)
     client = _app_client(factory)
     client.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     return client
 
 
-def _custom_role_browser(admin_client, factory, permissions: list[str], name: str):
+def _custom_role_browser(
+    admin_client, factory, permissions: list[str], name: str, user_id: str = ""
+):
     created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
-    return _browser(factory, created.json()["key"], "custom-" + name)
+    return _browser(factory, created.json()["key"], "custom-" + name, user_id=user_id)
+
+
+def _recharge(factory, event_id: str, user_id: str) -> None:
+    """Move one seeded event into a custom role's own subtree (ticket 44 scope)."""
+    with factory() as session:
+        row = session.get(GatewayUsageEventORM, event_id)
+        assert row is not None
+        row.charge_user_id = user_id
+        session.commit()
 
 
 def _seed_logs(factory) -> None:
@@ -237,7 +248,8 @@ def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessio
 def test_log_detail_never_leaks_cost_without_billing_cost(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
-    browser = _custom_role_browser(client, factory, ["logs:read"], "仅日志")
+    browser = _custom_role_browser(client, factory, ["logs:read"], "仅日志", user_id="usr_log_cost")
+    _recharge(factory, "evt_stream", "usr_log_cost")
 
     detail = browser.get("/admin/logs/evt_stream").json()
     for key in ("cost_micro", "margin_micro", "charge_micro"):
@@ -249,7 +261,10 @@ def test_log_detail_never_leaks_cost_without_billing_cost(client, engine_and_ses
     for key in ("cost_micro", "margin_micro", "charge_micro"):
         assert key not in row, key
 
-    spend_only = _custom_role_browser(client, factory, ["logs:read", "billing:spend"], "日志加花费")
+    spend_only = _custom_role_browser(
+        client, factory, ["logs:read", "billing:spend"], "日志加花费", user_id="usr_log_spend"
+    )
+    _recharge(factory, "evt_stream", "usr_log_spend")
     spend_row = _by_id(spend_only.get("/admin/logs").json())["evt_stream"]
     assert spend_row["charge_micro"] == 1000
     assert "cost_micro" not in spend_row

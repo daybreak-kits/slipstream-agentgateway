@@ -659,10 +659,20 @@ def reveal_key(
 ) -> dict:
     """ADR-008 copy-key feature: audited plaintext reveal (requires `apikeys:write`).
 
-    Visibility follows the caller's user scope (ADR-019): the built-in admin role
-    sees every key, a subtree role only its own branch, everyone else is 403.
+    W10 ticket 44 border: the built-in admin role may reveal any key, everyone
+    else only a key that belongs to their own user row. A 分销商 can see (masked)
+    keys of its branch but never recover a subordinate's plaintext - an existing
+    key is the subordinate's credential, not the reseller's to copy. Unknown
+    ids stay 404 and out-of-scope keys stay 403 (the _visible_key gate runs
+    first, so a reseller cannot probe sibling branches).
     """
     key = _visible_key(session, principal, key_id)
+    if not user_tree.has_global_scope(principal) and key.user_id != principal.admin_id:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "只能揭示自己的连接密钥",
+            details={"key_id": key_id},
+        )
     plaintext = client_keys.reveal_client_key(session, key_id, _box())
     owner = session.get(UserORM, key.user_id)
     _audit(

@@ -54,8 +54,6 @@ const MOCK_GROUPS: Array<[string, string[]]> = [
       "users:delete",
       "apikeys:read",
       "apikeys:write",
-      "admins:read",
-      "admins:write",
       "roles:read",
       "roles:write",
     ],

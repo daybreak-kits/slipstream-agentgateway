@@ -305,8 +305,12 @@ def test_export_filters_cost_fields_without_billing_cost_and_import_denied(
         "/admin/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    # 普通用户有 upstream_models:read 但没有 billing:cost：导出可读，成本键整体缺席（§0.5）。
-    browser = _as_customer(factory, "customer")
+    # W10 ticket 44：客户角色不再带 upstream_models:read；用只读价目角色验证导出过滤。
+    created = client.post(
+        "/admin/roles", json={"name": "价目导出只读", "permissions": ["upstream_models:read"]}
+    )
+    assert created.status_code == 201, created.text
+    browser = _as_customer(factory, created.json()["key"])
     data = browser.get(EXPORT_URL).json()
     assert data["schema_version"] == 1
     row = data["upstream_models"][0]

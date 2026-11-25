@@ -78,8 +78,6 @@ export const MOCK_ALL_PERMISSIONS = [
   "users:delete",
   "apikeys:read",
   "apikeys:write",
-  "admins:read",
-  "admins:write",
   "roles:read",
   "roles:write",
   "playground:use",
@@ -93,26 +91,16 @@ export const MOCK_ADMIN = {
   permissions: MOCK_ALL_PERMISSIONS,
   expires_at: "2026-11-18T00:00:00",
 };
-/** 客户镜像（l05_service/rbac.py _CUSTOMER_PERMISSIONS）：只读 + 己方花费 + 模型试验。 */
+/** 客户镜像（l05_service/rbac.py _CUSTOMER_PERMISSIONS）：只看自己的 + 模型试验。 */
 export const MOCK_CUSTOMER_PERMISSIONS = [
-  "upstreams:read",
-  "upstream_models:read",
   "public_models:read",
-  "model_targets:read",
-  "availability:read",
-  "transforms:read",
-  "config:read",
-  "settings:read",
-  "audits:read",
-  "policies:read",
-  "prices:read",
-  "billing:spend",
+  "ledger:read",
+  "logs:read",
   "reports:read",
-  "users:read",
-  "apikeys:read",
-  "admins:read",
-  "roles:read",
+  "billing:spend",
   "playground:use",
+  "apikeys:read",
+  "apikeys:write",
 ];
 /** 受限演示账号（W4-E 验收：无 users:update/users:delete/ledger:read/roles:write 的显隐对照）。 */
 export const MOCK_CUSTOMER = {
@@ -1489,7 +1477,8 @@ export const settingsSchema = {
         {
           key: "report_currency",
           label: "报表币种",
-          description: "报表与账单的展示币种。金额内部一律按整数 micro 记账，这里只影响换算与展示。",
+          description:
+            "报表与账单的展示币种。金额内部一律按整数 micro 记账，这里只影响换算与展示。",
           kind: "select",
           default: "USD",
           unit: "",

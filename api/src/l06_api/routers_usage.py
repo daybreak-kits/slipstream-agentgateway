@@ -41,9 +41,10 @@ def _event_body(row: GatewayUsageEventORM) -> dict:
     return body
 
 
-@router.get("/admin/usage/events", dependencies=[Depends(require("logs:read"))])
+@router.get("/admin/usage/events")
 def list_events(
     session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("logs:read")),
     from_ms: int = 0,
     to_ms: int = 0,
     page_size: int = 50,
@@ -53,6 +54,10 @@ def list_events(
     query = select(GatewayUsageEventORM).order_by(
         GatewayUsageEventORM.started_at_ms.desc(), GatewayUsageEventORM.event_id.desc()
     )
+    # W10 ticket 44: same subtree scope as /admin/logs (one owner rule).
+    scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
+    if scope is not None:
+        query = query.where(scope)
     if from_ms:
         query = query.where(GatewayUsageEventORM.started_at_ms >= from_ms)
     if to_ms:
@@ -70,6 +75,7 @@ def event_detail(
     row = session.get(GatewayUsageEventORM, event_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"usage event not found: {event_id}")
+    user_tree.assert_event_visible(session, principal, row, label="用量记录")
     body = _event_body(row)
     body["cost"] = (
         {

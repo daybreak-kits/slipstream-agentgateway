@@ -13,6 +13,7 @@ import { usePermissions } from "@/lib/permissions";
 export function PricingPage() {
   const { can, isPending } = usePermissions();
   const canReadPrices = can("prices:read");
+  const canReadPublicModels = can("public_models:read");
 
   return (
     <div className="space-y-6">
@@ -35,10 +36,17 @@ export function PricingPage() {
       ) : (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           当前账号没有 <span className="font-medium text-body">prices:read</span>{" "}
-          权限：缓存价与公开模型售价由后端裁剪，不展示。
+          权限：缓存价由后端裁剪，不展示。
         </p>
       )}
-      {canReadPrices ? <PublicPricesSection /> : null}
+      {canReadPublicModels ? (
+        <PublicPricesSection />
+      ) : (
+        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          当前账号没有 <span className="font-medium text-body">public_models:read</span>{" "}
+          权限：公开模型售价不展示。
+        </p>
+      )}
     </div>
   );
 }
