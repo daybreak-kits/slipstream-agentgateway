@@ -13,6 +13,7 @@ the control plane prices everything itself.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -21,6 +22,8 @@ from typing import Any
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.models import UsageEvent
 from l03_adapters.spi import UsageCursor, UsagePage
+
+logger = logging.getLogger(__name__)
 
 #: Full request_logs contract from P0 experiment E6 (agentgateway 1.7.0). Any
 #: removal breaks ingestion and must fail the upgrade gate; additions are fine.
@@ -67,10 +70,12 @@ def open_readonly(db_path: str) -> sqlite3.Connection:
     schema drift is still SCHEMA_MISMATCH via assert_schema.
     """
     if not os.path.exists(db_path):
+        # W10 ticket 34: the admin response stays neutral; the absolute path is
+        # diagnostic material for the server log only.
+        logger.warning("数据面请求日志库不存在（数据面未启动或未产生日志）：%s", db_path)
         raise AppError(
             ErrorCode.DATA_PLANE_UNAVAILABLE,
-            f"数据面请求日志不可用（数据面未启动或未产生日志库）: {db_path}",
-            details={"path": db_path},
+            "数据面请求日志不可用（数据面未启动或未产生日志库）",
         )
     uri = "file:" + db_path.replace("\\", "/") + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)

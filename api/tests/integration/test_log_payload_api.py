@@ -7,6 +7,7 @@ response_completion_json) and points SLIPSTREAM_AG_DB_PATH at it.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 import pytest
@@ -75,7 +76,7 @@ def test_missing_payload_row_is_404(client, ag_db):
     assert unknown.status_code == 404
 
 
-def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path):
+def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path, caplog):
     """W6 ticket 07: no data plane at all is a dependency state, not a bug.
 
     Unset SLIPSTREAM_AG_DB_PATH falls back to the AG config-dir default file;
@@ -87,13 +88,19 @@ def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path)
     monkeypatch.setenv("SLIPSTREAM_AG_CONFIG_DIR", str(tmp_path / "ag-config"))
     reset_settings_cache()
     try:
-        response = client.get("/admin/logs/whatever/payload")
+        with caplog.at_level(logging.WARNING):
+            response = client.get("/admin/logs/whatever/payload")
         assert response.status_code == 503
         payload = response.json()
         assert payload["code"] == "DATA_PLANE_UNAVAILABLE"
-        assert payload["message"]
+        # W10 ticket 34: the response is neutral; the absolute path is only logged.
+        assert payload["message"] == "数据面请求日志不可用（数据面未启动或未产生日志库）"
+        assert payload["details"] == {}
+        assert str(tmp_path) not in response.text
         assert payload["request_id"]
         assert response.headers["x-request-id"] == payload["request_id"]
+        logged = "\n".join(record.getMessage() for record in caplog.records)
+        assert str(tmp_path) in logged
     finally:
         reset_settings_cache()
 

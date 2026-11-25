@@ -6,6 +6,7 @@ binary must be recorded, never silently treated as "config looks fine".
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -122,8 +123,13 @@ def test_validate_only_reports_missing_key_file(tmp_path: Path) -> None:
     assert any("read resource file" in error for error in result.errors), result.errors
 
 
-def test_validate_only_missing_binary_at_run_time_is_an_error(tmp_path: Path) -> None:
+def test_validate_only_missing_binary_at_run_time_is_an_error(tmp_path: Path, caplog) -> None:
     config = _write_config(tmp_path)
-    result = bv.run_validate(str(config), binary=str(tmp_path / "gone.exe"))
+    missing = str(tmp_path / "gone.exe")
+    with caplog.at_level(logging.WARNING):
+        result = bv.run_validate(str(config), binary=missing)
     assert result.ok is False and result.skipped is False
     assert result.errors
+    # W10 ticket 34: the error text stays neutral; the path goes to the log.
+    assert missing not in " ".join(result.errors)
+    assert missing in caplog.text

@@ -10,6 +10,7 @@ covered by test_ag_binary_validate.py. Semantics under test:
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from pathlib import Path
 
@@ -114,3 +115,23 @@ def test_rollback_replays_through_the_validation_gate(tmp_path: Path) -> None:
     result = rejecting.rollback("rev_1")
     assert result.ok is False
     assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == OTHER
+
+
+def test_write_failure_does_not_leak_filesystem_path(tmp_path: Path, monkeypatch, caplog) -> None:
+    """W10 ticket 34: an OS error carries the absolute path; the response must not."""
+    secret = str(tmp_path / "secret-config.yaml")
+
+    def denied(fd, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", secret)
+
+    monkeypatch.setattr("l03_adapters.agentgateway.apply.os.fdopen", denied)
+    with caplog.at_level(logging.WARNING):
+        result = ConfigApplier(str(tmp_path), "config.yaml").apply(
+            make_artifact(CONTENT, revision="rev_io")
+        )
+    assert result.ok is False
+    assert result.rolled_back is True
+    assert "写入数据面配置失败" in result.message
+    assert secret not in result.message
+    assert secret not in " ".join(result.errors)
+    assert str(tmp_path) in caplog.text

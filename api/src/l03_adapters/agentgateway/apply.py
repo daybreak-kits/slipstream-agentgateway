@@ -19,11 +19,14 @@ ApplyResult.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 
 from l01_core.errors import AppError, ErrorCode
 from l03_adapters.agentgateway.binary_validate import BinaryValidation, Validator
 from l03_adapters.spi import ApplyResult, Artifact, DataPlaneStatus
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigApplier:
@@ -81,11 +84,14 @@ class ConfigApplier:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(artifact.content)
             os.replace(tmp_path, target_path)
-        except OSError as exc:
+        except OSError:
             cleanup_quietly(tmp_path)
+            # W10 ticket 34: OS errors embed the absolute path; log it, never
+            # echo it into the admin response.
+            logger.warning("写入数据面配置失败：%s", target_path, exc_info=True)
             return ApplyResult(
                 ok=False,
-                message=f"写入配置失败: {exc}",
+                message="写入数据面配置失败（服务端文件系统错误，详见服务端日志）",
                 rolled_back=True,
                 validation_note=validation_note,
             )
@@ -94,11 +100,12 @@ class ConfigApplier:
         try:
             with open(target_path, encoding="utf-8") as handle:
                 read_back = handle.read()
-        except OSError as exc:
+        except OSError:
             self._restore(target_path, previous_bytes)
+            logger.warning("读回数据面配置失败：%s", target_path, exc_info=True)
             return ApplyResult(
                 ok=False,
-                message=f"读回配置失败: {exc}",
+                message="读回数据面配置失败（服务端文件系统错误，详见服务端日志）",
                 rolled_back=True,
                 validation_note=validation_note,
             )
@@ -135,20 +142,22 @@ class ConfigApplier:
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(content)
-        except OSError as exc:
+        except OSError:
             cleanup_quietly(candidate_path)
+            logger.warning("写入校验候选配置失败：%s", candidate_path, exc_info=True)
             return BinaryValidation(
                 ok=False,
-                errors=(f"校验候选配置写入失败: {exc}",),
+                errors=("校验候选配置写入失败（服务端文件系统错误，详见服务端日志）",),
                 note="agentgateway --validate-only 未执行",
             )
         try:
             assert self._validator is not None  # guarded by the caller
             return self._validator(candidate_path)
-        except Exception as exc:  # a broken gate must fail closed, never skip
+        except Exception:  # a broken gate must fail closed, never skip
+            logger.exception("agentgateway --validate-only 执行异常：%s", candidate_path)
             return BinaryValidation(
                 ok=False,
-                errors=(f"agentgateway --validate-only 执行异常: {exc}",),
+                errors=("agentgateway --validate-only 执行异常（详见服务端日志）",),
                 note="agentgateway --validate-only 未完成",
             )
         finally:

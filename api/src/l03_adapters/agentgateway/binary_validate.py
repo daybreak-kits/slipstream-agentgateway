@@ -15,11 +15,14 @@ the candidate must live in the real config directory.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 ENV_BINARY = "AG_BINARY"
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -92,9 +95,10 @@ def run_validate(
             check=False,
         )
     except FileNotFoundError:
+        logger.warning("agentgateway 二进制不存在：%s", binary)
         return BinaryValidation(
             ok=False,
-            errors=(f"agentgateway 二进制不存在: {binary}",),
+            errors=("agentgateway 二进制不存在（请检查服务端配置）",),
             note="agentgateway --validate-only could not start",
         )
     except subprocess.TimeoutExpired:
@@ -103,10 +107,11 @@ def run_validate(
             errors=(f"agentgateway --validate-only 超过 {timeout:g}s 未返回",),
             note="agentgateway --validate-only timed out",
         )
-    except OSError as exc:
+    except OSError:
+        logger.warning("无法执行 agentgateway --validate-only：%s", binary, exc_info=True)
         return BinaryValidation(
             ok=False,
-            errors=(f"无法执行 agentgateway --validate-only: {exc}",),
+            errors=("无法执行 agentgateway --validate-only（详见服务端日志）",),
             note="agentgateway --validate-only could not start",
         )
     stdout = _text(completed.stdout)
