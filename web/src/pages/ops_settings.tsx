@@ -20,7 +20,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -62,7 +68,12 @@ const FIELD_DESCRIPTION_OVERRIDES: Record<string, string> = {
 };
 
 /** 单个设置字段卡：只读值 ⇄ 编辑控件，保存时只 PUT 这一个键。 */
-function FieldTile({ field, value, missing, canWrite }: {
+function FieldTile({
+  field,
+  value,
+  missing,
+  canWrite,
+}: {
   field: SettingFieldDef;
   value: string;
   missing: boolean;
@@ -108,8 +119,14 @@ function FieldTile({ field, value, missing, canWrite }: {
       hint={
         <>
           {field.description}
-          {field.key && <span className="ml-1 break-all font-mono text-2xs text-faint">{field.key}</span>}
-          {missing && <Badge tone="warning" className="ml-1">后端未下发 · 默认值</Badge>}
+          {field.key && (
+            <span className="ml-1 break-all font-mono text-2xs text-faint">{field.key}</span>
+          )}
+          {missing && (
+            <Badge tone="warning" className="ml-1">
+              后端未下发 · 默认值
+            </Badge>
+          )}
         </>
       }
       action={
@@ -129,7 +146,9 @@ function FieldTile({ field, value, missing, canWrite }: {
               </SelectTrigger>
               <SelectContent>
                 {(field.options ?? []).map((option) => (
-                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -142,7 +161,9 @@ function FieldTile({ field, value, missing, canWrite }: {
                 inputMode={field.kind === "number" ? "numeric" : "text"}
                 onChange={(event) => setDraft(event.target.value)}
               />
-              {field.unit !== undefined && <span className="whitespace-nowrap text-2xs text-faint">{field.unit}</span>}
+              {field.unit !== undefined && (
+                <span className="whitespace-nowrap text-2xs text-faint">{field.unit}</span>
+              )}
             </div>
           )}
           {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
@@ -150,13 +171,27 @@ function FieldTile({ field, value, missing, canWrite }: {
             <Button variant="primary" size="sm" disabled={save.isPending} onClick={commit}>
               <ACTION_ICONS.save className="h-3.5 w-3.5" /> {save.isPending ? "保存中…" : "保存"}
             </Button>
-            <Button variant="ghost" size="sm" disabled={save.isPending} onClick={() => setEditing(false)}>取消</Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={save.isPending}
+              onClick={() => setEditing(false)}
+            >
+              取消
+            </Button>
           </div>
         </>
       ) : (
-        <p className={cn("break-all text-sm font-medium text-title", field.kind === "text" && "font-mono text-2sm")}>
+        <p
+          className={cn(
+            "break-all text-sm font-medium text-title",
+            field.kind === "text" && "font-mono text-2sm",
+          )}
+        >
           {value}
-          {field.unit !== undefined && <span className="ml-1 text-2xs font-normal text-faint">{field.unit}</span>}
+          {field.unit !== undefined && (
+            <span className="ml-1 text-2xs font-normal text-faint">{field.unit}</span>
+          )}
         </p>
       )}
     </SettingsTile>
@@ -200,93 +235,123 @@ function ConnectionSection({ canWrite }: { canWrite: boolean }) {
 
   return (
     <>
-    <SettingsGrid>
-      <SettingsTile title="当前生效地址" hint="客户只能读，不能改。" className="md:col-span-3 xl:col-span-2">
-        <p className="break-all font-mono text-2sm text-title">{connection.isPending ? "读取中…" : address}</p>
-        <p className="text-2xs text-faint">
-          {connection.isPending
-            ? "读取连接设置…"
-            : connection.data?.configured
-              ? "来源：运营设置显式配置"
-              : isDataPlaneEnabled(connection.data)
-                ? dataPlanePortCopy("source-default", connection.data?.default_port)
-                : dataPlanePortCopy("source-disabled")}
-        </p>
-        {connection.data?.updated_at && (
-          <p className="text-2xs text-faint">更新于 {fmtMs(Date.parse(connection.data.updated_at))}</p>
-        )}
-      </SettingsTile>
-      <SettingsTile
-        title="公网连接地址"
-        hint={dataPlanePortCopy("base-url-hint")}
-        action={<Badge tone={connection.data?.configured ? "success" : "neutral"}>{connection.data?.configured ? "已配置" : "自动"}</Badge>}
-        className="md:col-span-3 xl:col-span-3"
-      >
-        {connection.isPending ? (
-          <Skeleton className="h-8 w-full" />
-        ) : connection.isError ? (
-          <p className="text-2xs text-danger-text">连接设置加载失败：{connection.error.message}</p>
-        ) : (
-          <>
-            <DirtyField dirty={isDirtyField("baseUrl")} onReset={resetField} resetLabel="恢复连接地址">
-              <div className="space-y-1.5">
-                <Input
-                  className="h-8 font-mono"
-                  placeholder={
-                    isDataPlaneEnabled(connection.data)
-                      ? defaultBaseUrl(connection.data?.default_port)
-                      : "https://gateway.example.com"
-                  }
-                  value={value}
-                  disabled={!canWrite}
-                  onChange={(event) => {
-                    setValue(event.target.value);
-                    setError(null);
-                  }}
-                />
-                {clientError !== null && <p className="text-2xs text-danger-text">{clientError}</p>}
-                {error !== null && <p className="text-2xs text-danger-text">保存失败：{error}</p>}
-              </div>
-            </DirtyField>
-            {canWrite ? (
-              <DirtyFooter count={dirtyCount} onResetAll={resetField} saving={save.isPending}>
-                <Button variant="outline" size="sm" disabled={save.isPending} onClick={() => save.mutate("")}>
-                  <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
-                </Button>
-                <DirtySaveButton
-                  dirty={isDirty}
-                  pending={save.isPending}
-                  onClick={() => save.mutate(value.trim())}
-                  disabled={clientError !== null}
-                >
-                  保存
-                </DirtySaveButton>
-              </DirtyFooter>
-            ) : (
-              <p className="text-2xs text-faint">只读（缺少 settings:write）</p>
-            )}
-          </>
-        )}
-      </SettingsTile>
-      <SettingsTile
-        title="端口约定"
-        hint={dataPlanePortCopy("port-hint")}
-        className="md:col-span-3 xl:col-span-6"
-      >
-        <p className="text-2xs text-faint">
-          默认值不落库：控制面只在显式配置公网地址时写入 gateway_base_url。{dataPlanePortCopy("reset-note")}
-          端口为 0 或缺失表示数据面未启用（外部数据面），页面不会生成 host:0。
-          同一份设置被连接密钥页、概览页与客户端配置示例统一读取。
-        </p>
-      </SettingsTile>
-    </SettingsGrid>
-    {leaveGuard}
+      <SettingsGrid>
+        <SettingsTile
+          title="当前生效地址"
+          hint="客户只能读，不能改。"
+          className="md:col-span-3 xl:col-span-2"
+        >
+          <p className="break-all font-mono text-2sm text-title">
+            {connection.isPending ? "读取中…" : address}
+          </p>
+          <p className="text-2xs text-faint">
+            {connection.isPending
+              ? "读取连接设置…"
+              : connection.data?.configured
+                ? "来源：运营设置显式配置"
+                : isDataPlaneEnabled(connection.data)
+                  ? dataPlanePortCopy("source-default", connection.data?.default_port)
+                  : dataPlanePortCopy("source-disabled")}
+          </p>
+          {connection.data?.updated_at && (
+            <p className="text-2xs text-faint">
+              更新于 {fmtMs(Date.parse(connection.data.updated_at))}
+            </p>
+          )}
+        </SettingsTile>
+        <SettingsTile
+          title="公网连接地址"
+          hint={dataPlanePortCopy("base-url-hint")}
+          action={
+            <Badge tone={connection.data?.configured ? "success" : "neutral"}>
+              {connection.data?.configured ? "已配置" : "自动"}
+            </Badge>
+          }
+          className="md:col-span-3 xl:col-span-3"
+        >
+          {connection.isPending ? (
+            <Skeleton className="h-8 w-full" />
+          ) : connection.isError ? (
+            <p className="text-2xs text-danger-text">
+              连接设置加载失败：{connection.error.message}
+            </p>
+          ) : (
+            <>
+              <DirtyField
+                dirty={isDirtyField("baseUrl")}
+                onReset={resetField}
+                resetLabel="恢复连接地址"
+              >
+                <div className="space-y-1.5">
+                  <Input
+                    className="h-8 font-mono"
+                    placeholder={
+                      isDataPlaneEnabled(connection.data)
+                        ? defaultBaseUrl(connection.data?.default_port)
+                        : "https://gateway.example.com"
+                    }
+                    value={value}
+                    disabled={!canWrite}
+                    onChange={(event) => {
+                      setValue(event.target.value);
+                      setError(null);
+                    }}
+                  />
+                  {clientError !== null && (
+                    <p className="text-2xs text-danger-text">{clientError}</p>
+                  )}
+                  {error !== null && <p className="text-2xs text-danger-text">保存失败：{error}</p>}
+                </div>
+              </DirtyField>
+              {canWrite ? (
+                <DirtyFooter count={dirtyCount} onResetAll={resetField} saving={save.isPending}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={save.isPending}
+                    onClick={() => save.mutate("")}
+                  >
+                    <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
+                  </Button>
+                  <DirtySaveButton
+                    dirty={isDirty}
+                    pending={save.isPending}
+                    onClick={() => save.mutate(value.trim())}
+                    disabled={clientError !== null}
+                  >
+                    保存
+                  </DirtySaveButton>
+                </DirtyFooter>
+              ) : (
+                <p className="text-2xs text-faint">只读（缺少 settings:write）</p>
+              )}
+            </>
+          )}
+        </SettingsTile>
+        <SettingsTile
+          title="端口约定"
+          hint={dataPlanePortCopy("port-hint")}
+          className="md:col-span-3 xl:col-span-6"
+        >
+          <p className="text-2xs text-faint">
+            默认值不落库：控制面只在显式配置公网地址时写入 gateway_base_url。
+            {dataPlanePortCopy("reset-note")}
+            端口为 0 或缺失表示数据面未启用（外部数据面），页面不会生成 host:0。
+            同一份设置被连接密钥页、概览页与客户端配置示例统一读取。
+          </p>
+        </SettingsTile>
+      </SettingsGrid>
+      {leaveGuard}
     </>
   );
 }
 
 /** 运营设置·系统参数：沿用既有 settings-schema，字段卡一行最多 6 栏。 */
-function SystemSection({ canWrite, items, groups }: {
+function SystemSection({
+  canWrite,
+  items,
+  groups,
+}: {
   canWrite: boolean;
   items: SettingsItem[];
   groups: SettingGroupDef[];
@@ -326,8 +391,8 @@ function SystemSection({ canWrite, items, groups }: {
         )}
       </SettingsGrid>
       <p className="text-2xs text-faint">
-        设置项以控制面为唯一权威：读取 GET /admin/settings，保存 PUT /admin/settings（values 只带改动的键）。
-        保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
+        设置项以控制面为唯一权威：读取 GET /admin/settings，保存 PUT /admin/settings（values
+        只带改动的键）。 保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
       </p>
     </div>
   );
@@ -343,7 +408,8 @@ function RuntimeSection({ items }: { items: SettingsItem[] }) {
     >
       {runInfo.length === 0 ? (
         <p className="text-2xs text-faint">
-          控制面未下发运行信息键（gateway_artifact_path / usage_poll_interval_s / client_key_length / price_version）。
+          控制面未下发运行信息键（gateway_artifact_path / usage_poll_interval_s / client_key_length
+          / price_version）。
         </p>
       ) : (
         <TableWrap className="rounded-md border border-border">
@@ -414,7 +480,10 @@ export function OpsSettingsPage() {
         description="控制面级配置：左侧为页面内子导航；这里的改动影响所有控制台用户。"
       />
       <div className="flex flex-col gap-4 lg:flex-row">
-        <nav aria-label="运营设置子导航" className="shrink-0 space-y-0.5 lg:w-44 lg:border-r lg:border-border lg:pr-3">
+        <nav
+          aria-label="运营设置子导航"
+          className="shrink-0 space-y-0.5 lg:w-44 lg:border-r lg:border-border lg:pr-3"
+        >
           {SECTIONS.map((item) => (
             <NavLink
               key={item.key}
@@ -440,7 +509,9 @@ export function OpsSettingsPage() {
         </nav>
 
         <div className="min-w-0 flex-1">
-          {active.key === "connection" && <ConnectionSection canWrite={canWrite && settings.isSuccess} />}
+          {active.key === "connection" && (
+            <ConnectionSection canWrite={canWrite && settings.isSuccess} />
+          )}
           {active.key === "system" &&
             (settings.isPending || schema.isPending ? (
               <SettingsGrid>

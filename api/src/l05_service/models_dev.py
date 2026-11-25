@@ -126,9 +126,7 @@ def fetch_snapshot(
     """
     resolved_url = url or get_settings().models_dev_url
     try:
-        with httpx.Client(
-            timeout=timeout, follow_redirects=True, transport=transport
-        ) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=True, transport=transport) as client:
             with client.stream("GET", resolved_url) as response:
                 response.raise_for_status()
                 declared = response.headers.get("content-length")
@@ -162,9 +160,7 @@ def _parse_snapshot(raw: bytes) -> dict[str, Any]:
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ModelsDevError(
-            "models.dev 响应不是合法 JSON", details={"error": str(exc)}
-        ) from exc
+        raise ModelsDevError("models.dev 响应不是合法 JSON", details={"error": str(exc)}) from exc
     if not isinstance(payload, dict):
         raise ModelsDevError("models.dev 响应形状异常（顶层应为对象）")
     return payload
@@ -350,9 +346,7 @@ def _match_from_rows(
     if not basename or basename == name:
         return False, []
     exact_base = [
-        row
-        for row in rows
-        if row.model == basename or _vendor_basename(row.model) == basename
+        row for row in rows if row.model == basename or _vendor_basename(row.model) == basename
     ]
     if exact_base:
         return True, _sorted_group(exact_base)
@@ -367,9 +361,7 @@ def _match_from_rows(
     return False, []
 
 
-def match_snapshots(
-    session: Session, name: str
-) -> tuple[bool, list[ModelDevSnapshotORM]]:
+def match_snapshots(session: Session, name: str) -> tuple[bool, list[ModelDevSnapshotORM]]:
     """Single-name entry point (loads the table once per call)."""
     rows = list(
         session.scalars(
@@ -400,9 +392,7 @@ def _cost_of(row: ModelDevSnapshotORM) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _mapped_modalities(
-    raw: object, allowed: tuple[str, ...], extra: dict[str, str]
-) -> list[str]:
+def _mapped_modalities(raw: object, allowed: tuple[str, ...], extra: dict[str, str]) -> list[str]:
     """models.dev modality list -> this repo's vocabulary, order kept, dupes dropped."""
     if not isinstance(raw, list):
         return []
@@ -485,9 +475,7 @@ def _merge_modalities(
     merged: list[str] = []
     for snapshot in snapshots:
         source = _params_of(snapshot)
-        modalities = (
-            source.get("modalities") if isinstance(source.get("modalities"), dict) else {}
-        )
+        modalities = source.get("modalities") if isinstance(source.get("modalities"), dict) else {}
         for value in _mapped_modalities(modalities.get(raw_field), allowed, extra):
             if value not in merged:
                 merged.append(value)
@@ -657,9 +645,7 @@ def _adopt_from_snapshots(
         results[key] = FILLED
 
     if any(
-        status == FILLED
-        for key, status in results.items()
-        if key.startswith(_PARAM_RESULT_PREFIX)
+        status == FILLED for key, status in results.items() if key.startswith(_PARAM_RESULT_PREFIX)
     ):
         row.parameters_json = canonical_parameters(params)
         row.params_source = "models.dev"
@@ -821,9 +807,7 @@ def user_model_parameters(session: Session) -> list[dict[str, Any]]:
     """
     public_rows = list(
         session.scalars(
-            select(PublicModelORM)
-            .where(PublicModelORM.enabled)
-            .order_by(PublicModelORM.name)
+            select(PublicModelORM).where(PublicModelORM.enabled).order_by(PublicModelORM.name)
         ).all()
     )
     items: list[dict[str, Any]] = []

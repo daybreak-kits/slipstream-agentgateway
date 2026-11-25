@@ -56,10 +56,14 @@ function ruleOfRow(rule: AvailabilityRule, scope: string, scopeId: string): bool
 export function cooldownModeState(input: CooldownModeInput): CooldownModeState {
   const fmt = input.formatDeadline ?? fmtDeadline;
   const row = input.row;
-  const rules = Array.isArray(input.rules) ? input.rules.filter((rule) => ruleOfRow(rule, input.scope, input.scopeId)) : null;
+  const rules = Array.isArray(input.rules)
+    ? input.rules.filter((rule) => ruleOfRow(rule, input.scope, input.scopeId))
+    : null;
   const singleActiveRule = rules
     ? (rules
-        .filter((rule) => rule.recurrence === "once" && Number(rule.expires_at_ms ?? 0) > input.nowMs)
+        .filter(
+          (rule) => rule.recurrence === "once" && Number(rule.expires_at_ms ?? 0) > input.nowMs,
+        )
         .sort((a, b) => Number(b.expires_at_ms ?? 0) - Number(a.expires_at_ms ?? 0))[0] ?? null)
     : null;
   const rowDeadline = Math.max(
@@ -70,11 +74,12 @@ export function cooldownModeState(input: CooldownModeInput): CooldownModeState {
   const coolingUntilMs = Math.max(rowDeadline, singleDeadline);
   const cooling = coolingUntilMs > input.nowMs;
   // 行在冷却但没有生效中的单次规则 → 只能是周期窗口（行投影就是规则投影，不会凭空冷却）。
-  const periodicActiveRule = rules && cooling && singleActiveRule === null
-    ? (rules
-        .filter((rule) => rule.recurrence !== "once")
-        .sort((a, b) => a.id.localeCompare(b.id))[0] ?? null)
-    : null;
+  const periodicActiveRule =
+    rules && cooling && singleActiveRule === null
+      ? (rules
+          .filter((rule) => rule.recurrence !== "once")
+          .sort((a, b) => a.id.localeCompare(b.id))[0] ?? null)
+      : null;
   const blockedSingle = periodicActiveRule !== null;
   const blockedPeriodic = singleActiveRule !== null;
   return {
@@ -85,11 +90,16 @@ export function cooldownModeState(input: CooldownModeInput): CooldownModeState {
     blockedSingle,
     blockedPeriodic,
     singleBlockReason: periodicActiveRule
-      ? "周期冷却窗口生效期间不能设置单次冷却；阻塞规则：" + ruleSummary(periodicActiveRule)
-        + "；窗口至 " + fmt(coolingUntilMs) + "，可先解除跳过本窗口"
+      ? "周期冷却窗口生效期间不能设置单次冷却；阻塞规则：" +
+        ruleSummary(periodicActiveRule) +
+        "；窗口至 " +
+        fmt(coolingUntilMs) +
+        "，可先解除跳过本窗口"
       : "",
     periodicBlockReason: singleActiveRule
-      ? "单次冷却生效期间不能创建或改期周期冷却；当前单次冷却至 " + fmt(coolingUntilMs) + "，请先解除单次冷却"
+      ? "单次冷却生效期间不能创建或改期周期冷却；当前单次冷却至 " +
+        fmt(coolingUntilMs) +
+        "，请先解除单次冷却"
       : "",
     releaseVisible: cooling,
   };

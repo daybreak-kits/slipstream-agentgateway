@@ -265,8 +265,7 @@ def _digest(factory) -> dict:
             for row in session.scalars(select(UserDailyORM)).all()
         ]
         balances = sorted(
-            (row.id, row.balance_micro)
-            for row in session.scalars(select(UserORM)).all()
+            (row.id, row.balance_micro) for row in session.scalars(select(UserORM)).all()
         )
     body = {
         "cost": cost,

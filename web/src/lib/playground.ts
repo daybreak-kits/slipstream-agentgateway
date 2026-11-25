@@ -95,10 +95,10 @@ export function loadRecentPlaygroundModels(): string[] {
 export function rememberPlaygroundModel(name: string): string[] {
   const trimmed = name.trim();
   if (!trimmed) return loadRecentPlaygroundModels();
-  const next = [
-    trimmed,
-    ...loadRecentPlaygroundModels().filter((item) => item !== trimmed),
-  ].slice(0, PLAYGROUND_RECENT_MODELS_LIMIT);
+  const next = [trimmed, ...loadRecentPlaygroundModels().filter((item) => item !== trimmed)].slice(
+    0,
+    PLAYGROUND_RECENT_MODELS_LIMIT,
+  );
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(PLAYGROUND_RECENT_MODELS_KEY, JSON.stringify(next));

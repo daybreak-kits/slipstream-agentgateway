@@ -37,7 +37,11 @@ export const TRANSFORM_OPS: readonly TransformOpMeta[] = [
   { value: "copy", label: "复制字段", hint: "从源字段复制到目标字段（头填源头名 / 体填源路径）" },
   { value: "prepend", label: "头部添加", hint: "字符串开头插入" },
   { value: "append", label: "尾部添加", hint: "字符串结尾追加" },
-  { value: "regex_replace", label: "正则替换", hint: "按正则替换；填写正则与替换文本（CEL regexReplaceAll）" },
+  {
+    value: "regex_replace",
+    label: "正则替换",
+    hint: "按正则替换；填写正则与替换文本（CEL regexReplaceAll）",
+  },
   { value: "to_upper", label: "全部大写", hint: "转大写" },
   { value: "to_lower", label: "全部小写", hint: "转小写" },
 ];
@@ -93,8 +97,15 @@ export const TRANSFORM_SECTIONS: readonly TransformSectionMeta[] = [
 
 /** 契约不变量 1：保护头 UI 侧直接拦截，不等后端报错。 */
 const PROTECTED_HEADERS = new Set([
-  "authorization", "api-key", "x-api-key", "cookie", "set-cookie",
-  "content-type", "content-length", "host", "x-request-id",
+  "authorization",
+  "api-key",
+  "x-api-key",
+  "cookie",
+  "set-cookie",
+  "content-type",
+  "content-length",
+  "host",
+  "x-request-id",
 ]);
 
 export function isProtectedHeader(name: string): boolean {
@@ -113,7 +124,15 @@ export function emptyTransformRule(kind: "header" | "body"): TransformRule {
 }
 
 const RULE_TEXT_FIELDS = [
-  "name", "path", "value", "source_path", "source_name", "target_path", "target_name", "regex", "replacement",
+  "name",
+  "path",
+  "value",
+  "source_path",
+  "source_name",
+  "target_path",
+  "target_name",
+  "regex",
+  "replacement",
 ] as const satisfies readonly (keyof TransformRule)[];
 
 /** 空白占位行：没有规则内容（op 缺省或仍是默认 update）且没有条件。 */
@@ -140,7 +159,10 @@ export interface RuleValidation {
   conditionMessages: Array<string | null>;
 }
 
-function conditionMessage(condition: Partial<RewriteCondition> | null | undefined, index: number): string | null {
+function conditionMessage(
+  condition: Partial<RewriteCondition> | null | undefined,
+  index: number,
+): string | null {
   const prefix = "第 " + String(index + 1) + " 条条件：";
   if (!condition || typeof condition !== "object") return prefix + "缺字段";
   if (!String(condition.field ?? "").trim()) return prefix + "缺字段";
@@ -162,7 +184,9 @@ function ruleSource(rule: TransformRule, kind: "header" | "body"): string {
 /** 逐条校验一行规则（含每个 condition），预览/保存/JSON 三个入口共用。 */
 export function ruleValidation(rule: TransformRule, section: TransformSection): RuleValidation {
   const kind = sectionKind(section);
-  const conditionMessages = (rule.conditions ?? []).map((condition, index) => conditionMessage(condition, index));
+  const conditionMessages = (rule.conditions ?? []).map((condition, index) =>
+    conditionMessage(condition, index),
+  );
   if (isBlankRule(rule)) return { message: "", conditionMessages };
   if (kind === "header" && isProtectedHeader(rule.name ?? "")) {
     return { message: "保护头禁止改写", conditionMessages };
@@ -184,7 +208,9 @@ export function ruleValidation(rule: TransformRule, section: TransformSection): 
   if (rule.op === "delete" || rule.op === "to_upper" || rule.op === "to_lower") {
     return { message: "", conditionMessages };
   }
-  return (rule.value ?? "").length > 0 ? { message: "", conditionMessages } : { message: "缺值", conditionMessages };
+  return (rule.value ?? "").length > 0
+    ? { message: "", conditionMessages }
+    : { message: "缺值", conditionMessages };
 }
 
 export interface TransformIssue {
@@ -201,7 +227,8 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
     (document[meta.section] ?? []).forEach((rule, index) => {
       if (isBlankRule(rule)) return;
       const validation = ruleValidation(rule, meta.section);
-      if (validation.message) issues.push({ section: meta.section, index, message: validation.message });
+      if (validation.message)
+        issues.push({ section: meta.section, index, message: validation.message });
       validation.conditionMessages.forEach((message) => {
         if (message) issues.push({ section: meta.section, index, message });
       });
@@ -213,15 +240,43 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
 const SEGMENT_KEYS = TRANSFORM_SECTIONS.map((meta) => meta.section);
 
 const HEADER_RULE_KEYS = new Set([
-  "op", "name", "value", "source_name", "target_name", "regex", "replacement", "conditions",
+  "op",
+  "name",
+  "value",
+  "source_name",
+  "target_name",
+  "regex",
+  "replacement",
+  "conditions",
 ]);
 const BODY_RULE_KEYS = new Set([
-  "op", "path", "value", "source_path", "target_path", "regex", "replacement", "conditions",
+  "op",
+  "path",
+  "value",
+  "source_path",
+  "target_path",
+  "regex",
+  "replacement",
+  "conditions",
 ]);
 const CONDITION_KEYS = new Set(["field", "mode", "value"]);
 
-const HEADER_TEXT_FIELDS = ["name", "value", "source_name", "target_name", "regex", "replacement"] as const;
-const BODY_TEXT_FIELDS = ["path", "value", "source_path", "target_path", "regex", "replacement"] as const;
+const HEADER_TEXT_FIELDS = [
+  "name",
+  "value",
+  "source_name",
+  "target_name",
+  "regex",
+  "replacement",
+] as const;
+const BODY_TEXT_FIELDS = [
+  "path",
+  "value",
+  "source_path",
+  "target_path",
+  "regex",
+  "replacement",
+] as const;
 
 export interface ParseTransformsResult {
   /** 有任何问题时为 null：视图继续保留上一份合法文档，不把半截数据写进共用状态。 */
@@ -332,12 +387,20 @@ function parseRule(
  */
 export function parseTransformsJson(text: string): ParseTransformsResult {
   const issues: TransformIssue[] = [];
-  const sink: JsonIssueSink = { issues, push: (message, section, index) => issues.push({ section, index, message }) };
+  const sink: JsonIssueSink = {
+    issues,
+    push: (message, section, index) => issues.push({ section, index, message }),
+  };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
   } catch (error) {
-    return { document: null, issues: [{ message: "JSON 解析失败：" + (error instanceof Error ? error.message : String(error)) }] };
+    return {
+      document: null,
+      issues: [
+        { message: "JSON 解析失败：" + (error instanceof Error ? error.message : String(error)) },
+      ],
+    };
   }
   if (!isPlainObject(parsed)) {
     return { document: null, issues: [{ message: "JSON 顶层必须是对象" }] };

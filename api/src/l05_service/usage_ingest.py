@@ -97,9 +97,7 @@ class _BillingCache:
             self.prices.setdefault(key, []).append(price)
         for group in self.prices.values():
             # effective_upstream_price: newest effective_from wins, then version.
-            group.sort(
-                key=lambda price: (price.effective_from_ms, price.version), reverse=True
-            )
+            group.sort(key=lambda price: (price.effective_from_ms, price.version), reverse=True)
         key_ids = sorted({row.api_key_id for row in events if row.api_key_id})
         self.keys: dict[str, ApiKeyORM] = {}
         for chunk in _batched_ids(key_ids):
@@ -229,9 +227,7 @@ def _touch_api_keys_last_used(session: Session, stamps: dict[str, int]) -> None:
         return
     from sqlalchemy import inspect
 
-    existing = {
-        column["name"] for column in inspect(session.connection()).get_columns("api_keys")
-    }
+    existing = {column["name"] for column in inspect(session.connection()).get_columns("api_keys")}
     column = "last_used_at_ms" if "last_used_at_ms" in existing else None
     if column is None and "last_used_at" in existing:
         column = "last_used_at"
@@ -253,9 +249,7 @@ def _day_of(ms: int) -> str:
 
 
 def _day_bounds(day: str) -> tuple[int, int]:
-    start = int(
-        datetime.fromisoformat(day + "T00:00:00+00:00").timestamp() * 1000
-    )
+    start = int(datetime.fromisoformat(day + "T00:00:00+00:00").timestamp() * 1000)
     return start, start + _DAY_MS
 
 
@@ -271,13 +265,9 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
         recomputed = _drop_entries(session, recompute_event_ids)
     # Only the ids are needed to decide skip/build; loading whole entries here
     # was the cheapest part of the old N+1 and stays a constant two queries.
-    priced = {
-        event_id
-        for event_id in session.scalars(select(CostEntryORM.gateway_event_id)).all()
-    }
+    priced = {event_id for event_id in session.scalars(select(CostEntryORM.gateway_event_id)).all()}
     charged = {
-        event_id
-        for event_id in session.scalars(select(ChargeEntryORM.gateway_event_id)).all()
+        event_id for event_id in session.scalars(select(ChargeEntryORM.gateway_event_id)).all()
     }
     events = session.scalars(select(GatewayUsageEventORM)).all()
     # One preload outside both loops: every reference the per-event builders need
@@ -322,9 +312,7 @@ def _entries_by_event(
     """First cost/charge entry per gateway_event_id (that column is unique)."""
     found: dict[str, CostEntryORM | ChargeEntryORM] = {}
     for chunk in _batched_ids(event_ids):
-        rows = session.scalars(
-            select(model).where(model.gateway_event_id.in_(chunk))
-        ).all()
+        rows = session.scalars(select(model).where(model.gateway_event_id.in_(chunk))).all()
         for row in rows:
             found.setdefault(row.gateway_event_id, row)
     return found
@@ -575,11 +563,7 @@ def _build_charge_entry(
     entry = ChargeEntryORM(
         amount_micro=None, currency="", price_version_id="", status="unpriced", **base
     )
-    numerator = (
-        _cost_numerator(cache, row)
-        if cost_numerator is _MISSING
-        else cost_numerator
-    )
+    numerator = _cost_numerator(cache, row) if cost_numerator is _MISSING else cost_numerator
     model = _cost_model(cache, row)
     if numerator is not None and model is not None:
         # ADR-020: spend = cost x the model row's own markup; there is no
@@ -644,9 +628,7 @@ def refresh_cost_daily(session: Session, day: str | None = None) -> str:
         )
     ).all():
         key = (entry.upstream_model_id or "?", entry.currency or "")
-        bucket = buckets.setdefault(
-            key, {"requests": 0, "input": 0, "output": 0, "amount": 0}
-        )
+        bucket = buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
         bucket["requests"] += 1
         bucket["input"] += entry.input_tokens
         bucket["output"] += entry.output_tokens
@@ -684,9 +666,7 @@ def refresh_user_daily(session: Session, day: str | None = None) -> str:
         )
     ).all():
         key = (entry.user_id or "?", entry.currency or "")
-        bucket = buckets.setdefault(
-            key, {"requests": 0, "input": 0, "output": 0, "amount": 0}
-        )
+        bucket = buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
         bucket["requests"] += 1
         bucket["input"] += entry.input_tokens
         bucket["output"] += entry.output_tokens

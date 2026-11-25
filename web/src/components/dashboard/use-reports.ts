@@ -65,7 +65,12 @@ export interface TimeseriesParams {
  * 柱形/面积共用的分桶数据：时间窗、维度、指标都进 queryKey，
  * 切换时用 keepPreviousData 保住上一帧，避免图表闪成骨架。
  */
-export function useReportsTimeseries({ window, dimension, metric, enabled = true }: TimeseriesParams) {
+export function useReportsTimeseries({
+  window,
+  dimension,
+  metric,
+  enabled = true,
+}: TimeseriesParams) {
   return useQuery({
     queryKey: ["reports", "timeseries", ...timeWindowKey(window), dimension, metric],
     enabled: enabled && timeWindowUsable(window),

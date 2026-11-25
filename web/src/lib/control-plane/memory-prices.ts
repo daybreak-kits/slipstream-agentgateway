@@ -51,8 +51,10 @@ export function createMemoryPrices(): PricesOperations {
         );
         if (!row) continue;
         const patch: Partial<typeof row> = {};
-        if (typeof item.cost_input_per_1m === "string") patch.cost_input_per_1m = item.cost_input_per_1m;
-        if (typeof item.cost_output_per_1m === "string") patch.cost_output_per_1m = item.cost_output_per_1m;
+        if (typeof item.cost_input_per_1m === "string")
+          patch.cost_input_per_1m = item.cost_input_per_1m;
+        if (typeof item.cost_output_per_1m === "string")
+          patch.cost_output_per_1m = item.cost_output_per_1m;
         if (typeof item.markup === "string") patch.markup = item.markup;
         if (Object.keys(patch).length === 0) {
           skipped += 1;

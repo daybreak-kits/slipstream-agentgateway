@@ -405,9 +405,7 @@ class PoliciesSpec:
 
     cors: CorsPolicySpec = field(default_factory=CorsPolicySpec)
     api_key: ApiKeyPolicySpec = field(default_factory=ApiKeyPolicySpec)
-    local_rate_limit: LocalRateLimitPolicySpec = field(
-        default_factory=LocalRateLimitPolicySpec
-    )
+    local_rate_limit: LocalRateLimitPolicySpec = field(default_factory=LocalRateLimitPolicySpec)
     transforms_defaults: TransformsPolicySpec = field(default_factory=TransformsPolicySpec)
     routing_modes: tuple[str, ...] = ROUTING_MODES
     # v2 data-plane policies; None means "not configured" and is never rendered.

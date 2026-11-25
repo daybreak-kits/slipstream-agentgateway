@@ -4,10 +4,7 @@ import { ArrowRight, Copy } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
-import {
-  useControlPlaneHealth,
-  useRecentRevisions,
-} from "@/components/dashboard/use-reports";
+import { useControlPlaneHealth, useRecentRevisions } from "@/components/dashboard/use-reports";
 import type { RevisionLike } from "@/components/dashboard/report-types";
 import { normalizeSettings } from "@/components/governance/settings-schema";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +16,13 @@ import { controlPlane } from "@/lib/control-plane";
 import { revisionStatusMeta } from "@/lib/revision-status";
 import { usePermissions } from "@/lib/permissions";
 import { useConnection } from "@/lib/settings-ia";
-import { dataPlanePortCopy, effectiveBaseUrl, formatPort, isDataPlaneEnabled, isPortEnabled } from "@/lib/url";
+import {
+  dataPlanePortCopy,
+  effectiveBaseUrl,
+  formatPort,
+  isDataPlaneEnabled,
+  isPortEnabled,
+} from "@/lib/url";
 import { useTimezone } from "@/lib/time";
 import { formatIntervalDateTime } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
@@ -90,7 +93,9 @@ function HealthBand() {
         ) : healthy ? (
           <Badge tone="success">正常</Badge>
         ) : (
-          <Badge tone="neutral">{health.isError ? "健康状态未知" : health.data?.status ?? "健康状态未知"}</Badge>
+          <Badge tone="neutral">
+            {health.isError ? "健康状态未知" : (health.data?.status ?? "健康状态未知")}
+          </Badge>
         )}
       </div>
       <div className="flex items-center gap-1.5">
@@ -128,7 +133,9 @@ function HealthBand() {
         {health.isPending ? (
           <Skeleton className="h-4 w-28" />
         ) : health.data ? (
-          <span className="tnum text-body">{formatIntervalDateTime(health.data.now_ms, timezone)}</span>
+          <span className="tnum text-body">
+            {formatIntervalDateTime(health.data.now_ms, timezone)}
+          </span>
         ) : (
           <span className="text-faint">-</span>
         )}
@@ -173,7 +180,10 @@ function StepCard({
 
 function StepLink({ to, label, primary }: { to: string; label: string; primary?: boolean }) {
   return (
-    <Link to={to} className={cn(buttonVariants({ variant: primary ? "primary" : "outline", size: "sm" }))}>
+    <Link
+      to={to}
+      className={cn(buttonVariants({ variant: primary ? "primary" : "outline", size: "sm" }))}
+    >
       {label}
       <ArrowRight className="h-3.5 w-3.5" />
     </Link>
@@ -181,7 +191,9 @@ function StepLink({ to, label, primary }: { to: string; label: string; primary?:
 }
 
 function DeniedHint({ permission }: { permission: string }) {
-  return <span className="text-2xs text-faint">当前角色无 {permission} 权限，联系管理用户开通</span>;
+  return (
+    <span className="text-2xs text-faint">当前角色无 {permission} 权限，联系管理用户开通</span>
+  );
 }
 
 /** 连接信息卡：地址来自 GET /admin/connection 与运营设置 gateway_base_url；端点清单只列数据面实测存在的常用面。 */
@@ -196,7 +208,9 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   });
   // 运营设置显式配置的公网地址；无权限或未配置都显示「—」
   const configuredUrl = canSettings
-    ? normalizeSettings(settings.data).find((row) => row.key === "gateway_base_url")?.value?.trim() || "-"
+    ? normalizeSettings(settings.data)
+        .find((row) => row.key === "gateway_base_url")
+        ?.value?.trim() || "-"
     : "-";
   const address = effectiveBaseUrl(connection.data);
   // 端口 0/缺失 = 数据面未启用（外部数据面）：不能再拼 /v1 或复制出 host:0。
@@ -240,7 +254,9 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
           </div>
           <div>
             <div className="text-2xs text-faint">管理台地址（当前 origin）</div>
-            <div className="tnum break-all font-mono text-2sm text-body">{window.location.origin}</div>
+            <div className="tnum break-all font-mono text-2sm text-body">
+              {window.location.origin}
+            </div>
           </div>
           <div>
             <div className="text-2xs text-faint">公网地址 gateway_base_url（运营设置）</div>
@@ -260,8 +276,8 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
             ))}
           </ul>
           <p className="text-2xs text-faint">
-            请求需带 <span className="font-mono">Authorization: Bearer sk-ss-…</span>，
-            model 填公开模型名，数据面按优先级选路
+            请求需带 <span className="font-mono">Authorization: Bearer sk-ss-…</span>， model
+            填公开模型名，数据面按优先级选路
           </p>
         </div>
       </CardContent>
@@ -301,7 +317,7 @@ export function OverviewPage() {
     "    stream=True,",
     ")",
     "for chunk in stream:",
-    "    print(chunk.choices[0].delta.content or \"\", end=\"\")",
+    '    print(chunk.choices[0].delta.content or "", end="")',
   ].join("\n");
 
   return (
@@ -357,21 +373,29 @@ export function OverviewPage() {
             title="调用网关"
             description="OpenAI 兼容协议，base 地址取数据面地址，model 填公开模型名"
             criteria="示例请求返回 2xx"
-            actions={canPlayground ? <StepLink to="/playground" label="在模型试验里试一把" /> : undefined}
+            actions={
+              canPlayground ? <StepLink to="/playground" label="在模型试验里试一把" /> : undefined
+            }
           >
             {connection.isPending ? (
               <Skeleton className="h-24 w-full" />
             ) : dataPlaneEnabled ? (
               <Tabs
                 items={[
-                  { key: "curl", label: "curl", content: <CodeBlock code={curlSample} label="curl 示例" /> },
-                  { key: "python", label: "Python", content: <CodeBlock code={pythonSample} label="Python 示例" /> },
+                  {
+                    key: "curl",
+                    label: "curl",
+                    content: <CodeBlock code={curlSample} label="curl 示例" />,
+                  },
+                  {
+                    key: "python",
+                    label: "Python",
+                    content: <CodeBlock code={pythonSample} label="Python 示例" />,
+                  },
                 ]}
               />
             ) : (
-              <p className="text-2xs text-faint">
-                {dataPlanePortCopy("example-disabled")}
-              </p>
+              <p className="text-2xs text-faint">{dataPlanePortCopy("example-disabled")}</p>
             )}
           </StepCard>
         </div>

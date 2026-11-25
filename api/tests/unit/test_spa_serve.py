@@ -14,7 +14,7 @@ def _build_dist(tmp_path: Path) -> Path:
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
     (dist / "assets" / "index-abc123.js").write_text("console.log('ok');", encoding="utf-8")
-    (dist / "index.html").write_text("<!doctype html><div id=\"root\"></div>", encoding="utf-8")
+    (dist / "index.html").write_text('<!doctype html><div id="root"></div>', encoding="utf-8")
     return dist
 
 
@@ -26,7 +26,7 @@ def test_mount_serves_shell_assets_and_deep_links(tmp_path: Path) -> None:
 
     root = client.get("/")
     assert root.status_code == 200
-    assert "id=\"root\"" in root.text
+    assert 'id="root"' in root.text
 
     deep_link = client.get("/models")
     assert deep_link.status_code == 200

@@ -72,7 +72,8 @@ export function UsersPage() {
 
   const keyCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const key of apiKeys.data ?? []) counts.set(key.user_id, (counts.get(key.user_id) ?? 0) + 1);
+    for (const key of apiKeys.data ?? [])
+      counts.set(key.user_id, (counts.get(key.user_id) ?? 0) + 1);
     return counts;
   }, [apiKeys.data]);
   const keyCountsState: "pending" | "error" | "ok" = apiKeys.isPending
@@ -108,9 +109,7 @@ export function UsersPage() {
           keyCounts={keyCounts}
           keyCountsState={keyCountsState}
           roleFilter={roleFilter}
-          onRoleFilterChange={(role) =>
-            setParams(role === null ? {} : { role }, { replace: true })
-          }
+          onRoleFilterChange={(role) => setParams(role === null ? {} : { role }, { replace: true })}
           canCreate={canCreate}
           canUpdate={canUpdate}
           canDelete={canDelete}

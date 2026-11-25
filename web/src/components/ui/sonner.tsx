@@ -31,7 +31,8 @@ export function Toaster(props: ToasterProps) {
           description: "group-[.toast]:text-muted-foreground",
           actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
           cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
-          closeButton: "group-[.toast]:bg-surface-2 group-[.toast]:text-body group-[.toast]:border-border",
+          closeButton:
+            "group-[.toast]:bg-surface-2 group-[.toast]:text-body group-[.toast]:border-border",
         },
       }}
       {...props}

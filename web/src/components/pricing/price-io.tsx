@@ -5,7 +5,13 @@ import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { invalidatePricing } from "@/components/pricing/queries";
 import type { PriceExportFile } from "@/lib/control-plane/operations/prices";
@@ -25,7 +31,13 @@ import { formatDateTime, useTimezone } from "@/lib/time";
  * details.errors 逐行 {index, id, name, message}。
  */
 
-export function PriceIoActions({ canExport, canImport }: { canExport: boolean; canImport: boolean }) {
+export function PriceIoActions({
+  canExport,
+  canImport,
+}: {
+  canExport: boolean;
+  canImport: boolean;
+}) {
   const queryClient = useQueryClient();
   const [importOpen, setImportOpen] = useState(false);
 
@@ -62,12 +74,20 @@ export function PriceIoActions({ canExport, canImport }: { canExport: boolean; c
       <Button variant="outline" disabled={!canImport} onClick={() => setImportOpen(true)}>
         <Upload className="h-4 w-4" /> 导入 JSON
       </Button>
-      {importOpen ? <ImportDialog onClose={() => setImportOpen(false)} queryClient={queryClient} /> : null}
+      {importOpen ? (
+        <ImportDialog onClose={() => setImportOpen(false)} queryClient={queryClient} />
+      ) : null}
     </div>
   );
 }
 
-function ImportDialog({ onClose, queryClient }: { onClose: () => void; queryClient: ReturnType<typeof useQueryClient> }) {
+function ImportDialog({
+  onClose,
+  queryClient,
+}: {
+  onClose: () => void;
+  queryClient: ReturnType<typeof useQueryClient>;
+}) {
   const { mode } = useTimezone();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState("");
@@ -108,7 +128,10 @@ function ImportDialog({ onClose, queryClient }: { onClose: () => void; queryClie
     mutationFn: (body: PriceExportFile) => controlPlane.prices.importPrices(body),
     onSuccess: async (result) => {
       toast.success("价目导入成功", {
-        description: "已更新 " + result.changed + " 项" +
+        description:
+          "已更新 " +
+          result.changed +
+          " 项" +
           (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
       });
       await invalidatePricing(queryClient);
@@ -125,111 +148,135 @@ function ImportDialog({ onClose, queryClient }: { onClose: () => void; queryClie
 
   return (
     <>
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-2xl" onSubmit={() => { if (parsed) setImportConfirm(true); }} submitDisabled={!parsed || importMutation.isPending}>
-        <DialogHeader>
-          <DialogTitle>导入价目 JSON</DialogTitle>
-        </DialogHeader>
-        <p className="text-2xs text-faint">
-          与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。v1 不含缓存价，缓存价在上方编辑。
-        </p>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          aria-label="选择价目 JSON 文件"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) chooseFile(file);
-            event.target.value = "";
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-2xl"
+          onSubmit={() => {
+            if (parsed) setImportConfirm(true);
           }}
-        />
+          submitDisabled={!parsed || importMutation.isPending}
+        >
+          <DialogHeader>
+            <DialogTitle>导入价目 JSON</DialogTitle>
+          </DialogHeader>
+          <p className="text-2xs text-faint">
+            与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。v1
+            不含缓存价，缓存价在上方编辑。
+          </p>
 
-        {!rawText ? (
-          <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
-            <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
-              选择文件
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
-              <span className="text-body">{fileName}</span>
-              {parsed ? (
-                <>
-                  <span>条数：<span className="tnum text-body">{parsed.upstream_models.length}</span></span>
-                  {typeof parsed.schema_version === "number" ? <span>schema v{parsed.schema_version}</span> : null}
-                  {parsed.exported_at_ms ? <span>导出于 {formatDateTime(parsed.exported_at_ms, mode)}</span> : null}
-                </>
-              ) : null}
-              <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
-                重新选择
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            aria-label="选择价目 JSON 文件"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) chooseFile(file);
+              event.target.value = "";
+            }}
+          />
+
+          {!rawText ? (
+            <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
+              <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
+                选择文件
               </Button>
             </div>
-            <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-2xs leading-5 text-body">
-              {rawText.length > 4000 ? rawText.slice(0, 4000) + "\n…" : rawText}
-            </pre>
-            {parseError ? <p className="text-2xs text-danger-text">{parseError}</p> : null}
-          </div>
-        )}
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
+                <span className="text-body">{fileName}</span>
+                {parsed ? (
+                  <>
+                    <span>
+                      条数：<span className="tnum text-body">{parsed.upstream_models.length}</span>
+                    </span>
+                    {typeof parsed.schema_version === "number" ? (
+                      <span>schema v{parsed.schema_version}</span>
+                    ) : null}
+                    {parsed.exported_at_ms ? (
+                      <span>导出于 {formatDateTime(parsed.exported_at_ms, mode)}</span>
+                    ) : null}
+                  </>
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  重新选择
+                </Button>
+              </div>
+              <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-2xs leading-5 text-body">
+                {rawText.length > 4000 ? rawText.slice(0, 4000) + "\n…" : rawText}
+              </pre>
+              {parseError ? <p className="text-2xs text-danger-text">{parseError}</p> : null}
+            </div>
+          )}
 
-        {rowErrors && rowErrors.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-2xs text-danger-text">
-              {serverMessage ? serverMessage : "价目导入校验失败"}
-              （{rowErrors.length} 行有误，全部未生效）
-            </p>
-            <TableWrap className="max-h-48 overflow-y-auto rounded-lg border border-border">
-              <Table>
-                <THead>
-                  <tr>
-                    <TH className="w-12">行</TH>
-                    <TH>模型 id</TH>
-                    <TH>模型名</TH>
-                    <TH>原因</TH>
-                  </tr>
-                </THead>
-                <tbody>
-                  {rowErrors.map((row) => (
-                    <TR key={row.index}>
-                      <TD className="py-1.5 tnum">{row.index + 1}</TD>
-                      <TD className="py-1.5 font-mono text-2xs">{row.id ?? "-"}</TD>
-                      <TD className="py-1.5">{row.name ?? "-"}</TD>
-                      <TD className="py-1.5 text-danger-text">{row.message}</TD>
-                    </TR>
-                  ))}
-                </tbody>
-              </Table>
-            </TableWrap>
-          </div>
-        ) : null}
+          {rowErrors && rowErrors.length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-2xs text-danger-text">
+                {serverMessage ? serverMessage : "价目导入校验失败"}（{rowErrors.length}{" "}
+                行有误，全部未生效）
+              </p>
+              <TableWrap className="max-h-48 overflow-y-auto rounded-lg border border-border">
+                <Table>
+                  <THead>
+                    <tr>
+                      <TH className="w-12">行</TH>
+                      <TH>模型 id</TH>
+                      <TH>模型名</TH>
+                      <TH>原因</TH>
+                    </tr>
+                  </THead>
+                  <tbody>
+                    {rowErrors.map((row) => (
+                      <TR key={row.index}>
+                        <TD className="py-1.5 tnum">{row.index + 1}</TD>
+                        <TD className="py-1.5 font-mono text-2xs">{row.id ?? "-"}</TD>
+                        <TD className="py-1.5">{row.name ?? "-"}</TD>
+                        <TD className="py-1.5 text-danger-text">{row.message}</TD>
+                      </TR>
+                    ))}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            </div>
+          ) : null}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>取消</Button>
-          <Button
-            onClick={() => { if (parsed) setImportConfirm(true); }}
-            disabled={!parsed || importMutation.isPending}
-          >
-            {importMutation.isPending ? "导入中…" : "开始导入"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {importConfirm && parsed ? (
-      <ConfirmDialog
-        open
-        onOpenChange={(open) => { if (!open) setImportConfirm(false); }}
-        title={"确认导入价目？"}
-        description={priceImportConfirmDescription(parsed)}
-        confirmLabel="确认导入"
-        onConfirm={() => {
-          setImportConfirm(false);
-          importMutation.mutate(parsed);
-        }}
-      />
-    ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              取消
+            </Button>
+            <Button
+              onClick={() => {
+                if (parsed) setImportConfirm(true);
+              }}
+              disabled={!parsed || importMutation.isPending}
+            >
+              {importMutation.isPending ? "导入中…" : "开始导入"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {importConfirm && parsed ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setImportConfirm(false);
+          }}
+          title={"确认导入价目？"}
+          description={priceImportConfirmDescription(parsed)}
+          confirmLabel="确认导入"
+          onConfirm={() => {
+            setImportConfirm(false);
+            importMutation.mutate(parsed);
+          }}
+        />
+      ) : null}
     </>
   );
 }

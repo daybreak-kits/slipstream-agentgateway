@@ -4,9 +4,18 @@ import type { ModelParameters, ModelTypeSource, RoutingMode } from "@/types";
 
 /** 路由策略词表：标签 + 说明（列表策略列、编辑弹窗与整页编辑器共用）。 */
 export const ROUTING_LABELS: Record<RoutingMode, { label: string; desc: string }> = {
-  failover: { label: "failover · 故障转移", desc: "按优先级层级顺序选择；优先级数值小优先，同层由数据面按健康与延迟选择" },
-  weighted: { label: "weighted · 加权分流", desc: "按权重整数相对比例分配（1 与 3 = 1:3）；该模式没有跨层兜底" },
-  conditional: { label: "conditional · 条件路由", desc: "按条件表达式匹配成员，只有末位成员可以留空；该模式没有跨层兜底" },
+  failover: {
+    label: "failover · 故障转移",
+    desc: "按优先级层级顺序选择；优先级数值小优先，同层由数据面按健康与延迟选择",
+  },
+  weighted: {
+    label: "weighted · 加权分流",
+    desc: "按权重整数相对比例分配（1 与 3 = 1:3）；该模式没有跨层兜底",
+  },
+  conditional: {
+    label: "conditional · 条件路由",
+    desc: "按条件表达式匹配成员，只有末位成员可以留空；该模式没有跨层兜底",
+  },
 };
 
 /** 旧系统 catalog 的七种模型类型（l02_domain/models.ModelType）。 */
@@ -72,9 +81,9 @@ export const PARAM_MISSING = "未配置";
 
 /** 参数列两行文本的取值（W9）：输入/输出上限分开，各自一行；千分位走 fmtInt 统一口径。
  * 大数（1,000,000 级）不再挤在一行里被列宽截断，也不需要 K/M 缩写（DESIGN-AUDIT §5）。 */
-export function parameterLimitPairs(
-  row: { parameters?: ModelParameters },
-): Array<{ label: string; value: string }> {
+export function parameterLimitPairs(row: {
+  parameters?: ModelParameters;
+}): Array<{ label: string; value: string }> {
   const p = parametersOf(row);
   return [
     { label: "输入", value: p.max_input_tokens > 0 ? fmtInt(p.max_input_tokens) : PARAM_MISSING },
@@ -84,7 +93,9 @@ export function parameterLimitPairs(
 
 /** 参数列文本（单行拼接，悬浮标题等场景用）：「输入 200,000 / 输出 128,000」。 */
 export function parameterLimitsText(row: { parameters?: ModelParameters }): string {
-  return parameterLimitPairs(row).map((item) => item.label + " " + item.value).join(" / ");
+  return parameterLimitPairs(row)
+    .map((item) => item.label + " " + item.value)
+    .join(" / ");
 }
 
 /** 档位原值 → 展示文案（与编辑抽屉同一张档位表；未知值原样透出）。 */
@@ -96,7 +107,9 @@ function levelLabel(level: string): string {
  * 完整参数明细（悬浮详情用）：字段名与编辑抽屉「能力与参数」块一致，
  * 缺失值一律写「未配置」——省略会让「没配」和「配成 0」看起来一样。
  */
-export function parameterDetailRows(row: { parameters?: ModelParameters }): Array<{ label: string; value: string }> {
+export function parameterDetailRows(row: {
+  parameters?: ModelParameters;
+}): Array<{ label: string; value: string }> {
   const p = parametersOf(row);
   const capabilities: string[] = [];
   if (p.tool_call) capabilities.push("工具调用");
@@ -105,17 +118,33 @@ export function parameterDetailRows(row: { parameters?: ModelParameters }): Arra
   if (p.structured_output) capabilities.push("结构化输出");
   const levels = p.reasoning_levels ?? [];
   return [
-    { label: "最大输入词元", value: p.max_input_tokens > 0 ? fmtInt(p.max_input_tokens) : PARAM_MISSING },
-    { label: "最大输出词元", value: p.max_output_tokens > 0 ? fmtInt(p.max_output_tokens) : PARAM_MISSING },
-    { label: "输入类型", value: p.input_types.length > 0 ? p.input_types.join(" / ") : PARAM_MISSING },
-    { label: "输出类型", value: p.output_types.length > 0 ? p.output_types.join(" / ") : PARAM_MISSING },
+    {
+      label: "最大输入词元",
+      value: p.max_input_tokens > 0 ? fmtInt(p.max_input_tokens) : PARAM_MISSING,
+    },
+    {
+      label: "最大输出词元",
+      value: p.max_output_tokens > 0 ? fmtInt(p.max_output_tokens) : PARAM_MISSING,
+    },
+    {
+      label: "输入类型",
+      value: p.input_types.length > 0 ? p.input_types.join(" / ") : PARAM_MISSING,
+    },
+    {
+      label: "输出类型",
+      value: p.output_types.length > 0 ? p.output_types.join(" / ") : PARAM_MISSING,
+    },
     { label: "能力", value: capabilities.length > 0 ? capabilities.join(" / ") : "无" },
     { label: "推理档位", value: p.reasoning_level ? levelLabel(p.reasoning_level) : PARAM_MISSING },
     {
       label: "思考档位",
-      value: levels.length > 0
-        ? levels.map(levelLabel).join(" / ") + (p.default_reasoning_level ? "（默认 " + levelLabel(p.default_reasoning_level) + "）" : "")
-        : PARAM_MISSING,
+      value:
+        levels.length > 0
+          ? levels.map(levelLabel).join(" / ") +
+            (p.default_reasoning_level
+              ? "（默认 " + levelLabel(p.default_reasoning_level) + "）"
+              : "")
+          : PARAM_MISSING,
     },
   ];
 }

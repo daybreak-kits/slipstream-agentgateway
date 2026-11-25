@@ -52,11 +52,14 @@ function dayLabel(at: Date): string {
 }
 
 /** 与后端一致：today/24h 走小时桶，其余按天；自定义窗 ≤48h 小时桶否则天桶（后端 F auto 规则）。 */
-function bucketsFor(window: TimeWindow): Array<{ startMs: number; label: string; bucket: "hour" | "day" }> {
+function bucketsFor(
+  window: TimeWindow,
+): Array<{ startMs: number; label: string; bucket: "hour" | "day" }> {
   const now = Date.now();
   if (window.kind === "range") {
     const count = RANGE_BUCKETS[window.value];
-    const bucket: "hour" | "day" = window.value === "today" || window.value === "24h" ? "hour" : "day";
+    const bucket: "hour" | "day" =
+      window.value === "today" || window.value === "24h" ? "hour" : "day";
     const step = bucket === "day" ? DAY : HOUR;
     const labels: Array<{ startMs: number; label: string; bucket: "hour" | "day" }> = [];
     for (let index = count - 1; index >= 0; index -= 1) {
@@ -154,7 +157,9 @@ export function mockTimeseries(
   const buckets = bucketsFor(window);
   const bucket = buckets[0]?.bucket ?? "day";
   const definitions = MEMBERS[dimension];
-  const rand = seeded(dimension.length * 7919 + String(window.kind).length * 104_729 + metric.length * 6151);
+  const rand = seeded(
+    dimension.length * 7919 + String(window.kind).length * 104_729 + metric.length * 6151,
+  );
 
   const perMember = definitions.map((member, index) => {
     const weight = 1 - index * 0.13;
@@ -165,12 +170,28 @@ export function mockTimeseries(
     return { member, weight, requests, tokens, cost, charge };
   });
 
-  const requestTotal = perMember.reduce((sum, entry) => sum + entry.requests.reduce((a, b) => a + b, 0), 0);
-  const tokenTotal = perMember.reduce((sum, entry) => sum + entry.tokens.reduce((a, b) => a + b, 0), 0);
-  const costTotal = perMember.reduce((sum, entry) => sum + entry.cost.reduce((a, b) => a + b, 0), 0);
-  const chargeTotal = perMember.reduce((sum, entry) => sum + entry.charge.reduce((a, b) => a + b, 0), 0);
+  const requestTotal = perMember.reduce(
+    (sum, entry) => sum + entry.requests.reduce((a, b) => a + b, 0),
+    0,
+  );
+  const tokenTotal = perMember.reduce(
+    (sum, entry) => sum + entry.tokens.reduce((a, b) => a + b, 0),
+    0,
+  );
+  const costTotal = perMember.reduce(
+    (sum, entry) => sum + entry.cost.reduce((a, b) => a + b, 0),
+    0,
+  );
+  const chargeTotal = perMember.reduce(
+    (sum, entry) => sum + entry.charge.reduce((a, b) => a + b, 0),
+    0,
+  );
   const cacheSplit = tokenSplit(tokenTotal);
-  const windowMinutes = Math.max(1, Math.round((buckets[buckets.length - 1]!.startMs - buckets[0]!.startMs) / 60_000) + (bucket === "hour" ? 60 : 1440));
+  const windowMinutes = Math.max(
+    1,
+    Math.round((buckets[buckets.length - 1]!.startMs - buckets[0]!.startMs) / 60_000) +
+      (bucket === "hour" ? 60 : 1440),
+  );
 
   const members: TimeseriesMemberOut[] = perMember.map((entry) => {
     const mTokens = entry.tokens.reduce((a, b) => a + b, 0);
@@ -213,7 +234,7 @@ export function mockTimeseries(
     const values: Record<string, number> = {};
     let total = 0;
     for (const entry of perMember) {
-      const value = metric === "tokens" ? entry.tokens[index] ?? 0 : entry.requests[index] ?? 0;
+      const value = metric === "tokens" ? (entry.tokens[index] ?? 0) : (entry.requests[index] ?? 0);
       values[entry.member.id] = value;
       total += value;
     }
@@ -246,9 +267,7 @@ export function mockTimeseries(
   const canonicalMetric =
     metric === "money" ? "cost_micro" : metric === "tokens" ? "tokens" : "requests";
   const wireMetrics =
-    metric === "money"
-      ? (["cost_micro", "charge_micro"] as const)
-      : ([canonicalMetric] as const);
+    metric === "money" ? (["cost_micro", "charge_micro"] as const) : ([canonicalMetric] as const);
   return {
     range: window.kind === "custom" ? "custom" : window.value,
     bucket,
@@ -270,7 +289,8 @@ export function mockTimeseries(
 }
 
 export function mockLatency(window: TimeWindow): LatencyReportOut {
-  const seed = window.kind === "custom" ? Math.round(window.fromMs / DAY) : window.value.length * 4517;
+  const seed =
+    window.kind === "custom" ? Math.round(window.fromMs / DAY) : window.value.length * 4517;
   const rand = seeded(seed);
   const jitter = 0.8 + rand() * 0.5;
   const to_ms = window.kind === "custom" ? window.toMs : Date.now();
@@ -340,7 +360,12 @@ export function mockHeatmap(range: HeatmapRange, metric: HeatmapMetric): Heatmap
     });
     return {
       key: config.mode === "weekday_hour" ? String(index + 1) : key,
-      label: config.mode === "weekday_hour" ? (weekday[index] ?? key) : config.days <= 30 ? key.slice(5) : key,
+      label:
+        config.mode === "weekday_hour"
+          ? (weekday[index] ?? key)
+          : config.days <= 30
+            ? key.slice(5)
+            : key,
       values,
     };
   });
@@ -353,10 +378,16 @@ export function mockHeatmap(range: HeatmapRange, metric: HeatmapMetric): Heatmap
     to_ms: now.getTime(),
     timezone: "Asia/Shanghai",
     currency: CURRENCY,
-    columns: Array.from({ length: 24 }, (_unused, hour) => ({ key: String(hour), label: pad(hour) })),
+    columns: Array.from({ length: 24 }, (_unused, hour) => ({
+      key: String(hour),
+      label: pad(hour),
+    })),
     rows,
     max,
-    total: rows.reduce((sum, row) => sum + row.values.reduce((inner, value) => inner + value, 0), 0),
+    total: rows.reduce(
+      (sum, row) => sum + row.values.reduce((inner, value) => inner + value, 0),
+      0,
+    ),
     fx_missing: [],
     estimate_note: ESTIMATE,
   };
@@ -379,13 +410,14 @@ const FLOW_PATHS: Array<[string, string, string, string, string]> = [
   ["user:carol", "key:sk-c3", "model:claude", "umodel:gpt-5.2", "channel:智谱"],
 ];
 
-const FLOW_STAGE_TABLE: Array<{ id: FlowReportOut["node_meta"][string]["stage"]; label: string }> = [
-  { id: "user", label: "用户" },
-  { id: "key", label: "连接密钥" },
-  { id: "model", label: "公开模型" },
-  { id: "upstream", label: "上游模型" },
-  { id: "channel", label: "上游" },
-];
+const FLOW_STAGE_TABLE: Array<{ id: FlowReportOut["node_meta"][string]["stage"]; label: string }> =
+  [
+    { id: "user", label: "用户" },
+    { id: "key", label: "连接密钥" },
+    { id: "model", label: "公开模型" },
+    { id: "upstream", label: "上游模型" },
+    { id: "channel", label: "上游" },
+  ];
 
 /** mock 收窄参数：与后端 focus/q/top_n 同名同义（见 use-reports FlowParams）。 */
 export interface MockFlowNarrowing {
@@ -432,7 +464,8 @@ export function mockFlow(
     if (id.startsWith("key:")) return "key";
     if (id.startsWith("model:")) return "model";
     if (id.startsWith("umodel:")) return "upstream";
-    if (id.startsWith("other:")) return id.slice("other:".length) as FlowReportOut["node_meta"][string]["stage"];
+    if (id.startsWith("other:"))
+      return id.slice("other:".length) as FlowReportOut["node_meta"][string]["stage"];
     return "channel";
   };
   const register = (id: string) => {
@@ -446,9 +479,7 @@ export function mockFlow(
     const charge = requests * 5_200;
     const cost = requests * 3_360;
     const allNodes = [user, key, model, umodel, channel];
-    const visibleNodes = allNodes.filter((id) =>
-      stages.some((item) => item.id === stageOf(id)),
-    );
+    const visibleNodes = allNodes.filter((id) => stages.some((item) => item.id === stageOf(id)));
     for (const id of visibleNodes) register(id);
     for (let position = 0; position < visibleNodes.length - 1; position += 1) {
       const source = visibleNodes[position] ?? "";
@@ -513,7 +544,9 @@ export function mockFlow(
       const ranked = [...bucket].sort((left, right) => {
         const valueDiff = (node_values.get(right) ?? 0) - (node_values.get(left) ?? 0);
         if (valueDiff !== 0) return valueDiff;
-        const labelDiff = (node_meta[left]?.label ?? "").localeCompare(node_meta[right]?.label ?? "");
+        const labelDiff = (node_meta[left]?.label ?? "").localeCompare(
+          node_meta[right]?.label ?? "",
+        );
         return labelDiff !== 0 ? labelDiff : left.localeCompare(right);
       });
       const otherId = "other:" + stage.id;
@@ -649,8 +682,32 @@ export function mockOverview(): ReportsOverviewOut {
 export function mockRevisions(): RevisionLike[] {
   const now = Date.now();
   return [
-    { id: "rev_104", artifact_hash: "9f2c41d7ab0e", adapter_id: "agentgateway", operator: "alice", reason: "新增公开模型 fast", status: "active", created_at_ms: now - 42 * 60_000 },
-    { id: "rev_103", artifact_hash: "5b81ce90d224", adapter_id: "agentgateway", operator: "bob", reason: "上游 zai-01 换密钥", status: "superseded", created_at_ms: now - 5 * 3_600_000 },
-    { id: "rev_102", artifact_hash: "31d0a77bc9f5", adapter_id: "agentgateway", operator: "alice", reason: "调整 priority 1→2", status: "superseded", created_at_ms: now - 27 * 3_600_000 },
+    {
+      id: "rev_104",
+      artifact_hash: "9f2c41d7ab0e",
+      adapter_id: "agentgateway",
+      operator: "alice",
+      reason: "新增公开模型 fast",
+      status: "active",
+      created_at_ms: now - 42 * 60_000,
+    },
+    {
+      id: "rev_103",
+      artifact_hash: "5b81ce90d224",
+      adapter_id: "agentgateway",
+      operator: "bob",
+      reason: "上游 zai-01 换密钥",
+      status: "superseded",
+      created_at_ms: now - 5 * 3_600_000,
+    },
+    {
+      id: "rev_102",
+      artifact_hash: "31d0a77bc9f5",
+      adapter_id: "agentgateway",
+      operator: "alice",
+      reason: "调整 priority 1→2",
+      status: "superseded",
+      created_at_ms: now - 27 * 3_600_000,
+    },
   ];
 }

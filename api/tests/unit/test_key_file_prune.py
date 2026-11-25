@@ -45,9 +45,7 @@ def test_prune_removes_stale_managed_key_files_only(adapter):
     # Outside the managed directory: never touched.
     outside = _write(keys.parent / "outside.key")
 
-    result = ag.materialize_credentials(
-        [CredentialFile(ref="ups_a#1", plaintext="current-secret")]
-    )
+    result = ag.materialize_credentials([CredentialFile(ref="ups_a#1", plaintext="current-secret")])
 
     assert result.dry_run is False
     assert result.written == (str(current),)
@@ -85,9 +83,7 @@ def test_prune_is_a_noop_when_the_directory_matches_the_whitelist(adapter):
     current = _write(keys / "ups_a#1.key")
     _write(keys / "notes.txt", "not a key")
 
-    result = ag.materialize_credentials(
-        [CredentialFile(ref="ups_a#1", plaintext="secret")]
-    )
+    result = ag.materialize_credentials([CredentialFile(ref="ups_a#1", plaintext="secret")])
 
     assert result.stale == ()
     assert result.deleted == ()

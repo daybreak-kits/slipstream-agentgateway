@@ -1,11 +1,31 @@
 import {
-  CircleUser, FileClock, FileText,
-  FlaskConical, KeyRound, Layers, LayoutDashboard, LayoutGrid, Link2, ScrollText,
-  Server, Settings, ShieldCheck, SlidersHorizontal, Tags, UserCog, Users,
+  CircleUser,
+  FileClock,
+  FileText,
+  FlaskConical,
+  KeyRound,
+  Layers,
+  LayoutDashboard,
+  LayoutGrid,
+  Link2,
+  ScrollText,
+  Server,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tags,
+  UserCog,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
-import { NAV_SECTION_ORDER, ROUTES, type NavIconName, type NavPlacement, type RouteDef } from "@/routes";
+import {
+  NAV_SECTION_ORDER,
+  ROUTES,
+  type NavIconName,
+  type NavPlacement,
+  type RouteDef,
+} from "@/routes";
 
 export interface NavItem {
   path: string;
@@ -77,20 +97,27 @@ function toNavItem(route: RouteDef, nav: NavPlacement): NavItem {
   return item;
 }
 
-export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = NAV_SECTION_ORDER.map((title) => ({
-  title,
-  items: NAV_ENTRIES.filter((entry) => entry.nav.section === title)
-    .sort((a, b) => a.nav.order - b.nav.order)
-    .map((entry) => toNavItem(entry.route, entry.nav)),
-})).filter((section) => section.items.length > 0);
+export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = NAV_SECTION_ORDER.map(
+  (title) => ({
+    title,
+    items: NAV_ENTRIES.filter((entry) => entry.nav.section === title)
+      .sort((a, b) => a.nav.order - b.nav.order)
+      .map((entry) => toNavItem(entry.route, entry.nav)),
+  }),
+).filter((section) => section.items.length > 0);
 
 /** 拍平二级导航，供页头标题与面包屑按最长前缀匹配。 */
-export const NAV_LEAVES: Array<{ item: NavItem; section: string; parent?: string }> = NAV_SECTIONS.flatMap(
-  (section) => section.items.flatMap((item) => [
-    { item, section: section.title },
-    ...(item.children ?? []).map((child) => ({ item: child, section: section.title, parent: item.label })),
-  ]),
-);
+export const NAV_LEAVES: Array<{ item: NavItem; section: string; parent?: string }> =
+  NAV_SECTIONS.flatMap((section) =>
+    section.items.flatMap((item) => [
+      { item, section: section.title },
+      ...(item.children ?? []).map((child) => ({
+        item: child,
+        section: section.title,
+        parent: item.label,
+      })),
+    ]),
+  );
 
 export const PAGE_TITLES: Record<string, string> = Object.fromEntries(
   NAV_LEAVES.map(({ item }) => [item.path, item.label]),

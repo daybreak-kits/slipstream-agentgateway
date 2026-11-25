@@ -156,9 +156,7 @@ def test_conditional_public_model_renders_one_entry_per_target(engine_and_sessio
     ]
 
 
-def test_conditional_multikey_render_logs_key_parity_warning(
-    engine_and_sessionmaker, caplog
-):
+def test_conditional_multikey_render_logs_key_parity_warning(engine_and_sessionmaker, caplog):
     """E20：conditional × 多密钥渲染时打 warning 日志（可用但密钥平权失效）。"""
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
@@ -203,7 +201,9 @@ def test_render_refuses_duplicate_llm_model_names():
         revision="rev_dup",
         upstreams=(
             UpstreamSpec(
-                id="ups_a", base_url="https://a.example/v1", api_style="openai_chat",
+                id="ups_a",
+                base_url="https://a.example/v1",
+                api_style="openai_chat",
                 key_file="keys/ups_a.key",
             ),
         ),
@@ -211,9 +211,7 @@ def test_render_refuses_duplicate_llm_model_names():
             UpstreamModelSpec("umdl_a", "ups_a", "glm-5.3", "chat"),
             UpstreamModelSpec("umdl_a", "ups_a", "glm-5.3", "chat"),
         ),
-        public_models=(
-            PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_a", 1),)),
-        ),
+        public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_a", 1),)),),
         api_keys=(ClientKeySpec(id="key_a", key_hash="sha256:abc"),),
     )
     try:
@@ -241,6 +239,7 @@ def test_keyless_enabled_upstream_blocks_the_rollout(engine_and_sessionmaker):
         else:  # pragma: no cover
             raise AssertionError("keyless upstream must block the rollout")
     engine.dispose()
+
 
 def test_hash_names_and_key_file_references_survive_yaml_rendering(engine_and_sessionmaker):
     """Ticket 16 跨平台回归：'#' 是 YAML 注释起始符、也是 Windows 合法文件名字符。
@@ -273,4 +272,3 @@ def test_hash_names_and_key_file_references_survive_yaml_rendering(engine_and_se
         assert value.startswith('"') and value.endswith('"'), line
     assert 'keys/ups_test#1.key"' in content
     assert 'keys/ups_test#2.key"' in content
-

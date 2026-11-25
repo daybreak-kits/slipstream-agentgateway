@@ -82,19 +82,19 @@ def test_rotate_refreshes_last_used_at(client, engine_and_sessionmaker):
     seeded = seed_channel(engine_and_sessionmaker[0], factory)
     key_id = seeded["key_id"]
 
-    before = {
-        row["id"]: row["last_used_at_ms"]
-        for row in client.get("/admin/api-keys").json()
-    }[key_id]
+    before = {row["id"]: row["last_used_at_ms"] for row in client.get("/admin/api-keys").json()}[
+        key_id
+    ]
     rotated = client.post(f"/admin/api-keys/{key_id}/rotate")
     assert rotated.status_code == 200, rotated.text
-    after = {
-        row["id"]: row["last_used_at_ms"]
-        for row in client.get("/admin/api-keys").json()
-    }[key_id]
+    after = {row["id"]: row["last_used_at_ms"] for row in client.get("/admin/api-keys").json()}[
+        key_id
+    ]
     assert after >= before > 0
 
+
 # ---------------------------------------------------------------- P1-4 scope
+
 
 def _browser(factory, role: str, username: str):
     from tests.conftest import _app_client, make_admin, new_session_token
@@ -140,9 +140,7 @@ def test_agent_cannot_reveal_a_key_outside_its_subtree(engine_and_sessionmaker, 
     assert denied.json()["code"] == "FORBIDDEN"
     # A key on a user inside the agent's own subtree stays revealable: the gate
     # is scope, not a blanket ban on the agent role.
-    own_key = agent.post(
-        f"/admin/users/{agent_id}/api-keys", json={"user_id": agent_id}
-    )
+    own_key = agent.post(f"/admin/users/{agent_id}/api-keys", json={"user_id": agent_id})
     assert own_key.status_code == 201, own_key.text
     assert agent.post(f"/admin/api-keys/{own_key.json()['id']}/reveal").status_code == 200
     # Unknown key ids stay 404, not 403.
@@ -174,17 +172,14 @@ def test_agent_cannot_issue_a_key_for_another_branch(engine_and_sessionmaker, cl
     """Issue is scoped too: no minting a key for a user outside the subtree."""
     _, factory = engine_and_sessionmaker
     client.post("/admin/users", json={"name": "外部分支"})
-    other = next(
-        row for row in client.get("/admin/users").json() if row["name"] == "外部分支"
-    )
+    other = next(row for row in client.get("/admin/users").json() if row["name"] == "外部分支")
     agent, _agent_id = _subtree_key_operator(client, factory)
-    denied = agent.post(
-        f"/admin/users/{other['id']}/api-keys", json={"user_id": other["id"]}
-    )
+    denied = agent.post(f"/admin/users/{other['id']}/api-keys", json={"user_id": other["id"]})
     assert denied.status_code == 403
 
 
 # ---------------------------------------------------------------- W7 t07: 自助密钥（B 方案）
+
 
 def _role_browser(factory, role: str, username: str):
     """W7 内置角色浏览器：customer/reseller 直接登录，不再自建自定义角色。"""
@@ -211,9 +206,7 @@ def test_customer_sees_and_issues_only_own_keys(engine_and_sessionmaker, client)
     assert rows == [], rows
 
     # 2) 签自己的：200。
-    issued = customer.post(
-        f"/admin/users/{customer_id}/api-keys", json={"user_id": customer_id}
-    )
+    issued = customer.post(f"/admin/users/{customer_id}/api-keys", json={"user_id": customer_id})
     assert issued.status_code == 201, issued.text
 
     # 3) 签他人的：403。

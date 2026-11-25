@@ -66,7 +66,9 @@ export function DashboardPage() {
               size="sm"
               onClick={() => {
                 setView("flow");
-                document.getElementById("trend-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document
+                  .getElementById("trend-panel")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
             >
               查看分流
@@ -85,19 +87,19 @@ export function DashboardPage() {
       />
 
       <div id="trend-panel">
-      <TrendPanel
-        window={timeWindow}
-        view={view}
-        onViewChange={setView}
-        dimension={dimension}
-        onDimensionChange={setDimension}
-        metric={metric}
-        onMetricChange={setMetric}
-        series={series.data}
-        seriesLoading={series.isPending}
-        seriesError={series.isError ? series.error : undefined}
-        onSeriesRetry={() => void series.refetch()}
-      />
+        <TrendPanel
+          window={timeWindow}
+          view={view}
+          onViewChange={setView}
+          dimension={dimension}
+          onDimensionChange={setDimension}
+          metric={metric}
+          onMetricChange={setMetric}
+          series={series.data}
+          seriesLoading={series.isPending}
+          seriesError={series.isError ? series.error : undefined}
+          onSeriesRetry={() => void series.refetch()}
+        />
       </div>
 
       <LatencyCards

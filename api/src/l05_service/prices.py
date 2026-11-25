@@ -187,9 +187,7 @@ def cost_micro_from_prices(
 
 def unpriced_lists(session: Session) -> dict[str, list[dict]]:
     """The two pending-price lists (billing.md §7): cost + charge, NULL amounts only."""
-    cost_rows = session.scalars(
-        select(CostEntryORM).where(CostEntryORM.status == "unpriced")
-    ).all()
+    cost_rows = session.scalars(select(CostEntryORM).where(CostEntryORM.status == "unpriced")).all()
     charge_rows = session.scalars(
         select(ChargeEntryORM).where(ChargeEntryORM.status == "unpriced")
     ).all()
@@ -260,9 +258,7 @@ def margin_report(session: Session, from_ms: int = 0, to_ms: int = 0) -> dict:
             if (currency or "").strip() and total is not None
         }
 
-    charges = _sums_by_currency(
-        ChargeEntryORM, ChargeEntryORM.status.in_(("ok", "free"))
-    )
+    charges = _sums_by_currency(ChargeEntryORM, ChargeEntryORM.status.in_(("ok", "free")))
     costs = _sums_by_currency(CostEntryORM, CostEntryORM.status == "ok")
     currencies = sorted(set(charges) | set(costs))
     fx: dict[str, int | None] = {}

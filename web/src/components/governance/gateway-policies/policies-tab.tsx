@@ -15,7 +15,13 @@ import { PageToolbar, SectionCard } from "@/components/governance/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
@@ -34,7 +40,13 @@ import {
  * （validate → 保存 → apply → 配置版本留档）。恢复默认是既有直接下发动作，不走草稿。
  */
 
-export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
+export function PoliciesTab({
+  data,
+  draft,
+  onDraftChange,
+  canWrite,
+  dirtyCount,
+}: {
   data: PoliciesResponse;
   draft: PolicyConfig | null;
   onDraftChange: (draft: PolicyConfig | null) => void;
@@ -47,7 +59,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
   const [rawError, setRawError] = useState<string | undefined>(undefined);
 
   const reset = useMutation({
-    mutationFn: () => saveAndApply(() => controlPlane.governance.resetPolicies().then(() => undefined), "恢复默认策略"),
+    mutationFn: () =>
+      saveAndApply(
+        () => controlPlane.governance.resetPolicies().then(() => undefined),
+        "恢复默认策略",
+      ),
     onSuccess: (revisionId) => {
       toast.success("已恢复默认策略并下发", { description: "配置修订 " + revisionId });
       void queryClient.invalidateQueries({ queryKey: ["policies"] });
@@ -109,7 +125,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               <Button variant="outline" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
-              <Button variant="outline" size="sm" onClick={() => reset.mutate()} disabled={reset.isPending}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reset.mutate()}
+                disabled={reset.isPending}
+              >
                 <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
               </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
@@ -117,7 +138,9 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               </Button>
             </>
           ) : editing ? (
-            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>取消</Button>
+            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>
+              取消
+            </Button>
           ) : null}
         </div>
       </PageToolbar>
@@ -129,7 +152,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
           title="原始 JSON 高级编辑"
           description="整份策略文档；「应用 JSON 更改」先写回草稿，再由页级动作条校验与保存。"
           actions={
-            <Button variant="primary" size="sm" onClick={applyRaw} disabled={rawError !== undefined}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={applyRaw}
+              disabled={rawError !== undefined}
+            >
               应用 JSON 更改
             </Button>
           }
@@ -149,7 +177,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   <Switch
                     aria-label="启用数据面 CORS"
                     checked={draft.cors.enabled}
-                    onCheckedChange={(checked) => update((next) => { next.cors.enabled = checked; })}
+                    onCheckedChange={(checked) =>
+                      update((next) => {
+                        next.cors.enabled = checked;
+                      })
+                    }
                     disabled={!caps.cors.supported}
                   />
                 </Field>
@@ -158,7 +190,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   <Switch
                     aria-label="允许携带凭证"
                     checked={draft.cors.allow_credentials}
-                    onCheckedChange={(checked) => update((next) => { next.cors.allow_credentials = checked; })}
+                    onCheckedChange={(checked) =>
+                      update((next) => {
+                        next.cors.allow_credentials = checked;
+                      })
+                    }
                     disabled={!caps.cors.supported || !draft.cors.enabled}
                   />
                 </div>
@@ -166,7 +202,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               <Field label="允许来源（每行一个）">
                 <Textarea
                   value={listToLines(draft.cors.allow_origins)}
-                  onChange={(event) => update((next) => { next.cors.allow_origins = linesToList(event.target.value); })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.cors.allow_origins = linesToList(event.target.value);
+                    })
+                  }
                   className="min-h-[72px] font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
@@ -174,7 +214,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               <Field label="暴露响应头（每行一个）">
                 <Textarea
                   value={listToLines(draft.cors.expose_headers)}
-                  onChange={(event) => update((next) => { next.cors.expose_headers = linesToList(event.target.value); })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.cors.expose_headers = linesToList(event.target.value);
+                    })
+                  }
                   className="min-h-[56px] font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
@@ -184,12 +228,18 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   aria-label="预检缓存 maxAge（秒）"
                   value={draft.cors.max_age ?? ""}
                   inputMode="numeric"
-                  onChange={(event) => update((next) => {
-                    // 非数字不落库：避免 NaN 进入受控 value（React 会告警并显示 NaN）。
-                    const parsed = Number(event.target.value);
-                    next.cors.max_age =
-                      event.target.value === "" ? null : Number.isFinite(parsed) ? parsed : next.cors.max_age;
-                  })}
+                  onChange={(event) =>
+                    update((next) => {
+                      // 非数字不落库：避免 NaN 进入受控 value（React 会告警并显示 NaN）。
+                      const parsed = Number(event.target.value);
+                      next.cors.max_age =
+                        event.target.value === ""
+                          ? null
+                          : Number.isFinite(parsed)
+                            ? parsed
+                            : next.cors.max_age;
+                    })
+                  }
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
               </Field>
@@ -206,14 +256,22 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                 <Switch
                   aria-label="启用连接密钥校验"
                   checked={draft.api_key.enabled}
-                  onCheckedChange={(checked) => update((next) => { next.api_key.enabled = checked; })}
+                  onCheckedChange={(checked) =>
+                    update((next) => {
+                      next.api_key.enabled = checked;
+                    })
+                  }
                   disabled={!caps.api_key.supported}
                 />
               </Field>
               <Field label="模式（仅支持 strict）">
                 <Select
                   value={draft.api_key.mode}
-                  onValueChange={(value) => update((next) => { next.api_key.mode = value as "strict"; })}
+                  onValueChange={(value) =>
+                    update((next) => {
+                      next.api_key.mode = value as "strict";
+                    })
+                  }
                   disabled={!caps.api_key.supported}
                 >
                   <SelectTrigger className="w-40">
@@ -224,9 +282,7 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   </SelectContent>
                 </Select>
               </Field>
-              <p className="text-2xs text-faint">
-                关闭后数据面匿名放行；台账里的密钥不会删除。
-              </p>
+              <p className="text-2xs text-faint">关闭后数据面匿名放行；台账里的密钥不会删除。</p>
             </div>
           </SectionCard>
 
@@ -241,11 +297,17 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   aria-label="每分钟请求数"
                   value={draft.local_rate_limit.requests_per_minute ?? ""}
                   inputMode="numeric"
-                  onChange={(event) => update((next) => {
-                    const parsed = Number(event.target.value);
-                    next.local_rate_limit.requests_per_minute =
-                      event.target.value === "" ? null : Number.isFinite(parsed) ? parsed : next.local_rate_limit.requests_per_minute;
-                  })}
+                  onChange={(event) =>
+                    update((next) => {
+                      const parsed = Number(event.target.value);
+                      next.local_rate_limit.requests_per_minute =
+                        event.target.value === ""
+                          ? null
+                          : Number.isFinite(parsed)
+                            ? parsed
+                            : next.local_rate_limit.requests_per_minute;
+                    })
+                  }
                   disabled={!caps.local_rate_limit.supported}
                 />
               </Field>
@@ -254,11 +316,17 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   aria-label="每分钟词元数"
                   value={draft.local_rate_limit.tokens_per_minute ?? ""}
                   inputMode="numeric"
-                  onChange={(event) => update((next) => {
-                    const parsed = Number(event.target.value);
-                    next.local_rate_limit.tokens_per_minute =
-                      event.target.value === "" ? null : Number.isFinite(parsed) ? parsed : next.local_rate_limit.tokens_per_minute;
-                  })}
+                  onChange={(event) =>
+                    update((next) => {
+                      const parsed = Number(event.target.value);
+                      next.local_rate_limit.tokens_per_minute =
+                        event.target.value === ""
+                          ? null
+                          : Number.isFinite(parsed)
+                            ? parsed
+                            : next.local_rate_limit.tokens_per_minute;
+                    })
+                  }
                   disabled={!caps.local_rate_limit.supported}
                 />
               </Field>
@@ -275,7 +343,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                 <Input
                   value={draft.timeout.request_timeout}
                   placeholder="60s"
-                  onChange={(event) => update((next) => { next.timeout.request_timeout = event.target.value; })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.timeout.request_timeout = event.target.value;
+                    })
+                  }
                   disabled={!caps.timeout.supported}
                 />
               </Field>
@@ -283,7 +355,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                 <Input
                   value={draft.timeout.backend_request_timeout}
                   placeholder="55s"
-                  onChange={(event) => update((next) => { next.timeout.backend_request_timeout = event.target.value; })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.timeout.backend_request_timeout = event.target.value;
+                    })
+                  }
                   disabled={!caps.timeout.supported}
                 />
               </Field>
@@ -291,7 +367,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                 <Input
                   value={draft.timeout.response_idle_timeout}
                   placeholder="30s"
-                  onChange={(event) => update((next) => { next.timeout.response_idle_timeout = event.target.value; })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.timeout.response_idle_timeout = event.target.value;
+                    })
+                  }
                   disabled={!caps.timeout.supported}
                 />
               </Field>
@@ -307,9 +387,13 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               <Field label="默认删除响应头（每行一个）">
                 <Textarea
                   value={listToLines(draft.transformations.default_response_header_deletes)}
-                  onChange={(event) => update((next) => {
-                    next.transformations.default_response_header_deletes = linesToList(event.target.value);
-                  })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.transformations.default_response_header_deletes = linesToList(
+                        event.target.value,
+                      );
+                    })
+                  }
                   className="min-h-[72px] font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
@@ -317,9 +401,13 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               <Field label="受保护请求头（每行一个）">
                 <Textarea
                   value={listToLines(draft.transformations.protected_request_headers)}
-                  onChange={(event) => update((next) => {
-                    next.transformations.protected_request_headers = linesToList(event.target.value);
-                  })}
+                  onChange={(event) =>
+                    update((next) => {
+                      next.transformations.protected_request_headers = linesToList(
+                        event.target.value,
+                      );
+                    })
+                  }
                   className="min-h-[72px] font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
@@ -344,7 +432,13 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                     onCheckedChange={(checked) =>
                       update((next) => {
                         next.retry = checked
-                          ? { attempts: 2, backoff: "200ms", codes: [500, 502, 503, 504], precondition: "", condition: "" }
+                          ? {
+                              attempts: 2,
+                              backoff: "200ms",
+                              codes: [500, 502, 503, 504],
+                              precondition: "",
+                              condition: "",
+                            }
                           : null;
                       })
                     }
@@ -361,7 +455,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                     onCheckedChange={(checked) =>
                       update((next) => {
                         next.health = checked
-                          ? { unhealthy_expression: "response.code >= 500", consecutive_failures: 3, duration: "", restore_health: 0 }
+                          ? {
+                              unhealthy_expression: "response.code >= 500",
+                              consecutive_failures: 3,
+                              duration: "",
+                              restore_health: 0,
+                            }
                           : null;
                       })
                     }
@@ -380,22 +479,36 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                       aria-label="attempts"
                       inputMode="numeric"
                       value={draft.retry.attempts}
-                      onChange={(event) => update((next) => {
-                        if (next.retry === null) return;
-                        const parsed = Number(event.target.value);
-                        next.retry.attempts =
-                          event.target.value === "" ? next.retry.attempts : Number.isFinite(parsed) ? parsed : next.retry.attempts;
-                      })}
+                      onChange={(event) =>
+                        update((next) => {
+                          if (next.retry === null) return;
+                          const parsed = Number(event.target.value);
+                          next.retry.attempts =
+                            event.target.value === ""
+                              ? next.retry.attempts
+                              : Number.isFinite(parsed)
+                                ? parsed
+                                : next.retry.attempts;
+                        })
+                      }
                       disabled={!caps.retry.supported}
                     />
                   </Field>
                   <Field label="backoff（重试间隔）">
                     <Select
-                      value={BACKOFF_OPTIONS.includes(draft.retry.backoff as (typeof BACKOFF_OPTIONS)[number]) ? draft.retry.backoff : "custom"}
-                      onValueChange={(value) => update((next) => {
-                        if (next.retry === null || value === "custom") return;
-                        next.retry.backoff = value;
-                      })}
+                      value={
+                        BACKOFF_OPTIONS.includes(
+                          draft.retry.backoff as (typeof BACKOFF_OPTIONS)[number],
+                        )
+                          ? draft.retry.backoff
+                          : "custom"
+                      }
+                      onValueChange={(value) =>
+                        update((next) => {
+                          if (next.retry === null || value === "custom") return;
+                          next.retry.backoff = value;
+                        })
+                      }
                       disabled={!caps.retry.supported}
                     >
                       <SelectTrigger className="w-40">
@@ -403,7 +516,9 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                       </SelectTrigger>
                       <SelectContent>
                         {BACKOFF_OPTIONS.map((option) => (
-                          <SelectItem key={option} value={option}>{option}</SelectItem>
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
                         ))}
                         <SelectItem value="custom">自定义…</SelectItem>
                       </SelectContent>
@@ -413,7 +528,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                     <Input
                       aria-label="backoff 自定义"
                       value={draft.retry.backoff}
-                      onChange={(event) => update((next) => { if (next.retry === null) return; next.retry.backoff = event.target.value; })}
+                      onChange={(event) =>
+                        update((next) => {
+                          if (next.retry === null) return;
+                          next.retry.backoff = event.target.value;
+                        })
+                      }
                       disabled={!caps.retry.supported}
                     />
                   </Field>
@@ -433,13 +553,15 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                           key={code}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => update((next) => {
-                            if (next.retry === null) return;
-                            const codes = new Set(next.retry.codes);
-                            if (codes.has(code)) codes.delete(code);
-                            else codes.add(code);
-                            next.retry.codes = [...codes].sort((a, b) => a - b);
-                          })}
+                          onClick={() =>
+                            update((next) => {
+                              if (next.retry === null) return;
+                              const codes = new Set(next.retry.codes);
+                              if (codes.has(code)) codes.delete(code);
+                              else codes.add(code);
+                              next.retry.codes = [...codes].sort((a, b) => a - b);
+                            })
+                          }
                           className={
                             "rounded border px-2 py-1 font-mono text-2xs " +
                             (active
@@ -460,25 +582,34 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                   <Field label="unhealthy_expression（预设）" hint="判定上游不健康的表达式。">
                     <Select
                       value={
-                        HEALTH_EXPRESSION_PRESETS.includes(draft.health.unhealthy_expression as (typeof HEALTH_EXPRESSION_PRESETS)[number])
+                        HEALTH_EXPRESSION_PRESETS.includes(
+                          draft.health
+                            .unhealthy_expression as (typeof HEALTH_EXPRESSION_PRESETS)[number],
+                        )
                           ? draft.health.unhealthy_expression
                           : "custom"
                       }
-                      onValueChange={(value) => update((next) => {
-                        if (next.health === null || value === "custom") {
-                          if (next.health !== null) next.health.unhealthy_expression = "";
-                          return;
-                        }
-                        next.health.unhealthy_expression = value;
-                      })}
+                      onValueChange={(value) =>
+                        update((next) => {
+                          if (next.health === null || value === "custom") {
+                            if (next.health !== null) next.health.unhealthy_expression = "";
+                            return;
+                          }
+                          next.health.unhealthy_expression = value;
+                        })
+                      }
                       disabled={!caps.health.supported}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="response.code >= 500">response.code &gt;= 500</SelectItem>
-                        <SelectItem value="response.code >= 400">response.code &gt;= 400</SelectItem>
+                        <SelectItem value="response.code >= 500">
+                          response.code &gt;= 500
+                        </SelectItem>
+                        <SelectItem value="response.code >= 400">
+                          response.code &gt;= 400
+                        </SelectItem>
                         <SelectItem value="custom">自定义…</SelectItem>
                       </SelectContent>
                     </Select>
@@ -487,21 +618,35 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                     <Input
                       aria-label="unhealthy_expression"
                       value={draft.health.unhealthy_expression}
-                      onChange={(event) => update((next) => { if (next.health === null) return; next.health.unhealthy_expression = event.target.value; })}
+                      onChange={(event) =>
+                        update((next) => {
+                          if (next.health === null) return;
+                          next.health.unhealthy_expression = event.target.value;
+                        })
+                      }
                       disabled={!caps.health.supported}
                     />
                   </Field>
-                  <Field label="consecutive_failures（>=1）" hint="连续失败几次后驱逐；E16/E17：表达式单独配置不会换组。">
+                  <Field
+                    label="consecutive_failures（>=1）"
+                    hint="连续失败几次后驱逐；E16/E17：表达式单独配置不会换组。"
+                  >
                     <Input
                       aria-label="consecutive_failures"
                       inputMode="numeric"
                       value={draft.health.consecutive_failures}
-                      onChange={(event) => update((next) => {
-                        if (next.health === null) return;
-                        const parsed = Number(event.target.value);
-                        next.health.consecutive_failures =
-                          event.target.value === "" ? next.health.consecutive_failures : Number.isFinite(parsed) ? parsed : next.health.consecutive_failures;
-                      })}
+                      onChange={(event) =>
+                        update((next) => {
+                          if (next.health === null) return;
+                          const parsed = Number(event.target.value);
+                          next.health.consecutive_failures =
+                            event.target.value === ""
+                              ? next.health.consecutive_failures
+                              : Number.isFinite(parsed)
+                                ? parsed
+                                : next.health.consecutive_failures;
+                        })
+                      }
                       disabled={!caps.health.supported}
                     />
                   </Field>
@@ -511,7 +656,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                         aria-label="health duration"
                         placeholder="60s"
                         value={draft.health.duration}
-                        onChange={(event) => update((next) => { if (next.health === null) return; next.health.duration = event.target.value; })}
+                        onChange={(event) =>
+                          update((next) => {
+                            if (next.health === null) return;
+                            next.health.duration = event.target.value;
+                          })
+                        }
                         disabled={!caps.health.supported}
                       />
                       <Input
@@ -519,12 +669,18 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                         inputMode="numeric"
                         className="w-20"
                         value={draft.health.restore_health}
-                        onChange={(event) => update((next) => {
-                          if (next.health === null) return;
-                          const parsed = Number(event.target.value);
-                          next.health.restore_health =
-                            event.target.value === "" ? next.health.restore_health : Number.isFinite(parsed) ? parsed : next.health.restore_health;
-                        })}
+                        onChange={(event) =>
+                          update((next) => {
+                            if (next.health === null) return;
+                            const parsed = Number(event.target.value);
+                            next.health.restore_health =
+                              event.target.value === ""
+                                ? next.health.restore_health
+                                : Number.isFinite(parsed)
+                                  ? parsed
+                                  : next.health.restore_health;
+                          })
+                        }
                         disabled={!caps.health.supported}
                       />
                     </div>
@@ -545,7 +701,6 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
               </ul>
             </div>
           </SectionCard>
-
         </>
       ) : (
         <div className="grid items-start gap-3 lg:grid-cols-2">
@@ -556,14 +711,16 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
           >
             <div className="space-y-2">
               <Fact label="数据面渲染">
-                {config.cors.enabled ? <Badge tone="success">已启用</Badge> : <Badge tone="neutral">未启用（不渲染）</Badge>}
+                {config.cors.enabled ? (
+                  <Badge tone="success">已启用</Badge>
+                ) : (
+                  <Badge tone="neutral">未启用（不渲染）</Badge>
+                )}
               </Fact>
               <Fact label="允许来源">
                 <Chips items={config.cors.allow_origins} />
               </Fact>
-              <Fact label="允许凭证">
-                {config.cors.allow_credentials ? "是" : "否"}
-              </Fact>
+              <Fact label="允许凭证">{config.cors.allow_credentials ? "是" : "否"}</Fact>
             </div>
           </SectionCard>
 
@@ -574,7 +731,11 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
           >
             <div className="space-y-2">
               <Fact label="数据面校验">
-                {config.api_key.enabled ? <Badge tone="success">启用 strict</Badge> : <Badge tone="warning">匿名放行</Badge>}
+                {config.api_key.enabled ? (
+                  <Badge tone="success">启用 strict</Badge>
+                ) : (
+                  <Badge tone="warning">匿名放行</Badge>
+                )}
               </Fact>
               <Fact label="存储与失败响应">
                 {data.effective.key_auth.storage}；{data.effective.key_auth.failure}
@@ -589,10 +750,14 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
           >
             <div className="space-y-2">
               <Fact label="每分钟请求数">
-                <span className="tnum">{config.local_rate_limit.requests_per_minute ?? "未设置"}</span>
+                <span className="tnum">
+                  {config.local_rate_limit.requests_per_minute ?? "未设置"}
+                </span>
               </Fact>
               <Fact label="每分钟词元数">
-                <span className="tnum">{config.local_rate_limit.tokens_per_minute ?? "未设置"}</span>
+                <span className="tnum">
+                  {config.local_rate_limit.tokens_per_minute ?? "未设置"}
+                </span>
               </Fact>
               <Fact label="桶语义">{data.effective.local_rate_limit.semantics}</Fact>
             </div>
@@ -608,8 +773,12 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
             ) : (
               <div className="space-y-2">
                 <Fact label="requestTimeout">{data.effective.timeout.request_timeout || "-"}</Fact>
-                <Fact label="backendRequestTimeout">{data.effective.timeout.backend_request_timeout || "-"}</Fact>
-                <Fact label="responseIdleTimeout">{data.effective.timeout.response_idle_timeout || "-"}</Fact>
+                <Fact label="backendRequestTimeout">
+                  {data.effective.timeout.backend_request_timeout || "-"}
+                </Fact>
+                <Fact label="responseIdleTimeout">
+                  {data.effective.timeout.response_idle_timeout || "-"}
+                </Fact>
               </div>
             )}
           </SectionCard>
@@ -627,7 +796,9 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
                 <Chips items={config.transformations.protected_request_headers} />
               </Fact>
               <Fact label="允许改写的 body 路径">
-                <span className="font-mono">{data.effective.transforms_defaults.body_editable_paths}</span>
+                <span className="font-mono">
+                  {data.effective.transforms_defaults.body_editable_paths}
+                </span>
               </Fact>
             </div>
           </SectionCard>
@@ -638,18 +809,31 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
             actions={<CapabilityBadge capability={caps.retry} />}
           >
             {config.retry === null && config.health === null ? (
-              <p className="text-2xs text-faint">未启用（默认关闭，保持当前行为：不重试、不做健康驱逐）。</p>
+              <p className="text-2xs text-faint">
+                未启用（默认关闭，保持当前行为：不重试、不做健康驱逐）。
+              </p>
             ) : (
               <div className="space-y-2">
                 <Fact label="请求内重试">
                   {config.retry === null
                     ? "未启用"
-                    : "attempts " + config.retry.attempts + " · codes " + config.retry.codes.join("/") + " · backoff " + (config.retry.backoff || "-")}
+                    : "attempts " +
+                      config.retry.attempts +
+                      " · codes " +
+                      config.retry.codes.join("/") +
+                      " · backoff " +
+                      (config.retry.backoff || "-")}
                 </Fact>
                 <Fact label="健康标记与驱逐">
                   {config.health === null
                     ? "未启用"
-                    : config.health.unhealthy_expression + " · 连续 " + config.health.consecutive_failures + " 次 · duration " + (config.health.duration || "-") + " · restore " + config.health.restore_health}
+                    : config.health.unhealthy_expression +
+                      " · 连续 " +
+                      config.health.consecutive_failures +
+                      " 次 · duration " +
+                      (config.health.duration || "-") +
+                      " · restore " +
+                      config.health.restore_health}
                 </Fact>
                 <ul className="space-y-0.5 text-2xs text-faint">
                   <li>· 同层组内切换为 P2C 概率性，不保证切到指定目标。</li>
@@ -660,13 +844,20 @@ export function PoliciesTab({ data, draft, onDraftChange, canWrite, dirtyCount }
             )}
           </SectionCard>
 
-
           <SectionCard title="配置规模" description="当前控制面行数，仅供策略页参考。">
             <div className="grid grid-cols-2 gap-2 text-2xs text-body sm:grid-cols-4">
-              <div>上游 <span className="tnum">{data.counts.upstreams}</span></div>
-              <div>公开模型 <span className="tnum">{data.counts.public_models}</span></div>
-              <div>活跃密钥 <span className="tnum">{data.counts.api_keys_active}</span></div>
-              <div>用户 <span className="tnum">{data.counts.users}</span></div>
+              <div>
+                上游 <span className="tnum">{data.counts.upstreams}</span>
+              </div>
+              <div>
+                公开模型 <span className="tnum">{data.counts.public_models}</span>
+              </div>
+              <div>
+                活跃密钥 <span className="tnum">{data.counts.api_keys_active}</span>
+              </div>
+              <div>
+                用户 <span className="tnum">{data.counts.users}</span>
+              </div>
             </div>
           </SectionCard>
         </div>

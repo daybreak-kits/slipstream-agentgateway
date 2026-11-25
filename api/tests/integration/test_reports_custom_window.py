@@ -187,8 +187,12 @@ def test_heatmap_short_span_keeps_weekday_hour_layout(client, engine_and_session
     _seed(
         factory,
         [
-            {"event_id": "evt_mon", "at_ms": _local_ms(2026, 3, 9, 23, 10),
-             "input_tokens": 100, "output_tokens": 50},
+            {
+                "event_id": "evt_mon",
+                "at_ms": _local_ms(2026, 3, 9, 23, 10),
+                "input_tokens": 100,
+                "output_tokens": 50,
+            },
             {"event_id": "evt_tue", "at_ms": _local_ms(2026, 3, 10, 11, 30)},
             {"event_id": "evt_sun_out", "at_ms": _local_ms(2026, 3, 8, 12, 0)},
         ],
@@ -227,8 +231,14 @@ def test_heatmap_long_span_uses_one_row_per_covered_local_day(
     window_to = _local_ms(2026, 3, 10, 12, 0)
     _seed(
         factory,
-        [{"event_id": "evt_h", "at_ms": _local_ms(2026, 3, 5, 8, 0),
-          "input_tokens": 20, "output_tokens": 5}],
+        [
+            {
+                "event_id": "evt_h",
+                "at_ms": _local_ms(2026, 3, 5, 8, 0),
+                "input_tokens": 20,
+                "output_tokens": 5,
+            }
+        ],
     )
     body = client.get(
         f"/admin/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
@@ -253,15 +263,27 @@ def test_latency_paired_rule_survives_custom_window(client, engine_and_sessionma
     _seed(
         factory,
         [
-            {"event_id": f"evt_p{i}", "at_ms": _local_ms(2026, 3, 10, 10, 30) + i * 600_000,
-             "ttft": ttft, "duration": dur}
+            {
+                "event_id": f"evt_p{i}",
+                "at_ms": _local_ms(2026, 3, 10, 10, 30) + i * 600_000,
+                "ttft": ttft,
+                "duration": dur,
+            }
             for i, (ttft, dur) in enumerate([(10, 100), (20, 200), (30, 300), (40, 400), (50, 500)])
         ]
         + [
-            {"event_id": "evt_paired_out", "at_ms": _local_ms(2026, 3, 10, 9, 0),
-             "ttft": 60, "duration": 600},
-            {"event_id": "evt_unpaired", "at_ms": _local_ms(2026, 3, 10, 11, 50),
-             "ttft": 0, "duration": 999},
+            {
+                "event_id": "evt_paired_out",
+                "at_ms": _local_ms(2026, 3, 10, 9, 0),
+                "ttft": 60,
+                "duration": 600,
+            },
+            {
+                "event_id": "evt_unpaired",
+                "at_ms": _local_ms(2026, 3, 10, 11, 50),
+                "ttft": 0,
+                "duration": 999,
+            },
         ],
     )
     body = client.get(f"/admin/reports/latency?from_ms={window_from}&to_ms={window_to}").json()
@@ -401,8 +423,7 @@ def test_365d_hour_restriction_survives_only_on_the_enum_path(
     window_from = _local_ms(2026, 3, 10, 9, 0)
     window_to = _local_ms(2026, 3, 10, 12, 0)
     ok = client.get(
-        f"/admin/reports/timeseries?range=365d&bucket=hour&from_ms={window_from}"
-        f"&to_ms={window_to}"
+        f"/admin/reports/timeseries?range=365d&bucket=hour&from_ms={window_from}&to_ms={window_to}"
     )
     assert ok.status_code == 200
     assert ok.json()["bucket"] == "hour"
@@ -423,9 +444,7 @@ def test_365d_hour_restriction_survives_only_on_the_enum_path(
 def test_summary_window_span_cap(
     client, engine_and_sessionmaker, fixed_now, endpoint, span_days, expected
 ):
-    response = client.get(
-        f"/admin/reports/{endpoint}?from_ms={AT - span_days * DAY_MS}&to_ms={AT}"
-    )
+    response = client.get(f"/admin/reports/{endpoint}?from_ms={AT - span_days * DAY_MS}&to_ms={AT}")
     assert response.status_code == expected, response.text
 
 
@@ -433,9 +452,7 @@ def test_summary_window_span_cap(
 def test_summary_window_over_cap_422_carries_the_limit(
     client, engine_and_sessionmaker, fixed_now, endpoint
 ):
-    response = client.get(
-        f"/admin/reports/{endpoint}?from_ms={AT - 367 * DAY_MS}&to_ms={AT}"
-    )
+    response = client.get(f"/admin/reports/{endpoint}?from_ms={AT - 367 * DAY_MS}&to_ms={AT}")
     assert response.status_code == 422, response.text
     payload = response.json()
     assert payload["code"] == "VALIDATION_ERROR"
@@ -446,9 +463,7 @@ def test_summary_window_over_cap_422_carries_the_limit(
 
 
 @pytest.mark.parametrize("endpoint", ["overview", "margin"])
-def test_summary_window_reversed_pair_is_422(
-    client, engine_and_sessionmaker, fixed_now, endpoint
-):
+def test_summary_window_reversed_pair_is_422(client, engine_and_sessionmaker, fixed_now, endpoint):
     response = client.get(f"/admin/reports/{endpoint}?from_ms={AT}&to_ms={AT - DAY_MS}")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "VALIDATION_ERROR"

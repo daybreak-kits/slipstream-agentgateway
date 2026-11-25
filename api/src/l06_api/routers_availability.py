@@ -22,9 +22,7 @@ from l06_api.schemas import RuleCreate, RulePatch
 router = APIRouter(prefix="/admin/availability-rules", tags=["availability"])
 
 
-def _apply(
-    session: Session, adapter: DataPlaneAdapter, principal, *, reason: str
-) -> None:
+def _apply(session: Session, adapter: DataPlaneAdapter, principal, *, reason: str) -> None:
     """Write-then-apply (ticket 02): availability writes push the data plane.
 
     rules_changed_since only sees rules whose effective state *changed over
@@ -33,9 +31,7 @@ def _apply(
     """
     # keep-booked：行已提交，渲染失败（例如所有目标临时冷却导致无路由可下发）
     # 不应把已生效的业务写入变成 502；下一次可用性写或 job 会再次下发。
-    Rollout(session, adapter).apply(
-        principal.username, reason=reason, on_failure="keep-booked"
-    )
+    Rollout(session, adapter).apply(principal.username, reason=reason, on_failure="keep-booked")
     session.commit()
 
 
@@ -94,9 +90,7 @@ def update_rule(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("availability:write")),
 ) -> dict:
-    row = availability.update_rule(
-        session, rule_id, payload.model_dump(exclude_unset=True)
-    )
+    row = availability.update_rule(session, rule_id, payload.model_dump(exclude_unset=True))
     session.commit()
     _apply(session, adapter, principal, reason="availability-rule-update")
     return _body(row)

@@ -52,8 +52,7 @@ router = APIRouter(tags=["policies"])
 
 NOTES = {
     "cors": (
-        "控制面 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；"
-        "此处的 enabled 控制数据面 llm.policies.cors"
+        "控制面 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；此处的 enabled 控制数据面 llm.policies.cors"
     ),
     "api_key": "enabled=false 表示数据面匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
     "rate_limit": "请求级限流为全局规则；预付费余额由控制面账本执行，不渲染逐用户桶（E12）",
@@ -206,9 +205,7 @@ def guardrails(session: Session = Depends(session_of)) -> dict:
 
 
 @router.put("/admin/guardrails", dependencies=[Depends(require("policies:write"))])
-def update_guardrails(
-    payload: GuardrailConfigIn, session: Session = Depends(session_of)
-) -> dict:
+def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
     config = payload.config.model_dump()
     policy_config, _ = load_policy_config(session)
     mcp_config, _ = load_mcp_config(session)
@@ -224,9 +221,7 @@ def update_guardrails(
     return _guardrail_payload(session, config, updated)
 
 
-@router.delete(
-    "/admin/guardrails", dependencies=[Depends(require("policies:write"))]
-)
+@router.delete("/admin/guardrails", dependencies=[Depends(require("policies:write"))])
 def reset_guardrails(session: Session = Depends(session_of)) -> dict:
     reset_config(session, GUARDRAIL_KEY)
     session.commit()
@@ -237,9 +232,7 @@ def reset_guardrails(session: Session = Depends(session_of)) -> dict:
     "/admin/guardrails/validate",
     dependencies=[Depends(require("policies:read"))],
 )
-def validate_guardrails(
-    payload: GuardrailConfigIn, session: Session = Depends(session_of)
-) -> dict:
+def validate_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
     policy_config, _ = load_policy_config(session)
     mcp_config, _ = load_mcp_config(session)
     result = validate_configuration(
@@ -322,9 +315,7 @@ def replace_mcp_servers(payload: McpConfig, session: Session = Depends(session_o
     return _mcp_payload(session, config, updated)
 
 
-@router.put(
-    "/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))]
-)
+@router.put("/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
 def update_mcp_server(
     name: str, server: McpServerIn, session: Session = Depends(session_of)
 ) -> dict:
@@ -350,9 +341,7 @@ def update_mcp_server(
     return _mcp_payload(session, next_config, updated)
 
 
-@router.delete(
-    "/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))]
-)
+@router.delete("/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
 def delete_mcp_server(name: str, session: Session = Depends(session_of)) -> Response:
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
@@ -369,9 +358,7 @@ def delete_mcp_server(name: str, session: Session = Depends(session_of)) -> Resp
     "/admin/mcp-servers/validate",
     dependencies=[Depends(require("policies:read"))],
 )
-def validate_mcp_servers(
-    payload: McpConfig, session: Session = Depends(session_of)
-) -> dict:
+def validate_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:
     policy_config, _ = load_policy_config(session)
     guardrail_config, _ = load_guardrail_config(session)
     result = validate_configuration(

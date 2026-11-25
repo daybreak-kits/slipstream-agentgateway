@@ -24,10 +24,7 @@ export function batchTestTarget(selected: ReadonlySet<string>): KeyTestTarget | 
 }
 
 /** 本次 pending 是否命中该行：只有被测试的目标行显示「测试中」。 */
-export function isKeyTestTarget(
-  target: KeyTestTarget | null | undefined,
-  keyId: string,
-): boolean {
+export function isKeyTestTarget(target: KeyTestTarget | null | undefined, keyId: string): boolean {
   if (!target) return false;
   return "keyId" in target ? target.keyId === keyId : target.keyIds.includes(keyId);
 }

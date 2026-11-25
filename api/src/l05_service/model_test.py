@@ -118,9 +118,7 @@ def test_upstream_models(
     if not requested:
         raise AppError(ErrorCode.VALIDATION_ERROR, "model_ids 不能为空")
     models = list(
-        session.scalars(
-            select(UpstreamModelORM).where(UpstreamModelORM.id.in_(requested))
-        ).all()
+        session.scalars(select(UpstreamModelORM).where(UpstreamModelORM.id.in_(requested))).all()
     )
     by_id = {model.id: model for model in models}
     unknown = [model_id for model_id in requested if model_id not in by_id]
@@ -135,9 +133,7 @@ def test_upstream_models(
             details["unknown_model_ids"] = unknown
         if foreign:
             details["foreign_model_ids"] = foreign
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, "只能测试该上游已存在的模型", details=details
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, "只能测试该上游已存在的模型", details=details)
 
     contract = adapter.client_contract()
     endpoint = contract.endpoint_for("chat.completions")
@@ -155,9 +151,7 @@ def test_upstream_models(
         .order_by(ConfigRevisionORM.created_at_ms.desc())
     ).first()
     test_key_loaded = bool(
-        active_revision
-        and key.key_hash
-        and key.key_hash in (active_revision.artifact or "")
+        active_revision and key.key_hash and key.key_hash in (active_revision.artifact or "")
     )
     names = _public_names(session, models)
     base_url = contract.base_url()
@@ -173,16 +167,10 @@ def test_upstream_models(
             test_key=test_key,
         )
         if not ok and status == 404:
-            message = (
-                "数据面还没有这个公开模型；请先保存并下发配置。"
-                + (f"（上游返回：{message}）" if message else "")
+            message = "数据面还没有这个公开模型；请先保存并下发配置。" + (
+                f"（上游返回：{message}）" if message else ""
             )
-        elif (
-            not ok
-            and status == 401
-            and not test_key_loaded
-            and _data_plane_auth_failure(message)
-        ):
+        elif not ok and status == 401 and not test_key_loaded and _data_plane_auth_failure(message):
             message = (
                 "数据面尚未加载测试专用凭据，模型测试被网关拒绝（401）；"
                 "请先在网关策略页保存并下发配置后重试。"
@@ -247,9 +235,7 @@ def latest_test_results(
     latest: dict[str, GatewayUsageEventORM] = {}
     for event in events:
         matched = (
-            event.requested_model
-            if event.requested_model in by_public
-            else event.public_model
+            event.requested_model if event.requested_model in by_public else event.public_model
         )
         latest.setdefault(matched, event)
     items: list[dict[str, Any]] = []

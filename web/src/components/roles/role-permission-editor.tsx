@@ -16,7 +16,12 @@ interface RolePermissionEditorProps {
  * 权限编辑器（ADR-023）：按后端分组的 7 个小节渲染 checkbox 列表，
  * 每组带全选/清空；绝不渲染角色 × 权限的大矩阵。
  */
-export function RolePermissionEditor({ groups, value, onChange, readOnly = false }: RolePermissionEditorProps) {
+export function RolePermissionEditor({
+  groups,
+  value,
+  onChange,
+  readOnly = false,
+}: RolePermissionEditorProps) {
   const toggle = (key: string) => {
     if (readOnly) return;
     const next = new Set(value);
@@ -75,7 +80,10 @@ export function RolePermissionEditor({ groups, value, onChange, readOnly = false
                   />
                   <span className="min-w-0">
                     <span className="block truncate text-2sm text-body">{entry.label}</span>
-                    <span className="block truncate font-mono text-2xs text-faint" title={entry.description}>
+                    <span
+                      className="block truncate font-mono text-2xs text-faint"
+                      title={entry.description}
+                    >
                       {entry.key}
                     </span>
                   </span>

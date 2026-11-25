@@ -267,8 +267,7 @@ def _render_model_tls(upstream) -> dict | None:
         return None
     if not parts.hostname:
         raise ValueError(
-            f"上游 {upstream.id} base_url 缺少 host，无法渲染 tls.hostname: "
-            f"{upstream.base_url!r}"
+            f"上游 {upstream.id} base_url 缺少 host，无法渲染 tls.hostname: {upstream.base_url!r}"
         )
     return {"hostname": parts.hostname, "root": CA_BUNDLE_RELATIVE_PATH}
 
@@ -482,9 +481,7 @@ def _render_mcp(mcp: McpSpec) -> dict | None:
                     "只支持 sse/stdio，能力矩阵 mcp.transport.http=false"
                 )
             if target.url:
-                raise ValueError(
-                    f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）"
-                )
+                raise ValueError(f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）")
             transport: dict = {}
             if target.transport == "stdio":
                 transport["cmd"] = target.cmd
@@ -597,13 +594,9 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
         if upstream is None:
             raise ValueError(f"上游模型 {model.id} 指向未渲染的上游 {model.upstream_id}")
         default_deletes = ir.policies.transforms_defaults.default_response_header_deletes
-        models.append(
-            _render_model(model, upstream, default_deletes, ir.policies.health)
-        )
+        models.append(_render_model(model, upstream, default_deletes, ir.policies.health))
     if ir.model_aliases:
-        raise ValueError(
-            "AG 1.7 没有 modelAliases 配置面；请删除模型别名或改用 llm.virtualModels"
-        )
+        raise ValueError("AG 1.7 没有 modelAliases 配置面；请删除模型别名或改用 llm.virtualModels")
     _assert_no_duplicate_model_names(models)
     model_ids = {model.id for model in ir.models}
     virtual_models = _render_virtual_models(ir, model_ids)
@@ -640,8 +633,7 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
         policies["transformations"] = transformations
     if ir.policies.remote_rate_limit is not None:
         raise ValueError(
-            "AG 1.7 的 llm.policies 没有 remoteRateLimit 的安全配置面："
-            "拒绝渲染而不是静默丢弃"
+            "AG 1.7 的 llm.policies 没有 remoteRateLimit 的安全配置面：拒绝渲染而不是静默丢弃"
         )
     config["llm"]["providers"] = providers
     config["llm"]["models"] = models

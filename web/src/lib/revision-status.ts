@@ -23,7 +23,11 @@ const REVISION_STATUS_META: Record<RevisionStatus, RevisionStatusMeta> = {
 };
 
 export function isRevisionStatus(value: string | null | undefined): value is RevisionStatus {
-  return value !== null && value !== undefined && (REVISION_STATUSES as readonly string[]).includes(value);
+  return (
+    value !== null &&
+    value !== undefined &&
+    (REVISION_STATUSES as readonly string[]).includes(value)
+  );
 }
 
 /**

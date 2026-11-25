@@ -36,8 +36,16 @@ function issueLabel(issue: PriceDocumentIssue): string {
  * 纯展示组件——文本与校验状态由价目页持有，切换「表格 / JSON」不丢未保存草稿。
  */
 export function PriceJsonView({
-  text, issues, serverMessage, serverRows, rowCount, saving, saveBlocker,
-  onChange, onSave, onReload,
+  text,
+  issues,
+  serverMessage,
+  serverRows,
+  rowCount,
+  saving,
+  saveBlocker,
+  onChange,
+  onSave,
+  onReload,
 }: PriceJsonViewProps) {
   const visibleIssues = issues.slice(0, MAX_VISIBLE);
   const visibleServerRows = (serverRows ?? []).slice(0, MAX_VISIBLE);
@@ -110,7 +118,11 @@ export function PriceJsonView({
                   {visibleServerRows.map((row) => (
                     <li key={row.index}>
                       第 {row.index + 1} 行
-                      {row.id !== null ? "（" + row.id + (row.name !== null ? " · " + row.name : "") + "）" : row.name !== null ? "（" + row.name + "）" : ""}
+                      {row.id !== null
+                        ? "（" + row.id + (row.name !== null ? " · " + row.name : "") + "）"
+                        : row.name !== null
+                          ? "（" + row.name + "）"
+                          : ""}
                       ：{row.message}
                     </li>
                   ))}
@@ -127,7 +139,8 @@ export function PriceJsonView({
       ) : null}
 
       <p className="text-2xs text-faint">
-        JSON 与「导出 JSON」同形状（schema_version=1，v1 不含缓存价）；保存复用整批导入端点，任一行校验失败整批不生效。
+        JSON 与「导出 JSON」同形状（schema_version=1，v1
+        不含缓存价）；保存复用整批导入端点，任一行校验失败整批不生效。
       </p>
     </div>
   );

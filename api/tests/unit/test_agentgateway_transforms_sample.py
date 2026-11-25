@@ -151,18 +151,34 @@ def test_string_ops_on_missing_or_non_string_values_are_skipped_not_crashed(adap
 def test_conditions_gate_rows_per_segment_and_phase(adapter):
     rules = {
         "request_headers": [
-            {"op": "update", "name": "x-model", "value": "glm-5.3",
-             "conditions": [{"field": "x-route", "mode": "full", "value": "chat"}]},
+            {
+                "op": "update",
+                "name": "x-model",
+                "value": "glm-5.3",
+                "conditions": [{"field": "x-route", "mode": "full", "value": "chat"}],
+            },
         ],
         "request_body": [
-            {"op": "update", "path": "temperature", "value": "0.1",
-             "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}]},
-            {"op": "update", "path": "top_p", "value": "0.5",
-             "conditions": [{"field": "missing.path", "mode": "full", "value": "x"}]},
+            {
+                "op": "update",
+                "path": "temperature",
+                "value": "0.1",
+                "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}],
+            },
+            {
+                "op": "update",
+                "path": "top_p",
+                "value": "0.5",
+                "conditions": [{"field": "missing.path", "mode": "full", "value": "x"}],
+            },
         ],
         "response_body": [
-            {"op": "update", "path": "usage.prompt_tokens", "value": "1",
-             "conditions": [{"field": "usage.prompt_tokens", "mode": "gt", "value": "10"}]},
+            {
+                "op": "update",
+                "path": "usage.prompt_tokens",
+                "value": "1",
+                "conditions": [{"field": "usage.prompt_tokens", "mode": "gt", "value": "10"}],
+            },
         ],
     }
     result = run(
@@ -185,8 +201,12 @@ def test_conditions_gate_rows_per_segment_and_phase(adapter):
 def test_conditions_with_an_unavailable_absolute_variable_never_match(adapter):
     rules = {
         "response_body": [
-            {"op": "update", "path": "error.message", "value": "masked",
-             "conditions": [{"field": "response.code", "mode": "lt", "value": "400"}]},
+            {
+                "op": "update",
+                "path": "error.message",
+                "value": "masked",
+                "conditions": [{"field": "response.code", "mode": "lt", "value": "400"}],
+            },
         ],
     }
     result = run(adapter, rules, response={"headers": {}, "body": {"error": {"message": "raw"}}})

@@ -313,8 +313,7 @@ def cleanup_expired_logs(
     conn = sqlite3.connect(db_path)
     try:
         tables = {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
         if "request_logs" not in tables:
             return counts

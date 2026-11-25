@@ -203,6 +203,7 @@ def _migrate(db_path: Path, env: dict[str, str], *extra: str) -> dict:
     assert run.returncode == 0, run.stderr[-2000:]
     return json.loads(run.stdout)
 
+
 def test_seeded_logs_include_real_failover_route_chains(seeded_demo) -> None:
     """W7-D6: the default mock DB must show the fork icon without a manual fixture."""
     db_path, _env_value, _seeded = seeded_demo

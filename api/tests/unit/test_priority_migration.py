@@ -82,8 +82,7 @@ def test_plan_flips_only_failover_targets_per_model(factory) -> None:
         assert plan.already_v2 is False
         assert plan.changed == 3
         mapping = {
-            change.target_id: (change.old_priority, change.new_priority)
-            for change in plan.changes
+            change.target_id: (change.old_priority, change.new_priority) for change in plan.changes
         }
         # max_priority=30, so legacy 10/20/30 -> v2 20/10/0 (smaller wins).
         assert mapping == {"mt_f1": (10, 20), "mt_f2": (20, 10), "mt_f3": (30, 0)}

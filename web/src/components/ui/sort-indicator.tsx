@@ -9,7 +9,12 @@ export type SortDirection = "asc" | "desc" | false;
  * 升序 ArrowUpNarrowWide（上窄下宽）、降序 ArrowDownNarrowWide（下窄上宽）。
  */
 export function SortIndicator({ direction }: { direction: SortDirection }) {
-  const Icon = direction === "asc" ? ArrowUpNarrowWide : direction === "desc" ? ArrowDownNarrowWide : ArrowUpDown;
+  const Icon =
+    direction === "asc"
+      ? ArrowUpNarrowWide
+      : direction === "desc"
+        ? ArrowDownNarrowWide
+        : ArrowUpDown;
   const label = direction === "asc" ? "升序" : direction === "desc" ? "降序" : "未排序";
   return <Icon className="h-3 w-3 text-faint" aria-label={label} />;
 }

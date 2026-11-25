@@ -3,12 +3,22 @@ import { useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ACTION_ICONS } from "@/lib/icons";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -84,7 +94,12 @@ export function EditUserDialog({
           status: user.status === "disabled" ? ("disabled" as const) : ("active" as const),
         }
       : null;
-  const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, { name, role, parentId, status });
+  const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, {
+    name,
+    role,
+    parentId,
+    status,
+  });
 
   const resetField = (field: "name" | "role" | "parentId" | "status") => {
     if (!baseline) return;
@@ -123,121 +138,143 @@ export function EditUserDialog({
 
   return (
     <>
-    <Dialog
-      open={isOpen}
-      onOpenChange={(next) => {
-        if (!next) guard.requestClose();
-      }}
-    >
-      <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
-        <DialogHeader>
-          <DialogTitle>编辑用户</DialogTitle>
-          <DialogDescription>
-            {user?.name ?? ""}（{user?.username ?? ""}），登录帐户不可修改，改动立即生效。
-          </DialogDescription>
-        </DialogHeader>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
+        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+          <DialogHeader>
+            <DialogTitle>编辑用户</DialogTitle>
+            <DialogDescription>
+              {user?.name ?? ""}（{user?.username ?? ""}），登录帐户不可修改，改动立即生效。
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-3">
-          {errorText !== null && <Alert variant="destructive"><span>{errorText}</span></Alert>}
+          <div className="space-y-3">
+            {errorText !== null && (
+              <Alert variant="destructive">
+                <span>{errorText}</span>
+              </Alert>
+            )}
 
-          <DirtyField dirty={isDirtyField("name")} onReset={() => resetField("name")} resetLabel="恢复用户名称">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-user-name">用户名称</Label>
-              <Input
-                id="edit-user-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={255}
-                disabled={pending}
-                autoComplete="off"
-              />
-            </div>
-          </DirtyField>
+            <DirtyField
+              dirty={isDirtyField("name")}
+              onReset={() => resetField("name")}
+              resetLabel="恢复用户名称"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-name">用户名称</Label>
+                <Input
+                  id="edit-user-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={255}
+                  disabled={pending}
+                  autoComplete="off"
+                />
+              </div>
+            </DirtyField>
 
-          <DirtyField dirty={isDirtyField("role")} onReset={() => resetField("role")} resetLabel="恢复角色">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-user-role">角色</Label>
-              <Select value={role} onValueChange={setRole}>
-                <SelectTrigger id="edit-user-role" className="w-full">
-                  <SelectValue placeholder="选择角色" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((item) => (
-                    <SelectItem key={item.key} value={item.key}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </DirtyField>
-
-          <DirtyField
-            dirty={isDirtyField("parentId")}
-            onReset={() => resetField("parentId")}
-            resetLabel="恢复上级用户"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-user-parent">上级用户</Label>
-              <Select value={parentId} onValueChange={setParentId}>
-                <SelectTrigger id="edit-user-parent" className="w-full">
-                  <SelectValue placeholder="选择上级" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SELECT_NONE_VALUE}>挂到根层级</SelectItem>
-                  {parents
-                    .filter((item) => item.id !== user?.id)
-                    .map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {"　".repeat(item.depth) + (item.depth > 0 ? "└ " : "") + item.name}
+            <DirtyField
+              dirty={isDirtyField("role")}
+              onReset={() => resetField("role")}
+              resetLabel="恢复角色"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-role">角色</Label>
+                <Select value={role} onValueChange={setRole}>
+                  <SelectTrigger id="edit-user-role" className="w-full">
+                    <SelectValue placeholder="选择角色" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roles.map((item) => (
+                      <SelectItem key={item.key} value={item.key}>
+                        {item.name}
                       </SelectItem>
                     ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </DirtyField>
+                  </SelectContent>
+                </Select>
+              </div>
+            </DirtyField>
 
-          <DirtyField dirty={isDirtyField("status")} onReset={() => resetField("status")} resetLabel="恢复状态">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-user-status">状态</Label>
-              <Select
-                value={status}
-                onValueChange={(next) => setStatus(next === "disabled" ? "disabled" : "active")}
-              >
-                <SelectTrigger id="edit-user-status" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">
-                    <span className="inline-flex items-center gap-1.5">
-                      <ACTION_ICONS.enable aria-hidden="true" className="h-3.5 w-3.5 text-success-text" />
-                      启用
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="disabled" disabled={isRoot}>
-                    <span className="inline-flex items-center gap-1.5">
-                      <ACTION_ICONS.disable aria-hidden="true" className="h-3.5 w-3.5 text-warning-text" />
-                      关闭
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              {isRoot && <p className="text-2xs text-faint">根用户不可关闭。</p>}
-            </div>
-          </DirtyField>
-        </div>
+            <DirtyField
+              dirty={isDirtyField("parentId")}
+              onReset={() => resetField("parentId")}
+              resetLabel="恢复上级用户"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-parent">上级用户</Label>
+                <Select value={parentId} onValueChange={setParentId}>
+                  <SelectTrigger id="edit-user-parent" className="w-full">
+                    <SelectValue placeholder="选择上级" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SELECT_NONE_VALUE}>挂到根层级</SelectItem>
+                    {parents
+                      .filter((item) => item.id !== user?.id)
+                      .map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {"　".repeat(item.depth) + (item.depth > 0 ? "└ " : "") + item.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </DirtyField>
 
-        <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={pending}>
-          <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
-            取消
-          </Button>
-          <DirtySaveButton dirty={isDirty} pending={pending} onClick={submit}>
-            保存
-          </DirtySaveButton>
-        </DirtyFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+            <DirtyField
+              dirty={isDirtyField("status")}
+              onReset={() => resetField("status")}
+              resetLabel="恢复状态"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-user-status">状态</Label>
+                <Select
+                  value={status}
+                  onValueChange={(next) => setStatus(next === "disabled" ? "disabled" : "active")}
+                >
+                  <SelectTrigger id="edit-user-status" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ACTION_ICONS.enable
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 text-success-text"
+                        />
+                        启用
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="disabled" disabled={isRoot}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ACTION_ICONS.disable
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 text-warning-text"
+                        />
+                        关闭
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {isRoot && <p className="text-2xs text-faint">根用户不可关闭。</p>}
+              </div>
+            </DirtyField>
+          </div>
+
+          <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={pending}>
+            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+              取消
+            </Button>
+            <DirtySaveButton dirty={isDirty} pending={pending} onClick={submit}>
+              保存
+            </DirtySaveButton>
+          </DirtyFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }

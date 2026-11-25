@@ -8,7 +8,13 @@ import { ChartCard } from "./chart-card";
 import { fmtMoney } from "./chart-format";
 import type { HeatmapRowOut } from "@/generated/contract";
 
-import { HEATMAP_METRICS, HEATMAP_RANGES, heatmapMetricLabel, type HeatmapMetric, type HeatmapRange } from "./report-types";
+import {
+  HEATMAP_METRICS,
+  HEATMAP_RANGES,
+  heatmapMetricLabel,
+  type HeatmapMetric,
+  type HeatmapRange,
+} from "./report-types";
 import { useReportsHeatmap } from "./use-reports";
 
 const CHIP =
@@ -102,7 +108,9 @@ function foldRows(rows: HeatmapRowOut[], groupKeyOf: (date: Date) => string): Ag
     folded.push({
       key,
       label: sameDay ? shortDate(first) : `${shortDate(first)} 至 ${shortDate(last)}`,
-      coverage: sameDay ? isoDate(first) : `${isoDate(first)} 至 ${isoDate(last)} · ${group.dates.length} 天`,
+      coverage: sameDay
+        ? isoDate(first)
+        : `${isoDate(first)} 至 ${isoDate(last)} · ${group.dates.length} 天`,
       values: group.values,
     });
   }
@@ -143,9 +151,13 @@ export function HeatmapCard() {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef(0);
 
-  const metricOptions = HEATMAP_METRICS.filter((option) => !option.permission || can(option.permission));
+  const metricOptions = HEATMAP_METRICS.filter(
+    (option) => !option.permission || can(option.permission),
+  );
   const fallback = metricOptions[0]?.value ?? "tokens";
-  const effectiveMetric = metricOptions.some((option) => option.value === metric) ? metric : fallback;
+  const effectiveMetric = metricOptions.some((option) => option.value === metric)
+    ? metric
+    : fallback;
   useEffect(() => {
     if (effectiveMetric !== metric) setMetric(effectiveMetric);
   }, [effectiveMetric, metric]);
@@ -170,7 +182,9 @@ export function HeatmapCard() {
   const rowH = data && !aggregated ? rowHeightFor(rowCount) : MIN_ROW_H;
   const contentHeight = rowCount * rowH;
   const aggRowH =
-    aggRowCount > 0 ? Math.floor((FRAME_HEIGHT - (aggRowCount - 1) * AGG_ROW_GAP) / aggRowCount) : 0;
+    aggRowCount > 0
+      ? Math.floor((FRAME_HEIGHT - (aggRowCount - 1) * AGG_ROW_GAP) / aggRowCount)
+      : 0;
   const aggCellH = Math.max(MIN_ROW_H - 2, Math.min(AGG_MAX_CELL_H, aggRowH - 2));
 
   // 换档位/指标后回到顶部，避免残留的 scrollTop 落在新内容之外（仅 7D 会滚动）。
@@ -295,7 +309,9 @@ export function HeatmapCard() {
                           key={`${row.key}-${column?.key ?? hour}`}
                           title={aggCellTitle(row, column?.label ?? "", value)}
                           className={
-                            value > 0 ? "block rounded-[2px] bg-primary" : "block rounded-[2px] bg-surface-2"
+                            value > 0
+                              ? "block rounded-[2px] bg-primary"
+                              : "block rounded-[2px] bg-surface-2"
                           }
                           style={{
                             height: aggCellH,
@@ -324,7 +340,11 @@ export function HeatmapCard() {
                     <div
                       key={row.key}
                       className="absolute inset-x-0 grid items-center gap-x-1"
-                      style={{ top: rowIndex * rowH, height: rowH, gridTemplateColumns: GRID_TEMPLATE }}
+                      style={{
+                        top: rowIndex * rowH,
+                        height: rowH,
+                        gridTemplateColumns: GRID_TEMPLATE,
+                      }}
                     >
                       <span className="truncate text-2xs text-faint" title={row.label}>
                         {row.label}
@@ -336,7 +356,9 @@ export function HeatmapCard() {
                             key={`${row.key}-${column?.key ?? hour}`}
                             title={cellTitle(row.label, column?.label ?? "", value)}
                             className={
-                              value > 0 ? "block rounded-[2px] bg-primary" : "block rounded-[2px] bg-surface-2"
+                              value > 0
+                                ? "block rounded-[2px] bg-primary"
+                                : "block rounded-[2px] bg-surface-2"
                             }
                             style={{
                               height: Math.max(MIN_ROW_H - 2, rowH - 2),

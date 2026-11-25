@@ -1,6 +1,9 @@
 const intFmt = new Intl.NumberFormat("zh-CN");
 // RPM 固定两位小数，整数部分仍带千分位（2572.01 → 2,572.01），与计数列对齐。
-const rpmFmt = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rpmFmt = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 /**
  * 整数千分位（DESIGN-AUDIT §5 / W5-D2）：计数、词元、TPM、尝试次数、输入/输出词元一律
@@ -158,7 +161,11 @@ export function currencySymbol(currency?: string | null): string {
   return CURRENCY_SYMBOLS[code] ?? code + " ";
 }
 
-function moneyText(micro: number | null | undefined, currency: string | null | undefined, digits: number): string {
+function moneyText(
+  micro: number | null | undefined,
+  currency: string | null | undefined,
+  digits: number,
+): string {
   if (micro === null || micro === undefined || !Number.isFinite(micro)) return "-";
   const value = micro / 1_000_000;
   const sign = value < 0 ? "-" : "";
@@ -224,7 +231,10 @@ export function yuanInput(micro: number): string {
  * 避免 ¥0.00 掩盖真实单价（含 0 = 明示零价）；未配置回「—」。
  * 入参可以是十进制字符串（价目表）或数字（已从 micro 折算的元）。
  */
-export function fmtPriceAmount(value: string | number | null | undefined, currency?: string | null): string {
+export function fmtPriceAmount(
+  value: string | number | null | undefined,
+  currency?: string | null,
+): string {
   const text = value === null || value === undefined ? "" : String(value).trim();
   if (text === "") return "-";
   const symbol = currencySymbol(currency);
@@ -243,7 +253,10 @@ export function fmtPricePerM(value: string | null | undefined): string {
 }
 
 /** 微单位单价（元 / 1M 词元，micro）按 2 位小数展示；不足 0.01 升 4 位；缺值回「—」。 */
-export function fmtUnitPriceMicro(micro: number | null | undefined, currency?: string | null): string {
+export function fmtUnitPriceMicro(
+  micro: number | null | undefined,
+  currency?: string | null,
+): string {
   if (micro === null || micro === undefined || !Number.isFinite(micro)) return "-";
   return fmtPriceAmount(micro / 1_000_000, currency);
 }

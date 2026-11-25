@@ -404,9 +404,7 @@ def control_plane_engine() -> Iterator[Engine]:
     admin = _admin()
     with admin.connect() as connection:
         connection.execute(text(f"CREATE DATABASE {_quote(name)}"))
-        connection.execute(
-            text(f"COMMENT ON DATABASE {_quote(name)} IS '{TEST_DB_COMMENT}'")
-        )
+        connection.execute(text(f"COMMENT ON DATABASE {_quote(name)} IS '{TEST_DB_COMMENT}'"))
     engine = create_engine(_render(url.set(database=name)), future=True)
     try:
         init_db(engine)

@@ -81,9 +81,7 @@ def _money(bucket: _Bucket, rates: dict[str, int], report_currency: str) -> dict
     charge_micro = sum(
         money.convert(bucket.charges.get(code, 0), code, rates) or 0 for code in codes
     )
-    cost_micro = sum(
-        money.convert(bucket.costs.get(code, 0), code, rates) or 0 for code in codes
-    )
+    cost_micro = sum(money.convert(bucket.costs.get(code, 0), code, rates) or 0 for code in codes)
     return {
         "currency": report_currency,
         "charge_micro": charge_micro,
@@ -113,11 +111,7 @@ def _add(bucket: _Bucket, charge: ChargeEntryORM, cost: CostEntryORM | None) -> 
     bucket.input_tokens += int(charge.input_tokens or 0)
     bucket.output_tokens += int(charge.output_tokens or 0)
     charge_currency = _currency(charge.currency)
-    if (
-        charge.amount_micro is not None
-        and charge_currency
-        and charge.status in ("ok", "free")
-    ):
+    if charge.amount_micro is not None and charge_currency and charge.status in ("ok", "free"):
         bucket.charges[charge_currency] += int(charge.amount_micro)
     if cost is not None and cost.status == "ok" and cost.amount_micro is not None:
         cost_currency = _currency(cost.currency)

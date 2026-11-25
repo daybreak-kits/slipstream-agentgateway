@@ -121,9 +121,7 @@ def test_cleanup_pass_prunes_everything_outside_the_whitelist(driver):
     _contract, adapter, managed_id = driver
     adapter.materialize_credentials(_two_credentials())
 
-    result = adapter.materialize_credentials(
-        [CredentialFile(ref="ups_a#2", plaintext="secret-b")]
-    )
+    result = adapter.materialize_credentials([CredentialFile(ref="ups_a#2", plaintext="secret-b")])
 
     assert result.stale == (managed_id("ups_a#1"),)
     assert result.deleted == (managed_id("ups_a#1"),)
@@ -150,9 +148,7 @@ def test_write_phase_keeps_managed_refs_until_the_cleanup_pass(driver):
     )
     assert audit.stale == (managed_id("ups_a#1"),), "写阶段不得顺手清理"
 
-    cleanup = adapter.materialize_credentials(
-        [CredentialFile(ref="ups_a#2", plaintext="secret-b")]
-    )
+    cleanup = adapter.materialize_credentials([CredentialFile(ref="ups_a#2", plaintext="secret-b")])
     assert cleanup.deleted == (managed_id("ups_a#1"),)
 
 

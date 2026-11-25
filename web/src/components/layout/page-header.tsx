@@ -26,7 +26,12 @@ export function PageHeader({
   return (
     <header className={cn("space-y-1", className)}>
       <div className="flex flex-wrap items-end justify-between gap-x-3" data-slot="page-head-row">
-        <h1 className="min-w-0 flex-1 truncate text-h1 font-semibold tracking-tight text-title" title={title}>{title}</h1>
+        <h1
+          className="min-w-0 flex-1 truncate text-h1 font-semibold tracking-tight text-title"
+          title={title}
+        >
+          {title}
+        </h1>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {description ? (

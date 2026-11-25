@@ -144,7 +144,8 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
   let cursor = 0;
   for (const match of text.matchAll(fence)) {
     const start = match.index ?? 0;
-    if (start > cursor) blocks.push(<Prose key={"t" + blocks.length} text={text.slice(cursor, start)} />);
+    if (start > cursor)
+      blocks.push(<Prose key={"t" + blocks.length} text={text.slice(cursor, start)} />);
     blocks.push(
       <pre
         key={"c" + blocks.length}
@@ -155,8 +156,11 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
     );
     cursor = start + match[0].length;
   }
-  if (cursor < text.length) blocks.push(<Prose key={"t" + blocks.length} text={text.slice(cursor)} />);
-  return <div className={cn("space-y-1.5 text-2sm leading-relaxed text-body", className)}>{blocks}</div>;
+  if (cursor < text.length)
+    blocks.push(<Prose key={"t" + blocks.length} text={text.slice(cursor)} />);
+  return (
+    <div className={cn("space-y-1.5 text-2sm leading-relaxed text-body", className)}>{blocks}</div>
+  );
 }
 
 function costLabel(usage: PlaygroundUsage): string {
@@ -176,12 +180,9 @@ function UsageLine({ usage, canSeeCost }: { usage: PlaygroundUsage; canSeeCost: 
   ];
   if (canSeeCost) parts.push(costLabel(usage));
   parts.push("TTFT " + (usage.ttftMs === null ? "-" : fmtInt(usage.ttftMs) + "ms"));
+  parts.push("总耗时 " + (usage.elapsedMs === null ? "-" : fmtSeconds(usage.elapsedMs)));
   parts.push(
-    "总耗时 " + (usage.elapsedMs === null ? "-" : fmtSeconds(usage.elapsedMs)),
-  );
-  parts.push(
-    "吞吐 " +
-      (usage.throughput === null ? "-" : fmtThroughput(usage.throughput) + " tok/s"),
+    "吞吐 " + (usage.throughput === null ? "-" : fmtThroughput(usage.throughput) + " tok/s"),
   );
   if (canSeeCost && typeof usage.chargeMicro === "number") {
     parts.push("花费 " + fmtCny(usage.chargeMicro));
@@ -312,9 +313,14 @@ export function MessageList({
               )}
             >
               {message.content ? (
-                <MarkdownLite text={message.content} className={isUser ? "text-title" : undefined} />
+                <MarkdownLite
+                  text={message.content}
+                  className={isUser ? "text-title" : undefined}
+                />
               ) : streaming ? (
-                <span className="text-2xs text-faint">{message.streamed ? "等待首个 token…" : "正在生成整段回复…"}</span>
+                <span className="text-2xs text-faint">
+                  {message.streamed ? "等待首个 token…" : "正在生成整段回复…"}
+                </span>
               ) : null}
               {streaming ? (
                 <span className="ml-0.5 inline-block h-3.5 w-1 animate-pulse bg-primary align-text-bottom" />

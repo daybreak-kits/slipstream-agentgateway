@@ -18,12 +18,26 @@ export interface ActionButtonProps extends Omit<ButtonProps, "variant" | "size">
  * 始终「图标 + 文字」双编码，不只靠颜色；图标与色 tone 来自 lib/icons 单一来源，页面不再自拼。
  */
 export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(function ActionButton(
-  { action, variant = "ghost", size = "sm", className, iconClassName = "h-3.5 w-3.5", children, ...rest },
+  {
+    action,
+    variant = "ghost",
+    size = "sm",
+    className,
+    iconClassName = "h-3.5 w-3.5",
+    children,
+    ...rest
+  },
   ref,
 ) {
   const Icon = ACTION_ICONS[action];
   return (
-    <Button ref={ref} variant={variant} size={size} className={cn(toneText(ACTION_TONES[action]), className)} {...rest}>
+    <Button
+      ref={ref}
+      variant={variant}
+      size={size}
+      className={cn(toneText(ACTION_TONES[action]), className)}
+      {...rest}
+    >
       <Icon aria-hidden="true" className={iconClassName} />
       {children}
     </Button>

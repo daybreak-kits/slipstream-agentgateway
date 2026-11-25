@@ -43,7 +43,9 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
     return (
       <div className="space-y-2">
         <Alert variant="destructive">
-          <AlertDescription>{error instanceof Error ? error.message : "指标加载失败，请稍后重试"}</AlertDescription>
+          <AlertDescription>
+            {error instanceof Error ? error.message : "指标加载失败，请稍后重试"}
+          </AlertDescription>
         </Alert>
         <Button variant="outline" size="sm" onClick={onRetry}>
           重试
@@ -62,7 +64,11 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
   const totalTokens = totals?.tokens ?? inputTokens + cacheTokens + outputTokens;
   const activeMinutes = totals?.active_minutes ?? 0;
   // 缓存命中率 = 缓 ÷（入 + 缓）＝ 缓 ÷ 折算 input（GLOSSARY §5，复用 logs 口径公式）
-  const cacheFraction = cacheHitFraction(totals?.input_tokens ?? 0, totals?.cache_read_tokens ?? 0, totals?.cache_write_tokens ?? 0);
+  const cacheFraction = cacheHitFraction(
+    totals?.input_tokens ?? 0,
+    totals?.cache_read_tokens ?? 0,
+    totals?.cache_write_tokens ?? 0,
+  );
 
   const charge = totals?.charge_micro;
   const cost = totals?.cost_micro;
@@ -107,7 +113,13 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
       <MetricCard
         label="缓存"
         value={loading ? undefined : cacheTokens > 0 ? fmtInt(cacheTokens) : "无缓存"}
-        hint={loading ? undefined : cacheFraction === null ? "无缓存" : `命中率 ${fmtPct(cacheFraction)}`}
+        hint={
+          loading
+            ? undefined
+            : cacheFraction === null
+              ? "无缓存"
+              : `命中率 ${fmtPct(cacheFraction)}`
+        }
         icon={METRIC_ICONS.cache.icon}
         tone={METRIC_ICONS.cache.tone}
         loading={loading}
@@ -116,7 +128,11 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
         <MetricCard
           label="费用"
           value={loading || charge === undefined ? undefined : fmtMoney(charge, currency)}
-          hint={avgPerMillion === null ? "平均 - 元/百万词元" : `平均 ${fmtFixed(avgPerMillion)} 元/百万词元`}
+          hint={
+            avgPerMillion === null
+              ? "平均 - 元/百万词元"
+              : `平均 ${fmtFixed(avgPerMillion)} 元/百万词元`
+          }
           icon={METRIC_ICONS.charge.icon}
           tone={METRIC_ICONS.charge.tone}
           loading={loading}
@@ -126,7 +142,9 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
         <MetricCard
           label="成本 · 毛利率"
           value={loading || cost === undefined ? undefined : fmtMoney(cost, currency)}
-          hint={marginRate === null ? "毛利率 -（缺花费账或暂无金额）" : `毛利率 ${fmtPct(marginRate)}`}
+          hint={
+            marginRate === null ? "毛利率 -（缺花费账或暂无金额）" : `毛利率 ${fmtPct(marginRate)}`
+          }
           icon={METRIC_ICONS.cost.icon}
           tone={METRIC_ICONS.cost.tone}
           loading={loading}

@@ -1,6 +1,16 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Bell, Check, Coins, Copy, KeyRound, Monitor, Moon, Palette, Save, Sun, UserRound,
+  Bell,
+  Check,
+  Coins,
+  Copy,
+  KeyRound,
+  Monitor,
+  Moon,
+  Palette,
+  Save,
+  Sun,
+  UserRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
@@ -19,8 +29,19 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
 import { usePermissions } from "@/lib/permissions";
-import { useConnection, usePreferencesSync, useSavePreferences, useSaveProfile } from "@/lib/settings-ia";
-import { dataPlanePortCopy, defaultBaseUrl, effectiveBaseUrl, isDataPlaneEnabled, isPortEnabled } from "@/lib/url";
+import {
+  useConnection,
+  usePreferencesSync,
+  useSavePreferences,
+  useSaveProfile,
+} from "@/lib/settings-ia";
+import {
+  dataPlanePortCopy,
+  defaultBaseUrl,
+  effectiveBaseUrl,
+  isDataPlaneEnabled,
+  isPortEnabled,
+} from "@/lib/url";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { controlPlane } from "@/lib/control-plane";
@@ -28,8 +49,6 @@ import type { UserPreferences } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 // docs/api-contract.md：POST /admin/auth/change-password（自助改密，ADR-019）；
-
-
 
 type SectionKey = "profile" | "theme" | "tokens" | "spend" | "notifications";
 
@@ -160,14 +179,27 @@ function ProfileSection() {
     if (me.data?.name) setName(me.data.name);
   }, [me.data?.name]);
 
-  if (me.isPending) return <SettingsGrid>{Array.from({ length: 3 }, (_, i) => <TileSkeleton key={i} />)}</SettingsGrid>;
+  if (me.isPending)
+    return (
+      <SettingsGrid>
+        {Array.from({ length: 3 }, (_, i) => (
+          <TileSkeleton key={i} />
+        ))}
+      </SettingsGrid>
+    );
 
   const current = me.data;
   if (!current) {
     return (
       <SettingsGrid>
-        <SettingsTile title="个人资料" hint="未取得登录身份" className="md:col-span-3 xl:col-span-6">
-          <Button variant="outline" size="sm" onClick={() => void me.refetch()}>重试</Button>
+        <SettingsTile
+          title="个人资料"
+          hint="未取得登录身份"
+          className="md:col-span-3 xl:col-span-6"
+        >
+          <Button variant="outline" size="sm" onClick={() => void me.refetch()}>
+            重试
+          </Button>
         </SettingsTile>
       </SettingsGrid>
     );
@@ -179,7 +211,13 @@ function ProfileSection() {
   return (
     <SettingsGrid>
       <SettingsTile title="显示名" hint="用于顶栏与操作记录，保存后立即生效。">
-        <Input className="h-8" value={name} onChange={(event) => setName(event.target.value)} maxLength={255} aria-label="显示名" />
+        <Input
+          className="h-8"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={255}
+          aria-label="显示名"
+        />
         <Button
           size="sm"
           variant="primary"
@@ -206,11 +244,17 @@ function ProfileSection() {
         <p className="text-2xs text-faint">当前身份</p>
         <p className="text-2sm text-title">{current.name || current.username}</p>
         <p className="text-2xs text-faint">
-          {current.expires_at ? "有效期至 " + fmtMs(Date.parse(current.expires_at)) : "有效期由控制面会话策略决定"}
+          {current.expires_at
+            ? "有效期至 " + fmtMs(Date.parse(current.expires_at))
+            : "有效期由控制面会话策略决定"}
         </p>
       </SettingsTile>
       <PasswordTile />
-      <SettingsTile title="权限" hint="来自 /admin/auth/me，前端只用于显隐，后端仍强制校验。" className="md:col-span-3 xl:col-span-3">
+      <SettingsTile
+        title="权限"
+        hint="来自 /admin/auth/me，前端只用于显隐，后端仍强制校验。"
+        className="md:col-span-3 xl:col-span-3"
+      >
         <div className="flex flex-wrap gap-1">
           {current.permissions.length === 0 ? (
             <span className="text-2xs text-faint">没有额外权限</span>
@@ -238,8 +282,10 @@ function ThemeSection() {
     save.mutate(
       { ...prefs.preferences, theme: next },
       {
-        onSuccess: () => toast.success("主题已保存", { description: "已写入用户设置，换浏览器登录仍生效" }),
-        onError: (error) => toast.error("主题已在本机生效，但保存到用户设置失败", { description: error.message }),
+        onSuccess: () =>
+          toast.success("主题已保存", { description: "已写入用户设置，换浏览器登录仍生效" }),
+        onError: (error) =>
+          toast.error("主题已在本机生效，但保存到用户设置失败", { description: error.message }),
       },
     );
   };
@@ -249,7 +295,9 @@ function ThemeSection() {
       <ToggleGroup
         type="single"
         value={theme}
-        onValueChange={(next) => { if (next) choose(next as Theme); }}
+        onValueChange={(next) => {
+          if (next) choose(next as Theme);
+        }}
         aria-label="主题"
         className="contents"
       >
@@ -275,7 +323,9 @@ function ThemeSection() {
         <p className="text-2sm text-title">
           {theme === "light" ? "浅色" : theme === "dark" ? "深色" : "跟随系统"}
         </p>
-        <p className="text-2xs text-faint">{prefs.isLoading ? "正在同步用户设置…" : "已同步到用户设置"}</p>
+        <p className="text-2xs text-faint">
+          {prefs.isLoading ? "正在同步用户设置…" : "已同步到用户设置"}
+        </p>
       </SettingsTile>
     </SettingsGrid>
   );
@@ -324,7 +374,9 @@ function ConnectionKeysSection() {
         }
         className="md:col-span-3 xl:col-span-2"
       >
-        <p className="break-all font-mono text-2sm text-title">{connection.isPending ? "读取中…" : address}</p>
+        <p className="break-all font-mono text-2sm text-title">
+          {connection.isPending ? "读取中…" : address}
+        </p>
         <div className="flex gap-1.5">
           <Button
             variant="outline"
@@ -345,8 +397,14 @@ function ConnectionKeysSection() {
           </Button>
         </div>
       </SettingsTile>
-      <SettingsTile title="Base URL" hint="OpenAI 兼容客户端填这个地址。" className="md:col-span-3 xl:col-span-2">
-        <p className="break-all font-mono text-2sm text-title">{connection.isPending ? "读取中…" : baseUrl}</p>
+      <SettingsTile
+        title="Base URL"
+        hint="OpenAI 兼容客户端填这个地址。"
+        className="md:col-span-3 xl:col-span-2"
+      >
+        <p className="break-all font-mono text-2sm text-title">
+          {connection.isPending ? "读取中…" : baseUrl}
+        </p>
         <Button
           variant="outline"
           size="sm"
@@ -359,7 +417,11 @@ function ConnectionKeysSection() {
       </SettingsTile>
       <SettingsTile
         title="我的密钥"
-        hint={canReadKeys ? "只展示掩码；明文只在创建时返回一次。" : "当前角色没有 apikeys:read，请联系管理用户获取密钥。"}
+        hint={
+          canReadKeys
+            ? "只展示掩码；明文只在创建时返回一次。"
+            : "当前角色没有 apikeys:read，请联系管理用户获取密钥。"
+        }
         className="md:col-span-3 xl:col-span-2"
       >
         {!canReadKeys ? (
@@ -367,7 +429,9 @@ function ConnectionKeysSection() {
         ) : keys.isPending ? (
           <Skeleton className="h-6 w-full" />
         ) : keys.isError ? (
-          <p className="text-2xs text-danger-text">密钥列表加载失败：{(keys.error as Error).message}</p>
+          <p className="text-2xs text-danger-text">
+            密钥列表加载失败：{(keys.error as Error).message}
+          </p>
         ) : (keys.data?.length ?? 0) === 0 ? (
           <p className="text-2xs text-faint">还没有连接密钥。</p>
         ) : (
@@ -388,7 +452,11 @@ function ConnectionKeysSection() {
           </Link>
         )}
       </SettingsTile>
-      <SettingsTile title="接入示例" hint="把占位密钥换成你的连接密钥。" className="md:col-span-3 xl:col-span-6">
+      <SettingsTile
+        title="接入示例"
+        hint="把占位密钥换成你的连接密钥。"
+        className="md:col-span-3 xl:col-span-6"
+      >
         {connection.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : dataPlaneEnabled ? (
@@ -396,15 +464,18 @@ function ConnectionKeysSection() {
             <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-2 text-2xs leading-5">
               <code className="font-mono text-body">{curlSample}</code>
             </pre>
-            <Button variant="outline" size="sm" className="self-start" onClick={() => void copyText(curlSample, "接入示例")}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => void copyText(curlSample, "接入示例")}
+            >
               <Copy className="h-3.5 w-3.5" />
               复制
             </Button>
           </>
         ) : (
-          <p className="text-2xs text-faint">
-            {dataPlanePortCopy("example-disabled")}
-          </p>
+          <p className="text-2xs text-faint">{dataPlanePortCopy("example-disabled")}</p>
         )}
       </SettingsTile>
     </SettingsGrid>
@@ -424,14 +495,28 @@ function SpendSection() {
   const showMargin = can("billing:cost") && stats?.margin_micro !== undefined;
 
   if (spend.isPending) {
-    return <SettingsGrid>{Array.from({ length: 4 }, (_, i) => <TileSkeleton key={i} />)}</SettingsGrid>;
+    return (
+      <SettingsGrid>
+        {Array.from({ length: 4 }, (_, i) => (
+          <TileSkeleton key={i} />
+        ))}
+      </SettingsGrid>
+    );
   }
   if (spend.isError || !stats) {
     return (
       <SettingsGrid>
-        <SettingsTile title="我的花费" hint="近 30 天；数据来自用户层级账单接口。" className="md:col-span-3 xl:col-span-6">
-          <p className="text-2xs text-danger-text">花费加载失败：{spend.error?.message ?? "没有账单权限"}</p>
-          <Button variant="outline" size="sm" onClick={() => void spend.refetch()}>重试</Button>
+        <SettingsTile
+          title="我的花费"
+          hint="近 30 天；数据来自用户层级账单接口。"
+          className="md:col-span-3 xl:col-span-6"
+        >
+          <p className="text-2xs text-danger-text">
+            花费加载失败：{spend.error?.message ?? "没有账单权限"}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void spend.refetch()}>
+            重试
+          </Button>
         </SettingsTile>
       </SettingsGrid>
     );
@@ -443,8 +528,12 @@ function SpendSection() {
         <p className="tnum text-metric font-semibold text-title">{fmtInt(stats.requests)}</p>
       </SettingsTile>
       <SettingsTile title="词元合计" hint="近 30 天">
-        <p className="tnum text-metric font-semibold text-title">{fmtInt(stats.input_tokens + stats.output_tokens)}</p>
-        <p className="text-2xs text-faint">输入 {fmtInt(stats.input_tokens)} · 输出 {fmtInt(stats.output_tokens)}</p>
+        <p className="tnum text-metric font-semibold text-title">
+          {fmtInt(stats.input_tokens + stats.output_tokens)}
+        </p>
+        <p className="text-2xs text-faint">
+          输入 {fmtInt(stats.input_tokens)} · 输出 {fmtInt(stats.output_tokens)}
+        </p>
       </SettingsTile>
       <SettingsTile title="我的花费" hint="近 30 天 · 营收口径">
         <p className="tnum text-metric font-semibold text-title">
@@ -454,14 +543,18 @@ function SpendSection() {
       {showCost && (
         <SettingsTile title="成本" hint="近 30 天 · 上游成本（billing:cost）">
           <p className="tnum text-metric font-semibold text-title">
-            {stats.cost_micro === null || stats.cost_micro === undefined ? "-" : fmtCny(stats.cost_micro)}
+            {stats.cost_micro === null || stats.cost_micro === undefined
+              ? "-"
+              : fmtCny(stats.cost_micro)}
           </p>
         </SettingsTile>
       )}
       {showMargin && (
         <SettingsTile title="毛利" hint="近 30 天 · 花费 − 成本">
           <p className="tnum text-metric font-semibold text-title">
-            {stats.margin_micro === null || stats.margin_micro === undefined ? "-" : fmtCny(stats.margin_micro)}
+            {stats.margin_micro === null || stats.margin_micro === undefined
+              ? "-"
+              : fmtCny(stats.margin_micro)}
           </p>
         </SettingsTile>
       )}
@@ -470,7 +563,11 @@ function SpendSection() {
           去账单页查看 →
         </Link>
       </SettingsTile>
-      <SettingsTile title="口径说明" hint="只读聚合字段，不在此处改价。" className="md:col-span-3 xl:col-span-6">
+      <SettingsTile
+        title="口径说明"
+        hint="只读聚合字段，不在此处改价。"
+        className="md:col-span-3 xl:col-span-6"
+      >
         <p className="text-2xs text-faint">
           金额按整数 micro 记账（1 元 = 1,000,000 micro），界面折元保留两位小数。
           成本与毛利字段只在具备 billing:cost 时由后端返回；无权限时接口里没有这些键。
@@ -493,17 +590,24 @@ function NotificationsSection() {
   const current = draft ?? prefs.preferences;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(prefs.preferences);
 
-  const toggle = (key: NotifyKey, value: boolean) =>
-    setDraft({ ...current, [key]: value });
+  const toggle = (key: NotifyKey, value: boolean) => setDraft({ ...current, [key]: value });
 
   return (
     <SettingsGrid>
       {NOTIFY_PREFS.map((item) => (
         <SettingsTile key={item.key} title={item.title} hint={item.hint}>
-          <Switch checked={current[item.key]} onCheckedChange={(value) => toggle(item.key, value)} aria-label={item.title} />
+          <Switch
+            checked={current[item.key]}
+            onCheckedChange={(value) => toggle(item.key, value)}
+            aria-label={item.title}
+          />
         </SettingsTile>
       ))}
-      <SettingsTile title="个人简介" hint="会随偏好一起保存，最多 500 字。" className="md:col-span-3 xl:col-span-3">
+      <SettingsTile
+        title="个人简介"
+        hint="会随偏好一起保存，最多 500 字。"
+        className="md:col-span-3 xl:col-span-3"
+      >
         <Textarea
           value={current.bio}
           maxLength={500}
@@ -513,7 +617,11 @@ function NotificationsSection() {
           aria-label="个人简介"
         />
       </SettingsTile>
-      <SettingsTile title="保存" hint="通知偏好只存储、不投递；保存后本账号生效。" className="md:col-span-3 xl:col-span-6">
+      <SettingsTile
+        title="保存"
+        hint="通知偏好只存储、不投递；保存后本账号生效。"
+        className="md:col-span-3 xl:col-span-6"
+      >
         <div className="flex items-center gap-2">
           <Button
             variant="primary"
@@ -548,7 +656,10 @@ export function SettingsPage() {
         description="只影响你自己的账号与浏览器；连接地址来自运营设置，所有用户共用。"
       />
 
-      <nav aria-label="用户设置子导航" className="flex flex-wrap items-center gap-1 border-b border-border pb-2">
+      <nav
+        aria-label="用户设置子导航"
+        className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
+      >
         {SECTIONS.map((item) => (
           <NavLink
             key={item.key}

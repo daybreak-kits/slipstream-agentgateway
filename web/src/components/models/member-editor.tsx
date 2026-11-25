@@ -51,9 +51,14 @@ function memberInputs(
  * 成员展示名与整页 chip 流一致，统一为「上游渠道/模型」（ticket 14）。
  */
 export function MemberEditor({
-  members, upstreamModels, mode, onChange,
+  members,
+  upstreamModels,
+  mode,
+  onChange,
 }: {
-  members: MemberDraft[]; upstreamModels: UpstreamModel[]; mode: RoutingMode;
+  members: MemberDraft[];
+  upstreamModels: UpstreamModel[];
+  mode: RoutingMode;
   onChange: (next: MemberDraft[]) => void;
 }) {
   const [pick, setPick] = useState("");
@@ -66,7 +71,9 @@ export function MemberEditor({
     const model = upstreamModels.find((item) => item.id === modelId);
     return model ? memberChipLabel(model.upstream_name, model.name) : modelId;
   };
-  const available = upstreamModels.filter((m) => !members.some((member) => member.upstream_model_id === m.id));
+  const available = upstreamModels.filter(
+    (m) => !members.some((member) => member.upstream_model_id === m.id),
+  );
   const update = (index: number, patch: Partial<MemberDraft>) => {
     onChange(members.map((member, i) => (i === index ? { ...member, ...patch } : member)));
   };
@@ -86,7 +93,15 @@ export function MemberEditor({
           size="sm"
           disabled={pick === ""}
           onClick={() => {
-            onChange([...members, { upstream_model_id: pick, priority: String(nextPriority(members)), weight: "", when: "" }]);
+            onChange([
+              ...members,
+              {
+                upstream_model_id: pick,
+                priority: String(nextPriority(members)),
+                weight: "",
+                when: "",
+              },
+            ]);
             setPick("");
           }}
         >
@@ -96,17 +111,30 @@ export function MemberEditor({
       </div>
       <div className="max-h-64 space-y-2 overflow-auto pr-1">
         {members.map((member, index) => (
-          <div key={member.upstream_model_id + ":" + index} className="grid grid-cols-12 items-center gap-1 rounded-md border border-border p-2">
-            <span className="col-span-4 truncate text-2sm text-body" title={labelOf(member.upstream_model_id)}>
+          <div
+            key={member.upstream_model_id + ":" + index}
+            className="grid grid-cols-12 items-center gap-1 rounded-md border border-border p-2"
+          >
+            <span
+              className="col-span-4 truncate text-2sm text-body"
+              title={labelOf(member.upstream_model_id)}
+            >
               {labelOf(member.upstream_model_id)}
             </span>
             {memberInputs(member, index, mode, update)}
-            <Button variant="ghost" size="sm" className="col-span-1 text-danger-text" onClick={() => onChange(members.filter((_, i) => i !== index))}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="col-span-1 text-danger-text"
+              onClick={() => onChange(members.filter((_, i) => i !== index))}
+            >
               <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 移除
             </Button>
           </div>
         ))}
-        {members.length === 0 ? <p className="text-2xs text-faint">暂无成员；创建公开模型时至少需要一个成员才能路由。</p> : null}
+        {members.length === 0 ? (
+          <p className="text-2xs text-faint">暂无成员；创建公开模型时至少需要一个成员才能路由。</p>
+        ) : null}
       </div>
       {e20Hint ? <p className="text-2xs text-warning-text">{e20Hint}</p> : null}
     </div>

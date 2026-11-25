@@ -4,7 +4,12 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "@/lib/notify";
 
 import {
-  coolingUntil, isCooling, modelRowRank, modelRowTone, modelStatusKind, useAvailabilityMutation,
+  coolingUntil,
+  isCooling,
+  modelRowRank,
+  modelRowTone,
+  modelStatusKind,
+  useAvailabilityMutation,
 } from "@/components/models/availability";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
@@ -66,7 +71,10 @@ export function UpstreamModelsPanel({
     queryFn: () => controlPlane.upstreams.listModelTestResults(upstream.id),
     refetchInterval: 60_000,
   });
-  const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({ open: false, initial: null });
+  const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
+    open: false,
+    initial: null,
+  });
   const [deleting, setDeleting] = useState<UpstreamModel | null>(null);
   // ticket 11：冷却设置进抽屉，行内只保留「解除」快捷入口。
   const availability = useAvailabilityMutation("upstream");
@@ -118,7 +126,10 @@ export function UpstreamModelsPanel({
       cell: (c) => (
         <span className="inline-flex items-center gap-1.5">
           <span className="tnum font-medium text-title">{c.row.original.name}</span>
-          <StatusIcon kind={modelStatusKind(c.row.original)} cooldownUntilMs={coolingUntil(c.row.original)} />
+          <StatusIcon
+            kind={modelStatusKind(c.row.original)}
+            cooldownUntilMs={coolingUntil(c.row.original)}
+          />
         </span>
       ),
     },
@@ -142,7 +153,8 @@ export function UpstreamModelsPanel({
       meta: { width: "10rem" },
       cell: (c) => (
         <span className="tnum text-2sm text-body">
-          {fmtPricePerM(c.row.original.cost_input_per_1m)} · {fmtPricePerM(c.row.original.cost_output_per_1m)} · {fmtMarkup(c.row.original.markup)}
+          {fmtPricePerM(c.row.original.cost_input_per_1m)} ·{" "}
+          {fmtPricePerM(c.row.original.cost_output_per_1m)} · {fmtMarkup(c.row.original.markup)}
         </span>
       ),
     },
@@ -154,19 +166,23 @@ export function UpstreamModelsPanel({
       cell: (c) => {
         const row = c.row.original;
         if (probe.session.running && probe.session.currentModelId === row.id) {
-          return (
-            <ResultCell primary={<Badge tone="info">测试中…</Badge>} />
-          );
+          return <ResultCell primary={<Badge tone="info">测试中…</Badge>} />;
         }
         const sessionItem = probe.session.results[row.id];
         const persistedItem = persistedByModel.get(row.id);
-        const item = sessionItem ?? (persistedItem ? persistedToProbeItem(persistedItem) : undefined);
+        const item =
+          sessionItem ?? (persistedItem ? persistedToProbeItem(persistedItem) : undefined);
         if (!item) return <ResultCell primary={<span className="text-faint">未测试</span>} />;
         const title = sessionItem
           ? "本次会话测试结果"
           : persistedItem
-            ? "最近一次 " + formatDateTime(persistedItem.started_at_ms, timezone) +
-              " · 输入 " + fmtInt(persistedItem.input_tokens) + " / 输出 " + fmtInt(persistedItem.output_tokens) + " tokens"
+            ? "最近一次 " +
+              formatDateTime(persistedItem.started_at_ms, timezone) +
+              " · 输入 " +
+              fmtInt(persistedItem.input_tokens) +
+              " / 输出 " +
+              fmtInt(persistedItem.output_tokens) +
+              " tokens"
             : undefined;
         return (
           <span title={title}>
@@ -194,7 +210,11 @@ export function UpstreamModelsPanel({
             >
               测试
             </ActionButton>
-            <ActionButton action="edit" size="dense" onClick={() => setDrawer({ open: true, initial: row })}>
+            <ActionButton
+              action="edit"
+              size="dense"
+              onClick={() => setDrawer({ open: true, initial: row })}
+            >
               编辑
             </ActionButton>
             <ActionButton
@@ -219,7 +239,9 @@ export function UpstreamModelsPanel({
               action="delete"
               size="dense"
               disabled={(row.target_count ?? 0) > 0}
-              title={(row.target_count ?? 0) > 0 ? "被公开模型成员引用，先移除成员再删除" : undefined}
+              title={
+                (row.target_count ?? 0) > 0 ? "被公开模型成员引用，先移除成员再删除" : undefined
+              }
               onClick={() => setDeleting(row)}
             >
               删除
@@ -260,9 +282,13 @@ export function UpstreamModelsPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
-        <span className="text-2xs text-faint">测试请求使用内置“测试专用”凭据，结果写入使用日志。</span>
+        <span className="text-2xs text-faint">
+          测试请求使用内置“测试专用”凭据，结果写入使用日志。
+        </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {probe.running ? <ModelProbeProgress session={probe.session} onCancel={probe.cancel} /> : null}
+          {probe.running ? (
+            <ModelProbeProgress session={probe.session} onCancel={probe.cancel} />
+          ) : null}
           {finished ? (
             <>
               <span className="text-2xs text-body">
@@ -276,7 +302,9 @@ export function UpstreamModelsPanel({
               </Button>
             </>
           ) : null}
-          {probe.session.error !== "" ? <span className="text-2xs text-danger-text">{probe.session.error}</span> : null}
+          {probe.session.error !== "" ? (
+            <span className="text-2xs text-danger-text">{probe.session.error}</span>
+          ) : null}
         </div>
       </div>
 
@@ -308,12 +336,16 @@ export function UpstreamModelsPanel({
       ) : null}
       <ConfirmDialog
         open={deleting !== null}
-        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
         title={"删除上游模型 " + (deleting?.name ?? "") + "？"}
         description="被公开模型引用的模型不能删除；历史计费流水保留。此操作不可逆。"
         confirmLabel="确认删除"
         destructive
-        onConfirm={() => { if (deleting !== null) del.mutate(deleting); }}
+        onConfirm={() => {
+          if (deleting !== null) del.mutate(deleting);
+        }}
       />
     </div>
   );

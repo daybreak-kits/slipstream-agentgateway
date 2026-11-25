@@ -195,9 +195,7 @@ def create_telemetry_app(sink: AttemptSink) -> FastAPI:
 
     @app.post(TRACE_PATH)
     async def receive_traces(request: Request) -> Response:
-        content_type = (
-            request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        )
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if content_type == "application/json":
             return Response(status_code=415, content=b"OTLP/JSON is not supported")
         try:

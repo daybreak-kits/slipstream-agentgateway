@@ -57,10 +57,7 @@ def test_init_db_adds_trace_id_and_creates_request_attempts_on_an_old_db(tmp_pat
             )
         )
         connection.execute(
-            text(
-                "INSERT INTO gateway_usage_events (event_id, started_at_ms) "
-                "VALUES ('evt_old', 1)"
-            )
+            text("INSERT INTO gateway_usage_events (event_id, started_at_ms) VALUES ('evt_old', 1)")
         )
 
     init_db(engine)
@@ -403,9 +400,7 @@ def test_init_db_tolerates_legacy_fk_on_retired_vendor_column(tmp_path) -> None:
                 "created_at_ms BIGINT)"
             )
         )
-        connection.execute(
-            text("INSERT INTO vendors (id, name) VALUES ('vend_old', '旧厂商')")
-        )
+        connection.execute(text("INSERT INTO vendors (id, name) VALUES ('vend_old', '旧厂商')"))
         connection.execute(
             text(
                 "INSERT INTO upstreams (id, vendor_id, name, base_url, api_style, created_at_ms) "

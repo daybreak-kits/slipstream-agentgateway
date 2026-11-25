@@ -114,9 +114,7 @@ def _drop_retired_columns(engine: Engine) -> None:
                 continue
         try:
             with engine.begin() as connection:
-                connection.execute(
-                    text(f"ALTER TABLE {table_name} DROP COLUMN {column_name}")
-                )
+                connection.execute(text(f"ALTER TABLE {table_name} DROP COLUMN {column_name}"))
         except OperationalError:
             # Indexes/triggers/CHECK constraints can also pin a legacy column;
             # a best-effort cosmetic drop must never block startup.
@@ -191,9 +189,7 @@ def _ensure_model_markup_default(engine: Engine) -> None:
     if not inspect(engine).has_table("upstream_models"):
         return
     with engine.begin() as connection:
-        connection.execute(
-            text("UPDATE upstream_models SET markup = 1.2 WHERE markup = 1.0")
-        )
+        connection.execute(text("UPDATE upstream_models SET markup = 1.2 WHERE markup = 1.0"))
 
 
 def _ensure_username_index(engine: Engine) -> None:

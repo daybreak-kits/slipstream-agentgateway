@@ -17,7 +17,13 @@ import type {
   UpstreamModelCreate,
   UpstreamModelPatch,
 } from "@/generated/contract";
-import type { AvailabilityRule, ModelBatchResult, ModelTarget, PublicModel, UpstreamModel } from "@/types";
+import type {
+  AvailabilityRule,
+  ModelBatchResult,
+  ModelTarget,
+  PublicModel,
+  UpstreamModel,
+} from "@/types";
 
 import type { OperationOptions } from "../types";
 

@@ -96,22 +96,16 @@ def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
     """
     engine, factory = engine_and_sessionmaker
     reader_id = make_admin(factory, username="scope-branch-reader", role="admin")
-    branch = client.post(
-        "/admin/users", json={"name": "分支甲", "parent_user_id": reader_id}
-    )
+    branch = client.post("/admin/users", json={"name": "分支甲", "parent_user_id": reader_id})
     assert branch.status_code == 201, branch.text
     branch_id = branch.json()["id"]
-    child = client.post(
-        "/admin/users", json={"name": "分支甲下级", "parent_user_id": branch_id}
-    )
+    child = client.post("/admin/users", json={"name": "分支甲下级", "parent_user_id": branch_id})
     assert child.status_code == 201, child.text
     child_id = child.json()["id"]
     # The sibling branch hangs off the branch's parent (the root), NOT off the
     # reader, so it stays outside the reader's subtree.
     root_id = client.get("/admin/users/tree").json()["root_id"]
-    outsider = client.post(
-        "/admin/users", json={"name": "别家分支", "parent_user_id": root_id}
-    )
+    outsider = client.post("/admin/users", json={"name": "别家分支", "parent_user_id": root_id})
     assert outsider.status_code == 201, outsider.text
     outsider_id = outsider.json()["id"]
 
@@ -129,9 +123,7 @@ def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
     branch_client = _app_client(factory)
     branch_client.cookies.set(SESSION_COOKIE, new_session_token(factory, reader_id))
 
-    ledger_users = {
-        row["user_id"] for row in branch_client.get("/admin/usage/ledger").json()
-    }
+    ledger_users = {row["user_id"] for row in branch_client.get("/admin/usage/ledger").json()}
     daily_users = {row["user_id"] for row in branch_client.get("/admin/usage/daily").json()}
     # Own subtree only: the outsider's rows (same parent, other branch) never appear.
     assert ledger_users == {reader_id, branch_id, child_id}

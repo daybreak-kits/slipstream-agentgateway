@@ -115,10 +115,12 @@ CURRENCY = DEFAULT_CURRENCY
 # ADR-030: no vendor dimension - upstream names derive from the base_url
 # (open-bigmodel-cn / api-nebula-example / 127-0-0-1-8000 / 127-0-0-1-8001).
 UPSTREAMS = [
-    ("https://open.bigmodel.cn/api/paas/v4", "openai_chat",
-     ["sk-zai-demo-01", "sk-zai-demo-02", "sk-zai-demo-03"]),
-    ("https://api.nebula.example/v1", "anthropic_messages",
-     ["sk-nebula-demo-01"]),
+    (
+        "https://open.bigmodel.cn/api/paas/v4",
+        "openai_chat",
+        ["sk-zai-demo-01", "sk-zai-demo-02", "sk-zai-demo-03"],
+    ),
+    ("https://api.nebula.example/v1", "anthropic_messages", ["sk-nebula-demo-01"]),
     ("http://127.0.0.1:8000/v1", "openai_chat", ["sk-local-demo-01"]),
     ("http://127.0.0.1:8001/v1", "openai_chat", ["sk-local-demo-02"]),
 ]
@@ -130,35 +132,77 @@ EXTRA_KEY_LABELS = ("密钥 2", "密钥 3")
 # The three old zai channels merged into one channel: their model rows are the
 # union (no duplicate names across one upstream anymore).
 UPSTREAM_MODELS = {
-    0: [("glm-5.3", "chat", True), ("glm-5.3-flash", "chat", True),
-        ("glm-4.6", "chat", True), ("embedding-4", "embedding", True),
-        ("glm-5.3-air", "chat", True), ("glm-4.5-air", "chat", False)],
-    1: [("nebula-chat-1", "chat", True), ("nebula-chat-2", "chat", True),
-        ("nebula-embed-1", "embedding", True)],
-    2: [("llama-3.3-70b", "chat", True), ("qwen2.5-72b", "chat", True),
-        ("deepseek-v3", "chat", True), ("bge-m3", "embedding", True)],
-    3: [("llama-3.3-70b", "chat", True), ("qwen2.5-32b", "chat", True),
-        ("mistral-large", "chat", True)],
+    0: [
+        ("glm-5.3", "chat", True),
+        ("glm-5.3-flash", "chat", True),
+        ("glm-4.6", "chat", True),
+        ("embedding-4", "embedding", True),
+        ("glm-5.3-air", "chat", True),
+        ("glm-4.5-air", "chat", False),
+    ],
+    1: [
+        ("nebula-chat-1", "chat", True),
+        ("nebula-chat-2", "chat", True),
+        ("nebula-embed-1", "embedding", True),
+    ],
+    2: [
+        ("llama-3.3-70b", "chat", True),
+        ("qwen2.5-72b", "chat", True),
+        ("deepseek-v3", "chat", True),
+        ("bge-m3", "embedding", True),
+    ],
+    3: [
+        ("llama-3.3-70b", "chat", True),
+        ("qwen2.5-32b", "chat", True),
+        ("mistral-large", "chat", True),
+    ],
 }
 
 # (public name, routing mode, note, [(upstream index, model name, priority, weight)])
 PUBLIC_MODELS = [
-    ("glm-5.3", "failover", "旗舰对话模型，三层降级", [
-        (0, "glm-5.3", 1, 0), (2, "deepseek-v3", 2, 0), (1, "nebula-chat-1", 3, 0)]),
-    ("glm-flash", "failover", "低成本快模型，同渠道降级", [
-        (0, "glm-5.3-flash", 1, 0), (0, "glm-5.3-air", 2, 0)]),
-    ("gpt-4o", "failover", "对外别名，指向合规通道", [
-        (1, "nebula-chat-1", 1, 0), (0, "glm-4.6", 2, 0)]),
-    ("claude-3-7-sonnet", "failover", "长上下文合规通道", [
-        (1, "nebula-chat-2", 1, 0)]),
-    ("deepseek-v3", "failover", "自建集群优先，云端兜底", [
-        (2, "deepseek-v3", 1, 0), (0, "glm-4.6", 2, 0)]),
-    ("qwen-max", "weighted", "两张本地卡按权重分流", [
-        (2, "qwen2.5-72b", 0, 60), (3, "qwen2.5-32b", 0, 40)]),
-    ("llama-70b", "weighted", "双实例等权灰度", [
-        (2, "llama-3.3-70b", 0, 50), (3, "llama-3.3-70b", 0, 50)]),
-    ("embed-v4", "failover", "向量化模型，云端加本地兜底", [
-        (0, "embedding-4", 1, 0), (2, "bge-m3", 2, 0)]),
+    (
+        "glm-5.3",
+        "failover",
+        "旗舰对话模型，三层降级",
+        [(0, "glm-5.3", 1, 0), (2, "deepseek-v3", 2, 0), (1, "nebula-chat-1", 3, 0)],
+    ),
+    (
+        "glm-flash",
+        "failover",
+        "低成本快模型，同渠道降级",
+        [(0, "glm-5.3-flash", 1, 0), (0, "glm-5.3-air", 2, 0)],
+    ),
+    (
+        "gpt-4o",
+        "failover",
+        "对外别名，指向合规通道",
+        [(1, "nebula-chat-1", 1, 0), (0, "glm-4.6", 2, 0)],
+    ),
+    ("claude-3-7-sonnet", "failover", "长上下文合规通道", [(1, "nebula-chat-2", 1, 0)]),
+    (
+        "deepseek-v3",
+        "failover",
+        "自建集群优先，云端兜底",
+        [(2, "deepseek-v3", 1, 0), (0, "glm-4.6", 2, 0)],
+    ),
+    (
+        "qwen-max",
+        "weighted",
+        "两张本地卡按权重分流",
+        [(2, "qwen2.5-72b", 0, 60), (3, "qwen2.5-32b", 0, 40)],
+    ),
+    (
+        "llama-70b",
+        "weighted",
+        "双实例等权灰度",
+        [(2, "llama-3.3-70b", 0, 50), (3, "llama-3.3-70b", 0, 50)],
+    ),
+    (
+        "embed-v4",
+        "failover",
+        "向量化模型，云端加本地兜底",
+        [(0, "embedding-4", 1, 0), (2, "bge-m3", 2, 0)],
+    ),
 ]
 
 # (name, initial micro, topup history micro, parent name, role)
@@ -206,14 +250,19 @@ UPSTREAM_PRICES = {
 
 # popularity weights for the generated traffic
 TRAFFIC = {
-    "glm-5.3": 30, "glm-flash": 20, "gpt-4o": 12, "claude-3-7-sonnet": 8,
-    "deepseek-v3": 12, "qwen-max": 10, "llama-70b": 5, "embed-v4": 3,
+    "glm-5.3": 30,
+    "glm-flash": 20,
+    "gpt-4o": 12,
+    "claude-3-7-sonnet": 8,
+    "deepseek-v3": 12,
+    "qwen-max": 10,
+    "llama-70b": 5,
+    "embed-v4": 3,
 }
 
 
 def _iso(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
-
 
 
 def _day_of_ms(at_ms: int) -> str:
@@ -231,13 +280,9 @@ def _rebuild_daily(session, days: set[str], currency: str) -> None:
     currencies into the reporting currency.
     """
     for day in days:
-        for old in session.scalars(
-            select(CostDailyORM).where(CostDailyORM.day == day)
-        ).all():
+        for old in session.scalars(select(CostDailyORM).where(CostDailyORM.day == day)).all():
             session.delete(old)
-        for old in session.scalars(
-            select(UserDailyORM).where(UserDailyORM.day == day)
-        ).all():
+        for old in session.scalars(select(UserDailyORM).where(UserDailyORM.day == day)).all():
             session.delete(old)
     session.flush()
     events = {e.event_id: e for e in session.scalars(select(GatewayUsageEventORM)).all()}
@@ -250,9 +295,7 @@ def _rebuild_daily(session, days: set[str], currency: str) -> None:
         if day not in days:
             continue
         key = (day, entry.upstream_model_id or "?")
-        bucket = cost_buckets.setdefault(
-            key, {"requests": 0, "input": 0, "output": 0, "amount": 0}
-        )
+        bucket = cost_buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
         bucket["requests"] += 1
         bucket["input"] += entry.input_tokens
         bucket["output"] += entry.output_tokens
@@ -279,9 +322,7 @@ def _rebuild_daily(session, days: set[str], currency: str) -> None:
         if day not in days:
             continue
         key = (day, entry.user_id or "?")
-        bucket = user_buckets.setdefault(
-            key, {"requests": 0, "input": 0, "output": 0, "amount": 0}
-        )
+        bucket = user_buckets.setdefault(key, {"requests": 0, "input": 0, "output": 0, "amount": 0})
         bucket["requests"] += 1
         bucket["input"] += entry.input_tokens
         bucket["output"] += entry.output_tokens
@@ -300,6 +341,7 @@ def _rebuild_daily(session, days: set[str], currency: str) -> None:
             )
         )
     session.flush()
+
 
 def seed(session, rng: random.Random) -> dict[str, object]:
     """Fill one clean database; returns a summary with ids and client key texts."""
@@ -343,7 +385,10 @@ def seed(session, rng: random.Random) -> dict[str, object]:
         upstream = index_to_upstream[index]
         for name, model_type, _priced in models:
             model = crud.create_upstream_model(
-                session, upstream_id=upstream.id, name=name, model_type=model_type,
+                session,
+                upstream_id=upstream.id,
+                name=name,
+                model_type=model_type,
                 actor="seed",
             )
             if name in UPSTREAM_PRICES:
@@ -395,21 +440,27 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             actor="seed",
         )
         users[name] = user
-        issued = client_keys.issue_client_key(
-            session, user_id=user.id, box=aes_box, length=64
-        )
+        issued = client_keys.issue_client_key(session, user_id=user.id, box=aes_box, length=64)
         keys[name] = issued
         key_texts[name] = issued.plaintext
         # Initial credit is booked as topups so the ledger explains the balance.
         first = topups[0]
         balances.record_topup(
-            session, user_id=user.id, amount_micro=first, currency=CURRENCY,
-            created_by="admin", note="开户充值",
+            session,
+            user_id=user.id,
+            amount_micro=first,
+            currency=CURRENCY,
+            created_by="admin",
+            note="开户充值",
         )
         if len(topups) > 1:
             balances.record_topup(
-                session, user_id=user.id, amount_micro=initial_micro - first,
-                currency=CURRENCY, created_by="admin", note="追加充值",
+                session,
+                user_id=user.id,
+                amount_micro=initial_micro - first,
+                currency=CURRENCY,
+                created_by="admin",
+                note="追加充值",
             )
         else:
             assert first == initial_micro
@@ -427,8 +478,11 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             model = upstream_models[(upstream.name, model_name)]
             for item in ("cache_read", "cache_write"):
                 prices.create_upstream_price(
-                    session, upstream_model_id=model.id,
-                    item=item, unit_price_micro=CACHE_PRICE_MICRO, currency=CURRENCY,
+                    session,
+                    upstream_model_id=model.id,
+                    item=item,
+                    unit_price_micro=CACHE_PRICE_MICRO,
+                    currency=CURRENCY,
                     effective_from_ms=effective,
                 )
     prices.put_fx_snapshot(session, currency=CURRENCY, rate_micro=1_000_000, source="seed")
@@ -454,7 +508,8 @@ def seed(session, rng: random.Random) -> dict[str, object]:
             user_names = [name for name in users if name in keys]
             user_name = rng.choice(user_names)
             created = day_start + timedelta(
-                hours=rng.randint(8, 23), minutes=rng.randint(0, 59),
+                hours=rng.randint(8, 23),
+                minutes=rng.randint(0, 59),
                 seconds=rng.randint(0, 59),
             )
             started_at = int(created.timestamp() * 1000)
@@ -558,39 +613,41 @@ def seed(session, rng: random.Random) -> dict[str, object]:
         second_duration = 900 + chain_index * 30
         event.duration_ms = first_duration + second_duration
         event.completed_at_ms = event.started_at_ms + event.duration_ms
-        session.add_all([
-            RequestAttemptORM(
-                correlation_key=event.correlation_key,
-                attempt_no=1,
-                upstream_ref=f"{first_name}#1",
-                model=first_model,
-                status_code=500,
-                error_type="upstream_error",
-                error_message=(
-                    "connection reset by peer while reading the response stream "
-                    "(seed route-chain fixture)"
+        session.add_all(
+            [
+                RequestAttemptORM(
+                    correlation_key=event.correlation_key,
+                    attempt_no=1,
+                    upstream_ref=f"{first_name}#1",
+                    model=first_model,
+                    status_code=500,
+                    error_type="upstream_error",
+                    error_message=(
+                        "connection reset by peer while reading the response stream "
+                        "(seed route-chain fixture)"
+                    ),
+                    started_at_ms=event.started_at_ms,
+                    duration_ms=first_duration,
+                    outcome="error",
+                    adapter_id="agentgateway",
+                    recorded_at_ms=now,
                 ),
-                started_at_ms=event.started_at_ms,
-                duration_ms=first_duration,
-                outcome="error",
-                adapter_id="agentgateway",
-                recorded_at_ms=now,
-            ),
-            RequestAttemptORM(
-                correlation_key=event.correlation_key,
-                attempt_no=2,
-                upstream_ref=f"{second_name}#{second_key_seq}",
-                model=second_model,
-                status_code=200,
-                error_type="",
-                error_message="",
-                started_at_ms=event.started_at_ms + first_duration,
-                duration_ms=second_duration,
-                outcome="ok",
-                adapter_id="agentgateway",
-                recorded_at_ms=now,
-            ),
-        ])
+                RequestAttemptORM(
+                    correlation_key=event.correlation_key,
+                    attempt_no=2,
+                    upstream_ref=f"{second_name}#{second_key_seq}",
+                    model=second_model,
+                    status_code=200,
+                    error_type="",
+                    error_message="",
+                    started_at_ms=event.started_at_ms + first_duration,
+                    duration_ms=second_duration,
+                    outcome="ok",
+                    adapter_id="agentgateway",
+                    recorded_at_ms=now,
+                ),
+            ]
+        )
     session.flush()
     saved_cost_refresh = usage_ingest.refresh_cost_daily
     saved_user_refresh = usage_ingest.refresh_user_daily
@@ -752,8 +809,11 @@ def seed(session, rng: random.Random) -> dict[str, object]:
         row.updated_at_ms = now - 24 * 3_600_000
     session.add(
         AuditLogORM(
-            id=new_id("aud"), actor="李四", action="apply_config",
-            entity_type="config_revision", entity_id=revision_two.id,
+            id=new_id("aud"),
+            actor="李四",
+            action="apply_config",
+            entity_type="config_revision",
+            entity_id=revision_two.id,
             detail_json=json.dumps({"reason": "新增 qwen-max 权重路由与冷却规则"}),
             created_at_ms=now - 12 * 3_600_000,
         )
@@ -818,8 +878,9 @@ def main() -> int:
         f"用量事件 {summary['events']}（其中未定价 {summary['unpriced_events']}）"
     )
     print("计费:", json.dumps(summary["billing"], ensure_ascii=False))
-    print("配置版本:", " / ".join(summary["revisions"]), "（active:",
-          summary["active_revision"], "）")
+    print(
+        "配置版本:", " / ".join(summary["revisions"]), "（active:", summary["active_revision"], "）"
+    )
     print()
     print("客户端密钥（演示用，明文只在此处出现；库里只存 hash + 密文）:")
     for user_name, key in summary["keys"].items():

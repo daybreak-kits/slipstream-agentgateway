@@ -39,9 +39,7 @@ def _ir(revision: str = "rev_gate") -> GatewayIR:
     return GatewayIR(
         revision=revision,
         upstreams=(
-            UpstreamSpec(
-                "ups_a", "https://api.example.com/v1", "openai_chat", "keys/ups_a.key"
-            ),
+            UpstreamSpec("ups_a", "https://api.example.com/v1", "openai_chat", "keys/ups_a.key"),
         ),
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", 0),)),),

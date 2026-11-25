@@ -124,9 +124,7 @@ def test_put_policies_rejects_out_of_range_retry_codes(client):
 
 
 def test_put_policies_rejects_invalid_timeout(client):
-    response = client.put(
-        "/admin/policies", json=_policy_body(timeout={"request_timeout": "60"})
-    )
+    response = client.put("/admin/policies", json=_policy_body(timeout={"request_timeout": "60"}))
     assert response.status_code == 422
     assert any("requestTimeout" in error for error in response.json()["details"]["errors"])
 
@@ -306,16 +304,12 @@ def test_mcp_rejects_duplicate_name(client):
 
 
 def test_mcp_stdio_requires_cmd(client):
-    response = client.post(
-        "/admin/mcp-servers", json={"name": "fs", "transport": "stdio"}
-    )
+    response = client.post("/admin/mcp-servers", json={"name": "fs", "transport": "stdio"})
     assert response.status_code == 422
     assert any("cmd" in error for error in response.json()["details"]["errors"])
 
 
-def test_saved_config_flows_into_the_next_apply_revision(
-    client, engine_and_sessionmaker
-):
+def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.put(

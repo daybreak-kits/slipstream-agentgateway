@@ -31,16 +31,25 @@ def session(control_plane_engine):
 def test_upstream_names_dedupe_on_base_url(session):
     """ADR-030: the default name derives from the base_url; duplicates dedupe -2/-3."""
     one = create_upstream(
-        session, base_url="https://a", api_style="openai_chat",
-        api_key="k1", secret_box=SecretBox("s"),
+        session,
+        base_url="https://a",
+        api_style="openai_chat",
+        api_key="k1",
+        secret_box=SecretBox("s"),
     )
     two = create_upstream(
-        session, base_url="https://a", api_style="openai_chat",
-        api_key="k2", secret_box=SecretBox("s"),
+        session,
+        base_url="https://a",
+        api_style="openai_chat",
+        api_key="k2",
+        secret_box=SecretBox("s"),
     )
     three = create_upstream(
-        session, base_url="https://a", api_style="openai_chat",
-        api_key="k3", secret_box=SecretBox("s"),
+        session,
+        base_url="https://a",
+        api_style="openai_chat",
+        api_key="k3",
+        secret_box=SecretBox("s"),
     )
     assert [one.name, two.name, three.name] == ["a", "a-2", "a-3"]
 
@@ -48,8 +57,13 @@ def test_upstream_names_dedupe_on_base_url(session):
 def test_create_upstream_stores_transforms(session):
     payload = {"request_headers": [{"op": "update", "name": "x-trace", "value": "t"}]}
     upstream = create_upstream(
-        session, base_url="https://b", api_style="openai_chat",
-        api_key="k", secret_box=SecretBox("s"), transforms=payload, max_buffer_bytes=4096,
+        session,
+        base_url="https://b",
+        api_style="openai_chat",
+        api_key="k",
+        secret_box=SecretBox("s"),
+        transforms=payload,
+        max_buffer_bytes=4096,
     )
     assert '"x-trace"' in upstream.transforms_json
     assert upstream.max_buffer_bytes == 4096

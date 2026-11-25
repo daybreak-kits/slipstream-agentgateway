@@ -6,7 +6,13 @@ import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -52,7 +58,11 @@ function prettyDetail(raw: string): string {
   }
 }
 
-function AuditDetailDrawer({ row, open, onOpenChange }: {
+function AuditDetailDrawer({
+  row,
+  open,
+  onOpenChange,
+}: {
   row: AuditLog | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -193,7 +203,9 @@ export function AuditLogsPage() {
           <SelectContent>
             <SelectItem value="all">全部动作</SelectItem>
             {actions.map((item) => (
-              <SelectItem key={item} value={item}>{item}</SelectItem>
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -214,7 +226,13 @@ export function AuditLogsPage() {
         error={isError ? (error as Error).message : null}
         onRetry={() => void refetch()}
         emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
-        emptyAction={filtered ? <Button variant="outline" size="sm" onClick={clearFilters}>清除筛选</Button> : undefined}
+        emptyAction={
+          filtered ? (
+            <Button variant="outline" size="sm" onClick={clearFilters}>
+              清除筛选
+            </Button>
+          ) : undefined
+        }
         storageKey="slipstream.cols.audits"
         paging={{
           mode: "server",

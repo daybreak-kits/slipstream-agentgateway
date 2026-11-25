@@ -119,19 +119,34 @@ export function LoginPage() {
   }
 
   return (
-    <div data-slot="login-root" className="login-gradient relative flex min-h-full flex-col p-4 sm:p-6">
+    <div
+      data-slot="login-root"
+      className="login-gradient relative flex min-h-full flex-col p-4 sm:p-6"
+    >
       <ThemeSwitcher />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-blueprint opacity-50" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-blueprint opacity-50"
+      />
       <div className="relative mx-auto my-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 2xl:max-w-[1240px] 2xl:grid-cols-[1fr_36rem]">
         <section className="hidden lg:block">
           <div className="flex items-center gap-3">
-            <img src="/logo-v10-contrast.svg" alt="" aria-hidden="true" className="h-10 w-10 shrink-0" />
+            <img
+              src="/logo-v10-contrast.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-10 w-10 shrink-0"
+            />
             <div className="leading-tight">
               <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-              <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Slipstream</p>
+              <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                Slipstream
+              </p>
             </div>
           </div>
-          <p className="mt-12 text-2xs font-medium uppercase tracking-[0.12em] text-faint">模型接口网关</p>
+          <p className="mt-12 text-2xs font-medium uppercase tracking-[0.12em] text-faint">
+            模型接口网关
+          </p>
           <p className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-title">
             把每一次调用，
             <br />
@@ -149,13 +164,22 @@ export function LoginPage() {
             min-w-0 允许栅格轨道收缩到视口内（提示行 nowrap 的 min-content 不得撑破窄屏）。 */}
         <section className="mx-auto w-full min-w-0 max-w-[384px] md:max-w-[460px] 2xl:max-w-[576px] lg:mx-0">
           <div className="login-landscape-hide mb-6 flex items-center gap-3 lg:hidden">
-            <img src="/logo-v10-contrast.svg" alt="" aria-hidden="true" className="h-10 w-10 shrink-0" />
+            <img
+              src="/logo-v10-contrast.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-10 w-10 shrink-0"
+            />
             <div className="leading-tight">
               <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-              <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Slipstream</p>
+              <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                Slipstream
+              </p>
             </div>
           </div>
-          <p className="login-landscape-hide mb-3 text-2xs text-faint lg:hidden">大模型请求路由控制台</p>
+          <p className="login-landscape-hide mb-3 text-2xs text-faint lg:hidden">
+            大模型请求路由控制台
+          </p>
           <form onSubmit={submit}>
             <Card data-slot="login-card" className="p-6 shadow-pop">
               <h1 className="text-h1 font-semibold tracking-tight text-title">登录</h1>
@@ -216,7 +240,11 @@ export function LoginPage() {
               </div>
             </Card>
           </form>
-          <p data-slot="login-hint" title={LOGIN_HINT} className="mt-4 h-5 truncate text-center text-2xs text-faint">
+          <p
+            data-slot="login-hint"
+            title={LOGIN_HINT}
+            className="mt-4 h-5 truncate text-center text-2xs text-faint"
+          >
             {LOGIN_HINT}
           </p>
         </section>

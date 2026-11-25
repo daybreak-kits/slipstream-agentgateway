@@ -102,7 +102,8 @@ export function PublicModelPageView({
 
   const blockedReasons: string[] = [];
   if (readOnly) blockedReasons.push("缺少权限，无法保存");
-  if (formErrors.length > 0) blockedReasons.push("有 " + formErrors.length + " 处校验未通过，无法保存");
+  if (formErrors.length > 0)
+    blockedReasons.push("有 " + formErrors.length + " 处校验未通过，无法保存");
 
   return (
     <div className="space-y-3" data-slot="public-model-page">
@@ -119,7 +120,10 @@ export function PublicModelPageView({
         className="sticky top-0 z-[var(--z-sticky)] -mx-4 border-b border-border bg-surface px-4 pb-3 pt-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
       >
         <div className="space-y-1">
-          <div className="flex flex-wrap items-end justify-between gap-x-3" data-slot="page-head-row">
+          <div
+            className="flex flex-wrap items-end justify-between gap-x-3"
+            data-slot="page-head-row"
+          >
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <h1
                 className="min-w-0 truncate text-h1 font-semibold tracking-tight text-title"
@@ -146,7 +150,11 @@ export function PublicModelPageView({
                   避免页头 actions 多一枚宽度随脏态变化的徽章。计数徽章固定槽只用于分组标题。 */}
               <DirtySummary count={dirty.dirtyCount} onResetAll={onResetAll} saving={saving} />
               {blockedReasons.length > 0 ? (
-                <span className="text-2xs text-danger-text" data-slot="save-blocked" title={blockedReasons.join("；")}>
+                <span
+                  className="text-2xs text-danger-text"
+                  data-slot="save-blocked"
+                  title={blockedReasons.join("；")}
+                >
                   {blockedReasons.join("；")}
                 </span>
               ) : null}
@@ -189,11 +197,18 @@ export function PublicModelPageView({
         </Alert>
       ) : null}
 
-      <SectionCard title="基本信息" description="名称、备注与启用三列并排；与策略、成员一起在同一个事务里提交。">
+      <SectionCard
+        title="基本信息"
+        description="名称、备注与启用三列并排；与策略、成员一起在同一个事务里提交。"
+      >
         <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-slot="basic-fields-grid">
             <div data-slot="field-name" className="min-w-0">
-              <DirtyField dirty={dirty.isDirtyField("name")} onReset={() => onResetField("name")} resetLabel="恢复名称">
+              <DirtyField
+                dirty={dirty.isDirtyField("name")}
+                onReset={() => onResetField("name")}
+                resetLabel="恢复名称"
+              >
                 <Field label="名称" hint="用户请求时使用的模型名">
                   <Input
                     value={form.name}
@@ -204,7 +219,11 @@ export function PublicModelPageView({
               </DirtyField>
             </div>
             <div data-slot="field-note" className="min-w-0">
-              <DirtyField dirty={dirty.isDirtyField("note")} onReset={() => onResetField("note")} resetLabel="恢复备注">
+              <DirtyField
+                dirty={dirty.isDirtyField("note")}
+                onReset={() => onResetField("note")}
+                resetLabel="恢复备注"
+              >
                 <Field label="备注">
                   <Input
                     value={form.note}
@@ -220,7 +239,10 @@ export function PublicModelPageView({
                 onReset={() => onResetField("enabled")}
                 resetLabel="恢复启用状态"
               >
-                <Field label="启用" hint="公开模型只有启用/关闭；可用性措施（冷却）挂在上游模型，不在此页（ADR-025）。">
+                <Field
+                  label="启用"
+                  hint="公开模型只有启用/关闭；可用性措施（冷却）挂在上游模型，不在此页（ADR-025）。"
+                >
                   <div className="flex h-8 items-center">
                     <Checkbox
                       checked={form.enabled}
@@ -235,7 +257,10 @@ export function PublicModelPageView({
         </fieldset>
       </SectionCard>
 
-      <SectionCard title="策略" description="三种路由模式横向对比；与基本信息、成员一起在同一个事务里提交。">
+      <SectionCard
+        title="策略"
+        description="三种路由模式横向对比；与基本信息、成员一起在同一个事务里提交。"
+      >
         <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
           <DirtyField
             dirty={dirty.isDirtyField("routing_mode")}
@@ -257,8 +282,12 @@ export function PublicModelPageView({
                 >
                   <RadioGroupItem value={modeKey} className="mt-0.5 shrink-0" />
                   <span className="flex min-w-0 flex-col gap-1">
-                    <span className="block font-medium text-body">{ROUTING_LABELS[modeKey].label}</span>
-                    <span className="block text-2xs leading-4 text-faint">{ROUTING_LABELS[modeKey].desc}</span>
+                    <span className="block font-medium text-body">
+                      {ROUTING_LABELS[modeKey].label}
+                    </span>
+                    <span className="block text-2xs leading-4 text-faint">
+                      {ROUTING_LABELS[modeKey].desc}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -267,7 +296,10 @@ export function PublicModelPageView({
         </fieldset>
       </SectionCard>
 
-      <SectionCard title="成员编排" description="保存时按优先级整批替换；优先级数值小优先，同层 P2C 平权。">
+      <SectionCard
+        title="成员编排"
+        description="保存时按优先级整批替换；优先级数值小优先，同层 P2C 平权。"
+      >
         <DirtyField
           dirty={dirty.isDirtyField("members")}
           onReset={() => onResetField("members")}
@@ -275,7 +307,8 @@ export function PublicModelPageView({
         >
           <div className="space-y-3">
             <p className="text-2xs text-faint" data-slot="member-rules">
-              规则：至少保留 1 个成员；成员不可重复；条件路由模式下只有末位成员可以留空条件（兜底）。
+              规则：至少保留 1
+              个成员；成员不可重复；条件路由模式下只有末位成员可以留空条件（兜底）。
             </p>
             <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
               <MemberChipFlow
@@ -303,11 +336,16 @@ export function PublicModelPageView({
       </SectionCard>
 
       {/* 只读摘要折叠（details）：收起时不占主编辑区，展开才出现按草稿计算的渲染语义。 */}
-      <details className="rounded-card border border-border bg-surface" data-slot="readonly-summary">
+      <details
+        className="rounded-card border border-border bg-surface"
+        data-slot="readonly-summary"
+      >
         <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
           <span>
             <span className="text-sm font-semibold text-title">只读摘要</span>
-            <span className="ml-2 text-2xs font-normal text-faint">按当前草稿计算的渲染语义；保存后生效。</span>
+            <span className="ml-2 text-2xs font-normal text-faint">
+              按当前草稿计算的渲染语义；保存后生效。
+            </span>
           </span>
           <ChevronDown
             aria-hidden="true"
@@ -331,7 +369,9 @@ export function PublicModelPageView({
           </SummaryRow>
           {form.routing_mode === "conditional" ? (
             <SummaryRow label="末位兜底">
-              {fallbackLabel !== null ? fallbackLabel + "（条件留空）" : "缺少兜底：末位成员必须留空条件"}
+              {fallbackLabel !== null
+                ? fallbackLabel + "（条件留空）"
+                : "缺少兜底：末位成员必须留空条件"}
             </SummaryRow>
           ) : null}
           <SummaryRow label="启用状态">

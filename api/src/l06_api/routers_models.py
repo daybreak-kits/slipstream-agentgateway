@@ -326,9 +326,7 @@ def update_upstream_model(
     """
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
-        raise AppError(
-            ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}"
-        )
+        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
     provided = payload.model_fields_set
     if "name" in provided:
         name = (payload.name or "").strip()
@@ -464,9 +462,7 @@ def adopt_modelsdev_one(
     """Fill ONE upstream model's blank keys from models.dev (编辑弹窗按钮)."""
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
-        raise AppError(
-            ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}"
-        )
+        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
     result = models_dev.adopt_model(session, row)
     _audit_adopt(
         session,
@@ -533,9 +529,7 @@ def list_public_models(
     limit, off = page_params(page_size, offset)
     models = PUBLIC_MODEL_REPO.list_all(session, limit=limit, offset=off)
     names = _model_names(session)
-    targets = (
-        _targets_by_public(session, [model.id for model in models]) if with_targets else {}
-    )
+    targets = _targets_by_public(session, [model.id for model in models]) if with_targets else {}
     availability = evaluate(session)
     return [
         _pm_body(
@@ -636,9 +630,7 @@ def update_public_model(
         apply_reason = "model-enable" if payload.enabled else "model-disable"
     if "targets" in provided:
         drafts = (
-            []
-            if payload.targets is None
-            else [draft.model_dump() for draft in payload.targets]
+            [] if payload.targets is None else [draft.model_dump() for draft in payload.targets]
         )
         # require_members: the final state must keep at least one member.
         crud.replace_public_model_targets(
@@ -710,9 +702,7 @@ def list_model_targets(
     if public_model_id:
         query = query.where(ModelTargetORM.public_model_id == public_model_id)
     rows = session.scalars(
-        query.order_by(ModelTargetORM.priority, ModelTargetORM.id)
-        .limit(limit)
-        .offset(off)
+        query.order_by(ModelTargetORM.priority, ModelTargetORM.id).limit(limit).offset(off)
     ).all()
     names = _model_names(session)
     return [_mt_body(row, names) for row in rows]
@@ -757,9 +747,7 @@ def update_model_target(
         if public.routing_mode == "conditional" and not when_expr:
             members = sorted(
                 session.scalars(
-                    select(ModelTargetORM).where(
-                        ModelTargetORM.public_model_id == public.id
-                    )
+                    select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
                 ).all(),
                 key=lambda target: (
                     priority if target.id == row.id else target.priority,
@@ -801,9 +789,7 @@ def _row_scope(row: UpstreamModelORM | PublicModelORM) -> str:
     return SCOPE_PUBLIC_MODEL
 
 
-def _release_row_cooldown(
-    session: Session, row: UpstreamModelORM | PublicModelORM
-) -> None:
+def _release_row_cooldown(session: Session, row: UpstreamModelORM | PublicModelORM) -> None:
     release_model_cooldown(session, scope=_row_scope(row), scope_id=row.id)
 
 
@@ -839,9 +825,7 @@ def _apply_batch(
     if action == "cooldown":
         deadline = validate_cooldown_until(cooldown_until_ms)
         if not deadline:
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR, "批量冷却必须提供 cooldown_until_ms"
-            )
+            raise AppError(ErrorCode.VALIDATION_ERROR, "批量冷却必须提供 cooldown_until_ms")
     for entity_id in ids:
         row = repo.get(session, entity_id)
         if row is None:

@@ -46,11 +46,12 @@ export function PublicPricesSection() {
     return prices.filter((price) => price.name.toLowerCase().includes(query));
   }, [prices, searchText]);
 
-  const priceError = pricesQuery.error instanceof Error
-    ? pricesQuery.error.message
-    : pricesQuery.error
-      ? "公开模型售价加载失败"
-      : null;
+  const priceError =
+    pricesQuery.error instanceof Error
+      ? pricesQuery.error.message
+      : pricesQuery.error
+        ? "公开模型售价加载失败"
+        : null;
 
   const columns: PriceColumn<PublicModelPrice>[] = [
     {
@@ -104,9 +105,12 @@ export function PublicPricesSection() {
       cell: (price) => {
         const model = memberSummary.get(price.public_model_id);
         const summary = (model?.targets ?? [])
-          .map((target) =>
-            target.upstream_model_name +
-            (target.weight != null && price.weight_basis === "weight" ? " ×" + target.weight : ""),
+          .map(
+            (target) =>
+              target.upstream_model_name +
+              (target.weight != null && price.weight_basis === "weight"
+                ? " ×" + target.weight
+                : ""),
           )
           .join("、");
         return (

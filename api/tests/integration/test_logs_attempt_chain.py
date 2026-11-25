@@ -50,9 +50,7 @@ def _seed(factory, events: list[UsageEvent], attempts: list[RequestAttempt]) -> 
         session.commit()
 
 
-def _event(
-    event_id: str, *, status: int, correlation_key: str = "", error: str = ""
-) -> UsageEvent:
+def _event(event_id: str, *, status: int, correlation_key: str = "", error: str = "") -> UsageEvent:
     return UsageEvent(
         event_id=event_id,
         started_at_ms=1_800_000_000_000,
@@ -108,9 +106,7 @@ def test_row_exposes_last_failed_attempt_facts_without_a_server_side_summary(
     assert detail["last_failure_error_message"] == ""
 
 
-def test_failure_facts_keep_the_adapter_error_message_and_type(
-    client, engine_and_sessionmaker
-):
+def test_failure_facts_keep_the_adapter_error_message_and_type(client, engine_and_sessionmaker):
     """失败事实保留适配器给的 error_message / error_type，前端据此拼摘要。"""
     _, factory = engine_and_sessionmaker
     _seed(
@@ -135,9 +131,7 @@ def test_failure_facts_keep_the_adapter_error_message_and_type(
     assert item["last_failure_error_message"] == "upstream quota exhausted"
 
 
-def test_failure_facts_keep_error_type_when_message_is_missing(
-    client, engine_and_sessionmaker
-):
+def test_failure_facts_keep_error_type_when_message_is_missing(client, engine_and_sessionmaker):
     """error_message 为空时 error_type 单独保留（适配器通常只给 error.type）。"""
     _, factory = engine_and_sessionmaker
     _seed(
@@ -153,10 +147,7 @@ def test_failure_facts_keep_error_type_when_message_is_missing(
     assert item["last_failure_error_message"] == ""
 
 
-
-def test_row_error_stays_empty_when_no_attempts_are_recorded(
-    client, engine_and_sessionmaker
-):
+def test_row_error_stays_empty_when_no_attempts_are_recorded(client, engine_and_sessionmaker):
     """无 attempts 时失败事实字段为空，不伪造链路信息。"""
     _, factory = engine_and_sessionmaker
     _seed(factory, [_event("evt_no_chain", status=500)], [])
@@ -195,9 +186,7 @@ def test_ingested_error_text_is_not_replaced_by_the_attempt_summary(
     assert item["last_failure_error_message"] == ""
 
 
-def test_successful_request_with_failed_attempts_keeps_error_empty(
-    client, engine_and_sessionmaker
-):
+def test_successful_request_with_failed_attempts_keeps_error_empty(client, engine_and_sessionmaker):
     """重试后成功（HTTP 200）的请求不因链中失败尝试被标记为错误。"""
     _, factory = engine_and_sessionmaker
     _seed(
@@ -256,9 +245,7 @@ def _request_attempt_statements(engine, client) -> list[str]:
     return [statement for statement in statements if "request_attempts" in statement.lower()]
 
 
-def test_a_log_page_queries_request_attempts_exactly_once(
-    client, engine_and_sessionmaker
-):
+def test_a_log_page_queries_request_attempts_exactly_once(client, engine_and_sessionmaker):
     """一页日志只允许一次尝试聚合查询：行数增长不得变成 N+1。"""
     engine, factory = engine_and_sessionmaker
     events = [

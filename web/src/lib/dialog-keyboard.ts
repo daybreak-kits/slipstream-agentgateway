@@ -21,7 +21,9 @@ export function isComposingEvent(event: React.KeyboardEvent | KeyboardEvent): bo
 /** 目标元素是否会用 Enter 自己激活（按钮/链接/菜单项）：这类目标不重复触发主操作。 */
 export function isSelfActivatingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.closest("button, a[href], [role='button'], [role='menuitem'], [role='option']") !== null;
+  return (
+    target.closest("button, a[href], [role='button'], [role='menuitem'], [role='option']") !== null
+  );
 }
 
 /** 弹框里的第一个可输入元素（表单型弹框的默认落焦点）。 */

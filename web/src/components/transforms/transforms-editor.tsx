@@ -8,7 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -96,7 +102,8 @@ function displayDetail(rule: TransformRule, kind: "header" | "body"): string {
     const source = kind === "header" ? (rule.source_name ?? "") : (rule.source_path ?? "");
     return source.trim() + " → " + displayTarget(rule, kind).trim();
   }
-  if (rule.op === "regex_replace") return (rule.regex ?? "").trim() + " → " + (rule.replacement ?? "");
+  if (rule.op === "regex_replace")
+    return (rule.regex ?? "").trim() + " → " + (rule.replacement ?? "");
   if (rule.op === "delete" || rule.op === "to_upper" || rule.op === "to_lower") return "";
   return (rule.value ?? "").trim();
 }
@@ -177,7 +184,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
         ? { op: "copy", name: dst, source_name: src, conditions: [] }
         : { op: "copy", source_path: src, target_path: dst, conditions: [] };
     const deleteRow: TransformRule =
-      kind === "header" ? { op: "delete", name: src, conditions: [] } : { op: "delete", path: src, conditions: [] };
+      kind === "header"
+        ? { op: "delete", name: src, conditions: [] }
+        : { op: "delete", path: src, conditions: [] };
     onChange([...rules, copyRow, deleteRow]);
     setExpanded(new Set([rules.length, rules.length + 1]));
     setRenameSrc("");
@@ -186,7 +195,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
 
   const invalidCount = rules.filter((rule) => {
     const validation = ruleValidation(rule, config.section);
-    return validation.message !== "" || validation.conditionMessages.some((message) => message !== null);
+    return (
+      validation.message !== "" || validation.conditionMessages.some((message) => message !== null)
+    );
   }).length;
 
   return (
@@ -195,13 +206,16 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
         <CardTitle className="text-2sm">
           {config.title}
           <span className="tnum ml-2 text-2xs font-normal text-faint">
-            {String(rules.length)} 行{invalidCount > 0 ? " · " + String(invalidCount) + " 行无效" : ""}
+            {String(rules.length)} 行
+            {invalidCount > 0 ? " · " + String(invalidCount) + " 行无效" : ""}
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {config.fixedNotice && (
-          <div className="rounded-md bg-warning-soft px-3 py-2 text-2xs text-warning-text">{config.fixedNotice}</div>
+          <div className="rounded-md bg-warning-soft px-3 py-2 text-2xs text-warning-text">
+            {config.fixedNotice}
+          </div>
         )}
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-surface-2/50 p-2">
           <span className="text-2xs text-faint">重命名（生成 copy + delete 两行）：</span>
@@ -224,18 +238,29 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
             生成两行
           </Button>
         </div>
-        {rules.length === 0 && <div className="py-6 text-center text-2xs text-faint">本段暂无规则，点击下方「添加规则」</div>}
+        {rules.length === 0 && (
+          <div className="py-6 text-center text-2xs text-faint">
+            本段暂无规则，点击下方「添加规则」
+          </div>
+        )}
         <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
           {rules.map((rule, index) => {
             const blank = isBlankRule(rule);
             const validation = ruleValidation(rule, config.section);
-            const invalid = !blank && (validation.message !== "" || validation.conditionMessages.some((message) => message !== null));
-            const reason = validation.message || validation.conditionMessages.find((message) => message) || "";
+            const invalid =
+              !blank &&
+              (validation.message !== "" ||
+                validation.conditionMessages.some((message) => message !== null));
+            const reason =
+              validation.message || validation.conditionMessages.find((message) => message) || "";
             const open = expanded.has(index);
             return (
               <div
                 key={index}
-                className={cn("rounded-md border", invalid ? "border-danger bg-danger-soft/40" : "border-border")}
+                className={cn(
+                  "rounded-md border",
+                  invalid ? "border-danger bg-danger-soft/40" : "border-border",
+                )}
               >
                 <div className="flex items-center gap-2 p-2">
                   <button
@@ -245,23 +270,36 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                     aria-label={(open ? "收起" : "展开") + "第 " + String(index + 1) + " 行规则"}
                     onClick={() => toggleRow(index)}
                   >
-                    <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-faint transition-transform", open && "rotate-90")} />
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
+                        open && "rotate-90",
+                      )}
+                    />
                     <Badge tone="neutral" className="shrink-0">
                       {transformOpLabel(rule.op)}
                     </Badge>
                     {blank ? (
-                      <span className="min-w-0 flex-1 truncate text-2xs text-faint">空白占位行（不参与校验/保存）</span>
+                      <span className="min-w-0 flex-1 truncate text-2xs text-faint">
+                        空白占位行（不参与校验/保存）
+                      </span>
                     ) : (
                       <span className="min-w-0 flex-1 truncate font-mono text-2xs text-title">
-                        {displayTarget(rule, kind) || <span className="text-danger-text">（未填目标）</span>}
+                        {displayTarget(rule, kind) || (
+                          <span className="text-danger-text">（未填目标）</span>
+                        )}
                       </span>
                     )}
                     {!blank && (
-                      <span className="hidden max-w-48 truncate text-2xs text-faint md:block">{displayDetail(rule, kind)}</span>
+                      <span className="hidden max-w-48 truncate text-2xs text-faint md:block">
+                        {displayDetail(rule, kind)}
+                      </span>
                     )}
                     {!blank && (
                       <span className="shrink-0 text-2xs text-faint">
-                        {rule.conditions.length > 0 ? String(rule.conditions.length) + " 条件" : "无条件"}
+                        {rule.conditions.length > 0
+                          ? String(rule.conditions.length) + " 条件"
+                          : "无条件"}
                       </span>
                     )}
                     {invalid && (
@@ -271,13 +309,33 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                     )}
                   </button>
                   <div className="flex shrink-0 items-center gap-0.5">
-                    <Button variant="ghost" size="dense" title="上移" aria-label="上移" disabled={index === 0} onClick={() => moveRow(index, -1)}>
+                    <Button
+                      variant="ghost"
+                      size="dense"
+                      title="上移"
+                      aria-label="上移"
+                      disabled={index === 0}
+                      onClick={() => moveRow(index, -1)}
+                    >
                       <ChevronUp className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="dense" title="下移" aria-label="下移" disabled={index === rules.length - 1} onClick={() => moveRow(index, 1)}>
+                    <Button
+                      variant="ghost"
+                      size="dense"
+                      title="下移"
+                      aria-label="下移"
+                      disabled={index === rules.length - 1}
+                      onClick={() => moveRow(index, 1)}
+                    >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="dense" title="删除本行" aria-label="删除本行" onClick={() => removeRow(index)}>
+                    <Button
+                      variant="ghost"
+                      size="dense"
+                      title="删除本行"
+                      aria-label="删除本行"
+                      onClick={() => removeRow(index)}
+                    >
                       <ACTION_ICONS.delete className="h-3.5 w-3.5 text-danger-text" />
                     </Button>
                   </div>
@@ -286,8 +344,14 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                 {open && (
                   <div className="border-t border-border p-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Select value={rule.op} onValueChange={(next) => update(index, { op: next as TransformOp })}>
-                        <SelectTrigger aria-label="动作" className="h-7 w-auto min-w-24 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body">
+                      <Select
+                        value={rule.op}
+                        onValueChange={(next) => update(index, { op: next as TransformOp })}
+                      >
+                        <SelectTrigger
+                          aria-label="动作"
+                          className="h-7 w-auto min-w-24 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body"
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -298,7 +362,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                           ))}
                         </SelectContent>
                       </Select>
-                      <span className="text-2xs text-faint">{TRANSFORM_OPS.find((op) => op.value === rule.op)?.hint}</span>
+                      <span className="text-2xs text-faint">
+                        {TRANSFORM_OPS.find((op) => op.value === rule.op)?.hint}
+                      </span>
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -355,7 +421,11 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                           />
                           {["model", "stream"].includes((rule.path ?? "").trim().toLowerCase()) && (
                             <span className="text-2xs text-warning-text">
-                              该路径影响{rule.path?.trim().toLowerCase() === "model" ? "后续选路" : "SSE 流式帧"}，风险由管理用户承担
+                              该路径影响
+                              {rule.path?.trim().toLowerCase() === "model"
+                                ? "后续选路"
+                                : "SSE 流式帧"}
+                              ，风险由管理用户承担
                             </span>
                           )}
                         </>
@@ -378,7 +448,11 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                           />
                         </>
                       ) : (
-                        !(rule.op === "delete" || rule.op === "to_upper" || rule.op === "to_lower") && (
+                        !(
+                          rule.op === "delete" ||
+                          rule.op === "to_upper" ||
+                          rule.op === "to_lower"
+                        ) && (
                           <Input
                             value={rule.value ?? ""}
                             onChange={(e) => update(index, { value: e.target.value })}
@@ -392,7 +466,8 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
 
                     <div className="mt-2 space-y-1.5">
                       {rule.conditions.map((condition, conditionIndex) => {
-                        const conditionMessage = validation.conditionMessages[conditionIndex] ?? null;
+                        const conditionMessage =
+                          validation.conditionMessages[conditionIndex] ?? null;
                         return (
                           <div key={conditionIndex} className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -401,25 +476,37 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                                 value={condition.field}
                                 onChange={(e) => {
                                   const conditions = rule.conditions.map((item, i) =>
-                                    i === conditionIndex ? { ...item, field: e.target.value } : item,
+                                    i === conditionIndex
+                                      ? { ...item, field: e.target.value }
+                                      : item,
                                   );
                                   update(index, { conditions });
                                 }}
-                                placeholder={kind === "header" ? "头名称（如 x-route）" : "字段（如 model）"}
+                                placeholder={
+                                  kind === "header" ? "头名称（如 x-route）" : "字段（如 model）"
+                                }
                                 aria-label="条件字段"
                                 aria-invalid={conditionMessage ? true : undefined}
-                                className={cn("h-7 max-w-48 text-2xs", conditionMessage ? "border-danger" : "")}
+                                className={cn(
+                                  "h-7 max-w-48 text-2xs",
+                                  conditionMessage ? "border-danger" : "",
+                                )}
                               />
                               <Select
                                 value={condition.mode}
                                 onValueChange={(next) => {
                                   const conditions = rule.conditions.map((item, i) =>
-                                    i === conditionIndex ? { ...item, mode: next as ConditionMode } : item,
+                                    i === conditionIndex
+                                      ? { ...item, mode: next as ConditionMode }
+                                      : item,
                                   );
                                   update(index, { conditions });
                                 }}
                               >
-                                <SelectTrigger aria-label="条件模式" className="h-7 w-auto min-w-20 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body">
+                                <SelectTrigger
+                                  aria-label="条件模式"
+                                  className="h-7 w-auto min-w-20 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body"
+                                >
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -434,19 +521,30 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                                 value={condition.value}
                                 onChange={(e) => {
                                   const conditions = rule.conditions.map((item, i) =>
-                                    i === conditionIndex ? { ...item, value: e.target.value } : item,
+                                    i === conditionIndex
+                                      ? { ...item, value: e.target.value }
+                                      : item,
                                   );
                                   update(index, { conditions });
                                 }}
                                 placeholder="值"
                                 aria-label="条件值"
                                 aria-invalid={conditionMessage ? true : undefined}
-                                className={cn("h-7 max-w-48 text-2xs", conditionMessage ? "border-danger" : "")}
+                                className={cn(
+                                  "h-7 max-w-48 text-2xs",
+                                  conditionMessage ? "border-danger" : "",
+                                )}
                               />
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => update(index, { conditions: rule.conditions.filter((_, i) => i !== conditionIndex) })}
+                                onClick={() =>
+                                  update(index, {
+                                    conditions: rule.conditions.filter(
+                                      (_, i) => i !== conditionIndex,
+                                    ),
+                                  })
+                                }
                               >
                                 移除条件
                               </Button>
@@ -464,7 +562,10 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                         size="sm"
                         onClick={() =>
                           update(index, {
-                            conditions: [...rule.conditions, { field: "", mode: "full", value: "" } as RewriteCondition],
+                            conditions: [
+                              ...rule.conditions,
+                              { field: "", mode: "full", value: "" } as RewriteCondition,
+                            ],
                           })
                         }
                       >
@@ -482,7 +583,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
           <Button variant="outline" size="sm" onClick={addRule}>
             <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加规则
           </Button>
-          <span className="text-2xs text-faint">空白占位行不参与预览/保存校验；同段顺序即生效顺序，无条件行必须排在末位。</span>
+          <span className="text-2xs text-faint">
+            空白占位行不参与预览/保存校验；同段顺序即生效顺序，无条件行必须排在末位。
+          </span>
         </div>
       </CardContent>
     </Card>
@@ -590,7 +693,9 @@ export function TransformsEditor({
   /** dirty 按过滤后文档比较：新增空白占位行不算未保存修改。 */
   const dirty = useMemo(() => {
     if (!value || !loaded.data) return false;
-    return JSON.stringify(withoutBlankRules(value)) !== JSON.stringify(withoutBlankRules(loaded.data));
+    return (
+      JSON.stringify(withoutBlankRules(value)) !== JSON.stringify(withoutBlankRules(loaded.data))
+    );
   }, [value, loaded.data]);
 
   useEffect(() => {
@@ -604,13 +709,15 @@ export function TransformsEditor({
   const blocked = issues.length > 0 || (view === "json" && jsonIssues.length > 0);
 
   const previewMut = useMutation({
-    mutationFn: (input: UpstreamTransforms) => controlPlane.upstreams.previewTransforms(upstreamId, input),
+    mutationFn: (input: UpstreamTransforms) =>
+      controlPlane.upstreams.previewTransforms(upstreamId, input),
     onSuccess: (result) => setPreview(result),
     onError: (error) => toast.error("预览编译失败", { description: errorMessage(error) }),
   });
 
   const saveMut = useMutation({
-    mutationFn: (input: UpstreamTransforms) => controlPlane.upstreams.saveTransforms(upstreamId, input),
+    mutationFn: (input: UpstreamTransforms) =>
+      controlPlane.upstreams.saveTransforms(upstreamId, input),
     onSuccess: () => {
       toast.success("改写规则已保存");
       setDraft(null);
@@ -624,16 +731,19 @@ export function TransformsEditor({
   });
 
   const sampleMut = useMutation({
-    mutationFn: (input: TransformSampleInput) => controlPlane.upstreams.sampleTransforms(upstreamId, input),
+    mutationFn: (input: TransformSampleInput) =>
+      controlPlane.upstreams.sampleTransforms(upstreamId, input),
     onSuccess: (result) => setSampleResult(result),
     onError: (error) => setSampleErrors([errorMessage(error)]),
   });
 
   if (loaded.isPending) return <Skeleton className="h-64 w-full" />;
-  if (loaded.isError || !value) return <div className="text-2sm text-danger-text">改写规则加载失败</div>;
+  if (loaded.isError || !value)
+    return <div className="text-2sm text-danger-text">改写规则加载失败</div>;
 
   const document = value;
-  const activeCfg = TRANSFORM_SECTIONS.find((meta) => meta.section === activeSection) ?? TRANSFORM_SECTIONS[0]!;
+  const activeCfg =
+    TRANSFORM_SECTIONS.find((meta) => meta.section === activeSection) ?? TRANSFORM_SECTIONS[0]!;
 
   const setSection = (section: TransformSection, rules: TransformRule[]) => {
     setDraft({ ...(draft ?? loaded.data ?? EMPTY_DOCUMENT), [section]: rules });
@@ -683,9 +793,12 @@ export function TransformsEditor({
     const requestBody = parseJsonSample(sampleForm.requestBody, "请求体");
     const responseHeaders = parseHeaderLines(sampleForm.responseHeaders);
     const responseBody = parseJsonSample(sampleForm.responseBody, "响应体");
-    const errors = [requestHeaders.error, requestBody.error, responseHeaders.error, responseBody.error].filter(
-      (item): item is string => Boolean(item),
-    );
+    const errors = [
+      requestHeaders.error,
+      requestBody.error,
+      responseHeaders.error,
+      responseBody.error,
+    ].filter((item): item is string => Boolean(item));
     setSampleErrors(errors);
     setSampleResult(null);
     if (errors.length > 0 || !filtered) return;
@@ -725,7 +838,8 @@ export function TransformsEditor({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1.5">
           <p className="max-w-3xl text-2xs text-faint">
-            四段改写共用同一套动作词表（ADR-009），动作值仍是英文 wire 枚举，界面只做中文展示。同段顺序即生效顺序；
+            四段改写共用同一套动作词表（ADR-009），动作值仍是英文 wire
+            枚举，界面只做中文展示。同段顺序即生效顺序；
             无条件规则必须排在末位。空白占位行不参与预览/保存校验，保存前自动过滤。
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -780,14 +894,18 @@ export function TransformsEditor({
       {issues.length > 0 && (
         <Alert variant="destructive">
           <AlertDescription>
-            <div className="font-medium">有 {String(issues.length)} 处校验问题，预览与保存已禁用</div>
+            <div className="font-medium">
+              有 {String(issues.length)} 处校验问题，预览与保存已禁用
+            </div>
             <div className="mt-1 space-y-0.5">
               {issues.slice(0, 5).map((issue, index) => (
                 <div key={index} className="text-2xs">
                   {issueLabel(issue)}
                 </div>
               ))}
-              {issues.length > 5 && <div className="text-2xs">…另有 {String(issues.length - 5)} 处，展开对应行查看</div>}
+              {issues.length > 5 && (
+                <div className="text-2xs">…另有 {String(issues.length - 5)} 处，展开对应行查看</div>
+              )}
             </div>
           </AlertDescription>
         </Alert>
@@ -797,7 +915,8 @@ export function TransformsEditor({
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                JSON 视图里还有 {String(jsonIssues.length)} 处未应用的问题；当前按可视化规则预览/保存，未应用的 JSON 文本不会写入。
+                JSON 视图里还有 {String(jsonIssues.length)}{" "}
+                处未应用的问题；当前按可视化规则预览/保存，未应用的 JSON 文本不会写入。
               </span>
               <Button variant="outline" size="dense" onClick={reloadJsonFromDocument}>
                 重新载入 JSON
@@ -811,7 +930,9 @@ export function TransformsEditor({
         <Card>
           <CardContent className="space-y-2 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-2xs text-faint">规则 JSON（wire 形状）；保存/预览前按 schema 校验，非法内容不会写库。</span>
+              <span className="text-2xs text-faint">
+                规则 JSON（wire 形状）；保存/预览前按 schema 校验，非法内容不会写库。
+              </span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
@@ -821,7 +942,12 @@ export function TransformsEditor({
                 >
                   重新载入
                 </Button>
-                <Button variant="outline" size="dense" onClick={formatJson} disabled={jsonText.trim().length === 0}>
+                <Button
+                  variant="outline"
+                  size="dense"
+                  onClick={formatJson}
+                  disabled={jsonText.trim().length === 0}
+                >
                   格式化
                 </Button>
               </div>
@@ -837,14 +963,18 @@ export function TransformsEditor({
             {jsonIssues.length > 0 && (
               <Alert variant="destructive">
                 <AlertDescription>
-                  <div className="font-medium">JSON 校验未通过（{String(jsonIssues.length)} 处）</div>
+                  <div className="font-medium">
+                    JSON 校验未通过（{String(jsonIssues.length)} 处）
+                  </div>
                   <div className="mt-1 space-y-0.5">
                     {jsonIssues.slice(0, 8).map((issue, index) => (
                       <div key={index} className="text-2xs">
                         {issueLabel(issue)}
                       </div>
                     ))}
-                    {jsonIssues.length > 8 && <div className="text-2xs">…另有 {String(jsonIssues.length - 8)} 处</div>}
+                    {jsonIssues.length > 8 && (
+                      <div className="text-2xs">…另有 {String(jsonIssues.length - 8)} 处</div>
+                    )}
                   </div>
                 </AlertDescription>
               </Alert>
@@ -853,7 +983,10 @@ export function TransformsEditor({
         </Card>
       ) : (
         <div className="grid items-start gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav aria-label="改写段落导航" className="flex flex-row gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+          <nav
+            aria-label="改写段落导航"
+            className="flex flex-row gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"
+          >
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;
               const count = document[meta.section].length;
@@ -865,7 +998,9 @@ export function TransformsEditor({
                   onClick={() => setActiveSection(meta.section)}
                   className={cn(
                     "flex shrink-0 items-center gap-2 rounded-control px-2.5 py-2 text-left transition-colors lg:w-full",
-                    active ? "bg-primary-soft text-primary" : "text-body hover:bg-surface-2 hover:text-title",
+                    active
+                      ? "bg-primary-soft text-primary"
+                      : "text-body hover:bg-surface-2 hover:text-title",
                   )}
                 >
                   <span className="min-w-0 flex-1 text-2sm font-medium">{meta.title}</span>
@@ -921,7 +1056,8 @@ export function TransformsEditor({
         </CardHeader>
         <CardContent className="space-y-3 p-3 pt-0">
           <p className="text-2xs text-faint">
-            粘贴请求/响应 headers 与 JSON body，用当前规则在内存中回放，列出字段修改前后 diff；不会调用真实上游，也不会保存。
+            粘贴请求/响应 headers 与 JSON body，用当前规则在内存中回放，列出字段修改前后
+            diff；不会调用真实上游，也不会保存。
           </p>
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-2">
@@ -979,19 +1115,26 @@ export function TransformsEditor({
               title={blocked ? "先修正校验问题再运行样例" : "用当前规则回放粘贴的样例"}
               onClick={runSample}
             >
-              <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> {sampleMut.isPending ? "回放中…" : "运行样例"}
+              <ACTION_ICONS.dryRun className="h-3.5 w-3.5" />{" "}
+              {sampleMut.isPending ? "回放中…" : "运行样例"}
             </Button>
-            <span className="text-2xs text-faint">使用当前编辑中的规则（空白占位行不参与），不需要先保存。</span>
+            <span className="text-2xs text-faint">
+              使用当前编辑中的规则（空白占位行不参与），不需要先保存。
+            </span>
           </div>
 
           {sampleResult && (
             <div className="space-y-2 rounded-md border border-border bg-surface-2/40 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-2xs font-medium text-body">字段差异</span>
-                <span className="text-2xs text-faint">共 {String(sampleResult.diff.length)} 处</span>
+                <span className="text-2xs text-faint">
+                  共 {String(sampleResult.diff.length)} 处
+                </span>
               </div>
               {sampleResult.diff.length === 0 ? (
-                <div className="text-2xs text-faint">样例中没有字段被这套规则改写（before 与 after 相同）。</div>
+                <div className="text-2xs text-faint">
+                  样例中没有字段被这套规则改写（before 与 after 相同）。
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <div className="grid min-w-[36rem] grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b border-border pb-1 text-2xs text-faint">
@@ -1009,8 +1152,12 @@ export function TransformsEditor({
                       <span className="truncate font-mono text-title" title={item.path}>
                         {item.path}
                       </span>
-                      <span className="break-all font-mono text-faint">{formatSampleValue(item.before)}</span>
-                      <span className="break-all font-mono text-success-text">{formatSampleValue(item.after)}</span>
+                      <span className="break-all font-mono text-faint">
+                        {formatSampleValue(item.before)}
+                      </span>
+                      <span className="break-all font-mono text-success-text">
+                        {formatSampleValue(item.after)}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1028,4 +1175,3 @@ export function TransformsEditor({
     </div>
   );
 }
-

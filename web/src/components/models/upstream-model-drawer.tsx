@@ -3,24 +3,54 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import {
-  availabilityText, availabilityTone, conflictDescription, useAvailabilityMutation, useAvailabilityRulesQuery,
+  availabilityText,
+  availabilityTone,
+  conflictDescription,
+  useAvailabilityMutation,
+  useAvailabilityRulesQuery,
 } from "@/components/models/availability";
 import {
-  CooldownControlPanel, PeriodicCooldownFields, SingleCooldownFields,
-  type CooldownMode, type PeriodicCooldownInput,
+  CooldownControlPanel,
+  PeriodicCooldownFields,
+  SingleCooldownFields,
+  type CooldownMode,
+  type PeriodicCooldownInput,
 } from "@/components/models/cooldown-panel";
 import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field } from "@/components/models/field";
-import { MODEL_TYPES, parametersOf, toInt, toggleReasoningLevel, TYPE_SOURCE_LABELS } from "@/components/models/model-vocab";
+import {
+  MODEL_TYPES,
+  parametersOf,
+  toInt,
+  toggleReasoningLevel,
+  TYPE_SOURCE_LABELS,
+} from "@/components/models/model-vocab";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DirtyCountBadge, DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
+import {
+  DirtyCountBadge,
+  DirtyField,
+  DirtyFooter,
+  DirtySaveButton,
+} from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import type { UpstreamModelCreate } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
 import { sameJson } from "@/lib/dirty-fields";
@@ -76,17 +106,31 @@ function adoptSummary(result: AdoptModelsDevResult): { title: string; descriptio
 }
 
 /** 能力参数编辑块（旧系统 channel_models.parameters：两态布尔全量写入，0 表示未声明）。 */
-function ParameterFields({ value, onChange }: { value: ModelParameters; onChange: (next: ModelParameters) => void }) {
+function ParameterFields({
+  value,
+  onChange,
+}: {
+  value: ModelParameters;
+  onChange: (next: ModelParameters) => void;
+}) {
   const toggle = (list: string[], item: string): string[] =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
   return (
     <div className="space-y-2 rounded-md border border-border p-2">
       <div className="grid grid-cols-2 gap-2">
         <Field label="最大输入词元" hint="0 = 未声明">
-          <Input inputMode="numeric" value={String(value.max_input_tokens)} onChange={(e) => onChange({ ...value, max_input_tokens: toInt(e.target.value) })} />
+          <Input
+            inputMode="numeric"
+            value={String(value.max_input_tokens)}
+            onChange={(e) => onChange({ ...value, max_input_tokens: toInt(e.target.value) })}
+          />
         </Field>
         <Field label="最大输出词元" hint="0 = 未声明">
-          <Input inputMode="numeric" value={String(value.max_output_tokens)} onChange={(e) => onChange({ ...value, max_output_tokens: toInt(e.target.value) })} />
+          <Input
+            inputMode="numeric"
+            value={String(value.max_output_tokens)}
+            onChange={(e) => onChange({ ...value, max_output_tokens: toInt(e.target.value) })}
+          />
         </Field>
       </div>
       {/* W8 票06：上游模型只声明思考档位能力；默认档归公开模型/模型试验，不再在此编辑。 */}
@@ -109,7 +153,9 @@ function ParameterFields({ value, onChange }: { value: ModelParameters; onChange
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
               <Checkbox
                 checked={value.input_types.includes(item)}
-                onCheckedChange={() => onChange({ ...value, input_types: toggle(value.input_types, item) })}
+                onCheckedChange={() =>
+                  onChange({ ...value, input_types: toggle(value.input_types, item) })
+                }
               />
               {item}
             </label>
@@ -122,7 +168,9 @@ function ParameterFields({ value, onChange }: { value: ModelParameters; onChange
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
               <Checkbox
                 checked={value.output_types.includes(item)}
-                onCheckedChange={() => onChange({ ...value, output_types: toggle(value.output_types, item) })}
+                onCheckedChange={() =>
+                  onChange({ ...value, output_types: toggle(value.output_types, item) })
+                }
               />
               {item}
             </label>
@@ -130,12 +178,14 @@ function ParameterFields({ value, onChange }: { value: ModelParameters; onChange
         </div>
       </Field>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {([
-          ["tool_call", "工具调用"],
-          ["reasoning", "推理"],
-          ["attachment", "附件"],
-          ["structured_output", "结构化输出"],
-        ] as Array<[keyof ModelParameters, string]>).map(([key, label]) => (
+        {(
+          [
+            ["tool_call", "工具调用"],
+            ["reasoning", "推理"],
+            ["attachment", "附件"],
+            ["structured_output", "结构化输出"],
+          ] as Array<[keyof ModelParameters, string]>
+        ).map(([key, label]) => (
           <label key={key} className="flex items-center gap-1.5 text-2sm text-body">
             <Checkbox
               checked={value[key] === true}
@@ -151,7 +201,10 @@ function ParameterFields({ value, onChange }: { value: ModelParameters; onChange
 
 /** 抽屉分组标题：标题 + 未保存计数（09 原语）。 */
 function DrawerSection({
-  title, dirtyCount, description, children,
+  title,
+  dirtyCount,
+  description,
+  children,
 }: {
   title: string;
   dirtyCount: number;
@@ -198,7 +251,11 @@ interface UpstreamFormState {
  * - 冷却双模式互斥：单次生效禁周期、周期窗口生效禁单次，说明含阻塞规则与窗口结束时间，始终只有一个「解除」。
  */
 export function UpstreamModelDrawer({
-  initial, upstreams, canCost, onClose, onSaved,
+  initial,
+  upstreams,
+  canCost,
+  onClose,
+  onSaved,
 }: {
   initial: UpstreamModel | null;
   /** 只用到 id/name（上游详情页的 UpstreamRow 也能直接传入）。 */
@@ -216,7 +273,7 @@ export function UpstreamModelDrawer({
     initial?.params_source === "models.dev" ? "models.dev" : "manual",
   );
   const initialForm = (): UpstreamFormState => ({
-    upstream_id: initial?.upstream_id ?? (upstreams[0]?.id ?? ""),
+    upstream_id: initial?.upstream_id ?? upstreams[0]?.id ?? "",
     name: initial?.name ?? "",
     model_type: initial?.model_type ?? "chat",
     model_type_source: initial?.model_type_source ?? "default",
@@ -232,7 +289,8 @@ export function UpstreamModelDrawer({
     equals: { parameters: sameJson },
   });
   const markupNum = Number(form.markup.trim());
-  const markupInvalid = form.markup.trim() !== "" && (!Number.isFinite(markupNum) || markupNum <= 0 || markupNum > 100);
+  const markupInvalid =
+    form.markup.trim() !== "" && (!Number.isFinite(markupNum) || markupNum <= 0 || markupNum > 100);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // 冷却草稿（自定义时刻/原因/周期窗口）也算未保存：关闭时一并提示。
   const [cooldownDraftDirty, setCooldownDraftDirty] = useState(false);
@@ -248,7 +306,8 @@ export function UpstreamModelDrawer({
     queryFn: () => controlPlane.models.listUpstreamModels(),
     enabled: initial !== null,
   });
-  const liveRow = initial === null ? null : (liveQ.data?.find((item) => item.id === initial.id) ?? initial);
+  const liveRow =
+    initial === null ? null : (liveQ.data?.find((item) => item.id === initial.id) ?? initial);
   const cooldown = cooldownModeState({
     row: liveRow ?? { enabled: true },
     rules: canReadRules ? rules : null,
@@ -259,8 +318,10 @@ export function UpstreamModelDrawer({
   });
   // 当前选中的模式不可用时自动切到可用模式（互斥提示仍常驻显示阻塞模式原因）。
   useEffect(() => {
-    if (cooldownMode === "single" && cooldown.blockedSingle && !cooldown.blockedPeriodic) setCooldownMode("periodic");
-    if (cooldownMode === "periodic" && cooldown.blockedPeriodic && !cooldown.blockedSingle) setCooldownMode("single");
+    if (cooldownMode === "single" && cooldown.blockedSingle && !cooldown.blockedPeriodic)
+      setCooldownMode("periodic");
+    if (cooldownMode === "periodic" && cooldown.blockedPeriodic && !cooldown.blockedSingle)
+      setCooldownMode("single");
   }, [cooldownMode, cooldown.blockedSingle, cooldown.blockedPeriodic]);
 
   const availability = useAvailabilityMutation("upstream");
@@ -289,7 +350,8 @@ export function UpstreamModelDrawer({
       toast.success("周期冷却已设置");
       refreshCooldown();
     },
-    onError: (e: Error) => toast.error("设置失败", { description: conflictDescription(e, timezone) }),
+    onError: (e: Error) =>
+      toast.error("设置失败", { description: conflictDescription(e, timezone) }),
   });
   const removePeriodic = useMutation({
     mutationFn: (ruleId: string) => controlPlane.models.removeRule(ruleId),
@@ -318,12 +380,17 @@ export function UpstreamModelDrawer({
         parameters: form.parameters,
       };
       if (canCost) {
-        body.cost_input_per_1m = form.cost_input_per_1m.trim() === "" ? null : form.cost_input_per_1m.trim();
-        body.cost_output_per_1m = form.cost_output_per_1m.trim() === "" ? null : form.cost_output_per_1m.trim();
+        body.cost_input_per_1m =
+          form.cost_input_per_1m.trim() === "" ? null : form.cost_input_per_1m.trim();
+        body.cost_output_per_1m =
+          form.cost_output_per_1m.trim() === "" ? null : form.cost_output_per_1m.trim();
         if (initial === null || form.markup.trim() !== "") body.markup = form.markup.trim();
       }
       if (initial !== null) return controlPlane.models.updateUpstreamModel(initial.id, body);
-      return controlPlane.models.createUpstreamModel({ ...body, upstream_id: form.upstream_id } as UpstreamModelCreate);
+      return controlPlane.models.createUpstreamModel({
+        ...body,
+        upstream_id: form.upstream_id,
+      } as UpstreamModelCreate);
     },
     onSuccess: () => {
       toast.success(initial !== null ? "上游模型已更新" : "上游模型已登记");
@@ -345,7 +412,9 @@ export function UpstreamModelDrawer({
     },
     onSuccess: ({ result, row }) => {
       if (!result.matched) {
-        toast.warning("未命中 models.dev", { description: "快照里没有与该模型名匹配的条目（不做模糊猜测）" });
+        toast.warning("未命中 models.dev", {
+          description: "快照里没有与该模型名匹配的条目（不做模糊猜测）",
+        });
         return;
       }
       if (row) {
@@ -360,36 +429,47 @@ export function UpstreamModelDrawer({
         setParamsSource(row.params_source === "models.dev" ? "models.dev" : "manual");
       }
       const summary = adoptSummary(result);
-      if ((result.filled ?? []).length > 0) toast.success(summary.title, { description: summary.description });
+      if ((result.filled ?? []).length > 0)
+        toast.success(summary.title, { description: summary.description });
       else toast.info(summary.title, { description: summary.description });
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
     },
     onError: (e: Error) => toast.error("兑入失败", { description: e.message }),
   });
-  const invalid = form.name.trim() === "" || (initial === null && form.upstream_id === "") || markupInvalid;
-  const resetField = <K extends keyof UpstreamFormState>(key: K) => setForm({ ...form, [key]: baseline[key] });
+  const invalid =
+    form.name.trim() === "" || (initial === null && form.upstream_id === "") || markupInvalid;
+  const resetField = <K extends keyof UpstreamFormState>(key: K) =>
+    setForm({ ...form, [key]: baseline[key] });
   const resetAll = () => setForm(baseline);
   const patchParameters = (next: ModelParameters) => {
     // 抽屉内的人工编辑即时摘掉 models.dev 徽章（服务端以实际是否改动为准）。
     setParamsSource("manual");
     setForm({ ...form, parameters: next });
   };
-  const basicDirtyCount = (["upstream_id", "name", "model_type", "model_type_source"] as const)
-    .filter((key) => dirtyFields.has(key)).length;
+  const basicDirtyCount = (
+    ["upstream_id", "name", "model_type", "model_type_source"] as const
+  ).filter((key) => dirtyFields.has(key)).length;
   const capabilityDirtyCount = isDirtyField("parameters") ? 1 : 0;
-  const priceDirtyCount = (["cost_input_per_1m", "cost_output_per_1m", "markup"] as const)
-    .filter((key) => dirtyFields.has(key)).length;
+  const priceDirtyCount = (["cost_input_per_1m", "cost_output_per_1m", "markup"] as const).filter(
+    (key) => dirtyFields.has(key),
+  ).length;
   const upstreamName = upstreams.find((item) => item.id === form.upstream_id)?.name ?? "-";
-  const statusBadge = liveRow !== null ? (
-    <Badge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</Badge>
-  ) : (
-    <Badge tone="neutral">未保存</Badge>
-  );
+  const statusBadge =
+    liveRow !== null ? (
+      <Badge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</Badge>
+    ) : (
+      <Badge tone="neutral">未保存</Badge>
+    );
 
   return (
     <>
-      <Sheet open onOpenChange={(v) => { if (!v) requestClose(); }}>
+      <Sheet
+        open
+        onOpenChange={(v) => {
+          if (!v) requestClose();
+        }}
+      >
         <SheetContent
           side="right"
           data-slot="upstream-model-drawer"
@@ -406,38 +486,80 @@ export function UpstreamModelDrawer({
           <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
             <DrawerSection title="基本信息" dirtyCount={basicDirtyCount}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <DirtyField dirty={isDirtyField("upstream_id")} onReset={() => resetField("upstream_id")}>
+                <DirtyField
+                  dirty={isDirtyField("upstream_id")}
+                  onReset={() => resetField("upstream_id")}
+                >
                   <Field label="所属上游">
-                    <Select value={form.upstream_id} disabled={initial !== null} onValueChange={(v) => setForm({ ...form, upstream_id: v })}>
-                      <SelectTrigger><SelectValue placeholder="选择上游" /></SelectTrigger>
+                    <Select
+                      value={form.upstream_id}
+                      disabled={initial !== null}
+                      onValueChange={(v) => setForm({ ...form, upstream_id: v })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="选择上游" />
+                      </SelectTrigger>
                       <SelectContent>
-                        {upstreams.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                        {upstreams.map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </Field>
                 </DirtyField>
                 <DirtyField dirty={isDirtyField("name")} onReset={() => resetField("name")}>
                   <Field label="模型名">
-                    <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如 glm-5.3" className="font-mono" />
+                    <Input
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="如 glm-5.3"
+                      className="font-mono"
+                    />
                   </Field>
                 </DirtyField>
-                <DirtyField dirty={isDirtyField("model_type")} onReset={() => resetField("model_type")}>
+                <DirtyField
+                  dirty={isDirtyField("model_type")}
+                  onReset={() => resetField("model_type")}
+                >
                   <Field label="类型">
-                    <Select value={form.model_type} onValueChange={(v) => setForm({ ...form, model_type: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                    <Select
+                      value={form.model_type}
+                      onValueChange={(v) => setForm({ ...form, model_type: v })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
                       <SelectContent>
-                        {MODEL_TYPES.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                        {MODEL_TYPES.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </Field>
                 </DirtyField>
-                <DirtyField dirty={isDirtyField("model_type_source")} onReset={() => resetField("model_type_source")}>
+                <DirtyField
+                  dirty={isDirtyField("model_type_source")}
+                  onReset={() => resetField("model_type_source")}
+                >
                   <Field label="类型来源" hint="旧系统 default / upstream / manual">
-                    <Select value={form.model_type_source} onValueChange={(v) => setForm({ ...form, model_type_source: v as ModelTypeSource })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                    <Select
+                      value={form.model_type_source}
+                      onValueChange={(v) =>
+                        setForm({ ...form, model_type_source: v as ModelTypeSource })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
                       <SelectContent>
                         {(Object.keys(TYPE_SOURCE_LABELS) as ModelTypeSource[]).map((key) => (
-                          <SelectItem key={key} value={key}>{TYPE_SOURCE_LABELS[key]}</SelectItem>
+                          <SelectItem key={key} value={key}>
+                            {TYPE_SOURCE_LABELS[key]}
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -463,37 +585,77 @@ export function UpstreamModelDrawer({
                   </Button>
                 ) : null}
               </div>
-              <p className="text-2xs text-faint">旧系统 channel_models.parameters：两态布尔全量写入，0 表示未声明；兑入只填空键，手改值永不覆盖。</p>
-              <DirtyField dirty={isDirtyField("parameters")} onReset={() => resetField("parameters")}>
+              <p className="text-2xs text-faint">
+                旧系统 channel_models.parameters：两态布尔全量写入，0
+                表示未声明；兑入只填空键，手改值永不覆盖。
+              </p>
+              <DirtyField
+                dirty={isDirtyField("parameters")}
+                onReset={() => resetField("parameters")}
+              >
                 <ParameterFields value={form.parameters} onChange={patchParameters} />
               </DirtyField>
             </DrawerSection>
 
-            <DrawerSection title="价格" dirtyCount={canCost ? priceDirtyCount : 0} description="billing:cost 才可见">
+            <DrawerSection
+              title="价格"
+              dirtyCount={canCost ? priceDirtyCount : 0}
+              description="billing:cost 才可见"
+            >
               {canCost ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <DirtyField dirty={isDirtyField("cost_input_per_1m")} onReset={() => resetField("cost_input_per_1m")}>
+                  <DirtyField
+                    dirty={isDirtyField("cost_input_per_1m")}
+                    onReset={() => resetField("cost_input_per_1m")}
+                  >
                     <Field label="输入成本 / 1M" hint="元，留空 = 未定价">
-                      <Input value={form.cost_input_per_1m} onChange={(e) => setForm({ ...form, cost_input_per_1m: e.target.value })} placeholder="如 2.0000" className="tnum" />
+                      <Input
+                        value={form.cost_input_per_1m}
+                        onChange={(e) => setForm({ ...form, cost_input_per_1m: e.target.value })}
+                        placeholder="如 2.0000"
+                        className="tnum"
+                      />
                     </Field>
                   </DirtyField>
-                  <DirtyField dirty={isDirtyField("cost_output_per_1m")} onReset={() => resetField("cost_output_per_1m")}>
+                  <DirtyField
+                    dirty={isDirtyField("cost_output_per_1m")}
+                    onReset={() => resetField("cost_output_per_1m")}
+                  >
                     <Field label="输出成本 / 1M" hint="元，留空 = 未定价">
-                      <Input value={form.cost_output_per_1m} onChange={(e) => setForm({ ...form, cost_output_per_1m: e.target.value })} placeholder="如 8.0000" className="tnum" />
+                      <Input
+                        value={form.cost_output_per_1m}
+                        onChange={(e) => setForm({ ...form, cost_output_per_1m: e.target.value })}
+                        placeholder="如 8.0000"
+                        className="tnum"
+                      />
                     </Field>
                   </DirtyField>
                   <DirtyField dirty={isDirtyField("markup")} onReset={() => resetField("markup")}>
-                    <Field label="倍率" hint={markupInvalid ? "必须是 (0, 100] 的数字" : "如 1.2000 = 1.2 倍"}>
-                      <Input value={form.markup} onChange={(e) => setForm({ ...form, markup: e.target.value })} placeholder="1.0000" className="tnum" />
+                    <Field
+                      label="倍率"
+                      hint={markupInvalid ? "必须是 (0, 100] 的数字" : "如 1.2000 = 1.2 倍"}
+                    >
+                      <Input
+                        value={form.markup}
+                        onChange={(e) => setForm({ ...form, markup: e.target.value })}
+                        placeholder="1.0000"
+                        className="tnum"
+                      />
                     </Field>
                   </DirtyField>
                 </div>
               ) : (
-                <p className="text-2xs text-faint">成本与倍率需要 billing:cost 权限；当前账号不可见也不可改。</p>
+                <p className="text-2xs text-faint">
+                  成本与倍率需要 billing:cost 权限；当前账号不可见也不可改。
+                </p>
               )}
             </DrawerSection>
 
-            <DrawerSection title="状态与冷却" dirtyCount={0} description="启用/关闭与冷却即时生效，不随「保存」写入">
+            <DrawerSection
+              title="状态与冷却"
+              dirtyCount={0}
+              description="启用/关闭与冷却即时生效，不随「保存」写入"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
                 <span className="flex flex-wrap items-center gap-2 text-2sm text-body">
                   当前状态 {statusBadge}
@@ -509,10 +671,12 @@ export function UpstreamModelDrawer({
                     variant="outline"
                     size="sm"
                     disabled={availability.isPending}
-                    onClick={() => availability.mutate({
-                      id: liveRow.id,
-                      action: liveRow.enabled ? "disable" : "enable",
-                    })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: liveRow.id,
+                        action: liveRow.enabled ? "disable" : "enable",
+                      })
+                    }
                   >
                     {liveRow.enabled ? "关闭" : "启用"}
                   </ActionButton>
@@ -523,30 +687,36 @@ export function UpstreamModelDrawer({
                   state={cooldown}
                   mode={cooldownMode}
                   onModeChange={setCooldownMode}
-                  pending={availability.isPending || createPeriodic.isPending || removePeriodic.isPending}
+                  pending={
+                    availability.isPending || createPeriodic.isPending || removePeriodic.isPending
+                  }
                   onRelease={releaseCooldown}
                   rulesUnavailable={!canReadRules}
-                  singleForm={(
+                  singleForm={
                     <SingleCooldownFields
                       pending={availability.isPending}
                       onSubmit={setSingleCooldown}
                       onDirtyChange={setCooldownDraftDirty}
                     />
-                  )}
-                  periodicForm={(
+                  }
+                  periodicForm={
                     <PeriodicCooldownFields
                       scope="upstream_model"
                       scopeId={initial.id}
                       rules={rules}
                       pending={createPeriodic.isPending || removePeriodic.isPending}
                       onSubmit={(input) => createPeriodic.mutate(input)}
-                      onRemoveRule={(ruleId) => setRemovingRule(rules.find((rule) => rule.id === ruleId) ?? null)}
+                      onRemoveRule={(ruleId) =>
+                        setRemovingRule(rules.find((rule) => rule.id === ruleId) ?? null)
+                      }
                       onDirtyChange={setCooldownDraftDirty}
                     />
-                  )}
+                  }
                 />
               ) : (
-                <p className="text-2xs text-faint">新建模型保存后，才能在这里设置启用/关闭与冷却。</p>
+                <p className="text-2xs text-faint">
+                  新建模型保存后，才能在这里设置启用/关闭与冷却。
+                </p>
               )}
             </DrawerSection>
           </div>
@@ -571,7 +741,9 @@ export function UpstreamModelDrawer({
       {confirmDiscard ? (
         <ConfirmDialog
           open
-          onOpenChange={(v) => { if (!v) setConfirmDiscard(false); }}
+          onOpenChange={(v) => {
+            if (!v) setConfirmDiscard(false);
+          }}
           title="放弃修改？"
           description="抽屉内已改的模型字段（含能力参数、价格、冷却草稿）不会写入，关闭后将丢失。"
           confirmLabel="放弃修改"
@@ -585,7 +757,9 @@ export function UpstreamModelDrawer({
       {removingRule !== null ? (
         <ConfirmDialog
           open
-          onOpenChange={(v) => { if (!v) setRemovingRule(null); }}
+          onOpenChange={(v) => {
+            if (!v) setRemovingRule(null);
+          }}
           title="删除周期冷却规则？"
           description="该周期规则会被删除，之后不再按窗口冷却；已生效的当前窗口也会随规则删除而结束。"
           confirmLabel="删除规则"

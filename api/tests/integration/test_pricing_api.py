@@ -268,9 +268,7 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
         session.commit()
 
         cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_ui_priced").one()
-        charge = (
-            session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_ui_priced").one()
-        )
+        charge = session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_ui_priced").one()
         assert cost.amount_micro == 22_500  # 1000 x 2.5 + 2000 x 10
         assert cost.status == "ok"
         assert cost.upstream_model_id == model_id
@@ -281,9 +279,7 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
         assert session.get(UserORM, seed["user_id"]).balance_micro == 50_000_000 - 27_000
 
 
-def test_unpriced_cache_costs_nothing_but_input_output_still_bill(
-    client, engine_and_sessionmaker
-):
+def test_unpriced_cache_costs_nothing_but_input_output_still_bill(client, engine_and_sessionmaker):
     """ADR-020 cache exception: cache tokens follow the book price; absent = 0.
 
     With cache prices missing the cache tokens cost nothing (unpriced-cache),
@@ -334,9 +330,7 @@ def test_unpriced_cache_costs_nothing_but_input_output_still_bill(
         session.commit()
 
         cost = session.query(CostEntryORM).filter_by(gateway_event_id="evt_cache").one()
-        charge = (
-            session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_cache").one()
-        )
+        charge = session.query(ChargeEntryORM).filter_by(gateway_event_id="evt_cache").one()
         # input 1000 x 2.5 + output 2000 x 10 + cache_read 500 x 1.0 = 23_000.
         assert cost.amount_micro == 23_000
         assert charge.amount_micro == 27_600  # 23_000 x 1.2

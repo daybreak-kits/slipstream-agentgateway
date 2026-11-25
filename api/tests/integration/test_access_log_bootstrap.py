@@ -29,9 +29,7 @@ from l05_service.rendering import ACCESS_LOG_LLM_KEY, _access_log_spec
 
 def _store_mode(session, value_json: str) -> None:
     session.add(
-        AppSettingORM(
-            key=ACCESS_LOG_LLM_KEY, value_json=value_json, updated_at_ms=now_ms()
-        )
+        AppSettingORM(key=ACCESS_LOG_LLM_KEY, value_json=value_json, updated_at_ms=now_ms())
     )
     session.commit()
 
@@ -62,9 +60,7 @@ def _ir(access_log: AccessLogSpec) -> GatewayIR:
                 targets=(TargetSpec(id="t1", upstream_model_id="m1", priority=10),),
             ),
         ),
-        api_keys=(
-            ClientKeySpec(id="key_a", key_hash="sha256:" + "a" * 64, user_id="usr_a"),
-        ),
+        api_keys=(ClientKeySpec(id="key_a", key_hash="sha256:" + "a" * 64, user_id="usr_a"),),
         policies=PoliciesSpec(access_log=access_log),
     )
 

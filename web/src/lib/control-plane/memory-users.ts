@@ -37,7 +37,9 @@ export function createMemoryUsers(): UsersOperations {
       };
     },
     create: async (body) => {
-      const parent = body.parent_user_id ? mockUsers.find((user) => user.id === body.parent_user_id) : undefined;
+      const parent = body.parent_user_id
+        ? mockUsers.find((user) => user.id === body.parent_user_id)
+        : undefined;
       const now = Date.now();
       const created: UserTreeNode = {
         id: nextMockUserId(),

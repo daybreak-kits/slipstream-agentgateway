@@ -77,16 +77,10 @@ def adapter(config_dir: Path) -> AgentgatewayAdapter:
 def _ir(revision: str = "rev_1", *, public_name: str = "flagship") -> GatewayIR:
     return GatewayIR(
         revision=revision,
-        upstreams=(
-            UpstreamSpec("ups_a", "https://x.example/v1", "openai_chat", "./k/ups_a.key"),
-        ),
+        upstreams=(UpstreamSpec("ups_a", "https://x.example/v1", "openai_chat", "./k/ups_a.key"),),
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
-        public_models=(
-            PublicModelSpec(public_name, (TargetSpec("mt_a", "um_a", 1),)),
-        ),
-        api_keys=(
-            ClientKeySpec("key_1", "sha256:" + "a" * 64, user_id="u1", key_suffix="abcd"),
-        ),
+        public_models=(PublicModelSpec(public_name, (TargetSpec("mt_a", "um_a", 1),)),),
+        api_keys=(ClientKeySpec("key_1", "sha256:" + "a" * 64, user_id="u1", key_suffix="abcd"),),
         users=(UserBalanceSpec("u1", 1000),),
     )
 
@@ -123,17 +117,13 @@ def test_validate_accepts_good_ir_and_rejects_illegal_ir(
     )
     missing_model = dataclasses.replace(
         good,
-        public_models=(
-            PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_missing", 1),)),
-        ),
+        public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_missing", 1),)),),
     )
     bad_priority = dataclasses.replace(
         good,
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", -1),)),),
     )
-    duplicate_upstream = dataclasses.replace(
-        good, upstreams=(good.upstreams[0], good.upstreams[0])
-    )
+    duplicate_upstream = dataclasses.replace(good, upstreams=(good.upstreams[0], good.upstreams[0]))
 
     cases = (
         (duplicate_public, "重复的对外模型名"),
@@ -177,7 +167,7 @@ def test_apply_materializes_config_relative_tls_ca_bundle(
     assert result.ok
     ca = config_dir / "ca" / "certifi-ca.pem"
     assert ca.is_file() and ca.stat().st_size > 0
-    assert "root: \"ca/certifi-ca.pem\"" in _config_text(config_dir)
+    assert 'root: "ca/certifi-ca.pem"' in _config_text(config_dir)
 
 
 def test_apply_then_status_reports_applied_hash(
@@ -240,9 +230,7 @@ def test_read_back_mismatch_restores_previous_config(
     assert _config_text(config_dir) == before
 
 
-def test_rollback_reapplies_stored_revision(
-    adapter: AgentgatewayAdapter, config_dir: Path
-) -> None:
+def test_rollback_reapplies_stored_revision(adapter: AgentgatewayAdapter, config_dir: Path) -> None:
     first = adapter.render(_ir("rev_1"))
     second = adapter.render(_ir("rev_2", public_name="other"))
     assert adapter.apply(first).ok
@@ -256,9 +244,7 @@ def test_rollback_reapplies_stored_revision(
     assert not unknown.ok and not unknown.rolled_back
 
 
-def test_status_detects_hand_edited_config(
-    adapter: AgentgatewayAdapter, config_dir: Path
-) -> None:
+def test_status_detects_hand_edited_config(adapter: AgentgatewayAdapter, config_dir: Path) -> None:
     artifact = adapter.render(_ir())
     assert adapter.apply(artifact).ok
     path = config_dir / "config.yaml"

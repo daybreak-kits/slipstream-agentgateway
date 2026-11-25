@@ -2,4 +2,3 @@
 
 Layering rule (ADR-006): imports only l01_core / l02_domain; never l04_repo / l05_service.
 """
-

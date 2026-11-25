@@ -23,7 +23,8 @@ export function createMemoryAuth(): AuthOperations {
       setMockLoggedIn(true);
       return { kind: "ok", user: clone(session) as AdminIdentity };
     },
-    me: async (): Promise<AdminIdentity | null> => (mockLoggedIn ? (clone(mockSession) as AdminIdentity) : null),
+    me: async (): Promise<AdminIdentity | null> =>
+      mockLoggedIn ? (clone(mockSession) as AdminIdentity) : null,
     logout: async (): Promise<void> => {
       setMockLoggedIn(false);
     },

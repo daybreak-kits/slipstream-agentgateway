@@ -56,9 +56,7 @@ def ensure_builtin_roles(session: Session) -> None:
 
 def permissions_for(session: Session, role_key: str) -> frozenset[str]:
     """Grant set for a stored role key; falls back to built-in definitions."""
-    row = session.scalars(
-        select(AdminRoleORM).where(AdminRoleORM.key == role_key)
-    ).first()
+    row = session.scalars(select(AdminRoleORM).where(AdminRoleORM.key == role_key)).first()
     if row is None:
         return rbac.permissions_for_role_key(role_key)
     if row.all_permissions:
@@ -69,11 +67,7 @@ def permissions_for(session: Session, role_key: str) -> frozenset[str]:
 def member_count(session: Session, role_key: str) -> int:
     """Users whose stored role string is exactly this key (ADR-019)."""
     return int(
-        session.scalar(
-            select(func.count())
-            .select_from(UserORM)
-            .where(UserORM.role == role_key)
-        )
+        session.scalar(select(func.count()).select_from(UserORM).where(UserORM.role == role_key))
         or 0
     )
 
@@ -119,9 +113,7 @@ def role_exists(session: Session, role_key: str) -> bool:
     if role_key in rbac.BUILTIN_ROLE_KEYS:
         return True
     return (
-        session.scalars(
-            select(AdminRoleORM).where(AdminRoleORM.key == role_key)
-        ).first()
+        session.scalars(select(AdminRoleORM).where(AdminRoleORM.key == role_key)).first()
         is not None
     )
 

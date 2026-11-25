@@ -27,16 +27,21 @@ function load(): NotificationItem[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is NotificationItem => {
-      if (item === null || typeof item !== "object") return false;
-      const row = item as Partial<NotificationItem>;
-      return (
-        typeof row.id === "string" &&
-        typeof row.title === "string" &&
-        typeof row.at === "number" &&
-        (row.kind === "success" || row.kind === "error" || row.kind === "info" || row.kind === "warning")
-      );
-    }).slice(0, MAX_ITEMS);
+    return parsed
+      .filter((item): item is NotificationItem => {
+        if (item === null || typeof item !== "object") return false;
+        const row = item as Partial<NotificationItem>;
+        return (
+          typeof row.id === "string" &&
+          typeof row.title === "string" &&
+          typeof row.at === "number" &&
+          (row.kind === "success" ||
+            row.kind === "error" ||
+            row.kind === "info" ||
+            row.kind === "warning")
+        );
+      })
+      .slice(0, MAX_ITEMS);
   } catch {
     return [];
   }
@@ -57,12 +62,17 @@ function emit(): void {
 }
 
 function nextId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    return crypto.randomUUID();
   return String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8);
 }
 
 /** 记一条通知（新的在最前）；返回 id，便于调用方按需联动。 */
-export function pushNotification(input: { kind: NotificationKind; title: string; description?: string }): string {
+export function pushNotification(input: {
+  kind: NotificationKind;
+  title: string;
+  description?: string;
+}): string {
   const item: NotificationItem = {
     id: nextId(),
     kind: input.kind,
@@ -129,5 +139,9 @@ export function unreadNotificationCount(list: NotificationItem[]): number {
 }
 
 export function useNotifications(): NotificationItem[] {
-  return useSyncExternalStore(subscribeNotifications, getNotificationsSnapshot, getNotificationsSnapshot);
+  return useSyncExternalStore(
+    subscribeNotifications,
+    getNotificationsSnapshot,
+    getNotificationsSnapshot,
+  );
 }

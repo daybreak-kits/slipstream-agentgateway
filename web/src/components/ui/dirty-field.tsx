@@ -109,7 +109,13 @@ export interface DirtySummaryProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 /** 底部动作条左侧摘要：未保存 N 项 + 恢复全部；保存中显示进度。 */
-export function DirtySummary({ count, onResetAll, saving = false, className, ...rest }: DirtySummaryProps) {
+export function DirtySummary({
+  count,
+  onResetAll,
+  saving = false,
+  className,
+  ...rest
+}: DirtySummaryProps) {
   if (saving) {
     return (
       <span
@@ -202,7 +208,14 @@ export interface DirtyFooterProps extends Omit<HTMLAttributes<HTMLDivElement>, "
 }
 
 /** 脏表单底部动作条：左「未保存 N 项 + 恢复全部」，右保存/取消；sticky 贴底。 */
-export function DirtyFooter({ count, onResetAll, saving = false, children, className, ...rest }: DirtyFooterProps) {
+export function DirtyFooter({
+  count,
+  onResetAll,
+  saving = false,
+  children,
+  className,
+  ...rest
+}: DirtyFooterProps) {
   return (
     <div
       data-slot="dirty-footer"

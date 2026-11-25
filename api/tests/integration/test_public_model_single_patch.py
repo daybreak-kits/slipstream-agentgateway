@@ -128,9 +128,7 @@ def test_patch_without_targets_keeps_members(client, engine_and_sessionmaker):
     assert _members(body) == [(ids["upstream_model_id"], 1, 0, "")]
 
 
-def test_patch_with_empty_targets_is_rejected_and_rolls_back(
-    client, engine_and_sessionmaker
-):
+def test_patch_with_empty_targets_is_rejected_and_rolls_back(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
 
@@ -147,9 +145,7 @@ def test_patch_with_empty_targets_is_rejected_and_rolls_back(
     assert _members(listed) == [(ids["upstream_model_id"], 1, 0, "")]
 
 
-def test_patch_duplicate_members_is_rejected_and_rolls_back(
-    client, engine_and_sessionmaker
-):
+def test_patch_duplicate_members_is_rejected_and_rolls_back(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     second = _create_upstream_model(client, ids["upstream_id"], "glm-6-air")
@@ -173,9 +169,7 @@ def test_patch_duplicate_members_is_rejected_and_rolls_back(
     assert _members(listed) == [(ids["upstream_model_id"], 1, 0, "")]
 
 
-def test_patch_enters_and_leaves_conditional_in_one_save(
-    client, engine_and_sessionmaker
-):
+def test_patch_enters_and_leaves_conditional_in_one_save(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     second = _create_upstream_model(client, ids["upstream_id"], "glm-6-air")
@@ -251,9 +245,7 @@ def test_patch_invalid_member_rolls_back_everything(client, engine_and_sessionma
     assert _members(listed) == [(ids["upstream_model_id"], 1, 0, "")]
 
 
-def test_patch_with_targets_requires_model_targets_write(
-    client, engine_and_sessionmaker
-):
+def test_patch_with_targets_requires_model_targets_write(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created_role = client.post(
@@ -275,9 +267,7 @@ def test_patch_with_targets_requires_model_targets_write(
         url,
         json={
             "name": "should-not-land",
-            "targets": [
-                {"upstream_model_id": ids["upstream_model_id"], "priority": 3}
-            ],
+            "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 3}],
         },
     )
     assert denied.status_code == 403, denied.text
@@ -307,9 +297,7 @@ def test_patch_with_targets_requires_model_targets_write(
         url,
         json={
             "name": "should-land",
-            "targets": [
-                {"upstream_model_id": ids["upstream_model_id"], "priority": 3}
-            ],
+            "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 3}],
         },
     )
     assert allowed.status_code == 200, allowed.text

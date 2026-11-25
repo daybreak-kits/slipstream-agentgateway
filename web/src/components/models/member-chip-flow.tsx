@@ -108,7 +108,10 @@ function MemberRow({ chip, mode, expanded, onToggle, onPatch, onRemove }: Member
           className="px-1.5 text-faint hover:text-body"
           onClick={onToggle}
         >
-          <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")} />
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")}
+          />
         </Button>
       </div>
       <div role="cell" className={cn("min-w-0", CELL_CARD, "row-start-2")}>
@@ -246,29 +249,42 @@ export function MemberChipFlow({
   const [expandedAll, setExpandedAll] = useState(false);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
 
-  const labelOf = useMemo(() => memberLabeler(upstreamModels, fallbackNames), [upstreamModels, fallbackNames]);
+  const labelOf = useMemo(
+    () => memberLabeler(upstreamModels, fallbackNames),
+    [upstreamModels, fallbackNames],
+  );
   const layers = useMemo(() => memberLayers(members, labelOf, mode), [members, labelOf, mode]);
   const chips = useMemo(() => layers.flatMap((layer) => layer.chips), [layers]);
-  const modelById = useMemo(() => new Map(upstreamModels.map((model) => [model.id, model])), [upstreamModels]);
+  const modelById = useMemo(
+    () => new Map(upstreamModels.map((model) => [model.id, model])),
+    [upstreamModels],
+  );
   const typeLabelOf = useMemo(() => {
     const labels = new Map(MODEL_TYPES.map((item) => [item.value, item.label]));
     return (upstreamModelId: string) => {
       const model = modelById.get(upstreamModelId);
-      return model ? labels.get(model.model_type) ?? model.model_type : "未记录";
+      return model ? (labels.get(model.model_type) ?? model.model_type) : "未记录";
     };
   }, [modelById]);
   // 三张策略字段都常驻在卡片上，展开区的字段说明给出全部三项的中文口径。'
   const hint = FIELD_HINTS.priority + "；" + FIELD_HINTS.weight + "；" + FIELD_HINTS.when;
   const e20Hint = useMemo(
-    () => (mode === "conditional" ? conditionalMultiKeyHint(members, upstreamModels, upstreams) : null),
+    () =>
+      mode === "conditional" ? conditionalMultiKeyHint(members, upstreamModels, upstreams) : null,
     [mode, members, upstreamModels, upstreams],
   );
-  const joinedIds = useMemo(() => new Set(members.map((member) => member.upstream_model_id)), [members]);
+  const joinedIds = useMemo(
+    () => new Set(members.map((member) => member.upstream_model_id)),
+    [members],
+  );
   const groups = useMemo(
     () => filterCandidateGroups(candidateGroups(upstreamModels), needle),
     [upstreamModels, needle],
   );
-  const totalCandidates = useMemo(() => groups.reduce((sum, group) => sum + group.models.length, 0), [groups]);
+  const totalCandidates = useMemo(
+    () => groups.reduce((sum, group) => sum + group.models.length, 0),
+    [groups],
+  );
   const searching = needle.trim() !== "";
   const budget = searching || expandedAll ? Number.POSITIVE_INFINITY : CANDIDATE_CHIP_BUDGET;
   const truncated = !searching && totalCandidates > CANDIDATE_CHIP_BUDGET;
@@ -293,7 +309,12 @@ export function MemberChipFlow({
   const addModel = (upstreamModelId: string) => {
     onChange([
       ...members,
-      { upstream_model_id: upstreamModelId, priority: String(nextPriority(members)), weight: "", when: "" },
+      {
+        upstream_model_id: upstreamModelId,
+        priority: String(nextPriority(members)),
+        weight: "",
+        when: "",
+      },
     ]);
   };
   const removeModel = (upstreamModelId: string) => {
@@ -319,7 +340,10 @@ export function MemberChipFlow({
           </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
             {members.length === 0 ? (
-              <p className="rounded-md border border-dashed border-border p-3 text-2xs text-faint" data-slot="member-empty">
+              <p
+                className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
+                data-slot="member-empty"
+              >
                 暂无成员；从右侧候选区点击 chip 加入。
               </p>
             ) : (
@@ -332,12 +356,24 @@ export function MemberChipFlow({
                     ROW_GRID,
                   )}
                 >
-                  <span role="columnheader" className="text-2xs font-medium text-faint">展开</span>
-                  <span role="columnheader" className="text-2xs font-medium text-faint">优先级</span>
-                  <span role="columnheader" className="text-2xs font-medium text-faint">权重</span>
-                  <span role="columnheader" className="text-2xs font-medium text-faint">条件</span>
-                  <span role="columnheader" className="text-2xs font-medium text-faint">成员 / 上游</span>
-                  <span role="columnheader" className="sr-only">移除</span>
+                  <span role="columnheader" className="text-2xs font-medium text-faint">
+                    展开
+                  </span>
+                  <span role="columnheader" className="text-2xs font-medium text-faint">
+                    优先级
+                  </span>
+                  <span role="columnheader" className="text-2xs font-medium text-faint">
+                    权重
+                  </span>
+                  <span role="columnheader" className="text-2xs font-medium text-faint">
+                    条件
+                  </span>
+                  <span role="columnheader" className="text-2xs font-medium text-faint">
+                    成员 / 上游
+                  </span>
+                  <span role="columnheader" className="sr-only">
+                    移除
+                  </span>
                 </div>
                 {chips.map((chip) => (
                   <Fragment key={chip.index}>
@@ -345,14 +381,18 @@ export function MemberChipFlow({
                       chip={chip}
                       mode={mode}
                       expanded={expandedIndex === chip.index}
-                      onToggle={() => setExpandedIndex((current) => (current === chip.index ? null : chip.index))}
+                      onToggle={() =>
+                        setExpandedIndex((current) => (current === chip.index ? null : chip.index))
+                      }
                       onPatch={(patch) => updateByIndex(chip.index, patch)}
                       onRemove={() => removeByIndex(chip.index)}
                     />
                     {expandedIndex === chip.index ? (
                       <MemberRowDetail
                         chip={chip}
-                        upstreamName={modelById.get(chip.member.upstream_model_id)?.upstream_name ?? "未记录"}
+                        upstreamName={
+                          modelById.get(chip.member.upstream_model_id)?.upstream_name ?? "未记录"
+                        }
                         typeLabel={typeLabelOf(chip.member.upstream_model_id)}
                         hint={hint}
                       />
@@ -385,7 +425,9 @@ export function MemberChipFlow({
               value={needle}
               onChange={(event) => setNeedle(event.target.value)}
             />
-            <span className="hidden min-w-0 truncate text-2xs text-faint sm:inline">已加入 {members.length} 个成员</span>
+            <span className="hidden min-w-0 truncate text-2xs text-faint sm:inline">
+              已加入 {members.length} 个成员
+            </span>
           </div>
           <div
             data-slot="member-candidate-head"
@@ -395,16 +437,26 @@ export function MemberChipFlow({
             <span>加入 / 已选</span>
           </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
-            <div data-slot="member-candidates" className="space-y-2 rounded-md border border-border bg-surface p-2">
+            <div
+              data-slot="member-candidates"
+              className="space-y-2 rounded-md border border-border bg-surface p-2"
+            >
               {visibleGroups.length === 0 ? (
-                <p className="rounded-md border border-dashed border-border p-3 text-2xs text-faint" data-slot="candidate-empty">
+                <p
+                  className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
+                  data-slot="candidate-empty"
+                >
                   {searching
                     ? "没有匹配的候选；换个关键词试试。"
                     : "没有可加入的候选：先在上游渠道登记模型。"}
                 </p>
               ) : null}
               {visibleGroups.map((group) => (
-                <section key={group.key} data-slot="member-candidate-group" data-upstream-id={group.key}>
+                <section
+                  key={group.key}
+                  data-slot="member-candidate-group"
+                  data-upstream-id={group.key}
+                >
                   <div className="mb-1 flex flex-wrap items-center gap-1.5">
                     <h4 className="text-2sm font-medium text-title">{group.name}</h4>
                     <span className="text-2xs text-faint">{group.models.length} 个模型</span>
@@ -445,10 +497,18 @@ export function MemberChipFlow({
               ))}
               {truncated ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="dense" onClick={() => setExpandedAll((value) => !value)}>
-                    {expandedAll ? "收起，仅显示前 " + CANDIDATE_CHIP_BUDGET + " 个" : "展开全部 " + totalCandidates + " 个候选"}
+                  <Button
+                    variant="outline"
+                    size="dense"
+                    onClick={() => setExpandedAll((value) => !value)}
+                  >
+                    {expandedAll
+                      ? "收起，仅显示前 " + CANDIDATE_CHIP_BUDGET + " 个"
+                      : "展开全部 " + totalCandidates + " 个候选"}
                   </Button>
-                  <span className="text-2xs text-faint">候选较多，先渲染前 {CANDIDATE_CHIP_BUDGET} 个。</span>
+                  <span className="text-2xs text-faint">
+                    候选较多，先渲染前 {CANDIDATE_CHIP_BUDGET} 个。
+                  </span>
                 </div>
               ) : null}
             </div>

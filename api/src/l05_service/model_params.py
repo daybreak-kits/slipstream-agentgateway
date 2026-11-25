@@ -114,9 +114,7 @@ def _token_limit(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise AppError(ErrorCode.VALIDATION_ERROR, f"{field} 必须是整数（0 = 未声明）")
     if value < 0 or value > MAX_TOKEN_LIMIT:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"{field} 必须在 0..{MAX_TOKEN_LIMIT} 之间"
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"{field} 必须在 0..{MAX_TOKEN_LIMIT} 之间")
     return value
 
 
@@ -124,9 +122,7 @@ def _reasoning_level(value: object) -> str:
     if value is None:
         return ""
     if not isinstance(value, str) or len(value) > 32:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, "reasoning_level 必须是不超过 32 字符的字符串"
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, "reasoning_level 必须是不超过 32 字符的字符串")
     return value
 
 

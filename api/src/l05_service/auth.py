@@ -265,18 +265,14 @@ def reset_login_limits() -> None:
     _throttle.reset()
 
 
-def authenticate(
-    session: Session, *, username: str, password: str, client_ip: str = ""
-) -> UserORM:
+def authenticate(session: Session, *, username: str, password: str, client_ip: str = "") -> UserORM:
     """Verify credentials or raise the unified 401/429 errors; never says which failed."""
     settings = get_settings()
     key = _LoginThrottle.key(username, client_ip)
     window = settings.login_rate_limit_window_seconds
     if _throttle.blocked(key, settings.login_rate_limit_attempts, window):
         raise AppError(ErrorCode.RATE_LIMITED, THROTTLED_MESSAGE)
-    row = session.scalars(
-        select(UserORM).where(UserORM.username == username)
-    ).first()
+    row = session.scalars(select(UserORM).where(UserORM.username == username)).first()
     # Verify against a dummy hash for unknown users so timing does not leak existence.
     password_ok = verify_password(password, row.password_hash if row is not None else _DUMMY_HASH)
     if row is None or not password_ok or row.status != "active":
@@ -286,15 +282,9 @@ def authenticate(
     return row
 
 
-def to_public(
-    user: UserORM, permissions: frozenset[str] | None = None
-) -> dict:
+def to_public(user: UserORM, permissions: frozenset[str] | None = None) -> dict:
     """Shape returned by login and /admin/auth/me, with the live grant set."""
-    granted = (
-        permissions
-        if permissions is not None
-        else rbac.permissions_for_role_key(user.role)
-    )
+    granted = permissions if permissions is not None else rbac.permissions_for_role_key(user.role)
     return {
         "id": user.id,
         "username": user.username,
@@ -345,9 +335,7 @@ def ensure_bootstrap_admin(session: Session) -> bool:
     from l05_service import user_tree
 
     existing = session.scalars(
-        select(UserORM).where(
-            UserORM.role == rbac.BUILTIN_ROLE_ADMIN, UserORM.password_hash != ""
-        )
+        select(UserORM).where(UserORM.role == rbac.BUILTIN_ROLE_ADMIN, UserORM.password_hash != "")
     ).first()
     if existing is not None:
         return False
@@ -357,9 +345,7 @@ def ensure_bootstrap_admin(session: Session) -> bool:
         raise AppError(ErrorCode.VALIDATION_ERROR, "SLIPSTREAM_ADMIN_USERNAME 不能为空")
     if not settings.admin_password:
         raise AppError(ErrorCode.VALIDATION_ERROR, "SLIPSTREAM_ADMIN_PASSWORD 不能为空")
-    taken = session.scalars(
-        select(UserORM.username).where(UserORM.username == username)
-    ).first()
+    taken = session.scalars(select(UserORM.username).where(UserORM.username == username)).first()
     suffix = 2
     while taken is not None:
         username = f"{settings.admin_username.strip()}-{suffix}"

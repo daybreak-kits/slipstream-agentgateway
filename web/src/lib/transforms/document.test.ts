@@ -52,7 +52,14 @@ describe("变换动作词表：中文展示、wire 值不变", () => {
   });
 
   it("条件模式也提供中文 label，wire 值保持枚举", () => {
-    expect(CONDITION_MODES.map((mode) => mode.value)).toEqual(["full", "regex", "gt", "gte", "lt", "lte"]);
+    expect(CONDITION_MODES.map((mode) => mode.value)).toEqual([
+      "full",
+      "regex",
+      "gt",
+      "gte",
+      "lt",
+      "lte",
+    ]);
     for (const mode of CONDITION_MODES) expect(mode.label).toMatch(/[\u4e00-\u9fa5]/);
   });
 
@@ -63,7 +70,12 @@ describe("变换动作词表：中文展示、wire 值不变", () => {
       "response_headers",
       "response_body",
     ]);
-    expect(TRANSFORM_SECTIONS.map((section) => section.kind)).toEqual(["header", "body", "header", "body"]);
+    expect(TRANSFORM_SECTIONS.map((section) => section.kind)).toEqual([
+      "header",
+      "body",
+      "header",
+      "body",
+    ]);
     for (const section of TRANSFORM_SECTIONS) expect(section.title).toMatch(/[\u4e00-\u9fa5]/);
   });
 });
@@ -111,7 +123,9 @@ describe("逐条校验：目标、动作字段与 conditions", () => {
 
   it("保护头立即拦截", () => {
     expect(isProtectedHeader("X-Api-Key")).toBe(true);
-    expect(ruleValidation(headerRule({ name: "x-api-key" }), "request_headers").message).toContain("保护头");
+    expect(ruleValidation(headerRule({ name: "x-api-key" }), "request_headers").message).toContain(
+      "保护头",
+    );
   });
 
   it("copy 使用后端 canonical wire 字段：头 source_name、体 source_path/target_path", () => {
@@ -121,7 +135,12 @@ describe("逐条校验：目标、动作字段与 conditions", () => {
     );
     expect(headerCopy.message).toBe("");
     // 旧代码写 source_path，后端不认识（会 422），前端必须同样拦截。
-    expect(ruleValidation({ op: "copy", name: "x-new", source_path: "x-old", conditions: [] }, "request_headers").message).toContain("源头名");
+    expect(
+      ruleValidation(
+        { op: "copy", name: "x-new", source_path: "x-old", conditions: [] },
+        "request_headers",
+      ).message,
+    ).toContain("源头名");
 
     const bodyCopy = ruleValidation(
       { op: "copy", source_path: "temperature", target_path: "top_p", conditions: [] },
@@ -129,17 +148,30 @@ describe("逐条校验：目标、动作字段与 conditions", () => {
     );
     expect(bodyCopy.message).toBe("");
     // 只给 path 时后端编译目标是空的，规则不生效，前端必须报错。
-    expect(ruleValidation({ op: "copy", path: "top_p", source_path: "temperature", conditions: [] }, "request_body").message).toContain("目标");
+    expect(
+      ruleValidation(
+        { op: "copy", path: "top_p", source_path: "temperature", conditions: [] },
+        "request_body",
+      ).message,
+    ).toContain("目标");
   });
 
   it("必填字段逐类报错：目标 / 源 / 正则 / 值", () => {
     expect(ruleValidation(headerRule({ name: "" }), "request_headers").message).toContain("头名称");
     expect(ruleValidation(bodyRule({ path: "" }), "request_body").message).toContain("目标路径");
-    expect(ruleValidation(bodyRule({ op: "regex_replace", regex: "" }), "request_body").message).toContain("正则");
-    expect(ruleValidation(headerRule({ op: "create", value: "" }), "request_headers").message).toContain("值");
+    expect(
+      ruleValidation(bodyRule({ op: "regex_replace", regex: "" }), "request_body").message,
+    ).toContain("正则");
+    expect(
+      ruleValidation(headerRule({ op: "create", value: "" }), "request_headers").message,
+    ).toContain("值");
     // delete / to_upper / to_lower 不需要值。
-    expect(ruleValidation(headerRule({ op: "delete", value: "" }), "request_headers").message).toBe("");
-    expect(ruleValidation(bodyRule({ op: "to_upper", value: "" }), "request_body").message).toBe("");
+    expect(ruleValidation(headerRule({ op: "delete", value: "" }), "request_headers").message).toBe(
+      "",
+    );
+    expect(ruleValidation(bodyRule({ op: "to_upper", value: "" }), "request_body").message).toBe(
+      "",
+    );
   });
 
   it("空 conditions 逐条报错，且不影响其他条件的判断", () => {
@@ -239,19 +271,29 @@ describe("JSON 文档：schema / 必填 / 条件 / 空字段校验", () => {
   });
 
   it("必填：op 缺失/非法、value 类型错误都拒绝", () => {
-    expect(parseTransformsJson(JSON.stringify({ request_headers: [{ name: "x", value: "1" }] })).issues[0]?.message).toContain("op");
     expect(
-      parseTransformsJson(JSON.stringify({ request_headers: [{ op: "explode", name: "x" }] })).issues[0]?.message,
+      parseTransformsJson(JSON.stringify({ request_headers: [{ name: "x", value: "1" }] }))
+        .issues[0]?.message,
+    ).toContain("op");
+    expect(
+      parseTransformsJson(JSON.stringify({ request_headers: [{ op: "explode", name: "x" }] }))
+        .issues[0]?.message,
     ).toContain("动作");
     expect(
-      parseTransformsJson(JSON.stringify({ request_headers: [{ op: "update", name: "x", value: 1 }] })).issues[0]?.message,
+      parseTransformsJson(
+        JSON.stringify({ request_headers: [{ op: "update", name: "x", value: 1 }] }),
+      ).issues[0]?.message,
     ).toContain("字符串");
   });
 
   it("空字段与非空白占位行：空规则静默丢弃，其余规则进入 document", () => {
     const result = parseTransformsJson(
       JSON.stringify({
-        request_headers: [{}, { op: "update", name: "", value: "" }, { op: "update", name: "x-ok", value: "1" }],
+        request_headers: [
+          {},
+          { op: "update", name: "", value: "" },
+          { op: "update", name: "x-ok", value: "1" },
+        ],
       }),
     );
     expect(result.issues).toEqual([]);
@@ -261,14 +303,21 @@ describe("JSON 文档：schema / 必填 / 条件 / 空字段校验", () => {
 
   it("conditions：必须是数组、字段必填、模式/值必填", () => {
     const notArray = parseTransformsJson(
-      JSON.stringify({ request_headers: [{ op: "update", name: "x", value: "1", conditions: "no" }] }),
+      JSON.stringify({
+        request_headers: [{ op: "update", name: "x", value: "1", conditions: "no" }],
+      }),
     );
     expect(notArray.issues[0]?.message).toContain("conditions");
 
     const badMode = parseTransformsJson(
       JSON.stringify({
         request_headers: [
-          { op: "update", name: "x", value: "1", conditions: [{ field: "model", mode: "eq", value: "a" }] },
+          {
+            op: "update",
+            name: "x",
+            value: "1",
+            conditions: [{ field: "model", mode: "eq", value: "a" }],
+          },
         ],
       }),
     );
@@ -277,7 +326,12 @@ describe("JSON 文档：schema / 必填 / 条件 / 空字段校验", () => {
     const emptyField = parseTransformsJson(
       JSON.stringify({
         request_headers: [
-          { op: "update", name: "x", value: "1", conditions: [{ field: "", mode: "full", value: "a" }] },
+          {
+            op: "update",
+            name: "x",
+            value: "1",
+            conditions: [{ field: "", mode: "full", value: "a" }],
+          },
         ],
       }),
     );
@@ -286,7 +340,12 @@ describe("JSON 文档：schema / 必填 / 条件 / 空字段校验", () => {
     const emptyValue = parseTransformsJson(
       JSON.stringify({
         request_headers: [
-          { op: "update", name: "x", value: "1", conditions: [{ field: "model", mode: "full", value: "" }] },
+          {
+            op: "update",
+            name: "x",
+            value: "1",
+            conditions: [{ field: "model", mode: "full", value: "" }],
+          },
         ],
       }),
     );
@@ -295,7 +354,9 @@ describe("JSON 文档：schema / 必填 / 条件 / 空字段校验", () => {
 
   it("保护头在 JSON 保存前就被拦截", () => {
     const result = parseTransformsJson(
-      JSON.stringify({ request_headers: [{ op: "update", name: "Authorization", value: "x", conditions: [] }] }),
+      JSON.stringify({
+        request_headers: [{ op: "update", name: "Authorization", value: "x", conditions: [] }],
+      }),
     );
     expect(result.document).toBeNull();
     expect(result.issues[0]?.message).toContain("保护头");
@@ -317,7 +378,9 @@ describe("可视化 ↔ JSON 共用同一 document", () => {
         { op: "copy", source_path: "temperature", target_path: "top_p", conditions: [] },
         emptyTransformRule("body"),
       ],
-      response_headers: [headerRule({ op: "regex_replace", name: "x-out", regex: "a+", replacement: "b" })],
+      response_headers: [
+        headerRule({ op: "regex_replace", name: "x-out", regex: "a+", replacement: "b" }),
+      ],
       response_body: [],
     };
     const text = formatTransformsJson(document);

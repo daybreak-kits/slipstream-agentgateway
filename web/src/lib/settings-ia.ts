@@ -28,7 +28,8 @@ export function validateBaseUrl(input: string): string | null {
   } catch {
     return "请输入完整地址，例如 https://api.example.com";
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "协议只能是 http 或 https";
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+    return "协议只能是 http 或 https";
   if (!parsed.hostname) return "地址必须包含主机名";
   if (parsed.username || parsed.password) return "地址不能包含账号密码";
   if (parsed.search || parsed.hash) return "地址不能包含查询参数或锚点";
@@ -63,7 +64,11 @@ export function useConnection() {
 }
 
 /** 读偏好并把主题落到本浏览器（服务端是跨浏览器真源，localStorage 只做首屏加速）。 */
-export function usePreferencesSync(): { preferences: UserPreferences; theme: Theme; isLoading: boolean } {
+export function usePreferencesSync(): {
+  preferences: UserPreferences;
+  theme: Theme;
+  isLoading: boolean;
+} {
   const query = useQuery({
     queryKey: PREFERENCES_QUERY_KEY,
     queryFn: fetchPreferences,
@@ -73,7 +78,11 @@ export function usePreferencesSync(): { preferences: UserPreferences; theme: The
   const preferences = query.data ?? DEFAULT_PREFERENCES;
   const theme = preferences.theme;
   // 只有拿到服务端数据才回写本地主题；请求失败时保留本浏览器已有选择。
-  if (query.data && typeof window !== "undefined" && localStorage.getItem(THEME_STORAGE_KEY) !== theme) {
+  if (
+    query.data &&
+    typeof window !== "undefined" &&
+    localStorage.getItem(THEME_STORAGE_KEY) !== theme
+  ) {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
     applyTheme(theme);
   }

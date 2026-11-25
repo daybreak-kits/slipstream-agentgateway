@@ -30,7 +30,9 @@ def test_connection_is_shared_and_readable_without_settings_permission(anon_clie
     assert got.json()["editable"] is False
 
     denied = anon_client.put(
-        "/admin/settings", cookies=cookies, json={"values": {"gateway_base_url": "https://x.example"}}
+        "/admin/settings",
+        cookies=cookies,
+        json={"values": {"gateway_base_url": "https://x.example"}},
     )
     assert denied.status_code == 403
 
@@ -44,8 +46,13 @@ def test_connection_update_validates_and_persists(client):
     assert info["base_url"] == "https://api.example.com"
     assert info["configured"] is True
 
-    for bad in ("ftp://api.example.com", "api.example.com", "https://user:pw@api.example.com",
-                "https://api.example.com?x=1", "https://api.example.com#top"):
+    for bad in (
+        "ftp://api.example.com",
+        "api.example.com",
+        "https://user:pw@api.example.com",
+        "https://api.example.com?x=1",
+        "https://api.example.com#top",
+    ):
         rejected = client.put("/admin/settings", json={"values": {"gateway_base_url": bad}})
         assert rejected.status_code == 422, (bad, rejected.text)
     # 校验失败不覆盖旧值
@@ -64,13 +71,23 @@ def test_preferences_roundtrip_and_defaults(client):
 
     saved = client.put(
         "/admin/auth/preferences",
-        json={"theme": "dark", "notify_email": False, "notify_browser": True,
-              "notify_weekly": False, "bio": "夜间运营"},
+        json={
+            "theme": "dark",
+            "notify_email": False,
+            "notify_browser": True,
+            "notify_weekly": False,
+            "bio": "夜间运营",
+        },
     )
     assert saved.status_code == 200, saved.text
     body = client.get("/admin/auth/preferences").json()
-    assert body == {"theme": "dark", "notify_email": False, "notify_browser": True,
-                    "notify_weekly": False, "bio": "夜间运营"}
+    assert body == {
+        "theme": "dark",
+        "notify_email": False,
+        "notify_browser": True,
+        "notify_weekly": False,
+        "bio": "夜间运营",
+    }
 
     rejected = client.put("/admin/auth/preferences", json={"theme": "neon"})
     assert rejected.status_code == 422

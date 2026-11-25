@@ -33,9 +33,13 @@ export function createMemoryClientKeys(): ClientKeysOperations {
     list: async () => clone(clientKeys),
     issue: async (userId, body) => {
       const user = mockUsers.find((row) => row.id === userId && row.status !== "deleted");
-      if (!user) throw Object.assign(new Error("用户不存在：" + userId), { status: 404, code: "not_found" });
+      if (!user)
+        throw Object.assign(new Error("用户不存在：" + userId), { status: 404, code: "not_found" });
       if (clientKeys.filter((key) => key.user_id === userId).length >= KEY_LIMIT) {
-        throw Object.assign(new Error("每用户最多 " + KEY_LIMIT + " 把密钥"), { status: 409, code: "KEY_LIMIT" });
+        throw Object.assign(new Error("每用户最多 " + KEY_LIMIT + " 把密钥"), {
+          status: 409,
+          code: "KEY_LIMIT",
+        });
       }
       const suffix = randomSuffix();
       const row: ApiKey = {
@@ -69,7 +73,8 @@ export function createMemoryClientKeys(): ClientKeysOperations {
     },
     remove: async (id) => {
       const index = clientKeys.findIndex((key) => key.id === id);
-      if (index < 0) throw Object.assign(new Error("密钥不存在：" + id), { status: 404, code: "not_found" });
+      if (index < 0)
+        throw Object.assign(new Error("密钥不存在：" + id), { status: 404, code: "not_found" });
       clientKeys.splice(index, 1);
     },
     reveal: async (id) => {

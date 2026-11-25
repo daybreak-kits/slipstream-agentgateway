@@ -29,6 +29,8 @@ export const ROLE_TONE: Record<string, "primary" | "info" | "success" | "neutral
   customer: "neutral",
 };
 
-export function roleTone(role: string | null | undefined): "primary" | "info" | "success" | "neutral" {
+export function roleTone(
+  role: string | null | undefined,
+): "primary" | "info" | "success" | "neutral" {
   return ROLE_TONE[role ?? ""] ?? "info";
 }

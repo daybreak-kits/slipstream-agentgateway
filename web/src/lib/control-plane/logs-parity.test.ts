@@ -6,7 +6,7 @@ describe("日志域两适配器同形", () => {
     const { createHttpLogs } = await import("./http-adapter");
     const { createMemoryLogs } = await import("./memory-logs");
     const { controlPlane } = await import("./index");
-    const http = createHttpLogs(async <T,>() => ({}) as T);
+    const http = createHttpLogs(async <T>() => ({}) as T);
     const memory = createMemoryLogs();
     expect(Object.keys(http).sort()).toEqual(Object.keys(memory).sort());
     expect(Object.keys(controlPlane.logs).sort()).toEqual(Object.keys(memory).sort());
@@ -19,7 +19,7 @@ describe("用户域两适配器同形", () => {
     const { createHttpUsers } = await import("./http-adapter");
     const { createMemoryUsers } = await import("./memory-users");
     const { controlPlane } = await import("./index");
-    const http = createHttpUsers(async <T,>() => ({}) as T);
+    const http = createHttpUsers(async <T>() => ({}) as T);
     const memory = createMemoryUsers();
     expect(Object.keys(http).sort()).toEqual(Object.keys(memory).sort());
     expect(Object.keys(controlPlane.users).sort()).toEqual(Object.keys(memory).sort());

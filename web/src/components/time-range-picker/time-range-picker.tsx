@@ -60,7 +60,12 @@ function msToTime(ms: number): string {
  * 预设 近24小时/近7天/近30天/今天 走 range 枚举，本周/本月/自定义落成 {kind:"custom",fromMs,toMs}；
  * 弹层内日历选起止日 + HH:mm，两个小按钮：「此刻」= 开始日 00:00 → 当前时刻，「零点」= 开始日 00:00 → 结束日次日 00:00。
  */
-export function TimeRangePicker({ value, onChange, className, highlighted = false }: TimeRangePickerProps) {
+export function TimeRangePicker({
+  value,
+  onChange,
+  className,
+  highlighted = false,
+}: TimeRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState<DateRange | undefined>(undefined);
   const [startTime, setStartTime] = useState(DEFAULT_START_TIME);
@@ -166,13 +171,8 @@ export function TimeRangePicker({ value, onChange, className, highlighted = fals
   const weekActive = value.kind === "custom" && value.fromMs === startOfWeekMs();
   const monthActive = value.kind === "custom" && value.fromMs === startOfMonthMs();
   // W9：本周/本月与其它预设一样走 ToggleGroup 单选 chip，不再用两个独立 outline 按钮。
-  const presetValue = value.kind === "range"
-    ? value.value
-    : weekActive
-      ? "week"
-      : monthActive
-        ? "month"
-        : "";
+  const presetValue =
+    value.kind === "range" ? value.value : weekActive ? "week" : monthActive ? "month" : "";
 
   const today = new Date();
   // 日历硬边界（W6 票 16）：超界日期直接禁用，最早可选日由契约上限推导。
@@ -187,15 +187,19 @@ export function TimeRangePicker({ value, onChange, className, highlighted = fals
             size="md"
             aria-haspopup="dialog"
             aria-label={`时间区间：${timeWindowLabel(value)}`}
-            className={cn(
-              "max-w-full gap-2 px-3",
-              highlighted && "filter-dirty border-warning",
-            )}
+            className={cn("max-w-full gap-2 px-3", highlighted && "filter-dirty border-warning")}
           >
-            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-faint" strokeWidth={1.75} aria-hidden="true" />
+            <CalendarDays
+              className="h-3.5 w-3.5 shrink-0 text-faint"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span className="min-w-0 truncate tabular-nums">{timeWindowLabel(value)}</span>
             <ChevronDown
-              className={cn("h-3.5 w-3.5 shrink-0 text-faint transition-transform", open && "rotate-180")}
+              className={cn(
+                "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
+                open && "rotate-180",
+              )}
               strokeWidth={1.75}
               aria-hidden="true"
             />
@@ -203,7 +207,13 @@ export function TimeRangePicker({ value, onChange, className, highlighted = fals
         </PopoverTrigger>
         {/* W9：align=start——弹层从触发按钮左缘向右展开，不会盖住左侧导航；触发按钮靠近视口
             右缘时 Radix 会按 collisionPadding（12px）自动向左平移，仍在视口内。 */}
-        <PopoverContent align="start" sideOffset={8} collisionPadding={12} aria-label="选择时间区间" className="w-auto p-3">
+        <PopoverContent
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          aria-label="选择时间区间"
+          className="w-auto p-3"
+        >
           <div className="flex flex-col gap-3 sm:flex-row">
             <Calendar
               mode="range"
@@ -237,12 +247,20 @@ export function TimeRangePicker({ value, onChange, className, highlighted = fals
                   className="flex-wrap justify-start"
                 >
                   {TIME_WINDOW_RANGES.map((option) => (
-                    <ToggleGroupItem key={option.value} value={option.value} className={PRESET_CHIP}>
+                    <ToggleGroupItem
+                      key={option.value}
+                      value={option.value}
+                      className={PRESET_CHIP}
+                    >
                       {option.label}
                     </ToggleGroupItem>
                   ))}
-                  <ToggleGroupItem value="week" className={PRESET_CHIP}>本周</ToggleGroupItem>
-                  <ToggleGroupItem value="month" className={PRESET_CHIP}>本月</ToggleGroupItem>
+                  <ToggleGroupItem value="week" className={PRESET_CHIP}>
+                    本周
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="month" className={PRESET_CHIP}>
+                    本月
+                  </ToggleGroupItem>
                 </ToggleGroup>
               </div>
 
@@ -294,7 +312,9 @@ export function TimeRangePicker({ value, onChange, className, highlighted = fals
                 </div>
                 {draftError && <p className="mt-1.5 text-2xs text-danger-text">{draftError}</p>}
                 {!days?.from && (
-                  <p className="mt-1.5 text-2xs text-faint">先在日历选择起止日，再用时刻或按钮收窄。</p>
+                  <p className="mt-1.5 text-2xs text-faint">
+                    先在日历选择起止日，再用时刻或按钮收窄。
+                  </p>
                 )}
               </div>
             </div>

@@ -7,11 +7,7 @@ import { toast } from "@/lib/notify";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sheet,
   SheetContent,
@@ -130,10 +126,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
   ];
 
   const traceFields: Array<[string, ReactNode]> = [
-    [
-      "关联键",
-      <span className="font-mono text-2xs">{view.correlation_key || "-"}</span>,
-    ],
+    ["关联键", <span className="font-mono text-2xs">{view.correlation_key || "-"}</span>],
     ["含载荷", view.has_payload ? "是" : "否"],
   ];
 
@@ -142,11 +135,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        size="xl"
-        className="gap-0 overflow-y-auto p-0"
-      >
+      <SheetContent side="right" size="xl" className="gap-0 overflow-y-auto p-0">
         <SheetHeader className="sticky top-0 z-10 border-b border-border bg-surface p-4 pr-12">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -169,8 +158,12 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
             <span className="text-faint">→</span>
             <span className="text-sm text-body">{upstreamLabel(view)}</span>
             {view.is_stream ? <Badge tone="info">流式</Badge> : null}
-            {view.cache_ratio ? <Badge tone="info">缓存 {fmtPctPoint(view.cache_ratio)}</Badge> : null}
-            <span className="ml-auto text-2xs text-faint">{formatDateTime(view.started_at_ms, timezone)}</span>
+            {view.cache_ratio ? (
+              <Badge tone="info">缓存 {fmtPctPoint(view.cache_ratio)}</Badge>
+            ) : null}
+            <span className="ml-auto text-2xs text-faint">
+              {formatDateTime(view.started_at_ms, timezone)}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
@@ -181,14 +174,19 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
               密钥 <span className="font-mono text-body">{view.api_key_label || "-"}</span>
             </span>
             <span>
-              吞吐 <span className="text-body">{view.throughput_tps ? fmtThroughput(view.throughput_tps) + " 词元/s" : "-"}</span>
+              吞吐{" "}
+              <span className="text-body">
+                {view.throughput_tps ? fmtThroughput(view.throughput_tps) + " 词元/s" : "-"}
+              </span>
             </span>
           </div>
 
           {rowErrorText(view) ? (
             <Alert variant="destructive">
               <AlertTitle>请求失败</AlertTitle>
-              <AlertDescription className="break-all font-mono text-2xs">{rowErrorText(view)}</AlertDescription>
+              <AlertDescription className="break-all font-mono text-2xs">
+                {rowErrorText(view)}
+              </AlertDescription>
             </Alert>
           ) : null}
 
@@ -339,8 +337,7 @@ function PayloadSection({ eventId }: { eventId: string }) {
   const [open, setOpen] = useState(false);
   const payloadQuery = useQuery({
     queryKey: ["log-payload", eventId],
-    queryFn: ({ signal }) =>
-      controlPlane.logs.payload(eventId, { signal }),
+    queryFn: ({ signal }) => controlPlane.logs.payload(eventId, { signal }),
     enabled: open,
     staleTime: 30_000,
     retry: false,
@@ -348,7 +345,10 @@ function PayloadSection({ eventId }: { eventId: string }) {
 
   const payload = payloadQuery.data;
   // 懒序列化：展开后拿到数据才算一次，不在每次渲染重复 stringify 大正文。
-  const prompt = useMemo(() => prettyPayload(payload?.request_prompt_json), [payload?.request_prompt_json]);
+  const prompt = useMemo(
+    () => prettyPayload(payload?.request_prompt_json),
+    [payload?.request_prompt_json],
+  );
   const completion = useMemo(
     () => prettyPayload(payload?.response_completion_json),
     [payload?.response_completion_json],
@@ -367,17 +367,15 @@ function PayloadSection({ eventId }: { eventId: string }) {
         isNotFound ? (
           <div className="rounded-md border border-border bg-surface-2 p-3 text-2sm text-body">
             未记录正文：需在 运营设置 开启请求/响应正文记录（ag_access_log_llm=full）。
-            <Link
-              to="/ops-settings/system"
-              className="ml-1 text-primary hover:underline"
-            >
+            <Link to="/ops-settings/system" className="ml-1 text-primary hover:underline">
               前往运营设置
             </Link>
           </div>
         ) : (
           <div className="space-y-2">
             <p className="text-2sm text-danger-text">
-              正文加载失败：{payloadQuery.error instanceof Error ? payloadQuery.error.message : "未知错误"}
+              正文加载失败：
+              {payloadQuery.error instanceof Error ? payloadQuery.error.message : "未知错误"}
             </p>
             <Button variant="outline" size="sm" onClick={() => void payloadQuery.refetch()}>
               <RefreshCw className="h-3.5 w-3.5" />
@@ -470,7 +468,11 @@ function CollapsibleSection({
 }) {
   const controlled = open !== undefined ? { open, onOpenChange } : {};
   return (
-    <Collapsible defaultOpen={defaultOpen} {...controlled} className="rounded-lg border border-border">
+    <Collapsible
+      defaultOpen={defaultOpen}
+      {...controlled}
+      className="rounded-lg border border-border"
+    >
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-2sm font-medium text-title hover:bg-surface-2">
         {title}
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-faint transition-transform group-data-[state=open]:rotate-180" />

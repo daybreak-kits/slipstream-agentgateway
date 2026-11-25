@@ -175,8 +175,7 @@ class FakeAdapter:
         payload: dict[str, Any] = {
             "revision": ir.revision,
             "providers": [
-                {"id": upstream.id, "baseUrl": upstream.base_url}
-                for upstream in ir.upstreams
+                {"id": upstream.id, "baseUrl": upstream.base_url} for upstream in ir.upstreams
             ],
             "models": [model.id for model in ir.models],
             "publicModels": [
@@ -217,9 +216,7 @@ class FakeAdapter:
         window = list(self._usage_events[start : start + 50])
         next_index = start + len(window)
         next_cursor = (
-            UsageCursor(value=str(next_index))
-            if next_index < len(self._usage_events)
-            else None
+            UsageCursor(value=str(next_index)) if next_index < len(self._usage_events) else None
         )
         return UsagePage(events=tuple(window), next_cursor=next_cursor)
 
@@ -274,9 +271,7 @@ class FakeAdapter:
     ) -> MaterializationResult:
         requested = {file.ref: file.plaintext for file in files}
         stale = (
-            tuple(sorted(set(self._credentials) - set(requested)))
-            if (prune or prune_only)
-            else ()
+            tuple(sorted(set(self._credentials) - set(requested))) if (prune or prune_only) else ()
         )
         if dry_run:
             return MaterializationResult(dry_run=True, stale=stale)
@@ -284,9 +279,7 @@ class FakeAdapter:
             # Cleanup-only pass: drop the stale refs, keep the whitelist entries'
             # stored values untouched (their bytes are already materialized).
             self._credentials = {
-                ref: plaintext
-                for ref, plaintext in self._credentials.items()
-                if ref in requested
+                ref: plaintext for ref, plaintext in self._credentials.items() if ref in requested
             }
         elif prune:
             self._credentials = requested

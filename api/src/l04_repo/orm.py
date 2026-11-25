@@ -67,9 +67,7 @@ class UpstreamKeyORM(Base):
     __tablename__ = "upstream_keys"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    upstream_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("upstreams.id"), index=True
-    )
+    upstream_id: Mapped[str] = mapped_column(String(64), ForeignKey("upstreams.id"), index=True)
     label: Mapped[str] = mapped_column(String(128), default="")
     key_enc: Mapped[str] = mapped_column(Text, default="")
     key_suffix: Mapped[str] = mapped_column(String(16), default="")
@@ -208,9 +206,7 @@ class UserORM(Base):
     # databases survive the additive migration; the one-shot unification script
     # (scripts/migrate_unify_users.py) is its only remaining writer, no service
     # reads it any more - the login IS this row (session.admin_id == users.id).
-    admin_user_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, index=True
-    )
+    admin_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
@@ -529,9 +525,7 @@ class AdminSessionORM(Base):
     __tablename__ = "admin_sessions"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    admin_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("users.id"), index=True
-    )
+    admin_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)

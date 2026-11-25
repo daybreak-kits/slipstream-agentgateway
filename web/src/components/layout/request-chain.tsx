@@ -29,7 +29,9 @@ export function RequestChain({ className }: { className?: string }) {
             <p className="mt-1.5 text-sm font-semibold text-title">{stage.title}</p>
             <div className="mt-0.5 break-keep text-2xs leading-5 text-faint">
               {stage.details.map((line) => (
-                <span key={line} className="block">{line}</span>
+                <span key={line} className="block">
+                  {line}
+                </span>
               ))}
             </div>
           </div>

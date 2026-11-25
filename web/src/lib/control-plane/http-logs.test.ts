@@ -7,7 +7,7 @@ import { createHttpUsers } from "./http-adapter";
 
 function capture() {
   const calls: HttpRequest[] = [];
-  const request: HttpRequester = async <T,>(req: HttpRequest) => {
+  const request: HttpRequester = async <T>(req: HttpRequest) => {
     calls.push(req);
     return {} as T;
   };

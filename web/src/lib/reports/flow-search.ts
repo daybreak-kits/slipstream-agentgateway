@@ -23,7 +23,9 @@ export interface FlowGraphLike {
 export function flowMatchNodes(data: FlowGraphLike, query: string): string[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
-  return data.nodes.filter((id) => (data.node_meta[id]?.label ?? "").toLowerCase().includes(needle));
+  return data.nodes.filter((id) =>
+    (data.node_meta[id]?.label ?? "").toLowerCase().includes(needle),
+  );
 }
 
 /** 目标 + 祖先 + 后代闭包（单向双 BFS）。seeds 为空时闭包为空。 */

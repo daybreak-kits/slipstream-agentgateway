@@ -3,7 +3,12 @@ import { useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,63 +77,70 @@ export function BalanceAdjustDialog({
 
   return (
     <>
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) guard.requestClose();
-      }}
-    >
-      <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
-        <DialogHeader>
-          <DialogTitle>调整余额 · {userName}</DialogTitle>
-          <DialogDescription>输入带符号金额：正数入账、负数扣减；扣减可把余额变为负数。</DialogDescription>
-        </DialogHeader>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
+        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+          <DialogHeader>
+            <DialogTitle>调整余额 · {userName}</DialogTitle>
+            <DialogDescription>
+              输入带符号金额：正数入账、负数扣减；扣减可把余额变为负数。
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-3">
-          {errorText !== null && <Alert variant="destructive"><span>{errorText}</span></Alert>}
+          <div className="space-y-3">
+            {errorText !== null && (
+              <Alert variant="destructive">
+                <span>{errorText}</span>
+              </Alert>
+            )}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="adjust-delta">调整金额（元，可正可负）</Label>
-            <Input
-              id="adjust-delta"
-              value={delta}
-              onChange={(event) => setDelta(event.target.value)}
-              placeholder="例如 -50.00"
-              inputMode="decimal"
-              disabled={pending}
-              autoComplete="off"
-            />
-            {invalid && <p className="text-2xs text-danger-text">请输入有效的带符号金额（不为 0），最多 6 位小数</p>}
+            <div className="space-y-1.5">
+              <Label htmlFor="adjust-delta">调整金额（元，可正可负）</Label>
+              <Input
+                id="adjust-delta"
+                value={delta}
+                onChange={(event) => setDelta(event.target.value)}
+                placeholder="例如 -50.00"
+                inputMode="decimal"
+                disabled={pending}
+                autoComplete="off"
+              />
+              {invalid && (
+                <p className="text-2xs text-danger-text">
+                  请输入有效的带符号金额（不为 0），最多 6 位小数
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="adjust-note">备注</Label>
+              <Textarea
+                id="adjust-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="例如：线下对账纠错"
+                rows={2}
+                disabled={pending}
+                maxLength={200}
+              />
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="adjust-note">备注</Label>
-            <Textarea
-              id="adjust-note"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="例如：线下对账纠错"
-              rows={2}
-              disabled={pending}
-              maxLength={200}
-            />
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
-            取消
-          </Button>
-          <Button
-            onClick={submit}
-            disabled={pending || deltaMicro === null || deltaMicro === 0}
-          >
-            {pending ? "提交中…" : "确认调整"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+              取消
+            </Button>
+            <Button onClick={submit} disabled={pending || deltaMicro === null || deltaMicro === 0}>
+              {pending ? "提交中…" : "确认调整"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }

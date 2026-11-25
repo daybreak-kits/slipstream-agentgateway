@@ -7,11 +7,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOverflow } from "@/components/ui/use-overflow";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   TIME_RANGE_OPTIONS,
   formatInterval,
@@ -168,125 +164,122 @@ export function TimeRangePicker({
   return (
     <div className={cn("min-w-0", className)}>
       <TooltipProvider delayDuration={150}>
-        <Tooltip
-          open={tooltipOpen}
-          onOpenChange={(next) => setTooltipOpen(next && overflowing)}
-        >
+        <Tooltip open={tooltipOpen} onOpenChange={(next) => setTooltipOpen(next && overflowing)}>
           <Popover open={open} onOpenChange={setOpen}>
             <TooltipTrigger asChild>
               <PopoverTrigger asChild>
                 <button
-            type="button"
-            className={cn(
-              TRIGGER_CLASS,
-              highlighted && "filter-dirty border-primary/70 bg-primary/15/40",
-            )}
-            aria-haspopup="dialog"
-            aria-label={`时间范围：${display}`}
-          >
-            <CalendarDays
-              className="h-3.5 w-3.5 shrink-0 text-faint"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <span
-              ref={labelRef}
-              className="min-w-0 truncate tabular-nums leading-tight text-body"
-            >
-              {display}
-            </span>
-            <ChevronDown
-              className={cn(
-                "ml-auto h-3.5 w-3.5 shrink-0 text-faint transition-transform",
-                open && "rotate-180",
-              )}
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
+                  type="button"
+                  className={cn(
+                    TRIGGER_CLASS,
+                    highlighted && "filter-dirty border-primary/70 bg-primary/15/40",
+                  )}
+                  aria-haspopup="dialog"
+                  aria-label={`时间范围：${display}`}
+                >
+                  <CalendarDays
+                    className="h-3.5 w-3.5 shrink-0 text-faint"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span
+                    ref={labelRef}
+                    className="min-w-0 truncate tabular-nums leading-tight text-body"
+                  >
+                    {display}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "ml-auto h-3.5 w-3.5 shrink-0 text-faint transition-transform",
+                      open && "rotate-180",
+                    )}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </button>
               </PopoverTrigger>
             </TooltipTrigger>
 
-          <PopoverContent
-          align="start"
-          sideOffset={8}
-          aria-label="选择时间范围"
-          className="w-auto p-0 motion-reduce:animate-none"
-        >
-          <div className="flex flex-col gap-3 p-3 sm:flex-row">
-            <Calendar
-              mode="range"
-              selected={days}
-              onSelect={chooseDays}
-              numberOfMonths={1}
-              locale={zhCN}
-              startMonth={earliest}
-              endMonth={today}
-              disabled={{ after: today }}
-              className="bg-transparent p-0"
-            />
+            <PopoverContent
+              align="start"
+              sideOffset={8}
+              aria-label="选择时间范围"
+              className="w-auto p-0 motion-reduce:animate-none"
+            >
+              <div className="flex flex-col gap-3 p-3 sm:flex-row">
+                <Calendar
+                  mode="range"
+                  selected={days}
+                  onSelect={chooseDays}
+                  numberOfMonths={1}
+                  locale={zhCN}
+                  startMonth={earliest}
+                  endMonth={today}
+                  disabled={{ after: today }}
+                  className="bg-transparent p-0"
+                />
 
-            <div className="flex flex-col gap-2 sm:w-52 sm:border-l sm:border-border sm:pl-3">
-              <div className="grid grid-cols-2 gap-1.5">
-                {TIME_RANGE_OPTIONS.map((option) => {
-                  const active = selectedRange === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => choosePreset(option.value)}
-                      aria-pressed={active}
-                      className={cn(
-                        "flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors",
-                        active
-                          ? "border-primary bg-primary/15 text-primary"
-                          : "border-border text-body hover:bg-surface-2 hover:text-title",
-                      )}
-                    >
-                      {option.label}
-                      {active ? (
-                        <Check className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+                <div className="flex flex-col gap-2 sm:w-52 sm:border-l sm:border-border sm:pl-3">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {TIME_RANGE_OPTIONS.map((option) => {
+                      const active = selectedRange === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => choosePreset(option.value)}
+                          aria-pressed={active}
+                          className={cn(
+                            "flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors",
+                            active
+                              ? "border-primary bg-primary/15 text-primary"
+                              : "border-border text-body hover:bg-surface-2 hover:text-title",
+                          )}
+                        >
+                          {option.label}
+                          {active ? (
+                            <Check className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <div className="rounded-md border border-border bg-surface-2 p-2">
-                <p className="text-xs text-faint">起止时刻</p>
-                <div className="mt-1.5 flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 shrink-0 text-2xs text-faint">开始</span>
-                    <Input
-                      type="time"
-                      aria-label="开始时刻"
-                      value={startTime}
-                      onChange={(event) => chooseTime(event.target.value, endTime)}
-                      className="h-9 flex-1 px-2 text-xs"
-                    />
+                  <div className="rounded-md border border-border bg-surface-2 p-2">
+                    <p className="text-xs text-faint">起止时刻</p>
+                    <div className="mt-1.5 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 shrink-0 text-2xs text-faint">开始</span>
+                        <Input
+                          type="time"
+                          aria-label="开始时刻"
+                          value={startTime}
+                          onChange={(event) => chooseTime(event.target.value, endTime)}
+                          className="h-9 flex-1 px-2 text-xs"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 shrink-0 text-2xs text-faint">结束</span>
+                        <Input
+                          type="time"
+                          aria-label="结束时刻"
+                          value={endTime}
+                          onChange={(event) => chooseTime(startTime, event.target.value)}
+                          className="h-9 flex-1 px-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                    {customInvalid && selectedRange === "custom" ? (
+                      <p className="mt-1.5 text-xs text-danger-text">
+                        请选择起止日期，且结束时刻晚于开始时刻。
+                      </p>
+                    ) : null}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 shrink-0 text-2xs text-faint">结束</span>
-                    <Input
-                      type="time"
-                      aria-label="结束时刻"
-                      value={endTime}
-                      onChange={(event) => chooseTime(startTime, event.target.value)}
-                      className="h-9 flex-1 px-2 text-xs"
-                    />
-                  </div>
+
+                  {hint ? <p className="text-xs text-faint">{hint}</p> : null}
                 </div>
-                {customInvalid && selectedRange === "custom" ? (
-                  <p className="mt-1.5 text-xs text-danger-text">
-                    请选择起止日期，且结束时刻晚于开始时刻。
-                  </p>
-                ) : null}
               </div>
-
-              {hint ? <p className="text-xs text-faint">{hint}</p> : null}
-            </div>
-          </div>
-          </PopoverContent>
+            </PopoverContent>
           </Popover>
           <TooltipContent title="时间范围">
             <span className="block tabular-nums">{display}</span>

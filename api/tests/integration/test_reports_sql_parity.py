@@ -670,16 +670,8 @@ def seeded(engine_and_sessionmaker, monkeypatch):
     with factory() as session:
         session.add(UserORM(id="usr_a", name="晓岚", created_at_ms=AT))
         session.add(UserORM(id="usr_b", name="Bob", created_at_ms=AT))
-        session.add(
-            UpstreamORM(
-                id="ups_a", name="青岚云", base_url="https://a", created_at_ms=AT
-            )
-        )
-        session.add(
-            UpstreamORM(
-                id="ups_b", name="星环", base_url="https://b", created_at_ms=AT
-            )
-        )
+        session.add(UpstreamORM(id="ups_a", name="青岚云", base_url="https://a", created_at_ms=AT))
+        session.add(UpstreamORM(id="ups_b", name="星环", base_url="https://b", created_at_ms=AT))
         session.add(
             UpstreamModelORM(id="um_a", upstream_id="ups_a", name="nebula-01", created_at_ms=AT)
         )
@@ -1217,8 +1209,8 @@ def test_new_fields_match_direct_computation(seeded):
     for row in rows:
         key = row.started_at_ms // 60_000
         minute_requests[key] = minute_requests.get(key, 0) + 1
-        minute_tokens[key] = minute_tokens.get(key, 0) + (row.input_tokens or 0) + (
-            row.output_tokens or 0
+        minute_tokens[key] = (
+            minute_tokens.get(key, 0) + (row.input_tokens or 0) + (row.output_tokens or 0)
         )
     expected_peak_rpm = max(minute_requests.values(), default=0)
     expected_peak_tpm = max(minute_tokens.values(), default=0)

@@ -98,7 +98,11 @@ export function RequestAttemptChain({
               className="relative border-l border-border pl-3"
             >
               {failed ? (
-                <details data-slot="attempt-detail" data-attempt-no={attempt.attempt} className="group">
+                <details
+                  data-slot="attempt-detail"
+                  data-attempt-no={attempt.attempt}
+                  className="group"
+                >
                   <summary className="flex w-full cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded text-2xs marker:hidden hover:bg-surface-2/60">
                     <ChevronDown
                       className="absolute -left-[6px] top-1.5 h-3 w-3 bg-surface text-danger transition-transform group-open:rotate-180"
@@ -111,7 +115,8 @@ export function RequestAttemptChain({
                     className="mt-1 rounded-md border border-border bg-surface-2/60 px-2 py-1.5"
                   >
                     <p className="whitespace-pre-wrap break-all text-2xs text-danger-text">
-                      {"错误：" + (attempt.error_message || attemptErrorSummary(attempt) || "未记录错误详情")}
+                      {"错误：" +
+                        (attempt.error_message || attemptErrorSummary(attempt) || "未记录错误详情")}
                     </p>
                     <p className="mt-1 break-all font-mono text-2xs text-faint">
                       {"上游 ID：" + (attempt.upstream_id || "-")}

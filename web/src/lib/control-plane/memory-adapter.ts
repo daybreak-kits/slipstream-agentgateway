@@ -121,7 +121,8 @@ export function createMemoryUpstreams(): UpstreamsOperations {
 
     create: async (input) => {
       const baseUrl = input.base_url.trim();
-      if (baseUrl === "") throw new ApiError(422, "validation_error", "连接地址不能为空", "", { base_url: "必填" });
+      if (baseUrl === "")
+        throw new ApiError(422, "validation_error", "连接地址不能为空", "", { base_url: "必填" });
       const created: Upstream = {
         id: "up_" + String(upstreamSeq()).padStart(2, "0"),
         name: input.name?.trim() || fixtures.upstreamNameFromBaseUrl(baseUrl, fixtures.upstreams),
@@ -179,11 +180,17 @@ export function createMemoryUpstreams(): UpstreamsOperations {
           missing.push(id);
           continue;
         }
-        if (input.action === "delete") fixtures.upstreams.splice(fixtures.upstreams.indexOf(row), 1);
+        if (input.action === "delete")
+          fixtures.upstreams.splice(fixtures.upstreams.indexOf(row), 1);
         else row.enabled = input.action === "enable";
         changed.push(id);
       }
-      return { changed, missing, failed: [], action: input.action as "enable" | "disable" | "delete" };
+      return {
+        changed,
+        missing,
+        failed: [],
+        action: input.action as "enable" | "disable" | "delete",
+      };
     },
 
     discoverModels: async (id, input): Promise<ProbeResultView> => {
@@ -207,7 +214,9 @@ export function createMemoryUpstreams(): UpstreamsOperations {
     importModels: async (id, input) => {
       requireUpstream(id);
       const existing = new Set(
-        fixtures.upstreamModels.filter((model) => model.upstream_id === id).map((model) => model.name),
+        fixtures.upstreamModels
+          .filter((model) => model.upstream_id === id)
+          .map((model) => model.name),
       );
       const created: string[] = [];
       const skipped: string[] = [];
@@ -426,16 +435,29 @@ let ruleSeq = 90;
 /** models.dev 演示快照：只覆盖几个常见模型；未命中的模型名不做模糊猜测。 */
 const MODELS_DEV: Record<
   string,
-  { provider: string; model: string; parameters: ModelParameters; cost_input_per_1m: string; cost_output_per_1m: string }
+  {
+    provider: string;
+    model: string;
+    parameters: ModelParameters;
+    cost_input_per_1m: string;
+    cost_output_per_1m: string;
+  }
 > = {
   "glm-5.3": {
     provider: "zai",
     model: "glm-5.3",
     parameters: {
-      max_input_tokens: 200_000, max_output_tokens: 128_000, reasoning_level: "high",
-      reasoning_levels: ["default", "none", "low", "medium", "high", "xhigh"], default_reasoning_level: "medium",
-      input_types: ["text", "image"], output_types: ["text"],
-      tool_call: true, reasoning: true, attachment: false, structured_output: true,
+      max_input_tokens: 200_000,
+      max_output_tokens: 128_000,
+      reasoning_level: "high",
+      reasoning_levels: ["default", "none", "low", "medium", "high", "xhigh"],
+      default_reasoning_level: "medium",
+      input_types: ["text", "image"],
+      output_types: ["text"],
+      tool_call: true,
+      reasoning: true,
+      attachment: false,
+      structured_output: true,
     },
     cost_input_per_1m: "0.700000",
     cost_output_per_1m: "2.800000",
@@ -444,10 +466,17 @@ const MODELS_DEV: Record<
     provider: "zai",
     model: "glm-5.3-flash",
     parameters: {
-      max_input_tokens: 1_000_000, max_output_tokens: 131_072, reasoning_level: "",
-      reasoning_levels: [], default_reasoning_level: "",
-      input_types: ["text"], output_types: ["text"],
-      tool_call: true, reasoning: false, attachment: false, structured_output: false,
+      max_input_tokens: 1_000_000,
+      max_output_tokens: 131_072,
+      reasoning_level: "",
+      reasoning_levels: [],
+      default_reasoning_level: "",
+      input_types: ["text"],
+      output_types: ["text"],
+      tool_call: true,
+      reasoning: false,
+      attachment: false,
+      structured_output: false,
     },
     cost_input_per_1m: "0.150000",
     cost_output_per_1m: "0.600000",
@@ -456,10 +485,17 @@ const MODELS_DEV: Record<
     provider: "deepseek",
     model: "deepseek-v5-chat",
     parameters: {
-      max_input_tokens: 128_000, max_output_tokens: 64_000, reasoning_level: "medium",
-      reasoning_levels: ["default", "low", "medium", "high"], default_reasoning_level: "medium",
-      input_types: ["text"], output_types: ["text"],
-      tool_call: true, reasoning: true, attachment: false, structured_output: false,
+      max_input_tokens: 128_000,
+      max_output_tokens: 64_000,
+      reasoning_level: "medium",
+      reasoning_levels: ["default", "low", "medium", "high"],
+      default_reasoning_level: "medium",
+      input_types: ["text"],
+      output_types: ["text"],
+      tool_call: true,
+      reasoning: true,
+      attachment: false,
+      structured_output: false,
     },
     cost_input_per_1m: "0.270000",
     cost_output_per_1m: "1.100000",
@@ -493,8 +529,10 @@ function upstreamModelView(row: UpstreamModel): UpstreamModel {
   const cooling = (row.cooldown_until_ms ?? 0) > Date.now();
   return {
     ...clone(row),
-    upstream_name: row.upstream_name ?? fixtures.upstreams.find((item) => item.id === row.upstream_id)?.name,
-    target_count: fixtures.modelTargets.filter((target) => target.upstream_model_id === row.id).length,
+    upstream_name:
+      row.upstream_name ?? fixtures.upstreams.find((item) => item.id === row.upstream_id)?.name,
+    target_count: fixtures.modelTargets.filter((target) => target.upstream_model_id === row.id)
+      .length,
     availability: cooling
       ? { state: "cooling", cooldown_until_ms: row.cooldown_until_ms }
       : { state: row.enabled ? "normal" : "closed" },
@@ -504,7 +542,9 @@ function upstreamModelView(row: UpstreamModel): UpstreamModel {
 function targetDraftsToRows(publicModelId: string, drafts: TargetDraft[]): ModelTarget[] {
   return drafts.map((draft, index) => {
     const member = fixtures.upstreamModels.find((item) => item.id === draft.upstream_model_id);
-    const upstream = member ? fixtures.upstreams.find((item) => item.id === member.upstream_id) : undefined;
+    const upstream = member
+      ? fixtures.upstreams.find((item) => item.id === member.upstream_id)
+      : undefined;
     modelTargetSeq += 1;
     return {
       id: "mt_" + String(modelTargetSeq).padStart(2, "0"),
@@ -524,7 +564,15 @@ function adoptOne(id: string): AdoptModelsDevResult {
   const row = requireUpstreamModel(id);
   const match = MODELS_DEV[row.name];
   if (!match) {
-    return { id, name: row.name, matched: false, status: "no-match", refreshed: true, results: {}, filled: [] };
+    return {
+      id,
+      name: row.name,
+      matched: false,
+      status: "no-match",
+      refreshed: true,
+      results: {},
+      filled: [],
+    };
   }
   const results: Record<string, string> = {};
   const filled: string[] = [];
@@ -552,10 +600,16 @@ function adoptOne(id: string): AdoptModelsDevResult {
   row.params_source = "models.dev";
   row.model_type_source = row.model_type_source ?? "upstream";
   return {
-    id, name: row.name, matched: true,
+    id,
+    name: row.name,
+    matched: true,
     status: filled.length > 0 ? "filled" : "nothing-to-fill",
-    provider: match.provider, model: match.model, refreshed: true,
-    results, filled, params_source: "models.dev",
+    provider: match.provider,
+    model: match.model,
+    refreshed: true,
+    results,
+    filled,
+    params_source: "models.dev",
   };
 }
 
@@ -568,13 +622,20 @@ export function createMemoryModels(): ModelsOperations {
       const row = requireUpstreamModel(id);
       if (input.name != null) row.name = input.name;
       if (input.model_type != null) row.model_type = input.model_type;
-      if (input.model_type_source != null) row.model_type_source = input.model_type_source as UpstreamModel["model_type_source"];
-      if (input.parameters !== undefined) row.parameters = input.parameters as unknown as UpstreamModel["parameters"];
+      if (input.model_type_source != null)
+        row.model_type_source = input.model_type_source as UpstreamModel["model_type_source"];
+      if (input.parameters !== undefined)
+        row.parameters = input.parameters as unknown as UpstreamModel["parameters"];
       if (typeof input.enabled === "boolean") row.enabled = input.enabled;
       if (input.enabled === true) row.cooldown_until_ms = 0;
-      if (typeof input.cooldown_until_ms === "number") row.cooldown_until_ms = input.cooldown_until_ms;
-      if (input.cost_input_per_1m !== undefined) row.cost_input_per_1m = input.cost_input_per_1m === null ? null : String(input.cost_input_per_1m);
-      if (input.cost_output_per_1m !== undefined) row.cost_output_per_1m = input.cost_output_per_1m === null ? null : String(input.cost_output_per_1m);
+      if (typeof input.cooldown_until_ms === "number")
+        row.cooldown_until_ms = input.cooldown_until_ms;
+      if (input.cost_input_per_1m !== undefined)
+        row.cost_input_per_1m =
+          input.cost_input_per_1m === null ? null : String(input.cost_input_per_1m);
+      if (input.cost_output_per_1m !== undefined)
+        row.cost_output_per_1m =
+          input.cost_output_per_1m === null ? null : String(input.cost_output_per_1m);
       if (input.markup !== undefined && input.markup !== null) row.markup = String(input.markup);
       return upstreamModelView(row);
     },
@@ -590,11 +651,13 @@ export function createMemoryModels(): ModelsOperations {
         enabled: input.enabled ?? true,
         created_at_ms: Date.now(),
         upstream_name: upstream.name,
-        model_type_source: (input.model_type_source as UpstreamModel["model_type_source"]) ?? "manual",
+        model_type_source:
+          (input.model_type_source as UpstreamModel["model_type_source"]) ?? "manual",
         parameters: input.parameters as unknown as UpstreamModel["parameters"],
         cooldown_until_ms: 0,
         cost_input_per_1m: input.cost_input_per_1m == null ? null : String(input.cost_input_per_1m),
-        cost_output_per_1m: input.cost_output_per_1m == null ? null : String(input.cost_output_per_1m),
+        cost_output_per_1m:
+          input.cost_output_per_1m == null ? null : String(input.cost_output_per_1m),
         markup: input.markup == null ? "" : String(input.markup),
       };
       fixtures.upstreamModels.push(row);
@@ -606,7 +669,10 @@ export function createMemoryModels(): ModelsOperations {
       if (fixtures.modelTargets.some((target) => target.upstream_model_id === id)) {
         throw new ApiError(409, "MODEL_REFERENCED", "该上游模型仍被公开模型引用，不能删除");
       }
-      fixtures.upstreamModels.splice(fixtures.upstreamModels.findIndex((row) => row.id === id), 1);
+      fixtures.upstreamModels.splice(
+        fixtures.upstreamModels.findIndex((row) => row.id === id),
+        1,
+      );
     },
 
     bulkUpstreamModels: async (input) => {
@@ -640,7 +706,11 @@ export function createMemoryModels(): ModelsOperations {
       const items = fixtures.upstreamModels.map((row) => adoptOne(row.id));
       return {
         refreshed: true,
-        snapshot: { providers: 3, models: Object.keys(MODELS_DEV).length, fetched_at_ms: Date.now() },
+        snapshot: {
+          providers: 3,
+          models: Object.keys(MODELS_DEV).length,
+          fetched_at_ms: Date.now(),
+        },
         total: items.length,
         matched: items.filter((item) => item.matched).length,
         filled_models: items.filter((item) => item.status === "filled").length,
@@ -683,15 +753,19 @@ export function createMemoryModels(): ModelsOperations {
     updatePublicModel: async (id, input) => {
       const row = requirePublicModel(id);
       if (input.name != null) row.name = input.name;
-      if (input.routing_mode != null) row.routing_mode = input.routing_mode as PublicModel["routing_mode"];
+      if (input.routing_mode != null)
+        row.routing_mode = input.routing_mode as PublicModel["routing_mode"];
       if (input.note !== undefined) row.note = input.note;
       if (typeof input.enabled === "boolean") row.enabled = input.enabled;
       if (input.enabled === true) row.cooldown_until_ms = 0;
-      if (typeof input.cooldown_until_ms === "number") row.cooldown_until_ms = input.cooldown_until_ms;
+      if (typeof input.cooldown_until_ms === "number")
+        row.cooldown_until_ms = input.cooldown_until_ms;
       if (input.targets != null) {
-        if (input.targets.length === 0) throw new ApiError(422, "at_least_one_member", "至少保留一个成员");
+        if (input.targets.length === 0)
+          throw new ApiError(422, "at_least_one_member", "至少保留一个成员");
         for (let index = fixtures.modelTargets.length - 1; index >= 0; index -= 1) {
-          if (fixtures.modelTargets[index]?.public_model_id === id) fixtures.modelTargets.splice(index, 1);
+          if (fixtures.modelTargets[index]?.public_model_id === id)
+            fixtures.modelTargets.splice(index, 1);
         }
         fixtures.modelTargets.push(...targetDraftsToRows(id, input.targets));
       }
@@ -702,9 +776,13 @@ export function createMemoryModels(): ModelsOperations {
 
     removePublicModel: async (id) => {
       requirePublicModel(id);
-      fixtures.publicModels.splice(fixtures.publicModels.findIndex((row) => row.id === id), 1);
+      fixtures.publicModels.splice(
+        fixtures.publicModels.findIndex((row) => row.id === id),
+        1,
+      );
       for (let index = fixtures.modelTargets.length - 1; index >= 0; index -= 1) {
-        if (fixtures.modelTargets[index]?.public_model_id === id) fixtures.modelTargets.splice(index, 1);
+        if (fixtures.modelTargets[index]?.public_model_id === id)
+          fixtures.modelTargets.splice(index, 1);
       }
     },
 
@@ -720,7 +798,8 @@ export function createMemoryModels(): ModelsOperations {
         if (input.action === "delete") {
           fixtures.publicModels.splice(fixtures.publicModels.indexOf(row), 1);
           for (let index = fixtures.modelTargets.length - 1; index >= 0; index -= 1) {
-            if (fixtures.modelTargets[index]?.public_model_id === id) fixtures.modelTargets.splice(index, 1);
+            if (fixtures.modelTargets[index]?.public_model_id === id)
+              fixtures.modelTargets.splice(index, 1);
           }
         } else {
           row.enabled = input.action === "enable";
@@ -756,7 +835,8 @@ export function createMemoryModels(): ModelsOperations {
       if (input.kind != null) rule.kind = input.kind === "ban" ? "ban" : "cooldown";
       if (input.scope != null) rule.scope = input.scope;
       if (input.scope_id != null) rule.scope_id = input.scope_id;
-      if (input.recurrence !== undefined && input.recurrence !== null) rule.recurrence = input.recurrence as AvailabilityRule["recurrence"];
+      if (input.recurrence !== undefined && input.recurrence !== null)
+        rule.recurrence = input.recurrence as AvailabilityRule["recurrence"];
       if (input.expires_at_ms !== undefined) rule.expires_at_ms = input.expires_at_ms;
       if (input.schedule_json !== undefined) rule.schedule_json = input.schedule_json;
       if (input.note !== undefined && input.note !== null) rule.note = input.note;
@@ -776,9 +856,14 @@ export function createMemoryModels(): ModelsOperations {
         row.enabled = input.enabled;
         if (input.enabled) row.cooldown_until_ms = 0;
       }
-      if (typeof input.cooldown_until_ms === "number") row.cooldown_until_ms = input.cooldown_until_ms;
+      if (typeof input.cooldown_until_ms === "number")
+        row.cooldown_until_ms = input.cooldown_until_ms;
       const periodic = fixtures.availabilityRules.some(
-        (rule) => rule.scope === scope && rule.scope_id === id && rule.kind === "cooldown" && rule.recurrence !== "once",
+        (rule) =>
+          rule.scope === scope &&
+          rule.scope_id === id &&
+          rule.kind === "cooldown" &&
+          rule.recurrence !== "once",
       );
       if (input.enabled === true && periodic) {
         return { window_skip: { message: "本次启用仅跳过当前窗口，后续窗口照常" } };

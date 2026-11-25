@@ -181,9 +181,7 @@ def test_rule_patch_and_delete(client, engine_and_sessionmaker):
 
     assert client.delete(f"/admin/availability-rules/{created['id']}").status_code == 204
     assert all(rule["id"] != created["id"] for rule in _list(client))
-    assert (
-        client.delete("/admin/availability-rules/does_not_exist").status_code == 404
-    )
+    assert client.delete("/admin/availability-rules/does_not_exist").status_code == 404
 
 
 def test_unknown_scope_id_rejected(client, engine_and_sessionmaker):
@@ -264,9 +262,7 @@ def _window_around_now(minutes_before: int = 2, minutes_after: int = 30) -> str:
     )
 
 
-def test_periodic_rule_conflicts_with_an_active_single_cooldown(
-    client, engine_and_sessionmaker
-):
+def test_periodic_rule_conflicts_with_an_active_single_cooldown(client, engine_and_sessionmaker):
     from l05_service.availability import row_cooldown_rule_id
 
     engine, factory = engine_and_sessionmaker
@@ -295,9 +291,7 @@ def test_periodic_rule_conflicts_with_an_active_single_cooldown(
     assert body["details"]["window_end_ms"] == 0
 
 
-def test_once_cooldown_conflicts_with_an_open_periodic_window(
-    client, engine_and_sessionmaker
-):
+def test_once_cooldown_conflicts_with_an_open_periodic_window(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     url = f"/admin/upstream-models/{ids['upstream_model_id']}"
@@ -381,9 +375,7 @@ def test_single_cooldown_is_allowed_outside_and_after_skipping_the_window(
     )
 
 
-def test_single_cooldown_is_allowed_after_enable_skips_the_window(
-    client, engine_and_sessionmaker
-):
+def test_single_cooldown_is_allowed_after_enable_skips_the_window(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     url = f"/admin/upstream-models/{ids['upstream_model_id']}"
@@ -411,9 +403,7 @@ def test_single_cooldown_is_allowed_after_enable_skips_the_window(
     assert single.json()["availability"]["state"] == "cooling"
 
 
-def test_rule_update_skips_conflict_validation_for_note_only(
-    client, engine_and_sessionmaker
-):
+def test_rule_update_skips_conflict_validation_for_note_only(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     url = f"/admin/upstream-models/{ids['upstream_model_id']}"
@@ -430,9 +420,7 @@ def test_rule_update_skips_conflict_validation_for_note_only(
     rule_id = created.json()["id"]
     assert client.patch(url, json={"enabled": True}).status_code == 200
     deadline = _future_ms()
-    assert (
-        client.patch(url, json={"cooldown_until_ms": deadline}).status_code == 200
-    )
+    assert client.patch(url, json={"cooldown_until_ms": deadline}).status_code == 200
 
     noted = client.patch(f"/admin/availability-rules/{rule_id}", json={"note": "例行维护"})
     assert noted.status_code == 200, noted.text
@@ -484,8 +472,5 @@ def test_public_model_cooldown_writes_are_rejected(client, engine_and_sessionmak
     assert batch.status_code == 422, batch.text
 
     # A ban on a public model stays first-class.
-    banned = _post(
-        client, {"kind": "ban", "scope": "public_model", "scope_id": ids["public_id"]}
-    )
+    banned = _post(client, {"kind": "ban", "scope": "public_model", "scope_id": ids["public_id"]})
     assert banned.status_code == 201, banned.text
-

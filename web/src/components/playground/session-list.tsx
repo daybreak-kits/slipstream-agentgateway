@@ -1,15 +1,5 @@
 import { useRef, useState } from "react";
-import {
-  Check,
-  Copy,
-  Download,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
+import { Check, Copy, Download, Pencil, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -164,10 +154,22 @@ export function SessionList({
                       }}
                       className="h-7 py-0 text-2xs"
                     />
-                    <Button variant="ghost" size="icon" title="保存名称" aria-label="保存名称" onClick={commitRename}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="保存名称"
+                      aria-label="保存名称"
+                      onClick={commitRename}
+                    >
                       <Check className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" title="取消" aria-label="取消重命名" onClick={() => setEditingId(null)}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="取消"
+                      aria-label="取消重命名"
+                      onClick={() => setEditingId(null)}
+                    >
                       <X className="h-3.5 w-3.5" />
                     </Button>
                   </div>

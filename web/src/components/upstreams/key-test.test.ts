@@ -88,7 +88,9 @@ describe("密钥测试结果汇总（W8 票04）", () => {
   });
 
   it("批量：汇总成功/失效数，标题明确是批量测试", () => {
-    expect(keyTestNotice({ keyIds: ["uk_01", "uk_02", "uk_03"] }, result([true, true, false]))).toEqual({
+    expect(
+      keyTestNotice({ keyIds: ["uk_01", "uk_02", "uk_03"] }, result([true, true, false])),
+    ).toEqual({
       tone: "warning",
       title: "批量测试完成",
       description: "成功 2 把 · 失效 1 把（已标红）",

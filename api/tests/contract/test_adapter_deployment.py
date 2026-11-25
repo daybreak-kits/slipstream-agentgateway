@@ -81,9 +81,7 @@ def test_neutral_config_dir_env_wins_over_the_deprecated_alias(
     monkeypatch, fresh_settings, tmp_path
 ):
     """SLIPSTREAM_DATA_PLANE_CONFIG_DIR takes precedence once operators migrate."""
-    monkeypatch.setenv(
-        "SLIPSTREAM_DATA_PLANE_CONFIG_DIR", str(tmp_path / "new-config")
-    )
+    monkeypatch.setenv("SLIPSTREAM_DATA_PLANE_CONFIG_DIR", str(tmp_path / "new-config"))
     monkeypatch.setenv("SLIPSTREAM_AG_CONFIG_DIR", str(tmp_path / "old-config"))
     reset_settings_cache()
     assert get_settings().data_plane_config_dir == str((tmp_path / "new-config").resolve())

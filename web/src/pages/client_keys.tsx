@@ -9,9 +9,22 @@ import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -185,7 +198,9 @@ export function ClientKeysPage() {
       accessorKey: "created_at_ms",
       header: "创建时间",
       meta: { className: "text-right tnum" },
-      cell: (cell) => <span className="tnum text-2xs">{fmtMs(cell.row.original.created_at_ms)}</span>,
+      cell: (cell) => (
+        <span className="tnum text-2xs">{fmtMs(cell.row.original.created_at_ms)}</span>
+      ),
     },
     {
       id: "actions",
@@ -201,7 +216,9 @@ export function ClientKeysPage() {
               action={active ? "disable" : "enable"}
               size="dense"
               disabled={setStatus.isPending}
-              onClick={() => setStatus.mutate({ keyId: key.id, status: active ? "disabled" : "active" })}
+              onClick={() =>
+                setStatus.mutate({ keyId: key.id, status: active ? "disabled" : "active" })
+              }
             >
               {active ? "关闭" : "启用"}
             </ActionButton>
@@ -247,7 +264,12 @@ export function ClientKeysPage() {
       />
 
       {issueGuard.confirmNode}
-      <Dialog open={issueOpen} onOpenChange={(next) => { if (!next) issueGuard.requestClose(); }}>
+      <Dialog
+        open={issueOpen}
+        onOpenChange={(next) => {
+          if (!next) issueGuard.requestClose();
+        }}
+      >
         <DialogContent className="max-w-md" onSubmit={issueSubmit} submitDisabled={issue.isPending}>
           <DialogHeader>
             <DialogTitle>新建连接密钥</DialogTitle>
@@ -260,7 +282,9 @@ export function ClientKeysPage() {
           <div className="space-y-3">
             {canPickUser ? (
               <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user">用户</label>
+                <label className="text-2sm text-title" htmlFor="issue-user">
+                  用户
+                </label>
                 <Select value={issueUserId} onValueChange={setIssueUserId}>
                   <SelectTrigger id="issue-user" className="w-full">
                     <SelectValue placeholder="选择用户" />
@@ -276,7 +300,9 @@ export function ClientKeysPage() {
               </div>
             ) : (
               <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user-fixed">归属用户</label>
+                <label className="text-2sm text-title" htmlFor="issue-user-fixed">
+                  归属用户
+                </label>
                 <div
                   id="issue-user-fixed"
                   className="rounded-md border border-border bg-surface-2 px-3 py-2 text-2sm text-title"
@@ -286,7 +312,9 @@ export function ClientKeysPage() {
               </div>
             )}
             <div className="space-y-1.5">
-              <label className="text-2sm text-title" htmlFor="issue-name">名称（可选）</label>
+              <label className="text-2sm text-title" htmlFor="issue-name">
+                名称（可选）
+              </label>
               <Input
                 id="issue-name"
                 value={issueName}

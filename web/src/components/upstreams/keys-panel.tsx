@@ -74,34 +74,52 @@ function BatchPasteDialog({
   });
   return (
     <>
-    <Dialog open onOpenChange={(open) => { if (!open) guard.requestClose(); }}>
-      <DialogContent className="max-w-lg" onSubmit={() => { if (ready) onConfirm(parsed.entries, parsed.duplicates); }} submitDisabled={!ready || busy}>
-        <DialogHeader>
-          <DialogTitle>批量粘贴密钥</DialogTitle>
-          <DialogDescription>一行一把密钥；以 # 开头的行视为注释跳过，本次粘贴内重复的行自动去重。</DialogDescription>
-        </DialogHeader>
-        <Textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={6}
-          placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
-          aria-label="批量粘贴密钥"
-          className="font-mono text-2xs"
-        />
-        <p className="text-2xs text-faint">
-          解析到 <span className="tnum">{parsed.entries.length}</span> 把
-          {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
-          。确认后逐条提交，结果以汇总提示为准。
-        </p>
-        <DialogFooter>
-          <Button variant="ghost" onClick={guard.requestClose}>取消</Button>
-          <Button disabled={!ready || busy} onClick={() => onConfirm(parsed.entries, parsed.duplicates)}>
-            逐条添加 {parsed.entries.length} 把
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-lg"
+          onSubmit={() => {
+            if (ready) onConfirm(parsed.entries, parsed.duplicates);
+          }}
+          submitDisabled={!ready || busy}
+        >
+          <DialogHeader>
+            <DialogTitle>批量粘贴密钥</DialogTitle>
+            <DialogDescription>
+              一行一把密钥；以 # 开头的行视为注释跳过，本次粘贴内重复的行自动去重。
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
+            aria-label="批量粘贴密钥"
+            className="font-mono text-2xs"
+          />
+          <p className="text-2xs text-faint">
+            解析到 <span className="tnum">{parsed.entries.length}</span> 把
+            {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
+            。确认后逐条提交，结果以汇总提示为准。
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              disabled={!ready || busy}
+              onClick={() => onConfirm(parsed.entries, parsed.duplicates)}
+            >
+              逐条添加 {parsed.entries.length} 把
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }
@@ -127,37 +145,60 @@ function AddKeyDialog({
   });
   return (
     <>
-    <Dialog open onOpenChange={(open) => { if (!open) guard.requestClose(); }}>
-      <DialogContent className="max-w-md" onSubmit={() => { if (ready) onConfirm(label.trim(), apiKey.trim()); }} submitDisabled={!ready || busy}>
-        <DialogHeader>
-          <DialogTitle>添加密钥</DialogTitle>
-          <DialogDescription>密钥以密文落库，列表只显示尾 4 位；明文只在提交时传输，控制台不回显。</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <Label htmlFor="up-key-label">备注</Label>
-            <Input id="up-key-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="如 主账号 / 备用账号" />
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => {
+            if (ready) onConfirm(label.trim(), apiKey.trim());
+          }}
+          submitDisabled={!ready || busy}
+        >
+          <DialogHeader>
+            <DialogTitle>添加密钥</DialogTitle>
+            <DialogDescription>
+              密钥以密文落库，列表只显示尾 4 位；明文只在提交时传输，控制台不回显。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="up-key-label">备注</Label>
+              <Input
+                id="up-key-label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="如 主账号 / 备用账号"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="up-key-secret">API Key</Label>
+              <Input
+                id="up-key-secret"
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="仅提交后保存为密文"
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="up-key-secret">API Key</Label>
-            <Input
-              id="up-key-secret"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="仅提交后保存为密文"
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={guard.requestClose}>取消</Button>
-          <Button disabled={!ready || busy} onClick={() => onConfirm(label.trim(), apiKey.trim())}>
-            {busy ? "保存中…" : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+          <DialogFooter>
+            <Button variant="ghost" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              disabled={!ready || busy}
+              onClick={() => onConfirm(label.trim(), apiKey.trim())}
+            >
+              {busy ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }
@@ -187,13 +228,19 @@ function KeyTestCell({ row }: { row: KeyRowModel }) {
   if (row.lastTest.ok) {
     return (
       <ResultCell
-        primary={<Badge tone="success">HTTP {row.lastTest.status_code} · {row.lastTest.latency_ms} ms</Badge>}
+        primary={
+          <Badge tone="success">
+            HTTP {row.lastTest.status_code} · {row.lastTest.latency_ms} ms
+          </Badge>
+        }
         secondary={testedAt}
         secondaryClassName="tnum text-faint"
       />
     );
   }
-  const reason = row.lastTest.error || (row.lastTest.status_code > 0 ? "HTTP " + row.lastTest.status_code : "连接失败");
+  const reason =
+    row.lastTest.error ||
+    (row.lastTest.status_code > 0 ? "HTTP " + row.lastTest.status_code : "连接失败");
   return (
     <ResultCell
       primary={
@@ -240,7 +287,12 @@ export function KeysTable({
               </TH>
             ) : null}
             {/* 编号列：右对齐 + 等宽数字，#1/#10 的 # 与数字逐位对齐。 */}
-            <TH className="w-[1%] whitespace-nowrap text-right" title="密钥编号（与数据面 provider #N 同序）">编号</TH>
+            <TH
+              className="w-[1%] whitespace-nowrap text-right"
+              title="密钥编号（与数据面 provider #N 同序）"
+            >
+              编号
+            </TH>
             {/* 备注列（W9）：它是唯一的可伸缩文本列——w-full 让它吸收表格剩余宽度，单元格内单行
                 截断（auto 布局下若不给宽度，会被挤成逐字换行）。 */}
             <TH className="w-full whitespace-nowrap">备注</TH>
@@ -273,7 +325,10 @@ export function KeysTable({
                 <span className="tnum text-2xs text-faint">#{row.seq}</span>
               </TD>
               <TD className="w-full">
-                <span className="flex items-center gap-1.5 truncate font-medium text-title" title={row.label || undefined}>
+                <span
+                  className="flex items-center gap-1.5 truncate font-medium text-title"
+                  title={row.label || undefined}
+                >
                   <span className="truncate">{row.label || "未命名"}</span>
                   {row.pending ? <Badge tone="warning">待保存</Badge> : null}
                 </span>
@@ -281,7 +336,9 @@ export function KeysTable({
               <TD className="whitespace-nowrap">
                 <span className="tnum font-mono text-2xs">{row.masked}</span>
               </TD>
-              <TD><KeyTestCell row={row} /></TD>
+              <TD>
+                <KeyTestCell row={row} />
+              </TD>
               <TD className="whitespace-nowrap">
                 <span className="tnum text-2xs text-body">{row.createdText}</span>
               </TD>
@@ -323,8 +380,12 @@ function PanelHeader({
       <p className="text-2xs text-faint">{hint}</p>
       <div className="flex items-center gap-2">
         {batchActions}
-        <span className="text-2xs text-faint tnum">{count} / {limit} 把</span>
-        <Button variant="outline" size="sm" disabled={addDisabled} onClick={onBatch}>批量粘贴</Button>
+        <span className="text-2xs text-faint tnum">
+          {count} / {limit} 把
+        </span>
+        <Button variant="outline" size="sm" disabled={addDisabled} onClick={onBatch}>
+          批量粘贴
+        </Button>
         <Button size="sm" disabled={addDisabled} onClick={onAdd}>
           <AddIcon className="h-3.5 w-3.5" /> 添加密钥
         </Button>
@@ -422,7 +483,9 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const rename = useMutation({
     mutationFn: () => {
       if (!renaming) throw new Error("未选中密钥行");
-      return controlPlane.upstreams.updateKey(upstreamId, renaming.id, { label: renameLabel.trim() });
+      return controlPlane.upstreams.updateKey(upstreamId, renaming.id, {
+        label: renameLabel.trim(),
+      });
     },
     onSuccess: () => {
       toast.success("备注已更新");
@@ -446,7 +509,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       controlPlane.upstreams.testKeys(upstreamId, keyTestInput(target)),
     onSuccess: (result, target) => {
       const notice = keyTestNotice(target, result);
-      if (notice.tone === "warning") toast.warning(notice.title, { description: notice.description });
+      if (notice.tone === "warning")
+        toast.warning(notice.title, { description: notice.description });
       else toast.success(notice.title, { description: notice.description });
       // 批量完成后收掉选中态：批量按钮只属于「本次多选」。
       if ("keyIds" in target) setSelected(new Set());
@@ -537,16 +601,22 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       ) : q.isError ? (
         <div className="flex items-center gap-2 text-2sm text-danger-text">
           密钥加载失败：{(q.error as Error).message}
-          <Button variant="outline" size="sm" onClick={() => void q.refetch()}>重试</Button>
+          <Button variant="outline" size="sm" onClick={() => void q.refetch()}>
+            重试
+          </Button>
         </div>
       ) : rows.length === 0 ? (
-        <p className="py-6 text-center text-2sm text-faint">还没有密钥；至少保留一把密钥后才能保存与调用。</p>
+        <p className="py-6 text-center text-2sm text-faint">
+          还没有密钥；至少保留一把密钥后才能保存与调用。
+        </p>
       ) : (
         <KeysTable
           rows={rows}
           selected={selected}
           onToggle={toggle}
-          onToggleAll={(checked) => setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())}
+          onToggleAll={(checked) =>
+            setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())
+          }
           selectable
           actions={(row) => (
             <div className="flex gap-1">
@@ -571,7 +641,12 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               >
                 重命名
               </Button>
-              <Button variant="ghost" size="dense" className="text-danger-text" onClick={() => setDeleting(keys.find((key) => key.id === row.id)!)}>
+              <Button
+                variant="ghost"
+                size="dense"
+                className="text-danger-text"
+                onClick={() => setDeleting(keys.find((key) => key.id === row.id)!)}
+              >
                 删除
               </Button>
             </div>
@@ -595,17 +670,34 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         />
       ) : null}
 
-      <Dialog open={renaming !== null} onOpenChange={(open) => { if (!open) renameGuard.requestClose(); }}>
-        <DialogContent className="max-w-md" onSubmit={() => { if (renaming && renameLabel.trim() !== "") rename.mutate(); }} submitDisabled={renameLabel.trim() === "" || rename.isPending}>
+      <Dialog
+        open={renaming !== null}
+        onOpenChange={(open) => {
+          if (!open) renameGuard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => {
+            if (renaming && renameLabel.trim() !== "") rename.mutate();
+          }}
+          submitDisabled={renameLabel.trim() === "" || rename.isPending}
+        >
           <DialogHeader>
             <DialogTitle>重命名密钥</DialogTitle>
           </DialogHeader>
           <div className="space-y-1">
             <Label htmlFor="up-key-rename">备注</Label>
-            <Input id="up-key-rename" value={renameLabel} onChange={(e) => setRenameLabel(e.target.value)} />
+            <Input
+              id="up-key-rename"
+              value={renameLabel}
+              onChange={(e) => setRenameLabel(e.target.value)}
+            />
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={renameGuard.requestClose}>取消</Button>
+            <Button variant="ghost" onClick={renameGuard.requestClose}>
+              取消
+            </Button>
             <Button
               disabled={renameLabel.trim() === "" || rename.isPending}
               onClick={() => rename.mutate()}
@@ -620,17 +712,23 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
 
       <ConfirmDialog
         open={deleting !== null}
-        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
         title={"删除密钥 " + (deleting?.label || deleting?.masked) + "？"}
         description="删除不可撤销；至少保留一把密钥（最后一把会被拒绝）。被删除密钥展开的 AG 上游将随下一次配置下发移除。"
         confirmLabel="确认删除"
         destructive
-        onConfirm={() => { if (deleting) del.mutate(deleting); }}
+        onConfirm={() => {
+          if (deleting) del.mutate(deleting);
+        }}
       />
 
       <ConfirmDialog
         open={batchDeleteConfirm}
-        onOpenChange={(open) => { if (!open) setBatchDeleteConfirm(false); }}
+        onOpenChange={(open) => {
+          if (!open) setBatchDeleteConfirm(false);
+        }}
         title={"批量删除 " + selectedCount + " 把密钥？"}
         description="删除不可撤销，逐把返回结果；至少保留一把密钥（最后一把会被拒绝）。"
         confirmLabel="确认删除"

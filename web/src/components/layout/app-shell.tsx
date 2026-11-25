@@ -3,7 +3,13 @@ import { Outlet, useLocation } from "react-router-dom";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { RouteFallback } from "@/components/route-fallback";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { pollSystemStatus } from "@/lib/status-notice";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -42,9 +48,13 @@ export function AppShell() {
 
   // 前缀匹配：/upstreams/:id 等动态路由也能命中标题与分组（最长前缀优先）。
   // 二级导航项的面包屑上级用父项名（运营设置 / 连接地址），一级项用导航分组。
-  const match = NAV_LEAVES
-    .map(({ item, section, parent }) => ({ ...item, group: parent ?? section }))
-    .filter((item) => location.pathname === item.path || location.pathname.startsWith(item.path + "/"))
+  const match = NAV_LEAVES.map(({ item, section, parent }) => ({
+    ...item,
+    group: parent ?? section,
+  }))
+    .filter(
+      (item) => location.pathname === item.path || location.pathname.startsWith(item.path + "/"),
+    )
     .sort((a, b) => b.path.length - a.path.length)[0];
 
   return (

@@ -97,9 +97,7 @@ def plan_priority_migration(
         for row in rows:
             new_priority = legacy_priority_to_v2(row.priority, max_priority)
             if new_priority != row.priority:
-                changes.append(
-                    TargetChange(row.id, public.id, row.priority, new_priority)
-                )
+                changes.append(TargetChange(row.id, public.id, row.priority, new_priority))
     return MigrationPlan(semantics=SEMANTICS_LEGACY, already_v2=False, changes=tuple(changes))
 
 

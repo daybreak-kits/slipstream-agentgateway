@@ -107,9 +107,7 @@ def test_cli_is_a_noop_on_a_unified_seed_db(tmp_path: Path) -> None:
     db_path = tmp_path / "demo.db"
     env = _env(db_path)
     _seed(db_path, env)
-    assert _query(db_path, "SELECT count(*) FROM sqlite_master WHERE name='admin_users'") == [
-        (0,)
-    ]
+    assert _query(db_path, "SELECT count(*) FROM sqlite_master WHERE name='admin_users'") == [(0,)]
 
     dry = _run_script(db_path, env)
     assert dry.returncode == 0, dry.stderr[-2000:]
@@ -162,8 +160,7 @@ def test_cli_merges_a_legacy_database(tmp_path: Path) -> None:
 
     rows = _query(
         db_path,
-        "SELECT username, password_hash, role FROM users"
-        " WHERE username IN ('admin','legacy-op')",
+        "SELECT username, password_hash, role FROM users WHERE username IN ('admin','legacy-op')",
     )
     by_name = {row[0]: row for row in rows}
     assert {row[0] for row in rows} == {"admin", "legacy-op"}

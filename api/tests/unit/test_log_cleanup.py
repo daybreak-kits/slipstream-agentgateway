@@ -40,9 +40,7 @@ def _make_ag_db(path, rows):
     connection = sqlite3.connect(path)
     try:
         connection.executescript(_AG_SCHEMA)
-        connection.executemany(
-            "INSERT INTO request_logs (id, started_at) VALUES (?, ?)", rows
-        )
+        connection.executemany("INSERT INTO request_logs (id, started_at) VALUES (?, ?)", rows)
         connection.executemany(
             "INSERT INTO request_log_payloads (log_id) VALUES (?)",
             [(row[0],) for row in rows],
@@ -57,10 +55,7 @@ def _ids(path, table):
     column = "id" if table == "request_logs" else "log_id"
     connection = sqlite3.connect(path)
     try:
-        return [
-            row[0]
-            for row in connection.execute("SELECT " + column + " FROM " + table)
-        ]
+        return [row[0] for row in connection.execute("SELECT " + column + " FROM " + table)]
     finally:
         connection.close()
 
@@ -81,9 +76,7 @@ def test_expired_rows_deleted_and_rows_inside_window_kept(tmp_path):
 
 
 def test_control_plane_ledger_database_is_never_touched(tmp_path):
-    ag_db = _make_ag_db(
-        tmp_path / "ag-data.db", [("evt_old", "2020-01-01T00:00:00+00:00")]
-    )
+    ag_db = _make_ag_db(tmp_path / "ag-data.db", [("evt_old", "2020-01-01T00:00:00+00:00")])
     ledger_db = tmp_path / "slipstream.db"
     connection = sqlite3.connect(ledger_db)
     try:
@@ -104,10 +97,7 @@ def test_control_plane_ledger_database_is_never_touched(tmp_path):
     connection = sqlite3.connect(ledger_db)
     try:
         assert connection.execute("SELECT COUNT(*) FROM ledger_entries").fetchone()[0] == 1
-        assert (
-            connection.execute("SELECT COUNT(*) FROM gateway_usage_events").fetchone()[0]
-            == 1
-        )
+        assert connection.execute("SELECT COUNT(*) FROM gateway_usage_events").fetchone()[0] == 1
     finally:
         connection.close()
 
@@ -119,9 +109,7 @@ def test_missing_database_is_a_noop(tmp_path):
     }
 
 
-def test_cleanup_job_default_path_prunes_through_the_adapter(
-    engine_and_sessionmaker, tmp_path
-):
+def test_cleanup_job_default_path_prunes_through_the_adapter(engine_and_sessionmaker, tmp_path):
     """W6 t02: the production default (no injected adapter) prunes the same way.
 
     The job resolves the configured adapter itself and prunes via the SPI port;

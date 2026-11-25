@@ -122,12 +122,8 @@ def apply_check_result(
         and notices == store.get("notices")
     )
     if not unchanged:
-        put_setting(
-            session, STATUS_NOTICE_KEY, json.dumps(payload, ensure_ascii=False), now
-        )
-        put_setting(
-            session, STATUS_STATE_KEY, json.dumps({"problems": problems}), now
-        )
+        put_setting(session, STATUS_NOTICE_KEY, json.dumps(payload, ensure_ascii=False), now)
+        put_setting(session, STATUS_STATE_KEY, json.dumps({"problems": problems}), now)
     return notices
 
 
@@ -136,11 +132,15 @@ def read_status(session: Session) -> dict[str, Any]:
     store = _load(session, STATUS_NOTICE_KEY)
     raw_notices = store.get("notices")
     checked_at_ms = store.get("checked_at_ms")
-    notices = sorted(
-        (n for n in raw_notices.values() if isinstance(n, dict)),
-        key=lambda n: n.get("notified_at_ms") or 0,
-        reverse=True,
-    ) if isinstance(raw_notices, dict) else []
+    notices = (
+        sorted(
+            (n for n in raw_notices.values() if isinstance(n, dict)),
+            key=lambda n: n.get("notified_at_ms") or 0,
+            reverse=True,
+        )
+        if isinstance(raw_notices, dict)
+        else []
+    )
     return {
         "checked_at": ms_to_iso(checked_at_ms) if isinstance(checked_at_ms, int) else "",
         "backend_version": CONTROL_PLANE_VERSION,

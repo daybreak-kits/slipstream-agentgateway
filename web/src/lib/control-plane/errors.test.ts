@@ -32,7 +32,11 @@ describe("parseErrorBody", () => {
     const err = parseErrorBody(
       422,
       "Unprocessable Entity",
-      JSON.stringify({ code: "validation_error", message: "参数不合法", details: { errors: ["base_url 必填"] } }),
+      JSON.stringify({
+        code: "validation_error",
+        message: "参数不合法",
+        details: { errors: ["base_url 必填"] },
+      }),
     );
     expect(err.errorLines()).toEqual(["base_url 必填"]);
   });
@@ -68,10 +72,13 @@ describe("parseErrorBody", () => {
 
 describe("apiErrorFromResponse", () => {
   it("读取 fetch Response 的状态码与 JSON 错误体", async () => {
-    const response = new Response(JSON.stringify({ code: "KEY_LIMIT", message: "最多 20 把密钥" }), {
-      status: 409,
-      statusText: "Conflict",
-    });
+    const response = new Response(
+      JSON.stringify({ code: "KEY_LIMIT", message: "最多 20 把密钥" }),
+      {
+        status: 409,
+        statusText: "Conflict",
+      },
+    );
     const err = await apiErrorFromResponse(response);
     expect(err.status).toBe(409);
     expect(err.code).toBe("KEY_LIMIT");

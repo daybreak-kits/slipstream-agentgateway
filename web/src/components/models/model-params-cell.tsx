@@ -1,6 +1,10 @@
 import { Fragment } from "react";
 
-import { parameterDetailRows, parameterLimitPairs, parameterLimitsText } from "@/components/models/model-vocab";
+import {
+  parameterDetailRows,
+  parameterLimitPairs,
+  parameterLimitsText,
+} from "@/components/models/model-vocab";
 import { HoverInfo } from "@/components/ui/hover-info";
 import type { ModelParameters } from "@/types";
 

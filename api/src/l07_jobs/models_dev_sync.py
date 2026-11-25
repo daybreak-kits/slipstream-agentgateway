@@ -42,9 +42,7 @@ __all__ = [
 ]
 
 
-def models_dev_sync_job(
-    session_factory: sessionmaker, settings: Settings | None = None
-) -> dict:
+def models_dev_sync_job(session_factory: sessionmaker, settings: Settings | None = None) -> dict:
     """One fetch + adopt pass; fetch failures degrade to the stored snapshot.
 
     Freshness gate (W6 review P1-1): when the last successful pull is younger

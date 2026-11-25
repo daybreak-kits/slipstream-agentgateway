@@ -124,9 +124,7 @@ def test_custom_role_grants_exactly_its_permissions(client, engine_and_sessionma
 
 
 def test_unknown_permission_key_is_rejected(client):
-    bad = client.post(
-        "/admin/roles", json={"name": "坏角色", "permissions": ["billing:teleport"]}
-    )
+    bad = client.post("/admin/roles", json={"name": "坏角色", "permissions": ["billing:teleport"]})
     assert bad.status_code == 422
     assert "billing:teleport" in bad.text
 
@@ -155,9 +153,10 @@ def test_role_assignment_persists_on_users(client, engine_and_sessionmaker):
     patched = client.patch("/admin/users/" + user["id"], json={"role": "customer"})
     assert patched.status_code == 200
     assert patched.json()["role"] == "customer"
-    assert next(
-        row for row in client.get("/admin/users").json() if row["id"] == user["id"]
-    )["role"] == "customer"
+    assert (
+        next(row for row in client.get("/admin/users").json() if row["id"] == user["id"])["role"]
+        == "customer"
+    )
 
     rejected = client.patch("/admin/users/" + user["id"], json={"role": "wizard"})
     assert rejected.status_code == 422
@@ -166,9 +165,7 @@ def test_role_assignment_persists_on_users(client, engine_and_sessionmaker):
         retired = client.patch("/admin/users/" + user["id"], json={"role": old})
         assert retired.status_code == 422, (old, retired.text)
     # username 是登录名，一经设定不可修改（ADR-019）。
-    renamed = client.patch(
-        "/admin/users/" + user["id"], json={"username": "agent-two"}
-    )
+    renamed = client.patch("/admin/users/" + user["id"], json={"username": "agent-two"})
     assert renamed.status_code == 422
     assert "username" in renamed.json()["message"]
 

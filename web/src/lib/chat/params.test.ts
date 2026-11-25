@@ -155,7 +155,9 @@ describe("参数表：允许字段/default/校验/转发只有一个事实源", 
     expect(maxOutputTokensFor(0)).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
     expect(maxOutputTokensFor(null)).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
     expect(maxOutputTokensFor(undefined)).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
-    expect(validateChatParams({ maxTokens: "128000" }, { maxOutputTokens: 128000 }).valid).toBe(true);
+    expect(validateChatParams({ maxTokens: "128000" }, { maxOutputTokens: 128000 }).valid).toBe(
+      true,
+    );
     const over = validateChatParams({ maxTokens: "128001" }, { maxOutputTokens: 128000 });
     expect(over.valid).toBe(false);
     expect(over.message).toContain("128000");
@@ -166,7 +168,13 @@ describe("参数表：允许字段/default/校验/转发只有一个事实源", 
   it("摘要只列会发送的字段；全默认时给「全部默认」", () => {
     expect(summarizeChatParams({})).toBe("全部默认");
     expect(
-      summarizeChatParams({ temperature: "0.7", topP: "0.9", maxTokens: "1024", stop: "a,b", thinkingMode: "low" }),
+      summarizeChatParams({
+        temperature: "0.7",
+        topP: "0.9",
+        maxTokens: "1024",
+        stop: "a,b",
+        thinkingMode: "low",
+      }),
     ).toBe("temperature 0.7 · top_p 0.9 · max_tokens 1024 · stop 2 条 · 思考 reasoning_effort=low");
     expect(summarizeChatParams({ extraFields: '{"a":1,"b":2}' })).toContain("额外字段 2 个");
   });

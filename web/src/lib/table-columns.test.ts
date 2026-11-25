@@ -56,7 +56,9 @@ describe("固定表格布局原语（W8 t03）", () => {
     // 纯文字 dense 按钮（密钥表）：3.5rem
     expect(actionColumnWidth(3, 3.5)).toBe("12.5rem");
     // 按钮越多列越宽，非法数量按 1 个按钮兜底
-    expect(Number.parseFloat(actionColumnWidth(5))).toBeGreaterThan(Number.parseFloat(actionColumnWidth(4)));
+    expect(Number.parseFloat(actionColumnWidth(5))).toBeGreaterThan(
+      Number.parseFloat(actionColumnWidth(4)),
+    );
     expect(actionColumnWidth(0)).toBe(actionColumnWidth(1));
     expect(actionColumnWidth(-3)).toBe(actionColumnWidth(1));
   });

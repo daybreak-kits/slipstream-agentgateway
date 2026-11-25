@@ -103,9 +103,7 @@ def test_money_payloads_carry_report_currency(client, engine_and_sessionmaker, f
         assert "NaN" not in response.text and "Infinity" not in response.text, path
 
 
-def test_heatmap_money_metric_follows_permissions(
-    client, engine_and_sessionmaker, fixed_now
-):
+def test_heatmap_money_metric_follows_permissions(client, engine_and_sessionmaker, fixed_now):
     _, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_perm", "at_ms": AT - 1000}])
 

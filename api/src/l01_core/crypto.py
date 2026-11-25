@@ -26,9 +26,7 @@ class SecretBox:
         try:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except InvalidToken:
-            raise AppError(
-                ErrorCode.CRYPTO_FAILED, "upstream key decryption failed"
-            ) from None
+            raise AppError(ErrorCode.CRYPTO_FAILED, "upstream key decryption failed") from None
 
 
 class AesGcmBox:

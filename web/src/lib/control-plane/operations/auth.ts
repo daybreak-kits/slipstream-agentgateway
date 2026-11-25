@@ -11,9 +11,7 @@ export interface AdminIdentity {
   expires_at?: string;
 }
 
-export type LoginOutcome =
-  | { kind: "ok"; user: AdminIdentity }
-  | { kind: "error"; message: string };
+export type LoginOutcome = { kind: "ok"; user: AdminIdentity } | { kind: "error"; message: string };
 
 /**
  * 控制台会话操作：登录/当前身份/退出。

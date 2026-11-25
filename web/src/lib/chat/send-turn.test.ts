@@ -106,7 +106,10 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
       frame({ id: "req_2", choices: [{ delta: { content: "abcd" } }] }),
       "data: [DONE]\n\n",
     ];
-    const outcome = await sendTurn(baseRequest({ messages: [{ role: "user", content: "hi" }] }), fakeTransport(frames, []));
+    const outcome = await sendTurn(
+      baseRequest({ messages: [{ role: "user", content: "hi" }] }),
+      fakeTransport(frames, []),
+    );
     expect(outcome.status).toBe("done");
     expect(outcome.usage?.estimated).toBe(true);
     expect(outcome.usage?.promptTokens).toBeGreaterThan(0);
@@ -149,7 +152,10 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
 
   it("非流式渲染仍走同一条 SSE 路径（stream=false 原样带给控制面）", async () => {
     const captured: Captured[] = [];
-    const outcome = await sendTurn(baseRequest({ stream: false }), fakeTransport(DONE_FRAMES, captured));
+    const outcome = await sendTurn(
+      baseRequest({ stream: false }),
+      fakeTransport(DONE_FRAMES, captured),
+    );
     expect(outcome.status).toBe("done");
     expect(captured[0]?.request.stream).toBe(false);
   });

@@ -63,9 +63,7 @@ def record_attempts(session: Session, attempts: Iterable[RequestAttempt]) -> int
     stamp = now_ms()
     for row in prepared:
         row["recorded_at_ms"] = stamp
-        existing = session.get(
-            RequestAttemptORM, (row["correlation_key"], row["attempt_no"])
-        )
+        existing = session.get(RequestAttemptORM, (row["correlation_key"], row["attempt_no"]))
         if existing is None:
             session.add(RequestAttemptORM(**row))
         else:
@@ -156,9 +154,7 @@ def attempt_summaries(
     failures: dict[str, AttemptFailure] = {}
     for key, attempt_no, status_code, error_type, error_message, outcome in rows:
         counts[key] = counts.get(key, 0) + 1
-        failed = outcome == "error" or (
-            status_code is not None and status_code >= 400
-        )
+        failed = outcome == "error" or (status_code is not None and status_code >= 400)
         if not failed:
             continue
         previous = failures.get(key)
@@ -173,7 +169,6 @@ def attempt_summaries(
         key: AttemptChainSummary(count=count, last_failure=failures.get(key))
         for key, count in counts.items()
     }
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,9 +207,7 @@ def resolve_attempt_upstream_facts(
     by_name: dict[str, UpstreamORM] = {}
     if bases:
         rows = session.scalars(
-            select(UpstreamORM).where(
-                or_(UpstreamORM.id.in_(bases), UpstreamORM.name.in_(bases))
-            )
+            select(UpstreamORM).where(or_(UpstreamORM.id.in_(bases), UpstreamORM.name.in_(bases)))
         ).all()
         by_id = {row.id: row for row in rows}
         by_name = {row.name: row for row in rows}

@@ -18,7 +18,13 @@ import type { SettingsOperations } from "./operations/settings";
 
 const SPEND_RANGE_DAYS = 30;
 
-function spendSummary(requests: number, input: number, output: number, charge: number, cost: number): SpendSummary {
+function spendSummary(
+  requests: number,
+  input: number,
+  output: number,
+  charge: number,
+  cost: number,
+): SpendSummary {
   return {
     requests,
     input_tokens: input,
@@ -44,7 +50,7 @@ export function createMemorySettings(): SettingsOperations {
         configured: base.trim().length > 0,
         default_port: 3600,
         endpoints: ["/v1/chat/completions", "/v1/models", "/v1/embeddings"],
-        updated_at: base.trim().length > 0 ? row?.updated_at ?? "" : "",
+        updated_at: base.trim().length > 0 ? (row?.updated_at ?? "") : "",
         editable: mockSession.permissions.includes("settings:write"),
       };
     },
@@ -77,7 +83,13 @@ export function createMemorySettings(): SettingsOperations {
     mySpend: async (query): Promise<MySpendResponse> => {
       const cost = overview.cost_micro;
       const charge = overview.charge_micro;
-      const summary = spendSummary(overview.requests, overview.input_tokens, overview.output_tokens, charge, cost);
+      const summary = spendSummary(
+        overview.requests,
+        overview.input_tokens,
+        overview.output_tokens,
+        charge,
+        cost,
+      );
       const dayMs = 24 * 60 * 60 * 1000;
       const toMs = Date.parse("2026-11-18T00:00:00");
       const fromMs = toMs - SPEND_RANGE_DAYS * dayMs;

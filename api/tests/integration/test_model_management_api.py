@@ -266,9 +266,7 @@ def test_reasoning_level_declaration_dedupes_preserving_order(client, engine_and
     assert created["parameters"]["reasoning_levels"] == ["high", "low", "none"]
 
 
-def test_cost_fields_hidden_without_billing_cost(
-    client, login_cookies, engine_and_sessionmaker
-):
+def test_cost_fields_hidden_without_billing_cost(client, login_cookies, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = _create_upstream_model(
@@ -279,9 +277,7 @@ def test_cost_fields_hidden_without_billing_cost(
     assert "cost_input_per_1m" in owner_row
     assert "markup" in owner_row
 
-    customer = client.get(
-        "/admin/upstream-models?page_size=200", cookies=login_cookies("customer")
-    )
+    customer = client.get("/admin/upstream-models?page_size=200", cookies=login_cookies("customer"))
     assert customer.status_code == 200, customer.text
     viewer_row = _find(customer.json(), created["id"])
     # Field-level filtering: the keys are absent, never null.
@@ -406,9 +402,7 @@ def test_patch_targets_replaces_atomically(client, engine_and_sessionmaker):
         json={"targets": [{"upstream_model_id": second["id"], "priority": 1}]},
     )
     assert shrunk.status_code == 200
-    remaining = client.get(
-        f"/admin/model-targets?public_model_id={created['id']}"
-    ).json()
+    remaining = client.get(f"/admin/model-targets?public_model_id={created['id']}").json()
     assert [row["upstream_model_id"] for row in remaining] == [second["id"]]
 
 
@@ -423,20 +417,12 @@ def test_referenced_upstream_model_cannot_be_deleted(client, engine_and_sessionm
 
     # A member list can never be emptied (at least one member), so freeing the
     # reference means deleting the alias row itself.
-    emptied = client.patch(
-        f"/admin/public-models/{ids['public_id']}", json={"targets": []}
-    )
+    emptied = client.patch(f"/admin/public-models/{ids['public_id']}", json={"targets": []})
     assert emptied.status_code == 422
-    assert (
-        client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code
-        == 409
-    )
+    assert client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code == 409
 
     assert client.delete(f"/admin/public-models/{ids['public_id']}").status_code == 204
-    assert (
-        client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code
-        == 204
-    )
+    assert client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code == 204
     assert client.delete("/admin/upstream-models/does_not_exist").status_code == 404
 
 
@@ -489,14 +475,10 @@ def test_close_enable_cooldown_release(client, engine_and_sessionmaker):
     assert public_cooling.status_code == 422, public_cooling.text
     assert public_cooling.json()["code"] == "VALIDATION_ERROR"
     assert "上游模型" in public_cooling.json()["message"]
-    assert (
-        client.patch(public_url, json={"cooldown_until_ms": 0}).status_code == 422
-    )
+    assert client.patch(public_url, json={"cooldown_until_ms": 0}).status_code == 422
 
 
-def test_enable_inside_schedule_window_skips_only_current_window(
-    client, engine_and_sessionmaker
-):
+def test_enable_inside_schedule_window_skips_only_current_window(client, engine_and_sessionmaker):
     """GLOSSARY §3 (2026-11-19 ruling): 启用 inside a periodic window skips
     THAT window only — the rule stays listed and keeps cooling later windows;
     解除 does not undo the anchored exception (ticket 02)."""
@@ -644,16 +626,11 @@ def test_release_inside_a_window_skips_only_that_window_and_keeps_the_rule(
     assert body["window_skip"]["rule_ids"] == [rule_id]
     assert body["window_skip"]["skip_until_ms"] > now_ms()
     assert body["availability"]["state"] == "normal"
-    assert (
-        body["availability"]["window_skip_until_ms"]
-        == body["window_skip"]["skip_until_ms"]
-    )
+    assert body["availability"]["window_skip_until_ms"] == body["window_skip"]["skip_until_ms"]
 
     # The periodic rule survives, only this window is skipped.
     listed = [
-        rule
-        for rule in client.get("/admin/availability-rules").json()
-        if rule["id"] == rule_id
+        rule for rule in client.get("/admin/availability-rules").json() if rule["id"] == rule_id
     ]
     assert listed and listed[0]["recurrence"] == "daily"
 
@@ -694,9 +671,7 @@ def test_batch_enable_reports_skipped_windows(client, engine_and_sessionmaker):
     assert result["window_skipped"][0]["rule_ids"] == [rule_id]
 
 
-def test_upstream_cooldown_leaves_data_plane_until_expiry(
-    client, engine_and_sessionmaker
-):
+def test_upstream_cooldown_leaves_data_plane_until_expiry(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     healthy = _create_upstream_model(client, ids["upstream_id"], name="healthy-model")
@@ -823,9 +798,7 @@ def _last_reason(factory) -> str:
     with factory() as session:
         rows = list(
             session.scalars(
-                select(ConfigRevisionORM).order_by(
-                    ConfigRevisionORM.created_at_ms.desc()
-                )
+                select(ConfigRevisionORM).order_by(ConfigRevisionORM.created_at_ms.desc())
             ).all()
         )
     return rows[0].reason if rows else ""
@@ -867,9 +840,7 @@ def _keep_renderable(factory) -> None:
                 created_at_ms=0,
             )
         )
-        session.add(
-            PublicModelORM(id="pmdl_spare_apply", name="spare-apply-pm", created_at_ms=0)
-        )
+        session.add(PublicModelORM(id="pmdl_spare_apply", name="spare-apply-pm", created_at_ms=0))
         session.add(
             ModelTargetORM(
                 id="mt_spare_apply",
@@ -923,19 +894,12 @@ def test_batch_cooldown_reports_conflicts_as_failed_items(client, engine_and_ses
 
     with factory() as session:
         assert (
-            session.get(
-                AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", windowed["id"])
-            )
+            session.get(AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", windowed["id"]))
             is None
         )
-    windowed_row = _find(
-        client.get("/admin/upstream-models?page_size=200").json(), windowed["id"]
-    )
+    windowed_row = _find(client.get("/admin/upstream-models?page_size=200").json(), windowed["id"])
     assert windowed_row["availability"]["state"] == "cooling"
-    assert (
-        windowed_row["availability"]["cooldown_until_ms"]
-        == failure["details"]["window_end_ms"]
-    )
+    assert windowed_row["availability"]["cooldown_until_ms"] == failure["details"]["window_end_ms"]
 
 
 def test_availability_rule_writes_apply_a_revision(client, engine_and_sessionmaker):
@@ -960,9 +924,7 @@ def test_availability_rule_writes_apply_a_revision(client, engine_and_sessionmak
 
     rule_id = created.json()["id"]
     assert (
-        client.patch(
-            f"/admin/availability-rules/{rule_id}", json={"note": "维护窗口"}
-        ).status_code
+        client.patch(f"/admin/availability-rules/{rule_id}", json={"note": "维护窗口"}).status_code
         == 200
     )
     assert _revision_count(factory) == before + 2
@@ -1021,4 +983,3 @@ def test_batch_availability_writes_apply_one_revision(client, engine_and_session
     )
     assert _revision_count(factory) == before + 1
     assert _last_reason(factory) == "models-batch-cooldown"
-

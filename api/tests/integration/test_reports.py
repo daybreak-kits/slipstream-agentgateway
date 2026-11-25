@@ -85,9 +85,7 @@ def test_margin_respects_explicit_window(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_money(factory)
     now = now_ms()
-    body = client.get(
-        f"/admin/reports/margin?from_ms={now - DAY_MS}&to_ms={now}"
-    ).json()
+    body = client.get(f"/admin/reports/margin?from_ms={now - DAY_MS}&to_ms={now}").json()
     assert body["by_currency"]["CNY"]["charge_micro"] == 1_000_000
     assert body["report_currency_margin_micro"] == 200_000
     empty = client.get("/admin/reports/margin?from_ms=1&to_ms=2").json()
@@ -119,9 +117,7 @@ def test_overview_money_follows_window(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_money(factory)
     now = now_ms()
-    today = client.get(
-        f"/admin/reports/overview?from_ms={now - DAY_MS}&to_ms={now}"
-    ).json()
+    today = client.get(f"/admin/reports/overview?from_ms={now - DAY_MS}&to_ms={now}").json()
     assert today["charge_micro"] == 1_000_000
     assert today["cost_micro"] == 800_000
     assert today["margin_micro"] == 200_000

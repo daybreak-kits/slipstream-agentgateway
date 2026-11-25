@@ -34,9 +34,7 @@ def round_micro(numerator: int, denominator: int = MICRO) -> int:
     return -((-numerator + denominator // 2) // denominator)
 
 
-def convert(
-    amount_micro: int | None, currency: str | None, rates: Mapping[str, int]
-) -> int | None:
+def convert(amount_micro: int | None, currency: str | None, rates: Mapping[str, int]) -> int | None:
     """Convert micro units into the report currency; None means fx is unknown.
 
     An empty currency is also unknown: guessing the report currency would hide a
@@ -144,9 +142,7 @@ def charge_from_cost_numerator(
     if has_fixed:
         return round_micro(fixed_numerator, MICRO)
     if request_price is not None and request_price.mode == "markup":
-        return round_micro(
-            int(cost_numerator) * int(request_price.value), MICRO * MARKUP_SCALE
-        )
+        return round_micro(int(cost_numerator) * int(request_price.value), MICRO * MARKUP_SCALE)
     return None
 
 
@@ -169,9 +165,7 @@ def price_books(
     charge_micro = (
         None
         if numerator is None
-        else charge_from_cost_numerator(
-            numerator, charge_prices, tokens_by_item, per_request_items
-        )
+        else charge_from_cost_numerator(numerator, charge_prices, tokens_by_item, per_request_items)
     )
     if cost_micro is None or charge_micro is None:
         status = PriceStatus.UNPRICED

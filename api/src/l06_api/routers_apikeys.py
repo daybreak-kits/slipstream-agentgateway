@@ -41,9 +41,7 @@ router = APIRouter(tags=["users-keys"])
 def _user_body(session: Session, row: UserORM, snapshot: dict | None = None) -> dict:
     """User payload with hierarchy metrics (ticket 04); money filtered by callers."""
     tree = snapshot if snapshot is not None else user_tree.snapshot(session)
-    metrics = tree["nodes"].get(
-        row.id, {"depth": 0, "direct_children": 0, "subtree_size": 1}
-    )
+    metrics = tree["nodes"].get(row.id, {"depth": 0, "direct_children": 0, "subtree_size": 1})
     return {
         "id": row.id,
         "name": row.name,
@@ -72,9 +70,7 @@ def _resolve_username(session: Session, name: str, requested: str | None) -> str
         cleaned = requested.strip()
         if not cleaned:
             raise AppError(ErrorCode.VALIDATION_ERROR, "username 不能为空")
-        taken = session.scalars(
-            select(UserORM.username).where(UserORM.username == cleaned)
-        ).first()
+        taken = session.scalars(select(UserORM.username).where(UserORM.username == cleaned)).first()
         if taken is not None:
             raise AppError(ErrorCode.CONFLICT, f"username 已存在: {cleaned}")
         return cleaned
@@ -82,9 +78,7 @@ def _resolve_username(session: Session, name: str, requested: str | None) -> str
     candidate = base
     suffix = 2
     while (
-        session.scalars(
-            select(UserORM.username).where(UserORM.username == candidate)
-        ).first()
+        session.scalars(select(UserORM.username).where(UserORM.username == candidate)).first()
         is not None
     ):
         candidate = f"{base}-{suffix}"
@@ -100,13 +94,9 @@ def _scoped_users(session: Session, principal: auth.Principal) -> list[UserORM]:
         if not visible:
             return []
         stmt = stmt.where(UserORM.id.in_(visible))
-    rows = [
-        row for row in session.scalars(stmt).all() if not user_tree.is_system_user(row)
-    ]
+    rows = [row for row in session.scalars(stmt).all() if not user_tree.is_system_user(row)]
     tree = user_tree.snapshot(session)
-    return sorted(
-        rows, key=lambda row: (tree["nodes"][row.id]["depth"], row.created_at_ms, row.id)
-    )
+    return sorted(rows, key=lambda row: (tree["nodes"][row.id]["depth"], row.created_at_ms, row.id))
 
 
 def _key_body(row: ApiKeyORM) -> dict:
@@ -173,9 +163,7 @@ def create_user(
     role_key = roles.require_role(session, payload.role or rbac.BUILTIN_ROLE_CUSTOMER)
     role_key = user_tree.assert_can_grant_role(session, principal, role_key)
     if payload.parent_user_id:
-        parent = user_tree.assert_parent_allowed(
-            session, principal, payload.parent_user_id
-        )
+        parent = user_tree.assert_parent_allowed(session, principal, payload.parent_user_id)
     elif user_tree.has_global_scope(principal):
         parent = user_tree.ensure_root_user(session)
     else:
@@ -289,9 +277,7 @@ def update_user(
             new_parent_id: str | None = None
         elif payload.parent_user_id is None:
             if not user_tree.has_global_scope(principal):
-                raise AppError(
-                    ErrorCode.FORBIDDEN, "只有管理用户可以把用户挂到根用户下"
-                )
+                raise AppError(ErrorCode.FORBIDDEN, "只有管理用户可以把用户挂到根用户下")
             new_parent_id = user_tree.ensure_root_user(session).id
         else:
             user_tree.assert_parent_allowed(session, principal, payload.parent_user_id)

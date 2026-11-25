@@ -337,9 +337,7 @@ def batch_delete_keys(
     return {"items": items, "deleted": len(deleted)}
 
 
-def _test_targets(
-    rows: list[UpstreamKeyORM], key_ids: list[str] | None
-) -> list[UpstreamKeyORM]:
+def _test_targets(rows: list[UpstreamKeyORM], key_ids: list[str] | None) -> list[UpstreamKeyORM]:
     """Rows one key test should probe (W8 ticket 04).
 
     None = every row (the detail page's test-all button). An explicit list keeps
@@ -385,9 +383,7 @@ def test_keys(
     try:
         ApiStyle(requested)
     except ValueError:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}"
-        ) from None
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}") from None
     rows = _ensure_rows(session, upstream, secret_box)
     targets = _test_targets(rows, key_ids)
     items: list[dict[str, Any]] = []
@@ -724,9 +720,7 @@ def detect_api_style(
     }
 
 
-def _detection_row(
-    *, upstream_id: str, kind: str, result: dict[str, Any]
-) -> UpstreamProbeORM:
+def _detection_row(*, upstream_id: str, kind: str, result: dict[str, Any]) -> UpstreamProbeORM:
     """Probe row for one detection run; steps JSON rides in message (no new column)."""
     ok_steps = [step for step in result["steps"] if step["ok"]]
     return UpstreamProbeORM(
@@ -743,9 +737,7 @@ def _detection_row(
     )
 
 
-def resolve_auto_style(
-    session: Session, *, upstream_id: str, base_url: str, api_key: str
-) -> str:
+def resolve_auto_style(session: Session, *, upstream_id: str, base_url: str, api_key: str) -> str:
     """Resolve api_style="auto" to a concrete style before anything is stored.
 
     Runs the detection sequence, records it as a probe row (kind="detect") and
@@ -849,9 +841,7 @@ def probe(
     try:
         ApiStyle(requested)
     except ValueError:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}"
-        ) from None
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}") from None
     if requested == ApiStyle.AUTO:
         result = detect_api_style(base_url=upstream.base_url, api_key=api_key)
         record = _detection_row(upstream_id=upstream.id, kind=kind, result=result)
@@ -925,8 +915,6 @@ def probe(
     return view
 
 
-
-
 def import_models(
     session: Session,
     upstream: UpstreamORM,
@@ -938,9 +926,7 @@ def import_models(
     try:
         ModelType(model_type)
     except ValueError:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}"
-        ) from None
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}") from None
     existing = {
         row.name
         for row in session.scalars(
@@ -1048,9 +1034,7 @@ def batch_upstreams(
             try:
                 delete_upstream(session, upstream_id, actor=actor)
             except AppError as exc:
-                failed.append(
-                    {"id": upstream_id, "code": exc.code.value, "message": exc.message}
-                )
+                failed.append({"id": upstream_id, "code": exc.code.value, "message": exc.message})
                 continue
         else:
             upstream.enabled = action == "enable"

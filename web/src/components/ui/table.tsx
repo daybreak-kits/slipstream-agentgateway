@@ -9,7 +9,9 @@ import {
 import { cn } from "@/lib/utils";
 
 export function TableWrap({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div data-slot="table-wrap" className={cn("w-full overflow-x-auto", className)} {...rest} />;
+  return (
+    <div data-slot="table-wrap" className={cn("w-full overflow-x-auto", className)} {...rest} />
+  );
 }
 
 export interface TableProps extends HTMLAttributes<HTMLTableElement> {
@@ -20,11 +22,7 @@ export interface TableProps extends HTMLAttributes<HTMLTableElement> {
 export function Table({ className, fixed = false, ...rest }: TableProps) {
   return (
     <table
-      className={cn(
-        "w-full caption-bottom text-2sm",
-        fixed && TABLE_FIXED_LAYOUT_CLASS,
-        className,
-      )}
+      className={cn("w-full caption-bottom text-2sm", fixed && TABLE_FIXED_LAYOUT_CLASS, className)}
       {...rest}
     />
   );
@@ -100,7 +98,11 @@ export function ResultCell({
   const hasSecondary = secondary !== undefined && secondary !== null && secondary !== "";
   return (
     <span data-slot="result-cell" className={cn(RESULT_CELL_SLOT_CLASS, className)} {...rest}>
-      <span className={cn(RESULT_CELL_PRIMARY_CLASS, !hasSecondary && "row-span-2", primaryClassName)}>{primary}</span>
+      <span
+        className={cn(RESULT_CELL_PRIMARY_CLASS, !hasSecondary && "row-span-2", primaryClassName)}
+      >
+        {primary}
+      </span>
       <span className={cn(RESULT_CELL_SECONDARY_CLASS, secondaryClassName)}>{secondary}</span>
     </span>
   );

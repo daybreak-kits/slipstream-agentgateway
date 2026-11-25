@@ -196,9 +196,7 @@ def test_log_list_carries_merged_columns(client, engine_and_sessionmaker):
     assert err["margin_micro"] is None
 
 
-def test_log_detail_matches_list_row_and_serves_neutral_facts(
-    client, engine_and_sessionmaker
-):
+def test_log_detail_matches_list_row_and_serves_neutral_facts(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
     row = _by_id(client.get("/admin/logs").json())["evt_stream"]
@@ -273,9 +271,7 @@ def test_log_detail_never_leaks_cost_without_billing_cost(client, engine_and_ses
     for key in ("cost_micro", "margin_micro", "charge_micro"):
         assert key not in row, key
 
-    spend_only = _custom_role_browser(
-        client, factory, ["logs:read", "billing:spend"], "日志加花费"
-    )
+    spend_only = _custom_role_browser(client, factory, ["logs:read", "billing:spend"], "日志加花费")
     spend_row = _by_id(spend_only.get("/admin/logs").json())["evt_stream"]
     assert spend_row["charge_micro"] == 1000
     assert "cost_micro" not in spend_row
@@ -293,18 +289,19 @@ def test_log_paging_sorting_and_error_filter(client, engine_and_sessionmaker):
     errored = client.get("/admin/logs", params={"has_error": "true"}).json()
     assert [item["event_id"] for item in errored["items"]] == ["evt_error"]
 
-    cheapest = client.get(
-        "/admin/logs", params={"sort": "charge_micro", "order": "asc"}
-    ).json()
+    cheapest = client.get("/admin/logs", params={"sort": "charge_micro", "order": "asc"}).json()
     assert cheapest["items"][0]["event_id"] == "evt_embed"  # no charge sorts lowest
 
     # total_tokens sort: the streamed success carries the most tokens.
     fattest = client.get("/admin/logs", params={"sort": "total_tokens", "order": "desc"}).json()
     assert fattest["items"][0]["event_id"] == "evt_stream"
     assert fattest["items"][-1]["event_id"] == "evt_error"
-    assert client.get("/admin/logs", params={"sort": "total_tokens", "order": "asc"}).json()[
-        "items"
-    ][0]["event_id"] == "evt_error"
+    assert (
+        client.get("/admin/logs", params={"sort": "total_tokens", "order": "asc"}).json()["items"][
+            0
+        ]["event_id"]
+        == "evt_error"
+    )
 
     assert client.get("/admin/logs", params={"sort": "bogus"}).status_code == 422
     detail = client.get("/admin/logs/evt_stream").json()
@@ -319,8 +316,6 @@ def test_log_sorting_by_money_needs_the_matching_permission(client, engine_and_s
     assert plain.get("/admin/logs", params={"sort": "cost_micro"}).status_code == 403
     assert plain.get("/admin/logs", params={"sort": "charge_micro"}).status_code == 403
 
-    spend_only = _custom_role_browser(
-        client, factory, ["logs:read", "billing:spend"], "花费排序"
-    )
+    spend_only = _custom_role_browser(client, factory, ["logs:read", "billing:spend"], "花费排序")
     assert spend_only.get("/admin/logs", params={"sort": "charge_micro"}).status_code == 200
     assert spend_only.get("/admin/logs", params={"sort": "cost_micro"}).status_code == 403

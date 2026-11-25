@@ -5,9 +5,21 @@ import { toast } from "@/lib/notify";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ResultCell } from "@/components/ui/table";
 import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT, priceMicro } from "@/components/pricing/money";
@@ -84,10 +96,17 @@ export function CachePricesSection() {
   const pairs = useMemo<CachePair[]>(() => {
     const rows = [...(pricesQuery.data ?? [])];
     // 每个范围（模型行, item）版本号最大者为现行价：先按版本倒序，折叠时首见即最新
-    rows.sort(
-      (a, b) => b.version - a.version || (effectiveMs(b) ?? 0) - (effectiveMs(a) ?? 0),
-    );
-    const map = new Map<string, { modelId: string; modelName: string; upstreamName: string; read: UpstreamPriceRow | null; write: UpstreamPriceRow | null }>();
+    rows.sort((a, b) => b.version - a.version || (effectiveMs(b) ?? 0) - (effectiveMs(a) ?? 0));
+    const map = new Map<
+      string,
+      {
+        modelId: string;
+        modelName: string;
+        upstreamName: string;
+        read: UpstreamPriceRow | null;
+        write: UpstreamPriceRow | null;
+      }
+    >();
     for (const row of rows) {
       if (row.item !== "cache_read" && row.item !== "cache_write") continue;
       const modelId = row.upstream_model_id;
@@ -106,13 +125,16 @@ export function CachePricesSection() {
       if (row.item === "cache_read" && !entry.read) entry.read = row;
       if (row.item === "cache_write" && !entry.write) entry.write = row;
     }
-    return [...map.values()].map((entry) => ({
-      ...entry,
-      effectiveMs: Math.max(effectiveMs(entry.read) ?? 0, effectiveMs(entry.write) ?? 0) || null,
-    })).sort(
-      (a, b) =>
-        a.modelName.localeCompare(b.modelName, "zh") || a.upstreamName.localeCompare(b.upstreamName, "zh"),
-    );
+    return [...map.values()]
+      .map((entry) => ({
+        ...entry,
+        effectiveMs: Math.max(effectiveMs(entry.read) ?? 0, effectiveMs(entry.write) ?? 0) || null,
+      }))
+      .sort(
+        (a, b) =>
+          a.modelName.localeCompare(b.modelName, "zh") ||
+          a.upstreamName.localeCompare(b.upstreamName, "zh"),
+      );
   }, [pricesQuery.data, modelLabels]);
 
   const filtered = useMemo(() => {
@@ -123,11 +145,12 @@ export function CachePricesSection() {
     );
   }, [pairs, searchText]);
 
-  const cacheError = pricesQuery.error instanceof Error
-    ? pricesQuery.error.message
-    : pricesQuery.error
-      ? "缓存价加载失败"
-      : null;
+  const cacheError =
+    pricesQuery.error instanceof Error
+      ? pricesQuery.error.message
+      : pricesQuery.error
+        ? "缓存价加载失败"
+        : null;
 
   const columns: PriceColumn<CachePair>[] = [
     {
@@ -188,7 +211,9 @@ export function CachePricesSection() {
       width: "10rem",
       sortable: true,
       sortValue: (pair) => pair.effectiveMs,
-      cell: (pair) => <span className="tnum text-body">{formatDateTime(pair.effectiveMs, mode)}</span>,
+      cell: (pair) => (
+        <span className="tnum text-body">{formatDateTime(pair.effectiveMs, mode)}</span>
+      ),
     },
     {
       key: "actions",
@@ -214,7 +239,8 @@ export function CachePricesSection() {
         <div>
           <h2 className="text-sm font-semibold text-title">缓存价</h2>
           <p className="mt-1 text-2xs text-faint">
-            上游渠道的缓存读 / 写单价按版本管理（upstream_prices）：编辑即追加新版本，历史保留；JSON 导入导出（v1）不含缓存价。
+            上游渠道的缓存读 / 写单价按版本管理（upstream_prices）：编辑即追加新版本，历史保留；JSON
+            导入导出（v1）不含缓存价。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -303,11 +329,9 @@ function CachePriceDialog({
   const readMicro = priceMicro(read);
   const writeMicro = priceMicro(write);
   const invalid =
-    (read.trim() !== "" && readMicro === null) ||
-    (write.trim() !== "" && writeMicro === null);
+    (read.trim() !== "" && readMicro === null) || (write.trim() !== "" && writeMicro === null);
   const nothingFilled = read.trim() === "" && write.trim() === "";
-  const canSubmit =
-    !invalid && !nothingFilled && (mode === "edit" || selectedModel);
+  const canSubmit = !invalid && !nothingFilled && (mode === "edit" || selectedModel);
 
   // W4-G 弹窗草稿守卫（D11 统一实现）：有改动时 Esc/遮罩/取消先确认「放弃修改？」。
   const guard = useDialogDraftGuard({
@@ -325,7 +349,10 @@ function CachePriceDialog({
       ];
       const results = await Promise.allSettled(
         items
-          .filter((entry): entry is { item: "cache_read" | "cache_write"; micro: number } => entry.micro !== null)
+          .filter(
+            (entry): entry is { item: "cache_read" | "cache_write"; micro: number } =>
+              entry.micro !== null,
+          )
           .map((entry) =>
             controlPlane.prices.addUpstreamPrice({
               upstream_model_id: targetModelId,
@@ -343,11 +370,17 @@ function CachePriceDialog({
     },
     onSuccess: async ({ total, failed, firstError }) => {
       if (failed === 0) {
-        toast.success("缓存价已保存", { description: "追加 " + total + " 个新版本，从当前时间生效" });
+        toast.success("缓存价已保存", {
+          description: "追加 " + total + " 个新版本，从当前时间生效",
+        });
       } else {
         toast.warning("缓存价部分保存", {
           description:
-            "成功 " + (total - failed) + " 个；失败 " + failed + " 个" +
+            "成功 " +
+            (total - failed) +
+            " 个；失败 " +
+            failed +
+            " 个" +
             (firstError ? "：" + firstError.message : ""),
         });
       }
@@ -358,74 +391,83 @@ function CachePriceDialog({
 
   return (
     <>
-    <Dialog open onOpenChange={(open) => { if (!open) guard.requestClose(); }}>
-      <DialogContent className="max-w-md" onSubmit={() => save.mutate()} submitDisabled={!canSubmit || save.isPending}>
-
-        <DialogHeader>
-          <DialogTitle>
-            {mode === "edit" ? "编辑缓存价 · " + modelName : "新建缓存价"}
-          </DialogTitle>
-        </DialogHeader>
-        {mode === "create" ? (
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">上游模型</span>
-            <Select value={selectedModelId} onValueChange={setSelectedModelId}>
-              <SelectTrigger aria-label="选择上游模型" className="w-full">
-                <SelectValue placeholder="选择上游模型" />
-              </SelectTrigger>
-              <SelectContent>
-                {(models ?? []).map((model) => (
-                  <SelectItem key={model.id} value={model.id}>
-                    {model.name + (model.upstream_name ? " · " + model.upstream_name : "")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-        ) : (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => save.mutate()}
+          submitDisabled={!canSubmit || save.isPending}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {mode === "edit" ? "编辑缓存价 · " + modelName : "新建缓存价"}
+            </DialogTitle>
+          </DialogHeader>
+          {mode === "create" ? (
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">上游模型</span>
+              <Select value={selectedModelId} onValueChange={setSelectedModelId}>
+                <SelectTrigger aria-label="选择上游模型" className="w-full">
+                  <SelectValue placeholder="选择上游模型" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(models ?? []).map((model) => (
+                    <SelectItem key={model.id} value={model.id}>
+                      {model.name + (model.upstream_name ? " · " + model.upstream_name : "")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          ) : (
+            <p className="text-2xs text-faint">
+              现价：读 {fmtUnitPriceMicro(currentRead, currency)} · 写{" "}
+              {fmtUnitPriceMicro(currentWrite, currency)}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>
+              <Input
+                value={read}
+                onChange={(event) => setRead(event.target.value)}
+                placeholder={mode === "edit" ? "留空不动" : "留空不创建"}
+                inputMode="decimal"
+                aria-label="缓存读价"
+                className="tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">缓存写价 {UNIT_HINT}</span>
+              <Input
+                value={write}
+                onChange={(event) => setWrite(event.target.value)}
+                placeholder={mode === "edit" ? "留空不动" : "留空不创建"}
+                inputMode="decimal"
+                aria-label="缓存写价"
+                className="tabular-nums"
+              />
+            </label>
+          </div>
           <p className="text-2xs text-faint">
-            现价：读 {fmtUnitPriceMicro(currentRead, currency)} · 写 {fmtUnitPriceMicro(currentWrite, currency)}
+            缓存价按版本追加：保存生成新版本并从当前时间生效，历史版本保留，不计入 JSON
+            导入导出（v1）。
           </p>
-        )}
-        <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>
-            <Input
-              value={read}
-              onChange={(event) => setRead(event.target.value)}
-              placeholder={mode === "edit" ? "留空不动" : "留空不创建"}
-              inputMode="decimal"
-              aria-label="缓存读价"
-              className="tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">缓存写价 {UNIT_HINT}</span>
-            <Input
-              value={write}
-              onChange={(event) => setWrite(event.target.value)}
-              placeholder={mode === "edit" ? "留空不动" : "留空不创建"}
-              inputMode="decimal"
-              aria-label="缓存写价"
-              className="tabular-nums"
-            />
-          </label>
-        </div>
-        <p className="text-2xs text-faint">
-          缓存价按版本追加：保存生成新版本并从当前时间生效，历史版本保留，不计入 JSON 导入导出（v1）。
-        </p>
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose}>取消</Button>
-          <Button
-            onClick={() => save.mutate()}
-            disabled={!canSubmit || save.isPending}
-          >
-            {save.isPending ? "保存中…" : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button onClick={() => save.mutate()} disabled={!canSubmit || save.isPending}>
+              {save.isPending ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }

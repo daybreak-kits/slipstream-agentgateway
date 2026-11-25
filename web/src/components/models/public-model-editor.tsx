@@ -140,7 +140,10 @@ export function PublicModelEditor({ id }: { id: string }) {
   if (q.isError) {
     return (
       <div className="space-y-3">
-        <PageHeader title="编辑公开模型" description="公开模型列表加载失败；已保存的数据不受影响。" />
+        <PageHeader
+          title="编辑公开模型"
+          description="公开模型列表加载失败；已保存的数据不受影响。"
+        />
         <ErrorState
           description={q.error.message}
           onRetry={() => void q.refetch()}
@@ -159,7 +162,10 @@ export function PublicModelEditor({ id }: { id: string }) {
   if (model === null) {
     return (
       <div className="space-y-3">
-        <PageHeader title="公开模型不存在" description="该公开模型可能已被删除；从模型管理重新选择。" />
+        <PageHeader
+          title="公开模型不存在"
+          description="该公开模型可能已被删除；从模型管理重新选择。"
+        />
         <EmptyState
           title="未找到该公开模型"
           description="它可能已被删除，或链接里的编号无效。"

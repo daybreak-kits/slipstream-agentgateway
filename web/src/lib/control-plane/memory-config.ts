@@ -35,7 +35,8 @@ export function createMemoryConfig(): ConfigOperations {
     },
     rollback: async (id) => {
       const target = configRevisions.find((row) => row.id === id);
-      if (!target) throw Object.assign(new Error("配置版本不存在：" + id), { status: 404, code: "not_found" });
+      if (!target)
+        throw Object.assign(new Error("配置版本不存在：" + id), { status: 404, code: "not_found" });
       return newRevision("回滚到 " + id);
     },
     apply: async (reason): Promise<ApplyRevision> => {

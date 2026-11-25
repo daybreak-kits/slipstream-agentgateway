@@ -7,8 +7,12 @@ from tests.conftest import seed_channel
 TRANSFORMS = {
     "request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}],
     "request_body": [
-        {"op": "update", "path": "temperature", "value": "0.2",
-         "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}]}
+        {
+            "op": "update",
+            "path": "temperature",
+            "value": "0.2",
+            "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}],
+        }
     ],
 }
 
@@ -126,9 +130,7 @@ def test_balance_topup_books_ledger_and_user(client, engine_and_sessionmaker):
     )
     assert top.status_code == 200
     assert top.json()["balance_after_micro"] == 50_000_500
-    ledger = client.get(
-        f"/admin/users/{ids['user_id']}/ledger"
-    )
+    ledger = client.get(f"/admin/users/{ids['user_id']}/ledger")
     assert ledger.status_code == 200
     assert "topup" in {row["kind"] for row in ledger.json()}
     user = client.get(f"/admin/users/{ids['user_id']}")

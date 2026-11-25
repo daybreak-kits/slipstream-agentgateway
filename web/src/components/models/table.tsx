@@ -2,13 +2,24 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { PAGE_SIZE_OPTIONS, Pagination } from "@/components/ui/pagination";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import {
@@ -109,10 +120,26 @@ function writeHiddenCols(storageKey: string, tabKey: string, hidden: string[]): 
 /** 模型管理页专用表格（DESIGN-AUDIT §2）：筛选行 + 行尾批量区、列显隐、sticky 表头、
  * 紧凑行高、无数据/无匹配双空态 + 清除筛选 CTA、分页。 */
 export function ModelsTable<T>({
-  columns, rows, totalCount, loading = false, error, onRetry,
-  storageKey, tabKey, searchText, onSearchChange, searchPlaceholder,
-  typeFilter, toolbarEnd, emptyText, emptyAction, onClearFilters, onRowClick,
-  closedLast, rowTone, layout = "auto",
+  columns,
+  rows,
+  totalCount,
+  loading = false,
+  error,
+  onRetry,
+  storageKey,
+  tabKey,
+  searchText,
+  onSearchChange,
+  searchPlaceholder,
+  typeFilter,
+  toolbarEnd,
+  emptyText,
+  emptyAction,
+  onClearFilters,
+  onRowClick,
+  closedLast,
+  rowTone,
+  layout = "auto",
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey, tabKey));
@@ -169,7 +196,9 @@ export function ModelsTable<T>({
             <SelectContent>
               <SelectItem value={SELECT_ALL_VALUE}>全部类型</SelectItem>
               {typeFilter.options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -184,16 +213,18 @@ export function ModelsTable<T>({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuLabel>显示列</DropdownMenuLabel>
-              {columns.filter((col) => col.hideable !== false).map((col) => (
-                <DropdownMenuCheckboxItem
-                  key={col.key}
-                  checked={!hiddenCols.includes(col.key)}
-                  onCheckedChange={() => toggleCol(col.key)}
-                  onSelect={(event) => event.preventDefault()}
-                >
-                  {col.label}
-                </DropdownMenuCheckboxItem>
-              ))}
+              {columns
+                .filter((col) => col.hideable !== false)
+                .map((col) => (
+                  <DropdownMenuCheckboxItem
+                    key={col.key}
+                    checked={!hiddenCols.includes(col.key)}
+                    onCheckedChange={() => toggleCol(col.key)}
+                    onSelect={(event) => event.preventDefault()}
+                  >
+                    {col.label}
+                  </DropdownMenuCheckboxItem>
+                ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={resetCols}>恢复默认</DropdownMenuItem>
             </DropdownMenuContent>
@@ -235,7 +266,11 @@ export function ModelsTable<T>({
                 <td colSpan={colCount}>
                   <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                     <p className="text-sm text-danger-text">加载失败：{error}</p>
-                    {onRetry && <Button variant="outline" size="sm" onClick={onRetry}>重试</Button>}
+                    {onRetry && (
+                      <Button variant="outline" size="sm" onClick={onRetry}>
+                        重试
+                      </Button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -247,7 +282,9 @@ export function ModelsTable<T>({
                     title="没有匹配的模型"
                     description="换个关键词，或清除筛选查看全部。"
                     action={
-                      <Button variant="outline" size="sm" onClick={onClearFilters}>清除筛选</Button>
+                      <Button variant="outline" size="sm" onClick={onClearFilters}>
+                        清除筛选
+                      </Button>
                     }
                   />
                 </td>
@@ -262,32 +299,45 @@ export function ModelsTable<T>({
               pageRows.map((row, index) => {
                 const tone = rowTone?.(row);
                 return (
-                <TR
-                  key={(row as { id?: string }).id ?? index}
-                  className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
-                  style={rowToneTrStyle(tone)}
-                  onClick={onRowClick
-                    ? (event) => {
-                        // 行内按钮/复选框/链接有自己的动作，不再触发行点击
-                        const target = event.target as HTMLElement;
-                        if (target.closest("button, a, input, label, [role='checkbox'], [role='menuitem']")) return;
-                        onRowClick(row);
-                      }
-                    : undefined}
-                >
-                  {visibleColumns.map((col) => (
-                    <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
-                      {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。 */}
-                      {col.sticky === "right" ? (
-                        <div className={fixedLayout ? STABLE_ACTION_CELL_WRAPPER_CLASS : ACTION_CELL_WRAPPER_CLASS}>
-                          {col.cell(row)}
-                        </div>
-                      ) : (
-                        col.cell(row)
-                      )}
-                    </TD>
-                  ))}
-                </TR>
+                  <TR
+                    key={(row as { id?: string }).id ?? index}
+                    className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
+                    style={rowToneTrStyle(tone)}
+                    onClick={
+                      onRowClick
+                        ? (event) => {
+                            // 行内按钮/复选框/链接有自己的动作，不再触发行点击
+                            const target = event.target as HTMLElement;
+                            if (
+                              target.closest(
+                                "button, a, input, label, [role='checkbox'], [role='menuitem']",
+                              )
+                            )
+                              return;
+                            onRowClick(row);
+                          }
+                        : undefined
+                    }
+                  >
+                    {visibleColumns.map((col) => (
+                      <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                        {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。 */}
+                        {col.sticky === "right" ? (
+                          <div
+                            className={
+                              fixedLayout
+                                ? STABLE_ACTION_CELL_WRAPPER_CLASS
+                                : ACTION_CELL_WRAPPER_CLASS
+                            }
+                          >
+                            {col.cell(row)}
+                          </div>
+                        ) : (
+                          col.cell(row)
+                        )}
+                      </TD>
+                    ))}
+                  </TR>
                 );
               })
             )}

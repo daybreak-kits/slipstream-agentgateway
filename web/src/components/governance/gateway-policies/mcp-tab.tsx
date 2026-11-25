@@ -11,7 +11,13 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { FROZEN_COLUMN_CELL_CLASS, FROZEN_COLUMN_HEADER_CLASS } from "@/lib/table-columns";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -65,7 +71,13 @@ function ServerSummary({ server }: { server: McpServerConfig }) {
  * 校验与保存统一走页级动作条（PUT /admin/mcp-servers 整份文档 + apply）。
  * http 传输被 pinned AG 1.7 拒收：下拉里禁用并注明。
  */
-export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
+export function McpTab({
+  data,
+  draft,
+  onDraftChange,
+  canWrite,
+  dirtyCount,
+}: {
   data: McpServersResponse;
   draft: McpDraftDocument | null;
   onDraftChange: (draft: McpDraftDocument | null) => void;
@@ -200,15 +212,19 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
   const transportBadge = (transport: McpServerConfig["transport"]) => {
     const cap = data.transports[transport];
     if (!cap.supported) return <Badge tone="neutral">数据面拒收</Badge>;
-    return cap.verified ? <Badge tone="success">已验证</Badge> : <Badge tone="warning">未实测</Badge>;
+    return cap.verified ? (
+      <Badge tone="success">已验证</Badge>
+    ) : (
+      <Badge tone="warning">未实测</Badge>
+    );
   };
 
   return (
     <div className="space-y-3">
       <PageToolbar>
         <span className="text-2sm text-faint">
-          MCP 服务器落库为顶层 mcp.targets；页级「保存并下发」整份提交并自动 apply。
-          sse/stdio 已通过下发前校验，http 与 url 字段会被后端显式拒绝。
+          MCP 服务器落库为顶层 mcp.targets；页级「保存并下发」整份提交并自动 apply。 sse/stdio
+          已通过下发前校验，http 与 url 字段会被后端显式拒绝。
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
@@ -221,7 +237,9 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
               </Button>
             </>
           ) : editing ? (
-            <Button variant="ghost" size="sm" onClick={cancel}>取消</Button>
+            <Button variant="ghost" size="sm" onClick={cancel}>
+              取消
+            </Button>
           ) : null}
         </div>
       </PageToolbar>
@@ -233,7 +251,12 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
           title="原始 JSON 高级编辑"
           description="整份 MCP 文档 {servers, port}；「应用 JSON 更改」先写回草稿，再由页级动作条校验与保存。port 是 mcp.port。"
           actions={
-            <Button variant="primary" size="sm" onClick={applyRaw} disabled={rawError !== undefined}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={applyRaw}
+              disabled={rawError !== undefined}
+            >
               应用 JSON 更改
             </Button>
           }
@@ -247,7 +270,9 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
             description={data.note}
             actions={
               editing ? (
-                <Button variant="outline" size="sm" onClick={openNewForm}>新增服务器</Button>
+                <Button variant="outline" size="sm" onClick={openNewForm}>
+                  新增服务器
+                </Button>
               ) : (
                 <TransportBadgeNote supported={data.supported} />
               )
@@ -267,7 +292,9 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                       <TH>目标</TH>
                       <TH>参数 / 环境变量</TH>
                       {/* 操作列 = 最后一列 + 尾部冻结（W5 D1）：裸表复用共享冻结列类。 */}
-                      {editing && <TH className={FROZEN_COLUMN_HEADER_CLASS + " text-right"}>操作</TH>}
+                      {editing && (
+                        <TH className={FROZEN_COLUMN_HEADER_CLASS + " text-right"}>操作</TH>
+                      )}
                     </tr>
                   </THead>
                   <tbody>
@@ -276,7 +303,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                         <TD className="font-mono text-2xs text-title">{server.name}</TD>
                         <TD>
                           <div className="flex items-center gap-1.5">
-                            <Badge tone={data.transports[server.transport]?.supported ? "success" : "neutral"}>
+                            <Badge
+                              tone={
+                                data.transports[server.transport]?.supported ? "success" : "neutral"
+                              }
+                            >
                               {server.transport}
                             </Badge>
                             {!data.transports[server.transport]?.supported && (
@@ -284,22 +315,36 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                             )}
                           </div>
                         </TD>
-                        <TD><ServerSummary server={server} /></TD>
+                        <TD>
+                          <ServerSummary server={server} />
+                        </TD>
                         <TD className="text-2xs text-faint">
                           {server.transport === "stdio"
                             ? [
                                 (server.args ?? []).length > 0 ? (server.args ?? []).join(" ") : "",
-                                Object.keys(server.env ?? {}).length > 0 ? Object.keys(server.env ?? {}).join(", ") : "",
-                              ].filter((item) => item.length > 0).join(" · ") || "-"
+                                Object.keys(server.env ?? {}).length > 0
+                                  ? Object.keys(server.env ?? {}).join(", ")
+                                  : "",
+                              ]
+                                .filter((item) => item.length > 0)
+                                .join(" · ") || "-"
                             : "-"}
                         </TD>
                         {editing && (
                           <TD className={FROZEN_COLUMN_CELL_CLASS + " text-right"}>
                             <div className="flex justify-end gap-1.5">
-                              <Button variant="outline" size="dense" onClick={() => openEditForm(index)}>
+                              <Button
+                                variant="outline"
+                                size="dense"
+                                onClick={() => openEditForm(index)}
+                              >
                                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑
                               </Button>
-                              <Button variant="ghost" size="dense" onClick={() => removeServer(index)}>
+                              <Button
+                                variant="ghost"
+                                size="dense"
+                                onClick={() => removeServer(index)}
+                              >
                                 移除
                               </Button>
                             </div>
@@ -320,7 +365,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
 
           {form !== null && (
             <SectionCard
-              title={formIndex === null ? "新增 MCP 服务器" : "编辑 MCP 服务器 · " + servers[formIndex]?.name}
+              title={
+                formIndex === null
+                  ? "新增 MCP 服务器"
+                  : "编辑 MCP 服务器 · " + servers[formIndex]?.name
+              }
               description="sse 使用 host（没有 url 字段）；stdio 使用 cmd/args/env。"
               actions={transportBadge(form.transport)}
             >
@@ -330,7 +379,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                     <Label className="text-2xs text-body">名称</Label>
                     <Input
                       value={form.name}
-                      onChange={(event) => updateForm((next) => { next.name = event.target.value; })}
+                      onChange={(event) =>
+                        updateForm((next) => {
+                          next.name = event.target.value;
+                        })
+                      }
                       className="font-mono"
                     />
                   </div>
@@ -359,8 +412,8 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                   <div className="space-y-1">
                     <Label className="text-2xs text-body">能力</Label>
                     <p className="text-2xs text-faint">
-                      supported={String(data.transports[form.transport].supported)} ·
-                      verified={String(data.transports[form.transport].verified)}
+                      supported={String(data.transports[form.transport].supported)} · verified=
+                      {String(data.transports[form.transport].verified)}
                     </p>
                   </div>
                 </div>
@@ -372,7 +425,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                       <Input
                         value={form.cmd}
                         placeholder="npx"
-                        onChange={(event) => updateForm((next) => { next.cmd = event.target.value; })}
+                        onChange={(event) =>
+                          updateForm((next) => {
+                            next.cmd = event.target.value;
+                          })
+                        }
                         className="font-mono"
                       />
                     </div>
@@ -402,7 +459,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                       <Input
                         value={form.host}
                         placeholder="https://mcp.example"
-                        onChange={(event) => updateForm((next) => { next.host = event.target.value; })}
+                        onChange={(event) =>
+                          updateForm((next) => {
+                            next.host = event.target.value;
+                          })
+                        }
                         className="font-mono"
                       />
                     </div>
@@ -417,7 +478,8 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                           const parsed = Number(raw);
                           updateForm((next) => {
                             // 非数字输入不落库：避免 NaN 进入受控 value（React 会告警且输入框显示 NaN）。
-                            next.port = raw === "" ? null : Number.isFinite(parsed) ? parsed : next.port;
+                            next.port =
+                              raw === "" ? null : Number.isFinite(parsed) ? parsed : next.port;
                           });
                         }}
                       />
@@ -427,7 +489,11 @@ export function McpTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
                       <Input
                         value={form.path}
                         placeholder="/sse"
-                        onChange={(event) => updateForm((next) => { next.path = event.target.value; })}
+                        onChange={(event) =>
+                          updateForm((next) => {
+                            next.path = event.target.value;
+                          })
+                        }
                         className="font-mono"
                       />
                     </div>

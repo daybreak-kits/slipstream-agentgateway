@@ -383,9 +383,7 @@ def login_cookies(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
 
     def _login(role: str = "admin") -> dict[str, str]:
-        admin_id = make_admin(
-            factory, username="test-" + role + "-" + uuid4().hex[:6], role=role
-        )
+        admin_id = make_admin(factory, username="test-" + role + "-" + uuid4().hex[:6], role=role)
         return {SESSION_COOKIE: new_session_token(factory, admin_id)}
 
     return _login

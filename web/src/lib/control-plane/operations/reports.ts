@@ -17,8 +17,7 @@ import type { OperationOptions } from "../types";
 
 /** 报表时间窗（与 UI 的 TimeWindow 同形，但不依赖组件层类型）。 */
 export type ReportWindow =
-  | { kind: "range"; value: string }
-  | { kind: "custom"; fromMs: number; toMs: number };
+  { kind: "range"; value: string } | { kind: "custom"; fromMs: number; toMs: number };
 
 export interface TimeseriesQuery {
   window: ReportWindow;

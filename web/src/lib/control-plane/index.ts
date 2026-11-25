@@ -17,7 +17,9 @@ import type { ControlPlane } from "./operations";
 const mockFlag: string | undefined = import.meta.env.VITE_MOCK;
 export const isMockMode: boolean = mockFlag === "1" || mockFlag === "true";
 
-export const controlPlane: ControlPlane = isMockMode ? createMemoryControlPlane() : createHttpControlPlane();
+export const controlPlane: ControlPlane = isMockMode
+  ? createMemoryControlPlane()
+  : createHttpControlPlane();
 
 export { API_BASE, API_BASE_LABEL } from "./http-adapter";
 export { ApiError } from "./errors";

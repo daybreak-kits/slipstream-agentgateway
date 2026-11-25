@@ -124,8 +124,7 @@ function turnUsage(args: {
       totalTokens: usage.total_tokens ?? 0,
       ttftMs,
       elapsedMs,
-      throughput:
-        elapsedMs > 0 ? (usage.completion_tokens ?? 0) / (elapsedMs / 1000) : null,
+      throughput: elapsedMs > 0 ? (usage.completion_tokens ?? 0) / (elapsedMs / 1000) : null,
       estimated: false,
     });
   }
@@ -156,10 +155,7 @@ export async function sendTurn(
   const params = toRequestParams(request.params, {
     maxOutputTokens: request.maxOutputTokens,
   });
-  const messages = chatMessages.toRequestMessages(
-    request.messages,
-    request.systemPrompt ?? "",
-  );
+  const messages = chatMessages.toRequestMessages(request.messages, request.systemPrompt ?? "");
   const body: PlaygroundChatRequest = {
     model,
     messages,

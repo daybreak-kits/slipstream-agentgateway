@@ -9,7 +9,15 @@ import { Label } from "@/components/ui/label";
  * 表单 label 与控件因此有可访问性关联（读屏与 Playwright getByLabel 都能定位）。
  * 多子元素、Fragment 或已有 id 的控件保持原样，不改变现有结构。
  */
-export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   // useId 产物含框架特殊字符（如 :r0:），转成可安全放进 id/htmlFor 的片段。
   const autoId = "field-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const child =
@@ -19,7 +27,9 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   const childId = child ? child.props.id : undefined;
   const canInject = Boolean(child) && childId === undefined && typeof child?.type !== "symbol";
   const id = childId ?? (canInject ? autoId : undefined);
-  const control = canInject ? cloneElement(child as ReactElement<{ id?: string }>, { id: autoId }) : children;
+  const control = canInject
+    ? cloneElement(child as ReactElement<{ id?: string }>, { id: autoId })
+    : children;
   return (
     <div className="space-y-1">
       <Label htmlFor={id}>{label}</Label>

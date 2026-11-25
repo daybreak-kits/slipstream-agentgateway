@@ -80,11 +80,7 @@ function isKnownField(field: string, allowed: readonly string[]): boolean {
 }
 
 /** 把 null/空白归一为空值；非字符串类型报错。 */
-function optionalText(
-  value: unknown,
-  field: string,
-  problems: string[],
-): string | null {
+function optionalText(value: unknown, field: string, problems: string[]): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string") {
     problems.push(field + " 必须是字符串或 null");
@@ -98,7 +94,8 @@ function optionalText(
 function costValue(value: unknown, field: string, problems: string[]): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string" && value.trim() === "") return null;
-  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
+  const text =
+    typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
   if (text === null || !DECIMAL_TEXT.test(text) || !Number.isFinite(Number(text))) {
     problems.push(field + " 必须是数字");
     return null;
@@ -115,7 +112,8 @@ function costValue(value: unknown, field: string, problems: string[]): string | 
 function markupValue(value: unknown, problems: string[]): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string" && value.trim() === "") return null;
-  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
+  const text =
+    typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
   if (text === null || !DECIMAL_TEXT.test(text) || !Number.isFinite(Number(text))) {
     problems.push("markup 必须是数字");
     return null;
@@ -149,18 +147,22 @@ function locateRow(
     if (matches.length > 1) {
       return {
         target: null,
-        error:
-          "模型名重名歧义: " + name + "（" + matches.length + " 条同名模型，请改用 id 定位）",
+        error: "模型名重名歧义: " + name + "（" + matches.length + " 条同名模型，请改用 id 定位）",
       };
     }
     if (matches.length === 0) return { target: null, error: "未知上游模型: " + name };
     const first = matches[0];
-    return first ? { target: first, error: null } : { target: null, error: "未知上游模型: " + name };
+    return first
+      ? { target: first, error: null }
+      : { target: null, error: "未知上游模型: " + name };
   }
   return { target: null, error: "缺少 id 或 name，无法定位上游模型" };
 }
 
-function parseDocumentBody(raw: Record<string, unknown>, models: readonly PriceModelRef[]): {
+function parseDocumentBody(
+  raw: Record<string, unknown>,
+  models: readonly PriceModelRef[],
+): {
   document: PriceDocument | null;
   issues: PriceDocumentIssue[];
 } {
@@ -176,7 +178,9 @@ function parseDocumentBody(raw: Record<string, unknown>, models: readonly PriceM
     if (typeof raw.schema_version !== "number" || !Number.isInteger(raw.schema_version)) {
       issues.push({ message: "schema_version 必须是整数" });
     } else if (raw.schema_version !== PRICE_DOCUMENT_SCHEMA_VERSION) {
-      issues.push({ message: "不支持的 schema_version，当前仅支持 " + PRICE_DOCUMENT_SCHEMA_VERSION });
+      issues.push({
+        message: "不支持的 schema_version，当前仅支持 " + PRICE_DOCUMENT_SCHEMA_VERSION,
+      });
     } else {
       schemaVersion = raw.schema_version;
     }
@@ -375,16 +379,8 @@ export function draftsFromPriceDocument(
     const existing = current[target.id];
     const model = models.find((item) => item.id === target.id);
     drafts[target.id] = {
-      input:
-        row.cost_input_per_1m ??
-        existing?.input ??
-        model?.cost_input_per_1m ??
-        "",
-      output:
-        row.cost_output_per_1m ??
-        existing?.output ??
-        model?.cost_output_per_1m ??
-        "",
+      input: row.cost_input_per_1m ?? existing?.input ?? model?.cost_input_per_1m ?? "",
+      output: row.cost_output_per_1m ?? existing?.output ?? model?.cost_output_per_1m ?? "",
       markup: row.markup ?? existing?.markup ?? model?.markup ?? "1.0000",
     };
   }
@@ -445,10 +441,16 @@ export function priceDocumentHasChanges(
     if (located.error !== null) continue;
     const model = models.find((item) => item.id === located.target.id);
     if (!model) continue;
-    if (row.cost_input_per_1m !== null && !sameNumericText(row.cost_input_per_1m, model.cost_input_per_1m)) {
+    if (
+      row.cost_input_per_1m !== null &&
+      !sameNumericText(row.cost_input_per_1m, model.cost_input_per_1m)
+    ) {
       return true;
     }
-    if (row.cost_output_per_1m !== null && !sameNumericText(row.cost_output_per_1m, model.cost_output_per_1m)) {
+    if (
+      row.cost_output_per_1m !== null &&
+      !sameNumericText(row.cost_output_per_1m, model.cost_output_per_1m)
+    ) {
       return true;
     }
     if (row.markup !== null && !sameNumericText(row.markup, model.markup ?? "1.0000")) {
@@ -473,15 +475,19 @@ export interface PriceImportConfirmRow {
 }
 
 /** 导入 / 保存 JSON 前的确认文案（W8 复审）：两个入口共用，并显示将覆盖的行数（null = 不改）。 */
-export function priceImportConfirmDescription(
-  document: { upstream_models: readonly PriceImportConfirmRow[] },
-): string {
+export function priceImportConfirmDescription(document: {
+  upstream_models: readonly PriceImportConfirmRow[];
+}): string {
   const total = document.upstream_models.length;
   const overwrite = document.upstream_models.filter(
-    (row) => row.cost_input_per_1m !== null || row.cost_output_per_1m !== null || row.markup !== null,
+    (row) =>
+      row.cost_input_per_1m !== null || row.cost_output_per_1m !== null || row.markup !== null,
   ).length;
   return (
-    "文件含 " + total + " 个上游模型条目，其中 " + overwrite +
+    "文件含 " +
+    total +
+    " 个上游模型条目，其中 " +
+    overwrite +
     " 行将覆盖对应模型的现行成本与倍率；历史账目不重算；任一行校验失败则整批不生效。"
   );
 }

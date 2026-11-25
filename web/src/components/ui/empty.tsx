@@ -23,7 +23,16 @@ export interface EmptyProps extends Omit<ComponentProps<"div">, "title"> {
   text?: string;
 }
 
-export function Empty({ icon: Icon, title, description, action, text, children, className, ...rest }: EmptyProps) {
+export function Empty({
+  icon: Icon,
+  title,
+  description,
+  action,
+  text,
+  children,
+  className,
+  ...rest
+}: EmptyProps) {
   const heading = title ?? text;
   return (
     <div
@@ -52,21 +61,56 @@ export function Empty({ icon: Icon, title, description, action, text, children, 
 }
 
 export function EmptyHeader({ className, ...rest }: ComponentProps<"div">) {
-  return <div data-slot="empty-header" className={cn("flex max-w-md flex-col items-center gap-1.5 text-center", className)} {...rest} />;
+  return (
+    <div
+      data-slot="empty-header"
+      className={cn("flex max-w-md flex-col items-center gap-1.5 text-center", className)}
+      {...rest}
+    />
+  );
 }
 
-export function EmptyMedia({ className, variant, ...rest }: ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
-  return <div data-slot="empty-icon" data-variant={variant} className={cn(emptyMediaVariants({ variant }), className)} {...rest} />;
+export function EmptyMedia({
+  className,
+  variant,
+  ...rest
+}: ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
+  return (
+    <div
+      data-slot="empty-icon"
+      data-variant={variant}
+      className={cn(emptyMediaVariants({ variant }), className)}
+      {...rest}
+    />
+  );
 }
 
 export function EmptyTitle({ className, ...rest }: ComponentProps<"h3">) {
-  return <h3 data-slot="empty-title" className={cn("text-base font-semibold tracking-tight text-title", className)} {...rest} />;
+  return (
+    <h3
+      data-slot="empty-title"
+      className={cn("text-base font-semibold tracking-tight text-title", className)}
+      {...rest}
+    />
+  );
 }
 
 export function EmptyDescription({ className, ...rest }: ComponentProps<"p">) {
-  return <p data-slot="empty-description" className={cn("max-w-md text-sm leading-relaxed text-muted-foreground", className)} {...rest} />;
+  return (
+    <p
+      data-slot="empty-description"
+      className={cn("max-w-md text-sm leading-relaxed text-muted-foreground", className)}
+      {...rest}
+    />
+  );
 }
 
 export function EmptyContent({ className, ...rest }: ComponentProps<"div">) {
-  return <div data-slot="empty-content" className={cn("flex w-full max-w-sm min-w-0 flex-col items-center gap-4 text-sm", className)} {...rest} />;
+  return (
+    <div
+      data-slot="empty-content"
+      className={cn("flex w-full max-w-sm min-w-0 flex-col items-center gap-4 text-sm", className)}
+      {...rest}
+    />
+  );
 }

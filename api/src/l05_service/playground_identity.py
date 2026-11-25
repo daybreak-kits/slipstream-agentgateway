@@ -27,9 +27,7 @@ TEST_KEY_SETTING = "model_test_key_id"
 TEST_KEY_NAME = "测试专用"
 
 
-def ensure_playground_identity(
-    session: Session, *, commit: bool = False
-) -> tuple[ApiKeyORM, bool]:
+def ensure_playground_identity(session: Session, *, commit: bool = False) -> tuple[ApiKeyORM, bool]:
     """Return the active Playground key and whether this call created it.
 
     commit=False is used by Rollout.apply: the identity joins the same

@@ -32,9 +32,7 @@ from l05_service.priority_migration import (  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url", default=None, help="defaults to SLIPSTREAM_DATABASE_URL")
-    parser.add_argument(
-        "--apply", action="store_true", help="write the changes (default: dry-run)"
-    )
+    parser.add_argument("--apply", action="store_true", help="write the changes (default: dry-run)")
     parser.add_argument(
         "--semantics",
         choices=[SEMANTICS_LEGACY, SEMANTICS_V2],

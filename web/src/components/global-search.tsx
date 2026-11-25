@@ -19,7 +19,6 @@ import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { fetchRoles } from "@/lib/roles";
 
-
 interface SearchHit {
   id: string;
   label: string;
@@ -201,7 +200,9 @@ export function GlobalSearch() {
       >
         <Search className="h-4 w-4" />
         <span className="hidden text-2sm sm:inline">搜索</span>
-        <kbd className="hidden rounded border border-border-strong bg-surface-2 px-1 text-2xs text-muted-foreground sm:inline">⌘K</kbd>
+        <kbd className="hidden rounded border border-border-strong bg-surface-2 px-1 text-2xs text-muted-foreground sm:inline">
+          ⌘K
+        </kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="overflow-hidden p-0">
@@ -216,10 +217,14 @@ export function GlobalSearch() {
               onValueChange={setQuery}
             />
             <CommandList>
-              {loading ? <div className="py-6 text-center text-2sm text-faint">正在加载…</div> : null}
+              {loading ? (
+                <div className="py-6 text-center text-2sm text-faint">正在加载…</div>
+              ) : null}
               {!loading && failed ? (
                 <div className="space-y-1 py-6 text-center text-2sm text-danger-text">
-                  <div>加载失败：{failed.error instanceof Error ? failed.error.message : "未知错误"}</div>
+                  <div>
+                    加载失败：{failed.error instanceof Error ? failed.error.message : "未知错误"}
+                  </div>
                   <Button
                     variant="link"
                     size="sm"

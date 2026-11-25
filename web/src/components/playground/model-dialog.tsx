@@ -204,8 +204,8 @@ export function ModelDialog({
           ) : null}
           <div className="flex items-center gap-2">
             <p className="min-w-0 flex-1 text-2xs leading-relaxed text-faint">
-              当前 {value || "未选择模型"} · 思考 {thinkingLabel}。
-              默认档不发送 reasoning_effort；其余档位按值转发到上游。
+              当前 {value || "未选择模型"} · 思考 {thinkingLabel}。 默认档不发送
+              reasoning_effort；其余档位按值转发到上游。
             </p>
             <Badge tone="neutral" className="tnum">
               {selected ? selected.targetCount + " 个目标" : "未选择"}

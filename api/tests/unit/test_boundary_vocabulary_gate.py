@@ -69,9 +69,9 @@ def test_comments_and_import_paths_are_not_copy(tmp_path) -> None:
     """§6.2 exception: historical notes in comments are documentation, not copy."""
     root = _make_fixture(
         tmp_path,
-        '// history: the legacy trace_id column retired in ticket 06\n'
+        "// history: the legacy trace_id column retired in ticket 06\n"
         'import { api } from "./api";\n'
-        'export const ok = true;\n',
+        "export const ok = true;\n",
     )
     result = _run_boundary("--root", str(root))
     assert result.returncode == 0, result.stdout

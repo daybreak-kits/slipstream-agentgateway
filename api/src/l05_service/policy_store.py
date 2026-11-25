@@ -65,9 +65,7 @@ DEFAULT_POLICY_CONFIG: dict = {
     },
     "transformations": {
         "default_response_header_deletes": ["server", "x-powered-by"],
-        "protected_request_headers": list(
-            TransformsPolicySpec().protected_request_headers
-        ),
+        "protected_request_headers": list(TransformsPolicySpec().protected_request_headers),
     },
     "retry": None,
     "health": None,
@@ -143,9 +141,7 @@ def save_guardrail_config(session: Session, config: dict) -> int:
 
 def save_mcp_config(session: Session, config: dict) -> int:
     timestamp = now_ms()
-    put_setting(
-        session, MCP_KEY, json.dumps(config, ensure_ascii=False, sort_keys=True), timestamp
-    )
+    put_setting(session, MCP_KEY, json.dumps(config, ensure_ascii=False, sort_keys=True), timestamp)
     return timestamp
 
 
@@ -283,10 +279,7 @@ def mcp_spec_from_config(config: dict, adapter: DataPlaneAdapter | None) -> McpS
             path=str(server.get("path") or ""),
             cmd=str(server.get("cmd") or ""),
             args=tuple(str(arg) for arg in server.get("args") or ()),
-            env=tuple(
-                (str(key), str(value))
-                for key, value in (server.get("env") or {}).items()
-            ),
+            env=tuple((str(key), str(value)) for key, value in (server.get("env") or {}).items()),
         )
         for server in config.get("servers") or ()
     )
@@ -353,9 +346,7 @@ def validate_configuration(
             errors.append(str(exc))
     unique = list(dict.fromkeys(errors))
     unique_warnings = list(dict.fromkeys(warnings))
-    return ValidationResult(
-        ok=not unique, errors=tuple(unique), warnings=tuple(unique_warnings)
-    )
+    return ValidationResult(ok=not unique, errors=tuple(unique), warnings=tuple(unique_warnings))
 
 
 def capability(adapter: DataPlaneAdapter | None, key: str) -> dict:
@@ -428,9 +419,7 @@ def policy_effective(config: dict) -> dict:
             "response_header_deletes": list(
                 spec.transforms_defaults.default_response_header_deletes
             ),
-            "protected_request_headers": sorted(
-                spec.transforms_defaults.protected_request_headers
-            ),
+            "protected_request_headers": sorted(spec.transforms_defaults.protected_request_headers),
             "body_editable_paths": spec.transforms_defaults.body_editable_paths,
         },
         "routing": {

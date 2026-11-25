@@ -88,15 +88,11 @@ def test_reseller_sees_only_its_subtree_and_cannot_cross_branches(engine_and_ses
     assert agent.get("/admin/users/" + sibling_id).status_code == 403
     assert agent.patch("/admin/users/" + sibling_id, json={"name": "改名"}).status_code == 403
     assert (
-        agent.post(
-            "/admin/users", json={"name": "x", "parent_user_id": sibling_id}
-        ).status_code
+        agent.post("/admin/users", json={"name": "x", "parent_user_id": sibling_id}).status_code
         == 403
     )
     assert (
-        agent.patch(
-            "/admin/users/" + child_id, json={"parent_user_id": sibling_id}
-        ).status_code
+        agent.patch("/admin/users/" + child_id, json={"parent_user_id": sibling_id}).status_code
         == 403
     )
     assert (
@@ -137,9 +133,7 @@ def test_reparenting_into_own_subtree_is_rejected(client):
         "/admin/users", json={"name": "组织 B", "parent_user_id": parent["id"]}
     ).json()
 
-    cycle = client.patch(
-        "/admin/users/" + parent["id"], json={"parent_user_id": child["id"]}
-    )
+    cycle = client.patch("/admin/users/" + parent["id"], json={"parent_user_id": child["id"]})
     assert cycle.status_code == 422
     assert "子树" in cycle.json()["message"]
 
@@ -153,7 +147,6 @@ def test_root_user_cannot_be_disabled_reparented_or_deleted(client):
     assert client.patch("/admin/users/" + root_id, json={"status": "disabled"}).status_code == 422
     assert client.patch("/admin/users/" + root_id, json={"parent_user_id": None}).status_code == 200
     assert (
-        client.patch("/admin/users/" + root_id, json={"parent_user_id": root_id}).status_code
-        == 422
+        client.patch("/admin/users/" + root_id, json={"parent_user_id": root_id}).status_code == 422
     )
     assert client.delete("/admin/users/" + root_id).status_code == 409

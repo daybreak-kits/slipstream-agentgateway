@@ -294,9 +294,7 @@ def test_playground_without_a_contract_chat_endpoint_is_a_stable_conflict(
 ):
     """No chat endpoint in the contract -> 409 with the stable error shape."""
     app, client = fake_dataplane
-    app.dependency_overrides[get_adapter] = lambda: FakeAdapter(
-        contract=_fake_contract(None)
-    )
+    app.dependency_overrides[get_adapter] = lambda: FakeAdapter(contract=_fake_contract(None))
     response = client.post(
         "/admin/playground/stream",
         json={
@@ -335,9 +333,7 @@ def test_playground_reasoning_effort_level_is_forwarded_verbatim(
     assert _StubSSEHandler.received[0]["body"]["reasoning_effort"] == level
 
 
-def test_playground_reasoning_effort_default_never_lands_in_the_body(
-    fake_dataplane, stub_upstream
-):
+def test_playground_reasoning_effort_default_never_lands_in_the_body(fake_dataplane, stub_upstream):
     """Ticket 18: "default" means 不传 — the relayed body has no such key."""
     app, client = fake_dataplane
     app.dependency_overrides[get_adapter] = lambda: FakeAdapter(
@@ -416,9 +412,7 @@ def test_playground_output_params_are_forwarded_verbatim(
     assert _StubSSEHandler.received[0]["body"][field] == value
 
 
-def test_playground_extra_fields_merge_and_never_override_relay_keys(
-    fake_dataplane, stub_upstream
-):
+def test_playground_extra_fields_merge_and_never_override_relay_keys(fake_dataplane, stub_upstream):
     """Ticket 19: the vendor passthrough box merges, standard params win.
 
     Relay-owned keys (model/messages/stream/stream_options) can never be
@@ -463,9 +457,7 @@ def test_playground_extra_fields_merge_and_never_override_relay_keys(
         ["ok", ""],
     ],
 )
-def test_playground_stop_out_of_bounds_is_a_validation_error(
-    fake_dataplane, stub_upstream, stop
-):
+def test_playground_stop_out_of_bounds_is_a_validation_error(fake_dataplane, stub_upstream, stop):
     """Ticket 19: stop is at most 4 non-empty strings; more or empty is a 422."""
     _app, client = fake_dataplane
     response = client.post(

@@ -23,8 +23,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return (
         <div className="rounded-lg border border-danger bg-surface p-6">
           <h2 className="text-h1 font-semibold text-danger-text">页面渲染失败</h2>
-          <p className="mt-2 text-2sm text-body">{String(this.state.error.message ?? this.state.error)}</p>
-          <Button variant="outline" size="sm" className="mt-4" onClick={() => this.setState({ error: null })}>
+          <p className="mt-2 text-2sm text-body">
+            {String(this.state.error.message ?? this.state.error)}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => this.setState({ error: null })}
+          >
             重试
           </Button>
         </div>

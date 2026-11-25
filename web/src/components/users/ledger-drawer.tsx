@@ -2,13 +2,30 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { fmtMs, fmtSignedMicro } from "@/lib/format";
-import { KIND_LABEL, KIND_TONE, LEDGER_KINDS, LEDGER_PAGE_SIZE } from "@/components/governance/ledger-meta";
+import {
+  KIND_LABEL,
+  KIND_TONE,
+  LEDGER_KINDS,
+  LEDGER_PAGE_SIZE,
+} from "@/components/governance/ledger-meta";
 import type { LedgerEntry } from "@/components/governance/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -46,7 +63,9 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
       <SheetContent size="xl" className="flex flex-col gap-3" showCloseButton={false}>
         <SheetHeader className="pr-8">
           <SheetTitle>余额流水 · {userName}</SheetTitle>
-          <SheetDescription>预付余额的全部入账/扣减记录，最近 {LEDGER_PAGE_SIZE} 条。</SheetDescription>
+          <SheetDescription>
+            预付余额的全部入账/扣减记录，最近 {LEDGER_PAGE_SIZE} 条。
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex items-center gap-2">
@@ -81,7 +100,9 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         </div>
 
         {ledger.isError ? (
-          <p className="text-2xs text-danger-text">账本读取失败：{(ledger.error as Error).message}（可点「刷新」重试）</p>
+          <p className="text-2xs text-danger-text">
+            账本读取失败：{(ledger.error as Error).message}（可点「刷新」重试）
+          </p>
         ) : ledger.isPending ? (
           <div className="space-y-1.5">
             {Array.from({ length: 6 }, (_, index) => (
@@ -106,7 +127,9 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
               <tbody>
                 {filtered.map((entry: LedgerEntry) => (
                   <TR key={entry.id}>
-                    <TD className="tnum whitespace-nowrap text-2xs">{fmtMs(entry.created_at_ms)}</TD>
+                    <TD className="tnum whitespace-nowrap text-2xs">
+                      {fmtMs(entry.created_at_ms)}
+                    </TD>
                     <TD>
                       <Badge tone={KIND_TONE[entry.kind]}>{KIND_LABEL[entry.kind]}</Badge>
                     </TD>
@@ -118,7 +141,9 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
                     >
                       {fmtSignedMicro(entry.delta_micro)}
                     </TD>
-                    <TD className="tnum whitespace-nowrap text-right">{fmtCny(entry.balance_after_micro)}</TD>
+                    <TD className="tnum whitespace-nowrap text-right">
+                      {fmtCny(entry.balance_after_micro)}
+                    </TD>
                     <TD className="text-2xs text-body">{entry.note || "-"}</TD>
                     <TD className="text-2xs text-faint">{entry.created_by || "-"}</TD>
                   </TR>

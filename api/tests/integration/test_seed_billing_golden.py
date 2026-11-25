@@ -66,9 +66,7 @@ def test_seeded_billing_matches_the_pre_vendor_removal_golden(tmp_path: Path) ->
 
     assert _query(db_path, "SELECT COUNT(*) FROM gateway_usage_events")[0][0] == GOLDEN_EVENTS
 
-    cost_rows = _query(
-        db_path, "SELECT status, COUNT(*) FROM cost_entries GROUP BY status"
-    )
+    cost_rows = _query(db_path, "SELECT status, COUNT(*) FROM cost_entries GROUP BY status")
     assert dict(cost_rows) == {"ok": GOLDEN_COST_OK_ROWS, "unpriced": GOLDEN_COST_UNPRICED_ROWS}
 
     assert (
@@ -87,9 +85,7 @@ def test_seeded_billing_matches_the_pre_vendor_removal_golden(tmp_path: Path) ->
         == GOLDEN_CHARGE_TOTAL
     )
 
-    daily_amounts = _query(
-        db_path, "SELECT day, SUM(amount_micro) FROM cost_daily GROUP BY day"
-    )
+    daily_amounts = _query(db_path, "SELECT day, SUM(amount_micro) FROM cost_daily GROUP BY day")
     assert sorted(row[1] for row in daily_amounts) == GOLDEN_DAILY_AMOUNTS
     assert (
         _query(db_path, "SELECT COALESCE(SUM(amount_micro), 0) FROM cost_daily")[0][0]
@@ -125,9 +121,7 @@ def test_seeded_cache_prices_hang_off_upstream_model_rows(tmp_path: Path) -> Non
     assert all(micro == 500_000 for _model_id, _item, micro in rows)
 
     # 旧厂商键列在库内不存在（seed 重建的干净 schema）。
-    columns = {
-        row[1] for row in _query(db_path, "PRAGMA table_info(upstream_prices)")
-    }
+    columns = {row[1] for row in _query(db_path, "PRAGMA table_info(upstream_prices)")}
     assert "vendor_id" not in columns
     assert "upstream_model" not in columns
 

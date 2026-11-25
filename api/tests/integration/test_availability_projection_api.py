@@ -55,9 +55,7 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
 
         assert session.get(UpstreamModelORM, model_id).cooldown_until_ms == deadline
 
-    released = client.patch(
-        f"/admin/upstream-models/{model_id}", json={"cooldown_until_ms": 0}
-    )
+    released = client.patch(f"/admin/upstream-models/{model_id}", json={"cooldown_until_ms": 0})
     assert released.status_code == 200, released.text
     assert released.json()["availability"] == {
         "state": "normal",
@@ -71,9 +69,7 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
         assert session.get(UpstreamModelORM, model_id).cooldown_until_ms == 0
 
 
-def test_periodic_rule_drives_api_state_and_render_exclusion(
-    client, engine_and_sessionmaker
-):
+def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     model_id = ids["upstream_model_id"]

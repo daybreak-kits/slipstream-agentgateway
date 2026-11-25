@@ -17,7 +17,10 @@ export function statusLabel(status: number): string {
 }
 
 /** 上游列：优先展示上游模型名，并用 P{n} 标出该目标在公开模型里的层。 */
-export function upstreamLabel(row: { upstream_model: string; target_priority: number | null }): string {
+export function upstreamLabel(row: {
+  upstream_model: string;
+  target_priority: number | null;
+}): string {
   if (row.target_priority === null) return row.upstream_model || "-";
   return (row.upstream_model || "-") + " · P" + row.target_priority;
 }

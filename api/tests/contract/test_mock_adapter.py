@@ -14,13 +14,9 @@ from l03_adapters.spi import UsageCursor
 def _ir() -> GatewayIR:
     return GatewayIR(
         revision="rev_a",
-        upstreams=(
-            UpstreamSpec("ups_a", "https://x.example/v1", "openai_chat", "./k/ups_a.key"),
-        ),
+        upstreams=(UpstreamSpec("ups_a", "https://x.example/v1", "openai_chat", "./k/ups_a.key"),),
         models=(),
-        public_models=(
-            PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_missing", 1),)),
-        ),
+        public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_missing", 1),)),),
         api_keys=(),
         users=(),
     )

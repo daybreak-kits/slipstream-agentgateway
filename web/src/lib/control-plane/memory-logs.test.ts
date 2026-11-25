@@ -34,7 +34,9 @@ describe("内存日志域", () => {
     const api = logs.createMemoryLogs();
     const glm = await api.list({ ...baseQuery, query: "model:glm-5.3" });
     expect(glm.items.length).toBeGreaterThan(0);
-    expect(glm.items.every((row) => row.public_model === "glm-5.3" || row.requested_model === "glm-5.3")).toBe(true);
+    expect(
+      glm.items.every((row) => row.public_model === "glm-5.3" || row.requested_model === "glm-5.3"),
+    ).toBe(true);
 
     const failed = await api.list({ ...baseQuery, hasError: true });
     expect(failed.items.length).toBeGreaterThan(0);
@@ -50,7 +52,10 @@ describe("内存日志域", () => {
 
   it("详情不存在返回 404 ApiError", async () => {
     const api = logs.createMemoryLogs();
-    await expect(api.detail("ev_missing")).rejects.toMatchObject({ status: 404, code: "not_found" });
+    await expect(api.detail("ev_missing")).rejects.toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
   });
 
   it("正文缺失与存在两种路径", async () => {

@@ -3,7 +3,13 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { fmtInt } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -200,11 +206,7 @@ export function Pagination({
 
         {items.map((item, index) =>
           item === "ellipsis" ? (
-            <span
-              key={"ellipsis-" + index}
-              aria-hidden="true"
-              className="px-1 text-xs text-faint"
-            >
+            <span key={"ellipsis-" + index} aria-hidden="true" className="px-1 text-xs text-faint">
               …
             </span>
           ) : (

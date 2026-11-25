@@ -1,15 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel,
-  getSortedRowModel, useReactTable, type ColumnDef, type SortingState,
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type SortingState,
 } from "@tanstack/react-table";
 import { Settings2 } from "lucide-react";
 
 import { ACTION_ICONS } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
@@ -71,10 +82,11 @@ function stableColumnRenderer(
   const cached = cache.get(cacheKey);
   if (cached) return cached;
   const renderer: CellRenderer = (context) => {
-    const index = latestColumns.current.findIndex(
-      (def, i) => columnDefId(def, i) === columnId,
-    );
-    const column = index >= 0 ? (latestColumns.current[index] as Record<string, unknown> | undefined) : undefined;
+    const index = latestColumns.current.findIndex((def, i) => columnDefId(def, i) === columnId);
+    const column =
+      index >= 0
+        ? (latestColumns.current[index] as Record<string, unknown> | undefined)
+        : undefined;
     const render = column ? column[kind] : undefined;
     if (typeof render === "function") return (render as CellRenderer)(context);
     if (render !== undefined && render !== null) return render as ReactNode;
@@ -172,8 +184,22 @@ interface DataTableProps<T> {
 
 /** 全站统一的表格封装：排序 / 全局筛选 / 分页 / 空态 / 加载骨架。 */
 export function DataTable<T>({
-  columns, data, loading = false, error, onRetry, emptyText = "暂无数据", emptyDescription, emptyAction,
-  filterPlaceholder, onRowClick, pageSize = 50, paging, storageKey, columnLabels, closedLast, rowTone,
+  columns,
+  data,
+  loading = false,
+  error,
+  onRetry,
+  emptyText = "暂无数据",
+  emptyDescription,
+  emptyAction,
+  filterPlaceholder,
+  onRowClick,
+  pageSize = 50,
+  paging,
+  storageKey,
+  columnLabels,
+  closedLast,
+  rowTone,
   layout = "auto",
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
@@ -191,8 +217,10 @@ export function DataTable<T>({
   const latestColumnsRef = useRef<ColumnDef<T, unknown>[]>(columns);
   latestColumnsRef.current = columns;
   const renderersRef = useRef(new Map<string, CellRenderer>());
-  const renderHeader = (columnId: string) => stableColumnRenderer(renderersRef.current, latestColumnsRef, "header", columnId);
-  const renderCell = (columnId: string) => stableColumnRenderer(renderersRef.current, latestColumnsRef, "cell", columnId);
+  const renderHeader = (columnId: string) =>
+    stableColumnRenderer(renderersRef.current, latestColumnsRef, "header", columnId);
+  const renderCell = (columnId: string) =>
+    stableColumnRenderer(renderersRef.current, latestColumnsRef, "cell", columnId);
 
   const serverPageIndex = serverPaging
     ? Math.floor(serverPaging.offset / Math.max(1, serverPaging.pageSize))
@@ -331,7 +359,9 @@ export function DataTable<T>({
                     <TH
                       key={header.id}
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
-                      aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}
+                      aria-sort={
+                        dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined
+                      }
                       style={tableColumnWidthStyle(meta, layout)}
                       className={cn(
                         "sticky top-0 z-[var(--z-sticky)] bg-surface-2",
@@ -356,7 +386,9 @@ export function DataTable<T>({
                   {table.getVisibleLeafColumns().map((col) => (
                     <TD
                       key={col.id}
-                      className={tableColumnCellClass(col.columnDef.meta as DataTableMeta | undefined)}
+                      className={tableColumnCellClass(
+                        col.columnDef.meta as DataTableMeta | undefined,
+                      )}
                     >
                       <Skeleton className="h-4 w-full max-w-40" />
                     </TD>
@@ -386,33 +418,36 @@ export function DataTable<T>({
               table.getRowModel().rows.map((row) => {
                 const tone = rowTone?.(row.original);
                 return (
-                <TR
-                  key={row.id}
-                  className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
-                  style={rowToneTrStyle(tone)}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const cellMeta = cell.column.columnDef.meta as DataTableMeta | undefined;
-                    const content = flexRender(renderCell(cell.column.id), cell.getContext());
-                    return (
-                      <TD
-                        key={cell.id}
-                        className={tableColumnCellClass(cellMeta)}
-                      >
-                        {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。
+                  <TR
+                    key={row.id}
+                    className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
+                    style={rowToneTrStyle(tone)}
+                    onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const cellMeta = cell.column.columnDef.meta as DataTableMeta | undefined;
+                      const content = flexRender(renderCell(cell.column.id), cell.getContext());
+                      return (
+                        <TD key={cell.id} className={tableColumnCellClass(cellMeta)}>
+                          {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。
                             W8 t03：固定布局下按钮再固定最小宽度，文案在「测试 / 测试中」间切换不改变列宽。 */}
-                        {cellMeta?.sticky === "right" ? (
-                          <div className={fixedLayout ? STABLE_ACTION_CELL_WRAPPER_CLASS : ACTION_CELL_WRAPPER_CLASS}>
-                            {content}
-                          </div>
-                        ) : (
-                          content
-                        )}
-                      </TD>
-                    );
-                  })}
-                </TR>
+                          {cellMeta?.sticky === "right" ? (
+                            <div
+                              className={
+                                fixedLayout
+                                  ? STABLE_ACTION_CELL_WRAPPER_CLASS
+                                  : ACTION_CELL_WRAPPER_CLASS
+                              }
+                            >
+                              {content}
+                            </div>
+                          ) : (
+                            content
+                          )}
+                        </TD>
+                      );
+                    })}
+                  </TR>
                 );
               })
             )}
@@ -425,9 +460,7 @@ export function DataTable<T>({
           pageSize={serverPaging.pageSize}
           total={serverPaging.total}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
-          onPageChange={(page) =>
-            serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)
-          }
+          onPageChange={(page) => serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)}
           onPageSizeChange={(size) => {
             if (size === serverPaging.pageSize) return;
             serverPaging.onPageSizeChange(size);
@@ -449,4 +482,3 @@ export function DataTable<T>({
     </div>
   );
 }
-

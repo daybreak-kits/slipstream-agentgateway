@@ -109,9 +109,10 @@ def _generate_upstream_name(session: Session, base_url: str) -> str:
     stem = _name_from_base_url(base_url)
     candidate = stem
     suffix = 2
-    while session.scalars(
-        select(UpstreamORM).where(UpstreamORM.name == candidate)
-    ).first() is not None:
+    while (
+        session.scalars(select(UpstreamORM).where(UpstreamORM.name == candidate)).first()
+        is not None
+    ):
         candidate = f"{stem}-{suffix}"
         suffix += 1
     return candidate
@@ -143,9 +144,7 @@ def create_upstream(
     try:
         ApiStyle(api_style)
     except ValueError:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown api_style: {api_style}"
-        ) from None
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {api_style}") from None
     upstream_id = new_id("ups")
     if api_style == ApiStyle.AUTO:
         # ADR-023 #6: "auto" is input-only - probe now, store the concrete style,
@@ -197,9 +196,7 @@ def update_upstream(
         raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
     if "transforms" in fields:
         payload = fields.pop("transforms")
-        upstream.transforms_json = (
-            transforms_to_json(parse_transforms(payload)) if payload else ""
-        )
+        upstream.transforms_json = transforms_to_json(parse_transforms(payload)) if payload else ""
     if "api_style" in fields:
         try:
             ApiStyle(fields["api_style"])
@@ -248,9 +245,7 @@ def validate_model_type(model_type: str) -> str:
     try:
         ModelType(model_type)
     except ValueError:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}"
-        ) from None
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}") from None
     return model_type
 
 
@@ -320,9 +315,7 @@ def create_public_model(
     return model
 
 
-def validate_target_shape(
-    routing_mode: str, *, priority: int, weight: int, when_expr: str
-) -> None:
+def validate_target_shape(routing_mode: str, *, priority: int, weight: int, when_expr: str) -> None:
     """Mirror the renderer's rules (l02_domain/ir.py) at the API boundary.
 
     failover: priority >= 0, numeric SMALL first (AG 1.7 semantics); weighted:
@@ -331,18 +324,12 @@ def validate_target_shape(
     """
     if routing_mode == "failover":
         if priority < 0:
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR, "priority 必须 >= 0（failover 数值小优先）"
-            )
+            raise AppError(ErrorCode.VALIDATION_ERROR, "priority 必须 >= 0（failover 数值小优先）")
     elif routing_mode == "weighted":
         if weight <= 0:
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR, "weighted 模式的成员 weight 必须 >= 1"
-            )
+            raise AppError(ErrorCode.VALIDATION_ERROR, "weighted 模式的成员 weight 必须 >= 1")
     elif routing_mode != "conditional":
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"unknown routing_mode: {routing_mode}"
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown routing_mode: {routing_mode}")
 
 
 def create_model_target(
@@ -408,9 +395,7 @@ def replace_public_model_targets(
     if public is None:
         raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
     if require_members and not targets:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, "公开模型至少需要一个成员（members）"
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, "公开模型至少需要一个成员（members）")
     existing = {
         row.upstream_model_id: row
         for row in session.scalars(
@@ -434,9 +419,7 @@ def replace_public_model_targets(
             )
         seen.add(upstream_model_id)
         if session.get(UpstreamModelORM, upstream_model_id) is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}"
-            )
+            raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
         priority = int(draft.get("priority", 1))
         weight = int(draft.get("weight", 0))
         when_expr = str(draft.get("when", "") or "")
@@ -501,9 +484,7 @@ def set_public_model_routing_mode(
     if validate_members:
         members = sorted(
             session.scalars(
-                select(ModelTargetORM).where(
-                    ModelTargetORM.public_model_id == public.id
-                )
+                select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
             ).all(),
             key=lambda row: (row.priority, row.id),
         )
@@ -514,11 +495,7 @@ def set_public_model_routing_mode(
                 weight=row.weight,
                 when_expr=row.when_expr,
             )
-            if (
-                routing_mode == "conditional"
-                and not row.when_expr
-                and position != len(members) - 1
-            ):
+            if routing_mode == "conditional" and not row.when_expr and position != len(members) - 1:
                 raise AppError(
                     ErrorCode.VALIDATION_ERROR,
                     "切换为 conditional 前，请先给除最后一名以外的成员补上 when",
@@ -527,9 +504,7 @@ def set_public_model_routing_mode(
     session.flush()
 
 
-def delete_upstream_model(
-    session: Session, upstream_model_id: str, *, actor: str = ""
-) -> None:
+def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: str = "") -> None:
     """Referenced models are protected (old console refused the same deletion)."""
     row = session.get(UpstreamModelORM, upstream_model_id)
     if row is None:

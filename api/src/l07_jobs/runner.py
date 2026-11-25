@@ -32,9 +32,7 @@ DAILY_ANCHOR_JITTER_S = 5 * 60
 def next_local_midnight(epoch_seconds: float) -> float:
     """Epoch seconds of the NEXT local midnight (strictly the following day)."""
     local = datetime.fromtimestamp(epoch_seconds).astimezone()
-    following = (local + timedelta(days=1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    following = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return following.timestamp()
 
 

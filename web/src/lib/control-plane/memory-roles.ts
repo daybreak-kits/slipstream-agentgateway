@@ -7,12 +7,59 @@ import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operati
 const RESERVED_ROLE_KEYS = new Set(["admin", "customer", "reseller"]);
 
 const MOCK_GROUPS: Array<[string, string[]]> = [
-  ["主数据", ["upstreams:read", "upstreams:write", "upstream_models:read", "upstream_models:write", "public_models:read", "public_models:write", "model_targets:read", "model_targets:write"]],
+  [
+    "主数据",
+    [
+      "upstreams:read",
+      "upstreams:write",
+      "upstream_models:read",
+      "upstream_models:write",
+      "public_models:read",
+      "public_models:write",
+      "model_targets:read",
+      "model_targets:write",
+    ],
+  ],
   ["流量治理", ["availability:read", "availability:write", "transforms:read", "transforms:write"]],
-  ["治理", ["config:read", "config:write", "settings:read", "settings:write", "audits:read", "policies:read", "policies:write"]],
-  ["计费", ["prices:read", "prices:write", "billing:cost", "billing:spend", "billing:subtree", "ledger:read"]],
+  [
+    "治理",
+    [
+      "config:read",
+      "config:write",
+      "settings:read",
+      "settings:write",
+      "audits:read",
+      "policies:read",
+      "policies:write",
+    ],
+  ],
+  [
+    "计费",
+    [
+      "prices:read",
+      "prices:write",
+      "billing:cost",
+      "billing:spend",
+      "billing:subtree",
+      "ledger:read",
+    ],
+  ],
   ["用量", ["logs:read", "logs:pull", "reports:read"]],
-  ["账号", ["users:read", "users:create", "users:update", "users:delete", "apikeys:read", "apikeys:write", "admins:read", "admins:write", "roles:read", "roles:write"]],
+  [
+    "账号",
+    [
+      "users:read",
+      "users:create",
+      "users:update",
+      "users:delete",
+      "apikeys:read",
+      "apikeys:write",
+      "admins:read",
+      "admins:write",
+      "roles:read",
+      "roles:write",
+    ],
+  ],
   ["模型试验", ["playground:use"]],
 ];
 
@@ -20,7 +67,8 @@ const MOCK_GROUPS: Array<[string, string[]]> = [
 export function createMemoryRoles(): RolesOperations {
   const findRole = (id: string) => {
     const row = adminRoles.find((role) => role.id === id);
-    if (!row) throw Object.assign(new Error("角色不存在: " + id), { status: 404, code: "not_found" });
+    if (!row)
+      throw Object.assign(new Error("角色不存在: " + id), { status: 404, code: "not_found" });
     return row;
   };
   return {

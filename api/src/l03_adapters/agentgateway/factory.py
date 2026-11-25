@@ -35,9 +35,7 @@ def from_deployment(**overrides: Any) -> AgentgatewayAdapter:
         config_dir=config_dir,
         filename=overrides.pop("config_filename", deployment.config_filename),
         ag_db_path=(
-            explicit_db_path
-            or deployment.db_path
-            or str(Path(config_dir) / LOG_DB_FILENAME)
+            explicit_db_path or deployment.db_path or str(Path(config_dir) / LOG_DB_FILENAME)
         ),
         ag_binary=overrides.pop("ag_binary", deployment.binary),
         llm_port=overrides.pop("llm_port", deployment.llm_port),

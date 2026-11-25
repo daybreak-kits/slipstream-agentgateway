@@ -32,7 +32,11 @@ export interface PendingKey {
 }
 
 export const API_STYLE_OPTIONS: Array<{ value: string; label: string; hint?: string }> = [
-  { value: "auto", label: "自动探测（推荐）", hint: "保存 / 探测时自动识别 OpenAI · Responses · Anthropic · Gemini" },
+  {
+    value: "auto",
+    label: "自动探测（推荐）",
+    hint: "保存 / 探测时自动识别 OpenAI · Responses · Anthropic · Gemini",
+  },
   { value: "openai_chat", label: "OpenAI Chat" },
   { value: "openai_responses", label: "OpenAI Responses" },
   { value: "anthropic_messages", label: "Anthropic Messages" },
@@ -68,7 +72,10 @@ export const MODEL_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 /** 列表/状态卡的最近探测徽标；未知（无记录）中性。 */
-export function probeStatusView(status?: string | null): { label: string; tone: "success" | "warning" | "danger" | "neutral" } {
+export function probeStatusView(status?: string | null): {
+  label: string;
+  tone: "success" | "warning" | "danger" | "neutral";
+} {
   if (status === "ok") return { label: "连通", tone: "success" };
   if (status === "timeout") return { label: "超时", tone: "warning" };
   if (status === "error") return { label: "失败", tone: "danger" };
@@ -187,7 +194,9 @@ export function upstreamRoutingHref(upstreamId: string): string {
 
 /** URL ?tab= 解析：只接受已知页签；缺省/非法值回落到「连接与模型」。 */
 export function resolveUpstreamTab(value: string | null | undefined): UpstreamTabKey {
-  return UPSTREAM_TABS.some((item) => item.key === value) ? (value as UpstreamTabKey) : "connection";
+  return UPSTREAM_TABS.some((item) => item.key === value)
+    ? (value as UpstreamTabKey)
+    : "connection";
 }
 
 /** 保存/探测选 auto 失败（422，details 带 probe_steps）时，还原一个可展示的探测视图。 */

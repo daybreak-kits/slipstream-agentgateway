@@ -37,9 +37,17 @@ function ProbeStepsList({ steps }: { steps: ProbeStep[] }) {
         return (
           <li key={step.order} className="flex items-start gap-1.5 text-2xs">
             {step.ok ? (
-              <Check className="mt-0.5 h-3 w-3 shrink-0 text-success-text" strokeWidth={2.25} aria-label="通过" />
+              <Check
+                className="mt-0.5 h-3 w-3 shrink-0 text-success-text"
+                strokeWidth={2.25}
+                aria-label="通过"
+              />
             ) : (
-              <X className="mt-0.5 h-3 w-3 shrink-0 text-danger-text" strokeWidth={2.25} aria-label="未通过" />
+              <X
+                className="mt-0.5 h-3 w-3 shrink-0 text-danger-text"
+                strokeWidth={2.25}
+                aria-label="未通过"
+              />
             )}
             <span className="shrink-0 font-medium text-body">{label}</span>
             <span className="tnum min-w-0 flex-1 truncate font-mono text-faint">
@@ -125,7 +133,11 @@ export function UpstreamStatusPanel({
           )}
         </StatusRow>
         <StatusRow label="耗时">
-          {view ? <span className="tnum">{view.latency_ms} ms</span> : <span className="text-faint">-</span>}
+          {view ? (
+            <span className="tnum">{view.latency_ms} ms</span>
+          ) : (
+            <span className="text-faint">-</span>
+          )}
         </StatusRow>
         <StatusRow label="最近测试">
           {view?.tested_at_ms ? (
@@ -163,12 +175,16 @@ export function UpstreamStatusPanel({
                   <li key={row.id} className="flex flex-wrap items-center gap-2 text-2xs">
                     <span className="min-w-0 max-w-40 truncate font-medium text-body">{label}</span>
                     {result.ok ? (
-                      <Badge tone="success">HTTP {result.status_code} · {result.latency_ms} ms</Badge>
+                      <Badge tone="success">
+                        HTTP {result.status_code} · {result.latency_ms} ms
+                      </Badge>
                     ) : (
                       <Badge tone="danger">{result.error || "HTTP " + result.status_code}</Badge>
                     )}
                     {row.last_test_at_ms > 0 ? (
-                      <span className="tnum text-2xs text-faint">{formatDateTime(row.last_test_at_ms, timezone)}</span>
+                      <span className="tnum text-2xs text-faint">
+                        {formatDateTime(row.last_test_at_ms, timezone)}
+                      </span>
                     ) : null}
                   </li>
                 );
@@ -188,7 +204,9 @@ export function UpstreamStatusPanel({
         ) : null}
         {view?.message ? (
           <StatusRow label="结果说明">
-            <span className={view.status === "ok" ? "text-body" : "text-danger-text"}>{view.message}</span>
+            <span className={view.status === "ok" ? "text-body" : "text-danger-text"}>
+              {view.message}
+            </span>
           </StatusRow>
         ) : null}
         {showDraftHint ? (

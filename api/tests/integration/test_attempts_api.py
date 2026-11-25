@@ -251,9 +251,7 @@ def test_receiver_starts_and_stops_on_an_ephemeral_port(engine_and_sessionmaker)
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
         probe.close()
-        candidate = TelemetryReceiver(
-            lambda attempts: len(attempts), host="127.0.0.1", port=port
-        )
+        candidate = TelemetryReceiver(lambda attempts: len(attempts), host="127.0.0.1", port=port)
         if candidate.start():
             receiver = candidate
             break
@@ -297,12 +295,8 @@ def test_usage_event_attempt_count_aggregation(engine_and_sessionmaker):
         ingest_usage_events(
             session,
             [
-                UsageEvent(
-                    event_id="evt_a", started_at_ms=1, duration_ms=1, http_status=200
-                ),
-                UsageEvent(
-                    event_id="evt_b", started_at_ms=2, duration_ms=1, http_status=200
-                ),
+                UsageEvent(event_id="evt_a", started_at_ms=1, duration_ms=1, http_status=200),
+                UsageEvent(event_id="evt_b", started_at_ms=2, duration_ms=1, http_status=200),
             ],
         )
         record_attempts(

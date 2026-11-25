@@ -34,11 +34,7 @@ def session_factory(control_plane_engine):
         bind=control_plane_engine, expire_on_commit=False, autoflush=False, future=True
     )
     with factory() as session:
-        session.add(
-            UpstreamORM(
-                id="u1", name="up", base_url="https://x", created_at_ms=now_ms()
-            )
-        )
+        session.add(UpstreamORM(id="u1", name="up", base_url="https://x", created_at_ms=now_ms()))
         session.add(
             FxSnapshotORM(
                 currency="USD", as_of_ms=now_ms(), rate_micro=USD_RATE_MICRO, created_at_ms=now_ms()
@@ -181,16 +177,12 @@ def test_match_vendor_prefixed_name_against_bare_models_dev_id(session_factory):
             }
         },
     }
-    model_id = _seed_model(
-        factory=session_factory, name="minimaxai/minimax-m3.1-flash"
-    )
+    model_id = _seed_model(factory=session_factory, name="minimaxai/minimax-m3.1-flash")
     with session_factory() as session:
         models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
         session.commit()
 
-        matched, rows = models_dev.match_snapshots(
-            session, "minimaxai/minimax-m3.1-flash"
-        )
+        matched, rows = models_dev.match_snapshots(session, "minimaxai/minimax-m3.1-flash")
         assert matched
         assert {row.provider for row in rows} == {"minimax", "nvidia"}
 
@@ -413,9 +405,7 @@ def test_duplicate_group_merges_limits_modalities_and_reasoning(session_factory)
             "high",
         ]
         assert params["default_reasoning_level"] == "default"
-        assert (
-            result["results"]["parameters.reasoning_levels"] == models_dev.FILLED
-        )
+        assert result["results"]["parameters.reasoning_levels"] == models_dev.FILLED
         # No provider clue matches -> conservative max USD fallback, no average.
         assert row.cost_input_per_1m == Decimal("1.0")
         assert row.cost_output_per_1m == Decimal("3.0")
@@ -485,9 +475,7 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         upstream.name = "acme-proxy"  # no models.dev provider matches this
         session.commit()
         fallback = session.get(UpstreamModelORM, fallback_id)
-        fallback_result = models_dev.adopt_model(
-            session, fallback, fetch=lambda: fallback_payload
-        )
+        fallback_result = models_dev.adopt_model(session, fallback, fetch=lambda: fallback_payload)
         session.commit()
         assert fallback_result["matched"] is True
         assert fallback.cost_input_per_1m == Decimal("2.0")  # max(1.0, 2.0)

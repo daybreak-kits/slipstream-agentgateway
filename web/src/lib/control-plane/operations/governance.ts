@@ -101,7 +101,16 @@ export interface PoliciesResponse {
   };
   counts: PolicyCounts;
   capabilities: Record<
-    "cors" | "api_key" | "local_rate_limit" | "timeout" | "transformations" | "retry" | "health" | "request_attempts" | "guardrails_regex" | "guardrails_webhook",
+    | "cors"
+    | "api_key"
+    | "local_rate_limit"
+    | "timeout"
+    | "transformations"
+    | "retry"
+    | "health"
+    | "request_attempts"
+    | "guardrails_regex"
+    | "guardrails_webhook",
     CapabilityInfo
   >;
   notes: Record<string, string>;

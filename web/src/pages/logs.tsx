@@ -1,11 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  FileText,
-  ListFilter,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { AllSamplesLatencyOut, LatencyReportOut } from "@/generated/contract";
 import { toast } from "@/lib/notify";
@@ -19,7 +14,9 @@ import {
   statusTone,
 } from "@/components/logs/format";
 import {
-  LATENCY_TONE_BAR_CLASS, LATENCY_TONE_TEXT_CLASS, latencyTone,
+  LATENCY_TONE_BAR_CLASS,
+  LATENCY_TONE_TEXT_CLASS,
+  latencyTone,
 } from "@/components/logs/latency-tone";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
 import { SortIndicator } from "@/components/ui/sort-indicator";
@@ -39,13 +36,23 @@ import {
 } from "@/components/logs/query";
 import { QuerySyntaxHelp } from "@/components/logs/query-syntax-help";
 import type { LogRow } from "@/components/logs/types";
-import { TimeRangePicker, timeWindowEquals, timeWindowUsable } from "@/components/time-range-picker";
+import {
+  TimeRangePicker,
+  timeWindowEquals,
+  timeWindowUsable,
+} from "@/components/time-range-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtInt, fmtMoney, fmtPct, fmtSeconds } from "@/lib/format";
@@ -86,13 +93,21 @@ const LOG_COLUMN_LABELS: Record<string, string> = {
 function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
   const built = buildLogQuery(draft);
   const bounds = logWindowBounds(draft.window);
-  return { draft: { ...draft }, query: built.query, hasError: built.hasError, from_ms: bounds.start, to_ms: bounds.end };
+  return {
+    draft: { ...draft },
+    query: built.query,
+    hasError: built.hasError,
+    from_ms: bounds.start,
+    to_ms: bounds.end,
+  };
 }
 
 export function LogsPage() {
   const { mode } = useTimezone();
   const [draft, setDraft] = useState<LogFilterDraft>(createDefaultLogFilters);
-  const [applied, setApplied] = useState<AppliedLogFilters>(() => makeApplied(createDefaultLogFilters()));
+  const [applied, setApplied] = useState<AppliedLogFilters>(() =>
+    makeApplied(createDefaultLogFilters()),
+  );
   const [sort, setSort] = useState<LogSort>(DEFAULT_LOG_SORT);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -202,7 +217,13 @@ export function LogsPage() {
     }
     const bounds = logWindowBounds(next.window);
     setQueryError(null);
-    setApplied({ draft: { ...next }, query: built.query, hasError: built.hasError, from_ms: bounds.start, to_ms: bounds.end });
+    setApplied({
+      draft: { ...next },
+      query: built.query,
+      hasError: built.hasError,
+      from_ms: bounds.start,
+      to_ms: bounds.end,
+    });
     setPage(0);
   };
 
@@ -338,7 +359,11 @@ export function LogsPage() {
           </Button>
           {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
               查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
-          <Button type="submit" variant={dirty ? "primary" : "outline"} data-slot="logs-query-button">
+          <Button
+            type="submit"
+            variant={dirty ? "primary" : "outline"}
+            data-slot="logs-query-button"
+          >
             <Search className="h-3.5 w-3.5" />
             查询
           </Button>
@@ -353,9 +378,7 @@ export function LogsPage() {
           </Button>
         </div>
 
-        {queryError ? (
-          <p className="text-2sm text-danger-text">{queryError}</p>
-        ) : null}
+        {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
       </form>
 
       {latencyQuery.isError && (
@@ -374,9 +397,16 @@ export function LogsPage() {
         <div className="rounded-lg border border-border bg-surface px-6 py-12 text-center">
           <p className="text-sm text-danger-text">日志加载失败</p>
           <p className="mt-1 text-2sm text-faint">
-            {logsQuery.error instanceof Error ? logsQuery.error.message : "请检查控制面 API 是否可达"}
+            {logsQuery.error instanceof Error
+              ? logsQuery.error.message
+              : "请检查控制面 API 是否可达"}
           </p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => void logsQuery.refetch()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={() => void logsQuery.refetch()}
+          >
             <RefreshCw className="h-3.5 w-3.5" />
             重试
           </Button>
@@ -462,7 +492,9 @@ export function SortHeader({
       aria-label={"按" + label + "排序"}
     >
       {label}
-      <span aria-hidden="true"><SortIndicator direction={active ? sort.order : false} /></span>
+      <span aria-hidden="true">
+        <SortIndicator direction={active ? sort.order : false} />
+      </span>
     </Button>
   );
 }
@@ -521,7 +553,9 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
         const badge = <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>;
         return (
           <div className="min-w-0 whitespace-nowrap">
-            <p className="tnum text-2sm text-body">{formatDateTime(row.original.started_at_ms, mode)}</p>
+            <p className="tnum text-2sm text-body">
+              {formatDateTime(row.original.started_at_ms, mode)}
+            </p>
             <p className="mt-0.5">
               {status >= 400 ? (
                 <button
@@ -590,7 +624,10 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
           <p className="max-w-[120px] truncate text-2sm text-body" title={row.original.user_name}>
             {row.original.user_name || "-"}
           </p>
-          <p className="max-w-[120px] truncate font-mono text-2xs text-faint" title={row.original.user_id}>
+          <p
+            className="max-w-[120px] truncate font-mono text-2xs text-faint"
+            title={row.original.user_id}
+          >
             {row.original.user_id}
           </p>
         </div>
@@ -617,14 +654,20 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       cell: ({ row }) => {
         const item = row.original;
         const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
-        const cacheFraction = cacheHitFraction(item.input_tokens, item.cache_read_tokens, item.cache_write_tokens);
+        const cacheFraction = cacheHitFraction(
+          item.input_tokens,
+          item.cache_read_tokens,
+          item.cache_write_tokens,
+        );
         return (
           <div className="whitespace-nowrap tnum">
             <p className="text-2sm text-body">
               入{fmtInt(item.input_tokens)} / 出{fmtInt(item.output_tokens)}
             </p>
             <p className="mt-0.5 text-2xs text-faint">
-              {cacheFraction === null ? "无缓存" : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheFraction)}
+              {cacheFraction === null
+                ? "无缓存"
+                : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheFraction)}
             </p>
           </div>
         );
@@ -635,7 +678,9 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
   if (canCost || canSpend) {
     columns.push({
       id: "money",
-      header: canSpend ? () => <SortHeader label="费用" field="charge_micro" sort={sort} onSort={onSort} /> : "费用",
+      header: canSpend
+        ? () => <SortHeader label="费用" field="charge_micro" sort={sort} onSort={onSort} />
+        : "费用",
       enableSorting: false,
       meta: { className: "text-right" },
       cell: ({ row }) => {

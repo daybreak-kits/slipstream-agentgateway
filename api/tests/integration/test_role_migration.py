@@ -141,9 +141,7 @@ def _snapshot(client, cookies: dict[str, str]) -> dict:
     return {
         "role": body["role"],
         "permissions": body["permissions"],
-        "endpoints": {
-            path: client.get(path, cookies=cookies).status_code for path in GET_PATHS
-        },
+        "endpoints": {path: client.get(path, cookies=cookies).status_code for path in GET_PATHS},
     }
 
 
@@ -168,8 +166,7 @@ def test_migration_keeps_permissions_and_endpoint_access(engine_and_sessionmaker
     # old user/agent rows, exactly like a deploy before the migration runs.
     client = _app_client(factory)
     cookies = {
-        name: {SESSION_COOKIE: new_session_token(factory, user_id)}
-        for name, user_id in ids.items()
+        name: {SESSION_COOKIE: new_session_token(factory, user_id)} for name, user_id in ids.items()
     }
     before = {name: _snapshot(client, jar) for name, jar in cookies.items()}
 
@@ -202,7 +199,8 @@ def test_migration_keeps_permissions_and_endpoint_access(engine_and_sessionmaker
 
     with factory() as session:
         stored = {
-            row.id: row.role for row in session.scalars(select(UserORM)).all()
+            row.id: row.role
+            for row in session.scalars(select(UserORM)).all()
             if row.id in ids.values()
         }
     assert stored == {
@@ -294,9 +292,7 @@ def test_second_run_is_a_no_op(engine_and_sessionmaker):
     assert first.users_updated
 
     with factory() as session:
-        before_roles = session.scalars(
-            select(AdminRoleORM).order_by(AdminRoleORM.key)
-        ).all()
+        before_roles = session.scalars(select(AdminRoleORM).order_by(AdminRoleORM.key)).all()
         before_users = session.scalars(select(UserORM).order_by(UserORM.id)).all()
         before_role_snapshot = [
             (row.id, row.key, row.name, row.permissions_json, row.all_permissions)
@@ -307,9 +303,7 @@ def test_second_run_is_a_no_op(engine_and_sessionmaker):
         second = run_role_migration(session, apply=True)
         session.commit()
 
-        after_roles = session.scalars(
-            select(AdminRoleORM).order_by(AdminRoleORM.key)
-        ).all()
+        after_roles = session.scalars(select(AdminRoleORM).order_by(AdminRoleORM.key)).all()
         after_users = session.scalars(select(UserORM).order_by(UserORM.id)).all()
         assert [
             (row.id, row.key, row.name, row.permissions_json, row.all_permissions)
@@ -335,10 +329,7 @@ def test_dry_run_writes_nothing(engine_and_sessionmaker):
         plan = run_role_migration(session, apply=False)
         assert plan.users_updated == {"user": 1, "agent": 1}
         assert session.scalars(select(AdminRoleORM).where(AdminRoleORM.key == "user")).first()
-        assert (
-            session.scalars(select(UserORM).where(UserORM.role == "user")).first()
-            is not None
-        )
+        assert session.scalars(select(UserORM).where(UserORM.role == "user")).first() is not None
         session.rollback()
 
 

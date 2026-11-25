@@ -213,8 +213,7 @@ def wire_groups() -> list[dict[str, Any]]:
                     "min": field.min,
                     "max": field.max,
                     "options": [
-                        {"value": option.value, "label": option.label}
-                        for option in field.options
+                        {"value": option.value, "label": option.label} for option in field.options
                     ],
                 }
                 for field in group.fields

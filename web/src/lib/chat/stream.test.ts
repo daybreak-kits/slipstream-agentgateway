@@ -64,7 +64,7 @@ describe("SSE 解析：事件集覆盖 content/reasoning/usage/finish/done/error
 
   it("跨分片的半帧与 CRLF、多行 data 都按 SSE 规范拼回", async () => {
     const first = 'data: {"id":"req_3","choices":[{"delta":{"content":"跨"';
-    const second = '}}]}\n\ndata: [DONE]\n\n';
+    const second = "}}]}\n\ndata: [DONE]\n\n";
     const events = await collect([first, second]);
     expect(events).toEqual([
       { type: "request-id", requestId: "req_3" },
@@ -131,7 +131,10 @@ describe("thinking：内联标签、载体优先级与标记", () => {
       }),
     ).toEqual({ content: "正文", reasoning: "A", carrier: "reasoning_content" });
     expect(
-      extractThinkingFromMessage({ reasoning: "B", content: [{ type: "thinking", text: "parts" }] }),
+      extractThinkingFromMessage({
+        reasoning: "B",
+        content: [{ type: "thinking", text: "parts" }],
+      }),
     ).toEqual({ content: "", reasoning: "B", carrier: "reasoning" });
     expect(extractThinkingFromMessage({ content: [{ type: "thinking", text: "P" }] })).toEqual({
       content: "",
@@ -160,7 +163,9 @@ describe("thinking：内联标签、载体优先级与标记", () => {
   });
 
   it("思考标记：内联标签优先、按请求参数/实际思考兜底", () => {
-    expect(describeThinking({ reasoning_effort: "high" }, "r", "inline_tag")?.label).toBe("think 标签");
+    expect(describeThinking({ reasoning_effort: "high" }, "r", "inline_tag")?.label).toBe(
+      "think 标签",
+    );
     expect(describeThinking({ reasoning_effort: "high" }, "r", "reasoning_content")?.label).toBe(
       "reasoning_effort=high",
     );
@@ -189,7 +194,13 @@ describe("usage 归一化", () => {
   it("估算与展示用量：estimated 标记、total 由分项求和", () => {
     expect(estimateTokens("")).toBe(1);
     expect(estimateTokens("abcd")).toBe(1);
-    const usage = buildUsage({ promptTokens: 3, completionTokens: 2, ttftMs: 12, elapsedMs: 100, estimated: true });
+    const usage = buildUsage({
+      promptTokens: 3,
+      completionTokens: 2,
+      ttftMs: 12,
+      elapsedMs: 100,
+      estimated: true,
+    });
     expect(usage).toMatchObject({
       promptTokens: 3,
       completionTokens: 2,

@@ -29,9 +29,7 @@ const MESSAGES = [{ role: "user", content: "介绍一下网关" }];
 describe("离线 mock 与真实后端的事件形状一致（同一套解析器）", () => {
   it("mock 帧解析出的非增量事件序列与真实帧一致", async () => {
     const real = await collectReal();
-    const mock = await collect(
-      mockChatSseFrames({ model: "demo-fast", messages: MESSAGES }, {}),
-    );
+    const mock = await collect(mockChatSseFrames({ model: "demo-fast", messages: MESSAGES }, {}));
     const shape = (events: ChatEvent[]) => {
       const types: string[] = [];
       for (const event of events) {
@@ -50,7 +48,10 @@ describe("离线 mock 与真实后端的事件形状一致（同一套解析器�
 
   it("思考档位：非 none/default 时 mock 发 reasoning_content 帧，与真实后端载体一致", async () => {
     const lit = await collect(
-      mockChatSseFrames({ model: "demo-reasoning", messages: MESSAGES, reasoningEffort: "low" }, {}),
+      mockChatSseFrames(
+        { model: "demo-reasoning", messages: MESSAGES, reasoningEffort: "low" },
+        {},
+      ),
     );
     const reasonings = lit.filter((event) => event.type === "reasoning");
     expect(reasonings.length).toBeGreaterThan(0);
@@ -58,7 +59,10 @@ describe("离线 mock 与真实后端的事件形状一致（同一套解析器�
       if (event.type === "reasoning") expect(event.carrier).toBe("reasoning_content");
     }
     const plain = await collect(
-      mockChatSseFrames({ model: "demo-reasoning", messages: MESSAGES, reasoningEffort: "none" }, {}),
+      mockChatSseFrames(
+        { model: "demo-reasoning", messages: MESSAGES, reasoningEffort: "none" },
+        {},
+      ),
     );
     expect(plain.some((event) => event.type === "reasoning")).toBe(false);
   });
@@ -68,6 +72,10 @@ describe("离线 mock 与真实后端的事件形状一致（同一套解析器�
       mockChatSseFrames({ model: "demo-fast", messages: MESSAGES, fail: true }, {}),
     );
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "error", message: "模拟上游错误", code: "MOCK_UPSTREAM_ERROR" });
+    expect(events[0]).toMatchObject({
+      type: "error",
+      message: "模拟上游错误",
+      code: "MOCK_UPSTREAM_ERROR",
+    });
   });
 });

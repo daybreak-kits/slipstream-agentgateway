@@ -111,7 +111,9 @@ export function UsersPanel({
   const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserTreeNode | null>(null);
   /** 创建/重置成功返回的一次性密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
-  const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(null);
+  const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
+    null,
+  );
 
   const roleOptions = useMemo(
     () => roles.filter((item) => globalScope || item.key !== "admin"),
@@ -123,7 +125,10 @@ export function UsersPanel({
     [nodes, roleFilter],
   );
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const treeRows = useMemo(() => buildTreeRows(filteredNodes, [...rootIds]), [filteredNodes, rootIds]);
+  const treeRows = useMemo(
+    () => buildTreeRows(filteredNodes, [...rootIds]),
+    [filteredNodes, rootIds],
+  );
   const listRows = useMemo(
     () => [...filteredNodes].sort((a, b) => b.created_at_ms - a.created_at_ms),
     [filteredNodes],
@@ -138,7 +143,12 @@ export function UsersPanel({
   );
 
   const createUser = useMutation({
-    mutationFn: (values: { name: string; username: string; role: string; parentUserId: string | null }) =>
+    mutationFn: (values: {
+      name: string;
+      username: string;
+      role: string;
+      parentUserId: string | null;
+    }) =>
       controlPlane.users.create({
         name: values.name,
         ...(values.username !== "" ? { username: values.username } : {}),
@@ -217,7 +227,9 @@ export function UsersPanel({
         note: vars.note,
       }),
     onSuccess: (result) => {
-      toast.success("充值成功", { description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0) });
+      toast.success("充值成功", {
+        description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
+      });
       setTopupUser(null);
       onChanged();
     },
@@ -232,7 +244,9 @@ export function UsersPanel({
         note: vars.note,
       }),
     onSuccess: (result, vars) => {
-      toast.success("余额已调整", { description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0) });
+      toast.success("余额已调整", {
+        description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
+      });
       setAdjustUser(null);
       onChanged();
       void queryClient.invalidateQueries({ queryKey: ["user-ledger", vars.userId] });
@@ -254,7 +268,10 @@ export function UsersPanel({
   });
 
   const renderName = (user: UserTreeNode, level?: number) => (
-    <div className="flex items-center gap-1.5" style={level === undefined ? undefined : { paddingLeft: level * 14 }}>
+    <div
+      className="flex items-center gap-1.5"
+      style={level === undefined ? undefined : { paddingLeft: level * 14 }}
+    >
       {level !== undefined && level > 0 && <span className="text-2xs text-faint">└</span>}
       <div className="min-w-0 truncate font-medium text-title">{user.name}</div>
     </div>
@@ -265,25 +282,37 @@ export function UsersPanel({
       id: "user",
       header: "用户名称",
       accessorFn: (row) => row.name,
-      cell: (cell) => renderName(cell.row.original, view === "tree" ? treeLevel.get(cell.row.original.id) : undefined),
+      cell: (cell) =>
+        renderName(
+          cell.row.original,
+          view === "tree" ? treeLevel.get(cell.row.original.id) : undefined,
+        ),
     },
     {
       accessorKey: "username",
       header: "登录帐户",
-      cell: (cell) => <span className="font-mono text-2sm text-muted-foreground">{cell.row.original.username}</span>,
+      cell: (cell) => (
+        <span className="font-mono text-2sm text-muted-foreground">
+          {cell.row.original.username}
+        </span>
+      ),
     },
     {
       accessorKey: "role",
       header: "角色",
       cell: (cell) => (
-        <span className="text-2sm">{roleName.get(cell.row.original.role) ?? cell.row.original.role}</span>
+        <span className="text-2sm">
+          {roleName.get(cell.row.original.role) ?? cell.row.original.role}
+        </span>
       ),
     },
     {
       accessorKey: "balance_micro",
       header: "余额",
       meta: { className: "text-right tnum" },
-      cell: (cell) => <span className="tnum text-title">{fmtCny(cell.row.original.balance_micro)}</span>,
+      cell: (cell) => (
+        <span className="tnum text-title">{fmtCny(cell.row.original.balance_micro)}</span>
+      ),
     },
     {
       id: "keys",
@@ -355,7 +384,9 @@ export function UsersPanel({
               <ActionButton
                 action={disabledNow ? "enable" : "disable"}
                 size="dense"
-                disabled={patchStatus.isPending || (isRoot && !disabledNow) || (isSelf && !disabledNow)}
+                disabled={
+                  patchStatus.isPending || (isRoot && !disabledNow) || (isSelf && !disabledNow)
+                }
                 title={
                   isSelf && !disabledNow
                     ? "不能关闭当前登录账号"
@@ -406,15 +437,24 @@ export function UsersPanel({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center rounded-md border border-border p-0.5">
-          <Button variant={view === "tree" ? "primary" : "ghost"} size="sm" onClick={() => setView("tree")}>
+          <Button
+            variant={view === "tree" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setView("tree")}
+          >
             树视图
           </Button>
-          <Button variant={view === "list" ? "primary" : "ghost"} size="sm" onClick={() => setView("list")}>
+          <Button
+            variant={view === "list" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setView("list")}
+          >
             列表
           </Button>
         </div>
         <p className="text-2sm text-faint">
-          共 <span className="tnum">{filteredNodes.length}</span> 位用户 · 树视图按层级展开，列表按创建时间倒序
+          共 <span className="tnum">{filteredNodes.length}</span> 位用户 ·
+          树视图按层级展开，列表按创建时间倒序
         </p>
         {roleFilter !== null && (
           <Button variant="outline" size="sm" onClick={() => onRoleFilterChange(null)}>
@@ -422,7 +462,12 @@ export function UsersPanel({
           </Button>
         )}
         {canCreate && (
-          <Button variant="primary" size="sm" className="ml-auto" onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="primary"
+            size="sm"
+            className="ml-auto"
+            onClick={() => setCreateOpen(true)}
+          >
             <ACTION_ICONS.addUser className="h-3.5 w-3.5" /> 新建用户
           </Button>
         )}
@@ -431,7 +476,9 @@ export function UsersPanel({
       {nodes.length === 0 && !loading ? (
         <ErrorState
           title="还没有用户"
-          description={canCreate ? "新建第一位用户，或检查当前账号的数据范围。" : "当前账号没有可见的用户。"}
+          description={
+            canCreate ? "新建第一位用户，或检查当前账号的数据范围。" : "当前账号没有可见的用户。"
+          }
         />
       ) : (
         <DataTable

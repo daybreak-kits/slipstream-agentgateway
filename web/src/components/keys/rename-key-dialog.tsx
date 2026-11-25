@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -18,7 +23,13 @@ interface RenameKeyDialogProps {
 }
 
 /** 重命名连接密钥（控制台元数据，不影响数据面）。 */
-export function RenameKeyDialog({ open, keyName, pending, onClose, onSubmit }: RenameKeyDialogProps) {
+export function RenameKeyDialog({
+  open,
+  keyName,
+  pending,
+  onClose,
+  onSubmit,
+}: RenameKeyDialogProps) {
   const [name, setName] = useState("");
 
   const isOpen = open && keyName !== null;
@@ -41,39 +52,39 @@ export function RenameKeyDialog({ open, keyName, pending, onClose, onSubmit }: R
 
   return (
     <>
-    <Dialog
-      open={isOpen}
-      onOpenChange={(next) => {
-        if (!next) guard.requestClose();
-      }}
-    >
-      <DialogContent className="max-w-sm" onSubmit={submit} submitDisabled={pending}>
-        <DialogHeader>
-          <DialogTitle>重命名密钥</DialogTitle>
-          <DialogDescription>名称只用于控制台展示，可随时再改。</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor="rename-key-name">密钥名称</Label>
-          <Input
-            id="rename-key-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={255}
-            disabled={pending}
-            autoComplete="off"
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
-            取消
-          </Button>
-          <Button onClick={submit} disabled={pending || name.trim().length === 0}>
-            {pending ? "保存中…" : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+      <Dialog
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
+        <DialogContent className="max-w-sm" onSubmit={submit} submitDisabled={pending}>
+          <DialogHeader>
+            <DialogTitle>重命名密钥</DialogTitle>
+            <DialogDescription>名称只用于控制台展示，可随时再改。</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="rename-key-name">密钥名称</Label>
+            <Input
+              id="rename-key-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={255}
+              disabled={pending}
+              autoComplete="off"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+              取消
+            </Button>
+            <Button onClick={submit} disabled={pending || name.trim().length === 0}>
+              {pending ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }

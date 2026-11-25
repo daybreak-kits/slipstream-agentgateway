@@ -72,9 +72,10 @@ export function splitInlineThinking(
 }
 
 /** 正文可能是字符串，也可能是 content parts 数组；思考型 part 单独收走。 */
-export function splitContentParts(
-  content: string | ChatContentPart[] | null | undefined,
-): { text: string; thinking: string } {
+export function splitContentParts(content: string | ChatContentPart[] | null | undefined): {
+  text: string;
+  thinking: string;
+} {
   if (!Array.isArray(content)) {
     return { text: typeof content === "string" ? content : "", thinking: "" };
   }

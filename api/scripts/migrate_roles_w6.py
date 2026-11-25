@@ -105,11 +105,7 @@ class RoleMigrationPlan:
 
 def _ensure_schema(session) -> None:
     inspector = inspect(session.connection())
-    missing = [
-        table
-        for table in ("users", "admin_roles")
-        if not inspector.has_table(table)
-    ]
+    missing = [table for table in ("users", "admin_roles") if not inspector.has_table(table)]
     if missing:
         raise RoleMigrationError(
             "数据库缺少表 "
@@ -129,9 +125,7 @@ def _grants(row: AdminRoleORM) -> frozenset[str] | str:
             f"角色 {row.key} ({row.id}) 的 permissions_json 不是合法 JSON: {exc}"
         ) from exc
     if not isinstance(data, list):
-        raise RoleMigrationError(
-            f"角色 {row.key} ({row.id}) 的 permissions_json 不是数组"
-        )
+        raise RoleMigrationError(f"角色 {row.key} ({row.id}) 的 permissions_json 不是数组")
     return frozenset(str(item) for item in data)
 
 
@@ -148,9 +142,7 @@ def _build_plan(
     plan = RoleMigrationPlan()
 
     for target_key, old_keys in TARGET_GROUPS:
-        sources = [
-            (old, rows_by_key[old]) for old in old_keys if old in rows_by_key
-        ]
+        sources = [(old, rows_by_key[old]) for old in old_keys if old in rows_by_key]
         target = rows_by_key.get(target_key)
 
         if _grant_diff([row for _, row in sources]):
@@ -168,9 +160,7 @@ def _build_plan(
                     f"与旧角色 {', '.join(old for old, _ in sources)} 的内置属性不同；"
                     "拒绝静默合并"
                 )
-            if _grants(target) != _grants(sources[0][1]) and user_counts.get(
-                target_key, 0
-            ):
+            if _grants(target) != _grants(sources[0][1]) and user_counts.get(target_key, 0):
                 raise RoleMigrationConflict(
                     f"角色 {target_key} 已有 {user_counts[target_key]} 个成员，"
                     f"但旧角色 {sources[0][0]} 的权限集合不同；"
@@ -193,9 +183,7 @@ def _build_plan(
             kept_id = representative.id if representative is not None else ""
             for index, (old, row) in enumerate(sources):
                 if index == 0:
-                    plan.roles_renamed.append(
-                        {"id": row.id, "old": old, "new": target_key}
-                    )
+                    plan.roles_renamed.append({"id": row.id, "old": old, "new": target_key})
                 else:
                     plan.roles_merged.append(
                         {
@@ -240,9 +228,7 @@ def run_role_migration(session, *, apply: bool) -> RoleMigrationPlan:
     simply do not exist after a successful pass, so a re-run plans nothing.
     """
     _ensure_schema(session)
-    rows_by_key = {
-        row.key: row for row in session.scalars(select(AdminRoleORM)).all()
-    }
+    rows_by_key = {row.key: row for row in session.scalars(select(AdminRoleORM)).all()}
     user_counts = {
         str(key): int(count)
         for key, count in session.execute(
@@ -256,9 +242,7 @@ def run_role_migration(session, *, apply: bool) -> RoleMigrationPlan:
     # Apply the role-row side first: the grant copy onto an existing new-code
     # row must happen before users are pointed at it.
     for target_key, old_keys in TARGET_GROUPS:
-        sources = [
-            (old, rows_by_key[old]) for old in old_keys if old in rows_by_key
-        ]
+        sources = [(old, rows_by_key[old]) for old in old_keys if old in rows_by_key]
         target = rows_by_key.get(target_key)
         if sources:
             representative = sources[0][1]
@@ -277,9 +261,7 @@ def run_role_migration(session, *, apply: bool) -> RoleMigrationPlan:
             else:
                 representative.key = target_key
                 if representative.builtin and target_key in BUILTIN_DISPLAY:
-                    representative.name, representative.description = BUILTIN_DISPLAY[
-                        target_key
-                    ]
+                    representative.name, representative.description = BUILTIN_DISPLAY[target_key]
                 for _old, row in sources[1:]:
                     session.delete(row)
                 for old, _row in sources:
@@ -289,9 +271,7 @@ def run_role_migration(session, *, apply: bool) -> RoleMigrationPlan:
         # Users can carry a retired key even when its admin_roles row is gone
         # (the old code fell back to the built-in definition). Always rewrite.
         for old in old_keys:
-            session.execute(
-                update(UserORM).where(UserORM.role == old).values(role=target_key)
-            )
+            session.execute(update(UserORM).where(UserORM.role == old).values(role=target_key))
 
     session.flush()
     # A database where the old built-in row was missing entirely still needs
@@ -302,9 +282,7 @@ def run_role_migration(session, *, apply: bool) -> RoleMigrationPlan:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--database-url", default=None, help="defaults to SLIPSTREAM_DATABASE_URL"
-    )
+    parser.add_argument("--database-url", default=None, help="defaults to SLIPSTREAM_DATABASE_URL")
     parser.add_argument(
         "--apply", action="store_true", help="write the migration (default: dry-run)"
     )
@@ -352,8 +330,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  改名: role {item['id']}: {item['old']} -> {item['new']}")
     for item in payload["roles_merged"]:
         print(
-            f"  合并: role {item['id']}: {item['old']} -> {item['new']}"
-            f"（保留 {item['kept_id']}）"
+            f"  合并: role {item['id']}: {item['old']} -> {item['new']}（保留 {item['kept_id']}）"
         )
     for warning in payload["warnings"]:
         print(f"  警告: {warning}")

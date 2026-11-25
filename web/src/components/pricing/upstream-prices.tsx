@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -146,16 +152,20 @@ export function UpstreamPricesSection() {
   );
   // W4-G：任一行有未保存的价目草稿就算页面 dirty，离页（侧栏/刷新）先确认。
   const rowsDirty = useMemo(
-    () => models.some((model) => {
-      const draft = drafts[model.id];
-      return draft !== undefined && isDirty(model, draft);
-    }),
+    () =>
+      models.some((model) => {
+        const draft = drafts[model.id];
+        return draft !== undefined && isDirty(model, draft);
+      }),
     [models, drafts],
   );
   // JSON 里未修正的非法文本尚未应用到表格，也算未保存修改（离页确认沿用同一个 guard）。
   const hasPendingJson = jsonTouched && jsonIssues.length > 0;
   const pageDirty = rowsDirty || hasPendingJson;
-  const leaveGuard = useDirtyGuard(pageDirty, "离开将丢失未保存的价目修改；Enter 或「保存」可先落盘。");
+  const leaveGuard = useDirtyGuard(
+    pageDirty,
+    "离开将丢失未保存的价目修改；Enter 或「保存」可先落盘。",
+  );
   const allSelected = filtered.length > 0 && filtered.every((model) => selected.has(model.id));
   const someSelected = selected.size > 0 && !allSelected;
 
@@ -190,7 +200,9 @@ export function UpstreamPricesSection() {
     onSuccess: (result, body) => {
       toast.success("价目 JSON 已保存", {
         description:
-          "已更新 " + result.changed + " 项" +
+          "已更新 " +
+          result.changed +
+          " 项" +
           (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
       });
       // 只丢弃文档已覆盖的行草稿：JSON 未映射的表格草稿保留，避免保存后静默丢稿（W8 复审 B3）。
@@ -352,9 +364,7 @@ export function UpstreamPricesSection() {
       width: "8rem",
       sortable: true,
       sortValue: (model) => model.upstream_name ?? "",
-      cell: (model) => (
-        <span className="text-body">{model.upstream_name ?? "-"}</span>
-      ),
+      cell: (model) => <span className="text-body">{model.upstream_name ?? "-"}</span>,
     },
     {
       key: "type",
@@ -510,7 +520,12 @@ export function UpstreamPricesSection() {
             </Button>
             {dirty ? (
               <>
-                <Button size="dense" variant="ghost" onClick={() => resetDraft(model.id)} disabled={saving}>
+                <Button
+                  size="dense"
+                  variant="ghost"
+                  onClick={() => resetDraft(model.id)}
+                  disabled={saving}
+                >
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 撤销
                 </Button>
                 <Button
@@ -528,16 +543,17 @@ export function UpstreamPricesSection() {
     },
   ];
 
-  const batchBar = canEdit && selected.size > 0 ? (
-    <>
-      <span className="text-2xs text-faint">
-        已选 <span className="tnum font-medium text-title">{selected.size}</span>
-      </span>
-      <Button size="sm" disabled={save.isPending} onClick={() => setBatchOpen(true)}>
-        <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
-      </Button>
-    </>
-  ) : null;
+  const batchBar =
+    canEdit && selected.size > 0 ? (
+      <>
+        <span className="text-2xs text-faint">
+          已选 <span className="tnum font-medium text-title">{selected.size}</span>
+        </span>
+        <Button size="sm" disabled={save.isPending} onClick={() => setBatchOpen(true)}>
+          <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
+        </Button>
+      </>
+    ) : null;
 
   // JSON 导入语义是「null / 空串 = 不改」，表达不了表格的「清空价格」；有这种待保存草稿时
   // 禁用 JSON 保存并提示切回表格，避免清空意图被静默丢掉。
@@ -576,29 +592,31 @@ export function UpstreamPricesSection() {
               ? "没有未保存的修改"
               : null;
 
-  const viewToggle = canEdit && models.length > 0 ? (
-    <ToggleGroup
-      type="single"
-      variant="outline"
-      size="sm"
-      value={view}
-      onValueChange={(next) => changeView(next === "json" ? "json" : "table")}
-      aria-label="价目视图"
-    >
-      <ToggleGroupItem value="table" aria-label="表格视图">
-        表格
-      </ToggleGroupItem>
-      <ToggleGroupItem value="json" aria-label="JSON 视图">
-        <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> JSON
-      </ToggleGroupItem>
-    </ToggleGroup>
-  ) : null;
+  const viewToggle =
+    canEdit && models.length > 0 ? (
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        value={view}
+        onValueChange={(next) => changeView(next === "json" ? "json" : "table")}
+        aria-label="价目视图"
+      >
+        <ToggleGroupItem value="table" aria-label="表格视图">
+          表格
+        </ToggleGroupItem>
+        <ToggleGroupItem value="json" aria-label="JSON 视图">
+          <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> JSON
+        </ToggleGroupItem>
+      </ToggleGroup>
+    ) : null;
 
-  const modelError = modelsQuery.error instanceof Error
-    ? modelsQuery.error.message
-    : modelsQuery.error
-      ? "上游进价加载失败"
-      : null;
+  const modelError =
+    modelsQuery.error instanceof Error
+      ? modelsQuery.error.message
+      : modelsQuery.error
+        ? "上游进价加载失败"
+        : null;
 
   return (
     <section className="space-y-3">
@@ -606,7 +624,8 @@ export function UpstreamPricesSection() {
         <div>
           <h2 className="text-sm font-semibold text-title">上游进价</h2>
           <p className="mt-1 text-2xs text-faint">
-            模型行成本与倍率是计费的现行权威（ADR-020）：花费 = 成本 × 倍率；保存后新请求按新价计费，历史账目不重算。
+            模型行成本与倍率是计费的现行权威（ADR-020）：花费 = 成本 ×
+            倍率；保存后新请求按新价计费，历史账目不重算。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -623,7 +642,8 @@ export function UpstreamPricesSection() {
 
       {!canReadModels ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
-          当前账号没有 <span className="font-medium text-body">upstream_models:read</span> 权限，看不到上游进价账。
+          当前账号没有 <span className="font-medium text-body">upstream_models:read</span>{" "}
+          权限，看不到上游进价账。
         </p>
       ) : !canCost ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
@@ -699,7 +719,9 @@ export function UpstreamPricesSection() {
       {jsonConfirm && jsonDocument !== null ? (
         <ConfirmDialog
           open
-          onOpenChange={(open) => { if (!open) setJsonConfirm(false); }}
+          onOpenChange={(open) => {
+            if (!open) setJsonConfirm(false);
+          }}
           title="确认保存价目 JSON？"
           description={priceImportConfirmDescription(jsonDocument)}
           confirmLabel="确认保存"
@@ -716,7 +738,9 @@ export function UpstreamPricesSection() {
 
 /** 批量改价（F4a 已验证模式）：入 / 出 / 倍率留空 = 不修改，前端逐条 PATCH 模型行。 */
 function BatchPriceDialog({
-  ids, onDone, onClose,
+  ids,
+  onDone,
+  onClose,
 }: {
   ids: string[];
   onDone: () => void;
@@ -736,9 +760,12 @@ function BatchPriceDialog({
   const outNum = numericOf(output);
   const markupNum = numericOf(markup);
   const invalid =
-    Number.isNaN(inNum) || (inNum !== null && inNum < 0) ||
-    Number.isNaN(outNum) || (outNum !== null && outNum < 0) ||
-    Number.isNaN(markupNum) || (markupNum !== null && (markupNum <= 0 || markupNum > 100));
+    Number.isNaN(inNum) ||
+    (inNum !== null && inNum < 0) ||
+    Number.isNaN(outNum) ||
+    (outNum !== null && outNum < 0) ||
+    Number.isNaN(markupNum) ||
+    (markupNum !== null && (markupNum <= 0 || markupNum > 100));
   const nothingFilled = input.trim() === "" && output.trim() === "" && markup.trim() === "";
 
   // W4-G 弹窗草稿守卫（D11 统一实现）：填了内容后 Esc/遮罩/取消先确认「放弃修改？」。
@@ -769,7 +796,11 @@ function BatchPriceDialog({
       } else {
         toast.warning("批量改价部分完成", {
           description:
-            "成功 " + (total - failed) + " 个；失败 " + failed + " 个" +
+            "成功 " +
+            (total - failed) +
+            " 个；失败 " +
+            failed +
+            " 个" +
             (firstError ? "：" + firstError.message : ""),
         });
       }
@@ -781,64 +812,76 @@ function BatchPriceDialog({
 
   return (
     <>
-    <Dialog open onOpenChange={(open) => { if (!open) guard.requestClose(); }}>
-      <DialogContent className="max-w-md" onSubmit={() => apply.mutate()} submitDisabled={invalid || nothingFilled || apply.isPending}>
-        <DialogHeader>
-          <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
-        </DialogHeader>
-        <p className="text-2xs text-faint">
-          逐条写入模型行进价（现行权威，ADR-020）；留空的字段保持每行原值不变。派生售价随「成本 × 倍率」即时更新。
-        </p>
-        <div className="grid grid-cols-3 gap-2">
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">入价 {UNIT_HINT}</span>
-            <Input
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="留空不动"
-              inputMode="decimal"
-              aria-label="批量入价"
-              className="tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">出价 {UNIT_HINT}</span>
-            <Input
-              value={output}
-              onChange={(event) => setOutput(event.target.value)}
-              placeholder="留空不动"
-              inputMode="decimal"
-              aria-label="批量出价"
-              className="tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-2xs text-faint">倍率</span>
-            <Input
-              value={markup}
-              onChange={(event) => setMarkup(event.target.value)}
-              placeholder="留空不动"
-              inputMode="decimal"
-              aria-label="批量倍率"
-              className="tabular-nums"
-            />
-          </label>
-        </div>
-        {invalid ? (
-          <p className="text-2xs text-danger-text">成本必须是非负数，倍率需在 (0, 100]。</p>
-        ) : null}
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose}>取消</Button>
-          <Button
-            onClick={() => apply.mutate()}
-            disabled={invalid || nothingFilled || apply.isPending}
-          >
-            {apply.isPending ? "保存中…" : "应用到已选模型"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => apply.mutate()}
+          submitDisabled={invalid || nothingFilled || apply.isPending}
+        >
+          <DialogHeader>
+            <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
+          </DialogHeader>
+          <p className="text-2xs text-faint">
+            逐条写入模型行进价（现行权威，ADR-020）；留空的字段保持每行原值不变。派生售价随「成本 ×
+            倍率」即时更新。
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">入价 {UNIT_HINT}</span>
+              <Input
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="留空不动"
+                inputMode="decimal"
+                aria-label="批量入价"
+                className="tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">出价 {UNIT_HINT}</span>
+              <Input
+                value={output}
+                onChange={(event) => setOutput(event.target.value)}
+                placeholder="留空不动"
+                inputMode="decimal"
+                aria-label="批量出价"
+                className="tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-2xs text-faint">倍率</span>
+              <Input
+                value={markup}
+                onChange={(event) => setMarkup(event.target.value)}
+                placeholder="留空不动"
+                inputMode="decimal"
+                aria-label="批量倍率"
+                className="tabular-nums"
+              />
+            </label>
+          </div>
+          {invalid ? (
+            <p className="text-2xs text-danger-text">成本必须是非负数，倍率需在 (0, 100]。</p>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              onClick={() => apply.mutate()}
+              disabled={invalid || nothingFilled || apply.isPending}
+            >
+              {apply.isPending ? "保存中…" : "应用到已选模型"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }

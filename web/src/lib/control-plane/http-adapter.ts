@@ -49,9 +49,19 @@ import type {
 
 import { apiErrorFromResponse, networkError, timeoutError, ApiError } from "./errors";
 import type { ControlPlane } from "./operations";
-import type { AvailabilityPatchResult, ModelListOptions, ModelsOperations } from "./operations/models";
+import type {
+  AvailabilityPatchResult,
+  ModelListOptions,
+  ModelsOperations,
+} from "./operations/models";
 import type { LogListQuery, LogsOperations } from "./operations/logs";
-import type { BalanceResult, CreatedUser, DeleteUserResult, PasswordResetResult, UsersOperations } from "./operations/users";
+import type {
+  BalanceResult,
+  CreatedUser,
+  DeleteUserResult,
+  PasswordResetResult,
+  UsersOperations,
+} from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
 import type { AuditsOperations } from "./operations/audits";
 import type {
@@ -62,7 +72,12 @@ import type {
 import type { SystemOperations, SystemStatus } from "./operations/system";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
-import type { PricesOperations, PriceExportFile, UpstreamPriceInput, UpstreamPriceRow } from "./operations/prices";
+import type {
+  PricesOperations,
+  PriceExportFile,
+  UpstreamPriceInput,
+  UpstreamPriceRow,
+} from "./operations/prices";
 import type {
   GovernanceOperations,
   GuardrailConfig,
@@ -130,10 +145,7 @@ export interface HttpRequester {
  */
 export function reportFailure(err: ApiError, isQuery: boolean): void {
   const description =
-    err.code +
-    "：" +
-    err.message +
-    (err.requestId ? "（request_id " + err.requestId + "）" : "");
+    err.code + "：" + err.message + (err.requestId ? "（request_id " + err.requestId + "）" : "");
   if (!isQuery) {
     toast.error("请求失败", { description });
     return;
@@ -179,10 +191,13 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     const controller = new AbortController();
     if (external) {
       if (external.aborted) controller.abort(external.reason);
-      else external.addEventListener("abort", () => controller.abort(external.reason), { once: true });
+      else
+        external.addEventListener("abort", () => controller.abort(external.reason), { once: true });
     }
     const timer =
-      timeoutMs > 0 ? setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), timeoutMs) : 0;
+      timeoutMs > 0
+        ? setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), timeoutMs)
+        : 0;
     let res: Response;
     try {
       res = await fetch(baseUrl + path, {
@@ -224,7 +239,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     return res;
   }
 
-  const requester: HttpRequester = async <T,>(req: HttpRequest): Promise<T> => {
+  const requester: HttpRequester = async <T>(req: HttpRequest): Promise<T> => {
     const res = await send(req, true);
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
@@ -240,7 +255,11 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
   const keys = (id: string) => one(id) + "/keys";
   return {
     list: async (opts) => {
-      const payload = await request<UpstreamRow[] | ListEnvelope<UpstreamRow>>({ method: "GET", path: base, options: opts });
+      const payload = await request<UpstreamRow[] | ListEnvelope<UpstreamRow>>({
+        method: "GET",
+        path: base,
+        options: opts,
+      });
       return unwrapList(payload).items;
     },
     get: (id, opts) => request<UpstreamRow>({ method: "GET", path: one(id), options: opts }),
@@ -250,25 +269,46 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
       await request<unknown>({ method: "DELETE", path: one(id) });
     },
     batch: (input) => request({ method: "PATCH", path: base + "/batch", body: input }),
-    discoverModels: (id, input) => request<ProbeResultView>({ method: "POST", path: one(id) + "/discover-models", body: input }),
-    importModels: (id, input) => request({ method: "POST", path: one(id) + "/import-models", body: input }),
+    discoverModels: (id, input) =>
+      request<ProbeResultView>({ method: "POST", path: one(id) + "/discover-models", body: input }),
+    importModels: (id, input) =>
+      request({ method: "POST", path: one(id) + "/import-models", body: input }),
     listKeys: (id, opts) => request({ method: "GET", path: keys(id), options: opts }),
     createKey: (id, input) => request({ method: "POST", path: keys(id), body: input }),
     updateKey: (id, keyId, input) =>
       request({ method: "PATCH", path: keys(id) + "/" + encodeURIComponent(keyId), body: input }),
     removeKey: async (id, keyId) => {
-      await request<unknown>({ method: "DELETE", path: keys(id) + "/" + encodeURIComponent(keyId) });
+      await request<unknown>({
+        method: "DELETE",
+        path: keys(id) + "/" + encodeURIComponent(keyId),
+      });
     },
     batchDeleteKeys: (id, input) =>
-      request<KeyBatchDeleteResult>({ method: "POST", path: keys(id) + "/batch-delete", body: input }),
-    testKeys: (id, input) => request<KeyTestResult>({ method: "POST", path: keys(id) + "/test", body: input }),
+      request<KeyBatchDeleteResult>({
+        method: "POST",
+        path: keys(id) + "/batch-delete",
+        body: input,
+      }),
+    testKeys: (id, input) =>
+      request<KeyTestResult>({ method: "POST", path: keys(id) + "/test", body: input }),
     probeModels: (id, input, opts) =>
-      request<ModelProbeResponse>({ method: "POST", path: one(id) + "/models/probe", body: input, options: opts }),
+      request<ModelProbeResponse>({
+        method: "POST",
+        path: one(id) + "/models/probe",
+        body: input,
+        options: opts,
+      }),
     listModelTestResults: (id, opts) =>
-      request<ModelTestResultsResponse>({ method: "GET", path: one(id) + "/models/test-results", options: opts }),
+      request<ModelTestResultsResponse>({
+        method: "GET",
+        path: one(id) + "/models/test-results",
+        options: opts,
+      }),
     getTransforms: (id) => request({ method: "GET", path: one(id) + "/transforms" }),
-    saveTransforms: (id, value) => request({ method: "PUT", path: one(id) + "/transforms", body: value }),
-    previewTransforms: (id, value) => request({ method: "POST", path: one(id) + "/transforms/preview", body: value }),
+    saveTransforms: (id, value) =>
+      request({ method: "PUT", path: one(id) + "/transforms", body: value }),
+    previewTransforms: (id, value) =>
+      request({ method: "POST", path: one(id) + "/transforms/preview", body: value }),
     sampleTransforms: (id, input) =>
       request({ method: "POST", path: one(id) + "/transforms/sample", body: input }),
   };
@@ -293,18 +333,31 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       return unwrapList(payload).items;
     },
     updateUpstreamModel: (id, input) =>
-      request<UpstreamModel>({ method: "PATCH", path: upstream + "/" + encodeURIComponent(id), body: input }),
-    createUpstreamModel: (input) => request<UpstreamModel>({ method: "POST", path: upstream, body: input }),
+      request<UpstreamModel>({
+        method: "PATCH",
+        path: upstream + "/" + encodeURIComponent(id),
+        body: input,
+      }),
+    createUpstreamModel: (input) =>
+      request<UpstreamModel>({ method: "POST", path: upstream, body: input }),
     removeUpstreamModel: async (id) => {
       await request<unknown>({ method: "DELETE", path: upstream + "/" + encodeURIComponent(id) });
     },
     bulkUpstreamModels: (input) =>
       request<ModelBatchResult>({ method: "PATCH", path: upstream + "/batch", body: input }),
     adoptModelsDev: (id) =>
-      request<AdoptModelsDevResult>({ method: "POST", path: upstream + "/" + encodeURIComponent(id) + "/adopt-modelsdev" }),
-    adoptAllModelsDev: () => request<AdoptModelsDevBatchResult>({ method: "POST", path: upstream + "/adopt-modelsdev" }),
+      request<AdoptModelsDevResult>({
+        method: "POST",
+        path: upstream + "/" + encodeURIComponent(id) + "/adopt-modelsdev",
+      }),
+    adoptAllModelsDev: () =>
+      request<AdoptModelsDevBatchResult>({ method: "POST", path: upstream + "/adopt-modelsdev" }),
     modelsDevStatus: (options) =>
-      request<ModelsDevSnapshotStatus>({ method: "GET", path: upstream + "/modelsdev-status", options }),
+      request<ModelsDevSnapshotStatus>({
+        method: "GET",
+        path: upstream + "/modelsdev-status",
+        options,
+      }),
 
     listModelTargets: async (options) => {
       const payload = await request<ModelTarget[] | ListEnvelope<ModelTarget>>({
@@ -323,11 +376,19 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload).items;
     },
-    createPublicModel: (input) => request<PublicModel>({ method: "POST", path: publicModels, body: input }),
+    createPublicModel: (input) =>
+      request<PublicModel>({ method: "POST", path: publicModels, body: input }),
     updatePublicModel: (id, input) =>
-      request<PublicModel>({ method: "PATCH", path: publicModels + "/" + encodeURIComponent(id), body: input }),
+      request<PublicModel>({
+        method: "PATCH",
+        path: publicModels + "/" + encodeURIComponent(id),
+        body: input,
+      }),
     removePublicModel: async (id) => {
-      await request<unknown>({ method: "DELETE", path: publicModels + "/" + encodeURIComponent(id) });
+      await request<unknown>({
+        method: "DELETE",
+        path: publicModels + "/" + encodeURIComponent(id),
+      });
     },
     bulkPublicModels: (input) =>
       request<ModelBatchResult>({ method: "PATCH", path: publicModels + "/batch", body: input }),
@@ -342,7 +403,11 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
     },
     createRule: (input) => request<AvailabilityRule>({ method: "POST", path: rules, body: input }),
     updateRule: async (id, input) => {
-      await request<unknown>({ method: "PATCH", path: rules + "/" + encodeURIComponent(id), body: input });
+      await request<unknown>({
+        method: "PATCH",
+        path: rules + "/" + encodeURIComponent(id),
+        body: input,
+      });
     },
     removeRule: async (id) => {
       await request<unknown>({ method: "DELETE", path: rules + "/" + encodeURIComponent(id) });
@@ -369,10 +434,15 @@ function windowQuery(window: ReportWindow): string {
 export function createHttpReports(request: HttpRequester): ReportsOperations {
   return {
     overview: (window, options) => {
-      const query = window.kind === "custom"
-        ? "?from_ms=" + String(window.fromMs) + "&to_ms=" + String(window.toMs)
-        : "";
-      return request<ReportsOverviewOut>({ method: "GET", path: "/admin/reports/overview" + query, options });
+      const query =
+        window.kind === "custom"
+          ? "?from_ms=" + String(window.fromMs) + "&to_ms=" + String(window.toMs)
+          : "";
+      return request<ReportsOverviewOut>({
+        method: "GET",
+        path: "/admin/reports/overview" + query,
+        options,
+      });
     },
     timeseries: (query: TimeseriesQuery, options) => {
       const params = new URLSearchParams(windowQuery(query.window));
@@ -387,7 +457,11 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
     },
     latency: (window, options) => {
       const query = window ? "?" + windowQuery(window) : "";
-      return request<LatencyReportOut>({ method: "GET", path: "/admin/reports/latency" + query, options });
+      return request<LatencyReportOut>({
+        method: "GET",
+        path: "/admin/reports/latency" + query,
+        options,
+      });
     },
     heatmap: (query: HeatmapQuery, options) =>
       request<HeatmapReportOut>({
@@ -403,7 +477,11 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
       if (query.focus?.trim()) params.set("focus", query.focus.trim());
       if (query.q?.trim()) params.set("q", query.q.trim());
       if (query.topN && query.topN > 0) params.set("top_n", String(query.topN));
-      return request<FlowReportOut>({ method: "GET", path: "/admin/reports/flow?" + params.toString(), options });
+      return request<FlowReportOut>({
+        method: "GET",
+        path: "/admin/reports/flow?" + params.toString(),
+        options,
+      });
     },
     health: (options) => request<HealthReport>({ method: "GET", path: "/admin/health", options }),
     revisions: async (limit, options) => {
@@ -477,16 +555,29 @@ export function createHttpAuth(): AuthOperations {
 /** 用户/运营设置的 HTTP 实现。 */
 export function createHttpSettings(request: HttpRequester): SettingsOperations {
   return {
-    connection: (options) => request<ConnectionInfo>({ method: "GET", path: "/admin/connection", options }),
-    preferences: (options) => request<UserPreferences>({ method: "GET", path: "/admin/auth/preferences", options }),
-    savePreferences: (next) => request<UserPreferences>({ method: "PUT", path: "/admin/auth/preferences", body: next }),
+    connection: (options) =>
+      request<ConnectionInfo>({ method: "GET", path: "/admin/connection", options }),
+    preferences: (options) =>
+      request<UserPreferences>({ method: "GET", path: "/admin/auth/preferences", options }),
+    savePreferences: (next) =>
+      request<UserPreferences>({ method: "PUT", path: "/admin/auth/preferences", body: next }),
     saveProfile: async (body) => {
-      await request<unknown>({ method: "PATCH", path: "/admin/auth/me", body: { name: body.name } });
+      await request<unknown>({
+        method: "PATCH",
+        path: "/admin/auth/me",
+        body: { name: body.name },
+      });
     },
-    getSettings: (options) => request<SettingsResponse>({ method: "GET", path: "/admin/settings", options }),
+    getSettings: (options) =>
+      request<SettingsResponse>({ method: "GET", path: "/admin/settings", options }),
     saveSettings: (values) =>
-      request<{ values: Record<string, string> }>({ method: "PUT", path: "/admin/settings", body: { values } }),
-    getSettingsSchema: (options) => request<SettingsSchemaPayload>({ method: "GET", path: "/admin/settings/schema", options }),
+      request<{ values: Record<string, string> }>({
+        method: "PUT",
+        path: "/admin/settings",
+        body: { values },
+      }),
+    getSettingsSchema: (options) =>
+      request<SettingsSchemaPayload>({ method: "GET", path: "/admin/settings/schema", options }),
     changePassword: (body: SelfPasswordChange) =>
       request<{ ok: boolean; revoked_sessions: number }>({
         method: "POST",
@@ -495,7 +586,11 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
       }),
     mySpend: (query, options) => {
       const params = new URLSearchParams({ range: query.range, scope: query.scope });
-      return request<MySpendResponse>({ method: "GET", path: "/admin/bills/my-spend?" + params.toString(), options });
+      return request<MySpendResponse>({
+        method: "GET",
+        path: "/admin/bills/my-spend?" + params.toString(),
+        options,
+      });
     },
   };
 }
@@ -504,35 +599,62 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
 export function createHttpPrices(request: HttpRequester): PricesOperations {
   return {
     upstreamPrices: (options) =>
-      request<UpstreamPriceRow[]>({ method: "GET", path: "/admin/prices/upstream?page_size=200", options }),
+      request<UpstreamPriceRow[]>({
+        method: "GET",
+        path: "/admin/prices/upstream?page_size=200",
+        options,
+      }),
     addUpstreamPrice: (body: UpstreamPriceInput) =>
       request<UpstreamPriceRow>({ method: "POST", path: "/admin/prices/upstream", body }),
     publicModelPrices: (options) =>
       request<PublicModelPrice[]>({ method: "GET", path: "/admin/prices/public-models", options }),
-    exportPrices: (options) => request<PriceExportFile>({ method: "GET", path: "/admin/prices/export", options }),
+    exportPrices: (options) =>
+      request<PriceExportFile>({ method: "GET", path: "/admin/prices/export", options }),
     importPrices: (body) =>
-      request<{ changed: number; skipped?: number }>({ method: "POST", path: "/admin/prices/import", body }),
+      request<{ changed: number; skipped?: number }>({
+        method: "POST",
+        path: "/admin/prices/import",
+        body,
+      }),
   };
 }
 
 /** 网关策略三文档（ADR-023 #3）的 HTTP 实现。 */
 export function createHttpGovernance(request: HttpRequester): GovernanceOperations {
   return {
-    policies: (options) => request<PoliciesResponse>({ method: "GET", path: "/admin/policies", options }),
+    policies: (options) =>
+      request<PoliciesResponse>({ method: "GET", path: "/admin/policies", options }),
     savePolicies: (config: PolicyConfig) =>
       request<PoliciesResponse>({ method: "PUT", path: "/admin/policies", body: { config } }),
     resetPolicies: () => request<PoliciesResponse>({ method: "DELETE", path: "/admin/policies" }),
-    guardrails: (options) => request<GuardrailsResponse>({ method: "GET", path: "/admin/guardrails", options }),
+    guardrails: (options) =>
+      request<GuardrailsResponse>({ method: "GET", path: "/admin/guardrails", options }),
     saveGuardrails: (config: GuardrailConfig) =>
       request<GuardrailsResponse>({ method: "PUT", path: "/admin/guardrails", body: { config } }),
-    resetGuardrails: () => request<GuardrailsResponse>({ method: "DELETE", path: "/admin/guardrails" }),
-    mcpServers: (options) => request<McpServersResponse>({ method: "GET", path: "/admin/mcp-servers", options }),
-    saveMcpServers: (config) => request<McpServersResponse>({ method: "PUT", path: "/admin/mcp-servers", body: config }),
+    resetGuardrails: () =>
+      request<GuardrailsResponse>({ method: "DELETE", path: "/admin/guardrails" }),
+    mcpServers: (options) =>
+      request<McpServersResponse>({ method: "GET", path: "/admin/mcp-servers", options }),
+    saveMcpServers: (config) =>
+      request<McpServersResponse>({ method: "PUT", path: "/admin/mcp-servers", body: config }),
     validatePolicies: (config) =>
-      request<ValidateResult>({ method: "POST", path: "/admin/policies/validate", body: { config } }),
+      request<ValidateResult>({
+        method: "POST",
+        path: "/admin/policies/validate",
+        body: { config },
+      }),
     validateGuardrails: (config) =>
-      request<ValidateResult>({ method: "POST", path: "/admin/guardrails/validate", body: { config } }),
-    validateMcp: (config) => request<ValidateResult>({ method: "POST", path: "/admin/mcp-servers/validate", body: config }),
+      request<ValidateResult>({
+        method: "POST",
+        path: "/admin/guardrails/validate",
+        body: { config },
+      }),
+    validateMcp: (config) =>
+      request<ValidateResult>({
+        method: "POST",
+        path: "/admin/mcp-servers/validate",
+        body: config,
+      }),
   };
 }
 
@@ -540,12 +662,21 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
 export function createHttpConfig(request: HttpRequester): ConfigOperations {
   return {
     revisions: (options) => {
-      const path = "/admin/config/revisions" + (options?.limit ? "?limit=" + String(options.limit) : "");
+      const path =
+        "/admin/config/revisions" + (options?.limit ? "?limit=" + String(options.limit) : "");
       return request<ConfigRevision[]>({ method: "GET", path, options });
     },
-    rollback: (id) => request<ConfigRevision>({ method: "POST", path: "/admin/config/rollback/" + encodeURIComponent(id) }),
+    rollback: (id) =>
+      request<ConfigRevision>({
+        method: "POST",
+        path: "/admin/config/rollback/" + encodeURIComponent(id),
+      }),
     apply: (reason) =>
-      request<ApplyRevision>({ method: "POST", path: "/admin/config/apply", body: reason ? { reason } : {} }),
+      request<ApplyRevision>({
+        method: "POST",
+        path: "/admin/config/apply",
+        body: reason ? { reason } : {},
+      }),
   };
 }
 
@@ -554,15 +685,24 @@ export function createHttpRoles(request: HttpRequester): RolesOperations {
   const base = "/admin/roles";
   return {
     list: async (options) => {
-      const payload = await request<{ items: RoleDefinition[]; total: number }>({ method: "GET", path: base, options });
+      const payload = await request<{ items: RoleDefinition[]; total: number }>({
+        method: "GET",
+        path: base,
+        options,
+      });
       return payload.items;
     },
     permissions: async (options) => {
-      const payload = await request<{ groups: PermissionGroup[] }>({ method: "GET", path: "/admin/permissions", options });
+      const payload = await request<{ groups: PermissionGroup[] }>({
+        method: "GET",
+        path: "/admin/permissions",
+        options,
+      });
       return payload.groups;
     },
     create: (body) => request<RoleDefinition>({ method: "POST", path: base, body }),
-    update: (id, body) => request<RoleDefinition>({ method: "PATCH", path: base + "/" + encodeURIComponent(id), body }),
+    update: (id, body) =>
+      request<RoleDefinition>({ method: "PATCH", path: base + "/" + encodeURIComponent(id), body }),
     remove: (id) => request<void>({ method: "DELETE", path: base + "/" + encodeURIComponent(id) }),
   };
 }
@@ -572,14 +712,21 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
   const base = "/admin/api-keys";
   const one = (id: string) => base + "/" + encodeURIComponent(id);
   return {
-    list: (options) => request<ApiKey[]>({ method: "GET", path: base + "?page_size=200&offset=0", options }),
+    list: (options) =>
+      request<ApiKey[]>({ method: "GET", path: base + "?page_size=200&offset=0", options }),
     issue: (userId, body) =>
-      request<IssuedApiKey>({ method: "POST", path: "/admin/users/" + encodeURIComponent(userId) + "/api-keys", body }),
+      request<IssuedApiKey>({
+        method: "POST",
+        path: "/admin/users/" + encodeURIComponent(userId) + "/api-keys",
+        body,
+      }),
     setStatus: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id) + "/status", body }),
     rename: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id), body }),
-    rotate: (id) => request<{ key: string }>({ method: "POST", path: one(id) + "/rotate", body: {} }),
+    rotate: (id) =>
+      request<{ key: string }>({ method: "POST", path: one(id) + "/rotate", body: {} }),
     remove: (id) => request<void>({ method: "DELETE", path: one(id) }),
-    reveal: (id) => request<{ key: string }>({ method: "POST", path: one(id) + "/reveal", body: {} }),
+    reveal: (id) =>
+      request<{ key: string }>({ method: "POST", path: one(id) + "/reveal", body: {} }),
   };
 }
 
@@ -588,15 +735,23 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
   const one = (id: string) => "/admin/users/" + encodeURIComponent(id);
   return {
     list: (options) => request<UserTreeNode[]>({ method: "GET", path: "/admin/users", options }),
-    tree: (options) => request<UserTreeResponse>({ method: "GET", path: "/admin/users/tree", options }),
+    tree: (options) =>
+      request<UserTreeResponse>({ method: "GET", path: "/admin/users/tree", options }),
     create: (body) => request<CreatedUser>({ method: "POST", path: "/admin/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
-    resetPassword: (id, body) => request<PasswordResetResult>({ method: "PUT", path: one(id) + "/password", body }),
-    topup: (id, body) => request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
-    adjust: (id, body) => request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
+    resetPassword: (id, body) =>
+      request<PasswordResetResult>({ method: "PUT", path: one(id) + "/password", body }),
+    topup: (id, body) =>
+      request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
+    adjust: (id, body) =>
+      request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
     ledger: (id, options) =>
-      request<LedgerEntry[]>({ method: "GET", path: one(id) + "/ledger?page_size=100&offset=0", options }),
+      request<LedgerEntry[]>({
+        method: "GET",
+        path: one(id) + "/ledger?page_size=100&offset=0",
+        options,
+      }),
   };
 }
 
@@ -616,12 +771,20 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
       if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
       if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
       if (query.hasError !== undefined) params.set("has_error", String(query.hasError));
-      return request<LogListResponse>({ method: "GET", path: base + "?" + params.toString(), options });
+      return request<LogListResponse>({
+        method: "GET",
+        path: base + "?" + params.toString(),
+        options,
+      });
     },
-    detail: (eventId, options) => request<LogDetail>({ method: "GET", path: one(eventId), options }),
-    payload: (eventId, options) => request<LogPayload>({ method: "GET", path: one(eventId) + "/payload", options }),
-    attempts: (eventId, options) => request<LogAttemptsOut>({ method: "GET", path: one(eventId) + "/attempts", options }),
-    querySyntax: (options) => request<LogQuerySyntaxOut>({ method: "GET", path: base + "/query-syntax", options }),
+    detail: (eventId, options) =>
+      request<LogDetail>({ method: "GET", path: one(eventId), options }),
+    payload: (eventId, options) =>
+      request<LogPayload>({ method: "GET", path: one(eventId) + "/payload", options }),
+    attempts: (eventId, options) =>
+      request<LogAttemptsOut>({ method: "GET", path: one(eventId) + "/attempts", options }),
+    querySyntax: (options) =>
+      request<LogQuerySyntaxOut>({ method: "GET", path: base + "/query-syntax", options }),
   };
 }
 
@@ -635,7 +798,11 @@ export function createHttpAudits(request: HttpRequester): AuditsOperations {
       });
       if (query.actor) params.set("actor", query.actor);
       if (query.action) params.set("action", query.action);
-      return request<AuditLogList>({ method: "GET", path: "/admin/audit-logs?" + params.toString(), options });
+      return request<AuditLogList>({
+        method: "GET",
+        path: "/admin/audit-logs?" + params.toString(),
+        options,
+      });
     },
   };
 }
@@ -663,7 +830,8 @@ async function* responseTextChunks(response: Response): AsyncGenerator<string> {
 /** Playground 操作的 HTTP 实现：页面级读取 + chat SSE 文本流（解析在 lib/chat）。 */
 export function createHttpPlayground(request: HttpRequester): PlaygroundOperations {
   return {
-    myModels: (options) => request<MyModelOut[]>({ method: "GET", path: "/admin/my/models", options }),
+    myModels: (options) =>
+      request<MyModelOut[]>({ method: "GET", path: "/admin/my/models", options }),
     streamChat: async (chatRequest: PlaygroundChatRequest, options?: ChatStreamOptions) => {
       if (!request.stream) {
         throw new ApiError(0, "stream_unsupported", "当前传输层不支持流式响应", "");
@@ -686,7 +854,8 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
 /** 系统状态域的 HTTP 实现。 */
 export function createHttpSystem(request: HttpRequester): SystemOperations {
   return {
-    status: (options) => request<SystemStatus>({ method: "GET", path: "/admin/system-status", options }),
+    status: (options) =>
+      request<SystemStatus>({ method: "GET", path: "/admin/system-status", options }),
   };
 }
 

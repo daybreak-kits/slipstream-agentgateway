@@ -74,6 +74,5 @@ def mount_web_console(app: FastAPI, dist_dir: str | Path | None = None) -> bool:
 
 def _is_api_path(full_path: str) -> bool:
     return any(
-        full_path == prefix or full_path.startswith(prefix + "/")
-        for prefix in _API_PREFIXES
+        full_path == prefix or full_path.startswith(prefix + "/") for prefix in _API_PREFIXES
     )

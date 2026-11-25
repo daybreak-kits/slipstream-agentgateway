@@ -11,7 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -72,7 +78,13 @@ function newWebhookGuard(): GuardConfig {
  * 网关策略·护栏 Tab：streaming + request/response 护栏列表（regex|webhook）。
  * 表单/原始 JSON 只改草稿；校验与保存统一走页级动作条。恢复默认是既有直接下发动作。
  */
-export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount }: {
+export function GuardrailsTab({
+  data,
+  draft,
+  onDraftChange,
+  canWrite,
+  dirtyCount,
+}: {
   data: GuardrailsResponse;
   draft: GuardrailConfig | null;
   onDraftChange: (draft: GuardrailConfig | null) => void;
@@ -85,7 +97,11 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
   const [rawError, setRawError] = useState<string | undefined>(undefined);
 
   const reset = useMutation({
-    mutationFn: () => saveAndApply(() => controlPlane.governance.resetGuardrails().then(() => undefined), "恢复默认护栏"),
+    mutationFn: () =>
+      saveAndApply(
+        () => controlPlane.governance.resetGuardrails().then(() => undefined),
+        "恢复默认护栏",
+      ),
     onSuccess: (revisionId) => {
       toast.success("已恢复默认护栏并下发", { description: "配置修订 " + revisionId });
       void queryClient.invalidateQueries({ queryKey: ["guardrails"] });
@@ -344,7 +360,10 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
                 {SCOPES.map((scope) => {
                   const checked = guard.scope.includes(scope.value);
                   return (
-                    <label key={scope.value} className="flex items-center gap-1.5 text-2xs text-body">
+                    <label
+                      key={scope.value}
+                      className="flex items-center gap-1.5 text-2xs text-body"
+                    >
                       <Checkbox
                         checked={checked}
                         onCheckedChange={(value) =>
@@ -401,8 +420,8 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
     <div className="space-y-3">
       <PageToolbar>
         <span className="text-2sm text-faint">
-          护栏支持 regex（内置敏感信息 + 自定义正则）与 webhook 审核的安全子集；保存后自动走
-          apply 流程，不支持的能力由后端显式拒绝。
+          护栏支持 regex（内置敏感信息 + 自定义正则）与 webhook 审核的安全子集；保存后自动走 apply
+          流程，不支持的能力由后端显式拒绝。
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
@@ -410,7 +429,12 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
               <Button variant="outline" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
-              <Button variant="outline" size="sm" onClick={() => reset.mutate()} disabled={reset.isPending}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reset.mutate()}
+                disabled={reset.isPending}
+              >
                 <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
               </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
@@ -418,7 +442,9 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
               </Button>
             </>
           ) : editing ? (
-            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>取消</Button>
+            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>
+              取消
+            </Button>
           ) : null}
         </div>
       </PageToolbar>
@@ -430,7 +456,12 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
           title="原始 JSON 高级编辑"
           description="整份护栏文档；「应用 JSON 更改」先写回草稿，再由页级动作条校验与保存。"
           actions={
-            <Button variant="primary" size="sm" onClick={applyRaw} disabled={rawError !== undefined}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={applyRaw}
+              disabled={rawError !== undefined}
+            >
               应用 JSON 更改
             </Button>
           }
@@ -526,7 +557,9 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-body">{guard.kind}</span>
                           <Badge tone="neutral">{guard.action}</Badge>
-                          {guard.kind === "webhook" && <Badge tone="info">{guard.failure_mode}</Badge>}
+                          {guard.kind === "webhook" && (
+                            <Badge tone="info">{guard.failure_mode}</Badge>
+                          )}
                           {guard.rejection_status !== 0 && (
                             <Badge tone="warning">reject {guard.rejection_status}</Badge>
                           )}
@@ -534,9 +567,8 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
                         <div className="mt-1 text-faint">
                           {guard.kind === "webhook"
                             ? guard.webhook_target || "未填写审核地址"
-                            : guard.rules
-                                .map((rule) => rule.builtin || rule.pattern)
-                                .join("、") || "无规则"}
+                            : guard.rules.map((rule) => rule.builtin || rule.pattern).join("、") ||
+                              "无规则"}
                         </div>
                         {guard.kind === "regex" && guard.scope.length > 0 && (
                           <div className="mt-0.5 font-mono text-2xs text-faint">
@@ -581,11 +613,19 @@ export function GuardrailsTab({ data, draft, onDraftChange, canWrite, dirtyCount
                     <TR key={item.key}>
                       <TD className="font-mono text-2xs">{item.key}</TD>
                       <TD>
-                        {item.supported ? <Badge tone="success">支持</Badge> : <Badge tone="neutral">不支持</Badge>}
+                        {item.supported ? (
+                          <Badge tone="success">支持</Badge>
+                        ) : (
+                          <Badge tone="neutral">不支持</Badge>
+                        )}
                       </TD>
                       <TD className="tnum text-2xs">{item.since_version || "-"}</TD>
                       <TD>
-                        {item.verified ? <Badge tone="success">已验证</Badge> : <Badge tone="neutral">未验证</Badge>}
+                        {item.verified ? (
+                          <Badge tone="success">已验证</Badge>
+                        ) : (
+                          <Badge tone="neutral">未验证</Badge>
+                        )}
                       </TD>
                       <TD className="text-2xs text-body">{item.note}</TD>
                     </TR>

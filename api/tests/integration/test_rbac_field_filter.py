@@ -40,9 +40,7 @@ def _seed_books(factory, user_id: str = "usr_filter") -> None:
                 input_tokens=10,
                 output_tokens=5,
                 total_tokens=15,
-                raw_json=json.dumps(
-                    {"trace_id": "trace-filter", "cost": 0.002, "charge": 0.001}
-                ),
+                raw_json=json.dumps({"trace_id": "trace-filter", "cost": 0.002, "charge": 0.001}),
             )
         )
         session.add(
@@ -94,9 +92,7 @@ def _seed_books(factory, user_id: str = "usr_filter") -> None:
 def _custom_role_browser(
     admin_client, factory, permissions: list[str], name: str, user_id: str = ""
 ):
-    created = admin_client.post(
-        "/admin/roles", json={"name": name, "permissions": permissions}
-    )
+    created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
     return _browser(factory, created.json()["key"], "custom-" + name, user_id=user_id)
 

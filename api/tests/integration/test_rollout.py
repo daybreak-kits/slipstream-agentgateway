@@ -173,6 +173,7 @@ def test_status_and_history_expose_the_active_revision(engine_and_sessionmaker):
         assert snapshot.active_revision.id == "rev_active"
         assert [row.id for row in rollout.history(limit=2)] == ["rev_active", "rev_old"]
 
+
 def test_first_apply_bootstraps_playground_identity(engine_and_sessionmaker):
     """A fresh install must render the Playground key in its first config apply.
 

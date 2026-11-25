@@ -363,9 +363,7 @@ def test_flow_has_five_stages_and_conserved_money(client, engine_and_sessionmake
     }
 
 
-def test_flow_collapse_reconnects_the_remaining_stages(
-    client, engine_and_sessionmaker, fixed_now
-):
+def test_flow_collapse_reconnects_the_remaining_stages(client, engine_and_sessionmaker, fixed_now):
     _, factory = engine_and_sessionmaker
     _seed(
         factory,
@@ -876,9 +874,7 @@ def test_timeseries_totals_carry_minute_peaks(client, engine_and_sessionmaker, f
     assert empty["totals"]["peak_tpm"] == 0
 
 
-def test_cache_token_totals_in_overview_and_timeseries(
-    client, engine_and_sessionmaker, fixed_now
-):
+def test_cache_token_totals_in_overview_and_timeseries(client, engine_and_sessionmaker, fixed_now):
     """cache_read_tokens/cache_write_tokens are window sums of the event columns.
 
     Seeded per the folded口径 (input_tokens = net + cache, GLOSSARY §5):

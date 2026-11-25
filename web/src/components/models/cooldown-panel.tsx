@@ -7,11 +7,21 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Field } from "@/components/models/field";
 import {
-  buildScheduleJson, COOLDOWN_PRESETS, DEFAULT_COOLDOWN_HOURS, ruleSummary, WEEKDAY_OPTIONS,
+  buildScheduleJson,
+  COOLDOWN_PRESETS,
+  DEFAULT_COOLDOWN_HOURS,
+  ruleSummary,
+  WEEKDAY_OPTIONS,
 } from "@/components/models/availability";
 import type { CooldownModeState } from "@/components/models/cooldown-state";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -57,7 +67,14 @@ export interface CooldownControlPanelProps {
  * 纯展示组件：数据与动作都由抽屉注入，可直接 SSR 断言。
  */
 export function CooldownControlPanel({
-  state, mode, onModeChange, singleForm, periodicForm, pending = false, onRelease, rulesUnavailable = false,
+  state,
+  mode,
+  onModeChange,
+  singleForm,
+  periodicForm,
+  pending = false,
+  onRelease,
+  rulesUnavailable = false,
 }: CooldownControlPanelProps) {
   const conflict = state.blockedSingle || state.blockedPeriodic;
   return (
@@ -85,7 +102,8 @@ export function CooldownControlPanel({
       </div>
       {rulesUnavailable ? (
         <p data-slot="cooldown-rules-hint" className="text-2xs text-faint">
-          当前账号缺少 availability:read，无法预判冷却规则；若与已有冷却互斥，提交时会返回 409 并给出阻塞规则与窗口结束时间。
+          当前账号缺少 availability:read，无法预判冷却规则；若与已有冷却互斥，提交时会返回 409
+          并给出阻塞规则与窗口结束时间。
         </p>
       ) : null}
       {/* 模式卡用 ToggleGroup type="single" 承担单选语义（aria-pressed/data-state 由原语提供），
@@ -122,7 +140,9 @@ export function CooldownControlPanel({
               <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-title">
                 <Icon aria-hidden="true" className="h-4 w-4 text-body" />
                 {meta.label}
-                {selected && !disabled ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-success-text" /> : null}
+                {selected && !disabled ? (
+                  <Check aria-hidden="true" className="h-3.5 w-3.5 text-success-text" />
+                ) : null}
                 {disabled ? <Badge tone="warning">不可用</Badge> : null}
               </span>
               <span className="text-2xs text-faint">{disabled ? reason : meta.hint}</span>
@@ -152,7 +172,9 @@ export function CooldownControlPanel({
 
 /** 单次冷却表单：6 档时长预设 + 自定义截止 + 原因（提交由抽屉注入）。 */
 export function SingleCooldownFields({
-  pending, onSubmit, onDirtyChange,
+  pending,
+  onSubmit,
+  onDirtyChange,
 }: {
   pending: boolean;
   onSubmit: (deadline: number, note: string) => void;
@@ -162,9 +184,12 @@ export function SingleCooldownFields({
   const [preset, setPreset] = useState<number | null>(DEFAULT_COOLDOWN_HOURS);
   const [custom, setCustom] = useState("");
   const [note, setNote] = useState("");
-  const deadline = preset === null
-    ? (custom ? new Date(custom).getTime() : 0)
-    : Date.now() + (preset ?? 0) * 3_600_000;
+  const deadline =
+    preset === null
+      ? custom
+        ? new Date(custom).getTime()
+        : 0
+      : Date.now() + (preset ?? 0) * 3_600_000;
   const invalid = !Number.isFinite(deadline) || deadline <= Date.now();
   // 草稿守卫只看自由输入（自定义时刻/原因）：预设一键可恢复，不当作未保存草稿。
   const dirty = custom !== "" || note !== "";
@@ -191,17 +216,30 @@ export function SingleCooldownFields({
         </div>
       </Field>
       {preset === null ? (
-        <Field label="冷却截止时间" hint={invalid && custom !== "" ? "必须是将来时间" : "到期后路由自动恢复"}>
-          <Input type="datetime-local" value={custom} onChange={(event) => setCustom(event.target.value)} />
+        <Field
+          label="冷却截止时间"
+          hint={invalid && custom !== "" ? "必须是将来时间" : "到期后路由自动恢复"}
+        >
+          <Input
+            type="datetime-local"
+            value={custom}
+            onChange={(event) => setCustom(event.target.value)}
+          />
         </Field>
       ) : null}
       <p className="text-2xs text-faint">
         {invalid && preset === null && custom !== ""
           ? "到期时刻：请选择将来的时间"
-          : "到期时刻：" + (invalid ? "-" : formatDateTime(deadline, timezone)) + "（到期后自动恢复，无需排期）"}
+          : "到期时刻：" +
+            (invalid ? "-" : formatDateTime(deadline, timezone)) +
+            "（到期后自动恢复，无需排期）"}
       </p>
       <Field label="原因" hint="选填，写入冷却规则备注，供其他管理用户查看">
-        <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="如：上游厂商例行维护" />
+        <Input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="如：上游厂商例行维护"
+        />
       </Field>
       <div className="flex items-center justify-end">
         <ActionButton
@@ -226,7 +264,13 @@ export interface PeriodicCooldownInput {
 /** 周期冷却紧凑编辑（重复方式 + 时间窗 + 备注；完整排期日历不做，ADR-004 规则表存储）。
  *  已有周期规则在表单内列出并给「删除规则」（需抽屉层确认），互斥提示由上层面板负责。 */
 export function PeriodicCooldownFields({
-  scope, scopeId, rules, pending, onSubmit, onRemoveRule, onDirtyChange,
+  scope,
+  scopeId,
+  rules,
+  pending,
+  onSubmit,
+  onRemoveRule,
+  onDirtyChange,
 }: {
   scope: string;
   scopeId: string;
@@ -243,7 +287,11 @@ export function PeriodicCooldownFields({
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [note, setNote] = useState("");
   const existing = rules.filter(
-    (rule) => rule.kind === "cooldown" && rule.scope === scope && rule.scope_id === scopeId && rule.recurrence !== "once",
+    (rule) =>
+      rule.kind === "cooldown" &&
+      rule.scope === scope &&
+      rule.scope_id === scopeId &&
+      rule.recurrence !== "once",
   );
   const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
   const monthDay = Number(dayOfMonth);
@@ -257,7 +305,8 @@ export function PeriodicCooldownFields({
     recurrence !== "daily" ||
     start !== "02:00" ||
     end !== "04:00" ||
-    days.length !== 1 || !days.includes(1) ||
+    days.length !== 1 ||
+    !days.includes(1) ||
     dayOfMonth !== "1" ||
     note !== "";
   useEffect(() => {
@@ -265,19 +314,27 @@ export function PeriodicCooldownFields({
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
   const toggleDay = (value: number) => {
-    setDays((current) => (current.includes(value) ? current.filter((day) => day !== value) : [...current, value].sort((a, b) => a - b)));
+    setDays((current) =>
+      current.includes(value)
+        ? current.filter((day) => day !== value)
+        : [...current, value].sort((a, b) => a - b),
+    );
   };
   return (
     <div className="space-y-3">
       <p className="text-2xs text-faint">
-        周期冷却按 ADR-004 的时间窗循环生效：窗口内该对象退出路由，窗口结束自动恢复，不需要人工解除。
+        周期冷却按 ADR-004
+        的时间窗循环生效：窗口内该对象退出路由，窗口结束自动恢复，不需要人工解除。
         单次冷却与周期冷却互斥：单次生效期间不能新增或改期周期规则；周期窗口生效期间也不能设置单次冷却。
       </p>
       {existing.length > 0 ? (
         <div className="space-y-1 rounded-md border border-border bg-surface p-2">
           <div className="text-2xs font-medium text-body">已有周期冷却</div>
           {existing.map((rule) => (
-            <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 text-2xs">
+            <div
+              key={rule.id}
+              className="flex flex-wrap items-center justify-between gap-2 text-2xs"
+            >
               <span className="text-title">{ruleSummary(rule)}</span>
               <ActionButton
                 action="delete"
@@ -293,8 +350,13 @@ export function PeriodicCooldownFields({
         </div>
       ) : null}
       <Field label="重复方式" hint="单次冷却请切到「单次冷却」模式；这里设置按天/周/月循环的窗口">
-        <Select value={recurrence} onValueChange={(value) => setRecurrence(value as Exclude<CooldownRecurrence, "once">)}>
-          <SelectTrigger aria-label="周期冷却重复方式"><SelectValue /></SelectTrigger>
+        <Select
+          value={recurrence}
+          onValueChange={(value) => setRecurrence(value as Exclude<CooldownRecurrence, "once">)}
+        >
+          <SelectTrigger aria-label="周期冷却重复方式">
+            <SelectValue />
+          </SelectTrigger>
           <SelectContent>
             <SelectItem value="daily">每天</SelectItem>
             <SelectItem value="weekly">每周</SelectItem>
@@ -303,15 +365,22 @@ export function PeriodicCooldownFields({
         </Select>
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="开始时间" hint="HH:MM"><Input type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <Field label="结束时间" hint="跨午夜会自动顺延；开始=结束表示全天"><Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label="开始时间" hint="HH:MM">
+          <Input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+        </Field>
+        <Field label="结束时间" hint="跨午夜会自动顺延；开始=结束表示全天">
+          <Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+        </Field>
       </div>
       {recurrence === "weekly" ? (
         <Field label="生效星期" hint="按 ISO 周一到周日">
           <div className="flex flex-wrap gap-2">
             {WEEKDAY_OPTIONS.map((option) => (
               <label key={option.value} className="flex items-center gap-1 text-2xs text-body">
-                <Checkbox checked={days.includes(option.value)} onCheckedChange={() => toggleDay(option.value)} />
+                <Checkbox
+                  checked={days.includes(option.value)}
+                  onCheckedChange={() => toggleDay(option.value)}
+                />
                 {option.label}
               </label>
             ))}
@@ -320,20 +389,34 @@ export function PeriodicCooldownFields({
       ) : null}
       {recurrence === "monthly" ? (
         <Field label="生效日期" hint="每月第几天，1 至 31">
-          <Input type="number" min={1} max={31} value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
+          <Input
+            type="number"
+            min={1}
+            max={31}
+            value={dayOfMonth}
+            onChange={(e) => setDayOfMonth(e.target.value)}
+          />
         </Field>
       ) : null}
-      <Field label="备注" hint="可选，写入规则表"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="如：每日凌晨例行维护" /></Field>
+      <Field label="备注" hint="可选，写入规则表">
+        <Input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="如：每日凌晨例行维护"
+        />
+      </Field>
       <div className="flex items-center justify-end">
         <ActionButton
           action="cooldown"
           variant="outline"
           disabled={invalid || pending}
-          onClick={() => onSubmit({
-            recurrence,
-            schedule_json: buildScheduleJson(recurrence, start, end, days, monthDay),
-            note,
-          })}
+          onClick={() =>
+            onSubmit({
+              recurrence,
+              schedule_json: buildScheduleJson(recurrence, start, end, days, monthDay),
+              note,
+            })
+          }
         >
           {pending ? "设置中…" : "设置周期冷却"}
         </ActionButton>

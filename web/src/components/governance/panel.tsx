@@ -14,15 +14,25 @@ interface SectionCardProps {
 }
 
 /** 分组卡片：标题 + 说明 + 右上角动作 + 内容；用于设置分组与权限矩阵。 */
-export function SectionCard({ title, description, actions, children, className }: SectionCardProps) {
+export function SectionCard({
+  title,
+  description,
+  actions,
+  children,
+  className,
+}: SectionCardProps) {
   return (
     <Card className={cn("overflow-hidden", className)}>
       <div className="flex flex-wrap items-start gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-title">{title}</h3>
-          {description !== undefined && <div className="mt-0.5 text-2xs text-faint">{description}</div>}
+          {description !== undefined && (
+            <div className="mt-0.5 text-2xs text-faint">{description}</div>
+          )}
         </div>
-        {actions !== undefined && <div className="ml-auto flex items-center gap-1.5">{actions}</div>}
+        {actions !== undefined && (
+          <div className="ml-auto flex items-center gap-1.5">{actions}</div>
+        )}
       </div>
       <CardContent className="p-4">{children}</CardContent>
     </Card>
@@ -52,7 +62,12 @@ interface ErrorStateProps {
 }
 
 /** 整页/整块的错误态：可读原因 + 重试。 */
-export function ErrorState({ title = "加载失败", description, onRetry, retrying = false }: ErrorStateProps) {
+export function ErrorState({
+  title = "加载失败",
+  description,
+  onRetry,
+  retrying = false,
+}: ErrorStateProps) {
   return (
     <Card>
       <CardContent className="flex flex-col items-center gap-2 py-10 text-center">

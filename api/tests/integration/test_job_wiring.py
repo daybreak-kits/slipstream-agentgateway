@@ -107,9 +107,9 @@ def test_status_check_job_failure_does_not_kill_the_runner(
         asyncio.run(_scenario())
 
     assert ran_after_failure, "the loop keeps running later jobs after one fails"
-    assert any(
-        "daily_status_check" in record.getMessage() for record in caplog.records
-    ), "the failure leaves a visible log line"
+    assert any("daily_status_check" in record.getMessage() for record in caplog.records), (
+        "the failure leaves a visible log line"
+    )
     assert runner._stop.is_set()
 
 
@@ -145,9 +145,7 @@ def test_one_tick_runs_every_job_without_touching_balances(
         user = UserORM(id="usr_smoke", name="smoke", balance_micro=0, created_at_ms=now_ms())
         session.add(user)
         session.commit()
-        balances.record_topup(
-            session, user_id="usr_smoke", amount_micro=1_000, currency="CNY"
-        )
+        balances.record_topup(session, user_id="usr_smoke", amount_micro=1_000, currency="CNY")
         session.commit()
         before = session.get(UserORM, "usr_smoke").balance_micro
         ledger_before = session.query(LedgerEntryORM).count()

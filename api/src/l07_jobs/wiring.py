@@ -43,9 +43,7 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
     runner = JobRunner()
     interval = float(resolved.job_interval_seconds)
     runner.register("usage_pull", make_pull_job(session_factory, resolved), interval)
-    runner.register(
-        "cooldown_rerender", make_rerender_job(session_factory, interval), interval
-    )
+    runner.register("cooldown_rerender", make_rerender_job(session_factory, interval), interval)
     runner.register("reconcile", make_reconcile_job(session_factory, resolved), interval)
     runner.register(
         "log_cleanup",

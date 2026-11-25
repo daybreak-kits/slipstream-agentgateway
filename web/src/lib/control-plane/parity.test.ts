@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/notify", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/lib/notify", () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
 vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() }));
 
 import { createHttpControlPlane, createHttpUpstreams } from "./http-adapter";
@@ -8,7 +10,7 @@ import { controlPlane, isMockMode } from "./index";
 import { createMemoryControlPlane, createMemoryUpstreams } from "./memory-adapter";
 
 /** 任意载荷的假 transport：只用于接口形状对比，不关心返回值。 */
-const noopRequest = async <T,>(_request: unknown): Promise<T> => ({}) as T;
+const noopRequest = async <T>(_request: unknown): Promise<T> => ({}) as T;
 
 const httpPlane = createHttpControlPlane({ request: noopRequest });
 const memoryPlane = createMemoryControlPlane();

@@ -51,7 +51,15 @@ export function createMemoryLogs(): LogsOperations {
         }),
         response_completion_json: JSON.stringify({
           id: "chatcmpl_mock_" + row.event_id,
-          choices: [{ index: 0, message: { role: "assistant", content: "演示响应正文（mock 数据，不代表真实模型输出）。" } }],
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: "演示响应正文（mock 数据，不代表真实模型输出）。",
+              },
+            },
+          ],
         }),
       };
       return payload;
@@ -68,7 +76,11 @@ export function createMemoryLogs(): LogsOperations {
         { token: "upstream:<子串>", meaning: "按上游名称或上游模型过滤", example: "upstream:zai" },
         { token: "user:<子串>", meaning: "按用户 id 或名称过滤", example: "user:u1" },
         { token: "key:<子串>", meaning: "按连接密钥备注过滤", example: "key:prod" },
-        { token: "status<op><值>", meaning: "按 HTTP 状态过滤（:=、>、<、>=、<=）", example: "status>=400" },
+        {
+          token: "status<op><值>",
+          meaning: "按 HTTP 状态过滤（:=、>、<、>=、<=）",
+          example: "status>=400",
+        },
         { token: "stream:true", meaning: "只保留流式请求", example: "stream:true" },
         { token: "latency<op><毫秒>", meaning: "按总耗时过滤", example: "latency>3000" },
         { token: "ttft<op><毫秒>", meaning: "按首字耗时过滤", example: "ttft>500" },

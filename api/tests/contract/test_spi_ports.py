@@ -164,14 +164,10 @@ def test_fake_driver_serves_every_business_port() -> None:
     assert adapter.capability_note("observe.request_log")
     assert adapter.capability_note("no.such.capability") == ""
 
-    first = adapter.materialize_credentials(
-        [CredentialFile(ref="ups_a#1", plaintext="secret-a")]
-    )
+    first = adapter.materialize_credentials([CredentialFile(ref="ups_a#1", plaintext="secret-a")])
     assert isinstance(first, MaterializationResult)
     assert first.written == ("ups_a#1",)
-    second = adapter.materialize_credentials(
-        [CredentialFile(ref="ups_a#2", plaintext="secret-b")]
-    )
+    second = adapter.materialize_credentials([CredentialFile(ref="ups_a#2", plaintext="secret-b")])
     assert second.written == ("ups_a#2",)
     assert second.stale == ("ups_a#1",)
     assert second.deleted == ("ups_a#1",)
@@ -208,9 +204,7 @@ def test_agentgateway_driver_ports_keep_the_existing_contract(workdir) -> None:
 
     reset_settings_cache()
     db_path = workdir / "ag-data.db"
-    adapter = AgentgatewayAdapter(
-        config_dir=str(workdir), ag_db_path=str(db_path), ag_binary=""
-    )
+    adapter = AgentgatewayAdapter(config_dir=str(workdir), ag_db_path=str(db_path), ag_binary="")
 
     contract = adapter.client_contract()
     paths = {endpoint.path for endpoint in contract.endpoints}
@@ -267,9 +261,12 @@ def test_mock_driver_ports_are_inert_but_usable() -> None:
     assert adapter.client_contract().endpoints == ()
     assert adapter.prune_logs(30) == {"request_logs": 0, "request_log_payloads": 0}
     assert adapter.materialize_credentials([]).written == ()
-    assert adapter.materialize_credentials(
-        [CredentialFile(ref="ups_a#1", plaintext="secret-a")], prune_only=True
-    ).written == ()
+    assert (
+        adapter.materialize_credentials(
+            [CredentialFile(ref="ups_a#1", plaintext="secret-a")], prune_only=True
+        ).written
+        == ()
+    )
     assert adapter.capability_note("routing.priority_failover") == ""
     assert adapter.start_telemetry(None, lambda attempts: 0) is None
     adapter.stop_telemetry(None)

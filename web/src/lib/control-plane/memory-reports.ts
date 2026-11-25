@@ -3,7 +3,12 @@
  * 与 HTTP adapter 实现同一份 ReportsOperations。页面不再自己判断是否 mock。
  */
 
-import type { HeatmapMetric, HeatmapRange, TrendDimension, TrendMetric } from "@/components/dashboard/report-types";
+import type {
+  HeatmapMetric,
+  HeatmapRange,
+  TrendDimension,
+  TrendMetric,
+} from "@/components/dashboard/report-types";
 import type { TimeWindow, TimeWindowRange } from "@/components/time-range-picker";
 
 import {
@@ -29,9 +34,15 @@ export function createMemoryReports(): ReportsOperations {
       return mockOverview();
     },
     timeseries: async (query) =>
-      mockTimeseries(toWindow(query.window), query.dimension as TrendDimension, query.metric as TrendMetric),
-    latency: async (window) => mockLatency(window ? toWindow(window) : { kind: "range", value: "7d" }),
-    heatmap: async (query) => mockHeatmap(query.range as HeatmapRange, query.metric as HeatmapMetric),
+      mockTimeseries(
+        toWindow(query.window),
+        query.dimension as TrendDimension,
+        query.metric as TrendMetric,
+      ),
+    latency: async (window) =>
+      mockLatency(window ? toWindow(window) : { kind: "range", value: "7d" }),
+    heatmap: async (query) =>
+      mockHeatmap(query.range as HeatmapRange, query.metric as HeatmapMetric),
     flow: async (query) =>
       mockFlow(
         query.metric,

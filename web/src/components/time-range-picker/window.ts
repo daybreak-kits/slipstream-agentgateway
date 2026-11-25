@@ -9,8 +9,7 @@ import { MAX_CUSTOM_SPAN_DAYS, MAX_CUSTOM_SPAN_MS } from "@/generated/contract";
 export type TimeWindowRange = "today" | "24h" | "7d" | "30d";
 
 export type TimeWindow =
-  | { kind: "range"; value: TimeWindowRange }
-  | { kind: "custom"; fromMs: number; toMs: number };
+  { kind: "range"; value: TimeWindowRange } | { kind: "custom"; fromMs: number; toMs: number };
 
 /**
  * 自定义窗上限（W6 票 16）：唯一实义定义在后端 l06_api/deps.py，gen_ts.py 同步进
@@ -103,9 +102,7 @@ export function timeWindowEquals(a: TimeWindow, b: TimeWindow): boolean {
 
 /** 进 react-query queryKey 的稳定片段：预设与毫秒窗互不混淆。 */
 export function timeWindowKey(window: TimeWindow): Array<string | number> {
-  return window.kind === "range"
-    ? ["range", window.value]
-    : ["custom", window.fromMs, window.toMs];
+  return window.kind === "range" ? ["range", window.value] : ["custom", window.fromMs, window.toMs];
 }
 
 function pad2(value: number): string {

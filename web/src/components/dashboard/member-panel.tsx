@@ -19,10 +19,18 @@ interface MemberPanelProps {
   onShowAll: () => void;
 }
 
-function memberValue(member: TimeseriesMember, metric: TrendMetric, currency: string | undefined): string {
+function memberValue(
+  member: TimeseriesMember,
+  metric: TrendMetric,
+  currency: string | undefined,
+): string {
   if (metric === "money") {
     // 费用口径：优先显示花费（charge），缺花费账再退成本；占比由后端首序列（成本）驱动。
-    const value = member.totals?.charge_micro ?? member.charge_micro ?? member.totals?.cost_micro ?? member.cost_micro;
+    const value =
+      member.totals?.charge_micro ??
+      member.charge_micro ??
+      member.totals?.cost_micro ??
+      member.cost_micro;
     return value === undefined ? "-" : fmtMoney(value, currency);
   }
   return fmtInt(member.total);
@@ -42,7 +50,10 @@ export function MemberPanel({
   onShowAll,
 }: MemberPanelProps) {
   // 成员序号先建 Map，避免每行 findIndex 的 O(n²)（F1 性能修）。
-  const indexById = useMemo(() => new Map(members.map((member, index) => [member.id, index])), [members]);
+  const indexById = useMemo(
+    () => new Map(members.map((member, index) => [member.id, index])),
+    [members],
+  );
   const visible = members.filter((member) => member.total > 0);
   if (visible.length === 0) {
     return <div className="text-2xs text-faint">所选区间没有成员数据</div>;
@@ -71,7 +82,9 @@ export function MemberPanel({
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-2xs text-body">{member.label}</span>
-                  <span className="shrink-0 text-2xs tnum text-title">{memberValue(member, metric, currency)}</span>
+                  <span className="shrink-0 text-2xs tnum text-title">
+                    {memberValue(member, metric, currency)}
+                  </span>
                 </span>
                 <span className="block text-2xs tnum text-faint">占比 {fmtPct(member.share)}</span>
               </span>

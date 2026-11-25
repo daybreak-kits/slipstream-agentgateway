@@ -85,18 +85,19 @@ def test_expired_session_is_rejected(anon_client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     admin_id = make_admin(factory, username="dave", role="customer")
     token = seed_login_session(factory, admin_id, ttl_seconds=-60)
-    response = anon_client.get(
-        "/admin/auth/me", cookies={"slipstream_admin_session": token}
-    )
+    response = anon_client.get("/admin/auth/me", cookies={"slipstream_admin_session": token})
     assert response.status_code == 401
 
 
 def test_logout_revokes_session_and_clears_cookie(anon_client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     make_admin(factory, username="erin", password=DEMO_PASSWORD, role="admin")
-    assert anon_client.post(
-        "/admin/auth/login", json={"username": "erin", "password": DEMO_PASSWORD}
-    ).status_code == 200
+    assert (
+        anon_client.post(
+            "/admin/auth/login", json={"username": "erin", "password": DEMO_PASSWORD}
+        ).status_code
+        == 200
+    )
     before = anon_client.get("/admin/auth/me")
     assert before.status_code == 200
     out = anon_client.post("/admin/auth/logout")
@@ -152,15 +153,16 @@ def test_password_change_revokes_existing_sessions(client, engine_and_sessionmak
     assert auth.verify_password("brand-new-pw-1", _hash_of(factory, admin_id))
 
 
-def test_self_password_change_verifies_old_and_keeps_session(
-    anon_client, engine_and_sessionmaker
-):
+def test_self_password_change_verifies_old_and_keeps_session(anon_client, engine_and_sessionmaker):
     """自助改密（ADR-019）：旧密码错误 401；成功后旧会话吊销、新会话保留。"""
     _, factory = engine_and_sessionmaker
     make_admin(factory, username="judy", password=DEMO_PASSWORD, role="customer")
-    assert anon_client.post(
-        "/admin/auth/login", json={"username": "judy", "password": DEMO_PASSWORD}
-    ).status_code == 200
+    assert (
+        anon_client.post(
+            "/admin/auth/login", json={"username": "judy", "password": DEMO_PASSWORD}
+        ).status_code
+        == 200
+    )
     wrong = anon_client.post(
         "/admin/auth/change-password",
         json={"old_password": "not-the-old", "new_password": "brand-new-pw-1"},
@@ -209,8 +211,6 @@ def test_cors_preflight_reaches_cors_layer_without_session(anon_client):
 
 
 def test_unauthenticated_401_still_carries_cors_headers(anon_client):
-    response = anon_client.get(
-        "/admin/upstreams", headers={"Origin": "http://localhost:5173"}
-    )
+    response = anon_client.get("/admin/upstreams", headers={"Origin": "http://localhost:5173"})
     assert response.status_code == 401
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"

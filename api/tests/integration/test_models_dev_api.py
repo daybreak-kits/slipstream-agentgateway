@@ -143,9 +143,7 @@ def test_modelsdev_status_requires_login(client, anon_client):
 def test_adopt_requires_write_permission(client, seeded_ids, login_cookies, anon_client):
     _create_model(client)
     # user role can read upstream models but has no upstream_models:write.
-    forbidden = client.post(
-        "/admin/upstream-models/adopt-modelsdev", cookies=login_cookies("user")
-    )
+    forbidden = client.post("/admin/upstream-models/adopt-modelsdev", cookies=login_cookies("user"))
     assert forbidden.status_code == 403
     assert anon_client.post("/admin/upstream-models/adopt-modelsdev").status_code == 401
 
@@ -216,9 +214,7 @@ def test_my_models_merges_members_fill_blanks(client, seeded_ids):
     assert flagship["parameters"]["tool_call"] is True
 
 
-def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(
-    client, seeded_ids
-):
+def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, seeded_ids):
     """Ticket 18: 声明集合与默认档进 /admin/my/models；成员合并沿用只填空语义。"""
     undeclared = _create_model(client, "glm-4.6")
     client.post(

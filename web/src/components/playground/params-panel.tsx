@@ -5,11 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -21,12 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { chatParams } from "@/lib/chat";
 import type { ParamHintKey, ReasoningLevel } from "@/lib/chat";
 import { fmtInt } from "@/lib/format";
@@ -118,9 +109,7 @@ function ParamGroup({
         <span>{title}</span>
         <span className="ml-auto font-normal tnum">{count} 项</span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-2 pb-1 pl-5">
-        {children}
-      </CollapsibleContent>
+      <CollapsibleContent className="space-y-2 pb-1 pl-5">{children}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -137,7 +126,9 @@ const CAPABILITY_LABELS: Array<[keyof MyModelOut["parameters"], string]> = [
 /** W4-H：当前模型的登记参数（控制面只读元数据，不参与请求改写）。 */
 function ModelInfoBlock({ modelInfo }: { modelInfo: MyModelOut }) {
   const p = modelInfo.parameters;
-  const capabilities = CAPABILITY_LABELS.filter(([key]) => p[key] === true).map(([, label]) => label);
+  const capabilities = CAPABILITY_LABELS.filter(([key]) => p[key] === true).map(
+    ([, label]) => label,
+  );
   return (
     <ParamGroup title="模型参数" count={4}>
       <div className="space-y-1.5 text-2xs leading-relaxed">
@@ -428,12 +419,7 @@ export function ParamsPanel({
                   </SelectContent>
                 </Select>
               </ParamField>
-              <ParamField
-                id="playground-stop"
-                label="stop"
-                hintKey="stop"
-                className="col-span-2"
-              >
+              <ParamField id="playground-stop" label="stop" hintKey="stop" className="col-span-2">
                 <Input
                   id="playground-stop"
                   placeholder="逗号分隔，最多 4 条"
@@ -547,7 +533,8 @@ export function ParamsPanel({
               </p>
             ) : null}
             <p className="rounded-md bg-surface-2 px-2 py-1.5 text-2xs leading-relaxed text-faint">
-              控制面透传面板全部参数（reasoning_effort 按档位转发，default 不发送；额外字段不覆盖标准参数）。
+              控制面透传面板全部参数（reasoning_effort 按档位转发，default
+              不发送；额外字段不覆盖标准参数）。
             </p>
           </div>
         </CardContent>

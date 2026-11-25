@@ -146,9 +146,7 @@ class Settings(BaseSettings):
         所在目录」解析相对路径时会出现双层目录，导致 --validate-only 直接拒绝、
         apply 返回 502。统一按进程 CWD 解析成绝对路径即可避免。
         """
-        self.data_plane_config_dir = str(
-            Path(self.data_plane_config_dir).expanduser().resolve()
-        )
+        self.data_plane_config_dir = str(Path(self.data_plane_config_dir).expanduser().resolve())
         return self
 
 

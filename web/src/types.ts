@@ -325,9 +325,19 @@ export interface AuditLogList {
   total: number;
 }
 
-export type TransformSection = "request_headers" | "request_body" | "response_headers" | "response_body";
+export type TransformSection =
+  "request_headers" | "request_body" | "response_headers" | "response_body";
 /** 契约 v2：头与体共用同一套动作词表 */
-export type TransformOp = "create" | "update" | "delete" | "copy" | "prepend" | "append" | "regex_replace" | "to_upper" | "to_lower";
+export type TransformOp =
+  | "create"
+  | "update"
+  | "delete"
+  | "copy"
+  | "prepend"
+  | "append"
+  | "regex_replace"
+  | "to_upper"
+  | "to_lower";
 export type ConditionMode = "full" | "regex" | "gt" | "gte" | "lt" | "lte";
 
 export interface RewriteCondition {

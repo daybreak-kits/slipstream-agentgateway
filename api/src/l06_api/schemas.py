@@ -477,9 +477,9 @@ class UpstreamKeyTestIn(BaseModel):
     key_id: Annotated[str, StringConstraints(min_length=1, max_length=64)] | None = None
     # Same cap as UpstreamKeyBatchDelete (MAX_UPSTREAM_KEYS): a batch can never
     # name more rows than one upstream can hold.
-    keys: (
-        list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] | None
-    ) = Field(default=None, min_length=1, max_length=20)
+    keys: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] | None = Field(
+        default=None, min_length=1, max_length=20
+    )
 
 
 class UpstreamBatch(BaseModel):
@@ -684,9 +684,7 @@ class RetryConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     attempts: int = Field(default=2, ge=1, le=10)
-    codes: list[int] = Field(
-        default_factory=lambda: [502, 503, 504], min_length=1, max_length=64
-    )
+    codes: list[int] = Field(default_factory=lambda: [502, 503, 504], min_length=1, max_length=64)
     # 400-599 range is enforced by validate_gateway_ir (line-level details.errors);
     # a ValueError raised inside a pydantic validator is not JSON serialisable in
     # the RequestValidationError handler, so bounds stay in the domain layer.
@@ -716,13 +714,9 @@ class PolicyConfig(BaseModel):
 
     cors: CorsConfig = Field(default_factory=CorsConfig)
     api_key: ApiKeyConfig = Field(default_factory=ApiKeyConfig)
-    local_rate_limit: LocalRateLimitConfig = Field(
-        default_factory=LocalRateLimitConfig
-    )
+    local_rate_limit: LocalRateLimitConfig = Field(default_factory=LocalRateLimitConfig)
     timeout: TimeoutConfig = Field(default_factory=TimeoutConfig)
-    transformations: TransformationsConfig = Field(
-        default_factory=TransformationsConfig
-    )
+    transformations: TransformationsConfig = Field(default_factory=TransformationsConfig)
     retry: RetryConfig | None = None
     health: HealthConfig | None = None
 
@@ -796,7 +790,6 @@ class McpConfig(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
 
 
-
 # ---------------------------------------------------------------- W4-H models.dev
 
 
@@ -862,4 +855,3 @@ class MyModelOut(BaseModel):
     model_type: str
     parameters: MyModelParameters
     sources: list[str]
-

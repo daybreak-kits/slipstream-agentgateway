@@ -15,7 +15,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
 import { API_STYLE_LABELS, MODEL_TYPE_OPTIONS } from "./shared";
 
@@ -50,7 +56,9 @@ export function DiscoverModelsDialog({
   const models = useMemo(() => discover.data?.models ?? [], [discover.data]);
   const existingNames = useMemo(() => {
     const list = existingQ.data ?? [];
-    return new Set(list.filter((model) => model.upstream_id === upstreamId).map((model) => model.name));
+    return new Set(
+      list.filter((model) => model.upstream_id === upstreamId).map((model) => model.name),
+    );
   }, [existingQ.data, upstreamId]);
   const visibleModels = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -60,7 +68,8 @@ export function DiscoverModelsDialog({
 
   // 默认勾选尚未登记的模型；用户点过选择框后以用户选择为准。
   const chosen = selected ?? new Set(models.filter((name) => !existingNames.has(name)));
-  const allVisibleChosen = visibleModels.length > 0 && visibleModels.every((name) => chosen.has(name));
+  const allVisibleChosen =
+    visibleModels.length > 0 && visibleModels.every((name) => chosen.has(name));
   const ok = discover.data?.status === "ok";
 
   const toggle = (name: string) => {
@@ -90,12 +99,22 @@ export function DiscoverModelsDialog({
   });
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-xl" onSubmit={() => importModels.mutate()} submitDisabled={!ok || chosen.size === 0 || importModels.isPending}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        className="max-w-xl"
+        onSubmit={() => importModels.mutate()}
+        submitDisabled={!ok || chosen.size === 0 || importModels.isPending}
+      >
         <DialogHeader>
           <DialogTitle>获取上游模型</DialogTitle>
           <DialogDescription>
-            调用上游的 models 接口列出候选模型，勾选后统一登记；导入不自动配置价格。探测按本页当前协议风格执行。
+            调用上游的 models
+            接口列出候选模型，勾选后统一登记；导入不自动配置价格。探测按本页当前协议风格执行。
           </DialogDescription>
         </DialogHeader>
 
@@ -104,7 +123,9 @@ export function DiscoverModelsDialog({
         ) : discover.isError ? (
           <div className="space-y-2 py-4 text-2sm text-danger-text">
             <p>获取失败：{(discover.error as Error).message}</p>
-            <Button variant="outline" size="sm" onClick={() => void discover.refetch()}>重试</Button>
+            <Button variant="outline" size="sm" onClick={() => void discover.refetch()}>
+              重试
+            </Button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -114,7 +135,10 @@ export function DiscoverModelsDialog({
               <span className="tnum">{discover.data?.latency_ms ?? 0} ms</span>
               {discover.data?.protocol ? (
                 <span className="flex items-center gap-1">
-                  已识别 <Badge tone="info">{API_STYLE_LABELS[discover.data.protocol] ?? discover.data.protocol}</Badge>
+                  已识别{" "}
+                  <Badge tone="info">
+                    {API_STYLE_LABELS[discover.data.protocol] ?? discover.data.protocol}
+                  </Badge>
                 </span>
               ) : null}
               <span className="tnum">发现 {models.length} 个模型</span>
@@ -133,7 +157,9 @@ export function DiscoverModelsDialog({
                       </SelectTrigger>
                       <SelectContent>
                         {MODEL_TYPE_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -148,15 +174,30 @@ export function DiscoverModelsDialog({
                 </div>
                 <label className="flex items-center gap-2 text-2sm text-body">
                   <Checkbox
-                    checked={allVisibleChosen ? true : visibleModels.some((name) => chosen.has(name)) ? "indeterminate" : false}
+                    checked={
+                      allVisibleChosen
+                        ? true
+                        : visibleModels.some((name) => chosen.has(name))
+                          ? "indeterminate"
+                          : false
+                    }
                     onCheckedChange={() =>
-                      setSelected(allVisibleChosen
-                        ? new Set(Array.from(chosen).filter((name) => !visibleModels.includes(name)))
-                        : new Set(Array.from(chosen).concat(visibleModels.filter((name) => !chosen.has(name)))))
+                      setSelected(
+                        allVisibleChosen
+                          ? new Set(
+                              Array.from(chosen).filter((name) => !visibleModels.includes(name)),
+                            )
+                          : new Set(
+                              Array.from(chosen).concat(
+                                visibleModels.filter((name) => !chosen.has(name)),
+                              ),
+                            ),
+                      )
                     }
                     aria-label="全选可见模型"
                   />
-                  全选（已选 <span className="tnum">{chosen.size}</span> / <span className="tnum">{models.length}</span>）
+                  全选（已选 <span className="tnum">{chosen.size}</span> /{" "}
+                  <span className="tnum">{models.length}</span>）
                 </label>
                 <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-border p-2">
                   {visibleModels.map((name) => {
@@ -171,7 +212,9 @@ export function DiscoverModelsDialog({
                           onCheckedChange={() => toggle(name)}
                           aria-label={"选择 " + name}
                         />
-                        <span className="tnum min-w-0 flex-1 truncate font-mono text-2xs">{name}</span>
+                        <span className="tnum min-w-0 flex-1 truncate font-mono text-2xs">
+                          {name}
+                        </span>
                         {added ? <Badge tone="neutral">已添加</Badge> : null}
                       </label>
                     );
@@ -183,14 +226,17 @@ export function DiscoverModelsDialog({
               </>
             ) : (
               <p className="text-2sm text-faint">
-                上游返回 2xx 但没有可识别的模型列表（支持 {"{data:[{id}]}"} 与 {"{models:[...]}"} 两种形态）。
+                上游返回 2xx 但没有可识别的模型列表（支持 {"{data:[{id}]}"} 与 {"{models:[...]}"}{" "}
+                两种形态）。
               </p>
             )}
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" onClick={onClose}>
+            关闭
+          </Button>
           <Button
             disabled={!ok || chosen.size === 0 || importModels.isPending}
             onClick={() => importModels.mutate()}

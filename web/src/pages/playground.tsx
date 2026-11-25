@@ -7,10 +7,7 @@ import { Composer } from "@/components/playground/composer";
 import { MessageList } from "@/components/playground/message-list";
 import { ModelDialog } from "@/components/playground/model-dialog";
 import { ParamsPanel } from "@/components/playground/params-panel";
-import {
-  EMPTY_PLAYGROUND_PARAMS,
-  type PlaygroundParamsState,
-} from "@/lib/playground-params";
+import { EMPTY_PLAYGROUND_PARAMS, type PlaygroundParamsState } from "@/lib/playground-params";
 import { SessionList } from "@/components/playground/session-list";
 import {
   createSession,
@@ -161,9 +158,7 @@ export function PlaygroundPage() {
 
   const permissions = meQuery.data?.permissions ?? [];
   const canSeeCost =
-    permissions.length > 0
-      ? permissions.includes("billing:cost")
-      : meQuery.data?.role === "admin";
+    permissions.length > 0 ? permissions.includes("billing:cost") : meQuery.data?.role === "admin";
 
   useEffect(() => {
     const list = modelsQuery.data;
@@ -175,7 +170,11 @@ export function PlaygroundPage() {
   }, [modelsQuery.data, params.model]);
 
   const patchSession = useCallback(
-    (sessionId: string, update: (session: PlaygroundSession) => PlaygroundSession, touch = true) => {
+    (
+      sessionId: string,
+      update: (session: PlaygroundSession) => PlaygroundSession,
+      touch = true,
+    ) => {
       setState((prev) => ({
         ...prev,
         sessions: prev.sessions.map((session) =>
@@ -189,12 +188,18 @@ export function PlaygroundPage() {
   );
 
   const patchMessage = useCallback(
-    (sessionId: string, messageId: string, update: (message: PlaygroundMessage) => PlaygroundMessage) => {
+    (
+      sessionId: string,
+      messageId: string,
+      update: (message: PlaygroundMessage) => PlaygroundMessage,
+    ) => {
       patchSession(
         sessionId,
         (session) => ({
           ...session,
-          messages: session.messages.map((message) => (message.id === messageId ? update(message) : message)),
+          messages: session.messages.map((message) =>
+            message.id === messageId ? update(message) : message,
+          ),
         }),
         false,
       );
@@ -203,7 +208,13 @@ export function PlaygroundPage() {
   );
 
   const enrichUsage = useCallback(
-    async (sessionId: string, messageId: string, model: string, startedAt: number, usage: PlaygroundUsage) => {
+    async (
+      sessionId: string,
+      messageId: string,
+      model: string,
+      startedAt: number,
+      usage: PlaygroundUsage,
+    ) => {
       if (isMockMode) return;
       try {
         const page = await controlPlane.logs.list({
@@ -505,7 +516,9 @@ export function PlaygroundPage() {
   const renameSession = (id: string, title: string) => {
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.map((session) => (session.id === id ? { ...session, title } : session)),
+      sessions: prev.sessions.map((session) =>
+        session.id === id ? { ...session, title } : session,
+      ),
     }));
     toast.success("已重命名会话");
   };
@@ -616,92 +629,92 @@ export function PlaygroundPage() {
         description="用公开模型发起真实对话，验证参数与输出；会话只保存在本机浏览器。"
       />
       <div className="flex min-h-0 flex-col gap-3 lg:h-[calc(100vh-11rem)] lg:flex-row">
-      <aside className="order-2 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
-        <SessionList
-          sessions={state.sessions}
-          activeId={activeSession.id}
-          onSelect={selectSession}
-          onNew={newSession}
-          onRename={renameSession}
-          onDelete={deleteSession}
-          onCopy={copySession}
-          onRetry={retrySession}
-          onClear={clearSession}
-          onExport={exportSessions}
-          onImport={importSessions}
-          busy={streaming}
-        />
-      </aside>
+        <aside className="order-2 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
+          <SessionList
+            sessions={state.sessions}
+            activeId={activeSession.id}
+            onSelect={selectSession}
+            onNew={newSession}
+            onRename={renameSession}
+            onDelete={deleteSession}
+            onCopy={copySession}
+            onRetry={retrySession}
+            onClear={clearSession}
+            onExport={exportSessions}
+            onImport={importSessions}
+            busy={streaming}
+          />
+        </aside>
 
-      <section className="order-1 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:min-h-0">
-        <div className="relative min-h-0 flex-1">
-          <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
-            {activeSession.messages.length === 0 ? (
-              <ChatHero hasModel={modelReady} onPick={setDraft} />
-            ) : (
-              <MessageList
-                messages={activeSession.messages}
-                streamingId={streamingId}
-                canSeeCost={canSeeCost}
-                onRetryMessage={retryMessage}
-                onDeleteMessage={deleteMessage}
-              />
-            )}
+        <section className="order-1 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:min-h-0">
+          <div className="relative min-h-0 flex-1">
+            <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
+              {activeSession.messages.length === 0 ? (
+                <ChatHero hasModel={modelReady} onPick={setDraft} />
+              ) : (
+                <MessageList
+                  messages={activeSession.messages}
+                  streamingId={streamingId}
+                  canSeeCost={canSeeCost}
+                  onRetryMessage={retryMessage}
+                  onDeleteMessage={deleteMessage}
+                />
+              )}
+            </div>
+            {!atBottom && activeSession.messages.length > 0 ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="absolute bottom-3 right-3 gap-1 shadow-md"
+                onClick={scrollToBottom}
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+                回到底部
+              </Button>
+            ) : null}
           </div>
-          {!atBottom && activeSession.messages.length > 0 ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="absolute bottom-3 right-3 gap-1 shadow-md"
-              onClick={scrollToBottom}
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              回到底部
-            </Button>
-          ) : null}
-        </div>
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          onSend={send}
-          onStop={stop}
-          onFiles={handleFiles}
-          onRemoveAttachment={removeAttachment}
-          attachments={attachments}
-          streaming={streaming}
-          disabled={!modelReady || streaming}
-          modelReady={modelReady}
-          model={params.model}
-          thinkingLabel={thinkingLabel}
-          summary={chatParams.summarize(params)}
-          onOpenModels={() => setModelDialogOpen(true)}
-        />
-      </section>
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={send}
+            onStop={stop}
+            onFiles={handleFiles}
+            onRemoveAttachment={removeAttachment}
+            attachments={attachments}
+            streaming={streaming}
+            disabled={!modelReady || streaming}
+            modelReady={modelReady}
+            model={params.model}
+            thinkingLabel={thinkingLabel}
+            summary={chatParams.summarize(params)}
+            onOpenModels={() => setModelDialogOpen(true)}
+          />
+        </section>
 
-      <aside className="order-3 flex min-h-0 flex-col lg:w-[24rem] lg:shrink-0 xl:w-[26rem]">
-        <ParamsPanel
-          value={params}
-          onChange={setParams}
-          disabled={streaming}
-          mockMode={isMockMode}
-          onOpenModels={() => setModelDialogOpen(true)}
+        <aside className="order-3 flex min-h-0 flex-col lg:w-[24rem] lg:shrink-0 xl:w-[26rem]">
+          <ParamsPanel
+            value={params}
+            onChange={setParams}
+            disabled={streaming}
+            mockMode={isMockMode}
+            onOpenModels={() => setModelDialogOpen(true)}
+            modelInfo={activeModelInfo}
+          />
+        </aside>
+
+        <ModelDialog
+          open={modelDialogOpen}
+          onOpenChange={setModelDialogOpen}
+          models={models}
+          pending={modelsQuery.isPending}
+          failed={modelsQuery.isError}
+          onRetry={() => void modelsQuery.refetch()}
+          value={params.model}
+          onSelect={(name) => setParams((prev) => ({ ...prev, model: name }))}
+          thinkingMode={params.thinkingMode}
+          onThinkingModeChange={(mode) => setParams((prev) => ({ ...prev, thinkingMode: mode }))}
           modelInfo={activeModelInfo}
         />
-      </aside>
-
-      <ModelDialog
-        open={modelDialogOpen}
-        onOpenChange={setModelDialogOpen}
-        models={models}
-        pending={modelsQuery.isPending}
-        failed={modelsQuery.isError}
-        onRetry={() => void modelsQuery.refetch()}
-        value={params.model}
-        onSelect={(name) => setParams((prev) => ({ ...prev, model: name }))}
-        thinkingMode={params.thinkingMode}
-        onThinkingModeChange={(mode) => setParams((prev) => ({ ...prev, thinkingMode: mode }))}
-        modelInfo={activeModelInfo}
-      />
       </div>
     </div>
   );

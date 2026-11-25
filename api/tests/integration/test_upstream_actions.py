@@ -137,9 +137,7 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
     assert "至少保留一把" in blocked.json()["items"][0]["error"]
     assert len(_keys(client, upstream_id)["items"]) == 1
 
-    empty = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/batch-delete", json={"ids": []}
-    )
+    empty = client.post(f"/admin/upstreams/{upstream_id}/keys/batch-delete", json={"ids": []})
     assert empty.status_code == 422
 
 
@@ -182,9 +180,7 @@ def test_key_test_reports_and_persists_per_key(client, monkeypatch):
         assert key["last_test_at_ms"] > 0
 
     # an unknown style override is rejected before any request
-    bad_style = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test", json={"api_style": "nope"}
-    )
+    bad_style = client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"api_style": "nope"})
     assert bad_style.status_code == 422
     assert seen == ["sk-bad-9999", "sk-good-0001"]
 
@@ -271,9 +267,7 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
 
     # empty selection, over-limit list and a typo field never reach the probe
     assert (
-        client.post(
-            f"/admin/upstreams/{upstream_id}/keys/test", json={"keys": []}
-        ).status_code
+        client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"keys": []}).status_code
         == 422
     )
     too_many = ["upk_" + str(index) for index in range(21)]
@@ -283,9 +277,7 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
         ).status_code
         == 422
     )
-    typo = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test", json={"keyid": first_id}
-    )
+    typo = client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"keyid": first_id})
     assert typo.status_code == 422
     assert seen == []
 
@@ -321,11 +313,7 @@ def test_pre_migration_inline_key_is_not_surfaced_as_a_synthetic_row(
     assert seed_channel  # conftest import guard: the fixture stays wired
 
     assert _keys(client, upstream.id)["items"] == []
-    row = next(
-        item
-        for item in client.get("/admin/upstreams").json()
-        if item["id"] == upstream.id
-    )
+    row = next(item for item in client.get("/admin/upstreams").json() if item["id"] == upstream.id)
     assert row["key_count"] == 0
     assert row["has_api_key"] is False
     # No synthetic row means "legacy" is not a resolvable key id any more.
@@ -438,9 +426,7 @@ def test_delete_blocked_when_a_public_model_references_it(client, engine_and_ses
 
 def test_delete_removes_keys_and_models_for_an_unreferenced_upstream(client):
     upstream_id = _upstream(client)["id"]
-    client.post(
-        f"/admin/upstreams/{upstream_id}/import-models", json={"names": ["m1"]}
-    )
+    client.post(f"/admin/upstreams/{upstream_id}/import-models", json={"names": ["m1"]})
     deleted = client.delete(f"/admin/upstreams/{upstream_id}")
     assert deleted.status_code == 200, deleted.text
     assert deleted.json() == {"deleted": upstream_id}
@@ -464,9 +450,7 @@ def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_ses
     assert client.get(f"/admin/upstreams/{first}").json()["enabled"] is False
     assert client.get(f"/admin/upstreams/{second}").json()["enabled"] is False
 
-    enabled = client.patch(
-        "/admin/upstreams/batch", json={"ids": [first], "action": "enable"}
-    )
+    enabled = client.patch("/admin/upstreams/batch", json={"ids": [first], "action": "enable"})
     assert enabled.json()["changed"] == [first]
     assert client.get(f"/admin/upstreams/{first}").json()["enabled"] is True
 
@@ -484,9 +468,7 @@ def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_ses
 
 
 def test_batch_validation_rejects_unknown_action(client):
-    response = client.patch(
-        "/admin/upstreams/batch", json={"ids": ["ups_x"], "action": "explode"}
-    )
+    response = client.patch("/admin/upstreams/batch", json={"ids": ["ups_x"], "action": "explode"})
     assert response.status_code == 422
 
 
@@ -562,8 +544,18 @@ def _detect_result(protocol: str | None, steps: list[dict] | None = None) -> dic
         "protocol": protocol,
         "steps": steps
         if steps is not None
-        else [{"order": 1, "protocol": protocol, "method": "GET", "url": "u",
-               "http_status": 200, "latency_ms": 3, "ok": True, "detail": ""}],
+        else [
+            {
+                "order": 1,
+                "protocol": protocol,
+                "method": "GET",
+                "url": "u",
+                "http_status": 200,
+                "latency_ms": 3,
+                "ok": True,
+                "detail": "",
+            }
+        ],
         "models": ["glm-5.3"] if protocol else [],
         "message": f"自动探测命中 {protocol}" if protocol else "四种协议均未命中",
         "latency_ms": 12,
@@ -602,16 +594,38 @@ def test_create_with_auto_resolves_and_records_the_detection(client, monkeypatch
 
 def test_create_with_auto_fails_422_with_per_protocol_reasons(client, monkeypatch):
     steps = [
-        {"order": 1, "protocol": "openai_chat", "method": "GET", "url": "u",
-         "http_status": 401, "latency_ms": 3, "ok": False, "detail": "HTTP 401"},
-        {"order": 2, "protocol": "anthropic_messages", "method": "GET", "url": "u",
-         "http_status": 401, "latency_ms": 3, "ok": False, "detail": "HTTP 401"},
-        {"order": 3, "protocol": "gemini", "method": "GET", "url": "u",
-         "http_status": 401, "latency_ms": 3, "ok": False, "detail": "HTTP 401"},
+        {
+            "order": 1,
+            "protocol": "openai_chat",
+            "method": "GET",
+            "url": "u",
+            "http_status": 401,
+            "latency_ms": 3,
+            "ok": False,
+            "detail": "HTTP 401",
+        },
+        {
+            "order": 2,
+            "protocol": "anthropic_messages",
+            "method": "GET",
+            "url": "u",
+            "http_status": 401,
+            "latency_ms": 3,
+            "ok": False,
+            "detail": "HTTP 401",
+        },
+        {
+            "order": 3,
+            "protocol": "gemini",
+            "method": "GET",
+            "url": "u",
+            "http_status": 401,
+            "latency_ms": 3,
+            "ok": False,
+            "detail": "HTTP 401",
+        },
     ]
-    monkeypatch.setattr(
-        upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps)
-    )
+    monkeypatch.setattr(upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps))
     response = client.post(
         "/admin/upstreams",
         json={
@@ -664,10 +678,26 @@ def test_patch_with_auto_resolves_against_the_stored_key(client, monkeypatch):
 def test_discover_models_with_auto_returns_protocol_and_steps(client, monkeypatch):
     upstream_id = _upstream(client)["id"]
     steps = [
-        {"order": 1, "protocol": "openai_chat", "method": "GET", "url": "u1",
-         "http_status": 401, "latency_ms": 2, "ok": False, "detail": "HTTP 401"},
-        {"order": 2, "protocol": "anthropic_messages", "method": "GET", "url": "u2",
-         "http_status": 200, "latency_ms": 5, "ok": True, "detail": ""},
+        {
+            "order": 1,
+            "protocol": "openai_chat",
+            "method": "GET",
+            "url": "u1",
+            "http_status": 401,
+            "latency_ms": 2,
+            "ok": False,
+            "detail": "HTTP 401",
+        },
+        {
+            "order": 2,
+            "protocol": "anthropic_messages",
+            "method": "GET",
+            "url": "u2",
+            "http_status": 200,
+            "latency_ms": 5,
+            "ok": True,
+            "detail": "",
+        },
     ]
     monkeypatch.setattr(
         upstream_ops, "detect_api_style", lambda **kw: _detect_result("anthropic_messages", steps)
@@ -686,9 +716,7 @@ def test_discover_models_with_auto_returns_protocol_and_steps(client, monkeypatc
     assert body["model_count"] == 1
 
 
-def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(
-    client, monkeypatch
-):
+def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(client, monkeypatch):
     def fake_fetch_models(*, base_url, api_style, api_key, timeout_s=8.0):
         return 200, ["glm-5.3"], 7
 
@@ -713,8 +741,17 @@ def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(
         }
     ]
     # historical keys survive untouched
-    for key in ("id", "kind", "status", "http_status", "latency_ms", "message",
-                "model_count", "models", "tested_at_ms"):
+    for key in (
+        "id",
+        "kind",
+        "status",
+        "http_status",
+        "latency_ms",
+        "message",
+        "model_count",
+        "models",
+        "tested_at_ms",
+    ):
         assert key in body
 
     detail = client.get(f"/admin/upstreams/{upstream_id}").json()
@@ -742,12 +779,18 @@ def test_probe_request_can_override_the_style_for_one_call(client, monkeypatch):
 
 def test_auto_probe_failure_is_reported_not_raised(client, monkeypatch):
     steps = [
-        {"order": 1, "protocol": "openai_chat", "method": "GET", "url": "u",
-         "http_status": 0, "latency_ms": 0, "ok": False, "detail": "连接失败：boom"},
+        {
+            "order": 1,
+            "protocol": "openai_chat",
+            "method": "GET",
+            "url": "u",
+            "http_status": 0,
+            "latency_ms": 0,
+            "ok": False,
+            "detail": "连接失败：boom",
+        },
     ]
-    monkeypatch.setattr(
-        upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps)
-    )
+    monkeypatch.setattr(upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps))
     upstream_id = _upstream(client)["id"]
     response = client.post(
         f"/admin/upstreams/{upstream_id}/test-connection", json={"api_style": "auto"}

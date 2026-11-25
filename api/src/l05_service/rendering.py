@@ -125,9 +125,7 @@ def build_render_plan(
         seqs: list[int] = []
         for seq, row in enumerate(key_rows, start=1):
             ref = provider_id(upstream.id, seq)
-            credentials.append(
-                CredentialFile(ref=ref, plaintext=secret_box.decrypt(row.key_enc))
-            )
+            credentials.append(CredentialFile(ref=ref, plaintext=secret_box.decrypt(row.key_enc)))
             seqs.append(seq)
             upstream_specs.append(
                 UpstreamSpec(
@@ -204,9 +202,7 @@ def build_render_plan(
             sort_targets(targets_tuple) if public.routing_mode == "failover" else targets_tuple
         )
         public_specs.append(
-            PublicModelSpec(
-                name=public.name, targets=ordered, routing_mode=public.routing_mode
-            )
+            PublicModelSpec(name=public.name, targets=ordered, routing_mode=public.routing_mode)
         )
 
     key_specs = tuple(
@@ -223,9 +219,7 @@ def build_render_plan(
     user_specs = tuple(
         UserBalanceSpec(
             id=user.id,
-            balance_tokens=max(
-                0, user.balance_micro // max(1, settings.bucket_micro_per_token)
-            ),
+            balance_tokens=max(0, user.balance_micro // max(1, settings.bucket_micro_per_token)),
         )
         for user in session.scalars(select(UserORM)).all()
     )

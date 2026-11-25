@@ -83,8 +83,9 @@ def _legacy_admin_rows(session) -> list:
         return []
     return list(
         session.execute(
-            select(LEGACY_ADMIN_USERS)
-            .order_by(LEGACY_ADMIN_USERS.c.created_at_ms, LEGACY_ADMIN_USERS.c.id)
+            select(LEGACY_ADMIN_USERS).order_by(
+                LEGACY_ADMIN_USERS.c.created_at_ms, LEGACY_ADMIN_USERS.c.id
+            )
         ).all()
     )
 
@@ -115,9 +116,7 @@ class MergePlan:
 
 def _live_username_holder(session, username: str) -> UserORM | None:
     """The users row currently occupying a username (NULL usernames never match)."""
-    return session.scalars(
-        select(UserORM).where(UserORM.username == username)
-    ).first()
+    return session.scalars(select(UserORM).where(UserORM.username == username)).first()
 
 
 def _root_row(session) -> UserORM | None:
@@ -151,9 +150,7 @@ def run_unify_users(session, *, apply: bool) -> MergePlan:
     rename_counter = 0
 
     for admin in admins:
-        target = session.scalars(
-            select(UserORM).where(UserORM.admin_user_id == admin.id)
-        ).first()
+        target = session.scalars(select(UserORM).where(UserORM.admin_user_id == admin.id)).first()
         if target is not None:
             if target.username == admin.username and target.password_hash == admin.password_hash:
                 plan.skipped.append({"admin_id": admin.id, "username": admin.username})
@@ -192,9 +189,7 @@ def run_unify_users(session, *, apply: bool) -> MergePlan:
             while _live_username_holder(session, displaced) is not None or displaced in pending:
                 rename_counter += 1
                 displaced = f"{base}{MERGE_SUFFIX}{rename_counter}"
-            plan.renames.append(
-                {"user_id": holder.id, "old": holder.username, "new": displaced}
-            )
+            plan.renames.append({"user_id": holder.id, "old": holder.username, "new": displaced})
             pending[displaced] = holder.id
             if apply:
                 holder.username = displaced
@@ -233,9 +228,7 @@ def run_unify_users(session, *, apply: bool) -> MergePlan:
     if apply and admins:
         admin_by_id = {admin.id: admin for admin in admins}
         session_rows = session.scalars(
-            select(AdminSessionORM).where(
-                AdminSessionORM.admin_id.in_(list(admin_by_id))
-            )
+            select(AdminSessionORM).where(AdminSessionORM.admin_id.in_(list(admin_by_id)))
         ).all()
         for session_row in session_rows:
             admin = admin_by_id.get(session_row.admin_id)
@@ -300,8 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         for item in payload["linked_merges"]:
             print(
-                f"  并入: admin {item['admin_id']} -> user {item['user_id']}"
-                f" ({item['username']})"
+                f"  并入: admin {item['admin_id']} -> user {item['user_id']} ({item['username']})"
             )
         for item in payload["new_rows"]:
             print(

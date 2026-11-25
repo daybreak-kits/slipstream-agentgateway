@@ -10,11 +10,16 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         // 旧系统的默认按钮就是主色；default 作为 primary 的别名保留
-        default: "bg-primary text-primary-on shadow-xs hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-soft disabled:text-primary disabled:shadow-none",
-        primary: "bg-primary text-primary-on shadow-xs hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-soft disabled:text-primary disabled:shadow-none",
-        secondary: "bg-surface-2 text-title hover:bg-[var(--border)] active:bg-[var(--border-strong)] disabled:opacity-50",
-        outline: "border border-border-strong bg-surface text-title hover:bg-surface-2 active:bg-[var(--surface-2)] disabled:opacity-50",
-        ghost: "text-body hover:bg-surface-2 hover:text-title active:bg-[var(--border)] disabled:opacity-50",
+        default:
+          "bg-primary text-primary-on shadow-xs hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-soft disabled:text-primary disabled:shadow-none",
+        primary:
+          "bg-primary text-primary-on shadow-xs hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-soft disabled:text-primary disabled:shadow-none",
+        secondary:
+          "bg-surface-2 text-title hover:bg-[var(--border)] active:bg-[var(--border-strong)] disabled:opacity-50",
+        outline:
+          "border border-border-strong bg-surface text-title hover:bg-surface-2 active:bg-[var(--surface-2)] disabled:opacity-50",
+        ghost:
+          "text-body hover:bg-surface-2 hover:text-title active:bg-[var(--border)] disabled:opacity-50",
         danger: "bg-danger text-white shadow-xs hover:brightness-95 disabled:opacity-50",
         link: "text-primary underline-offset-4 hover:underline disabled:opacity-50",
       },
@@ -32,7 +37,8 @@ export const buttonVariants = cva(
   },
 );
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+export interface ButtonProps
+  extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   /** 渲染为子元素（Radix Slot），用于 DropdownMenuTrigger 等组合 */
   asChild?: boolean;
 }
@@ -40,5 +46,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Va
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(props, ref) {
   const { className, variant, size, type = "button", asChild = false, ...rest } = props;
   const Comp = asChild ? Slot : "button";
-  return <Comp ref={ref} type={asChild ? undefined : type} className={cn(buttonVariants({ variant, size }), className)} {...rest} />;
+  return (
+    <Comp
+      ref={ref}
+      type={asChild ? undefined : type}
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...rest}
+    />
+  );
 });

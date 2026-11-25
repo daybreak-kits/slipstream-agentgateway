@@ -51,11 +51,7 @@ export function rangeBounds(
   return {};
 }
 
-export function timeRangeLabel(
-  range: TimeRange,
-  customStart = "",
-  customEnd = "",
-): string {
+export function timeRangeLabel(range: TimeRange, customStart = "", customEnd = ""): string {
   const preset = TIME_RANGE_OPTIONS.find((option) => option.value === range);
   if (range !== "custom") return preset?.label ?? "24 时";
   const start = customStart ? new Date(customStart) : null;

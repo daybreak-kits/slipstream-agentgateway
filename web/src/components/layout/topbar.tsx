@@ -1,7 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  KeyRound, LogOut, Menu, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen,
-  RefreshCw, Sun, UserRound,
+  KeyRound,
+  LogOut,
+  Menu,
+  Monitor,
+  Moon,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Sun,
+  UserRound,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
@@ -12,9 +21,17 @@ import { NotificationCenter } from "@/components/layout/notification-center";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
-  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub,
-  DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTH_ME_QUERY_KEY, fetchMe, logoutAdmin } from "@/lib/auth";
@@ -39,7 +56,13 @@ interface TopbarProps {
   onOpenMobileNav: () => void;
 }
 
-export function Topbar({ title, group, collapsed, onToggleCollapse, onOpenMobileNav }: TopbarProps) {
+export function Topbar({
+  title,
+  group,
+  collapsed,
+  onToggleCollapse,
+  onOpenMobileNav,
+}: TopbarProps) {
   const { theme, setTheme } = useTheme();
   const prefs = usePreferencesSync();
   const savePrefs = useSavePreferences();
@@ -114,26 +137,34 @@ export function Topbar({ title, group, collapsed, onToggleCollapse, onOpenMobile
         {group ? (
           <>
             <span className="hidden text-muted-foreground sm:inline">{group}</span>
-            <span aria-hidden="true" className="hidden text-faint sm:inline">/</span>
+            <span aria-hidden="true" className="hidden text-faint sm:inline">
+              /
+            </span>
           </>
         ) : null}
         <span className="truncate font-medium text-title">{title}</span>
       </nav>
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {isMockMode ? <Badge tone="warning" className="hidden md:inline-flex">Mock 演示</Badge> : null}
+        {isMockMode ? (
+          <Badge tone="warning" className="hidden md:inline-flex">
+            Mock 演示
+          </Badge>
+        ) : null}
         <span className="hidden text-2xs text-faint xl:inline">
           {API_BASE_LABEL.replace("https://", "").replace("http://", "")}
         </span>
         {can("config:read") ? (
           <span className="hidden items-center gap-1.5 text-2sm text-body xl:flex">
-          配置版本
-          {latest.isPending ? (
-            <Skeleton className="h-4 w-24" />
-          ) : latest.data ? (
-            <Badge tone="primary" className="tnum" title={latest.data.id}>{latest.data.id.slice(0, 8)}</Badge>
-          ) : (
-            <Badge tone="warning">未知</Badge>
-          )}
+            配置版本
+            {latest.isPending ? (
+              <Skeleton className="h-4 w-24" />
+            ) : latest.data ? (
+              <Badge tone="primary" className="tnum" title={latest.data.id}>
+                {latest.data.id.slice(0, 8)}
+              </Badge>
+            ) : (
+              <Badge tone="warning">未知</Badge>
+            )}
           </span>
         ) : null}
         <GlobalSearch />
@@ -168,13 +199,19 @@ export function Topbar({ title, group, collapsed, onToggleCollapse, onOpenMobile
                 >
                   {(displayName || "?").charAt(0).toUpperCase()}
                 </span>
-                <span className="hidden max-w-32 truncate text-2sm text-title lg:inline">{displayName}</span>
+                <span className="hidden max-w-32 truncate text-2sm text-title lg:inline">
+                  {displayName}
+                </span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuLabel className="font-normal">
-                <span className="block truncate text-2sm font-medium text-title">{displayName}</span>
-                <Badge tone="neutral" className="mt-1">{roleLabel(me.data.role)}</Badge>
+                <span className="block truncate text-2sm font-medium text-title">
+                  {displayName}
+                </span>
+                <Badge tone="neutral" className="mt-1">
+                  {roleLabel(me.data.role)}
+                </Badge>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => navigate("/settings")}>

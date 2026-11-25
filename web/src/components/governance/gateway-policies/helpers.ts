@@ -4,7 +4,9 @@ import type { GuardrailConfig, McpServerConfig, PolicyConfig } from "@/lib/polic
 /** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
 
 /** 请求内重试与健康驱逐（ADR-024）：UI 与页级保存门禁共用的纯函数。 */
-export const RETRY_CODE_PRESETS = [400, 401, 403, 404, 408, 409, 422, 429, 500, 502, 503, 504] as const;
+export const RETRY_CODE_PRESETS = [
+  400, 401, 403, 404, 408, 409, 422, 429, 500, 502, 503, 504,
+] as const;
 export const BACKOFF_OPTIONS = ["50ms", "100ms", "200ms", "500ms", "1s", "2s"] as const;
 export const HEALTH_EXPRESSION_PRESETS = ["response.code >= 500", "response.code >= 400"] as const;
 
@@ -59,7 +61,8 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
     );
   }
   if (health !== null) {
-    if (health.unhealthy_expression.trim() === "") return "健康驱逐：unhealthy_expression 不能为空。";
+    if (health.unhealthy_expression.trim() === "")
+      return "健康驱逐：unhealthy_expression 不能为空。";
     if (!Number.isInteger(health.consecutive_failures) || health.consecutive_failures < 1) {
       return "健康驱逐：consecutive_failures 必须是 >= 1 的整数（表达式单独配置不会驱逐主层）。";
     }
@@ -72,7 +75,6 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
   }
   return null;
 }
-
 
 export function describeError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -88,7 +90,15 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
 }
 
 /** 流量策略的「修改 N 处」：按顶层配置组计数（cors/鉴权/限流/超时/改写/重试/健康）。 */
-const POLICY_GROUP_KEYS = ["cors", "api_key", "local_rate_limit", "timeout", "transformations", "retry", "health"] as const;
+const POLICY_GROUP_KEYS = [
+  "cors",
+  "api_key",
+  "local_rate_limit",
+  "timeout",
+  "transformations",
+  "retry",
+  "health",
+] as const;
 
 export function countDirtyPolicies(base: PolicyConfig, draft: PolicyConfig | null): number {
   if (draft === null) return 0;

@@ -75,12 +75,7 @@ def _filter_expr(path: str) -> str:
         return "b"
     if len(parts) == 1:
         return "b.filterKeys(k, k != " + _cel_string(parts[0]) + ")"
-    expr = (
-        _body_ref(".".join(parts[:-1]))
-        + ".filterKeys(k, k != "
-        + _cel_string(parts[-1])
-        + ")"
-    )
+    expr = _body_ref(".".join(parts[:-1])) + ".filterKeys(k, k != " + _cel_string(parts[-1]) + ")"
     for index in range(len(parts) - 2, 0, -1):
         holder = _body_ref(".".join(parts[:index]))
         expr = holder + ".merge({" + _cel_string(parts[index]) + ": " + expr + "})"
@@ -102,11 +97,7 @@ def _apply_body_rule(expr: str, rule: BodyRule) -> str:
     if rule.op == "delete":
         return head + _filter_expr(rule.path) + "))"
     if rule.op == "copy":
-        return (
-            head
-            + _merge_expr(rule.target_path, _body_ref(rule.source_path))
-            + "))"
-        )
+        return head + _merge_expr(rule.target_path, _body_ref(rule.source_path)) + "))"
     if rule.op == "prepend":
         inner = _cel_string(rule.value) + " + " + _body_ref(rule.path)
         return head + _merge_expr(rule.path, inner) + "))"
@@ -244,9 +235,7 @@ def compile_transforms(spec: TransformsSpec) -> dict:
         unconditional_body = tuple(r for r in body_rules if not r.conditions)
         if unconditional_headers:
             bucket.update(
-                _merge_header_ops(
-                    [_header_rule_ops(rule, phase) for rule in unconditional_headers]
-                )
+                _merge_header_ops([_header_rule_ops(rule, phase) for rule in unconditional_headers])
             )
         if unconditional_body:
             bucket["body"] = _body_expression(unconditional_body, phase)

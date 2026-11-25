@@ -3,8 +3,13 @@ import { ListFilter, Settings2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
@@ -112,10 +117,26 @@ type SortDir = "asc" | "desc";
 /** 价目页表格（DESIGN-AUDIT §2）：筛选行 + 行尾批量区、列显隐、表头排序、sticky 表头、
  * 紧凑行高、无数据/无匹配双空态 + 清除筛选 CTA、分页。 */
 export function PriceTable<T>({
-  columns, rows, totalCount, loading = false, error, onRetry,
-  sectionKey, searchText, onSearchChange, searchPlaceholder,
-  toolbarStart, toolbarEnd, emptyText, emptyAction, onClearFilters, rowKey,
-  view = "table", viewToggle, jsonView, layout = "auto",
+  columns,
+  rows,
+  totalCount,
+  loading = false,
+  error,
+  onRetry,
+  sectionKey,
+  searchText,
+  onSearchChange,
+  searchPlaceholder,
+  toolbarStart,
+  toolbarEnd,
+  emptyText,
+  emptyAction,
+  onClearFilters,
+  rowKey,
+  view = "table",
+  viewToggle,
+  jsonView,
+  layout = "auto",
 }: PriceTableProps<T>) {
   const jsonViewMode = view === "json";
   const fixedLayout = layout === "fixed";
@@ -219,16 +240,18 @@ export function PriceTable<T>({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuLabel>显示列</DropdownMenuLabel>
-              {columns.filter((col) => col.hideable !== false).map((col) => (
-                <DropdownMenuCheckboxItem
-                  key={col.key}
-                  checked={!hiddenCols.includes(col.key)}
-                  onCheckedChange={() => toggleCol(col.key)}
-                  onSelect={(event) => event.preventDefault()}
-                >
-                  {col.label}
-                </DropdownMenuCheckboxItem>
-              ))}
+              {columns
+                .filter((col) => col.hideable !== false)
+                .map((col) => (
+                  <DropdownMenuCheckboxItem
+                    key={col.key}
+                    checked={!hiddenCols.includes(col.key)}
+                    onCheckedChange={() => toggleCol(col.key)}
+                    onSelect={(event) => event.preventDefault()}
+                  >
+                    {col.label}
+                  </DropdownMenuCheckboxItem>
+                ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={resetCols}>恢复默认</DropdownMenuItem>
             </DropdownMenuContent>
@@ -239,112 +262,118 @@ export function PriceTable<T>({
         jsonView
       ) : (
         <>
-      {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
-      <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
-        <Table fixed={fixedLayout}>
-          <THead>
-            <tr>
-              {visibleColumns.map((col) => (
-                <TH
-                  key={col.key}
-                  onClick={col.sortable && col.sortValue ? () => toggleSort(col) : undefined}
-                  className={cn(
-                    "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
-                    col.sortable && col.sortValue && "cursor-pointer hover:text-body",
-                    tableColumnHeaderClass(col),
-                  )}
-                  style={tableColumnWidthStyle(col, layout)}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {col.header ?? col.label}
-                    {/* W6 ticket 11：三态指示复用共享 SortIndicator——未排序 ArrowUpDown 常驻（否则看不出列可排序），
-                        升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide，不再各自维护两态图标。 */}
-                    {col.sortable && col.sortValue ? (
-                      <SortIndicator direction={sortKey === col.key ? sortDir : false} />
-                    ) : null}
-                  </span>
-                </TH>
-              ))}
-            </tr>
-          </THead>
-          <tbody data-testid="data-table-body">
-            {loading ? (
-              Array.from({ length: 5 }, (_, i) => (
-                <TR key={i}>
+          {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
+          <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
+            <Table fixed={fixedLayout}>
+              <THead>
+                <tr>
                   {visibleColumns.map((col) => (
-                    <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
-                      <Skeleton className="h-4 w-full max-w-40" />
-                    </TD>
-                  ))}
-                </TR>
-              ))
-            ) : error ? (
-              <tr>
-                <td colSpan={colCount}>
-                  <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                    <p className="text-sm text-danger-text">加载失败：{error}</p>
-                    {onRetry && <Button variant="outline" size="sm" onClick={onRetry}>重试</Button>}
-                  </div>
-                </td>
-              </tr>
-            ) : noMatch ? (
-              <tr>
-                <td colSpan={colCount}>
-                  <Empty
-                    icon={ListFilter}
-                    title="没有匹配的行"
-                    description="换个关键词，或清除筛选查看全部。"
-                    action={
-                      <Button variant="outline" size="sm" onClick={onClearFilters}>清除筛选</Button>
-                    }
-                  />
-                </td>
-              </tr>
-            ) : sortedRows.length === 0 ? (
-              <tr>
-                <td colSpan={colCount}>
-                  <Empty text={emptyText} action={emptyAction} />
-                </td>
-              </tr>
-            ) : (
-              pageRows.map((row, index) => (
-                <TR key={rowKey(row) ?? index}>
-                  {visibleColumns.map((col) => (
-                    <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
-                      {/* W6 ticket 11：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘，
-                          与 DataTable/ModelsTable 同一机制，页面不再各自手写对齐。 */}
-                      {col.sticky === "right" ? (
-                        <div
-                          className={
-                            fixedLayout
-                              ? STABLE_ACTION_CELL_WRAPPER_CLASS
-                              : ACTION_CELL_WRAPPER_CLASS
-                          }
-                        >
-                          {col.cell(row)}
-                        </div>
-                      ) : (
-                        col.cell(row)
+                    <TH
+                      key={col.key}
+                      onClick={col.sortable && col.sortValue ? () => toggleSort(col) : undefined}
+                      className={cn(
+                        "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
+                        col.sortable && col.sortValue && "cursor-pointer hover:text-body",
+                        tableColumnHeaderClass(col),
                       )}
-                    </TD>
+                      style={tableColumnWidthStyle(col, layout)}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {col.header ?? col.label}
+                        {/* W6 ticket 11：三态指示复用共享 SortIndicator——未排序 ArrowUpDown 常驻（否则看不出列可排序），
+                        升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide，不再各自维护两态图标。 */}
+                        {col.sortable && col.sortValue ? (
+                          <SortIndicator direction={sortKey === col.key ? sortDir : false} />
+                        ) : null}
+                      </span>
+                    </TH>
                   ))}
-                </TR>
-              ))
-            )}
-          </tbody>
-        </Table>
-      </TableWrap>
-      <Pagination
-        page={currentPage}
-        pageSize={pageSize}
-        total={sortedRows.length}
-        onPageChange={setPageIndex}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPageIndex(1);
-        }}
-        className="rounded-lg border border-border bg-surface"
-      />
+                </tr>
+              </THead>
+              <tbody data-testid="data-table-body">
+                {loading ? (
+                  Array.from({ length: 5 }, (_, i) => (
+                    <TR key={i}>
+                      {visibleColumns.map((col) => (
+                        <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                          <Skeleton className="h-4 w-full max-w-40" />
+                        </TD>
+                      ))}
+                    </TR>
+                  ))
+                ) : error ? (
+                  <tr>
+                    <td colSpan={colCount}>
+                      <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                        <p className="text-sm text-danger-text">加载失败：{error}</p>
+                        {onRetry && (
+                          <Button variant="outline" size="sm" onClick={onRetry}>
+                            重试
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ) : noMatch ? (
+                  <tr>
+                    <td colSpan={colCount}>
+                      <Empty
+                        icon={ListFilter}
+                        title="没有匹配的行"
+                        description="换个关键词，或清除筛选查看全部。"
+                        action={
+                          <Button variant="outline" size="sm" onClick={onClearFilters}>
+                            清除筛选
+                          </Button>
+                        }
+                      />
+                    </td>
+                  </tr>
+                ) : sortedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={colCount}>
+                      <Empty text={emptyText} action={emptyAction} />
+                    </td>
+                  </tr>
+                ) : (
+                  pageRows.map((row, index) => (
+                    <TR key={rowKey(row) ?? index}>
+                      {visibleColumns.map((col) => (
+                        <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                          {/* W6 ticket 11：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘，
+                          与 DataTable/ModelsTable 同一机制，页面不再各自手写对齐。 */}
+                          {col.sticky === "right" ? (
+                            <div
+                              className={
+                                fixedLayout
+                                  ? STABLE_ACTION_CELL_WRAPPER_CLASS
+                                  : ACTION_CELL_WRAPPER_CLASS
+                              }
+                            >
+                              {col.cell(row)}
+                            </div>
+                          ) : (
+                            col.cell(row)
+                          )}
+                        </TD>
+                      ))}
+                    </TR>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          </TableWrap>
+          <Pagination
+            page={currentPage}
+            pageSize={pageSize}
+            total={sortedRows.length}
+            onPageChange={setPageIndex}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPageIndex(1);
+            }}
+            className="rounded-lg border border-border bg-surface"
+          />
         </>
       )}
     </div>

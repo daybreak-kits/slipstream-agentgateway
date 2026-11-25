@@ -184,9 +184,10 @@ def test_import_unknown_or_ambiguous_rows_fail_without_writes(client, engine_and
     assert "未知上游模型 id" in error["message"]
 
     # Unknown name; locator-less row.
-    assert "未知上游模型" in _post([{"name": "no-such-model"}]).json()["details"]["errors"][0][
-        "message"
-    ]
+    assert (
+        "未知上游模型"
+        in _post([{"name": "no-such-model"}]).json()["details"]["errors"][0]["message"]
+    )
     assert "缺少 id 或 name" in _post([{"markup": "2"}]).json()["details"]["errors"][0]["message"]
 
     # Ambiguous name: two upstream models share the display name.
@@ -233,11 +234,7 @@ def test_import_value_bounds_and_duplicates_fail(client, engine_and_sessionmaker
     # Inclusive bounds pass: markup 100 and zero cost are legal.
     resp = client.post(
         IMPORT_URL,
-        json={
-            "upstream_models": [
-                {"id": "umdl_test", "markup": "100", "cost_input_per_1m": "0"}
-            ]
-        },
+        json={"upstream_models": [{"id": "umdl_test", "markup": "100", "cost_input_per_1m": "0"}]},
     )
     assert resp.status_code == 200, resp.text
     assert _model_row(factory)[:3] == (Decimal("0.000000"), None, Decimal("100.0000"))
@@ -262,18 +259,29 @@ def test_import_rejects_bad_envelopes(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
 
-    assert client.post(IMPORT_URL, json={"schema_version": 2, "upstream_models": [
-        {"id": "umdl_test", "markup": "2"}
-    ]}).status_code == 422
+    assert (
+        client.post(
+            IMPORT_URL,
+            json={"schema_version": 2, "upstream_models": [{"id": "umdl_test", "markup": "2"}]},
+        ).status_code
+        == 422
+    )
     assert client.post(IMPORT_URL, json={"upstream_models": []}).status_code == 422
     assert client.post(IMPORT_URL, json={}).status_code == 422
     # Non-price mutation attempts (enabled/cooldown) are rejected outright.
-    assert client.post(IMPORT_URL, json={"upstream_models": [
-        {"id": "umdl_test", "markup": "2", "enabled": False}
-    ]}).status_code == 422
-    assert client.post(IMPORT_URL, json={"upstream_models": [
-        {"id": "umdl_test", "cooldown_until_ms": 123}
-    ]}).status_code == 422
+    assert (
+        client.post(
+            IMPORT_URL,
+            json={"upstream_models": [{"id": "umdl_test", "markup": "2", "enabled": False}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            IMPORT_URL, json={"upstream_models": [{"id": "umdl_test", "cooldown_until_ms": 123}]}
+        ).status_code
+        == 422
+    )
     assert _model_row(factory)[3] is True  # enabled untouched
     assert client.post(IMPORT_URL).status_code == 422  # body required
 

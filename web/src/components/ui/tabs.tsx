@@ -54,7 +54,10 @@ export function TabBar({
 }) {
   return (
     <TabsPrimitive.Root value={value} onValueChange={onValueChange} className="contents">
-      <TabsPrimitive.List aria-label={ariaLabel} className={cn("flex gap-1 border-b border-border", className)}>
+      <TabsPrimitive.List
+        aria-label={ariaLabel}
+        className={cn("flex gap-1 border-b border-border", className)}
+      >
         {items.map((item) => (
           <TabsPrimitive.Trigger key={item.key} value={item.key} className={TRIGGER_CLASS}>
             {item.label}

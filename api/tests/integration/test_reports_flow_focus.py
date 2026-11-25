@@ -30,6 +30,7 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr(reports, "now_ms", lambda: AT)
     return AT
 
+
 # 路径表（每行一条完整五段路径，requests=1）：user / public / upstream / channel。
 # 设计约束：U1(4) > U2(3) > U3(2) 便于 top_n 断言；P1 的闭包可手工推导。
 _PATHS = [
@@ -76,9 +77,7 @@ def _seed_flow_paths(factory) -> None:
             ("usr_flow_c", "流丙"),
         ):
             if session.get(UserORM, user_id) is None:
-                session.add(
-                    UserORM(id=user_id, name=name, balance_micro=0, created_at_ms=AT)
-                )
+                session.add(UserORM(id=user_id, name=name, balance_micro=0, created_at_ms=AT))
         session.commit()
     _seed(
         factory,
@@ -152,12 +151,8 @@ def test_flow_default_top_n_matches_default_payload(flow_client, flow_factory, f
 # ---------------------------------------------------------------- focus
 
 
-def test_flow_focus_keeps_ancestor_and_descendant_chain(
-    flow_client, flow_factory, fixed_now
-):
-    body = flow_client.get(
-        "/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}
-    ).json()
+def test_flow_focus_keeps_ancestor_and_descendant_chain(flow_client, flow_factory, fixed_now):
+    body = flow_client.get("/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}).json()
     # 祖先只沿入边向上、后代只沿出边向下：P1 的祖先是 key:none 与全部三个用户
     # （聚合口径下 key:none 由三个用户共同喂入），后代是上游A/B 与渠道X/Y；
     # 兄弟节点 P2/P3 不在闭包里。
@@ -192,12 +187,8 @@ def test_flow_focus_keeps_ancestor_and_descendant_chain(
     assert body["totals"] == _EXPECTED_TOTALS
 
 
-def test_flow_focus_unknown_node_returns_empty_subgraph(
-    flow_client, flow_factory, fixed_now
-):
-    body = flow_client.get(
-        "/admin/reports/flow", params={"focus": "model:不存在的节点"}
-    ).json()
+def test_flow_focus_unknown_node_returns_empty_subgraph(flow_client, flow_factory, fixed_now):
+    body = flow_client.get("/admin/reports/flow", params={"focus": "model:不存在的节点"}).json()
     assert body["nodes"] == []
     assert body["links"] == []
     assert body["node_meta"] == {}
@@ -237,18 +228,14 @@ def test_flow_q_then_focus_narrows_within_q_subgraph(flow_client, flow_factory, 
     combined = flow_client.get(
         "/admin/reports/flow", params={"q": "公开", "focus": "model:matrixflow公开甲"}
     ).json()
-    solo = flow_client.get(
-        "/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}
-    ).json()
+    solo = flow_client.get("/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}).json()
     assert combined == solo
 
 
 # ---------------------------------------------------------------- q
 
 
-def test_flow_q_matches_label_substring_case_insensitive(
-    flow_client, flow_factory, fixed_now
-):
+def test_flow_q_matches_label_substring_case_insensitive(flow_client, flow_factory, fixed_now):
     matched = flow_client.get("/admin/reports/flow", params={"q": "公开甲"}).json()
     assert _node_ids(matched) == {
         "user:usr_flow_a",
@@ -287,9 +274,7 @@ def test_flow_q_matches_user_and_channel_labels(flow_client, flow_factory, fixed
 # ---------------------------------------------------------------- top_n
 
 
-def test_flow_top_n_folds_tail_into_other_stage_nodes(
-    flow_client, flow_factory, fixed_now
-):
+def test_flow_top_n_folds_tail_into_other_stage_nodes(flow_client, flow_factory, fixed_now):
     body = flow_client.get("/admin/reports/flow", params={"top_n": 2}).json()
     # 用户阶段 3 节点取前 2（值 4/3/2 互不相同）：流甲、流乙保留，流丙折叠为 other:user。
     assert {"user:usr_flow_a", "user:usr_flow_b", "other:user"} <= _node_ids(body)

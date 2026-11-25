@@ -1,14 +1,27 @@
 import { PendingKeysPanel, UpstreamKeysPanel } from "./keys-panel";
 import { UpstreamStatusPanel } from "./status-panel";
 import {
-  API_STYLE_LABELS, API_STYLE_OPTIONS, chatUrlFor, modelsUrlFor,
-  type KeyTestResult, type PendingKey, type ProbeResultView, type UpstreamDraft, type UpstreamRow,
+  API_STYLE_LABELS,
+  API_STYLE_OPTIONS,
+  chatUrlFor,
+  modelsUrlFor,
+  type KeyTestResult,
+  type PendingKey,
+  type ProbeResultView,
+  type UpstreamDraft,
+  type UpstreamRow,
 } from "./shared";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /** Tab1 连接与模型：左卡「连接信息」（宽）+ 右列「连接状态」与「模型」（窄）。
  *  W7 t04（US 12）：md（768）以上「上游标志/上游别名」「连接地址/协议风格」两两同排，少滚动。 */
@@ -76,7 +89,9 @@ export function ConnectionTab({
                 placeholder="可选：仅用于展示"
                 aria-label="上游别名"
               />
-              <FieldDescription>展示用的友好名称，可为空；不影响路由，也不是上游身份。</FieldDescription>
+              <FieldDescription>
+                展示用的友好名称，可为空；不影响路由，也不是上游身份。
+              </FieldDescription>
             </Field>
           </div>
 
@@ -91,25 +106,37 @@ export function ConnectionTab({
                 placeholder="https://api.example.com/v1"
                 className="font-mono"
               />
-              <FieldDescription>上游服务的基准地址；末尾加 # 表示精确端点，不再拼接任何路径。</FieldDescription>
+              <FieldDescription>
+                上游服务的基准地址；末尾加 # 表示精确端点，不再拼接任何路径。
+              </FieldDescription>
             </Field>
 
             <Field>
               <FieldLabel>协议风格</FieldLabel>
-              <Select value={draft.apiStyle} onValueChange={(value) => onDraftChange({ apiStyle: value })}>
+              <Select
+                value={draft.apiStyle}
+                onValueChange={(value) => onDraftChange({ apiStyle: value })}
+              >
                 <SelectTrigger aria-label="协议风格">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {API_STYLE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {draft.apiStyle === "auto" ? (
-                <FieldDescription>保存 / 探测时自动识别 OpenAI · Responses · Anthropic · Gemini，命中后落为具体风格。</FieldDescription>
+                <FieldDescription>
+                  保存 / 探测时自动识别 OpenAI · Responses · Anthropic ·
+                  Gemini，命中后落为具体风格。
+                </FieldDescription>
               ) : (
-                <FieldDescription>{styleOption?.hint ?? "按所选协议风格拼接请求路径与鉴权头。"}</FieldDescription>
+                <FieldDescription>
+                  {styleOption?.hint ?? "按所选协议风格拼接请求路径与鉴权头。"}
+                </FieldDescription>
               )}
               {!isNew && upstream ? (
                 <FieldDescription>
@@ -136,7 +163,9 @@ export function ConnectionTab({
                 </span>
               </div>
             </div>
-            <FieldDescription>由连接地址与协议风格推导的预览；实际拼接以服务端探测为准。</FieldDescription>
+            <FieldDescription>
+              由连接地址与协议风格推导的预览；实际拼接以服务端探测为准。
+            </FieldDescription>
           </Field>
 
           <Field>

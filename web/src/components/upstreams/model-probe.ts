@@ -50,7 +50,10 @@ export type ModelProbeAction =
   | { type: "error"; message: string }
   | { type: "reset" };
 
-export function probeReducer(state: ModelProbeSession, action: ModelProbeAction): ModelProbeSession {
+export function probeReducer(
+  state: ModelProbeSession,
+  action: ModelProbeAction,
+): ModelProbeSession {
   switch (action.type) {
     case "start":
       return {
@@ -71,7 +74,12 @@ export function probeReducer(state: ModelProbeSession, action: ModelProbeAction)
       };
     }
     case "finish":
-      return { ...state, running: false, currentModelId: null, cancelled: action.cancelled === true };
+      return {
+        ...state,
+        running: false,
+        currentModelId: null,
+        cancelled: action.cancelled === true,
+      };
     case "error":
       return { ...state, running: false, currentModelId: null, error: action.message };
     case "reset":
@@ -92,7 +100,8 @@ export function probeResultView(item: ModelProbeItem): ModelProbeResultView {
   const detail = (item.message ?? "").trim();
   if (item.ok) return { label: "连通", tone: "success", latencyText, detail: "" };
   if (item.error_type === "timeout") return { label: "超时", tone: "warning", latencyText, detail };
-  if (item.error_type === "connection") return { label: "连接失败", tone: "danger", latencyText, detail };
+  if (item.error_type === "connection")
+    return { label: "连接失败", tone: "danger", latencyText, detail };
   return { label: "失败", tone: "danger", latencyText, detail };
 }
 
@@ -150,7 +159,9 @@ export function useModelProbe(upstreamId: string): ModelProbeController {
       abortRef.current = controller;
       runningRef.current = true;
       // 「全部测试」整批重测；行内单模型「测试」只更新该行，保留本次会话其他结果。
-      setSession((prev) => probeReducer(prev, { type: "start", total: targets.length, reset: targets.length > 1 }));
+      setSession((prev) =>
+        probeReducer(prev, { type: "start", total: targets.length, reset: targets.length > 1 }),
+      );
       void (async () => {
         for (const target of targets) {
           if (controller.signal.aborted) break;
@@ -166,12 +177,16 @@ export function useModelProbe(upstreamId: string): ModelProbeController {
           } catch (error) {
             // 用户中止：静默退出；其余批次级错误（权限/网络）保留摘要并停止。
             if (controller.signal.aborted) break;
-            setSession((prev) => probeReducer(prev, { type: "error", message: probeErrorMessage(error) }));
+            setSession((prev) =>
+              probeReducer(prev, { type: "error", message: probeErrorMessage(error) }),
+            );
             break;
           }
         }
         runningRef.current = false;
-        setSession((prev) => probeReducer(prev, { type: "finish", cancelled: controller.signal.aborted }));
+        setSession((prev) =>
+          probeReducer(prev, { type: "finish", cancelled: controller.signal.aborted }),
+        );
       })();
     },
     [upstreamId],

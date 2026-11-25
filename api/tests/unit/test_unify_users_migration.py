@@ -182,9 +182,7 @@ def test_live_sessions_remap_to_merged_users_row(engine_and_sessionmaker):
         plan = run_unify_users(session, apply=True)
         session.commit()
 
-        assert plan.session_remaps == [
-            {"session_id": "ses_old", "from": "adm_1", "to": "usr_1"}
-        ]
+        assert plan.session_remaps == [{"session_id": "ses_old", "from": "adm_1", "to": "usr_1"}]
         assert session.get(AdminSessionORM, "ses_old").admin_id == "usr_1"
 
 

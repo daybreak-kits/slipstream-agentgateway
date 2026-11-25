@@ -86,9 +86,12 @@ def plan_multikey_migration(session: Session) -> MigrationPlan:
     materialize: list[dict] = []
     clear_mirror: list[str] = []
     for upstream in session.scalars(select(UpstreamORM)).all():
-        has_rows = session.scalar(
-            select(UpstreamKeyORM.id).where(UpstreamKeyORM.upstream_id == upstream.id).limit(1)
-        ) is not None
+        has_rows = (
+            session.scalar(
+                select(UpstreamKeyORM.id).where(UpstreamKeyORM.upstream_id == upstream.id).limit(1)
+            )
+            is not None
+        )
         if upstream.api_key_enc and not has_rows:
             materialize.append(
                 {
@@ -130,9 +133,7 @@ def apply_multikey_migration(session: Session, plan: MigrationPlan) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url", default=None, help="defaults to SLIPSTREAM_DATABASE_URL")
-    parser.add_argument(
-        "--apply", action="store_true", help="write the changes (default: dry-run)"
-    )
+    parser.add_argument("--apply", action="store_true", help="write the changes (default: dry-run)")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
 

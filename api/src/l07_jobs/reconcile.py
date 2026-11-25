@@ -32,9 +32,7 @@ async def reconcile_job(session_factory: sessionmaker, settings: Settings | None
         if changed:
             session.commit()
             try:
-                Rollout(session, get_adapter()).apply(
-                    "reconcile-job", reason="balance-reconciled"
-                )
+                Rollout(session, get_adapter()).apply("reconcile-job", reason="balance-reconciled")
                 session.commit()
             except Exception:
                 session.rollback()  # balances stay corrected; retry on next tick

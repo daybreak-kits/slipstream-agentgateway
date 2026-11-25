@@ -84,10 +84,7 @@ def _identity_tables_for_rows(
     )
     user_ids = {key.user_id for key in keys_by_id.values() if key.user_id}
     users_by_id = (
-        {
-            user.id: user
-            for user in session.scalars(select(UserORM).where(UserORM.id.in_(user_ids)))
-        }
+        {user.id: user for user in session.scalars(select(UserORM).where(UserORM.id.in_(user_ids)))}
         if user_ids
         else {}
     )
@@ -98,9 +95,7 @@ def _identity_tables_for_rows(
 
 def _model_reference_maps(session: Session):
     """The three small reference tables, read whole exactly like the v1 endpoint."""
-    upstream_ids_by_name = {
-        row.name: row.id for row in session.scalars(select(UpstreamModelORM))
-    }
+    upstream_ids_by_name = {row.name: row.id for row in session.scalars(select(UpstreamModelORM))}
     public_ids_by_name = {row.name: row.id for row in session.scalars(select(PublicModelORM))}
     priorities = {
         (row.public_model_id, row.upstream_model_id): row.priority
@@ -148,9 +143,7 @@ def _log_page_items(
                 row,
                 identity=identities[row.event_id],
                 upstream_model_id=upstream_id,
-                target_priority=priorities.get((public_id, upstream_id))
-                if public_id
-                else None,
+                target_priority=priorities.get((public_id, upstream_id)) if public_id else None,
                 cost_micro=cost.amount_micro if cost else None,
                 charge_micro=charge.amount_micro if charge else None,
                 currency=(charge.currency if charge else (cost.currency if cost else "")),
@@ -210,9 +203,7 @@ def _log_item(
     # wording so the service layer does not own UI copy.
     failure = attempts.last_failure if attempts is not None else None
     margin = (
-        charge_micro - cost_micro
-        if charge_micro is not None and cost_micro is not None
-        else None
+        charge_micro - cost_micro if charge_micro is not None and cost_micro is not None else None
     )
     return {
         "event_id": row.event_id,
@@ -363,25 +354,25 @@ def search_logs(
         )
         items = _log_page_items(session, rows, identities=identities)
     else:
-        total = session.scalar(
-            _log_join(
-                select(func.count()).select_from(GatewayUsageEventORM),
-                identity=needs_identity,
-            ).where(*clauses)
-        ) or 0
+        total = (
+            session.scalar(
+                _log_join(
+                    select(func.count()).select_from(GatewayUsageEventORM),
+                    identity=needs_identity,
+                ).where(*clauses)
+            )
+            or 0
+        )
         page_stmt = _log_join(
             select(GatewayUsageEventORM),
             identity=needs_identity,
             cost=cost_sort,
             charge=charge_sort,
         )
-        page_stmt = (
-            page_stmt.where(*clauses).order_by(*order_by).offset(off).limit(limit)
-        )
+        page_stmt = page_stmt.where(*clauses).order_by(*order_by).offset(off).limit(limit)
         items = _log_page_items(session, list(session.scalars(page_stmt)))
     next_offset = off + limit if off + limit < total else None
     return {"total": total, "items": items, "next_offset": next_offset}
-
 
 
 @router.get("/admin/logs/query-syntax", response_model=LogQuerySyntaxOut)
@@ -434,6 +425,7 @@ def log_attempts(
             for row in rows
         ],
     )
+
 
 @router.get("/admin/logs/{event_id}")
 def log_detail(
@@ -555,9 +547,7 @@ async def playground_stream(
     client = httpx.AsyncClient(timeout=300)
     try:
         upstream = await client.send(
-            client.build_request(
-                "POST", base_url + endpoint.path, json=body, headers=headers
-            ),
+            client.build_request("POST", base_url + endpoint.path, json=body, headers=headers),
             stream=True,
         )
     except httpx.HTTPError as exc:

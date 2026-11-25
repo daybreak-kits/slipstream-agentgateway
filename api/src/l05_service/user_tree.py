@@ -44,9 +44,7 @@ def is_system_user(row: UserORM) -> bool:
 
 def root_user(session: Session) -> UserORM | None:
     """The root consumer `D` (read-only lookup; `ensure_root_user` creates it)."""
-    return session.scalars(
-        select(UserORM).where(UserORM.name == ROOT_USER_NAME)
-    ).first()
+    return session.scalars(select(UserORM).where(UserORM.name == ROOT_USER_NAME)).first()
 
 
 def ensure_root_user(session: Session) -> UserORM:
@@ -91,9 +89,7 @@ def ensure_root_user(session: Session) -> UserORM:
 
 def _children_map(session: Session) -> dict[str, list[str]]:
     children: dict[str, list[str]] = {}
-    for user_id, parent_id in session.execute(
-        select(UserORM.id, UserORM.parent_user_id)
-    ).all():
+    for user_id, parent_id in session.execute(select(UserORM.id, UserORM.parent_user_id)).all():
         if parent_id:
             children.setdefault(parent_id, []).append(user_id)
     return children
@@ -136,11 +132,7 @@ def snapshot(session: Session) -> dict:
         seen: set[str] = set()
         depth = 0
         current = by_id.get(user_id)
-        while (
-            current is not None
-            and current.parent_user_id in by_id
-            and current.id not in seen
-        ):
+        while current is not None and current.parent_user_id in by_id and current.id not in seen:
             seen.add(current.id)
             current = by_id[current.parent_user_id]
             depth += 1
@@ -251,9 +243,7 @@ def get_visible(session: Session, principal: Principal, user_id: str) -> UserORM
     return row
 
 
-def assert_parent_allowed(
-    session: Session, principal: Principal, parent_id: str
-) -> UserORM:
+def assert_parent_allowed(session: Session, principal: Principal, parent_id: str) -> UserORM:
     """The chosen parent must be inside the caller's scope (no re-parenting out)."""
     return get_visible(session, principal, parent_id)
 

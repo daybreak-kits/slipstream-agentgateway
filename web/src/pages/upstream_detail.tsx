@@ -10,8 +10,17 @@ import { DiscoverModelsDialog } from "@/components/upstreams/discover-dialog";
 import { LockedTabNotice, UpstreamModelsPanel } from "@/components/upstreams/models-panel";
 import { useModelProbe } from "@/components/upstreams/model-probe";
 import {
-  API_STYLE_LABELS, UPSTREAM_TABS, probeKindLabel, probeStatusView, probeViewFromApiError, resolveUpstreamTab,
-  type KeyTestResult, type PendingKey, type ProbeResultView, type UpstreamDraft, type UpstreamRow,
+  API_STYLE_LABELS,
+  UPSTREAM_TABS,
+  probeKindLabel,
+  probeStatusView,
+  probeViewFromApiError,
+  resolveUpstreamTab,
+  type KeyTestResult,
+  type PendingKey,
+  type ProbeResultView,
+  type UpstreamDraft,
+  type UpstreamRow,
 } from "@/components/upstreams/shared";
 import { TransformsEditor } from "@/components/transforms/transforms-editor";
 import { ActionButton } from "@/components/ui/action-button";
@@ -86,7 +95,9 @@ export function UpstreamDetailPage() {
   const [pendingKeys, setPendingKeys] = useState<PendingKey[]>([]);
   // W5 ticket 07：?tab=routing 由列表页「测试」快捷跳转带入；缺省/非法值回落「连接与模型」。
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<string>(() => resolveUpstreamTab(searchParams.get("tab")));
+  const [activeTab, setActiveTab] = useState<string>(() =>
+    resolveUpstreamTab(searchParams.get("tab")),
+  );
   // W4-G：改写编辑器的 dirty 上抛到页面级——页签圆点、切页签确认与离页守卫都要吃到它。
   const [transformsDirty, setTransformsDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<string | null>(null);
@@ -108,14 +119,12 @@ export function UpstreamDetailPage() {
       setBaseline(draftOf(upstreamQ.data ?? null));
       setPendingKeys([]);
     }
-     
   }, [loadedId, isNew]);
 
   // 连接表单 dirty：编辑态对照基线；新建态基线恒空导致 dirty 恒 false 的漏洞由
   // newDraftDirty 补上（W4-G）：填了任何字段或挂了待保存密钥即视为未保存。
   const draftDirty = !isNew && baseline !== null && !draftEquals(draft, baseline);
-  const newDraftDirty =
-    isNew && (pendingKeys.length > 0 || !draftEquals(draft, draftOf(null)));
+  const newDraftDirty = isNew && (pendingKeys.length > 0 || !draftEquals(draft, draftOf(null)));
   const dirty = draftDirty || newDraftDirty || transformsDirty;
 
   // ── 未保存离开拦截（W4-G 抽到 lib/use-dirty-guard）────────────────
@@ -170,7 +179,10 @@ export function UpstreamDetailPage() {
         let failedKeys = 0;
         for (const key of pendingKeys.slice(1)) {
           try {
-            await controlPlane.upstreams.createKey(created.id, { label: key.label, api_key: key.apiKey.trim() });
+            await controlPlane.upstreams.createKey(created.id, {
+              label: key.label,
+              api_key: key.apiKey.trim(),
+            });
           } catch {
             failedKeys += 1;
           }
@@ -191,9 +203,10 @@ export function UpstreamDetailPage() {
       setNameError(null);
       if (isNew) {
         toast.success("上游渠道已创建", {
-          description: failedKeys > 0
-            ? "首把密钥已随创建提交；" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试。"
-            : "首把密钥已随创建提交。",
+          description:
+            failedKeys > 0
+              ? "首把密钥已随创建提交；" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试。"
+              : "首把密钥已随创建提交。",
         });
         void qc.invalidateQueries({ queryKey: ["upstreams"] });
         navigate("/upstreams/" + row.id, { replace: true });
@@ -211,12 +224,20 @@ export function UpstreamDetailPage() {
       const view = probeViewFromApiError(error);
       if (view) {
         setProbe(view);
-        toast.error("保存失败：自动探测未识别协议", { description: "查看右侧探测步骤，或改选具体协议风格后重试。" });
+        toast.error("保存失败：自动探测未识别协议", {
+          description: "查看右侧探测步骤，或改选具体协议风格后重试。",
+        });
       }
       // ADR-023 #6 重名 422：ensure_unique_name 的 details.name 在此 → 标志输入框旁 role=alert。
       // （探测类 422 的 details 带 probe_steps 而无 name，不会误入这里。）
-      if (error instanceof ApiError && error.status === 422 && typeof error.details.name === "string") {
-        setNameError("上游标志「" + error.details.name + "」已存在，与其他上游重名；请换一个标志后重试。");
+      if (
+        error instanceof ApiError &&
+        error.status === 422 &&
+        typeof error.details.name === "string"
+      ) {
+        setNameError(
+          "上游标志「" + error.details.name + "」已存在，与其他上游重名；请换一个标志后重试。",
+        );
       }
     },
   });
@@ -231,9 +252,13 @@ export function UpstreamDetailPage() {
       if (result.items.length === 0) {
         toast.info("没有可测试的密钥", { description: "请先在源密钥面板添加密钥。" });
       } else if (failCount === 0) {
-        toast.success("全部密钥连通", { description: "成功 " + okCount + " 把 · 结果已标在密钥行与状态面板。" });
+        toast.success("全部密钥连通", {
+          description: "成功 " + okCount + " 把 · 结果已标在密钥行与状态面板。",
+        });
       } else {
-        toast.warning("逐把测试完成", { description: "成功 " + okCount + " 把 · 失效 " + failCount + " 把（已标红）。" });
+        toast.warning("逐把测试完成", {
+          description: "成功 " + okCount + " 把 · 失效 " + failCount + " 把（已标红）。",
+        });
       }
       void qc.invalidateQueries({ queryKey: ["upstream-keys", id] });
     },
@@ -242,7 +267,9 @@ export function UpstreamDetailPage() {
   const requestTest = () => {
     if (isNew || !upstream) return;
     if (draft.baseUrl.trim() !== upstream.base_url) {
-      toast.info("本次测试使用已保存的连接地址", { description: "连接地址有未保存修改；如需按新地址测试，请先保存。" });
+      toast.info("本次测试使用已保存的连接地址", {
+        description: "连接地址有未保存修改；如需按新地址测试，请先保存。",
+      });
     }
     test.mutate();
   };
@@ -278,7 +305,12 @@ export function UpstreamDetailPage() {
     if (dirty) return <Badge tone="warning">有未保存修改</Badge>;
     if (probeView) {
       const status = probeStatusView(probeView.status);
-      return <Badge tone={status.tone}>{status.label}{probeView.status === "ok" ? " " + probeView.latency_ms + "ms" : ""}</Badge>;
+      return (
+        <Badge tone={status.tone}>
+          {status.label}
+          {probeView.status === "ok" ? " " + probeView.latency_ms + "ms" : ""}
+        </Badge>
+      );
     }
     return <Badge tone="neutral">未测试</Badge>;
   }, [isNew, dirty, probeView]);
@@ -288,7 +320,9 @@ export function UpstreamDetailPage() {
     return (
       <div className="space-y-2 p-8 text-2sm text-danger-text">
         <p>上游不存在或加载失败：{(upstreamQ.error as Error | null)?.message ?? "NOT_FOUND"}</p>
-        <Link to="/upstreams" className="text-primary-text hover:underline">返回上游渠道列表</Link>
+        <Link to="/upstreams" className="text-primary-text hover:underline">
+          返回上游渠道列表
+        </Link>
       </div>
     );
   }
@@ -296,13 +330,17 @@ export function UpstreamDetailPage() {
   const modelCount = upstream?.model_count ?? 0;
   const probeRow = probeView ? (
     <span className="flex flex-wrap items-center gap-2">
-      <Badge tone={probeStatusView(probeView.status).tone}>{probeStatusView(probeView.status).label}</Badge>
+      <Badge tone={probeStatusView(probeView.status).tone}>
+        {probeStatusView(probeView.status).label}
+      </Badge>
       <span className="text-2xs text-faint">
         {probeKindLabel(probeView.kind)}
         {probeView.status === "ok" ? " · " + probeView.latency_ms + " ms" : ""}
       </span>
       {probeView.tested_at_ms ? (
-        <span className="tnum text-2xs text-faint">{formatDateTime(probeView.tested_at_ms, timezone)}</span>
+        <span className="tnum text-2xs text-faint">
+          {formatDateTime(probeView.tested_at_ms, timezone)}
+        </span>
       ) : null}
     </span>
   ) : (
@@ -319,7 +357,7 @@ export function UpstreamDetailPage() {
           <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
         </Link>
         <h1 className="text-lg font-semibold text-title">
-          {isNew ? (draft.name.trim() || "新建上游渠道") : (upstream?.name ?? "")}
+          {isNew ? draft.name.trim() || "新建上游渠道" : (upstream?.name ?? "")}
         </h1>
         {/* 上游别名（展示名）跟随草稿实时展示；为空不占位（US 11/50）。 */}
         {draft.alias.trim() !== "" ? (
@@ -353,7 +391,11 @@ export function UpstreamDetailPage() {
             action="testConnection"
             variant="outline"
             disabled={isNew || !canWrite || test.isPending}
-            title={isNew ? "先保存上游渠道，再测试连接" : "逐把测试密钥连通性（结果写库并展示在连接状态）"}
+            title={
+              isNew
+                ? "先保存上游渠道，再测试连接"
+                : "逐把测试密钥连通性（结果写库并展示在连接状态）"
+            }
             onClick={requestTest}
           >
             {test.isPending ? "测试中…" : "测试连接"}
@@ -372,7 +414,13 @@ export function UpstreamDetailPage() {
 
       {/* W7 t04（US 13）：TabBar 根是 display:contents，父级 space-y 的 margin 落在它身上不渲染，
           内容会贴着下划线——显式 mb-4 给页签分隔线与内容区（含「添加模型」等操作行）留出间距。 */}
-      <TabBar items={tabItems} value={activeTab} onValueChange={requestTab} ariaLabel="上游渠道编辑器页签" className="mb-4" />
+      <TabBar
+        items={tabItems}
+        value={activeTab}
+        onValueChange={requestTab}
+        ariaLabel="上游渠道编辑器页签"
+        className="mb-4"
+      />
 
       {activeTab === "connection" ? (
         <ConnectionTab
@@ -421,17 +469,28 @@ export function UpstreamDetailPage() {
                 {isNew ? (
                   <Badge tone="warning">草稿</Badge>
                 ) : (
-                  <Badge tone={upstream?.enabled ? "success" : "neutral"}>{upstream?.enabled ? "启用" : "关闭"}</Badge>
+                  <Badge tone={upstream?.enabled ? "success" : "neutral"}>
+                    {upstream?.enabled ? "启用" : "关闭"}
+                  </Badge>
                 )}
               </InfoRow>
               <InfoRow label="协议风格">
                 {upstream ? (
                   <span className="flex items-center gap-2">
-                    <Badge tone="info">{API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}</Badge>
-                    {upstream.api_style_source === "auto" ? <Badge tone="neutral">自动探测</Badge> : null}
+                    <Badge tone="info">
+                      {API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}
+                    </Badge>
+                    {upstream.api_style_source === "auto" ? (
+                      <Badge tone="neutral">自动探测</Badge>
+                    ) : null}
                   </span>
                 ) : (
-                  <span>{draft.apiStyle === "auto" ? "自动探测" : API_STYLE_LABELS[draft.apiStyle] ?? draft.apiStyle}（保存时生效）</span>
+                  <span>
+                    {draft.apiStyle === "auto"
+                      ? "自动探测"
+                      : (API_STYLE_LABELS[draft.apiStyle] ?? draft.apiStyle)}
+                    （保存时生效）
+                  </span>
                 )}
               </InfoRow>
               <InfoRow label="最近探测">{probeRow}</InfoRow>
@@ -464,7 +523,12 @@ export function UpstreamDetailPage() {
                 <p className="text-2xs text-faint">
                   删除会连带移除该上游的全部密钥、上游模型与探测记录，且不可撤销；被公开模型引用的上游会被拒绝删除。
                 </p>
-                <Button variant="danger" size="sm" disabled={!canWrite} onClick={() => setDeleteConfirm(true)}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={!canWrite}
+                  onClick={() => setDeleteConfirm(true)}
+                >
                   <Trash2 className="h-3.5 w-3.5" /> 删除上游渠道
                 </Button>
               </CardContent>
@@ -482,7 +546,11 @@ export function UpstreamDetailPage() {
       ) : null}
 
       {discoverOpen && upstream ? (
-        <DiscoverModelsDialog upstreamId={upstream.id} apiStyle={draft.apiStyle} onClose={() => setDiscoverOpen(false)} />
+        <DiscoverModelsDialog
+          upstreamId={upstream.id}
+          apiStyle={draft.apiStyle}
+          onClose={() => setDiscoverOpen(false)}
+        />
       ) : null}
 
       {/* 确认框按需挂载：同时常挂多个（open=false）Radix AlertDialog 会叠多层
@@ -492,7 +560,9 @@ export function UpstreamDetailPage() {
       {pendingTab !== null ? (
         <ConfirmDialog
           open
-          onOpenChange={(open) => { if (!open) setPendingTab(null); }}
+          onOpenChange={(open) => {
+            if (!open) setPendingTab(null);
+          }}
           title="请求与响应改写有未保存修改"
           description="切换页签将丢弃改写草稿；可先「保存全部」再切换。"
           confirmLabel="放弃修改并切换"
@@ -508,7 +578,9 @@ export function UpstreamDetailPage() {
       {deleteConfirm ? (
         <ConfirmDialog
           open
-          onOpenChange={(open) => { if (!open) setDeleteConfirm(false); }}
+          onOpenChange={(open) => {
+            if (!open) setDeleteConfirm(false);
+          }}
           title={"删除上游渠道 " + (upstream?.name ?? "") + "？"}
           description="连带删除该上游的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除。此操作不可逆。"
           confirmLabel="确认删除"

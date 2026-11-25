@@ -91,16 +91,12 @@ def test_bare_amount_uses_route_declared_class() -> None:
     assert anonymous.get("/admin/spend-rows").json() == [{"status": "ok"}]
 
     cost_only = _client(frozenset({"billing:cost"}))
-    assert cost_only.get("/admin/cost-rows").json() == [
-        {"amount_micro": 5, "status": "ok"}
-    ]
+    assert cost_only.get("/admin/cost-rows").json() == [{"amount_micro": 5, "status": "ok"}]
     assert cost_only.get("/admin/spend-rows").json() == [{"status": "ok"}]
 
     spend_only = _client(frozenset({"billing:spend"}))
     assert spend_only.get("/admin/cost-rows").json() == [{"status": "ok"}]
-    assert spend_only.get("/admin/spend-rows").json() == [
-        {"amount_micro": 5, "status": "ok"}
-    ]
+    assert spend_only.get("/admin/spend-rows").json() == [{"amount_micro": 5, "status": "ok"}]
 
 
 def test_non_json_and_non_admin_responses_are_untouched() -> None:

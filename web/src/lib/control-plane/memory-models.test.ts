@@ -29,7 +29,9 @@ describe("模型域：上游模型", () => {
 
   it("update enabled=true 清冷却；写冷却后 availability=cooling", async () => {
     const models = memory.createMemoryModels();
-    const cooled = await models.updateUpstreamModel("um_01", { cooldown_until_ms: Date.now() + 60_000 });
+    const cooled = await models.updateUpstreamModel("um_01", {
+      cooldown_until_ms: Date.now() + 60_000,
+    });
     expect(cooled.availability?.state).toBe("cooling");
     const enabled = await models.updateUpstreamModel("um_01", { enabled: true });
     expect(enabled.availability?.state).toBe("normal");
@@ -37,18 +39,30 @@ describe("模型域：上游模型", () => {
 
   it("create 挂到上游下；被公开模型引用的行删除抛 409", async () => {
     const models = memory.createMemoryModels();
-    const created = await models.createUpstreamModel({ upstream_id: "up_01", name: "glm-new", model_type: "chat" });
+    const created = await models.createUpstreamModel({
+      upstream_id: "up_01",
+      name: "glm-new",
+      model_type: "chat",
+    });
     expect(created.id.startsWith("um_")).toBe(true);
-    await expect(models.removeUpstreamModel("um_01")).rejects.toMatchObject({ status: 409, code: "MODEL_REFERENCED" });
+    await expect(models.removeUpstreamModel("um_01")).rejects.toMatchObject({
+      status: 409,
+      code: "MODEL_REFERENCED",
+    });
     await expect(models.removeUpstreamModel(created.id)).resolves.toBeUndefined();
   });
 
   it("bulk 删除被引用的进 failed，其余进 changed", async () => {
     const models = memory.createMemoryModels();
-    const result = await models.bulkUpstreamModels({ ids: ["um_01", "um_05", "um_zz"], action: "delete" });
+    const result = await models.bulkUpstreamModels({
+      ids: ["um_01", "um_05", "um_zz"],
+      action: "delete",
+    });
     expect(result.changed).toEqual(["um_05"]);
     expect(result.missing).toEqual(["um_zz"]);
-    expect(result.failed).toEqual([{ id: "um_01", code: "MODEL_REFERENCED", message: "仍被公开模型引用" }]);
+    expect(result.failed).toEqual([
+      { id: "um_01", code: "MODEL_REFERENCED", message: "仍被公开模型引用" },
+    ]);
   });
 
   it("adoptModelsDev 只填空键，第二次调用 nothing-to-fill", async () => {

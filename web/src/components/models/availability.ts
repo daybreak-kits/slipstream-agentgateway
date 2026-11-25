@@ -6,7 +6,11 @@ import { ApiError } from "@/lib/control-plane/errors";
 import type { TableRowTone } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import type {
-  AvailabilityRule, CooldownRecurrence, ModelAvailability, ModelBatchResult, ModelStatusKind,
+  AvailabilityRule,
+  CooldownRecurrence,
+  ModelAvailability,
+  ModelBatchResult,
+  ModelStatusKind,
 } from "@/types";
 
 /** 冷却对话框的默认值：1 小时（预设首位）；到期后读取即自愈。 */
@@ -24,13 +28,20 @@ export const COOLDOWN_PRESETS: Array<{ hours: number | null; label: string }> = 
 ];
 
 export const WEEKDAY_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 1, label: "周一" }, { value: 2, label: "周二" }, { value: 3, label: "周三" },
-  { value: 4, label: "周四" }, { value: 5, label: "周五" }, { value: 6, label: "周六" },
+  { value: 1, label: "周一" },
+  { value: 2, label: "周二" },
+  { value: 3, label: "周三" },
+  { value: 4, label: "周四" },
+  { value: 5, label: "周五" },
+  { value: 6, label: "周六" },
   { value: 7, label: "周日" },
 ];
 
 export const RECURRENCE_LABELS: Record<CooldownRecurrence, string> = {
-  once: "单次", daily: "每天", weekly: "每周", monthly: "每月",
+  once: "单次",
+  daily: "每天",
+  weekly: "每周",
+  monthly: "每月",
 };
 
 export function pad2(n: number): string {
@@ -39,13 +50,30 @@ export function pad2(n: number): string {
 
 export function toLocalInput(ms: number): string {
   const d = new Date(ms);
-  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate())
-    + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  return (
+    d.getFullYear() +
+    "-" +
+    pad2(d.getMonth() + 1) +
+    "-" +
+    pad2(d.getDate()) +
+    "T" +
+    pad2(d.getHours()) +
+    ":" +
+    pad2(d.getMinutes())
+  );
 }
 
 export function fmtDeadline(ms: number): string {
   const d = new Date(ms);
-  return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  return (
+    pad2(d.getMonth() + 1) +
+    "-" +
+    pad2(d.getDate()) +
+    " " +
+    pad2(d.getHours()) +
+    ":" +
+    pad2(d.getMinutes())
+  );
 }
 
 export interface ScheduleWindow {
@@ -76,7 +104,9 @@ export function ruleSummary(rule: AvailabilityRule): string {
   const span = window ? (window.start ?? "00:00") + " 至 " + (window.end ?? "23:59") : "";
   let scopeText = RECURRENCE_LABELS[rule.recurrence];
   if (rule.recurrence === "weekly" && window?.days?.length) {
-    scopeText += " " + window.days.map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)?.label ?? "?").join("/");
+    scopeText +=
+      " " +
+      window.days.map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)?.label ?? "?").join("/");
   }
   if (rule.recurrence === "monthly" && window?.days_of_month?.length) {
     scopeText += " " + window.days_of_month.join("/") + " 日";
@@ -114,15 +144,23 @@ async function writeCooldownNote(scope: string, scopeId: string, note: string): 
   try {
     const rules = await fetchAvailabilityRules();
     const managed = rules.find(
-      (rule) => rule.scope === scope && rule.scope_id === scopeId && rule.recurrence === "once" && rule.id.startsWith("rule_row_"),
+      (rule) =>
+        rule.scope === scope &&
+        rule.scope_id === scopeId &&
+        rule.recurrence === "once" &&
+        rule.id.startsWith("rule_row_"),
     );
     if (!managed) {
-      toast.warning("冷却原因未能写入规则表", { description: "未找到该行对应的冷却规则；冷却本身已生效" });
+      toast.warning("冷却原因未能写入规则表", {
+        description: "未找到该行对应的冷却规则；冷却本身已生效",
+      });
       return;
     }
     await controlPlane.models.updateRule(managed.id, { note: note.trim() });
   } catch {
-    toast.warning("冷却原因未能写入规则表", { description: "冷却本身已生效；可稍后在规则列表补充原因" });
+    toast.warning("冷却原因未能写入规则表", {
+      description: "冷却本身已生效；可稍后在规则列表补充原因",
+    });
   }
 }
 
@@ -135,7 +173,10 @@ export function useAvailabilityRulesQuery(enabled = true) {
   });
 }
 
-export function periodicByRow(rules: AvailabilityRule[] | undefined, scope: string): Map<string, AvailabilityRule> {
+export function periodicByRow(
+  rules: AvailabilityRule[] | undefined,
+  scope: string,
+): Map<string, AvailabilityRule> {
   const map = new Map<string, AvailabilityRule>();
   for (const rule of rules ?? []) {
     if (rule.scope === scope && rule.kind === "cooldown" && rule.recurrence !== "once") {
@@ -145,18 +186,29 @@ export function periodicByRow(rules: AvailabilityRule[] | undefined, scope: stri
   return map;
 }
 
-export function coolingUntil(row: { cooldown_until_ms?: number; availability?: ModelAvailability }): number {
+export function coolingUntil(row: {
+  cooldown_until_ms?: number;
+  availability?: ModelAvailability;
+}): number {
   const fromRow = row.cooldown_until_ms ?? 0;
   const fromState = row.availability?.cooldown_until_ms ?? 0;
   return Math.max(fromRow, fromState);
 }
 
-export function isCooling(row: { enabled: boolean; cooldown_until_ms?: number; availability?: ModelAvailability }): boolean {
+export function isCooling(row: {
+  enabled: boolean;
+  cooldown_until_ms?: number;
+  availability?: ModelAvailability;
+}): boolean {
   if (row.availability?.state === "cooling") return true;
   return coolingUntil(row) > Date.now();
 }
 
-export function availabilityText(row: { enabled: boolean; cooldown_until_ms?: number; availability?: ModelAvailability }): string {
+export function availabilityText(row: {
+  enabled: boolean;
+  cooldown_until_ms?: number;
+  availability?: ModelAvailability;
+}): string {
   const state = row.availability?.state;
   if (state === "cooling" || (state !== "closed" && isCooling(row))) {
     const until = coolingUntil(row);
@@ -166,8 +218,16 @@ export function availabilityText(row: { enabled: boolean; cooldown_until_ms?: nu
   return "正常";
 }
 
-export function availabilityTone(row: { enabled: boolean; cooldown_until_ms?: number; availability?: ModelAvailability }): "success" | "warning" {
-  if (row.availability?.state === "cooling" || (row.availability?.state !== "closed" && isCooling(row))) return "warning";
+export function availabilityTone(row: {
+  enabled: boolean;
+  cooldown_until_ms?: number;
+  availability?: ModelAvailability;
+}): "success" | "warning" {
+  if (
+    row.availability?.state === "cooling" ||
+    (row.availability?.state !== "closed" && isCooling(row))
+  )
+    return "warning";
   // 「已关闭」用 warning 语义色（DESIGN-AUDIT 四期 §16 / W4-A1）：中性灰不表达「被人为关闭」的警示。
   if (row.availability?.state === "closed" || !row.enabled) return "warning";
   return "success";
@@ -201,7 +261,11 @@ export function modelStatusKind(row: {
  * 关闭优先于冷却（closed 行即使残留冷却截止时间也是灰）。正常行无底色。
  * 上游与公开模型共用：公开模型没有冷却（ADR-025），实际只会命中 neutral。
  */
-export function modelRowTone(row: { enabled: boolean; cooldown_until_ms?: number; availability?: ModelAvailability }): TableRowTone | undefined {
+export function modelRowTone(row: {
+  enabled: boolean;
+  cooldown_until_ms?: number;
+  availability?: ModelAvailability;
+}): TableRowTone | undefined {
   if (row.availability?.state === "closed" || !row.enabled) return "neutral";
   if (row.availability?.state === "cooling" || isCooling(row)) return "warning";
   return undefined;
@@ -216,9 +280,14 @@ export function modelRowRank(row: { enabled: boolean; availability?: ModelAvaila
 export function reportBatchResult(title: string, result: ModelBatchResult): void {
   const notes: string[] = [];
   if (result.missing.length > 0) notes.push(result.missing.length + " 个已不存在");
-  if (result.failed.length > 0) notes.push(result.failed.length + " 个失败：" + result.failed.map((item) => item.message).join("；"));
-  const description = "成功 " + result.changed.length + " 个" + (notes.length > 0 ? "；" + notes.join("；") : "");
-  if (result.failed.length > 0 || result.missing.length > 0) toast.warning(title + "部分完成", { description });
+  if (result.failed.length > 0)
+    notes.push(
+      result.failed.length + " 个失败：" + result.failed.map((item) => item.message).join("；"),
+    );
+  const description =
+    "成功 " + result.changed.length + " 个" + (notes.length > 0 ? "；" + notes.join("；") : "");
+  if (result.failed.length > 0 || result.missing.length > 0)
+    toast.warning(title + "部分完成", { description });
   else toast.success(title + "完成", { description });
 }
 
@@ -253,7 +322,12 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
   const { mode: timezone } = useTimezone();
   const listKey = kind === "upstream" ? "upstream-models" : "public-models";
   return useMutation({
-    mutationFn: async (vars: { id: string; action: AvailabilityAction; cooldown_until_ms?: number; note?: string }) => {
+    mutationFn: async (vars: {
+      id: string;
+      action: AvailabilityAction;
+      cooldown_until_ms?: number;
+      note?: string;
+    }) => {
       const body: { enabled?: boolean; cooldown_until_ms?: number } = {};
       if (vars.action === "enable") body.enabled = true;
       else if (vars.action === "disable") body.enabled = false;
@@ -276,7 +350,8 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
         void qc.invalidateQueries({ queryKey: ["availability-rules"] });
       }
     },
-    onError: (e: Error) => toast.error("操作失败", { description: conflictDescription(e, timezone) }),
+    onError: (e: Error) =>
+      toast.error("操作失败", { description: conflictDescription(e, timezone) }),
   });
 }
 

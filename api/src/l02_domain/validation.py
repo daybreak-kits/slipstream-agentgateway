@@ -95,8 +95,7 @@ def validate_gateway_ir(ir: GatewayIR) -> ValidationResult:
             errors.append(f"上游模型 {model.id} 指向不存在的上游 {model.upstream_id}")
         if model.visibility not in VISIBILITIES:
             errors.append(
-                f"上游模型 {model.id} visibility 非法: {model.visibility!r}"
-                f"（允许: {VISIBILITIES}）"
+                f"上游模型 {model.id} visibility 非法: {model.visibility!r}（允许: {VISIBILITIES}）"
             )
         if model.guardrails is not None:
             _validate_guardrails(model.guardrails, f"上游模型 {model.id}", errors)
@@ -197,9 +196,7 @@ def validate_gateway_ir(ir: GatewayIR) -> ValidationResult:
 
     for alias in ir.model_aliases:
         if alias.target_model_id not in model_set:
-            errors.append(
-                f"模型别名 {alias.alias} 指向不存在的上游模型 {alias.target_model_id}"
-            )
+            errors.append(f"模型别名 {alias.alias} 指向不存在的上游模型 {alias.target_model_id}")
 
     if ir.users:
         warnings.append(
@@ -277,7 +274,7 @@ def _validate_render_id(
         shown = "".join(unsafe).encode("unicode_escape").decode("ascii")
         errors.append(
             f"{label} {name!r} 含跨平台不安全的文件名字符 {shown!r}：ADR-026 会把它渲染成"
-            " provider 名与 keys/ 下的密钥文件名（Windows 禁止 < > : \" / \\ | ? * 与控制字符）"
+            ' provider 名与 keys/ 下的密钥文件名（Windows 禁止 < > : " / \\ | ? * 与控制字符）'
         )
     if name in (".", ".."):
         errors.append(f"{label} {name!r} 不能是 . 或 ..（会破坏受管密钥文件路径）")
@@ -371,9 +368,7 @@ def _validate_policies(ir: GatewayIR, errors: list[str]) -> None:
         if illegal_codes:
             errors.append(f"policies.retry.codes 含非法状态码: {illegal_codes!r}（仅允许 400-599）")
         if retry.backoff and not _DURATION_RE.match(retry.backoff):
-            errors.append(
-                f"policies.retry.backoff 不是合法时长: {retry.backoff!r}（如 100ms/1s）"
-            )
+            errors.append(f"policies.retry.backoff 不是合法时长: {retry.backoff!r}（如 100ms/1s）")
         # ADR-024 mandatory pairing: E16/E17 show that retry codes containing a
         # 4xx only reach the next priority layer when health marks + eviction are
         # rendered together (codes alone keep retrying the same backend).
@@ -388,9 +383,7 @@ def _validate_policies(ir: GatewayIR, errors: list[str]) -> None:
     if policies.health is not None:
         health = policies.health
         if not health.unhealthy_expression:
-            errors.append(
-                "policies.health.unhealthyExpression 不能为空（如 response.code >= 400）"
-            )
+            errors.append("policies.health.unhealthyExpression 不能为空（如 response.code >= 400）")
         if (
             not isinstance(health.consecutive_failures, int)
             or isinstance(health.consecutive_failures, bool)
@@ -402,8 +395,7 @@ def _validate_policies(ir: GatewayIR, errors: list[str]) -> None:
             )
         if health.duration and not _DURATION_RE.match(health.duration):
             errors.append(
-                f"policies.health.eviction.duration 不是合法时长: {health.duration!r}"
-                "（如 60s/5m）"
+                f"policies.health.eviction.duration 不是合法时长: {health.duration!r}（如 60s/5m）"
             )
         if health.restore_health < 0:
             errors.append("policies.health.eviction.restoreHealth 不能为负")
@@ -421,8 +413,7 @@ def _validate_guardrails(guard: object, owner: str, errors: list[str]) -> None:
     streaming = getattr(guard, "streaming", "Disabled")
     if streaming not in GUARD_STREAMING:
         errors.append(
-            f"{owner} guardrails.streaming 非法: {streaming!r}"
-            f"（允许: {GUARD_STREAMING}）"
+            f"{owner} guardrails.streaming 非法: {streaming!r}（允许: {GUARD_STREAMING}）"
         )
     for phase in ("request", "response"):
         for index, item in enumerate(getattr(guard, phase, ())):
@@ -439,8 +430,7 @@ def _validate_guard(item: GuardSpec, label: str, errors: list[str]) -> None:
     if item.kind == "webhook":
         if item.action not in WEBHOOK_GUARD_ACTIONS:
             errors.append(
-                f"{label}.action 非法: {item.action!r}"
-                f"（webhook 允许: {WEBHOOK_GUARD_ACTIONS}）"
+                f"{label}.action 非法: {item.action!r}（webhook 允许: {WEBHOOK_GUARD_ACTIONS}）"
             )
         if not item.webhook_target:
             errors.append(f"{label}.webhook_target 不能为空")
@@ -448,8 +438,7 @@ def _validate_guard(item: GuardSpec, label: str, errors: list[str]) -> None:
             errors.append(f"{label}.webhook_target 必须是 http(s) 地址")
         if item.failure_mode not in WEBHOOK_FAILURE_MODES:
             errors.append(
-                f"{label}.failure_mode 非法: {item.failure_mode!r}"
-                f"（允许: {WEBHOOK_FAILURE_MODES}）"
+                f"{label}.failure_mode 非法: {item.failure_mode!r}（允许: {WEBHOOK_FAILURE_MODES}）"
             )
         if item.scope:
             errors.append(
@@ -470,9 +459,7 @@ def _validate_guard(item: GuardSpec, label: str, errors: list[str]) -> None:
         has_pattern = bool(rule.pattern)
         has_builtin = bool(rule.builtin)
         if has_pattern == has_builtin:
-            errors.append(
-                f"{label}.rules[{rule_index}] 必须且只能设置 pattern 或 builtin 之一"
-            )
+            errors.append(f"{label}.rules[{rule_index}] 必须且只能设置 pattern 或 builtin 之一")
         if has_builtin and rule.builtin not in BUILTIN_GUARD_RULES:
             errors.append(
                 f"{label}.rules[{rule_index}].builtin 非法: {rule.builtin!r}"
@@ -503,14 +490,11 @@ def _validate_mcp(ir: GatewayIR, errors: list[str]) -> None:
             if not target.cmd:
                 errors.append(f"MCP target {target.name} stdio 必须提供 cmd")
             if target.url or target.host or target.port or target.path:
-                errors.append(
-                    f"MCP target {target.name} stdio 不接受 url/host/port/path"
-                )
+                errors.append(f"MCP target {target.name} stdio 不接受 url/host/port/path")
         else:
             if not target.host:
                 errors.append(
-                    f"MCP target {target.name} 必须提供 host"
-                    "（AG 1.7 mcp.targets 没有 url 字段）"
+                    f"MCP target {target.name} 必须提供 host（AG 1.7 mcp.targets 没有 url 字段）"
                 )
             if target.port and not target.path:
                 errors.append(f"MCP target {target.name} port 必须与 path 成对出现")

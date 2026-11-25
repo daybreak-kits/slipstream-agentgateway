@@ -48,7 +48,10 @@ export interface MemberLayer {
   chips: MemberChip[];
 }
 
-function chipsOf(members: MemberDraft[], labelOf: (upstreamModelId: string) => string): MemberChip[] {
+function chipsOf(
+  members: MemberDraft[],
+  labelOf: (upstreamModelId: string) => string,
+): MemberChip[] {
   return members
     .map((member, index) => ({
       member,
@@ -128,7 +131,9 @@ export function filterCandidateGroups(groups: CandidateGroup[], needle: string):
   if (keyword === "") return groups;
   return groups.flatMap((group) => {
     const channelHit = group.name.toLowerCase().includes(keyword);
-    const models = channelHit ? group.models : group.models.filter((model) => model.name.toLowerCase().includes(keyword));
+    const models = channelHit
+      ? group.models
+      : group.models.filter((model) => model.name.toLowerCase().includes(keyword));
     return models.length > 0 ? [{ ...group, models }] : [];
   });
 }

@@ -33,7 +33,11 @@ export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle("dark", resolveTheme(theme) === "dark");
 }
 
-export function useTheme(): { theme: Theme; resolved: ResolvedTheme; setTheme: (next: Theme) => void } {
+export function useTheme(): {
+  theme: Theme;
+  resolved: ResolvedTheme;
+  setTheme: (next: Theme) => void;
+} {
   const [theme, setThemeState] = useState<Theme>(readStored);
   const [resolved, setResolved] = useState<ResolvedTheme>(() => resolveTheme(readStored()));
 

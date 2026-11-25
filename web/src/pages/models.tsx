@@ -4,14 +4,31 @@ import { toast } from "@/lib/notify";
 import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
-  coolingUntil, isCooling, modelRowRank, modelRowTone, modelStatusKind,
-  periodicByRow, ruleSummary, useAvailabilityMutation, useAvailabilityRulesQuery, useBatchMutation,
+  coolingUntil,
+  isCooling,
+  modelRowRank,
+  modelRowTone,
+  modelStatusKind,
+  periodicByRow,
+  ruleSummary,
+  useAvailabilityMutation,
+  useAvailabilityRulesQuery,
+  useBatchMutation,
 } from "@/components/models/availability";
 import { Field } from "@/components/models/field";
-import { type MemberDraft, nextPriority, targetsPayload, validateMembers } from "@/components/models/member-drafts";
+import {
+  type MemberDraft,
+  nextPriority,
+  targetsPayload,
+  validateMembers,
+} from "@/components/models/member-drafts";
 import { MemberEditor } from "@/components/models/member-editor";
 import {
-  isImageType, MODEL_TYPES, ROUTING_LABELS, similarity, TYPE_SOURCE_LABELS,
+  isImageType,
+  MODEL_TYPES,
+  ROUTING_LABELS,
+  similarity,
+  TYPE_SOURCE_LABELS,
 } from "@/components/models/model-vocab";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { PublicModelEditor } from "@/components/models/public-model-editor";
@@ -19,15 +36,27 @@ import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { PageHeader } from "@/components/layout/page-header";
 import { ModelsTable, type ModelColumn } from "@/components/models/table";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -90,9 +119,13 @@ function cacheMapOf(items: UpstreamPriceRow[] | undefined): Map<string, CachePri
 /** 批量改价：入 / 出 / 倍率留空 = 不修改；前端逐条 PATCH 现有
  * PATCH /admin/upstream-models/{id}（该端点接受这三个字段，未提供的字段保持不变）。 */
 function BatchPriceDialog({
-  ids, onDone, onClose,
+  ids,
+  onDone,
+  onClose,
 }: {
-  ids: string[]; onDone: () => void; onClose: () => void;
+  ids: string[];
+  onDone: () => void;
+  onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [input, setInput] = useState("");
@@ -108,9 +141,12 @@ function BatchPriceDialog({
   const outNum = numeric(output);
   const markupNum = numeric(markup);
   const invalid =
-    Number.isNaN(inNum) || (inNum !== null && inNum < 0) ||
-    Number.isNaN(outNum) || (outNum !== null && outNum < 0) ||
-    Number.isNaN(markupNum) || (markupNum !== null && (markupNum <= 0 || markupNum > 100));
+    Number.isNaN(inNum) ||
+    (inNum !== null && inNum < 0) ||
+    Number.isNaN(outNum) ||
+    (outNum !== null && outNum < 0) ||
+    Number.isNaN(markupNum) ||
+    (markupNum !== null && (markupNum <= 0 || markupNum > 100));
   const nothingFilled = input.trim() === "" && output.trim() === "" && markup.trim() === "";
 
   // W4-G 弹窗草稿守卫（D11 统一实现）：填了内容后 Esc/遮罩/取消先确认「放弃修改？」。
@@ -137,7 +173,13 @@ function BatchPriceDialog({
       if (failed === 0) toast.success("批量改价完成", { description: "成功 " + total + " 个" });
       else {
         toast.warning("批量改价部分完成", {
-          description: "成功 " + (total - failed) + " 个；失败 " + failed + " 个" + (firstError ? "：" + firstError.message : ""),
+          description:
+            "成功 " +
+            (total - failed) +
+            " 个；失败 " +
+            failed +
+            " 个" +
+            (firstError ? "：" + firstError.message : ""),
         });
       }
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
@@ -148,37 +190,84 @@ function BatchPriceDialog({
 
   return (
     <>
-    <Dialog open onOpenChange={(v) => { if (!v) guard.requestClose(); }}>
-      <DialogContent className="max-w-md" onSubmit={() => apply.mutate()} submitDisabled={invalid || nothingFilled || apply.isPending}>
-        <DialogHeader>
-          <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
-        </DialogHeader>
-        <p className="text-2xs text-faint">
-          逐条写入模型行进价（现行权威，ADR-020）；留空的字段保持每行原值不变。缓存价在价目页维护，不在本弹窗。
-        </p>
-        <div className="grid grid-cols-3 gap-2">
-          <Field label="输入成本 / 1M" hint={Number.isNaN(inNum) || inNum !== null && inNum < 0 ? "必须是非负数字" : "元，留空不动"}>
-            <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="留空不动" className="tnum" />
-          </Field>
-          <Field label="输出成本 / 1M" hint={Number.isNaN(outNum) || outNum !== null && outNum < 0 ? "必须是非负数字" : "元，留空不动"}>
-            <Input value={output} onChange={(e) => setOutput(e.target.value)} placeholder="留空不动" className="tnum" />
-          </Field>
-          <Field label="倍率" hint={markupNum !== null && (markupNum <= 0 || markupNum > 100) ? "必须是 (0, 100]" : "留空不动"}>
-            <Input value={markup} onChange={(e) => setMarkup(e.target.value)} placeholder="留空不动" className="tnum" />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose}>取消</Button>
-          <Button
-            disabled={invalid || nothingFilled || apply.isPending}
-            onClick={() => apply.mutate()}
-          >
-            {apply.isPending ? "保存中…" : "应用到所选 " + ids.length + " 个"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+      <Dialog
+        open
+        onOpenChange={(v) => {
+          if (!v) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => apply.mutate()}
+          submitDisabled={invalid || nothingFilled || apply.isPending}
+        >
+          <DialogHeader>
+            <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
+          </DialogHeader>
+          <p className="text-2xs text-faint">
+            逐条写入模型行进价（现行权威，ADR-020）；留空的字段保持每行原值不变。缓存价在价目页维护，不在本弹窗。
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            <Field
+              label="输入成本 / 1M"
+              hint={
+                Number.isNaN(inNum) || (inNum !== null && inNum < 0)
+                  ? "必须是非负数字"
+                  : "元，留空不动"
+              }
+            >
+              <Input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="留空不动"
+                className="tnum"
+              />
+            </Field>
+            <Field
+              label="输出成本 / 1M"
+              hint={
+                Number.isNaN(outNum) || (outNum !== null && outNum < 0)
+                  ? "必须是非负数字"
+                  : "元，留空不动"
+              }
+            >
+              <Input
+                value={output}
+                onChange={(e) => setOutput(e.target.value)}
+                placeholder="留空不动"
+                className="tnum"
+              />
+            </Field>
+            <Field
+              label="倍率"
+              hint={
+                markupNum !== null && (markupNum <= 0 || markupNum > 100)
+                  ? "必须是 (0, 100]"
+                  : "留空不动"
+              }
+            >
+              <Input
+                value={markup}
+                onChange={(e) => setMarkup(e.target.value)}
+                placeholder="留空不动"
+                className="tnum"
+              />
+            </Field>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              disabled={invalid || nothingFilled || apply.isPending}
+              onClick={() => apply.mutate()}
+            >
+              {apply.isPending ? "保存中…" : "应用到所选 " + ids.length + " 个"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }
@@ -195,7 +284,10 @@ function UpstreamTab() {
     queryFn: () => controlPlane.models.listUpstreamModels(),
     refetchInterval: 30_000,
   });
-  const qUpstreams = useQuery({ queryKey: ["upstreams"], queryFn: () => controlPlane.upstreams.list() });
+  const qUpstreams = useQuery({
+    queryKey: ["upstreams"],
+    queryFn: () => controlPlane.upstreams.list(),
+  });
   // ADR-020：缓存价不在模型行，只有上游价目表的 cache_read 版本行；有 prices:read 才附显。
   const qPrices = useQuery({
     queryKey: ["upstream-prices"],
@@ -213,7 +305,10 @@ function UpstreamTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
-  const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({ open: false, initial: null });
+  const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
+    open: false,
+    initial: null,
+  });
   const [deleting, setDeleting] = useState<UpstreamModel | null>(null);
   const [batchDelete, setBatchDelete] = useState(false);
   const [batchPrice, setBatchPrice] = useState(false);
@@ -221,15 +316,16 @@ function UpstreamTab() {
   const allItems = q.data ?? [];
   const needle = search.trim().toLowerCase();
   const rows = useMemo(
-    () => allItems.filter((row) => {
-      if (typeValue !== SELECT_ALL_VALUE && row.model_type !== typeValue) return false;
-      if (needle === "") return true;
-      return (
-        row.name.toLowerCase().includes(needle) ||
-        (row.upstream_name ?? "").toLowerCase().includes(needle) ||
-        row.model_type.toLowerCase().includes(needle)
-      );
-    }),
+    () =>
+      allItems.filter((row) => {
+        if (typeValue !== SELECT_ALL_VALUE && row.model_type !== typeValue) return false;
+        if (needle === "") return true;
+        return (
+          row.name.toLowerCase().includes(needle) ||
+          (row.upstream_name ?? "").toLowerCase().includes(needle) ||
+          row.model_type.toLowerCase().includes(needle)
+        );
+      }),
     [allItems, needle, typeValue],
   );
 
@@ -267,11 +363,18 @@ function UpstreamTab() {
       const source = result.refreshed ? "已拉取 models.dev 快照" : "拉取失败，使用库内快照";
       if (result.filled_models > 0) {
         toast.success("已兑入 " + result.filled_models + " 个模型", {
-          description: source + "；共填 " + result.filled_keys + " 个键，" + result.no_match + " 个未命中（手改值未覆盖）",
+          description:
+            source +
+            "；共填 " +
+            result.filled_keys +
+            " 个键，" +
+            result.no_match +
+            " 个未命中（手改值未覆盖）",
         });
       } else {
         toast.info("没有需要兑入的空键", {
-          description: source + "；" + result.matched + " 个命中但无空键，" + result.no_match + " 个未命中",
+          description:
+            source + "；" + result.matched + " 个命中但无空键，" + result.no_match + " 个未命中",
         });
       }
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
@@ -290,13 +393,22 @@ function UpstreamTab() {
   // 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
   const priceCell = (row: UpstreamModel) => {
     const cache = cachePrices.get(row.id);
-    const unpriced = (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
+    const unpriced =
+      (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
     return (
       <div className="space-y-0.5 text-2sm tnum">
         {unpriced ? (
           <div className="text-faint">未设置</div>
         ) : (
-          <div className="whitespace-nowrap" title={"入 " + fmtPricePerM(row.cost_input_per_1m) + " / 出 " + fmtPricePerM(row.cost_output_per_1m)}>
+          <div
+            className="whitespace-nowrap"
+            title={
+              "入 " +
+              fmtPricePerM(row.cost_input_per_1m) +
+              " / 出 " +
+              fmtPricePerM(row.cost_output_per_1m)
+            }
+          >
             {fmtPricePerM(row.cost_input_per_1m)} / {fmtPricePerM(row.cost_output_per_1m)}
           </div>
         )}
@@ -344,11 +456,11 @@ function UpstreamTab() {
               <span className="tnum font-medium text-title">{row.name}</span>
               <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
             </div>
-            <div className="text-2xs text-faint">
-              {row.upstream_name ?? "-"}
-            </div>
+            <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
             {/* 周期规则摘要随状态列一起搬到这里：它不是启停的重复信息，删列不能连带丢掉。 */}
-            {periodic ? <div className="text-2xs text-faint">周期：{ruleSummary(periodic)}</div> : null}
+            {periodic ? (
+              <div className="text-2xs text-faint">周期：{ruleSummary(periodic)}</div>
+            ) : null}
           </div>
         );
       },
@@ -360,20 +472,26 @@ function UpstreamTab() {
       cell: (row) => (
         <div className="space-y-1">
           <Badge tone="info">{row.model_type}</Badge>
-          <div className="text-2xs text-faint">{TYPE_SOURCE_LABELS[row.model_type_source ?? "default"]}</div>
+          <div className="text-2xs text-faint">
+            {TYPE_SOURCE_LABELS[row.model_type_source ?? "default"]}
+          </div>
           {isImageType(row.model_type) ? (
             <div className="text-2xs text-warning-text">AG 不记词元，无法计费</div>
           ) : null}
         </div>
       ),
     },
-    ...(canCost ? [{
-      key: "price",
-      label: "价格（入 / 出）",
-      width: "11rem",
-      className: "whitespace-nowrap text-right tnum",
-      cell: priceCell,
-    } as ModelColumn<UpstreamModel>] : []),
+    ...(canCost
+      ? [
+          {
+            key: "price",
+            label: "价格（入 / 出）",
+            width: "11rem",
+            className: "whitespace-nowrap text-right tnum",
+            cell: priceCell,
+          } as ModelColumn<UpstreamModel>,
+        ]
+      : []),
     {
       key: "params",
       label: "参数",
@@ -388,59 +506,69 @@ function UpstreamTab() {
       className: "text-right tnum",
       cell: (row) => <span className="text-2sm">{fmtInt(row.target_count ?? 0)}</span>,
     },
-    ...(canWrite ? [{
-      key: "actions",
-      label: "操作",
-      // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
-      sticky: "right",
-      hideable: false,
-      // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
-      cell: (row: UpstreamModel) => (
-        <div className="flex gap-1">
-          <ActionButton action="edit" size="dense" onClick={() => setDrawer({ open: true, initial: row })}>
-            编辑
-          </ActionButton>
-          {row.enabled ? (
-            <ActionButton
-              action="disable"
-              size="dense"
-              onClick={() => availability.mutate({ id: row.id, action: "disable" })}
-            >
-              关闭
-            </ActionButton>
-          ) : (
-            <ActionButton
-              action="enable"
-              size="dense"
-              onClick={() => availability.mutate({ id: row.id, action: "enable" })}
-            >
-              启用
-            </ActionButton>
-          )}
-          {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            label: "操作",
+            // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
+            sticky: "right",
+            hideable: false,
+            // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
+            cell: (row: UpstreamModel) => (
+              <div className="flex gap-1">
+                <ActionButton
+                  action="edit"
+                  size="dense"
+                  onClick={() => setDrawer({ open: true, initial: row })}
+                >
+                  编辑
+                </ActionButton>
+                {row.enabled ? (
+                  <ActionButton
+                    action="disable"
+                    size="dense"
+                    onClick={() => availability.mutate({ id: row.id, action: "disable" })}
+                  >
+                    关闭
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    action="enable"
+                    size="dense"
+                    onClick={() => availability.mutate({ id: row.id, action: "enable" })}
+                  >
+                    启用
+                  </ActionButton>
+                )}
+                {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
               单次规则删除；命中周期窗口时后端只跳过本窗口并保留周期规则。
               ticket 11：设置冷却收进编辑抽屉，行内只保留「解除」快捷入口。 */}
-          {isCooling(row) ? (
-            <ActionButton
-              action="releaseCooldown"
-              size="dense"
-              onClick={() => availability.mutate({ id: row.id, action: "release" })}
-            >
-              解除
-            </ActionButton>
-          ) : null}
-          <ActionButton
-            action="delete"
-            size="dense"
-            disabled={(row.target_count ?? 0) > 0}
-            title={(row.target_count ?? 0) > 0 ? "被公开模型引用，先移除成员再删除" : undefined}
-            onClick={() => setDeleting(row)}
-          >
-            删除
-          </ActionButton>
-        </div>
-      ),
-    } as ModelColumn<UpstreamModel>] : []),
+                {isCooling(row) ? (
+                  <ActionButton
+                    action="releaseCooldown"
+                    size="dense"
+                    onClick={() => availability.mutate({ id: row.id, action: "release" })}
+                  >
+                    解除
+                  </ActionButton>
+                ) : null}
+                <ActionButton
+                  action="delete"
+                  size="dense"
+                  disabled={(row.target_count ?? 0) > 0}
+                  title={
+                    (row.target_count ?? 0) > 0 ? "被公开模型引用，先移除成员再删除" : undefined
+                  }
+                  onClick={() => setDeleting(row)}
+                >
+                  删除
+                </ActionButton>
+              </div>
+            ),
+          } as ModelColumn<UpstreamModel>,
+        ]
+      : []),
   ];
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
@@ -454,7 +582,9 @@ function UpstreamTab() {
     <>
       {selected.size > 0 ? (
         <>
-          <span className="text-2xs text-faint">已选 <span className="tnum font-medium text-title">{selected.size}</span></span>
+          <span className="text-2xs text-faint">
+            已选 <span className="tnum font-medium text-title">{selected.size}</span>
+          </span>
           <ActionButton
             action="enable"
             variant="outline"
@@ -476,10 +606,19 @@ function UpstreamTab() {
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
             </Button>
           ) : null}
-          <ActionButton action="delete" disabled={batch.isPending} onClick={() => setBatchDelete(true)}>
+          <ActionButton
+            action="delete"
+            disabled={batch.isPending}
+            onClick={() => setBatchDelete(true)}
+          >
             批量删除
           </ActionButton>
-          <Button variant="ghost" size="sm" disabled={batch.isPending} onClick={() => setSelected(new Set())}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={batch.isPending}
+            onClick={() => setSelected(new Set())}
+          >
             <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
           </Button>
         </>
@@ -533,9 +672,17 @@ function UpstreamTab() {
         }}
         toolbarEnd={toolbarEnd}
         emptyText="还没有登记上游模型"
-        emptyAction={canWrite ? (
-          <Button size="sm" disabled={(qUpstreams.data?.length ?? 0) === 0} onClick={() => setDrawer({ open: true, initial: null })}>登记模型</Button>
-        ) : undefined}
+        emptyAction={
+          canWrite ? (
+            <Button
+              size="sm"
+              disabled={(qUpstreams.data?.length ?? 0) === 0}
+              onClick={() => setDrawer({ open: true, initial: null })}
+            >
+              登记模型
+            </Button>
+          ) : undefined
+        }
         onClearFilters={clearFilters}
       />
       {drawer.open ? (
@@ -548,12 +695,16 @@ function UpstreamTab() {
       ) : null}
       <ConfirmDialog
         open={deleting !== null}
-        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
         title={"删除上游模型 " + (deleting?.name ?? "") + "？"}
         description="被公开模型引用的模型不能删除；历史计费流水保留。此操作不可逆。"
         confirmLabel="确认删除"
         destructive
-        onConfirm={() => { if (deleting !== null) del.mutate(deleting.id); }}
+        onConfirm={() => {
+          if (deleting !== null) del.mutate(deleting.id);
+        }}
       />
       {batchDelete ? (
         <BatchDeleteDialog
@@ -577,21 +728,39 @@ function UpstreamTab() {
 
 /** 批量删除红色确认；超过 10 条需手动输入「删除」二字（DESIGN-AUDIT §4 三档确认）。 */
 function BatchDeleteDialog({
-  count, subject, pending, onConfirm, onClose,
+  count,
+  subject,
+  pending,
+  onConfirm,
+  onClose,
 }: {
-  count: number; subject: string; pending: boolean;
-  onConfirm: () => void; onClose: () => void;
+  count: number;
+  subject: string;
+  pending: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
 }) {
   const [typed, setTyped] = useState("");
   const needTyping = count > 10;
   const ready = !needTyping || typed.trim() === "删除";
   return (
-    <AlertDialog open onOpenChange={(v) => { if (!v) onClose(); }}>
+    <AlertDialog
+      open
+      onOpenChange={(v) => {
+        if (!v) onClose();
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>批量删除 {count} 个{subject}？</AlertDialogTitle>
+          <AlertDialogTitle>
+            批量删除 {count} 个{subject}？
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            此操作不可逆：{subject === "上游模型" ? "被公开模型引用的条目会逐条删除失败，其余仍会执行" : "成员引用关系级联删除"}；历史计费流水保留。
+            此操作不可逆：
+            {subject === "上游模型"
+              ? "被公开模型引用的条目会逐条删除失败，其余仍会执行"
+              : "成员引用关系级联删除"}
+            ；历史计费流水保留。
             {needTyping ? "数量超过 10 条，请输入「删除」二字确认。" : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -609,7 +778,10 @@ function BatchDeleteDialog({
           <AlertDialogAction
             className="bg-danger text-white hover:bg-danger/90"
             disabled={!ready || pending}
-            onClick={(event) => { event.preventDefault(); onConfirm(); }}
+            onClick={(event) => {
+              event.preventDefault();
+              onConfirm();
+            }}
           >
             {pending ? "删除中…" : "确认删除"}
           </AlertDialogAction>
@@ -623,9 +795,11 @@ function BatchDeleteDialog({
 
 /** 新建公开模型弹窗（简化版，W4-C）：编辑走整页编辑器 /models/public/:id，这里只管创建。 */
 function PublicModelCreateDialog({
-  upstreamModels, onClose,
+  upstreamModels,
+  onClose,
 }: {
-  upstreamModels: UpstreamModel[]; onClose: () => void;
+  upstreamModels: UpstreamModel[];
+  onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [form, setForm] = useState({
@@ -636,7 +810,12 @@ function PublicModelCreateDialog({
   });
   const [members, setMembers] = useState<MemberDraft[]>([]);
   // W4-G 弹窗草稿守卫（D11 统一实现）：填了名称/备注/成员或改了默认项后，Esc/遮罩/取消先确认「放弃修改？」。
-  const dirty = form.name !== "" || form.note !== "" || !form.enabled || form.routing_mode !== "failover" || members.length > 0;
+  const dirty =
+    form.name !== "" ||
+    form.note !== "" ||
+    !form.enabled ||
+    form.routing_mode !== "failover" ||
+    members.length > 0;
   const guard = useDialogDraftGuard({
     dirty,
     onClose,
@@ -654,13 +833,14 @@ function PublicModelCreateDialog({
   }, [form.name, upstreamModels]);
   const errors = validateMembers(members, form.routing_mode);
   const save = useMutation({
-    mutationFn: () => controlPlane.models.createPublicModel({
-      name: form.name.trim(),
-      routing_mode: form.routing_mode,
-      note: form.note.trim(),
-      enabled: form.enabled,
-      targets: targetsPayload(members),
-    }),
+    mutationFn: () =>
+      controlPlane.models.createPublicModel({
+        name: form.name.trim(),
+        routing_mode: form.routing_mode,
+        note: form.note.trim(),
+        enabled: form.enabled,
+        targets: targetsPayload(members),
+      }),
     onSuccess: () => {
       toast.success("公开模型已创建");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
@@ -671,73 +851,123 @@ function PublicModelCreateDialog({
   const toggleMember = (modelId: string, checked: boolean) => {
     if (checked) {
       if (members.some((member) => member.upstream_model_id === modelId)) return;
-      setMembers([...members, { upstream_model_id: modelId, priority: String(nextPriority(members)), weight: "", when: "" }]);
+      setMembers([
+        ...members,
+        {
+          upstream_model_id: modelId,
+          priority: String(nextPriority(members)),
+          weight: "",
+          when: "",
+        },
+      ]);
       return;
     }
     setMembers(members.filter((member) => member.upstream_model_id !== modelId));
   };
   return (
     <>
-    <Dialog open onOpenChange={(v) => { if (!v) guard.requestClose(); }}>
-      <DialogContent className="max-w-2xl" onSubmit={() => save.mutate()} submitDisabled={save.isPending || form.name.trim() === "" || errors.length > 0}>
-        <DialogHeader>
-          <DialogTitle>新建公开模型</DialogTitle>
-        </DialogHeader>
-        <div className="max-h-[70vh] space-y-3 overflow-auto pr-1">
-          <Field label="名称" hint="用户请求时使用的模型名">
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如 glm-5.3" />
-          </Field>
-          {suggestions.length > 0 ? (
-            <div className="rounded-md border border-border bg-surface-2 p-2">
-              <div className="mb-1 text-2xs text-faint">相似上游模型（勾选即成为成员）</div>
-              <div className="space-y-1">
-                {suggestions.map(({ model }) => (
-                  <label key={model.id} className="flex items-center gap-2 text-2sm text-body">
-                    <Checkbox
-                      checked={members.some((member) => member.upstream_model_id === model.id)}
-                      onCheckedChange={(checked) => toggleMember(model.id, checked === true)}
-                    />
-                    <span className="font-mono">{model.name}</span>
-                    <span className="text-2xs text-faint">{model.upstream_name ?? ""}</span>
+      <Dialog
+        open
+        onOpenChange={(v) => {
+          if (!v) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-2xl"
+          onSubmit={() => save.mutate()}
+          submitDisabled={save.isPending || form.name.trim() === "" || errors.length > 0}
+        >
+          <DialogHeader>
+            <DialogTitle>新建公开模型</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[70vh] space-y-3 overflow-auto pr-1">
+            <Field label="名称" hint="用户请求时使用的模型名">
+              <Input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="如 glm-5.3"
+              />
+            </Field>
+            {suggestions.length > 0 ? (
+              <div className="rounded-md border border-border bg-surface-2 p-2">
+                <div className="mb-1 text-2xs text-faint">相似上游模型（勾选即成为成员）</div>
+                <div className="space-y-1">
+                  {suggestions.map(({ model }) => (
+                    <label key={model.id} className="flex items-center gap-2 text-2sm text-body">
+                      <Checkbox
+                        checked={members.some((member) => member.upstream_model_id === model.id)}
+                        onCheckedChange={(checked) => toggleMember(model.id, checked === true)}
+                      />
+                      <span className="font-mono">{model.name}</span>
+                      <span className="text-2xs text-faint">{model.upstream_name ?? ""}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <Field
+              label="策略"
+              hint="strategy 与 priority/weight 的渲染语义一致；旧系统 priority 已翻转为数值小优先"
+            >
+              <RadioGroup
+                value={form.routing_mode}
+                onValueChange={(v) => setForm({ ...form, routing_mode: v as RoutingMode })}
+                className="gap-2"
+              >
+                {(Object.keys(ROUTING_LABELS) as RoutingMode[]).map((mode) => (
+                  <label
+                    key={mode}
+                    className="flex items-start gap-2 rounded-md border border-border p-2 text-2sm"
+                  >
+                    <RadioGroupItem value={mode} className="mt-0.5" />
+                    <span>
+                      <span className="font-medium text-body">{ROUTING_LABELS[mode].label}</span>
+                      <span className="block text-2xs text-faint">{ROUTING_LABELS[mode].desc}</span>
+                    </span>
                   </label>
                 ))}
-              </div>
-            </div>
-          ) : null}
-          <Field label="策略" hint="strategy 与 priority/weight 的渲染语义一致；旧系统 priority 已翻转为数值小优先">
-            <RadioGroup value={form.routing_mode} onValueChange={(v) => setForm({ ...form, routing_mode: v as RoutingMode })} className="gap-2">
-              {(Object.keys(ROUTING_LABELS) as RoutingMode[]).map((mode) => (
-                <label key={mode} className="flex items-start gap-2 rounded-md border border-border p-2 text-2sm">
-                  <RadioGroupItem value={mode} className="mt-0.5" />
-                  <span>
-                    <span className="font-medium text-body">{ROUTING_LABELS[mode].label}</span>
-                    <span className="block text-2xs text-faint">{ROUTING_LABELS[mode].desc}</span>
-                  </span>
-                </label>
-              ))}
-            </RadioGroup>
-          </Field>
-          <Field label="成员编排">
-            <MemberEditor members={members} upstreamModels={upstreamModels} mode={form.routing_mode} onChange={setMembers} />
-          </Field>
-          {errors.length > 0 ? <p className="text-2xs text-danger-text">{errors.join("；")}</p> : null}
-          <Field label="备注">
-            <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="选填" />
-          </Field>
-          <label className="flex items-center gap-2 text-2sm text-body">
-            <Checkbox checked={form.enabled} onCheckedChange={(checked) => setForm({ ...form, enabled: checked === true })} />
-            启用
-          </label>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={guard.requestClose}>取消</Button>
-          <Button disabled={save.isPending || form.name.trim() === "" || errors.length > 0} onClick={() => save.mutate()}>
-            {save.isPending ? "保存中…" : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    {guard.confirmNode}
+              </RadioGroup>
+            </Field>
+            <Field label="成员编排">
+              <MemberEditor
+                members={members}
+                upstreamModels={upstreamModels}
+                mode={form.routing_mode}
+                onChange={setMembers}
+              />
+            </Field>
+            {errors.length > 0 ? (
+              <p className="text-2xs text-danger-text">{errors.join("；")}</p>
+            ) : null}
+            <Field label="备注">
+              <Input
+                value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+                placeholder="选填"
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-2sm text-body">
+              <Checkbox
+                checked={form.enabled}
+                onCheckedChange={(checked) => setForm({ ...form, enabled: checked === true })}
+              />
+              启用
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              disabled={save.isPending || form.name.trim() === "" || errors.length > 0}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
     </>
   );
 }
@@ -752,7 +982,10 @@ function PublicTab() {
     queryFn: () => controlPlane.models.listPublicModels(),
     refetchInterval: 30_000,
   });
-  const qModels = useQuery({ queryKey: ["upstream-models"], queryFn: () => controlPlane.models.listUpstreamModels() });
+  const qModels = useQuery({
+    queryKey: ["upstream-models"],
+    queryFn: () => controlPlane.models.listUpstreamModels(),
+  });
   const availability = useAvailabilityMutation("public");
   const batch = useBatchMutation("public");
 
@@ -765,17 +998,24 @@ function PublicTab() {
   const allItems = q.data ?? [];
   const needle = search.trim().toLowerCase();
   const rows = useMemo(
-    () => allItems
-      .filter((row) => {
-        if (needle === "") return true;
-        return (
-          row.name.toLowerCase().includes(needle) ||
-          (row.note ?? "").toLowerCase().includes(needle) ||
-          (row.targets ?? []).some((t) => (t.upstream_model_name || "").toLowerCase().includes(needle))
-        );
-      })
-      // 手建模型排在自动注册之前，避免自动行淹没运维自己维护的公开模型。
-      .sort((a, b) => Number(Boolean(a.auto_generated)) - Number(Boolean(b.auto_generated)) || a.name.localeCompare(b.name)),
+    () =>
+      allItems
+        .filter((row) => {
+          if (needle === "") return true;
+          return (
+            row.name.toLowerCase().includes(needle) ||
+            (row.note ?? "").toLowerCase().includes(needle) ||
+            (row.targets ?? []).some((t) =>
+              (t.upstream_model_name || "").toLowerCase().includes(needle),
+            )
+          );
+        })
+        // 手建模型排在自动注册之前，避免自动行淹没运维自己维护的公开模型。
+        .sort(
+          (a, b) =>
+            Number(Boolean(a.auto_generated)) - Number(Boolean(b.auto_generated)) ||
+            a.name.localeCompare(b.name),
+        ),
     [allItems, needle],
   );
 
@@ -833,11 +1073,19 @@ function PublicTab() {
         <div className="min-w-0">
           {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="tnum min-w-0 truncate font-medium text-title" title={row.name}>{row.name}</span>
-            {row.auto_generated ? <Badge tone="neutral" className="shrink-0">自动</Badge> : null}
+            <span className="tnum min-w-0 truncate font-medium text-title" title={row.name}>
+              {row.name}
+            </span>
+            {row.auto_generated ? (
+              <Badge tone="neutral" className="shrink-0">
+                自动
+              </Badge>
+            ) : null}
             <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
           </div>
-          <div className="truncate text-2xs text-faint" title={row.note || undefined}>{row.note || "-"}</div>
+          <div className="truncate text-2xs text-faint" title={row.note || undefined}>
+            {row.note || "-"}
+          </div>
         </div>
       ),
     },
@@ -886,20 +1134,35 @@ function PublicTab() {
                 <span className="tnum">{fmtInt(count)}</span>
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80" onClick={(event) => event.stopPropagation()}>
+            <PopoverContent
+              align="end"
+              className="w-80"
+              onClick={(event) => event.stopPropagation()}
+            >
               <div className="mb-2 text-2sm font-medium text-title">成员 · {count}</div>
               {targets.length === 0 ? (
                 <p className="text-2xs text-faint">暂无成员</p>
               ) : (
                 <ul className="space-y-1.5">
                   {targets.map((target) => (
-                    <li key={target.id} className="flex items-baseline justify-between gap-3 text-2sm">
-                      <span className="min-w-0 truncate text-body" title={target.upstream_model_name || target.upstream_model_id}>
+                    <li
+                      key={target.id}
+                      className="flex items-baseline justify-between gap-3 text-2sm"
+                    >
+                      <span
+                        className="min-w-0 truncate text-body"
+                        title={target.upstream_model_name || target.upstream_model_id}
+                      >
                         {target.upstream_model_name || target.upstream_model_id}
                       </span>
                       <span className="shrink-0 text-2xs text-faint">
                         优先级 <span className="tnum">{target.priority}</span>
-                        {target.weight ? <> · 权重 <span className="tnum">{target.weight}</span></> : null}
+                        {target.weight ? (
+                          <>
+                            {" "}
+                            · 权重 <span className="tnum">{target.weight}</span>
+                          </>
+                        ) : null}
                       </span>
                     </li>
                   ))}
@@ -910,52 +1173,56 @@ function PublicTab() {
         );
       },
     },
-    ...(canWrite ? [{
-      key: "actions",
-      label: "操作",
-      // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
-      sticky: "right",
-      hideable: false,
-      // 复制公开名（图标按钮）+ 编辑/关闭|启用/删除，列宽按按钮数固定。
-      cell: (row: PublicModel) => (
-        <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="dense"
-            className="h-7 w-7 px-0"
-            aria-label={"复制公开名 " + row.name}
-            title="复制公开名"
-            onClick={() => void copyText(row.name)}
-          >
-            <ACTION_ICONS.copy className="h-3.5 w-3.5" />
-          </Button>
-          {/* ADR-025：编辑+成员合并为整页编辑器入口；新建仍走简化弹窗。 */}
-          <ActionButton action="edit" size="dense" onClick={() => openEditor(row)}>
-            编辑
-          </ActionButton>
-          {row.enabled ? (
-            <ActionButton
-              action="disable"
-              size="dense"
-              onClick={() => availability.mutate({ id: row.id, action: "disable" })}
-            >
-              关闭
-            </ActionButton>
-          ) : (
-            <ActionButton
-              action="enable"
-              size="dense"
-              onClick={() => availability.mutate({ id: row.id, action: "enable" })}
-            >
-              启用
-            </ActionButton>
-          )}
-          <ActionButton action="delete" size="dense" onClick={() => setDeleting(row)}>
-            删除
-          </ActionButton>
-        </div>
-      ),
-    } as ModelColumn<PublicModel>] : []),
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            label: "操作",
+            // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
+            sticky: "right",
+            hideable: false,
+            // 复制公开名（图标按钮）+ 编辑/关闭|启用/删除，列宽按按钮数固定。
+            cell: (row: PublicModel) => (
+              <div className="flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="dense"
+                  className="h-7 w-7 px-0"
+                  aria-label={"复制公开名 " + row.name}
+                  title="复制公开名"
+                  onClick={() => void copyText(row.name)}
+                >
+                  <ACTION_ICONS.copy className="h-3.5 w-3.5" />
+                </Button>
+                {/* ADR-025：编辑+成员合并为整页编辑器入口；新建仍走简化弹窗。 */}
+                <ActionButton action="edit" size="dense" onClick={() => openEditor(row)}>
+                  编辑
+                </ActionButton>
+                {row.enabled ? (
+                  <ActionButton
+                    action="disable"
+                    size="dense"
+                    onClick={() => availability.mutate({ id: row.id, action: "disable" })}
+                  >
+                    关闭
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    action="enable"
+                    size="dense"
+                    onClick={() => availability.mutate({ id: row.id, action: "enable" })}
+                  >
+                    启用
+                  </ActionButton>
+                )}
+                <ActionButton action="delete" size="dense" onClick={() => setDeleting(row)}>
+                  删除
+                </ActionButton>
+              </div>
+            ),
+          } as ModelColumn<PublicModel>,
+        ]
+      : []),
   ];
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
@@ -968,29 +1235,40 @@ function PublicTab() {
     <>
       {selected.size > 0 ? (
         <>
-      <span className="text-2xs text-faint">已选 <span className="tnum font-medium text-title">{selected.size}</span></span>
-      <ActionButton
-        action="enable"
-        variant="outline"
-        disabled={batch.isPending}
-        onClick={() => runBatch("enable")}
-      >
-        批量启用
-      </ActionButton>
-      <ActionButton
-        action="disable"
-        variant="outline"
-        disabled={batch.isPending}
-        onClick={() => runBatch("disable")}
-      >
-        批量关闭
-      </ActionButton>
-      <ActionButton action="delete" disabled={batch.isPending} onClick={() => setBatchDelete(true)}>
-        批量删除
-      </ActionButton>
-      <Button variant="ghost" size="sm" disabled={batch.isPending} onClick={() => setSelected(new Set())}>
-        <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
-      </Button>
+          <span className="text-2xs text-faint">
+            已选 <span className="tnum font-medium text-title">{selected.size}</span>
+          </span>
+          <ActionButton
+            action="enable"
+            variant="outline"
+            disabled={batch.isPending}
+            onClick={() => runBatch("enable")}
+          >
+            批量启用
+          </ActionButton>
+          <ActionButton
+            action="disable"
+            variant="outline"
+            disabled={batch.isPending}
+            onClick={() => runBatch("disable")}
+          >
+            批量关闭
+          </ActionButton>
+          <ActionButton
+            action="delete"
+            disabled={batch.isPending}
+            onClick={() => setBatchDelete(true)}
+          >
+            批量删除
+          </ActionButton>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={batch.isPending}
+            onClick={() => setSelected(new Set())}
+          >
+            <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
+          </Button>
         </>
       ) : null}
       <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -1002,7 +1280,8 @@ function PublicTab() {
   return (
     <div className="space-y-3">
       <p className="text-2xs text-faint">
-        公开模型是运营对外发放的别名：策略 + 成员（priority / weight）+ 启停。可用性措施（冷却/周期）只作用于上游模型（ADR-025），行内「编辑」进入整页编辑器合并维护成员。
+        公开模型是运营对外发放的别名：策略 + 成员（priority / weight）+
+        启停。可用性措施（冷却/周期）只作用于上游模型（ADR-025），行内「编辑」进入整页编辑器合并维护成员。
       </p>
       <ModelsTable<PublicModel>
         columns={columns}
@@ -1025,16 +1304,23 @@ function PublicTab() {
         onRowClick={canWrite ? openEditor : undefined}
       />
       {createOpen ? (
-        <PublicModelCreateDialog upstreamModels={qModels.data ?? []} onClose={() => setCreateOpen(false)} />
+        <PublicModelCreateDialog
+          upstreamModels={qModels.data ?? []}
+          onClose={() => setCreateOpen(false)}
+        />
       ) : null}
       <ConfirmDialog
         open={deleting !== null}
-        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
         title={"删除公开模型 " + (deleting?.name ?? "") + "？"}
         description="成员关系会级联删除；历史计费流水保留。此操作不可逆。"
         confirmLabel="确认删除"
         destructive
-        onConfirm={() => { if (deleting !== null) del.mutate(deleting.id); }}
+        onConfirm={() => {
+          if (deleting !== null) del.mutate(deleting.id);
+        }}
       />
       {batchDelete ? (
         <BatchDeleteDialog

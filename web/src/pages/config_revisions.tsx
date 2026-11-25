@@ -36,7 +36,11 @@ async function copyText(text: string, label: string): Promise<void> {
   }
 }
 
-function RevisionDetailDrawer({ row, open, onOpenChange }: {
+function RevisionDetailDrawer({
+  row,
+  open,
+  onOpenChange,
+}: {
   row: ConfigRevision | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -117,7 +121,9 @@ function RevisionDetailDrawer({ row, open, onOpenChange }: {
                   {row?.error_detail}
                 </pre>
               ) : (
-                <p className="text-2xs text-faint">{row?.error_detail || "该版本未记录失败详情。"}</p>
+                <p className="text-2xs text-faint">
+                  {row?.error_detail || "该版本未记录失败详情。"}
+                </p>
               )}
               {(row?.validation_note ?? "") !== "" && (
                 <p className="text-2xs text-faint">校验备注：{row?.validation_note}</p>
@@ -162,7 +168,10 @@ function RevisionDetailDrawer({ row, open, onOpenChange }: {
 }
 
 export function ConfigRevisionsPage() {
-  const q = useQuery({ queryKey: ["config-revisions"], queryFn: () => controlPlane.config.revisions() });
+  const q = useQuery({
+    queryKey: ["config-revisions"],
+    queryFn: () => controlPlane.config.revisions(),
+  });
   const [detailRow, setDetailRow] = useState<ConfigRevision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -193,7 +202,9 @@ export function ConfigRevisionsPage() {
       accessorKey: "reason",
       header: "备注",
       cell: (c) => (
-        <span className="block max-w-80 truncate text-2xs text-faint">{c.row.original.reason || "-"}</span>
+        <span className="block max-w-80 truncate text-2xs text-faint">
+          {c.row.original.reason || "-"}
+        </span>
       ),
     },
     {

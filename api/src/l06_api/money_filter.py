@@ -56,10 +56,7 @@ class MoneyVisibilityMiddleware:
             if message["type"] == "http.response.start":
                 headers = {key.lower(): value for key, value in message["headers"]}
                 content_type = headers.get(b"content-type", b"").decode("latin-1")
-                if (
-                    "application/json" not in content_type
-                    or message["status"] in (204, 304)
-                ):
+                if "application/json" not in content_type or message["status"] in (204, 304):
                     passthrough = True
                     await send(message)
                     return
@@ -98,9 +95,7 @@ class MoneyVisibilityMiddleware:
                 ).encode("utf-8")
             assert start is not None
             headers = [
-                (key, value)
-                for key, value in start["headers"]
-                if key.lower() != b"content-length"
+                (key, value) for key, value in start["headers"] if key.lower() != b"content-length"
             ]
             headers.append((b"content-length", str(len(new_body)).encode("latin-1")))
             await send({**start, "headers": headers})

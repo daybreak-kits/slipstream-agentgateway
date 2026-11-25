@@ -208,10 +208,16 @@ export function AdminsPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-2sm text-faint">
-          共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET /admin/permissions）提供
+          共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
+          /admin/permissions）提供
         </p>
         <span className="ml-auto flex items-center gap-1.5">
-          <Button variant="outline" size="sm" onClick={() => void rolesQ.refetch()} disabled={rolesQ.isFetching}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void rolesQ.refetch()}
+            disabled={rolesQ.isFetching}
+          >
             <ACTION_ICONS.refresh className="h-3.5 w-3.5" />
             {rolesQ.isFetching ? "刷新中…" : "刷新"}
           </Button>

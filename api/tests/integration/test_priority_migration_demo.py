@@ -71,10 +71,7 @@ def _query(db_path: Path, sql: str) -> list[tuple]:
 
 
 def _counts(db_path: Path) -> dict[str, int]:
-    return {
-        name: _query(db_path, f"SELECT COUNT(*) FROM {name}")[0][0]
-        for name in COUNTED_TABLES
-    }
+    return {name: _query(db_path, f"SELECT COUNT(*) FROM {name}")[0][0] for name in COUNTED_TABLES}
 
 
 def _priorities(db_path: Path) -> dict[str, int]:
@@ -181,9 +178,7 @@ def test_migration_on_demo_db_copy_preserves_rows_and_flips_once(tmp_path: Path)
     model_of = dict(_query(db_path, "SELECT id, public_model_id FROM model_targets"))
     failover = {
         row[0]
-        for row in _query(
-            db_path, "SELECT id FROM public_models WHERE routing_mode = 'failover'"
-        )
+        for row in _query(db_path, "SELECT id FROM public_models WHERE routing_mode = 'failover'")
     }
 
     dry = _migrate(db_path, env)

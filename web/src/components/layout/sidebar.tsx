@@ -12,7 +12,12 @@ const ENV = (import.meta.env.VITE_APP_ENV as string | undefined) ?? "local";
 /** 品牌锁：logo 36 + 两行「驭流 / Slipstream」，折叠态文字进 sr-only、用 title 兜底。 */
 export function BrandLockup({ collapsed }: { collapsed: boolean }) {
   return (
-    <div className={cn("flex h-16 shrink-0 items-center", collapsed ? "justify-center px-2" : "justify-between px-5")}>
+    <div
+      className={cn(
+        "flex h-16 shrink-0 items-center",
+        collapsed ? "justify-center px-2" : "justify-between px-5",
+      )}
+    >
       <div className={cn("flex items-center", !collapsed && "gap-2.5")}>
         <img
           src="/logo-v10-contrast.svg"
@@ -23,7 +28,9 @@ export function BrandLockup({ collapsed }: { collapsed: boolean }) {
         />
         <div className={cn("leading-tight", collapsed && "sr-only")}>
           <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-          <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Slipstream</p>
+          <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            Slipstream
+          </p>
         </div>
       </div>
     </div>
@@ -58,7 +65,10 @@ export function Sidebar({
       )}
     >
       <BrandLockup collapsed={collapsed} />
-      <nav aria-label="主导航" className={cn("flex-1 overflow-y-auto", collapsed ? "px-2" : "px-3")}>
+      <nav
+        aria-label="主导航"
+        className={cn("flex-1 overflow-y-auto", collapsed ? "px-2" : "px-3")}
+      >
         {visibleSections.map((section) => (
           <div key={section.title} className="mt-4 first:mt-1">
             <div
@@ -76,8 +86,10 @@ export function Sidebar({
                   (child) => child.permission === undefined || can(child.permission),
                 );
                 const expanded =
-                  !collapsed && children.length > 0 &&
-                  (location.pathname === item.path || location.pathname.startsWith(item.path + "/"));
+                  !collapsed &&
+                  children.length > 0 &&
+                  (location.pathname === item.path ||
+                    location.pathname.startsWith(item.path + "/"));
                 const target = children[0]?.path ?? item.path;
                 return (
                   <li key={item.path}>
@@ -101,12 +113,16 @@ export function Sidebar({
                           <span
                             className={cn(
                               "grid h-7 w-7 shrink-0 place-items-center rounded-md",
-                              isActive ? "bg-surface text-primary shadow-xs" : "bg-surface-2 text-muted-foreground",
+                              isActive
+                                ? "bg-surface text-primary shadow-xs"
+                                : "bg-surface-2 text-muted-foreground",
                             )}
                           >
                             <item.icon className="size-4" strokeWidth={1.75} />
                           </span>
-                          <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
+                          <span className={cn("truncate", collapsed && "sr-only")}>
+                            {item.label}
+                          </span>
                           {children.length > 0 && !collapsed ? (
                             <ChevronDown
                               aria-hidden="true"
@@ -161,7 +177,9 @@ export function Sidebar({
           collapsed ? "justify-center" : "justify-between gap-2",
         )}
       >
-        <span className={cn("font-mono text-2xs text-faint", collapsed && "sr-only")}>{APP_VERSION}</span>
+        <span className={cn("font-mono text-2xs text-faint", collapsed && "sr-only")}>
+          {APP_VERSION}
+        </span>
         <Badge tone="success" className="gap-1">
           <span className={cn("h-1.5 w-1.5 rounded-full bg-success", collapsed && "sr-only")} />
           {collapsed ? null : ENV}

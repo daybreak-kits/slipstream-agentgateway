@@ -160,7 +160,11 @@ export interface UpstreamsOperations {
   /** 逐把测试（同步落库）：不传=全部；key_id=行内单把；keys=选中批量（W8 票04）。 */
   testKeys(id: string, input?: UpstreamKeyTestIn): Promise<KeyTestResult>;
   /** 串行模型探测：一次一批模型 id，页面负责逐模型串行与中止。 */
-  probeModels(id: string, input: UpstreamModelProbeIn, options?: ProbeModelsOptions): Promise<ModelProbeResponse>;
+  probeModels(
+    id: string,
+    input: UpstreamModelProbeIn,
+    options?: ProbeModelsOptions,
+  ): Promise<ModelProbeResponse>;
   /** 最近一次模型测试结果（来自数据面用量日志，刷新后仍在）。 */
   listModelTestResults(id: string, options?: OperationOptions): Promise<ModelTestResultsResponse>;
   /** 请求/响应改写规则。 */

@@ -20,18 +20,24 @@ type PageComponent = ComponentType<Record<string, string>>;
 const PAGE_MODULES = {
   login: lazy(() => import("./pages/login").then((m) => ({ default: m.LoginPage }))),
   "not-found": lazy(() => import("./pages/not-found").then((m) => ({ default: m.NotFoundPage }))),
-  "quick-start": lazy(() => import("./pages/quick-start").then((m) => ({ default: m.OverviewPage }))),
+  "quick-start": lazy(() =>
+    import("./pages/quick-start").then((m) => ({ default: m.OverviewPage })),
+  ),
   dashboard: lazy(() => import("./pages/dashboard").then((m) => ({ default: m.DashboardPage }))),
   logs: lazy(() => import("./pages/logs").then((m) => ({ default: m.LogsPage }))),
   playground: lazy(() => import("./pages/playground").then((m) => ({ default: m.PlaygroundPage }))),
   models: lazy(() => import("./pages/models").then((m) => ({ default: m.ModelsPage }))),
   pricing: lazy(() => import("./pages/pricing").then((m) => ({ default: m.PricingPage }))),
-  pricing_redirect: lazy(() => import("./pages/pricing_redirect").then((m) => ({ default: m.PricingRedirect }))),
+  pricing_redirect: lazy(() =>
+    import("./pages/pricing_redirect").then((m) => ({ default: m.PricingRedirect })),
+  ),
   upstreams: lazy(() => import("./pages/upstreams").then((m) => ({ default: m.UpstreamsPage }))),
   upstream_detail: lazy(() =>
     import("./pages/upstream_detail").then((m) => ({ default: m.UpstreamDetailPage })),
   ),
-  client_keys: lazy(() => import("./pages/client_keys").then((m) => ({ default: m.ClientKeysPage }))),
+  client_keys: lazy(() =>
+    import("./pages/client_keys").then((m) => ({ default: m.ClientKeysPage })),
+  ),
   config_revisions: lazy(() =>
     import("./pages/config_revisions").then((m) => ({ default: m.ConfigRevisionsPage })),
   ),
@@ -42,14 +48,20 @@ const PAGE_MODULES = {
   roles: lazy(() => import("./pages/roles").then((m) => ({ default: m.AdminsPage }))),
   users: lazy(() => import("./pages/users").then((m) => ({ default: m.UsersPage }))),
   settings: lazy(() => import("./pages/settings").then((m) => ({ default: m.SettingsPage }))),
-  ops_settings: lazy(() => import("./pages/ops_settings").then((m) => ({ default: m.OpsSettingsPage }))),
+  ops_settings: lazy(() =>
+    import("./pages/ops_settings").then((m) => ({ default: m.OpsSettingsPage })),
+  ),
 } as unknown as Record<PageModule, LazyExoticComponent<PageComponent>>;
 
 /** 渲染单条路由：需要时套 RequirePermission（权限键来自清单，不再散落在 JSX 里）。 */
 function renderRoute(route: RouteDef) {
   const Page = PAGE_MODULES[route.page];
   const element = <Page {...route.props} />;
-  return route.permission ? <RequirePermission permission={route.permission}>{element}</RequirePermission> : element;
+  return route.permission ? (
+    <RequirePermission permission={route.permission}>{element}</RequirePermission>
+  ) : (
+    element
+  );
 }
 
 export function App() {

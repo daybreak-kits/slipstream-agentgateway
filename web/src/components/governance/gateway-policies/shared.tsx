@@ -8,12 +8,20 @@ import type { CapabilityInfo } from "@/lib/policies";
 
 export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) {
   if (!capability.supported) return <Badge tone="neutral">数据面不支持</Badge>;
-  return capability.verified ? <Badge tone="success">已验证</Badge> : <Badge tone="warning">未实测</Badge>;
+  return capability.verified ? (
+    <Badge tone="success">已验证</Badge>
+  ) : (
+    <Badge tone="warning">未实测</Badge>
+  );
 }
 
 /** MCP 总开关徽标（来自 GET /admin/mcp-servers 的 supported 字段）。 */
 export function TransportBadgeNote({ supported }: { supported: boolean }) {
-  return supported ? <Badge tone="success">MCP 已启用</Badge> : <Badge tone="warning">MCP 不支持</Badge>;
+  return supported ? (
+    <Badge tone="success">MCP 已启用</Badge>
+  ) : (
+    <Badge tone="warning">MCP 不支持</Badge>
+  );
 }
 
 export function Field({
@@ -48,7 +56,10 @@ export function Chips({ items }: { items: string[] }) {
   return (
     <div className="flex flex-wrap gap-1">
       {items.map((item) => (
-        <span key={item} className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-2xs">
+        <span
+          key={item}
+          className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-2xs"
+        >
           {item}
         </span>
       ))}

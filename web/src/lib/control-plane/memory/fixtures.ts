@@ -1,15 +1,36 @@
 // 演示状态：部分 export let 由内存适配器的命令操作（登录/策略保存等）重写，fixtures 只给初始值。
 /* eslint-disable prefer-const -- 演示状态会被命令操作重写 */
 import type {
-  AdminAccount, ApiKey, AuditLog, AvailabilityRule, ChargePrice, ChargeEntry, ConfigRevision,
-  CostEntry, ModelTarget, MyModelOut, OverviewStats,
-  PublicModel, PublicModelPrice, SettingItem, UnpricedList, Upstream,
-  UpstreamModel, UpstreamPrice, UpstreamTransforms, UserPreferences, UserTreeNode,
+  AdminAccount,
+  ApiKey,
+  AuditLog,
+  AvailabilityRule,
+  ChargePrice,
+  ChargeEntry,
+  ConfigRevision,
+  CostEntry,
+  ModelTarget,
+  MyModelOut,
+  OverviewStats,
+  PublicModel,
+  PublicModelPrice,
+  SettingItem,
+  UnpricedList,
+  Upstream,
+  UpstreamModel,
+  UpstreamPrice,
+  UpstreamTransforms,
+  UserPreferences,
+  UserTreeNode,
 } from "@/types";
 // 页面契约类型（gateway-policies 三 Tab / 角色管理）：只做类型引用不产生运行时依赖
 import type {
-  GuardrailConfig, GuardrailsResponse, McpServerConfig, McpServersResponse,
-  PoliciesResponse, PolicyConfig,
+  GuardrailConfig,
+  GuardrailsResponse,
+  McpServerConfig,
+  McpServersResponse,
+  PoliciesResponse,
+  PolicyConfig,
 } from "@/lib/control-plane/operations/governance";
 import type { RoleDefinition } from "@/lib/control-plane/operations/roles";
 import type { LogAttemptsOut } from "@/generated/contract";
@@ -20,19 +41,48 @@ import type { LedgerEntry } from "@/components/governance/types";
  * 离线开发 / 演示：`VITE_MOCK=1 npm run dev`；生产构建不设置即真实数据。
  */
 
-
 /** mock 会话：登录成功置 true，退出置 false；刷新页面即回到未登录（演示足够）。 */
 export let mockLoggedIn = false;
 /** 与后端管理用户角色一致：mock 会话默认拥有全部权限，前端只做显隐不做安全边界。 */
 export const MOCK_ALL_PERMISSIONS = [
-  "upstreams:read", "upstreams:write",
-  "upstream_models:read", "upstream_models:write", "public_models:read", "public_models:write",
-  "model_targets:read", "model_targets:write", "availability:read", "availability:write",
-  "transforms:read", "transforms:write", "config:read", "config:write", "settings:read",
-  "settings:write", "audits:read", "policies:read", "policies:write", "prices:read", "prices:write",
-  "billing:cost", "billing:spend", "billing:subtree", "ledger:read", "logs:read",
-  "logs:pull", "reports:read", "users:read", "users:create", "users:update", "users:delete",
-  "apikeys:read", "apikeys:write", "admins:read", "admins:write", "roles:read", "roles:write",
+  "upstreams:read",
+  "upstreams:write",
+  "upstream_models:read",
+  "upstream_models:write",
+  "public_models:read",
+  "public_models:write",
+  "model_targets:read",
+  "model_targets:write",
+  "availability:read",
+  "availability:write",
+  "transforms:read",
+  "transforms:write",
+  "config:read",
+  "config:write",
+  "settings:read",
+  "settings:write",
+  "audits:read",
+  "policies:read",
+  "policies:write",
+  "prices:read",
+  "prices:write",
+  "billing:cost",
+  "billing:spend",
+  "billing:subtree",
+  "ledger:read",
+  "logs:read",
+  "logs:pull",
+  "reports:read",
+  "users:read",
+  "users:create",
+  "users:update",
+  "users:delete",
+  "apikeys:read",
+  "apikeys:write",
+  "admins:read",
+  "admins:write",
+  "roles:read",
+  "roles:write",
   "playground:use",
 ];
 export const MOCK_ADMIN = {
@@ -46,11 +96,24 @@ export const MOCK_ADMIN = {
 };
 /** 客户镜像（l05_service/rbac.py _CUSTOMER_PERMISSIONS）：只读 + 己方花费 + 模型试验。 */
 export const MOCK_CUSTOMER_PERMISSIONS = [
-  "upstreams:read", "upstream_models:read", "public_models:read",
-  "model_targets:read", "availability:read", "transforms:read", "config:read",
-  "settings:read", "audits:read", "policies:read", "prices:read",
-  "billing:spend", "reports:read", "users:read", "apikeys:read", "admins:read",
-  "roles:read", "playground:use",
+  "upstreams:read",
+  "upstream_models:read",
+  "public_models:read",
+  "model_targets:read",
+  "availability:read",
+  "transforms:read",
+  "config:read",
+  "settings:read",
+  "audits:read",
+  "policies:read",
+  "prices:read",
+  "billing:spend",
+  "reports:read",
+  "users:read",
+  "apikeys:read",
+  "admins:read",
+  "roles:read",
+  "playground:use",
 ];
 /** 受限演示账号（W4-E 验收：无 users:update/users:delete/ledger:read/roles:write 的显隐对照）。 */
 export const MOCK_CUSTOMER = {
@@ -80,10 +143,18 @@ export function upstreamNameFromBaseUrl(baseUrl: string, existing: Upstream[]): 
   try {
     const url = new URL(baseUrl);
     host = url.hostname;
-    const drop = (url.protocol === "http:" && url.port === "80") || (url.protocol === "https:" && url.port === "443");
+    const drop =
+      (url.protocol === "http:" && url.port === "80") ||
+      (url.protocol === "https:" && url.port === "443");
     if (url.port !== "" && !drop) host += ":" + url.port;
-  } catch { /* 保留原样折叠 */ }
-  const stem = host.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "upstream";
+  } catch {
+    /* 保留原样折叠 */
+  }
+  const stem =
+    host
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "upstream";
   let name = stem;
   let suffix = 2;
   while (existing.some((row) => row.name === name)) {
@@ -95,23 +166,129 @@ export function upstreamNameFromBaseUrl(baseUrl: string, existing: Upstream[]): 
 
 /** 实测 /admin/upstreams 形状：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
 export const upstreams: Upstream[] = [
-  { id: "up_01", name: "zai-01", alias: "", base_url: "https://open.bigmodel.cn/api/paas/v4", api_style: "openai_chat", transforms: null, max_buffer_bytes: 2097152, enabled: true, created_at_ms: Date.parse("2026-11-01T09:00:00") },
-  { id: "up_02", name: "or-01", alias: "", base_url: "https://openrouter.ai/api/v1", api_style: "openai_chat", transforms: null, max_buffer_bytes: 2097152, enabled: true, created_at_ms: Date.parse("2026-11-01T09:01:00") },
-  { id: "up_03", name: "nebula-01", alias: "", base_url: "https://api.nebula.example/v1", api_style: "anthropic_messages", transforms: null, max_buffer_bytes: 2097152, enabled: false, created_at_ms: Date.parse("2026-11-01T09:02:00") },
+  {
+    id: "up_01",
+    name: "zai-01",
+    alias: "",
+    base_url: "https://open.bigmodel.cn/api/paas/v4",
+    api_style: "openai_chat",
+    transforms: null,
+    max_buffer_bytes: 2097152,
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-01T09:00:00"),
+  },
+  {
+    id: "up_02",
+    name: "or-01",
+    alias: "",
+    base_url: "https://openrouter.ai/api/v1",
+    api_style: "openai_chat",
+    transforms: null,
+    max_buffer_bytes: 2097152,
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-01T09:01:00"),
+  },
+  {
+    id: "up_03",
+    name: "nebula-01",
+    alias: "",
+    base_url: "https://api.nebula.example/v1",
+    api_style: "anthropic_messages",
+    transforms: null,
+    max_buffer_bytes: 2097152,
+    enabled: false,
+    created_at_ms: Date.parse("2026-11-01T09:02:00"),
+  },
 ];
 
 export const upstreamModels: UpstreamModel[] = [
-  { id: "um_01", upstream_id: "up_01", name: "glm-5.3", model_type: "chat", enabled: true, created_at_ms: Date.parse("2026-11-01T09:00:00"), upstream_name: "zai-01", cost_input_per_1m: "2.500000", cost_output_per_1m: "10.000000", markup: "1.2000" },
-  { id: "um_02", upstream_id: "up_01", name: "glm-5.3-flash", model_type: "chat", enabled: true, created_at_ms: Date.parse("2026-11-01T09:00:00"), upstream_name: "zai-01", cost_input_per_1m: "0.300000", cost_output_per_1m: "1.200000", markup: "1.5000" },
-  { id: "um_03", upstream_id: "up_01", name: "embedding-4", model_type: "embedding", enabled: true, created_at_ms: Date.parse("2026-11-01T09:00:00"), upstream_name: "zai-01", cost_input_per_1m: "0.050000", cost_output_per_1m: "0.000000", markup: "1.0000" },
-  { id: "um_04", upstream_id: "up_02", name: "deepseek/v5-chat", model_type: "chat", enabled: true, created_at_ms: Date.parse("2026-11-02T09:00:00"), upstream_name: "or-01", cost_input_per_1m: null, cost_output_per_1m: null, markup: "1.0000" },
-  { id: "um_05", upstream_id: "up_02", name: "qwen/max-next", model_type: "chat", enabled: false, created_at_ms: Date.parse("2026-11-02T09:00:00"), upstream_name: "or-01", cost_input_per_1m: "1.200000", cost_output_per_1m: "4.800000", markup: "1.1000" },
+  {
+    id: "um_01",
+    upstream_id: "up_01",
+    name: "glm-5.3",
+    model_type: "chat",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-01T09:00:00"),
+    upstream_name: "zai-01",
+    cost_input_per_1m: "2.500000",
+    cost_output_per_1m: "10.000000",
+    markup: "1.2000",
+  },
+  {
+    id: "um_02",
+    upstream_id: "up_01",
+    name: "glm-5.3-flash",
+    model_type: "chat",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-01T09:00:00"),
+    upstream_name: "zai-01",
+    cost_input_per_1m: "0.300000",
+    cost_output_per_1m: "1.200000",
+    markup: "1.5000",
+  },
+  {
+    id: "um_03",
+    upstream_id: "up_01",
+    name: "embedding-4",
+    model_type: "embedding",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-01T09:00:00"),
+    upstream_name: "zai-01",
+    cost_input_per_1m: "0.050000",
+    cost_output_per_1m: "0.000000",
+    markup: "1.0000",
+  },
+  {
+    id: "um_04",
+    upstream_id: "up_02",
+    name: "deepseek/v5-chat",
+    model_type: "chat",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-02T09:00:00"),
+    upstream_name: "or-01",
+    cost_input_per_1m: null,
+    cost_output_per_1m: null,
+    markup: "1.0000",
+  },
+  {
+    id: "um_05",
+    upstream_id: "up_02",
+    name: "qwen/max-next",
+    model_type: "chat",
+    enabled: false,
+    created_at_ms: Date.parse("2026-11-02T09:00:00"),
+    upstream_name: "or-01",
+    cost_input_per_1m: "1.200000",
+    cost_output_per_1m: "4.800000",
+    markup: "1.1000",
+  },
 ];
 
 export const publicModels: PublicModel[] = [
-  { id: "pm_01", name: "glm-5.3", routing_mode: "failover", note: "主力对话", enabled: true, created_at_ms: Date.parse("2026-11-05T10:00:00") },
-  { id: "pm_02", name: "glm-flash", routing_mode: "weighted", note: "轻量对话", enabled: true, created_at_ms: Date.parse("2026-11-06T10:00:00") },
-  { id: "pm_03", name: "embed-v4", routing_mode: "conditional", note: null, enabled: false, created_at_ms: Date.parse("2026-11-07T10:00:00") },
+  {
+    id: "pm_01",
+    name: "glm-5.3",
+    routing_mode: "failover",
+    note: "主力对话",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-05T10:00:00"),
+  },
+  {
+    id: "pm_02",
+    name: "glm-flash",
+    routing_mode: "weighted",
+    note: "轻量对话",
+    enabled: true,
+    created_at_ms: Date.parse("2026-11-06T10:00:00"),
+  },
+  {
+    id: "pm_03",
+    name: "embed-v4",
+    routing_mode: "conditional",
+    note: null,
+    enabled: false,
+    created_at_ms: Date.parse("2026-11-07T10:00:00"),
+  },
 ];
 
 /** W4-H：GET /admin/my/models 的演示数据（启用公开模型 → 成员参数合集，无金额键）。 */
@@ -155,17 +332,78 @@ export const myModels: MyModelOut[] = [
 ];
 
 export const modelTargets: ModelTarget[] = [
-  { id: "mt_01", public_model_id: "pm_01", upstream_model_id: "um_01", upstream_model_name: "glm-5.3", upstream_name: "智谱直连", priority: 1, weight: null, when: null, enabled: true },
-  { id: "mt_02", public_model_id: "pm_01", upstream_model_id: "um_04", upstream_model_name: "deepseek/v5-chat", upstream_name: "OpenRouter 聚合", priority: 2, weight: null, when: null, enabled: true },
-  { id: "mt_03", public_model_id: "pm_02", upstream_model_id: "um_02", upstream_model_name: "glm-5.3-flash", upstream_name: "智谱直连", priority: null, weight: 12000, when: null, enabled: true },
-  { id: "mt_04", public_model_id: "pm_03", upstream_model_id: "um_03", upstream_model_name: "embedding-4", upstream_name: "智谱直连", priority: null, weight: null, when: 'request.user_tier == "trial"', enabled: true },
+  {
+    id: "mt_01",
+    public_model_id: "pm_01",
+    upstream_model_id: "um_01",
+    upstream_model_name: "glm-5.3",
+    upstream_name: "智谱直连",
+    priority: 1,
+    weight: null,
+    when: null,
+    enabled: true,
+  },
+  {
+    id: "mt_02",
+    public_model_id: "pm_01",
+    upstream_model_id: "um_04",
+    upstream_model_name: "deepseek/v5-chat",
+    upstream_name: "OpenRouter 聚合",
+    priority: 2,
+    weight: null,
+    when: null,
+    enabled: true,
+  },
+  {
+    id: "mt_03",
+    public_model_id: "pm_02",
+    upstream_model_id: "um_02",
+    upstream_model_name: "glm-5.3-flash",
+    upstream_name: "智谱直连",
+    priority: null,
+    weight: 12000,
+    when: null,
+    enabled: true,
+  },
+  {
+    id: "mt_04",
+    public_model_id: "pm_03",
+    upstream_model_id: "um_03",
+    upstream_model_name: "embedding-4",
+    upstream_name: "智谱直连",
+    priority: null,
+    weight: null,
+    when: 'request.user_tier == "trial"',
+    enabled: true,
+  },
 ];
 export let mtSeq = 4;
 
 export const clientKeys: ApiKey[] = [
-  { id: "ak_01", user_id: "eu_01", mask: "sk-…G7H8", key_suffix: "G7H8", status: "active", created_at_ms: Date.parse("2026-11-01T10:00:00") },
-  { id: "ak_02", user_id: "eu_02", mask: "sk-…R5S6", key_suffix: "R5S6", status: "active", created_at_ms: Date.parse("2026-11-10T14:30:00") },
-  { id: "ak_03", user_id: "eu_03", mask: "sk-…Z3A4", key_suffix: "Z3A4", status: "disabled", created_at_ms: Date.parse("2026-10-20T09:00:00") },
+  {
+    id: "ak_01",
+    user_id: "eu_01",
+    mask: "sk-…G7H8",
+    key_suffix: "G7H8",
+    status: "active",
+    created_at_ms: Date.parse("2026-11-01T10:00:00"),
+  },
+  {
+    id: "ak_02",
+    user_id: "eu_02",
+    mask: "sk-…R5S6",
+    key_suffix: "R5S6",
+    status: "active",
+    created_at_ms: Date.parse("2026-11-10T14:30:00"),
+  },
+  {
+    id: "ak_03",
+    user_id: "eu_03",
+    mask: "sk-…Z3A4",
+    key_suffix: "Z3A4",
+    status: "disabled",
+    created_at_ms: Date.parse("2026-10-20T09:00:00"),
+  },
 ];
 
 /**
@@ -266,7 +504,11 @@ export const mockLogs: MockLogRow[] = Array.from({ length: 36 }, (_, i) => {
     has_attempts: correlation_key.length > 0,
     last_failure_status: chainFailure ? failedStatus : null,
     last_failure_error_type: chainFailure ? String(failedStatus) : "",
-    last_failure_error_message: chainFailure ? (failedStatus === 502 ? "bad gateway" : "internal error") : "",
+    last_failure_error_message: chainFailure
+      ? failedStatus === 502
+        ? "bad gateway"
+        : "internal error"
+      : "",
     started_at_ms,
     completed_at_ms: started_at_ms + duration_ms,
     duration_ms,
@@ -289,12 +531,20 @@ export const mockLogs: MockLogRow[] = Array.from({ length: 36 }, (_, i) => {
     cache_read_tokens,
     cache_write_tokens,
     cache_ratio: cache_total > 0 ? Math.round((cache_read_tokens / cache_total) * 1000) / 10 : null,
-    throughput_tps: output_tokens > 0 && duration_ms > 300 ? Math.round(output_tokens / ((duration_ms - 300) / 1000)) : null,
+    throughput_tps:
+      output_tokens > 0 && duration_ms > 300
+        ? Math.round(output_tokens / ((duration_ms - 300) / 1000))
+        : null,
     is_stream,
     has_error: failed,
     has_payload: !failed && i % 5 === 0,
     // 带尝试链的失败行只保留原始日志文本（mock 无原文 → 空串），摘要由前端 rowErrorText 拼装。
-    error: failed && !chainFailure ? (i % 2 === 0 ? "upstream 500: internal error" : "upstream 502: bad gateway") : "",
+    error:
+      failed && !chainFailure
+        ? i % 2 === 0
+          ? "upstream 500: internal error"
+          : "upstream 502: bad gateway"
+        : "",
     cost_micro,
     margin_micro: cost_micro === null || charge_micro === null ? null : charge_micro - cost_micro,
     charge_micro,
@@ -304,14 +554,20 @@ export const mockLogs: MockLogRow[] = Array.from({ length: 36 }, (_, i) => {
 });
 
 /** /admin/logs 的筛选（关键词 + model:/upstream:/user:/key:/status:/stream:/latency>/ttft>/cache>）、排序、分页，行为对齐 routers_ops.search_logs。 */
-export function queryMockLogs(params: URLSearchParams): { total: number; items: MockLogRow[]; next_offset: number | null } {
+export function queryMockLogs(params: URLSearchParams): {
+  total: number;
+  items: MockLogRow[];
+  next_offset: number | null;
+} {
   let rows = mockLogs.slice();
   const query = (params.get("query") ?? "").trim();
   if (query) {
     const tokens = query.split(/\s+/).filter(Boolean);
     rows = rows.filter((row) =>
       tokens.every((token) => {
-        const m = /^(model|upstream|user|key|status|stream|latency|ttft|cache)([:><])(.+)$/i.exec(token);
+        const m = /^(model|upstream|user|key|status|stream|latency|ttft|cache)([:><])(.+)$/i.exec(
+          token,
+        );
         if (!m) {
           const kw = token.toLowerCase();
           return (
@@ -326,16 +582,27 @@ export function queryMockLogs(params: URLSearchParams): { total: number; items: 
         const op = m[2]!;
         const value = m[3]!.toLowerCase();
         if (field === "model") {
-          return row.public_model.toLowerCase().includes(value) || row.upstream_model.toLowerCase().includes(value);
+          return (
+            row.public_model.toLowerCase().includes(value) ||
+            row.upstream_model.toLowerCase().includes(value)
+          );
         }
         if (field === "upstream") {
-          return row.provider.toLowerCase().includes(value) || row.upstream_model.toLowerCase().includes(value);
+          return (
+            row.provider.toLowerCase().includes(value) ||
+            row.upstream_model.toLowerCase().includes(value)
+          );
         }
         if (field === "user") {
-          return row.user_id.toLowerCase().includes(value) || row.user_name.toLowerCase().includes(value);
+          return (
+            row.user_id.toLowerCase().includes(value) || row.user_name.toLowerCase().includes(value)
+          );
         }
         if (field === "key") {
-          return row.api_key_id.toLowerCase().includes(value) || row.api_key_label.toLowerCase().includes(value);
+          return (
+            row.api_key_id.toLowerCase().includes(value) ||
+            row.api_key_label.toLowerCase().includes(value)
+          );
         }
         if (field === "status") {
           if (/^\dxx$/.test(value)) return String(row.http_status).startsWith(value[0]!);
@@ -515,9 +782,39 @@ export const mockAttempts: Record<string, LogAttemptsOut> = {
 };
 
 export const availabilityRules: AvailabilityRule[] = [
-  { id: "ar_01", kind: "ban", scope: "model_target", scope_id: "mt_01", recurrence: "once", expires_at_ms: null, schedule_json: null, note: "连续超时，人工关闭待查", created_at_ms: Date.parse("2026-11-17T08:00:00") },
-  { id: "ar_02", kind: "cooldown", scope: "model_target", scope_id: "mt_02", recurrence: "once", expires_at_ms: Date.parse("2026-11-17T02:30:00"), schedule_json: null, note: "429 限流自动冷却", created_at_ms: Date.parse("2026-11-17T01:30:00") },
-  { id: "ar_03", kind: "cooldown", scope: "upstream", scope_id: "up_02", recurrence: "daily", expires_at_ms: null, schedule_json: JSON.stringify({ windows: [{ start: "22:00", end: "06:00" }] }), note: "每日 22:00-06:00 例行维护", created_at_ms: Date.parse("2026-11-15T09:00:00") },
+  {
+    id: "ar_01",
+    kind: "ban",
+    scope: "model_target",
+    scope_id: "mt_01",
+    recurrence: "once",
+    expires_at_ms: null,
+    schedule_json: null,
+    note: "连续超时，人工关闭待查",
+    created_at_ms: Date.parse("2026-11-17T08:00:00"),
+  },
+  {
+    id: "ar_02",
+    kind: "cooldown",
+    scope: "model_target",
+    scope_id: "mt_02",
+    recurrence: "once",
+    expires_at_ms: Date.parse("2026-11-17T02:30:00"),
+    schedule_json: null,
+    note: "429 限流自动冷却",
+    created_at_ms: Date.parse("2026-11-17T01:30:00"),
+  },
+  {
+    id: "ar_03",
+    kind: "cooldown",
+    scope: "upstream",
+    scope_id: "up_02",
+    recurrence: "daily",
+    expires_at_ms: null,
+    schedule_json: JSON.stringify({ windows: [{ start: "22:00", end: "06:00" }] }),
+    note: "每日 22:00-06:00 例行维护",
+    created_at_ms: Date.parse("2026-11-15T09:00:00"),
+  },
 ];
 
 export const billingRequests: CostEntry[] = Array.from({ length: 12 }, (_, i) => {
@@ -558,48 +855,217 @@ export const revenueRows: ChargeEntry[] = Array.from({ length: 14 }, (_, i) => {
 });
 
 export const upstreamPrices: UpstreamPrice[] = [
-  { id: "upr_01", upstream_model_id: "um_01", item: "input", unit_price_micro: 2000000, currency: "CNY", effective_from_ms: Date.parse("2026-11-01T00:00:00"), version: 3 },
-  { id: "upr_02", upstream_model_id: "um_01", item: "output", unit_price_micro: 8000000, currency: "CNY", effective_from_ms: Date.parse("2026-11-01T00:00:00"), version: 3 },
-  { id: "upr_03", upstream_model_id: "um_02", item: "input", unit_price_micro: 300000, currency: "CNY", effective_from_ms: Date.parse("2026-11-01T00:00:00"), version: 1 },
-  { id: "upr_04", upstream_model_id: "um_02", item: "output", unit_price_micro: 1200000, currency: "CNY", effective_from_ms: Date.parse("2026-11-01T00:00:00"), version: 1 },
-  { id: "upr_05", upstream_model_id: "um_04", item: "input", unit_price_micro: 270000, currency: "USD", effective_from_ms: Date.parse("2026-10-15T00:00:00"), version: 2 },
-  { id: "upr_06", upstream_model_id: "um_04", item: "output", unit_price_micro: 1090000, currency: "USD", effective_from_ms: Date.parse("2026-10-15T00:00:00"), version: 2 },
-  { id: "upr_07", upstream_model_id: "um_03", item: "request", unit_price_micro: 1000, currency: "USD", effective_from_ms: Date.parse("2026-10-15T00:00:00"), version: 1 },
+  {
+    id: "upr_01",
+    upstream_model_id: "um_01",
+    item: "input",
+    unit_price_micro: 2000000,
+    currency: "CNY",
+    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
+    version: 3,
+  },
+  {
+    id: "upr_02",
+    upstream_model_id: "um_01",
+    item: "output",
+    unit_price_micro: 8000000,
+    currency: "CNY",
+    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
+    version: 3,
+  },
+  {
+    id: "upr_03",
+    upstream_model_id: "um_02",
+    item: "input",
+    unit_price_micro: 300000,
+    currency: "CNY",
+    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
+    version: 1,
+  },
+  {
+    id: "upr_04",
+    upstream_model_id: "um_02",
+    item: "output",
+    unit_price_micro: 1200000,
+    currency: "CNY",
+    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
+    version: 1,
+  },
+  {
+    id: "upr_05",
+    upstream_model_id: "um_04",
+    item: "input",
+    unit_price_micro: 270000,
+    currency: "USD",
+    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
+    version: 2,
+  },
+  {
+    id: "upr_06",
+    upstream_model_id: "um_04",
+    item: "output",
+    unit_price_micro: 1090000,
+    currency: "USD",
+    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
+    version: 2,
+  },
+  {
+    id: "upr_07",
+    upstream_model_id: "um_03",
+    item: "request",
+    unit_price_micro: 1000,
+    currency: "USD",
+    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
+    version: 1,
+  },
 ];
 
 export const chargePrices: ChargePrice[] = [
-  { id: "cp_01", public_model: "glm-5.3", item: "input", mode: "markup", value: 12000, currency: "CNY", effective_from: "2026-11-01T00:00:00", version: 2 },
-  { id: "cp_02", public_model: "glm-5.3", item: "output", mode: "markup", value: 12000, currency: "CNY", effective_from: "2026-11-01T00:00:00", version: 2 },
-  { id: "cp_03", public_model: "glm-flash", item: "input", mode: "markup", value: 15000, currency: "CNY", effective_from: "2026-11-01T00:00:00", version: 1 },
-  { id: "cp_04", public_model: "embed-v4", item: "request", mode: "fixed", value: 500000, currency: "CNY", effective_from: "2026-11-05T00:00:00", version: 1 },
+  {
+    id: "cp_01",
+    public_model: "glm-5.3",
+    item: "input",
+    mode: "markup",
+    value: 12000,
+    currency: "CNY",
+    effective_from: "2026-11-01T00:00:00",
+    version: 2,
+  },
+  {
+    id: "cp_02",
+    public_model: "glm-5.3",
+    item: "output",
+    mode: "markup",
+    value: 12000,
+    currency: "CNY",
+    effective_from: "2026-11-01T00:00:00",
+    version: 2,
+  },
+  {
+    id: "cp_03",
+    public_model: "glm-flash",
+    item: "input",
+    mode: "markup",
+    value: 15000,
+    currency: "CNY",
+    effective_from: "2026-11-01T00:00:00",
+    version: 1,
+  },
+  {
+    id: "cp_04",
+    public_model: "embed-v4",
+    item: "request",
+    mode: "fixed",
+    value: 500000,
+    currency: "CNY",
+    effective_from: "2026-11-05T00:00:00",
+    version: 1,
+  },
 ];
 
 export const unpricedRows: UnpricedList = {
   cost: [
-    { id: "ce_5020", gateway_event_id: "gev_9020", upstream_model_id: "um_90", input_tokens: 912, output_tokens: 233, amount_micro: 0, currency: "CNY", price_version_id: null, status: "unpriced" },
+    {
+      id: "ce_5020",
+      gateway_event_id: "gev_9020",
+      upstream_model_id: "um_90",
+      input_tokens: 912,
+      output_tokens: 233,
+      amount_micro: 0,
+      currency: "CNY",
+      price_version_id: null,
+      status: "unpriced",
+    },
   ],
   charge: [
-    { id: "ch_7015", gateway_event_id: "gev_9015", user_id: "eu_02", public_model_id: "pm_90", input_tokens: 22100, output_tokens: 1902, amount_micro: 0, currency: "CNY", price_version_id: null, status: "unpriced" },
+    {
+      id: "ch_7015",
+      gateway_event_id: "gev_9015",
+      user_id: "eu_02",
+      public_model_id: "pm_90",
+      input_tokens: 22100,
+      output_tokens: 1902,
+      amount_micro: 0,
+      currency: "CNY",
+      price_version_id: null,
+      status: "unpriced",
+    },
   ],
 };
 
 export const configRevisions: ConfigRevision[] = [
-  { id: "cr_03", artifact_hash: "h3f9a2c1e5", adapter_id: "openai-chat", operator: "admin", reason: "新增 embed-v4 目标", status: "active", previous_revision_id: "cr_02", created_at_ms: Date.parse("2026-11-17T01:05:12") },
-  { id: "cr_02", artifact_hash: "h7b1e8d0f2", adapter_id: "openai-chat", operator: "admin", reason: "OpenRouter 密钥更换", status: "superseded", previous_revision_id: "cr_01", created_at_ms: Date.parse("2026-11-16T15:40:00") },
-  { id: "cr_01", artifact_hash: "h5c0a9f2d8", adapter_id: "openai-chat", operator: "admin", reason: "校验失败", status: "failed", error_detail: "数据面校验失败：未知字段 model_aliases", previous_revision_id: null, created_at_ms: Date.parse("2026-11-16T15:12:44") },
+  {
+    id: "cr_03",
+    artifact_hash: "h3f9a2c1e5",
+    adapter_id: "openai-chat",
+    operator: "admin",
+    reason: "新增 embed-v4 目标",
+    status: "active",
+    previous_revision_id: "cr_02",
+    created_at_ms: Date.parse("2026-11-17T01:05:12"),
+  },
+  {
+    id: "cr_02",
+    artifact_hash: "h7b1e8d0f2",
+    adapter_id: "openai-chat",
+    operator: "admin",
+    reason: "OpenRouter 密钥更换",
+    status: "superseded",
+    previous_revision_id: "cr_01",
+    created_at_ms: Date.parse("2026-11-16T15:40:00"),
+  },
+  {
+    id: "cr_01",
+    artifact_hash: "h5c0a9f2d8",
+    adapter_id: "openai-chat",
+    operator: "admin",
+    reason: "校验失败",
+    status: "failed",
+    error_detail: "数据面校验失败：未知字段 model_aliases",
+    previous_revision_id: null,
+    created_at_ms: Date.parse("2026-11-16T15:12:44"),
+  },
 ];
 
 export const auditLogs: AuditLog[] = [
-  { id: "al_01", actor: "admin", action: "config.apply", target: "rev_20261117_03", created_at: "2026-11-17T01:05:12", detail: "下发成功，hash h3f9a2c1" },
-  { id: "al_02", actor: "admin", action: "client_key.create", target: "ck_02", created_at: "2026-11-16T18:22:03", detail: "创建密钥 数据分析组" },
-  { id: "al_03", actor: "admin", action: "config.rollback", target: "rev_20261116_01", created_at: "2026-11-16T15:12:44", detail: "热加载确认超时，自动回滚" },
+  {
+    id: "al_01",
+    actor: "admin",
+    action: "config.apply",
+    target: "rev_20261117_03",
+    created_at: "2026-11-17T01:05:12",
+    detail: "下发成功，hash h3f9a2c1",
+  },
+  {
+    id: "al_02",
+    actor: "admin",
+    action: "client_key.create",
+    target: "ck_02",
+    created_at: "2026-11-16T18:22:03",
+    detail: "创建密钥 数据分析组",
+  },
+  {
+    id: "al_03",
+    actor: "admin",
+    action: "config.rollback",
+    target: "rev_20261116_01",
+    created_at: "2026-11-16T15:12:44",
+    detail: "热加载确认超时，自动回滚",
+  },
 ];
 
 // —— 网关策略三文档（ADR-023；契约 docs/api-contract.md §2.6，shape = lib/policies.ts 页面模型） ——
 // 与后端一致：默认值镜像 l05_service/policy_store.py，存储文档可变，保存走 PUT、恢复默认走 DELETE。
 export const POLICY_PROTECTED_HEADERS = [
-  "api-key", "authorization", "content-length", "content-type", "cookie",
-  "host", "set-cookie", "x-api-key", "x-request-id",
+  "api-key",
+  "authorization",
+  "content-length",
+  "content-type",
+  "cookie",
+  "host",
+  "set-cookie",
+  "x-api-key",
+  "x-request-id",
 ];
 
 export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
@@ -654,16 +1120,66 @@ export function setPolicyConfig(next: PolicyConfig): void {
 export const MOCK_VERSION = "mock-1.0.0";
 
 export const MOCK_POLICY_CAPABILITIES: PoliciesResponse["capabilities"] = {
-  cors: { supported: true, verified: false, since_version: MOCK_VERSION, note: "mock 数据面 CORS（显式配置才渲染）" },
-  api_key: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：密钥哈希校验，mode: strict；enabled=false 时整段不渲染（匿名）" },
-  local_rate_limit: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：全局规则限流；无逐用户词元上限（E12）" },
-  timeout: { supported: true, verified: false, since_version: MOCK_VERSION, note: "mock：请求/后端/响应空闲三段超时" },
-  transformations: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：条件改写仅全局配置支持" },
-  retry: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：请求内重试渲染为顶层策略；全局策略段拒绝 retry（E16/E17）" },
-  health: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：逐模型健康标记与驱逐；retry codes 含 4xx 时必须成对（E16/E17）" },
-  request_attempts: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：适配器内部采集每次上游尝试，归一化为 RequestAttempt；系统只存尝试事实（ADR-028）" },
-  guardrails_regex: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：regex mask/reject/audit + 内置敏感信息规则" },
-  guardrails_webhook: { supported: true, verified: true, since_version: MOCK_VERSION, note: "webhook 护栏仅 reject/audit，target 只能 host（无路径），不支持 scope" },
+  cors: {
+    supported: true,
+    verified: false,
+    since_version: MOCK_VERSION,
+    note: "mock 数据面 CORS（显式配置才渲染）",
+  },
+  api_key: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：密钥哈希校验，mode: strict；enabled=false 时整段不渲染（匿名）",
+  },
+  local_rate_limit: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：全局规则限流；无逐用户词元上限（E12）",
+  },
+  timeout: {
+    supported: true,
+    verified: false,
+    since_version: MOCK_VERSION,
+    note: "mock：请求/后端/响应空闲三段超时",
+  },
+  transformations: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：条件改写仅全局配置支持",
+  },
+  retry: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：请求内重试渲染为顶层策略；全局策略段拒绝 retry（E16/E17）",
+  },
+  health: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：逐模型健康标记与驱逐；retry codes 含 4xx 时必须成对（E16/E17）",
+  },
+  request_attempts: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：适配器内部采集每次上游尝试，归一化为 RequestAttempt；系统只存尝试事实（ADR-028）",
+  },
+  guardrails_regex: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：regex mask/reject/audit + 内置敏感信息规则",
+  },
+  guardrails_webhook: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "webhook 护栏仅 reject/audit，target 只能 host（无路径），不支持 scope",
+  },
 };
 
 /** 后端 NOTES（routers_policies.py）原文：页级各分区卡的 description。 */
@@ -672,8 +1188,10 @@ export const POLICY_NOTES: Record<string, string> = {
   api_key: "enabled=false 表示数据面匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
   rate_limit: "请求级限流为全局规则；预付费余额由控制面账本执行，不渲染逐用户桶（E12）",
   timeout: "humantime 字符串（如 60s/500ms）；留空表示不渲染该字段",
-  retry: "请求内重试渲染为顶层 policies[]（target route internal/llm:request），attempts 为首次之后的尝试次数（>=2 才能跨层 failover）；codes 含 4xx 时必须同时配置 health（unhealthy_expression + consecutive_failures）",
-  health: "逐模型健康标记与驱逐（llm.models[].health）；表达式单独配置不会驱逐主层（E16/E17），必须带 consecutive_failures >= 1",
+  retry:
+    "请求内重试渲染为顶层 policies[]（target route internal/llm:request），attempts 为首次之后的尝试次数（>=2 才能跨层 failover）；codes 含 4xx 时必须同时配置 health（unhealthy_expression + consecutive_failures）",
+  health:
+    "逐模型健康标记与驱逐（llm.models[].health）；表达式单独配置不会驱逐主层（E16/E17），必须带 consecutive_failures >= 1",
   transformations: "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅控制面记录",
   guardrails_webhook: "webhook 护栏仅 reject/audit，target 只能是 host（无路径），不支持 scope",
   mcp_http: "数据面拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
@@ -711,7 +1229,9 @@ export function policyEffective(config: PolicyConfig): PoliciesResponse["effecti
       note: "priority 数值小者优先；weighted 按权重比例；conditional 用 CEL 兜底",
     },
     timeout:
-      config.timeout.request_timeout || config.timeout.backend_request_timeout || config.timeout.response_idle_timeout
+      config.timeout.request_timeout ||
+      config.timeout.backend_request_timeout ||
+      config.timeout.response_idle_timeout
         ? { ...config.timeout }
         : null,
     guardrails: {
@@ -719,7 +1239,13 @@ export function policyEffective(config: PolicyConfig): PoliciesResponse["effecti
       request: guardrailConfig.request.length,
       response: guardrailConfig.response.length,
     },
-    retry: config.retry ? { attempts: config.retry.attempts, codes: [...config.retry.codes], backoff: config.retry.backoff } : null,
+    retry: config.retry
+      ? {
+          attempts: config.retry.attempts,
+          codes: [...config.retry.codes],
+          backoff: config.retry.backoff,
+        }
+      : null,
     health: config.health ? { ...config.health } : null,
   };
 }
@@ -741,7 +1267,11 @@ export function policyPayload(): PoliciesResponse {
   };
 }
 
-export const DEFAULT_GUARDRAIL_CONFIG: GuardrailConfig = { streaming: "Disabled", request: [], response: [] };
+export const DEFAULT_GUARDRAIL_CONFIG: GuardrailConfig = {
+  streaming: "Disabled",
+  request: [],
+  response: [],
+};
 
 export let guardrailConfig: GuardrailConfig = {
   streaming: "Disabled",
@@ -769,16 +1299,76 @@ export function setGuardrailConfig(next: GuardrailConfig): void {
 
 /** 完整能力矩阵（护栏 Tab 的「能力矩阵」表格数据，沿用三期矩阵条目）。 */
 export const GUARDRAIL_ITEMS = [
-  { key: "routing.priority_failover", supported: true, since_version: "1.7.0", note: "分层故障转移", verified: false },
-  { key: "routing.weighted", supported: true, since_version: "1.7.0", note: "加权路由 (ADR-014)", verified: false },
-  { key: "routing.conditional", supported: true, since_version: "1.7.0", note: "条件路由 CEL (ADR-014)", verified: false },
-  { key: "auth.api_key_static", supported: true, since_version: "1.7.0", note: "静态密钥表", verified: false },
-  { key: "observe.request_log", supported: true, since_version: "1.7.0", note: "请求日志落自身 SQLite", verified: false },
-  { key: "config.hot_reload", supported: true, since_version: "1.7.0", note: "热加载；在飞影响待 P0-R2", verified: false },
-  { key: "usage.read_events", supported: true, since_version: "1.7.0", note: "SQLite 只读增量", verified: false },
-  { key: "health.eviction_params", supported: false, since_version: "", note: "健康驱逐参数不可配（简化模式，仅默认行为说明）", verified: false },
-  { key: "backends.session_affinity", supported: false, since_version: "", note: "会话亲和仅 backends 层级，简化模式不可配", verified: false },
-  { key: "health.fine_policies", supported: false, since_version: "", note: "精细健康策略仅 backends 层级，简化模式不可配", verified: false },
+  {
+    key: "routing.priority_failover",
+    supported: true,
+    since_version: "1.7.0",
+    note: "分层故障转移",
+    verified: false,
+  },
+  {
+    key: "routing.weighted",
+    supported: true,
+    since_version: "1.7.0",
+    note: "加权路由 (ADR-014)",
+    verified: false,
+  },
+  {
+    key: "routing.conditional",
+    supported: true,
+    since_version: "1.7.0",
+    note: "条件路由 CEL (ADR-014)",
+    verified: false,
+  },
+  {
+    key: "auth.api_key_static",
+    supported: true,
+    since_version: "1.7.0",
+    note: "静态密钥表",
+    verified: false,
+  },
+  {
+    key: "observe.request_log",
+    supported: true,
+    since_version: "1.7.0",
+    note: "请求日志落自身 SQLite",
+    verified: false,
+  },
+  {
+    key: "config.hot_reload",
+    supported: true,
+    since_version: "1.7.0",
+    note: "热加载；在飞影响待 P0-R2",
+    verified: false,
+  },
+  {
+    key: "usage.read_events",
+    supported: true,
+    since_version: "1.7.0",
+    note: "SQLite 只读增量",
+    verified: false,
+  },
+  {
+    key: "health.eviction_params",
+    supported: false,
+    since_version: "",
+    note: "健康驱逐参数不可配（简化模式，仅默认行为说明）",
+    verified: false,
+  },
+  {
+    key: "backends.session_affinity",
+    supported: false,
+    since_version: "",
+    note: "会话亲和仅 backends 层级，简化模式不可配",
+    verified: false,
+  },
+  {
+    key: "health.fine_policies",
+    supported: false,
+    since_version: "",
+    note: "精细健康策略仅 backends 层级，简化模式不可配",
+    verified: false,
+  },
 ];
 
 export function guardrailPayload(): GuardrailsResponse {
@@ -822,9 +1412,24 @@ export function setMcpConfig(next: { servers: McpServerConfig[]; port: number | 
 }
 
 export const MOCK_MCP_TRANSPORTS: McpServersResponse["transports"] = {
-  sse: { supported: true, verified: true, since_version: MOCK_VERSION, note: "sse target 使用 host" },
-  stdio: { supported: true, verified: true, since_version: MOCK_VERSION, note: "mock：stdio target 走 cmd/args/env/clear_env" },
-  http: { supported: false, verified: true, since_version: "", note: "mock：http 传输未支持，保存时会被 422 拒绝" },
+  sse: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "sse target 使用 host",
+  },
+  stdio: {
+    supported: true,
+    verified: true,
+    since_version: MOCK_VERSION,
+    note: "mock：stdio target 走 cmd/args/env/clear_env",
+  },
+  http: {
+    supported: false,
+    verified: true,
+    since_version: "",
+    note: "mock：http 传输未支持，保存时会被 422 拒绝",
+  },
 };
 
 export function mcpPayload(): McpServersResponse {
@@ -842,15 +1447,55 @@ export function mcpPayload(): McpServersResponse {
 export const settings: SettingItem[] = [
   { key: "base_currency", value: "CNY", label: "基准币", updated_at: "2026-11-15T09:00:00" },
   { key: "timezone", value: "Asia/Shanghai", label: "展示时区", updated_at: "2026-11-15T09:00:00" },
-  { key: "log_retention_days", value: "30", label: "请求日志保留", updated_at: "2026-11-15T09:00:00" },
-  { key: "audit_retention_days", value: "180", label: "审计日志保留", updated_at: "2026-11-15T09:00:00" },
-  { key: "default_tokens_per_minute", value: "60000", label: "默认词元限速（每密钥）", updated_at: "2026-11-15T09:00:00" },
-  { key: "default_concurrency", value: "8", label: "默认并发上限（每密钥）", updated_at: "2026-11-15T09:00:00" },
+  {
+    key: "log_retention_days",
+    value: "30",
+    label: "请求日志保留",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "audit_retention_days",
+    value: "180",
+    label: "审计日志保留",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "default_tokens_per_minute",
+    value: "60000",
+    label: "默认词元限速（每密钥）",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "default_concurrency",
+    value: "8",
+    label: "默认并发上限（每密钥）",
+    updated_at: "2026-11-15T09:00:00",
+  },
   { key: "gateway_base_url", value: "", label: "公网连接地址", updated_at: "2026-11-15T09:00:00" },
-  { key: "gateway_artifact_path", value: "/etc/slipstream/ag.yaml", label: "下发配置落盘路径", updated_at: "2026-11-15T09:00:00" },
-  { key: "usage_poll_interval_s", value: "30", label: "用量拉取周期（秒）", updated_at: "2026-11-15T09:00:00" },
-  { key: "client_key_length", value: "64", label: "连接密钥长度档位", updated_at: "2026-11-16T10:00:00" },
-  { key: "price_version", value: "pv_20261101", label: "当前计价快照", updated_at: "2026-11-01T00:00:00" },
+  {
+    key: "gateway_artifact_path",
+    value: "/etc/slipstream/ag.yaml",
+    label: "下发配置落盘路径",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "usage_poll_interval_s",
+    value: "30",
+    label: "用量拉取周期（秒）",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "client_key_length",
+    value: "64",
+    label: "连接密钥长度档位",
+    updated_at: "2026-11-16T10:00:00",
+  },
+  {
+    key: "price_version",
+    value: "pv_20261101",
+    label: "当前计价快照",
+    updated_at: "2026-11-01T00:00:00",
+  },
 ];
 
 /** 与 l05_service/settings_schema.py 同形；演示时由 mock 路由下发。 */
@@ -860,36 +1505,73 @@ export const settingsSchema = {
       key: "money",
       title: "计量与货币",
       description: "账本与用量一律按整数 micro 记账；本币种只影响报表与账单展示。",
-      fields: [{
-        key: "base_currency", label: "基准币",
-        description: "报表与账单的展示币种。USD 仅用于展示，请求级强制仍按账本 micro 记账。",
-        kind: "select", default: "CNY", unit: "", min: null, max: null,
-        options: [{ value: "CNY", label: "CNY 人民币" }, { value: "USD", label: "USD 美元" }],
-      }],
+      fields: [
+        {
+          key: "base_currency",
+          label: "基准币",
+          description: "报表与账单的展示币种。USD 仅用于展示，请求级强制仍按账本 micro 记账。",
+          kind: "select",
+          default: "CNY",
+          unit: "",
+          min: null,
+          max: null,
+          options: [
+            { value: "CNY", label: "CNY 人民币" },
+            { value: "USD", label: "USD 美元" },
+          ],
+        },
+      ],
     },
     {
       key: "time",
       title: "时区与时间",
       description: "入库时间统一毫秒 epoch；这里只决定界面与报表的渲染时区。",
-      fields: [{
-        key: "timezone", label: "展示时区",
-        description: "影响报表日期切分与时间展示，不改变入库时间戳。",
-        kind: "select", default: "Asia/Shanghai", unit: "", min: null, max: null,
-        options: [
-          { value: "Asia/Shanghai", label: "Asia/Shanghai（UTC+8）" },
-          { value: "Asia/Singapore", label: "Asia/Singapore（UTC+8）" },
-          { value: "Asia/Tokyo", label: "Asia/Tokyo（UTC+9）" },
-          { value: "UTC", label: "UTC" },
-        ],
-      }],
+      fields: [
+        {
+          key: "timezone",
+          label: "展示时区",
+          description: "影响报表日期切分与时间展示，不改变入库时间戳。",
+          kind: "select",
+          default: "Asia/Shanghai",
+          unit: "",
+          min: null,
+          max: null,
+          options: [
+            { value: "Asia/Shanghai", label: "Asia/Shanghai（UTC+8）" },
+            { value: "Asia/Singapore", label: "Asia/Singapore（UTC+8）" },
+            { value: "Asia/Tokyo", label: "Asia/Tokyo（UTC+9）" },
+            { value: "UTC", label: "UTC" },
+          ],
+        },
+      ],
     },
     {
       key: "logs",
       title: "日志与留存",
       description: "请求日志、审计与账本的保留周期；超期数据按天滚动清理。",
       fields: [
-        { key: "log_retention_days", label: "请求日志保留", description: "usage_events / 请求日志的保留天数。", kind: "number", default: "30", unit: "天", min: 1, max: 365, options: [] },
-        { key: "audit_retention_days", label: "审计日志保留", description: "审计与账本属于合规数据，默认保留更久。", kind: "number", default: "180", unit: "天", min: 7, max: 3650, options: [] },
+        {
+          key: "log_retention_days",
+          label: "请求日志保留",
+          description: "usage_events / 请求日志的保留天数。",
+          kind: "number",
+          default: "30",
+          unit: "天",
+          min: 1,
+          max: 365,
+          options: [],
+        },
+        {
+          key: "audit_retention_days",
+          label: "审计日志保留",
+          description: "审计与账本属于合规数据，默认保留更久。",
+          kind: "number",
+          default: "180",
+          unit: "天",
+          min: 7,
+          max: 3650,
+          options: [],
+        },
       ],
     },
     {
@@ -897,19 +1579,48 @@ export const settingsSchema = {
       title: "默认限流参数",
       description: "新建连接密钥 / 用户时的默认限流；单个密钥可在连接密钥页覆盖。",
       fields: [
-        { key: "default_tokens_per_minute", label: "默认词元限速（每密钥）", description: "新建密钥默认的词元每分钟配额；0 表示不限制。", kind: "number", default: "60000", unit: "词元 / min", min: 0, max: 1000000, options: [] },
-        { key: "default_concurrency", label: "默认并发上限（每密钥）", description: "新建密钥默认的并发请求上限；0 表示不限制。", kind: "number", default: "8", unit: "并发", min: 0, max: 1000, options: [] },
+        {
+          key: "default_tokens_per_minute",
+          label: "默认词元限速（每密钥）",
+          description: "新建密钥默认的词元每分钟配额；0 表示不限制。",
+          kind: "number",
+          default: "60000",
+          unit: "词元 / min",
+          min: 0,
+          max: 1000000,
+          options: [],
+        },
+        {
+          key: "default_concurrency",
+          label: "默认并发上限（每密钥）",
+          description: "新建密钥默认的并发请求上限；0 表示不限制。",
+          kind: "number",
+          default: "8",
+          unit: "并发",
+          min: 0,
+          max: 1000,
+          options: [],
+        },
       ],
     },
     {
       key: "connection",
       title: "连接地址",
       description: "所有控制台用户共用的接入地址；留空跟随浏览器当前 host + 3600 端口。",
-      fields: [{
-        key: "gateway_base_url", label: "公网连接地址",
-        description: "留空 = 自动取浏览器当前 host + 3600；必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。",
-        kind: "text", default: "", unit: "", min: null, max: null, options: [],
-      }],
+      fields: [
+        {
+          key: "gateway_base_url",
+          label: "公网连接地址",
+          description:
+            "留空 = 自动取浏览器当前 host + 3600；必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。",
+          kind: "text",
+          default: "",
+          unit: "",
+          min: null,
+          max: null,
+          options: [],
+        },
+      ],
     },
   ],
 };
@@ -932,7 +1643,9 @@ export const sampleTransforms: UpstreamTransforms = {
   request_headers: [{ op: "update", name: "x-trace", value: "slipstream", conditions: [] }],
   request_body: [
     {
-      op: "update", path: "temperature", value: "0.2",
+      op: "update",
+      path: "temperature",
+      value: "0.2",
       conditions: [{ field: "model", mode: "full", value: "glm-5.3" }],
     },
     // 体 copy 的 wire 字段是 source_path → target_path（path 不参与编译）。
@@ -944,9 +1657,30 @@ export const sampleTransforms: UpstreamTransforms = {
 
 /** 旧 /admin/admins mock（ADR-019 后由统一用户表取代）：仅保留读取桩，角色键与 admin_roles 对齐。 */
 export const adminAccounts: AdminAccount[] = [
-  { id: "ad_01", username: "legacy-admin", role: "admin", enabled: true, created_at: "2026-10-01T08:00:00", last_login_at: "2026-11-17T02:00:00" },
-  { id: "ad_02", username: "ops-admin", role: "admin", enabled: true, created_at: "2026-10-12T08:00:00", last_login_at: "2026-11-16T23:30:00" },
-  { id: "ad_03", username: "audit-viewer", role: "customer", enabled: false, created_at: "2026-11-01T08:00:00", last_login_at: null },
+  {
+    id: "ad_01",
+    username: "legacy-admin",
+    role: "admin",
+    enabled: true,
+    created_at: "2026-10-01T08:00:00",
+    last_login_at: "2026-11-17T02:00:00",
+  },
+  {
+    id: "ad_02",
+    username: "ops-admin",
+    role: "admin",
+    enabled: true,
+    created_at: "2026-10-12T08:00:00",
+    last_login_at: "2026-11-16T23:30:00",
+  },
+  {
+    id: "ad_03",
+    username: "audit-viewer",
+    role: "customer",
+    enabled: false,
+    created_at: "2026-11-01T08:00:00",
+    last_login_at: null,
+  },
 ];
 
 /**
@@ -954,11 +1688,76 @@ export const adminAccounts: AdminAccount[] = [
  * 每个用户都是登录账号（W7）：username 非空即表示可登录，没有「无登录帐户」的行。
  */
 export const mockUsers: UserTreeNode[] = [
-  { id: "eu_01", name: "内部平台", username: "internal", balance_micro: 1148659200, role: "admin", parent_user_id: null, status: "active", depth: 0, direct_children: 3, subtree_size: 5, created_at_ms: Date.parse("2026-11-01T10:00:00"), updated_at_ms: Date.parse("2026-11-17T01:22:00") },
-  { id: "eu_02", name: "数据分析组", username: "data-team", balance_micro: 480000000, role: "reseller", parent_user_id: "eu_01", status: "active", depth: 1, direct_children: 1, subtree_size: 2, created_at_ms: Date.parse("2026-11-10T14:30:00"), updated_at_ms: Date.parse("2026-11-12T09:00:00") },
-  { id: "eu_03", name: "试用-临时", username: "trial", balance_micro: 0, role: "customer", parent_user_id: "eu_02", status: "disabled", depth: 2, direct_children: 0, subtree_size: 1, created_at_ms: Date.parse("2026-10-20T09:00:00"), updated_at_ms: Date.parse("2026-11-14T18:00:00") },
-  { id: "eu_04", name: "分销代理", username: "agent", balance_micro: 230000000, role: "reseller", parent_user_id: "eu_01", status: "active", depth: 1, direct_children: 0, subtree_size: 1, created_at_ms: Date.parse("2026-11-05T11:00:00"), updated_at_ms: Date.parse("2026-11-05T11:00:00") },
-  { id: "eu_05", name: "华东代理", username: "east-agent", balance_micro: 960000000, role: "customer", parent_user_id: "eu_01", status: "active", depth: 1, direct_children: 0, subtree_size: 1, created_at_ms: Date.parse("2026-11-15T08:20:00"), updated_at_ms: Date.parse("2026-11-15T08:20:00") },
+  {
+    id: "eu_01",
+    name: "内部平台",
+    username: "internal",
+    balance_micro: 1148659200,
+    role: "admin",
+    parent_user_id: null,
+    status: "active",
+    depth: 0,
+    direct_children: 3,
+    subtree_size: 5,
+    created_at_ms: Date.parse("2026-11-01T10:00:00"),
+    updated_at_ms: Date.parse("2026-11-17T01:22:00"),
+  },
+  {
+    id: "eu_02",
+    name: "数据分析组",
+    username: "data-team",
+    balance_micro: 480000000,
+    role: "reseller",
+    parent_user_id: "eu_01",
+    status: "active",
+    depth: 1,
+    direct_children: 1,
+    subtree_size: 2,
+    created_at_ms: Date.parse("2026-11-10T14:30:00"),
+    updated_at_ms: Date.parse("2026-11-12T09:00:00"),
+  },
+  {
+    id: "eu_03",
+    name: "试用-临时",
+    username: "trial",
+    balance_micro: 0,
+    role: "customer",
+    parent_user_id: "eu_02",
+    status: "disabled",
+    depth: 2,
+    direct_children: 0,
+    subtree_size: 1,
+    created_at_ms: Date.parse("2026-10-20T09:00:00"),
+    updated_at_ms: Date.parse("2026-11-14T18:00:00"),
+  },
+  {
+    id: "eu_04",
+    name: "分销代理",
+    username: "agent",
+    balance_micro: 230000000,
+    role: "reseller",
+    parent_user_id: "eu_01",
+    status: "active",
+    depth: 1,
+    direct_children: 0,
+    subtree_size: 1,
+    created_at_ms: Date.parse("2026-11-05T11:00:00"),
+    updated_at_ms: Date.parse("2026-11-05T11:00:00"),
+  },
+  {
+    id: "eu_05",
+    name: "华东代理",
+    username: "east-agent",
+    balance_micro: 960000000,
+    role: "customer",
+    parent_user_id: "eu_01",
+    status: "active",
+    depth: 1,
+    direct_children: 0,
+    subtree_size: 1,
+    created_at_ms: Date.parse("2026-11-15T08:20:00"),
+    updated_at_ms: Date.parse("2026-11-15T08:20:00"),
+  },
 ];
 
 /** mock 用户序号：创建新用户时递增（id eu_NN）。 */
@@ -985,7 +1784,12 @@ export function deriveMockUsername(name: string): string {
 // —— 角色管理（ADR-023 #4；契约 docs/api-contract.md：GET/POST/PATCH/DELETE /admin/roles） ——
 // 内存 admin_roles：与 lib/roles.ts 的 RoleDefinition 模型同形；member_count 按 mockUsers 实时计算，
 // 与后端 roles.member_count 同口径（删除有成员的角色会被拒）。
-export const MOCK_RESELLER_PERMISSIONS = [...MOCK_CUSTOMER_PERMISSIONS, "users:create", "users:update", "billing:subtree"];
+export const MOCK_RESELLER_PERMISSIONS = [
+  ...MOCK_CUSTOMER_PERMISSIONS,
+  "users:create",
+  "users:update",
+  "billing:subtree",
+];
 /** 后端保留键：内置角色（l05_service/rbac.py RESERVED_ROLE_KEYS）；旧名不再保留 alias。 */
 export const RESERVED_ROLE_KEYS = new Set(["admin", "customer", "reseller"]);
 
@@ -1051,10 +1855,54 @@ export function roleFromId(roleId: string): RoleDefinition {
 export function ledgerFor(userId: string): LedgerEntry[] {
   const base = 1200000000;
   return [
-    { id: userId + "-lg1", kind: "topup", delta_micro: 1000000000, balance_after_micro: base, currency: "CNY", ref_type: null, ref_id: null, note: "充值", created_by: "admin", created_at_ms: Date.parse("2026-11-15T09:00:00") },
-    { id: userId + "-lg2", kind: "charge", delta_micro: -28650200, balance_after_micro: base - 28650200, currency: "CNY", ref_type: "usage", ref_id: "gev_9001", note: "调用计费", created_by: "system", created_at_ms: Date.parse("2026-11-16T10:12:00") },
-    { id: userId + "-lg3", kind: "charge", delta_micro: -15650400, balance_after_micro: base - 44300600, currency: "CNY", ref_type: "usage", ref_id: "gev_9002", note: "调用计费", created_by: "system", created_at_ms: Date.parse("2026-11-16T20:40:00") },
-    { id: userId + "-lg4", kind: "charge", delta_micro: -7040200, balance_after_micro: base - 51340800, currency: "CNY", ref_type: "usage", ref_id: "gev_9003", note: "调用计费", created_by: "system", created_at_ms: Date.parse("2026-11-17T01:22:00") },
+    {
+      id: userId + "-lg1",
+      kind: "topup",
+      delta_micro: 1000000000,
+      balance_after_micro: base,
+      currency: "CNY",
+      ref_type: null,
+      ref_id: null,
+      note: "充值",
+      created_by: "admin",
+      created_at_ms: Date.parse("2026-11-15T09:00:00"),
+    },
+    {
+      id: userId + "-lg2",
+      kind: "charge",
+      delta_micro: -28650200,
+      balance_after_micro: base - 28650200,
+      currency: "CNY",
+      ref_type: "usage",
+      ref_id: "gev_9001",
+      note: "调用计费",
+      created_by: "system",
+      created_at_ms: Date.parse("2026-11-16T10:12:00"),
+    },
+    {
+      id: userId + "-lg3",
+      kind: "charge",
+      delta_micro: -15650400,
+      balance_after_micro: base - 44300600,
+      currency: "CNY",
+      ref_type: "usage",
+      ref_id: "gev_9002",
+      note: "调用计费",
+      created_by: "system",
+      created_at_ms: Date.parse("2026-11-16T20:40:00"),
+    },
+    {
+      id: userId + "-lg4",
+      kind: "charge",
+      delta_micro: -7040200,
+      balance_after_micro: base - 51340800,
+      currency: "CNY",
+      ref_type: "usage",
+      ref_id: "gev_9003",
+      note: "调用计费",
+      created_by: "system",
+      created_at_ms: Date.parse("2026-11-17T01:22:00"),
+    },
   ];
 }
 
@@ -1097,8 +1945,7 @@ export function derivePublicModelPrices(): PublicModelPrice[] {
     const targets = modelTargets.filter(
       (target) => target.public_model_id === publicModel.id && target.enabled,
     );
-    const basis: "weight" | "equal" =
-      publicModel.routing_mode === "weighted" ? "weight" : "equal";
+    const basis: "weight" | "equal" = publicModel.routing_mode === "weighted" ? "weight" : "equal";
     let inputWeight = 0;
     let outputWeight = 0;
     let inputTotal = 0;
@@ -1142,4 +1989,3 @@ export function derivePublicModelPrices(): PublicModelPrice[] {
     };
   });
 }
-

@@ -169,9 +169,7 @@ def list_charge_entries(
 
 
 @router.get("/admin/reports/margin", dependencies=[Depends(require("billing:cost"))])
-def margin(
-    session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0
-) -> dict:
+def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0) -> dict:
     """Gross margin (charge - cost) per currency plus a report-currency total.
 
     Omitting the window reports all time: from_ms <= 0 means "since the
@@ -274,9 +272,7 @@ def billing_ledger(
         charge = charges.get(event_id)
         cost_amount = cost.amount_micro if cost is not None else None
         spend_amount = charge.amount_micro if charge is not None else None
-        created = max(
-            [row.created_at_ms for row in (cost, charge) if row is not None] or [0]
-        )
+        created = max([row.created_at_ms for row in (cost, charge) if row is not None] or [0])
         rows.append(
             {
                 "id": cost.id if cost is not None else charge.id,

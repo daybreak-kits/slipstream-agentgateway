@@ -80,11 +80,13 @@ export function GatewayPoliciesPage() {
   const dirtyPolicies =
     policies.data === undefined ? 0 : countDirtyPolicies(policies.data.config, policyDraft);
   const dirtyGuardrails =
-    guardrails.data === undefined ? 0 : countDirtyGuardrails(guardrails.data.config, guardrailDraft);
-  const dirtyMcp = mcpServers.data === undefined ? 0 : countDirtyMcp(
-    { servers: mcpServers.data.servers, port: mcpServers.data.port },
-    mcpDraft,
-  );
+    guardrails.data === undefined
+      ? 0
+      : countDirtyGuardrails(guardrails.data.config, guardrailDraft);
+  const dirtyMcp =
+    mcpServers.data === undefined
+      ? 0
+      : countDirtyMcp({ servers: mcpServers.data.servers, port: mcpServers.data.port }, mcpDraft);
   const dirtyTotal = dirtyPolicies + dirtyGuardrails + dirtyMcp;
   const busy = validating || saving;
   // ADR-024 成对规则的前端门禁：4xx codes + 不完整健康组时禁止校验/保存。
@@ -170,7 +172,9 @@ export function GatewayPoliciesPage() {
         await controlPlane.governance.saveMcpServers(mcpDraft);
         savedTabs.push("MCP");
       }
-      const revision = await controlPlane.config.apply("控制面网关策略编辑（" + savedTabs.join("、") + "）");
+      const revision = await controlPlane.config.apply(
+        "控制面网关策略编辑（" + savedTabs.join("、") + "）",
+      );
       toast.success("网关策略已保存并下发", {
         description: "配置修订 " + revision.id + " · " + savedTabs.join("、"),
       });
@@ -193,9 +197,15 @@ export function GatewayPoliciesPage() {
   const loadError = policies.isError
     ? { title: "策略配置加载失败", description: policies.error.message + "（GET /admin/policies）" }
     : guardrails.isError
-      ? { title: "护栏配置加载失败", description: guardrails.error.message + "（GET /admin/guardrails）" }
+      ? {
+          title: "护栏配置加载失败",
+          description: guardrails.error.message + "（GET /admin/guardrails）",
+        }
       : mcpServers.isError
-        ? { title: "MCP 配置加载失败", description: mcpServers.error.message + "（GET /admin/mcp-servers）" }
+        ? {
+            title: "MCP 配置加载失败",
+            description: mcpServers.error.message + "（GET /admin/mcp-servers）",
+          }
         : null;
 
   if (pending) {
@@ -208,7 +218,12 @@ export function GatewayPoliciesPage() {
     );
   }
 
-  if (loadError !== null || policies.data === undefined || guardrails.data === undefined || mcpServers.data === undefined) {
+  if (
+    loadError !== null ||
+    policies.data === undefined ||
+    guardrails.data === undefined ||
+    mcpServers.data === undefined
+  ) {
     return (
       <ErrorState
         title={loadError?.title ?? "网关策略加载失败"}
@@ -237,14 +252,17 @@ export function GatewayPoliciesPage() {
         </span>
         {canWrite && (
           <div className="ml-auto flex items-center gap-1.5">
-            <span className="hidden text-2xs text-faint xl:inline">保存并下发 = 写库 + 热加载数据面</span>
+            <span className="hidden text-2xs text-faint xl:inline">
+              保存并下发 = 写库 + 热加载数据面
+            </span>
             <Button
               variant="outline"
               size="sm"
               onClick={() => void validateAll()}
               disabled={dirtyTotal === 0 || busy || policyProblem !== null}
             >
-              <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> {validating ? "校验中…" : "试运行校验"}
+              <ACTION_ICONS.dryRun className="h-3.5 w-3.5" />{" "}
+              {validating ? "校验中…" : "试运行校验"}
             </Button>
             <Button
               variant="primary"
@@ -252,7 +270,8 @@ export function GatewayPoliciesPage() {
               onClick={() => setSaveConfirm(true)}
               disabled={dirtyTotal === 0 || busy || policyProblem !== null}
             >
-              <ACTION_ICONS.deploy className="h-3.5 w-3.5" /> {saving ? "保存并下发中…" : "保存并下发"}
+              <ACTION_ICONS.deploy className="h-3.5 w-3.5" />{" "}
+              {saving ? "保存并下发中…" : "保存并下发"}
             </Button>
           </div>
         )}
@@ -312,7 +331,9 @@ export function GatewayPoliciesPage() {
       {saveConfirm ? (
         <ConfirmDialog
           open
-          onOpenChange={(open) => { if (!open) setSaveConfirm(false); }}
+          onOpenChange={(open) => {
+            if (!open) setSaveConfirm(false);
+          }}
           title="保存并下发？"
           description={
             `影响摘要：流量策略 ${dirtyPolicies} 处 · 护栏 ${dirtyGuardrails} 处 · MCP ${dirtyMcp} 处将被写入，` +

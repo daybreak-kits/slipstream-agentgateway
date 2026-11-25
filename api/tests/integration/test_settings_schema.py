@@ -36,9 +36,7 @@ def test_schema_covers_every_served_setting(client):
 
 def test_every_default_is_accepted_by_put(client):
     for field in settings_schema.SETTING_FIELDS.values():
-        response = client.put(
-            "/admin/settings", json={"values": {field.key: field.default}}
-        )
+        response = client.put("/admin/settings", json={"values": {field.key: field.default}})
         assert response.status_code == 200, (field.key, response.text)
         assert response.json()["values"][field.key] == field.default.strip()
 

@@ -81,8 +81,7 @@ export async function* mockChatSseFrames(
         });
 
   const requestId = "req-mock-" + Date.now().toString(36);
-  const thinkEnabled =
-    input.reasoningEffort != null && input.reasoningEffort !== "none";
+  const thinkEnabled = input.reasoningEffort != null && input.reasoningEffort !== "none";
 
   if (thinkEnabled) {
     const steps = [

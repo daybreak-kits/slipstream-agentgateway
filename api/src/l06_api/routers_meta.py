@@ -86,9 +86,7 @@ def get_settings_schema() -> SettingsSchemaOut:
 
 
 @router.put("/admin/settings", dependencies=[Depends(require("settings:write"))])
-def put_settings(
-    payload: dict[str, Any], session: Session = Depends(session_of)
-) -> dict[str, Any]:
+def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)) -> dict[str, Any]:
     """Update only the provided keys; unknown keys are rejected with 422.
 
     Body: {"values": {"base_currency": "USD"}}. The response repeats the GET
@@ -98,7 +96,7 @@ def put_settings(
     if not isinstance(values, dict) or not values:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "body must be {\"values\": {<key>: <value>, ...}}",
+            'body must be {"values": {<key>: <value>, ...}}',
             details={"body": payload},
         )
     unknown = sorted(set(values) - set(settings_schema.SETTING_FIELDS))
@@ -176,9 +174,7 @@ def list_audit_logs(
 ) -> dict[str, Any]:
     """Audit trail, newest first; action/actor are substring filters."""
     rows = session.scalars(
-        select(AuditLogORM).order_by(
-            AuditLogORM.created_at_ms.desc(), AuditLogORM.id.desc()
-        )
+        select(AuditLogORM).order_by(AuditLogORM.created_at_ms.desc(), AuditLogORM.id.desc())
     ).all()
     if action:
         needle = action.lower()
@@ -215,9 +211,7 @@ def list_audit_logs(
 def latest_revision(session: Session = Depends(session_of)) -> ConfigRevisionOut:
     """Alias used by the dashboard: newest archived revision, 404 when empty."""
     row = session.scalars(
-        select(ConfigRevisionORM)
-        .order_by(ConfigRevisionORM.created_at_ms.desc())
-        .limit(1)
+        select(ConfigRevisionORM).order_by(ConfigRevisionORM.created_at_ms.desc()).limit(1)
     ).first()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "no config revision yet")
@@ -236,6 +230,4 @@ def admin_overview(
     to_ms: int = 0,
 ) -> dict[str, Any]:
     """Alias of /admin/reports/overview so dashboard clients keep one path."""
-    return reports_overview(
-        session=session, principal=principal, from_ms=from_ms, to_ms=to_ms
-    )
+    return reports_overview(session=session, principal=principal, from_ms=from_ms, to_ms=to_ms)

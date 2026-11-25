@@ -121,7 +121,9 @@ export function FlowChart({
     // 隐藏段由后端按完整路径投影：返回的 links 已重连，前端只负责渲染。
     // 仅显示搜索目标时前端再过滤一次（保留链上节点之间的边）。
     const links = chainOnly
-      ? data.links.filter((link) => effectiveSearch?.chainLinkKeys.has(link.source + "\n" + link.target))
+      ? data.links.filter((link) =>
+          effectiveSearch?.chainLinkKeys.has(link.source + "\n" + link.target),
+        )
       : data.links;
     if (links.length === 0) return null;
 
@@ -140,7 +142,11 @@ export function FlowChart({
         borderColor: palette.border,
         textStyle: { color: palette.text, fontSize: 12 },
         formatter: (params: unknown) => {
-          const payload = params as { dataType?: string; data?: Record<string, unknown>; name?: string };
+          const payload = params as {
+            dataType?: string;
+            data?: Record<string, unknown>;
+            name?: string;
+          };
           if (payload.dataType === "edge") {
             const edge = payload.data ?? {};
             const source = meta[String(edge.source ?? "")]?.label ?? String(edge.source ?? "");
@@ -194,7 +200,8 @@ export function FlowChart({
             lineStyle: {
               color: "gradient",
               opacity:
-                effectiveSearch && !effectiveSearch.chainLinkKeys.has(link.source + "\n" + link.target)
+                effectiveSearch &&
+                !effectiveSearch.chainLinkKeys.has(link.source + "\n" + link.target)
                   ? 0.05
                   : 0.26,
               curveness: 0.5,
@@ -217,7 +224,8 @@ export function FlowChart({
   // 实例只随容器挂载/卸载创建销毁一次；点击事件与 resize 观察也只绑一次。
   useEffect(() => {
     if (!element) return;
-    const chart = echarts.getInstanceByDom(element) ?? echarts.init(element, undefined, { renderer: "canvas" });
+    const chart =
+      echarts.getInstanceByDom(element) ?? echarts.init(element, undefined, { renderer: "canvas" });
     chartRef.current = chart;
     // 节点点击 = 隐藏该节点所在段（竖轴）；恢复走右侧阶段轴。
     const handleClick = (params: { dataType?: string; name?: unknown }) => {
@@ -299,7 +307,10 @@ export function FlowChart({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex min-w-0 flex-1 basis-64 items-center sm:max-w-72">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint" />
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint"
+          />
           <Input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
@@ -321,7 +332,11 @@ export function FlowChart({
             仅显示搜索目标
           </label>
         )}
-        <span data-slot="flow-search-status" role="status" className="min-w-0 truncate text-2xs text-faint">
+        <span
+          data-slot="flow-search-status"
+          role="status"
+          className="min-w-0 truncate text-2xs text-faint"
+        >
           {searchStatus}
         </span>
       </div>
@@ -356,7 +371,8 @@ export function FlowChart({
           >
             {stages.map((stage) => {
               const index = FLOW_STAGES.findIndex((item) => item.id === stage.id);
-              const color = palette.series[(index < 0 ? 0 : index) % palette.series.length] ?? palette.primary;
+              const color =
+                palette.series[(index < 0 ? 0 : index) % palette.series.length] ?? palette.primary;
               const hidden = hiddenSet.has(stage.id);
               return (
                 <ToggleGroupItem
@@ -384,9 +400,7 @@ export function FlowChart({
             <span
               role="status"
               data-slot="flow-limit-hint"
-              className={
-                "text-2xs " + (limitFlash ? "text-danger-text" : "text-faint")
-              }
+              className={"text-2xs " + (limitFlash ? "text-danger-text" : "text-faint")}
             >
               已到下限：至少保留两个可见阶段，恢复一段后可继续隐藏
             </span>

@@ -57,9 +57,7 @@ def test_expanded_hash_names_stay_valid():
     assert result.ok, result.errors
 
 
-@pytest.mark.parametrize(
-    "upstream_id", ["ups/a", "ups\\\\a", "ups:a", "ups|a", "ups*?a"]
-)
+@pytest.mark.parametrize("upstream_id", ["ups/a", "ups\\\\a", "ups:a", "ups|a", "ups*?a"])
 def test_path_separators_and_reserved_chars_in_provider_id_are_rejected(upstream_id):
     result = validate_gateway_ir(_ir(upstream_id=upstream_id, key_file="keys/x.key"))
     assert not result.ok

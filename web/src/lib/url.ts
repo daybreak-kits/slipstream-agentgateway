@@ -37,10 +37,7 @@ export type DataPlanePortCopyKind =
   | "example-disabled";
 
 /** 连接地址区唯一的文案出口：产品语言描述端口来源，不出现内部架构词。 */
-export function dataPlanePortCopy(
-  kind: DataPlanePortCopyKind,
-  port?: number | null,
-): string {
+export function dataPlanePortCopy(kind: DataPlanePortCopyKind, port?: number | null): string {
   switch (kind) {
     case "source-default":
       return "来源：浏览器当前 host + " + formatPort(port) + " 端口（由当前部署提供）";

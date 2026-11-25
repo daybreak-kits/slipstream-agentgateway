@@ -74,9 +74,7 @@ def test_api_source_has_no_retired_role_key_positions() -> None:
 
 def test_frontend_role_constants_only_contain_new_keys() -> None:
     roles_ts = _read(WEB_SRC / "components" / "governance" / "roles.ts")
-    declared = re.search(
-        r"export const ADMIN_ROLES[^=]*=\s*\[(.*?)\];", roles_ts, re.S
-    )
+    declared = re.search(r"export const ADMIN_ROLES[^=]*=\s*\[(.*?)\];", roles_ts, re.S)
     assert declared, "ADMIN_ROLES must stay a literal list"
     admin_roles = re.findall(r"[\"']([^\"']+)[\"']", declared.group(1))
     assert admin_roles == ["admin", "customer", "reseller"]
@@ -97,9 +95,7 @@ def test_frontend_role_constants_only_contain_new_keys() -> None:
     assert 'reseller: "分销商"' in roles_ts
 
     users_ts = _read(WEB_SRC / "pages" / "users.tsx")
-    options = re.search(
-        r"const BUILTIN_ROLE_OPTIONS = \[(.*?)\];", users_ts, re.S
-    )
+    options = re.search(r"const BUILTIN_ROLE_OPTIONS = \[(.*?)\];", users_ts, re.S)
     assert options, "BUILTIN_ROLE_OPTIONS must stay a literal fallback list"
     option_keys = re.findall(r"key:\s*[\"']([^\"']+)[\"']", options.group(1))
     assert option_keys == ["admin", "customer", "reseller"]
@@ -122,7 +118,7 @@ def test_frontend_role_constants_only_contain_new_keys() -> None:
     reserved_keys = set(re.findall(r"[\"']([^\"']+)[\"']", reserved.group(1)))
     assert not (reserved_keys & set(OLD_KEYS)), reserved_keys
 
-    mock_user_block = fixtures_ts[fixtures_ts.index("const MOCK_CUSTOMER = {"):]
+    mock_user_block = fixtures_ts[fixtures_ts.index("const MOCK_CUSTOMER = {") :]
     mock_user_block = mock_user_block[: mock_user_block.index("\n};")]
     mock_role = re.search(r"role:\s*[\"']([^\"']+)[\"']", mock_user_block)
     assert mock_role and mock_role.group(1) == "customer"
@@ -149,4 +145,4 @@ def test_generated_contract_has_no_retired_role_key_literals() -> None:
     assert retired is None, retired.group(0) if retired else ""
     assert "role: string;" in contract
     # A role enum must never sneak a retired key into the generated surface.
-    assert "role: \"admin\"" not in contract
+    assert 'role: "admin"' not in contract

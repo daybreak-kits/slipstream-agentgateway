@@ -55,9 +55,7 @@ def list_roles(session: Session = Depends(session_of)) -> dict:
     return {"items": items, "total": len(items)}
 
 
-@router.post(
-    "/admin/roles", status_code=201, dependencies=[Depends(require("roles:write"))]
-)
+@router.post("/admin/roles", status_code=201, dependencies=[Depends(require("roles:write"))])
 def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> dict:
     return roles.create_role(
         session,
@@ -69,9 +67,7 @@ def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> 
 
 
 @router.patch("/admin/roles/{role_id}", dependencies=[Depends(require("roles:write"))])
-def patch_role(
-    role_id: str, payload: RolePatch, session: Session = Depends(session_of)
-) -> dict:
+def patch_role(role_id: str, payload: RolePatch, session: Session = Depends(session_of)) -> dict:
     return roles.update_role(
         session,
         role_id,

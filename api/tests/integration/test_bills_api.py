@@ -102,14 +102,13 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     assert {row["id"] for row in subtree["by_user"]} == {"u_agent", "u_child"}
     assert {row["name"] for row in subtree["by_model"]} == {"flagship"}
 
-    selected = agent.get(
-        "/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_child"
-    ).json()
+    selected = agent.get("/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_child").json()
     assert selected["user"]["id"] == "u_child"
     assert selected["summary"]["charge_micro"] == 200
-    assert agent.get(
-        "/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_sibling"
-    ).status_code == 403
+    assert (
+        agent.get("/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_sibling").status_code
+        == 403
+    )
 
     # 管理用户: subtree means every user, not just its own consumer node.
     all_users = client.get("/admin/bills/my-spend?range=30d&scope=subtree").json()
@@ -173,9 +172,9 @@ def test_plain_user_sees_own_spend_without_cost_fields(client, engine_and_sessio
     denied = plain.get("/admin/bills/my-spend?range=30d&scope=subtree")
     assert denied.status_code == 403
     assert denied.json()["code"] == "FORBIDDEN"
-    assert plain.get(
-        "/admin/bills/my-spend?range=30d&scope=self&user_id=u_other"
-    ).status_code == 403
+    assert (
+        plain.get("/admin/bills/my-spend?range=30d&scope=self&user_id=u_other").status_code == 403
+    )
 
 
 def test_time_range_and_unpriced_count(client, engine_and_sessionmaker):
@@ -205,9 +204,7 @@ def test_time_range_and_unpriced_count(client, engine_and_sessionmaker):
     assert browser.get("/admin/bills/my-spend?tz=Mars/Base").status_code == 422
 
 
-def test_charge_entries_pair_cost_and_hide_it_without_billing_cost(
-    client, engine_and_sessionmaker
-):
+def test_charge_entries_pair_cost_and_hide_it_without_billing_cost(client, engine_and_sessionmaker):
     """运营账单·营收把成本并进同一行；无 billing:cost 时 cost_micro 键不存在。"""
     _, factory = engine_and_sessionmaker
     now = now_ms()

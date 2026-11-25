@@ -73,9 +73,7 @@ PLAYGROUND_PARAMS: tuple[PlaygroundParam, ...] = (
     PlaygroundParam("messages", list[PlaygroundMessage], Field(min_length=1)),
     # Sampling knobs forwarded verbatim to the data plane (ticket 19 contract);
     # None values never land in the relayed body.
-    PlaygroundParam(
-        "temperature", float | None, Field(default=None, ge=0, le=2), relay=True
-    ),
+    PlaygroundParam("temperature", float | None, Field(default=None, ge=0, le=2), relay=True),
     PlaygroundParam("top_p", float | None, Field(default=None, gt=0, le=1), relay=True),
     PlaygroundParam("top_k", int | None, Field(default=None, ge=0), relay=True),
     PlaygroundParam(
@@ -124,9 +122,7 @@ PLAYGROUND_PARAMS: tuple[PlaygroundParam, ...] = (
         serialize=_response_format,
     ),
     PlaygroundParam("logprobs", bool | None, Field(default=None), relay=True),
-    PlaygroundParam(
-        "top_logprobs", int | None, Field(default=None, ge=0, le=20), relay=True
-    ),
+    PlaygroundParam("top_logprobs", int | None, Field(default=None, ge=0, le=20), relay=True),
     PlaygroundParam(
         "user", str | None, Field(default=None, min_length=1, max_length=256), relay=True
     ),

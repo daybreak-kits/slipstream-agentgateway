@@ -4,7 +4,7 @@ import { createHttpModels, type HttpRequest, type HttpRequester } from "./http-a
 
 function capture(payload: unknown = {}): { calls: HttpRequest[]; request: HttpRequester } {
   const calls: HttpRequest[] = [];
-  const request: HttpRequester = async <T,>(req: HttpRequest) => {
+  const request: HttpRequester = async <T>(req: HttpRequest) => {
     calls.push(req);
     return payload as T;
   };
@@ -14,13 +14,15 @@ function capture(payload: unknown = {}): { calls: HttpRequest[]; request: HttpRe
 describe("模型域 HTTP adapter 的路径与载荷", () => {
   it("上游模型列表默认无 query，pageSize=200 时带 page_size", async () => {
     const bare = capture([{ id: "um_01" }]);
-    await expect(createHttpModels(bare.request).listUpstreamModels()).resolves.toEqual([{ id: "um_01" }]);
+    await expect(createHttpModels(bare.request).listUpstreamModels()).resolves.toEqual([
+      { id: "um_01" },
+    ]);
     expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/admin/upstream-models" });
 
     const paged = capture({ items: [{ id: "um_02" }], total: 1 });
-    await expect(createHttpModels(paged.request).listUpstreamModels({ pageSize: 200 })).resolves.toEqual([
-      { id: "um_02" },
-    ]);
+    await expect(
+      createHttpModels(paged.request).listUpstreamModels({ pageSize: 200 }),
+    ).resolves.toEqual([{ id: "um_02" }]);
     expect(paged.calls[0]?.path).toBe("/admin/upstream-models?page_size=200");
   });
 

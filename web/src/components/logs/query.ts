@@ -120,7 +120,8 @@ export function validateLogQuery(query: string): string | null {
     }
     if (token.startsWith("stream:")) {
       const value = token.slice(7).toLowerCase();
-      if (value !== "true" && value !== "false") return "stream: 只接受 true / false，例如 stream:true";
+      if (value !== "true" && value !== "false")
+        return "stream: 只接受 true / false，例如 stream:true";
     }
   }
   return null;
@@ -135,8 +136,10 @@ export function buildLogQuery(draft: LogFilterDraft): {
   const model = draft.model.trim();
   const upstream = draft.upstream.trim();
   const user = draft.user.trim();
-  if (/\s/.test(model)) return { query: "", hasError: undefined, error: "模型过滤值不能包含空格，请换一个公开模型" };
-  if (/\s/.test(upstream)) return { query: "", hasError: undefined, error: "上游过滤值不能包含空格" };
+  if (/\s/.test(model))
+    return { query: "", hasError: undefined, error: "模型过滤值不能包含空格，请换一个公开模型" };
+  if (/\s/.test(upstream))
+    return { query: "", hasError: undefined, error: "上游过滤值不能包含空格" };
   if (/\s/.test(user)) return { query: "", hasError: undefined, error: "用户过滤值不能包含空格" };
 
   const parts: string[] = [];
@@ -151,8 +154,7 @@ export function buildLogQuery(draft: LogFilterDraft): {
   const query = parts.join(" ");
   const error = validateLogQuery(query);
   if (error) return { query: "", hasError: undefined, error };
-  const hasError =
-    draft.status === "error" ? true : draft.status === "ok" ? false : undefined;
+  const hasError = draft.status === "error" ? true : draft.status === "ok" ? false : undefined;
   return { query, hasError, error: null };
 }
 

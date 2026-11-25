@@ -28,10 +28,7 @@ describe("timeWindowEquals：时间窗按值比较", () => {
     const fromMs = at(2026, 11, 22, 0, 0, 0);
     const toMs = at(2026, 11, 22, 23, 59, 59);
     expect(
-      timeWindowEquals(
-        { kind: "custom", fromMs, toMs },
-        { kind: "custom", fromMs, toMs },
-      ),
+      timeWindowEquals({ kind: "custom", fromMs, toMs }, { kind: "custom", fromMs, toMs }),
     ).toBe(true);
   });
 
@@ -65,9 +62,7 @@ describe("timeWindowEquals：时间窗按值比较", () => {
     const same = at(2026, 11, 22, 12, 30, 0);
     const window: TimeWindow = { kind: "custom", fromMs: same, toMs: same };
     expect(timeWindowEquals(window, { kind: "custom", fromMs: same, toMs: same })).toBe(true);
-    expect(
-      timeWindowEquals(window, { kind: "custom", fromMs: same, toMs: same + 1 }),
-    ).toBe(false);
+    expect(timeWindowEquals(window, { kind: "custom", fromMs: same, toMs: same + 1 })).toBe(false);
   });
 });
 describe("timeWindowBounds：本地起止毫秒", () => {
@@ -92,7 +87,8 @@ describe("timeWindowBounds：本地起止毫秒", () => {
 
 describe("timeWindowLabel：完整区间（预设与自定义同口径、W9 起用「至」连接）", () => {
   /** 唯一展示形状：YYYY/MM/DD HH:mm:ss 至 YYYY/MM/DD HH:mm:ss，两端都到秒。 */
-  const FULL_RANGE = /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} 至 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/;
+  const FULL_RANGE =
+    /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} 至 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/;
 
   it("自定义窗显示 YYYY/MM/DD HH:mm:ss 至 YYYY/MM/DD HH:mm:ss", () => {
     const label = timeWindowLabel({

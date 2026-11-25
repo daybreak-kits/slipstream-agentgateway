@@ -92,7 +92,7 @@ def test_raw_json_in_a_new_system_file_is_a_violation(tmp_path) -> None:
     import_lint = _load_module()
     source = tmp_path / "new_reader.py"
     source.write_text(
-        'def peek(row):\n    return row.raw_json\n',
+        "def peek(row):\n    return row.raw_json\n",
         encoding="utf-8",
     )
     findings = import_lint._raw_json_findings(source, ast.parse(source.read_text(encoding="utf-8")))
@@ -131,7 +131,5 @@ def test_raw_json_storage_path_stays_whitelisted() -> None:
         "api/src/l05_service/usage_ingest.py",
     ):
         path = REPO_ROOT / relative
-        findings = import_lint._raw_json_findings(
-            path, ast.parse(path.read_text(encoding="utf-8"))
-        )
+        findings = import_lint._raw_json_findings(path, ast.parse(path.read_text(encoding="utf-8")))
         assert findings == [], relative

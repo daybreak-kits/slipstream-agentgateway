@@ -86,9 +86,7 @@ export function Composer({
           }}
           rows={3}
           placeholder={
-            modelReady
-              ? "输入消息，Enter 发送，Shift + Enter 换行"
-              : "先在右下角选择公开模型"
+            modelReady ? "输入消息，Enter 发送，Shift + Enter 换行" : "先在右下角选择公开模型"
           }
           className="resize-none"
           aria-label="消息输入框"

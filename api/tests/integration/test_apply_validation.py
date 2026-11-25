@@ -61,9 +61,7 @@ def _renderable_ir() -> GatewayIR:
         revision="rev_stub",
         upstreams=(UpstreamSpec("ups_1", "https://x.example/v1", "openai_chat", "k"),),
         models=(UpstreamModelSpec("umdl_1", "ups_1", "m", "chat"),),
-        public_models=(
-            PublicModelSpec("stub-model", (TargetSpec("tgt_1", "umdl_1", 0),)),
-        ),
+        public_models=(PublicModelSpec("stub-model", (TargetSpec("tgt_1", "umdl_1", 0),)),),
         api_keys=(),
     )
 

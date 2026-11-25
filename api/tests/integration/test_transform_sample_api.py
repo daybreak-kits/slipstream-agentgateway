@@ -14,8 +14,12 @@ from tests.conftest import seed_channel
 TRANSFORMS = {
     "request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}],
     "request_body": [
-        {"op": "update", "path": "temperature", "value": "0.2",
-         "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}]}
+        {
+            "op": "update",
+            "path": "temperature",
+            "value": "0.2",
+            "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}],
+        }
     ],
 }
 
@@ -82,15 +86,11 @@ def test_sample_preview_requires_an_authenticated_transforms_reader(anon_client)
 
 def test_sample_preview_rejects_unknown_top_level_and_phase_fields(client):
     unknown_top = {**SAMPLE, "surprise": 1}
-    response = client.post(
-        "/admin/upstreams/ups_any/transforms/sample", json=unknown_top
-    )
+    response = client.post("/admin/upstreams/ups_any/transforms/sample", json=unknown_top)
     assert response.status_code == 422
 
     unknown_phase = {**SAMPLE, "request": {"headers": {}, "body": None, "url": "/v1/chat"}}
-    response = client.post(
-        "/admin/upstreams/ups_any/transforms/sample", json=unknown_phase
-    )
+    response = client.post("/admin/upstreams/ups_any/transforms/sample", json=unknown_phase)
     assert response.status_code == 422
 
 

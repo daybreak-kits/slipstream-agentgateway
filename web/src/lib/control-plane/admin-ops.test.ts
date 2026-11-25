@@ -1,9 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/notify", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/lib/notify", () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
 vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() }));
 
-import { createHttpAudits, createHttpClientKeys, createHttpConfig, createHttpGovernance, createHttpPlayground, createHttpPrices, createHttpReports, createHttpRoles, createHttpSettings, createHttpSystem, createHttpUsers } from "./http-adapter";
+import {
+  createHttpAudits,
+  createHttpClientKeys,
+  createHttpConfig,
+  createHttpGovernance,
+  createHttpPlayground,
+  createHttpPrices,
+  createHttpReports,
+  createHttpRoles,
+  createHttpSettings,
+  createHttpSystem,
+  createHttpUsers,
+} from "./http-adapter";
 import type { HttpRequest, HttpRequester } from "./http-adapter";
 import { createMemoryAudits } from "./memory-audits";
 import { createMemoryPlayground } from "./memory-playground";
@@ -12,7 +26,7 @@ import type { PolicyConfig } from "./operations/governance";
 
 function capture() {
   const calls: HttpRequest[] = [];
-  const request: HttpRequester = async <T,>(req: HttpRequest) => {
+  const request: HttpRequester = async <T>(req: HttpRequest) => {
     calls.push(req);
     return {} as T;
   };
@@ -22,7 +36,12 @@ function capture() {
 describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一层）", () => {
   it("审计列表带 actor/action 子串与分页", async () => {
     const { calls, request } = capture();
-    await createHttpAudits(request).list({ limit: 50, offset: 100, actor: "admin", action: "config." });
+    await createHttpAudits(request).list({
+      limit: 50,
+      offset: 100,
+      actor: "admin",
+      action: "config.",
+    });
     const req = calls[0]!;
     expect(req.method).toBe("GET");
     const params = new URLSearchParams(req.path.split("?")[1]);

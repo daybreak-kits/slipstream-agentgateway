@@ -77,7 +77,12 @@ export function StatusIcon({ kind, cooldownUntilMs, extra, className }: StatusIc
   const detail = statusDetailText(kind, cooldownUntilMs, timezone);
   const Icon = STATUS_ICONS[kind];
   return (
-    <HoverInfo side="top" align="start" label={detail} content={extra ? detail + "；" + extra : detail}>
+    <HoverInfo
+      side="top"
+      align="start"
+      label={detail}
+      content={extra ? detail + "；" + extra : detail}
+    >
       <span
         data-status-icon={kind}
         className={cn("inline-flex items-center", toneText(STATUS_TONES[kind]), className)}

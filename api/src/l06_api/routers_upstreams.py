@@ -69,9 +69,7 @@ def _body(session: Session, upstream: UpstreamORM) -> dict:
         "base_url": upstream.base_url,
         "api_style": upstream.api_style,
         "api_style_source": upstream_ops.probe_source(session, upstream.id, upstream.api_style),
-        "transforms": (
-            json.loads(upstream.transforms_json) if upstream.transforms_json else None
-        ),
+        "transforms": (json.loads(upstream.transforms_json) if upstream.transforms_json else None),
         "max_buffer_bytes": upstream.max_buffer_bytes,
         "has_api_key": key_count > 0,
         "enabled": upstream.enabled,
@@ -236,13 +234,9 @@ def patch_key(
     "/{upstream_id}/keys/{key_id}",
     dependencies=[Depends(require("upstreams:write"))],
 )
-def delete_key(
-    upstream_id: str, key_id: str, session: Session = Depends(session_of)
-) -> dict:
+def delete_key(upstream_id: str, key_id: str, session: Session = Depends(session_of)) -> dict:
     upstream = _load(session, upstream_id)
-    upstream_ops.delete_key(
-        session, upstream, key_id, secret_box=_secret_box()
-    )
+    upstream_ops.delete_key(session, upstream, key_id, secret_box=_secret_box())
     session.commit()
     return {"deleted": key_id}
 
@@ -359,9 +353,7 @@ def model_test_results(
 @router.patch("/batch", dependencies=[Depends(require("upstreams:write"))])
 def batch_upstreams(payload: UpstreamBatch, session: Session = Depends(session_of)) -> dict:
     """Declared before PATCH /{upstream_id} so "batch" is never read as an id."""
-    result = upstream_ops.batch_upstreams(
-        session, ids=payload.ids, action=payload.action
-    )
+    result = upstream_ops.batch_upstreams(session, ids=payload.ids, action=payload.action)
     session.commit()
     return result
 
@@ -415,14 +407,10 @@ def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> 
     "/{upstream_id}/transforms",
     dependencies=[Depends(require("transforms:write"))],
 )
-def put_transforms(
-    upstream_id: str, payload: dict, session: Session = Depends(session_of)
-) -> dict:
+def put_transforms(upstream_id: str, payload: dict, session: Session = Depends(session_of)) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
     spec = parse_transforms(payload)
-    canonical = crud.set_upstream_transforms(
-        session, upstream_id, transforms=payload or None
-    )
+    canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)
     session.commit()
     return {
         "upstream_id": upstream_id,

@@ -147,9 +147,7 @@ class AvailabilitySnapshot:
         )
 
 
-def rule_is_active(
-    rule: AvailabilityRuleORM, now_ms: int, tz: tzinfo | None = None
-) -> bool:
+def rule_is_active(rule: AvailabilityRuleORM, now_ms: int, tz: tzinfo | None = None) -> bool:
     """Evaluate one rule against a wall-clock instant.
 
     A one-shot window exception (``skip_until_ms`` in the future, GLOSSARY §3)
@@ -173,9 +171,7 @@ def rule_is_active(
     return _in_any_window(windows, recurrence, now_ms, tz)
 
 
-def rule_deadline_ms(
-    rule: AvailabilityRuleORM, now_ms: int, tz: tzinfo | None = None
-) -> int:
+def rule_deadline_ms(rule: AvailabilityRuleORM, now_ms: int, tz: tzinfo | None = None) -> int:
     """When an active cooldown recovers (0 for bans, inactive windows and no deadline)."""
     if rule.kind != "cooldown":
         return 0
@@ -196,9 +192,7 @@ def rule_deadline_ms(
 PUBLIC_MODEL_COOLDOWN_MESSAGE = "公开模型不支持冷却：冷却只属于上游模型（ADR-025）"
 
 
-def _cooldown_rules_of(
-    session: Session, scope: str, scope_id: str
-) -> list[AvailabilityRuleORM]:
+def _cooldown_rules_of(session: Session, scope: str, scope_id: str) -> list[AvailabilityRuleORM]:
     """Every cooldown rule written for exactly one scope/id (bans excluded)."""
     return list(
         session.scalars(
@@ -267,9 +261,7 @@ def _single_conflict_details(blocking: list[AvailabilityRuleORM]) -> dict[str, A
     """409 details: the blocking single rule ids and when that cooldown ends."""
     return {
         "blocking_rule_ids": [rule.id for rule in blocking],
-        "cooldown_until_ms": max(
-            (int(rule.expires_at_ms or 0) for rule in blocking), default=0
-        ),
+        "cooldown_until_ms": max((int(rule.expires_at_ms or 0) for rule in blocking), default=0),
         "window_end_ms": 0,
     }
 
@@ -531,9 +523,7 @@ STRUCTURAL_RULE_FIELDS = (
 )
 
 
-def update_rule(
-    session: Session, rule_id: str, changes: Mapping[str, Any]
-) -> AvailabilityRuleORM:
+def update_rule(session: Session, rule_id: str, changes: Mapping[str, Any]) -> AvailabilityRuleORM:
     """Partially update a rule; the merged row is re-validated as a whole.
 
     Strong conflict validation only runs when an effective field actually
@@ -603,9 +593,7 @@ def validate_cooldown_until(until_ms: int | None) -> int:
     return deadline
 
 
-def set_model_cooldown(
-    session: Session, *, scope: str, scope_id: str, until_ms: int | None
-) -> int:
+def set_model_cooldown(session: Session, *, scope: str, scope_id: str, until_ms: int | None) -> int:
     """Set/release the row-level cooldown through its single managed rule.
 
     This is the write path behind the model page's 冷却/解除 actions. The API
@@ -774,9 +762,7 @@ def sync_all_cooldown_projections(session: Session, now_ms: int | None = None) -
         (SCOPE_PUBLIC_MODEL, PublicModelORM),
     ):
         for row in session.scalars(select(orm)).all():
-            deadline = _projected_deadline(
-                by_scope.get((scope, row.id), []), now_ms=moment, tz=tz
-            )
+            deadline = _projected_deadline(by_scope.get((scope, row.id), []), now_ms=moment, tz=tz)
             if int(row.cooldown_until_ms or 0) != deadline:
                 row.cooldown_until_ms = deadline
                 changed += 1
@@ -910,9 +896,7 @@ def _row_view(
     active = [rule for rule in rules if rule_is_active(rule, now_ms, tz)]
     if any(rule.kind == "ban" for rule in active):
         return AvailabilityView(AvailabilityState.CLOSED)
-    deadlines = [
-        rule_deadline_ms(rule, now_ms, tz) for rule in active if rule.kind == "cooldown"
-    ]
+    deadlines = [rule_deadline_ms(rule, now_ms, tz) for rule in active if rule.kind == "cooldown"]
     managed_id = row_cooldown_rule_id(scope, scope_id)
     if not any(rule.id == managed_id for rule in rules_by_scope.get((scope, scope_id), ())):
         legacy = int(cooldown_until_ms or 0)
@@ -923,9 +907,7 @@ def _row_view(
     ]
     window_skip = max(skips, default=0)
     if deadlines:
-        return AvailabilityView(
-            AvailabilityState.COOLING, max(deadlines), window_skip
-        )
+        return AvailabilityView(AvailabilityState.COOLING, max(deadlines), window_skip)
     return AvailabilityView(AvailabilityState.NORMAL, 0, window_skip)
 
 
@@ -962,9 +944,7 @@ def _require_scope_id(session: Session, scope: str, scope_id: str) -> None:
     }
     model = models[scope]
     if session.get(model, scope_id) is None:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"scope_id 指向不存在的 {scope}: {scope_id}"
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"scope_id 指向不存在的 {scope}: {scope_id}")
 
 
 def _load_schedule(schedule_json: str | None) -> dict[str, Any]:
@@ -999,11 +979,7 @@ def _matching_window(
             continue
         # A cross-midnight window still belongs to the day it STARTED, so its
         # weekly/monthly filter is tested against yesterday after midnight.
-        started = (
-            moment - timedelta(days=1)
-            if start >= end and minutes_now < end
-            else moment
-        )
+        started = moment - timedelta(days=1) if start >= end and minutes_now < end else moment
         days = window.get("days")
         if recurrence == "weekly" and days and started.isoweekday() not in days:
             continue

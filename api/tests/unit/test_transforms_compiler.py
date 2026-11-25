@@ -28,18 +28,18 @@ def test_header_delete_removes():
 
 
 def test_header_copy_reads_source_header():
-    out = _compile(
-        {"request_headers": [{"op": "copy", "name": "x-new", "source_name": "x-old"}]}
-    )
+    out = _compile({"request_headers": [{"op": "copy", "name": "x-new", "source_name": "x-old"}]})
     assert out["request"]["add"] == {"x-new": 'request.headers["x-old"]'}
 
 
 def test_header_prepend_and_append():
     out = _compile(
-        {"request_headers": [
-            {"op": "prepend", "name": "x-a", "value": "v-"},
-            {"op": "append", "name": "x-b", "value": "-w"},
-        ]}
+        {
+            "request_headers": [
+                {"op": "prepend", "name": "x-a", "value": "v-"},
+                {"op": "append", "name": "x-b", "value": "-w"},
+            ]
+        }
     )
     assert out["request"]["set"] == {
         "x-a": '"v-" + request.headers["x-a"]',
@@ -49,11 +49,13 @@ def test_header_prepend_and_append():
 
 def test_header_regex_and_case_ops():
     out = _compile(
-        {"response_headers": [
-            {"op": "regex_replace", "name": "x-q", "regex": "a+", "replacement": " "},
-            {"op": "to_upper", "name": "x-t"},
-            {"op": "to_lower", "name": "x-l"},
-        ]}
+        {
+            "response_headers": [
+                {"op": "regex_replace", "name": "x-q", "regex": "a+", "replacement": " "},
+                {"op": "to_upper", "name": "x-t"},
+                {"op": "to_lower", "name": "x-l"},
+            ]
+        }
     )
     assert out["response"]["set"] == {
         "x-q": 'regexReplaceAll(response.headers["x-q"], "a+", " ")',
@@ -81,10 +83,12 @@ def test_body_update_number_value():
 
 def test_body_delete_top_level_and_nested():
     out = _compile(
-        {"request_body": [
-            {"op": "delete", "path": "seed"},
-            {"op": "delete", "path": "metadata.seed"},
-        ]}
+        {
+            "request_body": [
+                {"op": "delete", "path": "seed"},
+                {"op": "delete", "path": "metadata.seed"},
+            ]
+        }
     )
     expr = out["request"]["body"]
     assert 'b.filterKeys(k, k != "seed")' in expr
@@ -101,10 +105,12 @@ def test_body_copy():
 
 def test_body_prepend_and_append():
     out = _compile(
-        {"request_body": [
-            {"op": "prepend", "path": "prefix_me", "value": "pre-"},
-            {"op": "append", "path": "suffix_me", "value": "-post"},
-        ]}
+        {
+            "request_body": [
+                {"op": "prepend", "path": "prefix_me", "value": "pre-"},
+                {"op": "append", "path": "suffix_me", "value": "-post"},
+            ]
+        }
     )
     assert '"pre-" + b["prefix_me"]' in out["request"]["body"]
     assert 'b["suffix_me"] + "-post"' in out["request"]["body"]
@@ -112,11 +118,13 @@ def test_body_prepend_and_append():
 
 def test_body_regex_replace_and_case_ops():
     out = _compile(
-        {"request_body": [
-            {"op": "regex_replace", "path": "q", "regex": "a+", "replacement": " "},
-            {"op": "to_upper", "path": "tag"},
-            {"op": "to_lower", "path": "lang"},
-        ]}
+        {
+            "request_body": [
+                {"op": "regex_replace", "path": "q", "regex": "a+", "replacement": " "},
+                {"op": "to_upper", "path": "tag"},
+                {"op": "to_lower", "path": "lang"},
+            ]
+        }
     )
     expr = out["request"]["body"]
     assert 'regexReplaceAll(b["q"], "a+", " ")' in expr
@@ -128,8 +136,12 @@ def test_body_regex_replace_and_case_ops():
 def test_conditional_row_predicate():
     payload = {
         "request_body": [
-            {"op": "update", "path": "temperature", "value": "0.2",
-             "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}]}
+            {
+                "op": "update",
+                "path": "temperature",
+                "value": "0.2",
+                "conditions": [{"field": "model", "mode": "full", "value": "glm-5.3"}],
+            }
         ]
     }
     out = _compile(payload)
@@ -138,10 +150,12 @@ def test_conditional_row_predicate():
 
 
 def test_body_rules_chain_compose():
-    payload = {"request_body": [
-        {"op": "update", "path": "temperature", "value": "0.2"},
-        {"op": "update", "path": "max_tokens", "value": "2048"},
-    ]}
+    payload = {
+        "request_body": [
+            {"op": "update", "path": "temperature", "value": "0.2"},
+            {"op": "update", "path": "max_tokens", "value": "2048"},
+        ]
+    }
     expr = _compile(payload)["request"]["body"]
     # second row consumes the first row's whole expression
     assert expr.count("toJson(json(") == 2
@@ -151,9 +165,7 @@ def test_body_rules_chain_compose():
 def test_compile_is_deterministic_and_regex_has_no_gap_warning():
     payload = {
         "request_headers": [{"op": "update", "name": "x-a", "value": "1"}],
-        "request_body": [
-            {"op": "regex_replace", "path": "t", "regex": "a", "replacement": "b"}
-        ],
+        "request_body": [{"op": "regex_replace", "path": "t", "regex": "a", "replacement": "b"}],
     }
     once = json.dumps(_compile(payload))
     assert once == json.dumps(_compile(payload))

@@ -57,7 +57,10 @@ export function ConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-md" initialFocus={initialFocus ?? (destructive ? "cancel" : "action")}>
+      <AlertDialogContent
+        className="max-w-md"
+        initialFocus={initialFocus ?? (destructive ? "cancel" : "action")}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}

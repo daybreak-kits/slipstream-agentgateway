@@ -12,14 +12,7 @@ import { cn } from "@/lib/utils";
  * readable in both themes (ssot §9.2: tinted backdrop, never solid + white).
  */
 export type IconTone =
-  | "flow"
-  | "token"
-  | "cache"
-  | "cost"
-  | "error"
-  | "latency"
-  | "brand"
-  | "neutral";
+  "flow" | "token" | "cache" | "cost" | "error" | "latency" | "brand" | "neutral";
 
 const TONE_CLASS: Record<IconTone, string> = {
   flow: "bg-[var(--badge-flow-bg)] text-[var(--badge-flow-fg)]",

@@ -416,16 +416,12 @@ def test_mcp_targets_render_top_level_and_policies():
     ir = _ir(
         mcp=McpSpec(
             supported=True,
-            targets=(
-                McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),
-            ),
+            targets=(McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),),
             policies=McpPolicySpec(cors=CorsPolicySpec(allow_origins=("https://app.example.com",))),
         )
     )
     cfg = render_config(ir, 3600)
-    assert cfg["mcp"]["targets"] == [
-        {"name": "files", "sse": {"host": "https://mcp.example.com"}}
-    ]
+    assert cfg["mcp"]["targets"] == [{"name": "files", "sse": {"host": "https://mcp.example.com"}}]
     assert cfg["mcp"]["policies"]["cors"]["allowOrigins"] == ["https://app.example.com"]
     assert "mcp" not in cfg["llm"]
 
@@ -433,9 +429,7 @@ def test_mcp_targets_render_top_level_and_policies():
 def test_mcp_without_declared_support_is_an_explicit_error_and_not_rendered():
     ir = _ir(
         mcp=McpSpec(
-            targets=(
-                McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),
-            )
+            targets=(McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),)
         )
     )
     with pytest.raises(ValueError, match="MCP"):
@@ -480,9 +474,7 @@ def test_route_retry_renders_as_top_level_route_policy():
     """ADR-024 M2: llm.policies rejects retry; it renders on internal/llm:request."""
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(
-                attempts=2, codes=(401, 429, 500, 502, 503), backoff="200ms"
-            )
+            retry=RetryPolicySpec(attempts=2, codes=(401, 429, 500, 502, 503), backoff="200ms")
         )
     )
     cfg = render_config(ir, 3600)
@@ -541,9 +533,7 @@ def test_e17_triple_retry_health_fragment_matches_the_pinned_evidence():
     """
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(
-                attempts=2, codes=(401, 429, 500, 502, 503), backoff="50ms"
-            ),
+            retry=RetryPolicySpec(attempts=2, codes=(401, 429, 500, 502, 503), backoff="50ms"),
             health=HealthPolicySpec(
                 unhealthy_expression="response.code >= 400",
                 consecutive_failures=1,
@@ -574,17 +564,11 @@ def test_e17_triple_retry_health_fragment_matches_the_pinned_evidence():
 
 
 def test_validation_requires_key_file_and_absolute_base_url():
-    ir = _ir(
-        upstreams=(
-            UpstreamSpec("ups_a", "https://api.example.com/v1", "openai_chat", ""),
-        )
-    )
+    ir = _ir(upstreams=(UpstreamSpec("ups_a", "https://api.example.com/v1", "openai_chat", ""),))
     result = validate_gateway_ir(ir)
     assert not result.ok and any("key_file" in e for e in result.errors)
     bad = _ir(
-        upstreams=(
-            UpstreamSpec("ups_a", "api.example.com/v1", "openai_chat", "keys/ups_a.key"),
-        )
+        upstreams=(UpstreamSpec("ups_a", "api.example.com/v1", "openai_chat", "keys/ups_a.key"),)
     )
     result = validate_gateway_ir(bad)
     assert not result.ok and any("http(s) URL" in e for e in result.errors)
@@ -865,4 +849,3 @@ def test_tracing_and_access_log_share_frontend_policies():
     finally:
         telemetry.set_export_enabled(False)
     assert set(frontend) == {"accessLog", "tracing"}
-

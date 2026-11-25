@@ -68,8 +68,7 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
         )
     if ir.policies.remote_rate_limit is not None:
         errors.append(
-            "AG 1.7 没有 remoteRateLimit 的安全配置面"
-            "（能力矩阵 policies.remoteRateLimit=false）"
+            "AG 1.7 没有 remoteRateLimit 的安全配置面（能力矩阵 policies.remoteRateLimit=false）"
         )
     if ir.model_aliases:
         errors.append("AG 1.7 没有 modelAliases 配置面；请删除模型别名或改用 virtualModels")
@@ -111,9 +110,7 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
                 "（能力矩阵 mcp.transport.http=false）"
             )
         if target.url:
-            errors.append(
-                f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）"
-            )
+            errors.append(f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）")
     for guard in _all_guardrails(ir):
         for phase in ("request", "response"):
             for index, item in enumerate(getattr(guard, phase, ())):
@@ -123,9 +120,7 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
                 if "://" in item.webhook_target:
                     path = item.webhook_target.split("://", 1)[1].split("/", 1)
                     if len(path) == 2 and path[1]:
-                        errors.append(
-                            f"{label}.webhook_target 不能带路径：AG 1.7 只接受 host"
-                        )
+                        errors.append(f"{label}.webhook_target 不能带路径：AG 1.7 只接受 host")
     return ValidationResult(ok=not errors, errors=tuple(errors), warnings=tuple(warnings))
 
 
@@ -150,9 +145,7 @@ class AgentgatewayAdapter:
     ) -> None:
         # None auto-detects the pinned binary; "" disables the gate explicitly
         # (tests and hosts without the gateway install); a path pins one binary.
-        self._applier = ConfigApplier(
-            config_dir, filename, validator=build_validator(ag_binary)
-        )
+        self._applier = ConfigApplier(config_dir, filename, validator=build_validator(ag_binary))
         self._ag_db_path = ag_db_path
         self._config_dir = config_dir
         self._llm_port = int(llm_port)
@@ -165,9 +158,7 @@ class AgentgatewayAdapter:
                 Capability(
                     "routing.priority_failover", True, "1.7.0", "分层故障转移", verified=False
                 ),
-                Capability(
-                    "routing.weighted", True, "1.7.0", "加权路由 (ADR-014)", verified=False
-                ),
+                Capability("routing.weighted", True, "1.7.0", "加权路由 (ADR-014)", verified=False),
                 Capability(
                     "routing.conditional", True, "1.7.0", "条件路由 CEL (ADR-014)", verified=False
                 ),

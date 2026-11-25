@@ -23,12 +23,18 @@ describe("上游读取", () => {
     expect(rows).toHaveLength(fixtures.upstreams.length);
     const row = rows.find((item) => item.id === "up_01");
     expect(row).toBeDefined();
-    expect(row?.model_count).toBe(fixtures.upstreamModels.filter((model) => model.upstream_id === "up_01").length);
+    expect(row?.model_count).toBe(
+      fixtures.upstreamModels.filter((model) => model.upstream_id === "up_01").length,
+    );
   });
 
   it("get 不存在的上游抛 ApiError 404 not_found", async () => {
     const ops = memory.createMemoryUpstreams();
-    await expect(ops.get("up_zz")).rejects.toMatchObject({ name: "ApiError", status: 404, code: "not_found" });
+    await expect(ops.get("up_zz")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 404,
+      code: "not_found",
+    });
   });
 
   it("读操作返回克隆：改返回值不会污染 fixtures", async () => {
@@ -51,7 +57,9 @@ describe("上游写入", () => {
       api_key: "sk-test-123456",
       max_buffer_bytes: 1048576,
     });
-    expect(created.name).toBe(fixtures.upstreamNameFromBaseUrl("https://api.newco.example/v1", before));
+    expect(created.name).toBe(
+      fixtures.upstreamNameFromBaseUrl("https://api.newco.example/v1", before),
+    );
     expect(created.api_style).toBe("openai_chat");
     expect(created.enabled).toBe(true);
     const keys = await ops.listKeys(created.id);
@@ -69,7 +77,11 @@ describe("上游写入", () => {
   it("update 留空名称保持原名；enabled 与 transforms 落库", async () => {
     const ops = memory.createMemoryUpstreams();
     const original = await ops.get("up_01");
-    const updated = await ops.update("up_01", { name: "  ", enabled: false, transforms: { request: [] } });
+    const updated = await ops.update("up_01", {
+      name: "  ",
+      enabled: false,
+      transforms: { request: [] },
+    });
     expect(updated.name).toBe(original.name);
     expect(updated.enabled).toBe(false);
     expect(JSON.parse(updated.transforms ?? "null")).toEqual({ request: [] });
@@ -100,7 +112,12 @@ describe("源密钥组", () => {
   it("新增、改标签、批量删除", async () => {
     const ops = memory.createMemoryUpstreams();
     const created = await ops.createKey("up_01", { label: "主", api_key: "sk-primary-9999" });
-    expect(created).toMatchObject({ label: "主", masked: "…9999", key_suffix: "9999", last_test: null });
+    expect(created).toMatchObject({
+      label: "主",
+      masked: "…9999",
+      key_suffix: "9999",
+      last_test: null,
+    });
     const relabeled = await ops.updateKey("up_01", created.id, { label: "备用" });
     expect(relabeled.label).toBe("备用");
 
@@ -115,15 +132,22 @@ describe("源密钥组", () => {
   it("重复密钥抛 409 DUPLICATE_KEY，超过 20 把抛 KEY_LIMIT", async () => {
     const ops = memory.createMemoryUpstreams();
     await ops.createKey("up_01", { label: "", api_key: "sk-same-0001" });
-    await expect(ops.createKey("up_01", { label: "", api_key: "sk-same-0001" })).rejects.toMatchObject({
+    await expect(
+      ops.createKey("up_01", { label: "", api_key: "sk-same-0001" }),
+    ).rejects.toMatchObject({
       status: 409,
       code: "DUPLICATE_KEY",
     });
 
     for (let index = 1; index <= 20; index += 1) {
-      await ops.createKey("up_02", { label: "", api_key: "sk-bulk-" + String(index).padStart(4, "0") });
+      await ops.createKey("up_02", {
+        label: "",
+        api_key: "sk-bulk-" + String(index).padStart(4, "0"),
+      });
     }
-    await expect(ops.createKey("up_02", { label: "", api_key: "sk-bulk-9999" })).rejects.toMatchObject({
+    await expect(
+      ops.createKey("up_02", { label: "", api_key: "sk-bulk-9999" }),
+    ).rejects.toMatchObject({
       status: 409,
       code: "KEY_LIMIT",
     });
@@ -172,7 +196,10 @@ describe("源密钥组", () => {
 
   it("删除不存在的密钥抛 404", async () => {
     const ops = memory.createMemoryUpstreams();
-    await expect(ops.removeKey("up_01", "uk_missing")).rejects.toMatchObject({ status: 404, code: "not_found" });
+    await expect(ops.removeKey("up_01", "uk_missing")).rejects.toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
   });
 });
 
@@ -225,7 +252,10 @@ describe("改写规则", () => {
 
   it("previewTransforms 返回 before/after 示例", async () => {
     const ops = memory.createMemoryUpstreams();
-    const preview = await ops.previewTransforms("up_01", { ...fixtures.sampleTransforms, request_headers: [] });
+    const preview = await ops.previewTransforms("up_01", {
+      ...fixtures.sampleTransforms,
+      request_headers: [],
+    });
     expect(preview.upstream_id).toBe("up_01");
     expect(preview.before).toMatchObject({ model: "glm-5.3" });
     expect(preview.after).toMatchObject({ request: { set: { "x-trace": '"slipstream"' } } });

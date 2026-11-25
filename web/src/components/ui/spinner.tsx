@@ -18,8 +18,7 @@ const spinnerVariants = cva("animate-spin text-current motion-reduce:animate-non
 });
 
 export interface SpinnerProps
-  extends Omit<SVGProps<SVGSVGElement>, "ref">,
-    VariantProps<typeof spinnerVariants> {
+  extends Omit<SVGProps<SVGSVGElement>, "ref">, VariantProps<typeof spinnerVariants> {
   label?: string;
 }
 

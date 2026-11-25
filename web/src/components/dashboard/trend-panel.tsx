@@ -83,14 +83,21 @@ function SeriesTooltip({ active, payload, label, metric, currency, labels }: Ser
             {shown.map((row) => (
               <li key={row.key} className="flex items-baseline justify-between gap-2">
                 <span className="flex min-w-0 items-baseline gap-1.5">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80" />
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80"
+                  />
                   <span className="truncate">{labels[row.key] ?? row.key}</span>
                 </span>
-                <span className="shrink-0 tnum tabular-nums">{formatMetric(row.value, metric, currency)}</span>
+                <span className="shrink-0 tnum tabular-nums">
+                  {formatMetric(row.value, metric, currency)}
+                </span>
               </li>
             ))}
           </ul>
-          {rest > 0 && <div className="mt-1 text-[var(--tooltip-fg-muted)]">另有 {rest} 个成员</div>}
+          {rest > 0 && (
+            <div className="mt-1 text-[var(--tooltip-fg-muted)]">另有 {rest} 个成员</div>
+          )}
           <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-white/10 pt-1">
             <span className="text-[var(--tooltip-fg-muted)]">合计</span>
             <span className="tnum tabular-nums">{formatMetric(total, metric, currency)}</span>
@@ -106,11 +113,19 @@ function MoneyLegend() {
   return (
     <div className="flex items-center gap-3 text-2xs text-faint">
       <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: seriesVar(0) }} />
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 rounded-full"
+          style={{ backgroundColor: seriesVar(0) }}
+        />
         成本
       </span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: seriesVar(1) }} />
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 rounded-full"
+          style={{ backgroundColor: seriesVar(1) }}
+        />
         花费
       </span>
     </div>
@@ -166,7 +181,11 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
     <div className="chart-frame w-full min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <ChartRoot
-          data={isMoney ? moneyData : report.points.map((point) => ({ label: point.label, ...point.values }))}
+          data={
+            isMoney
+              ? moneyData
+              : report.points.map((point) => ({ label: point.label, ...point.values }))
+          }
           margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
         >
           <CartesianGrid strokeDasharray="3 5" vertical={false} stroke={palette.grid} />
@@ -198,8 +217,22 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
             <>
               {kind === "bar" ? (
                 <>
-                  <Bar dataKey="cost" name="成本" fill={seriesVar(0)} stroke="none" maxBarSize={26} isAnimationActive={false} />
-                  <Bar dataKey="charge" name="花费" fill={seriesVar(1)} stroke="none" maxBarSize={26} isAnimationActive={false} />
+                  <Bar
+                    dataKey="cost"
+                    name="成本"
+                    fill={seriesVar(0)}
+                    stroke="none"
+                    maxBarSize={26}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="charge"
+                    name="花费"
+                    fill={seriesVar(1)}
+                    stroke="none"
+                    maxBarSize={26}
+                    isAnimationActive={false}
+                  />
                 </>
               ) : (
                 <>
@@ -350,12 +383,16 @@ export function TrendPanel({
     if (!serverQuery && flow.data) setFullNodeCount(flow.data.nodes.length);
   }, [serverQuery, flow.data]);
   const serverNarrowed = serverSearch && serverQuery !== "";
-  const allowedMetrics = TREND_METRICS.filter((option) => !option.permission || can(option.permission));
+  const allowedMetrics = TREND_METRICS.filter(
+    (option) => !option.permission || can(option.permission),
+  );
   const metricOptions = isFlow
     ? allowedMetrics.filter((option) => option.value === "requests" || option.value === "tokens")
     : allowedMetrics;
   const fallback = metricOptions[0]?.value ?? "requests";
-  const effectiveMetric = metricOptions.some((option) => option.value === metric) ? metric : fallback;
+  const effectiveMetric = metricOptions.some((option) => option.value === metric)
+    ? metric
+    : fallback;
   useEffect(() => {
     if (effectiveMetric !== metric) onMetricChange(effectiveMetric);
   }, [effectiveMetric, metric, onMetricChange]);
@@ -417,7 +454,12 @@ export function TrendPanel({
               }}
             >
               {metricOptions.map((item) => (
-                <ToggleGroupItem key={item.value} value={item.value} className={CHIP} title={item.hint}>
+                <ToggleGroupItem
+                  key={item.value}
+                  value={item.value}
+                  className={CHIP}
+                  title={item.hint}
+                >
                   {item.label}
                 </ToggleGroupItem>
               ))}
@@ -465,7 +507,12 @@ export function TrendPanel({
                 }}
               >
                 {metricOptions.map((item) => (
-                  <ToggleGroupItem key={item.value} value={item.value} className={CHIP} title={item.hint}>
+                  <ToggleGroupItem
+                    key={item.value}
+                    value={item.value}
+                    className={CHIP}
+                    title={item.hint}
+                  >
                     {item.label}
                   </ToggleGroupItem>
                 ))}

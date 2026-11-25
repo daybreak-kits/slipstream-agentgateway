@@ -108,9 +108,7 @@ def _snapshot(db_path: Path) -> tuple[list[tuple], list[tuple], str]:
 
     connection = sqlite3.connect(db_path)
     try:
-        upstreams = list(
-            connection.execute("SELECT id, api_key_enc FROM upstreams ORDER BY id")
-        )
+        upstreams = list(connection.execute("SELECT id, api_key_enc FROM upstreams ORDER BY id"))
         keys = list(
             connection.execute(
                 "SELECT upstream_id, label, key_suffix FROM upstream_keys ORDER BY id"

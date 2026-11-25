@@ -9,11 +9,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -84,122 +80,123 @@ export function Combobox({
   return (
     <div className={cn("min-w-0", className)}>
       <TooltipProvider delayDuration={150}>
-        <Tooltip
-          open={tooltipOpen}
-          onOpenChange={(next) => setTooltipOpen(next && overflowing)}
-        >
+        <Tooltip open={tooltipOpen} onOpenChange={(next) => setTooltipOpen(next && overflowing)}>
           <Popover
             open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setQuery("");
-        }}
-      >
+            onOpenChange={(next) => {
+              setOpen(next);
+              if (!next) setQuery("");
+            }}
+          >
             <TooltipTrigger asChild>
               <PopoverTrigger asChild>
                 <button
                   type="button"
                   role="combobox"
-            aria-expanded={open}
-            aria-label={ariaLabel ?? placeholder}
-            className={cn(
-              "flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-sm text-title transition-colors hover:bg-surface-2 focus-visible:border-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
-              highlighted && "filter-dirty border-warning",
-            )}
-          >
-                <span
-                  ref={labelRef}
+                  aria-expanded={open}
+                  aria-label={ariaLabel ?? placeholder}
                   className={cn(
-                    "min-w-0 flex-1 truncate",
-                    selected ? "text-title" : "text-faint",
+                    "flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-sm text-title transition-colors hover:bg-surface-2 focus-visible:border-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
+                    highlighted && "filter-dirty border-warning",
                   )}
                 >
-                  {selectedLabel}
-                </span>
-            {loading ? (
-              <Spinner size="sm" className="shrink-0 text-faint" aria-hidden="true" />
-            ) : null}
-            <ChevronDown
-              className={cn(
-                "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
-                open && "rotate-180",
-              )}
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
+                  <span
+                    ref={labelRef}
+                    className={cn(
+                      "min-w-0 flex-1 truncate",
+                      selected ? "text-title" : "text-faint",
+                    )}
+                  >
+                    {selectedLabel}
+                  </span>
+                  {loading ? (
+                    <Spinner size="sm" className="shrink-0 text-faint" aria-hidden="true" />
+                  ) : null}
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
+                      open && "rotate-180",
+                    )}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 </button>
               </PopoverTrigger>
             </TooltipTrigger>
 
-          <PopoverContent
-          align="start"
-          sideOffset={6}
-          className="w-72 p-0 motion-reduce:animate-none"
-        >
-          <Command>
-            <CommandInput
-              value={query}
-              onValueChange={setQuery}
-              placeholder={searchPlaceholder}
-              className="h-9 text-sm"
-            />
-            <CommandList>
-              <CommandEmpty>{loading ? "正在搜索…" : emptyText}</CommandEmpty>
-              <CommandGroup>
-                <CommandItem
-                  value={SELECT_ALL_VALUE}
-                  forceMount
-                  onSelect={() => choose("")}
-                  className="text-faint"
-                >
-                  <span className="min-w-0 flex-1 truncate">{placeholder}</span>
-                  {value ? null : (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2} aria-hidden="true" />
-                  )}
-                </CommandItem>
-                {options.map((option) => {
-                  const checked = option.value === value;
-                  return (
+            <PopoverContent
+              align="start"
+              sideOffset={6}
+              className="w-72 p-0 motion-reduce:animate-none"
+            >
+              <Command>
+                <CommandInput
+                  value={query}
+                  onValueChange={setQuery}
+                  placeholder={searchPlaceholder}
+                  className="h-9 text-sm"
+                />
+                <CommandList>
+                  <CommandEmpty>{loading ? "正在搜索…" : emptyText}</CommandEmpty>
+                  <CommandGroup>
                     <CommandItem
-                      key={option.value}
-                      value={`${option.label} ${option.description ?? ""} ${option.value}`}
-                      onSelect={() => choose(option.value)}
-                      className="items-start"
+                      value={SELECT_ALL_VALUE}
+                      forceMount
+                      onSelect={() => choose("")}
+                      className="text-faint"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            "block truncate",
-                            checked ? "text-primary" : "text-title",
-                          )}
-                        >
-                          {option.label}
-                        </span>
-                        {option.description ? (
-                          <span className="mt-0.5 block truncate text-xs text-faint">
-                            {option.description}
-                          </span>
-                        ) : null}
-                      </span>
-                      {checked ? (
+                      <span className="min-w-0 flex-1 truncate">{placeholder}</span>
+                      {value ? null : (
                         <Check
-                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary"
+                          className="h-3.5 w-3.5 shrink-0 text-primary"
                           strokeWidth={2}
                           aria-hidden="true"
                         />
-                      ) : null}
+                      )}
                     </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
-            {truncated ? (
-              <p className="border-t border-border px-3 py-2 text-xs text-faint">
-                仅显示前 50 项，继续输入缩小范围
-              </p>
-            ) : null}
-          </Command>
-          </PopoverContent>
+                    {options.map((option) => {
+                      const checked = option.value === value;
+                      return (
+                        <CommandItem
+                          key={option.value}
+                          value={`${option.label} ${option.description ?? ""} ${option.value}`}
+                          onSelect={() => choose(option.value)}
+                          className="items-start"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span
+                              className={cn(
+                                "block truncate",
+                                checked ? "text-primary" : "text-title",
+                              )}
+                            >
+                              {option.label}
+                            </span>
+                            {option.description ? (
+                              <span className="mt-0.5 block truncate text-xs text-faint">
+                                {option.description}
+                              </span>
+                            ) : null}
+                          </span>
+                          {checked ? (
+                            <Check
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                </CommandList>
+                {truncated ? (
+                  <p className="border-t border-border px-3 py-2 text-xs text-faint">
+                    仅显示前 50 项，继续输入缩小范围
+                  </p>
+                ) : null}
+              </Command>
+            </PopoverContent>
           </Popover>
           <TooltipContent>{selectedLabel}</TooltipContent>
         </Tooltip>

@@ -36,9 +36,27 @@ function quantileOf(block: LatencyBlockOut | undefined, key: QuantileKey): numbe
  * 配对样本 < min_samples 时后端给 null，界面显示「样本不足」。
  */
 export function LatencyCards({ window, data, loading, error, onRetry }: LatencyCardsProps) {
-  const rows: Array<{ key: string; label: string; hint: string; block: LatencyBlockOut | undefined; color: string }> = [
-    { key: "ttft", label: "首字延迟 TTFT", hint: "请求到首个词元", block: data?.ttft, color: seriesVar(0) },
-    { key: "total", label: "总体耗时", hint: "请求到响应结束", block: data?.total, color: seriesVar(1) },
+  const rows: Array<{
+    key: string;
+    label: string;
+    hint: string;
+    block: LatencyBlockOut | undefined;
+    color: string;
+  }> = [
+    {
+      key: "ttft",
+      label: "首字延迟 TTFT",
+      hint: "请求到首个词元",
+      block: data?.ttft,
+      color: seriesVar(0),
+    },
+    {
+      key: "total",
+      label: "总体耗时",
+      hint: "请求到响应结束",
+      block: data?.total,
+      color: seriesVar(1),
+    },
   ];
 
   return (
@@ -49,7 +67,11 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
       error={error}
       onRetry={onRetry}
     >
-      <div role="group" aria-label="延迟分位横条图：首字延迟与总体耗时的 P50 / P75 / P95 / P99" className="space-y-3">
+      <div
+        role="group"
+        aria-label="延迟分位横条图：首字延迟与总体耗时的 P50 / P75 / P95 / P99"
+        className="space-y-3"
+      >
         <div className="grid gap-x-5" style={GRID_COLUMNS}>
           <span aria-hidden="true" />
           {QUANTILES.map((quantile) => (
@@ -60,7 +82,10 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         </div>
         {rows.map((row) => {
           const values = QUANTILES.map((quantile) => quantileOf(row.block, quantile.key));
-          const rowMax = values.reduce<number>((peak, value) => (value !== null && value > peak ? value : peak), 0);
+          const rowMax = values.reduce<number>(
+            (peak, value) => (value !== null && value > peak ? value : peak),
+            0,
+          );
           return (
             <div key={row.key} className="grid gap-x-5" style={GRID_COLUMNS}>
               <div className="min-w-0">

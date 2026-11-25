@@ -1,4 +1,4 @@
-"use client"
+"use client";
 
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -72,7 +72,8 @@ function isKeyboardFocus(target: EventTarget | null): boolean {
 }
 
 /** SSR 没有布局，用 useEffect 代替 useLayoutEffect，避免渲染期告警。 */
-const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
 
 export function HoverInfo({
   children,
@@ -94,7 +95,8 @@ export function HoverInfo({
 
   React.useEffect(() => setMounted(true), []);
 
-  const hasContent = content !== null && content !== undefined && content !== "" && content !== false;
+  const hasContent =
+    content !== null && content !== undefined && content !== "" && content !== false;
   /** 禁用或没有详情可展示：稳定态——不浮层、不抢焦点落点。 */
   const inert = disabled || !hasContent;
 
@@ -155,7 +157,12 @@ export function HoverInfo({
     if (space[resolved] < needed) {
       const alternative = opposite[resolved];
       // 对侧放得下就翻过去；两侧都不够时选空间更大的一侧，交给限高收拢。
-      resolved = space[alternative] >= needed ? alternative : space[alternative] > space[resolved] ? alternative : resolved;
+      resolved =
+        space[alternative] >= needed
+          ? alternative
+          : space[alternative] > space[resolved]
+            ? alternative
+            : resolved;
     }
 
     let top = 0;

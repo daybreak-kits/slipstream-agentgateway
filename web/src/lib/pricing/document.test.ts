@@ -87,12 +87,10 @@ describe("价目 JSON 文档：解析与形状校验", () => {
 
   it("顶层必须是对象，upstream_models 必填且非空", () => {
     expect(issuesOf("[]")).toEqual(["JSON 顶层必须是对象"]);
-    expect(issuesOf(JSON.stringify({ schema_version: 1 }))).toEqual([
-      "缺少 upstream_models 数组",
+    expect(issuesOf(JSON.stringify({ schema_version: 1 }))).toEqual(["缺少 upstream_models 数组"]);
+    expect(issuesOf(JSON.stringify({ schema_version: 1, upstream_models: {} }))).toEqual([
+      "upstream_models 必须是数组",
     ]);
-    expect(
-      issuesOf(JSON.stringify({ schema_version: 1, upstream_models: {} })),
-    ).toEqual(["upstream_models 必须是数组"]);
     expect(issuesOf(JSON.stringify({ schema_version: 1, upstream_models: [] }))).toEqual([
       "upstream_models 不能为空（至少一行）",
     ]);
@@ -102,13 +100,9 @@ describe("价目 JSON 文档：解析与形状校验", () => {
     const topLevel = issuesOf(JSON.stringify({ ...exported, extra: true }));
     expect(topLevel.some((message) => message.includes("extra"))).toBe(true);
 
-    const rowLevel = issuesOf(
-      documentWith([{ id: "m1", name: "gpt-a", enabled: true }]),
-    );
+    const rowLevel = issuesOf(documentWith([{ id: "m1", name: "gpt-a", enabled: true }]));
     expect(
-      rowLevel.some(
-        (message) => message.includes("未知字段") && message.includes("enabled"),
-      ),
+      rowLevel.some((message) => message.includes("未知字段") && message.includes("enabled")),
     ).toBe(true);
   });
 
@@ -122,9 +116,7 @@ describe("价目 JSON 文档：解析与形状校验", () => {
     expect(issuesOf(JSON.stringify({ ...exported, exported_at_ms: 1.5 }))).toContain(
       "exported_at_ms 必须是整数毫秒时间戳",
     );
-    expect(issuesOf(JSON.stringify({ ...exported, meta: [] }))).toEqual([
-      "meta 必须是对象或 null",
-    ]);
+    expect(issuesOf(JSON.stringify({ ...exported, meta: [] }))).toEqual(["meta 必须是对象或 null"]);
   });
 
   it("缺少 schema_version 时按后端默认值 1 接受", () => {
@@ -170,9 +162,9 @@ describe("价目 JSON 文档：逐行定位与字段校验", () => {
       { id: "a1", name: "dup" },
       { id: "a2", name: "dup" },
     ];
-    expect(
-      issuesOf(documentWith([{ name: "dup", cost_input_per_1m: "1" }]), ambiguous),
-    ).toEqual(["模型名重名歧义: dup（2 条同名模型，请改用 id 定位）"]);
+    expect(issuesOf(documentWith([{ name: "dup", cost_input_per_1m: "1" }]), ambiguous)).toEqual([
+      "模型名重名歧义: dup（2 条同名模型，请改用 id 定位）",
+    ]);
     expect(
       issuesOf(
         documentWith([
@@ -196,9 +188,7 @@ describe("价目 JSON 文档：逐行定位与字段校验", () => {
   });
 
   it("id/name/model_type 必须是字符串或 null", () => {
-    expect(issuesOf(documentWith([{ id: 1, name: "gpt-a" }]))).toEqual([
-      "id 必须是字符串或 null",
-    ]);
+    expect(issuesOf(documentWith([{ id: 1, name: "gpt-a" }]))).toEqual(["id 必须是字符串或 null"]);
     expect(issuesOf(documentWith([{ name: false }]))).toEqual(["name 必须是字符串或 null"]);
     expect(issuesOf(documentWith([{ id: "m1", model_type: 3 }]))).toEqual([
       "model_type 必须是字符串或 null",
@@ -355,9 +345,7 @@ describe("价目导入失败：后端逐行错误归一", () => {
   it("details.errors 缺失或形状不符时返回空数组，缺省字段有兜底", () => {
     expect(normalizePriceImportErrors(new ApiError(422, "x", "y"))).toEqual([]);
     expect(
-      normalizePriceImportErrors(
-        new ApiError(422, "x", "y", "", { errors: [{ id: "m1" }] }),
-      ),
+      normalizePriceImportErrors(new ApiError(422, "x", "y", "", { errors: [{ id: "m1" }] })),
     ).toEqual([{ index: 0, id: "m1", name: null, message: "未知错误" }]);
   });
 });

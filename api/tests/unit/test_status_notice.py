@@ -164,12 +164,8 @@ def test_unchanged_conclusion_skips_the_app_settings_writes(engine_and_sessionma
         second_state = session.get(AppSettingORM, STATUS_STATE_KEY)
 
     assert second_notice.value_json == first_notice.value_json
-    assert second_notice.updated_at_ms == first_notice.updated_at_ms, (
-        "同结论重跑不得重写 notice 行"
-    )
-    assert second_state.updated_at_ms == first_state.updated_at_ms, (
-        "同结论重跑不得重写 state 行"
-    )
+    assert second_notice.updated_at_ms == first_notice.updated_at_ms, "同结论重跑不得重写 notice 行"
+    assert second_state.updated_at_ms == first_state.updated_at_ms, "同结论重跑不得重写 state 行"
 
     with factory() as session:
         apply_check_result(session, {"config_hash": _ok()}, T0 + 7200_000)
@@ -260,9 +256,7 @@ def test_unreachable_status_is_unknown_never_a_false_mismatch(engine_and_session
 def test_running_hash_absent_is_unknown(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _add_active_revision(factory, "a" * 64)
-    result = run_status_check(
-        factory, adapter=_StubStatusAdapter(_status(None)), now=T0
-    )
+    result = run_status_check(factory, adapter=_StubStatusAdapter(_status(None)), now=T0)
     assert result["checks"]["config_hash"]["status"] == "unknown"
     with factory() as session:
         assert read_status(session)["notices"] == []
@@ -270,9 +264,7 @@ def test_running_hash_absent_is_unknown(engine_and_sessionmaker):
 
 def test_no_active_revision_is_unknown(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
-    result = run_status_check(
-        factory, adapter=_StubStatusAdapter(_status("b" * 64)), now=T0
-    )
+    result = run_status_check(factory, adapter=_StubStatusAdapter(_status("b" * 64)), now=T0)
     assert result["checks"]["config_hash"]["status"] == "unknown"
 
 

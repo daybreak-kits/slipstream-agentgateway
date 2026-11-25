@@ -32,9 +32,7 @@ class QueryTokenSpec:
 
 QUERY_TOKEN_SPECS = (
     QueryTokenSpec("model:glm", "匹配公开模型或上游模型名", "model:glm-5.3"),
-    QueryTokenSpec(
-        "upstream:zai", "匹配上游标识（provider）或上游模型名", "upstream:zai"
-    ),
+    QueryTokenSpec("upstream:zai", "匹配上游标识（provider）或上游模型名", "upstream:zai"),
     QueryTokenSpec("user:alice", "匹配用户 ID 或用户名称", "user:alice"),
     QueryTokenSpec(
         "key:WXYZ",
@@ -44,9 +42,7 @@ QUERY_TOKEN_SPECS = (
     QueryTokenSpec("status:200", "精确 HTTP 状态码", "status:200"),
     QueryTokenSpec("status:5xx", "按状态码段筛选（1xx 至 5xx）", "status:5xx"),
     QueryTokenSpec("latency>500", "总耗时大于 N 毫秒", "latency>500"),
-    QueryTokenSpec(
-        "latency<200", "总耗时小于 N 毫秒（0 耗时不匹配）", "latency<200"
-    ),
+    QueryTokenSpec("latency<200", "总耗时小于 N 毫秒（0 耗时不匹配）", "latency<200"),
     QueryTokenSpec("ttft>300", "首字时间大于 N 毫秒", "ttft>300"),
     QueryTokenSpec("cache>30", "缓存命中比例大于 N%（0 至 100）", "cache>30"),
     QueryTokenSpec(

@@ -71,8 +71,7 @@ export const TABLE_FIXED_LAYOUT_CLASS = "table-fixed";
  * 3.5rem——文案在「测试 / 测试中」、空态与结果态之间切换时按钮不塌缩，操作列不抖动。
  * 仅在 `layout="fixed"` 的表格（及密钥表）使用；普通表格继续用 ACTION_CELL_WRAPPER_CLASS。
  */
-export const STABLE_ACTION_CELL_WRAPPER_CLASS =
-  ACTION_CELL_WRAPPER_CLASS + " [&_button]:min-w-14";
+export const STABLE_ACTION_CELL_WRAPPER_CLASS = ACTION_CELL_WRAPPER_CLASS + " [&_button]:min-w-14";
 
 /**
  * 结果列固定两行槽位（W8 t03）：第一行 22px（结果徽章/摘要）、第二行 18px（时间/补充），

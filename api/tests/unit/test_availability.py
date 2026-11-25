@@ -196,9 +196,7 @@ def test_model_patch_cooldown_is_one_managed_rule_and_projection(
         assert view.cooldown_until_ms == deadline
         assert row.id in snapshot.excluded_upstream_model_ids
 
-        release_model_cooldown(
-            session, scope="upstream_model", scope_id=ids["upstream_model_id"]
-        )
+        release_model_cooldown(session, scope="upstream_model", scope_id=ids["upstream_model_id"])
         session.commit()
         assert session.get(AvailabilityRuleORM, rule.id) is None
         assert row.cooldown_until_ms == 0
@@ -327,9 +325,7 @@ def test_managed_rule_wins_over_a_stale_projection(engine_and_sessionmaker) -> N
         view = evaluate(session).upstream_model_view(row)
         assert view.state is AvailabilityState.COOLING
         assert view.cooldown_until_ms == managed_deadline
-        sync_cooldown_projection(
-            session, scope="upstream_model", scope_id=ids["upstream_model_id"]
-        )
+        sync_cooldown_projection(session, scope="upstream_model", scope_id=ids["upstream_model_id"])
         assert row.cooldown_until_ms == managed_deadline
 
 
@@ -491,9 +487,7 @@ def test_enable_releases_managed_cooldown_and_skips_window(
         info = _enable(session, row.id, _at(2, 3, 0))
         assert info is not None and info["rule_ids"] == [rule.id]
         # 启用 keeps its old reset semantics for the managed once-cooldown...
-        managed = session.get(
-            AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", row.id)
-        )
+        managed = session.get(AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", row.id))
         assert managed is None
         # ...while only the periodic window gets the one-shot exception.
         view = evaluate(session, _at(2, 3, 30)).upstream_model_view(row)
@@ -634,9 +628,7 @@ def test_skipped_window_returns_the_target_to_the_rendered_ir(
             created_at_ms=0,
         )
         session.add(spare)
-        session.add(
-            PublicModelORM(id="pmdl_spare", name="spare-pm", created_at_ms=0)
-        )
+        session.add(PublicModelORM(id="pmdl_spare", name="spare-pm", created_at_ms=0))
         session.add(
             ModelTargetORM(
                 id="mt_spare",
@@ -670,9 +662,7 @@ def test_skipped_window_returns_the_target_to_the_rendered_ir(
         ir, _keys = build_render_plan(session, revision="rev_skip_cooling")
         assert {model.name for model in ir.public_models} == {"spare-pm"}
 
-        info = enable_model_availability(
-            session, scope="upstream_model", scope_id=row.id
-        )
+        info = enable_model_availability(session, scope="upstream_model", scope_id=row.id)
         assert info is not None and info["skip_until_ms"] > now_ms()
         ir, _keys = build_render_plan(session, revision="rev_skip_ok")
         assert {model.name for model in ir.public_models} == {"flagship", "spare-pm"}
@@ -708,9 +698,7 @@ def test_periodic_create_conflicts_with_an_active_once_cooldown(
     row_id = ids["upstream_model_id"]
     deadline = now_ms() + 3_600_000
     with factory() as session:
-        set_model_cooldown(
-            session, scope="upstream_model", scope_id=row_id, until_ms=deadline
-        )
+        set_model_cooldown(session, scope="upstream_model", scope_id=row_id, until_ms=deadline)
         with pytest.raises(AppError) as raised:
             create_rule(
                 session,
@@ -882,15 +870,12 @@ def test_set_model_cooldown_is_rejected_inside_a_periodic_window(
 
         # Outside the window the same write is allowed.
         freeze_clock(_at(2, 5, 0))
-        assert (
-            set_model_cooldown(
-                session,
-                scope="upstream_model",
-                scope_id=row.id,
-                until_ms=_at(2, 6, 0),
-            )
-            == _at(2, 6, 0)
-        )
+        assert set_model_cooldown(
+            session,
+            scope="upstream_model",
+            scope_id=row.id,
+            until_ms=_at(2, 6, 0),
+        ) == _at(2, 6, 0)
 
 
 def test_rule_update_conflict_checks_only_structural_changes(
@@ -948,14 +933,10 @@ def test_release_deletes_the_once_rule_and_skips_the_active_window(
         row = session.get(UpstreamModelORM, ids["upstream_model_id"])
         periodic = _daily_rule(session, row.id)  # 02:00-04:00
         session.flush()
-        set_model_cooldown(
-            session, scope="upstream_model", scope_id=row.id, until_ms=_at(2, 6, 0)
-        )
+        set_model_cooldown(session, scope="upstream_model", scope_id=row.id, until_ms=_at(2, 6, 0))
 
         freeze_clock(_at(2, 3, 0))  # now inside the periodic window
-        info = release_model_cooldown(
-            session, scope="upstream_model", scope_id=row.id
-        )
+        info = release_model_cooldown(session, scope="upstream_model", scope_id=row.id)
         assert info is not None
         assert info["rule_ids"] == [periodic.id]
         assert info["skip_until_ms"] == _at(2, 4, 0)
@@ -995,9 +976,6 @@ def test_public_model_cooldown_writes_are_rejected(engine_and_sessionmaker) -> N
         assert raised_rule.value.code is ErrorCode.VALIDATION_ERROR
         # A ban on a public model is still a first-class measure.
         assert (
-            create_rule(
-                session, kind="ban", scope="public_model", scope_id=ids["public_id"]
-            ).kind
+            create_rule(session, kind="ban", scope="public_model", scope_id=ids["public_id"]).kind
             == "ban"
         )
-

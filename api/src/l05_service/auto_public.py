@@ -26,9 +26,7 @@ def auto_public_name(upstream_name: str, model_name: str) -> str:
 
 
 def _find_by_name(session: Session, name: str) -> PublicModelORM | None:
-    return session.scalars(
-        select(PublicModelORM).where(PublicModelORM.name == name)
-    ).first()
+    return session.scalars(select(PublicModelORM).where(PublicModelORM.name == name)).first()
 
 
 def _target(
@@ -55,9 +53,7 @@ def ensure_auto_public_model(
     """
     upstream = session.get(UpstreamORM, upstream_model.upstream_id)
     if upstream is None:
-        raise AppError(
-            ErrorCode.NOT_FOUND, f"upstream not found: {upstream_model.upstream_id}"
-        )
+        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_model.upstream_id}")
     name = auto_public_name(upstream.name, upstream_model.name)
     public = _find_by_name(session, name)
     if public is None:
@@ -171,9 +167,7 @@ def rename_for_upstream_model(
     return public
 
 
-def remove_for_upstream_model(
-    session: Session, upstream_model_id: str
-) -> list[PublicModelORM]:
+def remove_for_upstream_model(session: Session, upstream_model_id: str) -> list[PublicModelORM]:
     """Drop the auto row/target when its upstream model disappears.
 
     Only rows with auto_generated=True are removed. A hand-authored public model
@@ -183,9 +177,7 @@ def remove_for_upstream_model(
     removed: list[PublicModelORM] = []
     targets = list(
         session.scalars(
-            select(ModelTargetORM).where(
-                ModelTargetORM.upstream_model_id == upstream_model_id
-            )
+            select(ModelTargetORM).where(ModelTargetORM.upstream_model_id == upstream_model_id)
         ).all()
     )
     for target in targets:

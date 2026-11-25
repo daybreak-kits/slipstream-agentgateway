@@ -48,9 +48,7 @@ class _DataPlane:
         return Client()
 
 
-def test_probe_uses_internal_key_and_auto_public_name(
-    client, engine_and_sessionmaker, monkeypatch
-):
+def test_probe_uses_internal_key_and_auto_public_name(client, engine_and_sessionmaker, monkeypatch):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     plane = _DataPlane(
@@ -85,9 +83,7 @@ def test_probe_uses_internal_key_and_auto_public_name(
     assert request["headers"]["Authorization"].startswith("Bearer sk-")
 
 
-def test_upstream_error_is_reported_without_raising(
-    client, engine_and_sessionmaker, monkeypatch
-):
+def test_upstream_error_is_reported_without_raising(client, engine_and_sessionmaker, monkeypatch):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     plane = _DataPlane(
@@ -124,9 +120,7 @@ def test_data_plane_auth_failure_points_at_missing_config_apply(
     assert "保存并下发" in item["message"]
 
 
-def test_unknown_model_and_foreign_model_are_422(
-    client, engine_and_sessionmaker
-):
+def test_unknown_model_and_foreign_model_are_422(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     response = client.post(
@@ -136,9 +130,7 @@ def test_unknown_model_and_foreign_model_are_422(
     assert response.status_code == 422
 
 
-def test_test_results_are_read_from_usage_log(
-    client, engine_and_sessionmaker
-):
+def test_test_results_are_read_from_usage_log(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     with factory() as session:
@@ -163,9 +155,7 @@ def test_test_results_are_read_from_usage_log(
         session.commit()
         public_name = public.name
 
-    response = client.get(
-        f"/admin/upstreams/{ids['upstream_id']}/models/test-results"
-    )
+    response = client.get(f"/admin/upstreams/{ids['upstream_id']}/models/test-results")
     assert response.status_code == 200, response.text
     item = response.json()["items"][0]
     assert item["public_model"] == public_name
@@ -175,9 +165,7 @@ def test_test_results_are_read_from_usage_log(
     assert item["input_tokens"] == 12
 
 
-def test_new_upstream_model_auto_registers_public_model(
-    client, engine_and_sessionmaker
-):
+def test_new_upstream_model_auto_registers_public_model(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = client.post(
@@ -186,15 +174,11 @@ def test_new_upstream_model_auto_registers_public_model(
     )
     assert created.status_code == 201, created.text
     with factory() as session:
-        public = session.query(PublicModelORM).filter_by(
-            name="upstream-example/deepseek-v3"
-        ).one()
+        public = session.query(PublicModelORM).filter_by(name="upstream-example/deepseek-v3").one()
         assert public.auto_generated is True
 
 
-def test_rename_upstream_model_keeps_auto_public_name_in_sync(
-    client, engine_and_sessionmaker
-):
+def test_rename_upstream_model_keeps_auto_public_name_in_sync(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     with factory() as session:
@@ -205,14 +189,9 @@ def test_rename_upstream_model_keeps_auto_public_name_in_sync(
         old_name = public.name
         assert old_name == "upstream-example/glm-5.3"
         model.name = "glm-5.3-renamed"
-        auto_public.rename_for_upstream_model(
-            session, model, old_model_name="glm-5.3"
-        )
+        auto_public.rename_for_upstream_model(session, model, old_model_name="glm-5.3")
         session.commit()
         assert public.name == "upstream-example/glm-5.3-renamed"
         assert (
-            session.query(PublicModelORM)
-            .filter_by(name="upstream-example/glm-5.3")
-            .first()
-            is None
+            session.query(PublicModelORM).filter_by(name="upstream-example/glm-5.3").first() is None
         )

@@ -48,12 +48,7 @@ export interface ChatMessagePayload {
 
 /** 思考内容的载体；顺序即归一化优先级。 */
 export type ThinkingCarrier =
-  | "reasoning_content"
-  | "reasoning"
-  | "thinking"
-  | "parts"
-  | "inline_tag"
-  | "none";
+  "reasoning_content" | "reasoning" | "thinking" | "parts" | "inline_tag" | "none";
 
 export interface ThinkingExtraction {
   /** 去掉思考内容后的正文。 */

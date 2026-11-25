@@ -7,7 +7,12 @@ import { Spinner } from "@/components/ui/spinner";
  */
 export function RouteFallback() {
   return (
-    <div className="flex flex-col gap-4 px-1 py-2" role="status" aria-live="polite" aria-label="页面加载中">
+    <div
+      className="flex flex-col gap-4 px-1 py-2"
+      role="status"
+      aria-live="polite"
+      aria-label="页面加载中"
+    >
       <div className="flex items-center gap-2 text-2sm text-muted-foreground">
         <Spinner size="sm" />
         <span>页面加载中…</span>

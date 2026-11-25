@@ -37,11 +37,7 @@ def test_price_books_rounds_once_and_applies_markup() -> None:
     result = money.price_books(
         {"input": 1000, "output": 2000},
         _cost_book(),
-        {
-            "request": SimpleNamespace(
-                id="c-markup", mode="markup", value=12_000, currency="CNY"
-            )
-        },
+        {"request": SimpleNamespace(id="c-markup", mode="markup", value=12_000, currency="CNY")},
     )
     # numerator = 1000*2.5M + 2000*10M = 22.5e9; cost 22_500 micro; charge x1.2 = 27_000
     assert result.cost_micro == 22_500

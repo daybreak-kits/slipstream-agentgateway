@@ -2,4 +2,3 @@
 
 Layering rule (docs/DECISIONS.md ADR-006): this layer imports nothing from l02..l07.
 """
-

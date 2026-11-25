@@ -258,9 +258,7 @@ def _offset_at(ms: int, tz: ZoneInfo) -> int:
     return int(_local(ms, tz).utcoffset().total_seconds() * 1000)
 
 
-def _offset_segments(
-    tz: ZoneInfo, from_ms: int, to_ms: int
-) -> list[tuple[int, int, int]]:
+def _offset_segments(tz: ZoneInfo, from_ms: int, to_ms: int) -> list[tuple[int, int, int]]:
     """UTC-offset runs [start, end) covering [from_ms, to_ms], exact to the minute.
 
     Zones change offset at DST transitions; probing hourly and bisecting the
@@ -840,9 +838,7 @@ def build_timeseries(
 
     members = []
     for member_id, _agg in selected:
-        label = (
-            f"其他（{len(folded)}）" if member_id == other_id else member_id.split(":", 1)[1]
-        )
+        label = f"其他（{len(folded)}）" if member_id == other_id else member_id.split(":", 1)[1]
         entry = {
             "id": member_id,
             "label": label,
@@ -1091,9 +1087,7 @@ def _flow_keep_subgraph(
     keep: set[str],
 ) -> tuple[dict[tuple[str, str], dict[str, int]], dict[str, dict]]:
     """只保留闭包内节点与其之间的聚合边；边值维持窗口聚合口径，不改写。"""
-    kept_links = {
-        pair: slot for pair, slot in links.items() if pair[0] in keep and pair[1] in keep
-    }
+    kept_links = {pair: slot for pair, slot in links.items() if pair[0] in keep and pair[1] in keep}
     kept_meta = {node_id: meta for node_id, meta in node_meta.items() if node_id in keep}
     return kept_links, kept_meta
 
