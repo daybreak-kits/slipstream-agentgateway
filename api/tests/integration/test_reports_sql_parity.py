@@ -681,6 +681,9 @@ def seeded(engine_and_sessionmaker, monkeypatch):
         )
         session.add(PublicModelORM(id="pm_a", name="nebula-chat-1", created_at_ms=AT))
         session.add(PublicModelORM(id="pm_b", name="nebula-chat-2", created_at_ms=AT))
+        # Placeholder for the orphan-label case: the API falls back to the event
+        # snapshot because this row carries no display name.
+        session.add(PublicModelORM(id="pm_gone", name="", created_at_ms=AT))
         session.add(
             ApiKeyORM(
                 id="key_a",
