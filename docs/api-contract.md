@@ -773,7 +773,7 @@ HTTPS + `SameSite=None; Secure`，本 ticket 不启用。
 
 ## 8. 附录：逐接口 curl + 真实响应（2026-11-17 03:2x 对 3700 实测）
 
-> **历史实测快照**：端点、字段与错误语义以正文（§0 至 §7）为准；此后删除的端点（`PUT /admin/public-models/{id}/targets`、`GET /admin/traces/{trace_id}`）与新增端点（`POST .../models/probe`、`GET .../attempts`、flow `collapse`）不逐一回填本附录。示例响应里的旧字段（如单密钥时代的 `channel` 措辞）按「上游/公开模型」理解。
+> **历史实测快照**：端点、字段与错误语义以正文（§0 至 §7）与 §9 自动总表为准；此后删除的端点（`PUT /admin/public-models/{id}/targets`、`GET /admin/traces/{trace_id}`）与新增端点（`POST .../models/probe`、`GET .../attempts`、flow `collapse`）不逐一回填本附录。示例响应里的旧字段（如单密钥时代的 `channel` 措辞）按「上游/公开模型」理解。
 
 所有示例共用：
 
