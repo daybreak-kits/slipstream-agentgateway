@@ -34,7 +34,7 @@ python scripts/migrate_priority_v2.py --database-url sqlite:///./.data_store/sli
 python scripts/migrate_multikey_v2.py --database-url sqlite:///./.data_store/slipstream.db
 
 # 2) 控制面（管理台后端）
-$env:PYTHONPATH="src"; python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700
+$env:PYTHONPATH="src"; python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 
 # 3) 管理台（单端口：构建产物由控制面 3700 同源托管）
 cd web

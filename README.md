@@ -100,7 +100,7 @@ python scripts/seed_demo.py
 ### 3）起控制面（3700）
 
 ```bash
-python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700
+python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 ```
 
 成功判据：另开终端访问 `http://127.0.0.1:3700/admin/health`，返回 `{"status":"ok","ir_version":"...","adapter":"agentgateway",...}`。

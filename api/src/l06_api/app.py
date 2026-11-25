@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
+from starlette.datastructures import MutableHeaders
 
 from l01_core.cors import cors_origins
 from l01_core.crypto import AesGcmBox, SecretBox
@@ -71,9 +72,7 @@ logger = logging.getLogger("slipstream.startup")
 #: Anything else is replaced by a freshly minted id instead of being rejected --
 #: a broken tracing header must not break the request itself.
 REQUEST_ID_MAX_LENGTH = 64
-_REQUEST_ID_ALPHABET = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-)
+_REQUEST_ID_ALPHABET = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
 
 def _accept_request_id(raw: str | None) -> str:
@@ -96,6 +95,94 @@ REQUEST_BODY_LIMITS: dict[str, int] = {
 }
 
 _BODY_LIMIT_MESSAGE = "请求体超过大小上限（{limit}）：请减少提交的数据量后重试。"
+
+#: W10 ticket 34: SHA-256 of the inline theme bootstrap in web/index.html (the
+#: exact text between <script> and </script>). Vite copies that block into
+#: dist/index.html; a Windows checkout/build may use CRLF for those lines, so
+#: the CRLF digest is allowed as well (same script, different line endings).
+THEME_SCRIPT_SHA256 = "sha256-bxWw4ejQAFAFeODAhNbspldyKKuSD/LpsNA+NXhmk9c="
+THEME_SCRIPT_SHA256_CRLF = "sha256-KQUH2zqrBXJh16j/tSOHjImV3Fo0YD/b/HwDuKv28oY="
+
+
+def _content_security_policy(*, docs: bool = False) -> str:
+    """One CSP for the console; the docs pages get a CDN allowance when enabled.
+
+    FastAPI's Swagger UI / ReDoc HTML loads its JS and CSS from a CDN, so an
+    operator who opts into /docs would otherwise get an empty page. That branch
+    is only reachable with SLIPSTREAM_DOCS_ENABLED=1.
+    """
+    style_sources = ["'self'", "'unsafe-inline'"]
+    img_sources = ["'self'", "data:"]
+    font_sources = ["'self'", "data:"]
+    connect_sources = ["'self'"]
+    if docs:
+        # FastAPI's docs HTML initializes Swagger UI with an inline script and
+        # loads the rest from a CDN; hashes and 'unsafe-inline' cannot coexist
+        # (CSP3 ignores the latter when a hash is present), so this branch uses
+        # 'unsafe-inline' and is only reachable when docs were explicitly turned on.
+        script_sources = ["'self'", "'unsafe-inline'", "https:"]
+        style_sources.append("https:")
+        img_sources.append("https:")
+        font_sources.append("https:")
+        connect_sources.append("https:")
+    else:
+        # CSP hash-sources are quoted exactly like 'self'/'unsafe-inline'.
+        script_sources = [
+            "'self'",
+            f"'{THEME_SCRIPT_SHA256}'",
+            f"'{THEME_SCRIPT_SHA256_CRLF}'",
+        ]
+    directives = [
+        "default-src 'self'",
+        f"script-src {' '.join(script_sources)}",
+        f"style-src {' '.join(style_sources)}",
+        f"img-src {' '.join(img_sources)}",
+        f"font-src {' '.join(font_sources)}",
+        f"connect-src {' '.join(connect_sources)}",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+    ]
+    return "; ".join(directives)
+
+
+#: Paths that need the CDN-friendly CSP (FastAPI's own documentation pages).
+_DOCS_CSP_PATHS = frozenset({"/docs", "/redoc", "/docs/oauth2-redirect"})
+
+
+class SecurityHeadersMiddleware:
+    """Baseline browser protections on every HTTP response (W10 ticket 34).
+
+    Also strips a server header if the app (or an ASGI component inside it)
+    added one. Uvicorn's own banner is disabled at the launch command with
+    --no-server-header: the ASGI layer cannot remove headers the protocol
+    implementation prepends.
+    """
+
+    def __init__(self, app, *, docs_enabled: bool = False) -> None:
+        self.app = app
+        self.docs_enabled = docs_enabled
+
+    async def __call__(self, scope: dict, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"].rstrip("/") or "/"
+        csp = _content_security_policy(docs=self.docs_enabled and path in _DOCS_CSP_PATHS)
+
+        async def _send(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                headers["Content-Security-Policy"] = csp
+                if "server" in headers:
+                    del headers["server"]
+            await send(message)
+
+        await self.app(scope, receive, _send)
 
 
 def _format_body_limit(limit: int) -> str:
@@ -392,4 +479,7 @@ def create_app(
         response.headers["X-Request-Id"] = request_id
         return response
 
+    # Added after every other middleware, so this is the outermost layer: even
+    # errors raised by the request-id/auth layers leave with security headers.
+    app.add_middleware(SecurityHeadersMiddleware, docs_enabled=docs_enabled)
     return app
