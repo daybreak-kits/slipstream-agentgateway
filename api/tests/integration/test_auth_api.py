@@ -8,6 +8,7 @@ observed over the wire.
 
 from __future__ import annotations
 
+import pytest
 from tests.conftest import DEMO_PASSWORD, make_admin, new_session_token, seed_login_session
 
 
@@ -214,3 +215,96 @@ def test_unauthenticated_401_still_carries_cors_headers(anon_client):
     response = anon_client.get("/admin/upstreams", headers={"Origin": "http://localhost:5173"})
     assert response.status_code == 401
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_login_throttled_across_rotating_forwarded_sources(engine_and_sessionmaker):
+    """W10 ticket 33: forging X-Forwarded-For must not buy extra password tries.
+
+    uvicorn trusts forwarded headers from local peers, so the source address
+    behind request.client.host can be rotated by the caller. Each TestClient
+    below presents a different peer address (what the proxy header would rewrite
+    it to); the per-username counter must still trip at the sixth failure.
+    """
+    from fastapi.testclient import TestClient
+
+    from l06_api.app import create_app
+
+    _, factory = engine_and_sessionmaker
+    make_admin(factory, username="rotate", password=DEMO_PASSWORD, role="admin")
+    app = create_app(session_factory=factory, init_tables=False)
+    for index in range(5):
+        source = f"203.0.113.{index + 1}"
+        with TestClient(app, client=(source, 50000)) as rotating_client:
+            response = rotating_client.post(
+                "/admin/auth/login",
+                json={"username": "rotate", "password": "wrong-password"},
+                headers={"X-Forwarded-For": source},
+            )
+        assert response.status_code == 401
+    with TestClient(app, client=("198.51.100.99", 50000)) as rotating_client:
+        throttled = rotating_client.post(
+            "/admin/auth/login",
+            json={"username": "rotate", "password": "wrong-password"},
+            headers={"X-Forwarded-For": "198.51.100.99"},
+        )
+    assert throttled.status_code == 429
+    assert throttled.json()["code"] == "RATE_LIMITED"
+
+
+def test_login_throttle_is_per_username_not_global(engine_and_sessionmaker):
+    """A locked-out username must not lock out everybody else."""
+    from l01_core.errors import AppError, ErrorCode
+    from l05_service import auth
+
+    _, factory = engine_and_sessionmaker
+    make_admin(factory, username="target", password=DEMO_PASSWORD, role="admin")
+    make_admin(factory, username="bystander", password=DEMO_PASSWORD, role="admin")
+    with factory() as session:
+        for index in range(5):
+            with pytest.raises(AppError):
+                auth.authenticate(
+                    session,
+                    username="target",
+                    password="wrong-password",
+                    client_ip=f"203.0.113.{index + 1}",
+                )
+        with pytest.raises(AppError) as throttled:
+            auth.authenticate(
+                session, username="target", password="wrong-password", client_ip="198.51.100.7"
+            )
+        assert throttled.value.code is ErrorCode.RATE_LIMITED
+        bystander = auth.authenticate(
+            session,
+            username="bystander",
+            password=DEMO_PASSWORD,
+            client_ip="198.51.100.8",
+        )
+        assert bystander.username == "bystander"
+
+
+def test_successful_login_resets_username_throttle(engine_and_sessionmaker):
+    """Four failures then a good login must clear both buckets, not leave one try."""
+    from l01_core.errors import AppError, ErrorCode
+    from l05_service import auth
+
+    _, factory = engine_and_sessionmaker
+    make_admin(factory, username="carol", password=DEMO_PASSWORD, role="admin")
+    with factory() as session:
+        for index in range(4):
+            with pytest.raises(AppError):
+                auth.authenticate(
+                    session,
+                    username="carol",
+                    password="wrong-password",
+                    client_ip=f"203.0.113.{index + 1}",
+                )
+        signed_in = auth.authenticate(
+            session, username="carol", password=DEMO_PASSWORD, client_ip="198.51.100.9"
+        )
+        assert signed_in.username == "carol"
+        # The next failure is a first failure again (401), not the sixth (429).
+        with pytest.raises(AppError) as denied:
+            auth.authenticate(
+                session, username="carol", password="wrong-password", client_ip="198.51.100.10"
+            )
+        assert denied.value.code is ErrorCode.UNAUTHORIZED
