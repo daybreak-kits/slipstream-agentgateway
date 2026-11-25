@@ -1,12 +1,10 @@
 /**
- * 配置版本状态唯一词表。
+ * 配置版本状态的展示层词表。
  *
- * 后端来源：api/src/l05_service/rollout.py 的 RevisionStatus（active / superseded / failed），
- * 随 OpenAPI components.schemas.RevisionStatus 下发；前端不得再手写第三套词表。
+ * 状态值与类型唯一来源是生成的契约（web/src/generated/contract.ts 的 RevisionStatus，
+ * 后端 rollout.RevisionStatus 随 OpenAPI 下发）；本文件只保留标签/色调映射。
  */
-export const REVISION_STATUSES = ["active", "superseded", "failed"] as const;
-
-export type RevisionStatus = (typeof REVISION_STATUSES)[number];
+import { RevisionStatus } from "@/generated/contract";
 
 export type RevisionStatusTone = "success" | "neutral" | "danger";
 
@@ -23,11 +21,7 @@ const REVISION_STATUS_META: Record<RevisionStatus, RevisionStatusMeta> = {
 };
 
 export function isRevisionStatus(value: string | null | undefined): value is RevisionStatus {
-  return (
-    value !== null &&
-    value !== undefined &&
-    (REVISION_STATUSES as readonly string[]).includes(value)
-  );
+  return value != null && (Object.values(RevisionStatus) as string[]).includes(value);
 }
 
 /**

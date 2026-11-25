@@ -11,7 +11,6 @@ import type {
   CostEntry,
   ModelTarget,
   MyModelOut,
-  OverviewStats,
   PublicModel,
   PublicModelPrice,
   SettingItem,
@@ -1001,6 +1000,8 @@ export const configRevisions: ConfigRevision[] = [
     operator: "admin",
     reason: "新增 embed-v4 目标",
     status: "active",
+    error_detail: "",
+    validation_note: "",
     previous_revision_id: "cr_02",
     created_at_ms: Date.parse("2026-11-17T01:05:12"),
   },
@@ -1011,6 +1012,8 @@ export const configRevisions: ConfigRevision[] = [
     operator: "admin",
     reason: "OpenRouter 密钥更换",
     status: "superseded",
+    error_detail: "",
+    validation_note: "",
     previous_revision_id: "cr_01",
     created_at_ms: Date.parse("2026-11-16T15:40:00"),
   },
@@ -1022,6 +1025,7 @@ export const configRevisions: ConfigRevision[] = [
     reason: "校验失败",
     status: "failed",
     error_detail: "数据面校验失败：未知字段 model_aliases",
+    validation_note: "",
     previous_revision_id: null,
     created_at_ms: Date.parse("2026-11-16T15:12:44"),
   },
@@ -1625,7 +1629,7 @@ export const settingsSchema = {
   ],
 };
 
-export const overview: OverviewStats = {
+export const overview = {
   requests: 12846,
   input_tokens: 18422300,
   output_tokens: 2415800,

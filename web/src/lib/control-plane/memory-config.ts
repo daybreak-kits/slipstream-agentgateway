@@ -16,6 +16,8 @@ function newRevision(reason: string): ConfigRevision {
     operator: mockSession.username,
     reason,
     status: "active",
+    error_detail: "",
+    validation_note: "",
     previous_revision_id: configRevisions.find((row) => row.status === "active")?.id ?? null,
     created_at_ms: Date.now(),
   };

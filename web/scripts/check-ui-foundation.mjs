@@ -2,10 +2,10 @@
 /**
  * 01 ticket 的门禁脚本：驭流品牌与 UI 基础层契约。
  *
- * 为什么是脚本而不是单测：本仓前端没有测试运行器（package.json 无 vitest/jest），
- * 而本 ticket 的契约同时落在三处——构建入口（index.html）、设计 token（index.css/
- * 构建产物）与组件渲染结果。这里用 Vite 的 SSR 加载器编译真实 TSX、用
- * react-dom/server 渲染真实组件，断言的是用户能看到的 DOM 与设计 token，不是内部实现。
+ * 为什么是脚本而不是 vitest 单测：本 ticket 的契约同时落在三处——构建入口（index.html）、
+ * 设计 token（index.css/构建产物）与组件渲染结果。这里用 Vite 的 SSR 加载器编译真实
+ * TSX、用 react-dom/server 渲染真实组件，断言的是用户能看到的 DOM 与设计 token，不是
+ * 内部实现；纯函数边界另由 src 下的 vitest 单测覆盖。
  *
  * 用法：node scripts/check-ui-foundation.mjs
  */
@@ -1310,7 +1310,7 @@ check("日志页 SortHeader（SSR）：未排序 ArrowUpDown 常驻、升序 Arr
 });
 
 // ---------- 7. 数字与格式化单一来源（ticket 08） ----------
-// 本仓前端没有测试运行器：数字口径的边界值在这里用 vite SSR 加载真实模块断言，
+// 数字口径的边界值在这里用 vite SSR 加载真实模块断言（与 src 下的 vitest 单测互补），
 // 「不得再出现本地 formatter」用源码扫描兜住，避免口径再次分裂。
 const NUM_FORMATTER_NAMES = [
   "fmtInt", "fmtCount", "fmtRpm", "fmtPct", "fmtPctPoint", "fmtMoney", "fmtMoneyAvg",

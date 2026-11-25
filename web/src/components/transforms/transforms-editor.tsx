@@ -803,7 +803,7 @@ export function TransformsEditor({
     setSampleResult(null);
     if (errors.length > 0 || !filtered) return;
     sampleMut.mutate({
-      transforms: filtered,
+      transforms: { ...filtered },
       request: {
         headers: requestHeaders.headers,
         body: requestBody.value,

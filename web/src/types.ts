@@ -1,22 +1,14 @@
 /** 后端字段一律 snake_case，前端不做二次改名。 */
 
-import type { RevisionStatus } from "@/lib/revision-status";
+import type {
+  ConfigRevisionOut,
+  MyModelParameters,
+  PreferencesIn,
+  TransformSampleIn,
+  TransformSamplePhaseIn,
+} from "@/generated/contract";
 
-export type { RevisionStatus } from "@/lib/revision-status";
-
-export interface OverviewStats {
-  requests: number;
-  input_tokens: number;
-  output_tokens: number;
-  charge_micro: number;
-  cost_micro: number;
-  margin_micro: number;
-  currency: string;
-  latency_p50_ms: number;
-  latency_p95_ms: number;
-  ttft_p50_ms: number;
-  estimate_note: string | null;
-}
+export type { RevisionStatus } from "@/generated/contract";
 /** 实测 /admin/upstreams：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
 export interface Upstream {
   id: string;
@@ -107,20 +99,7 @@ export interface ModelAvailability {
 export type ModelStatusKind = "normal" | "cooling" | "closed" | "unknown";
 
 /** 旧系统 channel_models.parameters：0 表示未声明，输入/输出类型各至少 1 个。 */
-export interface ModelParameters {
-  max_input_tokens: number;
-  max_output_tokens: number;
-  reasoning_level: string;
-  /** 票18：声明的思考档位集合与默认档；空/缺省 = 未声明（选择器回退全部档位）。 */
-  reasoning_levels?: string[];
-  default_reasoning_level?: string;
-  input_types: string[];
-  output_types: string[];
-  tool_call: boolean;
-  reasoning: boolean;
-  attachment: boolean;
-  structured_output: boolean;
-}
+export type ModelParameters = MyModelParameters;
 
 /** PATCH /admin/{upstream,public}-models/batch：部分成功逐条报告。 */
 export interface ModelBatchResult {
@@ -297,19 +276,7 @@ export interface UnpricedList {
   charge: ChargeEntry[];
 }
 
-export interface ConfigRevision {
-  id: string;
-  artifact_hash: string;
-  adapter_id: string;
-  operator: string;
-  reason: string;
-  /** 唯一词表见 lib/revision-status.ts，与后端 RevisionStatus 枚举同源。 */
-  status: RevisionStatus;
-  error_detail?: string | null;
-  validation_note?: string | null;
-  previous_revision_id: string | null;
-  created_at_ms: number;
-}
+export type ConfigRevision = ConfigRevisionOut;
 
 export interface AuditLog {
   id: string;
@@ -392,17 +359,10 @@ export interface TransformPreviewResult {
 }
 
 /** 样例测试的一段（请求或响应）：粘贴的头与 JSON 体。 */
-export interface TransformSamplePhase {
-  headers: Record<string, string>;
-  body: unknown;
-}
+export type TransformSamplePhase = TransformSamplePhaseIn;
 
 /** POST .../transforms/sample 的输入：规则文档 + 请求/响应样例；不访问上游、不落库。 */
-export interface TransformSampleInput {
-  transforms: UpstreamTransforms;
-  request: TransformSamplePhase;
-  response: TransformSamplePhase;
-}
+export type TransformSampleInput = TransformSampleIn;
 
 /** 一条字段级 before/after 差异；头值恒为字符串，体值保留 JSON 类型。 */
 export interface TransformFieldDiff {
@@ -414,10 +374,10 @@ export interface TransformFieldDiff {
   after: unknown;
 }
 
-/** 样例测试的前/后快照（未改动的段保持原样）。 */
+/** 样例测试的前/后快照（未改动的段保持原样；响应里两段的头与体必然齐全）。 */
 export interface TransformSampleSnapshot {
-  request: TransformSamplePhase;
-  response: TransformSamplePhase;
+  request: Required<TransformSamplePhase>;
+  response: Required<TransformSamplePhase>;
 }
 
 /** POST .../transforms/sample 的结果：样例前后快照与字段 diff。 */
@@ -452,14 +412,12 @@ export interface ConnectionInfo {
   editable: boolean;
 }
 
-/** 用户设置·主题与通知偏好（GET/PUT /admin/auth/preferences）。 */
-export interface UserPreferences {
+/** 用户设置·主题与通知偏好（GET/PUT /admin/auth/preferences）。
+ *  生成契约的 PreferencesIn 是 PUT 入参（字段可省略）；界面读的是后端合并默认值后的响应，
+ *  所以从它派生出必填视图，主题仍是界面词表里的三档。 */
+export type UserPreferences = Required<PreferencesIn> & {
   theme: "light" | "dark" | "system";
-  notify_email: boolean;
-  notify_browser: boolean;
-  notify_weekly: boolean;
-  bio: string;
-}
+};
 
 /** GET /admin/users 与 /admin/users/tree 的行（ADR-019 统一用户表：与后端 snake_case 一致）。 */
 export interface UserTreeNode {

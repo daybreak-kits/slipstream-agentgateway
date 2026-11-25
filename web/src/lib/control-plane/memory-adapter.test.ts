@@ -264,7 +264,7 @@ describe("改写规则", () => {
   it("sampleTransforms 返回演示 before/after 与字段 diff，不改写传入样例", async () => {
     const ops = memory.createMemoryUpstreams();
     const sample = {
-      transforms: fixtures.sampleTransforms,
+      transforms: { ...fixtures.sampleTransforms },
       request: { headers: { "x-trace": "old" }, body: { model: "glm-5.3" } },
       response: { headers: {}, body: null },
     };

@@ -401,8 +401,14 @@ export function createMemoryUpstreams(): UpstreamsOperations {
     sampleTransforms: async (id, input) => {
       requireUpstream(id);
       const before = {
-        request: clone(input.request),
-        response: clone(input.response),
+        request: {
+          headers: input.request?.headers ?? {},
+          body: input.request?.body,
+        },
+        response: {
+          headers: input.response?.headers ?? {},
+          body: input.response?.body,
+        },
       };
       const after = clone(before);
       const previous = after.request.headers["x-trace"];
