@@ -14,9 +14,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from tests.conftest import seed_channel
+from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
 
 from l01_core.timeutil import now_ms
+from l06_api.deps import SESSION_COOKIE
 
 PARAMETERS = {
     "max_input_tokens": 131072,
@@ -266,7 +267,7 @@ def test_reasoning_level_declaration_dedupes_preserving_order(client, engine_and
     assert created["parameters"]["reasoning_levels"] == ["high", "low", "none"]
 
 
-def test_cost_fields_hidden_without_billing_cost(client, login_cookies, engine_and_sessionmaker):
+def test_cost_fields_hidden_without_billing_cost(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = _create_upstream_model(
@@ -277,7 +278,16 @@ def test_cost_fields_hidden_without_billing_cost(client, login_cookies, engine_a
     assert "cost_input_per_1m" in owner_row
     assert "markup" in owner_row
 
-    customer = client.get("/admin/upstream-models?page_size=200", cookies=login_cookies("customer"))
+    # W10 ticket 44：客户角色不再带 upstream_models:read，字段过滤改由自定义只读角色验证。
+    role = client.post(
+        "/admin/roles",
+        json={"name": "模型只读", "permissions": ["upstream_models:read"]},
+    )
+    assert role.status_code == 201, role.text
+    viewer_id = make_admin(factory, username="model-viewer", role=role.json()["key"])
+    browser = _app_client(factory)
+    browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer_id))
+    customer = browser.get("/admin/upstream-models?page_size=200")
     assert customer.status_code == 200, customer.text
     viewer_row = _find(customer.json(), created["id"])
     # Field-level filtering: the keys are absent, never null.

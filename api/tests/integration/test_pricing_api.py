@@ -50,19 +50,30 @@ def test_upstream_model_cost_fields_are_hidden_without_billing_cost(
         "/admin/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    # 普通用户有 upstream_models:read 但没有 billing:cost：成本键整体缺席。
-    viewer = make_admin(factory, username="pricing-viewer", role="customer")
+    # W10 ticket 44：客户角色不再带 upstream_models:read，上游模型目录对客户关闭。
+    customer = make_admin(factory, username="pricing-viewer", role="customer")
     browser = _app_client(factory)
-    browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer))
-    rows = browser.get("/admin/upstream-models").json()
+    browser.cookies.set(SESSION_COOKIE, new_session_token(factory, customer))
+    assert browser.get("/admin/upstream-models").status_code == 403
+    # 公开模型只暴露已售花费单价，售价读挂在 public_models:read 下，仍可读。
+    price_row = browser.get("/admin/prices/public-models").json()[0]
+    assert price_row["price_input_per_1m"] == "3.000000"
+    assert "cost_input_per_1m" not in price_row
+
+    # 有 upstream_models:read 但无 billing:cost 的自定义角色：成本键整体缺席。
+    created = client.post(
+        "/admin/roles",
+        json={"name": "价目只读", "permissions": ["upstream_models:read"]},
+    )
+    assert created.status_code == 201, created.text
+    viewer = make_admin(factory, username="pricing-model-viewer", role=created.json()["key"])
+    viewer_browser = _app_client(factory)
+    viewer_browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer))
+    rows = viewer_browser.get("/admin/upstream-models").json()
     assert rows[0]["name"] == "glm-5.3"
     assert "cost_input_per_1m" not in rows[0]
     assert "cost_output_per_1m" not in rows[0]
     assert "markup" not in rows[0]
-    # 公开模型只暴露已售花费单价，仍可读。
-    price_row = browser.get("/admin/prices/public-models").json()[0]
-    assert price_row["price_input_per_1m"] == "3.000000"
-    assert "cost_input_per_1m" not in price_row
 
 
 def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionmaker):
@@ -90,6 +101,8 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
 ):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
+    # W10 ticket 44：账本按可见子树过滤，事件要落在这位客户自己的节点上。
+    admin_id = make_admin(factory, username="ledger-user", role="customer", user_id="usr_ledger")
     now = now_ms()
     with factory() as session:
         session.add(
@@ -106,6 +119,7 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
                 charge_status="ok",
                 charge_amount_micro=960,
                 charge_currency="CNY",
+                charge_user_id="usr_ledger",
             )
         )
         session.commit()
@@ -118,11 +132,11 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
     assert row["margin_micro"] == 160
     assert row["markup"] == "1.2000"
 
-    # 普通用户: billing:spend + ledger:read but no billing:cost -> spend only.
-    admin_id = make_admin(factory, username="ledger-user", role="customer")
+    # 普通用户: billing:spend + ledger:read but no billing:cost -> spend only, 且只见自己
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     user_rows = browser.get("/admin/billing/ledger").json()
+    assert len(user_rows) == 1
     assert user_rows[0]["spend_micro"] == 960
     assert "cost_micro" not in user_rows[0]
     assert "margin_micro" not in user_rows[0]

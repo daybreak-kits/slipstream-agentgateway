@@ -979,7 +979,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/admin/policies/validate` | Validate Policies | `policies:read` |
 | GET | `/admin/prices/export` | Export Prices | `upstream_models:read` |
 | POST | `/admin/prices/import` | Import Prices | `upstream_models:write` |
-| GET | `/admin/prices/public-models` | Public Model Prices | `prices:read` |
+| GET | `/admin/prices/public-models` | Public Model Prices | `public_models:read` |
 | GET | `/admin/public-models` | List Public Models | `public_models:read` |
 | POST | `/admin/public-models` | Create Public Model | `public_models:write` |
 | PATCH | `/admin/public-models/batch` | Batch Public Models | `public_models:write` |
