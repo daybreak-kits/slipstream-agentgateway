@@ -21,7 +21,7 @@
 2. **不向 3700、3600、8000 端口发任何请求。** 那是用户的实例。需要起服务做验证时，用隔离端口（3800 到 3999 里挑没被占用的）和临时数据库。
 3. **不读、不用 `ops/experiments/ag-lab/.env.e15`。** 那是真实上游凭据。
 4. **Windows 上不安装任何东西。** 例外只有两项，用户已在 2026-11-25 同意：psycopg 已经在依赖清单里；alembic 现在还不在，W2 的第一步是把它加进 `api/pyproject.toml` 的运行时依赖，然后才装进 `api/.venv`。不 `npm install` 新依赖；移除依赖可以。
-5. **不用 Docker。** 唯一例外是 W1 里实测遥测回流那一步，用户已在 2026-11-25 同意为这一步使用。W1 票 37 里用 `docker compose config` 做的语法核对只解析编排文件、不启动任何容器，不算用 Docker；本机没有这个命令就目视核对并写明。
+5. **不用 Docker。** 例外只有两处，都是用户同意的：W1 里实测遥测回流那一步（票 38）；PostgreSQL 测试库，在 WSL 默认发行版 `Ubuntu` 的 Docker 里起一个专用容器，W2 第一张票开工时起，做法见第 3 节（用户 2026-11-25 裁定「直接在计划里写在 tst 的 ubuntu 起一个」）。W1 票 37 里用 `docker compose config` 做的语法核对只解析编排文件、不启动任何容器，不算用 Docker；本机没有这个命令就目视核对并写明。
 6. **不覆盖 `web/dist`。** 用户的实例正在从这个目录提供页面。验证构建时输出到临时目录：`cd web && npx vite build --outDir ../.scratch-w10-dist --emptyOutDir`，用完删掉。
 7. **不 push。** 每个工作包在当前分支上本地提交。不合并到 main，由用户安排。
 8. **不删分支、不摘 worktree、不删杂物目录、不移走文档。** 这四件事的清单要先经用户过目，只在 W7 做。
@@ -35,7 +35,35 @@
 - 后端解释器：`api/.venv/Scripts/python.exe`（Windows）。一律用这个解释器，不用系统 Python。
 - 前端：`web/` 下已有 `node_modules`，直接用 `npm run …` 或 `npx …`。
 - 本机钉住的基座网关二进制：`ops/experiments/ag-lab/bin-e14/agentgateway.exe`（1.7.0）。只用于 `--validate-only` 和隔离端口的实验，端口用 3800 到 3999，三个管理监听设成 `off` 或回环地址上的高位端口。
-- PostgreSQL：`api/.venv` 里现在没有 psycopg（它在依赖清单里），也没有 alembic（W2 的第一步把它加进依赖清单）。这两样用户已同意装进 `api/.venv`，是红线 4 的例外，别的仍然不装。需要 PostgreSQL 的测试由用户提供测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）。地址要指向维护库（库名 `postgres`），账号要能建数据库，因为测试夹具给每个用例建一个临时库（`api/tests/dialect.py` 第 6 至 7 行与第 406 行）。拿不到就在回执里说明，怎么算做完见第 6 节；不要自己装数据库服务或起容器。
+- PostgreSQL 测试库（2026-11-25 用户裁定：直接在计划里写明在 WSL 的 Ubuntu 里起一个）。W2 的第一张票（票 39）开工时起，之后每一波都用它，W7 收尾时（票 77）删。`api/.venv` 里现在没有 psycopg（它在依赖清单里），也没有 alembic（W2 的第一步把它加进依赖清单）；这两样用户已同意装进 `api/.venv`，是红线 4 的例外，别的仍然不装。
+  - **在哪起、能碰什么。** 用户在 WSL 默认发行版 `Ubuntu` 里的 Docker 同时跑着二十多个在线容器（`slipstream-app-1`、`slipstream-gateway-1`、`slipstream-db-1` 等），一个都不能动。所有 Docker 操作经由 `wsl.exe -d Ubuntu -- …`。自己建的对象只有一个：容器 `slw10-pgtest`，标签 `slw10=pgtest`。对它以外的容器、网络、数据卷、镜像不做任何写操作，不跑任何 `prune`。
+  - **怎么起。** 镜像只用本地已有的 `postgres:16-alpine`，加 `--pull=never`（不在了就停下来报告，不要拉取）。数据放临时内存盘（`--tmpfs /var/lib/postgresql/data:rw,size=1g`），不建数据卷；`--memory 1g --cpus 1 --restart unless-stopped`；环境变量 `POSTGRES_PASSWORD=slw10_test`（随口定的口令，里面只有测试数据）。账号用镜像自带的超级用户 `postgres`，库名 `postgres`：测试夹具给每个用例建一个临时库，迁移还要建 `pg_trgm` 扩展，所以需要超级用户。
+  - **端口。** 测试在 Windows 的 `api/.venv` 里跑，容器必须让 Windows 连得进去，所以要发布一个端口。先确认 15432 在 WSL 里（`ss -ltn`）和 Windows 里（`netstat -ano | findstr :15432`）都没被占用，再发布 `-p 127.0.0.1:15432:5432`。只发布这一个端口。这一条与决策票 26 当时「不发布端口」的做法不同：那次测试在容器里跑。
+  - **连接串**：`postgresql+psycopg://postgres:slw10_test@127.0.0.1:15432/postgres`，设进环境变量 `SLIPSTREAM_TEST_DATABASE_URL`（`api/tests/dialect.py` 第 6 至 7 行；建库在第 406 行）。起好后在 Windows 上用 `api/.venv` 里的 psycopg 连一次确认能通。连不上时把容器删掉重建一次，改成 `-p 15432:5432`，连接串里的主机换成 WSL 的地址（`wsl.exe -d Ubuntu -- hostname -I`）；WSL 的虚拟网络一般只有这台 Windows 访问得到。两种都不通就停下来问用户，不要自己去动 3700 那样的转发。
+  - **快照。** 动手前后各存一份 `docker ps -a`、`docker images`、`docker network ls`、`docker volume ls`，后一份只允许比前一份多出 `slw10-pgtest`，两份都贴进回执。出现任何别的变化立即停手报告。
+  - **之后的每一波。** 开工前先确认它还在（`docker ps --filter name=slw10-pgtest`），连接串写进回执。WSL 重启过或容器被清掉了，就按上面重新起；数据是临时的，重起不丢东西。不停它、不删它、不改它。
+  - **已知的坑**（决策票 26 实测）：`wsl.exe -d Ubuntu -- bash -lc "…"` 里写的 shell 变量会是空的，参数一律写字面量；多层嵌套引号会被吃掉，复杂命令写成脚本文件拷进 WSL 再执行。
+
+起的命令照抄这一条（端口按上面确认过的填；里面没有 shell 变量，不受上面那些坑影响）：
+
+```
+wsl.exe -d Ubuntu -- docker run -d --name slw10-pgtest --label slw10=pgtest --pull=never --memory 1g --cpus 1 --restart unless-stopped --tmpfs /var/lib/postgresql/data:rw,size=1g -e POSTGRES_PASSWORD=slw10_test -p 127.0.0.1:15432:5432 postgres:16-alpine
+```
+
+起之前查前两样，起之后查第三样：
+
+```
+wsl.exe -d Ubuntu -- docker image ls postgres:16-alpine
+wsl.exe -d Ubuntu -- ss -ltn
+wsl.exe -d Ubuntu -- docker exec slw10-pgtest pg_isready -U postgres
+```
+
+Windows 这边确认端口没被占用，并且连得进去（第二条要等 psycopg 装进 `api/.venv` 之后才跑得了，它就是票 39 的第二步）：
+
+```
+netstat -ano | findstr :15432
+api/.venv/Scripts/python.exe -c "import psycopg; psycopg.connect('postgresql://postgres:slw10_test@127.0.0.1:15432/postgres').close(); print('ok')"
+```
 
 ## 4. 开工前与交工时都要跑的检查
 
@@ -88,7 +116,7 @@ W0 清场 → W1 自动化与安全基线 → W2 表结构与数据层 → W3 �
 
 后一波依赖前一波的结果，不要跳着做。每一波内部的并行度写在那一波的交底里。同一时间最多 3 个工位，不同工位不要改同一个文件。
 
-从 W2 起，「前一波做完」指那一波的票全部 `resolved`，包括需要用户在场的几张；只有依赖锁文件那张（票 36）什么时候做完都行；它先于票 39 做完时，票 39 加完 alembic 要重冻一次。「两种数据库全绿」那张（票 48）拿不到 PostgreSQL 测试库地址时，做完不依赖地址的部分就可以销票，回执里写明没跑，不挡 W3；地址有了以后补跑。拿不准两张票能不能同时做时，看它们 `Blocked by:` 里有没有先后关系：没有先后关系、又要改同一个文件的，不要同时做，在回执里说明。
+从 W2 起，「前一波做完」指那一波的票全部 `resolved`，包括需要用户在场的几张；只有依赖锁文件那张（票 36）什么时候做完都行；它先于票 39 做完时，票 39 加完 alembic 要重冻一次。PostgreSQL 测试库由票 39 开工时起好（第 3 节），之后的票直接用，开工前先确认它还在。万一连不上，「两种数据库全绿」那张（票 48）做完不依赖它的部分就可以销票，回执里写明没跑，不挡 W3；连上以后补跑。拿不准两张票能不能同时做时，看它们 `Blocked by:` 里有没有先后关系：没有先后关系、又要改同一个文件的，不要同时做，在回执里说明。
 
 ## 7. 七处对齐（用户已同意）
 

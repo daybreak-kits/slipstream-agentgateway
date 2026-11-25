@@ -8,7 +8,7 @@
 
 **Status:** ready-for-agent
 
-**开工条件：** PostgreSQL 测试库地址由用户提供（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）：指向维护库（库名 `postgres`），账号要能建数据库，因为每个用例自己建一个临时库。拿不到地址时先做不依赖它的部分（三道闸门、逐个过目只在 SQLite 上跑的用例、数据模型文档核对），做完可以销票，回执里写明「PostgreSQL 全绿」没跑；它不挡 W3，地址有了以后补跑（通用约定第 6 节）。
+**开工条件：** PostgreSQL 测试库用票 39 起的那个（连接串在票 39 的回执里；环境变量 `SLIPSTREAM_TEST_DATABASE_URL`；容器不在了就按通用约定第 3 节重新起）。万一连不上，先做不依赖它的部分（三道闸门、逐个过目只在 SQLite 上跑的用例、数据模型文档核对），做完可以销票，回执里写明「PostgreSQL 全绿」没跑；它不挡 W3，地址有了以后补跑（通用约定第 6 节）。
 
 **交底：** `docs/plans/w10-w2-data-layer.md` 工位丁。
 

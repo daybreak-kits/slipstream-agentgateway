@@ -5,7 +5,7 @@
 - 决策：ADR-031、032、033；ADR-007、011、013、020、030 的修订注记；ADR-040 第 3 条（余额不足即停用）；ADR-039 第 6 条（待补价）；ADR-036（模型试验身份）；ADR-019 的修订注记（数据边界）；ADR-044 第 4 项（客户看不到上游）。术语见 `docs/GLOSSARY.md` 第 5 节。
 - 开工条件（缺了不要开工，在回执里写明）：
   1. psycopg 已经在依赖清单里；alembic 现在还不在。用户已在 2026-11-25 同意。把 alembic 加进 `api/pyproject.toml` 的运行时依赖（ADR-032），然后把两样装进 `api/.venv`。
-  2. 用户给了 PostgreSQL 测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）。基线（2.0）只要求 SQLite 全绿，可以先行；第一轮的丁没有它做不了。
+  2. PostgreSQL 测试库（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）：由 2.0 的工位开工时按通用约定第 3 节在 WSL 的 Docker 里起（用户 2026-11-25 裁定），连接串写进回执，后面三个工位直接用。万一连不上，基线只要求 SQLite 全绿，可以先行；丁没有它做不了。
   3. W1 全部做完，包括 CI 工作流（票 32）与 Docker 实测加部署说明（票 38）。基线与 CI 工作流都要改依赖清单，后面几波都要改 README 与环境变量示例，所以不让它们与票 38 同时进行（2026-11-25 第二轮核对时定）。依赖锁文件那张票（36）除外，它什么时候做完都行。
 - 顺序：先做 **2.0 基线**，一个工位，不拆。基线提交之后进第一轮，甲与乙并行，丙等乙提交后开工；丁收在最后，等甲、乙、丙都提交之后再做。（2026-11-25 核对时更正：原先写的是「第一轮甲、乙、丁并行，第二轮丙」，与丁的验收对不上——PostgreSQL 在全文检索（丙-1）做完之前不可能全绿。）
 - 与实施票的对应：2.0 是票 39；甲-1 是票 40，甲-2、甲-3 与甲-7 是票 41，甲-4 与甲-5 是票 42，甲-6 是票 43；乙-1 到乙-4 是票 44，乙-5 是票 45；丙-1 是票 46，丙-2 到丙-4 是票 47；丁是票 48。
@@ -109,7 +109,7 @@
 
 ### 2.0 的验收
 
-1. 空库上 `alembic upgrade head` 建出 17 张表，外加 Alembic 自己的一张版本表。两种数据库都试（有测试库的话）。
+1. 空库上 `alembic upgrade head` 建出 17 张表，外加 Alembic 自己的一张版本表。SQLite 与 PostgreSQL 上都试（测试库按通用约定第 3 节起）。
 2. 应用启动时自动迁移到最新。
 3. SQLite 上 `pytest` 全绿。
 4. 搜 `cost_daily`、`user_daily`、`charge_prices`、`cost_entries`、`charge_entries`、`upstream_prices`、`upstream_keys`、`upstream_probes`、`fx_snapshots`、`model_dev_snapshots`、`app_settings`、`get_setting`、`put_setting`、`cooldown_until_ms`、`init_db` 的补丁函数名，在 `api/src` 与 `api/scripts` 里一处都不剩（注释里说明历史的可以留）。
@@ -230,7 +230,7 @@
 
 ### 工位丁 · 两种数据库全绿，三道闸门
 
-- **PostgreSQL 全绿。** 设了 `SLIPSTREAM_TEST_DATABASE_URL` 之后跑全量。失败的用例逐个修。研究记录失败来自 6 个造数据入口：父子行在同一次提交里而子行排在前面，或者根本没造父行。声明了表间关系之后多数会自己好；没好的按失败用例修。
+- **PostgreSQL 全绿。** 设了 `SLIPSTREAM_TEST_DATABASE_URL` 之后跑全量（地址用 2.0 起的测试库，见通用约定第 3 节；开工前先确认容器还在）。失败的用例逐个修。研究记录失败来自 6 个造数据入口：父子行在同一次提交里而子行排在前面，或者根本没造父行。声明了表间关系之后多数会自己好；没好的按失败用例修。
 - **只在 SQLite 上跑的 26 个用例。** 它们带着 `sqlite_only` 标记。逐个看：能在 PostgreSQL 上跑的去掉标记；确实依赖 SQLite 特有行为的，在测试里写明原因，并确认有等价的覆盖。
 - **日志查询的方言错误。** `log_query.py` 第 319 至 320 行的 `GLOB`、第 201 至 226 行的 `case`、第 214 行的 `round`。丙的全文检索重做完之后这三处应该不复存在，丁负责确认。
 - **三道闸门**，写成 `ops/checks/schema_gates.py`，接进 `verify` 与 CI：
@@ -282,7 +282,7 @@
 
 ## W2 整体的验收
 
-1. `verify --full` 通过（有 PostgreSQL 测试库的话）。
+1. `verify --full` 通过，含 PostgreSQL 那一轮（测试库按通用约定第 3 节；万一连不上，写明没跑）。
 2. 五条 P0 里的四条各有回归用例：归因、并发扣款、PostgreSQL 上的日志检索、客户越权。
 3. 真实基座网关的契约测试通过。
 4. 三道闸门在 `verify` 与 CI 里生效。
