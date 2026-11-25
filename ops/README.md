@@ -6,27 +6,98 @@
 
 | 路径 | 用途 | 是否入库 |
 |---|---|---|
-| `checks/` | 质量门禁脚本：API smoke、浏览器验收、交互审计、路由审计、术语审计、前端 tsc/eslint 包装 | 脚本入库，输出不入库 |
+| `verify.sh` / `verify.ps1` | 本地门禁一条命令：默认跑全部，`--fast` 给提交前钩子，`--full` 追加有条件才跑项；结尾打印「门禁 / 耗时 / 结果」表 | 是 |
+| `checks/` | 质量门禁脚本：API smoke、浏览器验收、交互审计、路由审计、术语审计、mypy 棘轮、分层检查 | 脚本入库，输出不入库 |
 | `checks/.logs/` | 每次运行的报告/截图/临时探针；`.gitignore` 忽略 | 否 |
-| `contract/` | 从 FastAPI OpenAPI 生成前端契约类型（`gen_ts.py`，`--check` 防手改） | 是 |
+| `contract/` | 从 FastAPI OpenAPI 生成前端契约类型与接口契约文档（`gen_ts.py`，`--check` 防手改） | 是 |
+| `hooks/` | 可选的 Git 钩子：`pre-commit` 调 `verify.sh --fast`；默认不启用 | 是 |
 | `experiments/ag-lab/` | P0 阶段 agentgateway v1.7 隔离实验脚本与证据（E1–E13）；结论见 `docs/experiments/P0-RESULTS.md` | 是 |
 | `shots/` | 本地截图占位目录 | 否 |
+
+## 本地一条命令：`ops/verify`
+
+维护者不用再记十几个脚本，跑一条就够。类 Unix 用 `ops/verify.sh`，Windows 用 `ops/verify.ps1`，两者行为一致。
+
+```bash
+bash ops/verify.sh            # 默认：后端规范/格式/类型零新增/分层/SQLite 全部测试、生成物、前端类型/规范/单测/三项契约/构建与包体、路由审计、术语严格模式
+bash ops/verify.sh --fast     # 提交前快速档（约 20 秒）：ruff check、ruff format --check、npm typecheck、npm lint、npm test、路由审计、术语严格模式
+bash ops/verify.sh --full     # 默认 + 有条件才跑项：PostgreSQL 后端一遍、依赖基座网关二进制的测试
+```
+
+Windows（脚本本身必须保存为 UTF-8 with BOM + CRLF，PowerShell 5.1 的 here-string 与中文输出依赖它；编辑器改完请确认 BOM 还在）：
+
+```powershell
+powershell -File ops/verify.ps1
+powershell -File ops/verify.ps1 --fast
+powershell -File ops/verify.ps1 --full
+```
+
+约定：
+
+- **首错即停**：任何一道门禁失败立刻停，打印是哪一道、退出码、该步日志末尾与日志路径，退出码非零。修好再重跑。
+- **构建不覆盖 `web/dist`**：构建输出到仓库外的临时目录（成功即删，失败保留日志），包体检查读同一个目录；`web/scripts/check-bundle.mjs` 支持显式目录参数。
+- **解释器自动探测**：Windows 用 `api/.venv/Scripts/python.exe`，否则 `api/.venv/bin/python`，都没有就用 `python3`；从仓库根跑的 Python 脚本会带上 `PYTHONPATH=api/src`。
+- **默认那遍是 SQLite**：即使外部设了 `SLIPSTREAM_TEST_DATABASE_URL`，默认模式的 pytest 也会把它摘掉；PostgreSQL 只在 `--full` 里另跑一遍。
+- **`--full` 的两个条件在启动时判定**，跳过会写进表格并说明原因：`SLIPSTREAM_TEST_DATABASE_URL` 未设置就跳过 PostgreSQL；`AG_BINARY` 未设置且找不到 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 就跳过二进制测试。
+- **`--perf` 不在这里**：性能基准归 W6，本波不加这个开关。
+
+### 可选的提交前钩子
+
+`ops/hooks/pre-commit` 只是调用 `ops/verify.sh --fast`，**不会自动生效，也不替任何人启用**。要用的人自己执行一次：
+
+```bash
+git config core.hooksPath ops/hooks   # 启用
+git config --unset core.hooksPath     # 关掉
+```
+
+启用后 `git commit` 会先跑快速档，红的就拦下；`git commit --no-verify` 可跳过一次（不建议）。
 
 ## 常用命令（在仓库根目录执行）
 
 ```bash
-bash ops/checks/verify_web.sh                  # tsc + eslint + 路由审计
-node ops/checks/route-audit.mjs                # 路由与动态路由审计
+bash ops/verify.sh                              # 全部门禁（推荐；Windows 用 ops/verify.ps1）
+bash ops/checks/verify_web.sh                   # 只跑前端 tsc + eslint + 路由审计
+node ops/checks/route-audit.mjs                 # 路由与动态路由审计
 node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3700 全站验收
 node ops/checks/interaction_audit.mjs --channel msedge             # 逐页交互审计
 node ops/checks/acceptance/m4_retry_flow.mjs                       # mock 主/备固定响应 + AG 重试切备验收
-node ops/checks/terminology_audit.mjs          # 术语/品牌资产
-python ops/contract/gen_ts.py --check          # 校验 web/src/generated/contract.ts 未过期
-python ops/checks/smoke_api.py                 # API 冒烟（默认 http://localhost:3700）
+node ops/checks/terminology_audit.mjs --strict  # 术语/品牌资产（严格模式）
+python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py     # 类型检查零新增
+python api/.venv/Scripts/python.exe ops/checks/import_lint.py      # 分层检查（系统边界）
+python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
+python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
 ```
+
+## 门禁清单
+
+命令一律在仓库根目录写；`PY` 指 `api/.venv/Scripts/python.exe`（类 Unix 是 `api/.venv/bin/python`）。耗时是本机（Windows、SSD）的常见量级，只用于判断要不要等。
+
+| 门禁 | 单独跑的命令 | 大约耗时 | 管什么 | 红了通常怎么修 |
+|---|---|---|---|---|
+| `backend-ruff-check` | `cd api && .venv/Scripts/python.exe -m ruff check src tests scripts` | <1s | 后端 lint（E/F/W/I/UP/B） | 能自动修的用 `... -m ruff check --fix src tests scripts`，剩下的按提示改；别 `# noqa` 糊过去 |
+| `backend-ruff-format` | `cd api && .venv/Scripts/python.exe -m ruff format --check src tests scripts` | <1s | 后端格式与 `ruff format` 一致 | 跑 `... -m ruff format <改过的文件>`（W0 全仓格式化之后可以整体跑） |
+| `backend-mypy-ratchet` | `python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py` | ~8s | 类型检查零新增：新增错误必须清零，存量记在基线里 | 新增条目会连文件:行号一起打印；改代码消掉。基线 `ops/checks/mypy-baseline.txt` 只在错误变少时用 `--update-baseline` 收紧（行数必须更少） |
+| `backend-import-lint` | `python api/.venv/Scripts/python.exe ops/checks/import_lint.py` | <1s | 系统层不许直接依赖具体适配层实现（l03_adapters） | 把实现挪回 `l03_adapters`，系统层经端口/依赖注入拿；确需放行的写进脚本白名单并同步 `docs/SYSTEM-BOUNDARY.md` 第 5 节 |
+| `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
+| `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
+| `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
+| `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
+| `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，225 例） | `npx vitest run <文件>` 单跑 |
+| `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页等 146 条（SSR DOM + 源码契约） | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
+| `frontend-contract-semantic-dirty` | `cd web && node scripts/check-semantic-dirty.mjs` | ~1s | 语义化与脏标记契约（保存态、只读、未保存数量等） | 按失败断言名找页面；脏标记要走统一的表单状态，不要页面各自为政 |
+| `frontend-contract-flow-mock` | `cd web && node scripts/check-flow-mock.mjs` | ~1s | 主流程在 mock 数据下的契约（重试、投影、focus/topN 等） | 按断言名看对应流程；mock 数据与真实接口字段必须一致 |
+| `frontend-build` | `cd web && npx vite build --outDir <仓库外临时目录> --emptyOutDir` | ~8s | 生产构建能过 | 看 vite 报错；本机 agent 沙箱里 esbuild 可能删不掉自己的临时文件（`remove ...: Access is denied`），把 `node_modules/@esbuild/win32-x64/esbuild.exe` 复制到普通目录再设 `ESBUILD_BINARY_PATH` 指过去即可（沙箱专有，不是项目问题） |
+| `frontend-bundle-check` | `cd web && node scripts/check-bundle.mjs <构建目录>` | ~1s | 包体：首包 gzip ≤220KB、独立 echarts 按需 chunk、JS chunk ≥20、单 chunk gzip ≤400KB | 首包超了就别把大依赖拉进首屏（echarts 走 lazy）；chunk 不够说明路由级 lazy 掉了；单 chunk 太大就拆 vendor。阈值可用 `BUNDLE_MAX_FIRST_LOAD_KB` / `BUNDLE_MIN_CHUNKS` / `BUNDLE_MAX_CHUNK_KB` 覆盖，但别为了绿而调 |
+| `repo-route-audit` | `node ops/checks/route-audit.mjs` | <1s | `web/src/routes.ts` 与 `ops/checks/routes.json` 逐字一致，动态路由/权限/标题对得上 | 改过路由就 `cd web && npm run routes:json` 重新生成清单再提交；权限或标题对不上按提示补齐 |
+| `repo-terminology` | `node ops/checks/terminology_audit.mjs --strict` | ~1s | 术语与品牌资产：词元、连接密钥、上游密钥、公开模型、上游模型、成员等；`--strict` 时 warn 也失败 | 按提示改文案（界面文案才算，`*.test.ts`/`__tests__` 已排除）；基线 `ops/checks/terminology_baseline.json` 只减不增 |
+| `backend-pytest-postgres`（`--full`） | `cd api && SLIPSTREAM_TEST_DATABASE_URL=... .venv/Scripts/python.exe -m pytest` | ~4m15s | 同一套测试在 PostgreSQL 上再跑一遍（脚手架见 `api/tests/dialect.py`） | 连不上先按 `docs/plans/w10-00-basics.md` 第 3 节确认测试库还在；方言差异按 `dialect.py` 的开关处理，别改夹具绕过去 |
+| `backend-binary-tests`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/integration/test_ag_validate.py tests/integration/test_apply_binary_gate_real.py tests/unit/test_ag_binary_validate.py` | ~1m | 真基座网关二进制（1.7.0）的 `--validate-only` 与下发校验 | 二进制缺了就装回 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 或设 `AG_BINARY`；校验不过看渲染出的 config 与二进制版本 |
+
+整轮耗时：默认约 5 分钟（pytest 占 4 分钟以上），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
 
 ## 证据与清理约定
 
 - `.logs/` 只保留被文档引用的最新批次（当前：`acceptance/20261118-202505`、`interaction/20261118-183422`），其余运行记录可随时删除；它们本来就不入库。
+- `ops/verify` 的构建产物与逐步日志都在仓库外的临时目录：成功即删，失败保留并在结尾打印路径。
 - 临时探针脚本不要提交到仓库：放 `.logs/` 用完即删；新增稳定脚本才放 `checks/`。
 - `experiments/ag-lab/evidence/` 是历史实验原始证据，新增架构改造不需要往这里加。
