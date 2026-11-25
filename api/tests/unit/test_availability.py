@@ -22,21 +22,17 @@ from l04_repo.orm import (
     UpstreamModelORM,
 )
 from l05_service.availability import (
-    LEGACY_NOTE,
     AvailabilityState,
     create_rule,
     delete_rule,
     enable_model_availability,
     evaluate,
-    migrate_legacy_cooldowns,
     release_model_cooldown,
     row_cooldown_rule_id,
     rule_deadline_ms,
     rule_is_active,
     rules_changed_since,
     set_model_cooldown,
-    sync_all_cooldown_projections,
-    sync_cooldown_projection,
     update_rule,
 )
 
@@ -45,17 +41,21 @@ def _at(day: int, hour: int, minute: int = 0, month: int = 3, year: int = 2026) 
     return int(datetime(year, month, day, hour, minute, tzinfo=UTC).timestamp() * 1000)
 
 
+def _set_timezone(session, value: str) -> None:
+    from l04_repo.repository import ensure_settings_row
+
+    ensure_settings_row(session).timezone = value
+
+
 @pytest.fixture(autouse=True)
 def _pin_operations_timezone_to_utc(engine_and_sessionmaker):
     """Fixed UTC instants keep their meaning: pin the operations timezone to
     UTC for the session-based evaluator (which reads app_settings). The P1-6
     timezone test overrides the row to Asia/Shanghai inside its own body."""
     _, factory = engine_and_sessionmaker
-    from l01_core.timeutil import now_ms as _now
-    from l04_repo.repository import put_setting
 
     with factory() as session:
-        put_setting(session, "timezone", '"UTC"', _now())
+        _set_timezone(session, "UTC")
         session.commit()
 
 
@@ -138,15 +138,10 @@ def test_recurring_windows_use_the_operations_timezone(engine_and_sessionmaker) 
     18:00-20:00 UTC the day before; a fixed UTC instant inside that span is
     active through the session-based evaluator (which reads app_settings).
     """
-    from tests.conftest import seed_channel
-
-    from l01_core.timeutil import now_ms as _now
-    from l04_repo.repository import put_setting
-
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     with factory() as session:
-        put_setting(session, "timezone", '"Asia/Shanghai"', _now())
+        _set_timezone(session, "Asia/Shanghai")
         session.add(_periodic("daily", start="02:00", end="04:00", rule_id="rule_sh"))
         session.commit()
 
@@ -189,7 +184,6 @@ def test_model_patch_cooldown_is_one_managed_rule_and_projection(
             "once",
             deadline,
         )
-        assert row.cooldown_until_ms == deadline
         snapshot = evaluate(session)
         view = snapshot.upstream_model_view(row)
         assert view.state is AvailabilityState.COOLING
@@ -199,32 +193,8 @@ def test_model_patch_cooldown_is_one_managed_rule_and_projection(
         release_model_cooldown(session, scope="upstream_model", scope_id=ids["upstream_model_id"])
         session.commit()
         assert session.get(AvailabilityRuleORM, rule.id) is None
-        assert row.cooldown_until_ms == 0
         assert evaluate(session).upstream_model_view(row).state is AvailabilityState.NORMAL
 
-
-def test_periodic_rule_projects_window_end_into_the_legacy_column(
-    engine_and_sessionmaker,
-) -> None:
-    engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    fixed = _at(2, 12, 0)
-    with factory() as session:
-        create_rule(
-            session,
-            kind="cooldown",
-            scope="upstream_model",
-            scope_id=ids["upstream_model_id"],
-            recurrence="daily",
-            schedule_json='{"windows": [{"start": "00:00", "end": "00:00"}]}',
-        )
-        session.flush()
-        assert sync_all_cooldown_projections(session, now_ms=fixed) == 1
-        row = session.get(UpstreamModelORM, ids["upstream_model_id"])
-        assert row.cooldown_until_ms == _at(3, 0, 0)
-        view = evaluate(session, fixed).upstream_model_view(row)
-        assert view.state is AvailabilityState.COOLING
-        assert view.cooldown_until_ms == _at(3, 0, 0)
 
 
 def test_state_vocabulary_precedence_and_upstream_inheritance(
@@ -262,71 +232,7 @@ def test_state_vocabulary_precedence_and_upstream_inheritance(
         assert evaluate(session).upstream_model_view(row).state is AvailabilityState.CLOSED
 
 
-def test_legacy_future_column_is_read_then_adopted_once(engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    deadline = _at(2, 12, 0)
-    with factory() as session:
-        row = session.get(UpstreamModelORM, ids["upstream_model_id"])
-        row.cooldown_until_ms = deadline
-        session.commit()
 
-        view = evaluate(session, _at(2, 11, 0)).upstream_model_view(row)
-        assert view.state is AvailabilityState.COOLING
-        assert view.cooldown_until_ms == deadline
-
-        assert migrate_legacy_cooldowns(session, now_ms=_at(2, 11, 0)) == 1
-        rule = session.get(
-            AvailabilityRuleORM,
-            row_cooldown_rule_id("upstream_model", ids["upstream_model_id"]),
-        )
-        assert rule is not None
-        assert (rule.kind, rule.recurrence, rule.expires_at_ms, rule.note) == (
-            "cooldown",
-            "once",
-            deadline,
-            LEGACY_NOTE,
-        )
-        assert row.cooldown_until_ms == deadline
-        assert migrate_legacy_cooldowns(session, now_ms=_at(2, 11, 0)) == 0
-
-
-def test_expired_legacy_column_is_cleared(engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    now = _at(2, 12, 0)
-    with factory() as session:
-        row = session.get(UpstreamModelORM, ids["upstream_model_id"])
-        row.cooldown_until_ms = now - 1
-        session.commit()
-        assert migrate_legacy_cooldowns(session, now_ms=now) == 0
-        assert row.cooldown_until_ms == 0
-        assert session.scalar(select(func.count()).select_from(AvailabilityRuleORM)) == 0
-        assert evaluate(session, now).upstream_model_view(row).state is AvailabilityState.NORMAL
-
-
-def test_managed_rule_wins_over_a_stale_projection(engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    from l01_core.timeutil import now_ms
-
-    managed_deadline = now_ms() + 3_600_000
-    stale_deadline = now_ms() + 7_200_000
-    with factory() as session:
-        set_model_cooldown(
-            session,
-            scope="upstream_model",
-            scope_id=ids["upstream_model_id"],
-            until_ms=managed_deadline,
-        )
-        row = session.get(UpstreamModelORM, ids["upstream_model_id"])
-        row.cooldown_until_ms = stale_deadline  # simulate an out-of-band stale cache
-        session.flush()
-        view = evaluate(session).upstream_model_view(row)
-        assert view.state is AvailabilityState.COOLING
-        assert view.cooldown_until_ms == managed_deadline
-        sync_cooldown_projection(session, scope="upstream_model", scope_id=ids["upstream_model_id"])
-        assert row.cooldown_until_ms == managed_deadline
 
 
 def test_rules_changed_since_covers_once_expiry_and_window_boundaries(
@@ -382,7 +288,7 @@ def _daily_rule(session, scope_id: str) -> AvailabilityRuleORM:
     )
     return session.scalars(
         select(AvailabilityRuleORM).where(
-            AvailabilityRuleORM.scope_id == scope_id,
+            AvailabilityRuleORM.upstream_model_id == scope_id,
             AvailabilityRuleORM.recurrence == "daily",
         )
     ).one()
@@ -443,7 +349,7 @@ def test_enable_outside_window_clears_closed_without_skip(
 
         assert _enable(session, row.id, _at(2, 5, 0)) is None
         rule = session.scalars(
-            select(AvailabilityRuleORM).where(AvailabilityRuleORM.scope_id == row.id)
+            select(AvailabilityRuleORM).where(AvailabilityRuleORM.upstream_model_id == row.id)
         ).one()
         assert (rule.skip_until_ms, rule.skip_set_at_ms) == (0, 0)
         row.enabled = True
@@ -481,7 +387,6 @@ def test_enable_releases_managed_cooldown_and_skips_window(
                 created_at_ms=0,
             )
         )
-        row.cooldown_until_ms = now_ms() + 3_600_000
         session.flush()
 
         info = _enable(session, row.id, _at(2, 3, 0))
@@ -514,7 +419,7 @@ def test_release_keeps_the_anchored_window_exception(
 
         release_model_cooldown(session, scope="upstream_model", scope_id=row.id)
         rule = session.scalars(
-            select(AvailabilityRuleORM).where(AvailabilityRuleORM.scope_id == row.id)
+            select(AvailabilityRuleORM).where(AvailabilityRuleORM.upstream_model_id == row.id)
         ).one()
         assert (rule.skip_until_ms, rule.skip_set_at_ms) == (_at(2, 4, 0), _at(2, 3, 0))
         view = evaluate(session, _at(2, 3, 30)).upstream_model_view(row)
@@ -573,20 +478,6 @@ def test_closed_row_and_ban_still_win_over_a_window_skip(
             is AvailabilityState.CLOSED
         )
 
-
-def test_projection_ignores_the_skipped_window(engine_and_sessionmaker) -> None:
-    engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    with factory() as session:
-        row = session.get(UpstreamModelORM, ids["upstream_model_id"])
-        _daily_rule(session, row.id)
-        session.flush()
-        assert _enable(session, row.id, _at(2, 3, 0)) is not None
-
-        sync_all_cooldown_projections(session, now_ms=_at(2, 3, 30))
-        assert row.cooldown_until_ms == 0
-        sync_all_cooldown_projections(session, now_ms=_at(3, 3, 0))
-        assert row.cooldown_until_ms == _at(3, 4, 0)
 
 
 def test_rules_changed_since_detects_window_skip_creation(
@@ -819,14 +710,11 @@ def test_window_conflict_check_uses_the_operations_timezone(
     engine_and_sessionmaker, freeze_clock
 ) -> None:
     """02:00-04:00 is local time: at 18:30 UTC (02:30 Shanghai) the window is open."""
-    from l01_core.timeutil import now_ms as _now
-    from l04_repo.repository import put_setting
-
     freeze_clock(_at(2, 18, 30))
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     with factory() as session:
-        put_setting(session, "timezone", '"Asia/Shanghai"', _now())
+        _set_timezone(session, "Asia/Shanghai")
         row = session.get(UpstreamModelORM, ids["upstream_model_id"])
         rule = _daily_rule(session, row.id)
         session.flush()

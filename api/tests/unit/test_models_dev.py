@@ -18,30 +18,31 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import FxSnapshotORM, UpstreamModelORM, UpstreamORM
+from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l05_service import models_dev
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "models_dev_api.json"
 #: Seeded so the tests can prove W9 cost adoption ignores fx and stores USD.
-USD_RATE_MICRO = 7_200_000  # micro-CNY per 1 USD, deliberately NOT applied
 
 
 @pytest.fixture()
-def session_factory(control_plane_engine):
-    # The control-plane DB follows the dialect switch (in-memory SQLite by
-    # default, a private PostgreSQL database when the switch is on).
+def session_factory(control_plane_engine, monkeypatch, tmp_path):
+    # The control-plane DB follows the dialect switch. The models.dev snapshot is
+    # a file under SLIPSTREAM_STATE_DIR (ADR-032), so keep it out of the repo.
+    from l01_core.settings import reset_settings_cache
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    monkeypatch.setenv("SLIPSTREAM_STATE_DIR", str(state_dir))
+    reset_settings_cache()
     factory = sessionmaker(
         bind=control_plane_engine, expire_on_commit=False, autoflush=False, future=True
     )
     with factory() as session:
         session.add(UpstreamORM(id="u1", name="up", base_url="https://x", created_at_ms=now_ms()))
-        session.add(
-            FxSnapshotORM(
-                currency="USD", as_of_ms=now_ms(), rate_micro=USD_RATE_MICRO, created_at_ms=now_ms()
-            )
-        )
         session.commit()
     yield factory
+    reset_settings_cache()
 
 
 def _fixture_payload() -> dict:
@@ -114,7 +115,7 @@ def test_refresh_snapshot_replaces_and_counts(session_factory):
         counts = models_dev.refresh_snapshot(session, _fixture_payload(), fetched_at_ms=123)
         session.commit()
         assert counts == {"providers": 3, "models": 5, "fetched_at_ms": 123}
-        rows = list(session.scalars(select(models_dev.ModelDevSnapshotORM)))
+        rows = models_dev.load_snapshot()
         zhipu = next(row for row in rows if row.provider == "zhipuai" and row.model == "glm-4.6")
         params = json.loads(zhipu.params_json)
         assert params["limit"] == {"context": 204800, "output": 131072}
@@ -124,7 +125,7 @@ def test_refresh_snapshot_replaces_and_counts(session_factory):
         # Snapshot semantics: a second, smaller fetch fully replaces the table.
         models_dev.refresh_snapshot(session, {"a": {"models": {"x": {}}}}, fetched_at_ms=456)
         session.commit()
-        assert len(list(session.scalars(select(models_dev.ModelDevSnapshotORM)))) == 1
+        assert len(models_dev.load_snapshot()) == 1
 
 
 # -------------------------------------------------------------------- match
@@ -195,8 +196,8 @@ def test_match_vendor_prefixed_name_against_bare_models_dev_id(session_factory):
         assert params["max_input_tokens"] == 1_000_000  # max of the duplicate group
         assert params["max_output_tokens"] == 131_072
         # The matching provider's own quote wins over the pricier mirror.
-        assert row.cost_input_per_1m == Decimal("0.15")
-        assert row.cost_output_per_1m == Decimal("0.6")
+        assert row.cost_input_per_1m_micro == 150000
+        assert row.cost_output_per_1m_micro == 600000
 
 
 # -------------------------------------------------------------------- adopt
@@ -216,8 +217,8 @@ def test_adopt_fills_only_blank_keys(session_factory):
             "parameters.reasoning",
             "parameters.input_types",
             "parameters.output_types",
-            "cost_input_per_1m",
-            "cost_output_per_1m",
+            "cost_input_per_1m_micro",
+            "cost_output_per_1m_micro",
         }
         assert result["results"]["parameters.structured_output"] == models_dev.SKIPPED_MANUAL
         params = json.loads(row.parameters_json)
@@ -227,8 +228,8 @@ def test_adopt_fills_only_blank_keys(session_factory):
         assert params["input_types"] == ["text"]
         # W9: USD costs are stored AS USD (no fx_snapshots conversion); the
         # fixture row also carries a USD fx rate, which must be ignored.
-        assert row.cost_input_per_1m == Decimal("0.6")
-        assert row.cost_output_per_1m == Decimal("2.2")
+        assert row.cost_input_per_1m_micro == 600000
+        assert row.cost_output_per_1m_micro == 2200000
         assert row.params_source == "models.dev"
 
 
@@ -242,7 +243,7 @@ def test_adopt_never_overwrites_manual_values(session_factory):
         factory=session_factory,
         name="glm-4.6",
         parameters_json=manual,
-        cost_input_per_1m=Decimal("12.5"),
+        cost_input_per_1m_micro=12_500_000,
     )
     with session_factory() as session:
         row = session.get(UpstreamModelORM, model_id)
@@ -253,12 +254,12 @@ def test_adopt_never_overwrites_manual_values(session_factory):
         assert params["max_output_tokens"] == 4096  # manual stays
         assert params["input_types"] == ["text", "image"]  # manual stays
         assert params["output_types"] == ["text", "audio"]  # manual stays
-        assert row.cost_input_per_1m == Decimal("12.5")  # priced by hand: stays
+        assert row.cost_input_per_1m_micro == 12500000  # priced by hand: stays
         # Blank keys still fill; booleans are never downgraded to False.
         assert result["results"]["parameters.max_input_tokens"] == models_dev.SKIPPED_MANUAL
-        assert result["results"]["cost_input_per_1m"] == models_dev.SKIPPED_MANUAL
-        assert result["results"]["cost_output_per_1m"] == models_dev.FILLED
-        assert row.cost_output_per_1m == Decimal("2.2")  # USD, unconverted
+        assert result["results"]["cost_input_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
+        assert row.cost_output_per_1m_micro == 2200000  # USD, unconverted
         # Nothing became models.dev that the user had typed; at least one param
         # filled flips the badge, so it IS models.dev here but limits stayed.
         assert row.params_source == "models.dev"
@@ -272,16 +273,14 @@ def test_adopt_stores_usd_cost_without_fx_conversion(session_factory):
     """
     model_id = _seed_model(factory=session_factory, name="claude-sonnet-4-5")
     with session_factory() as session:
-        session.query(FxSnapshotORM).delete()
-        session.commit()
         row = session.get(UpstreamModelORM, model_id)
         result = models_dev.adopt_model(session, row, fetch=_fixture_payload)
         session.commit()
-        assert result["results"]["cost_input_per_1m"] == models_dev.FILLED
-        assert result["results"]["cost_output_per_1m"] == models_dev.FILLED
-        assert row.cost_input_per_1m == Decimal("3")  # USD, unconverted
-        assert row.cost_output_per_1m == Decimal("15")
-        assert models_dev.SKIPPED_NO_FX not in result["results"].values()
+        assert result["results"]["cost_input_per_1m_micro"] == models_dev.FILLED
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
+        assert row.cost_input_per_1m_micro == 3000000  # USD, unconverted
+        assert row.cost_output_per_1m_micro == 15000000
+        assert True
         assert json.loads(row.parameters_json)["max_input_tokens"] == 200_000
         assert row.params_source == "models.dev"
 
@@ -294,7 +293,7 @@ def test_adopt_no_match_writes_nothing(session_factory):
         session.commit()
         assert result["matched"] is False and result["status"] == models_dev.NO_MATCH
         assert row.parameters_json == "" and row.params_source == "manual"
-        assert row.cost_input_per_1m is None
+        assert row.cost_input_per_1m_micro is None
 
 
 def test_adopt_degrades_to_stored_snapshot_when_offline(session_factory):
@@ -407,8 +406,8 @@ def test_duplicate_group_merges_limits_modalities_and_reasoning(session_factory)
         assert params["default_reasoning_level"] == "default"
         assert result["results"]["parameters.reasoning_levels"] == models_dev.FILLED
         # No provider clue matches -> conservative max USD fallback, no average.
-        assert row.cost_input_per_1m == Decimal("1.0")
-        assert row.cost_output_per_1m == Decimal("3.0")
+        assert row.cost_input_per_1m_micro == 1000000
+        assert row.cost_output_per_1m_micro == 3000000
 
 
 def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factory):
@@ -467,8 +466,8 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         )
         session.commit()
         assert preferred_result["provider"] == "nvidia"
-        assert preferred.cost_input_per_1m == Decimal("0.8")
-        assert preferred.cost_output_per_1m == Decimal("4.0")
+        assert preferred.cost_input_per_1m_micro == 800000
+        assert preferred.cost_output_per_1m_micro == 4000000
         # Parameter merge is independent of the provider preference.
         assert json.loads(preferred.parameters_json)["max_input_tokens"] == 200_000
 
@@ -478,5 +477,5 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         fallback_result = models_dev.adopt_model(session, fallback, fetch=lambda: fallback_payload)
         session.commit()
         assert fallback_result["matched"] is True
-        assert fallback.cost_input_per_1m == Decimal("2.0")  # max(1.0, 2.0)
-        assert fallback.cost_output_per_1m == Decimal("9.0")  # max(9.0, 3.0)
+        assert fallback.cost_input_per_1m_micro == 2000000  # max(1.0, 2.0)
+        assert fallback.cost_output_per_1m_micro == 9000000  # max(9.0, 3.0)

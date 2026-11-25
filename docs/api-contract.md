@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：101 条路径 / 133 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：96 条路径 / 127 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -940,14 +940,12 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/admin/availability-rules/{rule_id}` | Delete Rule | `availability:write` |
 | GET | `/admin/billing/ledger` | Billing Ledger | `ledger:read` |
 | GET | `/admin/bills/my-spend` | My Spend | `billing:spend` |
-| GET | `/admin/charge/entries` | List Charge Entries | `billing:spend` |
 | POST | `/admin/config/apply` | Apply Config | `config:write` |
 | GET | `/admin/config/revisions` | List Revisions | `config:read` |
 | GET | `/admin/config/revisions/latest` | Latest Revision | `config:read` |
 | POST | `/admin/config/rollback/{revision_id}` | Rollback | `config:write` |
 | GET | `/admin/config/status` | Config Status | `config:read` |
 | GET | `/admin/connection` | Connection Info | 无 |
-| GET | `/admin/cost/entries` | List Cost Entries | `billing:cost` |
 | GET | `/admin/fx` | List Fx | `prices:read` |
 | PUT | `/admin/fx` | Put Fx | `prices:write` |
 | GET | `/admin/guardrails` | Guardrails | `policies:read` |
@@ -982,8 +980,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/admin/prices/export` | Export Prices | `upstream_models:read` |
 | POST | `/admin/prices/import` | Import Prices | `upstream_models:write` |
 | GET | `/admin/prices/public-models` | Public Model Prices | `prices:read` |
-| GET | `/admin/prices/upstream` | List Upstream Prices | `prices:read` |
-| POST | `/admin/prices/upstream` | Create Upstream Price | `prices:write` |
 | GET | `/admin/public-models` | List Public Models | `public_models:read` |
 | POST | `/admin/public-models` | Create Public Model | `public_models:write` |
 | PATCH | `/admin/public-models/batch` | Batch Public Models | `public_models:write` |
@@ -1005,7 +1001,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/admin/settings/schema` | Get Settings Schema | `settings:read` |
 | GET | `/admin/system-status` | System Status | 无 |
 | GET | `/admin/unpriced` | Unpriced | `billing:cost` |
-| POST | `/admin/unpriced/recompute` | Recompute | `prices:write` |
 | GET | `/admin/upstream-models` | List Upstream Models | `upstream_models:read` |
 | POST | `/admin/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
 | POST | `/admin/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
@@ -1035,7 +1030,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | PUT | `/admin/upstreams/{upstream_id}/transforms` | Put Transforms | `transforms:write` |
 | POST | `/admin/upstreams/{upstream_id}/transforms/preview` | Preview Transforms | `transforms:read` |
 | POST | `/admin/upstreams/{upstream_id}/transforms/sample` | Sample Transforms | `transforms:read` |
-| GET | `/admin/usage/daily` | List Daily | `logs:read` |
 | GET | `/admin/usage/events` | List Events | `logs:read` |
 | GET | `/admin/usage/events/{event_id}` | Event Detail | `logs:read` |
 | GET | `/admin/usage/ledger` | List Ledger | `ledger:read` |

@@ -429,10 +429,6 @@ export interface PublicModelPatch {
   targets?: TargetDraft[] | null;
 }
 
-export interface RecomputeIn {
-  event_ids?: string[];
-}
-
 export interface RefundCreate {
   user_id: string;
   amount_micro: number;
@@ -706,14 +702,6 @@ export interface UpstreamPatch {
   transforms?: Record<string, unknown> | null;
   max_buffer_bytes?: number | null;
   enabled?: boolean | null;
-}
-
-export interface UpstreamPriceCreate {
-  upstream_model_id: string;
-  item: string;
-  unit_price_micro: number;
-  currency?: string;
-  effective_from_ms?: number | null;
 }
 
 export interface UpstreamProbeIn {

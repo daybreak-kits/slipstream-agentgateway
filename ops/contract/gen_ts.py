@@ -66,21 +66,20 @@ def _max_custom_span() -> tuple[int, int]:
 
 
 def _build_app() -> Any:
-    """Build the app with a throwaway in-memory DB; never touch the dev database."""
+    """Build the app on a throwaway SQLite file; never touch the dev database."""
     _add_src_to_path()
+
+    import os
+    import tempfile
 
     from l04_repo.base import init_db
     from l06_api.app import create_app
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
 
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        future=True,
-    )
+    fd, path = tempfile.mkstemp(prefix="slipstream-contract-", suffix=".sqlite")
+    os.close(fd)
+    engine = create_engine("sqlite:///" + path, future=True)
     init_db(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
     return create_app(session_factory=factory, init_tables=False)
