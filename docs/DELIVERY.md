@@ -44,7 +44,7 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 
 - **演示数据规模**（W7 t14 实测，详见 api-contract §6）：无厂商域（ADR-030）；4 上游（`name` 由连接地址生成：open-bigmodel-cn 一个上游 **3 把等权密钥**，api-nebula-example 与 127-0-0-1:800x 两个各 1 把，共 **6 条上游密钥**；`alias` 字段在位、seed 默认留空）/ 16 上游模型（其中 **15 个带成本 + 1.2 倍率**，1 个故意未定价）/ 8 公开模型（6 failover + 2 weighted）/ 16 目标 / **6 用户（全部有登录凭证，ADR-019）** / 5 把 `sk-` 连接密钥 / 30 条缓存价（挂 `upstream_model_id`）/ 252 条用量 / 245 条计费流水 / 2 条配置版本 / 61 条审计 / 13 条 app_settings / 2 条可用性规则（ban + cooldown，无排期窗口）；策略、护栏、MCP 各有一份样例配置。
 - **登录**：真实会话（ticket 02）。默认演示账号 `admin / admin12345`（管理用户，共用同一演示密码的还有 root / lisi / wangwu / finance / loadtest：`lisi` 为分销商、`wangwu`/`finance`/`loadtest` 为客户），首次登录后请修改。除登录/健康检查外的 `/admin/*` 全部要求会话。
-- **端口**：管理台与控制面同为 **3700**（单端口：`web/dist` 由控制面同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/admin`、`/api` 到 3700）；数据面 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。
+- **端口**：管理台与控制面同为 **3700**（单端口：`web/dist` 由控制面同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/admin`、`/api` 到 3700）；数据面 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
 - **主机名**：管理台与 API 必须同主机名（都用 `localhost`）；混用 `localhost` 与 `127.0.0.1` 会因 SameSite=Lax 不带 cookie。
 
 ## 3. 验收证据（二期当时；五期基线见 §7）
@@ -74,6 +74,7 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 9. **策略/护栏/MCP 保存不等于下发**：保存只写 `app_settings`，还要点一次 `POST /admin/config/apply` 才会产生新配置版本。
 10. **可用性并入模型管理**：没有独立“可用性”页；**措施只属上游模型**（ADR-025），公开模型只有启用/关闭。上游模型行内一个「冷却」按钮，弹窗内切单次/周期两种模式，冷却中显示「解除」；周期规则在抽屉内紧凑编辑，不做完整排期日历；后端 daily/weekly/monthly 周期冷却与 `/admin/availability-rules` 的 POST/GET/PATCH/DELETE 完整保留，seed 为 2 条可用性规则（关闭 + 一次性冷却，无排期窗口）。**单次与周期互斥**（409，ADR-027）：解除只删一次性托管规则，命中周期窗口只跳过当前窗口、周期规则保留；公开模型冷却写操作返回 422。
 11. **二期裁定不做**：组合（combo）编排、审计员角色、单条日志导出、TTFA 指标、表格过度分列；公开模型价只读展示，不给成员单独改价。
+12. **自带 Docker 部署里尝试链的默认断点（W10）**：基座网关默认把遥测推到 `127.0.0.1:4318`，在 Docker 里这是它自己容器的回环，用户平台收不到，使用日志的尝试链会是空的。仓库的 `docker-compose.yml` 已把 `SLIPSTREAM_AG_TRACE_HOST` 设为 `http://app:4318`、接收端绑 `0.0.0.0` 并设共享令牌，按仓库文件部署即可；独立部署、自己拼的编排或旧版 compose 没有这三项，必须显式设置。修复前后的对照实测尚未做（票 38 由 lead 补测）。
 
 ## 5. 范围外 / 后续
 
@@ -112,6 +113,7 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 - 控制台会话绝对过期 12h（无滑动续期）；生产置 `SLIPSTREAM_COOKIE_SECURE=1` 并置于 TLS 之后，管理台与 API 必须同主机名。
 - 单端口：先 `cd web && npm run build` 再启动控制面 3700（spa.py 同源托管 `web/dist`，深链回退 index.html）。
 - **后台任务随 app 启动**（`l07_jobs`，进程内 `JobRunner`）：增量用量拉取 / 冷却到期重渲染 / 账本对账三项共享默认间隔 `SLIPSTREAM_JOBS_INTERVAL_SECONDS=60`；请求日志留存清理（ADR-021）每日执行一次，按 `log_retention_days` 删除数据面 `request_logs`/`request_log_payloads` 旧行（控制面账本与控制面数据一律不删）。每日状态检查（W6 票08）每日执行一次：比对活跃配置 revision hash 与数据面运行 hash（拿不到运行 hash 报「未知」不误报）、后端版本与前端构建 `app-version` meta（vite 构建注入）；不一致经 `GET /admin/system-status` 推给通知中心，同一问题 24 小时内去重（去重状态与提醒持久化在 app_settings，重启不失效），恢复后再次提醒。**启动命令用组合根入口**：`cd api && uvicorn server:create_app --factory --port 3700`（ADR-010 禁止 l06 import l07，接线在 `api/src/server.py` 组合层完成；`l06_api.app:create_app --factory` 仍可用但不带任务）。置 `SLIPSTREAM_JOBS_ENABLED=0` 可整体停用（例如任务改由独立 worker 跑：在 worker 入口里调用 `l07_jobs.wiring.build_runner(session_factory).run_forever()`）。多副本部署时只应有一个进程开启任务，否则同一游标被重复拉取（幂等，但浪费）。
+- **部署边界（W10 票 37 与票 38）**：用户平台的 3700 只发布到宿主回环，对外经反向代理并配 TLS（README「Docker 部署」有 nginx 与 Caddy 最小示例）；要直接暴露时去掉 compose 里的 `127.0.0.1:` 前缀，并设 `SLIPSTREAM_COOKIE_SECURE: "1"`。基座网关自带的管理（15000）、指标（15020）、就绪（15021）三个监听由 `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR` 决定（原生默认 `127.0.0.1`；Docker 默认 `0.0.0.0:15000`、`off`、`off`，三者都不发布）；管理接口没有鉴权，不要发布到宿主机。遥测用 `SLIPSTREAM_AG_TRACE_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_TRACE_TOKEN`：Docker 默认 `http://app:4318` / `0.0.0.0` / 占位令牌，上线前必须把令牌换成随机值（占位值等同公开）；非回环绑定又没配令牌时用户平台拒绝启动；改令牌或推送目标后要重新下发。用户平台只支持单进程，`--workers` 或多副本会被配置目录上的单进程锁拒绝。
 
 ### 6.4 三期已知边界
 
@@ -135,7 +137,7 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 7. **conditional × 多密钥为受限组合**（E20/D2）：渲染不展开密钥、兜底至多 1 条且必须末位（AG 硬校验）、成员编排有提示。
 8. 看板 8 卡（缓存/RPM/TPM 自六卡拆出，**只拆不加**）、峰值=窗口内单分钟最大值；热力图 30D 按周/365D 按月（13 行，跨年加年份前缀）。
 
-9. **路由链已实现（ADR-028 重构，2026-11-20）**：AG 适配器在 `l03_adapters/agentgateway/telemetry.py` 内私有实现 OTLP/HTTP 采集（loopback，默认 127.0.0.1:4318，绑定失败降级）→ 解码后归一化为 `RequestAttempt` → 系统表 `request_attempts`（幂等）→ `GET /admin/logs/{event_id}/attempts` → 日志详情「路由链」时间线（每轮上游/状态码语义色/耗时/错误）。边界：AG 1.7 只 push OTLP（系统仍会多一个适配器内部 loopback 端口）；历史 trace_spans 不迁移；事件在采集端宕机期间丢失。
+9. **路由链已实现（ADR-028 重构，2026-11-20）**：AG 适配器在 `l03_adapters/agentgateway/telemetry.py` 内私有实现 OTLP/HTTP 采集（默认 loopback 127.0.0.1:4318，绑定失败降级；W10 起推送目标、接收绑定与共享令牌可配，见 §6.3）→ 解码后归一化为 `RequestAttempt` → 系统表 `request_attempts`（幂等）→ `GET /admin/logs/{event_id}/attempts` → 日志详情「路由链」时间线（每轮上游/状态码语义色/耗时/错误）。边界：AG 1.7 只 push OTLP（系统仍会多一个适配器内部 loopback 端口）；历史 trace_spans 不迁移；事件在采集端宕机期间丢失。
 
 ## 7. 五期（W5）交付段（2026-11-21 收口）
 

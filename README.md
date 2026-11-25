@@ -149,25 +149,130 @@ ops/start-data-plane.sh
 
 ## Docker 部署
 
-仓库自带 `Dockerfile` 和 `docker-compose.yml`，可直接启动 PostgreSQL、控制面与 agentgateway 数据面：
+仓库自带 `Dockerfile` 和 `docker-compose.yml`，一条命令起三个容器：`app`（用户平台）、`db`（PostgreSQL 16）、`gateway`（基座网关 agentgateway 1.7.0）。
 
 ```bash
 cp .env.docker.example .env
-# 本地体验可保持默认 admin/admin；生产必须修改 POSTGRES_PASSWORD 与 SLIPSTREAM_ADMIN_PASSWORD
+# 本地体验可保持默认 admin/admin；上线前必须改 POSTGRES_PASSWORD、SLIPSTREAM_ADMIN_PASSWORD
+# 和 SLIPSTREAM_AG_TRACE_TOKEN（默认占位值等同公开）
 docker compose up -d --build
 ```
 
 打开 `http://localhost:3700`，默认登录 **admin / admin**。默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时把 `.env` 中的值改为 `1` 后重启，或执行 `docker compose exec app python scripts/seed_demo.py`。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`。
 
-空库首次登录后没有上游和公开模型：按「快速上手」创建上游渠道、公开模型并保存下发，agentgateway 才开始监听数据面端口 3600。完整说明见 [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md)。
+空库首次登录后没有上游和公开模型：按「快速上手」创建上游渠道、公开模型并保存下发，基座网关才开始监听 3600。完整说明见 [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md)。
+
+### 只从本机访问，对外走反向代理
+
+`docker-compose.yml` 只把用户平台的 3700 发布到宿主回环（`127.0.0.1:${SLIPSTREAM_PORT:-3700}:3700`），其它机器直接访问不到。`gateway` 的 3600 照旧发布到所有网卡，因为客户端要打它。
+
+远程访问管理台时，让同一台机器上的反向代理终结 TLS，再转发到 `127.0.0.1:3700`。nginx 最小示例（证书路径换成自己的）：
+
+```nginx
+server {
+    listen 80;
+    server_name slipstream.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name slipstream.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/slipstream.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/slipstream.example.com/privkey.pem;
+
+    client_max_body_size 8m;      # 价目导入上限 8 MB，其余接口 2 MB
+
+    location / {
+        proxy_pass http://127.0.0.1:3700;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;      # 模型试验是 SSE 流，不能被代理攒着
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+Caddy 只要三行（自动申请证书，流式响应默认透传）：
+
+```caddyfile
+slipstream.example.com {
+    reverse_proxy 127.0.0.1:3700
+}
+```
+
+HTTPS 下还要在 `docker-compose.yml` 的 `app.environment` 里补两项（`.env` 里的变量不会自动进容器，compose 只传这里列出的名字）：
+
+```yaml
+    environment:
+      # 原有各项保留，追加：
+      SLIPSTREAM_COOKIE_SECURE: "1"
+      SLIPSTREAM_SECRET_KEY: ${SLIPSTREAM_SECRET_KEY}
+```
+
+`SLIPSTREAM_SECRET_KEY` 先写进 `.env`：`echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env`。容器里的默认值 `dev-only-change-me` 只适合本地演示，而且它一旦加过密就不能再换，换了解不开库里已有的密钥（启动会直接报错）。浏览器一律用代理的域名访问（管理台与接口必须同主机名，否则 SameSite=Lax 的会话 cookie 不会被带上）。
+
+> 来源地址：uvicorn 只信任来自 `127.0.0.1` 的 `X-Forwarded-For`，经 Docker 端口发布进来的请求在容器里看到的是网桥地址，所以审计记录里的来源地址可能都一样；登录限流另有按用户名的全局计数兜底。
+
+### 想直接暴露 3700
+
+把 `app` 的端口发布改成所有网卡（去掉 `127.0.0.1:` 前缀）：
+
+```yaml
+  app:
+    ports:
+      - "${SLIPSTREAM_PORT:-3700}:3700"
+```
+
+只建议在受信网络里这么做。跨网段访问要自己加 TLS（见上）并设 `SLIPSTREAM_COOKIE_SECURE: "1"`；否则会话 cookie 和登录口令都明文过网。
+
+### 基座网关自带的三个监听
+
+基座网关自己还会开三个监听，地址由环境变量给出；值是「地址:端口」或 `off`（关闭）：
+
+| 变量 | 监听 | 原生默认 | Docker 默认（compose 已设） | 用途 |
+|---|---|---|---|---|
+| `SLIPSTREAM_AG_ADMIN_ADDR` | 管理接口 | `127.0.0.1:15000` | `0.0.0.0:15000`，不发布，只在容器网络内 | 基座网关自己的 `/api/runtime`；留给用户平台探测网关状态、确认下发是否生效 |
+| `SLIPSTREAM_AG_STATS_ADDR` | 指标 | `127.0.0.1:15020` | `off` | Prometheus 指标 |
+| `SLIPSTREAM_AG_READINESS_ADDR` | 就绪探针 | `127.0.0.1:15021` | `off` | 就绪探针 |
+
+`docker-compose.yml` 不为这三个端口做发布，容器外连不到；容器之间用服务名互访（`app`、`gateway`）。管理接口本身没有鉴权，不要把它发布到宿主机。
+
+要关掉或改地址：改 `.env` 里对应的三项，`docker compose up -d` 让 `app` 重新读环境变量，再在管理台保存并下发一次（或 `POST /admin/config/apply`）。三项会写进渲染出的配置（`adminAddr` / `statsAddr` / `readinessAddr`），基座网关加载新配置后生效；没换监听就 `docker compose restart gateway`。管理接口默认不关：用户平台要靠它确认下发是否生效，确定不需要时再设 `off`。
+
+### 遥测地址与共享令牌
+
+日志里的尝试链靠基座网关把 OTLP 推回用户平台，涉及三个变量：
+
+| 变量 | 作用 | 原生默认 | Docker 默认 |
+|---|---|---|---|
+| `SLIPSTREAM_AG_TRACE_HOST` | 基座网关推送的目标地址（写网址或 `主机:端口` 都行） | `http://127.0.0.1:4318` | `http://app:4318` |
+| `SLIPSTREAM_AG_TRACE_BIND` | 用户平台接收遥测的绑定地址 | `127.0.0.1` | `0.0.0.0` |
+| `SLIPSTREAM_AG_TRACE_TOKEN` | 共享令牌，推送时带 `Authorization: Bearer <令牌>` | 空 | 占位值 `change-me-before-going-live`，必须改 |
+
+- 两个部件在同一台机器上（原生部署）时回环地址就够了，令牌可以留空：空令牌只接受来自回环地址的推送。
+- 分在两个容器里（自带 Docker 部署）时，`127.0.0.1` 是基座网关自己的容器，不是用户平台；所以 compose 把目标改成 `http://app:4318`，接收端绑 `0.0.0.0` 让别的容器连得进来。
+- 接收端绑在非回环地址又没配令牌时，用户平台拒绝启动（否则局域网里谁都能伪造尝试记录）。
+- 令牌必须换随机值：`openssl rand -hex 32`。默认占位值等同公开，能连到 4318 的人都能伪造推送。
+- 改完令牌或 `SLIPSTREAM_AG_TRACE_HOST` 要重新下发：这两项渲染进基座网关的配置，不下发它还会用旧值推送（旧令牌会被接收端回 401）。`SLIPSTREAM_AG_TRACE_BIND` 与接收端口只影响接收端，重启 `app` 生效。
+- 接收端口由适配器内部的 `SLIPSTREAM_AG_TRACE_PORT` 决定（默认 4318）；改端口时 `SLIPSTREAM_AG_TRACE_HOST` 要跟着改。接收端是用户平台进程里的独立监听，不经过 3700，compose 不发布它。
+
+**单进程边界**：用户平台只支持单进程。`app` 就是单进程 uvicorn，不要加 `--workers`，也不要 `docker compose up --scale app=2`；第二个进程会被配置目录上的单进程锁拒绝启动（后台任务与遥测接收都不能重复跑）。
 
 ## 端口
 
 | 端口 | 用途 | 说明 |
 |---|---|---|
-| 3600 | 数据面（客户端调用入口） | agentgateway，客户端只打这里；由部署方单独运行 |
-| 3700 | 控制面 API + 管理台静态资源 | `/admin/*`；生产单端口部署 |
+| 3600 | 基座网关客户端入口 | agentgateway，客户端只打这里；Docker 里发布到所有网卡（`AG_PORT`） |
+| 3700 | 用户平台 HTTP（管理台 + 管理接口） | `/admin/*`；生产单端口部署，Docker 只发布到 `127.0.0.1` |
 | 5173 | 管理台开发服务器 | 仅开发用，proxy 到 3700 |
+| 15000 | 基座网关管理接口 | 原生默认 `127.0.0.1`；Docker 里 `0.0.0.0` 但只在容器网络内，不发布 |
+| 15020 | 基座网关指标 | 原生默认 `127.0.0.1`；Docker 默认关闭（`off`） |
+| 15021 | 基座网关就绪探针 | 原生默认 `127.0.0.1`；Docker 默认关闭（`off`） |
+| 4318 | 遥测接收（OTLP/HTTP） | 用户平台进程内；原生默认 `127.0.0.1`；Docker 绑 `0.0.0.0`、不发布 |
 
 > 若本机已有其它 agentgateway/控制面实例，请勿复用其端口与数据目录（本仓库默认数据目录 `api/.data_store`，已 gitignore）。
 
@@ -213,8 +318,14 @@ slipstream-agentgateway/
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `1` |
 | `SLIPSTREAM_JOBS_ENABLED` | `true` | `0` 关闭进程内定时任务（测试/独立 worker） |
 | `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` | `admin` / `admin` | 仅首次无管理员时用于 bootstrap（ADR-019），之后只认 DB |
+| `SLIPSTREAM_AG_TRACE_HOST` | `http://127.0.0.1:4318` | 基座网关推送遥测（OTLP/HTTP）的目标；Docker 用 `http://app:4318`，写成 `127.0.0.1` 会推到网关自己的容器 |
+| `SLIPSTREAM_AG_TRACE_BIND` | `127.0.0.1` | 用户平台接收遥测的绑定地址；Docker 用 `0.0.0.0`；非回环绑定又没配令牌时拒绝启动 |
+| `SLIPSTREAM_AG_TRACE_TOKEN` | 空 | 遥测共享令牌；空表示只接受回环来源，Docker 里必须设随机值 |
+| `SLIPSTREAM_AG_ADMIN_ADDR` | `127.0.0.1:15000` | 基座网关管理接口监听；`地址:端口` 或 `off`；Docker 用 `0.0.0.0:15000`（不发布） |
+| `SLIPSTREAM_AG_STATS_ADDR` | `127.0.0.1:15020` | 基座网关指标监听；Docker 用 `off` |
+| `SLIPSTREAM_AG_READINESS_ADDR` | `127.0.0.1:15021` | 基座网关就绪探针监听；Docker 用 `off` |
 
-> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；数据面专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。
+> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；数据面专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。遥测地址与令牌、基座网关的三个监听地址同属适配器私有的部署参数（由 `api/src/l01_core/settings.py` 的「部署」段读取）：界面不提供入口，随「保存并下发」写进基座网关配置。
 
 ## 验证
 
@@ -313,7 +424,9 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 - 健康运行时状态不落控制面库（仅人工「关闭/冷却」措施）；数据面重启后健康状态清零（E3）。
 - MCP 仅支持 `sse/stdio`；AG 1.7 不支持 http 变体与带路径 webhook，保存时 422、前端置灰。
 - 可用性并入模型管理：**措施只属上游模型**（ADR-025），公开模型仅启用/关闭；上游模型行内单按钮「冷却」双模式（单次/周期），不含完整排期日历。单次与周期**互斥**（409；解除只删一次性规则、周期窗口只跳过当前窗口，ADR-027）；公开模型冷却写操作 422。
-- 五期新增边界：路由链依赖 AG 适配器私有 loopback OTLP（历史日志无链路记录，采集端宕机期间尝试丢失）；conditional × 多密钥只展开首把（E20）；按上游密钥分账不可得（账本按最终上游计）；分流隐藏阶段至少保留 2 段；`request_logs` 仍 1 请求 1 行，尝试链单独存 `request_attempts`（30 天）；模型探测不落库、串行单模型 20s、`api_style=auto` 未解析时 422。
+- 五期新增边界：路由链依赖 AG 适配器私有的 OTLP 接收端（默认回环、地址可配，见上文「Docker 部署」；历史日志无链路记录，采集端宕机期间尝试丢失）；conditional × 多密钥只展开首把（E20）；按上游密钥分账不可得（账本按最终上游计）；分流隐藏阶段至少保留 2 段；`request_logs` 仍 1 请求 1 行，尝试链单独存 `request_attempts`（30 天）；模型探测不落库、串行单模型 20s、`api_style=auto` 未解析时 422。
+- **自带 Docker 部署的尝试链回流**：基座网关默认把遥测推到 `127.0.0.1:4318`，在 Docker 里那是它自己容器的回环，没有进程接收，用户平台收不到，使用日志的尝试链会是空的。仓库里的 `docker-compose.yml` 已把目标改成 `http://app:4318`、接收端绑 `0.0.0.0` 并设了共享令牌，按仓库文件部署即可；自己拼的编排或旧版 `docker-compose.yml` 没有这三项，必须显式设置。修复前后的对照实测还没做：这一条写的是代码与编排文件的事实，不是实测结论。
+- **只支持单进程**：用 `--workers` 或多副本启动会被配置目录上的单进程锁拒绝（中文报错）。后台任务与遥测接收端都按单进程设计，不要用多进程或多副本分摊负载。
 - 控制台登录为 DB 会话（httpOnly + SameSite=Lax cookie，12h 绝对过期）；生产必须设 `SLIPSTREAM_COOKIE_SECURE=1` 并使用 HTTPS。
 - 演示账号与默认密钥仅用于本地开发；生产覆盖 `SLIPSTREAM_SECRET_KEY`、`SLIPSTREAM_ADMIN_PASSWORD` 并轮换所有密钥。
 
