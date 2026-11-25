@@ -2,8 +2,9 @@
 
 - 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W4 已完成。接口都在 `/api/v1/` 下。
 - 依据：ADR-040（首装路径）、ADR-041（信息架构）、ADR-042 的第 2、3 项（图表库、启动接口）、ADR-044（八条通则、通知分类、会话 7 天）、ADR-045 的视觉五问。术语见 `docs/GLOSSARY.md` 第 8 节与 8.1 节。
-- 并行：四个工位（甲、乙、丙，以及 2026-11-25 核对时补上的丁），文件归属见下表。同一时间最多三个同时开工，不要改同一个文件。丁等丙的启动接口（丙-3）提交之后再开工。
-- 与实施票的对应：甲-1 与甲-2 是票 62；甲-3 到甲-5 是票 63；乙-1 与乙-2 是票 64；丙-1、丙-2、丙-5 是票 65；丙-3 与丙-4 是票 66；丙-6 是票 67；丁是票 68，排在丙的启动接口之后、规范八条落地之前；乙-3 到乙-5 与整波验收是票 69。
+- 并行：四个工位（甲、乙、丙，以及 2026-11-25 核对时补上的丁），文件归属见下表。同一时间最多三个同时开工，不要改同一个文件。丙内部有一处先后：启动接口与分片合并（丙-3、丙-4）等图表库收敛、毛利与下载量预算（丙-1、丙-2、丙-5）以及首装清单（乙-1、乙-2）提交之后再做，前者也要改分包配置，后者也要往后端加接口。丁等丙的启动接口（丙-3）提交之后再开工（2026-11-25 第二轮核对时定）。
+- 与实施票的对应：甲-1 与甲-2 是票 62；甲-3 到甲-6 是票 63；乙-1 与乙-2 是票 64；丙-1、丙-2、丙-5 是票 65；丙-3 与丙-4 是票 66（外加乙-4 里「每页自己的错误边界」那一条）；丙-6 是票 67；工位丁（丁-1 到丁-4）是票 68；乙-3 到乙-5 与整波验收是票 69。
+  - 先后：工位丁排在丙的启动接口之后、规范八条落地之前。
 - 构建：输出到仓库外的临时目录，不覆盖 `web/dist`（通用约定红线第 6 条）。
 
 ## 要达成的结果
@@ -16,9 +17,9 @@
 
 | 工位 | 负责的文件 |
 |---|---|
-| 甲 · 结构 | `web/src/routes.ts`、`web/src/components/layout/nav-items.ts`、`topbar.tsx`（只改头像菜单）、`web/src/pages/models.tsx`（加价目页签）、`users.tsx`（加角色页签）、`gateway-policies.tsx`（加配置版本页签）、`config_revisions.tsx` 与 `roles.tsx`（改成页签用的组件）、`settings.tsx`、`web/src/components/models/member-editor.tsx`（删）、`models.tsx` 里的新建弹窗、`web/src/lib/settings-ia.ts`、后端的个人偏好接口、`api/src/l01_core/settings.py`（会话时长一行） |
+| 甲 · 结构 | `web/src/routes.ts`、`web/src/components/layout/nav-items.ts`、`topbar.tsx`（只改头像菜单）、`web/src/pages/models.tsx`（加价目页签）、`users.tsx`（加角色页签）、`gateway-policies.tsx`（加配置版本页签）、`config_revisions.tsx` 与 `roles.tsx`（改成页签用的组件）、`settings.tsx`、`web/src/components/models/member-editor.tsx`（删）、`models.tsx` 里的新建弹窗、`web/src/lib/settings-ia.ts`、后端的个人偏好接口、`api/src/l01_core/settings.py`（会话时长一行）、`web/src/components/users/ledger-drawer.tsx`（甲-6） |
 | 乙 · 首装与反馈 | `web/src/pages/quick-start.tsx`、`web/src/pages/client_keys.tsx`（只改签发成功的弹窗）、`web/src/pages/upstream_detail.tsx` 与 `upstreams.tsx`（只改保存后的自动拉取）、`web/src/components/layout/notification-center.tsx`、`web/src/lib/notification-store.ts`、新建的反馈组件与每页的错误边界、各页面的空状态与按钮禁用说明、`docs/DESIGN-AUDIT.md`、`README.md` 的首装部分、后端的首装状态接口 |
-| 丙 · 图表与加载 | `web/src/components/dashboard/`、`web/src/pages/dashboard.tsx`、`web/src/index.css`（视觉五问的令牌）、`web/src/components/ui/card.tsx`、`governance/panel.tsx`、`settings/tile.tsx`、`web/src/lib/auth.ts`、`web/src/lib/permissions.ts`、`web/src/lib/control-plane/operations/`（启动接口相关）、`web/src/components/layout/app-shell.tsx`（启动数据的加载）、`web/vite.config.ts`、`web/scripts/check-bundle.mjs`、`web/package.json`（移除依赖）、后端的启动接口 |
+| 丙 · 图表与加载 | `web/src/components/dashboard/`、`web/src/pages/dashboard.tsx`、`web/src/index.css`（视觉五问的令牌）、`web/src/components/ui/card.tsx`、`governance/panel.tsx`、`settings/tile.tsx`、`web/src/main.tsx`、`web/src/lib/auth.ts`、`web/src/lib/permissions.ts`、`web/src/lib/control-plane/operations/`（启动接口相关）、`web/src/components/layout/app-shell.tsx`（启动数据的加载）、`web/vite.config.ts`、`web/scripts/check-bundle.mjs`、`web/package.json`（移除依赖）、后端的启动接口 |
 | 丁 · 报表币种与汇率 | `api/src/l05_service/prices.py` 里汇率的读写、`bills.py` 与 `aggregates.py` 里读币种与汇率的地方、`api/src/l06_api/routers_billing.py` 的汇率两个接口、运营设置的读写接口与请求模型、`api/src/l07_jobs/` 下新增的汇率同步任务与 `wiring.py` 里注册它的那一行、`web/src/pages/ops_settings.tsx` 的「系统参数」分区、`web/src/lib/format.ts`、`web/src/lib/control-plane/` 里与设置和汇率有关的操作 |
 
 ---
@@ -43,6 +44,7 @@
 - 删掉页面文件 `web/src/pages/pricing.tsx`、`pricing_redirect.tsx`。`roles.tsx` 与 `config_revisions.tsx` 改成页签用的组件，不再是页面。
 - 重新生成路由清单（`npm run routes:json`）。路由审计会核对，应该是 18 条、11 个导航项。
 - 角色页签的导航权限用 `roles:read`（W2 已改一行，确认还在）。
+- 入口按权限隐藏之后，列表页的工具栏不留空档（研究票 02 的 R02-010）：动作少的角色（例如客户的连接密钥页）把空位让给搜索框，或者收紧间距，不要在右边留一块白。
 
 ### 甲-2 页签
 
@@ -67,6 +69,11 @@
 
 `api/src/l01_core/settings.py` 第 105 行：`session_ttl_seconds` 的默认值从 12 小时改成 7 天（604800），注释同步改。不做续期提示，不保留表单内容，到期后照旧跳登录页。改一下 `.env.example` 里对应的说明。
 
+### 甲-6 账本抽屉里接上退款
+
+- 票 17 的处置表把退款接口定为「保留，界面上接进账本抽屉」，原先没有排进任何一张票（2026-11-25 第二轮核对时补）。
+- `web/src/components/users/ledger-drawer.tsx` 里加「退款」入口：填金额与备注，调用退款接口（路径在 W3 已迁到 `/api/v1/` 下），走 W4 做好的保存反馈封装；成功后抽屉里的流水与余额刷新。请求层里对应的操作封装如果还没有，一并加上。
+
 ### 工位甲的验收
 
 1. 路由审计通过：18 条路由、11 个导航项。
@@ -75,6 +82,8 @@
 4. 六个旧入口现在是 404。
 5. 用户设置不在侧栏，从头像菜单能进去，里面没有连接密钥、通知、简介。
 6. 全仓搜 `MemberEditor` 没有结果。
+7. 在用户的账本抽屉里办一次退款：流水里多一行、余额随之变化，提示说明结果。
+8. 用客户账号打开连接密钥页：工具栏右侧没有留白。
 
 ---
 
@@ -138,6 +147,7 @@
 | 等待超过 1 秒要有等待反馈 | 列表加载、报表加载、保存生效（W4 已做） |
 | 后台延迟写明 | 日志页（W4 已做）；报表页写一句「数据约 60 秒更新一次」 |
 | 只读字段解释 | 模型试验的「思考等级（只读）」：写明为什么只读，给出去模型管理补登记的入口。其它只读字段同样处理 |
+| 模型试验的参数面板 | `web/src/components/playground/params-panel.tsx` 的参数组（第 104 至 113 行的 `ParamGroup`）默认只展开常用的那一两组，其余收起。现在 20 项分散在多个组里，第一次调参要逐个展开（研究票 01 的 R01-009）。这是点击目标「模型试验的对话与调参不超过 4 次」的落点 |
 | 每页自己的错误边界 | 现在全站只有一个，包在 `web/src/components/layout/app-shell.tsx` 第 84 至 90 行的外层。改成每个路由一个：页面出错只坏当前页，侧栏与顶栏还在，出错处有「重新加载」与「回到首页」。这一处的文件属于丙的范围，由丙改，乙验收 |
 | 空状态说明原因与下一步 | 每个列表页的空状态：为什么是空、下一步做什么（带按钮） |
 | 只对不可逆的操作二次确认 | 全站核对确认弹窗：只留删除上游、删除用户、回滚到旧版本三处；其余操作去掉确认弹窗，直接执行，用提示说明结果与去向。规范见乙-5（这一行原先只有「写进规范」没有落地，2026-11-25 核对时补） |
@@ -155,6 +165,7 @@
 5. 故意让一个页面渲染出错：只有那一页坏，侧栏还在。
 6. `docs/DESIGN-AUDIT.md` 里有新的一章。
 7. 除了删除上游、删除用户、回滚三处，界面上没有别的确认弹窗；改掉的位置列在回执里。
+8. 打开模型试验：常用的参数组是展开的，不常用的收着；对话加改一个常用参数不超过 4 次点击。
 
 ---
 
@@ -178,6 +189,7 @@
 
 - 后端加 `GET /api/v1/bootstrap`，一次返回：当前用户与权限、个人偏好（主题）、基座网关的运行态与配置状态（W4 的）、最新配置版本的编号与时间、后端版本。调用方在 `web/src/lib/auth.ts`、`web/src/lib/permissions.ts`、`web/src/lib/control-plane/operations/` 下，先搜清楚再用一个请求替掉。
 - 页面模块提前加载：现在壳层接口返回之后才开始加载当前页面的模块，中间约 300 毫秒的空窗。改成启动接口发出的同时就开始加载当前地址对应的页面模块，不等它返回。权限不够时的跳转逻辑照旧。
+- React Query 的缓存口径统一（研究票 03 的 R03-004）：`web/src/main.tsx` 第 12 至 17 行只有全局 `staleTime: 15_000`、没有 `gcTime`，另有 19 处手写的 `staleTime`。在请求层里建一个查询选项工厂，分列表、详情、静态字典三档，各给固定的 `staleTime` 与 `gcTime`；把 W3 改成服务端模式的那些列表页迁到工厂上，再逐页迁其余手写处；加一条代码规范检查，禁止在页面里裸写 `staleTime`。
 - 被替掉的四个接口里，其它页面还在用的保留；没有任何调用方的删除，并从接口清单闸的白名单里拿掉。
 
 ### 丙-4 脚本分片合并
@@ -208,6 +220,7 @@
 4. 模型页的脚本请求数降到十来个。
 5. 能看成本的人在看板上看到毛利，不能看的人没有这一块，也没有发出对应的请求。
 6. 术语门禁严格模式通过。
+7. 全仓搜页面里的 `staleTime:`，只剩查询选项工厂那一处。
 
 ---
 
@@ -231,6 +244,7 @@
 - 运营设置的读写接口支持报表币种（设置行「设置页」那一段的版本号照 W3 的做法校验）。默认美元。
 - 切换报表币种时，新币种必须有汇率；没有就回 422，中文说明「这个币种还没有汇率，请先填写或同步汇率」。
 - 报表、账本、看板的金额按设置行里的报表币种折算，不再读环境变量。环境变量那一项保留，只作第一次建库时的默认值。
+- 「系统参数」分区改成一个表单、一次保存（研究票 01 的任务 13：改报表币种、时区、请求正文记录三项要 8 次点击，因为分散在行内编辑；这是点击目标「改运营设置的三项不超过 4 次」的落点）。保存走 W4 做好的保存反馈封装；其中会影响基座网关运行的项（请求正文是否记录）变了才触发下发。
 
 **丁-2 汇率的两种来源**
 
@@ -258,6 +272,7 @@
 5. `GET /api/v1/fx` 与 `PUT /api/v1/fx` 不存在；接口清单闸通过。
 6. 全站搜 `fmtCny` 与写死的「¥」：只剩按币种取符号的那一处。
 7. 报表与账本的折算有新的用例（`api/tests/unit/test_money.py` 与 `api/tests/integration/test_reports*.py`）。
+8. 在「系统参数」分区改报表币种、时区、请求正文记录三项，填完点一次保存。
 
 ## 整波的验收
 

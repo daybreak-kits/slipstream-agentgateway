@@ -173,3 +173,7 @@ api/.venv/Scripts/python.exe -I .scratch/system-overhaul/evidence/08-runtime-sta
 api/.venv/Scripts/python.exe -I .scratch/system-overhaul/evidence/08-runtime-stability/scan_check_then_write.py api/src
 netstat -ano | grep -E ':3898|:4398|:3888|:3868|:3869|:3870|:3808'
 ```
+
+## 勘误（2026-11-25 第二轮核对）
+
+- R08-010 引的 `apply.py:76-82` 写配置、`:110-115` 写 marker，行号偏了几行：写配置的临时文件与 `os.replace` 在 `api/src/l03_adapters/agentgateway/apply.py` 第 79 至 83 行，写 marker 在同文件第 117 至 123 行。另外该报告说 `status()` 以文件哈希与 marker 比对，不准确：`status()`（第 187 行起）算的是磁盘文件归一化后的哈希，marker 只在配置文件丢失时作兜底（见其文档字符串）。
