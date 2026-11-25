@@ -294,7 +294,6 @@ export function PlaygroundPage() {
           systemPrompt: params.systemPrompt,
           params,
           maxOutputTokens: activeModelInfo?.parameters.max_output_tokens,
-          apiKey: params.apiKey,
           stream: params.streaming,
           signal: controller.signal,
           onDelta: (text) => {

@@ -8,18 +8,15 @@
 import type { MyModelOut } from "@/generated/contract";
 import { mockChatSseFrames } from "@/lib/chat/mock";
 
-import type {
-  ChatStreamOptions,
-  PlaygroundChatRequest,
-  PlaygroundOperations,
-} from "./operations/playground";
+import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/playground";
+import type { OperationOptions } from "./types";
 import * as fixtures from "./memory/fixtures";
 import { clone } from "./memory-adapter";
 
 export function createMemoryPlayground(): PlaygroundOperations {
   return {
     myModels: async () => clone(fixtures.myModels) as MyModelOut[],
-    streamChat: async (request: PlaygroundChatRequest, options?: ChatStreamOptions) =>
+    streamChat: async (request: PlaygroundChatRequest, options?: OperationOptions) =>
       mockChatSseFrames(
         {
           model: request.model,

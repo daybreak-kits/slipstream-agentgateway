@@ -9,7 +9,7 @@ function frame(payload: unknown): string {
 
 interface Captured {
   request: PlaygroundChatRequest;
-  options: { signal?: AbortSignal; apiKey?: string; timeoutMs?: number } | undefined;
+  options: { signal?: AbortSignal; timeoutMs?: number } | undefined;
 }
 
 /** 假 transport：把预设 SSE 文本分片按块交给解析器，并记录实际请求体。 */
@@ -45,7 +45,6 @@ function baseRequest(overrides: Partial<ChatTurnRequest> = {}): ChatTurnRequest 
     systemPrompt: "你是助手",
     params: { temperature: "0.7", thinkingMode: "high", stop: "END,DONE" },
     maxOutputTokens: 128000,
-    apiKey: "sk-browser",
     stream: true,
     ...overrides,
   };
@@ -97,7 +96,7 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
       stop: ["END", "DONE"],
       reasoning_effort: "high",
     });
-    expect(capturedRequest?.options?.apiKey).toBe("sk-browser");
+    expect(capturedRequest?.options).not.toHaveProperty("apiKey");
     expect(capturedRequest?.options?.timeoutMs).toBe(0);
   });
 

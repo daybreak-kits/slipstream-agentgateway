@@ -64,11 +64,7 @@ import type {
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
 import type { AuditsOperations } from "./operations/audits";
-import type {
-  ChatStreamOptions,
-  PlaygroundChatRequest,
-  PlaygroundOperations,
-} from "./operations/playground";
+import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/playground";
 import type { SystemOperations, SystemStatus } from "./operations/system";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
@@ -123,8 +119,6 @@ export interface HttpRequest {
   path: string;
   body?: unknown;
   options?: OperationOptions;
-  /** 额外请求头（W5 票05：Playground 的浏览器端调用密钥只走 Authorization）。 */
-  headers?: Record<string, string>;
 }
 
 /**
@@ -183,7 +177,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
    * Playground 页面自己提示「生成失败」，transport 不再重复 toast/跳登录。
    */
   async function send(
-    { method, path, body, options: opts, headers }: HttpRequest,
+    { method, path, body, options: opts }: HttpRequest,
     feedback: boolean,
   ): Promise<Response> {
     const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: external } = opts ?? {};
@@ -206,7 +200,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
         signal: controller.signal,
         // httpOnly 会话 cookie 是唯一凭据；跨端口 Vite 源需要 include。
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...headers },
+        headers: { "Content-Type": "application/json" },
       });
     } catch (error) {
       if (external?.aborted) throw error; // 外部取消（切区间/换页）：静默，由调用方处理
@@ -832,7 +826,7 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
   return {
     myModels: (options) =>
       request<MyModelOut[]>({ method: "GET", path: "/admin/my/models", options }),
-    streamChat: async (chatRequest: PlaygroundChatRequest, options?: ChatStreamOptions) => {
+    streamChat: async (chatRequest: PlaygroundChatRequest, options?: OperationOptions) => {
       if (!request.stream) {
         throw new ApiError(0, "stream_unsupported", "当前传输层不支持流式响应", "");
       }
@@ -842,9 +836,6 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
         body: chatRequest,
         // 流式请求不设总超时（模型可能思考很久），取消由调用方 signal 控制。
         options: { signal: options?.signal, timeoutMs: options?.timeoutMs ?? 0 },
-        headers: options?.apiKey?.trim()
-          ? { Authorization: "Bearer " + options.apiKey.trim() }
-          : undefined,
       });
       return responseTextChunks(response);
     },

@@ -19,7 +19,7 @@ import type { ChatUsage, PlaygroundUsage, ThinkingCarrier } from "./types";
 /** 取 SSE 文本分片的传输函数；默认走 control-plane，测试注入假实现。 */
 export type ChatStreamTransport = (
   request: PlaygroundChatRequest,
-  options?: { signal?: AbortSignal; apiKey?: string; timeoutMs?: number },
+  options?: { signal?: AbortSignal; timeoutMs?: number },
 ) => Promise<AsyncIterable<string>>;
 
 const defaultTransport: ChatStreamTransport = (request, options) =>
@@ -35,8 +35,6 @@ export interface ChatTurnRequest {
   params: ChatParamInput;
   /** 所选模型登记的 max_output_tokens（校验口径由调用方负责）。 */
   maxOutputTokens?: number | null;
-  /** 浏览器端调用密钥；只随 Authorization 头发送。 */
-  apiKey?: string;
   /** false = 前端收完整段再一次性渲染（端点仍是 SSE）。 */
   stream?: boolean;
   signal?: AbortSignal;
@@ -180,7 +178,6 @@ export async function sendTurn(
   try {
     const stream = await transport(body, {
       signal: request.signal,
-      apiKey: request.apiKey,
       timeoutMs: 0,
     });
     for await (const event of parseSseEvents(stream)) {

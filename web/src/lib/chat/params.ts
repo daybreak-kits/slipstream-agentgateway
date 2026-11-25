@@ -462,7 +462,7 @@ export function summarizeChatParams(input: ChatParamInput): string {
 
 /**
  * 参数说明文案：面板只负责排版，文案集中在这里，和参数表的区间一起校对
- * （改口径先改这里）。systemPrompt/apiKey/streamMode/reasoningLevel 不是
+ * （改口径先改这里）。systemPrompt/streamMode/reasoningLevel 不是
  * 转发参数，只是 UI 字段的说明。
  */
 export const PARAM_HINTS = {
@@ -489,7 +489,6 @@ export const PARAM_HINTS = {
     usage: "厂商私有字段原样合并进请求体；与标准参数同名时以标准参数为准",
   },
   systemPrompt: { range: "可选", usage: "作为 system 消息置顶，本会话每次请求都带" },
-  apiKey: { range: "留空用登录凭证", usage: "只留在浏览器内存，随请求发 Authorization" },
   streamMode: { range: "开 / 关", usage: "开=逐条收 SSE；关=等完整回复一次返回" },
   reasoningLevel: {
     range: "只读",

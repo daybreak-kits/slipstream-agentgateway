@@ -204,7 +204,7 @@ export function ParamsPanel({
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-0">
           {modelInfo ? <ModelInfoBlock modelInfo={modelInfo} /> : null}
-          <ParamGroup title="系统" count={4}>
+          <ParamGroup title="系统" count={3}>
             <ParamField id="playground-system" label="system prompt" hintKey="systemPrompt">
               <Textarea
                 id="playground-system"
@@ -217,36 +217,17 @@ export function ParamsPanel({
               />
             </ParamField>
 
-            <div className="grid grid-cols-3 gap-2">
-              <ParamField
-                id="playground-api-key"
-                label="API 密钥"
-                hintKey="apiKey"
-                className="col-span-2"
-              >
-                <Input
-                  id="playground-api-key"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="留空用登录态"
-                  value={value.apiKey}
+            <ParamField id="playground-streaming" label="流式" hintKey="streamMode">
+              <div className="flex h-7 items-center justify-between gap-2">
+                <span className="text-2xs text-faint">{value.streaming ? "开" : "关"}</span>
+                <Switch
+                  id="playground-streaming"
+                  checked={value.streaming}
+                  onCheckedChange={(checked) => patch({ streaming: checked })}
                   disabled={disabled}
-                  onChange={(event) => patch({ apiKey: event.target.value })}
-                  className={inputClass}
                 />
-              </ParamField>
-              <ParamField id="playground-streaming" label="流式" hintKey="streamMode">
-                <div className="flex h-7 items-center justify-between gap-2">
-                  <span className="text-2xs text-faint">{value.streaming ? "开" : "关"}</span>
-                  <Switch
-                    id="playground-streaming"
-                    checked={value.streaming}
-                    onCheckedChange={(checked) => patch({ streaming: checked })}
-                    disabled={disabled}
-                  />
-                </div>
-              </ParamField>
-            </div>
+              </div>
+            </ParamField>
 
             {showThinking ? (
               <div className="flex items-center gap-2 py-0.5">
