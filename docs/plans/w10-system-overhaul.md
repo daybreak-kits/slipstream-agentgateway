@@ -4,7 +4,7 @@
 - 来源：十期全系统体检的 wayfinder 图（本机的 `.scratch/system-overhaul/`，不随仓库推送）。图里 27 张票全部销完：研究票 10 张、决策票 16 张、任务票 1 张。
 - 决策落点：新增决策记录 ADR-031 至 ADR-045，另有 12 条旧决策补了修订注记。逐表逐列的目标表结构在 `.scratch/system-overhaul/design/target-schema.md`。
 - 读法：第 1 节是总览，第 2 节是最要紧的问题与修法，第 4 节是实施波次，可以直接照着拆交底文件。附录 A 是 186 条研究发现的逐条去向。
-- 交底文件：每一波的交底已经写好，实施由用户另行安排 agent。先读 [`w10-00-basics.md`](w10-00-basics.md)（通用约定），再读对应的那一波：`w10-w0-cleanup.md`、`w10-w1-ci-security.md`、`w10-w2-data-layer.md`（配 `w10-w2-target-schema.md`）、`w10-w3-api-contract.md`、`w10-w4-save-apply-runtime.md`、`w10-w5-ui-onboarding-feedback.md`、`w10-w6-performance.md`、`w10-w7-wrap-up.md`。
+- 交底文件：每一波的交底已经写好，实施由用户另行安排 agent。先读 [`w10-00-basics.md`](w10-00-basics.md)（通用约定），再读对应的那一波：`w10-w0-cleanup.md`、`w10-w1-ci-security.md`、`w10-w2-data-layer.md`（配 `w10-w2-target-schema.md`）、`w10-w3-api-contract.md`、`w10-w4-save-apply-runtime.md`、`w10-w5-ui-onboarding-feedback.md`、`w10-w6-performance.md`、`w10-w7-wrap-up.md`。实施规格（需求与验收口径的合成，不含新的决定，177 条用户故事）在本机的 `.scratch/system-overhaul/spec.md`。
 
 ## 1. 一页总览
 

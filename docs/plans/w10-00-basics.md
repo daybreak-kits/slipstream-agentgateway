@@ -35,7 +35,7 @@
 - 后端解释器：`api/.venv/Scripts/python.exe`（Windows）。一律用这个解释器，不用系统 Python。
 - 前端：`web/` 下已有 `node_modules`，直接用 `npm run …` 或 `npx …`。
 - 本机钉住的基座网关二进制：`ops/experiments/ag-lab/bin-e14/agentgateway.exe`（1.7.0）。只用于 `--validate-only` 和隔离端口的实验，端口用 3800 到 3999，三个管理监听设成 `off` 或回环地址上的高位端口。
-- PostgreSQL：本机 `api/.venv` 没装 psycopg，Windows 上又不装东西。需要 PostgreSQL 的测试由用户提供测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`），拿不到就在回执里说明，不要自己装。
+- PostgreSQL：`api/.venv` 里现在没有 psycopg（它在依赖清单里），也没有 alembic（W2 的第一步把它加进依赖清单）。这两样用户已同意装进 `api/.venv`，是红线 4 的例外，别的仍然不装。需要 PostgreSQL 的测试由用户提供测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`），拿不到就在回执里说明，不要自己装数据库服务或起容器。
 
 ## 4. 开工前与交工时都要跑的检查
 
