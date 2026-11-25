@@ -81,7 +81,7 @@ def _default_usage_events() -> tuple[UsageEvent, ...]:
             total_tokens=1_500,
             has_payload=False,
             is_stream=True,
-            raw_json="{}",
+            raw_json="",
         ),
         UsageEvent(
             event_id="evt_fake_0002",
@@ -98,7 +98,7 @@ def _default_usage_events() -> tuple[UsageEvent, ...]:
             error="fake upstream rate limited",
             has_payload=False,
             is_stream=False,
-            raw_json="{}",
+            raw_json="",
         ),
         UsageEvent(
             event_id="evt_fake_0003",
@@ -115,7 +115,7 @@ def _default_usage_events() -> tuple[UsageEvent, ...]:
             total_tokens=640,
             has_payload=False,
             is_stream=False,
-            raw_json="{}",
+            raw_json="",
         ),
     )
 

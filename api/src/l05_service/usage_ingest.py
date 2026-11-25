@@ -173,13 +173,13 @@ def _ingest_batch(
                 cache_read_tokens=event.cache_read_tokens,
                 cache_write_tokens=event.cache_write_tokens,
                 error=event.error,
-                has_payload=bool(event.has_payload or event.raw_json),
+                has_payload=bool(event.has_payload),
                 is_stream=event.is_stream,
                 correlation_key=event.correlation_key,
                 ingested_at_ms=stamp,
             )
         )
-        if event.raw_json:
+        if event.has_payload and event.raw_json:
             payload = _payload_value(event.raw_json)
             session.add(
                 UsageEventPayloadORM(
