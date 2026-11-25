@@ -66,6 +66,23 @@ ALL_ROUTERS = (
 
 logger = logging.getLogger("slipstream.startup")
 
+#: W10 ticket 34: a client may propose a correlation id, but it is echoed only
+#: when it is a bounded token that can never pollute logs or response headers.
+#: Anything else is replaced by a freshly minted id instead of being rejected --
+#: a broken tracing header must not break the request itself.
+REQUEST_ID_MAX_LENGTH = 64
+_REQUEST_ID_ALPHABET = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+)
+
+
+def _accept_request_id(raw: str | None) -> str:
+    """Echo one well-formed client request id; mint a new one otherwise."""
+    if raw and len(raw) <= REQUEST_ID_MAX_LENGTH and all(c in _REQUEST_ID_ALPHABET for c in raw):
+        return raw
+    return uuid.uuid4().hex
+
+
 _DEFAULT_SECRET_KEY_WARNING = (
     "安全告警：主密钥仍是开发默认值 dev-only-change-me。库里的上游密钥与连接密钥"
     "实际上没有加密，任何拿到数据库文件的人都能读出明文。请设置环境变量 "
@@ -242,7 +259,7 @@ def create_app(
 
     @app.middleware("http")
     async def _request_id_middleware(request: Request, call_next):
-        request_id = request.headers.get("X-Request-Id", uuid.uuid4().hex)
+        request_id = _accept_request_id(request.headers.get("X-Request-Id"))
         # scope state is shared with the exception handlers: header and body
         # carry the SAME id.
         request.state.request_id = request_id

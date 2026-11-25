@@ -42,7 +42,9 @@ class AdminSessionMiddleware(BaseHTTPMiddleware):
             with factory() as session:
                 principal = auth.resolve_session(session, token)
         if principal is None:
-            request_id = request.headers.get("X-Request-Id", uuid.uuid4().hex)
+            # The outer request-id middleware already bounded/validated the id
+            # (ticket 34); the body must repeat the same value as the header.
+            request_id = getattr(request.state, "request_id", "") or uuid.uuid4().hex
             return JSONResponse(
                 status_code=401,
                 content={
