@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import Settings, get_settings
 from l03_adapters.spi import DataPlaneAdapter
@@ -32,7 +31,7 @@ from l05_service.attempts import (
     resolve_attempt_upstream_facts,
 )
 from l05_service.models_dev import user_model_parameters
-from l05_service.playground_identity import ensure_playground_identity
+from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.playground import (
     REGISTERED_OUTPUT_CAP_FIELDS,
@@ -497,19 +496,23 @@ def _prepare_playground_stream(
     payload: Any,
     adapter: DataPlaneAdapter,
     settings: Settings,
+    operator_id: str,
 ) -> tuple[str, str, str]:
     """All blocking pre-stream work, on one worker thread (W10 ticket 35).
 
-    The registered output-cap lookup, the playground identity upsert (a
-    committing write) and the AES-GCM decrypt used to run inside an async route,
-    i.e. on the single event loop: one person using the playground froze every
-    other admin request until the database was done. This is an ordinary
-    function so the route can hand it to run_in_threadpool.
+    The registered output-cap lookup, the operator's key/balance gate and the
+    AES-GCM decrypt used to run inside an async route, i.e. on the single event
+    loop: one person using the playground froze every other admin request until
+    the database was done. This is an ordinary function so the route can hand
+    it to run_in_threadpool.
+
+    ADR-036: the call goes out with the operator's own first active key, so the
+    data plane bills the person who clicked and no hidden account is involved.
 
     It returns plain values only: the SQLAlchemy session is used on this one
     thread and is never touched after the call returns.
 
-    Returns (server-side key plaintext, chat endpoint path, data-plane base URL).
+    Returns (operator key plaintext, chat endpoint path, data-plane base URL).
     """
     # Ticket 19: the registered max_output_tokens is the backend backstop for
     # the output token cap; the frontend inline hint is the first layer.
@@ -523,8 +526,7 @@ def _prepare_playground_stream(
                     f"{field} 超过所选模型登记的最大输出词元 {registered}",
                     details={"model": payload.model, "field": field, "registered": registered},
                 )
-    key, _created = ensure_playground_identity(session, commit=True)
-    plaintext = AesGcmBox(settings.secret_key).decrypt(key.key_enc)
+    _key, plaintext = operator_test_credentials(session, operator_id)
     contract = adapter.client_contract()
     endpoint = contract.endpoint_for("chat.completions")
     if endpoint is None:
@@ -541,20 +543,26 @@ async def playground_stream(
     payload: PlaygroundRequest,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal: auth.Principal = Depends(require("playground:use")),
 ) -> StreamingResponse:
     """SSE pass-through to the configured data plane via its client contract.
 
     The relay address and chat endpoint are adapter client-contract facts
     (ADR-029 ticket 04): the endpoint is looked up by its neutral purpose key
     and the URL is contract-owned, so this router never hardcodes a data-plane
-    port or path. The server-side internal key stays here; the plaintext is
-    decrypted per request and never persisted.
+    port or path. ADR-036: the operator's own first active key pays for the
+    call; its plaintext is decrypted per request and never persisted.
     """
     # W10 ticket 35: DB reads/writes and the decrypt are blocking; run them off
     # the event loop so a stream request cannot freeze /admin/health or any
     # other admin call. One threadpool hop does the whole preparation.
     plaintext, endpoint_path, base_url = await run_in_threadpool(
-        _prepare_playground_stream, session, payload, adapter, get_settings()
+        _prepare_playground_stream,
+        session,
+        payload,
+        adapter,
+        get_settings(),
+        principal.admin_id,
     )
 
     # W9: open the data-plane request BEFORE constructing the StreamingResponse.

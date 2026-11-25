@@ -2,25 +2,37 @@
 
 Seam: HTTP API + the model_test service; only the HTTP call to the data plane is
 mocked. The assertions pin the contract the UI relies on: auto public name,
-internal test key, per-model order, error passthrough and log-backed history.
+the operator's own first active key (ADR-036), per-model order, error
+passthrough and log-backed history.
 """
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import httpx
-from tests.conftest import _authenticated_client, seed_channel
+import pytest
+from fastapi.testclient import TestClient
+from tests.conftest import give_funded_key, make_admin, new_session_token, seed_channel
 
 from l03_adapters.fake import FakeAdapter
 from l04_repo.orm import GatewayUsageEventORM, PublicModelORM
 from l05_service import auto_public, model_test
+from l06_api.app import create_app
+from l06_api.deps import SESSION_COOKIE, get_adapter
 
 
-def _client(engine, factory):
-    client = _authenticated_client(factory, "admin")
-    from l06_api.deps import get_adapter
-
+@pytest.fixture()
+def funded_client(engine_and_sessionmaker):
+    """Authenticated admin that owns a funded first key: 谁测的谁出钱 (ADR-036)."""
+    _, factory = engine_and_sessionmaker
+    admin_id = make_admin(factory, username="probe-owner-" + uuid4().hex[:6])
+    key = give_funded_key(factory, admin_id)
+    app = create_app(session_factory=factory, init_tables=False)
+    client = TestClient(app)
+    client.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     client.app.dependency_overrides[get_adapter] = lambda: FakeAdapter()
-    return client
+    return client, admin_id, key
 
 
 class _DataPlane:
@@ -48,7 +60,10 @@ class _DataPlane:
         return Client()
 
 
-def test_probe_uses_internal_key_and_auto_public_name(client, engine_and_sessionmaker, monkeypatch):
+def test_probe_uses_the_operators_key_and_auto_public_name(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    client, _admin_id, key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     plane = _DataPlane(
@@ -72,7 +87,7 @@ def test_probe_uses_internal_key_and_auto_public_name(client, engine_and_session
     body = response.json()
     assert body["items"][0]["ok"] is True
     assert body["items"][0]["public_model"] == "upstream-example/glm-5.3"
-    assert body["key_id"] != "upk_test"
+    assert body["key_id"] == key["key_id"]
     assert body["items"][0]["usage"] == {"prompt_tokens": 2, "completion_tokens": 1}
 
     assert len(plane.requests) == 1
@@ -80,10 +95,13 @@ def test_probe_uses_internal_key_and_auto_public_name(client, engine_and_session
     assert request["json"]["model"] == "upstream-example/glm-5.3"
     assert request["json"]["max_tokens"] == 16
     assert request["json"]["messages"][0]["content"] == "hi"
-    assert request["headers"]["Authorization"].startswith("Bearer sk-")
+    assert request["headers"]["Authorization"] == "Bearer " + key["plaintext"]
 
 
-def test_upstream_error_is_reported_without_raising(client, engine_and_sessionmaker, monkeypatch):
+def test_upstream_error_is_reported_without_raising(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     plane = _DataPlane(
@@ -102,8 +120,9 @@ def test_upstream_error_is_reported_without_raising(client, engine_and_sessionma
 
 
 def test_data_plane_auth_failure_points_at_missing_config_apply(
-    client, engine_and_sessionmaker, monkeypatch
+    funded_client, engine_and_sessionmaker, monkeypatch
 ):
+    client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     plane = _DataPlane([httpx.Response(401, text="authentication failed")])
@@ -116,11 +135,12 @@ def test_data_plane_auth_failure_points_at_missing_config_apply(
     item = response.json()["items"][0]
     assert item["ok"] is False
     assert item["status"] == 401
-    assert "尚未加载测试专用凭据" in item["message"]
+    assert "尚未加载这把连接密钥" in item["message"]
     assert "保存并下发" in item["message"]
 
 
-def test_unknown_model_and_foreign_model_are_422(client, engine_and_sessionmaker):
+def test_unknown_model_and_foreign_model_are_422(funded_client, engine_and_sessionmaker):
+    client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     response = client.post(
@@ -130,7 +150,8 @@ def test_unknown_model_and_foreign_model_are_422(client, engine_and_sessionmaker
     assert response.status_code == 422
 
 
-def test_test_results_are_read_from_usage_log(client, engine_and_sessionmaker):
+def test_test_results_are_read_from_usage_log(funded_client, engine_and_sessionmaker):
+    client, _admin_id, key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     with factory() as session:
@@ -138,7 +159,6 @@ def test_test_results_are_read_from_usage_log(client, engine_and_sessionmaker):
 
         model = session.get(UpstreamModelORM, ids["upstream_model_id"])
         public = auto_public.ensure_auto_public_model(session, model)
-        key = model_test.ensure_test_identity(session)
         session.add(
             GatewayUsageEventORM(
                 event_id="evt_model_test_1",
@@ -147,7 +167,7 @@ def test_test_results_are_read_from_usage_log(client, engine_and_sessionmaker):
                 http_status=200,
                 public_model=public.name,
                 upstream_model=model.name,
-                api_key_id=key.id,
+                api_key_id=key["key_id"],
                 input_tokens=12,
                 output_tokens=3,
             )
@@ -165,7 +185,8 @@ def test_test_results_are_read_from_usage_log(client, engine_and_sessionmaker):
     assert item["input_tokens"] == 12
 
 
-def test_new_upstream_model_auto_registers_public_model(client, engine_and_sessionmaker):
+def test_new_upstream_model_auto_registers_public_model(funded_client, engine_and_sessionmaker):
+    client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = client.post(
@@ -178,7 +199,10 @@ def test_new_upstream_model_auto_registers_public_model(client, engine_and_sessi
         assert public.auto_generated is True
 
 
-def test_rename_upstream_model_keeps_auto_public_name_in_sync(client, engine_and_sessionmaker):
+def test_rename_upstream_model_keeps_auto_public_name_in_sync(
+    funded_client, engine_and_sessionmaker
+):
+    client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     with factory() as session:

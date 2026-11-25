@@ -15,7 +15,6 @@ from l03_adapters.spi import (
     make_artifact,
 )
 from l04_repo.orm import ApiKeyORM, ConfigRevisionORM, UserORM
-from l04_repo.repository import JOB_PLAYGROUND_IDENTITY, job_state
 from l05_service.rendering import build_render_plan
 from l05_service.rollout import RevisionStatus, Rollout
 
@@ -172,29 +171,27 @@ def test_status_and_history_expose_the_active_revision(engine_and_sessionmaker):
         assert [row.id for row in rollout.history(limit=2)] == ["rev_active", "rev_old"]
 
 
-def test_first_apply_bootstraps_playground_identity(engine_and_sessionmaker):
-    """A fresh install must render the Playground key in its first config apply.
+def test_first_apply_creates_no_hidden_playground_identity(engine_and_sessionmaker):
+    """ADR-036: neither startup nor apply provisions the old invisible account.
 
-    Before this test, the key was created lazily on the first Playground request,
-    after apply had already rendered the AG config; that request then hit an AG
-    401. The key now joins the apply transaction and the rendered IR.
+    The Playground and model tests relay with the operator's own key now, so the
+    rendered configuration carries only keys that real users issued.
     """
     engine, factory = engine_and_sessionmaker
-    seed_channel(engine, factory)
+    seed = seed_channel(engine, factory)
     adapter = _ScriptedAdapter(ApplyResult(ok=True))
     with factory() as session:
-        assert job_state(session, JOB_PLAYGROUND_IDENTITY).get("user_id") is None
+        users_before = session.query(UserORM).count()
+        keys_before = session.query(ApiKeyORM).count()
         row = Rollout(session, adapter).apply("tester")
         assert row is not None and row.status == RevisionStatus.ACTIVE
         session.commit()
 
-        meta = job_state(session, JOB_PLAYGROUND_IDENTITY)
-        key = session.get(ApiKeyORM, meta.get("key_id", ""))
-        user = session.get(UserORM, meta.get("user_id", ""))
-        assert key is not None and key.status == "active"
-        assert user is not None and user.name == "playground"
+        assert session.query(UserORM).count() == users_before
+        assert session.query(ApiKeyORM).count() == keys_before
+        assert session.query(UserORM).filter_by(name="playground").first() is None
 
         ir, _credentials = build_render_plan(
-            session, revision="rev_playground_check", adapter=adapter
+            session, revision="rev_no_hidden_identity", adapter=adapter
         )
-        assert key.key_hash in {spec.key_hash for spec in ir.api_keys}
+        assert {spec.key_hash for spec in ir.api_keys} == {seed["key_hash"]}

@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import make_admin, new_session_token, seed_channel
+from tests.conftest import give_funded_key, make_admin, new_session_token, seed_channel
 
 from l01_core.settings import reset_settings_cache
 from l03_adapters.fake import FakeAdapter
@@ -44,6 +44,8 @@ def fake_dataplane(engine_and_sessionmaker, monkeypatch):
     reset_settings_cache()
     app = create_app(session_factory=factory, init_tables=False, jobs=False)
     admin_id = make_admin(factory, username="contract-flow-owner")
+    # ADR-036: the Playground relays with the operator's own funded key.
+    give_funded_key(factory, admin_id)
     token = new_session_token(factory, admin_id)
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE, token)

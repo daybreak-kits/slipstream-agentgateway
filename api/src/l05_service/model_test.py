@@ -1,11 +1,12 @@
 """Server-side model tests through the data plane.
 
 W9 decision: the control plane never calls an upstream model directly. A test
-uses the auto-generated public model <upstream>/<model> and the internal
-"测试专用" key, exactly like Playground. Agentgateway therefore authenticates,
-routes, fails over and writes usage/log rows for the test; billing/usage views
-see the request. Results shown next to a model are read back from those log
-events, not from a private probe table.
+uses the auto-generated public model <upstream>/<model> and the operator's own
+first active connection key (ADR-036), exactly like Playground. Agentgateway
+therefore authenticates, routes, fails over and writes usage/log rows for the
+test under that key and its owner; billing/usage views see the request as the
+operator's. Results shown next to a model are read back from those log events,
+not from a private probe table.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l03_adapters.spi import DataPlaneAdapter
@@ -27,7 +27,7 @@ from l04_repo.orm import (
     UpstreamORM,
 )
 from l05_service import auto_public
-from l05_service.playground_identity import ensure_test_identity
+from l05_service.testing_access import first_active_key, operator_test_credentials
 from l05_service.usage_pull import pull_once
 
 MODEL_TEST_TIMEOUT_SECONDS = 60.0
@@ -113,6 +113,7 @@ def test_upstream_models(
     *,
     model_ids: list[str],
     adapter: DataPlaneAdapter,
+    operator_id: str,
 ) -> dict[str, Any]:
     requested = list(dict.fromkeys((raw or "").strip() for raw in model_ids if (raw or "").strip()))
     if not requested:
@@ -135,6 +136,7 @@ def test_upstream_models(
             details["foreign_model_ids"] = foreign
         raise AppError(ErrorCode.VALIDATION_ERROR, "只能测试该上游已存在的模型", details=details)
 
+    key, test_key = operator_test_credentials(session, operator_id)
     contract = adapter.client_contract()
     endpoint = contract.endpoint_for("chat.completions")
     if endpoint is None:
@@ -143,8 +145,6 @@ def test_upstream_models(
             "当前数据面没有提供对话端点",
             details={"adapter": get_settings().data_plane_adapter},
         )
-    key = ensure_test_identity(session)
-    test_key = AesGcmBox(get_settings().secret_key).decrypt(key.key_enc)
     active_revision = session.scalars(
         select(ConfigRevisionORM)
         .where(ConfigRevisionORM.status == "active")
@@ -172,7 +172,7 @@ def test_upstream_models(
             )
         elif not ok and status == 401 and not test_key_loaded and _data_plane_auth_failure(message):
             message = (
-                "数据面尚未加载测试专用凭据，模型测试被网关拒绝（401）；"
+                "数据面尚未加载这把连接密钥，模型测试被网关拒绝（401）；"
                 "请先在网关策略页保存并下发配置后重试。"
                 + (f"（数据面返回：{message}）" if message else "")
             )
@@ -205,10 +205,21 @@ def test_upstream_models(
 
 
 def latest_test_results(
-    session: Session, upstream: UpstreamORM, *, model_ids: list[str] | None = None
+    session: Session,
+    upstream: UpstreamORM,
+    *,
+    model_ids: list[str] | None = None,
+    operator_id: str,
 ) -> dict[str, Any]:
-    """Latest log-backed test result per upstream model (no model probe table)."""
-    key = ensure_test_identity(session)
+    """Latest log-backed test result per upstream model (no model probe table).
+
+    ADR-036: results are looked up by the operator's own key plus the public
+    model name. No active key means this operator has never had a test call, so
+    the answer is an empty list rather than an error on a read.
+    """
+    key = first_active_key(session, operator_id)
+    if key is None:
+        return {"upstream_id": upstream.id, "items": []}
     models = list(
         session.scalars(
             select(UpstreamModelORM).where(UpstreamModelORM.upstream_id == upstream.id)

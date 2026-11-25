@@ -31,7 +31,7 @@ from l04_repo.orm import (
     UpstreamORM,
     UserORM,
 )
-from l05_service import auth
+from l05_service import auth, balances
 from l05_service.client_keys import issue_client_key
 from l06_api.app import create_app
 from l06_api.deps import SESSION_COOKIE
@@ -333,6 +333,40 @@ def new_session_token(factory, admin_id: str, ttl_seconds: int = 3600) -> str:
 
 # Older tests called this name; both mean "mint a session row without HTTP".
 seed_login_session = new_session_token
+
+
+def give_funded_key(
+    session_factory,
+    user_id: str,
+    *,
+    balance_micro: int = 50_000_000,
+    name: str = "",
+) -> dict:
+    """Fund one account and issue one active client key (W10 ticket 45).
+
+    The top-up walks the real ledger, so balance-driven checks read a consistent
+    user row. Returns the new key's id/plaintext/hash; tests assert the data
+    plane received exactly this operator's own key (ADR-036).
+    """
+    with session_factory() as session:
+        if balance_micro > 0:
+            balances.record_topup(
+                session,
+                user_id=user_id,
+                amount_micro=balance_micro,
+                currency="USD",
+                created_by="pytest",
+                note="w10 ticket 45 fixture",
+            )
+        issued = issue_client_key(
+            session, user_id=user_id, box=AesGcmBox("test-secret"), name=name or None
+        )
+        session.commit()
+        return {
+            "key_id": issued.key_id,
+            "plaintext": issued.plaintext,
+            "key_hash": issued.key_hash,
+        }
 
 
 def _app_client(factory) -> TestClient:

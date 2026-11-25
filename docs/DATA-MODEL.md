@@ -254,11 +254,11 @@
 | `cursor` | 游标（用量回流） |
 | `last_run_at_ms`、`last_status` | 上次运行时间与成败 |
 | `consecutive_failures`、`next_run_at_ms` | 连续失败次数、下次运行时间 |
-| `state_json` | 少量状态（如每日提醒去重、playground 身份） |
+| `state_json` | 少量状态（如每日提醒去重） |
 | `recent_runs_json` | 最近运行摘要，每个任务最多 50 条 |
 | `updated_at_ms` | 修改时间 |
 
-- 任务名：`usage_pull`、`log_cleanup`、`models_dev_sync`、`daily_status_check`、`playground_identity`。
+- 任务名：`usage_pull`、`log_cleanup`、`models_dev_sync`、`daily_status_check`。
 - 写/读：`l04_repo/repository.py` 与各 `l05_service`/`l07_jobs` 模块；系统状态页读取。
 - 上限：`recent_runs_json` 每任务 50 条。
 

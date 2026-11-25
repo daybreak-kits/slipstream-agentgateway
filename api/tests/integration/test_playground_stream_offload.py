@@ -2,9 +2,9 @@
 
 The SSE relay itself was moved to async I/O in W9. What still ran on the single
 event loop was everything *before* the relay opened: the registered output-cap
-lookup, the playground identity upsert (a committing DB write) and the AES-GCM
-decrypt of the server-side key. While those run, every other admin request --
-including /admin/health -- waits for the loop.
+lookup, the operator's key/balance gate (ADR-036) and the AES-GCM decrypt of
+that key. While those run, every other admin request -- including /admin/health
+-- waits for the loop.
 
 This test drives the real ASGI app through uvicorn on an OS-assigned loopback
 port (never 3700/3600/8000) with a loopback SSE stub as the data plane, so the
@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 import pytest
-from tests.conftest import make_admin, new_session_token
+from tests.conftest import give_funded_key, make_admin, new_session_token
 from uvicorn import Config, Server
 
 from l01_core.settings import reset_settings_cache
@@ -120,6 +120,9 @@ def threaded_dataplane(engine_and_sessionmaker, monkeypatch, stub_upstream):
         contract=_contract_for(stub_upstream)
     )
     admin_id = make_admin(factory, username="w10-t35-owner")
+    # ADR-036: the Playground relays with the operator's own key, so the owner
+    # needs a funded balance and one active connection key.
+    give_funded_key(factory, admin_id)
     token = new_session_token(factory, admin_id)
     try:
         yield app, token
@@ -151,21 +154,21 @@ def _stream_thread(
 def test_health_answers_within_200ms_while_stream_preparation_runs(threaded_dataplane, monkeypatch):
     """A health check must not wait behind the stream's sync DB preparation."""
     app, token = threaded_dataplane
-    original = routers_ops.ensure_playground_identity
+    original = routers_ops.operator_test_credentials
     preparation_entered = threading.Event()
     release_preparation = threading.Event()
     preparation_threads: list[int] = []
 
-    def slow_preparation(session, *, commit: bool = False):
+    def slow_preparation(session, user_id):
         preparation_threads.append(threading.get_ident())
         preparation_entered.set()
         # Hold the preparation until the health check has been answered. If the
         # route still runs this on the event loop, the health request cannot be
         # served at all until the wait expires, so its latency exceeds the budget.
         release_preparation.wait(5)
-        return original(session, commit=commit)
+        return original(session, user_id)
 
-    monkeypatch.setattr(routers_ops, "ensure_playground_identity", slow_preparation)
+    monkeypatch.setattr(routers_ops, "operator_test_credentials", slow_preparation)
 
     result: dict = {}
     errors: list[BaseException] = []

@@ -15,7 +15,7 @@ from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
-from l05_service import crud, model_test, upstream_ops
+from l05_service import auth, crud, model_test, upstream_ops
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.schemas import (
     TransformSampleIn,
@@ -316,20 +316,27 @@ def probe_models(
     payload: UpstreamModelProbeIn,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal: auth.Principal = Depends(require("upstream_models:write")),
 ) -> dict:
-    """Test this upstream's models through the data plane (W9).
+    """Test this upstream's models through the data plane (W9, ADR-036).
 
     The request goes to agentgateway under the auto-generated
-    <upstream>/<model> public name using the internal 测试专用 key, so it is
-    authenticated, routed, failover-capable and logged like a real call. Results
-    are also read back from those usage events; no private probe table is used.
+    <upstream>/<model> public name using the operator's own first active key, so
+    it is authenticated, routed, failover-capable and logged like a real call,
+    and the operator pays for it. A missing key or an unfunded balance is a 409
+    before anything is sent. Results are read back from those usage events; no
+    private probe table is used.
     """
     upstream = _load(session, upstream_id)
     model_ids = list(payload.model_ids)
     if payload.model_id:
         model_ids.insert(0, payload.model_id)
     result = model_test.test_upstream_models(
-        session, upstream, model_ids=model_ids, adapter=adapter
+        session,
+        upstream,
+        model_ids=model_ids,
+        adapter=adapter,
+        operator_id=principal.admin_id,
     )
     session.commit()
     return result
@@ -343,10 +350,14 @@ def model_test_results(
     upstream_id: str,
     model_id: str | None = None,
     session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("upstream_models:read")),
 ) -> dict:
     upstream = _load(session, upstream_id)
     return model_test.latest_test_results(
-        session, upstream, model_ids=[model_id] if model_id else None
+        session,
+        upstream,
+        model_ids=[model_id] if model_id else None,
+        operator_id=principal.admin_id,
     )
 
 
