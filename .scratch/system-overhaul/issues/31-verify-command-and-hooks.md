@@ -6,7 +6,7 @@
 
 **Blocked by:** 30（修三处红门禁、类型检查零新增、契约文档改成生成）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w1-ci-security.md` 工位甲的甲-4、甲-6。
 

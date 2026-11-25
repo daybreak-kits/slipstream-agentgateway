@@ -6,7 +6,7 @@
 
 **Blocked by:** 29（忽略规则重写、零引用的东西清掉、重复类型改成导出）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w1-ci-security.md` 工位甲的甲-1、甲-2、甲-3。
 

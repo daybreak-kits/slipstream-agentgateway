@@ -6,7 +6,7 @@
 
 **Blocked by:** 31（本地一条 `verify` 命令、可选的提交前钩子、门禁清单）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w1-ci-security.md` 工位甲的甲-5。
 

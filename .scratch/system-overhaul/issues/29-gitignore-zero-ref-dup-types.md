@@ -6,7 +6,7 @@
 
 **Blocked by:** 28（一次性格式化，单独一个提交）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w0-cleanup.md` 的「工作包 B、C、D」。
 

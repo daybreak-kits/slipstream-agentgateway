@@ -6,7 +6,7 @@
 
 **Blocked by:** 34（「应该做」里的七项：请求体上限、安全响应头、接口文档开关、跨域、重新登录吊销旧会话、请求编号限长、错误不回显路径）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w1-ci-security.md` 工位乙的乙-5、乙-6。
 
