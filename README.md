@@ -153,8 +153,8 @@ ops/start-data-plane.sh
 
 ```bash
 cp .env.docker.example .env
-# 本地体验可保持默认 admin/admin；上线前必须改 POSTGRES_PASSWORD、SLIPSTREAM_ADMIN_PASSWORD
-# 和 SLIPSTREAM_AG_TRACE_TOKEN（默认占位值等同公开）
+# 本地体验可保持默认 admin/admin；上线前必须改 POSTGRES_PASSWORD、SLIPSTREAM_ADMIN_PASSWORD、
+# SLIPSTREAM_AG_TRACE_TOKEN 和 SLIPSTREAM_SECRET_KEY（默认占位值等同公开）
 docker compose up -d --build
 ```
 
@@ -204,16 +204,20 @@ slipstream.example.com {
 }
 ```
 
-HTTPS 下还要在 `docker-compose.yml` 的 `app.environment` 里补两项（`.env` 里的变量不会自动进容器，compose 只传这里列出的名字）：
+HTTPS 下在 `.env` 里设两项，compose 已把这两项传进容器，不用改 `docker-compose.yml`：
 
-```yaml
-    environment:
-      # 原有各项保留，追加：
-      SLIPSTREAM_COOKIE_SECURE: "1"
-      SLIPSTREAM_SECRET_KEY: ${SLIPSTREAM_SECRET_KEY}
+```bash
+# .env
+SLIPSTREAM_COOKIE_SECURE=1
 ```
 
-`SLIPSTREAM_SECRET_KEY` 先写进 `.env`：`echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env`。容器里的默认值 `dev-only-change-me` 只适合本地演示，而且它一旦加过密就不能再换，换了解不开库里已有的密钥（启动会直接报错）。浏览器一律用代理的域名访问（管理台与接口必须同主机名，否则 SameSite=Lax 的会话 cookie 不会被带上）。
+再生成随机主密钥写进 `.env`（不要手填弱口令）：
+
+```bash
+echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env
+```
+
+`SLIPSTREAM_SECRET_KEY` 是落库加密主密钥，默认值 `dev-only-change-me` 只适合本地演示。它要在空库首次启动前设好：一旦用它加过密就不能再换，换了解不开库里已有的密钥（启动会直接报错）。浏览器一律用代理的域名访问（管理台与接口必须同主机名，否则 SameSite=Lax 的会话 cookie 不会被带上）。
 
 > 来源地址：uvicorn 只信任来自 `127.0.0.1` 的 `X-Forwarded-For`，经 Docker 端口发布进来的请求在容器里看到的是网桥地址，所以审计记录里的来源地址可能都一样；登录限流另有按用户名的全局计数兜底。
 
