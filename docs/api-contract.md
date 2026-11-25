@@ -8,7 +8,7 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`w7/t14-docs-gates`（2026-11-22，W7 ticket 01 至 13 全部合入 `w7/integration`，本票做文档与全量验收收口）。本文覆盖最终接口面（OpenAPI 实测 **98 条路径 / 130 个操作**，不含 `/docs`、`/openapi.json`；W6 新增 `GET /admin/system-status`；W7 删除厂商域后路径/操作比 W6 基线 100/134 各减 4，ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 由 `ops/contract/gen_ts.py` 从同一 OpenAPI 生成，`--check` 防手改。
+> 基线：`w7/t14-docs-gates`（2026-11-22，W7 ticket 01 至 13 全部合入 `w7/integration`，本票做文档与全量验收收口）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`；W6 新增 `GET /admin/system-status`；W7 删除厂商域后路径/操作比 W6 基线 100/134 各减 4，ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
@@ -907,3 +907,152 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 
 > 说明：8.2 中 unpriced.charge / logs 的条数与字段以服务端实测为准；若与本文不一致，
 > 以实测为准并回写本文（契约唯一来源是本文件）。
+
+## 9. 端点总表（自动生成，勿手改）
+
+本节是接口面的唯一总表：路径与操作计数、每个端点的说明和所需权限都由
+`ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成；手写解释见 §1 至 §4，历史实测快照见 §8。
+
+<!-- generated:start -->
+本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
+
+**接口面基线：101 条路径 / 133 个操作**（不含 `/docs`、`/openapi.json`）。
+
+| 方法 | 路径 | 说明 | 所需权限 |
+| --- | --- | --- | --- |
+| GET | `/admin/api-keys` | List Keys | `apikeys:read` |
+| PATCH | `/admin/api-keys/{key_id}` | Rename Key | `apikeys:write` |
+| DELETE | `/admin/api-keys/{key_id}` | Delete Key | `apikeys:write` |
+| POST | `/admin/api-keys/{key_id}/reveal` | Reveal Key | `apikeys:write` |
+| POST | `/admin/api-keys/{key_id}/rotate` | Rotate Key | `apikeys:write` |
+| PATCH | `/admin/api-keys/{key_id}/status` | Patch Key Status | `apikeys:write` |
+| GET | `/admin/audit-logs` | List Audit Logs | `audits:read` |
+| POST | `/admin/auth/change-password` | Change Password | 无 |
+| POST | `/admin/auth/login` | Login | 无 |
+| POST | `/admin/auth/logout` | Logout | 无 |
+| GET | `/admin/auth/me` | Me | 无 |
+| PATCH | `/admin/auth/me` | Update Me | 无 |
+| GET | `/admin/auth/preferences` | Get Preferences | 无 |
+| PUT | `/admin/auth/preferences` | Put Preferences | 无 |
+| GET | `/admin/availability-rules` | List Rules | `availability:read` |
+| POST | `/admin/availability-rules` | Create Rule | `availability:write` |
+| PATCH | `/admin/availability-rules/{rule_id}` | Update Rule | `availability:write` |
+| DELETE | `/admin/availability-rules/{rule_id}` | Delete Rule | `availability:write` |
+| GET | `/admin/billing/ledger` | Billing Ledger | `ledger:read` |
+| GET | `/admin/bills/my-spend` | My Spend | `billing:spend` |
+| GET | `/admin/charge/entries` | List Charge Entries | `billing:spend` |
+| POST | `/admin/config/apply` | Apply Config | `config:write` |
+| GET | `/admin/config/revisions` | List Revisions | `config:read` |
+| GET | `/admin/config/revisions/latest` | Latest Revision | `config:read` |
+| POST | `/admin/config/rollback/{revision_id}` | Rollback | `config:write` |
+| GET | `/admin/config/status` | Config Status | `config:read` |
+| GET | `/admin/connection` | Connection Info | 无 |
+| GET | `/admin/cost/entries` | List Cost Entries | `billing:cost` |
+| GET | `/admin/fx` | List Fx | `prices:read` |
+| PUT | `/admin/fx` | Put Fx | `prices:write` |
+| GET | `/admin/guardrails` | Guardrails | `policies:read` |
+| PUT | `/admin/guardrails` | Update Guardrails | `policies:write` |
+| DELETE | `/admin/guardrails` | Reset Guardrails | `policies:write` |
+| POST | `/admin/guardrails/validate` | Validate Guardrails | `policies:read` |
+| GET | `/admin/health` | Health | 无 |
+| GET | `/admin/logs` | Search Logs | `logs:read` |
+| GET | `/admin/logs/query-syntax` | Log Query Syntax | `logs:read` |
+| GET | `/admin/logs/{event_id}` | Log Detail | `logs:read` |
+| GET | `/admin/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
+| GET | `/admin/logs/{event_id}/payload` | Log Payload | `logs:read` |
+| GET | `/admin/mcp-servers` | List Mcp Servers | `policies:read` |
+| POST | `/admin/mcp-servers` | Create Mcp Server | `policies:write` |
+| PUT | `/admin/mcp-servers` | Replace Mcp Servers | `policies:write` |
+| POST | `/admin/mcp-servers/validate` | Validate Mcp Servers | `policies:read` |
+| PUT | `/admin/mcp-servers/{name}` | Update Mcp Server | `policies:write` |
+| DELETE | `/admin/mcp-servers/{name}` | Delete Mcp Server | `policies:write` |
+| GET | `/admin/model-targets` | List Model Targets | `model_targets:read` |
+| POST | `/admin/model-targets` | Create Model Target | `model_targets:write` |
+| PATCH | `/admin/model-targets/batch` | Batch Model Targets | `model_targets:write` |
+| PATCH | `/admin/model-targets/{target_id}` | Update Model Target | `model_targets:write` |
+| DELETE | `/admin/model-targets/{target_id}` | Delete Model Target | `model_targets:write` |
+| GET | `/admin/my/models` | My Models | 无 |
+| GET | `/admin/overview` | Admin Overview | `reports:read` |
+| GET | `/admin/permissions` | List Permissions | `roles:read` |
+| POST | `/admin/playground/stream` | Playground Stream | `playground:use` |
+| GET | `/admin/policies` | Current Policies | `policies:read` |
+| PUT | `/admin/policies` | Update Policies | `policies:write` |
+| DELETE | `/admin/policies` | Reset Policies | `policies:write` |
+| POST | `/admin/policies/validate` | Validate Policies | `policies:read` |
+| GET | `/admin/prices/export` | Export Prices | `upstream_models:read` |
+| POST | `/admin/prices/import` | Import Prices | `upstream_models:write` |
+| GET | `/admin/prices/public-models` | Public Model Prices | `prices:read` |
+| GET | `/admin/prices/upstream` | List Upstream Prices | `prices:read` |
+| POST | `/admin/prices/upstream` | Create Upstream Price | `prices:write` |
+| GET | `/admin/public-models` | List Public Models | `public_models:read` |
+| POST | `/admin/public-models` | Create Public Model | `public_models:write` |
+| PATCH | `/admin/public-models/batch` | Batch Public Models | `public_models:write` |
+| PATCH | `/admin/public-models/{public_model_id}` | Update Public Model | `public_models:write` |
+| DELETE | `/admin/public-models/{public_model_id}` | Delete Public Model | `public_models:write` |
+| GET | `/admin/reports/flow` | Flow | `reports:read` |
+| GET | `/admin/reports/heatmap` | Heatmap | `reports:read` |
+| GET | `/admin/reports/latency` | Latency | `reports:read` |
+| GET | `/admin/reports/margin` | Margin | `billing:cost` |
+| GET | `/admin/reports/overview` | Overview | `reports:read` |
+| GET | `/admin/reports/timeseries` | Timeseries | `reports:read` |
+| GET | `/admin/reports/trend` | Trend | `reports:read` |
+| GET | `/admin/roles` | List Roles | `roles:read` |
+| POST | `/admin/roles` | Create Role | `roles:write` |
+| PATCH | `/admin/roles/{role_id}` | Patch Role | `roles:write` |
+| DELETE | `/admin/roles/{role_id}` | Delete Role | `roles:write` |
+| GET | `/admin/settings` | Get Settings | `settings:read` |
+| PUT | `/admin/settings` | Put Settings | `settings:write` |
+| GET | `/admin/settings/schema` | Get Settings Schema | `settings:read` |
+| GET | `/admin/system-status` | System Status | 无 |
+| GET | `/admin/unpriced` | Unpriced | `billing:cost` |
+| POST | `/admin/unpriced/recompute` | Recompute | `prices:write` |
+| GET | `/admin/upstream-models` | List Upstream Models | `upstream_models:read` |
+| POST | `/admin/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
+| POST | `/admin/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
+| PATCH | `/admin/upstream-models/batch` | Batch Upstream Models | `upstream_models:write` |
+| GET | `/admin/upstream-models/modelsdev-status` | Modelsdev Status | `upstream_models:read` |
+| PATCH | `/admin/upstream-models/{upstream_model_id}` | Update Upstream Model | `billing:cost`、`upstream_models:write` |
+| DELETE | `/admin/upstream-models/{upstream_model_id}` | Delete Upstream Model | `upstream_models:write` |
+| POST | `/admin/upstream-models/{upstream_model_id}/adopt-modelsdev` | Adopt Modelsdev One | `upstream_models:write` |
+| GET | `/admin/upstreams` | List Upstreams | `upstreams:read` |
+| POST | `/admin/upstreams` | Create Upstream | `upstreams:write` |
+| PATCH | `/admin/upstreams/batch` | Batch Upstreams | `upstreams:write` |
+| GET | `/admin/upstreams/{upstream_id}` | Get Upstream | `upstreams:read` |
+| PATCH | `/admin/upstreams/{upstream_id}` | Patch Upstream | `upstreams:write` |
+| DELETE | `/admin/upstreams/{upstream_id}` | Delete Upstream | `upstreams:write` |
+| POST | `/admin/upstreams/{upstream_id}/discover-models` | Discover Models | `upstreams:write` |
+| POST | `/admin/upstreams/{upstream_id}/import-models` | Import Models | `upstreams:write` |
+| GET | `/admin/upstreams/{upstream_id}/keys` | List Keys | `upstreams:read` |
+| POST | `/admin/upstreams/{upstream_id}/keys` | Add Key | `upstreams:write` |
+| POST | `/admin/upstreams/{upstream_id}/keys/batch-delete` | Batch Delete Keys | `upstreams:write` |
+| POST | `/admin/upstreams/{upstream_id}/keys/test` | Test Keys | `upstreams:write` |
+| PATCH | `/admin/upstreams/{upstream_id}/keys/{key_id}` | Patch Key | `upstreams:write` |
+| DELETE | `/admin/upstreams/{upstream_id}/keys/{key_id}` | Delete Key | `upstreams:write` |
+| POST | `/admin/upstreams/{upstream_id}/models/probe` | Probe Models | `upstream_models:write` |
+| GET | `/admin/upstreams/{upstream_id}/models/test-results` | Model Test Results | `upstream_models:read` |
+| POST | `/admin/upstreams/{upstream_id}/test-connection` | Test Connection | `upstreams:write` |
+| GET | `/admin/upstreams/{upstream_id}/transforms` | Get Transforms | `transforms:read` |
+| PUT | `/admin/upstreams/{upstream_id}/transforms` | Put Transforms | `transforms:write` |
+| POST | `/admin/upstreams/{upstream_id}/transforms/preview` | Preview Transforms | `transforms:read` |
+| POST | `/admin/upstreams/{upstream_id}/transforms/sample` | Sample Transforms | `transforms:read` |
+| GET | `/admin/usage/daily` | List Daily | `logs:read` |
+| GET | `/admin/usage/events` | List Events | `logs:read` |
+| GET | `/admin/usage/events/{event_id}` | Event Detail | `logs:read` |
+| GET | `/admin/usage/ledger` | List Ledger | `ledger:read` |
+| POST | `/admin/usage/pull` | Pull Now | `logs:pull` |
+| GET | `/admin/users` | List Users | `users:read` |
+| POST | `/admin/users` | Create User | `users:create` |
+| GET | `/admin/users/tree` | User Tree View | `users:read` |
+| GET | `/admin/users/{user_id}` | Get User | `users:read` |
+| PATCH | `/admin/users/{user_id}` | Update User | `users:update` |
+| DELETE | `/admin/users/{user_id}` | Delete User | `users:delete` |
+| POST | `/admin/users/{user_id}/api-keys` | Issue Key | `apikeys:write` |
+| POST | `/admin/users/{user_id}/balance` | Topup Balance | `users:update` |
+| POST | `/admin/users/{user_id}/balance/adjust` | Adjust Balance | `users:update` |
+| GET | `/admin/users/{user_id}/balance/precheck` | Balance Precheck | `users:read` |
+| POST | `/admin/users/{user_id}/balance/refund` | Refund Balance | `users:update` |
+| GET | `/admin/users/{user_id}/ledger` | User Ledger | `ledger:read` |
+| PUT | `/admin/users/{user_id}/password` | Reset User Password | `users:update` |
+
+说明取自接口函数首行；长破折号与 en dash 按现行 docs 规范替换为半角横线；「无」表示接口没有声明权限键。
+<!-- generated:end -->
