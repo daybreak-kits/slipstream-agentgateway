@@ -1,0 +1,299 @@
+# 数据模型
+
+本文件是 Slipstream 控制面数据库的现行表结构说明，**改表结构的唯一入口**。
+迁移由 Alembic 管理，基线是 `api/alembic/versions/0001_baseline.py`；表结构变更只能新增版本，不改历史版本。
+
+- 金额与单价：整数微单位（`_micro`，1 美元 = 1,000,000）。
+- 倍率：整数万分比（`markup_bp`，12000 = 1.2 倍）。
+- 时间：毫秒时间戳，列名以 `_ms` 结尾。
+- 可编辑行带 `version` + `updated_at_ms`（`settings` 用四段版本号）。
+- 只有 `alembic_version` 是 Alembic 自带的表，不算业务表。
+
+## 表清单
+
+| 组 | 表 |
+|---|---|
+| 配置（9） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings` |
+| 运行（6） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs` |
+| 记录（2） | `config_revisions`、`audit_logs` |
+
+## 配置
+
+### `upstreams` 上游接入点
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `name` | 上游标志，唯一；默认由接口地址生成，可手改 |
+| `alias`、`base_url`、`api_style` | 展示名、接口地址、接口风格（openai_chat / anthropic_messages 等） |
+| `transforms_json` | 请求改写配置（JSON 文本） |
+| `max_buffer_bytes`、`enabled` | 缓冲上限（字节）、是否启用 |
+| `keys_json` | 密钥列表，最多 20 把：每把含 id、标签、密文、末几位、创建时间、最近测试结果与时间 |
+| `last_probe_json` | 最近一次探测：连通/发现、状态码、耗时、逐步明细、发现的模型、时间 |
+| `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
+
+- 约束：`name` 唯一。
+- 写：`l05_service/crud.py`、`l05_service/upstream_ops.py`（密钥/探测）、`l06_api/routers_upstreams.py`。
+- 读：`l05_service/rendering.py`、`l05_service/usage_ingest.py`、模型管理与日志/报表。
+- 删除：级联删除其 `upstream_models` 与 `availability_rules`。密钥与探测随行删除。
+
+### `upstream_models` 上游模型
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `upstream_id` | 所属上游，外键，级联删 |
+| `name`、`model_type` | 上游模型名、类型（chat/embedding/…） |
+| `model_type_source`、`params_source` | 类型来源、参数来源（default/upstream/manual/models.dev） |
+| `parameters_json` | 能力与参数块 |
+| `enabled` | 是否启用 |
+| `cost_input_per_1m_micro`、`cost_output_per_1m_micro` | 输入/输出进价，可空；空表示未定价 |
+| `cache_read_per_1m_micro`、`cache_write_per_1m_micro` | 缓存读/写进价，可空 |
+| `markup_bp` | 倍率（万分比），默认 12000 |
+| `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
+
+- 约束：`(upstream_id, name)` 唯一。
+- 写：`l05_service/crud.py`、`l05_service/models_dev.py`（采用）、`l06_api/routers_models.py`。
+- 读：`l05_service/rendering.py`、`l05_service/usage_ingest.py`（计费）、`l05_service/pricing.py`、报表/日志。
+- 删除：级联删除成员、规则、用量事件（及附件、尝试链）。
+
+### `public_models` 公开模型
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `name` | 对外模型名，唯一 |
+| `routing_mode` | failover / weighted / conditional |
+| `note`、`enabled` | 说明、是否启用 |
+| `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
+
+- 写：`l05_service/crud.py`、`l06_api/routers_models.py`。
+- 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
+- 删除：级联删除成员、规则、用量事件。
+
+### `model_targets` 公开模型成员
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `public_model_id`、`upstream_model_id` | 所属公开模型、目标上游模型，外键，级联删 |
+| `priority`、`weight`、`when_expr`、`enabled` | 优先级、同层权重、条件表达式、是否启用 |
+| `created_at_ms` | 创建时间 |
+
+- 约束：`(public_model_id, upstream_model_id, when_expr)` 唯一，保证同一公开模型下同一目标同一条件不重复；conditional 允许同一目标不同条件。
+- 版本号跟公开模型走，不单独加。
+- 写/读：同公开模型；规则表通过 `model_target_id` 引用。
+
+### `availability_rules` 可用性规则
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `kind` | 封禁 / 冷却 |
+| `upstream_id`、`upstream_model_id`、`public_model_id`、`model_target_id` | 四个可空外键，恰好一列有值；均级联删 |
+| `recurrence`、`expires_at_ms`、`schedule_json` | 重复方式、到期时间、时间段 |
+| `skip_until_ms`、`skip_set_at_ms` | 本窗口跳到何时、跳过设置时间 |
+| `note` | 备注 |
+| `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
+
+- 约束：`ck_availability_rules_exactly_one_owner`（四列恰一有值）。
+- 写：`l05_service/availability.py`、`l06_api/routers_models.py`。
+- 读：`l05_service/availability.py`（评估/渲染）、模型列表。
+
+### `users` 用户（顾客与后台账号同一行）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `name`、`username`、`password_hash` | 显示名、登录名（唯一，可空）、口令哈希 |
+| `balance_micro` | 余额 |
+| `role` | 角色标识，可空，外键 `admin_roles.key`；有用户在用时禁止删角色 |
+| `parent_user_id` | 上级用户，自引用外键；有下级时禁止删 |
+| `status` | active / disabled 等 |
+| `preferences_json` | 个人设置（主题、通知、简介） |
+| `version`、`created_at_ms`、`updated_at_ms` | 版本号、创建时间、修改时间 |
+
+- 写：`l05_service/user_tree.py`、`l05_service/auth.py`、`l05_service/balances.py`、`l06_api/routers_auth.py`。
+- 读：认证/权限、账单、报表、日志身份。
+- 余额扣减不改 `version`，避免流量导致并发冲突。
+
+### `api_keys` 连接密钥
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `user_id` | 所属用户，外键，级联删 |
+| `name` | 密钥名，同一用户下唯一 |
+| `prefix`、`key_suffix`、`key_enc` | 前缀、末几位、密文 |
+| `key_hash` | 哈希，唯一 |
+| `status`、`last_used_at_ms` | 状态、最近使用时间 |
+| `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
+
+- 写：`l05_service/client_keys.py`、`l06_api/routers_apikeys.py`。
+- 读：认证、渲染、报表、日志身份。删除密钥时用量事件的 `api_key_id` 置空。
+
+### `admin_roles` 后台角色
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `key` | 角色标识，唯一 |
+| `name` | 角色名，唯一 |
+| `description` | 说明 |
+| `builtin`、`all_permissions` | 是否内置、是否拥有全部权限 |
+| `permissions_json` | 权限键清单 |
+| `version`、`created_at_ms`、`updated_at_ms` | 版本号、创建时间、修改时间 |
+
+- 写：`l05_service/roles.py`、`l06_api/routers_roles.py`。
+- 读：认证/权限解析。
+
+### `settings` 设置（只有一行，`id=1`）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 固定 1 |
+| `report_currency`、`timezone` | 报表币种（默认 USD）、展示时区 |
+| `log_retention_days`、`audit_retention_days` | 请求日志保留天数、审计保留天数 |
+| `payload_logging` | `metadata` 或 `full`：是否记录原始正文 |
+| `gateway_base_url` | 公网连接地址；空表示用浏览器地址 + 3600 |
+| `revision_keep_full` | 配置版本保留完整内容的上限，默认 200 |
+| `fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json` | 汇率来源与提取规则 |
+| `fx_rates_json` | 各币种当前汇率、时间、来源 |
+| `policy_json`、`guardrail_json`、`mcp_json` | 网关策略、护栏、MCP 三份配置 |
+| `ops_version`、`policy_version`、`guardrail_version`、`mcp_version` | 四段独立版本号 |
+| `updated_at_ms` | 修改时间 |
+
+- 写：`l06_api/routers_meta.py`（运营设置）、`l05_service/policy_store.py`（三份配置）、`l05_service/prices.py`（汇率）。
+- 读：几乎所有服务；汇率与保留期由后台任务读取。
+- 汇率更新不改版本号；人工设置保存递增对应段版本号。
+
+## 运行
+
+### `gateway_usage_events` 用量事件（只追加；同时是成本与收费明细）
+
+| 列 | 说明 |
+|---|---|
+| `event_id` | 主键，基座网关编号 |
+| `started_at_ms`、`completed_at_ms`、`duration_ms`、`time_to_first_token_ms` | 开始、结束、耗时、首字延迟 |
+| `http_status` | 状态码 |
+| `requested_model` | 客户端请求的模型名 |
+| `public_model_id`、`public_model` | 公开模型 id（外键，级联删）与名称快照 |
+| `upstream_model_id` | 请求上游模型行（外键，级联删） |
+| `request_upstream_model`、`upstream_model` | 请求上游模型名、应答上游模型名 |
+| `upstream_name` | 上游接入点名 |
+| `api_key_id`、`api_key_name` | 连接密钥（外键，删密钥置空）、密钥名快照 |
+| `input_tokens`、`output_tokens`、`total_tokens`、`cache_read_tokens`、`cache_write_tokens` | 词元数 |
+| `error`、`has_payload`、`is_stream`、`correlation_key`、`ingested_at_ms` | 错误、附件标记、流式、关联键、入库时间 |
+| `billed_at_ms`、`cost_status`、`cost_amount_micro`、`cost_currency` | 成本组；`billed_at_ms` 空表示未计费 |
+| `charge_status`、`charge_amount_micro`、`charge_currency`、`charge_user_id` | 收费组；失败请求无收费；`charge_user_id` 外键，有收费时禁止删用户 |
+
+- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key` 等。
+- 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
+- 读：日志、报表、账单、用量归因、不完整定价列表。
+- 保留：长期保留，不设上限。
+
+### `usage_event_payloads` 原始附件（只追加，按保留期清理）
+
+| 列 | 说明 |
+|---|---|
+| `event_id` | 主键，外键 `gateway_usage_events.event_id`，级联删 |
+| `payload` | 原始内容；PostgreSQL JSONB，SQLite JSON 文本 |
+| `bytes`、`created_at_ms` | 字节数、入库时间 |
+
+- 写：`l05_service/usage_ingest.py`。
+- 读：日志关键词检索、日志详情/诊断；清理任务按 `settings.log_retention_days` 删除。
+- 上限：默认 30 天（跟随日志保留天数）。
+
+### `request_attempts` 尝试链（只追加，按保留期清理）
+
+| 列 | 说明 |
+|---|---|
+| `correlation_key`、`attempt_no` | 联合主键：关联键、第几次尝试 |
+| `upstream_ref`、`model` | 本次打到的上游接入点、请求上游模型 |
+| `status_code`、`error_type`、`error_message`、`outcome` | 状态码、错误类型、错误说明、结果 |
+| `started_at_ms`、`duration_ms`、`recorded_at_ms` | 开始、耗时、记录时间 |
+| `adapter_id` | 适配器标识 |
+
+- 不与用量事件建外键（尝试先到）；靠 `correlation_key` 关联。
+- 写：`l05_service/attempts.py`；读：日志尝试链、清理任务。
+- 上限：默认 30 天（跟随日志保留天数）。
+
+### `ledger_entries` 余额流水（只追加，永不删除）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `user_id` | 用户，外键；有流水时禁止删用户 |
+| `kind` | 充值、扣费、退款、调整 |
+| `delta_micro`、`balance_after_micro`、`currency` | 变动额、变动后余额、币种 |
+| `ref_type`、`ref_id` | 关联类型与编号；`(ref_type, ref_id)` 唯一 |
+| `note`、`created_by`、`created_at_ms` | 备注、操作人、时间 |
+
+- 触发器：PostgreSQL 函数 + 两个 BEFORE 触发器，SQLite 两个触发器，禁止 UPDATE/DELETE。
+- `ref_id` 指向用量事件但不建外键（流水要活得比事件长）。
+- 写：`l05_service/balances.py`；读：余额、账单、报表。
+- 保留：长期保留。
+
+### `admin_sessions` 登录会话
+
+| 列 | 说明 |
+|---|---|
+| `id`、`admin_id` | 主键、用户（外键，级联删） |
+| `token_hash` | 令牌哈希，唯一 |
+| `created_at_ms`、`expires_at_ms`、`revoked_at_ms`、`last_seen_at_ms` | 创建、到期、吊销、最近活动 |
+| `user_agent`、`client_ip` | 登录环境 |
+
+- 写：`l05_service/auth.py`；读：请求认证依赖。
+- 过期会话由登录/清理路径删除。
+
+### `jobs` 后台任务（每个任务一行）
+
+| 列 | 说明 |
+|---|---|
+| `job` | 主键，任务名 |
+| `cursor` | 游标（用量回流） |
+| `last_run_at_ms`、`last_status` | 上次运行时间与成败 |
+| `consecutive_failures`、`next_run_at_ms` | 连续失败次数、下次运行时间 |
+| `state_json` | 少量状态（如每日提醒去重、playground 身份） |
+| `recent_runs_json` | 最近运行摘要，每个任务最多 50 条 |
+| `updated_at_ms` | 修改时间 |
+
+- 任务名：`usage_pull`、`log_cleanup`、`models_dev_sync`、`daily_status_check`、`playground_identity`。
+- 写/读：`l04_repo/repository.py` 与各 `l05_service`/`l07_jobs` 模块；系统状态页读取。
+- 上限：`recent_runs_json` 每任务 50 条。
+
+## 记录
+
+### `config_revisions` 配置版本（只追加）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `trigger` | 人工保存、自动调整、回滚 |
+| `artifact`、`artifact_hash` | 渲染后的配置与哈希；超出 `revision_keep_full` 的条目清空完整内容，只留摘要 |
+| `adapter_id`、`operator`、`reason` | 适配器、操作人、原因 |
+| `status` | active / superseded / failed |
+| `previous_revision_id` | 上一版，外键，删后置空 |
+| `error_detail`、`validation_note`、`created_at_ms` | 失败说明、校验说明、时间 |
+
+- 现行版本 = `status='active'` 的唯一一行；不再有 `app_settings.active_revision` 指针。
+- 写：`l05_service/rollout.py`；读：配置版本历史与回滚。
+- 上限：完整内容默认保留最近 200 条（`settings.revision_keep_full`）。
+
+### `audit_logs` 审计日志（只追加）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `actor`、`action` | 操作人、动作 |
+| `entity_type`、`entity_id` | 对象类型与编号（不建外键） |
+| `detail_json` | 细节 |
+| `created_at_ms` | 时间，带索引 |
+
+- 写：`l05_service/audit.py` 及各写路由；读：审计页、清理任务。
+- 上限：默认 180 天（`settings.audit_retention_days`）。
+
+## 不占表的
+
+- **models.dev 快照**：`<state_dir>/models-dev.json`，同步任务整体替换，采用时整体读入；不在数据库备份里，可重新同步恢复。
+- **全局表清单**：Alembic `alembic_version` 记录当前版本，不属于业务表。

@@ -366,7 +366,7 @@ function PayloadSection({ eventId }: { eventId: string }) {
       ) : payloadQuery.isError ? (
         isNotFound ? (
           <div className="rounded-md border border-border bg-surface-2 p-3 text-2sm text-body">
-            未记录正文：需在 运营设置 开启请求/响应正文记录（ag_access_log_llm=full）。
+            未记录正文：需在 运营设置 开启请求/响应正文记录（payload_logging=full）。
             <Link to="/ops-settings/system" className="ml-1 text-primary hover:underline">
               前往运营设置
             </Link>

@@ -674,6 +674,8 @@ export interface UpstreamModelCreate {
   enabled?: boolean;
   cost_input_per_1m?: number | string | null;
   cost_output_per_1m?: number | string | null;
+  cache_read_per_1m?: number | string | null;
+  cache_write_per_1m?: number | string | null;
   markup?: number | string | null;
 }
 
@@ -686,6 +688,8 @@ export interface UpstreamModelPatch {
   cooldown_until_ms?: number | null;
   cost_input_per_1m?: number | string | null;
   cost_output_per_1m?: number | string | null;
+  cache_read_per_1m?: number | string | null;
+  cache_write_per_1m?: number | string | null;
   markup?: number | string | null;
 }
 
