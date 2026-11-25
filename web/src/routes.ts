@@ -171,9 +171,9 @@ export const ROUTES: RouteDef[] = [
     page: "models",
     component: "ModelsPage",
     title: "模型管理",
-    permission: "upstream_models:read",
-    nav: { section: "配置", icon: "Layers", order: 2, permission: "upstream_models:read" },
-    note: "ticket 10：上游模型 / 公开模型两个 Tab",
+    permission: "public_models:read",
+    nav: { section: "配置", icon: "Layers", order: 2, permission: "public_models:read" },
+    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）",
   },
   {
     path: "/models/public/:id",

@@ -24,12 +24,13 @@ function reasonText(reason: string): string {
 /** 只读派生段：公开模型售价 = 成员有效单价（成本 × 倍率）按权重加权平均（ADR-017）。 */
 export function PublicPricesSection() {
   const { can, isPending: permissionsPending } = usePermissions();
-  const canReadPrices = can("prices:read");
   const canReadPublicModels = can("public_models:read");
+  const canReadUpstreamModels = can("upstream_models:read");
 
   // public-models 列表带 targets 内联成员，供成员构成摘要；key 与模型管理页共享
   const modelsQuery = usePublicModels(!permissionsPending && canReadPublicModels);
-  const pricesQuery = usePublicPrices(!permissionsPending && canReadPrices);
+  // W10 票44：公开模型售价属于公开模型读，不再要求 prices:read（成本缓存价才要）。
+  const pricesQuery = usePublicPrices(!permissionsPending && canReadPublicModels);
 
   const [searchText, setSearchText] = useState("");
 
@@ -98,39 +99,43 @@ export function PublicPricesSection() {
         </div>
       ),
     },
-    {
-      key: "members",
-      label: "成员构成",
-      width: "16rem",
-      cell: (price) => {
-        const model = memberSummary.get(price.public_model_id);
-        const summary = (model?.targets ?? [])
-          .map(
-            (target) =>
-              target.upstream_model_name +
-              (target.weight != null && price.weight_basis === "weight"
-                ? " ×" + target.weight
-                : ""),
-          )
-          .join("、");
-        return (
-          <ResultCell
-            primary={
-              <span className="min-w-0 truncate text-body" title={summary || undefined}>
-                {summary || "-"}
-              </span>
-            }
-            secondary={
-              price.priced_members +
-              "/" +
-              price.total_members +
-              " 已定价 · " +
-              (price.weight_basis === "weight" ? "按成员权重" : "等权")
-            }
-          />
-        );
-      },
-    },
+    ...(canReadUpstreamModels
+      ? [
+          {
+            key: "members",
+            label: "成员构成",
+            width: "16rem",
+            cell: (price) => {
+              const model = memberSummary.get(price.public_model_id);
+              const summary = (model?.targets ?? [])
+                .map(
+                  (target) =>
+                    target.upstream_model_name +
+                    (target.weight != null && price.weight_basis === "weight"
+                      ? " ×" + target.weight
+                      : ""),
+                )
+                .join("、");
+              return (
+                <ResultCell
+                  primary={
+                    <span className="min-w-0 truncate text-body" title={summary || undefined}>
+                      {summary || "-"}
+                    </span>
+                  }
+                  secondary={
+                    price.priced_members +
+                    "/" +
+                    price.total_members +
+                    " 已定价 · " +
+                    (price.weight_basis === "weight" ? "按成员权重" : "等权")
+                  }
+                />
+              );
+            },
+          } as PriceColumn<PublicModelPrice>,
+        ]
+      : []),
     {
       key: "status",
       label: "状态",
