@@ -299,3 +299,8 @@ cd web && node_modules/.bin/vitest run \
 ### 本票未执行的命令（红线）
 
 未执行 `git add/commit/switch/branch/stash/reset/checkout`；未运行 `npm install` / 格式化；未执行任何 `docker` 命令；未读写 `api/.data_store/`；未读取 `ops/experiments/ag-lab/.env.e15`；未运行全量 `pytest`（只跑了 3 个前端 parity 测试）。
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- R04-15 引的 `api/src/l06_api/routers_config.py:542-547` 引错了文件（该文件共 83 行）。前端拼 `?limit=` 的地方是 `web/src/lib/control-plane/http-adapter.ts:542-547`；后端只认 `page_size` 的地方是 `api/src/l06_api/routers_config.py` 第 73 至 74 行。
+- R04-07 与可立即执行的小修第 8 条里的 `types.ts:163-171`、`types.ts:7`，指的是 `web/src/types.ts`。

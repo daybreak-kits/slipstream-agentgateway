@@ -407,3 +407,7 @@ python ops/contract/gen_ts.py 内 _openapi_spec()（取 OpenAPI 路径/操作数
 **端口**：本次只在 `ops/checks/dashboard_date_guard.mjs` 内自动起的隔离站 **3778** 上跑过浏览器探针，脚本退出后端口已释放（复核 `netstat` 无 LISTENING）。未向 3700 / 3600 / 8000 发任何请求；未执行任何 docker 命令；未读写 `api/.data_store/`；未读 `ops/experiments/ag-lab/.env.e15`。自己起的进程已全部结束。
 
 **一次需要披露的意外写入与立即回退**：为取证 `routes.json` 的过期程度，执行了 `node web/scripts/routes-json.mjs --check`——该脚本**不支持 `--check`**，实际把 `ops/checks/routes.json` 重新生成了（3 行差异）。随即用 `git show HEAD:ops/checks/routes.json > ops/checks/routes.json` 把内容还原，并用 `git hash-object` 校验 blob 哈希与 HEAD 一致（`5631451981094fcc8ad1c93b52e345ba53f6563b`），`git status` 回到只剩 `?? .scratch/`、`git diff --quiet` 退出 0。差异内容已存为 `routes-json-stale.diff` 供 R09-004 引用。**未产生任何提交、分支、暂存区或被跟踪文件的内容变化。**
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- R09-028 引的 `ops/README.md:22-34`：该文件共 32 行，应为 22 至 32 行。

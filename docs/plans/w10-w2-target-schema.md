@@ -381,7 +381,7 @@
 | 通知三项只是保存，不投递（界面文案自己写着「仅保存偏好」） | `web/src/pages/settings.tsx:40-42` | 本稿不动，归「整齐批次」定去留 |
 | 成本条目上的「价格版本」列，有缓存价时指向缓存价目行，没有时是空的；收费条目上恒为模型行的编号 | `api/src/l05_service/usage_ingest.py:418-431`、`:591` | 这列说明不了「当时按什么价算的」。价目并入模型行后删掉，金额以条目上的数为准 |
 | 自建角色的标识允许 3 至 32 位，用户表的角色列只有 16 位 | `api/src/l05_service/roles.py:25`、`api/src/l04_repo/orm.py:204`、`:510` | 自建角色标识超过 16 位时，把这个角色分给用户，在 PostgreSQL 上会被拒（按 PostgreSQL 的规则推断，未实测）；SQLite 不检查长度，所以测试里看不到 |
-| 尝试链先于用量事件到达 | `api/src/l05_service/attempts.py:48-87`、`api/src/l07_jobs/usage_pull.py` | ADR-033 第 2 条「外键绑定」做不到，改为关联键绑定 |
+| 尝试链先于用量事件到达 | `api/src/l05_service/attempts.py:48-87`、`api/src/l05_service/usage_pull.py`（第 20 行起的 `pull_once`；原先写的是 `l07_jobs/` 下的接线壳，2026-11-25 核对时更正） | ADR-033 第 2 条「外键绑定」做不到，改为关联键绑定 |
 | 规则表用两个文本列指向四种对象 | `api/src/l05_service/availability.py:67-70` | 改成四个外键列，规则才能跟着模型一起被删 |
 | `active_revision` 指针与配置版本表上的状态重复 | `api/src/l05_service/rollout.py:226-234` | 删指针 |
 | 上游密钥的增删改测都是按上游走的接口，渲染按创建顺序给密钥编号，没有别的表引用密钥行 | `api/src/l06_api/routers_upstreams.py:121-243`、`api/src/l05_service/rendering.py:111-131` | 并入上游行 |

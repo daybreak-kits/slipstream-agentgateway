@@ -2,7 +2,8 @@
 
 - 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W4 已完成。接口都在 `/api/v1/` 下。
 - 依据：ADR-040（首装路径）、ADR-041（信息架构）、ADR-042 的第 2、3 项（图表库、启动接口）、ADR-044（八条通则、通知分类、会话 7 天）、ADR-045 的视觉五问。术语见 `docs/GLOSSARY.md` 第 8 节与 8.1 节。
-- 并行：三个工位（甲、乙、丙），文件归属见下表。同一时间不要改同一个文件。
+- 并行：四个工位（甲、乙、丙，以及 2026-11-25 核对时补上的丁），文件归属见下表。同一时间最多三个同时开工，不要改同一个文件。丁等丙的启动接口（丙-3）提交之后再开工。
+- 与实施票的对应：甲-1 与甲-2 是票 62；甲-3 到甲-5 是票 63；乙-1 与乙-2 是票 64；丙-1、丙-2、丙-5 是票 65；丙-3 与丙-4 是票 66；丙-6 是票 67；丁是票 68，排在丙的启动接口之后、规范八条落地之前；乙-3 到乙-5 与整波验收是票 69。
 - 构建：输出到仓库外的临时目录，不覆盖 `web/dist`（通用约定红线第 6 条）。
 
 ## 要达成的结果
@@ -18,6 +19,7 @@
 | 甲 · 结构 | `web/src/routes.ts`、`web/src/components/layout/nav-items.ts`、`topbar.tsx`（只改头像菜单）、`web/src/pages/models.tsx`（加价目页签）、`users.tsx`（加角色页签）、`gateway-policies.tsx`（加配置版本页签）、`config_revisions.tsx` 与 `roles.tsx`（改成页签用的组件）、`settings.tsx`、`web/src/components/models/member-editor.tsx`（删）、`models.tsx` 里的新建弹窗、`web/src/lib/settings-ia.ts`、后端的个人偏好接口、`api/src/l01_core/settings.py`（会话时长一行） |
 | 乙 · 首装与反馈 | `web/src/pages/quick-start.tsx`、`web/src/pages/client_keys.tsx`（只改签发成功的弹窗）、`web/src/pages/upstream_detail.tsx` 与 `upstreams.tsx`（只改保存后的自动拉取）、`web/src/components/layout/notification-center.tsx`、`web/src/lib/notification-store.ts`、新建的反馈组件与每页的错误边界、各页面的空状态与按钮禁用说明、`docs/DESIGN-AUDIT.md`、`README.md` 的首装部分、后端的首装状态接口 |
 | 丙 · 图表与加载 | `web/src/components/dashboard/`、`web/src/pages/dashboard.tsx`、`web/src/index.css`（视觉五问的令牌）、`web/src/components/ui/card.tsx`、`governance/panel.tsx`、`settings/tile.tsx`、`web/src/lib/auth.ts`、`web/src/lib/permissions.ts`、`web/src/lib/control-plane/operations/`（启动接口相关）、`web/src/components/layout/app-shell.tsx`（启动数据的加载）、`web/vite.config.ts`、`web/scripts/check-bundle.mjs`、`web/package.json`（移除依赖）、后端的启动接口 |
+| 丁 · 报表币种与汇率 | `api/src/l05_service/prices.py` 里汇率的读写、`bills.py` 与 `aggregates.py` 里读币种与汇率的地方、`api/src/l06_api/routers_billing.py` 的汇率两个接口、运营设置的读写接口与请求模型、`api/src/l07_jobs/` 下新增的汇率同步任务与 `wiring.py` 里注册它的那一行、`web/src/pages/ops_settings.tsx` 的「系统参数」分区、`web/src/lib/format.ts`、`web/src/lib/control-plane/` 里与设置和汇率有关的操作 |
 
 ---
 
@@ -130,7 +132,7 @@
 
 | 规则 | 要改什么 |
 |---|---|
-| 按钮不能静默禁用 | 全站搜禁用状态下没有说明的按钮，逐个补上原因（提示文字写在按钮旁边，不要只放在鼠标悬停里）。充值框接受 `$`、`¥` 或不带符号，不合法时就地说明 |
+| 按钮不能静默禁用 | 全站搜禁用状态下没有说明的按钮，逐个补上原因（提示文字写在按钮旁边，不要只放在鼠标悬停里）。充值框接受 `$`、`¥` 或不带符号，不合法时就地说明（输入怎么解析由工位丁在票 68 里改，这里只做「不合法时就地说明」） |
 | 错误用中文，写明「什么、为什么、怎么办」 | 全站搜把英文原话直接显示出来的地方。后端返回的错误说明也逐个过一遍，不是中文的改成中文 |
 | 成功提示说清结果与去向 | 例如关闭模型：「已关闭，移到了列表末尾」 |
 | 等待超过 1 秒要有等待反馈 | 列表加载、报表加载、保存生效（W4 已做） |
@@ -138,6 +140,7 @@
 | 只读字段解释 | 模型试验的「思考等级（只读）」：写明为什么只读，给出去模型管理补登记的入口。其它只读字段同样处理 |
 | 每页自己的错误边界 | 现在全站只有一个，包在 `web/src/components/layout/app-shell.tsx` 第 84 至 90 行的外层。改成每个路由一个：页面出错只坏当前页，侧栏与顶栏还在，出错处有「重新加载」与「回到首页」。这一处的文件属于丙的范围，由丙改，乙验收 |
 | 空状态说明原因与下一步 | 每个列表页的空状态：为什么是空、下一步做什么（带按钮） |
+| 只对不可逆的操作二次确认 | 全站核对确认弹窗：只留删除上游、删除用户、回滚到旧版本三处；其余操作去掉确认弹窗，直接执行，用提示说明结果与去向。规范见乙-5（这一行原先只有「写进规范」没有落地，2026-11-25 核对时补） |
 
 ### 乙-5 写进规范
 
@@ -151,6 +154,7 @@
 4. 充值框输入 `$100`：能充值；输入 `abc`：按钮旁边说明原因。
 5. 故意让一个页面渲染出错：只有那一页坏，侧栏还在。
 6. `docs/DESIGN-AUDIT.md` 里有新的一章。
+7. 除了删除上游、删除用户、回滚三处，界面上没有别的确认弹窗；改掉的位置列在回执里。
 
 ---
 
@@ -207,7 +211,57 @@
 
 ---
 
+## 工位丁 · 报表币种与汇率来源
+
+2026-11-25 核对时补的工位。「迁移机制与表结构重设计幅度」票定了这一块（ADR-033 第 9 条），表结构里也留了列，但原先哪一份交底都没有排到它；W3、W4 的交底还假定「汇率同步」这个任务已经存在。对应票 68，排在丙的启动接口（丙-3）之后、规范八条落地（票 69）之前。
+
+碰这些文件：`api/src/l05_service/prices.py` 里汇率的读写、`api/src/l05_service/bills.py` 与 `aggregates.py` 里读币种与汇率的地方、`api/src/l06_api/routers_billing.py` 的汇率两个接口、运营设置的读写接口与请求模型（`api/src/l06_api/routers_meta.py` 第 73 至 89 行起）、`api/src/l07_jobs/` 下新增的汇率同步任务与 `wiring.py` 里注册它的那一行、`web/src/pages/ops_settings.tsx` 的「系统参数」分区、`web/src/lib/format.ts`、`web/src/lib/control-plane/` 里与设置和汇率有关的操作。
+
+现状：
+
+- 报表币种是一个环境变量型的设置（`api/src/l01_core/settings.py` 第 125 行的 `report_currency`），界面上改不了；设置页里的「基准币」（`api/src/l05_service/settings_schema.py` 第 68 行的 `base_currency`）能改，但没有代码读它。W2 之后这两样都在设置行里，是 `report_currency` 一列。
+- 汇率只有手动一种来源，而且只有接口没有界面：`GET /admin/fx` 与 `PUT /admin/fx`（`api/src/l06_api/routers_billing.py` 第 188 行与第 202 行起），W2 之后读写的是设置行的 `fx_rates_json`。设置行里还有 `fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json` 四列，现在没有任何代码读。
+- 报表折算在 `api/src/l05_service/bills.py` 第 49 至 59 行的 `_rates`、`api/src/l05_service/aggregates.py` 第 305 行起的 `_fx_rates`、`api/src/l05_service/prices.py` 第 229 行起。汇率按对美元记，换报表币种时经美元中转。
+- 金额符号有三套：`web/src/lib/format.ts` 的 `fmtCny`（第 185 行）、`fmtSignedMicro` 写死「¥」（第 196 至 198 行）、`parseYuanToMicro` 只认「¥」（第 202 行起）、`fmtPricePerM` 写死 CNY（第 240 至 241 行）。
+
+做法：
+
+**丁-1 报表币种可改**
+
+- 运营设置的读写接口支持报表币种（设置行「设置页」那一段的版本号照 W3 的做法校验）。默认美元。
+- 切换报表币种时，新币种必须有汇率；没有就回 422，中文说明「这个币种还没有汇率，请先填写或同步汇率」。
+- 报表、账本、看板的金额按设置行里的报表币种折算，不再读环境变量。环境变量那一项保留，只作第一次建库时的默认值。
+
+**丁-2 汇率的两种来源**
+
+- 手动：界面上每个币种一行，填「1 单位该币种折合多少美元」，保存进 `fx_rates_json`，来源记为手动。
+- 接口：设置里填接口地址、取值方式（按字段路径或按正则）、每个币种一条路径或正则，存进 `fx_api_url`、`fx_extract_mode`、`fx_rules_json`。
+- 汇率同步是一个后台任务（来源选的是接口时才跑）：请求接口，按规则取出每个币种的汇率；取不到时沿用上一次，并把「取不到」记进这个任务的运行记录（W4 做好的 `jobs` 表、退避、运行历史、失败通知）。通知「汇率取不到」从这一步起接上，W4 留了口子。
+- 正则要有长度与复杂度上限（建议不超过 200 个字符，不接受嵌套量词），并设匹配超时（ADR-033 的实施约束）。超时或超限按「取不到」处理。
+- 运营设置里给一个「立即同步」的按钮。
+
+**丁-3 旧的汇率接口退场**
+
+- `GET /admin/fx` 与 `PUT /admin/fx`（到本波路径已是 `/api/v1/fx`）被运营设置的接口取代，删除，并从接口清单闸的白名单里拿掉。票 17 的处置表说它们「随表结构消失」；W2 为了中途还能设汇率，先让它们改读写设置行，到这里收口。
+
+**丁-4 金额符号跟随报表币种**
+
+- `web/src/lib/format.ts` 里写死「¥」与 CNY 的地方改成按报表币种取符号（美元 `$`、人民币 `¥`，其它币种用币种代码）。`fmtSignedMicro`、`fmtPricePerM`、`parseYuanToMicro` 一并改：输入接受 `$`、`¥` 或不带符号（乙-4 里充值框那一行依赖这里）。
+- 全站搜还有没有别处写死符号。研究票 01 的 R01-002 列的几处（看板与日志用 `$`，模型管理与价目用 `¥`，用户管理流水用 `¥`）在这次之后一致。
+
+**工位丁的验收**
+
+1. 把报表币种从美元改成人民币：没有汇率时回 422 并说明；填了汇率之后报表、看板、账本里的金额都按人民币显示，符号是「¥」。
+2. 汇率来源选「接口」：用一个假的汇率接口（测试里起一个）同步成功；接口返回里取不到某个币种时，那个币种沿用上一次的汇率，任务的运行记录里有一条「取不到」。
+3. 正则超过长度上限、或匹配超时：按取不到处理，不卡住任务。
+4. 点「立即同步」：任务马上跑一次，结果在界面上看得到。
+5. `GET /api/v1/fx` 与 `PUT /api/v1/fx` 不存在；接口清单闸通过。
+6. 全站搜 `fmtCny` 与写死的「¥」：只剩按币种取符号的那一处。
+7. 报表与账本的折算有新的用例（`api/tests/unit/test_money.py` 与 `api/tests/integration/test_reports*.py`）。
+
 ## 整波的验收
+
+工位丁（票 68）先于本节完成，它的验收见丁那一节。
 
 1. `verify` 全部通过。
 2. 手动跑一遍浏览器冒烟：登录；依次打开全部 11 个页面不报错；走一遍首装清单的前两步。

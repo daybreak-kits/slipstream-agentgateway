@@ -68,3 +68,7 @@ Blocked by: 07, 14, 24
 - 端口发布与默认值在 `docker-compose.yml`、`.env.docker.example`、`.env.example`。
 - 基座网关二进制的下载在 `Dockerfile:26-30`。
 - 基座网关三个监听地址在钉住的配置里是 `config.adminAddr`、`statsAddr`、`readinessAddr`（`ops/experiments/ag-lab/schema-config.json`）。
+
+## 2026-11-25 核对补记
+
+- 「部署拓扑边界」票交来的「遥测令牌的默认值与保管方式归本票」，本票的 Answer 与 ADR-035 都没有写。规则实际定在实施交底 W1 的丙-2（令牌默认为空；为空时只收回环地址的推送；绑定在非回环地址而令牌为空时启动报错；Docker 在环境变量里设，上线前必须改成随机值），2026-11-25 核对时补记进了 ADR-034 第 2 条。

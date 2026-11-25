@@ -214,3 +214,7 @@ curl -s -D - -o /dev/null -b evidence/03-frontend-engineering/cookies.txt "http:
 
 - **已复核属实**：主 chunk 无 `Content-Encoding`（带 `Accept-Encoding: gzip, br` 请求仍回 172163 字节，gzip 后 53067 字节）；接口响应同样不压缩；应用内无任何压缩中间件；看板 chunk 静态同时引入 `echarts-*.js` 与 `recharts-*.js`；主 chunk 也引入了 echarts chunk。
 - **更正一处**：专项测量第 1 节「`spa.py:62-67` 对 `assets/*` 给 `max-age=31536000, immutable`」不成立。`mount_web_console` 先用 `app.mount("/assets", StaticFiles(...))` 挂载了资源目录，`/assets/*` 请求由挂载点处理，不会进入 `@app.get("/{full_path:path}")` 的兜底路由；兜底里那段按 `assets/` 前缀设置 immutable 缓存头的代码是走不到的死路径。实测 `GET /assets/index-*.js` 的响应没有 `Cache-Control` 头，只有 `last-modified` 与 `etag`。带哈希的静态资源因此拿不到长缓存，回访要逐个重新验证。建议方向不变（加压缩中间件），另加一条：把缓存头补到静态资源挂载点，或删掉兜底里的死分支。
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- 「localStorage 键名」一段引的 `web/src/lib/theme.ts:55-66` 不对：`slipstream.theme` 这个键在第 3 行（`THEME_STORAGE_KEY`），55 至 66 行是监听系统主题与主题变更事件的两段 `useEffect`。

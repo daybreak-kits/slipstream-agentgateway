@@ -364,3 +364,7 @@ netstat -ano | grep -E "3896|4396"
 | seed 把事件放到未来 | `api/scripts/seed_demo.py:448-460` |
 | 生产库是 PostgreSQL | `docker-compose.yml:32` |
 | `my_spend` 全量载入 Python | `api/src/l05_service/bills.py:190-221` |
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- R06-014 引的 `usage_pull.py:18`：`CURSOR_KEY` 在 `api/src/l05_service/usage_pull.py` 第 17 行（第 18 行是空行）。

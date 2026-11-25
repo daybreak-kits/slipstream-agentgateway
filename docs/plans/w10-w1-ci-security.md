@@ -3,6 +3,8 @@
 - 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 已完成。
 - 依据：ADR-034、ADR-035、ADR-042（第 1 项与第 5 项里的流式接口）、ADR-043。
 - 并行：三个工位。甲（CI）独立；乙（后端安全与压缩）先做；丙（部署边界）里的代码部分等乙提交后再做，因为两边都要改 `api/src/l01_core/settings.py`。
+- 与实施票的对应（2026-11-25 核对时补）：甲-1 到甲-3 是票 30，甲-4 与甲-6 是票 31，甲-5 是票 32；乙-1、乙-2、乙-4 是票 33，乙-3 是票 34，乙-5 与乙-6 是票 35；丙-2 到丙-6 的代码、编排文件与环境变量示例是票 37，丙-1 与丙-6 的部署说明是票 38。
+- 两处与工位划分不同：依赖锁文件单独成票（票 36），要等票 32 加的手动任务在 CI 上跑过、用户取回产物之后才做；丙-1 的 Docker 实测排在丙-2 到丙-6 的代码之后做，修复前后两种情形一次测完，只开一次 Docker。
 - 开工条件（缺了就在回执里写明，不要绕过）：
   1. 丙的第 1 步要用 Docker，用户已在 2026-11-25 同意为这一步使用。只用于这一步。
   2. PostgreSQL 的测试要用户提供一个测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）。拿不到时，PostgreSQL 那一部分只写配置不跑，回执里写明。
@@ -137,11 +139,15 @@ CI 的机器上没有任何用户数据，也没有 3700、3600、8000 的实例
 | 重新登录让旧会话失效 | 创建新会话时（`auth.py` 第 118 行 `create_session`），把同一个用户名下其它还没过期、没吊销的会话标记为吊销 | `auth.py` |
 | 请求编号限长 | `app.py` 第 171 至 179 行的中间件直接采用客户端传来的 `X-Request-Id`。改成：超过 64 个字符，或含字母、数字、横线、下划线以外的字符，就换成新生成的编号 | `app.py` |
 | 错误不回显路径 | 用量适配器的错误里会带上服务器上的绝对路径：`api/src/l03_adapters/agentgateway/usage.py` 第 73 行把路径放进了 `details.path`，错误说明的文字里也拼了路径。响应里只留中性文案，路径写进日志。再搜一遍还有没有别处把本地路径放进响应 | `usage.py` |
-| 依赖锁文件 | 见下面单独一段 | `api/requirements.lock`、`Dockerfile` |
+| 依赖锁文件 | 单独成票（票 36），见下面备查的一段 | `api/requirements.lock`、`Dockerfile` |
 
 每一项都要有测试。
 
-**依赖锁文件的特殊说明。** 现状是 `api/pyproject.toml` 只有版本下限，没有锁文件，`Dockerfile` 第 36 行直接 `pip install -e /app/api`。目标是提交一份锁文件，Docker 构建按锁文件安装。锁文件应该在 Linux 上生成，Windows 上冻结出来的清单会带平台专属的包。本机不能用 Docker，所以：在 `ci.yml` 里加一个手动触发的任务，在 runner 上 `pip freeze` 并把结果作为产物上传；用户取回后提交为 `api/requirements.lock`。同时把 `Dockerfile` 改成按锁文件安装（先 `pip install -r requirements.lock`，再 `pip install --no-deps -e /app/api`）。拿不到锁文件之前，`Dockerfile` 的改动先不提交，回执里写明卡在哪。
+**依赖锁文件单独成票（票 36），不在工位乙里做（2026-11-25 核对时调整）。** 手动触发的那个 CI 任务由工位甲在甲-5 里加；锁文件怎么取回、`Dockerfile` 怎么改，见票 36。下面是原先的说明，留着备查。
+
+**依赖锁文件的特殊说明（备查）。** 现状是 `api/pyproject.toml` 只有版本下限，没有锁文件，`Dockerfile` 第 36 行直接 `pip install -e /app/api`。目标是提交一份锁文件，Docker 构建按锁文件安装。锁文件应该在 Linux 上生成，Windows 上冻结出来的清单会带平台专属的包。本机不能用 Docker，所以：在 `ci.yml` 里加一个手动触发的任务，在 runner 上 `pip freeze` 并把结果作为产物上传；用户取回后提交为 `api/requirements.lock`。同时把 `Dockerfile` 改成按锁文件安装（先 `pip install -r requirements.lock`，再 `pip install --no-deps -e /app/api`）。拿不到锁文件之前，`Dockerfile` 的改动先不提交，回执里写明卡在哪。
+
+查看连接密钥明文保持不限次（ADR-008、ADR-035 第 7 条），但审计记录里要补上是哪个用户的那把密钥（2026-11-25 核对时补，原先没有排进任何一张票）：`api/src/l06_api/routers_apikeys.py` 第 679 至 685 行的 `_audit(...)` 现在只写了密钥的编号与一句 `plaintext revealed`，把密钥所属的用户编号、用户名与密钥名也写进 `detail`。要有测试。
 
 ### 乙-4 上游地址只限制协议
 
@@ -182,12 +188,15 @@ CI 的机器上没有任何用户数据，也没有 3700、3600、8000 的实例
 10. `base_url` 写成 `not-a-url` 时创建上游回 422。
 11. 流式请求进行中，健康检查的响应在 200 毫秒以内。
 12. 静态资源的响应带 `Content-Encoding`，压缩后体积写进回执。
+13. 揭示一次连接密钥之后，审计记录里写得出这把密钥属于哪个用户、叫什么名字。
 
 ---
 
 ## 工位丙 · 部署边界
 
 碰这些文件：`api/src/l03_adapters/agentgateway/`（`telemetry.py`、`render.py`、`deployment.py`、`usage.py` 不动）、`api/src/server.py`、`api/src/l03_adapters/registry.py`、`api/src/l01_core/settings.py`（等乙提交之后，只加部署相关的设置项，写在一段注释「部署」下面）、`docker-compose.yml`、`.env.docker.example`、`.env.example`、`README.md` 的部署说明部分。
+
+> 顺序（2026-11-25 核对时补）：这一步排在丙-2 到丙-6 的代码、编排文件与环境变量示例都提交之后做，与丙-6 的部署说明同属票 38。这样修复前后的两种情形可以在同一次 Docker 里测完，只开一次：下面第 2 步是不设 Docker 遥测地址时的情形（默认值仍是回环，也就是修复前），第 3 步是设了之后的情形。
 
 ### 丙-1 先在 Docker 上实测（开工条件：用户同意）
 

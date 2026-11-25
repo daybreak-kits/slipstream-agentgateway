@@ -131,3 +131,7 @@ P0 0 条；P1 4 条（R01-001/002/003/004）；P2 6 条；P3 2 条。
   - `curl -s -b /tmp/r01cookie.txt -X POST http://127.0.0.1:3891/admin/config/apply -d '{"reason":"R01 task1 apply new upstream"}'`（仅隔离站点数据，返回 200 新版本 `revdfb67b...`）
   - `node -e ... fetch('http://127.0.0.1:3881/v1/chat/completions', ...)` 产生成功/失败流量
 - 自己起的进程：只起 playwright-core Edge 无头浏览器进程，每个 `.mjs` 末尾 `browser.close()`，收尾前全部已结束；后台等待任务 `exec_0bc5d7b5` 已完成。
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- R01-005 引的 `web/src/lib/table-order.ts:6-14`：该文件共 13 行，应为 6 至 13 行。

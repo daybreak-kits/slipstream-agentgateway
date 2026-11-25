@@ -6,7 +6,8 @@
 - 开工条件（缺了不要开工，在回执里写明）：
   1. psycopg 已经在依赖清单里；alembic 现在还不在。用户已在 2026-11-25 同意。把 alembic 加进 `api/pyproject.toml` 的运行时依赖（ADR-032），然后把两样装进 `api/.venv`。
   2. 用户给了 PostgreSQL 测试库地址（环境变量 `SLIPSTREAM_TEST_DATABASE_URL`）。基线（2.0）只要求 SQLite 全绿，可以先行；第一轮的丁没有它做不了。
-- 顺序：先做 **2.0 基线**，一个工位，不拆。基线提交之后进第一轮，三个工位并行（甲、乙、丁）。第一轮提交之后进第二轮（丙）。
+- 顺序：先做 **2.0 基线**，一个工位，不拆。基线提交之后进第一轮，甲与乙并行，丙等乙提交后开工；丁收在最后，等甲、乙、丙都提交之后再做。（2026-11-25 核对时更正：原先写的是「第一轮甲、乙、丁并行，第二轮丙」，与丁的验收对不上——PostgreSQL 在全文检索（丙-1）做完之前不可能全绿。）
+- 与实施票的对应：2.0 是票 39；甲-1 是票 40，甲-2、甲-3 与甲-7 是票 41，甲-4 与甲-5 是票 42，甲-6 是票 43；乙-1 到乙-4 是票 44，乙-5 是票 45；丙-1 是票 46，丙-2 到丙-4 是票 47；丁是票 48。
 
 ## 要达成的结果
 
@@ -35,7 +36,8 @@
 重写 `api/src/l04_repo/orm.py`，17 张表以规格为准。要点：
 
 - **声明表间关系。** 有外键的地方两边都写 `relationship()`，用 `back_populates` 对应。父到子的那一侧声明级联（ORM 的 `cascade="all, delete-orphan"`，数据库的 `ondelete="CASCADE"`）。这样 SQLAlchemy 会按依赖关系排插入顺序，不再按类名字母序。
-- **SQLite 的外键生效。** 打开外键检查（连接初始化时执行 `PRAGMA foreign_keys=ON`），同时打开 WAL 与 `busy_timeout`。
+- **级联删除先同步做。** 删除上游或模型时，历史由数据库的级联删除在同一个请求里带走。ADR-033 说数据量大时要放到后台任务里做、不挡住请求；要不要改，等 W6 在基准库上量过「删一个挂着大量历史的模型」的耗时再定（超过 2 秒就挪到后台任务）。W2 不做异步删除（2026-11-25 核对时补）。
+- **SQLite 的外键生效。** 打开外键检查（连接初始化时执行 `PRAGMA foreign_keys=ON`），同时打开 WAL 与 `busy_timeout`。忙等待设成 35 秒：W4 的保存流程开着事务等基座网关确认，最长 30 秒（2026-11-25 核对时补的数值）。
 - **版本号。** 8 张可编辑的表每一行带 `version`（整数，从 1 起）与 `updated_at_ms`。本波只加列。「保存时带上版本号、对不上就拒绝」的接口行为在 W3 做。
 - **余额流水只追加。** 两种数据库都建触发器，禁止对 `ledger_entries` 做 `UPDATE` 与 `DELETE`，在迁移里建。
 - **价目改成整数。** 每百万词元的价格用整数微单位（1 美元是 1,000,000 微单位，0.3 美元就是 300000）。倍率用整数万分比（1.2 倍是 12000）。原来的带小数的列在 SQLite 上实际按浮点存，这是顺带修掉的问题。演示数据、测试数据里的价格同步换算。
@@ -50,6 +52,8 @@
 **删掉的表与列**：`cost_daily`、`user_daily`、`charge_prices`、`cost_entries`、`charge_entries`、`upstream_prices`、`upstream_keys`、`upstream_probes`、`fx_snapshots`、`model_dev_snapshots`、`app_settings`；冷却的两个投影列（`upstream_models.cooldown_until_ms`、`public_models.cooldown_until_ms`）；`upstreams.api_key_enc`；`users.admin_user_id`。连同它们的仓储绑定、只被它们用的函数一起删：`refresh_cost_daily`、`refresh_user_daily`、`migrate_legacy_cooldowns`、`_ensure_model_markup_default`。
 
 **删掉的接口**：`GET /admin/usage/daily`（读的表没了，界面没有调用）；`/admin/prices/upstream` 这一组缓存价接口（价目并入模型行）；`POST /admin/unpriced/recompute`（甲会换成自动补算）。待补价的清单接口 `GET /admin/unpriced` 基线先保留，甲把它并进日志列表的筛选之后再删。
+
+另有四个接口在票 17 的处置表里写着「随表结构重设计消失」，这里原先漏列了（2026-11-25 核对时补）：`GET /admin/cost/entries` 与 `GET /admin/charge/entries`（`api/src/l06_api/routers_billing.py` 第 109 行与第 131 行起）直接删除，成本与花费的信息改从用量事件取；`GET /admin/fx` 与 `PUT /admin/fx`（同文件第 188 行与第 202 行起）在基线里先改成读写设置行的汇率几列，不要删——在「报表币种与汇率来源」那张票（W5 的工位丁，票 68）做出界面之前，它们是唯一能设汇率的地方。
 
 **删掉的旧迁移脚本**与它们的测试：`api/scripts/` 下的 `migrate_multikey_v2.py`、`migrate_priority_v2.py`、`migrate_roles_w6.py`、`migrate_unify_users.py`；`api/src/l05_service/priority_migration.py`；`api/tests` 里 `test_multikey_migration.py`、`test_priority_migration_demo.py`、`test_role_migration.py`、`test_unify_users_script.py`、`test_priority_migration.py`、`test_unify_users_migration.py`。先搜一遍 `priority_migration`、`migrate_` 这些词，把 `rendering.py`、`upstream_ops.py` 等处对它们的引用清干净。`test_seed_demo_multikey.py` 如果只是依赖演示数据而不依赖迁移脚本，改了保留。
 
@@ -82,6 +86,13 @@
 
 读冷却投影列的地方（`availability.py`、`routers_models.py`、`schemas.py`、`rendering.py`）改成只看规则表。
 
+**原始附件拆出去之后数据怎么走**（2026-11-25 核对时补。规格里有 `usage_event_payloads` 这张表，原先交底没写读写与清理）：
+
+- 写：`api/src/l03_adapters/agentgateway/usage.py` 第 198 行把原始内容拼成 `raw_json`，`api/src/l05_service/usage_ingest.py` 第 203 行把它写进用量事件行。改成入库时另写一行附件表，用量事件行上只留「有没有附件」的标记，`raw_json` 列删除。
+- 读：`api/src/l06_api/routers_ops.py` 第 177 行（日志详情取正文）与第 352 行（关键词检索把原始内容当检索列）、`api/src/l05_service/log_facts.py` 第 21 行的 `raw_of`。接口返回的形状不变，改成从附件表取。检索那一处等丙-1 的全文检索重做；基线里先保证关键词检索仍然搜得到正文（临时联表或子查询都行，丙会替换掉）。
+- 清理：`api/src/l07_jobs/log_cleanup.py` 的 `cleanup_job`（第 75 行起）现在只清基座网关的请求日志与尝试链，加一段按日志保留天数删过期的附件。用量事件本身长期保留。要有测试。
+- README 第 98 行附近的「旧库升级」一节改写为「重建库」（ADR-032 的后果；原先没有排进任何一张票）。
+
 ### 2.0-4 测试夹具与演示数据
 
 - `api/tests/conftest.py` 的引擎夹具改成：临时库，跑真实的迁移到最新。不再直接按模型建表。PostgreSQL 的临时库名继续用 `api/tests/dialect.py` 里那套带前缀加标记的办法清理。
@@ -99,6 +110,8 @@
 3. SQLite 上 `pytest` 全绿。
 4. 搜 `cost_daily`、`user_daily`、`charge_prices`、`cost_entries`、`charge_entries`、`upstream_prices`、`upstream_keys`、`upstream_probes`、`fx_snapshots`、`model_dev_snapshots`、`app_settings`、`get_setting`、`put_setting`、`cooldown_until_ms`、`init_db` 的补丁函数名，在 `api/src` 与 `api/scripts` 里一处都不剩（注释里说明历史的可以留）。
 5. 演示数据脚本在空库上跑得通。
+6. 原始附件：入库后附件表里有对应的行，日志详情接口照旧返回正文；把保留天数设成 1，造一条两天前的附件，清理任务跑过后它被删掉。
+7. README 的「旧库升级」一节已改写为「重建库」。
 
 ---
 
@@ -108,7 +121,7 @@
 
 | 工位 | 负责的文件 |
 |---|---|
-| 甲 | `l03_adapters/agentgateway/usage.py`、`telemetry.py` 里的 `decode_attempts`、`l05_service/attempts.py`、`usage_ingest.py`、`balances.py`、`prices.py`、`rendering.py`（只改密钥的渲染条件与删掉余额规格）、`crud.py` 里保存价目的那一段、`l07_jobs/usage_pull.py`、`l07_jobs/reconcile.py`、新增的真实基座网关契约测试 |
+| 甲 | `l03_adapters/agentgateway/usage.py`、`telemetry.py` 里的 `decode_attempts`、`l05_service/attempts.py`、`usage_ingest.py`、`usage_pull.py`（计费结束的触发点与用量游标都在这个文件。`l07_jobs/usage_pull.py` 只是接线壳，原先这一格列的是它，2026-11-25 核对时更正）、`balances.py`、`prices.py`、`rendering.py`（只改密钥的渲染条件与删掉余额规格）、`crud.py` 里保存价目的那一段、`l05_service/status_notice.py` 与 `l07_jobs/status_notice.py`（甲-7）、`l07_jobs/reconcile.py`、新增的真实基座网关契约测试 |
 | 乙 | `l05_service/user_tree.py`、`rbac.py`、`roles.py`、`playground_identity.py`（删）、`model_test.py`、`l06_api/app.py`（只删隐藏账号那两行）、`rollout.py`（只删隐藏账号那一段）、`routers_ops.py`（只改日志类接口的可见范围与模型试验接口）、`routers_billing.py`、`routers_usage.py`、`routers_bills.py`、`routers_meta.py`（审计）、`aggregates.py`（只加可见范围过滤）、`routers_apikeys.py`（揭示与授角色）、`web/src/routes.ts`（一行） |
 | 丁 | `api/tests` 下已有的夹具与测试（各工位新写的测试文件不归丁）、新增 `ops/checks/schema_gates.py`、`docs/DATA-MODEL.md`、`ops/verify.*` 与 CI 配置里加闸门那一行 |
 
@@ -140,7 +153,7 @@
 
 - `balances.py` 的 `_apply_delta`（第 37 行）现在是先查后改。改成一条原子更新：`UPDATE users SET balance_micro = balance_micro + :delta WHERE id = :id RETURNING balance_micro`，变动后余额取返回值。流水与余额在同一个事务里写。
 - 流水只追加。表上的触发器在 2.0 已经建好，这里确认没有任何代码去改或删流水。
-- `reconcile_balances`（第 182 行）是每日核对：对不上就告警，并把余额改成流水合计。告警走 W4 要做的通知，本波先打日志并在回执里标出来。
+- `reconcile_balances`（第 182 行）是每日核对：对不上就告警，并把余额改成流水合计。告警走 W4 要做的通知，本波先打日志并在回执里标出来。裁决说的是「每日」一次，而这个任务现在每 600 秒跑一次（`api/src/l07_jobs/reconcile.py` 第 20 行的 `RECONCILE_INTERVAL_S`），改成每日一次（2026-11-25 核对时补）。
 - 扣余额不动 `users.version`。
 
 **甲-4 余额不足即停用**
@@ -165,7 +178,12 @@
 - 夹具要覆盖：手建的公开模型与自动暴露的公开模型；同名模型挂在两个上游上；会回报不同名字的模型；流式。
 - 拿不到二进制时这道门禁是失败，不是跳过。
 
-**工位甲的验收**：上面每一条都有测试。契约测试通过，贴出运行的命令与结果。并发扣款的测试：5 笔并发各扣 100000，余额从 1000000 变成 500000，5 条流水的变动后余额依次递减。余额 10000 与 9999 的两个用户，前者的密钥在下发内容里，后者不在；充值到线以上后重新出现。价格从空改成有之后，待补价的事件被补算，反馈里的条数对得上。
+**甲-7 每日状态检查加一项「归属缺失」**（2026-11-25 核对时补。「归因修复」那张票定了这一项，见票 23 的 Answer 第 53 行与 ADR-020 的修订注记，原先没有排进任何一张票；W4 的通知「归属缺失对账」读的就是它的结果。）
+
+- `api/src/l05_service/status_notice.py` 里的每日状态检查加一项：统计有用量、但归属不到公开模型或上游模型的用量事件，按事件行上的模型名快照分组，记下条数与金额合计。数量大于零就算一项待处理。「模型不一致」不统计。
+- 结果照现有的做法存进任务状态（`apply_check_result`，第 72 行起；基线之后落在 `jobs` 表里每日状态检查那一行）。通知怎么推由 W4 接，本波把结果存对，并有测试。
+
+**工位甲的验收**：上面每一条都有测试。契约测试通过，贴出运行的命令与结果。并发扣款的测试：5 笔并发各扣 100000，余额从 1000000 变成 500000，5 条流水的变动后余额依次递减。余额 10000 与 9999 的两个用户，前者的密钥在下发内容里，后者不在；充值到线以上后重新出现。价格从空改成有之后，待补价的事件被补算，反馈里的条数对得上。造一批归属不到模型的用量事件，每日状态检查的结果里有「归属缺失」这一项与它的条数；全部能归属时没有这一项。
 
 ### 工位乙 · 读侧数据边界与模型试验身份
 
@@ -247,11 +265,11 @@
 **丙-3 供 W3 用的两样**
 
 - 一个「数到上限就停」的计数函数：使用日志、账本这类大表的总数数到 10000 就停，返回「不少于 10000」。W3 的列表接口用它。
-- SQLite 连接补上 WAL 与忙等待（外键检查 2.0 已经打开）。
+- 确认 SQLite 连接的 WAL 与忙等待都已打开（2.0 已经做了，忙等待是 35 秒。这一条原先写成「补上 WAL 与忙等待」，与 2.0-2 矛盾，2026-11-25 核对时更正）。
 
 **丙-4 用量游标的回归用例**
 
-研究里有一条静态推断：用量游标依赖基座网关的自增编号与时间不回退，基座网关重启清库后新事件可能被跳过。写一条回归用例复现它。复现了就修（例如给游标加一个时间回退的保护），在回执里说明；复现不了也写明。
+游标的读写与推进在 `api/src/l05_service/usage_pull.py` 的 `pull_once`（第 20 行起）。研究里有一条静态推断：用量游标依赖基座网关的自增编号与时间不回退，基座网关重启清库后新事件可能被跳过。写一条回归用例复现它。复现了就修（例如给游标加一个时间回退的保护），在回执里说明；复现不了也写明。
 
 **工位丙的验收**：全文检索的对照测试通过。在 PostgreSQL 上用普通英文关键词、中文关键词检索日志都正常。按天汇总与「我的花费」在 10 万条事件的临时库上的耗时的前后对比写进回执。
 
@@ -270,7 +288,8 @@
 - 接口层的版本号校验、列表信封、服务端翻页与搜索、路径迁到 `/api/v1/`：W3。
 - 每日核对的告警怎么通知、待补算与停用的反馈怎么在界面上显示：W4 与 W5。
 - 报表结果的缓存、性能基准：W6。
-- 余额流水、报表币种的界面文案：W5。
+- 报表币种与汇率来源的接口、后台任务与界面（ADR-033 第 9 条）：W5 的工位丁，票 68。这一块原先哪一份交底都没有排，2026-11-25 核对时补上；W2 只负责把汇率与币种设置搬进设置行。
+- 审计日志保留天数生效：W4 的工位甲（甲-4），票 58。
 
 ## 回执里要写的
 

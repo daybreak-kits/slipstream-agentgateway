@@ -544,3 +544,7 @@ Lead 实测客户账号 18 个权限、侧栏 12 个入口；本票在隔离实�
 - `npm audit --json --registry=https://registry.npmjs.org/`（在 `web/`，只读审计）→ 0 漏洞
 - `uvx pip-audit --path api/.venv/Lib/site-packages --format json`（一次性工具，未写入 venv）→ No known vulnerabilities found
 - `curl` 只读 GET（基座网关 15000 / 15020 / 15021、本机用户平台 3897）、`netstat -ano`、`ipconfig`、`taskkill`（仅结束本票自起的 3897 进程）
+
+## 勘误（2026-11-25 核对全部材料时）
+
+- R07-023（错误体回显服务器绝对路径）引的 `api/src/l03_adapters/agentgateway/adapter.py:414-421` 是隔壁的读正文方法，那里不带路径。带路径的是 `api/src/l03_adapters/agentgateway/usage.py` 第 70 至 74 行（消息里拼了 `db_path`，`details.path` 也放了它）。实施交底 W1 用的是后者。
