@@ -16,6 +16,7 @@ import json
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import select
@@ -44,6 +45,33 @@ from l04_repo.repository import (
 
 MAX_UPSTREAM_KEYS = 20
 PROBE_TIMEOUT_SECONDS = 8.0
+
+#: W10 ticket 33 乙-4: an upstream address only has to be an absolute http(s)
+#: URL with a hostname. Intranet hosts, private IPs and localhost stay allowed
+#: on purpose (self-hosted deployments point at them constantly).
+_UPSTREAM_BASE_URL_ERROR = (
+    "上游地址必须是带主机名的绝对 http 或 https 地址（例如 https://api.example.com/v1）；"
+    "内网地址与 localhost 可以填写"
+)
+
+
+def validate_base_url(base_url: str) -> str:
+    """Validate one upstream base_url, returning it stripped.
+
+    Only the protocol and the presence of a hostname are checked: no DNS
+    resolution, no private-address rejection (乙-4 explicitly keeps intranet
+    addresses legal).
+    """
+    stripped = (base_url or "").strip()
+    try:
+        parsed = urlsplit(stripped)
+        hostname = parsed.hostname
+    except ValueError:
+        raise AppError(ErrorCode.VALIDATION_ERROR, _UPSTREAM_BASE_URL_ERROR) from None
+    if parsed.scheme.lower() not in ("http", "https") or not hostname:
+        raise AppError(ErrorCode.VALIDATION_ERROR, _UPSTREAM_BASE_URL_ERROR)
+    return stripped
+
 
 # ADR-023 #6: auto-probing order; openai_responses is the disambiguation probe
 # that only runs after the openai family /models check succeeded.
