@@ -158,6 +158,18 @@ export function buildLogQuery(draft: LogFilterDraft): {
   return { query, hasError, error: null };
 }
 
+/** 常用筛选（票 53）：当前只做「失败请求」——等价于「全部错误」（has_error=true）。 */
+export type LogQuickFilter = "failed";
+
+/**
+ * 一键筛选：返回新的草稿。失败请求用后端 has_error 过滤（错误文本非空）；
+ * 与状态下拉「全部错误」同一口径，避免两条筛选路径给出不同结果。
+ */
+export function applyLogQuickFilter(draft: LogFilterDraft, filter: LogQuickFilter): LogFilterDraft {
+  if (filter === "failed") return { ...draft, status: "error" };
+  return draft;
+}
+
 export function filterDraftEqual(a: LogFilterDraft, b: LogFilterDraft): boolean {
   return (
     timeWindowEquals(a.window, b.window) &&

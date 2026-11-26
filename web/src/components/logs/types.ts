@@ -23,6 +23,8 @@ export interface LogRow {
   requested_model: string;
   /** 实际响应的上游模型。 */
   upstream_model: string;
+  /** 请求时发给上游的模型名（W2 甲-1 落库）；当前日志列表接口尚未序列化，缺省视为未知。 */
+  request_upstream_model?: string;
   upstream_model_id: string;
   target_priority: number | null;
   provider: string;

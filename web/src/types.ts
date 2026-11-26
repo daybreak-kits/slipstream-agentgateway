@@ -132,6 +132,9 @@ export interface UpstreamModel {
   /** ticket 05 成本账与倍率（旧接口未返回时缺省） */
   cost_input_per_1m?: string | null;
   cost_output_per_1m?: string | null;
+  /** W2 起缓存价并入模型行（ADR-033）；旧载荷没有这两个键。 */
+  cache_read_per_1m?: string | null;
+  cache_write_per_1m?: string | null;
   markup?: string;
   /** W4-H：参数块来源（manual=人工录入 / models.dev=最近一次兑入填过空键） */
   params_source?: ModelParamsSource;
