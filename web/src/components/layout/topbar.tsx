@@ -100,8 +100,8 @@ export function Topbar({
   const latest = useQuery({
     queryKey: ["config-revisions", "latest"],
     queryFn: async () => {
-      const rows = await controlPlane.config.revisions({ limit: 1 });
-      return rows[0] ?? null;
+      const page = await controlPlane.config.revisions({ pageSize: 1 });
+      return page.items[0] ?? null;
     },
   });
 

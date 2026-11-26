@@ -40,6 +40,7 @@ import {
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
+import { nextServerSort, serverPageIndex as pageIndexOf } from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
 /** 稳定的空数据引用：`data ?? []` 每次渲染都会新建数组，会让 TanStack Table
@@ -132,8 +133,21 @@ export type DataTablePaging =
       offset: number;
       pageSize: number;
       total: number;
+      /** 后端封顶（票 52）：总数数到 1 万就停，分页条显示「1 万条以上」。 */
+      totalCapped?: boolean;
       onOffsetChange: (offset: number) => void;
       onPageSizeChange: (pageSize: number) => void;
+      /** 服务端排序：只展示当前排序方向，点表头把新状态交回页面（页面再发请求）。 */
+      sort?: { columnId: string; direction: "asc" | "desc" } | null;
+      onSortChange?: (sort: { columnId: string; direction: "asc" | "desc" } | null) => void;
+      /** 允许点击排序的列 id（不在后端清单里的列点了会 422，所以必须显式列出）。 */
+      sortableColumns?: string[];
+      /** 服务端搜索：受控值 + 防抖回调；页面负责把关键词放进请求并重置 offset。 */
+      search?: string;
+      onSearchChange?: (query: string) => void;
+      searchPlaceholder?: string;
+      /** 页面自己的筛选控件（下拉/时间范围等）：变化后由页面发请求，表格只负责摆位。 */
+      toolbar?: ReactNode;
     };
 
 /**
@@ -207,6 +221,14 @@ export function DataTable<T>({
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey));
   const serverPaging = paging?.mode === "server" ? paging : undefined;
+  /** 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。 */
+  const [searchDraft, setSearchDraft] = useState(serverPaging?.search ?? "");
+  const serverSearch = serverPaging?.search;
+  const serverOnSearchChange = serverPaging?.onSearchChange;
+  const hasServerSearch = serverOnSearchChange !== undefined;
+  /** 回调用 ref 取最新值：页面传内联函数，不能让它进 effect 依赖反复重置防抖计时。 */
+  const searchChangeRef = useRef(serverOnSearchChange);
+  searchChangeRef.current = serverOnSearchChange;
   const columnVisibility = useMemo(
     () => Object.fromEntries(hiddenCols.map((id) => [id, false])),
     [hiddenCols],
@@ -223,8 +245,23 @@ export function DataTable<T>({
     stableColumnRenderer(renderersRef.current, latestColumnsRef, "cell", columnId);
 
   const serverPageIndex = serverPaging
-    ? Math.floor(serverPaging.offset / Math.max(1, serverPaging.pageSize))
+    ? pageIndexOf(serverPaging.offset, serverPaging.pageSize)
     : 0;
+
+  // 外部改关键词（页面清空筛选、切 tab）时回填草稿；自己敲的字不覆盖。
+  useEffect(() => {
+    setSearchDraft((current) =>
+      current === (serverSearch ?? "") ? current : (serverSearch ?? ""),
+    );
+  }, [serverSearch]);
+
+  // 输入停下 300ms 才回调，避免每敲一个字打一次接口。
+  useEffect(() => {
+    if (!hasServerSearch) return;
+    if (searchDraft === (serverSearch ?? "")) return;
+    const timer = window.setTimeout(() => searchChangeRef.current?.(searchDraft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, serverSearch, hasServerSearch]);
 
   // W6 ticket 10：默认（未排序）视图关闭行置尾（稳定分区，见 lib/table-order）；
   // 显式列排序激活时尊重排序不强制置尾（user story 42）。server 模式分区交给页面（只见当前页）。
@@ -246,7 +283,8 @@ export function DataTable<T>({
     },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
-    // 服务端分页时排序/筛选只能作用于当前页；排序交给页面的查询参数，避免只排一页。
+    // 服务端分页时排序/筛选只能作用于当前页；排序由表头点击直接回调页面，
+    // 不交给 TanStack 的本地排序（否则只会排当前页，看起来像数据错乱）。
     enableSorting: serverPaging === undefined,
     manualPagination: serverPaging !== undefined,
     pageCount: serverPaging
@@ -303,11 +341,26 @@ export function DataTable<T>({
     writeHiddenCols(storageKey, []);
   };
 
+  const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;
+  const serverToolbar = serverPaging?.toolbar;
+
   return (
     <div className="space-y-2">
-      {(filterPlaceholder !== undefined && serverPaging === undefined) ||
+      {showServerSearch ||
+      serverToolbar !== undefined ||
+      (filterPlaceholder !== undefined && serverPaging === undefined) ||
       (storageKey !== undefined && hideableColumns.length > 0) ? (
         <div className="flex flex-wrap items-center gap-2">
+          {showServerSearch ? (
+            <Input
+              aria-label={serverPaging?.searchPlaceholder ?? "搜索"}
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              placeholder={serverPaging?.searchPlaceholder ?? "搜索"}
+              className="max-w-64"
+            />
+          ) : null}
+          {serverToolbar}
           {filterPlaceholder !== undefined && serverPaging === undefined ? (
             <Input
               value={globalFilter}
@@ -352,13 +405,30 @@ export function DataTable<T>({
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((header) => {
-                  const canSort = header.column.getCanSort();
-                  const dir = header.column.getIsSorted();
+                  // 服务端排序只允许后端清单里的列（点了不支持的列后端会 422）。
+                  const serverSortable =
+                    serverPaging !== undefined &&
+                    serverPaging.onSortChange !== undefined &&
+                    (serverPaging.sortableColumns ?? []).includes(header.column.id);
+                  const canSort = serverPaging ? serverSortable : header.column.getCanSort();
+                  const dir = serverPaging
+                    ? serverPaging.sort?.columnId === header.column.id
+                      ? serverPaging.sort.direction
+                      : false
+                    : header.column.getIsSorted();
+                  const toggleSort = serverPaging
+                    ? canSort
+                      ? () =>
+                          serverPaging.onSortChange?.(
+                            nextServerSort(serverPaging.sort, header.column.id),
+                          )
+                      : undefined
+                    : header.column.getToggleSortingHandler();
                   const meta = header.column.columnDef.meta as DataTableMeta | undefined;
                   return (
                     <TH
                       key={header.id}
-                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      onClick={toggleSort}
                       aria-sort={
                         dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined
                       }
@@ -459,6 +529,7 @@ export function DataTable<T>({
           page={serverPageIndex + 1}
           pageSize={serverPaging.pageSize}
           total={serverPaging.total}
+          totalCapped={serverPaging.totalCapped}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           onPageChange={(page) => serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)}
           onPageSizeChange={(size) => {

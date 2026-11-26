@@ -46,7 +46,7 @@ export function DiscoverModelsDialog({
   });
   const existingQ = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
   });
 
   const [modelType, setModelType] = useState("chat");

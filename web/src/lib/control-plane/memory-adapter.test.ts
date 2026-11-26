@@ -19,7 +19,9 @@ beforeEach(async () => {
 describe("上游读取", () => {
   it("list 返回 fixtures 全量并派生 model_count", async () => {
     const ops = memory.createMemoryUpstreams();
-    const rows = await ops.list();
+    const page = await ops.list();
+    expect(page.total).toBe(fixtures.upstreams.length);
+    const rows = page.items;
     expect(rows).toHaveLength(fixtures.upstreams.length);
     const row = rows.find((item) => item.id === "up_01");
     expect(row).toBeDefined();
@@ -93,7 +95,7 @@ describe("上游写入", () => {
     expect(batch.changed).toEqual(["up_01", "up_02"]);
     expect(batch.missing).toEqual(["up_zz"]);
     expect(batch.action).toBe("disable");
-    const rows = await ops.list();
+    const rows = (await ops.list()).items;
     expect(rows.find((row) => row.id === "up_01")?.enabled).toBe(false);
 
     const deleted = await ops.batch({ ids: ["up_03"], action: "delete" });

@@ -25,7 +25,7 @@ export async function invalidatePricing(queryClient: QueryClient): Promise<void>
 export function useUpstreamModels(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.upstreamModels,
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
     enabled,
   });
 }
@@ -33,7 +33,7 @@ export function useUpstreamModels(enabled: boolean) {
 export function useUpstreams(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.upstreams,
-    queryFn: () => controlPlane.upstreams.list(),
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
     enabled,
   });
 }
@@ -41,7 +41,7 @@ export function useUpstreams(enabled: boolean) {
 export function usePublicModels(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.publicModels,
-    queryFn: () => controlPlane.models.listPublicModels(),
+    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
     enabled,
   });
 }
@@ -49,7 +49,7 @@ export function usePublicModels(enabled: boolean) {
 export function usePublicPrices(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.publicPrices,
-    queryFn: () => controlPlane.prices.publicModelPrices(),
+    queryFn: async () => (await controlPlane.prices.publicModelPrices()).items,
     enabled,
   });
 }

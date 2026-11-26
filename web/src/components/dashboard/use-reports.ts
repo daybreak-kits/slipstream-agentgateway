@@ -164,7 +164,8 @@ export function useRecentRevisions(limit = 5) {
   return useQuery({
     queryKey: ["reports", "revisions", limit],
     queryFn: async ({ signal }): Promise<RevisionLike[]> => {
-      return controlPlane.reports.revisions(limit, { signal });
+      const page = await controlPlane.reports.revisions({ pageSize: limit }, { signal });
+      return page.items;
     },
   });
 }

@@ -63,7 +63,7 @@ export function UpstreamModelsPanel({
   const canCost = can("billing:cost");
   const q = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
   });
   const { mode: timezone } = useTimezone();
   const resultsQ = useQuery({

@@ -117,15 +117,15 @@ export function LogsPage() {
   // 筛选下拉的数据源与接口类型 join（upstream_model_id → model_type）。
   const publicModelsQ = useQuery({
     queryKey: ["public-models"],
-    queryFn: () => controlPlane.models.listPublicModels(),
+    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
   });
   const upstreamsQ = useQuery({
     queryKey: ["upstreams"],
-    queryFn: () => controlPlane.upstreams.list(),
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
   });
   const usersQ = useQuery({
     queryKey: ["users"],
-    queryFn: () => controlPlane.users.list(),
+    queryFn: async () => (await controlPlane.users.list()).items,
   });
   const logsQuery = useQuery({
     queryKey: [

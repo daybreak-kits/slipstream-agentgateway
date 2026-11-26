@@ -140,7 +140,7 @@ export function PlaygroundPage() {
   // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）；失败静默隐藏。
   const myModelsQuery = useQuery({
     queryKey: ["my-models"],
-    queryFn: () => controlPlane.playground.myModels(),
+    queryFn: async () => (await controlPlane.playground.myModels()).items,
     staleTime: 60_000,
     retry: false,
   });

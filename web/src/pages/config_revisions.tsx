@@ -170,7 +170,7 @@ function RevisionDetailDrawer({
 export function ConfigRevisionsPage() {
   const q = useQuery({
     queryKey: ["config-revisions"],
-    queryFn: () => controlPlane.config.revisions(),
+    queryFn: async () => (await controlPlane.config.revisions()).items,
   });
   const [detailRow, setDetailRow] = useState<ConfigRevision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);

@@ -26,7 +26,8 @@ export function fetchPermissionGroups(): Promise<PermissionGroup[]> {
 
 /** GET /api/v1/roles：内置角色在前，自定义角色在后。 */
 export async function fetchRoles(): Promise<RoleDefinition[]> {
-  return controlPlane.roles.list();
+  const page = await controlPlane.roles.list();
+  return page.items;
 }
 
 export function updateRole(id: string, input: RolePatchInput): Promise<RoleDefinition> {

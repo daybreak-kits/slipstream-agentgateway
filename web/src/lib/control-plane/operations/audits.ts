@@ -8,9 +8,12 @@ import type { AuditLogList } from "@/types";
 
 import type { OperationOptions } from "../types";
 
-/** GET /api/v1/audit-logs 的查询参数；actor/action 是子串筛选，空串表示不过滤。 */
+/**
+ * GET /api/v1/audit-logs 的查询参数；actor/action 是子串筛选，空串表示不过滤。
+ * pageSize 走统一口径 page_size（票 52：审计日志的 limit 参数并入列表信封）。
+ */
 export interface AuditQuery {
-  limit: number;
+  pageSize: number;
   offset: number;
   actor?: string;
   action?: string;

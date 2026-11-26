@@ -53,6 +53,8 @@ export interface LogRow {
 export interface LogListResponse {
   total: number;
   items: LogRow[];
+  /** 总数封顶（W3 票52）：为真表示「不少于 total」。 */
+  total_capped: boolean;
   next_offset: number | null;
 }
 

@@ -105,7 +105,7 @@ describe("内存日志域", () => {
 describe("内存用户域", () => {
   it("列表隐藏软删除用户，树给出可见森林根", async () => {
     const api = users.createMemoryUsers();
-    const list = await api.list();
+    const list = (await api.list()).items;
     expect(list.length).toBeGreaterThan(0);
     expect(list.every((user) => user.status !== "deleted")).toBe(true);
 

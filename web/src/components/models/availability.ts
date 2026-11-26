@@ -132,7 +132,8 @@ export function scopeOf(kind: "upstream" | "public"): string {
 }
 
 async function fetchAvailabilityRules(): Promise<AvailabilityRule[]> {
-  return controlPlane.models.listRules();
+  const page = await controlPlane.models.listRules();
+  return page.items;
 }
 
 /**

@@ -19,7 +19,7 @@ beforeEach(async () => {
 describe("模型域：上游模型", () => {
   it("list 派生 upstream_name / target_count / availability", async () => {
     const models = memory.createMemoryModels();
-    const rows = await models.listUpstreamModels();
+    const rows = (await models.listUpstreamModels()).items;
     const row = rows.find((item) => item.id === "um_01");
     expect(row?.upstream_name).toBeDefined();
     expect(row?.target_count).toBeGreaterThan(0);
@@ -91,7 +91,7 @@ describe("模型域：上游模型", () => {
 describe("模型域：公开模型", () => {
   it("list 内嵌 targets 与 target_count", async () => {
     const models = memory.createMemoryModels();
-    const rows = await models.listPublicModels();
+    const rows = (await models.listPublicModels()).items;
     const row = rows.find((item) => item.id === "pm_01");
     expect(row?.targets?.length).toBe(2);
     expect(row?.target_count).toBe(2);
@@ -131,7 +131,7 @@ describe("模型域：公开模型", () => {
 describe("模型域：可用性规则与行级启停", () => {
   it("rules 增改删", async () => {
     const models = memory.createMemoryModels();
-    const before = await models.listRules();
+    const before = (await models.listRules()).items;
     const rule = await models.createRule({
       kind: "cooldown",
       scope: "upstream_model",
@@ -141,9 +141,11 @@ describe("模型域：可用性规则与行级启停", () => {
     });
     expect(rule.recurrence).toBe("daily");
     await expect(models.updateRule(rule.id, { note: "改备注" })).resolves.toBeUndefined();
-    expect((await models.listRules()).find((item) => item.id === rule.id)?.note).toBe("改备注");
+    expect((await models.listRules()).items.find((item) => item.id === rule.id)?.note).toBe(
+      "改备注",
+    );
     await models.removeRule(rule.id);
-    expect(await models.listRules()).toHaveLength(before.length);
+    expect((await models.listRules()).items).toHaveLength(before.length);
   });
 
   it("周期冷却存在时启用行返回 window_skip 提示", async () => {

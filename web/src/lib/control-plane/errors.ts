@@ -19,6 +19,58 @@ export interface ApiErrorPayload {
   details?: Record<string, unknown>;
 }
 
+/** 409 冲突时后端给的最新版本号与修改时间（票 52）：供冲突提示与「加载最新内容」使用。 */
+export interface ConflictDetails {
+  latestVersion: number;
+  updatedAtMs: number;
+}
+
+/** 结构化校验错误项（旧后端 details.errors 是对象数组）：只认字段与原因两个语义。 */
+interface ValidationErrorItem {
+  loc?: unknown;
+  field?: unknown;
+  name?: unknown;
+  msg?: unknown;
+  message?: unknown;
+}
+
+/** 从对象形式的校验错误里取字段名：取 loc 里最后一段业务字段（跳过 body/query/path）。 */
+function errorField(item: ValidationErrorItem): string {
+  if (typeof item.field === "string" && item.field !== "") return item.field;
+  if (Array.isArray(item.loc)) {
+    const parts = item.loc.filter(
+      (part): part is string =>
+        typeof part === "string" && part !== "body" && part !== "query" && part !== "path",
+    );
+    if (parts.length > 0) return parts[parts.length - 1] ?? "";
+  }
+  if (typeof item.name === "string" && item.name !== "") return item.name;
+  return "";
+}
+
+/**
+ * 一条校验错误 → 「字段：原因」（票 52）。后端已改发字符串数组（W3 甲-4）；
+ * 这里兼容旧的对象形状，转换后仍不出现 [object Object]。
+ */
+function formatErrorLine(item: unknown): string | null {
+  if (typeof item === "string") {
+    const text = item.trim();
+    return text === "" ? null : text;
+  }
+  if (typeof item !== "object" || item === null) return null;
+  const entry = item as ValidationErrorItem;
+  const reason =
+    typeof entry.msg === "string" && entry.msg !== ""
+      ? entry.msg
+      : typeof entry.message === "string" && entry.message !== ""
+        ? entry.message
+        : "";
+  const field = errorField(entry);
+  if (field !== "" && reason !== "") return field + ": " + reason;
+  if (reason !== "") return reason;
+  return field === "" ? null : field;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -40,12 +92,36 @@ export class ApiError extends Error {
     this.details = details;
   }
 
-  /** 后端校验错误在 details.errors（字符串数组）；拼成可展示的多行文案。 */
+  /** 后端校验错误在 details.errors（字符串数组）；逐项归一为「字段：原因」的可展示文案。 */
   errorLines(): string[] {
     const errors = this.details.errors;
-    if (Array.isArray(errors)) return errors.map((item) => String(item));
-    return [];
+    if (!Array.isArray(errors)) return [];
+    return errors
+      .map((item) => formatErrorLine(item))
+      .filter((line): line is string => line !== null);
   }
+
+  /**
+   * 版本号对不上（409）时后端带 details.latest_version 与 details.updated_at_ms；
+   * 缺任一项（例如重名的 409）返回 null，由调用方按普通错误处理。
+   */
+  conflict(): ConflictDetails | null {
+    if (this.status !== 409) return null;
+    const version = this.details.latest_version;
+    const updatedAt = this.details.updated_at_ms;
+    if (typeof version !== "number" || typeof updatedAt !== "number") return null;
+    return { latestVersion: version, updatedAtMs: updatedAt };
+  }
+}
+
+/** 是否为版本号冲突（409）：页面据此决定是否弹「别人已经改过」与「加载最新内容」。 */
+export function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
+/** 取 409 冲突信息；不是 ApiError、不是 409 或 details 不全时返回 null。 */
+export function conflictInfo(error: unknown): ConflictDetails | null {
+  return error instanceof ApiError ? error.conflict() : null;
 }
 
 /** 从原始响应体解析 ApiError：JSON 契约错误优先，纯文本（如 401 认证）原样展示。 */

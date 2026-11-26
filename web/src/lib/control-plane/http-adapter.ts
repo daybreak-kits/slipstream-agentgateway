@@ -49,11 +49,7 @@ import type {
 
 import { apiErrorFromResponse, networkError, timeoutError, ApiError } from "./errors";
 import type { ControlPlane } from "./operations";
-import type {
-  AvailabilityPatchResult,
-  ModelListOptions,
-  ModelsOperations,
-} from "./operations/models";
+import type { AvailabilityPatchResult, ModelsOperations } from "./operations/models";
 import type { LogListQuery, LogsOperations } from "./operations/logs";
 import type {
   BalanceResult,
@@ -104,7 +100,7 @@ import type {
   UpstreamRow,
   UpstreamsOperations,
 } from "./operations/upstreams";
-import { unwrapList, type ListEnvelope, type OperationOptions } from "./types";
+import { listQueryString, unwrapList, type ListEnvelope, type OperationOptions } from "./types";
 
 /** 同源部署（单端口）时为 ""；独立前端部署或需要跨源时用 VITE_API_BASE 覆盖。 */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -249,13 +245,13 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
   const one = (id: string) => base + "/" + encodeURIComponent(id);
   const keys = (id: string) => one(id) + "/keys";
   return {
-    list: async (opts) => {
+    list: async (query, options) => {
       const payload = await request<UpstreamRow[] | ListEnvelope<UpstreamRow>>({
         method: "GET",
-        path: base,
-        options: opts,
+        path: base + listQueryString(query),
+        options,
       });
-      return unwrapList(payload).items;
+      return unwrapList(payload);
     },
     get: (id, opts) => request<UpstreamRow>({ method: "GET", path: one(id), options: opts }),
     create: (input) => request<UpstreamRow>({ method: "POST", path: base, body: input }),
@@ -314,18 +310,16 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
   const upstream = "/api/v1/upstream-models";
   const publicModels = "/api/v1/public-models";
   const rules = "/api/v1/availability-rules";
-  const pageQuery = (options?: ModelListOptions) =>
-    options?.pageSize ? "?page_size=" + String(options.pageSize) : "";
   const modelPath = (kind: "upstream" | "public", id: string) =>
     (kind === "upstream" ? upstream : publicModels) + "/" + encodeURIComponent(id);
   return {
-    listUpstreamModels: async (options) => {
+    listUpstreamModels: async (query, options) => {
       const payload = await request<UpstreamModel[] | ListEnvelope<UpstreamModel>>({
         method: "GET",
-        path: upstream + pageQuery(options),
-        options: options as OperationOptions | undefined,
+        path: upstream + listQueryString(query),
+        options,
       });
-      return unwrapList(payload).items;
+      return unwrapList(payload);
     },
     updateUpstreamModel: (id, input) =>
       request<UpstreamModel>({
@@ -354,22 +348,22 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
         options,
       }),
 
-    listModelTargets: async (options) => {
+    listModelTargets: async (query, options) => {
       const payload = await request<ModelTarget[] | ListEnvelope<ModelTarget>>({
         method: "GET",
-        path: "/api/v1/model-targets",
+        path: "/api/v1/model-targets" + listQueryString(query),
         options,
       });
-      return unwrapList(payload).items;
+      return unwrapList(payload);
     },
 
-    listPublicModels: async (options) => {
+    listPublicModels: async (query, options) => {
       const payload = await request<PublicModel[] | ListEnvelope<PublicModel>>({
         method: "GET",
-        path: publicModels + pageQuery(options),
-        options: options as OperationOptions | undefined,
+        path: publicModels + listQueryString(query),
+        options,
       });
-      return unwrapList(payload).items;
+      return unwrapList(payload);
     },
     createPublicModel: (input) =>
       request<PublicModel>({ method: "POST", path: publicModels, body: input }),
@@ -388,13 +382,13 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
     bulkPublicModels: (input) =>
       request<ModelBatchResult>({ method: "PATCH", path: publicModels + "/batch", body: input }),
 
-    listRules: async (options) => {
+    listRules: async (query, options) => {
       const payload = await request<AvailabilityRule[] | ListEnvelope<AvailabilityRule>>({
         method: "GET",
-        path: rules + "?page_size=200",
+        path: rules + listQueryString(query),
         options,
       });
-      return unwrapList(payload).items;
+      return unwrapList(payload);
     },
     createRule: (input) => request<AvailabilityRule>({ method: "POST", path: rules, body: input }),
     updateRule: async (id, input) => {
@@ -479,13 +473,13 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
       });
     },
     health: (options) => request<HealthReport>({ method: "GET", path: "/api/v1/health", options }),
-    revisions: async (limit, options) => {
-      const rows = await request<RevisionLike[]>({
+    revisions: async (query, options) => {
+      const payload = await request<RevisionLike[] | ListEnvelope<RevisionLike>>({
         method: "GET",
-        path: "/api/v1/config/revisions?page_size=25&offset=0",
+        path: "/api/v1/config/revisions" + listQueryString(query),
         options,
       });
-      return rows.slice(0, limit);
+      return unwrapList(payload);
     },
   };
 }
@@ -593,16 +587,24 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
 /** 价目（ADR-020）的 HTTP 实现。 */
 export function createHttpPrices(request: HttpRequester): PricesOperations {
   return {
-    upstreamPrices: (options) =>
-      request<UpstreamPriceRow[]>({
+    upstreamPrices: async (query, options) => {
+      const payload = await request<UpstreamPriceRow[] | ListEnvelope<UpstreamPriceRow>>({
         method: "GET",
-        path: "/api/v1/prices/upstream?page_size=200",
+        path: "/api/v1/prices/upstream" + listQueryString(query),
         options,
-      }),
+      });
+      return unwrapList(payload);
+    },
     addUpstreamPrice: (body: UpstreamPriceInput) =>
       request<UpstreamPriceRow>({ method: "POST", path: "/api/v1/prices/upstream", body }),
-    publicModelPrices: (options) =>
-      request<PublicModelPrice[]>({ method: "GET", path: "/api/v1/prices/public-models", options }),
+    publicModelPrices: async (query, options) => {
+      const payload = await request<PublicModelPrice[] | ListEnvelope<PublicModelPrice>>({
+        method: "GET",
+        path: "/api/v1/prices/public-models" + listQueryString(query),
+        options,
+      });
+      return unwrapList(payload);
+    },
     exportPrices: (options) =>
       request<PriceExportFile>({ method: "GET", path: "/api/v1/prices/export", options }),
     importPrices: (body) =>
@@ -656,10 +658,13 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
 /** 配置版本与下发（ticket 07 链路终点）的 HTTP 实现。 */
 export function createHttpConfig(request: HttpRequester): ConfigOperations {
   return {
-    revisions: (options) => {
-      const path =
-        "/api/v1/config/revisions" + (options?.limit ? "?limit=" + String(options.limit) : "");
-      return request<ConfigRevision[]>({ method: "GET", path, options });
+    revisions: async (query, options) => {
+      const payload = await request<ConfigRevision[] | ListEnvelope<ConfigRevision>>({
+        method: "GET",
+        path: "/api/v1/config/revisions" + listQueryString(query),
+        options,
+      });
+      return unwrapList(payload);
     },
     rollback: (id) =>
       request<ConfigRevision>({
@@ -679,13 +684,13 @@ export function createHttpConfig(request: HttpRequester): ConfigOperations {
 export function createHttpRoles(request: HttpRequester): RolesOperations {
   const base = "/api/v1/roles";
   return {
-    list: async (options) => {
+    list: async (query, options) => {
       const payload = await request<{ items: RoleDefinition[]; total: number }>({
         method: "GET",
-        path: base,
+        path: base + listQueryString(query),
         options,
       });
-      return payload.items;
+      return unwrapList(payload);
     },
     permissions: async (options) => {
       const payload = await request<{ groups: PermissionGroup[] }>({
@@ -707,8 +712,14 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
   const base = "/api/v1/api-keys";
   const one = (id: string) => base + "/" + encodeURIComponent(id);
   return {
-    list: (options) =>
-      request<ApiKey[]>({ method: "GET", path: base + "?page_size=200&offset=0", options }),
+    list: async (query, options) => {
+      const payload = await request<ApiKey[] | ListEnvelope<ApiKey>>({
+        method: "GET",
+        path: base + listQueryString(query),
+        options,
+      });
+      return unwrapList(payload);
+    },
     issue: (userId, body) =>
       request<IssuedApiKey>({
         method: "POST",
@@ -729,7 +740,14 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
 export function createHttpUsers(request: HttpRequester): UsersOperations {
   const one = (id: string) => "/api/v1/users/" + encodeURIComponent(id);
   return {
-    list: (options) => request<UserTreeNode[]>({ method: "GET", path: "/api/v1/users", options }),
+    list: async (query, options) => {
+      const payload = await request<UserTreeNode[] | ListEnvelope<UserTreeNode>>({
+        method: "GET",
+        path: "/api/v1/users" + listQueryString(query),
+        options,
+      });
+      return unwrapList(payload);
+    },
     tree: (options) =>
       request<UserTreeResponse>({ method: "GET", path: "/api/v1/users/tree", options }),
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
@@ -741,12 +759,14 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
       request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
     adjust: (id, body) =>
       request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
-    ledger: (id, options) =>
-      request<LedgerEntry[]>({
+    ledger: async (id, query, options) => {
+      const payload = await request<LedgerEntry[] | ListEnvelope<LedgerEntry>>({
         method: "GET",
-        path: one(id) + "/ledger?page_size=100&offset=0",
+        path: one(id) + "/ledger" + listQueryString(query),
         options,
-      }),
+      });
+      return unwrapList(payload);
+    },
   };
 }
 
@@ -755,7 +775,7 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
   const base = "/api/v1/logs";
   const one = (eventId: string) => base + "/" + encodeURIComponent(eventId);
   return {
-    list: (query: LogListQuery, options) => {
+    list: async (query: LogListQuery, options) => {
       const params = new URLSearchParams({
         query: query.query,
         page_size: String(query.pageSize),
@@ -766,11 +786,12 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
       if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
       if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
       if (query.hasError !== undefined) params.set("has_error", String(query.hasError));
-      return request<LogListResponse>({
+      const payload = await request<LogListResponse>({
         method: "GET",
         path: base + "?" + params.toString(),
         options,
       });
+      return unwrapList(payload);
     },
     detail: (eventId, options) =>
       request<LogDetail>({ method: "GET", path: one(eventId), options }),
@@ -786,18 +807,19 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
 /** 审计域的 HTTP 实现。 */
 export function createHttpAudits(request: HttpRequester): AuditsOperations {
   return {
-    list: (query, options) => {
+    list: async (query, options) => {
       const params = new URLSearchParams({
-        limit: String(query.limit),
+        page_size: String(query.pageSize),
         offset: String(query.offset),
       });
       if (query.actor) params.set("actor", query.actor);
       if (query.action) params.set("action", query.action);
-      return request<AuditLogList>({
+      const payload = await request<AuditLogList>({
         method: "GET",
         path: "/api/v1/audit-logs?" + params.toString(),
         options,
       });
+      return unwrapList(payload);
     },
   };
 }
@@ -825,8 +847,14 @@ async function* responseTextChunks(response: Response): AsyncGenerator<string> {
 /** Playground 操作的 HTTP 实现：页面级读取 + chat SSE 文本流（解析在 lib/chat）。 */
 export function createHttpPlayground(request: HttpRequester): PlaygroundOperations {
   return {
-    myModels: (options) =>
-      request<MyModelOut[]>({ method: "GET", path: "/api/v1/my/models", options }),
+    myModels: async (query, options) => {
+      const payload = await request<MyModelOut[] | ListEnvelope<MyModelOut>>({
+        method: "GET",
+        path: "/api/v1/my/models" + listQueryString(query),
+        options,
+      });
+      return unwrapList(payload);
+    },
     streamChat: async (chatRequest: PlaygroundChatRequest, options?: OperationOptions) => {
       if (!request.stream) {
         throw new ApiError(0, "stream_unsupported", "当前传输层不支持流式响应", "");

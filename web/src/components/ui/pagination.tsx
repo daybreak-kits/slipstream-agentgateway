@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
-import { fmtInt } from "@/lib/format";
+import { listTotalLabel } from "@/lib/list-total";
 import { cn } from "@/lib/utils";
 
 /** 每页行数可选项；单一来源是后端 deps.ALLOWED_PAGE_SIZES（经生成契约下发）。 */
@@ -68,6 +68,8 @@ export interface PaginationProps {
   pageSize: number;
   /** 总条数（后端返回的 total）。 */
   total: number;
+  /** 后端总数封顶（票 52）：为真时写「1 万条以上」，不再暗示精确数字。 */
+  totalCapped?: boolean;
   /** 页码变化回调；组件本身不托管状态。 */
   onPageChange: (page: number) => void;
   /** 每页行数变化回调；不传则下拉框禁用。 */
@@ -86,6 +88,7 @@ export function Pagination({
   page,
   pageSize,
   total,
+  totalCapped = false,
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = PAGE_SIZE_OPTIONS,
@@ -135,7 +138,7 @@ export function Pagination({
       )}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="text-xs text-faint">总计 {fmtInt(total)} 条</p>
+        <p className="text-xs text-faint">{listTotalLabel(total, totalCapped)}</p>
         <div className="flex items-center gap-2 text-xs text-faint">
           <span>每页行数</span>
           <Select
@@ -178,7 +181,7 @@ export function Pagination({
         </label>
         {/* 小屏放不下时这段只在读屏软件里播报，避免和左侧「总计」重复展示。 */}
         <p className="sr-only" role="status" aria-live="polite">
-          第 {currentPage} / {totalPages} 页 · 共 {total} 条
+          第 {currentPage} / {totalPages} 页 · {listTotalLabel(total, totalCapped)}
         </p>
       </div>
 

@@ -38,7 +38,7 @@ export function PublicModelEditor({ id }: { id: string }) {
   const { can } = usePermissions();
   const q = useQuery({
     queryKey: ["public-models"],
-    queryFn: () => controlPlane.models.listPublicModels(),
+    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
     refetchInterval: 30_000,
   });
   // 成员候选需要全量上游模型：列表端点分页档位 25/50/100/200（默认 50），
@@ -46,7 +46,7 @@ export function PublicModelEditor({ id }: { id: string }) {
   // 改变表格/全局搜索等共用键的取数行为，前缀失效（["upstream-models"]）仍然命中。
   const qModels = useQuery({
     queryKey: ["upstream-models", "editor"],
-    queryFn: () => controlPlane.models.listUpstreamModels({ pageSize: 200 }),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels({ pageSize: 200 })).items,
   });
   const model = useMemo(() => (q.data ?? []).find((row) => row.id === id) ?? null, [q.data, id]);
   const upstreamModels = qModels.data ?? [];
