@@ -6,7 +6,7 @@
 
 **Blocked by:** 58（后台任务退避与运行历史、审计日志保留生效、通知接口、日志回流接口）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w4-save-apply-runtime.md` 工位乙的乙-3、乙-4、乙-6、乙-8。
 
