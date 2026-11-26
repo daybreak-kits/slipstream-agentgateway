@@ -6,7 +6,9 @@
  *   1. 首包（index.html 的 entry + modulepreload + stylesheet）gzip 不超过阈值；
  *   2. 存在独立的 echarts chunk，且不在首包里（按需加载，不预加载）；
  *   3. 至少 N 个 JS chunk，证明路由级 lazy 生效（不是单文件打包）；
- *   4. 任何单个 chunk gzip 不超过 400KB（避免拆完还有巨无霸）。
+ *   4. 任何单个 chunk gzip 不超过 400KB（避免拆完还有巨无霸）；
+ *   5. 数据看板这一页（首包 + 看板路由依赖 + 看板内动态加载的毛利块）压缩后 ≤500KB；
+ *   6. 构建产物与 package.json 里都没有 recharts（图表库只剩 echarts）。
  *
  * 用法：
  *   npm run build && npm run check:bundle
@@ -14,12 +16,15 @@
  *   node scripts/check-bundle.mjs <构建目录>        # 检查显式给的产物目录（ops/verify 用仓库外临时目录）
  *   node scripts/check-bundle.mjs --dir <构建目录>  # 同上，显式写法
  * 不给目录时仍读 web/dist，行为不变。目录参数可以是相对当前工作目录的路径。
- * 阈值可用环境变量覆盖：BUNDLE_MAX_FIRST_LOAD_KB / BUNDLE_MIN_CHUNKS。
+ * 阈值可用环境变量覆盖：BUNDLE_MAX_FIRST_LOAD_KB / BUNDLE_MIN_CHUNKS /
+ * BUNDLE_MAX_CHUNK_KB / BUNDLE_DASHBOARD_MAX_KB（默认 500）。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+
+import { analyzeDashboardBudget, findChartLibraryLeftovers } from "./bundle-budget.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -41,20 +46,27 @@ const distDir = explicitDir ? resolve(explicitDir) : join(here, "..", "dist");
 const maxFirstLoadKb = Number(process.env.BUNDLE_MAX_FIRST_LOAD_KB ?? 220);
 const minChunks = Number(process.env.BUNDLE_MIN_CHUNKS ?? 20);
 const maxChunkKb = Number(process.env.BUNDLE_MAX_CHUNK_KB ?? 400);
+const maxDashboardKb = Number(process.env.BUNDLE_DASHBOARD_MAX_KB ?? 500);
 
 const kb = (bytes) => Math.round((bytes / 1024) * 10) / 10;
 const gz = (file) => kb(gzipSync(readFileSync(file), { level: 9 }).length);
 
 if (!existsSync(join(distDir, "index.html"))) {
-  console.error(`[check-bundle] ${join(distDir, "index.html")} 不存在，先跑 npm run build（或给对构建目录）`);
+  console.error(
+    `[check-bundle] ${join(distDir, "index.html")} 不存在，先跑 npm run build（或给对构建目录）`,
+  );
   process.exit(2);
 }
 
 const html = readFileSync(join(distDir, "index.html"), "utf8");
 const assetUrl = (url) => join(distDir, url.replace(/^\//, "").split("?")[0]);
 const entry = (html.match(/<script[^>]+src="([^"]+\.js)"/) ?? [])[1];
-const preloads = [...html.matchAll(/<link[^>]+rel="modulepreload"[^>]*href="([^"]+\.js)"/g)].map((m) => m[1]);
-const styles = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]*href="([^"]+\.(?:css|js))"/g)].map((m) => m[1]);
+const preloads = [...html.matchAll(/<link[^>]+rel="modulepreload"[^>]*href="([^"]+\.js)"/g)].map(
+  (m) => m[1],
+);
+const styles = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]*href="([^"]+\.(?:css|js))"/g)].map(
+  (m) => m[1],
+);
 
 if (!entry) {
   console.error("[check-bundle] index.html 里找不到入口 script");
@@ -63,7 +75,11 @@ if (!entry) {
 
 const assets = readdirSync(join(distDir, "assets")).filter((name) => name.endsWith(".js"));
 const chunks = assets
-  .map((name) => ({ name, gzipKb: gz(join(distDir, "assets", name)), rawKb: kb(readFileSync(join(distDir, "assets", name)).length) }))
+  .map((name) => ({
+    name,
+    gzipKb: gz(join(distDir, "assets", name)),
+    rawKb: kb(readFileSync(join(distDir, "assets", name)).length),
+  }))
   .sort((a, b) => b.gzipKb - a.gzipKb);
 
 const entryName = entry.split("/").pop();
@@ -89,16 +105,35 @@ if (chunks.length < minChunks) {
   failures.push(`JS chunk 只有 ${chunks.length} 个，少于 ${minChunks}：路由级 lazy 未生效`);
 }
 for (const chunk of chunks) {
-  if (chunk.gzipKb > maxChunkKb) failures.push(`chunk ${chunk.name} gzip ${chunk.gzipKb}KB 超过上限 ${maxChunkKb}KB`);
+  if (chunk.gzipKb > maxChunkKb)
+    failures.push(`chunk ${chunk.name} gzip ${chunk.gzipKb}KB 超过上限 ${maxChunkKb}KB`);
 }
+
+/** 数据看板这一页的下载量预算 + 图表库残留（W10 票65）。 */
+let dashboardBudget = null;
+try {
+  dashboardBudget = analyzeDashboardBudget(distDir, { maxKb: maxDashboardKb });
+  failures.push(...dashboardBudget.failures);
+  // 毛利块必须是从看板 chunk 里动态 import 的独立 chunk：静态 import 会让无权限用户也下载它。
+  if (!dashboardBudget.dynamicAssets.some((name) => name.startsWith("margin-panel-"))) {
+    failures.push("毛利块不是看板内动态 import 的独立 chunk（无成本权限的用户也会下载）");
+  }
+} catch (error) {
+  failures.push(error instanceof Error ? error.message : String(error));
+}
+failures.push(...findChartLibraryLeftovers(distDir, join(here, "..", "package.json")));
 
 const report = {
   package: "slipstream-web",
   buildDir: distDir,
   entry: entryName,
-  firstLoad: { chunks: firstLoad.map((url) => url.split("/").pop()), gzipKb: Math.round(firstLoadKb * 10) / 10 },
+  firstLoad: {
+    chunks: firstLoad.map((url) => url.split("/").pop()),
+    gzipKb: Math.round(firstLoadKb * 10) / 10,
+  },
   chunks,
-  thresholds: { maxFirstLoadKb, minChunks, maxChunkKb },
+  dashboard: dashboardBudget,
+  thresholds: { maxFirstLoadKb, minChunks, maxChunkKb, maxDashboardKb },
   failures,
 };
 
@@ -107,14 +142,33 @@ if (asJson) {
 } else {
   console.log("[check-bundle] 产物 chunk（按 gzip 降序）");
   for (const chunk of chunks) {
-    console.log(`  ${chunk.name.padEnd(34)} raw ${String(chunk.rawKb).padStart(8)}KB  gzip ${String(chunk.gzipKb).padStart(7)}KB`);
+    console.log(
+      `  ${chunk.name.padEnd(34)} raw ${String(chunk.rawKb).padStart(8)}KB  gzip ${String(chunk.gzipKb).padStart(7)}KB`,
+    );
   }
-  console.log(`  ${"首包合计".padEnd(34)} raw ${String("-").padStart(8)}      gzip ${String(report.firstLoad.gzipKb).padStart(7)}KB`);
+  console.log(
+    `  ${"首包合计".padEnd(34)} raw ${String("-").padStart(8)}      gzip ${String(report.firstLoad.gzipKb).padStart(7)}KB`,
+  );
+  if (dashboardBudget) {
+    console.log(
+      `  ${"看板页（含毛利块）".padEnd(34)} raw ${String("-").padStart(8)}  gzip ${String(dashboardBudget.gzipKb).padStart(7)}KB   br ${String(dashboardBudget.brotliKb).padStart(7)}KB`,
+    );
+  }
   if (failures.length) {
     console.error("[check-bundle] FAIL");
     for (const failure of failures) console.error("  - " + failure);
   } else {
-    console.log("[check-bundle] PASS：首包 gzip " + report.firstLoad.gzipKb + "KB，chunk " + chunks.length + " 个，echarts 独立按需 " + (echartsChunk?.gzipKb ?? 0) + "KB");
+    console.log(
+      "[check-bundle] PASS：首包 gzip " +
+        report.firstLoad.gzipKb +
+        "KB，看板页 br " +
+        (dashboardBudget?.brotliKb ?? 0) +
+        "KB，chunk " +
+        chunks.length +
+        " 个，echarts 独立按需 " +
+        (echartsChunk?.gzipKb ?? 0) +
+        "KB",
+    );
   }
 }
 
