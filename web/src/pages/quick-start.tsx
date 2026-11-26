@@ -180,7 +180,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
           <div>
             <div className="text-2xs text-faint">管理台地址（当前 origin）</div>
             <div className="tnum break-all font-mono text-2sm text-body">
-              {window.location.origin}
+              {typeof window === "undefined" ? "-" : window.location.origin}
             </div>
           </div>
           <div>
