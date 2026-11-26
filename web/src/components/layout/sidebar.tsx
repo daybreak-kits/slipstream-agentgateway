@@ -4,7 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { NAV_SECTIONS } from "./nav-items";
+import { visibleNavSections } from "./nav-items";
 
 const APP_VERSION = "v0.1.0";
 const ENV = (import.meta.env.VITE_APP_ENV as string | undefined) ?? "local";
@@ -50,10 +50,8 @@ export function Sidebar({
 }) {
   const { can } = usePermissions();
   const location = useLocation();
-  const visibleSections = NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => item.permission === undefined || can(item.permission)),
-  })).filter((section) => section.items.length > 0);
+  // 权限过滤后空组一并去掉：动作少的角色在侧栏也不留空档（W10 票62）。
+  const visibleSections = visibleNavSections(can);
 
   return (
     <aside
