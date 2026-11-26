@@ -313,18 +313,16 @@ check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px �
   expect(html.includes("请求量") && html.includes("1,234") && html.includes("所选区间内用量事件"), "标签/数值/说明必须都渲染");
 });
 
-check("MetricCard：dense 档位更紧，trend 显示方向箭头与百分比", async () => {
+check("MetricCard：紧凑卡片 16px，trend 显示方向箭头与百分比", async () => {
   const { MetricCard } = await load("/src/components/stat-card.tsx");
   const { METRIC_ICONS } = await load("/src/lib/metric-icons.ts");
   const { Activity } = await import("lucide-react");
-  const dense = render(
-    createElement(MetricCard, { label: "成本", value: "¥1.0000", icon: Activity, tone: "cost", dense: true }),
-  );
   const standard = render(
     createElement(MetricCard, { label: "成本", value: "¥1.0000", icon: Activity, tone: "cost" }),
   );
-  expect(dense.includes("p-3") && !dense.includes("p-4"), "dense 档位内边距必须是 12（p-3）");
-  expect(standard.includes("p-4"), "标准档位内边距必须是 16（p-4）");
+  // W10 票67：卡片只有 24 / 16 两档，指标卡是紧凑档 16（p-4）；12px 只留给设置网格。
+  expect(standard.includes('data-size="compact"') && standard.includes("p-4"), "指标卡必须是紧凑档 16（p-4）");
+  expect(!/\bp-3\b/.test(standard), "指标卡不得再出现 12px（p-3）内边距");
   const up = render(createElement(MetricCard, { label: "请求量", value: "10", icon: Activity, trend: { delta: 12.5 } }));
   expect(up.includes("12.5%"), "trend 必须渲染百分比");
   expect(/text-success-text/.test(up), "正增长 trend 必须用 success 色");
