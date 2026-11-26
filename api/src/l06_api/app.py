@@ -11,8 +11,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from l01_core.cors import cors_origins
@@ -23,7 +25,9 @@ from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ApiKeyORM, UpstreamORM
 from l04_repo.repository import ensure_settings_row
 from l05_service import auth, auto_public, roles, user_tree
+from l05_service.concurrency import unique_conflict
 from l06_api.auth_middleware import AdminSessionMiddleware
+from l06_api.error_text import validation_error_lines
 from l06_api.money_filter import MoneyVisibilityMiddleware
 from l06_api.routers_apikeys import router as apikeys_router
 from l06_api.routers_auth import router as auth_router
@@ -461,15 +465,57 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        """One line per field: 「字段：原因」, capped (spec 100 / w10-w3-api-contract 甲-4)."""
         request_id = _resolve_request_id(request)
         error = AppError(
             ErrorCode.VALIDATION_ERROR,
             "request validation failed",
-            details={"errors": exc.errors()[:10]},
+            details={"errors": validation_error_lines(exc.errors())},
             status_code=422,
         )
         return JSONResponse(
             status_code=422,
+            content=error.to_payload(request_id),
+            headers={"X-Request-Id": request_id},
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        """Unmatched /api paths answer the same envelope, request id included (spec 101).
+
+        Routing errors (404/405) are raised by Starlette before the route runs,
+        so without this handler they leak `{"detail": "Not Found"}`.
+        """
+        request_id = _resolve_request_id(request)
+        if exc.status_code == 405:
+            code = ErrorCode.VALIDATION_ERROR
+            message = "这个地址不接受这种请求方法"
+        elif exc.status_code == 404:
+            code = ErrorCode.NOT_FOUND
+            message = "请求的路径不存在"
+        elif exc.status_code == 401:
+            code = ErrorCode.UNAUTHORIZED
+            message = "未登录或会话已过期"
+        elif exc.status_code == 403:
+            code = ErrorCode.FORBIDDEN
+            message = "没有这个操作的权限"
+        else:
+            code = ErrorCode.INTERNAL_ERROR
+            message = str(exc.detail or "request failed")
+        payload = AppError(code, message, details={"path": request.url.path}).to_payload(request_id)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=payload,
+            headers={**dict(exc.headers or {}), "X-Request-Id": request_id},
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def _integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+        """A unique constraint is the second 409: name the field and the clash (spec 102)."""
+        request_id = _resolve_request_id(request)
+        error = unique_conflict(exc)
+        return JSONResponse(
+            status_code=409,
             content=error.to_payload(request_id),
             headers={"X-Request-Id": request_id},
         )
@@ -479,9 +525,10 @@ def create_app(
         """Last-resort 500: uncaught bugs still answer the unified JSON shape.
 
         Plain-text 500s were the W6 recon root pain (500s.md B1: no code, no
-        request id, no content type). The body pins exactly the three contract
-        fields -- internals stay out of the payload; the traceback still reaches
-        uvicorn's log because ServerErrorMiddleware re-raises after the response.
+        request id, no content type). The body pins the four contract fields
+        with an empty details object -- internals stay out of the payload; the
+        traceback still reaches uvicorn's log because ServerErrorMiddleware
+        re-raises after the response.
         """
         request_id = _resolve_request_id(request)
         return JSONResponse(
@@ -489,6 +536,7 @@ def create_app(
             content={
                 "code": ErrorCode.INTERNAL_ERROR.value,
                 "message": "internal server error",
+                "details": {},
                 "request_id": request_id,
             },
             headers={"X-Request-Id": request_id},

@@ -246,11 +246,9 @@ def test_import_value_bounds_and_duplicates_fail(client, engine_and_sessionmaker
         IMPORT_URL, json={"upstream_models": [{"id": "umdl_test", "cost_input_per_1m": "abc"}]}
     )
     assert resp.status_code == 422
-    assert resp.json()["details"]["errors"][0]["loc"] == [
-        "upstream_models",
-        0,
-        "cost_input_per_1m",
-    ]
+    # W10 票51: field errors are 「字段：原因」 lines, not pydantic dicts.
+    lines = resp.json()["details"]["errors"]
+    assert lines[0].startswith("upstream_models.0.cost_input_per_1m："), lines
 
     # Inclusive bounds pass: markup 100 and zero cost are legal.
     resp = client.post(
