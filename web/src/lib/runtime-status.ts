@@ -80,10 +80,11 @@ export function configStatus(runtime: GatewayRuntime | null | undefined): Runtim
   if (runtime.config_state === "abnormal") {
     return { label: "配置异常", tone: "danger", detail: configDetail(runtime) };
   }
+  const reason = runtime.last_error ? "：" + runtime.last_error : "";
   return {
     label: "配置无法确认",
     tone: "warning",
-    detail: configDetail(runtime),
+    detail: "配置是否生效暂时无法确认" + reason + "。",
   };
 }
 
