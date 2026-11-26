@@ -107,13 +107,14 @@ export function visibleNavSections(can: (permission: string) => boolean): NavSec
 }
 
 /**
- * 不占侧栏、但仍是页面（走顶栏头像菜单，ADR-041）的入口。
- * AppShell 用 NAV_LEAVES 的最长前缀匹配出顶栏标题；用户设置从侧栏撤下后
- * /settings 会落成「页面不存在」，这里把标题补回来。
+ * 不占侧栏、但仍是页面（入口在顶栏头像菜单等别处，ADR-041）：由 routes.ts 的
+ * offNavHeading 标记。AppShell 按 NAV_LEAVES 最长前缀匹配出顶栏标题，
+ * 撤掉导航后 /settings 否则会落成「页面不存在」，这里把标题补回来。
  */
-const OFF_NAV_HEADINGS: Array<{ path: string; label: string }> = [
-  { path: "/settings", label: "用户设置" },
-];
+const OFF_NAV_HEADINGS = ROUTES.filter((route) => route.offNavHeading === true).map((route) => ({
+  path: route.path,
+  label: route.nav?.label ?? route.title,
+}));
 
 /** 拍平二级导航，供页头标题与面包屑按最长前缀匹配。 */
 export const NAV_LEAVES: Array<{ item: NavItem; section: string; parent?: string }> = [

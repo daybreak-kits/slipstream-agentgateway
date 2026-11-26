@@ -98,6 +98,11 @@ export interface RouteDef {
   nav?: NavPlacement;
   /** 页面内页签（合并进同一条路由的旧页面）；第一个带权限的可用项是默认页签。 */
   tabs?: PageTabDef[];
+  /**
+   * 不占侧栏、但仍是页面（入口在顶栏头像菜单等别处）：AppShell 据此补页头标题，
+   * 否则撤掉导航后 /settings 会落成「页面不存在」（route-audit 也按它核对标题）。
+   */
+  offNavHeading?: boolean;
   variants?: RouteVariant[];
   /** 审计报告里的自定义名称（默认 title，或「title·variant.title」） */
   auditLabel?: string;
@@ -286,7 +291,9 @@ export const ROUTES: RouteDef[] = [
     page: "settings",
     component: "SettingsPage",
     title: "用户设置",
-    // W10 票62：用户设置从侧栏撤下（走顶栏头像菜单，ADR-041），侧栏保持 11 项。
+    // W10 票62：用户设置从侧栏撤下（走顶栏头像菜单，ADR-041），侧栏保持 11 项；
+    // 仍是页面：页头标题由 offNavHeading 补齐。
+    offNavHeading: true,
     auditLabel: "旧设置入口重定向",
   },
   {
