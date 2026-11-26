@@ -108,7 +108,7 @@ export function MetricCard({
             // 说明文字两行截断：完整文案走统一悬浮详情（hover/键盘/触屏都能读，
             // 原生 title 只有鼠标能用，键盘与触屏读不到）。
             <HoverInfo content={hint}>
-              <div className="line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
+              <div className="tnum line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
             </HoverInfo>
           )}
         </div>

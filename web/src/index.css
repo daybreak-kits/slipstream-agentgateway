@@ -25,6 +25,8 @@
   /* 响应式容器 token（W6 ticket 09）：全站只用 Tailwind 默认断点，
      md=48rem(768) / 2xl=96rem(1536) 与默认断点表保持一致，不新增断点 token。 */
   --chart-height: 15rem; /* base 240 */
+  /* 两行式表格行高（W10 票67）：52px；单行表格继续用 h-9（36）。 */
+  --table-row-height-two-line: 52px;
   --table-responsive-offset: 17rem;
   --table-responsive-max-height: calc(100dvh - var(--table-responsive-offset));
 
@@ -449,6 +451,11 @@
 /* 等宽数字：指标、表格、金额统一用它 */
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* 两行式表格行高统一 52px（W10 票67）：行高只作为最小高度，内容更高时自然撑开。 */
+@utility table-row-two-line {
+  height: var(--table-row-height-two-line);
 }
 
 @utility scrollbar-thin {

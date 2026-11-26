@@ -142,3 +142,17 @@ describe("DataTable 服务端模式（票 52）", () => {
     expect(html).toContain("总计 2 条");
   });
 });
+
+describe("DataTable 两行式行高（W10 票67）", () => {
+  const rows = [{ id: "r1", name: "甲" }];
+
+  it("rowHeight=two-line 时数据行使用 52px 行类", () => {
+    const html = render({ columns, data: rows, rowHeight: "two-line" });
+    expect(html).toContain("table-row-two-line");
+  });
+
+  it("默认仍是单行 h-9，不改变既有列表的行高", () => {
+    const html = render({ columns, data: rows });
+    expect(html).not.toContain("table-row-two-line");
+  });
+});

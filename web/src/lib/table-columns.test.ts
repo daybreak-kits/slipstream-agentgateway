@@ -70,6 +70,24 @@ describe("固定表格布局原语（W8 t03）", () => {
   });
 });
 
+describe("数值列元数据（W10 票67 视觉五问）", () => {
+  it("numeric 列的表头与表体同时右对齐并使用等宽数字", () => {
+    const header = tableColumnHeaderClass({ numeric: true });
+    const cell = tableColumnCellClass({ numeric: true });
+    expect(header).toContain("text-right");
+    expect(header).toContain("tnum");
+    expect(cell).toContain("text-right");
+    expect(cell).toContain("tnum");
+  });
+
+  it("非数值列不自动右对齐，也不加 tnum", () => {
+    const header = tableColumnHeaderClass({ align: "left" });
+    const cell = tableColumnCellClass({});
+    expect(header).not.toContain("text-right");
+    expect(header).not.toContain("tnum");
+    expect(cell).not.toContain("tnum");
+  });
+});
 describe("行状态底色（W6 ticket 10 / 票 61 失败行）", () => {
   it("危险行用 danger 底色，冻结列经 --row-bg 同步", async () => {
     const { rowToneClass, rowToneTrStyle } = await import("./table-columns");

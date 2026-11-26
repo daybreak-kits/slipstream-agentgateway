@@ -35,6 +35,7 @@ import {
   FROZEN_COLUMN_CELL_CLASS,
   FROZEN_COLUMN_HEADER_CLASS,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
+  TWO_LINE_ROW_CLASS,
 } from "@/lib/table-columns";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import {
@@ -320,7 +321,7 @@ export function KeysTable({
         </THead>
         <tbody>
           {rows.map((row) => (
-            <TR key={row.id}>
+            <TR key={row.id} className={TWO_LINE_ROW_CLASS}>
               {selectable ? (
                 <TD>
                   <Checkbox

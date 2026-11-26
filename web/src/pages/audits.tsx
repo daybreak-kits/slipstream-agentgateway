@@ -113,7 +113,9 @@ export function AuditLogsPage() {
     {
       accessorKey: "created_at",
       header: "时间",
-      cell: (c) => <span className="tnum">{fmtTime(c.row.original.created_at)}</span>,
+      // 时间列保持左对齐，数字部分用等宽字体（W10 票67）。
+      meta: { className: "tnum" },
+      cell: (c) => <span>{fmtTime(c.row.original.created_at)}</span>,
     },
     { accessorKey: "actor", header: "操作者" },
     {
@@ -171,9 +173,7 @@ export function AuditLogsPage() {
           placeholder="操作者（子串）"
           value={actorDraft}
           onChange={(event) => setActorDraft(event.target.value)}
-          onKeyDown={(event) =>
-            runAuditFilterInteraction("keydown", event.key, applyFilters)
-          }
+          onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
           onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
         />
         <Input
@@ -182,9 +182,7 @@ export function AuditLogsPage() {
           placeholder="动作（子串）"
           value={actionDraft}
           onChange={(event) => setActionDraft(event.target.value)}
-          onKeyDown={(event) =>
-            runAuditFilterInteraction("keydown", event.key, applyFilters)
-          }
+          onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
           onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
         />
         <Button variant="outline" size="sm" onClick={applyFilters}>

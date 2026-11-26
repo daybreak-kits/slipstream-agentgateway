@@ -447,8 +447,13 @@ function UpstreamTab() {
           <div>
             {/* W7 t10：状态列删除后，状态由「行底色 + 操作文案 + 名字旁图标」表达；
                 图标只在非正常状态出现（normal 不出图标也不留占位）。 */}
-            <div className="flex items-center gap-1.5">
-              <span className="tnum font-medium text-title">{row.name}</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="tnum min-w-0 max-w-56 truncate font-medium text-title"
+                title={row.name}
+              >
+                {row.name}
+              </span>
               <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
             </div>
             <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
@@ -482,7 +487,8 @@ function UpstreamTab() {
             key: "price",
             label: "价格（入 / 出）",
             width: "11rem",
-            className: "whitespace-nowrap text-right tnum",
+            numeric: true,
+            className: "whitespace-nowrap",
             cell: priceCell,
           } as ModelColumn<UpstreamModel>,
         ]
@@ -498,7 +504,7 @@ function UpstreamTab() {
       key: "targets",
       label: "被引用",
       width: "4.5rem",
-      className: "text-right tnum",
+      numeric: true,
       cell: (row) => <span className="text-2sm">{fmtInt(row.target_count ?? 0)}</span>,
     },
     ...(canWrite
@@ -666,6 +672,7 @@ function UpstreamTab() {
       <ModelsTable<UpstreamModel>
         columns={columns}
         rows={rows}
+        rowHeight="two-line"
         totalCount={total}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
@@ -1127,7 +1134,10 @@ function PublicTab() {
         <div className="min-w-0">
           {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="tnum min-w-0 truncate font-medium text-title" title={row.name}>
+            <span
+              className="tnum min-w-0 max-w-56 truncate font-medium text-title"
+              title={row.name}
+            >
               {row.name}
             </span>
             {row.auto_generated ? (
@@ -1171,7 +1181,8 @@ function PublicTab() {
       key: "price",
       label: "售价（入 / 出）",
       width: "11rem",
-      className: "whitespace-nowrap text-right tnum",
+      numeric: true,
+      className: "whitespace-nowrap",
       // W10 票44：售价来自公开模型派生价（public_models:read），不暴露成本/毛利。
       cell: (row) => {
         const price = priceByPublic.get(row.id);
@@ -1195,6 +1206,7 @@ function PublicTab() {
           {
             key: "members",
             label: "成员",
+            numeric: true,
             // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
             cell: (row) => {
               const targets = row.targets ?? [];
@@ -1382,6 +1394,7 @@ function PublicTab() {
       <ModelsTable<PublicModel>
         columns={columns}
         rows={rows}
+        rowHeight="two-line"
         totalCount={total}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
@@ -1474,7 +1487,13 @@ export function ModelsPage() {
           key: tab.key,
           label: tab.label,
           content:
-            tab.key === "pricing" ? <PricingTab /> : tab.key === "public" ? <PublicTab /> : <UpstreamTab />,
+            tab.key === "pricing" ? (
+              <PricingTab />
+            ) : tab.key === "public" ? (
+              <PublicTab />
+            ) : (
+              <UpstreamTab />
+            ),
         }))}
       />
     </div>

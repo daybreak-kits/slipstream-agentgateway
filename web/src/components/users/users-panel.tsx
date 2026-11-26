@@ -364,7 +364,7 @@ export function UsersPanel({
     {
       accessorKey: "balance_micro",
       header: "余额",
-      meta: { className: "text-right tnum" },
+      meta: { numeric: true },
       cell: (cell) => {
         const user = cell.row.original;
         const shortage = user.status !== "deleted" && isBalanceInsufficient(user.balance_micro);
@@ -379,8 +379,8 @@ export function UsersPanel({
     {
       id: "keys",
       header: "密钥数",
-      meta: { className: "text-right tnum" },
-      cell: (cell) => <span className="tnum">{cell.row.original.key_count ?? 0}</span>,
+      meta: { numeric: true },
+      cell: (cell) => <span>{cell.row.original.key_count ?? 0}</span>,
     },
     {
       id: "parent",
