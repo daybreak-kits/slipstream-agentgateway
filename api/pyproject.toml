@@ -29,7 +29,14 @@ dev = [
 pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Ticket 43: the real-gateway contract gate starts the pinned agentgateway
+# binary and is run on demand: python -m pytest tests/real_gateway
+# The default suite never collects the directory (explicit paths still work).
 addopts = "-q"
+norecursedirs = ["real_gateway"]
+markers = [
+  "real_gateway: starts the pinned agentgateway binary on a loopback port (ticket 43)",
+]
 
 [tool.ruff]
 line-length = 100

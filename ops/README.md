@@ -92,6 +92,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `repo-terminology` | `node ops/checks/terminology_audit.mjs --strict` | ~1s | 术语与品牌资产：词元、连接密钥、上游密钥、公开模型、上游模型、成员等；`--strict` 时 warn 也失败 | 按提示改文案（界面文案才算，`*.test.ts`/`__tests__` 已排除）；基线 `ops/checks/terminology_baseline.json` 只减不增 |
 | `backend-pytest-postgres`（`--full`） | `cd api && SLIPSTREAM_TEST_DATABASE_URL=... .venv/Scripts/python.exe -m pytest` | ~4m15s | 同一套测试在 PostgreSQL 上再跑一遍（脚手架见 `api/tests/dialect.py`） | 连不上先按 `docs/plans/w10-00-basics.md` 第 3 节确认测试库还在；方言差异按 `dialect.py` 的开关处理，别改夹具绕过去 |
 | `backend-binary-tests`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/integration/test_ag_validate.py tests/integration/test_apply_binary_gate_real.py tests/unit/test_ag_binary_validate.py` | ~1m | 真基座网关二进制（1.7.0）的 `--validate-only` 与下发校验 | 二进制缺了就装回 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 或设 `AG_BINARY`；校验不过看渲染出的 config 与二进制版本 |
+| `backend-real-gateway-contract`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/real_gateway` | ~10s | 票 43 的真实网关联调：起钉住二进制（端口 3800-3999，三个管理监听 off）与两个模拟上游，走建上游、导入模型、下发、签发连接密钥、10 个请求、拉取计费，断言公开模型/上游模型/上游接入点归属、成本与花费、尝试链只有真实上游调用 | 默认 pytest 不收集该目录（`api/pyproject.toml` 的 `norecursedirs`），显式传路径才跑；二进制缺失是失败不是跳过；红了先看网关日志（`gateway.log`）与 OTLP 尝试链 |
 
 整轮耗时：默认约 5 分钟（pytest 占 4 分钟以上），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
 
