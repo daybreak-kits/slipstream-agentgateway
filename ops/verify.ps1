@@ -1,4 +1,4 @@
-﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
 # 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
 # Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
 # 用法与 ops/verify.sh 一致：
@@ -124,6 +124,7 @@ Add-Gate "backend-pytest-postgres" "api" $Python @("-m", "pytest")
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
 Add-Gate "repo-authz-gate" "" $Python @("ops/checks/authz_gate.py")
+Add-Gate "repo-endpoint-inventory" "" $Python @("ops/checks/endpoint_inventory.py")
 Add-Gate "frontend-typecheck" "web" $Npm @("run", "typecheck")
 Add-Gate "frontend-lint" "web" $Npm @("run", "lint")
 Add-Gate "frontend-test" "web" $Npm @("test")
@@ -146,6 +147,7 @@ $Plan = @(
   "backend-pytest",
   "generated-contract",
   "repo-authz-gate",
+  "repo-endpoint-inventory",
   "frontend-typecheck",
   "frontend-lint",
   "frontend-test",

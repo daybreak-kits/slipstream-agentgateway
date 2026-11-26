@@ -66,6 +66,7 @@ python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py     # 类型检�
 python api/.venv/Scripts/python.exe ops/checks/import_lint.py      # 分层检查（系统边界）
 python api/.venv/Scripts/python.exe ops/checks/schema_gates.py     # 表结构三闸门（外键/死表/表清单）
 python api/.venv/Scripts/python.exe ops/checks/authz_gate.py       # /api 鉴权闸（白名单三条 + 自证）
+python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py  # 接口清单闸（界面没调用的操作必须写进白名单 + 自证）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
 python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
 ```
@@ -84,6 +85,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
 | `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
 | `repo-authz-gate` | `python api/.venv/Scripts/python.exe ops/checks/authz_gate.py` | ~2s | `/api/` 下每个操作不带登录必须 401；白名单只有登录、登出、健康检查三条，脚本还会注入一个免登录接口自证能抓到漏挂鉴权 | 按打印的 METHOD 路径找对应 router；改白名单必须同时改 `api/src/l06_api/auth_middleware.py` 的 `EXEMPT_PATHS` 与脚本里的 `WHITELIST` |
+| `repo-endpoint-inventory` | `python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py` | ~2s | 接口清单闸（票 54）：后端 OpenAPI 里的每个 `/api/` 操作，要么被前端请求层 `web/src/lib/control-plane/http-adapter.ts` 调用，要么写进 `ops/checks/endpoint_whitelist.json` 并写明 reason；反过来，请求层调用了后端没有的路径也失败。白名单里「界面已经调用」的条目只告警（提醒删掉），「后端已经不存在」的条目失败。脚本最后还会删一条白名单、注入一个不存在的调用自证两个方向都能抓住 | 界面要用的接口就补到请求层；暂时没人用的接口写进白名单并写清给谁用（测试/验收脚本/运维）或哪张票接界面；reason 空着、条目过期都会被拦 |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
 | `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，225 例） | `npx vitest run <文件>` 单跑 |

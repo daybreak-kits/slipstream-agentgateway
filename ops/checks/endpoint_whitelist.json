@@ -1,0 +1,47 @@
+{
+  "note": "接口清单闸（ops/checks/endpoint_inventory.py，W10 票 54）的豁免白名单：接口清单里有、但请求层 web/src/lib/control-plane/http-adapter.ts 现在还没有调用的操作。每一条都必须写 reason（说清给谁用、什么时候接界面或删除）；reason 为空、条目已过期（后端不再有）、界面已经调用它了，闸都会指出来。新增条目要同步 W10 的交底与票。",
+  "entries": [
+    {
+      "method": "GET",
+      "path": "/api/v1/config/status",
+      "reason": "配置生效状态：W4/W5 的「系统状态」页签要按它显示已下发/待下发与上次下发时间，界面入口在那一波接。",
+      "consumer": "W4 系统状态页签"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/config/revisions/latest",
+      "reason": "最新一条配置版本：W4/W5 的「配置版本」页签用它显示当前生效版本，界面入口在那一波接。",
+      "consumer": "W4/W5 配置版本页签"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fx",
+      "reason": "手工汇率：W5 票 68 会用运营设置的接口取代它，取代上线后这两条一起删除；过渡期给运维与验收脚本用。",
+      "consumer": "运维/验收脚本，W5 票 68 取代"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/fx",
+      "reason": "手工汇率写入口：W5 票 68 会用运营设置的接口取代它，取代上线后这两条一起删除；过渡期给运维与验收脚本用。",
+      "consumer": "运维/验收脚本，W5 票 68 取代"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/margin",
+      "reason": "毛利报表：W5 把它并进数据看板（不单独给入口），并进去之后从白名单删除。",
+      "consumer": "W5 并入数据看板"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/usage/pull",
+      "reason": "手动增量拉取用量：W4 接到使用日志页的「刷新」按钮上，现在只有后台定时任务与测试在用。",
+      "consumer": "W4 日志页刷新按钮"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/users/{user_id}/balance/refund",
+      "reason": "余额退款：W5 接进用户管理的账本抽屉（退款按钮），现在只有测试在用。",
+      "consumer": "W5 账本抽屉退款按钮"
+    }
+  ]
+}
