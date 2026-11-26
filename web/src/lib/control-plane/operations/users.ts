@@ -39,6 +39,8 @@ export interface UsersOperations {
   list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<UserTreeNode>>;
   /** GET /api/v1/users/tree：扁平树 + 可见森林根，供用户面板渲染层级。 */
   tree(options?: OperationOptions): Promise<UserTreeResponse>;
+  /** GET /api/v1/users/{id}：按 id 取单条（冲突后加载最新内容）。 */
+  get(id: string, options?: OperationOptions): Promise<UserTreeNode>;
   /** POST /api/v1/users：创建账号；响应可能带一次性初始密码。 */
   create(body: UserCreate): Promise<CreatedUser>;
   /** PATCH /api/v1/users/{id}：局部编辑（名字/角色/父级/状态）。 */

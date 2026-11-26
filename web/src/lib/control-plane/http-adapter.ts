@@ -321,6 +321,12 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload);
     },
+    getUpstreamModel: (id, options) =>
+      request<UpstreamModel>({
+        method: "GET",
+        path: upstream + "/" + encodeURIComponent(id),
+        options,
+      }),
     updateUpstreamModel: (id, input) =>
       request<UpstreamModel>({
         method: "PATCH",
@@ -365,6 +371,12 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload);
     },
+    getPublicModel: (id, options) =>
+      request<PublicModel>({
+        method: "GET",
+        path: publicModels + "/" + encodeURIComponent(id),
+        options,
+      }),
     createPublicModel: (input) =>
       request<PublicModel>({ method: "POST", path: publicModels, body: input }),
     updatePublicModel: (id, input) =>
@@ -390,6 +402,12 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload);
     },
+    getRule: (id, options) =>
+      request<AvailabilityRule>({
+        method: "GET",
+        path: rules + "/" + encodeURIComponent(id),
+        options,
+      }),
     createRule: (input) => request<AvailabilityRule>({ method: "POST", path: rules, body: input }),
     updateRule: async (id, input) => {
       await request<unknown>({
@@ -559,11 +577,11 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
     },
     getSettings: (options) =>
       request<SettingsResponse>({ method: "GET", path: "/api/v1/settings", options }),
-    saveSettings: (values) =>
+    saveSettings: (values, version) =>
       request<{ values: Record<string, string> }>({
         method: "PUT",
         path: "/api/v1/settings",
-        body: { values },
+        body: { values, ...(version !== undefined ? { version } : {}) },
       }),
     getSettingsSchema: (options) =>
       request<SettingsSchemaPayload>({ method: "GET", path: "/api/v1/settings/schema", options }),
@@ -621,19 +639,38 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
   return {
     policies: (options) =>
       request<PoliciesResponse>({ method: "GET", path: "/api/v1/policies", options }),
-    savePolicies: (config: PolicyConfig) =>
-      request<PoliciesResponse>({ method: "PUT", path: "/api/v1/policies", body: { config } }),
-    resetPolicies: () => request<PoliciesResponse>({ method: "DELETE", path: "/api/v1/policies" }),
+    savePolicies: (config: PolicyConfig, version?: number) =>
+      request<PoliciesResponse>({
+        method: "PUT",
+        path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
+        body: { config },
+      }),
+    resetPolicies: (version?: number) =>
+      request<PoliciesResponse>({
+        method: "DELETE",
+        path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
+      }),
     guardrails: (options) =>
       request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
-    saveGuardrails: (config: GuardrailConfig) =>
-      request<GuardrailsResponse>({ method: "PUT", path: "/api/v1/guardrails", body: { config } }),
-    resetGuardrails: () =>
-      request<GuardrailsResponse>({ method: "DELETE", path: "/api/v1/guardrails" }),
+    saveGuardrails: (config: GuardrailConfig, version?: number) =>
+      request<GuardrailsResponse>({
+        method: "PUT",
+        path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
+        body: { config },
+      }),
+    resetGuardrails: (version?: number) =>
+      request<GuardrailsResponse>({
+        method: "DELETE",
+        path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
+      }),
     mcpServers: (options) =>
       request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
-    saveMcpServers: (config) =>
-      request<McpServersResponse>({ method: "PUT", path: "/api/v1/mcp-servers", body: config }),
+    saveMcpServers: (config, version?: number) =>
+      request<McpServersResponse>({
+        method: "PUT",
+        path: "/api/v1/mcp-servers" + (version !== undefined ? "?version=" + version : ""),
+        body: config,
+      }),
     validatePolicies: (config) =>
       request<ValidateResult>({
         method: "POST",
@@ -720,6 +757,8 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
       });
       return unwrapList(payload);
     },
+    get: (id, options) =>
+      request<ApiKey>({ method: "GET", path: one(id), options }),
     issue: (userId, body) =>
       request<IssuedApiKey>({
         method: "POST",
@@ -750,6 +789,7 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     },
     tree: (options) =>
       request<UserTreeResponse>({ method: "GET", path: "/api/v1/users/tree", options }),
+    get: (id, options) => request<UserTreeNode>({ method: "GET", path: one(id), options }),
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),

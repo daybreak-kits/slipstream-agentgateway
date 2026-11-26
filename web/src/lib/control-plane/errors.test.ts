@@ -5,6 +5,7 @@ import {
   NO_HTTP_STATUS,
   apiErrorFromResponse,
   conflictInfo,
+  conflictNoticeOf,
   errorMessage,
   isAbortError,
   isConflict,
@@ -210,5 +211,38 @@ describe("409 冲突：最新版本号与修改时间（票 52）", () => {
   it("非 ApiError 输入安全返回 null", () => {
     expect(conflictInfo(new Error("boom"))).toBeNull();
     expect(conflictInfo(undefined)).toBeNull();
+  });
+
+  it("conflictNoticeOf 区分版本冲突", () => {
+    expect(conflictNoticeOf(conflict)).toEqual({
+      kind: "version",
+      message: "别人已经改过，这次没有生效",
+      latestVersion: 7,
+      updatedAtMs: 1710000000000,
+    });
+  });
+
+  it("conflictNoticeOf 识别重名 409 的 field/value", () => {
+    const duplicate = parseErrorBody(
+      409,
+      "Conflict",
+      JSON.stringify({
+        code: "CONFLICT",
+        message: "模型名称已存在: gpt-4o",
+        details: { field: "name", value: "gpt-4o", entity: "公开模型", table: "public_models" },
+      }),
+    );
+    expect(conflictNoticeOf(duplicate)).toEqual({
+      kind: "duplicate",
+      message: "模型名称已存在: gpt-4o",
+      field: "name",
+      value: "gpt-4o",
+      entity: "公开模型",
+    });
+  });
+
+  it("conflictNoticeOf 对无 details 的 409 返回 null", () => {
+    expect(conflictNoticeOf(new ApiError(409, "CONFLICT", "重名"))).toBeNull();
+    expect(conflictNoticeOf(new Error("boom"))).toBeNull();
   });
 });

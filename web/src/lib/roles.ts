@@ -17,6 +17,8 @@ export interface RolePatchInput {
   name?: string;
   description?: string;
   permissions?: string[];
+  /** 票 51：打开编辑抽屉时拿到的行版本号 */
+  version?: number;
 }
 
 /** GET /api/v1/permissions：分组权限注册表。 */

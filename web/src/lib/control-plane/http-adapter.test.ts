@@ -10,7 +10,12 @@ import { pushErrorNotificationOnce } from "@/lib/notification-store";
 
 import { ApiError } from "./errors";
 import {
+  createHttpClientKeys,
+  createHttpGovernance,
+  createHttpModels,
+  createHttpPrices,
   createHttpRequester,
+  createHttpSettings,
   createHttpUpstreams,
   type HttpRequest,
   type HttpRequester,
@@ -348,4 +353,56 @@ describe("createHttpRequester", () => {
   });
 
   // 注：redirectToLogin 在 node 环境（无 window）直接 return，401 跳转由页面冒烟覆盖。
+});
+
+
+describe("票 51：按 id 详情与版本接线", () => {
+  it("四个详情接口都走 GET /{资源}/{id}", async () => {
+    const { calls, request } = capture({});
+    const models = createHttpModels(request);
+    await models.getUpstreamModel("um 01");
+    await models.getPublicModel("pm 01");
+    await models.getRule("rule 01");
+    await createHttpClientKeys(request).get("ak 01");
+    expect(calls.map((call) => call.path)).toEqual([
+      "/api/v1/upstream-models/um%2001",
+      "/api/v1/public-models/pm%2001",
+      "/api/v1/availability-rules/rule%2001",
+      "/api/v1/api-keys/ak%2001",
+    ]);
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("设置保存把 ops 版本放进 body.version", async () => {
+    const { calls, request } = capture({ values: {} });
+    await createHttpSettings(request).saveSettings({ base_currency: "CNY" }, 4);
+    expect(calls[0]).toMatchObject({
+      method: "PUT",
+      path: "/api/v1/settings",
+      body: { values: { base_currency: "CNY" }, version: 4 },
+    });
+  });
+
+  it("策略/护栏/MCP 保存把版本拼成 ?version=N", async () => {
+    const { calls, request } = capture({});
+    const governance = createHttpGovernance(request);
+    await governance.savePolicies({} as never, 3);
+    await governance.saveGuardrails({} as never, 5);
+    await governance.saveMcpServers({} as never, 6);
+    expect(calls[0]?.path).toBe("/api/v1/policies?version=3");
+    expect(calls[1]?.path).toBe("/api/v1/guardrails?version=5");
+    expect(calls[2]?.path).toBe("/api/v1/mcp-servers?version=6");
+  });
+});
+
+
+it("公开模型价目按当前页 ids 批量取，并带 page_size=200", async () => {
+  const { calls, request } = capture({ items: [], total: 0, total_capped: false, next_offset: null });
+  await createHttpPrices(request).publicModelPrices({
+    pageSize: 200,
+    filters: { ids: "pm_b,pm_a" },
+  });
+  expect(calls[0]?.path).toBe(
+    "/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a",
+  );
 });
