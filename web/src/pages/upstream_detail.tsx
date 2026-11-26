@@ -38,6 +38,7 @@ import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   SaveFeedback,
+  SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   useSaveFeedback,
@@ -432,6 +433,7 @@ export function UpstreamDetailPage() {
               {draft.enabled ? "保存后启用" : "保存后关闭"}
             </label>
           )}
+          {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
           {/* 逐把密钥测试（旧 test-connection）留在页头/「连接与模型」；模型探测在「路由与模型」。 */}
           <ActionButton
             action="testConnection"

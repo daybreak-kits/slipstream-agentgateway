@@ -34,7 +34,12 @@ import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { typeaheadQuery } from "@/lib/async-options";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
-import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import {
+  SAVE_PENDING_LABEL,
+  SaveSlowHint,
+  announceSaveApplied,
+  announceSaveFailed,
+} from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -275,6 +280,9 @@ export function ClientKeysPage() {
         title="连接密钥"
         description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
       />
+      <SaveSlowHint
+        pending={issue.isPending || setStatus.isPending || rotate.isPending || deleteKey.isPending}
+      />
       {canWrite && (
         <div className="flex items-center justify-end">
           <Button variant="primary" size="sm" onClick={() => setIssueOpen(true)}>
@@ -420,6 +428,7 @@ export function ClientKeysPage() {
               />
             </div>
           </div>
+          <SaveSlowHint pending={issue.isPending} />
           <DialogFooter>
             <Button variant="outline" onClick={issueGuard.requestClose} disabled={issue.isPending}>
               取消

@@ -36,6 +36,7 @@ import { usePermissions } from "@/lib/permissions";
 import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
+  SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   saveFailureReason,
@@ -197,6 +198,7 @@ function FieldTile({
             reloading={save.isPending}
           />
           {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
+          <SaveSlowHint pending={save.isPending} />
           <div className="flex gap-1.5">
             <Button variant="primary" size="sm" disabled={save.isPending} onClick={commit}>
               <ACTION_ICONS.save className="h-3.5 w-3.5" />{" "}
@@ -348,6 +350,7 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
                   {error !== null && (
                     <p className="text-2xs text-danger-text">这次没有生效：{error}</p>
                   )}
+                  <SaveSlowHint pending={save.isPending} />
                 </div>
               </DirtyField>
               {canWrite ? (

@@ -31,7 +31,12 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
-import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import {
+  SAVE_PENDING_LABEL,
+  SaveSlowHint,
+  announceSaveApplied,
+  announceSaveFailed,
+} from "@/lib/save-feedback";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DirtyCountBadge,
@@ -759,7 +764,8 @@ export function UpstreamModelDrawer({
             </DrawerSection>
           </div>
           <div className="shrink-0 border-t border-border bg-surface px-4 py-3 sm:px-6">
-            <div className="mb-3">
+            <div className="mb-3 space-y-2">
+              <SaveSlowHint pending={save.isPending} />
               <ConflictNotice
                 error={save.error ?? availability.error}
                 onReload={reloadLatest}

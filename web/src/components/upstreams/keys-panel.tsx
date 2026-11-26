@@ -24,6 +24,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   SAVE_PENDING_LABEL,
+  SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   announceSavePartial,
@@ -112,6 +113,7 @@ function BatchPasteDialog({
             {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
             。确认后逐条提交，结果以汇总提示为准。
           </p>
+          <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -191,6 +193,7 @@ function AddKeyDialog({
               />
             </div>
           </div>
+          <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -704,6 +707,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               onChange={(e) => setRenameLabel(e.target.value)}
             />
           </div>
+          <SaveSlowHint pending={rename.isPending} />
           <DialogFooter>
             <Button variant="ghost" onClick={renameGuard.requestClose}>
               取消

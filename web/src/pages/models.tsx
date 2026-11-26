@@ -5,6 +5,7 @@ import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   SAVE_PENDING_LABEL,
+  SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   announceSavePartial,
@@ -250,6 +251,7 @@ function BatchPriceDialog({
               />
             </Field>
           </div>
+          <SaveSlowHint pending={apply.isPending} />
           <DialogFooter>
             <Button variant="outline" onClick={guard.requestClose}>
               取消
@@ -998,6 +1000,7 @@ function PublicModelCreateDialog({ onClose }: { onClose: () => void }) {
               启用
             </label>
           </div>
+          <SaveSlowHint pending={save.isPending} />
           <DialogFooter>
             <Button variant="outline" onClick={guard.requestClose}>
               取消

@@ -102,7 +102,13 @@ export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
 export const API_BASE_LABEL: string =
   API_BASE || (typeof window === "undefined" ? "" : window.location.origin);
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_QUERY_TIMEOUT_MS = 30_000;
+/**
+ * 票 56：写操作会排队渲染、下发并等基座网关确认（确认本身最长 30 秒），
+ * 排队时还要等前面的保存走完。30 秒会在服务端刚返回时抢跑，前端会误报超时；
+ * 这里给写操作留足 3 分钟（5 个 30 秒确认 + 余量）。
+ */
+const DEFAULT_SAVE_TIMEOUT_MS = 180_000;
 
 /** 一次 HTTP 调用的描述：方法 + 已拼好的后端路径 + JSON body + 调用选项。 */
 export interface HttpRequest {
@@ -171,8 +177,11 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     { method, path, body, options: opts }: HttpRequest,
     feedback: boolean,
   ): Promise<Response> {
-    const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: external } = opts ?? {};
     const isQuery = method === "GET";
+    const {
+      timeoutMs = isQuery ? DEFAULT_QUERY_TIMEOUT_MS : DEFAULT_SAVE_TIMEOUT_MS,
+      signal: external,
+    } = opts ?? {};
     const controller = new AbortController();
     if (external) {
       if (external.aborted) controller.abort(external.reason);
@@ -741,8 +750,7 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
       });
       return unwrapList(payload);
     },
-    get: (id, options) =>
-      request<ApiKey>({ method: "GET", path: one(id), options }),
+    get: (id, options) => request<ApiKey>({ method: "GET", path: one(id), options }),
     issue: (userId, body) =>
       request<IssuedApiKey>({
         method: "POST",

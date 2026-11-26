@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
+import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 const QUICK_AMOUNTS = ["100", "500", "1000", "5000"];
@@ -86,6 +87,7 @@ export function TopupDialog({
                 <span>{errorText}</span>
               </Alert>
             )}
+            <SaveSlowHint pending={pending} />
 
             <div className="space-y-1.5">
               <Label htmlFor="topup-amount">充值金额（元）</Label>
@@ -136,7 +138,7 @@ export function TopupDialog({
               取消
             </Button>
             <Button onClick={submit} disabled={pending || amountMicro === null}>
-              {pending ? "充值中…" : "确认充值"}
+              {pending ? SAVE_PENDING_LABEL : "确认充值"}
             </Button>
           </DialogFooter>
         </DialogContent>

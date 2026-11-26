@@ -333,6 +333,39 @@ describe("createHttpRequester", () => {
     );
   });
 
+  it("写操作默认等待 180 秒（票56：30 秒确认 + 排队余量）", async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url: string, init?: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                aborted = true;
+                reject(new DOMException("aborted", "AbortError"));
+              });
+            }),
+        ),
+      );
+      const pending = createHttpRequester()({
+        method: "POST",
+        path: "/api/v1/upstreams",
+        body: {},
+      }).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(179_999);
+      expect(aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(aborted).toBe(true);
+      const error = await pending;
+      expect((error as ApiError).code).toBe("timeout");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("外部取消原样抛出、不归为网络错误", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -354,7 +387,6 @@ describe("createHttpRequester", () => {
 
   // 注：redirectToLogin 在 node 环境（无 window）直接 return，401 跳转由页面冒烟覆盖。
 });
-
 
 describe("票 51：按 id 详情与版本接线", () => {
   it("四个详情接口都走 GET /{资源}/{id}", async () => {
@@ -395,14 +427,16 @@ describe("票 51：按 id 详情与版本接线", () => {
   });
 });
 
-
 it("公开模型价目按当前页 ids 批量取，并带 page_size=200", async () => {
-  const { calls, request } = capture({ items: [], total: 0, total_capped: false, next_offset: null });
+  const { calls, request } = capture({
+    items: [],
+    total: 0,
+    total_capped: false,
+    next_offset: null,
+  });
   await createHttpPrices(request).publicModelPrices({
     pageSize: 200,
     filters: { ids: "pm_b,pm_a" },
   });
-  expect(calls[0]?.path).toBe(
-    "/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a",
-  );
+  expect(calls[0]?.path).toBe("/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a");
 });
