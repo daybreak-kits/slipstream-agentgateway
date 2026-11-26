@@ -143,7 +143,7 @@ function MarginTrendChart({ report }: { report: TimeseriesReport }) {
         axisLine: { lineStyle: { color: palette.axis } },
         axisTick: { show: false },
         axisLabel: {
-          fontSize: 11,
+          fontSize: 12,
           color: palette.faint,
           margin: 8,
           hideOverlap: true,
@@ -155,7 +155,7 @@ function MarginTrendChart({ report }: { report: TimeseriesReport }) {
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          fontSize: 11,
+          fontSize: 12,
           color: palette.faint,
           formatter: (value: number) => compactMoney(value, report.currency),
         },

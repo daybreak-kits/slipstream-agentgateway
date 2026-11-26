@@ -74,14 +74,14 @@ const EMPTY_DOCUMENT: UpstreamTransforms = {
 /** 只读的「系统默认行为」说明块：让管理用户分清哪些改写不是自己写的。 */
 function ReadOnlyBlock({ title, lines }: { title: string; lines: string[] }) {
   return (
-    <Card className="border-border bg-surface-2/40">
-      <CardHeader className="p-3">
+    <Card size="compact" className="border-border bg-surface-2/40">
+      <CardHeader>
         <CardTitle className="flex items-center gap-2 text-2sm">
           {title}
           <Badge tone="neutral">只读</Badge>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-1 p-3 pt-0">
+      <CardContent className="space-y-1">
         {lines.map((line) => (
           <div key={line} className="text-2xs text-body">
             · {line}
@@ -932,8 +932,8 @@ export function TransformsEditor({
       )}
 
       {view === "json" ? (
-        <Card>
-          <CardContent className="space-y-2 p-3">
+        <Card size="compact">
+          <CardContent className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-2xs text-faint">
                 规则 JSON（wire 形状）；保存/预览前按 schema 校验，非法内容不会写库。
@@ -1026,12 +1026,12 @@ export function TransformsEditor({
       )}
 
       {preview && (
-        <Card>
-          <CardHeader className="flex items-center justify-between p-3">
+        <Card size="compact">
+          <CardHeader className="flex items-center justify-between">
             <CardTitle className="text-2sm">编译预览</CardTitle>
             <Badge tone="info">不落库</Badge>
           </CardHeader>
-          <CardContent className="space-y-2 p-3 pt-0">
+          <CardContent className="space-y-2">
             <div className="text-2xs text-faint">下发前的规则文档（已过滤空白行）：</div>
             <pre className="max-h-48 overflow-auto rounded-md bg-surface-2/60 p-2 font-mono text-2xs text-body">
               {JSON.stringify(preview.before, null, 2)}
@@ -1054,12 +1054,12 @@ export function TransformsEditor({
         </Card>
       )}
 
-      <Card>
-        <CardHeader className="flex items-center justify-between p-3">
+      <Card size="compact">
+        <CardHeader className="flex items-center justify-between">
           <CardTitle className="text-2sm">样例测试</CardTitle>
           <Badge tone="neutral">不访问上游 · 不落库</Badge>
         </CardHeader>
-        <CardContent className="space-y-3 p-3 pt-0">
+        <CardContent className="space-y-3">
           <p className="text-2xs text-faint">
             粘贴请求/响应 headers 与 JSON body，用当前规则在内存中回放，列出字段修改前后
             diff；不会调用真实上游，也不会保存。

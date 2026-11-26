@@ -36,7 +36,9 @@ import {
   tableColumnCellClass,
   tableColumnHeaderClass,
   tableColumnWidthStyle,
+  TWO_LINE_ROW_CLASS,
   type TableColumnLayoutMeta,
+  type TableRowHeight,
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
@@ -202,6 +204,8 @@ interface DataTableProps<T> {
   /** W8 t03：固定列宽布局（table-fixed）。列定义用 meta.width 声明宽度，操作列按钮固定最小宽度，
    * 单元格内容/状态变化不再改变列宽；不传保持原 auto 布局（页面行为不变）。 */
   layout?: "auto" | "fixed";
+  /** W10 票67：两行式列表的行高 52px；默认保持单行 h-9（36px）。 */
+  rowHeight?: TableRowHeight;
 }
 
 /** 全站统一的表格封装：排序 / 全局筛选 / 分页 / 空态 / 加载骨架。 */
@@ -223,8 +227,10 @@ export function DataTable<T>({
   closedLast,
   rowTone,
   layout = "auto",
+  rowHeight = "default",
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
+  const twoLine = rowHeight === "two-line";
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey));
@@ -384,28 +390,28 @@ export function DataTable<T>({
             <div className="ml-auto flex items-center gap-2">
               {serverToolbarEnd}
               {storageKey !== undefined && hideableColumns.length > 0 ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" aria-label="列设置">
-                    <Settings2 className="h-3.5 w-3.5" /> 列设置
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuLabel>显示列</DropdownMenuLabel>
-                  {hideableColumns.map((column) => (
-                    <DropdownMenuCheckboxItem
-                      key={column.id}
-                      checked={!hiddenCols.includes(column.id)}
-                      onCheckedChange={() => toggleColumn(column.id)}
-                      onSelect={(event) => event.preventDefault()}
-                    >
-                      {column.label}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={resetColumns}>恢复默认</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" aria-label="列设置">
+                      <Settings2 className="h-3.5 w-3.5" /> 列设置
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuLabel>显示列</DropdownMenuLabel>
+                    {hideableColumns.map((column) => (
+                      <DropdownMenuCheckboxItem
+                        key={column.id}
+                        checked={!hiddenCols.includes(column.id)}
+                        onCheckedChange={() => toggleColumn(column.id)}
+                        onSelect={(event) => event.preventDefault()}
+                      >
+                        {column.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={resetColumns}>恢复默认</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
             </div>
           ) : null}
@@ -466,7 +472,7 @@ export function DataTable<T>({
           <tbody data-testid="data-table-body">
             {loading ? (
               Array.from({ length: 5 }, (_, i) => (
-                <TR key={i}>
+                <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                   {table.getVisibleLeafColumns().map((col) => (
                     <TD
                       key={col.id}
@@ -504,7 +510,11 @@ export function DataTable<T>({
                 return (
                   <TR
                     key={row.id}
-                    className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
+                    className={cn(
+                      onRowClick ? "cursor-pointer" : undefined,
+                      rowToneClass(tone),
+                      twoLine && TWO_LINE_ROW_CLASS,
+                    )}
                     style={rowToneTrStyle(tone)}
                     onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   >

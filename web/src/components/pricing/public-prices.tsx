@@ -56,10 +56,7 @@ export function PublicPricesSection() {
   const pageModelIds = useMemo(() => pageModels.map((model) => model.id), [pageModels]);
   // W10 票44：公开模型售价属于公开模型读，不再要求 prices:read（成本缓存价才要）。
   // 票 53 后端补口：ids= 只取当前页模型的价格（信封 items），不再整包拉全量。
-  const pricesQuery = usePublicPrices(
-    !permissionsPending && canReadPublicModels,
-    pageModelIds,
-  );
+  const pricesQuery = usePublicPrices(!permissionsPending && canReadPublicModels, pageModelIds);
   const prices = useMemo(() => pricesQuery.data ?? [], [pricesQuery.data]);
   const priceByPublic = useMemo(() => {
     const map = new Map<string, PublicModelPrice>();
@@ -118,10 +115,9 @@ export function PublicPricesSection() {
       ),
       sortValue: (price) =>
         price.price_input_per_1m === null ? null : Number(price.price_input_per_1m),
-      className: "text-right",
-      headerClassName: "text-right",
+      numeric: true,
       cell: (price) => (
-        <div className="space-y-0.5 tabular-nums">
+        <div className="space-y-0.5">
           <div>
             <span className="mr-1.5 text-2xs text-faint">入</span>
             <span className={price.available ? "text-title" : "text-faint"}>
@@ -205,6 +201,7 @@ export function PublicPricesSection() {
       <PriceTable
         columns={columns}
         rows={rows}
+        rowHeight="two-line"
         totalCount={total}
         loading={modelsQuery.isLoading}
         error={priceError}

@@ -170,8 +170,7 @@ export function UpstreamsPage() {
       return next;
     });
   };
-  const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
   const clearFilters = () => {
     setSearch("");
     setStatus("all");
@@ -319,19 +318,20 @@ export function UpstreamsPage() {
       accessorKey: "key_count",
       header: "密钥数",
       enableSorting: false,
-      meta: { className: "text-right", width: "11rem" },
+      meta: { numeric: true, width: "11rem" },
       cell: ({ row }) => {
         const keyCount = row.original.key_count ?? 0;
         if (keyCount > 0) return <span className="tnum text-2sm">{keyCount}</span>;
         // 旧库未迁移：密钥仍在退役列 api_key_enc，读取路径不再回退伪造「默认密钥」行（item 7）。
+        // 警告收进同一行 + title：两行式表格行高必须保持 52（W10 票67），不能把说明撑成第三行。
         return (
-          <span className="inline-flex flex-col items-end gap-0.5">
+          <span className="inline-flex items-center gap-1">
             <span className="tnum text-2sm">0</span>
             <span
               className="text-2xs text-warning-text"
               title="旧库未迁移密钥行：运行 api/scripts/migrate_multikey_v2.py 后可在此管理密钥"
             >
-              旧库需运行 migrate_multikey_v2
+              需迁移
             </span>
           </span>
         );
@@ -342,7 +342,7 @@ export function UpstreamsPage() {
       accessorKey: "model_count",
       header: "模型数",
       enableSorting: false,
-      meta: { className: "text-right", width: "4.5rem" },
+      meta: { numeric: true, width: "4.5rem" },
       cell: ({ row }) => <span className="tnum text-2sm">{row.original.model_count ?? 0}</span>,
     },
     {
@@ -495,6 +495,7 @@ export function UpstreamsPage() {
       <DataTable
         columns={columns}
         data={rows}
+        rowHeight="two-line"
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}

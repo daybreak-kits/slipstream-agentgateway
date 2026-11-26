@@ -1,10 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -377,7 +372,7 @@ export function UpstreamPricesSection() {
       sortKey: "name",
       sortValue: (model) => model.name,
       cell: (model) => (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 whitespace-nowrap">
           <span className="font-medium text-title">{model.name}</span>
           <Badge tone={model.enabled ? "success" : "neutral"}>
             {model.enabled ? "启用" : "关闭"}
@@ -408,8 +403,7 @@ export function UpstreamPricesSection() {
       width: "8.5rem",
       sortable: false,
       sortValue: (model) => priceMicro(model.cost_input_per_1m),
-      className: "text-right",
-      headerClassName: "text-right",
+      numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
@@ -436,8 +430,7 @@ export function UpstreamPricesSection() {
       width: "8.5rem",
       sortable: false,
       sortValue: (model) => priceMicro(model.cost_output_per_1m),
-      className: "text-right",
-      headerClassName: "text-right",
+      numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
@@ -462,8 +455,7 @@ export function UpstreamPricesSection() {
       width: "7rem",
       sortable: false,
       sortValue: (model) => numeric(model.markup ?? ""),
-      className: "text-right",
-      headerClassName: "text-right",
+      numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
@@ -498,8 +490,7 @@ export function UpstreamPricesSection() {
         </span>
       ),
       sortValue: (model) => deriveSpendMicro(model.cost_input_per_1m, model.markup),
-      className: "text-right",
-      headerClassName: "text-right",
+      numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         const derivedInput = deriveSpendMicro(draft.input, draft.markup);
@@ -700,6 +691,7 @@ export function UpstreamPricesSection() {
           <PriceTable
             columns={columns}
             rows={models}
+            rowHeight="two-line"
             totalCount={total}
             loading={modelsQuery.isLoading}
             error={modelError}

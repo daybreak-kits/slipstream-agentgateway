@@ -126,7 +126,7 @@ export function RolesTab() {
     {
       accessorKey: "member_count",
       header: "成员数",
-      meta: { className: "text-right tnum" },
+      meta: { numeric: true },
       cell: (cell) => {
         const role = cell.row.original;
         if (!canBrowseUsers) return <span className="tnum">{fmtInt(role.member_count)}</span>;
@@ -146,7 +146,7 @@ export function RolesTab() {
     {
       id: "permissions",
       header: "权限数",
-      meta: { className: "text-right tnum" },
+      meta: { numeric: true },
       cell: (cell) => {
         const role = cell.row.original;
         return (
@@ -246,6 +246,7 @@ export function RolesTab() {
         <DataTable
           columns={columns}
           data={rolesQ.data}
+          rowHeight="two-line"
           loading={rolesQ.isPending}
           filterPlaceholder="筛选名称 / 标识"
           emptyText="还没有角色"
@@ -284,11 +285,12 @@ export function RolesTab() {
         onClose={() => setDrawerOpen(false)}
         onSubmit={(values) => {
           if (editingRole === null) createRole.mutate(values);
-          else patchRole.mutate({
-            id: editingRole.id,
-            values,
-            ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
-          });
+          else
+            patchRole.mutate({
+              id: editingRole.id,
+              values,
+              ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
+            });
         }}
       />
 

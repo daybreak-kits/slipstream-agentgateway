@@ -23,13 +23,11 @@ import {
   tableColumnCellClass,
   tableColumnHeaderClass,
   tableColumnWidthStyle,
+  TWO_LINE_ROW_CLASS,
   type TableColumnLayoutMeta,
+  type TableRowHeight,
 } from "@/lib/table-columns";
-import {
-  nextServerSort,
-  serverPageIndex,
-  type ServerTablePaging,
-} from "@/lib/table-server";
+import { nextServerSort, serverPageIndex, type ServerTablePaging } from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
 /** 列显隐持久化（DESIGN-AUDIT §2）：key=slipstream.cols.pricing，按段存隐藏列 key 数组。 */
@@ -128,6 +126,8 @@ interface PriceTableProps<T> {
   layout?: "auto" | "fixed";
   /** 服务端模式：翻页/搜索/排序走请求，表格只渲染当前页（票 53）。 */
   server?: PriceTableServer;
+  /** W10 票67：两行式列表的行高 52px；默认保持紧凑 h-8（32px）。 */
+  rowHeight?: TableRowHeight;
 }
 
 type SortDir = "asc" | "desc";
@@ -156,9 +156,11 @@ export function PriceTable<T>({
   jsonView,
   layout = "auto",
   server,
+  rowHeight = "default",
 }: PriceTableProps<T>) {
   const jsonViewMode = view === "json";
   const fixedLayout = layout === "fixed";
+  const twoLine = rowHeight === "two-line";
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(sectionKey));
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -171,7 +173,9 @@ export function PriceTable<T>({
   const searchChangeRef = useRef(server?.onSearchChange);
   searchChangeRef.current = server?.onSearchChange;
   useEffect(() => {
-    setSearchDraft((current) => (current === (serverSearch ?? "") ? current : (serverSearch ?? "")));
+    setSearchDraft((current) =>
+      current === (serverSearch ?? "") ? current : (serverSearch ?? ""),
+    );
   }, [serverSearch]);
   useEffect(() => {
     if (server?.onSearchChange === undefined) return;
@@ -238,11 +242,12 @@ export function PriceTable<T>({
   const currentPage = server
     ? serverPageIndex(server.offset, server.pageSize) + 1
     : Math.min(pageIndex, totalPages);
-  const pageRows = server ? rows : sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageRows = server
+    ? rows
+    : sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const colCount = visibleColumns.length;
   const noMatch = server
-    ? rows.length === 0 &&
-      ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
+    ? rows.length === 0 && ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
     : totalCount > 0 && sortedRows.length === 0;
   const searchValue = server ? searchDraft : searchText;
   const onSearchInput = (value: string) => {
@@ -369,7 +374,7 @@ export function PriceTable<T>({
               <tbody data-testid="data-table-body">
                 {loading ? (
                   Array.from({ length: 5 }, (_, i) => (
-                    <TR key={i}>
+                    <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                       {visibleColumns.map((col) => (
                         <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
                           <Skeleton className="h-4 w-full max-w-40" />
@@ -413,7 +418,10 @@ export function PriceTable<T>({
                   </tr>
                 ) : (
                   pageRows.map((row, index) => (
-                    <TR key={rowKey(row) ?? index}>
+                    <TR
+                      key={rowKey(row) ?? index}
+                      className={twoLine ? TWO_LINE_ROW_CLASS : undefined}
+                    >
                       {visibleColumns.map((col) => (
                         <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
                           {/* W6 ticket 11：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘，
@@ -445,9 +453,7 @@ export function PriceTable<T>({
             total={server ? server.total : sortedRows.length}
             totalCapped={server?.totalCapped}
             onPageChange={
-              server
-                ? (page) => server.onOffsetChange((page - 1) * server.pageSize)
-                : setPageIndex
+              server ? (page) => server.onOffsetChange((page - 1) * server.pageSize) : setPageIndex
             }
             onPageSizeChange={(size) => {
               if (server) {
