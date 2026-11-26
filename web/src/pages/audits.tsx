@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/layout/page-header";
 
 /**
  * 审计（统一列表规范）：actor/action 下拉筛选 + 统一表列 + 行详情抽屉（detail JSON
- * 美化懒序列化）+ 服务端分页。时间范围筛选不做：GET /admin/audit-logs 只有
+ * 美化懒序列化）+ 服务端分页。时间范围筛选不做：GET /api/v1/audit-logs 只有
  * actor/action 两个子串过滤参数，前端单页过滤会破坏服务端分页的正确性。
  */
 

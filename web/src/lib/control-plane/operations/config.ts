@@ -16,10 +16,10 @@ export interface RevisionListOptions extends OperationOptions {
 
 /** 配置版本与下发操作：列表 / 回滚 / 下发留档。 */
 export interface ConfigOperations {
-  /** GET /admin/config/revisions：版本列表（新→旧）。 */
+  /** GET /api/v1/config/revisions：版本列表（新→旧）。 */
   revisions(options?: RevisionListOptions): Promise<ConfigRevision[]>;
-  /** POST /admin/config/rollback/{id}：回滚生成新版本，不原地改。 */
+  /** POST /api/v1/config/rollback/{id}：回滚生成新版本，不原地改。 */
   rollback(id: string): Promise<ConfigRevision>;
-  /** POST /admin/config/apply：渲染/校验/下发后留档，返回新版本摘要。 */
+  /** POST /api/v1/config/apply：渲染/校验/下发后留档，返回新版本摘要。 */
   apply(reason?: string): Promise<ApplyRevision>;
 }

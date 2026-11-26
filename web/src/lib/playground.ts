@@ -135,7 +135,7 @@ export interface CatalogEntries {
 }
 
 /**
- * 目录类型的查询已迁回模型管理页自己的 lib（v1 只有 /admin/public-models 等真实端点），
+ * 目录类型的查询已迁回模型管理页自己的 lib（v1 只有 /api/v1/public-models 等真实端点），
  * 游乐场不再需要「目录」视图，这里只保留聊天与参数相关的纯函数。
  */
 

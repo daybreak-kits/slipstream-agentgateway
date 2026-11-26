@@ -45,7 +45,7 @@ def _rejected_body(sent: list[dict]) -> dict:
 
 def test_oversized_body_is_rejected_before_reading(anon_client):
     response = anon_client.post(
-        "/admin/auth/login",
+        "/api/v1/auth/login",
         content=b"x" * (MAX_REQUEST_BODY_BYTES + 1),
         headers={"Content-Type": "application/json"},
     )
@@ -74,7 +74,7 @@ def test_declared_content_length_is_rejected_without_reading_body():
     middleware = RequestBodyLimitMiddleware(lambda scope, receive, send: None)
     asyncio.run(
         middleware(
-            _scope("/admin/auth/login", content_length=MAX_REQUEST_BODY_BYTES + 1),
+            _scope("/api/v1/auth/login", content_length=MAX_REQUEST_BODY_BYTES + 1),
             receive,
             send,
         )
@@ -98,7 +98,7 @@ def test_chunked_body_is_counted_even_without_content_length():
         called.append("app")
 
     middleware = RequestBodyLimitMiddleware(app)
-    sent = _run(middleware, _scope("/admin/auth/login"), messages)
+    sent = _run(middleware, _scope("/api/v1/auth/login"), messages)
 
     assert called == []
     assert _rejected_body(sent)["code"] == "PAYLOAD_TOO_LARGE"
@@ -117,17 +117,17 @@ def test_under_limit_chunked_body_is_buffered_and_replayed():
         seen.append(message)
         await JSONResponse({"ok": True})(scope, receive, send)
 
-    sent = _run(RequestBodyLimitMiddleware(app), _scope("/admin/auth/login"), messages)
+    sent = _run(RequestBodyLimitMiddleware(app), _scope("/api/v1/auth/login"), messages)
 
     assert seen == [{"type": "http.request", "body": payload, "more_body": False}]
     assert sent[0]["status"] == 200
 
 
 def test_bulk_price_import_uses_the_wider_limit(anon_client):
-    assert REQUEST_BODY_LIMITS["/admin/prices/import"] > MAX_REQUEST_BODY_BYTES
+    assert REQUEST_BODY_LIMITS["/api/v1/prices/import"] > MAX_REQUEST_BODY_BYTES
     padding = b" " * (MAX_REQUEST_BODY_BYTES + 1)
     response = anon_client.post(
-        "/admin/prices/import",
+        "/api/v1/prices/import",
         content=b'{"schema_version": 1, "upstream_models": []}' + padding,
         headers={"Content-Type": "application/json"},
     )
@@ -139,8 +139,8 @@ def test_bulk_price_import_uses_the_wider_limit(anon_client):
 
 def test_bulk_price_import_still_has_a_ceiling(anon_client):
     response = anon_client.post(
-        "/admin/prices/import",
-        content=b"x" * (REQUEST_BODY_LIMITS["/admin/prices/import"] + 1),
+        "/api/v1/prices/import",
+        content=b"x" * (REQUEST_BODY_LIMITS["/api/v1/prices/import"] + 1),
         headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 413

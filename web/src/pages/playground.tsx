@@ -39,7 +39,7 @@ import {
 import type { PlaygroundMessage } from "@/lib/playground";
 import { PageHeader } from "@/components/layout/page-header";
 
-/** 后端 /admin/logs 只接受 25/50/100/200 四档 page_size（api deps.page_params）。 */
+/** 后端 /api/v1/logs 只接受 25/50/100/200 四档 page_size（api deps.page_params）。 */
 const USAGE_LOG_PAGE_SIZE = 25;
 
 /** 附件上限：只读文本，256 KB / 最多 5 个，够贴日志和代码片段。 */
@@ -58,7 +58,7 @@ const SAMPLE_PROMPTS = [
   "写一个最小可用的 SSE 解析器，并说明边界情况",
 ];
 
-/** 把 /admin/logs 里刚落地的那条记录并进用量：成本/花费只有账本才有。 */
+/** 把 /api/v1/logs 里刚落地的那条记录并进用量：成本/花费只有账本才有。 */
 function mergeLedgerUsage(usage: PlaygroundUsage, row: LogRow): PlaygroundUsage {
   return {
     ...usage,
@@ -137,7 +137,7 @@ export function PlaygroundPage() {
     staleTime: 60_000,
   });
 
-  // W4-H：登录用户可见的启用公开模型参数（/admin/my/models，无金额键）；失败静默隐藏。
+  // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）；失败静默隐藏。
   const myModelsQuery = useQuery({
     queryKey: ["my-models"],
     queryFn: () => controlPlane.playground.myModels(),

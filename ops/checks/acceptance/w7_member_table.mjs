@@ -103,7 +103,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3894 + web 3895（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3894 + web 3895（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 const isolatedSite = createIsolatedSite({
@@ -226,12 +226,12 @@ async function savePage(page) {
   assert(await saveBtn.isEnabled(), "保存按钮应可用（校验未通过时是禁用的）");
   const [response] = await Promise.all([
     page.waitForResponse(
-      (res) => res.request().method() === "PATCH" && res.url().includes("/admin/public-models/"),
+      (res) => res.request().method() === "PATCH" && res.url().includes("/api/v1/public-models/"),
       { timeout: 15000 },
     ),
     saveBtn.click(),
   ]);
-  assert(response.status() === 200, "PATCH /admin/public-models 应 200，实际 " + response.status() + " " + (await response.text()).slice(0, 200));
+  assert(response.status() === 200, "PATCH /api/v1/public-models 应 200，实际 " + response.status() + " " + (await response.text()).slice(0, 200));
   await page.waitForTimeout(500);
   return response;
 }
@@ -253,7 +253,7 @@ async function resetIfDirty(page) {
 async function runChecks(session) {
   const page = session.page;
 
-  const models = await session.apiGet("/admin/public-models");
+  const models = await session.apiGet("/api/v1/public-models");
   assert(models.status === 200, "读取公开模型失败：" + models.status);
   const publicModels = listItems(models.body);
   const byName = (name) => {
@@ -310,7 +310,7 @@ async function runChecks(session) {
 
   await test("candidate.toggle", "候选保留原位：加入后灰显 + 变 ×，再点取消；不消失不重排；行内输入不误删（US 21/22/23）", async () => {
     await openModel(session, weightedModel.id);
-    const upstreamModels = await session.apiGet("/admin/upstream-models?page_size=200");
+    const upstreamModels = await session.apiGet("/api/v1/upstream-models?page_size=200");
     assert(upstreamModels.status === 200, "读取上游模型失败：" + upstreamModels.status);
     const allModels = listItems(upstreamModels.body);
 
@@ -471,7 +471,7 @@ async function runChecks(session) {
     await savePage(page);
 
     // 独立事实源：重新拉 API，断言落库顺序/字段与表格一致。
-    const after = await session.apiGet("/admin/public-models");
+    const after = await session.apiGet("/api/v1/public-models");
     assert(after.status === 200, "保存后读取公开模型失败：" + after.status);
     const saved = listItems(after.body).find((item) => item.id === weightedModel.id);
     const savedTargets = sortedTargets(saved);
@@ -553,7 +553,7 @@ async function runChecks(session) {
     );
 
     await savePage(page);
-    const after = await session.apiGet("/admin/public-models");
+    const after = await session.apiGet("/api/v1/public-models");
     const saved = listItems(after.body).find((item) => item.id === failoverModel.id);
     assert(saved.routing_mode === "conditional", "保存后 routing_mode 应是 conditional，实际 " + saved.routing_mode);
     const savedTargets = sortedTargets(saved);

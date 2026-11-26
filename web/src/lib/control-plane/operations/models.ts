@@ -38,19 +38,19 @@ export interface AvailabilityPatchResult {
 }
 
 export interface ModelsOperations {
-  /** GET /admin/upstream-models（裸数组或信封均可） */
+  /** GET /api/v1/upstream-models（裸数组或信封均可） */
   listUpstreamModels(options?: ModelListOptions): Promise<UpstreamModel[]>;
   updateUpstreamModel(id: string, input: UpstreamModelPatch): Promise<UpstreamModel>;
   createUpstreamModel(input: UpstreamModelCreate): Promise<UpstreamModel>;
   removeUpstreamModel(id: string): Promise<void>;
   bulkUpstreamModels(input: ModelBulk): Promise<ModelBatchResult>;
-  /** POST /admin/upstream-models/{id}/adopt-modelsdev：单条兑入空键 */
+  /** POST /api/v1/upstream-models/{id}/adopt-modelsdev：单条兑入空键 */
   adoptModelsDev(id: string): Promise<AdoptModelsDevResult>;
-  /** POST /admin/upstream-models/adopt-modelsdev：批量兑入 */
+  /** POST /api/v1/upstream-models/adopt-modelsdev：批量兑入 */
   adoptAllModelsDev(): Promise<AdoptModelsDevBatchResult>;
   modelsDevStatus(options?: OperationOptions): Promise<ModelsDevSnapshotStatus>;
 
-  /** GET /admin/model-targets：公开模型成员行（路由成员选择/实验模型清单）。 */
+  /** GET /api/v1/model-targets：公开模型成员行（路由成员选择/实验模型清单）。 */
   listModelTargets(options?: OperationOptions): Promise<ModelTarget[]>;
   listPublicModels(options?: ModelListOptions): Promise<PublicModel[]>;
   createPublicModel(input: PublicModelCreate): Promise<PublicModel>;
@@ -58,7 +58,7 @@ export interface ModelsOperations {
   removePublicModel(id: string): Promise<void>;
   bulkPublicModels(input: ModelBulk): Promise<ModelBatchResult>;
 
-  /** GET /admin/availability-rules?page_size=200 */
+  /** GET /api/v1/availability-rules?page_size=200 */
   listRules(options?: OperationOptions): Promise<AvailabilityRule[]>;
   createRule(input: RuleCreate): Promise<AvailabilityRule>;
   updateRule(id: string, input: RulePatch): Promise<void>;

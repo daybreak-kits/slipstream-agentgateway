@@ -40,13 +40,13 @@ def fake_flow(engine_and_sessionmaker, monkeypatch):
 def test_fake_adapter_runs_startup_health_and_connection(fake_flow) -> None:
     client, _engine, _factory = fake_flow
 
-    health = client.get("/admin/health")
+    health = client.get("/api/v1/health")
     assert health.status_code == 200, health.text
     body = health.json()
     assert body["status"] == "ok"
     assert body["adapter"] == "fake"
 
-    connection = client.get("/admin/connection")
+    connection = client.get("/api/v1/connection")
     assert connection.status_code == 200, connection.text
     payload = connection.json()
     assert payload["endpoints"]
@@ -59,17 +59,17 @@ def test_fake_adapter_runs_usage_and_log_flows(fake_flow) -> None:
     default_ids = [event.event_id for event in adapter.usage(None).events]
     assert default_ids, "the fake driver must ship deterministic flow events"
 
-    pulled = client.post("/admin/usage/pull")
+    pulled = client.post("/api/v1/usage/pull")
     assert pulled.status_code == 200, pulled.text
     assert pulled.json()["added"] == len(default_ids)
 
-    usage = client.get("/admin/usage/events")
+    usage = client.get("/api/v1/usage/events")
     assert usage.status_code == 200, usage.text
     assert {row["event_id"] for row in usage.json()} == set(default_ids)
     # Usage events carry neutral facts only; the raw wire row is never served.
     assert all("raw_json" not in row for row in usage.json())
 
-    logs = client.get("/admin/logs")
+    logs = client.get("/api/v1/logs")
     assert logs.status_code == 200, logs.text
     log_body = logs.json()
     assert {row["event_id"] for row in log_body["items"]} == set(default_ids)
@@ -83,7 +83,7 @@ def test_fake_adapter_runs_usage_and_log_flows(fake_flow) -> None:
     assert all(row["has_payload"] is False for row in by_id.values())
     assert all("raw_json" not in row for row in by_id.values())
 
-    detail = client.get(f"/admin/logs/{default_ids[0]}")
+    detail = client.get(f"/api/v1/logs/{default_ids[0]}")
     assert detail.status_code == 200, detail.text
     body = detail.json()
     assert body["event_id"] == default_ids[0]
@@ -95,7 +95,7 @@ def test_fake_adapter_runs_render_apply_and_cleanup(fake_flow) -> None:
     client, engine, factory = fake_flow
     seed_channel(engine, factory)
 
-    applied = client.post("/admin/config/apply", json={"reason": "fake-main-flow"})
+    applied = client.post("/api/v1/config/apply", json={"reason": "fake-main-flow"})
     assert applied.status_code == 200, applied.text
     body = applied.json()
     assert body["status"] == "active"
@@ -126,38 +126,38 @@ def test_fake_adapter_serves_the_whole_main_flow_in_one_session(fake_flow) -> No
     client.app.dependency_overrides[get_adapter] = lambda: adapter
 
     # 启动 + health + connection（一切请求都先经过已启动的 app 与注册表事实）。
-    health = client.get("/admin/health")
+    health = client.get("/api/v1/health")
     assert health.status_code == 200, health.text
     assert health.json()["adapter"] == "fake"
-    connection = client.get("/admin/connection")
+    connection = client.get("/api/v1/connection")
     assert connection.status_code == 200, connection.text
     assert connection.json()["endpoints"]
 
     # usage：注册表路径拉取（未覆写的依赖走 make_adapter），归一事件入库。
-    pulled = client.post("/admin/usage/pull")
+    pulled = client.post("/api/v1/usage/pull")
     assert pulled.status_code == 200, pulled.text
     assert pulled.json()["added"] == 3
 
     # 日志列表与详情：中性事实出现在系统 API。
-    logs = client.get("/admin/logs")
+    logs = client.get("/api/v1/logs")
     assert logs.status_code == 200, logs.text
     assert logs.json()["total"] == 3
-    detail = client.get("/admin/logs/evt_fake_0001")
+    detail = client.get("/api/v1/logs/evt_fake_0001")
     assert detail.status_code == 200, detail.text
     assert detail.json()["requested_model"] == "fake-chat"
 
     # payload：适配器存的正文就是读取端口的答案；未存正文的事件 404。
     adapter.seed_payload("evt_fake_0001", request_prompt_json='{"q": "hi"}')
-    payload = client.get("/admin/logs/evt_fake_0001/payload")
+    payload = client.get("/api/v1/logs/evt_fake_0001/payload")
     assert payload.status_code == 200, payload.text
     assert payload.json()["request_prompt_json"] == '{"q": "hi"}'
-    missing = client.get("/admin/logs/evt_fake_0002/payload")
+    missing = client.get("/api/v1/logs/evt_fake_0002/payload")
     assert missing.status_code == 404
 
     # 渲染预览：编译发生在适配器端口内，系统层拿到的是 fake 的答案。
     seed_channel(engine, factory)
     preview = client.post(
-        "/admin/upstreams/ups_test/transforms/preview",
+        "/api/v1/upstreams/ups_test/transforms/preview",
         json={"request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}]},
     )
     assert preview.status_code == 200, preview.text
@@ -165,11 +165,11 @@ def test_fake_adapter_serves_the_whole_main_flow_in_one_session(fake_flow) -> No
 
     # 下发：rollout → validate → materialize → render → apply 落在同一实例，
     # status 回答的就是这次 apply 的产物。
-    applied = client.post("/admin/config/apply", json={"reason": "fake-closeout-chain"})
+    applied = client.post("/api/v1/config/apply", json={"reason": "fake-closeout-chain"})
     assert applied.status_code == 200, applied.text
     revision = applied.json()
     assert revision["status"] == "active"
-    status = client.get("/admin/config/status")
+    status = client.get("/api/v1/config/status")
     assert status.status_code == 200, status.text
     status_body = status.json()
     assert status_body["config_hash"] == revision["artifact_hash"]
@@ -180,6 +180,6 @@ def test_fake_adapter_serves_the_whole_main_flow_in_one_session(fake_flow) -> No
     counts = cleanup_job(factory, adapter=adapter)
     assert adapter.pruned_retention_days == [30]
     assert counts["request_log_payloads"] == 2  # seeded detail + retention row
-    pruned = client.get("/admin/logs/evt_fake_0001/payload")
+    pruned = client.get("/api/v1/logs/evt_fake_0001/payload")
     assert pruned.status_code == 404
-    assert client.get("/admin/config/status").json()["listening"] is True
+    assert client.get("/api/v1/config/status").json()["listening"] is True

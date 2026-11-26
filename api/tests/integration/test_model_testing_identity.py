@@ -166,7 +166,7 @@ def test_playground_without_a_key_is_a_clear_conflict_and_sends_nothing(
     user_id = make_admin(factory, username="t45-no-key")
     client.cookies.set(SESSION_COOKIE, new_session_token(factory, user_id))
 
-    response = client.post("/admin/playground/stream", json=STREAM_BODY)
+    response = client.post("/api/v1/playground/stream", json=STREAM_BODY)
 
     assert response.status_code == 409, response.text
     body = response.json()
@@ -183,7 +183,7 @@ def test_playground_insufficient_balance_is_a_clear_conflict_and_sends_nothing(
     client = _app_client(factory)
     user_id, key = _login(factory, client, balance_micro=MIN_BALANCE_MICRO)
 
-    response = client.post("/admin/playground/stream", json=STREAM_BODY)
+    response = client.post("/api/v1/playground/stream", json=STREAM_BODY)
 
     assert response.status_code == 409, response.text
     body = response.json()
@@ -208,7 +208,7 @@ def test_playground_relays_with_the_operators_own_first_key(engine_and_sessionma
         users_before = session.query(UserORM).count()
         keys_before = session.query(ApiKeyORM).count()
 
-    response = client.post("/admin/playground/stream", json=STREAM_BODY)
+    response = client.post("/api/v1/playground/stream", json=STREAM_BODY)
 
     assert response.status_code == 200, response.text
     assert b"[DONE]" in response.content
@@ -238,7 +238,7 @@ def test_playground_moves_on_to_the_next_active_key(engine_and_sessionmaker, rel
             session.delete(session.get(ApiKeyORM, first["key_id"]))
         session.commit()
 
-    response = client.post("/admin/playground/stream", json=STREAM_BODY)
+    response = client.post("/api/v1/playground/stream", json=STREAM_BODY)
 
     assert response.status_code == 200, response.text
     assert relay_spy[0]["headers"]["Authorization"] == "Bearer " + second["plaintext"]
@@ -276,7 +276,7 @@ def test_model_test_uses_the_operators_own_key(engine_and_sessionmaker, monkeypa
     user_id, key = _login(factory, client)
 
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
 
@@ -300,7 +300,7 @@ def test_model_test_without_a_key_is_409_and_sends_nothing(engine_and_sessionmak
     client.cookies.set(SESSION_COOKIE, new_session_token(factory, user_id))
 
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
 
@@ -318,7 +318,7 @@ def test_model_test_insufficient_balance_is_409_and_sends_nothing(
     _login(factory, client, balance_micro=MIN_BALANCE_MICRO)
 
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
 
@@ -364,7 +364,7 @@ def test_model_test_results_are_scoped_to_the_operators_own_key(
         )
         session.commit()
 
-    response = client.get(f"/admin/upstreams/{ids['upstream_id']}/models/test-results")
+    response = client.get(f"/api/v1/upstreams/{ids['upstream_id']}/models/test-results")
 
     assert response.status_code == 200, response.text
     items = response.json()["items"]
@@ -379,7 +379,7 @@ def test_model_test_results_are_scoped_to_the_operators_own_key(
     other = _app_client(factory)
     other.cookies.set(SESSION_COOKIE, new_session_token(factory, other_id))
     other.app.dependency_overrides[get_adapter] = lambda: FakeAdapter()
-    other_items = other.get(f"/admin/upstreams/{ids['upstream_id']}/models/test-results")
+    other_items = other.get(f"/api/v1/upstreams/{ids['upstream_id']}/models/test-results")
     assert other_items.status_code == 200, other_items.text
     assert other_items.json()["items"] == []
 

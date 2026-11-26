@@ -1,4 +1,4 @@
-/** 模型探测（POST /admin/upstreams/{id}/models/probe，W5 ticket 05/07）的会话状态与纯逻辑。
+/** 模型探测（POST /api/v1/upstreams/{id}/models/probe，W5 ticket 05/07）的会话状态与纯逻辑。
  *
  *  - 结果同时写入数据面用量日志；本页会话结果优先，刷新后从日志回读最近一次；
  *  - 串行逐模型发起一次请求：进度可见、可中止（AbortController 透传 api）、>20 个模型也不失控；

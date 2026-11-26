@@ -46,7 +46,7 @@ def test_unknown_admin_path_stays_json_404(tmp_path: Path) -> None:
     assert mount_web_console(app, dist_dir=dist) is True
     client = TestClient(app)
 
-    response = client.get("/admin/definitely-not-a-route")
+    response = client.get("/api/v1/definitely-not-a-route")
     assert response.status_code == 404
     assert response.json()["code"] == "NOT_FOUND"
 

@@ -3,11 +3,11 @@
 Five endpoints, all additive and isolated here so other router owners are not
 touched:
 
-* GET/PUT /admin/settings      - typed settings row (label + updated_at)
-* GET /admin/audit-logs        - paged, filterable audit trail
-* GET /admin/config/revisions/latest - newest revision (404 when none)
-* GET /admin/overview          - alias of /admin/reports/overview
-* GET /admin/system-status     - daily status check results + notices (W6 ticket 08)
+* GET/PUT /api/v1/settings      - typed settings row (label + updated_at)
+* GET /api/v1/audit-logs        - paged, filterable audit trail
+* GET /api/v1/config/revisions/latest - newest revision (404 when none)
+* GET /api/v1/overview          - alias of /api/v1/reports/overview
+* GET /api/v1/system-status     - daily status check results + notices (W6 ticket 08)
 """
 
 from __future__ import annotations
@@ -54,14 +54,14 @@ def _settings_payload(session: Session) -> dict[str, Any]:
     return {"items": items}
 
 
-@router.get("/admin/settings", dependencies=[Depends(require("settings:read"))])
+@router.get("/api/v1/settings", dependencies=[Depends(require("settings:read"))])
 def get_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     """All editable settings, in a stable order; missing rows fall back to defaults."""
     return _settings_payload(session)
 
 
 @router.get(
-    "/admin/settings/schema",
+    "/api/v1/settings/schema",
     dependencies=[Depends(require("settings:read"))],
     response_model=SettingsSchemaOut,
 )
@@ -70,7 +70,7 @@ def get_settings_schema() -> SettingsSchemaOut:
     return SettingsSchemaOut.model_validate({"groups": settings_schema.wire_groups()})
 
 
-@router.put("/admin/settings", dependencies=[Depends(require("settings:write"))])
+@router.put("/api/v1/settings", dependencies=[Depends(require("settings:write"))])
 def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)) -> dict[str, Any]:
     """Update only the provided keys; unknown keys are rejected with 422.
 
@@ -106,7 +106,7 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
     return payload_out
 
 
-@router.get("/admin/system-status")
+@router.get("/api/v1/system-status")
 def system_status(session: Session = Depends(session_of)) -> dict[str, Any]:
     """每日状态检查结果与当前提醒（W6 ticket 08）；通知中心轮询此端点。
 
@@ -116,7 +116,7 @@ def system_status(session: Session = Depends(session_of)) -> dict[str, Any]:
     return status_notice.read_status(session)
 
 
-@router.get("/admin/connection")
+@router.get("/api/v1/connection")
 def connection_info(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(current_principal),
@@ -144,7 +144,7 @@ def connection_info(
     }
 
 
-@router.get("/admin/audit-logs", dependencies=[Depends(require("audits:read"))])
+@router.get("/api/v1/audit-logs", dependencies=[Depends(require("audits:read"))])
 def list_audit_logs(
     session: Session = Depends(session_of),
     limit: int = Query(default=50, ge=1, le=200),
@@ -184,7 +184,7 @@ def list_audit_logs(
 
 
 @router.get(
-    "/admin/config/revisions/latest",
+    "/api/v1/config/revisions/latest",
     response_model=ConfigRevisionOut,
     dependencies=[Depends(require("config:read"))],
 )
@@ -199,7 +199,7 @@ def latest_revision(session: Session = Depends(session_of)) -> ConfigRevisionOut
 
 
 @router.get(
-    "/admin/overview",
+    "/api/v1/overview",
     response_model=ReportsOverviewOut,
     dependencies=[Depends(require("reports:read"))],
 )
@@ -209,5 +209,5 @@ def admin_overview(
     from_ms: int = 0,
     to_ms: int = 0,
 ) -> dict[str, Any]:
-    """Alias of /admin/reports/overview so dashboard clients keep one path."""
+    """Alias of /api/v1/reports/overview so dashboard clients keep one path."""
     return reports_overview(session=session, principal=principal, from_ms=from_ms, to_ms=to_ms)

@@ -2,7 +2,7 @@
 
 The public-model save is atomic: the same request replaces the whole member list
 and edits the alias row, and the final state is validated before anything is
-committed. The old PUT /admin/public-models/{id}/targets endpoint is deleted with
+committed. The old PUT /api/v1/public-models/{id}/targets endpoint is deleted with
 no alias and no compatibility layer (ticket 12).
 """
 
@@ -15,7 +15,7 @@ from l06_api.deps import SESSION_COOKIE
 
 def _create_upstream_model(client, upstream_id: str, name: str) -> dict:
     response = client.post(
-        "/admin/upstream-models", json={"upstream_id": upstream_id, "name": name}
+        "/api/v1/upstream-models", json={"upstream_id": upstream_id, "name": name}
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -28,7 +28,7 @@ def _create_public_model(
     targets: list[dict] | None = None,
 ) -> dict:
     response = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={"name": name, "routing_mode": routing_mode, "targets": targets or []},
     )
     assert response.status_code == 201, response.text
@@ -36,7 +36,7 @@ def _create_public_model(
 
 
 def _public_model(client, public_model_id: str) -> dict:
-    rows = client.get("/admin/public-models?page_size=200").json()
+    rows = client.get("/api/v1/public-models?page_size=200").json()
     return next(row for row in rows if row["id"] == public_model_id)
 
 
@@ -76,7 +76,7 @@ def test_patch_saves_basic_fields_routing_mode_enabled_and_targets_atomically(
     )
 
     saved = client.patch(
-        f"/admin/public-models/{created['id']}",
+        f"/api/v1/public-models/{created['id']}",
         json={
             "name": "combo-v2",
             "routing_mode": "weighted",
@@ -119,7 +119,7 @@ def test_patch_without_targets_keeps_members(client, engine_and_sessionmaker):
     ids = seed_channel(engine, factory)
 
     patched = client.patch(
-        f"/admin/public-models/{ids['public_id']}",
+        f"/api/v1/public-models/{ids['public_id']}",
         json={"name": "renamed", "note": "只改基本字段"},
     )
     assert patched.status_code == 200, patched.text
@@ -133,7 +133,7 @@ def test_patch_with_empty_targets_is_rejected_and_rolls_back(client, engine_and_
     ids = seed_channel(engine, factory)
 
     rejected = client.patch(
-        f"/admin/public-models/{ids['public_id']}",
+        f"/api/v1/public-models/{ids['public_id']}",
         json={"name": "half-saved", "targets": []},
     )
     assert rejected.status_code == 422, rejected.text
@@ -151,7 +151,7 @@ def test_patch_duplicate_members_is_rejected_and_rolls_back(client, engine_and_s
     second = _create_upstream_model(client, ids["upstream_id"], "glm-6-air")
 
     rejected = client.patch(
-        f"/admin/public-models/{ids['public_id']}",
+        f"/api/v1/public-models/{ids['public_id']}",
         json={
             "routing_mode": "weighted",
             "targets": [
@@ -173,7 +173,7 @@ def test_patch_enters_and_leaves_conditional_in_one_save(client, engine_and_sess
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     second = _create_upstream_model(client, ids["upstream_id"], "glm-6-air")
-    url = f"/admin/public-models/{ids['public_id']}"
+    url = f"/api/v1/public-models/{ids['public_id']}"
 
     entered = client.patch(
         url,
@@ -226,7 +226,7 @@ def test_patch_invalid_member_rolls_back_everything(client, engine_and_sessionma
     ids = seed_channel(engine, factory)
 
     rejected = client.patch(
-        f"/admin/public-models/{ids['public_id']}",
+        f"/api/v1/public-models/{ids['public_id']}",
         json={
             "name": "should-not-land",
             "targets": [
@@ -249,7 +249,7 @@ def test_patch_with_targets_requires_model_targets_write(client, engine_and_sess
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created_role = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={
             "name": "公开模型基础编辑",
             "permissions": ["public_models:read", "public_models:write"],
@@ -258,7 +258,7 @@ def test_patch_with_targets_requires_model_targets_write(client, engine_and_sess
     assert created_role.status_code == 201, created_role.text
     role_key = created_role.json()["key"]
     editor = _client_for(factory, role_key)
-    url = f"/admin/public-models/{ids['public_id']}"
+    url = f"/api/v1/public-models/{ids['public_id']}"
 
     basic = editor.patch(url, json={"name": "basic-only"})
     assert basic.status_code == 200, basic.text
@@ -280,10 +280,10 @@ def test_patch_with_targets_requires_model_targets_write(client, engine_and_sess
 
     # Granting model_targets:write makes the very same request succeed.
     role_row = next(
-        row for row in client.get("/admin/roles").json()["items"] if row["key"] == role_key
+        row for row in client.get("/api/v1/roles").json()["items"] if row["key"] == role_key
     )
     granted = client.patch(
-        "/admin/roles/" + role_row["id"],
+        "/api/v1/roles/" + role_row["id"],
         json={
             "permissions": [
                 "public_models:read",
@@ -319,16 +319,16 @@ def test_old_put_targets_endpoint_is_gone(engine_and_sessionmaker, monkeypatch):
     ids = seed_channel(engine, factory)
 
     gone = client.put(
-        f"/admin/public-models/{ids['public_id']}/targets",
+        f"/api/v1/public-models/{ids['public_id']}/targets",
         json={"targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 2}]},
     )
     assert gone.status_code == 404
 
     # No compatibility alias, no OpenAPI surface, no leftover request schema.
     spec = client.app.openapi()
-    assert "/admin/public-models/{public_model_id}/targets" not in spec["paths"]
+    assert "/api/v1/public-models/{public_model_id}/targets" not in spec["paths"]
     assert "PublicModelTargets" not in spec["components"]["schemas"]
     patch_schema = spec["components"]["schemas"]["PublicModelPatch"]
     assert "targets" in patch_schema["properties"]
     registered = {getattr(route, "path", None) for route in client.app.routes}
-    assert "/admin/public-models/{public_model_id}/targets" not in registered
+    assert "/api/v1/public-models/{public_model_id}/targets" not in registered

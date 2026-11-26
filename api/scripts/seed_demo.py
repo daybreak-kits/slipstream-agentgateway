@@ -38,7 +38,7 @@ users rows (username + password + role), so every user is a login account:
                       wangwu(客户, 试用-临时) / finance(客户, 财务对账) /
                       loadtest(客户, 压测环境) / root(根用户 D)
 
-Change the password after the first login (用户管理 or PUT /admin/users/{id}/password).
+Change the password after the first login (用户管理 or PUT /api/v1/users/{id}/password).
 """
 
 from __future__ import annotations

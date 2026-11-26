@@ -62,7 +62,7 @@ def _seed_books(factory, user_id: str = "usr_filter") -> None:
 def _custom_role_browser(
     admin_client, factory, permissions: list[str], name: str, user_id: str = ""
 ):
-    created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
+    created = admin_client.post("/api/v1/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
     return _browser(factory, created.json()["key"], "custom-" + name, user_id=user_id)
 
@@ -70,11 +70,11 @@ def _custom_role_browser(
 def test_ordinary_user_overview_hides_cost_keeps_spend(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     browser = _browser(factory, "customer", "plain-overview")
-    body = browser.get("/admin/reports/overview").json()
+    body = browser.get("/api/v1/reports/overview").json()
     assert "cost_micro" not in body
     assert "margin_micro" not in body
     assert "charge_micro" in body
-    flow = browser.get("/admin/reports/flow").json()
+    flow = browser.get("/api/v1/reports/flow").json()
     for link in flow["links"]:
         assert "cost_micro" not in link
         assert "charge_micro" in link
@@ -91,23 +91,23 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
     )
     _seed_books(factory)
 
-    overview = browser.get("/admin/reports/overview").json()
+    overview = browser.get("/api/v1/reports/overview").json()
     for key in ("cost_micro", "charge_micro", "margin_micro"):
         assert key not in overview, key
 
-    logs = browser.get("/admin/logs").json()
+    logs = browser.get("/api/v1/logs").json()
     assert logs["items"]
     assert "cost_micro" not in logs["items"][0]
     assert "charge_micro" not in logs["items"][0]
 
-    detail = browser.get("/admin/usage/events/evt_filter").json()
+    detail = browser.get("/api/v1/usage/events/evt_filter").json()
     assert "cost" not in detail
     assert "charge" not in detail
     # The raw wire row is a diagnostic attachment in the table, never served:
     # no money key can hide inside a raw JSON string the API no longer returns.
     assert "raw_json" not in detail
 
-    ledger = browser.get("/admin/usage/ledger").json()
+    ledger = browser.get("/api/v1/usage/ledger").json()
     assert ledger
     assert "delta_micro" not in ledger[0]
     assert "balance_after_micro" not in ledger[0]
@@ -117,10 +117,10 @@ def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     browser = _browser(factory, "customer", "plain-spend", user_id="usr_filter")
     _seed_books(factory)
-    ledger = browser.get("/admin/usage/ledger").json()
+    ledger = browser.get("/api/v1/usage/ledger").json()
     assert ledger[0]["delta_micro"] == -1000
     assert ledger[0]["balance_after_micro"] == 0
-    detail = browser.get("/admin/usage/events/evt_filter").json()
+    detail = browser.get("/api/v1/usage/events/evt_filter").json()
     assert detail["charge"]["amount_micro"] == 1000
     assert "cost" not in detail
     # No raw wire row is served, so no money value can hide inside one.
@@ -130,9 +130,9 @@ def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
 def test_cost_endpoints_forbidden_without_billing_cost(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     browser = _browser(factory, "customer", "plain-forbidden")
-    assert browser.get("/admin/cost/entries").status_code == 404
-    assert browser.get("/admin/reports/margin").status_code == 403
-    assert browser.get("/admin/charge/entries").status_code == 404
+    assert browser.get("/api/v1/cost/entries").status_code == 404
+    assert browser.get("/api/v1/reports/margin").status_code == 403
+    assert browser.get("/api/v1/charge/entries").status_code == 404
 
 
 # ---------------------------------------------------------------- 报表 payload 契约
@@ -151,11 +151,11 @@ def _walk_keys(node) -> set[str]:
 
 
 REPORT_PATHS = (
-    "/admin/reports/overview",
-    "/admin/reports/latency",
-    "/admin/reports/timeseries",
-    "/admin/reports/heatmap",
-    "/admin/reports/flow",
+    "/api/v1/reports/overview",
+    "/api/v1/reports/latency",
+    "/api/v1/reports/timeseries",
+    "/api/v1/reports/heatmap",
+    "/api/v1/reports/flow",
 )
 
 
@@ -172,13 +172,13 @@ def test_report_payloads_omit_money_without_permission(client, engine_and_sessio
         money_keys = {"cost_micro", "charge_micro", "margin_micro"} & _walk_keys(response.json())
         assert money_keys == set(), (path, sorted(money_keys))
 
-    timeseries = browser.get("/admin/reports/timeseries").json()
+    timeseries = browser.get("/api/v1/reports/timeseries").json()
     assert "cost_micro" not in timeseries["totals"]
     assert "charge_micro" not in timeseries["totals"]
     assert "cost_micro" not in _walk_keys(timeseries["members"])
     # Money metrics stay forbidden without billing, whatever the route.
-    assert browser.get("/admin/reports/timeseries?metric=cost_micro").status_code == 403
-    assert browser.get("/admin/reports/heatmap?metric=cost_micro").status_code == 403
+    assert browser.get("/api/v1/reports/timeseries?metric=cost_micro").status_code == 403
+    assert browser.get("/api/v1/reports/heatmap?metric=cost_micro").status_code == 403
 
 
 def test_report_payloads_include_money_with_permission(client, engine_and_sessionmaker):
@@ -193,25 +193,25 @@ def test_report_payloads_include_money_with_permission(client, engine_and_sessio
     )
     _seed_books(factory)
 
-    overview = browser.get("/admin/reports/overview").json()
+    overview = browser.get("/api/v1/reports/overview").json()
     assert overview["cost_micro"] == 800
     assert overview["charge_micro"] == 1000
     assert overview["margin_micro"] == 200
 
     timeseries = browser.get(
-        "/admin/reports/timeseries",
+        "/api/v1/reports/timeseries",
         params={"metrics": "cost_micro,charge_micro"},
     ).json()
     assert timeseries["totals"]["cost_micro"] == 800
     assert timeseries["totals"]["charge_micro"] == 1000
 
-    flow = browser.get("/admin/reports/flow").json()
+    flow = browser.get("/api/v1/reports/flow").json()
     assert flow["totals"]["cost_micro"] == 800
     assert flow["totals"]["charge_micro"] == 1000
 
-    heatmap = browser.get("/admin/reports/heatmap", params={"metric": "cost_micro"}).json()
+    heatmap = browser.get("/api/v1/reports/heatmap", params={"metric": "cost_micro"}).json()
     assert heatmap["metric"] == "cost_micro"
     assert heatmap["total"] == 800
 
-    latency = browser.get("/admin/reports/latency").json()
+    latency = browser.get("/api/v1/reports/latency").json()
     assert not ({"cost_micro", "charge_micro", "margin_micro"} & _walk_keys(latency))

@@ -81,7 +81,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3904 + web 3905（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3904 + web 3905（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 const isolatedSite = createIsolatedSite({
@@ -164,7 +164,7 @@ async function runChecks(base) {
     await test("form.enter.submit", "表单型弹框里 Enter 触发主操作（只发一次请求）", async () => {
       let posts = 0;
       const count = (request) => {
-        if (request.method() === "POST" && request.url().includes("/admin/users")) posts += 1;
+        if (request.method() === "POST" && request.url().includes("/api/v1/users")) posts += 1;
       };
       session.page.on("request", count);
       try {
@@ -173,7 +173,7 @@ async function runChecks(base) {
         await session.page.fill("#create-user-username", "kbd-check-a");
         await session.page.keyboard.press("Enter");
         await waitToast(session.page, "用户已创建");
-        assert(posts === 1, "Enter 应只发一次 POST /admin/users，实际 " + posts + " 次");
+        assert(posts === 1, "Enter 应只发一次 POST /api/v1/users，实际 " + posts + " 次");
         // 弹框有 200ms 退场动画：等隐藏而不是立刻数节点。
         await dialog.waitFor({ state: "hidden", timeout: 5000 });
         assert((await dialog.count()) === 0, "提交成功后「新建用户」弹框应关闭");
@@ -181,7 +181,7 @@ async function runChecks(base) {
         await session.page.keyboard.press("Escape");
         await session.page.waitForTimeout(400);
         await shot(session.page, "enter-submit");
-        return "POST /admin/users × 1，弹框已关闭";
+        return "POST /api/v1/users × 1，弹框已关闭";
       } finally {
         session.page.off("request", count);
       }
@@ -191,7 +191,7 @@ async function runChecks(base) {
     await test("form.enter.composing", "输入法组合中的 Enter 不触发主操作，组合结束后恢复", async () => {
       let posts = 0;
       const count = (request) => {
-        if (request.method() === "POST" && request.url().includes("/admin/users")) posts += 1;
+        if (request.method() === "POST" && request.url().includes("/api/v1/users")) posts += 1;
       };
       session.page.on("request", count);
       try {
@@ -275,7 +275,7 @@ async function runChecks(base) {
       await settle(session.page, { quietMs: 400, requireControls: true, controlSelector: "table" });
       let deletes = 0;
       const count = (request) => {
-        if (request.method() === "DELETE" && request.url().includes("/admin/api-keys")) deletes += 1;
+        if (request.method() === "DELETE" && request.url().includes("/api/v1/api-keys")) deletes += 1;
       };
       session.page.on("request", count);
       try {
@@ -314,7 +314,7 @@ async function runChecks(base) {
     await test("submit.pending.once", "提交中重复 Enter 只发一次请求", async () => {
       let posts = 0;
       // 拦截并拖住响应：让 pending 窗口可观测
-      await session.page.route("**/admin/users", async (route) => {
+      await session.page.route("**/api/v1/users", async (route) => {
         if (route.request().method() === "POST") {
           posts += 1;
           await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -333,7 +333,7 @@ async function runChecks(base) {
         await shot(session.page, "pending-once");
         return "pending 窗口内 3 次 Enter → POST × 1";
       } finally {
-        await session.page.unroute("**/admin/users");
+        await session.page.unroute("**/api/v1/users");
       }
     });
   } finally {

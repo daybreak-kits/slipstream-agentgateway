@@ -1,8 +1,8 @@
 """Single-port deployment: serve the built admin console (web/dist) from the control plane.
 
 The console is a Vite SPA. In production the control plane owns port 3700 and serves
-both /admin APIs and the static bundle, so operators open one URL (no separate 5173).
-Deep links (/models, /settings, ...) must return index.html; unknown /admin paths must
+both /api/v1 APIs and the static bundle, so operators open one URL (no separate 5173).
+Deep links (/models, /settings, ...) must return index.html; unknown /api/ paths must
 stay JSON 404s instead of accidentally rendering the SPA shell.
 
 W10 ticket 35: the build also emits .br/.gz siblings (web/scripts/precompress.mjs).
@@ -31,7 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DIST = _REPO_ROOT / "web" / "dist"
 
 #: API/文档前缀：这些路径绝不回退到 index.html，否则前端 fetch 会拿到 HTML。
-_API_PREFIXES = ("admin", "api", "openapi.json", "docs", "redoc")
+_API_PREFIXES = ("api", "openapi.json", "docs", "redoc")
 
 #: 构建期预压缩的编码与对应后缀，按服务端偏好排序（brotli 通常最小）。
 _PRECOMPRESSED_CODINGS = (("br", ".br"), ("gzip", ".gz"))

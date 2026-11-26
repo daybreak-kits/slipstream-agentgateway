@@ -51,7 +51,7 @@ def _browser(factory, role: str, username: str, user_id: str = ""):
 
 
 def _custom_browser(admin_client, factory, name: str, permissions: list[str], user_id: str = ""):
-    created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
+    created = admin_client.post("/api/v1/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
     return _browser(factory, created.json()["key"], "u-" + name, user_id=user_id)
 
@@ -170,14 +170,14 @@ def test_today_and_24h_local_bucket_boundaries(client, engine_and_sessionmaker, 
         ],
     )
 
-    today = client.get("/admin/reports/timeseries?range=today&metric=requests").json()
+    today = client.get("/api/v1/reports/timeseries?range=today&metric=requests").json()
     assert today["bucket"] == "hour"
     assert len(today["points"]) == 13  # 00:00 .. 12:00 inclusive
     assert today["points"][0]["bucket_start_ms"] == midnight
     assert today["points"][-1]["bucket_start_ms"] == _local_ms(2026, 3, 10, 12)
     assert today["metric_total"] == 1  # midnight is in, 1ms before is not
 
-    rolling = client.get("/admin/reports/timeseries?range=24h&metric=requests").json()
+    rolling = client.get("/api/v1/reports/timeseries?range=24h&metric=requests").json()
     assert rolling["bucket"] == "hour"
     assert len(rolling["points"]) == 24
     assert rolling["points"][0]["bucket_start_ms"] == start_24h
@@ -205,7 +205,7 @@ def test_day_ranges_include_exact_start_and_exclude_previous_ms(
         ],
     )
     body = client.get(
-        f"/admin/reports/timeseries?range={range_key}&bucket=day&metric=requests"
+        f"/api/v1/reports/timeseries?range={range_key}&bucket=day&metric=requests"
     ).json()
     assert body["bucket"] == "day"
     assert len(body["points"]) == days
@@ -244,7 +244,7 @@ def test_timeseries_dimensions_money_and_topn(client, engine_and_sessionmaker, f
     )
 
     combo = client.get(
-        "/admin/reports/timeseries?range=7d&bucket=day&dimension=combo&metric=tokens"
+        "/api/v1/reports/timeseries?range=7d&bucket=day&dimension=combo&metric=tokens"
     ).json()
     assert combo["dimension"] == "combo"
     assert {member["label"] for member in combo["members"]} == {
@@ -258,7 +258,7 @@ def test_timeseries_dimensions_money_and_topn(client, engine_and_sessionmaker, f
     assert combo["points"][-1]["total"] == 165
 
     upstream = client.get(
-        "/admin/reports/timeseries?range=7d&dimension=upstream&metric=requests"
+        "/api/v1/reports/timeseries?range=7d&dimension=upstream&metric=requests"
     ).json()
     assert {member["label"] for member in upstream["members"]} == {
         "nebula-01",
@@ -266,11 +266,11 @@ def test_timeseries_dimensions_money_and_topn(client, engine_and_sessionmaker, f
     }
 
     channel = client.get(
-        "/admin/reports/timeseries?range=7d&dimension=channel&metric=requests"
+        "/api/v1/reports/timeseries?range=7d&dimension=channel&metric=requests"
     ).json()
     assert {member["label"] for member in channel["members"]} == {"青岚云", "星环"}
 
-    money = client.get("/admin/reports/timeseries?range=7d&dimension=combo&metric=cost").json()
+    money = client.get("/api/v1/reports/timeseries?range=7d&dimension=combo&metric=cost").json()
     assert money["metric"] == "cost_micro"
     assert money["metric_total"] == 1000
     assert money["totals"]["cost_micro"] == 1000
@@ -278,7 +278,7 @@ def test_timeseries_dimensions_money_and_topn(client, engine_and_sessionmaker, f
     assert sum(member["cost_micro"] for member in money["members"]) == 1000
 
     folded = client.get(
-        "/admin/reports/timeseries?range=7d&dimension=combo&metric=requests&top_n=1"
+        "/api/v1/reports/timeseries?range=7d&dimension=combo&metric=requests&top_n=1"
     ).json()
     assert folded["folded_members"] == 1
     assert len(folded["members"]) == 2
@@ -302,7 +302,7 @@ def test_latency_paired_samples_and_nearest_rank(client, engine_and_sessionmaker
             {"event_id": "evt_unpaired_total", "at_ms": AT - 7000, "ttft": 7, "duration": 0},
         ],
     )
-    body = client.get("/admin/reports/latency?range=7d").json()
+    body = client.get("/api/v1/reports/latency?range=7d").json()
     assert body["paired_samples"] == 5
     assert body["min_samples"] == 5
     assert body["ttft"] == {
@@ -335,7 +335,7 @@ def test_latency_hides_quantiles_below_min_samples(client, engine_and_sessionmak
             for i in range(4)
         ],
     )
-    body = client.get("/admin/reports/latency?range=7d").json()
+    body = client.get("/api/v1/reports/latency?range=7d").json()
     assert body["paired_samples"] == 4
     assert body["ttft"] == {
         "samples": 4,
@@ -351,7 +351,7 @@ def test_latency_hides_quantiles_below_min_samples(client, engine_and_sessionmak
 def test_flow_has_five_stages_and_conserved_money(client, engine_and_sessionmaker, fixed_now):
     _, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_flow", "at_ms": AT - 1000, "cost": 800, "charge": 1000}])
-    body = client.get("/admin/reports/flow").json()
+    body = client.get("/api/v1/reports/flow").json()
     assert body["stages"] == [
         {"id": "user", "label": "用户"},
         {"id": "key", "label": "连接密钥"},
@@ -380,7 +380,7 @@ def test_flow_collapse_reconnects_the_remaining_stages(client, engine_and_sessio
         [{"event_id": "evt_flow_collapse", "at_ms": AT - 1000, "cost": 800, "charge": 1000}],
     )
 
-    body = client.get("/admin/reports/flow?collapse=key").json()
+    body = client.get("/api/v1/reports/flow?collapse=key").json()
     assert [stage["id"] for stage in body["stages"]] == ["user", "model", "upstream", "channel"]
     assert {node["stage"] for node in body["node_meta"].values()} == {
         "user",
@@ -414,14 +414,14 @@ def test_flow_collapse_conserves_every_visible_edge_shape(
         "upstream": "umodel:",
         "channel": "channel:",
     }
-    original = client.get("/admin/reports/flow").json()
+    original = client.get("/api/v1/reports/flow").json()
     assert len(original["links"]) == 4
 
     for mask in range(1, (1 << len(stages)) - 1):
         hidden = [stage for bit, stage in enumerate(stages) if mask & (1 << bit)]
         if len(hidden) > len(stages) - 2:
             continue
-        body = client.get("/admin/reports/flow", params={"collapse": ",".join(hidden)}).json()
+        body = client.get("/api/v1/reports/flow", params={"collapse": ",".join(hidden)}).json()
         visible = [stage for stage in stages if stage not in hidden]
         assert [stage["id"] for stage in body["stages"]] == visible
         assert len(body["links"]) == len(visible) - 1
@@ -440,18 +440,18 @@ def test_flow_collapse_conserves_every_visible_edge_shape(
 
 
 def test_flow_collapse_rejects_unknown_or_too_many_stages(client, fixed_now):
-    unknown = client.get("/admin/reports/flow", params={"collapse": "nope,user"})
+    unknown = client.get("/api/v1/reports/flow", params={"collapse": "nope,user"})
     assert unknown.status_code == 422
     detail = unknown.json()
     assert detail["code"] == "VALIDATION_ERROR"
     assert detail["details"]["collapse"] == ["nope"]
     assert detail["details"]["allowed"] == ["user", "key", "model", "upstream", "channel"]
     for raw in ("user,key,model,upstream", "user,key,model,upstream,channel"):
-        too_many = client.get("/admin/reports/flow", params={"collapse": raw})
+        too_many = client.get("/api/v1/reports/flow", params={"collapse": raw})
         assert too_many.status_code == 422
         assert too_many.json()["code"] == "VALIDATION_ERROR"
     # 恰好保留两段是合法下界：隐藏 3 段后 visible 只剩首末两段。
-    lower_bound = client.get("/admin/reports/flow", params={"collapse": "user,key,model"})
+    lower_bound = client.get("/api/v1/reports/flow", params={"collapse": "user,key,model"})
     assert lower_bound.status_code == 200
     assert [stage["id"] for stage in lower_bound.json()["stages"]] == ["upstream", "channel"]
 
@@ -556,13 +556,13 @@ def test_flow_default_payload_is_byte_identical_to_pre_collapse_golden(
         factory,
         [{"event_id": "evt_flow_golden", "at_ms": AT - 1000, "cost": 800, "charge": 1000}],
     )
-    body = client.get("/admin/reports/flow").json()
+    body = client.get("/api/v1/reports/flow").json()
     assert json.dumps(body, sort_keys=True, ensure_ascii=False) == json.dumps(
         _FLOW_DEFAULT_GOLDEN, sort_keys=True, ensure_ascii=False
     )
     # 空 collapse / 只有分隔符的 collapse 等价于缺省，默认输出不因新参数而变化。
     for raw in ("", ",,", "  "):
-        assert client.get("/admin/reports/flow", params={"collapse": raw}).json() == body
+        assert client.get("/api/v1/reports/flow", params={"collapse": raw}).json() == body
 
 
 def test_flow_collapse_dedupes_and_ignores_blank_entries(
@@ -570,13 +570,13 @@ def test_flow_collapse_dedupes_and_ignores_blank_entries(
 ):
     _, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_flow_dedupe", "at_ms": AT - 1000}])
-    reference = client.get("/admin/reports/flow", params={"collapse": "key"}).json()
+    reference = client.get("/api/v1/reports/flow", params={"collapse": "key"}).json()
     for raw in ("key,key", "key, key", " key ", ",key,", ",,key"):
-        body = client.get("/admin/reports/flow", params={"collapse": raw}).json()
+        body = client.get("/api/v1/reports/flow", params={"collapse": raw}).json()
         assert body == reference, raw
-    default = client.get("/admin/reports/flow").json()
+    default = client.get("/api/v1/reports/flow").json()
     for raw in ("", ",", ",,,", "   "):
-        assert client.get("/admin/reports/flow", params={"collapse": raw}).json() == default, raw
+        assert client.get("/api/v1/reports/flow", params={"collapse": raw}).json() == default, raw
 
 
 def test_flow_collapse_conserves_multi_path_graph(client, engine_and_sessionmaker, fixed_now):
@@ -607,7 +607,7 @@ def test_flow_collapse_conserves_multi_path_graph(client, engine_and_sessionmake
     )
     stages = ["user", "key", "model", "upstream", "channel"]
     totals = {"requests": 3, "tokens": 45, "cost_micro": 1300, "charge_micro": 2100}
-    full = client.get("/admin/reports/flow").json()
+    full = client.get("/api/v1/reports/flow").json()
     nodes_by_stage = {
         stage: {node_id for node_id, meta in full["node_meta"].items() if meta["stage"] == stage}
         for stage in stages
@@ -621,7 +621,7 @@ def test_flow_collapse_conserves_multi_path_graph(client, engine_and_sessionmake
                 continue  # 不足两段由 422 覆盖，不是投影输入
             visible = [stage for stage in stages if stage not in hidden]
             body = client.get(
-                "/admin/reports/flow", params={"metric": metric, "collapse": ",".join(hidden)}
+                "/api/v1/reports/flow", params={"metric": metric, "collapse": ",".join(hidden)}
             ).json()
 
             assert body["totals"] == totals
@@ -694,7 +694,7 @@ def test_heatmap_shapes_and_cells(client, engine_and_sessionmaker, fixed_now):
         ],
     )
 
-    week = client.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
+    week = client.get("/api/v1/reports/heatmap?range=7d&metric=tokens").json()
     assert week["mode"] == "weekday_hour"
     assert len(week["columns"]) == 24
     assert len(week["rows"]) == 7
@@ -704,19 +704,19 @@ def test_heatmap_shapes_and_cells(client, engine_and_sessionmaker, fixed_now):
     assert week["total"] == 165
     assert week["max"] == 150
 
-    month = client.get("/admin/reports/heatmap?range=30d&metric=tokens").json()
+    month = client.get("/api/v1/reports/heatmap?range=30d&metric=tokens").json()
     assert month["mode"] == "date_hour"
     assert len(month["rows"]) == 30
     assert month["rows"][0]["key"] == "2026-02-09"
     assert month["rows"][-1]["key"] == "2026-03-10"
     assert month["rows"][-1]["values"][11] == 15
 
-    year = client.get("/admin/reports/heatmap?range=365d&metric=tokens").json()
+    year = client.get("/api/v1/reports/heatmap?range=365d&metric=tokens").json()
     assert len(year["rows"]) == 365
     assert year["rows"][0]["key"] == "2025-03-11"
     assert year["rows"][-1]["key"] == "2026-03-10"
 
-    cost = client.get("/admin/reports/heatmap?range=7d&metric=cost").json()
+    cost = client.get("/api/v1/reports/heatmap?range=7d&metric=cost").json()
     assert cost["metric"] == "cost_micro"
     assert cost["rows"][1]["values"][11] == 800
     assert cost["total"] == 1000
@@ -730,11 +730,11 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
         client, factory, "看板无金额", ["reports:read"], user_id="usr_plain_money"
     )
     _seed_own_event(factory, "usr_plain_money", "evt_money_plain")
-    series = plain.get("/admin/reports/timeseries?range=7d&dimension=combo&metric=tokens").json()
+    series = plain.get("/api/v1/reports/timeseries?range=7d&dimension=combo&metric=tokens").json()
     assert not ({"cost_micro", "charge_micro"} & _keys(series))
-    heat = plain.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
+    heat = plain.get("/api/v1/reports/heatmap?range=7d&metric=tokens").json()
     assert not ({"cost_micro", "charge_micro"} & _keys(heat))
-    flow = plain.get("/admin/reports/flow").json()
+    flow = plain.get("/api/v1/reports/flow").json()
     assert not ({"cost_micro", "charge_micro"} & _keys(flow))
 
     cost_only = _custom_browser(
@@ -746,7 +746,7 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
     )
     _seed_own_event(factory, "usr_cost_only", "evt_money_cost")
     cost_body = cost_only.get(
-        "/admin/reports/timeseries?range=7d&dimension=combo&metric=cost"
+        "/api/v1/reports/timeseries?range=7d&dimension=combo&metric=cost"
     ).json()
     assert cost_body["totals"]["cost_micro"] == 800
     assert "cost_micro" in cost_body["members"][0]
@@ -762,7 +762,7 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
     )
     _seed_own_event(factory, "usr_spend_only", "evt_money_spend")
     spend_body = spend_only.get(
-        "/admin/reports/timeseries?range=7d&dimension=combo&metric=spend"
+        "/api/v1/reports/timeseries?range=7d&dimension=combo&metric=spend"
     ).json()
     assert spend_body["totals"]["charge_micro"] == 1000
     assert "charge_micro" in spend_body["members"][0]
@@ -772,14 +772,14 @@ def test_field_level_money_absence_and_presence(client, engine_and_sessionmaker,
     user_browser = _browser(factory, "customer", "plain-v2-money")
     assert (
         user_browser.get(
-            "/admin/reports/timeseries?range=7d&dimension=combo&metric=cost"
+            "/api/v1/reports/timeseries?range=7d&dimension=combo&metric=cost"
         ).status_code
         == 403
     )
-    assert user_browser.get("/admin/reports/heatmap?range=7d&metric=cost").status_code == 403
+    assert user_browser.get("/api/v1/reports/heatmap?range=7d&metric=cost").status_code == 403
     assert (
         user_browser.get(
-            "/admin/reports/timeseries?range=7d&dimension=combo&metric=spend"
+            "/api/v1/reports/timeseries?range=7d&dimension=combo&metric=spend"
         ).status_code
         == 200
     )
@@ -789,16 +789,16 @@ def test_invalid_range_bucket_dimension_and_metric_are_422(
     client, engine_and_sessionmaker, fixed_now
 ):
     cases = [
-        "/admin/reports/timeseries?range=90d",
-        "/admin/reports/timeseries?range=7d&bucket=week",
-        "/admin/reports/timeseries?range=7d&dimension=bogus",
-        "/admin/reports/timeseries?range=7d&metric=bogus",
-        "/admin/reports/timeseries?range=7d&metrics=bogus",
-        "/admin/reports/timeseries?range=7d&metrics=cost,,charge",
-        "/admin/reports/timeseries?range=7d&top_n=0",
-        "/admin/reports/timeseries?range=365d&bucket=hour",
-        "/admin/reports/heatmap?range=24h",
-        "/admin/reports/heatmap?range=7d&metric=requests",
+        "/api/v1/reports/timeseries?range=90d",
+        "/api/v1/reports/timeseries?range=7d&bucket=week",
+        "/api/v1/reports/timeseries?range=7d&dimension=bogus",
+        "/api/v1/reports/timeseries?range=7d&metric=bogus",
+        "/api/v1/reports/timeseries?range=7d&metrics=bogus",
+        "/api/v1/reports/timeseries?range=7d&metrics=cost,,charge",
+        "/api/v1/reports/timeseries?range=7d&top_n=0",
+        "/api/v1/reports/timeseries?range=365d&bucket=hour",
+        "/api/v1/reports/heatmap?range=24h",
+        "/api/v1/reports/heatmap?range=7d&metric=requests",
     ]
     for url in cases:
         response = client.get(url)
@@ -823,7 +823,7 @@ def test_overview_counts_errors_and_active_minutes(client, engine_and_sessionmak
         row.http_status = 503
         session.commit()
 
-    body = client.get("/admin/reports/overview").json()
+    body = client.get("/api/v1/reports/overview").json()
     assert body["requests"] == 3
     assert body["error_count"] == 1
     assert body["active_minutes"] == 2  # two distinct minutes, failures included
@@ -845,7 +845,7 @@ def test_timeseries_totals_carry_error_count_and_active_minutes(
         row.http_status = 500
         session.commit()
 
-    body = client.get("/admin/reports/timeseries?range=7d&bucket=day&metric=tokens").json()
+    body = client.get("/api/v1/reports/timeseries?range=7d&bucket=day&metric=tokens").json()
     assert body["totals"]["error_count"] == 1
     assert body["totals"]["active_minutes"] == 2
     assert body["metrics"] == ["tokens"]
@@ -884,7 +884,7 @@ def test_timeseries_totals_carry_minute_peaks(client, engine_and_sessionmaker, f
         ],
     )
 
-    body = client.get("/admin/reports/timeseries?range=7d&bucket=day&metric=requests").json()
+    body = client.get("/api/v1/reports/timeseries?range=7d&bucket=day&metric=requests").json()
     assert body["totals"]["peak_rpm"] == 10  # ten requests share one local minute
     assert body["totals"]["peak_tpm"] == 15_000  # the huge minute, not the busy one
     # peaks share the window/aggregation of the legacy totals keys
@@ -894,7 +894,7 @@ def test_timeseries_totals_carry_minute_peaks(client, engine_and_sessionmaker, f
 
     # a window without events reports 0 peaks (MAX over an empty GROUP BY)
     empty = client.get(
-        "/admin/reports/timeseries?range=7d&bucket=day&metric=requests"
+        "/api/v1/reports/timeseries?range=7d&bucket=day&metric=requests"
         "&from_ms=1577836800000&to_ms=1577923200000"
     ).json()
     assert empty["totals"]["peak_rpm"] == 0
@@ -933,7 +933,7 @@ def test_cache_token_totals_in_overview_and_timeseries(client, engine_and_sessio
         ],
     )
 
-    overview = client.get("/admin/reports/overview").json()
+    overview = client.get("/api/v1/reports/overview").json()
     # hand-computed: 250 + 100 + 0 read, 10 + 0 + 0 write
     assert overview["cache_read_tokens"] == 350
     assert overview["cache_write_tokens"] == 10
@@ -944,9 +944,9 @@ def test_cache_token_totals_in_overview_and_timeseries(client, engine_and_sessio
 
     # every metric combination carries the same two totals keys (shape stable)
     for url in (
-        "/admin/reports/timeseries?range=7d&bucket=day&metric=requests",
-        "/admin/reports/timeseries?range=7d&bucket=day&metric=tokens",
-        "/admin/reports/timeseries?range=7d&bucket=day&metrics=cost_micro,charge_micro",
+        "/api/v1/reports/timeseries?range=7d&bucket=day&metric=requests",
+        "/api/v1/reports/timeseries?range=7d&bucket=day&metric=tokens",
+        "/api/v1/reports/timeseries?range=7d&bucket=day&metrics=cost_micro,charge_micro",
     ):
         body = client.get(url).json()
         assert body["totals"]["cache_read_tokens"] == 350, url
@@ -973,7 +973,7 @@ def test_timeseries_multi_metric_one_roundtrip(client, engine_and_sessionmaker, 
     )
 
     body = client.get(
-        "/admin/reports/timeseries?range=7d&bucket=day&metrics=cost_micro,charge_micro"
+        "/api/v1/reports/timeseries?range=7d&bucket=day&metrics=cost_micro,charge_micro"
     ).json()
     assert body["metrics"] == ["cost_micro", "charge_micro"]
     assert body["metric"] == "cost_micro"  # first series drives the legacy fields
@@ -990,19 +990,19 @@ def test_timeseries_multi_metric_one_roundtrip(client, engine_and_sessionmaker, 
         assert set(values) == {"cost_micro", "charge_micro"}
 
     # singular metric keeps the flat legacy shape (values are plain ints)
-    single = client.get("/admin/reports/timeseries?range=7d&bucket=day&metric=cost").json()
+    single = client.get("/api/v1/reports/timeseries?range=7d&bucket=day&metric=cost").json()
     assert "metrics" in single
     assert all(isinstance(v, int) for v in single["points"][-1]["values"].values())
     assert single["totals"]["cost_micro"] == 1000
 
     # metrics aliases (cost/spend) canonicalise into the same series
-    aliased = client.get("/admin/reports/timeseries?range=7d&bucket=day&metrics=cost,spend").json()
+    aliased = client.get("/api/v1/reports/timeseries?range=7d&bucket=day&metrics=cost,spend").json()
     assert aliased["metrics"] == ["cost_micro", "charge_micro"]
 
     # money permission still applies per requested series
     plain = _custom_browser(client, factory, "看板多指标", ["reports:read"])
     assert (
-        plain.get("/admin/reports/timeseries?range=7d&metrics=cost_micro,charge_micro").status_code
+        plain.get("/api/v1/reports/timeseries?range=7d&metrics=cost_micro,charge_micro").status_code
         == 403
     )
     spend_only = _custom_browser(
@@ -1010,7 +1010,7 @@ def test_timeseries_multi_metric_one_roundtrip(client, engine_and_sessionmaker, 
     )
     assert (
         spend_only.get(
-            "/admin/reports/timeseries?range=7d&metrics=cost_micro,charge_micro"
+            "/api/v1/reports/timeseries?range=7d&metrics=cost_micro,charge_micro"
         ).status_code
         == 403
     )
@@ -1020,6 +1020,6 @@ def test_timeseries_multi_metric_one_roundtrip(client, engine_and_sessionmaker, 
         "看板双权限多指标",
         ["reports:read", "billing:cost", "billing:spend"],
     )
-    granted = both.get("/admin/reports/timeseries?range=7d&metrics=cost,spend")
+    granted = both.get("/api/v1/reports/timeseries?range=7d&metrics=cost,spend")
     assert granted.status_code == 200
     assert granted.json()["metrics"] == ["cost_micro", "charge_micro"]

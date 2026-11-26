@@ -56,7 +56,6 @@ export default defineConfig({
     // 单端口交付：生产由控制面 3700 同源托管 web/dist；本地 HMR 时把 API 代理过去，
     // 这样 API_BASE 默认空串在两种模式下都成立（也保持 cookie 同源）。
     proxy: {
-      "/admin": { target: "http://localhost:3700", changeOrigin: false },
       "/api": { target: "http://localhost:3700", changeOrigin: false },
     },
   },

@@ -209,7 +209,7 @@ def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
 
 
 @router.post(
-    "/admin/upstream-models",
+    "/api/v1/upstream-models",
     status_code=201,
     dependencies=[Depends(require("billing:cost"))],
 )
@@ -240,7 +240,7 @@ def create_upstream_model(
     )
 
 
-@router.get("/admin/upstream-models")
+@router.get("/api/v1/upstream-models")
 def list_upstream_models(
     session: Session = Depends(session_of),
     page_size: int = 50,
@@ -274,7 +274,7 @@ def list_upstream_models(
 
 
 @router.get(
-    "/admin/upstream-models/modelsdev-status",
+    "/api/v1/upstream-models/modelsdev-status",
     response_model=ModelsDevSnapshotStatus,
 )
 def modelsdev_status(
@@ -288,7 +288,7 @@ def modelsdev_status(
     return models_dev.snapshot_status(session)
 
 
-@router.patch("/admin/upstream-models/batch")
+@router.patch("/api/v1/upstream-models/batch")
 def batch_upstream_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -316,7 +316,7 @@ def batch_upstream_models(
 
 
 @router.patch(
-    "/admin/upstream-models/{upstream_model_id}",
+    "/api/v1/upstream-models/{upstream_model_id}",
     dependencies=[Depends(require("billing:cost"))],
 )
 def update_upstream_model(
@@ -431,7 +431,7 @@ def update_upstream_model(
     return body
 
 
-@router.delete("/admin/upstream-models/{upstream_model_id}", status_code=204)
+@router.delete("/api/v1/upstream-models/{upstream_model_id}", status_code=204)
 def delete_upstream_model(
     upstream_model_id: str,
     session: Session = Depends(session_of),
@@ -445,7 +445,7 @@ def delete_upstream_model(
 
 
 @router.post(
-    "/admin/upstream-models/adopt-modelsdev",
+    "/api/v1/upstream-models/adopt-modelsdev",
     response_model=AdoptModelsDevBatchResult,
 )
 def adopt_modelsdev_batch(
@@ -479,7 +479,7 @@ def adopt_modelsdev_batch(
 
 
 @router.post(
-    "/admin/upstream-models/{upstream_model_id}/adopt-modelsdev",
+    "/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev",
     response_model=AdoptModelsDevResult,
 )
 def adopt_modelsdev_one(
@@ -509,7 +509,7 @@ def adopt_modelsdev_one(
 # ------------------------------------------------------------------ public models
 
 
-@router.post("/admin/public-models", status_code=201)
+@router.post("/api/v1/public-models", status_code=201)
 def create_public_model(
     payload: PublicModelCreate,
     session: Session = Depends(session_of),
@@ -546,7 +546,7 @@ def create_public_model(
     )
 
 
-@router.get("/admin/public-models")
+@router.get("/api/v1/public-models")
 def list_public_models(
     session: Session = Depends(session_of),
     page_size: int = 50,
@@ -570,7 +570,7 @@ def list_public_models(
     ]
 
 
-@router.patch("/admin/public-models/batch")
+@router.patch("/api/v1/public-models/batch")
 def batch_public_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -598,7 +598,7 @@ def batch_public_models(
     return result
 
 
-@router.patch("/admin/public-models/{public_model_id}")
+@router.patch("/api/v1/public-models/{public_model_id}")
 def update_public_model(
     public_model_id: str,
     payload: PublicModelPatch,
@@ -685,7 +685,7 @@ def update_public_model(
     return body
 
 
-@router.delete("/admin/public-models/{public_model_id}", status_code=204)
+@router.delete("/api/v1/public-models/{public_model_id}", status_code=204)
 def delete_public_model(
     public_model_id: str,
     session: Session = Depends(session_of),
@@ -698,7 +698,7 @@ def delete_public_model(
 # ------------------------------------------------------------------ model targets
 
 
-@router.post("/admin/model-targets", status_code=201)
+@router.post("/api/v1/model-targets", status_code=201)
 def create_model_target(
     payload: ModelTargetCreate,
     session: Session = Depends(session_of),
@@ -717,7 +717,7 @@ def create_model_target(
     return _mt_body(row, _model_names(session))
 
 
-@router.get("/admin/model-targets")
+@router.get("/api/v1/model-targets")
 def list_model_targets(
     session: Session = Depends(session_of),
     page_size: int = 50,
@@ -736,7 +736,7 @@ def list_model_targets(
     return [_mt_body(row, names) for row in rows]
 
 
-@router.patch("/admin/model-targets/batch")
+@router.patch("/api/v1/model-targets/batch")
 def batch_model_targets(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -753,7 +753,7 @@ def batch_model_targets(
     )  # model targets have no availability write; no rollout to trigger
 
 
-@router.patch("/admin/model-targets/{target_id}")
+@router.patch("/api/v1/model-targets/{target_id}")
 def update_model_target(
     target_id: str,
     payload: ModelTargetUpdate,
@@ -798,7 +798,7 @@ def update_model_target(
     return _mt_body(row, _model_names(session))
 
 
-@router.delete("/admin/model-targets/{target_id}", status_code=204)
+@router.delete("/api/v1/model-targets/{target_id}", status_code=204)
 def delete_model_target(
     target_id: str,
     session: Session = Depends(session_of),
@@ -838,7 +838,7 @@ def _apply_batch(
     upstream model cannot be deleted, but the rest of the batch still applies.
     A mutual-exclusion conflict (ticket 02) is also a per-id failure, never an
     overall failure. `schedule` is not a batch action (periodic rules live on
-    /admin/availability-rules), so it never even reaches this function.
+    /api/v1/availability-rules), so it never even reaches this function.
     """
     changed: list[str] = []
     missing: list[str] = []

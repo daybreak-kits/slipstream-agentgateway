@@ -93,7 +93,7 @@ MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
 #: large body (a full exported price book); it gets an explicit wider ceiling
 #: instead of the global default. Do not add entries without a real use case.
 REQUEST_BODY_LIMITS: dict[str, int] = {
-    "/admin/prices/import": 8 * 1024 * 1024,
+    "/api/v1/prices/import": 8 * 1024 * 1024,
 }
 
 _BODY_LIMIT_MESSAGE = "请求体超过大小上限（{limit}）：请减少提交的数据量后重试。"
@@ -387,7 +387,7 @@ def create_app(
     # W10 ticket 35: gzip is added right after the money filter so it sits
     # immediately outside it. That placement matters twice:
     #  - the money filter is a pure-ASGI response rewriter that must see plain
-    #    JSON (it buffers /admin JSON and re-emits one finished body), so gzip
+    #    JSON (it buffers /api/ JSON and re-emits one finished body), so gzip
     #    must not compress before it;
     #  - the filter re-emits a single body message, so gzip's 1000-byte floor
     #    still applies. (BaseHTTPMiddleware layers elsewhere turn responses into

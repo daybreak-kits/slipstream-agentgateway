@@ -65,34 +65,34 @@ def test_doc_block_lists_counts_and_every_operation() -> None:
     gen_ts = _load_generator()
     spec = {
         "paths": {
-            "/admin/zeta": {"get": {"summary": "Zeta", "description": "ignored"}},
-            "/admin/alpha": {
+            "/api/v1/zeta": {"get": {"summary": "Zeta", "description": "ignored"}},
+            "/api/v1/alpha": {
                 "post": {"summary": None, "description": "第一行说明\n第二行不出现"},
                 "delete": {"summary": "带|竖线 — 破折号"},
             },
         }
     }
     permissions = {
-        ("/admin/zeta", "get"): ("zeta:read",),
-        ("/admin/alpha", "post"): ("alpha:write", "billing:cost"),
-        ("/admin/alpha", "delete"): (),
+        ("/api/v1/zeta", "get"): ("zeta:read",),
+        ("/api/v1/alpha", "post"): ("alpha:write", "billing:cost"),
+        ("/api/v1/alpha", "delete"): (),
     }
 
     block = gen_ts.render_doc(spec, permissions)
     assert block == gen_ts.render_doc(spec, permissions)
     assert "2 条路径 / 3 个操作" in block
-    assert "| GET | `/admin/zeta` | Zeta | `zeta:read` |" in block
-    assert "| POST | `/admin/alpha` | 第一行说明 | `alpha:write`、`billing:cost` |" in block
+    assert "| GET | `/api/v1/zeta` | Zeta | `zeta:read` |" in block
+    assert "| POST | `/api/v1/alpha` | 第一行说明 | `alpha:write`、`billing:cost` |" in block
     # Pipes are escaped (markdown tables) and dashes follow the docs punctuation rule.
-    assert "| DELETE | `/admin/alpha` | 带\\|竖线 - 破折号 | 无 |" in block
+    assert "| DELETE | `/api/v1/alpha` | 带\\|竖线 - 破折号 | 无 |" in block
     # Methods keep the declared order inside a path, not insertion order.
-    assert block.index("| POST | `/admin/alpha`") < block.index("| DELETE | `/admin/alpha`")
+    assert block.index("| POST | `/api/v1/alpha`") < block.index("| DELETE | `/api/v1/alpha`")
 
 
 def test_doc_block_requires_a_permission_for_every_operation() -> None:
     gen_ts = _load_generator()
-    with pytest.raises(RuntimeError, match="权限采集缺少 GET /admin/zeta"):
-        gen_ts.render_doc({"paths": {"/admin/zeta": {"get": {}}}}, {})
+    with pytest.raises(RuntimeError, match="权限采集缺少 GET /api/v1/zeta"):
+        gen_ts.render_doc({"paths": {"/api/v1/zeta": {"get": {}}}}, {})
 
 
 def test_replace_generated_block_keeps_handwritten_sections() -> None:

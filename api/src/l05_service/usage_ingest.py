@@ -7,7 +7,7 @@ balance. Cache tokens fold into input for both groups (the conservative rule);
 every report carries the estimate note. Failed requests (http_status != 200) get
 a cost group of 0 with tokens preserved and no charge group: only successful
 requests bill the user. Unpriced groups keep a NULL amount (never a silent 0)
-and surface through the log list's billing:unpriced filter (GET /admin/unpriced
+and surface through the log list's billing:unpriced filter (GET /api/v1/unpriced
 was retired with the automatic re-price path).
 """
 

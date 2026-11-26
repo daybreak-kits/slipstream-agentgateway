@@ -5,7 +5,7 @@ import { isPlainObject } from "@/lib/plain-object";
 /**
  * 价目 JSON 文档（ADR-020，W8 ticket 07）：在浏览器里直接编辑整份价目文件的纯 codec。
  *
- * 形状与 GET /admin/prices/export 完全一致，保存走 POST /admin/prices/import；本模块在
+ * 形状与 GET /api/v1/prices/export 完全一致，保存走 POST /api/v1/prices/import；本模块在
  * 发请求前逐字段校验，不把明显非法的整批交给后端。校验口径尽量与后端
  * l05_service/pricing.py 的 import_model_prices / validate_cost / validate_markup 对齐：
  * - 行按 id 优先、name 兜底定位现有上游模型；未知 id、重名歧义、重复条目都是整批错误；

@@ -190,7 +190,7 @@ async function waitForHealth(base, timeoutMs = 40_000) {
   let lastError = "";
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) });
       if (response.ok) return true;
       lastError = "HTTP " + response.status;
     } catch (error) {
@@ -213,7 +213,7 @@ async function startIsolatedServer() {
   const base = baseUrl();
   // 端口上已有服务：拒绝复用，避免误测主控制面或另一轮矩阵。
   try {
-    const probe = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1200) });
+    const probe = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1200) });
     if (probe.ok) throw new MatrixError("端口 " + PORT + " 已有服务在运行；请换 --port 或传 --base-url 明确复用");
   } catch (error) {
     if (error instanceof MatrixError) throw error;
@@ -357,12 +357,12 @@ async function seedFixtures(page) {
     // W6 ticket 21 合并后 user/agent 角色键已退役，内置角色为 admin/customer/reseller。
     role: "customer",
   };
-  const created = await page.request.post(baseUrl() + "/admin/users", { data: user });
+  const created = await page.request.post(baseUrl() + "/api/v1/users", { data: user });
   if (!created.ok()) {
     throw new MatrixError("创建矩阵测试用户失败 HTTP " + created.status() + "：" + (await created.text()).slice(0, 300));
   }
   const upstreamName = "矩阵上游-" + suffix;
-  const upstream = await page.request.post(baseUrl() + "/admin/upstreams", {
+  const upstream = await page.request.post(baseUrl() + "/api/v1/upstreams", {
     data: {
       name: upstreamName,
       base_url: "http://127.0.0.1:9",
@@ -398,35 +398,35 @@ async function ensureRolloutSeeded(page, fixtures) {
     if (!response.ok()) throw new MatrixError(label + "失败 HTTP " + response.status() + "：" + (await response.text()).slice(0, 300));
     return response.json().catch(() => ({}));
   };
-  const openUpstream = await post("/admin/upstreams", {
+  const openUpstream = await post("/api/v1/upstreams", {
     name: "matrixrollupopen" + suffix + long,
     base_url: "http://127.0.0.1:9",
     api_style: "openai_chat",
     api_key: "sk-matrix-roll-o-" + suffix,
   }, "创建矩阵开启上游");
-  const closedUpstream = await post("/admin/upstreams", {
+  const closedUpstream = await post("/api/v1/upstreams", {
     name: "matrixrollupclosed" + suffix + long,
     base_url: "http://127.0.0.1:9",
     api_style: "openai_chat",
     api_key: "sk-matrix-roll-c-" + suffix,
   }, "创建矩阵关闭上游");
-  await patch("/admin/upstreams/" + closedUpstream.id, { enabled: false }, "关闭矩阵上游");
-  const keyOpen = await post("/admin/users/" + fixtures.userId + "/api-keys", {
+  await patch("/api/v1/upstreams/" + closedUpstream.id, { enabled: false }, "关闭矩阵上游");
+  const keyOpen = await post("/api/v1/users/" + fixtures.userId + "/api-keys", {
     user_id: fixtures.userId,
     name: "matrixkeyopen" + suffix + long,
   }, "创建矩阵密钥");
-  const keyClosed = await post("/admin/users/" + fixtures.userId + "/api-keys", {
+  const keyClosed = await post("/api/v1/users/" + fixtures.userId + "/api-keys", {
     user_id: fixtures.userId,
     name: "matrixkeyclosed" + suffix + long,
   }, "创建矩阵关闭密钥");
-  await patch("/admin/api-keys/" + keyClosed.id + "/status", { status: "disabled" }, "关闭矩阵密钥");
-  const closedUser = await post("/admin/users", {
+  await patch("/api/v1/api-keys/" + keyClosed.id + "/status", { status: "disabled" }, "关闭矩阵密钥");
+  const closedUser = await post("/api/v1/users", {
     name: "矩阵关闭用户" + suffix + long,
     username: "matrixclosed_" + suffix,
     password: "Matrix12345!",
     role: "customer",
   }, "创建矩阵关闭用户");
-  await patch("/admin/users/" + closedUser.id, { status: "disabled" }, "关闭矩阵用户");
+  await patch("/api/v1/users/" + closedUser.id, { status: "disabled" }, "关闭矩阵用户");
   fixtures.rollout = {
     openUpstreamName: openUpstream.name,
     closedUpstreamName: closedUpstream.name,
@@ -445,7 +445,7 @@ async function ensureModelsSeeded(page, fixtures) {
   modelsSeeded = true;
   const wide = "matrixupstreammodel" + Date.now().toString(36) + "withaverylongunbreakablenameforoverflow";
   const makeModel = async (name, enabled) => {
-    const response = await page.request.post(baseUrl() + "/admin/upstream-models", {
+    const response = await page.request.post(baseUrl() + "/api/v1/upstream-models", {
       data: { upstream_id: fixtures.upstreamId, name, model_type: "chat", enabled },
     });
     if (!response.ok()) {
@@ -456,7 +456,7 @@ async function ensureModelsSeeded(page, fixtures) {
   const modelA = await makeModel(wide + "a", true);
   await makeModel(wide + "b", true);
   const closedModel = await makeModel(wide + "closed", false);
-  const publicModel = await page.request.post(baseUrl() + "/admin/public-models", {
+  const publicModel = await page.request.post(baseUrl() + "/api/v1/public-models", {
     // W6 ticket 11：必须 enabled —— 渲染器只取 enabled 公开模型（rendering.py :97），
     // 禁用公开模型即使挂了成员也不会渲染，签发连接密钥触发的 apply 照样 502。
     data: { name: "matrixpublicmodel" + Date.now().toString(36) + "withaverylongunbreakablenameforoverflow", routing_mode: "failover", enabled: true },
@@ -468,7 +468,7 @@ async function ensureModelsSeeded(page, fixtures) {
   // W6 ticket 11：公开模型挂一个成员。渲染器跳过无成员公开模型（contract invariant 1），
   // 全库只有无成员公开模型时，签发连接密钥触发的配置下发会以
   // APPLY_FAILED「nothing to render: no public models」502 失败（矩阵 RED 轮实测）。
-  const member = await page.request.post(baseUrl() + "/admin/model-targets", {
+  const member = await page.request.post(baseUrl() + "/api/v1/model-targets", {
     data: { public_model_id: publicJson.id, upstream_model_id: modelA.id, priority: 1 },
   });
   if (!member.ok()) {
@@ -1146,7 +1146,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   await page.locator('[data-slot="public-model-page"]').waitFor({ state: "visible", timeout: 8000 });
   const saveBtn = page.locator('[data-slot="header-save"]').getByRole("button", { name: "保存" }).first();
 
-  await page.route(/\/admin\/public-models\/[^/]+$/, (route) => {
+  await page.route(/\/api\/v1\/public-models\/[^/]+$/, (route) => {
     if (route.request().method() === "PATCH") {
       void route.fulfill({
         status: 500,
@@ -1163,7 +1163,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "矩阵回滚回归", "保存失败后备注输入被清空（回滚契约破坏）");
   const noteDirtyField = page.locator('[data-slot="field-note"] [data-slot="dirty-field"]');
   assert((await noteDirtyField.getAttribute("data-dirty")) === "true", "保存失败后脏标记丢失");
-  await page.unroute(/\/admin\/public-models\/[^/]+$/);
+  await page.unroute(/\/api\/v1\/public-models\/[^/]+$/);
 
   await page.getByRole("button", { name: "恢复备注" }).click();
   const unique = "矩阵公开模型改名" + Date.now().toString(36);
@@ -1178,7 +1178,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
     (await nameDirtyField.getAttribute("data-dirty")) === "false",
     "保存成功后脏标记未清零（保存失败或响应未回填 baseline）",
   );
-  const listed = await (await page.request.get(baseUrl() + "/admin/public-models")).json();
+  const listed = await (await page.request.get(baseUrl() + "/api/v1/public-models")).json();
   // 列表端点返回裸数组（routers_models.list_public_models -> list[dict]），兼容 {items} 形状。
   const savedNames = (Array.isArray(listed) ? listed : listed.items ?? []).map((item) => item.name);
   assert(
@@ -1449,7 +1449,7 @@ async function assertMemberBoard(page, width, fixtures) {
   // 大列表预算（1536 一次）：临时播种 300 个候选模型，页面不被无限拉长、chip 有预算截断与展开。
   if (width >= 1024) {
     for (let index = 0; index < 300; index += 1) {
-      const response = await page.request.post(baseUrl() + "/admin/upstream-models", {
+      const response = await page.request.post(baseUrl() + "/api/v1/upstream-models", {
         data: { upstream_id: fixtures.upstreamId, name: "matrixbulk" + String(index).padStart(3, "0") + "-bulk", model_type: "chat", enabled: true },
       });
       if (!response.ok()) throw new MatrixError("批量播种候选失败 HTTP " + response.status());

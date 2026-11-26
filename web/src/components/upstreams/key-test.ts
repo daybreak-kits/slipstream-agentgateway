@@ -1,6 +1,6 @@
 /**
  * 密钥测试的纯 UI 逻辑（W8 票04）：行内单把与多选批量共用同一入口
- * POST /admin/upstreams/{id}/keys/test。
+ * POST /api/v1/upstreams/{id}/keys/test。
  *
  * 页面只根据这里算出的请求体/按钮文案/toast 摘要发起与展示，不再出现
  * 「点一行却测全部」：单把带 key_id，批量带选中 keys，后端按 scope 只探测

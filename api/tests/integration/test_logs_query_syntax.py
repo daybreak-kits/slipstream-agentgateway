@@ -30,7 +30,7 @@ def _browser(factory):
 
 def test_query_syntax_catalog(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
-    response = _browser(factory).get("/admin/logs/query-syntax")
+    response = _browser(factory).get("/api/v1/logs/query-syntax")
     assert response.status_code == 200
     tokens = response.json()["tokens"]
     assert [token["token"] for token in tokens] == _EXPECTED

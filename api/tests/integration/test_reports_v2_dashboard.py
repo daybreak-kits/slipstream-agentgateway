@@ -82,9 +82,9 @@ def test_money_payloads_carry_report_currency(client, engine_and_sessionmaker, f
     _seed(factory, [{"event_id": "evt_cur", "at_ms": AT - 1000}])
 
     for path in (
-        "/admin/reports/timeseries?range=7d&metric=tokens",
-        "/admin/reports/heatmap?range=7d&metric=tokens",
-        "/admin/reports/flow?range=7d&metric=requests",
+        "/api/v1/reports/timeseries?range=7d&metric=tokens",
+        "/api/v1/reports/heatmap?range=7d&metric=tokens",
+        "/api/v1/reports/flow?range=7d&metric=requests",
     ):
         response = client.get(path)
         assert response.status_code == 200, response.text
@@ -97,12 +97,12 @@ def test_heatmap_money_metric_follows_permissions(client, engine_and_sessionmake
     _seed(factory, [{"event_id": "evt_perm", "at_ms": AT - 1000}])
 
     for metric in ("cost", "spend"):
-        assert client.get(f"/admin/reports/heatmap?range=7d&metric={metric}").status_code == 200
+        assert client.get(f"/api/v1/reports/heatmap?range=7d&metric={metric}").status_code == 200
 
     # 客户有 billing:spend、没有 billing:cost：花费可看，成本必须拒绝。
     customer = _browser(factory, "customer", "u-dash")
-    assert customer.get("/admin/reports/heatmap?range=7d&metric=spend").status_code == 200
-    assert customer.get("/admin/reports/heatmap?range=7d&metric=cost").status_code == 403
+    assert customer.get("/api/v1/reports/heatmap?range=7d&metric=spend").status_code == 200
+    assert customer.get("/api/v1/reports/heatmap?range=7d&metric=cost").status_code == 403
 
 
 def test_range_chips_filter_every_card(client, engine_and_sessionmaker, fixed_now):
@@ -117,20 +117,20 @@ def test_range_chips_filter_every_card(client, engine_and_sessionmaker, fixed_no
         ],
     )
 
-    series = client.get("/admin/reports/timeseries?range=7d&metric=tokens").json()
+    series = client.get("/api/v1/reports/timeseries?range=7d&metric=tokens").json()
     assert series["metric_total"] == 30
 
-    flow = client.get("/admin/reports/flow?range=7d&metric=requests").json()
+    flow = client.get("/api/v1/reports/flow?range=7d&metric=requests").json()
     assert flow["totals"]["requests"] == 2
 
-    heat7 = client.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
+    heat7 = client.get("/api/v1/reports/heatmap?range=7d&metric=tokens").json()
     assert heat7["total"] == 30
     assert heat7["max"] > 0
 
     # 40 天前那条只在 365d 视窗里，7d/30d 都必须排除。
-    heat30 = client.get("/admin/reports/heatmap?range=30d&metric=tokens").json()
+    heat30 = client.get("/api/v1/reports/heatmap?range=30d&metric=tokens").json()
     assert heat30["total"] == 30
-    heat365 = client.get("/admin/reports/heatmap?range=365d&metric=tokens").json()
+    heat365 = client.get("/api/v1/reports/heatmap?range=365d&metric=tokens").json()
     assert heat365["total"] == 45
 
 
@@ -138,16 +138,16 @@ def test_empty_range_renders_zeros_not_nan(client, engine_and_sessionmaker, fixe
     _, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_old", "at_ms": AT - 40 * DAY_MS}])
 
-    series = client.get("/admin/reports/timeseries?range=7d&metric=tokens").json()
+    series = client.get("/api/v1/reports/timeseries?range=7d&metric=tokens").json()
     assert len(series["points"]) == 7
     assert all(point["total"] == 0 for point in series["points"])
     assert series["members"] == []
     assert series["metric_total"] == 0
 
-    heat = client.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
+    heat = client.get("/api/v1/reports/heatmap?range=7d&metric=tokens").json()
     assert heat["max"] == 0
     assert heat["total"] == 0
 
-    flow = client.get("/admin/reports/flow?range=7d&metric=requests").json()
+    flow = client.get("/api/v1/reports/flow?range=7d&metric=requests").json()
     assert flow["links"] == []
     assert flow["totals"]["requests"] == 0

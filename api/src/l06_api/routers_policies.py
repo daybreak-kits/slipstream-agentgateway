@@ -3,7 +3,7 @@
 Every write is dry-run validated through the same IR -> adapter pipeline the
 apply path uses: generic IR rules + adapter capability checks + render. A
 document that would fail apply is rejected with 422 and never stored. Saving
-does not apply; the UI then calls POST /admin/config/apply, so the operator
+does not apply; the UI then calls POST /api/v1/config/apply, so the operator
 sees the resulting revision in the normal rollout history.
 """
 
@@ -125,14 +125,14 @@ def _ensure_valid(
         )
 
 
-@router.get("/admin/policies", dependencies=[Depends(require("policies:read"))])
+@router.get("/api/v1/policies", dependencies=[Depends(require("policies:read"))])
 def current_policies(session: Session = Depends(session_of)) -> dict:
     """Editable document plus the effective data-plane preview and capabilities."""
     config, updated = load_policy_config(session)
     return _policy_payload(session, config, updated)
 
 
-@router.put("/admin/policies", dependencies=[Depends(require("policies:write"))])
+@router.put("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
 def update_policies(payload: PolicyConfigIn, session: Session = Depends(session_of)) -> dict:
     config = payload.config.model_dump()
     guardrail_config, _ = load_guardrail_config(session)
@@ -149,7 +149,7 @@ def update_policies(payload: PolicyConfigIn, session: Session = Depends(session_
     return _policy_payload(session, config, updated)
 
 
-@router.delete("/admin/policies", dependencies=[Depends(require("policies:write"))])
+@router.delete("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
 def reset_policies(session: Session = Depends(session_of)) -> dict:
     updated = reset_config(session, POLICY_KEY)
     session.commit()
@@ -157,7 +157,7 @@ def reset_policies(session: Session = Depends(session_of)) -> dict:
 
 
 @router.post(
-    "/admin/policies/validate",
+    "/api/v1/policies/validate",
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_policies(payload: PolicyConfigIn, session: Session = Depends(session_of)) -> dict:
@@ -198,13 +198,13 @@ def _guardrail_payload(session: Session, config: dict, updated_at_ms: int) -> di
     }
 
 
-@router.get("/admin/guardrails", dependencies=[Depends(require("policies:read"))])
+@router.get("/api/v1/guardrails", dependencies=[Depends(require("policies:read"))])
 def guardrails(session: Session = Depends(session_of)) -> dict:
     config, updated = load_guardrail_config(session)
     return _guardrail_payload(session, config, updated)
 
 
-@router.put("/admin/guardrails", dependencies=[Depends(require("policies:write"))])
+@router.put("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
 def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
     config = payload.config.model_dump()
     policy_config, _ = load_policy_config(session)
@@ -221,7 +221,7 @@ def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(ses
     return _guardrail_payload(session, config, updated)
 
 
-@router.delete("/admin/guardrails", dependencies=[Depends(require("policies:write"))])
+@router.delete("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
 def reset_guardrails(session: Session = Depends(session_of)) -> dict:
     updated = reset_config(session, GUARDRAIL_KEY)
     session.commit()
@@ -229,7 +229,7 @@ def reset_guardrails(session: Session = Depends(session_of)) -> dict:
 
 
 @router.post(
-    "/admin/guardrails/validate",
+    "/api/v1/guardrails/validate",
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
@@ -265,13 +265,13 @@ def _find_server(config: dict, name: str) -> int:
     raise AppError(ErrorCode.NOT_FOUND, f"MCP 服务器不存在: {name}")
 
 
-@router.get("/admin/mcp-servers", dependencies=[Depends(require("policies:read"))])
+@router.get("/api/v1/mcp-servers", dependencies=[Depends(require("policies:read"))])
 def list_mcp_servers(session: Session = Depends(session_of)) -> dict:
     config, updated = load_mcp_config(session)
     return _mcp_payload(session, config, updated)
 
 
-@router.post("/admin/mcp-servers", dependencies=[Depends(require("policies:write"))])
+@router.post("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
 def create_mcp_server(server: McpServerIn, session: Session = Depends(session_of)) -> dict:
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
@@ -294,7 +294,7 @@ def create_mcp_server(server: McpServerIn, session: Session = Depends(session_of
     return _mcp_payload(session, next_config, updated)
 
 
-@router.put("/admin/mcp-servers", dependencies=[Depends(require("policies:write"))])
+@router.put("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
 def replace_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:
     """Whole-document replace used by the raw JSON editor."""
     config = payload.model_dump()
@@ -315,7 +315,7 @@ def replace_mcp_servers(payload: McpConfig, session: Session = Depends(session_o
     return _mcp_payload(session, config, updated)
 
 
-@router.put("/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
+@router.put("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
 def update_mcp_server(
     name: str, server: McpServerIn, session: Session = Depends(session_of)
 ) -> dict:
@@ -341,7 +341,7 @@ def update_mcp_server(
     return _mcp_payload(session, next_config, updated)
 
 
-@router.delete("/admin/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
+@router.delete("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
 def delete_mcp_server(name: str, session: Session = Depends(session_of)) -> Response:
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
@@ -355,7 +355,7 @@ def delete_mcp_server(name: str, session: Session = Depends(session_of)) -> Resp
 
 
 @router.post(
-    "/admin/mcp-servers/validate",
+    "/api/v1/mcp-servers/validate",
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:

@@ -23,10 +23,10 @@
  * 使用临时 SQLite 与临时 ag-config，绝不触碰 3700/3600 与主仓库工作树。
  *
  * 夹具：seed 里所有模型都是正常态。用控制面 API 造两种非正常态（与页面读的是同一份投影）：
- *   - 关闭：PATCH /admin/upstream-models/{id} {enabled:false} → availability.state=closed；
- *   - 冷却：PATCH /admin/upstream-models/{id} {cooldown_until_ms:now+2h} → availability.state=cooling。
+ *   - 关闭：PATCH /api/v1/upstream-models/{id} {enabled:false} → availability.state=closed；
+ *   - 冷却：PATCH /api/v1/upstream-models/{id} {cooldown_until_ms:now+2h} → availability.state=cooling。
  * 未知态是「控制台不认识的状态」，后端投影只有 normal/cooling/closed，只能由响应改写制造：
- * 拦一份 /admin/upstream-models 响应，把一行改成未知 state，断言页面给出「状态未知」而不是装作正常。
+ * 拦一份 /api/v1/upstream-models 响应，把一行改成未知 state，断言页面给出「状态未知」而不是装作正常。
  *
  * 退出码：0 全部 PASS；1 有 FAIL；2 环境/依赖未就绪。
  * 证据：ops/checks/.logs/acceptance/w7-status-columns-<时间戳>/（report.md + *.png，.logs/ 不入库）。
@@ -111,7 +111,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3906 + web 3907（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3906 + web 3907（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 function pythonExecutable() {
@@ -133,7 +133,7 @@ async function waitForHealth(base, timeoutMs = 60_000) {
   let lastError = "";
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) });
       if (response.ok) return true;
       lastError = "HTTP " + response.status;
     } catch (error) {
@@ -156,12 +156,12 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
-/** web 站点：静态托管 web/dist，并把 /admin、/api 反代到隔离 API（保持 cookie 同源）。 */
+/** web 站点：静态托管 web/dist，并把 /api 反代到隔离 API（保持 cookie 同源）。 */
 function startWebServer(port, apiPort) {
   const dist = path.join(WEB_ROOT, "dist");
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1:" + port);
-    if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api")) {
+    if (url.pathname.startsWith("/api")) {
       const headers = { ...req.headers, host: "127.0.0.1:" + apiPort };
       const proxyReq = http.request(
         { hostname: "127.0.0.1", port: apiPort, path: req.url, method: req.method, headers },
@@ -441,7 +441,7 @@ async function runStatusChecks(session) {
   const fixture = { closed: null, cooling: null, normal: null };
 
   await test("status.fixture", "夹具就位：一个上游模型关闭、一个上游模型冷却到两小时后", async () => {
-    const list = await session.apiGet("/admin/upstream-models");
+    const list = await session.apiGet("/api/v1/upstream-models");
     assert(list.status === 200, "读取上游模型失败：" + list.status);
     const items = listItems(list.body);
     const closed = items.find((item) => item.name === CLOSED_MODEL);
@@ -450,7 +450,7 @@ async function runStatusChecks(session) {
     assert(closed && cooling && normal, "种子里缺少夹具模型：" + JSON.stringify(items.map((item) => item.name)));
 
     const patch = async (id, data, label) => {
-      const response = await page.request.patch(session.apiBase + "/admin/upstream-models/" + id, {
+      const response = await page.request.patch(session.apiBase + "/api/v1/upstream-models/" + id, {
         data,
         headers: { "Content-Type": "application/json" },
       });
@@ -474,7 +474,7 @@ async function runStatusChecks(session) {
     fixture.normal = normal.id;
     fixture.cooldownUntilMs = Number(coolingBody.availability?.cooldown_until_ms ?? until);
     // 非正常模型的行数（页面上的状态图标应恰好这么多：正常模型不出图标）。
-    const after = await session.apiGet("/admin/upstream-models");
+    const after = await session.apiGet("/api/v1/upstream-models");
     fixture.expectedIcons = listItems(after.body).filter(
       (item) => item.availability && item.availability.state !== "normal",
     ).length;
@@ -622,7 +622,7 @@ async function runStatusChecks(session) {
       // 保留原来的信封形状（裸数组或 {items}），只换掉一行的状态投影。
       await route.fulfill({ response, json: Array.isArray(body) ? items : { ...body, items } });
     };
-    await page.route((url) => url.pathname === "/admin/upstream-models", rewrite);
+    await page.route((url) => url.pathname === "/api/v1/upstream-models", rewrite);
     await page.goto(session.base + "/models", { waitUntil: "domcontentloaded", timeout: 30000 });
     await settle(page, { quietMs: 400 });
     const first = await page.locator(ICON).count();
@@ -637,7 +637,7 @@ async function runStatusChecks(session) {
     await shot(page, "status-unknown");
     await page.mouse.move(0, 0);
     await page.waitForTimeout(250);
-    await page.unroute((url) => url.pathname === "/admin/upstream-models", rewrite);
+    await page.unroute((url) => url.pathname === "/api/v1/upstream-models", rewrite);
     return "图标 unknown · 文案「" + panel.text + "」";
   });
 
@@ -755,7 +755,7 @@ async function runStatusChecks(session) {
     const previous = page.viewportSize();
     await page.setViewportSize({ width: 1440, height: 900 });
     // 主题的真源在服务端偏好（localStorage 只是首屏加速），按真实路径切主题。
-    const prefs = await page.request.put(session.apiBase + "/admin/auth/preferences", {
+    const prefs = await page.request.put(session.apiBase + "/api/v1/auth/preferences", {
       data: { theme: "dark", notify_email: true, notify_browser: false, notify_weekly: true, bio: "" },
       headers: { "Content-Type": "application/json" },
     });
@@ -778,7 +778,7 @@ async function runStatusChecks(session) {
     await shot(page, "status-dark");
     await page.mouse.move(0, 0);
     // 还原主题（服务端偏好是跨会话的真源，验收完要恢复跟随系统）。
-    await page.request.put(session.apiBase + "/admin/auth/preferences", {
+    await page.request.put(session.apiBase + "/api/v1/auth/preferences", {
       data: { theme: "system", notify_email: true, notify_browser: false, notify_weekly: true, bio: "" },
       headers: { "Content-Type": "application/json" },
     });

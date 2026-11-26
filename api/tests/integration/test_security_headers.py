@@ -33,7 +33,7 @@ def _sha256(text: str) -> str:
 
 
 def test_console_responses_carry_security_headers(anon_client):
-    response = anon_client.get("/admin/health")
+    response = anon_client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
@@ -50,7 +50,7 @@ def test_console_responses_carry_security_headers(anon_client):
 
 
 def test_auth_rejection_still_carries_security_headers(anon_client):
-    response = anon_client.get("/admin/auth/me")
+    response = anon_client.get("/api/v1/auth/me")
     assert response.status_code == 401
     assert response.headers["x-content-type-options"] == "nosniff"
     assert "content-security-policy" in response.headers
@@ -80,7 +80,7 @@ def test_server_header_set_by_the_app_is_removed():
     async def send(message: dict) -> None:
         sent.append(message)
 
-    scope = {"type": "http", "path": "/admin/health", "headers": []}
+    scope = {"type": "http", "path": "/api/v1/health", "headers": []}
     asyncio.run(SecurityHeadersMiddleware(app)(scope, None, send))
 
     headers = dict(sent[0]["headers"])

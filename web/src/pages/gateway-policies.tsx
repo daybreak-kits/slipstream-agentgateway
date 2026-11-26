@@ -31,7 +31,7 @@ import type { GuardrailConfig, PolicyConfig } from "@/lib/policies";
  *
  * 共用保存链：三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
  * 页级动作条统一「试运行校验 → 保存并下发」——保存按分区顺序 PUT，
- * 全部成功后调用一次 POST /admin/config/apply，生成配置修订留档。
+ * 全部成功后调用一次 POST /api/v1/config/apply，生成配置修订留档。
  * 任一分区失败即停止（不 apply），已落库分区在修复后重新保存。
  */
 
@@ -195,16 +195,16 @@ export function GatewayPoliciesPage() {
 
   const pending = policies.isPending || guardrails.isPending || mcpServers.isPending;
   const loadError = policies.isError
-    ? { title: "策略配置加载失败", description: policies.error.message + "（GET /admin/policies）" }
+    ? { title: "策略配置加载失败", description: policies.error.message + "（GET /api/v1/policies）" }
     : guardrails.isError
       ? {
           title: "护栏配置加载失败",
-          description: guardrails.error.message + "（GET /admin/guardrails）",
+          description: guardrails.error.message + "（GET /api/v1/guardrails）",
         }
       : mcpServers.isError
         ? {
             title: "MCP 配置加载失败",
-            description: mcpServers.error.message + "（GET /admin/mcp-servers）",
+            description: mcpServers.error.message + "（GET /api/v1/mcp-servers）",
           }
         : null;
 

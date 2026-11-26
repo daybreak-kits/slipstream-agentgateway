@@ -1,6 +1,6 @@
 import type { AdminRole } from "./types";
 
-/** 内置角色顺序与后端 l05_service/rbac.py 一致；自定义角色从 /admin/roles 读取。 */
+/** 内置角色顺序与后端 l05_service/rbac.py 一致；自定义角色从 /api/v1/roles 读取。 */
 export const ADMIN_ROLES: readonly AdminRole[] = ["admin", "customer", "reseller"];
 
 export const ROLE_LABEL: Record<string, string> = {

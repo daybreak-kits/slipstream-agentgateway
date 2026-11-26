@@ -99,7 +99,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3898 + web 3899（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3898 + web 3899（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 const isolatedSite = createIsolatedSite({
@@ -477,7 +477,7 @@ async function main() {
     const session = await openSession(browser, { base, apiBase: base, role: "admin" });
     const outcome = await session.login(ADMIN_CRED);
     assert(outcome.ok, "登录失败：" + outcome.message);
-    const models = await session.apiGet("/admin/public-models");
+    const models = await session.apiGet("/api/v1/public-models");
     assert(models.status === 200, "读取公开模型列表失败：" + models.status);
     const items = Array.isArray(models.body) ? models.body : models.body.items ?? [];
     assert(items.length >= 1, "seed 缺少公开模型，无法验收");

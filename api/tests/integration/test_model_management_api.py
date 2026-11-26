@@ -58,7 +58,7 @@ def _create_upstream_model(client, upstream_id: str, name: str = "glm-6", **extr
         "parameters": PARAMETERS,
     }
     body.update(extra)
-    response = client.post("/admin/upstream-models", json=body)
+    response = client.post("/api/v1/upstream-models", json=body)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -111,7 +111,7 @@ def test_upstream_model_metadata_roundtrip(client, engine_and_sessionmaker):
     assert Decimal(created["markup"]) == Decimal("1.3")
 
     # GET is the table source: joined upstream names + reference count.
-    listed = client.get("/admin/upstream-models?page_size=200").json()
+    listed = client.get("/api/v1/upstream-models?page_size=200").json()
     seeded = _find(listed, ids["upstream_model_id"])
     assert seeded["upstream_name"] == "upstream-example"
     assert seeded["target_count"] == 1
@@ -119,7 +119,7 @@ def test_upstream_model_metadata_roundtrip(client, engine_and_sessionmaker):
     assert seeded["parameters"]["input_types"] == ["text"]
 
     patched = client.patch(
-        f"/admin/upstream-models/{created['id']}",
+        f"/api/v1/upstream-models/{created['id']}",
         json={
             "name": "glm-6-air",
             "model_type": "rerank",
@@ -140,7 +140,7 @@ def test_upstream_model_metadata_roundtrip(client, engine_and_sessionmaker):
 def test_parameters_validation(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = "/admin/upstream-models"
+    url = "/api/v1/upstream-models"
 
     negative = client.post(
         url,
@@ -201,7 +201,7 @@ def test_reasoning_level_declaration_roundtrip(client, engine_and_sessionmaker):
     assert created["parameters"]["default_reasoning_level"] == "medium"
 
     # 未声明 = 空集合与空串；读取端始终拿到完整形状。
-    listed = client.get("/admin/upstream-models?page_size=200").json()
+    listed = client.get("/api/v1/upstream-models?page_size=200").json()
     seeded = _find(listed, ids["upstream_model_id"])
     assert seeded["parameters"]["reasoning_levels"] == []
     assert seeded["parameters"]["default_reasoning_level"] == ""
@@ -211,7 +211,7 @@ def test_reasoning_level_declaration_validation(client, engine_and_sessionmaker)
     """未知档位、非列表、默认档不在声明集合内都拒绝。"""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = "/admin/upstream-models"
+    url = "/api/v1/upstream-models"
 
     unknown_level = client.post(
         url,
@@ -274,20 +274,20 @@ def test_cost_fields_hidden_without_billing_cost(client, engine_and_sessionmaker
         client, ids["upstream_id"], name="priced", cost_input_per_1m="3", markup="2"
     )
 
-    owner_row = _find(client.get("/admin/upstream-models?page_size=200").json(), created["id"])
+    owner_row = _find(client.get("/api/v1/upstream-models?page_size=200").json(), created["id"])
     assert "cost_input_per_1m" in owner_row
     assert "markup" in owner_row
 
     # W10 ticket 44：客户角色不再带 upstream_models:read，字段过滤改由自定义只读角色验证。
     role = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={"name": "模型只读", "permissions": ["upstream_models:read"]},
     )
     assert role.status_code == 201, role.text
     viewer_id = make_admin(factory, username="model-viewer", role=role.json()["key"])
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer_id))
-    customer = browser.get("/admin/upstream-models?page_size=200")
+    customer = browser.get("/api/v1/upstream-models?page_size=200")
     assert customer.status_code == 200, customer.text
     viewer_row = _find(customer.json(), created["id"])
     # Field-level filtering: the keys are absent, never null.
@@ -302,7 +302,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     second = _create_upstream_model(client, ids["upstream_id"], name="glm-6-air")
 
     created = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "fast",
             "routing_mode": "failover",
@@ -323,7 +323,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     # weighted requires weight >= 1 (renderer rule), conditional only the last may
     # omit "when"; duplicate members are rejected.
     weighted = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "w",
             "routing_mode": "weighted",
@@ -332,7 +332,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     )
     assert weighted.status_code == 422
     conditional = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "c",
             "routing_mode": "conditional",
@@ -348,7 +348,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     )
     assert conditional.status_code == 201, conditional.text
     bad_conditional = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "c2",
             "routing_mode": "conditional",
@@ -360,7 +360,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     )
     assert bad_conditional.status_code == 422
     duplicate = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "dup",
             "targets": [
@@ -371,7 +371,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     )
     assert duplicate.status_code == 422
     # Nothing half-created: the rejected names never landed.
-    names = {item["name"] for item in client.get("/admin/public-models").json()}
+    names = {item["name"] for item in client.get("/api/v1/public-models").json()}
     assert "dup" not in names
 
 
@@ -380,7 +380,7 @@ def test_patch_targets_replaces_atomically(client, engine_and_sessionmaker):
     ids = seed_channel(engine, factory)
     second = _create_upstream_model(client, ids["upstream_id"], name="glm-6-air")
     created = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "members",
             "targets": [
@@ -392,7 +392,7 @@ def test_patch_targets_replaces_atomically(client, engine_and_sessionmaker):
     kept_id = created["targets"][0]["id"]
 
     replaced = client.patch(
-        f"/admin/public-models/{created['id']}",
+        f"/api/v1/public-models/{created['id']}",
         json={
             "targets": [
                 {"upstream_model_id": ids["upstream_model_id"], "priority": 5},
@@ -408,11 +408,11 @@ def test_patch_targets_replaces_atomically(client, engine_and_sessionmaker):
     assert [row["priority"] for row in rows] == [5, 6]
 
     shrunk = client.patch(
-        f"/admin/public-models/{created['id']}",
+        f"/api/v1/public-models/{created['id']}",
         json={"targets": [{"upstream_model_id": second["id"], "priority": 1}]},
     )
     assert shrunk.status_code == 200
-    remaining = client.get(f"/admin/model-targets?public_model_id={created['id']}").json()
+    remaining = client.get(f"/api/v1/model-targets?public_model_id={created['id']}").json()
     assert [row["upstream_model_id"] for row in remaining] == [second["id"]]
 
 
@@ -420,42 +420,42 @@ def test_referenced_upstream_model_cannot_be_deleted(client, engine_and_sessionm
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
 
-    blocked = client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}")
+    blocked = client.delete(f"/api/v1/upstream-models/{ids['upstream_model_id']}")
     assert blocked.status_code == 409, blocked.text
     assert blocked.json()["code"] == "CONFLICT"
     assert blocked.json()["details"]["public_model_id"] == ids["public_id"]
 
     # A member list can never be emptied (at least one member), so freeing the
     # reference means deleting the alias row itself.
-    emptied = client.patch(f"/admin/public-models/{ids['public_id']}", json={"targets": []})
+    emptied = client.patch(f"/api/v1/public-models/{ids['public_id']}", json={"targets": []})
     assert emptied.status_code == 422
-    assert client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code == 409
+    assert client.delete(f"/api/v1/upstream-models/{ids['upstream_model_id']}").status_code == 409
 
-    assert client.delete(f"/admin/public-models/{ids['public_id']}").status_code == 204
-    assert client.delete(f"/admin/upstream-models/{ids['upstream_model_id']}").status_code == 204
-    assert client.delete("/admin/upstream-models/does_not_exist").status_code == 404
+    assert client.delete(f"/api/v1/public-models/{ids['public_id']}").status_code == 204
+    assert client.delete(f"/api/v1/upstream-models/{ids['upstream_model_id']}").status_code == 204
+    assert client.delete("/api/v1/upstream-models/does_not_exist").status_code == 404
 
 
 def test_public_model_delete_cascades_members(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "short-lived",
             "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 1}],
         },
     ).json()
 
-    assert client.delete(f"/admin/public-models/{created['id']}").status_code == 204
-    remaining = client.get("/admin/model-targets?page_size=200").json()
+    assert client.delete(f"/api/v1/public-models/{created['id']}").status_code == 204
+    remaining = client.get("/api/v1/model-targets?page_size=200").json()
     assert all(row["public_model_id"] != created["id"] for row in remaining)
 
 
 def test_close_enable_cooldown_release(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
 
     closed = client.patch(url, json={"enabled": False})
     assert closed.status_code == 200, closed.text
@@ -480,7 +480,7 @@ def test_close_enable_cooldown_release(client, engine_and_sessionmaker):
 
     # Public models have no cooldown concept (ADR-025): the write is refused with
     # an explicit explanation instead of silently cooling the public alias.
-    public_url = f"/admin/public-models/{ids['public_id']}"
+    public_url = f"/api/v1/public-models/{ids['public_id']}"
     public_cooling = client.patch(public_url, json={"cooldown_until_ms": _future_ms()})
     assert public_cooling.status_code == 422, public_cooling.text
     assert public_cooling.json()["code"] == "VALIDATION_ERROR"
@@ -494,13 +494,13 @@ def test_enable_inside_schedule_window_skips_only_current_window(client, engine_
     解除 does not undo the anchored exception (ticket 02)."""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
 
     closed = client.patch(url, json={"enabled": False})
     assert closed.json()["availability"]["state"] == "closed"
 
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -523,7 +523,7 @@ def test_enable_inside_schedule_window_skips_only_current_window(client, engine_
     assert body["availability"]["window_skip_until_ms"] == skip["skip_until_ms"]
 
     # The rule survives untouched apart from the anchored exception.
-    listed = [r for r in client.get("/admin/availability-rules").json() if r["id"] == rule_id]
+    listed = [r for r in client.get("/api/v1/availability-rules").json() if r["id"] == rule_id]
     assert listed and listed[0]["recurrence"] == "daily"
     with factory() as session:
         from l04_repo.orm import AvailabilityRuleORM
@@ -546,14 +546,14 @@ def test_enable_inside_schedule_window_skips_only_current_window(client, engine_
 def test_enable_outside_schedule_window_does_not_skip(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
 
     # A weekday that is neither today nor yesterday can never contain now,
     # whatever wall-clock time the suite runs at.
     today = datetime.fromtimestamp(now_ms() / 1000, tz=UTC).isoweekday()
     other_day = today % 7 + 1
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -582,9 +582,9 @@ def test_public_model_enable_never_skips_because_public_cooldowns_are_illegal(
     be closed/opened — an enable has no window exception to write."""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/public-models/{ids['public_id']}"
+    url = f"/api/v1/public-models/{ids['public_id']}"
     rejected = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "public_model",
@@ -610,9 +610,9 @@ def test_release_inside_a_window_skips_only_that_window_and_keeps_the_rule(
     """ticket 02「解除」: delete the once rule; hit a periodic window -> skip."""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -625,7 +625,7 @@ def test_release_inside_a_window_skips_only_that_window_and_keeps_the_rule(
     rule_id = created.json()["id"]
 
     cooling = _find(
-        client.get("/admin/upstream-models?page_size=200").json(),
+        client.get("/api/v1/upstream-models?page_size=200").json(),
         ids["upstream_model_id"],
     )
     assert cooling["availability"]["state"] == "cooling"
@@ -640,7 +640,7 @@ def test_release_inside_a_window_skips_only_that_window_and_keeps_the_rule(
 
     # The periodic rule survives, only this window is skipped.
     listed = [
-        rule for rule in client.get("/admin/availability-rules").json() if rule["id"] == rule_id
+        rule for rule in client.get("/api/v1/availability-rules").json() if rule["id"] == rule_id
     ]
     assert listed and listed[0]["recurrence"] == "daily"
 
@@ -658,7 +658,7 @@ def test_batch_enable_reports_skipped_windows(client, engine_and_sessionmaker):
     ids = seed_channel(engine, factory)
     free = _create_upstream_model(client, ids["upstream_id"], name="batch-cool")
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -671,7 +671,7 @@ def test_batch_enable_reports_skipped_windows(client, engine_and_sessionmaker):
     rule_id = created.json()["id"]
 
     batch = client.patch(
-        "/admin/upstream-models/batch",
+        "/api/v1/upstream-models/batch",
         json={"ids": [free["id"], ids["upstream_model_id"]], "action": "enable"},
     )
     assert batch.status_code == 200, batch.text
@@ -686,7 +686,7 @@ def test_upstream_cooldown_leaves_data_plane_until_expiry(client, engine_and_ses
     ids = seed_channel(engine, factory)
     healthy = _create_upstream_model(client, ids["upstream_id"], name="healthy-model")
     created_pm = client.post(
-        "/admin/public-models",
+        "/api/v1/public-models",
         json={
             "name": "healthy-pm",
             "targets": [{"upstream_model_id": healthy["id"], "priority": 1}],
@@ -697,7 +697,7 @@ def test_upstream_cooldown_leaves_data_plane_until_expiry(client, engine_and_ses
     from l05_service.rendering import build_render_plan
 
     patched = client.patch(
-        f"/admin/upstream-models/{ids['upstream_model_id']}",
+        f"/api/v1/upstream-models/{ids['upstream_model_id']}",
         json={"cooldown_until_ms": _future_ms()},
     )
     assert patched.status_code == 200
@@ -722,7 +722,7 @@ def test_upstream_cooldown_leaves_data_plane_until_expiry(client, engine_and_ses
         rule.expires_at_ms = now_ms() - 1
         session.commit()
     listed = _find(
-        client.get("/admin/upstream-models?page_size=200").json(),
+        client.get("/api/v1/upstream-models?page_size=200").json(),
         ids["upstream_model_id"],
     )
     assert listed["availability"]["state"] == "normal"
@@ -742,42 +742,42 @@ def test_batch_availability_and_delete_partial_success(client, engine_and_sessio
 
     deadline = _future_ms(60_000)
     cooled = client.patch(
-        "/admin/upstream-models/batch",
+        "/api/v1/upstream-models/batch",
         json={"ids": [free["id"]], "action": "cooldown", "cooldown_until_ms": deadline},
     )
     assert cooled.status_code == 200, cooled.text
     assert cooled.json()["changed"] == [free["id"]]
     assert cooled.json()["failed"] == []
     assert (
-        _find(client.get("/admin/upstream-models?page_size=200").json(), free["id"])[
+        _find(client.get("/api/v1/upstream-models?page_size=200").json(), free["id"])[
             "availability"
         ]["state"]
         == "cooling"
     )
 
     released = client.patch(
-        "/admin/upstream-models/batch", json={"ids": [free["id"]], "action": "release"}
+        "/api/v1/upstream-models/batch", json={"ids": [free["id"]], "action": "release"}
     )
     assert released.json()["changed"] == [free["id"]]
     assert (
-        _find(client.get("/admin/upstream-models?page_size=200").json(), free["id"])[
+        _find(client.get("/api/v1/upstream-models?page_size=200").json(), free["id"])[
             "availability"
         ]["state"]
         == "normal"
     )
 
     missing_deadline = client.patch(
-        "/admin/upstream-models/batch", json={"ids": [free["id"]], "action": "cooldown"}
+        "/api/v1/upstream-models/batch", json={"ids": [free["id"]], "action": "cooldown"}
     )
     assert missing_deadline.status_code == 422
     # 排期 is out of scope: the action is rejected by the schema, never degraded.
     scheduled = client.patch(
-        "/admin/upstream-models/batch", json={"ids": [free["id"]], "action": "schedule"}
+        "/api/v1/upstream-models/batch", json={"ids": [free["id"]], "action": "schedule"}
     )
     assert scheduled.status_code == 422
 
     deleted = client.patch(
-        "/admin/upstream-models/batch",
+        "/api/v1/upstream-models/batch",
         json={"ids": [ids["upstream_model_id"], free["id"], "does_not_exist"], "action": "delete"},
     )
     assert deleted.status_code == 200, deleted.text
@@ -869,7 +869,7 @@ def test_batch_cooldown_reports_conflicts_as_failed_items(client, engine_and_ses
     free = _create_upstream_model(client, ids["upstream_id"], name="free-batch")
     windowed = _create_upstream_model(client, ids["upstream_id"], name="windowed-batch")
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -882,7 +882,7 @@ def test_batch_cooldown_reports_conflicts_as_failed_items(client, engine_and_ses
     rule_id = created.json()["id"]
 
     result = client.patch(
-        "/admin/upstream-models/batch",
+        "/api/v1/upstream-models/batch",
         json={
             "ids": [free["id"], windowed["id"], ids["upstream_model_id"]],
             "action": "cooldown",
@@ -907,7 +907,7 @@ def test_batch_cooldown_reports_conflicts_as_failed_items(client, engine_and_ses
             session.get(AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", windowed["id"]))
             is None
         )
-    windowed_row = _find(client.get("/admin/upstream-models?page_size=200").json(), windowed["id"])
+    windowed_row = _find(client.get("/api/v1/upstream-models?page_size=200").json(), windowed["id"])
     assert windowed_row["availability"]["state"] == "cooling"
     assert windowed_row["availability"]["cooldown_until_ms"] == failure["details"]["window_end_ms"]
 
@@ -919,7 +919,7 @@ def test_availability_rule_writes_apply_a_revision(client, engine_and_sessionmak
     # only route out of the rendered config.
     before = _revision_count(factory)
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -934,13 +934,13 @@ def test_availability_rule_writes_apply_a_revision(client, engine_and_sessionmak
 
     rule_id = created.json()["id"]
     assert (
-        client.patch(f"/admin/availability-rules/{rule_id}", json={"note": "维护窗口"}).status_code
+        client.patch(f"/api/v1/availability-rules/{rule_id}", json={"note": "维护窗口"}).status_code
         == 200
     )
     assert _revision_count(factory) == before + 2
     assert _last_reason(factory) == "availability-rule-update"
 
-    assert client.delete(f"/admin/availability-rules/{rule_id}").status_code == 204
+    assert client.delete(f"/api/v1/availability-rules/{rule_id}").status_code == 204
     assert _revision_count(factory) == before + 3
     assert _last_reason(factory) == "availability-rule-delete"
 
@@ -949,7 +949,7 @@ def test_model_availability_writes_apply_a_revision(client, engine_and_sessionma
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     _keep_renderable(factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
 
     before = _revision_count(factory)
     assert client.patch(url, json={"cooldown_until_ms": _future_ms()}).status_code == 200
@@ -969,7 +969,7 @@ def test_public_model_enable_applies_a_revision(client, engine_and_sessionmaker)
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     _keep_renderable(factory)
-    url = f"/admin/public-models/{ids['public_id']}"
+    url = f"/api/v1/public-models/{ids['public_id']}"
     before = _revision_count(factory)
     assert client.patch(url, json={"enabled": False}).status_code == 200
     assert _revision_count(factory) == before + 1
@@ -986,7 +986,7 @@ def test_batch_availability_writes_apply_one_revision(client, engine_and_session
     before = _revision_count(factory)
     assert (
         client.patch(
-            "/admin/upstream-models/batch",
+            "/api/v1/upstream-models/batch",
             json={"ids": [free["id"]], "action": "cooldown", "cooldown_until_ms": _future_ms()},
         ).status_code
         == 200

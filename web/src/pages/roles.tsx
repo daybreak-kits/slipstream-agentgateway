@@ -72,7 +72,7 @@ export function AdminsPage() {
       toast.success("角色已保存", { description: role.name });
       setDrawerOpen(false);
       invalidate();
-      // 权限变化影响当前登录人自己的可用操作，刷新 /admin/auth/me
+      // 权限变化影响当前登录人自己的可用操作，刷新 /api/v1/auth/me
       void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
     },
     onError: (error) => toast.error("保存角色失败", { description: describeApiError(error) }),
@@ -209,7 +209,7 @@ export function AdminsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-2sm text-faint">
           共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
-          /admin/permissions）提供
+          /api/v1/permissions）提供
         </p>
         <span className="ml-auto flex items-center gap-1.5">
           <Button

@@ -17,7 +17,7 @@ def test_upstream_model_prices_are_editable_and_validated(client, engine_and_ses
         "cost_output_per_1m": "10",
         "markup": "1.2",
     }
-    patched = client.patch("/admin/upstream-models/umdl_test", json=body)
+    patched = client.patch("/api/v1/upstream-models/umdl_test", json=body)
     assert patched.status_code == 200, patched.text
     row = patched.json()
     assert row["cost_input_per_1m"] == "2.500000"
@@ -25,20 +25,22 @@ def test_upstream_model_prices_are_editable_and_validated(client, engine_and_ses
     assert row["markup"] == "1.2000"
 
     # Explicit null clears a price back to unpriced.
-    cleared = client.patch("/admin/upstream-models/umdl_test", json={"cost_input_per_1m": None})
+    cleared = client.patch("/api/v1/upstream-models/umdl_test", json={"cost_input_per_1m": None})
     assert cleared.status_code == 200
     assert cleared.json()["cost_input_per_1m"] is None
 
-    assert client.patch("/admin/upstream-models/umdl_test", json={"markup": "0"}).status_code == 422
-    negative = client.patch("/admin/upstream-models/umdl_test", json={"markup": "-1"})
+    assert (
+        client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "0"}).status_code == 422
+    )
+    negative = client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "-1"})
     assert negative.status_code == 422
     assert (
         client.patch(
-            "/admin/upstream-models/umdl_test", json={"cost_output_per_1m": "-0.01"}
+            "/api/v1/upstream-models/umdl_test", json={"cost_output_per_1m": "-0.01"}
         ).status_code
         == 422
     )
-    assert client.patch("/admin/upstream-models/nope", json={"markup": "1.2"}).status_code == 404
+    assert client.patch("/api/v1/upstream-models/nope", json={"markup": "1.2"}).status_code == 404
 
 
 def test_upstream_model_cost_fields_are_hidden_without_billing_cost(
@@ -47,29 +49,29 @@ def test_upstream_model_cost_fields_are_hidden_without_billing_cost(
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
     # W10 ticket 44：客户角色不再带 upstream_models:read，上游模型目录对客户关闭。
     customer = make_admin(factory, username="pricing-viewer", role="customer")
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, customer))
-    assert browser.get("/admin/upstream-models").status_code == 403
+    assert browser.get("/api/v1/upstream-models").status_code == 403
     # 公开模型只暴露已售花费单价，售价读挂在 public_models:read 下，仍可读。
-    price_row = browser.get("/admin/prices/public-models").json()[0]
+    price_row = browser.get("/api/v1/prices/public-models").json()[0]
     assert price_row["price_input_per_1m"] == "3.000000"
     assert "cost_input_per_1m" not in price_row
 
     # 有 upstream_models:read 但无 billing:cost 的自定义角色：成本键整体缺席。
     created = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={"name": "价目只读", "permissions": ["upstream_models:read"]},
     )
     assert created.status_code == 201, created.text
     viewer = make_admin(factory, username="pricing-model-viewer", role=created.json()["key"])
     viewer_browser = _app_client(factory)
     viewer_browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer))
-    rows = viewer_browser.get("/admin/upstream-models").json()
+    rows = viewer_browser.get("/api/v1/upstream-models").json()
     assert rows[0]["name"] == "glm-5.3"
     assert "cost_input_per_1m" not in rows[0]
     assert "cost_output_per_1m" not in rows[0]
@@ -80,10 +82,10 @@ def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionm
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    rows = client.get("/admin/prices/public-models").json()
+    rows = client.get("/api/v1/prices/public-models").json()
     assert len(rows) == 1
     flagship = rows[0]
     assert flagship["public_model_id"] == "pmdl_test"
@@ -92,7 +94,7 @@ def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionm
     assert flagship["read_only"] is True
     assert flagship["available"] is True
     # Read-only means no write verb is exposed on this derived view.
-    assert client.post("/admin/prices/public-models", json={}).status_code == 405
+    assert client.post("/api/v1/prices/public-models", json={}).status_code == 405
     # Nothing is persisted by reading the derived average: it is computed.
 
 
@@ -124,7 +126,7 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
         )
         session.commit()
 
-    admin_rows = client.get("/admin/billing/ledger").json()
+    admin_rows = client.get("/api/v1/billing/ledger").json()
     assert len(admin_rows) == 1
     row = admin_rows[0]
     assert row["cost_micro"] == 800
@@ -135,12 +137,12 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
     # 普通用户: billing:spend + ledger:read but no billing:cost -> spend only, 且只见自己
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
-    user_rows = browser.get("/admin/billing/ledger").json()
+    user_rows = browser.get("/api/v1/billing/ledger").json()
     assert len(user_rows) == 1
     assert user_rows[0]["spend_micro"] == 960
     assert "cost_micro" not in user_rows[0]
     assert "margin_micro" not in user_rows[0]
-    assert browser.get("/admin/cost/entries").status_code == 404
+    assert browser.get("/api/v1/cost/entries").status_code == 404
 
 
 def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
@@ -152,7 +154,7 @@ def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     created = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={
             "name": "价目维护",
             "description": "可维护上游模型，但看不到成本",
@@ -163,10 +165,10 @@ def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
     operator = make_admin(factory, username="pricing-editor", role=created.json()["key"])
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, operator))
-    denied = browser.patch("/admin/upstream-models/umdl_test", json={"markup": "1.2"})
+    denied = browser.patch("/api/v1/upstream-models/umdl_test", json={"markup": "1.2"})
     assert denied.status_code == 403
     denied_create = browser.post(
-        "/admin/upstream-models",
+        "/api/v1/upstream-models",
         json={
             "upstream_id": "ups_test",
             "name": "glm-6",
@@ -175,7 +177,7 @@ def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
         },
     )
     assert denied_create.status_code == 403
-    rows = browser.get("/admin/upstream-models").json()
+    rows = browser.get("/api/v1/upstream-models").json()
     assert rows[0]["name"] == "glm-5.3"
     assert "markup" not in rows[0]
 
@@ -185,21 +187,21 @@ def test_editing_price_book_updates_the_derived_public_price(client, engine_and_
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    first = client.get("/admin/prices/public-models").json()[0]
+    first = client.get("/api/v1/prices/public-models").json()[0]
     assert first["price_input_per_1m"] == "3.000000"
     assert first["price_output_per_1m"] == "12.000000"
 
-    client.patch("/admin/upstream-models/umdl_test", json={"markup": "2"})
-    second = client.get("/admin/prices/public-models").json()[0]
+    client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "2"})
+    second = client.get("/api/v1/prices/public-models").json()[0]
     assert second["price_input_per_1m"] == "5.000000"
     assert second["price_output_per_1m"] == "20.000000"
 
     # 清空输入价：输入价变 null，输出价仍可计算，公开模型仍算可计算。
-    client.patch("/admin/upstream-models/umdl_test", json={"cost_input_per_1m": None})
-    third = client.get("/admin/prices/public-models").json()[0]
+    client.patch("/api/v1/upstream-models/umdl_test", json={"cost_input_per_1m": None})
+    third = client.get("/api/v1/prices/public-models").json()[0]
     assert third["price_input_per_1m"] is None
     assert third["price_output_per_1m"] == "20.000000"
     assert third["available"] is True
@@ -225,7 +227,7 @@ def test_ui_priced_model_bills_from_model_row_with_empty_price_books(
     # UI path: create the model with its cost fields (no markup sent). A fresh
     # name keeps the resolver off the unpriced seed row of the same name.
     created = client.post(
-        "/admin/upstream-models",
+        "/api/v1/upstream-models",
         json={
             "upstream_id": seed["upstream_id"],
             "name": "glm-5.3-air",
@@ -279,7 +281,7 @@ def test_cache_price_on_the_model_row_bills_cache_tokens(client, engine_and_sess
     seed = seed_channel(engine, factory)
     now = now_ms()
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={
             "cost_input_per_1m": "2.5",
             "cost_output_per_1m": "10",

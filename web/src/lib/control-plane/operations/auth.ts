@@ -1,6 +1,6 @@
 import type { OperationOptions } from "../types";
 
-/** GET /admin/auth/me 的形状（permissions 由 RBAC 填充）。 */
+/** GET /api/v1/auth/me 的形状（permissions 由 RBAC 填充）。 */
 export interface AdminIdentity {
   id: string;
   username: string;

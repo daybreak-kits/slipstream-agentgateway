@@ -1,4 +1,4 @@
-"""Availability-rule creation: POST /admin/availability-rules (ADR-004).
+"""Availability-rule creation: POST /api/v1/availability-rules (ADR-004).
 
 Regression: the route passed scope/scope_id into validate_rule_payload, which
 only accepted recurrence/expires/schedule, so every POST raised TypeError -> 500.
@@ -36,11 +36,11 @@ def _future_ms() -> int:
 
 
 def _post(client, body: dict):
-    return client.post("/admin/availability-rules", json=body)
+    return client.post("/api/v1/availability-rules", json=body)
 
 
 def _list(client) -> list[dict]:
-    response = client.get("/admin/availability-rules")
+    response = client.get("/api/v1/availability-rules")
     assert response.status_code == 200
     return response.json()
 
@@ -166,22 +166,22 @@ def test_rule_patch_and_delete(client, engine_and_sessionmaker):
     ).json()
 
     extended = client.patch(
-        f"/admin/availability-rules/{created['id']}",
+        f"/api/v1/availability-rules/{created['id']}",
         json={"note": "延期", "expires_at_ms": _future_ms() + 1000},
     )
     assert extended.status_code == 200, extended.text
     assert extended.json()["note"] == "延期"
 
     invalid = client.patch(
-        f"/admin/availability-rules/{created['id']}",
+        f"/api/v1/availability-rules/{created['id']}",
         json={"expires_at_ms": None},
     )
     assert invalid.status_code == 422
     assert invalid.json()["code"] == "VALIDATION_ERROR"
 
-    assert client.delete(f"/admin/availability-rules/{created['id']}").status_code == 204
+    assert client.delete(f"/api/v1/availability-rules/{created['id']}").status_code == 204
     assert all(rule["id"] != created["id"] for rule in _list(client))
-    assert client.delete("/admin/availability-rules/does_not_exist").status_code == 404
+    assert client.delete("/api/v1/availability-rules/does_not_exist").status_code == 404
 
 
 def test_unknown_scope_id_rejected(client, engine_and_sessionmaker):
@@ -229,7 +229,7 @@ def test_customer_cannot_create_rule(client, login_cookies, engine_and_sessionma
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     response = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={"kind": "ban", "scope": "upstream", "scope_id": ids["upstream_id"]},
         cookies=login_cookies("customer"),
     )
@@ -267,7 +267,7 @@ def test_periodic_rule_conflicts_with_an_active_single_cooldown(client, engine_a
 
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     deadline = _future_ms()
     assert client.patch(url, json={"cooldown_until_ms": deadline}).status_code == 200
 
@@ -294,7 +294,7 @@ def test_periodic_rule_conflicts_with_an_active_single_cooldown(client, engine_a
 def test_once_cooldown_conflicts_with_an_open_periodic_window(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     created = _post(
         client,
         {
@@ -339,7 +339,7 @@ def test_single_cooldown_is_allowed_outside_and_after_skipping_the_window(
 
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     today = datetime.fromtimestamp(now_ms() / 1000, tz=UTC).isoweekday()
     other_day = today % 7 + 1
     created = _post(
@@ -378,7 +378,7 @@ def test_single_cooldown_is_allowed_outside_and_after_skipping_the_window(
 def test_single_cooldown_is_allowed_after_enable_skips_the_window(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     assert client.patch(url, json={"enabled": False}).status_code == 200
     created = _post(
         client,
@@ -406,7 +406,7 @@ def test_single_cooldown_is_allowed_after_enable_skips_the_window(client, engine
 def test_rule_update_skips_conflict_validation_for_note_only(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
-    url = f"/admin/upstream-models/{ids['upstream_model_id']}"
+    url = f"/api/v1/upstream-models/{ids['upstream_model_id']}"
     created = _post(
         client,
         {
@@ -422,12 +422,12 @@ def test_rule_update_skips_conflict_validation_for_note_only(client, engine_and_
     deadline = _future_ms()
     assert client.patch(url, json={"cooldown_until_ms": deadline}).status_code == 200
 
-    noted = client.patch(f"/admin/availability-rules/{rule_id}", json={"note": "例行维护"})
+    noted = client.patch(f"/api/v1/availability-rules/{rule_id}", json={"note": "例行维护"})
     assert noted.status_code == 200, noted.text
     assert noted.json()["note"] == "例行维护"
 
     blocked = client.patch(
-        f"/admin/availability-rules/{rule_id}",
+        f"/api/v1/availability-rules/{rule_id}",
         json={"schedule_json": DAILY_WINDOWS},
     )
     assert blocked.status_code == 409, blocked.text
@@ -455,14 +455,14 @@ def test_public_model_cooldown_writes_are_rejected(client, engine_and_sessionmak
     assert "上游模型" in rule.json()["message"]
 
     patched = client.patch(
-        f"/admin/public-models/{ids['public_id']}",
+        f"/api/v1/public-models/{ids['public_id']}",
         json={"cooldown_until_ms": _future_ms()},
     )
     assert patched.status_code == 422, patched.text
     assert "上游模型" in patched.json()["message"]
 
     batch = client.patch(
-        "/admin/public-models/batch",
+        "/api/v1/public-models/batch",
         json={
             "ids": [ids["public_id"]],
             "action": "cooldown",

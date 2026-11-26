@@ -108,7 +108,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3896 + web 3897（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3896 + web 3897（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 const isolatedSite = createIsolatedSite({
@@ -139,7 +139,7 @@ async function shot(page, name) {
 
 async function openUpstream(session, name) {
   const page = session.page;
-  const response = await session.apiGet("/admin/upstreams?page_size=200");
+  const response = await session.apiGet("/api/v1/upstreams?page_size=200");
   assert(response.status === 200, "读取上游列表失败：" + response.status);
   const row = listItems(response.body).find((item) => item.name === name);
   assert(row, "种子里没有上游 " + name);
@@ -262,8 +262,8 @@ async function runChecks(session) {
     const alias = page.locator(ALIAS_INPUT);
     assert(await alias.count() === 1, "详情连接表单必须有上游别名输入框（" + ALIAS_INPUT + "）");
     await alias.fill("智谱官方渠道");
-    await saveDetail(page, "PATCH", "/admin/upstreams/", 200);
-    const after = await session.apiGet("/admin/upstreams?page_size=200");
+    await saveDetail(page, "PATCH", "/api/v1/upstreams/", 200);
+    const after = await session.apiGet("/api/v1/upstreams?page_size=200");
     const saved = listItems(after.body).find((item) => item.name === SEED_ZAI);
     assert(saved && saved.alias === "智谱官方渠道", "落库别名应为 智谱官方渠道，实际 " + JSON.stringify(saved && saved.alias));
     // 详情头部展示别名
@@ -303,7 +303,7 @@ async function runChecks(session) {
     const name = page.locator(NAME_INPUT);
     assert(await name.count() === 1, "详情连接表单必须有上游标志输入框（" + NAME_INPUT + "）");
     await name.fill(SEED_NEBULA);
-    const response = await saveDetail(page, "PATCH", "/admin/upstreams/", 422);
+    const response = await saveDetail(page, "PATCH", "/api/v1/upstreams/", 422);
     const body = await response.json().catch(() => null);
     assert(body && String(body.code || "").toUpperCase().includes("VALIDATION"), "422 响应应为校验错误，实际：" + JSON.stringify(body).slice(0, 200));
     const errorBox = page.locator(NAME_ERROR);
@@ -316,7 +316,7 @@ async function runChecks(session) {
     await shot(page, "name-422-error");
     // 改回原名保存 200；错误提示应消失。
     await name.fill(SEED_ZAI);
-    await saveDetail(page, "PATCH", "/admin/upstreams/", 200);
+    await saveDetail(page, "PATCH", "/api/v1/upstreams/", 200);
     assert((await errorBox.count()) === 0 || !(await errorBox.isVisible()), "改回后唯一性错误应消失");
     await shot(page, "name-422-recovered");
     return "422 → " + errorText.slice(0, 40) + "…；改回保存 200";
@@ -340,10 +340,10 @@ async function runChecks(session) {
     await page.locator("#up-key-secret").fill("sk-fresh-example-acceptance");
     await page.locator('[role="dialog"] button:has-text("保存")').last().click();
     await page.waitForTimeout(500);
-    await saveDetail(page, "POST", "/admin/upstreams", 201);
+    await saveDetail(page, "POST", "/api/v1/upstreams", 201);
     await page.waitForTimeout(600);
     // 服务端事实源：新行名称 = base_url 派生，别名 = 创建时填写。
-    const after = await session.apiGet("/admin/upstreams?page_size=200");
+    const after = await session.apiGet("/api/v1/upstreams?page_size=200");
     const created = listItems(after.body).find((item) => item.base_url === "https://api.fresh-example.com/v1");
     assert(created, "创建后应能在 API 中找到新上游");
     assert(created.name === DERIVED_FRESH, "未填标志时名称应由 base_url 生成 " + DERIVED_FRESH + "，实际 " + created.name);

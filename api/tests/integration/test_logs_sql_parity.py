@@ -650,6 +650,6 @@ def test_sql_search_matches_v1(case, engine_and_sessionmaker):
     browser = _browser(factory)
     with factory() as session:
         expected = _legacy_search(session, **case)
-    response = browser.get("/admin/logs", params={"page_size": 25, **case})
+    response = browser.get("/api/v1/logs", params={"page_size": 25, **case})
     assert response.status_code == 200, response.text
     assert response.json() == expected

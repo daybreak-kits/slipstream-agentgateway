@@ -112,7 +112,7 @@ def test_receiver_and_api_expose_only_real_upstream_calls(client, engine_and_ses
         )
         session.commit()
 
-    body = client.get(f"/admin/logs/{EVENT_ID}/attempts").json()
+    body = client.get(f"/api/v1/logs/{EVENT_ID}/attempts").json()
     assert body["correlation_key"] == TRACE_ID
     assert [attempt["attempt"] for attempt in body["attempts"]] == [1, 2]
     assert [attempt["model"] for attempt in body["attempts"]] == ["up-a-model", "up-b-model"]
@@ -120,5 +120,5 @@ def test_receiver_and_api_expose_only_real_upstream_calls(client, engine_and_ses
     assert [attempt["duration_ms"] for attempt in body["attempts"]] == [5, 9]
     assert [attempt["outcome"] for attempt in body["attempts"]] == ["ok", "error"]
 
-    item = client.get("/admin/logs").json()["items"][0]
+    item = client.get("/api/v1/logs").json()["items"][0]
     assert item["attempts_count"] == 2

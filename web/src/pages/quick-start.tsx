@@ -196,7 +196,7 @@ function DeniedHint({ permission }: { permission: string }) {
   );
 }
 
-/** 连接信息卡：地址来自 GET /admin/connection 与运营设置 gateway_base_url；端点清单只列数据面实测存在的常用面。 */
+/** 连接信息卡：地址来自 GET /api/v1/connection 与运营设置 gateway_base_url；端点清单只列数据面实测存在的常用面。 */
 function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   const connection = useConnection();
   const settings = useQuery({

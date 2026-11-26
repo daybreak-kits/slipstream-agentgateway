@@ -18,7 +18,7 @@
  *      4 看板连点区间无卡顿
  *      5 价目导出 → 导入回环
  *      6 危险操作三档 + 周期冷却窗口期启用仅跳过当前窗口
- *   D. 错误态：route 拦截让 /admin/upstreams 返回 500，页面应优雅降级不白屏
+ *   D. 错误态：route 拦截让 /api/v1/upstreams 返回 500，页面应优雅降级不白屏
  *
  * 运行前提：控制面 3700 已起（单端口托管 web/dist，SLIPSTREAM_AG_BINARY= 允许无二进制下发），
  * 已跑 seed_demo.py；浏览器优先 playwright，否则 playwright-core + 本机 Edge/Chrome。
@@ -420,7 +420,7 @@ async function flow1UpstreamChain(s) {
   const ids = { upstream: "", upstreamModel: "", publicModel: "", target: "" };
   try {
     // 建上游（auto 探测）
-    const created = await apiCall(s, "POST", "/admin/upstreams", {
+    const created = await apiCall(s, "POST", "/api/v1/upstreams", {
       base_url: "http://127.0.0.1:3999/v1",
       api_style: "auto",
       api_key: "sk-w6-fake",
@@ -429,32 +429,32 @@ async function flow1UpstreamChain(s) {
     ids.upstream = created.body.id;
     assert(created.body.api_style && created.body.api_style !== "auto", "api_style 未落库为具体风格：" + created.body.api_style);
     // 获取上游模型（discover）
-    const discovered = await apiCall(s, "POST", "/admin/upstreams/" + ids.upstream + "/discover-models", {});
+    const discovered = await apiCall(s, "POST", "/api/v1/upstreams/" + ids.upstream + "/discover-models", {});
     assert(discovered.status < 300, "探测模型 HTTP " + discovered.status + "：" + discovered.text.slice(0, 200));
     const names = (discovered.body.models || []).map((m) => (typeof m === "string" ? m : m.name));
     assert(names.includes("demo-chat"), "探测结果缺少 demo-chat：" + JSON.stringify(names));
     // 导入模型
-    const imported = await apiCall(s, "POST", "/admin/upstreams/" + ids.upstream + "/import-models", { names: ["demo-chat"], model_type: "chat" });
+    const imported = await apiCall(s, "POST", "/api/v1/upstreams/" + ids.upstream + "/import-models", { names: ["demo-chat"], model_type: "chat" });
     assert(imported.status < 300, "导入模型 HTTP " + imported.status + "：" + imported.text.slice(0, 200));
-    const ums = await apiCall(s, "GET", "/admin/upstream-models?page_size=200&offset=0");
+    const ums = await apiCall(s, "GET", "/api/v1/upstream-models?page_size=200&offset=0");
     const um = (ums.body || []).find((m) => m.upstream_id === ids.upstream && m.name === "demo-chat");
     assert(um, "导入后上游模型列表没有 demo-chat");
     ids.upstreamModel = um.id;
     // 建公开模型
     // 建公开模型（ticket 10：成员随创建一次提交；TargetDraft 用 upstream_model_id）
-    const pm = await apiCall(s, "POST", "/admin/public-models", {
+    const pm = await apiCall(s, "POST", "/api/v1/public-models", {
       name: publicName,
       routing_mode: "failover",
       targets: [{ upstream_model_id: ids.upstreamModel, priority: 1 }],
     });
     assert(pm.status < 300, "建公开模型 HTTP " + pm.status + "：" + pm.text.slice(0, 200));
     ids.publicModel = pm.body.id;
-    const tlist = await apiCall(s, "GET", "/admin/model-targets?public_model_id=" + ids.publicModel);
+    const tlist = await apiCall(s, "GET", "/api/v1/model-targets?public_model_id=" + ids.publicModel);
     const target = (tlist.body || []).find((t) => t.upstream_model_id === ids.upstreamModel);
     assert(target, "目标列表没有绑定行");
     ids.target = target.id;
     // 下发版本
-    const applied = await apiCall(s, "POST", "/admin/config/apply", { reason: "W6 验收：上游链路" });
+    const applied = await apiCall(s, "POST", "/api/v1/config/apply", { reason: "W6 验收：上游链路" });
     assert(applied.status < 300, "下发版本 HTTP " + applied.status + "：" + applied.text.slice(0, 300));
     // UI 验证：两个页面能看到新数据
     await s.visit("/upstreams", "上游渠道");
@@ -480,10 +480,10 @@ async function flow1UpstreamChain(s) {
     await s.shot("flow1-public-model-search");
     return "auto 探测→发现→导入→公开模型→绑定→下发（rev " + String(applied.body.id || "").slice(0, 8) + "）全链路 200；UI 搜索可见";
   } finally {
-    if (ids.target) await apiCall(s, "DELETE", "/admin/model-targets/" + ids.target);
-    if (ids.upstreamModel) await apiCall(s, "DELETE", "/admin/upstream-models/" + ids.upstreamModel);
-    if (ids.upstream) await apiCall(s, "DELETE", "/admin/upstreams/" + ids.upstream);
-    if (ids.publicModel) await apiCall(s, "DELETE", "/admin/public-models/" + ids.publicModel);
+    if (ids.target) await apiCall(s, "DELETE", "/api/v1/model-targets/" + ids.target);
+    if (ids.upstreamModel) await apiCall(s, "DELETE", "/api/v1/upstream-models/" + ids.upstreamModel);
+    if (ids.upstream) await apiCall(s, "DELETE", "/api/v1/upstreams/" + ids.upstream);
+    if (ids.publicModel) await apiCall(s, "DELETE", "/api/v1/public-models/" + ids.publicModel);
     await new Promise((resolve) => fake.close(resolve));
   }
 }
@@ -510,7 +510,7 @@ async function flow2UserAndKey(s) {
     await s.page.getByText("已复制").first().waitFor({ state: "visible", timeout: 5000 });
     await s.page.keyboard.press("Escape");
     await s.page.waitForTimeout(400);
-    const users = await apiCall(s, "GET", "/admin/users?page_size=200&offset=0");
+    const users = await apiCall(s, "GET", "/api/v1/users?page_size=200&offset=0");
     const user = (users.body || []).find((u) => u.name === userName);
     assert(user, "创建后用户列表没有 " + userName);
     userId = user.id;
@@ -531,20 +531,20 @@ async function flow2UserAndKey(s) {
     await s.page.getByText("已复制").first().waitFor({ state: "visible", timeout: 5000 });
     await s.page.keyboard.press("Escape");
     await s.page.waitForTimeout(400);
-    const keys = await apiCall(s, "GET", "/admin/api-keys?page_size=200&offset=0");
+    const keys = await apiCall(s, "GET", "/api/v1/api-keys?page_size=200&offset=0");
     const key = (keys.body || []).find((k) => k.name === "w6-key" && k.user_id === userId);
     assert(key, "签发后密钥列表没有 w6-key");
     keyId = key.id;
     return "建用户（初始密码一次性弹窗+复制 toast）→ 签发密钥（明文一次性弹窗+复制 toast）均通过；user=" + userId.slice(0, 10) + " key=" + keyId.slice(0, 10);
   } finally {
-    if (keyId) await apiCall(s, "DELETE", "/admin/api-keys/" + keyId);
-    if (userId) await apiCall(s, "DELETE", "/admin/users/" + userId);
+    if (keyId) await apiCall(s, "DELETE", "/api/v1/api-keys/" + keyId);
+    if (userId) await apiCall(s, "DELETE", "/api/v1/users/" + userId);
   }
 }
 
 async function flow3Logs(s) {
   // 正文开关（尽力而为）：开 full 再验证明细节
-  await apiCall(s, "PUT", "/admin/settings", { values: { ag_access_log_llm: "full" } });
+  await apiCall(s, "PUT", "/api/v1/settings", { values: { ag_access_log_llm: "full" } });
   await s.visit("/logs", "使用日志");
   // 筛选
   const search = s.page.locator('input[aria-label="关键词或查询语法"]');
@@ -678,7 +678,7 @@ async function flow5Pricing(s) {
   await s.page.getByText("价目导入成功").first().waitFor({ state: "visible", timeout: 10000 });
   await s.shot("flow5-prices-imported");
   // 验证后端生效
-  const exported = await apiCall(s, "GET", "/admin/prices/export");
+  const exported = await apiCall(s, "GET", "/api/v1/prices/export");
   const applied = (exported.body.upstream_models || []).find((m) => m.id === target.id);
   assert(applied && Number(applied.cost_input_per_1m) === Number(bumped), "导入后成本未生效：" + (applied && applied.cost_input_per_1m));
   // 还原：重新导入未改动的导出文件
@@ -731,10 +731,10 @@ async function flow6DangerAndCooldown(s) {
   await s.page.getByRole("alertdialog").getByRole("button", { name: "取消" }).first().click();
   notes.push("批量删除 11 条=需输入「删除」（已取消）");
   // 周期冷却窗口期启用
-  const models = await apiCall(s, "GET", "/admin/upstream-models?page_size=200&offset=0");
+  const models = await apiCall(s, "GET", "/api/v1/upstream-models?page_size=200&offset=0");
   const model = (models.body || []).find((m) => m.enabled);
   assert(model, "没有启用的上游模型可用于周期冷却验收");
-  const rule = await apiCall(s, "POST", "/admin/availability-rules", {
+  const rule = await apiCall(s, "POST", "/api/v1/availability-rules", {
     kind: "cooldown",
     scope: "upstream_model",
     scope_id: model.id,
@@ -745,12 +745,12 @@ async function flow6DangerAndCooldown(s) {
   assert(rule.status < 300, "建周期规则 HTTP " + rule.status + "：" + rule.text.slice(0, 200));
   const ruleId = rule.body.id;
   try {
-    const state = await apiCall(s, "GET", "/admin/upstream-models?page_size=200&offset=0");
+    const state = await apiCall(s, "GET", "/api/v1/upstream-models?page_size=200&offset=0");
     const row = (state.body || []).find((m) => m.id === model.id);
     assert(row && row.availability && row.availability.state === "cooling", "周期规则生效后状态不是 cooling：" + JSON.stringify(row && row.availability));
     // 启用按钮只在 enabled=false 的行出现（_row_view：disabled→closed，UI 给「启用」）；
     // 后端 enable 不区分 enabled，仍会为窗口期内的周期规则写 skip → 先禁用以露出按钮
-    await apiCall(s, "PATCH", "/admin/upstream-models/" + model.id, { enabled: false });
+    await apiCall(s, "PATCH", "/api/v1/upstream-models/" + model.id, { enabled: false });
     await s.visit("/models", "模型管理");
     const search = s.page.locator('input[placeholder*="搜索模型名"]').first();
     if ((await search.count()) > 0) {
@@ -762,21 +762,21 @@ async function flow6DangerAndCooldown(s) {
     await enableBtn.click();
     await s.page.getByText("本次启用仅跳过当前窗口，后续窗口照常").first().waitFor({ state: "visible", timeout: 8000 });
     await s.shot("flow6-window-skip-toast");
-    const after = await apiCall(s, "GET", "/admin/upstream-models?page_size=200&offset=0");
+    const after = await apiCall(s, "GET", "/api/v1/upstream-models?page_size=200&offset=0");
     const afterRow = (after.body || []).find((m) => m.id === model.id);
     assert(afterRow && afterRow.availability && afterRow.availability.window_skip_until_ms > 0, "启用后 window_skip_until_ms 未置位：" + JSON.stringify(afterRow && afterRow.availability));
     notes.push("周期窗口期内启用 → 提示「仅跳过当前窗口」且 window_skip_until_ms=" + afterRow.availability.window_skip_until_ms);
     return notes.join("；");
   } finally {
-    await apiCall(s, "DELETE", "/admin/availability-rules/" + ruleId);
-    await apiCall(s, "PATCH", "/admin/upstream-models/" + model.id, { enabled: model.enabled });
+    await apiCall(s, "DELETE", "/api/v1/availability-rules/" + ruleId);
+    await apiCall(s, "PATCH", "/api/v1/upstream-models/" + model.id, { enabled: model.enabled });
   }
 }
 
 async function flow7ForcedError(s) {
-  // 错误态：拦截 /admin/upstreams 返回 500，列表页应显示错误 + 重试，不白屏
+  // 错误态：拦截 /api/v1/upstreams 返回 500，列表页应显示错误 + 重试，不白屏
   // （apiList 直接 GET 无 query string，glob 必须以上游路径结尾，不能带 ?** 尾巴）
-  await s.page.route("**/admin/upstreams", async (route) => {
+  await s.page.route("**/api/v1/upstreams", async (route) => {
     await route.fulfill({
       status: 500,
       contentType: "application/json",
@@ -790,9 +790,9 @@ async function flow7ForcedError(s) {
     assert(!text.includes("页面渲染失败"), "强制 500 命中错误边界（白屏级）");
     assert(/加载失败|出错|失败|W6 强制错误|重试/.test(text), "强制 500 后页面没有错误提示：" + text.slice(0, 120));
     await s.shot("flow7-forced-500");
-    return "拦截 /admin/upstreams → 500，页面显示错误提示+重试，未白屏";
+    return "拦截 /api/v1/upstreams → 500，页面显示错误提示+重试，未白屏";
   } finally {
-    await s.page.unroute("**/admin/upstreams");
+    await s.page.unroute("**/api/v1/upstreams");
   }
 }
 
@@ -818,7 +818,7 @@ async function main() {
   });
 
   const table = loadRouteTable();
-  const upstreams = await apiCall(session, "GET", "/admin/upstreams?page_size=50");
+  const upstreams = await apiCall(session, "GET", "/api/v1/upstreams?page_size=50");
   const upstreamId = (upstreams.body || [])[0]?.id || "";
   const urls = buildRouteUrls(table, upstreamId);
 
@@ -846,8 +846,8 @@ async function main() {
   // 登录（session.login 会记录 cred/authed，供 ensureAuthed 自愈）
   const loginOutcome = await session.login(ADMIN_CRED);
   assert(loginOutcome.ok, "登录失败：" + loginOutcome.message);
-  const me = await session.apiGet("/admin/auth/me");
-  assert(me.status === 200, "登录后 /admin/auth/me " + me.status);
+  const me = await session.apiGet("/api/v1/auth/me");
+  assert(me.status === 200, "登录后 /api/v1/auth/me " + me.status);
 
   // B. 路由四查
   for (const url of urls) {

@@ -1,7 +1,7 @@
 /**
  * 系统设置的前端契约：字段表不再由前端维护。
  *
- * 唯一来源：GET /admin/settings/schema（l05_service/settings_schema.py）。
+ * 唯一来源：GET /api/v1/settings/schema（l05_service/settings_schema.py）。
  * 这里只保留渲染所需的类型、值归一化与“后端多下发的未知键”兜底；
  * 分组顺序、中文标签、类型、范围、选项、默认值全部来自后端。
  */

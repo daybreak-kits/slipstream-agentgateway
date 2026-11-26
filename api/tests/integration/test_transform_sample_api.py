@@ -1,6 +1,6 @@
 """Ticket 05: sample transform preview endpoint.
 
-Seam: POST /admin/upstreams/{id}/transforms/sample. It replays the posted rule document
+Seam: POST /api/v1/upstreams/{id}/transforms/sample. It replays the posted rule document
 against pasted request/response snapshots and returns a field diff; it must never touch
 the store, an adapter or the network (a preview, not a test against the real upstream).
 """
@@ -38,8 +38,8 @@ def test_sample_preview_returns_before_after_and_field_diff(client, engine_and_s
     ids = seed_channel(engine, factory, transforms=json.dumps(TRANSFORMS))
     upstream_id = ids["upstream_id"]
 
-    before_store = client.get(f"/admin/upstreams/{upstream_id}/transforms").json()["transforms"]
-    response = client.post(f"/admin/upstreams/{upstream_id}/transforms/sample", json=SAMPLE)
+    before_store = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    response = client.post(f"/api/v1/upstreams/{upstream_id}/transforms/sample", json=SAMPLE)
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -61,7 +61,7 @@ def test_sample_preview_returns_before_after_and_field_diff(client, engine_and_s
     assert diff[("request_body", "temperature")]["after"] == 0.2
 
     # Non-destructive: the rule document in the store is unchanged.
-    path = f"/admin/upstreams/{upstream_id}/transforms"
+    path = f"/api/v1/upstreams/{upstream_id}/transforms"
     assert client.get(path).json()["transforms"] == before_store
 
 
@@ -70,7 +70,7 @@ def test_sample_preview_rejects_unknown_rule_fields_with_readable_validation(cli
         "transforms": {"request_headers": [{"op": "copy", "name": "x-a"}]},
         "request": {"headers": {}, "body": None},
     }
-    response = client.post("/admin/upstreams/ups_any/transforms/sample", json=bad)
+    response = client.post("/api/v1/upstreams/ups_any/transforms/sample", json=bad)
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
     assert "source_name" in response.json()["message"]
@@ -79,24 +79,24 @@ def test_sample_preview_rejects_unknown_rule_fields_with_readable_validation(cli
 def test_sample_preview_requires_an_authenticated_transforms_reader(anon_client):
     # Same permission as the existing preview (transforms:read); customer has it,
     # an anonymous browser must not reach the endpoint at all.
-    response = anon_client.post("/admin/upstreams/ups_any/transforms/sample", json=SAMPLE)
+    response = anon_client.post("/api/v1/upstreams/ups_any/transforms/sample", json=SAMPLE)
     assert response.status_code == 401
     assert response.json()["code"] == "UNAUTHORIZED"
 
 
 def test_sample_preview_rejects_unknown_top_level_and_phase_fields(client):
     unknown_top = {**SAMPLE, "surprise": 1}
-    response = client.post("/admin/upstreams/ups_any/transforms/sample", json=unknown_top)
+    response = client.post("/api/v1/upstreams/ups_any/transforms/sample", json=unknown_top)
     assert response.status_code == 422
 
     unknown_phase = {**SAMPLE, "request": {"headers": {}, "body": None, "url": "/v1/chat"}}
-    response = client.post("/admin/upstreams/ups_any/transforms/sample", json=unknown_phase)
+    response = client.post("/api/v1/upstreams/ups_any/transforms/sample", json=unknown_phase)
     assert response.status_code == 422
 
 
 def test_sample_preview_tolerates_an_empty_sample_and_no_rules(client):
     response = client.post(
-        "/admin/upstreams/ups_any/transforms/sample",
+        "/api/v1/upstreams/ups_any/transforms/sample",
         json={
             "transforms": {},
             "request": {"headers": {}, "body": None},

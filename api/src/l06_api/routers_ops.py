@@ -251,7 +251,7 @@ def _log_order_by(sort: str, order: str):
     return (primary.desc() if descending else primary.asc(), *tiebreak)
 
 
-@router.get("/admin/logs")
+@router.get("/api/v1/logs")
 def search_logs(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("logs:read")),
@@ -327,7 +327,7 @@ def search_logs(
     return {"total": total, "items": items, "next_offset": next_offset}
 
 
-@router.get("/admin/logs/query-syntax", response_model=LogQuerySyntaxOut)
+@router.get("/api/v1/logs/query-syntax", response_model=LogQuerySyntaxOut)
 def log_query_syntax(
     principal: auth.Principal = Depends(require("logs:read")),
 ) -> LogQuerySyntaxOut:
@@ -341,7 +341,7 @@ def log_query_syntax(
 
 
 @router.get(
-    "/admin/logs/{event_id}/attempts",
+    "/api/v1/logs/{event_id}/attempts",
     response_model=LogAttemptsOut,
     # The bare "model" field is the upstream model: the money middleware treats
     # it as an upstream fact and drops it without upstreams:read (ticket 44).
@@ -387,7 +387,7 @@ def log_attempts(
     )
 
 
-@router.get("/admin/logs/{event_id}")
+@router.get("/api/v1/logs/{event_id}")
 def log_detail(
     event_id: str,
     session: Session = Depends(session_of),
@@ -441,7 +441,7 @@ def log_detail(
 def _registered_max_output_tokens(session: Session, model: str) -> int | None:
     """所选模型（公开模型名）登记的 max_output_tokens；未登记/未声明返回 None.
 
-    单一事实源就是 GET /admin/my/models 背后的成员合并逻辑：控制面按「只填空」
+    单一事实源就是 GET /api/v1/my/models 背后的成员合并逻辑：控制面按「只填空」
     合并成员参数，前端面板看到的登记值与此处一致，不会各算各的。0 = 未声明，
     控制面无值可依，per-model 校验跳过（schema 静态上限仍兜底），前端回退
     安全默认并在 UI 如实标注。
@@ -501,7 +501,7 @@ def _prepare_playground_stream(
     return plaintext, endpoint.path, contract.base_url()
 
 
-@router.post("/admin/playground/stream", dependencies=[Depends(require("playground:use"))])
+@router.post("/api/v1/playground/stream", dependencies=[Depends(require("playground:use"))])
 async def playground_stream(
     payload: PlaygroundRequest,
     session: Session = Depends(session_of),
@@ -517,7 +517,7 @@ async def playground_stream(
     call; its plaintext is decrypted per request and never persisted.
     """
     # W10 ticket 35: DB reads/writes and the decrypt are blocking; run them off
-    # the event loop so a stream request cannot freeze /admin/health or any
+    # the event loop so a stream request cannot freeze /api/v1/health or any
     # other admin call. One threadpool hop does the whole preparation.
     plaintext, endpoint_path, base_url = await run_in_threadpool(
         _prepare_playground_stream,

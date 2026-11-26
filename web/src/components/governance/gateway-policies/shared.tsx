@@ -15,7 +15,7 @@ export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) 
   );
 }
 
-/** MCP 总开关徽标（来自 GET /admin/mcp-servers 的 supported 字段）。 */
+/** MCP 总开关徽标（来自 GET /api/v1/mcp-servers 的 supported 字段）。 */
 export function TransportBadgeNote({ supported }: { supported: boolean }) {
   return supported ? (
     <Badge tone="success">MCP 已启用</Badge>

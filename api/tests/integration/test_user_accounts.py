@@ -4,7 +4,7 @@ ADR-019 + W7: a user row always carries a username and a password hash, the
 creation endpoint accepts an explicit credential or auto-generates one, and the
 user API never exposes a "type" field (the console/API split is gone).
 
-Seams: the HTTP admin API (login + /admin/users) and the real seed script
+Seams: the HTTP admin API (login + /api/v1/users) and the real seed script
 (fresh demo database in a temp sqlite file, never the developer database).
 """
 
@@ -74,11 +74,11 @@ def seeded_client(seeded_db: Path) -> TestClient:
 
 
 def _login(client: TestClient, username: str, password: str):
-    return client.post("/admin/auth/login", json={"username": username, "password": password})
+    return client.post("/api/v1/auth/login", json={"username": username, "password": password})
 
 
 def _user_rows(payload: object) -> list[dict]:
-    """User rows out of /admin/users (list) or /admin/users/tree (nodes)."""
+    """User rows out of /api/v1/users (list) or /api/v1/users/tree (nodes)."""
     if isinstance(payload, list):
         return list(payload)
     assert isinstance(payload, dict)
@@ -102,7 +102,7 @@ def test_every_seeded_user_has_credentials_and_can_log_in(seeded_db, seeded_clie
 def test_user_api_exposes_no_type_field_and_always_a_username(seeded_client):
     """The user payloads carry a login name and no console/API type column."""
     assert _login(seeded_client, "admin", DEMO_PASSWORD).status_code == 200
-    for path in ("/admin/users", "/admin/users/tree"):
+    for path in ("/api/v1/users", "/api/v1/users/tree"):
         response = seeded_client.get(path)
         assert response.status_code == 200, path
         rows = _user_rows(response.json())
@@ -115,7 +115,7 @@ def test_user_api_exposes_no_type_field_and_always_a_username(seeded_client):
 def test_created_user_with_explicit_credentials_can_log_in(client, anon_client):
     """Explicit path: the given username/password are what the account uses."""
     created = client.post(
-        "/admin/users",
+        "/api/v1/users",
         json={
             "name": "显式凭证用户",
             "username": "explicit-login",
@@ -135,7 +135,7 @@ def test_created_user_with_explicit_credentials_can_log_in(client, anon_client):
 
 def test_created_user_without_credentials_gets_a_usable_generated_login(client, anon_client):
     """ADR-019 path: username derived, 12-char password generated and shown once."""
-    created = client.post("/admin/users", json={"name": "自动凭证用户", "role": "customer"})
+    created = client.post("/api/v1/users", json={"name": "自动凭证用户", "role": "customer"})
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["username"], body

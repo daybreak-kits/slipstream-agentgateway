@@ -31,7 +31,7 @@ import { usePermissions } from "@/lib/permissions";
 import type { UpstreamModel } from "@/types";
 
 /**
- * /admin/prices/upstream 的行形状（l06_api/routers_billing.py，ADR-030）：挂 upstream_model_id
+ * /api/v1/prices/upstream 的行形状（l06_api/routers_billing.py，ADR-030）：挂 upstream_model_id
  * + item 枚举 + 整数微单位单价，版本化追加。
  */
 interface UpstreamPriceRow {
@@ -299,7 +299,7 @@ export function CachePricesSection() {
   );
 }
 
-/** 新建 / 编辑缓存价：写现有 POST /admin/prices/upstream（版本化追加，按模型行 + item 定位）。 */
+/** 新建 / 编辑缓存价：写现有 POST /api/v1/prices/upstream（版本化追加，按模型行 + item 定位）。 */
 function CachePriceDialog({
   mode,
   modelId = "",

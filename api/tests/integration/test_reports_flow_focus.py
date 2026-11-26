@@ -118,7 +118,7 @@ def test_flow_default_output_byte_identical_with_new_params_absent(
         factory,
         [{"event_id": "evt_flow_golden_t17", "at_ms": AT - 1000, "cost": 800, "charge": 1000}],
     )
-    body = client.get("/admin/reports/flow").json()
+    body = client.get("/api/v1/reports/flow").json()
     assert json.dumps(body, sort_keys=True, ensure_ascii=False) == json.dumps(
         _FLOW_DEFAULT_GOLDEN, sort_keys=True, ensure_ascii=False
     )
@@ -130,13 +130,13 @@ def test_flow_default_output_byte_identical_with_new_params_absent(
         {"focus": ""},
         {"top_n": 0},
     ):
-        assert client.get("/admin/reports/flow", params=params).json() == body, params
+        assert client.get("/api/v1/reports/flow", params=params).json() == body, params
 
 
 def test_flow_default_top_n_matches_default_payload(flow_client, flow_factory, fixed_now):
     """top_n 大于等于各阶段节点数时输出与默认完全一致（无折叠）。"""
-    body = flow_client.get("/admin/reports/flow").json()
-    big = flow_client.get("/admin/reports/flow", params={"top_n": 99}).json()
+    body = flow_client.get("/api/v1/reports/flow").json()
+    big = flow_client.get("/api/v1/reports/flow", params={"top_n": 99}).json()
     assert big == body
 
 
@@ -144,7 +144,9 @@ def test_flow_default_top_n_matches_default_payload(flow_client, flow_factory, f
 
 
 def test_flow_focus_keeps_ancestor_and_descendant_chain(flow_client, flow_factory, fixed_now):
-    body = flow_client.get("/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}).json()
+    body = flow_client.get(
+        "/api/v1/reports/flow", params={"focus": "model:matrixflow公开甲"}
+    ).json()
     # 祖先只沿入边向上、后代只沿出边向下：P1 的祖先是 key:none 与全部三个用户
     # （聚合口径下 key:none 由三个用户共同喂入），后代是上游A/B 与渠道X/Y；
     # 兄弟节点 P2/P3 不在闭包里。
@@ -180,7 +182,7 @@ def test_flow_focus_keeps_ancestor_and_descendant_chain(flow_client, flow_factor
 
 
 def test_flow_focus_unknown_node_returns_empty_subgraph(flow_client, flow_factory, fixed_now):
-    body = flow_client.get("/admin/reports/flow", params={"focus": "model:不存在的节点"}).json()
+    body = flow_client.get("/api/v1/reports/flow", params={"focus": "model:不存在的节点"}).json()
     assert body["nodes"] == []
     assert body["links"] == []
     assert body["node_meta"] == {}
@@ -197,7 +199,7 @@ def test_flow_focus_unknown_node_returns_empty_subgraph(flow_client, flow_factor
 def test_flow_focus_combines_with_collapse(flow_client, flow_factory, fixed_now):
     """collapse 先投影，focus 在可见子图上取链：M_A 的闭包不含兄弟 M_B。"""
     body = flow_client.get(
-        "/admin/reports/flow",
+        "/api/v1/reports/flow",
         params={"collapse": "model", "focus": "umodel:matrixflow上游A"},
     ).json()
     assert [stage["id"] for stage in body["stages"]] == ["user", "key", "upstream", "channel"]
@@ -218,9 +220,11 @@ def test_flow_focus_combines_with_collapse(flow_client, flow_factory, fixed_now)
 def test_flow_q_then_focus_narrows_within_q_subgraph(flow_client, flow_factory, fixed_now):
     """q 先过滤、focus 在过滤后的子图上取链：两者同时给出等价于 focus 单独生效。"""
     combined = flow_client.get(
-        "/admin/reports/flow", params={"q": "公开", "focus": "model:matrixflow公开甲"}
+        "/api/v1/reports/flow", params={"q": "公开", "focus": "model:matrixflow公开甲"}
     ).json()
-    solo = flow_client.get("/admin/reports/flow", params={"focus": "model:matrixflow公开甲"}).json()
+    solo = flow_client.get(
+        "/api/v1/reports/flow", params={"focus": "model:matrixflow公开甲"}
+    ).json()
     assert combined == solo
 
 
@@ -228,7 +232,7 @@ def test_flow_q_then_focus_narrows_within_q_subgraph(flow_client, flow_factory, 
 
 
 def test_flow_q_matches_label_substring_case_insensitive(flow_client, flow_factory, fixed_now):
-    matched = flow_client.get("/admin/reports/flow", params={"q": "公开甲"}).json()
+    matched = flow_client.get("/api/v1/reports/flow", params={"q": "公开甲"}).json()
     assert _node_ids(matched) == {
         "user:usr_flow_a",
         "user:usr_flow_b",
@@ -241,22 +245,22 @@ def test_flow_q_matches_label_substring_case_insensitive(flow_client, flow_facto
         "channel:matrixflow渠道Y",
     }
     # 大小写不敏感：前缀大写同样命中（label 以小写 matrixflow 开头）。
-    upper = flow_client.get("/admin/reports/flow", params={"q": "MATRIXFLOW公开甲"}).json()
+    upper = flow_client.get("/api/v1/reports/flow", params={"q": "MATRIXFLOW公开甲"}).json()
     assert upper == matched
     # 宽匹配命中全部公开模型 → 闭包是全图。
-    wide = flow_client.get("/admin/reports/flow", params={"q": "公开"}).json()
-    assert wide["nodes"] == flow_client.get("/admin/reports/flow").json()["nodes"]
+    wide = flow_client.get("/api/v1/reports/flow", params={"q": "公开"}).json()
+    assert wide["nodes"] == flow_client.get("/api/v1/reports/flow").json()["nodes"]
 
 
 def test_flow_q_without_match_returns_empty_subgraph(flow_client, flow_factory, fixed_now):
-    body = flow_client.get("/admin/reports/flow", params={"q": "不存在的标签"}).json()
+    body = flow_client.get("/api/v1/reports/flow", params={"q": "不存在的标签"}).json()
     assert body["nodes"] == []
     assert body["links"] == []
     assert body["totals"] == _EXPECTED_TOTALS
 
 
 def test_flow_q_matches_user_and_channel_labels(flow_client, flow_factory, fixed_now):
-    body = flow_client.get("/admin/reports/flow", params={"q": "流丙"}).json()
+    body = flow_client.get("/api/v1/reports/flow", params={"q": "流丙"}).json()
     # 流丙：user 节点命中；闭包 = 其下游 key:none 与全部模型/上游/渠道（key:none 聚合
     # 了全部用户，key:none 的下游是全图）。
     assert "user:usr_flow_c" in _node_ids(body)
@@ -267,7 +271,7 @@ def test_flow_q_matches_user_and_channel_labels(flow_client, flow_factory, fixed
 
 
 def test_flow_top_n_folds_tail_into_other_stage_nodes(flow_client, flow_factory, fixed_now):
-    body = flow_client.get("/admin/reports/flow", params={"top_n": 2}).json()
+    body = flow_client.get("/api/v1/reports/flow", params={"top_n": 2}).json()
     # 用户阶段 3 节点取前 2（值 4/3/2 互不相同）：流甲、流乙保留，流丙折叠为 other:user。
     assert {"user:usr_flow_a", "user:usr_flow_b", "other:user"} <= _node_ids(body)
     assert "user:usr_flow_c" not in _node_ids(body)
@@ -288,7 +292,7 @@ def test_flow_top_n_folds_tail_into_other_stage_nodes(flow_client, flow_factory,
 
 def test_flow_top_n_applies_per_visible_stage(flow_client, flow_factory, fixed_now):
     """top_n 逐阶段生效：3 节点阶段取 2 折 1，2 节点阶段（上游模型）不折叠。"""
-    body = flow_client.get("/admin/reports/flow", params={"top_n": 2}).json()
+    body = flow_client.get("/api/v1/reports/flow", params={"top_n": 2}).json()
     node_ids = _node_ids(body)
     assert "other:user" in node_ids  # 用户 3 节点 → 折叠
     assert "other:model" in node_ids  # 公开模型 3 节点 → 折叠
@@ -329,7 +333,7 @@ def test_flow_top_n_ties_break_deterministically(client, engine_and_sessionmaker
                 )
             )
         session.commit()
-    body = client.get("/admin/reports/flow", params={"top_n": 1}).json()
+    body = client.get("/api/v1/reports/flow", params={"top_n": 1}).json()
     # 三个公开模型值并列（各 1）：label 升序保留 m-alpha，其余折叠为 other:model。
     assert "model:m-alpha" in _node_ids(body)
     assert {"model:m-beta", "model:m-gamma"} & _node_ids(body) == set()
@@ -343,18 +347,18 @@ def test_flow_search_wins_over_top_n_folding(flow_client, flow_factory, fixed_no
     取闭包时种子已消失、整图为空；q/focus 先行则流丙保留并围绕它取链。
     """
     body = flow_client.get(
-        "/admin/reports/flow", params={"focus": "user:usr_flow_c", "top_n": 1}
+        "/api/v1/reports/flow", params={"focus": "user:usr_flow_c", "top_n": 1}
     ).json()
     assert "user:usr_flow_c" in _node_ids(body)
     assert _link_requests(body, "user:usr_flow_c", "key:none") == 2
     # 空搜索（不传 q/focus）时 top_n=1 照常折叠用户阶段。
-    folded = flow_client.get("/admin/reports/flow", params={"top_n": 1}).json()
+    folded = flow_client.get("/api/v1/reports/flow", params={"top_n": 1}).json()
     assert "user:usr_flow_c" not in _node_ids(folded)
     assert "other:user" in _node_ids(folded)
 
 
 def test_flow_top_n_negative_is_422(flow_client, flow_factory, fixed_now):
-    response = flow_client.get("/admin/reports/flow", params={"top_n": -1})
+    response = flow_client.get("/api/v1/reports/flow", params={"top_n": -1})
     assert response.status_code == 422
     detail = response.json()
     assert detail["code"] == "VALIDATION_ERROR"
@@ -365,7 +369,7 @@ def test_flow_top_n_negative_is_422(flow_client, flow_factory, fixed_now):
 
 def test_flow_key_order_is_pinned(flow_client, flow_factory, fixed_now):
     """顶层键序钉住 response_model 序列化顺序：默认输出与既有线格式逐字节同形。"""
-    body = flow_client.get("/admin/reports/flow").json()
+    body = flow_client.get("/api/v1/reports/flow").json()
     assert list(body.keys()) == [
         "metric",
         "nodes",
@@ -387,7 +391,7 @@ def test_flow_response_schema_and_params_are_in_openapi_contract(client, fixed_n
     """票 17：flow 的响应形状与新参数必须进入 OpenAPI，供 gen_ts 生成 TS 契约。"""
     # W10 ticket 34: docs routes are opt-in; read the generated schema directly.
     spec = client.app.openapi()
-    operation = spec["paths"]["/admin/reports/flow"]["get"]
+    operation = spec["paths"]["/api/v1/reports/flow"]["get"]
     params = {item["name"] for item in operation.get("parameters", [])}
     assert {"collapse", "focus", "q", "top_n"} <= params
     schema_ref = operation["responses"]["200"]["content"]["application/json"]["schema"]
@@ -419,13 +423,13 @@ def test_flow_requires_reports_read(client, engine_and_sessionmaker, fixed_now):
     from l06_api.deps import SESSION_COOKIE
 
     _, factory = engine_and_sessionmaker
-    created = client.post("/admin/roles", json={"name": "flow-focus-none", "permissions": []})
+    created = client.post("/api/v1/roles", json={"name": "flow-focus-none", "permissions": []})
     assert created.status_code == 201, created.text
     role_key = created.json()["key"]
     admin_id = make_admin(factory, username="flow-focus-no-perm", role=role_key)
     restricted = _app_client(factory)
     restricted.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     response = restricted.get(
-        "/admin/reports/flow", params={"focus": "model:x", "q": "y", "top_n": 2}
+        "/api/v1/reports/flow", params={"focus": "model:x", "q": "y", "top_n": 2}
     )
     assert response.status_code == 403

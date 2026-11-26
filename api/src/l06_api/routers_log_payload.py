@@ -1,4 +1,4 @@
-"""ADR-021 request-body payload reader: GET /admin/logs/{event_id}/payload.
+"""ADR-021 request-body payload reader: GET /api/v1/logs/{event_id}/payload.
 
 Isolated router (own file, registered in app.ALL_ROUTERS) so the logs-query
 owner's routers stay untouched. Bodies live in the adapter's own store; the
@@ -22,7 +22,7 @@ from l06_api.deps import get_adapter, require, session_of
 router = APIRouter(tags=["logs-payload"])
 
 
-@router.get("/admin/logs/{event_id}/payload")
+@router.get("/api/v1/logs/{event_id}/payload")
 def log_payload(
     event_id: str,
     principal: auth.Principal = Depends(require("logs:read")),

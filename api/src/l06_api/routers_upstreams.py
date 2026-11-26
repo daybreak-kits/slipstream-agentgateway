@@ -31,7 +31,7 @@ from l06_api.schemas import (
     UpstreamProbeIn,
 )
 
-router = APIRouter(prefix="/admin/upstreams", tags=["upstreams"])
+router = APIRouter(prefix="/api/v1/upstreams", tags=["upstreams"])
 
 
 def _secret_box() -> SecretBox:

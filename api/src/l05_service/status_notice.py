@@ -5,7 +5,7 @@ config artifact hash vs the data-plane running hash, backend version vs the web
 build version -- and hands them to :func:`apply_check_result`; this module owns
 what an operator actually sees: which problems are currently active, whether a
 notice was already pushed for one inside the last 24 hours, and the wire
-payload ``GET /admin/system-status`` returns to the notification center.
+payload ``GET /api/v1/system-status`` returns to the notification center.
 
 Both the notices and the dedup state live in the daily-status jobs row and are rewritten
 only when a pass actually changes the conclusion (same statuses, same problems,
@@ -133,7 +133,7 @@ def apply_check_result(
 
 
 def read_status(session: Session) -> dict[str, Any]:
-    """The ``GET /admin/system-status`` payload the notification center polls."""
+    """The ``GET /api/v1/system-status`` payload the notification center polls."""
     store = _load(session, STATUS_NOTICE_KEY)
     raw_notices = store.get("notices")
     checked_at_ms = store.get("checked_at_ms")

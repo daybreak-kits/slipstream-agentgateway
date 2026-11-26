@@ -30,7 +30,7 @@ describe("createHttpLogs", () => {
     });
     const req = calls[0]!;
     expect(req.method).toBe("GET");
-    expect(req.path).toContain("/admin/logs?");
+    expect(req.path).toContain("/api/v1/logs?");
     const params = new URLSearchParams(req.path.split("?")[1]);
     expect(params.get("query")).toBe("model:glm-5.3 status>=400");
     expect(params.get("page_size")).toBe("50");
@@ -65,10 +65,10 @@ describe("createHttpLogs", () => {
     await logs.attempts("ev/1");
     await logs.querySyntax();
     expect(calls.map((call) => call.path)).toEqual([
-      "/admin/logs/ev%2F1",
-      "/admin/logs/ev%2F1/payload",
-      "/admin/logs/ev%2F1/attempts",
-      "/admin/logs/query-syntax",
+      "/api/v1/logs/ev%2F1",
+      "/api/v1/logs/ev%2F1/payload",
+      "/api/v1/logs/ev%2F1/attempts",
+      "/api/v1/logs/query-syntax",
     ]);
     expect(calls[0]!.options?.timeoutMs).toBe(5000);
   });
@@ -90,7 +90,7 @@ describe("createHttpUsers", () => {
     const users = createHttpUsers(request);
     await users.list();
     await users.tree();
-    expect(calls.map((call) => call.path)).toEqual(["/admin/users", "/admin/users/tree"]);
+    expect(calls.map((call) => call.path)).toEqual(["/api/v1/users", "/api/v1/users/tree"]);
   });
 });
 

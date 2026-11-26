@@ -3,7 +3,7 @@
 The SSE relay itself was moved to async I/O in W9. What still ran on the single
 event loop was everything *before* the relay opened: the registered output-cap
 lookup, the operator's key/balance gate (ADR-036) and the AES-GCM decrypt of
-that key. While those run, every other admin request -- including /admin/health
+that key. While those run, every other admin request -- including /api/v1/health
 -- waits for the loop.
 
 This test drives the real ASGI app through uvicorn on an OS-assigned loopback
@@ -139,7 +139,7 @@ def _stream_thread(
             with httpx.Client(base_url=base_url, timeout=20) as client:
                 client.cookies.set(SESSION_COOKIE, token)
                 result["response"] = client.post(
-                    "/admin/playground/stream",
+                    "/api/v1/playground/stream",
                     json={
                         "model": "flagship",
                         "messages": [{"role": "user", "content": "hello"}],
@@ -179,7 +179,7 @@ def test_health_answers_within_200ms_while_stream_preparation_runs(threaded_data
         try:
             started = time.perf_counter()
             with httpx.Client(base_url=base_url, timeout=10) as health_client:
-                health = health_client.get("/admin/health")
+                health = health_client.get("/api/v1/health")
             elapsed = time.perf_counter() - started
         finally:
             release_preparation.set()
@@ -207,14 +207,14 @@ def test_stream_still_relays_and_validates(threaded_dataplane):
         with httpx.Client(base_url=base_url, timeout=20) as client:
             client.cookies.set(SESSION_COOKIE, token)
             ok = client.post(
-                "/admin/playground/stream",
+                "/api/v1/playground/stream",
                 json={"model": "flagship", "messages": [{"role": "user", "content": "hi"}]},
             )
             assert ok.status_code == 200, ok.text
             assert b"[DONE]" in ok.content
 
             rejected = client.post(
-                "/admin/playground/stream",
+                "/api/v1/playground/stream",
                 json={
                     "model": "flagship",
                     "messages": [{"role": "user", "content": "hi"}],

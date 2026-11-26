@@ -27,7 +27,7 @@ def test_configured_origins_still_get_cors_headers(monkeypatch, engine_and_sessi
     browser = TestClient(app)
 
     preflight = browser.options(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         headers={
             "Origin": "https://console.example.com",
             "Access-Control-Request-Method": "GET",
@@ -37,5 +37,5 @@ def test_configured_origins_still_get_cors_headers(monkeypatch, engine_and_sessi
     assert preflight.headers["access-control-allow-origin"] == "https://console.example.com"
     assert preflight.headers["access-control-allow-credentials"] == "true"
 
-    denied = browser.get("/admin/upstreams", headers={"Origin": "https://evil.example"})
+    denied = browser.get("/api/v1/upstreams", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in denied.headers

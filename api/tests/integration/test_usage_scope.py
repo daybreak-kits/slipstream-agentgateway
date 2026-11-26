@@ -44,7 +44,7 @@ def _rows_for(factory, user_id: str, *, tag: str, amount: int) -> None:
 
 def _branch_role(client, name: str, permissions: list[str]) -> str:
     created = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={"name": name, "description": "scope test", "permissions": permissions},
     )
     assert created.status_code == 201, created.text
@@ -53,12 +53,12 @@ def _branch_role(client, name: str, permissions: list[str]) -> str:
 
 def test_ledger_shows_every_row_to_an_admin(engine_and_sessionmaker, client):
     engine, factory = engine_and_sessionmaker
-    other = client.post("/admin/users", json={"name": "别家分支"})
+    other = client.post("/api/v1/users", json={"name": "别家分支"})
     assert other.status_code == 201, other.text
     other_id = other.json()["id"]
     _rows_for(factory, other_id, tag="other", amount=200)
 
-    ledger_users = {row["user_id"] for row in client.get("/admin/usage/ledger").json()}
+    ledger_users = {row["user_id"] for row in client.get("/api/v1/usage/ledger").json()}
     assert other_id in ledger_users, "the built-in admin role sees every ledger row"
 
 
@@ -69,21 +69,21 @@ def test_ordinary_user_sees_only_its_own_rows(engine_and_sessionmaker):
     _rows_for(factory, plain_id, tag="self", amount=100)
     _rows_for(factory, other_id, tag="other", amount=200)
 
-    assert [row["user_id"] for row in plain.get("/admin/usage/ledger").json()] == [plain_id]
+    assert [row["user_id"] for row in plain.get("/api/v1/usage/ledger").json()] == [plain_id]
 
 
 def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
     """A subtree reader sees its own branch: its node, its child, not the outsider."""
     engine, factory = engine_and_sessionmaker
     reader_id = make_admin(factory, username="scope-branch-reader", role="admin")
-    branch = client.post("/admin/users", json={"name": "分支甲", "parent_user_id": reader_id})
+    branch = client.post("/api/v1/users", json={"name": "分支甲", "parent_user_id": reader_id})
     assert branch.status_code == 201, branch.text
     branch_id = branch.json()["id"]
-    child = client.post("/admin/users", json={"name": "分支甲下级", "parent_user_id": branch_id})
+    child = client.post("/api/v1/users", json={"name": "分支甲下级", "parent_user_id": branch_id})
     assert child.status_code == 201, child.text
     child_id = child.json()["id"]
-    root_id = client.get("/admin/users/tree").json()["root_id"]
-    outsider = client.post("/admin/users", json={"name": "别家分支", "parent_user_id": root_id})
+    root_id = client.get("/api/v1/users/tree").json()["root_id"]
+    outsider = client.post("/api/v1/users", json={"name": "别家分支", "parent_user_id": root_id})
     assert outsider.status_code == 201, outsider.text
     outsider_id = outsider.json()["id"]
 
@@ -98,6 +98,6 @@ def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
     branch_client = _app_client(factory)
     branch_client.cookies.set(SESSION_COOKIE, new_session_token(factory, reader_id))
 
-    ledger_users = {row["user_id"] for row in branch_client.get("/admin/usage/ledger").json()}
+    ledger_users = {row["user_id"] for row in branch_client.get("/api/v1/usage/ledger").json()}
     assert ledger_users == {reader_id, branch_id, child_id}
     assert outsider_id not in ledger_users

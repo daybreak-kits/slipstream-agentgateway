@@ -150,7 +150,7 @@ def _audit(session: Session, *, actor: str, action: str, entity_id: str, detail:
 # ---------------------------------------------------------------- users
 
 
-@router.post("/admin/users", status_code=201, dependencies=[Depends(require("users:create"))])
+@router.post("/api/v1/users", status_code=201, dependencies=[Depends(require("users:create"))])
 def create_user(
     payload: UserCreate,
     session: Session = Depends(session_of),
@@ -198,7 +198,7 @@ def create_user(
     return body
 
 
-@router.get("/admin/users", dependencies=[Depends(require("users:read"))])
+@router.get("/api/v1/users", dependencies=[Depends(require("users:read"))])
 def list_users(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:read")),
@@ -212,7 +212,7 @@ def list_users(
     return [_user_body(session, row, tree) for row in rows[off : off + limit]]
 
 
-@router.get("/admin/users/tree", dependencies=[Depends(require("users:read"))])
+@router.get("/api/v1/users/tree", dependencies=[Depends(require("users:read"))])
 def user_tree_view(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:read")),
@@ -240,7 +240,7 @@ def user_tree_view(
     }
 
 
-@router.get("/admin/users/{user_id}", dependencies=[Depends(require("users:read"))])
+@router.get("/api/v1/users/{user_id}", dependencies=[Depends(require("users:read"))])
 def get_user(
     user_id: str,
     session: Session = Depends(session_of),
@@ -251,7 +251,7 @@ def get_user(
 
 
 @router.patch(
-    "/admin/users/{user_id}",
+    "/api/v1/users/{user_id}",
     dependencies=[Depends(require("users:update"))],
 )
 def update_user(
@@ -301,7 +301,7 @@ def update_user(
 
 
 @router.delete(
-    "/admin/users/{user_id}",
+    "/api/v1/users/{user_id}",
     dependencies=[Depends(require("users:delete"))],
 )
 def delete_user(
@@ -324,7 +324,7 @@ def delete_user(
 
 
 @router.put(
-    "/admin/users/{user_id}/password",
+    "/api/v1/users/{user_id}/password",
     dependencies=[Depends(require("users:update"))],
 )
 def reset_user_password(
@@ -347,7 +347,7 @@ def reset_user_password(
     return {"id": row.id, "username": row.username}
 
 
-@router.get("/admin/users/{user_id}/balance/precheck")
+@router.get("/api/v1/users/{user_id}/balance/precheck")
 def balance_precheck(
     user_id: str,
     session: Session = Depends(session_of),
@@ -364,7 +364,7 @@ def balance_precheck(
 
 
 @router.post(
-    "/admin/users/{user_id}/balance",
+    "/api/v1/users/{user_id}/balance",
     dependencies=[Depends(require("users:update"))],
 )
 def topup_balance(
@@ -393,7 +393,7 @@ def topup_balance(
 
 
 @router.post(
-    "/admin/users/{user_id}/balance/adjust",
+    "/api/v1/users/{user_id}/balance/adjust",
     dependencies=[Depends(require("users:update"))],
 )
 def adjust_balance(
@@ -416,7 +416,7 @@ def adjust_balance(
 
 
 @router.post(
-    "/admin/users/{user_id}/balance/refund",
+    "/api/v1/users/{user_id}/balance/refund",
     dependencies=[Depends(require("users:update"))],
 )
 def refund_balance(
@@ -440,7 +440,7 @@ def refund_balance(
     return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
 
 
-@router.get("/admin/users/{user_id}/ledger")
+@router.get("/api/v1/users/{user_id}/ledger")
 def user_ledger(
     user_id: str,
     session: Session = Depends(session_of),
@@ -478,7 +478,7 @@ def user_ledger(
 
 
 @router.post(
-    "/admin/users/{user_id}/api-keys",
+    "/api/v1/users/{user_id}/api-keys",
     status_code=201,
     dependencies=[Depends(require("apikeys:write"))],
 )
@@ -518,7 +518,7 @@ def issue_key(
     }
 
 
-@router.get("/admin/api-keys", dependencies=[Depends(require("apikeys:read"))])
+@router.get("/api/v1/api-keys", dependencies=[Depends(require("apikeys:read"))])
 def list_keys(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("apikeys:read")),
@@ -540,7 +540,7 @@ def list_keys(
 
 
 @router.patch(
-    "/admin/api-keys/{key_id}",
+    "/api/v1/api-keys/{key_id}",
     dependencies=[Depends(require("apikeys:write"))],
 )
 def rename_key(
@@ -568,7 +568,7 @@ def rename_key(
 
 
 @router.delete(
-    "/admin/api-keys/{key_id}",
+    "/api/v1/api-keys/{key_id}",
     status_code=204,
     dependencies=[Depends(require("apikeys:write"))],
 )
@@ -591,7 +591,7 @@ def delete_key(
 
 
 @router.patch(
-    "/admin/api-keys/{key_id}/status",
+    "/api/v1/api-keys/{key_id}/status",
     dependencies=[Depends(require("apikeys:write"))],
 )
 def patch_key_status(
@@ -621,7 +621,7 @@ def patch_key_status(
 
 
 @router.post(
-    "/admin/api-keys/{key_id}/rotate",
+    "/api/v1/api-keys/{key_id}/rotate",
     dependencies=[Depends(require("apikeys:write"))],
 )
 def rotate_key(
@@ -649,7 +649,7 @@ def rotate_key(
 
 
 @router.post(
-    "/admin/api-keys/{key_id}/reveal",
+    "/api/v1/api-keys/{key_id}/reveal",
     dependencies=[Depends(require("apikeys:write"))],
 )
 def reveal_key(

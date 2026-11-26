@@ -1,4 +1,4 @@
-"""User-facing model exposure (W4-H): GET /admin/my/models.
+"""User-facing model exposure (W4-H): GET /api/v1/my/models.
 
 Every logged-in console user may read the parameter block of every ENABLED
 public model (逐用户可见 = 所有启用中的公开模型): name, type, merged capability
@@ -22,7 +22,7 @@ from l06_api.schemas import MyModelOut
 router = APIRouter(tags=["my"])
 
 
-@router.get("/admin/my/models", response_model=list[MyModelOut])
+@router.get("/api/v1/my/models", response_model=list[MyModelOut])
 def my_models(
     session: Session = Depends(session_of),
     principal=Depends(current_principal),

@@ -323,7 +323,7 @@ def authenticate(session: Session, *, username: str, password: str, client_ip: s
 
 
 def to_public(user: UserORM, permissions: frozenset[str] | None = None) -> dict:
-    """Shape returned by login and /admin/auth/me, with the live grant set."""
+    """Shape returned by login and /api/v1/auth/me, with the live grant set."""
     role_key = user.role or rbac.BUILTIN_ROLE_CUSTOMER
     granted = permissions if permissions is not None else rbac.permissions_for_role_key(role_key)
     return {

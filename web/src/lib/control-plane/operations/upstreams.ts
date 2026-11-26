@@ -112,7 +112,7 @@ export interface ModelProbeResponse {
   items: ModelProbeItem[];
 }
 
-/** 日志回读的最近一次模型测试结果（GET /admin/upstreams/{id}/models/test-results）。 */
+/** 日志回读的最近一次模型测试结果（GET /api/v1/upstreams/{id}/models/test-results）。 */
 export interface ModelTestResultItem {
   model_id: string;
   model: string;

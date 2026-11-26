@@ -41,7 +41,7 @@ def _event_body(row: GatewayUsageEventORM) -> dict:
     return body
 
 
-@router.get("/admin/usage/events")
+@router.get("/api/v1/usage/events")
 def list_events(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("logs:read")),
@@ -54,7 +54,7 @@ def list_events(
     query = select(GatewayUsageEventORM).order_by(
         GatewayUsageEventORM.started_at_ms.desc(), GatewayUsageEventORM.event_id.desc()
     )
-    # W10 ticket 44: same subtree scope as /admin/logs (one owner rule).
+    # W10 ticket 44: same subtree scope as /api/v1/logs (one owner rule).
     scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
     if scope is not None:
         query = query.where(scope)
@@ -66,7 +66,7 @@ def list_events(
     return [_event_body(row) for row in rows]
 
 
-@router.get("/admin/usage/events/{event_id}")
+@router.get("/api/v1/usage/events/{event_id}")
 def event_detail(
     event_id: str,
     session: Session = Depends(session_of),
@@ -98,7 +98,7 @@ def event_detail(
     return body
 
 
-@router.get("/admin/usage/ledger")
+@router.get("/api/v1/usage/ledger")
 def list_ledger(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("ledger:read")),
@@ -136,7 +136,7 @@ def list_ledger(
     ]
 
 
-@router.post("/admin/usage/pull", dependencies=[Depends(require("logs:pull"))])
+@router.post("/api/v1/usage/pull", dependencies=[Depends(require("logs:pull"))])
 def pull_now(session: Session = Depends(session_of)) -> dict:
     """Manual incremental pull + billing pass (the job does the same on a timer)."""
     adapter = make_adapter(get_settings())

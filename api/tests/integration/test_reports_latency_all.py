@@ -80,7 +80,7 @@ def test_all_block_includes_non_streaming_paired_keeps_legacy(
             {"event_id": "evt_zeroed", "at_ms": AT - 8000, "ttft": 0, "duration": 0},
         ],
     )
-    body = client.get("/admin/reports/latency?range=7d").json()
+    body = client.get("/api/v1/reports/latency?range=7d").json()
     # 8 events in the window, only the 5 paired ones enter the legacy calibre
     assert body["paired_samples"] == 5
     assert body["all"]["samples"] == 8
@@ -116,7 +116,7 @@ def test_all_block_gates_independently_of_paired(client, engine_and_sessionmaker
             {"event_id": "evt_u3", "at_ms": AT - 6000, "ttft": 0, "duration": 333},
         ],
     )
-    body = client.get("/admin/reports/latency?range=7d").json()
+    body = client.get("/api/v1/reports/latency?range=7d").json()
     # 3 paired samples < MIN_PERCENTILE_SAMPLES: paired quantiles stay null
     assert body["paired_samples"] == 3
     assert body["ttft"]["p50_ms"] is None
@@ -142,7 +142,7 @@ def test_all_block_below_min_samples_is_null(client, engine_and_sessionmaker, fi
             for i in range(4)
         ],
     )
-    body = client.get("/admin/reports/latency?range=7d").json()
+    body = client.get("/api/v1/reports/latency?range=7d").json()
     assert body["all"]["samples"] == 4
     assert body["all"]["ttft"] == {"samples": 4, "p50_ms": None, "p75_ms": None, "p95_ms": None}
     assert body["all"]["total"]["p50_ms"] is None
@@ -170,7 +170,7 @@ def test_latency_without_window_or_range_is_all_time(client, engine_and_sessionm
             {"event_id": "evt_unpaired", "at_ms": AT - 6000, "ttft": 0, "duration": 909},
         ],
     )
-    response = client.get("/admin/reports/latency")
+    response = client.get("/api/v1/reports/latency")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["range"] == "all"
@@ -185,7 +185,7 @@ def test_latency_without_window_or_range_is_all_time(client, engine_and_sessionm
     assert body["paired_samples"] == 5
 
     # an explicit range still keeps the enum behaviour byte-identical
-    week = client.get("/admin/reports/latency?range=7d").json()
+    week = client.get("/api/v1/reports/latency?range=7d").json()
     assert week["range"] == "7d"
     assert week["all"]["samples"] == 5
 
@@ -193,7 +193,7 @@ def test_latency_without_window_or_range_is_all_time(client, engine_and_sessionm
 def test_latency_all_time_covers_events_outside_every_enum(
     client, engine_and_sessionmaker, fixed_now
 ):
-    """全时段 equals the /admin/logs default window: no started_at clause at all."""
+    """全时段 equals the /api/v1/logs default window: no started_at clause at all."""
     _, factory = engine_and_sessionmaker
     _seed(
         factory,
@@ -202,7 +202,7 @@ def test_latency_all_time_covers_events_outside_every_enum(
             {"event_id": "evt_now", "at_ms": AT - 1, "ttft": 15, "duration": 150},
         ],
     )
-    body = client.get("/admin/reports/latency").json()
+    body = client.get("/api/v1/reports/latency").json()
     assert body["all"]["samples"] == 2
     # 2 samples < MIN_PERCENTILE_SAMPLES: coverage is full but quantiles stay null
     assert body["all"]["ttft"] == {"samples": 2, "p50_ms": None, "p75_ms": None, "p95_ms": None}
@@ -210,11 +210,11 @@ def test_latency_all_time_covers_events_outside_every_enum(
 
 
 def test_latency_half_window_still_422(client, engine_and_sessionmaker, fixed_now):
-    response = client.get("/admin/reports/latency?from_ms=123")
+    response = client.get("/api/v1/reports/latency?from_ms=123")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "VALIDATION_ERROR"
 
-    response = client.get(f"/admin/reports/latency?to_ms={AT}")
+    response = client.get(f"/api/v1/reports/latency?to_ms={AT}")
     assert response.status_code == 422, response.text
 
 
@@ -231,7 +231,7 @@ def test_overview_latency_embeds_all_block(client, engine_and_sessionmaker, fixe
             {"event_id": "evt_ov5", "at_ms": AT - 5000, "ttft": 40, "duration": 500},
         ],
     )
-    body = client.get("/admin/reports/overview").json()
+    body = client.get("/api/v1/reports/overview").json()
     latency = body["latency"]
     assert latency["paired_samples"] == 4  # evt_ov2 is non-streaming
     assert latency["all"]["samples"] == 5

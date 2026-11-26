@@ -4,11 +4,11 @@ Contract highlights (all require reports:read; money fields pass through the
 money-visibility middleware, so a caller without billing:cost/billing:spend
 gets responses with the keys absent rather than null):
 
-* GET /admin/reports/overview   - legacy flat summary + latency block + error/active minutes
-* GET /admin/reports/latency    - paired p50/p75/p95/p99 + W4-F all-sample p50/p75/p95
-* GET /admin/reports/timeseries - range/bucket/dimension/metric(s)/topN + members
-* GET /admin/reports/heatmap    - 7d weekday×hour or 30d/365d date×hour matrix
-* GET /admin/reports/flow       - five stages user→key→model→upstream model→upstream
+* GET /api/v1/reports/overview   - legacy flat summary + latency block + error/active minutes
+* GET /api/v1/reports/latency    - paired p50/p75/p95/p99 + W4-F all-sample p50/p75/p95
+* GET /api/v1/reports/timeseries - range/bucket/dimension/metric(s)/topN + members
+* GET /api/v1/reports/heatmap    - 7d weekday×hour or 30d/365d date×hour matrix
+* GET /api/v1/reports/flow       - five stages user→key→model→upstream model→upstream
 
 Every aggregate is computed in SQL (ADR-022): GROUP BY over the usage-event
 window, percentiles via ORDER BY + OFFSET position reads - no route loads the
@@ -22,7 +22,7 @@ overrides the range enum and one alone or an invalid pair is a 422. For
 timeseries/heatmap/flow neither param keeps the enum behaviour byte-identical;
 latency since W4-F reports the all-time calibre instead (0=全时段, payload
 "range" reads "all") so the log page can omit the window and stay aligned with
-/admin/logs. See _window_override.
+/api/v1/logs. See _window_override.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _parse_metrics(metrics: str, metric: str) -> list[str]:
     return series
 
 
-@router.get("/admin/reports/overview", response_model=ReportsOverviewOut)
+@router.get("/api/v1/reports/overview", response_model=ReportsOverviewOut)
 def overview(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("reports:read")),
@@ -228,7 +228,7 @@ def overview(
     return payload
 
 
-@router.get("/admin/reports/trend")
+@router.get("/api/v1/reports/trend")
 def trend(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("reports:read")),
@@ -254,7 +254,7 @@ def trend(
     return {"metric": metric, "range": range, "points": points, "estimate_note": _ESTIMATE_NOTE}
 
 
-@router.get("/admin/reports/latency", response_model=LatencyReportOut)
+@router.get("/api/v1/reports/latency", response_model=LatencyReportOut)
 def latency(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("reports:read")),
@@ -275,7 +275,7 @@ def latency(
     with payload "range" reading "custom"; exactly one of the pair is still a
     422; giving neither is now the all-time calibre (0=全时段, payload "range"
     reads "all") instead of the old 7d enum default, so the log page can omit
-    the window and stay aligned with /admin/logs. An explicit range=... keeps
+    the window and stay aligned with /api/v1/logs. An explicit range=... keeps
     the enum behaviour. See _window_override.
     """
     zone = _timezone(session, tz)
@@ -304,7 +304,7 @@ def latency(
 
 
 @router.get(
-    "/admin/reports/timeseries",
+    "/api/v1/reports/timeseries",
     response_model=TimeseriesReportOut,
     response_model_exclude_none=True,
 )
@@ -387,7 +387,7 @@ def timeseries(
     return payload
 
 
-@router.get("/admin/reports/heatmap", response_model=HeatmapReportOut)
+@router.get("/api/v1/reports/heatmap", response_model=HeatmapReportOut)
 def heatmap(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("reports:read")),
@@ -433,7 +433,7 @@ def heatmap(
     return payload
 
 
-@router.get("/admin/reports/flow", response_model=FlowReportOut)
+@router.get("/api/v1/reports/flow", response_model=FlowReportOut)
 def flow(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("reports:read")),

@@ -37,7 +37,7 @@ function parseSignedYuanToMicro(input: string): number | null {
 }
 
 /**
- * 调整余额（POST /admin/users/{id}/balance/adjust）：delta 可正可负，写入账本；
+ * 调整余额（POST /api/v1/users/{id}/balance/adjust）：delta 可正可负，写入账本；
  * 与充值（只进不出）分开，用于纠错/回收等场景。
  */
 export function BalanceAdjustDialog({

@@ -1,7 +1,7 @@
 """票 41 甲-7：每日状态检查的「归属缺失」与「有待补价」两项。
 
 The daily pass stores its checks through apply_check_result, so the assertions
-go through both the returned raw result and GET /admin/system-status's store.
+go through both the returned raw result and GET /api/v1/system-status's store.
 Both checks must stay silent on a clean database (the existing daily-status
 tests run on an empty schema).
 """

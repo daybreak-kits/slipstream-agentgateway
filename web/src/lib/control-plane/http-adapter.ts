@@ -1,5 +1,5 @@
 /**
- * HTTP 适配器：把 control-plane 的 typed operations 落到真实 /admin API。
+ * HTTP 适配器：把 control-plane 的 typed operations 落到真实 /api/v1 API。
  *
  * 页面不 import 本文件的传输层细节；只通过组合根（control-plane/index.ts）拿到
  * 一个 ControlPlane。本文件同时承载：
@@ -245,7 +245,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
 
 /** 上游渠道领域的 HTTP 实现。 */
 export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations {
-  const base = "/admin/upstreams";
+  const base = "/api/v1/upstreams";
   const one = (id: string) => base + "/" + encodeURIComponent(id);
   const keys = (id: string) => one(id) + "/keys";
   return {
@@ -311,9 +311,9 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
 
 /** 模型域的 HTTP 实现。 */
 export function createHttpModels(request: HttpRequester): ModelsOperations {
-  const upstream = "/admin/upstream-models";
-  const publicModels = "/admin/public-models";
-  const rules = "/admin/availability-rules";
+  const upstream = "/api/v1/upstream-models";
+  const publicModels = "/api/v1/public-models";
+  const rules = "/api/v1/availability-rules";
   const pageQuery = (options?: ModelListOptions) =>
     options?.pageSize ? "?page_size=" + String(options.pageSize) : "";
   const modelPath = (kind: "upstream" | "public", id: string) =>
@@ -357,7 +357,7 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
     listModelTargets: async (options) => {
       const payload = await request<ModelTarget[] | ListEnvelope<ModelTarget>>({
         method: "GET",
-        path: "/admin/model-targets",
+        path: "/api/v1/model-targets",
         options,
       });
       return unwrapList(payload).items;
@@ -435,7 +435,7 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
           : "";
       return request<ReportsOverviewOut>({
         method: "GET",
-        path: "/admin/reports/overview" + query,
+        path: "/api/v1/reports/overview" + query,
         options,
       });
     },
@@ -446,7 +446,7 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
       else params.set("metric", query.metric);
       return request<TimeseriesReportOut>({
         method: "GET",
-        path: "/admin/reports/timeseries?" + params.toString(),
+        path: "/api/v1/reports/timeseries?" + params.toString(),
         options,
       });
     },
@@ -454,14 +454,14 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
       const query = window ? "?" + windowQuery(window) : "";
       return request<LatencyReportOut>({
         method: "GET",
-        path: "/admin/reports/latency" + query,
+        path: "/api/v1/reports/latency" + query,
         options,
       });
     },
     heatmap: (query: HeatmapQuery, options) =>
       request<HeatmapReportOut>({
         method: "GET",
-        path: "/admin/reports/heatmap?range=" + query.range + "&metric=" + query.metric,
+        path: "/api/v1/reports/heatmap?range=" + query.range + "&metric=" + query.metric,
         options,
       }),
     flow: (query: FlowQuery, options) => {
@@ -474,15 +474,15 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
       if (query.topN && query.topN > 0) params.set("top_n", String(query.topN));
       return request<FlowReportOut>({
         method: "GET",
-        path: "/admin/reports/flow?" + params.toString(),
+        path: "/api/v1/reports/flow?" + params.toString(),
         options,
       });
     },
-    health: (options) => request<HealthReport>({ method: "GET", path: "/admin/health", options }),
+    health: (options) => request<HealthReport>({ method: "GET", path: "/api/v1/health", options }),
     revisions: async (limit, options) => {
       const rows = await request<RevisionLike[]>({
         method: "GET",
-        path: "/admin/config/revisions?page_size=25&offset=0",
+        path: "/api/v1/config/revisions?page_size=25&offset=0",
         options,
       });
       return rows.slice(0, limit);
@@ -511,7 +511,7 @@ export function createHttpAuth(): AuthOperations {
   return {
     login: async (username, password): Promise<LoginOutcome> => {
       try {
-        const response = await fetch(base + "/admin/auth/login", {
+        const response = await fetch(base + "/api/v1/auth/login", {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
@@ -529,7 +529,7 @@ export function createHttpAuth(): AuthOperations {
     },
     me: async (): Promise<AdminIdentity | null> => {
       try {
-        const response = await fetch(base + "/admin/auth/me", { credentials: "include" });
+        const response = await fetch(base + "/api/v1/auth/me", { credentials: "include" });
         if (response.status === 401 || response.status === 403) return null;
         if (!response.ok) return null;
         return (await response.json()) as AdminIdentity;
@@ -539,7 +539,7 @@ export function createHttpAuth(): AuthOperations {
     },
     logout: async (): Promise<void> => {
       try {
-        await fetch(base + "/admin/auth/logout", { method: "POST", credentials: "include" });
+        await fetch(base + "/api/v1/auth/logout", { method: "POST", credentials: "include" });
       } catch {
         // 网络失败时不阻塞前端退出；cookie 会在下次请求时过期。
       }
@@ -551,39 +551,39 @@ export function createHttpAuth(): AuthOperations {
 export function createHttpSettings(request: HttpRequester): SettingsOperations {
   return {
     connection: (options) =>
-      request<ConnectionInfo>({ method: "GET", path: "/admin/connection", options }),
+      request<ConnectionInfo>({ method: "GET", path: "/api/v1/connection", options }),
     preferences: (options) =>
-      request<UserPreferences>({ method: "GET", path: "/admin/auth/preferences", options }),
+      request<UserPreferences>({ method: "GET", path: "/api/v1/auth/preferences", options }),
     savePreferences: (next) =>
-      request<UserPreferences>({ method: "PUT", path: "/admin/auth/preferences", body: next }),
+      request<UserPreferences>({ method: "PUT", path: "/api/v1/auth/preferences", body: next }),
     saveProfile: async (body) => {
       await request<unknown>({
         method: "PATCH",
-        path: "/admin/auth/me",
+        path: "/api/v1/auth/me",
         body: { name: body.name },
       });
     },
     getSettings: (options) =>
-      request<SettingsResponse>({ method: "GET", path: "/admin/settings", options }),
+      request<SettingsResponse>({ method: "GET", path: "/api/v1/settings", options }),
     saveSettings: (values) =>
       request<{ values: Record<string, string> }>({
         method: "PUT",
-        path: "/admin/settings",
+        path: "/api/v1/settings",
         body: { values },
       }),
     getSettingsSchema: (options) =>
-      request<SettingsSchemaPayload>({ method: "GET", path: "/admin/settings/schema", options }),
+      request<SettingsSchemaPayload>({ method: "GET", path: "/api/v1/settings/schema", options }),
     changePassword: (body: SelfPasswordChange) =>
       request<{ ok: boolean; revoked_sessions: number }>({
         method: "POST",
-        path: "/admin/auth/change-password",
+        path: "/api/v1/auth/change-password",
         body,
       }),
     mySpend: (query, options) => {
       const params = new URLSearchParams({ range: query.range, scope: query.scope });
       return request<MySpendResponse>({
         method: "GET",
-        path: "/admin/bills/my-spend?" + params.toString(),
+        path: "/api/v1/bills/my-spend?" + params.toString(),
         options,
       });
     },
@@ -596,19 +596,19 @@ export function createHttpPrices(request: HttpRequester): PricesOperations {
     upstreamPrices: (options) =>
       request<UpstreamPriceRow[]>({
         method: "GET",
-        path: "/admin/prices/upstream?page_size=200",
+        path: "/api/v1/prices/upstream?page_size=200",
         options,
       }),
     addUpstreamPrice: (body: UpstreamPriceInput) =>
-      request<UpstreamPriceRow>({ method: "POST", path: "/admin/prices/upstream", body }),
+      request<UpstreamPriceRow>({ method: "POST", path: "/api/v1/prices/upstream", body }),
     publicModelPrices: (options) =>
-      request<PublicModelPrice[]>({ method: "GET", path: "/admin/prices/public-models", options }),
+      request<PublicModelPrice[]>({ method: "GET", path: "/api/v1/prices/public-models", options }),
     exportPrices: (options) =>
-      request<PriceExportFile>({ method: "GET", path: "/admin/prices/export", options }),
+      request<PriceExportFile>({ method: "GET", path: "/api/v1/prices/export", options }),
     importPrices: (body) =>
       request<PriceImportResult>({
         method: "POST",
-        path: "/admin/prices/import",
+        path: "/api/v1/prices/import",
         body,
       }),
   };
@@ -618,36 +618,36 @@ export function createHttpPrices(request: HttpRequester): PricesOperations {
 export function createHttpGovernance(request: HttpRequester): GovernanceOperations {
   return {
     policies: (options) =>
-      request<PoliciesResponse>({ method: "GET", path: "/admin/policies", options }),
+      request<PoliciesResponse>({ method: "GET", path: "/api/v1/policies", options }),
     savePolicies: (config: PolicyConfig) =>
-      request<PoliciesResponse>({ method: "PUT", path: "/admin/policies", body: { config } }),
-    resetPolicies: () => request<PoliciesResponse>({ method: "DELETE", path: "/admin/policies" }),
+      request<PoliciesResponse>({ method: "PUT", path: "/api/v1/policies", body: { config } }),
+    resetPolicies: () => request<PoliciesResponse>({ method: "DELETE", path: "/api/v1/policies" }),
     guardrails: (options) =>
-      request<GuardrailsResponse>({ method: "GET", path: "/admin/guardrails", options }),
+      request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
     saveGuardrails: (config: GuardrailConfig) =>
-      request<GuardrailsResponse>({ method: "PUT", path: "/admin/guardrails", body: { config } }),
+      request<GuardrailsResponse>({ method: "PUT", path: "/api/v1/guardrails", body: { config } }),
     resetGuardrails: () =>
-      request<GuardrailsResponse>({ method: "DELETE", path: "/admin/guardrails" }),
+      request<GuardrailsResponse>({ method: "DELETE", path: "/api/v1/guardrails" }),
     mcpServers: (options) =>
-      request<McpServersResponse>({ method: "GET", path: "/admin/mcp-servers", options }),
+      request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
     saveMcpServers: (config) =>
-      request<McpServersResponse>({ method: "PUT", path: "/admin/mcp-servers", body: config }),
+      request<McpServersResponse>({ method: "PUT", path: "/api/v1/mcp-servers", body: config }),
     validatePolicies: (config) =>
       request<ValidateResult>({
         method: "POST",
-        path: "/admin/policies/validate",
+        path: "/api/v1/policies/validate",
         body: { config },
       }),
     validateGuardrails: (config) =>
       request<ValidateResult>({
         method: "POST",
-        path: "/admin/guardrails/validate",
+        path: "/api/v1/guardrails/validate",
         body: { config },
       }),
     validateMcp: (config) =>
       request<ValidateResult>({
         method: "POST",
-        path: "/admin/mcp-servers/validate",
+        path: "/api/v1/mcp-servers/validate",
         body: config,
       }),
   };
@@ -658,18 +658,18 @@ export function createHttpConfig(request: HttpRequester): ConfigOperations {
   return {
     revisions: (options) => {
       const path =
-        "/admin/config/revisions" + (options?.limit ? "?limit=" + String(options.limit) : "");
+        "/api/v1/config/revisions" + (options?.limit ? "?limit=" + String(options.limit) : "");
       return request<ConfigRevision[]>({ method: "GET", path, options });
     },
     rollback: (id) =>
       request<ConfigRevision>({
         method: "POST",
-        path: "/admin/config/rollback/" + encodeURIComponent(id),
+        path: "/api/v1/config/rollback/" + encodeURIComponent(id),
       }),
     apply: (reason) =>
       request<ApplyRevision>({
         method: "POST",
-        path: "/admin/config/apply",
+        path: "/api/v1/config/apply",
         body: reason ? { reason } : {},
       }),
   };
@@ -677,7 +677,7 @@ export function createHttpConfig(request: HttpRequester): ConfigOperations {
 
 /** 角色与权限注册表（ADR-023 #4）的 HTTP 实现。 */
 export function createHttpRoles(request: HttpRequester): RolesOperations {
-  const base = "/admin/roles";
+  const base = "/api/v1/roles";
   return {
     list: async (options) => {
       const payload = await request<{ items: RoleDefinition[]; total: number }>({
@@ -690,7 +690,7 @@ export function createHttpRoles(request: HttpRequester): RolesOperations {
     permissions: async (options) => {
       const payload = await request<{ groups: PermissionGroup[] }>({
         method: "GET",
-        path: "/admin/permissions",
+        path: "/api/v1/permissions",
         options,
       });
       return payload.groups;
@@ -704,7 +704,7 @@ export function createHttpRoles(request: HttpRequester): RolesOperations {
 
 /** 连接密钥（ADR-023）的 HTTP 实现。 */
 export function createHttpClientKeys(request: HttpRequester): ClientKeysOperations {
-  const base = "/admin/api-keys";
+  const base = "/api/v1/api-keys";
   const one = (id: string) => base + "/" + encodeURIComponent(id);
   return {
     list: (options) =>
@@ -712,7 +712,7 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
     issue: (userId, body) =>
       request<IssuedApiKey>({
         method: "POST",
-        path: "/admin/users/" + encodeURIComponent(userId) + "/api-keys",
+        path: "/api/v1/users/" + encodeURIComponent(userId) + "/api-keys",
         body,
       }),
     setStatus: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id) + "/status", body }),
@@ -727,12 +727,12 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
 
 /** 用户表（ADR-019）的 HTTP 实现；流水首页大小沿用页面既有口径 100。 */
 export function createHttpUsers(request: HttpRequester): UsersOperations {
-  const one = (id: string) => "/admin/users/" + encodeURIComponent(id);
+  const one = (id: string) => "/api/v1/users/" + encodeURIComponent(id);
   return {
-    list: (options) => request<UserTreeNode[]>({ method: "GET", path: "/admin/users", options }),
+    list: (options) => request<UserTreeNode[]>({ method: "GET", path: "/api/v1/users", options }),
     tree: (options) =>
-      request<UserTreeResponse>({ method: "GET", path: "/admin/users/tree", options }),
-    create: (body) => request<CreatedUser>({ method: "POST", path: "/admin/users", body }),
+      request<UserTreeResponse>({ method: "GET", path: "/api/v1/users/tree", options }),
+    create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
     resetPassword: (id, body) =>
@@ -752,7 +752,7 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
 
 /** 使用日志域的 HTTP 实现。 */
 export function createHttpLogs(request: HttpRequester): LogsOperations {
-  const base = "/admin/logs";
+  const base = "/api/v1/logs";
   const one = (eventId: string) => base + "/" + encodeURIComponent(eventId);
   return {
     list: (query: LogListQuery, options) => {
@@ -795,7 +795,7 @@ export function createHttpAudits(request: HttpRequester): AuditsOperations {
       if (query.action) params.set("action", query.action);
       return request<AuditLogList>({
         method: "GET",
-        path: "/admin/audit-logs?" + params.toString(),
+        path: "/api/v1/audit-logs?" + params.toString(),
         options,
       });
     },
@@ -826,14 +826,14 @@ async function* responseTextChunks(response: Response): AsyncGenerator<string> {
 export function createHttpPlayground(request: HttpRequester): PlaygroundOperations {
   return {
     myModels: (options) =>
-      request<MyModelOut[]>({ method: "GET", path: "/admin/my/models", options }),
+      request<MyModelOut[]>({ method: "GET", path: "/api/v1/my/models", options }),
     streamChat: async (chatRequest: PlaygroundChatRequest, options?: OperationOptions) => {
       if (!request.stream) {
         throw new ApiError(0, "stream_unsupported", "当前传输层不支持流式响应", "");
       }
       const response = await request.stream({
         method: "POST",
-        path: "/admin/playground/stream",
+        path: "/api/v1/playground/stream",
         body: chatRequest,
         // 流式请求不设总超时（模型可能思考很久），取消由调用方 signal 控制。
         options: { signal: options?.signal, timeoutMs: options?.timeoutMs ?? 0 },
@@ -847,7 +847,7 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
 export function createHttpSystem(request: HttpRequester): SystemOperations {
   return {
     status: (options) =>
-      request<SystemStatus>({ method: "GET", path: "/admin/system-status", options }),
+      request<SystemStatus>({ method: "GET", path: "/api/v1/system-status", options }),
   };
 }
 

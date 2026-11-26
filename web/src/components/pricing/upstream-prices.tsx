@@ -193,7 +193,7 @@ export function UpstreamPricesSection() {
     },
   });
 
-  // 保存 JSON 复用 POST /admin/prices/import（ADR-020）：后端先整批校验再单事务写库，
+  // 保存 JSON 复用 POST /api/v1/prices/import（ADR-020）：后端先整批校验再单事务写库，
   // 任一行失败 422 且整批不生效；这里把 details.errors 逐行展示，不逐条 PATCH。
   const importJson = useMutation({
     mutationFn: (body: PriceDocument) => controlPlane.prices.importPrices(body),

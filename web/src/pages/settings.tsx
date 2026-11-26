@@ -48,7 +48,7 @@ import { controlPlane } from "@/lib/control-plane";
 import type { UserPreferences } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
-// docs/api-contract.md：POST /admin/auth/change-password（自助改密，ADR-019）；
+// docs/api-contract.md：POST /api/v1/auth/change-password（自助改密，ADR-019）；
 
 type SectionKey = "profile" | "theme" | "tokens" | "spend" | "notifications";
 
@@ -252,7 +252,7 @@ function ProfileSection() {
       <PasswordTile />
       <SettingsTile
         title="权限"
-        hint="来自 /admin/auth/me，前端只用于显隐，后端仍强制校验。"
+        hint="来自 /api/v1/auth/me，前端只用于显隐，后端仍强制校验。"
         className="md:col-span-3 xl:col-span-3"
       >
         <div className="flex flex-wrap gap-1">
@@ -482,7 +482,7 @@ function ConnectionKeysSection() {
   );
 }
 
-/** 用户设置·我的花费：ticket 17 直接复用 /admin/bills/my-spend，和账单页同一口径。 */
+/** 用户设置·我的花费：ticket 17 直接复用 /api/v1/bills/my-spend，和账单页同一口径。 */
 function SpendSection() {
   const { can } = usePermissions();
   const spend = useQuery({

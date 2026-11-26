@@ -147,7 +147,7 @@ class ModelBulk(BaseModel):
     """Batch availability/delete.
 
     The model page has no schedule editor, so a `schedule` action is not accepted;
-    periodic rules are created through /admin/availability-rules (ADR-004).
+    periodic rules are created through /api/v1/availability-rules (ADR-004).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -189,7 +189,7 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """PATCH /admin/users/{id}: partial edit; parent_user_id comes from the body set.
+    """PATCH /api/v1/users/{id}: partial edit; parent_user_id comes from the body set.
 
     username is immutable (ADR-019): the router rejects it with 422.
     """
@@ -208,7 +208,7 @@ class UserPasswordReset(BaseModel):
 
 
 class SelfPasswordChange(BaseModel):
-    """POST /admin/auth/change-password: verify the old password, then set a new one."""
+    """POST /api/v1/auth/change-password: verify the old password, then set a new one."""
 
     old_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=8, max_length=256)
@@ -310,7 +310,7 @@ class PriceImportRow(BaseModel):
 
 
 class PriceImportIn(BaseModel):
-    """POST /admin/prices/import body: isomorphic to the GET /admin/prices/export file.
+    """POST /api/v1/prices/import body: isomorphic to the GET /api/v1/prices/export file.
 
     The router validates through PriceImportIn.model_validate instead of a
     signature annotation on purpose: a request model referenced by FastAPI
@@ -350,7 +350,7 @@ class RepriceSummary(BaseModel):
 
 
 class PriceImportResult(BaseModel):
-    """POST /admin/prices/import success shape, including the automatic re-price."""
+    """POST /api/v1/prices/import success shape, including the automatic re-price."""
 
     changed: int
     missing: list[str] = Field(default_factory=list)
@@ -528,7 +528,7 @@ class UpstreamProbeIn(BaseModel):
 
 
 class UpstreamModelProbeIn(BaseModel):
-    """POST /admin/upstreams/{id}/models/probe body (W9).
+    """POST /api/v1/upstreams/{id}/models/probe body (W9).
 
     model_ids (stored model row ids) or the single model_id spelling. W9 tests
     through the data plane with the internal 测试专用 credential, so the request
@@ -553,7 +553,7 @@ class TransformSamplePhaseIn(BaseModel):
 
 
 class TransformSampleIn(BaseModel):
-    """POST /admin/upstreams/{id}/transforms/sample body (ticket 05).
+    """POST /api/v1/upstreams/{id}/transforms/sample body (ticket 05).
 
     The rule document is the same §5 storage JSON the PUT/preview endpoints take;
     request/response are pasted samples only. This schema never names a URL, an
@@ -882,7 +882,7 @@ class MyModelParameters(BaseModel):
 
 
 class MyModelOut(BaseModel):
-    """GET /admin/my/models item: one enabled public model's merged parameters."""
+    """GET /api/v1/my/models item: one enabled public model's merged parameters."""
 
     name: str
     model_type: str

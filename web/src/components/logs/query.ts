@@ -1,7 +1,7 @@
 import { dayStartMs, timeWindowEquals, type TimeWindow } from "@/components/time-range-picker";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 
-/** 表头可排序的字段：后端 /admin/logs sort 白名单的子集（费用列需 billing:spend）。 */
+/** 表头可排序的字段：后端 /api/v1/logs sort 白名单的子集（费用列需 billing:spend）。 */
 export type LogSortField = "started_at" | "duration_ms" | "total_tokens" | "charge_micro";
 export type LogSortOrder = "asc" | "desc";
 

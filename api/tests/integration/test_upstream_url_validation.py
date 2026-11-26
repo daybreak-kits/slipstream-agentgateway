@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-UPSTREAMS_URL = "/admin/upstreams"
+UPSTREAMS_URL = "/api/v1/upstreams"
 
 
 def _payload(base_url: str) -> dict:

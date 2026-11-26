@@ -80,7 +80,7 @@ def test_log_list_serves_the_adapter_normalized_requested_model(engine_and_sessi
             )
         ],
     )
-    row = _by_id(_browser(factory).get("/admin/logs").json())["evt_norm"]
+    row = _by_id(_browser(factory).get("/api/v1/logs").json())["evt_norm"]
 
     assert row["requested_model"] == "pub-a"
     # The ledger keeps recording the final upstream model in public_model: the
@@ -115,7 +115,7 @@ def test_requested_model_degrades_to_blank_instead_of_faking_a_public_name(
             )
         ],
     )
-    body = _browser(factory).get("/admin/logs").json()
+    body = _browser(factory).get("/api/v1/logs").json()
     rows = _by_id(body)
 
     assert body["total"] == 2
@@ -143,8 +143,8 @@ def test_log_detail_carries_requested_model_like_the_list(engine_and_sessionmake
         ],
     )
     browser = _browser(factory)
-    row = _by_id(browser.get("/admin/logs").json())["evt_attr"]
-    detail = browser.get("/admin/logs/evt_attr").json()
+    row = _by_id(browser.get("/api/v1/logs").json())["evt_attr"]
+    detail = browser.get("/api/v1/logs/evt_attr").json()
 
     assert detail["requested_model"] == "pub-a"
     for key, value in row.items():
@@ -173,7 +173,7 @@ def test_streaming_and_payload_facts_come_from_the_normalized_columns(
             )
         ],
     )
-    row = _by_id(_browser(factory).get("/admin/logs").json())["evt_streamed"]
+    row = _by_id(_browser(factory).get("/api/v1/logs").json())["evt_streamed"]
 
     assert row["is_stream"] is True
     assert row["has_payload"] is True
@@ -201,5 +201,5 @@ def test_stream_verdict_falls_back_to_ttft_when_the_adapter_gave_none(
             )
         ],
     )
-    row = _by_id(_browser(factory).get("/admin/logs").json())["evt_ttft_only"]
+    row = _by_id(_browser(factory).get("/api/v1/logs").json())["evt_ttft_only"]
     assert row["is_stream"] is True

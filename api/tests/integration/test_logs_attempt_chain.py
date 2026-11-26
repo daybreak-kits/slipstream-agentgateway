@@ -66,7 +66,7 @@ def _event(event_id: str, *, status: int, correlation_key: str = "", error: str 
 
 
 def _items(client) -> dict[str, dict]:
-    response = client.get("/admin/logs?page_size=50")
+    response = client.get("/api/v1/logs?page_size=50")
     assert response.status_code == 200, response.text
     return {item["event_id"]: item for item in response.json()["items"]}
 
@@ -99,7 +99,7 @@ def test_row_exposes_last_failed_attempt_facts_without_a_server_side_summary(
     assert item["last_failure_error_message"] == ""
 
     # 详情抽屉复用同一 _log_item 形状：失败事实字段必须一致。
-    detail = client.get("/admin/logs/evt_retry_failed").json()
+    detail = client.get("/api/v1/logs/evt_retry_failed").json()
     assert detail["attempts_count"] == 3
     assert detail["last_failure_status"] == 502
     assert detail["last_failure_error_type"] == "502"
@@ -238,7 +238,7 @@ def _request_attempt_statements(engine, client) -> list[str]:
 
     event.listen(engine, "before_cursor_execute", capture)
     try:
-        response = client.get("/admin/logs?page_size=50")
+        response = client.get("/api/v1/logs?page_size=50")
         assert response.status_code == 200, response.text
     finally:
         event.remove(engine, "before_cursor_execute", capture)

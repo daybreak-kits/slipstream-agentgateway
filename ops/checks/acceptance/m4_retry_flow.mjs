@@ -11,7 +11,7 @@
  *   2) 建 mock upstream（主 8911 恒 500 / 备 8912 恒 200）+ 上游模型 + 公开模型（failover）
  *   3) 浏览器 /gateway-policies?tab=policies：开「请求内重试」，4xx 码必须与健康驱逐成对
  *      （未配对时保存禁用 + 提示），配对后保存下发
- *   4) 校验 /admin/policies 生效 + 渲染配置出现 internal/llm:request + gateway-retry +
+ *   4) 校验 /api/v1/policies 生效 + 渲染配置出现 internal/llm:request + gateway-retry +
  *      unhealthyExpression + consecutiveFailures
  *   5) 起 AG 加载渲染配置：客户端请求 → 主目标 500 重试两次 → 切备 200（backup-ok）
  *   6) 浏览器关闭两个开关 → 渲染配置回到默认透传 → 同一请求直接 500（primary +1/backup +0）
@@ -250,7 +250,7 @@ async function openPage(browserInstance) {
 }
 async function pollPolicies(predicate, tries = 40) {
   for (let i = 0; i < tries; i += 1) {
-    const raw = await api("GET", "/admin/policies");
+    const raw = await api("GET", "/api/v1/policies");
     if (predicate(raw.config)) return raw.config;
     await sleep(500);
   }
@@ -302,10 +302,10 @@ async function run() {
     stdio: ["ignore", apiLog, apiLog],
   });
   children.push(apiProc);
-  await waitHttp(API + "/admin/health", 120000);
+  await waitHttp(API + "/api/v1/health", 120000);
   log("api-up", { pid: apiProc.pid });
 
-  const lr = await fetch(API + "/admin/auth/login", {
+  const lr = await fetch(API + "/api/v1/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(ADMIN),
@@ -314,21 +314,21 @@ async function run() {
   const cookies = lr.headers.getSetCookie ? lr.headers.getSetCookie() : [lr.headers.get("set-cookie")];
   cookie = cookies.map((c) => String(c).split(";")[0]).join("; ");
 
-  const up1 = await api("POST", "/admin/upstreams", {
+  const up1 = await api("POST", "/api/v1/upstreams", {
     name: "m4-primary",
     base_url: "http://127.0.0.1:" + MOCK_PRIMARY_PORT + "/v1",
     api_style: "openai_chat",
     api_key: "sk-mock-primary",
   });
-  const up2 = await api("POST", "/admin/upstreams", {
+  const up2 = await api("POST", "/api/v1/upstreams", {
     name: "m4-backup",
     base_url: "http://127.0.0.1:" + MOCK_BACKUP_PORT + "/v1",
     api_style: "openai_chat",
     api_key: "sk-mock-backup",
   });
-  const um1 = await api("POST", "/admin/upstream-models", { upstream_id: up1.id, name: "mock-primary-model", model_type: "chat" });
-  const um2 = await api("POST", "/admin/upstream-models", { upstream_id: up2.id, name: "mock-ok-model", model_type: "chat" });
-  await api("POST", "/admin/public-models", {
+  const um1 = await api("POST", "/api/v1/upstream-models", { upstream_id: up1.id, name: "mock-primary-model", model_type: "chat" });
+  const um2 = await api("POST", "/api/v1/upstream-models", { upstream_id: up2.id, name: "mock-ok-model", model_type: "chat" });
+  await api("POST", "/api/v1/public-models", {
     name: "m4-smoke",
     routing_mode: "failover",
     note: "M4 流程七验收",
@@ -337,10 +337,10 @@ async function run() {
       { upstream_model_id: um2.id, priority: 1 },
     ],
   });
-  const usersRaw = await api("GET", "/admin/users");
+  const usersRaw = await api("GET", "/api/v1/users");
   const users = Array.isArray(usersRaw) ? usersRaw : usersRaw.items || usersRaw.users || usersRaw.data || [];
   if (!users.length) throw new Error("seed 后无用户");
-  const issued = await api("POST", "/admin/users/" + users[0].id + "/api-keys", { user_id: users[0].id, name: "m4-smoke" });
+  const issued = await api("POST", "/api/v1/users/" + users[0].id + "/api-keys", { user_id: users[0].id, name: "m4-smoke" });
   const clientKey = issued.key;
   check("entities.seeded", Boolean(clientKey), "上游/模型/公开模型/客户端密钥");
   log("entities-ready", { publicModel: "m4-smoke" });

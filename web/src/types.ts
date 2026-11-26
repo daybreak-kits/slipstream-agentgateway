@@ -10,7 +10,7 @@ import type {
 } from "@/generated/contract";
 
 export type { RevisionStatus } from "@/generated/contract";
-/** 实测 /admin/upstreams：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
+/** 实测 /api/v1/upstreams：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
 export interface Upstream {
   id: string;
   name: string;
@@ -29,7 +29,7 @@ export interface Upstream {
   last_probe?: UpstreamProbe | null;
 }
 
-/** GET /admin/upstreams/{id}/keys 的一项；明文只在新增时提交，永不回读。
+/** GET /api/v1/upstreams/{id}/keys 的一项；明文只在新增时提交，永不回读。
  *  ADR-026：密钥平权无主备，每把密钥在适配层展开为一个独立 AG 上游。 */
 export interface UpstreamKey {
   id: string;
@@ -102,7 +102,7 @@ export type ModelStatusKind = "normal" | "cooling" | "closed" | "unknown";
 /** 旧系统 channel_models.parameters：0 表示未声明，输入/输出类型各至少 1 个。 */
 export type ModelParameters = MyModelParameters;
 
-/** PATCH /admin/{upstream,public}-models/batch：部分成功逐条报告。 */
+/** PATCH /api/v1/{upstream,public}-models/batch：部分成功逐条报告。 */
 export interface ModelBatchResult {
   action: string;
   changed: string[];
@@ -118,7 +118,7 @@ export interface UpstreamModel {
   model_type: string;
   enabled: boolean;
   created_at_ms: number;
-  /** 实测 GET /admin/upstream-models 附带的服务端 join 字段（可缺省） */
+  /** 实测 GET /api/v1/upstream-models 附带的服务端 join 字段（可缺省） */
   upstream_name?: string;
   /** ticket 10：类型来源（旧系统 default/upstream/manual） */
   model_type_source?: ModelTypeSource;
@@ -183,7 +183,7 @@ export interface PublicModel {
   cooldown_until_ms?: number;
   availability?: ModelAvailability;
   target_count?: number;
-  /** GET /admin/public-models 直接内联成员列表（服务端已按 priority 升序） */
+  /** GET /api/v1/public-models 直接内联成员列表（服务端已按 priority 升序） */
   targets?: ModelTarget[];
 }
 
@@ -244,7 +244,7 @@ export interface ChargePrice {
 }
 
 /** 请求明细：成本与花费两列并存，null = 待补价（未定价不写 0） */
-/** 成本流水（运营侧）：/admin/cost/entries */
+/** 成本流水（运营侧）：/api/v1/cost/entries */
 export interface CostEntry {
   id: string;
   gateway_event_id: string;
@@ -257,7 +257,7 @@ export interface CostEntry {
   status: "ok" | "unpriced" | "free";
 }
 
-/** 花费流水（用户侧）：/admin/charge/entries */
+/** 花费流水（用户侧）：/api/v1/charge/entries */
 export interface ChargeEntry {
   id: string;
   gateway_event_id: string;
@@ -273,7 +273,7 @@ export interface ChargeEntry {
   cost_micro?: number | null;
 }
 
-/** 待补价：/admin/unpriced → {cost, charge} */
+/** 待补价：/api/v1/unpriced → {cost, charge} */
 export interface UnpricedList {
   cost: CostEntry[];
   charge: ChargeEntry[];
@@ -346,7 +346,7 @@ export interface UpstreamTransforms {
   response_body: TransformRule[];
 }
 
-/** GET /admin/upstreams/{id}/transforms 的响应：未配置时 transforms=null */
+/** GET /api/v1/upstreams/{id}/transforms 的响应：未配置时 transforms=null */
 export interface UpstreamTransformsResponse {
   upstream_id: string;
   transforms: UpstreamTransforms | null;
@@ -415,14 +415,14 @@ export interface ConnectionInfo {
   editable: boolean;
 }
 
-/** 用户设置·主题与通知偏好（GET/PUT /admin/auth/preferences）。
+/** 用户设置·主题与通知偏好（GET/PUT /api/v1/auth/preferences）。
  *  生成契约的 PreferencesIn 是 PUT 入参（字段可省略）；界面读的是后端合并默认值后的响应，
  *  所以从它派生出必填视图，主题仍是界面词表里的三档。 */
 export type UserPreferences = Required<PreferencesIn> & {
   theme: "light" | "dark" | "system";
 };
 
-/** GET /admin/users 与 /admin/users/tree 的行（ADR-019 统一用户表：与后端 snake_case 一致）。 */
+/** GET /api/v1/users 与 /api/v1/users/tree 的行（ADR-019 统一用户表：与后端 snake_case 一致）。 */
 export interface UserTreeNode {
   id: string;
   name: string;
@@ -439,7 +439,7 @@ export interface UserTreeNode {
   updated_at_ms: number;
 }
 
-/** GET /admin/users/tree：按作用域过滤后的扁平树 + 可见森林根。 */
+/** GET /api/v1/users/tree：按作用域过滤后的扁平树 + 可见森林根。 */
 export interface UserTreeResponse {
   root_id: string | null;
   root_ids: string[];
@@ -466,7 +466,7 @@ export interface PublicModelPrice {
 }
 
 /** 请求级金额账本：成本/花费/毛利；无 billing:cost 时后端直接不返回 cost/margin 键 */
-/** ── 用户层级账单（ticket 17）：GET /admin/bills/my-spend ── */
+/** ── 用户层级账单（ticket 17）：GET /api/v1/bills/my-spend ── */
 
 /** 金额四件套；无 billing:cost 时 cost/margin 键在后端就被裁掉（不是 null）。 */
 export interface BillMoney {

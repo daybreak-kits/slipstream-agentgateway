@@ -2,7 +2,7 @@
 
 ADR-016 says a field is absent, not null, without its permission. Before this
 module every route had to remember `field_filter.sanitize(...)`; a forgotten
-call leaked money. The filter now runs once for every JSON /admin response,
+call leaked money. The filter now runs once for every JSON /api/ response,
 inside the auth middleware so the principal is already resolved.
 
 Route-specific bare `amount_micro` values declare their class in the route
@@ -45,7 +45,7 @@ class MoneyVisibilityMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not scope.get("path", "").startswith("/admin"):
+        if scope["type"] != "http" or not scope.get("path", "").startswith("/api/"):
             await self.app(scope, receive, send)
             return
         state = scope.get("state") or {}
