@@ -14,7 +14,10 @@ function fail(status: number, code: string, message: string): Error {
   return Object.assign(new Error(message), { status, code });
 }
 
-function newRevision(reason: string, trigger: ConfigRevision["trigger"] = "manual"): ConfigRevision {
+function newRevision(
+  reason: string,
+  trigger: ConfigRevision["trigger"] = "manual",
+): ConfigRevision {
   const revision: ConfigRevision = {
     id: nextRevisionId(),
     artifact_hash: "h" + Math.random().toString(16).slice(2, 11),

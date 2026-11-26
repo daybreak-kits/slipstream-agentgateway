@@ -28,13 +28,7 @@ const OP_LABELS: Record<DiffLineOp, string> = {
  * 绿色（新增）表示右侧有这一行，红色（删除）表示右侧没有这一行。
  * 颜色只从语义色表取，不自己拼裸色值。
  */
-export function DiffView({
-  diff,
-  className,
-}: {
-  diff: ConfigRevisionDiffOut;
-  className?: string;
-}) {
+export function DiffView({ diff, className }: { diff: ConfigRevisionDiffOut; className?: string }) {
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-faint">

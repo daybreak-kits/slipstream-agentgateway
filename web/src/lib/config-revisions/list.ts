@@ -104,7 +104,5 @@ export function rollbackAppliedDescription(
 
 /** 失败行「重试」时提交的手动下发原因（写进新版本的备注）。 */
 export function retryReason(row: Pick<ConfigRevision, "id"> | null): string {
-  return row === null
-    ? "配置版本：重试失败的下发"
-    : "配置版本：重试失败的下发（" + row.id + "）";
+  return row === null ? "配置版本：重试失败的下发" : "配置版本：重试失败的下发（" + row.id + "）";
 }

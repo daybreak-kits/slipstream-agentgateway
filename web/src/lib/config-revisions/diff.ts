@@ -5,7 +5,11 @@
  * 左侧是用户选的对比基准（另一条记录或当前运行版本），右侧是正在查看的这条版本。
  * 因此绿色（新增）是右侧有、左侧没有的行，红色（删除）相反。
  */
-import type { ConfigDiffLineOut, ConfigDiffSideOut, ConfigDiffSummaryOut } from "@/generated/contract";
+import type {
+  ConfigDiffLineOut,
+  ConfigDiffSideOut,
+  ConfigDiffSummaryOut,
+} from "@/generated/contract";
 import type { ConfigRevision } from "@/types";
 
 export type DiffLineOp = ConfigDiffLineOut["op"];
@@ -50,9 +54,7 @@ export function diffSummaryText(summary: ConfigDiffSummaryOut): string {
 }
 
 /** 对比一侧的称呼：磁盘上正在生效的一侧叫「当前运行版本」，留档的一侧写版本号。 */
-export function diffSideLabel(
-  side: Pick<ConfigDiffSideOut, "current" | "revision_id">,
-): string {
+export function diffSideLabel(side: Pick<ConfigDiffSideOut, "current" | "revision_id">): string {
   return side.current ? "当前运行版本" : "版本 " + (side.revision_id ?? "未知");
 }
 

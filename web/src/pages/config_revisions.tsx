@@ -108,8 +108,7 @@ function RevisionDetailDrawer({
   });
   const rollbackFeedback = useSaveFeedback(rollback, {
     idleButtonLabel: "回滚到此版本",
-    describeApplied: (revision) =>
-      row ? rollbackAppliedDescription(row, revision) : null,
+    describeApplied: (revision) => (row ? rollbackAppliedDescription(row, revision) : null),
   });
 
   // 换一条版本或重新打开抽屉时，把上一次的对比选择与保存反馈清掉。
@@ -120,7 +119,11 @@ function RevisionDetailDrawer({
   }, [open, targetId]);
 
   const loadBaselines = useCallback(
-    async ({ query, offset, signal }: AsyncComboboxLoadArgs): Promise<ListEnvelope<ConfigRevision>> => {
+    async ({
+      query,
+      offset,
+      signal,
+    }: AsyncComboboxLoadArgs): Promise<ListEnvelope<ConfigRevision>> => {
       const page = await controlPlane.config.revisions(
         { ...typeaheadQuery(query, offset), filters: {} },
         { signal },
@@ -151,7 +154,11 @@ function RevisionDetailDrawer({
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="tnum">版本 {row?.id ?? "-"}</span>
             {meta && <Badge tone={meta.tone}>{meta.label}</Badge>}
-            {row && <Badge tone={revisionTriggerTone(row.trigger)}>{revisionTriggerLabel(row.trigger)}</Badge>}
+            {row && (
+              <Badge tone={revisionTriggerTone(row.trigger)}>
+                {revisionTriggerLabel(row.trigger)}
+              </Badge>
+            )}
           </SheetTitle>
           <SheetDescription className="text-2xs">
             {row ? fmtMs(row.created_at_ms) : "-"} · 配置发布不可变：回滚生成新版本而不是原地改
@@ -241,9 +248,7 @@ function RevisionDetailDrawer({
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> {rollbackFeedback.buttonLabel}
                 </Button>
               )}
-              {!canRollback && (
-                <p className="text-2xs text-faint">回滚需要 config:write 权限。</p>
-              )}
+              {!canRollback && <p className="text-2xs text-faint">回滚需要 config:write 权限。</p>}
               <p className="text-2xs text-faint">
                 回滚会按这个版本的内容重新下发，并生成新版本留档；不会原地改历史。
               </p>
@@ -310,8 +315,7 @@ export function ConfigRevisionsPage() {
   });
   const retryFeedback = useSaveFeedback(retry, {
     idleButtonLabel: "重试",
-    describeApplied: (result) =>
-      "已重新下发，生成版本 " + result.id + "；基座网关已确认生效",
+    describeApplied: (result) => "已重新下发，生成版本 " + result.id + "；基座网关已确认生效",
   });
 
   const searchActive = search.trim() !== "";
@@ -370,9 +374,7 @@ export function ConfigRevisionsPage() {
       cell: (c) => (
         <RevisionActions
           row={c.row.original}
-          retryPending={
-            retry.isPending && retry.variables?.id === c.row.original.id
-          }
+          retryPending={retry.isPending && retry.variables?.id === c.row.original.id}
           onOpen={(row) => {
             setDetailRow(row);
             setDrawerOpen(true);
@@ -405,11 +407,7 @@ export function ConfigRevisionsPage() {
         onRetry={() => void q.refetch()}
         rowTone={rowTone}
         emptyText={
-          searchActive
-            ? "没有匹配的版本"
-            : showAll
-              ? "还没有配置版本"
-              : "还没有人工下发的配置版本"
+          searchActive ? "没有匹配的版本" : showAll ? "还没有配置版本" : "还没有人工下发的配置版本"
         }
         emptyDescription={
           searchActive
