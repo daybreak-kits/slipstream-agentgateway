@@ -153,6 +153,11 @@ def test_members_ride_the_public_model_version(client, engine_and_sessionmaker):
     after_member = client.get(f"/api/v1/public-models/{ids['public_id']}").json()
     assert after_member["version"] == opened + 1
 
+    # The member list rows expose that same version so a row action knows its token.
+    targets = client.get("/api/v1/model-targets").json()["items"]
+    mine = next(item for item in targets if item["id"] == "mt_test")
+    assert mine["version"] == after_member["version"]
+
     stale = client.patch(
         f"/api/v1/public-models/{ids['public_id']}",
         json={
@@ -239,6 +244,29 @@ def test_user_and_client_key_versions(client, engine_and_sessionmaker):
     rotated = client.post(f"/api/v1/api-keys/{ids['key_id']}/rotate")
     assert rotated.status_code == 200, rotated.text
     assert client.get(f"/api/v1/api-keys/{ids['key_id']}").json()["version"] == status_now + 2
+
+
+def test_role_edit_rejects_a_stale_version(client, engine_and_sessionmaker):
+    _seed(engine_and_sessionmaker)
+    created = client.post(
+        "/api/v1/roles", json={"name": "值班员", "permissions": ["reports:read"]}
+    )
+    assert created.status_code == 201, created.text
+    role = created.json()
+    assert role["version"] >= 1
+
+    saved = client.patch(
+        f"/api/v1/roles/{role['id']}",
+        json={"version": role["version"], "description": "白班"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == role["version"] + 1
+
+    stale = client.patch(
+        f"/api/v1/roles/{role['id']}",
+        json={"version": role["version"], "description": "夜班"},
+    )
+    _assert_conflict(stale, latest_version=role["version"] + 1)
 
 
 def test_settings_row_has_four_independent_section_versions(client, engine_and_sessionmaker):

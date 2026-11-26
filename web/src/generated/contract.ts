@@ -51,7 +51,6 @@ export interface ApiKeyConfig {
 }
 
 export interface ApiKeyIssue {
-  user_id: string;
   length?: number;
   prefix?: string;
   name?: string | null;
@@ -66,13 +65,17 @@ export interface ApiKeyOut {
   status: string;
   last_used_at_ms: number;
   created_at_ms: number;
+  version: number;
+  updated_at_ms: number;
 }
 
 export interface ApiKeyRename {
+  version?: number | null;
   name: string;
 }
 
 export interface ApiKeyStatusPatch {
+  version?: number | null;
   status: string;
 }
 
@@ -105,6 +108,8 @@ export interface AvailabilityRuleOut {
   schedule_json: string | null;
   note: string;
   created_at_ms: number;
+  version: number;
+  updated_at_ms: number;
 }
 
 export interface BalanceAdjust {
@@ -509,6 +514,7 @@ export interface ModelTargetOut {
   weight: number;
   when: string;
   enabled: boolean;
+  version: number;
 }
 
 export interface ModelTargetUpdate {
@@ -637,9 +643,12 @@ export interface PublicModelOut {
   target_count: number;
   targets: ModelTargetOut[];
   created_at_ms: number;
+  version: number;
+  updated_at_ms: number;
 }
 
 export interface PublicModelPatch {
+  version?: number | null;
   name?: string | null;
   routing_mode?: string | null;
   note?: string | null;
@@ -727,6 +736,7 @@ export interface RoleCreate {
 }
 
 export interface RolePatch {
+  version?: number | null;
   name?: string | null;
   description?: string | null;
   permissions?: string[] | null;
@@ -743,6 +753,7 @@ export interface RuleCreate {
 }
 
 export interface RulePatch {
+  version?: number | null;
   kind?: string | null;
   scope?: string | null;
   scope_id?: string | null;
@@ -924,9 +935,12 @@ export interface UpstreamModelOut {
   cache_read_per_1m: string | null;
   cache_write_per_1m: string | null;
   markup: string;
+  version: number;
+  updated_at_ms: number;
 }
 
 export interface UpstreamModelPatch {
+  version?: number | null;
   name?: string | null;
   model_type?: string | null;
   model_type_source?: string | null;
@@ -960,9 +974,12 @@ export interface UpstreamOut {
   key_count: number;
   model_count: number;
   last_probe: ProbeSummaryOut | null;
+  version: number;
+  updated_at_ms: number;
 }
 
 export interface UpstreamPatch {
+  version?: number | null;
   name?: string | null;
   alias?: string | null;
   base_url?: string | null;
@@ -1000,6 +1017,7 @@ export interface UserOut {
   subtree_size: number;
   created_at_ms: number;
   updated_at_ms: number;
+  version: number;
 }
 
 export interface UserPasswordReset {
@@ -1007,6 +1025,7 @@ export interface UserPasswordReset {
 }
 
 export interface UserUpdate {
+  version?: number | null;
   name?: string | null;
   username?: string | null;
   parent_user_id?: string | null;

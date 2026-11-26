@@ -112,6 +112,8 @@ class ModelTargetOut(BaseModel):
     weight: int
     when: str
     enabled: bool
+    #: Members ride their public model's version (甲-3); PATCHes read that one.
+    version: int
 
 
 class PublicModelOut(BaseModel):

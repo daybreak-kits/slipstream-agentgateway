@@ -148,7 +148,11 @@ def _um_body(
     return body
 
 
-def _mt_body(row: ModelTargetORM, names: dict[str, tuple[str, str]]) -> dict:
+def _mt_body(
+    row: ModelTargetORM,
+    names: dict[str, tuple[str, str]],
+    versions: dict[str, int],
+) -> dict:
     model_name, upstream_name = names.get(row.upstream_model_id, ("", ""))
     return {
         "id": row.id,
@@ -160,6 +164,8 @@ def _mt_body(row: ModelTargetORM, names: dict[str, tuple[str, str]]) -> dict:
         "weight": row.weight,
         "when": row.when_expr,
         "enabled": row.enabled,
+        # Members ride the public model's version (甲-3).
+        "version": int(versions.get(row.public_model_id, 1)),
     }
 
 
@@ -181,7 +187,7 @@ def _pm_body(
         "cooldown_until_ms": state.cooldown_until_ms,
         "availability": state.as_dict(),
         "target_count": len(targets),
-        "targets": [_mt_body(target, names) for target in targets],
+        "targets": [_mt_body(target, names, {row.id: int(row.version or 1)}) for target in targets],
         "created_at_ms": row.created_at_ms,
         # Members ride the public model's version (甲-3).
         "version": row.version,
@@ -195,6 +201,13 @@ def _model_names(session: Session) -> dict[str, tuple[str, str]]:
     for model in session.scalars(select(UpstreamModelORM)).all():
         names[model.id] = (model.name, upstreams.get(model.upstream_id, ""))
     return names
+
+
+def _public_versions(session: Session) -> dict[str, int]:
+    """member rows expose their public model's version (甲-3: 成员跟公开模型走)."""
+    return {
+        row.id: int(row.version or 1) for row in session.scalars(select(PublicModelORM)).all()
+    }
 
 
 def _um_names(session: Session, row: UpstreamModelORM) -> str:
@@ -878,7 +891,7 @@ def create_model_target(
     # Members ride the public model's version (甲-3): adding one is a change to it.
     bump_public_model_of_members(session, row.public_model_id)
     session.commit()
-    return _mt_body(row, _model_names(session))
+    return _mt_body(row, _model_names(session), _public_versions(session))
 
 
 @router.get("/api/v1/model-targets", response_model=ListEnvelope[ModelTargetOut])
@@ -922,7 +935,8 @@ def list_model_targets(
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
-    items = [_mt_body(row, names) for row in rows]
+    versions = _public_versions(session)
+    items = [_mt_body(row, names, versions) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
@@ -986,7 +1000,7 @@ def update_model_target(
         row.enabled = payload.enabled
     bump_public_model_of_members(session, row.public_model_id)
     session.commit()
-    return _mt_body(row, _model_names(session))
+    return _mt_body(row, _model_names(session), _public_versions(session))
 
 
 @router.delete("/api/v1/model-targets/{target_id}", status_code=204)
