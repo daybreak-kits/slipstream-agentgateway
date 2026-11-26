@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter, UsageCursor
 from l04_repo.repository import JOB_USAGE_PULL, get_job
-from l05_service.rollout import Rollout
+from l05_service.rollout import save_and_apply
 from l05_service.usage_ingest import bill_events, ingest_usage_events
 
 
@@ -35,9 +35,14 @@ def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
             # not suspend users whose charges never became durable (same order as
             # the top-up path).
             session.commit()
-            Rollout(session, adapter).apply(
+            # Booked first, then one push for the batch; a failed push keeps the
+            # charges and books the failure (ADR-038) instead of re-billing.
+            save_and_apply(
+                session,
+                adapter,
                 "billing",
                 reason=result.crossings.reason(),
+                save=None,
                 on_failure="keep-booked",
             )
     if page.next_cursor is not None:

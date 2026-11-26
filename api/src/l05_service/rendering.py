@@ -67,6 +67,19 @@ ACCESS_LOG_LLM_MODES = ("metadata", "full")
 logger = logging.getLogger(__name__)
 
 
+class NothingToRender(AppError):
+    """No public model can be rendered (票 56).
+
+    A save that leaves nothing to render is still a successful save (the row is
+    committed); only an explicit apply treats this as a failure. Keeping it a
+    distinct class lets the rollout entry tell the two apart without matching
+    on the message text.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(ErrorCode.APPLY_FAILED, "nothing to render: no public models")
+
+
 def build_render_plan(
     session: Session, *, revision: str, adapter: DataPlaneAdapter | None = None
 ) -> tuple[GatewayIR, tuple[CredentialFile, ...]]:
@@ -250,7 +263,7 @@ def build_render_plan(
             details={"errors": list(result.errors)},
         )
     if not public_specs:
-        raise AppError(ErrorCode.APPLY_FAILED, "nothing to render: no public models")
+        raise NothingToRender()
     return ir, tuple(credentials)
 
 

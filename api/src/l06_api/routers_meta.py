@@ -30,7 +30,15 @@ from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
 from l05_service import auth, runtime_status, settings_schema, status_notice
 from l05_service.concurrency import require_section_version
-from l06_api.deps import current_principal, get_adapter, page_params, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import (
+    apply_queue_turn,
+    current_principal,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_models import AuditLogOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -97,8 +105,16 @@ def get_settings_schema() -> SettingsSchemaOut:
     return SettingsSchemaOut.model_validate({"groups": settings_schema.wire_groups()})
 
 
-@router.put("/api/v1/settings", dependencies=[Depends(require("settings:write"))])
-def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)) -> dict[str, Any]:
+@router.put(
+    "/api/v1/settings",
+    dependencies=[Depends(require("settings:write")), Depends(apply_queue_turn)],
+)
+def put_settings(
+    payload: dict[str, Any],
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("settings:write")),
+) -> dict[str, Any]:
     """Update only the provided keys; unknown keys are rejected with 422.
 
     Body: {"values": {"base_currency": "USD"}}. The response repeats the GET
@@ -136,7 +152,9 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
         settings_schema.write_setting(row, key, text)
     row.ops_version += 1
     row.updated_at_ms = stamp
-    session.commit()
+    # W10 票 56：影响基座网关的设置（请求正文是否记录）保存即生效；其余设置
+    # 渲染结果不变，入口会直接跳过下发并照常提交。
+    save_and_apply(session, adapter, principal.username, reason="settings-save")
     payload_out = _settings_payload(session)
     payload_out["values"] = accepted
     return payload_out
