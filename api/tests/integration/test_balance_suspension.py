@@ -134,6 +134,8 @@ def test_one_pull_with_two_crossings_rolls_out_once(engine_and_sessionmaker):
         revisions = session.scalars(select(ConfigRevisionORM)).all()
         assert len(revisions) == 1
         assert revisions[0].reason == "balance-suspend"
+        # 票57：系统自动触发的下发记录为 auto（界面显示「自动调整」）。
+        assert revisions[0].trigger == "auto"
         artifact = revisions[0].artifact
         assert key_a not in artifact
         assert key_b not in artifact

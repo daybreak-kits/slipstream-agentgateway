@@ -192,3 +192,102 @@ def test_legacy_apply_does_not_archive_identical_content(engine_and_sessionmaker
         session.commit()
     assert again is not None and again.id == first.id
     assert len(_revisions(factory)) == 1
+
+
+def _set_keep_full(factory, value: int) -> None:
+    from l04_repo.repository import get_settings_row
+
+    with factory() as session:
+        get_settings_row(session).revision_keep_full = value
+        session.commit()
+
+
+def _rename_public(session, name: str) -> None:
+    public = session.get(PublicModelORM, "pmdl_test")
+    assert public is not None
+    public.name = name
+
+
+def test_retention_keeps_only_the_newest_n_full_contents(engine_and_sessionmaker, tmp_path) -> None:
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _adapter(tmp_path)
+    _set_keep_full(factory, 3)
+
+    for index in range(5):
+        with factory() as session:
+            _rename_public(session, f"flagship-{index}")
+            outcome = save_and_apply(session, adapter, "tester", reason=f"change-{index}")
+        assert outcome.changed is True
+
+    rows = _revisions(factory)
+    assert len(rows) == 5
+    assert [row.trigger for row in rows] == ["auto"] * 5
+    assert [row.has_full_content for row in rows] == [False, False, True, True, True]
+    # 摘要保留编号/操作人/时间/原因/结果/内容哈希。
+    for row in rows:
+        assert row.artifact_hash
+        assert row.operator == "tester"
+        assert row.reason.startswith("change-")
+        assert row.status in {"superseded", "active"}
+        assert row.created_at_ms > 0
+    assert rows[0].artifact == ""
+    assert "flagship-4" in rows[-1].artifact
+
+
+def test_revision_timestamps_are_strictly_increasing(engine_and_sessionmaker, tmp_path) -> None:
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _adapter(tmp_path)
+    for index in range(4):
+        with factory() as session:
+            _rename_public(session, f"flagship-ts-{index}")
+            save_and_apply(session, adapter, "tester", reason=f"ts-{index}")
+    stamps = [row.created_at_ms for row in _revisions(factory)]
+    assert stamps == sorted(stamps)
+    assert len(set(stamps)) == len(stamps)
+
+
+def test_setting_the_cap_clears_older_versions_immediately(
+    client, engine_and_sessionmaker, tmp_path
+) -> None:
+    """运营设置页把上限改成 3：保存设置的同一个保存入口就跑清理。"""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _adapter(tmp_path)
+    for index in range(5):
+        with factory() as session:
+            _rename_public(session, f"flagship-cap-{index}")
+            save_and_apply(session, adapter, "tester", reason=f"cap-{index}")
+    assert all(row.has_full_content for row in _revisions(factory))
+
+    response = client.put("/api/v1/settings", json={"values": {"revision_keep_full": "3"}})
+    assert response.status_code == 200, response.text
+
+    rows = _revisions(factory)
+    assert [row.has_full_content for row in rows] == [False, False, True, True, True]
+    with factory() as session:
+        from l04_repo.repository import get_settings_row
+
+        assert get_settings_row(session).revision_keep_full == 3
+
+
+def test_rollback_to_a_summary_only_revision_is_rejected(
+    client, engine_and_sessionmaker, tmp_path
+) -> None:
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _adapter(tmp_path)
+    _set_keep_full(factory, 3)
+    for index in range(5):
+        with factory() as session:
+            _rename_public(session, f"flagship-sum-{index}")
+            save_and_apply(session, adapter, "tester", reason=f"sum-{index}")
+    summary = _revisions(factory)[0]
+    assert summary.has_full_content is False
+
+    response = client.post(f"/api/v1/config/rollback/{summary.id}")
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert "摘要" in body["message"]
+    assert body["details"].get("revision") == summary.id

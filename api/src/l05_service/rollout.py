@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -49,7 +49,7 @@ from l03_adapters.spi import (
     normalize_config,
 )
 from l04_repo.orm import ConfigRevisionORM
-from l04_repo.repository import REVISION_REPO
+from l04_repo.repository import REVISION_REPO, get_settings_row
 from l05_service import rendering
 
 logger = logging.getLogger(__name__)
@@ -166,6 +166,64 @@ def apply_queue_turn(session: Session) -> Iterator[None]:
         yield
 
 
+def _next_stamp(session: Session) -> int:
+    """A strictly increasing archive timestamp (票57).
+
+    Several applies can land in the same millisecond (the fake/stub drivers are
+    instant). The revision order is the product's "newest first" contract, so
+    the timestamp never goes backwards; retention, the active marker and the
+    list endpoint all sort on it.
+    """
+    latest = session.execute(select(func.max(ConfigRevisionORM.created_at_ms))).scalar_one_or_none()
+    stamp = now_ms()
+    if latest is None:
+        return stamp
+    return max(stamp, int(latest) + 1)
+
+
+def trim_revision_artifacts(session: Session, *, keep: int | None = None) -> int:
+    """Clear archived configuration content beyond the retention cap (票57).
+
+    Only the newest N rows keep their rendered configuration; older rows keep
+    the summary (id/operator/time/reason/status/content hash) and answer
+    has_full_content=False, which also blocks rollback and text diff. The
+    active revision is never cleared: it is the durable record of what the data
+    plane serves, and startup reconciliation / failure recovery re-applies it.
+    Returns the number of cleared rows.
+    """
+    if keep is None:
+        keep = int(get_settings_row(session).revision_keep_full or 200)
+    limit = max(1, int(keep))
+    ids = list(
+        session.scalars(
+            select(ConfigRevisionORM.id)
+            .where(ConfigRevisionORM.artifact != "")
+            .order_by(ConfigRevisionORM.created_at_ms.desc(), ConfigRevisionORM.id.desc())
+            .offset(limit)
+        ).all()
+    )
+    if not ids:
+        return 0
+    active = set(
+        session.scalars(
+            select(ConfigRevisionORM.id).where(
+                ConfigRevisionORM.id.in_(ids),
+                ConfigRevisionORM.status == RevisionStatus.ACTIVE.value,
+            )
+        ).all()
+    )
+    clear = [revision_id for revision_id in ids if revision_id not in active]
+    if not clear:
+        return 0
+    session.execute(
+        update(ConfigRevisionORM)
+        .where(ConfigRevisionORM.id.in_(clear))
+        .values(artifact="")
+        .execution_options(synchronize_session=False)
+    )
+    return len(clear)
+
+
 def _same_content(adapter: DataPlaneAdapter, left: str, right: str) -> bool:
     """True when two config texts carry the same content (driver state ignored).
 
@@ -231,6 +289,7 @@ class Rollout:
             prepared = self._prepare()
         except rendering.NothingToRender:
             # 保存成功但没有可下发的公开模型：提交业务行，不产生版本。
+            trim_revision_artifacts(session)
             session.commit()
             return RolloutOutcome(
                 saved=saved,
@@ -249,6 +308,9 @@ class Rollout:
         )
         if unchanged and trigger != TriggerKind.MANUAL:
             # 排队后渲染结果与当前生效版本内容一致：不重复下发，也不留新版本。
+            # 这里也跑一次保留上限清理：运营设置改小上限时，内容不变的那次保存
+            # 就是最早能生效的时机（票57）。
+            trim_revision_artifacts(session)
             session.commit()
             return RolloutOutcome(
                 revision=previous,
@@ -338,6 +400,7 @@ class Rollout:
         if unchanged:
             # 手动重试重新下发了同一份内容：不留新版本，返回当前生效的那一条。
             self._prune_stale_credentials(prepared.credentials)
+            trim_revision_artifacts(session)
             session.commit()
             return RolloutOutcome(
                 revision=previous,
@@ -482,9 +545,11 @@ class Rollout:
                     validation_note=(
                         result.validation_note if result is not None else prepared.validation_note
                     ),
-                    created_at_ms=now_ms(),
+                    created_at_ms=_next_stamp(store),
                 )
                 REVISION_REPO.add(store, row)
+                store.flush()
+                trim_revision_artifacts(store)
                 store.commit()
         except Exception:  # noqa: BLE001 - keep the original failure visible
             logger.exception("记录失败的下发版本时出错（不影响本次错误响应）")
@@ -531,6 +596,7 @@ class Rollout:
         if unchanged:
             # 票57: 内容没变就重新下发，不新增版本（ADR-037 第4条）。
             self._prune_stale_credentials(prepared.credentials)
+            trim_revision_artifacts(self._session)
             return previous
         row = self._archive(
             revision=prepared.revision,
@@ -587,6 +653,14 @@ class Rollout:
         target = self._session.get(ConfigRevisionORM, revision_id)
         if target is None:
             raise AppError(ErrorCode.NOT_FOUND, f"revision not found: {revision_id}")
+        if not target.has_full_content:
+            # 票57: 超出保留上限的版本只剩摘要（编号/操作人/时间/原因/结果/哈希），
+            # 没有可重新下发的配置内容，不能作为回滚目标。
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "该配置版本只保留了摘要（完整内容已按保留上限清理），不能回滚",
+                details={"revision": revision_id},
+            )
         # The SPI rollback takes the data-plane revision id (the id the artifact was
         # applied under), not its hash. A driver may have lost its in-process history
         # (control-plane restart); the archived artifact is the source of truth, so
@@ -653,12 +727,14 @@ class Rollout:
             previous_revision_id=previous_rows[0].id if previous_rows else None,
             error_detail="" if result.ok else result.message,
             validation_note=result.validation_note,
-            created_at_ms=now_ms(),
+            created_at_ms=_next_stamp(self._session),
         )
         REVISION_REPO.add(self._session, row)
         if result.ok:
             for old in previous_rows:
                 old.status = RevisionStatus.SUPERSEDED.value
+        self._session.flush()
+        trim_revision_artifacts(self._session)
         return row
 
     def _latest_active(self) -> ConfigRevisionORM | None:
