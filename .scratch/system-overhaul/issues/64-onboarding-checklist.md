@@ -6,7 +6,7 @@
 
 **Blocked by:** 62（侧栏 11 项、路由 18 条、三个页签）、59（保存反馈的封装并接到各个保存入口；余额不足的显示）、63（用户设置挪到头像菜单、成员编排收敛、会话默认 7 天）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w5-ui-onboarding-feedback.md` 工位乙的乙-1、乙-2。
 
