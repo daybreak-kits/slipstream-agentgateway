@@ -9,7 +9,7 @@
 | 旧页面 | 旧功能要点 | 新落点 | 处置 |
 |---|---|---|---|
 | 全局概览 `/overview` | 连接地址、接入示例（curl/python）、运行概况 | `/overview` | **保留**，接入示例按新协议重写 |
-| 数据看板 `/` | 请求量/token/成本/延迟；trend-card、flow-card、flow-sankey（桑基） | `/dashboard` | **保留**，趋势用 recharts，桑基用 echarts 按需引入 |
+| 数据看板 `/` | 请求量/token/成本/延迟；trend-card、flow-card、flow-sankey（桑基） | `/dashboard` | **保留**，趋势与桑基统一用 echarts 按需引入；毛利卡片+趋势仅成本权限可见 |
 | 使用日志 `/logs` | 逐条请求、详情抽屉、查询语法帮助、查询报错提示 | `/logs` | **保留**，含查询语法与详情抽屉 |
 | 上游渠道管理 `/channels` | 列表、批量工具栏、上游表单、密钥面板、模型映射、发现模型、连接状态、探活/健康徽章、启用开关、改写规则 | `/upstreams` + `/upstreams/:id` | **保留**，术语统一「上游」（不再单用「渠道」）；密钥组支持多密钥平权（每上游最多 20 把，ADR-026）；健康徽章改为只读数据面状态；「发现模型」改名「模型拉取」，并新增逐模型「模型探测」 |
 | 模型管理 `/catalog` | 可调用模型清单、组合编排、批量操作、可用性控制、冷却对话框、周期冷却计划 | `/models`（上游模型/公开模型两 Tab） | **保留**；组合不做，由公开模型成员替代；可用性**只属上游模型**（ADR-025）：行内单按钮「冷却」双模式（单次/周期）、冷却中「解除」，单次与周期互斥 409（ADR-027）；公开模型只有启停，编辑进整页 `/models/public/:id`；周期规则在冷却抽屉内紧凑编辑，不做完整排期日历，后端周期冷却保留 |
@@ -45,7 +45,7 @@
 | `models/bulk-action-bar.tsx` | 保留 | ✅ 同 `channel-batch-toolbar`（`{ids, action: enable\|disable\|delete\|cooldown\|release}`；上游批量冷却/解除，公开模型与成员仅启停/删除） |
 | `models/add-to-combo-dialog.tsx` / `combos/combo-editor-dialog.tsx` | 组合 v1 不做；成员编排改为公开模型单页的「成员编排」段（选公开模型 + priority/weight/when） | ✅ `components/models/public-model-page.tsx` + `member-chip-flow.tsx`（ticket 13/14）；不再有独立向导弹窗 |
 | `logs/log-detail-drawer.tsx` / `query-syntax-help.tsx` / `query-error.tsx` | **保留**：日志详情抽屉 + 查询语法 | ✅ `components/logs/log-detail-drawer.tsx`、`components/logs/query-syntax-help.tsx` |
-| `dashboard/trend-card.tsx` / `flow-card.tsx` / `flow-sankey.tsx` | 保留，趋势 recharts，桑基 echarts | ✅ `components/dashboard/trend-chart.tsx`、`flow-sankey.tsx`（flow-card 并入 dashboard 页） |
+| `dashboard/trend-card.tsx` / `flow-card.tsx` / `flow-sankey.tsx` | 保留，趋势与桑基都用 echarts | ✅ `components/dashboard/trend-panel.tsx`、`flow-chart.tsx`、`margin-section.tsx`（flow-card 并入 dashboard 页） |
 | `playground/*`（chat-composer、chat-params-panel、message-list、model-combobox、history-store） | **整体移植** | ✅ `components/playground/{composer,message-list,params-panel,session-list}.tsx`；模型字段改用 `upstream_*`（`lib/channel-models.ts` 已删） |
 | `protected-route.tsx` + `lib/auth` | 保留，接 RBAC 登录 | ✅ `components/auth/protected-route.tsx` |
 

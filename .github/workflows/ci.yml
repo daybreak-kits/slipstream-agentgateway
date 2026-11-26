@@ -146,8 +146,10 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: Bundle size check
+      - name: Bundle size check (first load + dashboard page ≤500KB)
         working-directory: web
+        env:
+          BUNDLE_DASHBOARD_MAX_KB: "500"
         run: node scripts/check-bundle.mjs
 
   # ---------------------------------------------------------------------------

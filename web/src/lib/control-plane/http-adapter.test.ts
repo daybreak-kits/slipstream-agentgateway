@@ -15,6 +15,7 @@ import {
   createHttpGovernance,
   createHttpModels,
   createHttpPrices,
+  createHttpReports,
   createHttpRequester,
   createHttpSettings,
   createHttpUpstreams,
@@ -493,5 +494,31 @@ describe("配置版本 HTTP adapter 的路径与载荷（票 61）", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.path).toBe("/api/v1/config/apply");
     expect(calls[0]?.body).toEqual({ reason: "配置版本：重试失败的下发（rev_08）" });
+  });
+});
+
+describe("报表域 HTTP adapter（票 65 毛利并进看板）", () => {
+  it("毛利报表把页面所选区间换算成 from_ms/to_ms，并透传 signal", async () => {
+    const payload = {
+      from_ms: 1000,
+      to_ms: 2000,
+      report_currency: "USD",
+      by_currency: {},
+      report_currency_margin_micro: 0,
+      report_currency_charge_micro: 0,
+      report_currency_cost_micro: 0,
+      fx_missing: [],
+      estimate_note: "",
+    };
+    const { calls, request } = capture(payload);
+    const signal = new AbortController().signal;
+    await expect(
+      createHttpReports(request).margin({ fromMs: 1000, toMs: 2000 }, { signal }),
+    ).resolves.toBe(payload);
+    expect(calls[0]).toMatchObject({
+      method: "GET",
+      path: "/api/v1/reports/margin?from_ms=1000&to_ms=2000",
+      options: { signal },
+    });
   });
 });
