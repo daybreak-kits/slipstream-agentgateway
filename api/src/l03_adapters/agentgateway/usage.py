@@ -8,6 +8,11 @@ id. Cache columns (cache_read_input_tokens / cache_creation_input_tokens) are
 read raw; billing folds them into input per the conservative lead rule.
 USD cost stays untouched: with no modelCatalog AG reports cost=None (E10), so
 the control plane prices everything itself.
+
+The cursor is a position in an append-only log, so it only reads forward. A
+gateway restart that rebuilds its store (ids restart, timestamps can land behind
+the saved position) used to make every new row unreadable (research R05-006);
+_effective_position re-anchors the cursor when the log no longer supports it.
 """
 
 from __future__ import annotations
@@ -144,12 +149,72 @@ def timezone_utc() -> tzinfo:
     return UTC
 
 
+def _latest_row(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """The last row the gateway inserted (arrival order, not started_at order).
+
+    rowid is insertion order; a WITHOUT ROWID variant (never seen on AG 1.7)
+    falls back to the declared order.
+    """
+    try:
+        return conn.execute(
+            "SELECT started_at, id FROM request_logs ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return conn.execute(
+            "SELECT started_at, id FROM request_logs ORDER BY started_at DESC, id DESC LIMIT 1"
+        ).fetchone()
+
+
+def _before(started_at: str, event_id: str, position: tuple[str, str]) -> bool:
+    """True when (started_at, id) sorts before the cursor position."""
+    cursor_started, cursor_id = position
+    if started_at != cursor_started:
+        return started_at < cursor_started
+    return event_id < cursor_id
+
+
+def _effective_position(
+    conn: sqlite3.Connection, position: tuple[str, str]
+) -> tuple[str, str] | None:
+    """Re-anchor a cursor that the log no longer supports (W10 ticket 47 丙-4).
+
+    The composite cursor only knows how to read forward. Two states break that
+    assumption (research R05-006, static inference): the gateway restarts with a
+    rebuilt store, so its ids restart and the saved position is no longer in the
+    log; or its clock jumps back, so rows arrive behind the cursor. Both used to
+    leave the new rows unreadable forever.
+
+    - The row the cursor points at is gone -> the store was rebuilt (or a
+      retention pass pruned it). Replay from the beginning; ingest is idempotent
+      by event_id, so a replay never duplicates money.
+    - The anchor is intact but the newest inserted row sorts before the cursor
+      -> a clock jump / late write. Reopen at that row instead of replaying a
+      whole healthy log.
+    """
+    started_at, event_id = position
+    anchor = conn.execute(
+        "SELECT started_at FROM request_logs WHERE id = ?", (event_id,)
+    ).fetchone()
+    if anchor is None or str(anchor["started_at"] or "") != started_at:
+        logger.warning("用量游标不在数据面请求日志里（网关重启清库或留存清理），从头重放")
+        return None
+    latest = _latest_row(conn)
+    if latest is not None:
+        latest_started = str(latest["started_at"] or "")
+        if _before(latest_started, str(latest["id"]), position):
+            logger.warning("数据面请求日志出现早于游标的行（时钟回退或迟写），回退到该行重读")
+            return (latest_started, "")
+    return position
+
+
 def fetch_events(
     conn: sqlite3.Connection, cursor: UsageCursor | None, limit: int = 500
 ) -> UsagePage:
     """Return request_logs rows strictly after the composite cursor, ascending."""
     assert_schema(conn)
     position = decode_cursor(cursor.value) if cursor is not None else None
+    if position is not None:
+        position = _effective_position(conn, position)
     params: list[Any] = []
     where = ""
     if position is not None:
