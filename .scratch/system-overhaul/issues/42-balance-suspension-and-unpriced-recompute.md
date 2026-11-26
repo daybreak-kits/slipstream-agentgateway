@@ -6,7 +6,7 @@
 
 **Blocked by:** 41（计费只处理新事件、余额原子加减、每日核对、归属缺失与有待补价的每日检查）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w2-data-layer.md` 工位甲的甲-4、甲-5。
 
