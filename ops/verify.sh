@@ -24,7 +24,7 @@ usage() {
   cat <<'USAGE'
 用法：ops/verify.sh [--fast | --full]
 
-  （无参数）  默认：后端规范/格式/类型零新增/分层检查/SQLite 全部测试、生成物检查、
+  （无参数）  默认：后端规范/格式/类型零新增/分层检查/表结构三闸门/SQLite 全部测试、生成物检查、
               前端类型/规范/单测/三项契约检查/构建与包体检查、路由审计、术语门禁严格模式
   --fast      只跑快的几项，给提交前钩子用（目标 1 分钟以内）：
               ruff check、ruff format --check、npm typecheck、npm lint、npm test、
@@ -93,6 +93,7 @@ gate_backend_ruff_format() { "$PY" -m ruff format --check src tests scripts; }
 # 这两个脚本在仓库根，门禁工作目录是 api/，所以给绝对路径。
 gate_backend_mypy_ratchet() { "$PY" "$ROOT/ops/checks/mypy_ratchet.py"; }
 gate_backend_import_lint() { "$PY" "$ROOT/ops/checks/import_lint.py"; }
+gate_backend_schema_gates() { "$PY" "$ROOT/ops/checks/schema_gates.py"; }
 # 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
 gate_backend_pytest() { env -u SLIPSTREAM_TEST_DATABASE_URL "$PY" -m pytest; }
 gate_backend_pytest_postgres() { "$PY" -m pytest; }
@@ -134,6 +135,7 @@ PLAN=(
   backend-ruff-format
   backend-mypy-ratchet
   backend-import-lint
+  backend-schema-gates
   backend-pytest
   generated-contract
   frontend-typecheck

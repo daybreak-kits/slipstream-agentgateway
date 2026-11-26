@@ -294,6 +294,11 @@ def _ingest_batch(
             continue
         seen.add(event.event_id)
         stamp = now_ms()
+        # Gateway logs can name a key the control plane no longer has (deleted
+        # between the call and the pull, or created outside this database).
+        # Keep the usage fact, but drop the dangling reference: PostgreSQL's
+        # FK rejects it, while SQLite used to accept it and store a dead id.
+        resolved_key_id = event.api_key_id if event.api_key_id in key_names else None
         session.add(
             GatewayUsageEventORM(
                 event_id=event.event_id,
@@ -309,8 +314,8 @@ def _ingest_batch(
                 upstream_name=_stored_upstream_name(
                     event, access_points.get(event.event_id), known_upstream_ids
                 ),
-                api_key_id=event.api_key_id,
-                api_key_name=key_names.get(event.api_key_id or "", ""),
+                api_key_id=resolved_key_id,
+                api_key_name=key_names.get(resolved_key_id or "", ""),
                 input_tokens=event.input_tokens,
                 output_tokens=event.output_tokens,
                 total_tokens=event.total_tokens,

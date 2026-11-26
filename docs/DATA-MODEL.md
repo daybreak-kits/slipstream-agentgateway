@@ -64,10 +64,10 @@
 | `id` | 主键 |
 | `name` | 对外模型名，唯一 |
 | `routing_mode` | failover / weighted / conditional |
-| `note`、`enabled` | 说明、是否启用 |
+| `note`、`enabled`、`auto_generated` | 说明、是否启用、是否由上游模型自动暴露生成 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
-- 写：`l05_service/crud.py`、`l06_api/routers_models.py`。
+- 写：`l05_service/crud.py`、`l05_service/auto_public.py`（自动暴露/回收）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
 - 删除：级联删除成员、规则、用量事件。
 
@@ -187,7 +187,7 @@
 | `billed_at_ms`、`cost_status`、`cost_amount_micro`、`cost_currency` | 成本组；`billed_at_ms` 空表示未计费 |
 | `charge_status`、`charge_amount_micro`、`charge_currency`、`charge_user_id` | 收费组；失败请求无收费；`charge_user_id` 外键，有收费时禁止删用户 |
 
-- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key` 等。
+- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）等。
 - 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
 - 读：日志、报表、账单、用量归因、不完整定价列表。
 - 保留：长期保留，不设上限。

@@ -151,7 +151,7 @@ jobs:
         run: node scripts/check-bundle.mjs
 
   # ---------------------------------------------------------------------------
-  # 生成物与仓库门禁：契约生成物、mypy 零新增、分层、路由、术语严格模式。
+  # 生成物与仓库门禁：契约生成物、mypy 零新增、分层、表结构三闸门、路由、术语严格模式。
   # route-audit 会调用 web/scripts/routes-json.mjs 逐字比对，那个脚本 import
   # "typescript"，所以要 npm ci 拿到 web/node_modules。
   # ---------------------------------------------------------------------------
@@ -192,6 +192,9 @@ jobs:
 
       - name: Import layering lint
         run: python ops/checks/import_lint.py
+
+      - name: Schema gates (foreign keys, dead tables, table list)
+        run: python ops/checks/schema_gates.py
 
       - name: Route audit
         run: node ops/checks/route-audit.mjs

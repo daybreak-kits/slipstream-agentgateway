@@ -64,6 +64,7 @@ node ops/checks/acceptance/m4_retry_flow.mjs                       # mock 主/�
 node ops/checks/terminology_audit.mjs --strict  # 术语/品牌资产（严格模式）
 python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py     # 类型检查零新增
 python api/.venv/Scripts/python.exe ops/checks/import_lint.py      # 分层检查（系统边界）
+python api/.venv/Scripts/python.exe ops/checks/schema_gates.py     # 表结构三闸门（外键/死表/表清单）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
 python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
 ```
@@ -78,6 +79,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `backend-ruff-format` | `cd api && .venv/Scripts/python.exe -m ruff format --check src tests scripts` | <1s | 后端格式与 `ruff format` 一致 | 跑 `... -m ruff format <改过的文件>`（W0 全仓格式化之后可以整体跑） |
 | `backend-mypy-ratchet` | `python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py` | ~8s | 类型检查零新增：新增错误必须清零，存量记在基线里 | 新增条目会连文件:行号一起打印；改代码消掉。基线 `ops/checks/mypy-baseline.txt` 只在错误变少时用 `--update-baseline` 收紧（行数必须更少） |
 | `backend-import-lint` | `python api/.venv/Scripts/python.exe ops/checks/import_lint.py` | <1s | 系统层不许直接依赖具体适配层实现（l03_adapters） | 把实现挪回 `l03_adapters`，系统层经端口/依赖注入拿；确需放行的写进脚本白名单并同步 `docs/SYSTEM-BOUNDARY.md` 第 5 节 |
+| `backend-schema-gates` | `python api/.venv/Scripts/python.exe ops/checks/schema_gates.py` | <1s | 三道表结构闸门：非主键 `*_id` 必须是外键（四处白名单）、只被数据层引用的表是死表、`docs/DATA-MODEL.md` 的表清单与 ORM 逐一对上 | 按 `[foreign-keys]`/`[dead-tables]`/`[table-list]` 条目修：补外键或加有理由的白名单；接业务访问器或删表；同步文档表清单。故意违反时的失败形态在 `api/tests/unit/test_schema_gates.py` |
 | `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
 | `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
