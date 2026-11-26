@@ -289,3 +289,45 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 - 静态：`check-ui-foundation` **139/139**、`check-semantic-dirty` **46/46**、`terminology_audit` RESULT PASS（error 0 · warn 0 · 边界 0 · baseline 残留 0 · 资产 10/10）、`tsc`/`eslint`/`vite build` 全绿、`check-bundle` PASS（首包 gzip 216.9 KB / 79 chunk / echarts 148.2 KB）；后端 `pytest` 1026 passed / 8 skipped、`ruff --no-cache` 全过、`gen_ts --check` EXIT=0。
 - 浏览器（隔离端口 + fresh seed）：W7 十脚本 **90 用例全 PASS**（hover_info 7、model_params 10、member_table 8、upstream_identity 10、status_columns 12、dirty_field 9、logs_filters_attempts 9、key_copy 5、login_gradient 12、dialog_keyboard 8）；响应式矩阵五档 **70/0**；六期回归 `w6_acceptance` **36/0**（隔离 3779）。数字矩阵见 `docs/DELIVERY.md` §9.4、`docs/ACCEPTANCE.md` §0.2。
 
+
+## 22. W10 视觉五问（2026-11-27，票 67）
+
+> 视觉五问一次定档：次要文字对比度、卡片内边距、两行式行高、图轴字号、数值列对齐。改动以令牌与表格原语为主，不改变页面信息结构。
+
+### 22.1 浅色次要文字对比度
+
+- 浅色 `:root --text-faint` 从 `#7b8494` 调整为 `#667085`；实测对 `--bg #f7f8fa`、`--surface #ffffff`、`--surface-2 #f3f4f6` 分别为 **4.68 / 4.97 / 4.52**，达到 WCAG AA 4.5:1（WCAG 2.1 相对亮度公式，未四舍五入）。
+- 深色主题 `--text-faint #7f8a9c` 对三层为 **5.50 / 5.08 / 4.66**，不回退。
+- 门禁：`web/src/lib/design-tokens.test.ts`（4 用例）直接读 `web/src/index.css` 的令牌并用相对亮度公式断言 ≥4.5，避免只靠截图目视。
+
+### 22.2 卡片内边距两档
+
+- `ui/card.tsx` 的 `Card` 新增 `size?: "default" | "compact"`：默认 `p-6`（24px），紧凑 `p-4`（16px）；`CardHeader/CardContent/CardFooter` 经 `CardSizeContext` 一次跟随，页面不再逐处写第三档。
+- 默认 24：`Card` 未传 `size` 的所有卡片。
+- 紧凑 16：`governance/SectionCard`、`transforms/transforms-editor` 的只读/JSON/预览/样例四块、`MetricCard`（指标卡，原 `dense` 12px 分支无调用方，已删除）。
+- **已批准例外**：设置网格的 `web/src/components/settings/tile.tsx:35` 保留 `p-3`（12px）。它是设置页六列网格的密集磁贴，信息密度与点击目标都依赖 12px；除它之外，卡片容器不再出现 12px 内边距。
+
+### 22.3 两行式表格行高 52px
+
+- `index.css` 新增 `--table-row-height-two-line: 52px` 与 `@utility table-row-two-line`（height 作为最小高度，内容更高时自然撑开）；`lib/table-columns.ts` 暴露 `TableRowHeight` / `TWO_LINE_ROW_CLASS`。
+- `DataTable`、`ModelsTable`、`PriceTable` 增加 `rowHeight?: "default" | "two-line"`；显式传 `rowHeight="two-line"` 的页面：使用日志、上游渠道、上游详情的模型表、模型管理（上游模型/公开模型两表）、价目三表（上游价/缓存价/公开价）、角色、上游详情密钥裸表。`ResultCell` 固定两行槽位补 `h-[2.625rem]`，把原先被行盒撑到 53 的结果行收回 52。
+- 单行表格不强制 52：连接密钥、审计日志在 1440 下仍为 **37px**；模型/价目原语在未声明 `two-line` 时仍是 `h-8`（32px）。用户管理是树形/带行内操作的列表，行高由树层级与按钮内容决定（1440 实测 49/51/69），不属两行式口径。
+- 说明：52px 是最小高度；日志/上游/模型等单元格内容更高时会自然增高，不裁切内容。1024 下单行表可能因文本/按钮换行到 49px，属内容自适应，不是两行式行高回退。
+
+### 22.4 图轴字号 12px
+
+- `trend-panel.tsx`、`margin-panel.tsx`、`flow-chart.tsx` 的轴标签/桑基节点与 series 标签统一从 11px 调到 12px（共 6 处）。
+- 1440×900 与 1024×768 的柱形/分流/毛利截图复核：轴标签可读，桑基节点标签未相互重叠，未出现必须回退 11px 的情况；因此**不登记 11px 例外**。
+
+### 22.5 数值列等宽右对齐
+
+- `TableColumnLayoutMeta` 新增 `numeric?: boolean`：表头与表体同时 `text-right` + `tnum`；不再由页面分别手写 `text-right` / `tnum`。
+- 已接线：日志（词元/费用/耗时；日期时间只等宽不右移）、上游渠道（密钥数/模型数）、价目三表（入价/出价/倍率/派生价/缓存读写价/公开售价）、模型管理（价格/被引用/成员）、上游详情模型（进价）、用户（余额/密钥数）、角色（成员数/权限数）、审计（时间只等宽）。
+- 看板：`MetricCard` 数值与提示行、毛利/延迟/成员/趋势面板的数值均走 `.tnum`；金额、数量、百分比不再混用比例数字。
+
+### 22.6 1440 / 1024 复核
+
+- 方法：`VITE_MOCK=1 npm run dev`（隔离端口 5199），Playwright（Chromium/Edge）逐页检查 `document.documentElement.scrollWidth === clientWidth`、内容区 `main.scrollWidth === clientWidth`、`tbody tr` 实际高度与 `[data-slot=card]` 内边距；截图存仓库外临时目录，未提交。
+- 页面：`/dashboard`、`/logs`、`/upstreams`、`/models`（上游/公开）、`/client-keys`、`/users`（用户/角色）、`/gateway-policies`、`/audits`、`/settings/theme`、`/ops-settings`；两档 1440×900 / 1024×768。
+- 结果：全部页面文档与内容区均无横向溢出，控制台 0 错误；两行式页面实测行高一致为 **52px**（上表所有页面、两档宽度）。已知非本次引入：看板八卡在 `lg`（1024）起固定 4 列，1024 下卡片内宽 169px，长数值会省略；卡片右缘仍在内边距内，无横向溢出。
+

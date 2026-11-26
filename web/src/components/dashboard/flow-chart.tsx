@@ -191,7 +191,7 @@ export function FlowChart({
                   shortLabel(meta[String(params.name ?? "")]?.label ?? String(params.name ?? "")),
                 color: dimmed ? palette.faint : palette.text,
                 opacity: dimmed ? 0.55 : 1,
-                fontSize: 11,
+                fontSize: 12,
               },
             };
           }),
@@ -215,7 +215,7 @@ export function FlowChart({
           top: 8,
           bottom: 8,
           lineStyle: { color: "gradient", opacity: 0.26, curveness: 0.5 },
-          label: { fontSize: 11 },
+          label: { fontSize: 12 },
         },
       ],
     };
