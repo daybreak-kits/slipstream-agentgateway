@@ -574,6 +574,23 @@ export interface MyModelParameters {
   structured_output: boolean;
 }
 
+export interface NotificationListOut {
+  items: NotificationOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+  unread_count: number;
+}
+
+export interface NotificationOut {
+  id: string;
+  type: string;
+  title: string;
+  summary: string;
+  at_ms: number;
+  link: string;
+}
+
 export interface PlaygroundMessage {
   role: string;
   content: string;
