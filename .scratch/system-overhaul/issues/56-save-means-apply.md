@@ -6,7 +6,7 @@
 
 **Blocked by:** 55（运行态探测与下发后的确认）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w4-save-apply-runtime.md` 工位甲的甲-1。
 
