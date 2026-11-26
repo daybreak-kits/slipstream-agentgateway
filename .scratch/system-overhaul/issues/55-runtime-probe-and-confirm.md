@@ -6,7 +6,7 @@
 
 **Blocked by:** 54（28 个没有界面入口的操作逐个处置；接口清单闸）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w4-save-apply-runtime.md` 工位甲的甲-3。
 
