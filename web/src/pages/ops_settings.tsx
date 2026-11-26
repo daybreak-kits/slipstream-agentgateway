@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, ScrollText, Settings2 } from "lucide-react";
+import { Activity, Link2, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { fmtMs } from "@/lib/format";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
 import {
-  RUN_INFO_KEYS,
   inferField,
   isRunInfoKey,
   normalizeSettings,
@@ -15,6 +14,14 @@ import {
   type SettingsItem,
 } from "@/components/governance/settings-schema";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
+import {
+  GatewayStatusSection,
+  JobsSection,
+  PullAndAttemptSection,
+  RecentApplySection,
+  RunInfoSection,
+  StartupStatusSection,
+} from "@/components/ops-settings/system-status-sections";
 import { Badge } from "@/components/ui/badge";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
@@ -28,11 +35,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
+import {
+  GATEWAY_RUNTIME_QUERY_KEY,
+  SYSTEM_STATUS_QUERY_KEY,
+  useSystemStatus,
+} from "@/lib/use-runtime-status";
 import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
@@ -59,8 +70,8 @@ const SECTIONS: Array<{ key: SectionKey; label: string; hint: string; icon: type
   {
     key: "runtime",
     label: "系统状态",
-    hint: "运行信息与手动下发（失败后重试用）",
-    icon: ScrollText,
+    hint: "基座网关、后台任务与配置下发",
+    icon: Activity,
   },
 ];
 
@@ -452,11 +463,36 @@ function SystemSection({
   );
 }
 
-/** 运营设置·系统状态：运行信息只读；手动下发只保留这一个入口，用于失败后重试。 */
-function RuntimeSection({ items, canWrite }: { items: SettingsItem[]; canWrite: boolean }) {
-  const runInfo = items.filter((item) => isRunInfoKey(item.key));
+/** 运营设置·系统状态：网关、启动检查、后台任务、下发与回流全部并入这一套说法。 */
+function RuntimeSection({
+  items,
+  canWrite,
+  settingsLoading,
+}: {
+  items: SettingsItem[];
+  canWrite: boolean;
+  settingsLoading: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const status = useSystemStatus();
+  const canReadConfig = can("config:read");
+  const latest = useQuery({
+    queryKey: ["config-revisions", "latest"],
+    queryFn: async () => {
+      const page = await controlPlane.config.revisions({ pageSize: 25 });
+      return page.items[0] ?? null;
+    },
+    enabled: canReadConfig,
+  });
   const apply = useMutation({
     mutationFn: () => controlPlane.config.apply("运营设置·失败后重试手动下发"),
+    onSuccess: () => {
+      // 下发后立即重读运行态与最近一条修订，不等下一轮 15 秒轮询。
+      void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GATEWAY_RUNTIME_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["config-revisions", "latest"] });
+    },
   });
   const applyFeedback = useSaveFeedback(apply, {
     idleButtonLabel: "手动下发",
@@ -464,8 +500,8 @@ function RuntimeSection({ items, canWrite }: { items: SettingsItem[]; canWrite: 
   });
   return (
     <SectionCard
-      title="系统状态（运行信息只读）"
-      description="来自控制面环境变量（SLIPSTREAM_*），界面上不可修改；变更需要改部署配置后重启。常规保存会自动下发，这里的「手动下发」只用于失败后重试。"
+      title="系统状态"
+      description="基座网关、启动检查、后台任务与配置下发的当前状态；运行态每 15 秒刷新。常规保存会自动下发，这里的「手动下发」只用于失败后重试。"
       actions={
         canWrite ? (
           <Button
@@ -482,46 +518,41 @@ function RuntimeSection({ items, canWrite }: { items: SettingsItem[]; canWrite: 
         ) : undefined
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         <SaveFeedback feedback={applyFeedback} />
-        {runInfo.length === 0 ? (
-          <p className="text-2xs text-faint">
-            控制面未下发运行信息键（gateway_artifact_path / usage_poll_interval_s /
-            client_key_length / price_version）。
-          </p>
+        {status.isPending ? (
+          <div className="space-y-2">
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : status.isError ? (
+          <ErrorState
+            title="系统状态加载失败"
+            description={status.error.message}
+            onRetry={() => void status.refetch()}
+            retrying={status.isFetching}
+          />
         ) : (
-          <TableWrap className="rounded-md border border-border">
-            <Table>
-              <THead>
-                <tr>
-                  <TH>配置项</TH>
-                  <TH>值</TH>
-                  <TH className="text-right">更新时间</TH>
-                </tr>
-              </THead>
-              <tbody>
-                {runInfo.map((item) => {
-                  const known = RUN_INFO_KEYS.find((entry) => entry.key === item.key);
-                  return (
-                    <TR key={item.key}>
-                      <TD>
-                        <div className="flex flex-wrap items-baseline gap-1.5">
-                          <span className="text-title">
-                            {known?.label ?? item.label ?? item.key}
-                          </span>
-                          <span className="font-mono text-2xs text-faint">{item.key}</span>
-                        </div>
-                      </TD>
-                      <TD className="tnum">{item.value}</TD>
-                      <TD className="tnum text-right text-2xs text-faint">
-                        {item.updated_at ? fmtMs(Date.parse(item.updated_at)) : "-"}
-                      </TD>
-                    </TR>
-                  );
-                })}
-              </tbody>
-            </Table>
-          </TableWrap>
+          <>
+            <GatewayStatusSection runtime={status.data.runtime} />
+            <StartupStatusSection startup={status.data.startup} />
+            <JobsSection jobs={status.data.jobs} />
+            <RecentApplySection
+              revision={latest.data}
+              canRead={canReadConfig}
+              loading={latest.isPending}
+              lastApplyConfirmed={status.data.runtime.last_apply_confirmed}
+            />
+            <PullAndAttemptSection
+              usagePull={status.data.usage_pull}
+              lastAttemptPushAtMs={status.data.runtime.last_attempt_push_at_ms}
+            />
+          </>
+        )}
+        {settingsLoading ? (
+          <Skeleton className="h-20 w-full" />
+        ) : (
+          <RunInfoSection items={items} />
         )}
       </div>
     </SectionCard>
@@ -620,19 +651,13 @@ export function OpsSettingsPage() {
                 version={versions.ops}
               />
             ))}
-          {active.key === "runtime" &&
-            (settings.isPending ? (
-              <Skeleton className="h-40 w-full" />
-            ) : settings.isError ? (
-              <ErrorState
-                title="系统状态加载失败"
-                description={settings.error.message}
-                onRetry={() => void settings.refetch()}
-                retrying={settings.isFetching}
-              />
-            ) : (
-              <RuntimeSection items={items} canWrite={canWrite} />
-            ))}
+          {active.key === "runtime" && (
+            <RuntimeSection
+              items={items}
+              canWrite={canWrite}
+              settingsLoading={settings.isPending}
+            />
+          )}
         </div>
       </div>
     </div>
