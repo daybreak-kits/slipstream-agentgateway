@@ -6,7 +6,7 @@
 
 **Blocked by:** 50（列表统一：服务端翻页、搜索、筛选、排序，带总数的信封）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w3-api-contract.md` 工位甲的甲-3、甲-4。
 
