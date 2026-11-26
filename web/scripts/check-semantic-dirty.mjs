@@ -994,18 +994,25 @@ check("PublicModelPageView：成员表格新命名、末位兜底与成员脏标
   includesAll(conditional, ["条件路由末位兜底：zai-01/glm-5.3-flash", "末位兜底"], "conditional 兜底必须用新命名");
 });
 
-check("接线：成员 chip 流替换 MemberBoard，创建弹窗同样用「上游渠道/模型」", () => {
+check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页编辑器", () => {
   const page = read("src/components/models/public-model-page.tsx");
   includesAll(page, ["MemberChipFlow", "DirtyField", "恢复成员编排"], "成员段接线");
   expect(!page.includes("MemberBoard"), "单页编辑器不得再用 MemberBoard");
   expect(!page.includes('" · "'), "单页编辑器不得再用「模型名 · 上游名」拼接");
-  const editor = read("src/components/models/member-editor.tsx");
-  expect(!editor.includes('" · "'), "创建弹窗成员名必须统一「上游渠道/模型」");
-  includesAll(editor, ["memberChipLabel", "MemberEditor"], "创建弹窗复用统一命名");
+  const models = read("src/pages/models.tsx");
+  expect(!models.includes("MemberEditor"), "票 63：列表不得再引用 MemberEditor");
+  expect(!models.includes("PublicModelCreateDialog"), "票 63：新建不得再走独立弹窗");
+  includesAll(models, ['navigate("/models/public/new")'], "列表新建入口");
+  const editor = read("src/components/models/public-model-editor.tsx");
+  includesAll(
+    editor,
+    ["isNew", "createPublicModel", "EMPTY_PUBLIC_MODEL_FORM"],
+    "新建复用整页编辑器",
+  );
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
     flow,
-    ['data-slot="member-row"', 'data-slot="member-candidates"', 'data-slot="member-candidate-group"', 'data-slot="member-candidate-chip"', "搜索上游渠道或模型", "末位兜底"],
+    ['data-slot="member-row"', 'data-slot="member-candidates"', 'data-slot="member-table"', "搜索上游模型名或上游渠道", "末位兜底"],
     "行内编辑流结构契约",
   );
   includesAll(flow, ["@/components/ui/button"], "行内编辑流必须复用 Button 原语");
