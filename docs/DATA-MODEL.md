@@ -187,7 +187,7 @@
 | `billed_at_ms`、`cost_status`、`cost_amount_micro`、`cost_currency` | 成本组；`billed_at_ms` 空表示未计费 |
 | `charge_status`、`charge_amount_micro`、`charge_currency`、`charge_user_id` | 收费组；失败请求无收费；`charge_user_id` 外键，有收费时禁止删用户 |
 
-- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key` 等。
+- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）等。
 - 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
 - 读：日志、报表、账单、用量归因、不完整定价列表。
 - 保留：长期保留，不设上限。
