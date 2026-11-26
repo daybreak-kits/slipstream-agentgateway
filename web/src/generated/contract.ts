@@ -124,6 +124,34 @@ export interface BalanceTopup {
   note?: string;
 }
 
+export interface ConfigDiffLineOut {
+  op: "same" | "added" | "removed";
+  text: string;
+  left_line: number | null;
+  right_line: number | null;
+}
+
+export interface ConfigDiffSideOut {
+  revision_id: string | null;
+  current: boolean;
+  artifact_hash: string;
+  operator: string;
+  created_at_ms: number;
+}
+
+export interface ConfigDiffSummaryOut {
+  same: number;
+  added: number;
+  removed: number;
+}
+
+export interface ConfigRevisionDiffOut {
+  left: ConfigDiffSideOut;
+  right: ConfigDiffSideOut;
+  lines: ConfigDiffLineOut[];
+  summary: ConfigDiffSummaryOut;
+}
+
 export interface ConfigRevisionOut {
   id: string;
   artifact_hash: string;

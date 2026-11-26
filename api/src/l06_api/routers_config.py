@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import difflib
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from l01_core.crypto import sha256_hex
 from l01_core.errors import AppError, ErrorCode
+from l03_adapters.spi import current_config_text, normalize_config
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
 from l05_service.rollout import Rollout, TriggerKind, save_and_apply
@@ -21,7 +25,15 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
-from l06_api.schemas import ApplyIn, ConfigRevisionOut, ConfigStatusOut
+from l06_api.schemas import (
+    ApplyIn,
+    ConfigDiffLineOut,
+    ConfigDiffSideOut,
+    ConfigDiffSummaryOut,
+    ConfigRevisionDiffOut,
+    ConfigRevisionOut,
+    ConfigStatusOut,
+)
 
 router = APIRouter(prefix="/api/v1/config", tags=["config"])
 
@@ -88,6 +100,114 @@ def config_status(
         detail=snapshot.data_plane.detail,
         active_revision=_body(snapshot.active_revision) if snapshot.active_revision else None,
     )
+
+
+def _diff_lines(left: str, right: str) -> tuple[list[ConfigDiffLineOut], ConfigDiffSummaryOut]:
+    """按行文字对比：相同/新增/删除，不做任何解释（ADR-037 第9条）。"""
+    before = left.splitlines()
+    after = right.splitlines()
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    lines: list[ConfigDiffLineOut] = []
+    same = added = removed = 0
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                lines.append(
+                    ConfigDiffLineOut(
+                        op="same",
+                        text=before[i1 + offset],
+                        left_line=i1 + offset + 1,
+                        right_line=j1 + offset + 1,
+                    )
+                )
+            same += i2 - i1
+            continue
+        # "replace" is the same shape as delete+insert: left lines are gone,
+        # right lines are new; "delete"/"insert" only fill one of the two lists.
+        for index in range(i1, i2):
+            lines.append(
+                ConfigDiffLineOut(
+                    op="removed", text=before[index], left_line=index + 1, right_line=None
+                )
+            )
+        removed += i2 - i1
+        for index in range(j1, j2):
+            lines.append(
+                ConfigDiffLineOut(
+                    op="added", text=after[index], left_line=None, right_line=index + 1
+                )
+            )
+        added += j2 - j1
+    return lines, ConfigDiffSummaryOut(same=same, added=added, removed=removed)
+
+
+def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSideOut, str]:
+    """Resolve one side to its normalized text (票57).
+
+    "current" is the configuration the data plane serves now: read from its
+    config file through the driver's optional port, normalized, never from the
+    database. Archived revisions must still keep their full content.
+    """
+    if reference == "current":
+        text = current_config_text(adapter)
+        if text is None:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "取不到当前运行版本：基座网关的配置文件不可读",
+                details={"side": "current"},
+            )
+        normalized = normalize_config(adapter, text)
+        return (
+            ConfigDiffSideOut(
+                revision_id=None,
+                current=True,
+                artifact_hash=sha256_hex(normalized),
+                operator="",
+                created_at_ms=0,
+            ),
+            normalized,
+        )
+    row = session.get(ConfigRevisionORM, reference)
+    if row is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND, f"revision not found: {reference}", details={"revision": reference}
+        )
+    if not row.has_full_content:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "该配置版本只保留了摘要（完整内容已按保留上限清理），不能参与对比",
+            details={"revision": reference},
+        )
+    return (
+        ConfigDiffSideOut(
+            revision_id=row.id,
+            current=False,
+            artifact_hash=row.artifact_hash,
+            operator=row.operator,
+            created_at_ms=row.created_at_ms,
+        ),
+        normalize_config(adapter, row.artifact),
+    )
+
+
+@router.get("/revisions/diff", response_model=ConfigRevisionDiffOut)
+def diff_revisions(
+    left: str,
+    right: str,
+    session: Session = Depends(session_of),
+    adapter=Depends(get_adapter),
+    _principal: Principal = Depends(require("config:read")),
+) -> ConfigRevisionDiffOut:
+    """文字对比两条配置版本，或一条版本与当前运行版本（票57）。
+
+    Each side is a revision id or the literal "current". Only line-level
+    same/added/removed output; a side whose full content was cleared by the
+    retention cap answers 422 with the reason instead of pretending.
+    """
+    left_side, left_text = _diff_side(session, adapter, left)
+    right_side, right_text = _diff_side(session, adapter, right)
+    lines, summary = _diff_lines(left_text, right_text)
+    return ConfigRevisionDiffOut(left=left_side, right=right_side, lines=lines, summary=summary)
 
 
 @router.get("/revisions", response_model=ListEnvelope[ConfigRevisionOut])
