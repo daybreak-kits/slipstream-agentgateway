@@ -15,6 +15,7 @@ import {
   mockFlow,
   mockHeatmap,
   mockLatency,
+  mockMargin,
   mockOverview,
   mockRevisions,
   mockTimeseries,
@@ -44,6 +45,7 @@ export function createMemoryReports(): ReportsOperations {
       mockLatency(window ? toWindow(window) : { kind: "range", value: "7d" }),
     heatmap: async (query) =>
       mockHeatmap(query.range as HeatmapRange, query.metric as HeatmapMetric),
+    margin: async (query) => mockMargin(query),
     flow: async (query) =>
       mockFlow(
         query.metric,
