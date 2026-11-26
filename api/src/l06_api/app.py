@@ -35,6 +35,7 @@ from l06_api.routers_auth import router as auth_router
 from l06_api.routers_availability import router as availability_router
 from l06_api.routers_billing import router as billing_router
 from l06_api.routers_bills import router as bills_router
+from l06_api.routers_bootstrap import router as bootstrap_router
 from l06_api.routers_config import router as config_router
 from l06_api.routers_health import router as health_router
 from l06_api.routers_ledger import router as ledger_router
@@ -56,6 +57,7 @@ from l06_api.spa import mount_web_console
 ALL_ROUTERS = (
     health_router,
     auth_router,
+    bootstrap_router,
     upstreams_router,
     models_router,
     my_models_router,
