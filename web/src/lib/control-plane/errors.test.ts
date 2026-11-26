@@ -4,8 +4,10 @@ import {
   ApiError,
   NO_HTTP_STATUS,
   apiErrorFromResponse,
+  conflictInfo,
   errorMessage,
   isAbortError,
+  isConflict,
   networkError,
   parseErrorBody,
   timeoutError,
@@ -111,5 +113,102 @@ describe("网络/超时错误", () => {
     expect(errorMessage(new ApiError(500, "internal", "服务异常"))).toBe("服务异常");
     expect(errorMessage(new Error("普通错误"))).toBe("普通错误");
     expect(errorMessage("字符串错误")).toBe("字符串错误");
+  });
+});
+
+describe("errorLines 按「字段：原因」显示（票 52）", () => {
+  it("后端字符串数组原样展示", () => {
+    const err = parseErrorBody(
+      422,
+      "Unprocessable Entity",
+      JSON.stringify({
+        code: "validation_error",
+        message: "参数不合法",
+        details: { errors: ["name: 缺少必填项", "page_size: 只接受 25、50、100、200"] },
+      }),
+    );
+    expect(err.errorLines()).toEqual(["name: 缺少必填项", "page_size: 只接受 25、50、100、200"]);
+  });
+
+  it("旧后端的对象数组归一成「字段：原因」，不出现 [object Object]", () => {
+    const err = parseErrorBody(
+      422,
+      "Unprocessable Entity",
+      JSON.stringify({
+        code: "validation_error",
+        details: {
+          errors: [
+            { loc: ["body", "page_size"], msg: "只接受 25、50、100、200", type: "literal_error" },
+            { loc: ["body", "name"], msg: "缺少必填项", type: "missing" },
+          ],
+        },
+      }),
+    );
+    expect(err.errorLines()).toEqual(["page_size: 只接受 25、50、100、200", "name: 缺少必填项"]);
+    expect(err.errorLines().join("\n")).not.toContain("[object Object]");
+  });
+
+  it("字符串与对象混用、没有字段名时只显示原因", () => {
+    const err = parseErrorBody(
+      422,
+      "Unprocessable Entity",
+      JSON.stringify({
+        details: { errors: ["name: 缺少必填项", { msg: "整体不合法" }] },
+      }),
+    );
+    expect(err.errorLines()).toEqual(["name: 缺少必填项", "整体不合法"]);
+  });
+
+  it("errors 里不成行的项一律忽略", () => {
+    const err = parseErrorBody(
+      422,
+      "Unprocessable Entity",
+      JSON.stringify({ details: { errors: [null, "", "  ", 42, { nope: true }] } }),
+    );
+    expect(err.errorLines()).toEqual([]);
+  });
+});
+
+describe("409 冲突：最新版本号与修改时间（票 52）", () => {
+  const conflict = parseErrorBody(
+    409,
+    "Conflict",
+    JSON.stringify({
+      code: "CONFLICT",
+      message: "别人已经改过，这次没有生效",
+      request_id: "req_01HXYZ",
+      details: { latest_version: 7, updated_at_ms: 1710000000000 },
+    }),
+  );
+
+  it("conflict() 提供最新版本号与修改时间", () => {
+    expect(conflict.conflict()).toEqual({ latestVersion: 7, updatedAtMs: 1710000000000 });
+    expect(conflictInfo(conflict)).toEqual({ latestVersion: 7, updatedAtMs: 1710000000000 });
+    expect(isConflict(conflict)).toBe(true);
+  });
+
+  it("非 409 没有冲突信息", () => {
+    const err = parseErrorBody(
+      422,
+      "Unprocessable Entity",
+      JSON.stringify({ code: "validation_error" }),
+    );
+    expect(err.conflict()).toBeNull();
+    expect(conflictInfo(err)).toBeNull();
+    expect(isConflict(err)).toBe(false);
+  });
+
+  it("409 但 details 缺字段时不硬编造版本号", () => {
+    const err = parseErrorBody(
+      409,
+      "Conflict",
+      JSON.stringify({ code: "CONFLICT", message: "重名" }),
+    );
+    expect(err.conflict()).toBeNull();
+  });
+
+  it("非 ApiError 输入安全返回 null", () => {
+    expect(conflictInfo(new Error("boom"))).toBeNull();
+    expect(conflictInfo(undefined)).toBeNull();
   });
 });
