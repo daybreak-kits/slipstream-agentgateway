@@ -483,13 +483,20 @@ def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> 
     "/{upstream_id}/transforms",
     dependencies=[Depends(require("transforms:write"))],
 )
-def put_transforms(upstream_id: str, payload: dict, session: Session = Depends(session_of)) -> dict:
+def put_transforms(
+    upstream_id: str,
+    payload: dict,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
+    upstream = _load(session, upstream_id)
+    require_version(upstream, version, entity="上游")
     spec = parse_transforms(payload)
     canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)
     # Rewrite rules live on the upstream row, so a manual transform save moves
     # its version too (甲-3).
-    bump(_load(session, upstream_id))
+    bump(upstream)
     session.commit()
     return {
         "upstream_id": upstream_id,

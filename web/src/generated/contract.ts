@@ -518,6 +518,7 @@ export interface ModelTargetOut {
 }
 
 export interface ModelTargetUpdate {
+  version?: number | null;
   priority?: number | null;
   weight?: number | null;
   when?: string | null;

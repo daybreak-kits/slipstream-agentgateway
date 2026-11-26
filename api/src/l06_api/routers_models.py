@@ -205,9 +205,7 @@ def _model_names(session: Session) -> dict[str, tuple[str, str]]:
 
 def _public_versions(session: Session) -> dict[str, int]:
     """member rows expose their public model's version (甲-3: 成员跟公开模型走)."""
-    return {
-        row.id: int(row.version or 1) for row in session.scalars(select(PublicModelORM)).all()
-    }
+    return {row.id: int(row.version or 1) for row in session.scalars(select(PublicModelORM)).all()}
 
 
 def _um_names(session: Session, row: UpstreamModelORM) -> str:
@@ -968,6 +966,10 @@ def update_model_target(
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"model target not found: {target_id}")
     public = session.get(PublicModelORM, row.public_model_id)
+    if public is not None:
+        # Members ride the public model's version (甲-3): the member editor sends
+        # the version of the page it opened, not a member-local token.
+        require_version(public, payload.version, entity="公开模型")
     provided = payload.model_fields_set
     priority = payload.priority if payload.priority is not None else row.priority
     weight = payload.weight if payload.weight is not None else row.weight

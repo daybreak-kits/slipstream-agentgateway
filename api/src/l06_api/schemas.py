@@ -141,6 +141,8 @@ class ModelTargetCreate(BaseModel):
 class ModelTargetUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    #: The public model's version (甲-3: 成员跟公开模型走); mismatch answers 409.
+    version: int | None = Field(default=None, ge=1)
     priority: int | None = Field(default=None, ge=0, le=100)
     weight: int | None = Field(default=None, ge=0, le=1000000)
     when: str | None = None

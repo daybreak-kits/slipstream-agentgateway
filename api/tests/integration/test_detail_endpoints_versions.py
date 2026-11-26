@@ -158,6 +158,19 @@ def test_members_ride_the_public_model_version(client, engine_and_sessionmaker):
     mine = next(item for item in targets if item["id"] == "mt_test")
     assert mine["version"] == after_member["version"]
 
+    # A member edit checks the public model's version, not a member-local one.
+    stale_token = client.patch(
+        "/api/v1/model-targets/mt_test",
+        json={"version": opened, "priority": 3},
+    )
+    _assert_conflict(stale_token, latest_version=after_member["version"])
+    fresh_token = client.patch(
+        "/api/v1/model-targets/mt_test",
+        json={"version": after_member["version"], "priority": 3},
+    )
+    assert fresh_token.status_code == 200, fresh_token.text
+    assert fresh_token.json()["version"] == after_member["version"] + 1
+
     stale = client.patch(
         f"/api/v1/public-models/{ids['public_id']}",
         json={
@@ -165,17 +178,38 @@ def test_members_ride_the_public_model_version(client, engine_and_sessionmaker):
             "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 2}],
         },
     )
-    _assert_conflict(stale, latest_version=opened + 1)
+    _assert_conflict(stale, latest_version=opened + 2)
 
     fresh = client.patch(
         f"/api/v1/public-models/{ids['public_id']}",
         json={
-            "version": opened + 1,
+            "version": opened + 2,
             "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 2}],
         },
     )
     assert fresh.status_code == 200, fresh.text
-    assert fresh.json()["version"] == opened + 2
+    assert fresh.json()["version"] == opened + 3
+
+
+def test_transform_save_checks_the_upstream_version(client, engine_and_sessionmaker):
+    ids = _seed(engine_and_sessionmaker)
+    upstream = client.get(f"/api/v1/upstreams/{ids['upstream_id']}").json()
+    opened = upstream["version"]
+
+    saved = client.put(
+        f"/api/v1/upstreams/{ids['upstream_id']}/transforms",
+        params={"version": opened},
+        json={"request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}]},
+    )
+    assert saved.status_code == 200, saved.text
+    assert client.get(f"/api/v1/upstreams/{ids['upstream_id']}").json()["version"] == opened + 1
+
+    stale = client.put(
+        f"/api/v1/upstreams/{ids['upstream_id']}/transforms",
+        params={"version": opened},
+        json={"request_headers": [{"op": "update", "name": "x-trace", "value": "other"}]},
+    )
+    _assert_conflict(stale, latest_version=opened + 1)
 
 
 def test_upstream_model_and_rule_versions_conflict(client, engine_and_sessionmaker):
@@ -248,9 +282,7 @@ def test_user_and_client_key_versions(client, engine_and_sessionmaker):
 
 def test_role_edit_rejects_a_stale_version(client, engine_and_sessionmaker):
     _seed(engine_and_sessionmaker)
-    created = client.post(
-        "/api/v1/roles", json={"name": "值班员", "permissions": ["reports:read"]}
-    )
+    created = client.post("/api/v1/roles", json={"name": "值班员", "permissions": ["reports:read"]})
     assert created.status_code == 201, created.text
     role = created.json()
     assert role["version"] >= 1
