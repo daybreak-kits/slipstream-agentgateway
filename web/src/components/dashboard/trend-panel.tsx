@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { BarChart, LineChart } from "echarts/charts";
+import { AxisPointerComponent, GridComponent, TooltipComponent } from "echarts/components";
+import * as echarts from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
 
 import { Empty } from "@/components/ui/empty";
 import { TabBar } from "@/components/ui/tabs";
@@ -18,8 +11,9 @@ import { fmtCount, fmtInt } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 
 import { ChartCard } from "./chart-card";
-import { compactMoney, fmtMoney, shortBucketLabel } from "./chart-format";
+import { compactMoney, escapeHtml, fmtMoney, shortBucketLabel } from "./chart-format";
 import { seriesVar, useChartPalette } from "./chart-theme";
+import { EChart } from "./echart";
 import { FlowChart } from "./flow-chart";
 import { useReportsFlow } from "./use-reports";
 import { MemberPanel } from "./member-panel";
@@ -35,6 +29,17 @@ import {
 } from "./report-types";
 import { timeWindowKey, type TimeWindow } from "@/components/time-range-picker";
 
+// 趋势图迁到 echarts（W5 票65）：柱形/面积共用同一份分桶数据与 16 槽色板。
+// 按需注册，只把这条路径用到的东西打进 echarts chunk，不引整包。
+echarts.use([
+  BarChart,
+  LineChart,
+  AxisPointerComponent,
+  GridComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
+
 const CHIP =
   "h-7 rounded-control px-2 text-2xs text-body data-[state=on]:bg-primary-soft data-[state=on]:text-primary";
 
@@ -42,69 +47,62 @@ const CHIP =
 const FLOW_SERVER_SEARCH_MIN_NODES = 600;
 const FLOW_SEARCH_DEBOUNCE_MS = 250;
 
-interface TooltipRow {
-  dataKey?: string | number;
-  value?: number | string;
-}
-
-interface SeriesTooltipProps {
-  active?: boolean;
-  payload?: ReadonlyArray<TooltipRow>;
-  label?: string | number;
-  metric: TrendMetric;
-  currency: string | undefined;
-  labels: Record<string, string>;
-}
-
 function formatMetric(value: number, metric: TrendMetric, currency: string | undefined): string {
   // tooltip 是用户直接读数的位置（W5-D2）：计数走千分位整数；K/M/B 只留给坐标轴刻度。
   return metric === "money" ? fmtMoney(value, currency) : fmtInt(value);
 }
 
-/** 工具提示：固定深色（两主题同值），空桶写「该时段无数据」。 */
-function SeriesTooltip({ active, payload, label, metric, currency, labels }: SeriesTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const rows = payload
-    .map((row) => ({ key: String(row.dataKey ?? ""), value: Number(row.value ?? 0) }))
+interface AxisTooltipParam {
+  seriesName?: string;
+  value?: number | string;
+  axisValue?: string | number;
+  axisValueLabel?: string;
+}
+
+function axisTooltipParams(params: unknown): AxisTooltipParam[] {
+  return (Array.isArray(params) ? params : [params]) as AxisTooltipParam[];
+}
+
+/**
+ * 工具提示：固定深色（两主题同值），空桶写「该时段无数据」。
+ * echarts 的 formatter 返回 HTML，这里沿用迁移前的结构类名，
+ * 样式保持不变（tailwind 仍能从源码里的类名生成）。
+ */
+function seriesTooltipHtml(
+  params: unknown,
+  metric: TrendMetric,
+  currency: string | undefined,
+): string {
+  const entries = axisTooltipParams(params);
+  const label = String(entries[0]?.axisValueLabel ?? entries[0]?.axisValue ?? "");
+  const rows = entries
+    .map((row) => ({ key: String(row.seriesName ?? ""), value: Number(row.value ?? 0) }))
     .filter((row) => row.value > 0)
     .sort((left, right) => right.value - left.value);
   const total = rows.reduce((sum, row) => sum + row.value, 0);
   const shown = rows.slice(0, 10);
   const rest = rows.length - shown.length;
-
+  const head = `<div class="mb-1 font-medium">${escapeHtml(label)}</div>`;
+  if (total <= 0) {
+    return (
+      `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">` +
+      head +
+      `<div class="text-[var(--tooltip-fg-muted)]">该时段无数据</div></div>`
+    );
+  }
+  const items = shown
+    .map(
+      (row) =>
+        `<li class="flex items-baseline justify-between gap-2"><span class="flex min-w-0 items-baseline gap-1.5"><span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80"></span><span class="truncate">${escapeHtml(row.key)}</span></span><span class="shrink-0 tnum tabular-nums">${escapeHtml(formatMetric(row.value, metric, currency))}</span></li>`,
+    )
+    .join("");
   return (
-    <div className="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">
-      <div className="mb-1 font-medium">{String(label ?? "")}</div>
-      {total <= 0 ? (
-        <div className="text-[var(--tooltip-fg-muted)]">该时段无数据</div>
-      ) : (
-        <>
-          <ul className="space-y-0.5">
-            {shown.map((row) => (
-              <li key={row.key} className="flex items-baseline justify-between gap-2">
-                <span className="flex min-w-0 items-baseline gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80"
-                  />
-                  <span className="truncate">{labels[row.key] ?? row.key}</span>
-                </span>
-                <span className="shrink-0 tnum tabular-nums">
-                  {formatMetric(row.value, metric, currency)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {rest > 0 && (
-            <div className="mt-1 text-[var(--tooltip-fg-muted)]">另有 {rest} 个成员</div>
-          )}
-          <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-white/10 pt-1">
-            <span className="text-[var(--tooltip-fg-muted)]">合计</span>
-            <span className="tnum tabular-nums">{formatMetric(total, metric, currency)}</span>
-          </div>
-        </>
-      )}
-    </div>
+    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">` +
+    head +
+    `<ul class="space-y-0.5">${items}</ul>` +
+    (rest > 0 ? `<div class="mt-1 text-[var(--tooltip-fg-muted)]">另有 ${rest} 个成员</div>` : "") +
+    `<div class="mt-1 flex items-baseline justify-between gap-2 border-t border-white/10 pt-1"><span class="text-[var(--tooltip-fg-muted)]">合计</span><span class="tnum tabular-nums">${escapeHtml(formatMetric(total, metric, currency))}</span></div>` +
+    `</div>`
   );
 }
 
@@ -139,164 +137,152 @@ interface TrendPlotProps {
   kind: "bar" | "area";
 }
 
+interface TrendSeries {
+  name: string;
+  type: "bar" | "line";
+  data: number[];
+  stack?: string;
+  barMaxWidth?: number;
+  smooth?: boolean;
+  symbol?: string;
+  itemStyle: { color: string };
+  lineStyle?: { width: number; color: string };
+  areaStyle?: { color: string; opacity: number };
+}
+
 /** 柱形堆叠 / 面积分层：两图共用同一份分桶数据与 16 槽色板；费用指标改画成本/花费双系列。 */
 function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
   const palette = useChartPalette();
-  const labels = useMemo(() => {
-    if (metric === "money") return { cost: "成本", charge: "花费" };
-    return Object.fromEntries(report.members.map((member) => [member.id, member.label]));
-  }, [report.members, metric]);
   // 成员序号先建 Map，替代 map 内 findIndex 的 O(n²)（F1 性能修）。
   const indexById = useMemo(
     () => new Map(report.members.map((member, index) => [member.id, index] as const)),
     [report.members],
   );
-  const members = report.members.filter((member) => member.total > 0);
-  const visible = members.filter((member) => !hidden.includes(member.id));
   const isMoney = metric === "money";
-  const formatAxis = (value: number): string =>
-    isMoney ? compactMoney(value, report.currency) : fmtCount(value);
+  const hasVisibleMember = report.members.some(
+    (member) => member.total > 0 && !hidden.includes(member.id),
+  );
 
-  if (!isMoney && visible.length === 0) {
+  const option = useMemo(() => {
+    const line = kind === "area";
+    const labels = report.points.map((point) => point.label);
+    const axisFormat = (value: number) =>
+      isMoney ? compactMoney(value, report.currency) : fmtCount(value);
+    const series: TrendSeries[] = isMoney
+      ? [
+          {
+            name: "成本",
+            type: line ? "line" : "bar",
+            data: report.points.map((point) => point.cost_micro ?? 0),
+            ...(line
+              ? {
+                  smooth: true,
+                  symbol: "none",
+                  lineStyle: { width: 1.5, color: palette.series[0] ?? palette.primary },
+                  areaStyle: { color: palette.series[0] ?? palette.primary, opacity: 0.16 },
+                  itemStyle: { color: palette.series[0] ?? palette.primary },
+                }
+              : {
+                  barMaxWidth: 26,
+                  itemStyle: { color: palette.series[0] ?? palette.primary },
+                }),
+          },
+          {
+            name: "花费",
+            type: line ? "line" : "bar",
+            data: report.points.map((point) => point.charge_micro ?? 0),
+            ...(line
+              ? {
+                  smooth: true,
+                  symbol: "none",
+                  lineStyle: { width: 1.5, color: palette.series[1] ?? palette.primary },
+                  areaStyle: { color: palette.series[1] ?? palette.primary, opacity: 0.16 },
+                  itemStyle: { color: palette.series[1] ?? palette.primary },
+                }
+              : {
+                  barMaxWidth: 26,
+                  itemStyle: { color: palette.series[1] ?? palette.primary },
+                }),
+          },
+        ]
+      : report.members
+          .filter((member) => member.total > 0 && !hidden.includes(member.id))
+          .map((member) => {
+            const slot = indexById.get(member.id) ?? 0;
+            const color =
+              palette.series[slot % palette.series.length] ?? palette.series[0] ?? palette.primary;
+            return {
+              name: member.label,
+              type: line ? "line" : "bar",
+              data: report.points.map((point) => point.values[member.id] ?? 0),
+              ...(line
+                ? {
+                    smooth: true,
+                    symbol: "none",
+                    lineStyle: { width: 1.5, color },
+                    areaStyle: { color, opacity: 0.16 },
+                    itemStyle: { color },
+                  }
+                : { stack: "all", barMaxWidth: 26, itemStyle: { color } }),
+            };
+          });
+
+    return {
+      animation: false,
+      backgroundColor: "transparent",
+      textStyle: { fontFamily: "inherit" },
+      grid: { left: 56, right: 8, top: 8, bottom: 24 },
+      tooltip: {
+        trigger: "axis",
+        confine: true,
+        backgroundColor: "transparent",
+        borderWidth: 0,
+        padding: 0,
+        extraCssText: "box-shadow:none;",
+        axisPointer: line
+          ? { type: "line", lineStyle: { color: palette.axis, type: [3, 3] } }
+          : { type: "shadow", shadowStyle: { color: palette.surface, opacity: 0.6 } },
+        formatter: (params: unknown) => seriesTooltipHtml(params, metric, report.currency),
+      },
+      xAxis: {
+        type: "category",
+        data: labels,
+        boundaryGap: !line,
+        axisLine: { lineStyle: { color: palette.axis } },
+        axisTick: { show: false },
+        axisLabel: {
+          fontSize: 11,
+          color: palette.faint,
+          margin: 8,
+          hideOverlap: true,
+          formatter: (value: string) => shortBucketLabel(value, report.bucket),
+        },
+      },
+      yAxis: {
+        type: "value",
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: {
+          fontSize: 11,
+          color: palette.faint,
+          formatter: (value: number) => axisFormat(value),
+        },
+        splitLine: { lineStyle: { color: palette.grid, type: [3, 5] } },
+      },
+      series,
+    };
+  }, [palette, report, isMoney, kind, hidden, indexById, metric]);
+
+  if (!isMoney && !hasVisibleMember) {
     return <Empty title="已隐藏全部成员" description="在右侧成员列点一下即可重新显示。" />;
   }
 
-  const ChartRoot = kind === "bar" ? BarChart : AreaChart;
-  const content = (props: unknown) => (
-    <SeriesTooltip
-      {...(props as SeriesTooltipProps)}
-      metric={metric}
-      currency={report.currency}
-      labels={labels}
-    />
-  );
-
-  const moneyData = report.points.map((point) => ({
-    label: point.label,
-    cost: point.cost_micro ?? 0,
-    charge: point.charge_micro ?? 0,
-  }));
-
   return (
-    <div className="chart-frame w-full min-w-0">
-      <ResponsiveContainer width="100%" height="100%">
-        <ChartRoot
-          data={
-            isMoney
-              ? moneyData
-              : report.points.map((point) => ({ label: point.label, ...point.values }))
-          }
-          margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-        >
-          <CartesianGrid strokeDasharray="3 5" vertical={false} stroke={palette.grid} />
-          <XAxis
-            dataKey="label"
-            tickFormatter={(value: string) => shortBucketLabel(value, report.bucket)}
-            tick={{ fontSize: 11, fill: palette.faint }}
-            axisLine={{ stroke: palette.axis }}
-            tickLine={false}
-            minTickGap={24}
-            tickMargin={8}
-          />
-          <YAxis
-            tickFormatter={formatAxis}
-            tick={{ fontSize: 11, fill: palette.faint }}
-            axisLine={false}
-            tickLine={false}
-            width={56}
-          />
-          <Tooltip
-            content={content}
-            cursor={
-              kind === "bar"
-                ? { fill: "var(--surface-2)", opacity: 0.6 }
-                : { stroke: "var(--border-strong)", strokeDasharray: "3 3" }
-            }
-          />
-          {isMoney ? (
-            <>
-              {kind === "bar" ? (
-                <>
-                  <Bar
-                    dataKey="cost"
-                    name="成本"
-                    fill={seriesVar(0)}
-                    stroke="none"
-                    maxBarSize={26}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    dataKey="charge"
-                    name="花费"
-                    fill={seriesVar(1)}
-                    stroke="none"
-                    maxBarSize={26}
-                    isAnimationActive={false}
-                  />
-                </>
-              ) : (
-                <>
-                  <Area
-                    dataKey="cost"
-                    name="成本"
-                    type="monotone"
-                    stroke={seriesVar(0)}
-                    fill={seriesVar(0)}
-                    fillOpacity={0.16}
-                    strokeWidth={1.5}
-                    dot={false}
-                    activeDot={false}
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    dataKey="charge"
-                    name="花费"
-                    type="monotone"
-                    stroke={seriesVar(1)}
-                    fill={seriesVar(1)}
-                    fillOpacity={0.16}
-                    strokeWidth={1.5}
-                    dot={false}
-                    activeDot={false}
-                    isAnimationActive={false}
-                  />
-                </>
-              )}
-            </>
-          ) : (
-            visible.map((member) => {
-              const color = seriesVar(indexById.get(member.id) ?? 0);
-              return kind === "bar" ? (
-                <Bar
-                  key={member.id}
-                  dataKey={member.id}
-                  name={member.label}
-                  stackId="all"
-                  fill={color}
-                  stroke="none"
-                  maxBarSize={26}
-                  isAnimationActive={false}
-                />
-              ) : (
-                <Area
-                  key={member.id}
-                  dataKey={member.id}
-                  name={member.label}
-                  type="monotone"
-                  stroke={color}
-                  fill={color}
-                  fillOpacity={0.16}
-                  strokeWidth={1.5}
-                  dot={false}
-                  activeDot={false}
-                  isAnimationActive={false}
-                />
-              );
-            })
-          )}
-        </ChartRoot>
-      </ResponsiveContainer>
-    </div>
+    <EChart
+      option={option}
+      ariaLabel={`用量趋势图（${isMoney ? "成本与花费" : "成员堆叠"} · ${kind === "bar" ? "柱形" : "面积"}）`}
+      className="chart-frame w-full min-w-0"
+    />
   );
 }
 

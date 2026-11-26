@@ -43,7 +43,7 @@ function variablePalette(): ChartPalette {
 
 /**
  * echarts 需要具体色值（canvas 里不能解析 var()），所以主题切换时从
- * documentElement 读一次计算值；recharts 侧继续用 var() 更省事。
+ * documentElement 读一次计算值；DOM 侧（图例芯片、色点）继续用 var() 更省事。
  */
 function readPalette(): ChartPalette {
   const base = variablePalette();

@@ -4,6 +4,20 @@
  */
 export { compactMoney, currencySymbol, fmtMoney } from "@/lib/format";
 
+/** echarts 的 tooltip formatter 返回 HTML，节点/成员名先转义再拼。 */
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    const map: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return map[char] ?? char;
+  });
+}
+
 /** 时间桶标签：接口已按报表时区切桶并给出 label，这里只裁掉年份/秒。 */
 export function shortBucketLabel(label: string, bucket: "hour" | "day"): string {
   if (!label) return "";
