@@ -14,15 +14,23 @@ function capture(payload: unknown = {}): { calls: HttpRequest[]; request: HttpRe
 describe("模型域 HTTP adapter 的路径与载荷", () => {
   it("上游模型列表默认无 query，pageSize=200 时带 page_size", async () => {
     const bare = capture([{ id: "um_01" }]);
-    await expect(createHttpModels(bare.request).listUpstreamModels()).resolves.toEqual([
-      { id: "um_01" },
-    ]);
+    await expect(createHttpModels(bare.request).listUpstreamModels()).resolves.toEqual({
+      items: [{ id: "um_01" }],
+      total: 1,
+      total_capped: false,
+      next_offset: null,
+    });
     expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/api/v1/upstream-models" });
 
     const paged = capture({ items: [{ id: "um_02" }], total: 1 });
     await expect(
       createHttpModels(paged.request).listUpstreamModels({ pageSize: 200 }),
-    ).resolves.toEqual([{ id: "um_02" }]);
+    ).resolves.toEqual({
+      items: [{ id: "um_02" }],
+      total: 1,
+      total_capped: false,
+      next_offset: null,
+    });
     expect(paged.calls[0]?.path).toBe("/api/v1/upstream-models?page_size=200");
   });
 
@@ -64,7 +72,7 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     ]);
   });
 
-  it("可用性规则列表固定 page_size=200，增改删路径", async () => {
+  it("可用性规则列表默认不带 page_size，增改删路径", async () => {
     const { calls, request } = capture([]);
     const ops = createHttpModels(request);
     await ops.listRules();
@@ -72,7 +80,7 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     await ops.updateRule("rule_01", { note: "维护" });
     await ops.removeRule("rule_01");
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "GET /api/v1/availability-rules?page_size=200",
+      "GET /api/v1/availability-rules",
       "POST /api/v1/availability-rules",
       "PATCH /api/v1/availability-rules/rule_01",
       "DELETE /api/v1/availability-rules/rule_01",

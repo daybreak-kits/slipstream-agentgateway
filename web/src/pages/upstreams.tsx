@@ -128,7 +128,10 @@ export function UpstreamsPage() {
   const canWrite = can("upstreams:write");
   const { mode: timezone } = useTimezone();
 
-  const q = useQuery({ queryKey: ["upstreams"], queryFn: () => controlPlane.upstreams.list() });
+  const q = useQuery({
+    queryKey: ["upstreams"],
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
+  });
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");

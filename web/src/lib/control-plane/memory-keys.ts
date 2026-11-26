@@ -3,6 +3,7 @@ import type { ApiKey } from "@/types";
 import { clone } from "./memory-adapter";
 import { clientKeys, mockUsers } from "./memory/fixtures";
 import type { ClientKeysOperations } from "./operations/client-keys";
+import { paginateRows } from "./types";
 
 /** 每用户最多 50 把（后端同口径，ADR-023）。 */
 const KEY_LIMIT = 50;
@@ -30,7 +31,14 @@ function requireKey(id: string): ApiKey {
 /** 内存连接密钥域：签发/启停/重命名/重置/删除都在内存行上完成。 */
 export function createMemoryClientKeys(): ClientKeysOperations {
   return {
-    list: async () => clone(clientKeys),
+    list: async (query) => {
+      const page = paginateRows(
+        clientKeys,
+        query,
+        (row) => (row.name ?? "") + " " + row.key_suffix + " " + row.user_id,
+      );
+      return { ...page, items: clone(page.items) };
+    },
     issue: async (userId, body) => {
       const user = mockUsers.find((row) => row.id === userId && row.status !== "deleted");
       if (!user)

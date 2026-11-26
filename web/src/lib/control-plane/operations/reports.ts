@@ -13,7 +13,7 @@ import type {
   TimeseriesReportOut,
 } from "@/generated/contract";
 
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 报表时间窗（与 UI 的 TimeWindow 同形，但不依赖组件层类型）。 */
 export type ReportWindow =
@@ -71,5 +71,6 @@ export interface ReportsOperations {
   heatmap(query: HeatmapQuery, options?: OperationOptions): Promise<HeatmapReportOut>;
   flow(query: FlowQuery, options?: OperationOptions): Promise<FlowReportOut>;
   health(options?: OperationOptions): Promise<HealthReport>;
-  revisions(limit: number, options?: OperationOptions): Promise<RevisionLike[]>;
+  /** GET /api/v1/config/revisions：看板只要最新几版，统一走列表信封。 */
+  revisions(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<RevisionLike>>;
 }

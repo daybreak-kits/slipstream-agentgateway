@@ -9,13 +9,16 @@ import type { MyModelOut } from "@/generated/contract";
 import { mockChatSseFrames } from "@/lib/chat/mock";
 
 import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/playground";
-import type { OperationOptions } from "./types";
+import { paginateRows, type OperationOptions } from "./types";
 import * as fixtures from "./memory/fixtures";
 import { clone } from "./memory-adapter";
 
 export function createMemoryPlayground(): PlaygroundOperations {
   return {
-    myModels: async () => clone(fixtures.myModels) as MyModelOut[],
+    myModels: async (query) => {
+      const page = paginateRows(fixtures.myModels as MyModelOut[], query);
+      return { ...page, items: clone(page.items) };
+    },
     streamChat: async (request: PlaygroundChatRequest, options?: OperationOptions) =>
       mockChatSseFrames(
         {

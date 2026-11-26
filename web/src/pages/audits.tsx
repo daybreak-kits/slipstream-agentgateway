@@ -38,7 +38,7 @@ const SAMPLE_LIMIT = 200;
 function useAuditOptions() {
   const sample = useQuery({
     queryKey: ["audit-logs", "options"],
-    queryFn: () => controlPlane.audits.list({ limit: SAMPLE_LIMIT, offset: 0 }),
+    queryFn: () => controlPlane.audits.list({ pageSize: SAMPLE_LIMIT, offset: 0 }),
     staleTime: 60_000,
   });
   const distinct = (values: string[]) => [...new Set(values.filter((v) => v.length > 0))].sort();
@@ -106,7 +106,7 @@ export function AuditLogsPage() {
     queryKey: ["audit-logs", page, pageSize, actor, action],
     queryFn: () =>
       controlPlane.audits.list({
-        limit: pageSize,
+        pageSize,
         offset: page * pageSize,
         ...(actor !== "all" ? { actor } : {}),
         ...(action !== "all" ? { action } : {}),

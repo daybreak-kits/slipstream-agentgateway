@@ -9,6 +9,7 @@ import {
   nextMockUserId,
 } from "./memory/fixtures";
 import type { CreatedUser, UsersOperations } from "./operations/users";
+import { paginateRows } from "./types";
 
 /** 内存用户表：同一份扁平 mockUsers 派生列表/树；写操作直接落内存行。 */
 export function createMemoryUsers(): UsersOperations {
@@ -22,7 +23,14 @@ export function createMemoryUsers(): UsersOperations {
   };
 
   return {
-    list: async () => clone(visible()),
+    list: async (query) => {
+      const page = paginateRows(
+        visible(),
+        query,
+        (row) => row.name + " " + row.username + " " + row.id,
+      );
+      return { ...page, items: clone(page.items) };
+    },
     tree: async (): Promise<UserTreeResponse> => {
       const rows = visible();
       const visibleIds = new Set(rows.map((user) => user.id));
@@ -93,9 +101,14 @@ export function createMemoryUsers(): UsersOperations {
       row.balance_micro += body.delta_micro;
       return { balance_after_micro: row.balance_micro };
     },
-    ledger: async (id) => {
+    ledger: async (id, query) => {
       requireUser(id);
-      return clone(ledgerFor(id));
+      const page = paginateRows(
+        ledgerFor(id),
+        query,
+        (row) => row.note + " " + row.ref_type + " " + row.ref_id,
+      );
+      return { ...page, items: clone(page.items) };
     },
   };
 }

@@ -25,12 +25,7 @@ import type {
   UpstreamModel,
 } from "@/types";
 
-import type { OperationOptions } from "../types";
-
-/** 列表取数选项：pageSize=200 用于「全量候选」场景（与后端分页档位一致）。 */
-export interface ModelListOptions extends OperationOptions {
-  pageSize?: number;
-}
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 行级可用性写接口的响应：窗口期启用时后端带 window_skip 提示。 */
 export interface AvailabilityPatchResult {
@@ -38,8 +33,11 @@ export interface AvailabilityPatchResult {
 }
 
 export interface ModelsOperations {
-  /** GET /api/v1/upstream-models（裸数组或信封均可） */
-  listUpstreamModels(options?: ModelListOptions): Promise<UpstreamModel[]>;
+  /** GET /api/v1/upstream-models：服务端分页/搜索/排序（page_size 档位由后端校验）。 */
+  listUpstreamModels(
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<UpstreamModel>>;
   updateUpstreamModel(id: string, input: UpstreamModelPatch): Promise<UpstreamModel>;
   createUpstreamModel(input: UpstreamModelCreate): Promise<UpstreamModel>;
   removeUpstreamModel(id: string): Promise<void>;
@@ -51,15 +49,21 @@ export interface ModelsOperations {
   modelsDevStatus(options?: OperationOptions): Promise<ModelsDevSnapshotStatus>;
 
   /** GET /api/v1/model-targets：公开模型成员行（路由成员选择/实验模型清单）。 */
-  listModelTargets(options?: OperationOptions): Promise<ModelTarget[]>;
-  listPublicModels(options?: ModelListOptions): Promise<PublicModel[]>;
+  listModelTargets(
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<ModelTarget>>;
+  listPublicModels(
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<PublicModel>>;
   createPublicModel(input: PublicModelCreate): Promise<PublicModel>;
   updatePublicModel(id: string, input: PublicModelPatch): Promise<PublicModel>;
   removePublicModel(id: string): Promise<void>;
   bulkPublicModels(input: ModelBulk): Promise<ModelBatchResult>;
 
-  /** GET /api/v1/availability-rules?page_size=200 */
-  listRules(options?: OperationOptions): Promise<AvailabilityRule[]>;
+  /** GET /api/v1/availability-rules */
+  listRules(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<AvailabilityRule>>;
   createRule(input: RuleCreate): Promise<AvailabilityRule>;
   updateRule(id: string, input: RulePatch): Promise<void>;
   removeRule(id: string): Promise<void>;

@@ -32,13 +32,43 @@ afterEach(() => {
 });
 
 describe("上游域 HTTP adapter 的路径与载荷", () => {
-  it("list 把裸数组/信封都归一成数组", async () => {
+  it("list 把裸数组/旧信封都归一成带 total_capped/next_offset 的信封", async () => {
     const bare = capture([{ id: "up_01" }]);
-    await expect(createHttpUpstreams(bare.request).list()).resolves.toEqual([{ id: "up_01" }]);
+    await expect(createHttpUpstreams(bare.request).list()).resolves.toEqual({
+      items: [{ id: "up_01" }],
+      total: 1,
+      total_capped: false,
+      next_offset: null,
+    });
     expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/api/v1/upstreams" });
 
     const enveloped = capture({ items: [{ id: "up_02" }], total: 1 });
-    await expect(createHttpUpstreams(enveloped.request).list()).resolves.toEqual([{ id: "up_02" }]);
+    await expect(createHttpUpstreams(enveloped.request).list()).resolves.toEqual({
+      items: [{ id: "up_02" }],
+      total: 1,
+      total_capped: false,
+      next_offset: null,
+    });
+  });
+
+  it("list 的查询参数按统一口径拼 page_size/offset/q/sort 与筛选", async () => {
+    const { calls, request } = capture({
+      items: [],
+      total: 0,
+      total_capped: true,
+      next_offset: null,
+    });
+    const page = await createHttpUpstreams(request).list({
+      pageSize: 25,
+      offset: 50,
+      q: " 主站 ",
+      sort: "name.asc",
+      filters: { enabled: true, unused: undefined },
+    });
+    expect(page.total_capped).toBe(true);
+    expect(calls[0]?.path).toBe(
+      "/api/v1/upstreams?page_size=25&offset=50&q=%E4%B8%BB%E7%AB%99&sort=name.asc&enabled=true",
+    );
   });
 
   it("单条 CRUD 用 encodeURIComponent 后的 id", async () => {

@@ -342,7 +342,7 @@ function ConnectionKeysSection() {
   const canReadKeys = can("apikeys:read");
   const keys = useQuery({
     queryKey: ["api-keys", "settings"],
-    queryFn: () => controlPlane.clientKeys.list(),
+    queryFn: async () => (await controlPlane.clientKeys.list()).items,
     enabled: canReadKeys,
     retry: false,
   });

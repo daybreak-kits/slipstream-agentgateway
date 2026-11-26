@@ -8,7 +8,7 @@ import type {
 import type { LedgerEntry } from "@/components/governance/types";
 import type { UserTreeResponse, UserTreeNode } from "@/types";
 
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 创建用户的响应：一次性初始密码只在这一条路径出现（ADR-019）。 */
 export type CreatedUser = UserTreeNode & { initial_password?: string };
@@ -35,8 +35,8 @@ export interface DeleteUserResult {
  * 分页、树展开与权限键判定留在适配器与页面；这里只给域语义。
  */
 export interface UsersOperations {
-  /** GET /api/v1/users：按调用者作用域可见的用户列表（扁平）。 */
-  list(options?: OperationOptions): Promise<UserTreeNode[]>;
+  /** GET /api/v1/users：按调用者作用域可见的用户列表（扁平，服务端分页）。 */
+  list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<UserTreeNode>>;
   /** GET /api/v1/users/tree：扁平树 + 可见森林根，供用户面板渲染层级。 */
   tree(options?: OperationOptions): Promise<UserTreeResponse>;
   /** POST /api/v1/users：创建账号；响应可能带一次性初始密码。 */
@@ -51,6 +51,10 @@ export interface UsersOperations {
   topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
   adjust(id: string, body: BalanceAdjust): Promise<BalanceResult>;
-  /** GET /api/v1/users/{id}/ledger：最近流水（分页由适配器固定首页大小）。 */
-  ledger(id: string, options?: OperationOptions): Promise<LedgerEntry[]>;
+  /** GET /api/v1/users/{id}/ledger：流水（服务端分页，默认首页 100 条）。 */
+  ledger(
+    id: string,
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<LedgerEntry>>;
 }

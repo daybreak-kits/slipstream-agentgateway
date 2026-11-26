@@ -303,7 +303,7 @@ export function UpstreamModelDrawer({
   // 抽屉打开期间行状态以列表缓存为准：启用/关闭/冷却后 invalidate 会带回最新行。
   const liveQ = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
     enabled: initial !== null,
   });
   const liveRow =
@@ -407,7 +407,7 @@ export function UpstreamModelDrawer({
       if (initial === null) throw new Error("新模型请先保存后再兑入");
       const result = await controlPlane.models.adoptModelsDev(initial.id);
       const page = await controlPlane.models.listUpstreamModels({ pageSize: 200 });
-      const row = page.find((item) => item.id === initial.id);
+      const row = page.items.find((item) => item.id === initial.id);
       return { result, row };
     },
     onSuccess: ({ result, row }) => {

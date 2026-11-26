@@ -43,7 +43,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
   const ledger = useQuery({
     queryKey: ["user-ledger", userId],
-    queryFn: () => controlPlane.users.ledger(userId ?? ""),
+    queryFn: async () => (await controlPlane.users.ledger(userId ?? "")).items,
     enabled: userId !== null,
   });
 

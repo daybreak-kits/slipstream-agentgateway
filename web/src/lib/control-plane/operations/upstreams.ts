@@ -30,7 +30,7 @@ import type {
   UpstreamTransforms,
   UpstreamTransformsResponse,
 } from "@/types";
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 详情行带 api_style_source；has_api_key 由 key_count 派生，仅兼容旧数据。 */
 export type UpstreamRow = Upstream & {
@@ -137,8 +137,8 @@ export interface ProbeModelsOptions extends OperationOptions {
 }
 
 export interface UpstreamsOperations {
-  /** 上游列表（含 key_count/model_count 派生列）。 */
-  list(options?: OperationOptions): Promise<UpstreamRow[]>;
+  /** 上游列表（含 key_count/model_count 派生列）：分页/搜索/排序都走 ListQuery。 */
+  list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<UpstreamRow>>;
   /** 上游详情（编辑页整页表单）。 */
   get(id: string, options?: OperationOptions): Promise<UpstreamRow>;
   create(input: UpstreamCreate): Promise<UpstreamRow>;

@@ -81,29 +81,29 @@ export function GlobalSearch() {
   // 用户/角色按权限键拉取（DESIGN-AUDIT §13）：无对应权限不发请求、不出现分组。
   const upstreams = useQuery({
     queryKey: ["upstreams"],
-    queryFn: () => controlPlane.upstreams.list(),
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
     enabled: open,
   });
   const upstreamModels = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
     enabled: open,
   });
   const publicModels = useQuery({
     queryKey: ["public-models"],
-    queryFn: () => controlPlane.models.listPublicModels(),
+    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
     enabled: open,
   });
   const apiKeys = useQuery({
     queryKey: ["api-keys"],
-    queryFn: () => controlPlane.clientKeys.list(),
+    queryFn: async () => (await controlPlane.clientKeys.list()).items,
     enabled: open,
   });
   const canSearchUsers = open && can("users:read");
   const canSearchRoles = open && can("roles:read");
   const users = useQuery({
     queryKey: ["users"],
-    queryFn: () => controlPlane.users.list(),
+    queryFn: async () => (await controlPlane.users.list()).items,
     enabled: canSearchUsers,
   });
   const roles = useQuery({

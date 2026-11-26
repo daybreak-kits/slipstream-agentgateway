@@ -1,6 +1,6 @@
 import type { RoleCreate, RolePatch } from "@/generated/contract";
 
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 权限项：key 为 resource:action，group/label 用于权限矩阵分组展示。 */
 export interface PermissionEntry {
@@ -29,8 +29,8 @@ export interface RoleDefinition {
 
 /** 角色管理（ADR-023 #4）操作；内置角色的权限/删除约束由适配器执行。 */
 export interface RolesOperations {
-  /** GET /api/v1/roles：内置角色在前，自定义角色在后。 */
-  list(options?: OperationOptions): Promise<RoleDefinition[]>;
+  /** GET /api/v1/roles：内置角色在前，自定义角色在后（服务端分页）。 */
+  list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<RoleDefinition>>;
   /** GET /api/v1/permissions：分组权限注册表。 */
   permissions(options?: OperationOptions): Promise<PermissionGroup[]>;
   /** POST /api/v1/roles：创建自定义角色。 */

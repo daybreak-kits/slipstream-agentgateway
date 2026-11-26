@@ -290,17 +290,17 @@ function UpstreamTab() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
     refetchInterval: 30_000,
   });
   const qUpstreams = useQuery({
     queryKey: ["upstreams"],
-    queryFn: () => controlPlane.upstreams.list(),
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
   });
   // ADR-020：缓存价不在模型行，只有上游价目表的 cache_read 版本行；有 prices:read 才附显。
   const qPrices = useQuery({
     queryKey: ["upstream-prices"],
-    queryFn: () => controlPlane.prices.upstreamPrices(),
+    queryFn: async () => (await controlPlane.prices.upstreamPrices()).items,
     enabled: canCost && can("prices:read"),
     staleTime: 60_000,
   });
@@ -991,13 +991,13 @@ function PublicTab() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["public-models"],
-    queryFn: () => controlPlane.models.listPublicModels(),
+    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
     refetchInterval: 30_000,
   });
   // W10 票44：成员构成要上游模型清单；客户没有该权限时不发请求，也不渲染成员列。
   const qModels = useQuery({
     queryKey: ["upstream-models"],
-    queryFn: () => controlPlane.models.listUpstreamModels(),
+    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
     enabled: canReadUpstreamModels,
   });
   // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）。

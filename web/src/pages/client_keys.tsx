@@ -61,7 +61,7 @@ export function ClientKeysPage() {
 
   const qKeys = useQuery({
     queryKey: KEYS_QUERY_KEY,
-    queryFn: () => controlPlane.clientKeys.list(),
+    queryFn: async () => (await controlPlane.clientKeys.list()).items,
   });
 
   const [renameTarget, setRenameTarget] = useState<ApiKey | null>(null);
@@ -77,7 +77,7 @@ export function ClientKeysPage() {
 
   const usersQ = useQuery({
     queryKey: ["admin-users-lite"],
-    queryFn: () => controlPlane.users.list(),
+    queryFn: async () => (await controlPlane.users.list()).items,
     // customer 没有 users:read，代签用户列表不请求（B 方案固定为自己）。
     enabled: canPickUser,
   });

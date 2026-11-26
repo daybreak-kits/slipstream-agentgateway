@@ -293,6 +293,10 @@ export interface AuditLog {
 export interface AuditLogList {
   items: AuditLog[];
   total: number;
+  /** 总数封顶（W3 票52）：为真表示「不少于 total」。 */
+  total_capped: boolean;
+  /** 下一页起点；没有下一页为 null。 */
+  next_offset: number | null;
 }
 
 export type TransformSection =

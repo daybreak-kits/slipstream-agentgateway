@@ -34,7 +34,12 @@ export function createMemoryLogs(): LogsOperations {
   return {
     list: async (query) => {
       const page = fixtures.queryMockLogs(paramsOf(query));
-      return { total: page.total, items: page.items, next_offset: page.next_offset };
+      return {
+        total: page.total,
+        items: page.items,
+        total_capped: false,
+        next_offset: page.next_offset,
+      };
     },
     detail: async (eventId) => requireLog(eventId),
     payload: async (eventId) => {

@@ -92,7 +92,8 @@ function compareValues(left: unknown, right: unknown): number {
 
 /** 按「列名.方向」稳定排序：同值保持原顺序（账本同毫秒多行不跳动）。 */
 function sortRows<T>(rows: T[], sort: string): T[] {
-  const [column, rawDirection] = sort.split(".");
+  const [rawColumn, rawDirection] = sort.split(".");
+  const column = rawColumn ?? "";
   const direction = rawDirection === "desc" ? -1 : 1;
   return rows
     .map((row, index) => ({ row, index }))

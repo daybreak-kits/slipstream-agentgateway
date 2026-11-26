@@ -47,7 +47,7 @@ export function UsersPage() {
   });
   const apiKeys = useQuery({
     queryKey: KEYS_KEY,
-    queryFn: () => controlPlane.clientKeys.list(),
+    queryFn: async () => (await controlPlane.clientKeys.list()).items,
     enabled: tree.isSuccess && canReadKeys,
   });
   const roles = useQuery({

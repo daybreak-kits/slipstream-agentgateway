@@ -1,7 +1,7 @@
 import type { RepriceSummary } from "@/generated/contract";
 import type { UpstreamPrice, PublicModelPrice } from "@/types";
 
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** /api/v1/prices/upstream 的行形状（ADR-030）：挂 upstream_model_id + item + 整数微单位单价。 */
 export interface UpstreamPriceRow {
@@ -53,12 +53,18 @@ export interface PriceImportResult {
  * 模型行成本/倍率的写入归 models 域（updateUpstreamModel），不在本域重复。
  */
 export interface PricesOperations {
-  /** GET /api/v1/prices/upstream：全部版本行（页面固定取 200 条）。 */
-  upstreamPrices(options?: OperationOptions): Promise<UpstreamPriceRow[]>;
+  /** GET /api/v1/prices/upstream：版本行（服务端分页/搜索/排序）。 */
+  upstreamPrices(
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<UpstreamPriceRow>>;
   /** POST /api/v1/prices/upstream：追加一个版本行。 */
   addUpstreamPrice(body: UpstreamPriceInput): Promise<UpstreamPriceRow>;
-  /** GET /api/v1/prices/public-models：公开模型派生价（只读）。 */
-  publicModelPrices(options?: OperationOptions): Promise<PublicModelPrice[]>;
+  /** GET /api/v1/prices/public-models：公开模型派生价（只读，服务端分页）。 */
+  publicModelPrices(
+    query?: ListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope<PublicModelPrice>>;
   /** GET /api/v1/prices/export：导出当前价目文件。 */
   exportPrices(options?: OperationOptions): Promise<PriceExportFile>;
   /** POST /api/v1/prices/import：整批导入，任一行失败全批 422。 */

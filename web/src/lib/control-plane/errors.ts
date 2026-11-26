@@ -42,7 +42,7 @@ function errorField(item: ValidationErrorItem): string {
       (part): part is string =>
         typeof part === "string" && part !== "body" && part !== "query" && part !== "path",
     );
-    if (parts.length > 0) return parts[parts.length - 1];
+    if (parts.length > 0) return parts[parts.length - 1] ?? "";
   }
   if (typeof item.name === "string" && item.name !== "") return item.name;
   return "";

@@ -3,6 +3,7 @@ import type { ConfigRevision } from "@/types";
 import { clone } from "./memory-adapter";
 import { configRevisions, mockSession } from "./memory/fixtures";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
+import { paginateRows } from "./types";
 
 function nextRevisionId(): string {
   return "cr_" + String(configRevisions.length + 1).padStart(2, "0");
@@ -31,9 +32,13 @@ function newRevision(reason: string): ConfigRevision {
 /** 内存配置域：回滚/下发都生成新版本并置旧的 superseded。 */
 export function createMemoryConfig(): ConfigOperations {
   return {
-    revisions: async (options) => {
-      const rows = clone(configRevisions);
-      return options?.limit ? rows.slice(0, options.limit) : rows;
+    revisions: async (query) => {
+      const page = paginateRows(
+        configRevisions,
+        query,
+        (row) => row.operator + " " + row.reason + " " + row.id,
+      );
+      return { ...page, items: clone(page.items) };
     },
     rollback: async (id) => {
       const target = configRevisions.find((row) => row.id === id);

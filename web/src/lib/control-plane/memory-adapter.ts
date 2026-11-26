@@ -37,6 +37,7 @@ import { createMemoryUsers } from "./memory-users";
 import { createMemoryReports } from "./memory-reports";
 import type { ControlPlane } from "./operations";
 import type { ModelsOperations } from "./operations/models";
+import { paginateRows } from "./types";
 import type {
   KeyBatchDeleteResult,
   KeyTestResult,
@@ -115,7 +116,14 @@ function transformValue(id: string): UpstreamTransforms {
 /** 上游渠道领域的内存实现。 */
 export function createMemoryUpstreams(): UpstreamsOperations {
   return {
-    list: async () => fixtures.upstreams.map(upstreamView),
+    list: async (query) => {
+      const page = paginateRows(
+        fixtures.upstreams.map(upstreamView),
+        query,
+        (row) => row.name + " " + row.alias + " " + row.base_url,
+      );
+      return { ...page, items: clone(page.items) };
+    },
 
     get: async (id) => upstreamView(requireUpstream(id)),
 
@@ -622,7 +630,14 @@ function adoptOne(id: string): AdoptModelsDevResult {
 /** 模型域的内存实现。 */
 export function createMemoryModels(): ModelsOperations {
   return {
-    listUpstreamModels: async () => fixtures.upstreamModels.map(upstreamModelView),
+    listUpstreamModels: async (query) => {
+      const page = paginateRows(
+        fixtures.upstreamModels.map(upstreamModelView),
+        query,
+        (row) => row.name + " " + (row.upstream_name ?? ""),
+      );
+      return { ...page, items: clone(page.items) };
+    },
 
     updateUpstreamModel: async (id, input) => {
       const row = requireUpstreamModel(id);
@@ -732,9 +747,19 @@ export function createMemoryModels(): ModelsOperations {
       fetched_at_ms: Date.parse("2026-11-18T02:00:00"),
     }),
 
-    listModelTargets: async () => clone(fixtures.modelTargets),
+    listModelTargets: async (query) => {
+      const page = paginateRows(
+        fixtures.modelTargets,
+        query,
+        (row) => row.upstream_model_name + " " + row.upstream_name,
+      );
+      return { ...page, items: clone(page.items) };
+    },
 
-    listPublicModels: async () => clone(fixtures.publicModelsView()),
+    listPublicModels: async (query) => {
+      const page = paginateRows(fixtures.publicModelsView(), query, (row) => row.name);
+      return { ...page, items: clone(page.items) };
+    },
 
     createPublicModel: async (input) => {
       if (input.name.trim() === "") throw new ApiError(422, "validation_error", "模型名称不能为空");
@@ -816,7 +841,14 @@ export function createMemoryModels(): ModelsOperations {
       return { action: input.action, changed, missing, failed: [] };
     },
 
-    listRules: async () => clone(fixtures.availabilityRules),
+    listRules: async (query) => {
+      const page = paginateRows(
+        fixtures.availabilityRules,
+        query,
+        (row) => row.note + " " + row.scope + " " + row.scope_id,
+      );
+      return { ...page, items: clone(page.items) };
+    },
 
     createRule: async (input) => {
       ruleSeq += 1;

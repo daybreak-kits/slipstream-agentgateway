@@ -2,6 +2,7 @@ import type { RoleCreate, RolePatch } from "@/generated/contract";
 
 import { adminRoles, rolePayload } from "./memory/fixtures";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
+import { paginateRows } from "./types";
 
 /** 后端保留键：内置角色（l05_service/rbac.py RESERVED_ROLE_KEYS）。 */
 const RESERVED_ROLE_KEYS = new Set(["admin", "customer", "reseller"]);
@@ -70,7 +71,14 @@ export function createMemoryRoles(): RolesOperations {
     return row;
   };
   return {
-    list: async () => adminRoles.map((role) => rolePayload(role)),
+    list: async (query) => {
+      const page = paginateRows(
+        adminRoles.map((role) => rolePayload(role)),
+        query,
+        (row) => row.key + " " + row.name,
+      );
+      return { ...page, items: structuredClone(page.items) };
+    },
     permissions: async (): Promise<PermissionGroup[]> => {
       const groups = MOCK_GROUPS.map(([group, keys]) => ({
         group,

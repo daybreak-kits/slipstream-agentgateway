@@ -27,15 +27,15 @@ export async function listChatModels(): Promise<PlaygroundModel[]> {
       routingMode: item.routingMode,
     }));
   }
-  const [rows, targets] = await Promise.all([
+  const [publicPage, targetPage] = await Promise.all([
     controlPlane.models.listPublicModels(),
-    controlPlane.models.listModelTargets().catch(() => []),
+    controlPlane.models.listModelTargets().catch(() => null),
   ]);
   const counts = new Map<string, number>();
-  for (const target of targets) {
+  for (const target of targetPage?.items ?? []) {
     counts.set(target.public_model_id, (counts.get(target.public_model_id) ?? 0) + 1);
   }
-  return rows
+  return publicPage.items
     .filter((row) => row.enabled)
     .map((row) => ({
       name: row.name,

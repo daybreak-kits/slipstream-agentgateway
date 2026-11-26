@@ -3,13 +3,21 @@ import type { UpstreamPrice } from "@/types";
 import { clone } from "./memory-adapter";
 import { derivePublicModelPrices, upstreamModels, upstreamPrices } from "./memory/fixtures";
 import type { PriceExportFile, PricesOperations, UpstreamPriceRow } from "./operations/prices";
+import { paginateRows } from "./types";
 
 let priceSeq = upstreamPrices.length;
 
 /** 内存价目域：缓存价追加版本；导出/导入与 models 行的成本字段同源。 */
 export function createMemoryPrices(): PricesOperations {
   return {
-    upstreamPrices: async () => clone(upstreamPrices) as UpstreamPriceRow[],
+    upstreamPrices: async (query) => {
+      const page = paginateRows(
+        upstreamPrices as UpstreamPriceRow[],
+        query,
+        (row) => row.upstream_model_id + " " + row.item,
+      );
+      return { ...page, items: clone(page.items) };
+    },
     addUpstreamPrice: async (body) => {
       const sameScope = upstreamPrices.filter(
         (row) => row.upstream_model_id === body.upstream_model_id && row.item === body.item,
@@ -28,7 +36,14 @@ export function createMemoryPrices(): PricesOperations {
       upstreamPrices.push(row);
       return clone(row) as UpstreamPriceRow;
     },
-    publicModelPrices: async () => derivePublicModelPrices(),
+    publicModelPrices: async (query) => {
+      const page = paginateRows(
+        derivePublicModelPrices(),
+        query,
+        (row) => row.name + " " + row.public_model_id,
+      );
+      return { ...page, items: clone(page.items) };
+    },
     exportPrices: async (): Promise<PriceExportFile> => ({
       schema_version: 1,
       exported_at_ms: Date.now(),

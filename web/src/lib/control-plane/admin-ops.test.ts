@@ -37,7 +37,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
   it("审计列表带 actor/action 子串与分页", async () => {
     const { calls, request } = capture();
     await createHttpAudits(request).list({
-      limit: 50,
+      pageSize: 50,
       offset: 100,
       actor: "admin",
       action: "config.",
@@ -46,7 +46,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     expect(req.method).toBe("GET");
     const params = new URLSearchParams(req.path.split("?")[1]);
     expect(req.path.startsWith("/api/v1/audit-logs?")).toBe(true);
-    expect(params.get("limit")).toBe("50");
+    expect(params.get("page_size")).toBe("50");
     expect(params.get("offset")).toBe("100");
     expect(params.get("actor")).toBe("admin");
     expect(params.get("action")).toBe("config.");
@@ -60,7 +60,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     await createHttpRoles(request).list();
     await createHttpSettings(request).connection();
     await createHttpSettings(request).getSettingsSchema();
-    await createHttpConfig(request).revisions({ limit: 3 });
+    await createHttpConfig(request).revisions({ pageSize: 3 });
     await createHttpGovernance(request).policies();
     // 路径映射只关心动词与 URL，body 由调用方校验。
     await createHttpGovernance(request).validatePolicies({} as PolicyConfig);
@@ -83,7 +83,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
       "GET /api/v1/my/models",
       "GET /api/v1/system-status",
     ]);
-    expect(calls[6]!.path).toContain("limit=3");
+    expect(calls[6]!.path).toContain("page_size=3");
     // 概览只支持成对 from_ms/to_ms；预设窗由后端默认窗承接（旧 use-reports 同语义）。
     expect(calls[10]!.path).toContain("from_ms=1");
     const presets = capture();
@@ -95,18 +95,18 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
 describe("内存适配器：审计/Playground/系统状态离线行为", () => {
   it("审计按 actor/action 子串过滤并分页", async () => {
     const audits = createMemoryAudits();
-    const page = await audits.list({ limit: 2, offset: 0 });
+    const page = await audits.list({ pageSize: 2, offset: 0 });
     expect(page.total).toBeGreaterThan(2);
     expect(page.items).toHaveLength(2);
-    const adminRows = await audits.list({ limit: 200, offset: 0, actor: "admin" });
+    const adminRows = await audits.list({ pageSize: 200, offset: 0, actor: "admin" });
     expect(adminRows.items.every((row) => row.actor.includes("admin"))).toBe(true);
-    const configRows = await audits.list({ limit: 200, offset: 0, action: "config." });
+    const configRows = await audits.list({ pageSize: 200, offset: 0, action: "config." });
     expect(configRows.items.length).toBeGreaterThan(0);
     expect(configRows.items.every((row) => row.action.includes("config."))).toBe(true);
   });
 
   it("Playground 我的模型返回参数合集", async () => {
-    const models = await createMemoryPlayground().myModels();
+    const models = (await createMemoryPlayground().myModels()).items;
     expect(models.length).toBeGreaterThan(0);
     expect(models[0]!.parameters.max_input_tokens).toBeGreaterThan(0);
   });

@@ -63,7 +63,7 @@ function effectiveMs(row: UpstreamPriceRow | null | undefined): number | null {
 function useCachePrices(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.cachePrices,
-    queryFn: () => controlPlane.prices.upstreamPrices(),
+    queryFn: async () => (await controlPlane.prices.upstreamPrices()).items,
     enabled,
   });
 }

@@ -20,6 +20,7 @@ import {
   mockTimeseries,
 } from "./memory/report-fixtures";
 import type { ReportWindow, ReportsOperations } from "./operations/reports";
+import { paginateRows } from "./types";
 
 /** 操作层时间窗 → 展示层 TimeWindow（仅内存实现需要，HTTP 实现直接拼 query）。 */
 function toWindow(window: ReportWindow): TimeWindow {
@@ -57,6 +58,9 @@ export function createMemoryReports(): ReportsOperations {
       data_plane_port: 3600,
       now_ms: Date.now(),
     }),
-    revisions: async (limit) => mockRevisions().slice(0, limit),
+    revisions: async (query) => {
+      const page = paginateRows(mockRevisions(), query);
+      return { ...page, items: structuredClone(page.items) };
+    },
   };
 }

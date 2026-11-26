@@ -1,7 +1,7 @@
 import type { ApiKeyIssue, ApiKeyRename, ApiKeyStatusPatch } from "@/generated/contract";
 import type { ApiKey } from "@/types";
 
-import type { OperationOptions } from "../types";
+import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 签发结果：明文只在这一条响应里出现一次（ADR-023）。 */
 export interface IssuedApiKey {
@@ -15,8 +15,8 @@ export interface IssuedApiKey {
  * 每用户最多 50 把的限制由适配器执行；页面只表达意图。
  */
 export interface ClientKeysOperations {
-  /** GET /api/v1/api-keys：掩码列表（页面固定取首页 200 条）。 */
-  list(options?: OperationOptions): Promise<ApiKey[]>;
+  /** GET /api/v1/api-keys：掩码列表（服务端分页/搜索；页面只拿当前页）。 */
+  list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<ApiKey>>;
   /** POST /api/v1/users/{userId}/api-keys：为目标用户签发一把密钥。 */
   issue(userId: string, body: ApiKeyIssue): Promise<IssuedApiKey>;
   /** PATCH /api/v1/api-keys/{id}/status：启停。 */
