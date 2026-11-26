@@ -18,6 +18,7 @@ import { toast } from "@/lib/notify";
 import { GlobalSearch } from "@/components/global-search";
 import { roleLabel } from "@/components/governance/roles";
 import { NotificationCenter } from "@/components/layout/notification-center";
+import { TopbarRuntimeStatus } from "@/components/layout/runtime-status-links";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -168,6 +169,7 @@ export function Topbar({
             )}
           </span>
         ) : null}
+        {can("settings:read") ? <TopbarRuntimeStatus /> : null}
         <GlobalSearch />
         {/* ≥md 直接显示主题与刷新；<md 收进右侧「更多操作」，375 也保证可见可点。 */}
         <div className="hidden md:block">

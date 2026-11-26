@@ -2410,11 +2410,11 @@ check("成员表格（W7 票05）：输入前置表头按策略收敛、行内 c
 // 源码契约钉住，窄屏行为由 responsive_matrix 的 notification.375 专项兜住。
 const t13Notification = (overrides) => ({
   id: "matrix-1",
-  kind: "error",
+  type: "runtime",
   title: "查询失败",
-  description: "INTERNAL_ERROR：矩阵模拟上游 5xx 的超长正文，用于验证单行省略与 hover 完整详情可达",
-  at: Date.UTC(2026, 10, 21, 9, 30, 0),
-  read: true,
+  summary: "INTERNAL_ERROR：矩阵模拟上游 5xx 的超长正文，用于验证单行省略与 hover 完整详情可达",
+  at_ms: Date.UTC(2026, 10, 21, 9, 30, 0),
+  link: "/logs",
   ...overrides,
 });
 
@@ -2447,7 +2447,7 @@ check("通知行：时间在标题行尾（time[datetime]）、图标与标题�
 check("通知行：无正文时 hover 详情只有标题；面板窄屏宽度约束在位（票09 补断言）", async () => {
   const { NotificationRow } = await load("/src/components/layout/notification-center.tsx");
   const html = render(
-    createElement(NotificationRow, { item: t13Notification({ kind: "success", description: undefined }) }),
+    createElement(NotificationRow, { item: t13Notification({ type: "config", summary: "" }) }),
   );
   expect(/title="查询失败"/.test(html), "无正文时行 title 仍要有标题详情");
   expect(!html.includes('data-slot="notification-desc"'), "无正文不得渲染空正文行");

@@ -23,6 +23,7 @@ import type {
 import { ApiError } from "./errors";
 import { createMemoryAudits } from "./memory-audits";
 import { createMemoryPlayground } from "./memory-playground";
+import { createMemoryNotifications } from "./memory-notifications";
 import { createMemorySystem } from "./memory-system";
 import * as fixtures from "./memory/fixtures";
 import { createMemoryAuth } from "./memory-auth";
@@ -908,8 +909,12 @@ export function createMemoryModels(): ModelsOperations {
 
     setAvailability: async (kind, id, input) => {
       const scope = kind === "upstream" ? "upstream_model" : "public_model";
-      const row: { enabled: boolean; cooldown_until_ms?: number; version?: number; updated_at_ms?: number } =
-        kind === "upstream" ? requireUpstreamModel(id) : requirePublicModel(id);
+      const row: {
+        enabled: boolean;
+        cooldown_until_ms?: number;
+        version?: number;
+        updated_at_ms?: number;
+      } = kind === "upstream" ? requireUpstreamModel(id) : requirePublicModel(id);
       if (typeof input.enabled === "boolean") {
         row.enabled = input.enabled;
         if (input.enabled) row.cooldown_until_ms = 0;
@@ -951,5 +956,6 @@ export function createMemoryControlPlane(): ControlPlane {
     audits: createMemoryAudits(),
     playground: createMemoryPlayground(),
     system: createMemorySystem(),
+    notifications: createMemoryNotifications(),
   };
 }

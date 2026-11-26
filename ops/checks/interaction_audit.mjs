@@ -1191,7 +1191,7 @@ async function main() {
       const opsSections = [
         ["/ops-settings/connection", "运营设置·连接地址"],
         ["/ops-settings/system", "运营设置·系统参数"],
-        ["/ops-settings/runtime", "运营设置·运行信息"],
+        ["/ops-settings/runtime", "运营设置·系统状态"],
       ];
       PAGES.splice(at >= 0 ? at + 1 : PAGES.length, 0, ...opsSections);
     }

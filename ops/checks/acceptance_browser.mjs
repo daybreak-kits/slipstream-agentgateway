@@ -885,10 +885,10 @@ async function main() {
   /* ---------- 设置 ---------- */
   await test("settings.groups", "运营设置·系统参数分组齐全", async () => {
     const visited = await admin.visit("/ops-settings/system", "运营设置·系统参数");
-    const missing = ["计量与货币", "时区与时间", "日志与留存", "默认限流参数", "运行信息"].filter((g) => !visited.text.includes(g));
+    const missing = ["计量与货币", "时区与时间", "日志与留存", "默认限流参数"].filter((g) => !visited.text.includes(g));
     assert(missing.length === 0, "运营设置缺少分组：" + missing.join("、"));
     await admin.shot("settings-groups");
-    return "4 个可编辑分组 + 运行信息均在";
+    return "4 个可编辑分组均在（运行信息已改名系统状态，见设置·系统状态专项）";
   });
 
   await test("settings.ia", "设置拆分为「用户设置 / 运营设置」并含连接地址", async () => {

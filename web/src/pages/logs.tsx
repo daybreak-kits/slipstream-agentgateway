@@ -1,9 +1,8 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AllSamplesLatencyOut, LatencyReportOut } from "@/generated/contract";
-import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
 import {
@@ -19,6 +18,7 @@ import {
   latencyTone,
 } from "@/components/logs/latency-tone";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
+import { LogsPullNote, type PullFeedback } from "@/components/logs/pull-status";
 import { SortIndicator } from "@/components/ui/sort-indicator";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { RequestAttemptChainPopover } from "@/components/logs/request-attempt-chain";
@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
+import { SYSTEM_STATUS_QUERY_KEY, useSystemStatus } from "@/lib/use-runtime-status";
 import { typeaheadQuery } from "@/lib/async-options";
 import { createLatestAbort } from "@/lib/latest-abort";
 import { fmtInt, fmtMoney, fmtPct, fmtSeconds } from "@/lib/format";
@@ -68,11 +69,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 
 /** 日志筛选候选一律按关键词走服务端（票 53；每页 25 条，可翻下一页）。 */
-async function loadPublicModels({
-  query,
-  offset,
-  signal,
-}: AsyncComboboxLoadArgs) {
+async function loadPublicModels({ query, offset, signal }: AsyncComboboxLoadArgs) {
   return controlPlane.models.listPublicModels(typeaheadQuery(query, offset), { signal });
 }
 async function loadUpstreams({ query, offset, signal }: AsyncComboboxLoadArgs) {
@@ -132,6 +129,11 @@ export function LogsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(50);
   const [selected, setSelected] = useState<LogRow | null>(null);
+  const [pullFeedback, setPullFeedback] = useState<PullFeedback | null>(null);
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canPull = can("logs:pull");
+  const systemStatus = useSystemStatus(60_000);
 
   /** 选中过的候选名：AsyncCombobox 只回传值，已选标签靠这里回显。 */
   const [modelLabels, setModelLabels] = useState<Record<string, string>>({});
@@ -229,9 +231,29 @@ export function LogsPage() {
     applyDraft(next);
   };
 
-  const refresh = async () => {
-    const result = await logsQuery.refetch();
-    if (!result.isError) toast.success("日志已刷新");
+  const pullUsage = useMutation({
+    mutationFn: () => controlPlane.system.pullUsage(),
+    onSuccess: (result) => {
+      setPullFeedback(
+        result.skipped
+          ? {
+              tone: "warning",
+              text: "这次没有拉取：" + (result.reason || "基座网关当前不可达"),
+            }
+          : { tone: "success", text: "这次拉到 " + result.added + " 条" },
+      );
+      void logsQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
+    },
+    onError: (error) => {
+      setPullFeedback({ tone: "danger", text: "拉取失败：" + error.message });
+    },
+  });
+
+  const refresh = () => {
+    if (pullUsage.isPending) return;
+    if (canPull) pullUsage.mutate();
+    else void logsQuery.refetch();
   };
 
   const handleSort = useCallback((field: LogSortField) => {
@@ -240,7 +262,6 @@ export function LogsPage() {
   }, []);
 
   const openDetail = useCallback((row: LogRow) => setSelected(row), []);
-  const { can } = usePermissions();
   const canCost = can("billing:cost");
   const canSpend = can("billing:spend");
   const latencyAll = latencyQuery.data?.all;
@@ -268,6 +289,15 @@ export function LogsPage() {
       <PageHeader
         title="使用日志"
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P50 绿 / ≤P95 黄 / >P95 红 / 缺失灰）。"
+      />
+      <LogsPullNote
+        lastSuccessAtMs={systemStatus.data?.usage_pull.last_success_at_ms}
+        intervalSeconds={systemStatus.data?.usage_pull.interval_seconds}
+        loading={systemStatus.isPending}
+        error={systemStatus.isError ? systemStatus.error.message : null}
+        canPull={canPull}
+        pending={pullUsage.isPending}
+        feedback={pullFeedback}
       />
       <form onSubmit={submit} className="space-y-2 rounded-lg border border-border bg-surface p-3">
         <div className="flex flex-wrap items-end gap-2">
@@ -391,11 +421,22 @@ export function LogsPage() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => void refresh()}
-            disabled={logsQuery.isFetching}
+            onClick={refresh}
+            disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+            title={
+              canPull
+                ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
+                : "重读当前页日志"
+            }
           >
-            {logsQuery.isFetching ? <Spinner size="sm" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            刷新
+            {pullUsage.isPending ? (
+              <Spinner size="sm" />
+            ) : logsQuery.isFetching && !canPull ? (
+              <Spinner size="sm" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {pullUsage.isPending ? "正在拉取…" : "刷新"}
           </Button>
         </div>
 
@@ -451,7 +492,28 @@ export function LogsPage() {
           <Empty
             icon={FileText}
             title="暂无日志"
-            description="当前时间窗内没有请求记录；调整时间范围或发起一次请求后再试。"
+            description={
+              canPull
+                ? "当前时间窗内还没有使用日志。使用日志约 60 秒回流一次：刚发出的请求可能还没到；可以点「立即拉取」马上向基座网关拉取，拉取后仍为空说明这段时间确实没有请求。"
+                : "当前时间窗内还没有使用日志。使用日志约 60 秒回流一次：刚发出的请求可能还没到；当前角色没有 logs:pull 权限，可稍后再刷新。"
+            }
+            action={
+              canPull ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pullUsage.isPending}
+                  onClick={() => pullUsage.mutate()}
+                >
+                  {pullUsage.isPending ? (
+                    <Spinner size="sm" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {pullUsage.isPending ? "正在拉取…" : "立即拉取"}
+                </Button>
+              ) : undefined
+            }
           />
         </div>
       ) : (
@@ -620,7 +682,13 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
               {mismatch ? (
                 <Badge
                   tone="warning"
-                  title={MODEL_MISMATCH_HINT + " 请求：" + mismatch.requested + " / 应答：" + mismatch.responded}
+                  title={
+                    MODEL_MISMATCH_HINT +
+                    " 请求：" +
+                    mismatch.requested +
+                    " / 应答：" +
+                    mismatch.responded
+                  }
                 >
                   模型不一致
                 </Badge>
