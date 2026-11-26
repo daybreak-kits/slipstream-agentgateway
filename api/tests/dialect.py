@@ -143,19 +143,18 @@ def _dispose_sqlite(path: str) -> None:
 
 
 @contextmanager
-def control_plane_engine() -> Iterator[Engine]:
-    """Engine for the control-plane database of the active dialect, migrated to head.
+def empty_control_plane_engine() -> Iterator[Engine]:
+    """Engine for a throw-away, empty control-plane database of the active dialect.
 
-    SQLite (default) -> a throw-away file inside api/, so the same Alembic
-    chain that production runs is exercised. PostgreSQL -> a private database
-    on the maintenance server; it is dropped when the block exits, also when
-    the test failed.
+    Same ownership rules as :func:`control_plane_engine` (a repo-local SQLite
+    file or a private PostgreSQL database dropped on exit), but the schema is
+    left empty so the caller can drive Alembic revision by revision - migration
+    tests need to stop at 0001 before upgrading to head.
     """
     if not postgres_mode():
         path = _sqlite_test_file()
         engine = create_engine("sqlite:///" + path, future=True)
         try:
-            init_db(engine)
             yield engine
         finally:
             engine.dispose()
@@ -170,11 +169,24 @@ def control_plane_engine() -> Iterator[Engine]:
         connection.execute(text(f"COMMENT ON DATABASE {_quote(name)} IS '{TEST_DB_COMMENT}'"))
     engine = create_engine(_render(url.set(database=name)), future=True)
     try:
-        init_db(engine)
         yield engine
     finally:
         engine.dispose()
         _drop(admin, name)
+
+
+@contextmanager
+def control_plane_engine() -> Iterator[Engine]:
+    """Engine for the control-plane database of the active dialect, migrated to head.
+
+    SQLite (default) -> a throw-away file inside api/, so the same Alembic
+    chain that production runs is exercised. PostgreSQL -> a private database
+    on the maintenance server; it is dropped when the block exits, also when
+    the test failed.
+    """
+    with empty_control_plane_engine() as engine:
+        init_db(engine)
+        yield engine
 
 
 def sqlite_only(reason: str):

@@ -442,14 +442,7 @@ def _seed(factory) -> None:
         session.commit()
 
 
-def _normalized_stream(row) -> bool:
-    """Ticket 05 read rule: an adapter verdict wins, otherwise the TTFT fallback."""
-    if row.is_stream is not None:
-        return bool(row.is_stream)
-    return (row.time_to_first_token_ms or 0) > 0
-
-
-def _legacy_matches(row, parsed, *, identity, is_stream, cache_ratio, raw) -> bool:
+def _legacy_matches(row, parsed, *, identity, cache_ratio, raw) -> bool:
     """The in-memory twin of the endpoint's filter, kept as the parity oracle."""
     user_id, user_name, api_key_label = identity
     model_text = f"{row.public_model or ''} {row.upstream_model or ''}".lower()
@@ -478,20 +471,24 @@ def _legacy_matches(row, parsed, *, identity, is_stream, cache_ratio, raw) -> bo
         cache_ratio is None or cache_ratio < parsed.min_cache_ratio
     ):
         return False
-    if parsed.stream is not None and is_stream is not parsed.stream:
-        return False
     if parsed.keywords:
-        haystack = json.dumps(
-            {
-                "id": row.event_id,
-                "models": [row.public_model, row.upstream_model, row.upstream_name],
-                "requested_model": row.requested_model,
-                "correlation_key": row.correlation_key,
-                "error": row.error,
-                "identity": [user_name, api_key_label, row.api_key_id],
-                "raw": raw,
-            },
-            ensure_ascii=False,
+        # Ticket 46: bare keywords are continuous fragments over the indexed
+        # event text columns and the attachment, exactly like the SQL index.
+        haystack = "\n".join(
+            value or ""
+            for value in (
+                row.event_id,
+                row.requested_model,
+                row.public_model,
+                row.request_upstream_model,
+                row.upstream_model,
+                row.upstream_name,
+                row.api_key_id,
+                row.api_key_name,
+                row.error,
+                row.correlation_key,
+                json.dumps(raw, ensure_ascii=False),
+            )
         ).lower()
         if any(keyword not in haystack for keyword in parsed.keywords):
             return False
@@ -528,7 +525,6 @@ def _legacy_search(
     identities = {
         row.event_id: identity_of(row.api_key_id, keys_by_id, users_by_id) for row in rows
     }
-    streams = {row.event_id: _normalized_stream(row) for row in rows}
     ratios = {row.event_id: cache_ratio(row) for row in rows}
     rows = [
         row
@@ -537,7 +533,6 @@ def _legacy_search(
             row,
             parsed,
             identity=identities[row.event_id],
-            is_stream=streams[row.event_id],
             cache_ratio=ratios[row.event_id],
             raw=raws[row.event_id],
         )
@@ -619,9 +614,7 @@ _CASES = [
     {"query": "ttft>500"},
     {"query": "cache>10"},
     {"query": "cache>0"},
-    {"query": "stream:true"},
-    {"query": "stream:false"},
-    {"query": "user:alice status:200 stream:true"},
+    {"query": "user:alice status:200"},
     {"query": "alice"},
     {"query": "ALICE"},
     {"query": "trace-stream"},

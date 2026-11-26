@@ -20,7 +20,6 @@ from l04_repo.orm import (
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
-    UsageEventPayloadORM,
     UserORM,
 )
 from l05_service import auth, log_facts, log_query, user_tree
@@ -137,32 +136,6 @@ def _log_page_items(
             )
         )
     return items
-
-
-def _scan_log_keywords(
-    session: Session,
-    stmt,
-    keywords: list[str],
-    *,
-    off: int,
-    limit: int,
-) -> tuple[int, list[GatewayUsageEventORM], dict]:
-    """Stream the SQL window, re-check the exact JSON haystack and collect the page."""
-    keys_by_id, users_by_id = log_facts.identity_tables(session)
-    total = 0
-    page_rows: list[GatewayUsageEventORM] = []
-    page_identities: dict[str, tuple[str, str, str]] = {}
-    for row in session.scalars(stmt.execution_options(yield_per=500)):
-        payload = session.get(UsageEventPayloadORM, row.event_id)
-        raw = log_facts.raw_of(payload.payload if payload is not None else None)
-        identity = log_facts.identity_of(row.api_key_id, keys_by_id, users_by_id)
-        if not log_query.matches_keywords(row, identity=identity, raw=raw, keywords=keywords):
-            continue
-        if off <= total < off + limit:
-            page_rows.append(row)
-            page_identities[row.event_id] = identity
-        total += 1
-    return total, page_rows, page_identities
 
 
 def _log_item(
@@ -294,11 +267,12 @@ def search_logs(
     """Log search with field tokens + free-text keyword (all AND-combined).
 
     Tokens: model:x upstream:x user:x key:x status:200|4xx|5xx latency>ms
-    latency<ms ttft>ms cache>pct stream:true|false; anything else is a keyword
-    matched against models, identity and the stored raw record. Malformed tokens
-    are 422, never 500. Rows carry the merged columns the UI renders: identity
-    (user + masked key), streaming flag, throughput, cache ratio, cost/charge/
-    margin and the error text.
+    latency<ms ttft>ms cache>pct; anything else is a keyword matched as a
+    continuous character fragment over the indexed event text and the raw
+    attachment (ticket 46; the removed stream: token is now plain text).
+    Malformed tokens are 422, never 500. Rows carry the merged columns the UI
+    renders: identity (user + masked key), streaming flag, throughput, cache
+    ratio, cost/charge/margin and the error text.
     """
     limit, off = page_params(page_size, offset)
     parsed = log_query.parse_log_query(query)
@@ -326,40 +300,29 @@ def search_logs(
     charge_sort = sort == "charge_micro"
     order_by = _log_order_by(sort, order)
     if parsed.keywords:
-        prefilter, prefilter_identity = log_query.keyword_prefilter(
-            parsed.keywords,
-            raw_column=log_query.payload_text_column(),
-            dialect=session.get_bind().dialect.name,
+        clauses = [
+            *clauses,
+            *log_query.keyword_filter_clauses(
+                parsed.keywords, dialect=session.get_bind().dialect.name
+            ),
+        ]
+    total = (
+        session.scalar(
+            _log_join(
+                select(func.count()).select_from(GatewayUsageEventORM),
+                identity=needs_identity,
+            ).where(*clauses)
         )
-        stmt = _log_join(
-            select(GatewayUsageEventORM),
-            identity=needs_identity or prefilter_identity,
-            cost=cost_sort,
-            charge=charge_sort,
-        )
-        stmt = stmt.where(*clauses, *prefilter).order_by(*order_by)
-        total, rows, identities = _scan_log_keywords(
-            session, stmt, parsed.keywords, off=off, limit=limit
-        )
-        items = _log_page_items(session, rows, identities=identities)
-    else:
-        total = (
-            session.scalar(
-                _log_join(
-                    select(func.count()).select_from(GatewayUsageEventORM),
-                    identity=needs_identity,
-                ).where(*clauses)
-            )
-            or 0
-        )
-        page_stmt = _log_join(
-            select(GatewayUsageEventORM),
-            identity=needs_identity,
-            cost=cost_sort,
-            charge=charge_sort,
-        )
-        page_stmt = page_stmt.where(*clauses).order_by(*order_by).offset(off).limit(limit)
-        items = _log_page_items(session, list(session.scalars(page_stmt)))
+        or 0
+    )
+    page_stmt = _log_join(
+        select(GatewayUsageEventORM),
+        identity=needs_identity,
+        cost=cost_sort,
+        charge=charge_sort,
+    )
+    page_stmt = page_stmt.where(*clauses).order_by(*order_by).offset(off).limit(limit)
+    items = _log_page_items(session, list(session.scalars(page_stmt)))
     next_offset = off + limit if off + limit < total else None
     return {"total": total, "items": items, "next_offset": next_offset}
 

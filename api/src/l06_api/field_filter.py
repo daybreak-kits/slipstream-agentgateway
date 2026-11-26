@@ -108,6 +108,9 @@ def sanitize(
     allow_cost = "billing:cost" in permissions
     allow_spend = "billing:spend" in permissions
     allow_upstream = "upstreams:read" in permissions
+    # A caller that may edit public-model members needs the member id to name
+    # the row it is patching, even when it may not see upstream names/facts.
+    allow_target_ids = bool({"model_targets:read", "model_targets:write"} & set(permissions))
 
     def scrub(value: Any) -> Any:
         if isinstance(value, dict):
@@ -120,6 +123,9 @@ def sanitize(
                 if not allow_cost and is_cost_key(key):
                     continue
                 if not allow_spend and is_spend_key(key):
+                    continue
+                if not allow_upstream and key == "upstream_model_id" and allow_target_ids:
+                    cleaned[key] = scrub(item)
                     continue
                 if not allow_upstream and is_upstream_key(key):
                     continue

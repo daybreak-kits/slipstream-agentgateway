@@ -24,6 +24,21 @@ curl http://127.0.0.1:3700/admin/health
 
 打开 `http://localhost:3700`，默认登录 **admin / admin**。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`；容器/Ubuntu 内仍可用 `127.0.0.1`。该密码来自 `.env` 的 `SLIPSTREAM_ADMIN_PASSWORD`（空库初始化）；生产环境必须改掉。若把 `SLIPSTREAM_SEED_DEMO` 设为 `1`，演示数据账号密码另取 `SLIPSTREAM_DEMO_ADMIN_PASSWORD`（默认同为 `admin`）。
 
+## 数据库迁移与全文检索扩展
+
+用户平台启动时自动执行 `alembic upgrade head`，不需要手工跑迁移。第二版迁移（`0002`）为使用日志建立全文检索：
+
+- PostgreSQL 需要内置的 `pg_trgm` 扩展，迁移会执行 `CREATE EXTENSION IF NOT EXISTS pg_trgm` 并建 GIN trigram 索引。官方 `postgres:16-alpine` 已带该扩展；用超级用户（compose 默认的 `POSTGRES_USER`）启动时通常直接成功。
+- 如果应用使用的数据库账号没有创建扩展的权限，迁移会停下并给出中文提示，不会跳过索引。（跳过的话，关键词检索会在请求时才报错。）先由有权限的账号手工建一次：
+
+  ```bash
+  docker compose exec db psql -U postgres -d slipstream -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+  ```
+
+  再用原来的账号重新启动 `app`（或手工执行 `alembic upgrade head`）。库名/账号按 `.env` 里的 `POSTGRES_DB`、`POSTGRES_USER` 替换；扩展只需在目标库里建一次。
+- SQLite 部署使用自带的 FTS5 虚表，不需要额外扩展；`api/.venv` 与官方 Python 构建都已启用。
+- 回退迁移（`alembic downgrade 0001`）只删除索引与虚表，不会删除 `pg_trgm` 扩展。
+
 构建网络受限时，可把 agentgateway 下载指向可访问的镜像，避免构建卡在 GitHub：
 
 ```bash

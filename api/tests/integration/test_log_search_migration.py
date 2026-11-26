@@ -1,0 +1,168 @@
+"""Ticket 46: migration 0002 builds the full-text index on empty and existing 0001 schemas.
+
+The suite exercises both database dialects (tests/dialect.py). The same test
+therefore upgrades an empty SQLite file and an empty PostgreSQL database to
+0001, seeds rows, upgrades to head, and checks that the new index finds the rows
+that predate it - a backfill, not just a trigger on future writes.
+"""
+
+from __future__ import annotations
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import select, text
+from sqlalchemy.orm import sessionmaker
+from tests import dialect
+
+from l04_repo.base import ALEMBIC_INI, current_revision, head_revision, init_db
+from l04_repo.orm import GatewayUsageEventORM, UsageEventPayloadORM
+from l05_service import log_query
+
+_T = 1_735_000_000_000
+
+
+def _alembic_config(engine) -> Config:
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("script_location", str(ALEMBIC_INI.parent / "alembic"))
+    config.attributes["sqlalchemy_url"] = engine.url.render_as_string(hide_password=False)
+    return config
+
+
+def _keyword_ids(engine, keyword: str) -> set[str]:
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    clauses = log_query.keyword_filter_clauses([keyword], dialect=engine.dialect.name)
+    with factory() as session:
+        return set(session.scalars(select(GatewayUsageEventORM.event_id).where(*clauses)).all())
+
+
+def _index_names(engine) -> set[str]:
+    with engine.connect() as connection:
+        if engine.dialect.name == "sqlite":
+            rows = connection.execute(
+                text("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
+            )
+            return {row[0] for row in rows}
+        rows = connection.execute(text("SELECT indexname FROM pg_indexes"))
+        return {row[0] for row in rows}
+
+
+def test_head_is_migration_0002(engine_and_sessionmaker):
+    engine, _ = engine_and_sessionmaker
+    assert head_revision() == "0002"
+    assert current_revision(engine) == "0002"
+
+
+def test_upgrade_from_0001_backfills_the_index():
+    with dialect.empty_control_plane_engine() as engine:
+        config = _alembic_config(engine)
+        command.upgrade(config, "0001")
+        assert current_revision(engine) == "0001"
+
+        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+        with factory() as session:
+            session.add(
+                GatewayUsageEventORM(
+                    event_id="evt_old",
+                    started_at_ms=_T,
+                    completed_at_ms=_T + 10,
+                    duration_ms=10,
+                    time_to_first_token_ms=0,
+                    http_status=200,
+                    requested_model="迁移前中文记录",
+                    public_model="legacy-flagship",
+                    upstream_model="glm-5.3",
+                    upstream_name="旧上游",
+                    input_tokens=1,
+                    output_tokens=0,
+                    total_tokens=1,
+                    error="升级前错误",
+                    has_payload=True,
+                    correlation_key="trace-old",
+                )
+            )
+            session.add(
+                UsageEventPayloadORM(
+                    event_id="evt_old",
+                    payload={"note": "迁移前附件正文"},
+                    bytes=24,
+                    created_at_ms=_T,
+                )
+            )
+            session.commit()
+
+        command.upgrade(config, "head")
+        assert current_revision(engine) == "0002"
+
+        names = _index_names(engine)
+        if engine.dialect.name == "sqlite":
+            assert "usage_event_fts" in names
+            assert "usage_payload_fts" in names
+            assert "gateway_usage_events_fts_ai" in names
+            assert "gateway_usage_events_fts_au" in names
+            assert "gateway_usage_events_fts_ad" in names
+            assert "usage_event_payloads_fts_ai" in names
+            assert "usage_event_payloads_fts_au" in names
+            assert "usage_event_payloads_fts_ad" in names
+        else:
+            with engine.connect() as connection:
+                assert (
+                    connection.execute(
+                        text("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")
+                    ).scalar_one()
+                    == 1
+                )
+            expected = {
+                "ix_gateway_usage_events_trgm_requested_model",
+                "ix_gateway_usage_events_trgm_public_model",
+                "ix_gateway_usage_events_trgm_request_upstream_model",
+                "ix_gateway_usage_events_trgm_upstream_model",
+                "ix_gateway_usage_events_trgm_upstream_name",
+                "ix_gateway_usage_events_trgm_api_key_id",
+                "ix_gateway_usage_events_trgm_api_key_name",
+                "ix_gateway_usage_events_trgm_error",
+                "ix_gateway_usage_events_trgm_correlation_key",
+                "ix_gateway_usage_events_trgm_event_id",
+                "ix_usage_event_payloads_trgm_payload",
+            }
+            assert expected <= names
+
+        # Rows written before the index existed are found after the upgrade.
+        assert _keyword_ids(engine, "迁移前中文") == {"evt_old"}
+        assert _keyword_ids(engine, "迁移前附件") == {"evt_old"}
+        assert _keyword_ids(engine, "legacy") == {"evt_old"}
+
+        # Writes after the upgrade are indexed too (trigger on SQLite, GIN on PG).
+        with factory() as session:
+            session.add(
+                GatewayUsageEventORM(
+                    event_id="evt_new",
+                    started_at_ms=_T + 1,
+                    completed_at_ms=_T + 11,
+                    duration_ms=10,
+                    time_to_first_token_ms=0,
+                    http_status=200,
+                    requested_model="升级后中文记录",
+                    public_model="glm-5.3",
+                    upstream_model="glm-5.3",
+                    upstream_name="新上游",
+                    input_tokens=1,
+                    output_tokens=0,
+                    total_tokens=1,
+                    error="",
+                    has_payload=False,
+                    correlation_key="trace-new",
+                )
+            )
+            session.commit()
+        assert _keyword_ids(engine, "升级后中文") == {"evt_new"}
+
+
+def test_empty_database_upgrades_straight_to_the_search_index():
+    with dialect.empty_control_plane_engine() as engine:
+        init_db(engine)
+        assert current_revision(engine) == "0002"
+        names = _index_names(engine)
+        if engine.dialect.name == "sqlite":
+            assert {"usage_event_fts", "usage_payload_fts"} <= names
+        else:
+            assert "ix_usage_event_payloads_trgm_payload" in names
