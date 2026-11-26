@@ -149,16 +149,19 @@ export function tableColumnCellClass(meta?: TableColumnLayoutMeta): string | und
  * 冷却行不置尾只变色；关闭行变色 + 默认置尾（置尾见 lib/table-order）。
  * 类名必须是字面量：Tailwind 扫描不到模板字符串拼出来的类。
  */
-export type TableRowTone = "neutral" | "warning";
+export type TableRowTone = "neutral" | "warning" | "danger";
 
 const ROW_TONE_BG_CLASS: Record<TableRowTone, string> = {
   neutral: "bg-[var(--neutral-soft)]",
   warning: "bg-[var(--warning-soft)]",
+  /** 失败的下发（票 61）：整行浅红，和状态列的「失败」互相印证。 */
+  danger: "bg-[var(--danger-soft)]",
 };
 
 const ROW_TONE_CSS_VAR: Record<TableRowTone, string> = {
   neutral: "--neutral-soft",
   warning: "--warning-soft",
+  danger: "--danger-soft",
 };
 
 /** 行色对应的 TR 追加类。 */

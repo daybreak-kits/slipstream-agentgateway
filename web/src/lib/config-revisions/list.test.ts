@@ -94,3 +94,13 @@ describe("失败后重试的下发原因", () => {
     expect(retryReason(null)).toBe("配置版本：重试失败的下发");
   });
 });
+
+describe("触发原因的色调", () => {
+  it("人工中性、自动调整信息色、回滚警告色，未知值落中性", async () => {
+    const { revisionTriggerTone } = await import("./list");
+    expect(revisionTriggerTone("manual")).toBe("neutral");
+    expect(revisionTriggerTone("auto")).toBe("info");
+    expect(revisionTriggerTone("rollback")).toBe("warning");
+    expect(revisionTriggerTone("")).toBe("neutral");
+  });
+});

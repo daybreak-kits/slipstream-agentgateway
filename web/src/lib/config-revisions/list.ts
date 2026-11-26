@@ -7,6 +7,7 @@
  * - 回滚与重试都走保存反馈的封装，这里只放它们的结果文案与请求原因。
  */
 import type { TriggerKind } from "@/generated/contract";
+import type { SemanticTone } from "@/lib/semantic-tone";
 import type { ConfigRevision } from "@/types";
 
 /** 只留了摘要的标注文案（票 61：这样的行没有回滚按钮）。 */
@@ -28,10 +29,23 @@ function isTriggerKind(value: string | null | undefined): value is TriggerKind {
   return value === "manual" || value === "auto" || value === "rollback";
 }
 
+const TRIGGER_TONES: Record<TriggerKind, SemanticTone> = {
+  manual: "neutral",
+  /** 自动调整是系统行为：用信息色和人工记录区分开。 */
+  auto: "info",
+  rollback: "warning",
+};
+
 /** 触发原因的中文短标签；未知值原样显示，避免后端新增枚举时白屏。 */
 export function revisionTriggerLabel(trigger: string | null | undefined): string {
   if (isTriggerKind(trigger)) return TRIGGER_LABELS[trigger];
   return trigger || "未知";
+}
+
+/** 触发原因的色调：人工中性、自动调整信息色、回滚警告色。 */
+export function revisionTriggerTone(trigger: string | null | undefined): SemanticTone {
+  if (isTriggerKind(trigger)) return TRIGGER_TONES[trigger];
+  return "neutral";
 }
 
 /** 触发原因的一句话说明（详情里用）。 */
