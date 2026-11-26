@@ -17,6 +17,7 @@ import { toast } from "@/lib/notify";
 import type {
   AdoptModelsDevBatchResult,
   AdoptModelsDevResult,
+  ConfigRevisionDiffOut,
   FlowReportOut,
   LogAttemptsOut,
   LogQuerySyntaxOut,
@@ -705,6 +706,14 @@ export function createHttpConfig(request: HttpRequester): ConfigOperations {
         options,
       });
       return unwrapList(payload);
+    },
+    diff: (left, right, options) => {
+      const query = new URLSearchParams({ left, right });
+      return request<ConfigRevisionDiffOut>({
+        method: "GET",
+        path: "/api/v1/config/revisions/diff?" + query.toString(),
+        options,
+      });
     },
     rollback: (id) =>
       request<ConfigRevision>({

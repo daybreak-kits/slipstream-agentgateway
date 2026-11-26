@@ -1,9 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useState } from "react";
-import { toast } from "@/lib/notify";
+import { useCallback, useEffect, useState } from "react";
 
+import { RevisionActions } from "@/components/config-revisions/revision-actions";
+import { RevisionDiffPanel } from "@/components/config-revisions/diff-panel";
+import { RevisionsToolbar } from "@/components/config-revisions/revisions-toolbar";
 import { DataTable } from "@/components/data-table";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -15,20 +18,58 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { typeaheadQuery } from "@/lib/async-options";
+import {
+  SUMMARY_ONLY_LABEL,
+  revisionListFilters,
+  revisionRollbackBlock,
+  revisionTriggerDescription,
+  revisionTriggerLabel,
+  revisionTriggerTone,
+  retryReason,
+  rollbackAppliedDescription,
+} from "@/lib/config-revisions/list";
+import { diffCandidateRevisions } from "@/lib/config-revisions/diff";
 import { controlPlane } from "@/lib/control-plane";
+import { errorMessage } from "@/lib/control-plane/errors";
+import type { ListEnvelope } from "@/lib/control-plane/types";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
-import { revisionStatusMeta } from "@/lib/revision-status";
+import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
+import { revisionStatusMeta } from "@/lib/revision-status";
+import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
-import type { ListEnvelope } from "@/lib/control-plane/types";
+import type { TableRowTone } from "@/lib/table-columns";
+import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import type { ConfigRevision } from "@/types";
-import { PageHeader } from "@/components/layout/page-header";
 
 /**
- * 配置版本（统一列表规范）：版本号/操作人/状态徽标/时间/备注 + 详情抽屉
- * （变更摘要 / artifact 摘要 / 失败详情）+ 回滚（红色确认，写明将下发旧配置）。
+ * 配置版本（票 61 / 乙-5）：
+ * - 列表默认只列人工下发的版本；开关打开后把自动调整与回滚记录一并列出（筛选走后端）。
+ * - 详情可逐行对比：另一条记录，或磁盘上正在生效的「当前运行版本」。
+ * - 回滚走保存反馈（等待 → 已生效 / 这次没有生效 + 中文原因）；只有摘要的行不给按钮。
+ * - 失败的下发行标红，并给「重试」= 手动下发一次，同样走保存反馈。
  */
+
+/**
+ * 「当前运行版本」在下拉里的合成选项：磁盘上正在生效的配置没有版本行，
+ * 后端用 "current" 表示，这里只借用 ConfigRevision 的形状接通下拉。
+ */
+const CURRENT_BASELINE: ConfigRevision = {
+  id: "current",
+  artifact_hash: "",
+  adapter_id: "",
+  operator: "",
+  reason: "磁盘上正在生效的配置",
+  trigger: "manual",
+  status: "active",
+  has_full_content: true,
+  previous_revision_id: null,
+  error_detail: "",
+  validation_note: "",
+  created_at_ms: 0,
+};
 
 async function copyText(text: string, label: string): Promise<void> {
   try {
@@ -52,22 +93,58 @@ function RevisionDetailDrawer({
   const { can } = usePermissions();
   const canRollback = can("config:write");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [baseline, setBaseline] = useState("");
   const meta = row ? revisionStatusMeta(row.status) : null;
   const failed = row?.status === "failed";
+  const rollbackBlock = row ? revisionRollbackBlock(row) : null;
+  const targetId = row?.id ?? "";
 
   const rollback = useMutation({
     mutationFn: (revisionId: string) => controlPlane.config.rollback(revisionId),
-    onSuccess: (revision) => {
-      toast.success("已回滚并下发旧配置", { description: "生成新版本 " + revision.id });
-      setConfirmOpen(false);
-      onOpenChange(false);
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
       void queryClient.invalidateQueries({ queryKey: ["config-status"] });
     },
-    onError: (error) => {
-      setConfirmOpen(false);
-      toast.error("回滚失败", { description: error.message });
+  });
+  const rollbackFeedback = useSaveFeedback(rollback, {
+    idleButtonLabel: "回滚到此版本",
+    describeApplied: (revision) => (row ? rollbackAppliedDescription(row, revision) : null),
+  });
+
+  // 换一条版本或重新打开抽屉时，把上一次的对比选择与保存反馈清掉。
+  useEffect(() => {
+    if (!open) return;
+    setBaseline("");
+    rollback.reset();
+  }, [open, targetId]);
+
+  const loadBaselines = useCallback(
+    async ({
+      query,
+      offset,
+      signal,
+    }: AsyncComboboxLoadArgs): Promise<ListEnvelope<ConfigRevision>> => {
+      const page = await controlPlane.config.revisions(
+        { ...typeaheadQuery(query, offset), filters: {} },
+        { signal },
+      );
+      const candidates = diffCandidateRevisions(page.items, targetId);
+      const keyword = query.trim();
+      const includeCurrent = keyword === "" || "当前运行版本".includes(keyword);
+      return {
+        items: includeCurrent ? [CURRENT_BASELINE, ...candidates] : candidates,
+        total: page.total,
+        total_capped: page.total_capped,
+        next_offset: page.next_offset,
+      };
     },
+    [targetId],
+  );
+
+  const diffQuery = useQuery({
+    queryKey: ["config-revisions", "diff", targetId, baseline],
+    enabled: open && targetId !== "" && baseline !== "" && (row?.has_full_content ?? false),
+    queryFn: () => controlPlane.config.diff(baseline, targetId),
   });
 
   return (
@@ -77,6 +154,11 @@ function RevisionDetailDrawer({
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="tnum">版本 {row?.id ?? "-"}</span>
             {meta && <Badge tone={meta.tone}>{meta.label}</Badge>}
+            {row && (
+              <Badge tone={revisionTriggerTone(row.trigger)}>
+                {revisionTriggerLabel(row.trigger)}
+              </Badge>
+            )}
           </SheetTitle>
           <SheetDescription className="text-2xs">
             {row ? fmtMs(row.created_at_ms) : "-"} · 配置发布不可变：回滚生成新版本而不是原地改
@@ -90,6 +172,11 @@ function RevisionDetailDrawer({
               <dd className="text-body">{row?.operator || "-"}</dd>
               <dt className="text-faint">备注</dt>
               <dd className="text-body">{row?.reason || "-"}</dd>
+              <dt className="text-faint">触发</dt>
+              <dd className="text-body">
+                {revisionTriggerLabel(row?.trigger)}
+                <span className="ml-1 text-faint">{revisionTriggerDescription(row?.trigger)}</span>
+              </dd>
               <dt className="text-faint">适配器</dt>
               <dd className="font-mono text-body">{row?.adapter_id || "-"}</dd>
               <dt className="text-faint">上一版本</dt>
@@ -116,6 +203,18 @@ function RevisionDetailDrawer({
             </div>
           </section>
 
+          {row && (
+            <RevisionDiffPanel
+              row={row}
+              baseline={baseline}
+              onBaselineChange={setBaseline}
+              loadCandidates={loadBaselines}
+              diff={diffQuery.data}
+              loading={diffQuery.isPending || diffQuery.isFetching}
+              error={diffQuery.isError ? errorMessage(diffQuery.error) : null}
+            />
+          )}
+
           {(failed || (row?.error_detail ?? "") !== "" || (row?.validation_note ?? "") !== "") && (
             <section className="space-y-1.5">
               <p className="text-2xs font-medium text-title">失败详情</p>
@@ -135,19 +234,26 @@ function RevisionDetailDrawer({
           )}
 
           {row && (
-            <div className="border-t border-border pt-3">
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={!canRollback || rollback.isPending}
-                onClick={() => setConfirmOpen(true)}
-              >
-                <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 回滚到此版本
-              </Button>
-              {!canRollback && (
-                <p className="mt-1 text-2xs text-faint">回滚需要 config:write 权限。</p>
+            <section className="space-y-1.5 border-t border-border pt-3">
+              <p className="text-2xs font-medium text-title">回滚</p>
+              {rollbackBlock !== null ? (
+                <p className="text-2xs text-faint">{rollbackBlock}</p>
+              ) : (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={!canRollback || rollback.isPending}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <ACTION_ICONS.undo className="h-3.5 w-3.5" /> {rollbackFeedback.buttonLabel}
+                </Button>
               )}
-            </div>
+              {!canRollback && <p className="text-2xs text-faint">回滚需要 config:write 权限。</p>}
+              <p className="text-2xs text-faint">
+                回滚会按这个版本的内容重新下发，并生成新版本留档；不会原地改历史。
+              </p>
+              <SaveFeedback feedback={rollbackFeedback} />
+            </section>
           )}
         </div>
       </SheetContent>
@@ -157,13 +263,16 @@ function RevisionDetailDrawer({
         onOpenChange={setConfirmOpen}
         destructive
         title={"回滚到版本 " + (row?.id ?? "") + "？"}
-        confirmLabel={rollback.isPending ? "回滚中…" : "确认回滚"}
+        confirmLabel="确认回滚"
         description={
           "回滚到该版本将下发旧配置：数据面会重新加载该版本的渲染产物，覆盖当前生效配置；" +
           "回滚本身会生成新版本留档，可再次回滚撤销。确认要继续吗？"
         }
         onConfirm={() => {
-          if (row) rollback.mutate(row.id);
+          if (row) {
+            setConfirmOpen(false);
+            rollback.mutate(row.id);
+          }
         }}
       />
     </Sheet>
@@ -171,7 +280,11 @@ function RevisionDetailDrawer({
 }
 
 export function ConfigRevisionsPage() {
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canWrite = can("config:write");
   const [search, setSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const [sort, setSort] = useState<ServerSortState | null>({
@@ -180,18 +293,36 @@ export function ConfigRevisionsPage() {
   });
   const sortParam = serverSortParam(sort);
   const q = useQuery<ListEnvelope<ConfigRevision>>({
-    queryKey: ["config-revisions", "server", search, offset, pageSize, sortParam],
+    queryKey: ["config-revisions", "server", search, offset, pageSize, sortParam, showAll],
     placeholderData: keepPreviousData,
     queryFn: async () =>
       controlPlane.config.revisions({
         pageSize,
         offset,
+        filters: revisionListFilters(showAll),
         ...(search.trim() === "" ? {} : { q: search.trim() }),
         ...(sortParam === undefined ? {} : { sort: sortParam }),
       }),
   });
   const [detailRow, setDetailRow] = useState<ConfigRevision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // 失败行「重试」= 按当前保存的配置手动下发一次，和保存共用同一套反馈。
+  const retry = useMutation({
+    mutationFn: (row: ConfigRevision) => controlPlane.config.apply(retryReason(row)),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
+      void queryClient.invalidateQueries({ queryKey: ["config-status"] });
+    },
+  });
+  const retryFeedback = useSaveFeedback(retry, {
+    idleButtonLabel: "重试",
+    describeApplied: (result) => "已重新下发，生成版本 " + result.id + "；基座网关已确认生效",
+  });
+
+  const searchActive = search.trim() !== "";
+  const rowTone = (row: ConfigRevision): TableRowTone | undefined =>
+    row.status === "failed" ? "danger" : undefined;
 
   const columns: ColumnDef<ConfigRevision, unknown>[] = [
     {
@@ -200,6 +331,15 @@ export function ConfigRevisionsPage() {
       // W6 ticket 10（user story 46）：版本列头身左对齐一致，只保留等宽数字。
       meta: { className: "tnum" },
       cell: (c) => <span className="tnum">{c.row.original.id}</span>,
+    },
+    {
+      accessorKey: "trigger",
+      header: "触发",
+      cell: (c) => (
+        <Badge tone={revisionTriggerTone(c.row.original.trigger)}>
+          {revisionTriggerLabel(c.row.original.trigger)}
+        </Badge>
+      ),
     },
     { accessorKey: "operator", header: "操作人" },
     {
@@ -222,6 +362,9 @@ export function ConfigRevisionsPage() {
       cell: (c) => (
         <span className="block max-w-80 truncate text-2xs text-faint">
           {c.row.original.reason || "-"}
+          {!c.row.original.has_full_content && (
+            <span className="ml-1 text-warning-text">{SUMMARY_ONLY_LABEL}</span>
+          )}
         </span>
       ),
     },
@@ -231,16 +374,16 @@ export function ConfigRevisionsPage() {
       enableSorting: false,
       meta: { sticky: "right" },
       cell: (c) => (
-        <Button
-          variant="ghost"
-          size="dense"
-          onClick={() => {
-            setDetailRow(c.row.original);
+        <RevisionActions
+          row={c.row.original}
+          canRetry={canWrite}
+          retryPending={retry.isPending && retry.variables?.id === c.row.original.id}
+          onOpen={(row) => {
+            setDetailRow(row);
             setDrawerOpen(true);
           }}
-        >
-          <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
-        </Button>
+          onRetry={(row) => retry.mutate(row)}
+        />
       ),
     },
   ];
@@ -251,13 +394,42 @@ export function ConfigRevisionsPage() {
         title="配置版本"
         description="配置发布不可变：每次变更新建版本；回滚生成新版本，而不是原地修改历史。"
       />
+      <RevisionsToolbar
+        showAll={showAll}
+        onShowAllChange={(next) => {
+          setShowAll(next);
+          setOffset(0);
+        }}
+      />
+      <SaveFeedback feedback={retryFeedback} />
       <DataTable
         columns={columns}
         data={q.data?.items ?? []}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
-        emptyText={search.trim() === "" ? "暂无配置版本" : "没有匹配的版本"}
+        rowTone={rowTone}
+        emptyText={
+          searchActive ? "没有匹配的版本" : showAll ? "还没有配置版本" : "还没有人工下发的配置版本"
+        }
+        emptyDescription={
+          searchActive
+            ? "换个关键词，或者清除筛选看全部人工下发记录。"
+            : showAll
+              ? "保存配置后会自动下发并在这里留档。"
+              : "保存配置后会自动下发并在这里留档；自动调整与回滚记录默认收起，可以打开上面的开关查看。"
+        }
+        emptyAction={
+          searchActive ? (
+            <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+              清除筛选
+            </Button>
+          ) : showAll ? undefined : (
+            <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
+              显示全部记录
+            </Button>
+          )
+        }
         storageKey="slipstream.cols.config-revisions"
         paging={{
           mode: "server",

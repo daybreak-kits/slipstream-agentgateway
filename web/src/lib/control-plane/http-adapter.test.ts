@@ -11,6 +11,7 @@ import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { ApiError } from "./errors";
 import {
   createHttpClientKeys,
+  createHttpConfig,
   createHttpGovernance,
   createHttpModels,
   createHttpPrices,
@@ -439,4 +440,37 @@ it("公开模型价目按当前页 ids 批量取，并带 page_size=200", async 
     filters: { ids: "pm_b,pm_a" },
   });
   expect(calls[0]?.path).toBe("/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a");
+});
+
+describe("配置版本 HTTP adapter 的路径与载荷（票 61）", () => {
+  it("列表的触发原因筛选走后端查询串", async () => {
+    const { calls, request } = capture({
+      items: [],
+      total: 0,
+      total_capped: false,
+      next_offset: null,
+    });
+    await createHttpConfig(request).revisions({ pageSize: 50, filters: { trigger: "manual" } });
+    expect(calls[0]?.path).toBe("/api/v1/config/revisions?page_size=50&trigger=manual");
+  });
+
+  it("文字对比把两侧的版本编号放进 left/right", async () => {
+    const { calls, request } = capture({
+      left: {},
+      right: {},
+      lines: [],
+      summary: { same: 0, added: 0, removed: 0 },
+    });
+    await createHttpConfig(request).diff("current", "rev_03");
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.path).toBe("/api/v1/config/revisions/diff?left=current&right=rev_03");
+  });
+
+  it("失败后重试调用手动下发接口并带原因", async () => {
+    const { calls, request } = capture({ id: "rev_09", status: "active", artifact_hash: "h" });
+    await createHttpConfig(request).apply("配置版本：重试失败的下发（rev_08）");
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.path).toBe("/api/v1/config/apply");
+    expect(calls[0]?.body).toEqual({ reason: "配置版本：重试失败的下发（rev_08）" });
+  });
 });
