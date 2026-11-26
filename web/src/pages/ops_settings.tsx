@@ -525,7 +525,7 @@ function RuntimeSection({ items, canWrite }: { items: SettingsItem[]; canWrite: 
   );
 }
 
-/** 运营设置：左侧子导航 + 连接地址 / 系统参数 / 运行信息（ticket 16）。 */
+/** 运营设置：左侧子导航 + 连接地址 / 系统参数 / 系统状态（ticket 16）。 */
 export function OpsSettingsPage() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((item) => item.key === section) ?? SECTIONS[0]!;
