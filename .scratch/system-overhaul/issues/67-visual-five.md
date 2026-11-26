@@ -6,7 +6,7 @@
 
 **Blocked by:** 65（图表库收敛到 echarts、毛利并进数据看板、下载量预算）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w5-ui-onboarding-feedback.md` 工位丙的丙-6。
 
