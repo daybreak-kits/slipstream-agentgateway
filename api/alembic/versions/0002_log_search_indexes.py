@@ -1,6 +1,7 @@
 """0002 log full-text search: FTS5 on SQLite, pg_trgm + GIN on PostgreSQL.
 
-Ticket 46. The same logical objects on both dialects:
+Ticket 46 (search) and ticket 47 丙-2 (report indexes) share this revision. The
+same logical objects on both dialects:
 
 - SQLite: two external-content FTS5 tables over the usage event text columns and
   the raw attachment, with INSERT/UPDATE/DELETE triggers that keep the index in
@@ -47,6 +48,31 @@ EVENT_TEXT_COLUMNS = (
 
 EVENT_FTS_TABLE = "usage_event_fts"
 PAYLOAD_FTS_TABLE = "usage_payload_fts"
+
+#: Report-query indexes created by this same revision (W10 ticket 47 丙-2). They
+#: share 0002 with the search index because ticket 46 and ticket 47 ship the
+#: second migration together; the fourth element says which read each one serves
+#: so a later ticket can tell whether it is still earning its write cost.
+REPORT_INDEXES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        "ix_gateway_usage_events_charge_user_started",
+        "gateway_usage_events",
+        ("charge_user_id", "started_at_ms"),
+        "我的花费：四路 GROUP BY 都按 started_at_ms 取窗口，作用域用户再按 charge_user_id "
+        "取等式；复合索引让每个可见用户各做一次区间 seek，而不是扫整个窗口。",
+    ),
+)
+
+
+def _create_report_indexes() -> None:
+    for name, table, columns, _serves in REPORT_INDEXES:
+        op.create_index(name, table, list(columns))
+
+
+def _drop_report_indexes() -> None:
+    for name, table, _columns, _serves in REPORT_INDEXES:
+        op.drop_index(name, table_name=table)
+
 
 _PG_EXTENSION_HINT = """\
 PostgreSQL 上的使用日志全文检索需要 pg_trgm 扩展，但数据库迁移创建该扩展失败。
@@ -214,19 +240,23 @@ def _pg_downgrade() -> None:
 
 def upgrade() -> None:
     bind = op.get_bind()
-    if bind.dialect.name == "sqlite":
+    dialect = bind.dialect.name
+    if dialect not in ("sqlite", "postgresql"):
+        raise RuntimeError(f"日志全文检索不支持数据库方言：{dialect}")
+    _create_report_indexes()
+    if dialect == "sqlite":
         _sqlite_upgrade()
-    elif bind.dialect.name == "postgresql":
-        _pg_upgrade()
     else:
-        raise RuntimeError(f"日志全文检索不支持数据库方言：{bind.dialect.name}")
+        _pg_upgrade()
 
 
 def downgrade() -> None:
     bind = op.get_bind()
-    if bind.dialect.name == "sqlite":
+    dialect = bind.dialect.name
+    if dialect not in ("sqlite", "postgresql"):
+        raise RuntimeError(f"日志全文检索不支持数据库方言：{dialect}")
+    _drop_report_indexes()
+    if dialect == "sqlite":
         _sqlite_downgrade()
-    elif bind.dialect.name == "postgresql":
-        _pg_downgrade()
     else:
-        raise RuntimeError(f"日志全文检索不支持数据库方言：{bind.dialect.name}")
+        _pg_downgrade()
