@@ -202,8 +202,20 @@ if ($Mode -eq "full") {
       EnvSet = @{ AG_BINARY = $AgBinaryPath }
     }
     $script:RunPlan.Add("backend-binary-tests")
+    # Ticket 43: the real-gateway contract gate starts the pinned binary itself
+    # (loopback ports 3800-3999) and drives one whole product flow.
+    $script:GateMap["backend-real-gateway-contract"] = @{
+      Name = "backend-real-gateway-contract"
+      Dir = "api"
+      Exe = $Python
+      Args = @("-m", "pytest", "tests/real_gateway")
+      EnvRemove = @()
+      EnvSet = @{ AG_BINARY = $AgBinaryPath }
+    }
+    $script:RunPlan.Add("backend-real-gateway-contract")
   } else {
     $script:SkipRows.Add(@{ Name = "backend-binary-tests"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
+    $script:SkipRows.Add(@{ Name = "backend-real-gateway-contract"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
   }
 }
 

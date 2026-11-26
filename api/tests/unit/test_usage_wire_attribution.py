@@ -83,6 +83,16 @@ def test_public_name_and_upstream_names_are_decoded_from_their_own_facts() -> No
     assert event.provider == "ups_one#1"
 
 
+def test_protocol_provider_name_is_not_an_access_point() -> None:
+    # AG 1.7 writes the provider config name (the protocol implementation, e.g.
+    # "openai") into gen_ai_provider_name, never the rendered access point
+    # ("<upstream_id>#<seq>"). The event's provider fact is the access point, so
+    # a protocol name must not be recorded there; the attempt chain supplies it
+    # at ingestion, and the raw payload keeps the wire value.
+    event = _fetch_one(_row(gen_ai_provider_name="openai"))
+    assert event.provider == ""
+
+
 def test_response_name_never_becomes_the_request_upstream_model() -> None:
     event = _fetch_one(
         _row(

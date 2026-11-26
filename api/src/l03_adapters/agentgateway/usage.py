@@ -26,6 +26,7 @@ from typing import Any
 
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.models import UsageEvent
+from l03_adapters.agentgateway.providers import PROTOCOL_PROVIDER_NAMES
 from l03_adapters.spi import UsageCursor, UsagePage
 
 logger = logging.getLogger(__name__)
@@ -262,7 +263,7 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         # The upstream's own answer name (a fact). Upstream failures have none,
         # so they keep the requested name here.
         upstream_model=response_model or request_model,
-        provider=str(row["gen_ai_provider_name"] or ""),
+        provider=_provider_fact(row["gen_ai_provider_name"]),
         api_key_id=str(row["agentgateway_user"] or "") or None,
         input_tokens=int(row["input_tokens"] or 0),
         output_tokens=int(row["output_tokens"] or 0),
@@ -322,6 +323,20 @@ def _requested_model(raw: dict) -> str:
     """
     value = _attributes_of(raw).get(_REQUESTED_MODEL_ATTR)
     return value if isinstance(value, str) else ""
+
+
+def _provider_fact(value: object) -> str:
+    """The wire provider name, unless it is AG's protocol implementation name.
+
+    request_logs.gen_ai_provider_name records the provider config name (openai /
+    anthropic / gemini), never the rendered access point
+    ("<upstream_id>#<seq>"). The event's provider fact is an access point; a
+    protocol name must not masquerade as one, so it is blanked here. Ingestion
+    fills the access point from the attempt chain joined by correlation key, and
+    the raw payload keeps the original wire value for diagnostics.
+    """
+    name = str(value or "")
+    return "" if name in PROTOCOL_PROVIDER_NAMES else name
 
 
 def _request_model(row: sqlite3.Row) -> str:

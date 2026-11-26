@@ -263,6 +263,15 @@ jobs:
             tests/integration/test_apply_binary_gate_real.py \
             tests/unit/test_ag_binary_validate.py
 
+      # 票 43：真实基座网关的契约门禁。默认 pytest 不收集该目录（pyproject
+      # norecursedirs），这里显式跑整条链路；拿不到二进制就是失败而不是跳过。
+      - name: Run the real-gateway contract gate
+        working-directory: api
+        env:
+          AG_BINARY: ${{ github.workspace }}/.cache/agentgateway/agentgateway
+          PYTHONPATH: src
+        run: python -m pytest tests/real_gateway
+
   # ---------------------------------------------------------------------------
   # 手动触发：在 runner 上装一遍后端依赖并冻结，产物由用户取回后提交为
   # api/requirements.lock（票 36）。工作流本身不提交任何文件。

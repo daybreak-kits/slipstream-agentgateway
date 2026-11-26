@@ -103,6 +103,10 @@ gate_backend_binary_tests() {
     tests/integration/test_apply_binary_gate_real.py \
     tests/unit/test_ag_binary_validate.py
 }
+# Ticket 43: real-gateway contract gate (starts the pinned binary itself).
+gate_backend_real_gateway_contract() {
+  AG_BINARY="$AG_BINARY_PATH" "$PY" -m pytest tests/real_gateway
+}
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 gate_generated_contract() { "$PY" ops/contract/gen_ts.py --check; }
 gate_frontend_typecheck() { npm run typecheck; }
@@ -175,9 +179,10 @@ if [ "$MODE" = full ]; then
     AG_BINARY_PATH="$PINNED_AG"
   fi
   if [ -n "$AG_BINARY_PATH" ]; then
-    RUN_PLAN+=(backend-binary-tests)
+    RUN_PLAN+=(backend-binary-tests backend-real-gateway-contract)
   else
     SKIP_ROWS+=("backend-binary-tests|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
+    SKIP_ROWS+=("backend-real-gateway-contract|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
   fi
 fi
 
