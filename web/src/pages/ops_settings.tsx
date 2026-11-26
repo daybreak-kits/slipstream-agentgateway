@@ -468,10 +468,12 @@ function RuntimeSection({
   items,
   canWrite,
   settingsLoading,
+  settingsError,
 }: {
   items: SettingsItem[];
   canWrite: boolean;
   settingsLoading: boolean;
+  settingsError: string | null;
 }) {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
@@ -551,6 +553,8 @@ function RuntimeSection({
         )}
         {settingsLoading ? (
           <Skeleton className="h-20 w-full" />
+        ) : settingsError ? (
+          <p className="text-2xs text-warning-text">部署运行参数读取失败：{settingsError}</p>
         ) : (
           <RunInfoSection items={items} />
         )}
@@ -656,6 +660,7 @@ export function OpsSettingsPage() {
               items={items}
               canWrite={canWrite}
               settingsLoading={settings.isPending}
+              settingsError={settings.isError ? settings.error.message : null}
             />
           )}
         </div>

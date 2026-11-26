@@ -35,9 +35,7 @@ describe("通知中心数据源（票 60 乙-8）", () => {
   });
 
   it("行保留时间/标题/正文槽位，hover 详情含完整正文", () => {
-    const html = renderToStaticMarkup(
-      createElement(NotificationRow, { item: ITEMS[0]! }),
-    );
+    const html = renderToStaticMarkup(createElement(NotificationRow, { item: ITEMS[0]! }));
     expect(html).toContain('data-slot="notification-title"');
     expect(html).toContain('data-slot="notification-time"');
     expect(html).toContain('data-slot="notification-desc"');

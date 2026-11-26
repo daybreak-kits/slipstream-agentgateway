@@ -13,10 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
-import {
-  filterNotifications,
-  type NotificationFilter,
-} from "@/lib/notification-filter";
+import { filterNotifications, type NotificationFilter } from "@/lib/notification-filter";
 import { cn } from "@/lib/utils";
 
 const TYPE_META: Record<string, { icon: typeof Info; className: string; label: string }> = {
@@ -106,8 +103,7 @@ export function NotificationCenter() {
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const notifications = useQuery({
     queryKey: ["notifications"],
-    queryFn: ({ signal }) =>
-      controlPlane.notifications.list({ pageSize: 100 }, { signal }),
+    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 100 }, { signal }),
     refetchInterval: 60_000,
     staleTime: 30_000,
   });

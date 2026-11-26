@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { createHttpNotifications, createHttpSystem, type HttpRequest, type HttpRequester } from "./http-adapter";
+import {
+  createHttpNotifications,
+  createHttpSystem,
+  type HttpRequest,
+  type HttpRequester,
+} from "./http-adapter";
 
 function capture(payload: unknown = {}): { calls: HttpRequest[]; request: HttpRequester } {
   const calls: HttpRequest[] = [];

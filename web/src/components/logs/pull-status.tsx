@@ -46,9 +46,7 @@ export function LogsPullNote({
       className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-2/60 px-3 py-2 text-2xs"
     >
       <p className="text-body">
-        <span className="font-medium text-title">
-          使用日志约 {intervalSeconds} 秒回流一次
-        </span>
+        <span className="font-medium text-title">使用日志约 {intervalSeconds} 秒回流一次</span>
         <span className="mx-1.5 text-faint">·</span>
         上次回流：
         <span className="tnum">
@@ -76,7 +74,7 @@ export function LogsPullNote({
             正在拉取…
           </span>
         ) : (
-          feedback?.text ?? ""
+          (feedback?.text ?? "")
         )}
       </span>
     </div>

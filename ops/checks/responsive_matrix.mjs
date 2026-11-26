@@ -495,12 +495,42 @@ async function closeOverlay(page) {
   await page.waitForTimeout(180);
 }
 
-// W6 ticket 13：通知中心专项（375）。seed 一条超长标题/正文的通知：store 在应用
-// 启动时从 localStorage 读取（lib/notification-store 的 STORAGE_KEY），每次导航由
-// init script 重置，保证专项拿到确定性的行内容；原生 title tooltip 无法进截图，
-// 所以 hover 详情断言行 title 属性全文并执行一次真实 hover。
+// W6 ticket 13 / W10 票60：通知中心专项（375）。通知只从 GET /api/v1/notifications
+// 读取；这里用 page.route 返回一条确定性超长文案，再刷新应用保证不读旧查询缓存。
+// 原生 title tooltip 无法进截图，所以 hover 详情断言行 title 属性全文并执行真实 hover；
+// 最后点行验证跳 link、类型筛选验证按后端 type 过滤。
 async function assertNotificationCenterNarrow(page) {
-  await goto(page, "/users");
+  const notificationPayload = {
+    items: [{
+      id: "matrix-notification-1",
+      type: "runtime",
+      title: "矩阵通知：上游渠道 glm-5.3 连接超时的超长标题用于验证标题单行省略与行尾时间不被挤压换行",
+      summary: "矩阵通知正文：INTERNAL_ERROR 上游渠道连接超时，这段超长正文用于验证 375 视口下单行省略且 hover 可读完整详情，包含足够的字符让标题与正文都触发截断。",
+      at_ms: Date.now(),
+      link: "/logs",
+    }],
+    total: 1,
+    total_capped: false,
+    next_offset: null,
+    unread_count: 1,
+  };
+  await page.route("**/api/v1/notifications**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(notificationPayload),
+    });
+  });
+  try {
+    await goto(page, "/users");
+    // 应用可能在登录后已经缓存过通知查询；刷新一次，让拦截到的信封成为首屏数据。
+    await page.reload();
+    await page.getByRole("button", { name: /^通知/ }).waitFor({ state: "visible", timeout: 5000 });
+  } catch (error) {
+    await page.unroute("**/api/v1/notifications**");
+    throw error;
+  }
+  try {
   const bell = page.getByRole("button", { name: /^通知/ });
   assert(await visible(bell), "375 下通知按钮不可见");
   await bell.click();
@@ -555,11 +585,21 @@ async function assertNotificationCenterNarrow(page) {
   assert(detail.includes("超长标题") && detail.includes("hover 可读完整详情"), "行 hover 详情缺失或不完整：" + detail);
   await page.hover('[data-slot="notification-row"]');
   await shot(page, "375-notification-hover");
-  // 可操作：清空后回到空态。
-  await page.getByRole("button", { name: "清空" }).click();
-  assert(await visible(page.getByText("暂无通知")), "清空后未回到空态");
-  await closeOverlay(page);
-  return "面板 " + Math.round(panelBox.width) + "px 双缘在视口内、时间行尾同高、正文单行截断、hover 详情完整、清空可点";
+
+  // 类型筛选用后端 type：切到「配置」没有条目，切回「全部」恢复。
+  await page.getByRole("button", { name: "配置", exact: true }).click();
+  assert(await visible(page.getByText("这个类型下没有通知")), "类型筛选没有按后端 type 过滤");
+  await page.getByRole("button", { name: "全部", exact: true }).click();
+  const firstRowButton = page.locator('[data-slot="notification-row"] button').first();
+  assert(await visible(firstRowButton), "切回全部后通知行未恢复");
+  // 点击行跳到后端给的 link，并关闭面板。
+  await firstRowButton.click();
+  await page.waitForURL("**/logs", { timeout: 5000 });
+  assert(page.url().includes("/logs"), "点击通知行没有跳到 link：" + page.url());
+  return "面板 " + Math.round(panelBox.width) + "px 双缘在视口内、时间行尾同高、正文单行截断、hover 详情完整、类型筛选与跳转可用";
+  } finally {
+    await page.unroute("**/api/v1/notifications**");
+  }
 }
 
 async function assertTopbarCluster(page, width) {
@@ -1842,21 +1882,8 @@ async function main() {
     baseURL: baseUrl(),
     locale: "zh-CN",
   });
-  // W6 ticket 13：给通知中心播种一条确定性通知（store 启动时读 localStorage）。
-  // 必须在 newPage 之前注册，init script 才作用于本上下文的每个导航。
-  await context.addInitScript(() => {
-    localStorage.setItem(
-      "slipstream.notifications.v1",
-      JSON.stringify([{
-        id: "matrix-notification-1",
-        kind: "warning",
-        title: "矩阵通知：上游渠道 glm-5.3 连接超时的超长标题用于验证标题单行省略与行尾时间不被挤压换行",
-        description: "矩阵通知正文：INTERNAL_ERROR 上游渠道连接超时，这段超长正文用于验证 375 视口下单行省略且 hover 可读完整详情，包含足够的字符让标题与正文都触发截断。",
-        at: Date.now(),
-        read: true,
-      }]),
-    );
-  });
+  // 通知中心票 60 起只读 GET /api/v1/notifications；确定性行由专项里的
+  // page.route 拦截接口返回，不再往 localStorage 播种。
   const page = await context.newPage();
   page.setDefaultTimeout(PLAYWRIGHT_TIMEOUT);
   const consoleErrors = [];

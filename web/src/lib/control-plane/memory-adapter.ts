@@ -909,8 +909,12 @@ export function createMemoryModels(): ModelsOperations {
 
     setAvailability: async (kind, id, input) => {
       const scope = kind === "upstream" ? "upstream_model" : "public_model";
-      const row: { enabled: boolean; cooldown_until_ms?: number; version?: number; updated_at_ms?: number } =
-        kind === "upstream" ? requireUpstreamModel(id) : requirePublicModel(id);
+      const row: {
+        enabled: boolean;
+        cooldown_until_ms?: number;
+        version?: number;
+        updated_at_ms?: number;
+      } = kind === "upstream" ? requireUpstreamModel(id) : requirePublicModel(id);
       if (typeof input.enabled === "boolean") {
         row.enabled = input.enabled;
         if (input.enabled) row.cooldown_until_ms = 0;

@@ -47,7 +47,10 @@ describe("顶栏运行状态（票 60 乙-3）", () => {
   });
 
   it("管理员接口没启用时用警告色，不冒充离线也不冒充正常", () => {
-    for (const status of [gatewayStatus(runtime({ admin_enabled: false })), configStatus(runtime({ admin_enabled: false }))]) {
+    for (const status of [
+      gatewayStatus(runtime({ admin_enabled: false })),
+      configStatus(runtime({ admin_enabled: false })),
+    ]) {
       expect(status.tone).toBe("warning");
       expect(status.label).toContain("无法确认");
     }

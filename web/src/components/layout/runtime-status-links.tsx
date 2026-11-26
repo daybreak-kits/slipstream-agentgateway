@@ -113,9 +113,6 @@ export function TopbarRuntimeStatus() {
   const runtime = useGatewayRuntime();
   const navigate = useNavigate();
   return (
-    <RuntimeStatusLinks
-      runtime={runtime.data}
-      onOpen={() => navigate("/ops-settings/runtime")}
-    />
+    <RuntimeStatusLinks runtime={runtime.data} onOpen={() => navigate("/ops-settings/runtime")} />
   );
 }

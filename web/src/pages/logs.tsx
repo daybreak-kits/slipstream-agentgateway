@@ -69,11 +69,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 
 /** 日志筛选候选一律按关键词走服务端（票 53；每页 25 条，可翻下一页）。 */
-async function loadPublicModels({
-  query,
-  offset,
-  signal,
-}: AsyncComboboxLoadArgs) {
+async function loadPublicModels({ query, offset, signal }: AsyncComboboxLoadArgs) {
   return controlPlane.models.listPublicModels(typeaheadQuery(query, offset), { signal });
 }
 async function loadUpstreams({ query, offset, signal }: AsyncComboboxLoadArgs) {
@@ -682,7 +678,13 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
               {mismatch ? (
                 <Badge
                   tone="warning"
-                  title={MODEL_MISMATCH_HINT + " 请求：" + mismatch.requested + " / 应答：" + mismatch.responded}
+                  title={
+                    MODEL_MISMATCH_HINT +
+                    " 请求：" +
+                    mismatch.requested +
+                    " / 应答：" +
+                    mismatch.responded
+                  }
                 >
                   模型不一致
                 </Badge>

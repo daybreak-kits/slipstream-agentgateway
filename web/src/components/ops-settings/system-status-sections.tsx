@@ -97,8 +97,8 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
         <Alert variant="warning" data-slot="gateway-admin-disabled">
           <AlertTitle>管理接口未启用，运行状态降级</AlertTitle>
           <AlertDescription className="text-2xs">
-            顶栏只用警告色显示「无法确认」。请部署人员确认基座网关管理接口地址；启用后这里会在
-            15 秒内恢复。
+            顶栏只用警告色显示「无法确认」。请部署人员确认基座网关管理接口地址；启用后这里会在 15
+            秒内恢复。
           </AlertDescription>
         </Alert>
       ) : !runtime.online ? (
@@ -123,7 +123,9 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
         <Detail label="网关版本">{runtime.version || "未知"}</Detail>
         <Detail label="配置同步">
           {runtime.synchronized ? "已同步" : "未同步"}
-          <span className="ml-1 text-2xs text-faint">（{runtime.config_state_label || config.label}）</span>
+          <span className="ml-1 text-2xs text-faint">
+            （{runtime.config_state_label || config.label}）
+          </span>
         </Detail>
         <Detail label="最近探测">{fmtMs(runtime.checked_at_ms)}</Detail>
         <Detail label="最后一次报错">
@@ -151,7 +153,9 @@ function StartupCheckRow({
 }) {
   return (
     <li className="flex flex-wrap items-start gap-2 rounded-md border border-border px-2.5 py-1.5">
-      <Badge tone={ok ? "success" : "warning"}>{degraded && !ok ? "降级" : ok ? "通过" : "未通过"}</Badge>
+      <Badge tone={ok ? "success" : "warning"}>
+        {degraded && !ok ? "降级" : ok ? "通过" : "未通过"}
+      </Badge>
       <span className="min-w-0 flex-1 text-2sm text-title">{label}</span>
       {detail ? <span className="text-2xs text-faint">{detail}</span> : null}
     </li>
@@ -167,9 +171,7 @@ export function StartupStatusSection({ startup }: { startup: StartupStatus | nul
       description="进程启动时的必要项与非必要项；必要项失败会拒绝启动，非必要项失败只降级。"
     >
       {!startup ? (
-        <p className="text-2xs text-faint">
-          没有启动检查记录（可能不是通过标准启动流程启动）。
-        </p>
+        <p className="text-2xs text-faint">没有启动检查记录（可能不是通过标准启动流程启动）。</p>
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -479,8 +481,8 @@ export function RunInfoSection({ items }: { items: SettingsItem[] }) {
     >
       {runInfo.length === 0 ? (
         <p className="text-2xs text-faint">
-          控制面未下发运行参数键（gateway_artifact_path / usage_poll_interval_s /
-          client_key_length / price_version）。
+          控制面未下发运行参数键（gateway_artifact_path / usage_poll_interval_s / client_key_length
+          / price_version）。
         </p>
       ) : (
         <TableWrap className="rounded-md border border-border">

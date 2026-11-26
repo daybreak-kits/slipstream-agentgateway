@@ -114,9 +114,7 @@ describe("系统状态分区（票 60 乙-4）", () => {
   });
 
   it("启动检查列出必要项与降级项", () => {
-    const html = renderToStaticMarkup(
-      createElement(StartupStatusSection, { startup }),
-    );
+    const html = renderToStaticMarkup(createElement(StartupStatusSection, { startup }));
     expect(html).toContain("必要项");
     expect(html).toContain("数据库连接");
     expect(html).toContain("降级");
