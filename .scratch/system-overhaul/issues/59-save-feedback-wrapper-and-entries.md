@@ -6,7 +6,7 @@
 
 **Blocked by:** 56（保存即生效：统一下发入口、五步流程、排队）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w4-save-apply-runtime.md` 工位乙的乙-1、乙-2、乙-7。
 
