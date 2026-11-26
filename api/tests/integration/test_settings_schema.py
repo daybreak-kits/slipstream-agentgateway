@@ -92,3 +92,12 @@ def test_unknown_key_still_rejected_and_errors_name_known_set(client):
 
 def test_schema_requires_authentication(anon_client):
     assert anon_client.get("/api/v1/settings/schema").status_code == 401
+
+
+def test_audit_retention_accepts_one_day(client):
+    """Ticket 58 acceptance: the audit window can be set to one day from the UI/API."""
+    response = client.put("/api/v1/settings", json={"values": {"audit_retention_days": "1"}})
+    assert response.status_code == 200, response.text
+    assert response.json()["values"]["audit_retention_days"] == "1"
+    served = {item["key"]: item["value"] for item in client.get("/api/v1/settings").json()["items"]}
+    assert served["audit_retention_days"] == "1"

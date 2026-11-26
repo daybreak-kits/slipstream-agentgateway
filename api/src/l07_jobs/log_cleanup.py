@@ -74,11 +74,11 @@ def _retention_days(session_factory: sessionmaker) -> int:
 
 
 def _audit_retention_days(session_factory: sessionmaker) -> int:
-    """Read audit_retention_days from the settings row; clamp to 7..3650."""
+    """Read audit_retention_days from the settings row; clamp to 1..3650."""
     with session_factory() as session:
         row = get_settings_row(session)
         days = int(row.audit_retention_days or 180)
-    return max(7, min(3650, days))
+    return max(1, min(3650, days))
 
 
 def cleanup_job(

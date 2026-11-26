@@ -116,7 +116,7 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 value_type="int",
                 default="180",
                 unit="天",
-                min=7,
+                min=1,
                 max=3650,
             ),
             SettingField(

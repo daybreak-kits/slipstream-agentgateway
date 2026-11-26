@@ -7,12 +7,22 @@ and a control-plane ledger database is never touched.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from l01_core.settings import Settings
+from l01_core.timeutil import now_ms
 from l03_adapters.agentgateway.usage import cleanup_expired_logs
-from l07_jobs.log_cleanup import cleanup_job
+from l04_repo.orm import (
+    AuditLogORM,
+    GatewayUsageEventORM,
+    LedgerEntryORM,
+    UserORM,
+)
+from l04_repo.repository import ensure_settings_row, get_job
+from l07_jobs.log_cleanup import cleanup_job, make_cleanup_job
+from l07_jobs.runner import JobRunner
 
 #: Same request-log shape AG 1.7 creates (subset used by the cleanup predicates).
 _AG_SCHEMA = """
@@ -137,3 +147,75 @@ def test_cleanup_job_default_path_prunes_through_the_adapter(engine_and_sessionm
         "audit_logs": 0,
     }
     assert _ids(db, "request_logs") == ["evt_new"]
+
+
+def test_audit_retention_days_prunes_only_expired_audit_rows(engine_and_sessionmaker, tmp_path):
+    """ADR-021: the audit window is a real setting (1 day is legal) and only audit rows move."""
+    _, factory = engine_and_sessionmaker
+    ag_dir = tmp_path / "ag-config"
+    ag_dir.mkdir(parents=True, exist_ok=True)
+    now = now_ms()
+    with factory() as session:
+        ensure_settings_row(session).audit_retention_days = 1
+        session.add(UserORM(id="user_keep", name="保留用户", balance_micro=1_000_000))
+        session.add(
+            AuditLogORM(id="audit_old", action="config.save", created_at_ms=now - 2 * 86_400_000)
+        )
+        session.add(
+            AuditLogORM(id="audit_new", action="config.save", created_at_ms=now - 12 * 3_600_000)
+        )
+        session.add(GatewayUsageEventORM(event_id="evt_keep", started_at_ms=now - 30 * 86_400_000))
+        session.add(
+            LedgerEntryORM(
+                id="led_keep",
+                user_id="user_keep",
+                kind="topup",
+                delta_micro=1_000_000,
+                balance_after_micro=1_000_000,
+                created_at_ms=now - 30 * 86_400_000,
+            )
+        )
+        session.commit()
+
+    counts = cleanup_job(factory, Settings(data_plane_config_dir=str(ag_dir)))
+
+    assert counts["audit_logs"] == 1
+    with factory() as session:
+        assert session.get(AuditLogORM, "audit_old") is None
+        assert session.get(AuditLogORM, "audit_new") is not None
+        # Usage events and balance ledger rows are kept long-term (ADR-021).
+        assert session.get(GatewayUsageEventORM, "evt_keep") is not None
+        assert session.get(LedgerEntryORM, "led_keep") is not None
+
+
+async def test_cleanup_result_enters_the_job_run_history(engine_and_sessionmaker, tmp_path):
+    _, factory = engine_and_sessionmaker
+    ag_dir = tmp_path / "ag-config-history"
+    ag_dir.mkdir(parents=True, exist_ok=True)
+    with factory() as session:
+        ensure_settings_row(session).audit_retention_days = 1
+        session.add(
+            AuditLogORM(
+                id="audit_old_history",
+                action="config.save",
+                created_at_ms=now_ms() - 2 * 86_400_000,
+            )
+        )
+        session.commit()
+
+    runner = JobRunner(session_factory=factory)
+    runner.register(
+        "log_cleanup",
+        make_cleanup_job(factory, Settings(data_plane_config_dir=str(ag_dir))),
+        86_400.0,
+        daily=True,
+    )
+    record = await runner.run_job("log_cleanup")
+
+    assert record["ok"] is True
+    assert record["skipped"] is False
+    assert '"audit_logs": 1' in record["summary"]
+    with factory() as session:
+        runs = json.loads(get_job(session, "log_cleanup").recent_runs_json)
+    assert len(runs) == 1
+    assert runs[0]["summary"] == record["summary"]
