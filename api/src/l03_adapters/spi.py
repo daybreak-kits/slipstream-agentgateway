@@ -31,6 +31,7 @@ __all__ = [
     "Capability",
     "ClientContract",
     "ClientEndpoint",
+    "ConfigTextAccess",
     "CredentialFile",
     "DataPlaneAdapter",
     "DataPlaneStatus",
@@ -46,7 +47,9 @@ __all__ = [
     "UsageCursor",
     "UsagePage",
     "ValidationResult",
+    "current_config_text",
     "make_artifact",
+    "normalize_config",
     "probe_runtime",
 ]
 
@@ -351,6 +354,50 @@ class RuntimeProbe(Protocol):
     """
 
     def probe_runtime(self) -> RuntimeInfo: ...
+
+
+@runtime_checkable
+class ConfigTextAccess(Protocol):
+    """Optional driver-owned access to the config text (票 57).
+
+    Same pattern as RuntimeProbe: the content comparison and the text-diff
+    endpoint need the driver's own idea of what a config file is -- which
+    bytes are the gateway's own state rather than operator content, and where
+    the serving file lives. A driver without a text file (fake/mock, an
+    embedded adapter) simply does not define the methods, and the system layer
+    falls back to raw text / "无法取到当前运行版本".
+    """
+
+    def normalize_config(self, content: str) -> str:
+        """The comparable content of one config text (driver state stripped)."""
+        ...
+
+    def current_config_text(self) -> str | None:
+        """Normalized text of the configuration the data plane serves now."""
+        ...
+
+
+def normalize_config(adapter: Any, content: str) -> str:
+    """Default-normalize one config text for any adapter (票 57).
+
+    Content equality decides whether a save archives a new revision; a driver
+    that rewrites its own state into the file overrides this so that state
+    never counts as an operator change.
+    """
+    normalize = getattr(adapter, "normalize_config", None)
+    if not callable(normalize):
+        return content
+    normalized: str = normalize(content)
+    return normalized
+
+
+def current_config_text(adapter: Any) -> str | None:
+    """Normalized text of the serving config, or None when the driver has none."""
+    read = getattr(adapter, "current_config_text", None)
+    if not callable(read):
+        return None
+    text: str | None = read()
+    return text
 
 
 def probe_runtime(adapter: Any) -> RuntimeInfo:
