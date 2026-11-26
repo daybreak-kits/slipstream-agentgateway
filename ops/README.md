@@ -65,6 +65,7 @@ node ops/checks/terminology_audit.mjs --strict  # 术语/品牌资产（严格�
 python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py     # 类型检查零新增
 python api/.venv/Scripts/python.exe ops/checks/import_lint.py      # 分层检查（系统边界）
 python api/.venv/Scripts/python.exe ops/checks/schema_gates.py     # 表结构三闸门（外键/死表/表清单）
+python api/.venv/Scripts/python.exe ops/checks/authz_gate.py       # /api 鉴权闸（白名单三条 + 自证）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
 python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
 ```
