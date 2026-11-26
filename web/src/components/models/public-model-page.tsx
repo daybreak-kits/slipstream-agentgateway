@@ -136,9 +136,9 @@ export function PublicModelPageView({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <h1
                 className="min-w-0 truncate text-h1 font-semibold tracking-tight text-title"
-                title={form.name.trim() || model.name}
+                title={form.name.trim() || model.name || "新建公开模型"}
               >
-                {form.name.trim() || model.name}
+                {form.name.trim() || model.name || "新建公开模型"}
               </h1>
               {/* W9：成员差异条数紧挨公开模型名（不进页头右侧动作区）。 */}
               {memberDiffCount > 0 ? (
@@ -361,7 +361,9 @@ export function PublicModelPageView({
         </summary>
         <div className="min-w-0 border-t border-border px-4 py-2" data-slot="public-model-summary">
           <SummaryRow label="模型 ID">
-            <span className="break-all font-mono text-2xs">{model.id}</span>
+            <span className="break-all font-mono text-2xs">
+              {model.id === "new" ? "保存后生成" : model.id}
+            </span>
           </SummaryRow>
           <SummaryRow label="渲染策略">
             <div className="font-medium">{routing.label}</div>
@@ -384,7 +386,9 @@ export function PublicModelPageView({
           <SummaryRow label="启用状态">
             {statusText}。公开模型只支持启用/关闭；可用性措施（冷却）挂在上游模型（ADR-025）。
           </SummaryRow>
-          <SummaryRow label="创建时间">{formatDateTime(model.created_at_ms, mode)}</SummaryRow>
+          <SummaryRow label="创建时间">
+            {model.id === "new" ? "保存后生成" : formatDateTime(model.created_at_ms, mode)}
+          </SummaryRow>
         </div>
       </details>
     </div>

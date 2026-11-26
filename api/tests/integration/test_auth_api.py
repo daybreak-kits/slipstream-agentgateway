@@ -28,7 +28,9 @@ def test_login_success_sets_hardened_cookie_and_me(anon_client, engine_and_sessi
     assert "httponly" in set_cookie.lower()
     assert "samesite=lax" in set_cookie.lower()
     assert "path=/" in set_cookie.lower()
-    assert "max-age=" in set_cookie.lower()
+    # 票 63：会话默认（也是唯一固定值）7 天，不做滑动续期。
+    assert body["expires_in"] == 7 * 24 * 60 * 60
+    assert "max-age=604800" in set_cookie.lower()
 
     me = anon_client.get("/api/v1/auth/me")
     assert me.status_code == 200

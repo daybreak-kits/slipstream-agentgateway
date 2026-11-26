@@ -1,17 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  Bell,
-  Check,
-  Coins,
-  Copy,
-  KeyRound,
-  Monitor,
-  Moon,
-  Palette,
-  Save,
-  Sun,
-  UserRound,
-} from "lucide-react";
+import { Check, Coins, Monitor, Moon, Palette, Save, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
@@ -23,50 +11,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Textarea } from "@/components/ui/textarea";
 
 import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
 import { usePermissions } from "@/lib/permissions";
-import {
-  useConnection,
-  usePreferencesSync,
-  useSavePreferences,
-  useSaveProfile,
-} from "@/lib/settings-ia";
-import {
-  dataPlanePortCopy,
-  defaultBaseUrl,
-  effectiveBaseUrl,
-  isDataPlaneEnabled,
-  isPortEnabled,
-} from "@/lib/url";
+import { usePreferencesSync, useSavePreferences, useSaveProfile } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { controlPlane } from "@/lib/control-plane";
-import type { UserPreferences } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 // docs/api-contract.md：POST /api/v1/auth/change-password（自助改密，ADR-019）；
 
-type SectionKey = "profile" | "theme" | "tokens" | "spend" | "notifications";
-
-type NotifyKey = "notify_email" | "notify_browser" | "notify_weekly";
-
-/** 三个通知偏好只有开关文案不同，统一用一个列表渲染，避免逐块复制。 */
-const NOTIFY_PREFS: { key: NotifyKey; title: string; hint: string }[] = [
-  { key: "notify_email", title: "邮件通知", hint: "仅保存偏好，暂不投递。" },
-  { key: "notify_browser", title: "浏览器通知", hint: "仅保存偏好，不请求浏览器权限。" },
-  { key: "notify_weekly", title: "周报摘要", hint: "仅保存偏好，不发送邮件。" },
-];
+type SectionKey = "profile" | "theme" | "spend";
 
 const SECTIONS: Array<{ key: SectionKey; label: string; icon: typeof UserRound }> = [
   { key: "profile", label: "个人资料", icon: UserRound },
   { key: "theme", label: "主题", icon: Palette },
-  { key: "tokens", label: "连接密钥", icon: KeyRound },
   { key: "spend", label: "我的花费", icon: Coins },
-  { key: "notifications", label: "通知偏好", icon: Bell },
 ];
 
 const THEME_OPTIONS: Array<{ value: Theme; label: string; hint: string; icon: typeof Sun }> = [
@@ -74,15 +36,6 @@ const THEME_OPTIONS: Array<{ value: Theme; label: string; hint: string; icon: ty
   { value: "dark", label: "深色", hint: "始终使用深色主题", icon: Moon },
   { value: "system", label: "跟随系统", hint: "随操作系统浅色/深色切换", icon: Monitor },
 ];
-
-async function copyText(text: string, label: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success("已复制" + label);
-  } catch {
-    toast.error("复制失败，请手动选中复制");
-  }
-}
 
 function TileSkeleton() {
   return <Skeleton className="h-28 w-full" />;
@@ -331,157 +284,6 @@ function ThemeSection() {
   );
 }
 
-/** 用户设置·连接密钥：统一连接地址 + 我的密钥 + 接入示例。 */
-function ConnectionKeysSection() {
-  const { can } = usePermissions();
-  const connection = useConnection();
-  const address = effectiveBaseUrl(connection.data);
-  // 端口 0/缺失 = 数据面未启用（外部数据面）：不拼 /v1，也不提供会复制出 host:0 的按钮。
-  const dataPlaneEnabled = isDataPlaneEnabled(connection.data);
-  const baseUrl = dataPlaneEnabled ? address + "/v1" : address;
-  const canReadKeys = can("apikeys:read");
-  const keys = useQuery({
-    queryKey: ["api-keys", "settings"],
-    queryFn: async () => (await controlPlane.clientKeys.list()).items,
-    enabled: canReadKeys,
-    retry: false,
-  });
-
-  const curlSample = [
-    "curl " + baseUrl + "/chat/completions \\",
-    '  -H "Authorization: Bearer sk-ss-你的连接密钥" \\',
-    '  -H "Content-Type: application/json" \\',
-    '  -d \'{"model":"glm","messages":[{"role":"user","content":"你好"}],"stream":true}\'',
-  ].join("\n");
-
-  return (
-    <SettingsGrid>
-      <SettingsTile
-        title="统一连接地址"
-        hint={
-          connection.isPending
-            ? "读取连接设置…"
-            : connection.data?.configured
-              ? "来自运营设置，所有用户共用"
-              : dataPlaneEnabled
-                ? dataPlanePortCopy("address-default")
-                : dataPlanePortCopy("address-disabled")
-        }
-        action={
-          <Badge tone={connection.data?.configured ? "info" : "neutral"}>
-            {connection.data?.configured ? "已配置" : dataPlaneEnabled ? "默认" : "未启用"}
-          </Badge>
-        }
-        className="md:col-span-3 xl:col-span-2"
-      >
-        <p className="break-all font-mono text-2sm text-title">
-          {connection.isPending ? "读取中…" : address}
-        </p>
-        <div className="flex gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={connection.isPending || !dataPlaneEnabled}
-            onClick={() => void copyText(address, "连接地址")}
-          >
-            <Copy className="h-3.5 w-3.5" />
-            复制
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={connection.isPending || !isPortEnabled(connection.data?.default_port)}
-            onClick={() => void copyText(defaultBaseUrl(connection.data?.default_port), "默认地址")}
-          >
-            默认地址
-          </Button>
-        </div>
-      </SettingsTile>
-      <SettingsTile
-        title="Base URL"
-        hint="OpenAI 兼容客户端填这个地址。"
-        className="md:col-span-3 xl:col-span-2"
-      >
-        <p className="break-all font-mono text-2sm text-title">
-          {connection.isPending ? "读取中…" : baseUrl}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={connection.isPending || !dataPlaneEnabled}
-          onClick={() => void copyText(baseUrl, "Base URL")}
-        >
-          <Copy className="h-3.5 w-3.5" />
-          复制
-        </Button>
-      </SettingsTile>
-      <SettingsTile
-        title="我的密钥"
-        hint={
-          canReadKeys
-            ? "只展示掩码；明文只在创建时返回一次。"
-            : "当前角色没有 apikeys:read，请联系管理用户获取密钥。"
-        }
-        className="md:col-span-3 xl:col-span-2"
-      >
-        {!canReadKeys ? (
-          <p className="text-2xs text-faint">无查看密钥权限。</p>
-        ) : keys.isPending ? (
-          <Skeleton className="h-6 w-full" />
-        ) : keys.isError ? (
-          <p className="text-2xs text-danger-text">
-            密钥列表加载失败：{(keys.error as Error).message}
-          </p>
-        ) : (keys.data?.length ?? 0) === 0 ? (
-          <p className="text-2xs text-faint">还没有连接密钥。</p>
-        ) : (
-          <ul className="space-y-1">
-            {(keys.data ?? []).slice(0, 5).map((item) => (
-              <li key={item.id} className="flex items-center gap-1.5 text-2xs">
-                <span className="font-mono text-title">{item.mask}</span>
-                <Badge tone={item.status === "active" ? "success" : "warning"}>
-                  {item.status === "active" ? "启用" : "关闭"}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-        {canReadKeys && (
-          <Link to="/client-keys" className="text-2xs text-primary hover:underline">
-            去连接密钥页管理 →
-          </Link>
-        )}
-      </SettingsTile>
-      <SettingsTile
-        title="接入示例"
-        hint="把占位密钥换成你的连接密钥。"
-        className="md:col-span-3 xl:col-span-6"
-      >
-        {connection.isPending ? (
-          <Skeleton className="h-16 w-full" />
-        ) : dataPlaneEnabled ? (
-          <>
-            <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-2 text-2xs leading-5">
-              <code className="font-mono text-body">{curlSample}</code>
-            </pre>
-            <Button
-              variant="outline"
-              size="sm"
-              className="self-start"
-              onClick={() => void copyText(curlSample, "接入示例")}
-            >
-              <Copy className="h-3.5 w-3.5" />
-              复制
-            </Button>
-          </>
-        ) : (
-          <p className="text-2xs text-faint">{dataPlanePortCopy("example-disabled")}</p>
-        )}
-      </SettingsTile>
-    </SettingsGrid>
-  );
-}
-
 /** 用户设置·我的花费：ticket 17 直接复用 /api/v1/bills/my-spend，和账单页同一口径。 */
 function SpendSection() {
   const { can } = usePermissions();
@@ -577,84 +379,14 @@ function SpendSection() {
   );
 }
 
-/** 用户设置·通知偏好：仅存储，不实现投递（spec 明确）。 */
-function NotificationsSection() {
-  const prefs = usePreferencesSync();
-  const save = useSavePreferences();
-  const [draft, setDraft] = useState<UserPreferences | null>(null);
-
-  useEffect(() => {
-    if (prefs.preferences) setDraft(prefs.preferences);
-  }, [prefs.preferences]);
-
-  const current = draft ?? prefs.preferences;
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(prefs.preferences);
-
-  const toggle = (key: NotifyKey, value: boolean) => setDraft({ ...current, [key]: value });
-
-  return (
-    <SettingsGrid>
-      {NOTIFY_PREFS.map((item) => (
-        <SettingsTile key={item.key} title={item.title} hint={item.hint}>
-          <Switch
-            checked={current[item.key]}
-            onCheckedChange={(value) => toggle(item.key, value)}
-            aria-label={item.title}
-          />
-        </SettingsTile>
-      ))}
-      <SettingsTile
-        title="个人简介"
-        hint="会随偏好一起保存，最多 500 字。"
-        className="md:col-span-3 xl:col-span-3"
-      >
-        <Textarea
-          value={current.bio}
-          maxLength={500}
-          rows={3}
-          onChange={(event) => setDraft({ ...current, bio: event.target.value })}
-          placeholder="一句话介绍自己（可选）"
-          aria-label="个人简介"
-        />
-      </SettingsTile>
-      <SettingsTile
-        title="保存"
-        hint="通知偏好只存储、不投递；保存后本账号生效。"
-        className="md:col-span-3 xl:col-span-6"
-      >
-        <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!dirty || save.isPending}
-            onClick={() =>
-              save.mutate(current, {
-                onSuccess: () => toast.success("通知偏好已保存"),
-                onError: (error) => toast.error("保存失败", { description: error.message }),
-              })
-            }
-          >
-            <Save className="h-3.5 w-3.5" />
-            {save.isPending ? "保存中…" : "保存通知偏好"}
-          </Button>
-          {dirty && <span className="text-2xs text-warning-text">有未保存的改动</span>}
-        </div>
-      </SettingsTile>
-    </SettingsGrid>
-  );
-}
-
-/** 用户设置：个人资料 / 主题 / 连接密钥 / 我的花费 / 通知偏好（ticket 16）。 */
+/** 用户设置：个人资料 / 主题 / 我的花费（票 63：连接密钥归连接密钥页，通知/简介删除）。 */
 export function SettingsPage() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((item) => item.key === section) ?? SECTIONS[0]!;
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="用户设置"
-        description="只影响你自己的账号与浏览器；连接地址来自运营设置，所有用户共用。"
-      />
+      <PageHeader title="用户设置" description="只影响你自己的账号与浏览器。" />
 
       <nav
         aria-label="用户设置子导航"
@@ -681,9 +413,7 @@ export function SettingsPage() {
 
       {active.key === "profile" && <ProfileSection />}
       {active.key === "theme" && <ThemeSection />}
-      {active.key === "tokens" && <ConnectionKeysSection />}
       {active.key === "spend" && <SpendSection />}
-      {active.key === "notifications" && <NotificationsSection />}
     </div>
   );
 }

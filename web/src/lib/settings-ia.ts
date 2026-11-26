@@ -12,10 +12,6 @@ export const PREFERENCES_QUERY_KEY = ["auth", "preferences"] as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: "system",
-  notify_email: true,
-  notify_browser: false,
-  notify_weekly: true,
-  bio: "",
 };
 
 /** URL 校验：http(s) + 主机名，不允许账号密码/query/hash；空串 = 自动。 */
