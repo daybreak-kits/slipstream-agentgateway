@@ -91,6 +91,7 @@ import type {
   FlowQuery,
   HealthReport,
   HeatmapQuery,
+  MarginReport,
   ReportWindow,
   ReportsOperations,
   RevisionLike,
@@ -490,6 +491,17 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
         path: "/api/v1/reports/heatmap?range=" + query.range + "&metric=" + query.metric,
         options,
       }),
+    margin: (query, options) => {
+      const params = new URLSearchParams({
+        from_ms: String(query.fromMs),
+        to_ms: String(query.toMs),
+      });
+      return request<MarginReport>({
+        method: "GET",
+        path: "/api/v1/reports/margin?" + params.toString(),
+        options,
+      });
+    },
     flow: (query: FlowQuery, options) => {
       const params = new URLSearchParams(windowQuery(query.window));
       params.set("metric", query.metric);

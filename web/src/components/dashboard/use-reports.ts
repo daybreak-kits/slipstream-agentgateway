@@ -8,9 +8,10 @@ import type {
   TimeseriesReportOut,
 } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
-import type { ReportWindow } from "@/lib/control-plane/operations/reports";
+import type { MarginReport, ReportWindow } from "@/lib/control-plane/operations/reports";
 
 import { timeWindowKey, timeWindowUsable, type TimeWindow } from "@/components/time-range-picker";
+import { timeWindowBounds } from "@/components/time-range-picker/window";
 
 import { normalizeTimeseries } from "./report-types";
 import type {
@@ -93,6 +94,23 @@ export function useReportsLatency(window: TimeWindow) {
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }): Promise<LatencyReportOut> => {
       return controlPlane.reports.latency(toReportWindow(window), { signal });
+    },
+  });
+}
+
+/**
+ * 毛利报表（票65）：后端只收 from_ms/to_ms，这里用展示口径的本地边界换算；
+ * 查询仍由后端按报表时区聚合，与卡片上的时间标签允许有秒级误差。
+ * 只有 billing:cost 的看板块会挂这个 hook，无权限用户不会发出请求。
+ */
+export function useReportsMargin(window: TimeWindow) {
+  return useQuery({
+    queryKey: ["reports", "margin", ...timeWindowKey(window)],
+    enabled: timeWindowUsable(window),
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }): Promise<MarginReport> => {
+      const { fromMs, toMs } = timeWindowBounds(window);
+      return controlPlane.reports.margin({ fromMs, toMs }, { signal });
     },
   });
 }

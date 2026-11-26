@@ -11,6 +11,8 @@ import type {
 } from "@/generated/contract";
 import type { TimeWindow } from "@/components/time-range-picker";
 
+import type { MarginReport } from "@/lib/control-plane/operations/reports";
+
 import type {
   HeatmapMetric,
   HeatmapRange,
@@ -675,6 +677,30 @@ export function mockOverview(): ReportsOverviewOut {
         total: { samples: 20_455, p50_ms: 706, p75_ms: 1_265, p95_ms: 2_320 },
       },
     },
+    estimate_note: ESTIMATE,
+  };
+}
+
+/** 毛利报表（票65）：与 mockOverview 同一组金额，卡片和趋势读数一致。 */
+export function mockMargin(query: { fromMs: number; toMs: number }): MarginReport {
+  const cost = 62_400_000;
+  const charge = 96_800_000;
+  return {
+    from_ms: query.fromMs,
+    to_ms: query.toMs,
+    report_currency: CURRENCY,
+    by_currency: {
+      [CURRENCY]: {
+        charge_micro: charge,
+        cost_micro: cost,
+        margin_micro: charge - cost,
+        fx_rate_micro_to_report: 1_000_000,
+      },
+    },
+    report_currency_margin_micro: charge - cost,
+    report_currency_charge_micro: charge,
+    report_currency_cost_micro: cost,
+    fx_missing: [],
     estimate_note: ESTIMATE,
   };
 }

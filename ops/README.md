@@ -19,7 +19,7 @@
 维护者不用再记十几个脚本，跑一条就够。类 Unix 用 `ops/verify.sh`，Windows 用 `ops/verify.ps1`，两者行为一致。
 
 ```bash
-bash ops/verify.sh            # 默认：后端规范/格式/类型零新增/分层/SQLite 全部测试、生成物、前端类型/规范/单测/三项契约/构建与包体、路由审计、术语严格模式
+bash ops/verify.sh            # 默认：后端规范/格式/类型零新增/分层/SQLite 全部测试、生成物、前端类型/规范/单测/三项契约/构建与包体（含看板页预算）、路由审计、术语严格模式
 bash ops/verify.sh --fast     # 提交前快速档（约 20 秒）：ruff check、ruff format --check、npm typecheck、npm lint、npm test、路由审计、术语严格模式
 bash ops/verify.sh --full     # 默认 + 有条件才跑项：PostgreSQL 后端一遍、依赖基座网关二进制的测试
 ```
@@ -88,12 +88,12 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `repo-endpoint-inventory` | `python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py` | ~2s | 接口清单闸（票 54）：后端 OpenAPI 里的每个 `/api/` 操作，要么被前端请求层 `web/src/lib/control-plane/http-adapter.ts` 调用，要么写进 `ops/checks/endpoint_whitelist.json` 并写明 reason；反过来，请求层调用了后端没有的路径也失败。白名单里「界面已经调用」的条目只告警（提醒删掉），「后端已经不存在」的条目失败。脚本最后还会删一条白名单、注入一个不存在的调用自证两个方向都能抓住 | 界面要用的接口就补到请求层；暂时没人用的接口写进白名单并写清给谁用（测试/验收脚本/运维）或哪张票接界面；reason 空着、条目过期都会被拦 |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
-| `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，225 例） | `npx vitest run <文件>` 单跑 |
+| `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，383 例） | `npx vitest run <文件>` 单跑 |
 | `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页等 146 条（SSR DOM + 源码契约） | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
 | `frontend-contract-semantic-dirty` | `cd web && node scripts/check-semantic-dirty.mjs` | ~1s | 语义化与脏标记契约（保存态、只读、未保存数量等） | 按失败断言名找页面；脏标记要走统一的表单状态，不要页面各自为政 |
 | `frontend-contract-flow-mock` | `cd web && node scripts/check-flow-mock.mjs` | ~1s | 主流程在 mock 数据下的契约（重试、投影、focus/topN 等） | 按断言名看对应流程；mock 数据与真实接口字段必须一致 |
 | `frontend-build` | `cd web && npx vite build --outDir <仓库外临时目录> --emptyOutDir` | ~8s | 生产构建能过 | 看 vite 报错；本机 agent 沙箱里 esbuild 可能删不掉自己的临时文件（`remove ...: Access is denied`），把 `node_modules/@esbuild/win32-x64/esbuild.exe` 复制到普通目录再设 `ESBUILD_BINARY_PATH` 指过去即可（沙箱专有，不是项目问题） |
-| `frontend-bundle-check` | `cd web && node scripts/check-bundle.mjs <构建目录>` | ~1s | 包体：首包 gzip ≤220KB、独立 echarts 按需 chunk、JS chunk ≥20、单 chunk gzip ≤400KB | 首包超了就别把大依赖拉进首屏（echarts 走 lazy）；chunk 不够说明路由级 lazy 掉了；单 chunk 太大就拆 vendor。阈值可用 `BUNDLE_MAX_FIRST_LOAD_KB` / `BUNDLE_MIN_CHUNKS` / `BUNDLE_MAX_CHUNK_KB` 覆盖，但别为了绿而调 |
+| `frontend-bundle-check` | `cd web && node scripts/check-bundle.mjs <构建目录>` | ~1s | 包体：首包 gzip ≤220KB、独立 echarts 按需 chunk、JS chunk ≥20、单 chunk gzip ≤400KB、数据看板这一页压缩后 ≤500KB（br，含首包+看板依赖+毛利块），且产物与 package.json 里没有 recharts | 首包超了就别把大依赖拉进首屏（echarts 走 lazy）；chunk 不够说明路由级 lazy 掉了；单 chunk 太大就拆 vendor；看板页超了先查是否又把图表库/大依赖拉进看板，毛利块必须是动态 chunk。阈值可用 `BUNDLE_MAX_FIRST_LOAD_KB` / `BUNDLE_MIN_CHUNKS` / `BUNDLE_MAX_CHUNK_KB` / `BUNDLE_DASHBOARD_MAX_KB` 覆盖，但别为了绿而调 |
 | `repo-route-audit` | `node ops/checks/route-audit.mjs` | <1s | `web/src/routes.ts` 与 `ops/checks/routes.json` 逐字一致，动态路由/权限/标题对得上 | 改过路由就 `cd web && npm run routes:json` 重新生成清单再提交；权限或标题对不上按提示补齐 |
 | `repo-terminology` | `node ops/checks/terminology_audit.mjs --strict` | ~1s | 术语与品牌资产：词元、连接密钥、上游密钥、公开模型、上游模型、成员等；`--strict` 时 warn 也失败 | 按提示改文案（界面文案才算，`*.test.ts`/`__tests__` 已排除）；基线 `ops/checks/terminology_baseline.json` 只减不增 |
 | `backend-pytest-postgres`（`--full`） | `cd api && SLIPSTREAM_TEST_DATABASE_URL=... .venv/Scripts/python.exe -m pytest` | ~4m15s | 同一套测试在 PostgreSQL 上再跑一遍（脚手架见 `api/tests/dialect.py`） | 连不上先按 `docs/plans/w10-00-basics.md` 第 3 节确认测试库还在；方言差异按 `dialect.py` 的开关处理，别改夹具绕过去 |

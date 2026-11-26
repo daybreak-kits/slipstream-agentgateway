@@ -5,6 +5,7 @@ import { DashboardKpis } from "@/components/dashboard/metric-cards";
 import { PageHeader } from "@/components/layout/page-header";
 import { HeatmapCard } from "@/components/dashboard/heatmap";
 import { LatencyCards } from "@/components/dashboard/latency-cards";
+import { MarginSection } from "@/components/dashboard/margin-section";
 import {
   estimateNoteText,
   parseChartView,
@@ -18,7 +19,8 @@ import { TimeRangePicker, type TimeWindow } from "@/components/time-range-picker
 import { Button } from "@/components/ui/button";
 
 /**
- * 看板 v3（F1 重构）：区间选择器 → 八卡 → 趋势（柱形/面积/分流）→ 延迟分位 → 热力图。
+ * 看板 v3（F1 重构）：区间选择器 → 八卡 → 趋势（柱形/面积/分流）→ 毛利（仅成本权限）→
+ * 延迟分位 → 热力图。毛利块自己按 billing:cost 懒加载，无权限用户不下载也不请求。
  * 区间状态 {kind:"range",value} | {kind:"custom",fromMs,toMs} 归 TimeRangePicker 所有，
  * 进全部报表 queryKey；keepPreviousData + AbortController 保证切换平滑、连点不排队。
  * ?tab= 写 URL 与旧系统一致；桶边界与币种全部来自接口，前端不自算。
@@ -101,6 +103,8 @@ export function DashboardPage() {
           onSeriesRetry={() => void series.refetch()}
         />
       </div>
+
+      <MarginSection window={timeWindow} />
 
       <LatencyCards
         window={timeWindow}
