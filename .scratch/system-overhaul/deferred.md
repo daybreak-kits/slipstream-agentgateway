@@ -55,3 +55,17 @@
 8. **未加版本前置条件的端点**：上游密钥行的 PATCH/DELETE、/model-targets/batch、成员 DELETE（它们会递增上游/公开模型版本，但不校验前端持有的版本）。
 9. **mask 的口径**：交底说删「前端声明了、后端不返回的 mask」，代码事实是 ApiKeyOut.mask 后端确实返回、予以保留；真正不返回的是签发结果里的 mask，已从 IssuedApiKey 删除（只留 id/key）。
 10. **范围外顺手**：admin_roles PATCH、成员 PATCH、上游 transforms PUT 也加了版本校验；顺手修了票 50 遗留的 mypy 新增（api/src/l06_api/routers_my_models.py:52）。GET /api/v1/reports/trend、POST /api/v1/upstreams/{id}/test-connection、GET /api/v1/users/{id}/balance/precheck 属票 54（甲-5）删除，本票未动。
+
+## 7. 票 55/56/57/59 的偏离（2026-11-27 记录）
+
+- **票 55**：运行态探测做成独立 RuntimeProbe Protocol + 模块级默认实现（没有往 DataPlaneAdapter 加强制方法，契约测试要求 FakeAdapter 仍合法）；工厂按次解析适配器；conftest 默认 SLIPSTREAM_AG_ADMIN_ADDR=off 并还原；Windows 关闭端口 connect 拒绝约 2 秒，离线检测实际约 17 秒。
+- **票 56**：真实 AG 1.7 在 file store 下 /api/runtime 的 configReload.synchronized 恒 true（20ms×400 次不变），确认改为 GET /api/config/effective 连续 2 次与渲染结果比对（不可用回退 runtime）；渲染新增由部署 secret_key 确定性派生的 config.session.key，避免网关重写监视文件造成假 404；充值从 keep-booked 改为严格事务（网关确认失败会回滚充值并 502），产品需知悉；reconcile/usage_pull 保留 booked-then-apply（ADR-038 例外）；既有 tests/real_gateway/test_gateway_contract.py 仍用旧 /admin 路径，留给 W7 清。
+- **票 57**：
+  1. 上限清理排除当前 active 版本（保证启动对账/失败恢复可重放），完整内容条数可能等于上限+1。
+  2. 未按 ADR-037 #5 在服务端禁止回滚「自动调整」版本（票面只要求摘要行不能回滚），票 61 只在前端展开；是否服务端限制待用户审核。
+  3. trigger 只有枚举值（manual/auto/rollback），中文「自动调整」留给票 61 前端渲染。
+  4. 回滚确认在 file store 只能依赖 synchronized（项目无 YAML 解析器，config_matches 只收 GatewayIR），管理接口 off 视同成功；「已生效」由 real_gateway 数据面请求证明。
+  5. 上游「展示名/备注」在 W2 schema 无对应列，用 upstream.alias/upstream.name、cost_*、markup_bp、public.note 作等价验证；上游模型 name 是调用名，改它算内容变化。
+  6. AG 适配器 marker/applied_hash 语义改为归一化内容哈希：票 56 之前产生的含 config.session 的旧行会触发一次启动重下发（每次启动重复，直到被新版本取代）；生产/主仓行无 config.session，不受影响。
+  7. 手动同内容下发仍重新下发但不新增版本（ADR-037 #4）。
+- **票 59**：写操作前端超时放宽到 180 秒（5 个以上保存同时排队仍可能被前端先判超时）；价格页等少量入口沿用原通知文案；无 DOM 测试栈，反馈类组件靠静态渲染与 mock 验证。
