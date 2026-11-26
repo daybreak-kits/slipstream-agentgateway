@@ -6,7 +6,9 @@ touched:
 * GET/PUT /api/v1/settings      - typed settings row (label + updated_at)
 * GET /api/v1/audit-logs        - paged, filterable audit trail
 * GET /api/v1/config/revisions/latest - newest revision (404 when none)
-* GET /api/v1/system-status     - daily status check results + notices (W6 ticket 08)
+* GET /api/v1/system-status     - daily status check results + notices (W6 ticket 08);
+  since W10 ticket 55 it also carries the gateway runtime and startup checks
+* GET /api/v1/gateway/runtime    - gateway runtime: online/version/sync/config verdict
 
 The GET /api/v1/overview alias of /api/v1/reports/overview was retired by W10
 ticket 54: the console always called the report route itself.
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,7 +28,7 @@ from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import AuditLogORM, ConfigRevisionORM
 from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
-from l05_service import auth, settings_schema, status_notice
+from l05_service import auth, runtime_status, settings_schema, status_notice
 from l05_service.concurrency import require_section_version
 from l06_api.deps import current_principal, get_adapter, page_params, require, session_of
 from l06_api.list_models import AuditLogOut
@@ -141,13 +143,31 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
 
 
 @router.get("/api/v1/system-status")
-def system_status(session: Session = Depends(session_of)) -> dict[str, Any]:
+def system_status(request: Request, session: Session = Depends(session_of)) -> dict[str, Any]:
     """每日状态检查结果与当前提醒（W6 ticket 08）；通知中心轮询此端点。
 
     全局会话门已挡未登录；不设权限键——状态提醒面向所有登录用户的通知中心，
     权限收紧会让成员端轮询 403 并在通知中心刷查询失败（票07 语义）。
+
+    W10 票 55 只做加法：既有的 checked_at/backend_version/checks/notices 原样
+    保留（W6 前端在用），另加 runtime（运行态与配置判定）与 startup（启动检查）。
     """
-    return status_notice.read_status(session)
+    payload = status_notice.read_status(session)
+    payload["runtime"] = runtime_status.read_runtime(request.app.state, session)
+    payload["startup"] = runtime_status.startup_payload(
+        getattr(request.app.state, "startup_report", None)
+    )
+    return payload
+
+
+@router.get("/api/v1/gateway/runtime")
+def gateway_runtime(request: Request, session: Session = Depends(session_of)) -> dict[str, Any]:
+    """基座网关运行态（W10 票 55）：在线否、版本、同步、最后报错与配置判定。
+
+    与 /api/v1/system-status 同口径：登录即可读，不设权限键。票 60 才在右上角
+    与系统状态分区接线；在那之前接口清单闸按白名单放行这一条。
+    """
+    return runtime_status.read_runtime(request.app.state, session)
 
 
 @router.get("/api/v1/connection")

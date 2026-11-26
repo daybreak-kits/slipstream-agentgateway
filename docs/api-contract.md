@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：84 条路径 / 115 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：85 条路径 / 116 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -949,6 +949,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/connection` | Connection Info | 无 |
 | GET | `/api/v1/fx` | List Fx | `prices:read` |
 | PUT | `/api/v1/fx` | Put Fx | `prices:write` |
+| GET | `/api/v1/gateway/runtime` | Gateway Runtime | 无 |
 | GET | `/api/v1/guardrails` | Guardrails | `policies:read` |
 | PUT | `/api/v1/guardrails` | Update Guardrails | `policies:write` |
 | DELETE | `/api/v1/guardrails` | Reset Guardrails | `policies:write` |

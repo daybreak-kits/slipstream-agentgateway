@@ -24,8 +24,9 @@ from l01_core.settings import DEV_ADMIN_PASSWORD, DEV_SECRET_KEY, get_settings
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ApiKeyORM, UpstreamORM
 from l04_repo.repository import ensure_settings_row
-from l05_service import auth, auto_public, roles, user_tree
+from l05_service import auth, auto_public, roles, runtime_status, user_tree
 from l05_service.concurrency import unique_conflict
+from l06_api.adapter_factory import make_adapter
 from l06_api.auth_middleware import AdminSessionMiddleware
 from l06_api.error_text import validation_error_lines
 from l06_api.money_filter import MoneyVisibilityMiddleware
@@ -445,6 +446,9 @@ def create_app(
     # 单端口部署：构建后的管理台（web/dist）由控制面在 3700 同源托管。
     # dist 不存在时静默跳过（pytest / 纯 API 模式），不阻塞控制面启动。
     mount_web_console(app)
+    # W10 票 55（甲-3）：运行态探测循环挂在应用生命周期上，每 15 秒问一次基座
+    # 网关；答案只挂在 app.state 上，不写库。启动时也探测一次：不在线不阻止启动。
+    runtime_status.start_runtime_probe(app, make_adapter(settings))
 
     def _resolve_request_id(request: Request) -> str:
         """One request id per request: minted by the outer middleware below.

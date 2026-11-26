@@ -38,6 +38,12 @@
       "consumer": "W4 日志页刷新按钮"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/gateway/runtime",
+      "reason": "票60右上角状态与系统状态分区接入：W4 先交付只读运行态（在线/版本/同步/配置判定），界面由票 60 的右上角基座网关状态与系统状态分区消费；接线后从白名单删除。",
+      "consumer": "票 60 右上角状态与系统状态分区"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/users/{user_id}/balance/refund",
       "reason": "余额退款：W5 接进用户管理的账本抽屉（退款按钮），现在只有测试在用。",

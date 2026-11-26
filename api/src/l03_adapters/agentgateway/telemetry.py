@@ -27,13 +27,14 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
 from l01_core.settings import get_settings
+from l01_core.timeutil import now_ms
 from l02_domain.models import AttemptSink, RequestAttempt
 from l03_adapters.agentgateway.otel import DecodedSpan, OtlpDecodeError, decode_trace_export
 
@@ -290,8 +291,26 @@ def _authorize(request: Request, token: str) -> bool:
     return False
 
 
-def create_telemetry_app(sink: AttemptSink, *, token: str | None = None) -> FastAPI:
-    """The adapter-private OTLP app; no console auth or system middleware."""
+def _record_push(app: FastAPI, on_push: Callable[[int], None] | None) -> None:
+    """记下「上次收到尝试链的时间」：只在内存（app.state），不写库（票 55）。"""
+    pushed_at = now_ms()
+    app.state.last_attempt_push_at_ms = pushed_at
+    if on_push is not None:
+        on_push(pushed_at)
+
+
+def create_telemetry_app(
+    sink: AttemptSink,
+    *,
+    token: str | None = None,
+    on_push: Callable[[int], None] | None = None,
+) -> FastAPI:
+    """The adapter-private OTLP app; no console auth or system middleware.
+
+    Every accepted push (a decoded export, with or without attempt spans) stamps
+    app.state.last_attempt_push_at_ms and calls on_push so the control plane can
+    mirror it; rejected pushes (401/413/415/400/500) leave the stamp alone.
+    """
     resolved_token = trace_token() if token is None else token
     app = FastAPI(
         title="slipstream-agentgateway-telemetry",
@@ -300,6 +319,8 @@ def create_telemetry_app(sink: AttemptSink, *, token: str | None = None) -> Fast
         redoc_url=None,
         openapi_url=None,
     )
+    # 从未收到推送时是 0；控制台把它渲染成空字符串（票 55）。
+    app.state.last_attempt_push_at_ms = 0
 
     @app.post(TRACE_PATH)
     async def receive_traces(request: Request) -> Response:
@@ -318,13 +339,13 @@ def create_telemetry_app(sink: AttemptSink, *, token: str | None = None) -> Fast
             logger.warning("丢弃非法 OTLP traces 请求：%s", exc)
             return Response(status_code=400, content=b"invalid OTLP trace payload")
         attempts = decode_attempts(spans)
-        if not attempts:
-            return Response(status_code=200, media_type="application/x-protobuf", content=b"")
-        try:
-            sink(attempts)
-        except Exception:
-            logger.exception("请求尝试入库失败（本次导出丢弃，接收器继续服务）")
-            return Response(status_code=500, content=b"attempt ingestion failed")
+        if attempts:
+            try:
+                sink(attempts)
+            except Exception:
+                logger.exception("请求尝试入库失败（本次导出丢弃，接收器继续服务）")
+                return Response(status_code=500, content=b"attempt ingestion failed")
+        _record_push(app, on_push)
         logger.debug("OTLP traces 接收：decoded=%d attempts=%d", len(spans), len(attempts))
         return Response(status_code=200, media_type="application/x-protobuf", content=b"")
 
@@ -354,9 +375,10 @@ class TelemetryReceiver:
         host: str | None = None,
         port: int | None = None,
         token: str | None = None,
+        on_push: Callable[[int], None] | None = None,
     ) -> None:
         self.token = trace_token() if token is None else token
-        self.app = create_telemetry_app(sink, token=self.token)
+        self.app = create_telemetry_app(sink, token=self.token, on_push=on_push)
         self.host = trace_bind() if host is None else host
         self.port = trace_port() if port is None else int(port)
         self._server: uvicorn.Server | None = None
@@ -431,7 +453,12 @@ class TelemetryReceiver:
 
 def wire_telemetry(app: FastAPI, sink: AttemptSink) -> TelemetryReceiver:
     """Attach the adapter telemetry lifecycle; returns it for tests."""
-    receiver = TelemetryReceiver(sink)
+
+    def _on_push(pushed_at: int) -> None:
+        # 接收端在适配层自己的进程/线程里；控制面只记时间，不碰推送里的其它东西。
+        app.state.telemetry_last_push_at_ms = pushed_at
+
+    receiver = TelemetryReceiver(sink, on_push=_on_push)
 
     def _start() -> None:
         set_export_enabled(receiver.start())
@@ -441,6 +468,7 @@ def wire_telemetry(app: FastAPI, sink: AttemptSink) -> TelemetryReceiver:
         receiver.stop()
 
     app.state.agentgateway_telemetry = receiver
+    app.state.telemetry_last_push_at_ms = 0
     app.router.add_event_handler("startup", _start)
     app.router.add_event_handler("shutdown", _stop)
     return receiver

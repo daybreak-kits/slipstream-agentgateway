@@ -265,6 +265,9 @@ def engine_and_sessionmaker():
     # Hermetic tests: never invoke an installed gateway binary from the HTTP
     # layer; the real --validate-only path has its own opt-in test.
     os.environ["SLIPSTREAM_AG_BINARY"] = ""
+    # 票 55：运行态探测默认关（off），任何测试都不会去敲宿主机 15000 上可能
+    # 正在运行的真实基座网关；要测探测的用例自己设 SLIPSTREAM_AG_ADMIN_ADDR。
+    os.environ["SLIPSTREAM_AG_ADMIN_ADDR"] = "off"
     reset_settings_cache()
     # The adapter deployment namespace caches its own env read (ADR-029 t04);
     # keep it in step with the settings cache so each test sees its env.

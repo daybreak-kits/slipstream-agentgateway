@@ -38,6 +38,7 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
+from l03_adapters.spi import probe_runtime
 from l04_repo import base as schema_base
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l05_service.attempts import build_attempt_sink
@@ -192,6 +193,40 @@ def _check_telemetry() -> tuple[StartupCheck, StartupCheck | None]:
     return bind_check, port_check
 
 
+def _check_gateway() -> StartupCheck:
+    """非必要项：启动时向基座网关问一次运行态（W10 票 55 甲-3）。
+
+    不在线只记降级、绝不阻止启动：控制台照常可用，系统状态里显示基座网关
+    离线；管理接口关掉时在这里记为「无法确认」而不是「离线」。
+    """
+    try:
+        info = probe_runtime(make_adapter(get_settings()))
+    except Exception as exc:  # noqa: BLE001 - 启动检查不能自己把启动搞挂
+        return StartupCheck(
+            "gateway_online",
+            "基座网关在线",
+            False,
+            f"运行态探测失败（{_safe_error_text(exc)}）；不阻止启动，系统状态里显示降级",
+        )
+    if not info.available:
+        return StartupCheck(
+            "gateway_online",
+            "基座网关在线",
+            False,
+            "管理接口未启用（off），运行态无法确认；不阻止启动",
+        )
+    if not info.online:
+        detail = info.last_error or "暂时连不上管理接口"
+        return StartupCheck(
+            "gateway_online",
+            "基座网关在线",
+            False,
+            f"{detail}；不阻止启动，系统状态里显示降级",
+        )
+    version = f"版本 {info.version}" if info.version else "管理接口已应答"
+    return StartupCheck("gateway_online", "基座网关在线", True, version)
+
+
 def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport:
     """Evaluate the startup contract once; the caller decides refuse vs warn."""
     necessary = [_check_database(session_factory)]
@@ -200,7 +235,8 @@ def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport
     necessary.append(_check_config_dir())
     bind_check, port_check = _check_telemetry()
     necessary.append(bind_check)
-    degraded = [port_check] if port_check is not None else []
+    # 基座网关在线是非必要项：不在线只降级（W10 票 55）；遥测端口同理。
+    degraded = [check for check in (port_check, _check_gateway()) if check is not None]
     return StartupReport(necessary=tuple(necessary), degraded=tuple(degraded))
 
 

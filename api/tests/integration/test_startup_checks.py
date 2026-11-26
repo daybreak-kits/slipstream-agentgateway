@@ -195,3 +195,40 @@ def test_instance_lock_is_exclusive_inside_one_process(tmp_path):
     replacement = InstanceLock(tmp_path / ".lock")
     replacement.acquire()
     replacement.release()
+
+
+def test_gateway_admin_off_is_recorded_as_cannot_confirm(engine_and_sessionmaker):
+    """票 55：管理接口关掉时启动检查记「无法确认」，不是「离线」，也不阻止启动。"""
+    _, factory = engine_and_sessionmaker
+    report = startup_checks(session_factory=factory)
+    assert report.refused is False
+    assert all(check.ok for check in report.necessary)
+    degraded = {check.key: check for check in report.degraded}
+    assert degraded["gateway_online"].ok is False
+    assert "无法确认" in degraded["gateway_online"].detail
+
+
+def test_gateway_offline_boots_with_a_degraded_item(engine_and_sessionmaker, monkeypatch, caplog):
+    """票 55：启动时基座网关不在线只降级，控制面照常启动。"""
+    _, factory = engine_and_sessionmaker
+    free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    free.bind(("127.0.0.1", 0))
+    port = free.getsockname()[1]
+    free.close()  # 端口重新空出来：连接会被立即拒绝，相当于网关没起
+    monkeypatch.setenv("SLIPSTREAM_AG_ADMIN_ADDR", f"127.0.0.1:{port}")
+    reset_settings_cache()
+    try:
+        with caplog.at_level(logging.WARNING, logger="slipstream.startup"):
+            app = create_app(session_factory=factory, init_tables=False, jobs=False)
+        try:
+            report = app.state.startup_report
+            assert report.refused is False
+            degraded = {check.key: check for check in report.degraded}
+            assert degraded["gateway_online"].ok is False
+            assert "不阻止启动" in degraded["gateway_online"].detail
+            assert any("基座网关" in record.message for record in caplog.records)
+        finally:
+            app.state.instance_lock.release()
+    finally:
+        monkeypatch.setenv("SLIPSTREAM_AG_ADMIN_ADDR", "off")
+        reset_settings_cache()

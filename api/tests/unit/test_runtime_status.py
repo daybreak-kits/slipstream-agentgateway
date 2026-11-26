@@ -20,6 +20,8 @@ from l05_service.runtime_status import (
     CONFIG_LABELS,
     CONFIG_OK,
     CONFIG_UNKNOWN,
+    CONFIRM_DEADLINE_S,
+    CONFIRM_INTERVAL_S,
     PROBE_INTERVAL_S,
     RuntimeProbeMonitor,
     config_state,
@@ -29,6 +31,14 @@ from l05_service.runtime_status import (
 )
 
 LOGGER = "l05_service.runtime_status"
+
+
+def test_default_cadences_match_the_adr():
+    """ADR-037/甲-3：每 15 秒问一次；下发确认每半秒、最长 30 秒。"""
+    assert PROBE_INTERVAL_S == 15.0
+    assert CONFIRM_DEADLINE_S == 30.0
+    assert CONFIRM_INTERVAL_S == 0.5
+    assert RuntimeProbeMonitor(object()).interval_s == PROBE_INTERVAL_S
 
 
 class ScriptedGateway:
