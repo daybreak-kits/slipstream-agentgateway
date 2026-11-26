@@ -1,4 +1,4 @@
-"""ADR-028: adapter-owned OTLP telemetry -> RequestAttempt -> /admin/logs/{id}/attempts.
+"""ADR-028: adapter-owned OTLP telemetry -> RequestAttempt -> /api/v1/logs/{id}/attempts.
 
 The adapter receiver is exercised through its ASGI app; the control-plane DB is
 exercised through the real attempt sink. The E19 wire shape (one server root
@@ -125,7 +125,7 @@ def test_attempt_endpoint_returns_attempts_and_resolves_upstream_name(
         )
         session.commit()
 
-    response = client.get("/admin/logs/evt_trace_join/attempts")
+    response = client.get("/api/v1/logs/evt_trace_join/attempts")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["event_id"] == "evt_trace_join"
@@ -143,7 +143,7 @@ def test_attempt_endpoint_returns_attempts_and_resolves_upstream_name(
     assert [attempt["status_code"] for attempt in body["attempts"]] == [500, 200]
     assert [attempt["outcome"] for attempt in body["attempts"]] == ["error", "ok"]
 
-    item = client.get("/admin/logs").json()["items"][0]
+    item = client.get("/api/v1/logs").json()["items"][0]
     assert item["attempts_count"] == 2
     assert item["has_attempts"] is True
 
@@ -165,7 +165,7 @@ def test_log_without_attempts_returns_an_empty_list(client, engine_and_sessionma
         )
         session.commit()
 
-    response = client.get("/admin/logs/evt_no_trace/attempts")
+    response = client.get("/api/v1/logs/evt_no_trace/attempts")
     assert response.status_code == 200, response.text
     assert response.json() == {
         "event_id": "evt_no_trace",
@@ -175,7 +175,7 @@ def test_log_without_attempts_returns_an_empty_list(client, engine_and_sessionma
 
 
 def test_attempt_query_for_an_unknown_log_is_404(client):
-    response = client.get("/admin/logs/does-not-exist/attempts")
+    response = client.get("/api/v1/logs/does-not-exist/attempts")
     assert response.status_code == 404
     assert response.json()["code"] == "NOT_FOUND"
 
@@ -183,7 +183,7 @@ def test_attempt_query_for_an_unknown_log_is_404(client):
 def test_attempt_query_requires_logs_read_permission(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     created = client.post(
-        "/admin/roles",
+        "/api/v1/roles",
         json={"name": "attempt-noperm-" + uuid4().hex[:6], "permissions": []},
     )
     assert created.status_code == 201, created.text
@@ -194,13 +194,13 @@ def test_attempt_query_requires_logs_read_permission(client, engine_and_sessionm
     )
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
-    response = browser.get("/admin/logs/evt_trace_join/attempts")
+    response = browser.get("/api/v1/logs/evt_trace_join/attempts")
     assert response.status_code == 403
     assert response.json()["code"] == "FORBIDDEN"
 
 
 def test_attempt_query_requires_a_session(anon_client):
-    response = anon_client.get("/admin/logs/evt_trace_join/attempts")
+    response = anon_client.get("/api/v1/logs/evt_trace_join/attempts")
     assert response.status_code == 401
 
 

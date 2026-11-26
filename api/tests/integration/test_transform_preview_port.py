@@ -1,6 +1,6 @@
 """Ticket 03: the transform preview API answers through the SPI port.
 
-Seam: POST /admin/upstreams/{id}/transforms/preview with the adapter dependency
+Seam: POST /api/v1/upstreams/{id}/transforms/preview with the adapter dependency
 overridden. The response must mirror whatever the injected driver's
 preview_transforms returns (the concrete compiler is adapter-private), while
 keeping the existing front-end contract keys (upstream_id/before/after/skipped/
@@ -30,7 +30,7 @@ def test_preview_answer_from_the_injected_adapter_port(engine_and_sessionmaker):
     admin_id = make_admin(factory, username="preview-port")
     client.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
 
-    response = client.post("/admin/upstreams/ups_any/transforms/preview", json=TRANSFORMS)
+    response = client.post("/api/v1/upstreams/ups_any/transforms/preview", json=TRANSFORMS)
 
     assert response.status_code == 200, response.text
     body = response.json()

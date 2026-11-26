@@ -1128,7 +1128,7 @@ async function main() {
     console.error(String((error && error.message) || error));
     process.exit(2);
   }
-  const health = await fetch(API + "/admin/health").catch((error) => ({ ok: false, status: 0, error: String(error.message || error) }));
+  const health = await fetch(API + "/api/v1/health").catch((error) => ({ ok: false, status: 0, error: String(error.message || error) }));
   if (!health.ok) {
     console.error("控制面不可达：" + API);
     process.exit(2);
@@ -1146,7 +1146,7 @@ async function main() {
     page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
     page.on("response", (response) => {
       const url = response.url();
-      if (!url.includes("/admin/")) return;
+      if (!url.includes("/api/v1/")) return;
       const status = response.status();
       const method = response.request().method();
       if (status >= 500) addIssue("网络", "http", method + " " + url.replace(/^https?:\/\/[^/]+/, "") + " -> " + status);
@@ -1161,7 +1161,7 @@ async function main() {
     }
 
     // 详情页：取第一个上游 id
-    const upstreams = await page.request.get(API + "/admin/upstreams", { headers: { Accept: "application/json" } }).then((r) => r.json()).catch(() => null);
+    const upstreams = await page.request.get(API + "/api/v1/upstreams", { headers: { Accept: "application/json" } }).then((r) => r.json()).catch(() => null);
     const list = Array.isArray(upstreams) ? upstreams : upstreams && (upstreams.items || upstreams.data || upstreams.upstreams);
     const firstId = Array.isArray(list) && list[0] ? list[0].id : null;
     // --only 时不要偷偷注入详情页，否则限定单页调试会被详情页拖慢
@@ -1173,7 +1173,7 @@ async function main() {
     }
 
     // 公开模型详情页（ticket 17）：取第一个公开模型 id，纳入新页面交互审计
-    const publicModels = await page.request.get(API + "/admin/public-models", { headers: { Accept: "application/json" } }).then((r) => r.json()).catch(() => null);
+    const publicModels = await page.request.get(API + "/api/v1/public-models", { headers: { Accept: "application/json" } }).then((r) => r.json()).catch(() => null);
     const pmList = Array.isArray(publicModels) ? publicModels : publicModels && (publicModels.items || publicModels.data || publicModels.models);
     const firstPublicModelId = Array.isArray(pmList) && pmList[0] ? pmList[0].id : null;
     const wantsPublicModel = !ONLY || ONLY.some((p) => p === "/models" || p.startsWith("/models/public/"));

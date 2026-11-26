@@ -36,7 +36,7 @@ import type { LogAttemptsOut } from "@/generated/contract";
 import type { LedgerEntry } from "@/components/governance/types";
 
 /**
- * Mock 数据开关：只有显式设置 VITE_MOCK=1 才启用（默认关闭，全部走真实 /admin 接口）。
+ * Mock 数据开关：只有显式设置 VITE_MOCK=1 才启用（默认关闭，全部走真实 /api/v1 接口）。
  * 离线开发 / 演示：`VITE_MOCK=1 npm run dev`；生产构建不设置即真实数据。
  */
 
@@ -151,7 +151,7 @@ export function upstreamNameFromBaseUrl(baseUrl: string, existing: Upstream[]): 
   return name;
 }
 
-/** 实测 /admin/upstreams 形状：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
+/** 实测 /api/v1/upstreams 形状：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
 export const upstreams: Upstream[] = [
   {
     id: "up_01",
@@ -278,7 +278,7 @@ export const publicModels: PublicModel[] = [
   },
 ];
 
-/** W4-H：GET /admin/my/models 的演示数据（启用公开模型 → 成员参数合集，无金额键）。 */
+/** W4-H：GET /api/v1/my/models 的演示数据（启用公开模型 → 成员参数合集，无金额键）。 */
 export const myModels: MyModelOut[] = [
   {
     name: "glm-5.3",
@@ -395,7 +395,7 @@ export const clientKeys: ApiKey[] = [
 
 /**
  * mock 模式日志行：结构镜像 components/logs/types.ts 的 LogRow（lib 不反向 import
- * components），供 /admin/logs 的排序/筛选/分页演示（W6 补桩）。
+ * components），供 /api/v1/logs 的排序/筛选/分页演示（W6 补桩）。
  */
 export interface MockLogRow {
   event_id: string;
@@ -540,7 +540,7 @@ export const mockLogs: MockLogRow[] = Array.from({ length: 36 }, (_, i) => {
   };
 });
 
-/** /admin/logs 的筛选（关键词 + model:/upstream:/user:/key:/status:/stream:/latency>/ttft>/cache>）、排序、分页，行为对齐 routers_ops.search_logs。 */
+/** /api/v1/logs 的筛选（关键词 + model:/upstream:/user:/key:/status:/stream:/latency>/ttft>/cache>）、排序、分页，行为对齐 routers_ops.search_logs。 */
 export function queryMockLogs(params: URLSearchParams): {
   total: number;
   items: MockLogRow[];
@@ -1628,7 +1628,7 @@ export const sampleTransforms: UpstreamTransforms = {
   response_body: [],
 };
 
-/** 旧 /admin/admins mock（ADR-019 后由统一用户表取代）：仅保留读取桩，角色键与 admin_roles 对齐。 */
+/** 旧管理员接口 mock（ADR-019 后由统一用户表取代）：仅保留读取桩，角色键与 admin_roles 对齐。 */
 export const adminAccounts: AdminAccount[] = [
   {
     id: "ad_01",
@@ -1657,7 +1657,7 @@ export const adminAccounts: AdminAccount[] = [
 ];
 
 /**
- * ADR-019 统一用户表（GET /admin/users 与 /admin/users/tree 同行形，见 UserTreeNode）。
+ * ADR-019 统一用户表（GET /api/v1/users 与 /api/v1/users/tree 同行形，见 UserTreeNode）。
  * 每个用户都是登录账号（W7）：username 非空即表示可登录，没有「无登录帐户」的行。
  */
 export const mockUsers: UserTreeNode[] = [
@@ -1754,7 +1754,7 @@ export function deriveMockUsername(name: string): string {
   return candidate;
 }
 
-// —— 角色管理（ADR-023 #4；契约 docs/api-contract.md：GET/POST/PATCH/DELETE /admin/roles） ——
+// —— 角色管理（ADR-023 #4；契约 docs/api-contract.md：GET/POST/PATCH/DELETE /api/v1/roles） ——
 // 内存 admin_roles：与 lib/roles.ts 的 RoleDefinition 模型同形；member_count 按 mockUsers 实时计算，
 // 与后端 roles.member_count 同口径（删除有成员的角色会被拒）。
 export const MOCK_RESELLER_PERMISSIONS = [
@@ -1879,7 +1879,7 @@ export function ledgerFor(userId: string): LedgerEntry[] {
   ];
 }
 
-/** 用户偏好（GET/PUT /admin/auth/preferences）：mock 会话内可变，演示顶栏/设置页主题服务端持久化。 */
+/** 用户偏好（GET/PUT /api/v1/auth/preferences）：mock 会话内可变，演示顶栏/设置页主题服务端持久化。 */
 export let mockPreferences: UserPreferences = {
   theme: "system",
   notify_email: true,

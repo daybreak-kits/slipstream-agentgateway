@@ -2,7 +2,7 @@
  * 控制面组合根（W4 票04）：页面/组件/hooks 只 import 这里，不直接碰 HTTP 或 fixtures。
  *
  * 适配器选择只发生在这里：VITE_MOCK=1 用 in-memory adapter（离线演示/单测友好），
- * 否则用 HTTP adapter 打真实 /admin API。页面不存在 useMock 分支。
+ * 否则用 HTTP adapter 打真实 /api/v1 API。页面不存在 useMock 分支。
  */
 
 import { createHttpControlPlane } from "./http-adapter";

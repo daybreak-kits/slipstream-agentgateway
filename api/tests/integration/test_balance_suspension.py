@@ -100,7 +100,7 @@ def test_topup_back_over_the_line_restores_the_key(client, engine_and_sessionmak
         assert below not in _rendered_key_ids(session)
 
     topped = client.post(
-        "/admin/users/usr_below/balance",
+        "/api/v1/users/usr_below/balance",
         json={"amount_micro": 2, "note": "back over the line"},
     )
     assert topped.status_code == 200, topped.text

@@ -35,22 +35,22 @@ export interface DeleteUserResult {
  * 分页、树展开与权限键判定留在适配器与页面；这里只给域语义。
  */
 export interface UsersOperations {
-  /** GET /admin/users：按调用者作用域可见的用户列表（扁平）。 */
+  /** GET /api/v1/users：按调用者作用域可见的用户列表（扁平）。 */
   list(options?: OperationOptions): Promise<UserTreeNode[]>;
-  /** GET /admin/users/tree：扁平树 + 可见森林根，供用户面板渲染层级。 */
+  /** GET /api/v1/users/tree：扁平树 + 可见森林根，供用户面板渲染层级。 */
   tree(options?: OperationOptions): Promise<UserTreeResponse>;
-  /** POST /admin/users：创建账号；响应可能带一次性初始密码。 */
+  /** POST /api/v1/users：创建账号；响应可能带一次性初始密码。 */
   create(body: UserCreate): Promise<CreatedUser>;
-  /** PATCH /admin/users/{id}：局部编辑（名字/角色/父级/状态）。 */
+  /** PATCH /api/v1/users/{id}：局部编辑（名字/角色/父级/状态）。 */
   update(id: string, body: UserUpdate): Promise<UserTreeNode>;
-  /** DELETE /admin/users/{id}：软删除，余额与流水留档。 */
+  /** DELETE /api/v1/users/{id}：软删除，余额与流水留档。 */
   remove(id: string): Promise<DeleteUserResult>;
-  /** PUT /admin/users/{id}/password：重置密码，已有会话注销。 */
+  /** PUT /api/v1/users/{id}/password：重置密码，已有会话注销。 */
   resetPassword(id: string, body: UserPasswordReset): Promise<PasswordResetResult>;
-  /** POST /admin/users/{id}/balance：充值。 */
+  /** POST /api/v1/users/{id}/balance：充值。 */
   topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
-  /** POST /admin/users/{id}/balance/adjust：手工调整（正负均可）。 */
+  /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
   adjust(id: string, body: BalanceAdjust): Promise<BalanceResult>;
-  /** GET /admin/users/{id}/ledger：最近流水（分页由适配器固定首页大小）。 */
+  /** GET /api/v1/users/{id}/ledger：最近流水（分页由适配器固定首页大小）。 */
   ledger(id: string, options?: OperationOptions): Promise<LedgerEntry[]>;
 }

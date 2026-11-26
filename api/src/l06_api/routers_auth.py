@@ -57,7 +57,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else ""
 
 
-@router.post("/admin/auth/login")
+@router.post("/api/v1/auth/login")
 def login(
     payload: LoginIn,
     request: Request,
@@ -95,7 +95,7 @@ def login(
     }
 
 
-@router.post("/admin/auth/logout")
+@router.post("/api/v1/auth/logout")
 def logout(request: Request, response: Response, session: Session = Depends(session_of)) -> dict:
     """Idempotent: revoke the presented session (if any) and clear the cookie."""
     auth.revoke_session(session, request.cookies.get(SESSION_COOKIE))
@@ -104,7 +104,7 @@ def logout(request: Request, response: Response, session: Session = Depends(sess
     return {"ok": True}
 
 
-@router.get("/admin/auth/me")
+@router.get("/api/v1/auth/me")
 def me(
     principal: auth.Principal = Depends(current_principal),
     session: Session = Depends(session_of),
@@ -119,7 +119,7 @@ def me(
     return payload
 
 
-@router.patch("/admin/auth/me")
+@router.patch("/api/v1/auth/me")
 def update_me(
     payload: ProfileIn,
     principal: auth.Principal = Depends(current_principal),
@@ -138,7 +138,7 @@ def update_me(
     return auth.to_public(user, principal.permissions)
 
 
-@router.post("/admin/auth/change-password")
+@router.post("/api/v1/auth/change-password")
 def change_password(
     payload: SelfPasswordChange,
     principal: auth.Principal = Depends(current_principal),
@@ -197,7 +197,7 @@ def _read_preferences(session: Session, admin_id: str) -> dict:
     return merged
 
 
-@router.get("/admin/auth/preferences")
+@router.get("/api/v1/auth/preferences")
 def get_preferences(
     principal: auth.Principal = Depends(current_principal),
     session: Session = Depends(session_of),
@@ -206,7 +206,7 @@ def get_preferences(
     return _read_preferences(session, principal.admin_id)
 
 
-@router.put("/admin/auth/preferences")
+@router.put("/api/v1/auth/preferences")
 def put_preferences(
     payload: PreferencesIn,
     principal: auth.Principal = Depends(current_principal),

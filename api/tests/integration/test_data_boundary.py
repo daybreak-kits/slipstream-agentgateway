@@ -123,28 +123,28 @@ def test_customer_logs_ledgers_reports_only_see_own_data(client, engine_and_sess
     browser = _login(factory, own_id)
 
     # --- request logs: list/detail/attempts/payload all obey the same scope.
-    listed = browser.get("/admin/logs").json()
+    listed = browser.get("/api/v1/logs").json()
     assert [item["event_id"] for item in listed["items"]] == ["evt_own"]
 
-    denied = browser.get("/admin/logs/evt_other")
+    denied = browser.get("/api/v1/logs/evt_other")
     assert denied.status_code == 403, denied.text
     assert denied.json()["code"] == "FORBIDDEN"
     assert "无权访问其它分支的日志" in denied.json()["message"]
-    assert browser.get("/admin/logs/evt_other/attempts").status_code == 403
+    assert browser.get("/api/v1/logs/evt_other/attempts").status_code == 403
 
     # --- usage events carry the same owner rule.
-    usage = browser.get("/admin/usage/events").json()
+    usage = browser.get("/api/v1/usage/events").json()
     assert [item["event_id"] for item in usage] == ["evt_own"]
-    assert browser.get("/admin/usage/events/evt_other").status_code == 403
+    assert browser.get("/api/v1/usage/events/evt_other").status_code == 403
 
     # --- both ledgers (balance movements and billed amounts) show only own rows.
-    ledger = browser.get("/admin/usage/ledger").json()
+    ledger = browser.get("/api/v1/usage/ledger").json()
     assert [row["id"] for row in ledger] == ["led_own"]
-    billed = browser.get("/admin/billing/ledger").json()
+    billed = browser.get("/api/v1/billing/ledger").json()
     assert [row["id"] for row in billed] == ["evt_own"]
 
     # --- the audit trail is a management surface; customers lost audits:read.
-    audit = browser.get("/admin/audit-logs")
+    audit = browser.get("/api/v1/audit-logs")
     assert audit.status_code == 403, audit.text
     assert audit.json()["code"] == "FORBIDDEN"
 
@@ -154,14 +154,14 @@ def test_customer_reports_totals_exclude_other_branches(client, engine_and_sessi
     own_id, _other_id = _seed_two_customers(engine, factory)
     browser = _login(factory, own_id)
 
-    overview = browser.get("/admin/reports/overview")
+    overview = browser.get("/api/v1/reports/overview")
     assert overview.status_code == 200, overview.text
     body = overview.json()
     assert body["requests"] == 1
     assert "cost_micro" not in body, "成本不得下发给客户"
     assert "margin_micro" not in body, "毛利不得下发给客户"
 
-    flow = browser.get("/admin/reports/flow")
+    flow = browser.get("/api/v1/reports/flow")
     assert flow.status_code == 200, flow.text
     flow_body = flow.json()
     stages = {stage["id"] for stage in flow_body["stages"]}
@@ -170,7 +170,7 @@ def test_customer_reports_totals_exclude_other_branches(client, engine_and_sessi
     assert not ({"upstream", "channel"} & node_stages)
     assert "cost_micro" not in flow_body["totals"]
 
-    upstream_split = browser.get("/admin/reports/timeseries?range=7d&dimension=upstream")
+    upstream_split = browser.get("/api/v1/reports/timeseries?range=7d&dimension=upstream")
     assert upstream_split.status_code == 403
     assert upstream_split.json()["code"] == "FORBIDDEN"
 
@@ -191,19 +191,19 @@ def test_customer_logs_hide_upstream_cost_margin_and_attempt_upstreams(
         "margin_micro",
     )
     for payload in (
-        browser.get("/admin/logs").json()["items"][0],
-        browser.get("/admin/logs/evt_own").json(),
+        browser.get("/api/v1/logs").json()["items"][0],
+        browser.get("/api/v1/logs/evt_own").json(),
     ):
         for key in hidden:
             assert key not in payload, key
     # 自己的花费仍可见（billing:spend），只是成本/毛利/上游事实不在。
-    assert browser.get("/admin/logs/evt_own").json()["charge_micro"] == 1000
+    assert browser.get("/api/v1/logs/evt_own").json()["charge_micro"] == 1000
 
-    usage_row = browser.get("/admin/usage/events").json()[0]
+    usage_row = browser.get("/api/v1/usage/events").json()[0]
     for key in ("provider", "upstream_model", "upstream_name"):
         assert key not in usage_row, key
 
-    attempts = browser.get("/admin/logs/evt_own/attempts").json()
+    attempts = browser.get("/api/v1/logs/evt_own/attempts").json()
     assert attempts["attempts"], "自有事件的尝试链仍应返回"
     for attempt in attempts["attempts"]:
         for key in ("upstream_id", "upstream_name", "upstream_key_seq", "model"):
@@ -231,8 +231,8 @@ def test_customer_cannot_read_another_branch_log_payload(client, engine_and_sess
     )
     browser.app.dependency_overrides[get_adapter] = lambda: adapter
     try:
-        assert browser.get("/admin/logs/evt_own/payload").status_code == 200
-        denied = browser.get("/admin/logs/evt_other/payload")
+        assert browser.get("/api/v1/logs/evt_own/payload").status_code == 200
+        denied = browser.get("/api/v1/logs/evt_other/payload")
         assert denied.status_code == 403, denied.text
         assert "无权访问其它分支的日志正文" in denied.json()["message"]
     finally:
@@ -247,40 +247,40 @@ def test_reseller_can_only_reveal_own_key_and_grant_customer(client, engine_and_
     )
     reseller = _login(factory, reseller_id)
 
-    child = reseller.post("/admin/users", json={"name": "下级客户"})
+    child = reseller.post("/api/v1/users", json={"name": "下级客户"})
     assert child.status_code == 201, child.text
     child_id = child.json()["id"]
     assert child.json()["parent_user_id"] == reseller_id
 
-    issued = client.post(f"/admin/users/{child_id}/api-keys", json={"user_id": child_id})
+    issued = client.post(f"/api/v1/users/{child_id}/api-keys", json={"user_id": child_id})
     assert issued.status_code == 201, issued.text
-    denied = reseller.post(f"/admin/api-keys/{issued.json()['id']}/reveal")
+    denied = reseller.post(f"/api/v1/api-keys/{issued.json()['id']}/reveal")
     assert denied.status_code == 403, denied.text
     assert "只能揭示自己的连接密钥" in denied.json()["message"]
 
-    own = reseller.post(f"/admin/users/{reseller_id}/api-keys", json={"user_id": reseller_id})
+    own = reseller.post(f"/api/v1/users/{reseller_id}/api-keys", json={"user_id": reseller_id})
     assert own.status_code == 201, own.text
-    assert reseller.post(f"/admin/api-keys/{own.json()['id']}/reveal").status_code == 200
+    assert reseller.post(f"/api/v1/api-keys/{own.json()['id']}/reveal").status_code == 200
 
-    # Only the customer role may be handed out; reseller/admin/custom stay with admins.
+    # Only the customer role may be handed out; reseller/api/v1/custom stay with admins.
     for role in ("reseller", "admin"):
-        refused = reseller.post("/admin/users", json={"name": f"想授-{role}", "role": role})
+        refused = reseller.post("/api/v1/users", json={"name": f"想授-{role}", "role": role})
         assert refused.status_code == 403, (role, refused.text)
-    custom = client.post("/admin/roles", json={"name": "区域运营", "permissions": ["users:read"]})
+    custom = client.post("/api/v1/roles", json={"name": "区域运营", "permissions": ["users:read"]})
     assert custom.status_code == 201, custom.text
     refused = reseller.post(
-        "/admin/users", json={"name": "想授-自定义", "role": custom.json()["key"]}
+        "/api/v1/users", json={"name": "想授-自定义", "role": custom.json()["key"]}
     )
     assert refused.status_code == 403
 
-    patched = reseller.patch(f"/admin/users/{child_id}", json={"role": "reseller"})
+    patched = reseller.patch(f"/api/v1/users/{child_id}", json={"role": "reseller"})
     assert patched.status_code == 403
 
-    allowed = reseller.post("/admin/users", json={"name": "只读客户", "role": "customer"})
+    allowed = reseller.post("/api/v1/users", json={"name": "只读客户", "role": "customer"})
     assert allowed.status_code == 201, allowed.text
     assert allowed.json()["role"] == "customer"
 
     # 新增分销商只能管理员做。
-    created = client.post("/admin/users", json={"name": "管理员建的分销商", "role": "reseller"})
+    created = client.post("/api/v1/users", json={"name": "管理员建的分销商", "role": "reseller"})
     assert created.status_code == 201, created.text
     assert created.json()["role"] == "reseller"

@@ -27,8 +27,8 @@ from l05_service.client_keys import issue_client_key
 from l05_service.rendering import build_render_plan
 from l06_api.deps import get_adapter
 
-PATCH_URL = "/admin/upstream-models/umdl_test"
-IMPORT_URL = "/admin/prices/import"
+PATCH_URL = "/api/v1/upstream-models/umdl_test"
+IMPORT_URL = "/api/v1/prices/import"
 
 
 def _add_user_key(factory, user_id: str, balance_micro: int) -> str:
@@ -249,19 +249,19 @@ def test_unpriced_worklist_moves_to_the_log_filter(client, engine_and_sessionmak
     _unpriced_event(factory, seed, "evt_worklist", key_id=seed["key_id"])
     _use_mock_adapter(client)
 
-    assert client.get("/admin/unpriced").status_code == 404
+    assert client.get("/api/v1/unpriced").status_code == 404
     # The SPA GET fallback makes an unknown POST a 405 rather than a 404; either
     # way there is no re-compute handler behind this path any more.
     assert client.post(
-        "/admin/unpriced/recompute", json={"event_ids": ["evt_worklist"]}
+        "/api/v1/unpriced/recompute", json={"event_ids": ["evt_worklist"]}
     ).status_code in (404, 405)
 
-    listed = client.get("/admin/logs", params={"query": "billing:unpriced"})
+    listed = client.get("/api/v1/logs", params={"query": "billing:unpriced"})
     assert listed.status_code == 200, listed.text
     body = listed.json()
     assert [item["event_id"] for item in body["items"]] == ["evt_worklist"]
 
-    syntax = client.get("/admin/logs/query-syntax").json()
+    syntax = client.get("/api/v1/logs/query-syntax").json()
     assert any(token["token"] == "billing:unpriced" for token in syntax["tokens"])
 
     # Once priced, the same filter no longer lists the event.
@@ -271,4 +271,4 @@ def test_unpriced_worklist_moves_to_the_log_filter(client, engine_and_sessionmak
         row.cost_status = "ok"
         row.charge_status = "ok"
         session.commit()
-    assert client.get("/admin/logs", params={"query": "billing:unpriced"}).json()["items"] == []
+    assert client.get("/api/v1/logs", params={"query": "billing:unpriced"}).json()["items"] == []

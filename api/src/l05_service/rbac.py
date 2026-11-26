@@ -2,7 +2,7 @@
 
 A permission key is "resource:action" ("users:read", "billing:cost"). The
 registry below is the single source of truth: role payloads are validated
-against it, "GET /admin/permissions" renders it, and the "require(...)"
+against it, "GET /api/v1/permissions" renders it, and the "require(...)"
 dependencies in l06_api reference these exact strings.
 
 Roles are rows, not code: "admin_roles" stores key/name/permission list and

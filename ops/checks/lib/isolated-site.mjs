@@ -1,5 +1,5 @@
 /**
- * ops/checks 共享：隔离站点（临时 SQLite + 临时 ag-config 的 API + 静态托管 web/dist 并反代 /admin、/api）。
+ * ops/checks 共享：隔离站点（临时 SQLite + 临时 ag-config 的 API + 静态托管 web/dist 并反代 /api）。
  *
  * W7 的浏览器验收脚本都按同一套流程起站点：seed_demo.py → uvicorn → 静态站点反代。
  * 这段流程只有一份实现（脚本之间不再各抄一份），脚本只声明端口、库文件名、密钥与管理员账号。
@@ -67,7 +67,7 @@ export function createIsolatedSite(options) {
     let lastError = "";
     while (Date.now() < deadline) {
       try {
-        const response = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1500) });
+        const response = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) });
         if (response.ok) return true;
         lastError = "HTTP " + response.status;
       } catch (error) {
@@ -78,12 +78,12 @@ export function createIsolatedSite(options) {
     throw new Error("隔离站点未在 " + timeoutMs + "ms 内就绪：" + lastError + "\n" + tailLog());
   }
 
-  /** web 站点：静态托管 web/dist，并把 /admin、/api 反代到隔离 API（保持 cookie 同源）。 */
+  /** web 站点：静态托管 web/dist，并把 /api 反代到隔离 API（保持 cookie 同源）。 */
   function startWebServer(port, targetPort) {
     const dist = path.join(webRoot, "dist");
     const server = http.createServer((req, res) => {
       const url = new URL(req.url || "/", "http://127.0.0.1:" + port);
-      if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api")) {
+      if (url.pathname.startsWith("/api")) {
         const headers = { ...req.headers, host: "127.0.0.1:" + targetPort };
         const proxyReq = http.request(
           { hostname: "127.0.0.1", port: targetPort, path: req.url, method: req.method, headers },

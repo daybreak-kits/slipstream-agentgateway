@@ -3,7 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { PermissionGroup } from "@/lib/roles";
 
 interface RolePermissionEditorProps {
-  /** GET /admin/permissions 的分组（后端注册表，前端不硬编键名） */
+  /** GET /api/v1/permissions 的分组（后端注册表，前端不硬编键名） */
   groups: PermissionGroup[];
   /** 已勾选的权限键 */
   value: ReadonlySet<string>;

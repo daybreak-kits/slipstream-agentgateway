@@ -13,7 +13,7 @@ from __future__ import annotations
 
 REPORT_CONTRACTS = [
     (
-        "/admin/reports/overview",
+        "/api/v1/reports/overview",
         "ReportsOverviewOut",
         (
             "requests",
@@ -37,7 +37,7 @@ REPORT_CONTRACTS = [
         ),
     ),
     (
-        "/admin/reports/latency",
+        "/api/v1/reports/latency",
         "LatencyReportOut",
         (
             "range",
@@ -53,7 +53,7 @@ REPORT_CONTRACTS = [
         ),
     ),
     (
-        "/admin/reports/timeseries",
+        "/api/v1/reports/timeseries",
         "TimeseriesReportOut",
         (
             "range",
@@ -75,7 +75,7 @@ REPORT_CONTRACTS = [
         ),
     ),
     (
-        "/admin/reports/heatmap",
+        "/api/v1/reports/heatmap",
         "HeatmapReportOut",
         (
             "range",
@@ -94,7 +94,7 @@ REPORT_CONTRACTS = [
         ),
     ),
     (
-        "/admin/reports/flow",
+        "/api/v1/reports/flow",
         "FlowReportOut",
         (
             "metric",
@@ -129,8 +129,8 @@ def test_report_routes_declare_response_models(client):
         properties = spec["components"]["schemas"][model]["properties"]
         for field in fields:
             assert field in properties, f"{model}.{field}"
-    # The legacy /admin/overview alias must expose the same payload contract.
-    assert _schema_ref(spec, "/admin/overview") == "#/components/schemas/ReportsOverviewOut"
+    # The legacy /api/v1/overview alias must expose the same payload contract.
+    assert _schema_ref(spec, "/api/v1/overview") == "#/components/schemas/ReportsOverviewOut"
 
 
 def test_report_money_fields_are_optional_in_contract(client):

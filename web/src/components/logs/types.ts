@@ -1,4 +1,4 @@
-/** 使用日志页与详情抽屉共用的本地类型：字段以 GET /admin/logs 返回为准。 */
+/** 使用日志页与详情抽屉共用的本地类型：字段以 GET /api/v1/logs 返回为准。 */
 /** 金额字段（cost_micro / margin_micro / charge_micro）无权限时后端直接不返回，故为可选。 */
 
 export interface LogRow {
@@ -56,10 +56,10 @@ export interface LogListResponse {
   next_offset: number | null;
 }
 
-/** GET /admin/logs/{event_id} 的形状：与列表同构（正文走 payload 端口）。 */
+/** GET /api/v1/logs/{event_id} 的形状：与列表同构（正文走 payload 端口）。 */
 export type LogDetail = LogRow;
 
-/** GET /admin/logs/{event_id}/payload 的形状（ADR-021）；无行/未开启正文记录时后端 404。 */
+/** GET /api/v1/logs/{event_id}/payload 的形状（ADR-021）；无行/未开启正文记录时后端 404。 */
 export interface LogPayload {
   event_id: string;
   /** 请求正文（prompt）原始 JSON 字符串；可能为空串。 */

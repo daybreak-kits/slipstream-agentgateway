@@ -12,7 +12,7 @@ from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.schemas import ApplyIn, ConfigRevisionOut, ConfigStatusOut
 
-router = APIRouter(prefix="/admin/config", tags=["config"])
+router = APIRouter(prefix="/api/v1/config", tags=["config"])
 
 
 def _body(row: ConfigRevisionORM) -> ConfigRevisionOut:

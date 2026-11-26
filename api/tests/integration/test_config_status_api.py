@@ -1,4 +1,4 @@
-"""Ticket 08: GET /admin/config/status mirrors the data-plane truth (S5).
+"""Ticket 08: GET /api/v1/config/status mirrors the data-plane truth (S5).
 
 The detail strings are the contract (adapter-spi.md §4.1); the route adds the
 active revision so the dashboard can explain what it is showing. These tests
@@ -17,7 +17,7 @@ CONFIG = "llm:\n  port: 3600\n"
 
 
 def _status(client) -> dict:
-    resp = client.get("/admin/config/status", headers=HEADERS)
+    resp = client.get("/api/v1/config/status", headers=HEADERS)
     assert resp.status_code == 200, resp.text
     return resp.json()
 

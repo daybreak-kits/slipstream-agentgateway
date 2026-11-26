@@ -30,7 +30,7 @@ from server import create_app
 
 FAKE_ADAPTER_ENV = "SLIPSTREAM_DATA_PLANE_ADAPTER"
 
-#: The documented /admin/health wire shape (byte-stable, quick-start renders the
+#: The documented /api/v1/health wire shape (byte-stable, quick-start renders the
 #: port); the value comes from the adapter contract since ticket 04.
 HEALTH_KEYS = ["status", "ir_version", "adapter", "data_plane_port", "now_ms"]
 
@@ -117,7 +117,7 @@ def _fake_contract(stub_server: HTTPServer | None) -> ClientContract:
 
 def test_health_shape_is_byte_stable_and_port_comes_from_the_contract(client):
     """The real adapter keeps the documented response; no hardcode involved."""
-    response = client.get("/admin/health")
+    response = client.get("/api/v1/health")
     assert response.status_code == 200
     body = response.json()
     assert list(body.keys()) == HEALTH_KEYS
@@ -129,7 +129,7 @@ def test_health_shape_is_byte_stable_and_port_comes_from_the_contract(client):
 
 def test_connection_shape_is_byte_stable_and_endpoints_come_from_the_contract(client):
     """docs/api-contract.md section 2.7 shape, now sourced from the contract."""
-    response = client.get("/admin/connection")
+    response = client.get("/api/v1/connection")
     assert response.status_code == 200
     body = response.json()
     assert list(body.keys()) == [
@@ -157,13 +157,13 @@ def test_fake_adapter_health_and_connection_surface_its_contract(fake_dataplane)
     _app, client = fake_dataplane
     contract = FakeAdapter().client_contract()
 
-    health = client.get("/admin/health").json()
+    health = client.get("/api/v1/health").json()
     assert health["status"] == "ok"
     assert health["adapter"] == "fake"
     # Contract-driven, not the hardcoded 3600: the fake has no listening port.
     assert health["data_plane_port"] == contract.default_port
 
-    connection = client.get("/admin/connection").json()
+    connection = client.get("/api/v1/connection").json()
     assert connection["default_port"] == contract.default_port
     assert connection["endpoints"] == list(contract.endpoint_paths())
 
@@ -240,7 +240,7 @@ async def test_playground_slow_first_byte_does_not_block_the_event_loop(
         started_at = time.perf_counter()
         stream_task = asyncio.create_task(
             ac.post(
-                "/admin/playground/stream",
+                "/api/v1/playground/stream",
                 json={"model": "flagship", "messages": [{"role": "user", "content": "hello"}]},
                 timeout=10,
             )
@@ -272,7 +272,7 @@ def test_playground_relays_over_the_contract_endpoint_and_stub_upstream(
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -298,7 +298,7 @@ def test_playground_without_a_contract_chat_endpoint_is_a_stable_conflict(
     app, client = fake_dataplane
     app.dependency_overrides[get_adapter] = lambda: FakeAdapter(contract=_fake_contract(None))
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -323,7 +323,7 @@ def test_playground_reasoning_effort_level_is_forwarded_verbatim(
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -342,7 +342,7 @@ def test_playground_reasoning_effort_default_never_lands_in_the_body(fake_datapl
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -360,7 +360,7 @@ def test_playground_reasoning_effort_unknown_level_is_a_validation_error(
     """Anything outside the declared level set is a 422, not a silent drop."""
     _app, client = fake_dataplane
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -402,7 +402,7 @@ def test_playground_output_params_are_forwarded_verbatim(
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -426,7 +426,7 @@ def test_playground_extra_fields_merge_and_never_override_relay_keys(fake_datapl
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -463,7 +463,7 @@ def test_playground_stop_out_of_bounds_is_a_validation_error(fake_dataplane, stu
     """Ticket 19: stop is at most 4 non-empty strings; more or empty is a 422."""
     _app, client = fake_dataplane
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -519,7 +519,7 @@ def test_playground_max_tokens_over_the_registered_limit_is_rejected(
     )
     for field in ("max_tokens", "max_completion_tokens"):
         response = client.post(
-            "/admin/playground/stream",
+            "/api/v1/playground/stream",
             json={
                 "model": "t19-model",
                 "messages": [{"role": "user", "content": "hello"}],
@@ -544,7 +544,7 @@ def test_playground_max_tokens_at_the_registered_limit_is_forwarded(
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "t19-model",
             "messages": [{"role": "user", "content": "hello"}],
@@ -570,7 +570,7 @@ def test_playground_max_tokens_without_a_registered_capability_is_forwarded(
         contract=_fake_contract(stub_upstream)
     )
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],
@@ -588,7 +588,7 @@ def test_playground_max_tokens_absurd_value_is_a_schema_validation_error(
     """Ticket 19: the schema sanity bound is the same 100M cap the registry uses."""
     _app, client = fake_dataplane
     response = client.post(
-        "/admin/playground/stream",
+        "/api/v1/playground/stream",
         json={
             "model": "flagship",
             "messages": [{"role": "user", "content": "hello"}],

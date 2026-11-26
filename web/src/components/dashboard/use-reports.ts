@@ -148,7 +148,7 @@ export function useReportsFlow({
   });
 }
 
-/** 控制面健康：真实模式打 /admin/health，离线演示由内存适配器给等价 fixture。 */
+/** 控制面健康：真实模式打 /api/v1/health，离线演示由内存适配器给等价 fixture。 */
 export function useControlPlaneHealth() {
   return useQuery({
     queryKey: ["reports", "health"],

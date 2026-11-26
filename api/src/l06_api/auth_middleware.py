@@ -1,4 +1,4 @@
-"""Global console auth gate: every /admin route except login/logout/health needs a session.
+"""Global console auth gate: every /api/ route except login/logout/health needs a session.
 
 Runs inside CORS so a 401 still carries CORS headers for the browser. The
 principal is resolved once here and consumed by the route dependencies; no
@@ -17,9 +17,7 @@ from l05_service import auth
 from l06_api.deps import SESSION_COOKIE, UNAUTHENTICATED_MESSAGE
 
 # Exact paths that must work without a session.
-EXEMPT_PATHS = frozenset(
-    {"/admin/auth/login", "/admin/auth/logout", "/admin/health", "/api/health"}
-)
+EXEMPT_PATHS = frozenset({"/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/health"})
 
 
 class AdminSessionMiddleware(BaseHTTPMiddleware):
@@ -32,7 +30,7 @@ class AdminSessionMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
         path = request.url.path.rstrip("/") or "/"
-        if not path.startswith("/admin") or path in EXEMPT_PATHS:
+        if not path.startswith("/api/") or path in EXEMPT_PATHS:
             return await call_next(request)
 
         principal = None

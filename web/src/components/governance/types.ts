@@ -3,27 +3,27 @@
 /** 角色 key 由后端 admin_roles 决定：内置 admin/customer/reseller，可加自定义角色。 */
 export type AdminRole = string;
 
-/** GET /admin/admins 的返回项（后端无 created_at 字段）。 */
+/** 旧管理员接口列表的返回项（ADR-019 后该接口已删除；后端无 created_at 字段）。 */
 export interface AdminAccount {
   id: string;
   username: string;
   role: AdminRole;
 }
 
-/** POST /admin/admins 的请求体。 */
+/** 旧管理员接口的创建请求体（ADR-019 后该接口已删除）。 */
 export interface AdminCreateInput {
   username: string;
   password: string;
   role: AdminRole;
 }
 
-/** PATCH /admin/admins/{id}：登录名不可改，只接受角色与密码。 */
+/** 旧管理员接口的更新请求体（ADR-019 后该接口已删除）：登录名不可改，只接受角色与密码。 */
 export interface AdminPatchInput {
   role?: AdminRole;
   password?: string;
 }
 
-/** GET /admin/users 的返回项（控制面用户 = API 消费者，金额单位 micro）。 */
+/** GET /api/v1/users 的返回项（控制面用户 = API 消费者，金额单位 micro）。 */
 export interface ConsumerUser {
   id: string;
   name: string;
@@ -36,7 +36,7 @@ export interface ConsumerUser {
 /** 账本条目类型（ADb-011：charge 为负 delta）。 */
 export type LedgerKind = "charge" | "topup" | "refund" | "adjust";
 
-/** GET /admin/users/{id}/ledger 的返回项。 */
+/** GET /api/v1/users/{id}/ledger 的返回项。 */
 export interface LedgerEntry {
   id: string;
   kind: LedgerKind;
@@ -52,7 +52,7 @@ export interface LedgerEntry {
   ts?: string;
 }
 
-/** GET /admin/api-keys：密钥只给掩码，密钥数按 user_id 汇总。 */
+/** GET /api/v1/api-keys：密钥只给掩码，密钥数按 user_id 汇总。 */
 export interface ApiKeyRow {
   id: string;
   user_id: string;
@@ -62,7 +62,7 @@ export interface ApiKeyRow {
   created_at_ms: number;
 }
 
-/** POST /admin/users/{id}/balance 的返回体。 */
+/** POST /api/v1/users/{id}/balance 的返回体。 */
 export interface BalanceTopupResult {
   ledger_id?: string;
   /** 旧 mock 只回 { balance_micro }；真实控制面回 balance_after_micro。 */

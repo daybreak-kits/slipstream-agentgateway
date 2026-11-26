@@ -5,7 +5,7 @@ and the wrapper self-gates on the jobs last-run date, so a restart or
 a second replica never repeats the pass inside the same local day (W6 review
 P1-1) -- the job runs two checks and hands the raw results to the notice store
 (l05_service.status_notice), which decides whether an operator-visible
-reminder is pushed into the notification center via ``GET /admin/system-status``:
+reminder is pushed into the notification center via ``GET /api/v1/system-status``:
 
 * the latest active config revision's artifact hash vs the data plane's running
   hash (the adapter ``status()`` port). A missing running hash or an unreachable

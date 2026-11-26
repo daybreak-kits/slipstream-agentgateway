@@ -1,4 +1,4 @@
-"""ADR-020 price JSON export/import API: /admin/prices/export + /admin/prices/import.
+"""ADR-020 price JSON export/import API: /api/v1/prices/export + /api/v1/prices/import.
 
 Model rows are the authority (ADR-020); the import is all-or-nothing (ADR-023
 dry-run): any per-line error means nothing is written. Cache prices are out of
@@ -13,8 +13,8 @@ from l01_core.timeutil import now_ms
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l06_api.deps import SESSION_COOKIE
 
-EXPORT_URL = "/admin/prices/export"
-IMPORT_URL = "/admin/prices/import"
+EXPORT_URL = "/api/v1/prices/export"
+IMPORT_URL = "/api/v1/prices/import"
 EMPTY_REPRICE = {"events": 0, "charge_micro": 0, "free_events": 0, "suspended_user_ids": []}
 
 
@@ -86,7 +86,7 @@ def test_export_shape_and_seed_values(client, engine_and_sessionmaker):
 
     # Priced rows export the same string form as the model list endpoint.
     patched = client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
     assert patched.status_code == 200, patched.text
@@ -101,7 +101,7 @@ def test_import_updates_rows_and_keeps_non_price_fields(client, engine_and_sessi
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
 
@@ -152,7 +152,7 @@ def test_import_updates_rows_and_keeps_non_price_fields(client, engine_and_sessi
 def test_import_by_name_and_blank_fields_are_untouched(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
-    client.patch("/admin/upstream-models/umdl_test", json={"markup": "1.2"})
+    client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "1.2"})
 
     # name locator works when id is absent; only the provided field moves.
     resp = client.post(
@@ -188,7 +188,7 @@ def test_import_by_name_and_blank_fields_are_untouched(client, engine_and_sessio
 def test_import_unknown_or_ambiguous_rows_fail_without_writes(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
-    client.patch("/admin/upstream-models/umdl_test", json={"markup": "1.2"})
+    client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "1.2"})
 
     def _post(rows):
         return client.post(IMPORT_URL, json={"upstream_models": rows})
@@ -313,12 +313,12 @@ def test_export_filters_cost_fields_without_billing_cost_and_import_denied(
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.patch(
-        "/admin/upstream-models/umdl_test",
+        "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
     # W10 ticket 44：客户角色不再带 upstream_models:read；用只读价目角色验证导出过滤。
     created = client.post(
-        "/admin/roles", json={"name": "价目导出只读", "permissions": ["upstream_models:read"]}
+        "/api/v1/roles", json={"name": "价目导出只读", "permissions": ["upstream_models:read"]}
     )
     assert created.status_code == 201, created.text
     browser = _as_customer(factory, created.json()["key"])

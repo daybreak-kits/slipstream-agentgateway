@@ -86,7 +86,7 @@ export async function launchBrowser(playwright, { channel = "", headed = false, 
 
 /**
  * 采集 console error / 未捕获异常。两个脚本共用同一条排除规则：
- * React DevTools 提示、ResizeObserver 循环告警、未登录时 /admin/auth/me 的 401。
+ * React DevTools 提示、ResizeObserver 循环告警、未登录时 /api/v1/auth/me 的 401。
  */
 export function attachConsoleCollector(page, { ignore = [], allowUnauthorized = false } = {}) {
   const consoleErrors = [];
@@ -97,8 +97,8 @@ export function attachConsoleCollector(page, { ignore = [], allowUnauthorized = 
     if (ignore.some((item) => text.includes(item))) return;
     const location = typeof msg.location === "function" ? msg.location() : null;
     const url = location && location.url ? location.url : "";
-    if (url.includes("/admin/auth/me") && text.includes("401")) return;
-    // 登录页在未登录状态探测 /admin/auth/me，Chromium 的通用资源 401 文案不带 URL。
+    if (url.includes("/api/v1/auth/me") && text.includes("401")) return;
+    // 登录页在未登录状态探测 /api/v1/auth/me，Chromium 的通用资源 401 文案不带 URL。
     if (allowUnauthorized && /401|Unauthorized/.test(text)) return;
     consoleErrors.push(text);
   });

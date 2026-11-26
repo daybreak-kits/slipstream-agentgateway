@@ -36,7 +36,7 @@ def _quiet_client(client: TestClient) -> TestClient:
 
 def test_uncaught_exception_returns_json_500(client):
     _defuse_adapter(client)
-    body = _quiet_client(client).get("/admin/logs/evt_x/payload")
+    body = _quiet_client(client).get("/api/v1/logs/evt_x/payload")
     assert body.status_code == 500, body.text
     assert body.headers["content-type"].startswith("application/json")
     payload = body.json()
@@ -50,8 +50,8 @@ def test_uncaught_exception_returns_json_500(client):
 def test_request_id_unique_per_request_and_matches_header(client):
     _defuse_adapter(client)
     raw = _quiet_client(client)
-    first = raw.get("/admin/logs/evt_x/payload")
-    second = raw.get("/admin/logs/evt_x/payload")
+    first = raw.get("/api/v1/logs/evt_x/payload")
+    second = raw.get("/api/v1/logs/evt_x/payload")
     assert first.json()["request_id"] != second.json()["request_id"]
     for response in (first, second):
         assert response.headers["x-request-id"] == response.json()["request_id"]
@@ -62,7 +62,7 @@ def test_app_error_request_id_agrees_between_header_and_body(client):
     adapter = FakeAdapter()
     client.app.dependency_overrides[get_adapter] = lambda: adapter
     try:
-        body = client.get("/admin/logs/evt_missing/payload")
+        body = client.get("/api/v1/logs/evt_missing/payload")
     finally:
         client.app.dependency_overrides.pop(get_adapter, None)
     assert body.status_code == 404, body.text

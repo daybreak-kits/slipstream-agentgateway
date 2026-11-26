@@ -21,7 +21,7 @@ def _browser(factory, role: str, username: str, user_id: str = ""):
 def _custom_role_browser(
     admin_client, factory, permissions: list[str], name: str, user_id: str = ""
 ):
-    created = admin_client.post("/admin/roles", json={"name": name, "permissions": permissions})
+    created = admin_client.post("/api/v1/roles", json={"name": name, "permissions": permissions})
     assert created.status_code == 201, created.text
     return _browser(factory, created.json()["key"], "custom-" + name, user_id=user_id)
 
@@ -148,7 +148,7 @@ def _by_id(body: dict) -> dict[str, dict]:
 def test_log_list_carries_merged_columns(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
-    body = client.get("/admin/logs").json()
+    body = client.get("/api/v1/logs").json()
     assert body["total"] == 3
     row = _by_id(body)["evt_stream"]
 
@@ -188,8 +188,8 @@ def test_log_list_carries_merged_columns(client, engine_and_sessionmaker):
 def test_log_detail_matches_list_row_and_serves_neutral_facts(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
-    row = _by_id(client.get("/admin/logs").json())["evt_stream"]
-    detail = client.get("/admin/logs/evt_stream").json()
+    row = _by_id(client.get("/api/v1/logs").json())["evt_stream"]
+    detail = client.get("/api/v1/logs/evt_stream").json()
 
     for key, value in row.items():
         assert detail.get(key) == value, key
@@ -206,7 +206,7 @@ def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessio
     _seed_logs(factory)
 
     def ids(query: str) -> set[str]:
-        response = client.get("/admin/logs", params={"query": query})
+        response = client.get("/api/v1/logs", params={"query": query})
         assert response.status_code == 200, response.text
         return set(_by_id(response.json()))
 
@@ -243,7 +243,7 @@ def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessio
         "user:",
     )
     for bad in bad_tokens:
-        response = client.get("/admin/logs", params={"query": bad})
+        response = client.get("/api/v1/logs", params={"query": bad})
         assert response.status_code == 422, (bad, response.status_code)
         assert "查询语法错误" in response.text, bad
 
@@ -254,13 +254,13 @@ def test_log_detail_never_leaks_cost_without_billing_cost(client, engine_and_ses
     browser = _custom_role_browser(client, factory, ["logs:read"], "仅日志", user_id="usr_log_cost")
     _recharge(factory, "evt_stream", "usr_log_cost")
 
-    detail = browser.get("/admin/logs/evt_stream").json()
+    detail = browser.get("/api/v1/logs/evt_stream").json()
     for key in ("cost_micro", "margin_micro", "charge_micro"):
         assert key not in detail, key
     # No raw wire row is served at all, so no money can hide inside one.
     assert "raw_json" not in detail
 
-    row = _by_id(browser.get("/admin/logs").json())["evt_stream"]
+    row = _by_id(browser.get("/api/v1/logs").json())["evt_stream"]
     for key in ("cost_micro", "margin_micro", "charge_micro"):
         assert key not in row, key
 
@@ -268,7 +268,7 @@ def test_log_detail_never_leaks_cost_without_billing_cost(client, engine_and_ses
         client, factory, ["logs:read", "billing:spend"], "日志加花费", user_id="usr_log_spend"
     )
     _recharge(factory, "evt_stream", "usr_log_spend")
-    spend_row = _by_id(spend_only.get("/admin/logs").json())["evt_stream"]
+    spend_row = _by_id(spend_only.get("/api/v1/logs").json())["evt_stream"]
     assert spend_row["charge_micro"] == 1000
     assert "cost_micro" not in spend_row
     assert "margin_micro" not in spend_row
@@ -278,30 +278,30 @@ def test_log_paging_sorting_and_error_filter(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
 
-    first = client.get("/admin/logs", params={"page_size": 25}).json()
+    first = client.get("/api/v1/logs", params={"page_size": 25}).json()
     assert len(first["items"]) == 3
     assert first["next_offset"] is None
 
-    errored = client.get("/admin/logs", params={"has_error": "true"}).json()
+    errored = client.get("/api/v1/logs", params={"has_error": "true"}).json()
     assert [item["event_id"] for item in errored["items"]] == ["evt_error"]
 
-    cheapest = client.get("/admin/logs", params={"sort": "charge_micro", "order": "asc"}).json()
+    cheapest = client.get("/api/v1/logs", params={"sort": "charge_micro", "order": "asc"}).json()
     assert cheapest["items"][0]["event_id"] == "evt_embed"  # no charge sorts lowest
 
     # total_tokens sort: the streamed success carries the most tokens.
-    fattest = client.get("/admin/logs", params={"sort": "total_tokens", "order": "desc"}).json()
+    fattest = client.get("/api/v1/logs", params={"sort": "total_tokens", "order": "desc"}).json()
     assert fattest["items"][0]["event_id"] == "evt_stream"
     assert fattest["items"][-1]["event_id"] == "evt_error"
     assert (
-        client.get("/admin/logs", params={"sort": "total_tokens", "order": "asc"}).json()["items"][
+        client.get("/api/v1/logs", params={"sort": "total_tokens", "order": "asc"}).json()["items"][
             0
         ]["event_id"]
         == "evt_error"
     )
 
-    assert client.get("/admin/logs", params={"sort": "bogus"}).status_code == 422
-    detail = client.get("/admin/logs/evt_stream").json()
-    assert client.get("/admin/logs/nope").status_code == 404
+    assert client.get("/api/v1/logs", params={"sort": "bogus"}).status_code == 422
+    detail = client.get("/api/v1/logs/evt_stream").json()
+    assert client.get("/api/v1/logs/nope").status_code == 404
     assert detail["estimate"] is True
 
 
@@ -309,9 +309,9 @@ def test_log_sorting_by_money_needs_the_matching_permission(client, engine_and_s
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
     plain = _custom_role_browser(client, factory, ["logs:read"], "仅日志排序")
-    assert plain.get("/admin/logs", params={"sort": "cost_micro"}).status_code == 403
-    assert plain.get("/admin/logs", params={"sort": "charge_micro"}).status_code == 403
+    assert plain.get("/api/v1/logs", params={"sort": "cost_micro"}).status_code == 403
+    assert plain.get("/api/v1/logs", params={"sort": "charge_micro"}).status_code == 403
 
     spend_only = _custom_role_browser(client, factory, ["logs:read", "billing:spend"], "花费排序")
-    assert spend_only.get("/admin/logs", params={"sort": "charge_micro"}).status_code == 200
-    assert spend_only.get("/admin/logs", params={"sort": "cost_micro"}).status_code == 403
+    assert spend_only.get("/api/v1/logs", params={"sort": "charge_micro"}).status_code == 200
+    assert spend_only.get("/api/v1/logs", params={"sort": "cost_micro"}).status_code == 403

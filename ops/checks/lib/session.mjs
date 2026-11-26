@@ -10,7 +10,7 @@
  *   await s.assertSane("模型管理");  // 只断言当前页
  *   await s.shot("models");         // 截图并登记证据（evidence 回调）
  *   s.errorsSince(mark);            // console / pageerror 差分
- *   await s.apiGet("/admin/health");
+ *   await s.apiGet("/api/v1/health");
  *
  * 登录原语仍由 lib/cli.mjs 提供（submitLogin / waitLoginOutcome）；这里只做编排。
  * 业务断言（25 条验收场景）留在 acceptance_browser.mjs：它们是产品契约，不是基建。
@@ -161,7 +161,7 @@ export async function loginAs(session, cred) {
 export async function ensureAuthed(session) {
   if (session.authed) return;
   if (!session.cred) return;
-  const me = await session.apiGet("/admin/auth/me");
+  const me = await session.apiGet("/api/v1/auth/me");
   if (me.status === 200) {
     session.authed = true;
     return;

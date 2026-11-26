@@ -123,6 +123,7 @@ Add-Gate "backend-pytest" "api" $Python @("-m", "pytest") @("SLIPSTREAM_TEST_DAT
 Add-Gate "backend-pytest-postgres" "api" $Python @("-m", "pytest")
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
+Add-Gate "repo-authz-gate" "" $Python @("ops/checks/authz_gate.py")
 Add-Gate "frontend-typecheck" "web" $Npm @("run", "typecheck")
 Add-Gate "frontend-lint" "web" $Npm @("run", "lint")
 Add-Gate "frontend-test" "web" $Npm @("test")
@@ -144,6 +145,7 @@ $Plan = @(
   "backend-schema-gates",
   "backend-pytest",
   "generated-contract",
+  "repo-authz-gate",
   "frontend-typecheck",
   "frontend-lint",
   "frontend-test",

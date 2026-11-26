@@ -83,9 +83,9 @@ export interface PlaygroundUsage {
   /** 输出吞吐（token/s）。 */
   throughput: number | null;
   costUsd: number | null;
-  /** 账本成本（整数微单位，来自 /admin/logs 的 cost_micro）；null 表示还没核出来。 */
+  /** 账本成本（整数微单位，来自 /api/v1/logs 的 cost_micro）；null 表示还没核出来。 */
   costMicro?: number | null;
-  /** 账本花费（整数微单位，来自 /admin/logs 的 charge_micro）。 */
+  /** 账本花费（整数微单位，来自 /api/v1/logs 的 charge_micro）。 */
   chargeMicro?: number | null;
   /** 账本币种；空串表示未知。 */
   currency?: string;

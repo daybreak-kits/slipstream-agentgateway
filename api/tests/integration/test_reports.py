@@ -73,7 +73,7 @@ def _seed_money(factory) -> None:
 def test_margin_defaults_cover_all_time(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_money(factory)
-    body = client.get("/admin/reports/margin").json()
+    body = client.get("/api/v1/reports/margin").json()
     assert body["from_ms"] == 0
     assert body["to_ms"] > now_ms() - 60_000
     assert "" not in body["by_currency"]
@@ -90,10 +90,10 @@ def test_margin_respects_explicit_window(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_money(factory)
     now = now_ms()
-    body = client.get(f"/admin/reports/margin?from_ms={now - DAY_MS}&to_ms={now}").json()
+    body = client.get(f"/api/v1/reports/margin?from_ms={now - DAY_MS}&to_ms={now}").json()
     assert body["by_currency"]["CNY"]["charge_micro"] == 1_000_000
     assert body["report_currency_margin_micro"] == 200_000
-    empty = client.get("/admin/reports/margin?from_ms=1&to_ms=2").json()
+    empty = client.get("/api/v1/reports/margin?from_ms=1&to_ms=2").json()
     assert empty["by_currency"] == {}
     assert empty["report_currency_margin_micro"] is None
 
@@ -105,14 +105,14 @@ def test_margin_foreign_currency_needs_fx_then_converts(client, engine_and_sessi
         ensure_settings_row(session).report_currency = "CNY"
         _cost(session, rid="co_usd", amount=500_000, currency="USD", at_ms=now - 1000)
         session.commit()
-    body = client.get("/admin/reports/margin").json()
+    body = client.get("/api/v1/reports/margin").json()
     assert body["fx_missing"] == ["USD"]
     assert body["by_currency"]["USD"]["fx_rate_micro_to_report"] is None
     assert body["report_currency_margin_micro"] is None
     assert body["report_currency_cost_micro"] is None
 
-    client.put("/admin/fx", json={"currency": "USD", "rate_micro": 7_200_000})
-    converted = client.get("/admin/reports/margin").json()
+    client.put("/api/v1/fx", json={"currency": "USD", "rate_micro": 7_200_000})
+    converted = client.get("/api/v1/reports/margin").json()
     assert converted["fx_missing"] == []
     assert converted["by_currency"]["USD"]["fx_rate_micro_to_report"] == 7_200_000
     assert converted["report_currency_cost_micro"] == 3_600_000
@@ -123,7 +123,7 @@ def test_overview_money_follows_window(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_money(factory)
     now = now_ms()
-    today = client.get(f"/admin/reports/overview?from_ms={now - DAY_MS}&to_ms={now}").json()
+    today = client.get(f"/api/v1/reports/overview?from_ms={now - DAY_MS}&to_ms={now}").json()
     assert today["charge_micro"] == 1_000_000
     assert today["cost_micro"] == 800_000
     assert today["margin_micro"] == 200_000
@@ -131,7 +131,7 @@ def test_overview_money_follows_window(client, engine_and_sessionmaker):
     assert today["money_scope"] == "converted"
     assert today["fx_missing"] == []
 
-    all_time = client.get("/admin/reports/overview").json()
+    all_time = client.get("/api/v1/reports/overview").json()
     assert all_time["money_scope"] == "converted"
     assert all_time["charge_micro"] == 6_000_000
     assert all_time["cost_micro"] == 4_800_000

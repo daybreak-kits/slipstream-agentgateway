@@ -122,7 +122,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3902 + web 3903（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3902 + web 3903（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 function pythonExecutable() {
@@ -144,7 +144,7 @@ async function waitForHealth(base, timeoutMs = 60_000) {
   let lastError = "";
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) });
       if (response.ok) return true;
       lastError = "HTTP " + response.status;
     } catch (error) {
@@ -167,12 +167,12 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
-/** web 站点：静态托管 web/dist，并把 /admin、/api 反代到隔离 API（保持 cookie 同源）。 */
+/** web 站点：静态托管 web/dist，并把 /api 反代到隔离 API（保持 cookie 同源）。 */
 function startWebServer(port, apiPort) {
   const dist = path.join(WEB_ROOT, "dist");
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1:" + port);
-    if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api")) {
+    if (url.pathname.startsWith("/api")) {
       const headers = { ...req.headers, host: "127.0.0.1:" + apiPort };
       const proxyReq = http.request(
         { hostname: "127.0.0.1", port: apiPort, path: req.url, method: req.method, headers },

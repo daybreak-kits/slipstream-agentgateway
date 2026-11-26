@@ -156,7 +156,7 @@ export function LogsPage() {
     placeholderData: keepPreviousData,
   });
 
-  // 耗时语义色的分位锚（W4-F）：与 /admin/logs 同窗口并发拉取。窗口缺省时不传
+  // 耗时语义色的分位锚（W4-F）：与 /api/v1/logs 同窗口并发拉取。窗口缺省时不传
   // from/to（后端缺省=全时段）；取 all 块——全样本、不过滤 ttft>0 配对，非流式
   // 行的真实耗时也参与锚定（DESIGN-AUDIT §11）。
   // W6 票 16：超界自定义窗不发请求（与看板同一扇门）；失败不再静默——下方有可见错误态，

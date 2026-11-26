@@ -1,4 +1,4 @@
-"""ADR-021 payload reader: GET /admin/logs/{event_id}/payload over a fake AG SQLite.
+"""ADR-021 payload reader: GET /api/v1/logs/{event_id}/payload over a fake AG SQLite.
 
 The data plane owns request_log_payloads; the test builds one with the exact
 shape observed in ops/experiments/ag-lab (log_id, request_prompt_json,
@@ -61,7 +61,7 @@ def ag_db(tmp_path, monkeypatch):
 
 
 def test_payload_returns_prompt_and_completion(client, ag_db):
-    body = client.get("/admin/logs/evt_full/payload")
+    body = client.get("/api/v1/logs/evt_full/payload")
     assert body.status_code == 200, body.text
     payload = body.json()
     assert payload["event_id"] == "evt_full"
@@ -70,9 +70,9 @@ def test_payload_returns_prompt_and_completion(client, ag_db):
 
 
 def test_missing_payload_row_is_404(client, ag_db):
-    bare = client.get("/admin/logs/evt_bare/payload")
+    bare = client.get("/api/v1/logs/evt_bare/payload")
     assert bare.status_code == 404
-    unknown = client.get("/admin/logs/evt_unknown/payload")
+    unknown = client.get("/api/v1/logs/evt_unknown/payload")
     assert unknown.status_code == 404
 
 
@@ -89,7 +89,7 @@ def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path,
     reset_settings_cache()
     try:
         with caplog.at_level(logging.WARNING):
-            response = client.get("/admin/logs/whatever/payload")
+            response = client.get("/api/v1/logs/whatever/payload")
         assert response.status_code == 503
         payload = response.json()
         assert payload["code"] == "DATA_PLANE_UNAVAILABLE"
@@ -114,7 +114,7 @@ def test_ag_schema_change_fails_loudly(client, ag_db):
     finally:
         connection.close()
     # fetch_request_payload treats a missing table as "no payload" -> 404.
-    assert client.get("/admin/logs/evt_full/payload").status_code == 404
+    assert client.get("/api/v1/logs/evt_full/payload").status_code == 404
 
 
 def test_payload_endpoint_reads_through_the_adapter_port(client):
@@ -136,7 +136,7 @@ def test_payload_endpoint_reads_through_the_adapter_port(client):
     )
     client.app.dependency_overrides[get_adapter] = lambda: adapter
     try:
-        body = client.get("/admin/logs/evt_port/payload")
+        body = client.get("/api/v1/logs/evt_port/payload")
     finally:
         client.app.dependency_overrides.pop(get_adapter, None)
     assert body.status_code == 200, body.text

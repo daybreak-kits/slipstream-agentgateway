@@ -8,7 +8,7 @@ HEX_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def _request_id_via_401(browser, raw: str) -> str:
-    response = browser.get("/admin/auth/me", headers={"X-Request-Id": raw})
+    response = browser.get("/api/v1/auth/me", headers={"X-Request-Id": raw})
     assert response.status_code == 401
     echoed = response.headers["x-request-id"]
     assert response.json()["request_id"] == echoed

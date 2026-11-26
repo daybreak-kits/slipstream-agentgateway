@@ -93,7 +93,7 @@ def test_keep_booked_apply_archives_failed_revision_without_raising(engine_and_s
 def test_apply_endpoint_records_the_principal(engine_and_sessionmaker, client):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
-    response = client.post("/admin/config/apply", json={"reason": "w1-operator"})
+    response = client.post("/api/v1/config/apply", json={"reason": "w1-operator"})
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "active"
@@ -120,7 +120,7 @@ def test_latest_revision_endpoint_uses_the_same_response_model(engine_and_sessio
             )
         )
         session.commit()
-    response = client.get("/admin/config/revisions/latest")
+    response = client.get("/api/v1/config/revisions/latest")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["id"] == "rev_latest"

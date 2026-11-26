@@ -10,7 +10,7 @@ from __future__ import annotations
 
 def test_connection_defaults_to_browser_host_contract(client):
     """未配置时控制面返回空 base_url + 端口约定，前端回退浏览器 host。"""
-    response = client.get("/admin/connection")
+    response = client.get("/api/v1/connection")
     assert response.status_code == 200
     body = response.json()
     assert body["base_url"] == ""
@@ -24,13 +24,13 @@ def test_connection_defaults_to_browser_host_contract(client):
 def test_connection_is_shared_and_readable_without_settings_permission(anon_client, login_cookies):
     """客户能读统一连接地址，但不能改设置。"""
     cookies = login_cookies("customer")
-    got = anon_client.get("/admin/connection", cookies=cookies)
+    got = anon_client.get("/api/v1/connection", cookies=cookies)
     assert got.status_code == 200
     assert got.json()["default_port"] == 3600
     assert got.json()["editable"] is False
 
     denied = anon_client.put(
-        "/admin/settings",
+        "/api/v1/settings",
         cookies=cookies,
         json={"values": {"gateway_base_url": "https://x.example"}},
     )
@@ -39,10 +39,10 @@ def test_connection_is_shared_and_readable_without_settings_permission(anon_clie
 
 def test_connection_update_validates_and_persists(client):
     saved = client.put(
-        "/admin/settings", json={"values": {"gateway_base_url": "https://api.example.com/"}}
+        "/api/v1/settings", json={"values": {"gateway_base_url": "https://api.example.com/"}}
     )
     assert saved.status_code == 200, saved.text
-    info = client.get("/admin/connection").json()
+    info = client.get("/api/v1/connection").json()
     assert info["base_url"] == "https://api.example.com"
     assert info["configured"] is True
 
@@ -53,24 +53,24 @@ def test_connection_update_validates_and_persists(client):
         "https://api.example.com?x=1",
         "https://api.example.com#top",
     ):
-        rejected = client.put("/admin/settings", json={"values": {"gateway_base_url": bad}})
+        rejected = client.put("/api/v1/settings", json={"values": {"gateway_base_url": bad}})
         assert rejected.status_code == 422, (bad, rejected.text)
     # 校验失败不覆盖旧值
-    assert client.get("/admin/connection").json()["base_url"] == "https://api.example.com"
+    assert client.get("/api/v1/connection").json()["base_url"] == "https://api.example.com"
 
-    cleared = client.put("/admin/settings", json={"values": {"gateway_base_url": ""}})
+    cleared = client.put("/api/v1/settings", json={"values": {"gateway_base_url": ""}})
     assert cleared.status_code == 200
-    assert client.get("/admin/connection").json()["configured"] is False
+    assert client.get("/api/v1/connection").json()["configured"] is False
 
 
 def test_preferences_roundtrip_and_defaults(client):
-    defaults = client.get("/admin/auth/preferences").json()
+    defaults = client.get("/api/v1/auth/preferences").json()
     assert defaults["theme"] == "system"
     assert defaults["notify_email"] is True
     assert defaults["notify_browser"] is False
 
     saved = client.put(
-        "/admin/auth/preferences",
+        "/api/v1/auth/preferences",
         json={
             "theme": "dark",
             "notify_email": False,
@@ -80,7 +80,7 @@ def test_preferences_roundtrip_and_defaults(client):
         },
     )
     assert saved.status_code == 200, saved.text
-    body = client.get("/admin/auth/preferences").json()
+    body = client.get("/api/v1/auth/preferences").json()
     assert body == {
         "theme": "dark",
         "notify_email": False,
@@ -89,20 +89,20 @@ def test_preferences_roundtrip_and_defaults(client):
         "bio": "夜间运营",
     }
 
-    rejected = client.put("/admin/auth/preferences", json={"theme": "neon"})
+    rejected = client.put("/api/v1/auth/preferences", json={"theme": "neon"})
     assert rejected.status_code == 422
 
 
 def test_profile_display_name_update(client):
-    updated = client.patch("/admin/auth/me", json={"name": "运营甲"})
+    updated = client.patch("/api/v1/auth/me", json={"name": "运营甲"})
     assert updated.status_code == 200, updated.text
     assert updated.json()["name"] == "运营甲"
-    assert client.get("/admin/auth/me").json()["name"] == "运营甲"
+    assert client.get("/api/v1/auth/me").json()["name"] == "运营甲"
 
-    blank = client.patch("/admin/auth/me", json={"name": "   "})
+    blank = client.patch("/api/v1/auth/me", json={"name": "   "})
     assert blank.status_code == 422
 
 
 def test_connection_requires_authentication(anon_client):
-    assert anon_client.get("/admin/connection").status_code == 401
-    assert anon_client.get("/admin/auth/preferences").status_code == 401
+    assert anon_client.get("/api/v1/connection").status_code == 401
+    assert anon_client.get("/api/v1/auth/preferences").status_code == 401

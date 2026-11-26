@@ -45,7 +45,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     const req = calls[0]!;
     expect(req.method).toBe("GET");
     const params = new URLSearchParams(req.path.split("?")[1]);
-    expect(req.path.startsWith("/admin/audit-logs?")).toBe(true);
+    expect(req.path.startsWith("/api/v1/audit-logs?")).toBe(true);
     expect(params.get("limit")).toBe("50");
     expect(params.get("offset")).toBe("100");
     expect(params.get("actor")).toBe("admin");
@@ -69,26 +69,26 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     await createHttpPlayground(request).myModels();
     await createHttpSystem(request).status();
     expect(calls.map((req) => req.method + " " + req.path.split("?")[0])).toEqual([
-      "GET /admin/users",
-      "GET /admin/users/tree",
-      "GET /admin/api-keys",
-      "GET /admin/roles",
-      "GET /admin/connection",
-      "GET /admin/settings/schema",
-      "GET /admin/config/revisions",
-      "GET /admin/policies",
-      "POST /admin/policies/validate",
-      "GET /admin/prices/upstream",
-      "GET /admin/reports/overview",
-      "GET /admin/my/models",
-      "GET /admin/system-status",
+      "GET /api/v1/users",
+      "GET /api/v1/users/tree",
+      "GET /api/v1/api-keys",
+      "GET /api/v1/roles",
+      "GET /api/v1/connection",
+      "GET /api/v1/settings/schema",
+      "GET /api/v1/config/revisions",
+      "GET /api/v1/policies",
+      "POST /api/v1/policies/validate",
+      "GET /api/v1/prices/upstream",
+      "GET /api/v1/reports/overview",
+      "GET /api/v1/my/models",
+      "GET /api/v1/system-status",
     ]);
     expect(calls[6]!.path).toContain("limit=3");
     // 概览只支持成对 from_ms/to_ms；预设窗由后端默认窗承接（旧 use-reports 同语义）。
     expect(calls[10]!.path).toContain("from_ms=1");
     const presets = capture();
     await createHttpReports(presets.request).overview({ kind: "range", value: "7d" });
-    expect(presets.calls[0]!.path).toBe("/admin/reports/overview");
+    expect(presets.calls[0]!.path).toBe("/api/v1/reports/overview");
   });
 });
 

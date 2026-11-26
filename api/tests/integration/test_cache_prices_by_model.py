@@ -13,7 +13,7 @@ from l02_domain.models import UsageEvent
 from l04_repo.orm import GatewayUsageEventORM
 from l05_service import usage_ingest
 
-PATCH_URL = "/admin/upstream-models/umdl_test"
+PATCH_URL = "/api/v1/upstream-models/umdl_test"
 T0 = 1_800_000_000_000
 PRICE = {
     "cost_input_per_1m": "2.5",
@@ -40,7 +40,7 @@ def test_cache_prices_are_written_on_the_upstream_model_row(client, engine_and_s
     assert body["cache_write_per_1m"] == "0.500000"
     assert body["markup"] == "1.2000"
 
-    listed = client.get("/admin/upstream-models").json()
+    listed = client.get("/api/v1/upstream-models").json()
     row = next(item for item in listed if item["id"] == "umdl_test")
     assert row["cache_read_per_1m"] == "1.000000"
     assert row["cache_write_per_1m"] == "0.500000"
@@ -86,6 +86,6 @@ def test_unknown_upstream_model_id_is_not_found(client, engine_and_sessionmaker)
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
 
-    resp = client.patch("/admin/upstream-models/umdl_missing", json=PRICE)
+    resp = client.patch("/api/v1/upstream-models/umdl_missing", json=PRICE)
     assert resp.status_code == 404, resp.text
     assert resp.json()["code"] == "NOT_FOUND"

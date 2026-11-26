@@ -8,7 +8,7 @@ import type { AuditLogList } from "@/types";
 
 import type { OperationOptions } from "../types";
 
-/** GET /admin/audit-logs 的查询参数；actor/action 是子串筛选，空串表示不过滤。 */
+/** GET /api/v1/audit-logs 的查询参数；actor/action 是子串筛选，空串表示不过滤。 */
 export interface AuditQuery {
   limit: number;
   offset: number;
@@ -17,6 +17,6 @@ export interface AuditQuery {
 }
 
 export interface AuditsOperations {
-  /** GET /admin/audit-logs：最新在前。 */
+  /** GET /api/v1/audit-logs：最新在前。 */
   list(query: AuditQuery, options?: OperationOptions): Promise<AuditLogList>;
 }

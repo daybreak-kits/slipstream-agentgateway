@@ -157,8 +157,8 @@ const SESSION_OPTIONS = {
 async function preflight() {
   const problems = [];
   try {
-    const health = await fetch(API_URL + "/admin/health", { signal: AbortSignal.timeout(5000) });
-    if (!health.ok) problems.push("控制面 /admin/health 返回 " + health.status + "（" + API_URL + "）");
+    const health = await fetch(API_URL + "/api/v1/health", { signal: AbortSignal.timeout(5000) });
+    if (!health.ok) problems.push("控制面 /api/v1/health 返回 " + health.status + "（" + API_URL + "）");
   } catch (error) {
     problems.push("控制面不可达 " + API_URL + "：" + String(error.message || error));
   }
@@ -295,8 +295,8 @@ async function main() {
     return "提示：" + outcome.message;
   });
 
-  await test("api.health", "控制面 /admin/health 可用", async () => {
-    const health = await admin.apiGet("/admin/health");
+  await test("api.health", "控制面 /api/v1/health 可用", async () => {
+    const health = await admin.apiGet("/api/v1/health");
     assert(health.status === 200, "健康检查返回 " + health.status);
     return JSON.stringify(health.body).slice(0, 200);
   });
@@ -306,8 +306,8 @@ async function main() {
     const outcome = await admin.login(ADMIN_CRED);
     if (!outcome.ok) throw new CheckError("管理员登录失败：" + outcome.message + "（先跑 seed_demo.py）");
     await admin.settle();
-    const me = await admin.apiGet("/admin/auth/me");
-    assert(me.status === 200, "/admin/auth/me 返回 " + me.status);
+    const me = await admin.apiGet("/api/v1/auth/me");
+    assert(me.status === 200, "/api/v1/auth/me 返回 " + me.status);
     const permissions = (me.body && me.body.permissions) || [];
     assert(permissions.includes("billing:cost"), "管理员缺少 billing:cost 权限");
     assert(permissions.includes("roles:read"), "管理员缺少 roles:read 权限");
@@ -564,8 +564,8 @@ async function main() {
 
   /** 上游列表数据：有的接口回裸数组，有的回 {items}。 */
   async function listUpstreams() {
-    const upstreams = await admin.apiGet("/admin/upstreams");
-    assert(upstreams.status === 200, "/admin/upstreams 返回 " + upstreams.status);
+    const upstreams = await admin.apiGet("/api/v1/upstreams");
+    assert(upstreams.status === 200, "/api/v1/upstreams 返回 " + upstreams.status);
     const items = Array.isArray(upstreams.body) ? upstreams.body : (upstreams.body && upstreams.body.items) || [];
     assert(items.length > 0, "没有上游数据（先跑 seed_demo.py）");
     return items;
@@ -697,8 +697,8 @@ async function main() {
   await test("models.upstreamDrawer", "上游模型编辑：100vh 抽屉、固定底栏、滚动、冷却互斥与小屏全宽", async () => {
     await admin.ensureAuthed();
     const from = admin.consoleErrors.length;
-    const modelsRes = await admin.apiGet("/admin/upstream-models?page_size=200");
-    assert(modelsRes.status === 200, "/admin/upstream-models 返回 " + modelsRes.status);
+    const modelsRes = await admin.apiGet("/api/v1/upstream-models?page_size=200");
+    assert(modelsRes.status === 200, "/api/v1/upstream-models 返回 " + modelsRes.status);
     const models = Array.isArray(modelsRes.body) ? modelsRes.body : (modelsRes.body && modelsRes.body.items) || [];
     assert(models.length > 0, "没有上游模型数据（先跑 seed_demo.py）");
     const model = models[0];
@@ -706,12 +706,12 @@ async function main() {
     const cleanup = async () => {
       // 释放行冷却 + 删除本用例创建的周期规则（备注带 MARK），保证验收幂等。
       try {
-        await admin.page.request.patch(admin.apiBase + "/admin/upstream-models/" + model.id, { data: { cooldown_until_ms: 0 } });
-        const rulesRes = await admin.apiGet("/admin/availability-rules?page_size=200");
+        await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + model.id, { data: { cooldown_until_ms: 0 } });
+        const rulesRes = await admin.apiGet("/api/v1/availability-rules?page_size=200");
         const rules = Array.isArray(rulesRes.body) ? rulesRes.body : [];
         for (const rule of rules) {
           if (rule.scope === "upstream_model" && rule.scope_id === model.id && String(rule.note || "").includes(MARK)) {
-            await admin.page.request.delete(admin.apiBase + "/admin/availability-rules/" + rule.id);
+            await admin.page.request.delete(admin.apiBase + "/api/v1/availability-rules/" + rule.id);
           }
         }
       } catch {
@@ -979,16 +979,16 @@ async function main() {
   await test("user.api-permissions", "客户后端无 billing:cost，成本接口 403", async () => {
     await user.ensureAuthed();
     assert(userLoggedIn, "客户未登录，跳过");
-    const me = await user.apiGet("/admin/auth/me");
-    assert(me.status === 200, "/admin/auth/me 返回 " + me.status);
+    const me = await user.apiGet("/api/v1/auth/me");
+    assert(me.status === 200, "/api/v1/auth/me 返回 " + me.status);
     const permissions = (me.body && me.body.permissions) || [];
     assert(!permissions.includes("billing:cost"), "客户 permissions 含 billing:cost：" + permissions.join(","));
     assert(permissions.includes("billing:spend"), "客户缺少 billing:spend");
     assert(!permissions.includes("users:read"), "客户 permissions 含 users:read");
-    const cost = await user.apiGet("/admin/cost/entries");
-    assert(cost.status === 403, "客户访问 /admin/cost/entries 返回 " + cost.status + "，应 403");
-    const revenue = await user.apiGet("/admin/charge/entries");
-    assert(revenue.status === 200, "客户访问 /admin/charge/entries 返回 " + revenue.status + "，应 200");
+    const cost = await user.apiGet("/api/v1/cost/entries");
+    assert(cost.status === 403, "客户访问 /api/v1/cost/entries 返回 " + cost.status + "，应 403");
+    const revenue = await user.apiGet("/api/v1/charge/entries");
+    assert(revenue.status === 200, "客户访问 /api/v1/charge/entries 返回 " + revenue.status + "，应 200");
     return "permissions " + permissions.length + " 项 · cost 403 · charge 200";
   });
 
@@ -998,7 +998,7 @@ async function main() {
     const outcome = await agent.login(AGENT_CRED);
     if (!outcome.ok) throw new SkipError("分销商 " + AGENT_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 lisi/admin12345，可用 --agent 覆盖）");
     await agent.settle();
-    const me = await agent.apiGet("/admin/auth/me");
+    const me = await agent.apiGet("/api/v1/auth/me");
     const permissions = (me.body && me.body.permissions) || [];
     assert(permissions.includes("users:create"), "分销商缺少 users:create");
     assert(permissions.includes("billing:subtree"), "分销商缺少 billing:subtree");
@@ -1013,7 +1013,7 @@ async function main() {
 
   await test("api.switches", "策略/护栏/MCP 接口可读（真实可编辑的数据源）", async () => {
     await admin.ensureAuthed();
-    for (const apiPath of ["/admin/policies", "/admin/guardrails", "/admin/mcp-servers"]) {
+    for (const apiPath of ["/api/v1/policies", "/api/v1/guardrails", "/api/v1/mcp-servers"]) {
       const response = await admin.apiGet(apiPath);
       assert(response.status === 200, apiPath + " 返回 " + response.status);
     }
@@ -1023,9 +1023,9 @@ async function main() {
   /* ---------- 五期新增交互（ticket 17 补充 / ticket 18 矩阵） ---------- */
   await test("models.public-page", "公开模型「编辑」进整页：三段/唯一保存/成员 chip/脏标记", async () => {
     await admin.ensureAuthed();
-    const list = await admin.apiGet("/admin/public-models");
+    const list = await admin.apiGet("/api/v1/public-models");
     const items = Array.isArray(list.body) ? list.body : (list.body && list.body.items) || [];
-    assert(items.length > 0, "/admin/public-models 无数据（先跑 seed_demo.py）");
+    assert(items.length > 0, "/api/v1/public-models 无数据（先跑 seed_demo.py）");
     const model = items[0];
     const from = admin.consoleErrors.length;
     const visited = await admin.visit("/models/public/" + model.id, "公开模型单页");
@@ -1087,13 +1087,13 @@ async function main() {
     await admin.ensureAuthed();
     const from = admin.consoleErrors.length;
     // 后端契约先行：collapse 隐藏段但 totals 守恒、stages 减少；隐藏 4 段 422
-    const base = await admin.apiGet("/admin/reports/flow");
-    assert(base.status === 200, "/admin/reports/flow 返回 " + base.status);
-    const collapsed = await admin.apiGet("/admin/reports/flow?collapse=model");
+    const base = await admin.apiGet("/api/v1/reports/flow");
+    assert(base.status === 200, "/api/v1/reports/flow 返回 " + base.status);
+    const collapsed = await admin.apiGet("/api/v1/reports/flow?collapse=model");
     assert(collapsed.status === 200, "collapse=model 返回 " + collapsed.status);
     assert(JSON.stringify(base.body.totals) === JSON.stringify(collapsed.body.totals), "collapse 后 totals 不守恒");
     assert((collapsed.body.stages || []).length === (base.body.stages || []).length - 1, "collapse 后 stages 数量未减少");
-    const tooMany = await admin.apiGet("/admin/reports/flow?collapse=key,model,upstream,channel");
+    const tooMany = await admin.apiGet("/api/v1/reports/flow?collapse=key,model,upstream,channel");
     assert(tooMany.status === 422, "隐藏 4 段应 422，实际 " + tooMany.status);
     // 前端：点图例应把隐藏阶段作为 collapse 查询参数发给后端（无前端 splice）
     await admin.visit("/dashboard", "数据看板");
@@ -1105,7 +1105,7 @@ async function main() {
     const collapseRequests = [];
     const onRequest = (request) => {
       const url = request.url();
-      if (url.includes("/admin/reports/flow") && url.includes("collapse=")) collapseRequests.push(url);
+      if (url.includes("/api/v1/reports/flow") && url.includes("collapse=")) collapseRequests.push(url);
     };
     admin.page.on("request", onRequest);
     try {

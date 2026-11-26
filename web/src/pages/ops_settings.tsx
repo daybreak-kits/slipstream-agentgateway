@@ -391,7 +391,7 @@ function SystemSection({
         )}
       </SettingsGrid>
       <p className="text-2xs text-faint">
-        设置项以控制面为唯一权威：读取 GET /admin/settings，保存 PUT /admin/settings（values
+        设置项以控制面为唯一权威：读取 GET /api/v1/settings，保存 PUT /api/v1/settings（values
         只带改动的键）。 保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
       </p>
     </div>
@@ -463,7 +463,7 @@ export function OpsSettingsPage() {
     staleTime: 5 * 60_000,
   });
   const items = normalizeSettings(settings.data);
-  // 连接地址有独立的读写交互（/admin/connection），系统参数只渲染其余分组。
+  // 连接地址有独立的读写交互（/api/v1/connection），系统参数只渲染其余分组。
   const allSchemaGroups = schema.data?.groups ?? [];
   const schemaGroups = allSchemaGroups.filter((group) => group.key !== "connection");
   const connectionKeys = new Set(

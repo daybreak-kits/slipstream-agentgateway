@@ -13,7 +13,7 @@ def _upstream(client, *, key: str = "sk-initial") -> dict:
     # dedupes with a numeric suffix, so several upstreams in one test stay
     # distinct without any explicit name.
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://api.example/v1",
             "api_style": "openai_chat",
@@ -25,7 +25,7 @@ def _upstream(client, *, key: str = "sk-initial") -> dict:
 
 
 def _keys(client, upstream_id: str) -> dict:
-    response = client.get(f"/admin/upstreams/{upstream_id}/keys")
+    response = client.get(f"/api/v1/upstreams/{upstream_id}/keys")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -42,7 +42,7 @@ def test_new_upstream_has_one_masked_key(client):
     assert key["masked"] == "…tial"
     assert "sk-initial" not in key["masked"]
 
-    listed = client.get("/admin/upstreams").json()
+    listed = client.get("/api/v1/upstreams").json()
     row = next(item for item in listed if item["id"] == upstream["id"])
     assert row["key_count"] == 1
     # ADR-026: the credential lives in the key row; has_api_key is derived from
@@ -57,7 +57,7 @@ def test_key_add_patch_and_delete_stay_equal_peers(client):
     upstream_id = upstream["id"]
 
     added = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "backup", "api_key": "sk-backup-9999"},
     )
     assert added.status_code == 201, added.text
@@ -67,13 +67,13 @@ def test_key_add_patch_and_delete_stay_equal_peers(client):
     assert "is_primary" not in second
 
     duplicate = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "dup", "api_key": "sk-backup-9999"},
     )
     assert duplicate.status_code == 409
 
     renamed = client.patch(
-        f"/admin/upstreams/{upstream_id}/keys/{second['id']}",
+        f"/api/v1/upstreams/{upstream_id}/keys/{second['id']}",
         json={"label": "backup-2"},
     )
     assert renamed.status_code == 200, renamed.text
@@ -82,16 +82,16 @@ def test_key_add_patch_and_delete_stay_equal_peers(client):
     # ADR-026 ②: is_primary is retired - the schema rejects the field (422),
     # and the rotate endpoint no longer exists.
     rejected = client.patch(
-        f"/admin/upstreams/{upstream_id}/keys/{second['id']}",
+        f"/api/v1/upstreams/{upstream_id}/keys/{second['id']}",
         json={"label": "x", "is_primary": True},
     )
     assert rejected.status_code == 422, rejected.text
     rotated = client.post(
-        f"/admin/upstreams/{upstream_id}/rotate-key", json={"api_key": "sk-rotated-2026"}
+        f"/api/v1/upstreams/{upstream_id}/rotate-key", json={"api_key": "sk-rotated-2026"}
     )
     assert rotated.status_code in (404, 405)
 
-    removed = client.delete(f"/admin/upstreams/{upstream_id}/keys/{second['id']}")
+    removed = client.delete(f"/api/v1/upstreams/{upstream_id}/keys/{second['id']}")
     assert removed.status_code == 200, removed.text
     remaining = _keys(client, upstream_id)["items"]
     assert len(remaining) == 1
@@ -104,7 +104,7 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
     ids = []
     for index in range(2):
         response = client.post(
-            f"/admin/upstreams/{upstream_id}/keys",
+            f"/api/v1/upstreams/{upstream_id}/keys",
             json={"label": f"b{index}", "api_key": f"sk-batch-{index}"},
         )
         assert response.status_code == 201, response.text
@@ -112,7 +112,7 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
 
     # three deletable keys + one unknown id; the batch never aborts on a miss
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/batch-delete",
+        f"/api/v1/upstreams/{upstream_id}/keys/batch-delete",
         json={"ids": [initial, ids[0], "upk_missing"]},
     )
     assert response.status_code == 200, response.text
@@ -128,7 +128,7 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
 
     # the last remaining key is refused as a per-item 409-shaped error, not an abort
     blocked = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/batch-delete",
+        f"/api/v1/upstreams/{upstream_id}/keys/batch-delete",
         json={"ids": [ids[1]]},
     )
     assert blocked.status_code == 200, blocked.text
@@ -137,7 +137,7 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
     assert "至少保留一把" in blocked.json()["items"][0]["error"]
     assert len(_keys(client, upstream_id)["items"]) == 1
 
-    empty = client.post(f"/admin/upstreams/{upstream_id}/keys/batch-delete", json={"ids": []})
+    empty = client.post(f"/api/v1/upstreams/{upstream_id}/keys/batch-delete", json={"ids": []})
     assert empty.status_code == 422
 
 
@@ -153,12 +153,12 @@ def test_key_test_reports_and_persists_per_key(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client, key="sk-bad-9999")["id"]
     good = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "good", "api_key": "sk-good-0001"},
     )
     assert good.status_code == 201, good.text
 
-    response = client.post(f"/admin/upstreams/{upstream_id}/keys/test")
+    response = client.post(f"/api/v1/upstreams/{upstream_id}/keys/test")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["upstream_id"] == upstream_id
@@ -180,7 +180,9 @@ def test_key_test_reports_and_persists_per_key(client, monkeypatch):
         assert key["last_test_at_ms"] > 0
 
     # an unknown style override is rejected before any request
-    bad_style = client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"api_style": "nope"})
+    bad_style = client.post(
+        f"/api/v1/upstreams/{upstream_id}/keys/test", json={"api_style": "nope"}
+    )
     assert bad_style.status_code == 422
     assert seen == ["sk-bad-9999", "sk-good-0001"]
 
@@ -205,17 +207,17 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
     upstream_id = _upstream(client, key="sk-first-0001")["id"]
     first_id = _keys(client, upstream_id)["items"][0]["id"]
     second = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "second", "api_key": "sk-second-0002"},
     ).json()
     third = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "third", "api_key": "sk-third-0003"},
     ).json()
 
     # row scope: exactly one probe and exactly one persisted row
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test", json={"key_id": second["id"]}
+        f"/api/v1/upstreams/{upstream_id}/keys/test", json={"key_id": second["id"]}
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -231,7 +233,7 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
     # batch scope: request order wins, duplicates collapse, untouched rows stay
     seen.clear()
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test",
+        f"/api/v1/upstreams/{upstream_id}/keys/test",
         json={"keys": [third["id"], first_id, third["id"]]},
     )
     assert response.status_code == 200, response.text
@@ -247,18 +249,18 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
     # both scopes at once, an unknown id and unknown body fields are 422s
     seen.clear()
     both = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test",
+        f"/api/v1/upstreams/{upstream_id}/keys/test",
         json={"key_id": first_id, "keys": [first_id]},
     )
     assert both.status_code == 422, both.text
     assert both.json()["code"] == "VALIDATION_ERROR"
     unknown = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test", json={"key_id": "upk_missing"}
+        f"/api/v1/upstreams/{upstream_id}/keys/test", json={"key_id": "upk_missing"}
     )
     assert unknown.status_code == 422, unknown.text
     assert unknown.json()["code"] == "VALIDATION_ERROR"
     unknown_batch = client.post(
-        f"/admin/upstreams/{upstream_id}/keys/test",
+        f"/api/v1/upstreams/{upstream_id}/keys/test",
         json={"keys": [first_id, "upk_missing"]},
     )
     assert unknown_batch.status_code == 422, unknown_batch.text
@@ -267,17 +269,17 @@ def test_key_test_scope_probes_only_the_requested_keys(client, monkeypatch):
 
     # empty selection, over-limit list and a typo field never reach the probe
     assert (
-        client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"keys": []}).status_code
+        client.post(f"/api/v1/upstreams/{upstream_id}/keys/test", json={"keys": []}).status_code
         == 422
     )
     too_many = ["upk_" + str(index) for index in range(21)]
     assert (
         client.post(
-            f"/admin/upstreams/{upstream_id}/keys/test", json={"keys": too_many}
+            f"/api/v1/upstreams/{upstream_id}/keys/test", json={"keys": too_many}
         ).status_code
         == 422
     )
-    typo = client.post(f"/admin/upstreams/{upstream_id}/keys/test", json={"keyid": first_id})
+    typo = client.post(f"/api/v1/upstreams/{upstream_id}/keys/test", json={"keyid": first_id})
     assert typo.status_code == 422
     assert seen == []
 
@@ -286,14 +288,14 @@ def test_key_cap_is_twenty_and_last_key_is_protected(client):
     upstream_id = _upstream(client)["id"]
     for index in range(19):
         response = client.post(
-            f"/admin/upstreams/{upstream_id}/keys",
+            f"/api/v1/upstreams/{upstream_id}/keys",
             json={"label": f"k{index}", "api_key": f"sk-extra-{index:04d}"},
         )
         assert response.status_code == 201, response.text
     assert len(_keys(client, upstream_id)["items"]) == 20
 
     overflow = client.post(
-        f"/admin/upstreams/{upstream_id}/keys",
+        f"/api/v1/upstreams/{upstream_id}/keys",
         json={"label": "too-many", "api_key": "sk-overflow"},
     )
     assert overflow.status_code == 409
@@ -301,7 +303,7 @@ def test_key_cap_is_twenty_and_last_key_is_protected(client):
 
     fresh_id = _upstream(client, key="sk-solo-1111")["id"]
     only_key = _keys(client, fresh_id)["items"][0]
-    blocked = client.delete(f"/admin/upstreams/{fresh_id}/keys/{only_key['id']}")
+    blocked = client.delete(f"/api/v1/upstreams/{fresh_id}/keys/{only_key['id']}")
     assert blocked.status_code == 409
     assert len(_keys(client, fresh_id)["items"]) == 1
 
@@ -316,7 +318,7 @@ def test_connection_and_discovery_share_the_probe_record(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client, key="sk-probe-7777")["id"]
 
-    tested = client.post(f"/admin/upstreams/{upstream_id}/test-connection")
+    tested = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
     assert tested.status_code == 200, tested.text
     body = tested.json()
     assert body["status"] == "ok"
@@ -325,25 +327,25 @@ def test_connection_and_discovery_share_the_probe_record(client, monkeypatch):
     assert body["model_count"] == 2
     assert seen == [("https://api.example/v1", "openai_chat", "sk-probe-7777")]
 
-    detail = client.get(f"/admin/upstreams/{upstream_id}").json()
+    detail = client.get(f"/api/v1/upstreams/{upstream_id}").json()
     assert detail["last_probe"]["status"] == "ok"
     assert detail["last_probe"]["model_count"] == 2
 
-    discovered = client.post(f"/admin/upstreams/{upstream_id}/discover-models")
+    discovered = client.post(f"/api/v1/upstreams/{upstream_id}/discover-models")
     assert discovered.status_code == 200, discovered.text
     assert set(discovered.json()["models"]) == {"deepseek-v3", "glm-5.3"}
 
     imported = client.post(
-        f"/admin/upstreams/{upstream_id}/import-models",
+        f"/api/v1/upstreams/{upstream_id}/import-models",
         json={"names": sorted(discovered.json()["models"])},
     )
     assert imported.status_code == 200, imported.text
     assert imported.json()["created"] == ["deepseek-v3", "glm-5.3"]
     assert imported.json()["skipped"] == []
-    assert client.get(f"/admin/upstreams/{upstream_id}").json()["model_count"] == 2
+    assert client.get(f"/api/v1/upstreams/{upstream_id}").json()["model_count"] == 2
 
     again = client.post(
-        f"/admin/upstreams/{upstream_id}/import-models",
+        f"/api/v1/upstreams/{upstream_id}/import-models",
         json={"names": ["glm-5.3", "new-model"]},
     )
     assert again.json()["created"] == ["new-model"]
@@ -356,7 +358,7 @@ def test_failed_probe_is_reported_not_raised(client, monkeypatch):
 
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client)["id"]
-    response = client.post(f"/admin/upstreams/{upstream_id}/test-connection")
+    response = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
     assert response.status_code == 200
     assert response.json()["status"] == "error"
     assert response.json()["http_status"] == 401
@@ -365,22 +367,22 @@ def test_failed_probe_is_reported_not_raised(client, monkeypatch):
 
 def test_delete_blocked_when_a_public_model_references_it(client, engine_and_sessionmaker):
     ids = seed_channel(*engine_and_sessionmaker)
-    response = client.delete(f"/admin/upstreams/{ids['upstream_id']}")
+    response = client.delete(f"/api/v1/upstreams/{ids['upstream_id']}")
     assert response.status_code == 409
     payload = response.json()
     assert payload["code"] == "CONFLICT"
     assert payload["details"]["models"] == ["glm-5.3"]
-    assert client.get(f"/admin/upstreams/{ids['upstream_id']}").status_code == 200
+    assert client.get(f"/api/v1/upstreams/{ids['upstream_id']}").status_code == 200
 
 
 def test_delete_removes_keys_and_models_for_an_unreferenced_upstream(client):
     upstream_id = _upstream(client)["id"]
-    client.post(f"/admin/upstreams/{upstream_id}/import-models", json={"names": ["m1"]})
-    deleted = client.delete(f"/admin/upstreams/{upstream_id}")
+    client.post(f"/api/v1/upstreams/{upstream_id}/import-models", json={"names": ["m1"]})
+    deleted = client.delete(f"/api/v1/upstreams/{upstream_id}")
     assert deleted.status_code == 200, deleted.text
     assert deleted.json() == {"deleted": upstream_id}
-    assert client.get(f"/admin/upstreams/{upstream_id}").status_code == 404
-    assert client.get(f"/admin/upstreams/{upstream_id}/keys").status_code == 404
+    assert client.get(f"/api/v1/upstreams/{upstream_id}").status_code == 404
+    assert client.get(f"/api/v1/upstreams/{upstream_id}/keys").status_code == 404
 
 
 def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_sessionmaker):
@@ -388,7 +390,7 @@ def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_ses
     second = _upstream(client, key="sk-b-2222")["id"]
 
     disabled = client.patch(
-        "/admin/upstreams/batch",
+        "/api/v1/upstreams/batch",
         json={"ids": [first, second, "ups_missing"], "action": "disable"},
     )
     assert disabled.status_code == 200, disabled.text
@@ -396,35 +398,35 @@ def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_ses
     assert report["changed"] == [first, second]
     assert report["missing"] == ["ups_missing"]
     assert report["failed"] == []
-    assert client.get(f"/admin/upstreams/{first}").json()["enabled"] is False
-    assert client.get(f"/admin/upstreams/{second}").json()["enabled"] is False
+    assert client.get(f"/api/v1/upstreams/{first}").json()["enabled"] is False
+    assert client.get(f"/api/v1/upstreams/{second}").json()["enabled"] is False
 
-    enabled = client.patch("/admin/upstreams/batch", json={"ids": [first], "action": "enable"})
+    enabled = client.patch("/api/v1/upstreams/batch", json={"ids": [first], "action": "enable"})
     assert enabled.json()["changed"] == [first]
-    assert client.get(f"/admin/upstreams/{first}").json()["enabled"] is True
+    assert client.get(f"/api/v1/upstreams/{first}").json()["enabled"] is True
 
     ids = seed_channel(*engine_and_sessionmaker)
     deleted = client.patch(
-        "/admin/upstreams/batch",
+        "/api/v1/upstreams/batch",
         json={"ids": [ids["upstream_id"], second], "action": "delete"},
     )
     report = deleted.json()
     assert report["changed"] == [second]
     assert report["failed"][0]["id"] == ids["upstream_id"]
     assert report["failed"][0]["code"] == "CONFLICT"
-    assert client.get(f"/admin/upstreams/{second}").status_code == 404
-    assert client.get(f"/admin/upstreams/{ids['upstream_id']}").status_code == 200
+    assert client.get(f"/api/v1/upstreams/{second}").status_code == 404
+    assert client.get(f"/api/v1/upstreams/{ids['upstream_id']}").status_code == 200
 
 
 def test_batch_validation_rejects_unknown_action(client):
-    response = client.patch("/admin/upstreams/batch", json={"ids": ["ups_x"], "action": "explode"})
+    response = client.patch("/api/v1/upstreams/batch", json={"ids": ["ups_x"], "action": "explode"})
     assert response.status_code == 422
 
 
 @pytest.mark.parametrize("missing_action", ["enable", "disable", "delete"])
 def test_batch_only_reports_missing_ids(client, missing_action):
     response = client.patch(
-        "/admin/upstreams/batch",
+        "/api/v1/upstreams/batch",
         json={"ids": ["ups_nope"], "action": missing_action},
     )
     assert response.status_code == 200, response.text
@@ -437,7 +439,7 @@ def test_batch_only_reports_missing_ids(client, missing_action):
 
 def _named_upstream(client, name: str, base_url: str) -> dict:
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "name": name,
             "base_url": base_url,
@@ -452,7 +454,7 @@ def _named_upstream(client, name: str, base_url: str) -> dict:
 def test_patch_upstream_renames_and_keeps_the_explicit_name(client):
     _named_upstream(client, "alpha", "https://a.example/v1")
     beta = _named_upstream(client, "beta", "https://b.example/v1")
-    url = f"/admin/upstreams/{beta['id']}"
+    url = f"/api/v1/upstreams/{beta['id']}"
 
     renamed = client.patch(url, json={"name": "gamma"})
     assert renamed.status_code == 200, renamed.text
@@ -480,7 +482,7 @@ def test_patch_upstream_renames_and_keeps_the_explicit_name(client):
 
 def test_patch_upstream_name_strips_surrounding_whitespace(client):
     row = _named_upstream(client, "padded-target", "https://d.example/v1")
-    patched = client.patch(f"/admin/upstreams/{row['id']}", json={"name": "  tidy  "})
+    patched = client.patch(f"/api/v1/upstreams/{row['id']}", json={"name": "  tidy  "})
     assert patched.status_code == 200, patched.text
     assert patched.json()["name"] == "tidy"
 
@@ -516,7 +518,7 @@ def test_create_with_auto_resolves_and_records_the_detection(client, monkeypatch
         upstream_ops, "detect_api_style", lambda **kw: _detect_result("openai_chat")
     )
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://api.example/v1",
             "api_style": "auto",
@@ -530,12 +532,12 @@ def test_create_with_auto_resolves_and_records_the_detection(client, monkeypatch
     assert body["api_style_source"] == "auto"
     assert body["last_probe"]["kind"] == "detect"
 
-    detail = client.get(f"/admin/upstreams/{body['id']}").json()
+    detail = client.get(f"/api/v1/upstreams/{body['id']}").json()
     assert detail["api_style"] == "openai_chat"
     assert detail["api_style_source"] == "auto"
 
     # a later manual style edit flips the reported source back to manual
-    patched = client.patch(f"/admin/upstreams/{body['id']}", json={"api_style": "gemini"})
+    patched = client.patch(f"/api/v1/upstreams/{body['id']}", json={"api_style": "gemini"})
     assert patched.status_code == 200, patched.text
     assert patched.json()["api_style"] == "gemini"
     assert patched.json()["api_style_source"] == "manual"
@@ -576,7 +578,7 @@ def test_create_with_auto_fails_422_with_per_protocol_reasons(client, monkeypatc
     ]
     monkeypatch.setattr(upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps))
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://api.example/v1",
             "api_style": "auto",
@@ -593,7 +595,7 @@ def test_create_with_auto_fails_422_with_per_protocol_reasons(client, monkeypatc
     ]
     # nothing was created: the retry derives its name from the base_url
     retry = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://api.example/v1",
             "api_style": "openai_chat",
@@ -614,7 +616,7 @@ def test_patch_with_auto_resolves_against_the_stored_key(client, monkeypatch):
 
     monkeypatch.setattr(upstream_ops, "detect_api_style", fake_detect)
     patched = client.patch(
-        f"/admin/upstreams/{upstream['id']}",
+        f"/api/v1/upstreams/{upstream['id']}",
         json={"api_style": "auto", "base_url": "https://api.example/v2"},
     )
     assert patched.status_code == 200, patched.text
@@ -652,7 +654,7 @@ def test_discover_models_with_auto_returns_protocol_and_steps(client, monkeypatc
         upstream_ops, "detect_api_style", lambda **kw: _detect_result("anthropic_messages", steps)
     )
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/discover-models", json={"api_style": "auto"}
+        f"/api/v1/upstreams/{upstream_id}/discover-models", json={"api_style": "auto"}
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -672,7 +674,7 @@ def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(clien
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client)["id"]
 
-    tested = client.post(f"/admin/upstreams/{upstream_id}/test-connection")
+    tested = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
     assert tested.status_code == 200, tested.text
     body = tested.json()
     assert body["protocol"] == "openai_chat"
@@ -703,7 +705,7 @@ def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(clien
     ):
         assert key in body
 
-    detail = client.get(f"/admin/upstreams/{upstream_id}").json()
+    detail = client.get(f"/api/v1/upstreams/{upstream_id}").json()
     assert detail["api_style_source"] == "manual"
 
 
@@ -717,7 +719,7 @@ def test_probe_request_can_override_the_style_for_one_call(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client)["id"]
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/discover-models",
+        f"/api/v1/upstreams/{upstream_id}/discover-models",
         json={"api_style": "anthropic_messages"},
     )
     assert response.status_code == 200, response.text
@@ -742,7 +744,7 @@ def test_auto_probe_failure_is_reported_not_raised(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps))
     upstream_id = _upstream(client)["id"]
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/test-connection", json={"api_style": "auto"}
+        f"/api/v1/upstreams/{upstream_id}/test-connection", json={"api_style": "auto"}
     )
     assert response.status_code == 200  # probe outcome is data, not a request error
     body = response.json()
@@ -756,7 +758,7 @@ def test_auto_probe_failure_is_reported_not_raised(client, monkeypatch):
 def test_unknown_probe_style_is_rejected(client):
     upstream_id = _upstream(client)["id"]
     response = client.post(
-        f"/admin/upstreams/{upstream_id}/test-connection", json={"api_style": "nope"}
+        f"/api/v1/upstreams/{upstream_id}/test-connection", json={"api_style": "nope"}
     )
     assert response.status_code == 422
     assert "unknown api_style" in response.json()["message"]
@@ -768,7 +770,7 @@ def test_unknown_probe_style_is_rejected(client):
 
 def _bare_upstream(client, base_url: str, **extra) -> dict:
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={"base_url": base_url, "api_style": "openai_chat", "api_key": "sk-bare", **extra},
     )
     assert response.status_code == 201, response.text
@@ -800,7 +802,7 @@ def test_explicit_name_wins_and_duplicates_are_422(client):
     upstream = _bare_upstream(client, "https://host.example/v1", name="自命名渠道")
     assert upstream["name"] == "自命名渠道"
     clash = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "name": "自命名渠道",
             "base_url": "https://other.example/v1",
@@ -824,6 +826,6 @@ def test_discover_models_route_is_registered_exactly_once(client):
         ]
 
     assert _discover_paths(routers_upstreams.router) == [
-        "/admin/upstreams/{upstream_id}/discover-models"
+        "/api/v1/upstreams/{upstream_id}/discover-models"
     ]
     assert _discover_paths(routers_ops.router) == []

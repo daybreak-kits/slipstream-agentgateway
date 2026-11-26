@@ -109,7 +109,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3887 + web 3888（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3887 + web 3888（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 const isolatedSite = createIsolatedSite({
@@ -233,12 +233,12 @@ async function runParamsChecks(session) {
   const page = session.page;
 
   await test("params.fixture", "夹具就位：一个上游模型写入真实参数（其余保持默认未配置）", async () => {
-    const list = await session.apiGet("/admin/upstream-models");
+    const list = await session.apiGet("/api/v1/upstream-models");
     assert(list.status === 200, "读取上游模型失败：" + list.status);
     const items = listItems(list.body);
     const target = items.find((item) => item.name === "glm-5.3");
     assert(target, "种子里没有 glm-5.3 上游模型");
-    const response = await page.request.patch(session.apiBase + "/admin/upstream-models/" + target.id, {
+    const response = await page.request.patch(session.apiBase + "/api/v1/upstream-models/" + target.id, {
       data: { parameters: FIXTURE },
       headers: { "Content-Type": "application/json" },
     });
@@ -402,7 +402,7 @@ async function runParamsChecks(session) {
   });
 
   await test("params.upstream-detail", "上游详情页模型表同一套口径（输入/输出 + 悬浮详情）", async () => {
-    const upstreams = await session.apiGet("/admin/upstreams");
+    const upstreams = await session.apiGet("/api/v1/upstreams");
     const items = listItems(upstreams.body);
     assert(items.length > 0, "没有上游渠道");
     await page.goto(session.base + "/upstreams/" + items[0].id, { waitUntil: "domcontentloaded", timeout: 30000 });

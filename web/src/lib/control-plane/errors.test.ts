@@ -93,9 +93,9 @@ describe("网络/超时错误", () => {
   });
 
   it("timeoutError 带路径与秒数文案", () => {
-    const err = timeoutError("/admin/logs", 25_000);
+    const err = timeoutError("/api/v1/logs", 25_000);
     expect(err.code).toBe("timeout");
-    expect(err.message).toContain("/admin/logs");
+    expect(err.message).toContain("/api/v1/logs");
     expect(err.message).toContain("25s");
   });
 

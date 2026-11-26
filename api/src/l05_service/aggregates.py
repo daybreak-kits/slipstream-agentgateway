@@ -706,7 +706,7 @@ def overview_flat_latency(
 def trend_daily(
     session: Session, *, from_ms: int, visible_ids: frozenset[str] | None = None
 ) -> dict[str, dict[str, int]]:
-    """Legacy UTC-day buckets for /admin/reports/trend, aggregated in SQL.
+    """Legacy UTC-day buckets for /api/v1/reports/trend, aggregated in SQL.
 
     Same semantics as the Python loop it replaces: events count from their
     started day, cost entries from created day when priced, charge entries only

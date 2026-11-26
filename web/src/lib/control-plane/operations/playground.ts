@@ -9,13 +9,13 @@ import type { MyModelOut, PlaygroundRequest } from "@/generated/contract";
 
 import type { OperationOptions } from "../types";
 
-/** POST /admin/playground/stream 的请求体：控制面 schema + 客户端流式开关。 */
+/** POST /api/v1/playground/stream 的请求体：控制面 schema + 客户端流式开关。 */
 export type PlaygroundChatRequest = PlaygroundRequest & { stream?: boolean };
 
 export interface PlaygroundOperations {
-  /** GET /admin/my/models：登录用户可见的启用公开模型参数（无金额键）。 */
+  /** GET /api/v1/my/models：登录用户可见的启用公开模型参数（无金额键）。 */
   myModels(options?: OperationOptions): Promise<MyModelOut[]>;
-  /** POST /admin/playground/stream：打开 SSE 文本分片流（事件解析在 lib/chat）。 */
+  /** POST /api/v1/playground/stream：打开 SSE 文本分片流（事件解析在 lib/chat）。 */
   streamChat(
     request: PlaygroundChatRequest,
     options?: OperationOptions,

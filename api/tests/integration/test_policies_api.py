@@ -18,7 +18,7 @@ def _policy_body(**overrides) -> dict:
 
 
 def test_policies_get_exposes_editable_config_and_capabilities(client):
-    response = client.get("/admin/policies")
+    response = client.get("/api/v1/policies")
     assert response.status_code == 200
     body = response.json()
     assert body["config"]["cors"]["enabled"] is False
@@ -61,7 +61,7 @@ def test_put_policies_persists_and_previews_effective_data_plane(client):
         local_rate_limit={"requests_per_minute": 120, "tokens_per_minute": 5000},
         timeout={"request_timeout": "60s"},
     )
-    response = client.put("/admin/policies", json=payload)
+    response = client.put("/api/v1/policies", json=payload)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["config"]["timeout"]["request_timeout"] == "60s"
@@ -72,13 +72,13 @@ def test_put_policies_persists_and_previews_effective_data_plane(client):
     assert body["effective"]["cors"]["enabled"] is True
     assert body["updated_at_ms"] > 0
 
-    again = client.get("/admin/policies").json()
+    again = client.get("/api/v1/policies").json()
     assert again["config"] == body["config"]
 
 
 def test_put_policies_accepts_retry_with_health_pair(client):
     response = client.put(
-        "/admin/policies",
+        "/api/v1/policies",
         json=_policy_body(
             retry={"attempts": 2, "codes": [429, 500, 502, 503], "backoff": "100ms"},
             health={
@@ -100,13 +100,13 @@ def test_put_policies_accepts_retry_with_health_pair(client):
         "backoff": "100ms",
     }
     assert body["effective"]["health"]["unhealthy_expression"] == "response.code >= 400"
-    assert client.get("/admin/policies").json()["config"] == body["config"]
+    assert client.get("/api/v1/policies").json()["config"] == body["config"]
 
 
 def test_put_policies_rejects_4xx_retry_without_health(client):
     """ADR-024 pairing rule: 4xx codes alone never switch layers (E16/E17)."""
     response = client.put(
-        "/admin/policies", json=_policy_body(retry={"attempts": 2, "codes": [401, 500]})
+        "/api/v1/policies", json=_policy_body(retry={"attempts": 2, "codes": [401, 500]})
     )
     assert response.status_code == 422, response.text
     body = response.json()
@@ -117,27 +117,27 @@ def test_put_policies_rejects_4xx_retry_without_health(client):
 
 def test_put_policies_rejects_out_of_range_retry_codes(client):
     response = client.put(
-        "/admin/policies", json=_policy_body(retry={"attempts": 2, "codes": [302, 500]})
+        "/api/v1/policies", json=_policy_body(retry={"attempts": 2, "codes": [302, 500]})
     )
     assert response.status_code == 422
     assert "retry" in response.text
 
 
 def test_put_policies_rejects_invalid_timeout(client):
-    response = client.put("/admin/policies", json=_policy_body(timeout={"request_timeout": "60"}))
+    response = client.put("/api/v1/policies", json=_policy_body(timeout={"request_timeout": "60"}))
     assert response.status_code == 422
     assert any("requestTimeout" in error for error in response.json()["details"]["errors"])
 
 
 def test_put_policies_rejects_unknown_top_level_field(client):
-    response = client.put("/admin/policies", json=_policy_body(retry_policy={}))
+    response = client.put("/api/v1/policies", json=_policy_body(retry_policy={}))
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_delete_policies_restores_defaults(client):
-    client.put("/admin/policies", json=_policy_body(timeout={"request_timeout": "30s"}))
-    response = client.delete("/admin/policies")
+    client.put("/api/v1/policies", json=_policy_body(timeout={"request_timeout": "30s"}))
+    response = client.delete("/api/v1/policies")
     assert response.status_code == 200
     body = response.json()
     assert body["config"]["timeout"]["request_timeout"] == ""
@@ -146,7 +146,7 @@ def test_delete_policies_restores_defaults(client):
 
 def test_customer_cannot_write_policies(client, login_cookies):
     response = client.put(
-        "/admin/policies",
+        "/api/v1/policies",
         json=_policy_body(timeout={"request_timeout": "30s"}),
         cookies=login_cookies("customer"),
     )
@@ -177,21 +177,21 @@ def test_guardrails_put_regex_and_webhook_then_reset(client):
             ],
         }
     }
-    response = client.put("/admin/guardrails", json=payload)
+    response = client.put("/api/v1/guardrails", json=payload)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["config"]["streaming"] == "Enabled"
     assert body["config"]["request"][0]["rules"][0]["builtin"] == "ssn"
     assert body["capabilities"]["webhook"]["supported"] is True
 
-    reset = client.delete("/admin/guardrails")
+    reset = client.delete("/api/v1/guardrails")
     assert reset.status_code == 200
     assert reset.json()["config"] == {"streaming": "Disabled", "request": [], "response": []}
 
 
 def test_guardrails_reject_webhook_target_path(client):
     response = client.put(
-        "/admin/guardrails",
+        "/api/v1/guardrails",
         json={
             "config": {
                 "request": [
@@ -210,7 +210,7 @@ def test_guardrails_reject_webhook_target_path(client):
 
 def test_guardrails_reject_unsupported_backend(client):
     response = client.put(
-        "/admin/guardrails",
+        "/api/v1/guardrails",
         json={"config": {"request": [{"kind": "openai_moderation", "action": "reject"}]}},
     )
     assert response.status_code == 422
@@ -219,7 +219,7 @@ def test_guardrails_reject_unsupported_backend(client):
 
 def test_guardrails_reject_webhook_scope(client):
     response = client.put(
-        "/admin/guardrails",
+        "/api/v1/guardrails",
         json={
             "config": {
                 "request": [
@@ -239,7 +239,7 @@ def test_guardrails_reject_webhook_scope(client):
 
 def test_guardrails_reject_empty_regex_rules(client):
     response = client.put(
-        "/admin/guardrails",
+        "/api/v1/guardrails",
         json={"config": {"request": [{"kind": "regex", "action": "mask"}]}},
     )
     assert response.status_code == 422
@@ -248,7 +248,7 @@ def test_guardrails_reject_empty_regex_rules(client):
 
 def test_mcp_server_crud_and_transport_capabilities(client):
     sse = client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
     )
     assert sse.status_code == 200, sse.text
@@ -256,7 +256,7 @@ def test_mcp_server_crud_and_transport_capabilities(client):
     assert sse.json()["transports"]["http"]["supported"] is False
 
     stdio = client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={
             "name": "fs",
             "transport": "stdio",
@@ -269,21 +269,21 @@ def test_mcp_server_crud_and_transport_capabilities(client):
     assert [server["name"] for server in stdio.json()["servers"]] == ["search", "fs"]
 
     updated = client.put(
-        "/admin/mcp-servers/search",
+        "/api/v1/mcp-servers/search",
         json={"name": "search", "transport": "sse", "host": "https://mcp2.example/sse"},
     )
     assert updated.status_code == 200
     assert updated.json()["servers"][0]["host"] == "https://mcp2.example/sse"
 
-    deleted = client.delete("/admin/mcp-servers/fs")
+    deleted = client.delete("/api/v1/mcp-servers/fs")
     assert deleted.status_code == 204
-    remaining = client.get("/admin/mcp-servers").json()
+    remaining = client.get("/api/v1/mcp-servers").json()
     assert [server["name"] for server in remaining["servers"]] == ["search"]
 
 
 def test_mcp_rejects_http_transport_explicitly(client):
     response = client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={"name": "web", "transport": "http", "host": "https://mcp.example"},
     )
     assert response.status_code == 422
@@ -292,11 +292,11 @@ def test_mcp_rejects_http_transport_explicitly(client):
 
 def test_mcp_rejects_duplicate_name(client):
     client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
     )
     response = client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={"name": "search", "transport": "sse", "host": "https://other.example/sse"},
     )
     assert response.status_code == 409
@@ -304,7 +304,7 @@ def test_mcp_rejects_duplicate_name(client):
 
 
 def test_mcp_stdio_requires_cmd(client):
-    response = client.post("/admin/mcp-servers", json={"name": "fs", "transport": "stdio"})
+    response = client.post("/api/v1/mcp-servers", json={"name": "fs", "transport": "stdio"})
     assert response.status_code == 422
     assert any("cmd" in error for error in response.json()["details"]["errors"])
 
@@ -313,7 +313,7 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     client.put(
-        "/admin/policies",
+        "/api/v1/policies",
         json=_policy_body(
             timeout={"request_timeout": "60s"},
             local_rate_limit={"requests_per_minute": 120},
@@ -325,7 +325,7 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
         ),
     )
     client.put(
-        "/admin/guardrails",
+        "/api/v1/guardrails",
         json={
             "config": {
                 "request": [
@@ -339,11 +339,11 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
         },
     )
     client.post(
-        "/admin/mcp-servers",
+        "/api/v1/mcp-servers",
         json={"name": "fs", "transport": "stdio", "cmd": "npx", "args": ["-y", "fs"]},
     )
 
-    applied = client.post("/admin/config/apply", json={"reason": "ticket-11"})
+    applied = client.post("/api/v1/config/apply", json={"reason": "ticket-11"})
     assert applied.status_code == 200, applied.text
     revision_id = applied.json()["id"]
     assert applied.json()["status"] == "active"
@@ -369,5 +369,5 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
     assert "mcp:" in artifact
     assert "cmd: npx" in artifact
 
-    status = client.get("/admin/config/status").json()
+    status = client.get("/api/v1/config/status").json()
     assert status["active_revision"]["id"] == revision_id

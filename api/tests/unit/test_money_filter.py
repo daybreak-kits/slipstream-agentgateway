@@ -1,4 +1,4 @@
-"""MoneyVisibilityMiddleware: one filter for every JSON /admin response."""
+"""MoneyVisibilityMiddleware: one filter for every JSON /api/ response."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class _FakePrincipalMiddleware:
 def _client(permissions: frozenset[str]) -> TestClient:
     app = FastAPI()
 
-    @app.get("/admin/demo")
+    @app.get("/api/v1/demo")
     def demo() -> dict:
         return {
             "cost_micro": 7,
@@ -41,15 +41,15 @@ def _client(permissions: frozenset[str]) -> TestClient:
             "nested": [{"margin": 1, "charge_micro": 2, "label": "x"}],
         }
 
-    @app.get("/admin/cost-rows", openapi_extra={"x-money-amount-class": "cost"})
+    @app.get("/api/v1/cost-rows", openapi_extra={"x-money-amount-class": "cost"})
     def cost_rows() -> list[dict]:
         return [{"amount_micro": 5, "status": "ok"}]
 
-    @app.get("/admin/spend-rows", openapi_extra={"x-money-amount-class": "spend"})
+    @app.get("/api/v1/spend-rows", openapi_extra={"x-money-amount-class": "spend"})
     def spend_rows() -> list[dict]:
         return [{"amount_micro": 5, "status": "ok"}]
 
-    @app.get("/admin/plain")
+    @app.get("/api/v1/plain")
     def plain() -> PlainTextResponse:
         return PlainTextResponse("cost_micro=7")
 
@@ -63,7 +63,7 @@ def _client(permissions: frozenset[str]) -> TestClient:
 
 
 def test_without_money_permissions_all_keys_absent_not_null() -> None:
-    body = _client(frozenset()).get("/admin/demo").json()
+    body = _client(frozenset()).get("/api/v1/demo").json()
     assert "cost_micro" not in body
     assert "charge_micro" not in body
     assert "balance_after_micro" not in body
@@ -72,14 +72,14 @@ def test_without_money_permissions_all_keys_absent_not_null() -> None:
 
 
 def test_cost_permission_keeps_cost_but_not_spend() -> None:
-    body = _client(frozenset({"billing:cost"})).get("/admin/demo").json()
+    body = _client(frozenset({"billing:cost"})).get("/api/v1/demo").json()
     assert body["cost_micro"] == 7
     assert "charge_micro" not in body
     assert "balance_after_micro" not in body
 
 
 def test_spend_permission_keeps_spend_but_not_cost() -> None:
-    body = _client(frozenset({"billing:spend"})).get("/admin/demo").json()
+    body = _client(frozenset({"billing:spend"})).get("/api/v1/demo").json()
     assert "cost_micro" not in body
     assert body["charge_micro"] == 9
     assert body["balance_after_micro"] == 11
@@ -87,21 +87,21 @@ def test_spend_permission_keeps_spend_but_not_cost() -> None:
 
 def test_bare_amount_uses_route_declared_class() -> None:
     anonymous = _client(frozenset())
-    assert anonymous.get("/admin/cost-rows").json() == [{"status": "ok"}]
-    assert anonymous.get("/admin/spend-rows").json() == [{"status": "ok"}]
+    assert anonymous.get("/api/v1/cost-rows").json() == [{"status": "ok"}]
+    assert anonymous.get("/api/v1/spend-rows").json() == [{"status": "ok"}]
 
     cost_only = _client(frozenset({"billing:cost"}))
-    assert cost_only.get("/admin/cost-rows").json() == [{"amount_micro": 5, "status": "ok"}]
-    assert cost_only.get("/admin/spend-rows").json() == [{"status": "ok"}]
+    assert cost_only.get("/api/v1/cost-rows").json() == [{"amount_micro": 5, "status": "ok"}]
+    assert cost_only.get("/api/v1/spend-rows").json() == [{"status": "ok"}]
 
     spend_only = _client(frozenset({"billing:spend"}))
-    assert spend_only.get("/admin/cost-rows").json() == [{"status": "ok"}]
-    assert spend_only.get("/admin/spend-rows").json() == [{"amount_micro": 5, "status": "ok"}]
+    assert spend_only.get("/api/v1/cost-rows").json() == [{"status": "ok"}]
+    assert spend_only.get("/api/v1/spend-rows").json() == [{"amount_micro": 5, "status": "ok"}]
 
 
 def test_non_json_and_non_admin_responses_are_untouched() -> None:
     client = _client(frozenset())
-    plain = client.get("/admin/plain")
+    plain = client.get("/api/v1/plain")
     assert plain.status_code == 200
     assert plain.text == "cost_micro=7"
     assert client.get("/public/demo").json() == {"cost_micro": 7}

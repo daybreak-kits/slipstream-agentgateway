@@ -23,7 +23,7 @@ const BUILTIN_ROLE_OPTIONS = [
 
 /**
  * 用户管理单页（ADR-019 统一用户表）：原「API 用户 / 控制台账号」双页签合并为
- * 一张列表（树视图/列表切换），数据源维持 GET /admin/users/tree；
+ * 一张列表（树视图/列表切换），数据源维持 GET /api/v1/users/tree；
  * 角色编辑统一走 EditUserDialog；?role=<key> 支持角色预筛选
  * （角色管理页成员数入口跳入；旧 ?tab=console&role= 链接的 tab 参数忽略）。
  */

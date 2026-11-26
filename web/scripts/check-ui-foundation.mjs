@@ -1487,7 +1487,7 @@ check("看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/P50 
     },
   };
   const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
-  // 费用 / 成本·毛利率 卡受权限控制；预填 /admin/auth/me 缓存让八卡全部渲染。
+  // 费用 / 成本·毛利率 卡受权限控制；预填 /api/v1/auth/me 缓存让八卡全部渲染。
   const { PermissionsProvider } = await load("/src/lib/permissions.ts");
   const { AUTH_ME_QUERY_KEY } = await load("/src/lib/auth.ts");
   queryClient.setQueryData(AUTH_ME_QUERY_KEY, {

@@ -8,7 +8,7 @@ export type { AdminIdentity, LoginOutcome } from "./control-plane/operations/aut
 
 import type { AdminIdentity, LoginOutcome } from "./control-plane/operations/auth";
 
-/** React Query key for GET /admin/auth/me; login/logout must invalidate it. */
+/** React Query key for GET /api/v1/auth/me; login/logout must invalidate it. */
 export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
 
 /** 账号密码登录：成功后后端设置 httpOnly 会话 cookie，前端不再持有 token。 */

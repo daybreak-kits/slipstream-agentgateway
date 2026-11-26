@@ -260,7 +260,7 @@ def _seed(factory) -> None:
 
 
 def _ids(client, query: str) -> set[str]:
-    response = client.get("/admin/logs", params={"query": query, "page_size": 100})
+    response = client.get("/api/v1/logs", params={"query": query, "page_size": 100})
     assert response.status_code == 200, (query, response.status_code, response.text)
     return {item["event_id"] for item in response.json()["items"]}
 
@@ -279,7 +279,7 @@ def test_plain_english_and_chinese_keywords_do_not_500(client, engine_and_sessio
     _, factory = engine_and_sessionmaker
     _seed(factory)
     for query in ("glm", "中文", "中文关键词", "attachment"):
-        response = client.get("/admin/logs", params={"query": query})
+        response = client.get("/api/v1/logs", params={"query": query})
         assert response.status_code == 200, (query, response.status_code, response.text)
 
 
@@ -289,7 +289,7 @@ def test_sqlite_triggers_follow_event_and_attachment_changes(client, engine_and_
     engine, factory = engine_and_sessionmaker
 
     def search(query: str) -> set[str]:
-        response = client.get("/admin/logs", params={"query": query, "page_size": 50})
+        response = client.get("/api/v1/logs", params={"query": query, "page_size": 50})
         assert response.status_code == 200, response.text
         return {item["event_id"] for item in response.json()["items"]}
 

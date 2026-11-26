@@ -7,7 +7,7 @@ from tests.conftest import DEMO_PASSWORD, _app_client, make_admin
 
 def _login(browser, username: str) -> None:
     response = browser.post(
-        "/admin/auth/login", json={"username": username, "password": DEMO_PASSWORD}
+        "/api/v1/auth/login", json={"username": username, "password": DEMO_PASSWORD}
     )
     assert response.status_code == 200, response.text
 
@@ -19,12 +19,12 @@ def test_second_login_revokes_the_first_browser_session(engine_and_sessionmaker)
     first = _app_client(factory)
     second = _app_client(factory)
     _login(first, "relogin-alice")
-    assert first.get("/admin/auth/me").status_code == 200
+    assert first.get("/api/v1/auth/me").status_code == 200
 
     _login(second, "relogin-alice")
-    assert second.get("/admin/auth/me").status_code == 200
+    assert second.get("/api/v1/auth/me").status_code == 200
     # The first browser's cookie must be dead after the account signed in again.
-    assert first.get("/admin/auth/me").status_code == 401
+    assert first.get("/api/v1/auth/me").status_code == 401
 
 
 def test_relogin_does_not_revoke_another_account(engine_and_sessionmaker):
@@ -39,6 +39,6 @@ def test_relogin_does_not_revoke_another_account(engine_and_sessionmaker):
     _login(carol, "relogin-carol")
     _login(bob_again, "relogin-bob")
 
-    assert bob.get("/admin/auth/me").status_code == 401
-    assert bob_again.get("/admin/auth/me").status_code == 200
-    assert carol.get("/admin/auth/me").status_code == 200
+    assert bob.get("/api/v1/auth/me").status_code == 401
+    assert bob_again.get("/api/v1/auth/me").status_code == 200
+    assert carol.get("/api/v1/auth/me").status_code == 200

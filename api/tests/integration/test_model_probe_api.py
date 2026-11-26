@@ -80,7 +80,7 @@ def test_probe_uses_the_operators_key_and_auto_public_name(
     monkeypatch.setattr(model_test.httpx, "Client", plane)
 
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
     assert response.status_code == 200, response.text
@@ -109,7 +109,7 @@ def test_upstream_error_is_reported_without_raising(
     )
     monkeypatch.setattr(model_test.httpx, "Client", plane)
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
     assert response.status_code == 200, response.text
@@ -128,7 +128,7 @@ def test_data_plane_auth_failure_points_at_missing_config_apply(
     plane = _DataPlane([httpx.Response(401, text="authentication failed")])
     monkeypatch.setattr(model_test.httpx, "Client", plane)
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": [ids["upstream_model_id"]]},
     )
     assert response.status_code == 200, response.text
@@ -144,7 +144,7 @@ def test_unknown_model_and_foreign_model_are_422(funded_client, engine_and_sessi
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     response = client.post(
-        f"/admin/upstreams/{ids['upstream_id']}/models/probe",
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
         json={"model_ids": ["umdl_missing"]},
     )
     assert response.status_code == 422
@@ -175,7 +175,7 @@ def test_test_results_are_read_from_usage_log(funded_client, engine_and_sessionm
         session.commit()
         public_name = public.name
 
-    response = client.get(f"/admin/upstreams/{ids['upstream_id']}/models/test-results")
+    response = client.get(f"/api/v1/upstreams/{ids['upstream_id']}/models/test-results")
     assert response.status_code == 200, response.text
     item = response.json()["items"][0]
     assert item["public_model"] == public_name
@@ -190,7 +190,7 @@ def test_new_upstream_model_auto_registers_public_model(funded_client, engine_an
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     created = client.post(
-        "/admin/upstream-models",
+        "/api/v1/upstream-models",
         json={"upstream_id": ids["upstream_id"], "name": "deepseek-v3"},
     )
     assert created.status_code == 201, created.text

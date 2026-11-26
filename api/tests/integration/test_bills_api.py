@@ -53,7 +53,7 @@ def _add_entry(
 def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_sessionmaker):
     """ADR-019：登录即用户行；代理的子树锚定在其自身 users.id 上。"""
     _, factory = engine_and_sessionmaker
-    root_id = client.get("/admin/users/tree").json()["root_id"]
+    root_id = client.get("/api/v1/users/tree").json()["root_id"]
     now = now_ms()
     agent_admin = make_admin(factory, username="bill-agent", role="reseller", user_id="u_agent")
     with factory() as session:
@@ -83,7 +83,7 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     agent = _app_client(factory)
     agent.cookies.set(SESSION_COOKIE, new_session_token(factory, agent_admin))
 
-    self_body = agent.get("/admin/bills/my-spend?range=30d&scope=self").json()
+    self_body = agent.get("/api/v1/bills/my-spend?range=30d&scope=self").json()
     assert self_body["scope"] == "self"
     assert self_body["user"]["id"] == "u_agent"
     assert self_body["summary"]["charge_micro"] == 100, self_body
@@ -92,7 +92,7 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     assert "margin_micro" not in self_body["summary"]
     assert [row["id"] for row in self_body["by_user"]] == ["u_agent"]
 
-    subtree = agent.get("/admin/bills/my-spend?range=30d&scope=subtree").json()
+    subtree = agent.get("/api/v1/bills/my-spend?range=30d&scope=subtree").json()
     assert subtree["scope"] == "subtree"
     assert subtree["all_users"] is False
     assert subtree["summary"]["charge_micro"] == 300
@@ -101,16 +101,16 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
     assert {row["id"] for row in subtree["by_user"]} == {"u_agent", "u_child"}
     assert {row["name"] for row in subtree["by_model"]} == {"flagship"}
 
-    selected = agent.get("/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_child").json()
+    selected = agent.get("/api/v1/bills/my-spend?range=30d&scope=subtree&user_id=u_child").json()
     assert selected["user"]["id"] == "u_child"
     assert selected["summary"]["charge_micro"] == 200
     assert (
-        agent.get("/admin/bills/my-spend?range=30d&scope=subtree&user_id=u_sibling").status_code
+        agent.get("/api/v1/bills/my-spend?range=30d&scope=subtree&user_id=u_sibling").status_code
         == 403
     )
 
     # 管理用户: subtree means every user, not just its own consumer node.
-    all_users = client.get("/admin/bills/my-spend?range=30d&scope=subtree").json()
+    all_users = client.get("/api/v1/bills/my-spend?range=30d&scope=subtree").json()
     assert all_users["all_users"] is True
     assert all_users["user"] is None
     assert all_users["summary"]["charge_micro"] == 700
@@ -124,13 +124,13 @@ def test_self_and_subtree_scope_include_only_visible_users(client, engine_and_se
 
     # The owner's own node exists under ADR-019; its self report is a valid
     # empty report (zero spend) instead of 403/500.
-    unbound = client.get("/admin/bills/my-spend?range=30d&scope=self").json()
+    unbound = client.get("/api/v1/bills/my-spend?range=30d&scope=self").json()
     assert unbound["summary"]["charge_micro"] == 0
 
 
 def test_plain_user_sees_own_spend_without_cost_fields(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
-    root_id = client.get("/admin/users/tree").json()["root_id"]
+    root_id = client.get("/api/v1/users/tree").json()["root_id"]
     now = now_ms()
     plain_admin = make_admin(factory, username="bill-plain", role="customer", user_id="u_plain")
     with factory() as session:
@@ -150,7 +150,7 @@ def test_plain_user_sees_own_spend_without_cost_fields(client, engine_and_sessio
     plain = _app_client(factory)
     plain.cookies.set(SESSION_COOKIE, new_session_token(factory, plain_admin))
 
-    body = plain.get("/admin/bills/my-spend?range=30d&scope=self").json()
+    body = plain.get("/api/v1/bills/my-spend?range=30d&scope=self").json()
     assert body["summary"]["charge_micro"] == 120
 
     def keys(value):
@@ -168,11 +168,11 @@ def test_plain_user_sees_own_spend_without_cost_fields(client, engine_and_sessio
     assert "cost" not in lowered
     assert "margin" not in lowered
 
-    denied = plain.get("/admin/bills/my-spend?range=30d&scope=subtree")
+    denied = plain.get("/api/v1/bills/my-spend?range=30d&scope=subtree")
     assert denied.status_code == 403
     assert denied.json()["code"] == "FORBIDDEN"
     assert (
-        plain.get("/admin/bills/my-spend?range=30d&scope=self&user_id=u_other").status_code == 403
+        plain.get("/api/v1/bills/my-spend?range=30d&scope=self&user_id=u_other").status_code == 403
     )
 
 
@@ -188,16 +188,16 @@ def test_time_range_and_unpriced_count(client, engine_and_sessionmaker):
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
 
-    week = browser.get("/admin/bills/my-spend?range=7d").json()
+    week = browser.get("/api/v1/bills/my-spend?range=7d").json()
     assert week["summary"]["charge_micro"] == 100
     assert week["summary"]["unpriced"] == 1
     assert len(week["series"]) == 7
 
-    year = browser.get("/admin/bills/my-spend?range=365d").json()
+    year = browser.get("/api/v1/bills/my-spend?range=365d").json()
     assert year["summary"]["charge_micro"] == 240
     assert year["summary"]["cost_micro"] == 120
     assert len(year["series"]) == 365
 
-    assert browser.get("/admin/bills/my-spend?range=90d").status_code == 422
-    assert browser.get("/admin/bills/my-spend?scope=everyone").status_code == 422
-    assert browser.get("/admin/bills/my-spend?tz=Mars/Base").status_code == 422
+    assert browser.get("/api/v1/bills/my-spend?range=90d").status_code == 422
+    assert browser.get("/api/v1/bills/my-spend?scope=everyone").status_code == 422
+    assert browser.get("/api/v1/bills/my-spend?tz=Mars/Base").status_code == 422

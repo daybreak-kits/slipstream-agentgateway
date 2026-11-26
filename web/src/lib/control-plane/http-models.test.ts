@@ -17,13 +17,13 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     await expect(createHttpModels(bare.request).listUpstreamModels()).resolves.toEqual([
       { id: "um_01" },
     ]);
-    expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/admin/upstream-models" });
+    expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/api/v1/upstream-models" });
 
     const paged = capture({ items: [{ id: "um_02" }], total: 1 });
     await expect(
       createHttpModels(paged.request).listUpstreamModels({ pageSize: 200 }),
     ).resolves.toEqual([{ id: "um_02" }]);
-    expect(paged.calls[0]?.path).toBe("/admin/upstream-models?page_size=200");
+    expect(paged.calls[0]?.path).toBe("/api/v1/upstream-models?page_size=200");
   });
 
   it("上游模型 CRUD/批量/兑入路径", async () => {
@@ -37,13 +37,13 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     await ops.adoptAllModelsDev();
     await ops.modelsDevStatus();
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "POST /admin/upstream-models",
-      "PATCH /admin/upstream-models/um_01",
-      "DELETE /admin/upstream-models/um_01",
-      "PATCH /admin/upstream-models/batch",
-      "POST /admin/upstream-models/um_01/adopt-modelsdev",
-      "POST /admin/upstream-models/adopt-modelsdev",
-      "GET /admin/upstream-models/modelsdev-status",
+      "POST /api/v1/upstream-models",
+      "PATCH /api/v1/upstream-models/um_01",
+      "DELETE /api/v1/upstream-models/um_01",
+      "PATCH /api/v1/upstream-models/batch",
+      "POST /api/v1/upstream-models/um_01/adopt-modelsdev",
+      "POST /api/v1/upstream-models/adopt-modelsdev",
+      "GET /api/v1/upstream-models/modelsdev-status",
     ]);
   });
 
@@ -56,11 +56,11 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     await ops.removePublicModel("pm_01");
     await ops.bulkPublicModels({ ids: ["pm_01"], action: "delete" });
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "GET /admin/public-models",
-      "POST /admin/public-models",
-      "PATCH /admin/public-models/pm_01",
-      "DELETE /admin/public-models/pm_01",
-      "PATCH /admin/public-models/batch",
+      "GET /api/v1/public-models",
+      "POST /api/v1/public-models",
+      "PATCH /api/v1/public-models/pm_01",
+      "DELETE /api/v1/public-models/pm_01",
+      "PATCH /api/v1/public-models/batch",
     ]);
   });
 
@@ -72,10 +72,10 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     await ops.updateRule("rule_01", { note: "维护" });
     await ops.removeRule("rule_01");
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "GET /admin/availability-rules?page_size=200",
-      "POST /admin/availability-rules",
-      "PATCH /admin/availability-rules/rule_01",
-      "DELETE /admin/availability-rules/rule_01",
+      "GET /api/v1/availability-rules?page_size=200",
+      "POST /api/v1/availability-rules",
+      "PATCH /api/v1/availability-rules/rule_01",
+      "DELETE /api/v1/availability-rules/rule_01",
     ]);
   });
 
@@ -87,8 +87,8 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     });
     await ops.setAvailability("public", "pm_01", { cooldown_until_ms: 123 });
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "PATCH /admin/upstream-models/um_01",
-      "PATCH /admin/public-models/pm_01",
+      "PATCH /api/v1/upstream-models/um_01",
+      "PATCH /api/v1/public-models/pm_01",
     ]);
     expect(calls[1]?.body).toEqual({ cooldown_until_ms: 123 });
   });

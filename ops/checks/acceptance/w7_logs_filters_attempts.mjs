@@ -110,7 +110,7 @@ async function test(id, name, fn) {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. 隔离站点：API 3900 + web 3901（静态托管 + /admin、/api 反代）
+ * 1. 隔离站点：API 3900 + web 3901（静态托管 + /api 反代）
  * ------------------------------------------------------------------ */
 
 function applyFixture(databaseFile) {
@@ -257,13 +257,13 @@ async function makeDirty(page) {
 }
 
 /** 与 UI 默认查询同参：24h 窗口 + started_at 倒序——seed 的「今天」事件可能落在未来，
- * 未过滤的 /admin/logs 会把它们排在夹具行前面，必须带窗口过滤才能对上页面第一页。 */
+ * 未过滤的 /api/v1/logs 会把它们排在夹具行前面，必须带窗口过滤才能对上页面第一页。 */
 async function logsPage(session, pageSize = 50) {
   const to = Date.now();
   const from = to - 24 * 3_600_000;
   const response = await session.page.request.get(
     session.apiBase +
-      "/admin/logs?page_size=" + pageSize +
+      "/api/v1/logs?page_size=" + pageSize +
       "&sort=started_at&order=desc&from_ms=" + from + "&to_ms=" + to,
     { headers: { Accept: "application/json" } },
   );

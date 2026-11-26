@@ -109,6 +109,7 @@ gate_backend_real_gateway_contract() {
 }
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 gate_generated_contract() { "$PY" ops/contract/gen_ts.py --check; }
+gate_repo_authz_gate() { "$PY" ops/checks/authz_gate.py; }
 gate_frontend_typecheck() { npm run typecheck; }
 gate_frontend_lint() { npm run lint; }
 gate_frontend_test() { npm test; }
@@ -138,6 +139,7 @@ PLAN=(
   backend-schema-gates
   backend-pytest
   generated-contract
+  repo-authz-gate
   frontend-typecheck
   frontend-lint
   frontend-test

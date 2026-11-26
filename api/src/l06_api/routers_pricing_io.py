@@ -1,9 +1,11 @@
-"""ADR-020 price JSON one-click export/import: GET /admin/prices/export, POST /admin/prices/import.
+"""ADR-020 price JSON one-click export/import.
+
+GET /api/v1/prices/export and POST /api/v1/prices/import.
 
 Isolated router so the billing-router owner stays untouched. Both endpoints read
 and write the upstream-model rows (ADR-020 authority); the legacy versioned
 books are history only. v1 does NOT include cache prices - those keep being
-edited through the existing /admin/prices/upstream versioned endpoint, and the
+edited through the existing /api/v1/prices/upstream versioned endpoint, and the
 export marks that scope in meta.cache_prices.
 
 Permissions reuse the upstream-model registry keys (no new permission keys):
@@ -36,14 +38,14 @@ from l06_api.schemas import PriceImportIn, PriceImportResult
 router = APIRouter(tags=["pricing-io"])
 
 
-@router.get("/admin/prices/export", dependencies=[Depends(require("upstream_models:read"))])
+@router.get("/api/v1/prices/export", dependencies=[Depends(require("upstream_models:read"))])
 def export_prices(session: Session = Depends(session_of)) -> dict:
     """Current effective prices of every upstream model as one editable JSON file."""
     return pricing.export_model_prices(session)
 
 
 @router.post(
-    "/admin/prices/import",
+    "/api/v1/prices/import",
     response_model=PriceImportResult,
 )
 def import_prices(

@@ -214,7 +214,7 @@ def write_setting(row: SettingsORM, key: str, text: str) -> None:
 
 
 def wire_groups() -> list[dict[str, Any]]:
-    """The machine-readable schema shape served by GET /admin/settings/schema."""
+    """The machine-readable schema shape served by GET /api/v1/settings/schema."""
     return [
         {
             "key": group.key,

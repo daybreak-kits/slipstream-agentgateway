@@ -94,7 +94,7 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-/** GET /admin/prices/upstream 行（ADR-030：挂 upstream_model_id）；收窄到用到的字段。 */
+/** GET /api/v1/prices/upstream 行（ADR-030：挂 upstream_model_id）；收窄到用到的字段。 */
 interface UpstreamPriceRow {
   id: string;
   upstream_model_id: string;
@@ -108,7 +108,7 @@ interface CachePrice {
   fromMs: number;
 }
 
-/** ADR-020：缓存价没有模型行列，只有 /admin/prices/upstream 的 cache_read 版本行；
+/** ADR-020：缓存价没有模型行列，只有 /api/v1/prices/upstream 的 cache_read 版本行；
  * 按模型行 id（upstream_model_id）取 effective_from_ms 最新的一条。 */
 function cacheMapOf(items: UpstreamPriceRow[] | undefined): Map<string, CachePrice> {
   const map = new Map<string, CachePrice>();
@@ -126,7 +126,7 @@ function cacheMapOf(items: UpstreamPriceRow[] | undefined): Map<string, CachePri
 // ---------------------------------------------------------------- 批量改价
 
 /** 批量改价：入 / 出 / 倍率留空 = 不修改；前端逐条 PATCH 现有
- * PATCH /admin/upstream-models/{id}（该端点接受这三个字段，未提供的字段保持不变）。 */
+ * PATCH /api/v1/upstream-models/{id}（该端点接受这三个字段，未提供的字段保持不变）。 */
 function BatchPriceDialog({
   ids,
   onDone,
@@ -1000,7 +1000,7 @@ function PublicTab() {
     queryFn: () => controlPlane.models.listUpstreamModels(),
     enabled: canReadUpstreamModels,
   });
-  // 公开模型售价按公开模型读权限开放（与 /admin/prices/public-models 同键）。
+  // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）。
   const qPrices = usePublicPrices(can("public_models:read"));
   const priceByPublic = useMemo(() => {
     const map = new Map<string, PublicModelPrice>();

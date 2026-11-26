@@ -3,7 +3,7 @@ import type { UpstreamPrice, PublicModelPrice } from "@/types";
 
 import type { OperationOptions } from "../types";
 
-/** /admin/prices/upstream 的行形状（ADR-030）：挂 upstream_model_id + item + 整数微单位单价。 */
+/** /api/v1/prices/upstream 的行形状（ADR-030）：挂 upstream_model_id + item + 整数微单位单价。 */
 export interface UpstreamPriceRow {
   id: string;
   upstream_model_id: string;
@@ -53,15 +53,15 @@ export interface PriceImportResult {
  * 模型行成本/倍率的写入归 models 域（updateUpstreamModel），不在本域重复。
  */
 export interface PricesOperations {
-  /** GET /admin/prices/upstream：全部版本行（页面固定取 200 条）。 */
+  /** GET /api/v1/prices/upstream：全部版本行（页面固定取 200 条）。 */
   upstreamPrices(options?: OperationOptions): Promise<UpstreamPriceRow[]>;
-  /** POST /admin/prices/upstream：追加一个版本行。 */
+  /** POST /api/v1/prices/upstream：追加一个版本行。 */
   addUpstreamPrice(body: UpstreamPriceInput): Promise<UpstreamPriceRow>;
-  /** GET /admin/prices/public-models：公开模型派生价（只读）。 */
+  /** GET /api/v1/prices/public-models：公开模型派生价（只读）。 */
   publicModelPrices(options?: OperationOptions): Promise<PublicModelPrice[]>;
-  /** GET /admin/prices/export：导出当前价目文件。 */
+  /** GET /api/v1/prices/export：导出当前价目文件。 */
   exportPrices(options?: OperationOptions): Promise<PriceExportFile>;
-  /** POST /admin/prices/import：整批导入，任一行失败全批 422。 */
+  /** POST /api/v1/prices/import：整批导入，任一行失败全批 422。 */
   importPrices(body: PriceExportFile): Promise<PriceImportResult>;
 }
 

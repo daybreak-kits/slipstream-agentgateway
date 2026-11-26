@@ -2,7 +2,7 @@
 
 import type { OperationOptions } from "../types";
 
-/** GET /admin/system-status 的单条提醒。 */
+/** GET /api/v1/system-status 的单条提醒。 */
 export interface SystemStatusNotice {
   check: string;
   title: string;
@@ -11,7 +11,7 @@ export interface SystemStatusNotice {
   notified_at: string;
 }
 
-/** GET /admin/system-status 的载荷（后端 routers_meta，纯 dict 无契约模型）。 */
+/** GET /api/v1/system-status 的载荷（后端 routers_meta，纯 dict 无契约模型）。 */
 export interface SystemStatus {
   checked_at: string;
   backend_version: string;
@@ -20,6 +20,6 @@ export interface SystemStatus {
 }
 
 export interface SystemOperations {
-  /** GET /admin/system-status */
+  /** GET /api/v1/system-status */
   status(options?: OperationOptions): Promise<SystemStatus>;
 }

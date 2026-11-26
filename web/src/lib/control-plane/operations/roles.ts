@@ -29,14 +29,14 @@ export interface RoleDefinition {
 
 /** 角色管理（ADR-023 #4）操作；内置角色的权限/删除约束由适配器执行。 */
 export interface RolesOperations {
-  /** GET /admin/roles：内置角色在前，自定义角色在后。 */
+  /** GET /api/v1/roles：内置角色在前，自定义角色在后。 */
   list(options?: OperationOptions): Promise<RoleDefinition[]>;
-  /** GET /admin/permissions：分组权限注册表。 */
+  /** GET /api/v1/permissions：分组权限注册表。 */
   permissions(options?: OperationOptions): Promise<PermissionGroup[]>;
-  /** POST /admin/roles：创建自定义角色。 */
+  /** POST /api/v1/roles：创建自定义角色。 */
   create(body: RoleCreate): Promise<RoleDefinition>;
-  /** PATCH /admin/roles/{id}：改名/描述/权限（内置角色权限不可改）。 */
+  /** PATCH /api/v1/roles/{id}：改名/描述/权限（内置角色权限不可改）。 */
   update(id: string, body: RolePatch): Promise<RoleDefinition>;
-  /** DELETE /admin/roles/{id}：内置或有成员的角色不可删。 */
+  /** DELETE /api/v1/roles/{id}：内置或有成员的角色不可删。 */
   remove(id: string): Promise<void>;
 }

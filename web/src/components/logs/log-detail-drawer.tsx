@@ -330,7 +330,7 @@ function TraceChainSection({
 }
 
 /**
- * 请求与响应正文节（ADR-021）：展开该节才请求 GET /admin/logs/{id}/payload；
+ * 请求与响应正文节（ADR-021）：展开该节才请求 GET /api/v1/logs/{id}/payload；
  * 两个折叠块分别展示请求 prompt 与响应 completion，超出 200 KB 截断展示。
  */
 function PayloadSection({ eventId }: { eventId: string }) {

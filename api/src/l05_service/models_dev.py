@@ -34,7 +34,7 @@ One service, three concerns:
    toast exactly what happened.
 
 The daily job (l07_jobs.models_dev_sync) runs the same adopt pass; the console
-buttons hit the /admin/upstream-models adopt endpoints which share this
+buttons hit the /api/v1/upstream-models adopt endpoints which share this
 module. Tests inject a fake ``fetch`` callable — no network anywhere.
 """
 
@@ -849,7 +849,7 @@ def _merge_member_parameters(base: dict[str, Any], incoming: dict[str, Any]) -> 
 
 
 def user_model_parameters(session: Session) -> list[dict[str, Any]]:
-    """Enabled public models -> merged parameter block for GET /admin/my/models.
+    """Enabled public models -> merged parameter block for GET /api/v1/my/models.
 
     Members are walked in priority order; the first enabled member seeds the
     block and later members fill its blank keys (same 只填空 semantics, no

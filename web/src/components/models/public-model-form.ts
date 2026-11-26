@@ -11,7 +11,7 @@ import type { PublicModel, RoutingMode } from "@/types";
  * 公开模型单页编辑器的整页草稿（ticket 13）。
  *
  * 基本信息与成员编排同属一份草稿：页面上只有一个「保存」，提交时也只发一个
- * PATCH /admin/public-models/{id}（可选 targets，服务端单事务）——不存在
+ * PATCH /api/v1/public-models/{id}（可选 targets，服务端单事务）——不存在
  * 「基本信息已改、成员未改」的半成功，也就没有理由再拆成两个 Tab/两个保存按钮。
  */
 export interface PublicModelForm {

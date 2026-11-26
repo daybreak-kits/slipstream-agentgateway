@@ -1,8 +1,8 @@
 """Role and permission-matrix routes (ticket 03).
 
-The matrix is registry-driven: GET /admin/permissions renders rbac.PERMISSIONS
-so the SPA never hardcodes a permission list. Roles are stored in admin_roles;
-assignment happens through /admin/admins, which validates the role key.
+The matrix is registry-driven: GET /api/v1/permissions renders rbac.PERMISSIONS
+so the SPA never hardcodes a permission list. Roles are stored in admin_roles; a user's role key is
+validated when the user is updated (ADR-019 dropped the separate admin surface).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ class RolePatch(BaseModel):
     permissions: list[str] | None = None
 
 
-@router.get("/admin/permissions", dependencies=[Depends(require("roles:read"))])
+@router.get("/api/v1/permissions", dependencies=[Depends(require("roles:read"))])
 def list_permissions() -> dict:
     """Full permission registry grouped for the matrix UI."""
     groups = []
@@ -49,13 +49,13 @@ def list_permissions() -> dict:
     return {"groups": groups, "keys": [permission.key for permission in rbac.PERMISSIONS]}
 
 
-@router.get("/admin/roles", dependencies=[Depends(require("roles:read"))])
+@router.get("/api/v1/roles", dependencies=[Depends(require("roles:read"))])
 def list_roles(session: Session = Depends(session_of)) -> dict:
     items = roles.list_roles(session)
     return {"items": items, "total": len(items)}
 
 
-@router.post("/admin/roles", status_code=201, dependencies=[Depends(require("roles:write"))])
+@router.post("/api/v1/roles", status_code=201, dependencies=[Depends(require("roles:write"))])
 def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> dict:
     return roles.create_role(
         session,
@@ -66,7 +66,7 @@ def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> 
     )
 
 
-@router.patch("/admin/roles/{role_id}", dependencies=[Depends(require("roles:write"))])
+@router.patch("/api/v1/roles/{role_id}", dependencies=[Depends(require("roles:write"))])
 def patch_role(role_id: str, payload: RolePatch, session: Session = Depends(session_of)) -> dict:
     return roles.update_role(
         session,
@@ -78,7 +78,7 @@ def patch_role(role_id: str, payload: RolePatch, session: Session = Depends(sess
 
 
 @router.delete(
-    "/admin/roles/{role_id}",
+    "/api/v1/roles/{role_id}",
     status_code=204,
     dependencies=[Depends(require("roles:write"))],
 )

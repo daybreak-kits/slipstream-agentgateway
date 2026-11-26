@@ -29,7 +29,7 @@ const NO_PERMISSIONS: PermissionApi = {
 const PermissionsContext = createContext<PermissionApi>(NO_PERMISSIONS);
 
 /**
- * 全站唯一的 /admin/auth/me 订阅点：挂一次 Provider，27+ 个消费方走 context，
+ * 全站唯一的 /api/v1/auth/me 订阅点：挂一次 Provider，27+ 个消费方走 context，
  * 权限查询只发一次请求、回调引用稳定，避免各自 useQuery 造成全树重渲染。
  */
 export function PermissionsProvider({ children }: { children: ReactNode }) {
@@ -55,7 +55,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
 
 const EMPTY_PERMISSIONS: readonly string[] = [];
 
-/** /admin/auth/me 的 permissions 是唯一真源；后端已按角色展开为 resource:action 列表。 */
+/** /api/v1/auth/me 的 permissions 是唯一真源；后端已按角色展开为 resource:action 列表。 */
 export function usePermissions(): PermissionApi {
   return useContext(PermissionsContext);
 }

@@ -18,7 +18,7 @@ from l06_api.deps import get_adapter
 router = APIRouter(tags=["health"])
 
 
-@router.get("/admin/health")
+@router.get("/api/v1/health")
 def health(adapter: DataPlaneAdapter = Depends(get_adapter)) -> dict:
     settings = get_settings()
     # The legacy wire field (byte-stable for the console) is adapter-owned: the

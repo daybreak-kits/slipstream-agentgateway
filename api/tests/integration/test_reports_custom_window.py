@@ -93,7 +93,7 @@ def test_timeseries_auto_hour_buckets_for_short_span(client, engine_and_sessionm
         ],
     )
     body = client.get(
-        f"/admin/reports/timeseries?from_ms={window_from}&to_ms={window_to}&metric=requests"
+        f"/api/v1/reports/timeseries?from_ms={window_from}&to_ms={window_to}&metric=requests"
     ).json()
     assert body["range"] == "custom"
     assert body["from_ms"] == window_from
@@ -119,7 +119,7 @@ def test_timeseries_auto_day_buckets_beyond_48h_and_explicit_bucket_wins(
         ],
     )
     body = client.get(
-        f"/admin/reports/timeseries?from_ms={window_from}&to_ms={window_to}&metric=requests"
+        f"/api/v1/reports/timeseries?from_ms={window_from}&to_ms={window_to}&metric=requests"
     ).json()
     assert body["bucket"] == "day"
     assert len(body["points"]) == 3  # local days 03-08, 03-09, 03-10
@@ -129,7 +129,7 @@ def test_timeseries_auto_day_buckets_beyond_48h_and_explicit_bucket_wins(
 
     # an explicit bucket parameter still beats the span-derived auto choice
     hourly = client.get(
-        f"/admin/reports/timeseries?from_ms={window_from}&to_ms={window_to}&bucket=hour"
+        f"/api/v1/reports/timeseries?from_ms={window_from}&to_ms={window_to}&bucket=hour"
         "&metric=requests"
     ).json()
     assert hourly["bucket"] == "hour"
@@ -149,7 +149,7 @@ def test_timeseries_explicit_window_overrides_range_enum(
         ],
     )
     body = client.get(
-        f"/admin/reports/timeseries?range=7d&from_ms={window_from}&to_ms={window_to}"
+        f"/api/v1/reports/timeseries?range=7d&from_ms={window_from}&to_ms={window_to}"
         "&metric=requests"
     ).json()
     assert body["range"] == "custom"
@@ -157,7 +157,7 @@ def test_timeseries_explicit_window_overrides_range_enum(
 
     # the enum is fully overridden: even a bogus range key no longer validates
     bogus = client.get(
-        f"/admin/reports/timeseries?range=bogus&from_ms={window_from}&to_ms={window_to}"
+        f"/api/v1/reports/timeseries?range=bogus&from_ms={window_from}&to_ms={window_to}"
         "&metric=requests"
     )
     assert bogus.status_code == 200
@@ -185,7 +185,7 @@ def test_heatmap_short_span_keeps_weekday_hour_layout(client, engine_and_session
         ],
     )
     body = client.get(
-        f"/admin/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
+        f"/api/v1/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
     ).json()
     assert body["range"] == "custom"
     assert body["mode"] == "weekday_hour"
@@ -204,7 +204,7 @@ def test_heatmap_span_exactly_seven_days_is_weekday_hour(
     window_to = _local_ms(2026, 3, 9, 0, 0)
     _seed(factory, [{"event_id": "evt_sun", "at_ms": _local_ms(2026, 3, 8, 23, 10)}])
     body = client.get(
-        f"/admin/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
+        f"/api/v1/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
     ).json()
     assert body["mode"] == "weekday_hour"
     assert body["rows"][6]["values"][23] == 15  # Sunday row
@@ -228,7 +228,7 @@ def test_heatmap_long_span_uses_one_row_per_covered_local_day(
         ],
     )
     body = client.get(
-        f"/admin/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
+        f"/api/v1/reports/heatmap?from_ms={window_from}&to_ms={window_to}&metric=tokens"
     ).json()
     assert body["mode"] == "date_hour"
     assert len(body["rows"]) == 10  # local days 03-01 .. 03-10 even with a mid-day start
@@ -273,7 +273,7 @@ def test_latency_paired_rule_survives_custom_window(client, engine_and_sessionma
             },
         ],
     )
-    body = client.get(f"/admin/reports/latency?from_ms={window_from}&to_ms={window_to}").json()
+    body = client.get(f"/api/v1/reports/latency?from_ms={window_from}&to_ms={window_to}").json()
     assert body["range"] == "custom"
     assert body["from_ms"] == window_from
     assert body["to_ms"] == window_to
@@ -297,7 +297,7 @@ def test_flow_link_aggregation_follows_custom_window(client, engine_and_sessionm
             {"event_id": "evt_f2", "at_ms": _local_ms(2026, 3, 10, 9, 0)},
         ],
     )
-    body = client.get(f"/admin/reports/flow?from_ms={window_from}&to_ms={window_to}").json()
+    body = client.get(f"/api/v1/reports/flow?from_ms={window_from}&to_ms={window_to}").json()
     assert body["range"] == "custom"
     assert body["from_ms"] == window_from
     assert body["to_ms"] == window_to
@@ -321,14 +321,14 @@ def test_flow_link_aggregation_follows_custom_window(client, engine_and_sessionm
     [("from_ms", str(_local_ms(2026, 3, 10, 0, 0))), ("to_ms", str(AT))],
 )
 def test_half_window_is_422(client, engine_and_sessionmaker, fixed_now, endpoint, param, value):
-    response = client.get(f"/admin/reports/{endpoint}?{param}={value}")
+    response = client.get(f"/api/v1/reports/{endpoint}?{param}={value}")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.parametrize("endpoint", ["latency", "timeseries", "heatmap", "flow"])
 def test_span_over_366_days_is_422(client, engine_and_sessionmaker, fixed_now, endpoint):
-    response = client.get(f"/admin/reports/{endpoint}?from_ms=0&to_ms={366 * DAY_MS + 1}")
+    response = client.get(f"/api/v1/reports/{endpoint}?from_ms=0&to_ms={366 * DAY_MS + 1}")
     assert response.status_code == 422, response.text
     payload = response.json()
     assert payload["code"] == "VALIDATION_ERROR"
@@ -338,7 +338,7 @@ def test_span_over_366_days_is_422(client, engine_and_sessionmaker, fixed_now, e
 
 
 def test_span_of_exactly_366_days_is_allowed(client, engine_and_sessionmaker, fixed_now):
-    response = client.get(f"/admin/reports/timeseries?from_ms=0&to_ms={366 * DAY_MS}")
+    response = client.get(f"/api/v1/reports/timeseries?from_ms=0&to_ms={366 * DAY_MS}")
     assert response.status_code == 200, response.text
     assert response.json()["range"] == "custom"
 
@@ -355,7 +355,7 @@ def test_span_of_exactly_366_days_is_allowed(client, engine_and_sessionmaker, fi
     ],
 )
 def test_invalid_window_pairs_are_422(client, engine_and_sessionmaker, fixed_now, query):
-    response = client.get(f"/admin/reports/timeseries?{query}")
+    response = client.get(f"/api/v1/reports/timeseries?{query}")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "VALIDATION_ERROR"
 
@@ -363,7 +363,7 @@ def test_invalid_window_pairs_are_422(client, engine_and_sessionmaker, fixed_now
 def test_non_integer_window_value_hits_shared_422_envelope(
     client, engine_and_sessionmaker, fixed_now
 ):
-    response = client.get(f"/admin/reports/heatmap?from_ms=abc&to_ms={AT}")
+    response = client.get(f"/api/v1/reports/heatmap?from_ms=abc&to_ms={AT}")
     assert response.status_code == 422, response.text
     payload = response.json()
     assert payload["code"] == "VALIDATION_ERROR"
@@ -377,32 +377,32 @@ def test_non_integer_window_value_hits_shared_422_envelope(
 def test_without_window_params_enum_behaviour_is_untouched(
     client, engine_and_sessionmaker, fixed_now
 ):
-    series = client.get("/admin/reports/timeseries?range=7d&bucket=day&metric=requests").json()
+    series = client.get("/api/v1/reports/timeseries?range=7d&bucket=day&metric=requests").json()
     assert series["range"] == "7d"
     assert series["bucket"] == "day"
     assert len(series["points"]) == 7
     assert series["points"][0]["bucket_start_ms"] == _local_ms(2026, 3, 4)
 
-    heat = client.get("/admin/reports/heatmap?range=7d&metric=tokens").json()
+    heat = client.get("/api/v1/reports/heatmap?range=7d&metric=tokens").json()
     assert heat["range"] == "7d"
     assert heat["mode"] == "weekday_hour"
     assert len(heat["rows"]) == 7
 
-    latency = client.get("/admin/reports/latency?range=7d").json()
+    latency = client.get("/api/v1/reports/latency?range=7d").json()
     assert latency["range"] == "7d"
     assert latency["from_ms"] == _local_ms(2026, 3, 4)
 
-    flow = client.get("/admin/reports/flow").json()
+    flow = client.get("/api/v1/reports/flow").json()
     assert flow["range"] == "all"
 
-    flow_week = client.get("/admin/reports/flow?range=7d").json()
+    flow_week = client.get("/api/v1/reports/flow?range=7d").json()
     assert flow_week["range"] == "7d"
 
 
 def test_365d_hour_restriction_survives_only_on_the_enum_path(
     client, engine_and_sessionmaker, fixed_now
 ):
-    response = client.get("/admin/reports/timeseries?range=365d&bucket=hour")
+    response = client.get("/api/v1/reports/timeseries?range=365d&bucket=hour")
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
 
@@ -410,7 +410,7 @@ def test_365d_hour_restriction_survives_only_on_the_enum_path(
     window_from = _local_ms(2026, 3, 10, 9, 0)
     window_to = _local_ms(2026, 3, 10, 12, 0)
     ok = client.get(
-        f"/admin/reports/timeseries?range=365d&bucket=hour&from_ms={window_from}&to_ms={window_to}"
+        f"/api/v1/reports/timeseries?range=365d&bucket=hour&from_ms={window_from}&to_ms={window_to}"
     )
     assert ok.status_code == 200
     assert ok.json()["bucket"] == "hour"
@@ -431,7 +431,9 @@ def test_365d_hour_restriction_survives_only_on_the_enum_path(
 def test_summary_window_span_cap(
     client, engine_and_sessionmaker, fixed_now, endpoint, span_days, expected
 ):
-    response = client.get(f"/admin/reports/{endpoint}?from_ms={AT - span_days * DAY_MS}&to_ms={AT}")
+    response = client.get(
+        f"/api/v1/reports/{endpoint}?from_ms={AT - span_days * DAY_MS}&to_ms={AT}"
+    )
     assert response.status_code == expected, response.text
 
 
@@ -439,7 +441,7 @@ def test_summary_window_span_cap(
 def test_summary_window_over_cap_422_carries_the_limit(
     client, engine_and_sessionmaker, fixed_now, endpoint
 ):
-    response = client.get(f"/admin/reports/{endpoint}?from_ms={AT - 367 * DAY_MS}&to_ms={AT}")
+    response = client.get(f"/api/v1/reports/{endpoint}?from_ms={AT - 367 * DAY_MS}&to_ms={AT}")
     assert response.status_code == 422, response.text
     payload = response.json()
     assert payload["code"] == "VALIDATION_ERROR"
@@ -451,7 +453,7 @@ def test_summary_window_over_cap_422_carries_the_limit(
 
 @pytest.mark.parametrize("endpoint", ["overview", "margin"])
 def test_summary_window_reversed_pair_is_422(client, engine_and_sessionmaker, fixed_now, endpoint):
-    response = client.get(f"/admin/reports/{endpoint}?from_ms={AT}&to_ms={AT - DAY_MS}")
+    response = client.get(f"/api/v1/reports/{endpoint}?from_ms={AT}&to_ms={AT - DAY_MS}")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "VALIDATION_ERROR"
 
@@ -465,9 +467,9 @@ def test_summary_window_default_and_half_window_semantics_survive(
     The cap only binds explicit positive pairs; the beginning/now defaults are
     not a custom window and must not start 422ing.
     """
-    assert client.get(f"/admin/reports/{endpoint}").status_code == 200
-    assert client.get(f"/admin/reports/{endpoint}?from_ms=0&to_ms=0").status_code == 200
-    one_sided = client.get(f"/admin/reports/{endpoint}?from_ms={AT - DAY_MS}&to_ms=0")
+    assert client.get(f"/api/v1/reports/{endpoint}").status_code == 200
+    assert client.get(f"/api/v1/reports/{endpoint}?from_ms=0&to_ms=0").status_code == 200
+    one_sided = client.get(f"/api/v1/reports/{endpoint}?from_ms={AT - DAY_MS}&to_ms=0")
     assert one_sided.status_code == 200, one_sided.text
 
 

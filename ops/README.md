@@ -65,6 +65,7 @@ node ops/checks/terminology_audit.mjs --strict  # 术语/品牌资产（严格�
 python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py     # 类型检查零新增
 python api/.venv/Scripts/python.exe ops/checks/import_lint.py      # 分层检查（系统边界）
 python api/.venv/Scripts/python.exe ops/checks/schema_gates.py     # 表结构三闸门（外键/死表/表清单）
+python api/.venv/Scripts/python.exe ops/checks/authz_gate.py       # /api 鉴权闸（白名单三条 + 自证）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
 python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
 ```
@@ -82,6 +83,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `backend-schema-gates` | `python api/.venv/Scripts/python.exe ops/checks/schema_gates.py` | <1s | 三道表结构闸门：非主键 `*_id` 必须是外键（四处白名单）、只被数据层引用的表是死表、`docs/DATA-MODEL.md` 的表清单与 ORM 逐一对上 | 按 `[foreign-keys]`/`[dead-tables]`/`[table-list]` 条目修：补外键或加有理由的白名单；接业务访问器或删表；同步文档表清单。故意违反时的失败形态在 `api/tests/unit/test_schema_gates.py` |
 | `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
 | `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
+| `repo-authz-gate` | `python api/.venv/Scripts/python.exe ops/checks/authz_gate.py` | ~2s | `/api/` 下每个操作不带登录必须 401；白名单只有登录、登出、健康检查三条，脚本还会注入一个免登录接口自证能抓到漏挂鉴权 | 按打印的 METHOD 路径找对应 router；改白名单必须同时改 `api/src/l06_api/auth_middleware.py` 的 `EXEMPT_PATHS` 与脚本里的 `WHITELIST` |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
 | `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，225 例） | `npx vitest run <文件>` 单跑 |

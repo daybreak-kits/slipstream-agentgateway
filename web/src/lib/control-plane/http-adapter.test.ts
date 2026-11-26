@@ -35,7 +35,7 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
   it("list 把裸数组/信封都归一成数组", async () => {
     const bare = capture([{ id: "up_01" }]);
     await expect(createHttpUpstreams(bare.request).list()).resolves.toEqual([{ id: "up_01" }]);
-    expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/admin/upstreams" });
+    expect(bare.calls[0]).toMatchObject({ method: "GET", path: "/api/v1/upstreams" });
 
     const enveloped = capture({ items: [{ id: "up_02" }], total: 1 });
     await expect(createHttpUpstreams(enveloped.request).list()).resolves.toEqual([{ id: "up_02" }]);
@@ -46,8 +46,8 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     const ops = createHttpUpstreams(request);
     await ops.get("up 01/x");
     await ops.remove("up 01/x");
-    expect(calls[0]).toMatchObject({ method: "GET", path: "/admin/upstreams/up%2001%2Fx" });
-    expect(calls[1]).toMatchObject({ method: "DELETE", path: "/admin/upstreams/up%2001%2Fx" });
+    expect(calls[0]).toMatchObject({ method: "GET", path: "/api/v1/upstreams/up%2001%2Fx" });
+    expect(calls[1]).toMatchObject({ method: "DELETE", path: "/api/v1/upstreams/up%2001%2Fx" });
   });
 
   it("create/update/batch 把请求体原样交给 transport", async () => {
@@ -63,15 +63,15 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     await ops.create(create);
     await ops.update("up_01", { enabled: false, name: "" });
     await ops.batch({ ids: ["up_01"], action: "enable" } as never);
-    expect(calls[0]).toMatchObject({ method: "POST", path: "/admin/upstreams", body: create });
+    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/v1/upstreams", body: create });
     expect(calls[1]).toMatchObject({
       method: "PATCH",
-      path: "/admin/upstreams/up_01",
+      path: "/api/v1/upstreams/up_01",
       body: { enabled: false, name: "" },
     });
     expect(calls[2]).toMatchObject({
       method: "PATCH",
-      path: "/admin/upstreams/batch",
+      path: "/api/v1/upstreams/batch",
       body: { ids: ["up_01"], action: "enable" },
     });
   });
@@ -86,22 +86,22 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     await ops.listModelTestResults("up_01");
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/admin/upstreams/up_01/discover-models",
+      path: "/api/v1/upstreams/up_01/discover-models",
       body: { api_style: "openai_responses" },
     });
     expect(calls[1]).toMatchObject({
       method: "POST",
-      path: "/admin/upstreams/up_01/import-models",
+      path: "/api/v1/upstreams/up_01/import-models",
     });
     expect(calls[2]).toMatchObject({
       method: "POST",
-      path: "/admin/upstreams/up_01/models/probe",
+      path: "/api/v1/upstreams/up_01/models/probe",
       body: { model_ids: ["um_01"] },
       options: { signal, timeoutMs: 25_000 },
     });
     expect(calls[3]).toMatchObject({
       method: "GET",
-      path: "/admin/upstreams/up_01/models/test-results",
+      path: "/api/v1/upstreams/up_01/models/test-results",
     });
   });
 
@@ -115,12 +115,12 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     await ops.batchDeleteKeys("up_01", { ids: ["uk_01", "uk_02"] });
     await ops.testKeys("up_01", { api_style: "auto" });
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "GET /admin/upstreams/up_01/keys",
-      "POST /admin/upstreams/up_01/keys",
-      "PATCH /admin/upstreams/up_01/keys/uk_01",
-      "DELETE /admin/upstreams/up_01/keys/uk_01",
-      "POST /admin/upstreams/up_01/keys/batch-delete",
-      "POST /admin/upstreams/up_01/keys/test",
+      "GET /api/v1/upstreams/up_01/keys",
+      "POST /api/v1/upstreams/up_01/keys",
+      "PATCH /api/v1/upstreams/up_01/keys/uk_01",
+      "DELETE /api/v1/upstreams/up_01/keys/uk_01",
+      "POST /api/v1/upstreams/up_01/keys/batch-delete",
+      "POST /api/v1/upstreams/up_01/keys/test",
     ]);
   });
 
@@ -140,9 +140,9 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
       undefined,
     ]);
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "POST /admin/upstreams/up_01/keys/test",
-      "POST /admin/upstreams/up_01/keys/test",
-      "POST /admin/upstreams/up_01/keys/test",
+      "POST /api/v1/upstreams/up_01/keys/test",
+      "POST /api/v1/upstreams/up_01/keys/test",
+      "POST /api/v1/upstreams/up_01/keys/test",
     ]);
   });
 
@@ -159,9 +159,9 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     await ops.saveTransforms("up_01", empty);
     await ops.previewTransforms("up_01", empty);
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
-      "GET /admin/upstreams/up_01/transforms",
-      "PUT /admin/upstreams/up_01/transforms",
-      "POST /admin/upstreams/up_01/transforms/preview",
+      "GET /api/v1/upstreams/up_01/transforms",
+      "PUT /api/v1/upstreams/up_01/transforms",
+      "POST /api/v1/upstreams/up_01/transforms/preview",
     ]);
   });
 
@@ -181,7 +181,7 @@ describe("上游域 HTTP adapter 的路径与载荷", () => {
     await ops.sampleTransforms("up 01", input);
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/admin/upstreams/up%2001/transforms/sample",
+      path: "/api/v1/upstreams/up%2001/transforms/sample",
       body: input,
     });
   });
@@ -192,9 +192,9 @@ describe("createHttpRequester", () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: 1 }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const request = createHttpRequester({ baseUrl: "" });
-    await expect(request({ method: "GET", path: "/admin/auth/me" })).resolves.toEqual({ ok: 1 });
+    await expect(request({ method: "GET", path: "/api/v1/auth/me" })).resolves.toEqual({ ok: 1 });
     expect(fetchMock).toHaveBeenCalledWith(
-      "/admin/auth/me",
+      "/api/v1/auth/me",
       expect.objectContaining({
         method: "GET",
         credentials: "include",
@@ -209,7 +209,7 @@ describe("createHttpRequester", () => {
       vi.fn(async () => new Response(null, { status: 204 })),
     );
     await expect(
-      createHttpRequester()({ method: "DELETE", path: "/admin/x" }),
+      createHttpRequester()({ method: "DELETE", path: "/api/v1/x" }),
     ).resolves.toBeUndefined();
   });
 
@@ -223,7 +223,7 @@ describe("createHttpRequester", () => {
           }),
       ),
     );
-    const error = await createHttpRequester()({ method: "GET", path: "/admin/logs" }).catch(
+    const error = await createHttpRequester()({ method: "GET", path: "/api/v1/logs" }).catch(
       (err: unknown) => err,
     );
     expect(error).toBeInstanceOf(ApiError);
@@ -239,7 +239,7 @@ describe("createHttpRequester", () => {
       vi.fn(async () => new Response(body, { status: 500 })),
     );
     await expect(
-      createHttpRequester()({ method: "GET", path: "/admin/logs" }),
+      createHttpRequester()({ method: "GET", path: "/api/v1/logs" }),
     ).rejects.toBeInstanceOf(ApiError);
     expect(pushErrorNotificationOnce).toHaveBeenCalledWith({
       title: "查询失败",
@@ -249,7 +249,7 @@ describe("createHttpRequester", () => {
     expect(toast.error).not.toHaveBeenCalled();
 
     await expect(
-      createHttpRequester()({ method: "POST", path: "/admin/x", body: {} }),
+      createHttpRequester()({ method: "POST", path: "/api/v1/x", body: {} }),
     ).rejects.toBeInstanceOf(ApiError);
     expect(toast.error).toHaveBeenCalledWith("请求失败", {
       description: "INTERNAL：服务器异常（request_id req_1）",
@@ -261,7 +261,7 @@ describe("createHttpRequester", () => {
       "fetch",
       vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))),
     );
-    const error = await createHttpRequester()({ method: "GET", path: "/admin/logs" }).catch(
+    const error = await createHttpRequester()({ method: "GET", path: "/api/v1/logs" }).catch(
       (err: unknown) => err,
     );
     expect(error).toBeInstanceOf(ApiError);
@@ -288,7 +288,7 @@ describe("createHttpRequester", () => {
     );
     const error = await createHttpRequester()({
       method: "GET",
-      path: "/admin/logs",
+      path: "/api/v1/logs",
       options: { timeoutMs: 10 },
     }).catch((err: unknown) => err);
     expect(error).toBeInstanceOf(ApiError);
@@ -309,7 +309,7 @@ describe("createHttpRequester", () => {
     );
     const error = await createHttpRequester()({
       method: "GET",
-      path: "/admin/logs",
+      path: "/api/v1/logs",
       options: { signal: controller.signal },
     }).catch((err: unknown) => err);
     expect((error as Error).name).toBe("AbortError");

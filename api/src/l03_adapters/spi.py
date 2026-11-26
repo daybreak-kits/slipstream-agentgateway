@@ -225,7 +225,7 @@ class ClientContract:
         return f"{self.scheme}://127.0.0.1:{self.default_port}"
 
     def health_fields(self) -> dict[str, int]:
-        """Legacy /admin/health wire fields sourced from this contract.
+        """Legacy /api/v1/health wire fields sourced from this contract.
 
         The ``data_plane_port`` key predates ADR-029 and the console renders it,
         so the wire shape stays byte-stable while the value moves to the adapter;

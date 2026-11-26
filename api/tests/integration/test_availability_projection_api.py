@@ -17,7 +17,7 @@ def _find(rows: list[dict], entity_id: str) -> dict:
 
 
 def _rules(client) -> list[dict]:
-    response = client.get("/admin/availability-rules")
+    response = client.get("/api/v1/availability-rules")
     assert response.status_code == 200
     return response.json()
 
@@ -31,7 +31,7 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
     deadline = now_ms() + 3_600_000
 
     patched = client.patch(
-        f"/admin/upstream-models/{model_id}", json={"cooldown_until_ms": deadline}
+        f"/api/v1/upstream-models/{model_id}", json={"cooldown_until_ms": deadline}
     )
     assert patched.status_code == 200, patched.text
     body = patched.json()
@@ -50,7 +50,7 @@ def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(
         "once",
         deadline,
     )
-    released = client.patch(f"/admin/upstream-models/{model_id}", json={"cooldown_until_ms": 0})
+    released = client.patch(f"/api/v1/upstream-models/{model_id}", json={"cooldown_until_ms": 0})
     assert released.status_code == 200, released.text
     assert released.json()["availability"] == {
         "state": "normal",
@@ -66,7 +66,7 @@ def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_
     model_id = ids["upstream_model_id"]
 
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={
             "kind": "cooldown",
             "scope": "upstream_model",
@@ -79,7 +79,7 @@ def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_
     assert created.status_code == 201, created.text
     rule_id = created.json()["id"]
 
-    listed = _find(client.get("/admin/upstream-models?page_size=200").json(), model_id)
+    listed = _find(client.get("/api/v1/upstream-models?page_size=200").json(), model_id)
     assert listed["availability"]["state"] == "cooling"
     assert listed["availability"]["cooldown_until_ms"] > now_ms()
 
@@ -90,8 +90,8 @@ def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_
         with pytest.raises(AppError, match="nothing to render"):
             build_render_plan(session, revision="rev_periodic_cool")
 
-    assert client.delete(f"/admin/availability-rules/{rule_id}").status_code == 204
-    released = _find(client.get("/admin/upstream-models?page_size=200").json(), model_id)
+    assert client.delete(f"/api/v1/availability-rules/{rule_id}").status_code == 204
+    released = _find(client.get("/api/v1/upstream-models?page_size=200").json(), model_id)
     assert released["availability"] == {
         "state": "normal",
         "cooldown_until_ms": 0,
@@ -108,12 +108,12 @@ def test_ban_rule_closes_state_without_disabling_the_row(client, engine_and_sess
     ids = seed_channel(engine, factory)
     model_id = ids["upstream_model_id"]
     created = client.post(
-        "/admin/availability-rules",
+        "/api/v1/availability-rules",
         json={"kind": "ban", "scope": "upstream_model", "scope_id": model_id},
     )
     assert created.status_code == 201, created.text
 
-    listed = _find(client.get("/admin/upstream-models?page_size=200").json(), model_id)
+    listed = _find(client.get("/api/v1/upstream-models?page_size=200").json(), model_id)
     assert listed["enabled"] is True
     assert listed["availability"] == {
         "state": "closed",

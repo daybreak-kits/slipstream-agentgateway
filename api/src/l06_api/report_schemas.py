@@ -1,6 +1,6 @@
 """Response models for the dashboard report endpoints (ticket 03).
 
-The five v2 report routes and the /admin/overview alias declare these models as
+The five v2 report routes and the /api/v1/overview alias declare these models as
 their ``response_model``; ops/contract/gen_ts.py renders them into
 web/src/generated/contract.ts, so the dashboard compiles against the same wire
 shape the backend validates.
@@ -76,7 +76,7 @@ class LatencyStatsOut(BaseModel):
 
 
 class ReportsOverviewOut(BaseModel):
-    """GET /admin/reports/overview 响应（/admin/overview 别名同形）。"""
+    """GET /api/v1/reports/overview 响应（/api/v1/overview 别名同形）。"""
 
     requests: int
     error_count: int
@@ -100,7 +100,7 @@ class ReportsOverviewOut(BaseModel):
 
 
 class LatencyReportOut(BaseModel):
-    """GET /admin/reports/latency 响应（W4-F：配对块 + all 全样本块）。"""
+    """GET /api/v1/reports/latency 响应（W4-F：配对块 + all 全样本块）。"""
 
     range: FlowReportRange
     from_ms: int
@@ -155,7 +155,7 @@ class TimeseriesPointOut(BaseModel):
 
 
 class TimeseriesReportOut(BaseModel):
-    """GET /admin/reports/timeseries 响应（前端 normalizeTimeseries 的输入）。"""
+    """GET /api/v1/reports/timeseries 响应（前端 normalizeTimeseries 的输入）。"""
 
     range: ReportRange
     bucket: ReportBucket
@@ -191,7 +191,7 @@ class HeatmapRowOut(BaseModel):
 
 
 class HeatmapReportOut(BaseModel):
-    """GET /admin/reports/heatmap 响应。"""
+    """GET /api/v1/reports/heatmap 响应。"""
 
     range: HeatmapReportRange
     mode: Literal["weekday_hour", "date_hour"]
@@ -209,7 +209,7 @@ class HeatmapReportOut(BaseModel):
 
 
 class FlowStageOut(BaseModel):
-    """GET /admin/reports/flow：一个可见阶段（collapse 后只含剩余段）。"""
+    """GET /api/v1/reports/flow：一个可见阶段（collapse 后只含剩余段）。"""
 
     id: str
     label: str
@@ -246,7 +246,7 @@ class FlowTotalsOut(BaseModel):
 
 
 class FlowReportOut(BaseModel):
-    """GET /admin/reports/flow 响应（W6 票 17 进契约；顶层键序即线格式键序）。"""
+    """GET /api/v1/reports/flow 响应（W6 票 17 进契约；顶层键序即线格式键序）。"""
 
     metric: Literal["requests", "tokens"]
     nodes: list[str]

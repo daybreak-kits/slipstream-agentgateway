@@ -19,12 +19,12 @@ export interface RolePatchInput {
   permissions?: string[];
 }
 
-/** GET /admin/permissions：分组权限注册表。 */
+/** GET /api/v1/permissions：分组权限注册表。 */
 export function fetchPermissionGroups(): Promise<PermissionGroup[]> {
   return controlPlane.roles.permissions();
 }
 
-/** GET /admin/roles：内置角色在前，自定义角色在后。 */
+/** GET /api/v1/roles：内置角色在前，自定义角色在后。 */
 export async function fetchRoles(): Promise<RoleDefinition[]> {
   return controlPlane.roles.list();
 }

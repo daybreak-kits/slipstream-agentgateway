@@ -31,7 +31,7 @@ export interface ParamsPanelProps {
   disabled: boolean;
   mockMode: boolean;
   onOpenModels: () => void;
-  /** W4-H：当前选中公开模型的参数合集（GET /admin/my/models，登录即可）；无数据时整块隐藏。 */
+  /** W4-H：当前选中公开模型的参数合集（GET /api/v1/my/models，登录即可）；无数据时整块隐藏。 */
   modelInfo?: MyModelOut | null;
 }
 

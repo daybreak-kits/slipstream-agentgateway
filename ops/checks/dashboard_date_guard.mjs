@@ -5,7 +5,7 @@
  * 为什么是浏览器而不是单测：票 16 的验收要求「网络面板与测试证明失败请求未发出」——
  * 即聚合请求级别的证据。本探针在隔离站点（临时 SQLite，绝不触碰 3700/3600）上用
  * Playwright 驱动真实页面，page.on("request"/"response") 充当网络面板：
- * 记录每条 /admin/reports/* 请求的 from_ms/to_ms 跨度与响应码，逐条断言。
+ * 记录每条 /api/v1/reports/* 请求的 from_ms/to_ms 跨度与响应码，逐条断言。
  *
  * 覆盖：
  *   1. calendar.beyond-cap-disabled：日历直接禁用超界日期（最早可选日 = 今天−365 天，
@@ -16,7 +16,7 @@
  *      聚合请求计数零增长；不插入推挤布局的提示块。
  *   5. preset-7d.regression：预设「近 7 天」回归——选择状态切换生效（单选项勾选、触发
  *      按钮文案变成新的日期区间），range=7d 请求照常发出且 200。
- *   6. logs.latency-422-visible：route 拦截 /admin/reports/latency 返回 422，日志页出现
+ *   6. logs.latency-422-visible：route 拦截 /api/v1/reports/latency 返回 422，日志页出现
  *      可见错误态（不再静默），通知中心同因落一条（票 07 语义），日志表格本身正常。
  *   7. network.aggregate：全程网络面板——凡带 from_ms/to_ms 的聚合请求跨度 ≤ 366 天，
  *      除第 6 条刻意注入的 422 外全程零 422。
@@ -122,7 +122,7 @@ async function waitForHealth(base, timeoutMs = 40_000) {
   let lastError = "";
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) });
       if (response.ok) return;
       lastError = "HTTP " + response.status;
     } catch (error) {
@@ -139,7 +139,7 @@ async function startIsolatedServer() {
   }
   const base = baseUrl();
   try {
-    const probe = await fetch(base + "/admin/health", { signal: AbortSignal.timeout(1200) });
+    const probe = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1200) });
     if (probe.ok) throw new GuardError("端口 " + PORT + " 已有服务在运行；请换 --port 或传 --base-url 明确复用");
   } catch (error) {
     if (error instanceof GuardError) throw error;
@@ -209,14 +209,14 @@ function stopIsolatedServer() {
 
 /* ----------------------------- 网络面板与页面助手 ----------------------------- */
 
-/** 网络面板：/admin/reports/* 的每条请求与响应。 */
+/** 网络面板：/api/v1/reports/* 的每条请求与响应。 */
 const reportRequests = [];
 const reportResponses = [];
 
 function attachNetworkPanel(page) {
   page.on("request", (request) => {
     const url = request.url();
-    if (!url.includes("/admin/reports/")) return;
+    if (!url.includes("/api/v1/reports/")) return;
     const parsed = new URL(url);
     const from = parsed.searchParams.get("from_ms");
     const to = parsed.searchParams.get("to_ms");
@@ -229,7 +229,7 @@ function attachNetworkPanel(page) {
   });
   page.on("response", (response) => {
     const url = response.url();
-    if (!url.includes("/admin/reports/")) return;
+    if (!url.includes("/api/v1/reports/")) return;
     reportResponses.push({ url, path: new URL(url).pathname, status: response.status() });
   });
 }
@@ -453,7 +453,7 @@ async function main() {
     const logsResponseMark = reportResponses.length;
 
     await test("logs.latency-422-visible", "日志页 latency 422：可见错误态 + 通知中心落条（票 07）", async () => {
-      await page.route("**/admin/reports/latency*", (route) =>
+      await page.route("**/api/v1/reports/latency*", (route) =>
         route.fulfill({
           status: 422,
           contentType: "application/json",
@@ -479,7 +479,7 @@ async function main() {
       );
       assert(!!hit, "通知中心未落「查询失败」条目（票 07 查询失败语义）");
       await shot(page, "04-logs-latency-422-visible");
-      await page.unroute("**/admin/reports/latency*");
+      await page.unroute("**/api/v1/reports/latency*");
     });
 
     await test("network.dashboard-phase-clean", "看板阶段聚合响应零 4xx/5xx（422 只来自 logs 刻意注入）", async () => {

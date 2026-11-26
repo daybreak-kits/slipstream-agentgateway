@@ -19,7 +19,7 @@ from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.schemas import RuleCreate, RulePatch
 
-router = APIRouter(prefix="/admin/availability-rules", tags=["availability"])
+router = APIRouter(prefix="/api/v1/availability-rules", tags=["availability"])
 
 
 def _apply(session: Session, adapter: DataPlaneAdapter, principal, *, reason: str) -> None:

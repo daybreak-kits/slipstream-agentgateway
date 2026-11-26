@@ -2,7 +2,7 @@
 
 Cost and charge live in two column groups on gateway_usage_events; the retired
 price-book and entry endpoints are gone. The pending-price worklist is the log
-list filtered by `billing:unpriced` (GET /admin/unpriced is retired); the margin
+list filtered by `billing:unpriced` (GET /api/v1/unpriced is retired); the margin
 report reads those same event columns. The pair of fx routes is the baseline
 bridge: it reads/writes the settings row fx columns until the report-currency UI
 ticket (68) replaces them.
@@ -23,14 +23,14 @@ from l06_api.schemas import FxPut
 router = APIRouter(tags=["billing"])
 
 
-@router.get("/admin/reports/margin", dependencies=[Depends(require("billing:cost"))])
+@router.get("/api/v1/reports/margin", dependencies=[Depends(require("billing:cost"))])
 def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0) -> dict:
     """Gross margin (charge - cost) per currency plus a report-currency total."""
     validate_window_pair(from_ms, to_ms)
     return prices.margin_report(session, from_ms, to_ms)
 
 
-@router.get("/admin/fx", dependencies=[Depends(require("prices:read"))])
+@router.get("/api/v1/fx", dependencies=[Depends(require("prices:read"))])
 def list_fx(session: Session = Depends(session_of)) -> list[dict]:
     """Stored manual rates from the settings row (currency, time, rate, source)."""
     row = get_settings_row(session)
@@ -57,7 +57,7 @@ def list_fx(session: Session = Depends(session_of)) -> list[dict]:
     return items
 
 
-@router.put("/admin/fx", dependencies=[Depends(require("prices:write"))])
+@router.put("/api/v1/fx", dependencies=[Depends(require("prices:write"))])
 def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
     """Manual rate upsert into settings.fx_rates_json; the newest write wins."""
     entry = prices.put_fx_snapshot(
@@ -71,7 +71,7 @@ def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
     }
 
 
-@router.get("/admin/prices/public-models", dependencies=[Depends(require("public_models:read"))])
+@router.get("/api/v1/prices/public-models", dependencies=[Depends(require("public_models:read"))])
 def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
     """Derived, read-only public prices: weighted average of member unit prices.
 
@@ -83,7 +83,7 @@ def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
     return pricing.public_model_price_rows(session)
 
 
-@router.get("/admin/billing/ledger")
+@router.get("/api/v1/billing/ledger")
 def billing_ledger(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("ledger:read")),

@@ -16,7 +16,7 @@ from l06_api.deps import require, session_of
 router = APIRouter(tags=["bills"])
 
 
-@router.get("/admin/bills/my-spend")
+@router.get("/api/v1/bills/my-spend")
 def my_spend(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("billing:spend")),

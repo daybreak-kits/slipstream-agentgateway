@@ -40,8 +40,8 @@ def test_db_schema_has_no_vendor_tables_or_columns(engine_and_sessionmaker) -> N
 
 def test_vendors_routes_are_gone(client) -> None:
     """旧厂商路由删除后按项目路由策略返回 404（GET 落 SPA 兜底）；POST 无路由 405。"""
-    assert client.get("/admin/vendors").status_code == 404
-    assert client.post("/admin/vendors", json={"name": "x", "slug": "x"}).status_code == 405
+    assert client.get("/api/v1/vendors").status_code == 404
+    assert client.post("/api/v1/vendors", json={"name": "x", "slug": "x"}).status_code == 405
 
 
 def test_vendor_permission_keys_are_retired() -> None:
@@ -54,7 +54,7 @@ def test_upstream_api_never_returns_vendor_fields(client, engine_and_sessionmake
     seed = seed_channel(engine, factory)
 
     created = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://another.example/v1",
             "api_style": "openai_chat",
@@ -66,9 +66,9 @@ def test_upstream_api_never_returns_vendor_fields(client, engine_and_sessionmake
     assert "vendor_id" not in body
     assert body["name"] == "another-example"
 
-    for item in client.get("/admin/upstreams").json():
+    for item in client.get("/api/v1/upstreams").json():
         assert "vendor_id" not in item
-    detail = client.get("/admin/upstreams/" + seed["upstream_id"]).json()
+    detail = client.get("/api/v1/upstreams/" + seed["upstream_id"]).json()
     assert "vendor_id" not in detail
 
 
@@ -77,7 +77,7 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
     engine, factory = engine_and_sessionmaker
     seed = seed_channel(engine, factory)
     other = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "base_url": "https://backup.example/v1",
             "api_style": "openai_chat",
@@ -87,7 +87,7 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
     assert other.status_code == 201, other.text
     other_upstream_id = other.json()["id"]
     created = client.post(
-        "/admin/upstream-models",
+        "/api/v1/upstream-models",
         json={"upstream_id": other_upstream_id, "name": "backup-chat"},
     )
     assert created.status_code == 201, created.text
@@ -95,7 +95,7 @@ def test_cache_price_is_resolved_per_upstream_model(client, engine_and_sessionma
 
     for model_id, micro in ((seed["upstream_model_id"], "1.0"), (other_model_id, "3.0")):
         priced = client.patch(
-            "/admin/upstream-models/" + model_id,
+            "/api/v1/upstream-models/" + model_id,
             json={
                 "cost_input_per_1m": "0",
                 "cost_output_per_1m": "0",

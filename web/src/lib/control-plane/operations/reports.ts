@@ -39,7 +39,7 @@ export interface FlowQuery {
   topN?: number;
 }
 
-/** 配置版本行：/admin/config/revisions 响应字段（历史接口较宽松，渲染层归一）。 */
+/** 配置版本行：/api/v1/config/revisions 响应字段（历史接口较宽松，渲染层归一）。 */
 export interface RevisionLike {
   id?: string;
   revision?: string;

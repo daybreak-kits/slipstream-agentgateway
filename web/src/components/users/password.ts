@@ -1,6 +1,6 @@
 /**
  * 12 位随机密码生成（ADR-019 密码策略：大小写 + 数字 + 符号）。
- * 用于「重置密码」：后端 PUT /admin/users/{id}/password 要求调用方提交新密码
+ * 用于「重置密码」：后端 PUT /api/v1/users/{id}/password 要求调用方提交新密码
  * 且不回显，因此由前端生成、展示一次。crypto.getRandomValues 拒绝采样避免模偏差。
  */
 const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";

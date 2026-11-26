@@ -8,7 +8,7 @@ Seams under test:
 * ``l07_jobs.status_notice.run_status_check`` - the daily job body: active
   revision hash vs the adapter status port, backend version vs the web build
   meta, unknown-when-unavailable semantics;
-* ``GET /admin/system-status`` - the wire the notification center polls.
+* ``GET /api/v1/system-status`` - the wire the notification center polls.
 
 The dedup state and the notices live in settings/jobs, so a control-plane
 restart does not reset the 24h window.
@@ -324,7 +324,7 @@ def test_control_plane_version_matches_pyproject_and_web_package():
 
 
 # ---------------------------------------------------------------------------
-# Wire seam: GET /admin/system-status
+# Wire seam: GET /api/v1/system-status
 
 
 def _login(factory):
@@ -344,7 +344,7 @@ def _login(factory):
 def test_system_status_endpoint_reports_checks_and_notices(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     client = _login(factory)
-    empty = client.get("/admin/system-status")
+    empty = client.get("/api/v1/system-status")
     assert empty.status_code == 200, empty.text
     assert empty.json()["backend_version"] == CONTROL_PLANE_VERSION
     assert empty.json()["notices"] == []
@@ -352,7 +352,7 @@ def test_system_status_endpoint_reports_checks_and_notices(engine_and_sessionmak
 
     _add_active_revision(factory, "a" * 64)
     run_status_check(factory, adapter=_StubStatusAdapter(_status("b" * 64)), now=T0)
-    after = client.get("/admin/system-status")
+    after = client.get("/api/v1/system-status")
     assert after.status_code == 200
     body = after.json()
     assert body["checks"]["config_hash"]["status"] == "mismatch"
@@ -367,4 +367,4 @@ def test_system_status_requires_a_session(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     app = create_app(session_factory=factory, init_tables=False, jobs=False)
     client = TestClient(app)
-    assert client.get("/admin/system-status").status_code == 401
+    assert client.get("/api/v1/system-status").status_code == 401
