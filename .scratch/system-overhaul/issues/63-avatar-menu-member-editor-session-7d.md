@@ -6,7 +6,7 @@
 
 **Blocked by:** 62（侧栏 11 项、路由 18 条、三个页签）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w5-ui-onboarding-feedback.md` 工位甲的甲-3 到甲-6。
 
