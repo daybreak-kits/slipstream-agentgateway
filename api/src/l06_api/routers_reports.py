@@ -27,8 +27,6 @@ latency since W4-F reports the all-time calibre instead (0=全时段, payload
 
 from __future__ import annotations
 
-import time
-
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -206,32 +204,6 @@ def overview(
         "estimate_note": _ESTIMATE_NOTE,
     }
     return payload
-
-
-@router.get("/api/v1/reports/trend")
-def trend(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("reports:read")),
-    metric: str = "requests",
-    range: str = "30d",
-) -> dict:
-    """Legacy daily buckets (kept for the v1 client); v2 clients use /timeseries."""
-    if metric not in _METRICS:
-        metric = "requests"
-    if metric == "cost_micro":
-        rbac.require_permission(principal.permissions, "billing:cost")
-    if metric == "charge_micro":
-        rbac.require_permission(principal.permissions, "billing:spend")
-    to_ms = int(time.time() * 1000)
-    from_ms, _ = _window(range, to_ms)
-    day_buckets = aggregates.trend_daily(
-        session, from_ms=from_ms, visible_ids=user_tree.visible_ids(session, principal)
-    )
-    points = [
-        {"day": day, "metric": metric, "value": values[metric]}
-        for day, values in sorted(day_buckets.items())
-    ]
-    return {"metric": metric, "range": range, "points": points, "estimate_note": _ESTIMATE_NOTE}
 
 
 @router.get("/api/v1/reports/latency", response_model=LatencyReportOut)

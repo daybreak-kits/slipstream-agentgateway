@@ -130,25 +130,6 @@ class PublicModelPatch(BaseModel):
 PublicModelUpdate = PublicModelPatch
 
 
-class ModelTargetCreate(BaseModel):
-    public_model_id: str
-    upstream_model_id: str
-    priority: int = Field(default=1, ge=0, le=100)
-    weight: int = Field(default=0, ge=0, le=1000000)
-    when: str = ""
-
-
-class ModelTargetUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    #: The public model's version (甲-3: 成员跟公开模型走); mismatch answers 409.
-    version: int | None = Field(default=None, ge=1)
-    priority: int | None = Field(default=None, ge=0, le=100)
-    weight: int | None = Field(default=None, ge=0, le=1000000)
-    when: str | None = None
-    enabled: bool | None = None
-
-
 class ModelBulk(BaseModel):
     """Batch availability/delete.
 

@@ -1,9 +1,9 @@
 """Response models for the dashboard report endpoints (ticket 03).
 
-The five v2 report routes and the /api/v1/overview alias declare these models as
-their ``response_model``; ops/contract/gen_ts.py renders them into
-web/src/generated/contract.ts, so the dashboard compiles against the same wire
-shape the backend validates.
+The five v2 report routes declare these models as their ``response_model`` (the
+/api/v1/overview alias was retired by W10 ticket 54); ops/contract/gen_ts.py
+renders them into web/src/generated/contract.ts, so the dashboard compiles
+against the same wire shape the backend validates.
 
 Money fields (cost_micro / charge_micro / margin_micro) are declared with a 0
 default even though the routes always compute them: the money-visibility
@@ -76,7 +76,7 @@ class LatencyStatsOut(BaseModel):
 
 
 class ReportsOverviewOut(BaseModel):
-    """GET /api/v1/reports/overview 响应（/api/v1/overview 别名同形）。"""
+    """GET /api/v1/reports/overview 响应。"""
 
     requests: int
     error_count: int

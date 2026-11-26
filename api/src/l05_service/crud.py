@@ -353,45 +353,6 @@ def validate_target_shape(routing_mode: str, *, priority: int, weight: int, when
         raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown routing_mode: {routing_mode}")
 
 
-def create_model_target(
-    session: Session,
-    *,
-    public_model_id: str,
-    upstream_model_id: str,
-    priority: int,
-    weight: int = 0,
-    when_expr: str = "",
-    actor: str = "",
-) -> ModelTargetORM:
-    """One binding row; semantics depend on the public model's routing_mode (ADR-014)."""
-    public = session.get(PublicModelORM, public_model_id)
-    if public is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
-    if session.get(UpstreamModelORM, upstream_model_id) is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
-    validate_target_shape(
-        public.routing_mode, priority=priority, weight=weight, when_expr=when_expr
-    )
-    if public.routing_mode == "conditional" and not when_expr:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "conditional targets need a 'when' CEL predicate "
-            "(the last target may be added empty later)",
-        )
-    target = ModelTargetORM(
-        id=new_id("mtgt"),
-        public_model_id=public_model_id,
-        upstream_model_id=upstream_model_id,
-        priority=priority,
-        weight=weight,
-        when_expr=when_expr,
-        created_at_ms=now_ms(),
-    )
-    MODEL_TARGET_REPO.add(session, target)
-    _audit(session, actor=actor, action="create", entity_type="model_target", entity_id=target.id)
-    return target
-
-
 def replace_public_model_targets(
     session: Session,
     public_model_id: str,

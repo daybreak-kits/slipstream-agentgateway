@@ -9,7 +9,7 @@ sees the resulting revision in the normal rollout history.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -47,7 +47,6 @@ from l06_api.schemas import (
     GuardrailConfigIn,
     GuardrailItemOut,
     McpConfig,
-    McpServerIn,
     PolicyConfigIn,
     PolicyCountsOut,
 )
@@ -302,13 +301,6 @@ def _mcp_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
     }
 
 
-def _find_server(config: dict, name: str) -> int:
-    for index, server in enumerate(config.get("servers") or ()):
-        if server.get("name") == name:
-            return index
-    raise AppError(ErrorCode.NOT_FOUND, f"MCP 服务器不存在: {name}")
-
-
 @router.get("/api/v1/mcp-servers", dependencies=[Depends(require("policies:read"))])
 def list_mcp_servers(session: Session = Depends(session_of)) -> dict:
     config, updated = load_mcp_config(session)
@@ -323,34 +315,6 @@ def _require_mcp_version(session: Session, version: int | None) -> None:
         updated_at_ms=section_updated_at_ms(session, MCP_KEY),
         entity_id="settings/mcp",
     )
-
-
-@router.post("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
-def create_mcp_server(
-    server: McpServerIn,
-    session: Session = Depends(session_of),
-    version: int | None = None,
-) -> dict:
-    _require_mcp_version(session, version)
-    config, _ = load_mcp_config(session)
-    servers = list(config.get("servers") or ())
-    if any(item.get("name") == server.name for item in servers):
-        raise AppError(ErrorCode.CONFLICT, f"MCP 服务器已存在: {server.name}")
-    servers.append(server.model_dump())
-    next_config = dict(config)
-    next_config["servers"] = servers
-    policy_config, _ = load_policy_config(session)
-    guardrail_config, _ = load_guardrail_config(session)
-    _ensure_valid(
-        session,
-        policy_config=policy_config,
-        guardrail_config=guardrail_config,
-        mcp_config=next_config,
-        title="MCP 服务器未通过 AG 1.7 校验，未保存",
-    )
-    updated = save_mcp_config(session, next_config)
-    session.commit()
-    return _mcp_payload(session, next_config, updated)
 
 
 @router.put("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
@@ -377,52 +341,6 @@ def replace_mcp_servers(
     updated = save_mcp_config(session, config)
     session.commit()
     return _mcp_payload(session, config, updated)
-
-
-@router.put("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
-def update_mcp_server(
-    name: str,
-    server: McpServerIn,
-    session: Session = Depends(session_of),
-    version: int | None = None,
-) -> dict:
-    _require_mcp_version(session, version)
-    config, _ = load_mcp_config(session)
-    servers = list(config.get("servers") or ())
-    index = _find_server(config, name)
-    if server.name != name and any(item.get("name") == server.name for item in servers):
-        raise AppError(ErrorCode.CONFLICT, f"MCP 服务器已存在: {server.name}")
-    servers[index] = server.model_dump()
-    next_config = dict(config)
-    next_config["servers"] = servers
-    policy_config, _ = load_policy_config(session)
-    guardrail_config, _ = load_guardrail_config(session)
-    _ensure_valid(
-        session,
-        policy_config=policy_config,
-        guardrail_config=guardrail_config,
-        mcp_config=next_config,
-        title="MCP 服务器未通过 AG 1.7 校验，未保存",
-    )
-    updated = save_mcp_config(session, next_config)
-    session.commit()
-    return _mcp_payload(session, next_config, updated)
-
-
-@router.delete("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
-def delete_mcp_server(
-    name: str, session: Session = Depends(session_of), version: int | None = None
-) -> Response:
-    _require_mcp_version(session, version)
-    config, _ = load_mcp_config(session)
-    servers = list(config.get("servers") or ())
-    index = _find_server(config, name)
-    servers.pop(index)
-    next_config = dict(config)
-    next_config["servers"] = servers
-    save_mcp_config(session, next_config)
-    session.commit()
-    return Response(status_code=204)
 
 
 @router.post(
