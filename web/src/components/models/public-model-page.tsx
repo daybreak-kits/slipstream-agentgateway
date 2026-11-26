@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DirtyField, DirtySaveButton, DirtySummary } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { SAVE_PENDING_LABEL, SaveFeedback, type SaveFeedbackController } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import type { DirtyFieldsState } from "@/lib/use-dirty-fields";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -46,7 +47,9 @@ export interface PublicModelPageViewProps {
   /** W9：成员草稿相对 baseline 的差异条数（页头公开模型名旁展示）。 */
   memberDiffCount: number;
   saving: boolean;
-  saveError: string | null;
+  feedback: SaveFeedbackController;
+  reloadingLatest: boolean;
+  onReloadLatest: () => void;
   missingPermissions: string[];
   onFormChange: (patch: Partial<PublicModelForm>) => void;
   onMembersChange: (members: MemberDraft[]) => void;
@@ -72,7 +75,9 @@ export function PublicModelPageView({
   dirty,
   memberDiffCount,
   saving,
-  saveError,
+  feedback,
+  reloadingLatest,
+  onReloadLatest,
   missingPermissions,
   onFormChange,
   onMembersChange,
@@ -165,6 +170,7 @@ export function PublicModelPageView({
               <DirtySaveButton
                 dirty={dirty.isDirty}
                 pending={saving}
+                savingLabel={SAVE_PENDING_LABEL}
                 disabled={controlsDisabled || formErrors.length > 0}
                 onClick={onSave}
               >
@@ -175,6 +181,12 @@ export function PublicModelPageView({
           <p className="max-w-[76ch] text-pretty text-sm leading-5 text-faint">
             公开模型 · 一次保存提交基本信息、策略、启用与成员；服务端单事务，失败整页回滚。
           </p>
+          <SaveFeedback
+            feedback={feedback}
+            onReload={onReloadLatest}
+            reloading={reloadingLatest}
+            className="mt-2"
+          />
         </div>
       </header>
 
@@ -188,15 +200,6 @@ export function PublicModelPageView({
                 {PERMISSION_SCOPE[permission as keyof typeof PERMISSION_SCOPE] ?? "该配置"}
               </div>
             ))}
-          </div>
-        </Alert>
-      ) : null}
-
-      {saveError !== null ? (
-        <Alert variant="destructive" data-slot="save-error">
-          <div className="space-y-1">
-            <div className="font-medium">保存失败，修改已保留</div>
-            <div className="text-2sm">{saveError}</div>
           </div>
         </Alert>
       ) : null}

@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
+import { BALANCE_SHORTAGE_HINT } from "./balance";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 
@@ -153,6 +154,13 @@ export function CreateUserDialog({
               />
               <p className="text-2xs text-faint">登录帐户唯一且不可修改（ADR-019）。</p>
             </div>
+
+            <Alert variant="warning">
+              <div className="space-y-1">
+                <div className="font-medium">新用户初始余额为 ¥0.00</div>
+                <div className="text-2sm">{BALANCE_SHORTAGE_HINT}</div>
+              </div>
+            </Alert>
 
             <div className="space-y-1.5">
               <Label htmlFor="create-user-role">角色</Label>

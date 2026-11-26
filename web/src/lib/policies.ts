@@ -1,8 +1,7 @@
-import { controlPlane } from "./control-plane";
-
 /**
  * 网关策略三文档的页面级门面：类型与读写归 control-plane 的 governance 域（W4 票04），
- * 这里保留既有导出名，另提供 JSON/行列表编辑原语与「保存并下发」组合动作。
+ * 这里保留既有导出名，另提供 JSON/行列表编辑原语。保存即生效（票 56）由 control-plane 的
+ * 保存接口负责，前端不再组合 apply。
  */
 export type {
   CapabilityInfo,
@@ -52,11 +51,4 @@ export function numberOrNull(text: string): number | null {
   const value = Number(trimmed);
   if (!Number.isFinite(value)) throw new Error("请输入数字：" + trimmed);
   return value;
-}
-
-/** Save the document, then run the normal render/validate/apply rollout. */
-export async function saveAndApply(save: () => Promise<unknown>, reason: string): Promise<string> {
-  await save();
-  const revision = await controlPlane.config.apply(reason);
-  return revision.id;
 }

@@ -36,6 +36,13 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ACTION_ICONS } from "@/lib/icons";
+import {
+  SaveFeedback,
+  SaveSlowHint,
+  announceSaveApplied,
+  announceSaveFailed,
+  useSaveFeedback,
+} from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { METRIC_ICONS } from "@/lib/metric-icons";
@@ -226,17 +233,14 @@ export function UpstreamDetailPage() {
     onSuccess: ({ row, failedKeys }) => {
       setNameError(null);
       if (isNew) {
-        toast.success("上游渠道已创建", {
-          description:
-            failedKeys > 0
-              ? "首把密钥已随创建提交；" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试。"
-              : "首把密钥已随创建提交。",
-        });
+        announceSaveApplied(
+          "上游渠道已创建；首把密钥已随创建提交" +
+            (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : ""),
+        );
         void qc.invalidateQueries({ queryKey: ["upstreams"] });
         navigate("/upstreams/" + row.id, { replace: true });
         return;
       }
-      toast.success("已保存", { description: "配置已写入；测试连接使用页面最新填写的协议风格。" });
       // 以服务端行为准：空白名称按后端语义保持原名，回填避免草稿与服务端漂移。
       setDraft(draftOf(row));
       setBaseline(draftOf(row));
@@ -247,12 +251,11 @@ export function UpstreamDetailPage() {
     },
     onError: (error) => {
       // 保存选 auto 时后端落库前探测；失败 422 带 probe_steps，右侧状态卡展示步骤。
+      // 具体原因由 SaveFeedback 统一展示（红色、不含「成功」），这里只补探测步骤指引。
       const view = probeViewFromApiError(error);
       if (view) {
         setProbe(view);
-        toast.error("保存失败：自动探测未识别协议", {
-          description: "查看右侧探测步骤，或改选具体协议风格后重试。",
-        });
+        announceSaveFailed(error, "自动探测未识别协议；查看右侧探测步骤，或改选具体协议风格后重试");
       }
       // ADR-023 #6 重名 422：ensure_unique_name 的 details.name 在此 → 标志输入框旁 role=alert。
       // （探测类 422 的 details 带 probe_steps 而无 name，不会误入这里。）
@@ -266,6 +269,14 @@ export function UpstreamDetailPage() {
         );
       }
     },
+  });
+
+  const saveFeedback = useSaveFeedback(save, {
+    describeApplied: ({ failedKeys }) =>
+      isNew
+        ? "上游渠道已创建；首把密钥已随创建提交" +
+          (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "")
+        : "改动已写入并下发，基座网关已确认",
   });
 
   // ── 测试连接：逐把测（ADR-026 ③），每把密钥按 base_url 发最小鉴权请求 ──
@@ -308,7 +319,9 @@ export function UpstreamDetailPage() {
         ...(version !== undefined ? { version } : {}),
       }),
     onSuccess: (row) => {
-      toast.success(row.enabled ? "上游已启用" : "上游已关闭");
+      announceSaveApplied(
+        row.enabled ? "已启用，新请求会使用该上游" : "已关闭，新请求不再使用该上游",
+      );
       setDraft((prev) => ({ ...prev, enabled: row.enabled }));
       setBaseline((prev) => (prev ? { ...prev, enabled: row.enabled } : prev));
       setVersion(row.version);
@@ -316,16 +329,18 @@ export function UpstreamDetailPage() {
       void qc.invalidateQueries({ queryKey: ["upstream", id] });
       void qc.invalidateQueries({ queryKey: ["upstreams"] });
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const del = useMutation({
     mutationFn: () => controlPlane.upstreams.remove(id),
     onSuccess: () => {
-      toast.success("上游渠道已删除");
+      announceSaveApplied("上游渠道已删除");
       setDeleteConfirm(false);
       void qc.invalidateQueries({ queryKey: ["upstreams"] });
       navigate("/upstreams");
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const canSave =
@@ -418,6 +433,7 @@ export function UpstreamDetailPage() {
               {draft.enabled ? "保存后启用" : "保存后关闭"}
             </label>
           )}
+          {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
           {/* 逐把密钥测试（旧 test-connection）留在页头/「连接与模型」；模型探测在「路由与模型」。 */}
           <ActionButton
             action="testConnection"
@@ -439,15 +455,16 @@ export function UpstreamDetailPage() {
             onClick={() => save.mutate()}
           >
             <ACTION_ICONS.save className="h-3.5 w-3.5" />
-            {save.isPending ? "保存中…" : "保存"}
+            {saveFeedback.buttonLabel}
           </Button>
         </div>
       </div>
 
       {/* W7 t04（US 13）：TabBar 根是 display:contents，父级 space-y 的 margin 落在它身上不渲染，
           内容会贴着下划线——显式 mb-4 给页签分隔线与内容区（含「添加模型」等操作行）留出间距。 */}
+      <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} reloading={reloadingLatest} />
       <ConflictNotice
-        error={save.error ?? toggleEnabled.error}
+        error={toggleEnabled.error}
         onReload={reloadLatest}
         reloading={reloadingLatest}
       />

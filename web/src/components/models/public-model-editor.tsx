@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { toast } from "@/lib/notify";
-
 import { EmptyState, ErrorState } from "@/components/governance/panel";
 import { PageHeader } from "@/components/layout/page-header";
 import { PublicModelPageView } from "@/components/models/public-model-page";
@@ -17,14 +15,13 @@ import {
   type PublicModelForm,
 } from "@/components/models/public-model-form";
 import { Button } from "@/components/ui/button";
-import { ConflictNotice } from "@/components/ui/conflict-notice";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlPlane } from "@/lib/control-plane";
-import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { loadPublicModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { typeaheadQuery } from "@/lib/async-options";
 import { usePermissions } from "@/lib/permissions";
+import { useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 
@@ -57,7 +54,6 @@ export function PublicModelEditor({ id }: { id: string }) {
   // 保存失败不换 baseline——用户输入与未保存标记都会保留。
   const [baseline, setBaseline] = useState<PublicModelForm | null>(null);
   const [hydratedId, setHydratedId] = useState("");
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [reloadingLatest, setReloadingLatest] = useState(false);
 
   // 首次载入（或路由换到另一行）时以服务端行为准重置草稿；保存后的 refetch 不回灌，
@@ -67,7 +63,6 @@ export function PublicModelEditor({ id }: { id: string }) {
       const next = formOf(model);
       setForm(next);
       setBaseline(next);
-      setSaveError(null);
       setHydratedId(model.id);
     }
   }, [model, hydratedId]);
@@ -100,17 +95,17 @@ export function PublicModelEditor({ id }: { id: string }) {
       const saved = normalizeForm(form);
       setForm(saved);
       setBaseline(saved);
-      setSaveError(null);
       // 写响应带回新版本号：立刻回填查询缓存，连续保存不会拿旧版本重试。
       qc.setQueryData(["public-model", id], savedRow);
-      toast.success("公开模型已保存");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
     },
-    onError: (error: Error) => {
-      // 409 由 ConflictNotice 原地展示（版本/重名两型）；其余错误仍走红色文案。
-      setSaveError(conflictNoticeOf(error) === null ? error.message : null);
-      toast.error("保存失败", { description: "修改已保留，可修正后重试" });
-    },
+  });
+  const saveFeedback = useSaveFeedback(save, {
+    describeApplied: (savedRow) =>
+      "公开模型已保存并下发，基座网关已确认；" +
+      ((savedRow.targets?.length ?? 0) > 0
+        ? "成员 " + savedRow.targets?.length + " 个已按整页提交"
+        : "当前没有成员"),
   });
 
   /** 409 的「加载最新内容」：按 id 重取详情并回填，不清用户已填内容之外的东西。 */
@@ -123,7 +118,6 @@ export function PublicModelEditor({ id }: { id: string }) {
         const next = formOf(latest);
         setForm(next);
         setBaseline(next);
-        setSaveError(null);
         save.reset();
       },
     ).finally(() => setReloadingLatest(false));
@@ -213,7 +207,9 @@ export function PublicModelEditor({ id }: { id: string }) {
         dirty={dirty}
         memberDiffCount={memberDiffCount}
         saving={save.isPending}
-        saveError={saveError}
+        feedback={saveFeedback}
+        reloadingLatest={reloadingLatest}
+        onReloadLatest={reloadLatest}
         missingPermissions={permissionGaps}
         onFormChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
         onMembersChange={(members) => setForm((previous) => ({ ...previous, members }))}
@@ -221,9 +217,11 @@ export function PublicModelEditor({ id }: { id: string }) {
         onResetAll={() => {
           if (baseline) setForm(baseline);
         }}
-        onSave={() => save.mutate()}
+        onSave={() => {
+          if (!save.isPending) save.mutate();
+        }}
       />
-      <ConflictNotice error={save.error} reloading={reloadingLatest} onReload={reloadLatest} />
+
       {leaveGuard}
     </>
   );
