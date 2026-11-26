@@ -257,7 +257,7 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert drift["link"] == "/users"
 
     attribution = by_id["billing:attribution_missing"]
-    assert attribution["type"] == "billing"
+    assert attribution["type"] == "runtime"
     assert attribution["title"] == "归属缺失"
     assert "3 组" in attribution["summary"]
     assert attribution["link"] == "/logs"

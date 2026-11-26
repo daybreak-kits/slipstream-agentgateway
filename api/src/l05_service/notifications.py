@@ -284,7 +284,7 @@ def _attribution_missing(session: Session) -> Notification | None:
     detail = _short(check.get("detail")) or "存在未归属到公开模型或上游模型的用量"
     return Notification(
         id="billing:attribution_missing",
-        type="billing",
+        type="runtime",
         title="归属缺失",
         summary=detail,
         at_ms=int(store.get("checked_at_ms") or 0),
