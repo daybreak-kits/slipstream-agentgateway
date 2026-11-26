@@ -142,9 +142,9 @@ def test_modelsdev_status_requires_login(client, anon_client):
 
 def test_adopt_requires_write_permission(client, seeded_ids, login_cookies, anon_client):
     _create_model(client)
-    # user role can read upstream models but has no upstream_models:write.
+    # The customer role has no upstream_models:write.
     forbidden = client.post(
-        "/api/v1/upstream-models/adopt-modelsdev", cookies=login_cookies("user")
+        "/api/v1/upstream-models/adopt-modelsdev", cookies=login_cookies("customer")
     )
     assert forbidden.status_code == 403
     assert anon_client.post("/api/v1/upstream-models/adopt-modelsdev").status_code == 401

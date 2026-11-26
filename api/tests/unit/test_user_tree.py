@@ -6,8 +6,17 @@ import pytest
 
 from l01_core.errors import AppError
 from l04_repo.orm import UserORM
-from l05_service import rbac, user_tree
+from l05_service import rbac, roles, user_tree
 from l05_service.auth import Principal
+
+
+@pytest.fixture(autouse=True)
+def _builtin_roles(engine_and_sessionmaker):
+    """The app seeds the three role rows before ensure_root_user; tests bypass
+    startup, so seed them first or PostgreSQL rejects users.role (FK)."""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        roles.ensure_builtin_roles(session)
 
 
 def _add(
