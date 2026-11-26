@@ -110,9 +110,7 @@ def sanitize(
     allow_upstream = "upstreams:read" in permissions
     # A caller that may edit public-model members needs the member id to name
     # the row it is patching, even when it may not see upstream names/facts.
-    allow_target_ids = bool(
-        {"model_targets:read", "model_targets:write"} & set(permissions)
-    )
+    allow_target_ids = bool({"model_targets:read", "model_targets:write"} & set(permissions))
 
     def scrub(value: Any) -> Any:
         if isinstance(value, dict):
