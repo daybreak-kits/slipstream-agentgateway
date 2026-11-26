@@ -19,7 +19,7 @@ import {
 import { controlPlane } from "@/lib/control-plane";
 import { fmtCny } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
-import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
@@ -630,7 +630,7 @@ export function UsersPanel({
         <CreateUserDialog
           open={createOpen}
           pending={createUser.isPending}
-          errorText={createUser.error?.message ?? null}
+          errorText={createUser.error ? saveFailureReason(createUser.error) : null}
           roles={roleOptions}
           parents={parents}
           onClose={() => setCreateOpen(false)}
@@ -643,7 +643,9 @@ export function UsersPanel({
         open={editing !== null}
         pending={editUser.isPending}
         errorText={
-          conflictNoticeOf(editUser.error) === null ? (editUser.error?.message ?? null) : null
+          conflictNoticeOf(editUser.error) === null && editUser.error
+            ? saveFailureReason(editUser.error)
+            : null
         }
         conflictError={editUser.error}
         reloading={editUser.isPending}
@@ -675,7 +677,7 @@ export function UsersPanel({
         userName={topupUser?.name ?? ""}
         open={topupUser !== null}
         pending={topup.isPending}
-        errorText={topup.error?.message ?? null}
+        errorText={topup.error ? saveFailureReason(topup.error) : null}
         onClose={() => setTopupUser(null)}
         onSubmit={(values) => {
           if (topupUser === null) return;
@@ -687,7 +689,7 @@ export function UsersPanel({
         userName={adjustUser?.name ?? ""}
         open={adjustUser !== null}
         pending={adjust.isPending}
-        errorText={adjust.error?.message ?? null}
+        errorText={adjust.error ? saveFailureReason(adjust.error) : null}
         onClose={() => setAdjustUser(null)}
         onSubmit={(values) => {
           if (adjustUser === null) return;
