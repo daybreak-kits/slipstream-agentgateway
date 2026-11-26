@@ -100,9 +100,9 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
     assert "cost_micro" not in logs["items"][0]
     assert "charge_micro" not in logs["items"][0]
 
-    detail = browser.get("/api/v1/usage/events/evt_filter").json()
-    assert "cost" not in detail
-    assert "charge" not in detail
+    detail = browser.get("/api/v1/logs/evt_filter").json()
+    assert "cost_micro" not in detail
+    assert "charge_micro" not in detail
     # The raw wire row is a diagnostic attachment in the table, never served:
     # no money key can hide inside a raw JSON string the API no longer returns.
     assert "raw_json" not in detail
@@ -120,9 +120,9 @@ def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
     ledger = browser.get("/api/v1/ledger").json()["items"]
     assert ledger[0]["delta_micro"] == -1000
     assert ledger[0]["balance_after_micro"] == 0
-    detail = browser.get("/api/v1/usage/events/evt_filter").json()
-    assert detail["charge"]["amount_micro"] == 1000
-    assert "cost" not in detail
+    detail = browser.get("/api/v1/logs/evt_filter").json()
+    assert detail["charge_micro"] == 1000
+    assert "cost_micro" not in detail
     # No raw wire row is served, so no money value can hide inside one.
     assert "raw_json" not in detail
 

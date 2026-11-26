@@ -64,13 +64,7 @@ import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/p
 import type { SystemOperations, SystemStatus } from "./operations/system";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
-import type {
-  PriceImportResult,
-  PricesOperations,
-  PriceExportFile,
-  UpstreamPriceInput,
-  UpstreamPriceRow,
-} from "./operations/prices";
+import type { PriceExportFile, PriceImportResult, PricesOperations } from "./operations/prices";
 import type {
   GovernanceOperations,
   GuardrailConfig,
@@ -605,16 +599,6 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
 /** 价目（ADR-020）的 HTTP 实现。 */
 export function createHttpPrices(request: HttpRequester): PricesOperations {
   return {
-    upstreamPrices: async (query, options) => {
-      const payload = await request<UpstreamPriceRow[] | ListEnvelope<UpstreamPriceRow>>({
-        method: "GET",
-        path: "/api/v1/prices/upstream" + listQueryString(query),
-        options,
-      });
-      return unwrapList(payload);
-    },
-    addUpstreamPrice: (body: UpstreamPriceInput) =>
-      request<UpstreamPriceRow>({ method: "POST", path: "/api/v1/prices/upstream", body }),
     publicModelPrices: async (query, options) => {
       const payload = await request<PublicModelPrice[] | ListEnvelope<PublicModelPrice>>({
         method: "GET",
@@ -800,9 +784,13 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     adjust: (id, body) =>
       request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
     ledger: async (id, query, options) => {
+      // 票 54：流水只有一份账本 GET /api/v1/ledger，按 user_id 过滤（旧的
+      // /users/{id}/ledger 在票 50 已并进合并后的账本接口）。
       const payload = await request<LedgerEntry[] | ListEnvelope<LedgerEntry>>({
         method: "GET",
-        path: one(id) + "/ledger" + listQueryString(query),
+        path:
+          "/api/v1/ledger" +
+          listQueryString({ ...query, filters: { ...query?.filters, user_id: id } }),
         options,
       });
       return unwrapList(payload);

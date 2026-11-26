@@ -45,6 +45,29 @@ def seeded_ids(client, engine_and_sessionmaker):
     return ids
 
 
+def _add_member(
+    client, upstream_model_id: str, priority: int, public_id: str = "pmdl_test"
+) -> None:
+    """票 54：成员随公开模型整页保存（逐行 POST /model-targets 已删除）。"""
+    current = client.get(f"/api/v1/public-models/{public_id}")
+    assert current.status_code == 200, current.text
+    body = current.json()
+    targets = [
+        {
+            "upstream_model_id": target["upstream_model_id"],
+            "priority": target["priority"],
+            "weight": target.get("weight", 100),
+        }
+        for target in body.get("targets") or []
+    ]
+    targets.append({"upstream_model_id": upstream_model_id, "priority": priority})
+    patched = client.patch(
+        f"/api/v1/public-models/{public_id}",
+        json={"targets": targets, "version": body["version"]},
+    )
+    assert patched.status_code == 200, patched.text
+
+
 def _create_model(client, name: str = "glm-4.6", **extra) -> dict:
     payload = {
         "upstream_id": "ups_test",
@@ -204,10 +227,7 @@ def test_my_models_merges_members_fill_blanks(client, seeded_ids):
             "tool_call": True,
         },
     )
-    client.post(
-        "/api/v1/model-targets",
-        json={"public_model_id": "pmdl_test", "upstream_model_id": richer["id"], "priority": 2},
-    )
+    _add_member(client, richer["id"], 2)
     items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # glm-5.3 (priority 1) seeds, the richer member fills only its blanks.
@@ -219,10 +239,7 @@ def test_my_models_merges_members_fill_blanks(client, seeded_ids):
 def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, seeded_ids):
     """Ticket 18: 声明集合与默认档进 /api/v1/my/models；成员合并沿用只填空语义。"""
     undeclared = _create_model(client, "glm-4.6")
-    client.post(
-        "/api/v1/model-targets",
-        json={"public_model_id": "pmdl_test", "upstream_model_id": undeclared["id"], "priority": 2},
-    )
+    _add_member(client, undeclared["id"], 2)
     items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # glm-5.3（priority 1）没有声明 → 空集合与空串原样透出。
@@ -237,10 +254,7 @@ def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, 
             "default_reasoning_level": "high",
         },
     )
-    client.post(
-        "/api/v1/model-targets",
-        json={"public_model_id": "pmdl_test", "upstream_model_id": declared["id"], "priority": 3},
-    )
+    _add_member(client, declared["id"], 3)
     items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # 后位成员只填空：空声明被补齐，非空声明不被覆盖。
@@ -250,10 +264,7 @@ def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, 
 
 def test_my_models_excludes_disabled(client, seeded_ids):
     created = _create_model(client, "glm-4.6")
-    client.post(
-        "/api/v1/model-targets",
-        json={"public_model_id": "pmdl_test", "upstream_model_id": created["id"], "priority": 2},
-    )
+    _add_member(client, created["id"], 2)
     patched = client.patch("/api/v1/upstream-models/" + created["id"], json={"enabled": False})
     assert patched.status_code == 200
     items = client.get("/api/v1/my/models").json()["items"]

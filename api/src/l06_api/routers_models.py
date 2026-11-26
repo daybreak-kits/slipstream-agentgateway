@@ -34,7 +34,6 @@ from l04_repo.orm import (
     UpstreamORM,
 )
 from l04_repo.repository import (
-    MODEL_TARGET_REPO,
     PUBLIC_MODEL_REPO,
     UPSTREAM_MODEL_REPO,
 )
@@ -50,7 +49,7 @@ from l05_service.availability import (
     set_model_cooldown,
     validate_cooldown_until,
 )
-from l05_service.concurrency import bump, bump_public_model_of_members, require_version
+from l05_service.concurrency import bump, require_version
 from l05_service.model_params import (
     canonical_parameters,
     decode_parameters,
@@ -73,8 +72,6 @@ from l06_api.schemas import (
     AdoptModelsDevResult,
     ModelBulk,
     ModelsDevSnapshotStatus,
-    ModelTargetCreate,
-    ModelTargetUpdate,
     PublicModelCreate,
     PublicModelPatch,
     UpstreamModelCreate,
@@ -871,27 +868,6 @@ def delete_public_model(
 # ------------------------------------------------------------------ model targets
 
 
-@router.post("/api/v1/model-targets", status_code=201)
-def create_model_target(
-    payload: ModelTargetCreate,
-    session: Session = Depends(session_of),
-    principal=Depends(require("model_targets:write")),
-) -> dict:
-    row = crud.create_model_target(
-        session,
-        public_model_id=payload.public_model_id,
-        upstream_model_id=payload.upstream_model_id,
-        priority=payload.priority,
-        weight=payload.weight,
-        when_expr=payload.when,
-        actor=principal.admin_id,
-    )
-    # Members ride the public model's version (甲-3): adding one is a change to it.
-    bump_public_model_of_members(session, row.public_model_id)
-    session.commit()
-    return _mt_body(row, _model_names(session), _public_versions(session))
-
-
 @router.get("/api/v1/model-targets", response_model=ListEnvelope[ModelTargetOut])
 def list_model_targets(
     session: Session = Depends(session_of),
@@ -936,88 +912,6 @@ def list_model_targets(
     versions = _public_versions(session)
     items = [_mt_body(row, names, versions) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
-
-
-@router.patch("/api/v1/model-targets/batch")
-def batch_model_targets(
-    payload: ModelBulk,
-    session: Session = Depends(session_of),
-    principal=Depends(require("model_targets:write")),
-) -> dict:
-    return _apply_batch(
-        session,
-        MODEL_TARGET_REPO,
-        ids=payload.ids,
-        action=payload.action,
-        cooldown_until_ms=payload.cooldown_until_ms,
-        actor=principal.admin_id,
-        allow_cooldown=False,
-    )  # model targets have no availability write; no rollout to trigger
-
-
-@router.patch("/api/v1/model-targets/{target_id}")
-def update_model_target(
-    target_id: str,
-    payload: ModelTargetUpdate,
-    session: Session = Depends(session_of),
-    principal=Depends(require("model_targets:write")),
-) -> dict:
-    row = MODEL_TARGET_REPO.get(session, target_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"model target not found: {target_id}")
-    public = session.get(PublicModelORM, row.public_model_id)
-    if public is not None:
-        # Members ride the public model's version (甲-3): the member editor sends
-        # the version of the page it opened, not a member-local token.
-        require_version(public, payload.version, entity="公开模型")
-    provided = payload.model_fields_set
-    priority = payload.priority if payload.priority is not None else row.priority
-    weight = payload.weight if payload.weight is not None else row.weight
-    when_expr = payload.when if payload.when is not None else row.when_expr
-    if public is not None:
-        crud.validate_target_shape(
-            public.routing_mode, priority=priority, weight=weight, when_expr=when_expr
-        )
-        if public.routing_mode == "conditional" and not when_expr:
-            members = sorted(
-                session.scalars(
-                    select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
-                ).all(),
-                key=lambda target: (
-                    priority if target.id == row.id else target.priority,
-                    target.id,
-                ),
-            )
-            if members and members[-1].id != row.id:
-                raise AppError(
-                    ErrorCode.VALIDATION_ERROR,
-                    "conditional 模式下只有最后一名成员可以留空 when",
-                )
-    row.priority = priority
-    row.weight = weight
-    row.when_expr = when_expr
-    if "enabled" in provided:
-        if payload.enabled is None:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
-        row.enabled = payload.enabled
-    bump_public_model_of_members(session, row.public_model_id)
-    session.commit()
-    return _mt_body(row, _model_names(session), _public_versions(session))
-
-
-@router.delete("/api/v1/model-targets/{target_id}", status_code=204)
-def delete_model_target(
-    target_id: str,
-    session: Session = Depends(session_of),
-    principal=Depends(require("model_targets:write")),
-) -> None:
-    row = MODEL_TARGET_REPO.get(session, target_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"model target not found: {target_id}")
-    public_model_id = row.public_model_id
-    MODEL_TARGET_REPO.delete(session, row)
-    bump_public_model_of_members(session, public_model_id)
-    session.commit()
 
 
 def _row_scope(row: UpstreamModelORM | PublicModelORM) -> str:

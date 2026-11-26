@@ -302,29 +302,6 @@ def delete_key(upstream_id: str, key_id: str, session: Session = Depends(session
 
 
 @router.post(
-    "/{upstream_id}/test-connection",
-    dependencies=[Depends(require("upstreams:write"))],
-)
-def test_connection(
-    upstream_id: str,
-    payload: UpstreamProbeIn | None = None,
-    session: Session = Depends(session_of),
-) -> dict:
-    upstream = _load(session, upstream_id)
-    key_id = payload.key_id if payload else None
-    result = upstream_ops.probe(
-        session,
-        upstream,
-        kind="test",
-        key_id=key_id,
-        secret_box=_secret_box(),
-        api_style_override=payload.api_style if payload else None,
-    )
-    session.commit()
-    return {"upstream_id": upstream_id, **result}
-
-
-@router.post(
     "/{upstream_id}/discover-models",
     dependencies=[Depends(require("upstreams:write"))],
 )

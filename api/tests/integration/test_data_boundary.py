@@ -132,12 +132,8 @@ def test_customer_logs_ledgers_reports_only_see_own_data(client, engine_and_sess
     assert "无权访问其它分支的日志" in denied.json()["message"]
     assert browser.get("/api/v1/logs/evt_other/attempts").status_code == 403
 
-    # --- usage events carry the same owner rule.
-    usage = browser.get("/api/v1/usage/events").json()
-    assert [item["event_id"] for item in usage] == ["evt_own"]
-    assert browser.get("/api/v1/usage/events/evt_other").status_code == 403
-
     # --- the one ledger and the per-event money list both show only own rows.
+    # （票 54 删掉了 /api/v1/usage/events：日志接口用同一套可见范围规则。）
     ledger = browser.get("/api/v1/ledger").json()["items"]
     assert [row["id"] for row in ledger] == ["led_own"]
     billed = browser.get("/api/v1/logs").json()["items"]
@@ -198,10 +194,6 @@ def test_customer_logs_hide_upstream_cost_margin_and_attempt_upstreams(
             assert key not in payload, key
     # 自己的花费仍可见（billing:spend），只是成本/毛利/上游事实不在。
     assert browser.get("/api/v1/logs/evt_own").json()["charge_micro"] == 1000
-
-    usage_row = browser.get("/api/v1/usage/events").json()[0]
-    for key in ("provider", "upstream_model", "upstream_name"):
-        assert key not in usage_row, key
 
     attempts = browser.get("/api/v1/logs/evt_own/attempts").json()
     assert attempts["attempts"], "自有事件的尝试链仍应返回"

@@ -53,7 +53,7 @@ export interface UsersOperations {
   topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
   adjust(id: string, body: BalanceAdjust): Promise<BalanceResult>;
-  /** GET /api/v1/users/{id}/ledger：流水（服务端分页，默认首页 100 条）。 */
+  /** GET /api/v1/ledger?user_id={id}：流水（合并后的唯一账本，服务端分页）。 */
   ledger(
     id: string,
     query?: ListQuery,

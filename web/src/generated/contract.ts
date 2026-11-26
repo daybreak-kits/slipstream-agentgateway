@@ -504,14 +504,6 @@ export interface ModelBulk {
   cooldown_until_ms?: number | null;
 }
 
-export interface ModelTargetCreate {
-  public_model_id: string;
-  upstream_model_id: string;
-  priority?: number;
-  weight?: number;
-  when?: string;
-}
-
 export interface ModelTargetOut {
   id: string;
   public_model_id: string;
@@ -523,14 +515,6 @@ export interface ModelTargetOut {
   when: string;
   enabled: boolean;
   version: number;
-}
-
-export interface ModelTargetUpdate {
-  version?: number | null;
-  priority?: number | null;
-  weight?: number | null;
-  when?: string | null;
-  enabled?: boolean | null;
 }
 
 export interface ModelsDevSnapshotStatus {

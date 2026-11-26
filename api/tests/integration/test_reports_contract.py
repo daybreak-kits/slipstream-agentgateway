@@ -129,8 +129,6 @@ def test_report_routes_declare_response_models(client):
         properties = spec["components"]["schemas"][model]["properties"]
         for field in fields:
             assert field in properties, f"{model}.{field}"
-    # The legacy /api/v1/overview alias must expose the same payload contract.
-    assert _schema_ref(spec, "/api/v1/overview") == "#/components/schemas/ReportsOverviewOut"
 
 
 def test_report_money_fields_are_optional_in_contract(client):

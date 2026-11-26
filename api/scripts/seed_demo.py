@@ -303,22 +303,26 @@ def seed(session, rng: random.Random) -> dict[str, object]:
 
     public_models: dict[str, object] = {}
     targets: dict[tuple[str, str], object] = {}
+    model_lookup = {model.id: key for key, model in upstream_models.items()}
     for public_name, mode, note, rows in PUBLIC_MODELS:
         public = crud.create_public_model(
             session, name=public_name, note=note, routing_mode=mode, actor="seed"
         )
         public_models[public_name] = public
+        drafts = []
         for index, model_name, priority, weight in rows:
             upstream_name = index_to_upstream[index].name
-            target = crud.create_model_target(
-                session,
-                public_model_id=public.id,
-                upstream_model_id=upstream_models[(upstream_name, model_name)].id,
-                priority=priority,
-                weight=weight,
-                actor="seed",
+            drafts.append(
+                {
+                    "upstream_model_id": upstream_models[(upstream_name, model_name)].id,
+                    "priority": priority,
+                    "weight": weight,
+                }
             )
-            targets[(public_name, upstream_name, model_name)] = target
+        # 成员随公开模型整份保存（票 54 删掉了逐行写接口，seed 走同一条通路）。
+        for member in crud.replace_public_model_targets(session, public.id, drafts, actor="seed"):
+            upstream_name, model_name = model_lookup[member.upstream_model_id]
+            targets[(public_name, upstream_name, model_name)] = member
 
     users: dict[str, object] = {}
     keys: dict[str, object] = {}

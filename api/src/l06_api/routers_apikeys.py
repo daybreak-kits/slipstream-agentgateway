@@ -433,22 +433,6 @@ def reset_user_password(
     return {"id": row.id, "username": row.username}
 
 
-@router.get("/api/v1/users/{user_id}/balance/precheck")
-def balance_precheck(
-    user_id: str,
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("users:read")),
-) -> dict:
-    """ADR-011 precheck for stricter callers: negative balance blocks new calls."""
-    row = user_tree.get_visible(session, principal, user_id)
-    return {
-        "user_id": user_id,
-        "balance_micro": row.balance_micro,
-        "allowed": row.balance_micro >= 0,
-        "note": "fast check only; the data-plane bucket bills one request ahead (E10)",
-    }
-
-
 @router.post(
     "/api/v1/users/{user_id}/balance",
     dependencies=[Depends(require("users:update"))],

@@ -6,8 +6,10 @@ touched:
 * GET/PUT /api/v1/settings      - typed settings row (label + updated_at)
 * GET /api/v1/audit-logs        - paged, filterable audit trail
 * GET /api/v1/config/revisions/latest - newest revision (404 when none)
-* GET /api/v1/overview          - alias of /api/v1/reports/overview
 * GET /api/v1/system-status     - daily status check results + notices (W6 ticket 08)
+
+The GET /api/v1/overview alias of /api/v1/reports/overview was retired by W10
+ticket 54: the console always called the report route itself.
 """
 
 from __future__ import annotations
@@ -37,9 +39,7 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
-from l06_api.report_schemas import ReportsOverviewOut
 from l06_api.routers_config import _body as revision_body
-from l06_api.routers_reports import overview as reports_overview
 from l06_api.schemas import ConfigRevisionOut, SettingsSchemaOut
 
 router = APIRouter(tags=["meta"])
@@ -257,18 +257,3 @@ def latest_revision(session: Session = Depends(session_of)) -> ConfigRevisionOut
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "no config revision yet")
     return revision_body(row)
-
-
-@router.get(
-    "/api/v1/overview",
-    response_model=ReportsOverviewOut,
-    dependencies=[Depends(require("reports:read"))],
-)
-def admin_overview(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("reports:read")),
-    from_ms: int = 0,
-    to_ms: int = 0,
-) -> dict[str, Any]:
-    """Alias of /api/v1/reports/overview so dashboard clients keep one path."""
-    return reports_overview(session=session, principal=principal, from_ms=from_ms, to_ms=to_ms)

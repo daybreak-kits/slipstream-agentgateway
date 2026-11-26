@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：93 条路径 / 128 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：84 条路径 / 115 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -961,18 +961,10 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
 | GET | `/api/v1/mcp-servers` | List Mcp Servers | `policies:read` |
-| POST | `/api/v1/mcp-servers` | Create Mcp Server | `policies:write` |
 | PUT | `/api/v1/mcp-servers` | Replace Mcp Servers | `policies:write` |
 | POST | `/api/v1/mcp-servers/validate` | Validate Mcp Servers | `policies:read` |
-| PUT | `/api/v1/mcp-servers/{name}` | Update Mcp Server | `policies:write` |
-| DELETE | `/api/v1/mcp-servers/{name}` | Delete Mcp Server | `policies:write` |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
-| POST | `/api/v1/model-targets` | Create Model Target | `model_targets:write` |
-| PATCH | `/api/v1/model-targets/batch` | Batch Model Targets | `model_targets:write` |
-| PATCH | `/api/v1/model-targets/{target_id}` | Update Model Target | `model_targets:write` |
-| DELETE | `/api/v1/model-targets/{target_id}` | Delete Model Target | `model_targets:write` |
 | GET | `/api/v1/my/models` | My Models | 无 |
-| GET | `/api/v1/overview` | Admin Overview | `reports:read` |
 | GET | `/api/v1/permissions` | List Permissions | `roles:read` |
 | POST | `/api/v1/playground/stream` | Playground Stream | `playground:use` |
 | GET | `/api/v1/policies` | Current Policies | `policies:read` |
@@ -994,7 +986,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/reports/margin` | Margin | `billing:cost` |
 | GET | `/api/v1/reports/overview` | Overview | `reports:read` |
 | GET | `/api/v1/reports/timeseries` | Timeseries | `reports:read` |
-| GET | `/api/v1/reports/trend` | Trend | `reports:read` |
 | GET | `/api/v1/roles` | List Roles | `roles:read` |
 | POST | `/api/v1/roles` | Create Role | `roles:write` |
 | PATCH | `/api/v1/roles/{role_id}` | Patch Role | `roles:write` |
@@ -1028,13 +1019,10 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/api/v1/upstreams/{upstream_id}/keys/{key_id}` | Delete Key | `upstreams:write` |
 | POST | `/api/v1/upstreams/{upstream_id}/models/probe` | Probe Models | `upstream_models:write` |
 | GET | `/api/v1/upstreams/{upstream_id}/models/test-results` | Model Test Results | `upstream_models:read` |
-| POST | `/api/v1/upstreams/{upstream_id}/test-connection` | Test Connection | `upstreams:write` |
 | GET | `/api/v1/upstreams/{upstream_id}/transforms` | Get Transforms | `transforms:read` |
 | PUT | `/api/v1/upstreams/{upstream_id}/transforms` | Put Transforms | `transforms:write` |
 | POST | `/api/v1/upstreams/{upstream_id}/transforms/preview` | Preview Transforms | `transforms:read` |
 | POST | `/api/v1/upstreams/{upstream_id}/transforms/sample` | Sample Transforms | `transforms:read` |
-| GET | `/api/v1/usage/events` | List Events | `logs:read` |
-| GET | `/api/v1/usage/events/{event_id}` | Event Detail | `logs:read` |
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
@@ -1045,7 +1033,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/users/{user_id}/api-keys` | Issue Key | `apikeys:write` |
 | POST | `/api/v1/users/{user_id}/balance` | Topup Balance | `users:update` |
 | POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `users:update` |
-| GET | `/api/v1/users/{user_id}/balance/precheck` | Balance Precheck | `users:read` |
 | POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `users:update` |
 | PUT | `/api/v1/users/{user_id}/password` | Reset User Password | `users:update` |
 

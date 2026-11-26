@@ -452,7 +452,6 @@ async function flow1UpstreamChain(s) {
     const tlist = await apiCall(s, "GET", "/api/v1/model-targets?public_model_id=" + ids.publicModel);
     const target = (tlist.body || []).find((t) => t.upstream_model_id === ids.upstreamModel);
     assert(target, "目标列表没有绑定行");
-    ids.target = target.id;
     // 下发版本
     const applied = await apiCall(s, "POST", "/api/v1/config/apply", { reason: "W6 验收：上游链路" });
     assert(applied.status < 300, "下发版本 HTTP " + applied.status + "：" + applied.text.slice(0, 300));
@@ -480,7 +479,7 @@ async function flow1UpstreamChain(s) {
     await s.shot("flow1-public-model-search");
     return "auto 探测→发现→导入→公开模型→绑定→下发（rev " + String(applied.body.id || "").slice(0, 8) + "）全链路 200；UI 搜索可见";
   } finally {
-    if (ids.target) await apiCall(s, "DELETE", "/api/v1/model-targets/" + ids.target);
+    // 成员随公开模型一起删（票 54 删掉了逐行写接口，删公开模型即级联清成员）。
     if (ids.upstreamModel) await apiCall(s, "DELETE", "/api/v1/upstream-models/" + ids.upstreamModel);
     if (ids.upstream) await apiCall(s, "DELETE", "/api/v1/upstreams/" + ids.upstream);
     if (ids.publicModel) await apiCall(s, "DELETE", "/api/v1/public-models/" + ids.publicModel);
