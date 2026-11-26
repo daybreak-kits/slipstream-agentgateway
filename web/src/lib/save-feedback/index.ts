@@ -21,3 +21,4 @@ export {
   type UseSaveFeedbackOptions,
 } from "./use-save-feedback";
 export { SaveFeedback, type SaveFeedbackProps } from "./save-feedback";
+export { announceSaveApplied, announceSaveFailed, announceSavePartial } from "./announce";
