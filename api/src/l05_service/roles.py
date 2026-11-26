@@ -21,6 +21,7 @@ from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
 from l04_repo.orm import AdminRoleORM, UserORM
 from l05_service import rbac
+from l05_service.concurrency import bump, require_version
 
 CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{2,31}$")
 MAX_ROLE_NAME = 64
@@ -115,6 +116,7 @@ def role_payload(session: Session, row: AdminRoleORM) -> dict:
         "member_count": member_count(session, row.key),
         "created_at_ms": row.created_at_ms,
         "updated_at_ms": row.updated_at_ms,
+        "version": int(row.version or 1),
     }
 
 
@@ -228,9 +230,11 @@ def update_role(
     name: str | None = None,
     description: str | None = None,
     permissions: object | None = None,
+    version: int | None = None,
 ) -> dict:
     """Rename/re-describe a role or replace its grant set (custom roles only)."""
     row = get_role(session, role_id)
+    require_version(row, version, entity="后台角色")
     if permissions is not None:
         if row.builtin:
             raise AppError(
@@ -243,7 +247,7 @@ def update_role(
         row.name = _unique_name(session, name, exclude_id=row.id)
     if description is not None:
         row.description = description.strip()[:255]
-    row.updated_at_ms = now_ms()
+    bump(row)
     session.commit()
     return role_payload(session, row)
 

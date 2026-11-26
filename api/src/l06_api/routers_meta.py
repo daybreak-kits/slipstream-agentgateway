@@ -25,6 +25,7 @@ from l04_repo.orm import AuditLogORM, ConfigRevisionORM
 from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
 from l05_service import auth, settings_schema, status_notice
+from l05_service.concurrency import require_section_version
 from l06_api.deps import current_principal, get_adapter, page_params, require, session_of
 from l06_api.list_models import AuditLogOut
 from l06_api.list_support import (
@@ -64,7 +65,18 @@ def _settings_payload(session: Session) -> dict[str, Any]:
                 "updated_at": ms_to_iso(updated_ms) if updated_ms else "",
             }
         )
-    return {"items": items}
+    # 甲-3: the settings row carries one version per section; each page checks
+    # only its own segment so editing 策略 never 409s the 运营设置 page.
+    return {
+        "items": items,
+        "versions": {
+            "ops": int(row.ops_version or 0),
+            "policy": int(row.policy_version or 0),
+            "guardrail": int(row.guardrail_version or 0),
+            "mcp": int(row.mcp_version or 0),
+        },
+        "updated_at_ms": int(row.updated_at_ms or 0),
+    }
 
 
 @router.get("/api/v1/settings", dependencies=[Depends(require("settings:read"))])
@@ -89,7 +101,17 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
 
     Body: {"values": {"base_currency": "USD"}}. The response repeats the GET
     shape and additionally echoes the accepted values for older clients.
+    An optional top-level "version" is the ops segment's precondition (甲-3).
     """
+    row = ensure_settings_row(session)
+    if isinstance(payload, dict):
+        require_section_version(
+            entity="运营设置",
+            version=payload.get("version"),
+            latest_version=int(row.ops_version or 0),
+            updated_at_ms=int(row.updated_at_ms or 0),
+            entity_id="settings/ops",
+        )
     values = payload.get("values") if isinstance(payload, dict) else None
     if not isinstance(values, dict) or not values:
         raise AppError(
@@ -108,7 +130,6 @@ def put_settings(payload: dict[str, Any], session: Session = Depends(session_of)
     for key, raw in values.items():
         accepted[key] = settings_schema.coerce_setting(key, raw)
     stamp = now_ms()
-    row = ensure_settings_row(session)
     for key, text in accepted.items():
         settings_schema.write_setting(row, key, text)
     row.ops_version += 1

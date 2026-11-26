@@ -24,6 +24,8 @@ from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM
 MICRO = 1_000_000  # 1 USD == 1_000_000 micro units
 BP_SCALE = 10_000  # markup 12000 bp == 1.2x
 MAX_MARKUP_BP = 1_000_000  # 100x ceiling for typos
+#: Price-import row diagnostics shown in one 422 (甲-4: 价目导入同样设上限).
+PRICE_IMPORT_MAX_ERRORS = 50
 _MICRO_QUANTUM = Decimal("0.000001")
 _MARKUP_QUANTUM = Decimal("0.0001")
 
@@ -375,10 +377,15 @@ def import_model_prices(
         updates.append((target, patch))
 
     if errors:
+        # Cap the per-row list (甲-4): a 500-row file must not echo 500 lines.
+        total = len(errors)
+        shown = errors[:PRICE_IMPORT_MAX_ERRORS]
+        if total > len(shown):
+            shown = [*shown, {"message": f"另有 {total - len(shown)} 行有误，未逐条列出"}]
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"价目导入校验失败，全部未生效（{len(errors)} 行有误）",
-            details={"errors": errors},
+            f"价目导入校验失败，全部未生效（{total} 行有误）",
+            details={"errors": shown},
         )
 
     changed = 0

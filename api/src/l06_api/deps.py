@@ -58,6 +58,67 @@ def validate_window_pair(from_ms: int, to_ms: int) -> None:
     raise_span_over_cap(from_ms, to_ms)
 
 
+#: One wording for a half window on every report route (spec 93).
+WINDOW_PAIR_MESSAGE = "报表时间窗必须同时给 from_ms 与 to_ms，只给一半无法确定范围"
+
+#: "auto" bucket threshold shared by custom-window routes (timeseries/my-spend).
+AUTO_HOUR_SPAN_MS = 48 * 3_600_000
+
+
+def ensure_window_pair(from_ms: int, to_ms: int) -> None:
+    """overview/margin guard: 0/0 keeps the documented default window.
+
+    Exactly one positive side is a half window and answers 422; a full positive
+    pair is then validated like every custom window (ordered, within the cap).
+    """
+    if (int(from_ms) > 0) != (int(to_ms) > 0):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            WINDOW_PAIR_MESSAGE,
+            details={"from_ms": from_ms, "to_ms": to_ms},
+        )
+    validate_window_pair(from_ms, to_ms)
+
+
+def window_override(from_ms: int | None, to_ms: int | None) -> tuple[int, int] | None:
+    """Explicit from_ms/to_ms pair for the report routes (spec 93).
+
+    Both given -> a validated (from_ms, to_ms) pair that overrides the range
+    enum (payload "range" reads "custom"); neither given -> None so the range
+    enum keeps control and legacy behaviour stays byte-identical; exactly one
+    -> 422 because a half window is ambiguous. Non-integer input is rejected by
+    FastAPI into the shared 422 envelope. A negative timestamp, from_ms >=
+    to_ms, or a span over the shared cap are 422 too.
+    """
+    if from_ms is None and to_ms is None:
+        return None
+    if from_ms is None or to_ms is None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            WINDOW_PAIR_MESSAGE,
+            details={"from_ms": from_ms, "to_ms": to_ms},
+        )
+    if from_ms < 0 or to_ms < 0:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "from_ms and to_ms must be non-negative epoch milliseconds",
+            details={"from_ms": from_ms, "to_ms": to_ms},
+        )
+    if from_ms >= to_ms:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "from_ms must be less than to_ms",
+            details={"from_ms": from_ms, "to_ms": to_ms},
+        )
+    raise_span_over_cap(from_ms, to_ms)
+    return from_ms, to_ms
+
+
+def auto_bucket(from_ms: int, to_ms: int) -> str:
+    """<=48h reads as hour buckets, longer as day buckets (auto mode)."""
+    return "hour" if to_ms - from_ms <= AUTO_HOUR_SPAN_MS else "day"
+
+
 def current_principal(request: Request) -> auth.Principal:
     """Identity resolved by AdminSessionMiddleware; 401 when the gate let a request through."""
     principal = getattr(request.state, "principal", None)

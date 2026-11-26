@@ -219,6 +219,7 @@ def my_spend(
     scope: str = "self",
     user_id: str = "",
     tz_name: str | None = None,
+    window: tuple[int, int] | None = None,
 ) -> dict:
     """Aggregate spend/cost for the caller's own node or its visible subtree."""
     scope_key = (scope or "self").strip().lower()
@@ -236,7 +237,13 @@ def my_spend(
         )
 
     tz = aggregates.resolve_timezone(tz_name) if tz_name else aggregates.report_timezone(session)
-    from_ms, to_ms, bucket = aggregates.resolve_range(range_key, tz)
+    if window is not None:
+        # Explicit window (spec 93): same auto-bucket rule as /reports/timeseries.
+        from_ms, to_ms = window
+        range_key = "custom"
+        bucket = "hour" if to_ms - from_ms <= 48 * 3_600_000 else "day"
+    else:
+        from_ms, to_ms, bucket = aggregates.resolve_range(range_key, tz)
 
     node = user_tree.principal_node(session, principal)
     selected = user_tree.get_visible(session, principal, user_id) if user_id else None

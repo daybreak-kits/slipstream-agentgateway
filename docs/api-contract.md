@@ -916,11 +916,12 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：93 条路径 / 124 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：93 条路径 / 128 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/api-keys` | List Keys | `apikeys:read` |
+| GET | `/api/v1/api-keys/{key_id}` | Get Key | `apikeys:read` |
 | PATCH | `/api/v1/api-keys/{key_id}` | Rename Key | `apikeys:write` |
 | DELETE | `/api/v1/api-keys/{key_id}` | Delete Key | `apikeys:write` |
 | POST | `/api/v1/api-keys/{key_id}/reveal` | Reveal Key | `apikeys:write` |
@@ -936,6 +937,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | PUT | `/api/v1/auth/preferences` | Put Preferences | 无 |
 | GET | `/api/v1/availability-rules` | List Rules | `availability:read` |
 | POST | `/api/v1/availability-rules` | Create Rule | `availability:write` |
+| GET | `/api/v1/availability-rules/{rule_id}` | Get Rule | `availability:read` |
 | PATCH | `/api/v1/availability-rules/{rule_id}` | Update Rule | `availability:write` |
 | DELETE | `/api/v1/availability-rules/{rule_id}` | Delete Rule | `availability:write` |
 | GET | `/api/v1/bills/my-spend` | My Spend | `billing:spend` |
@@ -983,6 +985,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/public-models` | List Public Models | `public_models:read` |
 | POST | `/api/v1/public-models` | Create Public Model | `public_models:write` |
 | PATCH | `/api/v1/public-models/batch` | Batch Public Models | `public_models:write` |
+| GET | `/api/v1/public-models/{public_model_id}` | Get Public Model | `public_models:read` |
 | PATCH | `/api/v1/public-models/{public_model_id}` | Update Public Model | `public_models:write` |
 | DELETE | `/api/v1/public-models/{public_model_id}` | Delete Public Model | `public_models:write` |
 | GET | `/api/v1/reports/flow` | Flow | `reports:read` |
@@ -1005,6 +1008,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
 | PATCH | `/api/v1/upstream-models/batch` | Batch Upstream Models | `upstream_models:write` |
 | GET | `/api/v1/upstream-models/modelsdev-status` | Modelsdev Status | `upstream_models:read` |
+| GET | `/api/v1/upstream-models/{upstream_model_id}` | Get Upstream Model | `upstream_models:read` |
 | PATCH | `/api/v1/upstream-models/{upstream_model_id}` | Update Upstream Model | `billing:cost`、`upstream_models:write` |
 | DELETE | `/api/v1/upstream-models/{upstream_model_id}` | Delete Upstream Model | `upstream_models:write` |
 | POST | `/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev` | Adopt Modelsdev One | `upstream_models:write` |

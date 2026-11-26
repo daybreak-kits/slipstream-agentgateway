@@ -18,6 +18,9 @@ export const DEFAULT_LIST_PAGE_SIZE = 50;
  * total 是总数（封顶时是 1 万）；total_capped 为真表示「不少于 total」；
  * next_offset 是下一页起点，没有下一页时是 null（输入即搜索的下拉靠它翻页）。
  */
+// The generated contract also emits concrete ListEnvelope_<Model>_ aliases; this
+// generic stays the single type the adapters use (same four fields, so the two
+// shapes are interchangeable at the call sites).
 export interface ListEnvelope<T> {
   items: T[];
   total: number;

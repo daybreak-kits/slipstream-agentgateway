@@ -25,6 +25,7 @@ from l04_repo.orm import (
 from l04_repo.paging import CappedCount
 from l05_service import availability
 from l05_service.availability import report_timezone, rule_is_active
+from l05_service.concurrency import bump, require_version
 from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.list_models import AvailabilityRuleOut
@@ -74,6 +75,9 @@ def _body(row: AvailabilityRuleORM) -> dict:
         "schedule_json": row.schedule_json,
         "note": row.note,
         "created_at_ms": row.created_at_ms,
+        # Optimistic-concurrency token for PATCH /api/v1/availability-rules/{id}.
+        "version": row.version,
+        "updated_at_ms": row.updated_at_ms,
     }
 
 
@@ -184,6 +188,19 @@ def list_rules(
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
+@router.get("/{rule_id}", response_model=AvailabilityRuleOut)
+def get_rule(
+    rule_id: str,
+    session: Session = Depends(session_of),
+    principal=Depends(require("availability:read")),
+) -> dict:
+    """One rule — the detail page stops pulling the list (甲-3)."""
+    rule = session.get(AvailabilityRuleORM, rule_id)
+    if rule is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+    return _body(rule)
+
+
 @router.patch("/{rule_id}")
 def update_rule(
     rule_id: str,
@@ -192,7 +209,14 @@ def update_rule(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("availability:write")),
 ) -> dict:
-    row = availability.update_rule(session, rule_id, payload.model_dump(exclude_unset=True))
+    current = session.get(AvailabilityRuleORM, rule_id)
+    if current is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+    changes = payload.model_dump(exclude_unset=True)
+    version = changes.pop("version", None)
+    require_version(current, version, entity="可用性规则")
+    row = availability.update_rule(session, rule_id, changes)
+    bump(row)
     session.commit()
     _apply(session, adapter, principal, reason="availability-rule-update")
     return _body(row)

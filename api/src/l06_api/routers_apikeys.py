@@ -24,6 +24,7 @@ from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import ApiKeyORM, AuditLogORM, UserORM
 from l04_repo.paging import CappedCount
 from l05_service import auth, balances, client_keys, crud, rbac, roles, user_tree
+from l05_service.concurrency import bump, require_version
 from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
@@ -80,6 +81,8 @@ def _user_body(session: Session, row: UserORM, snapshot: dict | None = None) -> 
         "subtree_size": metrics["subtree_size"],
         "created_at_ms": row.created_at_ms,
         "updated_at_ms": row.updated_at_ms,
+        # Optimistic-concurrency token for PATCH /api/v1/users/{id} (甲-3).
+        "version": row.version,
     }
 
 
@@ -132,6 +135,9 @@ def _key_body(row: ApiKeyORM) -> dict:
         "status": row.status,
         "last_used_at_ms": row.last_used_at_ms,
         "created_at_ms": row.created_at_ms,
+        # Optimistic-concurrency token for rename/status writes (甲-3).
+        "version": row.version,
+        "updated_at_ms": row.updated_at_ms,
     }
 
 
@@ -330,6 +336,7 @@ def update_user(
             details={"field": "username"},
         )
     row = user_tree.get_visible(session, principal, user_id)
+    require_version(row, payload.version, entity="用户")
     root = user_tree.root_user(session)
     if "parent_user_id" in payload.model_fields_set:
         if root is not None and row.id == root.id:
@@ -354,7 +361,7 @@ def update_user(
         if root is not None and row.id == root.id and payload.status != "active":
             raise AppError(ErrorCode.VALIDATION_ERROR, "根用户不可停用")
         row.status = payload.status
-    row.updated_at_ms = now_ms()
+    bump(row)
     session.commit()
     return _user_body(session, row)
 
@@ -377,7 +384,7 @@ def delete_user(
     if tree["nodes"][row.id]["direct_children"] > 0:
         raise AppError(ErrorCode.CONFLICT, "请先迁移或删除该用户的下级")
     row.status = "deleted"
-    row.updated_at_ms = now_ms()
+    bump(row)
     session.commit()
     return {"id": row.id, "status": row.status}
 
@@ -601,6 +608,21 @@ def list_keys(
     )
 
 
+@router.get(
+    "/api/v1/api-keys/{key_id}",
+    response_model=ApiKeyOut,
+    dependencies=[Depends(require("apikeys:read"))],
+)
+def get_key(
+    key_id: str,
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("apikeys:read")),
+) -> dict:
+    """One key's console metadata — the detail page stops pulling the list (甲-3)."""
+    row = _visible_key(session, principal, key_id)
+    return _key_body(row)
+
+
 @router.patch(
     "/api/v1/api-keys/{key_id}",
     dependencies=[Depends(require("apikeys:write"))],
@@ -616,8 +638,10 @@ def rename_key(
     W7 B 方案：维护动作也要过 user scope——customer 拿到 apikeys:write 后
     也不能按 key id 改别人分支的密钥；未知 id 仍 404。
     """
-    _visible_key(session, principal, key_id)
+    current = _visible_key(session, principal, key_id)
+    require_version(current, payload.version, entity="连接密钥")
     row = client_keys.rename_client_key(session, key_id, payload.name)
+    bump(row)
     _audit(
         session,
         actor=principal.username,
@@ -667,8 +691,10 @@ def patch_key_status(
 
     W7 B 方案：行操作的启停也按 user scope 鉴权，customer 不能动别人分支的密钥。
     """
-    _visible_key(session, principal, key_id)
+    current = _visible_key(session, principal, key_id)
+    require_version(current, payload.version, entity="连接密钥")
     row = client_keys.set_key_status(session, key_id, payload.status)
+    bump(row)
     _audit(
         session,
         actor=principal.username,
@@ -696,8 +722,10 @@ def rotate_key(
 
     W7 B 方案：重置同样按 user scope 鉴权（path 仍是 REST 风格，无 user 段）。
     """
-    _visible_key(session, principal, key_id)
+    current = _visible_key(session, principal, key_id)
     issued = client_keys.rotate_client_key(session, key_id, _box())
+    # Rotating material is a manual write: the row's version moves with it.
+    bump(current)
     _audit(session, actor=principal.username, action="rotate_key", entity_id=key_id, detail="")
     session.commit()
     Rollout(session, adapter).apply(principal.username, reason="key-rotate")
