@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
+import { queryOptions } from "@/lib/query-options";
 import { useMatch, useNavigate } from "react-router-dom";
 
 import {
@@ -282,7 +283,7 @@ function UpstreamTab() {
   const q = useQuery({
     queryKey: ["upstream-models", search, typeValue, offset, pageSize, sortParam],
     placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
+    ...queryOptions.poll("standard", "list"),
     queryFn: async () =>
       controlPlane.models.listUpstreamModels({
         pageSize,
@@ -367,7 +368,7 @@ function UpstreamTab() {
   const modelsDevStatus = useQuery({
     queryKey: ["modelsdev-status"],
     queryFn: () => controlPlane.models.modelsDevStatus(),
-    staleTime: 60_000,
+    ...queryOptions.detail(),
   });
 
   // 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
@@ -851,7 +852,7 @@ function PublicTab() {
   const q = useQuery({
     queryKey: ["public-models", search, offset, pageSize, sortParam],
     placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
+    ...queryOptions.poll("standard", "list"),
     queryFn: async () =>
       controlPlane.models.listPublicModels({
         pageSize,

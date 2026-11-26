@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AUTH_ME_QUERY_KEY } from "./auth";
 import { controlPlane } from "./control-plane";
+import { queryOptions } from "./query-options";
 import { applyTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
 import type { ConnectionInfo, UserPreferences } from "@/types";
 
@@ -54,7 +55,7 @@ export function useConnection() {
   return useQuery({
     queryKey: CONNECTION_QUERY_KEY,
     queryFn: fetchConnection,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
     retry: false,
   });
 }
@@ -68,7 +69,7 @@ export function usePreferencesSync(): {
   const query = useQuery({
     queryKey: PREFERENCES_QUERY_KEY,
     queryFn: fetchPreferences,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
     retry: false,
   });
   const preferences = query.data ?? DEFAULT_PREFERENCES;

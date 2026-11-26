@@ -27,6 +27,7 @@ import type { LogRow } from "@/components/logs/types";
 import { controlPlane, isMockMode } from "@/lib/control-plane";
 import { formatDuration } from "@/lib/format";
 import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
+import { queryOptions } from "@/lib/query-options";
 import {
   chatMessages,
   chatParams,
@@ -130,13 +131,13 @@ export function PlaygroundPage() {
   const modelsQuery = useQuery({
     queryKey: ["playground", "models", "default"],
     queryFn: async () => (await controlPlane.playground.myModels({ pageSize: 25 })).items,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
   });
 
   const meQuery = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: fetchMe,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
   });
 
   // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）；失败静默隐藏。
@@ -149,7 +150,7 @@ export function PlaygroundPage() {
           ...(params.model === "" ? {} : { q: params.model }),
         })
       ).items,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
     retry: false,
   });
   const activeModelInfo = useMemo(

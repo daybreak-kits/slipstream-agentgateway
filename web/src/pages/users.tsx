@@ -7,6 +7,7 @@ import { ErrorState } from "@/components/governance/panel";
 import { UsersPanel } from "@/components/users/users-panel";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
+import { queryOptions } from "@/lib/query-options";
 import { fetchRoles } from "@/lib/roles";
 import { usePageTab } from "@/lib/use-page-tab";
 
@@ -56,7 +57,7 @@ export function UsersPage() {
       const fetched = await fetchRoles();
       return fetched.map((item) => ({ key: item.key, name: item.name }));
     },
-    staleTime: 60_000,
+    ...queryOptions.dictionary(),
     retry: false,
   });
 

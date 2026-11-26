@@ -19,6 +19,7 @@ import { copyText } from "@/lib/clipboard";
 import { controlPlane } from "@/lib/control-plane";
 import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
 import { usePermissions } from "@/lib/permissions";
+import { queryOptions } from "@/lib/query-options";
 import { toast } from "@/lib/notify";
 import { useConnection } from "@/lib/settings-ia";
 import { useTryOnce } from "@/lib/use-try-once";
@@ -52,7 +53,7 @@ export function IssuedKeyDialog({
     queryFn: () => controlPlane.playground.myModels({ pageSize: 25 }),
     enabled: open,
     retry: false,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
   });
   const modelName = models.data?.items[0]?.name ?? "";
   const dataPlaneEnabled = isDataPlaneEnabled(connection.data);

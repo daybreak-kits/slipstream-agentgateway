@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
 import { filterNotifications, type NotificationFilter } from "@/lib/notification-filter";
+import { queryOptions } from "@/lib/query-options";
 import { cn } from "@/lib/utils";
 
 const TYPE_META: Record<string, { icon: typeof Info; className: string; label: string }> = {
@@ -104,8 +105,7 @@ export function NotificationCenter() {
   const notifications = useQuery({
     queryKey: ["notifications"],
     queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 100 }, { signal }),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
+    ...queryOptions.poll("slow", "notification"),
   });
   const all = notifications.data?.items ?? [];
   const shown = filterNotifications(all, filter);

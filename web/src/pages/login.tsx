@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AUTH_ME_QUERY_KEY, fetchMe, loginAdmin } from "@/lib/auth";
+import { queryOptions } from "@/lib/query-options";
 import { cn } from "@/lib/utils";
 
 /** 只接受站内绝对路径，避免 ?next=//evil 造成开放重定向。 */
@@ -92,7 +93,7 @@ export function LoginPage() {
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: fetchMe,
     retry: false,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
   });
 
   if (me.data) return <Navigate to={next} replace />;

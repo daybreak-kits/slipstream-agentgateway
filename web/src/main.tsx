@@ -6,14 +6,13 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./app";
 import { Toaster } from "./components/ui/sonner";
 import { PermissionsProvider } from "./lib/permissions";
-import { queryRetry } from "./lib/query-retry";
+import { QUERY_DEFAULTS } from "./lib/query-options";
 import "./index.css";
 
+// 票 66 丙-3：缓存口径与重试策略都收在 lib/query-options（list 档 + 4xx 不重试），
+// 页面只挑档位，不在这里也不在页面里写时间。
 const queryClient = new QueryClient({
-  defaultOptions: {
-    // W6 票07：retry 策略在 lib/query-retry——4xx 不重试，5xx/网络错误最多 1 次。
-    queries: { retry: queryRetry, refetchOnWindowFocus: false, staleTime: 15_000 },
-  },
+  defaultOptions: { queries: { ...QUERY_DEFAULTS } },
 });
 
 createRoot(document.getElementById("root")!).render(

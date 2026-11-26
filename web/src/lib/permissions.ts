@@ -9,6 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 
 import { AUTH_ME_QUERY_KEY, fetchMe, type AdminIdentity } from "./auth";
+import { queryOptions } from "./query-options";
 
 export interface PermissionApi {
   me: AdminIdentity | null | undefined;
@@ -36,7 +37,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   const me = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: fetchMe,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
     retry: false,
   });
   const permissions = me.data?.permissions ?? EMPTY_PERMISSIONS;

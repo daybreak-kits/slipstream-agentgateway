@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTH_ME_QUERY_KEY, fetchMe, logoutAdmin } from "@/lib/auth";
+import { queryOptions } from "@/lib/query-options";
 import { API_BASE_LABEL, controlPlane, isMockMode } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
@@ -74,7 +75,7 @@ export function Topbar({
   const me = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: fetchMe,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
   });
 
   const onLogout = () => {

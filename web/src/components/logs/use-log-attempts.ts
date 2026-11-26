@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 
 /**
  * GET /api/v1/logs/{event_id}/attempts（ADR-028）：列表 popover 与详情抽屉共用同一
@@ -11,7 +12,7 @@ export function useLogAttempts(eventId: string, enabled = true) {
     queryKey: ["log-attempts", eventId],
     queryFn: ({ signal }) => controlPlane.logs.attempts(eventId, { signal }),
     enabled: enabled && eventId.length > 0,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
     retry: false,
   });
 }

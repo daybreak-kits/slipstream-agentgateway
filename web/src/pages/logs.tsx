@@ -133,7 +133,7 @@ export function LogsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
-  const systemStatus = useSystemStatus(60_000);
+  const systemStatus = useSystemStatus("slow");
 
   /** 选中过的候选名：AsyncCombobox 只回传值，已选标签靠这里回显。 */
   const [modelLabels, setModelLabels] = useState<Record<string, string>>({});

@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
+import { queryOptions } from "@/lib/query-options";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences, useSaveProfile } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -124,7 +125,7 @@ function PasswordTile() {
 
 /** 用户设置·个人资料：显示名可改，用户名/角色只读。 */
 function ProfileSection() {
-  const me = useQuery({ queryKey: AUTH_ME_QUERY_KEY, queryFn: fetchMe, staleTime: 60_000 });
+  const me = useQuery({ queryKey: AUTH_ME_QUERY_KEY, queryFn: fetchMe, ...queryOptions.detail() });
   const saveProfile = useSaveProfile();
   const [name, setName] = useState("");
 
@@ -290,7 +291,7 @@ function SpendSection() {
   const spend = useQuery({
     queryKey: ["bills", "my-spend", "30d", "self"],
     queryFn: () => controlPlane.settings.mySpend({ range: "30d", scope: "self" }),
-    staleTime: 30_000,
+    ...queryOptions.list(),
   });
   const stats = spend.data?.summary;
   const showCost = can("billing:cost") && stats?.cost_micro !== undefined;

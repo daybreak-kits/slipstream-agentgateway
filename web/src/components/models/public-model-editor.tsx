@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 import { loadPublicModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { typeaheadQuery } from "@/lib/async-options";
 import { usePermissions } from "@/lib/permissions";
@@ -58,7 +59,8 @@ export function PublicModelEditor({ id }: { id: string }) {
     queryKey: ["public-model", id],
     queryFn: () => controlPlane.models.getPublicModel(id),
     enabled: !isNew,
-    refetchInterval: isNew ? false : 30_000,
+    // 新建状态没有详情可轮询：只有已保存的公开模型才跟单条详情走轮询档。
+    ...(isNew ? {} : queryOptions.poll("standard", "detail")),
   });
   const model = isNew ? NEW_PUBLIC_MODEL : (q.data ?? null);
   // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。

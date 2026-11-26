@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 import { DISCOVER_UPSTREAM_REJECTED_NEXT, discoverFailureCopy } from "@/lib/upstream-discover";
 import {
   SAVE_PENDING_LABEL,
@@ -47,7 +48,7 @@ export function DiscoverModelsDialog({
     queryKey: ["upstream-discover", upstreamId, apiStyle],
     queryFn: () => controlPlane.upstreams.discoverModels(upstreamId, { api_style: apiStyle }),
     retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
+    ...queryOptions.dictionary(),
   });
   const existingQ = useQuery({
     queryKey: ["upstream-models"],
