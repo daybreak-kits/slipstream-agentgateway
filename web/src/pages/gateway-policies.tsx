@@ -132,7 +132,7 @@ export function GatewayPoliciesPage() {
       if (checked.length === 0) return;
       if (failures.length === 0) {
         toast.success(checked.join("、") + " 通过数据面校验", {
-          description: warnings.length > 0 ? warnings.join("；") : "可以保存并下发",
+          description: warnings.length > 0 ? warnings.join("；") : "可以保存，保存后自动下发",
         });
       } else {
         toast.error("配置未通过校验", { description: failures.join("；") });

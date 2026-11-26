@@ -112,7 +112,7 @@ export function PoliciesTab({
     <div className="space-y-3">
       <PageToolbar>
         <span className="text-2sm text-faint">
-          策略在这里编辑并落库；页级「保存并下发」= 写配置 + 渲染校验 + 下发 + 配置版本留档。
+          策略在这里编辑并落库；页级「保存」= 写配置 + 渲染校验 + 自动下发 + 配置版本留档。
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (

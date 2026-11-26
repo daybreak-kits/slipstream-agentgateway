@@ -223,7 +223,7 @@ export function McpTab({
     <div className="space-y-3">
       <PageToolbar>
         <span className="text-2sm text-faint">
-          MCP 服务器落库为顶层 mcp.targets；页级「保存并下发」整份提交并自动 apply。 sse/stdio
+          MCP 服务器落库为顶层 mcp.targets；页级「保存」整份提交，保存内自动下发。 sse/stdio
           已通过下发前校验，http 与 url 字段会被后端显式拒绝。
         </span>
         <div className="ml-auto flex items-center gap-1.5">
@@ -358,7 +358,7 @@ export function McpTab({
             )}
             {editing && (
               <p className="mt-2 text-2xs text-faint">
-                编辑/移除只改草稿；点页级「保存并下发」后才写库并 apply。取消可撤销全部改动。
+                编辑/移除只改草稿；点页级「保存」后才写库并自动下发。取消可撤销全部改动。
               </p>
             )}
           </SectionCard>

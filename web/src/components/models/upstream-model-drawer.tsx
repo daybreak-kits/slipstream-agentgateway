@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DirtyCountBadge,
@@ -356,20 +357,19 @@ export function UpstreamModelDrawer({
       });
     },
     onSuccess: () => {
-      toast.success("周期冷却已设置");
+      announceSaveApplied("周期冷却已设置");
       refreshCooldown();
     },
-    onError: (e: Error) =>
-      toast.error("设置失败", { description: conflictDescription(e, timezone) }),
+    onError: (e: Error) => announceSaveFailed(e, conflictDescription(e, timezone)),
   });
   const removePeriodic = useMutation({
     mutationFn: (ruleId: string) => controlPlane.models.removeRule(ruleId),
     onSuccess: () => {
-      toast.success("周期冷却规则已删除");
+      announceSaveApplied("周期冷却规则已删除");
       setRemovingRule(null);
       refreshCooldown();
     },
-    onError: (e: Error) => toast.error("删除失败", { description: e.message }),
+    onError: (e: Error) => announceSaveFailed(e),
   });
   const releaseCooldown = () => {
     if (initial === null) return;
@@ -409,13 +409,15 @@ export function UpstreamModelDrawer({
       } as UpstreamModelCreate);
     },
     onSuccess: (saved) => {
-      toast.success(initial !== null ? "上游模型已更新" : "上游模型已登记");
+      announceSaveApplied(
+        initial !== null ? "上游模型已更新，基座网关已确认" : "上游模型已登记，已下发",
+      );
       if (initial !== null) qc.setQueryData(["upstream-model", initial.id], saved);
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
       onClose();
     },
-    onError: (e: Error) => toast.error("保存失败", { description: e.message }),
+    onError: (e: Error) => announceSaveFailed(e),
   });
   // W4-H：从 models.dev 兑入——只填空键（0/False/默认单模态/未定价），手改永不覆盖；
   // 成功后取回最新行回填表单并更新来源徽章（兑入已落库，基线随之前移）。
@@ -771,7 +773,7 @@ export function UpstreamModelDrawer({
               <DirtySaveButton
                 dirty={isDirty}
                 pending={save.isPending}
-                savingLabel="保存中…"
+                savingLabel={SAVE_PENDING_LABEL}
                 disabled={invalid}
                 onClick={() => save.mutate()}
               >
