@@ -9,17 +9,20 @@ import type { ConfigRevision } from "@/types";
 export function RevisionActions({
   row,
   retryPending,
+  canRetry,
   onOpen,
   onRetry,
 }: {
   row: ConfigRevision;
   retryPending: boolean;
+  /** 没有 config:write 时不显示重试：下发是写操作。 */
+  canRetry: boolean;
   onOpen: (row: ConfigRevision) => void;
   onRetry: (row: ConfigRevision) => void;
 }) {
   return (
     <div className="flex flex-nowrap items-center justify-end gap-1">
-      {row.status === "failed" ? (
+      {row.status === "failed" && canRetry ? (
         <Button
           variant="ghost"
           size="dense"

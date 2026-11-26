@@ -188,8 +188,8 @@ interface DataTableProps<T> {
   /** W6 ticket 10（user story 41）：返回 true 的行在默认（未排序）视图置尾；显式列排序激活时
    * 尊重排序不强制置尾。仅 client 模式生效——server 模式只见到当前页，须由页面在全量数据上先分区。 */
   closedLast?: (row: T) => boolean;
-  /** W6 ticket 10（user story 41/43）：行状态底色（neutral=关闭微灰 / warning=冷却微黄），
-   * 冻结列经 --row-bg 同步着色。 */
+  /** W6 ticket 10（user story 41/43）：行状态底色（neutral=关闭微灰 / warning=冷却微黄 /
+   * danger=失败浅红，票 61），冻结列经 --row-bg 同步着色。 */
   rowTone?: (row: T) => TableRowTone | undefined;
   /** W8 t03：固定列宽布局（table-fixed）。列定义用 meta.width 声明宽度，操作列按钮固定最小宽度，
    * 单元格内容/状态变化不再改变列宽；不传保持原 auto 布局（页面行为不变）。 */

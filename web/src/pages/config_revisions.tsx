@@ -281,6 +281,8 @@ function RevisionDetailDrawer({
 
 export function ConfigRevisionsPage() {
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canWrite = can("config:write");
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -374,6 +376,7 @@ export function ConfigRevisionsPage() {
       cell: (c) => (
         <RevisionActions
           row={c.row.original}
+          canRetry={canWrite}
           retryPending={retry.isPending && retry.variables?.id === c.row.original.id}
           onOpen={(row) => {
             setDetailRow(row);

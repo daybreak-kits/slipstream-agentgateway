@@ -29,6 +29,7 @@ describe("配置版本行的操作（票 61）", () => {
       createElement(RevisionActions, {
         row: failed,
         retryPending: false,
+        canRetry: true,
         onOpen: vi.fn(),
         onRetry: vi.fn(),
       }),
@@ -42,6 +43,7 @@ describe("配置版本行的操作（票 61）", () => {
       createElement(RevisionActions, {
         row: failed,
         retryPending: true,
+        canRetry: true,
         onOpen: vi.fn(),
         onRetry: vi.fn(),
       }),
@@ -49,11 +51,26 @@ describe("配置版本行的操作（票 61）", () => {
     expect(html).toContain("重试中");
   });
 
+  it("没有 config:write 时不显示重试（下发是写操作）", () => {
+    const html = renderToStaticMarkup(
+      createElement(RevisionActions, {
+        row: failed,
+        retryPending: false,
+        canRetry: false,
+        onOpen: vi.fn(),
+        onRetry: vi.fn(),
+      }),
+    );
+    expect(html).not.toContain("重试");
+    expect(html).toContain("详情");
+  });
+
   it("没有失败的版本行不给重试", () => {
     const html = renderToStaticMarkup(
       createElement(RevisionActions, {
         row: active,
         retryPending: false,
+        canRetry: true,
         onOpen: vi.fn(),
         onRetry: vi.fn(),
       }),
