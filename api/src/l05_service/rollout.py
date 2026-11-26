@@ -655,8 +655,9 @@ class Rollout:
         later apply, so they are re-materialized from the database first (a key
         deleted from the database cannot be restored, and the driver then
         rejects the candidate); the rollback then waits for the gateway to
-        confirm it loaded that exact config, and a failure is archived in an
-        independent transaction while the previous configuration keeps serving.
+        report synchronized again (the driver already read back the written
+        file), and a failure is archived in an independent transaction while
+        the previous configuration keeps serving.
         """
         target = self._session.get(ConfigRevisionORM, revision_id)
         if target is None:
