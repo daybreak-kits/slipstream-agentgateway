@@ -6,7 +6,7 @@
 
 **Blocked by:** 44（客户只看自己的、客户看不到上游、分销商的边界、角色与权限收窄）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w2-data-layer.md` 工位乙的乙-5。
 

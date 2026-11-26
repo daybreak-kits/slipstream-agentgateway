@@ -39,6 +39,15 @@ def test_amount_micro_follows_the_declared_class() -> None:
     assert "amount_micro" not in as_cost["items"][0]
 
 
+def test_model_target_ids_survive_for_member_editors() -> None:
+    payload = {"targets": [{"id": "mt_1", "upstream_model_id": "umdl_1", "priority": 1}]}
+    # No upstream fact access, but the member id is the handle the editor needs.
+    assert field_filter.sanitize(payload, {"model_targets:write"}) == payload
+    assert field_filter.sanitize(payload, {"logs:read"}) == {
+        "targets": [{"id": "mt_1", "priority": 1}]
+    }
+
+
 def test_non_money_keys_are_left_alone() -> None:
     payload = {"cost_center": "x", "charge_note": "y", "requests": 1, "currency": "CNY"}
     assert field_filter.sanitize(payload, set()) == payload
