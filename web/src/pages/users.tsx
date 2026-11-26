@@ -8,8 +8,11 @@ import { UsersPanel } from "@/components/users/users-panel";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { fetchRoles } from "@/lib/roles";
+import { usePageTab } from "@/lib/use-page-tab";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { TabBar } from "@/components/ui/tabs";
+import { RolesTab } from "@/pages/roles";
 
 const TREE_KEY = ["admin-user-tree"] as const;
 const ROLES_KEY = ["admin-roles"] as const;
@@ -24,10 +27,13 @@ const BUILTIN_ROLE_OPTIONS = [
 /**
  * 用户管理单页（ADR-019 统一用户表）：原「API 用户 / 控制台账号」双页签合并为
  * 一张列表（树视图/列表切换），数据源维持 GET /api/v1/users/tree；
- * 角色编辑统一走 EditUserDialog；?role=<key> 支持角色预筛选
- * （角色管理页成员数入口跳入；旧 ?tab=console&role= 链接的 tab 参数忽略）。
+ * 角色编辑统一走 EditUserDialog；?role=<key> 支持角色预筛选。
+ *
+ * W10 票62：角色管理并进本页「角色」页签（?tab=roles，按 roles:read 显隐），
+ * 不再有独立的 /roles 路由；用户/角色页签都写进地址，可直接深链。
  */
 export function UsersPage() {
+  const { tabs, active, setTab } = usePageTab("/users");
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const [params, setParams] = useSearchParams();
@@ -72,31 +78,52 @@ export function UsersPage() {
     <div className="space-y-4">
       <PageHeader
         title="用户管理"
-        description="按树或列表维护账号、余额与状态；根用户不可关闭或删除。"
+        description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护；根用户不可关闭或删除。"
       />
-      {tree.isError ? (
-        <ErrorState
-          title="用户列表加载失败"
-          description={(tree.error as Error).message}
-          onRetry={() => void tree.refetch()}
-          retrying={tree.isFetching}
-        />
-      ) : (
-        <UsersPanel
-          nodes={nodes}
-          rootIds={rootIds}
-          roles={roleOptions}
-          globalScope={globalScope}
-          roleFilter={roleFilter}
-          onRoleFilterChange={(role) => setParams(role === null ? {} : { role }, { replace: true })}
-          canCreate={canCreate}
-          canUpdate={canUpdate}
-          canDelete={canDelete}
-          canReadLedger={canReadLedger}
-          loading={tree.isPending}
-          onChanged={invalidateShared}
-        />
-      )}
+      <TabBar
+        ariaLabel="用户管理分区"
+        items={tabs}
+        value={active}
+        onValueChange={setTab}
+      />
+      {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}
+      <div hidden={active !== "users"} className="space-y-4">
+        {tree.isError ? (
+          <ErrorState
+            title="用户列表加载失败"
+            description={(tree.error as Error).message}
+            onRetry={() => void tree.refetch()}
+            retrying={tree.isFetching}
+          />
+        ) : (
+          <UsersPanel
+            nodes={nodes}
+            rootIds={rootIds}
+            roles={roleOptions}
+            globalScope={globalScope}
+            roleFilter={roleFilter}
+            onRoleFilterChange={(role) =>
+              setParams(
+                (previous) => {
+                  // 只改 ?role=，别把当前页签（?tab=roles）等参数冲掉。
+                  const next = new URLSearchParams(previous);
+                  if (role === null) next.delete("role");
+                  else next.set("role", role);
+                  return next;
+                },
+                { replace: true },
+              )
+            }
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            canReadLedger={canReadLedger}
+            loading={tree.isPending}
+            onChanged={invalidateShared}
+          />
+        )}
+      </div>
+      {active === "roles" ? <RolesTab /> : null}
     </div>
   );
 }

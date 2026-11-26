@@ -16,22 +16,15 @@
 
 /** 侧栏图标名（nav-items.ts 的 NAV_ICONS 必须几何级覆盖）。 */
 export type NavIconName =
-  | "CircleUser"
-  | "FileClock"
-  | "FileText"
   | "FlaskConical"
   | "KeyRound"
   | "Layers"
   | "LayoutDashboard"
   | "LayoutGrid"
-  | "Link2"
   | "ScrollText"
   | "Server"
   | "Settings"
   | "ShieldCheck"
-  | "SlidersHorizontal"
-  | "Tags"
-  | "UserCog"
   | "Users";
 
 /** web/src/pages/<page>.tsx 的模块名（app.tsx 的 PAGE_MODULES 必须全覆盖）。 */
@@ -43,18 +36,25 @@ export type PageModule =
   | "logs"
   | "playground"
   | "models"
-  | "pricing"
-  | "pricing_redirect"
   | "upstreams"
   | "upstream_detail"
   | "client_keys"
-  | "config_revisions"
   | "audits"
   | "gateway-policies"
-  | "roles"
   | "users"
   | "settings"
   | "ops_settings";
+
+/**
+ * 页签：页签 key 进地址（?tab=<key>），可直接跳到某一页签（W10 票62）。
+ * permission 缺省表示跟着路由权限走；有权限键时页签本身按该权限显隐，
+ * 无权限的深链回落到第一个可见页签（lib/page-tabs.ts）。
+ */
+export interface PageTabDef {
+  key: string;
+  label: string;
+  permission?: string;
+}
 
 /** 参数化路由的可枚举实例：导航二级项、审计路径、标题都从这里来。 */
 export interface RouteVariant {
@@ -96,6 +96,13 @@ export interface RouteDef {
   /** 页面标题：导航文案 / 页头 / 审计标签的默认值 */
   title: string;
   nav?: NavPlacement;
+  /** 页面内页签（合并进同一条路由的旧页面）；第一个带权限的可用项是默认页签。 */
+  tabs?: PageTabDef[];
+  /**
+   * 不占侧栏、但仍是页面（入口在顶栏头像菜单等别处）：AppShell 据此补页头标题，
+   * 否则撤掉导航后 /settings 会落成「页面不存在」（route-audit 也按它核对标题）。
+   */
+  offNavHeading?: boolean;
   variants?: RouteVariant[];
   /** 审计报告里的自定义名称（默认 title，或「title·variant.title」） */
   auditLabel?: string;
@@ -173,7 +180,13 @@ export const ROUTES: RouteDef[] = [
     title: "模型管理",
     permission: "public_models:read",
     nav: { section: "配置", icon: "Layers", order: 2, permission: "public_models:read" },
-    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）",
+    tabs: [
+      { key: "upstream", label: "上游模型", permission: "upstream_models:read" },
+      { key: "public", label: "公开模型", permission: "public_models:read" },
+      // 价目看的是同一批上游模型行（W2 起价目就在上游模型行上），没有上游模型读权限就看不到。
+      { key: "pricing", label: "价目", permission: "upstream_models:read" },
+    ],
+    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）",
   },
   {
     path: "/models/public/:id",
@@ -183,15 +196,6 @@ export const ROUTES: RouteDef[] = [
     title: "编辑公开模型",
     permission: "public_models:write",
     note: "W4-C：公开模型整页编辑器（编辑+成员合并入口，ADR-025）；PAGE_MODULES 按页面文件懒加载，ModelsPage 内按路径分流",
-  },
-  {
-    path: "/pricing",
-    layout: "app",
-    page: "pricing",
-    component: "PricingPage",
-    title: "价目管理",
-    permission: "prices:read",
-    nav: { section: "配置", icon: "Tags", order: 3, permission: "prices:read" },
   },
   {
     path: "/playground",
@@ -219,16 +223,12 @@ export const ROUTES: RouteDef[] = [
     title: "用户管理",
     permission: "users:read",
     nav: { section: "系统", icon: "Users", order: 2, permission: "users:read" },
-  },
-  {
-    path: "/roles",
-    layout: "app",
-    page: "roles",
-    component: "AdminsPage",
-    title: "角色管理",
-    permission: "roles:read",
-    nav: { section: "系统", icon: "UserCog", order: 3, permission: "roles:read" },
-    note: "ADR-023：管理用户页改角色管理（角色+权限矩阵）；导航权限用 roles:read（与后端路由同键）；页面内容重写归 F5 工位",
+    tabs: [
+      { key: "users", label: "用户" },
+      // ADR-023：角色管理（角色 + 权限矩阵）并进用户管理；页签用角色读权限显隐。
+      { key: "roles", label: "角色", permission: "roles:read" },
+    ],
+    note: "W10 票62：角色管理并进本页「角色」页签（?tab=roles），不再有独立路由",
   },
   {
     path: "/gateway-policies",
@@ -237,8 +237,15 @@ export const ROUTES: RouteDef[] = [
     component: "GatewayPoliciesPage",
     title: "网关策略",
     permission: "policies:read",
-    nav: { section: "系统", icon: "ShieldCheck", order: 4, permission: "policies:read" },
-    note: "ADR-023：策略/护栏/MCP 合并单页三 Tab（?tab=policies|guardrails|mcp）；F6 已按三 Tab 正式实现（validate→保存→apply→版本留档），临时壳已替换",
+    nav: { section: "系统", icon: "ShieldCheck", order: 3, permission: "policies:read" },
+    tabs: [
+      { key: "policies", label: "流量策略" },
+      { key: "guardrails", label: "护栏" },
+      { key: "mcp", label: "MCP" },
+      // W10 票62：配置版本并进本页第三个页签（?tab=revisions），回滚反馈在这一页里完成。
+      { key: "revisions", label: "配置版本", permission: "config:read" },
+    ],
+    note: "ADR-023：策略/护栏/MCP 合并单页三 Tab（?tab=policies|guardrails|mcp）；F6 已按三 Tab 正式实现（validate→保存→apply→版本留档）；W10 票62 加配置版本页签",
   },
   {
     path: "/audits",
@@ -247,15 +254,6 @@ export const ROUTES: RouteDef[] = [
     component: "AuditLogsPage",
     title: "审计日志",
     nav: { section: "系统", icon: "ScrollText", order: 5, permission: "audits:read" },
-  },
-  {
-    path: "/config-revisions",
-    layout: "app",
-    page: "config_revisions",
-    component: "ConfigRevisionsPage",
-    title: "配置版本",
-    permission: "config:read",
-    nav: { section: "系统", icon: "FileClock", order: 6, permission: "config:read" },
   },
   {
     path: "/settings/:section",
@@ -281,7 +279,7 @@ export const ROUTES: RouteDef[] = [
     nav: {
       section: "系统",
       icon: "Settings",
-      order: 8,
+      order: 4,
       path: "/ops-settings",
       permission: "settings:read",
     },
@@ -293,7 +291,9 @@ export const ROUTES: RouteDef[] = [
     page: "settings",
     component: "SettingsPage",
     title: "用户设置",
-    nav: { section: "系统", icon: "CircleUser", order: 7 },
+    // W10 票62：用户设置从侧栏撤下（走顶栏头像菜单，ADR-041），侧栏保持 11 项；
+    // 仍是页面：页头标题由 offNavHeading 补齐。
+    offNavHeading: true,
     auditLabel: "旧设置入口重定向",
   },
   {
@@ -304,56 +304,6 @@ export const ROUTES: RouteDef[] = [
     title: "运营设置",
     permission: "settings:read",
     auditLabel: "旧运营设置入口重定向",
-  },
-  {
-    path: "/upstream-prices",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    title: "旧价目入口重定向",
-  },
-  {
-    path: "/downstream-prices",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    title: "旧对外价目入口重定向",
-  },
-  {
-    path: "/admins",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    props: { to: "/roles" },
-    title: "旧账号入口重定向",
-    note: "ADR-023：/admins → /roles 过渡重定向",
-  },
-  {
-    path: "/policies",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    props: { to: "/gateway-policies?tab=policies" },
-    title: "旧策略入口重定向",
-    note: "ADR-023：/policies → /gateway-policies?tab=policies",
-  },
-  {
-    path: "/guardrails",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    props: { to: "/gateway-policies?tab=guardrails" },
-    title: "旧护栏入口重定向",
-    note: "ADR-023：/guardrails → /gateway-policies?tab=guardrails",
-  },
-  {
-    path: "/mcp",
-    layout: "app",
-    page: "pricing_redirect",
-    component: "PricingRedirect",
-    props: { to: "/gateway-policies?tab=mcp" },
-    title: "旧 MCP 入口重定向",
-    note: "ADR-023：/mcp → /gateway-policies?tab=mcp",
   },
   {
     path: "*",

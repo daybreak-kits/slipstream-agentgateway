@@ -283,13 +283,6 @@ export function ClientKeysPage() {
       <SaveSlowHint
         pending={issue.isPending || setStatus.isPending || rotate.isPending || deleteKey.isPending}
       />
-      {canWrite && (
-        <div className="flex items-center justify-end">
-          <Button variant="primary" size="sm" onClick={() => setIssueOpen(true)}>
-            <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建密钥
-          </Button>
-        </div>
-      )}
       <ConflictNotice
         error={setStatus.error ?? rename.error}
         reloading={reloadingLatest}
@@ -344,6 +337,13 @@ export function ClientKeysPage() {
             setOffset(0);
           },
           searchPlaceholder: "搜索名称 / 掩码",
+          // 客户只有「新建密钥 + 列设置」两个动作：工具条右侧不留空位，让搜索框伸展（R02-010）。
+          searchGrow: true,
+          toolbarEnd: canWrite ? (
+            <Button variant="primary" size="sm" onClick={() => setIssueOpen(true)}>
+              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建密钥
+            </Button>
+          ) : undefined,
           toolbar: (
             <Select
               value={statusFilter}

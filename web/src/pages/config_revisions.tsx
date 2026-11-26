@@ -6,7 +6,6 @@ import { RevisionActions } from "@/components/config-revisions/revision-actions"
 import { RevisionDiffPanel } from "@/components/config-revisions/diff-panel";
 import { RevisionsToolbar } from "@/components/config-revisions/revisions-toolbar";
 import { DataTable } from "@/components/data-table";
-import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -279,7 +278,12 @@ function RevisionDetailDrawer({
   );
 }
 
-export function ConfigRevisionsPage() {
+/**
+ * 配置版本（W10 票62）：原 /config-revisions 独立页并进网关策略的「配置版本」
+ * 页签（/gateway-policies?tab=revisions）；回滚反馈（提交中/已生效/失败重试）
+ * 都留在这个页签内完成。页级标题由网关策略页提供，这里不再重复 h1。
+ */
+export function ConfigRevisionsTab() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("config:write");
@@ -390,10 +394,9 @@ export function ConfigRevisionsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="配置版本"
-        description="配置发布不可变：每次变更新建版本；回滚生成新版本，而不是原地修改历史。"
-      />
+      <p className="text-2sm text-faint">
+        配置发布不可变：每次变更新建版本；回滚生成新版本，而不是原地修改历史。
+      </p>
       <RevisionsToolbar
         showAll={showAll}
         onShowAllChange={(next) => {

@@ -34,6 +34,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { fmtPriceAmount, fmtUnitPriceMicro } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
+import { repriceNote } from "@/lib/reprice";
 import {
   draftsAfterPriceImport,
   draftsFromPriceDocument,
@@ -180,7 +181,7 @@ export function UpstreamPricesSection() {
         markup: draft.markup.trim(),
         ...(model.version !== undefined ? { version: model.version } : {}),
       }),
-    onSuccess: async (_row, variables) => {
+    onSuccess: async (row, variables) => {
       setDrafts((prev) => {
         const next = { ...prev };
         delete next[variables.model.id];
@@ -188,8 +189,13 @@ export function UpstreamPricesSection() {
       });
       // 模型行进价是派生值的单一真相源（ADR-020）：缓存价、公开模型派生价一并失效。
       await invalidatePricing(queryClient);
+      // W10 票62：后端补算「待补价」历史请求的条数与补扣金额要写进成功提示。
+      const note = repriceNote(row.reprice);
       toast.success("价目已保存", {
-        description: variables.model.name + " 的新价格即时生效，新请求按新价计费",
+        description:
+          variables.model.name +
+          " 的新价格即时生效，新请求按新价计费" +
+          (note === null ? "" : "；" + note),
       });
     },
     onError: (error: Error, variables) => {
@@ -202,12 +208,14 @@ export function UpstreamPricesSection() {
   const importJson = useMutation({
     mutationFn: (body: PriceDocument) => controlPlane.prices.importPrices(body),
     onSuccess: (result, body) => {
+      const note = repriceNote(result.reprice);
       toast.success("价目 JSON 已保存", {
         description:
           "已更新 " +
           result.changed +
           " 项" +
-          (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
+          (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : "") +
+          (note === null ? "" : "；" + note),
       });
       // 只丢弃文档已覆盖的行草稿：JSON 未映射的表格草稿保留，避免保存后静默丢稿（W8 复审 B3）。
       setDrafts((prev) => draftsAfterPriceImport(body, jsonSourceModels, prev));

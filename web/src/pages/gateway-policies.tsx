@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { describeError } from "@/components/governance/gateway-policies";
@@ -25,35 +24,28 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { SaveFeedback, announceSaveFailed, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
+import { usePageTab } from "@/lib/use-page-tab";
 import type { GuardrailConfig, PolicyConfig } from "@/lib/policies";
+import { ConfigRevisionsTab } from "@/pages/config_revisions";
 
 /**
- * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP 单页三 Tab。
+ * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP / 配置版本单页四 Tab。
  *
- * 共用保存链：三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
+ * 共用保存链：前三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
  * 页级动作条统一「试运行校验 → 保存」——保存按分区顺序 PUT，后端在保存内
  * 完成下发并等基座网关确认（票 56）。失败时由后端回滚事务，前端只展示原因；
  * 手动下发只在运营设置「系统状态」里保留一个入口，供失败后重试用。
+ *
+ * W10 票62：「配置版本」并进第四个页签（?tab=revisions，按 config:read 显隐）；
+ * 配置发布与回滚本就在同一条保存链上，回滚反馈在这一页里完成，不再单独一页。
  */
-
-type TabKey = "policies" | "guardrails" | "mcp";
-
-const TAB_ITEMS: Array<{ key: TabKey; label: string }> = [
-  { key: "policies", label: "流量策略" },
-  { key: "guardrails", label: "护栏" },
-  { key: "mcp", label: "MCP" },
-];
-
-function parseTab(raw: string | null): TabKey {
-  return raw === "guardrails" || raw === "mcp" ? raw : "policies";
-}
-
 export function GatewayPoliciesPage() {
   const queryClient = useQueryClient();
-  const [params, setParams] = useSearchParams();
-  const tab = parseTab(params.get("tab"));
+  // 页签写进地址（?tab=），越权/未知页签回落到第一个可见页签。
+  const { tabs, active: tab, setTab } = usePageTab("/gateway-policies");
   const { can } = usePermissions();
   const canWrite = can("policies:write");
+  const showSaveBar = tab !== "revisions";
 
   const policies = useQuery({
     queryKey: ["policies"],
@@ -245,57 +237,57 @@ export function GatewayPoliciesPage() {
         title="网关策略"
         description="默认关闭，保持现有行为；重试与健康驱逐只对显式开启的策略生效。保存后自动下发，基座网关确认才算生效。"
       />
-      <PageToolbar>
-        <span className="text-2sm text-faint">
-          {dirtyTotal === 0
-            ? "三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
-            : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
-        </span>
-        {canWrite && (
-          <div className="ml-auto flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void validateAll()}
-              disabled={dirtyTotal === 0 || busy || policyProblem !== null}
-            >
-              <ACTION_ICONS.dryRun className="h-3.5 w-3.5" />{" "}
-              {validating ? "校验中…" : "试运行校验"}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setSaveConfirm(true)}
-              disabled={dirtyTotal === 0 || busy || policyProblem !== null}
-            >
-              <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
-            </Button>
-          </div>
-        )}
-      </PageToolbar>
+      {/* 配置版本页签看的是已发布版本，与三个分区的草稿保存无关：不显示页级保存条。 */}
+      {showSaveBar && (
+        <PageToolbar>
+          <span className="text-2sm text-faint">
+            {dirtyTotal === 0
+              ? "三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
+              : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
+          </span>
+          {canWrite && (
+            <div className="ml-auto flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void validateAll()}
+                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+              >
+                <ACTION_ICONS.dryRun className="h-3.5 w-3.5" />{" "}
+                {validating ? "校验中…" : "试运行校验"}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setSaveConfirm(true)}
+                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+              >
+                <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
+              </Button>
+            </div>
+          )}
+        </PageToolbar>
+      )}
 
-      {policyProblem !== null && (
+      {showSaveBar && policyProblem !== null && (
         <div className="rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text">
           流量策略暂不能保存：{policyProblem}
         </div>
       )}
 
-      <SaveFeedback
-        feedback={saveFeedback}
-        reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
-        onReload={() => {
-          save.reset();
-          clearDrafts();
-          invalidateAll();
-        }}
-      />
+      {showSaveBar && (
+        <SaveFeedback
+          feedback={saveFeedback}
+          reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
+          onReload={() => {
+            save.reset();
+            clearDrafts();
+            invalidateAll();
+          }}
+        />
+      )}
 
-      <TabBar
-        ariaLabel="网关策略分区"
-        items={TAB_ITEMS}
-        value={tab}
-        onValueChange={(key) => setParams({ tab: key }, { replace: true })}
-      />
+      <TabBar ariaLabel="网关策略分区" items={tabs} value={tab} onValueChange={setTab} />
 
       {/* 三个面板保持挂载（仅隐藏），Tab 切换不丢草稿与原始 JSON 编辑态。 */}
       <div hidden={tab !== "policies"}>
@@ -325,6 +317,8 @@ export function GatewayPoliciesPage() {
           dirtyCount={dirtyMcp}
         />
       </div>
+      {/* 配置版本按 config:read 显隐（tabs 已过滤），只有真选中时才挂载。 */}
+      {tab === "revisions" ? <ConfigRevisionsTab /> : null}
 
       {leaveGuard}
 

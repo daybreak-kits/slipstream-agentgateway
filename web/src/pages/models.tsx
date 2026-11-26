@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
-import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
+import { useMatch, useNavigate } from "react-router-dom";
 
 import {
   SAVE_PENDING_LABEL,
@@ -78,8 +78,9 @@ import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 
 import { fmtInt, fmtMarkup, fmtMs, fmtPriceAmount, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
-import { modelPageTabs } from "@/lib/model-page-tabs";
+import { PricingTab } from "@/components/pricing/pricing-tab";
 import { usePermissions } from "@/lib/permissions";
+import { usePageTab } from "@/lib/use-page-tab";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { PublicModel, PublicModelPrice, RoutingMode, UpstreamModel } from "@/types";
@@ -1456,22 +1457,24 @@ function PublicTab() {
 export function ModelsPage() {
   // W4-C：/models/public/:id 也挂在本页面模块（PAGE_MODULES 按文件懒加载），按路径分流到整页编辑器。
   const editorMatch = useMatch("/models/public/:id");
-  const [params] = useSearchParams();
-  const { permissions } = usePermissions();
+  // W10 票62：三个页签（上游模型 / 公开模型 / 价目）写进地址，可直接跳到某一页签；
+  // 页签按权限显隐，客户只有公开模型，越权深链回落到第一个可见页签。
+  const { tabs, active, setTab } = usePageTab("/models");
   if (editorMatch) return <PublicModelEditor id={editorMatch.params.id ?? ""} />;
-  // W10 票44：页签由权限推导；客户只渲染公开模型，且默认落在公开模型。
-  const { tabs, initial } = modelPageTabs(permissions, params.get("tab"));
   return (
     <div className="space-y-4">
       <PageHeader
         title="模型管理"
-        description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型。"
+        description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型；价目挂在同一批上游模型行上。"
       />
       <Tabs
-        initialKey={initial}
+        value={active}
+        onValueChange={setTab}
         items={tabs.map((tab) => ({
-          ...tab,
-          content: tab.key === "upstream" ? <UpstreamTab /> : <PublicTab />,
+          key: tab.key,
+          label: tab.label,
+          content:
+            tab.key === "pricing" ? <PricingTab /> : tab.key === "public" ? <PublicTab /> : <UpstreamTab />,
         }))}
       />
     </div>
