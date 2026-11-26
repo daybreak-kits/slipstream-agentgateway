@@ -69,3 +69,11 @@ describe("固定表格布局原语（W8 t03）", () => {
     expect(RESULT_CELL_SLOT_CLASS).toContain("grid-rows-[1.375rem_1.125rem]");
   });
 });
+
+describe("行状态底色（W6 ticket 10 / 票 61 失败行）", () => {
+  it("危险行用 danger 底色，冻结列经 --row-bg 同步", async () => {
+    const { rowToneClass, rowToneTrStyle } = await import("./table-columns");
+    expect(rowToneClass("danger")).toBe("bg-[var(--danger-soft)]");
+    expect(rowToneTrStyle("danger")).toEqual({ "--row-bg": "var(--danger-soft)" });
+  });
+});
