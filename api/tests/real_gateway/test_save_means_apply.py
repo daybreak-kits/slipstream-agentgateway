@@ -66,6 +66,7 @@ class GatewayRun:
     factory: sessionmaker
     config_dir: Path
     llm_port: int
+    upstream_port: int
     admin_addr: str
     api_key: str
     upstream_model_ids: dict[str, str]
@@ -284,6 +285,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                     factory=factory,
                     config_dir=config_dir,
                     llm_port=llm_port,
+                    upstream_port=upstream_port,
                     admin_addr=admin_addr,
                     api_key=api_key,
                     upstream_model_ids=upstream_model_ids,
@@ -352,4 +354,95 @@ def test_disabling_an_upstream_model_applies_without_a_manual_push(gateway_run: 
     # The live data plane agrees: the disabled public model is gone, the other
     # one still answers through the mock upstream.
     assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{LANE}/chat-b") == 404
+    assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{LANE}/chat-a") == 200
+
+
+def _wait_chat(port: int, api_key: str, model: str, expected: int, *, timeout: float = 15.0) -> int:
+    """Poll the data plane until it serves (or stops serving) one model.
+
+    The file store keeps /api/runtime synchronized=true while it is still
+    swapping the old routing table in, so the live request is the acceptance
+    signal for "the gateway now runs that version" (ticket 56 learned the same).
+    """
+    deadline = time.monotonic() + timeout
+    status = -1
+    while time.monotonic() < deadline:
+        status = _chat(port, api_key, model)
+        if status == expected:
+            return status
+        time.sleep(0.1)
+    return status
+
+
+def _revision_rows(factory) -> list[ConfigRevisionORM]:
+    with factory() as session:
+        return list(
+            session.scalars(
+                select(ConfigRevisionORM).order_by(ConfigRevisionORM.created_at_ms)
+            ).all()
+        )
+
+
+def test_a_manual_reapply_with_the_same_content_archives_nothing_new(
+    gateway_run: GatewayRun,
+) -> None:
+    """票57：内容没变的手动重试会重新下发，但不新增配置版本。"""
+    first = gateway_run.client.post("/api/v1/config/apply", json={"reason": "reapply-a"})
+    assert first.status_code == 200, first.text
+    active_id = first.json()["id"]
+    before = len(_revision_rows(gateway_run.factory))
+
+    second = gateway_run.client.post("/api/v1/config/apply", json={"reason": "reapply-b"})
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == active_id
+    assert len(_revision_rows(gateway_run.factory)) == before
+    # 重新下发确实写到了网关正在跑的配置。
+    effective = _get_json(f"http://{gateway_run.admin_addr}/api/config/effective")
+    assert gateway_run.upstream_model_ids["chat-a"] in json.dumps(effective["llm"])
+
+
+def test_rollback_refills_pruned_key_files_on_the_real_gateway(
+    gateway_run: GatewayRun,
+) -> None:
+    """票57：回滚到密钥文件已被清理的旧版本：补齐文件、回滚成功、网关跑该版本。"""
+    second = "second-lane"
+    created = gateway_run.client.post(
+        "/api/v1/upstreams",
+        json={
+            "name": second,
+            "alias": "回滚门禁第二上游",
+            "base_url": f"http://127.0.0.1:{gateway_run.upstream_port}/v1",
+            "api_style": "openai_chat",
+            "api_key": "sk-upstream-rollback-gate",
+        },
+    )
+    assert created.status_code == 201, created.text
+    second_id = str(created.json()["id"])
+    imported = gateway_run.client.post(
+        f"/api/v1/upstreams/{second_id}/import-models",
+        json={"names": ["chat-a"], "model_type": "chat"},
+    )
+    assert imported.status_code == 200, imported.text
+    key_file = gateway_run.config_dir / "keys" / f"{second_id}#1.key"
+    assert key_file.exists()
+
+    rows = _revision_rows(gateway_run.factory)
+    rev_with_second = rows[-1]
+    assert second_id in rev_with_second.artifact
+    assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{second}/chat-a") == 200
+
+    disabled = gateway_run.client.patch(f"/api/v1/upstreams/{second_id}", json={"enabled": False})
+    assert disabled.status_code == 200, disabled.text
+    assert not key_file.exists(), "停用后的成功下发应清理不再使用的密钥文件"
+    assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{second}/chat-a") == 404
+
+    rolled = gateway_run.client.post(f"/api/v1/config/rollback/{rev_with_second.id}")
+    assert rolled.status_code == 200, rolled.text
+    body = rolled.json()
+    assert body["status"] == "active"
+    assert body["trigger"] == "rollback"
+    assert key_file.exists(), "回滚前必须先补齐目标版本需要的密钥文件"
+    effective = _get_json(f"http://{gateway_run.admin_addr}/api/config/effective")
+    assert second_id in json.dumps(effective["llm"])
+    assert _wait_chat(gateway_run.llm_port, gateway_run.api_key, f"{second}/chat-a", 200) == 200
     assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{LANE}/chat-a") == 200
