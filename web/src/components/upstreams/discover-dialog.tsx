@@ -21,10 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
-import {
-  DISCOVER_UPSTREAM_REJECTED_NEXT,
-  discoverFailureCopy,
-} from "@/lib/upstream-discover";
+import { DISCOVER_UPSTREAM_REJECTED_NEXT, discoverFailureCopy } from "@/lib/upstream-discover";
 import {
   SAVE_PENDING_LABEL,
   announceSaveApplied,

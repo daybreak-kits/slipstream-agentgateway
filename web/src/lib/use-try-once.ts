@@ -34,7 +34,10 @@ export function useTryOnce(): TryOnceState & {
       stream: false,
     });
     if (outcome.status === "done") {
-      const head = outcome.content.length > 0 ? "通了：返回 " + outcome.content.length + " 字" : "通了：上游返回 2xx（没有正文）";
+      const head =
+        outcome.content.length > 0
+          ? "通了：返回 " + outcome.content.length + " 字"
+          : "通了：上游返回 2xx（没有正文）";
       setState({
         status: "ok",
         message: head + "，用时 " + outcome.elapsedMs + " ms。",
@@ -43,7 +46,8 @@ export function useTryOnce(): TryOnceState & {
     }
     setState({
       status: "error",
-      message: outcome.status === "aborted" ? "请求已取消。" : (outcome.error ?? "请求失败，请稍后重试。"),
+      message:
+        outcome.status === "aborted" ? "请求已取消。" : (outcome.error ?? "请求失败，请稍后重试。"),
     });
     return false;
   }, []);

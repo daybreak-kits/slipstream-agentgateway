@@ -26,7 +26,7 @@ export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
     if (error.status === 404) {
       return {
         reason: "这个上游不存在或已被删除：" + message,
-        next: "回到上游列表刷新；确认渠道还在后再拉取模型。",
+        next: "回到上游列表刷新；确认上游渠道还在后再拉取模型。",
       };
     }
     if (error.status === 409) {

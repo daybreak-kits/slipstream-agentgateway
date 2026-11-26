@@ -99,7 +99,12 @@ export function IssuedKeyDialog({
             <p className="min-w-0 flex-1 break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
               {secret}
             </p>
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void copySecret()}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void copySecret()}
+            >
               {copiedSecret ? "已复制" : "复制密钥"}
             </Button>
           </div>
@@ -122,7 +127,8 @@ export function IssuedKeyDialog({
               <p className="text-2sm text-faint">读取公开模型后填入示例…</p>
             ) : models.isError ? (
               <p className="text-2sm text-danger-text">
-                读取公开模型失败：{models.error instanceof Error ? models.error.message : "未知错误"}
+                读取公开模型失败：
+                {models.error instanceof Error ? models.error.message : "未知错误"}
                 。可到「模型管理 · 公开模型」确认至少启用了一个公开模型，再重试。
               </p>
             ) : modelName === "" ? (
@@ -175,7 +181,9 @@ export function IssuedKeyDialog({
                 {tryOnce.message}
               </span>
             ) : (
-              <span className="text-2xs text-faint">用当前账号的有效密钥发一条最小对话，报告结果。</span>
+              <span className="text-2xs text-faint">
+                用当前账号的有效密钥发一条最小对话，报告结果。
+              </span>
             )}
           </div>
         </div>

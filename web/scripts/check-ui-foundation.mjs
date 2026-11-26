@@ -44,14 +44,25 @@ const includesAll = (haystack, needles, label) => {
 // ---------- 1. 构建入口与品牌资产 ----------
 check("index.html：页签标题为「驭流 Slipstream · 模型接口网关」", () => {
   const html = read("index.html");
-  expect(/<title>驭流 Slipstream · 模型接口网关<\/title>/.test(html), "title 未改回驭流品牌全称（含新对外名）");
+  expect(
+    /<title>驭流 Slipstream · 模型接口网关<\/title>/.test(html),
+    "title 未改回驭流品牌全称（含新对外名）",
+  );
   expect(/<html lang="zh-CN">/.test(html), "lang 必须是 zh-CN");
 });
 
 check("index.html：favicon 指向 /logo-v10-contrast.svg", () => {
   const html = read("index.html");
-  expect(/<link[^>]+rel="icon"[^>]+type="image\/svg\+xml"[^>]+href="\/logo-v10-contrast\.svg"/.test(html), "favicon link 缺失");
-  expect(/<meta name="theme-color" content="#0B0F17"/.test(html), "theme-color 必须与深色 --bg 同值");
+  expect(
+    /<link[^>]+rel="icon"[^>]+type="image\/svg\+xml"[^>]+href="\/logo-v10-contrast\.svg"/.test(
+      html,
+    ),
+    "favicon link 缺失",
+  );
+  expect(
+    /<meta name="theme-color" content="#0B0F17"/.test(html),
+    "theme-color 必须与深色 --bg 同值",
+  );
 });
 
 check("index.html：反闪烁脚本同步 colorScheme", () => {
@@ -72,59 +83,134 @@ check("public：logo-v10-contrast / logo / favicon 三件就位", () => {
 // ---------- 2. 设计 token ----------
 check("index.css：语义色 token（三层基底 + 主色/状态色/焦点）", () => {
   const css = read("src/index.css");
-  includesAll(css, [
-    "--bg:", "--surface:", "--surface-2:", "--border:", "--border-strong:",
-    "--text-title:", "--text-body:", "--text-muted:", "--text-faint:",
-    "--primary:", "--primary-hover:", "--primary-active:", "--primary-soft:", "--primary-on:",
-    "--success:", "--success-text:", "--success-soft:",
-    "--warning:", "--warning-text:", "--warning-soft:",
-    "--danger:", "--danger-text:", "--danger-soft:", "--info:", "--focus-ring:",
-  ], "语义色");
+  includesAll(
+    css,
+    [
+      "--bg:",
+      "--surface:",
+      "--surface-2:",
+      "--border:",
+      "--border-strong:",
+      "--text-title:",
+      "--text-body:",
+      "--text-muted:",
+      "--text-faint:",
+      "--primary:",
+      "--primary-hover:",
+      "--primary-active:",
+      "--primary-soft:",
+      "--primary-on:",
+      "--success:",
+      "--success-text:",
+      "--success-soft:",
+      "--warning:",
+      "--warning-text:",
+      "--warning-soft:",
+      "--danger:",
+      "--danger-text:",
+      "--danger-soft:",
+      "--info:",
+      "--focus-ring:",
+    ],
+    "语义色",
+  );
   expect((css.match(/\.dark\s*\{/g) ?? []).length >= 1, "必须有 .dark 主题");
 });
 
 check("index.css：shadcn 别名层（bg-background/foreground/…/ring 全部可解析）", () => {
   const css = read("src/index.css");
-  includesAll(css, [
-    "--background:", "--foreground:", "--card:", "--card-foreground:",
-    "--popover:", "--popover-foreground:", "--primary-foreground:",
-    "--secondary:", "--secondary-foreground:", "--muted:", "--muted-foreground:",
-    "--accent:", "--accent-foreground:", "--destructive:", "--destructive-foreground:",
-    "--input:", "--ring:", "--radius:",
-  ], ":root 别名层");
-  includesAll(css, [
-    "--color-background:", "--color-foreground:", "--color-card:", "--color-popover:",
-    "--color-primary-foreground:", "--color-secondary:", "--color-muted:",
-    "--color-muted-foreground:", "--color-accent:", "--color-accent-foreground:",
-    "--color-destructive:", "--color-border:", "--color-input:", "--color-ring:",
-  ], "@theme inline 转发");
+  includesAll(
+    css,
+    [
+      "--background:",
+      "--foreground:",
+      "--card:",
+      "--card-foreground:",
+      "--popover:",
+      "--popover-foreground:",
+      "--primary-foreground:",
+      "--secondary:",
+      "--secondary-foreground:",
+      "--muted:",
+      "--muted-foreground:",
+      "--accent:",
+      "--accent-foreground:",
+      "--destructive:",
+      "--destructive-foreground:",
+      "--input:",
+      "--ring:",
+      "--radius:",
+    ],
+    ":root 别名层",
+  );
+  includesAll(
+    css,
+    [
+      "--color-background:",
+      "--color-foreground:",
+      "--color-card:",
+      "--color-popover:",
+      "--color-primary-foreground:",
+      "--color-secondary:",
+      "--color-muted:",
+      "--color-muted-foreground:",
+      "--color-accent:",
+      "--color-accent-foreground:",
+      "--color-destructive:",
+      "--color-border:",
+      "--color-input:",
+      "--color-ring:",
+    ],
+    "@theme inline 转发",
+  );
   expect(/@theme inline\s*\{/.test(css), "@theme inline 的 inline 不能省（否则深色拿不到覆盖）");
 });
 
 check("index.css：圆角两套标尺（control/card/badge + shadcn 四档）", () => {
   const css = read("src/index.css");
-  includesAll(css, [
-    "--radius-control: 8px;", "--radius-card: 12px;", "--radius-badge: 6px;",
-    "--radius-sm: 6px;", "--radius-md: 8px;", "--radius-lg: 12px;", "--radius-xl: 16px;",
-  ], "圆角");
+  includesAll(
+    css,
+    [
+      "--radius-control: 8px;",
+      "--radius-card: 12px;",
+      "--radius-badge: 6px;",
+      "--radius-sm: 6px;",
+      "--radius-md: 8px;",
+      "--radius-lg: 12px;",
+      "--radius-xl: 16px;",
+    ],
+    "圆角",
+  );
 });
 
 check("index.css：阴影两档 shadow-card / shadow-pop", () => {
   const css = read("src/index.css");
-  includesAll(css, [
-    "--shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px -18px rgba(17, 24, 39, 0.28);",
-    "--shadow-pop: 0 18px 40px -20px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.06);",
-  ], "阴影");
+  includesAll(
+    css,
+    [
+      "--shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px -18px rgba(17, 24, 39, 0.28);",
+      "--shadow-pop: 0 18px 40px -20px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.06);",
+    ],
+    "阴影",
+  );
 });
 
 check("index.css：字号四档 + metric 20 + h1 22（14px 基准，最小 12px）", () => {
   const css = read("src/index.css");
-  includesAll(css, [
-    "--text-2xs: 12px;", "--text-2xs--line-height: 18px;",
-    "--text-2sm: 13px;", "--text-2sm--line-height: 20px;",
-    "--text-metric: 20px;", "--text-metric--line-height: 28px;",
-    "--text-h1: 22px;", "--text-h1--line-height: 30px;",
-  ], "字号");
+  includesAll(
+    css,
+    [
+      "--text-2xs: 12px;",
+      "--text-2xs--line-height: 18px;",
+      "--text-2sm: 13px;",
+      "--text-2sm--line-height: 20px;",
+      "--text-metric: 20px;",
+      "--text-metric--line-height: 28px;",
+      "--text-h1: 22px;",
+      "--text-h1--line-height: 30px;",
+    ],
+    "字号",
+  );
   expect(!/--text-sm:\s*\d/.test(css), "不得覆盖内置 text-sm（14/20），旧规范要求只加档");
   expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16）");
 });
@@ -132,24 +218,53 @@ check("index.css：字号四档 + metric 20 + h1 22（14px 基准，最小 12px�
 check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () => {
   const css = read("src/index.css");
   for (let i = 1; i <= 16; i += 1) {
-    expect((css.match(new RegExp("--chart-" + i + ":", "g")) ?? []).length >= 2, "--chart-" + i + " 必须浅/深各一份");
+    expect(
+      (css.match(new RegExp("--chart-" + i + ":", "g")) ?? []).length >= 2,
+      "--chart-" + i + " 必须浅/深各一份",
+    );
   }
 });
 
-check("index.css：z-index 五档（sticky/topbar/popover/modal/toast；popover 高于 modal：Dialog 内下拉需浮在遮罩上，W6 验收修复）", () => {
-  const css = read("src/index.css");
-  includesAll(css, ["--z-sticky: 10;", "--z-topbar: 30;", "--z-modal: 50;", "--z-popover: 60;", "--z-toast: 70;"], "z-index");
-});
+check(
+  "index.css：z-index 五档（sticky/topbar/popover/modal/toast；popover 高于 modal：Dialog 内下拉需浮在遮罩上，W6 验收修复）",
+  () => {
+    const css = read("src/index.css");
+    includesAll(
+      css,
+      [
+        "--z-sticky: 10;",
+        "--z-topbar: 30;",
+        "--z-modal: 50;",
+        "--z-popover: 60;",
+        "--z-toast: 70;",
+      ],
+      "z-index",
+    );
+  },
+);
 
 check("index.css：动效 fade-up / fade-in（keyframes 在 @theme 内）", () => {
   const css = read("src/index.css");
-  includesAll(css, ["--animate-fade-up: fade-up 200ms ease-out both;", "--animate-fade-in: fade-in 200ms ease-out both;", "@keyframes fade-up", "@keyframes fade-in"], "动效");
+  includesAll(
+    css,
+    [
+      "--animate-fade-up: fade-up 200ms ease-out both;",
+      "--animate-fade-in: fade-in 200ms ease-out both;",
+      "@keyframes fade-up",
+      "@keyframes fade-in",
+    ],
+    "动效",
+  );
 });
 
 check("index.css：布局宽度 + base 层（placeholder/autofill/光标/选区）", () => {
   const css = read("src/index.css");
   includesAll(css, ["--width-sidebar: 248px;", "--width-sidebar-collapsed: 72px;"], "侧栏宽度");
-  includesAll(css, ["input::placeholder", "-webkit-autofill", "cursor: pointer;", "::selection", "svg text"], "base 层");
+  includesAll(
+    css,
+    ["input::placeholder", "-webkit-autofill", "cursor: pointer;", "::selection", "svg text"],
+    "base 层",
+  );
 });
 
 // ---------- 3. 组件渲染契约 ----------
@@ -160,22 +275,38 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 // 组件可能依赖 Query 缓存（usePermissions 等），SSR 渲染也必须给 Provider，否则门禁只测到崩溃而不是契约。
 const render = (element) =>
   renderToStaticMarkup(
-    createElement(QueryClientProvider, { client: queryClient }, createElement(MemoryRouter, null, element)),
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(MemoryRouter, null, element),
+    ),
   );
 
-check("BrandLockup：两行品牌锁（驭流 14/600 + SLIPSTREAM 12/500 大写 0.12em）+ logo 36", async () => {
-  const { BrandLockup } = await load("/src/components/layout/sidebar.tsx");
-  const html = render(createElement(BrandLockup, { collapsed: false }));
-  expect(html.includes("/logo-v10-contrast.svg"), "logo 必须用产品内主用文件 logo-v10-contrast.svg");
-  expect(/alt=""/.test(html), "logo 是装饰性图片，alt 必须为空");
-  expect(/aria-hidden="true"/.test(html), "logo 必须 aria-hidden");
-  expect(html.includes("h-9 w-9"), "logo 必须是 36×36（h-9 w-9）");
-  expect(html.includes("驭流"), "第一行中文名缺失");
-  expect(html.includes(">Slipstream<"), "第二行英文名缺失（文本内容为 Slipstream）");
-  expect(/text-sm[^"]*font-semibold[^"]*tracking-tight/.test(html), "中文名必须是 14px/600/tracking-tight");
-  expect(/text-2xs[^"]*uppercase[^"]*tracking-\[0\.12em\]/.test(html), "英文名必须是 12px/全大写/0.12em");
-  expect(html.includes("text-muted-foreground"), "英文名必须弱化为 muted-foreground");
-});
+check(
+  "BrandLockup：两行品牌锁（驭流 14/600 + SLIPSTREAM 12/500 大写 0.12em）+ logo 36",
+  async () => {
+    const { BrandLockup } = await load("/src/components/layout/sidebar.tsx");
+    const html = render(createElement(BrandLockup, { collapsed: false }));
+    expect(
+      html.includes("/logo-v10-contrast.svg"),
+      "logo 必须用产品内主用文件 logo-v10-contrast.svg",
+    );
+    expect(/alt=""/.test(html), "logo 是装饰性图片，alt 必须为空");
+    expect(/aria-hidden="true"/.test(html), "logo 必须 aria-hidden");
+    expect(html.includes("h-9 w-9"), "logo 必须是 36×36（h-9 w-9）");
+    expect(html.includes("驭流"), "第一行中文名缺失");
+    expect(html.includes(">Slipstream<"), "第二行英文名缺失（文本内容为 Slipstream）");
+    expect(
+      /text-sm[^"]*font-semibold[^"]*tracking-tight/.test(html),
+      "中文名必须是 14px/600/tracking-tight",
+    );
+    expect(
+      /text-2xs[^"]*uppercase[^"]*tracking-\[0\.12em\]/.test(html),
+      "英文名必须是 12px/全大写/0.12em",
+    );
+    expect(html.includes("text-muted-foreground"), "英文名必须弱化为 muted-foreground");
+  },
+);
 
 check("BrandLockup：折叠态 logo 用 title 兜底、文字块 sr-only", async () => {
   const { BrandLockup } = await load("/src/components/layout/sidebar.tsx");
@@ -189,7 +320,10 @@ check("Sidebar：主导航带 aria-label 与折叠态可读名称", async () => 
   const html = render(createElement(Sidebar, { collapsed: true }));
   expect(html.includes('aria-label="主导航"'), "导航必须有 aria-label=主导航");
   expect(/title="[^"]+"/.test(html), "折叠态导航项必须有 title 兜底");
-  expect(html.includes("w-18") || html.includes("--width-sidebar-collapsed"), "折叠态宽度必须是 72px 档");
+  expect(
+    html.includes("w-18") || html.includes("--width-sidebar-collapsed"),
+    "折叠态宽度必须是 72px 档",
+  );
   const expanded = render(createElement(Sidebar, { collapsed: false }));
   expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（248px）");
 });
@@ -240,7 +374,12 @@ check("Empty：旧 text 调用仍渲染标题（兼容既有页面）", async ()
 check("Card：使用 shadow-card / rounded-card token", async () => {
   const { Card, CardHeader, CardTitle, CardContent } = await load("/src/components/ui/card.tsx");
   const html = render(
-    createElement(Card, null, createElement(CardHeader, null, createElement(CardTitle, null, "标题")), createElement(CardContent, null, "内容")),
+    createElement(
+      Card,
+      null,
+      createElement(CardHeader, null, createElement(CardTitle, null, "标题")),
+      createElement(CardContent, null, "内容"),
+    ),
   );
   expect(html.includes("shadow-card"), "Card 必须用 shadow-card token");
   expect(html.includes("rounded-card"), "Card 必须用 rounded-card token");
@@ -250,12 +389,36 @@ check("Card：使用 shadow-card / rounded-card token", async () => {
 
 // ---------- 4. 浮层与主题（源码契约：portal 内容不在 SSR 输出里） ----------
 const sourceChecks = [
-  ["Popover：shadow-pop + rounded-card + popover 层", "src/components/ui/popover.tsx", ["shadow-pop", "rounded-card", "z-[var(--z-popover)]"]],
-  ["Dialog：shadow-pop + rounded-card + modal 层", "src/components/ui/dialog.tsx", ["shadow-pop", "rounded-card", "z-[var(--z-modal)]"]],
-  ["Sheet：shadow-pop + modal 层", "src/components/ui/sheet.tsx", ["shadow-pop", "z-[var(--z-modal)]"]],
-  ["DropdownMenu：shadow-pop + popover 层", "src/components/ui/dropdown-menu.tsx", ["shadow-pop", "z-[var(--z-popover)]"]],
-  ["Select：shadow-pop + popover 层", "src/components/ui/select.tsx", ["shadow-pop", "z-[var(--z-popover)]"]],
-  ["Tooltip：shadow-pop + popover 层", "src/components/ui/tooltip.tsx", ["shadow-pop", "z-[var(--z-popover)]"]],
+  [
+    "Popover：shadow-pop + rounded-card + popover 层",
+    "src/components/ui/popover.tsx",
+    ["shadow-pop", "rounded-card", "z-[var(--z-popover)]"],
+  ],
+  [
+    "Dialog：shadow-pop + rounded-card + modal 层",
+    "src/components/ui/dialog.tsx",
+    ["shadow-pop", "rounded-card", "z-[var(--z-modal)]"],
+  ],
+  [
+    "Sheet：shadow-pop + modal 层",
+    "src/components/ui/sheet.tsx",
+    ["shadow-pop", "z-[var(--z-modal)]"],
+  ],
+  [
+    "DropdownMenu：shadow-pop + popover 层",
+    "src/components/ui/dropdown-menu.tsx",
+    ["shadow-pop", "z-[var(--z-popover)]"],
+  ],
+  [
+    "Select：shadow-pop + popover 层",
+    "src/components/ui/select.tsx",
+    ["shadow-pop", "z-[var(--z-popover)]"],
+  ],
+  [
+    "Tooltip：shadow-pop + popover 层",
+    "src/components/ui/tooltip.tsx",
+    ["shadow-pop", "z-[var(--z-popover)]"],
+  ],
 ];
 for (const [name, file, needles] of sourceChecks) {
   check(name, () => includesAll(read(file), needles, name));
@@ -270,7 +433,11 @@ check("Toaster：跟随主题（useTheme）+ 统一 success/error 语义色", ()
 
 check("main.tsx：全局只挂载统一 Toaster", () => {
   const text = read("src/main.tsx");
-  expect(text.includes('from "./components/ui/sonner"') || text.includes('from "@/components/ui/sonner"'), "main.tsx 必须用 ui/sonner 的 Toaster");
+  expect(
+    text.includes('from "./components/ui/sonner"') ||
+      text.includes('from "@/components/ui/sonner"'),
+    "main.tsx 必须用 ui/sonner 的 Toaster",
+  );
   expect(!/from "sonner"/.test(text), "main.tsx 不得再直接引入 sonner 的 Toaster");
 });
 
@@ -278,7 +445,9 @@ check("main.tsx：全局只挂载统一 Toaster", () => {
 check("壳层：侧栏 248/72、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
   const shell = read("src/components/layout/app-shell.tsx");
   const sidebar = read("src/components/layout/sidebar.tsx");
-  const topbar = existsSync(src("components/layout/topbar.tsx")) ? read("src/components/layout/topbar.tsx") : "";
+  const topbar = existsSync(src("components/layout/topbar.tsx"))
+    ? read("src/components/layout/topbar.tsx")
+    : "";
   includesAll(sidebar, ["w-sidebar", "h-16", "px-5"], "侧栏");
   includesAll(topbar || shell, ["h-16"], "顶栏");
   includesAll(shell, ["max-w-480", "lg:px-8", "lg:py-8"], "内容区");
@@ -310,7 +479,10 @@ check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px �
   expect(html.includes("text-2xs"), "说明必须是 12px");
   expect(html.includes("min-w-0"), "单卡必须 min-w-0，避免栅格把卡片挤爆");
   expect(html.includes("truncate"), "数值/说明必须单行截断");
-  expect(html.includes("请求量") && html.includes("1,234") && html.includes("所选区间内用量事件"), "标签/数值/说明必须都渲染");
+  expect(
+    html.includes("请求量") && html.includes("1,234") && html.includes("所选区间内用量事件"),
+    "标签/数值/说明必须都渲染",
+  );
 });
 
 check("MetricCard：dense 档位更紧，trend 显示方向箭头与百分比", async () => {
@@ -318,17 +490,37 @@ check("MetricCard：dense 档位更紧，trend 显示方向箭头与百分比", 
   const { METRIC_ICONS } = await load("/src/lib/metric-icons.ts");
   const { Activity } = await import("lucide-react");
   const dense = render(
-    createElement(MetricCard, { label: "成本", value: "¥1.0000", icon: Activity, tone: "cost", dense: true }),
+    createElement(MetricCard, {
+      label: "成本",
+      value: "¥1.0000",
+      icon: Activity,
+      tone: "cost",
+      dense: true,
+    }),
   );
   const standard = render(
     createElement(MetricCard, { label: "成本", value: "¥1.0000", icon: Activity, tone: "cost" }),
   );
   expect(dense.includes("p-3") && !dense.includes("p-4"), "dense 档位内边距必须是 12（p-3）");
   expect(standard.includes("p-4"), "标准档位内边距必须是 16（p-4）");
-  const up = render(createElement(MetricCard, { label: "请求量", value: "10", icon: Activity, trend: { delta: 12.5 } }));
+  const up = render(
+    createElement(MetricCard, {
+      label: "请求量",
+      value: "10",
+      icon: Activity,
+      trend: { delta: 12.5 },
+    }),
+  );
   expect(up.includes("12.5%"), "trend 必须渲染百分比");
   expect(/text-success-text/.test(up), "正增长 trend 必须用 success 色");
-  const down = render(createElement(MetricCard, { label: "请求量", value: "10", icon: Activity, trend: { delta: -3.2 } }));
+  const down = render(
+    createElement(MetricCard, {
+      label: "请求量",
+      value: "10",
+      icon: Activity,
+      trend: { delta: -3.2 },
+    }),
+  );
   expect(down.includes("3.2%"), "下降 trend 也必须渲染百分比（不带负号，方向由箭头表达）");
   expect(/text-danger-text/.test(down), "下降 trend 必须用 danger 色");
 });
@@ -337,33 +529,92 @@ check("MetricCard：加载骨架、失败重试与说明文案", async () => {
   // W0 票 8840216 删掉了零引用的 StatCard 旧壳，这条不再要求向后兼容导出，只钉 MetricCard 的三态。
   const { MetricCard } = await load("/src/components/stat-card.tsx");
   const { Activity } = await import("lucide-react");
-  const failed = render(createElement(MetricCard, { label: "成本", value: undefined, icon: Activity, error: "boom", onRetry: () => {} }));
+  const failed = render(
+    createElement(MetricCard, {
+      label: "成本",
+      value: undefined,
+      icon: Activity,
+      error: "boom",
+      onRetry: () => {},
+    }),
+  );
   expect(failed.includes("加载失败") && failed.includes("重试"), "失败态必须有「加载失败 + 重试」");
-  const failedNoRetry = render(createElement(MetricCard, { label: "成本", value: undefined, error: "boom" }));
-  expect(failedNoRetry.includes("加载失败") && !failedNoRetry.includes("重试"), "没有 onRetry 时只报加载失败，不留死按钮");
+  const failedNoRetry = render(
+    createElement(MetricCard, { label: "成本", value: undefined, error: "boom" }),
+  );
+  expect(
+    failedNoRetry.includes("加载失败") && !failedNoRetry.includes("重试"),
+    "没有 onRetry 时只报加载失败，不留死按钮",
+  );
   const skeleton = render(createElement(MetricCard, { label: "成本", value: undefined }));
-  expect(skeleton.includes("animate-pulse") && !skeleton.includes("加载失败"), "无值且无错误时渲染骨架，不落失败态");
-  const hinted = render(createElement(MetricCard, { label: "用户数", value: "12", hint: "API 消费者" }));
-  expect(hinted.includes("用户数") && hinted.includes("12") && hinted.includes("API 消费者"), "label/value/hint 三件必须都渲染");
+  expect(
+    skeleton.includes("animate-pulse") && !skeleton.includes("加载失败"),
+    "无值且无错误时渲染骨架，不落失败态",
+  );
+  const hinted = render(
+    createElement(MetricCard, { label: "用户数", value: "12", hint: "API 消费者" }),
+  );
+  expect(
+    hinted.includes("用户数") && hinted.includes("12") && hinted.includes("API 消费者"),
+    "label/value/hint 三件必须都渲染",
+  );
 });
 
 check("metric-icons：统一 icon/tone 映射覆盖指标条全部指标", () => {
   const text = read("src/lib/metric-icons.ts");
   includesAll(
     text,
-    ["requests:", "tokens:", "cache:", "charge:", "cost:", "margin:", "latency:", "rpm:", "tpm:", "errors:"],
+    [
+      "requests:",
+      "tokens:",
+      "cache:",
+      "charge:",
+      "cost:",
+      "margin:",
+      "latency:",
+      "rpm:",
+      "tpm:",
+      "errors:",
+    ],
     "指标映射",
   );
   // ticket 10：缓存=Database（不再是 Zap）、P50=Gauge（不再与冷却的 Timer 冲突）、
   // 成本=CircleDollarSign（不再是泛用 Wallet）、RPM/TPM 各有独立来源。
   includesAll(
     text,
-    ["Activity", "Layers", "Database", "Receipt", "CircleDollarSign", "TrendingUp", "Gauge", "Timer", "Zap", "TriangleAlert"],
+    [
+      "Activity",
+      "Layers",
+      "Database",
+      "Receipt",
+      "CircleDollarSign",
+      "TrendingUp",
+      "Gauge",
+      "Timer",
+      "Zap",
+      "TriangleAlert",
+    ],
     "lucide 图标",
   );
   // 指标分类色来自 ui/icon-badge 的轻盈 badge 色板，不再借用状态语义色（info/primary/success/warning）。
-  includesAll(text, ['tone: "flow"', 'tone: "token"', 'tone: "cache"', 'tone: "cost"', 'tone: "latency"', 'tone: "brand"'], "分类色");
-  for (const legacyTone of ['tone: "info"', 'tone: "primary"', 'tone: "success"', 'tone: "warning"']) {
+  includesAll(
+    text,
+    [
+      'tone: "flow"',
+      'tone: "token"',
+      'tone: "cache"',
+      'tone: "cost"',
+      'tone: "latency"',
+      'tone: "brand"',
+    ],
+    "分类色",
+  );
+  for (const legacyTone of [
+    'tone: "info"',
+    'tone: "primary"',
+    'tone: "success"',
+    'tone: "warning"',
+  ]) {
     expect(!text.includes(legacyTone), "指标图标不得再用状态语义色 " + legacyTone);
   }
 });
@@ -395,7 +646,11 @@ check("指标条：grid gap-3 + 2/3/4 列响应式（lg 起四列，八卡 4+4 �
 });
 
 check("页面接线：upstream_detail 用 MetricCard + 统一图标映射", () => {
-  includesAll(read("src/pages/upstream_detail.tsx"), ["MetricCard", "@/lib/metric-icons"], "upstream_detail 接线");
+  includesAll(
+    read("src/pages/upstream_detail.tsx"),
+    ["MetricCard", "@/lib/metric-icons"],
+    "upstream_detail 接线",
+  );
 });
 
 check("术语：UI 文案统一「词元 / 花费」（src 下无 Tokens、无「收费」）", () => {
@@ -434,7 +689,12 @@ check("表格列元数据：DataTable 的 align/sticky 头身同用，冻结列�
   const { DataTable } = await load("/src/components/data-table.tsx");
   const columns = [
     { accessorKey: "name", header: "名称", meta: { align: "right" } },
-    { id: "actions", header: "操作", meta: { sticky: "right", hideable: false }, cell: () => "编辑" },
+    {
+      id: "actions",
+      header: "操作",
+      meta: { sticky: "right", hideable: false },
+      cell: () => "编辑",
+    },
   ];
   const html = render(
     createElement(DataTable, { columns, data: [{ name: "alpha" }], emptyText: "暂无数据" }),
@@ -443,7 +703,10 @@ check("表格列元数据：DataTable 的 align/sticky 头身同用，冻结列�
   expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
   expect(/<th[^>]*class="[^"]*sticky right-0/.test(html), "表头冻结列必须有 sticky right-0");
   expect(/<td[^>]*class="[^"]*sticky right-0/.test(html), "表体冻结列必须有 sticky right-0");
-  expect(/<th[^>]*class="[^"]*bg-surface-2/.test(html), "冻结列表头底色必须跟随表头行（bg-surface-2）");
+  expect(
+    /<th[^>]*class="[^"]*bg-surface-2/.test(html),
+    "冻结列表头底色必须跟随表头行（bg-surface-2）",
+  );
   expect(
     /<td[^>]*class="[^"]*bg-\[var\(--row-bg,var\(--surface\)\)\]/.test(html),
     "冻结列单元格必须是不透明底色（行背景变量 --row-bg，默认回落 --surface）",
@@ -458,7 +721,14 @@ check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结�
   const { ModelsTable } = await load("/src/components/models/table.tsx");
   const columns = [
     { key: "name", label: "名称", className: "text-right", cell: () => "alpha" },
-    { key: "actions", label: "操作", hideable: false, align: "right", sticky: "right", cell: () => "编辑" },
+    {
+      key: "actions",
+      label: "操作",
+      hideable: false,
+      align: "right",
+      sticky: "right",
+      cell: () => "编辑",
+    },
   ];
   const html = render(
     createElement(ModelsTable, {
@@ -492,7 +762,14 @@ check("表格列元数据：PriceTable 的 align/sticky 头身同用，冻结列
   const { PriceTable } = await load("/src/components/pricing/table.tsx");
   const columns = [
     { key: "name", label: "名称", cell: () => "alpha" },
-    { key: "actions", label: "操作", hideable: false, align: "right", sticky: "right", cell: () => "编辑" },
+    {
+      key: "actions",
+      label: "操作",
+      hideable: false,
+      align: "right",
+      sticky: "right",
+      cell: () => "编辑",
+    },
   ];
   const html = render(
     createElement(PriceTable, {
@@ -543,20 +820,25 @@ check("表格列元数据：三套表格共用 lib/table-columns 的 align/stick
   }
 });
 
-check("表格操作列：全站带行操作的表都声明 sticky:\"right\"，裸表复用冻结列类", () => {
+check('表格操作列：全站带行操作的表都声明 sticky:"right"，裸表复用冻结列类', () => {
   const problems = [];
   for (const file of ACTION_COLUMN_FILES) {
     const text = read(file);
     const actions = (text.match(/(?:id|key): "actions"/g) ?? []).length;
     const sticky = (text.match(/sticky: "right"/g) ?? []).length;
     if (actions === 0) problems.push(file + "：未找到 id/key: actions 列");
-    else if (sticky < actions) problems.push(file + "：操作列缺少 sticky: \"right\"（" + actions + " 列 / " + sticky + " 声明）");
+    else if (sticky < actions)
+      problems.push(
+        file + '：操作列缺少 sticky: "right"（' + actions + " 列 / " + sticky + " 声明）",
+      );
   }
   for (const file of RAW_ACTION_TABLE_FILES) {
     const text = read(file);
     if (!text.includes('from "@/lib/table-columns"')) problems.push(file + "：未复用共享冻结列类");
-    if (!text.includes("FROZEN_COLUMN_HEADER_CLASS")) problems.push(file + "：表头未使用 FROZEN_COLUMN_HEADER_CLASS");
-    if (!text.includes("FROZEN_COLUMN_CELL_CLASS")) problems.push(file + "：单元格未使用 FROZEN_COLUMN_CELL_CLASS");
+    if (!text.includes("FROZEN_COLUMN_HEADER_CLASS"))
+      problems.push(file + "：表头未使用 FROZEN_COLUMN_HEADER_CLASS");
+    if (!text.includes("FROZEN_COLUMN_CELL_CLASS"))
+      problems.push(file + "：单元格未使用 FROZEN_COLUMN_CELL_CLASS");
   }
   expect(problems.length === 0, "操作列冻结不完整：\n       " + problems.join("\n       "));
 });
@@ -570,89 +852,133 @@ check("表格行节奏：表头/正文同高且垂直居中，行悬浮色与冻
   expect(/<th[^>]*class="[^"]*align-middle/.test(th), "表头必须垂直居中");
   expect(/<td[^>]*class="[^"]*h-9/.test(td), "正文行高必须 h-9（与表头同档）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(td), "正文必须垂直居中");
-  expect(/class="[^"]*group/.test(tr) && /--row-hover/.test(tr), "表体行必须提供 group + --row-hover，供冻结列同步悬浮底色");
+  expect(
+    /class="[^"]*group/.test(tr) && /--row-hover/.test(tr),
+    "表体行必须提供 group + --row-hover，供冻结列同步悬浮底色",
+  );
   const css = read("src/index.css");
   includesAll(css, ["--row-hover:", "--z-sticky-column:", "--z-sticky-head:"], "表格冻结列 token");
   expect((css.match(/--row-hover:/g) ?? []).length >= 2, "行悬浮色必须浅/深各一套");
 });
 
 // ---------- 4.5 表格规范（W6 ticket 10） ----------
-check("DataTable：无自定义 cell 时回退渲染 accessor 默认值（修配置版本操作人整列空白）", async () => {
-  const { DataTable } = await load("/src/components/data-table.tsx");
-  const columns = [
-    { accessorKey: "operator", header: "操作人" },
-    { accessorKey: "count", header: "计数" },
-  ];
-  const html = render(
-    createElement(DataTable, {
-      columns,
-      data: [{ operator: "admin", count: 3 }],
-      emptyText: "暂无数据",
-    }),
-  );
-  expect(/<td[^>]*>admin<\/td>/.test(html), "无自定义 cell 的列必须回退渲染 accessorKey 取到的字符串值");
-  expect(/<td[^>]*>3<\/td>/.test(html), "数字默认值也要渲染（0 等假值不得被丢掉）");
-});
+check(
+  "DataTable：无自定义 cell 时回退渲染 accessor 默认值（修配置版本操作人整列空白）",
+  async () => {
+    const { DataTable } = await load("/src/components/data-table.tsx");
+    const columns = [
+      { accessorKey: "operator", header: "操作人" },
+      { accessorKey: "count", header: "计数" },
+    ];
+    const html = render(
+      createElement(DataTable, {
+        columns,
+        data: [{ operator: "admin", count: 3 }],
+        emptyText: "暂无数据",
+      }),
+    );
+    expect(
+      /<td[^>]*>admin<\/td>/.test(html),
+      "无自定义 cell 的列必须回退渲染 accessorKey 取到的字符串值",
+    );
+    expect(/<td[^>]*>3<\/td>/.test(html), "数字默认值也要渲染（0 等假值不得被丢掉）");
+  },
+);
 
 check("配置版本：版本列左对齐且表头与内容一致（不再整列右对齐）", () => {
   const text = read("src/pages/config_revisions.tsx");
-  const column = text.slice(text.indexOf('accessorKey: "id"'), text.indexOf("operator", text.indexOf('accessorKey: "id"')));
+  const column = text.slice(
+    text.indexOf('accessorKey: "id"'),
+    text.indexOf("operator", text.indexOf('accessorKey: "id"')),
+  );
   expect(column.length > 0 && column.includes("版本"), "未找到版本列定义");
   expect(!column.includes("text-right"), "版本列不得强制右对齐（user story 46：头身左对齐一致）");
   expect(column.includes("tnum"), "版本列保留 tnum 等宽数字");
 });
 
-check("排序指示：共享三态组件——未排序 ArrowUpDown、升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide", async () => {
-  const { SortIndicator } = await load("/src/components/ui/sort-indicator.tsx");
-  const unsorted = render(createElement(SortIndicator, { direction: false }));
-  expect(unsorted.includes("lucide-arrow-up-down"), "未排序必须渲染 ArrowUpDown（上窄下宽之前的状态一眼可辨）");
-  const asc = render(createElement(SortIndicator, { direction: "asc" }));
-  expect(asc.includes("lucide-arrow-up-narrow-wide"), "升序必须渲染 ArrowUpNarrowWide（上窄下宽箭头）");
-  expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
-  const desc = render(createElement(SortIndicator, { direction: "desc" }));
-  expect(desc.includes("lucide-arrow-down-narrow-wide"), "降序必须渲染 ArrowDownNarrowWide（下窄上宽箭头）");
-  expect(!desc.includes("lucide-arrow-up-narrow-wide"), "降序不得复用升序图标");
-});
+check(
+  "排序指示：共享三态组件——未排序 ArrowUpDown、升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide",
+  async () => {
+    const { SortIndicator } = await load("/src/components/ui/sort-indicator.tsx");
+    const unsorted = render(createElement(SortIndicator, { direction: false }));
+    expect(
+      unsorted.includes("lucide-arrow-up-down"),
+      "未排序必须渲染 ArrowUpDown（上窄下宽之前的状态一眼可辨）",
+    );
+    const asc = render(createElement(SortIndicator, { direction: "asc" }));
+    expect(
+      asc.includes("lucide-arrow-up-narrow-wide"),
+      "升序必须渲染 ArrowUpNarrowWide（上窄下宽箭头）",
+    );
+    expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
+    const desc = render(createElement(SortIndicator, { direction: "desc" }));
+    expect(
+      desc.includes("lucide-arrow-down-narrow-wide"),
+      "降序必须渲染 ArrowDownNarrowWide（下窄上宽箭头）",
+    );
+    expect(!desc.includes("lucide-arrow-up-narrow-wide"), "降序不得复用升序图标");
+  },
+);
 
-check("DataTable：可排序列常驻未排序图标（ArrowUpDown），禁排序列不显示，激活态带 aria-sort", async () => {
-  const { DataTable } = await load("/src/components/data-table.tsx");
-  const columns = [
-    { accessorKey: "name", header: "名称" },
-    { accessorKey: "id", header: "编号", enableSorting: false },
-  ];
-  const html = render(
-    createElement(DataTable, { columns, data: [{ name: "a", id: "1" }], emptyText: "暂无" }),
-  );
-  const count = html.split("lucide-arrow-up-down").length - 1;
-  expect(count === 1, "可排序列必须常驻 1 个未排序 ArrowUpDown 图标（当前 " + count + " 个）");
-  const idStart = html.lastIndexOf("<th", html.indexOf(">编号<"));
-  const idTh = html.slice(idStart, html.indexOf("</th>", html.indexOf(">编号<")));
-  expect(!idTh.includes("lucide"), "禁排序列不得渲染任何排序图标");
-  expect(!idTh.includes("cursor-pointer"), "禁排序列不得有排序点击态");
-  expect(read("src/components/data-table.tsx").includes("aria-sort"), "激活排序列的 th 必须设置 aria-sort");
-});
+check(
+  "DataTable：可排序列常驻未排序图标（ArrowUpDown），禁排序列不显示，激活态带 aria-sort",
+  async () => {
+    const { DataTable } = await load("/src/components/data-table.tsx");
+    const columns = [
+      { accessorKey: "name", header: "名称" },
+      { accessorKey: "id", header: "编号", enableSorting: false },
+    ];
+    const html = render(
+      createElement(DataTable, { columns, data: [{ name: "a", id: "1" }], emptyText: "暂无" }),
+    );
+    const count = html.split("lucide-arrow-up-down").length - 1;
+    expect(count === 1, "可排序列必须常驻 1 个未排序 ArrowUpDown 图标（当前 " + count + " 个）");
+    const idStart = html.lastIndexOf("<th", html.indexOf(">编号<"));
+    const idTh = html.slice(idStart, html.indexOf("</th>", html.indexOf(">编号<")));
+    expect(!idTh.includes("lucide"), "禁排序列不得渲染任何排序图标");
+    expect(!idTh.includes("cursor-pointer"), "禁排序列不得有排序点击态");
+    expect(
+      read("src/components/data-table.tsx").includes("aria-sort"),
+      "激活排序列的 th 必须设置 aria-sort",
+    );
+  },
+);
 
-check("表格操作列：sticky 列默认右对齐（头身同侧）、单元格内容 justify-end、末列收窄 padding 贴右边缘", async () => {
-  const { DataTable } = await load("/src/components/data-table.tsx");
-  const columns = [
-    { accessorKey: "name", header: "名称" },
-    { id: "actions", header: "操作", enableSorting: false, meta: { sticky: "right", hideable: false }, cell: () => "编辑" },
-  ];
-  const html = render(createElement(DataTable, { columns, data: [{ name: "a" }], emptyText: "暂无" }));
-  const thStart = html.lastIndexOf("<th", html.indexOf(">操作<"));
-  const th = html.slice(thStart, html.indexOf("</th>", html.indexOf(">操作<")));
-  const tdStart = html.lastIndexOf("<td", html.indexOf(">编辑<"));
-  const td = html.slice(tdStart, html.indexOf("</td>", html.indexOf(">编辑<")));
-  expect(th.includes("text-right"), "操作列表头必须右对齐（sticky 列默认 right，头身同侧）");
-  expect(th.includes("pr-2"), "末列表头必须收窄右 padding（贴边节奏）");
-  expect(td.includes("text-right"), "操作列单元格必须右对齐");
-  expect(td.includes("pr-2"), "末列单元格必须收窄右 padding（最后一个按钮贴近右边缘）");
-  expect(td.includes("flex flex-nowrap justify-end"), "操作列单元格内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）");
-  expect(
-    td.includes("bg-[var(--row-bg,var(--surface))]"),
-    "冻结列单元格背景必须走行背景变量 --row-bg（行色时无白底断层），默认回落 --surface",
-  );
-});
+check(
+  "表格操作列：sticky 列默认右对齐（头身同侧）、单元格内容 justify-end、末列收窄 padding 贴右边缘",
+  async () => {
+    const { DataTable } = await load("/src/components/data-table.tsx");
+    const columns = [
+      { accessorKey: "name", header: "名称" },
+      {
+        id: "actions",
+        header: "操作",
+        enableSorting: false,
+        meta: { sticky: "right", hideable: false },
+        cell: () => "编辑",
+      },
+    ];
+    const html = render(
+      createElement(DataTable, { columns, data: [{ name: "a" }], emptyText: "暂无" }),
+    );
+    const thStart = html.lastIndexOf("<th", html.indexOf(">操作<"));
+    const th = html.slice(thStart, html.indexOf("</th>", html.indexOf(">操作<")));
+    const tdStart = html.lastIndexOf("<td", html.indexOf(">编辑<"));
+    const td = html.slice(tdStart, html.indexOf("</td>", html.indexOf(">编辑<")));
+    expect(th.includes("text-right"), "操作列表头必须右对齐（sticky 列默认 right，头身同侧）");
+    expect(th.includes("pr-2"), "末列表头必须收窄右 padding（贴边节奏）");
+    expect(td.includes("text-right"), "操作列单元格必须右对齐");
+    expect(td.includes("pr-2"), "末列单元格必须收窄右 padding（最后一个按钮贴近右边缘）");
+    expect(
+      td.includes("flex flex-nowrap justify-end"),
+      "操作列单元格内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）",
+    );
+    expect(
+      td.includes("bg-[var(--row-bg,var(--surface))]"),
+      "冻结列单元格背景必须走行背景变量 --row-bg（行色时无白底断层），默认回落 --surface",
+    );
+  },
+);
 
 check("ModelsTable：操作列同样右对齐贴边（justify-end + pr-2 + 默认右对齐）", async () => {
   const { ModelsTable } = await load("/src/components/models/table.tsx");
@@ -674,13 +1000,22 @@ check("ModelsTable：操作列同样右对齐贴边（justify-end + pr-2 + 默�
       onClearFilters: () => {},
     }),
   );
-  const th = html.slice(html.lastIndexOf("<th", html.indexOf(">操作<")), html.indexOf("</th>", html.indexOf(">操作<")));
-  const td = html.slice(html.lastIndexOf("<td", html.indexOf(">编辑<")), html.indexOf("</td>", html.indexOf(">编辑<")));
+  const th = html.slice(
+    html.lastIndexOf("<th", html.indexOf(">操作<")),
+    html.indexOf("</th>", html.indexOf(">操作<")),
+  );
+  const td = html.slice(
+    html.lastIndexOf("<td", html.indexOf(">编辑<")),
+    html.indexOf("</td>", html.indexOf(">编辑<")),
+  );
   expect(th.includes("text-right"), "ModelsTable 操作列表头必须右对齐");
   expect(th.includes("pr-2"), "ModelsTable 末列表头必须收窄右 padding");
   expect(td.includes("text-right"), "ModelsTable 操作列单元格必须右对齐");
   expect(td.includes("pr-2"), "ModelsTable 末列单元格必须收窄右 padding");
-  expect(td.includes("flex flex-nowrap justify-end"), "ModelsTable 操作列内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）");
+  expect(
+    td.includes("flex flex-nowrap justify-end"),
+    "ModelsTable 操作列内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）",
+  );
   expect(
     td.includes("bg-[var(--row-bg,var(--surface))]"),
     "ModelsTable 冻结列单元格背景必须走行背景变量",
@@ -745,25 +1080,41 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
     );
   const idle = renderState(false, false);
   const busy = renderState(true, true);
-  expect(/<table[^>]*class="[^"]*table-fixed/.test(idle), "layout=fixed 的 DataTable 必须渲染 table-fixed 固定布局");
+  expect(
+    /<table[^>]*class="[^"]*table-fixed/.test(idle),
+    "layout=fixed 的 DataTable 必须渲染 table-fixed 固定布局",
+  );
   expect(
     /<table[^>]*class="[^"]*table-fixed/.test(
-      render(createElement(DataTable, { columns: [{ accessorKey: "name", header: "名称" }], data: [{ name: "a" }], emptyText: "暂无" })),
+      render(
+        createElement(DataTable, {
+          columns: [{ accessorKey: "name", header: "名称" }],
+          data: [{ name: "a" }],
+          emptyText: "暂无",
+        }),
+      ),
     ) === false,
     "未声明 layout=fixed 的 DataTable 必须保持原布局（不改变其它页面）",
   );
   const idleWidths = headerWidths(idle);
   const busyWidths = headerWidths(busy);
-  expect(idleWidths.length === 2, "声明的两列必须把宽度写进表头样式，实际 " + JSON.stringify(idleWidths));
+  expect(
+    idleWidths.length === 2,
+    "声明的两列必须把宽度写进表头样式，实际 " + JSON.stringify(idleWidths),
+  );
   expect(
     idleWidths.join("|") === busyWidths.join("|"),
     "结果出现/按钮文案变化不得改变列宽：" + idleWidths.join("|") + " vs " + busyWidths.join("|"),
   );
   const idleSlot = resultSlotClass(idle);
-  expect(idleSlot.includes("grid-rows-[1.375rem_1.125rem]"), "结果列必须是固定两行槽位，实际 " + idleSlot);
+  expect(
+    idleSlot.includes("grid-rows-[1.375rem_1.125rem]"),
+    "结果列必须是固定两行槽位，实际 " + idleSlot,
+  );
   expect(idleSlot === resultSlotClass(busy), "结果出现前后槽位 class 必须一致");
   expect(
-    (idle.match(/data-slot="result-cell"/g) ?? []).length === 1 && idle.includes("block truncate text-2xs"),
+    (idle.match(/data-slot="result-cell"/g) ?? []).length === 1 &&
+      idle.includes("block truncate text-2xs"),
     "没有结果时也必须渲染第二行占位，行高不塌缩",
   );
   const actionTh = lastHeader(idle);
@@ -815,23 +1166,36 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
             sticky: "right",
             width: actionColumnWidth(2),
             cell: () =>
-              createElement("button", { type: "button", className: "h-7 rounded-md border px-2" }, pending ? "测试中" : "测试"),
+              createElement(
+                "button",
+                { type: "button", className: "h-7 rounded-md border px-2" },
+                pending ? "测试中" : "测试",
+              ),
           },
         ],
       }),
     );
   const idle = renderState(false, false);
   const busy = renderState(true, true);
-  expect(/<table[^>]*class="[^"]*table-fixed/.test(idle), "layout=fixed 的 ModelsTable 必须渲染 table-fixed 固定布局");
+  expect(
+    /<table[^>]*class="[^"]*table-fixed/.test(idle),
+    "layout=fixed 的 ModelsTable 必须渲染 table-fixed 固定布局",
+  );
   const idleWidths = headerWidths(idle);
   const busyWidths = headerWidths(busy);
-  expect(idleWidths.length === 2, "声明的两列必须把宽度写进表头样式，实际 " + JSON.stringify(idleWidths));
+  expect(
+    idleWidths.length === 2,
+    "声明的两列必须把宽度写进表头样式，实际 " + JSON.stringify(idleWidths),
+  );
   expect(
     idleWidths.join("|") === busyWidths.join("|"),
     "结果出现/按钮文案变化不得改变列宽：" + idleWidths.join("|") + " vs " + busyWidths.join("|"),
   );
   const idleSlot = resultSlotClass(idle);
-  expect(idleSlot.includes("grid-rows-[1.375rem_1.125rem]"), "结果列必须是固定两行槽位，实际 " + idleSlot);
+  expect(
+    idleSlot.includes("grid-rows-[1.375rem_1.125rem]"),
+    "结果列必须是固定两行槽位，实际 " + idleSlot,
+  );
   expect(idleSlot === resultSlotClass(busy), "结果出现前后槽位 class 必须一致");
   const actionTh = lastHeader(idle);
   expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
@@ -839,62 +1203,79 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
   expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度");
 });
 
-check("W9 密钥表 auto 布局——未测试/有结果行高一致，操作列 max-content + sticky right 且按钮不塌缩", async () => {
-  const { KeysTable } = await load("/src/components/upstreams/keys-panel.tsx");
-  const nowMs = Date.parse("2026-11-22T12:00:00");
-  const rowsFor = (lastTest) => [
-    {
-      id: "k1",
-      seq: 1,
-      label: "主账号",
-      masked: "…abcd",
-      createdText: "2026-11-01 09:00:00",
-      lastTest,
-      lastTestAtMs: lastTest ? nowMs : 0,
-      pending: false,
-    },
-  ];
-  const renderKeys = (lastTest) =>
-    render(
-      createElement(KeysTable, {
-        rows: rowsFor(lastTest),
-        selected: new Set(),
-        onToggle: () => {},
-        onToggleAll: () => {},
-        selectable: true,
-        actions: () => createElement("button", { type: "button", className: "h-7" }, "测试"),
-      }),
+check(
+  "W9 密钥表 auto 布局——未测试/有结果行高一致，操作列 max-content + sticky right 且按钮不塌缩",
+  async () => {
+    const { KeysTable } = await load("/src/components/upstreams/keys-panel.tsx");
+    const nowMs = Date.parse("2026-11-22T12:00:00");
+    const rowsFor = (lastTest) => [
+      {
+        id: "k1",
+        seq: 1,
+        label: "主账号",
+        masked: "…abcd",
+        createdText: "2026-11-01 09:00:00",
+        lastTest,
+        lastTestAtMs: lastTest ? nowMs : 0,
+        pending: false,
+      },
+    ];
+    const renderKeys = (lastTest) =>
+      render(
+        createElement(KeysTable, {
+          rows: rowsFor(lastTest),
+          selected: new Set(),
+          onToggle: () => {},
+          onToggleAll: () => {},
+          selectable: true,
+          actions: () => createElement("button", { type: "button", className: "h-7" }, "测试"),
+        }),
+      );
+    const idle = renderKeys(null);
+    const tested = renderKeys({ ok: true, status_code: 200, latency_ms: 240, error: "" });
+    // W9：全部数据表改 auto 布局——列宽随内容自适应，操作列用 w-[1%] whitespace-nowrap 收缩成
+    // max-content 并 sticky right。固定布局（table-fixed）与 header 内联宽度都不再使用。
+    expect(
+      !/<table[^>]*class="[^"]*table-fixed/.test(idle),
+      "密钥表已改 auto 布局，不得再渲染 table-fixed",
     );
-  const idle = renderKeys(null);
-  const tested = renderKeys({ ok: true, status_code: 200, latency_ms: 240, error: "" });
-  // W9：全部数据表改 auto 布局——列宽随内容自适应，操作列用 w-[1%] whitespace-nowrap 收缩成
-  // max-content 并 sticky right。固定布局（table-fixed）与 header 内联宽度都不再使用。
-  expect(!/<table[^>]*class="[^"]*table-fixed/.test(idle), "密钥表已改 auto 布局，不得再渲染 table-fixed");
-  expect(!/<th[^>]*style="width:/.test(idle), "auto 布局密钥表不得再把固定宽度写进表头（列宽随内容自适应）");
-  const idleSlot = resultSlotClass(idle);
-  expect(idleSlot.includes("grid-rows-[1.375rem_1.125rem]"), "密钥表结果列必须是固定两行槽位，实际 " + idleSlot);
-  expect(idleSlot === resultSlotClass(tested), "未测试/有结果两个状态的结果槽位 class 必须一致");
-  const actionTh = lastHeader(idle);
-  expect(actionTh.body.includes("操作"), "密钥表操作列必须是最后一列");
-  expect(actionTh.attrs.includes("sticky right-0"), "密钥表操作列必须 sticky right-0");
-  expect(actionTh.attrs.includes("w-[1%]"), "W9：操作列必须带 w-[1%]（auto 布局下收缩到内容 max-content）");
-  expect(actionTh.attrs.includes("whitespace-nowrap"), "W9：操作列不得换行（max-content 收缩）");
-  expect(!/style="width:/.test(actionTh.attrs), "W9：操作列不再写固定宽度，实际 " + actionTh.attrs);
-  expect(
-    idle.includes("flex flex-nowrap justify-end") && idle.includes("min-w-14"),
-    "密钥表操作列按钮必须有固定最小宽度且单行靠右（内容变化不抖）",
-  );
-});
+    expect(
+      !/<th[^>]*style="width:/.test(idle),
+      "auto 布局密钥表不得再把固定宽度写进表头（列宽随内容自适应）",
+    );
+    const idleSlot = resultSlotClass(idle);
+    expect(
+      idleSlot.includes("grid-rows-[1.375rem_1.125rem]"),
+      "密钥表结果列必须是固定两行槽位，实际 " + idleSlot,
+    );
+    expect(idleSlot === resultSlotClass(tested), "未测试/有结果两个状态的结果槽位 class 必须一致");
+    const actionTh = lastHeader(idle);
+    expect(actionTh.body.includes("操作"), "密钥表操作列必须是最后一列");
+    expect(actionTh.attrs.includes("sticky right-0"), "密钥表操作列必须 sticky right-0");
+    expect(
+      actionTh.attrs.includes("w-[1%]"),
+      "W9：操作列必须带 w-[1%]（auto 布局下收缩到内容 max-content）",
+    );
+    expect(actionTh.attrs.includes("whitespace-nowrap"), "W9：操作列不得换行（max-content 收缩）");
+    expect(
+      !/style="width:/.test(actionTh.attrs),
+      "W9：操作列不再写固定宽度，实际 " + actionTh.attrs,
+    );
+    expect(
+      idle.includes("flex flex-nowrap justify-end") && idle.includes("min-w-14"),
+      "密钥表操作列按钮必须有固定最小宽度且单行靠右（内容变化不抖）",
+    );
+  },
+);
 
 check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度估算，改内容自适应）", () => {
   // W9：页面不再传 layout="fixed"、不再用 actionColumnWidth 估算操作列；操作列统一
   // meta.sticky="right"（DataTable/ModelsTable/PriceTable 自动追加 w-[1%] + whitespace-nowrap）。
-  includesAll(
-    read("src/pages/upstreams.tsx"),
-    ['sticky: "right"', "ResultCell"],
-    "上游路由表",
+  includesAll(read("src/pages/upstreams.tsx"), ['sticky: "right"', "ResultCell"], "上游路由表");
+  expect(
+    !read("src/pages/upstreams.tsx").includes("actionColumnWidth("),
+    "上游路由表不得再用 actionColumnWidth 固定操作列",
   );
-  expect(!read("src/pages/upstreams.tsx").includes("actionColumnWidth("), "上游路由表不得再用 actionColumnWidth 固定操作列");
   const modelsPanel = read("src/components/upstreams/models-panel.tsx");
   includesAll(modelsPanel, ['sticky: "right"', "ResultCell"], "路由与模型表");
   expect(!modelsPanel.includes("actionColumnWidth("), "路由与模型表不得再用 actionColumnWidth");
@@ -907,8 +1288,14 @@ check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度
     ["<Table>", "ACTION_COLUMN_SIZING_CLASS", "STABLE_ACTION_CELL_WRAPPER_CLASS", "ResultCell"],
     "密钥表",
   );
-  expect(!read("src/components/upstreams/keys-panel.tsx").includes("<Table fixed"), "密钥表必须走 auto 布局（不得再 fixed）");
-  expect(!read("src/components/upstreams/keys-panel.tsx").includes("actionColumnWidth("), "密钥表不得再用 actionColumnWidth");
+  expect(
+    !read("src/components/upstreams/keys-panel.tsx").includes("<Table fixed"),
+    "密钥表必须走 auto 布局（不得再 fixed）",
+  );
+  expect(
+    !read("src/components/upstreams/keys-panel.tsx").includes("actionColumnWidth("),
+    "密钥表不得再用 actionColumnWidth",
+  );
 });
 
 // ---------- 4.6.1 价目表格 / JSON 双视图与常驻编辑（W8 t07） ----------
@@ -988,53 +1375,83 @@ check("W8 t07：PriceTable JSON 视图替换表体、表格视图默认不变（
   expect(jsonHtml.includes('disabled=""'), "JSON 视图下列设置按钮必须禁用");
 
   const tableHtml = render(createElement(PriceTable, { ...baseProps, view: "table" }));
-  expect(tableHtml.includes("data-table-body"), "默认表格视图仍渲染表体（缓存价/公开价表行为不变）");
+  expect(
+    tableHtml.includes("data-table-body"),
+    "默认表格视图仍渲染表体（缓存价/公开价表行为不变）",
+  );
   expect(tableHtml.includes('aria-label="搜索"'), "默认表格视图仍渲染搜索框");
 
   const fixedHtml = render(createElement(PriceTable, { ...baseProps, layout: "fixed" }));
-  expect(/<table[^>]*class="[^"]*table-fixed/.test(fixedHtml), "layout=fixed 的价目表必须渲染 table-fixed 固定布局");
+  expect(
+    /<table[^>]*class="[^"]*table-fixed/.test(fixedHtml),
+    "layout=fixed 的价目表必须渲染 table-fixed 固定布局",
+  );
   expect(fixedHtml.includes('style="width:'), "固定布局必须把列宽写进表头（列宽不随内容变化）");
   expect(fixedHtml.includes("min-w-14"), "固定布局操作列按钮必须有固定最小宽度");
 });
 
-check("table-order：partitionClosedLast 稳定分区——关闭行置尾、启用行保持原序、不原地改入参", async () => {
-  const { partitionClosedLast } = await load("/src/lib/table-order.ts");
-  const rows = [
-    { id: "a", closed: false },
-    { id: "b", closed: true },
-    { id: "c", closed: false },
-    { id: "d", closed: true },
-  ];
-  const out = partitionClosedLast(rows, (row) => row.closed);
-  expect(out.map((row) => row.id).join("") === "acbd", "关闭行置尾且启用行保持原相对顺序（稳定分区）");
-  expect(rows.map((row) => row.id).join("") === "abcd", "不得原地修改入参（页面 rows 可能被复用）");
-  const untouched = partitionClosedLast([{ id: "x" }], () => false);
-  expect(untouched.length === 1 && untouched[0].id === "x", "无关闭行时位置不变（冷却行不置尾的前提）");
-});
+check(
+  "table-order：partitionClosedLast 稳定分区——关闭行置尾、启用行保持原序、不原地改入参",
+  async () => {
+    const { partitionClosedLast } = await load("/src/lib/table-order.ts");
+    const rows = [
+      { id: "a", closed: false },
+      { id: "b", closed: true },
+      { id: "c", closed: false },
+      { id: "d", closed: true },
+    ];
+    const out = partitionClosedLast(rows, (row) => row.closed);
+    expect(
+      out.map((row) => row.id).join("") === "acbd",
+      "关闭行置尾且启用行保持原相对顺序（稳定分区）",
+    );
+    expect(
+      rows.map((row) => row.id).join("") === "abcd",
+      "不得原地修改入参（页面 rows 可能被复用）",
+    );
+    const untouched = partitionClosedLast([{ id: "x" }], () => false);
+    expect(
+      untouched.length === 1 && untouched[0].id === "x",
+      "无关闭行时位置不变（冷却行不置尾的前提）",
+    );
+  },
+);
 
-check("行色：ModelsTable 行级 rowTone——冷却微黄、关闭微灰，TR 同步 --row-bg 供冻结列着色", async () => {
-  const { ModelsTable } = await load("/src/components/models/table.tsx");
-  const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
-  const html = render(
-    createElement(ModelsTable, {
-      columns,
-      rows: [{ id: "w", name: "冷却行标记" }, { id: "n", name: "关闭行标记" }],
-      totalCount: 2,
-      storageKey: "slipstream.test",
-      tabKey: "t",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
-      emptyText: "暂无数据",
-      onClearFilters: () => {},
-      rowTone: (row) => (row.id === "w" ? "warning" : "neutral"),
-    }),
-  );
-  expect(html.includes("bg-[var(--warning-soft)]"), "冷却行必须微黄底色（--warning-soft）");
-  expect(html.includes("bg-[var(--neutral-soft)]"), "关闭行必须微灰底色（--neutral-soft）");
-  expect(html.includes('--row-bg:var(--warning-soft)'), "冷却行 TR 必须设 --row-bg=warning-soft（冻结列同步着色）");
-  expect(html.includes('--row-bg:var(--neutral-soft)'), "关闭行 TR 必须设 --row-bg=neutral-soft（冻结列同步着色）");
-});
+check(
+  "行色：ModelsTable 行级 rowTone——冷却微黄、关闭微灰，TR 同步 --row-bg 供冻结列着色",
+  async () => {
+    const { ModelsTable } = await load("/src/components/models/table.tsx");
+    const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
+    const html = render(
+      createElement(ModelsTable, {
+        columns,
+        rows: [
+          { id: "w", name: "冷却行标记" },
+          { id: "n", name: "关闭行标记" },
+        ],
+        totalCount: 2,
+        storageKey: "slipstream.test",
+        tabKey: "t",
+        searchText: "",
+        onSearchChange: () => {},
+        searchPlaceholder: "搜索",
+        emptyText: "暂无数据",
+        onClearFilters: () => {},
+        rowTone: (row) => (row.id === "w" ? "warning" : "neutral"),
+      }),
+    );
+    expect(html.includes("bg-[var(--warning-soft)]"), "冷却行必须微黄底色（--warning-soft）");
+    expect(html.includes("bg-[var(--neutral-soft)]"), "关闭行必须微灰底色（--neutral-soft）");
+    expect(
+      html.includes("--row-bg:var(--warning-soft)"),
+      "冷却行 TR 必须设 --row-bg=warning-soft（冻结列同步着色）",
+    );
+    expect(
+      html.includes("--row-bg:var(--neutral-soft)"),
+      "关闭行 TR 必须设 --row-bg=neutral-soft（冻结列同步着色）",
+    );
+  },
+);
 
 check("置尾：ModelsTable 默认视图关闭行排在启用行之后（分页切片前分区）", async () => {
   const { ModelsTable } = await load("/src/components/models/table.tsx");
@@ -1087,11 +1504,20 @@ check("模型管理：两张表都接入行色与关闭置尾（rowTone + closed
   const text = read("src/pages/models.tsx");
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
   const lastCalls = (text.match(/closedLast=\{modelRowRank\}/g) ?? []).length;
-  expect(toneCalls >= 2, "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）");
+  expect(
+    toneCalls >= 2,
+    "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）",
+  );
   expect(lastCalls >= 2, "两张表都必须传 closedLast={modelRowRank}（当前 " + lastCalls + " 处）");
   const vocab = read("src/components/models/availability.ts");
-  expect(vocab.includes("modelRowTone") && vocab.includes("modelRowRank"), "行色/置尾语义必须收敛在 availability 模块");
-  const toneFn = vocab.slice(vocab.indexOf("export function modelRowTone"), vocab.indexOf("export function modelRowRank"));
+  expect(
+    vocab.includes("modelRowTone") && vocab.includes("modelRowRank"),
+    "行色/置尾语义必须收敛在 availability 模块",
+  );
+  const toneFn = vocab.slice(
+    vocab.indexOf("export function modelRowTone"),
+    vocab.indexOf("export function modelRowRank"),
+  );
   expect(toneFn.length > 0, "未找到 modelRowTone 函数");
   expect(
     toneFn.indexOf('state === "closed"') < toneFn.indexOf("isCooling(row)"),
@@ -1099,110 +1525,162 @@ check("模型管理：两张表都接入行色与关闭置尾（rowTone + closed
   );
 });
 
-check("模型管理：两张表都删掉状态列——状态改由行底色 + 操作文案 + 名字旁状态图标表达（W7 ticket 10）", () => {
-  const text = read("src/pages/models.tsx");
-  const upstreamStart = text.indexOf("function UpstreamTab");
-  const publicStart = text.indexOf("function PublicTab");
-  expect(upstreamStart >= 0 && publicStart > upstreamStart, "未找到上游/公开两个 Tab 函数");
-  const upstreamSlice = text.slice(upstreamStart, publicStart);
-  const publicSlice = text.slice(publicStart);
-  expect(
-    !upstreamSlice.includes('key: "status"'),
-    "上游模型表不得保留状态列（与操作列启停按钮重复；spec C11：用户已明确删除重复状态列）",
-  );
-  expect(
-    !publicSlice.includes('key: "status"'),
-    "公开模型表不得保留状态列（与操作列启停按钮重复）",
-  );
-  // 状态信息不能跟着列一起消失：名字旁出图标，周期规则摘要搬进名字格。
-  expect(upstreamSlice.includes("StatusIcon"), "上游模型名旁必须挂状态图标（normal 不出图标）");
-  expect(publicSlice.includes("StatusIcon"), "公开模型名旁必须挂状态图标");
-  expect(upstreamSlice.includes("周期："), "周期规则摘要必须保留（随状态列删除搬到模型名下方）");
-});
+check(
+  "模型管理：两张表都删掉状态列——状态改由行底色 + 操作文案 + 名字旁状态图标表达（W7 ticket 10）",
+  () => {
+    const text = read("src/pages/models.tsx");
+    const upstreamStart = text.indexOf("function UpstreamTab");
+    const publicStart = text.indexOf("function PublicTab");
+    expect(upstreamStart >= 0 && publicStart > upstreamStart, "未找到上游/公开两个 Tab 函数");
+    const upstreamSlice = text.slice(upstreamStart, publicStart);
+    const publicSlice = text.slice(publicStart);
+    expect(
+      !upstreamSlice.includes('key: "status"'),
+      "上游模型表不得保留状态列（与操作列启停按钮重复；spec C11：用户已明确删除重复状态列）",
+    );
+    expect(
+      !publicSlice.includes('key: "status"'),
+      "公开模型表不得保留状态列（与操作列启停按钮重复）",
+    );
+    // 状态信息不能跟着列一起消失：名字旁出图标，周期规则摘要搬进名字格。
+    expect(upstreamSlice.includes("StatusIcon"), "上游模型名旁必须挂状态图标（normal 不出图标）");
+    expect(publicSlice.includes("StatusIcon"), "公开模型名旁必须挂状态图标");
+    expect(upstreamSlice.includes("周期："), "周期规则摘要必须保留（随状态列删除搬到模型名下方）");
+  },
+);
 
-check("状态图标：normal 不出图标；closed/cooling/unknown 三态图标 + 悬浮文案（冷却时间 yyyy-mm-dd hh:mm:ss）", async () => {
-  const { StatusIcon } = await load("/src/components/ui/status-icon.tsx");
-  const normal = render(createElement(StatusIcon, { kind: "normal" }));
-  expect(!normal.includes("data-status-icon"), "normal 状态不得渲染状态图标");
-  expect(!normal.includes("<svg"), "normal 状态不得留下图标占位（正常模型不增加视觉噪音）");
+check(
+  "状态图标：normal 不出图标；closed/cooling/unknown 三态图标 + 悬浮文案（冷却时间 yyyy-mm-dd hh:mm:ss）",
+  async () => {
+    const { StatusIcon } = await load("/src/components/ui/status-icon.tsx");
+    const normal = render(createElement(StatusIcon, { kind: "normal" }));
+    expect(!normal.includes("data-status-icon"), "normal 状态不得渲染状态图标");
+    expect(!normal.includes("<svg"), "normal 状态不得留下图标占位（正常模型不增加视觉噪音）");
 
-  const closed = render(createElement(StatusIcon, { kind: "closed" }));
-  expect(closed.includes('data-status-icon="closed"'), "关闭态必须渲染 closed 状态图标");
-  expect(closed.includes('aria-label="已关闭，人工启用后恢复"'), "关闭态悬浮文案必须是「已关闭，人工启用后恢复」");
-  expect(closed.includes("lucide-ban"), "关闭态图标必须是 Ban");
-  expect(closed.includes('data-hover-info="trigger"'), "状态图标必须挂统一悬浮详情触发元素");
-  expect(closed.includes('tabindex="0"'), "状态图标必须可聚焦（键盘用户要能读到状态）");
+    const closed = render(createElement(StatusIcon, { kind: "closed" }));
+    expect(closed.includes('data-status-icon="closed"'), "关闭态必须渲染 closed 状态图标");
+    expect(
+      closed.includes('aria-label="已关闭，人工启用后恢复"'),
+      "关闭态悬浮文案必须是「已关闭，人工启用后恢复」",
+    );
+    expect(closed.includes("lucide-ban"), "关闭态图标必须是 Ban");
+    expect(closed.includes('data-hover-info="trigger"'), "状态图标必须挂统一悬浮详情触发元素");
+    expect(closed.includes('tabindex="0"'), "状态图标必须可聚焦（键盘用户要能读到状态）");
 
-  const cooling = render(createElement(StatusIcon, { kind: "cooling", cooldownUntilMs: 1795000000000 }));
-  expect(cooling.includes('data-status-icon="cooling"'), "冷却态必须渲染 cooling 状态图标");
-  expect(
-    /aria-label="冷却中，\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 后解除"/.test(cooling),
-    "冷却态悬浮文案必须是「冷却中，yyyy-mm-dd hh:mm:ss 后解除」，实际：" + cooling,
-  );
-  expect(cooling.includes("lucide-snowflake"), "冷却态图标必须是 Snowflake");
+    const cooling = render(
+      createElement(StatusIcon, { kind: "cooling", cooldownUntilMs: 1795000000000 }),
+    );
+    expect(cooling.includes('data-status-icon="cooling"'), "冷却态必须渲染 cooling 状态图标");
+    expect(
+      /aria-label="冷却中，\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 后解除"/.test(cooling),
+      "冷却态悬浮文案必须是「冷却中，yyyy-mm-dd hh:mm:ss 后解除」，实际：" + cooling,
+    );
+    expect(cooling.includes("lucide-snowflake"), "冷却态图标必须是 Snowflake");
 
-  const unknown = render(createElement(StatusIcon, { kind: "unknown" }));
-  expect(unknown.includes('data-status-icon="unknown"'), "未知态必须渲染 unknown 状态图标");
-  expect(unknown.includes('aria-label="状态未知"'), "未知态悬浮文案必须是「状态未知」");
-});
+    const unknown = render(createElement(StatusIcon, { kind: "unknown" }));
+    expect(unknown.includes('data-status-icon="unknown"'), "未知态必须渲染 unknown 状态图标");
+    expect(unknown.includes('aria-label="状态未知"'), "未知态悬浮文案必须是「状态未知」");
+  },
+);
 
-check("模型状态投影：normal/cooling/closed 直出；控制台不认识的状态判 unknown（不装作正常）", async () => {
-  const { modelStatusKind } = await load("/src/components/models/availability.ts");
-  expect(modelStatusKind({ enabled: true, availability: { state: "normal" } }) === "normal", "normal 必须直出 normal");
-  expect(modelStatusKind({ enabled: false, availability: { state: "closed" } }) === "closed", "closed 必须直出 closed");
-  expect(
-    modelStatusKind({ enabled: true, availability: { state: "cooling", cooldown_until_ms: Date.now() + 60000 } }) === "cooling",
-    "cooling 必须直出 cooling",
-  );
-  expect(
-    modelStatusKind({ enabled: true, availability: { state: "degraded" } }) === "unknown",
-    "控制台不认识的状态必须判 unknown（不能装作正常）",
-  );
-  expect(modelStatusKind({ enabled: false }) === "closed", "没有投影时按行自身的启停兜底");
-  expect(modelStatusKind({}) === "unknown", "既没有投影也没有启停信息时判 unknown");
-});
+check(
+  "模型状态投影：normal/cooling/closed 直出；控制台不认识的状态判 unknown（不装作正常）",
+  async () => {
+    const { modelStatusKind } = await load("/src/components/models/availability.ts");
+    expect(
+      modelStatusKind({ enabled: true, availability: { state: "normal" } }) === "normal",
+      "normal 必须直出 normal",
+    );
+    expect(
+      modelStatusKind({ enabled: false, availability: { state: "closed" } }) === "closed",
+      "closed 必须直出 closed",
+    );
+    expect(
+      modelStatusKind({
+        enabled: true,
+        availability: { state: "cooling", cooldown_until_ms: Date.now() + 60000 },
+      }) === "cooling",
+      "cooling 必须直出 cooling",
+    );
+    expect(
+      modelStatusKind({ enabled: true, availability: { state: "degraded" } }) === "unknown",
+      "控制台不认识的状态必须判 unknown（不能装作正常）",
+    );
+    expect(modelStatusKind({ enabled: false }) === "closed", "没有投影时按行自身的启停兜底");
+    expect(modelStatusKind({}) === "unknown", "既没有投影也没有启停信息时判 unknown");
+  },
+);
 
-check("模型管理：操作列内容单行不换行——flex-wrap 会把末按钮甩到第二行左缘，贴边失效（768 实测 149px）", () => {
-  const text = read("src/pages/models.tsx");
-  const wraps = (text.match(/flex flex-wrap gap-1/g) ?? []).length;
-  expect(wraps === 0, "模型表操作列内容不得 flex-wrap（当前 " + wraps + " 处）：换行时末按钮回绕到下一行左缘，最后一个按钮不再贴右边缘");
-});
+check(
+  "模型管理：操作列内容单行不换行——flex-wrap 会把末按钮甩到第二行左缘，贴边失效（768 实测 149px）",
+  () => {
+    const text = read("src/pages/models.tsx");
+    const wraps = (text.match(/flex flex-wrap gap-1/g) ?? []).length;
+    expect(
+      wraps === 0,
+      "模型表操作列内容不得 flex-wrap（当前 " +
+        wraps +
+        " 处）：换行时末按钮回绕到下一行左缘，最后一个按钮不再贴右边缘",
+    );
+  },
+);
 
 // ---------- 4.6 表格规范推广全站（W6 ticket 11） ----------
 // 票 10 在模型管理两表上立了规矩（操作列右对齐贴边 + 单行、关闭行微灰置尾、冷却行微黄、
 // 三态排序图标）；本节把同一套规矩推广到其余全部数据表并钉住，防止逐页手写再次分裂。
 
-check("表格操作列单行：全站带行操作的表操作单元格内容不得 flex-wrap（末按钮回绕第二行左缘，贴边失效）", () => {
-  // 只匹配各文件操作列内容的确切类串；工具条/表单等非操作列的 flex-wrap 用别的类串，不受影响。
-  const OFFENDING = [
-    ["src/pages/client_keys.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
-    ["src/pages/roles.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
-    ["src/components/users/users-panel.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
-    ["src/pages/upstreams.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
-    ["src/components/upstreams/models-panel.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
-    ["src/components/upstreams/keys-panel.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
-  ];
-  const problems = [];
-  for (const [file, pattern] of OFFENDING) {
-    const count = (read(file).match(new RegExp(pattern, "g")) ?? []).length;
-    if (count > 0) problems.push(file + "：操作列内容 flex-wrap（" + count + " 处）");
-  }
-  expect(problems.length === 0, "操作列必须单行不换行：\n       " + problems.join("\n       "));
-});
+check(
+  "表格操作列单行：全站带行操作的表操作单元格内容不得 flex-wrap（末按钮回绕第二行左缘，贴边失效）",
+  () => {
+    // 只匹配各文件操作列内容的确切类串；工具条/表单等非操作列的 flex-wrap 用别的类串，不受影响。
+    const OFFENDING = [
+      ["src/pages/client_keys.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
+      ["src/pages/roles.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
+      ["src/components/users/users-panel.tsx", "flex\\s+flex-wrap\\s+items-center\\s+gap-1\\.5"],
+      ["src/pages/upstreams.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
+      ["src/components/upstreams/models-panel.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
+      ["src/components/upstreams/keys-panel.tsx", "flex\\s+flex-wrap\\s+gap-1\\b"],
+    ];
+    const problems = [];
+    for (const [file, pattern] of OFFENDING) {
+      const count = (read(file).match(new RegExp(pattern, "g")) ?? []).length;
+      if (count > 0) problems.push(file + "：操作列内容 flex-wrap（" + count + " 处）");
+    }
+    expect(problems.length === 0, "操作列必须单行不换行：\n       " + problems.join("\n       "));
+  },
+);
 
 check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰 + 默认置尾", () => {
   const text = read("src/pages/client_keys.tsx");
-  expect(!text.includes('accessorKey: "status"'), "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）");
-  expect(text.includes("closedLast={keyClosedLast}"), "连接密钥必须传 closedLast={keyClosedLast}（关闭密钥默认置尾）");
-  expect(text.includes("rowTone={keyRowTone}"), "连接密钥必须传 rowTone={keyRowTone}（关闭行微灰）");
+  expect(
+    !text.includes('accessorKey: "status"'),
+    "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
+  );
+  expect(
+    text.includes("closedLast={keyClosedLast}"),
+    "连接密钥必须传 closedLast={keyClosedLast}（关闭密钥默认置尾）",
+  );
+  expect(
+    text.includes("rowTone={keyRowTone}"),
+    "连接密钥必须传 rowTone={keyRowTone}（关闭行微灰）",
+  );
 });
 
 check("用户管理：状态列删除（与操作列启停重复）——状态由行底色 + 操作文案表达", () => {
   const text = read("src/components/users/users-panel.tsx");
-  expect(!text.includes('accessorKey: "status"'), "用户表不得保留状态列（与操作列启停按钮重复；spec C11）");
+  expect(
+    !text.includes('accessorKey: "status"'),
+    "用户表不得保留状态列（与操作列启停按钮重复；spec C11）",
+  );
   expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
-  expect(text.includes("closedLast={view === \"list\" ? userClosedLast : undefined}"), "closedLast 必须只在不列表视图传入：树视图保持层级顺序不置尾（user story 42）");
-  expect(text.includes("rowTone={userRowTone}"), "用户表必须传 rowTone={userRowTone}（关闭/已删除行微灰）");
+  expect(
+    text.includes('closedLast={view === "list" ? userClosedLast : undefined}'),
+    "closedLast 必须只在不列表视图传入：树视图保持层级顺序不置尾（user story 42）",
+  );
+  expect(
+    text.includes("rowTone={userRowTone}"),
+    "用户表必须传 rowTone={userRowTone}（关闭/已删除行微灰）",
+  );
   // 状态没跟着列一起丢：关闭/已删除由行底色与操作文案表达。
   expect(text.includes("已删除"), "已删除用户仍要在操作列给出「已删除」文案");
   expect(text.includes('disabledNow ? "启用" : "关闭"'), "操作列的启停文案必须随状态切换");
@@ -1211,70 +1689,125 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
 check("上游渠道：状态列已下线（与操作列启停重复），状态由行底色 + 操作文案 + 名称徽标表达", () => {
   const text = read("src/pages/upstreams.tsx");
   expect(!text.includes('accessorKey: "enabled"'), "上游渠道表不得有状态列");
-  expect(text.includes("rowTone={upstreamRowTone}"), "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）");
+  expect(
+    text.includes("rowTone={upstreamRowTone}"),
+    "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
+  );
   expect(text.includes("partitionClosedLast("), "关闭上游仍要整页置尾");
 });
 
 check("上游渠道：server 分页模式页面层先分区再切片——关闭行排到最后一页，行色微灰", () => {
   const text = read("src/pages/upstreams.tsx");
-  expect(text.includes('from "@/lib/table-order"'), "上游渠道必须在页面层引入 partitionClosedLast（server 模式 DataTable 只见当前页）");
-  expect(text.includes("partitionClosedLast("), "pagedRows 必须先分区再 slice：关闭上游整页置尾，而不是只在当前页内置尾");
-  expect(text.includes("rowTone={upstreamRowTone}"), "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）");
+  expect(
+    text.includes('from "@/lib/table-order"'),
+    "上游渠道必须在页面层引入 partitionClosedLast（server 模式 DataTable 只见当前页）",
+  );
+  expect(
+    text.includes("partitionClosedLast("),
+    "pagedRows 必须先分区再 slice：关闭上游整页置尾，而不是只在当前页内置尾",
+  );
+  expect(
+    text.includes("rowTone={upstreamRowTone}"),
+    "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
+  );
 });
 
 check("上游详情模型表：重复状态列删除，行色与置尾复用模型可用性语义", () => {
   const text = read("src/components/upstreams/models-panel.tsx");
-  expect(!text.includes('accessorKey: "enabled"'), "上游详情模型表状态列只表达启停（enabled 徽标与操作列启停按钮重复），必须删除");
-  expect(text.includes("rowTone={modelRowTone}"), "上游详情模型表必须复用 modelRowTone（关闭微灰/冷却微黄，语义不另起一套）");
-  expect(text.includes("closedLast={modelRowRank}"), "上游详情模型表必须复用 modelRowRank（关闭置尾、冷却不置尾）");
+  expect(
+    !text.includes('accessorKey: "enabled"'),
+    "上游详情模型表状态列只表达启停（enabled 徽标与操作列启停按钮重复），必须删除",
+  );
+  expect(
+    text.includes("rowTone={modelRowTone}"),
+    "上游详情模型表必须复用 modelRowTone（关闭微灰/冷却微黄，语义不另起一套）",
+  );
+  expect(
+    text.includes("closedLast={modelRowRank}"),
+    "上游详情模型表必须复用 modelRowRank（关闭置尾、冷却不置尾）",
+  );
 });
 
-check("日志页：SortHeader 换共享三态 SortIndicator（未排序 ArrowUpDown 常驻），两态 ArrowUp/ArrowDown 移除", () => {
-  const text = read("src/pages/logs.tsx");
-  expect(text.includes('SortIndicator'), "日志服务端排序列必须复用共享 SortIndicator（三态语义不另起一套）");
-  expect(!/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text), "日志页不得再从 lucide 引两态 ArrowUp（未排序也要有可排序指示）");
-  expect(!/const Arrow = /.test(text), "日志页不得保留 asc/desc 二选一的旧图标逻辑");
-  // SortIndicator 自带 aria-label（未排序/升序/降序）；外层按钮已有「按…排序」可访问名，
-  // 图标必须 aria-hidden，否则按钮可访问名变成「按词元排序 未排序」，exact 匹配的验收断言全断。
-  expect(/aria-hidden="true"[^>]*>\s*<SortIndicator/.test(text) || text.includes('<span aria-hidden="true"><SortIndicator'), "SortIndicator 必须包在 aria-hidden 内，保持「按…排序」按钮可访问名不变");
-});
+check(
+  "日志页：SortHeader 换共享三态 SortIndicator（未排序 ArrowUpDown 常驻），两态 ArrowUp/ArrowDown 移除",
+  () => {
+    const text = read("src/pages/logs.tsx");
+    expect(
+      text.includes("SortIndicator"),
+      "日志服务端排序列必须复用共享 SortIndicator（三态语义不另起一套）",
+    );
+    expect(
+      !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
+      "日志页不得再从 lucide 引两态 ArrowUp（未排序也要有可排序指示）",
+    );
+    expect(!/const Arrow = /.test(text), "日志页不得保留 asc/desc 二选一的旧图标逻辑");
+    // SortIndicator 自带 aria-label（未排序/升序/降序）；外层按钮已有「按…排序」可访问名，
+    // 图标必须 aria-hidden，否则按钮可访问名变成「按词元排序 未排序」，exact 匹配的验收断言全断。
+    expect(
+      /aria-hidden="true"[^>]*>\s*<SortIndicator/.test(text) ||
+        text.includes('<span aria-hidden="true"><SortIndicator'),
+      "SortIndicator 必须包在 aria-hidden 内，保持「按…排序」按钮可访问名不变",
+    );
+  },
+);
 
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
   expect(text.includes("SortIndicator"), "价目表可排序列必须复用共享 SortIndicator");
-  expect(!/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text), "PriceTable 不得再从 lucide 引两态 ArrowUp/ArrowDown 做排序指示");
-  expect(/<SortIndicator direction=\{sortKey === col\.key \? sortDir : false\} \/>/.test(text), "未排序态必须渲染 direction=false（常驻 ArrowUpDown），不能只在激活时出图标");
+  expect(
+    !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
+    "PriceTable 不得再从 lucide 引两态 ArrowUp/ArrowDown 做排序指示",
+  );
+  expect(
+    /<SortIndicator direction=\{sortKey === col\.key \? sortDir : false\} \/>/.test(text),
+    "未排序态必须渲染 direction=false（常驻 ArrowUpDown），不能只在激活时出图标",
+  );
 });
 
-check("PriceTable：sticky 操作列单元格内容由表格统一 flex justify-end 包装（与 DataTable/ModelsTable 同一机制）", async () => {
-  const { PriceTable } = await load("/src/components/pricing/table.tsx");
-  const columns = [
-    { key: "name", label: "名称", cell: (row) => row.name },
-    { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
-  ];
-  const html = render(
-    createElement(PriceTable, {
-      columns,
-      rows: [{ id: "a", name: "alpha" }],
-      totalCount: 1,
-      sectionKey: "t11",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
-      emptyText: "暂无数据",
-      onClearFilters: () => {},
-      rowKey: (row) => row.id,
-    }),
-  );
-  const td = html.slice(html.lastIndexOf("<td", html.indexOf(">编辑<")), html.indexOf("</td>", html.indexOf(">编辑<")));
-  expect(td.includes("flex flex-nowrap justify-end"), "PriceTable 操作列内容必须由表格统一 flex flex-nowrap justify-end 包装（W9：单行靠右），页面不再各自手写");
-});
+check(
+  "PriceTable：sticky 操作列单元格内容由表格统一 flex justify-end 包装（与 DataTable/ModelsTable 同一机制）",
+  async () => {
+    const { PriceTable } = await load("/src/components/pricing/table.tsx");
+    const columns = [
+      { key: "name", label: "名称", cell: (row) => row.name },
+      { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
+    ];
+    const html = render(
+      createElement(PriceTable, {
+        columns,
+        rows: [{ id: "a", name: "alpha" }],
+        totalCount: 1,
+        sectionKey: "t11",
+        searchText: "",
+        onSearchChange: () => {},
+        searchPlaceholder: "搜索",
+        emptyText: "暂无数据",
+        onClearFilters: () => {},
+        rowKey: (row) => row.id,
+      }),
+    );
+    const td = html.slice(
+      html.lastIndexOf("<td", html.indexOf(">编辑<")),
+      html.indexOf("</td>", html.indexOf(">编辑<")),
+    );
+    expect(
+      td.includes("flex flex-nowrap justify-end"),
+      "PriceTable 操作列内容必须由表格统一 flex flex-nowrap justify-end 包装（W9：单行靠右），页面不再各自手写",
+    );
+  },
+);
 
 check("PriceTable：可排列表头常驻未排序 ArrowUpDown（SSR 渲染）", async () => {
   const { PriceTable } = await load("/src/components/pricing/table.tsx");
   const columns = [
     { key: "name", label: "名称", cell: (row) => row.name },
-    { key: "price", label: "单价", sortable: true, sortValue: (row) => row.price, cell: (row) => String(row.price) },
+    {
+      key: "price",
+      label: "单价",
+      sortable: true,
+      sortValue: (row) => row.price,
+      cell: (row) => String(row.price),
+    },
     { key: "note", label: "备注", cell: () => "-" },
   ];
   const html = render(
@@ -1291,61 +1824,116 @@ check("PriceTable：可排列表头常驻未排序 ArrowUpDown（SSR 渲染）",
       rowKey: (row) => row.id,
     }),
   );
-  const priceTh = html.slice(html.lastIndexOf("<th", html.indexOf(">单价<")), html.indexOf("</th>", html.indexOf(">单价<")));
-  const noteTh = html.slice(html.lastIndexOf("<th", html.indexOf(">备注<")), html.indexOf("</th>", html.indexOf(">备注<")));
+  const priceTh = html.slice(
+    html.lastIndexOf("<th", html.indexOf(">单价<")),
+    html.indexOf("</th>", html.indexOf(">单价<")),
+  );
+  const noteTh = html.slice(
+    html.lastIndexOf("<th", html.indexOf(">备注<")),
+    html.indexOf("</th>", html.indexOf(">备注<")),
+  );
   expect(priceTh.includes("lucide-arrow-up-down"), "可排序列未排序时必须常驻 ArrowUpDown 图标");
   expect(!noteTh.includes("lucide"), "不可排序列不得渲染排序图标");
 });
 
 check("上游详情密钥裸表：操作列表头右对齐、单元格内容由 KeysTable 统一 justify-end 包装", () => {
   const text = read("src/components/upstreams/keys-panel.tsx");
-  expect(/FROZEN_COLUMN_HEADER_CLASS\s*\+\s*" text-right/.test(text), "裸表操作列表头必须右对齐（与内容同侧）");
-  expect(text.includes("ACTION_CELL_WRAPPER_CLASS"), "KeysTable 必须用共享 ACTION_CELL_WRAPPER_CLASS 包装操作单元格内容，两个调用点不再各自手写");
-  expect(text.includes("ACTION_COLUMN_SIZING_CLASS"), "W9：裸表操作列必须带 ACTION_COLUMN_SIZING_CLASS（w-[1%] whitespace-nowrap，auto 布局下 max-content）");
+  expect(
+    /FROZEN_COLUMN_HEADER_CLASS\s*\+\s*" text-right/.test(text),
+    "裸表操作列表头必须右对齐（与内容同侧）",
+  );
+  expect(
+    text.includes("ACTION_CELL_WRAPPER_CLASS"),
+    "KeysTable 必须用共享 ACTION_CELL_WRAPPER_CLASS 包装操作单元格内容，两个调用点不再各自手写",
+  );
+  expect(
+    text.includes("ACTION_COLUMN_SIZING_CLASS"),
+    "W9：裸表操作列必须带 ACTION_COLUMN_SIZING_CLASS（w-[1%] whitespace-nowrap，auto 布局下 max-content）",
+  );
 });
 
-check("日志页 SortHeader（SSR）：未排序 ArrowUpDown 常驻、升序 ArrowUpNarrowWide，按钮可访问名不被图标污染", async () => {
-  const { SortHeader } = await load("/src/pages/logs.tsx");
-  const unsorted = render(
-    createElement(SortHeader, {
-      label: "词元", field: "total_tokens",
-      sort: { field: "started_at", order: "desc" },
-      onSort: () => {},
-    }),
-  );
-  expect(unsorted.includes("lucide-arrow-up-down"), "未排序的排序列必须常驻 ArrowUpDown（此前只在激活时出图标）");
-  expect(/aria-label="按词元排序"/.test(unsorted), "按钮可访问名必须是「按词元排序」");
-  expect(unsorted.includes("aria-hidden=\"true\""), "SortIndicator 必须包在 aria-hidden 内：图标状态标签不得进入按钮可访问名");
-  const asc = render(
-    createElement(SortHeader, {
-      label: "词元", field: "total_tokens",
-      sort: { field: "total_tokens", order: "asc" },
-      onSort: () => {},
-    }),
-  );
-  expect(asc.includes("lucide-arrow-up-narrow-wide"), "升序必须渲染 ArrowUpNarrowWide（上窄下宽）");
-  expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
-});
+check(
+  "日志页 SortHeader（SSR）：未排序 ArrowUpDown 常驻、升序 ArrowUpNarrowWide，按钮可访问名不被图标污染",
+  async () => {
+    const { SortHeader } = await load("/src/pages/logs.tsx");
+    const unsorted = render(
+      createElement(SortHeader, {
+        label: "词元",
+        field: "total_tokens",
+        sort: { field: "started_at", order: "desc" },
+        onSort: () => {},
+      }),
+    );
+    expect(
+      unsorted.includes("lucide-arrow-up-down"),
+      "未排序的排序列必须常驻 ArrowUpDown（此前只在激活时出图标）",
+    );
+    expect(/aria-label="按词元排序"/.test(unsorted), "按钮可访问名必须是「按词元排序」");
+    expect(
+      unsorted.includes('aria-hidden="true"'),
+      "SortIndicator 必须包在 aria-hidden 内：图标状态标签不得进入按钮可访问名",
+    );
+    const asc = render(
+      createElement(SortHeader, {
+        label: "词元",
+        field: "total_tokens",
+        sort: { field: "total_tokens", order: "asc" },
+        onSort: () => {},
+      }),
+    );
+    expect(
+      asc.includes("lucide-arrow-up-narrow-wide"),
+      "升序必须渲染 ArrowUpNarrowWide（上窄下宽）",
+    );
+    expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
+  },
+);
 
 // ---------- 7. 数字与格式化单一来源（ticket 08） ----------
 // 数字口径的边界值在这里用 vite SSR 加载真实模块断言（与 src 下的 vitest 单测互补），
 // 「不得再出现本地 formatter」用源码扫描兜住，避免口径再次分裂。
 const NUM_FORMATTER_NAMES = [
-  "fmtInt", "fmtCount", "fmtRpm", "fmtPct", "fmtPctPoint", "fmtMoney", "fmtMoneyAvg",
-  "fmtMoney6", "fmtFixed", "formatCount", "fmtCny", "fmtYuan", "fmtMicroYuan",
-  "fmtPrice", "fmtPricePerM", "fmtPriceAmount", "fmtUnitPriceMicro", "fmtThroughput",
-  "fmtCachePct", "fmtSignedMicro", "compactMoney", "formatDuration", "fmtSeconds",
-  "formatSize", "fmtFileSize",
+  "fmtInt",
+  "fmtCount",
+  "fmtRpm",
+  "fmtPct",
+  "fmtPctPoint",
+  "fmtMoney",
+  "fmtMoneyAvg",
+  "fmtMoney6",
+  "fmtFixed",
+  "formatCount",
+  "fmtCny",
+  "fmtYuan",
+  "fmtMicroYuan",
+  "fmtPrice",
+  "fmtPricePerM",
+  "fmtPriceAmount",
+  "fmtUnitPriceMicro",
+  "fmtThroughput",
+  "fmtCachePct",
+  "fmtSignedMicro",
+  "compactMoney",
+  "formatDuration",
+  "fmtSeconds",
+  "formatSize",
+  "fmtFileSize",
 ];
 
 check("数字格式：整数一律千分位、四舍五入到整数（计数/词元/TPM/尝试次数）", async () => {
   const fmt = await load("/src/lib/format.ts");
   expect(fmt.fmtInt(0) === "0", "fmtInt(0) 应为 0");
-  expect(fmt.fmtInt(565920) === "565,920", "fmtInt(565920) 应为 565,920（不得出现 565.92K 紧凑格式）");
+  expect(
+    fmt.fmtInt(565920) === "565,920",
+    "fmtInt(565920) 应为 565,920（不得出现 565.92K 紧凑格式）",
+  );
   expect(fmt.fmtInt(1234567) === "1,234,567", "fmtInt(1234567) 应为千分位整数");
   expect(fmt.fmtInt(565920.4) === "565,920", "fmtInt 必须先取整再千分位");
   expect(fmt.fmtInt(-1234.6) === "-1,235", "fmtInt 负数也要千分位且四舍五入");
-  expect(fmt.fmtInt(null) === "-" && fmt.fmtInt(Number.NaN) === "-", "fmtInt 缺值/非有限值应显示半角横线「-」");
+  expect(
+    fmt.fmtInt(null) === "-" && fmt.fmtInt(Number.NaN) === "-",
+    "fmtInt 缺值/非有限值应显示半角横线「-」",
+  );
   expect(fmt.formatCount === undefined, "formatCount 旧别名必须删除（统一用 fmtInt）");
 });
 
@@ -1377,7 +1965,10 @@ check("数字格式：金额表格两位、单请求均值四位、取消六位�
   expect(fmt.fmtMoney(null) === "-", "金额缺值显示「-」，不渲染 0");
   expect(fmt.fmtMoneyAvg(3_400, "CNY") === "¥0.0034", "单请求金额/均值必须四位小数");
   expect(fmt.fmtMoneyAvg(1_234_567) === "¥1.2346", "单请求金额四位小数四舍五入");
-  expect(fmt.fmtMoney6 === undefined && fmt.fmtYuan === undefined && fmt.fmtMicroYuan === undefined, "6 位小数与旧别名必须删除");
+  expect(
+    fmt.fmtMoney6 === undefined && fmt.fmtYuan === undefined && fmt.fmtMicroYuan === undefined,
+    "6 位小数与旧别名必须删除",
+  );
   expect(fmt.fmtCny(2_000_000) === "¥2.00", "fmtCny 仍走两位小数");
 });
 
@@ -1394,7 +1985,10 @@ check("数字格式：单价 2 位、不足 0.01 升 4 位；单价统一从 lib
 check("数字格式：吞吐与文件大小格式化也收敛到 lib/format", async () => {
   const fmt = await load("/src/lib/format.ts");
   expect(fmt.fmtThroughput(42.34) === "42.3", "吞吐 <100 保留一位小数");
-  expect(fmt.fmtThroughput(1234.5) === "1,235", "吞吐 >=100 取整并千分位（不得用 toLocaleString 自拼）");
+  expect(
+    fmt.fmtThroughput(1234.5) === "1,235",
+    "吞吐 >=100 取整并千分位（不得用 toLocaleString 自拼）",
+  );
   expect(fmt.fmtThroughput(0) === "-", "无吞吐显示「-」");
   expect(fmt.fmtFileSize(800) === "800 B", "文件大小 B 档");
   expect(fmt.fmtFileSize(1536) === "1.5 KB", "文件大小 KB 档一位小数");
@@ -1407,7 +2001,8 @@ check("数字格式：组件/页面不得重复实现数字 formatter（lib/form
     if (rel(file) === "src/lib/format.ts") continue;
     const text = readFileSync(file, "utf8");
     for (const name of NUM_FORMATTER_NAMES) {
-      if (new RegExp("function\\s+" + name + "\\s*\\(").test(text)) offenders.push(rel(file) + "：" + name);
+      if (new RegExp("function\\s+" + name + "\\s*\\(").test(text))
+        offenders.push(rel(file) + "：" + name);
     }
   }
   expect(offenders.length === 0, "仍有本地数字 formatter：\n       " + offenders.join("\n       "));
@@ -1417,7 +2012,8 @@ check("数字格式：不得用 toLocaleString 自拼千分位（统一走 fmtIn
   const bad = [];
   for (const file of sourceFiles()) {
     if (rel(file) === "src/lib/format.ts") continue;
-    if (/\.toLocaleString\(\s*(?:"en-US")?\s*\)/.test(readFileSync(file, "utf8"))) bad.push(rel(file));
+    if (/\.toLocaleString\(\s*(?:"en-US")?\s*\)/.test(readFileSync(file, "utf8")))
+      bad.push(rel(file));
   }
   expect(bad.length === 0, "以下文件绕过 fmtInt 自拼千分位：\n       " + bad.join("\n       "));
 });
@@ -1435,19 +2031,38 @@ check("数字格式：K/M/B 紧凑计数只允许图表轴使用（trend-panel�
 
 check("数字格式：图表与价目模块只做 re-export/换算，不再包 formatter", () => {
   const chart = read("src/components/dashboard/chart-format.ts");
-  expect(!/function\s+(?:fmt|format)/.test(chart), "chart-format 不得再定义 formatter，只能从 lib/format re-export");
+  expect(
+    !/function\s+(?:fmt|format)/.test(chart),
+    "chart-format 不得再定义 formatter，只能从 lib/format re-export",
+  );
   expect(chart.includes('from "@/lib/format"'), "chart-format 必须从 lib/format 转发");
   const money = read("src/components/pricing/money.ts");
-  expect(!/function\s+fmt/.test(money), "pricing/money 只保留 micro 换算，展示函数统一在 lib/format");
+  expect(
+    !/function\s+fmt/.test(money),
+    "pricing/money 只保留 micro 换算，展示函数统一在 lib/format",
+  );
   const logsFormat = read("src/components/logs/format.ts");
-  expect(!/function\s+fmtThroughput|function\s+fmtCachePct/.test(logsFormat), "吞吐/缓存比例 formatter 必须上收 lib/format");
+  expect(
+    !/function\s+fmtThroughput|function\s+fmtCachePct/.test(logsFormat),
+    "吞吐/缓存比例 formatter 必须上收 lib/format",
+  );
 });
 
 check("看板 KPI：计数/TPM 千分位整数、RPM 两位、百分比一位（不再用 K/M/B）", () => {
   const text = read("src/components/dashboard/metric-cards.tsx");
   includesAll(
     text,
-    ["fmtInt(requests)", "fmtInt(errorCount)", "fmtInt(totalTokens)", "fmtInt(tpm)", "fmtRpm(rpm)", "fmtRpm(peakRpm)", "fmtInt(peakTpm)", "fmtPct(cacheFraction)", "fmtPct(marginRate)"],
+    [
+      "fmtInt(requests)",
+      "fmtInt(errorCount)",
+      "fmtInt(totalTokens)",
+      "fmtInt(tpm)",
+      "fmtRpm(rpm)",
+      "fmtRpm(peakRpm)",
+      "fmtInt(peakTpm)",
+      "fmtPct(cacheFraction)",
+      "fmtPct(marginRate)",
+    ],
     "看板 KPI 数字口径",
   );
   expect(!/\bfmtCount\(/.test(text), "KPI 不得再使用 K/M/B 紧凑计数");
@@ -1471,7 +2086,9 @@ check("看板 KPI 渲染：大数走千分位整数，RPM 两位、百分比一�
     },
   };
   const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
-  const html = render(createElement(DashboardKpis, { data, latency, loading: false, error: null, onRetry: () => {} }));
+  const html = render(
+    createElement(DashboardKpis, { data, latency, loading: false, error: null, onRetry: () => {} }),
+  );
   expect(html.includes("565,920"), "词元必须千分位整数（不得 565.92K）");
   expect(html.includes("1,234,567"), "请求量必须千分位整数");
   expect(html.includes("2,572.01"), "RPM 必须两位小数");
@@ -1481,83 +2098,118 @@ check("看板 KPI 渲染：大数走千分位整数，RPM 两位、百分比一�
   expect(!/[0-9]+\.[0-9]+[KMB]/.test(html), "KPI 不得出现带小数的 K/M/B 紧凑格式");
 });
 
-check("看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/P50 不用 info、不再四卡共用 primary）", async () => {
-  const { DashboardKpis } = await load("/src/components/dashboard/metric-cards.tsx");
-  const { METRIC_ICONS } = await load("/src/lib/metric-icons.ts");
-  const data = {
-    currency: "CNY",
-    totals: {
-      requests: 1_234_567,
-      error_count: 12,
-      input_tokens: 400_000,
-      cache_read_tokens: 150_000,
-      cache_write_tokens: 15_920,
-      output_tokens: 0,
-      tokens: 565_920,
-      active_minutes: 480,
-      peak_rpm: 123.456,
-      peak_tpm: 4567.89,
-      charge_micro: 12_345_678,
-      cost_micro: 8_765_432,
-    },
-  };
-  const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
-  // 费用 / 成本·毛利率 卡受权限控制；预填 /api/v1/auth/me 缓存让八卡全部渲染。
-  const { PermissionsProvider } = await load("/src/lib/permissions.ts");
-  const { AUTH_ME_QUERY_KEY } = await load("/src/lib/auth.ts");
-  queryClient.setQueryData(AUTH_ME_QUERY_KEY, {
-    id: "u-1",
-    username: "admin",
-    name: "管理员",
-    role: "admin",
-    status: "active",
-    permissions: ["billing:spend", "billing:cost"],
-  });
-  const html = render(
-    createElement(
-      PermissionsProvider,
-      null,
-      createElement(DashboardKpis, { data, latency, loading: false, error: null, onRetry: () => {} }),
-    ),
-  );
+check(
+  "看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/P50 不用 info、不再四卡共用 primary）",
+  async () => {
+    const { DashboardKpis } = await load("/src/components/dashboard/metric-cards.tsx");
+    const { METRIC_ICONS } = await load("/src/lib/metric-icons.ts");
+    const data = {
+      currency: "CNY",
+      totals: {
+        requests: 1_234_567,
+        error_count: 12,
+        input_tokens: 400_000,
+        cache_read_tokens: 150_000,
+        cache_write_tokens: 15_920,
+        output_tokens: 0,
+        tokens: 565_920,
+        active_minutes: 480,
+        peak_rpm: 123.456,
+        peak_tpm: 4567.89,
+        charge_micro: 12_345_678,
+        cost_micro: 8_765_432,
+      },
+    };
+    const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
+    // 费用 / 成本·毛利率 卡受权限控制；预填 /api/v1/auth/me 缓存让八卡全部渲染。
+    const { PermissionsProvider } = await load("/src/lib/permissions.ts");
+    const { AUTH_ME_QUERY_KEY } = await load("/src/lib/auth.ts");
+    queryClient.setQueryData(AUTH_ME_QUERY_KEY, {
+      id: "u-1",
+      username: "admin",
+      name: "管理员",
+      role: "admin",
+      status: "active",
+      permissions: ["billing:spend", "billing:cost"],
+    });
+    const html = render(
+      createElement(
+        PermissionsProvider,
+        null,
+        createElement(DashboardKpis, {
+          data,
+          latency,
+          loading: false,
+          error: null,
+          onRetry: () => {},
+        }),
+      ),
+    );
 
-  // ① 文字 + 图标形状双编码：八张卡的标签文字都在，图标形状八卡八形、各自对应指标语义。
-  const labels = ["请求量", "词元", "缓存", "费用", "成本 · 毛利率", "P50 延迟", "RPM 请求/分", "TPM 词元/分"];
-  for (const label of labels) expect(html.includes(label), "缺少 KPI 卡片：" + label);
-  // 只取每个 svg 的第一个图标类名：lucide 还会把别名（如 layers-3）追加进 class，别把别名当图形。
-  const icons = [...html.matchAll(/class="lucide lucide-([a-z0-9-]+)/g)].map((match) => match[1]);
-  const uniqueIcons = [...new Set(icons)];
-  expect(uniqueIcons.length === 8, "八卡图标形状必须互不相同，实际：" + uniqueIcons.join("、"));
-  includesAll(
-    uniqueIcons.join("、"),
-    ["activity", "layers", "database", "receipt", "circle-dollar-sign", "gauge", "timer", "zap"],
-    "KPI 图标语义",
-  );
-  expect(!uniqueIcons.includes("wallet"), "成本不再用泛用的 Wallet 图标");
-  expect(html.includes("h-4 w-4"), "指标图标必须 16px（h-4 w-4）");
+    // ① 文字 + 图标形状双编码：八张卡的标签文字都在，图标形状八卡八形、各自对应指标语义。
+    const labels = [
+      "请求量",
+      "词元",
+      "缓存",
+      "费用",
+      "成本 · 毛利率",
+      "P50 延迟",
+      "RPM 请求/分",
+      "TPM 词元/分",
+    ];
+    for (const label of labels) expect(html.includes(label), "缺少 KPI 卡片：" + label);
+    // 只取每个 svg 的第一个图标类名：lucide 还会把别名（如 layers-3）追加进 class，别把别名当图形。
+    const icons = [...html.matchAll(/class="lucide lucide-([a-z0-9-]+)/g)].map((match) => match[1]);
+    const uniqueIcons = [...new Set(icons)];
+    expect(uniqueIcons.length === 8, "八卡图标形状必须互不相同，实际：" + uniqueIcons.join("、"));
+    includesAll(
+      uniqueIcons.join("、"),
+      ["activity", "layers", "database", "receipt", "circle-dollar-sign", "gauge", "timer", "zap"],
+      "KPI 图标语义",
+    );
+    expect(!uniqueIcons.includes("wallet"), "成本不再用泛用的 Wallet 图标");
+    expect(html.includes("h-4 w-4"), "指标图标必须 16px（h-4 w-4）");
 
-  // ② 配色：轻盈分类 tint，至少 6 种可区分色；缓存紫、P50 绿，都不再是 info 蓝灰。
-  const badgeTones = [...html.matchAll(/bg-\[var\(--badge-([a-z]+)-bg\)\]/g)].map((match) => match[1]);
-  // brand 分类走 primary 15% 浅底（ui/icon-badge 既有定义），其余分类走 badge 色板。
-  const brandCount = (html.match(/bg-primary\/15/g) || []).length;
-  expect(badgeTones.length + brandCount === 8, "八卡图标底色必须全部走分类 tint（badge 色板 + brand）");
-  const uniqueTones = [...new Set(badgeTones)];
-  const distinctTints = uniqueTones.length + (brandCount > 0 ? 1 : 0);
-  expect(distinctTints >= 6, "分类 tint 至少 6 种可区分色，实际：" + uniqueTones.join("、") + (brandCount > 0 ? "、brand" : ""));
-  expect(uniqueTones.includes("cache"), "缓存必须用 cache 分类色（紫），不得再是 info 灰");
-  expect(uniqueTones.includes("latency"), "P50 延迟必须用 latency 分类色（绿），不得再是 info 灰");
-  expect(!badgeTones.includes("info"), "KPI 图标不得再用 info 灰");
-  expect(brandCount <= 1, "最多一张卡用 primary/brand，不能再四张卡共用 primary");
+    // ② 配色：轻盈分类 tint，至少 6 种可区分色；缓存紫、P50 绿，都不再是 info 蓝灰。
+    const badgeTones = [...html.matchAll(/bg-\[var\(--badge-([a-z]+)-bg\)\]/g)].map(
+      (match) => match[1],
+    );
+    // brand 分类走 primary 15% 浅底（ui/icon-badge 既有定义），其余分类走 badge 色板。
+    const brandCount = (html.match(/bg-primary\/15/g) || []).length;
+    expect(
+      badgeTones.length + brandCount === 8,
+      "八卡图标底色必须全部走分类 tint（badge 色板 + brand）",
+    );
+    const uniqueTones = [...new Set(badgeTones)];
+    const distinctTints = uniqueTones.length + (brandCount > 0 ? 1 : 0);
+    expect(
+      distinctTints >= 6,
+      "分类 tint 至少 6 种可区分色，实际：" +
+        uniqueTones.join("、") +
+        (brandCount > 0 ? "、brand" : ""),
+    );
+    expect(uniqueTones.includes("cache"), "缓存必须用 cache 分类色（紫），不得再是 info 灰");
+    expect(
+      uniqueTones.includes("latency"),
+      "P50 延迟必须用 latency 分类色（绿），不得再是 info 灰",
+    );
+    expect(!badgeTones.includes("info"), "KPI 图标不得再用 info 灰");
+    expect(brandCount <= 1, "最多一张卡用 primary/brand，不能再四张卡共用 primary");
 
-  // ③ 成本/毛利率/费用三个金钱语义图标互相区分。
-  expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.margin.icon, "成本与毛利率图标必须区分");
-  expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.charge.icon, "成本与费用图标必须区分");
-  expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "P50 与 RPM 图标必须区分");
-});
+    // ③ 成本/毛利率/费用三个金钱语义图标互相区分。
+    expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.margin.icon, "成本与毛利率图标必须区分");
+    expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.charge.icon, "成本与费用图标必须区分");
+    expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "P50 与 RPM 图标必须区分");
+  },
+);
 
 check("日志：费用列两行（金额 + 明细），金额两位、毛利一位", () => {
   const text = read("src/pages/logs.tsx");
-  includesAll(text, ["fmtMoney(item.charge_micro", "fmtMoney(item.cost_micro", "利 ", "fmtPct(marginPct)"], "日志费用列");
+  includesAll(
+    text,
+    ["fmtMoney(item.charge_micro", "fmtMoney(item.cost_micro", "利 ", "fmtPct(marginPct)"],
+    "日志费用列",
+  );
   expect(!text.includes("fmtMoney6"), "日志费用列不得再用 6 位小数");
   const detail = read("src/components/logs/log-detail-drawer.tsx");
   expect(detail.includes("fmtMoneyAvg("), "单请求金额必须四位小数（fmtMoneyAvg）");
@@ -1628,10 +2280,7 @@ check("日志路由链：每轮状态/上游/模型/耗时，失败箭头在行�
   expect(html.includes("lucide-trophy"), "成功轮行首使用奖杯图标");
   expect(html.includes("text-danger"), "失败轮行首箭头为红色");
   expect(html.includes("text-success"), "成功轮行首奖杯为绿色");
-  expect(
-    html.split("<details").length - 1 === 1,
-    "成功轮不得渲染可展开控件，只有失败轮可展开",
-  );
+  expect(html.split("<details").length - 1 === 1, "成功轮不得渲染可展开控件，只有失败轮可展开");
   expect(!html.includes("路由链 ·"), "标题只写「路由链」，尝试次数放到模型旁触发器");
 });
 
@@ -1643,44 +2292,62 @@ check("日志路由链：无 attempts 显示「无链路记录」，不伪造链
   expect(!html.includes("<details"), "无 attempts 不得渲染尝试详情");
 });
 
-check("日志页：模型格 attempts>0 分叉图标开 popover，独立尝试列删除（W7 ticket 06 接线）", async () => {
-  const { RequestAttemptChainPopover } = await load("/src/components/logs/request-attempt-chain.tsx");
-  const trigger = render(
-    createElement(RequestAttemptChainPopover, {
-      eventId: "mev_1005",
-      attemptsCount: 3,
-      totalDurationMs: 180,
-    }),
-  );
-  includesAll(trigger, ['data-slot="log-attempts-trigger"', "查看 3 次尝试的路由链", "·", "尝试 3 次", "aria-label"], "分叉图标按钮");
-  const page = read("src/pages/logs.tsx");
-  includesAll(page, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
-  expect(!page.includes('id: "attempts"'), "独立尝试列必须删除");
-  expect(!page.includes('header: "尝试"'), "不得再有「尝试」表头");
-  expect(!page.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
-  expect(!page.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
-  const drawer = read("src/components/logs/log-detail-drawer.tsx");
-  includesAll(
-    drawer,
-    ["request-attempt-chain", "RequestAttemptChain", "NoChainRecord", "use-log-attempts"],
-    "详情抽屉复用路由链组件",
-  );
-  expect(
-    !drawer.includes('queryKey: ["log-attempts"'),
-    "抽屉不得自己再拉一份路由链数据，必须复用共享 hook",
-  );
-  expect(!drawer.includes("attemptDotClass"), "抽屉不得再维护第二套尝试行渲染");
-});
+check(
+  "日志页：模型格 attempts>0 分叉图标开 popover，独立尝试列删除（W7 ticket 06 接线）",
+  async () => {
+    const { RequestAttemptChainPopover } = await load(
+      "/src/components/logs/request-attempt-chain.tsx",
+    );
+    const trigger = render(
+      createElement(RequestAttemptChainPopover, {
+        eventId: "mev_1005",
+        attemptsCount: 3,
+        totalDurationMs: 180,
+      }),
+    );
+    includesAll(
+      trigger,
+      ['data-slot="log-attempts-trigger"', "查看 3 次尝试的路由链", "·", "尝试 3 次", "aria-label"],
+      "分叉图标按钮",
+    );
+    const page = read("src/pages/logs.tsx");
+    includesAll(page, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
+    expect(!page.includes('id: "attempts"'), "独立尝试列必须删除");
+    expect(!page.includes('header: "尝试"'), "不得再有「尝试」表头");
+    expect(!page.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
+    expect(!page.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
+    const drawer = read("src/components/logs/log-detail-drawer.tsx");
+    includesAll(
+      drawer,
+      ["request-attempt-chain", "RequestAttemptChain", "NoChainRecord", "use-log-attempts"],
+      "详情抽屉复用路由链组件",
+    );
+    expect(
+      !drawer.includes('queryKey: ["log-attempts"'),
+      "抽屉不得自己再拉一份路由链数据，必须复用共享 hook",
+    );
+    expect(!drawer.includes("attemptDotClass"), "抽屉不得再维护第二套尝试行渲染");
+  },
+);
 
 check("mock：多尝试失败行与行级错误摘要可用于演示路由链", async () => {
   const { createMemoryLogs } = await load("/src/lib/control-plane/memory-logs.ts");
   const logs = createMemoryLogs();
-  const page = await logs.list({ query: "", pageSize: 200, offset: 0, sort: "started_at", order: "desc" });
+  const page = await logs.list({
+    query: "",
+    pageSize: 200,
+    offset: 0,
+    sort: "started_at",
+    order: "desc",
+  });
   const withChain = page.items.find((item) => item.has_attempts && item.http_status >= 400);
   expect(Boolean(withChain), "mock 必须有一行上游失败但带 attempts 的日志");
   expect(withChain.attempts_count > 0, "失败行的 attempts_count 必须 > 0");
   const chain = await logs.attempts(withChain.event_id);
-  expect(chain.attempts.length === withChain.attempts_count, "mock 尝试链长度必须与 attempts_count 一致");
+  expect(
+    chain.attempts.length === withChain.attempts_count,
+    "mock 尝试链长度必须与 attempts_count 一致",
+  );
   const { rowErrorText } = await load("/src/components/logs/error-summary.ts");
   const lastFailed = [...chain.attempts].reverse().find((attempt) => attempt.status_code >= 400);
   expect(Boolean(lastFailed), "mock 尝试链必须包含失败尝试");
@@ -1706,11 +2373,18 @@ check("金额：全站组件不再出现 6 位小数格式化", () => {
   expect(bad.length === 0, "仍在使用 6 位小数：" + bad.join("、"));
 });
 
-check("设计审计 §5：数字口径更新为千分位整数 / RPM 2 位 / 百分比 1 位 / 金额 2 位、单请求 4 位", () => {
-  const text = read("../docs/DESIGN-AUDIT.md");
-  includesAll(text, ["千分位整数", "RPM", "2 位小数", "1 位小数", "单请求", "图表轴"], "DESIGN-AUDIT §5");
-  expect(!/6 位小数/.test(text), "DESIGN-AUDIT 不得再保留金额 6 位小数的旧规则");
-});
+check(
+  "设计审计 §5：数字口径更新为千分位整数 / RPM 2 位 / 百分比 1 位 / 金额 2 位、单请求 4 位",
+  () => {
+    const text = read("../docs/DESIGN-AUDIT.md");
+    includesAll(
+      text,
+      ["千分位整数", "RPM", "2 位小数", "1 位小数", "单请求", "图表轴"],
+      "DESIGN-AUDIT §5",
+    );
+    expect(!/6 位小数/.test(text), "DESIGN-AUDIT 不得再保留金额 6 位小数的旧规则");
+  },
+);
 
 check("术语表 §5：RPM 2 位、TPM 整数、缓存命中率 1 位", () => {
   const text = read("../docs/GLOSSARY.md");
@@ -1720,10 +2394,20 @@ check("术语表 §5：RPM 2 位、TPM 整数、缓存命中率 1 位", () => {
 // ---------- 5. 上游「路由与模型」测试入口（W5 ticket 07） ----------
 check("上游详情 Tab：四页签含「路由与模型」，旧「路由与映射」全站清零", async () => {
   const shared = await load("/src/components/upstreams/shared.ts");
-  expect(Array.isArray(shared.UPSTREAM_TABS), "shared.ts 必须导出 UPSTREAM_TABS（Tab 文案单一来源）");
-  expect(shared.UPSTREAM_TABS.length === 4, "上游详情必须四个 Tab，实际 " + shared.UPSTREAM_TABS.length);
+  expect(
+    Array.isArray(shared.UPSTREAM_TABS),
+    "shared.ts 必须导出 UPSTREAM_TABS（Tab 文案单一来源）",
+  );
+  expect(
+    shared.UPSTREAM_TABS.length === 4,
+    "上游详情必须四个 Tab，实际 " + shared.UPSTREAM_TABS.length,
+  );
   const labels = shared.UPSTREAM_TABS.map((item) => item.label);
-  includesAll(labels.join("、"), ["连接与模型", "路由与模型", "请求与响应", "其他设置"], "上游详情 Tab");
+  includesAll(
+    labels.join("、"),
+    ["连接与模型", "路由与模型", "请求与响应", "其他设置"],
+    "上游详情 Tab",
+  );
   const routing = shared.UPSTREAM_TABS.find((item) => item.key === "routing");
   expect(routing && routing.label === "路由与模型", "路由与模型 Tab 的 key 必须是 routing");
   const stale = [];
@@ -1745,12 +2429,15 @@ check("列表页「测试」：只跳转详情「路由与模型」Tab，不再�
   expect(href === "/upstreams/up_01?tab=routing", "跳转地址必须带 ?tab=routing，实际 " + href);
 });
 
-check("密钥数：旧库未迁移时提示运行 migrate_multikey_v2（has_api_key 不再回退 api_key_enc）", () => {
-  const page = read("src/pages/upstreams.tsx");
-  includesAll(page, ["migrate_multikey_v2", "旧库"], "旧库密钥迁移提示");
-  const types = read("src/types.ts");
-  expect(!types.includes("legacy?: boolean"), "UpstreamKey.legacy 已不再由后端返回，必须删除");
-});
+check(
+  "密钥数：旧库未迁移时提示运行 migrate_multikey_v2（has_api_key 不再回退 api_key_enc）",
+  () => {
+    const page = read("src/pages/upstreams.tsx");
+    includesAll(page, ["migrate_multikey_v2", "旧库"], "旧库密钥迁移提示");
+    const types = read("src/types.ts");
+    expect(!types.includes("legacy?: boolean"), "UpstreamKey.legacy 已不再由后端返回，必须删除");
+  },
+);
 
 check("详情页 URL 参数：?tab=routing 定位「路由与模型」，非法值回落连接与模型", async () => {
   const shared = await load("/src/components/upstreams/shared.ts");
@@ -1760,7 +2447,11 @@ check("详情页 URL 参数：?tab=routing 定位「路由与模型」，非法�
   expect(shared.resolveUpstreamTab(null) === "connection", "缺省页签必须是连接与模型");
   expect(shared.resolveUpstreamTab("routingx") === "connection", "非法页签必须回落连接与模型");
   const page = read("src/pages/upstream_detail.tsx");
-  includesAll(page, ["useSearchParams", "resolveUpstreamTab", "UPSTREAM_TABS"], "详情页 URL 参数接线");
+  includesAll(
+    page,
+    ["useSearchParams", "resolveUpstreamTab", "UPSTREAM_TABS"],
+    "详情页 URL 参数接线",
+  );
 });
 
 check("路由与模型面板：单模型/全部测试 + 内置测试凭据 + 串行进度可取消 + 结果写入日志", () => {
@@ -1768,8 +2459,16 @@ check("路由与模型面板：单模型/全部测试 + 内置测试凭据 + 串
   includesAll(
     panel,
     [
-      "全部测试", "拉取模型", "测试结果", "测试专用", "写入使用日志", "清空结果",
-      "probe.run(", "probe.cancel", "probe.clear", "probe.session",
+      "全部测试",
+      "拉取模型",
+      "测试结果",
+      "测试专用",
+      "写入使用日志",
+      "清空结果",
+      "probe.run(",
+      "probe.cancel",
+      "probe.clear",
+      "probe.session",
     ],
     "路由与模型面板接线",
   );
@@ -1788,42 +2487,97 @@ check("路由与模型面板：单模型/全部测试 + 内置测试凭据 + 串
 
 check("模型探测纯逻辑：结果徽章语义/失败与超时分类/串行进度/取消", async () => {
   const probe = await load("/src/components/upstreams/model-probe.ts");
-  const item = (patch) => ({ model_id: "um_01", model: "glm-5.3", ok: true, status: 200, latency_ms: 123, error_type: "", message: "", ...patch });
+  const item = (patch) => ({
+    model_id: "um_01",
+    model: "glm-5.3",
+    ok: true,
+    status: 200,
+    latency_ms: 123,
+    error_type: "",
+    message: "",
+    ...patch,
+  });
   const ok = probe.probeResultView(item({}));
-  expect(ok.label === "连通" && ok.tone === "success", "成功行必须是 连通/success，实际 " + ok.label + "/" + ok.tone);
+  expect(
+    ok.label === "连通" && ok.tone === "success",
+    "成功行必须是 连通/success，实际 " + ok.label + "/" + ok.tone,
+  );
   expect(ok.latencyText === "123 ms", "成功行必须显示延迟，实际 " + ok.latencyText);
-  const fail = probe.probeResultView(item({ ok: false, status: 401, error_type: "http", message: "上游返回 HTTP 401：invalid key（sk-***）" }));
+  const fail = probe.probeResultView(
+    item({
+      ok: false,
+      status: 401,
+      error_type: "http",
+      message: "上游返回 HTTP 401：invalid key（sk-***）",
+    }),
+  );
   expect(fail.label === "失败" && fail.tone === "danger", "HTTP 失败行必须是 失败/danger");
-  expect(fail.detail.includes("HTTP 401") && fail.detail.includes("sk-***"), "失败行必须展示后端已脱敏的错误信息");
-  const timeout = probe.probeResultView(item({ ok: false, status: 0, error_type: "timeout", message: "请求超时（20 秒）" }));
+  expect(
+    fail.detail.includes("HTTP 401") && fail.detail.includes("sk-***"),
+    "失败行必须展示后端已脱敏的错误信息",
+  );
+  const timeout = probe.probeResultView(
+    item({ ok: false, status: 0, error_type: "timeout", message: "请求超时（20 秒）" }),
+  );
   expect(timeout.label === "超时" && timeout.tone === "warning", "超时行必须是 超时/warning");
-  const refused = probe.probeResultView(item({ ok: false, status: 0, error_type: "connection", message: "连接失败：boom" }));
-  expect(refused.label === "连接失败" && refused.tone === "danger", "连接失败行必须是 连接失败/danger");
+  const refused = probe.probeResultView(
+    item({ ok: false, status: 0, error_type: "connection", message: "连接失败：boom" }),
+  );
+  expect(
+    refused.label === "连接失败" && refused.tone === "danger",
+    "连接失败行必须是 连接失败/danger",
+  );
 
   let session = probe.emptyProbeSession();
-  expect(session.running === false && session.done === 0 && session.total === 0, "空会话必须是未运行/0 进度");
+  expect(
+    session.running === false && session.done === 0 && session.total === 0,
+    "空会话必须是未运行/0 进度",
+  );
   session = probe.probeReducer(session, { type: "start", total: 22, keyId: "" });
   expect(session.running === true && session.total === 22, "start 后必须进入运行中并记录总数");
   session = probe.probeReducer(session, { type: "begin", modelId: "um_01" });
   expect(session.currentModelId === "um_01", "begin 必须标记当前模型");
   session = probe.probeReducer(session, { type: "item", item: item({}) });
-  expect(session.done === 1 && session.results.um_01.ok === true, "item 必须累加进度并保存会话结果");
+  expect(
+    session.done === 1 && session.results.um_01.ok === true,
+    "item 必须累加进度并保存会话结果",
+  );
   expect(session.currentModelId === null, "item 后必须清空当前模型");
   const summary = probe.probeSummary(session);
-  expect(summary.done === 1 && summary.total === 22 && summary.ok === 1 && summary.failed === 0, "进度摘要必须如实统计");
+  expect(
+    summary.done === 1 && summary.total === 22 && summary.ok === 1 && summary.failed === 0,
+    "进度摘要必须如实统计",
+  );
   expect(summary.percent === 5, "1/22 进度必须四舍五入为 5%，实际 " + summary.percent);
   session = probe.probeReducer(session, { type: "finish", cancelled: true });
-  expect(session.running === false && session.cancelled === true, "finish(cancelled) 必须结束运行并标记已取消");
+  expect(
+    session.running === false && session.cancelled === true,
+    "finish(cancelled) 必须结束运行并标记已取消",
+  );
   const cleared = probe.probeReducer(session, { type: "reset" });
-  expect(cleared.running === false && cleared.done === 0 && Object.keys(cleared.results).length === 0, "reset 必须清空会话结果");
+  expect(
+    cleared.running === false && cleared.done === 0 && Object.keys(cleared.results).length === 0,
+    "reset 必须清空会话结果",
+  );
 
   // 行内单模型「测试」只更新该行、不清空本次会话其他结果；「全部测试」整体重测。
-  let merged = probe.probeReducer(probe.emptyProbeSession(), { type: "start", total: 1, keyId: "", reset: false });
+  let merged = probe.probeReducer(probe.emptyProbeSession(), {
+    type: "start",
+    total: 1,
+    keyId: "",
+    reset: false,
+  });
   merged = probe.probeReducer(merged, { type: "item", item: item({ model_id: "um_a" }) });
   merged = probe.probeReducer(merged, { type: "start", total: 1, keyId: "", reset: false });
   merged = probe.probeReducer(merged, {
     type: "item",
-    item: item({ model_id: "um_b", ok: false, status: 500, error_type: "http", message: "上游返回 HTTP 500" }),
+    item: item({
+      model_id: "um_b",
+      ok: false,
+      status: 500,
+      error_type: "http",
+      message: "上游返回 HTTP 500",
+    }),
   });
   expect(Object.keys(merged.results).length === 2, "单模型测试必须保留本次会话其他行的结果");
   const rerun = probe.probeReducer(merged, { type: "start", total: 2, keyId: "", reset: true });
@@ -1833,18 +2587,64 @@ check("模型探测纯逻辑：结果徽章语义/失败与超时分类/串行�
 check("模型探测展示：失败行红色错误、超时琥珀、进度 N/M 与取消入口（SSR）", async () => {
   const probe = await load("/src/components/upstreams/model-probe.ts");
   const probeView = await load("/src/components/upstreams/model-probe-view.tsx");
-  const okHtml = render(createElement(probeView.ModelProbeBadge, { item: { model_id: "a", model: "glm", ok: true, status: 200, latency_ms: 123, error_type: "", message: "" } }));
+  const okHtml = render(
+    createElement(probeView.ModelProbeBadge, {
+      item: {
+        model_id: "a",
+        model: "glm",
+        ok: true,
+        status: 200,
+        latency_ms: 123,
+        error_type: "",
+        message: "",
+      },
+    }),
+  );
   expect(okHtml.includes("连通"), "成功徽章必须渲染「连通」");
   expect(okHtml.includes("bg-success-soft"), "成功徽章必须用 success 语义色");
   expect(okHtml.includes("123 ms"), "成功徽章必须显示延迟");
-  const failHtml = render(createElement(probeView.ModelProbeBadge, { item: { model_id: "b", model: "glm", ok: false, status: 401, latency_ms: 80, error_type: "http", message: "上游返回 HTTP 401：invalid key" } }));
-  expect(failHtml.includes("失败") && failHtml.includes("bg-danger-soft"), "失败徽章必须是 danger 语义色");
+  const failHtml = render(
+    createElement(probeView.ModelProbeBadge, {
+      item: {
+        model_id: "b",
+        model: "glm",
+        ok: false,
+        status: 401,
+        latency_ms: 80,
+        error_type: "http",
+        message: "上游返回 HTTP 401：invalid key",
+      },
+    }),
+  );
+  expect(
+    failHtml.includes("失败") && failHtml.includes("bg-danger-soft"),
+    "失败徽章必须是 danger 语义色",
+  );
   expect(failHtml.includes("HTTP 401"), "失败行必须展示脱敏错误信息");
   expect(failHtml.includes("text-danger-text"), "失败信息必须用危险语义色");
-  const timeoutHtml = render(createElement(probeView.ModelProbeBadge, { item: { model_id: "c", model: "glm", ok: false, status: 0, latency_ms: 0, error_type: "timeout", message: "请求超时（20 秒）" } }));
-  expect(timeoutHtml.includes("超时") && timeoutHtml.includes("bg-warning-soft"), "超时徽章必须是 warning 语义色");
+  const timeoutHtml = render(
+    createElement(probeView.ModelProbeBadge, {
+      item: {
+        model_id: "c",
+        model: "glm",
+        ok: false,
+        status: 0,
+        latency_ms: 0,
+        error_type: "timeout",
+        message: "请求超时（20 秒）",
+      },
+    }),
+  );
+  expect(
+    timeoutHtml.includes("超时") && timeoutHtml.includes("bg-warning-soft"),
+    "超时徽章必须是 warning 语义色",
+  );
 
-  let session = probe.probeReducer(probe.emptyProbeSession(), { type: "start", total: 22, keyId: "" });
+  let session = probe.probeReducer(probe.emptyProbeSession(), {
+    type: "start",
+    total: 22,
+    keyId: "",
+  });
   session = probe.probeReducer(session, { type: "begin", modelId: "um_03" });
   const html = render(createElement(probeView.ModelProbeProgress, { session, onCancel: () => {} }));
   expect(html.includes("/22"), "进度必须显示 N/M");
@@ -1854,26 +2654,51 @@ check("模型探测展示：失败行红色错误、超时琥珀、进度 N/M �
 
 check("原语复用：脏表单底栏不透明、进度用 ui/spinner；冷却模式卡用 ToggleGroup 单选", () => {
   const dirty = read("src/components/ui/dirty-field.tsx");
-  expect(!dirty.includes("backdrop-blur") && !dirty.includes("bg-surface/95"), "脏表单底栏必须不透明（不做半透明 + 背景模糊）");
-  expect(!dirty.includes("animate-spin") && !dirty.includes("Loader2"), "脏表单进度必须复用 ui/spinner，不手写旋转动画");
+  expect(
+    !dirty.includes("backdrop-blur") && !dirty.includes("bg-surface/95"),
+    "脏表单底栏必须不透明（不做半透明 + 背景模糊）",
+  );
+  expect(
+    !dirty.includes("animate-spin") && !dirty.includes("Loader2"),
+    "脏表单进度必须复用 ui/spinner，不手写旋转动画",
+  );
   includesAll(dirty, ["@/components/ui/spinner", "<Spinner"], "脏表单进度指示器");
   const cooldown = read("src/components/models/cooldown-panel.tsx");
-  includesAll(cooldown, ["ToggleGroup", "ToggleGroupItem", 'type="single"'], "冷却模式卡必须复用 ui/toggle-group 单选");
+  includesAll(
+    cooldown,
+    ["ToggleGroup", "ToggleGroupItem", 'type="single"'],
+    "冷却模式卡必须复用 ui/toggle-group 单选",
+  );
   expect(!cooldown.includes("function ModeCard"), "冷却模式不得再手写 aria-pressed 按钮");
 });
 
 // ---------- 8. 公开模型成员编排术语：上游渠道/模型（W5 ticket 14） ----------
 check("成员编排：展示名统一「上游渠道/模型」，术语不单用「渠道」", async () => {
   const { memberChipLabel } = await load("/src/components/models/member-chip.ts");
-  expect(memberChipLabel("zai-01", "glm-5.3") === "zai-01/glm-5.3", "成员展示名必须是「上游渠道/模型」");
+  expect(
+    memberChipLabel("zai-01", "glm-5.3") === "zai-01/glm-5.3",
+    "成员展示名必须是「上游渠道/模型」",
+  );
   expect(memberChipLabel(undefined, "glm-5.3") === "glm-5.3", "上游渠道缺失时只显示模型名");
   const page = read("src/components/models/public-model-page.tsx");
   includesAll(page, ["MemberChipFlow"], "公开模型单页成员段必须用成员表格（MemberChipFlow）");
-  expect(!page.includes("MemberBoard"), "成员段必须替换掉一行一模型的 MemberBoard（ticket 13 遗留）");
+  expect(
+    !page.includes("MemberBoard"),
+    "成员段必须替换掉一行一模型的 MemberBoard（ticket 13 遗留）",
+  );
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
     flow,
-    ["优先级", "搜索上游渠道或模型", 'data-slot="member-table"', 'data-slot="member-table-head"', 'data-slot="member-row"', 'data-slot="member-candidate-chip"', "@/components/ui/button", "末位兜底"],
+    [
+      "优先级",
+      "搜索上游渠道或模型",
+      'data-slot="member-table"',
+      'data-slot="member-table-head"',
+      'data-slot="member-row"',
+      'data-slot="member-candidate-chip"',
+      "@/components/ui/button",
+      "末位兜底",
+    ],
     "成员表格结构",
   );
   for (const file of [
@@ -1891,7 +2716,10 @@ check("成员编排：展示名统一「上游渠道/模型」，术语不单用
 // ---------- 五期：分流图隐藏阶段（ticket 01）----------
 check("分流图隐藏阶段：前端不做跨接重连，隐藏集合作为后端 collapse 参数", () => {
   const chart = read("src/components/dashboard/flow-chart.tsx");
-  expect(!chart.includes("splice"), "flow-chart.tsx 仍在前端 splice 重接桑基边（W5 已改后端 collapse 投影）");
+  expect(
+    !chart.includes("splice"),
+    "flow-chart.tsx 仍在前端 splice 重接桑基边（W5 已改后端 collapse 投影）",
+  );
   includesAll(chart, ["hiddenStages", "canHideMore", "至少保留两个可见阶段"], "分流图隐藏阶段守卫");
   const reports = read("src/components/dashboard/use-reports.ts");
   includesAll(reports, ["collapse", "narrowedKey"], "flow collapse 请求参数");
@@ -1916,7 +2744,7 @@ check("分流图票 17：replaceMerge 替换 series、轴右竖排、搜索左�
     chart,
     [
       'id: "flow-sankey"',
-      "replaceMerge: [\"series\"]",
+      'replaceMerge: ["series"]',
       'data-slot="flow-stage-axis"',
       'data-slot="flow-search-input"',
       "仅显示搜索目标",
@@ -1926,7 +2754,10 @@ check("分流图票 17：replaceMerge 替换 series、轴右竖排、搜索左�
   );
   expect(!chart.includes("已隐藏："), "flow-chart 不得再渲染「已隐藏」芯片块（卡片高度跳动源）");
   const dash = read("src/pages/dashboard.tsx");
-  expect(!dash.includes("RequestChain"), "看板不得再引用 RequestChain（独立请求链路面板已删，组件留给登录页）");
+  expect(
+    !dash.includes("RequestChain"),
+    "看板不得再引用 RequestChain（独立请求链路面板已删，组件留给登录页）",
+  );
   includesAll(dash, ["查看分流"], "页头必须保留查看分流入口");
   includesAll(
     read("src/lib/reports/flow-search.ts"),
@@ -1934,7 +2765,11 @@ check("分流图票 17：replaceMerge 替换 series、轴右竖排、搜索左�
     "搜索闭包纯函数层",
   );
   const panel = read("src/components/dashboard/trend-panel.tsx");
-  includesAll(panel, ["FLOW_SERVER_SEARCH_MIN_NODES", "serverNarrowed"], "大数据搜索必须走后端 q（前端不硬算）");
+  includesAll(
+    panel,
+    ["FLOW_SERVER_SEARCH_MIN_NODES", "serverNarrowed"],
+    "大数据搜索必须走后端 q（前端不硬算）",
+  );
   const hooks = read("src/components/dashboard/use-reports.ts");
   includesAll(hooks, ["focus", "q", "topN"], "flow hook 透传 focus/q/topN（后端聚合过滤）");
 });
@@ -1956,9 +2791,15 @@ check("错误通知去重：同因失败窗口内只产生一条通知", async (
   store.clearNotifications();
   const push = store.pushErrorNotificationOnce;
   const key = "INTERNAL_ERROR|internal server error";
-  const first = push({ title: "查询失败", description: "INTERNAL_ERROR：x", dedupeKey: key }, 1_000);
+  const first = push(
+    { title: "查询失败", description: "INTERNAL_ERROR：x", dedupeKey: key },
+    1_000,
+  );
   const dup = push({ title: "查询失败", description: "INTERNAL_ERROR：y", dedupeKey: key }, 2_000);
-  const other = push({ title: "查询失败", description: "NOT_FOUND：z", dedupeKey: "NOT_FOUND|z" }, 2_100);
+  const other = push(
+    { title: "查询失败", description: "NOT_FOUND：z", dedupeKey: "NOT_FOUND|z" },
+    2_100,
+  );
   expect(first === true && dup === false, "窗口内同因失败必须去重（第二次不落新通知）");
   expect(other === true, "不同原因的失败各记一条");
   expect(store.getNotificationsSnapshot().length === 2, "一次失败只产生一条通知");
@@ -1972,7 +2813,10 @@ check("错误通知去重：同因失败窗口内只产生一条通知", async (
 
 check("错误治理接线：main.tsx retry 接策略函数，control-plane 请求层查询失败进通知中心", () => {
   const main = read("src/main.tsx");
-  expect(main.includes("queryRetry"), "main.tsx 必须把 queries.retry 接到 lib/query-retry 的策略函数");
+  expect(
+    main.includes("queryRetry"),
+    "main.tsx 必须把 queries.retry 接到 lib/query-retry 的策略函数",
+  );
   const adapter = read("src/lib/control-plane/http-adapter.ts");
   includesAll(
     adapter,
@@ -1982,7 +2826,10 @@ check("错误治理接线：main.tsx retry 接策略函数，control-plane 请�
   // 查询错误不逐查询弹 toast：每个 toast.error 都必须直接落在非查询（写操作）分支里。
   const toasts = (adapter.match(/toast\.error/g) ?? []).length;
   const guarded = (adapter.match(/if \(!isQuery\) \{\s*toast\.error/g) ?? []).length;
-  expect(toasts > 0 && toasts === guarded, "http-adapter.ts 的每个 toast.error 都必须在 !isQuery（写操作）分支内");
+  expect(
+    toasts > 0 && toasts === guarded,
+    "http-adapter.ts 的每个 toast.error 都必须在 !isQuery（写操作）分支内",
+  );
 });
 
 // ---------- 六期：模型试验思考等级与模型能力声明（W6 ticket 18）----------
@@ -2040,7 +2887,8 @@ check("思考档位全集与标签：default..max 七档，default 的语义是�
 check("档位收敛：有声明按声明保序，未声明回退全部档位，非法值不产生空选择器", async () => {
   const { reasoningLevelOptions, normalizeDeclaredDefault } = await load("/src/lib/chat/params.ts");
   expect(
-    JSON.stringify(reasoningLevelOptions(["low", "default"])) === JSON.stringify(["low", "default"]),
+    JSON.stringify(reasoningLevelOptions(["low", "default"])) ===
+      JSON.stringify(["low", "default"]),
     "有声明时按声明保序收敛",
   );
   expect(reasoningLevelOptions([]).length === 7, "空声明回退全部七档");
@@ -2058,7 +2906,10 @@ check("chat 判定：model_type === chat 才显示思考档位", async () => {
   const { isChatModel } = await load("/src/lib/chat/params.ts");
   expect(isChatModel(t18ChatInfo()) === true, "chat 模型必须判定为 chat");
   expect(isChatModel(t18EmbeddingInfo()) === false, "embedding 模型不得判定为 chat");
-  expect(isChatModel(null) === false && isChatModel(undefined) === false, "无模型数据不得判定为 chat");
+  expect(
+    isChatModel(null) === false && isChatModel(undefined) === false,
+    "无模型数据不得判定为 chat",
+  );
 });
 
 check("参数面板：仅 chat 模型渲染思考档位控件，厂商开关移除", async () => {
@@ -2082,26 +2933,35 @@ check("参数面板：仅 chat 模型渲染思考档位控件，厂商开关移�
   expect(!noInfoHtml.includes("思考档位"), "无模型能力数据时不显示思考档位控件");
 });
 
-check("模型对话框：底部档位随模型能力收敛（Radix Dialog 走 Portal，SSR 不落 DOM，按源码契约钉住）", () => {
-  const src = read("src/components/playground/model-dialog.tsx");
-  includesAll(
-    src,
-    [
-      "chatParams.thinkingOptions(modelInfo?.parameters.reasoning_levels)",
-      "chatParams.isChatModel(modelInfo)",
-    ],
-    "对话框档位行必须按模型声明收敛且仅 chat 模型显示",
-  );
-  expect(!src.includes('"不指定"') && !src.includes("thinking 开关"), "旧的不指定/厂商开关档位必须移除");
-  // W0 票 b499441 的全仓格式化把这句话折成了两行；按空白归一化比对，别把换行当成文案缺失。
-  expect(src.replace(/\s+/g, " ").includes("默认档不发送 reasoning_effort"), "default 档位语义要有提示文案（空白归一化后比对）");
-  const page = read("src/pages/playground.tsx");
-  includesAll(
-    page,
-    ["chatParams.normalizeThinking", "modelInfo={activeModelInfo}"],
-    "页面必须把模型能力传给对话框并按声明默认档初始化",
-  );
-});
+check(
+  "模型对话框：底部档位随模型能力收敛（Radix Dialog 走 Portal，SSR 不落 DOM，按源码契约钉住）",
+  () => {
+    const src = read("src/components/playground/model-dialog.tsx");
+    includesAll(
+      src,
+      [
+        "chatParams.thinkingOptions(modelInfo?.parameters.reasoning_levels)",
+        "chatParams.isChatModel(modelInfo)",
+      ],
+      "对话框档位行必须按模型声明收敛且仅 chat 模型显示",
+    );
+    expect(
+      !src.includes('"不指定"') && !src.includes("thinking 开关"),
+      "旧的不指定/厂商开关档位必须移除",
+    );
+    // W0 票 b499441 的全仓格式化把这句话折成了两行；按空白归一化比对，别把换行当成文案缺失。
+    expect(
+      src.replace(/\s+/g, " ").includes("默认档不发送 reasoning_effort"),
+      "default 档位语义要有提示文案（空白归一化后比对）",
+    );
+    const page = read("src/pages/playground.tsx");
+    includesAll(
+      page,
+      ["chatParams.normalizeThinking", "modelInfo={activeModelInfo}"],
+      "页面必须把模型能力传给对话框并按声明默认档初始化",
+    );
+  },
+);
 
 check("上游模型编辑器：只声明思考档位集合，默认档编辑控件已删除（W8 票06）", () => {
   // W8 票06：上游模型只声明能力（reasoning_levels）；默认档归公开模型/模型试验，
@@ -2112,9 +2972,15 @@ check("上游模型编辑器：只声明思考档位集合，默认档编辑控�
     ["REASONING_LEVELS", "reasoning_levels", "toggleReasoningLevel"],
     "上游模型编辑器必须能声明思考档位集合",
   );
-  expect(!src.includes("default_reasoning_level"), "上游模型编辑器不得再直接编辑默认思考档（默认档归公开模型/试验）");
+  expect(
+    !src.includes("default_reasoning_level"),
+    "上游模型编辑器不得再直接编辑默认思考档（默认档归公开模型/试验）",
+  );
   expect(!src.includes("默认思考档"), "默认思考档选择器必须删除（W8 票06）");
-  expect(src.includes('placeholder="留空 = 不声明"') === false, "推理档位自由文本输入必须移除（改为声明档位集合）");
+  expect(
+    src.includes('placeholder="留空 = 不声明"') === false,
+    "推理档位自由文本输入必须移除（改为声明档位集合）",
+  );
 });
 
 // ---------- 六期：模型试验输出参数真实转发（W6 ticket 19）----------
@@ -2169,9 +3035,8 @@ check("stop 行内校验：超 4 条与空条目各自有提示，正常输入�
 });
 
 check("输出上限：登记值优先，未登记回退安全默认 32768", async () => {
-  const { maxOutputTokensFor, validateChatParams, DEFAULT_MAX_OUTPUT_TOKENS } = await load(
-    "/src/lib/chat/params.ts",
-  );
+  const { maxOutputTokensFor, validateChatParams, DEFAULT_MAX_OUTPUT_TOKENS } =
+    await load("/src/lib/chat/params.ts");
   const { EMPTY_PLAYGROUND_PARAMS } = await load("/src/lib/playground-params.ts");
   expect(maxOutputTokensFor(128000) === 128000, "登记值直接采用");
   expect(maxOutputTokensFor(0) === DEFAULT_MAX_OUTPUT_TOKENS, "0 = 未声明，回退默认");
@@ -2225,7 +3090,10 @@ check("参数面板：stop 单行 input、上限回退如实标注（SSR 渲染�
   expect(src.includes("逗号分隔"), "stop 占位与文案必须是逗号分隔语义");
   const html = render(createElement(ParamsPanel, props(null)));
   expect(html.includes('id="playground-stop"'), "stop 字段保留原 id");
-  expect(!/<textarea[^>]*id="playground-stop"/.test(html), "stop 必须是单行 input，不再是多行 textarea");
+  expect(
+    !/<textarea[^>]*id="playground-stop"/.test(html),
+    "stop 必须是单行 input，不再是多行 textarea",
+  );
   expect(html.includes("未登记"), "无能力数据时必须如实标注上限回退");
   const registeredHtml = render(createElement(ParamsPanel, props(t18ChatInfo())));
   expect(!registeredHtml.includes("未登记"), "已登记上限时不显示回退标注");
@@ -2256,7 +3124,10 @@ check("发送路径：页面校验用所选模型登记值，面板说明与控�
   );
   const sendTurn = read("src/lib/chat/send-turn.ts");
   includesAll(sendTurn, ["...params"], "参数表结果必须整包进请求体");
-  expect(!lib.includes("RESERVED_BODY_KEYS"), "保留键裁决已收敛到后端 relay，前端不得再有一份平行名单");
+  expect(
+    !lib.includes("RESERVED_BODY_KEYS"),
+    "保留键裁决已收敛到后端 relay，前端不得再有一份平行名单",
+  );
   includesAll(
     lib,
     [
@@ -2286,11 +3157,22 @@ check("公开模型紧凑布局：基本信息三列、策略三张横向卡片"
   // 基本信息三列（名称/备注/启用）：桌面 md 三列，窄屏单列堆叠；策略不再混进基本信息。
   includesAll(
     page,
-    ['data-slot="basic-fields-grid"', "grid grid-cols-1", "md:grid-cols-3", 'data-slot="field-name"', 'data-slot="field-note"', 'data-slot="field-enabled"'],
+    [
+      'data-slot="basic-fields-grid"',
+      "grid grid-cols-1",
+      "md:grid-cols-3",
+      'data-slot="field-name"',
+      'data-slot="field-note"',
+      'data-slot="field-enabled"',
+    ],
     "基本信息三列",
   );
   // 策略三张横向卡片：三种模式一排可比较，窄屏堆叠。
-  includesAll(page, ['data-slot="strategy-cards"', "md:grid-cols-3", 'data-slot="strategy-card"'], "策略三横卡");
+  includesAll(
+    page,
+    ['data-slot="strategy-cards"', "md:grid-cols-3", 'data-slot="strategy-card"'],
+    "策略三横卡",
+  );
   const dirty = read("src/components/ui/dirty-field.tsx");
   expect(!dirty.includes("pl-2.5"), "脏字段不得再加左 padding（pl-2.5 会改变字段宽度）");
 });
@@ -2299,12 +3181,25 @@ check("公开模型页头保存：保存/状态/未保存数量固定页头、�
   const page = read("src/components/models/public-model-page.tsx");
   includesAll(
     page,
-    ["sticky top-0", 'data-slot="header-save"', "DirtySummary", "DirtySaveButton", 'data-slot="readonly-summary"', "<details"],
+    [
+      "sticky top-0",
+      'data-slot="header-save"',
+      "DirtySummary",
+      "DirtySaveButton",
+      'data-slot="readonly-summary"',
+      "<details",
+    ],
     "页头保存与只读摘要折叠",
   );
-  expect(!page.includes("DirtyFooter"), "保存动作条已上移页头，公开模型页不得再渲染底部 DirtyFooter");
+  expect(
+    !page.includes("DirtyFooter"),
+    "保存动作条已上移页头，公开模型页不得再渲染底部 DirtyFooter",
+  );
   // W8 票06：页头未保存数量由摘要统一呈现（计数 + 恢复全部）；计数徽章固定槽只用于分组标题。
-  expect(!page.includes("DirtyCountBadge"), "公开模型页头不得重复渲染计数徽章（未保存数量由 DirtySummary 统一呈现）");
+  expect(
+    !page.includes("DirtyCountBadge"),
+    "公开模型页头不得重复渲染计数徽章（未保存数量由 DirtySummary 统一呈现）",
+  );
   // DirtyField（W7 ticket 12 收口）：去掉左侧 2px 警示线，变脏只换浅黄背景；
   // 标记槽绝对定位不占布局（不插下方行、不加左 padding）。
   const dirty = read("src/components/ui/dirty-field.tsx");
@@ -2313,40 +3208,53 @@ check("公开模型页头保存：保存/状态/未保存数量固定页头、�
     ['data-slot="dirty-marker"', "absolute", "bg-warning-soft", "已修改", "恢复"],
     "绝对定位标记槽与文字/图标信号",
   );
-  expect(!dirty.includes("dirty-bar"), "脏字段不得再渲染左侧警示线 dirty-bar（W7 ticket 12 A 方案）");
+  expect(
+    !dirty.includes("dirty-bar"),
+    "脏字段不得再渲染左侧警示线 dirty-bar（W7 ticket 12 A 方案）",
+  );
   expect(!/inset-y-0 left-0|w-0\.5/.test(dirty), "不得用绝对定位竖条变相恢复左侧警示线");
   expect(!/\bmt-0\.5\b/.test(dirty), "标记槽不得用文档流 margin（插行会推挤布局）");
   // PageHeader（W7 ticket 12 预置回归）：说明行与 actions 行解耦——说明列宽不再
   // 随 actions 变化，脏态徽章变宽不得把说明挤到折行（页头高度必须稳定）。
   const header = read("src/components/layout/page-header.tsx");
-  includesAll(header, ['data-slot="page-head-row"', "text-pretty", "max-w-[76ch]"], "页头标题行与说明行");
+  includesAll(
+    header,
+    ['data-slot="page-head-row"', "text-pretty", "max-w-[76ch]"],
+    "页头标题行与说明行",
+  );
   expect(
-    header.indexOf('data-slot="page-head-row"') !== -1
-      && header.lastIndexOf("text-pretty") > header.indexOf('data-slot="page-head-row"'),
+    header.indexOf('data-slot="page-head-row"') !== -1 &&
+      header.lastIndexOf("text-pretty") > header.indexOf('data-slot="page-head-row"'),
     "说明必须在 page-head-row 之后独立成行（与 actions 宽度解耦）",
   );
-  expect(!header.includes("flex flex-wrap items-end justify-between gap-3"), "不得恢复说明与 actions 同行互斥占宽的旧布局");
-});
-
-check("成员编排容器：桌面左7右5栅格（W9 左侧成员卡加宽）、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
-  const flow = read("src/components/models/member-chip-flow.tsx");
-  includesAll(
-    flow,
-    [
-      'data-slot="member-board-grid"',
-      "lg:grid-cols-12",
-      'data-slot="member-board-left"',
-      'data-slot="member-board-right"',
-      "lg:col-span-7",
-      "lg:col-span-5",
-      'data-slot="member-column-head"',
-      'data-slot="member-scroll"',
-      "max-h-[min(60vh,560px)]",
-      "overflow-y-auto",
-    ],
-    "成员编排两栏容器",
+  expect(
+    !header.includes("flex flex-wrap items-end justify-between gap-3"),
+    "不得恢复说明与 actions 同行互斥占宽的旧布局",
   );
 });
+
+check(
+  "成员编排容器：桌面左7右5栅格（W9 左侧成员卡加宽）、两栏 min(60vh,560px) 内部滚动、列头固定",
+  () => {
+    const flow = read("src/components/models/member-chip-flow.tsx");
+    includesAll(
+      flow,
+      [
+        'data-slot="member-board-grid"',
+        "lg:grid-cols-12",
+        'data-slot="member-board-left"',
+        'data-slot="member-board-right"',
+        "lg:col-span-7",
+        "lg:col-span-5",
+        'data-slot="member-column-head"',
+        'data-slot="member-scroll"',
+        "max-h-[min(60vh,560px)]",
+        "overflow-y-auto",
+      ],
+      "成员编排两栏容器",
+    );
+  },
+);
 
 // ---------- 十、公开模型成员编排行内编辑与分组候选（W6 ticket 15）----------
 check("成员编排行内编辑：行内字段按策略收敛、候选按上游分组 chip、搜索固定滚动区外", () => {
@@ -2365,59 +3273,139 @@ check("成员编排行内编辑：行内字段按策略收敛、候选按上游�
     ],
     "行内编辑行",
   );
-  expect(/disabled=\{mode !== "weighted"\}/.test(flow), "权重字段必须按策略 disabled（weighted 才可编辑）");
-  expect(/disabled=\{mode !== "conditional"\}/.test(flow), "条件字段必须按策略 disabled（conditional 才可编辑）");
-  expect(!flow.includes("@/components/ui/combobox"), "候选区不得再用 Combobox 单控件（票15 换按上游分组 chip）");
+  expect(
+    /disabled=\{mode !== "weighted"\}/.test(flow),
+    "权重字段必须按策略 disabled（weighted 才可编辑）",
+  );
+  expect(
+    /disabled=\{mode !== "conditional"\}/.test(flow),
+    "条件字段必须按策略 disabled（conditional 才可编辑）",
+  );
+  expect(
+    !flow.includes("@/components/ui/combobox"),
+    "候选区不得再用 Combobox 单控件（票15 换按上游分组 chip）",
+  );
   expect(!flow.includes("MemberChipEditor"), "行内编辑直接落在成员行上，不得保留点击展开式编辑器");
   // 候选：按上游渠道分组渲染（candidateGroups + filterCandidateGroups 复用），chip 点击即加入。
   includesAll(
     flow,
-    ["candidateGroups(", "filterCandidateGroups(", 'data-slot="member-candidate-group"', 'data-slot="member-candidate-chip"', "加入成员"],
+    [
+      "candidateGroups(",
+      "filterCandidateGroups(",
+      'data-slot="member-candidate-group"',
+      'data-slot="member-candidate-chip"',
+      "加入成员",
+    ],
     "候选分组 chip",
   );
   // 搜索框固定在滚动区外：右栏里搜索框必须出现在 member-scroll 之前（列头槽位）。
   const right = flow.slice(flow.indexOf('data-slot="member-board-right"'));
   const searchAt = right.indexOf('aria-label="搜索上游渠道或模型"');
   const scrollAt = right.indexOf('data-slot="member-scroll"');
-  expect(searchAt >= 0 && scrollAt > searchAt, "候选搜索框必须渲染在 member-scroll 之前（固定在滚动区外）");
+  expect(
+    searchAt >= 0 && scrollAt > searchAt,
+    "候选搜索框必须渲染在 member-scroll 之前（固定在滚动区外）",
+  );
   // 大列表：候选超预算截断渲染并提供「展开全部」，避免上千模型把页面拉到无限长。
   includesAll(flow, ["CANDIDATE_CHIP_BUDGET", "展开全部"], "大列表预算截断");
 });
 
 // ---------- W7 ticket 05：已选成员表格化（输入前置 + chevron 展开 + 候选原位 + 列头对齐）----------
-check("成员表格（W7 票05）：输入前置表头按策略收敛、行内 chevron、候选原位双态、列头对齐槽位", async () => {
-  const flowView = await load("/src/components/models/member-chip-flow.tsx");
-  const upstreamModels = [
-    { id: "um_01", upstream_id: "up_01", name: "glm-5.3", upstream_name: "zai-01", model_type: "chat", enabled: true, created_at_ms: 0 },
-    { id: "um_02", upstream_id: "up_01", name: "glm-5.3-flash", upstream_name: "zai-01", model_type: "chat", enabled: true, created_at_ms: 0 },
-    { id: "um_03", upstream_id: "up_01", name: "glm-4.6", upstream_name: "zai-01", model_type: "chat", enabled: true, created_at_ms: 0 },
-  ];
-  const members = [
-    { upstream_model_id: "um_01", priority: "1", weight: "2", when: "" },
-    { upstream_model_id: "um_02", priority: "2", weight: "1", when: "" },
-  ];
-  const renderMode = (mode) =>
-    render(createElement(flowView.MemberChipFlow, { members, upstreamModels, fallbackNames: new Map(), mode, onChange: () => {} }));
-  const failover = renderMode("failover");
-  const weighted = renderMode("weighted");
-  const conditional = renderMode("conditional");
-  // W9 表头固定：展开/优先级/权重/条件/成员 / 上游 五列在所有策略下都渲染（列宽稳定），
-  // 非当前策略的字段只是 disabled，不再隐藏列导致表头跳变。
-  for (const [mode, html] of [["failover", failover], ["weighted", weighted], ["conditional", conditional]]) {
-    includesAll(html, ["展开", "优先级", "权重", "条件", "成员 / 上游"], mode + " 表头");
-  }
-  expect(!failover.includes("表达式"), "W9 成员条件列统一叫「条件」，不再有「表达式」列");
-  // 每行显式展开控件（chevron），展开态由 aria-expanded 表达。
-  expect((failover.match(/data-slot="member-row-expand"/g) ?? []).length === 2, "每行一个展开 chevron");
-  expect(failover.includes('aria-expanded="false"'), "chevron 必须 aria-expanded 标记展开态");
-  expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
-  // 候选原位双态：全量渲染，已选灰显（data-selected）+ ×（aria-label 变取消选择）。
-  expect((failover.match(/data-slot="member-candidate-chip"/g) ?? []).length === 3, "候选全量原位渲染");
-  expect((failover.match(/data-selected="true"/g) ?? []).length === 2, "已选候选必须灰显标记");
-  includesAll(failover, ["取消选择成员 zai-01/glm-5.3", "加入成员 zai-01/glm-4.6", 'aria-pressed="true"', 'aria-pressed="false"'], "候选灰显双态");
-  // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-9）之后，y 对齐由浏览器验收断言。
-  includesAll(failover, ['data-slot="member-column-head"', 'data-slot="member-table-head"', 'data-slot="member-candidate-head"'], "列头对齐槽位");
-});
+check(
+  "成员表格（W7 票05）：输入前置表头按策略收敛、行内 chevron、候选原位双态、列头对齐槽位",
+  async () => {
+    const flowView = await load("/src/components/models/member-chip-flow.tsx");
+    const upstreamModels = [
+      {
+        id: "um_01",
+        upstream_id: "up_01",
+        name: "glm-5.3",
+        upstream_name: "zai-01",
+        model_type: "chat",
+        enabled: true,
+        created_at_ms: 0,
+      },
+      {
+        id: "um_02",
+        upstream_id: "up_01",
+        name: "glm-5.3-flash",
+        upstream_name: "zai-01",
+        model_type: "chat",
+        enabled: true,
+        created_at_ms: 0,
+      },
+      {
+        id: "um_03",
+        upstream_id: "up_01",
+        name: "glm-4.6",
+        upstream_name: "zai-01",
+        model_type: "chat",
+        enabled: true,
+        created_at_ms: 0,
+      },
+    ];
+    const members = [
+      { upstream_model_id: "um_01", priority: "1", weight: "2", when: "" },
+      { upstream_model_id: "um_02", priority: "2", weight: "1", when: "" },
+    ];
+    const renderMode = (mode) =>
+      render(
+        createElement(flowView.MemberChipFlow, {
+          members,
+          upstreamModels,
+          fallbackNames: new Map(),
+          mode,
+          onChange: () => {},
+        }),
+      );
+    const failover = renderMode("failover");
+    const weighted = renderMode("weighted");
+    const conditional = renderMode("conditional");
+    // W9 表头固定：展开/优先级/权重/条件/成员 / 上游 五列在所有策略下都渲染（列宽稳定），
+    // 非当前策略的字段只是 disabled，不再隐藏列导致表头跳变。
+    for (const [mode, html] of [
+      ["failover", failover],
+      ["weighted", weighted],
+      ["conditional", conditional],
+    ]) {
+      includesAll(html, ["展开", "优先级", "权重", "条件", "成员 / 上游"], mode + " 表头");
+    }
+    expect(!failover.includes("表达式"), "W9 成员条件列统一叫「条件」，不再有「表达式」列");
+    // 每行显式展开控件（chevron），展开态由 aria-expanded 表达。
+    expect(
+      (failover.match(/data-slot="member-row-expand"/g) ?? []).length === 2,
+      "每行一个展开 chevron",
+    );
+    expect(failover.includes('aria-expanded="false"'), "chevron 必须 aria-expanded 标记展开态");
+    expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
+    // 候选原位双态：全量渲染，已选灰显（data-selected）+ ×（aria-label 变取消选择）。
+    expect(
+      (failover.match(/data-slot="member-candidate-chip"/g) ?? []).length === 3,
+      "候选全量原位渲染",
+    );
+    expect((failover.match(/data-selected="true"/g) ?? []).length === 2, "已选候选必须灰显标记");
+    includesAll(
+      failover,
+      [
+        "取消选择成员 zai-01/glm-5.3",
+        "加入成员 zai-01/glm-4.6",
+        'aria-pressed="true"',
+        'aria-pressed="false"',
+      ],
+      "候选灰显双态",
+    );
+    // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-9）之后，y 对齐由浏览器验收断言。
+    includesAll(
+      failover,
+      [
+        'data-slot="member-column-head"',
+        'data-slot="member-table-head"',
+        'data-slot="member-candidate-head"',
+      ],
+      "列头对齐槽位",
+    );
+  },
+);
 
 // ---------- 十一、通知中心紧凑布局与密钥弹窗二元按钮（W6 ticket 13）----------
 // 行结构与 hover 详情是真实渲染面：NotificationRow 与 BrandLockup 同惯例导出，
@@ -2436,14 +3424,23 @@ const t13Notification = (overrides) => ({
 check("通知行：时间在标题行尾（time[datetime]）、图标与标题垂直居中、正文单行省略", async () => {
   const { NotificationRow } = await load("/src/components/layout/notification-center.tsx");
   const html = render(createElement(NotificationRow, { item: t13Notification() }));
-  expect(/<time[^>]+datetime="2026-11-21T/i.test(html), "时间必须是带 datetime 的 time 元素（机器可读）");
+  expect(
+    /<time[^>]+datetime="2026-11-21T/i.test(html),
+    "时间必须是带 datetime 的 time 元素（机器可读）",
+  );
   // 时间在标题行尾：DOM 顺序 title → time → 正文（li 的 title 属性也含全文，所以按元素锚点定序）。
   const titleAt = html.indexOf('data-slot="notification-title"');
   const timeAt = html.indexOf('data-slot="notification-time"');
   const descAt = html.indexOf('data-slot="notification-desc"');
-  expect(titleAt >= 0 && timeAt > titleAt && descAt > timeAt, "时间必须在标题行内（title 元素之后、正文元素之前）");
+  expect(
+    titleAt >= 0 && timeAt > titleAt && descAt > timeAt,
+    "时间必须在标题行内（title 元素之后、正文元素之前）",
+  );
   const headTag = html.match(/<div[^>]*data-slot="notification-head"[^>]*>/)?.[0] ?? "";
-  expect(headTag.includes("flex items-center justify-between"), "标题行必须 flex items-center justify-between（时间行尾对齐）");
+  expect(
+    headTag.includes("flex items-center justify-between"),
+    "标题行必须 flex items-center justify-between（时间行尾对齐）",
+  );
   const timeTag = html.match(/<time[^>]*data-slot="notification-time"[^>]*>/)?.[0] ?? "";
   expect(timeTag.includes("shrink-0"), "时间必须 shrink-0，不得被长标题挤压换行");
   // 图标垂直居中：16px 图标对 20px 标题行高（text-2sm），mt-0.5 = (20-16)/2 恰好居中。
@@ -2477,7 +3474,10 @@ check("密钥弹窗：只有复制与关闭两个同尺寸按钮，复制反馈�
   const src = read("src/components/users/one-time-secret-dialog.tsx");
   // Radix Dialog 走 Portal，SSR 不落 DOM（同 model-dialog 先例）：按源码契约钉住。
   expect((src.match(/<Button/g) ?? []).length === 2, "弹窗 footer 只能有复制与关闭两个按钮");
-  expect(!src.includes("再次复制") && !src.includes("showRecopy"), "同义的「再次复制」必须移除（与「复制」同动作同入口）");
+  expect(
+    !src.includes("再次复制") && !src.includes("showRecopy"),
+    "同义的「再次复制」必须移除（与「复制」同动作同入口）",
+  );
   expect(!/\bsize=/.test(src), "复制与关闭必须同尺寸（默认 h-10，不得一个 sm 一个 default）");
   expect(/<Button[^>]*>\s*复制\s*<\/Button>/.test(src), "缺少复制按钮（主操作，default 尺寸）");
   expect(/<Button[^>]*>\s*关闭\s*<\/Button>/.test(src), "缺少关闭按钮（ghost 变体，default 尺寸）");
@@ -2513,62 +3513,120 @@ check("登录页：可见但克制的多层柔光渐变——login-gradient 工�
   const start = css.indexOf("@utility login-gradient");
   const block = css.slice(start, css.indexOf("}", start) + 1);
   expect(block.includes("gradient("), "login-gradient 必须是渐变背景（不是纯色）");
-  expect(block.includes("color-mix(in oklab"), "渐变必须用 color-mix 半透明混合（低饱和，不遮正文）");
+  expect(
+    block.includes("color-mix(in oklab"),
+    "渐变必须用 color-mix 半透明混合（低饱和，不遮正文）",
+  );
   expect(block.includes("var(--"), "渐变色必须走语义 token，明暗主题自适应");
-  expect(!/animation|animate|@keyframes/.test(block), "login-gradient 必须静态：不得含 animation/keyframes（票12：静态不动画）");
+  expect(
+    !/animation|animate|@keyframes/.test(block),
+    "login-gradient 必须静态：不得含 animation/keyframes（票12：静态不动画）",
+  );
   // W7 票13：多层柔光——至少三层 radial 色场，单层混合强度受上限约束（克制、低饱和）。
-  const layerSegments = block.split(/(?=(?:radial|linear|conic)-gradient\()/g).filter((part) => /gradient\(/.test(part));
+  const layerSegments = block
+    .split(/(?=(?:radial|linear|conic)-gradient\()/g)
+    .filter((part) => /gradient\(/.test(part));
   const radialSegments = layerSegments.filter((part) => part.startsWith("radial-gradient("));
-  expect(radialSegments.length >= 3, "login-gradient 至少要 3 层 radial-gradient 柔光色场，实际 " + radialSegments.length);
+  expect(
+    radialSegments.length >= 3,
+    "login-gradient 至少要 3 层 radial-gradient 柔光色场，实际 " + radialSegments.length,
+  );
   for (const segment of radialSegments) {
-    const mixes = [...segment.matchAll(/color-mix\(in oklab, var\(--[\w-]+\) (\d+)%, transparent\)/g)].map((m) => Number(m[1]));
+    const mixes = [
+      ...segment.matchAll(/color-mix\(in oklab, var\(--[\w-]+\) (\d+)%, transparent\)/g),
+    ].map((m) => Number(m[1]));
     expect(mixes.length >= 1, "色场层必须用 color-mix 走语义 token 混色：" + segment.trim());
     for (const percent of mixes) {
-      expect(percent <= 22, "单层色场强度 " + percent + "% 超过 22% 上限（低饱和、克制、不压正文）：" + segment.trim());
+      expect(
+        percent <= 22,
+        "单层色场强度 " + percent + "% 超过 22% 上限（低饱和、克制、不压正文）：" + segment.trim(),
+      );
     }
   }
   const page = read("src/pages/login.tsx");
   expect(page.includes("login-gradient"), "登录页根容器必须使用 login-gradient");
   expect(!page.includes("animate-"), "登录页不得使用任何 animate-* 动效类（背景静态）");
   // 浏览器验收按 data-slot 选根容器（不以类名存在为准）：截图取样与计算样式落到同一元素。
-  expect(page.includes('data-slot="login-root"'), "登录页根容器必须带 data-slot=login-root（浏览器验收按槽位取样）");
+  expect(
+    page.includes('data-slot="login-root"'),
+    "登录页根容器必须带 data-slot=login-root（浏览器验收按槽位取样）",
+  );
 });
 
 check("登录页：三态主题复用全站 useTheme——不另起 theme 存储，选项带 aria-pressed", async () => {
   const page = read("src/pages/login.tsx");
-  expect(page.includes('from "@/lib/theme"'), "登录页必须复用 @/lib/theme 的 useTheme（全站同一份主题状态与持久化）");
-  expect(!page.includes("localStorage"), "登录页不得直接读写 localStorage（主题持久化归 lib/theme 单一来源）");
-  expect(!page.includes("slipstream.theme"), "登录页不得私存主题 key（与 index.html 反闪烁脚本/lib/theme 同源）");
+  expect(
+    page.includes('from "@/lib/theme"'),
+    "登录页必须复用 @/lib/theme 的 useTheme（全站同一份主题状态与持久化）",
+  );
+  expect(
+    !page.includes("localStorage"),
+    "登录页不得直接读写 localStorage（主题持久化归 lib/theme 单一来源）",
+  );
+  expect(
+    !page.includes("slipstream.theme"),
+    "登录页不得私存主题 key（与 index.html 反闪烁脚本/lib/theme 同源）",
+  );
   const html = await renderLogin();
   expect(html.includes('data-slot="login-theme"'), "登录页必须渲染三态主题切换器（login-theme）");
   for (const name of ["浅色", "深色", "跟随系统"]) {
     expect(html.includes('aria-label="' + name + '"'), "主题切换器缺少选项：" + name);
   }
-  expect((html.match(/aria-pressed="/g) ?? []).length >= 3, "三态选项必须带 aria-pressed 可访问状态");
+  expect(
+    (html.match(/aria-pressed="/g) ?? []).length >= 3,
+    "三态选项必须带 aria-pressed 可访问状态",
+  );
 });
 
 check("登录页：密码显隐切换——Eye/EyeOff 图标按钮带 aria-pressed 与槽位", async () => {
   const page = read("src/pages/login.tsx");
-  expect(/import\s*\{[^}]*\bEye\b/.test(page) && page.includes("EyeOff"), "登录页必须用 lucide Eye/EyeOff 图标做显隐切换");
+  expect(
+    /import\s*\{[^}]*\bEye\b/.test(page) && page.includes("EyeOff"),
+    "登录页必须用 lucide Eye/EyeOff 图标做显隐切换",
+  );
   const html = await renderLogin();
   expect(html.includes('type="password"'), "密码框默认隐藏（type=password）");
-  expect(html.includes('data-slot="login-password-toggle"'), "显隐按钮必须带 login-password-toggle 槽位");
+  expect(
+    html.includes('data-slot="login-password-toggle"'),
+    "显隐按钮必须带 login-password-toggle 槽位",
+  );
   expect(html.includes('aria-label="显示密码"'), "显隐按钮默认可访问名必须是「显示密码」");
-  expect(html.includes('aria-label="隐藏密码"') === false, "默认态不得泄漏显示态可访问名（aria-label 随状态切换）");
+  expect(
+    html.includes('aria-label="隐藏密码"') === false,
+    "默认态不得泄漏显示态可访问名（aria-label 随状态切换）",
+  );
   expect(html.includes('aria-pressed="false"'), "显隐按钮必须带 aria-pressed 初始态（false）");
-  expect(page.includes("aria-pressed={showPassword}"), "显隐按钮必须接线 aria-pressed={showPassword}（可访问状态）");
+  expect(
+    page.includes("aria-pressed={showPassword}"),
+    "显隐按钮必须接线 aria-pressed={showPassword}（可访问状态）",
+  );
   expect(page.includes('showPassword ? "隐藏密码" : "显示密码"'), "可访问名必须随显隐状态切换");
 });
 
 check("登录页：错误区固定预留高度——字段 aria-invalid 标红、详情进通知中心", () => {
   const page = read("src/pages/login.tsx");
   const errorTag = loginTagOf(page, "login-error");
-  expect(/\bh-10\b/.test(errorTag), "错误区必须固定 h-10 高度（错误出现时按钮零位移，user story 50）");
-  expect(errorTag.includes('aria-live="polite"'), "错误区必须 aria-live=polite（出现时播报，不抢焦点）");
-  expect((page.match(/aria-invalid=\{Boolean\(error\)\}/g) ?? []).length >= 2, "用户名与密码两个输入都必须接线 aria-invalid={Boolean(error)}");
+  expect(
+    /\bh-10\b/.test(errorTag),
+    "错误区必须固定 h-10 高度（错误出现时按钮零位移，user story 50）",
+  );
+  expect(
+    errorTag.includes('aria-live="polite"'),
+    "错误区必须 aria-live=polite（出现时播报，不抢焦点）",
+  );
+  expect(
+    (page.match(/aria-invalid=\{Boolean\(error\)\}/g) ?? []).length >= 2,
+    "用户名与密码两个输入都必须接线 aria-invalid={Boolean(error)}",
+  );
   expect(page.includes("border-danger"), "出错字段必须有 danger 红边（border-danger）");
-  expect(page.includes("pushErrorNotificationOnce"), "登录失败详情必须进通知中心（复用票07 pushErrorNotificationOnce）");
-  expect(page.includes('from "@/lib/notification-store"'), "通知推送必须走 lib/notification-store 单一来源（不另起通知通道）");
+  expect(
+    page.includes("pushErrorNotificationOnce"),
+    "登录失败详情必须进通知中心（复用票07 pushErrorNotificationOnce）",
+  );
+  expect(
+    page.includes('from "@/lib/notification-store"'),
+    "通知推送必须走 lib/notification-store 单一来源（不另起通知通道）",
+  );
 });
 
 check("登录页：底部提示区预留固定空间——单行省略、hover 显示完整详情", () => {
@@ -2581,23 +3639,41 @@ check("登录页：底部提示区预留固定空间——单行省略、hover �
 
 check("登录页：登录框三档宽度 384/460/576（1x/1.2x/1.5x）+ 矮视口压缩契约", () => {
   const page = read("src/pages/login.tsx");
-  includesAll(page, ["max-w-[384px]", "md:max-w-[460px]", "2xl:max-w-[576px]"], "登录框三档宽度（user story 32）");
+  includesAll(
+    page,
+    ["max-w-[384px]", "md:max-w-[460px]", "2xl:max-w-[576px]"],
+    "登录框三档宽度（user story 32）",
+  );
   const css = read("src/index.css");
-  expect(css.includes("@media (max-height: 480px)"), "index.css 必须有矮视口压缩规则（667×375 横屏提交按钮免滚可见，user story 33）");
+  expect(
+    css.includes("@media (max-height: 480px)"),
+    "index.css 必须有矮视口压缩规则（667×375 横屏提交按钮免滚可见，user story 33）",
+  );
   const mediaStart = css.indexOf("@media (max-height: 480px)");
   const mediaBlock = css.slice(mediaStart, css.indexOf("}", mediaStart) + 1);
-  expect(mediaBlock.includes("login-landscape-hide"), "矮视口规则必须隐藏登录页装饰行（login-landscape-hide）");
-  expect(page.includes("login-landscape-hide"), "登录页装饰行必须挂 login-landscape-hide（横屏压缩）");
+  expect(
+    mediaBlock.includes("login-landscape-hide"),
+    "矮视口规则必须隐藏登录页装饰行（login-landscape-hide）",
+  );
+  expect(
+    page.includes("login-landscape-hide"),
+    "登录页装饰行必须挂 login-landscape-hide（横屏压缩）",
+  );
 });
 
 check("登录页 SSR：渐变根容器、三档宽度列、错误区/提示区始终渲染（预留空间）", async () => {
   const html = await renderLogin();
   expect(html.includes("login-gradient"), "登录页根容器必须有 login-gradient");
   expect(
-    html.includes("max-w-[384px]") && html.includes("md:max-w-[460px]") && html.includes("2xl:max-w-[576px]"),
+    html.includes("max-w-[384px]") &&
+      html.includes("md:max-w-[460px]") &&
+      html.includes("2xl:max-w-[576px]"),
     "登录框列必须带三档宽度类（渲染输出可见，不只源码声明）",
   );
-  expect(html.includes('data-slot="login-error"') && html.includes('data-slot="login-hint"'), "错误区与底部提示区必须始终渲染（无错误时也占位）");
+  expect(
+    html.includes('data-slot="login-error"') && html.includes('data-slot="login-hint"'),
+    "错误区与底部提示区必须始终渲染（无错误时也占位）",
+  );
 });
 
 // ---------- 10. 统一悬浮详情 HoverInfo（W7 ticket 08） ----------
@@ -2606,9 +3682,16 @@ check("登录页 SSR：渐变根容器、三档宽度列、错误区/提示区�
 check("HoverInfo：触发元素带槽位、可聚焦，浮层内容走 Portal 不落 SSR DOM", async () => {
   const { HoverInfo } = await load("/src/components/ui/hover-info.tsx");
   const html = render(
-    createElement(HoverInfo, { content: "完整参数说明" }, createElement("span", null, "输入 128,000")),
+    createElement(
+      HoverInfo,
+      { content: "完整参数说明" },
+      createElement("span", null, "输入 128,000"),
+    ),
   );
-  expect(html.includes('data-hover-info="trigger"'), "触发元素必须带 data-hover-info=trigger（不覆盖调用方的 data-slot）");
+  expect(
+    html.includes('data-hover-info="trigger"'),
+    "触发元素必须带 data-hover-info=trigger（不覆盖调用方的 data-slot）",
+  );
   expect(html.includes("输入 128,000"), "触发元素自身内容必须渲染");
   expect(html.includes('tabindex="0"'), "触发元素必须可聚焦（键盘用户要能读到详情）");
   expect(!html.includes("完整参数说明"), "浮层内容必须走 Portal（SSR 不落 DOM）");
@@ -2659,7 +3742,9 @@ check("模型参数列：只显示「输入 xxx / 输出 xxx」，缺失值写�
   expect(html.includes('data-hover-info="trigger"'), "参数列必须挂统一悬浮详情触发元素");
   expect(!html.includes("<svg"), "正常值不得加提示图标（每行一个图标就是噪音）");
   const missing = render(
-    createElement(ModelParamsCell, { row: { parameters: { max_input_tokens: 0, max_output_tokens: 0 } } }),
+    createElement(ModelParamsCell, {
+      row: { parameters: { max_input_tokens: 0, max_output_tokens: 0 } },
+    }),
   );
   expect(missing.includes("输入 未配置 / 输出 未配置"), "缺失值必须有明确说明「未配置」");
   expect(!missing.includes("<input"), "缺失值不得渲染成输入框式占位");
@@ -2683,14 +3768,21 @@ check("模型参数明细：完整参数（上下文/模态/能力/思考档位�
     },
   });
   const labels = rows.map((row) => row.label);
-  includesAll(labels.join("、"), ["最大输入词元", "最大输出词元", "输入类型", "输出类型", "能力", "推理档位", "思考档位"], "明细字段");
+  includesAll(
+    labels.join("、"),
+    ["最大输入词元", "最大输出词元", "输入类型", "输出类型", "能力", "推理档位", "思考档位"],
+    "明细字段",
+  );
   const value = (label) => (rows.find((row) => row.label === label) || {}).value;
   expect(value("最大输入词元") === "200,000", "输入上限要带千分位");
   expect(value("最大输出词元") === "128,000", "输出上限要带千分位");
   expect(value("输入类型") === "text / image", "模态要按现有数据字段逐项列出");
   expect(value("能力") === "工具调用 / 推理 / 结构化输出", "能力只列已开启项");
   expect(!value("能力").includes("附件"), "未开启的能力不得出现在详情里");
-  expect(value("思考档位") === "low / medium / high（默认 medium）", "思考档位与默认档位要如实透出");
+  expect(
+    value("思考档位") === "low / medium / high（默认 medium）",
+    "思考档位与默认档位要如实透出",
+  );
   const blank = parameterDetailRows({ parameters: { max_input_tokens: 0, max_output_tokens: 0 } });
   const blankValue = (label) => (blank.find((row) => row.label === label) || {}).value;
   expect(blankValue("最大输入词元") === "未配置", "详情里缺失的上限也要说明「未配置」");
@@ -2707,7 +3799,10 @@ check("接线：两处模型表同一参数列口径，旧的堆叠摘要下线"
   expect(!models.includes("parameterSummary"), "模型管理页不得再用旧的堆叠摘要");
   expect(!panel.includes("parameterSummary"), "上游详情模型表不得再用旧的堆叠摘要");
   const vocab = read("src/components/models/model-vocab.ts");
-  expect(!vocab.includes("export function parameterSummary"), "旧的堆叠摘要函数必须下线（否则两套口径并存）");
+  expect(
+    !vocab.includes("export function parameterSummary"),
+    "旧的堆叠摘要函数必须下线（否则两套口径并存）",
+  );
   expect(models.includes('label: "参数"'), "模型管理页参数列表头必须是「参数」");
   expect(panel.includes('header: "参数"'), "上游详情模型表参数列表头必须是「参数」");
 });
@@ -2731,7 +3826,10 @@ check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行
     "策略列只渲染 Badge，解释文字放在 HoverInfo 内容里",
   );
   expect(routingCell.includes(".desc"), "策略说明必须复用 ROUTING_LABELS 的 desc（单一文案来源）");
-  expect(!routingCell.includes("text-faint"), "策略列不得再把长解释渲染成第二行（行高必须保持稳定）");
+  expect(
+    !routingCell.includes("text-faint"),
+    "策略列不得再把长解释渲染成第二行（行高必须保持稳定）",
+  );
   expect(!routingCell.includes("mt-1"), "策略列不得用第二行说明（mt-1 会撑高表格行）");
 });
 

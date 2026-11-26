@@ -45,9 +45,7 @@ const ENDPOINT_ROWS: Array<{ path: string; label: string }> = [
 
 /** 页内操作：上游与密钥去现有页面，充值/签发（含试一次）在本页开现有弹窗。 */
 type StepAction =
-  | { kind: "link"; to: string; label: string }
-  | { kind: "topup" }
-  | { kind: "issue-and-try" };
+  { kind: "link"; to: string; label: string } | { kind: "topup" } | { kind: "issue-and-try" };
 
 function actionForStep(step: OnboardingStep): StepAction {
   switch (step.key) {
@@ -64,15 +62,7 @@ function actionForStep(step: OnboardingStep): StepAction {
   }
 }
 
-function StepLink({
-  to,
-  label,
-  primary,
-}: {
-  to: string;
-  label: string;
-  primary?: boolean;
-}) {
+function StepLink({ to, label, primary }: { to: string; label: string; primary?: boolean }) {
   return (
     <Link
       to={to}
@@ -234,7 +224,9 @@ export function OverviewPage() {
     queryKey: ONBOARDING_QUERY_KEY,
     queryFn: () => controlPlane.onboarding.status(),
     retry: false,
-    staleTime: 15_000,
+    // 清单是「此刻的事实」：每次回到这一页都重新算，改完口令/充完值立刻反映。
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const status = statusQ.data;
   const steps = status ? onboardingSteps(status, abilities) : [];
@@ -263,9 +255,7 @@ export function OverviewPage() {
     const action = actionForStep(step);
     switch (action.kind) {
       case "link":
-        return (
-          <StepLink to={action.to} label={action.label} primary={!step.done} />
-        );
+        return <StepLink to={action.to} label={action.label} primary={!step.done} />;
       case "topup":
         return (
           <Button
@@ -332,7 +322,7 @@ export function OverviewPage() {
             </div>
           ) : steps.length === 0 ? (
             <p className="py-2 text-2sm text-faint">
-              当前角色没有可执行的上手步骤；需要签发密钥或调用模型请联系管理员开通权限。
+              当前角色没有可执行的上手步骤；需要签发密钥或使用公开模型请联系管理员开通权限。
             </p>
           ) : (
             <>
