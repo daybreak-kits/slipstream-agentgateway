@@ -637,10 +637,6 @@ export interface PolicyConfigIn {
 
 export interface PreferencesIn {
   theme?: string;
-  notify_email?: boolean;
-  notify_browser?: boolean;
-  notify_weekly?: boolean;
-  bio?: string;
 }
 
 export interface PriceImportResult {

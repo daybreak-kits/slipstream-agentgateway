@@ -29,20 +29,18 @@
 `X-Admin-Role`（带该头也会被忽略）。
 
 - `POST /admin/auth/login` body `{"username","password"}` → 200
-  `{"user": {...}, "expires_in": 43200}`，并
-  `Set-Cookie: slipstream_admin_session=...; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`；
+  `{"user": {...}, "expires_in": 604800}`，并
+  `Set-Cookie: slipstream_admin_session=...; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`；
   HTTPS 部署加 `Secure`（`SLIPSTREAM_COOKIE_SECURE=1`）。
 - `POST /admin/auth/logout` 撤销当前会话并清 cookie（幂等）。
 - `GET /admin/auth/me` → `{id, username, name, role, status, permissions, expires_at,
   auth_disabled:false}`；`permissions` 是实时权限键数组，SPA 据此显隐页面/按钮/列。
 - `PATCH /admin/auth/me` body `{"name": "显示名"}` → 修改自己的显示名（username/role 由管理员
   维护，不接受）；空白显示名 422。响应同 GET /admin/auth/me（登录即可，无需额外权限键）。
-- `GET /admin/auth/preferences` → 当前账号的用户设置偏好 `{theme, notify_email,
-  notify_browser, notify_weekly, bio}`；未保存过时返回默认值（theme="system"、
-  notify_email/notify_weekly=true、notify_browser=false、bio=""）。存于
-  `app_settings` 的 `user_pref:<admin_id>` 键，不会混进运营设置列表（§2.1）。
-- `PUT /admin/auth/preferences` body 同上结构；`theme` 只接受 light/dark/system，越界 422；
-  bio 截断至 500 字。响应回显保存后的值。
+- `GET /admin/auth/preferences` → 当前账号的用户设置偏好 `{theme}`；未保存过时返回
+  默认值 theme="system"。存于 `users.preferences_json`，不会混进运营设置列表（§2.1）。
+- `PUT /admin/auth/preferences` body `{theme}`；`theme` 只接受 light/dark/system，越界 422；
+  旧的通知/简介字段已删除，再提交会因 extra="forbid" 返回 422。响应回显保存后的值。
 - 除 `/api/health`、`/admin/health`、`/admin/auth/login`、`/admin/auth/logout` 外，
   所有 `/admin/*` 需要有效会话；未登录 / 已过期 / 伪造 cookie → 401 `UNAUTHORIZED`
   「未登录或会话已失效」。
@@ -50,7 +48,7 @@
   同 IP 60 秒内失败 5 次 → 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」。
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
-  会话绝对过期 12 小时，无滑动续期。
+  会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
 - 角色：内置 `admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
   W6/21 起旧 key `user`/`agent` 不再保留 alias；历史库先运行
