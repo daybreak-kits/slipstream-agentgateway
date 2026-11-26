@@ -6,7 +6,7 @@
 
 **Blocked by:** 48（两种数据库全绿、`sqlite_only` 清理、三道表结构闸门）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w3-api-contract.md` 工位甲的甲-1、甲-6 里的鉴权闸；外加工位乙的乙-1 里「请求层的路径」那一条。
 

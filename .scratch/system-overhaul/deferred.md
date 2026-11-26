@@ -31,3 +31,12 @@
 - 票 35：`index.html` 压缩响应的 `Vary` 头出现两次 `Accept-Encoding`（FileResponse + GZipMiddleware 各一次，RFC 允许）。
 - 票 39：`alembic/versions/0001_baseline.py` 与 `api/src/l06_api/field_filter.py` 的格式由 lead 补提交 `dcb923b`。
 - 票 67（未做）：视觉第五问的「数值列等宽右对齐」是 spec 之外的加项，实施时要在回执明确。
+## 5. 票 43 与票 49 的偏离（2026-11-26 记录）
+
+- **票 43（真实网关归因修复）的三条边界**：
+  1. 只在 ingest 时关联尝试链：OTLP 的 attempt 晚于 usage 抓取、且该事件已被计价时，它保持 unpriced（不猜、不兜底）；若要在迟到场景补价，需要在计价/重定价路径再关联一次。
+  2. 协议名在适配层（api/src/l03_adapters/agentgateway/usage.py 的 _provider_fact）置空，真实 wire 值只留在 raw_json；任何按 provider 列读数据的旧代码都会看到空串。
+  3. 没有 correlation_key 的历史行/演示行按票 40 口径保留 wire 里的 display provider，不再尝试解析接入点。
+- **票 43 的环境限制**：从 junction 启动 agentgateway.exe 时子进程写不了 config.yaml 与 SQLite，必须用普通路径的二进制副本（本机 C:/Users/microsoft/worksapce/webdev/w10-ag/agentgateway.exe）并设 AG_BINARY。
+- **票 49 的 PG 文档密码偏差**：README 与 docs 里 PG 测试库示例密码写成 slw10_test，实际容器口令是 slw10-pgtest（连错会 FATAL: password authentication failed for user "postgres"）。W7 文档对齐时修。
+- **票 49 的 CI 局限**：本地 venv 没有 PyYAML，.github/workflows/ci.yml 只做了结构人工核对；真实解析以 GitHub 侧为准（与第 2 条一起等审核后处理）。
