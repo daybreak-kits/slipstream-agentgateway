@@ -14,6 +14,7 @@ from sqlalchemy import select
 from tests.conftest import seed_channel
 
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
+from l03_adapters.spi import ApplyResult
 from l04_repo.orm import (
     ConfigRevisionORM,
     PublicModelORM,
@@ -191,6 +192,145 @@ def test_legacy_apply_does_not_archive_identical_content(engine_and_sessionmaker
         again = Rollout(session, adapter).apply("tester", reason="legacy-same")
         session.commit()
     assert again is not None and again.id == first.id
+    assert len(_revisions(factory)) == 1
+
+
+def _config_path() -> Path:
+    from l01_core.settings import get_settings
+
+    return Path(get_settings().data_plane_config_dir) / "config.yaml"
+
+
+def _keys_dir() -> Path:
+    from l01_core.settings import get_settings
+
+    return Path(get_settings().data_plane_config_dir) / "keys"
+
+
+def _serving_adapter() -> AgentgatewayAdapter:
+    from l01_core.settings import get_settings
+
+    return AgentgatewayAdapter(str(get_settings().data_plane_config_dir), ag_binary="")
+
+
+def test_rollback_refills_key_files_that_a_later_save_pruned(
+    client, engine_and_sessionmaker
+) -> None:
+    """票57：回滚目标引用的密钥文件已被清理时，回滚前从库里补回来。"""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    created = client.post(
+        "/api/v1/upstreams",
+        json={
+            "name": "ups_second",
+            "alias": "第二上游",
+            "base_url": "https://second.example/v1",
+            "api_style": "openai_chat",
+            "api_key": "sk-second-rollback-key",
+        },
+    )
+    assert created.status_code == 201, created.text
+    second_id = str(created.json()["id"])
+    imported = client.post(
+        f"/api/v1/upstreams/{second_id}/import-models",
+        json={"names": ["second-model"], "model_type": "chat"},
+    )
+    assert imported.status_code == 200, imported.text
+    key_file = _keys_dir() / f"{second_id}#1.key"
+    assert key_file.exists(), "下发应把第二上游的密钥文件写到受管目录"
+
+    rev_with_second = _revisions(factory)[-1]
+    assert second_id in rev_with_second.artifact
+
+    disabled = client.patch(f"/api/v1/upstreams/{second_id}", json={"enabled": False})
+    assert disabled.status_code == 200, disabled.text
+    assert not key_file.exists(), "停用后下发成功会清理不再使用的密钥文件"
+    assert _revisions(factory)[-1].id != rev_with_second.id
+
+    rollback = client.post(f"/api/v1/config/rollback/{rev_with_second.id}")
+    assert rollback.status_code == 200, rollback.text
+    body = rollback.json()
+    assert body["status"] == "active"
+    assert body["trigger"] == "rollback"
+    assert body["has_full_content"] is True
+    assert key_file.exists(), "回滚前必须补齐目标版本需要的密钥文件"
+    assert second_id in _config_path().read_text(encoding="utf-8")
+
+
+class _RejectingRollback:
+    """Wraps a real adapter but rejects the rollback apply (票57 failure path)."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.applied: list[str] = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def rollback(self, revision_id: str):
+        self.applied.append(revision_id)
+        return ApplyResult(ok=False, message="gateway rejected the rollback")
+
+    def apply(self, artifact):
+        self.applied.append(artifact.revision or "")
+        return ApplyResult(ok=False, message="gateway rejected the rollback")
+
+
+def test_failed_rollback_is_archived_independently_and_keeps_the_old_config(
+    engine_and_sessionmaker, tmp_path
+) -> None:
+    import pytest
+
+    from l01_core.errors import AppError
+
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _serving_adapter()
+    with factory() as session:
+        save_and_apply(session, adapter, "tester", reason="rev-a")
+    with factory() as session:
+        _rename_public(session, "flagship-rev-b")
+        save_and_apply(session, adapter, "tester", reason="rev-b")
+    rows = _revisions(factory)
+    old, active = rows[0], rows[-1]
+    before = _config_path().read_text(encoding="utf-8")
+
+    failing = _RejectingRollback(adapter)
+    with factory() as session:
+        with pytest.raises(AppError) as excinfo:
+            Rollout(session, failing).rollback(old.id, "tester")
+        # 路由最终会回滚这个会话：失败留档不能跟着消失。
+        session.rollback()
+    assert "回滚下发失败" in excinfo.value.message
+
+    assert _config_path().read_text(encoding="utf-8") == before, "基座网关继续跑原配置"
+    with factory() as session:
+        failed = session.scalars(
+            select(ConfigRevisionORM).where(ConfigRevisionORM.status == "failed")
+        ).all()
+        assert len(failed) == 1
+        assert failed[0].trigger == "rollback"
+        assert failed[0].artifact == old.artifact
+        assert "回滚下发失败" in failed[0].error_detail
+        still = session.get(ConfigRevisionORM, active.id)
+        assert still is not None and still.status == "active"
+        assert failing.applied, "回滚确实尝试过下发"
+
+
+def test_rollback_to_the_active_content_does_not_archive_a_duplicate(
+    client, engine_and_sessionmaker
+) -> None:
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    applied = client.post("/api/v1/config/apply", json={"reason": "initial"})
+    assert applied.status_code == 200, applied.text
+    active_id = applied.json()["id"]
+
+    response = client.post(f"/api/v1/config/rollback/{active_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == active_id
+    assert body["trigger"] == "manual"
     assert len(_revisions(factory)) == 1
 
 

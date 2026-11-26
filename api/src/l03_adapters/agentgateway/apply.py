@@ -374,7 +374,6 @@ def _is_session_key(stripped: str) -> bool:
     return rest == "" or rest[0] in " \t"
 
 
-
 def tempfile_named(directory: str) -> tuple[int, str]:
     """Small wrapper so tests can monkeypatch determinism if ever needed."""
     import tempfile

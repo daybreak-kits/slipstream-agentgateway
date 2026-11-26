@@ -284,6 +284,34 @@ def model_alias(model_id: str, seq: int) -> str:
     return f"{model_id}#k{seq}"
 
 
+def stored_credential_files(session: Session) -> tuple[CredentialFile, ...]:
+    """Every stored upstream credential, enabled or not (票57 回滚补齐).
+
+    Rolling back re-applies an archived config text, and that text references
+    the key files it needed when it was rendered. The prune pass after a later
+    successful apply may have deleted them (a disabled upstream contributes no
+    files, so its files are stale). The control plane can only re-materialize
+    what still exists in the database -- deleting a key really does orphan old
+    revisions -- so this walks ALL upstreams, not only the enabled ones, and
+    keeps the render order (1-based ordinal in (created_at_ms, id)).
+    """
+    secret_box = SecretBox(get_settings().secret_key)
+    files: list[CredentialFile] = []
+    upstreams = session.scalars(select(UpstreamORM).order_by(UpstreamORM.id)).all()
+    for upstream in upstreams:
+        for seq, row in enumerate(key_rows(upstream), start=1):
+            try:
+                plaintext = secret_box.decrypt(row.key_enc)
+            except Exception as exc:  # noqa: BLE001 - one Chinese failure, no path leak
+                raise AppError(
+                    ErrorCode.CRYPTO_FAILED,
+                    "回滚前补齐密钥文件失败：连接密钥无法解密",
+                    details={"upstream": upstream.id, "seq": seq},
+                ) from exc
+            files.append(CredentialFile(ref=provider_id(upstream.id, seq), plaintext=plaintext))
+    return tuple(files)
+
+
 def _access_log_spec(session: Session) -> AccessLogSpec:
     """ADR-021: resolve the payload-logging switch; always render a log DB source.
 

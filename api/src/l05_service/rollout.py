@@ -649,7 +649,15 @@ class Rollout:
             )
 
     def rollback(self, revision_id: str, principal: str) -> ConfigRevisionORM:
-        """Roll the data plane back to an archived revision and re-archive it as active."""
+        """Roll the data plane back to an archived revision and re-archive it.
+
+        Ticket 57: the key files that revision needs may have been pruned by a
+        later apply, so they are re-materialized from the database first (a key
+        deleted from the database cannot be restored, and the driver then
+        rejects the candidate); the rollback then waits for the gateway to
+        confirm it loaded that exact config, and a failure is archived in an
+        independent transaction while the previous configuration keeps serving.
+        """
         target = self._session.get(ConfigRevisionORM, revision_id)
         if target is None:
             raise AppError(ErrorCode.NOT_FOUND, f"revision not found: {revision_id}")
@@ -661,16 +669,133 @@ class Rollout:
                 "该配置版本只保留了摘要（完整内容已按保留上限清理），不能回滚",
                 details={"revision": revision_id},
             )
+        previous = self._latest_active()
+        unchanged = previous is not None and _same_content(
+            self._adapter, target.artifact, previous.artifact
+        )
+        target_artifact = make_artifact(target.artifact, revision=target.id)
+        # 1) Refill the credential files this revision needs (ticket 57): the
+        #    prune pass after a later apply may have deleted them; the driver's
+        #    --validate-only then rejects the candidate without touching the
+        #    serving config. Materialize the write phase only (never prune here:
+        #    the rollback config may legitimately use keys a fresh render would
+        #    drop).
+        try:
+            self._adapter.materialize_credentials(
+                rendering.stored_credential_files(self._session), prune=False
+            )
+        except AppError as exc:
+            logger.warning("回滚前补齐密钥文件失败：%s", exc.message)
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=f"回滚下发失败：{exc.message}",
+                previous=previous,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                "回滚下发失败：数据面继续服务原配置",
+                details={"message": exc.message, "revision": revision_id},
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - one Chinese failure, no path leak
+            logger.warning("回滚前补齐密钥文件失败", exc_info=True)
+            detail = "回滚下发失败：补齐密钥文件失败（数据面继续服务原配置）"
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=detail,
+                previous=previous,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                "回滚下发失败：数据面继续服务原配置",
+                details={"revision": revision_id},
+            ) from exc
         # The SPI rollback takes the data-plane revision id (the id the artifact was
         # applied under), not its hash. A driver may have lost its in-process history
         # (control-plane restart); the archived artifact is the source of truth, so
         # fall back to re-applying it verbatim through the same atomic apply path.
-        result = self._adapter.rollback(target.id)
+        try:
+            result = self._adapter.rollback(target.id)
+            if not result.ok:
+                result = self._adapter.apply(target_artifact)
+        except Exception as exc:  # noqa: BLE001 - the previous config keeps serving
+            logger.warning("回滚下发异常（principal=%s）", principal, exc_info=True)
+            detail = "回滚下发失败：数据面继续服务原配置"
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=detail,
+                previous=previous,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                detail,
+                details={"revision": revision_id, "trigger": TriggerKind.ROLLBACK.value},
+            ) from exc
         if not result.ok:
-            result = self._adapter.apply(make_artifact(target.artifact, revision=target.id))
-        new_revision = new_id("rev")
-        row = self._archive(
-            revision=new_revision,
+            message = result.message or "数据面拒绝目标版本"
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=f"回滚下发失败：数据面继续服务原配置（{message}）",
+                previous=previous,
+                result=result,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                "回滚下发失败：数据面继续服务原配置",
+                details={"message": message, "errors": list(result.errors)},
+            )
+        # 2) Wait for the gateway to confirm the rollback (ticket 57): the write
+        #    is already read-back confirmed by the driver; this waits until the
+        #    gateway reports synchronized again (an admin API that is off counts
+        #    as written, ADR-038). The archived text cannot be compared with the
+        #    effective config here: that check needs the IR the text was rendered
+        #    from, and the driver has no YAML parser for the reverse direction.
+        from l05_service.runtime_status import CONFIRM_DEADLINE_S, wait_for_sync
+
+        sync = wait_for_sync(self._adapter, deadline_s=CONFIRM_DEADLINE_S)
+        if not sync.ok:
+            restored, restore_detail = self._restore_previous(previous)
+            head = (
+                "回滚下发失败：基座网关未确认目标版本生效"
+                f"（{sync.detail or '等待期间没有收到同步报告'}）"
+            )
+            if previous is not None and restored:
+                detail = f"{head}；已恢复原配置 {previous.id}"
+            else:
+                detail = (
+                    f"{head}；恢复原配置失败（{restore_detail or '没有可恢复的版本'}）："
+                    f"{INCONSISTENT_CONFIG_MESSAGE}"
+                )
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=detail,
+                previous=previous,
+                result=result,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                "回滚下发失败：数据面继续服务原配置",
+                details={
+                    "revision": revision_id,
+                    "restored": restored,
+                    "waited_ms": sync.waited_ms,
+                },
+            )
+        if unchanged and previous is not None:
+            # 目标内容与当前生效版本一致：重新下发了但不新增版本（ADR-037 第4条）。
+            trim_revision_artifacts(self._session)
+            return previous
+        return self._archive(
+            revision=new_id("rev"),
             artifact=target.artifact,
             artifact_hash=result.file_hash or result.applied_hash or target.artifact_hash,
             result=result,
@@ -678,13 +803,50 @@ class Rollout:
             reason=f"rollback to {revision_id}",
             trigger=TriggerKind.ROLLBACK,
         )
-        if not result.ok:
-            raise AppError(
-                ErrorCode.APPLY_FAILED,
-                "回滚下发失败：数据面继续服务原配置",
-                details={"message": result.message, "errors": list(result.errors)},
-            )
-        return row
+
+    def _record_rollback_failure(
+        self,
+        target: ConfigRevisionORM,
+        *,
+        revision_id: str,
+        principal: str,
+        detail: str,
+        previous: ConfigRevisionORM | None,
+        result: ApplyResult | None = None,
+    ) -> None:
+        """Archive a failed rollback in an independent transaction (票57).
+
+        The route-level session is about to surface an error, so a row written
+        in that session would be rolled back with it. The data plane keeps
+        serving the previous configuration either way (ADR-037 第8条).
+        """
+        try:
+            bind = self._session.get_bind()
+            with Session(bind=bind, expire_on_commit=False, autoflush=False) as store:
+                row = ConfigRevisionORM(
+                    id=new_id("rev"),
+                    artifact=target.artifact,
+                    artifact_hash=(
+                        result.file_hash
+                        if result is not None and result.file_hash
+                        else target.artifact_hash
+                    ),
+                    adapter_id=self._adapter.describe().adapter_id,
+                    operator=principal,
+                    reason=f"rollback to {revision_id}",
+                    trigger=TriggerKind.ROLLBACK.value,
+                    status=RevisionStatus.FAILED.value,
+                    previous_revision_id=previous.id if previous is not None else None,
+                    error_detail=detail,
+                    validation_note=result.validation_note if result is not None else "",
+                    created_at_ms=_next_stamp(store),
+                )
+                REVISION_REPO.add(store, row)
+                store.flush()
+                trim_revision_artifacts(store)
+                store.commit()
+        except Exception:  # noqa: BLE001 - keep the original failure visible
+            logger.exception("记录失败的回滚版本时出错（不影响本次错误响应）")
 
     def status(self) -> RolloutStatus:
         """What the data plane serves now and which archived row explains it."""
