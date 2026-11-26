@@ -140,9 +140,10 @@ class Settings(BaseSettings):
     # At-rest encryption master secret; MUST be overridden in real deployments.
     secret_key: str = DEV_SECRET_KEY
 
-    # Console auth: DB-backed session + httpOnly cookie. Session
-    # lifetime is absolute (no sliding renewal); secure must be on behind TLS.
-    session_ttl_seconds: int = 43_200  # 12h
+    # Console auth: DB-backed session + httpOnly cookie. Session lifetime is
+    # absolute and fixed at 7 days (no sliding renewal, no renewal prompt);
+    # secure must be on behind TLS.
+    session_ttl_seconds: int = 604_800  # 7d
     cookie_secure: bool = False
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_seconds: int = 60

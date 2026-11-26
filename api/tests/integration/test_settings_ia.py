@@ -2,7 +2,7 @@
 
 Seam: HTTP admin API. 运营设置连接地址所有登录用户可读（不要求 settings:read），
 只有 settings:write 能改；URL 校验拒绝非 http(s)、账号密码、query / fragment。
-用户设置（显示名、主题、通知偏好）按账号隔离，默认值可读。
+用户设置（显示名、主题）按账号隔离，默认值可读；旧的通知/简介字段已删除。
 """
 
 from __future__ import annotations
@@ -64,33 +64,27 @@ def test_connection_update_validates_and_persists(client):
 
 
 def test_preferences_roundtrip_and_defaults(client):
+    """票 63：偏好只剩主题；旧的通知/简介字段不再接受、也不再返回。"""
     defaults = client.get("/api/v1/auth/preferences").json()
-    assert defaults["theme"] == "system"
-    assert defaults["notify_email"] is True
-    assert defaults["notify_browser"] is False
+    assert defaults == {"theme": "system"}
 
-    saved = client.put(
-        "/api/v1/auth/preferences",
-        json={
-            "theme": "dark",
-            "notify_email": False,
-            "notify_browser": True,
-            "notify_weekly": False,
-            "bio": "夜间运营",
-        },
-    )
+    saved = client.put("/api/v1/auth/preferences", json={"theme": "dark"})
     assert saved.status_code == 200, saved.text
-    body = client.get("/api/v1/auth/preferences").json()
-    assert body == {
-        "theme": "dark",
-        "notify_email": False,
-        "notify_browser": True,
-        "notify_weekly": False,
-        "bio": "夜间运营",
-    }
+    assert saved.json() == {"theme": "dark"}
+    assert client.get("/api/v1/auth/preferences").json() == {"theme": "dark"}
 
     rejected = client.put("/api/v1/auth/preferences", json={"theme": "neon"})
     assert rejected.status_code == 422
+
+    for legacy in (
+        {"notify_email": False},
+        {"notify_browser": True},
+        {"notify_weekly": False},
+        {"bio": "夜间运营"},
+    ):
+        response = client.put("/api/v1/auth/preferences", json={"theme": "dark", **legacy})
+        assert response.status_code == 422, (legacy, response.text)
+    assert client.get("/api/v1/auth/preferences").json() == {"theme": "dark"}
 
 
 def test_profile_display_name_update(client):

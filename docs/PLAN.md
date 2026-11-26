@@ -179,7 +179,7 @@ slipstream/
 | D-10 | 改写必须支持 | 请求/响应 × 头/体，全部走 `llm.policies.transformations`（CEL） |
 | D-11 | PublicModel 即别名 | 不存在自动暴露的上游模型名；别名 d 指向上游模型 a 后，对外只有 d |
 | D-12 | 表格分页 | 25/50/100/200，默认 50，服务端分页 |
-| D-13 | 控制台认证（ticket 02） | 密码 scrypt；会话落 `admin_sessions` 且只存 token 的 sha256；httpOnly + SameSite=Lax cookie；绝对 12h，无滑动续期；登录 5 次/分钟限流；`X-Admin-Role` 永不信任 |
+| D-13 | 控制台认证（ticket 02） | 密码 scrypt；会话落 `admin_sessions` 且只存 token 的 sha256；httpOnly + SameSite=Lax cookie；绝对 7 天，无滑动续期；登录 5 次/分钟限流；`X-Admin-Role` 永不信任 |
 | D-14 | 字段级金额权限（ticket 03） | 无权限时字段直接缺失；`billing:cost` 管成本/毛利，`billing:spend` 管计费/花费/余额 |
 | D-15 | 策略/护栏/MCP 可编辑（ticket 11） | 保存前 dry-run；AG 1.7 不支持的字段（retry、http MCP、webhook 带路径）显式 422 |
 
@@ -216,7 +216,7 @@ slipstream/
 
 **登录/会话**
 - 密码哈希：scrypt（`hashlib.scrypt`，N=2^14、r=8、p=1、dklen=32、16 字节盐），格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。
-- 会话：`POST /admin/auth/login` 校验后写 `admin_sessions`，只存 `sha256(token)`；cookie `slipstream_admin_session` 为 HttpOnly、SameSite=Lax、Path=/、Max-Age=43200（12h）；`SLIPSTREAM_COOKIE_SECURE=1` 时加 Secure。
+- 会话：`POST /admin/auth/login` 校验后写 `admin_sessions`，只存 `sha256(token)`；cookie `slipstream_admin_session` 为 HttpOnly、SameSite=Lax、Path=/、Max-Age=604800（7 天，固定不续期）；`SLIPSTREAM_COOKIE_SECURE=1` 时加 Secure。
 - 未认证：除 `/api/health`、`/admin/health`、`/admin/auth/login`、`/admin/auth/logout` 外，所有 `/admin/*` 返回 401。
 - 登录失败统一 401“用户名或密码错误”；同一 username+IP 60 秒内失败 5 次 → 429“登录尝试过于频繁，请稍后再试”。
 - `GET /admin/auth/me` 返回 id/username/name/role/status/permissions/expires_at/auth_disabled；前端按 permissions 显隐页面、按钮、列。

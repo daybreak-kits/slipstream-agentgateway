@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/governance/panel";
 import { PageHeader } from "@/components/layout/page-header";
 import { PublicModelPageView } from "@/components/models/public-model-page";
@@ -21,9 +21,10 @@ import { controlPlane } from "@/lib/control-plane";
 import { loadPublicModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { typeaheadQuery } from "@/lib/async-options";
 import { usePermissions } from "@/lib/permissions";
-import { useSaveFeedback } from "@/lib/save-feedback";
+import { announceSaveApplied, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
+import type { PublicModel } from "@/types";
 
 /**
  * 公开模型单页编辑器（ticket 13，路由 /models/public/:id）。
@@ -35,16 +36,31 @@ import { useDirtyGuard } from "@/lib/use-dirty-guard";
  * （ticket 12 契约）。成员编排是 ticket 14 的分层 chip 流（MemberChipFlow），
  * 保存语义不变：草稿里的 members 与其他字段一起进入同一个 PATCH。
  */
+/** 票 63：新建与编辑共用同一张整页表单；列表「新建」进来时 id 为 "new"。 */
+const NEW_PUBLIC_MODEL: PublicModel = {
+  id: "new",
+  name: "",
+  routing_mode: "failover",
+  note: "",
+  enabled: true,
+  created_at_ms: 0,
+  targets: [],
+};
+
 export function PublicModelEditor({ id }: { id: string }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { can } = usePermissions();
+  const isNew = id === "new";
   // 票 51：按 id 取单条详情，不再分页扫描「第一页 50 条 = 全部」；404 直接进错误视图。
+  // 票 63：新建状态不发详情请求，直接以空白表单渲染同一个整页编辑器。
   const q = useQuery({
     queryKey: ["public-model", id],
     queryFn: () => controlPlane.models.getPublicModel(id),
-    refetchInterval: 30_000,
+    enabled: !isNew,
+    refetchInterval: isNew ? false : 30_000,
   });
-  const model = q.data ?? null;
+  const model = isNew ? NEW_PUBLIC_MODEL : (q.data ?? null);
   // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。
   const loadCandidates = async ({ query, offset, signal }: AsyncComboboxLoadArgs) =>
     controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
@@ -59,13 +75,21 @@ export function PublicModelEditor({ id }: { id: string }) {
   // 首次载入（或路由换到另一行）时以服务端行为准重置草稿；保存后的 refetch 不回灌，
   // 避免覆盖正在编辑的内容。
   useEffect(() => {
+    if (isNew) {
+      if (hydratedId !== "new") {
+        setForm(EMPTY_PUBLIC_MODEL_FORM);
+        setBaseline(EMPTY_PUBLIC_MODEL_FORM);
+        setHydratedId("new");
+      }
+      return;
+    }
     if (model && model.id !== hydratedId) {
       const next = formOf(model);
       setForm(next);
       setBaseline(next);
       setHydratedId(model.id);
     }
-  }, [model, hydratedId]);
+  }, [isNew, model, hydratedId]);
 
   const dirty = useDirtyFields(baseline, form, { equals: { members: sameMemberDrafts } });
   // W9：成员差异条数放在页头公开模型名旁（成员是整页最容易改乱的一段）。
@@ -87,17 +111,23 @@ export function PublicModelEditor({ id }: { id: string }) {
   // 单 PATCH 提交整页：基本字段 + 策略 + 启用 + 成员整批替换，服务端单事务提交。
   const save = useMutation({
     mutationFn: () =>
-      controlPlane.models.updatePublicModel(id, {
-        ...patchPayloadOf(form),
-        ...(model?.version !== undefined ? { version: model.version } : {}),
-      }),
+      isNew
+        ? controlPlane.models.createPublicModel(patchPayloadOf(form))
+        : controlPlane.models.updatePublicModel(id, {
+            ...patchPayloadOf(form),
+            ...(model?.version !== undefined ? { version: model.version } : {}),
+          }),
     onSuccess: (savedRow) => {
       const saved = normalizeForm(form);
       setForm(saved);
       setBaseline(saved);
       // 写响应带回新版本号：立刻回填查询缓存，连续保存不会拿旧版本重试。
-      qc.setQueryData(["public-model", id], savedRow);
+      qc.setQueryData(["public-model", savedRow.id], savedRow);
       void qc.invalidateQueries({ queryKey: ["public-models"] });
+      if (isNew) {
+        announceSaveApplied("公开模型已创建并下发，基座网关已确认");
+        navigate("/models/public/" + savedRow.id, { replace: true });
+      }
     },
   });
   const saveFeedback = useSaveFeedback(save, {
@@ -110,6 +140,7 @@ export function PublicModelEditor({ id }: { id: string }) {
 
   /** 409 的「加载最新内容」：按 id 重取详情并回填，不清用户已填内容之外的东西。 */
   const reloadLatest = () => {
+    if (isNew) return;
     setReloadingLatest(true);
     void reloadLatestRow(
       () => loadPublicModelLatest(id),
@@ -143,7 +174,7 @@ export function PublicModelEditor({ id }: { id: string }) {
     });
   };
 
-  if (q.isPending) {
+  if (!isNew && q.isPending) {
     return (
       <div className="space-y-3">
         <Skeleton className="h-4 w-28" />
@@ -155,7 +186,7 @@ export function PublicModelEditor({ id }: { id: string }) {
     );
   }
 
-  if (q.isError) {
+  if (!isNew && q.isError) {
     return (
       <div className="space-y-3">
         <PageHeader

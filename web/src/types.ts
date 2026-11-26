@@ -426,7 +426,7 @@ export interface ConnectionInfo {
   editable: boolean;
 }
 
-/** 用户设置·主题与通知偏好（GET/PUT /api/v1/auth/preferences）。
+/** 用户设置·主题（GET/PUT /api/v1/auth/preferences；票 63 起通知/简介已删除）。
  *  生成契约的 PreferencesIn 是 PUT 入参（字段可省略）；界面读的是后端合并默认值后的响应，
  *  所以从它派生出必填视图，主题仍是界面词表里的三档。 */
 export type UserPreferences = Required<PreferencesIn> & {

@@ -1,6 +1,7 @@
 import type {
   BalanceAdjust,
   BalanceTopup,
+  RefundCreate,
   UserCreate,
   UserPasswordReset,
   UserUpdate,
@@ -17,6 +18,9 @@ export type CreatedUser = UserTreeNode & { initial_password?: string };
 export interface BalanceResult {
   balance_after_micro: number;
 }
+
+/** 退款请求体：user_id 由路径给出，调用层不需要重复填写。 */
+export type RefundInput = Omit<RefundCreate, "user_id">;
 
 /** 重置密码结果：回显登录名，提示已有会话注销。 */
 export interface PasswordResetResult {
@@ -53,6 +57,8 @@ export interface UsersOperations {
   topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
   adjust(id: string, body: BalanceAdjust): Promise<BalanceResult>;
+  /** POST /api/v1/users/{id}/balance/refund：按正金额退回一笔花费（kind=refund）。 */
+  refund(id: string, body: RefundInput): Promise<BalanceResult>;
   /** GET /api/v1/ledger?user_id={id}：流水（合并后的唯一账本，服务端分页）。 */
   ledger(
     id: string,

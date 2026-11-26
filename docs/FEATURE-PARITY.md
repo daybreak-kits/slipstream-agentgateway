@@ -18,7 +18,7 @@
 | 价目管理 `/upstream-prices` + `/downstream-prices` | 上下游两套价目 | `/pricing` 单页 | **合并**；成本+倍率可编辑、公开模型加权平均价只读、待补价 |
 | 成本 / 营收 / 待补价 | 三个独立页面 | `/settings/spend`（我的花费）+ `/pricing`（待补价/成本）+ 用户流水 | **已删除独立账单页**（ADR-023）；`/bills`、`/cost`、`/revenue`、`/unpriced` 均已删除（**不是重定向**），成本入口在 `/settings/spend` 与定价页 |
 | 用户 `/users` | 层级、父级、状态 | `/users`（列表/树） | 保留并加用户树、代理子树汇总 |
-| 系统设置 `/settings` | 管理员账号、日志策略 | `/settings`（用户设置 5 段）+ `/ops-settings`（运营设置 3 段）+ `/roles`（旧 `/admins` 重定向） | 保留，改为 RBAC 多管理员；设置拆成用户视角与运营视角 |
+| 系统设置 `/settings` | 管理员账号、日志策略 | `/settings`（用户设置 3 段）+ `/ops-settings`（运营设置 3 段）+ `/roles`（旧 `/admins` 重定向） | 保留，改为 RBAC 多管理员；设置拆成用户视角与运营视角 |
 | 登录 `/login` | AuthProvider、ProtectedRoute、PublicOnlyRoute | 同 | 保留 |
 
 ## 2. 旧布局与全局能力（之前也漏了）

@@ -112,7 +112,7 @@
 | `role` | 角色标识，可空，外键 `admin_roles.key`；有用户在用时禁止删角色 |
 | `parent_user_id` | 上级用户，自引用外键；有下级时禁止删 |
 | `status` | active / disabled 等 |
-| `preferences_json` | 个人设置（主题、通知、简介） |
+| `preferences_json` | 个人设置（主题；票 63 起通知/简介已删除） |
 | `version`、`created_at_ms`、`updated_at_ms` | 版本号、创建时间、修改时间 |
 
 - 写：`l05_service/user_tree.py`、`l05_service/auth.py`、`l05_service/balances.py`、`l06_api/routers_auth.py`。

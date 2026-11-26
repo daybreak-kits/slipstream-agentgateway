@@ -756,7 +756,7 @@ async function runStatusChecks(session) {
     await page.setViewportSize({ width: 1440, height: 900 });
     // 主题的真源在服务端偏好（localStorage 只是首屏加速），按真实路径切主题。
     const prefs = await page.request.put(session.apiBase + "/api/v1/auth/preferences", {
-      data: { theme: "dark", notify_email: true, notify_browser: false, notify_weekly: true, bio: "" },
+      data: { theme: "dark" },
       headers: { "Content-Type": "application/json" },
     });
     assert(prefs.ok(), "切换深色主题失败：HTTP " + prefs.status());
@@ -779,7 +779,7 @@ async function runStatusChecks(session) {
     await page.mouse.move(0, 0);
     // 还原主题（服务端偏好是跨会话的真源，验收完要恢复跟随系统）。
     await page.request.put(session.apiBase + "/api/v1/auth/preferences", {
-      data: { theme: "system", notify_email: true, notify_browser: false, notify_weekly: true, bio: "" },
+      data: { theme: "system" },
       headers: { "Content-Type": "application/json" },
     });
     await page.setViewportSize(previous);

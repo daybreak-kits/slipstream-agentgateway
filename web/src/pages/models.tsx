@@ -24,13 +24,6 @@ import {
 } from "@/components/models/availability";
 import { Field } from "@/components/models/field";
 import {
-  type MemberDraft,
-  nextPriority,
-  targetsPayload,
-  validateMembers,
-} from "@/components/models/member-drafts";
-import { MemberEditor } from "@/components/models/member-editor";
-import {
   isImageType,
   MODEL_TYPES,
   ROUTING_LABELS,
@@ -67,13 +60,10 @@ import {
 import { HoverInfo } from "@/components/ui/hover-info";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { Tabs } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
-import { typeaheadQuery } from "@/lib/async-options";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
-import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 
 import { fmtInt, fmtMarkup, fmtMs, fmtPriceAmount, fmtPricePerM } from "@/lib/format";
@@ -83,16 +73,11 @@ import { usePermissions } from "@/lib/permissions";
 import { usePageTab } from "@/lib/use-page-tab";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
-import type { PublicModel, PublicModelPrice, RoutingMode, UpstreamModel } from "@/types";
+import type { PublicModel, PublicModelPrice, UpstreamModel } from "@/types";
 
 /** 周期冷却窗口语义增强（窗口期内启用=仅跳过当前窗口）待后端合入；本页文案按现行为描述。 */
 const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
-
-/** 成员候选：服务端搜索上游模型（票 53；每页 25 条，可翻下一页）。 */
-async function loadUpstreamModelCandidates({ query, offset, signal }: AsyncComboboxLoadArgs) {
-  return controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
-}
 
 async function copyText(text: string): Promise<void> {
   try {
@@ -846,187 +831,6 @@ function BatchDeleteDialog({
 
 // ---------------------------------------------------------------- 公开模型 Tab
 
-/** 新建公开模型弹窗（简化版，W4-C）：编辑走整页编辑器 /models/public/:id，这里只管创建。 */
-function PublicModelCreateDialog({ onClose }: { onClose: () => void }) {
-  const qc = useQueryClient();
-  const [form, setForm] = useState({
-    name: "",
-    routing_mode: "failover" as RoutingMode,
-    note: "",
-    enabled: true,
-  });
-  const [members, setMembers] = useState<MemberDraft[]>([]);
-  // W4-G 弹窗草稿守卫（D11 统一实现）：填了名称/备注/成员或改了默认项后，Esc/遮罩/取消先确认「放弃修改？」。
-  const dirty =
-    form.name !== "" ||
-    form.note !== "" ||
-    !form.enabled ||
-    form.routing_mode !== "failover" ||
-    members.length > 0;
-  const guard = useDialogDraftGuard({
-    dirty,
-    onClose,
-    description: "弹窗内已填的公开模型草稿（名称、策略、成员）不会写入，关闭后将丢失。",
-  });
-  // 票 53：相似建议改为服务端按名称搜索，只取第一页前 6 条，不再依赖全量上游模型。
-  const needle = form.name.trim();
-  const suggestionsQuery = useQuery({
-    queryKey: ["upstream-models", "suggest", needle],
-    enabled: needle.length > 0,
-    staleTime: 15_000,
-    queryFn: async ({ signal }) =>
-      (
-        await controlPlane.models.listUpstreamModels(
-          { q: needle, pageSize: PAGE_SIZE_OPTIONS[0] },
-          { signal },
-        )
-      ).items.slice(0, 6),
-  });
-  const suggestions = suggestionsQuery.data ?? [];
-  const errors = validateMembers(members, form.routing_mode);
-  const save = useMutation({
-    mutationFn: () =>
-      controlPlane.models.createPublicModel({
-        name: form.name.trim(),
-        routing_mode: form.routing_mode,
-        note: form.note.trim(),
-        enabled: form.enabled,
-        targets: targetsPayload(members),
-      }),
-    onSuccess: () => {
-      announceSaveApplied("公开模型已创建，已下发");
-      void qc.invalidateQueries({ queryKey: ["public-models"] });
-      onClose();
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
-  const toggleMember = (modelId: string, checked: boolean) => {
-    if (checked) {
-      if (members.some((member) => member.upstream_model_id === modelId)) return;
-      setMembers([
-        ...members,
-        {
-          upstream_model_id: modelId,
-          priority: String(nextPriority(members)),
-          weight: "",
-          when: "",
-        },
-      ]);
-      return;
-    }
-    setMembers(members.filter((member) => member.upstream_model_id !== modelId));
-  };
-  return (
-    <>
-      <Dialog
-        open
-        onOpenChange={(v) => {
-          if (!v) guard.requestClose();
-        }}
-      >
-        <DialogContent
-          className="max-w-2xl"
-          onSubmit={() => save.mutate()}
-          submitDisabled={save.isPending || form.name.trim() === "" || errors.length > 0}
-        >
-          <DialogHeader>
-            <DialogTitle>新建公开模型</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-[70vh] space-y-3 overflow-auto pr-1">
-            <Field label="名称" hint="用户请求时使用的模型名">
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="如 glm-5.3"
-              />
-            </Field>
-            {suggestions.length > 0 ? (
-              <div className="rounded-md border border-border bg-surface-2 p-2">
-                <div className="mb-1 text-2xs text-faint">
-                  匹配的上游模型（服务端搜索，勾选即成为成员）
-                </div>
-                <div className="space-y-1">
-                  {suggestions.map((model) => (
-                    <label key={model.id} className="flex items-center gap-2 text-2sm text-body">
-                      <Checkbox
-                        checked={members.some((member) => member.upstream_model_id === model.id)}
-                        onCheckedChange={(checked) => toggleMember(model.id, checked === true)}
-                      />
-                      <span className="font-mono">{model.name}</span>
-                      <span className="text-2xs text-faint">{model.upstream_name ?? ""}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <Field
-              label="策略"
-              hint="strategy 与 priority/weight 的渲染语义一致；旧系统 priority 已翻转为数值小优先"
-            >
-              <RadioGroup
-                value={form.routing_mode}
-                onValueChange={(v) => setForm({ ...form, routing_mode: v as RoutingMode })}
-                className="gap-2"
-              >
-                {(Object.keys(ROUTING_LABELS) as RoutingMode[]).map((mode) => (
-                  <label
-                    key={mode}
-                    className="flex items-start gap-2 rounded-md border border-border p-2 text-2sm"
-                  >
-                    <RadioGroupItem value={mode} className="mt-0.5" />
-                    <span>
-                      <span className="font-medium text-body">{ROUTING_LABELS[mode].label}</span>
-                      <span className="block text-2xs text-faint">{ROUTING_LABELS[mode].desc}</span>
-                    </span>
-                  </label>
-                ))}
-              </RadioGroup>
-            </Field>
-            <Field label="成员编排">
-              <MemberEditor
-                members={members}
-                mode={form.routing_mode}
-                onChange={setMembers}
-                load={loadUpstreamModelCandidates}
-              />
-            </Field>
-            {errors.length > 0 ? (
-              <p className="text-2xs text-danger-text">{errors.join("；")}</p>
-            ) : null}
-            <Field label="备注">
-              <Input
-                value={form.note}
-                onChange={(e) => setForm({ ...form, note: e.target.value })}
-                placeholder="选填"
-              />
-            </Field>
-            <label className="flex items-center gap-2 text-2sm text-body">
-              <Checkbox
-                checked={form.enabled}
-                onCheckedChange={(checked) => setForm({ ...form, enabled: checked === true })}
-              />
-              启用
-            </label>
-          </div>
-          <SaveSlowHint pending={save.isPending} />
-          <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose}>
-              取消
-            </Button>
-            <Button
-              disabled={save.isPending || form.name.trim() === "" || errors.length > 0}
-              onClick={() => save.mutate()}
-            >
-              {save.isPending ? SAVE_PENDING_LABEL : "保存"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {guard.confirmNode}
-    </>
-  );
-}
-
 function PublicTab() {
   const { can } = usePermissions();
   const canWrite = can("public_models:write");
@@ -1072,7 +876,6 @@ function PublicTab() {
   const batch = useBatchMutation("public");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<PublicModel | null>(null);
   const [batchDelete, setBatchDelete] = useState(false);
 
@@ -1288,7 +1091,7 @@ function PublicTab() {
                 >
                   <ACTION_ICONS.copy className="h-3.5 w-3.5" />
                 </Button>
-                {/* ADR-025：编辑+成员合并为整页编辑器入口；新建仍走简化弹窗。 */}
+                {/* ADR-025：编辑+成员合并为整页编辑器入口；新建打开同一个整页编辑器。 */}
                 <ActionButton action="edit" size="dense" onClick={() => openEditor(row)}>
                   编辑
                 </ActionButton>
@@ -1378,7 +1181,7 @@ function PublicTab() {
         </>
       ) : null}
       {canCreate ? (
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
+        <Button size="sm" onClick={() => navigate("/models/public/new")}>
           <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建公开模型
         </Button>
       ) : null}
@@ -1438,9 +1241,6 @@ function PublicTab() {
           },
         }}
       />
-      {createOpen && canCreate ? (
-        <PublicModelCreateDialog onClose={() => setCreateOpen(false)} />
-      ) : null}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => {

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -44,13 +44,15 @@ class ProfileIn(BaseModel):
 
 
 class PreferencesIn(BaseModel):
-    """用户设置（主题 / 通知偏好），按账号存进 users.preferences_json。"""
+    """用户设置（票 63：只保留主题），按账号存进 users.preferences_json。
+
+    旧的通知/简介字段只存不投递，已随票 63 删除；extra="forbid" 让旧客户端
+    显式收到 422，而不是以为保存成功。
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     theme: str = Field(default="system", max_length=16)
-    notify_email: bool = True
-    notify_browser: bool = False
-    notify_weekly: bool = True
-    bio: str = Field(default="", max_length=500)
 
 
 def _client_ip(request: Request) -> str:
@@ -161,15 +163,11 @@ def change_password(
     return {"ok": True, "revoked_sessions": revoked}
 
 
-# ── 用户设置：主题与通知偏好（ticket 16）────────────────────────────────────
+# ── 用户设置：主题（ticket 16；票 63 删去通知/简介）──────────────────────────
 # 存在 users.preferences_json 里（W2 表结构）；运营设置只遍历 SETTING_FIELDS，
 # 所以个人设置不会混进运营设置列表。
 DEFAULT_PREFERENCES: dict[str, object] = {
     "theme": "system",
-    "notify_email": True,
-    "notify_browser": False,
-    "notify_weekly": True,
-    "bio": "",
 }
 THEMES = ("light", "dark", "system")
 
@@ -189,11 +187,6 @@ def _read_preferences(session: Session, admin_id: str) -> dict:
     theme = stored.get("theme")
     if theme in THEMES:
         merged["theme"] = theme
-    for key in ("notify_email", "notify_browser", "notify_weekly"):
-        if isinstance(stored.get(key), bool):
-            merged[key] = stored[key]
-    if isinstance(stored.get("bio"), str):
-        merged["bio"] = stored["bio"][:500]
     return merged
 
 
@@ -202,7 +195,7 @@ def get_preferences(
     principal: auth.Principal = Depends(current_principal),
     session: Session = Depends(session_of),
 ) -> dict:
-    """当前账号的主题与通知偏好；未保存过时返回默认值。"""
+    """当前账号的主题偏好；未保存过时返回默认值。"""
     return _read_preferences(session, principal.admin_id)
 
 
@@ -212,7 +205,7 @@ def put_preferences(
     principal: auth.Principal = Depends(current_principal),
     session: Session = Depends(session_of),
 ) -> dict:
-    """保存主题与通知偏好；theme 只接受 light/dark/system。"""
+    """保存主题；theme 只接受 light/dark/system。"""
     theme = payload.theme.strip().lower()
     if theme not in THEMES:
         raise AppError(
@@ -220,13 +213,7 @@ def put_preferences(
             f"theme must be one of {THEMES}",
             details={"theme": payload.theme},
         )
-    values: dict[str, object] = {
-        "theme": theme,
-        "notify_email": payload.notify_email,
-        "notify_browser": payload.notify_browser,
-        "notify_weekly": payload.notify_weekly,
-        "bio": payload.bio.strip()[:500],
-    }
+    values: dict[str, object] = {"theme": theme}
     user = session.get(UserORM, principal.admin_id)
     if user is None:
         raise AppError(ErrorCode.NOT_FOUND, "当前账号不存在")
