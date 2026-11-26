@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { useSearchParams } from "react-router-dom";
 
 import { ErrorState } from "@/components/governance/panel";
@@ -45,9 +47,24 @@ export function UsersPage() {
     queryKey: TREE_KEY,
     queryFn: () => controlPlane.users.tree(),
   });
+  // 密钥数后端未在 UserOut 里返回（票 53 回执已记缺口）：按服务端分页取全量再聚合，
+  // 不再假设「一页 50 条 = 全部」。
   const apiKeys = useQuery({
-    queryKey: KEYS_KEY,
-    queryFn: async () => (await controlPlane.clientKeys.list()).items,
+    queryKey: [...KEYS_KEY, "all-pages"],
+    queryFn: async () => {
+      const counts = new Map<string, number>();
+      let offset = 0;
+      for (;;) {
+        const page = await controlPlane.clientKeys.list({
+          pageSize: PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1],
+          offset,
+        });
+        for (const key of page.items) counts.set(key.user_id, (counts.get(key.user_id) ?? 0) + 1);
+        if (page.next_offset === null || page.items.length === 0) break;
+        offset = page.next_offset;
+      }
+      return counts;
+    },
     enabled: tree.isSuccess && canReadKeys,
   });
   const roles = useQuery({
@@ -70,12 +87,7 @@ export function UsersPage() {
       : BUILTIN_ROLE_OPTIONS.filter((item) => globalScope || item.key !== "admin");
   }, [roles.data, globalScope]);
 
-  const keyCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const key of apiKeys.data ?? [])
-      counts.set(key.user_id, (counts.get(key.user_id) ?? 0) + 1);
-    return counts;
-  }, [apiKeys.data]);
+  const keyCounts = apiKeys.data ?? new Map<string, number>();
   const keyCountsState: "pending" | "error" | "ok" = apiKeys.isPending
     ? "pending"
     : apiKeys.isError || !canReadKeys

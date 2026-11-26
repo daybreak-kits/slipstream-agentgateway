@@ -5,14 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Combobox } from "@/components/ui/combobox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -27,26 +20,10 @@ import type { AuditLog } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 /**
- * 审计（统一列表规范）：actor/action 下拉筛选 + 统一表列 + 行详情抽屉（detail JSON
- * 美化懒序列化）+ 服务端分页。时间范围筛选不做：GET /api/v1/audit-logs 只有
- * actor/action 两个子串过滤参数，前端单页过滤会破坏服务端分页的正确性。
+ * 审计（统一列表规范）：操作者 / 动作按子串筛选 + 统一表列 + 行详情抽屉（detail JSON
+ * 美化懒序列化）+ 服务端分页。候选项不再抽样最新 200 条：后端没有 distinct 候选人接口，
+ * 子串筛选（actor/action 参数）本身走数据库，直接输入关键词即可。
  */
-
-const SAMPLE_LIMIT = 200;
-
-/** 审计样本（最新 N 条）：只为拉取 actor/action 下拉的候选值。 */
-function useAuditOptions() {
-  const sample = useQuery({
-    queryKey: ["audit-logs", "options"],
-    queryFn: () => controlPlane.audits.list({ pageSize: SAMPLE_LIMIT, offset: 0 }),
-    staleTime: 60_000,
-  });
-  const distinct = (values: string[]) => [...new Set(values.filter((v) => v.length > 0))].sort();
-  return {
-    actors: distinct((sample.data?.items ?? []).map((item) => item.actor)),
-    actions: distinct((sample.data?.items ?? []).map((item) => item.action)),
-  };
-}
 
 /** detail JSON 美化：只在抽屉目标变化时算一次；非 JSON 原样展示。 */
 function prettyDetail(raw: string): string {
@@ -94,12 +71,18 @@ function AuditDetailDrawer({
 export function AuditLogsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
-  const [actor, setActor] = useState("all");
-  const [action, setAction] = useState("all");
+  const [actor, setActor] = useState("");
+  const [action, setAction] = useState("");
+  const [actorDraft, setActorDraft] = useState("");
+  const [actionDraft, setActionDraft] = useState("");
   const [detailRow, setDetailRow] = useState<AuditLog | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { actors, actions } = useAuditOptions();
-  const filtered = actor !== "all" || action !== "all";
+  const filtered = actor !== "" || action !== "";
+  const applyFilters = () => {
+    setActor(actorDraft.trim());
+    setAction(actionDraft.trim());
+    setPage(0);
+  };
 
   const { data, isPending, isError, error, refetch } = useQuery({
     placeholderData: keepPreviousData,
@@ -108,8 +91,8 @@ export function AuditLogsPage() {
       controlPlane.audits.list({
         pageSize,
         offset: page * pageSize,
-        ...(actor !== "all" ? { actor } : {}),
-        ...(action !== "all" ? { action } : {}),
+        ...(actor !== "" ? { actor } : {}),
+        ...(action !== "" ? { action } : {}),
       }),
   });
 
@@ -166,8 +149,10 @@ export function AuditLogsPage() {
   ];
 
   const clearFilters = () => {
-    setActor("all");
-    setAction("all");
+    setActor("");
+    setAction("");
+    setActorDraft("");
+    setActionDraft("");
     setPage(0);
   };
 
@@ -178,45 +163,37 @@ export function AuditLogsPage() {
         description="记录控制面的写操作与治理动作；按操作者、动作筛选后查看详情。"
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Combobox
+        <Input
           className="w-44"
-          ariaLabel="按操作者筛选"
-          placeholder="全部操作者"
-          searchPlaceholder="搜索操作者"
-          value={actor === "all" ? "" : actor}
-          options={actors.map((item) => ({ value: item, label: item }))}
-          onChange={(value) => {
-            setActor(value === "" ? "all" : value);
-            setPage(0);
+          aria-label="按操作者筛选"
+          placeholder="操作者（子串）"
+          value={actorDraft}
+          onChange={(event) => setActorDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") applyFilters();
           }}
+          onBlur={applyFilters}
         />
-        <Select
-          value={action}
-          onValueChange={(value) => {
-            setAction(value);
-            setPage(0);
+        <Input
+          className="w-56"
+          aria-label="按动作筛选"
+          placeholder="动作（子串）"
+          value={actionDraft}
+          onChange={(event) => setActionDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") applyFilters();
           }}
-        >
-          <SelectTrigger className="w-56" aria-label="按动作筛选">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部动作</SelectItem>
-            {actions.map((item) => (
-              <SelectItem key={item} value={item}>
-                {item}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onBlur={applyFilters}
+        />
+        <Button variant="outline" size="sm" onClick={applyFilters}>
+          筛选
+        </Button>
         {filtered && (
           <Button variant="ghost" size="sm" onClick={clearFilters}>
             清除筛选
           </Button>
         )}
-        <span className="ml-auto text-2xs text-faint">
-          操作者 / 动作候选取自最新 {SAMPLE_LIMIT} 条审计
-        </span>
+        <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
       </div>
 
       <DataTable

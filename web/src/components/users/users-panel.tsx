@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { toast } from "@/lib/notify";
@@ -8,10 +8,19 @@ import { ErrorState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtCny } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import type { UserTreeNode } from "@/types";
 
@@ -36,11 +45,6 @@ const STATUS_LABEL: Record<string, string> = {
  * 模块作用域：组件内每次渲染新建函数会让 DataTable 的数据 memo 失效（autoReset 循环）。 */
 function userRowTone(user: UserTreeNode): TableRowTone | undefined {
   return user.status === "active" ? undefined : "neutral";
-}
-
-/** W6 ticket 11（user story 41）：关闭行默认置尾的分区谓词；树视图不传（保持层级顺序）。 */
-function userClosedLast(user: UserTreeNode): boolean {
-  return user.status !== "active";
 }
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -103,6 +107,43 @@ export function UsersPanel({
   const queryClient = useQueryClient();
   const { me } = usePermissions();
   const [view, setView] = useState<"tree" | "list">("tree");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "desc",
+  });
+  const sortParam = serverSortParam(sort);
+  const listQuery = useQuery({
+    queryKey: [
+      "admin-users-list",
+      roleFilter,
+      search,
+      status,
+      offset,
+      pageSize,
+      sortParam,
+    ],
+    enabled: view === "list",
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.users.list({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        ...(roleFilter === null && status === "all"
+          ? {}
+          : {
+              filters: {
+                ...(roleFilter === null ? {} : { role: roleFilter }),
+                ...(status === "all" ? {} : { status }),
+              },
+            }),
+      }),
+  });
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<UserTreeNode | null>(null);
   const [topupUser, setTopupUser] = useState<UserTreeNode | null>(null);
@@ -124,14 +165,16 @@ export function UsersPanel({
     () => (roleFilter === null ? nodes : nodes.filter((node) => node.role === roleFilter)),
     [nodes, roleFilter],
   );
+  const isList = view === "list";
+  const total = isList ? (listQuery.data?.total ?? 0) : filteredNodes.length;
+  const reload = () => {
+    onChanged();
+    void queryClient.invalidateQueries({ queryKey: ["admin-users-list"] });
+  };
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const treeRows = useMemo(
     () => buildTreeRows(filteredNodes, [...rootIds]),
     [filteredNodes, rootIds],
-  );
-  const listRows = useMemo(
-    () => [...filteredNodes].sort((a, b) => b.created_at_ms - a.created_at_ms),
-    [filteredNodes],
   );
   const parents = useMemo(
     () => treeRows.map((row) => ({ id: row.node.id, name: row.node.name, depth: row.level })),
@@ -159,7 +202,7 @@ export function UsersPanel({
     onSuccess: (user) => {
       toast.success("用户已创建", { description: user.name + "（" + user.username + "）" });
       setCreateOpen(false);
-      onChanged();
+      reload();
       if (user.initial_password) {
         setOneTimeSecret({ title: "用户已创建", secret: user.initial_password });
       }
@@ -183,7 +226,7 @@ export function UsersPanel({
         description: user.name + " · " + (STATUS_LABEL[user.status] ?? user.status),
       });
       setEditing(null);
-      onChanged();
+      reload();
     },
     onError: (error) => toast.error("保存失败", { description: describeApiError(error) }),
   });
@@ -196,7 +239,7 @@ export function UsersPanel({
       toast.success(user.status === "active" ? "用户已启用" : "用户已关闭", {
         description: user.name + "（" + user.username + "）",
       });
-      onChanged();
+      reload();
     },
     onError: (error) => toast.error("更新失败", { description: describeApiError(error) }),
   });
@@ -231,7 +274,7 @@ export function UsersPanel({
         description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
       });
       setTopupUser(null);
-      onChanged();
+      reload();
     },
     onError: (error) => toast.error("充值失败", { description: describeApiError(error) }),
   });
@@ -248,7 +291,7 @@ export function UsersPanel({
         description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
       });
       setAdjustUser(null);
-      onChanged();
+      reload();
       void queryClient.invalidateQueries({ queryKey: ["user-ledger", vars.userId] });
     },
     onError: (error) => toast.error("调整失败", { description: describeApiError(error) }),
@@ -259,7 +302,7 @@ export function UsersPanel({
     onSuccess: () => {
       toast.success("用户已删除", { description: "软删除：余额与流水保留存档" });
       setDeleteTarget(null);
-      onChanged();
+      reload();
     },
     onError: (error) => {
       setDeleteTarget(null);
@@ -429,8 +472,9 @@ export function UsersPanel({
   // 置尾只在列表视图生效（树视图保持层级顺序，user story 42），closedLast 在下方按 view 条件传入。
 
   const data = useMemo<UserTreeNode[]>(
-    () => (view === "tree" ? treeRows.map((row) => row.node) : listRows),
-    [view, treeRows, listRows],
+    () =>
+      view === "tree" ? treeRows.map((row) => row.node) : (listQuery.data?.items ?? []),
+    [view, treeRows, listQuery.data],
   );
 
   return (
@@ -453,11 +497,19 @@ export function UsersPanel({
           </Button>
         </div>
         <p className="text-2sm text-faint">
-          共 <span className="tnum">{filteredNodes.length}</span> 位用户 ·
-          树视图按层级展开，列表按创建时间倒序
+          共 <span className="tnum">{total}</span>
+          {isList && listQuery.data?.total_capped ? " 以上" : ""} 位用户 ·
+          {isList ? "列表查询走服务端分页/搜索/排序" : "树视图按层级展开"}
         </p>
         {roleFilter !== null && (
-          <Button variant="outline" size="sm" onClick={() => onRoleFilterChange(null)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onRoleFilterChange(null);
+              setOffset(0);
+            }}
+          >
             角色：{roleName.get(roleFilter) ?? roleFilter} · 清除筛选
           </Button>
         )}
@@ -484,14 +536,64 @@ export function UsersPanel({
         <DataTable
           columns={columns}
           data={data}
-          loading={loading}
-          pageSize={50}
-          filterPlaceholder="筛选用户名称 / 登录帐户"
-          emptyText="没有匹配的用户"
+          loading={isList ? listQuery.isPending : loading}
+          error={
+            isList && listQuery.isError ? (listQuery.error as Error).message : undefined
+          }
+          onRetry={isList ? () => void listQuery.refetch() : undefined}
+          pageSize={25}
+          filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
+          emptyText={isList ? "没有匹配的用户" : "没有用户"}
           storageKey="slipstream.cols.users"
           columnLabels={COLUMN_LABELS}
           rowTone={userRowTone}
-          closedLast={view === "list" ? userClosedLast : undefined}
+          paging={
+            isList
+              ? {
+                  mode: "server",
+                  offset,
+                  pageSize,
+                  total: listQuery.data?.total ?? 0,
+                  totalCapped: listQuery.data?.total_capped ?? false,
+                  onOffsetChange: setOffset,
+                  onPageSizeChange: (size) => {
+                    setPageSize(size);
+                    setOffset(0);
+                  },
+                  sort,
+                  onSortChange: (next) => {
+                    setSort(next);
+                    setOffset(0);
+                  },
+                  sortableColumns: ["created_at_ms", "balance_micro"],
+                  search,
+                  onSearchChange: (value) => {
+                    setSearch(value);
+                    setOffset(0);
+                  },
+                  searchPlaceholder: "搜索用户名 / 登录帐户",
+                  toolbar: (
+                    <Select
+                      value={status}
+                      onValueChange={(value) => {
+                        setStatus(value);
+                        setOffset(0);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 w-28" aria-label="用户状态">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部状态</SelectItem>
+                        <SelectItem value="active">启用</SelectItem>
+                        <SelectItem value="disabled">关闭</SelectItem>
+                        <SelectItem value="deleted">已删除</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  ),
+                }
+              : undefined
+          }
         />
       )}
 

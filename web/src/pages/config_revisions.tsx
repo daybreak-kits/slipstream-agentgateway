@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { toast } from "@/lib/notify";
@@ -7,6 +7,7 @@ import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Sheet,
   SheetContent,
@@ -19,6 +20,8 @@ import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { revisionStatusMeta } from "@/lib/revision-status";
 import { usePermissions } from "@/lib/permissions";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { ConfigRevision } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -168,9 +171,24 @@ function RevisionDetailDrawer({
 }
 
 export function ConfigRevisionsPage() {
-  const q = useQuery({
-    queryKey: ["config-revisions"],
-    queryFn: async () => (await controlPlane.config.revisions()).items,
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "desc",
+  });
+  const sortParam = serverSortParam(sort);
+  const q = useQuery<ListEnvelope<ConfigRevision>>({
+    queryKey: ["config-revisions", "server", search, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.config.revisions({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+      }),
   });
   const [detailRow, setDetailRow] = useState<ConfigRevision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -235,13 +253,36 @@ export function ConfigRevisionsPage() {
       />
       <DataTable
         columns={columns}
-        data={q.data}
+        data={q.data?.items ?? []}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
-        emptyText="暂无配置版本"
-        filterPlaceholder="筛选版本 / 操作人 / 备注"
+        emptyText={search.trim() === "" ? "暂无配置版本" : "没有匹配的版本"}
         storageKey="slipstream.cols.config-revisions"
+        paging={{
+          mode: "server",
+          offset,
+          pageSize,
+          total: q.data?.total ?? 0,
+          totalCapped: q.data?.total_capped ?? false,
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
+          sort,
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          sortableColumns: ["created_at_ms"],
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索版本 / 操作人 / 备注",
+        }}
       />
       <RevisionDetailDrawer row={detailRow} open={drawerOpen} onOpenChange={setDrawerOpen} />
     </div>

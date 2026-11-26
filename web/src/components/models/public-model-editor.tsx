@@ -17,8 +17,12 @@ import {
   type PublicModelForm,
 } from "@/components/models/public-model-form";
 import { Button } from "@/components/ui/button";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlPlane } from "@/lib/control-plane";
+import { typeaheadQuery } from "@/lib/async-options";
 import { usePermissions } from "@/lib/permissions";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
@@ -36,20 +40,27 @@ import { useDirtyGuard } from "@/lib/use-dirty-guard";
 export function PublicModelEditor({ id }: { id: string }) {
   const qc = useQueryClient();
   const { can } = usePermissions();
+  // 票 53：公开模型列表已服务端分页，不再假设「第一页 50 条 = 全部」。
+  // 详情接口随票 51 一起落库前，按 id 逐页扫描到命中为止；找不到就是 404 视图。
   const q = useQuery({
     queryKey: ["public-models"],
-    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
+    queryFn: async () => {
+      const pageSize = PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1];
+      let offset = 0;
+      for (;;) {
+        const page = await controlPlane.models.listPublicModels({ pageSize, offset });
+        const hit = page.items.find((row) => row.id === id);
+        if (hit) return hit;
+        if (page.next_offset === null || page.items.length === 0) return null;
+        offset = page.next_offset;
+      }
+    },
     refetchInterval: 30_000,
   });
-  // 成员候选需要全量上游模型：列表端点分页档位 25/50/100/200（默认 50），
-  // 这里取最大档 200（与 upstream-model-drawer 兑入同一口径）；键加 editor 段避免
-  // 改变表格/全局搜索等共用键的取数行为，前缀失效（["upstream-models"]）仍然命中。
-  const qModels = useQuery({
-    queryKey: ["upstream-models", "editor"],
-    queryFn: async () => (await controlPlane.models.listUpstreamModels({ pageSize: 200 })).items,
-  });
-  const model = useMemo(() => (q.data ?? []).find((row) => row.id === id) ?? null, [q.data, id]);
-  const upstreamModels = qModels.data ?? [];
+  const model = q.data ?? null;
+  // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。
+  const loadCandidates = async ({ query, offset, signal }: AsyncComboboxLoadArgs) =>
+    controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
 
   const [form, setForm] = useState<PublicModelForm>(EMPTY_PUBLIC_MODEL_FORM);
   // baseline = 上一次保存成功（或首次载入）时的整页快照：保存成功回填后脏标记清零，
@@ -184,7 +195,7 @@ export function PublicModelEditor({ id }: { id: string }) {
       <PublicModelPageView
         model={model}
         form={form}
-        upstreamModels={upstreamModels}
+        loadCandidates={loadCandidates}
         fallbackNames={fallbackNames}
         dirty={dirty}
         memberDiffCount={memberDiffCount}
@@ -198,6 +209,20 @@ export function PublicModelEditor({ id }: { id: string }) {
           if (baseline) setForm(baseline);
         }}
         onSave={() => save.mutate()}
+      />
+      <ConflictNotice
+        error={save.error}
+        reloading={q.isFetching}
+        onReload={() => {
+          void q.refetch().then((result) => {
+            const latest = result.data ?? null;
+            if (!latest) return;
+            const next = formOf(latest);
+            setForm(next);
+            setBaseline(next);
+            setSaveError(null);
+          });
+        }}
       />
       {leaveGuard}
     </>

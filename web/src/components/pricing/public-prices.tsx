@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { ResultCell } from "@/components/ui/table";
 import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT } from "@/components/pricing/money";
-import { usePublicModels, usePublicPrices } from "@/components/pricing/queries";
+import { usePublicPrices } from "@/components/pricing/queries";
+import { controlPlane } from "@/lib/control-plane";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { fmtPriceAmount } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import type { PublicModel, PublicModelPrice } from "@/types";
@@ -27,32 +31,63 @@ export function PublicPricesSection() {
   const canReadPublicModels = can("public_models:read");
   const canReadUpstreamModels = can("upstream_models:read");
 
-  // public-models 列表带 targets 内联成员，供成员构成摘要；key 与模型管理页共享
-  const modelsQuery = usePublicModels(!permissionsPending && canReadPublicModels);
+  const [searchText, setSearchText] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "name",
+    direction: "asc",
+  });
+  const sortParam = serverSortParam(sort);
+  // 公开模型列表服务端分页（票 53）；售价表没有独立分页端点，用同一页模型的 id 查价。
+  const modelsQuery = useQuery({
+    queryKey: ["public-models", "pricing", searchText, offset, pageSize, sortParam],
+    enabled: !permissionsPending && canReadPublicModels,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.models.listPublicModels({
+        pageSize,
+        offset,
+        ...(searchText.trim() === "" ? {} : { q: searchText.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+      }),
+  });
   // W10 票44：公开模型售价属于公开模型读，不再要求 prices:read（成本缓存价才要）。
   const pricesQuery = usePublicPrices(!permissionsPending && canReadPublicModels);
 
-  const [searchText, setSearchText] = useState("");
-
+  const prices = useMemo(() => pricesQuery.data ?? [], [pricesQuery.data]);
+  const priceByPublic = useMemo(() => {
+    const map = new Map<string, PublicModelPrice>();
+    for (const price of prices) map.set(price.public_model_id, price);
+    return map;
+  }, [prices]);
+  const pageModels = modelsQuery.data?.items ?? [];
   const memberSummary = useMemo(() => {
     const map = new Map<string, PublicModel>();
-    for (const model of modelsQuery.data ?? []) map.set(model.id, model);
+    for (const model of pageModels) map.set(model.id, model);
     return map;
-  }, [modelsQuery.data]);
-
-  const prices = useMemo(() => pricesQuery.data ?? [], [pricesQuery.data]);
-  const filtered = useMemo(() => {
-    const query = searchText.trim().toLowerCase();
-    if (!query) return prices;
-    return prices.filter((price) => price.name.toLowerCase().includes(query));
-  }, [prices, searchText]);
+  }, [pageModels]);
+  const rows = useMemo(
+    () =>
+      pageModels
+        .map((model) => priceByPublic.get(model.id))
+        .filter((price): price is PublicModelPrice => price !== undefined),
+    [pageModels, priceByPublic],
+  );
+  const total = modelsQuery.data?.total ?? 0;
+  const totalCapped = modelsQuery.data?.total_capped ?? false;
 
   const priceError =
-    pricesQuery.error instanceof Error
+    (modelsQuery.error instanceof Error
+      ? modelsQuery.error.message
+      : modelsQuery.error
+        ? "公开模型加载失败"
+        : null) ??
+    (pricesQuery.error instanceof Error
       ? pricesQuery.error.message
       : pricesQuery.error
         ? "公开模型售价加载失败"
-        : null;
+        : null);
 
   const columns: PriceColumn<PublicModelPrice>[] = [
     {
@@ -77,7 +112,6 @@ export function PublicPricesSection() {
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
-      sortable: true,
       sortValue: (price) =>
         price.price_input_per_1m === null ? null : Number(price.price_input_per_1m),
       className: "text-right",
@@ -159,25 +193,58 @@ export function PublicPricesSection() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="neutral">公开模型 {prices.length}</Badge>
+          <Badge tone="neutral">公开模型 {total}</Badge>
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
         </div>
       </div>
 
       <PriceTable
         columns={columns}
-        rows={filtered}
-        totalCount={prices.length}
-        loading={pricesQuery.isLoading}
+        rows={rows}
+        totalCount={total}
+        loading={modelsQuery.isLoading}
         error={priceError}
-        onRetry={() => void pricesQuery.refetch()}
+        onRetry={() => {
+          void modelsQuery.refetch();
+          void pricesQuery.refetch();
+        }}
         sectionKey="public"
         searchText={searchText}
-        onSearchChange={setSearchText}
-        searchPlaceholder="筛选公开模型"
+        onSearchChange={(value) => {
+          setSearchText(value);
+          setOffset(0);
+        }}
+        searchPlaceholder="搜索公开名"
         emptyText="还没有公开模型"
-        onClearFilters={() => setSearchText("")}
+        onClearFilters={() => {
+          setSearchText("");
+          setOffset(0);
+        }}
         rowKey={(price) => price.public_model_id}
+        server={{
+          offset,
+          pageSize,
+          total,
+          totalCapped,
+          sort,
+          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          search: searchText,
+          onSearchChange: (value) => {
+            setSearchText(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索公开名",
+          hasActiveFilters: searchText.trim() !== "",
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
+        }}
       />
     </section>
   );

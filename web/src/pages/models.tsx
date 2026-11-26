@@ -1,12 +1,16 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   coolingUntil,
   isCooling,
-  modelRowRank,
   modelRowTone,
   modelStatusKind,
   periodicByRow,
@@ -27,7 +31,6 @@ import {
   isImageType,
   MODEL_TYPES,
   ROUTING_LABELS,
-  similarity,
   TYPE_SOURCE_LABELS,
 } from "@/components/models/model-vocab";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
@@ -65,6 +68,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { Tabs } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { typeaheadQuery } from "@/lib/async-options";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 
 import {
   fmtInt,
@@ -72,7 +79,6 @@ import {
   fmtMs,
   fmtPriceAmount,
   fmtPricePerM,
-  fmtUnitPriceMicro,
 } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { modelPageTabs } from "@/lib/model-page-tabs";
@@ -85,6 +91,15 @@ import type { PublicModel, PublicModelPrice, RoutingMode, UpstreamModel } from "
 const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
 
+/** 成员候选：服务端搜索上游模型（票 53；每页 25 条，可翻下一页）。 */
+async function loadUpstreamModelCandidates({
+  query,
+  offset,
+  signal,
+}: AsyncComboboxLoadArgs) {
+  return controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
+}
+
 async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -94,34 +109,6 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-/** GET /api/v1/prices/upstream 行（ADR-030：挂 upstream_model_id）；收窄到用到的字段。 */
-interface UpstreamPriceRow {
-  id: string;
-  upstream_model_id: string;
-  item: string;
-  unit_price_micro: number;
-  effective_from_ms?: number;
-}
-
-interface CachePrice {
-  micro: number;
-  fromMs: number;
-}
-
-/** ADR-020：缓存价没有模型行列，只有 /api/v1/prices/upstream 的 cache_read 版本行；
- * 按模型行 id（upstream_model_id）取 effective_from_ms 最新的一条。 */
-function cacheMapOf(items: UpstreamPriceRow[] | undefined): Map<string, CachePrice> {
-  const map = new Map<string, CachePrice>();
-  for (const price of items ?? []) {
-    if (price.item !== "cache_read") continue;
-    const fromMs = price.effective_from_ms ?? 0;
-    const prev = map.get(price.upstream_model_id);
-    if (!prev || fromMs >= prev.fromMs) {
-      map.set(price.upstream_model_id, { micro: price.unit_price_micro, fromMs });
-    }
-  }
-  return map;
-}
 
 // ---------------------------------------------------------------- 批量改价
 
@@ -288,24 +275,6 @@ function UpstreamTab() {
   const canCost = can("billing:cost");
   const canWrite = can("upstream_models:write");
   const qc = useQueryClient();
-  const q = useQuery({
-    queryKey: ["upstream-models"],
-    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
-    refetchInterval: 30_000,
-  });
-  const qUpstreams = useQuery({
-    queryKey: ["upstreams"],
-    queryFn: async () => (await controlPlane.upstreams.list()).items,
-  });
-  // ADR-020：缓存价不在模型行，只有上游价目表的 cache_read 版本行；有 prices:read 才附显。
-  const qPrices = useQuery({
-    queryKey: ["upstream-prices"],
-    queryFn: async () => (await controlPlane.prices.upstreamPrices()).items,
-    enabled: canCost && can("prices:read"),
-    staleTime: 60_000,
-  });
-  const cachePrices = useMemo(() => cacheMapOf(qPrices.data), [qPrices.data]);
-
   const availability = useAvailabilityMutation("upstream");
   const batch = useBatchMutation("upstream");
   const rulesQuery = useAvailabilityRulesQuery(can("availability:read"));
@@ -314,6 +283,31 @@ function UpstreamTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "asc",
+  });
+  const sortParam = serverSortParam(sort);
+  // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
+  const q = useQuery({
+    queryKey: ["upstream-models", search, typeValue, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+    queryFn: async () =>
+      controlPlane.models.listUpstreamModels({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        filters: typeValue === SELECT_ALL_VALUE ? {} : { model_type: typeValue },
+      }),
+  });
+  const qUpstreams = useQuery({
+    queryKey: ["upstreams"],
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
+  });
   const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
     open: false,
     initial: null,
@@ -322,21 +316,9 @@ function UpstreamTab() {
   const [batchDelete, setBatchDelete] = useState(false);
   const [batchPrice, setBatchPrice] = useState(false);
 
-  const allItems = q.data ?? [];
-  const needle = search.trim().toLowerCase();
-  const rows = useMemo(
-    () =>
-      allItems.filter((row) => {
-        if (typeValue !== SELECT_ALL_VALUE && row.model_type !== typeValue) return false;
-        if (needle === "") return true;
-        return (
-          row.name.toLowerCase().includes(needle) ||
-          (row.upstream_name ?? "").toLowerCase().includes(needle) ||
-          row.model_type.toLowerCase().includes(needle)
-        );
-      }),
-    [allItems, needle, typeValue],
-  );
+  const rows = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+  const totalCapped = q.data?.total_capped ?? false;
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
@@ -352,6 +334,7 @@ function UpstreamTab() {
   const clearFilters = () => {
     setSearch("");
     setTypeValue(SELECT_ALL_VALUE);
+    setOffset(0);
   };
 
   const del = useMutation({
@@ -401,7 +384,6 @@ function UpstreamTab() {
 
   // 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
   const priceCell = (row: UpstreamModel) => {
-    const cache = cachePrices.get(row.id);
     const unpriced =
       (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
     return (
@@ -422,7 +404,7 @@ function UpstreamTab() {
           </div>
         )}
         <div className="whitespace-nowrap text-2xs text-faint">
-          倍率 {fmtMarkup(row.markup)} · 缓存 {cache ? fmtUnitPriceMicro(cache.micro) + "/M" : "-"}
+          倍率 {fmtMarkup(row.markup)} · 缓存 {fmtPricePerM(row.cache_read_per_1m)}
         </div>
       </div>
     );
@@ -455,6 +437,7 @@ function UpstreamTab() {
     {
       key: "name",
       label: "模型 / 上游",
+      sortable: true,
       cell: (row) => {
         const periodic = periodicRules.get(row.id);
         return (
@@ -662,13 +645,12 @@ function UpstreamTab() {
       <ModelsTable<UpstreamModel>
         columns={columns}
         rows={rows}
-        totalCount={allItems.length}
+        totalCount={total}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
-        // W6 ticket 10：关闭行微灰且默认置尾；冷却行微黄位置不变（modelRowTone/modelRowRank）。
+        // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
-        closedLast={modelRowRank}
         storageKey="slipstream.cols.models"
         tabKey="upstream"
         searchText={search}
@@ -676,8 +658,35 @@ function UpstreamTab() {
         searchPlaceholder="搜索模型名、上游或类型"
         typeFilter={{
           value: typeValue,
-          onChange: setTypeValue,
+          onChange: (value) => {
+            setTypeValue(value);
+            setOffset(0);
+          },
           options: MODEL_TYPES,
+        }}
+        server={{
+          offset,
+          pageSize,
+          total,
+          totalCapped,
+          sort,
+          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索模型名或上游",
+          hasActiveFilters: search.trim() !== "" || typeValue !== SELECT_ALL_VALUE,
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
         }}
         toolbarEnd={toolbarEnd}
         emptyText="还没有登记上游模型"
@@ -803,13 +812,7 @@ function BatchDeleteDialog({
 // ---------------------------------------------------------------- 公开模型 Tab
 
 /** 新建公开模型弹窗（简化版，W4-C）：编辑走整页编辑器 /models/public/:id，这里只管创建。 */
-function PublicModelCreateDialog({
-  upstreamModels,
-  onClose,
-}: {
-  upstreamModels: UpstreamModel[];
-  onClose: () => void;
-}) {
+function PublicModelCreateDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [form, setForm] = useState({
     name: "",
@@ -830,16 +833,21 @@ function PublicModelCreateDialog({
     onClose,
     description: "弹窗内已填的公开模型草稿（名称、策略、成员）不会写入，关闭后将丢失。",
   });
-  const suggestions = useMemo(() => {
-    const needle = form.name.trim().toLowerCase();
-    if (!needle) return [];
-    const scored = upstreamModels
-      .map((model) => ({ model, score: similarity(needle, model.name.toLowerCase()) }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6);
-    return scored;
-  }, [form.name, upstreamModels]);
+  // 票 53：相似建议改为服务端按名称搜索，只取第一页前 6 条，不再依赖全量上游模型。
+  const needle = form.name.trim();
+  const suggestionsQuery = useQuery({
+    queryKey: ["upstream-models", "suggest", needle],
+    enabled: needle.length > 0,
+    staleTime: 15_000,
+    queryFn: async ({ signal }) =>
+      (
+        await controlPlane.models.listUpstreamModels(
+          { q: needle, pageSize: PAGE_SIZE_OPTIONS[0] },
+          { signal },
+        )
+      ).items.slice(0, 6),
+  });
+  const suggestions = suggestionsQuery.data ?? [];
   const errors = validateMembers(members, form.routing_mode);
   const save = useMutation({
     mutationFn: () =>
@@ -899,9 +907,11 @@ function PublicModelCreateDialog({
             </Field>
             {suggestions.length > 0 ? (
               <div className="rounded-md border border-border bg-surface-2 p-2">
-                <div className="mb-1 text-2xs text-faint">相似上游模型（勾选即成为成员）</div>
+                <div className="mb-1 text-2xs text-faint">
+                  匹配的上游模型（服务端搜索，勾选即成为成员）
+                </div>
                 <div className="space-y-1">
-                  {suggestions.map(({ model }) => (
+                  {suggestions.map((model) => (
                     <label key={model.id} className="flex items-center gap-2 text-2sm text-body">
                       <Checkbox
                         checked={members.some((member) => member.upstream_model_id === model.id)}
@@ -940,9 +950,9 @@ function PublicModelCreateDialog({
             <Field label="成员编排">
               <MemberEditor
                 members={members}
-                upstreamModels={upstreamModels}
                 mode={form.routing_mode}
                 onChange={setMembers}
+                load={loadUpstreamModelCandidates}
               />
             </Field>
             {errors.length > 0 ? (
@@ -989,16 +999,26 @@ function PublicTab() {
   const canCreate = canWrite && canReadUpstreamModels;
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const q = useQuery({
-    queryKey: ["public-models"],
-    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
-    refetchInterval: 30_000,
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "asc",
   });
-  // W10 票44：成员构成要上游模型清单；客户没有该权限时不发请求，也不渲染成员列。
-  const qModels = useQuery({
-    queryKey: ["upstream-models"],
-    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
-    enabled: canReadUpstreamModels,
+  const sortParam = serverSortParam(sort);
+  // 服务端列表（票 53）：搜索/排序/翻页走请求，返回当前页与总数。
+  const q = useQuery({
+    queryKey: ["public-models", search, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+    queryFn: async () =>
+      controlPlane.models.listPublicModels({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+      }),
   });
   // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）。
   const qPrices = usePublicPrices(can("public_models:read"));
@@ -1011,35 +1031,13 @@ function PublicTab() {
   const batch = useBatchMutation("public");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<PublicModel | null>(null);
   const [batchDelete, setBatchDelete] = useState(false);
 
-  const allItems = q.data ?? [];
-  const needle = search.trim().toLowerCase();
-  const rows = useMemo(
-    () =>
-      allItems
-        .filter((row) => {
-          if (needle === "") return true;
-          return (
-            row.name.toLowerCase().includes(needle) ||
-            (row.note ?? "").toLowerCase().includes(needle) ||
-            (canReadUpstreamModels &&
-              (row.targets ?? []).some((t) =>
-                (t.upstream_model_name || "").toLowerCase().includes(needle),
-              ))
-          );
-        })
-        // 手建模型排在自动注册之前，避免自动行淹没运维自己维护的公开模型。
-        .sort(
-          (a, b) =>
-            Number(Boolean(a.auto_generated)) - Number(Boolean(b.auto_generated)) ||
-            a.name.localeCompare(b.name),
-        ),
-    [allItems, needle, canReadUpstreamModels],
-  );
+  const rows = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+  const totalCapped = q.data?.total_capped ?? false;
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
@@ -1091,6 +1089,7 @@ function PublicTab() {
     {
       key: "name",
       label: "公开模型",
+      sortable: true,
       cell: (row) => (
         <div className="min-w-0">
           {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
@@ -1166,7 +1165,8 @@ function PublicTab() {
             // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
             cell: (row) => {
               const targets = row.targets ?? [];
-              const count = row.target_count ?? targets.length;
+              // 票 53：成员数用后端返回的 target_count，不用当前页 targets 的长度兜底。
+              const count = row.target_count ?? 0;
               return (
                 <Popover>
                   <PopoverTrigger asChild>
@@ -1337,28 +1337,51 @@ function PublicTab() {
       <ModelsTable<PublicModel>
         columns={columns}
         rows={rows}
-        totalCount={allItems.length}
+        totalCount={total}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
-        // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰且默认置尾。
+        // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
         rowTone={modelRowTone}
-        closedLast={modelRowRank}
         storageKey="slipstream.cols.models"
         tabKey="public"
         searchText={search}
         onSearchChange={setSearch}
-        searchPlaceholder={canReadUpstreamModels ? "搜索公开名、备注或成员" : "搜索公开名或备注"}
+        searchPlaceholder="搜索公开名或备注"
         toolbarEnd={toolbarEnd}
         emptyText="还没有公开模型"
-        onClearFilters={() => setSearch("")}
+        onClearFilters={() => {
+          setSearch("");
+          setOffset(0);
+        }}
         onRowClick={canWrite ? openEditor : undefined}
+        server={{
+          offset,
+          pageSize,
+          total,
+          totalCapped,
+          sort,
+          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索公开名或备注",
+          hasActiveFilters: search.trim() !== "",
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
+        }}
       />
       {createOpen && canCreate ? (
-        <PublicModelCreateDialog
-          upstreamModels={qModels.data ?? []}
-          onClose={() => setCreateOpen(false)}
-        />
+        <PublicModelCreateDialog onClose={() => setCreateOpen(false)} />
       ) : null}
       <ConfirmDialog
         open={deleting !== null}

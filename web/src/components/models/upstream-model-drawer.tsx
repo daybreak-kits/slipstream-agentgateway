@@ -406,7 +406,11 @@ export function UpstreamModelDrawer({
     mutationFn: async () => {
       if (initial === null) throw new Error("新模型请先保存后再兑入");
       const result = await controlPlane.models.adoptModelsDev(initial.id);
-      const page = await controlPlane.models.listUpstreamModels({ pageSize: 200 });
+      // 票 53：不再一次取 200 条；用刚保存的模型名做服务端搜索，命中同一行即可回填。
+      const page = await controlPlane.models.listUpstreamModels({
+        q: initial.name,
+        pageSize: 25,
+      });
       const row = page.items.find((item) => item.id === initial.id);
       return { result, row };
     },

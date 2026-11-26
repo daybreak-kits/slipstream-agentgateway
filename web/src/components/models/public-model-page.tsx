@@ -6,6 +6,7 @@ import { SectionCard } from "@/components/governance/panel";
 import { availabilityText, availabilityTone } from "@/components/models/availability";
 import { Field } from "@/components/models/field";
 import { conditionalFallback, memberLabeler } from "@/components/models/member-chip";
+import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { MemberChipFlow } from "@/components/models/member-chip-flow";
 import { type MemberDraft, validateMembers } from "@/components/models/member-drafts";
 import { ROUTING_LABELS, toInt } from "@/components/models/model-vocab";
@@ -22,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import type { DirtyFieldsState } from "@/lib/use-dirty-fields";
+import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { PublicModel, RoutingMode, UpstreamModel } from "@/types";
 
 /**
@@ -36,7 +38,8 @@ import type { PublicModel, RoutingMode, UpstreamModel } from "@/types";
 export interface PublicModelPageViewProps {
   model: PublicModel;
   form: PublicModelForm;
-  upstreamModels: UpstreamModel[];
+  /** 候选上游模型的服务端搜索（每页 25 条，票 53）。 */
+  loadCandidates: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
   /** 服务端 targets 的 id → 名称兜底（上游模型列表不含已被删除的引用行时仍可显示）。 */
   fallbackNames: Map<string, string>;
   dirty: DirtyFieldsState<PublicModelForm>;
@@ -64,7 +67,7 @@ function SummaryRow({ label, children }: { label: string; children: ReactNode })
 export function PublicModelPageView({
   model,
   form,
-  upstreamModels,
+  loadCandidates,
   fallbackNames,
   dirty,
   memberDiffCount,
@@ -93,7 +96,8 @@ export function PublicModelPageView({
   const statusText = availabilityText(statusRow);
   const statusTone = availabilityTone(statusRow);
 
-  const labelOf = memberLabeler(upstreamModels, fallbackNames);
+  // 已知名称只来自服务端 targets；新加的成员在保存前用 id 展示（MemberChipFlow 内部有选中缓存）。
+  const labelOf = memberLabeler([], fallbackNames);
   const fallback = conditionalFallback(form.members, labelOf, form.routing_mode);
   const fallbackLabel = fallback === null ? null : fallback.label;
   const layerPriorities = Array.from(
@@ -313,10 +317,10 @@ export function PublicModelPageView({
             <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
               <MemberChipFlow
                 members={form.members}
-                upstreamModels={upstreamModels}
                 fallbackNames={fallbackNames}
                 mode={form.routing_mode}
                 onChange={onMembersChange}
+                load={loadCandidates}
               />
             </fieldset>
             {fallbackLabel !== null ? (

@@ -10,7 +10,6 @@ import { controlPlane } from "@/lib/control-plane";
 export const pricingKeys = {
   upstreamModels: ["upstream-models"] as const,
   upstreams: ["upstreams"] as const,
-  cachePrices: ["prices-upstream"] as const,
   publicPrices: ["public-model-prices"] as const,
   publicModels: ["public-models"] as const,
 };
@@ -22,26 +21,10 @@ export async function invalidatePricing(queryClient: QueryClient): Promise<void>
   );
 }
 
-export function useUpstreamModels(enabled: boolean) {
-  return useQuery({
-    queryKey: pricingKeys.upstreamModels,
-    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
-    enabled,
-  });
-}
-
 export function useUpstreams(enabled: boolean) {
   return useQuery({
     queryKey: pricingKeys.upstreams,
     queryFn: async () => (await controlPlane.upstreams.list()).items,
-    enabled,
-  });
-}
-
-export function usePublicModels(enabled: boolean) {
-  return useQuery({
-    queryKey: pricingKeys.publicModels,
-    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
     enabled,
   });
 }
