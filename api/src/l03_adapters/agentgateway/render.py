@@ -57,16 +57,10 @@ from l02_domain.ir import (
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
 from l03_adapters.agentgateway.deployment import get_deployment
+from l03_adapters.agentgateway.providers import PROVIDER_BY_API_STYLE
 from l03_adapters.agentgateway.transforms import compile_transforms
 from l03_adapters.spi import Artifact, make_artifact
 from l03_adapters.yaml_dumps import to_yaml
-
-PROVIDER_BY_API_STYLE = {
-    "openai_chat": "openai",
-    "openai_responses": "openai",
-    "anthropic_messages": "anthropic",
-    "gemini": "gemini",
-}
 
 BALANCE_NOTE = (
     "rate limits are global request/token rules; limiter state resets on restart. "

@@ -28,7 +28,9 @@ from l04_repo.orm import (
     GatewayUsageEventORM,
     LedgerEntryORM,
     PublicModelORM,
+    RequestAttemptORM,
     UpstreamModelORM,
+    UpstreamORM,
     UsageEventPayloadORM,
     UserORM,
 )
@@ -170,6 +172,85 @@ def _payload_value(raw_json: str) -> object:
         return {"raw": raw_json}
 
 
+def _attempt_access_points(session: Session, events: Sequence[UsageEvent]) -> dict[str, str]:
+    """The rendered access point ("<upstream_id>#<seq>") behind each real event.
+
+    AG 1.7 writes the protocol implementation name (openai/anthropic/gemini) into
+    request_logs.gen_ai_provider_name, so the wire row alone cannot name the
+    upstream. The rendered provider id exists only on the OTLP attempt span,
+    which reaches us through request_attempts keyed by trace_id ->
+    correlation_key. The last attempt carrying the event's request model is the
+    one that served the request (a failover chain's earlier attempts did not);
+    it supplies the access point that prices the event.
+
+    Rows without a correlation key (legacy/demo rows) keep their wire provider.
+    """
+    by_key: dict[str, list[UsageEvent]] = {}
+    for event in events:
+        if event.correlation_key:
+            by_key.setdefault(event.correlation_key, []).append(event)
+    if not by_key:
+        return {}
+    chains: dict[str, list[tuple[int, str, str]]] = {}
+    rows = session.execute(
+        select(
+            RequestAttemptORM.correlation_key,
+            RequestAttemptORM.attempt_no,
+            RequestAttemptORM.upstream_ref,
+            RequestAttemptORM.model,
+        )
+        .where(RequestAttemptORM.correlation_key.in_(list(by_key)))
+        .order_by(RequestAttemptORM.correlation_key, RequestAttemptORM.attempt_no)
+    ).all()
+    for key, attempt_no, upstream_ref, model in rows:
+        chains.setdefault(key, []).append((int(attempt_no), upstream_ref or "", model or ""))
+    resolved: dict[str, str] = {}
+    for key, pending in by_key.items():
+        chain = chains.get(key, [])
+        if not chain:
+            continue
+        for event in pending:
+            request_model = event.request_upstream_model or event.upstream_model
+            matching = [item for item in chain if item[2] == request_model] or chain
+            upstream_ref = max(matching, key=lambda item: item[0])[1]
+            if upstream_ref:
+                resolved[event.event_id] = upstream_ref
+    return resolved
+
+
+def _known_upstream_ids(session: Session, provider_names: Iterable[str]) -> set[str]:
+    """Which provider names are already logical upstream ids (legacy bare rows)."""
+    bases = sorted({provider_base_id(name) for name in provider_names if name})
+    known: set[str] = set()
+    for chunk in _batched_ids(bases):
+        known.update(session.scalars(select(UpstreamORM.id).where(UpstreamORM.id.in_(chunk))).all())
+    return known
+
+
+def _stored_upstream_name(
+    event: UsageEvent, access_point: str | None, known_upstream_ids: set[str]
+) -> str:
+    """Persist only an access-point name; a protocol/display name is not one.
+
+    The attempt chain wins. Without it, a key-expanded provider ("id#seq") or a
+    bare known upstream id is the historical access point and is kept as-is. A
+    row that does carry a correlation key but has no chain gives no access-point
+    fact: storing the wire protocol name there would masquerade as one, so it is
+    left blank (the event then stays unpriced, never guessed).
+    """
+    if access_point:
+        return access_point
+    provider = event.provider
+    if not provider:
+        return ""
+    base = provider_base_id(provider)
+    if base != provider or base in known_upstream_ids:
+        return provider
+    if event.correlation_key:
+        return ""
+    return provider
+
+
 def _ingest_batch(
     session: Session,
     batch: list[UsageEvent],
@@ -183,6 +264,25 @@ def _ingest_batch(
         )
     ).all()
     seen.update(existing)
+    # Real AG rows carry the protocol name, not the rendered access point; the
+    # attempt chain joined by correlation key supplies the latter (see helper).
+    access_points = _attempt_access_points(session, batch)
+    known_upstream_ids = _known_upstream_ids(
+        session,
+        {
+            event.provider
+            for event in batch
+            if event.provider and event.event_id not in access_points
+        }
+        | set(access_points.values()),
+    )
+    # An attempt ref that does not resolve to a configured upstream is a raw
+    # transport path (telemetry could not map it) - never an access point.
+    access_points = {
+        event_id: ref
+        for event_id, ref in access_points.items()
+        if provider_base_id(ref) in known_upstream_ids
+    }
     key_ids = sorted({event.api_key_id for event in batch if event.api_key_id})
     key_names: dict[str, str] = {}
     for chunk in _batched_ids(key_ids):
@@ -206,7 +306,9 @@ def _ingest_batch(
                 public_model=event.public_model,
                 upstream_model=event.upstream_model,
                 request_upstream_model=event.request_upstream_model,
-                upstream_name=event.provider,
+                upstream_name=_stored_upstream_name(
+                    event, access_points.get(event.event_id), known_upstream_ids
+                ),
                 api_key_id=event.api_key_id,
                 api_key_name=key_names.get(event.api_key_id or "", ""),
                 input_tokens=event.input_tokens,
