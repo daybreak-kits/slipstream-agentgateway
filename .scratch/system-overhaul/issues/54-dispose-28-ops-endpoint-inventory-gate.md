@@ -6,7 +6,7 @@
 
 **Blocked by:** 51（四个详情接口、版本号与 409、错误返回只有一种形状）、53（把各处列表、筛选、下拉改成服务端搜索；冲突提示的能用版）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w3-api-contract.md` 工位甲的甲-5、甲-6 里的接口清单闸。
 
