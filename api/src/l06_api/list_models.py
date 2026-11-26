@@ -27,6 +27,7 @@ __all__ = [
     "MyModelOut",
     "ProbeSummaryOut",
     "PublicModelOut",
+    "PublicModelPriceOut",
     "UpstreamModelOut",
     "UpstreamOut",
     "UserOut",
@@ -165,6 +166,9 @@ class UserOut(BaseModel):
     depth: int
     direct_children: int
     subtree_size: int
+    #: Connection keys owned by this user (disabled ones included); the user list
+    #: no longer aggregates them client-side.
+    key_count: int
     created_at_ms: int
     updated_at_ms: int
     #: Optimistic-concurrency token for PATCH /api/v1/users/{id}.
@@ -185,6 +189,23 @@ class ApiKeyOut(BaseModel):
     #: Optimistic-concurrency token for rename/status writes.
     version: int
     updated_at_ms: int
+
+
+class PublicModelPriceOut(BaseModel):
+    """One derived public-model price (GET /api/v1/prices/public-models item)."""
+
+    public_model_id: str
+    name: str
+    routing_mode: str
+    currency: str
+    price_input_per_1m: str | None
+    price_output_per_1m: str | None
+    priced_members: int
+    total_members: int
+    weight_basis: str
+    available: bool
+    reason: str
+    read_only: bool
 
 
 class LedgerEntryOut(BaseModel):
@@ -226,6 +247,9 @@ class LogItemOut(BaseModel):
     http_status: int
     public_model: str
     requested_model: str
+    #: The upstream model the adapter saw on the request side of this call; the
+    #: console compares it with upstream_model to flag a routing mismatch.
+    request_upstream_model: str
     upstream_model: str
     upstream_model_id: str
     target_priority: int | None

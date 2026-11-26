@@ -376,10 +376,23 @@ def filter_clauses(
         clauses.append(ttft > parsed.min_ttft)
     if parsed.min_cache_ratio >= 0:
         clauses.append(_cache_min_clause(parsed.min_cache_ratio))
+    # Failed-request filter (ticket 53): a 4xx/5xx row counts as failed even when
+    # the adapter stored no error text; the response field has_error keeps its
+    # original meaning (an error text exists) and is not changed here.
     if has_error is True:
-        clauses.append(GatewayUsageEventORM.error != "")
+        clauses.append(
+            or_(
+                GatewayUsageEventORM.error != "",
+                GatewayUsageEventORM.http_status >= 400,
+            )
+        )
     elif has_error is False:
-        clauses.append(GatewayUsageEventORM.error == "")
+        clauses.append(
+            and_(
+                GatewayUsageEventORM.error == "",
+                GatewayUsageEventORM.http_status < 400,
+            )
+        )
     if from_ms:
         clauses.append(GatewayUsageEventORM.started_at_ms >= from_ms)
     if to_ms:

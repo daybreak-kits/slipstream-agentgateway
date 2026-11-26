@@ -58,7 +58,7 @@ def test_upstream_model_cost_fields_are_hidden_without_billing_cost(
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, customer))
     assert browser.get("/api/v1/upstream-models").status_code == 403
     # 公开模型只暴露已售花费单价，售价读挂在 public_models:read 下，仍可读。
-    price_row = browser.get("/api/v1/prices/public-models").json()[0]
+    price_row = browser.get("/api/v1/prices/public-models").json()["items"][0]
     assert price_row["price_input_per_1m"] == "3.000000"
     assert "cost_input_per_1m" not in price_row
 
@@ -85,8 +85,9 @@ def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionm
         "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    rows = client.get("/api/v1/prices/public-models").json()
-    assert len(rows) == 1
+    payload = client.get("/api/v1/prices/public-models").json()
+    rows = payload["items"]
+    assert payload["total"] == 1
     flagship = rows[0]
     assert flagship["public_model_id"] == "pmdl_test"
     assert flagship["price_input_per_1m"] == "3.000000"  # 2.5 x 1.2
@@ -187,18 +188,18 @@ def test_editing_price_book_updates_the_derived_public_price(client, engine_and_
         "/api/v1/upstream-models/umdl_test",
         json={"cost_input_per_1m": "2.5", "cost_output_per_1m": "10", "markup": "1.2"},
     )
-    first = client.get("/api/v1/prices/public-models").json()[0]
+    first = client.get("/api/v1/prices/public-models").json()["items"][0]
     assert first["price_input_per_1m"] == "3.000000"
     assert first["price_output_per_1m"] == "12.000000"
 
     client.patch("/api/v1/upstream-models/umdl_test", json={"markup": "2"})
-    second = client.get("/api/v1/prices/public-models").json()[0]
+    second = client.get("/api/v1/prices/public-models").json()["items"][0]
     assert second["price_input_per_1m"] == "5.000000"
     assert second["price_output_per_1m"] == "20.000000"
 
     # 清空输入价：输入价变 null，输出价仍可计算，公开模型仍算可计算。
     client.patch("/api/v1/upstream-models/umdl_test", json={"cost_input_per_1m": None})
-    third = client.get("/api/v1/prices/public-models").json()[0]
+    third = client.get("/api/v1/prices/public-models").json()["items"][0]
     assert third["price_input_per_1m"] is None
     assert third["price_output_per_1m"] == "20.000000"
     assert third["available"] is True

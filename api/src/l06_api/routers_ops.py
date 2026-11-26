@@ -188,6 +188,10 @@ def _log_item(
         # The model the client asked for, normalized by the adapter; blank on
         # rows that cannot answer, never backfilled from the recorded models.
         "requested_model": row.requested_model or "",
+        # Request-side upstream model (ticket 53): differs from upstream_model
+        # when routing/transforms changed the served model; the console's
+        # 「模型不一致」 badge reads this pair.
+        "request_upstream_model": row.request_upstream_model or "",
         "upstream_model": row.upstream_model,
         "upstream_model_id": upstream_model_id,
         "target_priority": target_priority,

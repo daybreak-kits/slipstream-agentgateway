@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from l01_core.crypto import AesGcmBox
@@ -62,10 +62,27 @@ API_KEY_SORTS = {
 }
 
 
-def _user_body(session: Session, row: UserORM, snapshot: dict | None = None) -> dict:
+def _key_counts(session: Session, user_ids: list[str] | None = None) -> dict[str, int]:
+    """Connection keys per user, disabled ones included (ticket 53 list column)."""
+    statement = select(ApiKeyORM.user_id, func.count()).group_by(ApiKeyORM.user_id)
+    if user_ids is not None:
+        if not user_ids:
+            return {}
+        statement = statement.where(ApiKeyORM.user_id.in_(user_ids))
+    return {str(user_id): int(total) for user_id, total in session.execute(statement).all()}
+
+
+def _user_body(
+    session: Session,
+    row: UserORM,
+    snapshot: dict | None = None,
+    key_counts: dict[str, int] | None = None,
+) -> dict:
     """User payload with hierarchy metrics (ticket 04); money filtered by callers."""
     tree = snapshot if snapshot is not None else user_tree.snapshot(session)
     metrics = tree["nodes"].get(row.id, {"depth": 0, "direct_children": 0, "subtree_size": 1})
+    if key_counts is None:
+        key_counts = _key_counts(session, [row.id])
     return {
         "id": row.id,
         "name": row.name,
@@ -79,6 +96,7 @@ def _user_body(session: Session, row: UserORM, snapshot: dict | None = None) -> 
         "depth": metrics["depth"],
         "direct_children": metrics["direct_children"],
         "subtree_size": metrics["subtree_size"],
+        "key_count": key_counts.get(row.id, 0),
         "created_at_ms": row.created_at_ms,
         "updated_at_ms": row.updated_at_ms,
         # Optimistic-concurrency token for PATCH /api/v1/users/{id} (甲-3).
@@ -273,7 +291,8 @@ def list_users(
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     tree = user_tree.snapshot(session)
-    items = [_user_body(session, row, tree) for row in rows]
+    key_counts = _key_counts(session, [row.id for row in rows])
+    items = [_user_body(session, row, tree, key_counts) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
@@ -290,7 +309,8 @@ def user_tree_view(
     """
     rows = _scoped_users(session, principal)
     tree = user_tree.snapshot(session)
-    nodes = [_user_body(session, row, tree) for row in rows]
+    key_counts = _key_counts(session, [row.id for row in rows])
+    nodes = [_user_body(session, row, tree, key_counts) for row in rows]
     visible = {node["id"] for node in nodes}
     root_ids = [
         node["id"]
