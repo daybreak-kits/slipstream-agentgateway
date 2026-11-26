@@ -102,8 +102,7 @@
     config/revisions / cost/entries / charge/entries / prices/*。
   - **分页信封：只有两处** `/admin/logs` 与 `/admin/audit-logs`，
     `{"items": [...], "total": <int>, "next_offset": <int|null>}`（next_offset=null 表示末页）。
-  - **自定义对象**：reports/overview（扁平）、reports/trend、reports/flow、unpriced（{cost,charge}）、
-    settings（{items}）。
+  - **自定义对象**：reports/overview（扁平）、reports/trend、reports/flow、settings（{items}）。
 - 嵌入式字段：public-models 列表项默认嵌 `targets[]`（`?with_targets=false` 可关）；
   upstream-models 列表项嵌 `upstream_name`。
 - 时间字段两套并存：`created_at_ms`（毫秒 epoch，列表接口主用）与
@@ -580,8 +579,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /admin/prices/public-models | prices:read | **公开模型售价**（裸数组，只读派生）：按成员上游模型成本 × 倍率加权平均实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效 |
 | GET | /admin/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=模型行）：见下方「价目 JSON 导入/导出」 |
 | POST | /admin/prices/import | upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
-| GET | /admin/unpriced | 缺价清单，`{cost:[...], charge:[...]}` 两个数组（demo 各 3 条） |
-| POST | /admin/unpriced/recompute | 补价后重算：`{cost_entries, charge_entries, recomputed}` |
+| - | ~~/admin/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
 | GET | /admin/cost/entries | 上游成本分录（status: ok\|unpriced） |
 | GET | /admin/charge/entries | 用户计费分录（status: ok\|unpriced\|free） |
 | GET/PUT | /admin/fx | 汇率快照（USD→CNY，rate_micro） |
@@ -620,8 +618,13 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
   `VALIDATION_ERROR`，`details.errors` 逐行列明（`{index, id, name, message}`），**零落库**；
   全部通过才逐条 UPDATE 模型行价格字段（`enabled`/`cooldown`/`model_type` 等非价格字段永不改动，
   行内出现未知键直接 422）。
-- 成功响应：`{"changed": 1, "missing": [], "skipped": 0}`（changed=实际更新的行数；skipped=只有定位无
-  价格字段的行数；missing 恒为空数组：未知模型已在校验阶段整批拒绝）。
+- 成功响应：`{"changed": 1, "missing": [], "skipped": 0, "reprice": {...}}`（changed=实际更新的行数；
+  skipped=只有定位无价格字段的行数；missing 恒为空数组：未知模型已在校验阶段整批拒绝）。
+- `reprice` 是本次价格写入后的自动补算反馈（票 42）：`events` 补算条数、`charge_micro` 实际补扣金额
+  （正数微单位，无 `billing:spend` 时被中央过滤剔除）、`free_events` 显式零价记为免费的条数、
+  `suspended_user_ids` 因补扣跌破 0.01 美元停用线的用户。补算只动该模型 `cost_status="unpriced"`
+  且已计费过的用量事件；`billed_at_ms` 不移动，流水只追加。单行 PATCH 的价格保存响应也带同形
+  `reprice` 字段。
 
 ```json
 // 请求（部分字段缺失=不动）
@@ -640,7 +643,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.4 日志
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
+| GET | /admin/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
 | GET | /admin/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
 | GET | /admin/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
 | GET | /admin/logs/{event_id}/attempts | 权限 `logs:read`。路由链（ADR-028）：`{event_id, correlation_key, attempts:[{attempt, upstream_id, upstream_name, upstream_key_seq, model, status_code, error_type, error_message, duration_ms, outcome, started_at_ms}]}`，attempts 按 attempt 升序（1 起）；无尝试记录或日志无关联键 → 200 空列表；event 不存在 → 404 `NOT_FOUND`。数据来源：适配器遥测归一化的 `request_attempts` 表（AG 适配器内部 OTLP 采集，AttemptSink 写入），系统层不接触 OTel |
@@ -851,13 +854,10 @@ curl -s -b "$J" $B/admins   # 已移除（ADR-019）：控制台账号并入 /ad
 ### 8.2 自定义对象类
 
 ```bash
-curl -s -b "$J" $B/unpriced | head -c 300
+curl -s -b "$J" "$B/logs?query=billing:unpriced" | head -c 300
 ```
 ```json
-{"cost":[{"id":"cost900afc2f211e44b9bf255d85f777750a","gateway_event_id":"seed_evt_6_015",
-  "upstream_model_id":"umdl5391fabf13a3419d9f8d1a85196abb63","input_tokens":3219,
-  "output_tokens":1332,"created_at_ms":1794411434000}],
- "charge":[{"id":"chg...","gateway_event_id":"seed_evt_6_015","public_model_id":"pmdl...","input_tokens":3219,"output_tokens":1332,"created_at_ms":1794411434000}]}
+{"total":3,"items":[{"event_id":"seed_evt_6_015","cost_micro":null,"charge_micro":null}],"next_offset":null}
 ```
 
 ```bash
@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：96 条路径 / 127 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：95 条路径 / 126 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1000,7 +1000,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | PUT | `/admin/settings` | Put Settings | `settings:write` |
 | GET | `/admin/settings/schema` | Get Settings Schema | `settings:read` |
 | GET | `/admin/system-status` | System Status | 无 |
-| GET | `/admin/unpriced` | Unpriced | `billing:cost` |
 | GET | `/admin/upstream-models` | List Upstream Models | `upstream_models:read` |
 | POST | `/admin/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
 | POST | `/admin/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |

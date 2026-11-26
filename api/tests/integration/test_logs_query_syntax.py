@@ -13,6 +13,7 @@ _EXPECTED = [
     "key:WXYZ",
     "status:200",
     "status:5xx",
+    "billing:unpriced",
     "latency>500",
     "latency<200",
     "ttft>300",

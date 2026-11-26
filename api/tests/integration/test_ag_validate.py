@@ -86,7 +86,6 @@ def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path)
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", 0),)),),
         api_keys=(),
-        users=(),
         policies=PoliciesSpec(
             api_key=ApiKeyPolicySpec(enabled=False),
             data_plane_cors=CorsPolicySpec(allow_origins=("https://app.example",)),
@@ -141,7 +140,6 @@ def _deployment_ir():
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", 0),)),),
         api_keys=(),
-        users=(),
         policies=PoliciesSpec(),
     )
 

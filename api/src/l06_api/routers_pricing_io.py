@@ -26,9 +26,12 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
-from l05_service import pricing
-from l06_api.deps import require, session_of
-from l06_api.schemas import PriceImportIn
+from l03_adapters.spi import DataPlaneAdapter
+from l04_repo.orm import UpstreamModelORM
+from l05_service import pricing, usage_ingest
+from l05_service.rollout import apply_rollout
+from l06_api.deps import get_adapter, require, session_of
+from l06_api.schemas import PriceImportIn, PriceImportResult
 
 router = APIRouter(tags=["pricing-io"])
 
@@ -41,10 +44,21 @@ def export_prices(session: Session = Depends(session_of)) -> dict:
 
 @router.post(
     "/admin/prices/import",
-    dependencies=[Depends(require("upstream_models:write"))],
+    response_model=PriceImportResult,
 )
-def import_prices(payload: dict = Body(...), session: Session = Depends(session_of)) -> dict:
-    """Bulk-edit prices from an exported file; rejected batches change nothing."""
+def import_prices(
+    payload: dict = Body(...),
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstream_models:write")),
+) -> dict:
+    """Bulk-edit prices from an exported file; rejected batches change nothing.
+
+    After a valid write, each touched model's pending events are re-priced by
+    the same service as the single-row PATCH. The response reports how many
+    were re-priced and how much was deducted; if a deduction crosses the
+    prepaid line, one rollout follows (ticket 42).
+    """
     try:
         body = PriceImportIn.model_validate(payload)
     except ValidationError as exc:
@@ -54,8 +68,21 @@ def import_prices(payload: dict = Body(...), session: Session = Depends(session_
             # include_context: ctx may hold the raw ValueError, which json cannot encode.
             details={"errors": exc.errors(include_url=False, include_context=False)},
         ) from None
+    applied: list[UpstreamModelORM] = []
     result = pricing.import_model_prices(
-        session, [row.model_dump() for row in body.upstream_models]
+        session,
+        [row.model_dump() for row in body.upstream_models],
+        applied_models=applied,
     )
+    reprice = usage_ingest.reprice_unpriced_events(session, applied)
     session.commit()
+    if reprice.crossings:
+        apply_rollout(
+            session,
+            adapter,
+            principal.username,
+            reason=reprice.crossings.reason(),
+            on_failure="keep-booked",
+        )
+    result["reprice"] = reprice.as_dict()
     return result

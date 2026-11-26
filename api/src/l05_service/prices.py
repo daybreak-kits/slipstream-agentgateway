@@ -21,44 +21,6 @@ from l05_service import money
 from l05_service.money import MICRO
 
 
-def unpriced_lists(session: Session) -> dict[str, list[dict]]:
-    """The two pending-price lists: events whose cost/charge group is unpriced."""
-    cost_rows = session.scalars(
-        select(GatewayUsageEventORM)
-        .where(GatewayUsageEventORM.cost_status == "unpriced")
-        .order_by(GatewayUsageEventORM.started_at_ms)
-    ).all()
-    charge_rows = session.scalars(
-        select(GatewayUsageEventORM)
-        .where(GatewayUsageEventORM.charge_status == "unpriced")
-        .order_by(GatewayUsageEventORM.started_at_ms)
-    ).all()
-    return {
-        "cost": [
-            {
-                "id": row.event_id,
-                "gateway_event_id": row.event_id,
-                "upstream_model_id": row.upstream_model_id,
-                "input_tokens": row.input_tokens,
-                "output_tokens": row.output_tokens,
-                "created_at_ms": row.started_at_ms,
-            }
-            for row in cost_rows
-        ],
-        "charge": [
-            {
-                "id": row.event_id,
-                "gateway_event_id": row.event_id,
-                "public_model_id": row.public_model_id,
-                "input_tokens": row.input_tokens,
-                "output_tokens": row.output_tokens,
-                "created_at_ms": row.started_at_ms,
-            }
-            for row in charge_rows
-        ],
-    }
-
-
 def fx_rates(session: Session) -> tuple[str, dict[str, int]]:
     """Report currency plus the stored rate per currency (micro units)."""
     row = get_settings_row(session)

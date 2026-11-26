@@ -14,14 +14,13 @@ from l02_domain.ir import (
     TargetSpec,
     UpstreamModelSpec,
     UpstreamSpec,
-    UserBalanceSpec,
 )
 from l02_domain.transforms_codec import parse_transforms
 from l03_adapters.agentgateway.render import render_artifact
 from l03_adapters.mock import MockAdapter
 
 
-def _ir(transforms_payload=None, users=True, routing_mode="failover", models=None) -> GatewayIR:
+def _ir(transforms_payload=None, routing_mode="failover", models=None) -> GatewayIR:
     transforms = parse_transforms(transforms_payload) if transforms_payload else None
     upstream = UpstreamSpec(
         id="ups_a",
@@ -45,7 +44,6 @@ def _ir(transforms_payload=None, users=True, routing_mode="failover", models=Non
         api_keys=(
             ClientKeySpec(id="key_a", key_hash="sha256:abc", user_id="usr_a", key_suffix="abcd"),
         ),
-        users=(UserBalanceSpec(id="usr_a", balance_tokens=5_000),) if users else (),
     )
 
 
@@ -131,7 +129,7 @@ def test_weighted_routing_keeps_ir_order():
         UpstreamModelSpec("umdl_a", "ups_a", "internal-secret-name", "chat"),
         UpstreamModelSpec("umdl_b", "ups_a", "second-model", "chat"),
     )
-    base = _ir(users=False, models=models)
+    base = _ir(models=models)
     ir = GatewayIR(
         revision=base.revision,
         upstreams=base.upstreams,
@@ -147,7 +145,6 @@ def test_weighted_routing_keeps_ir_order():
             ),
         ),
         api_keys=(),
-        users=(),
     )
     content = render_artifact(ir, llm_port=3600).content
     assert "weighted:" in content
@@ -164,7 +161,6 @@ def test_no_target_public_model_never_renders():
         models=(),
         public_models=(PublicModelSpec("ghost", ()),),
         api_keys=(),
-        users=(),
     )
     reset_settings_cache()
     artifact = render_artifact(ir, llm_port=3600)

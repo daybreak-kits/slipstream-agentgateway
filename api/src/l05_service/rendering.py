@@ -40,7 +40,6 @@ from l02_domain.ir import (
     TargetSpec,
     UpstreamModelSpec,
     UpstreamSpec,
-    UserBalanceSpec,
     sort_targets,
 )
 from l02_domain.transforms_codec import transforms_from_json
@@ -58,6 +57,7 @@ from l04_repo.orm import (
 from l04_repo.repository import get_settings_row
 from l05_service.availability import evaluate
 from l05_service.policy_store import stored_policy_blocks
+from l05_service.suspension import is_suspended
 from l05_service.upstream_ops import UpstreamKey, key_rows
 
 #: ADR-021 settings column: metadata | full; anything else means "unset".
@@ -203,23 +203,24 @@ def build_render_plan(
             PublicModelSpec(name=public.name, targets=ordered, routing_mode=public.routing_mode)
         )
 
+    # ADR-040 item 3: a user at or below 0.01 USD contributes no key. The join
+    # keeps this one query (no per-key user lookup) and the stored key status is
+    # deliberately left untouched; recharging restores the key on the next apply.
     key_specs = tuple(
         ClientKeySpec(
-            id=row.id,
-            key_hash=row.key_hash,
-            user_id=row.user_id,
-            enabled=row.status == "active",
-            key_suffix=row.key_suffix,
+            id=key.id,
+            key_hash=key.key_hash,
+            user_id=key.user_id,
+            enabled=True,
+            key_suffix=key.key_suffix,
         )
-        for row in session.scalars(select(ApiKeyORM)).all()
-        if row.status == "active"
-    )
-    user_specs = tuple(
-        UserBalanceSpec(
-            id=user.id,
-            balance_tokens=max(0, user.balance_micro // max(1, settings.bucket_micro_per_token)),
-        )
-        for user in session.scalars(select(UserORM)).all()
+        for key, balance_micro in session.execute(
+            select(ApiKeyORM, UserORM.balance_micro)
+            .join(UserORM, UserORM.id == ApiKeyORM.user_id)
+            .where(ApiKeyORM.status == "active")
+            .order_by(ApiKeyORM.created_at_ms, ApiKeyORM.id)
+        ).all()
+        if not is_suspended(balance_micro)
     )
 
     policies_block, guardrails_block, mcp_block, limits_block = stored_policy_blocks(
@@ -234,7 +235,6 @@ def build_render_plan(
         models=tuple(model_specs),
         public_models=tuple(public_specs),
         api_keys=key_specs,
-        users=user_specs,
         limits=limits_block,
         policies=policies_block,
         guardrails=guardrails_block,

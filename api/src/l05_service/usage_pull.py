@@ -12,18 +12,34 @@ from sqlalchemy.orm import Session
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter, UsageCursor
 from l04_repo.repository import JOB_USAGE_PULL, get_job
-from l05_service.usage_ingest import ingest_usage_events, process_billing
+from l05_service.rollout import Rollout
+from l05_service.usage_ingest import bill_events, ingest_usage_events
 
 
 def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
-    """One cursor-advanced pull plus the billing pass; replays are safe."""
+    """One cursor-advanced pull plus the billing pass; replays are safe.
+
+    The billing pass reports the users who actually crossed the prepaid
+    suspension line. Only then is the configuration applied once for the whole
+    batch; a pass that crosses nobody never re-applies the data plane.
+    """
     job = get_job(session, JOB_USAGE_PULL)
     cursor_raw = job.cursor
     page = adapter.usage(UsageCursor(value=cursor_raw) if cursor_raw else None)
     added = ingest_usage_events(session, page.events)
     if added:
-        # cost/charge columns + ledger deduction on the event rows.
-        process_billing(session)
+        # cost/charge columns + ledger deduction + balance-line crossings.
+        result = bill_events(session)
+        if result.crossings:
+            # Book the ledger before touching the data plane: a failed apply must
+            # not suspend users whose charges never became durable (same order as
+            # the top-up path).
+            session.commit()
+            Rollout(session, adapter).apply(
+                "billing",
+                reason=result.crossings.reason(),
+                on_failure="keep-booked",
+            )
     if page.next_cursor is not None:
         job.cursor = page.next_cursor.value
     job.last_run_at_ms = now_ms()

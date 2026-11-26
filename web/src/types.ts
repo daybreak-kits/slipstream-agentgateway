@@ -4,6 +4,7 @@ import type {
   ConfigRevisionOut,
   MyModelParameters,
   PreferencesIn,
+  RepriceSummary,
   TransformSampleIn,
   TransformSamplePhaseIn,
 } from "@/generated/contract";
@@ -134,6 +135,8 @@ export interface UpstreamModel {
   markup?: string;
   /** W4-H：参数块来源（manual=人工录入 / models.dev=最近一次兑入填过空键） */
   params_source?: ModelParamsSource;
+  /** W2 票42：价格保存后的自动补算反馈（仅带价格字段的 PATCH 返回） */
+  reprice?: RepriceSummary;
 }
 
 /** W4-H：参数块来源徽章。 */

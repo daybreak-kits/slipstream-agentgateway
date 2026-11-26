@@ -24,7 +24,6 @@ from l02_domain.ir import (
     TargetSpec,
     UpstreamModelSpec,
     UpstreamSpec,
-    UserBalanceSpec,
 )
 from l03_adapters.agentgateway import apply as apply_module
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
@@ -81,7 +80,6 @@ def _ir(revision: str = "rev_1", *, public_name: str = "flagship") -> GatewayIR:
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
         public_models=(PublicModelSpec(public_name, (TargetSpec("mt_a", "um_a", 1),)),),
         api_keys=(ClientKeySpec("key_1", "sha256:" + "a" * 64, user_id="u1", key_suffix="abcd"),),
-        users=(UserBalanceSpec("u1", 1000),),
     )
 
 

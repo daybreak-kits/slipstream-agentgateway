@@ -29,7 +29,6 @@ from l02_domain.ir import (
     TransformsSpec,
     UpstreamModelSpec,
     UpstreamSpec,
-    UserBalanceSpec,
 )
 from l02_domain.validation import validate_gateway_ir
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
@@ -305,12 +304,9 @@ def test_limits_render_as_rate_limit_array_with_fill_interval():
     assert all(e["key"] == "apiKey.metadata.user_id" for e in entries)
 
 
-def test_per_user_balances_are_never_faked_as_buckets():
-    ir = _ir(limits=None, users=(UserBalanceSpec(id="usr_a", balance_tokens=777),))
-    cfg = render_config(ir, 3600)
+def test_no_per_user_balance_bucket_is_rendered():
+    cfg = render_config(_ir(limits=None), 3600)
     assert "localRateLimit" not in cfg["llm"]["policies"]
-    result = validate_gateway_ir(ir)
-    assert result.ok and result.warnings
 
 
 def test_guardrails_render_at_policy_and_model_scope():

@@ -69,6 +69,7 @@ import type { SystemOperations, SystemStatus } from "./operations/system";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
 import type {
+  PriceImportResult,
   PricesOperations,
   PriceExportFile,
   UpstreamPriceInput,
@@ -605,7 +606,7 @@ export function createHttpPrices(request: HttpRequester): PricesOperations {
     exportPrices: (options) =>
       request<PriceExportFile>({ method: "GET", path: "/admin/prices/export", options }),
     importPrices: (body) =>
-      request<{ changed: number; skipped?: number }>({
+      request<PriceImportResult>({
         method: "POST",
         path: "/admin/prices/import",
         body,

@@ -310,8 +310,18 @@ def _locate_import_target(
     raise LookupError("缺少 id 或 name，无法定位上游模型")
 
 
-def import_model_prices(session: Session, rows: list[dict]) -> dict:
-    """Validate the whole batch, then update model rows in one transaction."""
+def import_model_prices(
+    session: Session,
+    rows: list[dict],
+    *,
+    applied_models: list[UpstreamModelORM] | None = None,
+) -> dict:
+    """Validate the whole batch, then update model rows in one transaction.
+
+    ``applied_models`` is an optional out-parameter for the caller that re-prices
+    pending events: it receives the rows whose price patch was actually written
+    (skipped blank rows are not included).
+    """
     models = {row.id: row for row in session.scalars(select(UpstreamModelORM)).all()}
     by_name: dict[str, list[UpstreamModelORM]] = {}
     for row in models.values():
@@ -380,4 +390,6 @@ def import_model_prices(session: Session, rows: list[dict]) -> dict:
         for field, value in patch.items():
             setattr(target, field, value)
         changed += 1
+        if applied_models is not None:
+            applied_models.append(target)
     return {"changed": changed, "missing": [], "skipped": skipped}

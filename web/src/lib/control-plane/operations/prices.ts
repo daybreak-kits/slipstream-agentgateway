@@ -1,3 +1,4 @@
+import type { RepriceSummary } from "@/generated/contract";
 import type { UpstreamPrice, PublicModelPrice } from "@/types";
 
 import type { OperationOptions } from "../types";
@@ -41,7 +42,10 @@ export interface PriceExportFile {
 
 export interface PriceImportResult {
   changed: number;
+  missing?: string[];
   skipped?: number;
+  /** W2 票42：导入写价后自动补算待补价事件的反馈。 */
+  reprice?: RepriceSummary;
 }
 
 /**

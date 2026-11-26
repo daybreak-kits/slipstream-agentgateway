@@ -1,8 +1,9 @@
 """Billing routes for the W2 event-row money model (ADR-011/020).
 
 Cost and charge live in two column groups on gateway_usage_events; the retired
-price-book and entry endpoints are gone. The pending-price worklist and the
-margin report read those event columns. The pair of fx routes is the baseline
+price-book and entry endpoints are gone. The pending-price worklist is the log
+list filtered by `billing:unpriced` (GET /admin/unpriced is retired); the margin
+report reads those same event columns. The pair of fx routes is the baseline
 bridge: it reads/writes the settings row fx columns until the report-currency UI
 ticket (68) replaces them.
 """
@@ -20,12 +21,6 @@ from l06_api.deps import page_params, require, session_of, validate_window_pair
 from l06_api.schemas import FxPut
 
 router = APIRouter(tags=["billing"])
-
-
-@router.get("/admin/unpriced", dependencies=[Depends(require("billing:cost"))])
-def unpriced(session: Session = Depends(session_of)) -> dict:
-    """The operator pending-price worklist: events whose cost/charge group is unpriced."""
-    return prices.unpriced_lists(session)
 
 
 @router.get("/admin/reports/margin", dependencies=[Depends(require("billing:cost"))])

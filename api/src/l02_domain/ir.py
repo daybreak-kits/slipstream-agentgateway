@@ -226,18 +226,6 @@ class ClientKeySpec:
 
 
 @dataclass(frozen=True, slots=True)
-class UserBalanceSpec:
-    """Prepaid token balance per user (ADR-007); the control-plane value is authoritative.
-
-    agentgateway 1.7 cannot vary maxTokens per API key (E12), so this value is
-    NEVER rendered as a localRateLimit bucket; the ledger enforces it.
-    """
-
-    id: str
-    balance_tokens: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class LimitsSpec:
     """Global rate limits rendered as llm.policies.localRateLimit[] rules."""
 
@@ -466,7 +454,6 @@ class GatewayIR:
     models: tuple[UpstreamModelSpec, ...]
     public_models: tuple[PublicModelSpec, ...]
     api_keys: tuple[ClientKeySpec, ...]
-    users: tuple[UserBalanceSpec, ...] = ()
     limits: LimitsSpec | None = None
     # M4: policy/guardrail/MCP blocks travel with the IR so readers (admin API)
     # and the render path describe the same state.

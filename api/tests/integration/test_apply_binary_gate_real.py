@@ -44,7 +44,6 @@ def _ir(revision: str = "rev_gate") -> GatewayIR:
         models=(UpstreamModelSpec("um_a", "ups_a", "glm-5.3", "chat"),),
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "um_a", 0),)),),
         api_keys=(),
-        users=(),
     )
 
 

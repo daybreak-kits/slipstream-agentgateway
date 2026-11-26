@@ -16,8 +16,7 @@ class GatewayIR:
     upstreams: tuple[UpstreamSpec, ...]
     models: tuple[UpstreamModelSpec, ...]        # 渲染为 llm.models[]，默认 internal
     public_models: tuple[PublicModelSpec, ...]   # 渲染为 llm.virtualModels[]
-    api_keys: tuple[ClientKeySpec, ...]          # 只放 hash
-    users: tuple[UserBalanceSpec, ...] = ()      # 控制面账本，不渲染成桶
+    api_keys: tuple[ClientKeySpec, ...]          # 只放 hash；余额不高于 0.01 美元的用户的密钥在此过滤
     limits: LimitsSpec | None = None
     policies: PoliciesSpec = field(default_factory=PoliciesSpec)
     guardrails: GuardrailsSpec = field(default_factory=GuardrailsSpec)  # 能力矩阵
@@ -127,7 +126,6 @@ class PoliciesSpec:
 | weighted `TargetSpec` | `routing.weighted.targets[]` | 按 IR 原序输出，`weight` 整数相对比例 |
 | conditional `TargetSpec` | `routing.conditional.targets[]` | `when` 按序求值（first-match，首条独占）；无 when 兜底至多 1 条且必须末位（AG 硬校验 `conditional fallback target must be last`，E20）；多密钥上游只渲染第一把（E20 密钥平权不生效） |
 | `ClientKeySpec` | `llm.policies.apiKey` | `mode: strict`（默认）+ `keys[].keyHash` 原样 `sha256:<hex>`，metadata 带 name/key_id/user_id；disabled 不下发 |
-| `UserBalanceSpec` | 不输出 | 1.7 每条限流规则只有一个 maxTokens，无法逐用户设桶（E12）；控制面账本为权威 |
 | `LimitsSpec` | `llm.policies.localRateLimit[]` | **数组**；rpm `type: requests`、tpm `type: tokens`，`fillInterval: 1m`，key `apiKey.metadata.user_id`；`budget_usd` 只 warning（无 database 时 AG 拒 apiKey budgets） |
 | `policies.data_plane_cors` | `llm.policies.cors` | `maxAge` 必须是**时长字符串**（如 `600s`） |
 | `policies.timeout` | `llm.policies.timeout` | requestTimeout / backendRequestTimeout / responseIdleTimeout，humantime |

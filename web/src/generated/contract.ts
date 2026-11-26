@@ -408,6 +408,13 @@ export interface PreferencesIn {
   bio?: string;
 }
 
+export interface PriceImportResult {
+  changed: number;
+  missing?: string[];
+  skipped?: number;
+  reprice: RepriceSummary;
+}
+
 export interface ProfileIn {
   name: string;
 }
@@ -476,6 +483,13 @@ export interface ReportsOverviewOut {
   ttft_p50_ms: number;
   latency: LatencyStatsOut;
   estimate_note: string;
+}
+
+export interface RepriceSummary {
+  events?: number;
+  charge_micro?: number | null;
+  free_events?: number;
+  suspended_user_ids?: string[];
 }
 
 export interface RetryConfig {

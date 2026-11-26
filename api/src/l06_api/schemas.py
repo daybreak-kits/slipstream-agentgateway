@@ -270,10 +270,6 @@ class FxPut(BaseModel):
     source: str = "manual"
 
 
-class RecomputeIn(BaseModel):
-    event_ids: list[str] = Field(default_factory=list)
-
-
 class PriceImportRow(BaseModel):
     """One row of the ADR-020 price JSON import (same shape as an export row).
 
@@ -336,6 +332,30 @@ class PriceImportIn(BaseModel):
         if value != 1:
             raise ValueError("不支持的 schema_version，当前仅支持 1")
         return value
+
+
+class RepriceSummary(BaseModel):
+    """Save feedback after a price edit re-priced the model's pending events.
+
+    charge_micro is the amount actually deducted (positive), not the event
+    total; an explicit zero price records free events and deducts nothing.
+    Money stays optional because the central visibility filter removes it for
+    callers without billing:spend (absence, not null).
+    """
+
+    events: int = 0
+    charge_micro: int | None = None
+    free_events: int = 0
+    suspended_user_ids: list[str] = Field(default_factory=list)
+
+
+class PriceImportResult(BaseModel):
+    """POST /admin/prices/import success shape, including the automatic re-price."""
+
+    changed: int
+    missing: list[str] = Field(default_factory=list)
+    skipped: int = 0
+    reprice: RepriceSummary
 
 
 class RollbackIn(BaseModel):

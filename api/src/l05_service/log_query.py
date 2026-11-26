@@ -41,6 +41,11 @@ QUERY_TOKEN_SPECS = (
     ),
     QueryTokenSpec("status:200", "精确 HTTP 状态码", "status:200"),
     QueryTokenSpec("status:5xx", "按状态码段筛选（1xx 至 5xx）", "status:5xx"),
+    QueryTokenSpec(
+        "billing:unpriced",
+        "只看成本或收费状态仍为待补价的请求（原待补价清单）",
+        "billing:unpriced",
+    ),
     QueryTokenSpec("latency>500", "总耗时大于 N 毫秒", "latency>500"),
     QueryTokenSpec("latency<200", "总耗时小于 N 毫秒（0 耗时不匹配）", "latency<200"),
     QueryTokenSpec("ttft>300", "首字时间大于 N 毫秒", "ttft>300"),
@@ -66,6 +71,7 @@ class ParsedLogQuery:
     users: list[str] = dc_field(default_factory=list)
     keys: list[str] = dc_field(default_factory=list)
     statuses: list[tuple[int, int]] = dc_field(default_factory=list)
+    billing_unpriced: bool = False
     min_latency: int = 0
     max_latency: int = 0
     min_ttft: int = 0
@@ -128,7 +134,9 @@ def parse_log_query(query: str) -> ParsedLogQuery:
             bucket.append(value)
             break
         else:
-            if token.startswith("status:"):
+            if token == "billing:unpriced":
+                parsed.billing_unpriced = True
+            elif token.startswith("status:"):
                 value = token[len("status:") :]
                 match = _STATUS_TOKEN.match(value)
                 if match is None:
@@ -274,6 +282,13 @@ def filter_clauses(
         status = func.coalesce(GatewayUsageEventORM.http_status, 0)
         clauses.append(
             or_(*[and_(status >= floor, status < ceiling) for floor, ceiling in parsed.statuses])
+        )
+    if parsed.billing_unpriced:
+        clauses.append(
+            or_(
+                GatewayUsageEventORM.cost_status == "unpriced",
+                GatewayUsageEventORM.charge_status == "unpriced",
+            )
         )
     duration = func.coalesce(GatewayUsageEventORM.duration_ms, 0)
     if parsed.min_latency:

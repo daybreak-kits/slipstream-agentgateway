@@ -198,12 +198,6 @@ def validate_gateway_ir(ir: GatewayIR) -> ValidationResult:
         if alias.target_model_id not in model_set:
             errors.append(f"模型别名 {alias.alias} 指向不存在的上游模型 {alias.target_model_id}")
 
-    if ir.users:
-        warnings.append(
-            "按用户余额（UserBalanceSpec）只由控制面账本执行：数据面渲染器无法表达"
-            "逐用户 maxTokens（AG 1.7 每个限流规则只有一个 maxTokens），因此不渲染"
-            "localRateLimit buckets"
-        )
     if ir.limits is not None:
         limits = ir.limits
         for field_name, value in (

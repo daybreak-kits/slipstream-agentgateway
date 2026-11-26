@@ -38,7 +38,7 @@ from l04_repo.repository import (
     PUBLIC_MODEL_REPO,
     UPSTREAM_MODEL_REPO,
 )
-from l05_service import auto_public, crud, models_dev, pricing, rbac
+from l05_service import auto_public, crud, models_dev, pricing, rbac, usage_ingest
 from l05_service.availability import (
     PUBLIC_MODEL_COOLDOWN_MESSAGE,
     SCOPE_PUBLIC_MODEL,
@@ -383,12 +383,31 @@ def update_upstream_model(
                 session, scope=SCOPE_UPSTREAM_MODEL, scope_id=row.id
             )
             apply_reason = "model-release"
+    # Ticket 42: a price save re-prices that model's pending events, then the
+    # save feedback reports the count and the deducted amount. The billing rows
+    # commit before the optional rollout so a failed apply cannot lose money.
+    price_fields = {
+        "cost_input_per_1m",
+        "cost_output_per_1m",
+        "cache_read_per_1m",
+        "cache_write_per_1m",
+    }
     _apply_cost_fields(row, payload)
+    reprice = None
+    if provided & price_fields:
+        reprice = usage_ingest.reprice_unpriced_events(session, [row])
     session.commit()
-    if apply_reason:
-        # 写后立即下发（ticket 02），不等 job/人工 apply。
+    reasons = [apply_reason] if apply_reason else []
+    if reprice is not None and reprice.crossings:
+        reasons.append(reprice.crossings.reason())
+    if reasons:
+        # 写后立即下发（ticket 02），不等 job/人工 apply；余额越线合并为同一次。
         apply_rollout(
-            session, adapter, principal.username, reason=apply_reason, on_failure="keep-booked"
+            session,
+            adapter,
+            principal.username,
+            reason="+".join(reasons),
+            on_failure="keep-booked",
         )
     availability = evaluate(session)
     upstream_name = _um_names(session, row)
@@ -407,6 +426,8 @@ def update_upstream_model(
         availability=availability,
     )
     body["window_skip"] = window_skip
+    if reprice is not None:
+        body["reprice"] = reprice.as_dict()
     return body
 
 

@@ -18,7 +18,6 @@ def _ir() -> GatewayIR:
         models=(),
         public_models=(PublicModelSpec("flagship", (TargetSpec("mt_a", "umdl_missing", 1),)),),
         api_keys=(),
-        users=(),
     )
 
 
@@ -31,9 +30,7 @@ def test_validate_reports_broken_reference():
 def test_apply_failure_keeps_previous_artifact():
     adapter = MockAdapter()
     good = adapter.render(
-        GatewayIR(
-            revision="rev_good", upstreams=(), models=(), public_models=(), api_keys=(), users=()
-        )
+        GatewayIR(revision="rev_good", upstreams=(), models=(), public_models=(), api_keys=())
     )
     adapter.apply(good)
     adapter.fail_next_apply = True
@@ -45,9 +42,7 @@ def test_apply_failure_keeps_previous_artifact():
 def test_rollback_restores_hash():
     adapter = MockAdapter(config_dir="")
     artifact = adapter.render(
-        GatewayIR(
-            revision="rev_x", upstreams=(), models=(), public_models=(), api_keys=(), users=()
-        )
+        GatewayIR(revision="rev_x", upstreams=(), models=(), public_models=(), api_keys=())
     )
     adapter.apply(artifact)
     assert adapter.rollback("rev_x").ok
@@ -65,9 +60,7 @@ def test_status_reports_last_applied_hash():
     adapter = MockAdapter()
     assert adapter.status().config_hash is None
     artifact = adapter.render(
-        GatewayIR(
-            revision="rev_s", upstreams=(), models=(), public_models=(), api_keys=(), users=()
-        )
+        GatewayIR(revision="rev_s", upstreams=(), models=(), public_models=(), api_keys=())
     )
     assert adapter.apply(artifact).ok
     status = adapter.status()

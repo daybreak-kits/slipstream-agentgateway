@@ -107,14 +107,6 @@ def test_visibility_must_be_known():
     assert "visibility" in result.errors[0]
 
 
-def test_user_balances_warn_they_are_control_plane_only():
-    from l02_domain.ir import UserBalanceSpec
-
-    result = validate_gateway_ir(_ir(users=(UserBalanceSpec(id="usr", balance_tokens=10),)))
-    assert result.ok
-    assert any("余额" in w for w in result.warnings)
-
-
 def test_mcp_targets_require_declared_support():
     ir = _ir(
         mcp=McpSpec(

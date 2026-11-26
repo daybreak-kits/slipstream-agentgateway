@@ -7,13 +7,15 @@ balance. Cache tokens fold into input for both groups (the conservative rule);
 every report carries the estimate note. Failed requests (http_status != 200) get
 a cost group of 0 with tokens preserved and no charge group: only successful
 requests bill the user. Unpriced groups keep a NULL amount (never a silent 0)
-and surface in GET /admin/unpriced.
+and surface through the log list's billing:unpriced filter (GET /admin/unpriced
+was retired with the automatic re-price path).
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -33,12 +35,53 @@ from l04_repo.orm import (
 from l05_service import pricing
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
+from l05_service.suspension import BalanceCrossings, crossings_from_balances
 
 _MISSING = object()
 #: Upper bound on an IN (...) id list; one ingestion page / billing batch resolves
 #: in a single query per reference table instead of one query per event.
 _IN_CHUNK = 500
 CHARGED_STATUSES = ("ok", "free")
+
+
+@dataclass(frozen=True, slots=True)
+class BillingResult:
+    """One billing pass: the public counts plus the balance-line crossings.
+
+    Crossings are compared inside the pass (the user rows are the pass's own
+    preloaded objects), so a quiet pass returns an empty set and the caller does
+    not re-apply the data-plane configuration.
+    """
+
+    cost_billed: int = 0
+    charge_billed: int = 0
+    recomputed: int = 0
+    crossings: BalanceCrossings = field(default_factory=BalanceCrossings)
+
+    def counts(self) -> dict[str, int]:
+        return {
+            "cost_billed": self.cost_billed,
+            "charge_billed": self.charge_billed,
+            "recomputed": self.recomputed,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RepriceResult:
+    """Pending events re-priced after one price save, with the deduction total."""
+
+    events: int = 0
+    charge_micro: int = 0
+    free_events: int = 0
+    crossings: BalanceCrossings = field(default_factory=BalanceCrossings)
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "events": self.events,
+            "charge_micro": self.charge_micro,
+            "free_events": self.free_events,
+            "suspended_user_ids": list(self.crossings.suspended),
+        }
 
 
 def _batched_ids(ids: Iterable[str]) -> Iterable[list[str]]:
@@ -337,18 +380,23 @@ def _billable_events(session: Session, recompute: set[str]) -> list[GatewayUsage
     return events
 
 
-def process_billing(session: Session, *, recompute_event_ids: list[str] | None = None) -> dict:
-    """Fill the cost/charge groups for unbilled events; idempotent per event.
+def bill_events(session: Session, *, recompute_event_ids: list[str] | None = None) -> BillingResult:
+    """Bill unbilled events and report which users crossed the suspension line.
 
     Only rows with billed_at_ms NULL are selected (plus the named re-price
     events); a second pass charges nothing. ``recompute_event_ids`` re-prices
     those events (the legacy recompute path). Usage events are never
     duplicated, and the ledger stays append-only.
+
+    Balances are snapshotted just before the first movement of each touched
+    user, then compared once at the end of the pass: a user who merely stays
+    above (or below) the line is not reported, so callers only roll out on a
+    real crossing.
     """
     recompute = set(recompute_event_ids or [])
     events = _billable_events(session, recompute)
     if not events:
-        return {"cost_billed": 0, "charge_billed": 0, "recomputed": 0}
+        return BillingResult()
     cache = _BillingCache(session, events)
     # One preload for the whole recompute pass: per-event lookups would put an
     # N+1 back into the legacy re-price path.
@@ -367,6 +415,8 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
     billed_cost = 0
     billed_charge = 0
     recomputed = 0
+    # user id -> balance before this pass touched them (first movement only).
+    touched_before: dict[str, int] = {}
     for row in events:
         if row.billed_at_ms is not None and row.event_id not in recompute:
             continue
@@ -442,6 +492,8 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
                 row.charge_amount_micro = amount
                 row.charge_currency = "USD"
             if is_recompute:
+                if user is not None:
+                    touched_before.setdefault(user.id, int(user.balance_micro or 0))
                 _reprice_ledger(
                     session,
                     row,
@@ -451,6 +503,7 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
                     has_adjustment=row.event_id in adjusted_events,
                 )
             elif amount is not None and row.charge_status == "ok" and user is not None:
+                touched_before.setdefault(user.id, int(user.balance_micro or 0))
                 deduct_for_charge(
                     session,
                     user=user,
@@ -461,8 +514,152 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
             billed_charge += 1
         row.billed_at_ms = stamp
     session.flush()
-    return {
-        "cost_billed": billed_cost,
-        "charge_billed": billed_charge,
-        "recomputed": recomputed,
+    after = {
+        user_id: int(cache.users[user_id].balance_micro or 0)
+        for user_id in touched_before
+        if user_id in cache.users
     }
+    return BillingResult(
+        cost_billed=billed_cost,
+        charge_billed=billed_charge,
+        recomputed=recomputed,
+        crossings=crossings_from_balances(touched_before, after),
+    )
+
+
+def process_billing(session: Session, *, recompute_event_ids: list[str] | None = None) -> dict:
+    """Backward-compatible counts shape; new code that needs crossings uses bill_events."""
+    return bill_events(session, recompute_event_ids=recompute_event_ids).counts()
+
+
+def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]) -> RepriceResult:
+    """Re-price the pending (cost-group unpriced) events of just-saved models.
+
+    Only events that were already billed as pending are selected: the
+    billed_at_ms watermark is deliberately left alone, and everything still
+    waiting for its first billing pass is priced normally by that pass. A first
+    charge appends the normal usage_event ledger row; an event that somehow
+    already owns one is corrected through the append-only adjustment path. An
+    explicit zero price writes the free state without touching the ledger.
+    """
+    model_rows = {model.id: model for model in models}
+    if not model_rows:
+        return RepriceResult()
+
+    events: list[GatewayUsageEventORM] = []
+    for chunk in _batched_ids(sorted(model_rows)):
+        events.extend(
+            session.scalars(
+                select(GatewayUsageEventORM).where(
+                    GatewayUsageEventORM.upstream_model_id.in_(chunk),
+                    GatewayUsageEventORM.cost_status == "unpriced",
+                    GatewayUsageEventORM.billed_at_ms.is_not(None),
+                )
+            ).all()
+        )
+    if not events:
+        return RepriceResult()
+
+    # Preload owners and ledger rows: the re-price loop runs no SQL per event.
+    user_ids = {row.charge_user_id for row in events if row.charge_user_id}
+    key_ids = {row.api_key_id for row in events if row.api_key_id and not row.charge_user_id}
+    keys: dict[str, ApiKeyORM] = {}
+    for chunk in _batched_ids(sorted(key_ids)):
+        for key in session.scalars(select(ApiKeyORM).where(ApiKeyORM.id.in_(chunk))).all():
+            keys[key.id] = key
+    user_ids.update(key.user_id for key in keys.values())
+    users = _users_by_id(session, user_ids)
+    ledger_by_event: dict[str, LedgerEntryORM] = {}
+    adjusted_events: set[str] = set()
+    for chunk in _batched_ids(row.event_id for row in events):
+        for entry in session.scalars(
+            select(LedgerEntryORM).where(LedgerEntryORM.ref_id.in_(chunk))
+        ).all():
+            if entry.ref_id is None:
+                continue
+            if entry.ref_type == "usage_event":
+                ledger_by_event.setdefault(entry.ref_id, entry)
+            elif entry.ref_type == "usage_event_adjust":
+                adjusted_events.add(entry.ref_id)
+
+    reprice_count = 0
+    charged_micro = 0
+    free_events = 0
+    touched_before: dict[str, int] = {}
+    for row in events:
+        if row.event_id in adjusted_events:
+            # One adjustment slot per event: leave it pending instead of
+            # writing a priced row whose ledger movement cannot be booked.
+            continue
+        model = model_rows.get(row.upstream_model_id or "")
+        if model is None:
+            continue
+        numerator = pricing.cost_numerator(
+            row.input_tokens,
+            row.output_tokens,
+            model.cost_input_per_1m_micro,
+            model.cost_output_per_1m_micro,
+        )
+        if numerator is None:
+            continue  # one bucket still has no price: keep it pending
+        numerator += _cache_numerator(row, model)
+        cost_amount = pricing.round_half_up_micro(numerator)
+        amount = pricing.spend_micro(cost_amount, model.markup_bp)
+        if amount is None:
+            continue
+
+        user = users.get(row.charge_user_id or "")
+        if user is None and row.api_key_id:
+            key_row = keys.get(row.api_key_id)
+            if key_row is not None:
+                user = users.get(key_row.user_id)
+        if amount > 0 and user is None:
+            continue  # no owner to charge: leave the event pending
+        if user is not None:
+            touched_before.setdefault(user.id, int(user.balance_micro or 0))
+
+        existing = ledger_by_event.get(row.event_id)
+        deducted = 0
+        if existing is not None:
+            old_amount = max(-existing.delta_micro, 0)
+            _reprice_ledger(session, row, user, amount, existing=existing)
+            # charge_micro reports money actually taken now: an increased price
+            # books the difference, a decreased one refunds and counts zero.
+            deducted = max(amount - old_amount, 0)
+        elif amount > 0:
+            assert user is not None
+            deduct_for_charge(
+                session,
+                user=user,
+                amount_micro=amount,
+                currency="USD",
+                event_id=row.event_id,
+            )
+            deducted = amount
+
+        if user is not None:
+            row.charge_user_id = user.id
+        row.cost_status = "ok"
+        row.cost_amount_micro = cost_amount
+        row.cost_currency = "USD"
+        if amount == 0:
+            row.charge_status = "free"
+            free_events += 1
+        else:
+            row.charge_status = "ok"
+        row.charge_amount_micro = amount
+        row.charge_currency = "USD"
+        reprice_count += 1
+        charged_micro += deducted
+    session.flush()
+    after = {
+        user_id: int(users[user_id].balance_micro or 0)
+        for user_id in touched_before
+        if user_id in users
+    }
+    return RepriceResult(
+        events=reprice_count,
+        charge_micro=charged_micro,
+        free_events=free_events,
+        crossings=crossings_from_balances(touched_before, after),
+    )

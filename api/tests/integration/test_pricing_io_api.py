@@ -15,6 +15,7 @@ from l06_api.deps import SESSION_COOKIE
 
 EXPORT_URL = "/admin/prices/export"
 IMPORT_URL = "/admin/prices/import"
+EMPTY_REPRICE = {"events": 0, "charge_micro": 0, "free_events": 0, "suspended_user_ids": []}
 
 
 def _model_row(factory, model_id: str = "umdl_test") -> tuple:
@@ -123,7 +124,12 @@ def test_import_updates_rows_and_keeps_non_price_fields(client, engine_and_sessi
         },
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"changed": 1, "missing": [], "skipped": 0}
+    assert resp.json() == {
+        "changed": 1,
+        "missing": [],
+        "skipped": 0,
+        "reprice": EMPTY_REPRICE,
+    }
     cost_in, cost_out, markup, enabled, model_type = _model_row(factory)
     assert cost_in == 3_500_000
     assert cost_out == 10_000_000  # absent field = untouched
@@ -166,7 +172,12 @@ def test_import_by_name_and_blank_fields_are_untouched(client, engine_and_sessio
     ):
         resp = client.post(IMPORT_URL, json={"upstream_models": [blanks]})
         assert resp.status_code == 200, resp.text
-        assert resp.json() == {"changed": 0, "missing": [], "skipped": 1}
+        assert resp.json() == {
+            "changed": 0,
+            "missing": [],
+            "skipped": 1,
+            "reprice": EMPTY_REPRICE,
+        }
     assert _model_row(factory)[:3] == (
         4_000_000,
         None,
