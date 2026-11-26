@@ -371,6 +371,13 @@ export interface ListEnvelope_PublicModelOut_ {
   next_offset: number | null;
 }
 
+export interface ListEnvelope_PublicModelPriceOut_ {
+  items: PublicModelPriceOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
 export interface ListEnvelope_UpstreamModelOut_ {
   items: UpstreamModelOut[];
   total: number;
@@ -427,6 +434,7 @@ export interface LogItemOut {
   http_status: number;
   public_model: string;
   requested_model: string;
+  request_upstream_model: string;
   upstream_model: string;
   upstream_model_id: string;
   target_priority: number | null;
@@ -656,6 +664,21 @@ export interface PublicModelPatch {
   enabled?: boolean | null;
   cooldown_until_ms?: number | null;
   targets?: TargetDraft[] | null;
+}
+
+export interface PublicModelPriceOut {
+  public_model_id: string;
+  name: string;
+  routing_mode: string;
+  currency: string;
+  price_input_per_1m: string | null;
+  price_output_per_1m: string | null;
+  priced_members: number;
+  total_members: number;
+  weight_basis: string;
+  available: boolean;
+  reason: string;
+  read_only: boolean;
 }
 
 export interface RefundCreate {
@@ -1016,6 +1039,7 @@ export interface UserOut {
   depth: number;
   direct_children: number;
   subtree_size: number;
+  key_count: number;
   created_at_ms: number;
   updated_at_ms: number;
   version: number;

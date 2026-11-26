@@ -10,15 +10,33 @@ ticket (68) replaces them.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from l01_core.errors import AppError, ErrorCode
+from l04_repo.paging import CappedCount
 from l04_repo.repository import get_settings_row
 from l05_service import prices, pricing
-from l06_api.deps import ensure_window_pair, require, session_of
+from l06_api.deps import ensure_window_pair, page_params, require, session_of
+from l06_api.list_models import PublicModelPriceOut
+from l06_api.list_support import ListEnvelope, envelope, parse_sort
 from l06_api.schemas import FxPut
 
 router = APIRouter(tags=["billing"])
+
+#: Sort keys the derived public-price page accepts (numeric ones sort by value).
+PUBLIC_PRICE_SORTS = {
+    "name": None,
+    "public_model_id": None,
+    "price_input_per_1m": None,
+    "price_output_per_1m": None,
+    "priced_members": None,
+    "total_members": None,
+}
+#: The price page asks for its current public-model page in one ids= batch.
+MAX_PUBLIC_PRICE_IDS = 200
 
 
 @router.get("/api/v1/reports/margin", dependencies=[Depends(require("billing:cost"))])
@@ -69,13 +87,78 @@ def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
     }
 
 
-@router.get("/api/v1/prices/public-models", dependencies=[Depends(require("public_models:read"))])
-def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
+def _public_price_ids(raw: str) -> list[str] | None:
+    """Parse ids=a,b,c; more than MAX_PUBLIC_PRICE_IDS is a 422, not a silent cut."""
+    if not (raw or "").strip():
+        return None
+    values = [item.strip() for item in raw.split(",") if item.strip()]
+    unique = list(dict.fromkeys(values))
+    if len(unique) > MAX_PUBLIC_PRICE_IDS:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"ids: 最多 {MAX_PUBLIC_PRICE_IDS} 个",
+            details={"ids": len(unique), "max": MAX_PUBLIC_PRICE_IDS},
+        )
+    return unique
+
+
+def _sort_public_prices(rows: list[dict], key: str, descending: bool) -> list[dict]:
+    """Stable sort on a derived row; null prices stay last in both directions."""
+    present = [row for row in rows if row.get(key) is not None]
+    missing = [row for row in rows if row.get(key) is None]
+
+    def value(row: dict):
+        raw = row[key]
+        return Decimal(raw) if key.startswith("price_") else raw
+
+    present.sort(key=value, reverse=descending)
+    return present + missing
+
+
+@router.get(
+    "/api/v1/prices/public-models",
+    response_model=ListEnvelope[PublicModelPriceOut],
+    dependencies=[Depends(require("public_models:read"))],
+)
+def public_model_prices(
+    session: Session = Depends(session_of),
+    page_size: int = 50,
+    offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    ids: str = "",
+) -> ListEnvelope[PublicModelPriceOut]:
     """Derived, read-only public prices: weighted average of member unit prices.
 
     ticket 44: reading the price of a public model is part of reading the public
     model itself, so the route follows public_models:read instead of the
     operator price-book key. The cost side stays behind billing:cost (money
     filter) and the raw price-book routes keep prices:read/write.
+
+    W3 票53: unified list envelope. The derived rows are computed from the
+    bounded public-model catalog and paged in memory; ids= lets the price page
+    fetch only the public models it is showing (at most 200 per call).
     """
-    return pricing.public_model_price_rows(session)
+    limit, off = page_params(page_size, offset)
+    key, descending = parse_sort(sort, allowed=PUBLIC_PRICE_SORTS, default="name", order=order)
+    rows = pricing.public_model_price_rows(session)
+    wanted = _public_price_ids(ids)
+    if wanted is not None:
+        allowed = set(wanted)
+        rows = [row for row in rows if row["public_model_id"] in allowed]
+    needle = q.strip().lower()
+    if needle:
+        rows = [row for row in rows if needle in row["name"].lower()]
+    total = len(rows)
+    rows = _sort_public_prices(rows, key, descending)
+    page = rows[off : off + limit]
+    return ListEnvelope(
+        **envelope(
+            page,
+            count=CappedCount(total, False),
+            has_more=off + limit < total,
+            limit=limit,
+            offset=off,
+        )
+    )

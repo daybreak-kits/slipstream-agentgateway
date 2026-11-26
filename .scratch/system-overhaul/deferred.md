@@ -40,3 +40,18 @@
 - **票 43 的环境限制**：从 junction 启动 agentgateway.exe 时子进程写不了 config.yaml 与 SQLite，必须用普通路径的二进制副本（本机 C:/Users/microsoft/worksapce/webdev/w10-ag/agentgateway.exe）并设 AG_BINARY。
 - **票 49 的 PG 文档密码偏差**：README 与 docs 里 PG 测试库示例密码写成 slw10_test，实际容器口令是 slw10-pgtest（连错会 FATAL: password authentication failed for user "postgres"）。W7 文档对齐时修。
 - **票 49 的 CI 局限**：本地 venv 没有 PyYAML，.github/workflows/ci.yml 只做了结构人工核对；真实解析以 GitHub 侧为准（与第 2 条一起等审核后处理）。
+
+## 6. 票 51 的偏离（2026-11-26 记录）
+
+票 51（W3 甲-3/甲-4：四详情接口、版本号与 409、错误唯一形状）交工回执里的偏离，按 lead 要求收在这里；票 53 服务端化后其中第 1 条可收紧。
+
+1. **version 字段可选**：所有 PATCH/PUT 的 version 声明为 int | None，None 表示无前置条件，带上就必须匹配。未强制必填的原因是当时约 30 处既有测试与票 53 前的整页前端都不带；票 53 页面改成按行保存后可以改为必填。
+2. **设置四段版本号放查询参数**：策略/护栏/MCP 的写接口用 ?version=N；设置页 PUT /api/v1/settings 例外，用 body 顶层 version（body 本身是 {values:...} 信封）。
+3. **ApiKeyIssue.user_id 忽略而非拒绝**：契约已不再声明，旧客户端多传不会 422，归属只看路径上的用户编号。
+4. **自服务写不加版本**：PATCH /api/v1/auth/me、PUT /api/v1/auth/preferences、change-password 写 users 行但不做 409（加前置条件会打断登录/改密流程）；管理员 PATCH /api/v1/users/{id} 有版本校验。
+5. **追加表无版本**：ledger_entries、audit_logs、gateway_usage_events、config_revisions 没有 version 列，列表行不带版本；「每行带 version」按可编辑行解释。
+6. **没有 Alembic 0003**：本票没有表结构改动，0001 baseline 已建全部 version/updated_at_ms 列与唯一约束；加空迁移只会制造噪音。
+7. **ListEnvelope 双轨**：生成的 ListEnvelope_<Model>_ 具体类型与手写泛型 ListEnvelope<T> 并存（字段一致，生成别名目前无人引用）；收敛需要改 ops/contract/gen_ts.py 模板。
+8. **未加版本前置条件的端点**：上游密钥行的 PATCH/DELETE、/model-targets/batch、成员 DELETE（它们会递增上游/公开模型版本，但不校验前端持有的版本）。
+9. **mask 的口径**：交底说删「前端声明了、后端不返回的 mask」，代码事实是 ApiKeyOut.mask 后端确实返回、予以保留；真正不返回的是签发结果里的 mask，已从 IssuedApiKey 删除（只留 id/key）。
+10. **范围外顺手**：admin_roles PATCH、成员 PATCH、上游 transforms PUT 也加了版本校验；顺手修了票 50 遗留的 mypy 新增（api/src/l06_api/routers_my_models.py:52）。GET /api/v1/reports/trend、POST /api/v1/upstreams/{id}/test-connection、GET /api/v1/users/{id}/balance/precheck 属票 54（甲-5）删除，本票未动。
