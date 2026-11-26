@@ -6,11 +6,6 @@ import { defineConfig, type Plugin } from "vite";
 
 import pkg from "./package.json" with { type: "json" };
 
-/**
- * 构建注入版本标记（W6 票08）：把 package.json 版本写进 dist/index.html 的
- * app-version meta，后端每日状态任务读取它做「前端构建版本 vs 后端版本」
- * 对照。没有运行时版本协商——只在构建产物上留一个可读的事实。
- */
 function appVersionMeta(): Plugin {
   const tag = `<meta name="app-version" content="${pkg.version}">`;
   return {
@@ -21,21 +16,12 @@ function appVersionMeta(): Plugin {
   };
 }
 
-/** 精确匹配 /node_modules/<pkg>/，避免子串误伤（如 react 与 react-dom 之外的同名前缀包）。 */
 function inPackage(id: string, ...names: string[]): boolean {
   return names.some((name) => id.includes("/node_modules/" + name + "/"));
 }
 
-/**
- * 手动分包：把体积大、首屏非必需的依赖拆成独立 chunk。
- * - echarts：只有数据看板用到，拆出去后才能随看板路由按需加载，首屏完全不下载；
- * - react-vendor / radix：首屏需要，拆开便于长期缓存（升级页面代码不会打断这几个 chunk）；
- * - ui-vendor：clsx 这类被入口与图表共用的工具模块，必须单独成 chunk，
- *   否则 rollup 会把它塞进图表 chunk，入口被迫静态依赖整个图表库（首包 +112KB）。
- */
-function manualChunks(rawId: string): string | undefined {
-  const id = rawId.replace(/\\/g, "/");
-  if (!id.includes("/node_modules/")) return undefined;
+/** 第三方依赖固定分桶：echarts 单独按需、其余三个进首包。 */
+function vendorChunk(id: string): string | undefined {
   if (inPackage(id, "echarts", "zrender")) return "echarts";
   if (inPackage(id, "react", "react-dom", "scheduler", "react-router", "react-router-dom"))
     return "react-vendor";
@@ -44,16 +30,70 @@ function manualChunks(rawId: string): string | undefined {
   return undefined;
 }
 
+/**
+ * 脚本分片合并（W10 票 66 丙-4）。
+ *
+ * 不合并时 Rollup 会把「被两个以上页面同时引用」的模块各自拆成 chunk，
+ * 结果是几十个几百字节的小脚本：模型页一次要发四十多个请求。
+ *
+ * 这里在 outputOptions（模块图已完整）里算出「从 src/main.tsx 静态可达」的模块集合，
+ * 然后按下面的规则分桶：
+ *   - 路由入口 src/pages/* 保持独立，路由级 lazy 与分包不变；
+ *   - main.tsx / app.tsx / routes.ts 留在入口 chunk 里，懒加载路由表留在入口；
+ *   - 入口已经静态可达的首屏模块 → app-shell（无论如何都在首包，合并进一个文件不增加首包体积）；
+ *   - 页面侧共享的 UI 组件 → ui-kit，页面侧的 lib/generated → app-core；
+ *   - 其余模块交给 Rollup 默认算法（页面私有代码仍按路由分包）。
+ *
+ * 这样首包体积不变（check-bundle 首包阈值 220KB 仍然卡着），
+ * 而每页脚本请求从几十个降到十来个。
+ */
+function chunkStrategy(): Plugin {
+  let classify: (id: string) => string | undefined = () => undefined;
+  return {
+    name: "chunk-strategy",
+    outputOptions(output) {
+      const moduleIds = [...this.getModuleIds()];
+      const entryModule = moduleIds.find((id) => /[\\/]src[\\/]main\.tsx$/.test(id));
+      const entryReachable = new Set<string>();
+      const stack = entryModule ? [entryModule] : [];
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (entryReachable.has(id)) continue;
+        entryReachable.add(id);
+        for (const dependency of this.getModuleInfo(id)?.importedIds ?? []) stack.push(dependency);
+      }
+      classify = (id) => {
+        const normalized = id.replace(/\\/g, "/");
+        if (normalized.includes("/node_modules/")) return vendorChunk(normalized);
+        const sourcePath = normalized.match(/\/web\/src\/(.*)$/)?.[1];
+        if (!sourcePath) return undefined;
+        if (sourcePath.startsWith("pages/")) return undefined;
+        if (sourcePath === "main.tsx" || sourcePath === "app.tsx" || sourcePath === "routes.ts")
+          return undefined;
+        if (entryReachable.has(id)) return "app-shell";
+        if (sourcePath.startsWith("components/ui/")) return "ui-kit";
+        if (
+          sourcePath.startsWith("lib/") ||
+          sourcePath.startsWith("generated/") ||
+          sourcePath === "types.ts"
+        )
+          return "app-core";
+        return undefined;
+      };
+      output.manualChunks = classify;
+      return output;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), appVersionMeta()],
+  plugins: [react(), tailwindcss(), appVersionMeta(), chunkStrategy()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   server: {
     port: 5173,
     strictPort: true,
-    // 单端口交付：生产由控制面 3700 同源托管 web/dist；本地 HMR 时把 API 代理过去，
-    // 这样 API_BASE 默认空串在两种模式下都成立（也保持 cookie 同源）。
     proxy: {
       "/api": { target: "http://localhost:3700", changeOrigin: false },
     },
@@ -61,8 +101,5 @@ export default defineConfig({
   build: {
     sourcemap: false,
     chunkSizeWarningLimit: 900,
-    rollupOptions: {
-      output: { manualChunks },
-    },
   },
 });
