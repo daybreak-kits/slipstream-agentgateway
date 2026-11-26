@@ -57,6 +57,17 @@ export interface ApiKeyIssue {
   name?: string | null;
 }
 
+export interface ApiKeyOut {
+  id: string;
+  user_id: string;
+  name: string;
+  mask: string;
+  key_suffix: string;
+  status: string;
+  last_used_at_ms: number;
+  created_at_ms: number;
+}
+
 export interface ApiKeyRename {
   name: string;
 }
@@ -67,6 +78,33 @@ export interface ApiKeyStatusPatch {
 
 export interface ApplyIn {
   reason?: string;
+}
+
+export interface AuditLogOut {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface AvailabilityOut {
+  state: string;
+  cooldown_until_ms: number;
+  window_skip_until_ms: number;
+}
+
+export interface AvailabilityRuleOut {
+  id: string;
+  kind: string;
+  scope: string;
+  scope_id: string;
+  recurrence: string | null;
+  expires_at_ms: number | null;
+  schedule_json: string | null;
+  note: string;
+  created_at_ms: number;
 }
 
 export interface BalanceAdjust {
@@ -251,6 +289,104 @@ export interface LatencyStatsOut {
   all: AllSamplesLatencyOut;
 }
 
+export interface LedgerEntryOut {
+  id: string;
+  user_id: string;
+  kind: string;
+  delta_micro: number;
+  balance_after_micro: number;
+  currency: string;
+  ref_type: string;
+  ref_id: string | null;
+  note: string;
+  created_by: string;
+  created_at_ms: number;
+}
+
+export interface ListEnvelope_ApiKeyOut_ {
+  items: ApiKeyOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_AuditLogOut_ {
+  items: AuditLogOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_AvailabilityRuleOut_ {
+  items: AvailabilityRuleOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_ConfigRevisionOut_ {
+  items: ConfigRevisionOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_LedgerEntryOut_ {
+  items: LedgerEntryOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_LogItemOut_ {
+  items: LogItemOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_ModelTargetOut_ {
+  items: ModelTargetOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_MyModelOut_ {
+  items: MyModelOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_PublicModelOut_ {
+  items: PublicModelOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_UpstreamModelOut_ {
+  items: UpstreamModelOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_UpstreamOut_ {
+  items: UpstreamOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_UserOut_ {
+  items: UserOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
 export interface LocalRateLimitConfig {
   requests_per_minute?: number | null;
   tokens_per_minute?: number | null;
@@ -274,6 +410,47 @@ export interface LogAttemptsOut {
   event_id: string;
   correlation_key?: string;
   attempts?: LogAttemptOut[];
+}
+
+export interface LogItemOut {
+  event_id: string;
+  correlation_key: string;
+  started_at_ms: number;
+  completed_at_ms: number;
+  duration_ms: number;
+  time_to_first_token_ms: number;
+  http_status: number;
+  public_model: string;
+  requested_model: string;
+  upstream_model: string;
+  upstream_model_id: string;
+  target_priority: number | null;
+  provider: string;
+  user_id: string;
+  user_name: string;
+  api_key_id: string;
+  api_key_label: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cache_ratio: number | null;
+  throughput_tps: number | null;
+  is_stream: boolean;
+  has_error: boolean;
+  has_payload: boolean;
+  error: string;
+  attempts_count: number;
+  has_attempts: boolean;
+  last_failure_status: number | null;
+  last_failure_error_type: string;
+  last_failure_error_message: string;
+  cost_micro: number | null;
+  margin_micro: number | null;
+  charge_micro: number | null;
+  currency: string;
+  estimate: boolean;
 }
 
 export interface LogQuerySyntaxOut {
@@ -320,6 +497,18 @@ export interface ModelTargetCreate {
   priority?: number;
   weight?: number;
   when?: string;
+}
+
+export interface ModelTargetOut {
+  id: string;
+  public_model_id: string;
+  upstream_model_id: string;
+  upstream_model_name: string;
+  upstream_name: string;
+  priority: number;
+  weight: number;
+  when: string;
+  enabled: boolean;
 }
 
 export interface ModelTargetUpdate {
@@ -415,6 +604,15 @@ export interface PriceImportResult {
   reprice: RepriceSummary;
 }
 
+export interface ProbeSummaryOut {
+  kind: string;
+  status: string;
+  http_status: number;
+  latency_ms: number;
+  model_count: number;
+  tested_at_ms: number;
+}
+
 export interface ProfileIn {
   name: string;
 }
@@ -425,6 +623,20 @@ export interface PublicModelCreate {
   note?: string;
   enabled?: boolean;
   targets?: TargetDraft[];
+}
+
+export interface PublicModelOut {
+  id: string;
+  name: string;
+  routing_mode: string;
+  note: string;
+  enabled: boolean;
+  auto_generated: boolean;
+  cooldown_until_ms: number;
+  availability: AvailabilityOut;
+  target_count: number;
+  targets: ModelTargetOut[];
+  created_at_ms: number;
 }
 
 export interface PublicModelPatch {
@@ -693,6 +905,27 @@ export interface UpstreamModelCreate {
   markup?: number | string | null;
 }
 
+export interface UpstreamModelOut {
+  id: string;
+  upstream_id: string;
+  upstream_name: string;
+  name: string;
+  model_type: string;
+  model_type_source: string;
+  parameters: Record<string, unknown>;
+  params_source: string;
+  enabled: boolean;
+  cooldown_until_ms: number;
+  availability: AvailabilityOut;
+  target_count: number;
+  created_at_ms: number;
+  cost_input_per_1m: string | null;
+  cost_output_per_1m: string | null;
+  cache_read_per_1m: string | null;
+  cache_write_per_1m: string | null;
+  markup: string;
+}
+
 export interface UpstreamModelPatch {
   name?: string | null;
   model_type?: string | null;
@@ -710,6 +943,23 @@ export interface UpstreamModelPatch {
 export interface UpstreamModelProbeIn {
   model_id?: string | null;
   model_ids?: string[];
+}
+
+export interface UpstreamOut {
+  id: string;
+  name: string;
+  alias: string;
+  base_url: string;
+  api_style: string;
+  api_style_source: string;
+  transforms: Record<string, unknown> | null;
+  max_buffer_bytes: number;
+  has_api_key: boolean;
+  enabled: boolean;
+  created_at_ms: number;
+  key_count: number;
+  model_count: number;
+  last_probe: ProbeSummaryOut | null;
 }
 
 export interface UpstreamPatch {
@@ -735,6 +985,21 @@ export interface UserCreate {
   parent_user_id?: string | null;
   role?: string;
   status?: string;
+}
+
+export interface UserOut {
+  id: string;
+  name: string;
+  username: string;
+  balance_micro: number;
+  role: string;
+  parent_user_id: string | null;
+  status: string;
+  depth: number;
+  direct_children: number;
+  subtree_size: number;
+  created_at_ms: number;
+  updated_at_ms: number;
 }
 
 export interface UserPasswordReset {

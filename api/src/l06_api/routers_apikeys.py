@@ -21,10 +21,21 @@ from l01_core.ids import new_id
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import ApiKeyORM, AuditLogORM, LedgerEntryORM, UserORM
+from l04_repo.orm import ApiKeyORM, AuditLogORM, UserORM
+from l04_repo.paging import CappedCount
 from l05_service import auth, balances, client_keys, crud, rbac, roles, user_tree
 from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_models import ApiKeyOut, UserOut
+from l06_api.list_support import (
+    ListEnvelope,
+    envelope,
+    exact_count,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.schemas import (
     ApiKeyIssue,
     ApiKeyRename,
@@ -38,6 +49,16 @@ from l06_api.schemas import (
 )
 
 router = APIRouter(tags=["users-keys"])
+
+USER_SORTS = {
+    "name": UserORM.name,
+    "created_at_ms": UserORM.created_at_ms,
+    "balance_micro": UserORM.balance_micro,
+}
+API_KEY_SORTS = {
+    "created_at_ms": ApiKeyORM.created_at_ms,
+    "last_used_at_ms": ApiKeyORM.last_used_at_ms,
+}
 
 
 def _user_body(session: Session, row: UserORM, snapshot: dict | None = None) -> dict:
@@ -198,18 +219,56 @@ def create_user(
     return body
 
 
-@router.get("/api/v1/users", dependencies=[Depends(require("users:read"))])
+@router.get(
+    "/api/v1/users",
+    response_model=ListEnvelope[UserOut],
+    dependencies=[Depends(require("users:read"))],
+)
 def list_users(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:read")),
     page_size: int = 50,
     offset: int = 0,
-) -> list[dict]:
-    """Scoped user list: admin sees all, 分销商 its subtree, others only self."""
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    role: str = "",
+    status: str = "",
+    parent_user_id: str = "",
+) -> ListEnvelope[UserOut]:
+    """Scoped user list: admin sees all, 分销商 its subtree, others only self.
+
+    q searches display name and username; filters role/status/parent_user_id.
+    Sort keys: name、created_at_ms、balance_micro (default created_at_ms.asc,
+    id tie-break). Total is exact (users are a small table).
+    """
     limit, off = page_params(page_size, offset)
-    rows = _scoped_users(session, principal)
+    key, descending = parse_sort(sort, allowed=USER_SORTS, default="created_at_ms", order=order)
+    statement = select(UserORM)
+    visible = user_tree.visible_ids(session, principal)
+    if visible is not None:
+        if not visible:
+            return ListEnvelope(
+                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+            )
+        statement = statement.where(UserORM.id.in_(visible))
+    clause = keyword_clause([UserORM.name, UserORM.username], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if role:
+        statement = statement.where(UserORM.role == role)
+    if status:
+        statement = statement.where(UserORM.status == status)
+    if parent_user_id:
+        statement = statement.where(UserORM.parent_user_id == parent_user_id)
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement, column=USER_SORTS[key], descending=descending, tiebreak=UserORM.id
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     tree = user_tree.snapshot(session)
-    return [_user_body(session, row, tree) for row in rows[off : off + limit]]
+    items = [_user_body(session, row, tree) for row in rows]
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.get("/api/v1/users/tree", dependencies=[Depends(require("users:read"))])
@@ -440,40 +499,6 @@ def refund_balance(
     return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
 
 
-@router.get("/api/v1/users/{user_id}/ledger")
-def user_ledger(
-    user_id: str,
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("ledger:read")),
-    page_size: int = 50,
-    offset: int = 0,
-) -> list[dict]:
-    limit, off = page_params(page_size, offset)
-    user_tree.get_visible(session, principal, user_id)
-    rows = session.scalars(
-        select(LedgerEntryORM)
-        .where(LedgerEntryORM.user_id == user_id)
-        .order_by(LedgerEntryORM.created_at_ms.desc())
-        .offset(off)
-        .limit(limit)
-    ).all()
-    return [
-        {
-            "id": row.id,
-            "kind": row.kind,
-            "delta_micro": row.delta_micro,
-            "balance_after_micro": row.balance_after_micro,
-            "currency": row.currency,
-            "ref_type": row.ref_type,
-            "ref_id": row.ref_id,
-            "note": row.note,
-            "created_by": row.created_by,
-            "created_at_ms": row.created_at_ms,
-        }
-        for row in rows
-    ]
-
-
 # ---------------------------------------------------------------- api keys
 
 
@@ -518,25 +543,62 @@ def issue_key(
     }
 
 
-@router.get("/api/v1/api-keys", dependencies=[Depends(require("apikeys:read"))])
+@router.get(
+    "/api/v1/api-keys",
+    response_model=ListEnvelope[ApiKeyOut],
+    dependencies=[Depends(require("apikeys:read"))],
+)
 def list_keys(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("apikeys:read")),
     page_size: int = 50,
     offset: int = 0,
-) -> list[dict]:
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    user_id: str = "",
+    status: str = "",
+) -> ListEnvelope[ApiKeyOut]:
     """Keys of the users this caller may see (ADR-008/019); admin sees all.
 
-    The subtree rule is the same one the user routes use, so a branch admin's key
-    list stops at its own branch instead of leaking sibling key metadata.
+    q searches key name/prefix; filters user_id/status. Sort keys:
+    created_at_ms、last_used_at_ms (default created_at_ms.asc, id tie-break).
+    The subtree rule is the same one the user routes use, so a branch admin's
+    key list stops at its own branch instead of leaking sibling key metadata.
     """
     limit, off = page_params(page_size, offset)
+    key, descending = parse_sort(sort, allowed=API_KEY_SORTS, default="created_at_ms", order=order)
+    statement = select(ApiKeyORM)
     visible = user_tree.visible_ids(session, principal)
-    query = select(ApiKeyORM)
     if visible is not None:
-        query = query.where(ApiKeyORM.user_id.in_(visible))
-    rows = session.scalars(query.offset(off).limit(limit)).all()
-    return [_key_body(row) for row in rows]
+        if not visible:
+            return ListEnvelope(
+                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+            )
+        statement = statement.where(ApiKeyORM.user_id.in_(visible))
+    clause = keyword_clause([ApiKeyORM.name, ApiKeyORM.prefix], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if user_id:
+        if visible is not None and user_id not in visible:
+            raise AppError(ErrorCode.FORBIDDEN, "无权查看该用户的密钥")
+        statement = statement.where(ApiKeyORM.user_id == user_id)
+    if status:
+        statement = statement.where(ApiKeyORM.status == status)
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement, column=API_KEY_SORTS[key], descending=descending, tiebreak=ApiKeyORM.id
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
+    return ListEnvelope(
+        **envelope(
+            [_key_body(row) for row in rows],
+            count=count,
+            has_more=has_more,
+            limit=limit,
+            offset=off,
+        )
+    )
 
 
 @router.patch(

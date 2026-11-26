@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：95 条路径 / 126 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：93 条路径 / 124 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -938,7 +938,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/availability-rules` | Create Rule | `availability:write` |
 | PATCH | `/api/v1/availability-rules/{rule_id}` | Update Rule | `availability:write` |
 | DELETE | `/api/v1/availability-rules/{rule_id}` | Delete Rule | `availability:write` |
-| GET | `/api/v1/billing/ledger` | Billing Ledger | `ledger:read` |
 | GET | `/api/v1/bills/my-spend` | My Spend | `billing:spend` |
 | POST | `/api/v1/config/apply` | Apply Config | `config:write` |
 | GET | `/api/v1/config/revisions` | List Revisions | `config:read` |
@@ -953,6 +952,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/api/v1/guardrails` | Reset Guardrails | `policies:write` |
 | POST | `/api/v1/guardrails/validate` | Validate Guardrails | `policies:read` |
 | GET | `/api/v1/health` | Health | 无 |
+| GET | `/api/v1/ledger` | List Ledger | `ledger:read` |
 | GET | `/api/v1/logs` | Search Logs | `logs:read` |
 | GET | `/api/v1/logs/query-syntax` | Log Query Syntax | `logs:read` |
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
@@ -1031,7 +1031,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstreams/{upstream_id}/transforms/sample` | Sample Transforms | `transforms:read` |
 | GET | `/api/v1/usage/events` | List Events | `logs:read` |
 | GET | `/api/v1/usage/events/{event_id}` | Event Detail | `logs:read` |
-| GET | `/api/v1/usage/ledger` | List Ledger | `ledger:read` |
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
@@ -1044,7 +1043,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `users:update` |
 | GET | `/api/v1/users/{user_id}/balance/precheck` | Balance Precheck | `users:read` |
 | POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `users:update` |
-| GET | `/api/v1/users/{user_id}/ledger` | User Ledger | `ledger:read` |
 | PUT | `/api/v1/users/{user_id}/password` | Reset User Password | `users:update` |
 
 说明取自接口函数首行；长破折号与 en dash 按现行 docs 规范替换为半角横线；「无」表示接口没有声明权限键。

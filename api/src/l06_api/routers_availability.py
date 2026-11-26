@@ -9,17 +9,45 @@ stays for scoped bans/cooldowns.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, aliased
 
+from l01_core.errors import AppError, ErrorCode
+from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import AvailabilityRuleORM
-from l04_repo.repository import AVAILABILITY_REPO
+from l04_repo.orm import (
+    AvailabilityRuleORM,
+    ModelTargetORM,
+    PublicModelORM,
+    UpstreamModelORM,
+    UpstreamORM,
+)
+from l04_repo.paging import CappedCount
 from l05_service import availability
+from l05_service.availability import report_timezone, rule_is_active
 from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_models import AvailabilityRuleOut
+from l06_api.list_support import (
+    ListEnvelope,
+    envelope,
+    exact_count,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.schemas import RuleCreate, RulePatch
 
 router = APIRouter(prefix="/api/v1/availability-rules", tags=["availability"])
+
+AVAILABILITY_SORTS = {"created_at_ms": AvailabilityRuleORM.created_at_ms}
+AVAILABILITY_RULE_SCOPES = {
+    "upstream": "upstream_id",
+    "upstream_model": "upstream_model_id",
+    "public_model": "public_model_id",
+    "model_target": "model_target_id",
+}
 
 
 def _apply(session: Session, adapter: DataPlaneAdapter, principal, *, reason: str) -> None:
@@ -71,15 +99,89 @@ def create_rule(
     return _body(row)
 
 
-@router.get("")
+@router.get("", response_model=ListEnvelope[AvailabilityRuleOut])
 def list_rules(
     session: Session = Depends(session_of),
     page_size: int = 50,
     offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    scope: str = "",
+    kind: str = "",
+    active: bool | None = None,
     principal=Depends(require("availability:read")),
-) -> list[dict]:
+) -> ListEnvelope[AvailabilityRuleOut]:
+    """Availability rules: q over the attached object's name and the note.
+
+    Filters: scope（挂在哪类对象）、kind（ban/cooldown）、active（当前是否生效）.
+    Sort key: created_at_ms (default created_at_ms.asc, id tie-break). Total is
+    exact (rules are a small table). The active filter is evaluated with the
+    same rule engine the data plane uses, then the page is sliced server-side.
+    """
     limit, off = page_params(page_size, offset)
-    return [_body(r) for r in AVAILABILITY_REPO.list_all(session, limit=limit, offset=off)]
+    key, descending = parse_sort(
+        sort,
+        allowed=AVAILABILITY_SORTS,
+        default="created_at_ms",
+        order=order,
+    )
+    if scope and scope not in AVAILABILITY_RULE_SCOPES:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "scope: 只接受 " + "、".join(AVAILABILITY_RULE_SCOPES),
+            details={"scope": scope},
+        )
+    target_model = aliased(UpstreamModelORM)
+    statement = (
+        select(AvailabilityRuleORM)
+        .outerjoin(UpstreamORM, UpstreamORM.id == AvailabilityRuleORM.upstream_id)
+        .outerjoin(UpstreamModelORM, UpstreamModelORM.id == AvailabilityRuleORM.upstream_model_id)
+        .outerjoin(PublicModelORM, PublicModelORM.id == AvailabilityRuleORM.public_model_id)
+        .outerjoin(ModelTargetORM, ModelTargetORM.id == AvailabilityRuleORM.model_target_id)
+        .outerjoin(target_model, target_model.id == ModelTargetORM.upstream_model_id)
+    )
+    clause = keyword_clause(
+        [
+            AvailabilityRuleORM.note,
+            UpstreamORM.name,
+            UpstreamModelORM.name,
+            PublicModelORM.name,
+            target_model.name,
+        ],
+        q,
+    )
+    if clause is not None:
+        statement = statement.where(clause)
+    if scope:
+        statement = statement.where(
+            getattr(AvailabilityRuleORM, AVAILABILITY_RULE_SCOPES[scope]).is_not(None)
+        )
+    if kind:
+        statement = statement.where(AvailabilityRuleORM.kind == kind)
+    if active is None:
+        count = exact_count(session, statement)
+        statement = order_by_stable(
+            statement,
+            column=AVAILABILITY_SORTS[key],
+            descending=descending,
+            tiebreak=AvailabilityRuleORM.id,
+        )
+        rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
+    else:
+        moment = now_ms()
+        tz = report_timezone(session)
+        rows = [
+            rule
+            for rule in session.scalars(statement).all()
+            if rule_is_active(rule, moment, tz) is active
+        ]
+        rows.sort(key=lambda rule: (rule.created_at_ms, rule.id), reverse=descending)
+        count = CappedCount(total=len(rows), capped=False)
+        has_more = off + limit < len(rows)
+        rows = rows[off : off + limit]
+    items = [_body(rule) for rule in rows]
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.patch("/{rule_id}")

@@ -71,7 +71,7 @@ def test_upstream_model_cost_fields_are_hidden_without_billing_cost(
     viewer = make_admin(factory, username="pricing-model-viewer", role=created.json()["key"])
     viewer_browser = _app_client(factory)
     viewer_browser.cookies.set(SESSION_COOKIE, new_session_token(factory, viewer))
-    rows = viewer_browser.get("/api/v1/upstream-models").json()
+    rows = viewer_browser.get("/api/v1/upstream-models").json()["items"]
     assert rows[0]["name"] == "glm-5.3"
     assert "cost_input_per_1m" not in rows[0]
     assert "cost_output_per_1m" not in rows[0]
@@ -98,9 +98,7 @@ def test_public_model_price_is_derived_and_read_only(client, engine_and_sessionm
     # Nothing is persisted by reading the derived average: it is computed.
 
 
-def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
-    client, engine_and_sessionmaker
-):
+def test_logs_expose_cost_charge_margin_and_field_permissions(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     # W10 ticket 44：账本按可见子树过滤，事件要落在这位客户自己的节点上。
@@ -126,20 +124,19 @@ def test_billing_ledger_has_cost_spend_margin_and_field_permissions(
         )
         session.commit()
 
-    admin_rows = client.get("/api/v1/billing/ledger").json()
+    admin_rows = client.get("/api/v1/logs").json()["items"]
     assert len(admin_rows) == 1
     row = admin_rows[0]
     assert row["cost_micro"] == 800
-    assert row["spend_micro"] == 960
+    assert row["charge_micro"] == 960
     assert row["margin_micro"] == 160
-    assert row["markup"] == "1.2000"
 
     # 普通用户: billing:spend + ledger:read but no billing:cost -> spend only, 且只见自己
     browser = _app_client(factory)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
-    user_rows = browser.get("/api/v1/billing/ledger").json()
+    user_rows = browser.get("/api/v1/logs").json()["items"]
     assert len(user_rows) == 1
-    assert user_rows[0]["spend_micro"] == 960
+    assert user_rows[0]["charge_micro"] == 960
     assert "cost_micro" not in user_rows[0]
     assert "margin_micro" not in user_rows[0]
     assert browser.get("/api/v1/cost/entries").status_code == 404
@@ -177,7 +174,7 @@ def test_cost_book_write_requires_billing_cost(client, engine_and_sessionmaker):
         },
     )
     assert denied_create.status_code == 403
-    rows = browser.get("/api/v1/upstream-models").json()
+    rows = browser.get("/api/v1/upstream-models").json()["items"]
     assert rows[0]["name"] == "glm-5.3"
     assert "markup" not in rows[0]
 

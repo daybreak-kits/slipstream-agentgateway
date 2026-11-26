@@ -32,6 +32,7 @@ from l06_api.routers_billing import router as billing_router
 from l06_api.routers_bills import router as bills_router
 from l06_api.routers_config import router as config_router
 from l06_api.routers_health import router as health_router
+from l06_api.routers_ledger import router as ledger_router
 from l06_api.routers_log_payload import router as log_payload_router
 from l06_api.routers_meta import router as meta_router
 from l06_api.routers_models import router as models_router
@@ -52,6 +53,7 @@ ALL_ROUTERS = (
     models_router,
     my_models_router,
     apikeys_router,
+    ledger_router,
     availability_router,
     usage_router,
     billing_router,

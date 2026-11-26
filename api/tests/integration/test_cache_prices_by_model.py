@@ -40,7 +40,7 @@ def test_cache_prices_are_written_on_the_upstream_model_row(client, engine_and_s
     assert body["cache_write_per_1m"] == "0.500000"
     assert body["markup"] == "1.2000"
 
-    listed = client.get("/api/v1/upstream-models").json()
+    listed = client.get("/api/v1/upstream-models").json()["items"]
     row = next(item for item in listed if item["id"] == "umdl_test")
     assert row["cache_read_per_1m"] == "1.000000"
     assert row["cache_write_per_1m"] == "0.500000"

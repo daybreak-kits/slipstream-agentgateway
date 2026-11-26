@@ -66,7 +66,7 @@ def test_upstream_api_never_returns_vendor_fields(client, engine_and_sessionmake
     assert "vendor_id" not in body
     assert body["name"] == "another-example"
 
-    for item in client.get("/api/v1/upstreams").json():
+    for item in client.get("/api/v1/upstreams").json()["items"]:
         assert "vendor_id" not in item
     detail = client.get("/api/v1/upstreams/" + seed["upstream_id"]).json()
     assert "vendor_id" not in detail

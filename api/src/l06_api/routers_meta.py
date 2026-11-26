@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,15 +22,28 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import ms_to_iso, now_ms
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import AuditLogORM, ConfigRevisionORM
+from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
 from l05_service import auth, settings_schema, status_notice
-from l06_api.deps import current_principal, get_adapter, require, session_of
+from l06_api.deps import current_principal, get_adapter, page_params, require, session_of
+from l06_api.list_models import AuditLogOut
+from l06_api.list_support import (
+    ListEnvelope,
+    contains_ci,
+    envelope,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.report_schemas import ReportsOverviewOut
 from l06_api.routers_config import _body as revision_body
 from l06_api.routers_reports import overview as reports_overview
 from l06_api.schemas import ConfigRevisionOut, SettingsSchemaOut
 
 router = APIRouter(tags=["meta"])
+
+AUDIT_SORTS = {"created_at_ms": AuditLogORM.created_at_ms}
 
 
 def _read_value(row, key: str) -> tuple[str, int]:
@@ -144,26 +157,58 @@ def connection_info(
     }
 
 
-@router.get("/api/v1/audit-logs", dependencies=[Depends(require("audits:read"))])
+@router.get(
+    "/api/v1/audit-logs",
+    response_model=ListEnvelope[AuditLogOut],
+    dependencies=[Depends(require("audits:read"))],
+)
 def list_audit_logs(
     session: Session = Depends(session_of),
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    page_size: int = 50,
+    offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
     action: str = "",
     actor: str = "",
-) -> dict[str, Any]:
-    """Audit trail, newest first; action/actor are substring filters."""
-    rows = session.scalars(
-        select(AuditLogORM).order_by(AuditLogORM.created_at_ms.desc(), AuditLogORM.id.desc())
-    ).all()
+    from_ms: int = 0,
+    to_ms: int = 0,
+) -> ListEnvelope[AuditLogOut]:
+    """Audit trail, newest first; every filter runs in the database.
+
+    q searches action/entity_id; action and actor are case-insensitive
+    substring filters; from_ms/to_ms bound created_at_ms. Sort key:
+    created_at_ms (default created_at_ms.desc, id tie-break). Append-only table:
+    the total stops at 10000 and total_capped is true beyond that.
+    """
+    limit, off = page_params(page_size, offset)
+    key, descending = parse_sort(
+        sort,
+        allowed=AUDIT_SORTS,
+        default="created_at_ms",
+        order=order,
+        default_descending=True,
+    )
+    statement = select(AuditLogORM)
+    clause = keyword_clause([AuditLogORM.action, AuditLogORM.entity_id], q)
+    if clause is not None:
+        statement = statement.where(clause)
     if action:
-        needle = action.lower()
-        rows = [r for r in rows if needle in (r.action or "").lower()]
+        statement = statement.where(contains_ci(AuditLogORM.action, action))
     if actor:
-        needle = actor.lower()
-        rows = [r for r in rows if needle in (r.actor or "").lower()]
-    total = len(rows)
-    page = rows[offset : offset + limit]
+        statement = statement.where(contains_ci(AuditLogORM.actor, actor))
+    if from_ms > 0:
+        statement = statement.where(AuditLogORM.created_at_ms >= from_ms)
+    if to_ms > 0:
+        statement = statement.where(AuditLogORM.created_at_ms <= to_ms)
+    count = capped_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=AUDIT_SORTS[key],
+        descending=descending,
+        tiebreak=AuditLogORM.id,
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     items = [
         {
             "id": row.id,
@@ -173,14 +218,9 @@ def list_audit_logs(
             "detail": row.detail_json or "",
             "created_at": ms_to_iso(row.created_at_ms),
         }
-        for row in page
+        for row in rows
     ]
-    next_offset = offset + len(items)
-    return {
-        "items": items,
-        "total": total,
-        "next_offset": next_offset if next_offset < total else None,
-    }
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.get(

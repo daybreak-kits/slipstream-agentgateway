@@ -589,7 +589,12 @@ def _legacy_search(
             )
         )
     next_offset = off + limit if off + limit < total else None
-    return {"total": total, "items": items, "next_offset": next_offset}
+    return {
+        "total": total,
+        "items": items,
+        "total_capped": False,
+        "next_offset": next_offset,
+    }
 
 
 _CASES = [

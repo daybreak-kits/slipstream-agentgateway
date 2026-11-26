@@ -58,7 +58,7 @@ def test_ledger_shows_every_row_to_an_admin(engine_and_sessionmaker, client):
     other_id = other.json()["id"]
     _rows_for(factory, other_id, tag="other", amount=200)
 
-    ledger_users = {row["user_id"] for row in client.get("/api/v1/usage/ledger").json()}
+    ledger_users = {row["user_id"] for row in client.get("/api/v1/ledger").json()["items"]}
     assert other_id in ledger_users, "the built-in admin role sees every ledger row"
 
 
@@ -69,7 +69,7 @@ def test_ordinary_user_sees_only_its_own_rows(engine_and_sessionmaker):
     _rows_for(factory, plain_id, tag="self", amount=100)
     _rows_for(factory, other_id, tag="other", amount=200)
 
-    assert [row["user_id"] for row in plain.get("/api/v1/usage/ledger").json()] == [plain_id]
+    assert [row["user_id"] for row in plain.get("/api/v1/ledger").json()["items"]] == [plain_id]
 
 
 def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
@@ -98,6 +98,6 @@ def test_branch_role_sees_only_its_subtree(engine_and_sessionmaker, client):
     branch_client = _app_client(factory)
     branch_client.cookies.set(SESSION_COOKIE, new_session_token(factory, reader_id))
 
-    ledger_users = {row["user_id"] for row in branch_client.get("/api/v1/usage/ledger").json()}
+    ledger_users = {row["user_id"] for row in branch_client.get("/api/v1/ledger").json()["items"]}
     assert ledger_users == {reader_id, branch_id, child_id}
     assert outsider_id not in ledger_users

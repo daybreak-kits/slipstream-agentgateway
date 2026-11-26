@@ -42,7 +42,7 @@ def _post(client, body: dict):
 def _list(client) -> list[dict]:
     response = client.get("/api/v1/availability-rules")
     assert response.status_code == 200
-    return response.json()
+    return response.json()["items"]
 
 
 def test_post_ban_on_upstream(client, engine_and_sessionmaker):

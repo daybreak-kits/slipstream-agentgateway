@@ -107,7 +107,7 @@ def test_role_without_billing_gets_no_money_keys(client, engine_and_sessionmaker
     # no money key can hide inside a raw JSON string the API no longer returns.
     assert "raw_json" not in detail
 
-    ledger = browser.get("/api/v1/usage/ledger").json()
+    ledger = browser.get("/api/v1/ledger").json()["items"]
     assert ledger
     assert "delta_micro" not in ledger[0]
     assert "balance_after_micro" not in ledger[0]
@@ -117,7 +117,7 @@ def test_ordinary_user_sees_spend_fields(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     browser = _browser(factory, "customer", "plain-spend", user_id="usr_filter")
     _seed_books(factory)
-    ledger = browser.get("/api/v1/usage/ledger").json()
+    ledger = browser.get("/api/v1/ledger").json()["items"]
     assert ledger[0]["delta_micro"] == -1000
     assert ledger[0]["balance_after_micro"] == 0
     detail = browser.get("/api/v1/usage/events/evt_filter").json()

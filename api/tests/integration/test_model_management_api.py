@@ -63,7 +63,8 @@ def _create_upstream_model(client, upstream_id: str, name: str = "glm-6", **extr
     return response.json()
 
 
-def _find(items: list[dict], row_id: str) -> dict:
+def _find(payload: list[dict] | dict, row_id: str) -> dict:
+    items = payload["items"] if isinstance(payload, dict) else payload
     return next(item for item in items if item["id"] == row_id)
 
 
@@ -371,7 +372,7 @@ def test_public_model_create_members_and_strategy(client, engine_and_sessionmake
     )
     assert duplicate.status_code == 422
     # Nothing half-created: the rejected names never landed.
-    names = {item["name"] for item in client.get("/api/v1/public-models").json()}
+    names = {item["name"] for item in client.get("/api/v1/public-models").json()["items"]}
     assert "dup" not in names
 
 
@@ -412,7 +413,7 @@ def test_patch_targets_replaces_atomically(client, engine_and_sessionmaker):
         json={"targets": [{"upstream_model_id": second["id"], "priority": 1}]},
     )
     assert shrunk.status_code == 200
-    remaining = client.get(f"/api/v1/model-targets?public_model_id={created['id']}").json()
+    remaining = client.get(f"/api/v1/model-targets?public_model_id={created['id']}").json()["items"]
     assert [row["upstream_model_id"] for row in remaining] == [second["id"]]
 
 
@@ -448,7 +449,7 @@ def test_public_model_delete_cascades_members(client, engine_and_sessionmaker):
     ).json()
 
     assert client.delete(f"/api/v1/public-models/{created['id']}").status_code == 204
-    remaining = client.get("/api/v1/model-targets?page_size=200").json()
+    remaining = client.get("/api/v1/model-targets?page_size=200").json()["items"]
     assert all(row["public_model_id"] != created["id"] for row in remaining)
 
 
@@ -523,7 +524,9 @@ def test_enable_inside_schedule_window_skips_only_current_window(client, engine_
     assert body["availability"]["window_skip_until_ms"] == skip["skip_until_ms"]
 
     # The rule survives untouched apart from the anchored exception.
-    listed = [r for r in client.get("/api/v1/availability-rules").json() if r["id"] == rule_id]
+    listed = [
+        r for r in client.get("/api/v1/availability-rules").json()["items"] if r["id"] == rule_id
+    ]
     assert listed and listed[0]["recurrence"] == "daily"
     with factory() as session:
         from l04_repo.orm import AvailabilityRuleORM
@@ -640,7 +643,9 @@ def test_release_inside_a_window_skips_only_that_window_and_keeps_the_rule(
 
     # The periodic rule survives, only this window is skipped.
     listed = [
-        rule for rule in client.get("/api/v1/availability-rules").json() if rule["id"] == rule_id
+        rule
+        for rule in client.get("/api/v1/availability-rules").json()["items"]
+        if rule["id"] == rule_id
     ]
     assert listed and listed[0]["recurrence"] == "daily"
 

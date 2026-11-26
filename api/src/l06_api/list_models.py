@@ -13,6 +13,33 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from l06_api.schemas import ConfigRevisionOut, MyModelOut
+
+__all__ = [
+    "ApiKeyOut",
+    "AuditLogOut",
+    "AvailabilityOut",
+    "AvailabilityRuleOut",
+    "ConfigRevisionOut",
+    "LedgerEntryOut",
+    "LogItemOut",
+    "ModelTargetOut",
+    "MyModelOut",
+    "ProbeSummaryOut",
+    "PublicModelOut",
+    "UpstreamModelOut",
+    "UpstreamOut",
+    "UserOut",
+]
+
+
+class AvailabilityOut(BaseModel):
+    """Evaluated row state shared by upstream/public model lists."""
+
+    state: str
+    cooldown_until_ms: int
+    window_skip_until_ms: int
+
 
 class ProbeSummaryOut(BaseModel):
     """The last stored probe of one upstream (subset shown in the list)."""
@@ -42,3 +69,170 @@ class UpstreamOut(BaseModel):
     key_count: int
     model_count: int
     last_probe: ProbeSummaryOut | None
+
+
+class UpstreamModelOut(BaseModel):
+    """One upstream model row (price strings stay strings; money filter hides them)."""
+
+    id: str
+    upstream_id: str
+    upstream_name: str
+    name: str
+    model_type: str
+    model_type_source: str
+    parameters: dict[str, Any]
+    params_source: str
+    enabled: bool
+    cooldown_until_ms: int
+    availability: AvailabilityOut
+    target_count: int
+    created_at_ms: int
+    cost_input_per_1m: str | None
+    cost_output_per_1m: str | None
+    cache_read_per_1m: str | None
+    cache_write_per_1m: str | None
+    markup: str
+
+
+class ModelTargetOut(BaseModel):
+    """One routing member of a public model."""
+
+    id: str
+    public_model_id: str
+    upstream_model_id: str
+    upstream_model_name: str
+    upstream_name: str
+    priority: int
+    weight: int
+    when: str
+    enabled: bool
+
+
+class PublicModelOut(BaseModel):
+    """One public model row with its routing members."""
+
+    id: str
+    name: str
+    routing_mode: str
+    note: str
+    enabled: bool
+    auto_generated: bool
+    cooldown_until_ms: int
+    availability: AvailabilityOut
+    target_count: int
+    targets: list[ModelTargetOut]
+    created_at_ms: int
+
+
+class AvailabilityRuleOut(BaseModel):
+    """One availability rule; schedule_json is the stored JSON text or null."""
+
+    id: str
+    kind: str
+    scope: str
+    scope_id: str
+    recurrence: str | None
+    expires_at_ms: int | None
+    schedule_json: str | None
+    note: str
+    created_at_ms: int
+
+
+class UserOut(BaseModel):
+    """One user row with hierarchy metrics (ticket 04)."""
+
+    id: str
+    name: str
+    username: str
+    balance_micro: int
+    role: str
+    parent_user_id: str | None
+    status: str
+    depth: int
+    direct_children: int
+    subtree_size: int
+    created_at_ms: int
+    updated_at_ms: int
+
+
+class ApiKeyOut(BaseModel):
+    """One client key (masked; plaintext only through the audited reveal route)."""
+
+    id: str
+    user_id: str
+    name: str
+    mask: str
+    key_suffix: str
+    status: str
+    last_used_at_ms: int
+    created_at_ms: int
+
+
+class LedgerEntryOut(BaseModel):
+    """One balance movement; the merged /api/v1/ledger row."""
+
+    id: str
+    user_id: str
+    kind: str
+    delta_micro: int
+    balance_after_micro: int
+    currency: str
+    ref_type: str
+    ref_id: str | None
+    note: str
+    created_by: str
+    created_at_ms: int
+
+
+class AuditLogOut(BaseModel):
+    """One audit-trail row, newest first."""
+
+    id: str
+    actor: str
+    action: str
+    target: str
+    detail: str
+    created_at: str
+
+
+class LogItemOut(BaseModel):
+    """One usage-log row (the console's merged log table columns)."""
+
+    event_id: str
+    correlation_key: str
+    started_at_ms: int
+    completed_at_ms: int
+    duration_ms: int
+    time_to_first_token_ms: int
+    http_status: int
+    public_model: str
+    requested_model: str
+    upstream_model: str
+    upstream_model_id: str
+    target_priority: int | None
+    provider: str
+    user_id: str
+    user_name: str
+    api_key_id: str
+    api_key_label: str
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cache_ratio: float | None
+    throughput_tps: float | None
+    is_stream: bool
+    has_error: bool
+    has_payload: bool
+    error: str
+    attempts_count: int
+    has_attempts: bool
+    last_failure_status: int | None
+    last_failure_error_type: str
+    last_failure_error_message: str
+    cost_micro: int | None
+    margin_micro: int | None
+    charge_micro: int | None
+    currency: str
+    estimate: bool

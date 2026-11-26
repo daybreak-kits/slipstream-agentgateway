@@ -83,7 +83,7 @@ def test_reseller_sees_only_its_subtree_and_cannot_cross_branches(engine_and_ses
     sibling = client.post("/api/v1/users", json={"name": "别家分公司"})
     assert sibling.status_code == 201
     sibling_id = sibling.json()["id"]
-    assert sibling_id not in {row["id"] for row in agent.get("/api/v1/users").json()}
+    assert sibling_id not in {row["id"] for row in agent.get("/api/v1/users").json()["items"]}
 
     assert agent.get("/api/v1/users/" + sibling_id).status_code == 403
     assert agent.patch("/api/v1/users/" + sibling_id, json={"name": "改名"}).status_code == 403
@@ -99,7 +99,7 @@ def test_reseller_sees_only_its_subtree_and_cannot_cross_branches(engine_and_ses
         agent.post(f"/api/v1/users/{sibling_id}/balance", json={"amount_micro": 1000}).status_code
         == 403
     )
-    assert agent.get(f"/api/v1/users/{sibling_id}/ledger").status_code == 403
+    assert agent.get("/api/v1/ledger", params={"user_id": sibling_id}).status_code == 403
 
 
 def test_reseller_cannot_grant_admin_role(engine_and_sessionmaker):

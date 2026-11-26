@@ -36,7 +36,7 @@ def _create_public_model(
 
 
 def _public_model(client, public_model_id: str) -> dict:
-    rows = client.get("/api/v1/public-models?page_size=200").json()
+    rows = client.get("/api/v1/public-models?page_size=200").json()["items"]
     return next(row for row in rows if row["id"] == public_model_id)
 
 

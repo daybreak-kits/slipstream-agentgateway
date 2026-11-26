@@ -10,9 +10,21 @@ from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
 from l05_service.rollout import Rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_support import (
+    ListEnvelope,
+    contains_ci,
+    envelope,
+    exact_count,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.schemas import ApplyIn, ConfigRevisionOut, ConfigStatusOut
 
 router = APIRouter(prefix="/api/v1/config", tags=["config"])
+
+REVISION_SORTS = {"created_at_ms": ConfigRevisionORM.created_at_ms}
 
 
 def _body(row: ConfigRevisionORM) -> ConfigRevisionOut:
@@ -66,18 +78,63 @@ def config_status(
     )
 
 
-@router.get("/revisions", response_model=list[ConfigRevisionOut])
+@router.get("/revisions", response_model=ListEnvelope[ConfigRevisionOut])
 def list_revisions(
     session: Session = Depends(session_of),
     _principal: Principal = Depends(require("config:read")),
     page_size: int = 50,
     offset: int = 0,
-) -> list[ConfigRevisionOut]:
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    trigger: str = "",
+    status: str = "",
+    operator: str = "",
+    from_ms: int = 0,
+    to_ms: int = 0,
+) -> ListEnvelope[ConfigRevisionOut]:
+    """Configuration revisions: q over operator/reason, filters, stable server sort.
+
+    Filters: trigger、status、operator、from_ms/to_ms（created_at_ms 时间窗）.
+    Sort key: created_at_ms (default created_at_ms.desc, id tie-break). Total is
+    exact (history is bounded by the retained revision count).
+    """
     limit, off = page_params(page_size, offset)
-    rows = session.scalars(
-        select(ConfigRevisionORM)
-        .order_by(ConfigRevisionORM.created_at_ms.desc())
-        .limit(limit)
-        .offset(off)
-    ).all()
-    return [_body(r) for r in rows]
+    key, descending = parse_sort(
+        sort,
+        allowed=REVISION_SORTS,
+        default="created_at_ms",
+        order=order,
+        default_descending=True,
+    )
+    statement = select(ConfigRevisionORM)
+    clause = keyword_clause([ConfigRevisionORM.operator, ConfigRevisionORM.reason], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if trigger:
+        statement = statement.where(ConfigRevisionORM.trigger == trigger)
+    if status:
+        statement = statement.where(ConfigRevisionORM.status == status)
+    if operator:
+        statement = statement.where(contains_ci(ConfigRevisionORM.operator, operator))
+    if from_ms > 0:
+        statement = statement.where(ConfigRevisionORM.created_at_ms >= from_ms)
+    if to_ms > 0:
+        statement = statement.where(ConfigRevisionORM.created_at_ms <= to_ms)
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=REVISION_SORTS[key],
+        descending=descending,
+        tiebreak=ConfigRevisionORM.id,
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
+    return ListEnvelope(
+        **envelope(
+            [_body(row) for row in rows],
+            count=count,
+            has_more=has_more,
+            limit=limit,
+            offset=off,
+        )
+    )

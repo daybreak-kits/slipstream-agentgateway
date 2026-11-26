@@ -82,6 +82,8 @@ def _user_rows(payload: object) -> list[dict]:
     if isinstance(payload, list):
         return list(payload)
     assert isinstance(payload, dict)
+    if "items" in payload:
+        return list(payload["items"])
     return list(payload.get("nodes", []))
 
 

@@ -12,14 +12,15 @@ from l05_service.availability import row_cooldown_rule_id
 FULL_DAY = '{"windows": [{"start": "00:00", "end": "00:00"}]}'
 
 
-def _find(rows: list[dict], entity_id: str) -> dict:
+def _find(payload: list[dict] | dict, entity_id: str) -> dict:
+    rows = payload["items"] if isinstance(payload, dict) else payload
     return next(row for row in rows if row["id"] == entity_id)
 
 
 def _rules(client) -> list[dict]:
     response = client.get("/api/v1/availability-rules")
     assert response.status_code == 200
-    return response.json()
+    return response.json()["items"]
 
 
 def test_model_patch_cooldown_creates_one_managed_rule_and_release_removes_it(

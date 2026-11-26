@@ -31,7 +31,7 @@ def test_user_can_hold_several_keys_with_names(client, engine_and_sessionmaker):
     third = _issue(client, user_id, name="生产-主力")
     assert third["name"] == "生产-主力"
 
-    rows = client.get("/api/v1/api-keys").json()
+    rows = client.get("/api/v1/api-keys").json()["items"]
     mine = [row for row in rows if row["user_id"] == user_id]
     assert len(mine) == 3
     assert {row["name"] for row in mine} == {"密钥 1", "密钥 2", "生产-主力"}
@@ -72,7 +72,9 @@ def test_rename_and_delete_keys(client, engine_and_sessionmaker):
 
     deleted = client.delete(f"/api/v1/api-keys/{key_id}")
     assert deleted.status_code == 204
-    remaining = [row for row in client.get("/api/v1/api-keys").json() if row["user_id"] == user_id]
+    remaining = [
+        row for row in client.get("/api/v1/api-keys").json()["items"] if row["user_id"] == user_id
+    ]
     assert remaining == []
     assert client.delete(f"/api/v1/api-keys/{key_id}").status_code == 404
 
@@ -82,14 +84,14 @@ def test_rotate_refreshes_last_used_at(client, engine_and_sessionmaker):
     seeded = seed_channel(engine_and_sessionmaker[0], factory)
     key_id = seeded["key_id"]
 
-    before = {row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()}[
-        key_id
-    ]
+    before = {
+        row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()["items"]
+    }[key_id]
     rotated = client.post(f"/api/v1/api-keys/{key_id}/rotate")
     assert rotated.status_code == 200, rotated.text
-    after = {row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()}[
-        key_id
-    ]
+    after = {
+        row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()["items"]
+    }[key_id]
     assert after >= before > 0
 
 
@@ -167,13 +169,13 @@ def test_key_list_is_scoped_to_the_callers_users(engine_and_sessionmaker, client
     agent, agent_id = _subtree_key_operator(client, factory)
     own = agent.post(f"/api/v1/users/{agent_id}/api-keys", json={"user_id": agent_id})
     assert own.status_code == 201, own.text
-    visible = agent.get("/api/v1/api-keys").json()
+    visible = agent.get("/api/v1/api-keys").json()["items"]
     visible_users = {row["user_id"] for row in visible}
     assert other_id not in visible_users, "a sibling branch's keys must not be listed"
     assert visible_users, "the agent still sees its own keys"
 
     # The built-in admin role has global scope and sees every key.
-    admin_rows = client.get("/api/v1/api-keys").json()
+    admin_rows = client.get("/api/v1/api-keys").json()["items"]
     assert other_id in {row["user_id"] for row in admin_rows}
 
 
@@ -181,7 +183,9 @@ def test_agent_cannot_issue_a_key_for_another_branch(engine_and_sessionmaker, cl
     """Issue is scoped too: no minting a key for a user outside the subtree."""
     _, factory = engine_and_sessionmaker
     client.post("/api/v1/users", json={"name": "外部分支"})
-    other = next(row for row in client.get("/api/v1/users").json() if row["name"] == "外部分支")
+    other = next(
+        row for row in client.get("/api/v1/users").json()["items"] if row["name"] == "外部分支"
+    )
     agent, _agent_id = _subtree_key_operator(client, factory)
     denied = agent.post(f"/api/v1/users/{other['id']}/api-keys", json={"user_id": other["id"]})
     assert denied.status_code == 403
@@ -211,7 +215,7 @@ def test_customer_sees_and_issues_only_own_keys(engine_and_sessionmaker, client)
     customer, customer_id = _role_browser(factory, "customer", "w7-customer-1")
 
     # 1) 读：customer 的密钥列表只含自己的（初始 0 把，alice 的密钥不可见）。
-    rows = customer.get("/api/v1/api-keys").json()
+    rows = customer.get("/api/v1/api-keys").json()["items"]
     assert rows == [], rows
 
     # 2) 签自己的：200。
@@ -224,7 +228,7 @@ def test_customer_sees_and_issues_only_own_keys(engine_and_sessionmaker, client)
     assert denied.json()["code"] == "FORBIDDEN"
 
     # 4) 读：列表只含自己刚签的那把。
-    rows = customer.get("/api/v1/api-keys").json()
+    rows = customer.get("/api/v1/api-keys").json()["items"]
     assert {row["user_id"] for row in rows} == {customer_id}
     assert alice_id not in {row["user_id"] for row in rows}
 

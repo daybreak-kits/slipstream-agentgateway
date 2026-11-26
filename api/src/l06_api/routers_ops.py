@@ -22,6 +22,7 @@ from l04_repo.orm import (
     UpstreamModelORM,
     UserORM,
 )
+from l04_repo.paging import capped_count
 from l05_service import auth, log_facts, log_query, user_tree
 from l05_service.attempts import (
     AttemptChainSummary,
@@ -32,6 +33,14 @@ from l05_service.attempts import (
 from l05_service.models_dev import user_model_parameters
 from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_models import LogItemOut
+from l06_api.list_support import (
+    ListEnvelope,
+    envelope,
+    fetch_page,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.playground import (
     REGISTERED_OUTPUT_CAP_FIELDS,
     PlaygroundRequest,
@@ -224,46 +233,30 @@ def _log_join(selectable, *, identity: bool, cost: bool = False, charge: bool = 
     return selectable
 
 
-def _log_order_by(sort: str, order: str):
-    """SQL order matching the v1 Python sort: the key first, then the initial order."""
-    descending = order == "desc"
-    tiebreak = (
-        GatewayUsageEventORM.started_at_ms.desc(),
-        GatewayUsageEventORM.event_id.desc(),
-    )
-    if sort == "started_at":
-        return (
-            GatewayUsageEventORM.started_at_ms.desc()
-            if descending
-            else GatewayUsageEventORM.started_at_ms.asc(),
-            GatewayUsageEventORM.event_id.desc()
-            if descending
-            else GatewayUsageEventORM.event_id.asc(),
-        )
-    if sort == "duration_ms":
-        primary = func.coalesce(GatewayUsageEventORM.duration_ms, 0)
-    elif sort == "total_tokens":
-        primary = func.coalesce(GatewayUsageEventORM.total_tokens, 0)
-    elif sort == "cost_micro":
-        primary = func.coalesce(GatewayUsageEventORM.cost_amount_micro, -1)
-    else:
-        primary = func.coalesce(GatewayUsageEventORM.charge_amount_micro, -1)
-    return (primary.desc() if descending else primary.asc(), *tiebreak)
+#: Sort keys the log list accepts; nulls sort as the empty value, unpriced last.
+_LOG_SORTS = {
+    "started_at": GatewayUsageEventORM.started_at_ms,
+    "duration_ms": func.coalesce(GatewayUsageEventORM.duration_ms, 0),
+    "total_tokens": func.coalesce(GatewayUsageEventORM.total_tokens, 0),
+    "cost_micro": func.coalesce(GatewayUsageEventORM.cost_amount_micro, -1),
+    "charge_micro": func.coalesce(GatewayUsageEventORM.charge_amount_micro, -1),
+}
 
 
-@router.get("/api/v1/logs")
+@router.get("/api/v1/logs", response_model=ListEnvelope[LogItemOut])
 def search_logs(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("logs:read")),
     query: str = "",
+    q: str = "",
     from_ms: int = 0,
     to_ms: int = 0,
-    sort: str = "started_at",
-    order: str = "desc",
+    sort: str = "",
+    order: str = "",
     has_error: bool | None = None,
     page_size: int = 50,
     offset: int = 0,
-) -> dict:
+) -> ListEnvelope[LogItemOut]:
     """Log search with field tokens + free-text keyword (all AND-combined).
 
     Tokens: model:x upstream:x user:x key:x status:200|4xx|5xx latency>ms
@@ -272,22 +265,25 @@ def search_logs(
     attachment (ticket 46; the removed stream: token is now plain text).
     Malformed tokens are 422, never 500. Rows carry the merged columns the UI
     renders: identity (user + masked key), streaming flag, throughput, cache
-    ratio, cost/charge/margin and the error text.
+    ratio, cost/charge/margin and the error text. The usage-event table is the
+    reference big table: the total stops at 10000 and total_capped is true
+    beyond that.
     """
     limit, off = page_params(page_size, offset)
+    # q is the unified keyword parameter; query keeps the ticket-46 token syntax.
+    query = " ".join(part for part in (query, q) if part).strip()
     parsed = log_query.parse_log_query(query)
-    _SORT_KEYS = ("started_at", "duration_ms", "total_tokens", "cost_micro", "charge_micro")
-    if sort not in _SORT_KEYS or order not in ("asc", "desc"):
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "sort must be started_at|duration_ms|total_tokens|cost_micro|charge_micro;"
-            " order asc|desc",
-            details={"sort": sort, "order": order},
-        )
+    key, descending = parse_sort(
+        sort,
+        allowed=_LOG_SORTS,
+        default="started_at",
+        order=order,
+        default_descending=True,
+    )
     # Ordering by money leaks relative amounts even when the keys are stripped.
-    if sort == "cost_micro" and "billing:cost" not in principal.permissions:
+    if key == "cost_micro" and "billing:cost" not in principal.permissions:
         raise AppError(ErrorCode.FORBIDDEN, "没有成本权限，不能按成本排序")
-    if sort == "charge_micro" and "billing:spend" not in principal.permissions:
+    if key == "charge_micro" and "billing:spend" not in principal.permissions:
         raise AppError(ErrorCode.FORBIDDEN, "没有花费权限，不能按花费排序")
     clauses, needs_identity = log_query.filter_clauses(
         parsed, from_ms=from_ms, to_ms=to_ms, has_error=has_error
@@ -296,9 +292,6 @@ def search_logs(
     scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
     if scope is not None:
         clauses = [*clauses, scope]
-    cost_sort = sort == "cost_micro"
-    charge_sort = sort == "charge_micro"
-    order_by = _log_order_by(sort, order)
     if parsed.keywords:
         clauses = [
             *clauses,
@@ -306,25 +299,32 @@ def search_logs(
                 parsed.keywords, dialect=session.get_bind().dialect.name
             ),
         ]
-    total = (
-        session.scalar(
-            _log_join(
-                select(func.count()).select_from(GatewayUsageEventORM),
-                identity=needs_identity,
-            ).where(*clauses)
+    count_stmt = _log_join(select(GatewayUsageEventORM.event_id), identity=needs_identity).where(
+        *clauses
+    )
+    # Usage events are the reference big table: count stops at TOTAL_CAP.
+    count = capped_count(session, count_stmt)
+    page_stmt = _log_join(select(GatewayUsageEventORM), identity=needs_identity)
+    # Python's stable sort reverses only the primary key: rows tying on it keep
+    # the v1 baseline order (started_at desc, event_id desc). Money/token sorts
+    # must keep that exact tie-break or the parity oracle drifts.
+    if key == "started_at":
+        page_stmt = order_by_stable(
+            page_stmt.where(*clauses),
+            column=_LOG_SORTS[key],
+            descending=descending,
+            tiebreak=GatewayUsageEventORM.event_id,
         )
-        or 0
-    )
-    page_stmt = _log_join(
-        select(GatewayUsageEventORM),
-        identity=needs_identity,
-        cost=cost_sort,
-        charge=charge_sort,
-    )
-    page_stmt = page_stmt.where(*clauses).order_by(*order_by).offset(off).limit(limit)
-    items = _log_page_items(session, list(session.scalars(page_stmt)))
-    next_offset = off + limit if off + limit < total else None
-    return {"total": total, "items": items, "next_offset": next_offset}
+    else:
+        primary = _LOG_SORTS[key]
+        page_stmt = page_stmt.where(*clauses).order_by(
+            primary.desc() if descending else primary.asc(),
+            GatewayUsageEventORM.started_at_ms.desc(),
+            GatewayUsageEventORM.event_id.desc(),
+        )
+    rows, has_more = fetch_page(session, page_stmt, limit=limit, offset=off)
+    items = _log_page_items(session, rows)
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.get("/api/v1/logs/query-syntax", response_model=LogQuerySyntaxOut)

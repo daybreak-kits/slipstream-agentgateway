@@ -137,11 +137,11 @@ def test_customer_logs_ledgers_reports_only_see_own_data(client, engine_and_sess
     assert [item["event_id"] for item in usage] == ["evt_own"]
     assert browser.get("/api/v1/usage/events/evt_other").status_code == 403
 
-    # --- both ledgers (balance movements and billed amounts) show only own rows.
-    ledger = browser.get("/api/v1/usage/ledger").json()
+    # --- the one ledger and the per-event money list both show only own rows.
+    ledger = browser.get("/api/v1/ledger").json()["items"]
     assert [row["id"] for row in ledger] == ["led_own"]
-    billed = browser.get("/api/v1/billing/ledger").json()
-    assert [row["id"] for row in billed] == ["evt_own"]
+    billed = browser.get("/api/v1/logs").json()["items"]
+    assert [row["event_id"] for row in billed] == ["evt_own"]
 
     # --- the audit trail is a management surface; customers lost audits:read.
     audit = browser.get("/api/v1/audit-logs")

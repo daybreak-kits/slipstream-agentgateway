@@ -98,7 +98,7 @@ def test_key_issue_once_mask_list_and_reveal(client, engine_and_sessionmaker):
     ids = seed_channel(engine, factory)
     listed = client.get("/api/v1/api-keys")
     assert listed.status_code == 200
-    rows = [r for r in listed.json() if r["id"] == ids["key_id"]]
+    rows = [r for r in listed.json()["items"] if r["id"] == ids["key_id"]]
     assert rows and rows[0]["mask"].startswith("sk-...")
     assert ids["key_plaintext"] not in listed.text  # mask only in list views
     created = client.post(
@@ -144,8 +144,8 @@ def test_balance_topup_books_ledger_and_user(client, engine_and_sessionmaker):
     )
     assert top.status_code == 200
     assert top.json()["balance_after_micro"] == 50_000_500
-    ledger = client.get(f"/api/v1/users/{ids['user_id']}/ledger")
+    ledger = client.get("/api/v1/ledger", params={"user_id": ids["user_id"]})
     assert ledger.status_code == 200
-    assert "topup" in {row["kind"] for row in ledger.json()}
+    assert "topup" in {row["kind"] for row in ledger.json()["items"]}
     user = client.get(f"/api/v1/users/{ids['user_id']}")
     assert user.json()["balance_micro"] == 50_000_500

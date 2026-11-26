@@ -11,13 +11,11 @@ ticket (68) replaces them.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from l04_repo.orm import GatewayUsageEventORM
 from l04_repo.repository import get_settings_row
-from l05_service import auth, prices, pricing, user_tree
-from l06_api.deps import page_params, require, session_of, validate_window_pair
+from l05_service import prices, pricing
+from l06_api.deps import require, session_of, validate_window_pair
 from l06_api.schemas import FxPut
 
 router = APIRouter(tags=["billing"])
@@ -81,56 +79,3 @@ def public_model_prices(session: Session = Depends(session_of)) -> list[dict]:
     filter) and the raw price-book routes keep prices:read/write.
     """
     return pricing.public_model_price_rows(session)
-
-
-@router.get("/api/v1/billing/ledger")
-def billing_ledger(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("ledger:read")),
-    page_size: int = 50,
-    offset: int = 0,
-) -> list[dict]:
-    """Per-event money ledger: cost / spend / margin, field-filtered by permission.
-
-    cost and spend are the two column groups on the event row; margin = spend -
-    cost and markup = spend / cost (None when cost is 0 or unpriced). Without
-    billing:cost the cost/margin keys are stripped by the money filter.
-    """
-    limit, off = page_params(page_size, offset)
-    scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
-    amounts = (GatewayUsageEventORM.cost_amount_micro.is_not(None)) | (
-        GatewayUsageEventORM.charge_amount_micro.is_not(None)
-    )
-    if scope is not None:
-        amounts = amounts & scope
-    rows = session.scalars(
-        select(GatewayUsageEventORM)
-        .where(amounts)
-        .order_by(
-            GatewayUsageEventORM.started_at_ms.desc(),
-            GatewayUsageEventORM.event_id.desc(),
-        )
-        .offset(off)
-        .limit(limit)
-    ).all()
-    items: list[dict] = []
-    for row in rows:
-        cost_amount = row.cost_amount_micro
-        spend_amount = row.charge_amount_micro
-        items.append(
-            {
-                "id": row.event_id,
-                "gateway_event_id": row.event_id,
-                "cost_micro": cost_amount,
-                "spend_micro": spend_amount,
-                "margin_micro": pricing.margin_micro(spend_amount, cost_amount),
-                "markup": pricing.decimal_text(
-                    pricing.markup_ratio(spend_amount, cost_amount), pricing.Decimal("0.0001")
-                ),
-                "currency": (row.charge_currency or row.cost_currency or ""),
-                "cost_status": row.cost_status,
-                "spend_status": row.charge_status,
-                "created_at_ms": row.started_at_ms,
-            }
-        )
-    return items

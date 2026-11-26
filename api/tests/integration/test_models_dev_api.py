@@ -72,7 +72,7 @@ def test_adopt_single_fills_blank_and_reports_keys(client, seeded_ids):
     assert body["results"]["parameters.max_input_tokens"] == "filled"
     assert body["results"]["cost_input_per_1m_micro"] == "filled"
 
-    listed = client.get("/api/v1/upstream-models?page_size=200").json()
+    listed = client.get("/api/v1/upstream-models?page_size=200").json()["items"]
     row = next(item for item in listed if item["id"] == created["id"])
     assert row["params_source"] == "models.dev"
     assert row["parameters"]["max_input_tokens"] == 204_800
@@ -86,7 +86,7 @@ def test_adopt_manual_edit_flips_source_back(client, seeded_ids):
     assert (
         client.post(f"/api/v1/upstream-models/{created['id']}/adopt-modelsdev").status_code == 200
     )
-    listed = client.get("/api/v1/upstream-models?page_size=200").json()
+    listed = client.get("/api/v1/upstream-models?page_size=200").json()["items"]
     adopted = next(item for item in listed if item["id"] == created["id"])
     # A no-op save keeps the badge; a real change reclaims it for manual.
     patch = client.patch(
@@ -169,7 +169,7 @@ def test_adopt_degrades_when_offline(client, seeded_ids, monkeypatch):
 def test_my_models_shape_and_no_money_keys(client, seeded_ids):
     response = client.get("/api/v1/my/models")
     assert response.status_code == 200, response.text
-    items = response.json()
+    items = response.json()["items"]
     assert [item["name"] for item in items] == ["flagship"]
     item = items[0]
     assert set(item) == {"name", "model_type", "parameters", "sources"}
@@ -208,7 +208,7 @@ def test_my_models_merges_members_fill_blanks(client, seeded_ids):
         "/api/v1/model-targets",
         json={"public_model_id": "pmdl_test", "upstream_model_id": richer["id"], "priority": 2},
     )
-    items = client.get("/api/v1/my/models").json()
+    items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # glm-5.3 (priority 1) seeds, the richer member fills only its blanks.
     assert flagship["sources"] == ["glm-5.3", "claude-sonnet-4-5"]
@@ -223,7 +223,7 @@ def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, 
         "/api/v1/model-targets",
         json={"public_model_id": "pmdl_test", "upstream_model_id": undeclared["id"], "priority": 2},
     )
-    items = client.get("/api/v1/my/models").json()
+    items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # glm-5.3（priority 1）没有声明 → 空集合与空串原样透出。
     assert flagship["parameters"]["reasoning_levels"] == []
@@ -241,7 +241,7 @@ def test_my_models_carries_reasoning_declaration_and_merge_fills_blanks(client, 
         "/api/v1/model-targets",
         json={"public_model_id": "pmdl_test", "upstream_model_id": declared["id"], "priority": 3},
     )
-    items = client.get("/api/v1/my/models").json()
+    items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     # 后位成员只填空：空声明被补齐，非空声明不被覆盖。
     assert flagship["parameters"]["reasoning_levels"] == ["default", "none", "high", "xhigh"]
@@ -256,7 +256,7 @@ def test_my_models_excludes_disabled(client, seeded_ids):
     )
     patched = client.patch("/api/v1/upstream-models/" + created["id"], json={"enabled": False})
     assert patched.status_code == 200
-    items = client.get("/api/v1/my/models").json()
+    items = client.get("/api/v1/my/models").json()["items"]
     flagship = next(item for item in items if item["name"] == "flagship")
     assert flagship["sources"] == ["glm-5.3"]  # disabled member skipped
 
@@ -266,5 +266,7 @@ def test_my_models_login_only(client, seeded_ids, login_cookies, anon_client):
     for role in ("reseller", "customer"):
         response = client.get("/api/v1/my/models", cookies=login_cookies(role))
         assert response.status_code == 200, response.text
-        assert isinstance(response.json(), list)
+        body = response.json()
+        assert set(body) == {"items", "total", "total_capped", "next_offset"}
+        assert isinstance(body["items"], list)
     assert anon_client.get("/api/v1/my/models").status_code == 401

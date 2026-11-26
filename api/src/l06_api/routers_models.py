@@ -57,6 +57,16 @@ from l05_service.model_params import (
 )
 from l05_service.rollout import apply_rollout
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
+from l06_api.list_support import (
+    ListEnvelope,
+    envelope,
+    exact_count,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.schemas import (
     AdoptModelsDevBatchResult,
     AdoptModelsDevResult,
@@ -71,6 +81,18 @@ from l06_api.schemas import (
 )
 
 router = APIRouter(tags=["models"])
+
+UPSTREAM_MODEL_SORTS = {
+    "name": UpstreamModelORM.name,
+    "created_at_ms": UpstreamModelORM.created_at_ms,
+    "updated_at_ms": UpstreamModelORM.updated_at_ms,
+}
+PUBLIC_MODEL_SORTS = {
+    "name": PublicModelORM.name,
+    "created_at_ms": PublicModelORM.created_at_ms,
+    "updated_at_ms": PublicModelORM.updated_at_ms,
+}
+MODEL_TARGET_SORTS = {"priority": ModelTargetORM.priority}
 
 
 def _audit_adopt(session: Session, *, actor: str, entity_id: str, detail: str) -> None:
@@ -240,19 +262,66 @@ def create_upstream_model(
     )
 
 
-@router.get("/api/v1/upstream-models")
+@router.get(
+    "/api/v1/upstream-models",
+    response_model=ListEnvelope[UpstreamModelOut],
+)
 def list_upstream_models(
     session: Session = Depends(session_of),
     page_size: int = 50,
     offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    upstream_id: str = "",
+    enabled: bool | None = None,
+    priced: bool | None = None,
+    model_type: str = "",
     principal=Depends(require("upstream_models:read")),
-) -> list[dict]:
+) -> ListEnvelope[UpstreamModelOut]:
+    """Upstream models: q over model/upstream name, filters and server sorting.
+
+    Filters: upstream_id、enabled、priced（是否配价）、model_type. Sort keys:
+    name、created_at_ms、updated_at_ms (default created_at_ms.asc, id tie-break).
+    Total is exact (configuration table).
+    """
     limit, off = page_params(page_size, offset)
-    models = UPSTREAM_MODEL_REPO.list_all(session, limit=limit, offset=off)
+    key, descending = parse_sort(
+        sort,
+        allowed=UPSTREAM_MODEL_SORTS,
+        default="created_at_ms",
+        order=order,
+    )
+    statement = select(UpstreamModelORM).join(
+        UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id
+    )
+    clause = keyword_clause([UpstreamModelORM.name, UpstreamORM.name], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if upstream_id:
+        statement = statement.where(UpstreamModelORM.upstream_id == upstream_id)
+    if enabled is not None:
+        statement = statement.where(UpstreamModelORM.enabled.is_(enabled))
+    if priced is not None:
+        statement = statement.where(
+            UpstreamModelORM.cost_input_per_1m_micro.is_not(None)
+            if priced
+            else UpstreamModelORM.cost_input_per_1m_micro.is_(None)
+        )
+    if model_type:
+        statement = statement.where(UpstreamModelORM.model_type == model_type)
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=UPSTREAM_MODEL_SORTS[key],
+        descending=descending,
+        tiebreak=UpstreamModelORM.id,
+    )
+    models, has_more = fetch_page(session, statement, limit=limit, offset=off)
     upstreams = {u.id: u for u in session.scalars(select(UpstreamORM)).all()}
     counts = {
-        key: int(value)
-        for key, value in session.execute(
+        key_: int(value)
+        for key_, value in session.execute(
             select(ModelTargetORM.upstream_model_id, func.count()).group_by(
                 ModelTargetORM.upstream_model_id
             )
@@ -270,7 +339,7 @@ def list_upstream_models(
                 availability=availability,
             )
         )
-    return items
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.get(
@@ -546,20 +615,54 @@ def create_public_model(
     )
 
 
-@router.get("/api/v1/public-models")
+@router.get(
+    "/api/v1/public-models",
+    response_model=ListEnvelope[PublicModelOut],
+)
 def list_public_models(
     session: Session = Depends(session_of),
     page_size: int = 50,
     offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    enabled: bool | None = None,
+    auto_generated: bool | None = None,
     with_targets: bool = True,
     principal=Depends(require("public_models:read")),
-) -> list[dict]:
+) -> ListEnvelope[PublicModelOut]:
+    """Public models: q over name/note, enabled/auto_generated filters, server sort.
+
+    Sort keys: name、created_at_ms、updated_at_ms (default created_at_ms.asc,
+    id tie-break). Total is exact (configuration table).
+    """
     limit, off = page_params(page_size, offset)
-    models = PUBLIC_MODEL_REPO.list_all(session, limit=limit, offset=off)
+    key, descending = parse_sort(
+        sort,
+        allowed=PUBLIC_MODEL_SORTS,
+        default="created_at_ms",
+        order=order,
+    )
+    statement = select(PublicModelORM)
+    clause = keyword_clause([PublicModelORM.name, PublicModelORM.note], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if enabled is not None:
+        statement = statement.where(PublicModelORM.enabled.is_(enabled))
+    if auto_generated is not None:
+        statement = statement.where(PublicModelORM.auto_generated.is_(auto_generated))
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=PUBLIC_MODEL_SORTS[key],
+        descending=descending,
+        tiebreak=PublicModelORM.id,
+    )
+    models, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
     targets = _targets_by_public(session, [model.id for model in models]) if with_targets else {}
     availability = evaluate(session)
-    return [
+    items = [
         _pm_body(
             model,
             targets=targets.get(model.id, []),
@@ -568,6 +671,7 @@ def list_public_models(
         )
         for model in models
     ]
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.patch("/api/v1/public-models/batch")
@@ -717,23 +821,49 @@ def create_model_target(
     return _mt_body(row, _model_names(session))
 
 
-@router.get("/api/v1/model-targets")
+@router.get("/api/v1/model-targets", response_model=ListEnvelope[ModelTargetOut])
 def list_model_targets(
     session: Session = Depends(session_of),
     page_size: int = 50,
     offset: int = 0,
-    public_model_id: str | None = None,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    public_model_id: str = "",
     principal=Depends(require("model_targets:read")),
-) -> list[dict]:
+) -> ListEnvelope[ModelTargetOut]:
+    """Routing members: q over public/upstream model name, filter public_model_id.
+
+    Sort key: priority (default priority.asc, id tie-break). Total is exact.
+    """
     limit, off = page_params(page_size, offset)
-    query = select(ModelTargetORM)
+    key, descending = parse_sort(
+        sort,
+        allowed=MODEL_TARGET_SORTS,
+        default="priority",
+        order=order,
+    )
+    statement = (
+        select(ModelTargetORM)
+        .join(PublicModelORM, PublicModelORM.id == ModelTargetORM.public_model_id)
+        .join(UpstreamModelORM, UpstreamModelORM.id == ModelTargetORM.upstream_model_id)
+    )
+    clause = keyword_clause([PublicModelORM.name, UpstreamModelORM.name], q)
+    if clause is not None:
+        statement = statement.where(clause)
     if public_model_id:
-        query = query.where(ModelTargetORM.public_model_id == public_model_id)
-    rows = session.scalars(
-        query.order_by(ModelTargetORM.priority, ModelTargetORM.id).limit(limit).offset(off)
-    ).all()
+        statement = statement.where(ModelTargetORM.public_model_id == public_model_id)
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=MODEL_TARGET_SORTS[key],
+        descending=descending,
+        tiebreak=ModelTargetORM.id,
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
-    return [_mt_body(row, names) for row in rows]
+    items = [_mt_body(row, names) for row in rows]
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
 @router.patch("/api/v1/model-targets/batch")

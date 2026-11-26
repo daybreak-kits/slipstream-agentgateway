@@ -16,16 +16,41 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from l05_service.models_dev import user_model_parameters
-from l06_api.deps import current_principal, session_of
+from l06_api.deps import current_principal, page_params, session_of
+from l06_api.list_support import ListEnvelope, parse_sort
 from l06_api.schemas import MyModelOut
 
 router = APIRouter(tags=["my"])
 
 
-@router.get("/api/v1/my/models", response_model=list[MyModelOut])
+@router.get("/api/v1/my/models", response_model=ListEnvelope[MyModelOut])
 def my_models(
     session: Session = Depends(session_of),
     principal=Depends(current_principal),
-) -> list[dict]:
-    """Enabled public models with their merged member parameters; login only."""
-    return user_model_parameters(session)
+    page_size: int = 50,
+    offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+) -> ListEnvelope[MyModelOut]:
+    """Enabled public models with merged member parameters; login only.
+
+    q searches the public model name; sort key: name (default name.asc). The
+    merged parameter block is computed server-side and the page is sliced here
+    (the enabled-model set is small and bounded by the public-model catalog).
+    """
+    limit, off = page_params(page_size, offset)
+    key, descending = parse_sort(sort, allowed={"name": None}, default="name", order=order)
+    items = user_model_parameters(session)
+    needle = (q or "").strip().lower()
+    if needle:
+        items = [item for item in items if needle in str(item.get("name", "")).lower()]
+    items.sort(key=lambda item: str(item.get("name", "")), reverse=descending)
+    total = len(items)
+    page = items[off : off + limit]
+    return ListEnvelope(
+        items=page,
+        total=total,
+        total_capped=False,
+        next_offset=off + limit if off + limit < total else None,
+    )

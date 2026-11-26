@@ -152,14 +152,16 @@ def test_role_assignment_persists_on_users(client, engine_and_sessionmaker):
     assert user["role"] == "reseller"
     assert user["initial_password"] == "Adm1n-pw-2026"
 
-    rows = [row for row in client.get("/api/v1/users").json() if row["id"] == user["id"]]
+    rows = [row for row in client.get("/api/v1/users").json()["items"] if row["id"] == user["id"]]
     assert rows and rows[0]["role"] == "reseller"
 
     patched = client.patch("/api/v1/users/" + user["id"], json={"role": "customer"})
     assert patched.status_code == 200
     assert patched.json()["role"] == "customer"
     assert (
-        next(row for row in client.get("/api/v1/users").json() if row["id"] == user["id"])["role"]
+        next(row for row in client.get("/api/v1/users").json()["items"] if row["id"] == user["id"])[
+            "role"
+        ]
         == "customer"
     )
 
