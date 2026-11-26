@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from l01_core.errors import AppError
 from l01_core.settings import Settings, get_settings
+from l01_core.timeutil import now_ms
+from l04_repo.repository import JOB_RECONCILE, job_state, put_job_state
 from l05_service.balances import reconcile_balances
 from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import get_adapter
@@ -32,6 +34,7 @@ async def reconcile_job(session_factory: sessionmaker, settings: Settings | None
     """Runner-facing wrapper; a non-empty change list triggers one re-render."""
     with session_factory() as session:
         changed = reconcile_balances(session)
+        apply_failed = False
         if changed:
             session.commit()
             try:
@@ -46,7 +49,19 @@ async def reconcile_job(session_factory: sessionmaker, settings: Settings | None
                     on_failure="keep-booked",
                 )
             except AppError:
+                apply_failed = True
                 session.rollback()  # balances stay corrected; retry on next tick
+        # Ticket 58: the notification center reads this result. The runner owns
+        # the shared run-history fields; this is the reconcile-specific detail.
+        state = job_state(session, JOB_RECONCILE)
+        state["last_result"] = {
+            "checked_at_ms": now_ms(),
+            "changed_count": len(changed),
+            "changed_user_ids": list(changed[:20]),
+            "apply_failed": apply_failed,
+        }
+        put_job_state(session, JOB_RECONCILE, state)
+        session.commit()
         return len(changed)
 
 

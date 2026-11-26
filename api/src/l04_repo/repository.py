@@ -37,6 +37,7 @@ SETTINGS_ID = 1
 
 #: Job names in the single jobs table (replaces the old key/value markers).
 JOB_USAGE_PULL = "usage_pull"
+JOB_RECONCILE = "reconcile"
 JOB_LOG_CLEANUP = "log_cleanup"
 JOB_MODELS_DEV_SYNC = "models_dev_sync"
 JOB_DAILY_STATUS_CHECK = "daily_status_check"
