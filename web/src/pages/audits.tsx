@@ -14,6 +14,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { controlPlane } from "@/lib/control-plane";
+import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
 import { fmtTime } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import type { AuditLog } from "@/types";
@@ -79,8 +80,9 @@ export function AuditLogsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const filtered = actor !== "" || action !== "";
   const applyFilters = () => {
-    setActor(actorDraft.trim());
-    setAction(actionDraft.trim());
+    const next = auditFilterValues({ actor: actorDraft, action: actionDraft });
+    setActor(next.actor);
+    setAction(next.action);
     setPage(0);
   };
 
@@ -169,10 +171,10 @@ export function AuditLogsPage() {
           placeholder="操作者（子串）"
           value={actorDraft}
           onChange={(event) => setActorDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") applyFilters();
-          }}
-          onBlur={applyFilters}
+          onKeyDown={(event) =>
+            runAuditFilterInteraction("keydown", event.key, applyFilters)
+          }
+          onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
         />
         <Input
           className="w-56"
@@ -180,10 +182,10 @@ export function AuditLogsPage() {
           placeholder="动作（子串）"
           value={actionDraft}
           onChange={(event) => setActionDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") applyFilters();
-          }}
-          onBlur={applyFilters}
+          onKeyDown={(event) =>
+            runAuditFilterInteraction("keydown", event.key, applyFilters)
+          }
+          onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
         />
         <Button variant="outline" size="sm" onClick={applyFilters}>
           筛选

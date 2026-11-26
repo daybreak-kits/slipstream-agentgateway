@@ -52,16 +52,20 @@ export function PublicPricesSection() {
         ...(sortParam === undefined ? {} : { sort: sortParam }),
       }),
   });
+  const pageModels = modelsQuery.data?.items ?? [];
+  const pageModelIds = useMemo(() => pageModels.map((model) => model.id), [pageModels]);
   // W10 票44：公开模型售价属于公开模型读，不再要求 prices:read（成本缓存价才要）。
-  const pricesQuery = usePublicPrices(!permissionsPending && canReadPublicModels);
-
+  // 票 53 后端补口：ids= 只取当前页模型的价格（信封 items），不再整包拉全量。
+  const pricesQuery = usePublicPrices(
+    !permissionsPending && canReadPublicModels,
+    pageModelIds,
+  );
   const prices = useMemo(() => pricesQuery.data ?? [], [pricesQuery.data]);
   const priceByPublic = useMemo(() => {
     const map = new Map<string, PublicModelPrice>();
     for (const price of prices) map.set(price.public_model_id, price);
     return map;
   }, [prices]);
-  const pageModels = modelsQuery.data?.items ?? [];
   const memberSummary = useMemo(() => {
     const map = new Map<string, PublicModel>();
     for (const model of pageModels) map.set(model.id, model);

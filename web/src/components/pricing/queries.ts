@@ -29,10 +29,22 @@ export function useUpstreams(enabled: boolean) {
   });
 }
 
-export function usePublicPrices(enabled: boolean) {
+/**
+ * 公开模型售价（票 53 后端补口）：传当前页公开模型 id 只取这一页的价格，
+ * 不再整包拉全量 map；ids 上限 200，与表格页大小上限一致。
+ */
+export function usePublicPrices(enabled: boolean, ids?: string[]) {
+  const idKey = ids && ids.length > 0 ? [...ids].sort().join(",") : "";
   return useQuery({
-    queryKey: pricingKeys.publicPrices,
-    queryFn: async () => (await controlPlane.prices.publicModelPrices()).items,
-    enabled,
+    queryKey: [...pricingKeys.publicPrices, idKey],
+    queryFn: async () =>
+      (
+        await controlPlane.prices.publicModelPrices(
+          idKey === ""
+            ? { pageSize: 200 }
+            : { pageSize: 200, filters: { ids: idKey } },
+        )
+      ).items,
+    enabled: enabled && idKey !== "",
   });
 }
