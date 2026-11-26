@@ -16,7 +16,7 @@ function block(selector: string): string {
   const escaped = selector.replace(/[.:]/g, "\\$&");
   const match = CSS.match(new RegExp(escaped + "\\s*\\{([\\s\\S]*?)\\n\\}"));
   if (!match) throw new Error("找不到 CSS 块：" + selector);
-  return match[1];
+  return match[1]!;
 }
 
 function token(selector: string, name: string): string {
@@ -31,7 +31,7 @@ function luminance(hex: string): number {
   const linear = channels.map((value) =>
     value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4),
   );
-  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
 }
 
 function contrast(foreground: string, background: string): number {
