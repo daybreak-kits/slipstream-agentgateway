@@ -152,7 +152,9 @@
   --text-title: #111827;
   --text-body: #1f2937;
   --text-muted: #5b6573;
-  --text-faint: #7b8494;
+  /* 浅色次要文字：对 --bg / --surface / --surface-2 分别为 4.68 / 4.97 / 4.52，
+     达到 WCAG AA 4.5:1（W10 票67 视觉五问；改浅会让全站说明文字重新不达标）。 */
+  --text-faint: #667085;
 
   --primary: #4f46e5;
   --primary-hover: #4338ca;
