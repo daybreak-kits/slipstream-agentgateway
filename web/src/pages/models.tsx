@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
+
+import {
+  SAVE_PENDING_LABEL,
+  announceSaveApplied,
+  announceSaveFailed,
+  announceSavePartial,
+} from "@/lib/save-feedback";
 
 import {
   coolingUntil,
@@ -73,13 +75,7 @@ import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 
-import {
-  fmtInt,
-  fmtMarkup,
-  fmtMs,
-  fmtPriceAmount,
-  fmtPricePerM,
-} from "@/lib/format";
+import { fmtInt, fmtMarkup, fmtMs, fmtPriceAmount, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { modelPageTabs } from "@/lib/model-page-tabs";
 import { usePermissions } from "@/lib/permissions";
@@ -92,11 +88,7 @@ const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
 
 /** 成员候选：服务端搜索上游模型（票 53；每页 25 条，可翻下一页）。 */
-async function loadUpstreamModelCandidates({
-  query,
-  offset,
-  signal,
-}: AsyncComboboxLoadArgs) {
+async function loadUpstreamModelCandidates({ query, offset, signal }: AsyncComboboxLoadArgs) {
   return controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
 }
 
@@ -108,7 +100,6 @@ async function copyText(text: string): Promise<void> {
     toast.error("复制失败", { description: "浏览器拒绝了剪贴板访问" });
   }
 }
-
 
 // ---------------------------------------------------------------- 批量改价
 
@@ -175,22 +166,22 @@ function BatchPriceDialog({
       return { total: results.length, failed, firstError: firstError?.reason as Error | undefined };
     },
     onSuccess: ({ total, failed, firstError }) => {
-      if (failed === 0) toast.success("批量改价完成", { description: "成功 " + total + " 个" });
+      if (failed === 0) announceSaveApplied("批量改价完成，已变更 " + total + " 个");
       else {
-        toast.warning("批量改价部分完成", {
-          description:
-            "成功 " +
+        announceSavePartial(
+          "已变更 " +
             (total - failed) +
-            " 个；失败 " +
+            " 个；" +
             failed +
-            " 个" +
+            " 个没有生效" +
             (firstError ? "：" + firstError.message : ""),
-        });
+        );
       }
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onDone();
       onClose();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   return (
@@ -267,7 +258,7 @@ function BatchPriceDialog({
               disabled={invalid || nothingFilled || apply.isPending}
               onClick={() => apply.mutate()}
             >
-              {apply.isPending ? "保存中…" : "应用到所选 " + ids.length + " 个"}
+              {apply.isPending ? SAVE_PENDING_LABEL : "应用到所选 " + ids.length + " 个"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -349,12 +340,12 @@ function UpstreamTab() {
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
     onSuccess: () => {
-      toast.success("上游模型已删除");
+      announceSaveApplied("上游模型已删除");
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["public-models"] });
       setDeleting(null);
     },
-    onError: (e: Error) => toast.error("删除失败", { description: e.message }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   // W4-H：工具条「同步 models.dev」——批量兑入端点（只填空键，手改不覆盖）。
@@ -529,11 +520,13 @@ function UpstreamTab() {
                   <ActionButton
                     action="disable"
                     size="dense"
-                    onClick={() => availability.mutate({
-                      id: row.id,
-                      action: "disable",
-                      ...(row.version !== undefined ? { version: row.version } : {}),
-                    })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "disable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
                   >
                     关闭
                   </ActionButton>
@@ -541,11 +534,13 @@ function UpstreamTab() {
                   <ActionButton
                     action="enable"
                     size="dense"
-                    onClick={() => availability.mutate({
-                      id: row.id,
-                      action: "enable",
-                      ...(row.version !== undefined ? { version: row.version } : {}),
-                    })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "enable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
                   >
                     启用
                   </ActionButton>
@@ -557,11 +552,13 @@ function UpstreamTab() {
                   <ActionButton
                     action="releaseCooldown"
                     size="dense"
-                    onClick={() => availability.mutate({
-                  id: row.id,
-                  action: "release",
-                  ...(row.version !== undefined ? { version: row.version } : {}),
-                })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "release",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
                   >
                     解除
                   </ActionButton>
@@ -887,11 +884,11 @@ function PublicModelCreateDialog({ onClose }: { onClose: () => void }) {
         targets: targetsPayload(members),
       }),
     onSuccess: () => {
-      toast.success("公开模型已创建");
+      announceSaveApplied("公开模型已创建，已下发");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
       onClose();
     },
-    onError: (e: Error) => toast.error("保存失败", { description: e.message }),
+    onError: (error) => announceSaveFailed(error),
   });
   const toggleMember = (modelId: string, checked: boolean) => {
     if (checked) {
@@ -1009,7 +1006,7 @@ function PublicModelCreateDialog({ onClose }: { onClose: () => void }) {
               disabled={save.isPending || form.name.trim() === "" || errors.length > 0}
               onClick={() => save.mutate()}
             >
-              {save.isPending ? "保存中…" : "保存"}
+              {save.isPending ? SAVE_PENDING_LABEL : "保存"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1086,11 +1083,11 @@ function PublicTab() {
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
-      toast.success("公开模型已删除");
+      announceSaveApplied("公开模型已删除，已从数据面移除");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
       setDeleting(null);
     },
-    onError: (e: Error) => toast.error("删除失败", { description: e.message }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   const openEditor = (row: PublicModel) => navigate("/models/public/" + row.id);
@@ -1283,11 +1280,13 @@ function PublicTab() {
                   <ActionButton
                     action="disable"
                     size="dense"
-                    onClick={() => availability.mutate({
-                      id: row.id,
-                      action: "disable",
-                      ...(row.version !== undefined ? { version: row.version } : {}),
-                    })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "disable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
                   >
                     关闭
                   </ActionButton>
@@ -1295,11 +1294,13 @@ function PublicTab() {
                   <ActionButton
                     action="enable"
                     size="dense"
-                    onClick={() => availability.mutate({
-                      id: row.id,
-                      action: "enable",
-                      ...(row.version !== undefined ? { version: row.version } : {}),
-                    })}
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "enable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
                   >
                     启用
                   </ActionButton>
