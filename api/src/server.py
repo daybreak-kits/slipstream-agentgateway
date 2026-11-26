@@ -32,15 +32,17 @@ from pathlib import Path
 from typing import BinaryIO
 
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import sessionmaker
 
+from l01_core.crypto import sha256_hex
 from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
-from l03_adapters.spi import probe_runtime
+from l03_adapters.spi import DataPlaneAdapter, make_artifact, probe_runtime
 from l04_repo import base as schema_base
 from l04_repo.base import init_db, make_engine, make_sessionmaker
+from l04_repo.orm import ConfigRevisionORM
 from l05_service.attempts import build_attempt_sink
 from l06_api.adapter_factory import make_adapter
 from l06_api.app import create_app as build_api_app
@@ -193,14 +195,14 @@ def _check_telemetry() -> tuple[StartupCheck, StartupCheck | None]:
     return bind_check, port_check
 
 
-def _check_gateway() -> StartupCheck:
+def _check_gateway(adapter: DataPlaneAdapter | None = None) -> StartupCheck:
     """非必要项：启动时向基座网关问一次运行态（W10 票 55 甲-3）。
 
     不在线只记降级、绝不阻止启动：控制台照常可用，系统状态里显示基座网关
     离线；管理接口关掉时在这里记为「无法确认」而不是「离线」。
     """
     try:
-        info = probe_runtime(make_adapter(get_settings()))
+        info = probe_runtime(adapter if adapter is not None else make_adapter(get_settings()))
     except Exception as exc:  # noqa: BLE001 - 启动检查不能自己把启动搞挂
         return StartupCheck(
             "gateway_online",
@@ -227,6 +229,76 @@ def _check_gateway() -> StartupCheck:
     return StartupCheck("gateway_online", "基座网关在线", True, version)
 
 
+def _check_config_consistency(
+    session_factory: sessionmaker, adapter: DataPlaneAdapter
+) -> StartupCheck:
+    """非必要项：磁盘上的配置文件与最近一条生效版本对账（W10 票 56）。
+
+    下发是「写配置文件」与「写哈希标记」两次独立替换，中间崩溃会留下不一致。
+    这里在启动时（单写锁之前）核对：标记缺失/落后、配置文件缺失或内容与记录
+    不同，都自动重新下发那条生效版本，并把结论写进系统状态。
+    """
+    key, label = "config_consistency", "配置写入与记录一致"
+    try:
+        with session_factory() as session:
+            row = session.scalars(
+                select(ConfigRevisionORM)
+                .where(ConfigRevisionORM.status == "active")
+                .order_by(ConfigRevisionORM.created_at_ms.desc())
+                .limit(1)
+            ).first()
+    except Exception as exc:  # noqa: BLE001 - 启动检查不能自己把启动搞挂
+        return StartupCheck(
+            key,
+            label,
+            False,
+            f"读取最近生效版本失败（{_safe_error_text(exc)}），未做写盘核对",
+        )
+    if row is None:
+        return StartupCheck(key, label, True, "尚无生效的配置版本，跳过写盘核对")
+    try:
+        status = adapter.status()
+    except Exception as exc:  # noqa: BLE001
+        return StartupCheck(
+            key,
+            label,
+            False,
+            f"读取数据面状态失败（{_safe_error_text(exc)}），未做写盘核对",
+        )
+    reasons: list[str] = []
+    if row.artifact:
+        if not status.applied_hash:
+            reasons.append("下发标记缺失")
+        elif status.applied_hash != sha256_hex(row.artifact):
+            reasons.append("下发标记落后")
+    if not status.config_present:
+        reasons.append("配置文件缺失")
+    elif status.config_hash != row.artifact_hash:
+        reasons.append("配置文件内容与记录不同")
+    if not reasons:
+        return StartupCheck(key, label, True, f"版本 {row.id} 与磁盘配置一致")
+    detected = "、".join(reasons)
+    try:
+        result = adapter.apply(make_artifact(row.artifact, revision=row.id))
+    except Exception as exc:  # noqa: BLE001
+        return StartupCheck(
+            key,
+            label,
+            False,
+            f"检测到{detected}，自动重新下发失败（{_safe_error_text(exc)}）；"
+            "基座网关可能仍在使用旧配置",
+        )
+    if not result.ok:
+        return StartupCheck(
+            key,
+            label,
+            False,
+            f"检测到{detected}，自动重新下发失败：{result.message}；基座网关可能仍在使用旧配置",
+        )
+    logger.warning("【告警】启动对账：检测到%s，已自动重新下发版本 %s", detected, row.id)
+    return StartupCheck(key, label, True, f"检测到{detected}，已自动重新下发版本 {row.id}")
+
+
 def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport:
     """Evaluate the startup contract once; the caller decides refuse vs warn."""
     necessary = [_check_database(session_factory)]
@@ -235,8 +307,22 @@ def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport
     necessary.append(_check_config_dir())
     bind_check, port_check = _check_telemetry()
     necessary.append(bind_check)
-    # 基座网关在线是非必要项：不在线只降级（W10 票 55）；遥测端口同理。
-    degraded = [check for check in (port_check, _check_gateway()) if check is not None]
+    # 基座网关在线与写盘对账都是非必要项：失败只降级（W10 票 55/56）；
+    # 遥测端口同理。对账在单写锁之前跑，自动补发是幂等的。
+    try:
+        adapter: DataPlaneAdapter = make_adapter(get_settings())
+    except Exception as exc:  # noqa: BLE001 - 适配器坏了也只降级，启动照常
+        detail = f"构造数据面适配器失败（{_safe_error_text(exc)}）；启动对账未执行"
+        degraded = [check for check in (port_check,) if check is not None]
+        degraded.append(StartupCheck("gateway_online", "基座网关在线", False, detail))
+        degraded.append(StartupCheck("config_consistency", "配置写入与记录一致", False, detail))
+        return StartupReport(necessary=tuple(necessary), degraded=tuple(degraded))
+    consistency = (
+        _check_config_consistency(session_factory, adapter) if session_factory is not None else None
+    )
+    degraded = [
+        check for check in (port_check, _check_gateway(adapter), consistency) if check is not None
+    ]
     return StartupReport(necessary=tuple(necessary), degraded=tuple(degraded))
 
 

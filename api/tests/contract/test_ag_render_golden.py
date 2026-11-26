@@ -186,14 +186,20 @@ def golden_ir() -> GatewayIR:
     )
 
 
-def test_rendered_config_matches_the_golden_fixture():
+def test_rendered_config_matches_the_golden_fixture(monkeypatch):
+    from l01_core.settings import reset_settings_cache
     from l03_adapters.agentgateway import telemetry
 
+    # The config.session.key is derived from the deployment secret (ticket 56),
+    # so pin it: the golden bytes must not depend on test execution order.
+    monkeypatch.setenv("SLIPSTREAM_SECRET_KEY", "golden-secret")
+    reset_settings_cache()
     telemetry.set_export_enabled(True)
     try:
         artifact = render_artifact(golden_ir(), llm_port=3600)
     finally:
         telemetry.set_export_enabled(False)
+        reset_settings_cache()
     assert FIXTURE.exists(), f"missing golden fixture: {FIXTURE}"
     assert artifact.content == FIXTURE.read_text(encoding="utf-8")
 

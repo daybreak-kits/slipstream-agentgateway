@@ -107,6 +107,37 @@ def test_probe_tolerates_alias_field_names(admin_env, tmp_path):
     )
 
 
+def test_probe_reads_the_real_pinned_body_shape(admin_env, tmp_path):
+    """AG 1.7 的真实响应：build.version 与 configReload.synchronized/lastError。"""
+
+    with _admin_api(
+        lambda: (
+            200,
+            {
+                "user": None,
+                "build": {
+                    "version": "1.7.0",
+                    "gitRevision": "26f5aebe99a36a037fe54f8080a608aca5547e15",
+                    "rustVersion": "1.99.0",
+                    "buildProfile": "release",
+                    "buildTarget": "x86_64-pc-windows-msvc",
+                },
+                "ui": {"gatewayMode": "standalone", "configStoreMode": "file"},
+                "configReload": {"synchronized": True, "lastError": None},
+            },
+        )
+    ) as (address, _seen):
+        admin_env(address)
+        info = _adapter(str(tmp_path)).probe_runtime()
+
+    assert (info.online, info.version, info.synchronized, info.last_error) == (
+        True,
+        "1.7.0",
+        True,
+        "",
+    )
+
+
 def test_probe_reports_offline_when_the_gateway_is_down(admin_env, tmp_path):
     # Reserve then release one port: nothing is listening there any more.
     import socket

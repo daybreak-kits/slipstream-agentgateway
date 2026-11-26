@@ -7,9 +7,11 @@ what ultimately accepts these shapes (see the ticket receipt for the command).
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
-from l01_core.settings import reset_settings_cache
+from l01_core.settings import get_settings, reset_settings_cache
 from l02_domain.ir import GatewayIR, PoliciesSpec
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.render import render_config
@@ -46,9 +48,16 @@ def _clean_deployment_env(monkeypatch):
     reset_settings_cache()
 
 
+def _expected_session_key() -> str:
+    return hashlib.sha256(
+        ("agentgateway-session:" + get_settings().secret_key).encode("utf-8")
+    ).hexdigest()
+
+
 def test_config_block_renders_the_three_default_listen_addresses():
-    config = render_config(_ir(), 3600)
-    assert config["config"] == {
+    block = dict(render_config(_ir(), 3600)["config"])
+    assert block.pop("session") == {"key": _expected_session_key()}
+    assert block == {
         "adminAddr": "127.0.0.1:15000",
         "statsAddr": "127.0.0.1:15020",
         "readinessAddr": "127.0.0.1:15021",
@@ -61,8 +70,9 @@ def test_config_block_passes_through_docker_values_and_off(monkeypatch):
     monkeypatch.setenv("SLIPSTREAM_AG_READINESS_ADDR", "off")
     reset_settings_cache()
 
-    config = render_config(_ir(), 3600)
-    assert config["config"] == {
+    block = dict(render_config(_ir(), 3600)["config"])
+    assert block.pop("session") == {"key": _expected_session_key()}
+    assert block == {
         "adminAddr": "0.0.0.0:15000",
         "statsAddr": "off",
         "readinessAddr": "off",

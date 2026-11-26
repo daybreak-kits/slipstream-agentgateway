@@ -55,7 +55,15 @@ class ConfigApplier:
     def apply(self, artifact: Artifact) -> ApplyResult:
         """Validate the candidate, then atomically write; read back to confirm."""
         self._ensure_whitelisted()
-        os.makedirs(self._config_dir, exist_ok=True)
+        try:
+            os.makedirs(self._config_dir, exist_ok=True)
+        except OSError:
+            logger.warning("创建数据面配置目录失败：%s", self._config_dir, exc_info=True)
+            return ApplyResult(
+                ok=False,
+                message="写入数据面配置失败（服务端文件系统错误，详见服务端日志）",
+                rolled_back=True,
+            )
         validation_note = ""
         if self._validator is not None:
             outcome = self._validate_candidate(artifact.content)
@@ -124,10 +132,35 @@ class ConfigApplier:
         # Applied-hash marker: the read-back confirmation contract for status()
         # and for the data-plane status endpoint (adapter-spi.md §4).
         marker_path = os.path.join(self._config_dir, self._filename + ".hash")
-        fd2, tmp_marker = tempfile_named(self._config_dir)
-        with os.fdopen(fd2, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(artifact.hash)
-        os.replace(tmp_marker, marker_path)
+        try:
+            fd2, tmp_marker = tempfile_named(self._config_dir)
+            with os.fdopen(fd2, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(artifact.hash)
+            os.replace(tmp_marker, marker_path)
+        except OSError:
+            # W10 ticket 56: the config file is already in place but the marker
+            # is not, so status() would report drift; restore the previous file
+            # and fail the save instead of leaving a half-applied directory.
+            logger.warning("写入下发表记失败：%s", marker_path, exc_info=True)
+            try:
+                self._restore(target_path, previous_bytes)
+            except OSError:
+                logger.exception("恢复上一版配置失败：%s", target_path)
+                return ApplyResult(
+                    ok=False,
+                    message=(
+                        "写入配置哈希标记失败，且恢复上一版失败"
+                        "（数据面配置文件与系统记录可能不一致）"
+                    ),
+                    rolled_back=False,
+                    validation_note=validation_note,
+                )
+            return ApplyResult(
+                ok=False,
+                message="写入配置哈希标记失败：已回滚上一版（旧配置继续服务）",
+                rolled_back=True,
+                validation_note=validation_note,
+            )
         return ApplyResult(
             ok=True,
             applied_hash=artifact.hash,
@@ -210,18 +243,28 @@ class ConfigApplier:
                 if applied_hash
                 else "no config applied yet"
             )
-            return DataPlaneStatus(config_hash=applied_hash, detail=detail)
+            return DataPlaneStatus(
+                config_hash=applied_hash,
+                detail=detail,
+                applied_hash=applied_hash or "",
+                config_present=False,
+            )
         if applied_hash is None:
             return DataPlaneStatus(
-                config_hash=current_hash, detail="config file present; no apply marker"
+                config_hash=current_hash,
+                detail="config file present; no apply marker",
+                applied_hash="",
             )
         if current_hash == applied_hash:
             return DataPlaneStatus(
-                config_hash=current_hash, detail="config file matches last applied hash"
+                config_hash=current_hash,
+                detail="config file matches last applied hash",
+                applied_hash=applied_hash,
             )
         return DataPlaneStatus(
             config_hash=current_hash,
             detail=f"config drift: file {current_hash[:12]} != applied {applied_hash[:12]}",
+            applied_hash=applied_hash,
         )
 
     def _read_marker(self) -> str | None:
@@ -271,7 +314,9 @@ def strip_session_fields(text: str) -> list[str]:
     skipping = False
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("session:"):
+        # Only AG's own top-level session block is stripped: nested keys such as
+        # config.session.key are part of the rendered artifact (ticket 56).
+        if line.startswith("session:"):
             skipping = True
             continue
         if skipping:
