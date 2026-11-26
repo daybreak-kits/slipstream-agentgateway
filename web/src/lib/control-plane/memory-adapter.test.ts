@@ -284,3 +284,22 @@ describe("改写规则", () => {
     expect(sample.request.headers["x-trace"]).toBe("old");
   });
 });
+
+describe("用户退款（票 63）", () => {
+  it("refund 增加余额，并在账本顶部写入 refund 流水", async () => {
+    const { createMemoryUsers } = await import("./memory-users");
+    const users = createMemoryUsers();
+    const before = await users.get("eu_01");
+    const result = await users.refund("eu_01", { amount_micro: 5_000_000, note: "调用失败退还" });
+    expect(result.balance_after_micro).toBe(before.balance_micro + 5_000_000);
+    expect((await users.get("eu_01")).balance_micro).toBe(result.balance_after_micro);
+
+    const ledger = await users.ledger("eu_01", { filters: { kind: "refund" } });
+    expect(ledger.items[0]).toMatchObject({
+      kind: "refund",
+      delta_micro: 5_000_000,
+      balance_after_micro: result.balance_after_micro,
+      note: "调用失败退还",
+    });
+  });
+});

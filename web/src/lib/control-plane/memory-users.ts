@@ -1,3 +1,4 @@
+import type { LedgerEntry } from "@/components/governance/types";
 import type { UserTreeResponse, UserTreeNode } from "@/types";
 
 import { clone } from "./memory-adapter";
@@ -10,6 +11,9 @@ import {
 } from "./memory/fixtures";
 import type { CreatedUser, UsersOperations } from "./operations/users";
 import { paginateRows } from "./types";
+
+/** mock 退款写入的账本行；fixtures.ledgerFor 是固定夹具，追加项单独存。 */
+const refundLedger = new Map<string, LedgerEntry[]>();
 
 /** 内存用户表：同一份扁平 mockUsers 派生列表/树；写操作直接落内存行。 */
 export function createMemoryUsers(): UsersOperations {
@@ -103,10 +107,31 @@ export function createMemoryUsers(): UsersOperations {
       row.balance_micro += body.delta_micro;
       return { balance_after_micro: row.balance_micro };
     },
+    refund: async (id, body) => {
+      const row = requireUser(id);
+      row.balance_micro += body.amount_micro;
+      row.updated_at_ms = Date.now();
+      const entry: LedgerEntry = {
+        id: "lg-refund-" + row.id + "-" + Date.now().toString(36),
+        kind: "refund",
+        delta_micro: body.amount_micro,
+        balance_after_micro: row.balance_micro,
+        currency: body.currency ?? "CNY",
+        ref_type: body.charge_entry_id ? "usage_event" : null,
+        ref_id: body.charge_entry_id ?? null,
+        note: body.note?.trim() || "退款",
+        created_by: "admin",
+        created_at_ms: Date.now(),
+      };
+      const existing = refundLedger.get(id) ?? [];
+      existing.unshift(entry);
+      refundLedger.set(id, existing);
+      return { balance_after_micro: row.balance_micro };
+    },
     ledger: async (id, query) => {
       requireUser(id);
       const page = paginateRows(
-        ledgerFor(id),
+        [...(refundLedger.get(id) ?? []), ...ledgerFor(id)],
         query,
         (row) => row.note + " " + row.ref_type + " " + row.ref_id,
       );

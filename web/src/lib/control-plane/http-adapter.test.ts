@@ -18,6 +18,7 @@ import {
   createHttpRequester,
   createHttpSettings,
   createHttpUpstreams,
+  createHttpUsers,
   type HttpRequest,
   type HttpRequester,
 } from "./http-adapter";
@@ -440,6 +441,26 @@ it("公开模型价目按当前页 ids 批量取，并带 page_size=200", async 
     filters: { ids: "pm_b,pm_a" },
   });
   expect(calls[0]?.path).toBe("/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a");
+});
+
+describe("用户域 HTTP adapter 的余额动作（票 63）", () => {
+  it("refund 走 /balance/refund，并把路径 user_id 回填进请求体", async () => {
+    const { calls, request } = capture({ balance_after_micro: 123 });
+    const result = await createHttpUsers(request).refund("u 01", {
+      amount_micro: 5_000_000,
+      note: "调用失败退还",
+    });
+    expect(result.balance_after_micro).toBe(123);
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/users/u%2001/balance/refund",
+      body: {
+        user_id: "u 01",
+        amount_micro: 5_000_000,
+        note: "调用失败退还",
+      },
+    });
+  });
 });
 
 describe("配置版本 HTTP adapter 的路径与载荷（票 61）", () => {

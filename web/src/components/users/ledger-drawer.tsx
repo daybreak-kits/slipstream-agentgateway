@@ -1,13 +1,28 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { fmtMs, fmtSignedMicro } from "@/lib/format";
+import { fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
+import { usePermissions } from "@/lib/permissions";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { KIND_LABEL, KIND_TONE, LEDGER_KINDS } from "@/components/governance/ledger-meta";
 import type { LedgerEntry } from "@/components/governance/types";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -35,9 +50,122 @@ interface LedgerDrawerProps {
   onClose: () => void;
 }
 
+/** 账本抽屉里的退款：正金额退回一笔花费，写入 kind=refund 流水（票 63 甲-6）。 */
+function RefundDialog({
+  userId,
+  userName,
+  onClose,
+}: {
+  userId: string;
+  userName: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState(false);
+  const amountMicro = parseYuanToMicro(amount);
+  const refund = useMutation({
+    mutationFn: (amountValue: number) =>
+      controlPlane.users.refund(userId, {
+        amount_micro: amountValue,
+        note: note.trim(),
+      }),
+    onSuccess: (result) => {
+      announceSaveApplied("退款已入账，变动后余额 " + fmtCny(result.balance_after_micro));
+      void qc.invalidateQueries({ queryKey: ["user-ledger", userId] });
+      void qc.invalidateQueries({ queryKey: ["admin-users-list"] });
+      void qc.invalidateQueries({ queryKey: ["admin-user-tree"] });
+      onClose();
+    },
+    onError: (error) => announceSaveFailed(error),
+  });
+  const guard = useDialogDraftGuard({
+    dirty: amount !== "" || note !== "",
+    onClose,
+    description: "退款弹窗里已填的金额与备注不会提交，关闭后将丢失。",
+  });
+
+  const submit = () => {
+    setTouched(true);
+    if (amountMicro === null || refund.isPending) return;
+    refund.mutate(amountMicro);
+  };
+
+  return (
+    <>
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
+        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={refund.isPending}>
+          <DialogHeader>
+            <DialogTitle>退款 · {userName}</DialogTitle>
+            <DialogDescription>
+              按正金额退回一笔花费，写入退款流水；退款后余额立即增加。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            {refund.error !== null && (
+              <Alert variant="destructive">
+                <span>{refund.error.message}</span>
+              </Alert>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-amount">退款金额（元）</Label>
+              <Input
+                id="refund-amount"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder="例如 50.00"
+                inputMode="decimal"
+                disabled={refund.isPending}
+                autoComplete="off"
+              />
+              {touched && amountMicro === null && (
+                <p className="text-2xs text-danger-text">请输入大于 0 的金额，最多 6 位小数</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-note">备注</Label>
+              <Textarea
+                id="refund-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="例如：调用失败退还"
+                rows={2}
+                disabled={refund.isPending}
+                maxLength={200}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={guard.requestClose} disabled={refund.isPending}>
+              取消
+            </Button>
+            <Button onClick={submit} disabled={refund.isPending || amountMicro === null}>
+              {refund.isPending ? "退款中…" : "确认退款"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
+    </>
+  );
+}
+
 /** 余额流水抽屉（ADR-023：流水入口在用户管理）；账本类型/文案复用 governance/ledger-meta。 */
 export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
+  const { can } = usePermissions();
+  const canRefund = can("users:update");
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
+  const [refundOpen, setRefundOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const ledger = useQuery({
@@ -60,7 +188,10 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
     <Sheet
       open={userId !== null}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) {
+          setRefundOpen(false);
+          onClose();
+        }
       }}
     >
       <SheetContent size="xl" className="flex flex-col gap-3" showCloseButton={false}>
@@ -97,15 +228,21 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
             </span>{" "}
             条
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            onClick={() => void ledger.refetch()}
-            disabled={ledger.isFetching}
-          >
-            {ledger.isFetching ? "刷新中…" : "刷新"}
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            {canRefund ? (
+              <Button variant="outline" size="sm" onClick={() => setRefundOpen(true)}>
+                退款
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void ledger.refetch()}
+              disabled={ledger.isFetching}
+            >
+              {ledger.isFetching ? "刷新中…" : "刷新"}
+            </Button>
+          </div>
           <Button variant="outline" size="sm" onClick={onClose}>
             关闭
           </Button>
@@ -177,6 +314,9 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
           }}
         />
       </SheetContent>
+      {refundOpen && userId !== null ? (
+        <RefundDialog userId={userId} userName={userName} onClose={() => setRefundOpen(false)} />
+      ) : null}
     </Sheet>
   );
 }
