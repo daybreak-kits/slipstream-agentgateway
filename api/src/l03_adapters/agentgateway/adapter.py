@@ -6,6 +6,8 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+import httpx
+
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l02_domain.ir import GatewayIR, TransformsSpec
@@ -39,6 +41,7 @@ from l03_adapters.spi import (
     HealthSnapshot,
     LogPayload,
     MaterializationResult,
+    RuntimeInfo,
     TelemetryHandle,
     TransformPreview,
     TransformSampleResult,
@@ -47,6 +50,9 @@ from l03_adapters.spi import (
 )
 
 DEFAULT_MAX_BUFFER_BYTES = 2097152
+
+#: W10 票 55: one read-only confirmation call must never stall the control plane.
+RUNTIME_PROBE_TIMEOUT_S = 3.0
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +136,57 @@ def _all_guardrails(ir: GatewayIR):
     for model in ir.models:
         if model.guardrails is not None:
             yield model.guardrails
+
+
+_RUNTIME_VERSION_KEYS = ("version", "gatewayVersion", "buildVersion", "build", "agVersion")
+_RUNTIME_SYNC_KEYS = ("synchronized", "synced", "configSynced", "configSynchronized")
+_RUNTIME_ERROR_KEYS = ("lastError", "last_error", "lastApplyError", "error")
+_RUNTIME_NESTED_KEYS = ("runtime", "config", "status", "data")
+
+
+def _runtime_value(sources: list[dict[str, Any]], keys: tuple[str, ...]) -> Any:
+    for source in sources:
+        for key in keys:
+            if key in source:
+                return source[key]
+    return None
+
+
+def _runtime_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on", "ok", "synced"}
+    return False
+
+
+def _runtime_fields(payload: Any) -> dict[str, Any]:
+    """容错读取基座网关 /api/runtime 的响应体（W10 票 55）。
+
+    AG 1.7 没有随仓库冻结这份响应体的样例（真实二进制核对留给后续票），
+    所以这里接受常见字段名与一层嵌套对象；缺什么就留空，绝不因为格式差异
+    把一次成功的探测变成异常。
+    """
+    if not isinstance(payload, dict):
+        return {}
+    sources = [payload]
+    for key in _RUNTIME_NESTED_KEYS:
+        nested = payload.get(key)
+        if isinstance(nested, dict):
+            sources.append(nested)
+    fields: dict[str, Any] = {}
+    version = _runtime_value(sources, _RUNTIME_VERSION_KEYS)
+    if isinstance(version, (str, int, float)) and str(version).strip():
+        fields["version"] = str(version).strip()
+    synchronized = _runtime_value(sources, _RUNTIME_SYNC_KEYS)
+    if synchronized is not None:
+        fields["synchronized"] = _runtime_bool(synchronized)
+    last_error = _runtime_value(sources, _RUNTIME_ERROR_KEYS)
+    if isinstance(last_error, str) and last_error.strip():
+        fields["last_error"] = last_error.strip()
+    return fields
 
 
 class AgentgatewayAdapter:
@@ -468,6 +525,49 @@ class AgentgatewayAdapter:
             if capability.key == key:
                 return capability.note
         return ""
+
+    # --- W10 票 55: read-only runtime probe --------------------------------
+
+    def probe_runtime(self) -> RuntimeInfo:
+        """向基座网关自带的管理接口发一个只读请求（GET /api/runtime，超时 3 秒）。
+
+        取版本、配置是否已同步、最后一次报错。管理地址来自部署配置
+        （SLIPSTREAM_AG_ADMIN_ADDR）；地址是 ``off`` 时返回「无法确认」并且
+        不发任何请求。连不上按离线回答，不是异常。
+        """
+        from l01_core.timeutil import now_ms
+
+        address = (get_settings().admin_addr or "").strip()
+        if not address or address.lower() == "off":
+            return RuntimeInfo.unavailable()
+        checked_at = now_ms()
+        try:
+            with httpx.Client(timeout=RUNTIME_PROBE_TIMEOUT_S, trust_env=False) as client:
+                response = client.get(f"http://{address}/api/runtime")
+        except httpx.HTTPError:
+            return RuntimeInfo(available=True, online=False, checked_at_ms=checked_at)
+        if response.status_code != 200:
+            return RuntimeInfo(
+                available=True,
+                online=False,
+                checked_at_ms=checked_at,
+                last_error=f"管理接口返回 HTTP {response.status_code}",
+            )
+        try:
+            payload = response.json()
+        except ValueError:
+            return RuntimeInfo(
+                available=True,
+                online=True,
+                checked_at_ms=checked_at,
+                last_error="管理接口返回的不是 JSON",
+            )
+        return RuntimeInfo(
+            available=True,
+            online=True,
+            checked_at_ms=checked_at,
+            **_runtime_fields(payload),
+        )
 
     def start_telemetry(self, app: Any, sink: AttemptSink) -> TelemetryHandle | None:
         from l03_adapters.agentgateway.telemetry import wire_telemetry
