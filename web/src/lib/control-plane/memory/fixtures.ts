@@ -17,7 +17,6 @@ import type {
   UnpricedList,
   Upstream,
   UpstreamModel,
-  UpstreamPrice,
   UpstreamTransforms,
   UserPreferences,
   UserTreeNode,
@@ -840,72 +839,6 @@ export const revenueRows: ChargeEntry[] = Array.from({ length: 14 }, (_, i) => {
     status: unpriced ? "unpriced" : free ? "free" : "ok",
   };
 });
-
-export const upstreamPrices: UpstreamPrice[] = [
-  {
-    id: "upr_01",
-    upstream_model_id: "um_01",
-    item: "input",
-    unit_price_micro: 2000000,
-    currency: "CNY",
-    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
-    version: 3,
-  },
-  {
-    id: "upr_02",
-    upstream_model_id: "um_01",
-    item: "output",
-    unit_price_micro: 8000000,
-    currency: "CNY",
-    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
-    version: 3,
-  },
-  {
-    id: "upr_03",
-    upstream_model_id: "um_02",
-    item: "input",
-    unit_price_micro: 300000,
-    currency: "CNY",
-    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
-    version: 1,
-  },
-  {
-    id: "upr_04",
-    upstream_model_id: "um_02",
-    item: "output",
-    unit_price_micro: 1200000,
-    currency: "CNY",
-    effective_from_ms: Date.parse("2026-11-01T00:00:00"),
-    version: 1,
-  },
-  {
-    id: "upr_05",
-    upstream_model_id: "um_04",
-    item: "input",
-    unit_price_micro: 270000,
-    currency: "USD",
-    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
-    version: 2,
-  },
-  {
-    id: "upr_06",
-    upstream_model_id: "um_04",
-    item: "output",
-    unit_price_micro: 1090000,
-    currency: "USD",
-    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
-    version: 2,
-  },
-  {
-    id: "upr_07",
-    upstream_model_id: "um_03",
-    item: "request",
-    unit_price_micro: 1000,
-    currency: "USD",
-    effective_from_ms: Date.parse("2026-10-15T00:00:00"),
-    version: 1,
-  },
-];
 
 export const chargePrices: ChargePrice[] = [
   {

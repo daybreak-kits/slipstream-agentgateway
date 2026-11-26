@@ -238,17 +238,6 @@ export interface AvailabilityRule {
 
 export type PriceItem = "input" | "output" | "cache_read" | "cache_write" | "request";
 
-/** 上游价目（成本账，ADR-030 挂 upstream_model_id）：每 1M tokens 的整数微单位 */
-export interface UpstreamPrice {
-  id: string;
-  upstream_model_id: string;
-  item: PriceItem;
-  unit_price_micro: number;
-  currency: string;
-  effective_from_ms: number;
-  version: number;
-}
-
 /** 下游价目（营收账）：markup 用万分数避免浮点（12000 = 1.2 倍）；fixed 单价同上游单位 */
 export interface ChargePrice {
   id: string;

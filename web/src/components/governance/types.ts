@@ -36,7 +36,7 @@ export interface ConsumerUser {
 /** 账本条目类型（ADb-011：charge 为负 delta）。 */
 export type LedgerKind = "charge" | "topup" | "refund" | "adjust";
 
-/** GET /api/v1/users/{id}/ledger 的返回项。 */
+/** GET /api/v1/ledger 的返回项（票 50 合并后的唯一账本，按 user_id 过滤）。 */
 export interface LedgerEntry {
   id: string;
   kind: LedgerKind;
