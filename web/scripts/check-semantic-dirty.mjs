@@ -1000,7 +1000,8 @@ check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页�
   expect(!page.includes("MemberBoard"), "单页编辑器不得再用 MemberBoard");
   expect(!page.includes('" · "'), "单页编辑器不得再用「模型名 · 上游名」拼接");
   const models = read("src/pages/models.tsx");
-  expect(!models.includes("MemberEditor"), "票 63：列表不得再引用 MemberEditor");
+  const legacyEditor = "Member" + "Editor";
+  expect(!models.includes(legacyEditor), "票 63：列表不得再引用旧成员编辑器");
   expect(!models.includes("PublicModelCreateDialog"), "票 63：新建不得再走独立弹窗");
   includesAll(models, ['navigate("/models/public/new")'], "列表新建入口");
   const editor = read("src/components/models/public-model-editor.tsx");
