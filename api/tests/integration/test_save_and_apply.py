@@ -165,6 +165,7 @@ def test_identical_auto_save_is_skipped_but_manual_reapplies(engine_and_sessionm
     with factory() as session:
         first = save_and_apply(session, adapter, "tester", reason="first")
     assert first.changed is True
+    applied_before_manual = len(adapter.applied)
     with factory() as session:
         second = save_and_apply(session, adapter, "tester", reason="same-content")
     assert second.skipped is True
@@ -174,10 +175,13 @@ def test_identical_auto_save_is_skipped_but_manual_reapplies(engine_and_sessionm
         manual = save_and_apply(
             session, adapter, "tester", reason="manual-retry", trigger=TriggerKind.MANUAL
         )
-    assert manual.changed is True
-    assert manual.revision is not None and manual.revision.id != first.revision.id
+    # 票57: 手动下发用于失败重试——内容没变也重新下发，但不新增版本。
+    assert manual.skipped is False
+    assert manual.changed is False
+    assert len(adapter.applied) == applied_before_manual + 1
+    assert manual.revision is not None and manual.revision.id == first.revision.id
     rows = _revisions(factory)
-    assert [row.status for row in rows] == ["superseded", "active"]
+    assert [row.status for row in rows] == ["active"]
 
 
 def test_write_rejection_rolls_back_and_records_one_failed_revision(

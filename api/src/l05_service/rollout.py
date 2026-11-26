@@ -46,6 +46,7 @@ from l03_adapters.spi import (
     DataPlaneAdapter,
     DataPlaneStatus,
     make_artifact,
+    normalize_config,
 )
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO
@@ -165,6 +166,17 @@ def apply_queue_turn(session: Session) -> Iterator[None]:
         yield
 
 
+def _same_content(adapter: DataPlaneAdapter, left: str, right: str) -> bool:
+    """True when two config texts carry the same content (driver state ignored).
+
+    Ticket 57: content equality decides whether a save archives a revision. The
+    driver owns what its own state is (AG rewrites `config.session.key` on load),
+    so the comparison runs through the optional `ConfigTextAccess` port and
+    falls back to byte equality for drivers without one.
+    """
+    return normalize_config(adapter, left) == normalize_config(adapter, right)
+
+
 class Rollout:
     """Apply, rollback, status and history over one session + injected driver."""
 
@@ -229,12 +241,14 @@ class Rollout:
             session.rollback()
             raise self._as_save_validation_error(exc) from exc
         previous = self._latest_active()
-        if (
-            trigger != TriggerKind.MANUAL
-            and previous is not None
-            and previous.artifact == prepared.artifact.content
-        ):
-            # 排队后渲染结果与当前生效版本完全一致：不重复下发，也不留新版本。
+        # 票57: 内容是否变化按驱动自己的归一化口径比较（AG 写回的 session 状态
+        # 不是操作人的配置内容）；手动下发例外，它要重新下发做失败重试，但同样
+        # 不在内容没变时新增版本（ADR-037 第4条）。
+        unchanged = previous is not None and _same_content(
+            self._adapter, previous.artifact, prepared.artifact.content
+        )
+        if unchanged and trigger != TriggerKind.MANUAL:
+            # 排队后渲染结果与当前生效版本内容一致：不重复下发，也不留新版本。
             session.commit()
             return RolloutOutcome(
                 revision=previous,
@@ -320,6 +334,18 @@ class Rollout:
                     "restored": restored,
                     "waited_ms": sync.waited_ms,
                 },
+            )
+        if unchanged:
+            # 手动重试重新下发了同一份内容：不留新版本，返回当前生效的那一条。
+            self._prune_stale_credentials(prepared.credentials)
+            session.commit()
+            return RolloutOutcome(
+                revision=previous,
+                saved=saved,
+                changed=False,
+                confirmed=sync.confirmed,
+                unavailable=sync.unavailable,
+                detail="内容与当前生效版本一致：已重新下发，未新增版本",
             )
         row = self._archive(
             revision=prepared.revision,
@@ -496,6 +522,16 @@ class Rollout:
                 "config apply failed before archiving (principal=%s): %s", principal, exc.message
             )
             return None
+        previous = self._latest_active()
+        unchanged = (
+            previous is not None
+            and result.ok
+            and _same_content(self._adapter, previous.artifact, prepared.artifact.content)
+        )
+        if unchanged:
+            # 票57: 内容没变就重新下发，不新增版本（ADR-037 第4条）。
+            self._prune_stale_credentials(prepared.credentials)
+            return previous
         row = self._archive(
             revision=prepared.revision,
             artifact=prepared.artifact.content,

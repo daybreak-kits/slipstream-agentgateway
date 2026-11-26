@@ -130,7 +130,9 @@ export interface ConfigRevisionOut {
   adapter_id: string;
   operator: string;
   reason: string;
+  trigger: TriggerKind;
   status: RevisionStatus;
+  has_full_content: boolean;
   previous_revision_id: string | null;
   error_detail: string;
   validation_note: string;
@@ -870,6 +872,13 @@ export interface TransformationsConfig {
   default_response_header_deletes?: string[];
   protected_request_headers?: string[];
 }
+
+export const TriggerKind = {
+  manual: "manual",
+  auto: "auto",
+  rollback: "rollback",
+} as const;
+export type TriggerKind = (typeof TriggerKind)[keyof typeof TriggerKind];
 
 export interface UpstreamBatch {
   ids: string[];
