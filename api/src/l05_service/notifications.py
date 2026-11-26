@@ -176,19 +176,29 @@ def _job_failures(session: Session) -> list[Notification]:
             continue
         runs = _recent_runs(row)
         last = runs[-1] if runs else {}
-        failed = (row.last_status or "") == "error" or last.get("ok") is False
+        last_failure: dict[str, Any] = next(
+            (run for run in reversed(runs) if run.get("ok") is False), {}
+        )
+        failures = int(row.consecutive_failures or 0)
+        # A self-gated skip keeps the failure streak (the runner does not treat a
+        # skip as a success), so it must not hide an unresolved failure either.
+        failed = failures > 0 or (row.last_status or "") == "error" or bool(last_failure)
         if not failed:
             continue
-        failures = int(row.consecutive_failures or 0)
-        detail = _short(last.get("error") or last.get("summary")) or "详见运行记录"
+        detail = (
+            _short(last_failure.get("error") or last_failure.get("summary"))
+            or _short(last.get("error") or last.get("summary"))
+            or "详见运行记录"
+        )
         prefix = f"连续失败 {failures} 次" if failures else "最近一次失败"
+        at_ms = int(last_failure.get("finished_at_ms") or row.last_run_at_ms or 0)
         items.append(
             Notification(
                 id=f"runtime:job_failed:{job}",
                 type="runtime",
                 title=f"后台任务失败：{label}",
                 summary=f"{prefix}：{detail}",
-                at_ms=int(row.last_run_at_ms or 0),
+                at_ms=at_ms,
                 link=RUNTIME_LINK,
             )
         )
@@ -283,7 +293,7 @@ def _attribution_missing(session: Session) -> Notification | None:
         return None
     detail = _short(check.get("detail")) or "存在未归属到公开模型或上游模型的用量"
     return Notification(
-        id="billing:attribution_missing",
+        id="runtime:attribution_missing",
         type="runtime",
         title="归属缺失",
         summary=detail,

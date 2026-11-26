@@ -256,7 +256,7 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert "2" in drift["summary"]
     assert drift["link"] == "/users"
 
-    attribution = by_id["billing:attribution_missing"]
+    attribution = by_id["runtime:attribution_missing"]
     assert attribution["type"] == "runtime"
     assert attribution["title"] == "归属缺失"
     assert "3 组" in attribution["summary"]
@@ -266,6 +266,44 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert pull["type"] == "runtime"
     assert pull["title"] == "日志回流超时"
     assert pull["link"] == "/logs"
+
+
+def test_failure_streak_stays_visible_after_a_skip(client, engine_and_sessionmaker):
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        row = get_job(session, "cooldown_rerender")
+        row.last_run_at_ms = 4_500
+        row.last_status = "skipped"
+        row.consecutive_failures = 3
+        row.recent_runs_json = json.dumps(
+            [
+                {
+                    "started_at_ms": 4_000,
+                    "finished_at_ms": 4_000,
+                    "duration_ms": 1,
+                    "ok": False,
+                    "skipped": False,
+                    "summary": "失败：上游 502",
+                    "error": "上游 502",
+                },
+                {
+                    "started_at_ms": 4_500,
+                    "finished_at_ms": 4_500,
+                    "duration_ms": 1,
+                    "ok": True,
+                    "skipped": True,
+                    "summary": "跳过：今日已执行",
+                },
+            ]
+        )
+        session.commit()
+
+    body = client.get(URL).json()
+    assert body["total"] == 1
+    failed = body["items"][0]
+    assert failed["id"] == "runtime:job_failed:cooldown_rerender"
+    assert failed["at_ms"] == 4_000
+    assert "3 次" in failed["summary"] and "502" in failed["summary"]
 
 
 def test_offline_episode_yields_exactly_one_stable_entry(client):
