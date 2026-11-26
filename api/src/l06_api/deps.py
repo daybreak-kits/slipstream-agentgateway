@@ -90,7 +90,7 @@ def page_params(page_size: int = DEFAULT_PAGE_SIZE, offset: int = 0) -> tuple[in
     if page_size not in ALLOWED_PAGE_SIZES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"page_size must be one of {ALLOWED_PAGE_SIZES}",
+            "page_size: 只接受 25、50、100、200",
             details={"page_size": page_size},
         )
     if offset < 0:

@@ -17,6 +17,16 @@ from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
 from l05_service import auth, crud, model_test, upstream_ops
 from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.list_models import UpstreamOut
+from l06_api.list_support import (
+    ListEnvelope,
+    envelope,
+    exact_count,
+    fetch_page,
+    keyword_clause,
+    order_by_stable,
+    parse_sort,
+)
 from l06_api.schemas import (
     TransformSampleIn,
     UpstreamBatch,
@@ -32,6 +42,12 @@ from l06_api.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/upstreams", tags=["upstreams"])
+
+UPSTREAM_SORTS = {
+    "name": UpstreamORM.name,
+    "created_at_ms": UpstreamORM.created_at_ms,
+    "updated_at_ms": UpstreamORM.updated_at_ms,
+}
 
 
 def _secret_box() -> SecretBox:
@@ -104,15 +120,55 @@ def create_upstream(payload: UpstreamCreate, session: Session = Depends(session_
     return _body(session, upstream)
 
 
-@router.get("", dependencies=[Depends(require("upstreams:read"))])
+@router.get(
+    "",
+    response_model=ListEnvelope[UpstreamOut],
+    dependencies=[Depends(require("upstreams:read"))],
+)
 def list_upstreams(
-    session: Session = Depends(session_of), page_size: int = 50, offset: int = 0
-) -> list[dict]:
+    session: Session = Depends(session_of),
+    page_size: int = 50,
+    offset: int = 0,
+    q: str = "",
+    sort: str = "",
+    order: str = "",
+    enabled: bool | None = None,
+) -> ListEnvelope[UpstreamOut]:
+    """Upstream list: server paging, q over name/alias/base_url, enabled filter.
+
+    Sort keys: name、created_at_ms、updated_at_ms (default created_at_ms.asc,
+    id as the stable tie-break). Total is exact (configuration table).
+    """
     limit, off = page_params(page_size, offset)
-    return [
-        _body(session, upstream)
-        for upstream in UPSTREAM_REPO.list_all(session, limit=limit, offset=off)
-    ]
+    key, descending = parse_sort(
+        sort,
+        allowed=UPSTREAM_SORTS,
+        default="created_at_ms",
+        order=order,
+    )
+    statement = select(UpstreamORM)
+    clause = keyword_clause([UpstreamORM.name, UpstreamORM.alias, UpstreamORM.base_url], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if enabled is not None:
+        statement = statement.where(UpstreamORM.enabled.is_(enabled))
+    count = exact_count(session, statement)
+    statement = order_by_stable(
+        statement,
+        column=UPSTREAM_SORTS[key],
+        descending=descending,
+        tiebreak=UpstreamORM.id,
+    )
+    rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
+    return ListEnvelope(
+        **envelope(
+            [_body(session, upstream) for upstream in rows],
+            count=count,
+            has_more=has_more,
+            limit=limit,
+            offset=off,
+        )
+    )
 
 
 @router.get(
