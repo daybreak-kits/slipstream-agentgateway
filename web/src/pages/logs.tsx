@@ -520,6 +520,7 @@ export function LogsPage() {
         <DataTable
           columns={columns}
           data={logsQuery.data?.items}
+          rowHeight="two-line"
           loading={logsQuery.isPending}
           emptyText="当前页没有记录"
           storageKey="slipstream.cols.logs"
@@ -631,6 +632,8 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       id: "datetime",
       header: () => <SortHeader label="日期时间" field="started_at" sort={sort} onSort={onSort} />,
       enableSorting: false,
+      // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）。
+      meta: { className: "tnum" },
       cell: ({ row }) => {
         const status = row.original.http_status;
         const badge = <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>;
@@ -639,7 +642,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
             <p className="tnum text-2sm text-body">
               {formatDateTime(row.original.started_at_ms, mode)}
             </p>
-            <p className="mt-0.5">
+            <p>
               {status >= 400 ? (
                 <button
                   type="button"
@@ -703,7 +706,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
             </div>
             {item.requested_model ? (
               <p
-                className="mt-0.5 truncate border-t border-border/60 pt-0.5 text-2xs text-faint"
+                className="truncate border-t border-border/60 text-2xs text-faint"
                 title={item.upstream_model || "-"}
               >
                 {item.upstream_model || "-"}
@@ -748,7 +751,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       id: "tokens",
       header: () => <SortHeader label="词元" field="total_tokens" sort={sort} onSort={onSort} />,
       enableSorting: false,
-      meta: { className: "text-right" },
+      meta: { numeric: true },
       cell: ({ row }) => {
         const item = row.original;
         const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
@@ -780,7 +783,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
         ? () => <SortHeader label="费用" field="charge_micro" sort={sort} onSort={onSort} />
         : "费用",
       enableSorting: false,
-      meta: { className: "text-right" },
+      meta: { numeric: true },
       cell: ({ row }) => {
         const item = row.original;
         const marginPct = marginFraction(item.margin_micro, item.charge_micro);
@@ -809,7 +812,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       id: "duration",
       header: () => <SortHeader label="耗时" field="duration_ms" sort={sort} onSort={onSort} />,
       enableSorting: false,
-      meta: { className: "text-right" },
+      meta: { numeric: true },
       cell: ({ row }) => {
         const anchors = latencyAll;
         return (

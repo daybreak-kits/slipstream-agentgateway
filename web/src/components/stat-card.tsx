@@ -24,8 +24,6 @@ export interface MetricCardProps {
   /** 请求失败信息；非空时显示错误+重试，骨架不再永挂 */
   error?: string | null;
   onRetry?: () => void;
-  /** 紧凑档：内边距 12，用于明细页的密集指标条 */
-  dense?: boolean;
   onClick?: () => void;
   active?: boolean;
   className?: string;
@@ -45,7 +43,6 @@ export function MetricCard({
   loading = false,
   error,
   onRetry,
-  dense = false,
   onClick,
   active = false,
   className,
@@ -55,6 +52,7 @@ export function MetricCard({
 
   return (
     <Card
+      size="compact"
       className={cn(
         "min-w-0",
         clickable && "cursor-pointer transition-colors hover:border-border-strong",
@@ -75,7 +73,7 @@ export function MetricCard({
           : undefined
       }
     >
-      <CardContent className={cn("flex items-start gap-3", dense ? "p-3" : "p-4")}>
+      <CardContent className="flex items-start gap-3">
         {Icon && (
           // 图标方块 = ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg）；
           // 形状由 icon 决定、颜色由分类 tone 决定，配合右侧标签文字双编码。
@@ -110,7 +108,7 @@ export function MetricCard({
             // 说明文字两行截断：完整文案走统一悬浮详情（hover/键盘/触屏都能读，
             // 原生 title 只有鼠标能用，键盘与触屏读不到）。
             <HoverInfo content={hint}>
-              <div className="line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
+              <div className="tnum line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
             </HoverInfo>
           )}
         </div>

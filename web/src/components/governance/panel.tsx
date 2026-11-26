@@ -22,7 +22,7 @@ export function SectionCard({
   className,
 }: SectionCardProps) {
   return (
-    <Card className={cn("overflow-hidden", className)}>
+    <Card size="compact" className={cn("overflow-hidden", className)}>
       <div className="flex flex-wrap items-start gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-title">{title}</h3>
@@ -34,7 +34,7 @@ export function SectionCard({
           <div className="ml-auto flex items-center gap-1.5">{actions}</div>
         )}
       </div>
-      <CardContent className="p-4">{children}</CardContent>
+      <CardContent>{children}</CardContent>
     </Card>
   );
 }

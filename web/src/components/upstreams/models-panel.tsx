@@ -154,7 +154,7 @@ export function UpstreamModelsPanel({
     {
       id: "price",
       header: "进价（入 · 出 · 倍率）",
-      meta: { width: "10rem" },
+      meta: { numeric: true, width: "10rem" },
       cell: (c) => (
         <span className="tnum text-2sm text-body">
           {fmtPricePerM(c.row.original.cost_input_per_1m)} ·{" "}
@@ -321,6 +321,7 @@ export function UpstreamModelsPanel({
       <DataTable
         columns={columns}
         data={rows}
+        rowHeight="two-line"
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}

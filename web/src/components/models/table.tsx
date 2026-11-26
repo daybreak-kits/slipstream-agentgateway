@@ -31,15 +31,13 @@ import {
   tableColumnCellClass,
   tableColumnHeaderClass,
   tableColumnWidthStyle,
+  TWO_LINE_ROW_CLASS,
   type TableColumnLayoutMeta,
+  type TableRowHeight,
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
-import {
-  nextServerSort,
-  serverPageIndex,
-  type ServerTablePaging,
-} from "@/lib/table-server";
+import { nextServerSort, serverPageIndex, type ServerTablePaging } from "@/lib/table-server";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { cn } from "@/lib/utils";
 import { ListFilter, Settings2 } from "lucide-react";
@@ -107,6 +105,8 @@ interface ModelsTableProps<T> {
   layout?: "auto" | "fixed";
   /** 服务端模式：翻页/搜索/排序走请求，表格只渲染当前页（票 53）。 */
   server?: ModelTableServer;
+  /** W10 票67：两行式列表的行高 52px；默认保持紧凑 h-8（32px）。 */
+  rowHeight?: TableRowHeight;
 }
 
 type ColsMap = Record<string, string[]>;
@@ -162,8 +162,10 @@ export function ModelsTable<T>({
   rowTone,
   layout = "auto",
   server,
+  rowHeight = "default",
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
+  const twoLine = rowHeight === "two-line";
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey, tabKey));
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0] ?? 50);
@@ -174,7 +176,9 @@ export function ModelsTable<T>({
   const searchChangeRef = useRef(server?.onSearchChange);
   searchChangeRef.current = server?.onSearchChange;
   useEffect(() => {
-    setSearchDraft((current) => (current === (serverSearch ?? "") ? current : (serverSearch ?? "")));
+    setSearchDraft((current) =>
+      current === (serverSearch ?? "") ? current : (serverSearch ?? ""),
+    );
   }, [serverSearch]);
   useEffect(() => {
     if (server?.onSearchChange === undefined) return;
@@ -216,11 +220,12 @@ export function ModelsTable<T>({
     () => (closedLast && server === undefined ? partitionClosedLast(rows, closedLast) : rows),
     [closedLast, rows, server],
   );
-  const pageRows = server ? rows : orderedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageRows = server
+    ? rows
+    : orderedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const colCount = visibleColumns.length;
   const noMatch = server
-    ? rows.length === 0 &&
-      ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
+    ? rows.length === 0 && ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
     : totalCount > 0 && rows.length === 0;
   const searchValue = server ? searchDraft : searchText;
   const onSearchInput = (value: string) => {
@@ -293,8 +298,7 @@ export function ModelsTable<T>({
                   server.onSortChange !== undefined &&
                   col.sortable === true &&
                   (server.sortableColumns ?? []).includes(sortId);
-                const direction =
-                  server?.sort?.columnId === sortId ? server.sort.direction : false;
+                const direction = server?.sort?.columnId === sortId ? server.sort.direction : false;
                 return (
                   <TH
                     key={col.key}
@@ -329,7 +333,7 @@ export function ModelsTable<T>({
           <tbody data-testid="data-table-body">
             {loading ? (
               Array.from({ length: 5 }, (_, i) => (
-                <TR key={i}>
+                <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                   {visibleColumns.map((col) => (
                     <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
                       <Skeleton className="h-4 w-full max-w-40" />
@@ -377,7 +381,11 @@ export function ModelsTable<T>({
                 return (
                   <TR
                     key={(row as { id?: string }).id ?? index}
-                    className={cn(onRowClick ? "cursor-pointer" : undefined, rowToneClass(tone))}
+                    className={cn(
+                      onRowClick ? "cursor-pointer" : undefined,
+                      rowToneClass(tone),
+                      twoLine && TWO_LINE_ROW_CLASS,
+                    )}
                     style={rowToneTrStyle(tone)}
                     onClick={
                       onRowClick
@@ -426,9 +434,7 @@ export function ModelsTable<T>({
         total={server ? server.total : rows.length}
         totalCapped={server?.totalCapped}
         onPageChange={
-          server
-            ? (page) => server.onOffsetChange((page - 1) * server.pageSize)
-            : setPageIndex
+          server ? (page) => server.onOffsetChange((page - 1) * server.pageSize) : setPageIndex
         }
         onPageSizeChange={(size) => {
           if (server) {

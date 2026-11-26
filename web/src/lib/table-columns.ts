@@ -14,6 +14,8 @@ export type TableColumnSticky = "right";
 export interface TableColumnLayoutMeta {
   /** 对齐：数值列 right、状态/操作列 center 或 right、文本列 left；表头与表体必须同侧。 */
   align?: TableColumnAlign;
+  /** 数值列（金额/数量/百分比）：表头与表体同时右对齐并加 .tnum 等宽数字，页面不再手写。 */
+  numeric?: boolean;
   /** 操作列 = 最后一列 + 冻结在尾部：窄屏横向滚动时始终可见（Excel 冻结窗格语义）。 */
   sticky?: TableColumnSticky;
   /** 追加到 th 与 td 的类（对齐/字号等逃生通道；常规对齐优先用 align）。 */
@@ -73,11 +75,18 @@ export const TABLE_FIXED_LAYOUT_CLASS = "table-fixed";
  */
 export const STABLE_ACTION_CELL_WRAPPER_CLASS = ACTION_CELL_WRAPPER_CLASS + " [&_button]:min-w-14";
 
+/** 两行式表格行高（W10 票67）：52px；单行表格继续用原高度（h-9 36 / 紧凑 h-8 32）。
+ * 行高只作为最小高度，内容更高时自然撑开；不要把它当固定高度。 */
+export type TableRowHeight = "default" | "two-line";
+
+/** 两行式表格行类：token 在 index.css 的 --table-row-height-two-line。 */
+export const TWO_LINE_ROW_CLASS = "table-row-two-line";
+
 /**
  * 结果列固定两行槽位（W8 t03）：第一行 22px（结果徽章/摘要）、第二行 18px（时间/补充），
  * 空槽也占位——测试结果出现/消失时行高不变。
  */
-export const RESULT_CELL_SLOT_CLASS = "grid grid-rows-[1.375rem_1.125rem] gap-0.5";
+export const RESULT_CELL_SLOT_CLASS = "grid h-[2.625rem] grid-rows-[1.375rem_1.125rem] gap-0.5";
 /** 结果列槽位第一行（徽章/摘要）。 */
 export const RESULT_CELL_PRIMARY_CLASS = "flex min-w-0 items-center gap-1.5 overflow-hidden";
 /** 结果列槽位第二行（时间/补充信息），空串也保留占位行。 */
@@ -115,9 +124,14 @@ export function tableColumnAlignClass(align?: TableColumnAlign): string | undefi
   return align ? ALIGN_CLASS[align] : undefined;
 }
 
-/** sticky 尾列 = 操作列约定（W5 D1 + W6 ticket 10）：未显式声明 align 时默认右对齐，头身同侧。 */
+/** sticky 尾列 = 操作列约定（W5 D1 + W6 ticket 10）；数值列同理：未显式声明 align 时默认右对齐，头身同侧。 */
 function resolvedAlign(meta: TableColumnLayoutMeta): TableColumnAlign | undefined {
-  return meta.align ?? (meta.sticky === "right" ? "right" : undefined);
+  return meta.align ?? (meta.sticky === "right" || meta.numeric === true ? "right" : undefined);
+}
+
+/** 数值列的等宽数字类：表头与表体共用，避免有的列只有 td 有 tnum。 */
+function numericClass(meta?: TableColumnLayoutMeta): string | undefined {
+  return meta?.numeric === true ? "tnum" : undefined;
 }
 
 /** th 完整类：对齐 + 冻结表头/操作列 max-content + 逃生通道（调用方需在 cn 中最后合并本返回值以覆盖默认类）。 */
@@ -125,6 +139,7 @@ export function tableColumnHeaderClass(meta?: TableColumnLayoutMeta): string | u
   if (!meta) return undefined;
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
+    numericClass(meta),
     meta.sticky === "right" && FROZEN_COLUMN_HEADER_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,
@@ -137,6 +152,7 @@ export function tableColumnCellClass(meta?: TableColumnLayoutMeta): string | und
   if (!meta) return undefined;
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
+    numericClass(meta),
     meta.sticky === "right" && FROZEN_COLUMN_CELL_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,

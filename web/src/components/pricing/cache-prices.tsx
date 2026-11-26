@@ -103,11 +103,8 @@ export function CachePricesSection() {
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
-      className: "text-right",
-      headerClassName: "text-right",
-      cell: (model) => (
-        <span className="tnum text-body">{fmtPricePerM(model.cache_read_per_1m)}</span>
-      ),
+      numeric: true,
+      cell: (model) => <span className="text-body">{fmtPricePerM(model.cache_read_per_1m)}</span>,
     },
     {
       key: "cache_write",
@@ -119,11 +116,8 @@ export function CachePricesSection() {
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
-      className: "text-right",
-      headerClassName: "text-right",
-      cell: (model) => (
-        <span className="tnum text-body">{fmtPricePerM(model.cache_write_per_1m)}</span>
-      ),
+      numeric: true,
+      cell: (model) => <span className="text-body">{fmtPricePerM(model.cache_write_per_1m)}</span>,
     },
     {
       key: "actions",
@@ -155,8 +149,8 @@ export function CachePricesSection() {
         <div>
           <h2 className="text-sm font-semibold text-title">缓存价</h2>
           <p className="mt-1 text-2xs text-faint">
-            缓存读 / 写单价挂在模型行（cache_read_per_1m / cache_write_per_1m），保存后新请求按新价计费；
-            JSON 导入导出（v1）不含缓存价。
+            缓存读 / 写单价挂在模型行（cache_read_per_1m /
+            cache_write_per_1m），保存后新请求按新价计费； JSON 导入导出（v1）不含缓存价。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -182,6 +176,7 @@ export function CachePricesSection() {
         <PriceTable
           columns={columns}
           rows={rows}
+          rowHeight="two-line"
           totalCount={total}
           loading={modelsQuery.isLoading}
           error={error}
@@ -233,9 +228,7 @@ export function CachePricesSection() {
         />
       )}
 
-      {editing ? (
-        <CachePriceDialog model={editing} onClose={() => setEditing(null)} />
-      ) : null}
+      {editing ? <CachePriceDialog model={editing} onClose={() => setEditing(null)} /> : null}
       {creating ? <CachePriceDialog model={null} onClose={() => setCreating(false)} /> : null}
     </section>
   );
@@ -299,9 +292,7 @@ function CachePriceDialog({
           submitDisabled={!canSubmit || save.isPending}
         >
           <DialogHeader>
-            <DialogTitle>
-              {model ? "编辑缓存价 · " + model.name : "新建缓存价"}
-            </DialogTitle>
+            <DialogTitle>{model ? "编辑缓存价 · " + model.name : "新建缓存价"}</DialogTitle>
           </DialogHeader>
           {model === null ? (
             <label className="space-y-1">
