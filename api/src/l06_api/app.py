@@ -43,6 +43,7 @@ from l06_api.routers_meta import router as meta_router
 from l06_api.routers_models import router as models_router
 from l06_api.routers_my_models import router as my_models_router
 from l06_api.routers_notifications import router as notifications_router
+from l06_api.routers_onboarding import router as onboarding_router
 from l06_api.routers_ops import router as ops_router
 from l06_api.routers_policies import router as policies_router
 from l06_api.routers_pricing_io import router as pricing_io_router
@@ -72,6 +73,7 @@ ALL_ROUTERS = (
     config_router,
     meta_router,
     notifications_router,
+    onboarding_router,
     log_payload_router,
 )
 

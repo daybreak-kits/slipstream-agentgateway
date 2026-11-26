@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trash2 } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { MetricCard } from "@/components/stat-card";
@@ -87,6 +87,7 @@ export function UpstreamDetailPage() {
   const id = isNew ? "" : rawId;
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   const { can } = usePermissions();
   const canWrite = can("upstreams:write");
   const { mode: timezone } = useTimezone();
@@ -117,6 +118,16 @@ export function UpstreamDetailPage() {
   const [keyTests, setKeyTests] = useState<KeyTestResult | null>(null);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+
+  // 票 64：新建上游保存成功后自动打开「获取上游模型」——弹窗打开即拉取，
+  // 把「保存 → 切页签 → 拉取 → 导入」压成一次；state 只读一次，读完清掉。
+  const openDiscoverAfterCreate =
+    (location.state as { openDiscover?: boolean } | null)?.openDiscover === true;
+  useEffect(() => {
+    if (!openDiscoverAfterCreate || isNew) return;
+    setDiscoverOpen(true);
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [openDiscoverAfterCreate, isNew, location.pathname, location.search, navigate]);
 
   // 会话内模型探测（路由与模型 Tab）：状态挂在页面，切换页签不丢结果、不落库。
   const modelProbe = useModelProbe(id);
@@ -238,7 +249,11 @@ export function UpstreamDetailPage() {
             (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : ""),
         );
         void qc.invalidateQueries({ queryKey: ["upstreams"] });
-        navigate("/upstreams/" + row.id, { replace: true });
+        // 保存成功顺带把模型拉起来：详情页读到这个 state 就打开导入弹窗。
+        navigate("/upstreams/" + row.id, {
+          replace: true,
+          state: { openDiscover: true },
+        });
         return;
       }
       // 以服务端行为准：空白名称按后端语义保持原名，回填避免草稿与服务端漂移。

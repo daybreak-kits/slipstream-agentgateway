@@ -591,6 +591,17 @@ export interface NotificationOut {
   link: string;
 }
 
+export interface OnboardingOut {
+  is_admin: boolean;
+  default_password: boolean | null;
+  upstreams_total: number;
+  upstreams_enabled: number;
+  imported_models_total: number;
+  balance_ok: boolean;
+  active_keys: number;
+  has_requests: boolean;
+}
+
 export interface PlaygroundMessage {
   role: string;
   content: string;

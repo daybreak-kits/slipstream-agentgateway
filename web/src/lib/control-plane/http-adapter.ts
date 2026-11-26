@@ -73,6 +73,7 @@ import type {
   NotificationListQuery,
   NotificationsOperations,
 } from "./operations/notifications";
+import type { OnboardingOperations, OnboardingStatus } from "./operations/onboarding";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
 import type { PriceExportFile, PriceImportResult, PricesOperations } from "./operations/prices";
@@ -956,6 +957,14 @@ export function createHttpSystem(request: HttpRequester): SystemOperations {
   };
 }
 
+/** 首装清单状态的 HTTP 实现（票 64 乙-1）：登录即可读的一次事实，不本地缓存。 */
+export function createHttpOnboarding(request: HttpRequester): OnboardingOperations {
+  return {
+    status: (options) =>
+      request<OnboardingStatus>({ method: "GET", path: "/api/v1/onboarding", options }),
+  };
+}
+
 /** 通知中心的 HTTP 实现：只读后端即时派生的通知，没有本地状态。 */
 export function createHttpNotifications(request: HttpRequester): NotificationsOperations {
   return {
@@ -992,5 +1001,6 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     playground: createHttpPlayground(request),
     system: createHttpSystem(request),
     notifications: createHttpNotifications(request),
+    onboarding: createHttpOnboarding(request),
   };
 }

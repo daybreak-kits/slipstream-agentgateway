@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
+import { DISCOVER_UPSTREAM_REJECTED_NEXT, discoverFailureCopy } from "@/lib/upstream-discover";
 import {
   SAVE_PENDING_LABEL,
   announceSaveApplied,
@@ -75,6 +76,8 @@ export function DiscoverModelsDialog({
   const allVisibleChosen =
     visibleModels.length > 0 && visibleModels.every((name) => chosen.has(name));
   const ok = discover.data?.status === "ok";
+  // 失败时一次算好「原因 + 下一步」，渲染里不再重复调用。
+  const failure = discover.isError ? discoverFailureCopy(discover.error) : null;
 
   const toggle = (name: string) => {
     const next = new Set(chosen);
@@ -126,8 +129,9 @@ export function DiscoverModelsDialog({
         {discover.isPending ? (
           <p className="py-6 text-center text-2sm text-faint">正在请求上游…</p>
         ) : discover.isError ? (
-          <div className="space-y-2 py-4 text-2sm text-danger-text">
-            <p>获取失败：{(discover.error as Error).message}</p>
+          <div className="space-y-2 py-4 text-2sm">
+            <p className="text-danger-text">获取失败：{failure?.reason}</p>
+            <p className="text-faint">下一步：{failure?.next}</p>
             <Button variant="outline" size="sm" onClick={() => void discover.refetch()}>
               重试
             </Button>
@@ -150,6 +154,9 @@ export function DiscoverModelsDialog({
             </div>
             {discover.data?.message && !ok ? (
               <p className="text-2sm text-danger-text">{discover.data.message}</p>
+            ) : null}
+            {!ok ? (
+              <p className="text-2xs text-faint">下一步：{DISCOVER_UPSTREAM_REJECTED_NEXT}</p>
             ) : null}
             {ok && models.length > 0 ? (
               <>

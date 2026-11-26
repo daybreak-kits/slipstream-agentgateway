@@ -10,6 +10,7 @@ import type { PricesOperations } from "./prices";
 import type { LogsOperations } from "./logs";
 import type { ModelsOperations } from "./models";
 import type { NotificationsOperations } from "./notifications";
+import type { OnboardingOperations } from "./onboarding";
 import type { RolesOperations } from "./roles";
 import type { SettingsOperations } from "./settings";
 import type { SystemOperations } from "./system";
@@ -34,4 +35,5 @@ export interface ControlPlane {
   playground: PlaygroundOperations;
   system: SystemOperations;
   notifications: NotificationsOperations;
+  onboarding: OnboardingOperations;
 }
