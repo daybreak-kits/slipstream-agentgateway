@@ -63,12 +63,6 @@ def test_fake_adapter_runs_usage_and_log_flows(fake_flow) -> None:
     assert pulled.status_code == 200, pulled.text
     assert pulled.json()["added"] == len(default_ids)
 
-    usage = client.get("/api/v1/usage/events")
-    assert usage.status_code == 200, usage.text
-    assert {row["event_id"] for row in usage.json()} == set(default_ids)
-    # Usage events carry neutral facts only; the raw wire row is never served.
-    assert all("raw_json" not in row for row in usage.json())
-
     logs = client.get("/api/v1/logs")
     assert logs.status_code == 200, logs.text
     log_body = logs.json()

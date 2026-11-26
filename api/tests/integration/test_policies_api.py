@@ -246,65 +246,70 @@ def test_guardrails_reject_empty_regex_rules(client):
     assert any("rules" in error for error in response.json()["details"]["errors"])
 
 
-def test_mcp_server_crud_and_transport_capabilities(client):
-    sse = client.post(
-        "/api/v1/mcp-servers",
-        json={"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
-    )
-    assert sse.status_code == 200, sse.text
-    assert sse.json()["supported"] is True
-    assert sse.json()["transports"]["http"]["supported"] is False
-
-    stdio = client.post(
+def test_mcp_whole_document_save_and_transport_capabilities(client):
+    # 票 54：MCP 配置整份保存，逐台的 POST/PUT/DELETE 已删除。
+    saved = client.put(
         "/api/v1/mcp-servers",
         json={
-            "name": "fs",
-            "transport": "stdio",
-            "cmd": "npx",
-            "args": ["-y", "server-filesystem"],
-            "env": {"FOO": "bar"},
+            "servers": [
+                {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
+                {
+                    "name": "fs",
+                    "transport": "stdio",
+                    "cmd": "npx",
+                    "args": ["-y", "server-filesystem"],
+                    "env": {"FOO": "bar"},
+                },
+            ]
         },
     )
-    assert stdio.status_code == 200, stdio.text
-    assert [server["name"] for server in stdio.json()["servers"]] == ["search", "fs"]
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["supported"] is True
+    assert saved.json()["transports"]["http"]["supported"] is False
+    assert [server["name"] for server in saved.json()["servers"]] == ["search", "fs"]
 
-    updated = client.put(
-        "/api/v1/mcp-servers/search",
-        json={"name": "search", "transport": "sse", "host": "https://mcp2.example/sse"},
+    replaced = client.put(
+        "/api/v1/mcp-servers",
+        json={
+            "servers": [
+                {"name": "search", "transport": "sse", "host": "https://mcp2.example/sse"},
+            ]
+        },
     )
-    assert updated.status_code == 200
-    assert updated.json()["servers"][0]["host"] == "https://mcp2.example/sse"
-
-    deleted = client.delete("/api/v1/mcp-servers/fs")
-    assert deleted.status_code == 204
+    assert replaced.status_code == 200, replaced.text
     remaining = client.get("/api/v1/mcp-servers").json()
     assert [server["name"] for server in remaining["servers"]] == ["search"]
+    assert remaining["servers"][0]["host"] == "https://mcp2.example/sse"
 
 
 def test_mcp_rejects_http_transport_explicitly(client):
-    response = client.post(
+    response = client.put(
         "/api/v1/mcp-servers",
-        json={"name": "web", "transport": "http", "host": "https://mcp.example"},
+        json={"servers": [{"name": "web", "transport": "http", "host": "https://mcp.example"}]},
     )
     assert response.status_code == 422
     assert any("http" in error for error in response.json()["details"]["errors"])
 
 
 def test_mcp_rejects_duplicate_name(client):
-    client.post(
+    response = client.put(
         "/api/v1/mcp-servers",
-        json={"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
-    )
-    response = client.post(
-        "/api/v1/mcp-servers",
-        json={"name": "search", "transport": "sse", "host": "https://other.example/sse"},
+        json={
+            "servers": [
+                {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
+                {"name": "search", "transport": "sse", "host": "https://other.example/sse"},
+            ]
+        },
     )
     assert response.status_code == 409
     assert response.json()["code"] == "CONFLICT"
 
 
 def test_mcp_stdio_requires_cmd(client):
-    response = client.post("/api/v1/mcp-servers", json={"name": "fs", "transport": "stdio"})
+    response = client.put(
+        "/api/v1/mcp-servers",
+        json={"servers": [{"name": "fs", "transport": "stdio"}]},
+    )
     assert response.status_code == 422
     assert any("cmd" in error for error in response.json()["details"]["errors"])
 
@@ -338,9 +343,13 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
             }
         },
     )
-    client.post(
+    client.put(
         "/api/v1/mcp-servers",
-        json={"name": "fs", "transport": "stdio", "cmd": "npx", "args": ["-y", "fs"]},
+        json={
+            "servers": [
+                {"name": "fs", "transport": "stdio", "cmd": "npx", "args": ["-y", "fs"]},
+            ]
+        },
     )
 
     applied = client.post("/api/v1/config/apply", json={"reason": "ticket-11"})

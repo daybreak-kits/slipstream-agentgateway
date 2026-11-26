@@ -456,24 +456,23 @@ async function ensureModelsSeeded(page, fixtures) {
   const modelA = await makeModel(wide + "a", true);
   await makeModel(wide + "b", true);
   const closedModel = await makeModel(wide + "closed", false);
+  // W6 ticket 11：公开模型必须 enabled（渲染器只取 enabled 公开模型，rendering.py :97），
+  // 且必须挂一个成员：渲染器跳过无成员公开模型（contract invariant 1），全库只有无成员
+  // 公开模型时，签发连接密钥触发的配置下发会以 APPLY_FAILED「nothing to render:
+  // no public models」502 失败（矩阵 RED 轮实测）。成员随公开模型整页保存一次提交
+  // （票 54 删掉了逐行挂成员的写接口）。
   const publicModel = await page.request.post(baseUrl() + "/api/v1/public-models", {
-    // W6 ticket 11：必须 enabled —— 渲染器只取 enabled 公开模型（rendering.py :97），
-    // 禁用公开模型即使挂了成员也不会渲染，签发连接密钥触发的 apply 照样 502。
-    data: { name: "matrixpublicmodel" + Date.now().toString(36) + "withaverylongunbreakablenameforoverflow", routing_mode: "failover", enabled: true },
+    data: {
+      name: "matrixpublicmodel" + Date.now().toString(36) + "withaverylongunbreakablenameforoverflow",
+      routing_mode: "failover",
+      enabled: true,
+      targets: [{ upstream_model_id: modelA.id, priority: 1 }],
+    },
   });
   if (!publicModel.ok()) {
     throw new MatrixError("创建矩阵公开模型失败 HTTP " + publicModel.status() + "：" + (await publicModel.text()).slice(0, 300));
   }
   const publicJson = await publicModel.json();
-  // W6 ticket 11：公开模型挂一个成员。渲染器跳过无成员公开模型（contract invariant 1），
-  // 全库只有无成员公开模型时，签发连接密钥触发的配置下发会以
-  // APPLY_FAILED「nothing to render: no public models」502 失败（矩阵 RED 轮实测）。
-  const member = await page.request.post(baseUrl() + "/api/v1/model-targets", {
-    data: { public_model_id: publicJson.id, upstream_model_id: modelA.id, priority: 1 },
-  });
-  if (!member.ok()) {
-    throw new MatrixError("挂矩阵公开模型成员失败 HTTP " + member.status() + "：" + (await member.text()).slice(0, 300));
-  }
   fixtures.upstreamModelName = wide;
   fixtures.closedUpstreamModelName = closedModel.name;
   fixtures.publicModelName = publicJson.name;

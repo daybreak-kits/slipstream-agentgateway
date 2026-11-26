@@ -308,7 +308,7 @@ def test_key_cap_is_twenty_and_last_key_is_protected(client):
     assert len(_keys(client, fresh_id)["items"]) == 1
 
 
-def test_connection_and_discovery_share_the_probe_record(client, monkeypatch):
+def test_discovery_records_one_probe_for_the_upstream(client, monkeypatch):
     seen: list[tuple[str, str, str]] = []
 
     def fake_fetch_models(*, base_url, api_style, api_key, timeout_s=8.0):
@@ -318,9 +318,9 @@ def test_connection_and_discovery_share_the_probe_record(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client, key="sk-probe-7777")["id"]
 
-    tested = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
-    assert tested.status_code == 200, tested.text
-    body = tested.json()
+    discovered = client.post(f"/api/v1/upstreams/{upstream_id}/discover-models")
+    assert discovered.status_code == 200, discovered.text
+    body = discovered.json()
     assert body["status"] == "ok"
     assert body["http_status"] == 200
     assert body["latency_ms"] == 7
@@ -330,9 +330,6 @@ def test_connection_and_discovery_share_the_probe_record(client, monkeypatch):
     detail = client.get(f"/api/v1/upstreams/{upstream_id}").json()
     assert detail["last_probe"]["status"] == "ok"
     assert detail["last_probe"]["model_count"] == 2
-
-    discovered = client.post(f"/api/v1/upstreams/{upstream_id}/discover-models")
-    assert discovered.status_code == 200, discovered.text
     assert set(discovered.json()["models"]) == {"deepseek-v3", "glm-5.3"}
 
     imported = client.post(
@@ -358,7 +355,7 @@ def test_failed_probe_is_reported_not_raised(client, monkeypatch):
 
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client)["id"]
-    response = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
+    response = client.post(f"/api/v1/upstreams/{upstream_id}/discover-models")
     assert response.status_code == 200
     assert response.json()["status"] == "error"
     assert response.json()["http_status"] == 401
@@ -668,16 +665,16 @@ def test_discover_models_with_auto_returns_protocol_and_steps(client, monkeypatc
     assert body["model_count"] == 1
 
 
-def test_discover_and_test_connection_keep_legacy_fields_for_a_fixed_style(client, monkeypatch):
+def test_discovery_keeps_legacy_fields_for_a_fixed_style(client, monkeypatch):
     def fake_fetch_models(*, base_url, api_style, api_key, timeout_s=8.0):
         return 200, ["glm-5.3"], 7
 
     monkeypatch.setattr(upstream_ops, "fetch_models", fake_fetch_models)
     upstream_id = _upstream(client)["id"]
 
-    tested = client.post(f"/api/v1/upstreams/{upstream_id}/test-connection")
-    assert tested.status_code == 200, tested.text
-    body = tested.json()
+    discovered = client.post(f"/api/v1/upstreams/{upstream_id}/discover-models")
+    assert discovered.status_code == 200, discovered.text
+    body = discovered.json()
     assert body["protocol"] == "openai_chat"
     assert body["protocol_source"] == "manual"
     assert body["probe_steps"] == [
@@ -745,7 +742,7 @@ def test_auto_probe_failure_is_reported_not_raised(client, monkeypatch):
     monkeypatch.setattr(upstream_ops, "detect_api_style", lambda **kw: _detect_result(None, steps))
     upstream_id = _upstream(client)["id"]
     response = client.post(
-        f"/api/v1/upstreams/{upstream_id}/test-connection", json={"api_style": "auto"}
+        f"/api/v1/upstreams/{upstream_id}/discover-models", json={"api_style": "auto"}
     )
     assert response.status_code == 200  # probe outcome is data, not a request error
     body = response.json()
@@ -759,7 +756,7 @@ def test_auto_probe_failure_is_reported_not_raised(client, monkeypatch):
 def test_unknown_probe_style_is_rejected(client):
     upstream_id = _upstream(client)["id"]
     response = client.post(
-        f"/api/v1/upstreams/{upstream_id}/test-connection", json={"api_style": "nope"}
+        f"/api/v1/upstreams/{upstream_id}/discover-models", json={"api_style": "nope"}
     )
     assert response.status_code == 422
     assert "unknown api_style" in response.json()["message"]

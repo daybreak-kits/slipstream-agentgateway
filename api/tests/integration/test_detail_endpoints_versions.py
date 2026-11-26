@@ -147,48 +147,43 @@ def test_members_ride_the_public_model_version(client, engine_and_sessionmaker):
     ids = _seed(engine_and_sessionmaker)
     opened = client.get(f"/api/v1/public-models/{ids['public_id']}").json()["version"]
 
-    priority = client.patch("/api/v1/model-targets/mt_test", json={"priority": 2})
-    assert priority.status_code == 200, priority.text
-
-    after_member = client.get(f"/api/v1/public-models/{ids['public_id']}").json()
-    assert after_member["version"] == opened + 1
-
-    # The member list rows expose that same version so a row action knows its token.
-    targets = client.get("/api/v1/model-targets").json()["items"]
-    mine = next(item for item in targets if item["id"] == "mt_test")
-    assert mine["version"] == after_member["version"]
-
-    # A member edit checks the public model's version, not a member-local one.
-    stale_token = client.patch(
-        "/api/v1/model-targets/mt_test",
-        json={"version": opened, "priority": 3},
-    )
-    _assert_conflict(stale_token, latest_version=after_member["version"])
-    fresh_token = client.patch(
-        "/api/v1/model-targets/mt_test",
-        json={"version": after_member["version"], "priority": 3},
-    )
-    assert fresh_token.status_code == 200, fresh_token.text
-    assert fresh_token.json()["version"] == after_member["version"] + 1
-
-    stale = client.patch(
+    # 成员随公开模型整页保存（票 54 删掉了逐行写接口）：保存一次就顶一版。
+    saved = client.patch(
         f"/api/v1/public-models/{ids['public_id']}",
         json={
             "version": opened,
             "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 2}],
         },
     )
-    _assert_conflict(stale, latest_version=opened + 2)
+    assert saved.status_code == 200, saved.text
+    after_member = saved.json()
+    assert after_member["version"] == opened + 1
 
+    # The member list rows expose that same version so a row action knows its token.
+    targets = client.get("/api/v1/model-targets").json()["items"]
+    mine = next(item for item in targets if item["id"] == "mt_test")
+    assert mine["version"] == after_member["version"]
+    assert mine["priority"] == 2
+
+    # The next save must name the version the member list just showed.
     fresh = client.patch(
         f"/api/v1/public-models/{ids['public_id']}",
         json={
-            "version": opened + 2,
-            "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 2}],
+            "version": after_member["version"],
+            "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 3}],
         },
     )
     assert fresh.status_code == 200, fresh.text
-    assert fresh.json()["version"] == opened + 3
+    assert fresh.json()["version"] == after_member["version"] + 1
+
+    stale = client.patch(
+        f"/api/v1/public-models/{ids['public_id']}",
+        json={
+            "version": after_member["version"],
+            "targets": [{"upstream_model_id": ids["upstream_model_id"], "priority": 4}],
+        },
+    )
+    _assert_conflict(stale, latest_version=after_member["version"] + 1)
 
 
 def test_transform_save_checks_the_upstream_version(client, engine_and_sessionmaker):

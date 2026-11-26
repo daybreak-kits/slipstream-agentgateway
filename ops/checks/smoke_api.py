@@ -277,13 +277,6 @@ def main() -> int:
 
         c.check("GET /api/v1/config/status (真实文件 hash / drift 文案)", check_config_status)
 
-        def check_overview_alias() -> None:
-            alias = c.ok(c.get("/api/v1/overview"))
-            report = c.ok(c.get("/api/v1/reports/overview"))
-            assert alias == report, f"overview alias mismatch\n alias={alias}\n report={report}"
-
-        c.check("GET /api/v1/overview == /api/v1/reports/overview", check_overview_alias)
-
         # ---------------- resources ----------------
         def check_count(path: str, expected: int, name: str) -> None:
             payload = c.ok(c.get(path, params={"page_size": 200}))
@@ -312,7 +305,7 @@ def main() -> int:
 
         # ---------------- usage / billing ----------------
         for path, expected in (
-            ("/api/v1/usage/events", 252),
+            ("/api/v1/logs", 252),
             ("/api/v1/usage/ledger", 249),
             ("/api/v1/cost/entries", 252),
             ("/api/v1/charge/entries", 245),
@@ -349,14 +342,6 @@ def main() -> int:
 
         c.check("GET /api/v1/prices/{upstream,public-models}", check_prices)
 
-        def check_trend() -> None:
-            body = c.ok(c.get("/api/v1/reports/trend", params={"metric": "charge_micro", "range": "7d"}))
-            points = body.get("points") or []
-            assert len(points) == 7, f"want 7 points, got {len(points)}"
-            assert all({"day", "metric", "value"} <= set(p) for p in points), points[:1]
-
-        c.check("GET /api/v1/reports/trend (7d = 7 points)", check_trend)
-
         def check_flow() -> None:
             body = c.ok(c.get("/api/v1/reports/flow"))
             assert isinstance(body.get("nodes"), list) and isinstance(body.get("links"), list), body
@@ -387,7 +372,8 @@ def main() -> int:
         c.check("GET /api/v1/reports/margin (币种归一/无空桶)", check_margin_report)
 
         def check_overview_windowed_money() -> None:
-            overview = c.ok(c.get("/api/v1/overview"))
+            # 票 54 删掉了 /api/v1/overview 别名，报表总览只留 /api/v1/reports/overview。
+            overview = c.ok(c.get("/api/v1/reports/overview"))
             assert isinstance(overview.get("fx_missing"), list), overview
             assert overview.get("currency") == "CNY", overview
             assert overview.get("money_scope") in ("converted", "report_currency_only"), overview
@@ -426,7 +412,7 @@ def main() -> int:
         c.check("GET /api/v1/config/revisions (2 条)", check_revisions)
 
         def check_page_guard() -> None:
-            resp = c.get("/api/v1/usage/events", params={"page_size": 30})
+            resp = c.get("/api/v1/logs", params={"page_size": 30})
             assert resp.status_code == 422, f"want 422 for page_size=30, got {resp.status_code}"
             assert resp.json().get("code") == "VALIDATION_ERROR"
 
