@@ -2,22 +2,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { CopyKeyButton } from "@/components/keys/copy-key-button";
+import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
+import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
 import { RenameKeyDialog } from "@/components/keys/rename-key-dialog";
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Select,
@@ -28,34 +20,17 @@ import {
 } from "@/components/ui/select";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
-import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
-import { typeaheadQuery } from "@/lib/async-options";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
-import {
-  SAVE_PENDING_LABEL,
-  SaveSlowHint,
-  announceSaveApplied,
-  announceSaveFailed,
-} from "@/lib/save-feedback";
+import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
-import type { ListEnvelope } from "@/lib/control-plane/types";
-import type { ApiKey, UserTreeNode } from "@/types";
+import type { ApiKey } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 const KEYS_QUERY_KEY = ["api-keys"] as const;
-
-/** 签发目标：服务端按关键词搜索用户（票 53；每页 25 条，可翻下一页）。 */
-async function loadUsers({
-  query,
-  offset,
-  signal,
-}: AsyncComboboxLoadArgs): Promise<ListEnvelope<UserTreeNode>> {
-  return controlPlane.users.list(typeaheadQuery(query, offset), { signal });
-}
 
 /** W6 ticket 11（user story 41/43）：关闭密钥行微灰；状态列只表达启停已删除（与操作列启停按钮重复）。 */
 function keyRowTone(key: ApiKey): TableRowTone | undefined {
@@ -69,10 +44,8 @@ function keyRowTone(key: ApiKey): TableRowTone | undefined {
  */
 export function ClientKeysPage() {
   const queryClient = useQueryClient();
-  const { can, me } = usePermissions();
+  const { can } = usePermissions();
   const canWrite = can("apikeys:write");
-  /** B 方案：管理员/分销商（users:read）可在可见子树内代签；customer 固定为自己。 */
-  const canPickUser = canWrite && can("users:read");
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -101,46 +74,14 @@ export function ClientKeysPage() {
   const [deleteTarget, setDeleteTarget] = useState<ApiKey | null>(null);
   /** rotate 返回的新明文：仅弹窗存活期可见，关闭即不再持有 */
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
-  /** 签发（W6 流程 2 补口）：选用户 + 可选名称 → 明文一次性弹窗 */
+  /** 签发（W6 流程 2 补口）：弹窗与一次性明文都在共享组件里，本页只开关。 */
   const [issueOpen, setIssueOpen] = useState(false);
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
-  const [issueUser, setIssueUser] = useState<{ id: string; name: string } | null>(null);
-  const [issueName, setIssueName] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
   };
-
-  const issue = useMutation({
-    mutationFn: (vars: { userId: string; name: string }) =>
-      // 归属只看路径（甲-3：body 不再声明 user_id）。
-      controlPlane.clientKeys.issue(vars.userId, {
-        ...(vars.name.trim() ? { name: vars.name.trim() } : {}),
-      }),
-    onSuccess: (result) => {
-      setIssueOpen(false);
-      setIssueUser(null);
-      setIssueName("");
-      setIssuedSecret(result.key);
-      invalidate();
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
-
-  /** 签发目标：管理员/分销商取下拉选择；customer 固定为当前登录用户。 */
-  const issueTargetId = canPickUser ? (issueUser?.id ?? "") : (me?.id ?? "");
-
-  // Enter 提交 + 草稿守卫（D11 共享原语）。
-  const issueSubmit = () => {
-    if (!issueOpen || issue.isPending || !issueTargetId) return;
-    issue.mutate({ userId: issueTargetId, name: issueName });
-  };
-  const issueGuard = useDialogDraftGuard({
-    dirty: issueName.trim() !== "" || issueUser !== null,
-    onClose: () => setIssueOpen(false),
-    description: "新建密钥弹框里已填的名称与选择不会提交，关闭后将丢失。",
-  });
 
   const setStatus = useMutation({
     mutationFn: (vars: { keyId: string; status: "active" | "disabled"; version?: number }) =>
@@ -281,7 +222,7 @@ export function ClientKeysPage() {
         description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
       />
       <SaveSlowHint
-        pending={issue.isPending || setStatus.isPending || rotate.isPending || deleteKey.isPending}
+        pending={setStatus.isPending || rotate.isPending || deleteKey.isPending}
       />
       <ConflictNotice
         error={setStatus.error ?? rename.error}
@@ -365,89 +306,17 @@ export function ClientKeysPage() {
         }}
       />
 
-      {issueGuard.confirmNode}
-      <Dialog
+      <IssueKeyDialog
         open={issueOpen}
-        onOpenChange={(next) => {
-          if (!next) issueGuard.requestClose();
+        onClose={() => setIssueOpen(false)}
+        onIssued={(secret) => {
+          setIssueOpen(false);
+          setIssuedSecret(secret);
         }}
-      >
-        <DialogContent className="max-w-md" onSubmit={issueSubmit} submitDisabled={issue.isPending}>
-          <DialogHeader>
-            <DialogTitle>新建连接密钥</DialogTitle>
-            <DialogDescription>
-              {canPickUser
-                ? "为所选用户签发一把 sk- 连接密钥；明文只在创建后展示一次，请立即复制保存。"
-                : "为自己签发一把 sk- 连接密钥；明文只在创建后展示一次，请立即复制保存。"}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            {canPickUser ? (
-              <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user">
-                  用户
-                </label>
-                <AsyncCombobox<UserTreeNode>
-                  value={issueUser?.id ?? ""}
-                  onChange={(value) => {
-                    if (value === "") setIssueUser(null);
-                  }}
-                  onSelectItem={(user) => setIssueUser({ id: user.id, name: user.name })}
-                  load={loadUsers}
-                  getValue={(user) => user.id}
-                  getLabel={(user) => user.name}
-                  getDescription={(user) => user.username || undefined}
-                  placeholder={canPickUser ? "搜索并选择用户" : "选择用户"}
-                  searchPlaceholder="搜索用户名或登录名"
-                  emptyText="没有匹配的用户"
-                />
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user-fixed">
-                  归属用户
-                </label>
-                <div
-                  id="issue-user-fixed"
-                  className="rounded-md border border-border bg-surface-2 px-3 py-2 text-2sm text-title"
-                >
-                  {me?.name || me?.username || "当前用户"}（自己）
-                </div>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <label className="text-2sm text-title" htmlFor="issue-name">
-                名称（可选）
-              </label>
-              <Input
-                id="issue-name"
-                value={issueName}
-                onChange={(event) => setIssueName(event.target.value)}
-                placeholder="默认 密钥 N"
-                maxLength={255}
-              />
-            </div>
-          </div>
-          <SaveSlowHint pending={issue.isPending} />
-          <DialogFooter>
-            <Button variant="outline" onClick={issueGuard.requestClose} disabled={issue.isPending}>
-              取消
-            </Button>
-            <Button
-              onClick={() => issue.mutate({ userId: issueTargetId, name: issueName })}
-              disabled={issue.isPending || !issueTargetId}
-            >
-              <ACTION_ICONS.issueKey className="h-3.5 w-3.5" />
-              {issue.isPending ? SAVE_PENDING_LABEL : "签发密钥"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
 
-      <OneTimeSecretDialog
+      <IssuedKeyDialog
         open={issuedSecret !== null}
-        title="连接密钥已签发"
-        description="此明文仅显示一次，关闭后不再展示；请立即复制保存。"
         secret={issuedSecret ?? ""}
         onClose={() => setIssuedSecret(null)}
       />

@@ -24,6 +24,7 @@ import { ApiError } from "./errors";
 import { createMemoryAudits } from "./memory-audits";
 import { createMemoryPlayground } from "./memory-playground";
 import { createMemoryNotifications } from "./memory-notifications";
+import { createMemoryOnboarding } from "./memory-onboarding";
 import { createMemorySystem } from "./memory-system";
 import * as fixtures from "./memory/fixtures";
 import { createMemoryAuth } from "./memory-auth";
@@ -957,5 +958,6 @@ export function createMemoryControlPlane(): ControlPlane {
     playground: createMemoryPlayground(),
     system: createMemorySystem(),
     notifications: createMemoryNotifications(),
+    onboarding: createMemoryOnboarding(),
   };
 }
