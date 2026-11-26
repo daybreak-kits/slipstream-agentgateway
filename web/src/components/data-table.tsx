@@ -146,8 +146,16 @@ export type DataTablePaging =
       search?: string;
       onSearchChange?: (query: string) => void;
       searchPlaceholder?: string;
+      /**
+       * 搜索框伸展填满工具条剩余宽度（默认限宽 max-w-64）。动作少的角色（例如客户
+       * 的连接密钥页只有「新建密钥 + 列设置」）没有批量条可占位，让搜索框吃掉空位，
+       * 右侧就不留白（W10 票62 / R02-010）。
+       */
+      searchGrow?: boolean;
       /** 页面自己的筛选控件（下拉/时间范围等）：变化后由页面发请求，表格只负责摆位。 */
       toolbar?: ReactNode;
+      /** 工具条右端的页面主操作（如「新建密钥」）：与列设置同排靠右，不留空档。 */
+      toolbarEnd?: ReactNode;
     };
 
 /**
@@ -343,11 +351,13 @@ export function DataTable<T>({
 
   const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;
   const serverToolbar = serverPaging?.toolbar;
+  const serverToolbarEnd = serverPaging?.toolbarEnd;
 
   return (
     <div className="space-y-2">
       {showServerSearch ||
       serverToolbar !== undefined ||
+      serverToolbarEnd !== undefined ||
       (filterPlaceholder !== undefined && serverPaging === undefined) ||
       (storageKey !== undefined && hideableColumns.length > 0) ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -357,7 +367,7 @@ export function DataTable<T>({
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder={serverPaging?.searchPlaceholder ?? "搜索"}
-              className="max-w-64"
+              className={serverPaging?.searchGrow ? "min-w-40 flex-1" : "max-w-64"}
             />
           ) : null}
           {serverToolbar}
@@ -369,8 +379,11 @@ export function DataTable<T>({
               className="max-w-64"
             />
           ) : null}
-          {storageKey !== undefined && hideableColumns.length > 0 ? (
-            <div className="ml-auto">
+          {serverToolbarEnd !== undefined ||
+          (storageKey !== undefined && hideableColumns.length > 0) ? (
+            <div className="ml-auto flex items-center gap-2">
+              {serverToolbarEnd}
+              {storageKey !== undefined && hideableColumns.length > 0 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" aria-label="列设置">
@@ -393,6 +406,7 @@ export function DataTable<T>({
                   <DropdownMenuItem onSelect={resetColumns}>恢复默认</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              ) : null}
             </div>
           ) : null}
         </div>

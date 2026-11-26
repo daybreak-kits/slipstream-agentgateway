@@ -17,6 +17,7 @@ import { invalidatePricing } from "@/components/pricing/queries";
 import type { PriceExportFile } from "@/lib/control-plane/operations/prices";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
+import { repriceNote } from "@/lib/reprice";
 import {
   normalizePriceImportErrors,
   priceImportConfirmDescription,
@@ -127,12 +128,15 @@ function ImportDialog({
   const importMutation = useMutation({
     mutationFn: (body: PriceExportFile) => controlPlane.prices.importPrices(body),
     onSuccess: async (result) => {
+      // W10 票62：导入写价同样会触发待补价补算，条数与补扣金额写进成功提示。
+      const note = repriceNote(result.reprice);
       toast.success("价目导入成功", {
         description:
           "已更新 " +
           result.changed +
           " 项" +
-          (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
+          (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : "") +
+          (note === null ? "" : "；" + note),
       });
       await invalidatePricing(queryClient);
       onClose();

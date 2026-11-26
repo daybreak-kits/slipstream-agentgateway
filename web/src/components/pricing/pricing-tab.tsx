@@ -5,30 +5,31 @@ import { UpstreamPricesSection } from "@/components/pricing/upstream-prices";
 import { usePermissions } from "@/lib/permissions";
 
 /**
- * 价目管理（ADR-020 / ADR-023 三期重做）：三段结构——
- * ① 上游进价（模型行成本 + 倍率是计费的现行权威，行内编辑 + 批量改价 + 未配价筛选）；
+ * 价目页签（W10 票62）：原 /pricing 独立页并进模型管理的第三个页签
+ * （/models?tab=pricing）。价目本来就是同一批上游模型行上的成本与倍率
+ * （ADR-020），跟上游模型放一页才不必来回跳。
+ *
+ * 三段结构：① 上游进价（行内编辑 + 批量改价 + 未配价筛选）；
  * ② 缓存价（upstream_prices 版本化价目，读/写两列，编辑即追加新版本）；
- * ③ 公开模型售价（成员加权派生，只读）。页头提供价目 JSON 一键导出 / 导入。
+ * ③ 公开模型售价（成员加权派生，只读）。页签头右侧提供价目 JSON 导入 / 导出。
+ * 页级标题由模型管理页的 PageHeader 提供，这里不再重复 h1。
  */
-export function PricingPage() {
+export function PricingTab() {
   const { can, isPending } = usePermissions();
   const canReadPrices = can("prices:read");
   const canReadPublicModels = can("public_models:read");
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-h1 font-semibold tracking-tight text-title">价目管理</h1>
-          <p className="mt-1 text-2sm text-faint">
-            上游进价与倍率是计费的现行权威（ADR-020）；公开模型售价按成员加权派生，只读。
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-2sm text-faint">
+          上游进价与倍率是计费的现行权威（ADR-020）；公开模型售价按成员加权派生，只读。
+        </p>
         <PriceIoActions
           canExport={!isPending && can("upstream_models:read")}
           canImport={!isPending && can("upstream_models:write")}
         />
-      </header>
+      </div>
 
       <UpstreamPricesSection />
       {canReadPrices ? (

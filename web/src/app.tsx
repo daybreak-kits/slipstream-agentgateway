@@ -27,10 +27,6 @@ const PAGE_MODULES = {
   logs: lazy(() => import("./pages/logs").then((m) => ({ default: m.LogsPage }))),
   playground: lazy(() => import("./pages/playground").then((m) => ({ default: m.PlaygroundPage }))),
   models: lazy(() => import("./pages/models").then((m) => ({ default: m.ModelsPage }))),
-  pricing: lazy(() => import("./pages/pricing").then((m) => ({ default: m.PricingPage }))),
-  pricing_redirect: lazy(() =>
-    import("./pages/pricing_redirect").then((m) => ({ default: m.PricingRedirect })),
-  ),
   upstreams: lazy(() => import("./pages/upstreams").then((m) => ({ default: m.UpstreamsPage }))),
   upstream_detail: lazy(() =>
     import("./pages/upstream_detail").then((m) => ({ default: m.UpstreamDetailPage })),
@@ -38,14 +34,10 @@ const PAGE_MODULES = {
   client_keys: lazy(() =>
     import("./pages/client_keys").then((m) => ({ default: m.ClientKeysPage })),
   ),
-  config_revisions: lazy(() =>
-    import("./pages/config_revisions").then((m) => ({ default: m.ConfigRevisionsPage })),
-  ),
   audits: lazy(() => import("./pages/audits").then((m) => ({ default: m.AuditLogsPage }))),
   "gateway-policies": lazy(() =>
     import("./pages/gateway-policies").then((m) => ({ default: m.GatewayPoliciesPage })),
   ),
-  roles: lazy(() => import("./pages/roles").then((m) => ({ default: m.AdminsPage }))),
   users: lazy(() => import("./pages/users").then((m) => ({ default: m.UsersPage }))),
   settings: lazy(() => import("./pages/settings").then((m) => ({ default: m.SettingsPage }))),
   ops_settings: lazy(() =>

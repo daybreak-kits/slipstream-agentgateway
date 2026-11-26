@@ -58,6 +58,53 @@ describe("DataTable 服务端模式（票 52）", () => {
     expect(html).toContain("总计 3 条");
   });
 
+  it("工具栏右端动作与列设置排在同一行（权限裁剪后右侧不留空档，R02-010）", () => {
+    const html = render({
+      columns,
+      data: [],
+      storageKey: "slipstream.cols.test",
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 0,
+        search: "",
+        onSearchChange: () => undefined,
+        searchPlaceholder: "搜索名称",
+        toolbar: createElement("span", null, "状态筛选"),
+        toolbarEnd: createElement("button", null, "新建密钥"),
+        searchGrow: true,
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+    });
+    // 页面主按钮进入工具条右端（不再单独占一行、把左侧留白留在上面）。
+    expect(html).toContain("新建密钥");
+    expect(html.indexOf("新建密钥")).toBeGreaterThan(html.indexOf("搜索名称"));
+    expect(html.indexOf("列设置")).toBeGreaterThan(html.indexOf("新建密钥"));
+    // 空位交给搜索框伸展，而不是留在右侧。
+    expect(html).toContain("flex-1");
+  });
+
+  it("未声明 searchGrow 时保持原来的搜索框宽度与工具条布局", () => {
+    const html = render({
+      columns,
+      data: [],
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 0,
+        search: "",
+        onSearchChange: () => undefined,
+        searchPlaceholder: "搜索名称",
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+    });
+    expect(html).toContain("max-w-64");
+  });
+
   it("服务端排序只在 sortableColumns 里的列上出现可点表头", () => {
     const html = render({
       columns: [

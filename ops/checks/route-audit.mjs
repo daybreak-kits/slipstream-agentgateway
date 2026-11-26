@@ -99,22 +99,44 @@ for (const route of routes) {
  * 不再按「第一个 : 前的整段」找精确父路径（那会对多段动态路由误报回退）。 */
 for (const route of routes) {
   if (!route.path.includes(":") || route.nav) continue;
-  const parent = routes.find((other) => Boolean(other.nav) && route.path.startsWith(other.path + "/"));
+  // 父路由带导航，或是不占侧栏但仍是页面的入口（offNavHeading，如顶栏菜单里的 /settings）。
+  const parent = routes.find(
+    (other) => Boolean(other.nav || other.offNavHeading) && route.path.startsWith(other.path + "/"),
+  );
   if (!parent) {
     warnings.push("动态路由 " + route.path + " 没有带导航的父路由，页头标题会回退为 Slipstream");
   }
 }
 
+// W10 票62：parity 条目可以落在某个页签上（tab），此时页签缺失也算缺口。
 const PARITY = [
-  ["/dashboard", "数据看板（W1 t3 认领）"],
-  ["/logs", "使用日志+详情抽屉（W1 t2 认领）"],
-  ["/playground", "模型试验，FEATURE-PARITY 标注必须保留（W1 t6 认领）"],
-  ["/roles", "RBAC 管理员（W1 t4 认领；ADR-023 改名角色管理）"],
-  ["/users", "用户与余额/充值（W1 t4 认领）"],
-  ["/login", "登录+ProtectedRoute（FEATURE-PARITY §1 要求保留，未见认领）"],
+  { path: "/dashboard", why: "数据看板（W1 t3 认领）" },
+  { path: "/logs", why: "使用日志+详情抽屉（W1 t2 认领）" },
+  { path: "/playground", why: "模型试验，FEATURE-PARITY 标注必须保留（W1 t6 认领）" },
+  {
+    path: "/users",
+    tab: "roles",
+    why: "RBAC 管理员（W1 t4 认领；ADR-023 改名角色管理，W10 票62 并进用户管理「角色」页签）",
+  },
+  { path: "/users", why: "用户与余额/充值（W1 t4 认领）" },
+  { path: "/login", why: "登录+ProtectedRoute（FEATURE-PARITY §1 要求保留，未见认领）" },
 ];
-for (const [routePath, why] of PARITY) {
-  if (!routes.some((route) => route.path === routePath)) warnings.push("FEATURE-PARITY 缺口：" + routePath + "（" + why + "）");
+for (const item of PARITY) {
+  const route = routes.find((candidate) => candidate.path === item.path);
+  const tabOk =
+    item.tab === undefined || (route && Array.isArray(route.tabs) && route.tabs.some((tab) => tab.key === item.tab));
+  if (!route || !tabOk) {
+    const where = item.tab === undefined ? item.path : item.path + "?tab=" + item.tab;
+    warnings.push("FEATURE-PARITY 缺口：" + where + "（" + item.why + "）");
+  }
+}
+// 票62 合并说明（路由数从 27 收到 18：三条独立页并进页签，六个旧入口重定向删除）。
+for (const [merged, why] of [
+  ["/pricing -> /models?tab=pricing", "价目管理"],
+  ["/roles -> /users?tab=roles", "角色管理"],
+  ["/config-revisions -> /gateway-policies?tab=revisions", "配置版本"],
+]) {
+  info.push("票62 合并：" + merged + "（" + why + " 并进页签）");
 }
 info.push("FEATURE-PARITY 的 /api-keys 现实现为 /client-keys（语义一致，命名与 parity 文档不一致，待定）");
 
