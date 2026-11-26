@@ -187,6 +187,9 @@ jobs:
       - name: Contract artifacts are current
         run: python ops/contract/gen_ts.py --check
 
+      - name: Authorization gate (every /api/ operation needs a session)
+        run: python ops/checks/authz_gate.py
+
       - name: mypy ratchet (zero new errors)
         run: python ops/checks/mypy_ratchet.py
 

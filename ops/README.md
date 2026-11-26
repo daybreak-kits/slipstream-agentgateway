@@ -80,6 +80,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `backend-import-lint` | `python api/.venv/Scripts/python.exe ops/checks/import_lint.py` | <1s | 系统层不许直接依赖具体适配层实现（l03_adapters） | 把实现挪回 `l03_adapters`，系统层经端口/依赖注入拿；确需放行的写进脚本白名单并同步 `docs/SYSTEM-BOUNDARY.md` 第 5 节 |
 | `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
 | `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
+| `repo-authz-gate` | `python api/.venv/Scripts/python.exe ops/checks/authz_gate.py` | ~2s | `/api/` 下每个操作不带登录必须 401；白名单只有登录、登出、健康检查三条，脚本还会注入一个免登录接口自证能抓到漏挂鉴权 | 按打印的 METHOD 路径找对应 router；改白名单必须同时改 `api/src/l06_api/auth_middleware.py` 的 `EXEMPT_PATHS` 与脚本里的 `WHITELIST` |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
 | `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，225 例） | `npx vitest run <文件>` 单跑 |
