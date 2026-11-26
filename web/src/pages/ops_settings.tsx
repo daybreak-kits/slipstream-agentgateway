@@ -2,8 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2, ScrollText, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
-import { toast } from "@/lib/notify";
-
 import { fmtMs } from "@/lib/format";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
 import {
@@ -35,6 +33,14 @@ import { controlPlane } from "@/lib/control-plane";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
+import {
+  SAVE_PENDING_LABEL,
+  SaveFeedback,
+  announceSaveApplied,
+  announceSaveFailed,
+  saveFailureReason,
+  useSaveFeedback,
+} from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { CONNECTION_QUERY_KEY, useConnection, validateBaseUrl } from "@/lib/settings-ia";
@@ -49,7 +55,12 @@ type SectionKey = "connection" | "system" | "runtime";
 const SECTIONS: Array<{ key: SectionKey; label: string; hint: string; icon: typeof Link2 }> = [
   { key: "connection", label: "连接地址", hint: "所有用户共用的统一接入地址", icon: Link2 },
   { key: "system", label: "系统参数", hint: "计量、时区、留存与默认限流", icon: Settings2 },
-  { key: "runtime", label: "运行信息", hint: "环境变量型配置，只读", icon: ScrollText },
+  {
+    key: "runtime",
+    label: "系统状态",
+    hint: "运行信息与手动下发（失败后重试用）",
+    icon: ScrollText,
+  },
 ];
 
 function validateField(field: SettingFieldDef, raw: string): string | null {
@@ -93,12 +104,15 @@ function FieldTile({
     mutationFn: (next: string) =>
       controlPlane.settings.saveSettings({ [field.key]: next }, version),
     onSuccess: () => {
-      toast.success(field.label + " 已保存");
+      announceSaveApplied(field.label + " 已保存，基座网关已确认");
       setEditing(false);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
     },
-    onError: (mutationError) => setError(conflictNoticeOf(mutationError) === null ? mutationError.message : null),
+    onError: (mutationError) => {
+      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
+      announceSaveFailed(mutationError);
+    },
   });
 
   const start = () => {
@@ -185,7 +199,8 @@ function FieldTile({
           {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
           <div className="flex gap-1.5">
             <Button variant="primary" size="sm" disabled={save.isPending} onClick={commit}>
-              <ACTION_ICONS.save className="h-3.5 w-3.5" /> {save.isPending ? "保存中…" : "保存"}
+              <ACTION_ICONS.save className="h-3.5 w-3.5" />{" "}
+              {save.isPending ? SAVE_PENDING_LABEL : "保存"}
             </Button>
             <Button
               variant="ghost"
@@ -224,12 +239,15 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
     mutationFn: (next: string) =>
       controlPlane.settings.saveSettings({ gateway_base_url: next }, version),
     onSuccess: () => {
-      toast.success("连接地址已保存", { description: "所有用户的连接密钥页与概览会读取同一地址" });
+      announceSaveApplied("连接地址已保存，基座网关已确认；所有用户读同一地址");
       setError(null);
       void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
     },
-    onError: (mutationError) => setError(conflictNoticeOf(mutationError) === null ? mutationError.message : null),
+    onError: (mutationError) => {
+      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
+      announceSaveFailed(mutationError);
+    },
   });
 
   useEffect(() => {
@@ -327,7 +345,9 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
                     }}
                     reloading={save.isPending}
                   />
-                  {error !== null && <p className="text-2xs text-danger-text">保存失败：{error}</p>}
+                  {error !== null && (
+                    <p className="text-2xs text-danger-text">这次没有生效：{error}</p>
+                  )}
                 </div>
               </DirtyField>
               {canWrite ? (
@@ -343,6 +363,7 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
                   <DirtySaveButton
                     dirty={isDirty}
                     pending={save.isPending}
+                    savingLabel={SAVE_PENDING_LABEL}
                     onClick={() => save.mutate(value.trim())}
                     disabled={clientError !== null}
                   >
@@ -428,51 +449,78 @@ function SystemSection({
   );
 }
 
-/** 运营设置·运行信息：环境变量型配置，只读。 */
-function RuntimeSection({ items }: { items: SettingsItem[] }) {
+/** 运营设置·系统状态：运行信息只读；手动下发只保留这一个入口，用于失败后重试。 */
+function RuntimeSection({ items, canWrite }: { items: SettingsItem[]; canWrite: boolean }) {
   const runInfo = items.filter((item) => isRunInfoKey(item.key));
+  const apply = useMutation({
+    mutationFn: () => controlPlane.config.apply("运营设置·失败后重试手动下发"),
+  });
+  const applyFeedback = useSaveFeedback(apply, {
+    idleButtonLabel: "手动下发",
+    describeApplied: (revision) => "已下发，配置修订 " + revision.id + "；新配置对经网关的请求生效",
+  });
   return (
     <SectionCard
-      title="运行信息（只读）"
-      description="来自控制面环境变量（SLIPSTREAM_*），界面上不可修改；变更需要改部署配置后重启。"
+      title="系统状态（运行信息只读）"
+      description="来自控制面环境变量（SLIPSTREAM_*），界面上不可修改；变更需要改部署配置后重启。常规保存会自动下发，这里的「手动下发」只用于失败后重试。"
+      actions={
+        canWrite ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={apply.isPending}
+            title="失败后重试用；成功保存会自动下发，不需要手动点"
+            onClick={() => {
+              if (!apply.isPending) apply.mutate();
+            }}
+          >
+            <ACTION_ICONS.deploy className="h-3.5 w-3.5" /> {applyFeedback.buttonLabel}
+          </Button>
+        ) : undefined
+      }
     >
-      {runInfo.length === 0 ? (
-        <p className="text-2xs text-faint">
-          控制面未下发运行信息键（gateway_artifact_path / usage_poll_interval_s / client_key_length
-          / price_version）。
-        </p>
-      ) : (
-        <TableWrap className="rounded-md border border-border">
-          <Table>
-            <THead>
-              <tr>
-                <TH>配置项</TH>
-                <TH>值</TH>
-                <TH className="text-right">更新时间</TH>
-              </tr>
-            </THead>
-            <tbody>
-              {runInfo.map((item) => {
-                const known = RUN_INFO_KEYS.find((entry) => entry.key === item.key);
-                return (
-                  <TR key={item.key}>
-                    <TD>
-                      <div className="flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-title">{known?.label ?? item.label ?? item.key}</span>
-                        <span className="font-mono text-2xs text-faint">{item.key}</span>
-                      </div>
-                    </TD>
-                    <TD className="tnum">{item.value}</TD>
-                    <TD className="tnum text-right text-2xs text-faint">
-                      {item.updated_at ? fmtMs(Date.parse(item.updated_at)) : "-"}
-                    </TD>
-                  </TR>
-                );
-              })}
-            </tbody>
-          </Table>
-        </TableWrap>
-      )}
+      <div className="space-y-3">
+        <SaveFeedback feedback={applyFeedback} />
+        {runInfo.length === 0 ? (
+          <p className="text-2xs text-faint">
+            控制面未下发运行信息键（gateway_artifact_path / usage_poll_interval_s /
+            client_key_length / price_version）。
+          </p>
+        ) : (
+          <TableWrap className="rounded-md border border-border">
+            <Table>
+              <THead>
+                <tr>
+                  <TH>配置项</TH>
+                  <TH>值</TH>
+                  <TH className="text-right">更新时间</TH>
+                </tr>
+              </THead>
+              <tbody>
+                {runInfo.map((item) => {
+                  const known = RUN_INFO_KEYS.find((entry) => entry.key === item.key);
+                  return (
+                    <TR key={item.key}>
+                      <TD>
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <span className="text-title">
+                            {known?.label ?? item.label ?? item.key}
+                          </span>
+                          <span className="font-mono text-2xs text-faint">{item.key}</span>
+                        </div>
+                      </TD>
+                      <TD className="tnum">{item.value}</TD>
+                      <TD className="tnum text-right text-2xs text-faint">
+                        {item.updated_at ? fmtMs(Date.parse(item.updated_at)) : "-"}
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </tbody>
+            </Table>
+          </TableWrap>
+        )}
+      </div>
     </SectionCard>
   );
 }
@@ -574,13 +622,13 @@ export function OpsSettingsPage() {
               <Skeleton className="h-40 w-full" />
             ) : settings.isError ? (
               <ErrorState
-                title="运行信息加载失败"
+                title="系统状态加载失败"
                 description={settings.error.message}
                 onRetry={() => void settings.refetch()}
                 retrying={settings.isFetching}
               />
             ) : (
-              <RuntimeSection items={items} />
+              <RuntimeSection items={items} canWrite={canWrite} />
             ))}
         </div>
       </div>
