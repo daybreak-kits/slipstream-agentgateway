@@ -17,7 +17,6 @@ _EXPECTED = [
     "latency<200",
     "ttft>300",
     "cache>30",
-    "stream:true",
 ]
 
 

@@ -219,16 +219,20 @@ def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessio
     assert ids("status:429") == {"evt_error"}
     assert ids("status:4xx") == {"evt_error"}
     assert ids("status:5xx") == set()
-    assert ids("stream:true") == {"evt_stream"}
-    assert ids("stream:false") == {"evt_error", "evt_embed"}
+    # Ticket 46: stream: is no longer a filter; it is searched like any keyword.
+    assert ids("stream:true") == set()
     assert ids("cache>10") == {"evt_stream"}
     assert ids("ttft>300") == {"evt_stream"}
     assert ids("latency>1000") == {"evt_stream"}
     assert ids("latency<100") == {"evt_embed"}
     assert ids("model:embed") == {"evt_embed"}
     assert ids("upstream:testv") == {"evt_stream", "evt_error", "evt_embed"}
+    assert ids("flagship") == {"evt_stream", "evt_error"}
+    # Ticket 46: bare keywords cover the indexed event text columns; here the
+    # api_key_id column contains "alice". The user display name is matched by
+    # user:, not by a bare keyword.
     assert ids("alice") == {"evt_stream", "evt_embed"}
-    assert ids("user:alice status:200 stream:true") == {"evt_stream"}
+    assert ids("user:alice status:200") == {"evt_stream", "evt_embed"}
 
     bad_tokens = (
         "status:ok",
@@ -236,7 +240,6 @@ def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessio
         "latency>abc",
         "ttft>-1",
         "cache>120",
-        "stream:maybe",
         "user:",
     )
     for bad in bad_tokens:

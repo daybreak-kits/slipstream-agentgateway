@@ -1,8 +1,21 @@
-"""Log query syntax: one token table, one parsed predicate, two matchers.
+"""Log query syntax: one token table, one parsed predicate, one indexed matcher.
 
 The HTTP layer only reads the query string and turns AppError into the shared
-422 envelope. Token semantics live here: parsing, the SQL pushdown clauses and
-the in-memory keyword matcher are all driven by the same ParsedLogQuery.
+422 envelope. Token semantics live here: parsing and the SQL pushdown clauses
+are all driven by the same ParsedLogQuery.
+
+Bare keywords are continuous character fragments, case-insensitively, over the
+usage-event text columns and the raw attachment. The index behind them is
+dialect-specific (ticket 46, migration 0002):
+
+- SQLite: FTS5 trigram tables over the same columns (MATCH for fragments of
+  three or more characters; shorter fragments fall back to LIKE because the
+  trigram tokenizer cannot index them).
+- PostgreSQL: pg_trgm GIN indexes over the same columns, queried with ILIKE so
+  the index is usable for fragments of three or more characters.
+
+Keep EVENT_SEARCH_COLUMNS in step with the column list in
+alembic/versions/0002_log_search_indexes.py.
 
 The exported token catalog is also the source for the console's query-syntax
 help; the frontend must not keep a second copy of this list.
@@ -10,12 +23,12 @@ help; the frontend must not keep a second copy of this list.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
+from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import Integer, Numeric, Text, and_, case, func, literal, or_, select
+from sqlalchemy import Integer, Text, and_, case, column, func, literal, or_, select, table, text
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UsageEventPayloadORM, UserORM
@@ -45,16 +58,37 @@ QUERY_TOKEN_SPECS = (
     QueryTokenSpec("latency<200", "总耗时小于 N 毫秒（0 耗时不匹配）", "latency<200"),
     QueryTokenSpec("ttft>300", "首字时间大于 N 毫秒", "ttft>300"),
     QueryTokenSpec("cache>30", "缓存命中比例大于 N%（0 至 100）", "cache>30"),
-    QueryTokenSpec(
-        "stream:true",
-        "只看流式（true）或非流式（false）请求",
-        "stream:true",
-    ),
 )
 
 
 def query_token_specs() -> list[QueryTokenSpec]:
     return list(QUERY_TOKEN_SPECS)
+
+
+#: Usage-event text columns covered by the full-text index (ticket 46).
+#: Migration 0002 creates the SQLite FTS5 columns and the PostgreSQL GIN
+#: indexes over exactly this set.
+EVENT_SEARCH_COLUMNS = (
+    GatewayUsageEventORM.event_id,
+    GatewayUsageEventORM.requested_model,
+    GatewayUsageEventORM.public_model,
+    GatewayUsageEventORM.request_upstream_model,
+    GatewayUsageEventORM.upstream_model,
+    GatewayUsageEventORM.upstream_name,
+    GatewayUsageEventORM.api_key_id,
+    GatewayUsageEventORM.api_key_name,
+    GatewayUsageEventORM.error,
+    GatewayUsageEventORM.correlation_key,
+)
+
+#: Lightweight handles to the FTS5 tables migration 0002 creates. They are not
+#: part of Base.metadata: SQLite owns them and Alembic created them with raw DDL.
+_EVENT_FTS = table("usage_event_fts", column("event_id"))
+_PAYLOAD_FTS = table("usage_payload_fts", column("event_id"))
+
+#: The trigram tokenizer (SQLite) and pg_trgm need at least three characters to
+#: use the index. Shorter fragments still match correctly through a scan.
+_TRIGRAM_MIN_CHARS = 3
 
 
 @dataclass(slots=True)
@@ -70,21 +104,12 @@ class ParsedLogQuery:
     max_latency: int = 0
     min_ttft: int = 0
     min_cache_ratio: float = -1.0
-    stream: bool | None = None
     keywords: list[str] = dc_field(default_factory=list)
 
 
 _STATUS_TOKEN = re.compile(r"^([1-5])(\d\d|xx)$")
 _COUNT_TOKEN = re.compile(r"^\d+$")
 _RATIO_TOKEN = re.compile(r"^\d+(?:\.\d+)?$")
-_STREAM_TOKENS: dict[str, bool] = {
-    "true": True,
-    "1": True,
-    "yes": True,
-    "false": False,
-    "0": False,
-    "no": False,
-}
 
 
 def _query_bad(token: str, hint: str) -> AppError:
@@ -147,76 +172,111 @@ def parse_log_query(query: str) -> ParsedLogQuery:
                 parsed.min_ttft = _count_after(token, "ttft>")
             elif token.startswith("cache>"):
                 parsed.min_cache_ratio = _ratio_after(token, "cache>")
-            elif token.startswith("stream:"):
-                value = token[len("stream:") :].lower()
-                if value not in _STREAM_TOKENS:
-                    raise _query_bad(token, "stream: 只接受 true / false")
-                parsed.stream = _STREAM_TOKENS[value]
             else:
                 parsed.keywords.append(token.lower())
     return parsed
 
 
-def _keyword_haystack(
-    row: GatewayUsageEventORM,
-    *,
-    identity: tuple[str, str, str],
-    raw: dict,
-) -> str:
-    """Bare keywords search the neutral facts plus the diagnostic attachment."""
-    _, user_name, api_key_label = identity
-    return json.dumps(
-        {
-            "id": row.event_id,
-            "models": [row.public_model, row.upstream_model, row.upstream_name],
-            "requested_model": row.requested_model,
-            "correlation_key": row.correlation_key,
-            "error": row.error,
-            "identity": [user_name, api_key_label, row.api_key_id],
-            "raw": raw,
-        },
-        ensure_ascii=False,
-    ).lower()
+def _fts_phrase(keyword: str) -> str:
+    """One literal FTS5 phrase; a double quote inside is escaped by doubling."""
+    return '"' + keyword.replace('"', '""') + '"'
 
 
-def matches_keywords(
-    row: GatewayUsageEventORM,
-    *,
-    identity: tuple[str, str, str],
-    raw: dict,
-    keywords: list[str],
-) -> bool:
-    haystack = _keyword_haystack(row, identity=identity, raw=raw)
-    return all(keyword in haystack for keyword in keywords)
+def _sqlite_fts_clause(keyword: str):
+    """Event ids whose indexed event text or attachment contains the fragment."""
+    phrase = _fts_phrase(keyword)
+    event_hits = select(_EVENT_FTS.c.event_id).where(
+        text("usage_event_fts MATCH :event_keyword").bindparams(event_keyword=phrase)
+    )
+    payload_hits = select(_PAYLOAD_FTS.c.event_id).where(
+        text("usage_payload_fts MATCH :payload_keyword").bindparams(payload_keyword=phrase)
+    )
+    return or_(
+        GatewayUsageEventORM.event_id.in_(event_hits),
+        GatewayUsageEventORM.event_id.in_(payload_hits),
+    )
 
 
-def _log_stream_expr():
-    """SQL twin of stream_verdict over the neutral column + ttft, usable in WHERE."""
-    verdict = GatewayUsageEventORM.is_stream
-    ttft = func.coalesce(GatewayUsageEventORM.time_to_first_token_ms, 0)
-    streamed = func.cast(verdict, Integer)
-    return case((verdict.is_not(None), streamed), else_=case((ttft > 0, 1), else_=0))
-
-
-def _log_has_error_expr():
-    """SQL twin of bool(row.error): the normalized error column decides."""
-    return case((GatewayUsageEventORM.error != literal(""), 1), else_=0)
-
-
-def _log_cache_expr():
-    """(cached tokens, ratio) mirroring cache_ratio; SQLite rounds half away from zero."""
-    cached = func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0)
-    prompt = func.coalesce(GatewayUsageEventORM.input_tokens, 0)
-    denominator = case((prompt >= cached, prompt), else_=prompt + cached)
-    raw_ratio = cached * 100.0 / func.nullif(denominator, 0)
-    ratio = func.round(func.cast(raw_ratio, Numeric(10, 4)), 1)
-    return cached, ratio
+def _like_pattern(keyword: str) -> str:
+    """Lower-cased contains pattern; LIKE wildcards in the keyword are escaped."""
+    escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def _like_contains(expression, token: str):
-    """Lower-cased substring match; LIKE wildcards in the token are escaped."""
-    escaped = token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return func.lower(func.coalesce(expression, "")).like(f"%{escaped}%", escape="\\")
+    """Portable case-insensitive substring test used below the trigram limit."""
+    return func.lower(func.coalesce(expression, "")).like(_like_pattern(token), escape="\\")
+
+
+def _ilike_contains(expression, token: str):
+    """PostgreSQL ILIKE: the pg_trgm GIN index on the bare column can serve it."""
+    return expression.ilike(_like_pattern(token), escape="\\")
+
+
+def _payload_text(dialect: str):
+    """The raw attachment as searchable text (JSONB needs an explicit cast)."""
+    payload = UsageEventPayloadORM.payload
+    return func.cast(payload, Text) if dialect == "postgresql" else payload
+
+
+def _sqlite_payload_scan_clause(keyword: str):
+    r"""Attachment fragment below the trigram limit, over the decoded JSON values.
+
+    SQLAlchemy stores non-ASCII JSON as \uXXXX escapes on SQLite, so a plain
+    LIKE on the column would miss Chinese text; json_tree exposes the decoded
+    keys and values (the same text the FTS trigger indexes).
+    """
+    pattern = _like_pattern(keyword)
+    hits = text(
+        "SELECT usage_event_payloads.event_id FROM usage_event_payloads "
+        "WHERE EXISTS ("
+        "SELECT 1 FROM json_tree(usage_event_payloads.payload) "
+        "WHERE lower(coalesce(key, '') || ' ' || coalesce(value, '')) "
+        "LIKE :payload_pattern ESCAPE '\\'"
+        ")"
+    ).bindparams(payload_pattern=pattern)
+    return GatewayUsageEventORM.event_id.in_(hits)
+
+
+def _scan_keyword_clause(keyword: str, dialect: str):
+    """Sub-trigram fragment: the index cannot answer, a scan still can.
+
+    The attachment lives in another table, so it is reached through an IN
+    subquery instead of joining it into the outer statement (a bare column
+    reference would add usage_event_payloads to the FROM list and duplicate
+    every event).
+    """
+    if dialect == "postgresql":
+        event_matches = [
+            _ilike_contains(column_expr, keyword) for column_expr in EVENT_SEARCH_COLUMNS
+        ]
+        payload_hits = select(UsageEventPayloadORM.event_id).where(
+            _ilike_contains(_payload_text(dialect), keyword)
+        )
+        return or_(*event_matches, GatewayUsageEventORM.event_id.in_(payload_hits))
+    event_matches = [_like_contains(column_expr, keyword) for column_expr in EVENT_SEARCH_COLUMNS]
+    return or_(*event_matches, _sqlite_payload_scan_clause(keyword))
+
+
+def keyword_filter_clauses(keywords: list[str], *, dialect: str) -> list:
+    """One AND clause per bare keyword, matched as a continuous character fragment.
+
+    The same predicate must hold on both supported dialects: SQLite asks the
+    FTS5 trigram tables with MATCH, PostgreSQL asks pg_trgm with ILIKE. Short
+    fragments use the portable LIKE/ILIKE form on both.
+    """
+    clauses: list = []
+    for keyword in keywords:
+        if dialect == "postgresql":
+            clauses.append(_scan_keyword_clause(keyword, dialect))
+        elif dialect == "sqlite":
+            if len(keyword) >= _TRIGRAM_MIN_CHARS:
+                clauses.append(_sqlite_fts_clause(keyword))
+            else:
+                clauses.append(_scan_keyword_clause(keyword, dialect))
+        else:
+            raise RuntimeError(f"日志全文检索不支持数据库方言：{dialect}")
+    return clauses
 
 
 def _masked_key_label_expr():
@@ -229,6 +289,22 @@ def _masked_key_label_expr():
             .concat(func.coalesce(ApiKeyORM.key_suffix, ""))
         ),
     )
+
+
+def _cache_min_clause(min_ratio: float):
+    """cache>N with the ledger's ratio, in portable integer arithmetic.
+
+    The legacy SQL rounded the percentage to one decimal (half away from zero)
+    and then compared with the threshold. The same value is computed as
+    round(cached*1000/denominator) using integer division, which SQLite and
+    PostgreSQL both truncate identically; no CASE or ROUND call is needed.
+    """
+    cached = func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0)
+    prompt = func.coalesce(GatewayUsageEventORM.input_tokens, 0)
+    denominator = func.nullif(prompt + func.cast(cached > prompt, Integer) * cached, 0)
+    rounded_tenths = (cached * 2000 + denominator) / (2 * denominator)
+    threshold = int((Decimal(str(min_ratio)) * 10).to_integral_value(rounding=ROUND_CEILING))
+    return and_(cached > 0, rounded_tenths >= threshold)
 
 
 def filter_clauses(
@@ -284,122 +360,13 @@ def filter_clauses(
         ttft = func.coalesce(GatewayUsageEventORM.time_to_first_token_ms, 0)
         clauses.append(ttft > parsed.min_ttft)
     if parsed.min_cache_ratio >= 0:
-        cached, ratio = _log_cache_expr()
-        clauses.append(and_(cached > 0, ratio >= parsed.min_cache_ratio))
-    if parsed.stream is not None:
-        clauses.append(_log_stream_expr() == (1 if parsed.stream else 0))
-    if has_error is not None:
-        clauses.append(_log_has_error_expr() == (1 if has_error else 0))
+        clauses.append(_cache_min_clause(parsed.min_cache_ratio))
+    if has_error is True:
+        clauses.append(GatewayUsageEventORM.error != "")
+    elif has_error is False:
+        clauses.append(GatewayUsageEventORM.error == "")
     if from_ms:
         clauses.append(GatewayUsageEventORM.started_at_ms >= from_ms)
     if to_ms:
         clauses.append(GatewayUsageEventORM.started_at_ms < to_ms)
     return clauses, needs_identity
-
-
-_PREFILTER_TOKEN = re.compile(r"^[a-z0-9._@/+:-]+$")
-_PREFILTER_LETTER = re.compile(r"[a-df-z]")
-_LOG_HAYSTACK_TEMPLATE = json.dumps(
-    {
-        "id": "",
-        "models": ["", "", ""],
-        "requested_model": "",
-        "correlation_key": "",
-        "error": "",
-        "identity": ["", "", ""],
-        "raw": {},
-    },
-    ensure_ascii=False,
-).lower()
-
-
-def _non_ascii(expression, dialect: str):
-    """Any character outside printable ASCII (case folding differs there)."""
-    if dialect == "postgresql":
-        return expression.op("~")("[^ -~]")
-    return expression.op("GLOB")("*[^ -~]*")
-
-
-def _haystack_fallback(raw_column, dialect: str):
-    """Rows a plain LIKE prefilter could miss: escapes, non-ASCII and null identities."""
-
-    def non_ascii(expression):
-        return _non_ascii(expression, dialect)
-
-    if dialect == "postgresql":
-        escaped_u = func.strpos(raw_column, "\\u") > 0
-    else:
-        escaped_u = func.instr(raw_column, "\\u") > 0
-    return or_(
-        non_ascii(raw_column),
-        non_ascii(GatewayUsageEventORM.requested_model),
-        non_ascii(GatewayUsageEventORM.correlation_key),
-        non_ascii(GatewayUsageEventORM.error),
-        non_ascii(GatewayUsageEventORM.event_id),
-        non_ascii(GatewayUsageEventORM.public_model),
-        non_ascii(GatewayUsageEventORM.upstream_model),
-        non_ascii(GatewayUsageEventORM.upstream_name),
-        non_ascii(GatewayUsageEventORM.api_key_id),
-        non_ascii(ApiKeyORM.user_id),
-        non_ascii(ApiKeyORM.prefix),
-        non_ascii(ApiKeyORM.key_suffix),
-        non_ascii(UserORM.name),
-        escaped_u,
-        GatewayUsageEventORM.api_key_id.is_(None),
-    )
-
-
-def payload_text_column():
-    """The raw attachment as text for LIKE prefiltering, correlated to the event row.
-
-    Payloads live in usage_event_payloads now; JSONB is cast to text because LIKE
-    is not defined for it. The exact in-memory check still runs on the parsed
-    payload, so this only narrows the SQL window.
-    """
-    return (
-        select(func.cast(UsageEventPayloadORM.payload, Text))
-        .where(UsageEventPayloadORM.event_id == GatewayUsageEventORM.event_id)
-        .correlate(GatewayUsageEventORM)
-        .scalar_subquery()
-    )
-
-
-def keyword_prefilter(
-    keywords: list[str], *, raw_column, dialect: str = "sqlite"
-) -> tuple[list, bool]:
-    """SQL LIKE window for bare keywords, or none when a token cannot be pushed down.
-
-    A token is pushed down only when it consists of characters JSON keeps verbatim
-    and carries a letter no number can: then any exact haystack match implies a LIKE
-    hit. The exact JSON check still runs on every row of the window, so this only
-    narrows the scan, never the result set.
-    """
-    if not keywords:
-        return [], False
-    for token in keywords:
-        if (
-            token in _LOG_HAYSTACK_TEMPLATE
-            or _PREFILTER_TOKEN.match(token) is None
-            or _PREFILTER_LETTER.search(token) is None
-        ):
-            return [], False
-    fallback = _haystack_fallback(raw_column, dialect)
-    clauses = [
-        or_(
-            _like_contains(raw_column, token),
-            _like_contains(GatewayUsageEventORM.requested_model, token),
-            _like_contains(GatewayUsageEventORM.correlation_key, token),
-            _like_contains(GatewayUsageEventORM.error, token),
-            _like_contains(GatewayUsageEventORM.event_id, token),
-            _like_contains(GatewayUsageEventORM.public_model, token),
-            _like_contains(GatewayUsageEventORM.upstream_model, token),
-            _like_contains(GatewayUsageEventORM.upstream_name, token),
-            _like_contains(GatewayUsageEventORM.api_key_id, token),
-            _like_contains(ApiKeyORM.user_id, token),
-            _like_contains(UserORM.name, token),
-            _like_contains(_masked_key_label_expr(), token),
-            fallback,
-        )
-        for token in keywords
-    ]
-    return clauses, True
