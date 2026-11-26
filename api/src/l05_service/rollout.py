@@ -4,11 +4,30 @@ The data plane changes in exactly two ways: apply a freshly rendered revision or
 roll back to an archived one. Both live here so the archived row, its status
 vocabulary, the active-revision marker and the operator are decided once. Callers
 choose the failure policy explicitly instead of each re-inventing a try/except.
+
+W10 ticket 56 adds the one save→apply entry (ADR-037 保存即生效):
+
+* ``save_and_apply`` owns the five steps: take the process-wide apply turn,
+  write the business change (already staged in the caller's session by the route,
+  or through the ``save`` callback), render + validate in the same session, write
+  the config and key files, wait for the gateway's own confirmation (at most 30s;
+  an admin endpoint that is off counts as success), and only then commit the
+  business rows together with the archived revision;
+* a render/validate rejection rolls the save back and answers 422, a write or
+  confirmation failure rolls it back, records a failed revision in an independent
+  transaction and answers 502; a confirmation timeout first restores the previous
+  revision (and says 「基座网关当前运行的配置与系统记录不一致」 when even that fails);
+* the queue is process-wide and FIFO, so two saves never interleave their writes,
+  and a request whose rendered content equals the active revision is a no-op
+  success (manual retries always re-apply).
 """
 
 from __future__ import annotations
 
 import logging
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
@@ -19,7 +38,15 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
-from l03_adapters.spi import ApplyResult, DataPlaneAdapter, DataPlaneStatus, make_artifact
+from l02_domain.ir import GatewayIR
+from l03_adapters.spi import (
+    ApplyResult,
+    Artifact,
+    CredentialFile,
+    DataPlaneAdapter,
+    DataPlaneStatus,
+    make_artifact,
+)
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO
 from l05_service import rendering
@@ -27,6 +54,23 @@ from l05_service import rendering
 logger = logging.getLogger(__name__)
 
 FailurePolicy = Literal["raise", "keep-booked"]
+
+#: Marker on the request's Session once the queue dependency holds the turn.
+_QUEUE_HELD_KEY = "slipstream.rollout.queue_held"
+
+#: 票 56: the one wording for a failed restore after an unconfirmed apply.
+INCONSISTENT_CONFIG_MESSAGE = "基座网关当前运行的配置与系统记录不一致"
+
+#: 票 56: filesystem failures never echo the absolute path (W10 ticket 34).
+WRITE_FAILED_MESSAGE = "写入数据面配置失败（服务端文件系统错误，详见服务端日志）"
+
+
+class TriggerKind(StrEnum):
+    """Who asked for the apply (config_revisions.trigger, ADR-037)."""
+
+    MANUAL = "manual"
+    AUTO = "auto"
+    ROLLBACK = "rollback"
 
 
 class RevisionStatus(StrEnum):
@@ -45,6 +89,82 @@ class RolloutStatus:
     active_revision: ConfigRevisionORM | None
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedRollout:
+    """One fully rendered candidate, before anything is written to the data plane."""
+
+    revision: str
+    artifact: Artifact
+    ir: GatewayIR
+    credentials: tuple[CredentialFile, ...]
+    validation_note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RolloutOutcome:
+    """What one save→apply produced (the route only needs the revision)."""
+
+    revision: ConfigRevisionORM | None = None
+    saved: object = None
+    changed: bool = False
+    skipped: bool = False
+    confirmed: bool = False
+    unavailable: bool = False
+    detail: str = ""
+
+
+class _ApplyQueue:
+    """Process-wide FIFO gate: one save→apply at a time, in arrival order.
+
+    A ticket is taken when the request reaches the queue (the FastAPI dependency
+    runs before the endpoint body), so a request never holds a database write
+    lock while it waits for its turn.
+    """
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._next_ticket = 0
+        self._now_serving = 0
+        self._busy = False
+
+    @contextmanager
+    def turn(self, session: Session) -> Iterator[None]:
+        """Acquire the turn for this session; re-entrant for the same session."""
+        if session.info.get(_QUEUE_HELD_KEY):
+            yield
+            return
+        with self._condition:
+            ticket = self._next_ticket
+            self._next_ticket += 1
+            while self._busy or ticket != self._now_serving:
+                self._condition.wait()
+            self._busy = True
+        session.info[_QUEUE_HELD_KEY] = True
+        try:
+            yield
+        finally:
+            session.info.pop(_QUEUE_HELD_KEY, None)
+            with self._condition:
+                self._busy = False
+                self._now_serving = ticket + 1
+                self._condition.notify_all()
+
+
+_apply_queue = _ApplyQueue()
+
+
+@contextmanager
+def apply_queue_turn(session: Session) -> Iterator[None]:
+    """Take the apply turn before the handler runs (route dependency).
+
+    FastAPI may enter the dependency and run the endpoint on different worker
+    threads, so ownership is recorded on the request's Session (the one object
+    both share), never on a thread id.
+    """
+    with _apply_queue.turn(session):
+        yield
+
+
 class Rollout:
     """Apply, rollback, status and history over one session + injected driver."""
 
@@ -52,11 +172,305 @@ class Rollout:
         self._session = session
         self._adapter = adapter
 
+    # ---------------------------------------------------------------- save→apply
+
+    def save_and_apply(
+        self,
+        principal: str,
+        reason: str = "",
+        *,
+        trigger: TriggerKind = TriggerKind.AUTO,
+        save: Callable[[], object] | None = None,
+        deadline_s: float | None = None,
+        on_failure: FailurePolicy = "raise",
+    ) -> RolloutOutcome:
+        """One save: queue, render, write, confirm, then commit (ticket 56).
+
+        ``save`` runs inside the turn and the same transaction as the render;
+        HTTP routes pass None because their handler already staged the business
+        rows in this session (the queue dependency ran before the handler).
+        ``on_failure="keep-booked"`` is for background callers whose business
+        rows were committed before the apply (billing reconciliation): the
+        failure is recorded and returned instead of raised.
+        """
+        with _apply_queue.turn(self._session):
+            return self._save_and_apply_locked(
+                principal,
+                reason,
+                trigger=trigger,
+                save=save,
+                deadline_s=deadline_s,
+                on_failure=on_failure,
+            )
+
+    def _save_and_apply_locked(
+        self,
+        principal: str,
+        reason: str,
+        *,
+        trigger: TriggerKind,
+        save: Callable[[], object] | None,
+        deadline_s: float | None,
+        on_failure: FailurePolicy,
+    ) -> RolloutOutcome:
+        session = self._session
+        saved = self._run_save(save)
+        try:
+            prepared = self._prepare()
+        except rendering.NothingToRender:
+            # 保存成功但没有可下发的公开模型：提交业务行，不产生版本。
+            session.commit()
+            return RolloutOutcome(
+                saved=saved,
+                confirmed=True,
+                detail="没有可下发的公开模型，本次保存按成功处理",
+            )
+        except AppError as exc:
+            session.rollback()
+            raise self._as_save_validation_error(exc) from exc
+        previous = self._latest_active()
+        if (
+            trigger != TriggerKind.MANUAL
+            and previous is not None
+            and previous.artifact == prepared.artifact.content
+        ):
+            # 排队后渲染结果与当前生效版本完全一致：不重复下发，也不留新版本。
+            session.commit()
+            return RolloutOutcome(
+                revision=previous,
+                saved=saved,
+                skipped=True,
+                confirmed=True,
+                detail="内容与当前生效版本一致，未重复下发",
+            )
+        try:
+            self._adapter.materialize_credentials(prepared.credentials, prune=False)
+            result = self._adapter.apply(prepared.artifact)
+        except Exception as exc:  # noqa: BLE001 - one Chinese failure, no path leak
+            session.rollback()
+            logger.warning("下发写盘异常（principal=%s）", principal, exc_info=True)
+            self._record_failure(
+                prepared,
+                operator=principal,
+                reason=reason,
+                trigger=trigger,
+                detail=WRITE_FAILED_MESSAGE,
+                previous=previous,
+            )
+            if on_failure == "keep-booked":
+                return RolloutOutcome(saved=saved, detail=WRITE_FAILED_MESSAGE)
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                WRITE_FAILED_MESSAGE,
+                details={"revision": prepared.revision, "trigger": trigger.value},
+            ) from exc
+        if not result.ok:
+            session.rollback()
+            message = result.message or "数据面配置下发失败（已自动回滚上一版）"
+            self._record_failure(
+                prepared,
+                operator=principal,
+                reason=reason,
+                trigger=trigger,
+                detail=message,
+                previous=previous,
+                result=result,
+            )
+            if on_failure == "keep-booked":
+                return RolloutOutcome(saved=saved, detail=message)
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                message,
+                details={
+                    "revision": prepared.revision,
+                    "trigger": trigger.value,
+                    "errors": list(result.errors),
+                    "validation": result.validation_note,
+                    "file_hash": result.file_hash,
+                },
+            )
+        from l05_service.runtime_status import CONFIRM_DEADLINE_S, wait_for_sync
+
+        sync = wait_for_sync(
+            self._adapter,
+            deadline_s=CONFIRM_DEADLINE_S if deadline_s is None else deadline_s,
+            expected=prepared.ir,
+        )
+        if not sync.ok:
+            session.rollback()
+            restored, restore_detail = self._restore_previous(previous)
+            message = self._unconfirmed_message(sync.detail, previous, restored, restore_detail)
+            self._record_failure(
+                prepared,
+                operator=principal,
+                reason=reason,
+                trigger=trigger,
+                detail=message,
+                previous=previous,
+                result=result,
+            )
+            if on_failure == "keep-booked":
+                return RolloutOutcome(saved=saved, detail=message)
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                message,
+                details={
+                    "revision": prepared.revision,
+                    "trigger": trigger.value,
+                    "restored": restored,
+                    "waited_ms": sync.waited_ms,
+                },
+            )
+        row = self._archive(
+            revision=prepared.revision,
+            artifact=prepared.artifact.content,
+            artifact_hash=result.file_hash or result.applied_hash or prepared.artifact.hash,
+            result=result,
+            operator=principal,
+            reason=reason,
+            trigger=trigger,
+        )
+        self._prune_stale_credentials(prepared.credentials)
+        session.commit()
+        return RolloutOutcome(
+            revision=row,
+            saved=saved,
+            changed=True,
+            confirmed=sync.confirmed,
+            unavailable=sync.unavailable,
+            detail=sync.detail,
+        )
+
+    def _run_save(self, save: Callable[[], object] | None) -> object:
+        if save is None:
+            return None
+        try:
+            return save()
+        except BaseException:
+            self._session.rollback()
+            raise
+
+    def _prepare(self) -> PreparedRollout:
+        """Render + generic validation + driver validation, without writing files."""
+        # Flush the pending business writes first: sessions run with
+        # autoflush=False, so without this the render query would still see the
+        # pre-save rows and the save could push (and compare) a stale config.
+        self._session.flush()
+        revision = new_id("rev")
+        ir, credentials = rendering.build_render_plan(
+            self._session, revision=revision, adapter=self._adapter
+        )
+        validation = self._adapter.validate(ir)
+        if not validation.ok:
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                "适配器校验未通过，拒绝下发",
+                details={"errors": list(validation.errors)},
+            )
+        artifact = self._adapter.render(ir)
+        return PreparedRollout(
+            revision=revision,
+            artifact=artifact,
+            ir=ir,
+            credentials=tuple(credentials),
+            validation_note="; ".join(validation.warnings),
+        )
+
+    def _as_save_validation_error(self, exc: AppError) -> AppError:
+        """Render/validate rejection is a 422 for a save; anything else stays."""
+        if exc.code != ErrorCode.APPLY_FAILED:
+            return exc
+        return AppError(
+            ErrorCode.VALIDATION_ERROR,
+            exc.message,
+            details={**exc.details, "reason": "save_and_apply"},
+        )
+
+    def _unconfirmed_message(
+        self,
+        sync_detail: str,
+        previous: ConfigRevisionORM | None,
+        restored: bool,
+        restore_detail: str,
+    ) -> str:
+        head = f"基座网关未确认新配置生效（{sync_detail or '等待期间没有收到同步报告'}）"
+        if restored and previous is not None:
+            return f"{head}；已恢复上一版 {previous.id}，本次保存未生效"
+        tail = restore_detail or "没有可恢复的上一版"
+        return f"{head}；恢复上一版失败（{tail}）：{INCONSISTENT_CONFIG_MESSAGE}"
+
+    def _restore_previous(self, previous: ConfigRevisionORM | None) -> tuple[bool, str]:
+        """Put the previous revision back after an unconfirmed apply."""
+        if previous is None:
+            return False, "没有已记录的上一版"
+        try:
+            result = self._adapter.rollback(previous.id)
+        except Exception:  # noqa: BLE001 - restore is best effort, reported below
+            logger.warning("恢复上一版失败（rollback 抛异常）", exc_info=True)
+            result = None
+        if result is None or not result.ok:
+            try:
+                result = self._adapter.apply(make_artifact(previous.artifact, revision=previous.id))
+            except Exception as exc:  # noqa: BLE001 - report, never mask the timeout
+                logger.warning("恢复上一版失败（re-apply 抛异常）", exc_info=True)
+                return False, str(exc)[:200]
+        if result.ok:
+            return True, ""
+        return False, (result.message or "恢复上一版失败")[:200]
+
+    def _record_failure(
+        self,
+        prepared: PreparedRollout,
+        *,
+        operator: str,
+        reason: str,
+        trigger: TriggerKind,
+        detail: str,
+        previous: ConfigRevisionORM | None,
+        result: ApplyResult | None = None,
+    ) -> None:
+        """Archive a failed revision in an independent transaction (ADR-038).
+
+        The business transaction is already rolled back, so this row must be
+        written through its own Session bound to the same engine; a failure to
+        record never replaces the caller-visible error.
+        """
+        try:
+            bind = self._session.get_bind()
+            with Session(bind=bind, expire_on_commit=False, autoflush=False) as store:
+                row = ConfigRevisionORM(
+                    id=prepared.revision,
+                    artifact=prepared.artifact.content,
+                    artifact_hash=(
+                        result.file_hash
+                        if result is not None and result.file_hash
+                        else prepared.artifact.hash
+                    ),
+                    adapter_id=self._adapter.describe().adapter_id,
+                    operator=operator,
+                    reason=reason,
+                    trigger=trigger.value,
+                    status=RevisionStatus.FAILED.value,
+                    previous_revision_id=previous.id if previous is not None else None,
+                    error_detail=detail,
+                    validation_note=(
+                        result.validation_note if result is not None else prepared.validation_note
+                    ),
+                    created_at_ms=now_ms(),
+                )
+                REVISION_REPO.add(store, row)
+                store.commit()
+        except Exception:  # noqa: BLE001 - keep the original failure visible
+            logger.exception("记录失败的下发版本时出错（不影响本次错误响应）")
+
+    # ------------------------------------------------------------------ primitive
+
     def apply(
         self,
         principal: str,
         reason: str = "",
         *,
+        trigger: TriggerKind = TriggerKind.MANUAL,
         on_failure: FailurePolicy = "raise",
     ) -> ConfigRevisionORM | None:
         """Render the full desired state and archive one revision.
@@ -67,29 +481,14 @@ class Rollout:
         before archiving returns None. Callers that committed business rows before
         the rollout (top-ups) can therefore leave them booked without a bare except.
         """
-        revision = new_id("rev")
         try:
-            session = self._session
-            adapter = self._adapter
-            plan = rendering.build_render_plan(session, revision=revision, adapter=adapter)
-            ir, credentials = plan
-            # S3: the driver's own validate() is part of the SPI contract, so the apply
-            # flow must run it before rendering (a driver may reject IR that the generic
-            # checker accepts). Nothing is written when it fails.
-            validation = adapter.validate(ir)
-            if not validation.ok:
-                raise AppError(
-                    ErrorCode.APPLY_FAILED,
-                    "适配器校验未通过，拒绝下发",
-                    details={"errors": list(validation.errors)},
-                )
+            prepared = self._prepare()
             # Ticket 03: the adapter materializes its own credential files (write
             # phase only) so the candidate config's key references resolve when the
             # apply gate reads them; the whitelist cleanup runs after the apply
             # actually succeeded, never on a failed one.
-            adapter.materialize_credentials(credentials, prune=False)
-            artifact = adapter.render(ir)
-            result = adapter.apply(artifact)
+            self._adapter.materialize_credentials(prepared.credentials, prune=False)
+            result = self._adapter.apply(prepared.artifact)
         except AppError as exc:
             if on_failure == "raise":
                 raise
@@ -98,22 +497,23 @@ class Rollout:
             )
             return None
         row = self._archive(
-            revision=revision,
-            artifact=artifact.content,
-            artifact_hash=result.file_hash or result.applied_hash or artifact.hash,
+            revision=prepared.revision,
+            artifact=prepared.artifact.content,
+            artifact_hash=result.file_hash or result.applied_hash or prepared.artifact.hash,
             result=result,
             operator=principal,
             reason=reason,
+            trigger=trigger,
         )
         if result.ok:
-            self._prune_stale_credentials(credentials)
+            self._prune_stale_credentials(prepared.credentials)
             return row
         if on_failure == "raise":
             raise AppError(
                 ErrorCode.APPLY_FAILED,
                 result.message or "数据面配置下发失败（已自动回滚上一版）",
                 details={
-                    "revision": revision,
+                    "revision": prepared.revision,
                     "errors": list(result.errors),
                     "validation": result.validation_note,
                     "file_hash": result.file_hash,
@@ -166,6 +566,7 @@ class Rollout:
             result=result,
             operator=principal,
             reason=f"rollback to {revision_id}",
+            trigger=TriggerKind.ROLLBACK,
         )
         if not result.ok:
             raise AppError(
@@ -200,6 +601,7 @@ class Rollout:
         result: ApplyResult,
         operator: str,
         reason: str,
+        trigger: TriggerKind = TriggerKind.MANUAL,
     ) -> ConfigRevisionORM:
         """Insert the revision row; a successful apply also supersedes the old actives."""
         previous_rows = self._active_rows()
@@ -210,6 +612,7 @@ class Rollout:
             adapter_id=self._adapter.describe().adapter_id,
             operator=operator,
             reason=reason,
+            trigger=trigger.value,
             status=(RevisionStatus.ACTIVE if result.ok else RevisionStatus.FAILED).value,
             previous_revision_id=previous_rows[0].id if previous_rows else None,
             error_detail="" if result.ok else result.message,
@@ -236,21 +639,43 @@ class Rollout:
         )
 
 
+def save_and_apply(
+    session: Session,
+    adapter: DataPlaneAdapter,
+    principal: str,
+    reason: str = "",
+    *,
+    trigger: TriggerKind = TriggerKind.AUTO,
+    save: Callable[[], object] | None = None,
+    deadline_s: float | None = None,
+    on_failure: FailurePolicy = "raise",
+) -> RolloutOutcome:
+    """Module-level form of Rollout.save_and_apply (one import for every route)."""
+    return Rollout(session, adapter).save_and_apply(
+        principal,
+        reason,
+        trigger=trigger,
+        save=save,
+        deadline_s=deadline_s,
+        on_failure=on_failure,
+    )
+
+
 def apply_rollout(
     session: Session,
     adapter: DataPlaneAdapter,
     principal: str,
     reason: str = "",
     *,
+    trigger: TriggerKind = TriggerKind.AUTO,
     on_failure: FailurePolicy = "raise",
 ) -> ConfigRevisionORM | None:
-    """Apply one render plan and commit the business rows with its revision.
+    """Legacy helper: apply one render plan and commit the business rows with it.
 
-    Every console write that triggers a data-plane apply needs the same two
-    steps in the same order: apply once, then commit once. Keeping the pair here
-    stops each route from re-spelling it and forgetting the commit (the archived
-    revision and the business rows must land in one transaction).
+    W10 ticket 56 routes console saves through save_and_apply (confirmation and
+    rollback included). This stays for direct/embedded callers that only need
+    the apply primitive and already own their commit.
     """
-    row = Rollout(session, adapter).apply(principal, reason, on_failure=on_failure)
+    row = Rollout(session, adapter).apply(principal, reason, trigger=trigger, on_failure=on_failure)
     session.commit()
     return row

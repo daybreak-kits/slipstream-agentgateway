@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -16,7 +17,7 @@ from l03_adapters.agentgateway import credentials
 from l03_adapters.agentgateway.apply import ConfigApplier
 from l03_adapters.agentgateway.binary_validate import build_validator
 from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
-from l03_adapters.agentgateway.render import render_artifact
+from l03_adapters.agentgateway.render import render_artifact, render_config
 from l03_adapters.agentgateway.transforms import (
     compile_transforms,
     compile_warnings,
@@ -138,10 +139,14 @@ def _all_guardrails(ir: GatewayIR):
             yield model.guardrails
 
 
-_RUNTIME_VERSION_KEYS = ("version", "gatewayVersion", "buildVersion", "build", "agVersion")
+#: "build" is deliberately absent: it is the nested object itself in the real
+#: body, and keeping it would shadow build.version with a dict.
+_RUNTIME_VERSION_KEYS = ("version", "gatewayVersion", "buildVersion", "agVersion")
 _RUNTIME_SYNC_KEYS = ("synchronized", "synced", "configSynced", "configSynchronized")
 _RUNTIME_ERROR_KEYS = ("lastError", "last_error", "lastApplyError", "error")
-_RUNTIME_NESTED_KEYS = ("runtime", "config", "status", "data")
+#: The pinned 1.7 binary nests the fields under "build" and "configReload"
+#: (verified against the real /api/runtime body by the ticket 56 gate).
+_RUNTIME_NESTED_KEYS = ("runtime", "config", "status", "data", "build", "configReload")
 
 
 def _runtime_value(sources: list[dict[str, Any]], keys: tuple[str, ...]) -> Any:
@@ -568,6 +573,43 @@ class AgentgatewayAdapter:
             checked_at_ms=checked_at,
             **_runtime_fields(payload),
         )
+
+    def config_matches(self, ir: GatewayIR) -> bool | None:
+        """Does the gateway's *loaded* config equal what this IR renders?
+
+        The pinned binary keeps ``configReload.synchronized`` true in file store
+        mode, so ``GET /api/runtime`` cannot tell an old config from a freshly
+        reloaded one (verified against the real binary by the ticket 56 gate).
+        ``GET /api/config/effective`` is the running config; it equals our
+        rendered dict except for the gateway-owned ``config.session.key``.
+        Returns None when the management API is off or cannot answer.
+        """
+
+        address = (get_settings().admin_addr or "").strip()
+        if not address or address.lower() == "off":
+            return None
+        try:
+            with httpx.Client(timeout=RUNTIME_PROBE_TIMEOUT_S, trust_env=False) as client:
+                response = client.get(f"http://{address}/api/config/effective")
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200:
+            return None
+        try:
+            payload = response.json()
+        except ValueError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        actual = copy.deepcopy(payload)
+        expected = copy.deepcopy(render_config(ir, self._llm_port))
+        # session.key is startup-only and gateway-owned: the running gateway
+        # keeps the key it booted with, the file carries the deployment key.
+        for document in (actual, expected):
+            section = document.get("config")
+            if isinstance(section, dict):
+                section.pop("session", None)
+        return actual == expected
 
     def start_telemetry(self, app: Any, sink: AttemptSink) -> TelemetryHandle | None:
         from l03_adapters.agentgateway.telemetry import wire_telemetry

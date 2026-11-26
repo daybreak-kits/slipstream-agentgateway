@@ -55,8 +55,8 @@ from l05_service.model_params import (
     decode_parameters,
     validate_type_source,
 )
-from l05_service.rollout import apply_rollout
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -248,11 +248,12 @@ def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
 @router.post(
     "/api/v1/upstream-models",
     status_code=201,
-    dependencies=[Depends(require("billing:cost"))],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def create_upstream_model(
     payload: UpstreamModelCreate,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstream_models:write")),
 ) -> dict:
     """Create a model; cost/markup ride the same payload, so the billing:cost gate
@@ -268,7 +269,7 @@ def create_upstream_model(
         actor=principal.admin_id,
     )
     _apply_cost_fields(row, payload)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-model-create")
     upstream_name = _um_names(session, row)
     return _um_body(
         row,
@@ -401,7 +402,7 @@ def get_upstream_model(
     )
 
 
-@router.patch("/api/v1/upstream-models/batch")
+@router.patch("/api/v1/upstream-models/batch", dependencies=[Depends(apply_queue_turn)])
 def batch_upstream_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -416,21 +417,14 @@ def batch_upstream_models(
         cooldown_until_ms=payload.cooldown_until_ms,
         actor=principal.admin_id,
     )
-    if result["changed"] and payload.action in {"enable", "disable", "cooldown", "release"}:
-        # 可用性批量写后立即下发（ticket 02）。
-        apply_rollout(
-            session,
-            adapter,
-            principal.username,
-            reason=f"models-batch-{payload.action}",
-            on_failure="keep-booked",
-        )
+    # 可用性批量写后立即下发（ticket 02 / W10 票 56：保存即生效）。
+    save_and_apply(session, adapter, principal.username, reason=f"models-batch-{payload.action}")
     return result
 
 
 @router.patch(
     "/api/v1/upstream-models/{upstream_model_id}",
-    dependencies=[Depends(require("billing:cost"))],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def update_upstream_model(
     upstream_model_id: str,
@@ -498,8 +492,10 @@ def update_upstream_model(
             )
             apply_reason = "model-release"
     # Ticket 42: a price save re-prices that model's pending events, then the
-    # save feedback reports the count and the deducted amount. The billing rows
-    # commit before the optional rollout so a failed apply cannot lose money.
+    # save feedback reports the count and the deducted amount. Ticket 56 keeps
+    # both in the same transaction as the rollout: a failed save rolls the
+    # re-price back with everything else instead of deducting money for a
+    # configuration that never took effect.
     price_fields = {
         "cost_input_per_1m",
         "cost_output_per_1m",
@@ -511,19 +507,16 @@ def update_upstream_model(
     if provided & price_fields:
         reprice = usage_ingest.reprice_unpriced_events(session, [row])
     bump(row)
-    session.commit()
     reasons = [apply_reason] if apply_reason else []
     if reprice is not None and reprice.crossings:
         reasons.append(reprice.crossings.reason())
-    if reasons:
-        # 写后立即下发（ticket 02），不等 job/人工 apply；余额越线合并为同一次。
-        apply_rollout(
-            session,
-            adapter,
-            principal.username,
-            reason="+".join(reasons),
-            on_failure="keep-booked",
-        )
+    # 写后立即下发（ticket 02 / W10 票 56），不等 job/人工 apply；余额越线合并为同一次。
+    save_and_apply(
+        session,
+        adapter,
+        principal.username,
+        reason="+".join(reasons) or "upstream-model-patch",
+    )
     availability = evaluate(session)
     upstream_name = _um_names(session, row)
     target_count = int(
@@ -546,14 +539,19 @@ def update_upstream_model(
     return body
 
 
-@router.delete("/api/v1/upstream-models/{upstream_model_id}", status_code=204)
+@router.delete(
+    "/api/v1/upstream-models/{upstream_model_id}",
+    status_code=204,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def delete_upstream_model(
     upstream_model_id: str,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstream_models:write")),
 ) -> None:
     crud.delete_upstream_model(session, upstream_model_id, actor=principal.admin_id)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-model-delete")
 
 
 # ----------------------------------------------------- W4-H models.dev adoption
@@ -562,9 +560,11 @@ def delete_upstream_model(
 @router.post(
     "/api/v1/upstream-models/adopt-modelsdev",
     response_model=AdoptModelsDevBatchResult,
+    dependencies=[Depends(apply_queue_turn)],
 )
 def adopt_modelsdev_batch(
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstream_models:write")),
 ) -> dict:
     """Sync models.dev for EVERY upstream model: refresh the snapshot (best
@@ -589,17 +589,19 @@ def adopt_modelsdev_batch(
             sort_keys=True,
         ),
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="modelsdev-adopt")
     return result
 
 
 @router.post(
     "/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev",
     response_model=AdoptModelsDevResult,
+    dependencies=[Depends(apply_queue_turn)],
 )
 def adopt_modelsdev_one(
     upstream_model_id: str,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstream_models:write")),
 ) -> dict:
     """Fill ONE upstream model's blank keys from models.dev (编辑弹窗按钮)."""
@@ -617,17 +619,22 @@ def adopt_modelsdev_one(
             sort_keys=True,
         ),
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="modelsdev-adopt-one")
     return result
 
 
 # ------------------------------------------------------------------ public models
 
 
-@router.post("/api/v1/public-models", status_code=201)
+@router.post(
+    "/api/v1/public-models",
+    status_code=201,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def create_public_model(
     payload: PublicModelCreate,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("public_models:write")),
 ) -> dict:
     row = crud.create_public_model(
@@ -646,7 +653,7 @@ def create_public_model(
             [draft.model_dump() for draft in payload.targets],
             actor=principal.admin_id,
         )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="public-model-create")
     targets = sorted(
         session.scalars(
             select(ModelTargetORM).where(ModelTargetORM.public_model_id == row.id)
@@ -738,7 +745,7 @@ def get_public_model(
     )
 
 
-@router.patch("/api/v1/public-models/batch")
+@router.patch("/api/v1/public-models/batch", dependencies=[Depends(apply_queue_turn)])
 def batch_public_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -755,18 +762,14 @@ def batch_public_models(
         allow_cooldown=False,
         cooldown_error=PUBLIC_MODEL_COOLDOWN_MESSAGE,
     )
-    if result["changed"] and payload.action in {"enable", "disable"}:
-        apply_rollout(
-            session,
-            adapter,
-            principal.username,
-            reason=f"models-batch-{payload.action}",
-            on_failure="keep-booked",
-        )
+    save_and_apply(session, adapter, principal.username, reason=f"models-batch-{payload.action}")
     return result
 
 
-@router.patch("/api/v1/public-models/{public_model_id}")
+@router.patch(
+    "/api/v1/public-models/{public_model_id}",
+    dependencies=[Depends(apply_queue_turn)],
+)
 def update_public_model(
     public_model_id: str,
     payload: PublicModelPatch,
@@ -838,12 +841,10 @@ def update_public_model(
             require_members=True,
         )
     bump(row)
-    session.commit()
-    if apply_reason:
-        # 写后立即下发（ticket 02）。
-        apply_rollout(
-            session, adapter, principal.username, reason=apply_reason, on_failure="keep-booked"
-        )
+    # 写后立即下发（ticket 02 / W10 票 56：保存即生效）。
+    save_and_apply(
+        session, adapter, principal.username, reason=apply_reason or "public-model-patch"
+    )
     targets = _targets_by_public(session, [row.id]).get(row.id, [])
     body = _pm_body(
         row,
@@ -855,14 +856,19 @@ def update_public_model(
     return body
 
 
-@router.delete("/api/v1/public-models/{public_model_id}", status_code=204)
+@router.delete(
+    "/api/v1/public-models/{public_model_id}",
+    status_code=204,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def delete_public_model(
     public_model_id: str,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("public_models:write")),
 ) -> None:
     crud.delete_public_model(session, public_model_id, actor=principal.admin_id)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="public-model-delete")
 
 
 # ------------------------------------------------------------------ model targets
@@ -1003,7 +1009,8 @@ def _apply_batch(
             )
             continue
         changed.append(entity_id)
-    session.commit()
+    # No commit here: the caller's save_and_apply commits these writes together
+    # with the archived revision, or rolls the whole save back (ticket 56).
     result = {"action": action, "changed": changed, "missing": missing, "failed": failed}
     if action == "enable":
         result["window_skipped"] = skipped_windows

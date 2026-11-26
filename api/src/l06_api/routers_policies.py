@@ -2,9 +2,9 @@
 
 Every write is dry-run validated through the same IR -> adapter pipeline the
 apply path uses: generic IR rules + adapter capability checks + render. A
-document that would fail apply is rejected with 422 and never stored. Saving
-does not apply; the UI then calls POST /api/v1/config/apply, so the operator
-sees the resulting revision in the normal rollout history.
+document that would fail apply is rejected with 422 and never stored. W10 ticket
+56: saving also applies (save_and_apply), so the operator sees the resulting
+revision in the normal rollout history without pressing 下发.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
+from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import ApiKeyORM, PublicModelORM, UpstreamORM, UserORM
 from l05_service.concurrency import require_section_version
 from l05_service.policies import GUARDRAILS_NOTE, guardrails_spec, mcp_spec
@@ -41,8 +42,9 @@ from l05_service.policy_store import (
     section_version,
     validate_configuration,
 )
+from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import make_adapter
-from l06_api.deps import require, session_of
+from l06_api.deps import apply_queue_turn, get_adapter, require, session_of
 from l06_api.schemas import (
     GuardrailConfigIn,
     GuardrailItemOut,
@@ -137,10 +139,15 @@ def current_policies(session: Session = Depends(session_of)) -> dict:
     return _policy_payload(session, config, updated)
 
 
-@router.put("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
+@router.put(
+    "/api/v1/policies",
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
 def update_policies(
     payload: PolicyConfigIn,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
     version: int | None = None,
 ) -> dict:
     require_section_version(
@@ -161,12 +168,20 @@ def update_policies(
         title="策略配置未通过 AG 1.7 校验，未保存",
     )
     updated = save_policy_config(session, config)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="policy-save")
     return _policy_payload(session, config, updated)
 
 
-@router.delete("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
-def reset_policies(session: Session = Depends(session_of), version: int | None = None) -> dict:
+@router.delete(
+    "/api/v1/policies",
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
+def reset_policies(
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
+    version: int | None = None,
+) -> dict:
     require_section_version(
         entity="策略配置",
         version=version,
@@ -175,7 +190,7 @@ def reset_policies(session: Session = Depends(session_of), version: int | None =
         entity_id="settings/policy",
     )
     updated = reset_config(session, POLICY_KEY)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="policy-reset")
     return _policy_payload(session, DEFAULT_POLICY_CONFIG, updated)
 
 
@@ -228,10 +243,15 @@ def guardrails(session: Session = Depends(session_of)) -> dict:
     return _guardrail_payload(session, config, updated)
 
 
-@router.put("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
+@router.put(
+    "/api/v1/guardrails",
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
 def update_guardrails(
     payload: GuardrailConfigIn,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
     version: int | None = None,
 ) -> dict:
     require_section_version(
@@ -252,12 +272,20 @@ def update_guardrails(
         title="护栏配置未通过 AG 1.7 校验，未保存",
     )
     updated = save_guardrail_config(session, config)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="guardrail-save")
     return _guardrail_payload(session, config, updated)
 
 
-@router.delete("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
-def reset_guardrails(session: Session = Depends(session_of), version: int | None = None) -> dict:
+@router.delete(
+    "/api/v1/guardrails",
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
+def reset_guardrails(
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
+    version: int | None = None,
+) -> dict:
     require_section_version(
         entity="护栏配置",
         version=version,
@@ -266,7 +294,7 @@ def reset_guardrails(session: Session = Depends(session_of), version: int | None
         entity_id="settings/guardrail",
     )
     updated = reset_config(session, GUARDRAIL_KEY)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="guardrail-reset")
     return _guardrail_payload(session, DEFAULT_GUARDRAIL_CONFIG, updated)
 
 
@@ -317,10 +345,15 @@ def _require_mcp_version(session: Session, version: int | None) -> None:
     )
 
 
-@router.put("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
+@router.put(
+    "/api/v1/mcp-servers",
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
 def replace_mcp_servers(
     payload: McpConfig,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
     version: int | None = None,
 ) -> dict:
     """Whole-document replace used by the raw JSON editor."""
@@ -339,7 +372,7 @@ def replace_mcp_servers(
         title="MCP 配置未通过 AG 1.7 校验，未保存",
     )
     updated = save_mcp_config(session, config)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="mcp-save")
     return _mcp_payload(session, config, updated)
 
 

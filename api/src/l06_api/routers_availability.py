@@ -26,8 +26,8 @@ from l04_repo.paging import CappedCount
 from l05_service import availability
 from l05_service.availability import report_timezone, rule_is_active
 from l05_service.concurrency import bump, require_version
-from l05_service.rollout import Rollout
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import AvailabilityRuleOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -51,19 +51,6 @@ AVAILABILITY_RULE_SCOPES = {
 }
 
 
-def _apply(session: Session, adapter: DataPlaneAdapter, principal, *, reason: str) -> None:
-    """Write-then-apply (ticket 02): availability writes push the data plane.
-
-    rules_changed_since only sees rules whose effective state *changed over
-    time*, so create/update/delete of a rule would otherwise wait for a manual
-    apply (or the job's window boundary) before the router honoured it.
-    """
-    # keep-booked：行已提交，渲染失败（例如所有目标临时冷却导致无路由可下发）
-    # 不应把已生效的业务写入变成 502；下一次可用性写或 job 会再次下发。
-    Rollout(session, adapter).apply(principal.username, reason=reason, on_failure="keep-booked")
-    session.commit()
-
-
 def _body(row: AvailabilityRuleORM) -> dict:
     return {
         "id": row.id,
@@ -81,7 +68,7 @@ def _body(row: AvailabilityRuleORM) -> dict:
     }
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(apply_queue_turn)])
 def create_rule(
     payload: RuleCreate,
     session: Session = Depends(session_of),
@@ -98,8 +85,7 @@ def create_rule(
         schedule_json=payload.schedule_json,
         note=payload.note,
     )
-    session.commit()
-    _apply(session, adapter, principal, reason="availability-rule-create")
+    save_and_apply(session, adapter, principal.username, reason="availability-rule-create")
     return _body(row)
 
 
@@ -201,7 +187,7 @@ def get_rule(
     return _body(rule)
 
 
-@router.patch("/{rule_id}")
+@router.patch("/{rule_id}", dependencies=[Depends(apply_queue_turn)])
 def update_rule(
     rule_id: str,
     payload: RulePatch,
@@ -217,12 +203,11 @@ def update_rule(
     require_version(current, version, entity="可用性规则")
     row = availability.update_rule(session, rule_id, changes)
     bump(row)
-    session.commit()
-    _apply(session, adapter, principal, reason="availability-rule-update")
+    save_and_apply(session, adapter, principal.username, reason="availability-rule-update")
     return _body(row)
 
 
-@router.delete("/{rule_id}", status_code=204)
+@router.delete("/{rule_id}", status_code=204, dependencies=[Depends(apply_queue_turn)])
 def delete_rule(
     rule_id: str,
     session: Session = Depends(session_of),
@@ -230,5 +215,4 @@ def delete_rule(
     principal=Depends(require("availability:write")),
 ) -> None:
     availability.delete_rule(session, rule_id)
-    session.commit()
-    _apply(session, adapter, principal, reason="availability-rule-delete")
+    save_and_apply(session, adapter, principal.username, reason="availability-rule-delete")

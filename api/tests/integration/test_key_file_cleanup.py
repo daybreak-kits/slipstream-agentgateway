@@ -139,7 +139,10 @@ def test_rollout_materializes_before_apply_and_prunes_only_after_success(
 
     Keys must exist before apply (the binary gate reads them relative to the
     config file), and the whitelist cleanup must run only once the apply
-    succeeded — a failed apply leaves the old credentials serving.
+    succeeded — a failed apply leaves the old credentials serving. Ticket 56
+    renders the candidate before the write phase (rendering is pure; the save
+    path needs the content to skip an unchanged push), so render now precedes
+    materialize without weakening either invariant.
     """
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
@@ -172,8 +175,8 @@ def test_rollout_materializes_before_apply_and_prunes_only_after_success(
     assert row.status == "active"
     assert calls == [
         "validate",
-        "materialize write",
         "render",
+        "materialize write",
         "apply",
         "materialize prune_only",
     ], calls

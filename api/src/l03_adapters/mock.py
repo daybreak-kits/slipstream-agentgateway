@@ -96,6 +96,8 @@ class MockAdapter:
             process_version="mock-0.1.0",
             listening=self._current is not None,
             detail="in-memory driver",
+            applied_hash=self._current.hash if self._current else "",
+            config_present=self._current is not None,
         )
 
     def usage(self, cursor: UsageCursor | None) -> UsagePage:

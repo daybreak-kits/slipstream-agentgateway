@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from l01_core.timeutil import now_ms
 from l04_repo.orm import AvailabilityRuleORM
 from l05_service.availability import rules_changed_since
-from l05_service.rollout import Rollout
+from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import get_adapter
 
 
@@ -27,10 +27,10 @@ def rerender_if_cooldowns_expired(
 ) -> str | None:
     """Apply a fresh revision when cooldowns expired in the window; else None."""
     if expired_since(session, since_ms):
-        # Keep the legacy projection column in step with the rule table before
-        # the new revision reads the evaluator.
-        row = Rollout(session, get_adapter()).apply(operator, reason="cooldown-expiry")
-        return row.id if row else None
+        # Live render: the evaluator sees the just-expired window, so the
+        # queue/confirmation path of ticket 56 applies to this automatic push.
+        outcome = save_and_apply(session, get_adapter(), operator, reason="cooldown-expiry")
+        return outcome.revision.id if outcome.revision is not None else None
     return None
 
 

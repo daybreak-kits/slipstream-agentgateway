@@ -41,6 +41,7 @@ user rows; no implicit response.code condition is injected into user body rules.
 
 from __future__ import annotations
 
+import hashlib
 from urllib.parse import urlsplit
 
 from l01_core.settings import get_settings
@@ -675,6 +676,15 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
         "adminAddr": settings.admin_addr,
         "statsAddr": settings.stats_addr,
         "readinessAddr": settings.readiness_addr,
+        # AG 1.7 rewrites a config without session.key (YAML) on startup; its
+        # file watcher then reloads that rewrite and model resolution breaks
+        # with spurious 404s (ag-lab E15). A deterministic key from the
+        # deployment secret keeps the file stable across hot reloads.
+        "session": {
+            "key": hashlib.sha256(
+                ("agentgateway-session:" + settings.secret_key).encode("utf-8")
+            ).hexdigest()
+        },
     }
     config_block.update(logging_block)
     config["config"] = config_block

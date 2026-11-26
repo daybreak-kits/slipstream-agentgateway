@@ -263,6 +263,7 @@ def wait_for_sync(
     *,
     deadline_s: float = CONFIRM_DEADLINE_S,
     interval_s: float = CONFIRM_INTERVAL_S,
+    expected: Any | None = None,
 ) -> SyncOutcome:
     """下发后的确认：写完配置文件后每半秒问一次，最长 30 秒（甲-3 / 票 56）。
 
@@ -275,6 +276,7 @@ def wait_for_sync(
     deadline overrun is bounded by that one in-flight probe.
     """
     started = time.monotonic()
+    matched_checks = 0
     while True:
         info = _safe_probe(adapter)
         waited_ms = int((time.monotonic() - started) * 1000)
@@ -287,12 +289,41 @@ def wait_for_sync(
                 detail="管理接口未启用，无法向基座网关确认，按写成功算生效",
             )
         if info.online and info.synchronized:
-            return SyncOutcome(
-                ok=True,
-                confirmed=True,
-                waited_ms=waited_ms,
-                detail="基座网关已确认配置同步",
-            )
+            # The pinned 1.7 binary keeps synchronized=true in file store mode,
+            # including while it is still loading a rewritten file. When the
+            # adapter can read the *effective* config, require it to equal the
+            # artifact we just wrote before treating the save as confirmed.
+            matcher = getattr(adapter, "config_matches", None)
+            if expected is None or not callable(matcher):
+                return SyncOutcome(
+                    ok=True,
+                    confirmed=True,
+                    waited_ms=waited_ms,
+                    detail="基座网关已确认配置同步",
+                )
+            matches = matcher(expected)
+            if matches is None:
+                # The effective-config endpoint is unavailable (older gateway):
+                # fall back to the runtime probe's own verdict.
+                return SyncOutcome(
+                    ok=True,
+                    confirmed=True,
+                    waited_ms=waited_ms,
+                    detail="基座网关已确认配置同步",
+                )
+            if matches:
+                # One match can arrive while the gateway is still swapping the
+                # old data plane in: require it to hold across one interval.
+                matched_checks += 1
+                if matched_checks >= 2:
+                    return SyncOutcome(
+                        ok=True,
+                        confirmed=True,
+                        waited_ms=waited_ms,
+                        detail="基座网关已确认配置同步",
+                    )
+            else:
+                matched_checks = 0
         if time.monotonic() - started >= deadline_s:
             return SyncOutcome(
                 ok=False,

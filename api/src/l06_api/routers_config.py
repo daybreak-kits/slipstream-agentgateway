@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
-from l05_service.rollout import Rollout
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l05_service.rollout import Rollout, TriggerKind, save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_support import (
     ListEnvelope,
     contains_ci,
@@ -31,17 +32,28 @@ def _body(row: ConfigRevisionORM) -> ConfigRevisionOut:
     return ConfigRevisionOut.model_validate(row)
 
 
-@router.post("/apply", response_model=ConfigRevisionOut)
+@router.post(
+    "/apply",
+    response_model=ConfigRevisionOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def apply_config(
     payload: ApplyIn,
     session: Session = Depends(session_of),
     adapter=Depends(get_adapter),
     principal: Principal = Depends(require("config:write")),
 ) -> ConfigRevisionOut:
-    row = Rollout(session, adapter).apply(principal.username, reason=payload.reason)
-    assert row is not None  # the default "raise" policy never returns None
-    session.commit()
-    return _body(row)
+    """Manual retry: render, write, wait for the gateway, archive, commit.
+
+    Ticket 56 routing saves do this automatically; this endpoint stays for a
+    failed apply and never skips an unchanged render (manual means apply).
+    """
+    outcome = save_and_apply(
+        session, adapter, principal.username, reason=payload.reason, trigger=TriggerKind.MANUAL
+    )
+    if outcome.revision is None:
+        raise AppError(ErrorCode.APPLY_FAILED, outcome.detail or "没有可下发的公开模型，无法下发")
+    return _body(outcome.revision)
 
 
 @router.post("/rollback/{revision_id}", response_model=ConfigRevisionOut)

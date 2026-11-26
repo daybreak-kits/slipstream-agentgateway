@@ -17,7 +17,8 @@ from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
 from l05_service import auth, crud, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import UpstreamOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -107,8 +108,17 @@ def _load(session: Session, upstream_id: str) -> UpstreamORM:
     return upstream
 
 
-@router.post("", status_code=201, dependencies=[Depends(require("upstreams:write"))])
-def create_upstream(payload: UpstreamCreate, session: Session = Depends(session_of)) -> dict:
+@router.post(
+    "",
+    status_code=201,
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
+)
+def create_upstream(
+    payload: UpstreamCreate,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
+) -> dict:
     upstream = crud.create_upstream(
         session,
         base_url=payload.base_url,
@@ -120,7 +130,7 @@ def create_upstream(payload: UpstreamCreate, session: Session = Depends(session_
         transforms=payload.transforms,
         max_buffer_bytes=payload.max_buffer_bytes,
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-create")
     return _body(session, upstream)
 
 
@@ -190,12 +200,14 @@ def list_keys(upstream_id: str, session: Session = Depends(session_of)) -> dict:
 @router.post(
     "/{upstream_id}/keys",
     status_code=201,
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def add_key(
     upstream_id: str,
     payload: UpstreamKeyCreate,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     upstream = _load(session, upstream_id)
     row = upstream_ops.add_key(
@@ -205,25 +217,27 @@ def add_key(
         api_key=payload.api_key,
         secret_box=_secret_box(),
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-key-add")
     return upstream_ops.key_view(row)
 
 
 @router.post(
     "/{upstream_id}/keys/batch-delete",
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def batch_delete_keys(
     upstream_id: str,
     payload: UpstreamKeyBatchDelete,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     """ADR-026 ②: keys are equal peers, so removal is per-key with a report."""
     upstream = _load(session, upstream_id)
     result = upstream_ops.batch_delete_keys(
         session, upstream, ids=payload.ids, secret_box=_secret_box()
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-key-batch-delete")
     return {"upstream_id": upstream_id, **result}
 
 
@@ -269,13 +283,15 @@ def test_keys(
 
 @router.patch(
     "/{upstream_id}/keys/{key_id}",
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def patch_key(
     upstream_id: str,
     key_id: str,
     payload: UpstreamKeyPatch,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     upstream = _load(session, upstream_id)
     fields = payload.model_dump(exclude_none=True)
@@ -286,18 +302,24 @@ def patch_key(
         label=fields.get("label"),
         secret_box=_secret_box(),
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-key-patch")
     return upstream_ops.key_view(row)
 
 
 @router.delete(
     "/{upstream_id}/keys/{key_id}",
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
-def delete_key(upstream_id: str, key_id: str, session: Session = Depends(session_of)) -> dict:
+def delete_key(
+    upstream_id: str,
+    key_id: str,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
+) -> dict:
     upstream = _load(session, upstream_id)
     upstream_ops.delete_key(session, upstream, key_id, secret_box=_secret_box())
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-key-delete")
     return {"deleted": key_id}
 
 
@@ -326,12 +348,14 @@ def discover_models(
 
 @router.post(
     "/{upstream_id}/import-models",
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def import_models(
     upstream_id: str,
     payload: UpstreamImportModels,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     upstream = _load(session, upstream_id)
     result = upstream_ops.import_models(
@@ -340,7 +364,7 @@ def import_models(
         names=payload.names,
         model_type=payload.model_type,
     )
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-models-import")
     return {"upstream_id": upstream_id, **result}
 
 
@@ -398,21 +422,34 @@ def model_test_results(
     )
 
 
-@router.patch("/batch", dependencies=[Depends(require("upstreams:write"))])
-def batch_upstreams(payload: UpstreamBatch, session: Session = Depends(session_of)) -> dict:
+@router.patch(
+    "/batch",
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
+)
+def batch_upstreams(
+    payload: UpstreamBatch,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
+) -> dict:
     """Declared before PATCH /{upstream_id} so "batch" is never read as an id."""
     result = upstream_ops.batch_upstreams(session, ids=payload.ids, action=payload.action)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason=f"upstreams-batch-{payload.action}")
     return result
 
 
 @router.delete(
     "/{upstream_id}",
-    dependencies=[Depends(require("upstreams:write"))],
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
-def delete_upstream(upstream_id: str, session: Session = Depends(session_of)) -> dict:
+def delete_upstream(
+    upstream_id: str,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
+) -> dict:
     upstream_ops.delete_upstream(session, upstream_id)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-delete")
     return {"deleted": upstream_id}
 
 
@@ -421,9 +458,16 @@ def get_upstream(upstream_id: str, session: Session = Depends(session_of)) -> di
     return _body(session, _load(session, upstream_id))
 
 
-@router.patch("/{upstream_id}", dependencies=[Depends(require("upstreams:write"))])
+@router.patch(
+    "/{upstream_id}",
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
+)
 def patch_upstream(
-    upstream_id: str, payload: UpstreamPatch, session: Session = Depends(session_of)
+    upstream_id: str,
+    payload: UpstreamPatch,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     fields = payload.model_dump(exclude_none=True)
     # version is the precondition, never a stored column to setattr (甲-3).
@@ -441,7 +485,7 @@ def patch_upstream(
             fields["name"] = name
     crud.update_upstream(session, upstream_id, fields=fields, secret_box=_secret_box())
     bump(row)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-patch")
     return _body(session, _load(session, upstream_id))
 
 
@@ -458,12 +502,14 @@ def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> 
 
 @router.put(
     "/{upstream_id}/transforms",
-    dependencies=[Depends(require("transforms:write"))],
+    dependencies=[Depends(require("transforms:write")), Depends(apply_queue_turn)],
 )
 def put_transforms(
     upstream_id: str,
     payload: dict,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("transforms:write")),
     version: int | None = None,
 ) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
@@ -474,7 +520,7 @@ def put_transforms(
     # Rewrite rules live on the upstream row, so a manual transform save moves
     # its version too (甲-3).
     bump(upstream)
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="upstream-transforms")
     return {
         "upstream_id": upstream_id,
         "stored": canonical,

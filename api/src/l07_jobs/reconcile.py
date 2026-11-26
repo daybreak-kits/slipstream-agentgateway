@@ -14,9 +14,10 @@ from collections.abc import Awaitable, Callable
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from l01_core.errors import AppError
 from l01_core.settings import Settings, get_settings
 from l05_service.balances import reconcile_balances
-from l05_service.rollout import Rollout
+from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import get_adapter
 
 RECONCILE_INTERVAL_S = 24 * 3600
@@ -34,9 +35,17 @@ async def reconcile_job(session_factory: sessionmaker, settings: Settings | None
         if changed:
             session.commit()
             try:
-                Rollout(session, get_adapter()).apply("reconcile-job", reason="balance-reconciled")
-                session.commit()
-            except Exception:
+                # Booked-then-applied: the corrected balances stay durable even
+                # when the push fails (@ADR-038 keeps that failure archived).
+                save_and_apply(
+                    session,
+                    get_adapter(),
+                    "reconcile-job",
+                    reason="balance-reconciled",
+                    save=None,
+                    on_failure="keep-booked",
+                )
+            except AppError:
                 session.rollback()  # balances stay corrected; retry on next tick
         return len(changed)
 
