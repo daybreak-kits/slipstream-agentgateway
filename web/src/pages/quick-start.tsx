@@ -1,36 +1,40 @@
-import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { ArrowRight, Copy } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Check, ShieldAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { toast } from "@/lib/notify";
 
-import { useControlPlaneHealth, useRecentRevisions } from "@/components/dashboard/use-reports";
-import type { RevisionLike } from "@/components/dashboard/report-types";
 import { normalizeSettings } from "@/components/governance/settings-schema";
+import { PageHeader } from "@/components/layout/page-header";
+import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
+import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
+import { TopupDialog } from "@/components/users/topup-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
-import { revisionStatusMeta } from "@/lib/revision-status";
-import { usePermissions } from "@/lib/permissions";
-import { useConnection } from "@/lib/settings-ia";
+import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
+import { fmtCny } from "@/lib/format";
 import {
-  dataPlanePortCopy,
-  effectiveBaseUrl,
-  formatPort,
-  isDataPlaneEnabled,
-  isPortEnabled,
-} from "@/lib/url";
-import { useTimezone } from "@/lib/time";
-import { formatIntervalDateTime } from "@/lib/time-range";
+  CUSTOMER_TOPUP_HINT,
+  onboardingProgress,
+  onboardingSteps,
+  type OnboardingAbilities,
+  type OnboardingStep,
+} from "@/lib/onboarding";
+import { usePermissions } from "@/lib/permissions";
+import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
+import { useConnection } from "@/lib/settings-ia";
+import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 import { cn } from "@/lib/utils";
-import { PageHeader } from "@/components/layout/page-header";
 
 /**
- * 快速上手（ADR-023 #1）：三步上手 + 网关连接信息 + 页顶系统健康带。
- * 旧「全局概览」的今日概况指标卡与最近变更块已移除（数据看板已有）。
+ * 快速上手（ADR-023 #1；W10 票 64 乙-2）：按真实状态算的清单。
+ *
+ * 每一步只回答「做完没有」，按钮直接去现有页面或在本页打开现有对话框（充值、
+ * 签发与「试一次」），这里不另做一套表单。还在用默认口令时页顶提醒一行，改完
+ * 自动消失，不强制、也不算清单里的一步。网关健康与最近下发在右上角状态里，
+ * 这一页不再重复一条健康带。
  */
 
 const ENDPOINT_ROWS: Array<{ path: string; label: string }> = [
@@ -39,146 +43,36 @@ const ENDPOINT_ROWS: Array<{ path: string; label: string }> = [
   { path: "/v1/embeddings", label: "向量" },
 ];
 
-function revisionTitle(row: RevisionLike): string {
-  if (row.revision) return row.revision;
-  if (row.artifact_hash) return row.artifact_hash.slice(0, 10);
-  return row.id ?? "未知版本";
-}
+/** 页内操作：上游与密钥去现有页面，充值/签发（含试一次）在本页开现有弹窗。 */
+type StepAction =
+  | { kind: "link"; to: string; label: string }
+  | { kind: "topup" }
+  | { kind: "issue-and-try" };
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success("已复制");
-  } catch {
-    toast.error("复制失败");
+function actionForStep(step: OnboardingStep): StepAction {
+  switch (step.key) {
+    case "upstream":
+      return step.done
+        ? { kind: "link", to: "/upstreams", label: "查看上游" }
+        : { kind: "link", to: "/upstreams/new", label: "去接入" };
+    case "topup":
+      return { kind: "topup" };
+    case "key":
+      return { kind: "link", to: "/client-keys", label: step.done ? "查看密钥" : "去创建" };
+    case "request":
+      return { kind: "issue-and-try" };
   }
 }
 
-/** 示例代码块：右上角图标按钮复制，成功「已复制」失败「复制失败」。 */
-function CodeBlock({ code, label }: { code: string; label: string }) {
-  return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 py-3 pl-3 pr-10 text-2xs leading-5">
-        <code className="font-mono text-body">{code}</code>
-      </pre>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={"复制" + label}
-        title={"复制" + label}
-        className="absolute right-1.5 top-1.5 h-7 w-7"
-        onClick={() => void copyText(code)}
-      >
-        <Copy className="h-3.5 w-3.5" />
-      </Button>
-    </div>
-  );
-}
-
-/** 页顶健康带：非卡片横条；加载失败静默降级为「健康状态未知」。 */
-function HealthBand() {
-  const { mode: timezone } = useTimezone();
-  const health = useControlPlaneHealth();
-  const revisions = useRecentRevisions(1);
-  const latest = revisions.data?.[0];
-  const status = latest ? revisionStatusMeta(latest.status) : undefined;
-  const healthy = health.isError ? false : health.data?.status === "ok";
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border pb-4 text-2xs">
-      <div className="flex items-center gap-1.5">
-        <span className="text-faint">控制面</span>
-        {health.isPending ? (
-          <Skeleton className="h-4 w-12" />
-        ) : healthy ? (
-          <Badge tone="success">正常</Badge>
-        ) : (
-          <Badge tone="neutral">
-            {health.isError ? "健康状态未知" : (health.data?.status ?? "健康状态未知")}
-          </Badge>
-        )}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-faint">AG 数据面</span>
-        {health.isPending ? (
-          <Skeleton className="h-4 w-24" />
-        ) : health.isError ? (
-          <span className="text-faint">健康状态未知</span>
-        ) : (
-          <span className="tnum text-body">
-            {health.data?.adapter ?? "-"} ·{" "}
-            {isPortEnabled(health.data?.data_plane_port)
-              ? "端口 " + formatPort(health.data?.data_plane_port)
-              : formatPort(health.data?.data_plane_port)}
-          </span>
-        )}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-faint">最近下发</span>
-        {revisions.isPending ? (
-          <Skeleton className="h-4 w-20" />
-        ) : revisions.isError ? (
-          <span className="text-faint">-</span>
-        ) : latest ? (
-          <span className="flex items-center gap-1.5">
-            <span className="tnum text-body">{revisionTitle(latest)}</span>
-            {status && <Badge tone={status.tone}>{status.label}</Badge>}
-          </span>
-        ) : (
-          <span className="text-faint">尚未下发</span>
-        )}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-faint">检查时刻</span>
-        {health.isPending ? (
-          <Skeleton className="h-4 w-28" />
-        ) : health.data ? (
-          <span className="tnum text-body">
-            {formatIntervalDateTime(health.data.now_ms, timezone)}
-          </span>
-        ) : (
-          <span className="text-faint">-</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** 步骤卡：编号 + 标题 + 一句说明 + 主操作 + 完成判据小字。 */
-function StepCard({
-  index,
-  title,
-  description,
-  actions,
-  criteria,
-  children,
+function StepLink({
+  to,
+  label,
+  primary,
 }: {
-  index: number;
-  title: string;
-  description: string;
-  actions: ReactNode;
-  criteria: ReactNode;
-  children?: ReactNode;
+  to: string;
+  label: string;
+  primary?: boolean;
 }) {
-  return (
-    <Card>
-      <CardContent className="space-y-3 p-6">
-        <div className="flex items-center gap-2.5">
-          <span className="tnum grid h-6 w-6 shrink-0 place-items-center rounded-full border border-border font-mono text-2xs text-body">
-            {index}
-          </span>
-          <h3 className="text-sm font-semibold text-title">{title}</h3>
-        </div>
-        <p className="text-2sm text-faint">{description}</p>
-        {children}
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
-        <p className="text-2xs text-faint">完成判据：{criteria}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-function StepLink({ to, label, primary }: { to: string; label: string; primary?: boolean }) {
   return (
     <Link
       to={to}
@@ -190,13 +84,65 @@ function StepLink({ to, label, primary }: { to: string; label: string; primary?:
   );
 }
 
-function DeniedHint({ permission }: { permission: string }) {
+/** 一行提醒：还在用默认口令（只对管理用户出现）。不是清单里的一步，也不拦人。 */
+function DefaultPasswordNotice() {
   return (
-    <span className="text-2xs text-faint">当前角色无 {permission} 权限，联系管理用户开通</span>
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text"
+      role="status"
+    >
+      <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        安全提醒：管理员还在用默认口令 admin。请到{" "}
+        <Link className="underline underline-offset-2 hover:no-underline" to="/settings/profile">
+          用户设置 · 修改密码
+        </Link>{" "}
+        改掉它；改完这条提示会自动消失，不强制。
+      </span>
+    </div>
   );
 }
 
-/** 连接信息卡：地址来自 GET /api/v1/connection 与运营设置 gateway_base_url；端点清单只列数据面实测存在的常用面。 */
+/** 清单一行：编号或完成勾 + 标题 + 状态徽章 + 说明 + 完成判据 + 主操作。 */
+function StepRow({
+  step,
+  index,
+  action,
+  hint,
+}: {
+  step: OnboardingStep;
+  index: number;
+  action: ReactNode;
+  hint?: ReactNode;
+}) {
+  return (
+    <li className="flex flex-wrap items-start gap-3 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border font-mono text-2xs",
+          step.done
+            ? "border-success bg-success-soft text-success-text"
+            : "border-border text-body",
+        )}
+      >
+        {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-title">{step.title}</span>
+          <Badge tone={step.done ? "success" : "neutral"}>{step.done ? "已完成" : "未完成"}</Badge>
+        </div>
+        <p className="text-2xs text-faint">{step.description}</p>
+        <p className="text-2xs text-faint">完成判据：{step.criteria}</p>
+        {hint}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{action}</div>
+    </li>
+  );
+}
+
+/** 连接信息卡：地址来自 GET /api/v1/connection 与运营设置 gateway_base_url。 */
 function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   const connection = useConnection();
   const settings = useQuery({
@@ -240,17 +186,6 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
                       : dataPlanePortCopy("address-disabled")}
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="复制数据面地址"
-              title="复制数据面地址"
-              className="h-7 w-7 shrink-0"
-              disabled={connection.isPending || !dataPlaneEnabled}
-              onClick={() => void copyText(dataPlaneBase)}
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
           </div>
           <div>
             <div className="text-2xs text-faint">管理台地址（当前 origin）</div>
@@ -277,7 +212,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
           </ul>
           <p className="text-2xs text-faint">
             请求需带 <span className="font-mono">Authorization: Bearer sk-ss-…</span>， model
-            填公开模型名，数据面按优先级选路
+            填公开模型名；示例在签发密钥后的弹窗里按这把密钥填好。
           </p>
         </div>
       </CardContent>
@@ -285,123 +220,174 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   );
 }
 
-/** 路由 /：快速上手页。 */
+/** 路由 /：快速上手页（首装清单）。 */
 export function OverviewPage() {
-  const { can } = usePermissions();
-  const canKeys = can("apikeys:read");
-  const canUpstreams = can("upstreams:read");
-  const canModels = can("upstream_models:read");
-  const canPlayground = can("playground:use");
-  const connection = useConnection();
-  const dataPlaneEnabled = isDataPlaneEnabled(connection.data);
-  // 只有数据面可用时才生成示例地址；否则示例会拼出「未启用（外部数据面）/v1」。
-  const address = dataPlaneEnabled ? effectiveBaseUrl(connection.data) + "/v1" : "";
+  const queryClient = useQueryClient();
+  const { can, me } = usePermissions();
+  const abilities: OnboardingAbilities = {
+    canManageUpstreams: can("upstreams:write"),
+    canTopupSelf: can("users:update"),
+    canIssueKeys: can("apikeys:write"),
+    canPlayground: can("playground:use"),
+  };
+  const statusQ = useQuery({
+    queryKey: ONBOARDING_QUERY_KEY,
+    queryFn: () => controlPlane.onboarding.status(),
+    retry: false,
+    staleTime: 15_000,
+  });
+  const status = statusQ.data;
+  const steps = status ? onboardingSteps(status, abilities) : [];
+  const allDone = steps.length > 0 && steps.every((step) => step.done);
 
-  const curlSample = [
-    "curl " + address + "/chat/completions \\",
-    '  -H "Authorization: Bearer sk-ss-你的连接密钥" \\',
-    '  -H "Content-Type: application/json" \\',
-    '  -d \'{"model":"your-public-model","messages":[{"role":"user","content":"你好"}],"stream":true}\'',
-  ].join("\n");
-  const pythonSample = [
-    "from openai import OpenAI",
-    "",
-    "client = OpenAI(",
-    '    base_url="' + address + '",',
-    '    api_key="sk-ss-你的连接密钥",',
-    ")",
-    "",
-    "stream = client.chat.completions.create(",
-    '    model="your-public-model",',
-    '    messages=[{"role": "user", "content": "你好"}],',
-    "    stream=True,",
-    ")",
-    "for chunk in stream:",
-    '    print(chunk.choices[0].delta.content or "", end="")',
-  ].join("\n");
+  // 充值与「试一次」都用现有对话框：本页只负责开关与成功后刷新清单。
+  const [topupOpen, setTopupOpen] = useState(false);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
+
+  const topup = useMutation({
+    mutationFn: (values: { amountMicro: number; note: string }) =>
+      controlPlane.users.topup(me?.id ?? "", {
+        amount_micro: values.amountMicro,
+        ...(values.note.trim() ? { note: values.note.trim() } : {}),
+      }),
+    onSuccess: (result) => {
+      announceSaveApplied("充值已生效 · 当前余额 " + fmtCny(result.balance_after_micro));
+      setTopupOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ONBOARDING_QUERY_KEY });
+    },
+    onError: (error) => announceSaveFailed(error),
+  });
+
+  const actionFor = (step: OnboardingStep): ReactNode => {
+    const action = actionForStep(step);
+    switch (action.kind) {
+      case "link":
+        return (
+          <StepLink to={action.to} label={action.label} primary={!step.done} />
+        );
+      case "topup":
+        return (
+          <Button
+            variant={step.done ? "outline" : "primary"}
+            size="sm"
+            onClick={() => setTopupOpen(true)}
+          >
+            {step.done ? "再充一点" : "充值"}
+          </Button>
+        );
+      case "issue-and-try":
+        return (
+          <Button
+            variant={step.done ? "outline" : "primary"}
+            size="sm"
+            onClick={() => setIssueOpen(true)}
+          >
+            {step.done ? "再试一次" : "试一次"}
+          </Button>
+        );
+    }
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="快速上手"
-        description="三步接入：签发连接密钥 → 选择公开模型 → 发起第一条请求。"
+        description="按真实状态勾完清单；每一步的按钮直接打开现有页面或对话框，这里不另做表单。"
       />
-      <HealthBand />
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-title">三步上手</h2>
-        <div className="space-y-3">
-          <StepCard
-            index={1}
-            title="签发连接密钥"
-            description="sk- 开头的连接密钥是调用网关的凭据，明文只在签发时展示一次"
-            criteria={
-              <>
-                至少一把 <span className="font-mono">active</span> 密钥
-              </>
-            }
-            actions={
-              canKeys ? (
-                <StepLink to="/client-keys" label="去连接密钥" primary />
-              ) : (
-                <DeniedHint permission="apikeys:read" />
-              )
-            }
-          />
-          <StepCard
-            index={2}
-            title="配置上游渠道与公开模型"
-            description="先接上游渠道（协议自动探测），再到模型管理建公开模型并绑定上游目标"
-            criteria="≥1 个启用上游 + ≥1 个公开模型"
-            actions={
-              <>
-                {canUpstreams ? (
-                  <StepLink to="/upstreams" label="去上游渠道" primary />
-                ) : (
-                  <DeniedHint permission="upstreams:read" />
-                )}
-                {canModels ? (
-                  <StepLink to="/models" label="去模型管理" />
-                ) : (
-                  <DeniedHint permission="upstream_models:read" />
-                )}
-              </>
-            }
-          />
-          <StepCard
-            index={3}
-            title="调用网关"
-            description="OpenAI 兼容协议，base 地址取数据面地址，model 填公开模型名"
-            criteria="示例请求返回 2xx"
-            actions={
-              canPlayground ? <StepLink to="/playground" label="在模型试验里试一把" /> : undefined
-            }
-          >
-            {connection.isPending ? (
-              <Skeleton className="h-24 w-full" />
-            ) : dataPlaneEnabled ? (
-              <Tabs
-                items={[
-                  {
-                    key: "curl",
-                    label: "curl",
-                    content: <CodeBlock code={curlSample} label="curl 示例" />,
-                  },
-                  {
-                    key: "python",
-                    label: "Python",
-                    content: <CodeBlock code={pythonSample} label="Python 示例" />,
-                  },
-                ]}
-              />
-            ) : (
-              <p className="text-2xs text-faint">{dataPlanePortCopy("example-disabled")}</p>
-            )}
-          </StepCard>
-        </div>
-      </section>
+      {status?.default_password === true ? <DefaultPasswordNotice /> : null}
+
+      <Card>
+        <CardContent className="space-y-4 p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-title">首装清单</h2>
+              <p className="text-2xs text-faint">
+                接入上游、充值、创建密钥、发第一条请求；完成状态每次进入这一页现算。
+              </p>
+            </div>
+            {status ? (
+              <Badge tone={allDone ? "success" : "neutral"}>
+                <span className="tnum">{onboardingProgress(steps)}</span>
+              </Badge>
+            ) : null}
+          </div>
+
+          {statusQ.isPending ? (
+            <div className="space-y-3" aria-label="正在读取清单状态">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : statusQ.isError ? (
+            <div className="space-y-2 py-2 text-2sm text-danger-text" role="alert">
+              <p>
+                读取清单状态失败：
+                {statusQ.error instanceof Error ? statusQ.error.message : "未知错误"}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => void statusQ.refetch()}>
+                重试
+              </Button>
+            </div>
+          ) : steps.length === 0 ? (
+            <p className="py-2 text-2sm text-faint">
+              当前角色没有可执行的上手步骤；需要签发密钥或调用模型请联系管理员开通权限。
+            </p>
+          ) : (
+            <>
+              <ul>
+                {steps.map((step, index) => (
+                  <StepRow
+                    key={step.key}
+                    step={step}
+                    index={index}
+                    action={actionFor(step)}
+                    hint={
+                      step.key === "request" && !step.done ? (
+                        <p className="text-2xs text-faint">
+                          在本页签发一把密钥，成功后弹窗里就有「试一次」。
+                        </p>
+                      ) : null
+                    }
+                  />
+                ))}
+              </ul>
+              {!abilities.canTopupSelf && status && !status.balance_ok ? (
+                <p className="text-2xs text-warning-text" role="status">
+                  {CUSTOMER_TOPUP_HINT}
+                </p>
+              ) : null}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <ConnectionInfoCard canSettings={can("settings:read")} />
+
+      <TopupDialog
+        userName={me?.name || me?.username || "当前用户"}
+        open={topupOpen}
+        pending={topup.isPending}
+        errorText={topup.error ? saveFailureReason(topup.error) : null}
+        onClose={() => setTopupOpen(false)}
+        onSubmit={(values) => topup.mutate(values)}
+      />
+
+      <IssueKeyDialog
+        open={issueOpen}
+        onClose={() => setIssueOpen(false)}
+        onIssued={(secret) => {
+          setIssueOpen(false);
+          setIssuedSecret(secret);
+        }}
+      />
+
+      <IssuedKeyDialog
+        open={issuedSecret !== null}
+        secret={issuedSecret ?? ""}
+        onClose={() => setIssuedSecret(null)}
+      />
     </div>
   );
 }

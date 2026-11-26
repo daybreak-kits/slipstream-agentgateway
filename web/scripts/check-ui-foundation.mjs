@@ -374,9 +374,24 @@ check("指标条：grid gap-3 + 2/3/4 列响应式（lg 起四列，八卡 4+4 �
     ["grid-cols-2", "gap-3", "sm:grid-cols-3", "lg:grid-cols-4"],
     "八卡指标条",
   );
-  // W4-I：billing 的 cost/unpriced/my-spend 面板是零引用孤儿，已删除；
-  // 指标条契约仍在 dashboard 与 quick-start 两处生效。
-  includesAll(read("src/pages/quick-start.tsx"), ["grid-cols-2", "gap-3"], "quick-start 指标条");
+  // W4-I：billing 的 cost/unpriced/my-spend 面板是零引用孤儿，已删除。
+  // 票 64：快速上手不再有指标条，改成按真实状态算的清单——断言换成清单契约：
+  // 状态来自后端首装接口、每步判定走 onboardingSteps、默认口令提示链到改密页、
+  // 页内健康带已移除（右上角已有状态）。
+  const quickStart = read("src/pages/quick-start.tsx");
+  includesAll(
+    quickStart,
+    [
+      "controlPlane.onboarding.status",
+      "onboardingSteps(",
+      "default_password",
+      "/settings/profile",
+      "TopupDialog",
+      "IssueKeyDialog",
+    ],
+    "快速上手清单",
+  );
+  expect(!quickStart.includes("HealthBand"), "快速上手页不应再渲染页内健康带（右上角已有状态）");
 });
 
 check("页面接线：upstream_detail 用 MetricCard + 统一图标映射", () => {
