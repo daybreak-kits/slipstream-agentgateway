@@ -43,12 +43,25 @@ def test_mount_serves_shell_assets_and_deep_links(tmp_path: Path) -> None:
 def test_unknown_admin_path_stays_json_404(tmp_path: Path) -> None:
     dist = _build_dist(tmp_path)
     app = FastAPI()
+
+    @app.middleware("http")
+    async def _request_id(request, call_next):  # noqa: ANN001 - test double
+        request.state.request_id = "rid-spa-test"
+        response = await call_next(request)
+        response.headers["x-request-id"] = "rid-spa-test"
+        return response
+
     assert mount_web_console(app, dist_dir=dist) is True
     client = TestClient(app)
 
     response = client.get("/api/v1/definitely-not-a-route")
+    body = response.json()
     assert response.status_code == 404
-    assert response.json()["code"] == "NOT_FOUND"
+    assert body["code"] == "NOT_FOUND"
+    # 甲-4: the page-fallback 404 carries details and the request id too.
+    assert body["details"] == {"path": "/api/v1/definitely-not-a-route"}
+    assert body["request_id"] == "rid-spa-test"
+    assert response.headers["x-request-id"] == "rid-spa-test"
 
 
 def test_framework_owned_routes_win_over_spa_fallback(tmp_path: Path) -> None:
