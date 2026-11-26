@@ -198,6 +198,10 @@ class RuntimeProbeMonitor:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # W10 票 58：一段连续离线只通知一次。时间戳与已通知标志只活在
+        # 内存里；重启后的第一次探测按当前状态重建（在线即清空）。
+        self._offline_since_ms = 0
+        self._offline_notified = False
 
     @property
     def running(self) -> bool:
@@ -208,6 +212,17 @@ class RuntimeProbeMonitor:
         with self._lock:
             return self._info or RuntimeInfo.unavailable()
 
+    def offline_episode(self) -> dict[str, Any]:
+        """The current offline episode: since_ms=0 means no open outage."""
+        with self._lock:
+            return {"since_ms": self._offline_since_ms, "notified": self._offline_notified}
+
+    def mark_offline_notified(self, since_ms: int) -> None:
+        """Remember that the notification center surfaced this episode."""
+        with self._lock:
+            if since_ms > 0 and self._offline_since_ms == int(since_ms):
+                self._offline_notified = True
+
     def _resolve_adapter(self) -> Any:
         source = self._adapter
         return source() if callable(source) else source
@@ -217,6 +232,13 @@ class RuntimeProbeMonitor:
         with self._lock:
             previous = self._info
             self._info = info
+            if info.available and not info.online:
+                if self._offline_since_ms <= 0:
+                    self._offline_since_ms = int(info.checked_at_ms or now_ms())
+                    self._offline_notified = False
+            elif info.online:
+                self._offline_since_ms = 0
+                self._offline_notified = False
         _log_transition(previous, info)
         return info
 

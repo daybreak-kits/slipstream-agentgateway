@@ -7,13 +7,24 @@ timer.
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from l01_core.timeutil import now_ms
-from l03_adapters.spi import DataPlaneAdapter, UsageCursor
-from l04_repo.repository import JOB_USAGE_PULL, get_job
+from l03_adapters.spi import DataPlaneAdapter, UsageCursor, probe_runtime
+from l04_repo.repository import JOB_USAGE_PULL, get_job, job_state, put_job_state
 from l05_service.rollout import save_and_apply
 from l05_service.usage_ingest import bill_events, ingest_usage_events
+
+LOGGER = logging.getLogger("slipstream.usage_pull")
+
+#: jobs.state_json keys: when the last pull actually succeeded, and the quiet
+#: offline episode (ticket 58) used to log exactly one recovery line.
+LAST_SUCCESS_KEY = "last_success_at_ms"
+OFFLINE_KEY = "offline"
+OFFLINE_SINCE_KEY = "offline_since_ms"
+LAST_OFFLINE_KEY = "last_offline_at_ms"
 
 
 def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
@@ -47,6 +58,42 @@ def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
             )
     if page.next_cursor is not None:
         job.cursor = page.next_cursor.value
-    job.last_run_at_ms = now_ms()
+    finished_ms = now_ms()
+    job.last_run_at_ms = finished_ms
     job.last_status = "ok"
+    state = job_state(session, JOB_USAGE_PULL)
+    state[LAST_SUCCESS_KEY] = finished_ms
+    # A successful pull ends any offline episode; the next scheduled pass sees
+    # the flag and logs one recovery line.
+    state.pop(OFFLINE_KEY, None)
+    state.pop(OFFLINE_SINCE_KEY, None)
+    put_job_state(session, JOB_USAGE_PULL, state)
     return added
+
+
+def pull_quietly(session: Session, adapter: DataPlaneAdapter) -> tuple[int, str]:
+    """Pull once unless the base gateway is known offline.
+
+    While the gateway is offline the pull is skipped silently (no adapter call,
+    no retry storm), the skip is recorded as a normal runner pass, and one
+    recovery line is logged when a later probe says it is back. Returns
+    (added, skip_reason); a non-empty reason means this pass was skipped.
+    """
+    job = get_job(session, JOB_USAGE_PULL)
+    state = job_state(session, JOB_USAGE_PULL)
+    info = probe_runtime(adapter)
+    if info.available and not info.online:
+        skipped_ms = now_ms()
+        state[OFFLINE_KEY] = True
+        state.setdefault(OFFLINE_SINCE_KEY, skipped_ms)
+        state[LAST_OFFLINE_KEY] = skipped_ms
+        put_job_state(session, JOB_USAGE_PULL, state)
+        job.last_run_at_ms = skipped_ms
+        job.last_status = "skipped"
+        detail = f"：{info.last_error}" if info.last_error else ""
+        return 0, f"基座网关离线，跳过本轮回流{detail}"
+    was_offline = bool(state.get(OFFLINE_KEY))
+    added = pull_once(session, adapter)
+    if was_offline:
+        LOGGER.info("基座网关恢复在线，日志回流已恢复")
+    return added, ""

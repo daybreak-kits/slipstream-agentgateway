@@ -50,6 +50,12 @@
       "consumer": "票 60 右上角状态与系统状态分区"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "reason": "通知中心（票58）：每次从现有数据现算的通知列表与未读数，供票 69 的右上角通知中心轮询消费；接线后从白名单删除。",
+      "consumer": "票 69 通知中心"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/users/{user_id}/balance/refund",
       "reason": "余额退款：W5 接进用户管理的账本抽屉（退款按钮），现在只有测试在用。",

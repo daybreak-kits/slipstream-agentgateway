@@ -41,7 +41,7 @@ LOGGER = logging.getLogger("slipstream.jobs")
 def build_runner(session_factory: sessionmaker, settings: Settings | None = None) -> JobRunner:
     """A runner with all periodic jobs registered (the three daily ones anchored)."""
     resolved = settings or get_settings()
-    runner = JobRunner()
+    runner = JobRunner(session_factory=session_factory)
     interval = float(resolved.job_interval_seconds)
     runner.register("usage_pull", make_pull_job(session_factory, resolved), interval)
     runner.register("cooldown_rerender", make_rerender_job(session_factory, interval), interval)

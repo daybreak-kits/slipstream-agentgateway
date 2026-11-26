@@ -23,12 +23,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
+from l01_core.settings import get_settings as load_settings
 from l01_core.timeutil import ms_to_iso, now_ms
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import AuditLogORM, ConfigRevisionORM
 from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
-from l05_service import auth, runtime_status, settings_schema, status_notice
+from l05_service import auth, jobs_status, runtime_status, settings_schema, status_notice
 from l05_service.concurrency import require_section_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
@@ -169,12 +170,15 @@ def system_status(request: Request, session: Session = Depends(session_of)) -> d
 
     W10 票 55 只做加法：既有的 checked_at/backend_version/checks/notices 原样
     保留（W6 前端在用），另加 runtime（运行态与配置判定）与 startup（启动检查）。
+    W10 票 58：再加 jobs（六个后台任务的运行历史与退避状态）与 usage_pull
+    （日志回流的水位与间隔），供系统状态分区与通知中心共读。
     """
     payload = status_notice.read_status(session)
     payload["runtime"] = runtime_status.read_runtime(request.app.state, session)
     payload["startup"] = runtime_status.startup_payload(
         getattr(request.app.state, "startup_report", None)
     )
+    payload.update(jobs_status.status_payload(session, load_settings()))
     return payload
 
 
