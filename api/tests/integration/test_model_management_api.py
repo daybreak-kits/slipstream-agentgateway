@@ -942,12 +942,16 @@ def test_availability_rule_writes_apply_a_revision(client, engine_and_sessionmak
         client.patch(f"/api/v1/availability-rules/{rule_id}", json={"note": "维护窗口"}).status_code
         == 200
     )
-    assert _revision_count(factory) == before + 2
-    assert _last_reason(factory) == "availability-rule-update"
+    # Ticket 56: the note does not reach the rendered config, so the save takes
+    # the queue turn and returns success without pushing a duplicate revision.
+    assert _revision_count(factory) == before + 1
+    assert _last_reason(factory) == "availability-rule-create"
 
+    # Removing the inactive rule restores exactly the revision the create
+    # pushed, so the save succeeds without writing the same config again.
     assert client.delete(f"/api/v1/availability-rules/{rule_id}").status_code == 204
-    assert _revision_count(factory) == before + 3
-    assert _last_reason(factory) == "availability-rule-delete"
+    assert _revision_count(factory) == before + 1
+    assert _last_reason(factory) == "availability-rule-create"
 
 
 def test_model_availability_writes_apply_a_revision(client, engine_and_sessionmaker):
@@ -961,12 +965,21 @@ def test_model_availability_writes_apply_a_revision(client, engine_and_sessionma
     assert _revision_count(factory) == before + 1
     assert _last_reason(factory) == "model-cooldown"
 
+    # Ticket 56: while the model is cooling it is already excluded from the
+    # rendered config, so disabling it changes nothing and no duplicate push
+    # happens; re-enabling changes the render again and does push.
     assert client.patch(url, json={"enabled": False}).status_code == 200
-    assert _revision_count(factory) == before + 2
-    assert _last_reason(factory) == "model-disable"
+    assert _revision_count(factory) == before + 1
+    assert _last_reason(factory) == "model-cooldown"
 
     assert client.patch(url, json={"enabled": True}).status_code == 200
-    assert _revision_count(factory) == before + 3
+    assert _revision_count(factory) == before + 2
+    assert _last_reason(factory) == "model-enable"
+
+    # Enabling already cleared the managed cooldown, so a later release is a
+    # no-op save: it succeeds without pushing the same config again.
+    assert client.patch(url, json={"cooldown_until_ms": 0}).status_code == 200
+    assert _revision_count(factory) == before + 2
     assert _last_reason(factory) == "model-enable"
 
 

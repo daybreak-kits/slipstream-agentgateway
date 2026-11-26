@@ -270,6 +270,32 @@ def test_wait_for_sync_returns_as_soon_as_the_gateway_reports_sync():
     assert outcome.waited_ms >= 0
 
 
+class _MatchingGateway(ScriptedGateway):
+    """Reports synchronized immediately, but the effective config lags."""
+
+    def __init__(self, matches: list[bool | None]) -> None:
+        super().__init__(_online())
+        self._matches = list(matches)
+        self.match_calls = 0
+
+    def config_matches(self, ir: object) -> bool | None:
+        self.match_calls += 1
+        return self._matches.pop(0) if self._matches else True
+
+
+def test_wait_for_sync_waits_until_the_effective_config_matches():
+    """The real binary keeps synchronized=true while it is still reloading, so
+    the artifact comparison is what decides when a save is confirmed."""
+    gateway = _MatchingGateway([False, True, True])
+    outcome = wait_for_sync(gateway, deadline_s=2.0, interval_s=0.01, expected=object())
+
+    assert outcome.ok is True
+    assert outcome.confirmed is True
+    # Two consecutive matches: the reload settles across one probe interval.
+    assert gateway.match_calls == 3
+    assert gateway.calls == 3
+
+
 def test_wait_for_sync_times_out_with_the_last_error():
     gateway = ScriptedGateway(_offline(last_error="配置载入失败"))
     started = time.monotonic()

@@ -58,9 +58,14 @@ def test_upstream_transforms_put_get_preview(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     upstream_id = ids["upstream_id"]
+    # AG 1.7 only supports conditional rewrite rules in the global
+    # llm.policies.transformations surface, so saving the conditional variant
+    # is now refused by the render/validate gate (ticket 56). Headers alone
+    # are a valid model-level transform and still round-trip here.
+    saved = {"request_headers": TRANSFORMS["request_headers"]}
     put = client.put(
         f"/api/v1/upstreams/{upstream_id}/transforms",
-        json=TRANSFORMS,
+        json=saved,
     )
     assert put.status_code == 200
     got = client.get(

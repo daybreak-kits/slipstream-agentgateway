@@ -25,8 +25,8 @@ from l04_repo.orm import ApiKeyORM, AuditLogORM, UserORM
 from l04_repo.paging import CappedCount
 from l05_service import auth, balances, client_keys, crud, rbac, roles, user_tree
 from l05_service.concurrency import bump, require_version
-from l05_service.rollout import Rollout
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -435,7 +435,7 @@ def reset_user_password(
 
 @router.post(
     "/api/v1/users/{user_id}/balance",
-    dependencies=[Depends(require("users:update"))],
+    dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
 )
 def topup_balance(
     user_id: str,
@@ -454,11 +454,8 @@ def topup_balance(
         created_by=principal.username,
         note=payload.note,
     )
-    session.commit()
-    Rollout(session, adapter).apply(
-        principal.username, reason="balance-topup", on_failure="keep-booked"
-    )
-    session.commit()  # failed rollouts are archived; the balance stays booked
+    # W10 票 56：充值保存即生效；确认不到就回滚这笔充值并返回 502。
+    save_and_apply(session, adapter, principal.username, reason="balance-topup")
     return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
 
 
@@ -516,7 +513,7 @@ def refund_balance(
 @router.post(
     "/api/v1/users/{user_id}/api-keys",
     status_code=201,
-    dependencies=[Depends(require("apikeys:write"))],
+    dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def issue_key(
     user_id: str,
@@ -542,9 +539,7 @@ def issue_key(
     _audit(
         session, actor=principal.username, action="issue_key", entity_id=issued.key_id, detail=""
     )
-    session.commit()
-    Rollout(session, adapter).apply(principal.username, reason="key-issue")
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="key-issue")
     return {
         "id": issued.key_id,
         "name": session.get(ApiKeyORM, issued.key_id).name,
@@ -660,7 +655,7 @@ def rename_key(
 @router.delete(
     "/api/v1/api-keys/{key_id}",
     status_code=204,
-    dependencies=[Depends(require("apikeys:write"))],
+    dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def delete_key(
     key_id: str,
@@ -675,14 +670,12 @@ def delete_key(
     _visible_key(session, principal, key_id)
     client_keys.delete_client_key(session, key_id)
     _audit(session, actor=principal.username, action="delete_key", entity_id=key_id, detail="")
-    session.commit()
-    Rollout(session, adapter).apply(principal.username, reason="key-delete")
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="key-delete")
 
 
 @router.patch(
     "/api/v1/api-keys/{key_id}/status",
-    dependencies=[Depends(require("apikeys:write"))],
+    dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def patch_key_status(
     key_id: str,
@@ -706,15 +699,13 @@ def patch_key_status(
         entity_id=key_id,
         detail=payload.status,
     )
-    session.commit()
-    Rollout(session, adapter).apply(principal.username, reason=f"key-{payload.status}")
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason=f"key-{payload.status}")
     return _key_body(row)
 
 
 @router.post(
     "/api/v1/api-keys/{key_id}/rotate",
-    dependencies=[Depends(require("apikeys:write"))],
+    dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def rotate_key(
     key_id: str,
@@ -731,9 +722,7 @@ def rotate_key(
     # Rotating material is a manual write: the row's version moves with it.
     bump(current)
     _audit(session, actor=principal.username, action="rotate_key", entity_id=key_id, detail="")
-    session.commit()
-    Rollout(session, adapter).apply(principal.username, reason="key-rotate")
-    session.commit()
+    save_and_apply(session, adapter, principal.username, reason="key-rotate")
     return {
         "id": issued.key_id,
         "key": issued.plaintext,

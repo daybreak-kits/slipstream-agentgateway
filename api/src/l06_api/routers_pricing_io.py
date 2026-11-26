@@ -31,8 +31,8 @@ from l01_core.errors import AppError, ErrorCode
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM
 from l05_service import pricing, usage_ingest
-from l05_service.rollout import apply_rollout
-from l06_api.deps import get_adapter, require, session_of
+from l05_service.rollout import save_and_apply
+from l06_api.deps import apply_queue_turn, get_adapter, require, session_of
 from l06_api.error_text import validation_error_lines
 from l06_api.schemas import PriceImportIn, PriceImportResult
 
@@ -48,6 +48,7 @@ def export_prices(session: Session = Depends(session_of)) -> dict:
 @router.post(
     "/api/v1/prices/import",
     response_model=PriceImportResult,
+    dependencies=[Depends(apply_queue_turn)],
 )
 def import_prices(
     payload: dict = Body(...),
@@ -78,14 +79,11 @@ def import_prices(
         applied_models=applied,
     )
     reprice = usage_ingest.reprice_unpriced_events(session, applied)
-    session.commit()
-    if reprice.crossings:
-        apply_rollout(
-            session,
-            adapter,
-            principal.username,
-            reason=reprice.crossings.reason(),
-            on_failure="keep-booked",
-        )
+    save_and_apply(
+        session,
+        adapter,
+        principal.username,
+        reason=reprice.crossings.reason() if reprice.crossings else "prices-import",
+    )
     result["reprice"] = reprice.as_dict()
     return result

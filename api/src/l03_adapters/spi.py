@@ -102,6 +102,13 @@ class DataPlaneStatus:
     process_version: str = "unknown"
     listening: bool = False
     detail: str = ""
+    #: W10 ticket 56: the artifact hash the adapter recorded for the serving
+    #: configuration (its durable apply marker). Empty when the adapter keeps no
+    #: such record; the startup consistency check only compares it when set.
+    applied_hash: str = ""
+    #: Whether the configuration file is present on disk. The startup
+    #: consistency check repairs a missing file even when a marker survives.
+    config_present: bool = True
 
 
 @dataclass(frozen=True, slots=True)

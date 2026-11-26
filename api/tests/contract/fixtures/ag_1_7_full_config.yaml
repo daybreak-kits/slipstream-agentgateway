@@ -184,6 +184,8 @@ config:
   adminAddr: "127.0.0.1:15000"
   statsAddr: "127.0.0.1:15020"
   readinessAddr: "127.0.0.1:15021"
+  session:
+    key: 5daadbd2411dea0995deb417f7033664cf4a6cc2926c6de362d7afc85b157a4c
   logging:
     database:
       url: "ag-data.db"

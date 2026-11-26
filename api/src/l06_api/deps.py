@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l05_service import auth, rbac
+from l05_service.rollout import apply_queue_turn as _apply_queue_turn
 from l06_api.adapter_factory import get_adapter as get_adapter  # re-exported request dependency
 
 # httpOnly cookie carrying the opaque session token (server-side row in admin_sessions).
@@ -144,6 +145,21 @@ def session_of(request: Request) -> Iterator[Session]:
     factory = request.app.state.session_factory
     with factory() as session:
         yield session
+
+
+def apply_queue_turn(
+    session: Session = Depends(session_of),  # noqa: B008
+) -> Iterator[None]:
+    """Take the rollout turn before the handler body runs (W10 ticket 56).
+
+    Declared on every save route that pushes the data plane: the request queues
+    before its first database write, so a save never waits for another save's
+    confirmation while holding the SQLite write lock. The Session (shared by the
+    dependency and the endpoint) carries the ownership marker, so the entry in
+    l05_service.rollout does not queue again.
+    """
+    with _apply_queue_turn(session):
+        yield
 
 
 def page_params(page_size: int = DEFAULT_PAGE_SIZE, offset: int = 0) -> tuple[int, int]:

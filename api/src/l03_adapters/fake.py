@@ -209,6 +209,8 @@ class FakeAdapter:
             process_version=_FAKE_VERSION,
             listening=self._current is not None,
             detail="in-memory fake adapter",
+            applied_hash=self._current.hash if self._current else "",
+            config_present=self._current is not None,
         )
 
     def usage(self, cursor: UsageCursor | None) -> UsagePage:

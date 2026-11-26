@@ -63,4 +63,7 @@ def test_service_takes_the_driver_as_a_parameter():
     rendering = (SERVICE / "rendering.py").read_text(encoding="utf-8")
     rollout = (SERVICE / "rollout.py").read_text(encoding="utf-8")
     assert "adapter: DataPlaneAdapter" in rendering
-    assert "build_render_plan(session, revision=revision, adapter=adapter)" in rollout
+    # The exact call wraps across lines; assert both the call and the explicit
+    # driver argument instead of one brittle single-line string.
+    assert "rendering.build_render_plan(" in rollout
+    assert "adapter=self._adapter" in rollout
