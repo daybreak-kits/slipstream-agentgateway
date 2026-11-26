@@ -6,7 +6,7 @@
 
 **Blocked by:** 57（配置版本的规则：只在内容变化时留档、自动调整、上限、文字对比、回滚）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w4-save-apply-runtime.md` 工位甲的甲-4、甲-5、甲-6。
 
