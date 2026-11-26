@@ -6,7 +6,7 @@
 
 **Blocked by:** 49（管理接口迁到 `/api/v1/`、登录检查与鉴权闸）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-26)
 
 **交底：** `docs/plans/w10-w3-api-contract.md` 的「约定的形状」与工位甲的甲-2。
 
