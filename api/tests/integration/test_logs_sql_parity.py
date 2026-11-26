@@ -542,7 +542,12 @@ def _legacy_search(
     if to_ms:
         rows = [r for r in rows if r.started_at_ms < to_ms]
     if has_error is not None:
-        rows = [r for r in rows if bool(r.error) == has_error]
+        # Failed-request口径 (W3 票53): a 4xx/5xx row counts as failed even when
+        # the adapter stored no error text; has_error=false is the complement.
+        if has_error:
+            rows = [r for r in rows if bool(r.error) or (r.http_status or 0) >= 400]
+        else:
+            rows = [r for r in rows if not bool(r.error) and (r.http_status or 0) < 400]
     reverse = order == "desc"
 
     def _cost_amount(row) -> int:
