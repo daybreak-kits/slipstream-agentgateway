@@ -460,10 +460,11 @@ def test_patch_upstream_renames_and_keeps_the_explicit_name(client):
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["name"] == "gamma"
 
-    # Duplicate names are a 422 like every other entity.
+    # Duplicate names are the second 409 (W10 票51, spec 102).
     conflict = client.patch(url, json={"name": "alpha"})
-    assert conflict.status_code == 422
-    assert conflict.json()["code"] == "VALIDATION_ERROR"
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "CONFLICT"
+    assert conflict.json()["details"]["field"] == "name"
 
     # A blank value and renaming to the current name are both no-ops.
     blank = client.patch(url, json={"name": "   "})
@@ -810,8 +811,12 @@ def test_explicit_name_wins_and_duplicates_are_422(client):
             "api_key": "sk-x",
         },
     )
-    assert clash.status_code == 422
-    assert "already exists" in clash.json()["message"]
+    # W10 票51: a name clash is the second 409 (spec 102), and says what clashed.
+    assert clash.status_code == 409
+    body = clash.json()
+    assert body["code"] == "CONFLICT"
+    assert "重名" in body["message"] and "自命名渠道" in body["message"]
+    assert body["details"]["field"] == "name"
 
 
 def test_discover_models_route_is_registered_exactly_once(client):

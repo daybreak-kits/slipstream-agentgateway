@@ -68,13 +68,13 @@ def mount_web_console(app: FastAPI, dist_dir: str | Path | None = None) -> bool:
         # build-time .br/.gz sibling replaces per-request compression.
         target = _resolve_inside(assets, asset_path)
         if target is None or not target.is_file():
-            return _not_found()
+            return _not_found(request)
         return _static_response(target, request.headers.get("accept-encoding"), immutable=True)
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def _spa_fallback(full_path: str, request: Request):
         if _is_api_path(full_path):
-            return _not_found()
+            return _not_found(request)
         if full_path and not full_path.startswith("assets/"):
             target = _resolve_inside(dist, full_path)
             if target is not None and target.is_file():
@@ -93,8 +93,19 @@ def _is_api_path(full_path: str) -> bool:
     )
 
 
-def _not_found() -> JSONResponse:
-    return JSONResponse({"code": "NOT_FOUND", "message": "not found"}, status_code=404)
+def _not_found(request: Request) -> JSONResponse:
+    """Every 404 carries the request id, the shell fallback included (spec 101)."""
+    request_id = getattr(request.state, "request_id", "") or ""
+    return JSONResponse(
+        {
+            "code": "NOT_FOUND",
+            "message": "请求的路径不存在",
+            "details": {"path": request.url.path},
+            "request_id": request_id,
+        },
+        status_code=404,
+        headers={"X-Request-Id": request_id} if request_id else None,
+    )
 
 
 def _shell_response(dist: Path) -> FileResponse:

@@ -814,9 +814,10 @@ class ProbeRecord:
 
 
 def _store_probe(session: Session, upstream: UpstreamORM, record: ProbeRecord) -> None:
+    # Machine write (spec 106): a probe/balance/fx result must never move the
+    # version an editor holds, or every background probe would 409 a page.
     upstream.last_probe_json = json.dumps(record.as_json(), ensure_ascii=False)
     upstream.updated_at_ms = now_ms()
-    upstream.version = int(upstream.version or 1) + 1
     session.flush()
 
 

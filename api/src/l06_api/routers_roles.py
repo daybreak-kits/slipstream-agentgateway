@@ -25,6 +25,8 @@ class RoleCreate(BaseModel):
 
 
 class RolePatch(BaseModel):
+    #: Optimistic-concurrency token (甲-3) for admin_roles.version.
+    version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=64)
     description: str | None = Field(default=None, max_length=255)
     permissions: list[str] | None = None
@@ -74,6 +76,7 @@ def patch_role(role_id: str, payload: RolePatch, session: Session = Depends(sess
         name=payload.name,
         description=payload.description,
         permissions=payload.permissions,
+        version=payload.version,
     )
 
 

@@ -33,6 +33,7 @@ from l04_repo.orm import UpstreamModelORM
 from l05_service import pricing, usage_ingest
 from l05_service.rollout import apply_rollout
 from l06_api.deps import get_adapter, require, session_of
+from l06_api.error_text import validation_error_lines
 from l06_api.schemas import PriceImportIn, PriceImportResult
 
 router = APIRouter(tags=["pricing-io"])
@@ -67,8 +68,8 @@ def import_prices(
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
             "价目导入请求格式不正确",
-            # include_context: ctx may hold the raw ValueError, which json cannot encode.
-            details={"errors": exc.errors(include_url=False, include_context=False)},
+            # Same 「字段：原因」 lines as every other 422, capped (甲-4).
+            details={"errors": validation_error_lines(exc.errors())},
         ) from None
     applied: list[UpstreamModelORM] = []
     result = pricing.import_model_prices(

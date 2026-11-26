@@ -3,11 +3,13 @@ import type { ApiKey } from "@/types";
 
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/** 签发结果：明文只在这一条响应里出现一次（ADR-023）。 */
+/**
+ * 签发结果：明文只在这一条响应里出现一次（ADR-023）。
+ * 只声明后端真的返回的字段（id/name/key/key_hash/note）；页面只用 id+key。
+ */
 export interface IssuedApiKey {
   id: string;
   key: string;
-  mask: string;
 }
 
 /**

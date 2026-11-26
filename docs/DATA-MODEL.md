@@ -33,6 +33,7 @@
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
 - 约束：`name` 唯一。
+- 版本号只随配置编辑（含密钥增删改）递增；密钥测试结果与探测记录是机器写入：只改 `keys_json`/`last_probe_json` 与 `updated_at_ms`，不动 `version`（spec 106）。
 - 写：`l05_service/crud.py`、`l05_service/upstream_ops.py`（密钥/探测）、`l06_api/routers_upstreams.py`。
 - 读：`l05_service/rendering.py`、`l05_service/usage_ingest.py`、模型管理与日志/报表。
 - 删除：级联删除其 `upstream_models` 与 `availability_rules`。密钥与探测随行删除。
@@ -81,7 +82,7 @@
 | `created_at_ms` | 创建时间 |
 
 - 约束：`(public_model_id, upstream_model_id, when_expr)` 唯一，保证同一公开模型下同一目标同一条件不重复；conditional 允许同一目标不同条件。
-- 版本号跟公开模型走，不单独加。
+- 版本号跟公开模型走，不单独加：成员增删改都会递增所属公开模型的 `version`。
 - 写/读：同公开模型；规则表通过 `model_target_id` 引用。
 
 ### `availability_rules` 可用性规则
@@ -97,6 +98,7 @@
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
 - 约束：`ck_availability_rules_exactly_one_owner`（四列恰一有值）。
+- 求值写回 `skip_until_ms`（跳过当前窗口）属机器写入，不改 `version`；人工 PATCH 才递增。
 - 写：`l05_service/availability.py`、`l06_api/routers_models.py`。
 - 读：`l05_service/availability.py`（评估/渲染）、模型列表。
 
@@ -131,6 +133,7 @@
 
 - 写：`l05_service/client_keys.py`、`l06_api/routers_apikeys.py`。
 - 读：认证、渲染、报表、日志身份。删除密钥时用量事件的 `api_key_id` 置空。
+- `last_used_at_ms` 由流量回填（机器写入），不改 `version`；命名/启停/重置等人工写递增。
 
 ### `admin_roles` 后台角色
 

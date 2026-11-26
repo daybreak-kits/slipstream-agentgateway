@@ -47,7 +47,9 @@ def my_models(
         items = [item for item in items if needle in str(item.get("name", "")).lower()]
     items.sort(key=lambda item: str(item.get("name", "")), reverse=descending)
     total = len(items)
-    page = items[off : off + limit]
+    # Declared envelope type: validate the page here (same shape the response
+    # model enforces) so mypy sees ListEnvelope[MyModelOut], not list[dict].
+    page = [MyModelOut.model_validate(item) for item in items[off : off + limit]]
     return ListEnvelope(
         items=page,
         total=total,

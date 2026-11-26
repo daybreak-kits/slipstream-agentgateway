@@ -16,6 +16,7 @@ from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
 from l05_service import auth, crud, model_test, upstream_ops
+from l05_service.concurrency import bump, require_version
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.list_models import UpstreamOut
 from l06_api.list_support import (
@@ -93,6 +94,9 @@ def _body(session: Session, upstream: UpstreamORM) -> dict:
         "key_count": key_count,
         "model_count": int(model_count or 0),
         "last_probe": _probe_summary(probe),
+        # Optimistic-concurrency token for PATCH /api/v1/upstreams/{id} (甲-3).
+        "version": upstream.version,
+        "updated_at_ms": upstream.updated_at_ms,
     }
 
 
@@ -445,16 +449,21 @@ def patch_upstream(
     upstream_id: str, payload: UpstreamPatch, session: Session = Depends(session_of)
 ) -> dict:
     fields = payload.model_dump(exclude_none=True)
+    # version is the precondition, never a stored column to setattr (甲-3).
+    version = fields.pop("version", None)
+    row = _load(session, upstream_id)
+    require_version(row, version, entity="上游")
     if "name" in fields:
         # ADR-023 #6 改名路径: an explicit non-blank name wins (duplicates are a
         # 422 like every other entity); blank/absent leaves the name untouched.
         # The host:port auto-name is a create-time fallback only, so a renamed
         # upstream never gets re-derived when base_url changes later.
         name = (fields.pop("name") or "").strip()
-        if name and name != _load(session, upstream_id).name:
+        if name and name != row.name:
             crud.ensure_unique_name(session, UpstreamORM, name)
             fields["name"] = name
     crud.update_upstream(session, upstream_id, fields=fields, secret_box=_secret_box())
+    bump(row)
     session.commit()
     return _body(session, _load(session, upstream_id))
 
@@ -474,10 +483,20 @@ def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> 
     "/{upstream_id}/transforms",
     dependencies=[Depends(require("transforms:write"))],
 )
-def put_transforms(upstream_id: str, payload: dict, session: Session = Depends(session_of)) -> dict:
+def put_transforms(
+    upstream_id: str,
+    payload: dict,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
+    upstream = _load(session, upstream_id)
+    require_version(upstream, version, entity="上游")
     spec = parse_transforms(payload)
     canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)
+    # Rewrite rules live on the upstream row, so a manual transform save moves
+    # its version too (甲-3).
+    bump(upstream)
     session.commit()
     return {
         "upstream_id": upstream_id,

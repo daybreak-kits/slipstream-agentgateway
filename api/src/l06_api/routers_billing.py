@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from l04_repo.repository import get_settings_row
 from l05_service import prices, pricing
-from l06_api.deps import require, session_of, validate_window_pair
+from l06_api.deps import ensure_window_pair, require, session_of
 from l06_api.schemas import FxPut
 
 router = APIRouter(tags=["billing"])
@@ -24,7 +24,7 @@ router = APIRouter(tags=["billing"])
 @router.get("/api/v1/reports/margin", dependencies=[Depends(require("billing:cost"))])
 def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0) -> dict:
     """Gross margin (charge - cost) per currency plus a report-currency total."""
-    validate_window_pair(from_ms, to_ms)
+    ensure_window_pair(from_ms, to_ms)
     return prices.margin_report(session, from_ms, to_ms)
 
 

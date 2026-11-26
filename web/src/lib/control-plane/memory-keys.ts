@@ -60,7 +60,7 @@ export function createMemoryClientKeys(): ClientKeysOperations {
         ...(body.name?.trim() ? { name: body.name.trim() } : {}),
       };
       clientKeys.push(row);
-      return { id: row.id, key: "sk-ss-" + suffix + "A1B2C3D4", mask: row.mask };
+      return { id: row.id, key: "sk-ss-" + suffix + "A1B2C3D4" };
     },
     setStatus: async (id, body) => {
       const row = requireKey(id);

@@ -37,6 +37,7 @@ from l04_repo.repository import (
     USER_REPO,
 )
 from l05_service import auto_public, availability
+from l05_service.concurrency import entity_label, field_label
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.upstream_ops import (
     _store_probe,
@@ -48,11 +49,20 @@ from l05_service.upstream_ops import (
 
 
 def ensure_unique_name(session: Session, orm_class: type, name: str) -> None:
-    """Reject duplicate names early with a domain-level validation error."""
+    """A name clash is the second 409: say which field clashes with what (spec 102)."""
     row = session.scalars(select(orm_class).where(orm_class.name == name)).first()
     if row is not None:
+        table = orm_class.__tablename__
+        label = field_label(table, "name")
         raise AppError(
-            ErrorCode.VALIDATION_ERROR, f"name already exists: {name}", details={"name": name}
+            ErrorCode.CONFLICT,
+            f"{label}重名：{name} 已被其他{entity_label(table)}使用",
+            details={
+                "field": "name",
+                "value": name,
+                "entity": entity_label(table),
+                "table": table,
+            },
         )
 
 

@@ -107,9 +107,8 @@ export function ClientKeysPage() {
 
   const issue = useMutation({
     mutationFn: (vars: { userId: string; name: string }) =>
-      // ApiKeyIssue.user_id 必填（后端按 body 内 user_id 归属），路径 user_id 仅供路由
+      // 归属只看路径（甲-3：body 不再声明 user_id）。
       controlPlane.clientKeys.issue(vars.userId, {
-        user_id: vars.userId,
         ...(vars.name.trim() ? { name: vars.name.trim() } : {}),
       }),
     onSuccess: (result) => {

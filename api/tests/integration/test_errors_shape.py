@@ -40,8 +40,9 @@ def test_uncaught_exception_returns_json_500(client):
     assert body.status_code == 500, body.text
     assert body.headers["content-type"].startswith("application/json")
     payload = body.json()
-    # Exactly the three contract fields: no details, no internals, no text.
-    assert set(payload) == {"code", "message", "request_id"}, payload
+    # Exactly the four contract fields: details stays empty, no internals, no text.
+    assert set(payload) == {"code", "message", "details", "request_id"}, payload
+    assert payload["details"] == {}
     assert payload["code"] == "INTERNAL_ERROR"
     assert payload["message"]
     assert payload["request_id"]
