@@ -175,7 +175,11 @@ function FieldTile({
           )}
           <ConflictNotice
             error={save.error}
-            onReload={() => void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })}
+            onReload={() => {
+              save.reset();
+              setError(null);
+              void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+            }}
             reloading={save.isPending}
           />
           {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
@@ -315,7 +319,12 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
                   )}
                   <ConflictNotice
                     error={save.error}
-                    onReload={() => void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })}
+                    onReload={() => {
+                      save.reset();
+                      setError(null);
+                      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+                      void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
+                    }}
                     reloading={save.isPending}
                   />
                   {error !== null && <p className="text-2xs text-danger-text">保存失败：{error}</p>}
