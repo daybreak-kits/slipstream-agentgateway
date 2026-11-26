@@ -176,7 +176,8 @@ export function GlobalSearch() {
             id: "role-" + row.id,
             label: row.name,
             detail: [row.key, row.member_count + " 名成员"].filter(Boolean).join(" · "),
-            path: "/roles",
+            // W10 票62：角色管理并进用户管理的角色页签，搜索结果直接落到那个页签。
+            path: "/users?tab=roles",
             keywords: [row.name, row.key, row.description].filter(Boolean).join(" "),
           }))
         : [],

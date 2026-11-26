@@ -13,11 +13,31 @@ export interface TabItem {
 const TRIGGER_CLASS =
   "-mb-px h-9 border-b-2 border-transparent px-3 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary";
 
-/** 内部状态版页签：页签头 + 内容区，选中项由组件自己托管。 */
-export function Tabs({ items, initialKey }: { items: TabItem[]; initialKey?: string }) {
-  const [active, setActive] = useState(initialKey ?? items[0]?.key ?? "");
+/**
+ * 页签头 + 内容区。缺省由组件托管选中项；传 value/onValueChange 即受控，
+ * 页面据此把 ?tab= 写进地址（W10 票62：/models 的三个页签可直接深链）。
+ */
+export function Tabs({
+  items,
+  initialKey,
+  value,
+  onValueChange,
+}: {
+  items: TabItem[];
+  initialKey?: string;
+  /** 受控选中项（通常来自 usePageTab）。 */
+  value?: string;
+  /** 受控切换回调；受控时调用方负责写地址。 */
+  onValueChange?: (key: string) => void;
+}) {
+  const [uncontrolled, setUncontrolled] = useState(initialKey ?? items[0]?.key ?? "");
+  const active = value ?? uncontrolled;
+  const handleChange = (key: string) => {
+    setUncontrolled(key);
+    onValueChange?.(key);
+  };
   return (
-    <TabsPrimitive.Root value={active} onValueChange={setActive} className="space-y-3">
+    <TabsPrimitive.Root value={active} onValueChange={handleChange} className="space-y-3">
       <TabsPrimitive.List className="flex gap-1 border-b border-border">
         {items.map((item) => (
           <TabsPrimitive.Trigger key={item.key} value={item.key} className={TRIGGER_CLASS}>

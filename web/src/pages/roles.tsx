@@ -19,16 +19,18 @@ import { controlPlane } from "@/lib/control-plane";
 import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
 import type { RoleDefinition } from "@/lib/roles";
-import { PageHeader } from "@/components/layout/page-header";
 
 const ROLES_KEY = ["roles"] as const;
 const PERMISSIONS_KEY = ["permission-groups"] as const;
 
 /**
  * 角色管理（ADR-023 #4）：角色列表 + 分节权限编辑；
- * 控制台账号并入用户管理（ADR-019），本页只管角色与权限键。
+ * 控制台账号并入用户管理（ADR-019），这里只管角色与权限键。
+ *
+ * W10 票62：原 /roles 独立页并进用户管理的「角色」页签（/users?tab=roles），
+ * 页级标题由用户管理页的 PageHeader 提供，本组件不再重复 h1。
  */
-export function AdminsPage() {
+export function RolesTab() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { can } = usePermissions();
@@ -203,11 +205,6 @@ export function AdminsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="角色管理"
-        description="权限按 7 组分节管理；内置角色固定，自定义角色逐组勾选，删除前需清空成员。"
-      />
-
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-2sm text-faint">
           共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
