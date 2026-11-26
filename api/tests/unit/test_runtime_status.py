@@ -122,6 +122,21 @@ def test_a_gateway_that_goes_away_is_reported_offline(monitor_factory):
     assert monitor.snapshot().version == ""  # nothing left to report while offline
 
 
+def test_a_factory_source_is_resolved_on_every_probe():
+    """组合根传工厂：每次探测都重新解析适配器（不冻结部署命名空间）。"""
+    gateways = [ScriptedGateway(_online()), ScriptedGateway(_offline())]
+    resolved: list[int] = []
+
+    def source():
+        resolved.append(len(resolved))
+        return gateways[0] if len(resolved) == 1 else gateways[1]
+
+    monitor = RuntimeProbeMonitor(source, interval_s=0.02)
+    assert monitor.probe_once().online is True
+    assert monitor.probe_once().online is False
+    assert len(resolved) == 2
+
+
 def test_repeated_failures_log_once_per_transition(monitor_factory, caplog):
     gateway = ScriptedGateway(_offline())
     monitor = monitor_factory(gateway)

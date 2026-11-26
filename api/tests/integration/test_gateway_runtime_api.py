@@ -330,3 +330,20 @@ def test_wire_telemetry_mirrors_the_push_time_onto_the_console(monkeypatch):
         )
         assert accepted.status_code == 200
     assert app.state.telemetry_last_push_at_ms > 0
+
+
+def test_the_app_lifespan_starts_and_stops_the_probe(client, admin_address):
+    """W4 甲-3：循环挂在应用生命周期上，启动时先探测一次。"""
+    server = _admin_server({"version": "1.7.0", "synchronized": True})
+    admin_address(_address(server))
+    try:
+        with TestClient(client.app) as entered:
+            monitor = entered.app.state.runtime_probe
+            assert monitor.running is True
+            entered.cookies.update(client.cookies)
+            body = entered.get(RUNTIME_URL).json()
+            assert body["online"] is True
+            assert body["version"] == "1.7.0"
+        assert client.app.state.runtime_probe.running is False
+    finally:
+        _close(server)

@@ -189,6 +189,9 @@ class RuntimeProbeMonitor:
     """
 
     def __init__(self, adapter: Any, *, interval_s: float = PROBE_INTERVAL_S) -> None:
+        # adapter 可以是实例，也可以是零参工厂。组合根传 get_adapter 工厂：
+        # 适配器在每次探测时才解析当前设置，不在建应用时就把部署命名空间
+        # （含数据面日志库路径）缓存下来。
         self.interval_s = float(interval_s)
         self._adapter = adapter
         self._info: RuntimeInfo | None = None
@@ -205,8 +208,12 @@ class RuntimeProbeMonitor:
         with self._lock:
             return self._info or RuntimeInfo.unavailable()
 
+    def _resolve_adapter(self) -> Any:
+        source = self._adapter
+        return source() if callable(source) else source
+
     def probe_once(self) -> RuntimeInfo:
-        info = _safe_probe(self._adapter)
+        info = _safe_probe(self._resolve_adapter())
         with self._lock:
             previous = self._info
             self._info = info
@@ -238,7 +245,12 @@ class RuntimeProbeMonitor:
 def start_runtime_probe(
     app: Any, adapter: Any, *, interval_s: float = PROBE_INTERVAL_S
 ) -> RuntimeProbeMonitor:
-    """Attach the probe to an application lifespan and state (结果不写库)."""
+    """Attach the probe to an application lifespan and state (结果不写库).
+
+    ``adapter`` may be a live adapter or a zero-argument factory; the composition
+    root passes ``l06_api.adapter_factory.get_adapter`` so each probe reads the
+    current settings instead of a snapshot taken at application creation.
+    """
     monitor = RuntimeProbeMonitor(adapter, interval_s=interval_s)
     app.state.runtime_probe = monitor
     app.router.add_event_handler("startup", monitor.start)
