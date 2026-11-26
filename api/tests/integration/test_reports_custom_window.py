@@ -459,18 +459,29 @@ def test_summary_window_reversed_pair_is_422(client, engine_and_sessionmaker, fi
 
 
 @pytest.mark.parametrize("endpoint", ["overview", "margin"])
-def test_summary_window_default_and_half_window_semantics_survive(
+def test_summary_window_default_stays_and_a_half_window_is_422(
     client, engine_and_sessionmaker, fixed_now, endpoint
 ):
-    """0/omitted = all time and a one-sided bound keep their documented meaning.
+    """0/omitted = the documented default; a half window is 422 everywhere.
 
-    The cap only binds explicit positive pairs; the beginning/now defaults are
-    not a custom window and must not start 422ing.
+    W10 ticket 51 / spec 93 unifies the rule: no report route guesses what a
+    lone from_ms or to_ms means, so overview/margin now answer 422 like
+    latency/timeseries/heatmap/flow and my-spend. The 0/0 default (all time /
+    now) is not a custom window and keeps working.
     """
     assert client.get(f"/api/v1/reports/{endpoint}").status_code == 200
     assert client.get(f"/api/v1/reports/{endpoint}?from_ms=0&to_ms=0").status_code == 200
-    one_sided = client.get(f"/api/v1/reports/{endpoint}?from_ms={AT - DAY_MS}&to_ms=0")
-    assert one_sided.status_code == 200, one_sided.text
+    for params in (
+        f"from_ms={AT - DAY_MS}",
+        f"to_ms={AT}",
+        f"from_ms={AT - DAY_MS}&to_ms=0",
+        f"from_ms=0&to_ms={AT}",
+    ):
+        one_sided = client.get(f"/api/v1/reports/{endpoint}?{params}")
+        assert one_sided.status_code == 422, one_sided.text
+        body = one_sided.json()
+        assert body["code"] == "VALIDATION_ERROR"
+        assert "from_ms" in body["details"] and "to_ms" in body["details"]
 
 
 def test_custom_span_cap_lives_in_one_place():

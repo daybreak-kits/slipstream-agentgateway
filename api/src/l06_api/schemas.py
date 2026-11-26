@@ -77,6 +77,8 @@ class UpstreamModelPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    #: The version the page was opened with (甲-3); a mismatch answers 409.
+    version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=255)
     model_type: str | None = None
     model_type_source: str | None = None
@@ -114,6 +116,8 @@ class PublicModelPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    #: Members ride this version: a stale page cannot overwrite the whole plan.
+    version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=255)
     routing_mode: str | None = Field(default=None, pattern=r"^(failover|weighted|conditional)$")
     note: str | None = None
@@ -194,6 +198,8 @@ class UserUpdate(BaseModel):
     username is immutable (ADR-019): the router rejects it with 422.
     """
 
+    #: Optimistic-concurrency token (甲-3) for users.version.
+    version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=255)
     username: str | None = Field(default=None, min_length=1, max_length=128)
     parent_user_id: str | None = None
@@ -215,7 +221,10 @@ class SelfPasswordChange(BaseModel):
 
 
 class ApiKeyIssue(BaseModel):
-    user_id: str
+    """Issuance body (甲-3): the owner comes from the path only — a body
+    user_id used to be accepted and silently ignored, which suggested a
+    capability the endpoint never had."""
+
     length: int = Field(default=64, ge=1, le=128)
     prefix: str = "sk-"
     # ADR-023 display name; defaults to 密钥 N by per-user ordinal.
@@ -223,10 +232,13 @@ class ApiKeyIssue(BaseModel):
 
 
 class ApiKeyRename(BaseModel):
+    #: Optimistic-concurrency token (甲-3) for api_keys.version.
+    version: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=1, max_length=255)
 
 
 class ApiKeyStatusPatch(BaseModel):
+    version: int | None = Field(default=None, ge=1)
     status: str = Field(pattern=r"^(active|disabled)$")
 
 
@@ -443,6 +455,8 @@ class RulePatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    #: Optimistic-concurrency token (甲-3) for availability_rules.version.
+    version: int | None = Field(default=None, ge=1)
     kind: str | None = Field(default=None, pattern=r"^(ban|cooldown)$")
     scope: str | None = Field(
         default=None, pattern=r"^(upstream|upstream_model|public_model|model_target)$"
@@ -459,6 +473,8 @@ class UpstreamPatch(BaseModel):
     renames with uniqueness enforced; blank/absent leaves the name untouched.
     alias is display-only and free-form."""
 
+    #: Optimistic-concurrency token (甲-3): the version the page was opened with.
+    version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, max_length=255)
     alias: str | None = Field(default=None, max_length=255)
     base_url: str | None = Field(default=None, min_length=1, max_length=512)

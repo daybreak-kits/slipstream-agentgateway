@@ -125,6 +125,17 @@ def load_mcp_config(session: Session) -> tuple[dict, int]:
     return _load(session, MCP_KEY, DEFAULT_MCP_CONFIG)
 
 
+def section_version(session: Session, key: str) -> int:
+    """The section's own optimistic-concurrency token (甲-3)."""
+    row = ensure_settings_row(session)
+    _column, version = _STORE[key]
+    return int(getattr(row, version) or 0)
+
+
+def section_updated_at_ms(session: Session, key: str) -> int:
+    return int(ensure_settings_row(session).updated_at_ms or 0)
+
+
 def _save(session: Session, key: str, config: dict) -> int:
     row = ensure_settings_row(session)
     column, version = _STORE[key]

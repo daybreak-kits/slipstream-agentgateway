@@ -69,6 +69,9 @@ class UpstreamOut(BaseModel):
     key_count: int
     model_count: int
     last_probe: ProbeSummaryOut | None
+    #: Optimistic-concurrency token: PATCH must echo the version it opened (甲-3).
+    version: int
+    updated_at_ms: int
 
 
 class UpstreamModelOut(BaseModel):
@@ -92,6 +95,9 @@ class UpstreamModelOut(BaseModel):
     cache_read_per_1m: str | None
     cache_write_per_1m: str | None
     markup: str
+    #: Optimistic-concurrency token for PATCH /api/v1/upstream-models/{id}.
+    version: int
+    updated_at_ms: int
 
 
 class ModelTargetOut(BaseModel):
@@ -122,6 +128,9 @@ class PublicModelOut(BaseModel):
     target_count: int
     targets: list[ModelTargetOut]
     created_at_ms: int
+    #: The row's own version; members ride it (甲-3: 成员跟公开模型走).
+    version: int
+    updated_at_ms: int
 
 
 class AvailabilityRuleOut(BaseModel):
@@ -136,6 +145,9 @@ class AvailabilityRuleOut(BaseModel):
     schedule_json: str | None
     note: str
     created_at_ms: int
+    #: Optimistic-concurrency token for PATCH /api/v1/availability-rules/{id}.
+    version: int
+    updated_at_ms: int
 
 
 class UserOut(BaseModel):
@@ -153,6 +165,8 @@ class UserOut(BaseModel):
     subtree_size: int
     created_at_ms: int
     updated_at_ms: int
+    #: Optimistic-concurrency token for PATCH /api/v1/users/{id}.
+    version: int
 
 
 class ApiKeyOut(BaseModel):
@@ -166,6 +180,9 @@ class ApiKeyOut(BaseModel):
     status: str
     last_used_at_ms: int
     created_at_ms: int
+    #: Optimistic-concurrency token for rename/status writes.
+    version: int
+    updated_at_ms: int
 
 
 class LedgerEntryOut(BaseModel):

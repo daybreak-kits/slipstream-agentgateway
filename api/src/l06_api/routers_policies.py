@@ -16,12 +16,14 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l04_repo.orm import ApiKeyORM, PublicModelORM, UpstreamORM, UserORM
+from l05_service.concurrency import require_section_version
 from l05_service.policies import GUARDRAILS_NOTE, guardrails_spec, mcp_spec
 from l05_service.policy_store import (
     DEFAULT_GUARDRAIL_CONFIG,
     DEFAULT_MCP_CONFIG,
     DEFAULT_POLICY_CONFIG,
     GUARDRAIL_KEY,
+    MCP_KEY,
     POLICY_KEY,
     capability,
     load_guardrail_config,
@@ -35,6 +37,8 @@ from l05_service.policy_store import (
     save_guardrail_config,
     save_mcp_config,
     save_policy_config,
+    section_updated_at_ms,
+    section_version,
     validate_configuration,
 )
 from l06_api.adapter_factory import make_adapter
@@ -99,6 +103,8 @@ def _policy_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
         "capabilities": policy_capabilities(adapter),
         "notes": NOTES,
         "updated_at_ms": updated_at_ms,
+        # The policy section's own token (甲-3: 设置行四段各用各的版本号).
+        "version": section_version(session, POLICY_KEY),
     }
 
 
@@ -133,7 +139,18 @@ def current_policies(session: Session = Depends(session_of)) -> dict:
 
 
 @router.put("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
-def update_policies(payload: PolicyConfigIn, session: Session = Depends(session_of)) -> dict:
+def update_policies(
+    payload: PolicyConfigIn,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
+    require_section_version(
+        entity="策略配置",
+        version=version,
+        latest_version=section_version(session, POLICY_KEY),
+        updated_at_ms=section_updated_at_ms(session, POLICY_KEY),
+        entity_id="settings/policy",
+    )
     config = payload.config.model_dump()
     guardrail_config, _ = load_guardrail_config(session)
     mcp_config, _ = load_mcp_config(session)
@@ -150,7 +167,14 @@ def update_policies(payload: PolicyConfigIn, session: Session = Depends(session_
 
 
 @router.delete("/api/v1/policies", dependencies=[Depends(require("policies:write"))])
-def reset_policies(session: Session = Depends(session_of)) -> dict:
+def reset_policies(session: Session = Depends(session_of), version: int | None = None) -> dict:
+    require_section_version(
+        entity="策略配置",
+        version=version,
+        latest_version=section_version(session, POLICY_KEY),
+        updated_at_ms=section_updated_at_ms(session, POLICY_KEY),
+        entity_id="settings/policy",
+    )
     updated = reset_config(session, POLICY_KEY)
     session.commit()
     return _policy_payload(session, DEFAULT_POLICY_CONFIG, updated)
@@ -195,6 +219,7 @@ def _guardrail_payload(session: Session, config: dict, updated_at_ms: int) -> di
         },
         "note": GUARDRAILS_NOTE,
         "updated_at_ms": updated_at_ms,
+        "version": section_version(session, GUARDRAIL_KEY),
     }
 
 
@@ -205,7 +230,18 @@ def guardrails(session: Session = Depends(session_of)) -> dict:
 
 
 @router.put("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
-def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
+def update_guardrails(
+    payload: GuardrailConfigIn,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
+    require_section_version(
+        entity="护栏配置",
+        version=version,
+        latest_version=section_version(session, GUARDRAIL_KEY),
+        updated_at_ms=section_updated_at_ms(session, GUARDRAIL_KEY),
+        entity_id="settings/guardrail",
+    )
     config = payload.config.model_dump()
     policy_config, _ = load_policy_config(session)
     mcp_config, _ = load_mcp_config(session)
@@ -222,7 +258,14 @@ def update_guardrails(payload: GuardrailConfigIn, session: Session = Depends(ses
 
 
 @router.delete("/api/v1/guardrails", dependencies=[Depends(require("policies:write"))])
-def reset_guardrails(session: Session = Depends(session_of)) -> dict:
+def reset_guardrails(session: Session = Depends(session_of), version: int | None = None) -> dict:
+    require_section_version(
+        entity="护栏配置",
+        version=version,
+        latest_version=section_version(session, GUARDRAIL_KEY),
+        updated_at_ms=section_updated_at_ms(session, GUARDRAIL_KEY),
+        entity_id="settings/guardrail",
+    )
     updated = reset_config(session, GUARDRAIL_KEY)
     session.commit()
     return _guardrail_payload(session, DEFAULT_GUARDRAIL_CONFIG, updated)
@@ -255,6 +298,7 @@ def _mcp_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
         "transports": mcp_capabilities(adapter),
         "note": block.note or mcp_spec(adapter).note,
         "updated_at_ms": updated_at_ms,
+        "version": section_version(session, MCP_KEY),
     }
 
 
@@ -271,8 +315,23 @@ def list_mcp_servers(session: Session = Depends(session_of)) -> dict:
     return _mcp_payload(session, config, updated)
 
 
+def _require_mcp_version(session: Session, version: int | None) -> None:
+    require_section_version(
+        entity="MCP 配置",
+        version=version,
+        latest_version=section_version(session, MCP_KEY),
+        updated_at_ms=section_updated_at_ms(session, MCP_KEY),
+        entity_id="settings/mcp",
+    )
+
+
 @router.post("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
-def create_mcp_server(server: McpServerIn, session: Session = Depends(session_of)) -> dict:
+def create_mcp_server(
+    server: McpServerIn,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
+    _require_mcp_version(session, version)
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
     if any(item.get("name") == server.name for item in servers):
@@ -295,8 +354,13 @@ def create_mcp_server(server: McpServerIn, session: Session = Depends(session_of
 
 
 @router.put("/api/v1/mcp-servers", dependencies=[Depends(require("policies:write"))])
-def replace_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:
+def replace_mcp_servers(
+    payload: McpConfig,
+    session: Session = Depends(session_of),
+    version: int | None = None,
+) -> dict:
     """Whole-document replace used by the raw JSON editor."""
+    _require_mcp_version(session, version)
     config = payload.model_dump()
     names = [server.get("name") for server in config["servers"]]
     if len(names) != len(set(names)):
@@ -317,8 +381,12 @@ def replace_mcp_servers(payload: McpConfig, session: Session = Depends(session_o
 
 @router.put("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
 def update_mcp_server(
-    name: str, server: McpServerIn, session: Session = Depends(session_of)
+    name: str,
+    server: McpServerIn,
+    session: Session = Depends(session_of),
+    version: int | None = None,
 ) -> dict:
+    _require_mcp_version(session, version)
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
     index = _find_server(config, name)
@@ -342,7 +410,10 @@ def update_mcp_server(
 
 
 @router.delete("/api/v1/mcp-servers/{name}", dependencies=[Depends(require("policies:write"))])
-def delete_mcp_server(name: str, session: Session = Depends(session_of)) -> Response:
+def delete_mcp_server(
+    name: str, session: Session = Depends(session_of), version: int | None = None
+) -> Response:
+    _require_mcp_version(session, version)
     config, _ = load_mcp_config(session)
     servers = list(config.get("servers") or ())
     index = _find_server(config, name)

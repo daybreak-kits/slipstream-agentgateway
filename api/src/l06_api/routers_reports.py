@@ -36,7 +36,12 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l05_service import aggregates, auth, rbac, user_tree
 from l05_service.prices import margin_report
-from l06_api.deps import raise_span_over_cap, require, session_of, validate_window_pair
+from l06_api.deps import (
+    ensure_window_pair,
+    require,
+    session_of,
+    window_override,
+)
 from l06_api.report_schemas import (
     FlowReportOut,
     HeatmapReportOut,
@@ -71,36 +76,11 @@ _AUTO_HOUR_SPAN_MS = 48 * 3_600_000
 def _window_override(from_ms: int | None, to_ms: int | None) -> tuple[int, int] | None:
     """Explicit from_ms/to_ms millisecond window for latency/timeseries/heatmap/flow.
 
-    Both params given -> a validated (from_ms, to_ms) pair that overrides the
-    range enum (payload "range" reads "custom"); neither given -> None so the
-    range enum keeps control and legacy behaviour stays byte-identical;
-    exactly one -> 422 because a half window is ambiguous. Non-integer input
-    is rejected by FastAPI into the shared 422 envelope. A negative timestamp,
-    from_ms >= to_ms, or a span over 366 days (aligned with the 365d tier's
-    full-table-abuse guard) are all 422 too.
+    The rule now lives in l06_api.deps.window_override so overview, margin, the
+    four report routes and my-spend all answer a half window with the same 422
+    (spec 93).
     """
-    if from_ms is None and to_ms is None:
-        return None
-    if from_ms is None or to_ms is None:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "from_ms and to_ms must be provided together",
-            details={"from_ms": from_ms, "to_ms": to_ms},
-        )
-    if from_ms < 0 or to_ms < 0:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "from_ms and to_ms must be non-negative epoch milliseconds",
-            details={"from_ms": from_ms, "to_ms": to_ms},
-        )
-    if from_ms >= to_ms:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "from_ms must be less than to_ms",
-            details={"from_ms": from_ms, "to_ms": to_ms},
-        )
-    raise_span_over_cap(from_ms, to_ms)
-    return from_ms, to_ms
+    return window_override(from_ms, to_ms)
 
 
 def _echo_range(range_key: str) -> str:
@@ -181,7 +161,7 @@ def overview(
     366-day cap as the other report routes; the 0 = beginning/now defaults are
     not a custom window and stay untouched.
     """
-    validate_window_pair(from_ms, to_ms)
+    ensure_window_pair(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
     stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
     flat = aggregates.overview_flat_latency(

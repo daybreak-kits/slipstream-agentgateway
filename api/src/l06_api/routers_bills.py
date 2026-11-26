@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from l05_service import auth, bills
-from l06_api.deps import require, session_of
+from l06_api.deps import require, session_of, window_override
 
 router = APIRouter(tags=["bills"])
 
@@ -24,13 +24,19 @@ def my_spend(
     scope: str = "self",
     user_id: str = "",
     tz: str = "",
+    from_ms: int | None = None,
+    to_ms: int | None = None,
 ) -> dict:
     """Spend by time range for the caller or its subtree.
 
     `scope=subtree` requires `billing:subtree` (管理用户 + 分销商 hold it;
     客户 is rejected with 403). Passing `user_id` narrows the window to one
     visible node, which is how the page switches between subtree branches.
+
+    An explicit from_ms/to_ms epoch-ms pair overrides the range enum; a half
+    window answers the same 422 as every other report route (spec 93).
     """
+    window = window_override(from_ms, to_ms)
     payload = bills.my_spend(
         session,
         principal,
@@ -38,5 +44,6 @@ def my_spend(
         scope=scope,
         user_id=user_id,
         tz_name=tz or None,
+        window=window,
     )
     return payload

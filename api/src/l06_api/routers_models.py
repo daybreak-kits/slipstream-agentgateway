@@ -50,6 +50,7 @@ from l05_service.availability import (
     set_model_cooldown,
     validate_cooldown_until,
 )
+from l05_service.concurrency import bump, bump_public_model_of_members, require_version
 from l05_service.model_params import (
     canonical_parameters,
     decode_parameters,
@@ -140,6 +141,9 @@ def _um_body(
         "cache_read_per_1m": pricing.micro_text(row.cache_read_per_1m_micro),
         "cache_write_per_1m": pricing.micro_text(row.cache_write_per_1m_micro),
         "markup": pricing.markup_text(row.markup_bp),
+        # Optimistic-concurrency token (甲-3): every row of the list carries it.
+        "version": row.version,
+        "updated_at_ms": row.updated_at_ms,
     }
     return body
 
@@ -179,6 +183,9 @@ def _pm_body(
         "target_count": len(targets),
         "targets": [_mt_body(target, names) for target in targets],
         "created_at_ms": row.created_at_ms,
+        # Members ride the public model's version (甲-3).
+        "version": row.version,
+        "updated_at_ms": row.updated_at_ms,
     }
 
 
@@ -357,6 +364,35 @@ def modelsdev_status(
     return models_dev.snapshot_status(session)
 
 
+@router.get(
+    "/api/v1/upstream-models/{upstream_model_id}",
+    response_model=UpstreamModelOut,
+)
+def get_upstream_model(
+    upstream_model_id: str,
+    session: Session = Depends(session_of),
+    _principal=Depends(require("upstream_models:read")),
+) -> dict:
+    """One upstream model — the detail page no longer pulls the whole list (甲-3)."""
+    row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+    target_count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(ModelTargetORM)
+            .where(ModelTargetORM.upstream_model_id == row.id)
+        )
+        or 0
+    )
+    return _um_body(
+        row,
+        upstream_name=_um_names(session, row),
+        target_count=target_count,
+        availability=evaluate(session),
+    )
+
+
 @router.patch("/api/v1/upstream-models/batch")
 def batch_upstream_models(
     payload: ModelBulk,
@@ -403,6 +439,7 @@ def update_upstream_model(
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+    require_version(row, payload.version, entity="上游模型")
     provided = payload.model_fields_set
     if "name" in provided:
         name = (payload.name or "").strip()
@@ -465,6 +502,7 @@ def update_upstream_model(
     reprice = None
     if provided & price_fields:
         reprice = usage_ingest.reprice_unpriced_events(session, [row])
+    bump(row)
     session.commit()
     reasons = [apply_reason] if apply_reason else []
     if reprice is not None and reprice.crossings:
@@ -674,6 +712,24 @@ def list_public_models(
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
+@router.get("/api/v1/public-models/{public_model_id}", response_model=PublicModelOut)
+def get_public_model(
+    public_model_id: str,
+    session: Session = Depends(session_of),
+    _principal=Depends(require("public_models:read")),
+) -> dict:
+    """One public model with its members and availability (甲-3 detail endpoint)."""
+    row = PUBLIC_MODEL_REPO.get(session, public_model_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+    return _pm_body(
+        row,
+        targets=_targets_by_public(session, [row.id]).get(row.id, []),
+        names=_model_names(session),
+        availability=evaluate(session),
+    )
+
+
 @router.patch("/api/v1/public-models/batch")
 def batch_public_models(
     payload: ModelBulk,
@@ -721,6 +777,7 @@ def update_public_model(
     row = PUBLIC_MODEL_REPO.get(session, public_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+    require_version(row, payload.version, entity="公开模型")
     provided = payload.model_fields_set
     if "targets" in provided:
         # Replacing the routing plan needs its own grant, independent of the
@@ -772,6 +829,7 @@ def update_public_model(
             actor=principal.admin_id,
             require_members=True,
         )
+    bump(row)
     session.commit()
     if apply_reason:
         # 写后立即下发（ticket 02）。
@@ -817,6 +875,8 @@ def create_model_target(
         when_expr=payload.when,
         actor=principal.admin_id,
     )
+    # Members ride the public model's version (甲-3): adding one is a change to it.
+    bump_public_model_of_members(session, row.public_model_id)
     session.commit()
     return _mt_body(row, _model_names(session))
 
@@ -924,6 +984,7 @@ def update_model_target(
         if payload.enabled is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
         row.enabled = payload.enabled
+    bump_public_model_of_members(session, row.public_model_id)
     session.commit()
     return _mt_body(row, _model_names(session))
 
@@ -937,7 +998,9 @@ def delete_model_target(
     row = MODEL_TARGET_REPO.get(session, target_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"model target not found: {target_id}")
+    public_model_id = row.public_model_id
     MODEL_TARGET_REPO.delete(session, row)
+    bump_public_model_of_members(session, public_model_id)
     session.commit()
 
 
