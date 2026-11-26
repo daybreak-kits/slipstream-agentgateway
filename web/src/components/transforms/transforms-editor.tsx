@@ -21,6 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { controlPlane } from "@/lib/control-plane";
 import { errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
+import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import {
   CONDITION_MODES,
   TRANSFORM_OPS,
@@ -719,7 +720,6 @@ export function TransformsEditor({
     mutationFn: (input: UpstreamTransforms) =>
       controlPlane.upstreams.saveTransforms(upstreamId, input),
     onSuccess: () => {
-      toast.success("改写规则已保存");
       setDraft(null);
       setJsonText("");
       setJsonIssues([]);
@@ -727,7 +727,10 @@ export function TransformsEditor({
       setSampleResult(null);
       void queryClient.invalidateQueries({ queryKey: ["upstream-transforms", upstreamId] });
     },
-    onError: (error) => toast.error("保存失败", { description: errorMessage(error) }),
+  });
+  const saveFeedback = useSaveFeedback(saveMut, {
+    describeApplied: () => "改写规则已保存并下发，基座网关已确认",
+    idleButtonLabel: "保存全部",
   });
 
   const sampleMut = useMutation({
@@ -886,10 +889,12 @@ export function TransformsEditor({
               if (filtered) saveMut.mutate(filtered);
             }}
           >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存全部
+            <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
           </Button>
         </div>
       </div>
+
+      <SaveFeedback feedback={saveFeedback} className="mb-2" />
 
       {issues.length > 0 && (
         <Alert variant="destructive">

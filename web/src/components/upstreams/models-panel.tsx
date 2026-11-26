@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { toast } from "@/lib/notify";
-
 import {
   coolingUntil,
   isCooling,
@@ -24,6 +22,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { fmtInt, fmtMarkup, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { probeSummary, type ModelProbeController } from "./model-probe";
 import type { ModelTestResultItem } from "@/lib/control-plane/operations/upstreams";
@@ -106,19 +105,21 @@ export function UpstreamModelsPanel({
         ...(model.version !== undefined ? { version: model.version } : {}),
       }),
     onSuccess: (model) => {
-      toast.success(model.enabled ? "模型已启用" : "模型已关闭");
+      announceSaveApplied(model.enabled ? "模型已启用" : "模型已关闭，移到了列表末尾");
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const del = useMutation({
     mutationFn: (model: UpstreamModel) => controlPlane.models.removeUpstreamModel(model.id),
     onSuccess: () => {
-      toast.success("模型已删除");
+      announceSaveApplied("模型已删除");
       setDeleting(null);
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["upstream", upstream.id] });
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const columns: ColumnDef<UpstreamModel, unknown>[] = [
@@ -233,11 +234,13 @@ export function UpstreamModelsPanel({
                 action="releaseCooldown"
                 size="dense"
                 disabled={availability.isPending}
-                onClick={() => availability.mutate({
-                  id: row.id,
-                  action: "release",
-                  ...(row.version !== undefined ? { version: row.version } : {}),
-                })}
+                onClick={() =>
+                  availability.mutate({
+                    id: row.id,
+                    action: "release",
+                    ...(row.version !== undefined ? { version: row.version } : {}),
+                  })
+                }
               >
                 解除
               </ActionButton>

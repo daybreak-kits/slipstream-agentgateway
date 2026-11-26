@@ -7,7 +7,6 @@ import {
   BACKOFF_OPTIONS,
   HEALTH_EXPRESSION_PRESETS,
   RETRY_CODE_PRESETS,
-  describeError,
   policyDraftProblem,
 } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
@@ -30,14 +29,14 @@ import {
   linesToList,
   listToLines,
   parseJsonDocument,
-  saveAndApply,
   type PolicyConfig,
   type PoliciesResponse,
 } from "@/lib/policies";
+import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 
 /**
  * 网关策略·流量策略 Tab：表单/原始 JSON 都只改草稿；校验与保存统一走页级动作条
- * （validate → 保存 → apply → 配置版本留档）。恢复默认是既有直接下发动作，不走草稿。
+ * （validate → 保存 → 等基座网关确认 → 配置版本留档）。恢复默认不走草稿，保存后自动下发。
  */
 
 export function PoliciesTab({
@@ -59,17 +58,13 @@ export function PoliciesTab({
   const [rawError, setRawError] = useState<string | undefined>(undefined);
 
   const reset = useMutation({
-    mutationFn: () =>
-      saveAndApply(
-        () => controlPlane.governance.resetPolicies(data.version).then(() => undefined),
-        "恢复默认策略",
-      ),
-    onSuccess: (revisionId) => {
-      toast.success("已恢复默认策略并下发", { description: "配置修订 " + revisionId });
+    mutationFn: () => controlPlane.governance.resetPolicies(data.version).then(() => undefined),
+    onSuccess: () => {
+      announceSaveApplied("默认流量策略已恢复，基座网关已确认");
       void queryClient.invalidateQueries({ queryKey: ["policies"] });
       void queryClient.invalidateQueries({ queryKey: ["config-status"] });
     },
-    onError: (error) => toast.error("恢复默认失败", { description: describeError(error) }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   const config = data.config;
@@ -117,7 +112,7 @@ export function PoliciesTab({
     <div className="space-y-3">
       <PageToolbar>
         <span className="text-2sm text-faint">
-          策略在这里编辑并落库；页级「保存并下发」= 写配置 + 渲染校验 + 下发 + 配置版本留档。
+          策略在这里编辑并落库；页级「保存」= 写配置 + 渲染校验 + 自动下发 + 配置版本留档。
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
@@ -131,7 +126,8 @@ export function PoliciesTab({
                 onClick={() => reset.mutate()}
                 disabled={reset.isPending}
               >
-                <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
+                <ACTION_ICONS.restore className="h-3.5 w-3.5" />{" "}
+                {reset.isPending ? SAVE_PENDING_LABEL : "恢复默认"}
               </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑

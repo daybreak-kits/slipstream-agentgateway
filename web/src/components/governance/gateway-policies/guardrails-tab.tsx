@@ -3,7 +3,6 @@ import { useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { CapabilityBadge, DirtyHint } from "./shared";
-import { describeError } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
 import { PageToolbar, SectionCard } from "@/components/governance/panel";
 import { Badge } from "@/components/ui/badge";
@@ -24,11 +23,11 @@ import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   parseJsonDocument,
-  saveAndApply,
   type GuardConfig,
   type GuardrailConfig,
   type GuardrailsResponse,
 } from "@/lib/policies";
+import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 
 type Phase = "request" | "response";
 
@@ -76,7 +75,7 @@ function newWebhookGuard(): GuardConfig {
 
 /**
  * 网关策略·护栏 Tab：streaming + request/response 护栏列表（regex|webhook）。
- * 表单/原始 JSON 只改草稿；校验与保存统一走页级动作条。恢复默认是既有直接下发动作。
+ * 表单/原始 JSON 只改草稿；校验与保存统一走页级动作条。恢复默认不走草稿，保存后自动下发。
  */
 export function GuardrailsTab({
   data,
@@ -97,17 +96,13 @@ export function GuardrailsTab({
   const [rawError, setRawError] = useState<string | undefined>(undefined);
 
   const reset = useMutation({
-    mutationFn: () =>
-      saveAndApply(
-        () => controlPlane.governance.resetGuardrails(data.version).then(() => undefined),
-        "恢复默认护栏",
-      ),
-    onSuccess: (revisionId) => {
-      toast.success("已恢复默认护栏并下发", { description: "配置修订 " + revisionId });
+    mutationFn: () => controlPlane.governance.resetGuardrails(data.version).then(() => undefined),
+    onSuccess: () => {
+      announceSaveApplied("默认护栏已恢复，基座网关已确认");
       void queryClient.invalidateQueries({ queryKey: ["guardrails"] });
       void queryClient.invalidateQueries({ queryKey: ["config-status"] });
     },
-    onError: (error) => toast.error("恢复默认失败", { description: describeError(error) }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   const config = data.config;
@@ -435,7 +430,8 @@ export function GuardrailsTab({
                 onClick={() => reset.mutate()}
                 disabled={reset.isPending}
               >
-                <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
+                <ACTION_ICONS.restore className="h-3.5 w-3.5" />{" "}
+                {reset.isPending ? SAVE_PENDING_LABEL : "恢复默认"}
               </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑

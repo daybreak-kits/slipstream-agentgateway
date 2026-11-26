@@ -3,6 +3,7 @@ import { toast } from "@/lib/notify";
 
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
+import { announceSaveApplied, announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
 import type { TableRowTone } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import type {
@@ -286,19 +287,18 @@ export function modelRowRank(row: { enabled: boolean; availability?: ModelAvaila
   return row.availability?.state === "closed" || !row.enabled;
 }
 
-/** 批量部分成功（后端逐条回报 changed/missing/failed）的统一 toast。 */
-export function reportBatchResult(title: string, result: ModelBatchResult): void {
+/** 批量动作结果（后端逐条回报 changed/missing/failed）：统一走保存反馈的文案。 */
+export function reportBatchResult(result: ModelBatchResult): void {
   const notes: string[] = [];
   if (result.missing.length > 0) notes.push(result.missing.length + " 个已不存在");
   if (result.failed.length > 0)
     notes.push(
-      result.failed.length + " 个失败：" + result.failed.map((item) => item.message).join("；"),
+      result.failed.length + " 个没有生效：" + result.failed.map((item) => item.message).join("；"),
     );
   const description =
-    "成功 " + result.changed.length + " 个" + (notes.length > 0 ? "；" + notes.join("；") : "");
-  if (result.failed.length > 0 || result.missing.length > 0)
-    toast.warning(title + "部分完成", { description });
-  else toast.success(title + "完成", { description });
+    "已变更 " + result.changed.length + " 个" + (notes.length > 0 ? "；" + notes.join("；") : "");
+  if (result.failed.length > 0 || result.missing.length > 0) announceSavePartial(description);
+  else announceSaveApplied(description);
 }
 
 type AvailabilityAction = "enable" | "disable" | "cooldown" | "release";
@@ -355,22 +355,25 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
     },
     onSuccess: (result, vars) => {
       const skipMessage = result?.window_skip?.message;
-      if (skipMessage) toast.success(AVAIL_LABEL[vars.action], { description: skipMessage });
-      else toast.success(AVAIL_LABEL[vars.action]);
+      const description =
+        vars.action === "disable"
+          ? "已关闭，移到了列表末尾"
+          : vars.action === "enable"
+            ? "已启用，新请求可以命中"
+            : AVAIL_LABEL[vars.action];
+      announceSaveApplied(skipMessage ? description + "：" + skipMessage : description);
       void qc.invalidateQueries({ queryKey: [listKey] });
       if (vars.action === "enable" || vars.action === "release") {
         void qc.invalidateQueries({ queryKey: ["availability-rules"] });
       }
     },
-    onError: (e: Error) =>
-      toast.error("操作失败", { description: conflictDescription(e, timezone) }),
+    onError: (e: Error) => announceSaveFailed(e, conflictDescription(e, timezone)),
   });
 }
 
 export function useBatchMutation(kind: "upstream" | "public") {
   const qc = useQueryClient();
   const listKey = kind === "upstream" ? "upstream-models" : "public-models";
-  const title = kind === "upstream" ? "批量操作上游模型" : "批量操作公开模型";
   return useMutation({
     mutationFn: async (vars: { ids: string[]; action: "enable" | "disable" | "delete" }) => {
       return kind === "upstream"
@@ -378,7 +381,7 @@ export function useBatchMutation(kind: "upstream" | "public") {
         : controlPlane.models.bulkPublicModels({ ids: vars.ids, action: vars.action });
     },
     onSuccess: (result, vars) => {
-      reportBatchResult(title, result);
+      reportBatchResult(result);
       void qc.invalidateQueries({ queryKey: [listKey] });
       if (kind === "upstream") {
         // 删除/引用计数变化会影响公开模型成员与被引用数
@@ -388,6 +391,6 @@ export function useBatchMutation(kind: "upstream" | "public") {
         void qc.invalidateQueries({ queryKey: ["availability-rules"] });
       }
     },
-    onError: (e: Error) => toast.error("批量操作失败", { description: e.message }),
+    onError: (e: Error) => announceSaveFailed(e),
   });
 }

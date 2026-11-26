@@ -66,9 +66,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
       <SheetContent size="xl" className="flex flex-col gap-3" showCloseButton={false}>
         <SheetHeader className="pr-8">
           <SheetTitle>余额流水 · {userName}</SheetTitle>
-          <SheetDescription>
-            预付余额的全部入账/扣减记录；按服务端分页，最近在前。
-          </SheetDescription>
+          <SheetDescription>预付余额的全部入账/扣减记录；按服务端分页，最近在前。</SheetDescription>
         </SheetHeader>
 
         <div className="flex items-center gap-2">
@@ -92,7 +90,12 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
             </SelectContent>
           </Select>
           <span className="text-2xs text-faint">
-            共 <span className="tnum">{total}{totalCapped ? "+" : ""}</span> 条
+            共{" "}
+            <span className="tnum">
+              {total}
+              {totalCapped ? "+" : ""}
+            </span>{" "}
+            条
           </span>
           <Button
             variant="ghost"

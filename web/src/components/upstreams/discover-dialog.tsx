@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "@/lib/notify";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,6 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
+import {
+  SAVE_PENDING_LABEL,
+  announceSaveApplied,
+  announceSaveFailed,
+  announceSavePartial,
+} from "@/lib/save-feedback";
 import { API_STYLE_LABELS, MODEL_TYPE_OPTIONS } from "./shared";
 
 /** 获取上游模型弹窗：POST discover-models（协议风格用页面当前选择），勾选后 import-models。
@@ -88,14 +92,15 @@ export function DiscoverModelsDialog({
     onSuccess: (result) => {
       const parts = ["新增 " + result.created.length + " 个"];
       if (result.skipped.length > 0) parts.push("已存在跳过 " + result.skipped.length + " 个");
-      if (result.errors.length > 0) parts.push("失败 " + result.errors.length + " 个");
-      if (result.errors.length > 0) toast.warning("导入完成", { description: parts.join(" · ") });
-      else toast.success("导入完成", { description: parts.join(" · ") });
+      if (result.errors.length > 0) parts.push("未生效 " + result.errors.length + " 个");
+      if (result.errors.length > 0) announceSavePartial(parts.join(" · "));
+      else announceSaveApplied(parts.join(" · "));
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["upstreams"] });
       void qc.invalidateQueries({ queryKey: ["upstream", upstreamId] });
       onClose();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   return (
@@ -241,7 +246,7 @@ export function DiscoverModelsDialog({
             disabled={!ok || chosen.size === 0 || importModels.isPending}
             onClick={() => importModels.mutate()}
           >
-            {importModels.isPending ? "导入中…" : "导入所选 " + chosen.size + " 个"}
+            {importModels.isPending ? SAVE_PENDING_LABEL : "导入所选 " + chosen.size + " 个"}
           </Button>
         </DialogFooter>
       </DialogContent>

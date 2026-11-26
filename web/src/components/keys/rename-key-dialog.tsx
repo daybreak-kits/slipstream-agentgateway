@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SAVE_PENDING_LABEL } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { Label } from "@/components/ui/label";
 
@@ -79,7 +80,7 @@ export function RenameKeyDialog({
               取消
             </Button>
             <Button onClick={submit} disabled={pending || name.trim().length === 0}>
-              {pending ? "保存中…" : "保存"}
+              {pending ? SAVE_PENDING_LABEL : "保存"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -22,6 +22,13 @@ import { ResultCell, Table, TableWrap, TD, TH, THead, TR } from "@/components/ui
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
+import {
+  SAVE_PENDING_LABEL,
+  SaveSlowHint,
+  announceSaveApplied,
+  announceSaveFailed,
+  announceSavePartial,
+} from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import {
   ACTION_COLUMN_SIZING_CLASS,
@@ -106,6 +113,7 @@ function BatchPasteDialog({
             {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
             。确认后逐条提交，结果以汇总提示为准。
           </p>
+          <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -114,7 +122,7 @@ function BatchPasteDialog({
               disabled={!ready || busy}
               onClick={() => onConfirm(parsed.entries, parsed.duplicates)}
             >
-              逐条添加 {parsed.entries.length} 把
+              {busy ? SAVE_PENDING_LABEL : "逐条添加 " + parsed.entries.length + " 把"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -185,6 +193,7 @@ function AddKeyDialog({
               />
             </div>
           </div>
+          <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -193,7 +202,7 @@ function AddKeyDialog({
               disabled={!ready || busy}
               onClick={() => onConfirm(label.trim(), apiKey.trim())}
             >
-              {busy ? "保存中…" : "保存"}
+              {busy ? SAVE_PENDING_LABEL : "保存"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -436,10 +445,11 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         api_key: vars.apiKey,
       }),
     onSuccess: () => {
-      toast.success("密钥已添加");
+      announceSaveApplied("密钥已添加");
       setAdding(false);
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const batchNextNo = useMemo(() => {
@@ -472,12 +482,13 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     onSuccess: ({ ok, duplicate, failed }) => {
       const parts = ["新增 " + ok + " 把"];
       if (duplicate > 0) parts.push("重复跳过 " + duplicate + " 把");
-      if (failed > 0) parts.push("失败 " + failed + " 把");
-      if (failed > 0) toast.warning("批量添加完成", { description: parts.join(" · ") });
-      else toast.success("批量添加完成", { description: parts.join(" · ") });
+      if (failed > 0) parts.push("未生效 " + failed + " 把");
+      if (failed > 0) announceSavePartial(parts.join(" · "));
+      else announceSaveApplied(parts.join(" · "));
       setBatching(false);
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const rename = useMutation({
@@ -488,19 +499,21 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       });
     },
     onSuccess: () => {
-      toast.success("备注已更新");
+      announceSaveApplied("备注已更新");
       setRenaming(null);
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const del = useMutation({
     mutationFn: (key: UpstreamKey) => controlPlane.upstreams.removeKey(upstreamId, key.id),
     onSuccess: () => {
-      toast.success("密钥已删除");
+      announceSaveApplied("密钥已删除");
       setDeleting(null);
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   /** 密钥测试（W8 票04）：行内单把与多选批量共用同一 POST，结果落库并回填对应行。 */
@@ -524,11 +537,11 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       const failedItems = result.items.filter((item) => !item.ok);
       const parts = ["删除 " + result.deleted + " 把"];
       if (failedItems.length > 0) {
-        const firstError = failedItems[0]?.error ?? "失败";
+        const firstError = failedItems[0]?.error ?? "没有生效";
         parts.push("未删 " + failedItems.length + " 把（" + firstError + "）");
-        toast.warning("批量删除完成", { description: parts.join(" · ") });
+        announceSavePartial(parts.join(" · "));
       } else {
-        toast.success("批量删除完成", { description: parts.join(" · ") });
+        announceSaveApplied(parts.join(" · "));
       }
       setSelected(new Set());
       setBatchDeleteConfirm(false);
@@ -694,6 +707,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               onChange={(e) => setRenameLabel(e.target.value)}
             />
           </div>
+          <SaveSlowHint pending={rename.isPending} />
           <DialogFooter>
             <Button variant="ghost" onClick={renameGuard.requestClose}>
               取消
@@ -702,7 +716,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               disabled={renameLabel.trim() === "" || rename.isPending}
               onClick={() => rename.mutate()}
             >
-              保存
+              {rename.isPending ? SAVE_PENDING_LABEL : "保存"}
             </Button>
           </DialogFooter>
         </DialogContent>

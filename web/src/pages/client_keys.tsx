@@ -1,8 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
-import { toast } from "@/lib/notify";
-
 import { CopyKeyButton } from "@/components/keys/copy-key-button";
 import { RenameKeyDialog } from "@/components/keys/rename-key-dialog";
 import { DataTable } from "@/components/data-table";
@@ -36,6 +34,12 @@ import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { typeaheadQuery } from "@/lib/async-options";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import {
+  SAVE_PENDING_LABEL,
+  SaveSlowHint,
+  announceSaveApplied,
+  announceSaveFailed,
+} from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -121,7 +125,7 @@ export function ClientKeysPage() {
       setIssuedSecret(result.key);
       invalidate();
     },
-    onError: (error: Error) => toast.error("签发密钥失败", { description: error.message }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   /** 签发目标：管理员/分销商取下拉选择；customer 固定为当前登录用户。 */
@@ -145,12 +149,14 @@ export function ClientKeysPage() {
         ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (key) => {
-      toast.success(key.status === "active" ? "密钥已启用" : "密钥已关闭", {
-        description: key.name ?? key.key_suffix,
-      });
+      announceSaveApplied(
+        (key.status === "active" ? "密钥已启用" : "密钥已关闭") +
+          "：" +
+          (key.name ?? key.key_suffix),
+      );
       invalidate();
     },
-    onError: (error: Error) => toast.error("状态更新失败", { description: error.message }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   const rename = useMutation({
@@ -160,11 +166,11 @@ export function ClientKeysPage() {
         ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (key) => {
-      toast.success("密钥已重命名", { description: key.name ?? undefined });
+      announceSaveApplied("名称已更新" + (key.name ? "：" + key.name : ""));
       setRenameTarget(null);
       invalidate();
     },
-    onError: (error: Error) => toast.error("重命名失败", { description: error.message }),
+    onError: (error) => announceSaveFailed(error),
   });
 
   const rotate = useMutation({
@@ -172,25 +178,25 @@ export function ClientKeysPage() {
     onSuccess: (data) => {
       setRotateTarget(null);
       setRotatedSecret(data.key);
-      toast.success("密钥已重置", { description: "旧密钥材料随本次下发失效" });
+      announceSaveApplied("密钥已重置，旧密钥材料已失效");
       invalidate();
     },
-    onError: (error: Error) => {
+    onError: (error) => {
       setRotateTarget(null);
-      toast.error("重置密钥失败", { description: error.message });
+      announceSaveFailed(error);
     },
   });
 
   const deleteKey = useMutation({
     mutationFn: (keyId: string) => controlPlane.clientKeys.remove(keyId),
     onSuccess: () => {
-      toast.success("密钥已删除", { description: "删除立即生效，不可恢复" });
+      announceSaveApplied("密钥已删除，使用它的客户端会收到 401");
       setDeleteTarget(null);
       invalidate();
     },
-    onError: (error: Error) => {
+    onError: (error) => {
       setDeleteTarget(null);
-      toast.error("删除密钥失败", { description: error.message });
+      announceSaveFailed(error);
     },
   });
 
@@ -272,7 +278,10 @@ export function ClientKeysPage() {
     <div className="space-y-4">
       <PageHeader
         title="连接密钥"
-        description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把，余额耗尽后请求返回 429。 "
+        description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
+      />
+      <SaveSlowHint
+        pending={issue.isPending || setStatus.isPending || rotate.isPending || deleteKey.isPending}
       />
       {canWrite && (
         <div className="flex items-center justify-end">
@@ -419,6 +428,7 @@ export function ClientKeysPage() {
               />
             </div>
           </div>
+          <SaveSlowHint pending={issue.isPending} />
           <DialogFooter>
             <Button variant="outline" onClick={issueGuard.requestClose} disabled={issue.isPending}>
               取消
@@ -428,7 +438,7 @@ export function ClientKeysPage() {
               disabled={issue.isPending || !issueTargetId}
             >
               <ACTION_ICONS.issueKey className="h-3.5 w-3.5" />
-              {issue.isPending ? "签发中…" : "签发密钥"}
+              {issue.isPending ? SAVE_PENDING_LABEL : "签发密钥"}
             </Button>
           </DialogFooter>
         </DialogContent>
