@@ -60,7 +60,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     await createHttpRoles(request).list();
     await createHttpSettings(request).connection();
     await createHttpSettings(request).getSettingsSchema();
-    await createHttpConfig(request).revisions({ pageSize: 3 });
+    await createHttpConfig(request).revisions({ pageSize: 25 });
     await createHttpGovernance(request).policies();
     // 路径映射只关心动词与 URL，body 由调用方校验。
     await createHttpGovernance(request).validatePolicies({} as PolicyConfig);
@@ -83,7 +83,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
       "GET /api/v1/my/models",
       "GET /api/v1/system-status",
     ]);
-    expect(calls[6]!.path).toContain("page_size=3");
+    expect(calls[6]!.path).toContain("page_size=25");
     // 概览只支持成对 from_ms/to_ms；预设窗由后端默认窗承接（旧 use-reports 同语义）。
     expect(calls[10]!.path).toContain("from_ms=1");
     const presets = capture();
@@ -98,9 +98,9 @@ describe("内存适配器：审计/Playground/系统状态离线行为", () => {
     const page = await audits.list({ pageSize: 2, offset: 0 });
     expect(page.total).toBeGreaterThan(2);
     expect(page.items).toHaveLength(2);
-    const adminRows = await audits.list({ pageSize: 200, offset: 0, actor: "admin" });
+    const adminRows = await audits.list({ pageSize: 100, offset: 0, actor: "admin" });
     expect(adminRows.items.every((row) => row.actor.includes("admin"))).toBe(true);
-    const configRows = await audits.list({ pageSize: 200, offset: 0, action: "config." });
+    const configRows = await audits.list({ pageSize: 100, offset: 0, action: "config." });
     expect(configRows.items.length).toBeGreaterThan(0);
     expect(configRows.items.every((row) => row.action.includes("config."))).toBe(true);
   });

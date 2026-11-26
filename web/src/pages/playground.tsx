@@ -30,7 +30,7 @@ import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
 import {
   chatMessages,
   chatParams,
-  listChatModels,
+  loadChatModels,
   sendTurn,
   type ChatTurnOutcome,
   type PlaygroundAttachment,
@@ -125,9 +125,11 @@ export function PlaygroundPage() {
     return () => window.clearTimeout(timer);
   }, [state]);
 
+  // 默认模型只看第一页（25 条）；参数面板按当前模型名再做一次服务端精确搜索，
+  // 不再假设「第一页 50 条 = 全部模型」（票 53）。
   const modelsQuery = useQuery({
-    queryKey: ["playground", "models"],
-    queryFn: listChatModels,
+    queryKey: ["playground", "models", "default"],
+    queryFn: async () => (await controlPlane.playground.myModels({ pageSize: 25 })).items,
     staleTime: 60_000,
   });
 
@@ -139,14 +141,23 @@ export function PlaygroundPage() {
 
   // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）；失败静默隐藏。
   const myModelsQuery = useQuery({
-    queryKey: ["my-models"],
-    queryFn: async () => (await controlPlane.playground.myModels()).items,
+    queryKey: ["my-models", "active", params.model],
+    queryFn: async () =>
+      (
+        await controlPlane.playground.myModels({
+          pageSize: 25,
+          ...(params.model === "" ? {} : { q: params.model }),
+        })
+      ).items,
     staleTime: 60_000,
     retry: false,
   });
   const activeModelInfo = useMemo(
-    () => myModelsQuery.data?.find((item) => item.name === params.model) ?? null,
-    [myModelsQuery.data, params.model],
+    () =>
+      myModelsQuery.data?.find((item) => item.name === params.model) ??
+      modelsQuery.data?.find((item) => item.name === params.model) ??
+      null,
+    [myModelsQuery.data, modelsQuery.data, params.model],
   );
   // 票18：切换模型后思考档位回到该模型声明的默认档；未声明回退 default（不发送）。
   // 依赖只用原始值：my/models 重新拉取产生新对象时不会重置用户手选的档位。
@@ -164,7 +175,7 @@ export function PlaygroundPage() {
     const list = modelsQuery.data;
     const first = list?.[0];
     if (!first) return;
-    if (!params.model || !list.some((model) => model.name === params.model)) {
+    if (!params.model) {
       setParams((prev) => (prev.model === first.name ? prev : { ...prev, model: first.name }));
     }
   }, [modelsQuery.data, params.model]);
@@ -617,7 +628,6 @@ export function PlaygroundPage() {
     })();
   };
 
-  const models = modelsQuery.data;
   const modelReady = Boolean(params.model);
   const thinkingLabel = chatParams.thinkingLabel(params.thinkingMode);
 
@@ -704,10 +714,7 @@ export function PlaygroundPage() {
         <ModelDialog
           open={modelDialogOpen}
           onOpenChange={setModelDialogOpen}
-          models={models}
-          pending={modelsQuery.isPending}
-          failed={modelsQuery.isError}
-          onRetry={() => void modelsQuery.refetch()}
+          load={loadChatModels}
           value={params.model}
           onSelect={(name) => setParams((prev) => ({ ...prev, model: name }))}
           thinkingMode={params.thinkingMode}

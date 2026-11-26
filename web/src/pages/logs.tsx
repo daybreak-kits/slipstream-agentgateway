@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AllSamplesLatencyOut, LatencyReportOut } from "@/generated/contract";
 import { toast } from "@/lib/notify";
 
@@ -20,12 +20,14 @@ import {
 } from "@/components/logs/latency-tone";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
 import { SortIndicator } from "@/components/ui/sort-indicator";
+import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { RequestAttemptChainPopover } from "@/components/logs/request-attempt-chain";
 import {
   buildLogQuery,
   createDefaultLogFilters,
   cycleLogSort,
   DEFAULT_LOG_SORT,
+  applyLogQuickFilter,
   filterDraftEqual,
   hasActiveLogFilters,
   logWindowBounds,
@@ -35,6 +37,7 @@ import {
   type LogStatusFilter,
 } from "@/components/logs/query";
 import { QuerySyntaxHelp } from "@/components/logs/query-syntax-help";
+import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatch";
 import type { LogRow } from "@/components/logs/types";
 import {
   TimeRangePicker,
@@ -43,7 +46,6 @@ import {
 } from "@/components/time-range-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
@@ -55,6 +57,8 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
+import { typeaheadQuery } from "@/lib/async-options";
+import { createLatestAbort } from "@/lib/latest-abort";
 import { fmtInt, fmtMoney, fmtPct, fmtSeconds } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -62,6 +66,21 @@ import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
+
+/** 日志筛选候选一律按关键词走服务端（票 53；每页 25 条，可翻下一页）。 */
+async function loadPublicModels({
+  query,
+  offset,
+  signal,
+}: AsyncComboboxLoadArgs) {
+  return controlPlane.models.listPublicModels(typeaheadQuery(query, offset), { signal });
+}
+async function loadUpstreams({ query, offset, signal }: AsyncComboboxLoadArgs) {
+  return controlPlane.upstreams.list(typeaheadQuery(query, offset), { signal });
+}
+async function loadUsers({ query, offset, signal }: AsyncComboboxLoadArgs) {
+  return controlPlane.users.list(typeaheadQuery(query, offset), { signal });
+}
 
 interface AppliedLogFilters {
   draft: LogFilterDraft;
@@ -114,19 +133,13 @@ export function LogsPage() {
   const [pageSize, setPageSize] = useState<number>(50);
   const [selected, setSelected] = useState<LogRow | null>(null);
 
-  // 筛选下拉的数据源与接口类型 join（upstream_model_id → model_type）。
-  const publicModelsQ = useQuery({
-    queryKey: ["public-models"],
-    queryFn: async () => (await controlPlane.models.listPublicModels()).items,
-  });
-  const upstreamsQ = useQuery({
-    queryKey: ["upstreams"],
-    queryFn: async () => (await controlPlane.upstreams.list()).items,
-  });
-  const usersQ = useQuery({
-    queryKey: ["users"],
-    queryFn: async () => (await controlPlane.users.list()).items,
-  });
+  /** 选中过的候选名：AsyncCombobox 只回传值，已选标签靠这里回显。 */
+  const [modelLabels, setModelLabels] = useState<Record<string, string>>({});
+  const [upstreamLabels, setUpstreamLabels] = useState<Record<string, string>>({});
+  const [userLabels, setUserLabels] = useState<Record<string, string>>({});
+  /** 新请求发出时取消上一次还没回来的日志请求（票 53）。 */
+  const logAbort = useRef(createLatestAbort());
+  useEffect(() => () => logAbort.current.abort(), []);
   const logsQuery = useQuery({
     queryKey: [
       "logs",
@@ -139,7 +152,7 @@ export function LogsPage() {
       page,
       pageSize,
     ],
-    queryFn: ({ signal }) =>
+    queryFn: () =>
       controlPlane.logs.list(
         {
           query: applied.query,
@@ -151,7 +164,7 @@ export function LogsPage() {
           toMs: applied.to_ms,
           hasError: applied.hasError,
         },
-        { signal },
+        { signal: logAbort.current.begin() },
       ),
     placeholderData: keepPreviousData,
   });
@@ -174,28 +187,6 @@ export function LogsPage() {
     },
   });
 
-  const modelOptions = useMemo<ComboboxOption[]>(
-    () => (publicModelsQ.data ?? []).map((model) => ({ value: model.name, label: model.name })),
-    [publicModelsQ.data],
-  );
-  const upstreamOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (upstreamsQ.data ?? []).map((upstream) => ({
-        value: upstream.id,
-        label: upstream.name,
-        description: upstream.base_url,
-      })),
-    [upstreamsQ.data],
-  );
-  const userOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (usersQ.data ?? []).map((user) => ({
-        value: user.id,
-        label: user.name,
-        description: user.id,
-      })),
-    [usersQ.data],
-  );
   const dirty = !filterDraftEqual(draft, applied.draft);
 
   useEffect(() => {
@@ -285,39 +276,69 @@ export function LogsPage() {
             onChange={(window) => updateDraft({ window })}
             highlighted={!timeWindowEquals(draft.window, applied.draft.window)}
           />
-          <Combobox
-            options={modelOptions}
+          <AsyncCombobox
             value={draft.model}
             onChange={(value) => updateDraft({ model: value })}
+            onSelectItem={(model) =>
+              setModelLabels((current) => ({ ...current, [model.name]: model.name }))
+            }
+            load={loadPublicModels}
+            getValue={(model) => model.name}
+            getLabel={(model) => model.name}
             placeholder="全部公开模型"
             searchPlaceholder="搜索公开模型名"
             ariaLabel="按公开模型筛选"
+            selectedLabel={modelLabels[draft.model] ?? draft.model}
             highlighted={draft.model !== applied.draft.model}
-            loading={publicModelsQ.isFetching}
             className="w-44"
           />
-          <Combobox
-            options={upstreamOptions}
+          <AsyncCombobox
             value={draft.upstream}
             onChange={(value) => updateDraft({ upstream: value })}
+            onSelectItem={(upstream) =>
+              setUpstreamLabels((current) => ({ ...current, [upstream.id]: upstream.name }))
+            }
+            load={loadUpstreams}
+            getValue={(upstream) => upstream.id}
+            getLabel={(upstream) => upstream.name}
+            getDescription={(upstream) => upstream.base_url}
             placeholder="全部上游渠道"
             searchPlaceholder="搜索上游名称/标识"
             ariaLabel="按上游渠道筛选"
+            selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
             highlighted={draft.upstream !== applied.draft.upstream}
-            loading={upstreamsQ.isFetching}
             className="w-44"
           />
-          <Combobox
-            options={userOptions}
+          <AsyncCombobox
             value={draft.user}
             onChange={(value) => updateDraft({ user: value })}
+            onSelectItem={(user) =>
+              setUserLabels((current) => ({ ...current, [user.id]: user.name }))
+            }
+            load={loadUsers}
+            getValue={(user) => user.id}
+            getLabel={(user) => user.name}
+            getDescription={(user) => user.id}
             placeholder="全部用户"
             searchPlaceholder="搜索用户编号或名称"
             ariaLabel="按用户筛选"
+            selectedLabel={userLabels[draft.user] ?? draft.user}
             highlighted={draft.user !== applied.draft.user}
-            loading={usersQ.isFetching}
             className="w-44"
           />
+          <Button
+            type="button"
+            variant={applied.hasError === true ? "primary" : "outline"}
+            className="h-9"
+            onClick={() => {
+              const next = applyLogQuickFilter(draft, "failed");
+              setDraft(next);
+              applyDraft(next);
+            }}
+            title="按 has_error 口径筛选失败请求"
+          >
+            失败请求
+          </Button>
           <Select
             value={draft.status}
             onValueChange={(value) => updateDraft({ status: value as LogStatusFilter })}
@@ -586,6 +607,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       cell: ({ row }) => {
         const item = row.original;
         const attemptsCount = item.attempts_count ?? 0;
+        const mismatch = logModelMismatch(item);
         return (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -595,6 +617,14 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
               >
                 {item.requested_model || item.upstream_model || "-"}
               </p>
+              {mismatch ? (
+                <Badge
+                  tone="warning"
+                  title={MODEL_MISMATCH_HINT + " 请求：" + mismatch.requested + " / 应答：" + mismatch.responded}
+                >
+                  模型不一致
+                </Badge>
+              ) : null}
               {item.has_attempts && attemptsCount > 0 ? (
                 <RequestAttemptChainPopover
                   eventId={item.event_id}

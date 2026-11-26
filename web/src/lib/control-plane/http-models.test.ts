@@ -24,14 +24,14 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
 
     const paged = capture({ items: [{ id: "um_02" }], total: 1 });
     await expect(
-      createHttpModels(paged.request).listUpstreamModels({ pageSize: 200 }),
+      createHttpModels(paged.request).listUpstreamModels({ pageSize: 100 }),
     ).resolves.toEqual({
       items: [{ id: "um_02" }],
       total: 1,
       total_capped: false,
       next_offset: null,
     });
-    expect(paged.calls[0]?.path).toBe("/api/v1/upstream-models?page_size=200");
+    expect(paged.calls[0]?.path).toBe("/api/v1/upstream-models?page_size=100");
   });
 
   it("上游模型 CRUD/批量/兑入路径", async () => {

@@ -164,8 +164,9 @@ export function useRecentRevisions(limit = 5) {
   return useQuery({
     queryKey: ["reports", "revisions", limit],
     queryFn: async ({ signal }): Promise<RevisionLike[]> => {
-      const page = await controlPlane.reports.revisions({ pageSize: limit }, { signal });
-      return page.items;
+      // 后端 page_size 只接受 25/50/100/200；取最小档后在前端截取调用方要的条数。
+      const page = await controlPlane.reports.revisions({ pageSize: 25 }, { signal });
+      return page.items.slice(0, limit);
     },
   });
 }
