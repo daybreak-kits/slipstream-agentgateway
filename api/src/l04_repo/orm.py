@@ -617,6 +617,11 @@ class ConfigRevisionORM(Base):
         passive_deletes=True,
     )
 
+    @property
+    def has_full_content(self) -> bool:
+        """票57：超出保留上限后 artifact 被清空，只留摘要哈希。"""
+        return bool(self.artifact)
+
 
 class AuditLogORM(Base):
     """审计日志：只追加，按审计保留天数清理。"""

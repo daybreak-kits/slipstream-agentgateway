@@ -11,7 +11,14 @@ import pytest
 
 from l01_core.errors import AppError
 from l02_domain.ir import GatewayIR
-from l03_adapters.spi import AdapterInfo, ApplyResult, Artifact, DataPlaneStatus, ValidationResult
+from l03_adapters.spi import (
+    AdapterInfo,
+    ApplyResult,
+    Artifact,
+    DataPlaneStatus,
+    MaterializationResult,
+    ValidationResult,
+)
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.rollout import Rollout
 
@@ -48,6 +55,15 @@ class _StubAdapter:
 
     def health(self):  # pragma: no cover - unused
         raise AssertionError("unused")
+
+    def materialize_credentials(self, files, *, dry_run=False, prune=True, prune_only=False):
+        # 票57: rollback re-materializes every stored key before replaying the
+        # archived config; the stub only records that the call happened.
+        if dry_run:
+            return MaterializationResult(dry_run=True)
+        if prune_only:
+            return MaterializationResult()
+        return MaterializationResult(written=tuple(file.ref for file in files))
 
     def rollback(self, revision_id: str) -> ApplyResult:
         self.rollback_calls.append(revision_id)
@@ -138,6 +154,8 @@ def test_failed_rollback_archives_failed_row_and_keeps_old_active(engine_and_ses
         assert excinfo.value.details["errors"] == []
         failed = session.query(ConfigRevisionORM).filter_by(status="failed").one()
         assert failed.artifact == "old: yes\n"
-        assert failed.error_detail == "stub apply failed"
+        assert failed.trigger == "rollback"
+        assert failed.error_detail == "回滚下发失败：数据面继续服务原配置（stub apply failed）"
         assert failed.validation_note == ""
+        # 失败留档走独立事务：接口会话回滚也不丢这一行（票57）。
         assert session.get(ConfigRevisionORM, "rev_active").status == "active"

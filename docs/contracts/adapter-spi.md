@@ -51,6 +51,13 @@ class DataPlaneAdapter(Protocol):
 4. 系统只认 `RequestAttempt`，不知道 OTLP、span、trace 树；换 LiteLLM/自研适配器时用 callback/事件/DB 提供同一端口即可。
 5. 采集开关不进入 `/admin/policies`：适配器在采集端可用时自行渲染数据面追踪配置；无该能力的适配器，`GET /admin/policies` 的 `capabilities.request_attempts.supported=false`，UI 隐藏路由链。
 
+### 2.3 可选端口（票55 运行态、票57 配置文本）
+
+两个端口故意**不在** `DataPlaneAdapter` 的必选方法里：没有管理接口、或没有文本配置文件的驱动不定义它们，系统层用 `getattr` 回退，测试替身不必跟着长方法。
+
+- `RuntimeProbe.probe_runtime() -> RuntimeInfo`：只读问数据面自己的运行态；未实现时 `probe_runtime(adapter)` 返回「无法确认」。
+- `ConfigTextAccess.normalize_config(content) -> str`：把驱动自己写回的状态行剔除后的可比文本；`current_config_text() -> str | None`：当前运行版本的归一化文本（AG 读磁盘配置文件，不读库）。未实现时 `normalize_config` 原样返回、`current_config_text` 返回 None。系统层用前者判断「保存的内容真的变了没有」，用后者做「某条版本与当前运行版本」的文字对比。
+
 ## 3. 能力矩阵
 
 能力是**声明式**的，UI 据此置灰功能并给出原因，而不是假装支持。
@@ -82,7 +89,7 @@ class DataPlaneAdapter(Protocol):
 2. 把 artifact 写临时文件，保留上一版内容在内存里
 3. `os.replace` 原子覆盖到白名单目录下的目标文件
 4. **读回确认**：把读回内容与 artifact 文本去掉 AG 自己写回的 `session.*` 行后比对；不一致就立刻恢复上一版
-5. 确认通过后写 `<filename>.hash` marker（内容 = artifact 的 sha256），供 `status` 比对
+5. 确认通过后写 `<filename>.hash` marker（内容 = 归一化后的配置内容 sha256，与读回文件同口径），供 `status` 比对
 6. 失败路径返回 `ApplyResult(ok=False, rolled_back=True, message=...)`，上层归档一条 `status="failed"` 版本并抛 `APPLY_FAILED`；成功路径归档 `status="active"` 并把旧版本置 `superseded`
 
 **官方二进制预校验（ticket 08，ADR-010 E8）**：注入 validator 时，在步骤 1 之后、写目标文件之前多一步：
@@ -99,7 +106,7 @@ class DataPlaneAdapter(Protocol):
 
 `status()` 必须回答「数据面**现在**服务的是哪份配置」，所以判据是配置文件本身：
 
-1. 读 `<config_dir>/<filename>`，剔除 AG 加载时写回的 `session:` 块与 `session.key` 行，再算 sha256（marker 里存的是 `sha256(artifact.content)`，不归一化就永远像 drift）。
+1. 读 `<config_dir>/<filename>`，剔除 AG 加载时写回的 `session:` 块与 `session.key` 行（含嵌套的 `config.session`，只删比 `session:` 缩进更深的行），再算 sha256；marker 里存的是同一口径的归一化哈希（票57 起；不归一化就永远像 drift）。
 2. 读 `<filename>.hash` marker（最近一次成功 apply 落的 hash）。
 3. 两者比对，`DataPlaneStatus.detail` 只有这几种文案：`config file matches last applied hash`、`config drift: file <前12位> != applied <前12位>`、`config file missing; hash from last apply marker`、`no config applied yet`、`config file present; no apply marker`。
 

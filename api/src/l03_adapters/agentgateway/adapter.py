@@ -14,7 +14,7 @@ from l01_core.settings import get_settings
 from l02_domain.ir import GatewayIR, TransformsSpec
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.agentgateway import credentials
-from l03_adapters.agentgateway.apply import ConfigApplier
+from l03_adapters.agentgateway.apply import ConfigApplier, normalized_text
 from l03_adapters.agentgateway.binary_validate import build_validator
 from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
 from l03_adapters.agentgateway.render import render_artifact, render_config
@@ -435,6 +435,23 @@ class AgentgatewayAdapter:
 
     def status(self) -> DataPlaneStatus:
         return self._applier.status()
+
+    # --- W10 票 57: 可选配置文本端口（内容比较与文字对比） -------------------
+
+    def normalize_config(self, content: str) -> str:
+        """把 AG 自己写回的 session 状态剔除后的配置文本（票57）。
+
+        版本留档的「内容是否变化」按这个文本判断：AG 启动时会把
+        config.session.key 重写回文件，那一行不是操作人的配置内容。
+        """
+        return normalized_text(content)
+
+    def current_config_text(self) -> str | None:
+        """当前运行版本的归一化文本：磁盘上的配置文件，不读库（票57）。"""
+        raw = self._applier.read_config_text()
+        if raw is None:
+            return None
+        return normalized_text(raw)
 
     def usage(self, cursor: UsageCursor | None) -> UsagePage:
         if not self._ag_db_path:

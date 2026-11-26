@@ -35,7 +35,6 @@ from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.orm import sessionmaker
 
-from l01_core.crypto import sha256_hex
 from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
@@ -269,7 +268,10 @@ def _check_config_consistency(
     if row.artifact:
         if not status.applied_hash:
             reasons.append("下发标记缺失")
-        elif status.applied_hash != sha256_hex(row.artifact):
+        elif status.applied_hash != row.artifact_hash:
+            # 票57：驱动写的 marker 与版本行的 artifact_hash 都是「归一化后的配置
+            # 内容哈希」（AG 自己的 session 状态已剔除），这里不能再拿含 session
+            # 的 artifact 原文重算 sha256，否则每次启动都误判标记落后。
             reasons.append("下发标记落后")
     if not status.config_present:
         reasons.append("配置文件缺失")

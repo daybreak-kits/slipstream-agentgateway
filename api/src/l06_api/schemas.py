@@ -21,7 +21,7 @@ from pydantic import (
     field_validator,
 )
 
-from l05_service.rollout import RevisionStatus
+from l05_service.rollout import RevisionStatus, TriggerKind
 
 
 class UpstreamCreate(BaseModel):
@@ -365,7 +365,13 @@ ConfigApplyIn = ApplyIn  # legacy alias
 
 
 class ConfigRevisionOut(BaseModel):
-    """One archived rollout; status is the shared RevisionStatus vocabulary."""
+    """One archived rollout; status/trigger are the shared vocabularies.
+
+    票57: `trigger` is who asked for the apply (manual / auto / rollback, the
+    「自动调整」 group in the console is `auto`); `has_full_content` is false once
+    the retention cap cleared the archived configuration, which also means the
+    row can be neither rolled back to nor diffed.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -374,11 +380,49 @@ class ConfigRevisionOut(BaseModel):
     adapter_id: str
     operator: str
     reason: str
+    trigger: TriggerKind
     status: RevisionStatus
+    has_full_content: bool
     previous_revision_id: str | None
     error_detail: str
     validation_note: str
     created_at_ms: int
+
+
+class ConfigDiffLineOut(BaseModel):
+    """One line of a textual config diff (票57): no explanation, just the op."""
+
+    op: Literal["same", "added", "removed"]
+    text: str
+    left_line: int | None
+    right_line: int | None
+
+
+class ConfigDiffSummaryOut(BaseModel):
+    same: int
+    added: int
+    removed: int
+
+
+class ConfigDiffSideOut(BaseModel):
+    """One compared side: an archived revision, or the running config (current).
+
+    The current side has no revision id and is read from the data plane's config
+    file (normalized by the driver), never from the database.
+    """
+
+    revision_id: str | None
+    current: bool
+    artifact_hash: str
+    operator: str
+    created_at_ms: int
+
+
+class ConfigRevisionDiffOut(BaseModel):
+    left: ConfigDiffSideOut
+    right: ConfigDiffSideOut
+    lines: list[ConfigDiffLineOut]
+    summary: ConfigDiffSummaryOut
 
 
 class ConfigStatusOut(BaseModel):

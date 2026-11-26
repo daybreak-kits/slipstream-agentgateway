@@ -173,11 +173,14 @@ def test_apply_then_status_reports_applied_hash(
 ) -> None:
     artifact = adapter.render(_ir())
     result = adapter.apply(artifact)
-    assert result.ok and result.applied_hash == artifact.hash
+    # 票57：AG 自己的 config.session 状态被归一化掉，驱动回报的是「配置内容」
+    # 的哈希（= 盘上文件归一化后的哈希），不是含 session 的 artifact 原样哈希。
+    assert result.ok and result.applied_hash == result.file_hash
+    assert result.file_hash is not None
     assert _config_text(config_dir) == artifact.content
-    assert (config_dir / "config.yaml.hash").read_text(encoding="utf-8") == artifact.hash
+    assert (config_dir / "config.yaml.hash").read_text(encoding="utf-8") == result.file_hash
     status = adapter.status()
-    assert status.config_hash == artifact.hash
+    assert status.config_hash == result.file_hash
     assert "matches" in status.detail
     assert adapter.health().healthy is True
     # §4: apply is atomic - no stray temp files may survive.
@@ -192,7 +195,8 @@ def test_apply_write_failure_keeps_previous_config(
     adapter: AgentgatewayAdapter, config_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     good = adapter.render(_ir("rev_good"))
-    assert adapter.apply(good).ok
+    good_result = adapter.apply(good)
+    assert good_result.ok
     before = _config_text(config_dir)
     bad = adapter.render(_ir("rev_bad", public_name="other"))
 
@@ -204,7 +208,7 @@ def test_apply_write_failure_keeps_previous_config(
     assert not result.ok and result.rolled_back
     assert _config_text(config_dir) == before
     monkeypatch.undo()
-    assert adapter.status().config_hash == good.hash
+    assert adapter.status().config_hash == good_result.file_hash
 
 
 def test_read_back_mismatch_restores_previous_config(
@@ -231,11 +235,12 @@ def test_read_back_mismatch_restores_previous_config(
 def test_rollback_reapplies_stored_revision(adapter: AgentgatewayAdapter, config_dir: Path) -> None:
     first = adapter.render(_ir("rev_1"))
     second = adapter.render(_ir("rev_2", public_name="other"))
-    assert adapter.apply(first).ok
+    first_result = adapter.apply(first)
+    assert first_result.ok
     assert adapter.apply(second).ok
 
     result = adapter.rollback("rev_1")
-    assert result.ok and result.applied_hash == first.hash
+    assert result.ok and result.applied_hash == first_result.file_hash
     assert _config_text(config_dir) == first.content
 
     unknown = adapter.rollback("rev_does_not_exist")

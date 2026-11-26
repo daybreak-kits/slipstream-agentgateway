@@ -124,13 +124,43 @@ export interface BalanceTopup {
   note?: string;
 }
 
+export interface ConfigDiffLineOut {
+  op: "same" | "added" | "removed";
+  text: string;
+  left_line: number | null;
+  right_line: number | null;
+}
+
+export interface ConfigDiffSideOut {
+  revision_id: string | null;
+  current: boolean;
+  artifact_hash: string;
+  operator: string;
+  created_at_ms: number;
+}
+
+export interface ConfigDiffSummaryOut {
+  same: number;
+  added: number;
+  removed: number;
+}
+
+export interface ConfigRevisionDiffOut {
+  left: ConfigDiffSideOut;
+  right: ConfigDiffSideOut;
+  lines: ConfigDiffLineOut[];
+  summary: ConfigDiffSummaryOut;
+}
+
 export interface ConfigRevisionOut {
   id: string;
   artifact_hash: string;
   adapter_id: string;
   operator: string;
   reason: string;
+  trigger: TriggerKind;
   status: RevisionStatus;
+  has_full_content: boolean;
   previous_revision_id: string | null;
   error_detail: string;
   validation_note: string;
@@ -870,6 +900,13 @@ export interface TransformationsConfig {
   default_response_header_deletes?: string[];
   protected_request_headers?: string[];
 }
+
+export const TriggerKind = {
+  manual: "manual",
+  auto: "auto",
+  rollback: "rollback",
+} as const;
+export type TriggerKind = (typeof TriggerKind)[keyof typeof TriggerKind];
 
 export interface UpstreamBatch {
   ids: string[];

@@ -130,12 +130,16 @@ class ConfigApplier:
             self._history[artifact.revision] = artifact
         self._current = artifact
         # Applied-hash marker: the read-back confirmation contract for status()
-        # and for the data-plane status endpoint (adapter-spi.md §4).
+        # and for the data-plane status endpoint (adapter-spi.md §4). Ticket 57:
+        # the marker stores the normalized hash (AG's session state stripped)
+        # because status() hashes the normalized file; storing the raw artifact
+        # hash would report drift on every apply once nested config.session is
+        # normalized away.
         marker_path = os.path.join(self._config_dir, self._filename + ".hash")
         try:
             fd2, tmp_marker = tempfile_named(self._config_dir)
             with os.fdopen(fd2, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(artifact.hash)
+                handle.write(file_hash)
             os.replace(tmp_marker, marker_path)
         except OSError:
             # W10 ticket 56: the config file is already in place but the marker
@@ -163,7 +167,11 @@ class ConfigApplier:
             )
         return ApplyResult(
             ok=True,
-            applied_hash=artifact.hash,
+            # Ticket 57: drivers report the normalized content hash back. AG
+            # rewrites its own session state on load; the artifact hash is a
+            # superset of the configuration content and is not comparable with
+            # the read-back file hash once session state is normalized away.
+            applied_hash=file_hash,
             revision_id=artifact.revision or None,
             file_hash=file_hash,
             validation_note=validation_note,
@@ -267,6 +275,18 @@ class ConfigApplier:
             applied_hash=applied_hash,
         )
 
+    def read_config_text(self) -> str | None:
+        """The config file's current text; None when it is not readable (票57).
+
+        Only the driver knows where the file lives; the system layer asks for
+        this text to diff a revision against "what the gateway serves now".
+        """
+        try:
+            with open(os.path.join(self._config_dir, self._filename), encoding="utf-8") as handle:
+                return handle.read()
+        except OSError:
+            return None
+
     def _read_marker(self) -> str | None:
         """Hash written by the last successful apply; None when never applied."""
         marker_path = os.path.join(self._config_dir, self._filename + ".hash")
@@ -307,26 +327,51 @@ def _sha256_normalized(path: str) -> str | None:
 def strip_session_fields(text: str) -> list[str]:
     """Drop AG-owned session state lines so read-back comparison is stable.
 
-    Removes any line opening a top-level 'session:' block plus its indented
-    body, and any inline 'session.key' leftovers. Returns the kept lines.
+    A line opening a `session:` mapping (top-level or nested, e.g.
+    `config.session`) is dropped together with the lines indented deeper than
+    it; the block ends at the first non-blank line at the same or a shallower
+    indent. Stopping by indent is the fix for R05-007: the old code kept
+    skipping every indented line, so it also swallowed the `config:` sibling
+    fields after `config.session` and hid their drift from the comparison.
+
+    Inline forms carry their value on the same line (`session: {key: abc}`,
+    `session.key: abc`) and only that line is dropped. No other key is
+    touched: the rendered artifact's own `config.session.key` is written back
+    by AG on startup, and that one line must not count as a configuration
+    change (ADR-037).
     """
     kept: list[str] = []
-    skipping = False
+    block_indent: int | None = None
     for line in text.splitlines():
         stripped = line.strip()
-        # Only AG's own top-level session block is stripped: nested keys such as
-        # config.session.key are part of the rendered artifact (ticket 56).
-        if line.startswith("session:"):
-            skipping = True
-            continue
-        if skipping:
-            if line.startswith((" ", "\t")) or stripped == "":
+        indent = len(line) - len(line.lstrip(" \t"))
+        if block_indent is not None:
+            if stripped and indent <= block_indent:
+                # Same or shallower indent: the session block ended here.
+                block_indent = None
+            else:
+                # Blank lines and deeper lines belong to the session block.
                 continue
-            skipping = False
+        if _is_session_key(stripped):
+            rest = stripped[len("session:") :].strip()
+            if rest and not rest.startswith("#"):
+                # Inline map/scalar: the whole state is on this line.
+                continue
+            block_indent = indent
+            continue
+        # Legacy inline leftovers such as `session.key: abc` (票56 前后都出现过).
         if "session.key" in stripped:
             continue
         kept.append(line)
     return kept
+
+
+def _is_session_key(stripped: str) -> bool:
+    """True for a YAML mapping key named exactly `session` (not `session.key`)."""
+    if not stripped.startswith("session:"):
+        return False
+    rest = stripped[len("session:") :]
+    return rest == "" or rest[0] in " \t"
 
 
 def tempfile_named(directory: str) -> tuple[int, str]:

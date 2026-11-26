@@ -916,7 +916,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：85 条路径 / 116 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：86 条路径 / 117 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -943,6 +943,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/bills/my-spend` | My Spend | `billing:spend` |
 | POST | `/api/v1/config/apply` | Apply Config | `config:write` |
 | GET | `/api/v1/config/revisions` | List Revisions | `config:read` |
+| GET | `/api/v1/config/revisions/diff` | Diff Revisions | `config:read` |
 | GET | `/api/v1/config/revisions/latest` | Latest Revision | `config:read` |
 | POST | `/api/v1/config/rollback/{revision_id}` | Rollback | `config:write` |
 | GET | `/api/v1/config/status` | Config Status | `config:read` |
