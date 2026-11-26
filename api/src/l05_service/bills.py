@@ -9,16 +9,24 @@ Money is summed per native currency and converted into `report_currency` with
 the latest manual fx snapshot (the same rule as `prices.margin_report`). A
 missing rate keeps the converted total unknown instead of guessing; the caller
 never sees a made-up number.
+
+W10 ticket 47 (丙-2) folds the aggregation into the database: the four result
+groups (summary / series / by user / by model) are each one GROUP BY over the
+window, so a 30-day 100k-event range no longer materialises 100k ORM rows. The
+day buckets are still computed at query time from the report timezone, exactly
+like the dashboard series (`aggregates.build_timeseries`): the local wall-clock
+instant is derived in SQL from the window's UTC-offset segments. One documented
+approximation comes from that shared rule: a repeated local hour (DST fall-back)
+lands in one bucket instead of two, while day buckets stay exact.
 """
 
 from __future__ import annotations
 
 import json
-from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -114,28 +122,93 @@ def _body(bucket: _Bucket, rates: dict[str, int], report_currency: str, **extra)
     return payload
 
 
-def _add(bucket: _Bucket, event: GatewayUsageEventORM) -> None:
-    """One event row (cost and charge are columns on it since W2)."""
-    bucket.requests += 1
-    bucket.input_tokens += int(event.input_tokens or 0)
-    bucket.output_tokens += int(event.output_tokens or 0)
-    charge_currency = _currency(event.charge_currency)
-    if (
-        event.charge_amount_micro is not None
-        and charge_currency
-        and event.charge_status in ("ok", "free")
-    ):
-        bucket.charges[charge_currency] += int(event.charge_amount_micro)
-    if event.cost_status == "ok" and event.cost_amount_micro is not None:
-        cost_currency = _currency(event.cost_currency)
-        if cost_currency:
-            bucket.costs[cost_currency] += int(event.cost_amount_micro)
-    if (
-        event.billed_at_ms is None
-        or event.charge_status == "unpriced"
-        or event.cost_status == "unpriced"
-    ):
-        bucket.unpriced += 1
+# ------------------------------------------------------------ SQL aggregation
+# One GROUP BY per result group. The money columns keep the per-event rule the
+# old Python loop applied in _add(): a charge counts only when it carries an
+# amount, a non-empty currency and an ok/free status; a cost counts only in ok
+# status. Grouping by the (charge currency, cost currency) pair keeps the native
+# per-currency sums the fx conversion needs: every event lands in exactly one
+# group, so the counter columns add up across groups.
+
+
+def _money_conditions():
+    """The two SQL predicates behind _add()'s money rules."""
+    event = GatewayUsageEventORM
+    charge_ok = and_(
+        event.charge_amount_micro.is_not(None),
+        func.trim(event.charge_currency) != "",
+        event.charge_status.in_(("ok", "free")),
+    )
+    cost_ok = and_(
+        event.cost_status == "ok",
+        event.cost_amount_micro.is_not(None),
+        func.trim(event.cost_currency) != "",
+    )
+    return charge_ok, cost_ok
+
+
+def _spend_rows(session: Session, clauses: list, *, key=None):
+    """Rows of (optional group key + currency pair + counters) for one group shape."""
+    event = GatewayUsageEventORM
+    charge_ok, cost_ok = _money_conditions()
+    charge_currency = case((charge_ok, func.upper(func.trim(event.charge_currency))), else_=None)
+    cost_currency = case((cost_ok, func.upper(func.trim(event.cost_currency))), else_=None)
+    unpriced = or_(
+        event.billed_at_ms.is_(None),
+        event.charge_status == "unpriced",
+        event.cost_status == "unpriced",
+    )
+    columns = [
+        func.count().label("requests"),
+        func.coalesce(func.sum(event.input_tokens), 0).label("input_tokens"),
+        func.coalesce(func.sum(event.output_tokens), 0).label("output_tokens"),
+        func.coalesce(func.sum(case((unpriced, 1), else_=0)), 0).label("unpriced"),
+        func.coalesce(func.sum(case((charge_ok, event.charge_amount_micro), else_=0)), 0).label(
+            "charge_micro"
+        ),
+        charge_currency.label("charge_currency"),
+        func.coalesce(func.sum(case((cost_ok, event.cost_amount_micro), else_=0)), 0).label(
+            "cost_micro"
+        ),
+        cost_currency.label("cost_currency"),
+    ]
+    statement = select(*columns).where(*clauses).group_by(charge_currency, cost_currency)
+    if key is not None:
+        statement = (
+            select(key.label("group_key"), *columns)
+            .where(*clauses)
+            .group_by(key, charge_currency, cost_currency)
+        )
+    return session.execute(statement).all()
+
+
+def _add_rows(bucket: _Bucket, rows) -> None:
+    """Fold grouped SQL rows into one bucket (counters add, money adds per code)."""
+    for row in rows:
+        bucket.requests += int(row.requests)
+        bucket.input_tokens += int(row.input_tokens)
+        bucket.output_tokens += int(row.output_tokens)
+        bucket.unpriced += int(row.unpriced)
+        if row.charge_currency:
+            # A zero-amount currency still owns its slot: the legacy loop also
+            # created the key and reported it under by_currency/fx_missing.
+            bucket.charges[str(row.charge_currency)] += int(row.charge_micro)
+        if row.cost_currency:
+            bucket.costs[str(row.cost_currency)] += int(row.cost_micro)
+
+
+def _local_bucket_key(tz, from_ms: int, to_ms: int, bucket: str):
+    """SQL expression: the local wall-clock bucket number of an event."""
+    event = GatewayUsageEventORM
+    segments = aggregates._offset_segments(tz, from_ms, to_ms)
+    if len(segments) == 1:
+        local_ms = event.started_at_ms + segments[0][2]
+    else:
+        local_ms = event.started_at_ms + case(
+            *[(event.started_at_ms >= end, offset) for _start, end, offset in segments[:-1]],
+            else_=segments[-1][2],
+        )
+    return local_ms // aggregates._UNIT_MS[bucket]
 
 
 def my_spend(
@@ -185,36 +258,34 @@ def my_spend(
         target = node
         ids = frozenset({node.id}) if node is not None else frozenset()
 
-    charges = list(
-        session.scalars(
-            select(GatewayUsageEventORM)
-            .where(
-                GatewayUsageEventORM.started_at_ms >= from_ms,
-                GatewayUsageEventORM.started_at_ms < to_ms,
-                GatewayUsageEventORM.charge_user_id.is_not(None),
-            )
-            .order_by(GatewayUsageEventORM.started_at_ms, GatewayUsageEventORM.event_id)
-        ).all()
-    )
+    clauses = [
+        GatewayUsageEventORM.started_at_ms >= from_ms,
+        GatewayUsageEventORM.started_at_ms < to_ms,
+        GatewayUsageEventORM.charge_user_id.is_not(None),
+    ]
     if ids is not None:
-        charges = [row for row in charges if row.charge_user_id in ids]
+        # A login with no visible node reads an empty page, never an unscoped one.
+        clauses.append(GatewayUsageEventORM.charge_user_id.in_(sorted(ids)) if ids else false())
+
     starts = aggregates.bucket_starts(from_ms, to_ms, bucket, tz)
     series = [_Bucket() for _ in starts]
     summary = _Bucket()
     by_user: dict[str, _Bucket] = {}
     by_model: dict[str, _Bucket] = {}
 
-    for charge in charges:
-        position = bisect_right(starts, charge.started_at_ms) - 1
-        targets = [
-            summary,
-            by_user.setdefault(charge.charge_user_id or "", _Bucket()),
-            by_model.setdefault(charge.public_model_id or "", _Bucket()),
-        ]
-        if 0 <= position < len(series):
-            targets.append(series[position])
-        for item in targets:
-            _add(item, charge)
+    _add_rows(summary, _spend_rows(session, clauses))
+    for row in _spend_rows(session, clauses, key=GatewayUsageEventORM.charge_user_id):
+        _add_rows(by_user.setdefault(row.group_key or "", _Bucket()), [row])
+    for row in _spend_rows(session, clauses, key=GatewayUsageEventORM.public_model_id):
+        _add_rows(by_model.setdefault(row.group_key or "", _Bucket()), [row])
+    if starts:
+        bucket_keys = aggregates._key_of_position(starts, bucket, tz)
+        bucket_key = _local_bucket_key(tz, from_ms, to_ms, bucket)
+        for row in _spend_rows(session, clauses, key=bucket_key):
+            position = min(
+                aggregates._position_of_key(bucket_keys, int(row.group_key)), len(starts) - 1
+            )
+            _add_rows(series[position], [row])
 
     user_names = {row.id: row.name for row in session.scalars(select(UserORM)).all()}
     model_names = {row.id: row.name for row in session.scalars(select(PublicModelORM)).all()}

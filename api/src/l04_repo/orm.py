@@ -450,6 +450,14 @@ class GatewayUsageEventORM(Base):
         String(64), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
 
+    __table_args__ = (
+        # W10 ticket 47 丙-2: 我的花费 filters a window and, for any scoped
+        # viewer, equality on the charged user; the composite index turns each
+        # visible user into one range seek instead of a window scan. Created by
+        # migration 0002, declared here so autogenerate does not drop it.
+        Index("ix_gateway_usage_events_charge_user_started", "charge_user_id", "started_at_ms"),
+    )
+
     public_model_ref: Mapped[PublicModelORM | None] = relationship(
         back_populates="usage_events", foreign_keys=[public_model_id]
     )

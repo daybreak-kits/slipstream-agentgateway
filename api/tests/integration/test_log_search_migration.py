@@ -39,11 +39,24 @@ def _index_names(engine) -> set[str]:
     with engine.connect() as connection:
         if engine.dialect.name == "sqlite":
             rows = connection.execute(
-                text("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
+                text("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger', 'index')")
             )
             return {row[0] for row in rows}
         rows = connection.execute(text("SELECT indexname FROM pg_indexes"))
         return {row[0] for row in rows}
+
+
+def _index_columns(engine, name: str) -> list[str]:
+    """Column list of one B-tree index, in definition order, on both dialects."""
+    with engine.connect() as connection:
+        if engine.dialect.name == "sqlite":
+            rows = connection.execute(text(f"PRAGMA index_info({name})")).all()
+            return [row[2] for row in rows]
+        definition = connection.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"), {"name": name}
+        ).scalar_one()
+        inside = definition.split("(", 1)[1].rsplit(")", 1)[0]
+        return [part.strip() for part in inside.split(",")]
 
 
 def test_head_is_migration_0002(engine_and_sessionmaker):
@@ -155,6 +168,32 @@ def test_upgrade_from_0001_backfills_the_index():
             )
             session.commit()
         assert _keyword_ids(engine, "升级后中文") == {"evt_new"}
+
+
+def test_0002_adds_the_my_spend_index_and_removes_it_on_downgrade():
+    """票47 丙-2: the report index ships in the same 0002 revision as the search index.
+
+    It serves bills.my_spend: every one of its four GROUP BY queries filters the
+    window on started_at_ms and, for a scoped caller, charges a visible-user list
+    on charge_user_id - a composite (charge_user_id, started_at_ms) index answers
+    that as one seek per user instead of a full scan of the window.
+    """
+    with dialect.empty_control_plane_engine() as engine:
+        config = _alembic_config(engine)
+        command.upgrade(config, "0001")
+        assert "ix_gateway_usage_events_charge_user_started" not in _index_names(engine)
+
+        command.upgrade(config, "head")
+        names = _index_names(engine)
+        assert "ix_gateway_usage_events_charge_user_started" in names
+        assert _index_columns(engine, "ix_gateway_usage_events_charge_user_started") == [
+            "charge_user_id",
+            "started_at_ms",
+        ]
+
+        command.downgrade(config, "0001")
+        assert "ix_gateway_usage_events_charge_user_started" not in _index_names(engine)
+        assert current_revision(engine) == "0001"
 
 
 def test_empty_database_upgrades_straight_to_the_search_index():
