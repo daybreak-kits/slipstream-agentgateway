@@ -116,10 +116,13 @@ async function copyText(text: string): Promise<void> {
  * PATCH /api/v1/upstream-models/{id}（该端点接受这三个字段，未提供的字段保持不变）。 */
 function BatchPriceDialog({
   ids,
+  versions,
   onDone,
   onClose,
 }: {
   ids: string[];
+  /** 当前页行版本（跨页选中的历史行没有版本，按无条件写处理）。 */
+  versions: ReadonlyMap<string, number>;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -159,7 +162,13 @@ function BatchPriceDialog({
       if (output.trim() !== "") body.cost_output_per_1m = output.trim();
       if (markup.trim() !== "") body.markup = markup.trim();
       const results = await Promise.allSettled(
-        ids.map((id) => controlPlane.models.updateUpstreamModel(id, body as never)),
+        ids.map((id) => {
+          const version = versions.get(id);
+          return controlPlane.models.updateUpstreamModel(id, {
+            ...body,
+            ...(version !== undefined ? { version } : {}),
+          } as never);
+        }),
       );
       const failed = results.filter((r) => r.status === "rejected").length;
       const firstError = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -520,7 +529,11 @@ function UpstreamTab() {
                   <ActionButton
                     action="disable"
                     size="dense"
-                    onClick={() => availability.mutate({ id: row.id, action: "disable" })}
+                    onClick={() => availability.mutate({
+                      id: row.id,
+                      action: "disable",
+                      ...(row.version !== undefined ? { version: row.version } : {}),
+                    })}
                   >
                     关闭
                   </ActionButton>
@@ -528,7 +541,11 @@ function UpstreamTab() {
                   <ActionButton
                     action="enable"
                     size="dense"
-                    onClick={() => availability.mutate({ id: row.id, action: "enable" })}
+                    onClick={() => availability.mutate({
+                      id: row.id,
+                      action: "enable",
+                      ...(row.version !== undefined ? { version: row.version } : {}),
+                    })}
                   >
                     启用
                   </ActionButton>
@@ -540,7 +557,11 @@ function UpstreamTab() {
                   <ActionButton
                     action="releaseCooldown"
                     size="dense"
-                    onClick={() => availability.mutate({ id: row.id, action: "release" })}
+                    onClick={() => availability.mutate({
+                  id: row.id,
+                  action: "release",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })}
                   >
                     解除
                   </ActionButton>
@@ -736,6 +757,13 @@ function UpstreamTab() {
       {batchPrice ? (
         <BatchPriceDialog
           ids={Array.from(selected)}
+          versions={
+            new Map(
+              rows.flatMap((row) =>
+                row.version === undefined ? [] : [[row.id, row.version] as const],
+              ),
+            )
+          }
           onDone={() => setSelected(new Set())}
           onClose={() => setBatchPrice(false)}
         />
@@ -1020,8 +1048,13 @@ function PublicTab() {
         ...(sortParam === undefined ? {} : { sort: sortParam }),
       }),
   });
-  // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）。
-  const qPrices = usePublicPrices(can("public_models:read"));
+  const rows = q.data?.items ?? [];
+  // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）；
+  // 票 53 后端补口：只按当前页 id 取价，不再整包拉全量。
+  const qPrices = usePublicPrices(
+    can("public_models:read"),
+    rows.map((row) => row.id),
+  );
   const priceByPublic = useMemo(() => {
     const map = new Map<string, PublicModelPrice>();
     for (const price of qPrices.data ?? []) map.set(price.public_model_id, price);
@@ -1035,7 +1068,6 @@ function PublicTab() {
   const [deleting, setDeleting] = useState<PublicModel | null>(null);
   const [batchDelete, setBatchDelete] = useState(false);
 
-  const rows = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
   const totalCapped = q.data?.total_capped ?? false;
 
@@ -1251,7 +1283,11 @@ function PublicTab() {
                   <ActionButton
                     action="disable"
                     size="dense"
-                    onClick={() => availability.mutate({ id: row.id, action: "disable" })}
+                    onClick={() => availability.mutate({
+                      id: row.id,
+                      action: "disable",
+                      ...(row.version !== undefined ? { version: row.version } : {}),
+                    })}
                   >
                     关闭
                   </ActionButton>
@@ -1259,7 +1295,11 @@ function PublicTab() {
                   <ActionButton
                     action="enable"
                     size="dense"
-                    onClick={() => availability.mutate({ id: row.id, action: "enable" })}
+                    onClick={() => availability.mutate({
+                      id: row.id,
+                      action: "enable",
+                      ...(row.version !== undefined ? { version: row.version } : {}),
+                    })}
                   >
                     启用
                   </ActionButton>

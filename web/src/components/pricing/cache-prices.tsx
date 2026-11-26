@@ -20,6 +20,8 @@ import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { controlPlane } from "@/lib/control-plane";
+import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { typeaheadQuery } from "@/lib/async-options";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { fmtPricePerM } from "@/lib/format";
@@ -249,6 +251,8 @@ function CachePriceDialog({
 }) {
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<UpstreamModel | null>(model);
+  const [version, setVersion] = useState<number | undefined>(model?.version);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
   const [read, setRead] = useState(model?.cache_read_per_1m ?? "");
   const [write, setWrite] = useState(model?.cache_write_per_1m ?? "");
   const nothingFilled = read.trim() === "" && write.trim() === "";
@@ -266,9 +270,11 @@ function CachePriceDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (target === null) throw new Error("先选择上游模型");
-      const body: Record<string, string | null> = {};
+      const body: Record<string, string | null | number> = {};
       if (read.trim() !== "") body.cache_read_per_1m = read.trim();
       if (write.trim() !== "") body.cache_write_per_1m = write.trim();
+      const current = version ?? target.version;
+      if (current !== undefined) body.version = current;
       return controlPlane.models.updateUpstreamModel(target.id, body);
     },
     onSuccess: async () => {
@@ -305,7 +311,10 @@ function CachePriceDialog({
                 onChange={() => {
                   // 选中项通过 onSelectItem 回填完整行；onChange 只作为受控协议占位。
                 }}
-                onSelectItem={(row) => setPicked(row)}
+                onSelectItem={(row) => {
+                  setPicked(row);
+                  setVersion(row.version);
+                }}
                 load={loadModels}
                 getValue={(row) => row.id}
                 getLabel={modelLabel}
@@ -320,6 +329,22 @@ function CachePriceDialog({
               {fmtPricePerM(model.cache_write_per_1m)}
             </p>
           )}
+          <ConflictNotice
+            error={save.error}
+            reloading={reloadingLatest}
+            onReload={() => {
+              if (target === null) return;
+              setReloadingLatest(true);
+              void reloadLatestRow(
+                () => loadUpstreamModelLatest(target.id),
+                (row) => {
+                  setPicked(row);
+                  setVersion(row.version);
+                  save.reset();
+                },
+              ).finally(() => setReloadingLatest(false));
+            }}
+          />
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
               <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>

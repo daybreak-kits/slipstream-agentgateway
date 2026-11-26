@@ -7,6 +7,7 @@ import { DataTable } from "@/components/data-table";
 import { ErrorState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
@@ -24,6 +25,8 @@ import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import type { UserTreeNode } from "@/types";
 
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
+import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { describeApiError } from "./api-error";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
 import { CreateUserDialog } from "./create-user-dialog";
@@ -65,8 +68,6 @@ interface UsersPanelProps {
   roles: Array<{ key: string; name: string }>;
   /** 登录账号是否具备全局层级（决定下拉里是否提供管理用户角色） */
   globalScope: boolean;
-  keyCounts: Map<string, number>;
-  keyCountsState: "pending" | "error" | "ok";
   /** /users?role=<key> 预筛选（角色管理页成员数入口跳入）；null = 不筛 */
   roleFilter: string | null;
   onRoleFilterChange: (role: string | null) => void;
@@ -93,8 +94,6 @@ export function UsersPanel({
   rootIds,
   roles,
   globalScope,
-  keyCounts,
-  keyCountsState,
   roleFilter,
   onRoleFilterChange,
   canCreate,
@@ -214,12 +213,14 @@ export function UsersPanel({
     mutationFn: (vars: {
       id: string;
       values: { name: string; role: string; parentUserId: string | null; status: string };
+      version?: number;
     }) =>
       controlPlane.users.update(vars.id, {
         name: vars.values.name,
         role: vars.values.role,
         parent_user_id: vars.values.parentUserId,
         status: vars.values.status,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (user) => {
       toast.success("用户已更新", {
@@ -233,8 +234,11 @@ export function UsersPanel({
 
   /** 行内 启用/关闭：只切状态，角色等其余字段走 EditUserDialog。 */
   const patchStatus = useMutation({
-    mutationFn: (vars: { id: string; status: string }) =>
-      controlPlane.users.update(vars.id, { status: vars.status }),
+    mutationFn: (vars: { id: string; status: string; version?: number }) =>
+      controlPlane.users.update(vars.id, {
+        status: vars.status,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
+      }),
     onSuccess: (user) => {
       toast.success(user.status === "active" ? "用户已启用" : "用户已关闭", {
         description: user.name + "（" + user.username + "）",
@@ -361,11 +365,7 @@ export function UsersPanel({
       id: "keys",
       header: "密钥数",
       meta: { className: "text-right tnum" },
-      cell: (cell) => {
-        if (keyCountsState === "pending") return <span className="text-2xs text-faint">…</span>;
-        if (keyCountsState === "error") return <span className="text-2xs text-faint">-</span>;
-        return <span className="tnum">{keyCounts.get(cell.row.original.id) ?? 0}</span>;
-      },
+      cell: (cell) => <span className="tnum">{cell.row.original.key_count ?? 0}</span>,
     },
     {
       id: "parent",
@@ -439,8 +439,16 @@ export function UsersPanel({
                 }
                 onClick={() =>
                   disabledNow
-                    ? patchStatus.mutate({ id: user.id, status: "active" })
-                    : patchStatus.mutate({ id: user.id, status: "disabled" })
+                    ? patchStatus.mutate({
+                        id: user.id,
+                        status: "active",
+                        ...(user.version !== undefined ? { version: user.version } : {}),
+                      })
+                    : patchStatus.mutate({
+                        id: user.id,
+                        status: "disabled",
+                        ...(user.version !== undefined ? { version: user.version } : {}),
+                      })
                 }
               >
                 {disabledNow ? "启用" : "关闭"}
@@ -524,6 +532,15 @@ export function UsersPanel({
           </Button>
         )}
       </div>
+
+      <ConflictNotice
+        error={patchStatus.error}
+        reloading={listQuery.isFetching}
+        onReload={() => {
+          patchStatus.reset();
+          reload();
+        }}
+      />
 
       {nodes.length === 0 && !loading ? (
         <ErrorState
@@ -613,14 +630,30 @@ export function UsersPanel({
         user={editing}
         open={editing !== null}
         pending={editUser.isPending}
-        errorText={editUser.error?.message ?? null}
+        errorText={conflictNoticeOf(editUser.error) === null ? (editUser.error?.message ?? null) : null}
+        conflictError={editUser.error}
+        reloading={editUser.isPending}
+        onReload={() => {
+          if (editing === null) return;
+          void reloadLatestRow(
+            () => loadUserLatest(editing.id),
+            (latest) => {
+              setEditing(latest);
+              editUser.reset();
+            },
+          );
+        }}
         roles={roleOptions}
         parents={parents}
         rootIds={rootIds}
         onClose={() => setEditing(null)}
         onSubmit={(values) => {
           if (editing === null) return;
-          editUser.mutate({ id: editing.id, values });
+          editUser.mutate({
+            id: editing.id,
+            values,
+            ...(editing.version !== undefined ? { version: editing.version } : {}),
+          });
         }}
       />
 

@@ -9,6 +9,7 @@ import { toast } from "@/lib/notify";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -54,6 +55,19 @@ interface Draft {
   input: string;
   output: string;
   markup: string;
+}
+
+/** 票 53：JSON 视图/导入要覆盖全部上游模型，按 200 一页循环取完。 */
+async function listAllPricedModels(): Promise<UpstreamModel[]> {
+  const pageSize = PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1] ?? 200;
+  const items: UpstreamModel[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await controlPlane.models.listUpstreamModels({ pageSize, offset });
+    items.push(...page.items);
+    if (page.next_offset === null || page.items.length === 0) return items;
+    offset = page.next_offset;
+  }
 }
 
 function draftOf(model: UpstreamModel): Draft {
@@ -142,6 +156,9 @@ export function UpstreamPricesSection() {
   const [jsonConfirm, setJsonConfirm] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importRowErrors, setImportRowErrors] = useState<PriceImportErrorRow[] | null>(null);
+  // JSON 视图的全量行（不再用当前页拼 JSON）；进入 JSON 时按 200 一页重新拉一遍。
+  const [jsonModels, setJsonModels] = useState<UpstreamModel[]>([]);
+  const jsonSourceModels = jsonModels.length > 0 ? jsonModels : models;
 
   // W4-G：有未保存的价目草稿就算页面 dirty（草稿可能来自已翻走的页，按存在即算保守处理）。
   const rowsDirty = Object.keys(drafts).length > 0;
@@ -161,6 +178,7 @@ export function UpstreamPricesSection() {
         cost_input_per_1m: draft.input.trim() === "" ? null : draft.input.trim(),
         cost_output_per_1m: draft.output.trim() === "" ? null : draft.output.trim(),
         markup: draft.markup.trim(),
+        ...(model.version !== undefined ? { version: model.version } : {}),
       }),
     onSuccess: async (_row, variables) => {
       setDrafts((prev) => {
@@ -192,7 +210,7 @@ export function UpstreamPricesSection() {
           (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
       });
       // 只丢弃文档已覆盖的行草稿：JSON 未映射的表格草稿保留，避免保存后静默丢稿（W8 复审 B3）。
-      setDrafts((prev) => draftsAfterPriceImport(body, models, prev));
+      setDrafts((prev) => draftsAfterPriceImport(body, jsonSourceModels, prev));
       setImportError(null);
       setImportRowErrors(null);
       setJsonDocument(body);
@@ -241,29 +259,43 @@ export function UpstreamPricesSection() {
     setJsonTouched(true);
     setImportError(null);
     setImportRowErrors(null);
-    const result = parsePriceDocumentJson(text, models);
+    const source = jsonSourceModels;
+    const result = parsePriceDocumentJson(text, source);
     setJsonIssues(result.issues);
     setJsonDocument(result.document);
     if (result.document !== null) {
       setDrafts((prev) => ({
         ...prev,
-        ...draftsFromPriceDocument(result.document!, models, prev),
+        ...draftsFromPriceDocument(result.document!, source, prev),
       }));
     }
   }
 
   /** 用当前表格草稿重建 JSON 文本（表格是草稿真相源，JSON 只是同一份数据的另一种视图）。 */
-  function reloadJsonFromTable() {
-    applyJsonText(formatPriceDocument(models, drafts));
+  function reloadJsonFromTable(source = jsonSourceModels) {
+    applyJsonText(formatPriceDocument(source, drafts));
   }
 
-  function changeView(next: "table" | "json") {
+  async function changeView(next: "table" | "json") {
     if (next === view) return;
     // 模型还没加载出来时没有可编辑的价目行，不进入 JSON 视图（避免生成空文件报错）。
     if (next === "json" && models.length === 0) return;
-    // 首次进入、或上一次 JSON 文本已合法时，以当前草稿为准重建；存在未修正的非法文本时
-    // 保留文本与错误，避免切换视图丢掉手改（与 transforms 编辑器一致）。
-    if (next === "json" && (!jsonTouched || jsonIssues.length === 0)) reloadJsonFromTable();
+    if (next === "json") {
+      // 服务端分页后表格只有当前页；JSON 视图先按页循环拉全量，导出/导入都覆盖全部模型。
+      try {
+        const source = await listAllPricedModels();
+        setJsonModels(source);
+        if (!jsonTouched || jsonIssues.length === 0) {
+          applyJsonText(formatPriceDocument(source, drafts));
+        }
+      } catch (error) {
+        toast.error("加载全部价目失败", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+    }
+    // 存在未修正的非法文本时保留文本与错误，避免切换视图丢掉手改（与 transforms 编辑器一致）。
     setView(next);
   }
 
@@ -547,7 +579,7 @@ export function UpstreamPricesSection() {
   // 禁用 JSON 保存并提示切回表格，避免清空意图被静默丢掉。
   const pendingClears = useMemo(
     () =>
-      models.filter((model) => {
+      jsonSourceModels.filter((model) => {
         const draft = drafts[model.id];
         if (draft === undefined) return false;
         return (
@@ -555,15 +587,15 @@ export function UpstreamPricesSection() {
           (draft.output.trim() === "" && (model.cost_output_per_1m ?? "") !== "")
         );
       }).length,
-    [models, drafts],
+    [jsonSourceModels, drafts],
   );
   const invalidDraftRows = useMemo(
     () =>
-      models.filter((model) => {
+      jsonSourceModels.filter((model) => {
         const draft = drafts[model.id];
         return draft !== undefined && !draftValid(draft);
       }).length,
-    [models, drafts],
+    [jsonSourceModels, drafts],
   );
   const jsonSaveBlocker =
     jsonIssues.length > 0
@@ -576,7 +608,7 @@ export function UpstreamPricesSection() {
             ? "表格视图有 " + invalidDraftRows + " 行非法草稿；请先切回表格修正或撤销"
             : !rowsDirty &&
                 !hasPendingJson &&
-                !(jsonDocument !== null && priceDocumentHasChanges(jsonDocument, models))
+                !(jsonDocument !== null && priceDocumentHasChanges(jsonDocument, jsonSourceModels))
               ? "没有未保存的修改"
               : null;
 
@@ -627,6 +659,15 @@ export function UpstreamPricesSection() {
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
         </div>
       </div>
+
+      <ConflictNotice
+        error={save.error}
+        reloading={modelsQuery.isFetching}
+        onReload={() => {
+          save.reset();
+          void modelsQuery.refetch();
+        }}
+      />
 
       {!canReadModels ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
@@ -719,9 +760,9 @@ export function UpstreamPricesSection() {
                 rowCount={jsonDocument?.upstream_models.length ?? 0}
                 saving={importJson.isPending}
                 saveBlocker={jsonSaveBlocker}
-                onChange={applyJsonText}
+                onChange={(text) => applyJsonText(text)}
                 onSave={() => setJsonConfirm(true)}
-                onReload={reloadJsonFromTable}
+                onReload={() => reloadJsonFromTable()}
               />
             }
           />
@@ -731,6 +772,13 @@ export function UpstreamPricesSection() {
       {batchOpen && selected.size > 0 ? (
         <BatchPriceDialog
           ids={[...selected]}
+          versions={
+            new Map(
+              models.flatMap((model) =>
+                model.version === undefined ? [] : [[model.id, model.version] as const],
+              ),
+            )
+          }
           onClose={() => setBatchOpen(false)}
           onDone={() => setSelected(new Set())}
         />
@@ -758,10 +806,13 @@ export function UpstreamPricesSection() {
 /** 批量改价（F4a 已验证模式）：入 / 出 / 倍率留空 = 不修改，前端逐条 PATCH 模型行。 */
 function BatchPriceDialog({
   ids,
+  versions,
   onDone,
   onClose,
 }: {
   ids: string[];
+  /** 当前页行版本（跨页选中的历史行没有版本，按无条件写处理）。 */
+  versions: ReadonlyMap<string, number>;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -801,7 +852,13 @@ function BatchPriceDialog({
       if (output.trim() !== "") body.cost_output_per_1m = output.trim();
       if (markup.trim() !== "") body.markup = markup.trim();
       const results = await Promise.allSettled(
-        ids.map((id) => controlPlane.models.updateUpstreamModel(id, body)),
+        ids.map((id) => {
+          const version = versions.get(id);
+          return controlPlane.models.updateUpstreamModel(id, {
+            ...body,
+            ...(version !== undefined ? { version } : {}),
+          } as typeof body);
+        }),
       );
       const failed = results.filter((item) => item.status === "rejected").length;
       const firstError = results.find(

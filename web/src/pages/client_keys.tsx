@@ -9,6 +9,7 @@ import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +35,7 @@ import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { typeaheadQuery } from "@/lib/async-options";
+import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -100,6 +102,7 @@ export function ClientKeysPage() {
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
   const [issueUser, setIssueUser] = useState<{ id: string; name: string } | null>(null);
   const [issueName, setIssueName] = useState("");
+  const [reloadingLatest, setReloadingLatest] = useState(false);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
@@ -136,8 +139,11 @@ export function ClientKeysPage() {
   });
 
   const setStatus = useMutation({
-    mutationFn: (vars: { keyId: string; status: "active" | "disabled" }) =>
-      controlPlane.clientKeys.setStatus(vars.keyId, { status: vars.status }),
+    mutationFn: (vars: { keyId: string; status: "active" | "disabled"; version?: number }) =>
+      controlPlane.clientKeys.setStatus(vars.keyId, {
+        status: vars.status,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
+      }),
     onSuccess: (key) => {
       toast.success(key.status === "active" ? "密钥已启用" : "密钥已关闭", {
         description: key.name ?? key.key_suffix,
@@ -148,8 +154,11 @@ export function ClientKeysPage() {
   });
 
   const rename = useMutation({
-    mutationFn: (vars: { keyId: string; name: string }) =>
-      controlPlane.clientKeys.rename(vars.keyId, { name: vars.name }),
+    mutationFn: (vars: { keyId: string; name: string; version?: number }) =>
+      controlPlane.clientKeys.rename(vars.keyId, {
+        name: vars.name,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
+      }),
     onSuccess: (key) => {
       toast.success("密钥已重命名", { description: key.name ?? undefined });
       setRenameTarget(null);
@@ -235,7 +244,11 @@ export function ClientKeysPage() {
               size="dense"
               disabled={setStatus.isPending}
               onClick={() =>
-                setStatus.mutate({ keyId: key.id, status: active ? "disabled" : "active" })
+                setStatus.mutate({
+                  keyId: key.id,
+                  status: active ? "disabled" : "active",
+                  ...(key.version !== undefined ? { version: key.version } : {}),
+                })
               }
             >
               {active ? "关闭" : "启用"}
@@ -268,6 +281,25 @@ export function ClientKeysPage() {
           </Button>
         </div>
       )}
+      <ConflictNotice
+        error={setStatus.error ?? rename.error}
+        reloading={reloadingLatest}
+        onReload={() => {
+          const keyId = renameTarget?.id ?? setStatus.variables?.keyId;
+          if (!keyId) return;
+          setReloadingLatest(true);
+          void reloadLatestRow(
+            () => loadClientKeyLatest(keyId),
+            (latest) => {
+              if (renameTarget?.id === keyId) setRenameTarget(latest);
+              setStatus.reset();
+              rename.reset();
+              invalidate();
+            },
+          ).finally(() => setReloadingLatest(false));
+        }}
+      />
+
       <DataTable
         columns={columns}
         data={qKeys.data?.items ?? []}
@@ -417,7 +449,11 @@ export function ClientKeysPage() {
         onClose={() => setRenameTarget(null)}
         onSubmit={(name) => {
           if (renameTarget === null) return;
-          rename.mutate({ keyId: renameTarget.id, name });
+          rename.mutate({
+            keyId: renameTarget.id,
+            name,
+            ...(renameTarget.version !== undefined ? { version: renameTarget.version } : {}),
+          });
         }}
       />
 

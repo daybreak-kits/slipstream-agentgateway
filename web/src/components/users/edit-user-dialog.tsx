@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,6 +38,10 @@ interface EditUserDialogProps {
   open: boolean;
   pending: boolean;
   errorText: string | null;
+  /** 票 51：409 的版本/重名冲突（由 ConflictNotice 展示）。 */
+  conflictError?: unknown;
+  onReload?: () => void;
+  reloading?: boolean;
   roles: Array<{ key: string; name: string }>;
   parents: Array<{ id: string; name: string; depth: number }>;
   /** 层级根（通常是初始管理用户）：后端拒绝关闭，前端给提示 */
@@ -51,6 +56,9 @@ export function EditUserDialog({
   open,
   pending,
   errorText,
+  conflictError,
+  onReload,
+  reloading = false,
   roles,
   parents,
   rootIds,
@@ -153,6 +161,7 @@ export function EditUserDialog({
           </DialogHeader>
 
           <div className="space-y-3">
+            <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
             {errorText !== null && (
               <Alert variant="destructive">
                 <span>{errorText}</span>

@@ -184,7 +184,10 @@ export function UpstreamsPage() {
 
   const toggle = useMutation({
     mutationFn: (upstream: UpstreamRow) =>
-      controlPlane.upstreams.update(upstream.id, { enabled: !upstream.enabled }),
+      controlPlane.upstreams.update(upstream.id, {
+        enabled: !upstream.enabled,
+        ...(upstream.version !== undefined ? { version: upstream.version } : {}),
+      }),
     onSuccess: (upstream) => {
       toast.success(upstream.enabled ? "上游已启用" : "上游已关闭");
       refresh();

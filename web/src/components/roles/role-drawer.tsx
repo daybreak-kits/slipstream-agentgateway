@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -42,6 +43,10 @@ interface RoleDrawerProps {
   groupsPending: boolean;
   pending: boolean;
   errorText: string | null;
+  /** 票 51：409 的版本/重名冲突。 */
+  conflictError?: unknown;
+  onReload?: () => void;
+  reloading?: boolean;
   onClose: () => void;
   onSubmit: (values: RoleFormValues) => void;
 }
@@ -57,6 +62,9 @@ export function RoleDrawer({
   groupsPending,
   pending,
   errorText,
+  conflictError,
+  onReload,
+  reloading = false,
   onClose,
   onSubmit,
 }: RoleDrawerProps) {
@@ -172,6 +180,7 @@ export function RoleDrawer({
             </SheetDescription>
           </SheetHeader>
 
+          <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
           {errorText !== null && (
             <Alert variant="destructive">
               <span>{errorText}</span>

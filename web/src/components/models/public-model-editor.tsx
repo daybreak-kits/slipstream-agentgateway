@@ -18,10 +18,11 @@ import {
 } from "@/components/models/public-model-form";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
-import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlPlane } from "@/lib/control-plane";
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
+import { loadPublicModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { typeaheadQuery } from "@/lib/async-options";
 import { usePermissions } from "@/lib/permissions";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
@@ -40,21 +41,10 @@ import { useDirtyGuard } from "@/lib/use-dirty-guard";
 export function PublicModelEditor({ id }: { id: string }) {
   const qc = useQueryClient();
   const { can } = usePermissions();
-  // 票 53：公开模型列表已服务端分页，不再假设「第一页 50 条 = 全部」。
-  // 详情接口随票 51 一起落库前，按 id 逐页扫描到命中为止；找不到就是 404 视图。
+  // 票 51：按 id 取单条详情，不再分页扫描「第一页 50 条 = 全部」；404 直接进错误视图。
   const q = useQuery({
-    queryKey: ["public-models"],
-    queryFn: async () => {
-      const pageSize = PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1];
-      let offset = 0;
-      for (;;) {
-        const page = await controlPlane.models.listPublicModels({ pageSize, offset });
-        const hit = page.items.find((row) => row.id === id);
-        if (hit) return hit;
-        if (page.next_offset === null || page.items.length === 0) return null;
-        offset = page.next_offset;
-      }
-    },
+    queryKey: ["public-model", id],
+    queryFn: () => controlPlane.models.getPublicModel(id),
     refetchInterval: 30_000,
   });
   const model = q.data ?? null;
@@ -68,6 +58,7 @@ export function PublicModelEditor({ id }: { id: string }) {
   const [baseline, setBaseline] = useState<PublicModelForm | null>(null);
   const [hydratedId, setHydratedId] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
 
   // 首次载入（或路由换到另一行）时以服务端行为准重置草稿；保存后的 refetch 不回灌，
   // 避免覆盖正在编辑的内容。
@@ -100,21 +91,43 @@ export function PublicModelEditor({ id }: { id: string }) {
 
   // 单 PATCH 提交整页：基本字段 + 策略 + 启用 + 成员整批替换，服务端单事务提交。
   const save = useMutation({
-    mutationFn: () => controlPlane.models.updatePublicModel(id, patchPayloadOf(form)),
-    onSuccess: () => {
+    mutationFn: () =>
+      controlPlane.models.updatePublicModel(id, {
+        ...patchPayloadOf(form),
+        ...(model?.version !== undefined ? { version: model.version } : {}),
+      }),
+    onSuccess: (savedRow) => {
       const saved = normalizeForm(form);
       setForm(saved);
       setBaseline(saved);
       setSaveError(null);
+      // 写响应带回新版本号：立刻回填查询缓存，连续保存不会拿旧版本重试。
+      qc.setQueryData(["public-model", id], savedRow);
       toast.success("公开模型已保存");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
     },
     onError: (error: Error) => {
-      // 不清 form/baseline：失败后保留用户输入与脏标记，可直接修正后重试。
-      setSaveError(error.message);
+      // 409 由 ConflictNotice 原地展示（版本/重名两型）；其余错误仍走红色文案。
+      setSaveError(conflictNoticeOf(error) === null ? error.message : null);
       toast.error("保存失败", { description: "修改已保留，可修正后重试" });
     },
   });
+
+  /** 409 的「加载最新内容」：按 id 重取详情并回填，不清用户已填内容之外的东西。 */
+  const reloadLatest = () => {
+    setReloadingLatest(true);
+    void reloadLatestRow(
+      () => loadPublicModelLatest(id),
+      (latest) => {
+        qc.setQueryData(["public-model", id], latest);
+        const next = formOf(latest);
+        setForm(next);
+        setBaseline(next);
+        setSaveError(null);
+        save.reset();
+      },
+    ).finally(() => setReloadingLatest(false));
+  };
 
   const leaveGuard = useDirtyGuard(dirty.isDirty);
 
@@ -210,20 +223,7 @@ export function PublicModelEditor({ id }: { id: string }) {
         }}
         onSave={() => save.mutate()}
       />
-      <ConflictNotice
-        error={save.error}
-        reloading={q.isFetching}
-        onReload={() => {
-          void q.refetch().then((result) => {
-            const latest = result.data ?? null;
-            if (!latest) return;
-            const next = formOf(latest);
-            setForm(next);
-            setBaseline(next);
-            setSaveError(null);
-          });
-        }}
-      />
+      <ConflictNotice error={save.error} reloading={reloadingLatest} onReload={reloadLatest} />
       {leaveGuard}
     </>
   );

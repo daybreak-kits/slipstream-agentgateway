@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describeApiError } from "@/components/users/api-error";
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { controlPlane } from "@/lib/control-plane";
@@ -62,11 +63,12 @@ export function AdminsPage() {
   });
 
   const patchRole = useMutation({
-    mutationFn: (vars: { id: string; values: RoleFormValues }) =>
+    mutationFn: (vars: { id: string; values: RoleFormValues; version?: number }) =>
       updateRole(vars.id, {
         name: vars.values.name,
         description: vars.values.description,
         permissions: vars.values.permissions,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (role) => {
       toast.success("角色已保存", { description: role.name });
@@ -266,11 +268,30 @@ export function AdminsPage() {
         groups={permsQ.data ?? []}
         groupsPending={permsQ.isPending}
         pending={createRole.isPending || patchRole.isPending}
-        errorText={createRole.error?.message ?? patchRole.error?.message ?? null}
+        errorText={
+          conflictNoticeOf(createRole.error ?? patchRole.error) === null
+            ? (createRole.error?.message ?? patchRole.error?.message ?? null)
+            : null
+        }
+        conflictError={createRole.error ?? patchRole.error}
+        reloading={rolesQ.isFetching}
+        onReload={() => {
+          if (editingRole === null) return;
+          void rolesQ.refetch().then((result) => {
+            const latest = (result.data ?? []).find((role) => role.id === editingRole.id);
+            if (latest) setEditingRole(latest);
+            createRole.reset();
+            patchRole.reset();
+          });
+        }}
         onClose={() => setDrawerOpen(false)}
         onSubmit={(values) => {
           if (editingRole === null) createRole.mutate(values);
-          else patchRole.mutate({ id: editingRole.id, values });
+          else patchRole.mutate({
+            id: editingRole.id,
+            values,
+            ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
+          });
         }}
       />
 
