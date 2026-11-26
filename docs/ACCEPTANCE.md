@@ -158,14 +158,14 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:ad
 | 19 | 延迟按 TTFT/TOTAL 的 P50/95/99，不做 TTFA | 页面·接口 | 手动：看板延迟卡 + `/admin/reports/trend`；确认无 TTFA 文案 | 截图 + 接口 | 🟡 |
 | 20 | 无成本权限者在看板/日志/账单看不到成本与毛利 | 权限·接口 | `user.api-permissions`（无 `billing:cost`、`/admin/cost/entries` 403）；手动核对字段级：日志行、看板卡、账单 | `report.json`；截图 | ✅（字段级已合） |
 | 21 | 普通用户只看自己的花费与请求日志 | 权限·页面 | 手动：wangwu 登录后 `/settings/spend`、`/logs` 数据范围；`user.nav-hidden` 佐证入口 | 截图 | ✅ |
-| 22 | 用户设置：个人资料/主题/连接令牌/我的花费/通知偏好 | 页面 | `settings.ia` + 手动：`/settings` 5 段 | `report.json` | ✅ 16 |
+| 22 | 用户设置：个人资料/主题/我的花费 | 页面 | `settings.ia` + 手动：`/settings` 3 段（票 63 去掉连接密钥/通知/简介） | `report.json` | ✅ 63 |
 | 23 | 主题浅色/深色/跟随系统并持久化 | 页面 | 手动：顶栏主题切换 → 刷新后保持；查 `localStorage` 主题键 | 截图 | 🟡 |
-| 24 | 连接令牌页展示统一连接地址与我的密钥 | 页面 | `settings.ia` + 手动：`/settings/tokens` | 截图 | ✅ 16 |
+| 24 | 连接令牌页展示统一连接地址与我的密钥 | 页面 | `settings.ia` + 手动：`/client-keys`（连接密钥只在此页管理） | 截图 | ✅ 63 |
 | 25 | 代理用户创建下级用户并查看子树花费 | 权限·接口 | `agent.permissions`（`users:create`+`billing:subtree`、无 `billing:cost`）；手动 `/users` 新建 + `/settings/spend` 子树 | `report.json` | ✅ 04 |
 | 26 | 管理用户建/编辑自定义角色并分配权限 | 页面·接口 | 手动：`/roles` 角色与权限矩阵（`/admins` 旧入口重定向）；API `/admin/roles`、`/admin/permissions` | 截图 + 接口 | ✅ 03 |
 | 27 | 用户面板统一展示角色/父级/状态 | 页面 | 手动：`/users` 列表列（W7 起为 用户名称/登录帐户/角色/余额/密钥数/层级，无类型与状态列） | 截图 | 🟡（04） |
 | 28 | 所有权限后端强制执行，改前端/伪造头无法越权 | 权限·接口 | `user.api-permissions`（403 + 权限列表缺失）+ 手动：无 cookie curl `/admin/cost/entries` → 401 | `report.json`；curl 输出 | ✅ |
-| 29 | 真实用户名密码 + 会话登录 | 接口·错误态 | `login.admin`、`login.wrong-password`；手动：退出后回登录页、会话 12h 过期 | `report.json`；`login-wrong-password.png` | ✅ |
+| 29 | 真实用户名密码 + 会话登录 | 接口·错误态 | `login.admin`、`login.wrong-password`；手动：退出后回登录页、会话固定 7 天过期 | `report.json`；`login-wrong-password.png` | ✅ |
 | 30 | 运营设置：连接地址（默认当前地址 + 3600，可改公网 URL） | 页面·接口 | `settings.ia` + 手动 `/ops-settings/connection` | 截图 + 接口 | ✅ 16 |
 | 31 | 运营设置子导航，未来可扩展 | 页面 | `settings.ia`：`/ops-settings/:section` 3 段子导航 | 截图 | ✅ 16 |
 | 32 | 表格成本/花费合成一列上下展示并自动算毛利 | 页面 | 手动：`/logs` 费用列两行（计费/成本）上下展示并算毛利 | 截图 | ✅ 13/14 |
@@ -218,7 +218,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:ad
 1. `/admins`：内置角色不可删；可新建自定义角色并勾选权限；权限矩阵与实际菜单一致。
 2. `/users`：列表展示 用户名称/登录帐户/角色/余额/密钥数/层级（无类型、无状态列，所有行都有登录帐户）；分销商（lisi）能新建下级，且新建用户的父级默认是自己。
 3. 花费：旧 `/revenue` 已删除（不是重定向）。管理用户/代理用户的花费与子树数据在 `/settings/spend`（我的花费）与 `/users`（流水/充值）；普通用户只看自己。
-4. 设置：用户设置 5 段（个人资料 / 主题 / 连接密钥 / 我的花费 / 通知偏好，`/settings/:section`）与运营设置 3 段（连接地址 / 系统参数+正文日志开关 / 运行信息，`/ops-settings/:section`，页内子导航）。主题切换与持久化在顶栏与 `/settings/theme` 均可验收（Story 23）。
+4. 设置：用户设置 3 段（个人资料 / 主题 / 我的花费，`/settings/:section`；连接密钥在 `/client-keys` 页管理）与运营设置 3 段（连接地址 / 系统参数+正文日志开关 / 运行信息，`/ops-settings/:section`，页内子导航）。主题切换与持久化在顶栏与 `/settings/theme` 均可验收（Story 23）。
 5. 会话：退出后直连任意 `/admin/*` 应 401；登录页错误密码文案来自后端 `GENERIC_LOGIN_ERROR`（`api/src/l05_service/auth.py:33`）。
 
 ### 5.5 策略、护栏、MCP 与渲染（Story 34 至 38、48）

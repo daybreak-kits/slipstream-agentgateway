@@ -21,7 +21,8 @@ function safeNext(search: string): string {
 }
 
 /** 底部提示固定文案：预留固定高度单行省略，hover 用 title 看全文（user story 53）。 */
-const LOGIN_HINT = "会话有效期 12 小时，退出登录后立即失效。遇到问题请联系管理员或查阅部署文档。";
+const LOGIN_HINT =
+  "会话有效期 7 天（固定，不随操作续期），退出登录后立即失效。遇到问题请联系管理员或查阅部署文档。";
 
 /**
  * 登录页三态主题：与顶栏 / 用户设置共用同一份 useTheme 状态与持久化

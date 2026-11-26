@@ -1850,10 +1850,6 @@ export function ledgerFor(userId: string): LedgerEntry[] {
 /** 用户偏好（GET/PUT /api/v1/auth/preferences）：mock 会话内可变，演示顶栏/设置页主题服务端持久化。 */
 export let mockPreferences: UserPreferences = {
   theme: "system",
-  notify_email: true,
-  notify_browser: false,
-  notify_weekly: true,
-  bio: "",
 };
 
 /** 偏好保存要写回 export let，统一经此函数。 */
