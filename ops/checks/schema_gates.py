@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""W10 ticket 48: three schema gates that fail the build on drift.
+
+Run from the repository root:
+
+    python ops/checks/schema_gates.py
+
+The three gates are intentionally independent of the database engine:
+
+* **foreign keys** — every non-primary column whose name ends in `_id` is a
+  foreign key, unless it is listed in `FK_ALLOWLIST` with a written reason.
+  A primary key is the row's own identity, not a reference, so it is exempt.
+* **dead tables** — a mapped table whose model class is referenced only inside
+  `l04_repo` has no business hook. The scan resolves the typed accessors and
+  CRUD bindings in `l04_repo/repository.py` (transitively) so that a table
+  reached only through e.g. `get_job` stays alive.
+* **table list** — the `## 表清单` section of `docs/DATA-MODEL.md` names
+  exactly the mapped tables; a table added or removed in either place fails.
+
+`ops/verify.ps1`, `ops/verify.sh` and CI call this same module, so a local run
+and the pipeline enforce one definition.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+API_SRC = REPO_ROOT / "api" / "src"
+DOC_PATH = REPO_ROOT / "docs" / "DATA-MODEL.md"
+REPOSITORY_PATH = API_SRC / "l04_repo" / "repository.py"
+
+#: The checks import the real schema from the checkout, not a copy of it.
+if str(API_SRC) not in sys.path:
+    sys.path.insert(0, str(API_SRC))
+
+from sqlalchemy import MetaData, Table  # noqa: E402  (path is prepared above)
+from sqlalchemy.orm import DeclarativeBase  # noqa: E402
+
+from l04_repo.orm import Base  # noqa: E402
+
+#: Non-FK `*_id` columns that are values, not row references. Every entry needs
+#: a reason; a new entry is a schema decision, not a lint bypass.
+FK_ALLOWLIST: dict[tuple[str, str], str] = {
+    ("ledger_entries", "ref_id"): "ledger 来源单据号（对账外部引用，不是本库行）",
+    ("audit_logs", "entity_id"): "审计对象的通用 ID（对象表随操作变化）",
+    ("request_attempts", "adapter_id"): "适配器实例名（尝试链关联键），不是 upstream/adapter 行",
+    ("config_revisions", "adapter_id"): "适配器实例名（配置修订的归属），不是 upstream/adapter 行",
+}
+
+TABLE_LIST_HEADING = re.compile(r"^##\s+表清单\s*$", re.MULTILINE)
+NEXT_SECTION = re.compile(r"^##\s+", re.MULTILINE)
+BACKTICK_NAME = re.compile(r"`([a-z][a-z0-9_]*)`")
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One schema-gate failure; `location` names the table or document row."""
+
+    gate: str
+    location: str
+    message: str
+
+    def render(self) -> str:
+        return f"[{self.gate}] {self.location}: {self.message}"
+
+
+def foreign_key_findings(
+    metadata: MetaData | Iterable[Table] | None = None,
+) -> list[Finding]:
+    """Every non-primary `*_id` column that is neither FK nor whitelisted."""
+    if metadata is None:
+        metadata = Base.metadata
+    tables = metadata.sorted_tables if isinstance(metadata, MetaData) else list(metadata)
+    findings: list[Finding] = []
+    for table in tables:
+        for column in table.columns:
+            if not column.name.endswith("_id") or column.primary_key:
+                continue
+            if column.foreign_keys or (table.name, column.name) in FK_ALLOWLIST:
+                continue
+            findings.append(
+                Finding(
+                    "foreign-keys",
+                    f"{table.name}.{column.name}",
+                    "column ends in _id but is not a foreign key; add the FK "
+                    "or a documented FK_ALLOWLIST reason",
+                )
+            )
+    return findings
+
+
+def _repository_alias_map(source: str, class_names: Iterable[str]) -> dict[str, set[str]]:
+    """Model class -> every repository symbol that reaches that class.
+
+    Top-level functions and assignments are the two ways business code touches
+    a table through `l04_repo/repository.py`: a typed accessor such as
+    `get_job` or a CRUD binding such as `JOB_REPO`. The closure is transitive
+    so `job_state -> get_job` also counts as a hook.
+    """
+    names = set(class_names)
+    tree = ast.parse(source)
+    symbol_refs: dict[str, set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            refs = {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+            symbol_refs[node.name] = refs
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            if node.value is None:
+                continue
+            refs = {child.id for child in ast.walk(node.value) if isinstance(child, ast.Name)}
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    symbol_refs[target.id] = refs
+
+    aliases: dict[str, set[str]] = {name: {name} for name in names}
+    changed = True
+    while changed:
+        changed = False
+        for symbol, refs in symbol_refs.items():
+            for name in names:
+                if symbol in aliases[name]:
+                    continue
+                if refs & aliases[name]:
+                    aliases[name].add(symbol)
+                    changed = True
+    return aliases
+
+
+def dead_table_findings(
+    classes_by_table: Mapping[str, str],
+    repository_source: str,
+    external_sources: Mapping[str, str],
+) -> list[Finding]:
+    """Tables whose model class (and repository aliases) never leave l04_repo."""
+    aliases = _repository_alias_map(repository_source, classes_by_table.values())
+    findings: list[Finding] = []
+    for table, class_name in sorted(classes_by_table.items()):
+        names = aliases.get(class_name, {class_name})
+        referenced = any(
+            re.search(rf"\b{re.escape(name)}\b", text)
+            for text in external_sources.values()
+            for name in names
+        )
+        if referenced:
+            continue
+        findings.append(
+            Finding(
+                "dead-tables",
+                table,
+                f"model {class_name} is referenced only inside l04_repo; "
+                "no business layer calls it",
+            )
+        )
+    return findings
+
+
+def _classes_by_table() -> dict[str, str]:
+    return {
+        mapper.class_.__tablename__: mapper.class_.__name__
+        for mapper in Base.registry.mappers
+        if isinstance(mapper.class_, type) and issubclass(mapper.class_, DeclarativeBase)
+    }
+
+
+def _external_sources() -> dict[str, str]:
+    """Every python source under api/src except the data layer itself."""
+    sources: dict[str, str] = {}
+    for path in sorted(API_SRC.rglob("*.py")):
+        if "l04_repo" in path.relative_to(API_SRC).parts:
+            continue
+        sources[path.relative_to(REPO_ROOT).as_posix()] = path.read_text(encoding="utf-8")
+    return sources
+
+
+def dead_table_findings_from_repo() -> list[Finding]:
+    repository_source = REPOSITORY_PATH.read_text(encoding="utf-8")
+    return dead_table_findings(_classes_by_table(), repository_source, _external_sources())
+
+
+def table_list_findings(doc_text: str, actual_tables: Iterable[str]) -> list[Finding]:
+    """Compare the documented table list with the mapped tables, both ways."""
+    heading = TABLE_LIST_HEADING.search(doc_text)
+    if heading is None:
+        return [
+            Finding(
+                "table-list",
+                "docs/DATA-MODEL.md",
+                "missing '## 表清单' section; the data-model document must list every mapped table",
+            )
+        ]
+    rest = doc_text[heading.end() :]
+    next_section = NEXT_SECTION.search(rest)
+    section = rest[: next_section.start()] if next_section else rest
+    documented = set(BACKTICK_NAME.findall(section))
+    actual = set(actual_tables)
+
+    findings = [
+        Finding(
+            "table-list",
+            table,
+            "table exists in orm.py but is missing from the document's 表清单",
+        )
+        for table in sorted(actual - documented)
+    ]
+    findings.extend(
+        Finding(
+            "table-list",
+            table,
+            "table is listed in the document's 表清单 but is not mapped in orm.py",
+        )
+        for table in sorted(documented - actual)
+    )
+    return findings
+
+
+def run_all() -> dict[str, list[Finding]]:
+    """All three gates, keyed by the stable names CI prints."""
+    actual_tables = [table.name for table in Base.metadata.sorted_tables]
+    doc_text = DOC_PATH.read_text(encoding="utf-8")
+    return {
+        "foreign-keys": foreign_key_findings(),
+        "dead-tables": dead_table_findings_from_repo(),
+        "table-list": table_list_findings(doc_text, actual_tables),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    del argv  # standalone gate; verify.* and CI pass no arguments
+    findings = run_all()
+    total = 0
+    for gate, gate_findings in findings.items():
+        print(f"{gate}: {len(gate_findings)}")
+        for finding in gate_findings:
+            print(f"  {finding.render()}")
+        total += len(gate_findings)
+    if total:
+        print(
+            f"schema gates failed: {total} finding(s); fix the schema or register "
+            "a documented exception in FK_ALLOWLIST"
+        )
+        return 1
+    print("schema gates clean (EXIT=0)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

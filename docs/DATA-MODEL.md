@@ -64,10 +64,10 @@
 | `id` | 主键 |
 | `name` | 对外模型名，唯一 |
 | `routing_mode` | failover / weighted / conditional |
-| `note`、`enabled` | 说明、是否启用 |
+| `note`、`enabled`、`auto_generated` | 说明、是否启用、是否由上游模型自动暴露生成 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
-- 写：`l05_service/crud.py`、`l06_api/routers_models.py`。
+- 写：`l05_service/crud.py`、`l05_service/auto_public.py`（自动暴露/回收）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
 - 删除：级联删除成员、规则、用量事件。
 

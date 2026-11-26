@@ -26,7 +26,7 @@ function Show-Usage {
   Write-Host @"
 用法：ops/verify.ps1 [--fast | --full]
 
-  （无参数）  默认：后端规范/格式/类型零新增/分层检查/SQLite 全部测试、生成物检查、
+  （无参数）  默认：后端规范/格式/类型零新增/分层检查/表结构三闸门/SQLite 全部测试、生成物检查、
               前端类型/规范/单测/三项契约检查/构建与包体检查、路由审计、术语门禁严格模式
   --fast      只跑快的几项，给提交前钩子用（目标 1 分钟以内）：
               ruff check、ruff format --check、npm typecheck、npm lint、npm test、
@@ -117,6 +117,7 @@ Add-Gate "backend-ruff-check" "api" $Python @("-m", "ruff", "check", "src", "tes
 Add-Gate "backend-ruff-format" "api" $Python @("-m", "ruff", "format", "--check", "src", "tests", "scripts")
 Add-Gate "backend-mypy-ratchet" "" $Python @("ops/checks/mypy_ratchet.py")
 Add-Gate "backend-import-lint" "" $Python @("ops/checks/import_lint.py")
+Add-Gate "backend-schema-gates" "" $Python @("ops/checks/schema_gates.py")
 # 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
 Add-Gate "backend-pytest" "api" $Python @("-m", "pytest") @("SLIPSTREAM_TEST_DATABASE_URL")
 Add-Gate "backend-pytest-postgres" "api" $Python @("-m", "pytest")
@@ -140,6 +141,7 @@ $Plan = @(
   "backend-ruff-format",
   "backend-mypy-ratchet",
   "backend-import-lint",
+  "backend-schema-gates",
   "backend-pytest",
   "generated-contract",
   "frontend-typecheck",
