@@ -61,7 +61,8 @@ import type {
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
 import type { AuditsOperations } from "./operations/audits";
 import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/playground";
-import type { SystemOperations, SystemStatus } from "./operations/system";
+import type { GatewayRuntime, SystemOperations, SystemStatus, UsagePullResult } from "./operations/system";
+import type { NotificationList, NotificationListQuery, NotificationsOperations } from "./operations/notifications";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
 import type { PriceExportFile, PriceImportResult, PricesOperations } from "./operations/prices";
@@ -912,6 +913,26 @@ export function createHttpSystem(request: HttpRequester): SystemOperations {
   return {
     status: (options) =>
       request<SystemStatus>({ method: "GET", path: "/api/v1/system-status", options }),
+    runtime: (options) =>
+      request<GatewayRuntime>({ method: "GET", path: "/api/v1/gateway/runtime", options }),
+    pullUsage: (options) =>
+      request<UsagePullResult>({ method: "POST", path: "/api/v1/usage/pull", options }),
+  };
+}
+
+/** 通知中心的 HTTP 实现：只读后端即时派生的通知，没有本地状态。 */
+export function createHttpNotifications(request: HttpRequester): NotificationsOperations {
+  return {
+    list: (query: NotificationListQuery = {}, options) =>
+      request<NotificationList>({
+        method: "GET",
+        path:
+          "/api/v1/notifications?page_size=" +
+          (query.pageSize ?? 100) +
+          "&offset=" +
+          (query.offset ?? 0),
+        options,
+      }),
   };
 }
 
@@ -934,5 +955,6 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     audits: createHttpAudits(request),
     playground: createHttpPlayground(request),
     system: createHttpSystem(request),
+    notifications: createHttpNotifications(request),
   };
 }
