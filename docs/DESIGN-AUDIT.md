@@ -328,6 +328,6 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 ### 22.6 1440 / 1024 复核
 
 - 方法：`VITE_MOCK=1 npm run dev`（隔离端口 5199），Playwright（Chromium/Edge）逐页检查 `document.documentElement.scrollWidth === clientWidth`、内容区 `main.scrollWidth === clientWidth`、`tbody tr` 实际高度与 `[data-slot=card]` 内边距；截图存仓库外临时目录，未提交。
-- 页面：`/dashboard`、`/logs`、`/upstreams`、`/models`（上游/公开）、`/client-keys`、`/users`（用户/角色）、`/gateway-policies`、`/audits`、`/settings/theme`、`/ops-settings`；两档 1440×900 / 1024×768。
-- 结果：全部页面文档与内容区均无横向溢出，控制台 0 错误；两行式页面实测行高一致为 **52px**（上表所有页面、两档宽度）。已知非本次引入：看板八卡在 `lg`（1024）起固定 4 列，1024 下卡片内宽 169px，长数值会省略；卡片右缘仍在内边距内，无横向溢出。
+- 页面：`/dashboard`、`/logs`、`/upstreams`、`/upstreams/up_01`（路由与模型）、`/models`（上游/公开/价目三表）、`/client-keys`、`/users`（用户/角色）、`/gateway-policies`、`/audits`、`/settings/theme`、`/ops-settings`；两档 1440×900 / 1024×768。
+- 结果：全部页面文档与内容区均无横向溢出，控制台 0 错误；两行式页面实测行高一致为 **52px**（日志/上游/模型/角色/价目三表/上游详情模型表，两档宽度）。1024 价目页「上游进价」表因模型名与状态徽章同排、列宽合计大于内容区，表格壳内部横向滚动（`scrollWidth 1042 > clientWidth 710`），页面与 `main` 仍无溢出；缓存价/公开价与上游详情表均为 710。已知非本次引入：看板八卡在 `lg`（1024）起固定 4 列，1024 下卡片内宽 169px，长数值会省略；卡片右缘仍在内边距内，无横向溢出。
 

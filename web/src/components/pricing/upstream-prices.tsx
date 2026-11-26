@@ -372,7 +372,7 @@ export function UpstreamPricesSection() {
       sortKey: "name",
       sortValue: (model) => model.name,
       cell: (model) => (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 whitespace-nowrap">
           <span className="font-medium text-title">{model.name}</span>
           <Badge tone={model.enabled ? "success" : "neutral"}>
             {model.enabled ? "启用" : "关闭"}
