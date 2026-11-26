@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ListFilter, Settings2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,11 @@ import {
   tableColumnWidthStyle,
   type TableColumnLayoutMeta,
 } from "@/lib/table-columns";
+import {
+  nextServerSort,
+  serverPageIndex,
+  type ServerTablePaging,
+} from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
 /** 列显隐持久化（DESIGN-AUDIT §2）：key=slipstream.cols.pricing，按段存隐藏列 key 数组。 */
@@ -68,9 +73,20 @@ export interface PriceColumn<T> extends TableColumnLayoutMeta {
   cell: (row: T) => ReactNode;
   /** 可排序列（DESIGN-AUDIT §2）：点击表头循环 升 → 降 → 取消。 */
   sortable?: boolean;
-  /** 排序取值；null（未配价等）恒排在最后。 */
+  /** 排序取值；null（未配价等）恒排在最后（客户端模式）。 */
   sortValue?: (row: T) => number | string | null;
+  /** 服务端模式的排序列名；缺省用 key。 */
+  sortKey?: string;
   hideable?: boolean;
+}
+
+/** 服务端模式（票 53）：表格只显示当前页，翻页/搜索/排序都交给页面请求。 */
+export interface PriceTableServer extends ServerTablePaging {
+  search?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  /** 当前是否有起作用的筛选（服务端总数为 0 时区分「无数据 / 无匹配」）。 */
+  hasActiveFilters?: boolean;
 }
 
 interface PriceTableProps<T> {
@@ -110,6 +126,8 @@ interface PriceTableProps<T> {
    * 公开价表既有行为。
    */
   layout?: "auto" | "fixed";
+  /** 服务端模式：翻页/搜索/排序走请求，表格只渲染当前页（票 53）。 */
+  server?: PriceTableServer;
 }
 
 type SortDir = "asc" | "desc";
@@ -137,6 +155,7 @@ export function PriceTable<T>({
   viewToggle,
   jsonView,
   layout = "auto",
+  server,
 }: PriceTableProps<T>) {
   const jsonViewMode = view === "json";
   const fixedLayout = layout === "fixed";
@@ -145,6 +164,21 @@ export function PriceTable<T>({
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0] ?? 50);
+
+  // 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。
+  const serverSearch = server?.search;
+  const [searchDraft, setSearchDraft] = useState(serverSearch ?? "");
+  const searchChangeRef = useRef(server?.onSearchChange);
+  searchChangeRef.current = server?.onSearchChange;
+  useEffect(() => {
+    setSearchDraft((current) => (current === (serverSearch ?? "") ? current : (serverSearch ?? "")));
+  }, [serverSearch]);
+  useEffect(() => {
+    if (server?.onSearchChange === undefined) return;
+    if (searchDraft === (serverSearch ?? "")) return;
+    const timer = window.setTimeout(() => searchChangeRef.current?.(searchDraft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, serverSearch, server?.onSearchChange]);
 
   // 换段重置排序；筛选条件变化回到第一页；rows 长度变化（刷新）不重置，避免翻页中被打断。
   useEffect(() => {
@@ -198,11 +232,23 @@ export function PriceTable<T>({
     else setSortKey(null); // 升 → 降 → 取消
   };
 
-  const totalPages = Math.max(1, Math.ceil(sortedRows.length / Math.max(1, pageSize)));
-  const currentPage = Math.min(pageIndex, totalPages);
-  const pageRows = sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const totalPages = server
+    ? Math.max(1, Math.ceil(server.total / Math.max(1, server.pageSize)))
+    : Math.max(1, Math.ceil(sortedRows.length / Math.max(1, pageSize)));
+  const currentPage = server
+    ? serverPageIndex(server.offset, server.pageSize) + 1
+    : Math.min(pageIndex, totalPages);
+  const pageRows = server ? rows : sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const colCount = visibleColumns.length;
-  const noMatch = totalCount > 0 && sortedRows.length === 0;
+  const noMatch = server
+    ? rows.length === 0 &&
+      ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
+    : totalCount > 0 && sortedRows.length === 0;
+  const searchValue = server ? searchDraft : searchText;
+  const onSearchInput = (value: string) => {
+    if (server?.onSearchChange) setSearchDraft(value);
+    else onSearchChange(value);
+  };
 
   return (
     <div className="space-y-2">
@@ -214,9 +260,9 @@ export function PriceTable<T>({
         ) : (
           <>
             <Input
-              value={searchText}
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder={searchPlaceholder}
+              value={searchValue}
+              onChange={(event) => onSearchInput(event.target.value)}
+              placeholder={server?.searchPlaceholder ?? searchPlaceholder}
               aria-label="搜索"
               className="h-8 w-56"
             />
@@ -267,27 +313,57 @@ export function PriceTable<T>({
             <Table fixed={fixedLayout}>
               <THead>
                 <tr>
-                  {visibleColumns.map((col) => (
-                    <TH
-                      key={col.key}
-                      onClick={col.sortable && col.sortValue ? () => toggleSort(col) : undefined}
-                      className={cn(
-                        "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
-                        col.sortable && col.sortValue && "cursor-pointer hover:text-body",
-                        tableColumnHeaderClass(col),
-                      )}
-                      style={tableColumnWidthStyle(col, layout)}
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        {col.header ?? col.label}
-                        {/* W6 ticket 11：三态指示复用共享 SortIndicator——未排序 ArrowUpDown 常驻（否则看不出列可排序），
-                        升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide，不再各自维护两态图标。 */}
-                        {col.sortable && col.sortValue ? (
-                          <SortIndicator direction={sortKey === col.key ? sortDir : false} />
-                        ) : null}
-                      </span>
-                    </TH>
-                  ))}
+                  {visibleColumns.map((col) => {
+                    const sortId = col.sortKey ?? col.key;
+                    const serverSortable =
+                      server !== undefined &&
+                      server.onSortChange !== undefined &&
+                      col.sortable === true &&
+                      (server.sortableColumns ?? []).includes(sortId);
+                    const clientSortable =
+                      server === undefined && col.sortable === true && col.sortValue !== undefined;
+                    const direction = serverSortable
+                      ? server?.sort?.columnId === sortId
+                        ? server?.sort.direction
+                        : false
+                      : sortKey === col.key
+                        ? sortDir
+                        : false;
+                    return (
+                      <TH
+                        key={col.key}
+                        onClick={
+                          serverSortable
+                            ? () => server?.onSortChange?.(nextServerSort(server?.sort, sortId))
+                            : clientSortable
+                              ? () => toggleSort(col)
+                              : undefined
+                        }
+                        aria-sort={
+                          direction === "asc"
+                            ? "ascending"
+                            : direction === "desc"
+                              ? "descending"
+                              : undefined
+                        }
+                        className={cn(
+                          "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
+                          (serverSortable || clientSortable) && "cursor-pointer hover:text-body",
+                          tableColumnHeaderClass(col),
+                        )}
+                        style={tableColumnWidthStyle(col, layout)}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          {col.header ?? col.label}
+                          {/* W6 ticket 11：三态指示复用共享 SortIndicator——未排序 ArrowUpDown 常驻（否则看不出列可排序），
+                          升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide，不再各自维护两态图标。 */}
+                          {serverSortable || clientSortable ? (
+                            <SortIndicator direction={direction} />
+                          ) : null}
+                        </span>
+                      </TH>
+                    );
+                  })}
                 </tr>
               </THead>
               <tbody data-testid="data-table-body">
@@ -365,10 +441,21 @@ export function PriceTable<T>({
           </TableWrap>
           <Pagination
             page={currentPage}
-            pageSize={pageSize}
-            total={sortedRows.length}
-            onPageChange={setPageIndex}
+            pageSize={server ? server.pageSize : pageSize}
+            total={server ? server.total : sortedRows.length}
+            totalCapped={server?.totalCapped}
+            onPageChange={
+              server
+                ? (page) => server.onOffsetChange((page - 1) * server.pageSize)
+                : setPageIndex
+            }
             onPageSizeChange={(size) => {
+              if (server) {
+                if (size === server.pageSize) return;
+                server.onPageSizeChange(size);
+                server.onOffsetChange(0);
+                return;
+              }
               setPageSize(size);
               setPageIndex(1);
             }}

@@ -100,7 +100,8 @@ export function Topbar({
   const latest = useQuery({
     queryKey: ["config-revisions", "latest"],
     queryFn: async () => {
-      const page = await controlPlane.config.revisions({ pageSize: 1 });
+      // 后端 page_size 只接受 25/50/100/200：先取最小档，再自己取最新一条。
+      const page = await controlPlane.config.revisions({ pageSize: 25 });
       return page.items[0] ?? null;
     },
   });

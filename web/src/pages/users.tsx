@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+
 import { useSearchParams } from "react-router-dom";
 
 import { ErrorState } from "@/components/governance/panel";
@@ -11,7 +12,6 @@ import { fetchRoles } from "@/lib/roles";
 import { PageHeader } from "@/components/layout/page-header";
 
 const TREE_KEY = ["admin-user-tree"] as const;
-const KEYS_KEY = ["admin-api-keys"] as const;
 const ROLES_KEY = ["admin-roles"] as const;
 
 /** roles:read 不可用（或列表为空）时的兜底：内置三角色仍是合法的 role 值。 */
@@ -37,18 +37,12 @@ export function UsersPage() {
   const canUpdate = can("users:update");
   const canDelete = can("users:delete");
   const canReadLedger = can("ledger:read");
-  const canReadKeys = can("apikeys:read");
   // 与旧页一致的启发式：能删用户 ≈ 全局层级（分销商只能看自己的子树）
   const globalScope = canDelete;
 
   const tree = useQuery({
     queryKey: TREE_KEY,
     queryFn: () => controlPlane.users.tree(),
-  });
-  const apiKeys = useQuery({
-    queryKey: KEYS_KEY,
-    queryFn: async () => (await controlPlane.clientKeys.list()).items,
-    enabled: tree.isSuccess && canReadKeys,
   });
   const roles = useQuery({
     queryKey: ROLES_KEY,
@@ -70,21 +64,8 @@ export function UsersPage() {
       : BUILTIN_ROLE_OPTIONS.filter((item) => globalScope || item.key !== "admin");
   }, [roles.data, globalScope]);
 
-  const keyCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const key of apiKeys.data ?? [])
-      counts.set(key.user_id, (counts.get(key.user_id) ?? 0) + 1);
-    return counts;
-  }, [apiKeys.data]);
-  const keyCountsState: "pending" | "error" | "ok" = apiKeys.isPending
-    ? "pending"
-    : apiKeys.isError || !canReadKeys
-      ? "error"
-      : "ok";
-
   const invalidateShared = () => {
     void queryClient.invalidateQueries({ queryKey: TREE_KEY });
-    void queryClient.invalidateQueries({ queryKey: KEYS_KEY });
   };
 
   return (
@@ -106,8 +87,6 @@ export function UsersPage() {
           rootIds={rootIds}
           roles={roleOptions}
           globalScope={globalScope}
-          keyCounts={keyCounts}
-          keyCountsState={keyCountsState}
           roleFilter={roleFilter}
           onRoleFilterChange={(role) => setParams(role === null ? {} : { role }, { replace: true })}
           canCreate={canCreate}

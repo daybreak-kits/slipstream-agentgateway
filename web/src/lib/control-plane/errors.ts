@@ -124,6 +124,30 @@ export function conflictInfo(error: unknown): ConflictDetails | null {
   return error instanceof ApiError ? error.conflict() : null;
 }
 
+/** 409 的两种可展示形态（票 51）：行版本号对不上、字段重名。 */
+export type ConflictNoticeInfo =
+  | ({ kind: "version"; message: string } & ConflictDetails)
+  | { kind: "duplicate"; message: string; field: string; value: string; entity: string };
+
+/**
+ * 409 → 冲突提示模型：版本冲突带 latest_version/updated_at_ms，重名冲突带
+ * details.field/value（value 可能为空）。其他 409 或缺 details 时返回 null。
+ */
+export function conflictNoticeOf(error: unknown): ConflictNoticeInfo | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const version = error.conflict();
+  if (version !== null) return { kind: "version", message: error.message, ...version };
+  const field = typeof error.details.field === "string" ? error.details.field : "";
+  if (field === "") return null;
+  return {
+    kind: "duplicate",
+    message: error.message,
+    field,
+    value: typeof error.details.value === "string" ? error.details.value : "",
+    entity: typeof error.details.entity === "string" ? error.details.entity : "",
+  };
+}
+
 /** 从原始响应体解析 ApiError：JSON 契约错误优先，纯文本（如 401 认证）原样展示。 */
 export function parseErrorBody(status: number, statusText: string, raw: string): ApiError {
   let code = "http_" + status;

@@ -14,8 +14,18 @@ export interface SettingsItem {
   updated_at?: string;
 }
 
+/** 票 51：设置行四段的版本号，写请求要带回对应段。 */
+export interface SettingsVersions {
+  ops?: number;
+  policy?: number;
+  guardrail?: number;
+  mcp?: number;
+}
+
 export interface SettingsPayload {
   items: SettingsItem[];
+  versions?: SettingsVersions;
+  updated_at_ms?: number;
 }
 
 export type SettingFieldKind = "text" | "number" | "select";
@@ -61,6 +71,14 @@ export function isRunInfoKey(key: string): boolean {
 }
 
 /** 兼容两种响应：新契约 {items:[...]} 与旧 mock 的裸数组 [{key,value,description}]。 */
+/** 从 GET /settings 的两种形状里取版本段；旧裸数组没有版本。 */
+export function settingsVersions(
+  payload: SettingsPayload | SettingsItem[] | null | undefined,
+): SettingsVersions {
+  if (!payload || Array.isArray(payload)) return {};
+  return payload.versions ?? {};
+}
+
 export function normalizeSettings(
   payload: SettingsPayload | SettingsItem[] | null | undefined,
 ): SettingsItem[] {

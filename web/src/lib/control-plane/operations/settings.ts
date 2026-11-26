@@ -40,8 +40,8 @@ export interface SettingsOperations {
   saveProfile(body: ProfileIn): Promise<void>;
   /** GET /api/v1/settings：系统参数当前值。 */
   getSettings(options?: OperationOptions): Promise<SettingsResponse>;
-  /** PUT /api/v1/settings：只提交本轮改动的键值。 */
-  saveSettings(values: Record<string, string>): Promise<SettingsSaveResult>;
+  /** PUT /api/v1/settings：只提交本轮改动的键值；version 是 ops 段的前置条件。 */
+  saveSettings(values: Record<string, string>, version?: number): Promise<SettingsSaveResult>;
   /** GET /api/v1/settings/schema：字段表（分组/标签/范围/选项）。 */
   getSettingsSchema(options?: OperationOptions): Promise<SettingsSchemaPayload>;
   /** POST /api/v1/auth/change-password：验证旧密码后改密，吊销其它会话。 */

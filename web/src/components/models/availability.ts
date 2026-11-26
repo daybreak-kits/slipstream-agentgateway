@@ -132,8 +132,26 @@ export function scopeOf(kind: "upstream" | "public"): string {
 }
 
 async function fetchAvailabilityRules(): Promise<AvailabilityRule[]> {
-  const page = await controlPlane.models.listRules();
-  return page.items;
+  // 规则表是全量投影（周期规则/托管规则都要参与互斥判断）：按 25/50/100/200 档循环取完。
+  const pageSize = 200;
+  const items: AvailabilityRule[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await controlPlane.models.listRules({ pageSize, offset });
+    items.push(...page.items);
+    if (page.next_offset === null || page.items.length === 0) return items;
+    offset = page.next_offset;
+  }
+}
+
+/** 与后端 availability.row_cooldown_rule_id 同口径：scope:scope_id 的 sha256 前 32 位。 */
+async function managedRuleId(scope: string, scopeId: string): Promise<string> {
+  const bytes = new TextEncoder().encode(scope + ":" + scopeId);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return "rule_row_" + hex.slice(0, 32);
 }
 
 /**
@@ -143,21 +161,12 @@ async function fetchAvailabilityRules(): Promise<AvailabilityRule[]> {
 async function writeCooldownNote(scope: string, scopeId: string, note: string): Promise<void> {
   if (note.trim() === "") return;
   try {
-    const rules = await fetchAvailabilityRules();
-    const managed = rules.find(
-      (rule) =>
-        rule.scope === scope &&
-        rule.scope_id === scopeId &&
-        rule.recurrence === "once" &&
-        rule.id.startsWith("rule_row_"),
-    );
-    if (!managed) {
-      toast.warning("冷却原因未能写入规则表", {
-        description: "未找到该行对应的冷却规则；冷却本身已生效",
-      });
-      return;
-    }
-    await controlPlane.models.updateRule(managed.id, { note: note.trim() });
+    // 票 51：托管规则 id 是确定性的，直接按 id 取单条，不再翻列表找行。
+    const managed = await controlPlane.models.getRule(await managedRuleId(scope, scopeId));
+    await controlPlane.models.updateRule(managed.id, {
+      note: note.trim(),
+      ...(managed.version !== undefined ? { version: managed.version } : {}),
+    });
   } catch {
     toast.warning("冷却原因未能写入规则表", {
       description: "冷却本身已生效；可稍后在规则列表补充原因",
@@ -328,8 +337,10 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
       action: AvailabilityAction;
       cooldown_until_ms?: number;
       note?: string;
+      version?: number;
     }) => {
-      const body: { enabled?: boolean; cooldown_until_ms?: number } = {};
+      const body: { enabled?: boolean; cooldown_until_ms?: number; version?: number } = {};
+      if (vars.version !== undefined) body.version = vars.version;
       if (vars.action === "enable") body.enabled = true;
       else if (vars.action === "disable") body.enabled = false;
       else if (vars.action === "cooldown") body.cooldown_until_ms = vars.cooldown_until_ms ?? 0;

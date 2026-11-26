@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { PAGE_SIZE_OPTIONS, Pagination } from "@/components/ui/pagination";
+import { SortIndicator } from "@/components/ui/sort-indicator";
 import {
   Select,
   SelectContent,
@@ -34,6 +35,11 @@ import {
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
+import {
+  nextServerSort,
+  serverPageIndex,
+  type ServerTablePaging,
+} from "@/lib/table-server";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { cn } from "@/lib/utils";
 import { ListFilter, Settings2 } from "lucide-react";
@@ -47,6 +53,19 @@ export interface ModelColumn<T> extends TableColumnLayoutMeta {
   cell: (row: T) => ReactNode;
   /** false = 勾选列/操作列等固定列，不进列设置菜单。 */
   hideable?: boolean;
+  /** 服务端模式：这一列可排序（后端排序列见 sortKey）。 */
+  sortable?: boolean;
+  /** 后端的排序列名；缺省用 key。 */
+  sortKey?: string;
+}
+
+/** 服务端模式（票 53）：表格只显示当前页，翻页/搜索/排序都交给页面请求。 */
+export interface ModelTableServer extends ServerTablePaging {
+  search?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  /** 当前是否有起作用的筛选（服务端总数为 0 时区分「无数据 / 无匹配」）。 */
+  hasActiveFilters?: boolean;
 }
 
 interface ModelsTableProps<T> {
@@ -86,6 +105,8 @@ interface ModelsTableProps<T> {
   /** W8 t03：固定列宽布局（table-fixed）。列定义用 width 声明宽度，操作列按钮固定最小宽度；
    * 不传保持原 auto 布局（页面行为不变）。 */
   layout?: "auto" | "fixed";
+  /** 服务端模式：翻页/搜索/排序走请求，表格只渲染当前页（票 53）。 */
+  server?: ModelTableServer;
 }
 
 type ColsMap = Record<string, string[]>;
@@ -140,11 +161,27 @@ export function ModelsTable<T>({
   closedLast,
   rowTone,
   layout = "auto",
+  server,
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey, tabKey));
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0] ?? 50);
+
+  // 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。
+  const serverSearch = server?.search;
+  const [searchDraft, setSearchDraft] = useState(serverSearch ?? "");
+  const searchChangeRef = useRef(server?.onSearchChange);
+  searchChangeRef.current = server?.onSearchChange;
+  useEffect(() => {
+    setSearchDraft((current) => (current === (serverSearch ?? "") ? current : (serverSearch ?? "")));
+  }, [serverSearch]);
+  useEffect(() => {
+    if (server?.onSearchChange === undefined) return;
+    if (searchDraft === (serverSearch ?? "")) return;
+    const timer = window.setTimeout(() => searchChangeRef.current?.(searchDraft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, serverSearch, server?.onSearchChange]);
 
   // 筛选条件变化回到第一页；rows 长度变化（刷新）不重置，避免翻页中被打断。
   useEffect(() => {
@@ -167,24 +204,37 @@ export function ModelsTable<T>({
     writeHiddenCols(storageKey, tabKey, []);
   };
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / Math.max(1, pageSize)));
-  const currentPage = Math.min(pageIndex, totalPages);
+  const totalPages = server
+    ? Math.max(1, Math.ceil(server.total / Math.max(1, server.pageSize)))
+    : Math.max(1, Math.ceil(rows.length / Math.max(1, pageSize)));
+  const currentPage = server
+    ? serverPageIndex(server.offset, server.pageSize) + 1
+    : Math.min(pageIndex, totalPages);
   // W6 ticket 10：关闭行置尾在分页切片前分区（稳定，启用行保持原序），跨页顺序一致。
+  // 服务端模式只见到当前页，跨页置尾必须由后端的排序参数决定，这里不再本地分区。
   const orderedRows = useMemo(
-    () => (closedLast ? partitionClosedLast(rows, closedLast) : rows),
-    [closedLast, rows],
+    () => (closedLast && server === undefined ? partitionClosedLast(rows, closedLast) : rows),
+    [closedLast, rows, server],
   );
-  const pageRows = orderedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageRows = server ? rows : orderedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const colCount = visibleColumns.length;
-  const noMatch = totalCount > 0 && rows.length === 0;
+  const noMatch = server
+    ? rows.length === 0 &&
+      ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
+    : totalCount > 0 && rows.length === 0;
+  const searchValue = server ? searchDraft : searchText;
+  const onSearchInput = (value: string) => {
+    if (server?.onSearchChange) setSearchDraft(value);
+    else onSearchChange(value);
+  };
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          value={searchText}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder={searchPlaceholder}
+          value={searchValue}
+          onChange={(event) => onSearchInput(event.target.value)}
+          placeholder={server?.searchPlaceholder ?? searchPlaceholder}
           aria-label="搜索"
           className="h-8 w-56"
         />
@@ -236,18 +286,44 @@ export function ModelsTable<T>({
         <Table fixed={fixedLayout}>
           <THead>
             <tr>
-              {visibleColumns.map((col) => (
-                <TH
-                  key={col.key}
-                  style={tableColumnWidthStyle(col, layout)}
-                  className={cn(
-                    "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
-                    tableColumnHeaderClass(col),
-                  )}
-                >
-                  {col.header ?? col.label}
-                </TH>
-              ))}
+              {visibleColumns.map((col) => {
+                const sortId = col.sortKey ?? col.key;
+                const sortControl =
+                  server !== undefined &&
+                  server.onSortChange !== undefined &&
+                  col.sortable === true &&
+                  (server.sortableColumns ?? []).includes(sortId);
+                const direction =
+                  server?.sort?.columnId === sortId ? server.sort.direction : false;
+                return (
+                  <TH
+                    key={col.key}
+                    style={tableColumnWidthStyle(col, layout)}
+                    onClick={
+                      sortControl
+                        ? () => server?.onSortChange?.(nextServerSort(server?.sort, sortId))
+                        : undefined
+                    }
+                    aria-sort={
+                      direction === "asc"
+                        ? "ascending"
+                        : direction === "desc"
+                          ? "descending"
+                          : undefined
+                    }
+                    className={cn(
+                      "sticky top-0 z-[var(--z-sticky)] bg-surface-2 h-8",
+                      sortControl && "cursor-pointer hover:text-body",
+                      tableColumnHeaderClass(col),
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.header ?? col.label}
+                      {sortControl ? <SortIndicator direction={direction} /> : null}
+                    </span>
+                  </TH>
+                );
+              })}
             </tr>
           </THead>
           <tbody data-testid="data-table-body">
@@ -346,10 +422,21 @@ export function ModelsTable<T>({
       </TableWrap>
       <Pagination
         page={currentPage}
-        pageSize={pageSize}
-        total={rows.length}
-        onPageChange={setPageIndex}
+        pageSize={server ? server.pageSize : pageSize}
+        total={server ? server.total : rows.length}
+        totalCapped={server?.totalCapped}
+        onPageChange={
+          server
+            ? (page) => server.onOffsetChange((page - 1) * server.pageSize)
+            : setPageIndex
+        }
         onPageSizeChange={(size) => {
+          if (server) {
+            if (size === server.pageSize) return;
+            server.onPageSizeChange(size);
+            server.onOffsetChange(0);
+            return;
+          }
           setPageSize(size);
           setPageIndex(1);
         }}

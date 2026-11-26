@@ -61,7 +61,7 @@ export function PoliciesTab({
   const reset = useMutation({
     mutationFn: () =>
       saveAndApply(
-        () => controlPlane.governance.resetPolicies().then(() => undefined),
+        () => controlPlane.governance.resetPolicies(data.version).then(() => undefined),
         "恢复默认策略",
       ),
     onSuccess: (revisionId) => {

@@ -48,6 +48,11 @@ export interface AsyncComboboxProps<T> {
   pageSize?: number;
   className?: string;
   ariaLabel?: string;
+  /**
+   * 选中某一项时把整行交给调用方（票 53）：成员编辑器等需要同时拿到 id 与
+   * 上游名做本地标签缓存，不只是字符串值。选「清除」不会触发。
+   */
+  onSelectItem?: (item: T) => void;
   /** 草稿与已生效条件不同：给控件描边，提示还有未提交的修改。 */
   highlighted?: boolean;
   disabled?: boolean;
@@ -74,6 +79,7 @@ export function AsyncCombobox<T>({
   pageSize = TYPEAHEAD_PAGE_SIZE,
   className,
   ariaLabel,
+  onSelectItem,
   highlighted = false,
   disabled = false,
 }: AsyncComboboxProps<T>) {
@@ -160,6 +166,10 @@ export function AsyncCombobox<T>({
   };
 
   const choose = (next: string) => {
+    if (next !== "") {
+      const item = items.find((candidate) => getValue(candidate) === next);
+      if (item !== undefined) onSelectItem?.(item);
+    }
     onChange(next);
     setOpen(false);
     setQuery("");

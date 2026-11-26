@@ -60,7 +60,7 @@ describe("内存日志域", () => {
 
   it("正文缺失与存在两种路径", async () => {
     const api = logs.createMemoryLogs();
-    const page = await api.list({ ...baseQuery, pageSize: 200 });
+    const page = await api.list({ ...baseQuery, pageSize: 100 });
     const withoutPayload = page.items.find((row) => !row.has_payload);
     expect(withoutPayload).toBeDefined();
     await expect(api.payload(withoutPayload!.event_id)).rejects.toMatchObject({ status: 404 });
@@ -75,7 +75,7 @@ describe("内存日志域", () => {
 
   it("尝试链用 correlation_key 关联，无链时返回空数组", async () => {
     const api = logs.createMemoryLogs();
-    const page = await api.list({ ...baseQuery, pageSize: 200 });
+    const page = await api.list({ ...baseQuery, pageSize: 100 });
     const retried = page.items.find((row) => row.correlation_key === "cor_m5b_retry");
     expect(retried).toBeDefined();
     const chain = await api.attempts(retried!.event_id);

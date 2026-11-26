@@ -17,10 +17,12 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState, PageToolbar } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
@@ -74,6 +76,8 @@ export function GatewayPoliciesPage() {
   const [validating, setValidating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** 票 51：保存时的 409（版本/重名）交给 ConflictNotice，不混进普通错误行。 */
+  const [saveConflict, setSaveConflict] = useState<unknown>(null);
   // W4-G 确认校准：「保存并下发」先出影响摘要确认（写库 + 热加载数据面）。
   const [saveConfirm, setSaveConfirm] = useState(false);
 
@@ -99,6 +103,7 @@ export function GatewayPoliciesPage() {
     setGuardrailDraft(null);
     setMcpDraft(null);
     setSaveError(null);
+    setSaveConflict(null);
   };
 
   const invalidateAll = () => {
@@ -158,18 +163,19 @@ export function GatewayPoliciesPage() {
     }
     setSaving(true);
     setSaveError(null);
+    setSaveConflict(null);
     const savedTabs: string[] = [];
     try {
       if (policyDraft !== null) {
-        await controlPlane.governance.savePolicies(policyDraft);
+        await controlPlane.governance.savePolicies(policyDraft, policies.data?.version);
         savedTabs.push("流量策略");
       }
       if (guardrailDraft !== null) {
-        await controlPlane.governance.saveGuardrails(guardrailDraft);
+        await controlPlane.governance.saveGuardrails(guardrailDraft, guardrails.data?.version);
         savedTabs.push("护栏");
       }
       if (mcpDraft !== null) {
-        await controlPlane.governance.saveMcpServers(mcpDraft);
+        await controlPlane.governance.saveMcpServers(mcpDraft, mcpServers.data?.version);
         savedTabs.push("MCP");
       }
       const revision = await controlPlane.config.apply(
@@ -181,13 +187,19 @@ export function GatewayPoliciesPage() {
       clearDrafts();
       invalidateAll();
     } catch (error) {
-      // 部分分区可能已写库但未 apply：如实提示，不静默回滚。
-      setSaveError(
-        describeError(error) +
-          (savedTabs.length > 0
-            ? "（" + savedTabs.join("、") + " 已写库但未下发；修复后重新保存即可）"
-            : ""),
-      );
+      if (conflictNoticeOf(error) !== null) {
+        // 409：原地提示最新版本/重名，草稿保留；用户可点「加载最新内容」重新拉取。
+        setSaveConflict(error);
+        setSaveError(null);
+      } else {
+        // 部分分区可能已写库但未 apply：如实提示，不静默回滚。
+        setSaveError(
+          describeError(error) +
+            (savedTabs.length > 0
+              ? "（" + savedTabs.join("、") + " 已写库但未下发；修复后重新保存即可）"
+              : ""),
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -282,6 +294,16 @@ export function GatewayPoliciesPage() {
           流量策略暂不能保存：{policyProblem}
         </div>
       )}
+
+      <ConflictNotice
+        error={saveConflict}
+        reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
+        onReload={() => {
+          setSaveConflict(null);
+          clearDrafts();
+          invalidateAll();
+        }}
+      />
 
       {saveError !== null && (
         <div className="rounded-md border border-danger bg-danger-soft px-2.5 py-1.5 text-2xs text-danger-text">

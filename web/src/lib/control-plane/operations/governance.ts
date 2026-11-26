@@ -115,6 +115,8 @@ export interface PoliciesResponse {
   >;
   notes: Record<string, string>;
   updated_at_ms: number;
+  /** 票 51：行版本号（PUT /policies?version=N 的前置条件）。 */
+  version?: number;
 }
 
 export interface RegexRuleConfig {
@@ -155,6 +157,8 @@ export interface GuardrailsResponse {
   capabilities: { regex: CapabilityInfo; webhook: CapabilityInfo };
   note: string;
   updated_at_ms: number;
+  /** 票 51：行版本号（PUT /guardrails?version=N）。 */
+  version?: number;
 }
 
 export interface McpServerConfig {
@@ -177,6 +181,8 @@ export interface McpServersResponse {
   transports: Record<"sse" | "stdio" | "http", CapabilityInfo>;
   note: string;
   updated_at_ms: number;
+  /** 票 51：行版本号（PUT /mcp-servers?version=N）。 */
+  version?: number;
 }
 
 /** 试运行校验结果：ok=false 时 errors 逐条展示。 */
@@ -192,13 +198,13 @@ export interface ValidateResult {
  */
 export interface GovernanceOperations {
   policies(options?: OperationOptions): Promise<PoliciesResponse>;
-  savePolicies(config: PolicyConfig): Promise<PoliciesResponse>;
-  resetPolicies(): Promise<PoliciesResponse>;
+  savePolicies(config: PolicyConfig, version?: number): Promise<PoliciesResponse>;
+  resetPolicies(version?: number): Promise<PoliciesResponse>;
   guardrails(options?: OperationOptions): Promise<GuardrailsResponse>;
-  saveGuardrails(config: GuardrailConfig): Promise<GuardrailsResponse>;
-  resetGuardrails(): Promise<GuardrailsResponse>;
+  saveGuardrails(config: GuardrailConfig, version?: number): Promise<GuardrailsResponse>;
+  resetGuardrails(version?: number): Promise<GuardrailsResponse>;
   mcpServers(options?: OperationOptions): Promise<McpServersResponse>;
-  saveMcpServers(config: McpConfig): Promise<McpServersResponse>;
+  saveMcpServers(config: McpConfig, version?: number): Promise<McpServersResponse>;
   validatePolicies(config: PolicyConfig): Promise<ValidateResult>;
   validateGuardrails(config: GuardrailConfig): Promise<ValidateResult>;
   validateMcp(config: McpConfig): Promise<ValidateResult>;

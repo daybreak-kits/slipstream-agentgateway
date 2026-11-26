@@ -101,7 +101,10 @@ export function UpstreamModelsPanel({
 
   const toggle = useMutation({
     mutationFn: (model: UpstreamModel) =>
-      controlPlane.models.updateUpstreamModel(model.id, { enabled: !model.enabled }),
+      controlPlane.models.updateUpstreamModel(model.id, {
+        enabled: !model.enabled,
+        ...(model.version !== undefined ? { version: model.version } : {}),
+      }),
     onSuccess: (model) => {
       toast.success(model.enabled ? "模型已启用" : "模型已关闭");
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
@@ -230,7 +233,11 @@ export function UpstreamModelsPanel({
                 action="releaseCooldown"
                 size="dense"
                 disabled={availability.isPending}
-                onClick={() => availability.mutate({ id: row.id, action: "release" })}
+                onClick={() => availability.mutate({
+                  id: row.id,
+                  action: "release",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })}
               >
                 解除
               </ActionButton>

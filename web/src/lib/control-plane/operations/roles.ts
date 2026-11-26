@@ -25,6 +25,8 @@ export interface RoleDefinition {
   all_permissions: boolean;
   permissions: string[];
   member_count: number;
+  /** 票 51：行版本号（PATCH 必须带回） */
+  version?: number;
 }
 
 /** 角色管理（ADR-023 #4）操作；内置角色的权限/删除约束由适配器执行。 */

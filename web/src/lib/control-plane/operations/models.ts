@@ -38,6 +38,8 @@ export interface ModelsOperations {
     query?: ListQuery,
     options?: OperationOptions,
   ): Promise<ListEnvelope<UpstreamModel>>;
+  /** GET /api/v1/upstream-models/{id}：按 id 取单条（编辑器/抽屉回填，票 51 甲-3）。 */
+  getUpstreamModel(id: string, options?: OperationOptions): Promise<UpstreamModel>;
   updateUpstreamModel(id: string, input: UpstreamModelPatch): Promise<UpstreamModel>;
   createUpstreamModel(input: UpstreamModelCreate): Promise<UpstreamModel>;
   removeUpstreamModel(id: string): Promise<void>;
@@ -57,6 +59,8 @@ export interface ModelsOperations {
     query?: ListQuery,
     options?: OperationOptions,
   ): Promise<ListEnvelope<PublicModel>>;
+  /** GET /api/v1/public-models/{id}：按 id 取单条（含成员与可用性）。 */
+  getPublicModel(id: string, options?: OperationOptions): Promise<PublicModel>;
   createPublicModel(input: PublicModelCreate): Promise<PublicModel>;
   updatePublicModel(id: string, input: PublicModelPatch): Promise<PublicModel>;
   removePublicModel(id: string): Promise<void>;
@@ -64,6 +68,8 @@ export interface ModelsOperations {
 
   /** GET /api/v1/availability-rules */
   listRules(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<AvailabilityRule>>;
+  /** GET /api/v1/availability-rules/{id}：按 id 取单条规则。 */
+  getRule(id: string, options?: OperationOptions): Promise<AvailabilityRule>;
   createRule(input: RuleCreate): Promise<AvailabilityRule>;
   updateRule(id: string, input: RulePatch): Promise<void>;
   removeRule(id: string): Promise<void>;
@@ -72,6 +78,6 @@ export interface ModelsOperations {
   setAvailability(
     kind: "upstream" | "public",
     id: string,
-    input: { enabled?: boolean; cooldown_until_ms?: number },
+    input: { enabled?: boolean; cooldown_until_ms?: number; version?: number },
   ): Promise<AvailabilityPatchResult>;
 }

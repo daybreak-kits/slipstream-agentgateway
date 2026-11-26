@@ -29,6 +29,8 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DirtyCountBadge,
@@ -272,16 +274,18 @@ export function UpstreamModelDrawer({
   const [paramsSource, setParamsSource] = useState<ModelParamsSource>(
     initial?.params_source === "models.dev" ? "models.dev" : "manual",
   );
-  const initialForm = (): UpstreamFormState => ({
-    upstream_id: initial?.upstream_id ?? upstreams[0]?.id ?? "",
-    name: initial?.name ?? "",
-    model_type: initial?.model_type ?? "chat",
-    model_type_source: initial?.model_type_source ?? "default",
-    parameters: parametersOf(initial ?? {}),
-    cost_input_per_1m: initial?.cost_input_per_1m ?? "",
-    cost_output_per_1m: initial?.cost_output_per_1m ?? "",
-    markup: initial?.markup ?? "1.0000",
+  const [reloadingLatest, setReloadingLatest] = useState(false);
+  const formOfRow = (row: UpstreamModel | null): UpstreamFormState => ({
+    upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
+    name: row?.name ?? "",
+    model_type: row?.model_type ?? "chat",
+    model_type_source: row?.model_type_source ?? "default",
+    parameters: parametersOf(row ?? {}),
+    cost_input_per_1m: row?.cost_input_per_1m ?? "",
+    cost_output_per_1m: row?.cost_output_per_1m ?? "",
+    markup: row?.markup ?? "1.0000",
   });
+  const initialForm = (): UpstreamFormState => formOfRow(initial);
   const [form, setForm] = useState<UpstreamFormState>(initialForm);
   // 基线=挂载时刻的表单（编辑态=服务端行，新建态=空白默认）；保存成功前的唯一真值。
   const [baseline, setBaseline] = useState<UpstreamFormState>(initialForm);
@@ -300,14 +304,13 @@ export function UpstreamModelDrawer({
   // 冷却数据：规则可读才预判互斥；不可读时面板降级，冲突交给后端 409 兜底。
   const rulesQuery = useAvailabilityRulesQuery(initial !== null && canReadRules);
   const rules = rulesQuery.data ?? [];
-  // 抽屉打开期间行状态以列表缓存为准：启用/关闭/冷却后 invalidate 会带回最新行。
+  // 抽屉打开期间行状态按 id 取详情（票 51）：启用/关闭/冷却后 invalidate 带回最新行与版本号。
   const liveQ = useQuery({
-    queryKey: ["upstream-models"],
-    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
+    queryKey: ["upstream-model", initial?.id ?? ""],
+    queryFn: () => controlPlane.models.getUpstreamModel(initial?.id ?? ""),
     enabled: initial !== null,
   });
-  const liveRow =
-    initial === null ? null : (liveQ.data?.find((item) => item.id === initial.id) ?? initial);
+  const liveRow = initial === null ? null : (liveQ.data ?? initial);
   const cooldown = cooldownModeState({
     row: liveRow ?? { enabled: true },
     rules: canReadRules ? rules : null,
@@ -332,7 +335,13 @@ export function UpstreamModelDrawer({
   const setSingleCooldown = (deadline: number, note: string) => {
     if (initial === null) return;
     availability.mutate(
-      { id: initial.id, action: "cooldown", cooldown_until_ms: deadline, note },
+      {
+        id: initial.id,
+        action: "cooldown",
+        cooldown_until_ms: deadline,
+        note,
+        ...(liveRow?.version !== undefined ? { version: liveRow.version } : {}),
+      },
       { onSuccess: refreshCooldown },
     );
   };
@@ -364,7 +373,11 @@ export function UpstreamModelDrawer({
   });
   const releaseCooldown = () => {
     if (initial === null) return;
-    availability.mutate({ id: initial.id, action: "release" });
+    availability.mutate({
+      id: initial.id,
+      action: "release",
+      ...(liveRow?.version !== undefined ? { version: liveRow.version } : {}),
+    });
   };
 
   const requestClose = () => {
@@ -386,14 +399,18 @@ export function UpstreamModelDrawer({
           form.cost_output_per_1m.trim() === "" ? null : form.cost_output_per_1m.trim();
         if (initial === null || form.markup.trim() !== "") body.markup = form.markup.trim();
       }
-      if (initial !== null) return controlPlane.models.updateUpstreamModel(initial.id, body);
+      if (initial !== null) {
+        if (liveRow?.version !== undefined) body.version = liveRow.version;
+        return controlPlane.models.updateUpstreamModel(initial.id, body);
+      }
       return controlPlane.models.createUpstreamModel({
         ...body,
         upstream_id: form.upstream_id,
       } as UpstreamModelCreate);
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       toast.success(initial !== null ? "上游模型已更新" : "上游模型已登记");
+      if (initial !== null) qc.setQueryData(["upstream-model", initial.id], saved);
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
       onClose();
@@ -406,8 +423,8 @@ export function UpstreamModelDrawer({
     mutationFn: async () => {
       if (initial === null) throw new Error("新模型请先保存后再兑入");
       const result = await controlPlane.models.adoptModelsDev(initial.id);
-      const page = await controlPlane.models.listUpstreamModels({ pageSize: 200 });
-      const row = page.items.find((item) => item.id === initial.id);
+      // 票 51：按 id 取回兑入后的最新行，不再用名称搜索猜同一行。
+      const row = await controlPlane.models.getUpstreamModel(initial.id);
       return { result, row };
     },
     onSuccess: ({ result, row }) => {
@@ -427,6 +444,7 @@ export function UpstreamModelDrawer({
         setForm(backfill);
         setBaseline(backfill);
         setParamsSource(row.params_source === "models.dev" ? "models.dev" : "manual");
+        if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
       }
       const summary = adoptSummary(result);
       if ((result.filled ?? []).length > 0)
@@ -437,6 +455,23 @@ export function UpstreamModelDrawer({
     },
     onError: (e: Error) => toast.error("兑入失败", { description: e.message }),
   });
+  /** 409 后按 id 重新取最新行：保留已填内容直到用户点「加载最新内容」。 */
+  const reloadLatest = () => {
+    if (initial === null) return;
+    setReloadingLatest(true);
+    void reloadLatestRow(
+      () => loadUpstreamModelLatest(initial.id),
+      (row) => {
+        qc.setQueryData(["upstream-model", initial.id], row);
+        const next = formOfRow(row);
+        setForm(next);
+        setBaseline(next);
+        setParamsSource(row.params_source === "models.dev" ? "models.dev" : "manual");
+        save.reset();
+        availability.reset();
+      },
+    ).finally(() => setReloadingLatest(false));
+  };
   const invalid =
     form.name.trim() === "" || (initial === null && form.upstream_id === "") || markupInvalid;
   const resetField = <K extends keyof UpstreamFormState>(key: K) =>
@@ -675,6 +710,7 @@ export function UpstreamModelDrawer({
                       availability.mutate({
                         id: liveRow.id,
                         action: liveRow.enabled ? "disable" : "enable",
+                        ...(liveRow.version !== undefined ? { version: liveRow.version } : {}),
                       })
                     }
                   >
@@ -721,6 +757,13 @@ export function UpstreamModelDrawer({
             </DrawerSection>
           </div>
           <div className="shrink-0 border-t border-border bg-surface px-4 py-3 sm:px-6">
+            <div className="mb-3">
+              <ConflictNotice
+                error={save.error ?? availability.error}
+                onReload={reloadLatest}
+                reloading={reloadingLatest || liveQ.isFetching}
+              />
+            </div>
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
               <Button variant="outline" size="sm" disabled={save.isPending} onClick={requestClose}>
                 取消

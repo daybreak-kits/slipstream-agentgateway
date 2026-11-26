@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { toast } from "@/lib/notify";
@@ -9,6 +9,7 @@ import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import {
   Dialog,
   DialogContent,
@@ -18,6 +19,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -31,20 +34,28 @@ import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
+import { typeaheadQuery } from "@/lib/async-options";
+import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
-import type { ApiKey } from "@/types";
+import type { ListEnvelope } from "@/lib/control-plane/types";
+import type { ApiKey, UserTreeNode } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 const KEYS_QUERY_KEY = ["api-keys"] as const;
 
+/** 签发目标：服务端按关键词搜索用户（票 53；每页 25 条，可翻下一页）。 */
+async function loadUsers({
+  query,
+  offset,
+  signal,
+}: AsyncComboboxLoadArgs): Promise<ListEnvelope<UserTreeNode>> {
+  return controlPlane.users.list(typeaheadQuery(query, offset), { signal });
+}
+
 /** W6 ticket 11（user story 41/43）：关闭密钥行微灰；状态列只表达启停已删除（与操作列启停按钮重复）。 */
 function keyRowTone(key: ApiKey): TableRowTone | undefined {
   return key.status === "active" ? undefined : "neutral";
-}
-
-/** 关闭密钥默认置尾（lib/table-order 稳定分区）；显式列排序时 DataTable 自动尊重排序。 */
-function keyClosedLast(key: ApiKey): boolean {
-  return key.status !== "active";
 }
 
 /**
@@ -59,9 +70,26 @@ export function ClientKeysPage() {
   /** B 方案：管理员/分销商（users:read）可在可见子树内代签；customer 固定为自己。 */
   const canPickUser = canWrite && can("users:read");
 
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "desc",
+  });
+  const sortParam = serverSortParam(sort);
   const qKeys = useQuery({
-    queryKey: KEYS_QUERY_KEY,
-    queryFn: async () => (await controlPlane.clientKeys.list()).items,
+    queryKey: [...KEYS_QUERY_KEY, "server", search, statusFilter, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.clientKeys.list({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        ...(statusFilter === "all" ? {} : { filters: { status: statusFilter } }),
+      }),
   });
 
   const [renameTarget, setRenameTarget] = useState<ApiKey | null>(null);
@@ -72,15 +100,9 @@ export function ClientKeysPage() {
   /** 签发（W6 流程 2 补口）：选用户 + 可选名称 → 明文一次性弹窗 */
   const [issueOpen, setIssueOpen] = useState(false);
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
-  const [issueUserId, setIssueUserId] = useState("");
+  const [issueUser, setIssueUser] = useState<{ id: string; name: string } | null>(null);
   const [issueName, setIssueName] = useState("");
-
-  const usersQ = useQuery({
-    queryKey: ["admin-users-lite"],
-    queryFn: async () => (await controlPlane.users.list()).items,
-    // customer 没有 users:read，代签用户列表不请求（B 方案固定为自己）。
-    enabled: canPickUser,
-  });
+  const [reloadingLatest, setReloadingLatest] = useState(false);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
@@ -94,7 +116,7 @@ export function ClientKeysPage() {
       }),
     onSuccess: (result) => {
       setIssueOpen(false);
-      setIssueUserId("");
+      setIssueUser(null);
       setIssueName("");
       setIssuedSecret(result.key);
       invalidate();
@@ -103,7 +125,7 @@ export function ClientKeysPage() {
   });
 
   /** 签发目标：管理员/分销商取下拉选择；customer 固定为当前登录用户。 */
-  const issueTargetId = canPickUser ? issueUserId : (me?.id ?? "");
+  const issueTargetId = canPickUser ? (issueUser?.id ?? "") : (me?.id ?? "");
 
   // Enter 提交 + 草稿守卫（D11 共享原语）。
   const issueSubmit = () => {
@@ -111,14 +133,17 @@ export function ClientKeysPage() {
     issue.mutate({ userId: issueTargetId, name: issueName });
   };
   const issueGuard = useDialogDraftGuard({
-    dirty: issueName.trim() !== "" || issueUserId !== "",
+    dirty: issueName.trim() !== "" || issueUser !== null,
     onClose: () => setIssueOpen(false),
     description: "新建密钥弹框里已填的名称与选择不会提交，关闭后将丢失。",
   });
 
   const setStatus = useMutation({
-    mutationFn: (vars: { keyId: string; status: "active" | "disabled" }) =>
-      controlPlane.clientKeys.setStatus(vars.keyId, { status: vars.status }),
+    mutationFn: (vars: { keyId: string; status: "active" | "disabled"; version?: number }) =>
+      controlPlane.clientKeys.setStatus(vars.keyId, {
+        status: vars.status,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
+      }),
     onSuccess: (key) => {
       toast.success(key.status === "active" ? "密钥已启用" : "密钥已关闭", {
         description: key.name ?? key.key_suffix,
@@ -129,8 +154,11 @@ export function ClientKeysPage() {
   });
 
   const rename = useMutation({
-    mutationFn: (vars: { keyId: string; name: string }) =>
-      controlPlane.clientKeys.rename(vars.keyId, { name: vars.name }),
+    mutationFn: (vars: { keyId: string; name: string; version?: number }) =>
+      controlPlane.clientKeys.rename(vars.keyId, {
+        name: vars.name,
+        ...(vars.version !== undefined ? { version: vars.version } : {}),
+      }),
     onSuccess: (key) => {
       toast.success("密钥已重命名", { description: key.name ?? undefined });
       setRenameTarget(null);
@@ -216,7 +244,11 @@ export function ClientKeysPage() {
               size="dense"
               disabled={setStatus.isPending}
               onClick={() =>
-                setStatus.mutate({ keyId: key.id, status: active ? "disabled" : "active" })
+                setStatus.mutate({
+                  keyId: key.id,
+                  status: active ? "disabled" : "active",
+                  ...(key.version !== undefined ? { version: key.version } : {}),
+                })
               }
             >
               {active ? "关闭" : "启用"}
@@ -249,17 +281,79 @@ export function ClientKeysPage() {
           </Button>
         </div>
       )}
+      <ConflictNotice
+        error={setStatus.error ?? rename.error}
+        reloading={reloadingLatest}
+        onReload={() => {
+          const keyId = renameTarget?.id ?? setStatus.variables?.keyId;
+          if (!keyId) return;
+          setReloadingLatest(true);
+          void reloadLatestRow(
+            () => loadClientKeyLatest(keyId),
+            (latest) => {
+              if (renameTarget?.id === keyId) setRenameTarget(latest);
+              setStatus.reset();
+              rename.reset();
+              invalidate();
+            },
+          ).finally(() => setReloadingLatest(false));
+        }}
+      />
+
       <DataTable
         columns={columns}
-        data={qKeys.data}
+        data={qKeys.data?.items ?? []}
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}
-        emptyText="还没有连接密钥"
+        emptyText={
+          search.trim() !== "" || statusFilter !== "all" ? "没有匹配的密钥" : "还没有连接密钥"
+        }
         filterPlaceholder="筛选名称 / 掩码"
         storageKey="slipstream.cols.client-keys"
         rowTone={keyRowTone}
-        closedLast={keyClosedLast}
+        paging={{
+          mode: "server",
+          offset,
+          pageSize,
+          total: qKeys.data?.total ?? 0,
+          totalCapped: qKeys.data?.total_capped ?? false,
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
+          sort,
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          sortableColumns: ["last_used_at_ms", "created_at_ms"],
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索名称 / 掩码",
+          toolbar: (
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => {
+                setStatusFilter(value);
+                setOffset(0);
+              }}
+            >
+              <SelectTrigger className="h-8 w-28" aria-label="密钥状态">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部状态</SelectItem>
+                <SelectItem value="active">启用</SelectItem>
+                <SelectItem value="disabled">已关闭</SelectItem>
+              </SelectContent>
+            </Select>
+          ),
+        }}
       />
 
       {issueGuard.confirmNode}
@@ -284,18 +378,20 @@ export function ClientKeysPage() {
                 <label className="text-2sm text-title" htmlFor="issue-user">
                   用户
                 </label>
-                <Select value={issueUserId} onValueChange={setIssueUserId}>
-                  <SelectTrigger id="issue-user" className="w-full">
-                    <SelectValue placeholder="选择用户" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(usersQ.data ?? []).map((user) => (
-                      <SelectItem key={user.id} value={user.id}>
-                        {user.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <AsyncCombobox<UserTreeNode>
+                  value={issueUser?.id ?? ""}
+                  onChange={(value) => {
+                    if (value === "") setIssueUser(null);
+                  }}
+                  onSelectItem={(user) => setIssueUser({ id: user.id, name: user.name })}
+                  load={loadUsers}
+                  getValue={(user) => user.id}
+                  getLabel={(user) => user.name}
+                  getDescription={(user) => user.username || undefined}
+                  placeholder={canPickUser ? "搜索并选择用户" : "选择用户"}
+                  searchPlaceholder="搜索用户名或登录名"
+                  emptyText="没有匹配的用户"
+                />
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -353,7 +449,11 @@ export function ClientKeysPage() {
         onClose={() => setRenameTarget(null)}
         onSubmit={(name) => {
           if (renameTarget === null) return;
-          rename.mutate({ keyId: renameTarget.id, name });
+          rename.mutate({
+            keyId: renameTarget.id,
+            name,
+            ...(renameTarget.version !== undefined ? { version: renameTarget.version } : {}),
+          });
         }}
       />
 

@@ -63,7 +63,7 @@ export function createMemorySettings(): SettingsOperations {
       mockSession.name = body.name;
     },
     getSettings: async () => ({ items: clone(settings) }),
-    saveSettings: async (values) => {
+    saveSettings: async (values, _version) => {
       for (const [key, value] of Object.entries(values)) {
         const row = settings.find((item) => item.key === key);
         if (row) row.value = value;

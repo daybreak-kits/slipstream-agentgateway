@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
@@ -34,7 +34,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { usePermissions } from "@/lib/permissions";
-import { partitionClosedLast } from "@/lib/table-order";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import {
   API_STYLE_LABELS,
@@ -128,51 +128,39 @@ export function UpstreamsPage() {
   const canWrite = can("upstreams:write");
   const { mode: timezone } = useTimezone();
 
-  const q = useQuery({
-    queryKey: ["upstreams"],
-    queryFn: async () => (await controlPlane.upstreams.list()).items,
-  });
-
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [page, setPage] = useState(1);
+  const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "created_at_ms",
+    direction: "asc",
+  });
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
   const [batchDelete, setBatchDelete] = useState(false);
+  const sortParam = serverSortParam(sort);
 
-  const allItems = q.data ?? [];
-
-  const needle = search.trim().toLowerCase();
-  const rows = useMemo(
-    () =>
-      allItems.filter((row) => {
-        if (status === "enabled" && !row.enabled) return false;
-        if (status === "disabled" && row.enabled) return false;
-        if (needle === "") return true;
-        return (
-          row.name.toLowerCase().includes(needle) ||
-          (row.alias ?? "").toLowerCase().includes(needle) ||
-          row.base_url.toLowerCase().includes(needle)
-        );
+  // 服务端列表（票 53）：搜索、状态筛选、排序与翻页都在请求里，页面只拿当前页。
+  const q = useQuery({
+    queryKey: ["upstreams", search, status, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.upstreams.list({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        filters: status === "all" ? {} : { enabled: status === "enabled" },
       }),
-    [allItems, needle, status],
-  );
+  });
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / Math.max(1, pageSize)));
-  const currentPage = Math.min(Math.max(1, page), totalPages);
-  // W6 ticket 11（user story 41）：server 分页模式 DataTable 只见当前页，关闭行置尾必须
-  // 在页面层先对全量筛选结果分区、再切片——关闭上游整体沉到最后一页，而不是只沉当前页尾部。
-  const pagedRows = useMemo(
-    () =>
-      partitionClosedLast(rows, (row) => !row.enabled).slice(
-        (currentPage - 1) * pageSize,
-        currentPage * pageSize,
-      ),
-    [rows, currentPage, pageSize],
-  );
+  const rows = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+  const totalCapped = q.data?.total_capped ?? false;
+  const filtered = search.trim() !== "" || status !== "all";
 
-  const allSelected = pagedRows.length > 0 && pagedRows.every((row) => selected.has(row.id));
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
   const toggleRow = (rowId: string) => {
     setSelected((prev) => {
@@ -183,11 +171,11 @@ export function UpstreamsPage() {
     });
   };
   const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(pagedRows.map((row) => row.id)));
+    setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
   const clearFilters = () => {
     setSearch("");
     setStatus("all");
-    setPage(1);
+    setOffset(0);
   };
 
   const refresh = () => {
@@ -196,7 +184,10 @@ export function UpstreamsPage() {
 
   const toggle = useMutation({
     mutationFn: (upstream: UpstreamRow) =>
-      controlPlane.upstreams.update(upstream.id, { enabled: !upstream.enabled }),
+      controlPlane.upstreams.update(upstream.id, {
+        enabled: !upstream.enabled,
+        ...(upstream.version !== undefined ? { version: upstream.version } : {}),
+      }),
     onSuccess: (upstream) => {
       toast.success(upstream.enabled ? "上游已启用" : "上游已关闭");
       refresh();
@@ -219,7 +210,7 @@ export function UpstreamsPage() {
     mutationFn: (vars: { ids: string[]; action: BatchAction }) =>
       controlPlane.upstreams.batch({ ids: vars.ids, action: vars.action }),
     onSuccess: (result, vars) => {
-      const nameOf = (rowId: string) => allItems.find((row) => row.id === rowId)?.name ?? rowId;
+      const nameOf = (rowId: string) => rows.find((row) => row.id === rowId)?.name ?? rowId;
       const parts = ["成功 " + result.changed.length + " 个"];
       if (result.missing.length > 0) parts.push(result.missing.length + " 个不存在");
       if (result.failed.length > 0) {
@@ -244,8 +235,8 @@ export function UpstreamsPage() {
 
   const openEditor = (row: UpstreamRow) => navigate("/upstreams/" + row.id);
 
-  // 「无数据 / 无匹配」双空态：由筛选结果决定文案与 CTA（保持迁移前行为）。
-  const noMatch = allItems.length > 0 && rows.length === 0;
+  // 「无数据 / 无匹配」双空态：服务端总数为 0 时由是否带筛选决定文案与 CTA。
+  const noMatch = total === 0 && filtered;
 
   /** DataTable 列定义：对齐镜像走 meta.className（头身同用）；操作列冻结走 sticky right-0（四期 §2）。 */
   const columns: ColumnDef<UpstreamRow, unknown>[] = [
@@ -436,21 +427,11 @@ export function UpstreamsPage() {
         description="管理供应商连接、密钥与连通性；关闭或冷却会直接影响路由可用性。"
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-          placeholder="搜索标志、别名或连接地址"
-          aria-label="搜索标志、别名或连接地址"
-          className="max-w-64"
-        />
         <Select
           value={status}
           onValueChange={(value) => {
             setStatus(value);
-            setPage(1);
+            setOffset(0);
           }}
         >
           <SelectTrigger className="w-28" aria-label="按状态筛选">
@@ -513,7 +494,7 @@ export function UpstreamsPage() {
           页面自持 search/status 筛选与 page/pageSize 状态，经 server 分页模式只下发当前页。 */}
       <DataTable
         columns={columns}
-        data={pagedRows}
+        data={rows}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
@@ -539,11 +520,27 @@ export function UpstreamsPage() {
         rowTone={upstreamRowTone}
         paging={{
           mode: "server",
-          offset: (currentPage - 1) * pageSize,
+          offset,
           pageSize,
-          total: rows.length,
-          onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize) + 1),
-          onPageSizeChange: (size) => setPageSize(size),
+          total,
+          totalCapped,
+          sort,
+          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索上游标志、别名或接口地址",
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
         }}
       />
 

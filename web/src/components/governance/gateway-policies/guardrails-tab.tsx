@@ -99,7 +99,7 @@ export function GuardrailsTab({
   const reset = useMutation({
     mutationFn: () =>
       saveAndApply(
-        () => controlPlane.governance.resetGuardrails().then(() => undefined),
+        () => controlPlane.governance.resetGuardrails(data.version).then(() => undefined),
         "恢复默认护栏",
       ),
     onSuccess: (revisionId) => {

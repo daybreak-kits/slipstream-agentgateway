@@ -27,6 +27,9 @@ export interface Upstream {
   model_count?: number;
   /** 最近一次 test-connection / discover-models 的结果 */
   last_probe?: UpstreamProbe | null;
+  /** 票 51：行版本号（写请求必须带回，409 表示别人已经改过） */
+  version?: number;
+  updated_at_ms?: number;
 }
 
 /** GET /api/v1/upstreams/{id}/keys 的一项；明文只在新增时提交，永不回读。
@@ -132,11 +135,17 @@ export interface UpstreamModel {
   /** ticket 05 成本账与倍率（旧接口未返回时缺省） */
   cost_input_per_1m?: string | null;
   cost_output_per_1m?: string | null;
+  /** W2 起缓存价并入模型行（ADR-033）；旧载荷没有这两个键。 */
+  cache_read_per_1m?: string | null;
+  cache_write_per_1m?: string | null;
   markup?: string;
   /** W4-H：参数块来源（manual=人工录入 / models.dev=最近一次兑入填过空键） */
   params_source?: ModelParamsSource;
   /** W2 票42：价格保存后的自动补算反馈（仅带价格字段的 PATCH 返回） */
   reprice?: RepriceSummary;
+  /** 票 51：行版本号（写请求必须带回） */
+  version?: number;
+  updated_at_ms?: number;
 }
 
 /** W4-H：参数块来源徽章。 */
@@ -185,6 +194,9 @@ export interface PublicModel {
   target_count?: number;
   /** GET /api/v1/public-models 直接内联成员列表（服务端已按 priority 升序） */
   targets?: ModelTarget[];
+  /** 票 51：行版本号（成员变更与公开模型共享同一版本） */
+  version?: number;
+  updated_at_ms?: number;
 }
 
 export interface ApiKey {
@@ -199,6 +211,9 @@ export interface ApiKey {
   name?: string;
   /** 最近一次使用时间；缺省/null = 从未使用 */
   last_used_at_ms?: number | null;
+  /** 票 51：行版本号（改名/启停必须带回） */
+  version?: number;
+  updated_at_ms?: number;
 }
 
 export type CooldownRecurrence = "once" | "daily" | "weekly" | "monthly";
@@ -216,6 +231,9 @@ export interface AvailabilityRule {
   schedule_json: string | null;
   note: string;
   created_at_ms: number;
+  /** 票 51：行版本号（规则写请求必须带回） */
+  version?: number;
+  updated_at_ms?: number;
 }
 
 export type PriceItem = "input" | "output" | "cache_read" | "cache_write" | "request";
@@ -441,6 +459,10 @@ export interface UserTreeNode {
   subtree_size: number;
   created_at_ms: number;
   updated_at_ms: number;
+  /** 票 51：行版本号（用户编辑/启停必须带回） */
+  version?: number;
+  /** 票 53 后端补口：该用户当前连接密钥数（UserOut 直接下发）。 */
+  key_count?: number;
 }
 
 /** GET /api/v1/users/tree：按作用域过滤后的扁平树 + 可见森林根。 */

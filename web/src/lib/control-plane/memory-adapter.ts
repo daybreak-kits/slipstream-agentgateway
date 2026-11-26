@@ -639,6 +639,8 @@ export function createMemoryModels(): ModelsOperations {
       return { ...page, items: clone(page.items) };
     },
 
+    getUpstreamModel: async (id) => clone(upstreamModelView(requireUpstreamModel(id))),
+
     updateUpstreamModel: async (id, input) => {
       const row = requireUpstreamModel(id);
       if (input.name != null) row.name = input.name;
@@ -658,6 +660,8 @@ export function createMemoryModels(): ModelsOperations {
         row.cost_output_per_1m =
           input.cost_output_per_1m === null ? null : String(input.cost_output_per_1m);
       if (input.markup !== undefined && input.markup !== null) row.markup = String(input.markup);
+      row.version = (row.version ?? 1) + 1;
+      row.updated_at_ms = Date.now();
       return upstreamModelView(row);
     },
 
@@ -761,6 +765,12 @@ export function createMemoryModels(): ModelsOperations {
       return { ...page, items: clone(page.items) };
     },
 
+    getPublicModel: async (id) => {
+      const view = fixtures.publicModelsView().find((item) => item.id === id);
+      if (!view) throw notFound("公开模型不存在：" + id);
+      return clone(view);
+    },
+
     createPublicModel: async (input) => {
       if (input.name.trim() === "") throw new ApiError(422, "validation_error", "模型名称不能为空");
       const id = nextPublicModelId();
@@ -800,6 +810,8 @@ export function createMemoryModels(): ModelsOperations {
         }
         fixtures.modelTargets.push(...targetDraftsToRows(id, input.targets));
       }
+      row.version = (row.version ?? 1) + 1;
+      row.updated_at_ms = Date.now();
       const view = fixtures.publicModelsView().find((item) => item.id === id);
       if (!view) throw notFound("公开模型不存在：" + id);
       return view;
@@ -850,6 +862,12 @@ export function createMemoryModels(): ModelsOperations {
       return { ...page, items: clone(page.items) };
     },
 
+    getRule: async (id) => {
+      const rule = fixtures.availabilityRules.find((item) => item.id === id);
+      if (!rule) throw notFound("可用性规则不存在：" + id);
+      return clone(rule);
+    },
+
     createRule: async (input) => {
       ruleSeq += 1;
       const rule: AvailabilityRule = {
@@ -878,6 +896,8 @@ export function createMemoryModels(): ModelsOperations {
       if (input.expires_at_ms !== undefined) rule.expires_at_ms = input.expires_at_ms;
       if (input.schedule_json !== undefined) rule.schedule_json = input.schedule_json;
       if (input.note !== undefined && input.note !== null) rule.note = input.note;
+      rule.version = (rule.version ?? 1) + 1;
+      rule.updated_at_ms = Date.now();
     },
 
     removeRule: async (id) => {
@@ -888,7 +908,7 @@ export function createMemoryModels(): ModelsOperations {
 
     setAvailability: async (kind, id, input) => {
       const scope = kind === "upstream" ? "upstream_model" : "public_model";
-      const row: { enabled: boolean; cooldown_until_ms?: number } =
+      const row: { enabled: boolean; cooldown_until_ms?: number; version?: number; updated_at_ms?: number } =
         kind === "upstream" ? requireUpstreamModel(id) : requirePublicModel(id);
       if (typeof input.enabled === "boolean") {
         row.enabled = input.enabled;
@@ -896,6 +916,8 @@ export function createMemoryModels(): ModelsOperations {
       }
       if (typeof input.cooldown_until_ms === "number")
         row.cooldown_until_ms = input.cooldown_until_ms;
+      row.version = (row.version ?? 1) + 1;
+      row.updated_at_ms = Date.now();
       const periodic = fixtures.availabilityRules.some(
         (rule) =>
           rule.scope === scope &&

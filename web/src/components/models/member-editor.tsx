@@ -2,11 +2,15 @@ import { useMemo, useState } from "react";
 
 import { conditionalMultiKeyHint, memberChipLabel } from "@/components/models/member-chip";
 import { type MemberDraft, nextPriority } from "@/components/models/member-drafts";
+import {
+  AsyncCombobox,
+  type AsyncComboboxLoadArgs,
+} from "@/components/ui/async-combobox";
 import { Button } from "@/components/ui/button";
-import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { ACTION_ICONS } from "@/lib/icons";
 import { useUpstreams } from "@/lib/use-upstreams";
+import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { RoutingMode, UpstreamModel } from "@/types";
 
 function memberInputs(
@@ -47,51 +51,64 @@ function memberInputs(
 }
 
 /**
- * 紧凑成员编排（创建公开模型的弹窗内用）：下拉挑选 + 行内调 priority/weight/when。
- * 成员展示名与整页 chip 流一致，统一为「上游渠道/模型」（ticket 14）。
+ * 紧凑成员编排（创建公开模型的弹窗内用）：输入即搜索挑选 + 行内调 priority/weight/when。
+ *
+ * 票 53：候选不再一次取回 200 条；下拉每次只取 25 条，输入即搜索、可继续翻页。
+ * 选中的行在本地缓存展示名（上游渠道/模型），其余仍以 id 兜底。
  */
 export function MemberEditor({
   members,
-  upstreamModels,
   mode,
   onChange,
+  load,
 }: {
   members: MemberDraft[];
-  upstreamModels: UpstreamModel[];
   mode: RoutingMode;
   onChange: (next: MemberDraft[]) => void;
+  /** 候选上游模型：调用方接 GET /api/v1/upstream-models 的 q/offset（每页 25）。 */
+  load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
 }) {
   const [pick, setPick] = useState("");
+  const [picked, setPicked] = useState<Map<string, UpstreamModel>>(() => new Map());
   const upstreams = useUpstreams();
+  const pickedModels = useMemo(() => [...picked.values()], [picked]);
   const e20Hint = useMemo(
-    () => conditionalMultiKeyHint(members, upstreamModels, upstreams),
-    [members, upstreamModels, upstreams],
+    () => conditionalMultiKeyHint(members, pickedModels, upstreams),
+    [members, pickedModels, upstreams],
   );
   const labelOf = (modelId: string) => {
-    const model = upstreamModels.find((item) => item.id === modelId);
+    const model = picked.get(modelId);
     return model ? memberChipLabel(model.upstream_name, model.name) : modelId;
   };
-  const available = upstreamModels.filter(
-    (m) => !members.some((member) => member.upstream_model_id === m.id),
-  );
   const update = (index: number, patch: Partial<MemberDraft>) => {
     onChange(members.map((member, i) => (i === index ? { ...member, ...patch } : member)));
   };
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <Combobox
+        <AsyncCombobox<UpstreamModel>
           className="max-w-64"
           placeholder="选择上游模型加入成员"
-          searchPlaceholder="搜索上游模型名称或标识"
+          searchPlaceholder="搜索上游模型名称或上游"
           value={pick}
-          options={available.map((m) => ({ value: m.id, label: labelOf(m.id) }))}
+          selectedLabel={pick === "" ? undefined : labelOf(pick)}
+          load={load}
+          getValue={(model) => model.id}
+          getLabel={(model) => memberChipLabel(model.upstream_name, model.name)}
+          getDescription={(model) => model.model_type}
+          onSelectItem={(model) => {
+            setPicked((current) => {
+              const next = new Map(current);
+              next.set(model.id, model);
+              return next;
+            });
+          }}
           onChange={setPick}
         />
         <Button
           variant="outline"
           size="sm"
-          disabled={pick === ""}
+          disabled={pick === "" || members.some((item) => item.upstream_model_id === pick)}
           onClick={() => {
             onChange([
               ...members,

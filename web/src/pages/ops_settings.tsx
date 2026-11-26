@@ -11,12 +11,14 @@ import {
   inferField,
   isRunInfoKey,
   normalizeSettings,
+  settingsVersions,
   type SettingFieldDef,
   type SettingGroupDef,
   type SettingsItem,
 } from "@/components/governance/settings-schema";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
 import { Badge } from "@/components/ui/badge";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
@@ -30,6 +32,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
@@ -73,25 +76,29 @@ function FieldTile({
   value,
   missing,
   canWrite,
+  version,
 }: {
   field: SettingFieldDef;
   value: string;
   missing: boolean;
   canWrite: boolean;
+  /** 票 51：GET /settings 拿到的 ops 段版本，保存时带回。 */
+  version?: number;
 }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: (next: string) => controlPlane.settings.saveSettings({ [field.key]: next }),
+    mutationFn: (next: string) =>
+      controlPlane.settings.saveSettings({ [field.key]: next }, version),
     onSuccess: () => {
       toast.success(field.label + " 已保存");
       setEditing(false);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
     },
-    onError: (mutationError) => setError(mutationError.message),
+    onError: (mutationError) => setError(conflictNoticeOf(mutationError) === null ? mutationError.message : null),
   });
 
   const start = () => {
@@ -166,6 +173,15 @@ function FieldTile({
               )}
             </div>
           )}
+          <ConflictNotice
+            error={save.error}
+            onReload={() => {
+              save.reset();
+              setError(null);
+              void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+            }}
+            reloading={save.isPending}
+          />
           {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
           <div className="flex gap-1.5">
             <Button variant="primary" size="sm" disabled={save.isPending} onClick={commit}>
@@ -199,20 +215,21 @@ function FieldTile({
 }
 
 /** 运营设置·连接地址：默认浏览器 host + 当前部署提供的数据面端口，可改公网地址，所有用户共用。 */
-function ConnectionSection({ canWrite }: { canWrite: boolean }) {
+function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?: number }) {
   const queryClient = useQueryClient();
   const connection = useConnection();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: (next: string) => controlPlane.settings.saveSettings({ gateway_base_url: next }),
+    mutationFn: (next: string) =>
+      controlPlane.settings.saveSettings({ gateway_base_url: next }, version),
     onSuccess: () => {
       toast.success("连接地址已保存", { description: "所有用户的连接密钥页与概览会读取同一地址" });
       setError(null);
       void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
     },
-    onError: (mutationError) => setError(mutationError.message),
+    onError: (mutationError) => setError(conflictNoticeOf(mutationError) === null ? mutationError.message : null),
   });
 
   useEffect(() => {
@@ -300,6 +317,16 @@ function ConnectionSection({ canWrite }: { canWrite: boolean }) {
                   {clientError !== null && (
                     <p className="text-2xs text-danger-text">{clientError}</p>
                   )}
+                  <ConflictNotice
+                    error={save.error}
+                    onReload={() => {
+                      save.reset();
+                      setError(null);
+                      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+                      void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
+                    }}
+                    reloading={save.isPending}
+                  />
                   {error !== null && <p className="text-2xs text-danger-text">保存失败：{error}</p>}
                 </div>
               </DirtyField>
@@ -351,10 +378,12 @@ function SystemSection({
   canWrite,
   items,
   groups,
+  version,
 }: {
   canWrite: boolean;
   items: SettingsItem[];
   groups: SettingGroupDef[];
+  version?: number;
 }) {
   const serverValues = new Map(items.map((item) => [item.key, item.value]));
   const knownKeys = new Set(groups.flatMap((group) => group.fields.map((field) => field.key)));
@@ -386,6 +415,7 @@ function SystemSection({
               value={serverValues.get(field.key) ?? field.default}
               missing={!serverValues.has(field.key)}
               canWrite={canWrite}
+              version={version}
             />
           )),
         )}
@@ -457,6 +487,8 @@ export function OpsSettingsPage() {
     queryKey: SETTINGS_KEY,
     queryFn: () => controlPlane.settings.getSettings(),
   });
+  // 票 51：四段版本都从 GET /settings 读取；本页只写 ops 段。
+  const versions = settingsVersions(settings.data);
   const schema = useQuery({
     queryKey: SETTINGS_SCHEMA_KEY,
     queryFn: () => controlPlane.settings.getSettingsSchema(),
@@ -510,7 +542,7 @@ export function OpsSettingsPage() {
 
         <div className="min-w-0 flex-1">
           {active.key === "connection" && (
-            <ConnectionSection canWrite={canWrite && settings.isSuccess} />
+            <ConnectionSection canWrite={canWrite && settings.isSuccess} version={versions.ops} />
           )}
           {active.key === "system" &&
             (settings.isPending || schema.isPending ? (
@@ -530,7 +562,12 @@ export function OpsSettingsPage() {
                 retrying={settings.isFetching || schema.isFetching}
               />
             ) : (
-              <SystemSection canWrite={canWrite} items={systemItems} groups={schemaGroups} />
+              <SystemSection
+                canWrite={canWrite}
+                items={systemItems}
+                groups={schemaGroups}
+                version={versions.ops}
+              />
             ))}
           {active.key === "runtime" &&
             (settings.isPending ? (

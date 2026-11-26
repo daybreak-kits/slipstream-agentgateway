@@ -28,11 +28,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
+import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ACTION_ICONS } from "@/lib/icons";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -90,6 +92,9 @@ export function UpstreamDetailPage() {
 
   const [draft, setDraft] = useState<UpstreamDraft>(() => draftOf(null));
   const [baseline, setBaseline] = useState<UpstreamDraft | null>(isNew ? draftOf(null) : null);
+  // 票 51：打开页面时拿到的行版本号；保存/启停成功后用响应里的新版本更新。
+  const [version, setVersion] = useState<number | undefined>(undefined);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
   // 重名 422 的就地呈现（ADR-023 #6）：挂在标志输入框旁（role=alert），改标志或保存成功即清除。
   const [nameError, setNameError] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<PendingKey[]>([]);
@@ -117,6 +122,7 @@ export function UpstreamDetailPage() {
     if (loadedId && !isNew) {
       setDraft(draftOf(upstreamQ.data ?? null));
       setBaseline(draftOf(upstreamQ.data ?? null));
+      setVersion(upstreamQ.data?.version);
       setPendingKeys([]);
     }
   }, [loadedId, isNew]);
@@ -133,6 +139,23 @@ export function UpstreamDetailPage() {
   const onDraftChange = (patch: Partial<UpstreamDraft>) => {
     if (patch.name !== undefined) setNameError(null);
     setDraft((prev) => ({ ...prev, ...patch }));
+  };
+
+  /** 票 51：409 后按 id 重新取最新行，回填草稿与版本号；不强制覆盖。 */
+  const reloadLatest = () => {
+    setReloadingLatest(true);
+    void reloadLatestRow(
+      () => loadUpstreamLatest(id),
+      (row) => {
+        qc.setQueryData(["upstream", id], row);
+        setDraft(draftOf(row));
+        setBaseline(draftOf(row));
+        setVersion(row.version);
+        setNameError(null);
+        save.reset();
+        toggleEnabled.reset();
+      },
+    ).finally(() => setReloadingLatest(false));
   };
 
   // 切页签：改写草稿挂在 TransformsEditor 组件状态里，切走即丢（W4-G 起 dirty 时先确认）。
@@ -196,6 +219,7 @@ export function UpstreamDetailPage() {
         // ADR-023 #6 改名路径：标志已解锁，随配置一起提交；重名 422 就地呈现在标志输入框旁。
         name: draft.name.trim(),
         alias: draft.alias.trim(),
+        ...(version !== undefined ? { version } : {}),
       });
       return { row, failedKeys: 0 };
     },
@@ -216,6 +240,8 @@ export function UpstreamDetailPage() {
       // 以服务端行为准：空白名称按后端语义保持原名，回填避免草稿与服务端漂移。
       setDraft(draftOf(row));
       setBaseline(draftOf(row));
+      setVersion(row.version);
+      qc.setQueryData(["upstream", id], row);
       void qc.invalidateQueries({ queryKey: ["upstream", id] });
       void qc.invalidateQueries({ queryKey: ["upstreams"] });
     },
@@ -276,11 +302,17 @@ export function UpstreamDetailPage() {
 
   // ── 启用开关：已存上游立即写库（可逆不确认）；新建只改草稿 ──
   const toggleEnabled = useMutation({
-    mutationFn: (enabled: boolean) => controlPlane.upstreams.update(id, { enabled }),
+    mutationFn: (enabled: boolean) =>
+      controlPlane.upstreams.update(id, {
+        enabled,
+        ...(version !== undefined ? { version } : {}),
+      }),
     onSuccess: (row) => {
       toast.success(row.enabled ? "上游已启用" : "上游已关闭");
       setDraft((prev) => ({ ...prev, enabled: row.enabled }));
       setBaseline((prev) => (prev ? { ...prev, enabled: row.enabled } : prev));
+      setVersion(row.version);
+      qc.setQueryData(["upstream", id], row);
       void qc.invalidateQueries({ queryKey: ["upstream", id] });
       void qc.invalidateQueries({ queryKey: ["upstreams"] });
     },
@@ -414,6 +446,12 @@ export function UpstreamDetailPage() {
 
       {/* W7 t04（US 13）：TabBar 根是 display:contents，父级 space-y 的 margin 落在它身上不渲染，
           内容会贴着下划线——显式 mb-4 给页签分隔线与内容区（含「添加模型」等操作行）留出间距。 */}
+      <ConflictNotice
+        error={save.error ?? toggleEnabled.error}
+        onReload={reloadLatest}
+        reloading={reloadingLatest}
+      />
+
       <TabBar
         items={tabItems}
         value={activeTab}

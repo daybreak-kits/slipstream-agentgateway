@@ -2,22 +2,25 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 import {
-  type CandidateGroup,
   type MemberChip,
-  candidateGroups,
   conditionalMultiKeyHint,
-  filterCandidateGroups,
+  memberChipLabel,
   memberLabeler,
   memberLayers,
 } from "@/components/models/member-chip";
 import { type MemberDraft, nextPriority } from "@/components/models/member-drafts";
 import { MODEL_TYPES } from "@/components/models/model-vocab";
+import {
+  AsyncCombobox,
+  type AsyncComboboxLoadArgs,
+} from "@/components/ui/async-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ACTION_ICONS } from "@/lib/icons";
 import { useUpstreams } from "@/lib/use-upstreams";
 import { cn } from "@/lib/utils";
+import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { RoutingMode, UpstreamModel } from "@/types";
 
 /** 分层提示：同层语义随渲染策略变化（failover 平权 / weighted 比例 / conditional 顺序）。 */
@@ -45,21 +48,14 @@ const FIELD_HINTS = {
  */
 const ROW_GRID = "lg:grid-cols-[2rem_4.5rem_4.5rem_minmax(6.5rem,1fr)_minmax(0,1.15fr)_2rem]";
 
-/**
- * 候选 chip 渲染预算：几百上游、上千模型时两栏高度由 max-height 兜底，但 DOM 仍会
- * 随候选线性膨胀；未搜索时先只渲染前 120 个并提供「展开全部」（搜索本身在缩小集合，
- * 截断反而藏结果，故搜索时全量渲染）。W7 票05：已选成员不再从候选中过滤，
- * 原地灰显也计入预算。
- */
-const CANDIDATE_CHIP_BUDGET = 120;
-
 export interface MemberChipFlowProps {
   members: MemberDraft[];
-  upstreamModels: UpstreamModel[];
   /** 服务端 targets 的 id → 名称兜底（上游模型列表不含已被删除的引用行时仍可显示）。 */
   fallbackNames: Map<string, string>;
   mode: RoutingMode;
   onChange: (next: MemberDraft[]) => void;
+  /** 候选上游模型：输入即搜索，每次只取 25 条并可翻下一页（票 53）。 */
+  load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
 }
 
 /** 窄屏卡片模式下的行内字段标签（桌面由表头提供，lg 起隐藏）。 */
@@ -239,26 +235,25 @@ function MemberRowDetail({ chip, upstreamName, typeLabel, hint }: MemberRowDetai
  */
 export function MemberChipFlow({
   members,
-  upstreamModels,
   fallbackNames,
   mode,
   onChange,
+  load,
 }: MemberChipFlowProps) {
   const upstreams = useUpstreams();
-  const [needle, setNeedle] = useState("");
-  const [expandedAll, setExpandedAll] = useState(false);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  // 票 53：候选改为服务端搜索后，只缓存用户选中过的行用于展示名/上报名/类型；
+  // 其余已有成员用服务端 targets 的 join 名兜底，不再要求一次取回全部上游模型。
+  const [known, setKnown] = useState<Map<string, UpstreamModel>>(() => new Map());
+  const knownModels = useMemo(() => [...known.values()], [known]);
 
   const labelOf = useMemo(
-    () => memberLabeler(upstreamModels, fallbackNames),
-    [upstreamModels, fallbackNames],
+    () => memberLabeler(knownModels, fallbackNames),
+    [knownModels, fallbackNames],
   );
   const layers = useMemo(() => memberLayers(members, labelOf, mode), [members, labelOf, mode]);
   const chips = useMemo(() => layers.flatMap((layer) => layer.chips), [layers]);
-  const modelById = useMemo(
-    () => new Map(upstreamModels.map((model) => [model.id, model])),
-    [upstreamModels],
-  );
+  const modelById = known;
   const typeLabelOf = useMemo(() => {
     const labels = new Map(MODEL_TYPES.map((item) => [item.value, item.label]));
     return (upstreamModelId: string) => {
@@ -266,39 +261,13 @@ export function MemberChipFlow({
       return model ? (labels.get(model.model_type) ?? model.model_type) : "未记录";
     };
   }, [modelById]);
-  // 三张策略字段都常驻在卡片上，展开区的字段说明给出全部三项的中文口径。'
+  // 三张策略字段都常驻在卡片上，展开区的字段说明给出全部三项的中文口径。
   const hint = FIELD_HINTS.priority + "；" + FIELD_HINTS.weight + "；" + FIELD_HINTS.when;
   const e20Hint = useMemo(
     () =>
-      mode === "conditional" ? conditionalMultiKeyHint(members, upstreamModels, upstreams) : null,
-    [mode, members, upstreamModels, upstreams],
+      mode === "conditional" ? conditionalMultiKeyHint(members, knownModels, upstreams) : null,
+    [mode, members, knownModels, upstreams],
   );
-  const joinedIds = useMemo(
-    () => new Set(members.map((member) => member.upstream_model_id)),
-    [members],
-  );
-  const groups = useMemo(
-    () => filterCandidateGroups(candidateGroups(upstreamModels), needle),
-    [upstreamModels, needle],
-  );
-  const totalCandidates = useMemo(
-    () => groups.reduce((sum, group) => sum + group.models.length, 0),
-    [groups],
-  );
-  const searching = needle.trim() !== "";
-  const budget = searching || expandedAll ? Number.POSITIVE_INFINITY : CANDIDATE_CHIP_BUDGET;
-  const truncated = !searching && totalCandidates > CANDIDATE_CHIP_BUDGET;
-  const visibleGroups = useMemo(() => {
-    let remaining = budget;
-    const shown: CandidateGroup[] = [];
-    for (const group of groups) {
-      if (remaining <= 0) break;
-      const models = group.models.slice(0, remaining);
-      remaining -= models.length;
-      shown.push(models.length === group.models.length ? group : { ...group, models });
-    }
-    return shown;
-  }, [groups, budget]);
 
   const updateByIndex = (index: number, patch: Partial<MemberDraft>) => {
     onChange(members.map((member, i) => (i === index ? { ...member, ...patch } : member)));
@@ -316,9 +285,6 @@ export function MemberChipFlow({
         when: "",
       },
     ]);
-  };
-  const removeModel = (upstreamModelId: string) => {
-    onChange(members.filter((member) => member.upstream_model_id !== upstreamModelId));
   };
 
   return (
@@ -344,7 +310,7 @@ export function MemberChipFlow({
                 className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
                 data-slot="member-empty"
               >
-                暂无成员；从右侧候选区点击 chip 加入。
+                暂无成员；从右侧搜索并选中上游模型加入。
               </p>
             ) : (
               <div role="table" aria-label="已选成员" data-slot="member-table" className="w-full">
@@ -416,15 +382,7 @@ export function MemberChipFlow({
             data-column="right"
             className="mb-1.5 flex h-9 items-center justify-between gap-x-2 gap-y-1 overflow-hidden"
           >
-            <h4 className="shrink-0 text-2sm font-medium text-title">候选成员</h4>
-            <Input
-              aria-label="搜索上游渠道或模型"
-              placeholder="搜索上游渠道或模型"
-              title="按上游渠道或模型名过滤候选"
-              className="w-44 shrink-0"
-              value={needle}
-              onChange={(event) => setNeedle(event.target.value)}
-            />
+            <h4 className="shrink-0 text-2sm font-medium text-title">添加候选成员</h4>
             <span className="hidden min-w-0 truncate text-2xs text-faint sm:inline">
               已加入 {members.length} 个成员
             </span>
@@ -433,84 +391,41 @@ export function MemberChipFlow({
             data-slot="member-candidate-head"
             className="mb-1.5 hidden h-9 items-center justify-between gap-2 border-b border-border px-2 text-2xs font-medium text-faint lg:flex"
           >
-            <span>上游 / 模型</span>
-            <span>加入 / 已选</span>
+            <span>输入即搜索上游模型</span>
+            <span>选中即加入</span>
           </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
             <div
               data-slot="member-candidates"
               className="space-y-2 rounded-md border border-border bg-surface p-2"
             >
-              {visibleGroups.length === 0 ? (
-                <p
-                  className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
-                  data-slot="candidate-empty"
-                >
-                  {searching
-                    ? "没有匹配的候选；换个关键词试试。"
-                    : "没有可加入的候选：先在上游渠道登记模型。"}
-                </p>
-              ) : null}
-              {visibleGroups.map((group) => (
-                <section
-                  key={group.key}
-                  data-slot="member-candidate-group"
-                  data-upstream-id={group.key}
-                >
-                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                    <h4 className="text-2sm font-medium text-title">{group.name}</h4>
-                    <span className="text-2xs text-faint">{group.models.length} 个模型</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.models.map((model) => {
-                      const label = labelOf(model.id);
-                      const joined = joinedIds.has(model.id);
-                      return (
-                        <Button
-                          key={model.id}
-                          variant="ghost"
-                          data-slot="member-candidate-chip"
-                          data-upstream-model-id={model.id}
-                          data-selected={joined ? "true" : "false"}
-                          aria-pressed={joined}
-                          className={cn(
-                            "inline-flex h-auto max-w-full min-w-0 items-center justify-start gap-1 overflow-hidden rounded-full border px-2 py-1 text-left text-2sm font-normal",
-                            joined
-                              ? "border-solid border-border bg-surface-2 text-faint hover:border-danger hover:bg-danger-soft hover:text-danger-text"
-                              : "border-dashed border-border text-body hover:border-primary hover:bg-primary-soft hover:text-primary-text",
-                          )}
-                          title={(joined ? "取消选择成员 " : "加入成员 ") + label}
-                          aria-label={(joined ? "取消选择成员 " : "加入成员 ") + label}
-                          onClick={() => (joined ? removeModel(model.id) : addModel(model.id))}
-                        >
-                          {joined ? (
-                            <ACTION_ICONS.clear aria-hidden="true" className="h-3 w-3 shrink-0" />
-                          ) : (
-                            <ACTION_ICONS.add aria-hidden="true" className="h-3 w-3 shrink-0" />
-                          )}
-                          <span className="min-w-0 truncate font-mono">{label}</span>
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-              {truncated ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="dense"
-                    onClick={() => setExpandedAll((value) => !value)}
-                  >
-                    {expandedAll
-                      ? "收起，仅显示前 " + CANDIDATE_CHIP_BUDGET + " 个"
-                      : "展开全部 " + totalCandidates + " 个候选"}
-                  </Button>
-                  <span className="text-2xs text-faint">
-                    候选较多，先渲染前 {CANDIDATE_CHIP_BUDGET} 个。
-                  </span>
-                </div>
-              ) : null}
+              <AsyncCombobox<UpstreamModel>
+                placeholder="输入上游渠道或模型名搜索"
+                searchPlaceholder="搜索上游模型名或上游渠道"
+                emptyText="没有匹配的上游模型"
+                value=""
+                load={load}
+                getValue={(model) => model.id}
+                getLabel={(model) => memberChipLabel(model.upstream_name, model.name)}
+                getDescription={(model) =>
+                  model.model_type + (model.upstream_name ? " · " + model.upstream_name : "")
+                }
+                onSelectItem={(model) =>
+                  setKnown((current) => {
+                    const next = new Map(current);
+                    next.set(model.id, model);
+                    return next;
+                  })
+                }
+                onChange={(modelId) => {
+                  if (modelId === "") return;
+                  if (members.some((member) => member.upstream_model_id === modelId)) return;
+                  addModel(modelId);
+                }}
+              />
+              <p className="text-2xs text-faint">
+                候选由服务端按关键词分页返回（每页 25 条），选中的模型立即加入左侧成员。
+              </p>
             </div>
           </div>
         </section>

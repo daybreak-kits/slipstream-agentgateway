@@ -44,6 +44,7 @@ export function createMemoryUsers(): UsersOperations {
         nodes: clone(rows),
       };
     },
+    get: async (id) => clone(requireUser(id)),
     create: async (body) => {
       const parent = body.parent_user_id
         ? mockUsers.find((user) => user.id === body.parent_user_id)
@@ -78,6 +79,7 @@ export function createMemoryUsers(): UsersOperations {
       if (body.role !== undefined && body.role !== null) row.role = body.role;
       if (body.parent_user_id !== undefined) row.parent_user_id = body.parent_user_id;
       if (body.status !== undefined && body.status !== null) row.status = body.status;
+      row.version = (row.version ?? 1) + 1;
       row.updated_at_ms = Date.now();
       return clone(row);
     },

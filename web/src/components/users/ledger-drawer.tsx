@@ -1,17 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { fmtMs, fmtSignedMicro } from "@/lib/format";
-import {
-  KIND_LABEL,
-  KIND_TONE,
-  LEDGER_KINDS,
-  LEDGER_PAGE_SIZE,
-} from "@/components/governance/ledger-meta";
+import { KIND_LABEL, KIND_TONE, LEDGER_KINDS } from "@/components/governance/ledger-meta";
 import type { LedgerEntry } from "@/components/governance/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -27,6 +23,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtCny } from "@/lib/format";
@@ -41,17 +38,23 @@ interface LedgerDrawerProps {
 /** 余额流水抽屉（ADR-023：流水入口在用户管理）；账本类型/文案复用 governance/ledger-meta。 */
 export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const ledger = useQuery({
-    queryKey: ["user-ledger", userId],
-    queryFn: async () => (await controlPlane.users.ledger(userId ?? "")).items,
+    queryKey: ["user-ledger", userId, kind, offset, pageSize],
+    queryFn: async () =>
+      controlPlane.users.ledger(userId ?? "", {
+        pageSize,
+        offset,
+        ...(kind === SELECT_ALL_VALUE ? {} : { filters: { kind } }),
+      }),
     enabled: userId !== null,
+    placeholderData: keepPreviousData,
   });
 
-  const entries = ledger.data ?? [];
-  const filtered = useMemo(
-    () => (kind === SELECT_ALL_VALUE ? entries : entries.filter((entry) => entry.kind === kind)),
-    [entries, kind],
-  );
+  const entries = ledger.data?.items ?? [];
+  const total = ledger.data?.total ?? 0;
+  const totalCapped = ledger.data?.total_capped ?? false;
 
   return (
     <Sheet
@@ -64,12 +67,18 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         <SheetHeader className="pr-8">
           <SheetTitle>余额流水 · {userName}</SheetTitle>
           <SheetDescription>
-            预付余额的全部入账/扣减记录，最近 {LEDGER_PAGE_SIZE} 条。
+            预付余额的全部入账/扣减记录；按服务端分页，最近在前。
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex items-center gap-2">
-          <Select value={kind} onValueChange={setKind}>
+          <Select
+            value={kind}
+            onValueChange={(value) => {
+              setKind(value);
+              setOffset(0);
+            }}
+          >
             <SelectTrigger className="h-8 w-40">
               <SelectValue placeholder="全部类型" />
             </SelectTrigger>
@@ -83,7 +92,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
             </SelectContent>
           </Select>
           <span className="text-2xs text-faint">
-            共 <span className="tnum">{filtered.length}</span> 条
+            共 <span className="tnum">{total}{totalCapped ? "+" : ""}</span> 条
           </span>
           <Button
             variant="ghost"
@@ -109,8 +118,8 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
               <Skeleton key={index} className="h-7 w-full" />
             ))}
           </div>
-        ) : filtered.length === 0 ? (
-          <Empty text={entries.length === 0 ? "该用户还没有账本记录" : "该类型下没有记录"} />
+        ) : entries.length === 0 ? (
+          <Empty text={kind === SELECT_ALL_VALUE ? "该用户还没有账本记录" : "该类型下没有记录"} />
         ) : (
           <TableWrap className="max-h-[70vh] overflow-y-auto rounded-md border border-border">
             <Table>
@@ -125,7 +134,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
                 </TR>
               </THead>
               <tbody>
-                {filtered.map((entry: LedgerEntry) => (
+                {entries.map((entry: LedgerEntry) => (
                   <TR key={entry.id}>
                     <TD className="tnum whitespace-nowrap text-2xs">
                       {fmtMs(entry.created_at_ms)}
@@ -152,6 +161,18 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
             </Table>
           </TableWrap>
         )}
+
+        <Pagination
+          page={Math.floor(offset / pageSize) + 1}
+          pageSize={pageSize}
+          total={total}
+          totalCapped={totalCapped}
+          onPageChange={(page) => setOffset((page - 1) * pageSize)}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setOffset(0);
+          }}
+        />
       </SheetContent>
     </Sheet>
   );

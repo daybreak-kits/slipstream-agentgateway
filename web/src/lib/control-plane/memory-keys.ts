@@ -39,6 +39,7 @@ export function createMemoryClientKeys(): ClientKeysOperations {
       );
       return { ...page, items: clone(page.items) };
     },
+    get: async (id) => clone(requireKey(id)),
     issue: async (userId, body) => {
       const user = mockUsers.find((row) => row.id === userId && row.status !== "deleted");
       if (!user)
@@ -65,11 +66,15 @@ export function createMemoryClientKeys(): ClientKeysOperations {
     setStatus: async (id, body) => {
       const row = requireKey(id);
       row.status = body.status as ApiKey["status"];
+      row.version = (row.version ?? 1) + 1;
+      row.updated_at_ms = Date.now();
       return clone(row);
     },
     rename: async (id, body) => {
       const row = requireKey(id);
       row.name = body.name;
+      row.version = (row.version ?? 1) + 1;
+      row.updated_at_ms = Date.now();
       return clone(row);
     },
     rotate: async (id) => {

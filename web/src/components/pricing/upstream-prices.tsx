@@ -1,9 +1,15 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -21,7 +27,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PriceJsonView } from "@/components/pricing/price-json-view";
 import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
-import { invalidatePricing, useUpstreamModels } from "@/components/pricing/queries";
+import { invalidatePricing } from "@/components/pricing/queries";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { fmtPriceAmount, fmtUnitPriceMicro } from "@/lib/format";
@@ -47,6 +55,19 @@ interface Draft {
   input: string;
   output: string;
   markup: string;
+}
+
+/** 票 53：JSON 视图/导入要覆盖全部上游模型，按 200 一页循环取完。 */
+async function listAllPricedModels(): Promise<UpstreamModel[]> {
+  const pageSize = PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1] ?? 200;
+  const items: UpstreamModel[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await controlPlane.models.listUpstreamModels({ pageSize, offset });
+    items.push(...page.items);
+    if (page.next_offset === null || page.items.length === 0) return items;
+    offset = page.next_offset;
+  }
 }
 
 function draftOf(model: UpstreamModel): Draft {
@@ -87,16 +108,6 @@ function isDirty(model: UpstreamModel, draft: Draft): boolean {
   );
 }
 
-/** 未配价：chat / image 需要输入+输出单价，其余模型只要求输入。 */
-function missingItems(model: UpstreamModel): string[] {
-  const missing: string[] = [];
-  if (!model.cost_input_per_1m) missing.push("入价");
-  if ((model.model_type === "chat" || model.model_type === "image") && !model.cost_output_per_1m) {
-    missing.push("出价");
-  }
-  return missing;
-}
-
 export function UpstreamPricesSection() {
   const queryClient = useQueryClient();
   const { can, isPending: permissionsPending } = usePermissions();
@@ -104,19 +115,32 @@ export function UpstreamPricesSection() {
   const canCost = can("billing:cost");
   const canEdit = canCost && can("upstream_models:write");
 
-  const modelsQuery = useUpstreamModels(!permissionsPending && canReadModels);
-  const models = useMemo(() => {
-    const rows = [...(modelsQuery.data ?? [])];
-    rows.sort(
-      (a, b) =>
-        (a.upstream_name ?? "").localeCompare(b.upstream_name ?? "", "zh") ||
-        a.name.localeCompare(b.name, "zh"),
-    );
-    return rows;
-  }, [modelsQuery.data]);
-
   const [searchText, setSearchText] = useState("");
   const [unpricedOnly, setUnpricedOnly] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>({
+    columnId: "name",
+    direction: "asc",
+  });
+  const sortParam = serverSortParam(sort);
+  // 票 53：上游进价表改为服务端分页；搜索/未配价筛选/排序都进请求。
+  const modelsQuery = useQuery({
+    queryKey: ["upstream-models", "pricing", searchText, unpricedOnly, offset, pageSize, sortParam],
+    enabled: !permissionsPending && canReadModels,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      controlPlane.models.listUpstreamModels({
+        pageSize,
+        offset,
+        ...(searchText.trim() === "" ? {} : { q: searchText.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        filters: unpricedOnly ? { priced: false } : {},
+      }),
+  });
+  const models = modelsQuery.data?.items ?? [];
+  const total = modelsQuery.data?.total ?? 0;
+  const totalCapped = modelsQuery.data?.total_capped ?? false;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchOpen, setBatchOpen] = useState(false);
@@ -132,33 +156,12 @@ export function UpstreamPricesSection() {
   const [jsonConfirm, setJsonConfirm] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importRowErrors, setImportRowErrors] = useState<PriceImportErrorRow[] | null>(null);
+  // JSON 视图的全量行（不再用当前页拼 JSON）；进入 JSON 时按 200 一页重新拉一遍。
+  const [jsonModels, setJsonModels] = useState<UpstreamModel[]>([]);
+  const jsonSourceModels = jsonModels.length > 0 ? jsonModels : models;
 
-  const filtered = useMemo(() => {
-    const query = searchText.trim().toLowerCase();
-    return models.filter((model) => {
-      if (unpricedOnly && missingItems(model).length === 0) return false;
-      if (!query) return true;
-      return [model.name, model.upstream_name, model.model_type]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(query);
-    });
-  }, [models, searchText, unpricedOnly]);
-
-  const unpricedCount = useMemo(
-    () => models.filter((model) => missingItems(model).length > 0).length,
-    [models],
-  );
-  // W4-G：任一行有未保存的价目草稿就算页面 dirty，离页（侧栏/刷新）先确认。
-  const rowsDirty = useMemo(
-    () =>
-      models.some((model) => {
-        const draft = drafts[model.id];
-        return draft !== undefined && isDirty(model, draft);
-      }),
-    [models, drafts],
-  );
+  // W4-G：有未保存的价目草稿就算页面 dirty（草稿可能来自已翻走的页，按存在即算保守处理）。
+  const rowsDirty = Object.keys(drafts).length > 0;
   // JSON 里未修正的非法文本尚未应用到表格，也算未保存修改（离页确认沿用同一个 guard）。
   const hasPendingJson = jsonTouched && jsonIssues.length > 0;
   const pageDirty = rowsDirty || hasPendingJson;
@@ -166,7 +169,7 @@ export function UpstreamPricesSection() {
     pageDirty,
     "离开将丢失未保存的价目修改；Enter 或「保存」可先落盘。",
   );
-  const allSelected = filtered.length > 0 && filtered.every((model) => selected.has(model.id));
+  const allSelected = models.length > 0 && models.every((model) => selected.has(model.id));
   const someSelected = selected.size > 0 && !allSelected;
 
   const save = useMutation({
@@ -175,6 +178,7 @@ export function UpstreamPricesSection() {
         cost_input_per_1m: draft.input.trim() === "" ? null : draft.input.trim(),
         cost_output_per_1m: draft.output.trim() === "" ? null : draft.output.trim(),
         markup: draft.markup.trim(),
+        ...(model.version !== undefined ? { version: model.version } : {}),
       }),
     onSuccess: async (_row, variables) => {
       setDrafts((prev) => {
@@ -206,7 +210,7 @@ export function UpstreamPricesSection() {
           (result.skipped ? "；跳过 " + result.skipped + " 项（无字段变更）" : ""),
       });
       // 只丢弃文档已覆盖的行草稿：JSON 未映射的表格草稿保留，避免保存后静默丢稿（W8 复审 B3）。
-      setDrafts((prev) => draftsAfterPriceImport(body, models, prev));
+      setDrafts((prev) => draftsAfterPriceImport(body, jsonSourceModels, prev));
       setImportError(null);
       setImportRowErrors(null);
       setJsonDocument(body);
@@ -255,29 +259,43 @@ export function UpstreamPricesSection() {
     setJsonTouched(true);
     setImportError(null);
     setImportRowErrors(null);
-    const result = parsePriceDocumentJson(text, models);
+    const source = jsonSourceModels;
+    const result = parsePriceDocumentJson(text, source);
     setJsonIssues(result.issues);
     setJsonDocument(result.document);
     if (result.document !== null) {
       setDrafts((prev) => ({
         ...prev,
-        ...draftsFromPriceDocument(result.document!, models, prev),
+        ...draftsFromPriceDocument(result.document!, source, prev),
       }));
     }
   }
 
   /** 用当前表格草稿重建 JSON 文本（表格是草稿真相源，JSON 只是同一份数据的另一种视图）。 */
-  function reloadJsonFromTable() {
-    applyJsonText(formatPriceDocument(models, drafts));
+  function reloadJsonFromTable(source = jsonSourceModels) {
+    applyJsonText(formatPriceDocument(source, drafts));
   }
 
-  function changeView(next: "table" | "json") {
+  async function changeView(next: "table" | "json") {
     if (next === view) return;
     // 模型还没加载出来时没有可编辑的价目行，不进入 JSON 视图（避免生成空文件报错）。
     if (next === "json" && models.length === 0) return;
-    // 首次进入、或上一次 JSON 文本已合法时，以当前草稿为准重建；存在未修正的非法文本时
-    // 保留文本与错误，避免切换视图丢掉手改（与 transforms 编辑器一致）。
-    if (next === "json" && (!jsonTouched || jsonIssues.length === 0)) reloadJsonFromTable();
+    if (next === "json") {
+      // 服务端分页后表格只有当前页；JSON 视图先按页循环拉全量，导出/导入都覆盖全部模型。
+      try {
+        const source = await listAllPricedModels();
+        setJsonModels(source);
+        if (!jsonTouched || jsonIssues.length === 0) {
+          applyJsonText(formatPriceDocument(source, drafts));
+        }
+      } catch (error) {
+        toast.error("加载全部价目失败", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+    }
+    // 存在未修正的非法文本时保留文本与错误，避免切换视图丢掉手改（与 transforms 编辑器一致）。
     setView(next);
   }
 
@@ -300,14 +318,15 @@ export function UpstreamPricesSection() {
   }
 
   function toggleAll() {
+    // 只对当前页勾选，批量操作不跨页。
     setSelected((prev) => {
-      if (filtered.length > 0 && filtered.every((model) => prev.has(model.id))) {
+      if (models.length > 0 && models.every((model) => prev.has(model.id))) {
         const next = new Set(prev);
-        for (const model of filtered) next.delete(model.id);
+        for (const model of models) next.delete(model.id);
         return next;
       }
       const next = new Set(prev);
-      for (const model of filtered) next.add(model.id);
+      for (const model of models) next.add(model.id);
       return next;
     });
   }
@@ -347,6 +366,7 @@ export function UpstreamPricesSection() {
       key: "model",
       label: "模型",
       sortable: true,
+      sortKey: "name",
       sortValue: (model) => model.name,
       cell: (model) => (
         <div className="flex flex-wrap items-center gap-2">
@@ -362,7 +382,7 @@ export function UpstreamPricesSection() {
       label: "所属上游",
       hideable: true,
       width: "8rem",
-      sortable: true,
+      sortable: false,
       sortValue: (model) => model.upstream_name ?? "",
       cell: (model) => <span className="text-body">{model.upstream_name ?? "-"}</span>,
     },
@@ -378,7 +398,7 @@ export function UpstreamPricesSection() {
       label: "入价",
       header: priceHeader("入价"),
       width: "8.5rem",
-      sortable: true,
+      sortable: false,
       sortValue: (model) => priceMicro(model.cost_input_per_1m),
       className: "text-right",
       headerClassName: "text-right",
@@ -406,7 +426,7 @@ export function UpstreamPricesSection() {
       label: "出价",
       header: priceHeader("出价"),
       width: "8.5rem",
-      sortable: true,
+      sortable: false,
       sortValue: (model) => priceMicro(model.cost_output_per_1m),
       className: "text-right",
       headerClassName: "text-right",
@@ -432,7 +452,7 @@ export function UpstreamPricesSection() {
       key: "markup",
       label: "倍率",
       width: "7rem",
-      sortable: true,
+      sortable: false,
       sortValue: (model) => numeric(model.markup ?? ""),
       className: "text-right",
       headerClassName: "text-right",
@@ -461,6 +481,7 @@ export function UpstreamPricesSection() {
     {
       key: "derived",
       label: "派生售价（入·出）",
+      sortable: false,
       width: "10rem",
       header: (
         <span className="flex flex-col leading-tight">
@@ -468,7 +489,6 @@ export function UpstreamPricesSection() {
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
-      sortable: true,
       sortValue: (model) => deriveSpendMicro(model.cost_input_per_1m, model.markup),
       className: "text-right",
       headerClassName: "text-right",
@@ -559,7 +579,7 @@ export function UpstreamPricesSection() {
   // 禁用 JSON 保存并提示切回表格，避免清空意图被静默丢掉。
   const pendingClears = useMemo(
     () =>
-      models.filter((model) => {
+      jsonSourceModels.filter((model) => {
         const draft = drafts[model.id];
         if (draft === undefined) return false;
         return (
@@ -567,15 +587,15 @@ export function UpstreamPricesSection() {
           (draft.output.trim() === "" && (model.cost_output_per_1m ?? "") !== "")
         );
       }).length,
-    [models, drafts],
+    [jsonSourceModels, drafts],
   );
   const invalidDraftRows = useMemo(
     () =>
-      models.filter((model) => {
+      jsonSourceModels.filter((model) => {
         const draft = drafts[model.id];
         return draft !== undefined && !draftValid(draft);
       }).length,
-    [models, drafts],
+    [jsonSourceModels, drafts],
   );
   const jsonSaveBlocker =
     jsonIssues.length > 0
@@ -588,7 +608,7 @@ export function UpstreamPricesSection() {
             ? "表格视图有 " + invalidDraftRows + " 行非法草稿；请先切回表格修正或撤销"
             : !rowsDirty &&
                 !hasPendingJson &&
-                !(jsonDocument !== null && priceDocumentHasChanges(jsonDocument, models))
+                !(jsonDocument !== null && priceDocumentHasChanges(jsonDocument, jsonSourceModels))
               ? "没有未保存的修改"
               : null;
 
@@ -629,16 +649,25 @@ export function UpstreamPricesSection() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canReadModels ? <Badge tone="neutral">上游模型 {models.length}</Badge> : null}
-          {canCost && models.length > 0 ? (
-            <>
-              <Badge tone="success">已定价 {models.length - unpricedCount}</Badge>
-              <Badge tone={unpricedCount > 0 ? "warning" : "neutral"}>未配价 {unpricedCount}</Badge>
-            </>
+          {canReadModels ? (
+            <Badge tone="neutral">
+              上游模型 {total}
+              {totalCapped ? "+" : ""}
+            </Badge>
           ) : null}
+          {canCost && unpricedOnly ? <Badge tone="warning">只看未配价</Badge> : null}
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
         </div>
       </div>
+
+      <ConflictNotice
+        error={save.error}
+        reloading={modelsQuery.isFetching}
+        onReload={() => {
+          save.reset();
+          void modelsQuery.refetch();
+        }}
+      />
 
       {!canReadModels ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
@@ -662,20 +691,26 @@ export function UpstreamPricesSection() {
           ) : null}
           <PriceTable
             columns={columns}
-            rows={filtered}
-            totalCount={models.length}
+            rows={models}
+            totalCount={total}
             loading={modelsQuery.isLoading}
             error={modelError}
             onRetry={() => void modelsQuery.refetch()}
             sectionKey="upstream"
             searchText={searchText}
-            onSearchChange={setSearchText}
-            searchPlaceholder="筛选模型 / 上游 / 类型"
+            onSearchChange={(value) => {
+              setSearchText(value);
+              setOffset(0);
+            }}
+            searchPlaceholder="搜索模型名或上游"
             toolbarStart={
               <label className="flex h-8 items-center gap-2 text-2sm text-body">
                 <Switch
                   checked={unpricedOnly}
-                  onCheckedChange={setUnpricedOnly}
+                  onCheckedChange={(checked) => {
+                    setUnpricedOnly(checked);
+                    setOffset(0);
+                  }}
                   aria-label="只看未配价"
                 />
                 只看未配价
@@ -686,9 +721,34 @@ export function UpstreamPricesSection() {
             onClearFilters={() => {
               setSearchText("");
               setUnpricedOnly(false);
+              setOffset(0);
               setSelected(new Set());
             }}
             rowKey={(model) => model.id}
+            server={{
+              offset,
+              pageSize,
+              total,
+              totalCapped,
+              sort,
+              sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+              onSortChange: (next) => {
+                setSort(next);
+                setOffset(0);
+              },
+              search: searchText,
+              onSearchChange: (value) => {
+                setSearchText(value);
+                setOffset(0);
+              },
+              searchPlaceholder: "搜索模型名或上游",
+              hasActiveFilters: searchText.trim() !== "" || unpricedOnly,
+              onOffsetChange: setOffset,
+              onPageSizeChange: (size) => {
+                setPageSize(size);
+                setOffset(0);
+              },
+            }}
             view={view}
             viewToggle={viewToggle}
             jsonView={
@@ -700,9 +760,9 @@ export function UpstreamPricesSection() {
                 rowCount={jsonDocument?.upstream_models.length ?? 0}
                 saving={importJson.isPending}
                 saveBlocker={jsonSaveBlocker}
-                onChange={applyJsonText}
+                onChange={(text) => applyJsonText(text)}
                 onSave={() => setJsonConfirm(true)}
-                onReload={reloadJsonFromTable}
+                onReload={() => reloadJsonFromTable()}
               />
             }
           />
@@ -712,6 +772,13 @@ export function UpstreamPricesSection() {
       {batchOpen && selected.size > 0 ? (
         <BatchPriceDialog
           ids={[...selected]}
+          versions={
+            new Map(
+              models.flatMap((model) =>
+                model.version === undefined ? [] : [[model.id, model.version] as const],
+              ),
+            )
+          }
           onClose={() => setBatchOpen(false)}
           onDone={() => setSelected(new Set())}
         />
@@ -739,10 +806,13 @@ export function UpstreamPricesSection() {
 /** 批量改价（F4a 已验证模式）：入 / 出 / 倍率留空 = 不修改，前端逐条 PATCH 模型行。 */
 function BatchPriceDialog({
   ids,
+  versions,
   onDone,
   onClose,
 }: {
   ids: string[];
+  /** 当前页行版本（跨页选中的历史行没有版本，按无条件写处理）。 */
+  versions: ReadonlyMap<string, number>;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -782,7 +852,13 @@ function BatchPriceDialog({
       if (output.trim() !== "") body.cost_output_per_1m = output.trim();
       if (markup.trim() !== "") body.markup = markup.trim();
       const results = await Promise.allSettled(
-        ids.map((id) => controlPlane.models.updateUpstreamModel(id, body)),
+        ids.map((id) => {
+          const version = versions.get(id);
+          return controlPlane.models.updateUpstreamModel(id, {
+            ...body,
+            ...(version !== undefined ? { version } : {}),
+          } as typeof body);
+        }),
       );
       const failed = results.filter((item) => item.status === "rejected").length;
       const firstError = results.find(
