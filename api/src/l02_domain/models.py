@@ -219,6 +219,30 @@ AttemptSink = Callable[[Sequence[RequestAttempt]], int]
 
 
 @dataclass(frozen=True, slots=True)
+class RuntimeInfo:
+    """One read-only snapshot of the data plane's own runtime state (W10 票 55).
+
+    The system layer only reads these facts; nothing here is a wire format.
+    ``available`` is False when the gateway's management interface is switched
+    off (or the driver offers no probe at all), and the console must render that
+    as 无法确认 rather than 离线. ``online`` False with ``available`` True means the
+    interface is configured but the last probe did not answer.
+    """
+
+    available: bool = False
+    online: bool = False
+    version: str = ""
+    synchronized: bool = False
+    last_error: str = ""
+    checked_at_ms: int = 0
+
+    @classmethod
+    def unavailable(cls) -> RuntimeInfo:
+        """The SPI default: 无法确认（管理接口关掉，或驱动不提供探测）。"""
+        return cls()
+
+
+@dataclass(frozen=True, slots=True)
 class LedgerEntry:
     """One balance delta (charge|topup|refund|adjust) with the post-entry balance."""
 

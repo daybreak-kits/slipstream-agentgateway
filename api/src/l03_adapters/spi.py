@@ -6,7 +6,9 @@ l03_adapters.registry. The standard ports added in W6 ticket 01 keep every
 data-plane-specific fact behind the adapter boundary: log payload reads, log
 retention, transform compile previews, transform sample replay, credential
 materialization, the client contract and capability copy. AttemptSink and the
-telemetry lifecycle are part of this same contract (ADR-028/ADR-029).
+telemetry lifecycle are part of this same contract (ADR-028/ADR-029). W10 ticket
+55 adds the optional runtime probe as its own protocol: a driver may answer
+"无法确认" by simply not defining the method.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from l02_domain.ir import IR_VERSION, GatewayIR, TransformsSpec
-from l02_domain.models import AttemptSink, RequestAttempt
+from l02_domain.models import AttemptSink, RequestAttempt, RuntimeInfo
 from l02_domain.validation import ValidationResult
 
 # Re-exported: the result type is gateway-agnostic, so it lives in l02 (l02 may
@@ -36,6 +38,8 @@ __all__ = [
     "LogPayload",
     "MaterializationResult",
     "RequestAttempt",
+    "RuntimeInfo",
+    "RuntimeProbe",
     "TelemetryHandle",
     "TransformPreview",
     "TransformSampleResult",
@@ -43,6 +47,7 @@ __all__ = [
     "UsagePage",
     "ValidationResult",
     "make_artifact",
+    "probe_runtime",
 ]
 
 
@@ -325,6 +330,34 @@ class DataPlaneAdapter(Protocol):
     def stop_telemetry(self, handle: TelemetryHandle | None) -> None:
         """Release one telemetry handle (idempotent; None is a no-op)."""
         ...
+
+
+@runtime_checkable
+class RuntimeProbe(Protocol):
+    """Optional read-only probe of the data plane's own runtime state (票 55).
+
+    Deliberately a separate protocol: a driver without a management interface
+    (fake/mock drivers, hosts that keep the admin API off) simply does not define
+    the method, so it stays a DataPlaneAdapter and ``probe_runtime`` answers
+    无法确认. Adding a required method to DataPlaneAdapter would have forced every
+    test double to grow one (ADR-038: the confirmation is best-effort).
+    """
+
+    def probe_runtime(self) -> RuntimeInfo: ...
+
+
+def probe_runtime(adapter: Any) -> RuntimeInfo:
+    """Default implementation of the runtime probe for any adapter (票 55).
+
+    This is the "无法确认" default the ticket asks for: drivers with a real
+    management interface override it (AgentgatewayAdapter does), everything else
+    keeps answering 无法确认 without changing its class.
+    """
+    probe = getattr(adapter, "probe_runtime", None)
+    if not callable(probe):
+        return RuntimeInfo.unavailable()
+    info: RuntimeInfo = probe()
+    return info
 
 
 def make_artifact(
