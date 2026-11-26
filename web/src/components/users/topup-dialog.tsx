@@ -75,7 +75,8 @@ export function TopupDialog({
           <DialogHeader>
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
-              充值会写入账本并下发数据面，余额耗尽后请求返回 429。
+              充值会写入账本并下发数据面；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到
+              ¥0.01 以上后恢复。
             </DialogDescription>
           </DialogHeader>
 

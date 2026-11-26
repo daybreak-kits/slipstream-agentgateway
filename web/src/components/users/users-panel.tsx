@@ -1,11 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
-import { toast } from "@/lib/notify";
-
 import { DataTable } from "@/components/data-table";
 import { ErrorState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -20,6 +19,7 @@ import {
 import { controlPlane } from "@/lib/control-plane";
 import { fmtCny } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
@@ -28,6 +28,7 @@ import type { UserTreeNode } from "@/types";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { describeApiError } from "./api-error";
+import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
 import { CreateUserDialog } from "./create-user-dialog";
 import { EditUserDialog } from "./edit-user-dialog";
@@ -116,15 +117,7 @@ export function UsersPanel({
   });
   const sortParam = serverSortParam(sort);
   const listQuery = useQuery({
-    queryKey: [
-      "admin-users-list",
-      roleFilter,
-      search,
-      status,
-      offset,
-      pageSize,
-      sortParam,
-    ],
+    queryKey: ["admin-users-list", roleFilter, search, status, offset, pageSize, sortParam],
     enabled: view === "list",
     placeholderData: keepPreviousData,
     queryFn: async () =>
@@ -199,14 +192,14 @@ export function UsersPanel({
         status: "active",
       }),
     onSuccess: (user) => {
-      toast.success("用户已创建", { description: user.name + "（" + user.username + "）" });
+      announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
       setCreateOpen(false);
       reload();
       if (user.initial_password) {
         setOneTimeSecret({ title: "用户已创建", secret: user.initial_password });
       }
     },
-    onError: (error) => toast.error("创建用户失败", { description: describeApiError(error) }),
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   const editUser = useMutation({
@@ -223,13 +216,13 @@ export function UsersPanel({
         ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (user) => {
-      toast.success("用户已更新", {
-        description: user.name + " · " + (STATUS_LABEL[user.status] ?? user.status),
-      });
+      announceSaveApplied(
+        "用户已更新：" + user.name + " · " + (STATUS_LABEL[user.status] ?? user.status),
+      );
       setEditing(null);
       reload();
     },
-    onError: (error) => toast.error("保存失败", { description: describeApiError(error) }),
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   /** 行内 启用/关闭：只切状态，角色等其余字段走 EditUserDialog。 */
@@ -240,12 +233,17 @@ export function UsersPanel({
         ...(vars.version !== undefined ? { version: vars.version } : {}),
       }),
     onSuccess: (user) => {
-      toast.success(user.status === "active" ? "用户已启用" : "用户已关闭", {
-        description: user.name + "（" + user.username + "）",
-      });
+      announceSaveApplied(
+        (user.status === "active" ? "用户已启用" : "用户已关闭") +
+          "：" +
+          user.name +
+          "（" +
+          user.username +
+          "）",
+      );
       reload();
     },
-    onError: (error) => toast.error("更新失败", { description: describeApiError(error) }),
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   /**
@@ -256,13 +254,13 @@ export function UsersPanel({
     mutationFn: (vars: { id: string; password: string }) =>
       controlPlane.users.resetPassword(vars.id, { password: vars.password }),
     onSuccess: (result, vars) => {
-      toast.success("密码已重置", { description: result.username + " 的已有会话已全部注销" });
+      announceSaveApplied("密码已重置：" + result.username + " 的已有会话已全部注销");
       setResetTarget(null);
       setOneTimeSecret({ title: "密码已重置", secret: vars.password });
     },
     onError: (error) => {
       setResetTarget(null);
-      toast.error("重置密码失败", { description: describeApiError(error) });
+      announceSaveFailed(error, describeApiError(error));
     },
   });
 
@@ -273,14 +271,20 @@ export function UsersPanel({
         currency: "CNY",
         note: vars.note,
       }),
-    onSuccess: (result) => {
-      toast.success("充值成功", {
-        description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
-      });
+    onSuccess: (result, vars) => {
+      const after = result.balance_after_micro ?? 0;
+      const before = byId.get(vars.userId)?.balance_micro;
+      // 票 59 乙-7：从「余额不足」回到线以上时明说「已恢复」（用充值返回的 balance_after_micro
+      // 与列表里的当前余额比较；不依赖下一次树刷新，失败也不会误报）。
+      announceSaveApplied(
+        recoveredFromShortage(before, after)
+          ? "已恢复，调用可以继续 · 当前余额 " + fmtCny(after)
+          : "充值已生效 · 当前余额 " + fmtCny(after),
+      );
       setTopupUser(null);
       reload();
     },
-    onError: (error) => toast.error("充值失败", { description: describeApiError(error) }),
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   const adjust = useMutation({
@@ -291,26 +295,30 @@ export function UsersPanel({
         note: vars.note,
       }),
     onSuccess: (result, vars) => {
-      toast.success("余额已调整", {
-        description: "当前余额 " + fmtCny(result.balance_after_micro ?? 0),
-      });
+      const after = result.balance_after_micro ?? 0;
+      const before = byId.get(vars.userId)?.balance_micro;
+      announceSaveApplied(
+        recoveredFromShortage(before, after)
+          ? "已恢复，调用可以继续 · 当前余额 " + fmtCny(after)
+          : "余额已调整 · 当前余额 " + fmtCny(after),
+      );
       setAdjustUser(null);
       reload();
       void queryClient.invalidateQueries({ queryKey: ["user-ledger", vars.userId] });
     },
-    onError: (error) => toast.error("调整失败", { description: describeApiError(error) }),
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   const deleteUser = useMutation({
     mutationFn: (id: string) => controlPlane.users.remove(id),
     onSuccess: () => {
-      toast.success("用户已删除", { description: "软删除：余额与流水保留存档" });
+      announceSaveApplied("用户已删除 · 软删除，余额与流水保留存档");
       setDeleteTarget(null);
       reload();
     },
     onError: (error) => {
       setDeleteTarget(null);
-      toast.error("删除用户失败", { description: describeApiError(error) });
+      announceSaveFailed(error, describeApiError(error));
     },
   });
 
@@ -357,9 +365,16 @@ export function UsersPanel({
       accessorKey: "balance_micro",
       header: "余额",
       meta: { className: "text-right tnum" },
-      cell: (cell) => (
-        <span className="tnum text-title">{fmtCny(cell.row.original.balance_micro)}</span>
-      ),
+      cell: (cell) => {
+        const user = cell.row.original;
+        const shortage = user.status !== "deleted" && isBalanceInsufficient(user.balance_micro);
+        return (
+          <div className="flex items-center justify-end gap-1.5">
+            <span className="tnum text-title">{fmtCny(user.balance_micro)}</span>
+            {shortage ? <Badge tone="warning">{BALANCE_SHORTAGE_LABEL}</Badge> : null}
+          </div>
+        );
+      },
     },
     {
       id: "keys",
@@ -480,8 +495,7 @@ export function UsersPanel({
   // 置尾只在列表视图生效（树视图保持层级顺序，user story 42），closedLast 在下方按 view 条件传入。
 
   const data = useMemo<UserTreeNode[]>(
-    () =>
-      view === "tree" ? treeRows.map((row) => row.node) : (listQuery.data?.items ?? []),
+    () => (view === "tree" ? treeRows.map((row) => row.node) : (listQuery.data?.items ?? [])),
     [view, treeRows, listQuery.data],
   );
 
@@ -554,9 +568,7 @@ export function UsersPanel({
           columns={columns}
           data={data}
           loading={isList ? listQuery.isPending : loading}
-          error={
-            isList && listQuery.isError ? (listQuery.error as Error).message : undefined
-          }
+          error={isList && listQuery.isError ? (listQuery.error as Error).message : undefined}
           onRetry={isList ? () => void listQuery.refetch() : undefined}
           pageSize={25}
           filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
@@ -630,7 +642,9 @@ export function UsersPanel({
         user={editing}
         open={editing !== null}
         pending={editUser.isPending}
-        errorText={conflictNoticeOf(editUser.error) === null ? (editUser.error?.message ?? null) : null}
+        errorText={
+          conflictNoticeOf(editUser.error) === null ? (editUser.error?.message ?? null) : null
+        }
         conflictError={editUser.error}
         reloading={editUser.isPending}
         onReload={() => {

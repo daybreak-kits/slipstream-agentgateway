@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ACTION_ICONS } from "@/lib/icons";
+import { SAVE_PENDING_LABEL } from "@/lib/save-feedback";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
@@ -277,7 +278,12 @@ export function EditUserDialog({
             <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
-            <DirtySaveButton dirty={isDirty} pending={pending} onClick={submit}>
+            <DirtySaveButton
+              dirty={isDirty}
+              pending={pending}
+              savingLabel={SAVE_PENDING_LABEL}
+              onClick={submit}
+            >
               保存
             </DirtySaveButton>
           </DirtyFooter>
