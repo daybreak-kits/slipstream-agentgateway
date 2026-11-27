@@ -6,7 +6,7 @@
 
 **Blocked by:** 69（通知中心分三类；规范八条落地并写进规范；整波手动验收）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w6-performance.md` 的工作包 A、B。
 
