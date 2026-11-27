@@ -1,5 +1,3 @@
-src/l03_adapters/agentgateway/render.py	assignment	Incompatible types in assignment (expression has type "UpstreamSpec | None", variable has type "UpstreamSpec")
-src/l03_adapters/agentgateway/usage.py	assignment	Incompatible types in assignment (expression has type "UsageCursor | None", variable has type "UsageCursor")
 src/l05_service/aggregates.py	assignment	Incompatible types in assignment (expression has type "dict[str, int]", target has type "int")
 src/l05_service/aggregates.py	call-overload	No overload variant of "get" of "dict" matches argument types "int", "dict[Never, Never]"
 src/l05_service/aggregates.py	call-overload	No overload variant of "get" of "dict" matches argument types "int", "dict[Never, Never]"
@@ -13,9 +11,3 @@ src/l05_service/aggregates.py	misc	Value expression in dictionary comprehension 
 src/l05_service/aggregates.py	union-attr	Item "None" of "timedelta | None" has no attribute "total_seconds"
 src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
 src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
-src/l06_api/money_filter.py	assignment	Incompatible types in assignment (expression has type "list[tuple[Any, Any]]", variable has type "dict[Any, Any]")
-src/l06_api/money_filter.py	attr-defined	"dict[Any, Any]" has no attribute "append"
-src/l06_api/routers_apikeys.py	union-attr	Item "None" of "ApiKeyORM | None" has no attribute "name"
-src/l06_api/routers_ops.py	valid-type	Variable "l06_api.playground.PlaygroundRequest" is not valid as a type
-src/l07_jobs/runner.py	operator	"object" not callable
-src/l07_jobs/status_notice.py	attr-defined	"object" has no attribute "status"

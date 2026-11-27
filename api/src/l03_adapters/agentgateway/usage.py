@@ -228,6 +228,7 @@ def fetch_events(
         params,
     ).fetchall()
     events = tuple(_row_to_event(row) for row in rows)
+    next_cursor: UsageCursor | None
     if events:
         last_raw = rows[-1]
         next_cursor = UsageCursor(

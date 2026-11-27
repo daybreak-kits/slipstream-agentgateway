@@ -609,11 +609,11 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     telemetry.register_upstream_paths((u.id, u.base_url) for u in ir.upstreams)
     models: list[dict] = []
     for model in ir.models:
-        upstream = upstream_by_id.get(model.upstream_id)
-        if upstream is None:
+        matched_upstream = upstream_by_id.get(model.upstream_id)
+        if matched_upstream is None:
             raise ValueError(f"上游模型 {model.id} 指向未渲染的上游 {model.upstream_id}")
         default_deletes = ir.policies.transforms_defaults.default_response_header_deletes
-        models.append(_render_model(model, upstream, default_deletes, ir.policies.health))
+        models.append(_render_model(model, matched_upstream, default_deletes, ir.policies.health))
     if ir.model_aliases:
         raise ValueError("AG 1.7 没有 modelAliases 配置面；请删除模型别名或改用 llm.virtualModels")
     _assert_no_duplicate_model_names(models)

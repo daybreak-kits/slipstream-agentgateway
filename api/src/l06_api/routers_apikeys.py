@@ -542,7 +542,7 @@ def issue_key(
     save_and_apply(session, adapter, principal.username, reason="key-issue")
     return {
         "id": issued.key_id,
-        "name": session.get(ApiKeyORM, issued.key_id).name,
+        "name": session.get_one(ApiKeyORM, issued.key_id).name,
         "key": issued.plaintext,
         "key_hash": issued.key_hash,
         "note": "store this value now; it is only revealable through the audited endpoint",

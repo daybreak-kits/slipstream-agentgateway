@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 import httpx
 from fastapi import APIRouter, Depends
@@ -52,6 +52,18 @@ from l06_api.schemas import (
     LogQuerySyntaxOut,
     LogQueryTokenOut,
 )
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
+
+    # PlaygroundRequest is a create_model() product, so mypy cannot use the
+    # runtime variable as an annotation. The checker sees BaseModel; FastAPI
+    # resolves the runtime name to the real request model (validation and the
+    # OpenAPI schema are unchanged).
+    PlaygroundBody: TypeAlias = BaseModel
+else:
+    PlaygroundBody = PlaygroundRequest
+
 
 router = APIRouter(tags=["ops"])
 
@@ -507,7 +519,7 @@ def _prepare_playground_stream(
 
 @router.post("/api/v1/playground/stream", dependencies=[Depends(require("playground:use"))])
 async def playground_stream(
-    payload: PlaygroundRequest,
+    payload: PlaygroundBody,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("playground:use")),
