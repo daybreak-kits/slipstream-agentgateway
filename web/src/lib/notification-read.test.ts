@@ -30,11 +30,11 @@ describe("通知已读状态（票 69）", () => {
     expect(unreadNotificationCount([{ id: "a" }], ["old", "a"])).toBe(0);
   });
 
-  it("分页时以接口 unread_count 为准，只扣掉本页标过的已读", () => {
+  it("不再接后端 unread_count：多页时也只数本页条目（W10 乙-4）", () => {
     const items = [{ id: "a" }, { id: "b" }];
-    expect(unreadNotificationCount(items, ["a"], 5)).toBe(4);
-    expect(unreadNotificationCount(items, ["a", "b"], 2)).toBe(0);
-    expect(unreadNotificationCount(items, ["old"], 5)).toBe(5);
+    expect(unreadNotificationCount(items, ["a"])).toBe(1);
+    expect(unreadNotificationCount(items, ["a", "b"])).toBe(0);
+    expect(unreadNotificationCount(items, ["old"])).toBe(2);
   });
 
   it("标为已读把 id 放到最前并去重，超出上限丢最旧", () => {
