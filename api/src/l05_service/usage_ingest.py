@@ -34,7 +34,7 @@ from l04_repo.orm import (
     UsageEventPayloadORM,
     UserORM,
 )
-from l05_service import pricing
+from l05_service import pricing, report_cache
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
 from l05_service.suspension import BalanceCrossings, crossings_from_balances
@@ -764,9 +764,14 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
         for user_id in touched_before
         if user_id in users
     }
-    return RepriceResult(
+    result = RepriceResult(
         events=reprice_count,
         charge_micro=charged_micro,
         free_events=free_events,
         crossings=crossings_from_balances(touched_before, after),
     )
+    if reprice_count:
+        # W6 ticket 71: a 待补价 reprice rewrites cost/charge on historical
+        # events, so a cached report no longer matches the books.
+        report_cache.clear_report_cache()
+    return result

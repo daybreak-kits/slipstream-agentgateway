@@ -221,10 +221,11 @@ def test_null_latency_columns_do_not_break_the_fast_path(engine_and_sessionmaker
                 assert block[key] is None or isinstance(block[key], int)
 
 
-def test_latency_report_runs_one_statement_per_block_not_per_quantile(
+def test_latency_report_runs_three_statements_for_all_calibres(
     engine_and_sessionmaker,
 ) -> None:
-    """Regression guard for the W6 ticket 70 fix: statements must not scale with ranks."""
+    """Regression guard for W6 tickets 70/71: statements scale with neither the
+    number of ranks nor the number of calibres (paired / all-sample / flat)."""
     engine, factory = engine_and_sessionmaker
     _seed(factory, [{"ttft": (i % 50) + 1, "duration": (i % 100) + 1} for i in range(40)])
     statements: list[str] = []
@@ -241,5 +242,6 @@ def test_latency_report_runs_one_statement_per_block_not_per_quantile(
             aggregates.latency_report(session, from_ms=AT - DAY_MS, to_ms=AT + DAY_MS)
     finally:
         event.remove(engine, "before_cursor_execute", _record)
-    # two COUNTs + one ranked pass per block (paired ttft, paired total, all ttft, all total)
-    assert len(statements) == 6, statements
+    # one aggregate (counters + every calibre's sample count) and one ranked
+    # pass per column; the calibres share the sort through a running count.
+    assert len(statements) == 3, statements

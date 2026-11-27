@@ -451,6 +451,31 @@ class GatewayUsageEventORM(Base):
         # visible user into one range seek instead of a window scan. Created by
         # migration 0002, declared here so autogenerate does not drop it.
         Index("ix_gateway_usage_events_charge_user_started", "charge_user_id", "started_at_ms"),
+        # W10 ticket 71: the dashboard window scans read only these two column
+        # sets, so a covering index serves them without touching the table row
+        # (ADR-022 window reports). Created by migration 0004, declared here so
+        # autogenerate does not drop them and test databases match production.
+        Index(
+            "ix_gateway_usage_events_report_window",
+            "started_at_ms",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "http_status",
+            "duration_ms",
+            "time_to_first_token_ms",
+        ),
+        Index(
+            "ix_gateway_usage_events_window_money",
+            "started_at_ms",
+            "charge_currency",
+            "charge_amount_micro",
+            "charge_status",
+            "cost_currency",
+            "cost_amount_micro",
+            "cost_status",
+        ),
     )
 
     api_key_ref: Mapped[ApiKeyORM | None] = relationship(
