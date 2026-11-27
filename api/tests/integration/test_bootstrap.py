@@ -64,12 +64,19 @@ def test_bootstrap_preferences_follow_the_saved_theme(client):
     assert client.get("/api/v1/auth/preferences").status_code == 404
 
 
+#: 票 74 起 /api/v1/gateway/runtime 额外带三个部署细节（原免登录 health 的字段）；
+#: bootstrap 的 gateway 块仍只带基础探测字段，两者在去掉这三个键后逐字相等。
+RUNTIME_DETAIL_KEYS = {"adapter", "ir_version", "data_plane_port"}
+
+
 def test_bootstrap_gateway_block_is_the_runtime_payload(client):
     runtime = client.get("/api/v1/gateway/runtime")
     assert runtime.status_code == 200, runtime.text
 
     body = client.get("/api/v1/bootstrap").json()
-    assert body["gateway"] == runtime.json()
+    base_block = {k: v for k, v in runtime.json().items() if k not in RUNTIME_DETAIL_KEYS}
+    assert body["gateway"] == base_block
+    assert RUNTIME_DETAIL_KEYS.isdisjoint(body["gateway"])
     # 配置判定跟运行态同一份字段（右上角与系统状态页都读它）
     assert body["gateway"]["config_state"] in {"ok", "abnormal", "unknown"}
     assert body["gateway"]["config_state_label"]
