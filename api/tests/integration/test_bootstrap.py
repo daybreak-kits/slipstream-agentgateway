@@ -60,7 +60,8 @@ def test_bootstrap_preferences_follow_the_saved_theme(client):
 
     body = client.get("/api/v1/bootstrap").json()
     assert body["preferences"] == {"theme": "dark"}
-    assert body["preferences"] == client.get("/api/v1/auth/preferences").json()
+    # 被启动接口取代的读取端点已经删掉（票 66），写入口仍是 PUT。
+    assert client.get("/api/v1/auth/preferences").status_code == 404
 
 
 def test_bootstrap_gateway_block_is_the_runtime_payload(client):

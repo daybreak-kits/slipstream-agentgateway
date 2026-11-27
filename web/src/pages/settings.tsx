@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
 import { queryOptions } from "@/lib/query-options";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences, useSaveProfile } from "@/lib/settings-ia";
@@ -125,15 +124,16 @@ function PasswordTile() {
 
 /** 用户设置·个人资料：显示名可改，用户名/角色只读。 */
 function ProfileSection() {
-  const me = useQuery({ queryKey: AUTH_ME_QUERY_KEY, queryFn: fetchMe, ...queryOptions.detail() });
+  // 票 66：身份来自启动接口（Providers 已经取过），设置页不再单独发 auth/me。
+  const { me, isPending } = usePermissions();
   const saveProfile = useSaveProfile();
   const [name, setName] = useState("");
 
   useEffect(() => {
-    if (me.data?.name) setName(me.data.name);
-  }, [me.data?.name]);
+    if (me?.name) setName(me.name);
+  }, [me?.name]);
 
-  if (me.isPending)
+  if (isPending)
     return (
       <SettingsGrid>
         {Array.from({ length: 3 }, (_, i) => (
@@ -142,7 +142,7 @@ function ProfileSection() {
       </SettingsGrid>
     );
 
-  const current = me.data;
+  const current = me;
   if (!current) {
     return (
       <SettingsGrid>
@@ -151,7 +151,7 @@ function ProfileSection() {
           hint="未取得登录身份"
           className="md:col-span-3 xl:col-span-6"
         >
-          <Button variant="outline" size="sm" onClick={() => void me.refetch()}>
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
             重试
           </Button>
         </SettingsTile>
@@ -206,7 +206,7 @@ function ProfileSection() {
       <PasswordTile />
       <SettingsTile
         title="权限"
-        hint="来自 /api/v1/auth/me，前端只用于显隐，后端仍强制校验。"
+        hint="来自启动接口的 user.permissions，前端只用于显隐，后端仍强制校验。"
         className="md:col-span-3 xl:col-span-3"
       >
         <div className="flex flex-wrap gap-1">

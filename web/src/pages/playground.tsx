@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import type { LogRow } from "@/components/logs/types";
 import { controlPlane, isMockMode } from "@/lib/control-plane";
 import { formatDuration } from "@/lib/format";
-import { AUTH_ME_QUERY_KEY, fetchMe } from "@/lib/auth";
+import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import {
   chatMessages,
@@ -126,17 +126,14 @@ export function PlaygroundPage() {
     return () => window.clearTimeout(timer);
   }, [state]);
 
+  // 票 66：身份与权限来自启动接口，试验台不再单独发 auth/me。
+  const { me, permissions } = usePermissions();
+
   // 默认模型只看第一页（25 条）；参数面板按当前模型名再做一次服务端精确搜索，
   // 不再假设「第一页 50 条 = 全部模型」（票 53）。
   const modelsQuery = useQuery({
     queryKey: ["playground", "models", "default"],
     queryFn: async () => (await controlPlane.playground.myModels({ pageSize: 25 })).items,
-    ...queryOptions.detail(),
-  });
-
-  const meQuery = useQuery({
-    queryKey: AUTH_ME_QUERY_KEY,
-    queryFn: fetchMe,
     ...queryOptions.detail(),
   });
 
@@ -168,9 +165,9 @@ export function PlaygroundPage() {
     setParams((prev) => ({ ...prev, thinkingMode: chatParams.normalizeThinking(declaredDefault) }));
   }, [modelInfoName, declaredDefault]);
 
-  const permissions = meQuery.data?.permissions ?? [];
+  // 票 66：身份与权限来自启动接口，试验台不再单独发 auth/me。
   const canSeeCost =
-    permissions.length > 0 ? permissions.includes("billing:cost") : meQuery.data?.role === "admin";
+    permissions.length > 0 ? permissions.includes("billing:cost") : me?.role === "admin";
 
   useEffect(() => {
     const list = modelsQuery.data;

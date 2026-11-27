@@ -249,16 +249,16 @@ def main() -> int:
 
         c.check("GET /api/v1/audit-logs?limit=0 -> 422", check_audit_limit_guard)
 
-        def check_latest_revision() -> None:
-            resp = c.get("/api/v1/config/revisions/latest")
-            if resp.status_code == 404:
-                body = resp.json()
-                assert body.get("code") == "NOT_FOUND", body
+        def check_bootstrap_revision() -> None:
+            # 票 66：最新配置版本随启动接口带回（latest 端点已删）。
+            body = c.ok(c.get("/api/v1/bootstrap"))
+            assert {"user", "preferences", "gateway", "config", "backend"} <= set(body), body
+            latest = body["config"]["latest_revision"]
+            if latest is None:
                 raise AssertionError("SKIP: 库里还没有配置版本（先跑 /api/v1/config/apply 或 seed）")
-            body = c.ok(resp)
-            assert {"id", "status", "operator", "created_at_ms"} <= set(body), body
+            assert {"id", "status", "operator", "created_at_ms"} <= set(latest), latest
 
-        c.check("GET /api/v1/config/revisions/latest", check_latest_revision)
+        c.check("GET /api/v1/bootstrap（含最新配置版本）", check_bootstrap_revision)
 
         def check_config_status() -> None:
             body = c.ok(c.get("/api/v1/config/status"))

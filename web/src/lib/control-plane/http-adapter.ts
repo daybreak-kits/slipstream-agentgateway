@@ -48,8 +48,9 @@ import type {
   UserTreeNode,
 } from "@/types";
 
-import { apiErrorFromResponse, networkError, timeoutError, ApiError } from "./errors";
+import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiError } from "./errors";
 import type { ControlPlane } from "./operations";
+import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
 import type { AvailabilityPatchResult, ModelsOperations } from "./operations/models";
 import type { LogListQuery, LogsOperations } from "./operations/logs";
 import type {
@@ -543,7 +544,7 @@ async function loginFailureMessage(response: Response): Promise<string> {
 
 /**
  * 控制台会话的 HTTP 实现：登录/退出沿用直连 fetch 语义（401 是业务结果，
- * 不能走通用请求层的「跳登录」分支），me 的 401/403 归一为 null。
+ * 不能走通用请求层的「跳登录」分支）。当前身份随启动接口带回（票 66）。
  */
 export function createHttpAuth(): AuthOperations {
   const base = API_BASE;
@@ -566,16 +567,6 @@ export function createHttpAuth(): AuthOperations {
         };
       }
     },
-    me: async (): Promise<AdminIdentity | null> => {
-      try {
-        const response = await fetch(base + "/api/v1/auth/me", { credentials: "include" });
-        if (response.status === 401 || response.status === 403) return null;
-        if (!response.ok) return null;
-        return (await response.json()) as AdminIdentity;
-      } catch {
-        return null;
-      }
-    },
     logout: async (): Promise<void> => {
       try {
         await fetch(base + "/api/v1/auth/logout", { method: "POST", credentials: "include" });
@@ -586,13 +577,37 @@ export function createHttpAuth(): AuthOperations {
   };
 }
 
+/**
+ * 启动接口的 HTTP 实现（票 66 丙-3）：打开界面时壳层唯一的一次首屏请求。
+ *
+ * 401/403 归一为 null（= 未登录，与 auth.me 同语义，不能触发通用请求层的「跳登录」
+ * 副作用）；网络/5xx 照常抛出，首屏不把「后端不可达」伪装成「没登录」。
+ */
+export function createHttpBootstrap(): BootstrapOperations {
+  const base = API_BASE;
+  return {
+    load: async (): Promise<BootstrapPayload | null> => {
+      let response: Response;
+      try {
+        response = await fetch(base + "/api/v1/bootstrap", { credentials: "include" });
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        throw networkError(
+          "无法连接控制面 API：" + base + "（" + String((error as Error).message) + "）",
+        );
+      }
+      if (response.status === 401 || response.status === 403) return null;
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      return (await response.json()) as BootstrapPayload;
+    },
+  };
+}
+
 /** 用户/运营设置的 HTTP 实现。 */
 export function createHttpSettings(request: HttpRequester): SettingsOperations {
   return {
     connection: (options) =>
       request<ConnectionInfo>({ method: "GET", path: "/api/v1/connection", options }),
-    preferences: (options) =>
-      request<UserPreferences>({ method: "GET", path: "/api/v1/auth/preferences", options }),
     savePreferences: (next) =>
       request<UserPreferences>({ method: "PUT", path: "/api/v1/auth/preferences", body: next }),
     saveProfile: async (body) => {
@@ -993,6 +1008,7 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     clientKeys: createHttpClientKeys(request),
     roles: createHttpRoles(request),
     auth: createHttpAuth(),
+    bootstrap: createHttpBootstrap(),
     settings: createHttpSettings(request),
     config: createHttpConfig(request),
     governance: createHttpGovernance(request),

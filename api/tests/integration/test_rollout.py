@@ -104,7 +104,10 @@ def test_apply_endpoint_records_the_principal(engine_and_sessionmaker, client):
         assert row is not None and row.operator == body["operator"]
 
 
-def test_latest_revision_endpoint_uses_the_same_response_model(engine_and_sessionmaker, client):
+def test_bootstrap_carries_the_latest_revision_with_the_same_response_model(
+    engine_and_sessionmaker, client
+):
+    """票 66：latest 端点并入启动接口，形状仍是 ConfigRevisionOut。"""
     _, factory = engine_and_sessionmaker
     with factory() as session:
         session.add(
@@ -120,9 +123,9 @@ def test_latest_revision_endpoint_uses_the_same_response_model(engine_and_sessio
             )
         )
         session.commit()
-    response = client.get("/api/v1/config/revisions/latest")
+    response = client.get("/api/v1/bootstrap")
     assert response.status_code == 200, response.text
-    body = response.json()
+    body = response.json()["config"]["latest_revision"]
     assert body["id"] == "rev_latest"
     assert body["status"] == "active"
     assert body["operator"] == "seed"

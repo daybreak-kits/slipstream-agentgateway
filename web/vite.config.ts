@@ -39,7 +39,9 @@ function vendorChunk(id: string): string | undefined {
  * 这里在 outputOptions（模块图已完整）里算出「从 src/main.tsx 静态可达」的模块集合，
  * 然后按下面的规则分桶：
  *   - 路由入口 src/pages/* 保持独立，路由级 lazy 与分包不变；
- *   - main.tsx / app.tsx / routes.ts 留在入口 chunk 里，懒加载路由表留在入口；
+ *   - main.tsx / app.tsx / routes.ts / lib/page-modules.ts（页面懒加载表）与
+ *     lib/route-preload.ts 留在入口 chunk 里：懒加载路由表必须留在入口，
+ *     scripts/bundle-budget.mjs 靠入口里的 import("./dashboard-*.js") 认路由级分包；
  *   - 入口已经静态可达的首屏模块 → app-shell（无论如何都在首包，合并进一个文件不增加首包体积）；
  *   - 页面侧共享的 UI 组件 → ui-kit，页面侧的 lib/generated → app-core；
  *   - 其余模块交给 Rollup 默认算法（页面私有代码仍按路由分包）。
@@ -68,7 +70,13 @@ function chunkStrategy(): Plugin {
         const sourcePath = normalized.match(/\/web\/src\/(.*)$/)?.[1];
         if (!sourcePath) return undefined;
         if (sourcePath.startsWith("pages/")) return undefined;
-        if (sourcePath === "main.tsx" || sourcePath === "app.tsx" || sourcePath === "routes.ts")
+        if (
+          sourcePath === "main.tsx" ||
+          sourcePath === "app.tsx" ||
+          sourcePath === "routes.ts" ||
+          sourcePath === "lib/page-modules.ts" ||
+          sourcePath === "lib/route-preload.ts"
+        )
           return undefined;
         if (entryReachable.has(id)) return "app-shell";
         if (sourcePath.startsWith("components/ui/")) return "ui-kit";

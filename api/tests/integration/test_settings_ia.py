@@ -64,14 +64,19 @@ def test_connection_update_validates_and_persists(client):
 
 
 def test_preferences_roundtrip_and_defaults(client):
-    """票 63：偏好只剩主题；旧的通知/简介字段不再接受、也不再返回。"""
-    defaults = client.get("/api/v1/auth/preferences").json()
+    """票 63：偏好只剩主题；旧的通知/简介字段不再接受、也不再返回。
+
+    票 66：读走启动接口（GET /auth/preferences 已删），写仍走 PUT。
+    """
+    defaults = client.get("/api/v1/bootstrap").json()["preferences"]
     assert defaults == {"theme": "system"}
+    # 被启动接口取代的读取端点已经删掉，不是「还在但没人调」
+    assert client.get("/api/v1/auth/preferences").status_code == 404
 
     saved = client.put("/api/v1/auth/preferences", json={"theme": "dark"})
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"theme": "dark"}
-    assert client.get("/api/v1/auth/preferences").json() == {"theme": "dark"}
+    assert client.get("/api/v1/bootstrap").json()["preferences"] == {"theme": "dark"}
 
     rejected = client.put("/api/v1/auth/preferences", json={"theme": "neon"})
     assert rejected.status_code == 422
@@ -84,7 +89,7 @@ def test_preferences_roundtrip_and_defaults(client):
     ):
         response = client.put("/api/v1/auth/preferences", json={"theme": "dark", **legacy})
         assert response.status_code == 422, (legacy, response.text)
-    assert client.get("/api/v1/auth/preferences").json() == {"theme": "dark"}
+    assert client.get("/api/v1/bootstrap").json()["preferences"] == {"theme": "dark"}
 
 
 def test_profile_display_name_update(client):
@@ -99,4 +104,4 @@ def test_profile_display_name_update(client):
 
 def test_connection_requires_authentication(anon_client):
     assert anon_client.get("/api/v1/connection").status_code == 401
-    assert anon_client.get("/api/v1/auth/preferences").status_code == 401
+    assert anon_client.get("/api/v1/bootstrap").status_code == 401

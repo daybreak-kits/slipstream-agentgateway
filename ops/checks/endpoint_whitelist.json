@@ -9,15 +9,9 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/config/revisions/latest",
-      "reason": "最新一条配置版本：W4/W5 的「配置版本」页签用它显示当前生效版本，界面入口在那一波接。",
-      "consumer": "W4/W5 配置版本页签"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/config/revisions/diff",
-      "reason": "配置版本文字对比（票57）：票61 的配置版本页会接「对比」抽屉，支持两条版本或一条版本与当前运行版本；接线后从白名单删除。",
-      "consumer": "票 61 配置版本页"
+      "path": "/api/v1/auth/me",
+      "reason": "界面已改走启动接口 GET /api/v1/bootstrap（票 66），这条路只剩运维冒烟 smoke_api.py、浏览器验收 acceptance_browser.mjs / w6_acceptance.mjs 与后端集成测试在探测会话；PATCH /api/v1/auth/me（改显示名）仍在用，所以路径保留。",
+      "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
     },
     {
       "method": "GET",
@@ -30,30 +24,6 @@
       "path": "/api/v1/fx",
       "reason": "手工汇率写入口：W5 票 68 会用运营设置的接口取代它，取代上线后这两条一起删除；过渡期给运维与验收脚本用。",
       "consumer": "运维/验收脚本，W5 票 68 取代"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/reports/margin",
-      "reason": "毛利报表：W5 把它并进数据看板（不单独给入口），并进去之后从白名单删除。",
-      "consumer": "W5 并入数据看板"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/usage/pull",
-      "reason": "手动增量拉取用量：W4 接到使用日志页的「刷新」按钮上，现在只有后台定时任务与测试在用。",
-      "consumer": "W4 日志页刷新按钮"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/gateway/runtime",
-      "reason": "票60右上角状态与系统状态分区接入：W4 先交付只读运行态（在线/版本/同步/配置判定），界面由票 60 的右上角基座网关状态与系统状态分区消费；接线后从白名单删除。",
-      "consumer": "票 60 右上角状态与系统状态分区"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/notifications",
-      "reason": "通知中心（票58）：每次从现有数据现算的通知列表与未读数，供票 69 的右上角通知中心轮询消费；接线后从白名单删除。",
-      "consumer": "票 69 通知中心"
     }
   ]
 }

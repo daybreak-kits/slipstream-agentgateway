@@ -1,12 +1,5 @@
 import { clone } from "./memory-adapter";
-import {
-  MOCK_ADMIN,
-  MOCK_CUSTOMER,
-  mockLoggedIn,
-  mockSession,
-  setMockLoggedIn,
-  setMockSession,
-} from "./memory/fixtures";
+import { MOCK_ADMIN, MOCK_CUSTOMER, setMockLoggedIn, setMockSession } from "./memory/fixtures";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
 
 const BAD_CREDENTIALS = "用户名或密码错误（mock 演示账号：admin / user01，密码 admin12345）";
@@ -23,8 +16,6 @@ export function createMemoryAuth(): AuthOperations {
       setMockLoggedIn(true);
       return { kind: "ok", user: clone(session) as AdminIdentity };
     },
-    me: async (): Promise<AdminIdentity | null> =>
-      mockLoggedIn ? (clone(mockSession) as AdminIdentity) : null,
     logout: async (): Promise<void> => {
       setMockLoggedIn(false);
     },

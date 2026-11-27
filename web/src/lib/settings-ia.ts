@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { AUTH_ME_QUERY_KEY } from "./auth";
+import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "./bootstrap";
 import { controlPlane } from "./control-plane";
 import { queryOptions } from "./query-options";
 import { applyTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
@@ -9,7 +9,6 @@ import type { ConnectionInfo, UserPreferences } from "@/types";
 /** ticket 16：用户设置 / 运营设置的数据层，读写既有控制面接口。 */
 
 export const CONNECTION_QUERY_KEY = ["settings", "connection"] as const;
-export const PREFERENCES_QUERY_KEY = ["auth", "preferences"] as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: "system",
@@ -37,11 +36,6 @@ export async function fetchConnection(): Promise<ConnectionInfo> {
   return controlPlane.settings.connection();
 }
 
-export async function fetchPreferences(): Promise<UserPreferences> {
-  const payload = await controlPlane.settings.preferences();
-  return { ...DEFAULT_PREFERENCES, ...payload };
-}
-
 export async function savePreferences(next: UserPreferences): Promise<UserPreferences> {
   return controlPlane.settings.savePreferences(next);
 }
@@ -60,30 +54,30 @@ export function useConnection() {
   });
 }
 
-/** 读偏好并把主题落到本浏览器（服务端是跨浏览器真源，localStorage 只做首屏加速）。 */
+/**
+ * 读偏好并把主题落到本浏览器（服务端是跨浏览器真源，localStorage 只做首屏加速）。
+ *
+ * 票 66 丙-3：偏好随启动接口一次带回，不再单独发 GET /auth/preferences；保存后
+ * 直接改启动缓存，顶栏与设置页立刻看到同一份值。
+ */
 export function usePreferencesSync(): {
   preferences: UserPreferences;
   theme: Theme;
   isLoading: boolean;
 } {
-  const query = useQuery({
-    queryKey: PREFERENCES_QUERY_KEY,
-    queryFn: fetchPreferences,
-    ...queryOptions.detail(),
-    retry: false,
-  });
-  const preferences = query.data ?? DEFAULT_PREFERENCES;
+  const bootstrap = useBootstrap();
+  const preferences = bootstrap.data?.preferences ?? DEFAULT_PREFERENCES;
   const theme = preferences.theme;
   // 只有拿到服务端数据才回写本地主题；请求失败时保留本浏览器已有选择。
   if (
-    query.data &&
+    bootstrap.data &&
     typeof window !== "undefined" &&
     localStorage.getItem(THEME_STORAGE_KEY) !== theme
   ) {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
     applyTheme(theme);
   }
-  return { preferences, theme, isLoading: query.isPending };
+  return { preferences, theme, isLoading: bootstrap.isPending };
 }
 
 export function useSavePreferences() {
@@ -91,7 +85,9 @@ export function useSavePreferences() {
   return useMutation({
     mutationFn: savePreferences,
     onSuccess: (data) => {
-      queryClient.setQueryData(PREFERENCES_QUERY_KEY, data);
+      queryClient.setQueryData(BOOTSTRAP_QUERY_KEY, (previous) =>
+        previous ? { ...previous, preferences: data } : previous,
+      );
       localStorage.setItem(THEME_STORAGE_KEY, data.theme);
       applyTheme(data.theme);
     },
@@ -103,7 +99,7 @@ export function useSaveProfile() {
   return useMutation({
     mutationFn: saveProfile,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     },
   });
 }

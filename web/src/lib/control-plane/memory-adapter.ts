@@ -28,6 +28,7 @@ import { createMemoryOnboarding } from "./memory-onboarding";
 import { createMemorySystem } from "./memory-system";
 import * as fixtures from "./memory/fixtures";
 import { createMemoryAuth } from "./memory-auth";
+import { createMemoryBootstrap } from "./memory-bootstrap";
 import { createMemoryClientKeys } from "./memory-keys";
 import { createMemoryConfig } from "./memory-config";
 import { createMemoryGovernance } from "./memory-governance";
@@ -950,6 +951,7 @@ export function createMemoryControlPlane(): ControlPlane {
     clientKeys: createMemoryClientKeys(),
     roles: createMemoryRoles(),
     auth: createMemoryAuth(),
+    bootstrap: createMemoryBootstrap(),
     settings: createMemorySettings(),
     config: createMemoryConfig(),
     governance: createMemoryGovernance(),
