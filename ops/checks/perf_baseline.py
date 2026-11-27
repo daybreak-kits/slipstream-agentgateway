@@ -44,14 +44,21 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 API_ROOT = REPO_ROOT / "api"
+#: 本工作树的后端源码。venv 是共享的，它的 editable 安装指向主仓 api/src（pth），
+#: 不把本树放到 sys.path 最前面就会静默量到另一份代码（曾撞上「库 0003、代码要
+#: 0002」的结构检查）。必须先于任何 l0*/server 导入生效。
+API_SRC = API_ROOT / "src"
+if str(API_SRC) not in sys.path:
+    sys.path.insert(0, str(API_SRC))
 SEED_SCRIPT = API_ROOT / "scripts" / "seed_baseline.py"
 BROWSER_SCRIPT = Path(__file__).resolve().parent / "perf_home_ready.mjs"
 CHECK_BUNDLE = REPO_ROOT / "web" / "scripts" / "check-bundle.mjs"
@@ -219,10 +226,20 @@ def _import_platform() -> dict[str, Any]:
     """环境变量就位后再导入应用模块（settings 带缓存，导入时机很关键）。"""
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
+    import l04_repo.base as repo_base  # noqa: PLC0415
     from l04_repo.base import make_engine, make_sessionmaker  # noqa: PLC0415
     from l06_api.deps import SESSION_COOKIE  # noqa: PLC0415
     from server import create_app  # noqa: PLC0415
 
+    loaded = Path(repo_base.__file__).resolve()
+    if API_SRC.resolve() not in loaded.parents:
+        raise SystemExit(
+            "量法导入的是另一份后端代码（"
+            + str(loaded)
+            + "），不是本工作树 "
+            + str(API_SRC)
+            + "：共享 venv 的 editable 安装指向主仓，先修 sys.path 再量"
+        )
     return {
         "TestClient": TestClient,
         "create_app": create_app,
@@ -304,7 +321,9 @@ def _measure_lists(platform: dict[str, Any], app: Any, token: str, runs: int) ->
     client = _client(platform, app, token)
     for key, label, path, params in queries:
         client.get(path, params=params)  # 预热一次，把连接/缓存建起来
-        values, statuses = _timed(lambda: client.get(path, params=params), runs)
+        values, statuses = _timed(
+            lambda path=path, params=params: client.get(path, params=params), runs
+        )
         note = ""
         if any(status != 200 for status in statuses):
             note = "非 200：" + ",".join(str(status) for status in statuses)
@@ -404,8 +423,8 @@ def _measure_save(
     note: str,
     authoritative: bool,
 ) -> Row:
-    from l06_api.adapter_factory import get_adapter  # noqa: PLC0415
     from l03_adapters.fake import FakeAdapter  # noqa: PLC0415
+    from l06_api.adapter_factory import get_adapter  # noqa: PLC0415
 
     model_id, version = _pick_toggle_model(factory)
     if unit == "fake":
@@ -615,23 +634,26 @@ def _measure_home(args: argparse.Namespace, work: Path, database_url: str) -> Ro
         _wait_health(base)
         out_dir = work / "browser"
         out_dir.mkdir(parents=True, exist_ok=True)
+        command = [
+            node,
+            str(BROWSER_SCRIPT),
+            "--base",
+            base,
+            "--runs",
+            str(args.runs),
+            "--user",
+            args.admin_user,
+            "--pass",
+            args.admin_password,
+            "--out",
+            str(out_dir),
+            "--json",
+            str(work / "home.json"),
+        ]
+        if channel:
+            command += ["--channel", channel]
         completed = subprocess.run(
-            [
-                node,
-                str(BROWSER_SCRIPT),
-                "--base",
-                base,
-                "--runs",
-                str(args.runs),
-                "--user",
-                args.admin_user,
-                "--pass",
-                args.admin_password,
-                "--out",
-                str(out_dir),
-                "--json",
-                str(work / "home.json"),
-            ],
+            command,
             cwd=str(REPO_ROOT),
             capture_output=True,
             text=True,
@@ -872,8 +894,8 @@ def _measure_delete(
     先重新登录一次：W10 票 34 是「一个账号只有一个活会话」，前面的浏览器量法会用
     同一个账号登录，把这里的会话挤掉（--browser on 时实测过 401）。
     """
-    from l06_api.adapter_factory import get_adapter  # noqa: PLC0415
     from l03_adapters.fake import FakeAdapter  # noqa: PLC0415
+    from l06_api.adapter_factory import get_adapter  # noqa: PLC0415
 
     app.dependency_overrides[get_adapter] = lambda: FakeAdapter()
     login_client = platform["TestClient"](app)
