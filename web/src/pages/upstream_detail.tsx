@@ -119,7 +119,7 @@ export function UpstreamDetailPage() {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
 
-  // 票 64：新建上游保存成功后自动打开「获取上游模型」——弹窗打开即拉取，
+  // 票 64：新建上游保存成功后自动打开「拉取模型弹窗」——弹窗打开即拉取，
   // 把「保存 → 切页签 → 拉取 → 导入」压成一次；state 只读一次，读完清掉。
   const openDiscoverAfterCreate =
     (location.state as { openDiscover?: boolean } | null)?.openDiscover === true;

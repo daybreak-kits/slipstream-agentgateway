@@ -271,10 +271,7 @@ function UpstreamTab() {
   const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "asc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
   const q = useQuery({
@@ -748,10 +745,7 @@ function PublicTab() {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "asc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   // 服务端列表（票 53）：搜索/排序/翻页走请求，返回当前页与总数。
   const q = useQuery({

@@ -50,10 +50,7 @@ export function ClientKeysPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "desc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   const qKeys = useQuery({
     queryKey: [...KEYS_QUERY_KEY, "server", search, statusFilter, offset, pageSize, sortParam],

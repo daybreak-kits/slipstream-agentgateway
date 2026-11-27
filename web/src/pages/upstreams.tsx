@@ -65,10 +65,7 @@ export function UpstreamsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "asc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
   const sortParam = serverSortParam(sort);
 
