@@ -29,23 +29,6 @@ src/l05_service/usage_ingest.py	assignment	Incompatible types in assignment (exp
 src/l05_service/usage_ingest.py	assignment	Incompatible types in assignment (expression has type "Sequence[UserORM]", variable has type "Sequence[ApiKeyORM]")
 src/l06_api/money_filter.py	assignment	Incompatible types in assignment (expression has type "list[tuple[Any, Any]]", variable has type "dict[Any, Any]")
 src/l06_api/money_filter.py	attr-defined	"dict[Any, Any]" has no attribute "append"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	arg-type	Argument 3 to "PlaygroundParam" has incompatible type "None"; expected "FieldInfo"
-src/l06_api/playground.py	call-overload	No overload variant of "create_model" matches argument types "str", "str", "dict[str, tuple[Any, FieldInfo]]"
 src/l06_api/routers_apikeys.py	union-attr	Item "None" of "ApiKeyORM | None" has no attribute "name"
 src/l06_api/routers_ops.py	valid-type	Variable "l06_api.playground.PlaygroundRequest" is not valid as a type
 src/l07_jobs/runner.py	operator	"object" not callable
