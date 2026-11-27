@@ -239,7 +239,16 @@ def test_rollback_refills_key_files_that_a_later_save_pruned(
     key_file = _keys_dir() / f"{second_id}#1.key"
     assert key_file.exists(), "下发应把第二上游的密钥文件写到受管目录"
 
+    # ADR-037 第 5 条之后只有人工下发的版本能回滚：改一次公开模型名再手动下发，
+    # 得到一条包含第二上游的「人工」版本作为这次回滚的目标。
+    with factory() as session:
+        _rename_public(session, "flagship-rollback-target")
+        session.commit()
+    applied = client.post("/api/v1/config/apply", json={"reason": "manual-with-second"})
+    assert applied.status_code == 200, applied.text
     rev_with_second = _revisions(factory)[-1]
+    assert rev_with_second.id == applied.json()["id"]
+    assert rev_with_second.trigger == "manual"
     assert second_id in rev_with_second.artifact
 
     disabled = client.patch(f"/api/v1/upstreams/{second_id}", json={"enabled": False})
@@ -287,7 +296,8 @@ def test_failed_rollback_is_archived_independently_and_keeps_the_old_config(
     seed_channel(engine, factory)
     adapter = _serving_adapter()
     with factory() as session:
-        save_and_apply(session, adapter, "tester", reason="rev-a")
+        # 回滚目标必须是人工下发的版本（ADR-037 第 5 条），所以第一条明确用人工。
+        save_and_apply(session, adapter, "tester", reason="rev-a", trigger=TriggerKind.MANUAL)
     with factory() as session:
         _rename_public(session, "flagship-rev-b")
         save_and_apply(session, adapter, "tester", reason="rev-b")
@@ -431,3 +441,36 @@ def test_rollback_to_a_summary_only_revision_is_rejected(
     body = response.json()
     assert "摘要" in body["message"]
     assert body["details"].get("revision") == summary.id
+
+
+def test_rollback_to_an_auto_revision_is_rejected(
+    client, engine_and_sessionmaker, tmp_path
+) -> None:
+    """ADR-037 第 5 条：自动调整的版本不能从接口回滚，且不留下任何痕迹。"""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _adapter(tmp_path)
+    with factory() as session:
+        first = save_and_apply(session, adapter, "tester", reason="first")
+    assert first.revision is not None and first.revision.trigger == "auto"
+
+    with factory() as session:
+        _rename_public(session, "flagship-auto-only")
+        auto = save_and_apply(session, adapter, "tester", reason="auto-change")
+    assert auto.revision is not None and auto.revision.trigger == "auto"
+    active_id = auto.revision.id
+    before = [row.id for row in _revisions(factory)]
+
+    response = client.post(f"/api/v1/config/rollback/{active_id}")
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "VALIDATION_ERROR"
+    assert body["message"] == (
+        "自动调整的版本不作为回滚目标；如需回到那一刻的配置，请选择相邻的人工下发版本"
+    )
+    assert body["details"].get("revision") == active_id
+    rows = _revisions(factory)
+    assert [row.id for row in rows] == before
+    assert [row.id for row in rows if row.trigger == "rollback"] == []
+    assert [row.id for row in rows if row.status == "active"] == [active_id]

@@ -151,7 +151,9 @@ def list_upstreams(
     """Upstream list: server paging, q over name/alias/base_url, enabled filter.
 
     Sort keys: name、created_at_ms、updated_at_ms (default created_at_ms.asc,
-    id as the stable tie-break). Total is exact (configuration table).
+    id as the stable tie-break). Total is exact (configuration table). Without
+    an explicit sort/order the disabled rows are listed last; an explicit sort
+    is strict.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(
@@ -160,6 +162,7 @@ def list_upstreams(
         default="created_at_ms",
         order=order,
     )
+    strict_sort = bool((sort or "").strip() or (order or "").strip())
     statement = select(UpstreamORM)
     clause = keyword_clause([UpstreamORM.name, UpstreamORM.alias, UpstreamORM.base_url], q)
     if clause is not None:
@@ -172,6 +175,7 @@ def list_upstreams(
         column=UPSTREAM_SORTS[key],
         descending=descending,
         tiebreak=UpstreamORM.id,
+        closed_last=None if strict_sort else UpstreamORM.enabled.is_(False),
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     return ListEnvelope(
@@ -232,7 +236,11 @@ def batch_delete_keys(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    """ADR-026 ②: keys are equal peers, so removal is per-key with a report."""
+    """ADR-026 ② + ADR-027 修订注记: keys are equal peers, removal is all-or-nothing.
+
+    A missing id or a set that would leave no key answers 409 CONFLICT and no key
+    is deleted; the success response still reports every key as ok.
+    """
     upstream = _load(session, upstream_id)
     result = upstream_ops.batch_delete_keys(
         session, upstream, ids=payload.ids, secret_box=_secret_box()

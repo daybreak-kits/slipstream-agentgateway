@@ -263,11 +263,15 @@ def list_users(
     """Scoped user list: admin sees all, 分销商 its subtree, others only self.
 
     q searches display name and username; filters role/status/parent_user_id.
-    Sort keys: name、created_at_ms、balance_micro (default created_at_ms.asc,
-    id tie-break). Total is exact (users are a small table).
+    Sort keys: name、created_at_ms、balance_micro (default created_at_ms.desc,
+    id tie-break). Total is exact (users are a small table). Without an explicit
+    sort/order the rows that are not active are listed last.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(sort, allowed=USER_SORTS, default="created_at_ms", order=order)
+    strict_sort = bool((sort or "").strip() or (order or "").strip())
+    if not strict_sort:
+        descending = True
     statement = select(UserORM)
     visible = user_tree.visible_ids(session, principal)
     if visible is not None:
@@ -287,7 +291,11 @@ def list_users(
         statement = statement.where(UserORM.parent_user_id == parent_user_id)
     count = exact_count(session, statement)
     statement = order_by_stable(
-        statement, column=USER_SORTS[key], descending=descending, tiebreak=UserORM.id
+        statement,
+        column=USER_SORTS[key],
+        descending=descending,
+        tiebreak=UserORM.id,
+        closed_last=None if strict_sort else UserORM.status != "active",
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     tree = user_tree.snapshot(session)
@@ -568,12 +576,16 @@ def list_keys(
     """Keys of the users this caller may see (ADR-008/019); admin sees all.
 
     q searches key name/prefix; filters user_id/status. Sort keys:
-    created_at_ms、last_used_at_ms (default created_at_ms.asc, id tie-break).
+    created_at_ms、last_used_at_ms (default created_at_ms.desc, id tie-break).
     The subtree rule is the same one the user routes use, so a branch admin's
     key list stops at its own branch instead of leaking sibling key metadata.
+    Without an explicit sort/order keys that are not active are listed last.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(sort, allowed=API_KEY_SORTS, default="created_at_ms", order=order)
+    strict_sort = bool((sort or "").strip() or (order or "").strip())
+    if not strict_sort:
+        descending = True
     statement = select(ApiKeyORM)
     visible = user_tree.visible_ids(session, principal)
     if visible is not None:
@@ -593,7 +605,11 @@ def list_keys(
         statement = statement.where(ApiKeyORM.status == status)
     count = exact_count(session, statement)
     statement = order_by_stable(
-        statement, column=API_KEY_SORTS[key], descending=descending, tiebreak=ApiKeyORM.id
+        statement,
+        column=API_KEY_SORTS[key],
+        descending=descending,
+        tiebreak=ApiKeyORM.id,
+        closed_last=None if strict_sort else ApiKeyORM.status != "active",
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     return ListEnvelope(

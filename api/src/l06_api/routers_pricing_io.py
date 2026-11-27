@@ -9,9 +9,10 @@ edited through the existing /api/v1/prices/upstream versioned endpoint, and the
 export marks that scope in meta.cache_prices.
 
 Permissions reuse the upstream-model registry keys (no new permission keys):
-export = upstream_models:read, import = upstream_models:write. Cost fields in
-the export response are still removed by the central money filter for callers
-without billing:cost (docs §0.5).
+export = upstream_models:read; import = billing:cost plus upstream_models:write,
+the same pair a single-row price save needs (a batch import is a money write).
+Cost fields in the export response are still removed by the central money filter
+for callers without billing:cost (docs §0.5).
 
 The import body is validated via PriceImportIn.model_validate instead of a
 typed signature parameter: a request model referenced by FastAPI would land in
@@ -48,7 +49,7 @@ def export_prices(session: Session = Depends(session_of)) -> dict:
 @router.post(
     "/api/v1/prices/import",
     response_model=PriceImportResult,
-    dependencies=[Depends(apply_queue_turn)],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def import_prices(
     payload: dict = Body(...),
@@ -58,10 +59,12 @@ def import_prices(
 ) -> dict:
     """Bulk-edit prices from an exported file; rejected batches change nothing.
 
-    After a valid write, each touched model's pending events are re-priced by
-    the same service as the single-row PATCH. The response reports how many
-    were re-priced and how much was deducted; if a deduction crosses the
-    prepaid line, one rollout follows (ticket 42).
+    Money write: needs billing:cost, exactly like the single-row PATCH. Rows may
+    carry a per-row version (the batch editor does); a stale one answers 409 and
+    the whole batch is not applied. After a valid write, each touched model's
+    pending events are re-priced by the same service as the single-row PATCH.
+    The response reports how many were re-priced and how much was deducted; if a
+    deduction crosses the prepaid line, one rollout follows (ticket 42).
     """
     try:
         body = PriceImportIn.model_validate(payload)

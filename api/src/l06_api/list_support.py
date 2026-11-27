@@ -89,16 +89,24 @@ def order_by_stable(
     column: Any,
     descending: bool,
     tiebreak: Any,
+    closed_last: Any | None = None,
 ) -> Select:
     """Primary sort plus a unique tie-breaker (same direction).
 
     The ledger needs this most: many rows share one millisecond, and without
     the id tie-break balance_after_micro appears to jump between refreshes
     (research R08-011). Every list uses the same shape.
+
+    ``closed_last`` is the optional boolean expression that marks a closed row
+    (W6 票10 「关闭的行排在最后」): when given it sorts first, before the chosen
+    column. Callers pass it only for the default view, so an explicit
+    sort/order stays a strict column sort.
     """
     primary = column.desc() if descending else column.asc()
     tie = tiebreak.desc() if descending else tiebreak.asc()
-    return statement.order_by(primary, tie)
+    if closed_last is None:
+        return statement.order_by(primary, tie)
+    return statement.order_by(closed_last.asc(), primary, tie)
 
 
 def contains_ci(column: Any, needle: str) -> Any:

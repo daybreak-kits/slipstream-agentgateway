@@ -30,14 +30,16 @@ from l01_core.timeutil import now_ms
 from l02_domain.models import ApiStyle, ModelType
 from l04_repo.orm import (
     AuditLogORM,
-    ModelTargetORM,
     UpstreamModelORM,
     UpstreamORM,
 )
 from l04_repo.repository import AUDIT_REPO, UPSTREAM_MODEL_REPO, UPSTREAM_REPO
+from l05_service.concurrency import batch_delete_refused
 
 MAX_UPSTREAM_KEYS = 20
 PROBE_TIMEOUT_SECONDS = 8.0
+#: One wording for the "last key is protected" refusal (ADR-026 ⑥).
+LAST_KEY_ERROR = "至少保留一把密钥；如需停止调用请直接停用上游"
 
 #: W10 ticket 33 乙-4: an upstream address only has to be an absolute http(s)
 #: URL with a hostname. Intranet hosts, private IPs and localhost stay allowed
@@ -323,10 +325,7 @@ def delete_key(
     rows = _ensure_rows(session, upstream, secret_box)
     _resolve(rows, key_id)
     if len(rows) <= 1:
-        raise AppError(
-            ErrorCode.CONFLICT,
-            "至少保留一把密钥；如需停止调用请直接停用上游",
-        )
+        raise AppError(ErrorCode.CONFLICT, LAST_KEY_ERROR)
     _save_keys(session, upstream, [row for row in rows if row.id != key_id])
     _audit(
         session,
@@ -338,6 +337,18 @@ def delete_key(
     )
 
 
+def _unique_ids(ids: list[str]) -> list[str]:
+    """Request order, duplicates dropped (batch verbs treat ids as a set)."""
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in ids:
+        if item in seen:
+            continue
+        seen.add(item)
+        ordered.append(item)
+    return ordered
+
+
 def batch_delete_keys(
     session: Session,
     upstream: UpstreamORM,
@@ -346,38 +357,45 @@ def batch_delete_keys(
     secret_box: SecretBox,
     actor: str = "",
 ) -> dict[str, Any]:
-    """Delete many credentials with a per-key report; the last key is refused (409)."""
+    """Delete a set of credentials all-or-nothing; the last key stays a 409.
+
+    The whole set is checked before anything is written: a stale id or a batch
+    that would delete the last key rejects every row with one 409 and nothing is
+    deleted (ADR-026 ⑥, ADR-027 修订注记). The success shape is unchanged.
+    """
     rows = _ensure_rows(session, upstream, secret_box)
     by_id = {row.id: row for row in rows}
-    items: list[dict[str, Any]] = []
-    deleted: list[str] = []
-    for key_id in ids:
-        row = by_id.get(key_id)
-        if row is None:
-            items.append({"key_id": key_id, "ok": False, "error": "密钥不存在"})
-            continue
-        if len(rows) - len(deleted) <= 1:
-            items.append(
-                {
-                    "key_id": key_id,
-                    "ok": False,
-                    "error": "至少保留一把密钥；如需停止调用请直接停用上游",
-                }
-            )
-            continue
-        deleted.append(key_id)
-        items.append({"key_id": key_id, "ok": True})
-    if deleted:
-        _save_keys(session, upstream, [row for row in rows if row.id not in set(deleted)])
-        _audit(
-            session,
-            actor=actor,
-            action="batch_delete_keys",
-            entity_type="upstream",
-            entity_id=upstream.id,
-            detail_json=json.dumps({"deleted": deleted}),
+    requested = _unique_ids(ids)
+    missing = [key_id for key_id in requested if key_id not in by_id]
+    would_keep_nothing = not missing and len(requested) == len(rows)
+    if missing or would_keep_nothing:
+        items: list[dict[str, Any]] = []
+        for key_id in requested:
+            if key_id not in by_id:
+                items.append({"key_id": key_id, "ok": False, "error": "密钥不存在"})
+            elif would_keep_nothing:
+                items.append({"key_id": key_id, "ok": False, "error": LAST_KEY_ERROR})
+        reasons: list[str] = []
+        if missing:
+            reasons.append(f"{len(missing)} 把已不存在")
+        if would_keep_nothing:
+            reasons.append(f"这批会把密钥删光，{LAST_KEY_ERROR}")
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "批量删除密钥没有执行，一把都没有删：" + "；".join(reasons),
+            details={"items": items},
         )
-    return {"items": items, "deleted": len(deleted)}
+    _save_keys(session, upstream, [row for row in rows if row.id not in set(requested)])
+    _audit(
+        session,
+        actor=actor,
+        action="batch_delete_keys",
+        entity_type="upstream",
+        entity_id=upstream.id,
+        detail_json=json.dumps({"deleted": requested}),
+    )
+    items = [{"key_id": key_id, "ok": True} for key_id in requested]
+    return {"items": items, "deleted": len(requested)}
 
 
 def _test_targets(rows: list[UpstreamKey], key_ids: list[str] | None) -> list[UpstreamKey]:
@@ -1092,6 +1110,34 @@ def import_models(
     return {"created": created, "skipped": skipped, "errors": errors}
 
 
+def upstream_delete_blocker(session: Session, upstream: UpstreamORM) -> AppError | None:
+    """The 409 when a hand-authored public model still routes to one of the models.
+
+    Auto direct-call rows are owned by the upstream models (W9) and are pruned by
+    the delete, so they must never block it; only hand-authored references do.
+    Read-only: the batch delete runs this for every id before deleting anything.
+    """
+    from l05_service import auto_public
+
+    models = list(
+        session.scalars(
+            select(UpstreamModelORM).where(UpstreamModelORM.upstream_id == upstream.id)
+        ).all()
+    )
+    if not models:
+        return None
+    references = auto_public.hand_authored_references(session, [model.id for model in models])
+    if not references:
+        return None
+    referenced = {ref.upstream_model_id for ref in references}
+    names = sorted(model.name for model in models if model.id in referenced)
+    return AppError(
+        ErrorCode.CONFLICT,
+        "上游模型仍被公开模型引用，不能删除",
+        details={"models": names, "target_count": len(references)},
+    )
+
+
 def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> None:
     """Delete an upstream unless a public model target references one of its models."""
     upstream = _upstream(session, upstream_id)
@@ -1106,22 +1152,9 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
 
     for model in models:
         auto_public.remove_for_upstream_model(session, model.id)
-    model_ids = [model.id for model in models]
-    references: list[ModelTargetORM] = []
-    if model_ids:
-        references = list(
-            session.scalars(
-                select(ModelTargetORM).where(ModelTargetORM.upstream_model_id.in_(model_ids))
-            ).all()
-        )
-    if references:
-        referenced = {ref.upstream_model_id for ref in references}
-        names = sorted(model.name for model in models if model.id in referenced)
-        raise AppError(
-            ErrorCode.CONFLICT,
-            "上游模型仍被公开模型引用，不能删除",
-            details={"models": names, "target_count": len(references)},
-        )
+    blocker = upstream_delete_blocker(session, upstream)
+    if blocker is not None:
+        raise blocker
     # W6 ticket 70 / ADR-033: each model's usage history is cleaned by the
     # background job; this request only removes configuration rows.
     from l05_service import usage_cleanup
@@ -1139,13 +1172,46 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
     _audit(session, actor=actor, action="delete", entity_type="upstream", entity_id=upstream_id)
 
 
+def _delete_failure(exc: AppError, upstream: UpstreamORM) -> dict[str, Any]:
+    """One failed row of an all-or-nothing batch delete.
+
+    Repeats the single-delete 409 plus the models it names, so the batch message
+    can say which row blocked the batch without another query.
+    """
+    names = [str(name) for name in exc.details.get("models") or []]
+    message = f"{exc.message}（{'、'.join(names)}）" if names else exc.message
+    return {
+        "id": upstream.id,
+        "name": upstream.name,
+        "code": exc.code.value,
+        "message": message,
+        "details": dict(exc.details),
+    }
+
+
 def batch_upstreams(
     session: Session, *, ids: list[str], action: str, actor: str = ""
 ) -> dict[str, Any]:
-    """Enable/disable/delete each id; a referenced delete fails alone, never aborts."""
+    """Enable/disable per id (per-item report); delete is all-or-nothing.
+
+    Enable/disable keep reporting row by row. A delete first checks every id -
+    stale ids and hand-authored references reject the whole batch with one 409
+    and nothing is deleted (ADR-027 修订注记).
+    """
     changed: list[str] = []
     missing: list[str] = []
-    failed: list[dict[str, str]] = []
+    failed: list[dict[str, Any]] = []
+    if action == "delete":
+        for upstream_id in _unique_ids(ids):
+            upstream = UPSTREAM_REPO.get(session, upstream_id)
+            if upstream is None:
+                missing.append(upstream_id)
+                continue
+            blocker = upstream_delete_blocker(session, upstream)
+            if blocker is not None:
+                failed.append(_delete_failure(blocker, upstream))
+        if failed or missing:
+            raise batch_delete_refused("上游渠道", failed, missing)
     seen: set[str] = set()
     for upstream_id in ids:
         if upstream_id in seen:
@@ -1156,11 +1222,7 @@ def batch_upstreams(
             missing.append(upstream_id)
             continue
         if action == "delete":
-            try:
-                delete_upstream(session, upstream_id, actor=actor)
-            except AppError as exc:
-                failed.append({"id": upstream_id, "code": exc.code.value, "message": exc.message})
-                continue
+            delete_upstream(session, upstream_id, actor=actor)
         else:
             upstream.enabled = action == "enable"
             _audit(

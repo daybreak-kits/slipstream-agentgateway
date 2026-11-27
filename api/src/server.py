@@ -42,6 +42,7 @@ from l03_adapters.spi import DataPlaneAdapter, make_artifact, probe_runtime
 from l04_repo import base as schema_base
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ConfigRevisionORM
+from l05_service import rendering
 from l05_service.attempts import build_attempt_sink
 from l06_api.adapter_factory import make_adapter
 from l06_api.app import create_app as build_api_app
@@ -315,6 +316,21 @@ def _check_config_consistency(
     if not reasons:
         return StartupCheck(key, label, True, f"版本 {row.id} 与磁盘配置一致")
     detected = "、".join(reasons)
+    # W10 审核甲-1：保存和回滚在下发之前都会先把密钥文件写回去（rollout.py），
+    # 启动对账少了这一步——配置目录整个丢失时 apply 会因 read resource file
+    # ...#1.key 失败，基座网关拿不到配置。只在确实要重新下发时才补，配置一致时
+    # 不动密钥文件。
+    try:
+        with session_factory() as session:
+            adapter.materialize_credentials(rendering.stored_credential_files(session), prune=False)
+    except Exception as exc:  # noqa: BLE001 - 落成不通过的检查项，不阻止启动
+        return StartupCheck(
+            key,
+            label,
+            False,
+            f"检测到{detected}，自动重新下发失败：补齐密钥文件失败（{_safe_error_text(exc)}）；"
+            "基座网关可能仍在使用旧配置",
+        )
     try:
         result = adapter.apply(make_artifact(row.artifact, revision=row.id))
     except Exception as exc:  # noqa: BLE001

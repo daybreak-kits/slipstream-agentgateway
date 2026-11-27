@@ -20,6 +20,11 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM
+from l05_service.concurrency import (
+    CONFLICT_MESSAGE,
+    current_updated_at_ms,
+    current_version,
+)
 
 MICRO = 1_000_000  # 1 USD == 1_000_000 micro units
 BP_SCALE = 10_000  # markup 12000 bp == 1.2x
@@ -323,6 +328,11 @@ def import_model_prices(
     ``applied_models`` is an optional out-parameter for the caller that re-prices
     pending events: it receives the rows whose price patch was actually written
     (skipped blank rows are not included).
+
+    A row may carry the version of the upstream model it was read from (the
+    console batch editor does; a JSON file does not). A stale version rejects the
+    whole batch with the same 409 as a single-row save, so a batch never
+    overwrites a row someone else edited meanwhile.
     """
     models = {row.id: row for row in session.scalars(select(UpstreamModelORM)).all()}
     by_name: dict[str, list[UpstreamModelORM]] = {}
@@ -330,6 +340,7 @@ def import_model_prices(
         by_name.setdefault(row.name, []).append(row)
 
     errors: list[dict] = []
+    conflicts: list[dict] = []
     updates: list[tuple[UpstreamModelORM, dict[str, int]]] = []
     claimed: set[str] = set()
     for index, item in enumerate(rows):
@@ -373,6 +384,22 @@ def import_model_prices(
         if problems:
             errors.append({**where, "message": "；".join(problems)})
             continue
+        # A blank row (no price field at all) writes nothing, so its version
+        # precondition would only reject a harmless no-op.
+        if patch and item.get("version") is not None:
+            yours = int(item["version"])
+            latest = current_version(target)
+            if yours != latest:
+                conflicts.append(
+                    {
+                        "id": target.id,
+                        "name": target.name,
+                        "your_version": yours,
+                        "latest_version": latest,
+                        "updated_at_ms": current_updated_at_ms(target),
+                    }
+                )
+                continue
         claimed.add(target.id)
         updates.append((target, patch))
 
@@ -386,6 +413,21 @@ def import_model_prices(
             ErrorCode.VALIDATION_ERROR,
             f"价目导入校验失败，全部未生效（{total} 行有误）",
             details={"errors": shown},
+        )
+
+    if conflicts:
+        first = conflicts[0]
+        raise AppError(
+            ErrorCode.CONFLICT,
+            CONFLICT_MESSAGE,
+            details={
+                "entity": "上游模型",
+                "id": first["id"],
+                "latest_version": first["latest_version"],
+                "updated_at_ms": first["updated_at_ms"],
+                "your_version": first["your_version"],
+                "conflicts": conflicts,
+            },
         )
 
     changed = 0

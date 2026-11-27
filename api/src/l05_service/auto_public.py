@@ -9,8 +9,9 @@ it up without touching user-authored public models.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -165,6 +166,31 @@ def rename_for_upstream_model(
     public.name = new_name
     session.flush()
     return public
+
+
+def hand_authored_references(
+    session: Session, upstream_model_ids: Sequence[str]
+) -> list[ModelTargetORM]:
+    """Member rows still pointing at these upstream models via a hand-authored row.
+
+    The auto-generated direct-call member is what remove_for_upstream_model prunes,
+    so it must not block a delete; a member whose public model row is gone counts
+    as hand-authored (conservative: a dangling reference still needs a human).
+    Read-only; callers use the first row to phrase the 409.
+    """
+    ids = list(upstream_model_ids)
+    if not ids:
+        return []
+    statement = (
+        select(ModelTargetORM)
+        .outerjoin(PublicModelORM, PublicModelORM.id == ModelTargetORM.public_model_id)
+        .where(
+            ModelTargetORM.upstream_model_id.in_(ids),
+            or_(PublicModelORM.id.is_(None), PublicModelORM.auto_generated.is_(False)),
+        )
+        .order_by(ModelTargetORM.upstream_model_id, ModelTargetORM.public_model_id)
+    )
+    return list(session.scalars(statement).all())
 
 
 def remove_for_upstream_model(session: Session, upstream_model_id: str) -> list[PublicModelORM]:

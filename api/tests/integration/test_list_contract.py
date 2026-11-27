@@ -5,10 +5,17 @@ from __future__ import annotations
 from tests.conftest import seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import UpstreamORM
+from l04_repo.orm import ApiKeyORM, PublicModelORM, UpstreamModelORM, UpstreamORM, UserORM
 
 
-def _add_upstream(factory, *, upstream_id: str, name: str) -> None:
+def _add_upstream(
+    factory,
+    *,
+    upstream_id: str,
+    name: str,
+    enabled: bool = True,
+    created_at_ms: int | None = None,
+) -> None:
     with factory() as session:
         session.add(
             UpstreamORM(
@@ -16,10 +23,15 @@ def _add_upstream(factory, *, upstream_id: str, name: str) -> None:
                 name=name,
                 base_url="https://" + upstream_id + ".example/v1",
                 api_style="openai_chat",
-                created_at_ms=now_ms(),
+                enabled=enabled,
+                created_at_ms=now_ms() if created_at_ms is None else created_at_ms,
             )
         )
         session.commit()
+
+
+def _names(body: dict) -> list[str]:
+    return [item["name"] for item in body["items"]]
 
 
 def test_upstream_list_uses_the_unified_envelope_and_page_size_tiers(
@@ -111,6 +123,159 @@ def test_upstream_list_searches_case_insensitively_and_sorts(client, engine_and_
     assert rejected.status_code == 422
     assert rejected.json()["code"] == "VALIDATION_ERROR"
     assert "sort" in rejected.json()["message"]
+
+
+# --- W6 票10 甲-3: default view lists closed rows last, an explicit sort is strict
+
+
+def test_upstream_list_lists_disabled_rows_last_unless_sorted(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    # The disabled row is the OLDEST: created_at alone would put it first.
+    _add_upstream(factory, upstream_id="ups_zzz_on", name="zzz-on", created_at_ms=2)
+    _add_upstream(
+        factory, upstream_id="ups_aaa_off", name="aaa-off", enabled=False, created_at_ms=1
+    )
+
+    default = client.get("/api/v1/upstreams").json()
+    assert default["items"][0]["name"] == "zzz-on"
+    assert default["items"][-1]["name"] == "aaa-off"
+
+    # An explicit sort is strict: the closed row goes back to its column position.
+    by_name = client.get("/api/v1/upstreams", params={"sort": "name.asc"}).json()
+    assert _names(by_name) == ["aaa-off", "upstream-example", "zzz-on"]
+
+
+def test_upstream_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    with factory() as session:
+        session.add_all(
+            [
+                UpstreamModelORM(
+                    id="umdl_zzz", upstream_id=ids["upstream_id"], name="zzz-on", created_at_ms=2
+                ),
+                UpstreamModelORM(
+                    id="umdl_off",
+                    upstream_id=ids["upstream_id"],
+                    name="aaa-off",
+                    enabled=False,
+                    created_at_ms=1,
+                ),
+                UpstreamModelORM(
+                    id="umdl_banned",
+                    upstream_id=ids["upstream_id"],
+                    name="mmm-banned",
+                    created_at_ms=3,
+                ),
+            ]
+        )
+        session.commit()
+    banned = client.post(
+        "/api/v1/availability-rules",
+        json={"kind": "ban", "scope": "upstream_model", "scope_id": "umdl_banned"},
+    )
+    assert banned.status_code == 201, banned.text
+
+    # enabled=True but banned counts as closed, exactly like the console row colour.
+    default = client.get("/api/v1/upstream-models").json()
+    assert default["items"][0]["name"] == "zzz-on"
+    assert [item["name"] for item in default["items"][-2:]] == ["aaa-off", "mmm-banned"]
+    assert {item["availability"]["state"] for item in default["items"][-2:]} == {"closed"}
+
+    by_name = client.get("/api/v1/upstream-models", params={"sort": "name.asc"}).json()
+    names = _names(by_name)
+    assert names == sorted(names)
+    assert names[0] == "aaa-off"
+
+
+def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    with factory() as session:
+        session.add_all(
+            [
+                PublicModelORM(id="pmdl_zzz", name="zzz-on", created_at_ms=2),
+                PublicModelORM(id="pmdl_off", name="aaa-off", enabled=False, created_at_ms=1),
+                PublicModelORM(id="pmdl_banned", name="mmm-banned", created_at_ms=3),
+            ]
+        )
+        session.commit()
+    banned = client.post(
+        "/api/v1/availability-rules",
+        json={"kind": "ban", "scope": "public_model", "scope_id": "pmdl_banned"},
+    )
+    assert banned.status_code == 201, banned.text
+
+    default = client.get("/api/v1/public-models").json()
+    assert default["items"][0]["name"] == "zzz-on"
+    assert [item["name"] for item in default["items"][-2:]] == ["aaa-off", "mmm-banned"]
+    assert {item["availability"]["state"] for item in default["items"][-2:]} == {"closed"}
+
+    by_name = client.get("/api/v1/public-models", params={"sort": "name.asc"}).json()
+    assert _names(by_name) == ["aaa-off", "flagship", "mmm-banned", "zzz-on"]
+
+
+def test_user_list_puts_inactive_rows_last_unless_sorted(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    # The inactive user is the NEWEST: the default direction alone would put it first.
+    with factory() as session:
+        session.add_all(
+            [
+                UserORM(id="usr_on", name="aaa-on", status="active", created_at_ms=1),
+                UserORM(
+                    id="usr_off",
+                    name="zzz-off",
+                    status="disabled",
+                    created_at_ms=10**15,
+                ),
+            ]
+        )
+        session.commit()
+
+    default = client.get("/api/v1/users").json()
+    assert default["items"][-1]["id"] == "usr_off"
+    assert default["items"][0]["id"] != "usr_off"
+
+    strict = client.get("/api/v1/users", params={"sort": "created_at_ms.desc"}).json()
+    assert strict["items"][0]["id"] == "usr_off"
+
+
+def test_key_list_puts_inactive_rows_last_unless_sorted(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    with factory() as session:
+        session.add_all(
+            [
+                ApiKeyORM(
+                    id="key_on",
+                    user_id=ids["user_id"],
+                    name="aaa-on",
+                    prefix="sk-aaa",
+                    key_hash="hash-key-on",
+                    status="active",
+                    created_at_ms=1,
+                ),
+                ApiKeyORM(
+                    id="key_off",
+                    user_id=ids["user_id"],
+                    name="zzz-off",
+                    prefix="sk-zzz",
+                    key_hash="hash-key-off",
+                    status="disabled",
+                    created_at_ms=10**15,
+                ),
+            ]
+        )
+        session.commit()
+
+    default = client.get("/api/v1/api-keys").json()
+    assert default["items"][-1]["id"] == "key_off"
+    assert default["items"][0]["id"] != "key_off"
+
+    strict = client.get("/api/v1/api-keys", params={"sort": "created_at_ms.desc"}).json()
+    assert strict["items"][0]["id"] == "key_off"
 
 
 def _add_ledger(factory, *, entry_id: str, user_id: str, created_at_ms: int, kind: str = "topup"):

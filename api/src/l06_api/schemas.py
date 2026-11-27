@@ -274,6 +274,10 @@ class PriceImportRow(BaseModel):
     id: str | None = None
     name: str | None = None
     model_type: str | None = None
+    # Optional optimistic precondition: the console batch editor sends the
+    # version it read for each id, and a row that moved on rejects the whole
+    # batch with one 409. A JSON file export carries no version.
+    version: int | None = Field(default=None, ge=1)
     cost_input_per_1m: Decimal | None = None
     cost_output_per_1m: Decimal | None = None
     cache_read_per_1m: Decimal | None = None
@@ -523,7 +527,11 @@ class UpstreamKeyPatch(BaseModel):
 
 
 class UpstreamKeyBatchDelete(BaseModel):
-    """POST /{id}/keys/batch-delete body: per-key report, last key refused (409 item)."""
+    """POST /{id}/keys/batch-delete body: all-or-nothing (ADR-027 修订注记).
+
+    A missing id or a set that would delete the last key answers 409 CONFLICT and
+    nothing is deleted; the success response still reports one item per key.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
