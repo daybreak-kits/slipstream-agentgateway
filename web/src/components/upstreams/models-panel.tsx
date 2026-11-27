@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 import { fmtInt, fmtMarkup, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -68,7 +69,7 @@ export function UpstreamModelsPanel({
   const resultsQ = useQuery({
     queryKey: ["model-test-results", upstream.id],
     queryFn: () => controlPlane.upstreams.listModelTestResults(upstream.id),
-    refetchInterval: 60_000,
+    ...queryOptions.poll("slow", "list"),
   });
   const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
     open: false,

@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describeApiError } from "@/components/users/api-error";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
+import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { usePermissions } from "@/lib/permissions";
 import { controlPlane } from "@/lib/control-plane";
 import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
@@ -76,8 +77,8 @@ export function RolesTab() {
       toast.success("角色已保存", { description: role.name });
       setDrawerOpen(false);
       invalidate();
-      // 权限变化影响当前登录人自己的可用操作，刷新 /api/v1/auth/me
-      void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+      // 权限变化影响当前登录人自己的可用操作，重新取启动数据（含 user.permissions）
+      void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     },
     onError: (error) => toast.error("保存角色失败", { description: describeApiError(error) }),
   });

@@ -23,6 +23,7 @@ import {
   type OnboardingStep,
 } from "@/lib/onboarding";
 import { usePermissions } from "@/lib/permissions";
+import { queryOptions } from "@/lib/query-options";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { useConnection } from "@/lib/settings-ia";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
@@ -140,7 +141,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
     queryFn: () => controlPlane.settings.getSettings(),
     enabled: canSettings,
     retry: false,
-    staleTime: 60_000,
+    ...queryOptions.detail(),
   });
   // 运营设置显式配置的公网地址；无权限或未配置都显示「—」
   const configuredUrl = canSettings
@@ -225,8 +226,7 @@ export function OverviewPage() {
     queryFn: () => controlPlane.onboarding.status(),
     retry: false,
     // 清单是「此刻的事实」：每次回到这一页都重新算，改完口令/充完值立刻反映。
-    staleTime: 0,
-    refetchOnMount: "always",
+    ...queryOptions.live(),
   });
   const status = statusQ.data;
   const steps = status ? onboardingSteps(status, abilities) : [];

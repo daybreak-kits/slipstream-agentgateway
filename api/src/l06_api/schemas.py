@@ -931,3 +931,68 @@ class MyModelOut(BaseModel):
     model_type: str
     parameters: MyModelParameters
     sources: list[str]
+
+
+# ── 启动接口（W10 票 66 丙-3）─────────────────────────────────────────────
+# 形状与四个既有读取一一对应，不引入新事实：user 与 GET /auth/me 同形、
+# preferences 与 GET /auth/preferences 同形、gateway 与 GET /gateway/runtime
+# 同形（配置判定在 gateway.config_state 里，跟右上角同一个字段来源）、
+# backend.version 与系统状态页报的 CONTROL_PLANE_VERSION 同一个常量。
+
+
+class BootstrapUserOut(BaseModel):
+    """当前登录人与权限（登录即可读，权限由 RBAC 按角色展开）。"""
+
+    id: str
+    username: str
+    name: str
+    role: str
+    status: str
+    permissions: list[str]
+    expires_at: str
+    auth_disabled: bool
+
+
+class BootstrapPreferencesOut(BaseModel):
+    """个人偏好（票 63 起只剩主题）。"""
+
+    theme: Literal["light", "dark", "system"]
+
+
+class BootstrapGatewayOut(BaseModel):
+    """基座网关运行态与配置判定（票 55 / 票 60 的同一份 payload）。"""
+
+    admin_enabled: bool
+    online: bool
+    version: str
+    synchronized: bool
+    last_error: str
+    checked_at_ms: int
+    checked_at: str
+    config_state: Literal["ok", "abnormal", "unknown"]
+    config_state_label: str
+    last_apply_confirmed: bool | None
+    last_attempt_push_at_ms: int
+    last_attempt_push_at: str
+
+
+class BootstrapConfigOut(BaseModel):
+    """最新一条配置版本的编号与时间；没有 config:read 或还从未下发时是 null。"""
+
+    latest_revision: ConfigRevisionOut | None
+
+
+class BootstrapBackendOut(BaseModel):
+    """控制面自己的版本（系统状态页展示的同一个常量）。"""
+
+    version: str
+
+
+class BootstrapOut(BaseModel):
+    """首屏一次性事实（W10 票 66）：壳层打开界面只发这一个请求。"""
+
+    user: BootstrapUserOut
+    preferences: BootstrapPreferencesOut
+    gateway: BootstrapGatewayOut
+    config: BootstrapConfigOut
+    backend: BootstrapBackendOut

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 import { ApiError } from "@/lib/control-plane/errors";
 import { announceSaveApplied, announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
 import type { TableRowTone } from "@/lib/table-columns";
@@ -179,7 +180,7 @@ export function useAvailabilityRulesQuery(enabled = true) {
   return useQuery({
     queryKey: ["availability-rules"],
     queryFn: fetchAvailabilityRules,
-    staleTime: 30_000,
+    ...queryOptions.list(),
     enabled,
   });
 }

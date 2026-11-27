@@ -8,6 +8,7 @@ import type {
   TimeseriesReportOut,
 } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
+import { queryOptions } from "@/lib/query-options";
 import type { MarginReport, ReportWindow } from "@/lib/control-plane/operations/reports";
 
 import { timeWindowKey, timeWindowUsable, type TimeWindow } from "@/components/time-range-picker";
@@ -173,7 +174,7 @@ export function useControlPlaneHealth() {
     queryFn: async ({ signal }): Promise<HealthReport> => {
       return controlPlane.reports.health({ signal });
     },
-    refetchInterval: 60_000,
+    ...queryOptions.poll("slow", "list"),
   });
 }
 

@@ -32,9 +32,7 @@ export interface SpendQuery {
 export interface SettingsOperations {
   /** GET /api/v1/connection：统一连接地址（所有用户共用）。 */
   connection(options?: OperationOptions): Promise<ConnectionInfo>;
-  /** GET /api/v1/auth/preferences：当前登录人的通知/主题偏好。 */
-  preferences(options?: OperationOptions): Promise<UserPreferences>;
-  /** PUT /api/v1/auth/preferences：整份偏好覆盖写。 */
+  /** PUT /api/v1/auth/preferences：整份偏好覆盖写（读随启动接口带回，见 operations/bootstrap.ts）。 */
   savePreferences(next: UserPreferences): Promise<UserPreferences>;
   /** PATCH /api/v1/auth/me：改展示名。 */
   saveProfile(body: ProfileIn): Promise<void>;

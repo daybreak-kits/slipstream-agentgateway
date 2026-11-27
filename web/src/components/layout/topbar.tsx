@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   KeyRound,
   LogOut,
@@ -35,8 +35,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AUTH_ME_QUERY_KEY, fetchMe, logoutAdmin } from "@/lib/auth";
-import { API_BASE_LABEL, controlPlane, isMockMode } from "@/lib/control-plane";
+import { logoutAdmin } from "@/lib/auth";
+import { useBootstrap } from "@/lib/bootstrap";
+import { API_BASE_LABEL, isMockMode } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -67,15 +68,11 @@ export function Topbar({
   const { theme, setTheme } = useTheme();
   const prefs = usePreferencesSync();
   const savePrefs = useSavePreferences();
-  const { can } = usePermissions();
+  // 身份与权限、最新配置版本都来自启动接口（票 66）：顶栏不再各自发请求。
+  const { me, can } = usePermissions();
+  const bootstrap = useBootstrap();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-
-  const me = useQuery({
-    queryKey: AUTH_ME_QUERY_KEY,
-    queryFn: fetchMe,
-    staleTime: 60_000,
-  });
 
   const onLogout = () => {
     void logoutAdmin().then(() => {
@@ -98,20 +95,13 @@ export function Topbar({
     );
   };
 
-  const latest = useQuery({
-    queryKey: ["config-revisions", "latest"],
-    queryFn: async () => {
-      // 后端 page_size 只接受 25/50/100/200：先取最小档，再自己取最新一条。
-      const page = await controlPlane.config.revisions({ pageSize: 25 });
-      return page.items[0] ?? null;
-    },
-  });
+  const latest = bootstrap.data?.config.latest_revision ?? null;
 
   const onRefresh = () => {
     void queryClient.invalidateQueries().then(() => toast.success("已刷新"));
   };
 
-  const displayName = me.data?.name || me.data?.username || "";
+  const displayName = me?.name || me?.username || "";
 
   return (
     <header className="relative z-[var(--z-topbar)] flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 sm:h-16 sm:gap-3 sm:px-4 lg:px-6">
@@ -158,11 +148,11 @@ export function Topbar({
         {can("config:read") ? (
           <span className="hidden items-center gap-1.5 text-2sm text-body xl:flex">
             配置版本
-            {latest.isPending ? (
+            {bootstrap.isPending ? (
               <Skeleton className="h-4 w-24" />
-            ) : latest.data ? (
-              <Badge tone="primary" className="tnum" title={latest.data.id}>
-                {latest.data.id.slice(0, 8)}
+            ) : latest ? (
+              <Badge tone="primary" className="tnum" title={latest.id}>
+                {latest.id.slice(0, 8)}
               </Badge>
             ) : (
               <Badge tone="warning">未知</Badge>
@@ -186,7 +176,7 @@ export function Topbar({
         >
           <RefreshCw className="size-4" />
         </Button>
-        {me.data ? (
+        {me ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -213,7 +203,7 @@ export function Topbar({
                   {displayName}
                 </span>
                 <Badge tone="neutral" className="mt-1">
-                  {roleLabel(me.data.role)}
+                  {roleLabel(me.role)}
                 </Badge>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />

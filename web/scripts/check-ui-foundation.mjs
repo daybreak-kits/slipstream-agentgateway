@@ -1500,16 +1500,35 @@ check("看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/P50 
     },
   };
   const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
-  // 费用 / 成本·毛利率 卡受权限控制；预填 /api/v1/auth/me 缓存让八卡全部渲染。
+  // 费用 / 成本·毛利率 卡受权限控制；预填启动接口（票 66）缓存让八卡全部渲染。
   const { PermissionsProvider } = await load("/src/lib/permissions.ts");
-  const { AUTH_ME_QUERY_KEY } = await load("/src/lib/auth.ts");
-  queryClient.setQueryData(AUTH_ME_QUERY_KEY, {
-    id: "u-1",
-    username: "admin",
-    name: "管理员",
-    role: "admin",
-    status: "active",
-    permissions: ["billing:spend", "billing:cost"],
+  const { BOOTSTRAP_QUERY_KEY } = await load("/src/lib/bootstrap.ts");
+  queryClient.setQueryData(BOOTSTRAP_QUERY_KEY, {
+    user: {
+      id: "u-1",
+      username: "admin",
+      name: "管理员",
+      role: "admin",
+      status: "active",
+      permissions: ["billing:spend", "billing:cost"],
+    },
+    preferences: { theme: "light" },
+    gateway: {
+      admin_enabled: true,
+      online: true,
+      version: "1.0.0",
+      synchronized: true,
+      last_error: "",
+      checked_at_ms: 0,
+      checked_at: "",
+      config_state: "ok",
+      config_state_label: "正常",
+      last_apply_confirmed: true,
+      last_attempt_push_at_ms: 0,
+      last_attempt_push_at: "",
+    },
+    config: { latest_revision: null },
+    backend: { version: "test" },
   });
   const html = render(
     createElement(
@@ -2491,10 +2510,10 @@ check("密钥弹窗：只有复制与关闭两个同尺寸按钮，复制反馈�
 // 通知中心推送等无法 SSR 的契约用源码接线断言兜底。
 const renderLogin = async () => {
   const { LoginPage } = await load("/src/pages/login.tsx");
-  const { AUTH_ME_QUERY_KEY } = await load("/src/lib/auth.ts");
-  // 共享 queryClient 在前面的 KPI 检查里可能已缓存 me：登录页拿到 me.data 会渲染
+  const { BOOTSTRAP_QUERY_KEY } = await load("/src/lib/bootstrap.ts");
+  // 共享 queryClient 在前面的 KPI 检查里可能已缓存启动数据：登录页拿到 user 会渲染
   // <Navigate> 而不是表单，先清掉再渲染，保证落到登录表单分支。
-  queryClient.removeQueries({ queryKey: AUTH_ME_QUERY_KEY });
+  queryClient.removeQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
   return render(createElement(LoginPage));
 };
 

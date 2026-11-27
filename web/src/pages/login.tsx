@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Monitor, Moon, Sun } from "lucide-react";
 import { toast } from "@/lib/notify";
@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AUTH_ME_QUERY_KEY, fetchMe, loginAdmin } from "@/lib/auth";
+import { loginAdmin } from "@/lib/auth";
+import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
 import { cn } from "@/lib/utils";
 
 /** 只接受站内绝对路径，避免 ?next=//evil 造成开放重定向。 */
@@ -88,14 +89,10 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const me = useQuery({
-    queryKey: AUTH_ME_QUERY_KEY,
-    queryFn: fetchMe,
-    retry: false,
-    staleTime: 30_000,
-  });
+  // 票 66：登录状态来自启动接口（未登录返回 null），登录页不再单独探测 auth/me。
+  const bootstrap = useBootstrap();
 
-  if (me.data) return <Navigate to={next} replace />;
+  if (bootstrap.data) return <Navigate to={next} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -114,7 +111,8 @@ export function LoginPage() {
       });
       return;
     }
-    queryClient.setQueryData(AUTH_ME_QUERY_KEY, outcome.user);
+    // 会话已建立：让启动接口重取（身份/权限/主题/运行态一次到位），守卫再放行。
+    void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     toast.success("登录成功");
     navigate(next, { replace: true });
   }

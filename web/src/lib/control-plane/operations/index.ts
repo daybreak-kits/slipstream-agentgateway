@@ -2,6 +2,7 @@
 
 import type { AuditsOperations } from "./audits";
 import type { AuthOperations } from "./auth";
+import type { BootstrapOperations } from "./bootstrap";
 import type { ClientKeysOperations } from "./client-keys";
 import type { ConfigOperations } from "./config";
 import type { GovernanceOperations } from "./governance";
@@ -27,6 +28,8 @@ export interface ControlPlane {
   clientKeys: ClientKeysOperations;
   roles: RolesOperations;
   auth: AuthOperations;
+  /** 首屏一次性事实（票 66）：壳层、顶栏、全局状态都从这里取。 */
+  bootstrap: BootstrapOperations;
   settings: SettingsOperations;
   config: ConfigOperations;
   governance: GovernanceOperations;

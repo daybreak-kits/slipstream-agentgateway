@@ -5,7 +5,6 @@ touched:
 
 * GET/PUT /api/v1/settings      - typed settings row (label + updated_at)
 * GET /api/v1/audit-logs        - paged, filterable audit trail
-* GET /api/v1/config/revisions/latest - newest revision (404 when none)
 * GET /api/v1/system-status     - daily status check results + notices (W6 ticket 08);
   since W10 ticket 55 it also carries the gateway runtime and startup checks
 * GET /api/v1/gateway/runtime    - gateway runtime: online/version/sync/config verdict
@@ -26,7 +25,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings as load_settings
 from l01_core.timeutil import ms_to_iso, now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import AuditLogORM, ConfigRevisionORM
+from l04_repo.orm import AuditLogORM
 from l04_repo.paging import capped_count
 from l04_repo.repository import ensure_settings_row, get_settings_row
 from l05_service import auth, jobs_status, runtime_status, settings_schema, status_notice
@@ -50,8 +49,7 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
-from l06_api.routers_config import _body as revision_body
-from l06_api.schemas import ConfigRevisionOut, SettingsSchemaOut
+from l06_api.schemas import SettingsSchemaOut
 
 router = APIRouter(tags=["meta"])
 
@@ -284,18 +282,3 @@ def list_audit_logs(
         for row in rows
     ]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
-
-
-@router.get(
-    "/api/v1/config/revisions/latest",
-    response_model=ConfigRevisionOut,
-    dependencies=[Depends(require("config:read"))],
-)
-def latest_revision(session: Session = Depends(session_of)) -> ConfigRevisionOut:
-    """Alias used by the dashboard: newest archived revision, 404 when empty."""
-    row = session.scalars(
-        select(ConfigRevisionORM).order_by(ConfigRevisionORM.created_at_ms.desc()).limit(1)
-    ).first()
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, "no config revision yet")
-    return revision_body(row)

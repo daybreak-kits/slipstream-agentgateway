@@ -22,4 +22,22 @@ export default tseslint.config(
     files: ["src/components/ui/**", "src/lib/time.tsx", "src/lib/dialog-opener-focus.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
+  {
+    // 票 66 丙-3：缓存与轮询口径只在 lib/query-options.ts 定义。页面里裸写
+    // staleTime/gcTime/refetchInterval 会让同一个「列表」在各页各有一套时间，
+    // 改口径就得全仓找——要调缓存请加档位，不要就地报数。
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/query-options.ts", "src/lib/query-options.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "Property[key.name=/^(staleTime|gcTime|refetchInterval|refetchOnMount|refetchOnWindowFocus)$/]",
+          message:
+            "缓存/轮询口径统一走 lib/query-options.ts 的档位（...queryOptions.list() 等），不要在页面里裸写时间（W10 票 66）。",
+        },
+      ],
+    },
+  },
 );

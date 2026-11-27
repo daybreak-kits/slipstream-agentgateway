@@ -54,7 +54,6 @@ export function createMemorySettings(): SettingsOperations {
         editable: mockSession.permissions.includes("settings:write"),
       };
     },
-    preferences: async () => clone(mockPreferences),
     savePreferences: async (next) => {
       setMockPreferences({ ...mockPreferences, ...next });
       return clone(mockPreferences);

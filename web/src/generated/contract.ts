@@ -124,6 +124,52 @@ export interface BalanceTopup {
   note?: string;
 }
 
+export interface BootstrapBackendOut {
+  version: string;
+}
+
+export interface BootstrapConfigOut {
+  latest_revision: ConfigRevisionOut | null;
+}
+
+export interface BootstrapGatewayOut {
+  admin_enabled: boolean;
+  online: boolean;
+  version: string;
+  synchronized: boolean;
+  last_error: string;
+  checked_at_ms: number;
+  checked_at: string;
+  config_state: "ok" | "abnormal" | "unknown";
+  config_state_label: string;
+  last_apply_confirmed: boolean | null;
+  last_attempt_push_at_ms: number;
+  last_attempt_push_at: string;
+}
+
+export interface BootstrapOut {
+  user: BootstrapUserOut;
+  preferences: BootstrapPreferencesOut;
+  gateway: BootstrapGatewayOut;
+  config: BootstrapConfigOut;
+  backend: BootstrapBackendOut;
+}
+
+export interface BootstrapPreferencesOut {
+  theme: "light" | "dark" | "system";
+}
+
+export interface BootstrapUserOut {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  status: string;
+  permissions: string[];
+  expires_at: string;
+  auth_disabled: boolean;
+}
+
 export interface ConfigDiffLineOut {
   op: "same" | "added" | "removed";
   text: string;

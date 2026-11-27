@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
-import { ErrorBoundary } from "@/components/error-boundary";
 import { RouteFallback } from "@/components/route-fallback";
 import {
   Sheet,
@@ -76,13 +75,12 @@ export function AppShell() {
         />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-480 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            <ErrorBoundary>
-              <Suspense fallback={<RouteFallback />}>
-                <div key={location.pathname} className="animate-fade-up">
-                  <Outlet />
-                </div>
-              </Suspense>
-            </ErrorBoundary>
+            {/* 票 66 丙-4：错误边界下放到每条路由（app.tsx），这里只留懒加载兜底。 */}
+            <Suspense fallback={<RouteFallback />}>
+              <div key={location.pathname} className="animate-fade-up">
+                <Outlet />
+              </div>
+            </Suspense>
           </div>
         </main>
       </div>

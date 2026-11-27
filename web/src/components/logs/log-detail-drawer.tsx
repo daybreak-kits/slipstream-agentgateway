@@ -21,6 +21,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { fmtInt, fmtMoneyAvg, fmtPctPoint, fmtSeconds, fmtThroughput } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
+import { queryOptions } from "@/lib/query-options";
 import { formatDateTime } from "@/lib/time";
 import type { IntervalTimezone } from "@/lib/time-range";
 
@@ -69,7 +70,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
       return controlPlane.logs.detail(row.event_id, { signal });
     },
     enabled: open && row !== null,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
   });
 
   const detail = detailQuery.data;
@@ -339,7 +340,7 @@ function PayloadSection({ eventId }: { eventId: string }) {
     queryKey: ["log-payload", eventId],
     queryFn: ({ signal }) => controlPlane.logs.payload(eventId, { signal }),
     enabled: open,
-    staleTime: 30_000,
+    ...queryOptions.detail(),
     retry: false,
   });
 

@@ -3,6 +3,7 @@ import { Activity, Link2, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { fmtMs } from "@/lib/format";
+import { queryOptions } from "@/lib/query-options";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
 import {
   inferField,
@@ -578,7 +579,7 @@ export function OpsSettingsPage() {
   const schema = useQuery({
     queryKey: SETTINGS_SCHEMA_KEY,
     queryFn: () => controlPlane.settings.getSettingsSchema(),
-    staleTime: 5 * 60_000,
+    ...queryOptions.dictionary(),
   });
   const items = normalizeSettings(settings.data);
   // 连接地址有独立的读写交互（/api/v1/connection），系统参数只渲染其余分组。

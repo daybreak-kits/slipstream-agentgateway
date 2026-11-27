@@ -190,15 +190,6 @@ def _read_preferences(session: Session, admin_id: str) -> dict:
     return merged
 
 
-@router.get("/api/v1/auth/preferences")
-def get_preferences(
-    principal: auth.Principal = Depends(current_principal),
-    session: Session = Depends(session_of),
-) -> dict:
-    """当前账号的主题偏好；未保存过时返回默认值。"""
-    return _read_preferences(session, principal.admin_id)
-
-
 @router.put("/api/v1/auth/preferences")
 def put_preferences(
     payload: PreferencesIn,

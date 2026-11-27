@@ -5,16 +5,21 @@ import { BrowserRouter } from "react-router-dom";
 
 import { App } from "./app";
 import { Toaster } from "./components/ui/sonner";
+import { preloadInitialRoute } from "./lib/route-preload";
 import { PermissionsProvider } from "./lib/permissions";
+import { QUERY_DEFAULTS } from "./lib/query-options";
 import { queryRetry } from "./lib/query-retry";
 import "./index.css";
 
+// 票 66 丙-3：缓存口径收在 lib/query-options（list 档），页面只挑档位、不写时间；
+// 失败重试仍走 lib/query-retry 的策略函数（4xx 不重试），在这里显式接上。
 const queryClient = new QueryClient({
-  defaultOptions: {
-    // W6 票07：retry 策略在 lib/query-retry——4xx 不重试，5xx/网络错误最多 1 次。
-    queries: { retry: queryRetry, refetchOnWindowFocus: false, staleTime: 15_000 },
-  },
+  defaultOptions: { queries: { ...QUERY_DEFAULTS, retry: queryRetry } },
 });
+
+// 票 66 丙-3：页面模块与启动请求同时开始下载，不等启动接口回来才触发路由的 lazy()。
+// 动态 import 自身会缓存，路由真正渲染时直接命中，不会下载两次。
+preloadInitialRoute(window.location.pathname);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
