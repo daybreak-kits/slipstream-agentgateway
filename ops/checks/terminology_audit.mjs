@@ -677,7 +677,7 @@ const OLD_TERM_LINE_EXEMPTIONS = [
   { file: "ops/README.md", line: 104, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
 ];
 
-const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__"]);
+const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__", ".logs"]);
 
 function collectMarkdown(dir, out) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
