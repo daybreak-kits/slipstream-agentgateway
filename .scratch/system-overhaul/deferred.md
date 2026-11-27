@@ -62,7 +62,7 @@
 - **票 56**：真实 AG 1.7 在 file store 下 /api/runtime 的 configReload.synchronized 恒 true（20ms×400 次不变），确认改为 GET /api/config/effective 连续 2 次与渲染结果比对（不可用回退 runtime）；渲染新增由部署 secret_key 确定性派生的 config.session.key，避免网关重写监视文件造成假 404；充值从 keep-booked 改为严格事务（网关确认失败会回滚充值并 502），产品需知悉；reconcile/usage_pull 保留 booked-then-apply（ADR-038 例外）；既有 tests/real_gateway/test_gateway_contract.py 仍用旧 /admin 路径，留给 W7 清。
 - **票 57**：
   1. 上限清理排除当前 active 版本（保证启动对账/失败恢复可重放），完整内容条数可能等于上限+1。
-  2. 未按 ADR-037 #5 在服务端禁止回滚「自动调整」版本（票面只要求摘要行不能回滚），票 61 只在前端展开；是否服务端限制待用户审核。
+  2. 未按 ADR-037 #5 在服务端禁止回滚「自动调整」版本（票面只要求摘要行不能回滚），票 61 只在前端展开；是否服务端限制待用户审核。→ 2026-11-28 用户裁定：服务端拦（修订注记已记入 ADR-037），交 W8 整改，见 `docs/plans/w10-w8-review-fixes.md` 甲-2。
   3. trigger 只有枚举值（manual/auto/rollback），中文「自动调整」留给票 61 前端渲染。
   4. 回滚确认在 file store 只能依赖 synchronized（项目无 YAML 解析器，config_matches 只收 GatewayIR），管理接口 off 视同成功；「已生效」由 real_gateway 数据面请求证明。
   5. 上游「展示名/备注」在 W2 schema 无对应列，用 upstream.alias/upstream.name、cost_*、markup_bp、public.note 作等价验证；上游模型 name 是调用名，改它算内容变化。

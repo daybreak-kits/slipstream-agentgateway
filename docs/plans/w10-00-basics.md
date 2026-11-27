@@ -1,6 +1,6 @@
 # W10 实施 · 通用约定（每一份交底的前置读物）
 
-- 状态：规划稿，2026-11-24。实施由用户另行安排 agent；本文件与 `w10-w0` 至 `w10-w7` 各份交底是全部依据。
+- 状态：规划稿，2026-11-24。实施由用户另行安排 agent；本文件与 `w10-w0` 至 `w10-w7` 各份交底是全部依据。2026-11-28 起另有 W8：整体审核后的整改，见 [`w10-w8-review-fixes.md`](w10-w8-review-fixes.md)。
 - 总纲：[`w10-system-overhaul.md`](w10-system-overhaul.md)。决策原文：`docs/DECISIONS.md` 的 ADR-031 至 ADR-045。术语：`docs/GLOSSARY.md`。
 - 读完本文件再读你那一波的交底。交底与代码不符时，以代码为准，并在回执里写明偏差；与决策记录冲突时不要自行改口径，停下来在回执里提问。
 
@@ -37,9 +37,9 @@
 - 本机钉住的基座网关二进制：`ops/experiments/ag-lab/bin-e14/agentgateway.exe`（1.7.0）。只用于 `--validate-only` 和隔离端口的实验，端口用 3800 到 3999，三个管理监听设成 `off` 或回环地址上的高位端口。
 - PostgreSQL 测试库（2026-11-25 用户裁定：直接在计划里写明在 WSL 的 Ubuntu 里起一个）。W2 的第一张票（票 39）开工时起，之后每一波都用它，W7 收尾时（票 77）删。`api/.venv` 里现在没有 psycopg（它在依赖清单里），也没有 alembic（W2 的第一步把它加进依赖清单）；这两样用户已同意装进 `api/.venv`，是红线 4 的例外，别的仍然不装。
   - **在哪起、能碰什么。** 用户在 WSL 默认发行版 `Ubuntu` 里的 Docker 同时跑着二十多个在线容器（`slipstream-app-1`、`slipstream-gateway-1`、`slipstream-db-1` 等），一个都不能动。所有 Docker 操作经由 `wsl.exe -d Ubuntu -- …`。自己建的对象只有一个：容器 `slw10-pgtest`，标签 `slw10=pgtest`。对它以外的容器、网络、数据卷、镜像不做任何写操作，不跑任何 `prune`。
-  - **怎么起。** 镜像只用本地已有的 `postgres:16-alpine`，加 `--pull=never`（不在了就停下来报告，不要拉取）。数据放临时内存盘（`--tmpfs /var/lib/postgresql/data:rw,size=1g`），不建数据卷；`--memory 1g --cpus 1 --restart unless-stopped`；环境变量 `POSTGRES_PASSWORD=slw10_test`（随口定的口令，里面只有测试数据）。账号用镜像自带的超级用户 `postgres`，库名 `postgres`：测试夹具给每个用例建一个临时库，迁移还要建 `pg_trgm` 扩展，所以需要超级用户。
+  - **怎么起。** 镜像只用本地已有的 `postgres:16-alpine`，加 `--pull=never`（不在了就停下来报告，不要拉取）。数据放临时内存盘（`--tmpfs /var/lib/postgresql/data:rw,size=1g`），不建数据卷；`--memory 1g --cpus 1 --restart unless-stopped`；环境变量 `POSTGRES_PASSWORD=slw10-pgtest`（随口定的口令，里面只有测试数据）。账号用镜像自带的超级用户 `postgres`，库名 `postgres`：测试夹具给每个用例建一个临时库，迁移还要建 `pg_trgm` 扩展，所以需要超级用户。
   - **端口。** 测试在 Windows 的 `api/.venv` 里跑，容器必须让 Windows 连得进去，所以要发布一个端口。先确认 15432 在 WSL 里（`ss -ltn`）和 Windows 里（`netstat -ano | findstr :15432`）都没被占用，再发布 `-p 127.0.0.1:15432:5432`。只发布这一个端口。这一条与决策票 26 当时「不发布端口」的做法不同：那次测试在容器里跑。
-  - **连接串**：`postgresql+psycopg://postgres:slw10_test@127.0.0.1:15432/postgres`，设进环境变量 `SLIPSTREAM_TEST_DATABASE_URL`（`api/tests/dialect.py` 第 6 至 7 行；建库在第 406 行）。起好后在 Windows 上用 `api/.venv` 里的 psycopg 连一次确认能通。连不上时把容器删掉重建一次，改成 `-p 15432:5432`，连接串里的主机换成 WSL 的地址（`wsl.exe -d Ubuntu -- hostname -I`）；WSL 的虚拟网络一般只有这台 Windows 访问得到。两种都不通就停下来问用户，不要自己去动 3700 那样的转发。
+  - **连接串**：`postgresql+psycopg://postgres:slw10-pgtest@127.0.0.1:15432/postgres`，设进环境变量 `SLIPSTREAM_TEST_DATABASE_URL`（`api/tests/dialect.py` 第 6 至 7 行；建库在第 406 行）。口令以这里为准：实际起容器时用的就是 `slw10-pgtest`，早先的计划值是 `slw10_test`，连错会报 `password authentication failed`（2026-11-28 更正）。起好后在 Windows 上用 `api/.venv` 里的 psycopg 连一次确认能通。连不上时把容器删掉重建一次，改成 `-p 15432:5432`，连接串里的主机换成 WSL 的地址（`wsl.exe -d Ubuntu -- hostname -I`）；WSL 的虚拟网络一般只有这台 Windows 访问得到。两种都不通就停下来问用户，不要自己去动 3700 那样的转发。
   - **快照。** 动手前后各存一份 `docker ps -a`、`docker images`、`docker network ls`、`docker volume ls`，后一份只允许比前一份多出 `slw10-pgtest`，两份都贴进回执。出现任何别的变化立即停手报告。
   - **之后的每一波。** 开工前先确认它还在（`docker ps --filter name=slw10-pgtest`），连接串写进回执。WSL 重启过或容器被清掉了，就按上面重新起；数据是临时的，重起不丢东西。不停它、不删它、不改它。
   - **已知的坑**（决策票 26 实测）：`wsl.exe -d Ubuntu -- bash -lc "…"` 里写的 shell 变量会是空的，参数一律写字面量；多层嵌套引号会被吃掉，复杂命令写成脚本文件拷进 WSL 再执行。
@@ -47,7 +47,7 @@
 起的命令照抄这一条（端口按上面确认过的填；里面没有 shell 变量，不受上面那些坑影响）：
 
 ```
-wsl.exe -d Ubuntu -- docker run -d --name slw10-pgtest --label slw10=pgtest --pull=never --memory 1g --cpus 1 --restart unless-stopped --tmpfs /var/lib/postgresql/data:rw,size=1g -e POSTGRES_PASSWORD=slw10_test -p 127.0.0.1:15432:5432 postgres:16-alpine
+wsl.exe -d Ubuntu -- docker run -d --name slw10-pgtest --label slw10=pgtest --pull=never --memory 1g --cpus 1 --restart unless-stopped --tmpfs /var/lib/postgresql/data:rw,size=1g -e POSTGRES_PASSWORD=slw10-pgtest -p 127.0.0.1:15432:5432 postgres:16-alpine
 ```
 
 起之前查前两样，起之后查第三样：
@@ -62,7 +62,7 @@ Windows 这边确认端口没被占用，并且连得进去（第二条要等 ps
 
 ```
 netstat -ano | findstr :15432
-api/.venv/Scripts/python.exe -c "import psycopg; psycopg.connect('postgresql://postgres:slw10_test@127.0.0.1:15432/postgres').close(); print('ok')"
+api/.venv/Scripts/python.exe -c "import psycopg; psycopg.connect('postgresql://postgres:slw10-pgtest@127.0.0.1:15432/postgres').close(); print('ok')"
 ```
 
 ## 4. 开工前与交工时都要跑的检查
@@ -112,7 +112,9 @@ W1 做完之后，上面这些收进一条命令：`ops/verify.sh`（Linux、mac
 
 ## 6. 各波的顺序
 
-W0 清场 → W1 自动化与安全基线 → W2 表结构与数据层 → W3 接口契约 → W4 保存、生效与运行态 → W5 首装、界面重排与反馈规范 → W6 性能 → W7 收尾。
+W0 清场 → W1 自动化与安全基线 → W2 表结构与数据层 → W3 接口契约 → W4 保存、生效与运行态 → W5 首装、界面重排与反馈规范 → W6 性能 → W7 收尾 → W8 整体审核后的整改（2026-11-28 起，交底 `w10-w8-review-fixes.md`，不另开实施票）。
+
+W7 收尾时用户选择留下 PostgreSQL 测试库容器，W8 继续用。
 
 后一波依赖前一波的结果，不要跳着做。每一波内部的并行度写在那一波的交底里。同一时间最多 3 个工位，不同工位不要改同一个文件。
 
