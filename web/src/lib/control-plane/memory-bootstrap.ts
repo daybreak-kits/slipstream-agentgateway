@@ -19,6 +19,8 @@ export function createMemoryBootstrap(): BootstrapOperations {
         // 演示数据里最新一条就是数组头部（与 HTTP 适配器同样的「新→旧」约定）。
         config: { latest_revision: configRevisions[0] ? clone(configRevisions[0]) : null },
         backend: { version: "mock" },
+        // 演示数据的报表币种跟内存设置行一致（美元，汇率分区可改）。
+        report_currency: "USD",
       };
     },
   };

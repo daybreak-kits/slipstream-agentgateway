@@ -1,3 +1,5 @@
+import { reportCurrency } from "./report-currency";
+
 const intFmt = new Intl.NumberFormat("zh-CN");
 // RPM 固定两位小数，整数部分仍带千分位（2572.01 → 2,572.01），与计数列对齐。
 const rpmFmt = new Intl.NumberFormat("zh-CN", {
@@ -154,10 +156,15 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   HKD: "HK$",
 };
 
-/** 货币符号：CNY/空串按主币种人民币；未知币种回大写代码 + 空格（GLOSSARY §5）。 */
+/**
+ * 全站唯一的金额符号入口（W10 票 68）：币种代码 -> 符号。
+ *
+ * 不传（或传空串）时取当前报表币种（lib/report-currency，来自启动接口），
+ * 于是「美元 $、人民币 ¥、其它币种用大写代码」只有这一处映射；未知币种回
+ * 大写代码 + 空格（GLOSSARY §5）。任何页面都不该再写死「¥」。
+ */
 export function currencySymbol(currency?: string | null): string {
-  const code = (currency ?? "").trim().toUpperCase();
-  if (!code || code === "CNY") return "¥";
+  const code = (currency ?? "").trim().toUpperCase() || reportCurrency();
   return CURRENCY_SYMBOLS[code] ?? code + " ";
 }
 
@@ -182,15 +189,10 @@ export function fmtMoney(micro: number | null | undefined, currency?: string | n
 
 /**
  * 单请求金额/均值（DESIGN-AUDIT §5 / W5-D2）：单次请求的金额量级很小，固定 4 位小数，
- * 避免 2 位小数把每一次请求都显示成 ¥0.00；缺值回「—」。
+ * 避免 2 位小数把每一次请求都显示成 0.00；缺值回「—」。
  */
 export function fmtMoneyAvg(micro: number | null | undefined, currency?: string | null): string {
   return moneyText(micro, currency, 4);
-}
-
-/** 人民币 2 位小数（汇总/余额口径）。 */
-export function fmtCny(micro: number): string {
-  return fmtMoney(micro, "CNY");
 }
 
 /** 金额的紧凑刻度（y 轴）：1.2K → 1K / 3.4M → 3M 元（轴标签只留整数）。 */
@@ -199,15 +201,25 @@ export function compactMoney(micro: number, currency?: string | null): string {
   return currencySymbol(currency) + fmtCount(Math.round(micro / 1_000));
 }
 
-/** 账本变动：正数带 +，负数带 −（真减号，配合 .tnum 对齐）。 */
-export function fmtSignedMicro(delta: number): string {
-  if (delta === 0) return "¥0.00";
-  return (delta > 0 ? "+" : "−") + "¥" + (Math.abs(delta) / 1_000_000).toFixed(2);
+/** 账本变动：正数带 +，负数带 −（真减号，配合 .tnum 对齐）；符号跟随币种。 */
+export function fmtSignedMicro(delta: number, currency?: string | null): string {
+  const symbol = currencySymbol(currency);
+  if (delta === 0) return symbol + "0.00";
+  return (delta > 0 ? "+" : "−") + symbol + (Math.abs(delta) / 1_000_000).toFixed(2);
+}
+
+/** 去掉金额输入里的符号/代码：$、¥、€ 或 CNY/USD 前缀都接受，也接受不带符号。 */
+function stripCurrencyPrefix(input: string): string {
+  return input
+    .trim()
+    .replace(/^(?:CNY|USD|EUR|JPY|HKD)\s*/i, "")
+    .replace(/^[¥$€]/, "")
+    .replace(/[,，\s]/g, "");
 }
 
 /** 输入框按「元」收，落库前转 micro；最多 6 位小数（1 micro 精度）。 */
 export function parseYuanToMicro(input: string): number | null {
-  const text = input.replace(/[,，\s]/g, "").replace(/^¥/, "");
+  const text = stripCurrencyPrefix(input);
   if (!/^\d+(\.\d{1,6})?$/.test(text)) return null;
   const micro = Math.round(Number(text) * 1_000_000);
   if (!Number.isFinite(micro) || micro <= 0) return null;
@@ -216,7 +228,7 @@ export function parseYuanToMicro(input: string): number | null {
 
 /** 0 元也合法的场景（如初始余额），单独放开下界。 */
 export function parseYuanToMicroAllowZero(input: string): number | null {
-  const text = input.replace(/[,，\s]/g, "").replace(/^¥/, "");
+  const text = stripCurrencyPrefix(input);
   if (text === "" || text === "0") return 0;
   return parseYuanToMicro(text);
 }
@@ -228,7 +240,7 @@ export function yuanInput(micro: number): string {
 
 /**
  * 单价金额（DESIGN-AUDIT §5 / W5-D2）：2 位小数；绝对值 < 0.01 时升到 4 位，
- * 避免 ¥0.00 掩盖真实单价（含 0 = 明示零价）；未配置回「—」。
+ * 避免 0.00 掩盖真实单价（含 0 = 明示零价）；未配置回「—」。
  * 入参可以是十进制字符串（价目表）或数字（已从 micro 折算的元）。
  */
 export function fmtPriceAmount(
@@ -245,10 +257,10 @@ export function fmtPriceAmount(
 
 /**
  * 模型行进价文本（W4-C）：入参是十进制字符串（元 / 1M 词元），
- * 统一 2 位小数（¥2.00/M）；值 < 0.01 时升到 4 位；未配置回「—」。
+ * 统一 2 位小数（符号 + 2.00/M）；值 < 0.01 时升到 4 位；未配置回「—」。
  */
-export function fmtPricePerM(value: string | null | undefined): string {
-  const amount = fmtPriceAmount(value, "CNY");
+export function fmtPricePerM(value: string | null | undefined, currency?: string | null): string {
+  const amount = fmtPriceAmount(value, currency);
   return amount === "-" ? amount : amount + "/M";
 }
 

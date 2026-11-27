@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { fmtMoney } from "@/lib/format";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
 import { BALANCE_SHORTAGE_HINT } from "./balance";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -157,7 +158,7 @@ export function CreateUserDialog({
 
             <Alert variant="warning">
               <div className="space-y-1">
-                <div className="font-medium">新用户初始余额为 ¥0.00</div>
+                <div className="font-medium">新用户初始余额为 {fmtMoney(0, "USD")}</div>
                 <div className="text-2sm">{BALANCE_SHORTAGE_HINT}</div>
               </div>
             </Alert>

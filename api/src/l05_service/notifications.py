@@ -22,7 +22,12 @@ from sqlalchemy.orm import Session
 
 from l01_core.timeutil import ms_to_iso, now_ms
 from l04_repo.orm import ApiKeyORM, ConfigRevisionORM, GatewayUsageEventORM, JobORM, UserORM
-from l04_repo.repository import JOB_DAILY_STATUS_CHECK, JOB_RECONCILE, JOB_USAGE_PULL
+from l04_repo.repository import (
+    JOB_DAILY_STATUS_CHECK,
+    JOB_FX_SYNC,
+    JOB_RECONCILE,
+    JOB_USAGE_PULL,
+)
 from l05_service import runtime_status, status_notice
 from l05_service.jobs_status import JOB_LABELS, USAGE_PULL_TIMEOUT_MS, read_job_state
 from l05_service.rollout import RevisionStatus, TriggerKind
@@ -36,6 +41,8 @@ CONFIG_LINK = "/config-revisions"
 LOG_LINK = "/logs"
 PRICING_LINK = "/pricing"
 RUNTIME_LINK = "/ops-settings/runtime"
+#: 汇率取不到 jumps straight to the ops-settings fx section (ticket 68).
+FX_LINK = "/ops-settings/fx"
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,6 +309,32 @@ def _attribution_missing(session: Session) -> Notification | None:
     )
 
 
+def _fx_missing(session: Session) -> Notification | None:
+    """Currencies the last fx pass could not read keep their previous rate (ticket 68).
+
+    The pass itself is healthy (the feed answered), so this is not a job failure:
+    it is one runtime entry pointing at the fx section, where the operator either
+    fixes the rule or types the rate by hand.
+    """
+    result = read_job_state(session, JOB_FX_SYNC).get("last_result")
+    if not isinstance(result, dict):
+        return None
+    raw = result.get("missing")
+    codes = [str(code) for code in raw] if isinstance(raw, list) else []
+    if not codes:
+        return None
+    shown = "、".join(codes[:5])
+    more = f" 等 {len(codes)} 个币种" if len(codes) > 5 else ""
+    return Notification(
+        id="runtime:fx_missing",
+        type="runtime",
+        title="汇率取不到",
+        summary=f"汇率取不到：{shown}{more} 沿用上一次的汇率，请检查汇率接口或手动填写。",
+        at_ms=int(result.get("checked_at_ms") or 0) or now_ms(),
+        link=FX_LINK,
+    )
+
+
 def _usage_pull(session: Session, offline: bool, current: int) -> Notification | None:
     """The pull has one reminder: never succeeded, or stale past the timeout."""
     if offline:
@@ -356,6 +389,7 @@ def collect(state: Any, session: Session, now: int | None = None) -> list[Notifi
         _unpriced(session),
         _reconcile_drift(session),
         _attribution_missing(session),
+        _fx_missing(session),
         _usage_pull(session, offline, current),
     ):
         if extra is not None:

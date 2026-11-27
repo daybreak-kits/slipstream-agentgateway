@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
+import { fmtMoney, fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -41,7 +41,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
-import { fmtCny } from "@/lib/format";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 
 interface LedgerDrawerProps {
@@ -72,7 +71,9 @@ function RefundDialog({
         note: note.trim(),
       }),
     onSuccess: (result) => {
-      announceSaveApplied("退款已入账，变动后余额 " + fmtCny(result.balance_after_micro));
+      announceSaveApplied(
+        "退款已入账，变动后余额 " + fmtMoney(result.balance_after_micro, "USD"),
+      );
       void qc.invalidateQueries({ queryKey: ["user-ledger", userId] });
       void qc.invalidateQueries({ queryKey: ["admin-users-list"] });
       void qc.invalidateQueries({ queryKey: ["admin-user-tree"] });
@@ -288,10 +289,10 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
                         (entry.delta_micro > 0 ? "text-success-text" : "text-title")
                       }
                     >
-                      {fmtSignedMicro(entry.delta_micro)}
+                      {fmtSignedMicro(entry.delta_micro, entry.currency)}
                     </TD>
                     <TD className="tnum whitespace-nowrap text-right">
-                      {fmtCny(entry.balance_after_micro)}
+                      {fmtMoney(entry.balance_after_micro, entry.currency)}
                     </TD>
                     <TD className="text-2xs text-body">{entry.note || "-"}</TD>
                     <TD className="text-2xs text-faint">{entry.created_by || "-"}</TD>

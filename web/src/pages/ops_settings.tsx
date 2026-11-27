@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Link2, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Activity, CircleDollarSign, Link2, Settings2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { fmtMs } from "@/lib/format";
 import { queryOptions } from "@/lib/query-options";
@@ -36,7 +36,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FxSection } from "@/components/ops-settings/fx-section";
 import { controlPlane } from "@/lib/control-plane";
+import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
+import { setReportCurrency } from "@/lib/report-currency";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -63,11 +66,17 @@ import { PageHeader } from "@/components/layout/page-header";
 
 const SETTINGS_KEY = ["settings"] as const;
 const SETTINGS_SCHEMA_KEY = ["settings", "schema"] as const;
-type SectionKey = "connection" | "system" | "runtime";
+type SectionKey = "connection" | "system" | "fx" | "runtime";
 
 const SECTIONS: Array<{ key: SectionKey; label: string; hint: string; icon: typeof Link2 }> = [
   { key: "connection", label: "连接地址", hint: "所有用户共用的统一接入地址", icon: Link2 },
-  { key: "system", label: "系统参数", hint: "计量、时区、留存与默认限流", icon: Settings2 },
+  { key: "system", label: "系统参数", hint: "报表币种、时区、请求正文与留存", icon: Settings2 },
+  {
+    key: "fx",
+    label: "汇率",
+    hint: "报表折算用的汇率表与来源",
+    icon: CircleDollarSign,
+  },
   {
     key: "runtime",
     label: "系统状态",
@@ -76,172 +85,12 @@ const SECTIONS: Array<{ key: SectionKey; label: string; hint: string; icon: type
   },
 ];
 
-function validateField(field: SettingFieldDef, raw: string): string | null {
-  if (raw.trim().length === 0) return "不能为空";
-  if (field.kind === "number") {
-    if (!/^\d+$/.test(raw.trim())) return "请输入非负整数";
-    const numeric = Number(raw);
-    if (field.min !== null && numeric < field.min) return "不能小于 " + field.min;
-    if (field.max !== null && numeric > field.max) return "不能大于 " + field.max;
-  }
-  return null;
-}
-
 /** 个别设置键的 UI 说明文案（覆盖 schema 通用描述）；键 absent 时不影响其它字段。 */
 const FIELD_DESCRIPTION_OVERRIDES: Record<string, string> = {
   // ADR-021：正文记录开关的说明基调——磁盘线性增长 + 敏感内容合规提示。
   payload_logging:
     "metadata 只记元数据；full 额外记录请求/响应正文（prompt 与 completion），磁盘随流量线性增长并随日志保留期清理；正文含用户敏感内容，开启前请评估合规要求。",
 };
-
-/** 单个设置字段卡：只读值 ⇄ 编辑控件，保存时只 PUT 这一个键。 */
-function FieldTile({
-  field,
-  value,
-  missing,
-  canWrite,
-  version,
-}: {
-  field: SettingFieldDef;
-  value: string;
-  missing: boolean;
-  canWrite: boolean;
-  /** 票 51：GET /settings 拿到的 ops 段版本，保存时带回。 */
-  version?: number;
-}) {
-  const queryClient = useQueryClient();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const [error, setError] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: (next: string) =>
-      controlPlane.settings.saveSettings({ [field.key]: next }, version),
-    onSuccess: () => {
-      announceSaveApplied(field.label + " 已保存，基座网关已确认");
-      setEditing(false);
-      setError(null);
-      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-    },
-    onError: (mutationError) => {
-      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
-      announceSaveFailed(mutationError);
-    },
-  });
-
-  const start = () => {
-    setDraft(value);
-    setError(null);
-    setEditing(true);
-  };
-
-  const commit = () => {
-    const nextError = validateField(field, draft);
-    setError(nextError);
-    if (nextError) return;
-    if (draft.trim() === value) {
-      setEditing(false);
-      return;
-    }
-    save.mutate(draft.trim());
-  };
-
-  const selectValue = (editing ? draft : value) || (field.options?.[0]?.value ?? "");
-
-  return (
-    <SettingsTile
-      title={field.label}
-      hint={
-        <>
-          {field.description}
-          {field.key && (
-            <span className="ml-1 break-all font-mono text-2xs text-faint">{field.key}</span>
-          )}
-          {missing && (
-            <Badge tone="warning" className="ml-1">
-              后端未下发 · 默认值
-            </Badge>
-          )}
-        </>
-      }
-      action={
-        canWrite && !editing ? (
-          <Button variant="outline" size="sm" onClick={start}>
-            <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑
-          </Button>
-        ) : undefined
-      }
-    >
-      {editing ? (
-        <>
-          {field.kind === "select" ? (
-            <Select value={selectValue} onValueChange={setDraft}>
-              <SelectTrigger className="h-8">
-                <SelectValue placeholder="选择值" />
-              </SelectTrigger>
-              <SelectContent>
-                {(field.options ?? []).map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <Input
-                className={cn("h-8 tnum", field.kind === "text" && "font-mono")}
-                aria-label={field.label}
-                value={draft}
-                inputMode={field.kind === "number" ? "numeric" : "text"}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              {field.unit !== undefined && (
-                <span className="whitespace-nowrap text-2xs text-faint">{field.unit}</span>
-              )}
-            </div>
-          )}
-          <ConflictNotice
-            error={save.error}
-            onReload={() => {
-              save.reset();
-              setError(null);
-              void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-            }}
-            reloading={save.isPending}
-          />
-          {error !== null && <p className="text-2xs text-danger-text">{error}</p>}
-          <SaveSlowHint pending={save.isPending} />
-          <div className="flex gap-1.5">
-            <Button variant="primary" size="sm" disabled={save.isPending} onClick={commit}>
-              <ACTION_ICONS.save className="h-3.5 w-3.5" />{" "}
-              {save.isPending ? SAVE_PENDING_LABEL : "保存"}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() => setEditing(false)}
-            >
-              取消
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p
-          className={cn(
-            "break-all text-sm font-medium text-title",
-            field.kind === "text" && "font-mono text-2sm",
-          )}
-        >
-          {value}
-          {field.unit !== undefined && (
-            <span className="ml-1 text-2xs font-normal text-faint">{field.unit}</span>
-          )}
-        </p>
-      )}
-    </SettingsTile>
-  );
-}
 
 /** 运营设置·连接地址：默认浏览器 host + 当前部署提供的数据面端口，可改公网地址，所有用户共用。 */
 function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?: number }) {
@@ -409,7 +258,77 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
   );
 }
 
-/** 运营设置·系统参数：沿用既有 settings-schema，字段卡一行最多 6 栏。 */
+/** 「系统参数」表单的首屏三项（W10 票 68：报表币种、时区、请求正文记录）。 */
+const SYSTEM_PRIMARY_KEYS = ["report_currency", "timezone", "payload_logging"] as const;
+
+/** 单个字段的编辑控件：schema 决定是下拉还是输入框。 */
+function SystemField({
+  field,
+  value,
+  dirty,
+  disabled,
+  onChange,
+  onReset,
+}: {
+  field: SettingFieldDef;
+  value: string;
+  dirty: boolean;
+  disabled: boolean;
+  onChange: (next: string) => void;
+  onReset: () => void;
+}) {
+  return (
+    <SettingsTile
+      title={field.label}
+      hint={
+        <>
+          {FIELD_DESCRIPTION_OVERRIDES[field.key] ?? field.description}
+          <span className="ml-1 break-all font-mono text-2xs text-faint">{field.key}</span>
+        </>
+      }
+      action={dirty ? <Badge tone="warning">已修改</Badge> : undefined}
+    >
+      <DirtyField dirty={dirty} onReset={onReset} resetLabel={"恢复" + field.label}>
+        {field.kind === "select" ? (
+          <Select value={value || (field.options[0]?.value ?? "")} onValueChange={onChange} disabled={disabled}>
+            <SelectTrigger className="h-8">
+              <SelectValue placeholder="选择值" />
+            </SelectTrigger>
+            <SelectContent>
+              {field.options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <Input
+              className={cn("h-8 tnum", field.kind === "text" && "font-mono")}
+              aria-label={field.label}
+              value={value}
+              inputMode={field.kind === "number" ? "numeric" : "text"}
+              disabled={disabled}
+              onChange={(event) => onChange(event.target.value)}
+            />
+            {field.unit !== "" && (
+              <span className="whitespace-nowrap text-2xs text-faint">{field.unit}</span>
+            )}
+          </div>
+        )}
+      </DirtyField>
+    </SettingsTile>
+  );
+}
+
+/**
+ * 运营设置·系统参数：整个分区一个表单、一次保存（W10 票 68 丁-1）。
+ *
+ * 以前每个字段各点「编辑/保存」，改三项要八次点击。现在值先落在本地草稿里，
+ * 底部一次 PUT /api/v1/settings（只带改动的键 + ops 段版本）；报表币种变了还会
+ * 立刻把全站符号切过去，并让启动接口重取。
+ */
 function SystemSection({
   canWrite,
   items,
@@ -421,45 +340,121 @@ function SystemSection({
   groups: SettingGroupDef[];
   version?: number;
 }) {
-  const serverValues = new Map(items.map((item) => [item.key, item.value]));
-  const knownKeys = new Set(groups.flatMap((group) => group.fields.map((field) => field.key)));
-  const unknownItems = items.filter((item) => !knownKeys.has(item.key) && !isRunInfoKey(item.key));
-  const unknownGroup: SettingGroupDef | null =
-    unknownItems.length === 0
-      ? null
-      : {
-          key: "other",
-          title: "其它设置",
-          description: "控制面下发、但 schema 未登记说明的设置键；仍然可以编辑并保存。",
-          fields: unknownItems.map(inferField),
-        };
-  const allGroups: SettingGroupDef[] = unknownGroup ? [...groups, unknownGroup] : groups;
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const fields = useMemo(() => {
+    const all = groups.flatMap((group) => group.fields);
+    const known = new Set(all.map((field) => field.key));
+    const unknown = items
+      .filter((item) => !known.has(item.key) && !isRunInfoKey(item.key))
+      .map(inferField);
+    const merged = [...all, ...unknown];
+    const rank = (key: string) => {
+      const index = SYSTEM_PRIMARY_KEYS.indexOf(key as (typeof SYSTEM_PRIMARY_KEYS)[number]);
+      return index === -1 ? SYSTEM_PRIMARY_KEYS.length : index;
+    };
+    return merged.sort((left, right) => rank(left.key) - rank(right.key));
+  }, [groups, items]);
+  const baseline = useMemo(() => {
+    const server = new Map(items.map((item) => [item.key, item.value]));
+    const values: Record<string, string> = {};
+    for (const field of fields) values[field.key] = server.get(field.key) ?? field.default;
+    return values;
+  }, [fields, items]);
+  const [draft, setDraft] = useState<Record<string, string>>(baseline);
+  useEffect(() => {
+    setDraft(baseline);
+  }, [baseline]);
+  const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, draft);
+  const leaveGuard = useDirtyGuard(isDirty);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const values: Record<string, string> = {};
+      for (const field of fields) {
+        const next = (draft[field.key] ?? "").trim();
+        if (next !== baseline[field.key]) values[field.key] = next;
+      }
+      // 把本次真正提交的键带回来：成功回调据此决定要不要立刻切换全站符号。
+      const result = await controlPlane.settings.saveSettings(values, version);
+      return { changed: values, result };
+    },
+    onSuccess: ({ changed }) => {
+      setError(null);
+      // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改控制面。
+      announceSaveApplied(
+        changed.payload_logging !== undefined
+          ? "系统参数已保存，基座网关已确认"
+          : "系统参数已保存",
+      );
+      if (changed.report_currency !== undefined) {
+        // 报表金额是服务端按币种算好的：符号换的同时要让在看的页面全部重取，
+        // 否则会把旧币种的数字套上新符号（票 68 丁-1）。
+        setReportCurrency(changed.report_currency);
+        void queryClient.invalidateQueries();
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+      void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
+    },
+    onError: (mutationError) => {
+      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
+      announceSaveFailed(mutationError);
+    },
+  });
+
+  const resetAll = () => {
+    setDraft(baseline);
+    setError(null);
+  };
 
   return (
     <div className="space-y-3">
-      {/* 系统参数是 7 张窄卡：默认 6 栏在 1440 宽下每卡约 145px，标题会碎成竖排；此处降到 4 栏。 */}
       <SettingsGrid className="xl:grid-cols-4">
-        {allGroups.flatMap((group) =>
-          group.fields.map((field) => (
-            <FieldTile
-              key={field.key}
-              field={{
-                ...field,
-                description:
-                  FIELD_DESCRIPTION_OVERRIDES[field.key] ?? group.title + " · " + field.description,
-              }}
-              value={serverValues.get(field.key) ?? field.default}
-              missing={!serverValues.has(field.key)}
-              canWrite={canWrite}
-              version={version}
-            />
-          )),
-        )}
+        {fields.map((field) => (
+          <SystemField
+            key={field.key}
+            field={field}
+            value={draft[field.key] ?? field.default}
+            dirty={isDirtyField(field.key)}
+            disabled={!canWrite}
+            onChange={(next) => {
+              setDraft((current) => ({ ...current, [field.key]: next }));
+              setError(null);
+            }}
+            onReset={() =>
+              setDraft((current) => ({ ...current, [field.key]: baseline[field.key] ?? "" }))
+            }
+          />
+        ))}
       </SettingsGrid>
+      <ConflictNotice
+        error={save.error}
+        onReload={() => {
+          save.reset();
+          setError(null);
+          void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+        }}
+        reloading={save.isPending}
+      />
+      {error !== null && <p className="text-2xs text-danger-text">这次没有生效：{error}</p>}
+      {canWrite && (
+        <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
+          <DirtySaveButton
+            dirty={isDirty}
+            pending={save.isPending}
+            savingLabel={SAVE_PENDING_LABEL}
+            onClick={() => save.mutate()}
+          >
+            保存系统参数
+          </DirtySaveButton>
+        </DirtyFooter>
+      )}
       <p className="text-2xs text-faint">
         设置项以控制面为唯一权威：读取 GET /api/v1/settings，保存 PUT /api/v1/settings（values
-        只带改动的键）。 保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
+        只带改动的键，一次提交）。保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
       </p>
+      {leaveGuard}
     </div>
   );
 }
@@ -582,15 +577,21 @@ export function OpsSettingsPage() {
     ...queryOptions.dictionary(),
   });
   const items = normalizeSettings(settings.data);
-  // 连接地址有独立的读写交互（/api/v1/connection），系统参数只渲染其余分组。
+  // 连接地址有独立的读写交互（/api/v1/connection），汇率有自己的读写接口
+  // （/api/v1/settings/fx）；系统参数只渲染其余分组。
   const allSchemaGroups = schema.data?.groups ?? [];
-  const schemaGroups = allSchemaGroups.filter((group) => group.key !== "connection");
-  const connectionKeys = new Set(
+  const schemaGroups = allSchemaGroups.filter(
+    (group) => group.key !== "connection" && group.key !== "fx",
+  );
+  // 连接地址与汇率各自有专属分区，它们的键不再出现在系统参数表单里。
+  const ownedKeys = new Set(
     allSchemaGroups
-      .filter((group) => group.key === "connection")
+      .filter((group) => group.key === "connection" || group.key === "fx")
       .flatMap((group) => group.fields.map((field) => field.key)),
   );
-  const systemItems = items.filter((item) => !connectionKeys.has(item.key));
+  const systemItems = items.filter((item) => !ownedKeys.has(item.key));
+  const reportCurrency =
+    items.find((item) => item.key === "report_currency")?.value || "USD";
 
   return (
     <div className="space-y-3">
@@ -656,6 +657,9 @@ export function OpsSettingsPage() {
                 version={versions.ops}
               />
             ))}
+          {active.key === "fx" && (
+            <FxSection canWrite={canWrite && settings.isSuccess} reportCurrency={reportCurrency} />
+          )}
           {active.key === "runtime" && (
             <RuntimeSection
               items={items}

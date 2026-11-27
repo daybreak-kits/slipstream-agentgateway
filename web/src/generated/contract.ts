@@ -153,6 +153,7 @@ export interface BootstrapOut {
   gateway: BootstrapGatewayOut;
   config: BootstrapConfigOut;
   backend: BootstrapBackendOut;
+  report_currency?: string;
 }
 
 export interface BootstrapPreferencesOut {
@@ -276,12 +277,6 @@ export interface FlowTotalsOut {
   charge_micro?: number;
 }
 
-export interface FxPut {
-  currency: string;
-  rate_micro: number;
-  source?: string;
-}
-
 export interface GuardIn {
   kind?: "regex" | "webhook";
   action?: string;
@@ -377,6 +372,8 @@ export interface LedgerEntryOut {
   delta_micro: number;
   balance_after_micro: number;
   currency: string;
+  source_currency?: string;
+  fx_missing?: boolean;
   ref_type: string;
   ref_id: string | null;
   note: string;

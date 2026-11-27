@@ -209,7 +209,12 @@ class PublicModelPriceOut(BaseModel):
 
 
 class LedgerEntryOut(BaseModel):
-    """One balance movement; the merged /api/v1/ledger row."""
+    """One balance movement; the merged /api/v1/ledger row.
+
+    Amounts are shown in the report currency (W10 票 68); source_currency keeps
+    the currency the book recorded, and fx_missing marks a row whose rate is
+    unknown (the native amount is then shown unchanged).
+    """
 
     id: str
     user_id: str
@@ -217,6 +222,8 @@ class LedgerEntryOut(BaseModel):
     delta_micro: int
     balance_after_micro: int
     currency: str
+    source_currency: str = ""
+    fx_missing: bool = False
     ref_type: str
     ref_id: str | None
     note: str

@@ -705,9 +705,11 @@ def seeded(engine_and_sessionmaker, monkeypatch):
         from l04_repo.repository import ensure_settings_row
 
         settings_row = ensure_settings_row(session)
+        # Rates quote the base currency (1 CNY = 0.5 USD here), so a USD entry
+        # lands in the CNY report at factor 2 and the EUR entry stays missing.
         settings_row.report_currency = "CNY"
         settings_row.fx_rates_json = json.dumps(
-            {"USD": {"rate_micro": 1_500_000, "as_of_ms": AT - 1000, "source": "t"}}
+            {"CNY": {"rate_micro": 500_000, "as_of_ms": AT - 1000, "source": "t"}}
         )
         EVENTS: dict[str, GatewayUsageEventORM] = {}
 

@@ -259,12 +259,6 @@ class UpstreamPriceCreate(BaseModel):
     effective_from_ms: int | None = None
 
 
-class FxPut(BaseModel):
-    currency: str = Field(min_length=1, max_length=8)
-    rate_micro: int = Field(gt=0)
-    source: str = "manual"
-
-
 class PriceImportRow(BaseModel):
     """One row of the ADR-020 price JSON import (same shape as an export row).
 
@@ -996,3 +990,5 @@ class BootstrapOut(BaseModel):
     gateway: BootstrapGatewayOut
     config: BootstrapConfigOut
     backend: BootstrapBackendOut
+    #: 报表币种（W10 票 68）：全站金额符号只认这一个值，登录即可读。
+    report_currency: str = "USD"

@@ -111,12 +111,14 @@ def test_margin_foreign_currency_needs_fx_then_converts(client, engine_and_sessi
     assert body["report_currency_margin_micro"] is None
     assert body["report_currency_cost_micro"] is None
 
-    client.put("/api/v1/fx", json={"currency": "USD", "rate_micro": 7_200_000})
+    # 1 CNY = 0.125 USD (W10 票 68: rates quote the base currency) -> 1 USD = 8 CNY.
+    saved = client.put("/api/v1/settings/fx", json={"rates": {"CNY": 125_000}})
+    assert saved.status_code == 200, saved.text
     converted = client.get("/api/v1/reports/margin").json()
     assert converted["fx_missing"] == []
-    assert converted["by_currency"]["USD"]["fx_rate_micro_to_report"] == 7_200_000
-    assert converted["report_currency_cost_micro"] == 3_600_000
-    assert converted["report_currency_margin_micro"] == -3_600_000
+    assert converted["by_currency"]["USD"]["fx_rate_micro_to_report"] == 8_000_000
+    assert converted["report_currency_cost_micro"] == 4_000_000
+    assert converted["report_currency_margin_micro"] == -4_000_000
 
 
 def test_overview_money_follows_window(client, engine_and_sessionmaker):

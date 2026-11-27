@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
-import { fmtCny } from "@/lib/format";
+import { fmtMoney } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
@@ -268,7 +268,7 @@ export function UsersPanel({
     mutationFn: (vars: { userId: string; amountMicro: number; note: string }) =>
       controlPlane.users.topup(vars.userId, {
         amount_micro: vars.amountMicro,
-        currency: "CNY",
+        currency: "USD",
         note: vars.note,
       }),
     onSuccess: (result, vars) => {
@@ -278,8 +278,8 @@ export function UsersPanel({
       // 与列表里的当前余额比较；不依赖下一次树刷新，失败也不会误报）。
       announceSaveApplied(
         recoveredFromShortage(before, after)
-          ? "已恢复，调用可以继续 · 当前余额 " + fmtCny(after)
-          : "充值已生效 · 当前余额 " + fmtCny(after),
+          ? "已恢复，调用可以继续 · 当前余额 " + fmtMoney(after, "USD")
+          : "充值已生效 · 当前余额 " + fmtMoney(after, "USD"),
       );
       setTopupUser(null);
       reload();
@@ -291,7 +291,7 @@ export function UsersPanel({
     mutationFn: (vars: { userId: string; deltaMicro: number; note: string }) =>
       controlPlane.users.adjust(vars.userId, {
         delta_micro: vars.deltaMicro,
-        currency: "CNY",
+        currency: "USD",
         note: vars.note,
       }),
     onSuccess: (result, vars) => {
@@ -299,8 +299,8 @@ export function UsersPanel({
       const before = byId.get(vars.userId)?.balance_micro;
       announceSaveApplied(
         recoveredFromShortage(before, after)
-          ? "已恢复，调用可以继续 · 当前余额 " + fmtCny(after)
-          : "余额已调整 · 当前余额 " + fmtCny(after),
+          ? "已恢复，调用可以继续 · 当前余额 " + fmtMoney(after, "USD")
+          : "余额已调整 · 当前余额 " + fmtMoney(after, "USD"),
       );
       setAdjustUser(null);
       reload();
@@ -370,7 +370,7 @@ export function UsersPanel({
         const shortage = user.status !== "deleted" && isBalanceInsufficient(user.balance_micro);
         return (
           <div className="flex items-center justify-end gap-1.5">
-            <span className="tnum text-title">{fmtCny(user.balance_micro)}</span>
+            <span className="tnum text-title">{fmtMoney(user.balance_micro, "USD")}</span>
             {shortage ? <Badge tone="warning">{BALANCE_SHORTAGE_LABEL}</Badge> : null}
           </div>
         );

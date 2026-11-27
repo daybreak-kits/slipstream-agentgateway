@@ -3,9 +3,9 @@
 Cost and charge live in two column groups on gateway_usage_events; the retired
 price-book and entry endpoints are gone. The pending-price worklist is the log
 list filtered by `billing:unpriced` (GET /api/v1/unpriced is retired); the margin
-report reads those same event columns. The pair of fx routes is the baseline
-bridge: it reads/writes the settings row fx columns until the report-currency UI
-ticket (68) replaces them.
+report reads those same event columns. The pair of fx routes that bridged the
+settings row is retired (W10 ticket 68): rates are now the settings row's fx
+section (GET/PUT /api/v1/settings/fx) plus the fx sync job.
 """
 
 from __future__ import annotations
@@ -17,12 +17,10 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
-from l04_repo.repository import get_settings_row
 from l05_service import prices, pricing
 from l06_api.deps import ensure_window_pair, page_params, require, session_of
 from l06_api.list_models import PublicModelPriceOut
 from l06_api.list_support import ListEnvelope, envelope, parse_sort
-from l06_api.schemas import FxPut
 
 router = APIRouter(tags=["billing"])
 
@@ -44,47 +42,6 @@ def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int 
     """Gross margin (charge - cost) per currency plus a report-currency total."""
     ensure_window_pair(from_ms, to_ms)
     return prices.margin_report(session, from_ms, to_ms)
-
-
-@router.get("/api/v1/fx", dependencies=[Depends(require("prices:read"))])
-def list_fx(session: Session = Depends(session_of)) -> list[dict]:
-    """Stored manual rates from the settings row (currency, time, rate, source)."""
-    row = get_settings_row(session)
-    try:
-        import json
-
-        stored = json.loads(row.fx_rates_json or "{}")
-    except (TypeError, ValueError):
-        stored = {}
-    if not isinstance(stored, dict):
-        return []
-    items: list[dict] = []
-    for currency, entry in sorted(stored.items()):
-        if not isinstance(entry, dict):
-            continue
-        items.append(
-            {
-                "currency": str(currency).upper(),
-                "as_of_ms": int(entry.get("as_of_ms") or 0),
-                "rate_micro": int(entry.get("rate_micro") or 0),
-                "source": str(entry.get("source") or "manual"),
-            }
-        )
-    return items
-
-
-@router.put("/api/v1/fx", dependencies=[Depends(require("prices:write"))])
-def put_fx(payload: FxPut, session: Session = Depends(session_of)) -> dict:
-    """Manual rate upsert into settings.fx_rates_json; the newest write wins."""
-    entry = prices.put_fx_snapshot(
-        session, currency=payload.currency, rate_micro=payload.rate_micro, source=payload.source
-    )
-    session.commit()
-    return {
-        "currency": entry["currency"],
-        "as_of_ms": entry["as_of_ms"],
-        "rate_micro": entry["rate_micro"],
-    }
 
 
 def _public_price_ids(raw: str) -> list[str] | None:

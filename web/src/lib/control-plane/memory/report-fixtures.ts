@@ -24,7 +24,8 @@ import type {
 import { flowChainOf, flowMatchNodes } from "@/lib/reports/flow-search";
 
 const ESTIMATE = "mock 数据：词元含缓存估算（阶段 B 待接入）";
-const CURRENCY = "CNY";
+// 演示模式的报表币种跟随设置行默认值（美元）；汇率分区里已备一条 CNY 汇率，可切过去看 ¥。
+const CURRENCY = "USD";
 
 /** 固定种子的线性同余，保证 mock 每次渲染数值一致，截图可复现。 */
 function seeded(seed: number): () => number {

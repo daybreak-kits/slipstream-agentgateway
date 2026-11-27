@@ -4,7 +4,7 @@ import { toast } from "@/lib/notify";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { fmtCny, fmtInt, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
+import { fmtInt, fmtMoney, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
 import type { PlaygroundUsage } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
 import { cn } from "@/lib/utils";
@@ -164,7 +164,7 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
 }
 
 function costLabel(usage: PlaygroundUsage): string {
-  if (typeof usage.costMicro === "number") return "成本 " + fmtCny(usage.costMicro);
+  if (typeof usage.costMicro === "number") return "成本 " + fmtMoney(usage.costMicro, "USD");
   if (typeof usage.costUsd === "number" && usage.costUsd > 0) {
     // 单请求成本很小，按「单请求均值」口径保留 4 位小数（USD 折 micro 后交给统一 formatter）。
     return "成本 " + fmtMoneyAvg(usage.costUsd * 1_000_000, "USD");
@@ -185,7 +185,7 @@ function UsageLine({ usage, canSeeCost }: { usage: PlaygroundUsage; canSeeCost: 
     "吞吐 " + (usage.throughput === null ? "-" : fmtThroughput(usage.throughput) + " tok/s"),
   );
   if (canSeeCost && typeof usage.chargeMicro === "number") {
-    parts.push("花费 " + fmtCny(usage.chargeMicro));
+    parts.push("花费 " + fmtMoney(usage.chargeMicro, "USD"));
   }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-1.5 text-2xs text-faint tnum">

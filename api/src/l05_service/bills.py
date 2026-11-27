@@ -22,7 +22,6 @@ lands in one bucket instead of two, while day buckets stay exact.
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -31,8 +30,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import GatewayUsageEventORM, PublicModelORM, UserORM
-from l04_repo.repository import get_settings_row
-from l05_service import aggregates, money, user_tree
+from l05_service import aggregates, money, prices, user_tree
 from l05_service.auth import Principal
 
 MICRO = money.MICRO
@@ -56,23 +54,8 @@ def _currency(value: str | None) -> str:
 
 
 def _rates(session: Session) -> tuple[str, dict[str, int]]:
-    """Report currency plus the latest fx rate per currency (report currency = 1)."""
-    row = get_settings_row(session)
-    report_currency = _currency(row.report_currency) or "USD"
-    rates: dict[str, int] = {report_currency: MICRO}
-    try:
-        stored = json.loads(row.fx_rates_json or "{}")
-    except (TypeError, ValueError):
-        stored = {}
-    for code, entry in stored.items() if isinstance(stored, dict) else ():
-        try:
-            rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
-        except (KeyError, TypeError, ValueError):
-            continue
-        normalized = _currency(code)
-        if normalized:
-            rates.setdefault(normalized, rate)
-    return report_currency, rates
+    """Report currency plus the multiplier into it (see l05_service.prices)."""
+    return prices.fx_rates(session)
 
 
 def _money(bucket: _Bucket, rates: dict[str, int], report_currency: str) -> dict:

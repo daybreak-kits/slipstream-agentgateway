@@ -16,6 +16,7 @@ import type { OperationOptions } from "../types";
  * - gateway ← GET /gateway/runtime（运行态，配置判定在 config_state 里）；
  * - config.latest_revision ← 最新一条配置版本（没有 config:read 或从未下发时 null）；
  * - backend.version ← 系统状态页报的同一个后端版本常量。
+ * - report_currency ← 设置行的报表币种（W10 票 68：全站金额符号的唯一来源）。
  *
  * 聚合只省请求，不改变任何一条事实的来源：页面要的仍是同一份数据。
  */
@@ -28,6 +29,8 @@ export interface BootstrapPayload {
   gateway: GatewayRuntime;
   config: { latest_revision: ConfigRevisionOut | null };
   backend: { version: string };
+  /** 报表币种（大写代码，运营设置里可改）。全站金额符号跟随它。 */
+  report_currency: string;
 }
 
 export interface BootstrapOperations {
