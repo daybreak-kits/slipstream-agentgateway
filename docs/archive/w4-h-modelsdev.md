@@ -1,6 +1,6 @@
 # W4-H models.dev 拉取与模型参数暴露
 
-背景：旧仓有 models.dev 集成（docs/research/phase2/OLD-CHANNEL-MODEL.md 有完整调研），本仓零基础。用户裁定：模型参数应暴露给每个代理用户；models.dev 拉参数+进价预填（选 b）。
+背景：旧仓有 models.dev 集成（docs/archive/OLD-CHANNEL-MODEL.md 有完整调研），本仓零基础。用户裁定：模型参数应暴露给每个代理用户；models.dev 拉参数+进价预填（选 b）。
 
 ## 后端（api/src）
 1. **快照表** `l04_repo`：ModelDevSnapshotORM（provider、model、params_json【context_window/max_output_tokens/capabilities/modalities 等 models.dev 原样】、pricing_json【input/output per 1M】、fetched_at_ms；唯一键 provider+model）。init_db 建表。

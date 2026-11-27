@@ -162,7 +162,7 @@ W4.3 api-contract
 - flow collapse/top_n；logs attempts_count/has_attempts/requested_model（attributes_json.agw.ai.original_model）与 /admin/logs/{id}/attempts；删除 /admin/traces/{trace_id}；probe 端点；冷却 409 与解除/skip；公开模型更新收敛为 PATCH（含 targets）并删除 PUT /targets；has_api_key 废弃；多密钥 # 形态与文件名约束。
 
 W4.4 计划/验收/变更记录
-- w4-b:17 改守恒语义；w4-c:11-14 改为单页设计并补成员 chip 设计；w4-d 注记已完成项与条件；新增本计划 docs/plans/w5-correctness-rework.md。
+- w4-b:17 改守恒语义；w4-c:11-14 改为单页设计并补成员 chip 设计；w4-d 注记已完成项与条件；新增本计划 docs/archive/w5-correctness-rework.md。
 - ACCEPTANCE.md 四 Tab、单页编辑器、探测、冷却互斥、sticky、数字口径；CHANGELOG-phase4 修正 M5 矛盾并记录删除 PUT /admin/public-models/{id}/targets 与 /admin/traces/{trace_id} 的破坏性变更；FEATURE-PARITY 更新（路由链改为适配器能力）。
 
 W4.5 门禁脚本

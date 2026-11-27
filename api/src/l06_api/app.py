@@ -1,4 +1,4 @@
-"""FastAPI application factory (docs/PLAN.md §3: control plane on 3700)."""
+"""FastAPI application factory (docs/archive/PLAN.md §3: control plane on 3700)."""
 
 from __future__ import annotations
 

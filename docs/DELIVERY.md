@@ -1,8 +1,8 @@
 # 交付说明（截至十期（W10），2026-11-27）
 
-本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/PLAN.md 与 docs/DECISIONS.md）。
+本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
-状态：二期 ticket 01 至 22 **全部合入** `phase2/integration`；三期（W1 至 W7）、四期（多密钥平权/路由链/看板八卡等，M1 至 M4）与五期（W5 ticket 01 至 16）已合入本地 `w5/integration`；六期（W6 ticket 01 至 21）已合入本地 `w6/integration`；七期（W7 ticket 01 至 14）已合入本地 `w7/integration`；九期（W9）与十期（W10，票 01 至 77）已合入本地 `w10/system-overhaul`（均未 push）。历史逐项变更见历史逐项变更见 `docs/CHANGELOG-phase2.md`、`docs/CHANGELOG-phase4.md`；五期变更见 §7 与 `docs/CHANGELOG-phase4.md`「五期（W5）变更记录」；六期变更见 §8；七期变更见 §9（取代关系：W7 spec 收口了 W4/W5/W6 计划中与「厂商域、用户两 Tab、成员 chip 流、状态列、登录渐变低对比」相关的旧条目，历史计划文档保留原样）。
+状态：二期 ticket 01 至 22 **全部合入** `phase2/integration`；三期（W1 至 W7）、四期（多密钥平权/路由链/看板八卡等，M1 至 M4）与五期（W5 ticket 01 至 16）已合入本地 `w5/integration`；六期（W6 ticket 01 至 21）已合入本地 `w6/integration`；七期（W7 ticket 01 至 14）已合入本地 `w7/integration`；九期（W9）与十期（W10，票 01 至 77）已合入本地 `w10/system-overhaul`（均未 push）。历史逐项变更见 `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md`；五期变更见 §7 与 `docs/archive/CHANGELOG-phase4.md`「五期（W5）变更记录」；六期变更见 §8；七期变更见 §9（取代关系：W7 spec 收口了 W4/W5/W6 计划中与「厂商域、用户两 Tab、成员 chip 流、状态列、登录渐变低对比」相关的旧条目，历史计划文档保留原样）。
 
 > 阅读提示：§1 是当前交付范围，§1.1 说明门禁结果怎么查（本文不复写用例数、接口数与包体数字）；§3、§6.2、§7.4、§8.3、§9.4、§10.4 是各期当时的验收记录，保留「验了什么」、不再写死数字；**§10 为九期（W9）交付段**，十期口径见 §1、§4.1 与 README。
 
@@ -18,7 +18,7 @@
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值 maxFirstLoad 220KB / minChunks 20 / maxChunk 400KB / 看板页 500KB | `check:bundle`（数值以每次构建结果为准，不在此复写） |
 | 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`w6_acceptance.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（五档矩阵）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、PLAN、CHANGELOG-phase2、CHANGELOG-phase4、GLOSSARY、FEATURE-PARITY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-045）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、ops/README | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-045）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 
@@ -99,7 +99,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 ## 6. 三期交付段（2026-11-19，重构收口）
 
-三期 = 病根修复（W1）+ 全站页面重构（W2 至 W5）+ 清理与浏览器验收（W6），已合入本地 `main`（未 push）。路由收口为 **26 条 = 16 功能页 + 登录 + 404 + 8 旧入口重定向页**；侧栏 4 组、**15 个一级入口 + 运营设置 3 个二级分区 = 18 个导航项**（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`；**五期已收口为 27 条 = 17 功能页 + 登录 + 404 + 8 重定向，侧栏 15 个一级入口，见 §7**）。逐批变更见 `docs/CHANGELOG-phase2.md` 后续提交与 `docs/FRONTEND-PLAN.md` 各工位「已完成」标注。
+三期 = 病根修复（W1）+ 全站页面重构（W2 至 W5）+ 清理与浏览器验收（W6），已合入本地 `main`（未 push）。路由收口为 **26 条 = 16 功能页 + 登录 + 404 + 8 旧入口重定向页**；侧栏 4 组、**15 个一级入口 + 运营设置 3 个二级分区 = 18 个导航项**（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`；**五期已收口为 27 条 = 17 功能页 + 登录 + 404 + 8 重定向，侧栏 15 个一级入口，见 §7**）。逐批变更见 `docs/archive/CHANGELOG-phase2.md` 后续提交与 `docs/archive/FRONTEND-PLAN.md` 各工位「已完成」标注。
 
 ### 6.1 功能摘要
 
@@ -140,7 +140,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 **ADR-024 混合形态（终版落地）**：渲染层迁移最初按 AG 1.7「完整形态」（`gateways` + AI 组）设计，但 1.7 的路由只能匹配 path/method/query/header/host，**读不到请求体里的 model**，一个 route 只对应一个 AI 后端，AI 组也没有 weight：若全部公开模型走同一路径/body，无法区分模型，会塌缩到同一后端并丢失各模型的 failover 链与健康策略，因此简化的「纯完整形态」被推翻。终版采用混合形态：模型路由与 failover/weighted/conditional 仍由 `llm.models`/`llm.virtualModels` 表达；网关面迁到 `gateways` + `llm.gateways`；请求内 retry 以顶层 `policies[]` 挂到内部路由 `internal/llm:request`。强制项：每个上游必须带自己的 `apiKey.file`（否则 AG 会把客户端 Authorization 透传到上游）、baseUrl 必须是绝对 http(s)、https 上游渲染 `models[].tls.hostname`。金样 `api/tests/contract/fixtures/ag_1_7_full_config.yaml` 由真实 1.7 二进制 `--validate-only` 校验。
 
-## 四期交付注记（2026-11-20，详见 docs/CHANGELOG-phase4.md）
+## 四期交付注记（2026-11-20，详见 docs/archive/CHANGELOG-phase4.md）
 
 1. **多密钥平权（ADR-026）**：每把上游密钥 = 一个独立 AG 上游（`{model}#k{seq}`，E18 形态）；failover/weighted 下密钥级平权分流（P2C 概率性，非均匀），**conditional 模式密钥平权不生效（E20）**：每目标仅用第一把密钥且成员编排有提示；按上游密钥分账不可得（request_logs 只记最终上游）。
 2. **主密钥概念废除**：is_primary/镜像/轮换端点全部退役；空上游非法（创建 422 + 删最后一把 409）。多密钥迁移触发路径：**旧库**跑 `api/scripts/migrate_multikey_v2.py`（dry-run 默认；`--apply` 把镜像转成首把密钥行、清空镜像、写 `multikey_semantics=v2`，之后 no-op）；**新库**无需执行（`init_db` 建库即带 `upstream_keys`，seed/CRUD 只写密钥行，跑脚本仅补标记）。
