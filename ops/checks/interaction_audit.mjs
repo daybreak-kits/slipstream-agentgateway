@@ -24,6 +24,7 @@
  *   node ops/checks/interaction_audit.mjs --only /models,/logs
  *   node ops/checks/interaction_audit.mjs --strict            # 任何问题都返回 1
  *   node ops/checks/interaction_audit.mjs --max-controls 200 # 每页最多操作的控件数
+ *   node ops/checks/interaction_audit.mjs --out <目录>       # 证据目录（默认 .logs/interaction/<时间戳>）
  *
  * 前提：控制面 3700 + Vite 5173（localhost，不要 127.0.0.1）已运行。
  */
@@ -52,7 +53,7 @@ const CONSOLE_IGNORE = [
   ...(flags.has("console-ignore") ? String(flags.get("console-ignore")).split(",").filter(Boolean) : []),
 ];
 
-const OUT = path.join(ROOT, "ops", "checks", ".logs", "interaction", stamp());
+const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "interaction", stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 
 const issues = [];

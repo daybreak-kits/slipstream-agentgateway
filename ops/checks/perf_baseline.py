@@ -196,9 +196,7 @@ def _configure_environment(database_url: str, work: Path, args: argparse.Namespa
     os.environ.update(
         {
             "SLIPSTREAM_DATABASE_URL": database_url,
-            "SLIPSTREAM_SECRET_KEY": os.environ.get(
-                "SLIPSTREAM_SECRET_KEY", DEFAULT_SEED_SECRET
-            ),
+            "SLIPSTREAM_SECRET_KEY": os.environ.get("SLIPSTREAM_SECRET_KEY", DEFAULT_SEED_SECRET),
             "SLIPSTREAM_STATE_DIR": str(work / "state"),
             "SLIPSTREAM_DATA_PLANE_CONFIG_DIR": str(work / "ag-config"),
             "SLIPSTREAM_JOBS_ENABLED": "0",
@@ -278,19 +276,22 @@ def _timed(call: Callable[[], Any], runs: int) -> tuple[list[float], list[int]]:
     return values, statuses
 
 
-def _measure_lists(
-    platform: dict[str, Any], app: Any, token: str, runs: int
-) -> list[Row]:
+def _measure_lists(platform: dict[str, Any], app: Any, token: str, runs: int) -> list[Row]:
     now = int(time.time() * 1000)
     queries = [
-        ("list_logs", "列表翻页 · 使用日志第 2 页（7 天窗）", "/api/v1/logs", {
-            "page_size": 50,
-            "offset": 50,
-            "from_ms": now - 7 * DAY_MS,
-            "to_ms": now,
-            "sort": "started_at",
-            "order": "desc",
-        }),
+        (
+            "list_logs",
+            "列表翻页 · 使用日志第 2 页（7 天窗）",
+            "/api/v1/logs",
+            {
+                "page_size": 50,
+                "offset": 50,
+                "from_ms": now - 7 * DAY_MS,
+                "to_ms": now,
+                "sort": "started_at",
+                "order": "desc",
+            },
+        ),
         ("list_keys", "列表翻页 · 连接密钥第 1 页", "/api/v1/api-keys", {"page_size": 50}),
         (
             "list_audit",
@@ -321,9 +322,7 @@ def _measure_lists(
     return rows
 
 
-def _measure_dashboard(
-    platform: dict[str, Any], app: Any, token: str, runs: int
-) -> Row:
+def _measure_dashboard(platform: dict[str, Any], app: Any, token: str, runs: int) -> Row:
     now = int(time.time() * 1000)
     start = now - 7 * DAY_MS
     requests = [
@@ -356,7 +355,11 @@ def _measure_dashboard(
             gate.set()
             statuses.extend(future.result() for future in futures)
             values.append((time.perf_counter() - started) * 1000)
-    note = "四个请求并发（" + "、".join(path.rsplit("/", 1)[-1] for path, _ in requests) + "），7 天窗口"
+    note = (
+        "四个请求并发（"
+        + "、".join(path.rsplit("/", 1)[-1] for path, _ in requests)
+        + "），7 天窗口"
+    )
     if any(status != 200 for status in statuses):
         note += "；非 200：" + ",".join(str(status) for status in statuses)
     return Row(
@@ -419,9 +422,9 @@ def _measure_save(
         )
         values.append((time.perf_counter() - started) * 1000)
         statuses.append(int(response.status_code))
-        if response.status_code in (200, 409) and response.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
+        if response.status_code in (200, 409) and response.headers.get(
+            "content-type", ""
+        ).startswith("application/json"):
             body = response.json()
             version = int(body.get("version", version))
         enabled = not enabled
@@ -487,7 +490,8 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
             unit="KB",
             target=TARGET_BUNDLE_KB,
             group="bundle",
-            skipped="check-bundle.mjs 没给出 JSON：" + (completed.stderr or completed.stdout)[-300:],
+            skipped="check-bundle.mjs 没给出 JSON："
+            + (completed.stderr or completed.stdout)[-300:],
         )
     dashboard = report.get("dashboard") or {}
     size = dashboard.get("brotliKb", dashboard.get("gzipKb"))
@@ -559,6 +563,8 @@ def _measure_home(args: argparse.Namespace, work: Path, database_url: str) -> Ro
             group="home",
             skipped="浏览器测量脚本缺失：" + BROWSER_SCRIPT.name,
         )
+    # CI 上没有 Edge 时可用 PERF_BROWSER_CHANNEL 指定（例如 chrome / chromium）。
+    channel = os.environ.get("PERF_BROWSER_CHANNEL", "").strip()
     node = shutil.which("node")
     if node is None:
         return Row(
@@ -726,21 +732,27 @@ def _measure_real_gateway(
         '  readinessAddr: "off"\n',
         encoding="utf-8",
     )
-    previous = {name: os.environ.get(name) for name in (
-        "AG_BINARY",
-        "SLIPSTREAM_AG_CONFIG_DIR",
-        "SLIPSTREAM_AG_LLM_PORT",
-        "SLIPSTREAM_AG_ADMIN_ADDR",
-        "SLIPSTREAM_AG_STATS_ADDR",
-        "SLIPSTREAM_AG_READINESS_ADDR",
-        "SLIPSTREAM_AG_TRACE_HOST",
-        "SLIPSTREAM_AG_TRACE_BIND",
-        "SLIPSTREAM_AG_TRACE_PORT",
-    )}
+    previous = {
+        name: os.environ.get(name)
+        for name in (
+            "AG_BINARY",
+            "SLIPSTREAM_AG_CONFIG_DIR",
+            "SLIPSTREAM_DATA_PLANE_CONFIG_DIR",
+            "SLIPSTREAM_AG_LLM_PORT",
+            "SLIPSTREAM_AG_ADMIN_ADDR",
+            "SLIPSTREAM_AG_STATS_ADDR",
+            "SLIPSTREAM_AG_READINESS_ADDR",
+            "SLIPSTREAM_AG_TRACE_HOST",
+            "SLIPSTREAM_AG_TRACE_BIND",
+            "SLIPSTREAM_AG_TRACE_PORT",
+        )
+    }
     os.environ.update(
         {
             "AG_BINARY": str(binary_path),
             "SLIPSTREAM_AG_CONFIG_DIR": str(config_dir),
+            # 中性名优先于历史别名（settings 的迁移规则），两个都要指到同一个目录。
+            "SLIPSTREAM_DATA_PLANE_CONFIG_DIR": str(config_dir),
             "SLIPSTREAM_AG_LLM_PORT": str(llm_port),
             "SLIPSTREAM_AG_ADMIN_ADDR": admin_addr,
             "SLIPSTREAM_AG_STATS_ADDR": "off",
@@ -843,33 +855,65 @@ def _wait_port(port: int, process: subprocess.Popen[bytes], timeout_s: float = 3
             if probe.connect_ex(("127.0.0.1", port)) == 0:
                 return
         time.sleep(0.05)
-    raise SystemExit("真实网关没有监听 127.0.0.1:" + str(port) + "（exit=" + str(process.poll()) + "）")
+    raise SystemExit(
+        "真实网关没有监听 127.0.0.1:" + str(port) + "（exit=" + str(process.poll()) + "）"
+    )
 
 
 def _measure_delete(
     platform: dict[str, Any],
     app: Any,
-    token: str,
+    args: argparse.Namespace,
     factory: Any,
     legacy_id: str,
 ) -> Row:
-    """删一个挂着约 10 万事件的模型：量请求到返回（单次，删完就没了）。"""
+    """删一个挂着约 10 万事件的模型：量请求到返回（单次，删完就没了）。
+
+    先重新登录一次：W10 票 34 是「一个账号只有一个活会话」，前面的浏览器量法会用
+    同一个账号登录，把这里的会话挤掉（--browser on 时实测过 401）。
+    """
     from l06_api.adapter_factory import get_adapter  # noqa: PLC0415
     from l03_adapters.fake import FakeAdapter  # noqa: PLC0415
 
     app.dependency_overrides[get_adapter] = lambda: FakeAdapter()
+    login_client = platform["TestClient"](app)
+    token = _login(login_client, args, _cookie_name(platform))
     client = _client(platform, app, token)
     before = _event_count(factory, legacy_id)
     started = time.perf_counter()
     response = client.delete("/api/v1/upstream-models/" + legacy_id)
     elapsed = (time.perf_counter() - started) * 1000
     after = _event_count(factory, legacy_id)
+    # ADR-033 修订：请求只删配置行并把待清范围记进 jobs.state_json；事件、附件
+    # 与同链尝试由后台任务分批删。这里再跑一遍清理（默认一批 5000），把后台
+    # 那半的耗时写进备注，方便对照本机实测（级联曾是 10.7 s）。
+    cleaned_events = 0
+    cleaned_attempts = 0
+    cleanup_ms = 0.0
+    remaining = after
+    if response.status_code in (204, 200):
+        from l05_service import usage_cleanup  # noqa: PLC0415
+
+        cleanup_started = time.perf_counter()
+        totals = usage_cleanup.cleanup_pending(factory)
+        cleanup_ms = (time.perf_counter() - cleanup_started) * 1000
+        cleaned_events = int(totals.get("events", 0))
+        cleaned_attempts = int(totals.get("attempts", 0))
+        remaining = _event_count(factory, legacy_id)
     note = (
-        "同步数据库级联：用量事件 + 原始附件随之删除（"
+        "请求只删配置行并排队（事件 "
         + str(before)
         + " → "
         + str(after)
-        + " 条）；尝试链没有外键、不在级联范围内"
+        + " 条仍在）；后台清理一遍："
+        + str(cleaned_events)
+        + " 条事件 / "
+        + str(cleaned_attempts)
+        + " 条尝试，耗时 "
+        + f"{cleanup_ms:.0f}"
+        + " ms，剩 "
+        + str(remaining)
+        + " 条"
     )
     if response.status_code not in (204, 200):
         note += "；非 204：" + str(response.status_code) + " " + response.text[:200]
@@ -942,7 +986,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help="基准库（工作包 A 造的临时库）；不给就现造一个临时库，量完删",
     )
-    parser.add_argument("--runs", type=int, default=10, help="每项次数（默认 10；保存到生效的真实网关固定 3）")
+    parser.add_argument(
+        "--runs", type=int, default=10, help="每项次数（默认 10；保存到生效的真实网关固定 3）"
+    )
     parser.add_argument("--report-only", action="store_true", help="超标也返回 0，只打印")
     parser.add_argument("--json", dest="json_path", default="", help="把结果另写一份 JSON")
     parser.add_argument(
@@ -1053,7 +1099,7 @@ def main(argv: list[str] | None = None) -> int:
             if real.skipped and args.real_gateway == "on":
                 raise SystemExit("真实网关量法失败：" + real.skipped)
             rows.append(real)
-        rows.append(_measure_delete(platform, app, token, factory, _legacy_model_id(factory)))
+        rows.append(_measure_delete(platform, app, args, factory, _legacy_model_id(factory)))
     finally:
         engine.dispose()
         if args.keep_database:
