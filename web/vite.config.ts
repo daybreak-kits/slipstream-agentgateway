@@ -43,7 +43,9 @@ function vendorChunk(id: string): string | undefined {
  *     lib/route-preload.ts 留在入口 chunk 里：懒加载路由表必须留在入口，
  *     scripts/bundle-budget.mjs 靠入口里的 import("./dashboard-*.js") 认路由级分包；
  *   - 入口已经静态可达的首屏模块 → app-shell（无论如何都在首包，合并进一个文件不增加首包体积）；
- *   - 页面侧共享的 UI 组件 → ui-kit，页面侧的 lib/generated → app-core；
+ *   - 页面侧共享的 UI 组件与 lib/generated 合成 app-core：两者互相引用，
+ *     再拆成两个 chunk 会形成 app-core ↔ ui-kit 的循环，生产构建下触发 TDZ
+ *     （票 69 整波验收发现使用日志页 Cannot access 'fr' before initialization）；
  *   - 其余模块交给 Rollup 默认算法（页面私有代码仍按路由分包）。
  *
  * 这样首包体积不变（check-bundle 首包阈值 220KB 仍然卡着），
@@ -79,8 +81,8 @@ function chunkStrategy(): Plugin {
         )
           return undefined;
         if (entryReachable.has(id)) return "app-shell";
-        if (sourcePath.startsWith("components/ui/")) return "ui-kit";
         if (
+          sourcePath.startsWith("components/ui/") ||
           sourcePath.startsWith("lib/") ||
           sourcePath.startsWith("generated/") ||
           sourcePath === "types.ts"

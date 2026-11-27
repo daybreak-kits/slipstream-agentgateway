@@ -204,7 +204,7 @@ export function ParamsPanel({
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-0">
           {modelInfo ? <ModelInfoBlock modelInfo={modelInfo} /> : null}
-          <ParamGroup title="系统" count={3} defaultOpen={false}>
+          <ParamGroup title="系统" count={3}>
             <ParamField id="playground-system" label="系统提示词" hintKey="systemPrompt">
               <Textarea
                 id="playground-system"

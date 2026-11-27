@@ -105,6 +105,8 @@ export function TopupDialog({
                 inputMode="decimal"
                 disabled={pending}
                 autoComplete="off"
+                aria-invalid={amountProblem !== null}
+                aria-describedby={amountProblem !== null ? "topup-amount-problem" : undefined}
               />
               <div className="flex flex-wrap items-center gap-1.5">
                 {QUICK_AMOUNTS.map((value) => (
@@ -121,9 +123,6 @@ export function TopupDialog({
                   </Button>
                 ))}
               </div>
-              {amountProblem !== null && !amountBlank ? (
-                <p className="text-2xs text-danger-text">{amountProblem}</p>
-              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -142,7 +141,10 @@ export function TopupDialog({
 
           <DialogFooter className="items-center sm:justify-between">
             {amountProblem !== null ? (
-              <p className="text-2xs leading-snug text-danger-text sm:max-w-[60%]">
+              <p
+                id="topup-amount-problem"
+                className="text-2xs leading-snug text-danger-text sm:max-w-[60%]"
+              >
                 {amountProblem}
               </p>
             ) : (
