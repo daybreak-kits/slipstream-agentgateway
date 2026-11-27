@@ -836,7 +836,7 @@ export function TransformsEditor({
       <ReadOnlyBlock
         title="响应改写默认条件：无"
         lines={[
-          "控制面不再注入 response.code < 400 守卫，管理用户写的改写行原样生效",
+          "用户平台不再注入 response.code < 400 守卫，管理用户写的改写行原样生效",
           "要只改成功响应，请自行加一行 response.code < 400 条件；错误体是否改写由管理用户决定",
         ]}
       />

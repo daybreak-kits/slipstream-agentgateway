@@ -1,6 +1,6 @@
 /** 模型探测（POST /api/v1/upstreams/{id}/models/probe，W5 ticket 05/07）的会话状态与纯逻辑。
  *
- *  - 结果同时写入数据面用量日志；本页会话结果优先，刷新后从日志回读最近一次；
+ *  - 结果同时写入基座网关用量日志；本页会话结果优先，刷新后从日志回读最近一次；
  *  - 串行逐模型发起一次请求：进度可见、可中止（AbortController 透传 api）、>20 个模型也不失控；
  *  - 失败行的错误信息来自后端已截断脱敏的 message，前端只负责按语义色展示。
  *  展示组件在同目录 model-probe-view.tsx（保持 react-refresh 的文件职责）。 */
@@ -14,7 +14,7 @@ import type { ModelProbeItem } from "@/lib/control-plane/operations/upstreams";
 // 探测响应类型归 control-plane（W4 票04）：页面不再维护 wire 形状。
 export type { ModelProbeItem, ModelProbeResponse } from "@/lib/control-plane/operations/upstreams";
 
-/** 单模型请求的超时上限：后端每个模型 60s，留出控制面余量。 */
+/** 单模型请求的超时上限：后端每个模型 60s，留出用户平台余量。 */
 export const MODEL_PROBE_REQUEST_TIMEOUT_MS = 75_000;
 
 export interface ModelProbeSession {

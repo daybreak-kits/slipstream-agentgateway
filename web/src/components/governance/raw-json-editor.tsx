@@ -37,7 +37,7 @@ export function RawJsonEditor({
       ) : (
         <p className="text-2xs text-faint">
           {description ??
-            "直接编辑后端文档；保存前会在浏览器做 JSON 语法校验，服务端仍会做 IR 与数据面校验。"}
+            "直接编辑后端文档；保存前会在浏览器做 JSON 语法校验，服务端仍会做 IR 与基座网关校验。"}
         </p>
       )}
     </div>

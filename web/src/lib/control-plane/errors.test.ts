@@ -96,7 +96,7 @@ describe("apiErrorFromResponse", () => {
 
 describe("网络/超时错误", () => {
   it("networkError 用 status=0 标出没有 HTTP 响应", () => {
-    const err = networkError("无法连接控制面 API");
+    const err = networkError("无法连接用户平台 API");
     expect(err.status).toBe(NO_HTTP_STATUS);
     expect(err.code).toBe("network_error");
   });

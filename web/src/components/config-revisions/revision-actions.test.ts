@@ -16,7 +16,7 @@ const failed: ConfigRevision = {
   status: "failed",
   has_full_content: true,
   previous_revision_id: "rev_07",
-  error_detail: "数据面校验失败：未知字段 model_aliases",
+  error_detail: "基座网关校验失败：未知字段 model_aliases",
   validation_note: "",
   created_at_ms: 1_700_000_000_000,
 };

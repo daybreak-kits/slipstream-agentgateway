@@ -118,7 +118,7 @@ export function createMemorySystem(): SystemOperations {
         checked_at: new Date().toISOString(),
         backend_version: String(fixtures.MOCK_VERSION),
         checks: {
-          config_hash: { status: "ok", detail: "演示模式：无数据面配置下发" },
+          config_hash: { status: "ok", detail: "演示模式：无基座网关配置下发" },
           version: { status: "ok", detail: "前端与演示后端同源" },
         },
         notices: [],

@@ -1,6 +1,6 @@
 /**
  * 「试一次」（W10 票 64 乙-2）：用现有的模型试验通道替当前账号发一条最小对话，
- * 把结果翻成一句人话。不新造后端接口——数据面通道、密钥选择（最早的启用密钥）、
+ * 把结果翻成一句人话。不新造后端接口——基座网关通道、密钥选择（最早的启用密钥）、
  * 余额线与错误文案都由 POST /api/v1/playground/stream 与 sendTurn 给出。
  */
 
@@ -26,7 +26,7 @@ export function useTryOnce(): TryOnceState & {
   const [state, setState] = useState<TryOnceState>(IDLE);
 
   const run = useCallback(async (model: string): Promise<boolean> => {
-    setState({ status: "running", message: "正在经数据面请求…" });
+    setState({ status: "running", message: "正在经基座网关请求…" });
     const outcome = await sendTurn({
       model,
       messages: [{ role: "user", content: "你好" }],

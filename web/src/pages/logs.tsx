@@ -461,7 +461,7 @@ export function LogsPage() {
           <p className="mt-1 text-2sm text-faint">
             {logsQuery.error instanceof Error
               ? logsQuery.error.message
-              : "请检查控制面 API 是否可达"}
+              : "请检查用户平台 API 是否可达"}
           </p>
           <Button
             variant="outline"

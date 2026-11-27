@@ -1,7 +1,7 @@
 /**
  * sendTurn：Playground 对话的唯一发送命令（W5 票05）。
  *
- * 负责：参数表 → 控制面请求体、通过 control-plane transport 取 SSE 文本流、
+ * 负责：参数表 → 用户平台请求体、通过 control-plane transport 取 SSE 文本流、
  * 事件解析与累积（正文/思考/usage/TTFT/结束原因）、取消与错误归一。
  * 页面只消费 ChatTurnOutcome，不再自己拼请求、解析流或拼错误文案。
  */

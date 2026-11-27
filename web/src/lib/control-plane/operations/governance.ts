@@ -193,7 +193,7 @@ export interface ValidateResult {
 }
 
 /**
- * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、恢复默认、数据面试运行校验。
+ * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、恢复默认、基座网关试运行校验。
  * apply/配置版本留档归 config 域（保存链终点另有 POST /api/v1/config/apply）。
  */
 export interface GovernanceOperations {

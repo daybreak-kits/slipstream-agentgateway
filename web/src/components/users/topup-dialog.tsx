@@ -82,7 +82,7 @@ export function TopupDialog({
           <DialogHeader>
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
-              充值会写入账本并下发数据面；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到{" "}
+              充值会写入账本并下发基座网关；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到{" "}
               {fmtMoney(10_000, "USD")} 以上后恢复。
             </DialogDescription>
           </DialogHeader>

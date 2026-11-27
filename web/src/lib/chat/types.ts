@@ -6,10 +6,10 @@
 
 import type { PlaygroundRequest } from "@/generated/contract";
 
-/** 上游 chat.completions 的一条消息（= 控制面 PlaygroundRequest.messages 的元素）。 */
+/** 上游 chat.completions 的一条消息（= 用户平台 PlaygroundRequest.messages 的元素）。 */
 export type ChatMessage = PlaygroundRequest["messages"][number];
 
-/** 控制面请求体里由参数表生成的字段（model / messages 由 sendTurn 另填）。 */
+/** 用户平台请求体里由参数表生成的字段（model / messages 由 sendTurn 另填）。 */
 export type ChatRequestParams = Omit<PlaygroundRequest, "model" | "messages">;
 
 /** 思考档位：default 表示不发送 reasoning_effort，其余档位按值转发。 */

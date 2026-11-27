@@ -92,7 +92,7 @@ const FIELD_DESCRIPTION_OVERRIDES: Record<string, string> = {
     "metadata 只记元数据；full 额外记录请求/响应正文（prompt 与 completion），磁盘随流量线性增长并随日志保留期清理；正文含用户敏感内容，开启前请评估合规要求。",
 };
 
-/** 运营设置·连接地址：默认浏览器 host + 当前部署提供的数据面端口，可改公网地址，所有用户共用。 */
+/** 运营设置·连接地址：默认浏览器 host + 当前部署提供的基座网关端口，可改公网地址，所有用户共用。 */
 function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?: number }) {
   const queryClient = useQueryClient();
   const connection = useConnection();
@@ -246,9 +246,9 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
           className="md:col-span-3 xl:col-span-6"
         >
           <p className="text-2xs text-faint">
-            默认值不落库：控制面只在显式配置公网地址时写入 gateway_base_url。
+            默认值不落库：用户平台只在显式配置公网地址时写入 gateway_base_url。
             {dataPlanePortCopy("reset-note")}
-            端口为 0 或缺失表示数据面未启用（外部数据面），页面不会生成 host:0。
+            端口为 0 或缺失表示基座网关未启用（外部基座网关），页面不会生成 host:0。
             同一份设置被连接密钥页、概览页与客户端配置示例统一读取。
           </p>
         </SettingsTile>
@@ -385,7 +385,7 @@ function SystemSection({
     },
     onSuccess: ({ changed }) => {
       setError(null);
-      // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改控制面。
+      // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改用户平台。
       announceSaveApplied(
         changed.payload_logging !== undefined ? "系统参数已保存，基座网关已确认" : "系统参数已保存",
       );
@@ -453,7 +453,7 @@ function SystemSection({
         </DirtyFooter>
       )}
       <p className="text-2xs text-faint">
-        设置项以控制面为唯一权威：读取 GET /api/v1/settings，保存 PUT /api/v1/settings（values
+        设置项以用户平台为唯一权威：读取 GET /api/v1/settings，保存 PUT /api/v1/settings（values
         只带改动的键，一次提交）。保存失败保留页面原值并显示后端错误，不做静默本地覆盖。
       </p>
       {leaveGuard}
@@ -598,7 +598,7 @@ export function OpsSettingsPage() {
     <div className="space-y-3">
       <PageHeader
         title="运营设置"
-        description="控制面级配置：左侧为页面内子导航；这里的改动影响所有控制台用户。"
+        description="用户平台级配置：左侧为页面内子导航；这里的改动影响所有控制台用户。"
       />
       {!canWrite && (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">

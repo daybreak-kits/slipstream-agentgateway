@@ -150,7 +150,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
         ?.value?.trim() || "-"
     : "-";
   const address = effectiveBaseUrl(connection.data);
-  // 端口 0/缺失 = 数据面未启用（外部数据面）：不能再拼 /v1 或复制出 host:0。
+  // 端口 0/缺失 = 基座网关未启用（外部基座网关）：不能再拼 /v1 或复制出 host:0。
   const dataPlaneEnabled = isDataPlaneEnabled(connection.data);
   const dataPlaneBase = dataPlaneEnabled ? address + "/v1" : address;
 
@@ -163,7 +163,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-2xs text-faint">数据面地址（客户端调用的 base）</div>
+              <div className="text-2xs text-faint">基座网关地址（客户端调用的 base）</div>
               <div className="tnum break-all font-mono text-2sm text-title">
                 {connection.isPending ? "读取中…" : dataPlaneBase}
               </div>

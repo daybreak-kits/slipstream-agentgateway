@@ -5,7 +5,7 @@
  * 一个 ControlPlane。本文件同时承载：
  *  - 请求管道（fetch、超时、401 跳登录、失败反馈：查询去重进通知中心 / 写操作 toast）；
  *  - 各领域操作的真实实现（URL/query/body 组装、响应信封归一）；
- *  - 展示用控制面地址 API_BASE_LABEL。
+ *  - 展示用用户平台地址 API_BASE_LABEL。
  *
  * 本文件的 reportFailure/reportNetworkFailure 是 W6 票07「错误治理」的唯一接线点，
  * scripts/check-ui-foundation.mjs 会读本文件的语义断言。
@@ -116,7 +116,7 @@ import { listQueryString, unwrapList, type ListEnvelope, type OperationOptions }
 
 /** 同源部署（单端口）时为 ""；独立前端部署或需要跨源时用 VITE_API_BASE 覆盖。 */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
-/** 界面展示用的「控制面地址」：同源部署显示当前 origin，而不是空串。 */
+/** 界面展示用的「用户平台地址」：同源部署显示当前 origin，而不是空串。 */
 export const API_BASE_LABEL: string =
   API_BASE || (typeof window === "undefined" ? "" : window.location.origin);
 
@@ -230,12 +230,12 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
       }
       if (feedback) {
         reportNetworkFailure(
-          "无法连接控制面 API",
+          "无法连接用户平台 API",
           String(baseUrl) + "（" + (error instanceof Error ? error.message : String(error)) + "）",
           isQuery,
         );
       }
-      throw networkError("无法连接控制面 API：" + String(baseUrl));
+      throw networkError("无法连接用户平台 API：" + String(baseUrl));
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -568,7 +568,7 @@ export function createHttpAuth(): AuthOperations {
       } catch (error) {
         return {
           kind: "error",
-          message: "无法连接控制面 API：" + base + "（" + String((error as Error).message) + "）",
+          message: "无法连接用户平台 API：" + base + "（" + String((error as Error).message) + "）",
         };
       }
     },
@@ -598,7 +598,7 @@ export function createHttpBootstrap(): BootstrapOperations {
       } catch (error) {
         if (isAbortError(error)) throw error;
         throw networkError(
-          "无法连接控制面 API：" + base + "（" + String((error as Error).message) + "）",
+          "无法连接用户平台 API：" + base + "（" + String((error as Error).message) + "）",
         );
       }
       if (response.status === 401 || response.status === 403) return null;

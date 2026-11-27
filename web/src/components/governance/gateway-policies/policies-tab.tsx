@@ -169,9 +169,9 @@ export function PoliciesTab({
           >
             <div className="grid gap-3 lg:grid-cols-2">
               <div className="flex items-center justify-between gap-2">
-                <Field label="启用数据面 CORS（llm.policies.cors）">
+                <Field label="启用基座网关 CORS（llm.policies.cors）">
                   <Switch
-                    aria-label="启用数据面 CORS"
+                    aria-label="启用基座网关 CORS"
                     checked={draft.cors.enabled}
                     onCheckedChange={(checked) =>
                       update((next) => {
@@ -278,7 +278,7 @@ export function PoliciesTab({
                   </SelectContent>
                 </Select>
               </Field>
-              <p className="text-2xs text-faint">关闭后数据面匿名放行；台账里的密钥不会删除。</p>
+              <p className="text-2xs text-faint">关闭后基座网关匿名放行；台账里的密钥不会删除。</p>
             </div>
           </SectionCard>
 
@@ -706,7 +706,7 @@ export function PoliciesTab({
             actions={<CapabilityBadge capability={caps.cors} />}
           >
             <div className="space-y-2">
-              <Fact label="数据面渲染">
+              <Fact label="基座网关渲染">
                 {config.cors.enabled ? (
                   <Badge tone="success">已启用</Badge>
                 ) : (
@@ -726,7 +726,7 @@ export function PoliciesTab({
             actions={<CapabilityBadge capability={caps.api_key} />}
           >
             <div className="space-y-2">
-              <Fact label="数据面校验">
+              <Fact label="基座网关校验">
                 {config.api_key.enabled ? (
                   <Badge tone="success">启用 strict</Badge>
                 ) : (
@@ -840,7 +840,7 @@ export function PoliciesTab({
             )}
           </SectionCard>
 
-          <SectionCard title="配置规模" description="当前控制面行数，仅供策略页参考。">
+          <SectionCard title="配置规模" description="当前用户平台行数，仅供策略页参考。">
             <div className="grid grid-cols-2 gap-2 text-2xs text-body sm:grid-cols-4">
               <div>
                 上游 <span className="tnum">{data.counts.upstreams}</span>

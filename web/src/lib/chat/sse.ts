@@ -1,5 +1,5 @@
 /**
- * SSE 解析（W5 票05）：控制面透传的上游 chat.completion.chunk → 对话事件。
+ * SSE 解析（W5 票05）：用户平台透传的上游 chat.completion.chunk → 对话事件。
  *
  * 传输层只给文本分片（真实 HTTP 与离线 mock 同一形状）；本文件负责把
  * "data:" 帧解成结构化事件，流结束/错误/usage/思考都在这里定型，页面与

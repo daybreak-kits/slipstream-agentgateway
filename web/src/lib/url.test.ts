@@ -10,16 +10,16 @@ import {
   isDataPlaneEnabled,
 } from "./url";
 
-describe("数据面端口展示语义", () => {
+describe("基座网关端口展示语义", () => {
   it("有效端口按原值展示", () => {
     expect(formatPort(3600)).toBe("3600");
     expect(formatPort(80)).toBe("80");
     expect(formatPort(443)).toBe("443");
   });
 
-  it("0 表示未启用（外部数据面），不能显示成真实端口", () => {
+  it("0 表示未启用（外部基座网关），不能显示成真实端口", () => {
     expect(formatPort(0)).toBe(PORT_DISABLED_LABEL);
-    expect(PORT_DISABLED_LABEL).toBe("未启用（外部数据面）");
+    expect(PORT_DISABLED_LABEL).toBe("未启用（外部基座网关）");
   });
 
   it("缺失或非法端口同样视为未启用", () => {
@@ -174,7 +174,7 @@ describe("连接地址文案集中出口（产品语言，不暴露内部架构�
 
   it("未启用示例带统一未启用标签与后续指引", () => {
     expect(dataPlanePortCopy("example-disabled")).toBe(
-      PORT_DISABLED_LABEL + "：当前部署未提供数据面端口，配置公网连接地址后可复制完整示例。",
+      PORT_DISABLED_LABEL + "：当前部署未提供基座网关端口，配置公网连接地址后可复制完整示例。",
     );
   });
 });

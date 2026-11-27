@@ -6,7 +6,7 @@ import type { ModelParameters, ModelTypeSource, RoutingMode } from "@/types";
 export const ROUTING_LABELS: Record<RoutingMode, { label: string; desc: string }> = {
   failover: {
     label: "failover · 故障转移",
-    desc: "按优先级层级顺序选择；优先级数值小优先，同层由数据面按健康与延迟选择",
+    desc: "按优先级层级顺序选择；优先级数值小优先，同层由基座网关按健康与延迟选择",
   },
   weighted: {
     label: "weighted · 加权分流",
@@ -149,7 +149,7 @@ export function parameterDetailRows(row: {
   ];
 }
 
-/** image 类型在 AG 数据面不记词元，无法计费（E14b 实测）。 */
+/** image 类型在 AG 侧不记词元，无法计费（E14b 实测）。 */
 export function isImageType(modelType: string): boolean {
   return modelType.startsWith("image");
 }

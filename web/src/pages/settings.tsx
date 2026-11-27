@@ -211,7 +211,7 @@ function ProfileSection() {
         <p className="text-2xs text-faint">
           {current.expires_at
             ? "有效期至 " + fmtMs(Date.parse(current.expires_at))
-            : "有效期由控制面会话策略决定"}
+            : "有效期由用户平台会话策略决定"}
         </p>
       </SettingsTile>
       <PasswordTile />
