@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,6 +40,7 @@ from l06_api.deps import SESSION_COOKIE
 TEST_DB = "sqlite:///:memory:"
 DEMO_PASSWORD = "Adm1n-pw-2026"
 TEST_TMP_ROOT = Path(__file__).resolve().parents[1]
+TEST_TEMP_ROOT = TEST_TMP_ROOT / ".tmp-pytest-temp"
 
 
 def _rmtree_retry(path: str, attempts: int = 12, delay: float = 0.05) -> None:
@@ -169,6 +171,35 @@ def _cleanup_repo_local_test_dirs():
     _sweep_repo_local_test_dirs()
     yield
     _sweep_repo_local_test_dirs()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _writable_process_temp(_cleanup_repo_local_test_dirs):
+    """全进程改用仓库内的临时目录。
+
+    Windows 文件沙箱拒绝写系统 TEMP，Python 的 tempfile 会退回当前目录，
+    但 SQLite 自己按 TEMP/TMP 找临时文件：批量插入触发 FTS5 排序时
+    直接 SQLITE_CANTOPEN（unable to open database file）。造数、批量 500 行
+    导入和 seed_demo 都会踩到。这里把 TEMP/TMP 和 tempfile 缓存都指到仓库内
+    已有 ACL 的目录，子进程（seed 脚本）也继承同一位置。
+    """
+
+    TEST_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+    previous = {name: os.environ.get(name) for name in ("TEMP", "TMP")}
+    previous_tempdir = tempfile.tempdir
+    os.environ["TEMP"] = str(TEST_TEMP_ROOT)
+    os.environ["TMP"] = str(TEST_TEMP_ROOT)
+    tempfile.tempdir = str(TEST_TEMP_ROOT)
+    try:
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        tempfile.tempdir = previous_tempdir
+        _rmtree_retry(str(TEST_TEMP_ROOT))
 
 
 @pytest.fixture(scope="session", autouse=True)

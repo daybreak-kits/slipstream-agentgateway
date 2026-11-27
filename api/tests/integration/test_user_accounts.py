@@ -22,6 +22,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from dialect import sqlite_only
+from l01_core.settings import reset_settings_cache
 from l06_api.app import create_app
 
 API_ROOT = Path(__file__).resolve().parents[2]
@@ -63,14 +64,24 @@ def seeded_db(tmp_path_factory) -> Path:
 @pytest.fixture(scope="module")
 def seeded_client(seeded_db: Path) -> TestClient:
     """The control plane bound to the freshly seeded database."""
-    engine = create_engine(
-        "sqlite:///" + seeded_db.as_posix(),
-        connect_args={"check_same_thread": False},
-        future=True,
-    )
-    factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
-    app = create_app(session_factory=factory, init_tables=False)
-    return TestClient(app)
+    previous_key = os.environ.get("SLIPSTREAM_SECRET_KEY")
+    os.environ["SLIPSTREAM_SECRET_KEY"] = "test-secret"
+    reset_settings_cache()
+    try:
+        engine = create_engine(
+            "sqlite:///" + seeded_db.as_posix(),
+            connect_args={"check_same_thread": False},
+            future=True,
+        )
+        factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
+        app = create_app(session_factory=factory, init_tables=False)
+        yield TestClient(app)
+    finally:
+        if previous_key is None:
+            os.environ.pop("SLIPSTREAM_SECRET_KEY", None)
+        else:
+            os.environ["SLIPSTREAM_SECRET_KEY"] = previous_key
+        reset_settings_cache()
 
 
 def _login(client: TestClient, username: str, password: str):
