@@ -36,11 +36,19 @@
  *   node ops/checks/terminology_audit.mjs --root <repo>
  *   node ops/checks/terminology_audit.mjs --boundary-only   # 只跑边界词表节（ticket 06，见下）
  *   node ops/checks/terminology_audit.mjs --update-baseline # 把 em/en dash 当前残留写入 baseline JSON
+ *   node ops/checks/terminology_audit.mjs --self-test         # 只跑负向自证（旧称规则能拦住）
  *
  * em dash 分类与 baseline 棘轮（W6 ticket 20）：UI 文案层 em dash（缺值→「-」、区间→「至」、
  * 正文→标点）与 en dash 区间一律 error；现行 docs（README + 现行规范/契约文档）单独扫描。
  * 棘轮规则（em-dash / en-dash-range / docs-em-dash / docs-en-dash）按 ops/checks/
  * terminology_baseline.json 放行存量残留，新增违规 EXIT=1；其余规则零容忍。
+ *
+ * 旧称扫描（W10 ticket 72 / ADR-045 改名）：给人看的文字里「控制面」「数据面」两个旧称
+ * 一律废止（控制面→用户平台，数据面→基座网关）。界面文案（web/src 非测试文件）由
+ * old-plane-term 规则拦；现行文档由 docs-old-plane-term 规则拦，豁免写成明确的整份清单
+ * （OLD_TERM_DOC_EXEMPTIONS）与逐行清单（OLD_TERM_LINE_EXEMPTIONS），逐行豁免失效会以
+ * warn 报出来（--strict 失败）。代码里的英文名与环境变量名（data_plane_config_dir 等）不在
+ * 判定范围；--self-test 只跑负向自证：内存 fixture 里写了旧称必须报错。
  *
  * 边界词表节（W6 ticket 06 / ADR-029 §6）：扫描 web/src 字符串/模板字面量与 JSX 文本，
  * 数据面列名（trace_id、span_id、parent_span_id、attributes_json）、wire 词（gen_ai_*、
@@ -73,6 +81,7 @@ for (let i = 0; i < argv.length; i += 1) {
 const asJson = flags.has("json");
 const strict = flags.has("strict");
 const boundaryOnly = flags.has("boundary-only");
+const selfTestOnly = flags.has("self-test");
 const rootDir = flags.has("root") ? path.resolve(String(flags.get("root"))) : DEFAULT_ROOT;
 const webDir = path.join(rootDir, "web");
 const srcDir = path.join(webDir, "src");
@@ -260,6 +269,17 @@ const RULES = [
     pattern: /(?<!上游)渠道/g,
     allow: () => true,
     suggestion: "上游语境统一写「上游渠道」，简称「上游」；单独「渠道」已禁（docs/GLOSSARY.md）",
+  },
+  {
+    // W10 ticket 72（ADR-045 改名）：给人看的文字里不留「控制面」「数据面」。正名是
+    // 「用户平台」「基座网关」。判定对象只有文案候选：注释被词法器剥掉，英文标识符与
+    // 环境变量名（data_plane_config_dir、SLIPSTREAM_DATA_PLANE_CONFIG_DIR）不在字符串文案里。
+    // 「控制面板」是另一种产品控件（双模式控制面板），用 lookahead 放行。
+    id: "old-plane-term",
+    severity: "error",
+    pattern: /控制面(?!板)|数据面/g,
+    allow: () => true,
+    suggestion: "旧称已废止：控制面→用户平台，数据面→基座网关（如「用户平台服务」「基座网关适配器」）；代码英文名/环境变量名不改",
   },
   {
     // W6 ticket 21: old role display names are gone; keys are customer/reseller.
@@ -473,20 +493,19 @@ function isTestPath(file) {
   return /\.test\.tsx?$/.test(rel) || rel.split("/").includes("__tests__");
 }
 
-function scanFile(file) {
-  scanBoundary(file);
-  if (boundaryOnly) return; // 边界单跑：只做契约出参词表，不跑 UI 文案规则
-  if (isTestPath(file)) return; // 测试文件排除在界面文案扫描之外
-  const source = fs.readFileSync(file, "utf8");
-  scannedFiles += 1;
-  skippedApiFields += (source.match(API_FIELD_COUNTER) ?? []).length;
-
+/**
+ * 一段源码 → 文案命中。抽成纯函数，scanFile 与负向自证（4b）共用同一套判定，
+ * 保证自证考的是线上那条路径，而不是另写一份近似实现。
+ */
+function copyFindingsFor(source, label) {
   const offsets = buildLineIndex(source);
   const found = [...scanStringLiterals(source), ...scanJsxText(source)];
+  const out = [];
+  let candidateCount = 0;
 
   for (const candidate of found) {
     if (!isCopyCandidate(candidate, source)) continue;
-    candidates += 1;
+    candidateCount += 1;
     for (const rule of RULES) {
       rule.pattern.lastIndex = 0;
       let match;
@@ -497,8 +516,8 @@ function scanFile(file) {
         }
         if (!rule.allow(candidate.text, match)) continue;
         const at = locate(offsets, candidate.start + match.index);
-        findings.push({
-          file: path.relative(rootDir, file).replace(/\\/g, "/"),
+        out.push({
+          file: label,
           line: at.line,
           column: at.column,
           rule: rule.id,
@@ -511,6 +530,19 @@ function scanFile(file) {
       }
     }
   }
+  return { findings: out, candidates: candidateCount };
+}
+
+function scanFile(file) {
+  scanBoundary(file);
+  if (boundaryOnly) return; // 边界单跑：只做契约出参词表，不跑 UI 文案规则
+  if (isTestPath(file)) return; // 测试文件排除在界面文案扫描之外
+  const source = fs.readFileSync(file, "utf8");
+  scannedFiles += 1;
+  skippedApiFields += (source.match(API_FIELD_COUNTER) ?? []).length;
+  const result = copyFindingsFor(source, path.relative(rootDir, file).replace(/\\/g, "/"));
+  candidates += result.candidates;
+  findings.push(...result.findings);
 }
 
 walk(srcDir);
@@ -602,6 +634,151 @@ for (const rel of CURRENT_DOCS) {
       });
     }
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 3b-2. 旧称扫描（W10 ticket 72 / ADR-045 改名）
+ *
+ * 「控制面」「数据面」两个旧称退出给人看的文字：控制面→用户平台，数据面→基座网关。
+ * 扫描范围（给人看的文字里除界面文案之外的那一半）：
+ *   - 仓库根、web/、ops/ 的 README，以及 docs/ 下全部 Markdown；
+ *   - 剔除整份豁免的文档（ADR 原文、归档、历史计划/调研/实验/快照/变更日志）后，
+ *     逐行扫；剥离代码围栏、行内代码、HTML 注释与 Markdown 链接目标（ADR 锚点里
+ *     带着旧称，但标题不改，见 docs/DECISIONS.md 的修订注记）。
+ * 豁免只有这两张表：加特例请写文件 + 行号 + 理由，不要放宽规则本身。
+ * ------------------------------------------------------------------ */
+
+const OLD_TERM_DOC_RULE = {
+  id: "docs-old-plane-term",
+  suggestion: "旧称已废止：控制面→用户平台，数据面→基座网关；代码英文名/环境变量名不改",
+};
+const OLD_TERM_PATTERN = /控制面(?!板)|数据面/g;
+
+/** 整份豁免：历史记录类文档不回改（改了就篡改历史）。reason 会原样打印在门禁报告里。 */
+const OLD_TERM_DOC_EXEMPTIONS = [
+  { re: /^docs\/DECISIONS\.md$/, reason: "ADR 原文（历史决策记录不改写，修订注记已说明新叫法）" },
+  { re: /^docs\/archive\//, reason: "归档文档（冻结的旧文档）" },
+  { re: /^docs\/PLAN\.md$/, reason: "历史计划快照" },
+  { re: /^docs\/AUDIT-WEB\.md$/, reason: "历史审计快照" },
+  { re: /^docs\/FEATURE-PARITY\.md$/, reason: "历史功能对照快照" },
+  { re: /^docs\/FRONTEND-PLAN\.md$/, reason: "历史前端方案快照" },
+  { re: /^docs\/CHANGELOG-[^/]*\.md$/, reason: "归档变更日志" },
+  { re: /^docs\/research\//, reason: "调研快照" },
+  { re: /^docs\/experiments\//, reason: "实验记录快照" },
+  { re: /^docs\/plans\/(?!w10-)/, reason: "历史波次计划（只有现行 w10-* 交底跟着改名）" },
+];
+
+/** 逐行豁免：只放过「引用旧称本身」的那一行。失效（该行已无旧称）会以 warn 报出来。 */
+const OLD_TERM_LINE_EXEMPTIONS = [
+  { file: "docs/GLOSSARY.md", line: 11, reason: "词条专门写「原称控制面，旧名作废」" },
+  { file: "docs/GLOSSARY.md", line: 12, reason: "词条专门写「原称数据面，旧名作废」" },
+  { file: "docs/plans/w10-w7-wrap-up.md", line: 12, reason: "交底正文把旧称本身作为改名对象引用" },
+  { file: "docs/plans/w10-w7-wrap-up.md", line: 26, reason: "交底正文写明旧称与新称的对应关系" },
+  { file: "ops/README.md", line: 104, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
+];
+
+const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__"]);
+
+function collectMarkdown(dir, out) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (SKIP_DOC_DIRS.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectMarkdown(full, out);
+      continue;
+    }
+    if (path.extname(entry.name).toLowerCase() !== ".md") continue;
+    out.push(path.relative(rootDir, full).replace(/\\/g, "/"));
+  }
+  return out;
+}
+
+function oldTermDocExemption(rel) {
+  return OLD_TERM_DOC_EXEMPTIONS.find((rule) => rule.re.test(rel)) ?? null;
+}
+
+function oldTermLineExemptions(rel) {
+  return OLD_TERM_LINE_EXEMPTIONS.filter((rule) => rule.file === rel);
+}
+
+/** 剥链接目标、剥代码与 HTML 注释；等长替换保行号。 */
+function stripOldTermDocNoise(source) {
+  const noLinks = source.replace(/\]\([^)\n]*\)/g, (m) => "](" + " ".repeat(Math.max(0, m.length - 3)) + ")");
+  return stripDocsNoise(noLinks);
+}
+
+/**
+ * 一段 Markdown → 旧称命中（逐行豁免按行号放行）。used 收集真正生效过的豁免，
+ * 主流程据此判断「豁免失效」；负向自证也复用本函数，考的是同一条路径。
+ */
+function scanOldTermDocSource(source, rel, used) {
+  const cleaned = stripOldTermDocNoise(source);
+  const lines = cleaned.split("\n");
+  const offsets = buildLineIndex(cleaned);
+  const exemptLines = new Map(oldTermLineExemptions(rel).map((rule) => [rule.line, rule]));
+  const out = [];
+
+  OLD_TERM_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = OLD_TERM_PATTERN.exec(cleaned))) {
+    if (match[0].length === 0) {
+      OLD_TERM_PATTERN.lastIndex += 1;
+      continue;
+    }
+    const at = locate(offsets, match.index);
+    const exempt = exemptLines.get(at.line);
+    if (exempt) {
+      used.add(rel + ":" + at.line);
+      continue;
+    }
+    out.push({
+      file: rel,
+      line: at.line,
+      column: at.column,
+      rule: OLD_TERM_DOC_RULE.id,
+      severity: "error",
+      match: match[0].trim(),
+      snippet: (lines[at.line - 1] ?? "").trim().slice(0, 120),
+      kind: "docs",
+      suggestion: OLD_TERM_DOC_RULE.suggestion,
+    });
+  }
+  return out;
+}
+
+function staleOldTermLineExemptions(used) {
+  return OLD_TERM_LINE_EXEMPTIONS.filter((rule) => !used.has(rule.file + ":" + rule.line));
+}
+
+const oldTermDocsScanned = [];
+const oldTermExemptDocs = [];
+const oldTermFindings = [];
+const oldTermExemptUsed = new Set();
+for (const rel of collectMarkdown(rootDir, [])) {
+  const exempt = oldTermDocExemption(rel);
+  if (exempt) {
+    oldTermExemptDocs.push({ file: rel, reason: exempt.reason });
+    continue;
+  }
+  oldTermDocsScanned.push(rel);
+  const source = fs.readFileSync(path.join(rootDir, rel), "utf8");
+  oldTermFindings.push(...scanOldTermDocSource(source, rel, oldTermExemptUsed));
+}
+findings.push(...oldTermFindings);
+
+const staleOldTermExemptions = staleOldTermLineExemptions(oldTermExemptUsed);
+for (const rule of staleOldTermExemptions) {
+  findings.push({
+    file: rule.file,
+    line: rule.line,
+    column: 1,
+    rule: "old-term-exempt-stale",
+    severity: "warn",
+    match: "豁免失效",
+    snippet: rule.reason,
+    kind: "docs",
+    suggestion: "这一行已经没有旧称：删掉这条逐行豁免（清单要和代码同进同退）",
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -772,9 +949,100 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
+ * 4b. 负向自证（W10 ticket 72）
+ *
+ * 「门禁说它拦得住」不能是断言，得每次跑给证据：内存 fixture 里故意写旧称，
+ * 断言报错；同时断言注释、「控制面板」与 Markdown 链接目标不误报。
+ * 这些检查与 production 扫描共用 copyFindingsFor / scanOldTermDocSource，
+ * 每次 ops/verify.sh 与 CI 都会跑；--self-test 可以单跑。
+ * ------------------------------------------------------------------ */
+
+const OLD_TERM_SELF_TEST_UI = `// 注释里的控制面不是文案
+export const HINT = "当前控制面不可达";
+export function Notice() {
+  return <p>数据面未启用</p>;
+}
+export const PANEL_LABEL = "双模式控制面板";
+`;
+
+const OLD_TERM_SELF_TEST_DOC = [
+  "# 示例文档",
+  "旧称：控制面与数据面都不得出现。",
+  "迁移说明见 [ADR-029](DECISIONS.md#adr-029-系统与数据面边界)。",
+].join("\n");
+
+const OLD_TERM_SELF_TEST_EXEMPT_DOC = [
+  "# 术语表",
+  ...Array.from({ length: 8 }, (_, i) => "第 " + (i + 2) + " 行"),
+  "第 10 行",
+  "| 用户平台 | 原称「控制面」，旧名作废 |",
+  "| 基座网关 | 原称「数据面」，旧名作废 |",
+].join("\n");
+
+const uiSelfTestHits = copyFindingsFor(OLD_TERM_SELF_TEST_UI, "self-test/ui.tsx").findings.filter(
+  (f) => f.rule === "old-plane-term",
+);
+check(
+  "old-term-selftest-ui",
+  "负向自证：界面文案里写旧称会被拦（字符串「控制面」+ JSX 文本「数据面」各一处）",
+  uiSelfTestHits.length === 2 &&
+    uiSelfTestHits[0].match === "控制面" &&
+    uiSelfTestHits[0].line === 2 &&
+    uiSelfTestHits[1].match === "数据面" &&
+    uiSelfTestHits[1].line === 4,
+  JSON.stringify(uiSelfTestHits.map((f) => f.line + ":" + f.match)),
+);
+check(
+  "old-term-selftest-allow",
+  "负向自证：注释里的旧称与「控制面板」不算文案（不误报）",
+  !uiSelfTestHits.some((f) => f.line === 1) && !uiSelfTestHits.some((f) => f.match === "控制面板"),
+  JSON.stringify(uiSelfTestHits.map((f) => f.match)),
+);
+
+const docSelfTestHits = scanOldTermDocSource(OLD_TERM_SELF_TEST_DOC, "self-test/doc.md", new Set());
+check(
+  "old-term-selftest-docs",
+  "负向自证：现行文档正文里的旧称会被拦（同一行两处），链接目标里的旧称不算",
+  docSelfTestHits.length === 2 && docSelfTestHits.every((f) => f.line === 2),
+  JSON.stringify(docSelfTestHits.map((f) => f.line + ":" + f.match)),
+);
+
+const exemptUsed = new Set();
+const exemptSelfTestHits = scanOldTermDocSource(OLD_TERM_SELF_TEST_EXEMPT_DOC, "docs/GLOSSARY.md", exemptUsed);
+check(
+  "old-term-selftest-exempt",
+  "负向自证：逐行豁免按文件 + 行号放行，且记录「已生效」（docs/GLOSSARY.md 11、12 行）",
+  exemptSelfTestHits.length === 0 && exemptUsed.has("docs/GLOSSARY.md:11") && exemptUsed.has("docs/GLOSSARY.md:12"),
+  JSON.stringify([...exemptUsed]),
+);
+check(
+  "old-term-selftest-stale",
+  "负向自证：逐行豁免失效会被报出来（该行已无旧称时不静默）",
+  staleOldTermLineExemptions(new Set()).length === OLD_TERM_LINE_EXEMPTIONS.length &&
+    staleOldTermLineExemptions(new Set([...oldTermExemptUsed])).length === 0,
+  "当前失效 " + staleOldTermExemptions.length + " 条",
+);
+
+if (selfTestOnly) {
+  const failed = checks.filter((c) => !c.ok);
+  for (const c of checks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
+  console.log(
+    failed.length === 0
+      ? "RESULT PASS（负向自证 " + checks.length + "/" + checks.length + "）"
+      : "RESULT FAIL（负向自证失败 " + failed.length + " 项）",
+  );
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+
+/* ------------------------------------------------------------------ *
  * 5. 输出
  * ------------------------------------------------------------------ */
 
+const IS_SELF_TEST_CHECK = /^old-term-selftest/;
+const selfTestChecks = checks.filter((c) => IS_SELF_TEST_CHECK.test(c.id));
+const assetChecks = checks.filter((c) => !IS_SELF_TEST_CHECK.test(c.id));
+const assetFailed = assetChecks.filter((c) => !c.ok);
+const selfTestFailed = selfTestChecks.filter((c) => !c.ok);
 const assetsFailed = checks.filter((c) => !c.ok);
 const ok =
   errors.length === 0 &&
@@ -795,6 +1063,10 @@ if (asJson) {
         docsScanned,
         newBeyondBaseline,
         baselineKept: baselineKept.length,
+        oldTermDocsScanned,
+        oldTermExemptDocs,
+        oldTermFindings,
+        oldTermStaleExemptions: staleOldTermExemptions,
         errors,
         warnings,
         boundaryFindings,
@@ -806,14 +1078,14 @@ if (asJson) {
   );
 } else {
   console.log("# 术语审计（web/src 文案）");
-  console.log("范围：web/src 的 .ts/.tsx/.css 文案 + index.html + public 资产；不含 docs/ 与 README（历史 ADR 原文、调研快照不在门禁内，docs 术语按 docs/GLOSSARY.md 人工核对，ticket 17）。");
+  console.log("范围：web/src 的 .ts/.tsx/.css 文案 + index.html + public 资产；文档单独扫描（见下「旧称扫描」与「现行 docs 扫描」两节，历史 ADR 原文与归档不在清单内）。");
   console.log(
     "扫描文件 " + scannedFiles + " 个 · 文案候选 " + candidates + " 条 · 已跳过 API 字段/标识符 " + skippedApiFields + " 处",
   );
   console.log("");
   const webErrors = errors.filter((f) => !f.rule.startsWith("docs-"));
   if (webErrors.length === 0) {
-    console.log("✓ 未发现禁用旧词（error 级：tokens/收费/裸渠道/代理用户/普通用户/调用模型/调用名/调用串/计划窗口/游乐场/封禁/对外模型/客户端密钥/令牌/旧产品名/AG 版本语句/em dash/en dash 区间）");
+    console.log("✓ 未发现禁用旧词（error 级：tokens/收费/裸渠道/代理用户/普通用户/调用模型/调用名/调用串/计划窗口/游乐场/封禁/对外模型/客户端密钥/令牌/旧称控制面·数据面/旧产品名/AG 版本语句/em dash/en dash 区间）");
   } else {
     console.log("✗ 禁用旧词/UI 文案违规 " + webErrors.length + " 处（error，必须修）：");
     for (const v of webErrors) {
@@ -854,7 +1126,7 @@ if (asJson) {
       "；剥离代码围栏/行内代码/HTML 注释后判定。豁免（不在清单）：",
   );
   for (const a of ARCHIVED_DOCS) console.log("  - " + a);
-  const docsErrs = findings.filter((f) => f.rule.startsWith("docs-") && !f.suppressed);
+  const docsErrs = findings.filter((f) => f.rule.startsWith("docs-") && f.rule !== "docs-old-plane-term" && !f.suppressed);
   const docsKept = findings.filter((f) => f.rule.startsWith("docs-") && f.suppressed);
   if (docsErrs.length === 0) {
     console.log(
@@ -880,13 +1152,42 @@ if (asJson) {
     console.log("  ~ " + v.file + ":" + v.line + "  [" + v.rule + "] " + v.snippet.slice(0, 80));
   }
   console.log("");
+  console.log("# 旧称扫描（W10 ticket 72：控制面→用户平台，数据面→基座网关）");
+  console.log(
+    "范围：仓库内 " + (oldTermDocsScanned.length + oldTermExemptDocs.length) + " 份 Markdown（根/web/ops 的 README + docs/**），剔除整份豁免后逐行判定；" +
+      "剥离代码围栏、行内代码、HTML 注释与 Markdown 链接目标（ADR 锚点里的旧称不改）。",
+  );
+  console.log("整份豁免（" + oldTermExemptDocs.length + " 份，历史记录不回写）：");
+  for (const d of oldTermExemptDocs) console.log("  - " + d.file + " —— " + d.reason);
+  console.log("逐行豁免（" + OLD_TERM_LINE_EXEMPTIONS.length + " 条，只放过引用旧称本身的行）：");
+  for (const x of OLD_TERM_LINE_EXEMPTIONS) {
+    const used = oldTermExemptUsed.has(x.file + ":" + x.line);
+    console.log("  - " + x.file + ":" + x.line + " —— " + x.reason + (used ? "" : "（已失效）"));
+  }
+  if (oldTermFindings.length === 0) {
+    console.log("✓ 现行 docs（" + oldTermDocsScanned.length + " 份）里没有旧称");
+  } else {
+    console.log("✗ 现行 docs 旧称 " + oldTermFindings.length + " 处（必须修）：");
+    for (const v of oldTermFindings) {
+      console.log("  " + v.file + ":" + v.line + ":" + v.column + "  [" + v.rule + "] 「" + v.match + "」");
+      console.log("    片段：" + v.snippet);
+      console.log("    建议：" + v.suggestion);
+    }
+  }
+  for (const x of staleOldTermExemptions) {
+    console.log("▲ 逐行豁免失效：" + x.file + ":" + x.line + "（该行已经没有旧称，删掉这条豁免）");
+  }
+  console.log("");
   console.log("# 页面 title 与 logo 资产");
-  for (const c of checks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
+  for (const c of assetChecks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
+  console.log("");
+  console.log("# 负向自证（旧称规则每次都要证明自己拦得住）");
+  for (const c of selfTestChecks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
   console.log("");
   console.log(
     ok
-      ? "RESULT PASS（error " + errors.length + " · warn " + warnings.length + " · 边界 " + boundaryFindings.length + " · baseline 残留 " + baselineKept.length + " · 资产 " + (checks.length - assetsFailed.length) + "/" + checks.length + "）"
-      : "RESULT FAIL（error " + errors.length + " · warn " + warnings.length + " · 边界 " + boundaryFindings.length + " · baseline 新增 " + newBeyondBaseline + " · 资产问题 " + assetsFailed.length + " 处）",
+      ? "RESULT PASS（error " + errors.length + " · warn " + warnings.length + " · 边界 " + boundaryFindings.length + " · baseline 残留 " + baselineKept.length + " · 资产 " + (assetChecks.length - assetFailed.length) + "/" + assetChecks.length + " · 负向自证 " + (selfTestChecks.length - selfTestFailed.length) + "/" + selfTestChecks.length + "）"
+      : "RESULT FAIL（error " + errors.length + " · warn " + warnings.length + " · 边界 " + boundaryFindings.length + " · baseline 新增 " + newBeyondBaseline + " · 资产问题 " + assetFailed.length + " 处 · 负向自证失败 " + selfTestFailed.length + " 项）",
   );
 }
 
