@@ -109,6 +109,22 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 
 整轮耗时：默认约 5 分钟（pytest 占 4 分钟以上），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
 
+## CI 与夜间任务
+
+`.github/workflows/ci.yml`（ADR-043）在 push 到 main、每晚 18:00 UTC 与手动 `workflow_dispatch` 时运行，任务与本地门禁一一对应：
+
+| 任务 | 跑什么 | 拦不拦合并 |
+|---|---|---|
+| `backend (sqlite)` / `backend (postgres)` | ruff check、ruff format --check、完整 pytest（SQLite 与 PostgreSQL 两档矩阵） | 拦 |
+| `frontend` | typecheck、lint、单测、三项前端契约、构建、包体检查 | 拦 |
+| `contract-and-gates` | `gen_ts.py --check`、authz_gate、endpoint_inventory、mypy 棘轮、import_lint、schema_gates、route-audit、terminology --strict | 拦 |
+| `real-gateway` | 钉住 1.7.0 二进制，跑二进制测试与 `tests/real_gateway`（票 43） | 拦 |
+| `perf-baseline` | `perf_baseline.py --report-only`，报告作为 artifact 上传 | 不拦（只出报告） |
+| `browser-audit` | 仅夜间/手动：`node ops/checks/nightly_browser_audit.mjs --channel chrome --out ops/checks/.logs/ci-browser`，逐页截图与报告上传 | 不拦（report-only） |
+| `freeze-deps` | 仅手动：冻结 `requirements.lock` 并上传（票 36） | 不拦 |
+
+本地复现夜间浏览器审计：先 `cd web && npm run build`（审计脚本要求 `web/dist` 存在），再在仓库根跑上面的 `nightly_browser_audit.mjs` 命令；产物在 `ops/checks/.logs/ci-browser/`，与 CI artifact 同名。
+
 ## 证据与清理约定
 
 - `.logs/` 只保留被文档引用的最新批次（当前：`acceptance/20261118-202505`、`interaction/20261118-183422`），其余运行记录可随时删除；它们本来就不入库。
