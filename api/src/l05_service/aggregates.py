@@ -37,7 +37,6 @@ responses with no cost keys at all (absence, not null).
 
 from __future__ import annotations
 
-import json
 import math
 from bisect import bisect_right
 from collections.abc import Sequence
@@ -51,7 +50,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.repository import get_settings_row
-from l05_service import money
+from l05_service import money, prices
 
 MIN_PERCENTILE_SAMPLES = 5
 DEFAULT_TIMEZONE = "Asia/Shanghai"
@@ -290,23 +289,8 @@ def _local_ms_expr(segments: list[tuple[int, int, int]], column: str = "e.starte
 
 
 def _fx_rates(session: Session) -> tuple[str, dict[str, int]]:
-    """Report currency plus the latest rate per currency (MICRO-scaled)."""
-    row = get_settings_row(session)
-    report_currency = ((row.report_currency or "").strip() or "USD").upper()
-    rates = {report_currency: _MICRO}
-    try:
-        stored = json.loads(row.fx_rates_json or "{}")
-    except (TypeError, ValueError):
-        stored = {}
-    for code, entry in stored.items() if isinstance(stored, dict) else ():
-        try:
-            rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
-        except (KeyError, TypeError, ValueError):
-            continue
-        normalized = (code or "").strip().upper()
-        if normalized:
-            rates.setdefault(normalized, rate)
-    return report_currency, rates
+    """Report currency plus the multiplier into it (single rule: l05_service.prices)."""
+    return prices.fx_rates(session)
 
 
 def _active_currencies(

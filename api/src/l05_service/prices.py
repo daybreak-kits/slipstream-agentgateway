@@ -5,11 +5,21 @@ the reports sum those columns directly instead of joining retired books. Cache
 prices moved onto the upstream model row; this module no longer writes any
 price row. Amounts stay integer micro units; missing prices produce
 status=unpriced with a NULL amount (never a silent 0).
+
+The fx table lives on the single settings row (``fx_rates_json``) and quotes
+every currency against the base currency (USD): one entry says how many USD
+micro one unit of that currency is worth. The report currency is a display
+choice, so converting into it crosses through the base --
+``factor(X -> R) = rate_usd(X) * MICRO / rate_usd(R)`` -- and switching the
+report currency never re-interprets the saved table. W10 ticket 68 folds the
+three former copies of this rule (bills._rates, aggregates._fx_rates and this
+module) into the single implementation below.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
@@ -20,26 +30,96 @@ from l04_repo.repository import get_settings_row
 from l05_service import money
 from l05_service.money import MICRO
 
+#: The wallet/ledger base currency: one stored rate says "how many USD micro
+#: is one unit of this currency", so USD is always exactly MICRO.
+BASE_CURRENCY = "USD"
+
+#: Settings column holding the current rates (one entry per currency).
+FX_RATES_COLUMN = "fx_rates_json"
+
+
+def report_currency_of(row) -> str:
+    """The report currency from the settings row, upper-cased with a USD default."""
+    return (getattr(row, "report_currency", "") or "").strip().upper() or BASE_CURRENCY
+
+
+def fx_entries(row) -> dict[str, dict]:
+    """Decoded ``settings.fx_rates_json``: currency -> {rate_micro, as_of_ms, source}.
+
+    The stored rate is quoted against the base currency (USD), not against the
+    report currency: switching the report currency must not silently
+    re-interpret the saved table, and the console can ask for one rate per
+    currency ("1 单位该币种折合多少美元"). Malformed rows are skipped, never
+    guessed.
+    """
+    try:
+        stored = json.loads(getattr(row, FX_RATES_COLUMN, "") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    entries: dict[str, dict] = {}
+    for code, entry in stored.items():
+        normalized = (code or "").strip().upper()
+        if not normalized:
+            continue
+        try:
+            rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if rate <= 0:
+            continue
+        detail = entry if isinstance(entry, dict) else {}
+        entries[normalized] = {
+            "rate_micro": rate,
+            "as_of_ms": int(detail.get("as_of_ms") or 0),
+            "source": str(detail.get("source") or ""),
+        }
+    return entries
+
+
+def usd_rates(row) -> dict[str, int]:
+    """1 unit of a currency in micro-USD, USD included as exactly MICRO."""
+    rates = {BASE_CURRENCY: MICRO}
+    for code, entry in fx_entries(row).items():
+        rates[code] = int(entry["rate_micro"])
+    return rates
+
+
+def report_factors(report_currency: str, usd: Mapping[str, int]) -> dict[str, int]:
+    """Multiplier turning an amount in a currency into the report currency.
+
+    Stored rates are USD quotes, so a conversion crosses through the base:
+    ``factor(X -> R) = rate_usd(X) * MICRO / rate_usd(R)``. The report currency
+    itself is exactly MICRO (its own amounts need no rate); every other
+    currency is left out of the table when either quote is missing, which the
+    reports surface as fx_missing instead of inventing a number.
+    """
+    report = (report_currency or "").strip().upper() or BASE_CURRENCY
+    base = usd.get(report)
+    factors: dict[str, int] = {report: MICRO}
+    if base is None or base <= 0:
+        return factors
+    for code, rate in usd.items():
+        if code == report:
+            continue
+        factors[code] = round(rate * MICRO / base)
+    return factors
+
 
 def fx_rates(session: Session) -> tuple[str, dict[str, int]]:
-    """Report currency plus the stored rate per currency (micro units)."""
+    """Report currency plus the multiplier into it, for every quoted currency."""
     row = get_settings_row(session)
-    report_currency = (row.report_currency or "").strip().upper() or "USD"
-    rates: dict[str, int] = {report_currency: MICRO}
-    try:
-        stored = json.loads(row.fx_rates_json or "{}")
-    except (TypeError, ValueError):
-        stored = {}
-    if isinstance(stored, dict):
-        for code, entry in stored.items():
-            try:
-                rate = int(entry["rate_micro"]) if isinstance(entry, dict) else int(entry)
-            except (KeyError, TypeError, ValueError):
-                continue
-            normalized = (code or "").strip().upper()
-            if normalized:
-                rates.setdefault(normalized, rate)
-    return report_currency, rates
+    report = report_currency_of(row)
+    return report, report_factors(report, usd_rates(row))
+
+
+def has_rate(session: Session, currency: str) -> bool:
+    """Whether one unit of ``currency`` has a rate on file (USD always does)."""
+    code = (currency or "").strip().upper()
+    if not code:
+        return False
+    return usd_rates(get_settings_row(session)).get(code) is not None
 
 
 def margin_report(
@@ -149,19 +229,68 @@ def margin_report(
 def put_fx_snapshot(
     session: Session, *, currency: str, rate_micro: int, source: str = "manual"
 ) -> dict:
-    """Manual rate upsert into settings.fx_rates_json; never touches versions."""
+    """Upsert one currency's USD quote into settings.fx_rates_json.
+
+    Written by the manual editor and by the fx sync job; never touches a
+    settings version (spec §机器写入不改版本号). ``rate_micro`` is micro-USD
+    per one unit of ``currency``.
+    """
     code = (currency or "").strip().upper()
     if not code:
         raise ValueError("currency must not be empty")
     row = get_settings_row(session)
-    try:
-        stored = json.loads(row.fx_rates_json or "{}")
-    except (TypeError, ValueError):
-        stored = {}
-    if not isinstance(stored, dict):
-        stored = {}
+    entries = fx_entries(row)
     entry = {"rate_micro": int(rate_micro), "as_of_ms": now_ms(), "source": source}
-    stored[code] = entry
-    row.fx_rates_json = json.dumps(stored, ensure_ascii=False)
+    entries[code] = entry
+    _store_entries(row, entries)
     session.flush()
     return {"currency": code, **entry}
+
+
+def set_fx_rates(session: Session, rates: Mapping[str, int], source: str = "manual") -> dict:
+    """Bulk upsert of USD quotes (one flush); returns the applied entries."""
+    row = get_settings_row(session)
+    entries = fx_entries(row)
+    stamp = now_ms()
+    applied: dict[str, dict] = {}
+    for code, rate in rates.items():
+        normalized = (code or "").strip().upper()
+        if not normalized or int(rate) <= 0:
+            continue
+        entry = {"rate_micro": int(rate), "as_of_ms": stamp, "source": source}
+        entries[normalized] = entry
+        applied[normalized] = entry
+    _store_entries(row, entries)
+    session.flush()
+    return applied
+
+
+def _store_entries(row, entries: Mapping[str, dict]) -> None:
+    setattr(
+        row,
+        FX_RATES_COLUMN,
+        json.dumps(dict(sorted(entries.items())), ensure_ascii=False),
+    )
+
+
+def fx_payload(row) -> dict:
+    """The console's fx section: report currency plus every stored quote.
+
+    ``rates`` keeps insertion order by code and carries the facts the table
+    shows (rate, when, source); the report currency is echoed so the page can
+    label "1 unit = ? USD" without a second request.
+    """
+    entries = fx_entries(row)
+    return {
+        "report_currency": report_currency_of(row),
+        "base_currency": BASE_CURRENCY,
+        "rates": [
+            {
+                "currency": code,
+                "rate_micro": entry["rate_micro"],
+                "as_of_ms": entry["as_of_ms"],
+                "source": entry["source"],
+            }
+            for code, entry in sorted(entries.items())
+        ],
+    }
