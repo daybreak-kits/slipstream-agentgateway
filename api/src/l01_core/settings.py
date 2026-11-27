@@ -198,10 +198,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_config_dir(self) -> Settings:
-        """把数据面配置目录归一化为绝对路径。
+        """把基座网关配置目录归一化为绝对路径。
 
-        data_plane_config_dir 同时出现在两处：控制面写 key 文件与配置 artifact
-        的落盘路径，以及适配器渲染进配置里的资源路径。具体数据面按「配置文件
+        data_plane_config_dir 同时出现在两处：用户平台写 key 文件与配置 artifact
+        的落盘路径，以及适配器渲染进配置里的资源路径。具体基座网关按「配置文件
         所在目录」解析相对路径时会出现双层目录，导致 --validate-only 直接拒绝、
         apply 返回 502。统一按进程 CWD 解析成绝对路径即可避免。
         """

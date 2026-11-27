@@ -164,7 +164,7 @@ export function AuditLogsPage() {
     <div className="space-y-4">
       <PageHeader
         title="审计日志"
-        description="记录控制面的写操作与治理动作；按操作者、动作筛选后查看详情。"
+        description="记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
       />
       <div className="flex flex-wrap items-center gap-2">
         <Input

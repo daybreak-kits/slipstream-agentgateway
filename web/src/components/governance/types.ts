@@ -23,13 +23,13 @@ export interface AdminPatchInput {
   password?: string;
 }
 
-/** GET /api/v1/users 的返回项（控制面用户 = API 消费者，金额单位 micro）。 */
+/** GET /api/v1/users 的返回项（用户平台里的用户 = API 消费者，金额单位 micro）。 */
 export interface ConsumerUser {
   id: string;
   name: string;
   balance_micro: number;
   created_at_ms: number;
-  /** 旧 mock 只给 ISO 字符串；真实控制面用 created_at_ms。 */
+  /** 旧 mock 只给 ISO 字符串；真实接口用 created_at_ms。 */
   created_at?: string;
 }
 
@@ -48,7 +48,7 @@ export interface LedgerEntry {
   note: string;
   created_by: string;
   created_at_ms: number;
-  /** 旧 mock 的账本行用 ts（ISO 字符串）；真实控制面用 created_at_ms。 */
+  /** 旧 mock 的账本行用 ts（ISO 字符串）；真实接口用 created_at_ms。 */
   ts?: string;
 }
 
@@ -65,7 +65,7 @@ export interface ApiKeyRow {
 /** POST /api/v1/users/{id}/balance 的返回体。 */
 export interface BalanceTopupResult {
   ledger_id?: string;
-  /** 旧 mock 只回 { balance_micro }；真实控制面回 balance_after_micro。 */
+  /** 旧 mock 只回 { balance_micro }；真实接口回 balance_after_micro。 */
   balance_after_micro?: number;
 }
 

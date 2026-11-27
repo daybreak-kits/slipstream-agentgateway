@@ -574,7 +574,7 @@ def _assert_no_duplicate_model_names(models: list[dict]) -> None:
     """E18 不变量：llm.models[] 禁止同名条目（渲染层自检）。
 
     AG 1.7 validate 对同名多条静默通过且运行时首条独占、其余静默丢弃（60:0，
-    无告警）——这是不能依赖的语义，validate 也抓不住，所以控制面渲染层必须
+    无告警）——这是不能依赖的语义，validate 也抓不住，所以用户平台渲染层必须
     把关：发现同名即 ValueError（rollout 记为失败 revision，绝不带病下发）。
     """
     seen: set[str] = set()

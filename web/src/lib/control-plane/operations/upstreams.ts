@@ -131,7 +131,7 @@ export interface ModelTestResultsResponse {
   items: ModelTestResultItem[];
 }
 
-/** 上游模型探测的调用选项：后端逐模型 20s，控制面留余量（25s 是页面口径）。 */
+/** 上游模型探测的调用选项：后端逐模型 20s，用户平台留余量（25s 是页面口径）。 */
 export interface ProbeModelsOptions extends OperationOptions {
   timeoutMs?: number;
 }
@@ -165,7 +165,7 @@ export interface UpstreamsOperations {
     input: UpstreamModelProbeIn,
     options?: ProbeModelsOptions,
   ): Promise<ModelProbeResponse>;
-  /** 最近一次模型测试结果（来自数据面用量日志，刷新后仍在）。 */
+  /** 最近一次模型测试结果（来自基座网关用量日志，刷新后仍在）。 */
   listModelTestResults(id: string, options?: OperationOptions): Promise<ModelTestResultsResponse>;
   /** 请求/响应改写规则。 */
   getTransforms(id: string): Promise<UpstreamTransformsResponse>;

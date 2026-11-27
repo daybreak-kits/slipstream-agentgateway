@@ -233,7 +233,7 @@ export function JobsSection({ jobs }: { jobs: JobStatus[] }) {
     <PanelSection
       id="system-jobs"
       title="后台任务"
-      description="控制面后台任务的最近一次结果与下次运行时间；连续失败会在这里累计。"
+      description="用户平台后台任务的最近一次结果与下次运行时间；连续失败会在这里累计。"
     >
       {jobs.length === 0 ? (
         <p className="text-2xs text-faint">后台任务还没有上报；进程刚启动时稍等再看。</p>
@@ -477,11 +477,11 @@ export function RunInfoSection({ items }: { items: SettingsItem[] }) {
     <PanelSection
       id="system-run-info"
       title="部署运行参数"
-      description="来自控制面环境变量（SLIPSTREAM_*），界面上不可修改；变更需要改部署配置后重启。"
+      description="来自用户平台环境变量（SLIPSTREAM_*），界面上不可修改；变更需要改部署配置后重启。"
     >
       {runInfo.length === 0 ? (
         <p className="text-2xs text-faint">
-          控制面未下发运行参数键（gateway_artifact_path / usage_poll_interval_s / client_key_length
+          用户平台未下发运行参数键（gateway_artifact_path / usage_poll_interval_s / client_key_length
           / price_version）。
         </p>
       ) : (

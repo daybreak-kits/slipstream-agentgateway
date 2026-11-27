@@ -1,16 +1,16 @@
 /**
  * 统一的 host / scheme / port 展示格式化（W8 票01）。
  *
- * 背景：数据面端口由当前部署的数据面适配器提供（ADR-029）。数据面可能不监听本机
- * 端口，适配器用 0 表示「没有可连的数据面」；控制台绝不能把 0 当成真实端口渲染成
+ * 背景：基座网关端口由当前部署的基座网关适配器提供（ADR-029）。基座网关可能不监听本机
+ * 端口，适配器用 0 表示「没有可连的基座网关」；控制台绝不能把 0 当成真实端口渲染成
  * host:0，也不能把默认端口（http 80 / https 443）写进用户要复制的连接地址。
  *
  * 本模块是页面里唯一允许拼连接地址的地方：运营设置、连接密钥、快速上手都从这里取
- * 展示结果，避免各页各写一套规则而漂移；登录页不渲染数据面端口（无连接数据可取）。
+ * 展示结果，避免各页各写一套规则而漂移；登录页不渲染基座网关端口（无连接数据可取）。
  */
 
-/** 端口 0/缺失/非法时的统一文案：不是用户的网络问题，而是数据面未启用。 */
-export const PORT_DISABLED_LABEL = "未启用（外部数据面）";
+/** 端口 0/缺失/非法时的统一文案：不是用户的网络问题，而是基座网关未启用。 */
+export const PORT_DISABLED_LABEL = "未启用（外部基座网关）";
 
 /** 端口是否可用：1..65535 的整数；0、负数、缺失、NaN 都表示未启用。 */
 export function isPortEnabled(port: number | null | undefined): boolean {
@@ -42,29 +42,29 @@ export function dataPlanePortCopy(kind: DataPlanePortCopyKind, port?: number | n
     case "source-default":
       return "来源：浏览器当前 host + " + formatPort(port) + " 端口（由当前部署提供）";
     case "source-disabled":
-      return "来源：当前部署未提供数据面端口";
+      return "来源：当前部署未提供基座网关端口";
     case "address-default":
       return "未配置，使用浏览器当前 host + 当前部署提供的端口";
     case "address-disabled":
-      return "未配置，当前部署未提供数据面端口";
+      return "未配置，当前部署未提供基座网关端口";
     case "base-url-hint":
-      return "留空 = 自动取浏览器当前 host + 当前部署提供的数据面端口；保存后所有用户共用。必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。";
+      return "留空 = 自动取浏览器当前 host + 当前部署提供的基座网关端口；保存后所有用户共用。必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。";
     case "port-hint":
-      return "数据面端口由当前部署提供；本设置只影响展示给用户的接入地址。";
+      return "基座网关端口由当前部署提供；本设置只影响展示给用户的接入地址。";
     case "reset-note":
       return "清空配置即回到「浏览器当前 host + 当前部署提供的端口」；";
     case "example-disabled":
-      return PORT_DISABLED_LABEL + "：当前部署未提供数据面端口，配置公网连接地址后可复制完整示例。";
+      return PORT_DISABLED_LABEL + "：当前部署未提供基座网关端口，配置公网连接地址后可复制完整示例。";
   }
 }
 
-/** 结构化连接地址：浏览器 host + 当前部署提供的数据面端口（无 scheme 时按 http）。 */
+/** 结构化连接地址：浏览器 host + 当前部署提供的基座网关端口（无 scheme 时按 http）。 */
 export interface UrlParts {
   /** http / https；缺省按 http（与历史「浏览器当前 host」口径一致）。 */
   scheme?: string;
   /** 主机名；IPv6 可裸写（::1）或自带方括号（[::1]）。 */
   host: string;
-  /** 端口；0/缺失/非法表示数据面未启用，不生成 host:0。 */
+  /** 端口；0/缺失/非法表示基座网关未启用，不生成 host:0。 */
   port?: number | null;
 }
 
@@ -112,7 +112,7 @@ export function formatUrl(input: string | UrlParts): string {
 export interface ConnectionAddressFacts {
   /** 运营设置显式配置的公网地址；空串 = 未配置。 */
   base_url?: string | null;
-  /** 当前部署提供的数据面端口；0/缺失 = 数据面未启用。 */
+  /** 当前部署提供的基座网关端口；0/缺失 = 基座网关未启用。 */
   default_port?: number | null;
 }
 
@@ -129,7 +129,7 @@ export function browserScheme(): string {
 }
 
 /**
- * 默认连接地址 = 浏览器当前 host + 当前部署提供的数据面端口。
+ * 默认连接地址 = 浏览器当前 host + 当前部署提供的基座网关端口。
  * scheme 缺省从当前页面推断（https 页面不再降级成 http），也可显式传入以保持纯函数可测；
  * 端口无效时返回未启用文案。
  */
@@ -146,7 +146,7 @@ export function effectiveBaseUrl(info: ConnectionAddressFacts | undefined): stri
   return configured ? formatUrl(configured) : defaultBaseUrl(info?.default_port);
 }
 
-/** 数据面地址是否可用：配置了公网地址，或当前部署给了有效端口（与有效地址同口径）。 */
+/** 基座网关地址是否可用：配置了公网地址，或当前部署给了有效端口（与有效地址同口径）。 */
 export function isDataPlaneEnabled(info: ConnectionAddressFacts | undefined): boolean {
   const configured = info?.base_url?.trim();
   return configured ? true : isPortEnabled(info?.default_port);

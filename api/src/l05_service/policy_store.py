@@ -351,7 +351,7 @@ def validate_configuration(
     errors = list(base.errors)
     warnings = list(base.warnings)
     if adapter is None:
-        errors.append("没有可用的数据面适配器，拒绝保存未经校验的配置")
+        errors.append("没有可用的基座网关适配器，拒绝保存未经校验的配置")
     else:
         result = adapter.validate(ir)
         errors.extend(result.errors)

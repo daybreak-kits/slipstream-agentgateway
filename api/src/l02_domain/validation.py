@@ -207,7 +207,7 @@ def validate_gateway_ir(ir: GatewayIR) -> ValidationResult:
             if value is not None and value <= 0:
                 errors.append(f"limits.{field_name} 必须为正整数，得到 {value!r}")
         if limits.budget_usd is not None:
-            warnings.append("limits.budget_usd 仅由控制面账本执行，不进入数据面配置")
+            warnings.append("limits.budget_usd 仅由用户平台账本执行，不进入基座网关配置")
 
     _validate_policies(ir, errors)
     _validate_mcp(ir, errors)

@@ -209,7 +209,7 @@ def test_gateway_admin_off_is_recorded_as_cannot_confirm(engine_and_sessionmaker
 
 
 def test_gateway_offline_boots_with_a_degraded_item(engine_and_sessionmaker, monkeypatch, caplog):
-    """票 55：启动时基座网关不在线只降级，控制面照常启动。"""
+    """票 55：启动时基座网关不在线只降级，用户平台照常启动。"""
     _, factory = engine_and_sessionmaker
     free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     free.bind(("127.0.0.1", 0))

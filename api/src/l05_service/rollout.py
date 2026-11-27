@@ -63,7 +63,7 @@ _QUEUE_HELD_KEY = "slipstream.rollout.queue_held"
 INCONSISTENT_CONFIG_MESSAGE = "基座网关当前运行的配置与系统记录不一致"
 
 #: 票 56: filesystem failures never echo the absolute path (W10 ticket 34).
-WRITE_FAILED_MESSAGE = "写入数据面配置失败（服务端文件系统错误，详见服务端日志）"
+WRITE_FAILED_MESSAGE = "写入基座网关配置失败（服务端文件系统错误，详见服务端日志）"
 
 
 class TriggerKind(StrEnum):
@@ -342,7 +342,7 @@ class Rollout:
             ) from exc
         if not result.ok:
             session.rollback()
-            message = result.message or "数据面配置下发失败（已自动回滚上一版）"
+            message = result.message or "基座网关配置下发失败（已自动回滚上一版）"
             self._record_failure(
                 prepared,
                 operator=principal,
@@ -613,7 +613,7 @@ class Rollout:
         if on_failure == "raise":
             raise AppError(
                 ErrorCode.APPLY_FAILED,
-                result.message or "数据面配置下发失败（已自动回滚上一版）",
+                result.message or "基座网关配置下发失败（已自动回滚上一版）",
                 details={
                     "revision": prepared.revision,
                     "errors": list(result.errors),
@@ -696,12 +696,12 @@ class Rollout:
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
-                "回滚下发失败：数据面继续服务原配置",
+                "回滚下发失败：基座网关继续服务原配置",
                 details={"message": exc.message, "revision": revision_id},
             ) from exc
         except Exception as exc:  # noqa: BLE001 - one Chinese failure, no path leak
             logger.warning("回滚前补齐密钥文件失败", exc_info=True)
-            detail = "回滚下发失败：补齐密钥文件失败（数据面继续服务原配置）"
+            detail = "回滚下发失败：补齐密钥文件失败（基座网关继续服务原配置）"
             self._record_rollback_failure(
                 target,
                 revision_id=revision_id,
@@ -711,7 +711,7 @@ class Rollout:
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
-                "回滚下发失败：数据面继续服务原配置",
+                "回滚下发失败：基座网关继续服务原配置",
                 details={"revision": revision_id},
             ) from exc
         # The SPI rollback takes the data-plane revision id (the id the artifact was
@@ -724,7 +724,7 @@ class Rollout:
                 result = self._adapter.apply(target_artifact)
         except Exception as exc:  # noqa: BLE001 - the previous config keeps serving
             logger.warning("回滚下发异常（principal=%s）", principal, exc_info=True)
-            detail = "回滚下发失败：数据面继续服务原配置"
+            detail = "回滚下发失败：基座网关继续服务原配置"
             self._record_rollback_failure(
                 target,
                 revision_id=revision_id,
@@ -738,18 +738,18 @@ class Rollout:
                 details={"revision": revision_id, "trigger": TriggerKind.ROLLBACK.value},
             ) from exc
         if not result.ok:
-            message = result.message or "数据面拒绝目标版本"
+            message = result.message or "基座网关拒绝目标版本"
             self._record_rollback_failure(
                 target,
                 revision_id=revision_id,
                 principal=principal,
-                detail=f"回滚下发失败：数据面继续服务原配置（{message}）",
+                detail=f"回滚下发失败：基座网关继续服务原配置（{message}）",
                 previous=previous,
                 result=result,
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
-                "回滚下发失败：数据面继续服务原配置",
+                "回滚下发失败：基座网关继续服务原配置",
                 details={"message": message, "errors": list(result.errors)},
             )
         # 2) Wait for the gateway to confirm the rollback (ticket 57): the write
@@ -784,7 +784,7 @@ class Rollout:
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
-                "回滚下发失败：数据面继续服务原配置",
+                "回滚下发失败：基座网关继续服务原配置",
                 details={
                     "revision": revision_id,
                     "restored": restored,

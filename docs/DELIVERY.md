@@ -1,6 +1,6 @@
 # 交付说明（截至九期（W9），2026-11-23）
 
-本仓为 Slipstream：**agentgateway 当数据面黑盒 + 自建控制面/管理台**（B+ 架构，见 docs/PLAN.md 与 docs/DECISIONS.md）。
+本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/PLAN.md 与 docs/DECISIONS.md）。
 
 状态：二期 ticket 01 至 22 **全部合入** `phase2/integration`；三期（W1 至 W7）、四期（多密钥平权/路由链/看板八卡等，M1 至 M4）与五期（W5 ticket 01 至 16）已合入本地 `w5/integration`；六期（W6 ticket 01 至 21）已合入本地 `w6/integration`；七期（W7 ticket 01 至 14）已合入本地 `w7/integration`（均未 push），七期门禁与验收基线见 §9。历史逐项变更见 `docs/CHANGELOG-phase2.md`、`docs/CHANGELOG-phase4.md`；五期变更见 §7 与 `docs/CHANGELOG-phase4.md`「五期（W5）变更记录」；六期变更见 §8；七期变更见 §9（取代关系：W7 spec 收口了 W4/W5/W6 计划中与「厂商域、用户两 Tab、成员 chip 流、状态列、登录渐变低对比」相关的旧条目，历史计划文档保留原样）。
 
@@ -10,9 +10,9 @@
 
 | 层 | 位置 | 内容 | 验证 |
 |---|---|---|---|
-| 控制面 API | `api/`（l01~l07 分层） | OpenAPI 实测 **98 条路径 / 130 个操作**（W7 删厂商域后较 W6 基线 100/134 各减 4，ADR-030）：上游（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型探测、连接密钥（后端 `/admin/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、管理员、角色（admin/customer/reseller）与权限矩阵（39 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费，无 vendor 维度）、日志（含请求尝试链；正文经适配层端口）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、概览、看板（趋势/流向/热力/成员/延迟，分流支持隐藏阶段投影与 focus/q/top_n）、模型试验（reasoning_effort 七档、stop/top_k 转发）、每日状态检查 `/admin/system-status`、真实会话登录 | `pytest` **1026 passed / 8 skipped**；`ruff check` 全过；`python ops/checks/smoke_api.py` **40/40 PASS**；`gen_ts --check` 最新 |
+| 用户平台 API | `api/`（l01~l07 分层） | OpenAPI 实测 **98 条路径 / 130 个操作**（W7 删厂商域后较 W6 基线 100/134 各减 4，ADR-030）：上游（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型探测、连接密钥（后端 `/admin/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、管理员、角色（admin/customer/reseller）与权限矩阵（39 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费，无 vendor 维度）、日志（含请求尝试链；正文经适配层端口）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、概览、看板（趋势/流向/热力/成员/延迟，分流支持隐藏阶段投影与 focus/q/top_n）、模型试验（reasoning_effort 七档、stop/top_k 转发）、每日状态检查 `/admin/system-status`、真实会话登录 | `pytest` **1026 passed / 8 skipped**；`ruff check` 全过；`python ops/checks/smoke_api.py` **40/40 PASS**；`gen_ts --check` 最新 |
 | 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、5 次/分钟限流；三角色 + 自建角色、**39 个权限键**（W7 `vendors:read/write` 退场）、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py`、`test_no_vendor_dimension.py` |
-| 数据面适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + `mock` + `agentgateway` 渲染/下发/回滚/用量拉取；IR 在 `l02_domain/ir.py`；AG 1.7 `--validate-only` 门禁；priority 旧→新语义迁移脚本 | 契约测试 + 渲染快照 + 真实二进制校验 + 迁移集成测试 |
+| 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + `mock` + `agentgateway` 渲染/下发/回滚/用量拉取；IR 在 `l02_domain/ir.py`；AG 1.7 `--validate-only` 门禁；priority 旧→新语义迁移脚本 | 契约测试 + 渲染快照 + 真实二进制校验 + 迁移集成测试 |
 | 管理台 | `web/`（Vite+React+TS+Tailwind v4） | **27 条路由 = 17 个功能页 + 登录 + 404 + 8 个旧入口重定向页**，共 **19 个页面模块**。功能页：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 7D/30D/365D + 8 KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；筛选安静化：查询按钮默认白底、未应用变更黄边/变色）、上游管理 + 上游详情（四 Tab：连接与模型/路由与模型/请求与响应/其他设置；列改上游标志/别名；逐模型探测/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型两 Tab；公开模型「编辑」进整页 `/models/public/:id` 单事务保存 + 成员编排左 6 右 6 已选成员表格，候选原位灰态切换；模型名旁非正常状态图标；参数列只列输入/输出，完整参数进 HoverInfo）、价目管理（成本+倍率可编辑、缓存价按上游模型、公开模型加权平均价只读）、模型试验（reasoning_effort 七档、stop/top_k 转发）、连接密钥（customer self-only、代签入口、复制三级回退）、用户（单表全登录，列「用户名称/登录帐户」）、角色管理（权限矩阵）、网关策略（流量策略/护栏/MCP 三 Tab）、审计、配置版本、用户设置、运营设置（连接地址/系统参数/运行信息）；弹框键盘统一（Enter/Esc/焦点陷阱/IME 守卫）；脏字段浅黄底 +「已修改」无左线；全站自适应（移动侧栏 off-canvas、表格冻结操作列、弹窗/抽屉视口约束、登录框三档宽度 + 可见渐变柔光层） | `tsc --noEmit` exit 0；`eslint` 0 error；`vite build` 成功 |
 | 导航 IA | `web/src/components/layout/nav-items.ts`（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`） | 侧栏四组、**15 个一级导航项**（运营设置 3 个二级分区在页内子导航，不重复挂侧栏）：常规（快速上手/数据看板/使用日志）、配置（上游管理/模型管理/价目管理）、工具（模型试验）、系统（连接密钥/用户管理/角色管理/网关策略/审计/配置版本/用户设置/运营设置） | route-audit（27 路由 / 19 页面 / 15 导航）+ 浏览器验收 |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split；首包 gzip **216.9 KB**，共 **79 个 JS chunk**，echarts 惰性 chunk 148.2 KB | `check:bundle` PASS（maxFirstLoad 220 / minChunks 20 / maxChunk 400） |
@@ -33,18 +33,18 @@ python scripts/migrate_priority_v2.py --database-url sqlite:///./.data_store/sli
 # 读取路径只认 upstream_keys：未迁移的旧库 has_api_key=false / key_count=0 / keys 空列表，前端提示运行本脚本。
 python scripts/migrate_multikey_v2.py --database-url sqlite:///./.data_store/slipstream.db
 
-# 2) 控制面（管理台后端）
+# 2) 用户平台（管理台后端）
 $env:PYTHONPATH="src"; python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 
-# 3) 管理台（单端口：构建产物由控制面 3700 同源托管）
+# 3) 管理台（单端口：构建产物由用户平台 3700 同源托管）
 cd web
-npm run build          # 产物 web/dist；控制面启动时自动挂载（先构建再启动）
+npm run build          # 产物 web/dist；用户平台启动时自动挂载（先构建再启动）
 # 打开 http://localhost:3700
 ```
 
 - **演示数据规模**（W7 t14 实测，详见 api-contract §6）：无厂商域（ADR-030）；4 上游（`name` 由连接地址生成：open-bigmodel-cn 一个上游 **3 把等权密钥**，api-nebula-example 与 127-0-0-1:800x 两个各 1 把，共 **6 条上游密钥**；`alias` 字段在位、seed 默认留空）/ 16 上游模型（其中 **15 个带成本 + 1.2 倍率**，1 个故意未定价）/ 8 公开模型（6 failover + 2 weighted）/ 16 目标 / **6 用户（全部有登录凭证，ADR-019）** / 5 把 `sk-` 连接密钥 / 30 条缓存价（挂 `upstream_model_id`）/ 252 条用量 / 245 条计费流水 / 2 条配置版本 / 61 条审计 / 13 条 app_settings / 2 条可用性规则（ban + cooldown，无排期窗口）；策略、护栏、MCP 各有一份样例配置。
 - **登录**：真实会话（ticket 02）。默认演示账号 `admin / admin12345`（管理用户，共用同一演示密码的还有 root / lisi / wangwu / finance / loadtest：`lisi` 为分销商、`wangwu`/`finance`/`loadtest` 为客户），首次登录后请修改。除登录/健康检查外的 `/admin/*` 全部要求会话。
-- **端口**：管理台与控制面同为 **3700**（单端口：`web/dist` 由控制面同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/admin`、`/api` 到 3700）；数据面 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
+- **端口**：管理台与用户平台同为 **3700**（单端口：`web/dist` 由用户平台同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/admin`、`/api` 到 3700）；基座网关 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
 - **主机名**：管理台与 API 必须同主机名（都用 `localhost`）；混用 `localhost` 与 `127.0.0.1` 会因 SameSite=Lax 不带 cookie。
 
 ## 3. 验收证据（二期当时；五期基线见 §7）
@@ -56,15 +56,15 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 - 组件原语化：`4826e50` 把 17 个文件里的原生 `button/select/checkbox/textarea/input/table` 与手写 tabs/分页/主题卡统一到 `components/ui`（Radix Tabs、Pagination、ToggleGroup、Table、Card 等）；tsc/eslint/build 全绿，check-ui-foundation 37/37；规范与逐项清单见 `docs/DESIGN-AUDIT.md`「组件原语化整改」。
 - 全站交互审计：`node ops/checks/interaction_audit.mjs --channel msedge --max-controls 400` → **37 条审计路径**（含登录页），发现控件 **2470**、已操作 **1828**、禁用 **457**、重渲染后未操作 **69**、因跳转/上限未操作 **116**（playground 单页超 400 上限）、弹层 **160**、软问题 **15**、**硬失败 0**；证据 `ops/checks/.logs/interaction/20261118-183422/report.md`。15 条软问题均为审计自身操作引起：3 条 toast 来自上游管理「删除」前的连通性测试（演示上游端口未启动，页面已提示），11 条 toast/422 + 1 条页级 422 汇总来自上游详情规则编辑器主动提交不完整表单（页面已提示）；上一轮的护栏草稿删除与 Switch 可读名称误报已不再出现。本轮发现并修掉 3 个真实缺陷：价目管理成本输入框每敲一个字符丢焦点（DataTable 把行内函数型 cell 当组件类型渲染 → React 卸载重建单元格）、/bills 等表格页切时间范围/筛选时主线程卡死（data 引用不稳定触发 TanStack Table 行模型同步死循环）、`POST /admin/config/apply` 502（`ag_config_dir` 相对路径被 agentgateway 二次解析）；另修 playground 用量 `page_size` 常量、MCP/策略/运营设置数字输入 NaN、护栏 Switch 可读名称与上一轮 5 个缺陷（健康 Tab 兜底、设置页可读名称、用户停用二次确认、Toaster 位置、page_size=25）。
 - 设计巡检：`docs/DESIGN-AUDIT.md`（静态检索设计 tells + 逐页截图目视核对，无失败退出码）。
-- 单端口部署（本提交）：`web/dist` 由控制面 3700 同源托管（`api/src/l06_api/spa.py`），管理台不再单独占端口；`npm run build` 后 `/`、`/login`、`/models` 深链均 200 HTML，`/assets/*.js` 200，`/admin/health` 200，未知 `/admin/*` 保持 JSON，`/openapi.json`、`/docs` 200；浏览器验收 `--strict` PASS 25/FAIL 0（证据 `ops/checks/.logs/acceptance/20261118-202505/report.md`）。
-- 浏览器端到端：`node ops/checks/acceptance_browser.mjs --channel msedge --strict` → **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**；证据在 `ops/checks/.logs/acceptance/20261118-192227/report.md`，覆盖登录品牌与错误密码、控制面健康、管理员主导航逐页无 console error、策略/护栏/MCP 编辑入口、上游详情五 Tab、模型试验 20 参数与会话操作、设置 IA、普通用户看不到成本且直连 `/cost` 被重定向/拦截、后端无 `billing:cost` 返回 403、代理用户可管用户但无成本、命令面板（Ctrl+K）、主题三态（ToggleGroup radio）、看板三 Tab 与热力图区间、价目编辑与还原。
+- 单端口部署（本提交）：`web/dist` 由用户平台 3700 同源托管（`api/src/l06_api/spa.py`），管理台不再单独占端口；`npm run build` 后 `/`、`/login`、`/models` 深链均 200 HTML，`/assets/*.js` 200，`/admin/health` 200，未知 `/admin/*` 保持 JSON，`/openapi.json`、`/docs` 200；浏览器验收 `--strict` PASS 25/FAIL 0（证据 `ops/checks/.logs/acceptance/20261118-202505/report.md`）。
+- 浏览器端到端：`node ops/checks/acceptance_browser.mjs --channel msedge --strict` → **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**；证据在 `ops/checks/.logs/acceptance/20261118-192227/report.md`，覆盖登录品牌与错误密码、用户平台健康、管理员主导航逐页无 console error、策略/护栏/MCP 编辑入口、上游详情五 Tab、模型试验 20 参数与会话操作、设置 IA、普通用户看不到成本且直连 `/cost` 被重定向/拦截、后端无 `billing:cost` 返回 403、代理用户可管用户但无成本、命令面板（Ctrl+K）、主题三态（ToggleGroup radio）、看板三 Tab 与热力图区间、价目编辑与还原。
 - 截图：浏览器验收时逐页截图保存在 `ops/checks/.logs/acceptance/<时间戳>/`（不入库）；历史批次汇总截图已清理（不入库，可用验收脚本重新生成）。
 - seed / 迁移：连续两次 `seed_demo.py` 计数一致；`migrate_priority_v2.py` 的 dry-run、apply、二次 no-op 由 `tests/integration/test_priority_migration_demo.py` 覆盖（seed 产生的 v2 数据先还原为 legacy 形状再验证翻转）。ticket 20 的验收脚本、ticket 19 的 seed/迁移、ticket 21 的本文档互相引用同一组数字。多密钥迁移的旧库路径由 `tests/integration/test_multikey_migration.py` 覆盖，新库路径（建库即带 `upstream_keys`、seed/CRUD 只写密钥行、跑脚本只补 `multikey_semantics=v2` 标记）由 `tests/integration/test_seed_demo_multikey.py` 覆盖；本机 8 上游旧库已实测迁移（镜像转首把密钥行 + 清空镜像 + 打标记）。
 
 ## 4. 已知限制（如实记录）
 
 1. **请求级重试默认关闭、可按策略开启（ADR-024/M3 取代早期「AG 1.7 零重试」结论）**：网关策略页可开「请求内重试」+「健康标记与驱逐」，`retry.codes` 含 4xx 时必须成对配置 `health.unhealthyExpression` 与 `eviction.consecutiveFailures≥1`（保存前校验 + 渲染层兜底），关闭即回默认透传。边界：流式首字节后中断不切换目标；`request_logs` 仍 1 请求 1 行（尝试链另存 `request_attempts`）。
-2. **同层路由**由 AG 的 P2C 决定（健康 + 延迟 EWMA），控制面只配 failover 的 priority 分层与 weighted 权重；不支持“轮询/最小连接”的假实现（ADR-012/014）。
+2. **同层路由**由 AG 的 P2C 决定（健康 + 延迟 EWMA），用户平台只配 failover 的 priority 分层与 weighted 权重；不支持“轮询/最小连接”的假实现（ADR-012/014）。
 3. **MCP 支持 sse/stdio**：顶层 `mcp.targets` 已实测通过 pinned AG 1.7 `--validate-only`；http 变体与 `url` 字段被二进制拒绝，后端 422、前端置灰。
 4. **`/admin/reports/trend` 是遗留日桶端点**（`metric + range` 7d/30d/90d，未知值回退 30d）；v2 看板与报表走 `/admin/reports/timeseries` 等端点，支持任意区间（today/24h/7d/30d/365d）与 `from_ms/to_ms` 自定义窗口、`bucket=auto` 小时/日桶；桑基 flow 与 overview 金额已跟随时间窗。
 5. **前端包体**：已做路由级 code-split，七期（W7）基线首包 gzip **216.9 KB**、**79** 个 JS chunk；最大 chunk 为 echarts（gzip 148.2 KB），后续可继续按页面细化拆包（playground/params-panel.tsx 常量外移）。二期当时的 193.8 KB/66 chunk、五期的 213.1 KB/75 chunk 与六期的 216.1 KB/77 chunk 已过时。
@@ -78,10 +78,10 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 
 ## 5. 范围外 / 后续
 
-1. **接真实数据面**：把 `agentgateway` 渲染产物下发到 3600 实例（`l03_adapters/agentgateway/apply.py` 原子替换 + 回滚），保持 3691 生产实例不动。
+1. **接真实基座网关**：把 `agentgateway` 渲染产物下发到 3600 实例（`l03_adapters/agentgateway/apply.py` 原子替换 + 回滚），保持 3691 生产实例不动。
 2. **旧库迁移**：旧库按新模型（upstreams/upstream_keys/upstream_models/public_models/model_targets/api_keys/users）用脚本录入；priority 语义用 `migrate_priority_v2.py` 一次性翻转。（W7 后已无厂商表；旧 mock 库由 seed 重置，ADR-030 不写迁移脚本。）
 3. **趋势窗口化**：补 24h/小时桶与看板时间窗联动。
-4. **（可选）** 把控制面迁到 WSL 中的项目目录运行，Windows 侧只留数据面。
+4. **（可选）** 把用户平台迁到 WSL 中的项目目录运行，Windows 侧只留基座网关。
 
 ## 6. 三期交付段（2026-11-19，重构收口）
 
@@ -111,8 +111,8 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 
 - **必须覆盖 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD`**（ADR-019 引导）：默认 `admin / admin` 仅本地演示；生产首次启动前必须设置，否则控制台入口是公开弱口令。配置可写在系统环境变量或仓库根/启动目录的 `.env`（`.env` 已随 hotfix 提交），优先级为系统环境变量 > `.env` > 默认值。`seed_demo` 的演示账号密码另由 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 控制（默认 `admin12345`）。
 - 控制台会话固定 7 天绝对过期（604800 秒，无滑动续期、无续期提示）；生产置 `SLIPSTREAM_COOKIE_SECURE=1` 并置于 TLS 之后，管理台与 API 必须同主机名。
-- 单端口：先 `cd web && npm run build` 再启动控制面 3700（spa.py 同源托管 `web/dist`，深链回退 index.html）。
-- **后台任务随 app 启动**（`l07_jobs`，进程内 `JobRunner`）：增量用量拉取 / 冷却到期重渲染 / 账本对账三项共享默认间隔 `SLIPSTREAM_JOBS_INTERVAL_SECONDS=60`；请求日志留存清理（ADR-021）每日执行一次，按 `log_retention_days` 删除数据面 `request_logs`/`request_log_payloads` 旧行（控制面账本与控制面数据一律不删）。每日状态检查（W6 票08）每日执行一次：比对活跃配置 revision hash 与数据面运行 hash（拿不到运行 hash 报「未知」不误报）、后端版本与前端构建 `app-version` meta（vite 构建注入）；不一致经 `GET /admin/system-status` 推给通知中心，同一问题 24 小时内去重（去重状态与提醒持久化在 app_settings，重启不失效），恢复后再次提醒。**启动命令用组合根入口**：`cd api && uvicorn server:create_app --factory --port 3700`（ADR-010 禁止 l06 import l07，接线在 `api/src/server.py` 组合层完成；`l06_api.app:create_app --factory` 仍可用但不带任务）。置 `SLIPSTREAM_JOBS_ENABLED=0` 可整体停用（例如任务改由独立 worker 跑：在 worker 入口里调用 `l07_jobs.wiring.build_runner(session_factory).run_forever()`）。多副本部署时只应有一个进程开启任务，否则同一游标被重复拉取（幂等，但浪费）。
+- 单端口：先 `cd web && npm run build` 再启动用户平台 3700（spa.py 同源托管 `web/dist`，深链回退 index.html）。
+- **后台任务随 app 启动**（`l07_jobs`，进程内 `JobRunner`）：增量用量拉取 / 冷却到期重渲染 / 账本对账三项共享默认间隔 `SLIPSTREAM_JOBS_INTERVAL_SECONDS=60`；请求日志留存清理（ADR-021）每日执行一次，按 `log_retention_days` 删除基座网关 `request_logs`/`request_log_payloads` 旧行（用户平台账本与用户平台数据一律不删）。每日状态检查（W6 票08）每日执行一次：比对活跃配置 revision hash 与基座网关运行 hash（拿不到运行 hash 报「未知」不误报）、后端版本与前端构建 `app-version` meta（vite 构建注入）；不一致经 `GET /admin/system-status` 推给通知中心，同一问题 24 小时内去重（去重状态与提醒持久化在 app_settings，重启不失效），恢复后再次提醒。**启动命令用组合根入口**：`cd api && uvicorn server:create_app --factory --port 3700`（ADR-010 禁止 l06 import l07，接线在 `api/src/server.py` 组合层完成；`l06_api.app:create_app --factory` 仍可用但不带任务）。置 `SLIPSTREAM_JOBS_ENABLED=0` 可整体停用（例如任务改由独立 worker 跑：在 worker 入口里调用 `l07_jobs.wiring.build_runner(session_factory).run_forever()`）。多副本部署时只应有一个进程开启任务，否则同一游标被重复拉取（幂等，但浪费）。
 - **部署边界（W10 票 37 与票 38）**：用户平台的 3700 只发布到宿主回环，对外经反向代理并配 TLS（README「Docker 部署」有 nginx 与 Caddy 最小示例）；要直接暴露时去掉 compose 里的 `127.0.0.1:` 前缀，并设 `SLIPSTREAM_COOKIE_SECURE: "1"`。基座网关自带的管理（15000）、指标（15020）、就绪（15021）三个监听由 `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR` 决定（原生默认 `127.0.0.1`；Docker 默认 `0.0.0.0:15000`、`off`、`off`，三者都不发布）；管理接口没有鉴权，不要发布到宿主机。遥测用 `SLIPSTREAM_AG_TRACE_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_TRACE_TOKEN`：Docker 默认 `http://app:4318` / `0.0.0.0` / 占位令牌，上线前必须把令牌换成随机值（占位值等同公开）；非回环绑定又没配令牌时用户平台拒绝启动；改令牌或推送目标后要重新下发。用户平台只支持单进程，`--workers` 或多副本会被配置目录上的单进程锁拒绝。
 
 ### 6.4 三期已知边界
@@ -148,7 +148,7 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 - **01 看板分流**：分流桑基图支持图例隐藏阶段，隐藏由后端 `collapse` 按完整五段路径投影重算（守恒、至少 2 段），前端删除旧 splice。
 - **02 可用性**：上游模型行内单按钮「冷却」双模式（单次/周期）；单次与周期互斥 409（ADR-027）；解除只删一次性规则、周期窗口只跳过当前窗口；公开模型无冷却（写操作 422）；写后立即下发。
 - **03/04 日志**：模型列两行（公开模型 / 请求模型 → 上游模型），新增「N 次尝试」popover 与尝试链（ADR-028）；费用两行（计费/成本）；日志行新增 `requested_model / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message`（服务层只回事实字段，错误摘要由前端唯一拼装）。
-- **05 模型探测**：五期口径为上游模型逐模型主动探测（串行、单模型 20s、不落库）；W9 已改为经数据面的模型测试（见 §10）；与「模型拉取」`discover-models` 术语分工。
+- **05 模型探测**：五期口径为上游模型逐模型主动探测（串行、单模型 20s、不落库）；W9 已改为经基座网关的模型测试（见 §10）；与「模型拉取」`discover-models` 术语分工。
 - **06 表格**：操作列 `sticky right-0` 冻结、头身对齐一致、行节奏统一（`lib/table-columns.ts` 单一来源）。
 - **08 数字口径**：计数/词元/TPM/尝试次数千分位整数、RPM 两位、百分比一位、金额两位（`lib/format.ts` 单一来源）。
 - **09 语义色/脏标记/toast**：语义色五档 token + `ACTION_TONES`；`dirty-fields` 原语与字段级脏标记；toast 统一 3s/右上 80px/最多 3 条。
@@ -189,24 +189,24 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 4. **分流隐藏至少保留 2 段**：最多隐藏 3 段，隐藏后不足 2 段返回 422；mock 不重算投影（浏览器冒烟走真实 API）。
 5. **`request_logs` 仍 1 请求 1 行**：尝试链单独存 `request_attempts`，两者按 `trace_id` join；不把尝试写进日志行。
 6. **公开模型无冷却**：公开模型冷却写操作 422；上游模型冷却互斥生效期间另一形状创建/改期 409，UI 以 toast + 阻塞规则提示。
-7. **五期模型探测不落库（W9 已改）**：五期结果只用于本次响应，不写 `upstream_probes`/密钥测试/审计；W9 起改为经数据面的模型测试，结果从用量日志回读（见 §10）。
+7. **五期模型探测不落库（W9 已改）**：五期结果只用于本次响应，不写 `upstream_probes`/密钥测试/审计；W9 起改为经基座网关的模型测试，结果从用量日志回读（见 §10）。
 
 ## 8. 六期（W6）交付段（2026-11-21 收口）
 
-六期主题：**系统与数据面边界（ADR-029）+ 轻量错误治理 + 全站自适应 + 界面与文案整改**。W6 ticket 01 至 21 已全部合入本地 `w6/integration`（未 push）；本票（ticket 22）做文档/契约收口与全量验收。ADR 范围扩到 **ADR-001…029**（新增 ADR-029「系统与数据面边界」，可执行细则在 `docs/SYSTEM-BOUNDARY.md`）。逐票 merge hash 取自 `.scratch/w6/issues/*.md` 的 Status 行。
+六期主题：**系统与基座网关边界（ADR-029）+ 轻量错误治理 + 全站自适应 + 界面与文案整改**。W6 ticket 01 至 21 已全部合入本地 `w6/integration`（未 push）；本票（ticket 22）做文档/契约收口与全量验收。ADR 范围扩到 **ADR-001…029**（新增 ADR-029「系统与基座网关边界」，可执行细则在 `docs/SYSTEM-BOUNDARY.md`）。逐票 merge hash 取自 `.scratch/w6/issues/*.md` 的 Status 行。
 
 ### 8.1 W6 变更记录（22 票逐票一行：票号 → merge hash → 一句话变更）
 
 | 票 | merge hash | 变更 |
 |---|---|---|
 | 01 | 74c324d | 边界契约、fake adapter 与门禁基线：新增 ADR-029、`docs/SYSTEM-BOUNDARY.md`、`ops/checks/import_lint.py`（基线 8 条）与 `l03_adapters/fake.py` |
-| 02 | 89e847e | 日志读取与保留归适配层：payload 读取走 `read_log_payload` 端口、保留清理走 `prune_logs`，系统不再碰数据面日志库 |
+| 02 | 89e847e | 日志读取与保留归适配层：payload 读取走 `read_log_payload` 端口、保留清理走 `prune_logs`，系统不再碰基座网关日志库 |
 | 03 | 3f510ba | 配置渲染与凭据物化归适配层：transform 预览走 `preview_transforms`、密钥文件物化走 `materialize_credentials` |
-| 04 | 6eb1b7a | 数据面端点与配置归适配层：connection/health/playground 只来自 `client_contract()`，数据面配置迁适配器命名空间（`SLIPSTREAM_DATA_PLANE_CONFIG_DIR`） |
+| 04 | 6eb1b7a | 基座网关端点与配置归适配层：connection/health/playground 只来自 `client_contract()`，基座网关配置迁适配器命名空间（`SLIPSTREAM_DATA_PLANE_CONFIG_DIR`） |
 | 05 | e17fc1e | 用量事实归一与系统表中性化：usage 事件/尝试归一化在适配器内完成，系统表与出参改中性字段（correlation_key 等） |
 | 06 | 24cda90 | 边界收口与强制门禁：import 泄漏清零（含 web mock 能力矩阵）、import-lint 默认即 strict、`gateway_usage_events.trace_id` 旧列退役 |
-| 07 | b826b9c | 错误形状与前端错误治理：500 返回 JSON 信封（request_id）、无数据面 503 `DATA_PLANE_UNAVAILABLE`、4xx 不自动重试、查询失败不逐查询弹 toast |
-| 08 | 2b715c9 | 每日状态通知与 24 小时去重：0 点后比对配置 artifact hash 与数据面运行 hash、前端构建与后端版本，异常经通知中心推送（`GET /admin/system-status`） |
+| 07 | b826b9c | 错误形状与前端错误治理：500 返回 JSON 信封（request_id）、无基座网关 503 `DATA_PLANE_UNAVAILABLE`、4xx 不自动重试、查询失败不逐查询弹 toast |
+| 08 | 2b715c9 | 每日状态通知与 24 小时去重：0 点后比对配置 artifact hash 与基座网关运行 hash、前端构建与后端版本，异常经通知中心推送（`GET /admin/system-status`） |
 | 09 | 3806246 | 自适应基础与响应式矩阵：Tailwind 默认断点、移动侧栏 off-canvas + 汉堡、弹窗/抽屉视口约束、375/640/768/1024/1536 五档矩阵（`ops/checks/responsive_matrix.mjs`） |
 | 10 | bd87f00 | 表格规范与模型管理落地：操作列冻结贴右、头身对齐、关闭行置尾、冷却行底色、四态排序图标 |
 | 11 | 0465211 | 其余表格迁移：连接密钥/上游/用户/日志/审计/角色/价目/配置版本按同一表格规范收口（显式排序尊重排序） |
@@ -229,13 +229,13 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 - `POST /admin/playground/stream` body 新增 `reasoning_effort`（七档枚举，`default` 不进上游 body）与
   `stop`（至多 4 条）/`top_k`/`extra_fields`（额外请求字段）；`max_tokens`/`max_completion_tokens` 超模型
   登记 `max_output_tokens` 时 422。
-- 500 统一 JSON 信封（`INTERNAL_ERROR` + `request_id`），不再有纯文本 500；无数据面时日志正文/用量
+- 500 统一 JSON 信封（`INTERNAL_ERROR` + `request_id`），不再有纯文本 500；无基座网关时日志正文/用量
   拉取 503 `DATA_PLANE_UNAVAILABLE`。
 - **角色 key 破坏性迁移（无 alias）**：`user`→`customer`（客户）、`agent`→`reseller`（分销商）；历史库的
   `owner`/`operator`/`viewer` 同次折叠为 `admin`/`reseller`/`customer`。升级必须先跑
   `cd api && ./.venv/Scripts/python.exe scripts/migrate_roles_w6.py`（默认 dry-run，确认后 `--apply`），
   未迁移库直接启动新版不做兼容。
-- 系统层零数据面 import（ADR-029）：`python ops/checks/import_lint.py` 默认即 strict，findings 0。
+- 系统层零基座网关 import（ADR-029）：`python ops/checks/import_lint.py` 默认即 strict，findings 0。
 
 ### 8.3 W6 门禁基线（2026-11-21 票 22 实测，worktree t22 @ 87f0a31 + 本票改动）
 
@@ -311,14 +311,14 @@ npm run build          # 产物 web/dist；控制面启动时自动挂载（先�
 
 ## 10. 九期（W9）交付段（2026-11-23）
 
-九期主题：**模型测试走数据面、日志为结果事实源、自动公开模型、USD 默认与表格/公开模型编辑修复**。W8 的 7 张票（端口/时间选择器/表格稳定性/key 测试/transform 编辑器/模型 dirty/价目 JSON）与 W9 本轮逻辑修复一起构成当前基线。
+九期主题：**模型测试走基座网关、日志为结果事实源、自动公开模型、USD 默认与表格/公开模型编辑修复**。W8 的 7 张票（端口/时间选择器/表格稳定性/key 测试/transform 编辑器/模型 dirty/价目 JSON）与 W9 本轮逻辑修复一起构成当前基线。
 
 ### 10.1 W9 变更
 
 - **自动公开模型**：创建/导入上游模型时自动生成 `<上游名>/<模型名>` 直调公开模型（`auto_generated=true`），客户不必先手建公开模型；手建同名行不被劫持（冲突 422）；上游模型删除时只清理自动行；上游模型改名时同步自动公开名。
-- **模型测试走数据面**：`POST /admin/upstreams/{id}/models/probe` 不再由管理面直连上游；改用自动公开名 + 内置“测试专用”凭据请求 agentgateway，非流式 `hi`、最多 16 输出 token、单模型 60s。请求经 AG 鉴权/路由/故障转移并写用量日志，token 可在使用日志看到。
+- **模型测试走基座网关**：`POST /admin/upstreams/{id}/models/probe` 不再由管理面直连上游；改用自动公开名 + 内置“测试专用”凭据请求 agentgateway，非流式 `hi`、最多 16 输出 token、单模型 60s。请求经 AG 鉴权/路由/故障转移并写用量日志，token 可在使用日志看到。
 - **日志回读**：`GET /admin/upstreams/{id}/models/test-results` 从 `gateway_usage_events` 取测试专用凭据下每个模型最近一条，返回 ok/status/latency/started_at_ms/input_tokens/output_tokens/error；无日志时省略该模型。
-- **Playground 错误**：先在构造 StreamingResponse 前打开数据面请求；上游 401/404/503 等返回控制面 503 `DATA_PLANE_UNAVAILABLE` + `details.upstream_status`，不再伪装为 200 空 SSE。
+- **Playground 错误**：先在构造 StreamingResponse 前打开基座网关请求；上游 401/404/503 等返回用户平台 503 `DATA_PLANE_UNAVAILABLE` + `details.upstream_status`，不再伪装为 200 空 SSE。
 - **USD 默认**：产品默认 `report_currency/base_currency=USD`；models.dev 价格是 USD/1M，W9 起直接写 USD 进价账本，不再经 fx 换算；`skipped-no-fx` 只保留历史契约状态。CNY 仍可由运营设置切回。
 - **管理台修复**：表格默认 auto 布局 + 操作列 nowrap/sticky（不再为每表手估固定 px）；公开模型列表常显「新建公开模型」、列名「公开模型」、成员数量图标+popover；编辑页三策略卡等高且中文、成员差异 Badge 靠标题、底部保存栏；密钥「未测试」垂直居中、#N 右对齐、批量测试不跳列；时间选择器用“至”并修正弹层方向；transform 操作文案「删除字段/复制字段」。
 

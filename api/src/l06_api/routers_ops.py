@@ -445,9 +445,9 @@ def log_detail(
 def _registered_max_output_tokens(session: Session, model: str) -> int | None:
     """所选模型（公开模型名）登记的 max_output_tokens；未登记/未声明返回 None.
 
-    单一事实源就是 GET /api/v1/my/models 背后的成员合并逻辑：控制面按「只填空」
+    单一事实源就是 GET /api/v1/my/models 背后的成员合并逻辑：用户平台按「只填空」
     合并成员参数，前端面板看到的登记值与此处一致，不会各算各的。0 = 未声明，
-    控制面无值可依，per-model 校验跳过（schema 静态上限仍兜底），前端回退
+    用户平台无值可依，per-model 校验跳过（schema 静态上限仍兜底），前端回退
     安全默认并在 UI 如实标注。
     """
     for item in user_model_parameters(session):
@@ -499,7 +499,7 @@ def _prepare_playground_stream(
     if endpoint is None:
         raise AppError(
             ErrorCode.CONFLICT,
-            "当前数据面没有提供模型试验所需的对话端点",
+            "当前基座网关没有提供模型试验所需的对话端点",
             details={"adapter": settings.data_plane_adapter},
         )
     return plaintext, endpoint.path, contract.base_url()
@@ -552,7 +552,7 @@ async def playground_stream(
         await client.aclose()
         raise AppError(
             ErrorCode.DATA_PLANE_UNAVAILABLE,
-            f"数据面不可达：{exc}",
+            f"基座网关不可达：{exc}",
             details={"endpoint": endpoint_path},
         ) from exc
 
@@ -561,7 +561,7 @@ async def playground_stream(
         await upstream.aclose()
         await client.aclose()
         text = raw.decode("utf-8", errors="replace")[:800]
-        message = "数据面拒绝了模型试验请求"
+        message = "基座网关拒绝了模型试验请求"
         try:
             parsed = __import__("json").loads(text)
             error = parsed.get("error") if isinstance(parsed, dict) else None

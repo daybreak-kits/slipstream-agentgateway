@@ -5,7 +5,7 @@
 
 ## 1. 一句话
 
-管理员在界面编辑**结构化规则行**；控制面存 JSON；适配层编译成 agentgateway `providers[].policies.transformations` 的 CEL（按上游挂载；AG 侧挂载点确认仍待 E9）。
+管理员在界面编辑**结构化规则行**；用户平台存 JSON；适配层编译成 agentgateway `providers[].policies.transformations` 的 CEL（按上游挂载；AG 侧挂载点确认仍待 E9）。
 **请求头与请求体使用同一套动词**，不引入第二套词汇。
 
 ## 2. 统一动作词表（头与体共用）

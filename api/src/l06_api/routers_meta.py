@@ -416,14 +416,14 @@ def gateway_runtime(
 
     与 /api/v1/system-status 同口径：登录即可读，不设权限键。
     W7 乙-1（票 74）：原来随免登录的 /api/v1/health 出去的适配器名、IR 版本与
-    数据面端口挪到这里（字段名不变），所以这些部署细节也要有会话才看得到。
+    基座网关端口挪到这里（字段名不变），所以这些部署细节也要有会话才看得到。
     """
     payload = runtime_status.read_runtime(request.app.state, session)
     payload.update(
         {
             "adapter": load_settings().data_plane_adapter,
             "ir_version": IR_VERSION,
-            # 数据面端口与键名都归适配器 contract 所有（ADR-029），系统层不拼。
+            # 基座网关端口与键名都归适配器 contract 所有（ADR-029），系统层不拼。
             **adapter.client_contract().health_fields(),
         }
     )
@@ -438,10 +438,10 @@ def connection_info(
 ) -> dict[str, Any]:
     """统一连接地址：所有登录用户可读，运营设置里可改（ticket 16）。
 
-    空字符串 = 未配置，前端回退到浏览器当前 host 与适配器默认端口；控制面只
+    空字符串 = 未配置，前端回退到浏览器当前 host 与适配器默认端口；用户平台只
     存显式配置的公网地址，读取侧不需要 settings:read，避免客户看不到接入信息。
     端点清单与默认端口由适配器 client contract 提供（ADR-029 ticket 04），系统
-    层不再硬编码数据面路径。
+    层不再硬编码基座网关路径。
     """
     row = get_settings_row(session)
     configured = row.gateway_base_url

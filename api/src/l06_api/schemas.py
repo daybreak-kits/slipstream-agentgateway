@@ -977,7 +977,7 @@ class BootstrapConfigOut(BaseModel):
 
 
 class BootstrapBackendOut(BaseModel):
-    """控制面自己的版本（系统状态页展示的同一个常量）。"""
+    """用户平台自己的版本（系统状态页展示的同一个常量）。"""
 
     version: str
 

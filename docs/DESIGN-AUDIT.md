@@ -119,7 +119,7 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 
 ### 7. 术语门禁
 
-- `ops/checks/terminology_audit.mjs` 为唯一术语门禁（W6 ticket 20 起现行 11 条规则）：`收费`、`Tokens`、单数 `Token`（warn）、裸「渠道」（`上游渠道` 复合词放行）、`调用模型|调用名|调用串|计划窗口|游乐场`、`封禁|对外模型|客户端密钥`、`令牌`、旧英文产品名（`LLM API 网关/LLM API GATEWAY` 等，正名「模型接口网关」）、数据面版本语句（`AG 1.7`/`pinned AG`，能力文案走适配器 capability_note）、em dash（缺值「-」/区间「至」/正文改标点）、en dash 区间（统一「至」）；扫描范围是 `web/src` + `index.html` + `public`，并新增现行 docs 扫描（README + 现行规范/契约文档；DECISIONS 等 ADR 原文与历史归档不在清单内）。em/en dash 规则带 baseline 棘轮（`ops/checks/terminology_baseline.json`）：baseline 内残留只提示，新增违规 EXIT=1。允许「上游渠道」「关闭/启用」「快速上手」「代理用户」；UI 禁裸「渠道」、禁「封禁」。
+- `ops/checks/terminology_audit.mjs` 为唯一术语门禁（W6 ticket 20 起现行 11 条规则）：`收费`、`Tokens`、单数 `Token`（warn）、裸「渠道」（`上游渠道` 复合词放行）、`调用模型|调用名|调用串|计划窗口|游乐场`、`封禁|对外模型|客户端密钥`、`令牌`、旧英文产品名（`LLM API 网关/LLM API GATEWAY` 等，正名「模型接口网关」）、基座网关版本语句（`AG 1.7`/`pinned AG`，能力文案走适配器 capability_note）、em dash（缺值「-」/区间「至」/正文改标点）、en dash 区间（统一「至」）；扫描范围是 `web/src` + `index.html` + `public`，并新增现行 docs 扫描（README + 现行规范/契约文档；DECISIONS 等 ADR 原文与历史归档不在清单内）。em/en dash 规则带 baseline 棘轮（`ops/checks/terminology_baseline.json`）：baseline 内残留只提示，新增违规 EXIT=1。允许「上游渠道」「关闭/启用」「快速上手」「代理用户」；UI 禁裸「渠道」、禁「封禁」。
 
 
 ## 四期·表格与分页规范（2026-11-19 用户定案）
@@ -219,7 +219,7 @@ node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3
 | W6 工单 | 能力 | 实现落点 | 门禁/验收证据 |
 | --- | --- | --- | --- |
 | 01/06 | 边界契约 + import/词表门禁收口 | `docs/SYSTEM-BOUNDARY.md`（ADR-029 细则）、`ops/checks/import_lint.py`（默认即 strict）、词表门禁扩 `--boundary-only` 与现行 docs 扫描（ticket 20） | `import_lint` findings 0（default=strict） |
-| 02 至 05 | 端口迁移（payload/清理/transform/凭据/端点/用量事实） | SPI 六端口 + 注册表；connection/health/playground 走 `client_contract()`；数据面配置迁适配器命名空间 | pytest contract/integration 套件 |
+| 02 至 05 | 端口迁移（payload/清理/transform/凭据/端点/用量事实） | SPI 六端口 + 注册表；connection/health/playground 走 `client_contract()`；基座网关配置迁适配器命名空间 | pytest contract/integration 套件 |
 | 07 | 错误治理 | `l06_api/app.py` 未捕获异常 JSON 信封（`INTERNAL_ERROR` + `request_id`）；503 `DATA_PLANE_UNAVAILABLE`；前端 4xx 不重试、不逐查询 toast | `check-ui-foundation` 错误形状断言；pytest `test_errors_shape.py` |
 | 08 | 每日状态通知 | `l07_jobs.status_notice` + `GET /admin/system-status`（§api-contract 2.8）；通知中心去重 24h | pytest `test_status_notice.py` |
 | 09 至 11 | 自适应 + 表格收口 | Tailwind 默认断点；侧栏 off-canvas、表格冻结操作列、关闭行置尾、冷却行底色、四态排序图标 | `responsive_matrix.mjs` 五档矩阵 |
@@ -388,7 +388,7 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 ### 23.5 只读字段与模型试验参数面板
 
 - 模型试验的「思考等级（只读）」必须写明：由模型登记决定（模型管理 › 上游模型 / 公开模型），这里只读；按钮叫「去模型管理」，点进补登记或改档位。
-- 模型参数元信息（上下文窗口、最大输出、输入/输出类型、能力徽章）统一注明：来自控制面「{model_type}」模型登记（models.dev / 手动维护），不改动请求。
+- 模型参数元信息（上下文窗口、最大输出、输入/输出类型、能力徽章）统一注明：来自用户平台「{model_type}」模型登记（models.dev / 手动维护），不改动请求。
 - 账号页的用户名、角色只读时说明「由管理用户维护」；余额、派生售价只读时说明来源。
 - 参数面板默认只展开常用组：**系统**（3 项：系统提示词/流式/只读思考等级）、**采样**（6 项）与**输出**（5 项）；**模型参数**、**高级** 默认收起。
 - 点击预算：从模型试验页开始，「选模型 → 发一条对话 → 改一个常用参数」不超过 4 次点击；常用参数必须在默认展开的组里，不需要先展开折叠组。

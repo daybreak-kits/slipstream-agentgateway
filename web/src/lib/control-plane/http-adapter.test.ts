@@ -306,8 +306,8 @@ describe("createHttpRequester", () => {
     expect((error as ApiError).code).toBe("network_error");
     expect(pushErrorNotificationOnce).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "无法连接控制面 API",
-        dedupeKey: "network|无法连接控制面 API",
+        title: "无法连接用户平台 API",
+        dedupeKey: "network|无法连接用户平台 API",
       }),
     );
   });

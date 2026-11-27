@@ -7,7 +7,7 @@ import type { CapabilityInfo } from "@/lib/policies";
 /** 网关策略三 Tab 的共用小件（只放组件，保证 react-refresh 可用）。 */
 
 export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) {
-  if (!capability.supported) return <Badge tone="neutral">数据面不支持</Badge>;
+  if (!capability.supported) return <Badge tone="neutral">基座网关不支持</Badge>;
   return capability.verified ? (
     <Badge tone="success">已验证</Badge>
   ) : (

@@ -4,7 +4,7 @@
     {
       "method": "GET",
       "path": "/api/v1/health",
-      "reason": "免登录存活探针（票 74 起只回一个 status）：界面已无调用，只剩运维冒烟与浏览器验收脚本拿它判断进程是否活着；适配器名与数据面端口已挪到 GET /api/v1/gateway/runtime。",
+      "reason": "免登录存活探针（票 74 起只回一个 status）：界面已无调用，只剩运维冒烟与浏览器验收脚本拿它判断进程是否活着；适配器名与基座网关端口已挪到 GET /api/v1/gateway/runtime。",
       "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
     },
     {

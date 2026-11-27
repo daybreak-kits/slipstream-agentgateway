@@ -191,7 +191,7 @@ class RuntimeProbeMonitor:
     def __init__(self, adapter: Any, *, interval_s: float = PROBE_INTERVAL_S) -> None:
         # adapter 可以是实例，也可以是零参工厂。组合根传 get_adapter 工厂：
         # 适配器在每次探测时才解析当前设置，不在建应用时就把部署命名空间
-        # （含数据面日志库路径）缓存下来。
+        # （含基座网关日志库路径）缓存下来。
         self.interval_s = float(interval_s)
         self._adapter = adapter
         self._info: RuntimeInfo | None = None

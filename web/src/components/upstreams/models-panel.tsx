@@ -257,7 +257,7 @@ export function UpstreamModelsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-2xs text-faint">
           已接入 <span className="tnum">{rows.length}</span> 个模型；公开模型通过成员引用这里的行。
-          模型测试逐模型经数据面发最小 chat，结果写入使用日志；刷新后仍显示最近一次测试结果。
+          模型测试逐模型经基座网关发最小 chat，结果写入使用日志；刷新后仍显示最近一次测试结果。
         </p>
         {canWrite ? (
           <div className="flex flex-wrap items-center gap-2">

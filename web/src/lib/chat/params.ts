@@ -1,7 +1,7 @@
 /**
  * Playground 对话参数的唯一一张表（W5 票05）。
  *
- * 每行同时描述：面板输入字段 → 控制面 PlaygroundRequest 字段的映射、留空语义
+ * 每行同时描述：面板输入字段 → 用户平台 PlaygroundRequest 字段的映射、留空语义
  * （undefined = 不发送）、前端内联校验与摘要展示。新增一个可转发参数只改这张表；
  * 后端 relay 由 api/src/l06_api/playground.py 的同一张表驱动。参数说明文案
  * （PARAM_HINTS）是纯 UI 文案，见文件后半。
@@ -65,7 +65,7 @@ export function maxOutputTokensFor(registered: number | null | undefined): numbe
 
 // ---------------------------------------------------------------- 思考档位
 
-/** 档位全集：default 表示不发送 reasoning_effort，其余档位控制面按值转发。 */
+/** 档位全集：default 表示不发送 reasoning_effort，其余档位用户平台按值转发。 */
 export type ReasoningEffortLevel = ReasoningEffort;
 
 /** 档位既定顺序；与后端 model_params.REASONING_LEVELS 同源。 */
@@ -177,7 +177,7 @@ interface ParamContext {
 interface ParamRow {
   /** 面板 state / ChatParamInput 的字段名。 */
   inputKey: keyof ChatParamInput;
-  /** 控制面 PlaygroundRequest 的字段名（唯一转发名）。 */
+  /** 用户平台 PlaygroundRequest 的字段名（唯一转发名）。 */
   wireKey: keyof ChatRequestParams;
   /** 参与输入区摘要时的字段名；缺省 = 不参与摘要。 */
   summaryLabel?: string;
@@ -236,7 +236,7 @@ function numericRow(spec: NumericRowSpec): ParamRow {
 
 /**
  * 参数表的唯一事实源。顺序同时决定：校验的报错优先级、请求体字段顺序与摘要顺序；
- * wireKey 必须与控制面 PlaygroundRequest 的字段名一致（生成类型保证拼写）。
+ * wireKey 必须与用户平台 PlaygroundRequest 的字段名一致（生成类型保证拼写）。
  */
 const PARAM_TABLE: readonly ParamRow[] = [
   numericRow({
@@ -433,7 +433,7 @@ export function validateChatParams(
   return { valid: true };
 }
 
-/** 输入框里的字符串 → 控制面 PlaygroundRequest 的参数部分；留空的一律不发送。 */
+/** 输入框里的字符串 → 用户平台 PlaygroundRequest 的参数部分；留空的一律不发送。 */
 export function toRequestParams(
   input: ChatParamInput,
   options: ChatParamValidationOptions = {},
@@ -482,7 +482,7 @@ export const PARAM_HINTS = {
   user: { range: "≤ 256 字符", usage: "给上游的稳定用户标识，用于滥用追踪" },
   thinkingMode: {
     range: "default / none / low / medium / high / xhigh / max",
-    usage: "default 表示不发送该参数；其余档位控制面按值转发到上游",
+    usage: "default 表示不发送该参数；其余档位用户平台按值转发到上游",
   },
   extraFields: {
     range: "顶层 JSON 对象",

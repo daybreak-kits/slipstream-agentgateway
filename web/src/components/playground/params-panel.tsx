@@ -123,7 +123,7 @@ const CAPABILITY_LABELS: Array<[keyof MyModelOut["parameters"], string]> = [
   ["structured_output", "结构化输出"],
 ];
 
-/** W4-H：当前模型的登记参数（控制面只读元数据，不参与请求改写）。 */
+/** W4-H：当前模型的登记参数（用户平台只读元数据，不参与请求改写）。 */
 function ModelInfoBlock({ modelInfo }: { modelInfo: MyModelOut }) {
   const p = modelInfo.parameters;
   const capabilities = CAPABILITY_LABELS.filter(([key]) => p[key] === true).map(
@@ -167,7 +167,7 @@ function ModelInfoBlock({ modelInfo }: { modelInfo: MyModelOut }) {
           <p className="text-faint">成员参数合集：{modelInfo.sources.join("、")}</p>
         ) : null}
         <p className="text-faint">
-          来自控制面「{modelInfo.model_type}」模型登记（models.dev / 手动维护），不改动请求。
+          来自用户平台「{modelInfo.model_type}」模型登记（models.dev / 手动维护），不改动请求。
         </p>
       </div>
     </ParamGroup>
@@ -514,11 +514,11 @@ export function ParamsPanel({
             {!limitRegistered ? (
               <p className="text-2xs leading-relaxed text-faint">
                 当前模型未登记最大输出词元，输出上限按安全默认{" "}
-                {fmtInt(chatParams.defaultMaxOutputTokens)} 校验；可在控制面模型登记里声明。
+                {fmtInt(chatParams.defaultMaxOutputTokens)} 校验；可在用户平台模型登记里声明。
               </p>
             ) : null}
             <p className="rounded-md bg-surface-2 px-2 py-1.5 text-2xs leading-relaxed text-faint">
-              控制面透传面板全部参数（reasoning_effort 按档位转发，default
+              用户平台透传面板全部参数（reasoning_effort 按档位转发，default
               不发送；额外字段不覆盖标准参数）。
             </p>
           </div>

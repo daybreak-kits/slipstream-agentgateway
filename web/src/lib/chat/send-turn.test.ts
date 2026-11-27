@@ -149,7 +149,7 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     expect(outcome.usage).toBeNull();
   });
 
-  it("非流式渲染仍走同一条 SSE 路径（stream=false 原样带给控制面）", async () => {
+  it("非流式渲染仍走同一条 SSE 路径（stream=false 原样带给用户平台）", async () => {
     const captured: Captured[] = [];
     const outcome = await sendTurn(
       baseRequest({ stream: false }),

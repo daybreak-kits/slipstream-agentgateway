@@ -1,4 +1,4 @@
-/** 控制面 typed operations 的公共类型。 */
+/** 用户平台 typed operations 的公共类型。 */
 
 /** 单次操作的调用选项：signal 透传（react-query 换 key 自动取消旧请求）；timeoutMs=0 表示不设超时（流式用）。 */
 export interface OperationOptions {

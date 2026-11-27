@@ -455,7 +455,7 @@ def wire_telemetry(app: FastAPI, sink: AttemptSink) -> TelemetryReceiver:
     """Attach the adapter telemetry lifecycle; returns it for tests."""
 
     def _on_push(pushed_at: int) -> None:
-        # 接收端在适配层自己的进程/线程里；控制面只记时间，不碰推送里的其它东西。
+        # 接收端在适配层自己的进程/线程里；用户平台只记时间，不碰推送里的其它东西。
         app.state.telemetry_last_push_at_ms = pushed_at
 
     receiver = TelemetryReceiver(sink, on_push=_on_push)

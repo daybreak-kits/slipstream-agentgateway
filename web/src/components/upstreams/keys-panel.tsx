@@ -298,7 +298,7 @@ export function KeysTable({
             {/* 编号列：右对齐 + 等宽数字，#1/#10 的 # 与数字逐位对齐。 */}
             <TH
               className="w-[1%] whitespace-nowrap text-right"
-              title="密钥编号（与数据面 provider #N 同序）"
+              title="密钥编号（与基座网关 provider #N 同序）"
             >
               编号
             </TH>

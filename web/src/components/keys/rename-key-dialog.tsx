@@ -23,7 +23,7 @@ interface RenameKeyDialogProps {
   onSubmit: (name: string) => void;
 }
 
-/** 重命名连接密钥（控制台元数据，不影响数据面）。 */
+/** 重命名连接密钥（控制台元数据，不影响基座网关）。 */
 export function RenameKeyDialog({
   open,
   keyName,

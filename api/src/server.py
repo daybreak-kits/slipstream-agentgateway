@@ -160,7 +160,7 @@ def _check_config_dir() -> StartupCheck:
             "config_dir",
             label,
             False,
-            f"配置目录 {path} 不可写（{_safe_error_text(exc)}）；数据面配置无法落盘",
+            f"配置目录 {path} 不可写（{_safe_error_text(exc)}）；基座网关配置无法落盘",
         )
     return StartupCheck("config_dir", label, True, str(path))
 
@@ -297,7 +297,7 @@ def _check_config_consistency(
             key,
             label,
             False,
-            f"读取数据面状态失败（{_safe_error_text(exc)}），未做写盘核对",
+            f"读取基座网关状态失败（{_safe_error_text(exc)}），未做写盘核对",
         )
     reasons: list[str] = []
     if row.artifact:
@@ -349,7 +349,7 @@ def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport
     try:
         adapter: DataPlaneAdapter = make_adapter(get_settings())
     except Exception as exc:  # noqa: BLE001 - 适配器坏了也只降级，启动照常
-        detail = f"构造数据面适配器失败（{_safe_error_text(exc)}）；启动对账未执行"
+        detail = f"构造基座网关适配器失败（{_safe_error_text(exc)}）；启动对账未执行"
         degraded = [check for check in (port_check,) if check is not None]
         degraded.append(StartupCheck("gateway_online", "基座网关在线", False, detail))
         degraded.append(StartupCheck("config_consistency", "配置写入与记录一致", False, detail))
