@@ -552,8 +552,7 @@ walk(srcDir);
  *
  * 只扫「现行文档」：README + 现行规范/契约/交付/验收文档 + docs/contracts。
  * 排除（不进门禁，属「注释、归档、ADR 原文」豁免口径）：DECISIONS.md（ADR 原文）、
- * AUDIT-WEB/FEATURE-PARITY/FRONTEND-PLAN/PLAN.md（历史快照与历史计划）、
- * CHANGELOG-*（归档日志）、docs/research|experiments|plans|agents/**。
+ * docs/archive/**（历史文档）、docs/experiments/**（实验记录）、docs/agents/**。
  * 剥离代码围栏（``` … ```，示例输出不得改）、行内代码与 HTML 注释后再判定。
  * ------------------------------------------------------------------ */
 
@@ -591,10 +590,8 @@ const CURRENT_DOCS = [
 
 const ARCHIVED_DOCS = [
   "docs/DECISIONS.md（ADR 原文）",
-  "docs/AUDIT-WEB.md / docs/FEATURE-PARITY.md（历史快照对照）",
-  "docs/FRONTEND-PLAN.md / docs/PLAN.md（历史计划/方案快照）",
-  "docs/CHANGELOG-*.md（归档日志）",
-  "docs/research/**、docs/experiments/**、docs/plans/**（调研与历史计划归档）",
+  "docs/archive/**（历史文档：旧计划、审计/对等性快照、变更记录、旧仓调研）",
+  "docs/experiments/**（实验记录与观察实验快照）",
 ];
 
 /** 剥离代码围栏/行内代码/HTML 注释；等长替换保行号。 */
@@ -657,15 +654,8 @@ const OLD_TERM_PATTERN = /控制面(?!板)|数据面/g;
 /** 整份豁免：历史记录类文档不回改（改了就篡改历史）。reason 会原样打印在门禁报告里。 */
 const OLD_TERM_DOC_EXEMPTIONS = [
   { re: /^docs\/DECISIONS\.md$/, reason: "ADR 原文（历史决策记录不改写，修订注记已说明新叫法）" },
-  { re: /^docs\/archive\//, reason: "归档文档（冻结的旧文档）" },
-  { re: /^docs\/PLAN\.md$/, reason: "历史计划快照" },
-  { re: /^docs\/AUDIT-WEB\.md$/, reason: "历史审计快照" },
-  { re: /^docs\/FEATURE-PARITY\.md$/, reason: "历史功能对照快照" },
-  { re: /^docs\/FRONTEND-PLAN\.md$/, reason: "历史前端方案快照" },
-  { re: /^docs\/CHANGELOG-[^/]*\.md$/, reason: "归档变更日志" },
-  { re: /^docs\/research\//, reason: "调研快照" },
+  { re: /^docs\/archive\/(?!README\.md$)/, reason: "归档文档（冻结的旧文档）" },
   { re: /^docs\/experiments\//, reason: "实验记录快照" },
-  { re: /^docs\/plans\/(?!w10-)/, reason: "历史波次计划（只有现行 w10-* 交底跟着改名）" },
 ];
 
 /** 逐行豁免：只放过「引用旧称本身」的那一行。失效（该行已无旧称）会以 warn 报出来。 */

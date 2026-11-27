@@ -1,6 +1,6 @@
 """E19 telemetry capability probe for pinned AG 1.7.0 standalone (mock only).
 
-Ticket: docs/plans/w4-e19-telemetry-probe.md. Evidence naming: evidence/E19-*.
+Ticket: docs/archive/w4-e19-telemetry-probe.md. Evidence naming: evidence/E19-*.
 Five probes, each answering "does the capability exist and can it expose
 per-attempt (upstream identity / status / ordinal) data for the route chain":
 

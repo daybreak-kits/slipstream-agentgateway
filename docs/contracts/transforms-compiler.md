@@ -1,7 +1,7 @@
 # 改写规则（A 模式）：统一动作词表 → AG transformations CEL
 
 - 状态：定稿 v2（2026-11-17 用户二次裁定：头与体共用同一套动作词表）
-- 关联：ADR-005、`docs/contracts/ir-and-rendering.md`、`docs/PLAN.md` §17
+- 关联：ADR-005、`docs/contracts/ir-and-rendering.md`、`docs/archive/PLAN.md` §17
 
 ## 1. 一句话
 

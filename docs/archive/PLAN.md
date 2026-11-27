@@ -4,7 +4,7 @@
 
 - 状态：**二期已完成**，ticket 01–22 全部合入 `phase2/integration`（2026-11-18，本地提交未 push）。
 - 范围：全新系统，与旧 3680 系统无继承关系。
-- 已合并 ticket：01–22 全部；逐项记录见 `docs/CHANGELOG-phase2.md`，交付与验收见 `docs/DELIVERY.md`。
+- 已合并 ticket：01–22 全部；逐项记录见 `docs/archive/CHANGELOG-phase2.md`，交付与验收见 `docs/DELIVERY.md`。
 
 ## 1. 一句话结论
 
@@ -246,7 +246,7 @@ slipstream/
 
 - `docs/api-contract.md`：前后端唯一契约基准
 - `docs/GLOSSARY.md`：词义与页面类型
-- `docs/CHANGELOG-phase2.md`：二期已合并 ticket 清单
+- `docs/archive/CHANGELOG-phase2.md`：二期已合并 ticket 清单
 - `docs/DECISIONS.md`：ADR
-- `docs/FEATURE-PARITY.md`：旧前端 → 新管理台对齐
+- `docs/archive/FEATURE-PARITY.md`：旧前端 → 新管理台对齐
 - `docs/experiments/P0-RESULTS.md`：AG 行为实验

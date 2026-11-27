@@ -320,7 +320,7 @@ slipstream-agentgateway/
 
 ## 常用配置
 
-全部为 `SLIPSTREAM_*` 环境变量（pydantic-settings，默认值见 `api/src/l01_core/settings.py` 与 `docs/PLAN.md` §3）。也可以写进仓库根目录或启动目录的 `.env`（模板见 `.env.example`）；优先级：系统环境变量 > `.env` > 默认值。
+全部为 `SLIPSTREAM_*` 环境变量（pydantic-settings，默认值见 `api/src/l01_core/settings.py` 与 `docs/archive/PLAN.md` §3）。也可以写进仓库根目录或启动目录的 `.env`（模板见 `.env.example`）；优先级：系统环境变量 > `.env` > 默认值。
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
@@ -424,8 +424,8 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 | [docs/plans/w10-system-overhaul.md](docs/plans/w10-system-overhaul.md) | 十期（W10）总纲、范围与已知边界 |
 | [docs/plans/w10-00-basics.md](docs/plans/w10-00-basics.md) | 十期红线、开工与交工约定、门禁入口 |
 | [docs/plans/](docs/plans/) | 各期实施计划与工票记录（历史交底） |
-| `docs/CHANGELOG-phase2.md`、`docs/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
-| `docs/PLAN.md`、`docs/FRONTEND-PLAN.md`、`docs/AUDIT-WEB.md`、`docs/FEATURE-PARITY.md` | 早期方案与审计快照（历史，不再维护） |
+| `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
+| `docs/archive/PLAN.md`、`docs/archive/FRONTEND-PLAN.md`、`docs/archive/AUDIT-WEB.md`、`docs/archive/FEATURE-PARITY.md` | 早期方案与审计快照（历史，不再维护） |
 | [ops/README.md](ops/README.md) | 质量门禁、性能基准与 CI 任务说明 |
 
 ## 贡献

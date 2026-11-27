@@ -1,6 +1,6 @@
 # 功能对齐清单：旧前端 → 新管理台
 
-- 状态：**历史对照（二期/三期盘点，2026-11-17 定稿）**；§6 为二期整改记录，§7 为二期收口。现行能力以 `README.md` 与 `docs/api-contract.md` 为准，五期（W5）改动见 `docs/CHANGELOG-phase4.md` 的「五期变更记录」与 `docs/DELIVERY.md` §7。本文保留历史对照，不再逐行维护。
+- 状态：**历史对照（二期/三期盘点，2026-11-17 定稿）**；§6 为二期整改记录，§7 为二期收口。现行能力以 `README.md` 与 `docs/api-contract.md` 为准，五期（W5）改动见 `docs/archive/CHANGELOG-phase4.md` 的「五期变更记录」与 `docs/DELIVERY.md` §7。本文保留历史对照，不再逐行维护。
 - 图例：✅ 已实现并核验 · ⚠️ 部分实现或与后端不一致 · ⏸ 延期 · — 本轮未核验
 - 旧仓路径：`llmapi/web/src/`；新仓路径：`slipstream/web/src/`
 

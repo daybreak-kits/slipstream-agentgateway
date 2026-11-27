@@ -1,4 +1,4 @@
-"""Frozen domain models (docs/PLAN.md §8, terms per docs/GLOSSARY.md).
+"""Frozen domain models (docs/archive/PLAN.md §8, terms per docs/GLOSSARY.md).
 
 Storage shape lives in l04_repo; these dataclasses are the in-memory domain view.
 No gateway-specific nouns (ADR-006): CEL compilation happens in l03_adapters.
