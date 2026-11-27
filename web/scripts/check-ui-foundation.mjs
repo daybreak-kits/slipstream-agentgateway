@@ -3874,3 +3874,8 @@ if (failures.length > 0) {
   for (const failure of failures) console.error("- " + failure.name + "：" + failure.message);
   process.exitCode = 1;
 }
+
+// 打印完总结后主动退出：vite 的 esbuild 服务留着 PipeWrap 与两个 Timeout，
+// 进程会一直挂着不退出（实测 120 秒仍未退出）。等标准输出写完再 exit，
+// 这样管道里的输出不会被截断。
+process.stdout.write("", () => process.exit(process.exitCode ?? 0));
