@@ -60,8 +60,10 @@ def test_bootstrap_preferences_follow_the_saved_theme(client):
 
     body = client.get("/api/v1/bootstrap").json()
     assert body["preferences"] == {"theme": "dark"}
-    # 被启动接口取代的读取端点已经删掉（票 66），写入口仍是 PUT。
-    assert client.get("/api/v1/auth/preferences").status_code == 404
+    # 被启动接口取代的读取端点已经删掉（票 66），写入口仍是 PUT。API-only 部署下
+    # GET 命中同路径 PUT 路由得到 405；挂载构建产物时 SPA 兜底回 404；两者都证明
+    # 没有 GET 处理器。
+    assert client.get("/api/v1/auth/preferences").status_code in (404, 405)
 
 
 #: 票 74 起 /api/v1/gateway/runtime 额外带三个部署细节（原免登录 health 的字段）；

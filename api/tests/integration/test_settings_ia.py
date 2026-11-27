@@ -70,8 +70,10 @@ def test_preferences_roundtrip_and_defaults(client):
     """
     defaults = client.get("/api/v1/bootstrap").json()["preferences"]
     assert defaults == {"theme": "system"}
-    # 被启动接口取代的读取端点已经删掉，不是「还在但没人调」
-    assert client.get("/api/v1/auth/preferences").status_code == 404
+    # 被启动接口取代的读取端点已经删掉，不是「还在但没人调」。API-only 部署下
+    # 同路径只剩 PUT，GET 得到 405；挂载构建产物时 SPA 兜底对 /api/ 路径回 404。
+    # 两种结果都证明没有 GET 处理器。
+    assert client.get("/api/v1/auth/preferences").status_code in (404, 405)
 
     saved = client.put("/api/v1/auth/preferences", json={"theme": "dark"})
     assert saved.status_code == 200, saved.text
