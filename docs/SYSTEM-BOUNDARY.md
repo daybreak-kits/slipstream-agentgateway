@@ -1,15 +1,15 @@
 # 系统边界契约（System Boundary）
 
 - 状态：现行（W6 ticket 01，基线 2287de5）
-- 原则裁定：[ADR-029](DECISIONS.md#adr-029-系统与数据面边界系统层只依赖标准接口与领域事实)
+- 原则裁定：[ADR-029](DECISIONS.md#adr-029-系统与基座网关边界系统层只依赖标准接口与领域事实)
 - 适用范围：`api/src/l01_core`…`l07_jobs`、`web/src`、`docs/api-contract.md` 与 `web/src/generated/contract.ts`
 - 执行检查：`python ops/checks/import_lint.py`（强制门禁：任何泄漏 EXIT=1；`--strict` 为等价别名，W6 ticket 06 起默认即 strict）
 
-本文把 ADR-029 的原则写成系统层可执行的规则。**系统层只依赖标准接口与领域事实**；具体数据面实现只允许出现在 `l03_adapters` 与适配器工厂。本文与 ADR-029 互相引用：ADR-029 负责裁定「为什么」，本文负责回答「哪里算系统层、什么能出现、怎么检查、换数据面时核对什么」。
+本文把 ADR-029 的原则写成系统层可执行的规则。**系统层只依赖标准接口与领域事实**；具体基座网关实现只允许出现在 `l03_adapters` 与适配器工厂。本文与 ADR-029 互相引用：ADR-029 负责裁定「为什么」，本文负责回答「哪里算系统层、什么能出现、怎么检查、换基座网关时核对什么」。
 
 ## 1. 一句话判据
 
-> 如果某个字段、表、端口、路径、文件格式或用户文案，在换掉 agentgateway、改接 LiteLLM 或自研数据面之后必须修改，它就属于适配层。
+> 如果某个字段、表、端口、路径、文件格式或用户文案，在换掉 agentgateway、改接 LiteLLM 或自研基座网关之后必须修改，它就属于适配层。
 
 系统层只出现六类事实：**请求、模型、路由意图、金钱、权限、审计**。适配层吸收其余全部实现细节。
 
@@ -19,12 +19,12 @@
 
 | 事实类别 | 系统可拥有的内容 | 不得出现 |
 |---|---|---|
-| 请求 | `UsageEvent`：event id、started/completed、duration、TTFT、HTTP 状态、对外/上游模型、密钥归因、input/output/total/cache token | 数据面 request_logs 列名、attributes_json、wire 属性、原始行结构 |
+| 请求 | `UsageEvent`：event id、started/completed、duration、TTFT、HTTP 状态、对外/上游模型、密钥归因、input/output/total/cache token | 基座网关 request_logs 列名、attributes_json、wire 属性、原始行结构 |
 | 尝试 | `RequestAttempt`：correlation key、attempt_no、upstream_ref、model、status/error、started/duration、outcome | trace/span/parent/OTLP/接收器、span 树、agentgateway_user |
 | 路由意图 | PublicModel、ModelTarget、priority/weight/when 的业务语义、可用性 excluded/projection | CEL 字符串、`llm.*` 配置文件路径、provider 渲染名展开规则 |
-| 金钱 | cost/charge/margin、ledger、daily aggregate、价格快照 | 数据面成本字段、上游账单格式 |
+| 金钱 | cost/charge/margin、ledger、daily aggregate、价格快照 | 基座网关成本字段、上游账单格式 |
 | 权限 | 用户、角色、会话、客户密钥元数据（label/masked/seq/status） | 明文密钥、密钥文件路径与权限位 |
-| 审计/配置版本 | revision id、operator、reason、status、hash、adapter_id、validation_note、created_at | 数据面配置内容格式、热加载细节、版本号语句 |
+| 审计/配置版本 | revision id、operator、reason、status、hash、adapter_id、validation_note、created_at | 基座网关配置内容格式、热加载细节、版本号语句 |
 
 补充约定：
 
@@ -35,9 +35,9 @@
 
 ## 3. 适配层吸收清单
 
-| 数据面知识 | 归属端口/位置 | 系统层只看到 |
+| 基座网关知识 | 归属端口/位置 | 系统层只看到 |
 |---|---|---|
-| 数据面配置与命名空间 | 适配器工厂/适配器配置 | `data_plane_adapter` 选择与中性运行参数 |
+| 基座网关配置与命名空间 | 适配器工厂/适配器配置 | `data_plane_adapter` 选择与中性运行参数 |
 | 端点、端口、客户端调用契约 | `client_contract()` | `ClientContract`（endpoints、default_port、health_path） |
 | 采集/遥测接收与生命周期 | `start_telemetry()` / `stop_telemetry()` + `AttemptSink` | 归一化 `RequestAttempt` |
 | 日志存储与 payload 读取 | `read_log_payload(event_id)` | `LogPayload` 或 None |
@@ -49,9 +49,9 @@
 | 健康/版本/漂移语义 | `status()` / `health()` | `DataPlaneStatus` / `HealthSnapshot` |
 | 上游探测出口知识 | 适配器私有实现或后续 probe 端口 | 中性探测结果 |
 
-能力键使用中性词表（如 `routing.priority_failover`、`observe.request_log`、`usage.read_events`、`mcp.targets`）。数据面配置路径（如 `llm.policies.*`、`frontendPolicies.*`）只能作为适配器内部映射，不能成为系统 API 或 UI 的键。
+能力键使用中性词表（如 `routing.priority_failover`、`observe.request_log`、`usage.read_events`、`mcp.targets`）。基座网关配置路径（如 `llm.policies.*`、`frontendPolicies.*`）只能作为适配器内部映射，不能成为系统 API 或 UI 的键。
 
-**配置命名空间（ticket 04）**：核心 Settings 只声明中性运行参数（`data_plane_adapter` 选择、`data_plane_config_dir` 部署目录）。数据面专有旋钮迁入适配器命名空间（agentgateway：`l03_adapters/agentgateway/deployment.py`），环境变量名保持不变（`SLIPSTREAM_AG_CONFIG_FILENAME` / `SLIPSTREAM_AG_LLM_PORT` / `SLIPSTREAM_AG_DB_PATH` / `SLIPSTREAM_AG_BINARY`）。迁移策略（迁移而非拒绝）：`SLIPSTREAM_AG_CONFIG_DIR` 继续作为 `SLIPSTREAM_DATA_PLANE_CONFIG_DIR` 的弃用别名被读取，两者同设时中性名优先。connection、playground 的端点/端口，以及登录后 `GET /api/v1/gateway/runtime` 里的数据面端口（原免登录 health 的 `health_fields()`，票 74 起挪到这里）只来自 `client_contract()`（含 `endpoint_for(purpose)`、`base_url()` 与字节稳定的 `health_fields()`），系统层不拼数据面地址、不拼写数据面 wire 字段名。
+**配置命名空间（ticket 04）**：核心 Settings 只声明中性运行参数（`data_plane_adapter` 选择、`data_plane_config_dir` 部署目录）。基座网关专有旋钮迁入适配器命名空间（agentgateway：`l03_adapters/agentgateway/deployment.py`），环境变量名保持不变（`SLIPSTREAM_AG_CONFIG_FILENAME` / `SLIPSTREAM_AG_LLM_PORT` / `SLIPSTREAM_AG_DB_PATH` / `SLIPSTREAM_AG_BINARY`）。迁移策略（迁移而非拒绝）：`SLIPSTREAM_AG_CONFIG_DIR` 继续作为 `SLIPSTREAM_DATA_PLANE_CONFIG_DIR` 的弃用别名被读取，两者同设时中性名优先。connection、playground 的端点/端口，以及登录后 `GET /api/v1/gateway/runtime` 里的基座网关端口（原免登录 health 的 `health_fields()`，票 74 起挪到这里）只来自 `client_contract()`（含 `endpoint_for(purpose)`、`base_url()` 与字节稳定的 `health_fields()`），系统层不拼基座网关地址、不拼写基座网关 wire 字段名。
 
 ## 4. 依赖方向
 
@@ -74,7 +74,7 @@ l06_api / l07_jobs  ──►  l05_service  ──►  l04_repo / l02_domain / l
 3. `l02_domain` 不得 import `l03_adapters`；共享校验结果类型放在域层，由 SPI 重导出。
 4. `l06_api`/`l07_jobs` 只允许 import `l03_adapters.spi` 与 `l03_adapters.registry`；注册表负责实例化与遥测生命周期，组合根不得按适配器名字硬分派。
 5. 适配器不 import `l04_repo`/`l05_service`；适配器只能通过 SPI 类型与领域模型和上层交接。
-6. Web 只经 API 与生成契约消费系统字段；页面与 mock 不得复制适配器能力矩阵、端口、wire 字段或数据面配置路径。
+6. Web 只经 API 与生成契约消费系统字段；页面与 mock 不得复制适配器能力矩阵、端口、wire 字段或基座网关配置路径。
 
 ## 5. import 规则
 
@@ -122,7 +122,7 @@ settings.ag_llm_port
 
 白名单之外，系统层任何新出现的 `raw_json` 引用都会被门禁以 `raw-json-read` 规则拒绝。
 
-词表门禁（`ops/checks/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），数据面列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、数据面存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node ops/checks/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
+词表门禁（`ops/checks/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），基座网关列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、基座网关存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node ops/checks/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
 
 ## 6. 词表规则
 
@@ -132,8 +132,8 @@ usage event、request attempt、correlation key、availability、config revision
 
 ### 6.2 系统层禁止（除适配器内部、注释中的历史说明与 ADR 原文）
 
-- 数据面专有名词：agentgateway、AG、agentgateway_user、agentgateway_group、gen_ai_*、agw.*、OTLP、trace、span、keyHash、virtualModels、llm.policies、frontendPolicies、ag-data.db、ag_config_dir、3600、4318。
-- 数据面配置路径作为 capability key、API 字段或 UI 文案。
+- 基座网关专有名词：agentgateway、AG、agentgateway_user、agentgateway_group、gen_ai_*、agw.*、OTLP、trace、span、keyHash、virtualModels、llm.policies、frontendPolicies、ag-data.db、ag_config_dir、3600、4318。
+- 基座网关配置路径作为 capability key、API 字段或 UI 文案。
 - 「AG 1.7 不支持/拒收」之类的版本语句直接出现在系统 UI；需要时由适配器通过 `capability_note` 提供中性文案。
 - 旧英文产品名。产品对外名统一「模型接口网关」。
 
@@ -141,7 +141,7 @@ usage event、request attempt、correlation key、availability、config revision
 
 ### 6.3 响应字段
 
-API 与生成契约只使用中性领域字段。新增字段前先回答：换数据面后是否必须改？如果是，字段属于适配器端口，不属于系统契约。
+API 与生成契约只使用中性领域字段。新增字段前先回答：换基座网关后是否必须改？如果是，字段属于适配器端口，不属于系统契约。
 
 执行检查：`node ops/checks/terminology_audit.mjs`（全量）或 `--boundary-only`：契约出参中性词表为 error 级，违规即 EXIT=1（见 §5.3）。
 
@@ -153,8 +153,8 @@ API 与生成契约只使用中性领域字段。新增字段前先回答：换�
 |---|---|---|
 | `read_log_payload(event_id)` | 读取适配器存储的请求/响应正文 | `LogPayload \| None` |
 | `prune_logs(retention_days)` | 适配器执行保留清理，只碰日志事实 | `dict[str, int]` |
-| `preview_transforms(spec)` | 在适配器内编译/预览规则，不写数据面 | `TransformPreview` |
-| `replay_transform_sample(spec, *, request, response)` | 在适配器内按编译语义回放粘贴样例，不写数据面、不访问上游 | `TransformSampleResult` |
+| `preview_transforms(spec)` | 在适配器内编译/预览规则，不写基座网关 | `TransformPreview` |
+| `replay_transform_sample(spec, *, request, response)` | 在适配器内按编译语义回放粘贴样例，不写基座网关、不访问上游 | `TransformSampleResult` |
 | `materialize_credentials(files, dry_run=False)` | 写/清理适配器管理的凭据文件 | `MaterializationResult` |
 | `client_contract()` | 端点、默认端口、健康路径等客户端事实 | `ClientContract` |
 | `capability_note(key)` | 中性能力键对应的适配器文案 | `str`（未知为空串） |
@@ -168,26 +168,26 @@ API 与生成契约只使用中性领域字段。新增字段前先回答：换�
 
 ## 8. fake adapter
 
-`l03_adapters/fake.py` 的 `FakeAdapter` 是边界可测试性的反证：不启动真实数据面，也能走通启动、health、connection、usage 拉取/列表、日志列表/详情、渲染下发与清理。它：
+`l03_adapters/fake.py` 的 `FakeAdapter` 是边界可测试性的反证：不启动真实基座网关，也能走通启动、health、connection、usage 拉取/列表、日志列表/详情、渲染下发与清理。它：
 
 - 通过 `registry.create("fake")` 可实例化，但**不进入 UI 选择**；控制台仍只显示配置的 adapter 事实；
-- 实现全部 SPI 端口与遥测生命周期，使用内存事件/正文/凭据，不写入真实数据面库；
+- 实现全部 SPI 端口与遥测生命周期，使用内存事件/正文/凭据，不写入真实基座网关库；
 - 默认提供确定性的 usage 事件，供系统主流程测试使用；
-- 不包含任何数据面 wire 格式、专有端口或配置路径。
+- 不包含任何基座网关 wire 格式、专有端口或配置路径。
 
 真实适配器（agentgateway）与 mock 也必须满足同一结构协议；`api/tests/contract/test_spi_ports.py` 是 conformance 测试，`api/tests/integration/test_fake_adapter_main_flow.py` 是系统主流程测试。
 
-## 9. 换数据面检查清单
+## 9. 换基座网关检查清单
 
-替换或新增数据面时，逐项核对：
+替换或新增基座网关时，逐项核对：
 
 1. **系统层零改动**：`api/src/l02_domain`、`l04_repo`、`l05_service`、`l06_api`、`l07_jobs` 无需改 import、字段、表或路由；`web/src` 无需改字段与文案。
 2. **SPI 完整**：新适配器实现 8 个基础方法 + 6 个业务端口 + `start_telemetry`/`stop_telemetry`；`isinstance(adapter, DataPlaneAdapter)` 通过。
-3. **事实归一化**：usage、attempts、payload、availability、config revision、cost/charge 都落到系统中性事实；不得把数据面行结构直接存表或下发。
-4. **客户端契约**：connection、health、playground 的端点/端口只来自 `client_contract()`，系统不拼数据面地址。
+3. **事实归一化**：usage、attempts、payload、availability、config revision、cost/charge 都落到系统中性事实；不得把基座网关行结构直接存表或下发。
+4. **客户端契约**：connection、health、playground 的端点/端口只来自 `client_contract()`，系统不拼基座网关地址。
 5. **凭据**：系统只保存凭据元数据；明文只经 `materialize_credentials` 边界，适配器负责路径、原子写、白名单清理。
-6. **日志**：payload 读取与保留清理都经端口；系统不再打开数据面日志库。
-7. **能力与文案**：能力键在中性词表内，文案由适配器提供；UI 不出现数据面配置路径或版本语句。
+6. **日志**：payload 读取与保留清理都经端口；系统不再打开基座网关日志库。
+7. **能力与文案**：能力键在中性词表内，文案由适配器提供；UI 不出现基座网关配置路径或版本语句。
 8. **遥测**：适配器自己采集并归一化为 `RequestAttempt`；系统不新增 trace/span 表或接收器。
 9. **门禁**：`python ops/checks/import_lint.py`（默认即 strict）为 0；词表/契约门禁（含 `node ops/checks/terminology_audit.mjs` 的边界词表节）通过；fake adapter 主流程测试通过。
 10. **回归**：全量 pytest、ruff、契约生成检查保持绿；用户可见行为无变化。

@@ -1,12 +1,12 @@
 # Slipstream 管理台（slipstream/web）
 
-Slipstream v1 控制面前端：Vite + React 19 + TypeScript(strict) + Tailwind 4 + TanStack Query/Table + react-router + sonner + lucide-react。
+Slipstream v1 用户平台前端：Vite + React 19 + TypeScript(strict) + Tailwind 4 + TanStack Query/Table + react-router + sonner + lucide-react。
 
 ## 快速开始
 
 ```bash
 npm install
-npm run build      # 产物 web/dist，由控制面 3700 同源托管（推荐的单端口交付）
+npm run build      # 产物 web/dist，由用户平台 3700 同源托管（推荐的单端口交付）
 cd ../api && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --port 3700
 # 打开 http://localhost:3700
 
@@ -14,13 +14,13 @@ cd ../api && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory -
 npm run dev        # http://localhost:5173
 ```
 
-后端未就绪时可演示：`.env.example` 里有 `VITE_MOCK=1`，复制为 `.env` 即启用内存演示数据（侧栏顶栏会显示「Mock 演示」徽章）。置 `0` 或删掉则直连控制面。
+后端未就绪时可演示：`.env.example` 里有 `VITE_MOCK=1`，复制为 `.env` 即启用内存演示数据（侧栏顶栏会显示「Mock 演示」徽章）。置 `0` 或删掉则直连用户平台。
 
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `VITE_API_BASE` | 空（同源） | 控制面 API 地址。单端口部署留空走相对路径；独立 dev/分离部署时设为控制面地址（如 `http://localhost:3700`）。**只允许打 3700 控制面**；3600 是数据面入口，3691 / 1900x 是生产实例，前端一律不碰 |
+| `VITE_API_BASE` | 空（同源） | 用户平台 API 地址。单端口部署留空走相对路径；独立 dev/分离部署时设为用户平台地址（如 `http://localhost:3700`）。**只允许打 3700 用户平台**；3600 是基座网关入口，3691 / 1900x 是生产实例，前端一律不碰 |
 | `VITE_MOCK` | 未设置=直连 | `1` / `true` 时组合根切到 `src/lib/control-plane/memory-*` 内存适配器（离线演示数据） |
 
 ## 脚本
@@ -43,7 +43,7 @@ src/
 ├─ index.css                 语义色 token（:root / .dark）+ @theme 映射 + .tnum 等宽数字
 ├─ types.ts                  仍手写的领域响应类型（wire 契约以 generated/contract.ts 为准）
 ├─ lib/
-│  ├─ control-plane/         类型化控制面操作层（组合根 index、operations/ 按域、
+│  ├─ control-plane/         类型化用户平台操作层（组合根 index、operations/ 按域、
 │  │                          http-adapter、memory-adapter、errors、内存 fixtures）
 │  ├─ transforms/            改写规则的纯逻辑：wire 文档/中文词表/JSON 校验（document）
 │  │                         与样例粘贴解析（sample），可视化与 JSON 视图共用同一份文档

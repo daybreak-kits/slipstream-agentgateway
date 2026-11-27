@@ -1,6 +1,6 @@
-# Slipstream 控制面 API 契约（六期现行稿）
+# Slipstream 用户平台 API 契约（六期现行稿）
 
-控制面 base URL：`http://127.0.0.1:3700`
+用户平台 base URL：`http://127.0.0.1:3700`
 
 > **错误响应与分页（全局约定，旧系统 ssot §6 口径，前端先读这段）**
 > - 管理 API 的所有非 2xx 业务错误统一信封 `{code, message, details?, request_id}`（见 §0.2）；
@@ -20,7 +20,7 @@
 
 五期同步（W5，2026-11-21）：模型探测 `POST /admin/upstreams/{id}/models/probe` 与「模型拉取」`discover-models` 术语分工（ticket 05）；请求尝试链 `GET /admin/logs/{event_id}/attempts` 与日志行 `requested_model/attempts_count/has_attempts/last_failure_status/last_failure_error_type/last_failure_error_message`（ADR-028、ticket 03/04）；公开模型单事务整页保存（ticket 12，旧 `PUT /admin/public-models/{id}/targets` 删除）；报表分流隐藏阶段后端 `collapse` 投影（ticket 01）；冷却单次/周期互斥 409（ticket 02，ADR-027）；多密钥 `keys/*.key` 白名单清理（ticket 16，ADR-026 补记）。
 
-六期同步（W6，2026-11-21）：系统与数据面边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无数据面时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /admin/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py`）。
+六期同步（W6，2026-11-21）：系统与基座网关边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无基座网关时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /admin/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py`）。
 
 ## 0. 通用约定
 
@@ -82,7 +82,7 @@
 - **未捕获异常（HTTP 500）也是同一 JSON 信封**（W6 ticket 07，不再返回纯文本）：
   `{"code":"INTERNAL_ERROR","message":"internal server error","request_id":"…"}`（`details` 省略），
   同样带 `X-Request-Id` 响应头，`request_id` 是定位一次失败的唯一线索。
-- **无数据面/依赖不可达降级 503**（W6 ticket 07）：日志正文读取与用量拉取在数据面未配置或
+- **无基座网关/依赖不可达降级 503**（W6 ticket 07）：日志正文读取与用量拉取在基座网关未配置或
   不可达时返回 503 `DATA_PLANE_UNAVAILABLE`（稳定错误码，不是 500）；正文行不存在仍是
   404 `NOT_FOUND`。前端对 4xx 不自动重试、查询失败不逐查询弹 toast（错误进通知中心或页面内联）。
 - `APPLY_FAILED` 一律 HTTP 502，三个来源靠 `details` 区分：
@@ -288,7 +288,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 | `config` 字段 | 说明 |
 |---|---|
-| `cors` | `enabled` + `allow_origins/allow_credentials/expose_headers/allow_methods/allow_headers/max_age`；enabled 后才渲染数据面 `llm.policies.cors`。控制面自身 CORS 仍由 `SLIPSTREAM_CORS_ORIGINS` 决定 |
+| `cors` | `enabled` + `allow_origins/allow_credentials/expose_headers/allow_methods/allow_headers/max_age`；enabled 后才渲染基座网关 `llm.policies.cors`。用户平台自身 CORS 仍由 `SLIPSTREAM_CORS_ORIGINS` 决定 |
 | `api_key` | `{enabled, mode: "strict"}`；`enabled=false` 时整段 `llm.policies.apiKey` 不渲染（匿名放行），密钥台账不删除 |
 | `local_rate_limit` | `requests_per_minute` / `tokens_per_minute`，null 不渲染；渲染到 `llm.policies.localRateLimit` |
 | `timeout` | `request_timeout` / `backend_request_timeout` / `response_idle_timeout`（humantime 字符串，如 `60s`）；全空不渲染 |
@@ -335,8 +335,8 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 ```
 
 - `base_url` 为运营设置 `gateway_base_url` 的显式配置值，空串=未配置（前端回退当前 host+3600）；
-- `endpoints` 为服务端下发的数据面端点清单。W6 ticket 04（ADR-029）起该清单与 `default_port`
-  只来自适配器 `client_contract()`（端点声明顺序即适配器声明顺序），系统层不硬编数据面端口与路径；
+- `endpoints` 为服务端下发的基座网关端点清单。W6 ticket 04（ADR-029）起该清单与 `default_port`
+  只来自适配器 `client_contract()`（端点声明顺序即适配器声明顺序），系统层不硬编基座网关端口与路径；
 - `editable` 表示当前账号是否持有 `settings:write`（决定设置页能否改此键）。
 
 ### 2.8 GET /admin/system-status（W6 ticket 08）
@@ -347,15 +347,15 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 {"checked_at": "2026-11-21T09:00:00+08:00", "backend_version": "0.1.0",
  "checks": {"config_hash": {"status": "ok|unknown|mismatch", "expected": "…", "actual": "…", "detail": "…"},
             "frontend_version": {"status": "…", "expected": "…", "actual": "…", "detail": "…"}},
- "notices": [{"check": "config_hash", "title": "配置未生效：数据面运行版本与最新配置不一致",
+ "notices": [{"check": "config_hash", "title": "配置未生效：基座网关运行版本与最新配置不一致",
               "detail": "期望 …；实际 …；检查时间 …。", "notified_at_ms": 1, "notified_at": "…"}]}
 ```
 
-- 检查项 `config_hash`：活跃配置 revision hash 与数据面运行 hash 比对；拿不到运行 hash 报
+- 检查项 `config_hash`：活跃配置 revision hash 与基座网关运行 hash 比对；拿不到运行 hash 报
   `unknown`（不误报也不清除既有问题）。
 - 检查项 `frontend_version`：后端版本与前端构建 `app-version` meta 比对。
 - `notices` 是当前活跃问题的提醒列表（按通知时间倒序）；同一问题 24 小时内去重，恢复后再次
-  提醒；提醒持久化在 `app_settings`，控制面重启不失效。通知中心轮询本端点，页面不阻塞。
+  提醒；提醒持久化在 `app_settings`，用户平台重启不失效。通知中心轮询本端点，页面不阻塞。
 
 ## 3. 资源管理
 
@@ -380,7 +380,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | POST | /admin/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；逐把删除并返回逐把结果 `{items:[{key_id, ok, error?}], deleted}`；最后一把以 per-item 错误拒绝 |
 | POST | /admin/upstreams/{id}/keys/test | upstreams:write | body {api_style?}；逐把按 base_url 发最小鉴权请求，返回 `{items:[{key_id, ok, status_code, latency_ms, error}]}`；结果落每把的 last_test_json/last_test_at_ms |
 | POST | /admin/upstreams/{id}/test-connection | upstreams:write | **整体连通性探测**：8s 超时，写 `upstream_probes`；返回 kind/status/http_status/latency_ms/model_count/tested_at_ms + 协议探测三字段（见下）。与逐模型「模型探测」不同（见下一行） |
-| POST | /admin/upstreams/{id}/models/probe | upstream_models:write | **模型探测（W9）**：body `{model_id?, model_ids?: string[≤200]}`（`extra=forbid`）；逐模型经数据面以自动公开名 `<上游>/<模型>` 和内置“测试专用”凭据发一次非流式 chat（`hi`、`max_tokens=16`、单模型 60s），请求经 AG 鉴权/路由并写用量日志；返回 `{upstream_id, key_id, pulled_events, items:[{model_id, model, public_model, ok, status, latency_ms, error_type, message, usage}]}`。不再管理面直连上游、不再写私有 probe 表。 |
+| POST | /admin/upstreams/{id}/models/probe | upstream_models:write | **模型探测（W9）**：body `{model_id?, model_ids?: string[≤200]}`（`extra=forbid`）；逐模型经基座网关以自动公开名 `<上游>/<模型>` 和内置“测试专用”凭据发一次非流式 chat（`hi`、`max_tokens=16`、单模型 60s），请求经 AG 鉴权/路由并写用量日志；返回 `{upstream_id, key_id, pulled_events, items:[{model_id, model, public_model, ok, status, latency_ms, error_type, message, usage}]}`。不再管理面直连上游、不再写私有 probe 表。 |
 | GET | /admin/upstreams/{id}/models/test-results | upstream_models:read | **模型测试结果（W9）**：按测试专用凭据与公开模型名从 `gateway_usage_events` 取每模型最近一条，返回 `{upstream_id, items:[{model_id, model, public_model, ok, status, latency_ms, started_at_ms, input_tokens, output_tokens, error}]}`；无日志时该模型省略（日志尚未拉取时可能暂时为空）。 |
 | POST | /admin/upstreams/{id}/discover-models | upstreams:write | **模型拉取**：拉取候选模型清单，不自动建记录；响应同样带协议探测三字段 |
 | POST | /admin/upstreams/{id}/import-models | upstreams:write | body {names, model_type}，创建缺失的上游模型 |
@@ -398,7 +398,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
   取 host:port，`www.abc.com:8080` → `www-abc-com-8080`（http/https 默认端口 80/443 去掉、
   非 [a-z0-9] 字符折叠为 `-`、重名追加 `-2`/`-3`）。
 - `alias` 为仅展示的显示名（≤255，可空，ADR-030 新增；UI 归 t04）：不参与命名唯一性与路由，
-  永不进入数据面。
+  永不进入基座网关。
 
 协议自动探测（工单 C，向后兼容）：
 
@@ -463,7 +463,7 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | DELETE | /admin/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级 |
 | POST | /admin/users/{user_id}/api-keys | apikeys:write | 签发密钥，明文只返回一次 |
 | GET | /admin/api-keys | apikeys:read | 路径基准（不是 /admin/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms |
-| PATCH | /admin/api-keys/{key_id} | apikeys:write | 改名 {name}（ADR-023 展示名，默认 密钥 N；仅控制面元数据，不触发下发） |
+| PATCH | /admin/api-keys/{key_id} | apikeys:write | 改名 {name}（ADR-023 展示名，默认 密钥 N；仅用户平台元数据，不触发下发） |
 | DELETE | /admin/api-keys/{key_id} | apikeys:write | 直接删除密钥（204，ADR-023：不要求必须保留一把 active）并触发重下发 |
 | PATCH | /admin/api-keys/{key_id}/status | apikeys:write | body {status: active\|disabled} |
 | POST | /admin/api-keys/{key_id}/rotate | apikeys:write | 轮换，返回新明文一次 |
@@ -507,7 +507,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   {rule_ids, skip_until_ms, message}`（无跳过为 null）。
 - 可用性状态词表与判定统一由 `availability.evaluate` 给出：`normal / cooling / closed`，`closed` 优先（ADR-004）。
 
-渲染时关闭/冷却目标会被剔除（E3 实测：AG 健康状态不跨重启持久，所以必须控制面持久化并剔除）。
+渲染时关闭/冷却目标会被剔除（E3 实测：AG 健康状态不跨重启持久，所以必须用户平台持久化并剔除）。
 
 ### 3.6 角色、权限矩阵与管理员账号
 | 方法 | 路径 | 权限 | 说明 |
@@ -679,7 +679,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.5 配置下发
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/config/status | config:read | 数据面当前 hash/listening/detail + active_revision |
+| GET | /admin/config/status | config:read | 基座网关当前 hash/listening/detail + active_revision |
 | POST | /admin/config/apply | body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
 | POST | /admin/config/rollback/{revision_id} | 回滚到指定版本：先 `adapter.rollback(rev_id)`，驱动无历史（重启）则用归档 artifact 走 `apply` 重放；失败归档 status=failed 且旧 active 继续服务，返回 APPLY_FAILED + details.message（见 adapter-spi §4.2） |
 | GET | /admin/config/revisions | 版本历史（点号路径，不是 /admin/config-revisions） |
@@ -694,7 +694,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.6 Playground
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | /admin/playground/stream | SSE 透传数据面，text/event-stream；W9 起在构造响**之前**打开上游请求，非 2xx 返回控制面错误信封（通常 503 `DATA_PLANE_UNAVAILABLE`，`details.upstream_status` 为上游真实状态），不再把 401/404/503 伪装成 200 空 SSE。转发地址与对话端点来自适配器 `client_contract()`（ADR-029 ticket 04，`endpoint_for("chat.completions")`；适配器无对话端点时 409 `CONFLICT`），系统层不硬编数据面端口与路径 |
+| POST | /admin/playground/stream | SSE 透传基座网关，text/event-stream；W9 起在构造响**之前**打开上游请求，非 2xx 返回用户平台错误信封（通常 503 `DATA_PLANE_UNAVAILABLE`，`details.upstream_status` 为上游真实状态），不再把 401/404/503 伪装成 200 空 SSE。转发地址与对话端点来自适配器 `client_contract()`（ADR-029 ticket 04，`endpoint_for("chat.completions")`；适配器无对话端点时 409 `CONFLICT`），系统层不硬编基座网关端口与路径 |
 
 body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 
@@ -768,7 +768,7 @@ seed/CRUD 只写密钥行），跑脚本只会补 `multikey_semantics=v2` 标记
 
 ## 7. 跨域（CORS）
 
-默认是**单端口同源部署**：`cd web && npm run build` 的产物由控制面在 `http://localhost:3700` 直接托管
+默认是**单端口同源部署**：`cd web && npm run build` 的产物由用户平台在 `http://localhost:3700` 直接托管
 （SPA 深链回退 index.html；`/admin`、`/api`、`/openapi.json`、`/docs` 仍走 JSON/文档，不会被回退成 HTML）。
 前端 `API_BASE` 默认空串（相对路径），因此不触发 CORS。
 

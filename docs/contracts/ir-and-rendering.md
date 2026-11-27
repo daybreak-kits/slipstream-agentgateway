@@ -69,8 +69,8 @@ class PoliciesSpec:
     remote_rate_limit: RemoteRateLimitPolicySpec | None = None  # 无安全面 -> error
 ```
 
-- `PoliciesSpec.cors` 是**控制面管理 API** 的浏览器 CORS，不进数据面；
-  数据面必须显式设 `data_plane_cors`。
+- `PoliciesSpec.cors` 是**用户平台管理 API** 的浏览器 CORS，不进基座网关；
+  基座网关必须显式设 `data_plane_cors`。
 - `GuardrailsSpec`（`items[]` 的 key/supported/since_version/note/verified）是
   **能力矩阵**，不是配置；真正的护栏在 `policies.guardrails` 与
   `models[].guardrails`。
@@ -81,12 +81,12 @@ class PoliciesSpec:
 
 采用 agentgateway 官方语义：**数值小优先**。
 
-- 同 priority 的目标是一组；组间按 priority 升序尝试；同组内由数据面 P2C
+- 同 priority 的目标是一组；组间按 priority 升序尝试；同组内由基座网关 P2C
   （健康 + 延迟）选一个，整组降级才下移（ADR-003/ADR-012）。
 - failover 渲染前做 `sort_targets()`（稳定排序），同 priority 保持 builder
   顺序，渲染顺序可复现。
-- 控制面校验：priority 必须是**整数且 >= 0**；`True/False`、负数、小数都拒绝。
-  AG 的 `--validate-only` 会放行 0，所以 `>= 0` 由控制面自己保证（E8）。
+- 用户平台校验：priority 必须是**整数且 >= 0**；`True/False`、负数、小数都拒绝。
+  AG 的 `--validate-only` 会放行 0，所以 `>= 0` 由用户平台自己保证（E8）。
 - **旧数据迁移方向唯一**：旧系统「数值大优先」的 N 迁移为
   `maxPriority - N`（`ir.legacy_priority_to_v2(priority, max_priority)`）。
   迁移后 0 表示最高优先级。
@@ -319,8 +319,8 @@ agentgateway --validate-only -f config.yaml
 - MCP 仅通过解析/validate；实际代理行为、鉴权与 SSE 语义未在运行期验证。
 - 全局 transformations 不能同时承载普通与 conditional 规则：这是 1.7
   解析限制，UI 需要拆成 model 级 + 仅 conditional 的全局块。
-- 逐用户预付余额由控制面账本执行；数据面只有全局 rpm/tpm 规则，重启清零
-  （E12），UI 不得把余额说成数据面强一致。
+- 逐用户预付余额由用户平台账本执行；基座网关只有全局 rpm/tpm 规则，重启清零
+  （E12），UI 不得把余额说成基座网关强一致。
 - `displayName` / `modelAliases` / `maxBufferSize` /
   `remoteRateLimit` 在 1.7 无配置面，相关字段只能报错或 warning；retry 例外，
   只能走顶层 `policies[]` 的路由级条目（ADR-024）。

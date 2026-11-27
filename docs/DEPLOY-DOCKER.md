@@ -4,8 +4,8 @@
 
 - 用户平台 HTTP（管理台 + 管理接口）：容器内 `0.0.0.0:3700`，宿主只发布到 `127.0.0.1:3700`（端口可用 `SLIPSTREAM_PORT` 改）；远程访问经同一台机器的反向代理，见「反向代理与 HTTPS」。
 - PostgreSQL 16：用户平台主数据、账本、日志查询全部走 Postgres。
-- agentgateway 1.7.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与数据面容器使用。
-- 数据面容器默认等待 `/data/ag-config/config.yaml` 出现后启动；首次需要先在管理台保存并下发配置。
+- agentgateway 1.7.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与基座网关容器使用。
+- 基座网关容器默认等待 `/data/ag-config/config.yaml` 出现后启动；首次需要先在管理台保存并下发配置。
 - 基座网关自带的三个监听：管理 `0.0.0.0:15000`（compose 不发布，只在容器网络内）、指标 `off`、就绪 `off`；变量见「基座网关自带的三个监听」。
 - 遥测：基座网关把 OTLP 推到 `http://app:4318`（容器内用服务名 `app`），接收端绑 `0.0.0.0`，共享令牌占位值必须改；见「遥测地址与共享令牌」。
 - 默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时显式设为 `1`。
@@ -78,7 +78,7 @@ curl -sS -b /tmp/slipstream.cookies -H 'Content-Type: application/json' \
 
 ## 基座网关自带的三个监听
 
-基座网关除 3600 数据面外还有三个监听，compose 通过环境变量给出（值写「地址:端口」或 `off`）：
+基座网关除 3600 基座网关外还有三个监听，compose 通过环境变量给出（值写「地址:端口」或 `off`）：
 
 | 变量 | Docker 默认 | 说明 |
 |---|---|---|
@@ -111,11 +111,11 @@ docker compose exec db psql -U slipstream -d slipstream -c 'select count(*) from
 docker compose exec app python -c "import psycopg; print(psycopg.__version__)"
 ```
 
-用户平台日志里不应出现 SQLite 路径；`/api/v1/health` 应返回 `{"status":"ok"}`（适配器名与数据面端口在登录后的 `/api/v1/gateway/runtime`）。W8 修复后 `/admin/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
+用户平台日志里不应出现 SQLite 路径；`/api/v1/health` 应返回 `{"status":"ok"}`（适配器名与基座网关端口在登录后的 `/api/v1/gateway/runtime`）。W8 修复后 `/admin/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
 
-## 数据面
+## 基座网关
 
-下发配置后，`gateway` 容器读取 `appdata` 卷里的 `config.yaml` 并启动 3600 数据面。真实客户端请求打到 `http://<host>:3600`；Windows 侧同样用 `localhost:3600`：
+下发配置后，`gateway` 容器读取 `appdata` 卷里的 `config.yaml` 并启动 3600 基座网关。真实客户端请求打到 `http://<host>:3600`；Windows 侧同样用 `localhost:3600`：
 
 ```bash
 curl http://127.0.0.1:3600/v1/models \
@@ -143,7 +143,7 @@ docker compose down -v       # 删除 Postgres 与配置数据，重新初始化
 - `SLIPSTREAM_SECRET_KEY` 要在空库首次启动前设好：一旦用它加过密就不能再换，换了解不开库里已有的密钥（启动会直接报错）。
 - `SLIPSTREAM_SEED_DEMO` 默认已为 `0`；只有需要演示数据时才设为 `1`，演示数据不要用于生产。
 - 生产环境还要给 `appdata`、Postgres 卷做备份。
-- 真实上游需要可访问的公网/内网地址；数据面容器与上游之间的 TLS 证书由管理台配置的 `tls.root` 提供。
-- 若只验证用户平台，可先不配置数据面；`gateway` 会保持等待状态，不影响管理台。
-- 已知限制：`/admin/config/status` 的 `listening` 字段对真实 agentgateway 适配器目前恒为 false（SPI 的 status 未设置 listening）；配置是否生效应以 `config_hash` 与 `active_revision` 为准，不影响数据面。
+- 真实上游需要可访问的公网/内网地址；基座网关容器与上游之间的 TLS 证书由管理台配置的 `tls.root` 提供。
+- 若只验证用户平台，可先不配置基座网关；`gateway` 会保持等待状态，不影响管理台。
+- 已知限制：`/admin/config/status` 的 `listening` 字段对真实 agentgateway 适配器目前恒为 false（SPI 的 status 未设置 listening）；配置是否生效应以 `config_hash` 与 `active_revision` 为准，不影响基座网关。
 - 已知限制：Docker 里使用日志的尝试链依赖上面「遥测地址与共享令牌」的三项；旧版 `docker-compose.yml` 或自己拼的编排没设这三项时，基座网关会把遥测推到自己的回环，尝试链为空（2026-11-26 已用隔离容器实测：回环收不到、改 `http://app:4318` 后收得到）。
