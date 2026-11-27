@@ -109,10 +109,7 @@ export function UsersPanel({
   const [status, setStatus] = useState("all");
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "desc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   const listQuery = useQuery({
     queryKey: ["admin-users-list", roleFilter, search, status, offset, pageSize, sortParam],

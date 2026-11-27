@@ -288,7 +288,12 @@ export function modelRowRank(row: { enabled: boolean; availability?: ModelAvaila
   return row.availability?.state === "closed" || !row.enabled;
 }
 
-/** 批量动作结果（后端逐条回报 changed/missing/failed）：统一走保存反馈的文案。 */
+/**
+ * 批量动作结果（后端回报 changed/missing/failed）：统一走保存反馈的文案。
+ *
+ * 批量启停/冷却仍逐条，所以还有「部分完成」；批量删除是整批成败——被拒时后端直接
+ * 返 409（文案里已写明哪个删不掉、为什么），走 `onError`，不会进到这里。
+ */
 export function reportBatchResult(result: ModelBatchResult): void {
   const notes: string[] = [];
   if (result.missing.length > 0) notes.push(result.missing.length + " 个已不存在");

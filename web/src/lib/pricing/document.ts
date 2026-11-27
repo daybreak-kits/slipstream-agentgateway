@@ -25,6 +25,8 @@ const ROW_FIELDS = [
   "id",
   "name",
   "model_type",
+  // W10 乙-6：行版本号（带上才做版本冲突保护），后端导入接口已接受。
+  "version",
   "cost_input_per_1m",
   "cost_output_per_1m",
   "markup",
@@ -41,6 +43,8 @@ export interface PriceDocumentRow {
   id: string | null;
   name: string | null;
   model_type: string | null;
+  /** 行版本号：缺省 = 不带版本号（无条件写；跨页勾选的批量改价就是这样）。 */
+  version?: number;
   cost_input_per_1m: string | null;
   cost_output_per_1m: string | null;
   markup: string | null;
@@ -106,6 +110,16 @@ function costValue(value: unknown, field: string, problems: string[]): string | 
     return null;
   }
   return text;
+}
+
+/** 行版本号（W10 乙-6）：null/缺省 = 不带；否则必须是正整数。 */
+function versionValue(value: unknown, problems: string[]): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    problems.push("version 必须是正整数");
+    return null;
+  }
+  return value;
 }
 
 /** 倍率：null/空白 = 不改；否则必须是 (0, 100] 的数字。返回规范化字符串或 null。 */
@@ -232,6 +246,7 @@ function parseDocumentBody(
     const id = optionalText(item.id, "id", locatorProblems);
     const name = optionalText(item.name, "name", locatorProblems);
     const modelType = optionalText(item.model_type, "model_type", problems);
+    const version = versionValue(item.version, problems);
     const costInput = costValue(item.cost_input_per_1m, "cost_input_per_1m", problems);
     const costOutput = costValue(item.cost_output_per_1m, "cost_output_per_1m", problems);
     const markup = markupValue(item.markup, problems);
@@ -263,6 +278,7 @@ function parseDocumentBody(
       id,
       name,
       model_type: modelType,
+      ...(version !== null ? { version } : {}),
       cost_input_per_1m: costInput,
       cost_output_per_1m: costOutput,
       markup,

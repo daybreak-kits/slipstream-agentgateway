@@ -129,7 +129,9 @@ export function NotificationCenter() {
   const all = notifications.data?.items ?? [];
   const shown = filterNotifications(all, filter);
   const readIds = useReadNotificationIds();
-  const unread = unreadNotificationCount(all, readIds, notifications.data?.unread_count);
+  // W10 乙-4：只算「本次接口返回、且本地没标过」的条目。后端 unread_count 是
+  // 全库未读数，减本页已读会算出负数或虚高（老 id 早被裁掉），不再参与。
+  const unread = unreadNotificationCount(all, readIds);
 
   const onOpenItem = (item: NotificationItem) => {
     markNotificationRead(item.id);

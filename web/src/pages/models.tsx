@@ -4,13 +4,7 @@ import { toast } from "@/lib/notify";
 import { queryOptions } from "@/lib/query-options";
 import { useMatch, useNavigate } from "react-router-dom";
 
-import {
-  SAVE_PENDING_LABEL,
-  SaveSlowHint,
-  announceSaveApplied,
-  announceSaveFailed,
-  announceSavePartial,
-} from "@/lib/save-feedback";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 
 import {
   coolingUntil,
@@ -23,7 +17,6 @@ import {
   useAvailabilityRulesQuery,
   useBatchMutation,
 } from "@/components/models/availability";
-import { Field } from "@/components/models/field";
 import {
   isImageType,
   MODEL_TYPES,
@@ -32,6 +25,7 @@ import {
 } from "@/components/models/model-vocab";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { PublicModelEditor } from "@/components/models/public-model-editor";
+import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { usePublicPrices } from "@/components/pricing/queries";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { PageHeader } from "@/components/layout/page-header";
@@ -40,15 +34,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { HoverInfo } from "@/components/ui/hover-info";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { Tabs } from "@/components/ui/tabs";
@@ -61,7 +47,6 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { PricingTab } from "@/components/pricing/pricing-tab";
 import { usePermissions } from "@/lib/permissions";
 import { usePageTab } from "@/lib/use-page-tab";
-import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { PublicModel, PublicModelPrice, UpstreamModel } from "@/types";
 
@@ -76,181 +61,6 @@ async function copyText(text: string): Promise<void> {
   } catch {
     toast.error("复制失败", { description: "浏览器拒绝了剪贴板访问" });
   }
-}
-
-// ---------------------------------------------------------------- 批量改价
-
-/** 批量改价：入 / 出 / 倍率留空 = 不修改；前端逐条 PATCH 现有
- * PATCH /api/v1/upstream-models/{id}（该端点接受这三个字段，未提供的字段保持不变）。 */
-function BatchPriceDialog({
-  ids,
-  versions,
-  onDone,
-  onClose,
-}: {
-  ids: string[];
-  /** 当前页行版本（跨页选中的历史行没有版本，按无条件写处理）。 */
-  versions: ReadonlyMap<string, number>;
-  onDone: () => void;
-  onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const [input, setInput] = useState("");
-  const [output, setOutput] = useState("");
-  const [markup, setMarkup] = useState("");
-  const numeric = (raw: string): number | null => {
-    const text = raw.trim();
-    if (text === "") return null;
-    const n = Number(text);
-    return Number.isFinite(n) ? n : Number.NaN;
-  };
-  const inNum = numeric(input);
-  const outNum = numeric(output);
-  const markupNum = numeric(markup);
-  const invalid =
-    Number.isNaN(inNum) ||
-    (inNum !== null && inNum < 0) ||
-    Number.isNaN(outNum) ||
-    (outNum !== null && outNum < 0) ||
-    Number.isNaN(markupNum) ||
-    (markupNum !== null && (markupNum <= 0 || markupNum > 100));
-  const nothingFilled = input.trim() === "" && output.trim() === "" && markup.trim() === "";
-
-  // W4-G 弹窗草稿守卫（D11 统一实现）：填了内容后 Esc/遮罩/取消先确认「放弃修改？」。
-  const guard = useDialogDraftGuard({
-    dirty: !nothingFilled,
-    onClose,
-    description: "弹窗内已填的批量价目不会写入任何模型，关闭后将丢失。",
-  });
-
-  const apply = useMutation({
-    mutationFn: async () => {
-      const body: Record<string, unknown> = {};
-      if (input.trim() !== "") body.cost_input_per_1m = input.trim();
-      if (output.trim() !== "") body.cost_output_per_1m = output.trim();
-      if (markup.trim() !== "") body.markup = markup.trim();
-      const results = await Promise.allSettled(
-        ids.map((id) => {
-          const version = versions.get(id);
-          return controlPlane.models.updateUpstreamModel(id, {
-            ...body,
-            ...(version !== undefined ? { version } : {}),
-          } as never);
-        }),
-      );
-      const failed = results.filter((r) => r.status === "rejected").length;
-      const firstError = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-      return { total: results.length, failed, firstError: firstError?.reason as Error | undefined };
-    },
-    onSuccess: ({ total, failed, firstError }) => {
-      if (failed === 0) announceSaveApplied("批量改价完成，已变更 " + total + " 个");
-      else {
-        announceSavePartial(
-          "已变更 " +
-            (total - failed) +
-            " 个；" +
-            failed +
-            " 个没有生效" +
-            (firstError ? "：" + firstError.message : ""),
-        );
-      }
-      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
-      onDone();
-      onClose();
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
-
-  return (
-    <>
-      <Dialog
-        open
-        onOpenChange={(v) => {
-          if (!v) guard.requestClose();
-        }}
-      >
-        <DialogContent
-          className="max-w-md"
-          onSubmit={() => apply.mutate()}
-          submitDisabled={invalid || nothingFilled || apply.isPending}
-        >
-          <DialogHeader>
-            <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
-          </DialogHeader>
-          <p className="text-2xs text-faint">
-            逐条写入模型行进价（现行权威，ADR-020）；留空的字段保持每行原值不变。缓存价在价目页维护，不在本弹窗。
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <Field
-              label="输入成本 / 1M"
-              hint={
-                Number.isNaN(inNum) || (inNum !== null && inNum < 0)
-                  ? "必须是非负数字"
-                  : "单价，留空不动"
-              }
-            >
-              <Input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="留空不动"
-                className="tnum"
-              />
-            </Field>
-            <Field
-              label="输出成本 / 1M"
-              hint={
-                Number.isNaN(outNum) || (outNum !== null && outNum < 0)
-                  ? "必须是非负数字"
-                  : "单价，留空不动"
-              }
-            >
-              <Input
-                value={output}
-                onChange={(e) => setOutput(e.target.value)}
-                placeholder="留空不动"
-                className="tnum"
-              />
-            </Field>
-            <Field
-              label="倍率"
-              hint={
-                markupNum !== null && (markupNum <= 0 || markupNum > 100)
-                  ? "必须是 (0, 100]"
-                  : "留空不动"
-              }
-            >
-              <Input
-                value={markup}
-                onChange={(e) => setMarkup(e.target.value)}
-                placeholder="留空不动"
-                className="tnum"
-              />
-            </Field>
-          </div>
-          <SaveSlowHint pending={apply.isPending} />
-          {(invalid || nothingFilled) && (
-            <p className="text-2xs text-faint">
-              {nothingFilled
-                ? "先填写至少一项成本或倍率，按钮才可用。"
-                : "有字段格式不对：按上方提示修正后按钮才可用。"}
-            </p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose}>
-              取消
-            </Button>
-            <Button
-              disabled={invalid || nothingFilled || apply.isPending}
-              onClick={() => apply.mutate()}
-            >
-              {apply.isPending ? SAVE_PENDING_LABEL : "应用到所选 " + ids.length + " 个"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {guard.confirmNode}
-    </>
-  );
 }
 
 // ---------------------------------------------------------------- 上游模型 Tab
@@ -271,10 +81,7 @@ function UpstreamTab() {
   const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "asc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
   const q = useQuery({
@@ -563,8 +370,12 @@ function UpstreamTab() {
   ];
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
-    batch.mutate({ ids: Array.from(selected), action });
-    setSelected(new Set());
+    // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
+    // 操作者去掉删不掉的那几行再提交；批量启停与冷却仍逐条，失败时同样留下勾选。
+    batch.mutate(
+      { ids: Array.from(selected), action },
+      { onSuccess: () => setSelected(new Set()) },
+    );
   };
 
   // W4-H：「同步 models.dev」是常驻工具条动作（不依赖勾选），与批量按钮并存。
@@ -748,10 +559,7 @@ function PublicTab() {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "asc",
-  });
+  const [sort, setSort] = useState<ServerSortState | null>(null);
   const sortParam = serverSortParam(sort);
   // 服务端列表（票 53）：搜索/排序/翻页走请求，返回当前页与总数。
   const q = useQuery({
@@ -1038,8 +846,12 @@ function PublicTab() {
   ];
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
-    batch.mutate({ ids: Array.from(selected), action });
-    setSelected(new Set());
+    // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
+    // 操作者去掉删不掉的那几行再提交；批量启停与冷却仍逐条，失败时同样留下勾选。
+    batch.mutate(
+      { ids: Array.from(selected), action },
+      { onSuccess: () => setSelected(new Set()) },
+    );
   };
 
   const toolbarEnd = canWrite ? (

@@ -535,19 +535,14 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
 
   const batchDelete = useMutation({
     mutationFn: () => controlPlane.upstreams.batchDeleteKeys(upstreamId, { ids: [...selected] }),
+    // W10 乙-8：批量删除要么都删、要么都不删。删不掉时后端返 409（文案里已写明
+    // 哪几把、为什么），走 onError；成功时 deleted 就是本次全部。
     onSuccess: (result) => {
-      const failedItems = result.items.filter((item) => !item.ok);
-      const parts = ["删除 " + result.deleted + " 把"];
-      if (failedItems.length > 0) {
-        const firstError = failedItems[0]?.error ?? "没有生效";
-        parts.push("未删 " + failedItems.length + " 把（" + firstError + "）");
-        announceSavePartial(parts.join(" · "));
-      } else {
-        announceSaveApplied(parts.join(" · "));
-      }
+      announceSaveApplied("已删除 " + result.deleted + " 把密钥");
       setSelected(new Set());
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const toggle = (id: string) => {

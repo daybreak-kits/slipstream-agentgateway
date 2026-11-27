@@ -54,18 +54,17 @@ export function markAllRead(ids: readonly string[], itemIds: readonly string[]):
 }
 
 /**
- * 未读数：接口返回的总数（分页时可能是后端 unread_count）减去本页已读。
- * 不传总数时按当前页条目算；旧已读 id 不会让计数变负。
+ * 未读数：只算本次接口返回、且本地没标过已读的条目（W10 乙-4）。
+ *
+ * 不再接后端的 unread_count：那是全库未读数，与本页条目对不上，
+ * 减去本页已读会算出负数或虚高；已读 id 也被上限裁过，老 id 早已不在。
  */
 export function unreadNotificationCount(
   items: readonly { id: string }[],
   readIds: readonly string[],
-  reportedUnreadCount?: number,
 ): number {
   const read = new Set(readIds);
-  const readShown = items.reduce((count, item) => (read.has(item.id) ? count + 1 : count), 0);
-  const total = reportedUnreadCount ?? items.length;
-  return Math.max(0, total - readShown);
+  return items.reduce((count, item) => (read.has(item.id) ? count : count + 1), 0);
 }
 
 function load(): string[] {

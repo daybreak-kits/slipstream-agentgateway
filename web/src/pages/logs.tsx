@@ -46,6 +46,7 @@ import {
 } from "@/components/time-range-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
@@ -682,19 +683,24 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
               >
                 {item.requested_model || item.upstream_model || "-"}
               </p>
+              {/* W10 乙-3（w10-w3-api-contract 第 196 行）：点开显示两个名字和一句提示。
+                  原生 title 只有鼠标能读，触屏与键盘读不到，改用统一 HoverInfo。 */}
               {mismatch ? (
-                <Badge
-                  tone="warning"
-                  title={
-                    MODEL_MISMATCH_HINT +
-                    " 请求：" +
-                    mismatch.requested +
-                    " / 应答：" +
-                    mismatch.responded
+                <HoverInfo
+                  side="top"
+                  align="start"
+                  label="模型说明：请求与应答的模型不一致"
+                  content={
+                    <div className="space-y-1">
+                      <div>{MODEL_MISMATCH_HINT}</div>
+                      <div>
+                        请求：{mismatch.requested} 应答：{mismatch.responded}
+                      </div>
+                    </div>
                   }
                 >
-                  模型不一致
-                </Badge>
+                  <Badge tone="warning">模型不一致</Badge>
+                </HoverInfo>
               ) : null}
               {item.has_attempts && attemptsCount > 0 ? (
                 <RequestAttemptChainPopover

@@ -153,11 +153,21 @@ export interface HttpRequester {
  * 写操作（非 GET）保留右上角 toast：用户刚做了一个动作，需要即时反馈。
  * request_id 进描述但不进去重键：后端每次请求都会生成新的 id。
  */
+/** 后端说明里带汉字（一句用户读得懂的话），而不是 API_ERROR 这类笼统代码。 */
+const HAS_CJK = /[\u4e00-\u9fff]/;
+
 export function reportFailure(err: ApiError, isQuery: boolean): void {
   const description =
     err.code + "：" + err.message + (err.requestId ? "（request_id " + err.requestId + "）" : "");
+  // W10 乙-5：后端给的中文说明直接当标题（用户读得懂的那句），描述只留错误码与
+  // request_id；说明是英文/空（笼统失败）时维持「请求失败」+ 完整描述。只改措辞，不改行为。
+  const readable = HAS_CJK.test(err.message);
   if (!isQuery) {
-    toast.error("请求失败", { description });
+    toast.error(readable ? err.message : "请求失败", {
+      description: readable
+        ? err.code + (err.requestId ? "（request_id " + err.requestId + "）" : "")
+        : description,
+    });
     return;
   }
   pushErrorNotificationOnce({

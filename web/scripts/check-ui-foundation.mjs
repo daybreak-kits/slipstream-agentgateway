@@ -1503,12 +1503,18 @@ check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 
 check("模型管理：两张表都接入行色与关闭置尾（rowTone + closedLast 走同一套模型可用性语义）", () => {
   const text = read("src/pages/models.tsx");
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
-  const lastCalls = (text.match(/closedLast=\{modelRowRank\}/g) ?? []).length;
+  // 票 53：两张表改成服务端分页后，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
+  const lastCalls = (text.match(/useState<ServerSortState \| null>\(null\)/g) ?? []).length;
   expect(
     toneCalls >= 2,
     "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）",
   );
-  expect(lastCalls >= 2, "两张表都必须传 closedLast={modelRowRank}（当前 " + lastCalls + " 处）");
+  expect(
+    lastCalls >= 2,
+    "两张表都必须把默认排序交给服务端：useState<ServerSortState | null>(null)（当前 " +
+      lastCalls +
+      " 处）",
+  );
   const vocab = read("src/components/models/availability.ts");
   expect(
     vocab.includes("modelRowTone") && vocab.includes("modelRowRank"),
@@ -1656,9 +1662,10 @@ check("连接密钥：状态列只表达启停 → 删除重复状态列；关�
     !text.includes('accessorKey: "status"'),
     "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
   );
+  // 票 53：密钥表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
   expect(
-    text.includes("closedLast={keyClosedLast}"),
-    "连接密钥必须传 closedLast={keyClosedLast}（关闭密钥默认置尾）",
+    text.includes("useState<ServerSortState | null>(null)"),
+    "连接密钥必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭密钥默认置尾）",
   );
   expect(
     text.includes("rowTone={keyRowTone}"),
@@ -1673,9 +1680,14 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
     "用户表不得保留状态列（与操作列启停按钮重复；spec C11）",
   );
   expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
+  // 票 53：列表视图改成服务端分页，关闭置尾由服务端做；树视图仍在浏览器里按层级排。
   expect(
-    text.includes('closedLast={view === "list" ? userClosedLast : undefined}'),
-    "closedLast 必须只在不列表视图传入：树视图保持层级顺序不置尾（user story 42）",
+    text.includes("useState<ServerSortState | null>(null)"),
+    "列表视图必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭用户默认置尾）",
+  );
+  expect(
+    text.includes("buildTreeRows"),
+    "树视图仍要按层级排（buildTreeRows），不置尾（user story 42）",
   );
   expect(
     text.includes("rowTone={userRowTone}"),
@@ -1683,7 +1695,12 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
   );
   // 状态没跟着列一起丢：关闭/已删除由行底色与操作文案表达。
   expect(text.includes("已删除"), "已删除用户仍要在操作列给出「已删除」文案");
-  expect(text.includes('disabledNow ? "启用" : "关闭"'), "操作列的启停文案必须随状态切换");
+  // 票 69：禁用是静默的（不可关闭时直接写明原因），启停不再挤在同一个三元里；
+  // 意图不变：操作列同时有「启用」「关闭」两个动作，文案随状态切换。
+  expect(
+    text.includes('action="enable"') && text.includes('action="disable"'),
+    "操作列的启停文案必须随状态切换",
+  );
 });
 
 check("上游渠道：状态列已下线（与操作列启停重复），状态由行底色 + 操作文案 + 名称徽标表达", () => {
@@ -1693,19 +1710,21 @@ check("上游渠道：状态列已下线（与操作列启停重复），状态�
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
   );
-  expect(text.includes("partitionClosedLast("), "关闭上游仍要整页置尾");
+  // 票 53：上游渠道表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
+  expect(
+    text.includes("useState<ServerSortState | null>(null)"),
+    "上游渠道必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭上游默认置尾）",
+  );
 });
 
-check("上游渠道：server 分页模式页面层先分区再切片——关闭行排到最后一页，行色微灰", () => {
+check("上游渠道：server 分页模式由服务端置尾，页面不再分区", () => {
   const text = read("src/pages/upstreams.tsx");
+  // 票 53：置尾由服务端做，页面层不得再分区（页面只见当前页，分区无处可置尾）。
   expect(
-    text.includes('from "@/lib/table-order"'),
-    "上游渠道必须在页面层引入 partitionClosedLast（server 模式 DataTable 只见当前页）",
+    !text.includes("partitionClosedLast("),
+    "页面层不得再自己分区：关闭置尾已由服务端做（票 53）",
   );
-  expect(
-    text.includes("partitionClosedLast("),
-    "pagedRows 必须先分区再 slice：关闭上游整页置尾，而不是只在当前页内置尾",
-  );
+  expect(text.includes("serverSortParam(sort)"), "默认排序必须交给服务端：serverSortParam(sort)");
   expect(
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
@@ -1758,9 +1777,14 @@ check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/A
     !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
     "PriceTable 不得再从 lucide 引两态 ArrowUp/ArrowDown 做排序指示",
   );
+  // 票 53：改成服务端排序后，方向是先算出 direction 再传给 SortIndicator。
   expect(
-    /<SortIndicator direction=\{sortKey === col\.key \? sortDir : false\} \/>/.test(text),
+    /<SortIndicator direction=\{direction\} \/>/.test(text),
     "未排序态必须渲染 direction=false（常驻 ArrowUpDown），不能只在激活时出图标",
+  );
+  expect(
+    text.includes(": false"),
+    "未排序分支必须回 false（两处：服务端列未激活、客户端列未激活）",
   );
 });
 
@@ -1964,19 +1988,23 @@ check("数字格式：金额表格两位、单请求均值四位、取消六位�
   expect(fmt.fmtMoney(1_500_000, "USD") === "$1.50", "币种符号按 currency 选择");
   expect(fmt.fmtMoney(null) === "-", "金额缺值显示「-」，不渲染 0");
   expect(fmt.fmtMoneyAvg(3_400, "CNY") === "¥0.0034", "单请求金额/均值必须四位小数");
-  expect(fmt.fmtMoneyAvg(1_234_567) === "¥1.2346", "单请求金额四位小数四舍五入");
+  expect(fmt.fmtMoneyAvg(1_234_567, "CNY") === "¥1.2346", "单请求金额四位小数四舍五入");
+  // 票 68：不传币种时取的是报表币种，检查环境里不一定是人民币，断言要显式传币种；fmtCny 已随票 68 删除。
   expect(
-    fmt.fmtMoney6 === undefined && fmt.fmtYuan === undefined && fmt.fmtMicroYuan === undefined,
-    "6 位小数与旧别名必须删除",
+    fmt.fmtMoney6 === undefined &&
+      fmt.fmtYuan === undefined &&
+      fmt.fmtMicroYuan === undefined &&
+      fmt.fmtCny === undefined,
+    "6 位小数、旧别名与 fmtCny 必须删除",
   );
-  expect(fmt.fmtCny(2_000_000) === "¥2.00", "fmtCny 仍走两位小数");
 });
 
 check("数字格式：单价 2 位、不足 0.01 升 4 位；单价统一从 lib/format 出", async () => {
   const fmt = await load("/src/lib/format.ts");
-  expect(fmt.fmtPricePerM("2") === "¥2.00/M", "模型行进价两位小数 + /M");
-  expect(fmt.fmtPricePerM("0.005") === "¥0.0050/M", "不足 0.01 的单价必须升到 4 位");
-  expect(fmt.fmtPricePerM(null) === "-", "未配置单价显示「-」");
+  // 票 68：不传币种时取报表币种，断言必须显式传 "CNY"。
+  expect(fmt.fmtPricePerM("2", "CNY") === "¥2.00/M", "模型行进价两位小数 + /M");
+  expect(fmt.fmtPricePerM("0.005", "CNY") === "¥0.0050/M", "不足 0.01 的单价必须升到 4 位");
+  expect(fmt.fmtPricePerM(null, "CNY") === "-", "未配置单价显示「-」");
   expect(fmt.fmtPriceAmount("2", "USD") === "$2.00", "公开模型售价按币种两位小数");
   expect(fmt.fmtUnitPriceMicro(2_000_000, "CNY") === "¥2.00", "微单位单价按两位小数展示");
   expect(fmt.fmtUnitPriceMicro(5_000, "CNY") === "¥0.0050", "微单位小单价升到四位");
@@ -2710,11 +2738,13 @@ check("成员编排：展示名统一「上游渠道/模型」，术语不单用
     flow,
     [
       "优先级",
-      "搜索上游渠道或模型",
+      // 票 53：候选区改成输入即搜索的服务端搜索框（AsyncCombobox），候选 chip 不再全量渲染。
+      "AsyncCombobox",
+      "输入上游渠道或模型名搜索",
+      "候选由服务端按关键词分页返回（每页 25 条）",
       'data-slot="member-table"',
       'data-slot="member-table-head"',
       'data-slot="member-row"',
-      'data-slot="member-candidate-chip"',
       "@/components/ui/button",
       "末位兜底",
     ],
@@ -2723,11 +2753,17 @@ check("成员编排：展示名统一「上游渠道/模型」，术语不单用
   for (const file of [
     "src/components/models/member-chip.ts",
     "src/components/models/member-chip-flow.tsx",
-    "src/components/models/member-editor.tsx",
+    // 票 53/整页编辑（W5）：点击展开式的 member-editor.tsx 已删除，成员编辑直接落在成员行上。
     "src/components/models/public-model-page.tsx",
   ]) {
     const text = read(file);
-    expect(!text.includes('" · "'), file + " 仍在用「模型名 · 上游名」拼接成员名");
+    // 票 53：候选搜索框的副标题是「模型类型 · 上游渠道」，是说明文字、不是成员名，扫描时排除；
+    // 成员展示名一律走 memberChipLabel（「上游渠道/模型」）。
+    const scanned = text
+      .split("\n")
+      .filter((line) => !line.includes("model_type +"))
+      .join("\n");
+    expect(!scanned.includes('" · "'), file + " 仍在用「模型名 · 上游名」拼接成员名");
     expect(!/(?<!上游)渠道/.test(text), file + " 出现单用「渠道」，UI 文案必须写「上游渠道」");
   }
 });
@@ -3280,7 +3316,7 @@ check(
 );
 
 // ---------- 十、公开模型成员编排行内编辑与分组候选（W6 ticket 15）----------
-check("成员编排行内编辑：行内字段按策略收敛、候选按上游分组 chip、搜索固定滚动区外", () => {
+check("成员编排行内编辑：行内字段按策略收敛、候选走服务端搜索", () => {
   const flow = read("src/components/models/member-chip-flow.tsx");
   // 行内编辑（W9 横向小卡片）：三项字段始终渲染，非当前策略的字段 disabled 并带中文提示，
   // 标签全部中文（优先级/权重/条件），不再用 priority/weight/when 英文 aria-label。
@@ -3309,64 +3345,29 @@ check("成员编排行内编辑：行内字段按策略收敛、候选按上游�
     "候选区不得再用 Combobox 单控件（票15 换按上游分组 chip）",
   );
   expect(!flow.includes("MemberChipEditor"), "行内编辑直接落在成员行上，不得保留点击展开式编辑器");
-  // 候选：按上游渠道分组渲染（candidateGroups + filterCandidateGroups 复用），chip 点击即加入。
-  includesAll(
-    flow,
-    [
-      "candidateGroups(",
-      "filterCandidateGroups(",
-      'data-slot="member-candidate-group"',
-      'data-slot="member-candidate-chip"',
-      "加入成员",
-    ],
-    "候选分组 chip",
-  );
-  // 搜索框固定在滚动区外：右栏里搜索框必须出现在 member-scroll 之前（列头槽位）。
-  const right = flow.slice(flow.indexOf('data-slot="member-board-right"'));
-  const searchAt = right.indexOf('aria-label="搜索上游渠道或模型"');
-  const scrollAt = right.indexOf('data-slot="member-scroll"');
-  expect(
-    searchAt >= 0 && scrollAt > searchAt,
-    "候选搜索框必须渲染在 member-scroll 之前（固定在滚动区外）",
-  );
-  // 大列表：候选超预算截断渲染并提供「展开全部」，避免上千模型把页面拉到无限长。
-  includesAll(flow, ["CANDIDATE_CHIP_BUDGET", "展开全部"], "大列表预算截断");
+  // 票 53：候选区改成输入即搜索的服务端搜索框，分组 chip、滚动区外搜索框与前端预算截断一并下线。
+  expect(flow.includes("<AsyncCombobox"), "候选区必须用 AsyncCombobox（输入即搜索）");
+  expect(flow.includes("load={load}"), "候选搜索必须接 load（候选由服务端按关键词分页返回）");
 });
 
 // ---------- W7 ticket 05：已选成员表格化（输入前置 + chevron 展开 + 候选原位 + 列头对齐）----------
 check(
-  "成员表格（W7 票05）：输入前置表头按策略收敛、行内 chevron、候选原位双态、列头对齐槽位",
+  "成员表格（W7 票05）：输入前置表头按策略收敛、行内 chevron、候选服务端搜索、列头对齐槽位",
   async () => {
     const flowView = await load("/src/components/models/member-chip-flow.tsx");
-    const upstreamModels = [
-      {
-        id: "um_01",
-        upstream_id: "up_01",
-        name: "glm-5.3",
-        upstream_name: "zai-01",
-        model_type: "chat",
-        enabled: true,
-        created_at_ms: 0,
-      },
-      {
-        id: "um_02",
-        upstream_id: "up_01",
-        name: "glm-5.3-flash",
-        upstream_name: "zai-01",
-        model_type: "chat",
-        enabled: true,
-        created_at_ms: 0,
-      },
-      {
-        id: "um_03",
-        upstream_id: "up_01",
-        name: "glm-4.6",
-        upstream_name: "zai-01",
-        model_type: "chat",
-        enabled: true,
-        created_at_ms: 0,
-      },
-    ];
+    // 票 53：upstreamModels 已不是 props，成员名从 fallbackNames（id → 上游渠道/模型）取。
+    const fallbackNames = new Map([
+      ["um_01", "zai-01/glm-5.3"],
+      ["um_02", "zai-01/glm-5.3-flash"],
+      ["um_03", "zai-01/glm-4.6"],
+    ]);
+    // 候选由服务端按关键词分页搜索；静态渲染里不会调用 load。
+    const loadCandidates = async () => ({
+      items: [],
+      total: 0,
+      total_capped: false,
+      next_offset: null,
+    });
     const members = [
       { upstream_model_id: "um_01", priority: "1", weight: "2", when: "" },
       { upstream_model_id: "um_02", priority: "2", weight: "1", when: "" },
@@ -3375,10 +3376,10 @@ check(
       render(
         createElement(flowView.MemberChipFlow, {
           members,
-          upstreamModels,
-          fallbackNames: new Map(),
+          fallbackNames,
           mode,
           onChange: () => {},
+          load: loadCandidates,
         }),
       );
     const failover = renderMode("failover");
@@ -3401,22 +3402,8 @@ check(
     );
     expect(failover.includes('aria-expanded="false"'), "chevron 必须 aria-expanded 标记展开态");
     expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
-    // 候选原位双态：全量渲染，已选灰显（data-selected）+ ×（aria-label 变取消选择）。
-    expect(
-      (failover.match(/data-slot="member-candidate-chip"/g) ?? []).length === 3,
-      "候选全量原位渲染",
-    );
-    expect((failover.match(/data-selected="true"/g) ?? []).length === 2, "已选候选必须灰显标记");
-    includesAll(
-      failover,
-      [
-        "取消选择成员 zai-01/glm-5.3",
-        "加入成员 zai-01/glm-4.6",
-        'aria-pressed="true"',
-        'aria-pressed="false"',
-      ],
-      "候选灰显双态",
-    );
+    // 票 53：候选改成服务端搜索框，不再全量原位渲染候选 chip（原「候选原位双态」断言下线）。
+    expect(failover.includes('role="combobox"'), "候选区必须是输入即搜索的 combobox");
     // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-9）之后，y 对齐由浏览器验收断言。
     includesAll(
       failover,
@@ -3840,7 +3827,8 @@ check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行
     "策略列的长解释必须复用统一 HoverInfo 原语（不得用原生 title 或新造浮层）",
   );
   const start = models.indexOf('key: "routing"');
-  const end = models.indexOf('key: "members"');
+  // 票 44 在策略列与成员列之间插了「售价」列，策略列的结束位置改到下一列（上游模型表也有 price 列，从 start 往后找）。
+  const end = models.indexOf('key: "price"', start);
   expect(start >= 0 && end > start, "公开模型列必须保留策略列（key: routing）");
   const routingCell = models.slice(start, end);
   includesAll(
@@ -3886,3 +3874,8 @@ if (failures.length > 0) {
   for (const failure of failures) console.error("- " + failure.name + "：" + failure.message);
   process.exitCode = 1;
 }
+
+// 打印完总结后主动退出：vite 的 esbuild 服务留着 PipeWrap 与两个 Timeout，
+// 进程会一直挂着不退出（实测 120 秒仍未退出）。等标准输出写完再 exit，
+// 这样管道里的输出不会被截断。
+process.stdout.write("", () => process.exit(process.exitCode ?? 0));

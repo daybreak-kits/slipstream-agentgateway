@@ -27,7 +27,8 @@ export function PricingTab() {
         </p>
         <PriceIoActions
           canExport={!isPending && can("upstream_models:read")}
-          canImport={!isPending && can("upstream_models:write")}
+          // W10 乙-7（ADR-016 修订注记）：导入接口要 billing:cost，按钮按同一口径显示。
+          canImport={!isPending && can("upstream_models:write") && can("billing:cost")}
         />
       </div>
 

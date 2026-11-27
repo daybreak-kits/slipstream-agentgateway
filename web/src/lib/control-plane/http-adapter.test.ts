@@ -289,8 +289,23 @@ describe("createHttpRequester", () => {
     await expect(
       createHttpRequester()({ method: "POST", path: "/api/v1/x", body: {} }),
     ).rejects.toBeInstanceOf(ApiError);
+    // W10 乙-5：说明是中文时标题就用它，描述只留错误码与 request_id。
+    expect(toast.error).toHaveBeenCalledWith("服务器异常", {
+      description: "INTERNAL（request_id req_1）",
+    });
+  });
+
+  it("写操作失败：说明是英文/笼统时标题维持「请求失败」（W10 乙-5）", async () => {
+    const body = JSON.stringify({ code: "INTERNAL", message: "internal error" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(body, { status: 500 })),
+    );
+    await expect(
+      createHttpRequester()({ method: "POST", path: "/api/v1/x", body: {} }),
+    ).rejects.toBeInstanceOf(ApiError);
     expect(toast.error).toHaveBeenCalledWith("请求失败", {
-      description: "INTERNAL：服务器异常（request_id req_1）",
+      description: "INTERNAL：internal error",
     });
   });
 

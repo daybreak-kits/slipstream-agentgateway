@@ -238,6 +238,11 @@ export function yuanInput(micro: number): string {
   return (micro / 1_000_000).toFixed(2);
 }
 
+/** 汇率输入框的回填文本，要 6 位小数（micro-USD 折回「1 单位该币种折合多少美元」）。 */
+export function fmtFxRateInput(micro: number): string {
+  return String(Number((micro / 1_000_000).toFixed(6)));
+}
+
 /**
  * 单价金额（DESIGN-AUDIT §5 / W5-D2）：2 位小数；绝对值 < 0.01 时升到 4 位，
  * 避免 0.00 掩盖真实单价（含 0 = 明示零价）；未配置回「—」。

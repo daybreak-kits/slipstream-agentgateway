@@ -19,7 +19,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
-import { fmtMs } from "@/lib/format";
+import { fmtFxRateInput, fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   SAVE_PENDING_LABEL,
@@ -58,11 +58,6 @@ interface RateDraft {
 }
 
 const EMPTY_FORM: FxForm = { mode: "manual", apiUrl: "", extractMode: "field", rules: "{}" };
-
-/** micro-USD 折回「1 单位该币种折合多少美元」的可编辑文本。 */
-function rateText(micro: number): string {
-  return String(Number((micro / 1_000_000).toFixed(6)));
-}
 
 /** 输入文本折成 micro-USD；空/非正按无效处理。 */
 function parseRate(text: string): number | null {
@@ -113,7 +108,9 @@ export function FxSection({
   useEffect(() => {
     if (!data) return;
     setForm(formOf(data));
-    setRates(data.rates.map((row) => ({ currency: row.currency, rate: rateText(row.rate_micro) })));
+    setRates(
+      data.rates.map((row) => ({ currency: row.currency, rate: fmtFxRateInput(row.rate_micro) })),
+    );
   }, [data]);
 
   const serverRates = useMemo(() => {
@@ -158,9 +155,7 @@ export function FxSection({
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: (mutationError) => {
-      setError(
-        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
-      );
+      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
       announceSaveFailed(mutationError);
     },
   });
@@ -188,7 +183,10 @@ export function FxSection({
   const resetAll = () => {
     if (baseline) setForm(baseline);
     setRates(
-      (data?.rates ?? []).map((row) => ({ currency: row.currency, rate: rateText(row.rate_micro) })),
+      (data?.rates ?? []).map((row) => ({
+        currency: row.currency,
+        rate: fmtFxRateInput(row.rate_micro),
+      })),
     );
     setNewCurrency("");
     setError(null);
@@ -440,7 +438,8 @@ function CurrentReportHint({
   if (!known) {
     return (
       <p className="text-2xs text-warning-text">
-        报表币种 {reportCurrency} 还没有汇率：报表与账本暂时按各笔账本币种显示，补上这一行后才会折算。
+        报表币种 {reportCurrency}{" "}
+        还没有汇率：报表与账本暂时按各笔账本币种显示，补上这一行后才会折算。
       </p>
     );
   }
