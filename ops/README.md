@@ -6,7 +6,7 @@
 
 | 路径 | 用途 | 是否入库 |
 |---|---|---|
-| `verify.sh` / `verify.ps1` | 本地门禁一条命令：默认跑全部，`--fast` 给提交前钩子，`--full` 追加有条件才跑项；结尾打印「门禁 / 耗时 / 结果」表 | 是 |
+| `verify.sh` / `verify.ps1` | 本地门禁一条命令：默认跑全部，`--fast` 给提交前钩子，`--full` 追加有条件才跑项，`--perf` 追加性能基准（默认超标即失败，加 `--report-only` 只出报告）；结尾打印「门禁 / 耗时 / 结果」表 | 是 |
 | `checks/` | 质量门禁脚本：API smoke、浏览器验收、交互审计、路由审计、术语审计、mypy 棘轮、分层检查 | 脚本入库，输出不入库 |
 | `checks/.logs/` | 每次运行的报告/截图/临时探针；`.gitignore` 忽略 | 否 |
 | `contract/` | 从 FastAPI OpenAPI 生成前端契约类型与接口契约文档（`gen_ts.py`，`--check` 防手改） | 是 |
@@ -22,6 +22,8 @@
 bash ops/verify.sh            # 默认：后端规范/格式/类型零新增/分层/SQLite 全部测试、生成物、前端类型/规范/单测/三项契约/构建与包体（含看板页预算）、路由审计、术语严格模式
 bash ops/verify.sh --fast     # 提交前快速档（约 20 秒）：ruff check、ruff format --check、npm typecheck、npm lint、npm test、路由审计、术语严格模式
 bash ops/verify.sh --full     # 默认 + 有条件才跑项：PostgreSQL 后端一遍、依赖基座网关二进制的测试
+bash ops/verify.sh --perf     # 默认 + 性能基准（约 20 分钟）：现造 100 万事件的临时基准库，量五个数 + 删模型耗时；超标即失败
+bash ops/verify.sh --perf --report-only   # 同上，但超标只打印不失败（CI 与夜间任务用这一档）
 ```
 
 Windows（脚本本身必须保存为 UTF-8 with BOM + CRLF，PowerShell 5.1 的 here-string 与中文输出依赖它；编辑器改完请确认 BOM 还在）：
@@ -30,6 +32,8 @@ Windows（脚本本身必须保存为 UTF-8 with BOM + CRLF，PowerShell 5.1 的
 powershell -File ops/verify.ps1
 powershell -File ops/verify.ps1 --fast
 powershell -File ops/verify.ps1 --full
+powershell -File ops/verify.ps1 --perf
+powershell -File ops/verify.ps1 --perf --report-only
 ```
 
 约定：
@@ -39,7 +43,7 @@ powershell -File ops/verify.ps1 --full
 - **解释器自动探测**：Windows 用 `api/.venv/Scripts/python.exe`，否则 `api/.venv/bin/python`，都没有就用 `python3`；从仓库根跑的 Python 脚本会带上 `PYTHONPATH=api/src`。
 - **默认那遍是 SQLite**：即使外部设了 `SLIPSTREAM_TEST_DATABASE_URL`，默认模式的 pytest 也会把它摘掉；PostgreSQL 只在 `--full` 里另跑一遍。
 - **`--full` 的两个条件在启动时判定**，跳过会写进表格并说明原因：`SLIPSTREAM_TEST_DATABASE_URL` 未设置就跳过 PostgreSQL；`AG_BINARY` 未设置且找不到 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 就跳过二进制测试。
-- **`--perf` 不在这里**：性能基准归 W6，本波不加这个开关。
+- **`--perf` 是性能基准**（W6 票 70）：默认现造一个 100 万事件 / 10 万尝试链 / 1 万流水的临时 SQLite 库（调 `api/scripts/seed_baseline.py`，约 3 分钟），再跑 `ops/checks/perf_baseline.py` 量五个数加删模型耗时，每项 10 次取中位数；超标让命令失败，加 `--report-only` 只打印。已有基准库时用 `SLIPSTREAM_PERF_DATABASE_URL` 直接复用（省掉造数）；`AG_BINARY` 指到仓库外的基座网关副本时才量「真实基座网关」那一行，否则记跳过。现造的库与临时配置都在仓库外，跑完即删。
 
 ### 可选的提交前钩子
 
@@ -69,6 +73,8 @@ python api/.venv/Scripts/python.exe ops/checks/authz_gate.py       # /api 鉴权
 python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py  # 接口清单闸（界面没调用的操作必须写进白名单 + 自证）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
 python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
+python api/.venv/Scripts/python.exe api/scripts/seed_baseline.py --database-url sqlite:///C:/tmp/baseline.db  # 造 100 万事件基准库（只写空临时库）
+python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url sqlite:///C:/tmp/baseline.db --runs 10  # 量五个数 + 删模型耗时
 ```
 
 ## 门禁清单
@@ -98,6 +104,7 @@ python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟�
 | `repo-terminology` | `node ops/checks/terminology_audit.mjs --strict` | ~1s | 术语与品牌资产：词元、连接密钥、上游密钥、公开模型、上游模型、成员等；`--strict` 时 warn 也失败 | 按提示改文案（界面文案才算，`*.test.ts`/`__tests__` 已排除）；基线 `ops/checks/terminology_baseline.json` 只减不增 |
 | `backend-pytest-postgres`（`--full`） | `cd api && SLIPSTREAM_TEST_DATABASE_URL=... .venv/Scripts/python.exe -m pytest` | ~4m15s | 同一套测试在 PostgreSQL 上再跑一遍（脚手架见 `api/tests/dialect.py`） | 连不上先按 `docs/plans/w10-00-basics.md` 第 3 节确认测试库还在；方言差异按 `dialect.py` 的开关处理，别改夹具绕过去 |
 | `backend-binary-tests`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/integration/test_ag_validate.py tests/integration/test_apply_binary_gate_real.py tests/unit/test_ag_binary_validate.py` | ~1m | 真基座网关二进制（1.7.0）的 `--validate-only` 与下发校验 | 二进制缺了就装回 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 或设 `AG_BINARY`；校验不过看渲染出的 config 与二进制版本 |
+| `backend-perf-baseline`（`--perf`） | `python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --json <日志目录>/perf-baseline.json --bundle-dir <构建目录> --real-gateway auto` | 现造库约 20 分钟；复用 `SLIPSTREAM_PERF_DATABASE_URL` 给库时约 3–5 分钟 | 性能基准（W6 票 70 / ADR-042）：列表翻页三项 ≤300ms、看板四个报表请求全部返回 ≤1s、保存到生效 ≤2s（真实基座网关那行才是权威，假适配器那行只作日常对照）、首页可操作 ≤1s（无头浏览器）、看板一页压缩后 ≤500KB（读 `check-bundle`）、删除挂约 10 万事件的上游模型 ≤2s；每项 10 次取中位数，默认超标即失败 | 先看打印的「项目/实测/目标/结果」表与 JSON 里每项 note：报表慢看 `api/src/l05_service/aggregates.py` 的扫描次数与索引（票 71）、保存慢看适配器的 `--validate-only` 与落盘、删模型慢看后台清理任务 `usage_cleanup` 是否在跑。目标数字不许为达标而改；本机或 runner 慢到不具代表性时用 `--report-only` 只出报告 |
 | `backend-real-gateway-contract`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/real_gateway` | ~10s | 票 43 的真实网关联调：起钉住二进制（端口 3800-3999，三个管理监听 off）与两个模拟上游，走建上游、导入模型、下发、签发连接密钥、10 个请求、拉取计费，断言公开模型/上游模型/上游接入点归属、成本与花费、尝试链只有真实上游调用 | 默认 pytest 不收集该目录（`api/pyproject.toml` 的 `norecursedirs`），显式传路径才跑；二进制缺失是失败不是跳过；红了先看网关日志（`gateway.log`）与 OTLP 尝试链 |
 
 整轮耗时：默认约 5 分钟（pytest 占 4 分钟以上），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。

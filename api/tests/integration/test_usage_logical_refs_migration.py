@@ -1,0 +1,142 @@
+"""W6 ticket 70: migration 0003 turns the two model references into logical ones.
+
+The delete request must not cascade through the usage history any more (see
+ADR-033 and the W6 baseline numbers), so 0003 drops the two ON DELETE CASCADE
+foreign keys of gateway_usage_events while keeping the api_key reference and the
+full-text search exactly as 0002 built them.
+"""
+
+from __future__ import annotations
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import sessionmaker
+from tests import dialect
+
+from l01_core.crypto import SecretBox
+from l04_repo.base import ALEMBIC_INI, current_revision
+from l04_repo.orm import GatewayUsageEventORM, UpstreamModelORM
+from l05_service import crud, log_query
+
+_T = 1_735_000_000_000
+
+
+def _alembic_config(engine) -> Config:
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("script_location", str(ALEMBIC_INI.parent / "alembic"))
+    config.attributes["sqlalchemy_url"] = engine.url.render_as_string(hide_password=False)
+    return config
+
+
+def _referenced_tables(engine) -> set[str]:
+    """Tables the event columns still point at through a database foreign key."""
+    with engine.connect() as connection:
+        if engine.dialect.name == "sqlite":
+            rows = connection.execute(text("PRAGMA foreign_key_list(gateway_usage_events)"))
+            return {row[2] for row in rows}
+        rows = connection.execute(
+            text(
+                "SELECT target.relname FROM pg_constraint c "
+                "JOIN pg_class source ON source.oid = c.conrelid "
+                "JOIN pg_class target ON target.oid = c.confrelid "
+                "WHERE source.relname = 'gateway_usage_events' AND c.contype = 'f'"
+            )
+        )
+        return {row[0] for row in rows}
+
+
+def _keyword_ids(engine, keyword: str) -> set[str]:
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    clauses = log_query.keyword_filter_clauses([keyword], dialect=engine.dialect.name)
+    with factory() as session:
+        return set(session.scalars(select(GatewayUsageEventORM.event_id).where(*clauses)).all())
+
+
+def test_0003_drops_the_two_model_foreign_keys_and_keeps_the_rest():
+    with dialect.empty_control_plane_engine() as engine:
+        config = _alembic_config(engine)
+        command.upgrade(config, "0002")
+        assert {"public_models", "upstream_models"} <= _referenced_tables(engine)
+
+        command.upgrade(config, "0003")
+        assert current_revision(engine) == "0003"
+        tables = _referenced_tables(engine)
+        assert "public_models" not in tables
+        assert "upstream_models" not in tables
+        # The connection-key reference is still enforced (SET NULL on delete).
+        assert "api_keys" in tables
+
+        # Downgrade restores the cascade (the SQLite path rebuilds the FTS too).
+        command.downgrade(config, "0002")
+        assert current_revision(engine) == "0002"
+        assert {"public_models", "upstream_models"} <= _referenced_tables(engine)
+
+
+def test_0003_rebuild_keeps_searching_rows_written_before_it():
+    with dialect.empty_control_plane_engine() as engine:
+        config = _alembic_config(engine)
+        command.upgrade(config, "0002")
+        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+        with factory() as session:
+            session.add(
+                GatewayUsageEventORM(
+                    event_id="evt_before",
+                    started_at_ms=_T,
+                    public_model="历史公开名",
+                    upstream_model="历史上游模型",
+                    upstream_name="历史上游",
+                    requested_model="历史请求名",
+                    correlation_key="trace-before",
+                )
+            )
+            session.commit()
+
+        command.upgrade(config, "0003")
+        assert _keyword_ids(engine, "历史上游模型") == {"evt_before"}
+        assert _keyword_ids(engine, "trace-before") == {"evt_before"}
+
+
+def test_deleting_the_model_row_leaves_the_history_in_place():
+    """The split ADR-033 asks for: configuration goes, the event row stays."""
+    with dialect.empty_control_plane_engine() as engine:
+        config = _alembic_config(engine)
+        command.upgrade(config, "0003")
+        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+        with factory() as session:
+            upstream = crud.create_upstream(
+                session,
+                base_url="https://api.example/v1",
+                api_style="openai_chat",
+                api_key="sk-upstream-secret",
+                secret_box=SecretBox("test-secret"),
+            )
+            model = UpstreamModelORM(
+                id="umdl-logical",
+                upstream_id=upstream.id,
+                name="logical-ref-model",
+                model_type="chat",
+                created_at_ms=_T,
+                updated_at_ms=_T,
+            )
+            session.add(model)
+            session.add(
+                GatewayUsageEventORM(
+                    event_id="evt_kept",
+                    started_at_ms=_T,
+                    upstream_model_id="umdl-logical",
+                    upstream_model="logical-ref-model",
+                )
+            )
+            session.commit()
+
+            session.delete(session.get(UpstreamModelORM, "umdl-logical"))
+            session.commit()
+
+            assert session.scalar(select(func.count()).select_from(UpstreamModelORM)) == 0
+            kept = session.scalar(
+                select(GatewayUsageEventORM.upstream_model_id).where(
+                    GatewayUsageEventORM.event_id == "evt_kept"
+                )
+            )
+            assert kept == "umdl-logical"

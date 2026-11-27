@@ -56,7 +56,7 @@
 - 约束：`(upstream_id, name)` 唯一。
 - 写：`l05_service/crud.py`、`l05_service/models_dev.py`（采用）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、`l05_service/usage_ingest.py`（计费）、`l05_service/pricing.py`、报表/日志。
-- 删除：级联删除成员、规则、用量事件（及附件、尝试链）。
+- 删除：请求里删配置行（成员、规则），用量事件（及附件、尝试链）由后台任务分批清理（W6 票 70 / ADR-033：级联 10 万行约 10 秒，超过请求预算）。
 
 ### `public_models` 公开模型
 
@@ -70,7 +70,7 @@
 
 - 写：`l05_service/crud.py`、`l05_service/auto_public.py`（自动暴露/回收）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
-- 删除：级联删除成员、规则、用量事件。
+- 删除：请求里删配置行（成员、规则），用量事件（及附件、尝试链）由后台任务分批清理（W6 票 70 / ADR-033）。
 
 ### `model_targets` 公开模型成员
 
@@ -180,8 +180,8 @@
 | `started_at_ms`、`completed_at_ms`、`duration_ms`、`time_to_first_token_ms` | 开始、结束、耗时、首字延迟 |
 | `http_status` | 状态码 |
 | `requested_model` | 客户端请求的模型名 |
-| `public_model_id`、`public_model` | 公开模型 id（外键，级联删）与名称快照 |
-| `upstream_model_id` | 请求上游模型行（外键，级联删） |
+| `public_model_id`、`public_model` | 公开模型 id（**逻辑引用**，无外键）与名称快照 |
+| `upstream_model_id` | 请求上游模型行 id（**逻辑引用**，无外键） |
 | `request_upstream_model`、`upstream_model` | 请求上游模型名、应答上游模型名 |
 | `upstream_name` | 上游接入点名 |
 | `api_key_id`、`api_key_name` | 连接密钥（外键，删密钥置空）、密钥名快照 |
@@ -193,7 +193,8 @@
 - 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）等。
 - 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
 - 读：日志、报表、账单、用量归因、不完整定价列表。
-- 保留：长期保留，不设上限。
+- 保留：长期保留，不设上限；删配置行时由后台任务（`usage_cleanup`）分批清掉对应历史与同链尝试（W6 票 70 / ADR-033）。
+- 为什么两列不是外键：级联删除一个挂约 10 万事件的模型在 SQLite 上要 10 秒量级，不能挡在删除请求里；事件里另有名称快照，清理期间报表/日志照常显示（兜底文案是「已删除的模型」），`ledger_entries.ref_id` 不跟着删。
 
 ### `usage_event_payloads` 原始附件（只追加，按保留期清理）
 

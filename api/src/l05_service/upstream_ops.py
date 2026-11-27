@@ -1120,7 +1120,17 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
             "上游模型仍被公开模型引用，不能删除",
             details={"models": names, "target_count": len(references)},
         )
+    # W6 ticket 70 / ADR-033: each model's usage history is cleaned by the
+    # background job; this request only removes configuration rows.
+    from l05_service import usage_cleanup
+
     for model in models:
+        usage_cleanup.queue_event_cleanup(
+            session,
+            column="upstream_model_id",
+            value=model.id,
+            label="上游模型 " + model.name,
+        )
         UPSTREAM_MODEL_REPO.delete(session, model)
     UPSTREAM_REPO.delete(session, upstream)
     session.flush()

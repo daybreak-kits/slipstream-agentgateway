@@ -1,4 +1,4 @@
-"""Job wiring: the app starts the six periodic jobs, or not when disabled.
+"""Job wiring: the app starts the seven periodic jobs, or not when disabled.
 
 P0-3 regression: l07_jobs existed with factories but nothing ever registered them,
 so no background task ran in a real deployment. These tests pin both states of the
@@ -68,8 +68,9 @@ def test_app_registers_the_runner_when_jobs_enabled(engine_and_sessionmaker):
         "models_dev_sync",
         "fx_sync",
         "daily_status_check",
+        "usage_cleanup",
     }
-    # Two jobs share the configured interval; the five daily jobs run daily.
+    # Three jobs share the configured interval; the five daily jobs run daily.
     intervals = {name: interval for name, (_f, interval) in runner._jobs.items()}
     for daily in ("reconcile", "log_cleanup", "models_dev_sync", "fx_sync", "daily_status_check"):
         assert intervals.pop(daily) == 86_400.0
