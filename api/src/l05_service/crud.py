@@ -36,7 +36,7 @@ from l04_repo.repository import (
     UPSTREAM_REPO,
     USER_REPO,
 )
-from l05_service import auto_public, availability
+from l05_service import auto_public, availability, usage_cleanup
 from l05_service.concurrency import entity_label, field_label
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.upstream_ops import (
@@ -513,6 +513,15 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
                 "public_model_id": reference.public_model_id,
             },
         )
+    # W6 ticket 70 / ADR-033: the usage history (events, attachments, the
+    # attempts of the same chain) is cleaned by the background job; deleting a
+    # model with ~100k events through the database cascade measured ~10 s.
+    usage_cleanup.queue_event_cleanup(
+        session,
+        column="upstream_model_id",
+        value=upstream_model_id,
+        label="上游模型 " + row.name,
+    )
     UPSTREAM_MODEL_REPO.delete(session, row)
     _audit(
         session,
@@ -532,6 +541,13 @@ def delete_public_model(session: Session, public_model_id: str, *, actor: str = 
         select(ModelTargetORM).where(ModelTargetORM.public_model_id == public_model_id)
     ).all():
         MODEL_TARGET_REPO.delete(session, target)
+    # W6 ticket 70: same split as the upstream-model delete (see above).
+    usage_cleanup.queue_event_cleanup(
+        session,
+        column="public_model_id",
+        value=public_model_id,
+        label="公开模型 " + row.name,
+    )
     PUBLIC_MODEL_REPO.delete(session, row)
     _audit(
         session,

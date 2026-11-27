@@ -51,6 +51,14 @@ FK_ALLOWLIST: dict[tuple[str, str], str] = {
     ("audit_logs", "entity_id"): "审计对象的通用 ID（对象表随操作变化）",
     ("request_attempts", "adapter_id"): "适配器实例名（尝试链关联键），不是 upstream/adapter 行",
     ("config_revisions", "adapter_id"): "适配器实例名（配置修订的归属），不是 upstream/adapter 行",
+    ("gateway_usage_events", "upstream_model_id"): (
+        "逻辑引用：删上游模型只删配置行，历史事件交后台任务分批清理"
+        "（W6 票 70 / ADR-033；级联 10 万行约 10 秒，超过 2 秒预算）"
+    ),
+    ("gateway_usage_events", "public_model_id"): (
+        "逻辑引用：删公开模型同理只删配置行，事件保留快照字段、清理走后台任务"
+        "（W6 票 70 / ADR-033）"
+    ),
 }
 
 TABLE_LIST_HEADING = re.compile(r"^##\s+表清单\s*$", re.MULTILINE)

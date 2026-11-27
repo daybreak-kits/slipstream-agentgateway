@@ -42,6 +42,8 @@ JOB_LOG_CLEANUP = "log_cleanup"
 JOB_MODELS_DEV_SYNC = "models_dev_sync"
 JOB_DAILY_STATUS_CHECK = "daily_status_check"
 JOB_FX_SYNC = "fx_sync"
+#: W6 ticket 70: pending usage cleanup for deleted configuration rows.
+JOB_USAGE_CLEANUP = "usage_cleanup"
 
 
 class CrudRepository(Generic[T]):

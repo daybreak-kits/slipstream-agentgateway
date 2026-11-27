@@ -34,6 +34,7 @@ from l07_jobs.models_dev_sync import MODELS_DEV_INTERVAL_S, make_models_dev_job
 from l07_jobs.reconcile import RECONCILE_INTERVAL_S, make_reconcile_job
 from l07_jobs.runner import JobRunner
 from l07_jobs.status_notice import STATUS_CHECK_INTERVAL_S, make_status_check_job
+from l07_jobs.usage_cleanup import USAGE_CLEANUP_INTERVAL_S, make_usage_cleanup_job
 from l07_jobs.usage_pull import make_pull_job
 
 LOGGER = logging.getLogger("slipstream.jobs")
@@ -69,6 +70,13 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
         make_fx_sync_job(session_factory, resolved),
         float(FX_SYNC_INTERVAL_S),
         daily=True,
+    )
+    # W6 ticket 70: drains the deleted-model usage cleanup queue promptly; the
+    # batch inside the pass keeps one huge scope from blocking the database.
+    runner.register(
+        "usage_cleanup",
+        make_usage_cleanup_job(session_factory),
+        float(USAGE_CLEANUP_INTERVAL_S),
     )
     runner.register(
         "daily_status_check",

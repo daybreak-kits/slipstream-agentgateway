@@ -111,9 +111,6 @@ class UpstreamModelORM(Base):
     availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
         back_populates="upstream_model", cascade="all, delete-orphan", passive_deletes=True
     )
-    usage_events: Mapped[list[GatewayUsageEventORM]] = relationship(
-        back_populates="upstream_model_ref", cascade="all, delete-orphan", passive_deletes=True
-    )
 
 
 class PublicModelORM(Base):
@@ -136,9 +133,6 @@ class PublicModelORM(Base):
     )
     availability_rules: Mapped[list[AvailabilityRuleORM]] = relationship(
         back_populates="public_model", cascade="all, delete-orphan", passive_deletes=True
-    )
-    usage_events: Mapped[list[GatewayUsageEventORM]] = relationship(
-        back_populates="public_model_ref", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -409,16 +403,17 @@ class GatewayUsageEventORM(Base):
     time_to_first_token_ms: Mapped[int] = mapped_column(Integer, default=0)
     http_status: Mapped[int] = mapped_column(Integer, default=0)
     requested_model: Mapped[str] = mapped_column(String(255), default="")
+    # W6 ticket 70 / ADR-033: 逻辑引用（不是外键）。删公开模型只删配置行，
+    # 历史事件由后台任务分批清理；级联 10 万行要 10 秒，不能挡在请求里。
     public_model_id: Mapped[str | None] = mapped_column(
         String(64),
-        ForeignKey("public_models.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
     public_model: Mapped[str] = mapped_column(String(255), default="")
+    # W6 ticket 70 / ADR-033: 同上，逻辑引用；清理走后台任务。
     upstream_model_id: Mapped[str | None] = mapped_column(
         String(64),
-        ForeignKey("upstream_models.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
@@ -458,12 +453,6 @@ class GatewayUsageEventORM(Base):
         Index("ix_gateway_usage_events_charge_user_started", "charge_user_id", "started_at_ms"),
     )
 
-    public_model_ref: Mapped[PublicModelORM | None] = relationship(
-        back_populates="usage_events", foreign_keys=[public_model_id]
-    )
-    upstream_model_ref: Mapped[UpstreamModelORM | None] = relationship(
-        back_populates="usage_events", foreign_keys=[upstream_model_id]
-    )
     api_key_ref: Mapped[ApiKeyORM | None] = relationship(
         back_populates="usage_events", foreign_keys=[api_key_id]
     )
