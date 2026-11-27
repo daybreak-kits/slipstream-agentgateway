@@ -6,7 +6,7 @@
 
 **Blocked by:** 71（报表缓存到下一次回流、索引收尾）、74（安全上「可以缓」的六项）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w7-wrap-up.md` 工位甲的甲-5、甲-6。
 
