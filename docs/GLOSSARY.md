@@ -147,6 +147,7 @@
 | 用户 User | `users` | 唯一用户表（ADR-019）：每个用户都有 `username`（唯一、不可改）与非空 `password_hash`，即全员可登录；持有 `api_keys` 与额度，支持 `parent_id` 树与分销层级；创建时可按 ADR-019 自动生成用户名/12 位一次性密码，也可显式提供，落库后凭证必须存在 | 控制台角色是这一行上的 `role` 字段；不要再造“控制台账号/API 用户”两套实体或“无登录帐户”的行 |
 | 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 39 个键；十期裁决退役 `admins:read` 与 `admins:write` 两个从未被使用的键，之后是 37 个（待实施） | 不是角色名；后端只校验权限键 |
 | 权限矩阵 PermissionMatrix | `GET /admin/permissions` | 按 7 组返回的权限键清单，前端据此渲染勾选矩阵 | 不是静态文档；注册表是唯一来源 |
+| 查看下级花费 SubtreeSpend | 权限键 `billing:subtree`（计费组） | **谁能看**：内置角色里只有 `admin` 与 `reseller`，客户没有。**看什么范围**：把用量/花费/账本的可见范围从「本人」放大到「自己节点及其全部下级用户」（用户树据此扩 `visible_ids`，`GET /api/v1/bills/my-spend?scope=subtree` 也以它为准）。**与 `billing:cost` 的区别**：它只放大「能看谁的钱」，不放大「能看什么口径」；成本与毛利始终要 `billing:cost`，没有该权限时响应里直接不出现成本字段。 | 不是「看成本」也不是「看己方花费」：后者是 `billing:spend`；两个权限都不给时金额键不出现；它只影响范围校验，不新增接口 |
 | 自定义角色 CustomRole | `admin_roles`（builtin=false） | 管理员自建的角色，权限必须是已注册键；有成员时不可删 | 不是“临时授权”；它就是一等角色 |
 
 内置角色不可改权限、不可删；角色 key 只有 `admin` / `customer` / `reseller`。
