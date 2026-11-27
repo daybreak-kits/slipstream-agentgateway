@@ -567,7 +567,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /admin/usage/events | 请求事件（分页），含 tokens/latency/status |
 | GET | /admin/usage/events/{event_id} | 单条事件详情 |
 | GET | /admin/usage/ledger | 账本分录（charge/topup/refund/adjust） |
-| GET | /admin/usage/daily | 按日聚合（user_daily） |
+| - | ~~/admin/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
 | POST | /admin/usage/pull | 立即触发 AG SQLite → usage_events 增量拉取（运维按钮） |
 
 ### 4.3 价格与对账
