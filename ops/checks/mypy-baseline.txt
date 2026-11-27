@@ -1,13 +1,1 @@
-src/l05_service/aggregates.py	assignment	Incompatible types in assignment (expression has type "dict[str, int]", target has type "int")
-src/l05_service/aggregates.py	call-overload	No overload variant of "get" of "dict" matches argument types "int", "dict[Never, Never]"
-src/l05_service/aggregates.py	call-overload	No overload variant of "get" of "dict" matches argument types "int", "dict[Never, Never]"
-src/l05_service/aggregates.py	dict-item	Dict entry 0 has incompatible type "str": "str"; expected "str": "int"
-src/l05_service/aggregates.py	dict-item	Dict entry 1 has incompatible type "str": "str"; expected "str": "int"
-src/l05_service/aggregates.py	dict-item	Dict entry 3 has incompatible type "str": "float"; expected "str": "int"
-src/l05_service/aggregates.py	index	Value of type "int" is not indexable
-src/l05_service/aggregates.py	misc	Key expression in dictionary comprehension has incompatible type "int"; expected type "str"
-src/l05_service/aggregates.py	misc	Key expression in dictionary comprehension has incompatible type "int"; expected type "str"
-src/l05_service/aggregates.py	misc	Value expression in dictionary comprehension has incompatible type "dict[str, Any]"; expected type "int"
-src/l05_service/aggregates.py	union-attr	Item "None" of "timedelta | None" has no attribute "total_seconds"
-src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
-src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
+
