@@ -295,7 +295,7 @@ def _pull_usage(factory: sessionmaker) -> tuple[int, int]:
 
 def _create_upstream(client: TestClient, lane: str, port: int) -> tuple[str, str]:
     response = client.post(
-        "/admin/upstreams",
+        "/api/v1/upstreams",
         json={
             "name": lane,
             "alias": "契约测试 " + lane,
@@ -359,7 +359,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                     upstream_id, _ = _create_upstream(client, lane, ports[lane])
                     upstream_ids[lane] = upstream_id
                     imported = client.post(
-                        f"/admin/upstreams/{upstream_id}/import-models",
+                        f"/api/v1/upstreams/{upstream_id}/import-models",
                         json={"names": list(LANE_MODELS[lane]), "model_type": "chat"},
                     )
                     assert imported.status_code == 200, imported.text
@@ -375,7 +375,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
 
                 for (lane, model), model_id in upstream_model_ids.items():
                     priced = client.patch(
-                        f"/admin/upstream-models/{model_id}",
+                        f"/api/v1/upstream-models/{model_id}",
                         json={
                             "cost_input_per_1m": PRICE_INPUT,
                             "cost_output_per_1m": PRICE_OUTPUT,
@@ -385,7 +385,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                     assert priced.status_code == 200, (lane, model, priced.text)
 
                 handwritten = client.post(
-                    "/admin/public-models",
+                    "/api/v1/public-models",
                     json={
                         "name": HANDWRITTEN_PUBLIC,
                         "routing_mode": "failover",
@@ -401,7 +401,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                 assert handwritten.status_code == 201, handwritten.text
                 public_ids[HANDWRITTEN_PUBLIC] = str(handwritten.json()["id"])
 
-                applied = client.post("/admin/config/apply", json={"reason": "ticket-43 契约测试"})
+                applied = client.post("/api/v1/config/apply", json={"reason": "ticket-43 契约测试"})
                 assert applied.status_code == 200, applied.text
                 assert applied.json()["status"] == "active"
                 # The three management listeners must be off, and the data plane
@@ -412,7 +412,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                 assert f"port: {llm_port}" in rendered, rendered
 
                 user = client.post(
-                    "/admin/users",
+                    "/api/v1/users",
                     json={
                         "name": "契约测试调用方",
                         "username": "caller-" + uuid4().hex[:8],
@@ -424,7 +424,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                 assert user.status_code == 201, user.text
                 user_id = str(user.json()["id"])
                 issued = client.post(
-                    f"/admin/users/{user_id}/api-keys",
+                    f"/api/v1/users/{user_id}/api-keys",
                     json={
                         "user_id": user_id,
                         "name": "real-gateway-contract",
