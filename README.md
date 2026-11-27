@@ -95,7 +95,7 @@ python scripts/seed_demo.py
 演示账号另有 lisi（代理用户）/ wangwu（普通用户）；管理员引导账号可用 SLIPSTREAM_ADMIN_USERNAME / SLIPSTREAM_ADMIN_PASSWORD 覆盖（系统环境 > .env > 默认，ADR-019）
 ```
 
-重建库：数据层现由 Alembic 接管（基线 17 张表，见 [docs/DATA-MODEL.md](docs/DATA-MODEL.md)）。本项目不提供从旧表结构升级的脚本；旧库请直接删除数据库文件（默认 `api/.data_store/slipstream.sqlite3`）后重新运行 `python scripts/seed_demo.py`。服务启动会自动执行 `alembic upgrade head`，备份/迁移数据请自行导出重建。
+重建库：数据层现由 Alembic 接管（基线 17 张表，见 [docs/DATA-MODEL.md](docs/DATA-MODEL.md)）。本项目不提供从旧表结构升级的脚本；旧库请直接删除数据库文件（默认 `api/.data_store/slipstream.db`）后重新运行 `python scripts/seed_demo.py`。服务启动会自动执行 `alembic upgrade head`，备份/迁移数据请自行导出重建。
 
 ### 3）起用户平台（3700）
 
@@ -304,7 +304,7 @@ slipstream-agentgateway/
 │   │   ├── l05_service/         # 业务服务（价目、账本、下发、用量回流、策略）
 │   │   ├── l06_api/             # FastAPI 路由与请求/响应模型
 │   │   └── l07_jobs/            # 进程内定时任务（用量拉取、对账）
-│   ├── scripts/                 # seed_demo / migrate_priority_v2 / 离线依赖安装
+│   ├── scripts/                 # seed_demo / seed_baseline / 离线依赖安装
 │   └── tests/                   # unit / contract / integration
 ├── web/                         # 管理台（Vite + React 19 + TS strict + Tailwind + radix）
 │   └── scripts/                 # check-bundle / check-ui-foundation / routes-json
@@ -325,6 +325,7 @@ slipstream-agentgateway/
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `SLIPSTREAM_DATABASE_URL` | `sqlite:///./.data_store/slipstream.db` | 用户平台 SQLite；相对路径按 API 进程 cwd 解析 |
+| `SLIPSTREAM_CORS_ORIGINS` | 仅 `http://localhost:5173`、`http://127.0.0.1:5173` | 逗号分隔追加允许的前端来源；不能写 `*`（管理接口带 Cookie，启动会拒绝） |
 | `SLIPSTREAM_DATA_PLANE_CONFIG_DIR` | `./.data_store/ag-config` | 渲染配置与 key 文件的落盘/白名单目录（中性部署目录）；`SLIPSTREAM_AG_CONFIG_DIR` 仍是弃用别名、继续生效，两者同设时中性名优先（迁移而非拒绝） |
 | `SLIPSTREAM_AG_LLM_PORT` | `3600` | 基座网关客户端端口（适配器命名空间；渲染进配置并出现在健康/连接信息） |
 | `SLIPSTREAM_AG_DB_PATH` | 未设 | 基座网关日志 SQLite 路径覆盖；未设时用适配器默认（配置目录内 `ag-data.db`） |

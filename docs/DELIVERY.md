@@ -46,7 +46,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 # 打开 http://localhost:3700
 ```
 
-- **旧库不提供结构升级**：Alembic 基线从 17 张表起（ADR-032），没有旧表结构的升级脚本。删掉库文件（默认 `api/.data_store/slipstream.sqlite3`）后重跑 seed；启动时会自动 `alembic upgrade head`。
+- **旧库不提供结构升级**：Alembic 基线从 17 张表起（ADR-032），没有旧表结构的升级脚本。删掉库文件（默认 `api/.data_store/slipstream.db`）后重跑 seed；启动时会自动 `alembic upgrade head`。
 - **演示数据规模**：见 api-contract §6 与 seed 脚本输出，本文不复写行数。
 - **登录**：演示数据把 `admin` 口令设为 `admin12345`（`SLIPSTREAM_DEMO_ADMIN_PASSWORD` 可覆盖，其余演示账号同密码）；不跑 seed 时用 `SLIPSTREAM_ADMIN_PASSWORD` 引导账号（默认 `admin`）。除登录、登出、健康检查外的 `/api/v1/*` 全部要求会话。
 - **端口**：管理台与用户平台同为 **3700**（单端口：`web/dist` 由用户平台同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/api/v1`、`/api` 到 3700）；基座网关 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
@@ -88,7 +88,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 6. **图片类调用在基座网关 1.7.0 不记词元**：这类流量没有用量、账本覆盖不到，模型行需要提示。
 7. **用量游标在基座网关重启清库时可能跳过事件**：按静态代码推断，回归用例补齐后再定论。
 8. **基座网关上游有未修溢出缺陷**：遇到某些上游限流时间会崩溃（SystemTime overflow），生产应选备上游兜底。
-9. **看板冷首开约 2.6 秒**：报表结果缓存到下一次用量回流，缓存命中时四请求并发约 26 毫秒；缓存为空后的第一次进入（例如每次用量回流后）约 2.6 秒，慢在按维度拆分的趋势查询。若要把冷首开压到 1 秒内需另做按天预聚合表，当前按「同一回流周期内重复打开 ≤1 秒」验收。
+9. **看板冷首开约 2.6 秒**：报表结果缓存到下一次用量回流为止（回流约每 60 秒一次）；缓存还在时四请求并发约 26 毫秒；回流之后的第一次进入（隔一分钟以上再打开都是这种情况）约 2.6 秒，慢在按维度拆分的趋势查询。若要把冷首开压到 1 秒内需另做按天预聚合表，当前按「同一回流周期内重复打开 ≤1 秒」验收。
 
 ## 5. 范围外 / 后续
 
@@ -233,7 +233,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 | 18 | 5273b02 | 模型试验思考等级与模型能力：`reasoning_effort` 七档（default 不传）、模型可声明支持档位与默认档、仅 chat 类显示 |
 | 19 | e63181e | 模型试验输出参数与转发：`stop` 单行至多 4 条、`top_k` 等参数真实转发、最大输出词元按模型配置校验 |
 | 20 | 972dd48 | 产品术语与 em dash 分类替换：全站统一「模型接口网关」、缺值半角横线、区间「至」、术语门禁带 baseline 棘轮 |
-| 21 | aea9da8 | 角色 customer/reseller 迁移：旧 key `user`/`agent` 不保留 alias，迁移脚本 `api/scripts/migrate_roles_w6.py`（默认 dry-run） |
+| 21 | aea9da8 | 角色 customer/reseller 迁移：旧 key `user`/`agent` 不保留 alias，迁移脚本 `api/scripts/migrate_roles_w6.py`（默认 dry-run；脚本已在 W7 清理时删除，新库不需要迁移） |
 | 22 | 本票 | 文档、契约与全量验收：api-contract 补 system-status/focus/q/top_n/playground 参数、GLOSSARY/DESIGN-AUDIT/DELIVERY 对齐实现，全量门禁与浏览器验收复跑 |
 
 ### 8.2 W6 新端点 / 新字段与破坏性变更
@@ -246,9 +246,9 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - 500 统一 JSON 信封（`INTERNAL_ERROR` + `request_id`），不再有纯文本 500；无基座网关时日志正文/用量
   拉取 503 `DATA_PLANE_UNAVAILABLE`。
 - **角色 key 破坏性迁移（无 alias）**：`user`→`customer`（客户）、`agent`→`reseller`（分销商）；历史库的
-  `owner`/`operator`/`viewer` 同次折叠为 `admin`/`reseller`/`customer`。升级必须先跑
-  `cd api && ./.venv/Scripts/python.exe scripts/migrate_roles_w6.py`（默认 dry-run，确认后 `--apply`），
-  未迁移库直接启动新版不做兼容。
+  `owner`/`operator`/`viewer` 同次折叠为 `admin`/`reseller`/`customer`。当时升级必须先跑
+  `cd api && ./.venv/Scripts/python.exe scripts/migrate_roles_w6.py`（默认 dry-run，确认后 `--apply`）；
+  该脚本已在 W7 清理时删除，新库不需要迁移，旧库直接用 W10 基线重建，未迁移库不做兼容。
 - 系统层零基座网关 import（ADR-029）：`python ops/checks/import_lint.py` 默认即 strict，findings 0。
 
 ### 8.3 W6 门禁与验收（2026-11-21 票 22 当时，历史记录）

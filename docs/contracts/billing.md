@@ -5,14 +5,14 @@
 
 ## 1. 一句话
 
-**一个请求产生两条互不影响的金额记录**：我们付给厂商的**成本**，和从用户余额扣的**收费**。两本账各有自己的价格表、自己的表、自己的报表，绝不合并计算。
+**一个请求产生两条互不影响的金额记录**：我们付给厂商的**成本**，和从用户余额扣的**收费**。两本账各有自己的价格来源与报表口径：成本按上游模型行的价目，收费按公开模型派生价；金额分别落在用量事件的 `cost_*` 与 `charge_*` 列，绝不合并计算。
 
 ## 2. 为什么必须分开
 
 | | 成本（Cost） | 收费（Charge） |
 |---|---|---|
 | 谁付给谁 | 我们 → 厂商 | 用户 → 我们 |
-| 依据 | 厂商价目表 | 我们自定价目表 |
+| 依据 | 上游模型行价目 | 公开模型派生价 |
 | 变动原因 | 厂商调价、模型变价 | 促销、倍率调整、客户协议价 |
 | 用途 | 运营成本、毛利分析 | 扣余额、欠费停机 |
 | 能否为零 | 可以（赠送、内部额度） | 可以（免费模型） |
@@ -26,48 +26,52 @@ AG request_logs（请求级事实：tokens、实际模型、状态）
       │  增量拉取（游标 started_at + id，幂等）
       ▼
 gateway_usage_events（不可变事实，event_id 唯一）
-      ├──> cost_entries    ← 按上游价目表算钱
-      │        └──> cost_daily（按上游模型/天聚合）
-      └──> charge_entries  ← 按下游价目表算钱
+      ├──> 成本列：按上游模型行的价目算钱
+      └──> 收费列：按公开模型成员的售价算钱
                └──> ledger_entries（扣用户余额）
-                        └──> user_daily（按用户/天聚合）
-毛利 = charge_entries.amount - cost_entries.amount
+毛利 = 收费金额 - 成本金额（报表查询时即时聚合）
 ```
 
-> W10 数据层重设计（ADR-033，票 42）：`cost_daily` / `user_daily` 两张日聚合表与
-> `GET /api/v1/usage/daily` 已删除，按天汇总改为查询时即时计算（与 ADR-022 一致）；
-> 上面的两个日聚合箭头只表示历史口径。
+> W10 数据层重设计（ADR-033，票 42）：`cost_entries`、`charge_entries`、`cost_daily`、
+> `user_daily`、`fx_snapshots` 都已不存在。成本与收费是用量事件上的列；按天汇总改为
+> 查询时即时计算（与 ADR-022 一致）。`gateway_usage_events` 对公开模型/上游模型只做
+> 逻辑引用（不是外键），删除配置行不级联删历史事件；历史事件由后台任务分批清理。
 
 ## 4. 表结构
 
-### 4.1 两张独立的价目表
+### 4.1 价目在上游模型行上
 
-`upstream_prices(upstream_model_id, item, unit_price_micro, currency, effective_from_ms, version)`
-- `item` ∈ `input` / `output` / `cache_read` / `cache_write` / `request`
-- 单价单位：**每 1M tokens 的百万分之一币**（整数），或 `per_request` 按次
-- 归属键（ADR-030）：一行只挂一个上游模型行（`upstream_model_id`）；旧 `vendor_id + upstream_model`
-  厂商键已随厂商域退役删除，缺 `upstream_model_id` 422，指向不存在的模型行 404。
+`upstream_models` 一行同时带五个整数价目列和倍率（`api/src/l04_repo/orm.py` 第 81 行起）：
 
-`charge_prices(public_model_id, item, mode, value, currency, effective_from, version)`（v1 默认 `mode=markup`、`value=10000` 即 1.0 倍，管理员可改）
-- `mode = markup`：`value` 是倍率（如 12000 = 1.2 倍，万分数避免浮点）
-- `mode = fixed`：`value` 是单价（同上游单位）
+- `cost_input_per_1m_micro`、`cost_output_per_1m_micro`、`cache_read_per_1m_micro`、`cache_write_per_1m_micro`
+- `markup_bp`：整数万分比，`12000` = 1.2 倍
+- 单价单位：**每 1M tokens 的百万分之一币**（整数）；`NULL` 表示未定价，不是 0
 
-### 4.2 两张结果表
+公开模型行（`public_models`，`orm.py` 第 116 至 137 行）**没有价格列**。公开模型的售价不是一张独立价目表，而是由 `pricing` 按成员的上游价目与倍率实时派生；改价改的是上游模型行，不新增价格版本行。
 
-`cost_entries`：`id, gateway_event_id, upstream_model_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, amount_micro, currency, price_version_id, status(ok|unpriced), created_at`（W7 t03 起无 `vendor_id`，ADR-030）
+### 4.2 结果与账本
 
-`charge_entries`：`id, gateway_event_id, user_id, api_key_id, public_model_id, input_tokens, output_tokens, amount_micro, currency, price_version_id, status(ok|unpriced|free), created_at`
+`gateway_usage_events`（`orm.py` 第 394 行起）同时承载成本与收费：
 
-`ledger_entries`：`id, user_id, kind(charge|topup|refund|adjust), delta_micro, balance_after_micro, currency, ref_type, ref_id, note, created_by, created_at`
+- 成本：`cost_status(ok|unpriced)`、`cost_amount_micro`、`cost_currency`
+- 收费：`charge_status(ok|unpriced|free)`、`charge_amount_micro`、`charge_currency`、`charge_user_id`
+- 归属：`upstream_model_id`、`public_model_id` 是逻辑引用；`request_upstream_model`、`upstream_model`、`public_model` 留展示名快照
+- 计费时间：`billed_at_ms`（只处理并写一次）
+
+`ledger_entries`（`orm.py` 第 542 行）不变：`id, user_id, kind(charge|topup|refund|adjust), delta_micro, balance_after_micro, currency, ref_type, ref_id, note, created_by, created_at`。
+
+### 4.3 报表币种与汇率
+
+在 `settings` 行里（`orm.py` 第 362 行起）：`report_currency`（默认 `USD`）、`fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json`、`fx_rates_json`。没有 `fx_snapshots` 表。
 
 ## 5. 金额规则
 
 1. **一律整数微单位**（micro = 1e-6 币），数据库 `INTEGER`；**禁止 float / 禁止 FLOAT 列**。
 2. 每条金额记录必须带 `currency`；不同币种不直接相加。
-3. 折算到报表基准币（CNY）时用 `fx_snapshots(currency, rate_micro, as_of, source)`，手工维护，不做实时汇率。
-4. 每条账必须带 `price_version_id`；**改价不重算历史**。
+3. 报表币种默认 USD；`fx_rates_json` 里每种货币一条，`rate_micro` 是「1 单位该货币折合多少 micro-USD」。折算到报表币种 X 的系数是 `rate_micro(X) * 1e6 / rate_micro(R)`（R 是报表币种，`rate_micro` 均以 micro-USD 计）；缺汇率时回 `fx_missing`，不猜 0。汇率可手工维护，也可由后台任务从接口同步。
+4. 用量事件在计费时把成本/收费金额快照到列里；**改价不重算历史**，补价/重算只补差额，不重复写用量事件。
 5. 单请求四舍五入到微单位；**聚合在取整之后**，避免单请求多次取整累积误差。
-6. **未定价不写 0**：缺价目时记 `status=unpriced`、金额 NULL，进入「待补价」列表；不允许静默记 0（那等于白送）。
+6. **未定价不写 0**：缺价目时记 `cost_status=unpriced` 或 `charge_status=unpriced`、金额 `NULL`，进入「待补价」；不允许静默记 0（那等于白送）。价格明确为 0 的免费模型记 `charge_status=free`，不扣余额。
 
 ## 6. 计费口径
 
@@ -75,13 +79,13 @@ gateway_usage_events（不可变事实，event_id 唯一）
 - 缓存命中：AG 日志能否区分 `cache_read` / `cache_write` 尚未证实（E6 只确认 input/output/total），阶段 B 核对完整 26 列；取不到时按「全部计为 input」保守计算，并在报表标注估算。
 - 流式请求与普通请求同价；`ttft/tpot` 只做性能分析，不参与计费。
 
-## 7. 前端呈现（必须分栏）
+## 7. 前端呈现
 
-- 侧栏拆两项：**成本（运营）** 与 **营收（用户）**，不要合成一个「用量」页。
-- 总览加一张「毛利」卡：今日成本 / 今日收费 / 毛利 / 毛利率。
-- 请求明细表固定两列：`成本` 与 `收费`，悬停显示 tokens 拆分与价格版本。
-- 两张价目表页面独立：上游价目、下游价目；改价需走「新版本」而不是原地改。
-- 「待补价」列表独立展示，可一键给某模型补价并重算（重算只写 cost/charge，不重复写 usage event）。
+- 侧栏不再按成本/营收拆两个入口。成本、收费、毛利按权限出现在数据看板、使用日志、账本与模型管理里；没有 `billing:cost` 的账号看不到成本与毛利。
+- 数据看板有「毛利」卡：今日成本 / 今日收费 / 毛利 / 毛利率；毛利相关请求与图表只在有 `billing:cost` 时加载。
+- 请求明细（使用日志）按列展示成本与收费，悬停可看 tokens 拆分；金额按报表币种格式化。
+- 价目并入「模型管理」：上游模型、公开模型、价目三个页签；上游价目在模型行上原地改或走批量改价，公开模型售价按成员派生，不单独维护一张价目表。
+- 账本记录展示充值、退款、调账与扣费；「待补价」按 `cost_status/charge_status=unpriced` 在模型管理/看板里提示，可补价并重算（重算只补差额，不重复写用量事件）。
 
 ## 8. 价格与默认参数复用旧系统实现（用户裁定）
 
