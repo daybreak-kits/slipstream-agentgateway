@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
-from l05_service import aggregates, auth, rbac, user_tree
+from l05_service import aggregates, auth, rbac, report_cache, user_tree
 from l05_service.prices import margin_report
 from l06_api.deps import (
     ensure_window_pair,
@@ -51,6 +51,21 @@ from l06_api.report_schemas import (
 router = APIRouter(tags=["reports"])
 
 _METRICS = ("requests", "input_tokens", "output_tokens", "cost_micro", "charge_micro")
+
+
+def _cache_key(
+    route: str, principal: auth.Principal, visible: frozenset[str] | None, **params: object
+) -> tuple[object, ...]:
+    """One report cache key: route, login id, scope fingerprint, every parameter.
+
+    W6 ticket 71: the key carries the login's user id (two customers must never
+    read each other's numbers) and the fingerprint of the resolved user scope,
+    so a permission change that widens or narrows the subtree misses instead of
+    replaying a stale slice. See l05_service.report_cache.
+    """
+    return report_cache.make_key(
+        route, principal.admin_id, report_cache.scope_key(visible), params
+    )
 _RANGES_MS = {"7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000}
 _ESTIMATE_NOTE = aggregates.ESTIMATE_NOTE
 _HEATMAP_RANGES = ("7d", "30d", "365d")
@@ -162,6 +177,12 @@ def overview(
     """
     ensure_window_pair(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key(
+        "reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
     stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
     flat = aggregates.overview_flat_latency(
         session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible
@@ -204,7 +225,7 @@ def overview(
         "latency": stats["latency"],
         "estimate_note": _ESTIMATE_NOTE,
     }
-    return payload
+    return report_cache.put(cache_key, payload)
 
 
 @router.get("/api/v1/reports/latency", response_model=LatencyReportOut)
@@ -233,6 +254,13 @@ def latency(
     """
     zone = _timezone(session, tz)
     override = _window_override(from_ms, to_ms)
+    visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key(
+        "reports.latency", principal, visible, range=range, from_ms=from_ms, to_ms=to_ms, tz=tz
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
     if override is not None:
         window_from, window_to, range_key = override[0], override[1], "custom"
     elif range:
@@ -249,11 +277,11 @@ def latency(
             session,
             from_ms=window_from,
             to_ms=window_to,
-            visible_ids=user_tree.visible_ids(session, principal),
+            visible_ids=visible,
         ),
         "estimate_note": _ESTIMATE_NOTE,
     }
-    return payload
+    return report_cache.put(cache_key, payload)
 
 
 @router.get(
@@ -302,6 +330,24 @@ def timeseries(
             details={"dimension": dimension},
         )
     zone = _timezone(session, tz)
+    visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key(
+        "reports.timeseries",
+        principal,
+        visible,
+        range=range,
+        bucket=bucket,
+        dimension=dimension,
+        metric=metric,
+        metrics=metrics,
+        top_n=top_n,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        tz=tz,
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
     bucket_param = (bucket or "").strip().lower()
     override = _window_override(from_ms, to_ms)
     if override is not None:
@@ -335,9 +381,9 @@ def timeseries(
         top_n=top_n,
         tz=zone,
         metrics=series if len(series) > 1 else None,
-        visible_ids=user_tree.visible_ids(session, principal),
+        visible_ids=visible,
     )
-    return payload
+    return report_cache.put(cache_key, payload)
 
 
 @router.get("/api/v1/reports/heatmap", response_model=HeatmapReportOut)
@@ -361,6 +407,20 @@ def heatmap(
     _validate_metric(metric)
     _require_metric_permission(principal, metric)
     zone = _timezone(session, tz)
+    visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key(
+        "reports.heatmap",
+        principal,
+        visible,
+        range=range,
+        metric=metric,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        tz=tz,
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
     override = _window_override(from_ms, to_ms)
     if override is not None:
         window_from, window_to = override
@@ -381,9 +441,9 @@ def heatmap(
         range_key=range_key,
         metric=metric,
         tz=zone,
-        visible_ids=user_tree.visible_ids(session, principal),
+        visible_ids=visible,
     )
-    return payload
+    return report_cache.put(cache_key, payload)
 
 
 @router.get("/api/v1/reports/flow", response_model=FlowReportOut)
@@ -447,6 +507,26 @@ def flow(
             details={"top_n": top_n},
         )
     zone = _timezone(session, tz)
+    visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key(
+        "reports.flow",
+        principal,
+        visible,
+        range=range,
+        metric=metric,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        tz=tz,
+        # The effective collapse list: a caller without upstreams:read always
+        # loses those two stages, so the permission enters the key through it.
+        collapse=",".join(hidden),
+        focus=focus,
+        q=q,
+        top_n=top_n,
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
     override = _window_override(from_ms, to_ms)
     if override is not None:
         window_from, window_to = override
@@ -465,10 +545,10 @@ def flow(
         focus=focus,
         q=q,
         top_n=top_n,
-        visible_ids=user_tree.visible_ids(session, principal),
+        visible_ids=visible,
     )
     payload["range"] = range_key or "all"
     payload["from_ms"] = window_from
     payload["to_ms"] = window_to
     payload["timezone"] = str(zone)
-    return payload
+    return report_cache.put(cache_key, payload)

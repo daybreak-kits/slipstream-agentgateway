@@ -35,6 +35,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 from l01_core.timeutil import now_ms
 from l04_repo.orm import GatewayUsageEventORM, RequestAttemptORM, UsageEventPayloadORM
 from l04_repo.repository import JOB_USAGE_CLEANUP, get_job, job_state, put_job_state
+from l05_service import report_cache
 
 #: Which event column a scope selects. Both are logical references since
 #: migration 0003, so nothing cascades when the configuration row disappears.
@@ -168,6 +169,10 @@ def _delete_batch(
         session.execute(delete(GatewayUsageEventORM).where(GatewayUsageEventORM.event_id.in_(ids)))
     )
     session.commit()
+    if events:
+        # W6 ticket 71: the background cleanup deletes usage rows, so a cached
+        # report would keep counting traffic that no longer exists.
+        report_cache.clear_report_cache()
     return events, attempts
 
 

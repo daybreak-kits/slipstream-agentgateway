@@ -400,6 +400,16 @@ def _fresh_login_limiter():
     auth.reset_login_limits()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_report_cache():
+    """The report cache is process-global (W6 ticket 71); isolate every test."""
+    from l05_service import report_cache
+
+    report_cache.clear_report_cache()
+    yield
+    report_cache.clear_report_cache()
+
+
 @pytest.fixture()
 def client(engine_and_sessionmaker, monkeypatch):
     """Authenticated as a default admin; RBAC tests switch roles via login_cookies."""
