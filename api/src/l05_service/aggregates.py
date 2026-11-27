@@ -43,6 +43,7 @@ import math
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
+from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import bindparam, select, text
@@ -260,7 +261,9 @@ def ensure_report_indexes(session: Session) -> None:
 
 
 def _offset_at(ms: int, tz: ZoneInfo) -> int:
-    return int(_local(ms, tz).utcoffset().total_seconds() * 1000)
+    # ZoneInfo always attaches an offset; widen None away for the type checker.
+    offset = cast(timedelta, _local(ms, tz).utcoffset())
+    return int(offset.total_seconds() * 1000)
 
 
 def _offset_segments(tz: ZoneInfo, from_ms: int, to_ms: int) -> list[tuple[int, int, int]]:
@@ -901,7 +904,7 @@ def build_timeseries(
         member = _MEMBER_PREFIX[dimension] + str(row[1])
         for offset, field in enumerate(_TIMESERIES_TOTAL_FIELDS, start=2):
             totals[field] += int(row[offset])
-        values = {
+        row_values = {
             "requests": int(row[2]),
             "input_tokens": int(row[3]),
             "output_tokens": int(row[4]),
@@ -910,7 +913,7 @@ def build_timeseries(
             "charge_micro": int(row[7]),
         }
         row_group = bucket_groups.setdefault(position, {}).setdefault(member, {})
-        for field, value in values.items():
+        for field, value in row_values.items():
             row_group[field] = row_group.get(field, 0) + value
             agg = member_agg.setdefault(member, {})
             agg[field] = agg.get(field, 0) + value
@@ -933,17 +936,17 @@ def build_timeseries(
         # per-bucket metric values, not the across-bucket totals).
         for position in list(bucket_groups):
             bucket_members = bucket_groups[position]
-            entry = bucket_members.setdefault(other_id, {})
+            bucket_entry = bucket_members.setdefault(other_id, {})
             for field in _fields:
-                entry[field] = sum(
+                bucket_entry[field] = sum(
                     bucket_members.get(member, {}).get(field, 0) for member in folded_ids
                 )
     total_metric = sum(agg.get(primary, 0) for _member, agg in ranked)
 
-    members = []
+    members: list[dict[str, Any]] = []
     for member_id, _agg in selected:
         label = f"其他（{len(folded)}）" if member_id == other_id else member_id.split(":", 1)[1]
-        entry = {
+        member_entry: dict[str, Any] = {
             "id": member_id,
             "label": label,
             "total": member_agg.get(member_id, {}).get(primary, 0),
@@ -958,14 +961,18 @@ def build_timeseries(
             "charge_micro": member_agg.get(member_id, {}).get("charge_micro", 0),
         }
         if len(series) > 1:
-            entry["totals"] = {name: member_agg.get(member_id, {}).get(name, 0) for name in series}
-        members.append(entry)
+            member_entry["totals"] = {
+                name: member_agg.get(member_id, {}).get(name, 0) for name in series
+            }
+        members.append(member_entry)
 
-    member_ids = [member["id"] for member in members]
+    member_ids: list[str] = [member["id"] for member in members]
     multi = len(series) > 1
     points = []
     for position, start in enumerate(starts):
         bucket_members = bucket_groups.get(position, {})
+        # Multi-series values are nested per member; single-series stays flat.
+        values: dict[str, Any]
         if multi:
             values = {
                 member_id: {name: bucket_members.get(member_id, {}).get(name, 0) for name in series}

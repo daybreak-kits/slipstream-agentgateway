@@ -8,6 +8,7 @@ key in `upstreams.keys_json` (see l05_service/upstream_ops.py).
 from __future__ import annotations
 
 import re
+from typing import Any
 from urllib.parse import urlparse
 
 from sqlalchemy import select
@@ -48,7 +49,7 @@ from l05_service.upstream_ops import (
 )
 
 
-def ensure_unique_name(session: Session, orm_class: type, name: str) -> None:
+def ensure_unique_name(session: Session, orm_class: Any, name: str) -> None:
     """A name clash is the second 409: say which field clashes with what (spec 102)."""
     row = session.scalars(select(orm_class).where(orm_class.name == name)).first()
     if row is not None:
@@ -628,17 +629,17 @@ def create_availability_rule(
 
 
 def delete_entity(
-    session: Session, orm_class: type, repo, entity_id: str, *, actor: str = ""
+    session: Session, orm_class: Any, repo, entity_id: str, *, actor: str = ""
 ) -> None:
     """Delete by id for any repository-backed entity, guarding FK orphans upstream."""
     obj = repo.get(session, entity_id)
     if obj is None:
         raise AppError(ErrorCode.NOT_FOUND, f"记录不存在：{entity_id}")
     if orm_class is UpstreamORM:
-        orphans = session.scalars(
+        orphan_model = session.scalars(
             select(UpstreamModelORM).where(UpstreamModelORM.upstream_id == entity_id)
         ).first()
-        if orphans is not None:
+        if orphan_model is not None:
             raise AppError(ErrorCode.CONFLICT, "上游渠道下还有模型，不能删除；先删除或迁移这些模型")
     if orm_class is PublicModelORM:
         orphans = session.scalars(

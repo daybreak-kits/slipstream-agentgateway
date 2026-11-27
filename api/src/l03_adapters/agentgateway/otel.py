@@ -115,6 +115,7 @@ def _iter_fields(data: bytes) -> Iterator[tuple[int, int, int | bytes]]:
         field, wire = key >> 3, key & 7
         if field == 0:
             raise OtlpDecodeError("protobuf field number 0")
+        value: int | bytes
         if wire == 0:
             value, pos = _read_varint(data, pos)
         elif wire == 1:
@@ -153,27 +154,41 @@ def _signed_int64(value: int) -> int:
     return value
 
 
+def _expect_bytes(value: int | bytes) -> bytes:
+    """Wire-type-2/5 payloads are bytes; narrow the int | bytes union explicitly."""
+    if not isinstance(value, bytes):
+        raise OtlpDecodeError("wire type/value mismatch: expected bytes")
+    return value
+
+
+def _expect_int(value: int | bytes) -> int:
+    """Wire-type-0 payloads are varint ints; narrow the int | bytes union explicitly."""
+    if not isinstance(value, int):
+        raise OtlpDecodeError("wire type/value mismatch: expected int")
+    return value
+
+
 def _decode_any_value(raw: bytes) -> Any:
     """Decode the oneof in opentelemetry.proto.common.v1.AnyValue."""
     for field, wire, value in _iter_fields(raw):
         if field == 1 and wire == 2:
-            return _text(value)
+            return _text(_expect_bytes(value))
         if field == 2 and wire == 0:
-            return bool(value)
+            return bool(_expect_int(value))
         if field == 3 and wire == 0:
-            return _signed_int64(value)
+            return _signed_int64(_expect_int(value))
         if field == 4 and wire == 1:
-            return struct.unpack("<d", value)[0]
+            return struct.unpack("<d", _expect_bytes(value))[0]
         if field == 5 and wire == 2:
             return [
-                _decode_any_value(item)
-                for item_field, item_wire, item in _iter_fields(value)
+                _decode_any_value(_expect_bytes(item))
+                for item_field, item_wire, item in _iter_fields(_expect_bytes(value))
                 if item_field == 1 and item_wire == 2
             ]
         if field == 6 and wire == 2:
-            return _decode_key_value_list(value)
+            return _decode_key_value_list(_expect_bytes(value))
         if field == 7 and wire == 2:
-            return value.hex()
+            return _expect_bytes(value).hex()
     return None
 
 
@@ -182,9 +197,9 @@ def _decode_key_value(raw: bytes) -> tuple[str, Any]:
     value: Any = None
     for field, wire, item in _iter_fields(raw):
         if field == 1 and wire == 2:
-            key = _text(item)
+            key = _text(_expect_bytes(item))
         elif field == 2 and wire == 2:
-            value = _decode_any_value(item)
+            value = _decode_any_value(_expect_bytes(item))
     return key, value
 
 
@@ -192,7 +207,7 @@ def _decode_key_value_list(raw: bytes) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for field, wire, item in _iter_fields(raw):
         if field == 1 and wire == 2:
-            key, value = _decode_key_value(item)
+            key, value = _decode_key_value(_expect_bytes(item))
             if key:
                 result[key] = value
     return result
@@ -237,19 +252,19 @@ def _decode_span(raw: bytes) -> DecodedSpan:
     outbound_subtype = ""
     for field, wire, value in _iter_fields(raw):
         if field == 1 and wire == 2:
-            trace_id = value.hex()
+            trace_id = _expect_bytes(value).hex()
         elif field == 2 and wire == 2:
-            span_id = value.hex()
+            span_id = _expect_bytes(value).hex()
         elif field == 4 and wire == 2:
-            parent_span_id = value.hex()
+            parent_span_id = _expect_bytes(value).hex()
         elif field == 6 and wire == 0:
-            kind = SPAN_KINDS.get(int(value), "unspecified")
+            kind = SPAN_KINDS.get(_expect_int(value), "unspecified")
         elif field == 7 and wire == 1:
-            start_unix_nano = int.from_bytes(value, "little")
+            start_unix_nano = int.from_bytes(_expect_bytes(value), "little")
         elif field == 8 and wire == 1:
-            end_unix_nano = int.from_bytes(value, "little")
+            end_unix_nano = int.from_bytes(_expect_bytes(value), "little")
         elif field == 9 and wire == 2:
-            key, attr_value = _decode_key_value(value)
+            key, attr_value = _decode_key_value(_expect_bytes(value))
             if not key:
                 continue
             if key == OUTBOUND_KIND_ATTR:
@@ -303,12 +318,12 @@ def decode_trace_export(body: bytes) -> tuple[DecodedSpan, ...]:
         for field, wire, resource_spans in _iter_fields(body):
             if field != 1 or wire != 2:
                 continue
-            for scope_field, scope_wire, scope_spans in _iter_fields(resource_spans):
+            for scope_field, scope_wire, scope_spans in _iter_fields(_expect_bytes(resource_spans)):
                 if scope_field != 2 or scope_wire != 2:
                     continue
-                for span_field, span_wire, span in _iter_fields(scope_spans):
+                for span_field, span_wire, span in _iter_fields(_expect_bytes(scope_spans)):
                     if span_field == 2 and span_wire == 2:
-                        spans.append(_decode_span(span))
+                        spans.append(_decode_span(_expect_bytes(span)))
         return tuple(spans)
     except OtlpDecodeError:
         raise

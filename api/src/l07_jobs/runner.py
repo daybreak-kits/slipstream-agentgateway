@@ -30,7 +30,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -294,7 +294,7 @@ class JobRunner:
         LOGGER.info("job runner stopped cleanly")
 
 
-async def run_once(jobs: list[object]) -> None:
+async def run_once(jobs: Iterable[Callable[[], Awaitable[None]]]) -> None:
     """Run the given coroutine factories once, sequentially (tests and smoke runs)."""
     for factory in jobs:
-        await factory()  # type: ignore[misc]
+        await factory()

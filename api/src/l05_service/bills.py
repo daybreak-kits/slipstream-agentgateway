@@ -230,6 +230,7 @@ def my_spend(
 
     node = user_tree.principal_node(session, principal)
     selected = user_tree.get_visible(session, principal, user_id) if user_id else None
+    target: UserORM | None
     all_users = False
     if selected is not None:
         target = selected

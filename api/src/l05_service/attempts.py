@@ -16,9 +16,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import CursorResult, delete, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from l01_core.timeutil import now_ms
@@ -249,8 +249,11 @@ def cleanup_expired_attempts(
     days = max(1, int(retention_days))
     anchor = now_ms() if now_ms_value is None else int(now_ms_value)
     cutoff_ms = _day_start_ms(anchor - days * _DAY_MS)
-    result = session.execute(
-        delete(RequestAttemptORM).where(RequestAttemptORM.started_at_ms < cutoff_ms)
+    result = cast(
+        CursorResult[Any],
+        session.execute(
+            delete(RequestAttemptORM).where(RequestAttemptORM.started_at_ms < cutoff_ms)
+        ),
     )
     deleted = max(result.rowcount or 0, 0)
     session.flush()

@@ -25,12 +25,14 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import local_today, now_ms
+from l03_adapters.spi import DataPlaneStatus
 from l04_repo.orm import (
     ConfigRevisionORM,
     GatewayUsageEventORM,
@@ -105,7 +107,13 @@ def _latest_active_hash(session_factory: sessionmaker) -> str | None:
         return row.artifact_hash if row is not None else None
 
 
-def _check_config_hash(session_factory: sessionmaker, adapter: object) -> dict:
+class _StatusProbe(Protocol):
+    """The one port this check needs; the real adapter and test fakes both fit."""
+
+    def status(self) -> DataPlaneStatus: ...
+
+
+def _check_config_hash(session_factory: sessionmaker, adapter: _StatusProbe) -> dict:
     """Applied config artifact hash vs the data plane's running hash."""
     expected = _latest_active_hash(session_factory)
     try:
@@ -292,7 +300,7 @@ def run_status_check(
     session_factory: sessionmaker,
     settings: Settings | None = None,
     *,
-    adapter: object | None = None,
+    adapter: _StatusProbe | None = None,
     now: int | None = None,
     dist_dir: str | None = None,
 ) -> dict:

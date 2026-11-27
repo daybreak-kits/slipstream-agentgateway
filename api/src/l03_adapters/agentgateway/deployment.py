@@ -15,6 +15,7 @@ operators (the W6 ticket 04 migration policy):
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -31,7 +32,7 @@ class AgentGatewayDeployment(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="SLIPSTREAM_AG_", extra="ignore")
 
-    def __init__(self, **data: object) -> None:
+    def __init__(self, **data: Any) -> None:
         # Same dotenv policy as core settings: repo-root .env then CWD .env,
         # with real environment variables still winning.
         data.setdefault("_env_file", dotenv_candidates())

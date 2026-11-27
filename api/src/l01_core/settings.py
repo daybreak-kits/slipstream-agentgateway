@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -64,13 +65,16 @@ def dotenv_candidates() -> tuple[Path, ...]:
 
 
 class Settings(BaseSettings):
-    """Control-plane settings; defaults match docs/archive/PLAN.md section 3 (control plane on 3700)."""
+    """Control-plane settings; defaults match docs/archive/PLAN.md section 3.
+
+    Section 3 runs the control plane on 3700.
+    """
 
     model_config = SettingsConfigDict(
         env_prefix="SLIPSTREAM_", extra="ignore", populate_by_name=True
     )
 
-    def __init__(self, **data: object) -> None:
+    def __init__(self, **data: Any) -> None:
         # Load .env from the repo root and the process CWD. Passing an explicit
         # _env_file also makes direct Settings(...) calls in tests honour dotenv;
         # environment variables keep their higher priority.

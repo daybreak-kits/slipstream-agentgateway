@@ -39,9 +39,13 @@ def test_db_schema_has_no_vendor_tables_or_columns(engine_and_sessionmaker) -> N
 
 
 def test_vendors_routes_are_gone(client) -> None:
-    """旧厂商路由删除后按项目路由策略返回 404（GET 落 SPA 兜底）；POST 无路由 405。"""
+    """旧厂商路由删除后按项目路由策略返回 404（GET 落 SPA 兜底）；POST 无路由。
+
+    结果随部署形态不同而不同：API-only（未构建 web/dist）是 404；挂载了构建产物时
+    SPA 兜底只有 GET，Starlette 对 POST 报 405。两者都证明没有 POST 处理器。
+    """
     assert client.get("/api/v1/vendors").status_code == 404
-    assert client.post("/api/v1/vendors", json={"name": "x", "slug": "x"}).status_code == 405
+    assert client.post("/api/v1/vendors", json={"name": "x", "slug": "x"}).status_code in (404, 405)
 
 
 def test_vendor_permission_keys_are_retired() -> None:

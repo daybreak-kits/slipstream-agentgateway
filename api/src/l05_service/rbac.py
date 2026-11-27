@@ -16,6 +16,7 @@ input aliases): migration is a database script, never an in-code alias.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from l01_core.errors import AppError, ErrorCode
@@ -215,9 +216,9 @@ def parse_permissions_json(raw: str) -> frozenset[str]:
     return frozenset(str(item) for item in data if str(item) in PERMISSION_KEYS)
 
 
-def require_permission(permissions: object, permission: str) -> None:
+def require_permission(permissions: Iterable[str] | None, permission: str) -> None:
     """Raise 403 when the principal's permission set lacks the required key."""
-    granted = permissions if isinstance(permissions, (set, frozenset)) else set(permissions or ())
+    granted = set(permissions or ())
     if permission not in granted:
         raise AppError(
             ErrorCode.FORBIDDEN,

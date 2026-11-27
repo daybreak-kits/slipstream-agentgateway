@@ -102,11 +102,11 @@ class MoneyVisibilityMiddleware:
                     cleaned, ensure_ascii=False, separators=(",", ":"), allow_nan=False
                 ).encode("utf-8")
             assert start is not None
-            headers = [
+            out_headers = [
                 (key, value) for key, value in start["headers"] if key.lower() != b"content-length"
             ]
-            headers.append((b"content-length", str(len(new_body)).encode("latin-1")))
-            await send({**start, "headers": headers})
+            out_headers.append((b"content-length", str(len(new_body)).encode("latin-1")))
+            await send({**start, "headers": out_headers})
             await send({"type": "http.response.body", "body": new_body})
 
         await self.app(scope, receive, wrapped_send)
