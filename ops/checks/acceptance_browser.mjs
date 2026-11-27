@@ -17,7 +17,7 @@
  *   - 分销商可进用户页、仍无成本
  *
  * 运行前提：
- *   1) 控制面 3700：cd api && python scripts/seed_demo.py && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --port 3700
+ *   1) 用户平台 3700：cd api && python scripts/seed_demo.py && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --port 3700
  *   2) 管理台 5173：cd web && npm run dev（必须用 localhost，不要与 127.0.0.1 混用，否则 SameSite=Lax cookie 不带）
  *   3) 浏览器：优先 playwright；没有则 playwright-core + 本机 Edge/Chrome（--channel msedge|chrome 或 PLAYWRIGHT_CHROMIUM_EXECUTABLE）
  *
@@ -158,9 +158,9 @@ async function preflight() {
   const problems = [];
   try {
     const health = await fetch(API_URL + "/api/v1/health", { signal: AbortSignal.timeout(5000) });
-    if (!health.ok) problems.push("控制面 /api/v1/health 返回 " + health.status + "（" + API_URL + "）");
+    if (!health.ok) problems.push("用户平台 /api/v1/health 返回 " + health.status + "（" + API_URL + "）");
   } catch (error) {
-    problems.push("控制面不可达 " + API_URL + "：" + String(error.message || error));
+    problems.push("用户平台不可达 " + API_URL + "：" + String(error.message || error));
   }
   try {
     const web = await fetch(BASE_URL + "/login", { signal: AbortSignal.timeout(5000) });
@@ -194,7 +194,7 @@ function writeReport(infraError) {
   lines.push("# Slipstream 浏览器验收报告");
   lines.push("");
   lines.push("- 时间：" + meta.startedAt + " → " + new Date().toISOString());
-  lines.push("- 管理台：" + BASE_URL + " · 控制面：" + API_URL);
+  lines.push("- 管理台：" + BASE_URL + " · 用户平台：" + API_URL);
   lines.push("- 浏览器：" + (meta.playwright || "未加载") + " · " + (meta.browser || "-"));
   lines.push("- 结果： PASS " + counts.pass + " / FAIL " + counts.fail + " / PENDING " + counts.pending + " / SKIP " + counts.skip);
   if (infraError) lines.push("- 未执行原因：" + infraError);
@@ -215,7 +215,7 @@ function writeReport(infraError) {
 
 async function main() {
   console.log("# Slipstream 浏览器验收");
-  console.log("管理台 " + BASE_URL + " · 控制面 " + API_URL + " · 证据 " + meta.artifacts);
+  console.log("管理台 " + BASE_URL + " · 用户平台 " + API_URL + " · 证据 " + meta.artifacts);
   console.log("");
 
   const playwright = await loadPlaywright();
@@ -239,7 +239,7 @@ async function main() {
       "服务未就绪，跳过浏览器验收：",
       ...problems.map((p) => "  - " + p),
       "  启动顺序：cd api && python scripts/seed_demo.py && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700",
-      "            cd web && npm run build  # 构建后由控制面 3700 同源托管，访问 http://localhost:3700",
+      "            cd web && npm run build  # 构建后由用户平台 3700 同源托管，访问 http://localhost:3700",
     ].join("\n");
     writeReport(message);
     console.error(message);
@@ -295,7 +295,7 @@ async function main() {
     return "提示：" + outcome.message;
   });
 
-  await test("api.health", "控制面 /api/v1/health 可用", async () => {
+  await test("api.health", "用户平台 /api/v1/health 可用", async () => {
     const health = await admin.apiGet("/api/v1/health");
     assert(health.status === 200, "健康检查返回 " + health.status);
     return JSON.stringify(health.body).slice(0, 200);

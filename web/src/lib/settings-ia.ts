@@ -6,7 +6,7 @@ import { queryOptions } from "./query-options";
 import { applyTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
 import type { ConnectionInfo, UserPreferences } from "@/types";
 
-/** ticket 16：用户设置 / 运营设置的数据层，读写既有控制面接口。 */
+/** ticket 16：用户设置 / 运营设置的数据层，读写既有用户平台接口。 */
 
 export const CONNECTION_QUERY_KEY = ["settings", "connection"] as const;
 

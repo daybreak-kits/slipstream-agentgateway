@@ -9,7 +9,7 @@ import type { MyModelOut, PlaygroundRequest } from "@/generated/contract";
 
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/** POST /api/v1/playground/stream 的请求体：控制面 schema + 客户端流式开关。 */
+/** POST /api/v1/playground/stream 的请求体：用户平台 schema + 客户端流式开关。 */
 export type PlaygroundChatRequest = PlaygroundRequest & { stream?: boolean };
 
 export interface PlaygroundOperations {

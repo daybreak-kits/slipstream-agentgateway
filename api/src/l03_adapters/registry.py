@@ -42,7 +42,9 @@ def create(name: str, **kwargs: Any) -> DataPlaneAdapter:
             factory = _FACTORIES[name]
         else:
             raise AppError(
-                ErrorCode.VALIDATION_ERROR, f"未知的数据面适配器: {name}", details={"adapter": name}
+                ErrorCode.VALIDATION_ERROR,
+                f"未知的基座网关适配器: {name}",
+                details={"adapter": name},
             )
     return factory(**kwargs)
 

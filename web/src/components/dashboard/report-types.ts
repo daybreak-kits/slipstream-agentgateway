@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 
 import type { TimeWindowRange } from "@/components/time-range-picker";
 
-/** 后端字段一律 snake_case（docs/PLAN.md §3：控制面 3700，数据面 3600）。 */
+/** 后端字段一律 snake_case（docs/PLAN.md §3：用户平台 3700，基座网关 3600）。 */
 
 /**
  * 看板时间窗（F1 定案）：预设区间走后端 range 枚举（桶边界按报表时区切，前端不自算毫秒）；

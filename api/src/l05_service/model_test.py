@@ -95,7 +95,7 @@ def _one_test(
         return False, 0, elapsed, "timeout", f"请求超时（{int(MODEL_TEST_TIMEOUT_SECONDS)} 秒）", {}
     except httpx.HTTPError as exc:
         elapsed = int((__import__("time").perf_counter() - started) * 1000)
-        return False, 0, elapsed, "connection", f"连接数据面失败：{exc}", {}
+        return False, 0, elapsed, "connection", f"连接基座网关失败：{exc}", {}
     elapsed = int((__import__("time").perf_counter() - started) * 1000)
     if 200 <= response.status_code < 300:
         try:
@@ -142,7 +142,7 @@ def test_upstream_models(
     if endpoint is None:
         raise AppError(
             ErrorCode.CONFLICT,
-            "当前数据面没有提供对话端点",
+            "当前基座网关没有提供对话端点",
             details={"adapter": get_settings().data_plane_adapter},
         )
     active_revision = session.scalars(
@@ -167,14 +167,14 @@ def test_upstream_models(
             test_key=test_key,
         )
         if not ok and status == 404:
-            message = "数据面还没有这个公开模型；请先保存并下发配置。" + (
+            message = "基座网关还没有这个公开模型；请先保存并下发配置。" + (
                 f"（上游返回：{message}）" if message else ""
             )
         elif not ok and status == 401 and not test_key_loaded and _data_plane_auth_failure(message):
             message = (
-                "数据面尚未加载这把连接密钥，模型测试被网关拒绝（401）；"
+                "基座网关尚未加载这把连接密钥，模型测试被网关拒绝（401）；"
                 "请先在网关策略页保存并下发配置后重试。"
-                + (f"（数据面返回：{message}）" if message else "")
+                + (f"（基座网关返回：{message}）" if message else "")
             )
         items.append(
             {

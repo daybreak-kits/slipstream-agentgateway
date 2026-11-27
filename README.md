@@ -1,8 +1,8 @@
 # Slipstream 驭流
 
-模型接口网关的控制面与管理台：统一管理上游模型、公开模型、路由与重试、价目与额度、审计，把配置渲染/下发给 `agentgateway`（pinned 1.7.0，数据面）并同源托管管理台。
+模型接口网关的用户平台与管理台：统一管理上游模型、公开模型、路由与重试、价目与额度、审计，把配置渲染/下发给 `agentgateway`（pinned 1.7.0，基座网关）并同源托管管理台。
 
-> 数据面是 pinned 的 agentgateway 二进制，不可 fork（ADR-001）；本仓库只做控制面：主数据、价目、路由与健康策略、配置渲染与下发、用量与账本、审计。
+> 基座网关是 pinned 的 agentgateway 二进制，不可 fork（ADR-001）；本仓库只做用户平台：主数据、价目、路由与健康策略、配置渲染与下发、用量与账本、审计。
 
 **状态**：v1 内部交付，持续迭代中。**许可**：Apache-2.0（见 `LICENSE`）。
 
@@ -39,13 +39,13 @@
 
 ## 核心能力
 
-- **三层寻址与直调名**：Upstream（上游，最多 20 把平权密钥；每把密钥展开为独立数据面上游，ADR-026）→ UpstreamModel → PublicModel（公开模型）→ 有序 ModelTarget；每个上游模型还会自动生成 `<上游名>/<模型名>` 的直调公开模型，客户不必先手建公开模型即可调用。路由支持 `failover`（priority 低值先试）/ `weighted` / `conditional`（CEL）。
-- **模型测试走数据面（W9）**：在「模型管理」点测试时，控制面用自动公开名和内置“测试专用”凭据请求 agentgateway，由数据面鉴权、路由并写用量日志；结果从日志回读，token 消耗可在使用日志看到，不再由管理面直连上游。
-- **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到数据面内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
+- **三层寻址与直调名**：Upstream（上游，最多 20 把平权密钥；每把密钥展开为独立基座网关上游，ADR-026）→ UpstreamModel → PublicModel（公开模型）→ 有序 ModelTarget；每个上游模型还会自动生成 `<上游名>/<模型名>` 的直调公开模型，客户不必先手建公开模型即可调用。路由支持 `failover`（priority 低值先试）/ `weighted` / `conditional`（CEL）。
+- **模型测试走基座网关（W9）**：在「模型管理」点测试时，用户平台用自动公开名和内置“测试专用”凭据请求 agentgateway，由基座网关鉴权、路由并写用量日志；结果从日志回读，token 消耗可在使用日志看到，不再由管理面直连上游。
+- **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到基座网关内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
 - **下发安全链**：文档 → GatewayIR → `validate_gateway_ir` → `adapter.validate` → `adapter.render` 的 dry-run，再用 pinned AG `--validate-only` 预校验候选配置，全部通过才原子替换；任一步失败返回 422，不落盘、不静默丢弃。
-- **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由控制面账本权威，数据面 localRateLimit 只做单实例快速拦截（ADR-007/011）。
-- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发数据面；DB 会话 cookie + RBAC（39 个权限键、三角色 + 自建角色、字段级金额裁剪）。
-- **管理台**：Vite + React 19 + TypeScript strict；生产构建 `web/dist` 由控制面 3700 同源托管，开发期用 5173。管理台能力（W5 至 W9）：日志请求尝试链（模型列两行 +「N 次尝试」popover）、分流图隐藏阶段（后端投影）、公开模型单页（单 PATCH 整页保存 + 成员 chip）、上游模型 100vh 抽屉与模型测试（走数据面、日志回读）/逐把密钥测试、冷却单次/周期互斥（409，ADR-027）、表格操作列 sticky/头身对齐、语义色五档 + 字段级脏标记 + 统一 toast、看板 8 KPI 卡。
+- **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由用户平台账本权威，基座网关 localRateLimit 只做单实例快速拦截（ADR-007/011）。
+- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（39 个权限键、三角色 + 自建角色、字段级金额裁剪）。
+- **管理台**：Vite + React 19 + TypeScript strict；生产构建 `web/dist` 由用户平台 3700 同源托管，开发期用 5173。管理台能力（W5 至 W9）：日志请求尝试链（模型列两行 +「N 次尝试」popover）、分流图隐藏阶段（后端投影）、公开模型单页（单 PATCH 整页保存 + 成员 chip）、上游模型 100vh 抽屉与模型测试（走基座网关、日志回读）/逐把密钥测试、冷却单次/周期互斥（409，ADR-027）、表格操作列 sticky/头身对齐、语义色五档 + 字段级脏标记 + 统一 toast、看板 8 KPI 卡。
 
 ## 快速开始
 
@@ -97,13 +97,13 @@ python scripts/seed_demo.py
 
 重建库：数据层现由 Alembic 接管（基线 17 张表，见 [docs/DATA-MODEL.md](docs/DATA-MODEL.md)）。本项目不提供从旧表结构升级的脚本；旧库请直接删除数据库文件（默认 `api/.data_store/slipstream.sqlite3`）后重新运行 `python scripts/seed_demo.py`。服务启动会自动执行 `alembic upgrade head`，备份/迁移数据请自行导出重建。
 
-### 3）起控制面（3700）
+### 3）起用户平台（3700）
 
 ```bash
 python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 ```
 
-成功判据：另开终端访问 `http://127.0.0.1:3700/api/v1/health`，返回 `{"status":"ok"}`（存活探针只回这一个状态；适配器名、IR 版本与数据面端口在登录后的 `GET /api/v1/gateway/runtime` 里）。
+成功判据：另开终端访问 `http://127.0.0.1:3700/api/v1/health`，返回 `{"status":"ok"}`（存活探针只回这一个状态；适配器名、IR 版本与基座网关端口在登录后的 `GET /api/v1/gateway/runtime` 里）。
 
 ### 4）起管理台
 
@@ -117,7 +117,7 @@ npm run dev
 
 浏览器打开 `http://localhost:5173`。管理台与 API 都用 `localhost`（不要与 `127.0.0.1` 混用，否则 SameSite=Lax cookie 不随请求发送）。
 
-生产模式：`npm run build` 后由控制面 3700 同源托管，无需再起 5173。
+生产模式：`npm run build` 后由用户平台 3700 同源托管，无需再起 5173。
 
 ### 5）登录并改密码
 
@@ -130,13 +130,13 @@ npm run dev
 1. **接入一个上游**（3 次点击）：清单「去接入」进上游渠道新建页，填基础地址、协议与上游密钥后保存。保存成功会自动拉取模型并弹出导入框，默认勾选还没导入的模型，确认导入即完成；拉取失败或没有权限时，框里写明原因与下一步。
 2. **给自己充值**（2 次点击）：清单「去充值」在本页打开充值框，填金额确认；余额高于 0.01 USD 即完成。
 3. **创建连接密钥**（2 次点击）：清单「去创建」进连接密钥页签发。签发成功的弹窗用这把密钥与第一个可用的公开模型名填好 curl 与 Python 示例，各带复制按钮，旁边有「试一次」。没有可用的公开模型时，弹窗说明原因并给出去处（模型管理 · 公开模型）。
-4. **发第一条请求**（1 次点击）：在签发成功弹窗点「试一次」，或用任意 HTTP 客户端跑复制出的示例；数据面回写用量后清单这一步自动完成。
+4. **发第一条请求**（1 次点击）：在签发成功弹窗点「试一次」，或用任意 HTTP 客户端跑复制出的示例；基座网关回写用量后清单这一步自动完成。
 
 还在用默认口令（引导创建的 `admin / admin`）时，快速上手页顶部会有一行安全提醒，改完口令自动消失。它不属于清单的一步，也不强制。
 
-### 数据面（可选）
+### 基座网关（可选）
 
-控制面只渲染配置，不启动 agentgateway。只有需要真实客户端流量（默认端口 3600）时才单独运行 pinned AG。
+用户平台只渲染配置，不启动 agentgateway。只有需要真实客户端流量（默认端口 3600）时才单独运行 pinned AG。
 
 生成配置时，https 上游会带上 `tls.root: ca/certifi-ca.pem`；apply 会把 certifi 根证书写到配置目录的 `ca/` 下。这是 AG 自己的 TLS 配置，不依赖 `SSL_CERT_FILE` 或进程环境。用仓库脚本启动：
 
@@ -148,7 +148,7 @@ powershell -ExecutionPolicy Bypass -File ops/start-data-plane.ps1
 ops/start-data-plane.sh
 ```
 
-配置由管理台「保存并下发」写出；脚本会以配置目录为 cwd 启动（配置里的相对路径按配置文件所在目录解析）。只调控制面/管理台时可跳过。
+配置由管理台「保存并下发」写出；脚本会以配置目录为 cwd 启动（配置里的相对路径按配置文件所在目录解析）。只调用户平台/管理台时可跳过。
 
 ### 环境排错
 
@@ -156,7 +156,7 @@ ops/start-data-plane.sh
 - venv 里 `python -m pip` 报 `No module named pip`：这个 venv 是 uv 创建的（天然无 pip），改用 `uv pip install -e . --python .venv 里的 python`，不要用全局 pip（会装进系统 Python）。
 - 启动报 `ZoneInfoNotFoundError: Asia/Shanghai`：Windows 精简环境缺时区数据包，`uv pip install tzdata`（或重跑依赖安装，pyproject 已声明）。
 - PowerShell 里 `PYTHONPATH=src python ...` 报「无法识别」：这是 bash 写法，PowerShell 应为 `$env:PYTHONPATH="src"`；editable 安装后一般不需要 PYTHONPATH。
-- 端口被占用：换 `--port`，并注意别与其它 agentgateway/控制面实例共用数据目录。
+- 端口被占用：换 `--port`，并注意别与其它 agentgateway/用户平台实例共用数据目录。
 
 ## Docker 部署
 
@@ -289,17 +289,17 @@ echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env
 | 15021 | 基座网关就绪探针 | 原生默认 `127.0.0.1`；Docker 默认关闭（`off`） |
 | 4318 | 遥测接收（OTLP/HTTP） | 用户平台进程内；原生默认 `127.0.0.1`；Docker 绑 `0.0.0.0`、不发布 |
 
-> 若本机已有其它 agentgateway/控制面实例，请勿复用其端口与数据目录（本仓库默认数据目录 `api/.data_store`，已 gitignore）。
+> 若本机已有其它 agentgateway/用户平台实例，请勿复用其端口与数据目录（本仓库默认数据目录 `api/.data_store`，已 gitignore）。
 
 ## 仓库结构
 
 ```text
 slipstream-agentgateway/
-├── api/                         # 控制面（Python 3.11+ / FastAPI / SQLAlchemy / SQLite）
+├── api/                         # 用户平台（Python 3.11+ / FastAPI / SQLAlchemy / SQLite）
 │   ├── src/
 │   │   ├── l01_core/            # 配置、错误、日志、时间
 │   │   ├── l02_domain/          # 领域模型、GatewayIR、校验、改写规则编译
-│   │   ├── l03_adapters/        # 数据面适配层（SPI + agentgateway 驱动 + mock）
+│   │   ├── l03_adapters/        # 基座网关适配层（SPI + agentgateway 驱动 + mock）
 │   │   ├── l04_repo/            # SQLite 仓储（ORM + repository）
 │   │   ├── l05_service/         # 业务服务（价目、账本、下发、用量回流、策略）
 │   │   ├── l06_api/             # FastAPI 路由与请求/响应模型
@@ -324,10 +324,10 @@ slipstream-agentgateway/
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `SLIPSTREAM_DATABASE_URL` | `sqlite:///./.data_store/slipstream.db` | 控制面 SQLite；相对路径按 API 进程 cwd 解析 |
+| `SLIPSTREAM_DATABASE_URL` | `sqlite:///./.data_store/slipstream.db` | 用户平台 SQLite；相对路径按 API 进程 cwd 解析 |
 | `SLIPSTREAM_DATA_PLANE_CONFIG_DIR` | `./.data_store/ag-config` | 渲染配置与 key 文件的落盘/白名单目录（中性部署目录）；`SLIPSTREAM_AG_CONFIG_DIR` 仍是弃用别名、继续生效，两者同设时中性名优先（迁移而非拒绝） |
-| `SLIPSTREAM_AG_LLM_PORT` | `3600` | 数据面客户端端口（适配器命名空间；渲染进配置并出现在健康/连接信息） |
-| `SLIPSTREAM_AG_DB_PATH` | 未设 | 数据面日志 SQLite 路径覆盖；未设时用适配器默认（配置目录内 `ag-data.db`） |
+| `SLIPSTREAM_AG_LLM_PORT` | `3600` | 基座网关客户端端口（适配器命名空间；渲染进配置并出现在健康/连接信息） |
+| `SLIPSTREAM_AG_DB_PATH` | 未设 | 基座网关日志 SQLite 路径覆盖；未设时用适配器默认（配置目录内 `ag-data.db`） |
 | `SLIPSTREAM_AG_BINARY` | 自动探测 | pinned AG `--validate-only` 闸门；设空字符串禁用闸门（会在 apply 记录） |
 | `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 落库加密主密钥，生产必须覆盖 |
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `1` |
@@ -340,7 +340,7 @@ slipstream-agentgateway/
 | `SLIPSTREAM_AG_STATS_ADDR` | `127.0.0.1:15020` | 基座网关指标监听；Docker 用 `off` |
 | `SLIPSTREAM_AG_READINESS_ADDR` | `127.0.0.1:15021` | 基座网关就绪探针监听；Docker 用 `off` |
 
-> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；数据面专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。遥测地址与令牌、基座网关的三个监听地址同属适配器私有的部署参数（由 `api/src/l01_core/settings.py` 的「部署」段读取）：界面不提供入口，随「保存并下发」写进基座网关配置。
+> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；基座网关专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。遥测地址与令牌、基座网关的三个监听地址同属适配器私有的部署参数（由 `api/src/l01_core/settings.py` 的「部署」段读取）：界面不提供入口，随「保存并下发」写进基座网关配置。
 
 ## 验证
 
@@ -384,14 +384,14 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 ## 设计要点
 
-- **寻址**：Vendor（厂商）→ Upstream（上游，连接地址 + 协议风格 + 最多 20 把平权密钥）→ UpstreamModel（上游模型）；对外只暴露 PublicModel（公开模型）→ 有序 ModelTarget。每把上游密钥在数据面展开为独立上游（`{model}#k{seq}`，ADR-026）。
-- **路由与 failover**：`failover` 按 priority 低值先试；同层由数据面按 P2C + 延迟 EWMA 选路，控制面不做轮询。跨层切换发生在主层被驱逐后的下一次尝试，`attempts >= 2` 才可能生效（E16/E17）。
+- **寻址**：Vendor（厂商）→ Upstream（上游，连接地址 + 协议风格 + 最多 20 把平权密钥）→ UpstreamModel（上游模型）；对外只暴露 PublicModel（公开模型）→ 有序 ModelTarget。每把上游密钥在基座网关展开为独立上游（`{model}#k{seq}`，ADR-026）。
+- **路由与 failover**：`failover` 按 priority 低值先试；同层由基座网关按 P2C + 延迟 EWMA 选路，用户平台不做轮询。跨层切换发生在主层被驱逐后的下一次尝试，`attempts >= 2` 才可能生效（E16/E17）。
 - **请求内重试（ADR-024）**：渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`）；AG 1.7 的 `llm.policies` 仍拒绝 retry。4xx 必须与 `health`（`unhealthyExpression` + `eviction.consecutiveFailures`）成对，否则保存时 422。
 - **改写**：请求/响应头体统一动作词表 `create/update/delete/copy/prepend/append/regex_replace/to_upper/to_lower`，条件为 CEL 谓词（ADR-009）。
 - **计费**：上游成本与下游收费两本账、两条价目，金额为整数微单位；汇率快照决定报表货币（ADR-011）。下游默认倍率 1.0。
-- **额度**：预付余额（管理员分配/用户充值），控制面账本权威；数据面 localRateLimit 仅单实例快速拦截（ADR-007/012）。
-- **密钥**：`sk-` + 大写字母数字，加密落库、可反复复制（reveal 走审计）；下发数据面只放 sha256 keyHash（ADR-008）。
-- **健康**：数据面运行时状态不落控制面库；控制面只做人工 Ban / Cooldown（ADR-006）。
+- **额度**：预付余额（管理员分配/用户充值），用户平台账本权威；基座网关 localRateLimit 仅单实例快速拦截（ADR-007/012）。
+- **密钥**：`sk-` + 大写字母数字，加密落库、可反复复制（reveal 走审计）；下发基座网关只放 sha256 keyHash（ADR-008）。
+- **健康**：基座网关运行时状态不落用户平台库；用户平台只做人工 Ban / Cooldown（ADR-006）。
 - **渲染形态**：混合形态（gateway 面 `gateways.default` + llm 模型路由 + 顶层 route policies）。纯完整形态 `routes/backends[].ai` 无法按请求体 model 路由，刻意未采用（ADR-024）。
 
 ## P0 实验结论
@@ -436,7 +436,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 - 渲染为混合形态而非纯完整形态（ADR-024）：AG 1.7 的路由匹配只看 path/method/query/header/host，无法按请求体 model 路由；多公开模型仍需 llm 模型路由层。
 - 请求内重试 / 健康驱逐默认关；同层组内切换是 P2C 概率性、不保证切到指定目标；流式首字节后不切换；`codes` 含 4xx 必须配对 health，否则 422。
-- 健康运行时状态不落控制面库（仅人工「关闭/冷却」措施）；数据面重启后健康状态清零（E3）。
+- 健康运行时状态不落用户平台库（仅人工「关闭/冷却」措施）；基座网关重启后健康状态清零（E3）。
 - MCP 仅支持 `sse/stdio`；AG 1.7 不支持 http 变体与带路径 webhook，保存时 422、前端置灰。
 - 可用性并入模型管理：**措施只属上游模型**（ADR-025），公开模型仅启用/关闭；上游模型行内单按钮「冷却」双模式（单次/周期），不含完整排期日历。单次与周期**互斥**（409；解除只删一次性规则、周期窗口只跳过当前窗口，ADR-027）；公开模型冷却写操作 422。
 - 五期新增边界：路由链依赖 AG 适配器私有的 OTLP 接收端（默认回环、地址可配，见上文「Docker 部署」；历史日志无链路记录，采集端宕机期间尝试丢失）；conditional × 多密钥只展开首把（E20）；按上游密钥分账不可得（账本按最终上游计）；分流隐藏阶段至少保留 2 段；`request_logs` 仍 1 请求 1 行，尝试链单独存 `request_attempts`（30 天）；模型探测不落库、串行单模型 20s、`api_style=auto` 未解析时 422。

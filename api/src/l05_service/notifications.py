@@ -121,19 +121,19 @@ def _not_applied(session: Session, info: Any, offline: bool) -> Notification | N
     checks = store.get("checks") if isinstance(store.get("checks"), dict) else {}
     if info.available and info.online:
         if not info.synchronized or info.last_error:
-            detail = _short(info.last_error) or "数据面尚未与最新配置同步"
+            detail = _short(info.last_error) or "基座网关尚未与最新配置同步"
             return Notification(
                 id="config:not_applied",
                 type="config",
                 title="配置未生效",
-                summary=f"数据面运行版本与最新配置不一致：{detail}",
+                summary=f"基座网关运行版本与最新配置不一致：{detail}",
                 at_ms=int(info.checked_at_ms or now_ms()),
                 link=CONFIG_LINK,
             )
         return None
     check = checks.get("config_hash") if isinstance(checks, dict) else None
     if isinstance(check, dict) and check.get("status") == "mismatch":
-        detail = _short(check.get("detail")) or "数据面运行版本与最新配置不一致"
+        detail = _short(check.get("detail")) or "基座网关运行版本与最新配置不一致"
         return Notification(
             id="config:not_applied",
             type="config",

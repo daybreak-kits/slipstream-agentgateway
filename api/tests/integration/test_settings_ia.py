@@ -9,7 +9,7 @@ from __future__ import annotations
 
 
 def test_connection_defaults_to_browser_host_contract(client):
-    """未配置时控制面返回空 base_url + 端口约定，前端回退浏览器 host。"""
+    """未配置时用户平台返回空 base_url + 端口约定，前端回退浏览器 host。"""
     response = client.get("/api/v1/connection")
     assert response.status_code == 200
     body = response.json()

@@ -801,7 +801,7 @@ function PublicTab() {
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
-      announceSaveApplied("公开模型已删除，已从列表和数据面移除");
+      announceSaveApplied("公开模型已删除，已从列表和基座网关移除");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
     },
     onError: (error) => announceSaveFailed(error),

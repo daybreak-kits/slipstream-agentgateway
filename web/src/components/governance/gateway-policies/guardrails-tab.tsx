@@ -590,7 +590,7 @@ export function GuardrailsTab({
 
           <SectionCard
             title={`能力矩阵 · ${data.adapter}`}
-            description="数据面声明；不支持项在表单中已禁用，后端也会 422 拒绝。"
+            description="基座网关声明；不支持项在表单中已禁用，后端也会 422 拒绝。"
             actions={<CapabilityBadge capability={caps.webhook} />}
           >
             <TableWrap className="rounded-md border border-border">

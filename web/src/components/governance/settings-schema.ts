@@ -93,7 +93,7 @@ export function inferField(item: SettingsItem): SettingFieldDef {
   return {
     key: item.key,
     label: item.label ?? item.key,
-    description: item.description ?? "控制面下发的自定义设置键（未在前端登记说明）。",
+    description: item.description ?? "用户平台下发的自定义设置键（未在前端登记说明）。",
     kind: looksNumeric ? "number" : "text",
     default: item.value,
     unit: "",

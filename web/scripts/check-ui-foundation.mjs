@@ -3126,7 +3126,7 @@ check("参数面板：stop 单行 input、上限回退如实标注（SSR 渲染�
   );
 });
 
-check("发送路径：页面校验用所选模型登记值，面板说明与控制面转发范围一致", () => {
+check("发送路径：页面校验用所选模型登记值，面板说明与用户平台转发范围一致", () => {
   const page = read("src/pages/playground.tsx");
   includesAll(
     page,
@@ -3136,14 +3136,14 @@ check("发送路径：页面校验用所选模型登记值，面板说明与控�
   expect(!page.includes("maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS"), "不得再写死默认上限");
   const panel = read("src/components/playground/params-panel.tsx");
   expect(
-    panel.includes("控制面透传") && !panel.includes("待数据面支持后生效"),
-    "面板说明必须反映票19 之后控制面已透传全部参数的现状",
+    panel.includes("用户平台透传") && !panel.includes("待基座网关支持后生效"),
+    "面板说明必须反映票19 之后用户平台已透传全部参数的现状",
   );
   const lib = read("src/lib/chat/params.ts");
   includesAll(
     lib,
     ['wireKey: "extra_fields"'],
-    "额外字段必须作为 extra_fields 字段上行，由控制面合并（拍平进顶层会被 schema 丢弃）",
+    "额外字段必须作为 extra_fields 字段上行，由用户平台合并（拍平进顶层会被 schema 丢弃）",
   );
   const sendTurn = read("src/lib/chat/send-turn.ts");
   includesAll(sendTurn, ["...params"], "参数表结果必须整包进请求体");

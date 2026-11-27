@@ -37,7 +37,7 @@ export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
     }
     if (error.status >= 500) {
       return {
-        reason: "控制面暂时失败：" + message,
+        reason: "用户平台暂时失败：" + message,
         next: "稍后重试；仍然失败请把这条消息与 request_id 发给管理员。",
       };
     }
@@ -47,8 +47,8 @@ export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
     };
   }
   return {
-    reason: error instanceof Error ? error.message : "无法连接控制面",
-    next: "检查浏览器与控制面的网络，或稍后重试。",
+    reason: error instanceof Error ? error.message : "无法连接用户平台",
+    next: "检查浏览器与用户平台的网络，或稍后重试。",
   };
 }
 

@@ -50,7 +50,7 @@ class ConfigApplier:
 
     def _ensure_whitelisted(self) -> None:
         if not self._config_dir:
-            raise AppError(ErrorCode.APPLY_FAILED, "未配置数据面配置目录白名单")
+            raise AppError(ErrorCode.APPLY_FAILED, "未配置基座网关配置目录白名单")
 
     def apply(self, artifact: Artifact) -> ApplyResult:
         """Validate the candidate, then atomically write; read back to confirm."""
@@ -58,10 +58,10 @@ class ConfigApplier:
         try:
             os.makedirs(self._config_dir, exist_ok=True)
         except OSError:
-            logger.warning("创建数据面配置目录失败：%s", self._config_dir, exc_info=True)
+            logger.warning("创建基座网关配置目录失败：%s", self._config_dir, exc_info=True)
             return ApplyResult(
                 ok=False,
-                message="写入数据面配置失败（服务端文件系统错误，详见服务端日志）",
+                message="写入基座网关配置失败（服务端文件系统错误，详见服务端日志）",
                 rolled_back=True,
             )
         validation_note = ""
@@ -96,10 +96,10 @@ class ConfigApplier:
             cleanup_quietly(tmp_path)
             # W10 ticket 34: OS errors embed the absolute path; log it, never
             # echo it into the admin response.
-            logger.warning("写入数据面配置失败：%s", target_path, exc_info=True)
+            logger.warning("写入基座网关配置失败：%s", target_path, exc_info=True)
             return ApplyResult(
                 ok=False,
-                message="写入数据面配置失败（服务端文件系统错误，详见服务端日志）",
+                message="写入基座网关配置失败（服务端文件系统错误，详见服务端日志）",
                 rolled_back=True,
                 validation_note=validation_note,
             )
@@ -110,10 +110,10 @@ class ConfigApplier:
                 read_back = handle.read()
         except OSError:
             self._restore(target_path, previous_bytes)
-            logger.warning("读回数据面配置失败：%s", target_path, exc_info=True)
+            logger.warning("读回基座网关配置失败：%s", target_path, exc_info=True)
             return ApplyResult(
                 ok=False,
-                message="读回数据面配置失败（服务端文件系统错误，详见服务端日志）",
+                message="读回基座网关配置失败（服务端文件系统错误，详见服务端日志）",
                 rolled_back=True,
                 validation_note=validation_note,
             )
@@ -154,7 +154,7 @@ class ConfigApplier:
                     ok=False,
                     message=(
                         "写入配置哈希标记失败，且恢复上一版失败"
-                        "（数据面配置文件与系统记录可能不一致）"
+                        "（基座网关配置文件与系统记录可能不一致）"
                     ),
                     rolled_back=False,
                     validation_note=validation_note,

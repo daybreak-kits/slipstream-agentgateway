@@ -12,7 +12,7 @@ a missing sibling always falls back to the next coding, then to the original fil
 
 Resolution order for the bundle directory:
 1. explicit dist_dir argument (tests / embedding);
-2. SLIPSTREAM_WEB_DIST setting (deployment override);
+2. SLIPSTREAM_WEB_DIST_DIR setting (deployment override);
 3. <repo>/web/dist (local build: cd web && npm run build).
 No bundle -> the app still boots (API-only mode, e.g. pytest or a fresh checkout).
 """

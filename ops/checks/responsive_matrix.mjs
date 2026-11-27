@@ -211,7 +211,7 @@ async function startIsolatedServer() {
     throw new MatrixError("拒绝在 3700/3600 上运行矩阵（必须使用隔离端口，如 3777）");
   }
   const base = baseUrl();
-  // 端口上已有服务：拒绝复用，避免误测主控制面或另一轮矩阵。
+  // 端口上已有服务：拒绝复用，避免误测主用户平台或另一轮矩阵。
   try {
     const probe = await fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1200) });
     if (probe.ok) throw new MatrixError("端口 " + PORT + " 已有服务在运行；请换 --port 或传 --base-url 明确复用");
@@ -919,7 +919,7 @@ async function assertUsersRollout(page, width, fixtures) {
 
 /** W6 ticket 11：日志页服务端排序表头三态图标——未排序常驻 ArrowUpDown，
  * 点击后升序 ArrowUpNarrowWide；按钮可访问名保持「按词元排序」不被图标标签污染。
- * 矩阵站点只起控制面 API（无 relay 流量），空态不渲染表格：此时三态图标契约
+ * 矩阵站点只起用户平台 API（无 relay 流量），空态不渲染表格：此时三态图标契约
  * 由 check-ui-foundation 的 SortHeader SSR 断言覆盖，这里只验页面可达不崩。 */
 async function assertLogsRollout(page, width, fixtures) {
   await goto(page, "/logs");

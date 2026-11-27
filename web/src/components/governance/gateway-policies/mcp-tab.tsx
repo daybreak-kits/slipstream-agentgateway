@@ -211,7 +211,7 @@ export function McpTab({
 
   const transportBadge = (transport: McpServerConfig["transport"]) => {
     const cap = data.transports[transport];
-    if (!cap.supported) return <Badge tone="neutral">数据面拒收</Badge>;
+    if (!cap.supported) return <Badge tone="neutral">基座网关拒收</Badge>;
     return cap.verified ? (
       <Badge tone="success">已验证</Badge>
     ) : (
@@ -311,7 +311,7 @@ export function McpTab({
                               {server.transport}
                             </Badge>
                             {!data.transports[server.transport]?.supported && (
-                              <span className="text-2xs text-warning-text">数据面拒收该传输</span>
+                              <span className="text-2xs text-warning-text">基座网关拒收该传输</span>
                             )}
                           </div>
                         </TD>
@@ -404,7 +404,7 @@ export function McpTab({
                         <SelectItem value="sse">sse</SelectItem>
                         <SelectItem value="stdio">stdio</SelectItem>
                         <SelectItem value="http" disabled>
-                          http（数据面拒收）
+                          http（基座网关拒收）
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -516,7 +516,7 @@ export function McpTab({
 
           <SectionCard
             title="传输能力"
-            description="来自适配器能力矩阵；表单会禁用不支持项（http 被数据面拒收），后端仍会兜底拒绝。"
+            description="来自适配器能力矩阵；表单会禁用不支持项（http 被基座网关拒收），后端仍会兜底拒绝。"
           >
             <div className="grid gap-2 sm:grid-cols-3">
               {(["sse", "stdio", "http"] as const).map((transport) => (

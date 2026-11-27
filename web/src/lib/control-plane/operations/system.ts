@@ -36,7 +36,7 @@ export interface GatewayRuntime {
 /**
  * GET /api/v1/gateway/runtime 的完整响应：在基础探测结果上多出部署细节。
  *
- * 适配器名、IR 版本与数据面端口原本随免登录的 /api/v1/health 出去，W7 乙-1（票 74）
+ * 适配器名、IR 版本与基座网关端口原本随免登录的 /api/v1/health 出去，W7 乙-1（票 74）
  * 挪到这里（字段名不变）；system-status 里内嵌的 runtime 块不含这三项。
  */
 export interface GatewayRuntimeDetail extends GatewayRuntime {

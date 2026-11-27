@@ -1,4 +1,4 @@
-# 数据面适配层契约（DataPlaneAdapter SPI）
+# 基座网关适配层契约（DataPlaneAdapter SPI）
 
 位置：`api/src/l03_adapters/spi.py`。上层（`l05_service`）只认这个协议，不认任何具体网关。
 
@@ -28,7 +28,7 @@ class DataPlaneAdapter(Protocol):
 | apply | 否 | 是 | 原子写 + 校验 + 热加载 + 确认，失败自动回滚 |
 | status | 否 | 否（只读） | 读配置文件的**真实 sha256** 与最近一次 apply 落的 `<filename>.hash` marker 比对，返回 `config_hash` + 三态文案（见 §4.1）、进程版本、监听状态 |
 | usage | 否 | 否（只读游标） | 增量拉取用量事件，分页、幂等、可重放 |
-| health | 否 | 否（只读） | 数据面自身健康（不是上游健康） |
+| health | 否 | 否（只读） | 基座网关自身健康（不是上游健康） |
 | rollback | 否 | 是 | 回到指定版本 |
 
 ### 2.1 validate 与 apply 的调用次序（S3）
@@ -43,19 +43,19 @@ class DataPlaneAdapter(Protocol):
 
 ### 2.2 遥测生命周期与 AttemptSink（ADR-028）
 
-`observe.request_attempts` 不是控制面请求路径上的方法，而是应用生命周期入口：
+`observe.request_attempts` 不是用户平台请求路径上的方法，而是应用生命周期入口：
 
 1. 系统启动时 `l03_adapters/registry.py:start_telemetry(app, sink, settings)` 按 `settings.data_plane_adapter` 惰性调用适配器的 `wire_telemetry(app, sink)`；返回的 receiver 挂在 `app.state`，shutdown 时停止。
 2. 适配器启动自己的采集端（AG 1.7 是适配器模块内的 loopback OTLP/HTTP 接收器，监听默认 `127.0.0.1:4318`，可用 `SLIPSTREAM_AG_TRACE_PORT` 改；端口占用则降级为不采集，不阻塞启动）。
 3. 适配器把采集到的 span 解码、按请求归一化为 `RequestAttempt(attempt_no, upstream_ref, model, status_code, error_type, error_message, started_at_ms, duration_ms, outcome)` 序列，调用 `AttemptSink(attempts) -> int`；系统实现按 `(correlation_key, attempt_no)` 幂等 upsert。
 4. 系统只认 `RequestAttempt`，不知道 OTLP、span、trace 树；换 LiteLLM/自研适配器时用 callback/事件/DB 提供同一端口即可。
-5. 采集开关不进入 `/admin/policies`：适配器在采集端可用时自行渲染数据面追踪配置；无该能力的适配器，`GET /admin/policies` 的 `capabilities.request_attempts.supported=false`，UI 隐藏路由链。
+5. 采集开关不进入 `/admin/policies`：适配器在采集端可用时自行渲染基座网关追踪配置；无该能力的适配器，`GET /admin/policies` 的 `capabilities.request_attempts.supported=false`，UI 隐藏路由链。
 
 ### 2.3 可选端口（票55 运行态、票57 配置文本、票74 私有状态权限）
 
 两个端口故意**不在** `DataPlaneAdapter` 的必选方法里：没有管理接口、或没有文本配置文件的驱动不定义它们，系统层用 `getattr` 回退，测试替身不必跟着长方法。
 
-- `RuntimeProbe.probe_runtime() -> RuntimeInfo`：只读问数据面自己的运行态；未实现时 `probe_runtime(adapter)` 返回「无法确认」。
+- `RuntimeProbe.probe_runtime() -> RuntimeInfo`：只读问基座网关自己的运行态；未实现时 `probe_runtime(adapter)` 返回「无法确认」。
 - `ConfigTextAccess.normalize_config(content) -> str`：把驱动自己写回的状态行剔除后的可比文本；`current_config_text() -> str | None`：当前运行版本的归一化文本（AG 读磁盘配置文件，不读库）。未实现时 `normalize_config` 原样返回、`current_config_text` 返回 None。系统层用前者判断「保存的内容真的变了没有」，用后者做「某条版本与当前运行版本」的文字对比。
 - `PrivateStateAccess.ensure_private_state() -> tuple[str, ...]`：把驱动自己落盘的私有状态（AG 的 `<config_dir>/keys/*.key`）收紧到仅属主可访问，返回收不紧的告警行。**POSIX**：目录 `0700`、已有密钥文件 `0600`（新建文件本来就是 `0600`）；启动自检时跑一次，收不紧只记降级告警、不阻止启动。**Windows**：没有 chmod 语义，等价物是目录 ACL（部署方用 `icacls` 决定），适配器不模拟，返回空元组。未实现该端口的驱动（fake/mock，不落私有文件）在启动报告里没有「密钥文件权限」这一项。
 
@@ -105,7 +105,7 @@ class DataPlaneAdapter(Protocol):
 
 ### 4.1 status 的判据是文件，不是 marker（S5）
 
-`status()` 必须回答「数据面**现在**服务的是哪份配置」，所以判据是配置文件本身：
+`status()` 必须回答「基座网关**现在**服务的是哪份配置」，所以判据是配置文件本身：
 
 1. 读 `<config_dir>/<filename>`，剔除 AG 加载时写回的 `session:` 块与 `session.key` 行（含嵌套的 `config.session`，只删比 `session:` 缩进更深的行），再算 sha256；marker 里存的是同一口径的归一化哈希（票57 起；不归一化就永远像 drift）。
 2. 读 `<filename>.hash` marker（最近一次成功 apply 落的 hash）。
@@ -117,10 +117,10 @@ class DataPlaneAdapter(Protocol):
 
 ### 4.2 rollback 的语义（12:40 修复）
 
-`rollback(revision_id)` 的参数是**数据面版本号**，即 artifact 下发时使用的 `Artifact.revision`（控制面 `config_revisions.id`），**不是** artifact hash。实现与上层约定：
+`rollback(revision_id)` 的参数是**基座网关版本号**，即 artifact 下发时使用的 `Artifact.revision`（用户平台 `config_revisions.id`），**不是** artifact hash。实现与上层约定：
 
 1. 驱动按版本号取自己保存的上一版 artifact，走与 `apply` 相同的原子写 + 读回确认路径，返回 `ApplyResult`（`rolled_back=True`）。
-2. 驱动没有该版本（进程重启后内存历史丢失是正常情况）时返回 `ok=False`；上层**不会**因此判回滚失败，而是用归档在控制面 DB 里的 artifact 内容重建 `Artifact`，再走 `apply` 重放（`make_artifact(target.artifact, revision=target.id)`）。
+2. 驱动没有该版本（进程重启后内存历史丢失是正常情况）时返回 `ok=False`；上层**不会**因此判回滚失败，而是用归档在用户平台 DB 里的 artifact 内容重建 `Artifact`，再走 `apply` 重放（`make_artifact(target.artifact, revision=target.id)`）。
 3. 两条路都失败时：归档一条 `status="failed"` 版本（保留审计），**不**标记新 active，旧 active 继续服务，并抛 `APPLY_FAILED` + `details.message`。
 4. 成功时归档 `status="active"`，`artifact_hash` 取 `ApplyResult.file_hash`（盘上真实 hash），缺失时回退到 `applied_hash` / 归档 hash；旧 active 置 `superseded`，并更新 `active_revision` 设置。失败行记录 `error_detail`（双失败时是 fallback apply 的 message）与 `validation_note`。
 5. 回归测试：`api/tests/integration/test_config_rollback.py`（传版本号不传 hash、历史丢失回退、失败归档且旧版本继续服务）。
@@ -137,7 +137,7 @@ class DataPlaneAdapter(Protocol):
 - `status` 的 `config_hash` = 配置文件真实 sha256，且与最近一次 apply 的 artifact hash 相等：`api/tests/unit/test_apply_status.py::test_status_matches_applied_file`、`api/tests/contract/test_agentgateway_adapter.py::test_apply_then_status_reports_applied_hash`
 - 外部手改配置后 `status` 报 drift（不是回显 marker）：`test_apply_status.py::test_status_reports_drift_after_external_edit`、`test_agentgateway_adapter.py::test_status_detects_hand_edited_config`
 - AG 写回的 `session.*` 不算 drift；文件被删时回退到 marker：`test_apply_status.py::test_status_ignores_gateway_written_session_block`、`test_status_falls_back_to_marker_when_file_gone`
-- 渲染不下发 IR 里数据面没有配置面的块（guardrails / mcp）：`test_apply_validation.py::test_render_never_emits_unsupported_blocks`
+- 渲染不下发 IR 里基座网关没有配置面的块（guardrails / mcp）：`test_apply_validation.py::test_render_never_emits_unsupported_blocks`
 - `--validate-only` 拒绝时一个文件都不写（目标文件、marker、候选文件全部不存在），错误可展示：`api/tests/unit/test_apply_validate_gate.py::test_rejected_config_writes_nothing`
 - 校验失败保留上一版继续服务且 `status` 仍与上一版一致：`test_apply_validate_gate.py::test_rejected_config_keeps_previous_config_serving`
 - apply 成功后 revision 的 `artifact_hash` = 盘上文件真实 sha256：`test_apply_validate_gate.py::test_apply_records_real_file_hash_and_validation_note`
@@ -146,19 +146,19 @@ class DataPlaneAdapter(Protocol):
 - 旧 priority 语义迁移：`api/tests/unit/test_priority_migration.py`、`api/tests/integration/test_priority_migration_demo.py`
 ## 6. ClientContract（W6 ticket 04）
 
-`client_contract()` 返回 `ClientContract`：connection、health、playground 所需的**客户端事实**全部来自这里，系统层不再硬编码数据面端口与路径，也不拼数据面地址。
+`client_contract()` 返回 `ClientContract`：connection、health、playground 所需的**客户端事实**全部来自这里，系统层不再硬编码基座网关端口与路径，也不拼基座网关地址。
 
 | 成员 | 语义 |
 |---|---|
-| `default_port` / `scheme` | 数据面客户端端口与协议；`0` 表示无可达端口（如 fake） |
-| `base_url_hint` | 数据面不与控制面同机时的客户端地址；空则 `base_url()` 回退同机默认 |
+| `default_port` / `scheme` | 基座网关客户端端口与协议；`0` 表示无可达端口（如 fake） |
+| `base_url_hint` | 基座网关不与用户平台同机时的客户端地址；空则 `base_url()` 回退同机默认 |
 | `endpoints` | 适配器声明实际服务的端点清单（`path` + `methods` + 中性 `purpose` 键），按声明顺序下发 |
 | `endpoint_for(purpose)` | 按中性目的键取端点（如 `chat.completions`）；无则 None |
-| `base_url()` | 客户端可调用的数据面根地址；系统层不自行拼接 |
+| `base_url()` | 客户端可调用的基座网关根地址；系统层不自行拼接 |
 | `health_fields()` | 旧免登录 `/api/v1/health` 的 wire 字段（`data_plane_port`）；票 74 起由登录后的 `GET /api/v1/gateway/runtime` 输出，键与值仍归适配器边界所有，保证控制台字节稳定 |
 
 约定：
 
-- `purpose` 使用中性词表（OpenAI 语义操作名），数据面具体路径只出现在适配器返回值里；
-- 新增数据面时只要实现同一契约，connection/health/playground 零改动（换数据面检查清单第 4 条）；
+- `purpose` 使用中性词表（OpenAI 语义操作名），基座网关具体路径只出现在适配器返回值里；
+- 新增基座网关时只要实现同一契约，connection/health/playground 零改动（换基座网关检查清单第 4 条）；
 - 契约测试：`api/tests/contract/test_spi_ports.py::test_client_contract_serves_connection_health_and_playground_facts`、系统侧 `api/tests/integration/test_dataplane_contract.py`（fake 驱动 HTTP seam）。

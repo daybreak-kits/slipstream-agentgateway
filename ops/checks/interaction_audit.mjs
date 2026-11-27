@@ -26,7 +26,7 @@
  *   node ops/checks/interaction_audit.mjs --max-controls 200 # 每页最多操作的控件数
  *   node ops/checks/interaction_audit.mjs --out <目录>       # 证据目录（默认 .logs/interaction/<时间戳>）
  *
- * 前提：控制面 3700 + Vite 5173（localhost，不要 127.0.0.1）已运行。
+ * 前提：用户平台 3700 + Vite 5173（localhost，不要 127.0.0.1）已运行。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -1070,7 +1070,7 @@ function writeReport(status) {
   const lines = [];
   lines.push("# Slipstream 全站交互审计");
   lines.push("");
-  lines.push("- 管理台：" + BASE + " · 控制面：" + API);
+  lines.push("- 管理台：" + BASE + " · 用户平台：" + API);
   lines.push("- 结果：" + status + " · 硬失败 " + counts.hard + " · 问题 " + counts.issues + (STRICT ? "（--strict）" : "") + " · 每页上限 " + MAX_CONTROLS);
   lines.push("- 页面：" + counts.pages + "（含登录页）· 发现控件 " + counts.controls + " · 已操作 " + counts.exercised + " · 禁用 " + counts.disabled + " · 重渲染后未操作 " + counts.disappeared + " · 因跳转/上限未操作 " + counts.truncated);
   lines.push("- 口径：发现控件 = 动态重扫到的不同控件身份数（结构 + 首行文本 + 第 n 次出现）；重渲染后未操作 = 身份已记录但操作时已不可见（标签页/筛选/弹层切换或列表刷新）。");
@@ -1117,7 +1117,7 @@ function writeReport(status) {
 
 async function main() {
   console.log("# Slipstream 全站交互审计");
-  console.log("管理台 " + BASE + " · 控制面 " + API + " · 每页上限 " + MAX_CONTROLS + (STRICT ? " · strict" : ""));
+  console.log("管理台 " + BASE + " · 用户平台 " + API + " · 每页上限 " + MAX_CONTROLS + (STRICT ? " · strict" : ""));
   const pw = await loadPlaywright();
   if (!pw) {
     console.error("缺少 playwright / playwright-core：cd web && npm i -D playwright-core");
@@ -1131,7 +1131,7 @@ async function main() {
   }
   const health = await fetch(API + "/api/v1/health").catch((error) => ({ ok: false, status: 0, error: String(error.message || error) }));
   if (!health.ok) {
-    console.error("控制面不可达：" + API);
+    console.error("用户平台不可达：" + API);
     process.exit(2);
   }
   const launched = await launchBrowser(pw, { channel: CHANNEL, headed: HEADED });

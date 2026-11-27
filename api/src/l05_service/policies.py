@@ -21,7 +21,9 @@ from l02_domain.ir import (
 )
 from l03_adapters.spi import DataPlaneAdapter
 
-GUARDRAILS_NOTE = "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经数据面实测"
+GUARDRAILS_NOTE = (
+    "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经基座网关实测"
+)
 MCP_NOTE = (
     "无适配器时 MCP 视为未支持：targets 仅在适配器声明 mcp.targets 能力后渲染，"
     "且始终是顶层 mcp 段，绝不写进 llm"

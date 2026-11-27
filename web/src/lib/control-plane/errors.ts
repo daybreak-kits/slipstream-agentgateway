@@ -1,5 +1,5 @@
 /**
- * 控制面统一错误类型（W4 票04「Web typed operations」）。
+ * 用户平台统一错误类型（W4 票04「Web typed operations」）。
  *
  * 页面只消费 typed operations，不再自己拼 URL/解析 HTTP 错误：所有失败都在
  * 适配层归一为 ApiError —— HTTP 非 2xx（带后端 {code, message, request_id,

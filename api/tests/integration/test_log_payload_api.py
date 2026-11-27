@@ -94,7 +94,7 @@ def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path,
         payload = response.json()
         assert payload["code"] == "DATA_PLANE_UNAVAILABLE"
         # W10 ticket 34: the response is neutral; the absolute path is only logged.
-        assert payload["message"] == "数据面请求日志不可用（数据面未启动或未产生日志库）"
+        assert payload["message"] == "基座网关请求日志不可用（基座网关未启动或未产生日志库）"
         assert payload["details"] == {}
         assert str(tmp_path) not in response.text
         assert payload["request_id"]

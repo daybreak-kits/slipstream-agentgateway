@@ -121,7 +121,7 @@ export function GatewayPoliciesPage() {
       }
       if (checked.length === 0) return;
       if (failures.length === 0) {
-        toast.success(checked.join("、") + " 通过数据面校验", {
+        toast.success(checked.join("、") + " 通过基座网关校验", {
           description: warnings.length > 0 ? warnings.join("；") : "可以保存，保存后自动下发",
         });
       } else {
@@ -218,7 +218,7 @@ export function GatewayPoliciesPage() {
     return (
       <ErrorState
         title={loadError?.title ?? "网关策略加载失败"}
-        description={loadError?.description ?? "控制面返回了空响应。"}
+        description={loadError?.description ?? "用户平台返回了空响应。"}
         onRetry={() => {
           void policies.refetch();
           void guardrails.refetch();

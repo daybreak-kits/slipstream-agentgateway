@@ -57,10 +57,11 @@ router = APIRouter(tags=["policies"])
 
 NOTES = {
     "cors": (
-        "控制面 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；此处的 enabled 控制数据面 llm.policies.cors"
+        "用户平台 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；"
+        "此处的 enabled 控制基座网关 llm.policies.cors"
     ),
-    "api_key": "enabled=false 表示数据面匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
-    "rate_limit": "请求级限流为全局规则；预付费余额由控制面账本执行，不渲染逐用户桶（E12）",
+    "api_key": "enabled=false 表示基座网关匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
+    "rate_limit": "请求级限流为全局规则；预付费余额由用户平台账本执行，不渲染逐用户桶（E12）",
     "timeout": "humantime 字符串（如 60s/500ms）；留空表示不渲染该字段",
     "retry": (
         "请求内重试渲染为顶层 policies[]（target route internal/llm:request），"
@@ -72,12 +73,12 @@ NOTES = {
         "表达式单独配置不会驱逐主层（E16/E17），必须带 consecutive_failures >= 1"
     ),
     "tracing": (
-        "M5-a 链路追踪：启用后每次上游尝试都会导出到控制面接收器（默认关闭）；"
+        "M5-a 链路追踪：启用后每次上游尝试都会导出到用户平台接收器（默认关闭）；"
         "random_sampling 必须为开才产生尝试记录（默认 false，E19）"
     ),
-    "transformations": "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅控制面记录",
+    "transformations": "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅用户平台记录",
     "guardrails_webhook": "webhook 护栏仅 reject/audit，target 只能是 host（无路径），不支持 scope",
-    "mcp_http": "数据面拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
+    "mcp_http": "基座网关拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
 }
 
 

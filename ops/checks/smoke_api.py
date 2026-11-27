@@ -100,13 +100,13 @@ def main() -> int:
         try:
             probe = client.get("/api/v1/health", headers=OWNER)
         except httpx.HTTPError as exc:
-            print(f"控制面不可达：{args.base}（{exc}）")
+            print(f"用户平台不可达：{args.base}（{exc}）")
             print("请先执行：")
             print("  cd slipstream/api && python scripts/seed_demo.py")
             print("  cd slipstream/api && uvicorn l06_api.app:create_app --factory --port 3700")
             return 2
         if probe.status_code != 200:
-            print(f"控制面 /api/v1/health 返回 {probe.status_code}：{probe.text[:300]}")
+            print(f"用户平台 /api/v1/health 返回 {probe.status_code}：{probe.text[:300]}")
             return 2
 
         auth = {"username": args.username, "password": args.password}

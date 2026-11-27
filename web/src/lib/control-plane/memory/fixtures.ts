@@ -980,7 +980,7 @@ export const configRevisions: ConfigRevision[] = [
     trigger: "manual",
     status: "failed",
     has_full_content: false,
-    error_detail: "数据面校验失败：未知字段 model_aliases",
+    error_detail: "基座网关校验失败：未知字段 model_aliases",
     validation_note: "",
     previous_revision_id: null,
     created_at_ms: Date.parse("2026-11-16T15:12:44"),
@@ -1072,10 +1072,10 @@ export function setPolicyConfig(next: PolicyConfig): void {
 }
 
 /**
- * mock 数据面能力声明（票05 能力词表中性键；W6 ticket 06 起不再复制具体适配器矩阵）。
+ * mock 基座网关能力声明（票05 能力词表中性键；W6 ticket 06 起不再复制具体适配器矩阵）。
  * 与真实前端同一条消费路径：能力与文案经 API 响应的 CapabilityInfo 出参到达页面，
- * mock 模式里 mock 扮演数据面，note 是 mock 自有的中性 copy（FakeAdapter 的 "fake: ..."
- * 惯例同理）；版本元数据用 mock 自己的版本，不借数据面版本号。
+ * mock 模式里 mock 扮演基座网关，note 是 mock 自有的中性 copy（FakeAdapter 的 "fake: ..."
+ * 惯例同理）；版本元数据用 mock 自己的版本，不借基座网关版本号。
  */
 export const MOCK_VERSION = "mock-1.0.0";
 
@@ -1084,7 +1084,7 @@ export const MOCK_POLICY_CAPABILITIES: PoliciesResponse["capabilities"] = {
     supported: true,
     verified: false,
     since_version: MOCK_VERSION,
-    note: "mock 数据面 CORS（显式配置才渲染）",
+    note: "mock 基座网关 CORS（显式配置才渲染）",
   },
   api_key: {
     supported: true,
@@ -1144,17 +1144,17 @@ export const MOCK_POLICY_CAPABILITIES: PoliciesResponse["capabilities"] = {
 
 /** 后端 NOTES（routers_policies.py）原文：页级各分区卡的 description。 */
 export const POLICY_NOTES: Record<string, string> = {
-  cors: "控制面 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；此处的 enabled 控制数据面 llm.policies.cors",
-  api_key: "enabled=false 表示数据面匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
-  rate_limit: "请求级限流为全局规则；预付费余额由控制面账本执行，不渲染逐用户桶（E12）",
+  cors: "用户平台 CORS 由 SLIPSTREAM_CORS_ORIGINS 决定；此处的 enabled 控制基座网关 llm.policies.cors",
+  api_key: "enabled=false 表示基座网关匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
+  rate_limit: "请求级限流为全局规则；预付费余额由用户平台账本执行，不渲染逐用户桶（E12）",
   timeout: "humantime 字符串（如 60s/500ms）；留空表示不渲染该字段",
   retry:
     "请求内重试渲染为顶层 policies[]（target route internal/llm:request），attempts 为首次之后的尝试次数（>=2 才能跨层 failover）；codes 含 4xx 时必须同时配置 health（unhealthy_expression + consecutive_failures）",
   health:
     "逐模型健康标记与驱逐（llm.models[].health）；表达式单独配置不会驱逐主层（E16/E17），必须带 consecutive_failures >= 1",
-  transformations: "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅控制面记录",
+  transformations: "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅用户平台记录",
   guardrails_webhook: "webhook 护栏仅 reject/audit，target 只能是 host（无路径），不支持 scope",
-  mcp_http: "数据面拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
+  mcp_http: "基座网关拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
 };
 
 /** effective 是下发前的可读预览（l05_service/policy_store.py policy_effective 同构）。 */
@@ -1341,12 +1341,12 @@ export function guardrailPayload(): GuardrailsResponse {
       regex: MOCK_POLICY_CAPABILITIES.guardrails_regex,
       webhook: MOCK_POLICY_CAPABILITIES.guardrails_webhook,
     },
-    note: "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经数据面实测",
+    note: "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经基座网关实测",
     updated_at_ms: guardrailUpdatedAt,
   };
 }
 
-/** MCP 文档 {servers, port}；transports 是 mock 数据面自有的能力声明（同 policy 端口路径）。 */
+/** MCP 文档 {servers, port}；transports 是 mock 基座网关自有的能力声明（同 policy 端口路径）。 */
 export let mcpConfig: { servers: McpServerConfig[]; port: number | null } = {
   servers: [
     {

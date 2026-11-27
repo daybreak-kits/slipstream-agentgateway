@@ -8,7 +8,7 @@
  *
  * 体积按「实际会发给浏览器的压缩产物」计算：构建期 precompress 已生成
  * 同名 .br/.gz 时直接取文件大小；没有时用同一档参数（brotli q11 / gzip 9）
- * 现算，模拟构建期预压缩。控制面优先发 br（spa.py 的 _PRECOMPRESSED_CODINGS），
+ * 现算，模拟构建期预压缩。用户平台优先发 br（spa.py 的 _PRECOMPRESSED_CODINGS），
  * 所以预算以 br 为准，同时把 gzip 数字一并报出来。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";

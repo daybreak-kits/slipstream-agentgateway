@@ -20,7 +20,7 @@
  *      6 危险操作三档 + 周期冷却窗口期启用仅跳过当前窗口
  *   D. 错误态：route 拦截让 /api/v1/upstreams 返回 500，页面应优雅降级不白屏
  *
- * 运行前提：控制面 3700 已起（单端口托管 web/dist，SLIPSTREAM_AG_BINARY= 允许无二进制下发），
+ * 运行前提：用户平台 3700 已起（单端口托管 web/dist，SLIPSTREAM_AG_BINARY= 允许无二进制下发），
  * 已跑 seed_demo.py；浏览器优先 playwright，否则 playwright-core + 本机 Edge/Chrome。
  *
  * 用法：

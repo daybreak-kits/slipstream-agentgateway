@@ -155,7 +155,7 @@ def test_failed_rollback_archives_failed_row_and_keeps_old_active(engine_and_ses
         failed = session.query(ConfigRevisionORM).filter_by(status="failed").one()
         assert failed.artifact == "old: yes\n"
         assert failed.trigger == "rollback"
-        assert failed.error_detail == "回滚下发失败：数据面继续服务原配置（stub apply failed）"
+        assert failed.error_detail == "回滚下发失败：基座网关继续服务原配置（stub apply failed）"
         assert failed.validation_note == ""
         # 失败留档走独立事务：接口会话回滚也不丢这一行（票57）。
         assert session.get(ConfigRevisionORM, "rev_active").status == "active"

@@ -55,7 +55,7 @@ def test_mismatch_pushes_one_notice_with_check_and_time(engine_and_sessionmaker)
         notices = apply_check_result(session, {"config_hash": _mismatch()}, T0)
         session.commit()
     notice = notices["config_hash"]
-    assert notice["title"] == "配置未生效：数据面运行版本与最新配置不一致"
+    assert notice["title"] == "配置未生效：基座网关运行版本与最新配置不一致"
     assert "aaa" in notice["detail"] and "bbb" in notice["detail"]
     assert "2026-11-21" in notice["detail"], "the readable reminder carries the check time"
     assert notice["notified_at_ms"] == T0

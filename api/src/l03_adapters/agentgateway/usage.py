@@ -78,10 +78,10 @@ def open_readonly(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         # W10 ticket 34: the admin response stays neutral; the absolute path is
         # diagnostic material for the server log only.
-        logger.warning("数据面请求日志库不存在（数据面未启动或未产生日志）：%s", db_path)
+        logger.warning("基座网关请求日志库不存在（基座网关未启动或未产生日志）：%s", db_path)
         raise AppError(
             ErrorCode.DATA_PLANE_UNAVAILABLE,
-            "数据面请求日志不可用（数据面未启动或未产生日志库）",
+            "基座网关请求日志不可用（基座网关未启动或未产生日志库）",
         )
     uri = "file:" + db_path.replace("\\", "/") + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
@@ -95,7 +95,7 @@ def assert_schema(conn: sqlite3.Connection) -> None:
     if not rows:
         raise AppError(
             ErrorCode.SCHEMA_MISMATCH,
-            "数据面请求日志缺少 request_logs 表（schema 变更，拒绝拉取）",
+            "基座网关请求日志缺少 request_logs 表（schema 变更，拒绝拉取）",
             details={"expected": sorted(EXPECTED_REQUEST_LOG_COLUMNS)},
         )
     present = {str(row["name"]) for row in rows}
@@ -103,7 +103,7 @@ def assert_schema(conn: sqlite3.Connection) -> None:
     if missing:
         raise AppError(
             ErrorCode.SCHEMA_MISMATCH,
-            "数据面请求日志 schema 断言失败（升级门禁）",
+            "基座网关请求日志 schema 断言失败（升级门禁）",
             details={"missing": missing, "present": sorted(present)},
         )
 
@@ -197,13 +197,13 @@ def _effective_position(
         "SELECT started_at FROM request_logs WHERE id = ?", (event_id,)
     ).fetchone()
     if anchor is None or str(anchor["started_at"] or "") != started_at:
-        logger.warning("用量游标不在数据面请求日志里（网关重启清库或留存清理），从头重放")
+        logger.warning("用量游标不在基座网关请求日志里（网关重启清库或留存清理），从头重放")
         return None
     latest = _latest_row(conn)
     if latest is not None:
         latest_started = str(latest["started_at"] or "")
         if _before(latest_started, str(latest["id"]), position):
-            logger.warning("数据面请求日志出现早于游标的行（时钟回退或迟写），回退到该行重读")
+            logger.warning("基座网关请求日志出现早于游标的行（时钟回退或迟写），回退到该行重读")
             return (latest_started, "")
     return position
 

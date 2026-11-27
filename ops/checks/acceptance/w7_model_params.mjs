@@ -19,8 +19,8 @@
  * 使用临时 SQLite 与临时 ag-config，绝不触碰 3700/3600 与主仓库工作树。
  *
  * 夹具：种子数据里所有上游模型的参数都是默认值（上下限 0 = 未配置），无法证明
- * 「完整参数」这一路。这里用管理员 API 给一个模型写入一组真实参数（控制面元数据，
- * 不影响数据面），再用浏览器读回页面断言「内容与实际模型配置一致」。
+ * 「完整参数」这一路。这里用管理员 API 给一个模型写入一组真实参数（用户平台元数据，
+ * 不影响基座网关），再用浏览器读回页面断言「内容与实际模型配置一致」。
  *
  * 退出码：0 全部 PASS；1 有 FAIL；2 环境/依赖未就绪。
  * 证据：ops/checks/.logs/acceptance/w7-model-params-<时间戳>/（report.md + *.png，.logs/ 不入库）。
@@ -54,7 +54,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const TRIGGER = '[data-hover-info="trigger"]';
 const PANEL = '[data-slot="hover-info-panel"]';
 
-/** 夹具：写进控制面参数块的一组真实参数（页面断言的独立事实来源）。 */
+/** 夹具：写进用户平台参数块的一组真实参数（页面断言的独立事实来源）。 */
 const FIXTURE = {
   max_input_tokens: 200_000,
   max_output_tokens: 128_000,

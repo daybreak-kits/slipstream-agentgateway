@@ -29,7 +29,7 @@ import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/u
  * 签发成功的弹窗（W10 票 64 乙-2）：一次性明文 + 以这把密钥和第一个可用公开
  * 模型名填好的 curl/Python 示例 + 复制 + 「试一次」。
  *
- * 「试一次」复用模型试验的数据面通道（不新造接口）：后端用当前账号最早的启用
+ * 「试一次」复用模型试验的基座网关通道（不新造接口）：后端用当前账号最早的启用
  * 密钥替他发一条最小对话；余额不足或没有密钥时把原因原样写出来。
  */
 export function IssuedKeyDialog({
