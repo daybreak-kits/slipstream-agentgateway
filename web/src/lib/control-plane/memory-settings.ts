@@ -14,9 +14,56 @@ import {
   settingsSchema,
   setMockPreferences,
 } from "./memory/fixtures";
-import type { SettingsOperations } from "./operations/settings";
+import type {
+  FxRateRow,
+  FxSettingsPayload,
+  JobPayload,
+  SettingsOperations,
+} from "./operations/settings";
 
 const SPEND_RANGE_DAYS = 30;
+
+//: 演示用的汇率分区状态（W10 票 68）：内存模式不联网，「立即同步」只回放一份固定结果。
+const fxState = {
+  report_currency: "USD",
+  base_currency: "USD",
+  rates: [
+    { currency: "CNY", rate_micro: 138_889, as_of_ms: 0, source: "manual" },
+  ] as FxRateRow[],
+  values: {
+    fx_mode: "manual",
+    fx_api_url: "",
+    fx_extract_mode: "field",
+    fx_rules_json: "{}",
+  } as Record<string, string>,
+  updated_at_ms: 0,
+};
+
+const EMPTY_JOB: JobPayload = {
+  job: "fx_sync",
+  label: "汇率同步",
+  last_run_at_ms: 0,
+  last_run_at: "",
+  last_status: "",
+  consecutive_failures: 0,
+  next_run_at_ms: 0,
+  next_run_at: "",
+  recent_runs: [],
+};
+
+function fxPayload(): FxSettingsPayload {
+  return clone({
+    report_currency: fxState.report_currency,
+    base_currency: fxState.base_currency,
+    rates: fxState.rates,
+    values: fxState.values,
+    versions: { ops: 1 },
+    updated_at_ms: fxState.updated_at_ms,
+    last_sync: null,
+    job: EMPTY_JOB,
+  }) as FxSettingsPayload;
+}
+
 
 function spendSummary(
   requests: number,
@@ -30,11 +77,11 @@ function spendSummary(
     input_tokens: input,
     output_tokens: output,
     unpriced: 3,
-    currency: "CNY",
+    currency: "USD",
     charge_micro: charge,
     cost_micro: cost,
     margin_micro: charge - cost,
-    by_currency: { CNY: { charge_micro: charge, cost_micro: cost } },
+    by_currency: { USD: { charge_micro: charge, cost_micro: cost } },
     fx_missing: [],
   };
 }
@@ -70,6 +117,32 @@ export function createMemorySettings(): SettingsOperations {
       return { values: { ...values } };
     },
     getSettingsSchema: async () => clone(settingsSchema) as unknown as SettingsSchemaPayload,
+    getFxSettings: async () => fxPayload(),
+    saveFxSettings: async (body) => {
+      for (const [key, value] of Object.entries(body.values ?? {})) {
+        fxState.values[key] = value;
+      }
+      for (const [code, rate] of Object.entries(body.rates ?? {})) {
+        const row = fxState.rates.find((item) => item.currency === code);
+        if (row) row.rate_micro = rate;
+        else fxState.rates.push({ currency: code, rate_micro: rate, as_of_ms: 0, source: "manual" });
+      }
+      fxState.updated_at_ms = Date.now();
+      return fxPayload();
+    },
+    syncFxNow: async () => {
+      const payload = fxPayload();
+      payload.ok = true;
+      payload.result = {
+        mode: fxState.values.fx_mode,
+        ok: true,
+        skipped: true,
+        updated: [],
+        missing: [],
+        detail: fxState.values.fx_mode === "api" ? "演示模式不联网，未拉取汇率" : "汇率来源是手动填写",
+      };
+      return payload;
+    },
     changePassword: async (body) => {
       if (body.old_password !== "admin12345" && body.old_password !== "admin123") {
         throw new ApiError(400, "invalid_password", "旧密码不正确");

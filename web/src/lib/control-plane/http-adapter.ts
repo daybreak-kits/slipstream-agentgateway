@@ -88,7 +88,12 @@ import type {
   ValidateResult,
 } from "./operations/governance";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
-import type { SettingsOperations, SettingsResponse } from "./operations/settings";
+import type {
+  FxSaveBody,
+  FxSettingsPayload,
+  SettingsOperations,
+  SettingsResponse,
+} from "./operations/settings";
 import type {
   FlowQuery,
   HealthReport,
@@ -627,6 +632,12 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
       }),
     getSettingsSchema: (options) =>
       request<SettingsSchemaPayload>({ method: "GET", path: "/api/v1/settings/schema", options }),
+    getFxSettings: (options) =>
+      request<FxSettingsPayload>({ method: "GET", path: "/api/v1/settings/fx", options }),
+    saveFxSettings: (body: FxSaveBody) =>
+      request<FxSettingsPayload>({ method: "PUT", path: "/api/v1/settings/fx", body }),
+    syncFxNow: () =>
+      request<FxSettingsPayload>({ method: "POST", path: "/api/v1/settings/fx/sync" }),
     changePassword: (body: SelfPasswordChange) =>
       request<{ ok: boolean; revoked_sessions: number }>({
         method: "POST",

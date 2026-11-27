@@ -25,6 +25,78 @@ export interface SpendQuery {
   scope: "self" | "subtree";
 }
 
+
+/** 汇率表一行（W10 票 68）：1 单位该币种折合多少 micro-USD。 */
+export interface FxRateRow {
+  currency: string;
+  rate_micro: number;
+  as_of_ms: number;
+  source: string;
+}
+
+/** 一次汇率同步的结论（后台任务与「立即同步」共用同一份形状）。 */
+export interface FxSyncResult {
+  mode?: string;
+  ok?: boolean;
+  skipped?: boolean;
+  updated?: string[];
+  missing?: string[];
+  failed?: string[];
+  detail?: string;
+  error?: string;
+  checked_at_ms?: number;
+}
+
+/** 后台任务的运行记录（GET /api/v1/system-status 的 jobs 同形状）。 */
+export interface JobRunRecord {
+  started_at_ms: number;
+  finished_at_ms: number;
+  duration_ms: number;
+  ok: boolean;
+  skipped: boolean;
+  summary: string;
+  error?: string;
+  manual?: boolean;
+}
+
+export interface JobPayload {
+  job: string;
+  label: string;
+  last_run_at_ms: number;
+  last_run_at: string;
+  last_status: string;
+  consecutive_failures: number;
+  next_run_at_ms: number;
+  next_run_at: string;
+  recent_runs: JobRunRecord[];
+}
+
+/** GET/PUT /api/v1/settings/fx 的完整形状：汇率表 + 四项来源设置 + 最近一次同步。 */
+export interface FxSettingsPayload {
+  report_currency: string;
+  base_currency: string;
+  rates: FxRateRow[];
+  values: Record<string, string>;
+  versions: { ops?: number };
+  updated_at_ms: number;
+  last_sync: FxSyncResult | null;
+  job: JobPayload;
+  values_saved?: Record<string, string>;
+  rates_saved?: string[];
+  operator?: string;
+  result?: FxSyncResult;
+  run?: JobRunRecord;
+  ok?: boolean;
+  error?: string;
+}
+
+/** PUT /api/v1/settings/fx 的请求体：来源设置与手动汇率表可分开提交。 */
+export interface FxSaveBody {
+  values?: Record<string, string>;
+  rates?: Record<string, number>;
+  version?: number;
+}
+
 /**
  * 用户设置 / 运营设置操作：连接地址、偏好、资料、系统参数与 schema、自助改密、我的花费。
  * （设置分组/字段说明由后端 schema 驱动，前端不维护字段表。）
@@ -42,6 +114,12 @@ export interface SettingsOperations {
   saveSettings(values: Record<string, string>, version?: number): Promise<SettingsSaveResult>;
   /** GET /api/v1/settings/schema：字段表（分组/标签/范围/选项）。 */
   getSettingsSchema(options?: OperationOptions): Promise<SettingsSchemaPayload>;
+  /** GET /api/v1/settings/fx：汇率分区（汇率表、来源设置、最近一次同步与运行记录）。 */
+  getFxSettings(options?: OperationOptions): Promise<FxSettingsPayload>;
+  /** PUT /api/v1/settings/fx：来源设置与手动汇率表一次保存；version 是 ops 段的前置条件。 */
+  saveFxSettings(body: FxSaveBody): Promise<FxSettingsPayload>;
+  /** POST /api/v1/settings/fx/sync：「立即同步」，跑一次后台任务并返回运行结果。 */
+  syncFxNow(): Promise<FxSettingsPayload>;
   /** POST /api/v1/auth/change-password：验证旧密码后改密，吊销其它会话。 */
   changePassword(body: SelfPasswordChange): Promise<PasswordChangeResult>;
   /** GET /api/v1/bills/my-spend：用户层级账单汇总。 */
