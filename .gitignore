@@ -63,6 +63,7 @@ ops/experiments/ag-lab/.e20-tmp/
 /api/.scratch/
 /web/.scratch/
 /api/pytest-of-*/
+/api/.tmp-*/
 
 # Agent instructions are local-only, not part of the product tree
 /AGENTS.md
