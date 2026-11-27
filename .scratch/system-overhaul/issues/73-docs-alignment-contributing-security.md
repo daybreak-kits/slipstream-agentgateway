@@ -6,7 +6,7 @@
 
 **Blocked by:** 72（全局改名与术语门禁加规则）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w7-wrap-up.md` 工位甲的甲-3。
 
