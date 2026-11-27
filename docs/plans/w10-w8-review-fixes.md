@@ -1,14 +1,14 @@
 # W10 · W8 整体审核后的整改 交底
 
-- 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W7 已完成，集成分支 `w10/system-overhaul` 的 HEAD 是 `25afcfc`。
+- 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W7 已完成，集成分支 `w10/system-overhaul` 的代码基线 HEAD 是 `25afcfc`；交底提交是 `d3552cd`（之后只改文档，代码行号不变）。
 - 依据：ADR-037 第 5 条（2026-11-28 用户裁定由服务端执行，修订注记在 ADR 末尾）；ADR-020 修订注记（2026-11-28 用户裁定：批量改价要么都成功、要么都不算）；ADR-016 修订注记（2026-11-28 用户裁定：价目导入接口补上 `billing:cost`）；ADR-027、ADR-026 修订注记（2026-11-28 用户裁定：批量删除要么都删、要么都不删，批量启停与冷却不变）；ADR-034（界面上的说法叫「基座网关」）；W6 票 10 定的「关闭行置尾」规则；2026-11-27 整体审核的结论。
 - 并行：三个工位同时做（甲后端、乙前端、丙测试与门禁），丁（文档）排在其后，或者顶替先完工的那个工位进场。通用约定第 6 节规定同一时间最多 3 个工位。
 - 这一波不另开实施票。工作项编号（甲-1、乙-3 这样）就是工单号，回执按编号逐条对应。
-- 范围：只修审核查出来的问题，不新增功能。行号以 `25afcfc` 为准，文件一改行号就会变，找不到行时按函数名或检查名找。
+- 范围：只修审核查出来的问题，不新增功能。代码行号以 `25afcfc` 为准；交底提交 `d3552cd` 只改文档，代码行号不变。文件一改行号就会变，找不到行时按函数名或检查名找。
 
 ## 要达成的结果
 
-1. 在主工作区跑 `ops/verify.ps1`，默认 19 道加 `--full` 追加的 3 道，全部 PASS，跑完 `git status` 干净。
+1. 在主工作区跑 `ops/verify.ps1`，默认 19 道加 `--full` 追加的 3 道，全部 PASS，跑完 `git status` 干净。跑 `--full` 前先设置 `SLIPSTREAM_TEST_DATABASE_URL` 与 `AG_BINARY`；三个追加门禁出现 SKIP 按失败处理。
 2. 启动对账在配置目录没了的时候能把配置恢复回来。
 3. 「自动调整」的配置版本不能通过接口回滚。
 4. 五张服务端分页的表，默认视图里关闭的行重新排在最后。
@@ -70,9 +70,9 @@
 | 工位 | 能改的文件 |
 |---|---|
 | 甲 | `api/src/l06_api/list_support.py`、`routers_upstreams.py`、`routers_models.py`、`routers_apikeys.py`、`routers_policies.py`；`api/src/l05_service/rollout.py`、`availability.py`；`api/src/server.py`；`api/src/l03_adapters/registry.py`；`api/tests/integration/test_list_contract.py`、`test_revision_rules.py`、`test_startup_config_consistency.py`、`test_startup_checks.py`、`test_startup_security.py`、`test_pricing_io_api.py`；`docs/api-contract.md`；甲-6 另加 `api/src/l06_api/schemas.py`、`api/src/l05_service/pricing.py`，以及重新生成出来的 `web/src/generated/contract.ts`（只由生成器改，不手改）；甲-7 另加 `api/src/l06_api/routers_pricing_io.py`；甲-8 另加 `api/src/l05_service/auto_public.py`、`crud.py`、`upstream_ops.py`、`concurrency.py`，以及 `api/tests/integration/test_model_management_api.py`、`test_upstream_actions.py` |
-| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/pages/models.tsx`（排序初值、批量改价弹窗、`runBatch` 里清勾选的时机）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选）；乙-6 另加 `web/src/components/pricing/upstream-prices.tsx`、`web/src/components/pricing/batch-price-dialog.tsx`（新建）、`web/src/lib/pricing/document.ts` 及其测试、`web/src/lib/control-plane/memory-prices.ts`（只在类型需要时改）；乙-7 另加 `web/src/components/pricing/pricing-tab.tsx`、`web/src/components/pricing/price-io.tsx`（只改一句说明文字）；乙-8 另加 `web/src/components/models/availability.ts`（只改一句注释）、`web/src/components/upstreams/keys-panel.tsx`、`web/src/lib/control-plane/memory-adapter.ts` 及其测试、`web/src/lib/control-plane/memory-models.test.ts` |
+| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/pages/models.tsx`（排序初值、批量改价弹窗、`runBatch` 里清勾选的时机）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选）；乙-6 另加 `web/src/components/pricing/upstream-prices.tsx`、`web/src/components/pricing/batch-price-dialog.tsx`（新建）、`web/src/lib/pricing/document.ts` 及其测试、`web/src/lib/control-plane/operations/prices.ts`（只给 `PriceExportRow` 加可选 `version`）、`web/src/lib/control-plane/memory-prices.ts`（只在类型需要时改）；乙-7 另加 `web/src/components/pricing/pricing-tab.tsx`、`web/src/components/pricing/price-io.tsx`（只改一句说明文字）；乙-8 另加 `web/src/components/models/availability.ts`（只改一句注释）、`web/src/components/upstreams/keys-panel.tsx`、`web/src/lib/control-plane/memory-adapter.ts` 及其测试、`web/src/lib/control-plane/memory-models.test.ts` |
 | 丙 | `api/tests/real_gateway/test_gateway_contract.py`；`api/tests/integration/test_apply_binary_gate_real.py`、`test_seed_baseline.py`；`api/tests/unit/test_ag_binary_validate.py`；`.gitignore`；删除 `api/src/l06_api/cors.py` |
-| 丁 | `docs/contracts/billing.md`；`README.md`；`docs/DECISIONS.md`（只改丁-3 列出的那几条状态行与注记）；`docs/DELIVERY.md`；`.scratch/system-overhaul/deferred.md` |
+| 丁 | `docs/contracts/billing.md`；`README.md`；`docs/DECISIONS.md`（只改丁-3 列出的那几条状态行与注记）；`docs/DELIVERY.md`；`docs/api-contract.md`（只清过时手写段）；`.scratch/system-overhaul/deferred.md` |
 
 ---
 
@@ -144,7 +144,7 @@
 
 三点说明：
 
-- **两个模型表的「关闭」要和界面上的行色同一口径。** 前端的 `modelRowRank`（`web/src/components/models/availability.ts` 第 286 至 289 行）认的是「开关关了，或可用性状态是关闭」。后端 `_row_view`（`api/src/l05_service/availability.py` 第 779 至 805 行）给出「关闭」的第二条路是：本行或所属上游上有一条生效中的 `ban` 规则（第 792 至 797 行）。在 `availability.py` 里加一个纯函数，从 `evaluate` 的结果（`rules_by_scope`，配 `rule_is_active`）算出这两个 id 集合。注意 `evaluate` 结果里的 `excluded_*_ids` 不能直接拿来用：它把冷却规则也算进去了，冷却的行不置尾。`list_public_models` 本来就调了 `evaluate(session)`（第 717 行，在取数之后），挪到排序之前；`list_upstream_models` 里是否调了 `evaluate`，看代码，没有就加。
+- **两个模型表的「关闭」要和界面上的行色同一口径。** 前端的 `modelRowRank`（`web/src/components/models/availability.ts` 第 286 至 289 行）认的是「开关关了，或可用性状态是关闭」。后端 `_row_view`（`api/src/l05_service/availability.py` 第 779 至 805 行）给出「关闭」的第二条路是：本行或所属上游上有一条生效中的 `ban` 规则（第 792 至 797 行）。在 `availability.py` 里加一个纯函数，从 `evaluate` 的结果算出这两个 id 集合。**函数必须同时接收 `rules_by_scope` 和 `upstream_id_by_model`**：只按 `rules_by_scope` 会漏掉「所属上游的 ban」。也可以直接用 `AvailabilitySnapshot.upstream_model_view/public_model_view`，它们已经含 ancestor ban 与 cooldown 区分。注意 `evaluate` 结果里的 `excluded_*_ids` 不能直接拿来用：它把冷却规则也算进去了，冷却的行不置尾。`list_public_models` 本来就调了 `evaluate(session)`（第 717 行，在取数之后），挪到排序之前；`list_upstream_models` 里是否调了 `evaluate`，看代码，没有就加。
 - **默认方向。** 五个页面现在带去请求的默认排序是：上游、上游模型、公开模型三张表 `created_at_ms.asc`，连接密钥与用户列表 `desc`（见乙-1 表第 1 至 5 行）。后两个接口不带排序时的默认方向因此从升序改成降序，页面上看到的顺序不变。若有现有测试是按「接口不带 `sort` 时连接密钥或用户按创建时间升序」写的，改测试。
 - 用户的树视图走另一个接口（`GET /api/v1/users/tree`，`routers_apikeys.py` 第 299 行），不受影响。
 
@@ -178,7 +178,7 @@
 
 1. `api/src/l06_api/schemas.py` 的 `PriceImportRow`（第 262 至 298 行）加一个可选字段 `version: int | None = Field(default=None, ge=1)`，含义是「打开页面时这一行的版本号」。类上的注释补一句：批量改价弹窗按 id 逐行带上它，JSON 文件导入不带。
 2. `api/src/l05_service/pricing.py` 的 `import_model_prices`（第 315 至 402 行）。在逐行校验的循环里（第 335 至 377 行）定位到 `target`、并且这一行没有别的错误之后，若这一行带了 `version` 且与 `current_version(target)` 不同，记进一个 `conflicts` 列表，每项带 `id`、`name`、`your_version`、`latest_version`、`updated_at_ms`（后两个取自 `api/src/l05_service/concurrency.py` 第 75 至 80 行的 `current_version`、`current_updated_at_ms`）。`patch` 为空的行这次不写，跳过不查。循环结束之后、第 379 行那段「有错就 422」之后、第 391 行开始写入之前，`conflicts` 非空就抛 409 `CONFLICT`：文案用 `concurrency.py` 第 30 行的 `CONFLICT_MESSAGE`；`details` 里放全部冲突行 `conflicts`，并带上第一行的 `entity`（「上游模型」）、`id`、`latest_version`、`updated_at_ms`、`your_version`，与单行冲突（`concurrency.py` 第 83 至 102 行的 `version_conflict`）同一个形状，前端的冲突提示才认得。没带 `version` 的行不查。
-3. 重新生成契约：在仓库根目录跑 `api/.venv/Scripts/python.exe ops/contract/gen_ts.py`。它更新 `web/src/generated/contract.ts` 和 `docs/api-contract.md` 里生成的那一段，`generated-contract` 门禁会比对。
+3. 重新生成契约：在仓库根目录跑 `api/.venv/Scripts/python.exe ops/contract/gen_ts.py`。它更新 `web/src/generated/contract.ts` 和 `docs/api-contract.md` 里生成的那一段，`generated-contract` 门禁会比对。注意 `prices/import` 路由收的是 `dict`，`PriceImportRow` 不在 OpenAPI schema 里，`gen_ts` **不会**生成 `version`；前端的 `version` 类型要单独改 `operations/prices.ts` 与 `document.ts`（乙-6）。
 4. `docs/api-contract.md` 第 614 行那段「POST /api/v1/prices/import」的手写说明里补两点：行里可以带 `version`，带了而对不上就整批 409；「批量改价」弹窗也走这个接口，整批要么都生效、要么都不算。
 
 **测试**：加在 `api/tests/integration/test_pricing_io_api.py`，放在 `test_import_value_bounds_and_duplicates_fail`（第 231 行）之后：
@@ -228,10 +228,10 @@
    - 有不存在的：「N 个已不存在」。
 3. `api/src/l05_service/crud.py`：在 `delete_upstream_model`（第 497 行）上面加 `upstream_model_delete_blocker(session, upstream_model_id) -> AppError | None`，内容就是现在第 505 至 516 行那段（查引用改成 `hand_authored_references`，取第一条），查到就返回那个 409，查不到返回 `None`。`delete_upstream_model` 第 505 至 516 行换成调它，不为空就 `raise`；位置还在第 504 行之后。`delete_public_model` 没有拦截条件，不动。
 4. `api/src/l05_service/upstream_ops.py`：
-   - 在 `delete_upstream`（第 1095 行）上面加 `upstream_delete_blocker(session, upstream) -> AppError | None`，内容就是现在第 1109 至 1124 行那段（取模型 id 列表、查引用、拼文案和 `details`），查到返回 409，查不到返回 `None`。`delete_upstream` 第 1109 至 1124 行换成调它，位置还在那个删自动生成行的循环之后。
+   - 在 `delete_upstream`（第 1095 行）上面加 `upstream_delete_blocker(session, upstream) -> AppError | None`，结构照现在第 1109 至 1124 行那段（取模型 id 列表、拼文案和 `details`），但**查引用必须用第 1 步的 `auto_public.hand_authored_references`，不能用原始 `ModelTargetORM` 查询**：`batch_upstreams` 的预检发生在 `delete_upstream` 之前，自动生成的公开模型成员还在，原始查询会把它们误当人工引用。查到返回 409，查不到返回 `None`。`delete_upstream` 第 1109 至 1124 行换成调它，位置还在那个删自动生成行的循环之后。补一条测试：上游带自动生成的直连公开模型时，批量删除成功，不被 409 误拦。
    - `batch_upstreams`（第 1142 行）：`action == "delete"` 时，在第 1150 行的循环之前先查一遍（重复的 id 只算一次，与循环里的 `seen` 一致）。每个 id 取上游，取不到的进 `missing`；`upstream_delete_blocker` 不为空的进 `failed`：`id`、`name`（上游的 `name`）、`code`（`exc.code.value`）、`message`（`exc.message` 加「（模型名、模型名）」，模型名取自 `exc.details["models"]`）、`details`（照搬）。`failed` 或 `missing` 非空就 `raise batch_delete_refused("上游渠道", failed, missing)`。都空才进原来的循环；循环里 `delete` 分支去掉 `try/except`（第 1159 至 1163 行），直接调 `delete_upstream`。`enable`、`disable` 两个分支一个字不动。第 1145 行的注释改掉。
    - `batch_delete_keys`（第 341 行）：改成先查后写。第 350、351 行取出 `rows`、`by_id` 之后，把请求里的 id 按顺序去重，逐个看：取不到的记一条 `{key_id, ok: False, error: "密钥不存在"}`；存在的那些如果与 `rows` 的把数相同（这一批会把密钥删光），它们每一条都记 `{key_id, ok: False, error: "至少保留一把密钥；如需停止调用请直接停用上游"}`。记下的条目只要有一条，就抛 409 `CONFLICT`：文案是「批量删除密钥没有执行，一把都没有删：」加原因（「N 把已不存在」「这批会把密钥删光，至少保留一把；如需停止调用请直接停用上游」，用「；」隔开），`details` 是 `{"items": 记下的条目}`。一条都没有才 `_save_keys`、`_audit`（第 370 至 379 行不动）。成功响应的形状不变，`items` 里每项的 `ok` 都是 `True`。第 349 行的注释改掉。
-5. `api/src/l06_api/routers_models.py` 的 `_apply_batch`：加一个必填的关键字参数 `kind`（「上游模型」或「公开模型」），两个调用处（第 412、755 行）传进去，只用在下面的文案里。`action == "delete"` 时，在第 966 行的循环之前先查一遍：每个 id 用 `repo.get` 取行，取不到的进 `missing`；是 `UpstreamModelORM` 的调 `crud.upstream_model_delete_blocker`，不为空的进 `failed`（照第 1002 至 1009 行的写法，多一个 `name`）；`PublicModelORM` 没有拦截条件。`failed` 或 `missing` 非空就 `raise batch_delete_refused(kind, failed, missing)`。都空才进原来的循环；循环里 `delete` 分支去掉 `try/except`，异常直接往上抛（这时还什么都没写，`save_and_apply` 也走不到）。其余动作（启用、关闭、冷却、解除）一个字不动。第 944 至 951 行的注释改成只说启停与冷却是逐条回报。
+5. `api/src/l06_api/routers_models.py` 的 `_apply_batch`：加一个必填的关键字参数 `kind`（「上游模型」或「公开模型」），两个调用处（第 412、755 行）传进去，只用在下面的文案里。`action == "delete"` 时，在第 966 行的循环之前先查一遍：先把 ids 按顺序去重（重复 id 只保留第一次），再对去重后的 id 用 `repo.get` 取行，取不到的进 `missing`；是 `UpstreamModelORM` 的调 `crud.upstream_model_delete_blocker`，不为空的进 `failed`（照第 1002 至 1009 行的写法，多一个 `name`）；`PublicModelORM` 没有拦截条件。`failed` 或 `missing` 非空就 `raise batch_delete_refused(kind, failed, missing)`。都空才进原来的循环；循环里 `delete` 分支去掉 `try/except`，异常直接往上抛（这时还什么都没写，`save_and_apply` 也走不到）。其余动作（启用、关闭、冷却、解除）一个字不动。第 944 至 951 行的注释改成只说启停与冷却是逐条回报。
 6. `api/src/l06_api/schemas.py` 第 526 行、`api/src/l06_api/routers_upstreams.py` 第 235 行两条注释改掉：批量删除密钥是整批成败，删不了回 409、一把不删。
 7. 重新生成契约（路由上的注释会进接口表）。
 8. `docs/api-contract.md` 手写的四处：
@@ -259,7 +259,7 @@
 
 ### 乙-1 两道契约检查的 21 项失败
 
-**原则**：先分清是「产品退化了」还是「检查过时了」。产品退化的修产品；检查过时的改检查，并在改动的上方加一句注释写明依据的票号。不许为了让检查通过去改产品（表里写「改检查」的行），也不许整条检查删掉（只改过时的那几句断言，第 5 行除外）。
+**原则**：先分清是「产品退化了」还是「检查过时了」。产品退化的修产品；检查过时的改检查，并在改动的上方加一句注释写明依据的票号。不许为了让检查通过去改产品（表里写「改检查」的行），也不许整条检查删掉（只改过时的那几句断言）。
 
 `web/scripts/check-ui-foundation.mjs` 的 14 项：
 
@@ -269,7 +269,7 @@
 | 2 | 1653 | 连接密钥：状态列只表达启停…… | 要传 `closedLast={keyClosedLast}`，同上 | 改产品：`web/src/pages/client_keys.tsx` 第 53 至 56 行初值改成 `null`。改检查：第 1659 至 1662 行换成断言文件里有 `useState<ServerSortState \| null>(null)`；其余不动 |
 | 3 | 1669 | 用户管理：状态列删除…… | 要传 `closedLast={view === "list" ? userClosedLast : undefined}`，同上（列表视图是服务端分页） | 改产品：`web/src/components/users/users-panel.tsx` 第 112 至 115 行初值改成 `null`。改检查：第 1676 至 1679 行换成两条断言，一是初值为 `null`，二是文件里仍有 `buildTreeRows`（树视图照旧在浏览器里按层级排） |
 | 4 | 1689 | 上游渠道：状态列已下线…… | 要文件里有 `partitionClosedLast(`，同上 | 改产品：`web/src/pages/upstreams.tsx` 第 68 至 71 行初值改成 `null`。改检查：第 1696 行换成断言初值为 `null` |
-| 5 | 1699 | 上游渠道：server 分页模式页面层先分区再切片 | 整条检查盯着的是「页面层先分区再切片」这种过渡做法，票 53 之后已不存在；行色断言第 4 行的检查里已经有 | 整条删掉（第 1699 至 1713 行）。这是表里唯一允许整条删的 |
+| 5 | 1699 | 上游渠道：server 分页模式由服务端置尾 | 检查盯着的是「页面层先分区再切片」这种过渡做法，票 53 之后已不存在；但页面仍应把默认排序 `null` 交给服务端，不能在页面层自己分区 | 改检查（票 53）：检查名改成「上游渠道：server 分页模式由服务端置尾，页面不再分区」；第 1701 至 1708 行换成断言文件不含 `partitionClosedLast(`，且含 `serverSortParam(sort)`；第 1709 至 1712 行的行色断言保留。**不删整条**，总数仍是 146 |
 | 6 | 1754 | PriceTable：可排序列换共享三态 SortIndicator | 第 1761 至 1764 行的正则写死了客户端排序时的写法。票 53 改成服务端排序后，是先算出 `direction` 再传（`web/src/components/pricing/table.tsx` 第 333 至 339 行、第 369 行） | 改检查（票 53）：正则换成 `/<SortIndicator direction=\{direction\} \/>/`，再加一条 `text.includes(": false")`（第 336、339 行两处未排序分支都回 `false`） |
 | 7 | 1960 | 数字格式：金额表格两位、单请求均值四位、取消六位小数 | 第 1967 行 `fmt.fmtMoneyAvg(1_234_567)` 不传币种。票 68 之后不传币种取的是报表币种（`web/src/lib/format.ts` 第 166 至 169 行），检查环境里不是人民币。另外第 1972 行的 `fmt.fmtCny` 已随票 68 删除，全仓没有这个函数了 | 改检查（票 68）：第 1967 行补第二个实参 `"CNY"`；删第 1972 行的断言，在第 1968 至 1971 行那条里加上 `fmt.fmtCny === undefined` |
 | 8 | 1975 | 数字格式：单价 2 位、不足 0.01 升 4 位 | 同上，第 1977、1978 行的 `fmt.fmtPricePerM(...)` 不传币种 | 改检查（票 68）：两处补第二个实参 `"CNY"` |
@@ -293,11 +293,11 @@
 
 第 1 至 5 行改完以后，这五条检查在乙自己这里就能过；「关闭的行真的排在最后」要等甲-3 合入，由甲-3 的后端测试证明。乙的回执里写明这一点。
 
-### 乙-2 `check-ui-foundation.mjs` 打印完总结后要及时退出（先确认）
+### 乙-2 `check-ui-foundation.mjs` 打印完总结后要及时退出（必须计时并修复）
 
-审核时在沙箱里跑，这个脚本打印完「146 项」的总结之后进程又拖了约 10 分钟才退出，拖着的句柄是 `PipeWrap` 两个、`Timeout` 两个。`ops/README.md` 第 98 行记的耗时是约 10 秒，所以可能是审核用的环境造成的。
+审核时在沙箱里跑，这个脚本打印完「146 项」的总结之后进程又拖了约 10 分钟才退出，拖着的句柄是 `PipeWrap` 两个、`Timeout` 两个。W8 核对时在本机再跑，120 秒仍未退出，说明不是审核环境偶发。`ops/README.md` 第 98 行记的耗时是约 10 秒。
 
-先在普通终端里计时（`Measure-Command { node scripts/check-ui-foundation.mjs }`，在 `web/` 下）。60 秒内退出就不用改，在回执里写下实测秒数。确实拖着的再改：脚本末尾（第 3859 至 3888 行是运行与收尾的部分）在打印完总结之后主动退出，写法用 `process.stdout.write("", () => process.exit(process.exitCode ?? 0))`，这样输出不会在管道里被截断。改之前先用 `process.getActiveResourcesInfo()` 打印一次，把拖着的句柄是什么写进回执；如果是某个模块在顶层起了定时器，写明是哪个模块，不要去改那个模块。
+先在普通终端里计时（`Measure-Command { node scripts/check-ui-foundation.mjs }`，在 `web/` 下），把实测秒数写进回执。超过 60 秒就必须修：脚本末尾（第 3859 至 3888 行是运行与收尾的部分）在打印完总结之后主动退出，写法用 `process.stdout.write("", () => process.exit(process.exitCode ?? 0))`，这样输出不会在管道里被截断。改之前先用 `process.getActiveResourcesInfo()` 打印一次，把拖着的句柄是什么写进回执；如果是某个模块在顶层起了定时器，写明是哪个模块，不要去改那个模块。
 
 ### 乙-3 日志里的「模型不一致」改成点开显示
 
@@ -330,14 +330,14 @@
 **改法**：
 
 1. 两个弹窗收成一个共用组件，放 `web/src/components/pricing/batch-price-dialog.tsx`，两处改成引用它。两个页面的挂载处（`models.tsx` 第 720 行起、`upstream-prices.tsx` 第 788 行起）传的 props 不变：`ids`、`versions`、`onDone`、`onClose`。弹窗的样子（三个输入框、留空表示不改、关掉前的草稿确认）不变。
-2. 提交改成一次请求：`controlPlane.prices.importPrices(...)`（`web/src/lib/control-plane/operations/prices.ts` 第 45、46 行，价目 JSON 保存用的就是它）。请求体是 `{ schema_version: 1, upstream_models: [...] }`，每个勾选的模型一行：`{ id, version?, cost_input_per_1m?, cost_output_per_1m?, markup? }`，留空的字段不带；`version` 只在 `versions` 里有这个模型时带（跨页勾选的行没有版本号，不带，与现在一致）。这两个弹窗不再调 `controlPlane.models.updateUpstreamModel`。
+2. 提交改成一次请求：`controlPlane.prices.importPrices(...)`（`web/src/lib/control-plane/operations/prices.ts` 第 45、46 行，价目 JSON 保存用的就是它）。请求体是 `{ schema_version: 1, upstream_models: [...] }`，每个勾选的模型一行：`{ id, version?, cost_input_per_1m?, cost_output_per_1m?, markup? }`，留空的字段不带；`version` 只在 `versions` 里有这个模型时带。**跨页勾选的行没有版本号，不带；这是 2026-11-28 用户明确接受的缺口**：批量改价只保证当前页内勾选行的版本冲突保护，跨页行仍可能覆盖别人的并发修改。两个弹窗不再调 `controlPlane.models.updateUpstreamModel`。
 3. 结果反馈全部走统一的保存反馈（`web/src/lib/save-feedback/announce.ts`）。价目页那个弹窗原来直接调 `toast` 的写法一并换掉。
    - 成功：`announceSaveApplied("批量改价完成，已变更 N 个" + 补算说明)`，补算说明用 `web/src/lib/reprice.ts` 的 `repriceNote(result.reprice)`，与价目 JSON 保存同一个句式。然后关弹窗、清掉勾选、刷新列表（两页现在的做法不变）。
    - 422：弹窗不关，填的值保留；在弹窗里列出后端 `details.errors` 里的行和原因。
    - 409：弹窗不关，填的值保留；显示 `ConflictNotice`（`web/src/components/ui/conflict-notice.tsx`），`description` 写明有几个模型的价格在打开弹窗后被改过、是哪几个（`details.conflicts`）。「加载最新内容」刷新列表；弹窗的版本号是页面传进来的，列表刷新后就更新了，再提交一次即可。
    - 其它失败（包括下发失败的 502）：弹窗不关，填的值保留，按失败反馈显示原因。没生效就不出现「成功」两个字（ADR-037 第 2、3 条）。
    - 这两个弹窗不再有「部分完成」，不再调 `announceSavePartial`。别处的批量启停不动；批量删除（含密钥批量删除）见乙-8。
-4. `web/src/lib/pricing/document.ts`：第 24 至 31 行的 `ROW_FIELDS` 和第 40 至 47 行的 `PriceDocumentRow` 加上可选的 `version`（后端已经允许这个字段，前端发请求前的预校验要一致）；`web/src/lib/pricing/document.test.ts` 补一条。
+4. `web/src/lib/pricing/document.ts`：第 24 至 31 行的 `ROW_FIELDS` 和第 40 至 47 行的 `PriceDocumentRow` 加上可选的 `version`（后端已经允许这个字段，前端发请求前的预校验要一致）；`web/src/lib/pricing/document.test.ts` 补一条。同时给 `web/src/lib/control-plane/operations/prices.ts` 的 `PriceExportRow` 加 `version?: number`：它是手写类型，`gen_ts` 不会生成这个字段；不改这里，弹窗把 `version` 放进请求体会直接 TS 报错。
 5. `web/src/lib/control-plane/memory-prices.ts` 第 30 行起的 `importPrices` 行为不用改，类型跟着重新生成的契约走，类型报错就改类型。
 
 两道契约检查与 `npm test` 里没有盯着这两个弹窗的断言（已查）。改完把五条命令都跑一遍。
@@ -443,22 +443,29 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 
 改文档不改口径。拿不准的地方以代码为准，并在回执里写明。
 
-### 丁-1 `docs/contracts/billing.md` 第 3 至 5 节按现行实现改写（第 22 至 71 行）
+### 丁-1 `docs/contracts/billing.md` 第 3 至 5 节、第 7 节按现行实现改写（第 22 至 71 行，另加第 7 节）
 
 第 3 节的数据链路图、第 4 节的表结构、第 5 节第 3 条（第 67 行）还是十期之前的：`upstream_prices`、`charge_prices`、`cost_entries`、`charge_entries`、`fx_snapshots` 五张表都已经不存在，「报表基准币（CNY）」也不是现在的做法。现行做法（ADR-033、ADR-039）：
 
-- 价目是上游模型行与公开模型行上的列（`api/src/l04_repo/orm.py` 第 81 行 `upstream_models`、第 119 行 `public_models`；倍率在 `upstream_models.markup_bp`，第 102 行；其余列名以 `orm.py` 为准）。
+- 价目只在上游模型行上（`api/src/l04_repo/orm.py` 第 81 行 `upstream_models`；倍率在 `upstream_models.markup_bp`，第 102 行；其余列名以 `orm.py` 为准）。**公开模型行没有价格列**（`public_models`，第 116 至 137 行）；公开模型的售价由 `pricing` 按成员实时派生、不落库。
 - 成本与收费是用量事件上的列（`orm.py` 第 397 行 `gateway_usage_events`，`cost_status`、`charge_status` 在第 438、441 行）。
 - 报表币种与汇率在 `settings` 行里（`orm.py` 第 365 行）：`report_currency` 默认 `USD`（第 368 行），汇率可以手工维护，也可以从接口同步（`fx_mode` 等在第 375 至 380 行）。
 - 账本 `ledger_entries`（第 542 行）不变。
 
 第 1、2 节和第 37 至 40 行那条注记不动。全文表名以 `orm.py` 里的 `__tablename__` 为准，逐个对（现在是 17 张）。
 
+第 7 节「前端呈现」也要改：现在仍写「侧栏拆成本/营收两项、两张价目表页面独立、改价走新版本」，与 ADR-041 的 11 项导航（价目并入模型管理）、模型行原地改价矛盾。按 `docs/DECISIONS.md` 的 ADR-041 与现行 `web/src` 页面改，不要保留旧导航。
+
 ### 丁-2 `README.md` 三处
 
 1. 第 98 行：默认数据库文件写成 `api/.data_store/slipstream.sqlite3`，实际是 `api/.data_store/slipstream.db`（同文件第 327 行和 `api/src/l01_core/settings.py` 第 89 行都是 `.db`）。
 2. 第 307 行：目录树里还列着已删除的 `migrate_priority_v2`，删掉，与 `api/scripts/` 下实际的脚本对一下。
 3. 第 327 至 341 行的环境变量表补一行 `SLIPSTREAM_CORS_ORIGINS`：默认只允许 `http://localhost:5173` 与 `http://127.0.0.1:5173`；逗号分隔可以追加；不要写 `*`（详见 `SECURITY.md` 第 27 行）。读它的地方是 `api/src/l01_core/cors.py` 第 17 至 24 行。
+
+### 丁-2b 其余过时文档
+
+1. `docs/DELIVERY.md` 第 49 行：默认数据库文件同样写成 `api/.data_store/slipstream.sqlite3`，改成 `.db`。第 236、250 行引用已删除的 `migrate_roles_w6.py`，删掉或换成现行脚本。
+2. `docs/api-contract.md` 的手写段逐处清：第 583 至 584 行删 `/prices/upstream`、`/prices/charge`；第 585 行把 `/prices/public-models` 从「裸数组」改成现行列表信封；第 589 至 590 行删 `cost/entries`、`charge/entries`；第 591 行删 `GET/PUT /fx`（票 68 已删）；第 596 行删「缓存价仍走 `/prices/upstream`」（票 54 已删）；第 762 至 765 行删已删除的 `migrate_priority_v2.py`/`migrate_multikey_v2.py` 操作说明；第 371、539 行删已删除的 `migrate_multikey_v2`/`migrate_roles_w6` 引用。以现行代码与 `docs/api-contract.md` 的生成段为准，不要改生成段。
 
 ### 丁-3 `docs/DECISIONS.md` 的状态行与注记
 
@@ -494,7 +501,7 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 
 1. `git status` 干净，没有临时文件、构建产物、证据文件被提交。
 2. `.\ops\verify.ps1`：19 道全 PASS。
-3. `.\ops\verify.ps1 --full`：追加的 3 道（PostgreSQL 后端测试、二进制测试、真实基座网关契约）全 PASS，不是被跳过。
+3. `.\ops\verify.ps1 --full`：追加的 3 道（PostgreSQL 后端测试、二进制测试、真实基座网关契约）全 PASS，不是被跳过。先设置 `SLIPSTREAM_TEST_DATABASE_URL` 与 `AG_BINARY`；出现 SKIP 按失败处理。
 4. 逐条点一遍结果：
    - 甲-1：新测试通过。
    - 甲-2：回滚一个「自动调整」的版本，接口回 422，说明是那一句。
