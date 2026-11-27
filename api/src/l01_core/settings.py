@@ -65,7 +65,10 @@ def dotenv_candidates() -> tuple[Path, ...]:
 
 
 class Settings(BaseSettings):
-    """Control-plane settings; defaults match docs/archive/PLAN.md section 3 (control plane on 3700)."""
+    """Control-plane settings; defaults match docs/archive/PLAN.md section 3.
+
+    Section 3 runs the control plane on 3700.
+    """
 
     model_config = SettingsConfigDict(
         env_prefix="SLIPSTREAM_", extra="ignore", populate_by_name=True
