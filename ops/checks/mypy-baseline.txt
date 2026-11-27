@@ -11,22 +11,8 @@ src/l05_service/aggregates.py	misc	Key expression in dictionary comprehension ha
 src/l05_service/aggregates.py	misc	Key expression in dictionary comprehension has incompatible type "int"; expected type "str"
 src/l05_service/aggregates.py	misc	Value expression in dictionary comprehension has incompatible type "dict[str, Any]"; expected type "int"
 src/l05_service/aggregates.py	union-attr	Item "None" of "timedelta | None" has no attribute "total_seconds"
-src/l05_service/attempts.py	attr-defined	"Result[*tuple[Any, ...]]" has no attribute "rowcount"
 src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
 src/l05_service/bills.py	assignment	Incompatible types in assignment (expression has type "UserORM | None", variable has type "UserORM")
-src/l05_service/crud.py	assignment	Incompatible types in assignment (expression has type "ModelTargetORM | None", variable has type "UpstreamModelORM | None")
-src/l05_service/crud.py	assignment	Incompatible types in assignment (expression has type "ModelTargetORM | None", variable has type "UpstreamModelORM | None")
-src/l05_service/crud.py	attr-defined	"type" has no attribute "__tablename__"; maybe "__qualname__" or "__name__"?
-src/l05_service/crud.py	attr-defined	"type" has no attribute "name"
-src/l05_service/model_test.py	assignment	Incompatible types in assignment (expression has type "GatewayUsageEventORM | None", variable has type "GatewayUsageEventORM")
-src/l05_service/models_dev.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
-src/l05_service/models_dev.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
-src/l05_service/models_dev.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
-src/l05_service/rbac.py	call-overload	No overload variant of "set" matches argument type "object"
-src/l05_service/roles.py	call-overload	No overload variant of "list" matches argument type "object"
-src/l05_service/upstream_ops.py	var-annotated	Need type annotation for "_models" (hint: "_models: list[<type>] = ...")
-src/l05_service/usage_ingest.py	assignment	Incompatible types in assignment (expression has type "ApiKeyORM", target has type "UserORM")
-src/l05_service/usage_ingest.py	assignment	Incompatible types in assignment (expression has type "Sequence[UserORM]", variable has type "Sequence[ApiKeyORM]")
 src/l06_api/money_filter.py	assignment	Incompatible types in assignment (expression has type "list[tuple[Any, Any]]", variable has type "dict[Any, Any]")
 src/l06_api/money_filter.py	attr-defined	"dict[Any, Any]" has no attribute "append"
 src/l06_api/routers_apikeys.py	union-attr	Item "None" of "ApiKeyORM | None" has no attribute "name"

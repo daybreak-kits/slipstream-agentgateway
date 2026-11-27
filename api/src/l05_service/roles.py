@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from collections.abc import Iterable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -182,7 +183,7 @@ def create_role(
     *,
     name: str,
     description: str = "",
-    permissions: object = (),
+    permissions: Iterable[str] | None = (),
     key: str | None = None,
 ) -> dict:
     """Create a custom role; permissions must be registered keys."""

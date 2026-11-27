@@ -434,7 +434,9 @@ def test_keys(
     items: list[dict[str, Any]] = []
     for row in targets:
         api_key = _decrypt(secret_box, row.key_enc)
-        status_code, _models, latency_ms = 0, [], 0
+        status_code: int = 0
+        _models: list[str] = []
+        latency_ms: int = 0
         error = ""
         try:
             status_code, _models, latency_ms = fetch_models(

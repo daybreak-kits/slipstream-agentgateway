@@ -514,7 +514,8 @@ def _merge_limits(snapshots: list[SnapshotRow]) -> tuple[int, int]:
     max_output = 0
     for snapshot in snapshots:
         source = _params_of(snapshot)
-        limit = source.get("limit") if isinstance(source.get("limit"), dict) else {}
+        raw_limit = source.get("limit")
+        limit: dict[str, Any] = raw_limit if isinstance(raw_limit, dict) else {}
         max_input = max(
             max_input,
             _positive_int(limit.get("context")),
@@ -538,7 +539,8 @@ def _merge_modalities(
     merged: list[str] = []
     for snapshot in snapshots:
         source = _params_of(snapshot)
-        modalities = source.get("modalities") if isinstance(source.get("modalities"), dict) else {}
+        raw_modalities = source.get("modalities")
+        modalities: dict[str, Any] = raw_modalities if isinstance(raw_modalities, dict) else {}
         for value in _mapped_modalities(modalities.get(raw_field), allowed, extra):
             if value not in merged:
                 merged.append(value)

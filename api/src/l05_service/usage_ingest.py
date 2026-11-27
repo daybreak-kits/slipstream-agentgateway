@@ -132,8 +132,8 @@ class _BillingCache:
         user_ids = sorted({key.user_id for key in self.keys.values()})
         self.users: dict[str, UserORM] = {}
         for chunk in _batched_ids(user_ids):
-            rows = session.scalars(select(UserORM).where(UserORM.id.in_(chunk))).all()
-            for user in rows:
+            user_rows = session.scalars(select(UserORM).where(UserORM.id.in_(chunk))).all()
+            for user in user_rows:
                 self.users[user.id] = user
 
     def public_model(self, name: str) -> PublicModelORM | None:

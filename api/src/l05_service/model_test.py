@@ -251,21 +251,21 @@ def latest_test_results(
         latest.setdefault(matched, event)
     items: list[dict[str, Any]] = []
     for public_name, model in by_public.items():
-        event = latest.get(public_name)
-        if event is None:
+        latest_event = latest.get(public_name)
+        if latest_event is None:
             continue
         items.append(
             {
                 "model_id": model.id,
                 "model": model.name,
                 "public_model": public_name,
-                "ok": not bool(event.error) and (event.http_status or 0) < 400,
-                "status": event.http_status or 0,
-                "latency_ms": event.duration_ms or 0,
-                "started_at_ms": event.started_at_ms,
-                "input_tokens": event.input_tokens or 0,
-                "output_tokens": event.output_tokens or 0,
-                "error": event.error or "",
+                "ok": not bool(latest_event.error) and (latest_event.http_status or 0) < 400,
+                "status": latest_event.http_status or 0,
+                "latency_ms": latest_event.duration_ms or 0,
+                "started_at_ms": latest_event.started_at_ms,
+                "input_tokens": latest_event.input_tokens or 0,
+                "output_tokens": latest_event.output_tokens or 0,
+                "error": latest_event.error or "",
             }
         )
     return {"upstream_id": upstream.id, "items": items}
