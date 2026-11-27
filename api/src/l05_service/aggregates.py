@@ -2,10 +2,12 @@
 
 Every aggregate the dashboard shows is computed in SQL: GROUP BY over the
 gateway_usage_events window joined to the two entry books. Percentile values
-are repeated ORDER BY <col> LIMIT 1 OFFSET <rank-1> position queries - never a
-whole result set sorted into Python, and no route loads the window's event rows
-into a Python loop. The parity suite (test_reports_sql_parity.py) replays the
-pre-ADR Python algorithm over the same fixtures to pin the semantics:
+come out of one ROW_NUMBER pass per block (until W6 ticket 70 they were one
+ORDER BY <col> LIMIT 1 OFFSET <rank-1> query per quantile, which re-sorted the
+whole window for every rank) - never a whole result set sorted into Python, and
+no route loads the window's event rows into a Python loop. The parity suite
+(test_reports_sql_parity.py) replays the pre-ADR Python algorithm over the same
+fixtures to pin the semantics:
 
 * latency quantiles are nearest-rank (ceil(p/100*n)) over *paired* samples
   (TTFT > 0 and TOTAL > 0), and below MIN_PERCENTILE_SAMPLES every value is
@@ -39,7 +41,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -420,7 +422,12 @@ def _position_value(
     offset: int,
     visible_ids: frozenset[str] | None = None,
 ) -> int | None:
-    """One ranked value via ORDER BY <col> LIMIT 1 OFFSET <k> (ADR-022 取位查询)."""
+    """One ranked value via ORDER BY <col> LIMIT 1 OFFSET <k> (ADR-022 取位查询).
+
+    Kept as the reference implementation for the quantile tests (the parity
+    suite replays it to pin the values); the report path itself no longer calls
+    it per quantile - see _ranked_values (W6 ticket 70).
+    """
     if column not in _QUANTILE_COLUMNS:
         raise ValueError(f"column not allowed in quantile queries: {column}")
     row = _execute(
@@ -431,6 +438,40 @@ def _position_value(
         visible_ids,
     ).first()
     return None if row is None else int(row[0])
+
+
+def _ranked_values(
+    session: Session,
+    column: str,
+    where: str,
+    ranks: Iterable[int],
+    params: dict,
+    visible_ids: frozenset[str] | None = None,
+) -> dict[int, int | None]:
+    """Every requested 1-based rank out of ONE sort of the window (W6 ticket 70).
+
+    The old per-quantile reads each re-sorted the whole window (ORDER BY col
+    LIMIT 1 OFFSET k), which is what made the latency report ~20 s on a
+    million-row baseline. ROW_NUMBER() over the same ORDER BY sorts once and
+    the ranks are picked out of that one pass; the ORDER BY (and therefore the
+    dialect's NULL placement) is unchanged, so every value is identical.
+    """
+    wanted = sorted({int(rank) for rank in ranks if int(rank) >= 1})
+    if not wanted:
+        return {}
+    if column not in _QUANTILE_COLUMNS:
+        raise ValueError(f"column not allowed in quantile queries: {column}")
+    marks = ", ".join(str(rank) for rank in wanted)
+    rows = _execute(
+        session,
+        f"WITH ranked AS ("
+        f" SELECT e.{column} AS v, ROW_NUMBER() OVER (ORDER BY e.{column}) AS rn"
+        f" FROM gateway_usage_events e WHERE {where}"
+        f") SELECT rn, v FROM ranked WHERE rn IN ({marks})",
+        params,
+        visible_ids,
+    ).all()
+    return {int(rank): (None if value is None else int(value)) for rank, value in rows}
 
 
 def _nearest_rank_offset(fraction: float, count: int) -> int | None:
@@ -522,24 +563,32 @@ def _latency_block_sql(
     params: dict,
     column: str,
     *,
+    count: int,
     min_samples: int,
     fractions: tuple[tuple[str, float], ...] = _PAIRED_FRACTIONS,
     visible_ids: frozenset[str] | None = None,
 ) -> dict:
-    """Nearest-rank quantiles over the ranked column via OFFSET position reads."""
-    count = _execute(
-        session, f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}", params, visible_ids
-    ).scalar_one()
+    """Nearest-rank quantiles over the ranked column, one sort for the whole block.
+
+    W6 ticket 70: this used to read each quantile with its own
+    ORDER BY <col> LIMIT 1 OFFSET <k> - four full sorts for the paired blocks
+    and three for the all blocks, each of them re-sorting the whole window.
+    _ranked_values now takes every rank out of one ROW_NUMBER pass, so the
+    values are identical and the block costs a single sort. The sample count
+    comes from the caller, which already needed it for its samples field.
+    """
+    count = int(count)
     sufficient = count >= min_samples
-    block: dict = {"samples": int(count)}
-    for name, fraction in fractions:
-        offset = _nearest_rank_offset(fraction, count) if sufficient else None
-        value = (
-            _position_value(session, column, where, params, offset, visible_ids)
-            if offset is not None
-            else None
-        )
-        block[name] = value
+    block: dict = {"samples": count}
+    offsets = {
+        name: (_nearest_rank_offset(fraction, count) if sufficient else None)
+        for name, fraction in fractions
+    }
+    ranks = {name: offset + 1 for name, offset in offsets.items() if offset is not None}
+    values = _ranked_values(session, column, where, ranks.values(), params, visible_ids)
+    for name, _fraction in fractions:
+        rank = ranks.get(name)
+        block[name] = values.get(rank) if rank is not None else None
     return block
 
 
@@ -600,6 +649,7 @@ def latency_report(
             paired_where,
             params,
             "time_to_first_token_ms",
+            count=paired_samples,
             min_samples=min_samples,
             visible_ids=visible_ids,
         ),
@@ -608,6 +658,7 @@ def latency_report(
             paired_where,
             params,
             "duration_ms",
+            count=paired_samples,
             min_samples=min_samples,
             visible_ids=visible_ids,
         ),
@@ -618,6 +669,7 @@ def latency_report(
                 window,
                 params,
                 "time_to_first_token_ms",
+                count=all_samples,
                 min_samples=min_samples,
                 fractions=_ALL_FRACTIONS,
                 visible_ids=visible_ids,
@@ -627,6 +679,7 @@ def latency_report(
                 window,
                 params,
                 "duration_ms",
+                count=all_samples,
                 min_samples=min_samples,
                 fractions=_ALL_FRACTIONS,
                 visible_ids=visible_ids,
@@ -635,23 +688,32 @@ def latency_report(
     }
 
 
-def _legacy_flat_quantile(
+def _legacy_flat_quantiles(
     session: Session,
     column: str,
     where: str,
     params: dict,
-    fraction: float,
+    fractions: Sequence[float],
     visible_ids: frozenset[str] | None = None,
-) -> int:
-    """The old overview quantile: index round(f*(n-1)) over the ranked column, 0 when empty."""
+) -> dict[float, int]:
+    """The legacy overview quantiles, all ranks out of one sort (W6 ticket 70).
+
+    Same definition as before - index round(f*(n-1)) over the ranked column,
+    0 when the window is empty - but the ranks of every requested fraction are
+    read from a single ROW_NUMBER pass instead of one OFFSET query each.
+    """
     count = _execute(
         session, f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}", params, visible_ids
     ).scalar_one()
-    index = _rounded_index(fraction, int(count))
-    if index is None:
-        return 0
-    value = _position_value(session, column, where, params, index, visible_ids)
-    return int(value) if value is not None else 0
+    indexes = {fraction: _rounded_index(fraction, int(count)) for fraction in fractions}
+    ranks = {fraction: index + 1 for fraction, index in indexes.items() if index is not None}
+    values = _ranked_values(session, column, where, ranks.values(), params, visible_ids)
+    out: dict[float, int] = {}
+    for fraction in fractions:
+        index = indexes.get(fraction)
+        value = values.get(index + 1) if index is not None else None
+        out[fraction] = 0 if value is None else int(value)
+    return out
 
 
 def overview_flat_latency(
@@ -666,21 +728,26 @@ def overview_flat_latency(
     else:
         window = scope
     params = _scope_params(params, visible_ids)
+    durations = _legacy_flat_quantiles(
+        session,
+        "duration_ms",
+        f"{window} AND e.duration_ms > 0",
+        params,
+        (0.5, 0.95),
+        visible_ids,
+    )
+    ttft = _legacy_flat_quantiles(
+        session,
+        "time_to_first_token_ms",
+        f"{window} AND e.time_to_first_token_ms > 0",
+        params,
+        (0.5,),
+        visible_ids,
+    )
     return {
-        "latency_p50_ms": _legacy_flat_quantile(
-            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.5, visible_ids
-        ),
-        "latency_p95_ms": _legacy_flat_quantile(
-            session, "duration_ms", f"{window} AND e.duration_ms > 0", params, 0.95, visible_ids
-        ),
-        "ttft_p50_ms": _legacy_flat_quantile(
-            session,
-            "time_to_first_token_ms",
-            f"{window} AND e.time_to_first_token_ms > 0",
-            params,
-            0.5,
-            visible_ids,
-        ),
+        "latency_p50_ms": durations[0.5],
+        "latency_p95_ms": durations[0.95],
+        "ttft_p50_ms": ttft[0.5],
     }
 
 
