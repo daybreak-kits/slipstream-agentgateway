@@ -64,7 +64,7 @@ def _apply_delta(
     if kind not in LEDGER_KINDS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown ledger kind: {kind}",
+            f"不支持的账本类型：{kind}",
             details={"kind": kind, "known": list(LEDGER_KINDS)},
         )
     balance_after = session.execute(
@@ -74,7 +74,7 @@ def _apply_delta(
         .returning(UserORM.balance_micro)
     ).scalar_one_or_none()
     if balance_after is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user.id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user.id}")
     balance_after = int(balance_after)
     set_committed_value(user, "balance_micro", balance_after)
     row = LedgerEntryORM(
@@ -107,9 +107,9 @@ def record_topup(
     """Prepaid top-up: strictly positive credit against the user balance."""
     user = session.get(UserORM, user_id)
     if user is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
     if amount_micro <= 0:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "topup amount_micro must be positive")
+        raise AppError(ErrorCode.VALIDATION_ERROR, "充值金额必须大于 0")
     row = _apply_delta(
         session,
         user,
@@ -138,9 +138,9 @@ def record_refund(
     """Refund a previous charge: strictly positive credit referencing its entry."""
     user = session.get(UserORM, user_id)
     if user is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
     if amount_micro <= 0:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "refund amount_micro must be positive")
+        raise AppError(ErrorCode.VALIDATION_ERROR, "退款金额必须大于 0")
     return _apply_delta(
         session,
         user,
@@ -166,9 +166,9 @@ def record_adjust(
     """Manual correction with an explicit signed delta (audit-required in the UI)."""
     user = session.get(UserORM, user_id)
     if user is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
     if delta_micro == 0:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "adjust delta_micro must be non-zero")
+        raise AppError(ErrorCode.VALIDATION_ERROR, "调整金额不能为 0")
     return _apply_delta(
         session,
         user,

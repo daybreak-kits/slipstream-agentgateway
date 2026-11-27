@@ -173,7 +173,7 @@ def _visible_key(session: Session, principal, key_id: str) -> ApiKeyORM:
     """
     row = session.get(ApiKeyORM, key_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     user_tree.get_visible(session, principal, row.user_id)
     return row
 

@@ -84,7 +84,7 @@ _ANTHROPIC_VERSION = "2023-06-01"
 def _upstream(session: Session, upstream_id: str) -> UpstreamORM:
     upstream = UPSTREAM_REPO.get(session, upstream_id)
     if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     return upstream
 
 
@@ -243,7 +243,7 @@ def _resolve(rows: list[UpstreamKey], key_id: str) -> UpstreamKey:
     for row in rows:
         if row.id == key_id:
             return row
-    raise AppError(ErrorCode.NOT_FOUND, f"upstream key not found: {key_id}")
+    raise AppError(ErrorCode.NOT_FOUND, f"上游密钥不存在：{key_id}")
 
 
 def add_key(
@@ -426,7 +426,9 @@ def test_keys(
     try:
         ApiStyle(requested)
     except ValueError:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}") from None
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"不支持的 api_style：{requested}（可选值见接口文档）"
+        ) from None
     rows = _ensure_rows(session, upstream, secret_box)
     targets = _test_targets(rows, key_ids)
     items: list[dict[str, Any]] = []
@@ -955,7 +957,9 @@ def probe(
     try:
         ApiStyle(requested)
     except ValueError:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {requested}") from None
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"不支持的 api_style：{requested}（可选值见接口文档）"
+        ) from None
     if requested == ApiStyle.AUTO:
         result = detect_api_style(base_url=upstream.base_url, api_key=api_key)
         record = _detection_row(upstream_id=upstream.id, kind=kind, result=result)
@@ -1039,7 +1043,9 @@ def import_models(
     try:
         ModelType(model_type)
     except ValueError:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}") from None
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"不支持的 model_type：{model_type}（可选值见接口文档）"
+        ) from None
     existing = {
         row.name
         for row in session.scalars(

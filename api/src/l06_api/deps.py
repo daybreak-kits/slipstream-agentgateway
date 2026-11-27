@@ -30,7 +30,7 @@ def raise_span_over_cap(from_ms: int, to_ms: int) -> None:
     if to_ms - from_ms > MAX_CUSTOM_SPAN_MS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"from_ms/to_ms span must not exceed {MAX_CUSTOM_SPAN_DAYS} days",
+            f"报表时间跨度不能超过 {MAX_CUSTOM_SPAN_DAYS} 天：请缩小起止时间后重试",
             details={
                 "from_ms": from_ms,
                 "to_ms": to_ms,
@@ -53,7 +53,7 @@ def validate_window_pair(from_ms: int, to_ms: int) -> None:
     if from_ms >= to_ms:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "from_ms must be less than to_ms",
+            "开始时间必须早于结束时间",
             details={"from_ms": from_ms, "to_ms": to_ms},
         )
     raise_span_over_cap(from_ms, to_ms)
@@ -102,13 +102,13 @@ def window_override(from_ms: int | None, to_ms: int | None) -> tuple[int, int] |
     if from_ms < 0 or to_ms < 0:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "from_ms and to_ms must be non-negative epoch milliseconds",
+            "开始时间与结束时间必须是非负的毫秒时间戳",
             details={"from_ms": from_ms, "to_ms": to_ms},
         )
     if from_ms >= to_ms:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "from_ms must be less than to_ms",
+            "开始时间必须早于结束时间",
             details={"from_ms": from_ms, "to_ms": to_ms},
         )
     raise_span_over_cap(from_ms, to_ms)
@@ -171,7 +171,5 @@ def page_params(page_size: int = DEFAULT_PAGE_SIZE, offset: int = 0) -> tuple[in
             details={"page_size": page_size},
         )
     if offset < 0:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR, "offset must be >= 0", details={"offset": offset}
-        )
+        raise AppError(ErrorCode.VALIDATION_ERROR, "offset 不能小于 0", details={"offset": offset})
     return page_size, offset

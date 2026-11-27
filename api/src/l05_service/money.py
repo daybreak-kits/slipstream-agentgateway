@@ -137,7 +137,7 @@ def charge_from_cost_numerator(
     if has_fixed and request_price is not None and request_price.mode == "markup":
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "charge price book mixes fixed items with a markup request price",
+            "计价规则不合法：固定价与按倍率计价的请求价不能混用",
         )
     if has_fixed:
         return round_micro(fixed_numerator, MICRO)

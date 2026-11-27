@@ -28,7 +28,7 @@ def test_protected_header_copy_target_rejected():
     }
     with pytest.raises(AppError) as excinfo:
         parse_transforms(payload)
-    assert "protected" in excinfo.value.message.lower()
+    assert "受保护的响应头" in excinfo.value.message
 
 
 def test_rename_expansion_is_copy_then_delete_rows():
@@ -64,7 +64,7 @@ def test_conditional_after_fallback_rejected():
     }
     with pytest.raises(AppError) as excinfo:
         parse_transforms(payload)
-    assert "fallback" in excinfo.value.message.lower()
+    assert "兜底规则必须放在最后" in excinfo.value.message
 
 
 def test_unknown_op_rejected():

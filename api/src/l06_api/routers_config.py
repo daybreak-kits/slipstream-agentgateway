@@ -170,7 +170,7 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
     row = session.get(ConfigRevisionORM, reference)
     if row is None:
         raise AppError(
-            ErrorCode.NOT_FOUND, f"revision not found: {reference}", details={"revision": reference}
+            ErrorCode.NOT_FOUND, f"配置版本不存在：{reference}", details={"revision": reference}
         )
     if not row.has_full_content:
         raise AppError(

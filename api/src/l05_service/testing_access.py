@@ -49,7 +49,7 @@ def operator_test_credentials(session: Session, user_id: str) -> tuple[ApiKeyORM
     """
     user = session.get(UserORM, user_id)
     if user is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
     key = first_active_key(session, user_id)
     if key is None:
         raise AppError(

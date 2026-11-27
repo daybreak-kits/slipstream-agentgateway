@@ -385,7 +385,7 @@ def get_upstream_model(
     """One upstream model — the detail page no longer pulls the whole list (甲-3)."""
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
     target_count = int(
         session.scalar(
             select(func.count())
@@ -440,7 +440,7 @@ def update_upstream_model(
     """
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
     require_version(row, payload.version, entity="上游模型")
     provided = payload.model_fields_set
     if "name" in provided:
@@ -607,7 +607,7 @@ def adopt_modelsdev_one(
     """Fill ONE upstream model's blank keys from models.dev (编辑弹窗按钮)."""
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
     result = models_dev.adopt_model(session, row)
     _audit_adopt(
         session,
@@ -736,7 +736,7 @@ def get_public_model(
     """One public model with its members and availability (甲-3 detail endpoint)."""
     row = PUBLIC_MODEL_REPO.get(session, public_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
     return _pm_body(
         row,
         targets=_targets_by_public(session, [row.id]).get(row.id, []),
@@ -787,7 +787,7 @@ def update_public_model(
     """
     row = PUBLIC_MODEL_REPO.get(session, public_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
     require_version(row, payload.version, entity="公开模型")
     provided = payload.model_fields_set
     if "targets" in provided:

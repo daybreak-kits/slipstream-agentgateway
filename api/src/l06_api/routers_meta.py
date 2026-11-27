@@ -141,14 +141,14 @@ def put_settings(
     if not isinstance(values, dict) or not values:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            'body must be {"values": {<key>: <value>, ...}}',
+            '请求体格式不对：应为 {"values": {<设置项>: <值>, ...}}',
             details={"body": payload},
         )
     unknown = sorted(set(values) - set(settings_schema.SETTING_FIELDS))
     if unknown:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown setting keys: {', '.join(unknown)}",
+            f"未知的设置项：{', '.join(unknown)}",
             details={"unknown": unknown, "known": sorted(settings_schema.SETTING_FIELDS)},
         )
     accepted: dict[str, str] = {}
@@ -218,7 +218,7 @@ def _coerce_rate_table(raw: Any) -> dict[str, int]:
     if not isinstance(raw, dict):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "rates must be an object of {currency: rate_micro}",
+            "rates 必须是 {币种: 汇率微单位} 的对象",
             details={"rates": raw},
         )
     rates: dict[str, int] = {}
@@ -227,7 +227,7 @@ def _coerce_rate_table(raw: Any) -> dict[str, int]:
         if not fx_sync.CURRENCY_CODE.match(normalized):
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"unknown currency code: {code}",
+                f"不支持的币种代码：{code}",
                 details={"currency": code},
             )
         try:
@@ -300,14 +300,14 @@ def put_fx_settings(
     if not isinstance(values, dict):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            'body must be {"values": {<key>: <value>}}',
+            '请求体格式不对：应为 {"values": {<设置项>: <值>}}',
             details={"body": payload},
         )
     unknown = sorted(set(values) - set(FX_SETTING_KEYS))
     if unknown:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown setting keys: {', '.join(unknown)}",
+            f"未知的设置项：{', '.join(unknown)}",
             details={"unknown": unknown, "known": list(FX_SETTING_KEYS)},
         )
     accepted = {key: settings_schema.coerce_setting(key, raw) for key, raw in values.items()}
@@ -316,7 +316,7 @@ def put_fx_settings(
     if not accepted and not rates:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "nothing to save: pass values and/or rates",
+            "没有要保存的内容：请至少修改一项设置或汇率",
             details={"body": payload},
         )
     stamp = now_ms()

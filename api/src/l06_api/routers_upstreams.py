@@ -104,7 +104,7 @@ def _body(session: Session, upstream: UpstreamORM) -> dict:
 def _load(session: Session, upstream_id: str) -> UpstreamORM:
     upstream = UPSTREAM_REPO.get(session, upstream_id)
     if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     return upstream
 
 

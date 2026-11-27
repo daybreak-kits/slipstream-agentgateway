@@ -367,7 +367,7 @@ def test_non_integer_window_value_hits_shared_422_envelope(
     assert response.status_code == 422, response.text
     payload = response.json()
     assert payload["code"] == "VALIDATION_ERROR"
-    assert payload["message"] == "request validation failed"
+    assert payload["message"] == "请求参数不合法：按下方字段原因修正后重试"
     assert "request_id" in payload
 
 

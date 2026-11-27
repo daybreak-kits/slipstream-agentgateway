@@ -201,7 +201,7 @@ def put_preferences(
     if theme not in THEMES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"theme must be one of {THEMES}",
+            f"主题只能选 {THEMES}",
             details={"theme": payload.theme},
         )
     values: dict[str, object] = {"theme": theme}

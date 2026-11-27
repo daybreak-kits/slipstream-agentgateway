@@ -480,7 +480,7 @@ def create_app(
         request_id = _resolve_request_id(request)
         error = AppError(
             ErrorCode.VALIDATION_ERROR,
-            "request validation failed",
+            "请求参数不合法：按下方字段原因修正后重试",
             details={"errors": validation_error_lines(exc.errors())},
             status_code=422,
         )

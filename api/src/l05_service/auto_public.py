@@ -53,7 +53,7 @@ def ensure_auto_public_model(
     """
     upstream = session.get(UpstreamORM, upstream_model.upstream_id)
     if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_model.upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_model.upstream_id}")
     name = auto_public_name(upstream.name, upstream_model.name)
     public = _find_by_name(session, name)
     if public is None:

@@ -313,7 +313,7 @@ def _validate_base_url(key: str, text: str) -> str:
     if any(ch.isspace() for ch in stripped):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         )
     try:
@@ -322,25 +322,25 @@ def _validate_base_url(key: str, text: str) -> str:
     except ValueError:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         ) from None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         )
     if port is not None and not 1 <= port <= 65535:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} has an invalid port",
+            f"{key} 的端口不在 1-65535 范围内",
             details={"key": key, "value": text},
         )
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must not contain credentials, query or fragment",
+            f"{key} 不能包含账号密码、查询参数或锚点",
             details={"key": key, "value": text},
         )
     return stripped.rstrip("/")
@@ -359,7 +359,7 @@ def _validate_api_url(key: str, text: str) -> str:
     if any(ch.isspace() for ch in stripped):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         )
     try:
@@ -368,25 +368,25 @@ def _validate_api_url(key: str, text: str) -> str:
     except ValueError:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         ) from None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be an absolute http(s) URL with a hostname",
+            f"{key} 必须是带主机名的 http(s) 绝对地址",
             details={"key": key, "value": text},
         )
     if port is not None and not 1 <= port <= 65535:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} has an invalid port",
+            f"{key} 的端口不在 1-65535 范围内",
             details={"key": key, "value": text},
         )
     if parsed.username or parsed.password or parsed.fragment:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must not contain credentials or a fragment",
+            f"{key} 不能包含账号密码或锚点",
             details={"key": key, "value": text},
         )
     return stripped
@@ -403,13 +403,13 @@ def coerce_setting(key: str, value: Any) -> str:
     if field is None:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown setting key: {key}",
+            f"未知的设置项：{key}",
             details={"key": key},
         )
     if field.value_type != "int" and not isinstance(value, str):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must be a string",
+            f"{key} 必须是字符串",
             details={"key": key, "value": value},
         )
     text = value if isinstance(value, str) else str(value)
@@ -419,19 +419,19 @@ def coerce_setting(key: str, value: Any) -> str:
         except (TypeError, ValueError):
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"{key} must be an integer",
+                f"{key} 必须是整数",
                 details={"key": key, "value": value},
             ) from None
         if field.min is not None and number < field.min:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"{key} must be >= {field.min}",
+                f"{key} 不能小于 {field.min}",
                 details={"key": key, "value": value},
             )
         if field.max is not None and number > field.max:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"{key} must be <= {field.max}",
+                f"{key} 不能大于 {field.max}",
                 details={"key": key, "value": value},
             )
         return str(number)
@@ -441,7 +441,7 @@ def coerce_setting(key: str, value: Any) -> str:
         if upper not in allowed:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"{key} must be one of {allowed}",
+                f"{key} 只能选 {allowed}",
                 details={"key": key, "value": value},
             )
         return upper
@@ -457,14 +457,14 @@ def coerce_setting(key: str, value: Any) -> str:
         if stripped not in allowed:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"{key} must be one of {allowed}",
+                f"{key} 只能选 {allowed}",
                 details={"key": key, "value": value},
             )
         return stripped
     if not stripped:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} must not be empty",
+            f"{key} 不能为空",
             details={"key": key, "value": value},
         )
     return stripped
