@@ -6,7 +6,7 @@
 
 **Blocked by:** 73（文档对齐、贡献指南与安全说明）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **开工条件：** 归档清单要先交用户过目。点头之前不动任何文件。
 
