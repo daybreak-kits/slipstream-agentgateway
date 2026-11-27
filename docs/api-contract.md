@@ -8,19 +8,19 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`w7/t14-docs-gates`（2026-11-22，W7 ticket 01 至 13 全部合入 `w7/integration`，本票做文档与全量验收收口）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`；W6 新增 `GET /admin/system-status`；W7 删除厂商域后路径/操作比 W6 基线 100/134 各减 4，ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
+> 基线：`w7/t14-docs-gates`（2026-11-22，W7 ticket 01 至 13 全部合入 `w7/integration`，本票做文档与全量验收收口）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`；W6 新增 `GET /api/v1/system-status`；W7 删除厂商域后路径/操作比 W6 基线 100/134 各减 4，ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
 `web/src/generated/contract.ts`，`--check` 在 CI/本地防止手改。凡前端调用与两者不符，按前端 bug
-处理（t7 改），不为旧路径加兼容层：只有 /admin/settings、/admin/audit-logs、
-/admin/config/revisions/latest、/admin/overview 四个入口是 task-170 新增的补齐接口。
+处理（t7 改），不为旧路径加兼容层：旧的 `/api/v1/...` 前缀在十期（W10，ADR-039）全部迁到
+`/api/v1/...`（含下面四个 task-170 补齐入口），没有兼容别名。
 
 二期同步（历史）：真实认证、三角色 RBAC、字段级金额权限、上游多密钥、策略/护栏/MCP 可编辑（ticket 02/03/09/11）；计费/价目/看板/日志/设置/账单/用户层级（ticket 04/05/06/10/12/13/14/16/17）；seed 与 priority 迁移（ticket 19）。
 
-五期同步（W5，2026-11-21）：模型探测 `POST /admin/upstreams/{id}/models/probe` 与「模型拉取」`discover-models` 术语分工（ticket 05）；请求尝试链 `GET /admin/logs/{event_id}/attempts` 与日志行 `requested_model/attempts_count/has_attempts/last_failure_status/last_failure_error_type/last_failure_error_message`（ADR-028、ticket 03/04）；公开模型单事务整页保存（ticket 12，旧 `PUT /admin/public-models/{id}/targets` 删除）；报表分流隐藏阶段后端 `collapse` 投影（ticket 01）；冷却单次/周期互斥 409（ticket 02，ADR-027）；多密钥 `keys/*.key` 白名单清理（ticket 16，ADR-026 补记）。
+五期同步（W5，2026-11-21）：模型探测 `POST /api/v1/upstreams/{id}/models/probe` 与「模型拉取」`discover-models` 术语分工（ticket 05）；请求尝试链 `GET /api/v1/logs/{event_id}/attempts` 与日志行 `requested_model/attempts_count/has_attempts/last_failure_status/last_failure_error_type/last_failure_error_message`（ADR-028、ticket 03/04）；公开模型单事务整页保存（ticket 12，旧 `PUT /api/v1/public-models/{id}/targets` 删除）；报表分流隐藏阶段后端 `collapse` 投影（ticket 01）；冷却单次/周期互斥 409（ticket 02，ADR-027）；多密钥 `keys/*.key` 白名单清理（ticket 16，ADR-026 补记）。
 
-六期同步（W6，2026-11-21）：系统与基座网关边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无基座网关时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /admin/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py`）。
+六期同步（W6，2026-11-21）：系统与基座网关边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无基座网关时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /api/v1/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py`）。
 
 ## 0. 通用约定
 
@@ -28,33 +28,33 @@
 控制台身份来自数据库会话 + httpOnly cookie：前端不再持有 token，也不再信任
 `X-Admin-Role`（带该头也会被忽略）。
 
-- `POST /admin/auth/login` body `{"username","password"}` → 200
+- `POST /api/v1/auth/login` body `{"username","password"}` → 200
   `{"user": {...}, "expires_in": 604800}`，并
   `Set-Cookie: slipstream_admin_session=...; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`；
   HTTPS 部署加 `Secure`（`SLIPSTREAM_COOKIE_SECURE=1`）。
-- `POST /admin/auth/logout` 撤销当前会话并清 cookie（幂等）。
-- `GET /admin/auth/me` → `{id, username, name, role, status, permissions, expires_at,
+- `POST /api/v1/auth/logout` 撤销当前会话并清 cookie（幂等）。
+- `GET /api/v1/auth/me` → `{id, username, name, role, status, permissions, expires_at,
   auth_disabled:false}`；`permissions` 是实时权限键数组，SPA 据此显隐页面/按钮/列。
-- `PATCH /admin/auth/me` body `{"name": "显示名"}` → 修改自己的显示名（username/role 由管理员
-  维护，不接受）；空白显示名 422。响应同 GET /admin/auth/me（登录即可，无需额外权限键）。
-- `GET /admin/auth/preferences` → 当前账号的用户设置偏好 `{theme}`；未保存过时返回
+- `PATCH /api/v1/auth/me` body `{"name": "显示名"}` → 修改自己的显示名（username/role 由管理员
+  维护，不接受）；空白显示名 422。响应同 GET /api/v1/auth/me（登录即可，无需额外权限键）。
+- `GET /api/v1/auth/preferences` → 当前账号的用户设置偏好 `{theme}`；未保存过时返回
   默认值 theme="system"。存于 `users.preferences_json`，不会混进运营设置列表（§2.1）。
-- `PUT /admin/auth/preferences` body `{theme}`；`theme` 只接受 light/dark/system，越界 422；
+- `PUT /api/v1/auth/preferences` body `{theme}`；`theme` 只接受 light/dark/system，越界 422；
   旧的通知/简介字段已删除，再提交会因 extra="forbid" 返回 422。响应回显保存后的值。
 - 免登录的只有 `/api/v1/health`（存活探针，只回 `{"status":"ok"}`）、
-  `/api/v1/auth/login`、`/api/v1/auth/logout`；其余接口（旧 `/admin/*` 表述与
-  `/api/v1/*` 同一套规则）都需要有效会话；未登录 / 已过期 / 伪造 cookie → 401
+  `/api/v1/auth/login`、`/api/v1/auth/logout`；其余接口都需要有效会话（旧 `/api/v1/*` 前缀
+  已迁到 `/api/v1/*`，规则不变）；未登录 / 已过期 / 伪造 cookie → 401
   `UNAUTHORIZED`「未登录或会话已失效」。
 - 登录失败（用户不存在 / 密码错 / 账号禁用）统一 401「用户名或密码错误」；同一用户名或
   同 IP 60 秒内失败 5 次 → 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」。
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
   会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
-- 角色：内置 `admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）；
+- 角色：内置 `admin`（管理用户，全部 37 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
-  W6/21 起旧 key `user`/`agent` 不再保留 alias；历史库先运行
-  `api/scripts/migrate_roles_w6.py --apply`（owner/operator/viewer 同次折叠，权限不变）。
-- 权限键共 39 个（W7 t03 起 `vendors:read/write` 退场），注册表在 `l05_service/rbac.py`，`GET /admin/permissions` 返回分组与 keys；
+  W6/21 起旧 key `user`/`agent` 不再保留 alias（owner/operator/viewer 同次折叠，权限不变）；
+  十期起不提供表结构升级（ADR-032），旧库按 README「旧库升级」删库重建，迁移脚本已删除。
+- 权限键共 37 个（W7 t03 起 `vendors:read/write` 退场，十期退役 `admins:read`/`admins:write`），注册表在 `l05_service/rbac.py`，`GET /api/v1/permissions` 返回分组与 keys；
   每个接口的权限列写的是权限键；缺权限统一 403 `FORBIDDEN`。五期没有新增权限键：模型探测复用
   `upstream_models:write`，公开模型 PATCH 携带 `targets` 时复用 `model_targets:write`（对照见 §3.2/§3.3）。
 - 字段级金额权限见 §0.5：无 `billing:cost` 时成本/毛利键直接缺失；无 `billing:spend` 时
@@ -99,7 +99,7 @@
   - **列表型：裸数组 `[item, ...]`**：upstreams / upstream-models /
     public-models / model-targets / users / api-keys / availability-rules /
     config/revisions / cost/entries / charge/entries / prices/*。
-  - **分页信封：只有两处** `/admin/logs` 与 `/admin/audit-logs`，
+  - **分页信封：只有两处** `/api/v1/logs` 与 `/api/v1/audit-logs`，
     `{"items": [...], "total": <int>, "next_offset": <int|null>}`（next_offset=null 表示末页）。
   - **自定义对象**：reports/overview（扁平）、reports/trend、reports/flow、settings（{items}）。
 - 嵌入式字段：public-models 列表项默认嵌 `targets[]`（`?with_targets=false` 可关）；
@@ -108,15 +108,15 @@
   `created_at`（ISO8601，settings/audit-logs 用）。
 
 ### 0.4 金额
-- 一律整数 micro（1 CNY = 1_000_000 micro），字段后缀 `_micro`；货币 `currency`
-  取 CNY/USD（v1 主币种 CNY）。
+- 一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；货币 `currency`
+  取 CNY/USD（系统默认 USD；报表币种由运营设置决定）。
 - 上游成本（cost）与对外计费（charge）两套账，margin = charge - cost。
 - 缺失汇率不按 0 计入：跨币种换算无汇率快照时明细金额返 `null`，响应同时带 `fx_missing:[币种]`；汇总只累加已知部分（请求/词元仍全量）。
 - 舍入规则统一为 `round_micro`（half-up，负数对称）；markup 先乘后一次舍入，不在中间步骤重复舍入。
 
 ### 0.5 字段级金额权限（ticket 03 / W3 中央过滤）
 金额字段不是只控制页面：认证中间件解析 principal 后，`MoneyVisibilityMiddleware`
-对每个 `/admin` JSON 响应递归过滤一次；路由不需要、也不应该再手写 sanitize。
+对每个 `/api/v1` JSON 响应递归过滤一次；路由不需要、也不应该再手写 sanitize。
 
 | 权限 | 放行字段 | 缺权限时的表现 |
 |---|---|---|
@@ -140,13 +140,13 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | /api/v1/health | 无 | 存活探针：只回 `{"status":"ok"}`（票 74 起不再带适配器名/端口）；这些细节在登录后的 GET /api/v1/gateway/runtime |
-| GET | /admin/overview | reports:read | 别名，与 /admin/reports/overview 完全同构 |
+| GET | /api/v1/overview | reports:read | 别名，与 /api/v1/reports/overview 完全同构 |
 
-/admin/overview 接受可选 `from_ms`/`to_ms`，语义同 reports/overview。
+/api/v1/overview 接受可选 `from_ms`/`to_ms`，语义同 reports/overview。
 
 ## 2. 元数据与治理（task-170 新增）
 
-### 2.1 GET /admin/settings
+### 2.1 GET /api/v1/settings
 权限：settings:read。返回全部可编辑设置项（固定顺序，未落库的键回显默认值）：
 
 ```json
@@ -165,7 +165,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
   ag_access_log_llm（metadata|full，默认 metadata；ADR-021 请求正文日志全局开关：metadata 只存元数据，
   full 额外落 prompt/补全正文到 `request_log_payloads`，随 log_retention_days 一并清理）。
 
-### 2.2 GET /admin/settings/schema
+### 2.2 GET /api/v1/settings/schema
 权限：settings:read。返回设置的分组、字段元数据与默认值；前端据此渲染表单，不再维护静态副本。
 
 ```json
@@ -194,11 +194,11 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 ```
 
 - `kind` 取 `text | number | select`；`min`/`max` 仅 number 有值，`options` 仅 select 有值。
-- 默认值与 `GET /admin/settings` 对未落库键的回显一致；`PUT` 的取值校验使用同一个
+- 默认值与 `GET /api/v1/settings` 对未落库键的回显一致；`PUT` 的取值校验使用同一个
   `settings_schema.coerce_setting`，前后端不会各写一套范围。
 - 未知键或越界值仍返回 422 `VALIDATION_ERROR`（详见 §2.3）。
 
-### 2.3 PUT /admin/settings
+### 2.3 PUT /api/v1/settings
 权限：settings:write。只更新请求里出现的键。
 
 请求体：
@@ -222,7 +222,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 - 值为空、int 键非整数/负数、currency 非 CNY|USD → 422。
 - 空 values 或缺 values → 422。
 
-### 2.4 GET /admin/audit-logs
+### 2.4 GET /api/v1/audit-logs
 权限：`audits:read`（审计日志独立权限键；非 settings:read）。
 
 | 参数 | 类型 | 默认 | 说明 |
@@ -252,8 +252,8 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 - 按 created_at_ms DESC, id DESC 排序；detail 是 JSON 字符串，可直接当文本展示。
 - next_offset 在最后一页为 null。
 
-### 2.5 GET /admin/config/revisions/latest
-权限：config:read。返回最新一条配置版本，字段同 /admin/config/revisions 元素：
+### 2.5 GET /api/v1/config/revisions/latest
+权限：config:read。返回最新一条配置版本，字段同 /api/v1/config/revisions 元素：
 
 ```json
 {
@@ -274,17 +274,17 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 没有任何版本时 → 404 NOT_FOUND（前端把 404 当"尚未下发"空态，不当错误页）。
 
-### 2.6 /admin/policies、/admin/guardrails、/admin/mcp-servers（可编辑）
+### 2.6 /api/v1/policies、/api/v1/guardrails、/api/v1/mcp-servers（可编辑）
 
 权限：GET 与 `POST .../validate` 为 `policies:read`；PUT/DELETE 为 `policies:write`。
 配置落 `app_settings`（键 `policy_config` / `guardrail_config` / `mcp_config`）。每次写入先在服务端 dry-run：
 文档 → `GatewayIR` → `validate_gateway_ir` → `adapter.validate` → `adapter.render`；任一步失败返回
 422 `VALIDATION_ERROR`，`details.errors` 列出具体字段，**不落库、不静默丢弃**。保存成功只代表文档已存，
-前端随后调用 `POST /admin/config/apply` 完成渲染/校验/下发，配置修订随之变化。
+前端随后调用 `POST /api/v1/config/apply` 完成渲染/校验/下发，配置修订随之变化。
 
-`GET /admin/policies` → `{config, defaults, effective, counts, capabilities, notes, updated_at_ms}`；
-`PUT /admin/policies` body `{config}`；`DELETE /admin/policies` 恢复默认；
-`POST /admin/policies/validate` body `{config}` → `{ok, errors, warnings}`。
+`GET /api/v1/policies` → `{config, defaults, effective, counts, capabilities, notes, updated_at_ms}`；
+`PUT /api/v1/policies` body `{config}`；`DELETE /api/v1/policies` 恢复默认；
+`POST /api/v1/policies/validate` body `{config}` → `{ok, errors, warnings}`。
 
 | `config` 字段 | 说明 |
 |---|---|
@@ -299,7 +299,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 `effective` 是下发前的可读预览（含 key_auth 语义、令牌桶语义、routing 说明），`capabilities` 是适配器
 能力矩阵子集（`cors/api_key/local_rate_limit/timeout/transformations/retry/health/guardrails_regex/guardrails_webhook`），另有适配器遥测能力 `request_attempts`（ADR-028，不在 `config` 中配置）。
 
-`GET /admin/guardrails` → `{config, defaults, adapter, items, capabilities:{regex,webhook}, note, updated_at_ms}`；
+`GET /api/v1/guardrails` → `{config, defaults, adapter, items, capabilities:{regex,webhook}, note, updated_at_ms}`；
 写法同上。`config` = `{streaming: "Disabled"|"Enabled", request: Guard[], response: Guard[]}`，`Guard` 是
 AG 1.7 的安全子集：
 
@@ -310,22 +310,22 @@ AG 1.7 的安全子集：
 
 `items` 是适配器完整能力矩阵（`describe().capabilities`），前端用它置灰不支持项。
 
-`GET /admin/mcp-servers` → `{servers, port, defaults, supported, transports:{sse,stdio,http}, note, updated_at_ms}`。
+`GET /api/v1/mcp-servers` → `{servers, port, defaults, supported, transports:{sse,stdio,http}, note, updated_at_ms}`。
 管理接口：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /admin/mcp-servers | body 为单个 server；重名 409 CONFLICT |
-| PUT | /admin/mcp-servers | body `{servers, port}` 整档替换（原始 JSON 编辑用）；重名 409 |
-| PUT | /admin/mcp-servers/{name} | 编辑/改名；404 / 409 |
-| DELETE | /admin/mcp-servers/{name} | 204 |
-| POST | /admin/mcp-servers/validate | body `{servers, port}` → `{ok, errors, warnings}` |
+| POST | /api/v1/mcp-servers | body 为单个 server；重名 409 CONFLICT |
+| PUT | /api/v1/mcp-servers | body `{servers, port}` 整档替换（原始 JSON 编辑用）；重名 409 |
+| PUT | /api/v1/mcp-servers/{name} | 编辑/改名；404 / 409 |
+| DELETE | /api/v1/mcp-servers/{name} | 204 |
+| POST | /api/v1/mcp-servers/validate | body `{servers, port}` → `{ok, errors, warnings}` |
 
 server 字段：`name` + `transport`(`sse`/`stdio`/`http`)。`sse` 用 `host`（AG 1.7 没有 `url` 字段，传 url 会被拒）、
 可选 `port`+`path`（必须成对）；`stdio` 用 `cmd`+`args`+`env`，不接受 host/port/path；`http` 变体被 pinned
 AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 `mcp.targets`，不在 `llm:` 内。
 
-### 2.7 GET /admin/connection
+### 2.7 GET /api/v1/connection
 权限：任何有效登录（不要求 settings:read，客户也能看接入信息）。返回统一网关连接地址：
 
 ```json
@@ -339,7 +339,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
   只来自适配器 `client_contract()`（端点声明顺序即适配器声明顺序），系统层不硬编基座网关端口与路径；
 - `editable` 表示当前账号是否持有 `settings:write`（决定设置页能否改此键）。
 
-### 2.8 GET /admin/system-status（W6 ticket 08）
+### 2.8 GET /api/v1/system-status（W6 ticket 08）
 权限：任何有效登录（不设权限键：状态提醒面向所有登录用户的通知中心，权限收紧会让成员端轮询
 403 并刷查询失败）。返回每日状态检查结果与当前提醒：
 
@@ -361,34 +361,34 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 
 ### 3.1 厂商 vendors（已移除，ADR-030）
 
-厂商域整体退役（W7 t03）：`vendors` 表、`vendors:read/write` 权限键与 `/admin/vendors`
+厂商域整体退役（W7 t03）：`vendors` 表、`vendors:read/write` 权限键与 `/api/v1/vendors`
 路由全部删除，上游即接入实体。旧地址按项目路由策略返回：GET 404（落 SPA 兜底）、
 其他方法 405。
 
 ### 3.2 上游 upstreams
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/upstreams | upstreams:read | 列表；每项含 `has_api_key`（由密钥行数量派生，`has_api_key == key_count > 0`；只统计 `upstream_keys` 行，**不再回退退役的 `upstreams.api_key_enc` 镜像**，未迁移旧库返回 false/0，前端提示运行 `scripts/migrate_multikey_v2.py`）、`key_count`、`model_count`、`last_probe` |
-| POST | /admin/upstreams | upstreams:write | body {name?, alias?, base_url, api_style, api_key, transforms?, max_buffer_bytes?}；命名规则见下 |
-| GET | /admin/upstreams/{upstream_id} | upstreams:read | 详情（含密钥数、模型数、最近探测、`api_style_source`） |
-| PATCH | /admin/upstreams/{upstream_id} | upstreams:write | 可改 name/base_url/api_style/enabled；`name` 可选（缺省或空白=不改名，显式改名重名 422）；api_style 同创建一样接受 `auto`，落库前解析为具体风格 |
-| DELETE | /admin/upstreams/{upstream_id} | upstreams:write | 被 `model_targets` 引用时 409，不级联 |
-| GET | /admin/upstreams/{id}/keys | upstreams:read | `{items, limit: 20}`；只回 masked/key_suffix 与每把的 `last_test`/`last_test_at_ms`，不回明文；密钥平权无主备（ADR-026） |
-| POST | /admin/upstreams/{id}/keys | upstreams:write | {label, api_key}；重复密钥 409；超过 20 把 409；每把密钥渲染为一个独立 AG 上游（`{upstream_id}#{seq}`） |
-| PATCH | /admin/upstreams/{id}/keys/{key_id} | upstreams:write | 仅改 label；`is_primary` 已废，请求携带即 422（schema extra=forbid） |
-| DELETE | /admin/upstreams/{id}/keys/{key_id} | upstreams:write | 最后一把 409「至少保留一把密钥；如需停止调用请直接停用上游」 |
-| POST | /admin/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；逐把删除并返回逐把结果 `{items:[{key_id, ok, error?}], deleted}`；最后一把以 per-item 错误拒绝 |
-| POST | /admin/upstreams/{id}/keys/test | upstreams:write | body {api_style?}；逐把按 base_url 发最小鉴权请求，返回 `{items:[{key_id, ok, status_code, latency_ms, error}]}`；结果落每把的 last_test_json/last_test_at_ms |
-| POST | /admin/upstreams/{id}/test-connection | upstreams:write | **整体连通性探测**：8s 超时，写 `upstream_probes`；返回 kind/status/http_status/latency_ms/model_count/tested_at_ms + 协议探测三字段（见下）。与逐模型「模型探测」不同（见下一行） |
-| POST | /admin/upstreams/{id}/models/probe | upstream_models:write | **模型探测（W9）**：body `{model_id?, model_ids?: string[≤200]}`（`extra=forbid`）；逐模型经基座网关以自动公开名 `<上游>/<模型>` 和内置“测试专用”凭据发一次非流式 chat（`hi`、`max_tokens=16`、单模型 60s），请求经 AG 鉴权/路由并写用量日志；返回 `{upstream_id, key_id, pulled_events, items:[{model_id, model, public_model, ok, status, latency_ms, error_type, message, usage}]}`。不再管理面直连上游、不再写私有 probe 表。 |
-| GET | /admin/upstreams/{id}/models/test-results | upstream_models:read | **模型测试结果（W9）**：按测试专用凭据与公开模型名从 `gateway_usage_events` 取每模型最近一条，返回 `{upstream_id, items:[{model_id, model, public_model, ok, status, latency_ms, started_at_ms, input_tokens, output_tokens, error}]}`；无日志时该模型省略（日志尚未拉取时可能暂时为空）。 |
-| POST | /admin/upstreams/{id}/discover-models | upstreams:write | **模型拉取**：拉取候选模型清单，不自动建记录；响应同样带协议探测三字段 |
-| POST | /admin/upstreams/{id}/import-models | upstreams:write | body {names, model_type}，创建缺失的上游模型 |
-| PATCH | /admin/upstreams/batch | upstreams:write | body {ids, action: enable\|disable\|delete}；逐项处理，被引用的删除单独失败 |
-| GET | /admin/upstreams/{id}/transforms | transforms:read | 返回 `{upstream_id, transforms}`，transforms 为 4 段规则或 `null` |
-| PUT | /admin/upstreams/{id}/transforms | transforms:write | 整体替换 4 段规则 |
-| POST | /admin/upstreams/{id}/transforms/preview | transforms:read | body 为 4 段完整规则（本段用草稿覆盖）→ `{upstream_id, before, after, skipped, notes}`；不落库 |
-| POST | /admin/upstreams/{id}/transforms/sample | transforms:read | **样例回放**：body `{transforms, request:{headers, body}, response:{headers, body}}`（`extra=forbid`，body 任意 JSON）→ `{upstream_id, before, after, diff}`；`diff` 为 `{segment, kind, path, op, before, after}` 字段级差异。用同一 codec 在内存中应用当前草稿规则，不访问上游、不落库、不写审计 |
+| GET | /api/v1/upstreams | upstreams:read | 列表；每项含 `has_api_key`（由密钥行数量派生，`has_api_key == key_count > 0`；只统计 `upstream_keys` 行，**不再回退退役的 `upstreams.api_key_enc` 镜像**，未迁移旧库返回 false/0，前端提示运行 `scripts/migrate_multikey_v2.py`）、`key_count`、`model_count`、`last_probe` |
+| POST | /api/v1/upstreams | upstreams:write | body {name?, alias?, base_url, api_style, api_key, transforms?, max_buffer_bytes?}；命名规则见下 |
+| GET | /api/v1/upstreams/{upstream_id} | upstreams:read | 详情（含密钥数、模型数、最近探测、`api_style_source`） |
+| PATCH | /api/v1/upstreams/{upstream_id} | upstreams:write | 可改 name/base_url/api_style/enabled；`name` 可选（缺省或空白=不改名，显式改名重名 422）；api_style 同创建一样接受 `auto`，落库前解析为具体风格 |
+| DELETE | /api/v1/upstreams/{upstream_id} | upstreams:write | 被 `model_targets` 引用时 409，不级联 |
+| GET | /api/v1/upstreams/{id}/keys | upstreams:read | `{items, limit: 20}`；只回 masked/key_suffix 与每把的 `last_test`/`last_test_at_ms`，不回明文；密钥平权无主备（ADR-026） |
+| POST | /api/v1/upstreams/{id}/keys | upstreams:write | {label, api_key}；重复密钥 409；超过 20 把 409；每把密钥渲染为一个独立 AG 上游（`{upstream_id}#{seq}`） |
+| PATCH | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 仅改 label；`is_primary` 已废，请求携带即 422（schema extra=forbid） |
+| DELETE | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 最后一把 409「至少保留一把密钥；如需停止调用请直接停用上游」 |
+| POST | /api/v1/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；逐把删除并返回逐把结果 `{items:[{key_id, ok, error?}], deleted}`；最后一把以 per-item 错误拒绝 |
+| POST | /api/v1/upstreams/{id}/keys/test | upstreams:write | body {api_style?}；逐把按 base_url 发最小鉴权请求，返回 `{items:[{key_id, ok, status_code, latency_ms, error}]}`；结果落每把的 last_test_json/last_test_at_ms |
+| POST | /api/v1/upstreams/{id}/test-connection | upstreams:write | **整体连通性探测**：8s 超时，写 `upstream_probes`；返回 kind/status/http_status/latency_ms/model_count/tested_at_ms + 协议探测三字段（见下）。与逐模型「模型探测」不同（见下一行） |
+| POST | /api/v1/upstreams/{id}/models/probe | upstream_models:write | **模型探测（W9）**：body `{model_id?, model_ids?: string[≤200]}`（`extra=forbid`）；逐模型经基座网关以自动公开名 `<上游>/<模型>` 和内置“测试专用”凭据发一次非流式 chat（`hi`、`max_tokens=16`、单模型 60s），请求经 AG 鉴权/路由并写用量日志；返回 `{upstream_id, key_id, pulled_events, items:[{model_id, model, public_model, ok, status, latency_ms, error_type, message, usage}]}`。不再管理面直连上游、不再写私有 probe 表。 |
+| GET | /api/v1/upstreams/{id}/models/test-results | upstream_models:read | **模型测试结果（W9）**：按测试专用凭据与公开模型名从 `gateway_usage_events` 取每模型最近一条，返回 `{upstream_id, items:[{model_id, model, public_model, ok, status, latency_ms, started_at_ms, input_tokens, output_tokens, error}]}`；无日志时该模型省略（日志尚未拉取时可能暂时为空）。 |
+| POST | /api/v1/upstreams/{id}/discover-models | upstreams:write | **模型拉取**：拉取候选模型清单，不自动建记录；响应同样带协议探测三字段 |
+| POST | /api/v1/upstreams/{id}/import-models | upstreams:write | body {names, model_type}，创建缺失的上游模型 |
+| PATCH | /api/v1/upstreams/batch | upstreams:write | body {ids, action: enable\|disable\|delete}；逐项处理，被引用的删除单独失败 |
+| GET | /api/v1/upstreams/{id}/transforms | transforms:read | 返回 `{upstream_id, transforms}`，transforms 为 4 段规则或 `null` |
+| PUT | /api/v1/upstreams/{id}/transforms | transforms:write | 整体替换 4 段规则 |
+| POST | /api/v1/upstreams/{id}/transforms/preview | transforms:read | body 为 4 段完整规则（本段用草稿覆盖）→ `{upstream_id, before, after, skipped, notes}`；不落库 |
+| POST | /api/v1/upstreams/{id}/transforms/sample | transforms:read | **样例回放**：body `{transforms, request:{headers, body}, response:{headers, body}}`（`extra=forbid`，body 任意 JSON）→ `{upstream_id, before, after, diff}`；`diff` 为 `{segment, kind, path, op, before, after}` 字段级差异。用同一 codec 在内存中应用当前草稿规则，不访问上游、不落库、不写审计 |
 
 权限对照（易写错，ticket 17 核对）：`test-connection`、`keys/test`、`discover-models`、`import-models`、上游 `batch` 都是 `upstreams:write`；逐模型 `models/probe` 是 `upstream_models:write`（权限注册表注释里的 `model_write` 即该键，ticket 05）；`transforms` 为 `transforms:read` / `transforms:write`；上游密钥 CRUD 为 `upstreams:write`。
 
@@ -418,17 +418,17 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 ### 3.3 模型三层
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET/POST | /admin/upstream-models | upstream_models:read/write | 上游模型列表/创建 |
-| GET/POST | /admin/public-models | public_models:read/write | 公开模型（PublicModel，别名层）；创建可带初始 targets，保存后按同一事务规则校验成员 |
-| PATCH | /admin/public-models/{id} | public_models:write；body 含 `targets` 时另需 model_targets:write | **单事务整页保存**（W5 票 12）：`name / routing_mode / note / enabled / targets` 一次提交。`targets` **缺省=成员不变；给定=全量替换**（`null`/`[]` 最终 0 成员 → 422，`require_members`）；`targets` 键存在才要求 `model_targets:write`；body 携带 `cooldown_until_ms` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`enabled` 变更触发写后立即下发（reason `model-enable`/`model-disable`，`on_failure=keep-booked`）；响应 body 顶层带 `window_skip`（启用命中周期窗口时 `{rule_ids, skip_until_ms, message}`，否则 null）。按最终状态校验（至少一个成员、去重、conditional 兜底末位、priority 顺序），失败整体回滚。旧 `PUT /admin/public-models/{id}/targets` 已删除，不保留别名 |
-| GET | /admin/model-targets | model_targets:read | 目标（priority/weight/enabled） |
-| PATCH/DELETE | /admin/model-targets/{target_id} | model_targets:write | 改 priority / enabled，或删除（PATCH 不接受 weight，weight 只在创建时给定） |
-| PATCH | /admin/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027） |
-| PATCH | /admin/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」 |
-| PATCH | /admin/model-targets/batch | model_targets:write | 同结构，`action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「成员没有冷却语义；请对上游模型设置冷却」 |
-| POST | /admin/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H）：先尽力刷新快照（失败降级用库内 `model_dev_snapshots`），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
-| POST | /admin/upstream-models/adopt-modelsdev | upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务 |
-| GET | /admin/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
+| GET/POST | /api/v1/upstream-models | upstream_models:read/write | 上游模型列表/创建 |
+| GET/POST | /api/v1/public-models | public_models:read/write | 公开模型（PublicModel，别名层）；创建可带初始 targets，保存后按同一事务规则校验成员 |
+| PATCH | /api/v1/public-models/{id} | public_models:write；body 含 `targets` 时另需 model_targets:write | **单事务整页保存**（W5 票 12）：`name / routing_mode / note / enabled / targets` 一次提交。`targets` **缺省=成员不变；给定=全量替换**（`null`/`[]` 最终 0 成员 → 422，`require_members`）；`targets` 键存在才要求 `model_targets:write`；body 携带 `cooldown_until_ms` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`enabled` 变更触发写后立即下发（reason `model-enable`/`model-disable`，`on_failure=keep-booked`）；响应 body 顶层带 `window_skip`（启用命中周期窗口时 `{rule_ids, skip_until_ms, message}`，否则 null）。按最终状态校验（至少一个成员、去重、conditional 兜底末位、priority 顺序），失败整体回滚。旧 `PUT /api/v1/public-models/{id}/targets` 已删除，不保留别名 |
+| GET | /api/v1/model-targets | model_targets:read | 目标（priority/weight/enabled） |
+| PATCH/DELETE | /api/v1/model-targets/{target_id} | model_targets:write | 改 priority / enabled，或删除（PATCH 不接受 weight，weight 只在创建时给定） |
+| PATCH | /api/v1/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027） |
+| PATCH | /api/v1/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」 |
+| PATCH | /api/v1/model-targets/batch | model_targets:write | 同结构，`action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「成员没有冷却语义；请对上游模型设置冷却」 |
+| POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H）：先尽力刷新快照（失败降级用库内 `model_dev_snapshots`），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
+| POST | /api/v1/upstream-models/adopt-modelsdev | upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务 |
+| GET | /api/v1/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
 
 W4-H 兑入语义：
 
@@ -439,7 +439,7 @@ W4-H 兑入语义：
 ### 3.3.1 用户侧模型参数（W4-H）
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/my/models | 仅登录会话 | 登录用户可查**所有启用中的公开模型**的参数合集：`[{name, model_type, parameters{9 键规范块}, sources[]}]`，成员按 priority 升序合并（首个启用成员打底，后者只填空键）。**不含任何成本/倍率/价格键**；演练场参数面板与「我的」页消费 |
+| GET | /api/v1/my/models | 仅登录会话 | 登录用户可查**所有启用中的公开模型**的参数合集：`[{name, model_type, parameters{9 键规范块}, sources[]}]`，成员按 priority 升序合并（首个启用成员打底，后者只填空键）。**不含任何成本/倍率/价格键**；演练场参数面板与「我的」页消费 |
 
 批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交。
 
@@ -447,27 +447,27 @@ W4-H 兑入语义：
 failover 目标 `priority` 为正整数（升序优先，同值=同层）；weighted 目标 `weight` 为正整数，
 表示**相对比例**（不归一化）；权重链**按 IR 顺序**渲染、不按权重排序（W4）；关闭/冷却目标不渲染。
 
-### 3.4 用户、余额、连接密钥（UI 名；后端 /admin/api-keys）
+### 3.4 用户、余额、连接密钥（UI 名；后端 /api/v1/api-keys）
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET/POST | /admin/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?} |
-| GET | /admin/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /admin/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
-| GET | /admin/users/{user_id} | users:read | 详情（余额、消费） |
-| GET | /admin/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
-| POST | /admin/users/{user_id}/balance | users:update（充值/调整/退款） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro} |
-| POST | /admin/users/{user_id}/balance/adjust | users:update | 调整 {delta_micro, note?}（≠0） |
-| POST | /admin/users/{user_id}/balance/refund | users:update | 退款 {amount_micro, note?} |
-| GET | /admin/users/{user_id}/ledger | ledger:read | 账本流水 |
-| PATCH | /admin/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限 |
-| PUT | /admin/users/{user_id}/password | users:update | 重置他人密码 {password}（管理员全域、代理仅子树）；重置即全端撤销会话；自助改密（验旧密码）在 POST /admin/auth/change-password |
-| DELETE | /admin/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级 |
-| POST | /admin/users/{user_id}/api-keys | apikeys:write | 签发密钥，明文只返回一次 |
-| GET | /admin/api-keys | apikeys:read | 路径基准（不是 /admin/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms |
-| PATCH | /admin/api-keys/{key_id} | apikeys:write | 改名 {name}（ADR-023 展示名，默认 密钥 N；仅用户平台元数据，不触发下发） |
-| DELETE | /admin/api-keys/{key_id} | apikeys:write | 直接删除密钥（204，ADR-023：不要求必须保留一把 active）并触发重下发 |
-| PATCH | /admin/api-keys/{key_id}/status | apikeys:write | body {status: active\|disabled} |
-| POST | /admin/api-keys/{key_id}/rotate | apikeys:write | 轮换，返回新明文一次 |
-| POST | /admin/api-keys/{key_id}/reveal | apikeys:write | 解密回显（审计留痕） |
+| GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?} |
+| GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
+| GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
+| GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
+| POST | /api/v1/users/{user_id}/balance | users:update（充值/调整/退款） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro} |
+| POST | /api/v1/users/{user_id}/balance/adjust | users:update | 调整 {delta_micro, note?}（≠0） |
+| POST | /api/v1/users/{user_id}/balance/refund | users:update | 退款 {amount_micro, note?} |
+| GET | /api/v1/users/{user_id}/ledger | ledger:read | 账本流水 |
+| PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限 |
+| PUT | /api/v1/users/{user_id}/password | users:update | 重置他人密码 {password}（管理员全域、代理仅子树）；重置即全端撤销会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |
+| DELETE | /api/v1/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级 |
+| POST | /api/v1/users/{user_id}/api-keys | apikeys:write | 签发密钥，明文只返回一次 |
+| GET | /api/v1/api-keys | apikeys:read | 路径基准（不是 /api/v1/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms |
+| PATCH | /api/v1/api-keys/{key_id} | apikeys:write | 改名 {name}（ADR-023 展示名，默认 密钥 N；仅用户平台元数据，不触发下发） |
+| DELETE | /api/v1/api-keys/{key_id} | apikeys:write | 直接删除密钥（204，ADR-023：不要求必须保留一把 active）并触发重下发 |
+| PATCH | /api/v1/api-keys/{key_id}/status | apikeys:write | body {status: active\|disabled} |
+| POST | /api/v1/api-keys/{key_id}/rotate | apikeys:write | 轮换，返回新明文一次 |
+| POST | /api/v1/api-keys/{key_id}/reveal | apikeys:write | 解密回显（审计留痕） |
 
 约束（ADR-019/023 + W7）：用户表已统一：username 唯一且不可改（缺省由 name 派生、冲突追加 `-2`），密码必填，
 创建响应带 `initial_password`（12 位大小写+数字+符号随机，**仅此一次**，请求显式给 password 则用之）。
@@ -482,10 +482,10 @@ AES-GCM 密文 + sk-...abcd 掩码。
 ### 3.5 可用性规则
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/availability-rules | availability:read | 列表（`kind` 枚举 `ban` / `cooldown`，含周期 schedule）。`ban` 是内部历史名，UI 与文案统一称「关闭」 |
-| POST | /admin/availability-rules | availability:write | 创建；body `{kind, scope, scope_id, recurrence?, expires_at_ms?, schedule_json?, note?}`；冷却两种形状互斥，冲突 409（ADR-027） |
-| PATCH | /admin/availability-rules/{rule_id} | availability:write | 部分更新；合并后整条重新校验，未知 id 404。仅改 `note`（或重发相同值）不做互斥校验；结构字段真变化时清该规则的窗口例外并重跑互斥 |
-| DELETE | /admin/availability-rules/{rule_id} | availability:write | 删除规则；托管规则会同步清理行投影，成功 204 |
+| GET | /api/v1/availability-rules | availability:read | 列表（`kind` 枚举 `ban` / `cooldown`，含周期 schedule）。`ban` 是内部历史名，UI 与文案统一称「关闭」 |
+| POST | /api/v1/availability-rules | availability:write | 创建；body `{kind, scope, scope_id, recurrence?, expires_at_ms?, schedule_json?, note?}`；冷却两种形状互斥，冲突 409（ADR-027） |
+| PATCH | /api/v1/availability-rules/{rule_id} | availability:write | 部分更新；合并后整条重新校验，未知 id 404。仅改 `note`（或重发相同值）不做互斥校验；结构字段真变化时清该规则的窗口例外并重跑互斥 |
+| DELETE | /api/v1/availability-rules/{rule_id} | availability:write | 删除规则；托管规则会同步清理行投影，成功 204 |
 
 - 规则 API 是完整 CRUD：周期规则创建后仍可编辑/删除；删除周期规则不会误删模型行内的一次性冷却（反之亦然）。
 - `scope` 接受 `upstream` / `upstream_model` / `public_model` / `model_target`；`scope_id` 必须指向存在的实体，否则 422 `VALIDATION_ERROR`。冷却只归上游模型：`kind=cooldown` 且 `scope=public_model` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」。
@@ -512,15 +512,15 @@ AES-GCM 密文 + sk-...abcd 掩码。
 ### 3.6 角色、权限矩阵与管理员账号
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/roles | roles:read | 内置角色 + 自定义角色，含 permissions / member_count / builtin |
-| POST | /admin/roles | roles:write | {name, description, permissions, key?}；key 默认生成 |
-| PATCH | /admin/roles/{role_id} | roles:write | 改 name/description/permissions；内置角色权限不可改 |
-| DELETE | /admin/roles/{role_id} | roles:write | 内置角色或仍有成员的自定义角色 409 |
-| GET | /admin/permissions | roles:read | {groups, keys}，前端权限矩阵的唯一数据源 |
+| GET | /api/v1/roles | roles:read | 内置角色 + 自定义角色，含 permissions / member_count / builtin |
+| POST | /api/v1/roles | roles:write | {name, description, permissions, key?}；key 默认生成 |
+| PATCH | /api/v1/roles/{role_id} | roles:write | 改 name/description/permissions；内置角色权限不可改 |
+| DELETE | /api/v1/roles/{role_id} | roles:write | 内置角色或仍有成员的自定义角色 409 |
+| GET | /api/v1/permissions | roles:read | {groups, keys}，前端权限矩阵的唯一数据源 |
 
-- **/admin/admins 系列已移除（ADR-019）**：控制台账号不再是独立的 `admin_users` 表，统一落在 `users`
+- **/api/v1/admins 系列已移除（ADR-019）**：控制台账号不再是独立的 `admin_users` 表，统一落在 `users`
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
-  对 `/admin/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
+  对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
 - 内置角色：`admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use`；分销商在此之上
@@ -549,55 +549,55 @@ AES-GCM 密文 + sk-...abcd 掩码。
 区间内出现过事件的去重分钟数（**含失败请求**；报表时区墙钟分钟）。
 
 **响应契约（ticket 03）**：v2 五个报表端点（overview/latency/timeseries/heatmap/flow）与
-`/admin/overview` 别名各自声明 Pydantic response_model，模型集中在
+`/api/v1/overview` 别名各自声明 Pydantic response_model，模型集中在
 `api/src/l06_api/report_schemas.py`；`python ops/contract/gen_ts.py` 由这些模型生成前端唯一
 wire 契约 `web/src/generated/contract.ts`（`gen_ts.py --check` 进 CI），前端不再手写 wire 形状、
 也不保留旧别名。端点→模型：overview→`ReportsOverviewOut`、latency→`LatencyReportOut`、
 timeseries→`TimeseriesReportOut`、heatmap→`HeatmapReportOut`、flow→`FlowReportOut`；
-`/admin/overview` 与 overview 同模型。金额字段按 §0.5 缺省（无权限时整键删除，不是 null），
+`/api/v1/overview` 与 overview 同模型。金额字段按 §0.5 缺省（无权限时整键删除，不是 null），
 在生成的 TS 里是可选字段；分位 `null` 是真实语义（样本不足），与金额缺省不同。
-legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）。
+legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/reports/overview | requests, **error_count, active_minutes**, input_tokens, output_tokens, **cache_read_tokens, cache_write_tokens**, charge_micro, cost_micro, margin_micro, currency, fx_missing:[string], money_scope:"converted"\|"report_currency_only", latency_p50_ms, latency_p95_ms, ttft_p50_ms, latency:{paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}}, estimate_note。缓存两列（工单 H）为窗口内原始缓存词元合计，与 input_tokens 同过滤、不并入 input 折算口径；**金额与请求计数同窗口**（from_ms/to_ms 同时作用于事件与 cost/charge；省略=全时段）；currency 恒为报表币种；金额单位 micro；有外币缺汇率时该币种不计入总额并出现在 fx_missing；money_scope=converted 表示已按汇率折算，report_currency_only 表示存在 fx_missing、金额仅含本位币账本（margin 侧此时总额为 null） |
-| GET | /admin/reports/trend?metric=&range=7d\|30d\|90d | {metric, range, points:[{day, metric, value}], estimate_note}；metric ∈ requests/input_tokens/output_tokens/cost_micro/charge_micro |
-| GET | /admin/reports/latency?range=&tz= | {range, from_ms, to_ms, timezone, paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}, **all:{samples, ttft:{samples, p50_ms, p75_ms, p95_ms}, total:{samples, p50_ms, p75_ms, p95_ms}}**, estimate_note}（W4-F，2026-11-20）。**窗口规则：都缺省=全时段**（from_ms=0/to_ms=0、range 回显 "all"）；给任一则必须成对否则 422；显式 range 枚举保持原行为。`all` 块=**全样本分位**（不过滤配对，非流式请求 ttft=0 也计入，供日志页分位语义色）；`ttft`/`total` 两块仍为**配对样本**口径（ttft>0 且 duration>0）；各块独立套 MIN_PERCENTILE_SAMPLES（<5 全 null，只有 samples）。overview 端点内嵌的 latency 同样带 all 块 |
-| GET | /admin/reports/timeseries?range=7d&bucket=auto&dimension=combo&metric=&metrics=&top_n=10&tz= | {range, bucket, dimension, metric, metrics:[...], from_ms, to_ms, timezone, currency, points:[{bucket_start_ms, label, total, values}], members:[{id, label, total, share, requests, tokens, cost_micro, charge_micro, totals?}], totals:{requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, tokens, cost_micro, charge_micro, error_count, active_minutes}, metric_total, folded_members, fx_missing, estimate_note}。dimension ∈ combo/upstream/channel（综合模型/上游模型/上游渠道）；**`metrics=cost_micro,charge_micro` 逗号多指标一次返回**：points[].values 变为 {member_id:{<metric>:value}}，members 增 `totals:{<metric>:total}`；单数 `metric` 向后兼容（values 为 {member_id:value} 平面结构）；top_n 1..50，超出排名的成员折叠为 `other:<dimension>`（label「其他（N）」） |
-| GET | /admin/reports/heatmap?range=7d\|30d\|365d&metric=tokens\|cost\|spend&tz= | {range, mode:"weekday_hour"\|"date_hour", metric, from_ms, to_ms, timezone, currency, columns:[{key,label}×24], rows:[{key, label, values:[24]}], max, total, fx_missing, estimate_note}。7d=星期×小时，30d/365d=日期×小时 |
-| GET | /admin/reports/flow?range=&metric=&from_ms=&to_ms=&tz=&collapse=&focus=&q=&top_n= | 五段桑基 `{metric, nodes, node_meta, links:[{source, target, requests, tokens, value, cost_micro?, charge_micro?}], stages, totals, range, from_ms, to_ms, timezone, currency, fx_missing, estimate_note}`。`collapse` 为逗号分隔的阶段 id（`user,key,model,upstream,channel`，去重、忽略空白项），服务端按完整五元组路径投影：隐藏阶段从路径中删除、其余可见阶段按原顺序连边，节点/边与金额严格守恒（charge 只记首条可见边、cost 只记末条可见边、totals 按完整路径累计一次），`stages` 只返回可见段；未知阶段 → 422 `VALIDATION_ERROR`，details `{collapse, allowed:[user,key,model,upstream,channel]}`；隐藏后少于 2 段 → 422，details `{collapse}`（即最多隐藏 3 段）。`metric` 只认 `requests`/`tokens`，其它值静默回退 `requests`（不 422）。**W6 ticket 17 生产规模收窄三参数**（全部可选，缺省=no-op，默认输出与旧五段实现逐字节一致；先 `collapse` 投影，再 `q` → `focus` → `top_n`）：`focus=<node id>` 只保留该节点及祖先+后代闭包链（未知 id 得到空子图）；`q=<文本>` 对节点 label 不区分大小写子串匹配，保留全部命中及其闭包链；`top_n=<n>` 每个可见阶段按指标值保留前 n 个节点、其余折叠为一个 `other:<stage>` 合成节点（0=关闭，负数 → 422 `VALIDATION_ERROR`；折叠只重挂边端点，路径边数与金额锚点守恒，搜索链不会被 top_n 削掉）。子图内边值仍是聚合窗口口径；`stages`/`totals` 恒为完整窗口值。显式 `from_ms/to_ms` 成对窗口优先于 `range`，回显 `range="custom"`。 |
-| GET | /admin/reports/margin | {from_ms, to_ms（回显实际生效窗口；省略/<=0 = 全时段，to_ms 取 now+1ms）, report_currency, by_currency:{<cur>:{charge_micro, cost_micro, margin_micro, fx_rate_micro_to_report}}, report_currency_margin_micro, report_currency_charge_micro, report_currency_cost_micro, fx_missing:[string], estimate_note}。报表币种自身 fx_rate=1000000（无需快照）；外币缺汇率时总额为 null 且列出 fx_missing，补 PUT /admin/fx 后立即折算；失败请求的空币种行不计入任何桶 |
+| GET | /api/v1/reports/overview | requests, **error_count, active_minutes**, input_tokens, output_tokens, **cache_read_tokens, cache_write_tokens**, charge_micro, cost_micro, margin_micro, currency, fx_missing:[string], money_scope:"converted"\|"report_currency_only", latency_p50_ms, latency_p95_ms, ttft_p50_ms, latency:{paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}}, estimate_note。缓存两列（工单 H）为窗口内原始缓存词元合计，与 input_tokens 同过滤、不并入 input 折算口径；**金额与请求计数同窗口**（from_ms/to_ms 同时作用于事件与 cost/charge；省略=全时段）；currency 恒为报表币种；金额单位 micro；有外币缺汇率时该币种不计入总额并出现在 fx_missing；money_scope=converted 表示已按汇率折算，report_currency_only 表示存在 fx_missing、金额仅含本位币账本（margin 侧此时总额为 null） |
+| GET | /api/v1/reports/trend?metric=&range=7d\|30d\|90d | {metric, range, points:[{day, metric, value}], estimate_note}；metric ∈ requests/input_tokens/output_tokens/cost_micro/charge_micro |
+| GET | /api/v1/reports/latency?range=&tz= | {range, from_ms, to_ms, timezone, paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}, **all:{samples, ttft:{samples, p50_ms, p75_ms, p95_ms}, total:{samples, p50_ms, p75_ms, p95_ms}}**, estimate_note}（W4-F，2026-11-20）。**窗口规则：都缺省=全时段**（from_ms=0/to_ms=0、range 回显 "all"）；给任一则必须成对否则 422；显式 range 枚举保持原行为。`all` 块=**全样本分位**（不过滤配对，非流式请求 ttft=0 也计入，供日志页分位语义色）；`ttft`/`total` 两块仍为**配对样本**口径（ttft>0 且 duration>0）；各块独立套 MIN_PERCENTILE_SAMPLES（<5 全 null，只有 samples）。overview 端点内嵌的 latency 同样带 all 块 |
+| GET | /api/v1/reports/timeseries?range=7d&bucket=auto&dimension=combo&metric=&metrics=&top_n=10&tz= | {range, bucket, dimension, metric, metrics:[...], from_ms, to_ms, timezone, currency, points:[{bucket_start_ms, label, total, values}], members:[{id, label, total, share, requests, tokens, cost_micro, charge_micro, totals?}], totals:{requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, tokens, cost_micro, charge_micro, error_count, active_minutes}, metric_total, folded_members, fx_missing, estimate_note}。dimension ∈ combo/upstream/channel（综合模型/上游模型/上游渠道）；**`metrics=cost_micro,charge_micro` 逗号多指标一次返回**：points[].values 变为 {member_id:{<metric>:value}}，members 增 `totals:{<metric>:total}`；单数 `metric` 向后兼容（values 为 {member_id:value} 平面结构）；top_n 1..50，超出排名的成员折叠为 `other:<dimension>`（label「其他（N）」） |
+| GET | /api/v1/reports/heatmap?range=7d\|30d\|365d&metric=tokens\|cost\|spend&tz= | {range, mode:"weekday_hour"\|"date_hour", metric, from_ms, to_ms, timezone, currency, columns:[{key,label}×24], rows:[{key, label, values:[24]}], max, total, fx_missing, estimate_note}。7d=星期×小时，30d/365d=日期×小时 |
+| GET | /api/v1/reports/flow?range=&metric=&from_ms=&to_ms=&tz=&collapse=&focus=&q=&top_n= | 五段桑基 `{metric, nodes, node_meta, links:[{source, target, requests, tokens, value, cost_micro?, charge_micro?}], stages, totals, range, from_ms, to_ms, timezone, currency, fx_missing, estimate_note}`。`collapse` 为逗号分隔的阶段 id（`user,key,model,upstream,channel`，去重、忽略空白项），服务端按完整五元组路径投影：隐藏阶段从路径中删除、其余可见阶段按原顺序连边，节点/边与金额严格守恒（charge 只记首条可见边、cost 只记末条可见边、totals 按完整路径累计一次），`stages` 只返回可见段；未知阶段 → 422 `VALIDATION_ERROR`，details `{collapse, allowed:[user,key,model,upstream,channel]}`；隐藏后少于 2 段 → 422，details `{collapse}`（即最多隐藏 3 段）。`metric` 只认 `requests`/`tokens`，其它值静默回退 `requests`（不 422）。**W6 ticket 17 生产规模收窄三参数**（全部可选，缺省=no-op，默认输出与旧五段实现逐字节一致；先 `collapse` 投影，再 `q` → `focus` → `top_n`）：`focus=<node id>` 只保留该节点及祖先+后代闭包链（未知 id 得到空子图）；`q=<文本>` 对节点 label 不区分大小写子串匹配，保留全部命中及其闭包链；`top_n=<n>` 每个可见阶段按指标值保留前 n 个节点、其余折叠为一个 `other:<stage>` 合成节点（0=关闭，负数 → 422 `VALIDATION_ERROR`；折叠只重挂边端点，路径边数与金额锚点守恒，搜索链不会被 top_n 削掉）。子图内边值仍是聚合窗口口径；`stages`/`totals` 恒为完整窗口值。显式 `from_ms/to_ms` 成对窗口优先于 `range`，回显 `range="custom"`。 |
+| GET | /api/v1/reports/margin | {from_ms, to_ms（回显实际生效窗口；省略/<=0 = 全时段，to_ms 取 now+1ms）, report_currency, by_currency:{<cur>:{charge_micro, cost_micro, margin_micro, fx_rate_micro_to_report}}, report_currency_margin_micro, report_currency_charge_micro, report_currency_cost_micro, fx_missing:[string], estimate_note}。报表币种自身 fx_rate=1000000（无需快照）；外币缺汇率时总额为 null 且列出 fx_missing，补 PUT /api/v1/fx 后立即折算；失败请求的空币种行不计入任何桶 |
 
 ### 4.2 用量
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/usage/events | 请求事件（分页），含 tokens/latency/status |
-| GET | /admin/usage/events/{event_id} | 单条事件详情 |
-| GET | /admin/usage/ledger | 账本分录（charge/topup/refund/adjust） |
-| - | ~~/admin/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
-| POST | /admin/usage/pull | 立即触发 AG SQLite → usage_events 增量拉取（运维按钮） |
+| GET | /api/v1/usage/events | 请求事件（分页），含 tokens/latency/status |
+| GET | /api/v1/usage/events/{event_id} | 单条事件详情 |
+| GET | /api/v1/usage/ledger | 账本分录（charge/topup/refund/adjust） |
+| - | ~~/api/v1/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
+| POST | /api/v1/usage/pull | 立即触发 AG SQLite → usage_events 增量拉取（运维按钮） |
 
 ### 4.3 价格与对账
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET/POST | /admin/prices/upstream | 缓存价（挂 `upstream_model_id` + item，版本自动 +1；ADR-030，旧 vendor+model 键已删） |
-| GET/POST | /admin/prices/charge | 对外计费价（mode=markup 万分比 12000=1.2x，或 fixed） |
-| GET | /admin/prices/public-models | prices:read | **公开模型售价**（裸数组，只读派生）：按成员上游模型成本 × 倍率加权平均实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效 |
-| GET | /admin/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=模型行）：见下方「价目 JSON 导入/导出」 |
-| POST | /admin/prices/import | upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
-| - | ~~/admin/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
-| GET | /admin/cost/entries | 上游成本分录（status: ok\|unpriced） |
-| GET | /admin/charge/entries | 用户计费分录（status: ok\|unpriced\|free） |
-| GET/PUT | /admin/fx | 汇率快照（USD→CNY，rate_micro） |
+| GET/POST | /api/v1/prices/upstream | 缓存价（挂 `upstream_model_id` + item，版本自动 +1；ADR-030，旧 vendor+model 键已删） |
+| GET/POST | /api/v1/prices/charge | 对外计费价（mode=markup 万分比 12000=1.2x，或 fixed） |
+| GET | /api/v1/prices/public-models | prices:read | **公开模型售价**（裸数组，只读派生）：按成员上游模型成本 × 倍率加权平均实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效 |
+| GET | /api/v1/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=模型行）：见下方「价目 JSON 导入/导出」 |
+| POST | /api/v1/prices/import | upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
+| - | ~~/api/v1/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
+| GET | /api/v1/cost/entries | 上游成本分录（status: ok\|unpriced） |
+| GET | /api/v1/charge/entries | 用户计费分录（status: ok\|unpriced\|free） |
+| GET/PUT | /api/v1/fx | 汇率快照（USD→CNY，rate_micro） |
 
 #### 价目 JSON 导入/导出（ADR-020）
 
 数据源=**上游模型行**（`cost_input_per_1m` / `cost_output_per_1m` / `markup`，现行权威），两请求体同构。
-**v1 不含缓存价**：缓存价仍走 `/admin/prices/upstream` 版本化端点维护，导出文件 `meta.cache_prices` 恒为
+**v1 不含缓存价**：缓存价仍走 `/api/v1/prices/upstream` 版本化端点维护，导出文件 `meta.cache_prices` 恒为
 `"not_included_v1"`。金额为字符串（成本 6 位小数，倍率 4 位小数）；未配价导出为 `null`。无 `billing:cost`
 权限的调用方，导出响应中成本/倍率键被中央过滤整体剔除（§0.5）。
 
-**GET /admin/prices/export**（权限 `upstream_models:read`）：
+**GET /api/v1/prices/export**（权限 `upstream_models:read`）：
 
 ```json
 {
@@ -611,7 +611,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 }
 ```
 
-**POST /admin/prices/import**（权限 `upstream_models:write`）：
+**POST /api/v1/prices/import**（权限 `upstream_models:write`）：
 
 - 请求体与导出文件同构（`schema_version` 必须=1，`exported_at_ms`/`meta` 收下忽略；`upstream_models`
   必填非空数组；未知键 → 422）。
@@ -649,17 +649,17 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.4 日志
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
-| GET | /admin/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
-| GET | /admin/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
-| GET | /admin/logs/{event_id}/attempts | 权限 `logs:read`。路由链（ADR-028）：`{event_id, correlation_key, attempts:[{attempt, upstream_id, upstream_name, upstream_key_seq, model, status_code, error_type, error_message, duration_ms, outcome, started_at_ms}]}`，attempts 按 attempt 升序（1 起）；无尝试记录或日志无关联键 → 200 空列表；event 不存在 → 404 `NOT_FOUND`。数据来源：适配器遥测归一化的 `request_attempts` 表（AG 适配器内部 OTLP 采集，AttemptSink 写入），系统层不接触 OTel |
+| GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
+| GET | /api/v1/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
+| GET | /api/v1/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
+| GET | /api/v1/logs/{event_id}/attempts | 权限 `logs:read`。路由链（ADR-028）：`{event_id, correlation_key, attempts:[{attempt, upstream_id, upstream_name, upstream_key_seq, model, status_code, error_type, error_message, duration_ms, outcome, started_at_ms}]}`，attempts 按 attempt 升序（1 起）；无尝试记录或日志无关联键 → 200 空列表；event 不存在 → 404 `NOT_FOUND`。数据来源：适配器遥测归一化的 `request_attempts` 表（AG 适配器内部 OTLP 采集，AttemptSink 写入），系统层不接触 OTel |
 
 列表/详情共用的行字段（**主键名是 `event_id`，不是 `id`**）：
 
 | 字段 | 说明 |
 |---|---|
 | event_id / started_at_ms / completed_at_ms | 标识与时间（completed_at_ms 由 AG 延迟字段随采集落库） |
-| correlation_key | 跨请求日志与尝试链的中性关联键（ADR-028/029）；日志→`/admin/logs/{event_id}/attempts` 的 join 键。历史日志或适配器无遥测时为空串（票05 前的 `trace_id` 列名已由 init_db 回填为中性列） |
+| correlation_key | 跨请求日志与尝试链的中性关联键（ADR-028/029）；日志→`/api/v1/logs/{event_id}/attempts` 的 join 键。历史日志或适配器无遥测时为空串（票05 前的 `trace_id` 列名已由 init_db 回填为中性列） |
 | requested_model | 客户端请求的公开模型名（适配器在采集时从 wire 属性归一化，系统不再解析 raw）；旧行/缺失时为空串，UI 显示「-」，**不以 `public_model` 回填**（ticket 03/05） |
 | attempts_count / has_attempts | 该请求归一化后的上游尝试次数；0/false 表示无路由链（ADR-028；仅列表出参，详情不重复） |
 | last_failure_status / last_failure_error_type / last_failure_error_message | 最近一次失败尝试的事实字段（HTTP 状态码 / 上游错误类型 / 上游错误文案）；无失败尝试时依次为 null / 空串 / 空串。服务层只回事实、不拼 UI 摘要：行级错误文案由前端 `web/src/components/logs/error-summary.ts` 的 `rowErrorText` 唯一拼装（列表与详情抽屉同形；ticket 04） |
@@ -674,18 +674,18 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 | cost_micro / margin_micro / charge_micro / currency | 三账金额 + 币种（受 §0.5 字段级权限约束，缺权限键缺失） |
 | estimate | true：token 数为估算口径（cache 折叠进 input，stage B 待核） |
 
-注意：`GET /admin/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
+注意：`GET /api/v1/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
 
 ### 4.5 配置下发
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/config/status | config:read | 基座网关当前 hash/listening/detail + active_revision |
-| POST | /admin/config/apply | body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
-| POST | /admin/config/rollback/{revision_id} | 回滚到指定版本：先 `adapter.rollback(rev_id)`，驱动无历史（重启）则用归档 artifact 走 `apply` 重放；失败归档 status=failed 且旧 active 继续服务，返回 APPLY_FAILED + details.message（见 adapter-spi §4.2） |
-| GET | /admin/config/revisions | 版本历史（点号路径，不是 /admin/config-revisions） |
-| GET | /admin/config/revisions/latest | 最新一条（见 2.5） |
+| GET | /api/v1/config/status | config:read | 基座网关当前 hash/listening/detail + active_revision |
+| POST | /api/v1/config/apply | body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
+| POST | /api/v1/config/rollback/{revision_id} | 回滚到指定版本：先 `adapter.rollback(rev_id)`，驱动无历史（重启）则用归档 artifact 走 `apply` 重放；失败归档 status=failed 且旧 active 继续服务，返回 APPLY_FAILED + details.message（见 adapter-spi §4.2） |
+| GET | /api/v1/config/revisions | 版本历史（点号路径，不是 /api/v1/config-revisions） |
+| GET | /api/v1/config/revisions/latest | 最新一条（见 2.5） |
 
-`POST /admin/config/apply` 与 `rollback` 统一走 `l05_service.rollout.Rollout`（唯一 apply/rollback/status/history 入口）；
+`POST /api/v1/config/apply` 与 `rollback` 统一走 `l05_service.rollout.Rollout`（唯一 apply/rollback/status/history 入口）；
 `operator` 取当前 principal，失败策略由调用方显式选择（`raise` 或 `keep-booked`）。
 
 受管密钥文件清理（ticket 16 / ADR-026 补记）：apply 成功后 best-effort 清理 **`<ag_config_dir>/keys` 下、直接位于该目录的普通 `*.key` 文件**，白名单 = 本次 render 的 `key_files`（路径按 `normcase(abspath)` 比较，Windows 不分大小写）。目录外、非 `.key`、子目录与符号链接永不触碰；旧版单密钥文件名 `{upstream_id}.key` 与上一版 `{id}#{seq}.key` 都会按白名单判定为陈旧。`rendering.prune_key_files(key_files, dry_run=True)` 只返回计划 `{dry_run, stale, deleted, failed}`；rollout 在 apply 成功后才删除，删除失败只记 warning、不把成功 apply 变失败（可人工按日志清理）。响应模型 `ConfigRevisionOut.status`
@@ -694,7 +694,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.6 Playground
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | /admin/playground/stream | SSE 透传基座网关，text/event-stream；W9 起在构造响**之前**打开上游请求，非 2xx 返回用户平台错误信封（通常 503 `DATA_PLANE_UNAVAILABLE`，`details.upstream_status` 为上游真实状态），不再把 401/404/503 伪装成 200 空 SSE。转发地址与对话端点来自适配器 `client_contract()`（ADR-029 ticket 04，`endpoint_for("chat.completions")`；适配器无对话端点时 409 `CONFLICT`），系统层不硬编基座网关端口与路径 |
+| POST | /api/v1/playground/stream | SSE 透传基座网关，text/event-stream；W9 起在构造响**之前**打开上游请求，非 2xx 返回用户平台错误信封（通常 503 `DATA_PLANE_UNAVAILABLE`，`details.upstream_status` 为上游真实状态），不再把 401/404/503 伪装成 200 空 SSE。转发地址与对话端点来自适配器 `client_contract()`（ADR-029 ticket 04，`endpoint_for("chat.completions")`；适配器无对话端点时 409 `CONFLICT`），系统层不硬编基座网关端口与路径 |
 
 body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 
@@ -714,10 +714,12 @@ body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 ### 4.7 用户花费与逐请求台账（ticket 16/17）
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /admin/bills/my-spend?range=30d&scope=self\|subtree&user_id=&tz= | billing:spend（subtree 另需 billing:subtree，客户 403）。返回 {range, bucket, timezone, from_ms, to_ms, scope, all_users, user:{id,name,role}\|null, summary:{charges/costs/margins per currency + report_currency 汇总}, series:[{start_ms,label,...}], by_user:[...], by_model:[...]}：登录者本人节点或可见子树的花费/成本/毛利聚合；`user_id` 用于子树页切换分支（须可见）。比值/占比由前端计算 |
-| GET | /admin/billing/ledger?page_size=&offset= | ledger:read。**逐请求金额台账**（裸数组）：每条用量事件的 cost（成本账）/ charge（花费账）/ margin = charge - cost / markup = charge÷cost（cost 为 0 或未配价时 null）；按 created_at_ms 降序；金额字段过 §0.5 字段级过滤，无 billing:cost 时 cost/margin 键缺失 |
+| GET | /api/v1/bills/my-spend?range=30d&scope=self\|subtree&user_id=&tz= | billing:spend（subtree 另需 billing:subtree，客户 403）。返回 {range, bucket, timezone, from_ms, to_ms, scope, all_users, user:{id,name,role}\|null, summary:{charges/costs/margins per currency + report_currency 汇总}, series:[{start_ms,label,...}], by_user:[...], by_model:[...]}：登录者本人节点或可见子树的花费/成本/毛利聚合；`user_id` 用于子树页切换分支（须可见）。比值/占比由前端计算 |
+| GET | /api/v1/billing/ledger?page_size=&offset= | ledger:read。**逐请求金额台账**（裸数组）：每条用量事件的 cost（成本账）/ charge（花费账）/ margin = charge - cost / markup = charge÷cost（cost 为 0 或未配价时 null）；按 created_at_ms 降序；金额字段过 §0.5 字段级过滤，无 billing:cost 时 cost/margin 键缺失 |
 
 ## 5. 前端旧路径 → 契约基准（t7 修复清单）
+
+下表是 t7 当时的旧调用与当时的基准路径，前缀都写作 `/admin`；十期（W10，ADR-039）起前缀统一为 `/api/v1`，旧前缀没有兼容别名，表内路径按下面前缀替换后理解。
 
 | 前端旧调用 | 契约基准 | 处理 |
 | --- | --- | --- |
@@ -769,7 +771,7 @@ seed/CRUD 只写密钥行），跑脚本只会补 `multikey_semantics=v2` 标记
 ## 7. 跨域（CORS）
 
 默认是**单端口同源部署**：`cd web && npm run build` 的产物由用户平台在 `http://localhost:3700` 直接托管
-（SPA 深链回退 index.html；`/admin`、`/api`、`/openapi.json`、`/docs` 仍走 JSON/文档，不会被回退成 HTML）。
+（SPA 深链回退 index.html；`/api/v1`、`/api`、`/openapi.json`、`/docs` 仍走 JSON/文档，不会被回退成 HTML）。
 前端 `API_BASE` 默认空串（相对路径），因此不触发 CORS。
 
 仅当单独起 Vite dev（5173，HMR）或前后端分离时才需要 CORS：默认白名单 `http://localhost:5173`、
@@ -781,6 +783,8 @@ seed/CRUD 只写密钥行），跑脚本只会补 `multikey_semantics=v2` 标记
 HTTPS + `SameSite=None; Secure`，本 ticket 不启用。
 
 ## 8. 附录：逐接口 curl + 真实响应（2026-11-17 03:2x 对 3700 实测）
+
+> 本附录是 2026-11-17 的历史实测快照，示例里的 `/admin` 前缀是当时写法；十期起前缀为 `/api/v1`，本附录未重新实测。
 
 > **历史实测快照**：端点、字段与错误语义以正文（§0 至 §7）与 §9 自动总表为准；此后删除的端点（`PUT /admin/public-models/{id}/targets`、`GET /admin/traces/{trace_id}`）与新增端点（`POST .../models/probe`、`GET .../attempts`、flow `collapse`）不逐一回填本附录。示例响应里的旧字段（如单密钥时代的 `channel` 措辞）按「上游/公开模型」理解。
 

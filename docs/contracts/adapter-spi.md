@@ -49,7 +49,8 @@ class DataPlaneAdapter(Protocol):
 2. 适配器启动自己的采集端（AG 1.7 是适配器模块内的 loopback OTLP/HTTP 接收器，监听默认 `127.0.0.1:4318`，可用 `SLIPSTREAM_AG_TRACE_PORT` 改；端口占用则降级为不采集，不阻塞启动）。
 3. 适配器把采集到的 span 解码、按请求归一化为 `RequestAttempt(attempt_no, upstream_ref, model, status_code, error_type, error_message, started_at_ms, duration_ms, outcome)` 序列，调用 `AttemptSink(attempts) -> int`；系统实现按 `(correlation_key, attempt_no)` 幂等 upsert。
 4. 系统只认 `RequestAttempt`，不知道 OTLP、span、trace 树；换 LiteLLM/自研适配器时用 callback/事件/DB 提供同一端口即可。
-5. 采集开关不进入 `/admin/policies`：适配器在采集端可用时自行渲染基座网关追踪配置；无该能力的适配器，`GET /admin/policies` 的 `capabilities.request_attempts.supported=false`，UI 隐藏路由链。
+5. **上游接入点是系统事实**（票43）：`RequestAttempt.upstream_ref` 是接入点的适配器稳定引用，用量事件上与之对应的列是 `UsageEvent.provider`（`gateway_usage_events.upstream_name`）。系统按「请求上游模型 + 上游接入点」定位唯一上游模型；厂商名与协议名不是系统事实（ADR-030）。
+6. 采集开关不进入 `/api/v1/policies`：适配器在采集端可用时自行渲染基座网关追踪配置；无该能力的适配器，`GET /api/v1/policies` 的 `capabilities.request_attempts.supported=false`，UI 隐藏路由链。
 
 ### 2.3 可选端口（票55 运行态、票57 配置文本、票74 私有状态权限）
 
@@ -113,7 +114,7 @@ class DataPlaneAdapter(Protocol):
 
 **为什么要这样**：marker 只能证明「我们写过什么」，不能证明「盘上现在是什么」。手改、被别的工具覆盖、被运维替换都必须显示成 drift，而不是回显 marker 假装一致。
 
-`GET /admin/config/status`（ticket 08）直接返回同一份 `DataPlaneStatus`（`config_hash` / `detail` / `process_version` / `listening`）并附当前 `active_revision`；detail 文案就是上面五种，前端不需要猜。
+`GET /api/v1/config/status`（ticket 08）直接返回同一份 `DataPlaneStatus`（`config_hash` / `detail` / `process_version` / `listening`）并附当前 `active_revision`；detail 文案就是上面五种，前端不需要猜。
 
 ### 4.2 rollback 的语义（12:40 修复）
 

@@ -44,7 +44,7 @@
 - **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到基座网关内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
 - **下发安全链**：文档 → GatewayIR → `validate_gateway_ir` → `adapter.validate` → `adapter.render` 的 dry-run，再用 pinned AG `--validate-only` 预校验候选配置，全部通过才原子替换；任一步失败返回 422，不落盘、不静默丢弃。
 - **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由用户平台账本权威，基座网关 localRateLimit 只做单实例快速拦截（ADR-007/011）。
-- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（39 个权限键、三角色 + 自建角色、字段级金额裁剪）。
+- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（37 个权限键、三角色 + 自建角色、字段级金额裁剪）。
 - **管理台**：Vite + React 19 + TypeScript strict；生产构建 `web/dist` 由用户平台 3700 同源托管，开发期用 5173。管理台能力（W5 至 W9）：日志请求尝试链（模型列两行 +「N 次尝试」popover）、分流图隐藏阶段（后端投影）、公开模型单页（单 PATCH 整页保存 + 成员 chip）、上游模型 100vh 抽屉与模型测试（走基座网关、日志回读）/逐把密钥测试、冷却单次/周期互斥（409，ADR-027）、表格操作列 sticky/头身对齐、语义色五档 + 字段级脏标记 + 统一 toast、看板 8 KPI 卡。
 
 ## 快速开始
@@ -256,7 +256,7 @@ echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env
 
 `docker-compose.yml` 不为这三个端口做发布，容器外连不到；容器之间用服务名互访（`app`、`gateway`）。管理接口本身没有鉴权，不要把它发布到宿主机。
 
-要关掉或改地址：改 `.env` 里对应的三项，`docker compose up -d` 让 `app` 重新读环境变量，再在管理台保存并下发一次（或 `POST /admin/config/apply`）。三项会写进渲染出的配置（`adminAddr` / `statsAddr` / `readinessAddr`），基座网关加载新配置后生效；没换监听就 `docker compose restart gateway`。管理接口默认不关：用户平台要靠它确认下发是否生效，确定不需要时再设 `off`。
+要关掉或改地址：改 `.env` 里对应的三项，`docker compose up -d` 让 `app` 重新读环境变量，再在管理台保存并下发一次（或 `POST /api/v1/config/apply`）。三项会写进渲染出的配置（`adminAddr` / `statsAddr` / `readinessAddr`），基座网关加载新配置后生效；没换监听就 `docker compose restart gateway`。管理接口默认不关：用户平台要靠它确认下发是否生效，确定不需要时再设 `off`。
 
 ### 遥测地址与共享令牌
 
@@ -282,7 +282,7 @@ echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env
 | 端口 | 用途 | 说明 |
 |---|---|---|
 | 3600 | 基座网关客户端入口 | agentgateway，客户端只打这里；Docker 里发布到所有网卡（`AG_PORT`） |
-| 3700 | 用户平台 HTTP（管理台 + 管理接口） | `/admin/*`；生产单端口部署，Docker 只发布到 `127.0.0.1` |
+| 3700 | 用户平台 HTTP（管理台 + 管理接口） | `/api/v1/*`；生产单端口部署，Docker 只发布到 `127.0.0.1` |
 | 5173 | 管理台开发服务器 | 仅开发用，proxy 到 3700 |
 | 15000 | 基座网关管理接口 | 原生默认 `127.0.0.1`；Docker 里 `0.0.0.0` 但只在容器网络内，不发布 |
 | 15020 | 基座网关指标 | 原生默认 `127.0.0.1`；Docker 默认关闭（`off`） |
@@ -348,7 +348,7 @@ slipstream-agentgateway/
 
 ```bash
 cd api
-python -m pytest          # 全绿即通过（五期基线 836 passed / 18 warnings；Windows 终端可能不打印统计行，以 EXIT 码为准）
+python -m pytest          # 全绿即通过（用例数以 CI 结果为准；Windows 终端可能不打印统计行，以 EXIT 码为准）
 ```
 
 > 提示：`pyproject.toml` 已设 `addopts = "-q"`，再传 `-q` 会变成 `-qq`，统计行不再打印。集成测试中「下发前二进制校验」需要 pinned AG：设 `SLIPSTREAM_AG_BINARY` 指向 1.7.0 二进制；找不到时自动跳过并记录，不阻塞其余测试。
@@ -384,14 +384,14 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 ## 设计要点
 
-- **寻址**：Vendor（厂商）→ Upstream（上游，连接地址 + 协议风格 + 最多 20 把平权密钥）→ UpstreamModel（上游模型）；对外只暴露 PublicModel（公开模型）→ 有序 ModelTarget。每把上游密钥在基座网关展开为独立上游（`{model}#k{seq}`，ADR-026）。
-- **路由与 failover**：`failover` 按 priority 低值先试；同层由基座网关按 P2C + 延迟 EWMA 选路，用户平台不做轮询。跨层切换发生在主层被驱逐后的下一次尝试，`attempts >= 2` 才可能生效（E16/E17）。
+- **寻址**：上游渠道（Upstream，连接地址 + 协议风格 + 密钥组 + 改写规则）→ 上游模型（UpstreamModel）→ 公开模型（PublicModel）→ 目标（ModelTarget，带 priority/weight/when）。客户端只写公开模型名；每把上游密钥在基座网关展开为独立上游（`{model}#k{seq}`，ADR-026）。厂商维度已整体退役（ADR-030）。
+- **路由与 failover**：`failover` 按 priority 低值先试；同层由基座网关按 P2C + 延迟 EWMA 选路，用户平台不做轮询。跨层切换发生在主层被逐出后的下一次尝试，`attempts >= 2` 才可能生效（E16/E17）。
 - **请求内重试（ADR-024）**：渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`）；AG 1.7 的 `llm.policies` 仍拒绝 retry。4xx 必须与 `health`（`unhealthyExpression` + `eviction.consecutiveFailures`）成对，否则保存时 422。
 - **改写**：请求/响应头体统一动作词表 `create/update/delete/copy/prepend/append/regex_replace/to_upper/to_lower`，条件为 CEL 谓词（ADR-009）。
-- **计费**：上游成本与下游收费两本账、两条价目，金额为整数微单位；汇率快照决定报表货币（ADR-011）。下游默认倍率 1.0。
-- **额度**：预付余额（管理员分配/用户充值），用户平台账本权威；基座网关 localRateLimit 仅单实例快速拦截（ADR-007/012）。
+- **计费**：上游成本与下游收费两本账、两条价目，金额为整数微单位；用量按公开模型、上游模型与上游接入点归因，汇率快照决定报表货币（ADR-011）。下游默认倍率 1.0。
+- **额度**：预付余额（管理员分配/用户充值），用户平台账本权威；基座网关 localRateLimit 仅单实例快速拦截（ADR-007/012）。余额降到停用线时该用户的连接密钥停止下发，调用返回 401（ADR-040）。
 - **密钥**：`sk-` + 大写字母数字，加密落库、可反复复制（reveal 走审计）；下发基座网关只放 sha256 keyHash（ADR-008）。
-- **健康**：基座网关运行时状态不落用户平台库；用户平台只做人工 Ban / Cooldown（ADR-006）。
+- **可用性**：措施只属上游模型，两种：关闭（永久，直到人工启用）与冷却（临时，到期自动恢复；单次与周期互斥，ADR-025/027）。基座网关运行时健康不落用户平台库，只在看板只读展示。
 - **渲染形态**：混合形态（gateway 面 `gateways.default` + llm 模型路由 + 顶层 route policies）。纯完整形态 `routes/backends[].ai` 无法按请求体 model 路由，刻意未采用（ADR-024）。
 
 ## P0 实验结论
@@ -408,29 +408,35 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 | 文件 | 内容 |
 |---|---|
-| `docs/PLAN.md` | 总体设计、分层与里程碑 |
-| `docs/DECISIONS.md` | ADR-001 至 ADR-028 决策记录（含 ADR-027 冷却互斥、ADR-028 追踪归适配层） |
-| `docs/GLOSSARY.md` | 术语表 |
-| `docs/api-contract.md` | 管理面 HTTP 契约 |
-| `docs/contracts/` | SPI / IR 与渲染 / 计费 / 改写编译器契约 |
-| `docs/experiments/P0-RESULTS.md` | E1 至 E20 实验结论与原始证据索引 |
-| `docs/ACCEPTANCE.md` | 验收清单 |
-| `docs/CHANGELOG-phase2.md` | 二期变更记录（历史） |
-| `docs/CHANGELOG-phase4.md` | 四期变更记录 + 五期（W5）变更记录 |
-| `docs/plans/w5-correctness-rework.md` | 五期（W5）实施计划与工票记录 |
-| `docs/DESIGN-AUDIT.md` | 设计巡检、设计规范与五期实现清单 |
-| `docs/DELIVERY.md` | 交付说明与各期门禁基线 |
-| `docs/DEPLOY-DOCKER.md` | Docker / PostgreSQL / agentgateway 部署 |
-| `ops/README.md` | 质量闸门与实验脚本说明 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
+| [SECURITY.md](SECURITY.md) | 怎么报告安全问题；上线前必须改的默认值清单 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-045 决策记录（含状态与取代关系） |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | 术语表（现行口径与页面清单） |
+| [docs/api-contract.md](docs/api-contract.md) | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
+| [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md) | 系统层与基座网关的边界契约、import/词表规则 |
+| [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | 17 张表的列、外键与保留策略 |
+| [docs/contracts/](docs/contracts/) | SPI / IR 与渲染 / 计费 / 改写编译器契约 |
+| `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
+| [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
+| [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
+| [docs/DESIGN-AUDIT.md](docs/DESIGN-AUDIT.md) | 设计巡检、视觉规范与设计决策 |
+| [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |
+| [docs/plans/w10-system-overhaul.md](docs/plans/w10-system-overhaul.md) | 十期（W10）总纲、范围与已知边界 |
+| [docs/plans/w10-00-basics.md](docs/plans/w10-00-basics.md) | 十期红线、开工与交工约定、门禁入口 |
+| [docs/plans/](docs/plans/) | 各期实施计划与工票记录（历史交底） |
+| `docs/CHANGELOG-phase2.md`、`docs/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
+| `docs/PLAN.md`、`docs/FRONTEND-PLAN.md`、`docs/AUDIT-WEB.md`、`docs/FEATURE-PARITY.md` | 早期方案与审计快照（历史，不再维护） |
+| [ops/README.md](ops/README.md) | 质量门禁、性能基准与 CI 任务说明 |
 
 ## 贡献
 
-当前无 `CONTRIBUTING.md`，约定如下：
+完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，要点：
 
-- 欢迎 issue / PR；提交前请确保后端 `python -m pytest` 与前端闸门全绿。
-- 改动管理面响应/请求模型时，同步运行 `python ops/contract/gen_ts.py` 并提交生成的 `web/src/generated/contract.ts`。
-- 不提交密钥、真实连接串或生产数据；实验证据放 `docs/experiments/` 或 `ops/experiments/` 并脱敏。
-- 安全与密钥相关问题不要开公开 issue，请私下联系维护者（`TODO(human)`：补充 SECURITY.md 与联系渠道）。
+- 欢迎 issue / PR；提交前在仓库根跑 `ops/verify.sh`（Windows 用 `ops/verify.ps1`），全绿再提交。
+- 改动管理接口的请求/响应模型时，先改后端，再跑 `python ops/contract/gen_ts.py`，把生成的 `web/src/generated/contract.ts` 与 `docs/api-contract.md` 自动生成段一起提交；生成段不要手改。
+- 提交信息用 `w10(Wx-yy): 说明`（阶段/票号 + 一句话），一次提交只做一件事。
+- 不提交密钥、真实连接串或生产数据；实验证据脱敏后放 `docs/experiments/` 或 `ops/experiments/`。
+- 安全与密钥相关问题不要开公开 issue，按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 已知限制
 
@@ -443,7 +449,8 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 - **自带 Docker 部署的尝试链回流**：基座网关默认把遥测推到 `127.0.0.1:4318`，在 Docker 里那是它自己容器的回环，没有进程接收，用户平台收不到，使用日志的尝试链会是空的。仓库里的 `docker-compose.yml` 已把目标改成 `http://app:4318`、接收端绑 `0.0.0.0` 并设了共享令牌，按仓库文件部署即可；自己拼的编排或旧版 `docker-compose.yml` 没有这三项，必须显式设置。修复前后的对照实测已做（票 38，2026-11-26）：同一套隔离容器里，遥测指回环时 `request_attempts` 不新增、网关日志报 OTLP 导出网络错误；把 `SLIPSTREAM_AG_TRACE_HOST` 改成 `http://app:4318` 后同一请求新增一行（上游 401 也记录）。证据见交付回执；旧 compose 仍要按上面三项显式设置。
 - **只支持单进程**：用 `--workers` 或多副本启动会被配置目录上的单进程锁拒绝（中文报错）。后台任务与遥测接收端都按单进程设计，不要用多进程或多副本分摊负载。
 - 控制台登录为 DB 会话（httpOnly + SameSite=Lax cookie，固定 7 天绝对过期、不随操作续期）；生产必须设 `SLIPSTREAM_COOKIE_SECURE=1` 并使用 HTTPS。
-- 演示账号与默认密钥仅用于本地开发；生产覆盖 `SLIPSTREAM_SECRET_KEY`、`SLIPSTREAM_ADMIN_PASSWORD` 并轮换所有密钥。
+- 演示账号与默认密钥仅用于本地开发；生产覆盖 `SLIPSTREAM_SECRET_KEY`、`SLIPSTREAM_ADMIN_PASSWORD` 并轮换所有密钥。上线前必须改的完整清单见 [SECURITY.md](SECURITY.md)。
+- 十期（W10）边界：余额停用有滞后（用量约 60 秒回流，最多多放行约一分钟）；停用后客户端只看到 401，与密钥写错无法区分；待补价是事后补扣，补价前的请求按新价格补扣；图片类调用在基座网关 1.7.0 不记词元，账本覆盖不到；用量游标在基座网关重启清库时可能跳过事件。
 
 ## License
 

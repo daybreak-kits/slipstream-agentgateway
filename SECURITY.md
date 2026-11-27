@@ -1,0 +1,41 @@
+# 安全说明
+
+## 报告安全问题
+
+- 不要开公开 issue，也不要在 PR、讨论区或截图里贴密钥、会话 cookie、真实上游凭据与完整请求正文。
+- 通过仓库托管平台的私有漏洞渠道报告（GitHub 仓库的 Security 页签 → Report a vulnerability / Security Advisories），或直接联系维护者。报告里请包含：
+  - 受影响的提交或版本（`git rev-parse --short HEAD`）；
+  - 部署形态（本机单进程、Docker compose、反向代理与 TLS 终结位置）；
+  - 复现步骤与最小请求，影响范围（能否读他人数据、能否改配置、能否拿到明文密钥）；
+  - 是否已经公开、希望如何处理署名。
+- 我们会尽快确认收到并给出评估结论；修复后在 `docs/DECISIONS.md` 或 `docs/DELIVERY.md` 记录，不隐瞒已修问题。
+- 支持范围：`main` 上的当前代码与最近一次交付。旧库不提供表结构升级（ADR-032），升级方式是按 README 删库重建。
+
+## 上线前必须改的默认值
+
+下面这些默认值只为本地演示与首次启动可用。对外提供服务前逐项确认，任何一项没改都可能被直接利用。
+
+| 项 | 默认值 | 风险 | 上线前怎么做 |
+|---|---|---|---|
+| `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 这是落库加密与签名的主密钥（当前按 `sha256(secret_key)` 派生密钥材料），默认值等于公开 | 换成随机值：`openssl rand -hex 32`；空库首次启动前设好，加过密之后再换会解不开已有上游密钥 |
+| `SLIPSTREAM_ADMIN_PASSWORD` | `admin` | 空库首次启动会用它建唯一的全权限管理用户 | 改成强口令；账号建好后环境变量不再被读取，之后改密走界面或重置接口 |
+| 演示 seed 的 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` | `admin12345` | 演示账号是公开口令 | 生产不要跑 demo seed（`SLIPSTREAM_SEED_DEMO=0`）；确需演示数据则改成随机口令 |
+| `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开会暴露 `/docs`、`/redoc` 与 `/openapi.json`，后者列出全部内部路由 | 保持关闭；确需交互文档时只对受信来源开放，用完关掉 |
+| 监听地址 `SLIPSTREAM_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR` | 全部只绑回环 | 绑到 `0.0.0.0` 会把用户平台或基座网关管理面暴露到局域网 | 保持回环；对外只暴露反向代理的 443，由代理转发到 3700，15000 等管理监听不要发布 |
+| `SLIPSTREAM_COOKIE_SECURE` | `false` | HTTPS 下会话 cookie 仍可被明文链路带走 | 反向代理终结 TLS 时设为 `1`（Docker 里是 `SLIPSTREAM_COOKIE_SECURE=1`） |
+| `SLIPSTREAM_AG_TRACE_TOKEN` | 空（Docker 样例是占位值） | 非回环绑定时必须同时设置令牌，否则拒绝启动；占位值等同公开 | 换成随机值，并同步改基座网关侧的导出配置 |
+| `SLIPSTREAM_CORS_ORIGINS` | 只允许 `http://localhost:5173` 与 `http://127.0.0.1:5173` | 写成 `*` 会允许任意站点带用户 cookie 调管理接口（凭据模式关闭，但仍应避免） | 只列真实前端源；不要把 `*` 带上生产 |
+| `POSTGRES_PASSWORD`（Docker） | `slipstream_demo_change_me` | 数据库口令写在 compose 默认值里 | 换成随机口令，并确认 5432 不对外发布 |
+| `AGENTGATEWAY_DOWNLOAD_URL`（构建参数） | 官方 GitHub 发布地址或镜像 | 从非官方地址下载二进制等于执行陌生代码 | 只从官方发布页或自建可信镜像下载，记录版本与校验值 |
+
+补充：
+
+- 反向代理只转发到 `127.0.0.1:3700`，并自行加 TLS、请求体上限与速率限制；用户平台自带的登录限流（默认 60 秒 5 次）不能替代边界防护。
+- 上游密钥以密文落库，明文只在签发或揭示时返回一次；不要把 `.data_store/`、数据库备份与 `state_dir` 提交或共享。
+- 日志正文（prompt 与响应）是否落盘由运营设置 `payload_logging` 与保留天数决定；对外部署前按合规要求确认开关与保留期。
+
+## 已知边界与明确不做的事
+
+- **旧口令哈希与旧密文兼容不做**：十期已裁定不升级密钥派生、不设旧格式兼容期（ADR-035 修订注记，W7 票 74）。这是决定，不是缺口；将来要升级按新 ADR 设计迁移与兼容窗口。
+- 余额停用有约 60 秒滞后、停用后客户端只看到 401（与密钥写错不可区分）、图片类调用不记词元等运行边界，完整清单见 [docs/DELIVERY.md](docs/DELIVERY.md) 的十期已知边界。
+- 跨进程限流、基座网关监听鉴权、二进制哈希校验、首次登录强制改密、主密钥自动生成都不在范围内（总纲第 7 节）。

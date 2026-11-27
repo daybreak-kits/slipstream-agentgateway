@@ -19,7 +19,7 @@
 
 | 事实类别 | 系统可拥有的内容 | 不得出现 |
 |---|---|---|
-| 请求 | `UsageEvent`：event id、started/completed、duration、TTFT、HTTP 状态、对外/上游模型、密钥归因、input/output/total/cache token | 基座网关 request_logs 列名、attributes_json、wire 属性、原始行结构 |
+| 请求 | `UsageEvent`：event id、started/completed、duration、TTFT、HTTP 状态、对外/上游模型、上游接入点、密钥归因、input/output/total/cache token | 基座网关 request_logs 列名、attributes_json、wire 属性、原始行结构 |
 | 尝试 | `RequestAttempt`：correlation key、attempt_no、upstream_ref、model、status/error、started/duration、outcome | trace/span/parent/OTLP/接收器、span 树、agentgateway_user |
 | 路由意图 | PublicModel、ModelTarget、priority/weight/when 的业务语义、可用性 excluded/projection | CEL 字符串、`llm.*` 配置文件路径、provider 渲染名展开规则 |
 | 金钱 | cost/charge/margin、ledger、daily aggregate、价格快照 | 基座网关成本字段、上游账单格式 |
@@ -29,6 +29,7 @@
 补充约定：
 
 - `adapter_id` 是审计元数据，可以出现在配置版本与健康事实中；它不得进入用户可见的产品文案，也不得成为 UI 分支依据。
+- **上游接入点是系统事实**：`UsageEvent.provider` 存上游接入点名（W2 事件列 `upstream_name`），`RequestAttempt.upstream_ref` 是同一接入点的适配器稳定引用。系统按「请求上游模型 + 上游接入点」定位唯一上游模型；厂商名与协议名不是系统事实（ADR-030 厂商域退役）。
 - `correlation_key` 是跨请求日志与尝试链的领域连接键（ticket 05 落地中性列并回填值；wire 命名的旧列 `gateway_usage_events.trace_id` 已由 ticket 06 按 `l04_repo/base.py::_RETIRED_COLUMNS` 惯例在启动时退役，旧库升级零数据丢失）。
 - `raw_json` 只能在适配器已归一化的前提下作为诊断附件存在（票05 后仅用于关键词检索附件）；系统层不得在其中解析 `agw.*`、`gen_ai_*`、`agentgateway_*` 等实现字段，API 不再返回它。
 - 配置版本 artifact 可以携带适配器辅助文件描述，但系统层不解释其磁盘格式。
