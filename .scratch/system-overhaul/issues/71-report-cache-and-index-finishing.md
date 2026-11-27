@@ -6,7 +6,7 @@
 
 **Blocked by:** 70（基准数据脚本与量法：五个数可量，接进 `verify --perf` 与 CI）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w6-performance.md` 的工作包 C、D。
 

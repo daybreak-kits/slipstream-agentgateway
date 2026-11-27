@@ -59,10 +59,10 @@ def _index_columns(engine, name: str) -> list[str]:
         return [part.strip() for part in inside.split(",")]
 
 
-def test_head_is_migration_0003(engine_and_sessionmaker):
+def test_head_is_migration_0004(engine_and_sessionmaker):
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0003"
-    assert current_revision(engine) == "0003"
+    assert head_revision() == "0004"
+    assert current_revision(engine) == "0004"
 
 
 def test_upgrade_from_0001_backfills_the_index():
@@ -104,7 +104,7 @@ def test_upgrade_from_0001_backfills_the_index():
             session.commit()
 
         command.upgrade(config, "head")
-        assert current_revision(engine) == "0003"
+        assert current_revision(engine) == head_revision()
 
         names = _index_names(engine)
         if engine.dialect.name == "sqlite":
@@ -199,7 +199,7 @@ def test_0002_adds_the_my_spend_index_and_removes_it_on_downgrade():
 def test_empty_database_upgrades_straight_to_the_search_index():
     with dialect.empty_control_plane_engine() as engine:
         init_db(engine)
-        assert current_revision(engine) == "0003"
+        assert current_revision(engine) == head_revision()
         names = _index_names(engine)
         if engine.dialect.name == "sqlite":
             assert {"usage_event_fts", "usage_payload_fts"} <= names

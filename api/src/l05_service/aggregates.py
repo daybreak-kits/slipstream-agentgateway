@@ -118,6 +118,21 @@ _AGG_FIELDS: tuple[str, ...] = (
 )
 _METRIC_FIELDS = frozenset(_AGG_FIELDS)
 
+#: SELECT order of the per-(bucket, member) sums in build_timeseries, after the
+#: two key columns. Summed across every group they give the report totals, which
+#: is why the separate totals scan is gone (W6 ticket 71).
+_TIMESERIES_TOTAL_FIELDS: tuple[str, ...] = (
+    "requests",
+    "input_tokens",
+    "output_tokens",
+    "tokens",
+    "cost_micro",
+    "charge_micro",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "error_count",
+)
+
 _QUANTILE_COLUMNS = frozenset({"duration_ms", "time_to_first_token_ms"})
 
 
@@ -440,38 +455,65 @@ def _position_value(
     return None if row is None else int(row[0])
 
 
-def _ranked_values(
+def _subset_values(
     session: Session,
     column: str,
     where: str,
-    ranks: Iterable[int],
     params: dict,
+    subsets: dict[str, tuple[str, Iterable[int]]],
     visible_ids: frozenset[str] | None = None,
-) -> dict[int, int | None]:
-    """Every requested 1-based rank out of ONE sort of the window (W6 ticket 70).
+) -> dict[str, dict[int, int | None]]:
+    """Every requested rank of every calibre out of ONE sort of the window.
 
-    The old per-quantile reads each re-sorted the whole window (ORDER BY col
-    LIMIT 1 OFFSET k), which is what made the latency report ~20 s on a
-    million-row baseline. ROW_NUMBER() over the same ORDER BY sorts once and
-    the ranks are picked out of that one pass; the ORDER BY (and therefore the
-    dialect's NULL placement) is unchanged, so every value is identical.
+    W6 ticket 70 already read a whole quantile block out of one ROW_NUMBER pass,
+    but the overview still ran one pass per calibre (paired / all-sample /
+    ">0"), i.e. one sort over the same rows each time. One pass serves all of
+    them: the window is sorted once by the column and every calibre carries a
+    running count of its own rows, so the k-th row of a calibre is the row whose
+    running count reaches k. Rows that tie share a value, so the unspecified
+    intra-tie order cannot change a quantile, and the ORDER BY is the same one
+    the per-calibre passes used (same NULL placement per dialect).
+
+    ``subsets`` maps a name to ``(predicate, ranks)``; the predicate selects
+    the rows a calibre counts over ("1=1" is the whole window). Returns
+    ``{name: {rank: value}}`` with None for a NULL landing on a rank.
     """
-    wanted = sorted({int(rank) for rank in ranks if int(rank) >= 1})
-    if not wanted:
-        return {}
     if column not in _QUANTILE_COLUMNS:
         raise ValueError(f"column not allowed in quantile queries: {column}")
-    marks = ", ".join(str(rank) for rank in wanted)
+    wanted: list[tuple[str, str, tuple[int, ...]]] = []
+    for name, (predicate, ranks) in subsets.items():
+        marks = tuple(sorted({int(rank) for rank in ranks if int(rank) >= 1}))
+        if marks:
+            wanted.append((name, predicate, marks))
+    if not wanted:
+        return {}
+    frame = f"ORDER BY e.{column} ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
+    columns: list[str] = []
+    conditions: list[str] = []
+    for index, (_name, predicate, marks) in enumerate(wanted):
+        columns.append(
+            f" SUM(CASE WHEN {predicate} THEN 1 ELSE 0 END) OVER ({frame}) AS rn_{index},"
+            f" CASE WHEN {predicate} THEN 1 ELSE 0 END AS f_{index}"
+        )
+        joined = ", ".join(str(mark) for mark in marks)
+        conditions.append(f"(f_{index} = 1 AND rn_{index} IN ({joined}))")
     rows = _execute(
         session,
-        f"WITH ranked AS ("
-        f" SELECT e.{column} AS v, ROW_NUMBER() OVER (ORDER BY e.{column}) AS rn"
-        f" FROM gateway_usage_events e WHERE {where}"
-        f") SELECT rn, v FROM ranked WHERE rn IN ({marks})",
+        f"WITH ranked AS (SELECT e.{column} AS v,{','.join(columns)}"
+        f" FROM gateway_usage_events e WHERE {where})"
+        f" SELECT {', '.join(f'rn_{i}, f_{i}' for i in range(len(wanted)))}, v"
+        f" FROM ranked WHERE {' OR '.join(conditions)}",
         params,
         visible_ids,
     ).all()
-    return {int(rank): (None if value is None else int(value)) for rank, value in rows}
+    out: dict[str, dict[int, int | None]] = {name: {} for name, _pred, _marks in wanted}
+    for row in rows:
+        value = None if row[-1] is None else int(row[-1])
+        for index, (name, _predicate, _marks) in enumerate(wanted):
+            if not row[index * 2 + 1]:
+                continue
+            out[name][int(row[index * 2])] = value
+    return out
 
 
 def _nearest_rank_offset(fraction: float, count: int) -> int | None:
@@ -489,56 +531,43 @@ def _rounded_index(fraction: float, count: int) -> int | None:
     return min(count - 1, round(fraction * (count - 1)))
 
 
-# ------------------------------------------------------------------ overview
+def _quantile_ranks(
+    count: int, min_samples: int, fractions: Sequence[tuple[str, float]]
+) -> dict[str, int]:
+    """Nearest-rank 1-based ranks; empty when the block is below min_samples."""
+    if int(count) < int(min_samples):
+        return {}
+    ranks: dict[str, int] = {}
+    for name, fraction in fractions:
+        offset = _nearest_rank_offset(fraction, count)
+        if offset is not None:
+            ranks[name] = offset + 1
+    return ranks
 
 
-def overview_stats(
-    session: Session, *, from_ms: int, to_ms: int, visible_ids: frozenset[str] | None = None
-) -> dict:
-    """Overview counters, all in SQL.
+def _rounded_ranks(count: int, fractions: Sequence[float]) -> dict[float, int]:
+    """Legacy overview ranks (index = round(f * (n - 1))), 1-based."""
+    ranks: dict[float, int] = {}
+    for fraction in fractions:
+        index = _rounded_index(fraction, count)
+        if index is not None:
+            ranks[fraction] = index + 1
+    return ranks
 
-    The legacy route only filtered rows when to_ms was set (an argument-less
-    call reports all time); money keeps flowing through prices.margin_report.
-    active_minutes dedups epoch minutes - the overview route has no timezone
-    parameter, and for fixed-offset report zones (Asia/Shanghai) the epoch and
-    wall minute agree.
-    """
-    ensure_report_indexes(session)
+
+#: One usage event is a *paired* latency sample only when both figures exist.
+_PAIRED_PREDICATE = "e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
+
+
+def _window_where(from_ms: int, to_ms: int, visible_ids: frozenset[str] | None) -> tuple[str, dict]:
+    """Window predicate and bound params; to_ms=0 keeps the all-time calibre."""
     scope = _scope(visible_ids)
     params: dict = {}
     if int(to_ms or 0) > 0:
         params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        where = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
-    else:
-        where = scope
-    params = _scope_params(params, visible_ids)
-    requests, input_tokens, output_tokens, cache_read, cache_write, error_count, active_minutes = (
-        _execute(
-            session,
-            f"SELECT COUNT(*),"
-            f" COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0),"
-            f" COALESCE(SUM(e.cache_read_tokens), 0), COALESCE(SUM(e.cache_write_tokens), 0),"
-            f" {_ERROR_COUNT_SQL},"
-            f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS})"
-            f" FROM gateway_usage_events e WHERE {where}",
-            params,
-            visible_ids,
-        ).one()
-    )
-    return {
-        "requests": int(requests),
-        "input_tokens": int(input_tokens),
-        "output_tokens": int(output_tokens),
-        # Same window/filter as input/output_tokens; the report input_tokens is
-        # the cache-folded figure (input = net + cache), so the dashboard derives
-        # net input as input_tokens - cache_read_tokens - cache_write_tokens
-        # (GLOSSARY §5).
-        "cache_read_tokens": int(cache_read),
-        "cache_write_tokens": int(cache_write),
-        "error_count": int(error_count),
-        "active_minutes": int(active_minutes),
-        "latency": latency_report(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible_ids),
-    }
+        window = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
+        return window, _scope_params(params, visible_ids)
+    return scope, _scope_params(params, visible_ids)
 
 
 # Nearest-rank quantile sets per block kind: the paired blocks keep the legacy
@@ -557,39 +586,157 @@ _ALL_FRACTIONS: tuple[tuple[str, float], ...] = (
 )
 
 
-def _latency_block_sql(
+def overview_bundle(
     session: Session,
-    where: str,
-    params: dict,
-    column: str,
     *,
-    count: int,
-    min_samples: int,
-    fractions: tuple[tuple[str, float], ...] = _PAIRED_FRACTIONS,
+    from_ms: int,
+    to_ms: int,
+    min_samples: int = MIN_PERCENTILE_SAMPLES,
     visible_ids: frozenset[str] | None = None,
 ) -> dict:
-    """Nearest-rank quantiles over the ranked column, one sort for the whole block.
+    """Overview counters plus every latency calibre out of three window scans.
 
-    W6 ticket 70: this used to read each quantile with its own
-    ORDER BY <col> LIMIT 1 OFFSET <k> - four full sorts for the paired blocks
-    and three for the all blocks, each of them re-sorting the whole window.
-    _ranked_values now takes every rank out of one ROW_NUMBER pass, so the
-    values are identical and the block costs a single sort. The sample count
-    comes from the caller, which already needed it for its samples field.
+    W6 ticket 71 (dashboard budget): the overview route used to run thirteen
+    scans over the same seven-day window - one counters aggregate, four
+    COUNT(*)s and five ranked passes, plus the flat latency block. They are
+    now:
+
+    1. one aggregate scan for the counters *and* the sample counts (the same
+       rows counted conditionally, instead of four separate COUNT passes);
+    2. one ranked pass per column carrying a running count for all three
+       calibres (all rows, paired rows, ">0" rows), so the paired, all-sample
+       and legacy flat quantiles come out of a single sort each;
+    3. nothing else.
+
+    Every number is identical to the per-calibre queries it replaces; the
+    parity suites replay the legacy position reads and the pure-Python
+    reference over the same fixtures.
     """
-    count = int(count)
-    sufficient = count >= min_samples
-    block: dict = {"samples": count}
-    offsets = {
-        name: (_nearest_rank_offset(fraction, count) if sufficient else None)
-        for name, fraction in fractions
+    ensure_report_indexes(session)
+    window, params = _window_where(from_ms, to_ms, visible_ids)
+    (
+        requests,
+        input_tokens,
+        output_tokens,
+        cache_read,
+        cache_write,
+        error_count,
+        active_minutes,
+        paired_samples,
+        duration_positive,
+        ttft_positive,
+    ) = _execute(
+        session,
+        f"SELECT COUNT(*),"
+        f" COALESCE(SUM(e.input_tokens), 0), COALESCE(SUM(e.output_tokens), 0),"
+        f" COALESCE(SUM(e.cache_read_tokens), 0), COALESCE(SUM(e.cache_write_tokens), 0),"
+        f" {_ERROR_COUNT_SQL},"
+        f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS}),"
+        f" COALESCE(SUM(CASE WHEN {_PAIRED_PREDICATE} THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN e.duration_ms > 0 THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN e.time_to_first_token_ms > 0 THEN 1 ELSE 0 END), 0)"
+        f" FROM gateway_usage_events e WHERE {window}",
+        params,
+        visible_ids,
+    ).one()
+    all_samples = int(requests)
+    paired = int(paired_samples)
+    all_ranks = _quantile_ranks(all_samples, min_samples, _ALL_FRACTIONS)
+    paired_ranks = _quantile_ranks(paired, min_samples, _PAIRED_FRACTIONS)
+    flat_duration = _rounded_ranks(int(duration_positive), (0.5, 0.95))
+    flat_ttft = _rounded_ranks(int(ttft_positive), (0.5,))
+    durations = _subset_values(
+        session,
+        "duration_ms",
+        window,
+        params,
+        {
+            "all": ("1=1", all_ranks.values()),
+            "paired": (_PAIRED_PREDICATE, paired_ranks.values()),
+            "positive": ("e.duration_ms > 0", flat_duration.values()),
+        },
+        visible_ids,
+    )
+    ttfts = _subset_values(
+        session,
+        "time_to_first_token_ms",
+        window,
+        params,
+        {
+            "all": ("1=1", all_ranks.values()),
+            "paired": (_PAIRED_PREDICATE, paired_ranks.values()),
+            "positive": ("e.time_to_first_token_ms > 0", flat_ttft.values()),
+        },
+        visible_ids,
+    )
+
+    def block(
+        samples: int,
+        fractions: Sequence[tuple[str, float]],
+        ranks: dict[str, int],
+        values: dict[str, dict[int, int | None]],
+        subset: str,
+    ) -> dict:
+        out: dict = {"samples": int(samples)}
+        for name, _fraction in fractions:
+            rank = ranks.get(name)
+            out[name] = values.get(subset, {}).get(rank) if rank is not None else None
+        return out
+
+    def flat(value_ranks: dict[float, int], fraction: float, values, subset: str) -> int:
+        rank = value_ranks.get(fraction)
+        if rank is None:
+            return 0
+        value = values.get(subset, {}).get(rank)
+        return 0 if value is None else int(value)
+
+    return {
+        "stats": {
+            "requests": all_samples,
+            "input_tokens": int(input_tokens),
+            "output_tokens": int(output_tokens),
+            # Same window/filter as input/output_tokens; the report input_tokens
+            # is the cache-folded figure (input = net + cache), so the dashboard
+            # derives net input as input_tokens - cache_read_tokens -
+            # cache_write_tokens (GLOSSARY §5).
+            "cache_read_tokens": int(cache_read),
+            "cache_write_tokens": int(cache_write),
+            "error_count": int(error_count),
+            "active_minutes": int(active_minutes),
+        },
+        "latency": {
+            "paired_samples": paired,
+            "min_samples": int(min_samples),
+            "ttft": block(paired, _PAIRED_FRACTIONS, paired_ranks, ttfts, "paired"),
+            "total": block(paired, _PAIRED_FRACTIONS, paired_ranks, durations, "paired"),
+            "all": {
+                "samples": all_samples,
+                "ttft": block(all_samples, _ALL_FRACTIONS, all_ranks, ttfts, "all"),
+                "total": block(all_samples, _ALL_FRACTIONS, all_ranks, durations, "all"),
+            },
+        },
+        "flat": {
+            "latency_p50_ms": flat(flat_duration, 0.5, durations, "positive"),
+            "latency_p95_ms": flat(flat_duration, 0.95, durations, "positive"),
+            "ttft_p50_ms": flat(flat_ttft, 0.5, ttfts, "positive"),
+        },
     }
-    ranks = {name: offset + 1 for name, offset in offsets.items() if offset is not None}
-    values = _ranked_values(session, column, where, ranks.values(), params, visible_ids)
-    for name, _fraction in fractions:
-        rank = ranks.get(name)
-        block[name] = values.get(rank) if rank is not None else None
-    return block
+
+
+def overview_stats(
+    session: Session, *, from_ms: int, to_ms: int, visible_ids: frozenset[str] | None = None
+) -> dict:
+    """Overview counters, all in SQL (plus the latency block the card shows).
+
+    The legacy route only filtered rows when to_ms was set (an argument-less
+    call reports all time); money keeps flowing through prices.margin_report.
+    active_minutes dedups epoch minutes - the overview route has no timezone
+    parameter, and for fixed-offset report zones (Asia/Shanghai) the epoch and
+    wall minute agree. W6 ticket 71: counters and the latency/quantile blocks
+    now share three scans, so this is a thin view over overview_bundle.
+    """
+    bundle = overview_bundle(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible_ids)
+    return {**bundle["stats"], "latency": bundle["latency"]}
 
 
 def latency_report(
@@ -611,144 +758,24 @@ def latency_report(
     skew the tone anchors); it carries p50/p75/p95 only. Each block applies the
     min_samples rule independently, and below it every quantile of that block
     is None rather than a misleading 0.
+
+    W6 ticket 71: every calibre of one column is ranked in a single sort
+    (overview_bundle), so the two blocks cost two passes instead of four.
     """
-    ensure_report_indexes(session)
-    scope = _scope(visible_ids)
-    params: dict = {}
-    if int(to_ms or 0) > 0:
-        params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        window = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
-        paired_where = window + " AND e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
-    else:
-        # to_ms=0 keeps the legacy all-time calibre (0=全时段): no started_at
-        # clause at all, only the pairing filter on the paired block.
-        window = scope
-        paired_where = f"e.time_to_first_token_ms > 0 AND e.duration_ms > 0 AND {scope}"
-    params = _scope_params(params, visible_ids)
-    paired_samples = int(
-        _execute(
-            session,
-            f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {paired_where}",
-            params,
-            visible_ids,
-        ).scalar_one()
-    )
-    all_samples = int(
-        _execute(
-            session,
-            f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {window}",
-            params,
-            visible_ids,
-        ).scalar_one()
-    )
-    return {
-        "paired_samples": paired_samples,
-        "min_samples": min_samples,
-        "ttft": _latency_block_sql(
-            session,
-            paired_where,
-            params,
-            "time_to_first_token_ms",
-            count=paired_samples,
-            min_samples=min_samples,
-            visible_ids=visible_ids,
-        ),
-        "total": _latency_block_sql(
-            session,
-            paired_where,
-            params,
-            "duration_ms",
-            count=paired_samples,
-            min_samples=min_samples,
-            visible_ids=visible_ids,
-        ),
-        "all": {
-            "samples": all_samples,
-            "ttft": _latency_block_sql(
-                session,
-                window,
-                params,
-                "time_to_first_token_ms",
-                count=all_samples,
-                min_samples=min_samples,
-                fractions=_ALL_FRACTIONS,
-                visible_ids=visible_ids,
-            ),
-            "total": _latency_block_sql(
-                session,
-                window,
-                params,
-                "duration_ms",
-                count=all_samples,
-                min_samples=min_samples,
-                fractions=_ALL_FRACTIONS,
-                visible_ids=visible_ids,
-            ),
-        },
-    }
-
-
-def _legacy_flat_quantiles(
-    session: Session,
-    column: str,
-    where: str,
-    params: dict,
-    fractions: Sequence[float],
-    visible_ids: frozenset[str] | None = None,
-) -> dict[float, int]:
-    """The legacy overview quantiles, all ranks out of one sort (W6 ticket 70).
-
-    Same definition as before - index round(f*(n-1)) over the ranked column,
-    0 when the window is empty - but the ranks of every requested fraction are
-    read from a single ROW_NUMBER pass instead of one OFFSET query each.
-    """
-    count = _execute(
-        session, f"SELECT COUNT(*) FROM gateway_usage_events e WHERE {where}", params, visible_ids
-    ).scalar_one()
-    indexes = {fraction: _rounded_index(fraction, int(count)) for fraction in fractions}
-    ranks = {fraction: index + 1 for fraction, index in indexes.items() if index is not None}
-    values = _ranked_values(session, column, where, ranks.values(), params, visible_ids)
-    out: dict[float, int] = {}
-    for fraction in fractions:
-        index = indexes.get(fraction)
-        value = values.get(index + 1) if index is not None else None
-        out[fraction] = 0 if value is None else int(value)
-    return out
+    return overview_bundle(
+        session,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        min_samples=min_samples,
+        visible_ids=visible_ids,
+    )["latency"]
 
 
 def overview_flat_latency(
     session: Session, *, from_ms: int, to_ms: int, visible_ids: frozenset[str] | None = None
 ) -> dict:
     """latency_p50_ms / latency_p95_ms / ttft_p50_ms exactly as the legacy route."""
-    scope = _scope(visible_ids)
-    params: dict = {}
-    if int(to_ms or 0) > 0:
-        params = {"from_ms": max(int(from_ms or 0), 0), "to_ms": int(to_ms)}
-        window = f"e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
-    else:
-        window = scope
-    params = _scope_params(params, visible_ids)
-    durations = _legacy_flat_quantiles(
-        session,
-        "duration_ms",
-        f"{window} AND e.duration_ms > 0",
-        params,
-        (0.5, 0.95),
-        visible_ids,
-    )
-    ttft = _legacy_flat_quantiles(
-        session,
-        "time_to_first_token_ms",
-        f"{window} AND e.time_to_first_token_ms > 0",
-        params,
-        (0.5,),
-        visible_ids,
-    )
-    return {
-        "latency_p50_ms": durations[0.5],
-        "latency_p95_ms": durations[0.95],
-        "ttft_p50_ms": ttft[0.5],
-    }
+    return overview_bundle(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible_ids)["flat"]
 
 
 # ---------------------------------------------------------------- timeseries
@@ -830,49 +857,36 @@ def build_timeseries(
         f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
         f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
         f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
-        f" COALESCE(SUM({charge_case}), 0) AS charge_micro"
+        f" COALESCE(SUM({charge_case}), 0) AS charge_micro,"
+        f" COALESCE(SUM(e.cache_read_tokens), 0) AS cache_read_tokens,"
+        f" COALESCE(SUM(e.cache_write_tokens), 0) AS cache_write_tokens,"
+        f" {_ERROR_COUNT_SQL} AS error_count"
         f" FROM gateway_usage_events e {_JOINS}"
         f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
         f" GROUP BY {bucket_key_sql}, {member_expr}",
         params,
         visible_ids,
     ).all()
-    totals_row = _execute(
+    # W6 ticket 71: the totals are the same window sums the removed totals scan
+    # computed - every (bucket, member) row is summed exactly once, so the
+    # partition is lossless (the LEFT JOINs are primary-key lookups and cannot
+    # duplicate a row either). Only the minute aggregates stay their own pass:
+    # single-minute peaks (GLOSSARY §5 「最高峰」) are MAX over the per-minute
+    # GROUP BY collapsed inside SQL (ADR-022 - no minute rows reach Python), and
+    # COUNT(*) of those groups IS the COUNT(DISTINCT local minute) active_minutes
+    # used to read, on the same LOCAL minute key. peak_tpm sums the same token
+    # figure as totals.tokens (folded input + output).
+    minute_row = _execute(
         session,
-        f"SELECT COUNT(*) AS requests,"
-        f" COALESCE(SUM(e.input_tokens), 0) AS input_tokens,"
-        f" COALESCE(SUM(e.output_tokens), 0) AS output_tokens,"
-        f" COALESCE(SUM(e.cache_read_tokens), 0) AS cache_read_tokens,"
-        f" COALESCE(SUM(e.cache_write_tokens), 0) AS cache_write_tokens,"
-        f" COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS tokens,"
-        f" COALESCE(SUM({cost_case}), 0) AS cost_micro,"
-        f" COALESCE(SUM({charge_case}), 0) AS charge_micro,"
-        f" {_ERROR_COUNT_SQL} AS error_count,"
-        f" COUNT(DISTINCT ({local_expr}) / {_MINUTE_MS}) AS active_minutes"
-        f" FROM gateway_usage_events e {_JOINS}"
-        f" WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}",
-        params,
-        visible_ids,
-    ).one()
-    # Single-minute peaks (GLOSSARY §5 「最高峰」): MAX over the per-minute GROUP
-    # BY collapsed inside SQL (ADR-022 - no minute rows reach Python), on the
-    # same LOCAL minute key as active_minutes. peak_tpm sums the same token
-    # figure as the totals.tokens column (folded input + output).
-    peak_row = _execute(
-        session,
-        f"SELECT COALESCE(("
-        f" SELECT MAX(per_minute.minute_requests) FROM ("
-        f"  SELECT COUNT(*) AS minute_requests FROM gateway_usage_events e"
-        f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
-        f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
-        f" ) AS per_minute), 0),"
-        f" COALESCE(("
-        f" SELECT MAX(per_minute.minute_tokens) FROM ("
-        f"  SELECT COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS minute_tokens"
+        f"SELECT COUNT(*),"
+        f" COALESCE(MAX(per_minute.minute_requests), 0),"
+        f" COALESCE(MAX(per_minute.minute_tokens), 0)"
+        f" FROM (SELECT COUNT(*) AS minute_requests,"
+        f"  COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS minute_tokens"
         f"  FROM gateway_usage_events e"
         f"  WHERE e.started_at_ms >= :from_ms AND e.started_at_ms < :to_ms AND {scope}"
         f"  GROUP BY ({local_expr}) / {_MINUTE_MS}"
-        f" ) AS per_minute), 0)",
+        f" ) AS per_minute",
         params,
         visible_ids,
     ).one()
@@ -881,9 +895,12 @@ def build_timeseries(
     position_keys = _key_of_position(starts, bucket, tz)
     bucket_groups: dict[int, dict[str, dict[str, int]]] = {}
     member_agg: dict[str, dict[str, int]] = {}
+    totals: dict[str, int] = dict.fromkeys(_TIMESERIES_TOTAL_FIELDS, 0)
     for row in grouped:
         position = _position_of_key(position_keys, int(row[0]))
         member = _MEMBER_PREFIX[dimension] + str(row[1])
+        for offset, field in enumerate(_TIMESERIES_TOTAL_FIELDS, start=2):
+            totals[field] += int(row[offset])
         values = {
             "requests": int(row[2]),
             "input_tokens": int(row[3]),
@@ -988,18 +1005,18 @@ def build_timeseries(
         # GLOSSARY §5). peak_rpm/peak_tpm are the busiest LOCAL minute's
         # request/token totals (GLOSSARY §5 「最高峰」), 0 on an empty window.
         "totals": {
-            "requests": int(totals_row[0]),
-            "input_tokens": int(totals_row[1]),
-            "output_tokens": int(totals_row[2]),
-            "cache_read_tokens": int(totals_row[3]),
-            "cache_write_tokens": int(totals_row[4]),
-            "tokens": int(totals_row[5]),
-            "cost_micro": int(totals_row[6]),
-            "charge_micro": int(totals_row[7]),
-            "error_count": int(totals_row[8]),
-            "active_minutes": int(totals_row[9]),
-            "peak_rpm": int(peak_row[0]),
-            "peak_tpm": int(peak_row[1]),
+            "requests": totals["requests"],
+            "input_tokens": totals["input_tokens"],
+            "output_tokens": totals["output_tokens"],
+            "cache_read_tokens": totals["cache_read_tokens"],
+            "cache_write_tokens": totals["cache_write_tokens"],
+            "tokens": totals["tokens"],
+            "cost_micro": totals["cost_micro"],
+            "charge_micro": totals["charge_micro"],
+            "error_count": totals["error_count"],
+            "active_minutes": int(minute_row[0]),
+            "peak_rpm": int(minute_row[1]),
+            "peak_tpm": int(minute_row[2]),
         },
         "metric_total": total_metric,
         "folded_members": len(folded),
