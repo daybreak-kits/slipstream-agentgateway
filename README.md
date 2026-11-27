@@ -408,25 +408,25 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 | 文件 | 内容 |
 |---|---|
-| `CONTRIBUTING.md` | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
-| `SECURITY.md` | 怎么报告安全问题；上线前必须改的默认值清单 |
-| `docs/DECISIONS.md` | ADR-001 至 ADR-045 决策记录（含状态与取代关系） |
-| `docs/GLOSSARY.md` | 术语表（现行口径与页面清单） |
-| `docs/api-contract.md` | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
-| `docs/SYSTEM-BOUNDARY.md` | 系统层与基座网关的边界契约、import/词表规则 |
-| `docs/DATA-MODEL.md` | 17 张表的列、外键与保留策略 |
-| `docs/contracts/` | SPI / IR 与渲染 / 计费 / 改写编译器契约 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
+| [SECURITY.md](SECURITY.md) | 怎么报告安全问题；上线前必须改的默认值清单 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-045 决策记录（含状态与取代关系） |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | 术语表（现行口径与页面清单） |
+| [docs/api-contract.md](docs/api-contract.md) | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
+| [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md) | 系统层与基座网关的边界契约、import/词表规则 |
+| [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | 17 张表的列、外键与保留策略 |
+| [docs/contracts/](docs/contracts/) | SPI / IR 与渲染 / 计费 / 改写编译器契约 |
 | `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
-| `docs/DELIVERY.md` | 交付说明、各期交付段与已知边界 |
-| `docs/DEPLOY-DOCKER.md` | Docker / PostgreSQL / agentgateway 部署 |
-| `docs/DESIGN-AUDIT.md` | 设计巡检、视觉规范与设计决策 |
-| `docs/experiments/P0-RESULTS.md` | E1 至 E20 实验结论与原始证据索引 |
-| `docs/plans/w10-system-overhaul.md` | 十期（W10）总纲、范围与已知边界 |
-| `docs/plans/w10-00-basics.md` | 十期红线、开工与交工约定、门禁入口 |
-| `docs/plans/` | 各期实施计划与工票记录（历史交底） |
+| [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
+| [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
+| [docs/DESIGN-AUDIT.md](docs/DESIGN-AUDIT.md) | 设计巡检、视觉规范与设计决策 |
+| [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |
+| [docs/plans/w10-system-overhaul.md](docs/plans/w10-system-overhaul.md) | 十期（W10）总纲、范围与已知边界 |
+| [docs/plans/w10-00-basics.md](docs/plans/w10-00-basics.md) | 十期红线、开工与交工约定、门禁入口 |
+| [docs/plans/](docs/plans/) | 各期实施计划与工票记录（历史交底） |
 | `docs/CHANGELOG-phase2.md`、`docs/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
 | `docs/PLAN.md`、`docs/FRONTEND-PLAN.md`、`docs/AUDIT-WEB.md`、`docs/FEATURE-PARITY.md` | 早期方案与审计快照（历史，不再维护） |
-| `ops/README.md` | 质量门禁、性能基准与 CI 任务说明 |
+| [ops/README.md](ops/README.md) | 质量门禁、性能基准与 CI 任务说明 |
 
 ## 贡献
 
