@@ -148,8 +148,9 @@ export interface HttpRequester {
 }
 
 /**
- * 失败反馈（W6 票07）：查询（GET）失败不再逐查询弹 toast——同因（code+message）
- * 只在通知中心记一条（去重见 notification-store），页面内联/空态照常渲染；
+ * 失败反馈（W6 票07）：查询（GET）失败不逐查询弹 toast——同因（code+message）
+ * 按 30 秒窗口记一条本机记录（去重见 notification-store），页面内联/空态照常
+ * 渲染；票 69 起通知中心只读后端，不展示这份本机记录。
  * 写操作（非 GET）保留右上角 toast：用户刚做了一个动作，需要即时反馈。
  * request_id 进描述但不进去重键：后端每次请求都会生成新的 id。
  */
@@ -167,7 +168,7 @@ export function reportFailure(err: ApiError, isQuery: boolean): void {
   });
 }
 
-/** 网络/超时类失败与 HTTP 失败同策略：查询进通知中心去重，写操作弹 toast。 */
+/** 网络/超时类失败与 HTTP 失败同策略：查询按同因去重记录，写操作弹 toast。 */
 export function reportNetworkFailure(title: string, description: string, isQuery: boolean): void {
   if (!isQuery) {
     toast.error(title, { description });

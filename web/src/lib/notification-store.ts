@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * 顶栏通知中心的本机历史（不落服务端）：toast 出现时同步记一条，最多 50 条。
+ * 本机错误记录（票 07 的去重窗口，不落服务端；最多 50 条）。
  *
- * sonner 没有全局事件，所以由 lib/notify 的包装器在弹 toast 时写这里；
- * 通知中心只读这份历史，和右下角 3s 自动消失的 toast 解耦（用户仍可回看）。
+ * 票 69 起通知中心只读 GET /api/v1/notifications，不再展示这份本机历史；
+ * 这里只保留按因去重，供查询失败/登录失败/时间区间越界复用，避免同一原因
+ * 在 30 秒内反复刷屏。不要把成功提示写进来，也不要把这里接回通知中心。
  */
 export type NotificationKind = "success" | "error" | "info" | "warning";
 

@@ -71,7 +71,7 @@ function ThemeSwitcher() {
  * 控制台类产品不靠插画，靠「一张链路图」说明自己是什么。
  *
  * W6 票12：白底 + 左右布局、三态主题、密码显隐、错误只标红字段
- * 且详情进通知中心、错误区固定预留高度（按钮零位移）、底部提示预留省略、
+ * 错误区固定预留高度（按钮零位移）、底部提示预留省略、
  * 登录框三档宽度 384/460/576（1x/1.2x/1.5x，user story 32）。
  *
  * W7 票13：背景渐变由「低对比」改为「可见但克制」——多层静态柔光（login-gradient，
@@ -103,7 +103,7 @@ export function LoginPage() {
     setBusy(false);
     if (outcome.kind === "error") {
       setError(outcome.message);
-      // 详情进通知中心（票07 去重）：页面内只标红字段 + 固定错误区，不插推挤块（user story 49）。
+      // 错误在页面内固定错误区展示（票07 去重）；票69 起不再写通知中心，不插推挤块（user story 49）。
       pushErrorNotificationOnce({
         title: "登录失败",
         description: outcome.message,
@@ -113,7 +113,7 @@ export function LoginPage() {
     }
     // 会话已建立：让启动接口重取（身份/权限/主题/运行态一次到位），守卫再放行。
     void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
-    toast.success("登录成功");
+    toast.success("登录成功", { description: "已进入控制台，正在打开首页" });
     navigate(next, { replace: true });
   }
 
@@ -225,10 +225,13 @@ export function LoginPage() {
                     </button>
                   </div>
                 </div>
-                {/* 错误区固定预留 h-10：错误出现时按钮零位移（user story 50）；详情在通知中心可回看。 */}
+                {/* 错误区固定预留 h-10：错误出现时按钮零位移（user story 50）；错误就地展示，不写通知中心。 */}
                 <div data-slot="login-error" aria-live="polite" className="h-10 overflow-hidden">
                   {error ? <p className="line-clamp-2 text-sm text-danger-text">{error}</p> : null}
                 </div>
+                {username.trim() === "" || password === "" ? (
+                  <p className="text-2xs text-faint">填写账号和密码后，「登录」按钮才可用。</p>
+                ) : null}
                 <Button
                   type="submit"
                   className="w-full"

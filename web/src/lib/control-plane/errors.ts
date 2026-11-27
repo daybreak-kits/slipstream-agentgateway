@@ -148,10 +148,37 @@ export function conflictNoticeOf(error: unknown): ConflictNoticeInfo | null {
   };
 }
 
-/** 从原始响应体解析 ApiError：JSON 契约错误优先，纯文本（如 401 认证）原样展示。 */
-export function parseErrorBody(status: number, statusText: string, raw: string): ApiError {
+/** 没有统一错误信封时的中文兜底：状态码说明「什么坏了、下一步做什么」。 */
+const HTTP_STATUS_MESSAGES: Record<number, string> = {
+  400: "请求不合法：参数或格式不对，请检查后重试。",
+  401: "请先登录：登录状态已失效，请重新登录。",
+  403: "没有权限：当前账号不能做这个操作。",
+  404: "资源不存在：可能已被删除，请刷新列表后重试。",
+  405: "不支持这个操作方式：请刷新页面后重试。",
+  409: "操作冲突：数据已经被别人改过，请刷新后重试。",
+  413: "提交的内容太大：请减少内容后重试。",
+  422: "参数不合法：请检查填写内容后重试。",
+  429: "请求过于频繁：请稍后再试。",
+  500: "服务端异常：请稍后重试；如果一直出现，请把请求编号发给管理员。",
+  502: "上游服务异常：请稍后重试。",
+  503: "服务暂不可用：系统可能正在重启，请稍后重试。",
+  504: "请求超时：请稍后重试。",
+};
+
+/** 非 2xx 的中文兜底文案；未知状态码给出不带英文的通用说明。 */
+export function httpStatusMessage(status: number): string {
+  return HTTP_STATUS_MESSAGES[status] ?? "请求失败：请稍后重试。";
+}
+
+/** 响应体是否已是中文（含中日韩统一表意文字）：是则保留，避免覆盖后端的说明。 */
+function hasChinese(text: string): boolean {
+  return /[\u3400-\u9fff]/.test(text);
+}
+
+/** 从原始响应体解析 ApiError：JSON 契约错误优先，纯文本只在中文时采用。 */
+export function parseErrorBody(status: number, _statusText: string, raw: string): ApiError {
   let code = "http_" + status;
-  let message = statusText || "请求失败";
+  let message = httpStatusMessage(status);
   let requestId = "";
   let details: Record<string, unknown> = {};
   try {
@@ -161,8 +188,10 @@ export function parseErrorBody(status: number, statusText: string, raw: string):
     if (typeof body.request_id === "string") requestId = body.request_id;
     if (body.details && typeof body.details === "object") details = body.details;
   } catch {
-    // 认证失败等返回纯文本（如 401 Unauthorized，text/plain）：原样展示，不硬套 JSON 形状。
-    if (raw.trim() !== "") message = raw.trim().slice(0, 200);
+    // 认证失败等返回纯文本（如 401 Unauthorized，text/plain）：英文原话不直接展示，
+    // 换成中文状态码说明；已经是中文的纯文本（例如网关自己写的错误）保留并截断。
+    const plain = raw.trim().slice(0, 200);
+    if (plain !== "" && hasChinese(plain)) message = plain;
   }
   return new ApiError(status, code, message, requestId, details);
 }

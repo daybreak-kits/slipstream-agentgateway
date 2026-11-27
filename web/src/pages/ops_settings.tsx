@@ -290,7 +290,11 @@ function SystemField({
     >
       <DirtyField dirty={dirty} onReset={onReset} resetLabel={"恢复" + field.label}>
         {field.kind === "select" ? (
-          <Select value={value || (field.options[0]?.value ?? "")} onValueChange={onChange} disabled={disabled}>
+          <Select
+            value={value || (field.options[0]?.value ?? "")}
+            onValueChange={onChange}
+            disabled={disabled}
+          >
             <SelectTrigger className="h-8">
               <SelectValue placeholder="选择值" />
             </SelectTrigger>
@@ -383,9 +387,7 @@ function SystemSection({
       setError(null);
       // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改控制面。
       announceSaveApplied(
-        changed.payload_logging !== undefined
-          ? "系统参数已保存，基座网关已确认"
-          : "系统参数已保存",
+        changed.payload_logging !== undefined ? "系统参数已保存，基座网关已确认" : "系统参数已保存",
       );
       if (changed.report_currency !== undefined) {
         // 报表金额是服务端按币种算好的：符号换的同时要让在看的页面全部重取，
@@ -590,8 +592,7 @@ export function OpsSettingsPage() {
       .flatMap((group) => group.fields.map((field) => field.key)),
   );
   const systemItems = items.filter((item) => !ownedKeys.has(item.key));
-  const reportCurrency =
-    items.find((item) => item.key === "report_currency")?.value || "USD";
+  const reportCurrency = items.find((item) => item.key === "report_currency")?.value || "USD";
 
   return (
     <div className="space-y-3">
@@ -599,6 +600,12 @@ export function OpsSettingsPage() {
         title="运营设置"
         description="控制面级配置：左侧为页面内子导航；这里的改动影响所有控制台用户。"
       />
+      {!canWrite && (
+        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          只读账号：修改运营设置需要 settings:write
+          权限，下方输入框与保存按钮保持禁用；需要改动请联系管理员开通。
+        </p>
+      )}
       <div className="flex flex-col gap-4 lg:flex-row">
         <nav
           aria-label="运营设置子导航"

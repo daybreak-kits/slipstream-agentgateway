@@ -48,17 +48,23 @@ describe("parseErrorBody", () => {
     expect(parseErrorBody(500, "Internal Server Error", "").errorLines()).toEqual([]);
   });
 
-  it("纯文本错误体（401 等）原样展示并截到 200 字", () => {
-    const err = parseErrorBody(401, "Unauthorized", "x".repeat(500));
+  it("英文纯文本（如 401 Unauthorized）换成中文说明，不把英文原话甩给用户", () => {
+    const err = parseErrorBody(401, "Unauthorized", "Unauthorized");
     expect(err.status).toBe(401);
     expect(err.code).toBe("http_401");
+    expect(err.message).toBe("请先登录：登录状态已失效，请重新登录。");
+    expect(err.message).not.toMatch(/Unauthorized/);
+  });
+
+  it("中文纯文本原样展示并截到 200 字", () => {
+    const err = parseErrorBody(401, "Unauthorized", "错".repeat(500));
     expect(err.message).toHaveLength(200);
   });
 
-  it("空响应体回退到 statusText 与 http_<status>", () => {
+  it("空响应体回退到中文状态码说明与 http_<status>", () => {
     const err = parseErrorBody(503, "Service Unavailable", "");
     expect(err.code).toBe("http_503");
-    expect(err.message).toBe("Service Unavailable");
+    expect(err.message).toBe("服务暂不可用：系统可能正在重启，请稍后重试。");
     expect(err.requestId).toBe("");
     expect(err.details).toEqual({});
   });
@@ -67,7 +73,7 @@ describe("parseErrorBody", () => {
     const raw = JSON.stringify({ code: 42, message: "", request_id: null, details: "nope" });
     const err = parseErrorBody(400, "Bad Request", raw);
     expect(err.code).toBe("http_400");
-    expect(err.message).toBe("Bad Request");
+    expect(err.message).toBe("请求不合法：参数或格式不对，请检查后重试。");
     expect(err.requestId).toBe("");
     expect(err.details).toEqual({});
   });

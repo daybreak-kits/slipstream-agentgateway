@@ -272,7 +272,9 @@ function CachePriceDialog({
       return controlPlane.models.updateUpstreamModel(target.id, body);
     },
     onSuccess: async () => {
-      toast.success("缓存价已保存");
+      toast.success("缓存价已保存", {
+        description: "已写入价目并追加新版本，历史账目不重算",
+      });
       await invalidatePricing(queryClient);
       onClose();
     },
@@ -364,6 +366,13 @@ function CachePriceDialog({
           <p className="text-2xs text-faint">
             留空的字段保持原值；保存后新请求按新价计费，历史账目不重算。
           </p>
+          {(!canSubmit || nothingFilled) && (
+            <p className="text-2xs text-faint">
+              {nothingFilled
+                ? "至少填写读价或写价其中一项，保存按钮才可用。"
+                : "缓存价要填大于等于 0 的数字；修正后保存按钮才可用。"}
+            </p>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={guard.requestClose}>
               取消

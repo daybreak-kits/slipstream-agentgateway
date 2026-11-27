@@ -119,7 +119,10 @@ export function UpstreamsPage() {
         ...(upstream.version !== undefined ? { version: upstream.version } : {}),
       }),
     onSuccess: (upstream) => {
-      toast.success(upstream.enabled ? "上游已启用" : "上游已关闭");
+      toast.success(
+        upstream.enabled ? "上游已启用，已回到可用状态" : "上游已关闭，移到了列表末尾",
+        { description: "路由会立即按新状态选择上游" },
+      );
       refresh();
     },
     onError: () => {
@@ -130,7 +133,7 @@ export function UpstreamsPage() {
   const del = useMutation({
     mutationFn: (upstream: UpstreamRow) => controlPlane.upstreams.remove(upstream.id),
     onSuccess: () => {
-      toast.success("上游渠道已删除");
+      toast.success("上游渠道已删除", { description: "已从列表移除，相关模型不再可选" });
       setDeleting(null);
       refresh();
     },
@@ -356,6 +359,12 @@ export function UpstreamsPage() {
         title="上游渠道"
         description="管理供应商连接、密钥与连通性；关闭或冷却会直接影响路由可用性。"
       />
+      {!canWrite && (
+        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          只读账号：新建、编辑、删除、启停和批量操作需要 upstreams:write
+          权限，按钮保持禁用；需要改动请联系管理员开通。
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={status}

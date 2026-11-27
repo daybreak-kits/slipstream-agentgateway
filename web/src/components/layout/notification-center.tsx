@@ -123,13 +123,13 @@ export function NotificationCenter() {
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const notifications = useQuery({
     queryKey: ["notifications"],
-    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 100 }, { signal }),
+    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 200 }, { signal }),
     ...queryOptions.poll("slow", "notification"),
   });
   const all = notifications.data?.items ?? [];
   const shown = filterNotifications(all, filter);
   const readIds = useReadNotificationIds();
-  const unread = unreadNotificationCount(all, readIds);
+  const unread = unreadNotificationCount(all, readIds, notifications.data?.unread_count);
 
   const onOpenItem = (item: NotificationItem) => {
     markNotificationRead(item.id);

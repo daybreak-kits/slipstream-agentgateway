@@ -433,55 +433,56 @@ export function UsersPanel({
                 </Button>
               </span>
             )}
-            {canUpdate && (
-              // DESIGN-AUDIT §4：关闭/重新启用是可逆操作，直接执行不弹确认；
-              // 唯一需要保护的是当前登录账号（关闭会让本次会话立即失效），用禁用 + 说明代替确认框。
-              <ActionButton
-                action={disabledNow ? "enable" : "disable"}
-                size="dense"
-                disabled={
-                  patchStatus.isPending || (isRoot && !disabledNow) || (isSelf && !disabledNow)
-                }
-                title={
-                  isSelf && !disabledNow
-                    ? "不能关闭当前登录账号"
-                    : isRoot && !disabledNow
-                      ? "根用户不可关闭"
-                      : undefined
-                }
-                onClick={() =>
-                  disabledNow
-                    ? patchStatus.mutate({
-                        id: user.id,
-                        status: "active",
-                        ...(user.version !== undefined ? { version: user.version } : {}),
-                      })
-                    : patchStatus.mutate({
-                        id: user.id,
-                        status: "disabled",
-                        ...(user.version !== undefined ? { version: user.version } : {}),
-                      })
-                }
-              >
-                {disabledNow ? "启用" : "关闭"}
-              </ActionButton>
-            )}
+            {canUpdate &&
+              (disabledNow ? (
+                <ActionButton
+                  action="enable"
+                  size="dense"
+                  disabled={patchStatus.isPending}
+                  onClick={() =>
+                    patchStatus.mutate({
+                      id: user.id,
+                      status: "active",
+                      ...(user.version !== undefined ? { version: user.version } : {}),
+                    })
+                  }
+                >
+                  启用
+                </ActionButton>
+              ) : isRoot || isSelf ? (
+                // 禁用是静默的；这里不用禁用按钮，直接写明为什么不可关闭。
+                <span className="text-2xs text-faint">
+                  {isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
+                </span>
+              ) : (
+                <ActionButton
+                  action="disable"
+                  size="dense"
+                  disabled={patchStatus.isPending}
+                  onClick={() =>
+                    patchStatus.mutate({
+                      id: user.id,
+                      status: "disabled",
+                      ...(user.version !== undefined ? { version: user.version } : {}),
+                    })
+                  }
+                >
+                  关闭
+                </ActionButton>
+              ))}
             {canUpdate && (
               <ActionButton action="edit" size="dense" onClick={() => setEditing(user)}>
                 编辑
               </ActionButton>
             )}
-            {canDelete && (
-              <ActionButton
-                action="delete"
-                size="dense"
-                disabled={isRoot}
-                title={isRoot ? "根用户不可删除" : undefined}
-                onClick={() => setDeleteTarget(user)}
-              >
-                删除
-              </ActionButton>
-            )}
+            {canDelete &&
+              (isRoot ? (
+                <span className="text-2xs text-faint">根用户不可删除</span>
+              ) : (
+                <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(user)}>
+                  删除
+                </ActionButton>
+              ))}
           </div>
         );
       },

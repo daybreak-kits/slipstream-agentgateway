@@ -399,6 +399,11 @@ function PanelHeader({
           <AddIcon className="h-3.5 w-3.5" /> 添加密钥
         </Button>
       </div>
+      {addDisabled && (
+        <p className="basis-full text-2xs text-faint">
+          密钥数量已达 {limit} 把上限：先删除不用的密钥，才能继续添加或批量粘贴。
+        </p>
+      )}
     </div>
   );
 }

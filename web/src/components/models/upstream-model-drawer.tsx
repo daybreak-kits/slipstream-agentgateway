@@ -767,6 +767,11 @@ export function UpstreamModelDrawer({
                 reloading={reloadingLatest || liveQ.isFetching}
               />
             </div>
+            {invalid && (
+              <p className="mb-2 text-2xs text-faint">
+                还有必填项没填或倍率格式不对：按上方字段提示修正后，「保存」按钮才可用。
+              </p>
+            )}
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
               <Button variant="outline" size="sm" disabled={save.isPending} onClick={requestClose}>
                 取消

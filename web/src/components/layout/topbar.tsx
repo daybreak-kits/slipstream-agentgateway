@@ -78,7 +78,7 @@ export function Topbar({
     void logoutAdmin().then(() => {
       queryClient.clear();
       navigate("/login", { replace: true });
-      toast.success("已退出登录");
+      toast.success("已退出登录", { description: "已回到登录页，本机会话已撤销" });
     });
   };
 
@@ -98,7 +98,9 @@ export function Topbar({
   const latest = bootstrap.data?.config.latest_revision ?? null;
 
   const onRefresh = () => {
-    void queryClient.invalidateQueries().then(() => toast.success("已刷新"));
+    void queryClient
+      .invalidateQueries()
+      .then(() => toast.success("已刷新", { description: "当前页数据已重新拉取" }));
   };
 
   const displayName = me?.name || me?.username || "";

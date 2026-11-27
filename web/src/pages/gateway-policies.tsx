@@ -240,7 +240,7 @@ export function GatewayPoliciesPage() {
         <PageToolbar>
           <span className="text-2sm text-faint">
             {dirtyTotal === 0
-              ? "三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
+              ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
               : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
           </span>
           {canWrite && (

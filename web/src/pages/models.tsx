@@ -228,6 +228,13 @@ function BatchPriceDialog({
             </Field>
           </div>
           <SaveSlowHint pending={apply.isPending} />
+          {(invalid || nothingFilled) && (
+            <p className="text-2xs text-faint">
+              {nothingFilled
+                ? "先填写至少一项成本或倍率，按钮才可用。"
+                : "有字段格式不对：按上方提示修正后按钮才可用。"}
+            </p>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={guard.requestClose}>
               取消

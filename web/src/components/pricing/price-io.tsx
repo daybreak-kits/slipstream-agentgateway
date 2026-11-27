@@ -70,6 +70,11 @@ export function PriceIoActions({
       <Button variant="outline" disabled={!canImport} onClick={() => setImportOpen(true)}>
         <Upload className="h-4 w-4" /> 导入 JSON
       </Button>
+      {(!canExport || !canImport) && (
+        <p className="basis-full text-2xs text-faint">
+          导出需要上游模型读权限，导入需要写权限；当前账号缺少对应权限，按钮保持禁用。
+        </p>
+      )}
       {importOpen ? (
         <ImportDialog onClose={() => setImportOpen(false)} queryClient={queryClient} />
       ) : null}
