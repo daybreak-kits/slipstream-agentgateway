@@ -19,7 +19,7 @@ cp .env.docker.example .env
 # 本地演示可保持默认 admin/admin；上线前必须改 POSTGRES_PASSWORD、SLIPSTREAM_ADMIN_PASSWORD、
 # SLIPSTREAM_AG_TRACE_TOKEN 和 SLIPSTREAM_SECRET_KEY（默认占位值等同公开）
 docker compose up -d --build
-curl http://127.0.0.1:3700/admin/health
+curl http://127.0.0.1:3700/api/v1/health
 ```
 
 打开 `http://localhost:3700`，默认登录 **admin / admin**。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`；容器/Ubuntu 内仍可用 `127.0.0.1`。该密码来自 `.env` 的 `SLIPSTREAM_ADMIN_PASSWORD`（空库初始化）；生产环境必须改掉。若把 `SLIPSTREAM_SEED_DEMO` 设为 `1`，演示数据账号密码另取 `SLIPSTREAM_DEMO_ADMIN_PASSWORD`（默认同为 `admin`）。
@@ -111,7 +111,7 @@ docker compose exec db psql -U slipstream -d slipstream -c 'select count(*) from
 docker compose exec app python -c "import psycopg; print(psycopg.__version__)"
 ```
 
-用户平台日志里不应出现 SQLite 路径；`/admin/health` 应返回 `{"status":"ok",...}`。W8 修复后 `/admin/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
+用户平台日志里不应出现 SQLite 路径；`/api/v1/health` 应返回 `{"status":"ok"}`（适配器名与数据面端口在登录后的 `/api/v1/gateway/runtime`）。W8 修复后 `/admin/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
 
 ## 数据面
 

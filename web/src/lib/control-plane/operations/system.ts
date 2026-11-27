@@ -17,7 +17,7 @@ export interface SystemStatusNotice {
   notified_at: string;
 }
 
-/** 基座网关管理接口的探测结果（GET /api/v1/gateway/runtime）。 */
+/** 基座网关管理接口的探测结果（GET /api/v1/gateway/runtime 与 system-status 共用的基础块）。 */
 export interface GatewayRuntime {
   admin_enabled: boolean;
   online: boolean;
@@ -31,6 +31,18 @@ export interface GatewayRuntime {
   last_apply_confirmed: boolean | null;
   last_attempt_push_at_ms: number | null;
   last_attempt_push_at: string | null;
+}
+
+/**
+ * GET /api/v1/gateway/runtime 的完整响应：在基础探测结果上多出部署细节。
+ *
+ * 适配器名、IR 版本与数据面端口原本随免登录的 /api/v1/health 出去，W7 乙-1（票 74）
+ * 挪到这里（字段名不变）；system-status 里内嵌的 runtime 块不含这三项。
+ */
+export interface GatewayRuntimeDetail extends GatewayRuntime {
+  adapter: string;
+  ir_version: string;
+  data_plane_port: number;
 }
 
 /** 启动自检的单条结果。 */
@@ -112,7 +124,7 @@ export interface SystemOperations {
   /** GET /api/v1/system-status */
   status(options?: OperationOptions): Promise<SystemStatus>;
   /** GET /api/v1/gateway/runtime：顶栏两个状态只读这一份探测结果。 */
-  runtime(options?: OperationOptions): Promise<GatewayRuntime>;
+  runtime(options?: OperationOptions): Promise<GatewayRuntimeDetail>;
   /** POST /api/v1/usage/pull（权限 logs:pull）：离线时 skipped=true 且 reason 非空。 */
   pullUsage(options?: OperationOptions): Promise<UsagePullResult>;
 }

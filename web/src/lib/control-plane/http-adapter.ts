@@ -64,7 +64,7 @@ import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/a
 import type { AuditsOperations } from "./operations/audits";
 import type { PlaygroundChatRequest, PlaygroundOperations } from "./operations/playground";
 import type {
-  GatewayRuntime,
+  GatewayRuntimeDetail,
   SystemOperations,
   SystemStatus,
   UsagePullResult,
@@ -96,7 +96,6 @@ import type {
 } from "./operations/settings";
 import type {
   FlowQuery,
-  HealthReport,
   HeatmapQuery,
   MarginReport,
   ReportWindow,
@@ -524,7 +523,7 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
         options,
       });
     },
-    health: (options) => request<HealthReport>({ method: "GET", path: "/api/v1/health", options }),
+
     revisions: async (query, options) => {
       const payload = await request<RevisionLike[] | ListEnvelope<RevisionLike>>({
         method: "GET",
@@ -978,7 +977,7 @@ export function createHttpSystem(request: HttpRequester): SystemOperations {
     status: (options) =>
       request<SystemStatus>({ method: "GET", path: "/api/v1/system-status", options }),
     runtime: (options) =>
-      request<GatewayRuntime>({ method: "GET", path: "/api/v1/gateway/runtime", options }),
+      request<GatewayRuntimeDetail>({ method: "GET", path: "/api/v1/gateway/runtime", options }),
     pullUsage: (options) =>
       request<UsagePullResult>({ method: "POST", path: "/api/v1/usage/pull", options }),
   };

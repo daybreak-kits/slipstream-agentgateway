@@ -3,7 +3,7 @@
 import * as fixtures from "./memory/fixtures";
 import { clone } from "./memory-adapter";
 import type {
-  GatewayRuntime,
+  GatewayRuntimeDetail,
   JobStatus,
   StartupStatus,
   SystemOperations,
@@ -14,7 +14,7 @@ import type {
 
 let lastPullAtMs = Date.now() - 90_000;
 
-function runtime(): GatewayRuntime {
+function runtime(): GatewayRuntimeDetail {
   const now = Date.now();
   return {
     admin_enabled: true,
@@ -29,6 +29,10 @@ function runtime(): GatewayRuntime {
     last_apply_confirmed: true,
     last_attempt_push_at_ms: now - 30_000,
     last_attempt_push_at: new Date(now - 30_000).toISOString(),
+    // 原免登录 health 的部署细节（票 74），与真实适配器同一套键名。
+    adapter: "agentgateway",
+    ir_version: "v2",
+    data_plane_port: 3600,
   };
 }
 

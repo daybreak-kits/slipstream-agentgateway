@@ -181,8 +181,8 @@ export const FLOW_STAGES = [
   { id: "channel", label: "上游" },
 ] as const;
 
-/** 配置版本行与健康响应归 control-plane 操作层（W4 票04），这里保留同名 re-export。 */
-export type { HealthReport, RevisionLike } from "@/lib/control-plane/operations/reports";
+/** 配置版本行归 control-plane 操作层（W4 票04），这里保留同名 re-export。 */
+export type { RevisionLike } from "@/lib/control-plane/operations/reports";
 
 /** 后端 estimate_note 目前是英文常量，界面统一翻成中文；未知文案原样透传。 */
 const ESTIMATE_NOTE_ZH: Record<string, string> = {

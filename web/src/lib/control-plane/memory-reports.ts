@@ -53,13 +53,7 @@ export function createMemoryReports(): ReportsOperations {
         { focus: query.focus ?? "", q: query.q ?? "", topN: query.topN ?? 0 },
         toWindow(query.window),
       ),
-    health: async () => ({
-      status: "ok",
-      ir_version: "v1",
-      adapter: "agentgateway",
-      data_plane_port: 3600,
-      now_ms: Date.now(),
-    }),
+
     revisions: async (query) => {
       const page = paginateRows(mockRevisions(), query);
       return { ...page, items: structuredClone(page.items) };

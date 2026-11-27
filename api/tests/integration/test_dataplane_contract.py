@@ -30,9 +30,9 @@ from server import create_app
 
 FAKE_ADAPTER_ENV = "SLIPSTREAM_DATA_PLANE_ADAPTER"
 
-#: The documented /api/v1/health wire shape (byte-stable, quick-start renders the
-#: port); the value comes from the adapter contract since ticket 04.
-HEALTH_KEYS = ["status", "ir_version", "adapter", "data_plane_port", "now_ms"]
+#: 免登录健康检查只回一个状态（W7 乙-1 票 74）：适配器名、IR 版本与数据面端口
+#: 都挪到有会话门的 GET /api/v1/gateway/runtime，字段名保持不变。
+HEALTH_KEYS = ["status"]
 
 
 @pytest.fixture()
@@ -115,16 +115,35 @@ def _fake_contract(stub_server: HTTPServer | None) -> ClientContract:
     )
 
 
-def test_health_shape_is_byte_stable_and_port_comes_from_the_contract(client):
-    """The real adapter keeps the documented response; no hardcode involved."""
-    response = client.get("/api/v1/health")
+def test_health_is_a_bare_liveness_probe(anon_client):
+    """未登录也回 200，但只回一个状态：不泄露适配器名与端口（票 74）。
+
+    统一信封的请求编号仍在响应头里（全局中间件写 X-Request-Id），只是不进 body。
+    """
+    response = anon_client.get("/api/v1/health")
     assert response.status_code == 200
     body = response.json()
     assert list(body.keys()) == HEALTH_KEYS
-    assert body["status"] == "ok"
+    assert body == {"status": "ok"}
+    assert response.headers["x-request-id"]
+
+
+def test_runtime_carries_the_old_health_details_behind_the_session_gate(client):
+    """细节的新家是 GET /api/v1/gateway/runtime；字段名与旧 health 一致。"""
+    response = client.get("/api/v1/gateway/runtime")
+    assert response.status_code == 200
+    body = response.json()
     assert body["adapter"] == "agentgateway"
+    assert body["ir_version"] == "v2"
     # Byte-stable user-visible value; sourced from the AG client contract.
     assert body["data_plane_port"] == 3600
+
+
+def test_runtime_details_require_a_session(anon_client):
+    """细节挪到登录门后：没有会话就是 401，不再是免登录可见。"""
+    response = anon_client.get("/api/v1/gateway/runtime")
+    assert response.status_code == 401
+    assert response.json()["code"] == "UNAUTHORIZED"
 
 
 def test_connection_shape_is_byte_stable_and_endpoints_come_from_the_contract(client):
@@ -152,16 +171,18 @@ def test_connection_shape_is_byte_stable_and_endpoints_come_from_the_contract(cl
     assert body["editable"] is True
 
 
-def test_fake_adapter_health_and_connection_surface_its_contract(fake_dataplane):
+def test_fake_adapter_health_and_runtime_surface_its_contract(fake_dataplane):
     """Under the fake driver the same routes show ITS contract values."""
     _app, client = fake_dataplane
     contract = FakeAdapter().client_contract()
 
     health = client.get("/api/v1/health").json()
-    assert health["status"] == "ok"
-    assert health["adapter"] == "fake"
+    assert health == {"status": "ok"}
+
+    runtime = client.get("/api/v1/gateway/runtime").json()
+    assert runtime["adapter"] == "fake"
     # Contract-driven, not the hardcoded 3600: the fake has no listening port.
-    assert health["data_plane_port"] == contract.default_port
+    assert runtime["data_plane_port"] == contract.default_port
 
     connection = client.get("/api/v1/connection").json()
     assert connection["default_port"] == contract.default_port

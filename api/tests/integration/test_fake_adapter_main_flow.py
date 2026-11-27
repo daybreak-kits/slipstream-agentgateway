@@ -42,9 +42,11 @@ def test_fake_adapter_runs_startup_health_and_connection(fake_flow) -> None:
 
     health = client.get("/api/v1/health")
     assert health.status_code == 200, health.text
-    body = health.json()
-    assert body["status"] == "ok"
-    assert body["adapter"] == "fake"
+    assert health.json() == {"status": "ok"}
+
+    runtime = client.get("/api/v1/gateway/runtime")
+    assert runtime.status_code == 200, runtime.text
+    assert runtime.json()["adapter"] == "fake"
 
     connection = client.get("/api/v1/connection")
     assert connection.status_code == 200, connection.text
@@ -119,10 +121,11 @@ def test_fake_adapter_serves_the_whole_main_flow_in_one_session(fake_flow) -> No
     adapter = FakeAdapter()
     client.app.dependency_overrides[get_adapter] = lambda: adapter
 
-    # 启动 + health + connection（一切请求都先经过已启动的 app 与注册表事实）。
+    # 启动 + health + runtime + connection（一切请求都先经过已启动的 app 与注册表事实）。
     health = client.get("/api/v1/health")
     assert health.status_code == 200, health.text
-    assert health.json()["adapter"] == "fake"
+    assert health.json() == {"status": "ok"}
+    assert client.get("/api/v1/gateway/runtime").json()["adapter"] == "fake"
     connection = client.get("/api/v1/connection")
     assert connection.status_code == 200, connection.text
     assert connection.json()["endpoints"]

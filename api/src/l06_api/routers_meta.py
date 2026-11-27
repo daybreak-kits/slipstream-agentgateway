@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings as load_settings
 from l01_core.timeutil import ms_to_iso, now_ms
+from l02_domain.ir import IR_VERSION
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import AuditLogORM
 from l04_repo.paging import capped_count
@@ -406,13 +407,27 @@ def system_status(request: Request, session: Session = Depends(session_of)) -> d
 
 
 @router.get("/api/v1/gateway/runtime")
-def gateway_runtime(request: Request, session: Session = Depends(session_of)) -> dict[str, Any]:
-    """基座网关运行态（W10 票 55）：在线否、版本、同步、最后报错与配置判定。
+def gateway_runtime(
+    request: Request,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+) -> dict[str, Any]:
+    """基座网关运行态：在线否、版本、同步、最后报错与配置判定。
 
-    与 /api/v1/system-status 同口径：登录即可读，不设权限键。票 60 才在右上角
-    与系统状态分区接线；在那之前接口清单闸按白名单放行这一条。
+    与 /api/v1/system-status 同口径：登录即可读，不设权限键。
+    W7 乙-1（票 74）：原来随免登录的 /api/v1/health 出去的适配器名、IR 版本与
+    数据面端口挪到这里（字段名不变），所以这些部署细节也要有会话才看得到。
     """
-    return runtime_status.read_runtime(request.app.state, session)
+    payload = runtime_status.read_runtime(request.app.state, session)
+    payload.update(
+        {
+            "adapter": load_settings().data_plane_adapter,
+            "ir_version": IR_VERSION,
+            # 数据面端口与键名都归适配器 contract 所有（ADR-029），系统层不拼。
+            **adapter.client_contract().health_fields(),
+        }
+    )
+    return payload
 
 
 @router.get("/api/v1/connection")

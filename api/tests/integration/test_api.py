@@ -25,7 +25,8 @@ TRANSFORMS = {
 def test_health(client):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    # 只回一个状态（W7 乙-1 票 74）：适配器名与端口不再随免登录接口出去。
+    assert response.json() == {"status": "ok"}
 
 
 def test_rbac_customer_cannot_write(client, login_cookies):

@@ -3,6 +3,12 @@
   "entries": [
     {
       "method": "GET",
+      "path": "/api/v1/health",
+      "reason": "免登录存活探针（票 74 起只回一个 status）：界面已无调用，只剩运维冒烟与浏览器验收脚本拿它判断进程是否活着；适配器名与数据面端口已挪到 GET /api/v1/gateway/runtime。",
+      "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/config/status",
       "reason": "配置生效状态：W4/W5 的「系统状态」页签要按它显示已下发/待下发与上次下发时间，界面入口在那一波接。",
       "consumer": "W4 系统状态页签"

@@ -154,7 +154,7 @@ class DataPlaneAdapter(Protocol):
 | `endpoints` | 适配器声明实际服务的端点清单（`path` + `methods` + 中性 `purpose` 键），按声明顺序下发 |
 | `endpoint_for(purpose)` | 按中性目的键取端点（如 `chat.completions`）；无则 None |
 | `base_url()` | 客户端可调用的数据面根地址；系统层不自行拼接 |
-| `health_fields()` | 旧 `/admin/health` wire 字段（`data_plane_port`），键与值都归适配器边界所有，保证控制台字节稳定 |
+| `health_fields()` | 旧免登录 `/api/v1/health` 的 wire 字段（`data_plane_port`）；票 74 起由登录后的 `GET /api/v1/gateway/runtime` 输出，键与值仍归适配器边界所有，保证控制台字节稳定 |
 
 约定：
 

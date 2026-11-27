@@ -41,9 +41,10 @@
   默认值 theme="system"。存于 `users.preferences_json`，不会混进运营设置列表（§2.1）。
 - `PUT /admin/auth/preferences` body `{theme}`；`theme` 只接受 light/dark/system，越界 422；
   旧的通知/简介字段已删除，再提交会因 extra="forbid" 返回 422。响应回显保存后的值。
-- 除 `/api/health`、`/admin/health`、`/admin/auth/login`、`/admin/auth/logout` 外，
-  所有 `/admin/*` 需要有效会话；未登录 / 已过期 / 伪造 cookie → 401 `UNAUTHORIZED`
-  「未登录或会话已失效」。
+- 免登录的只有 `/api/v1/health`（存活探针，只回 `{"status":"ok"}`）、
+  `/api/v1/auth/login`、`/api/v1/auth/logout`；其余接口（旧 `/admin/*` 表述与
+  `/api/v1/*` 同一套规则）都需要有效会话；未登录 / 已过期 / 伪造 cookie → 401
+  `UNAUTHORIZED`「未登录或会话已失效」。
 - 登录失败（用户不存在 / 密码错 / 账号禁用）统一 401「用户名或密码错误」；同一用户名或
   同 IP 60 秒内失败 5 次 → 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」。
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
@@ -138,7 +139,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/health | 无 | 存活探针，200 即健康 |
+| GET | /api/v1/health | 无 | 存活探针：只回 `{"status":"ok"}`（票 74 起不再带适配器名/端口）；这些细节在登录后的 GET /api/v1/gateway/runtime |
 | GET | /admin/overview | reports:read | 别名，与 /admin/reports/overview 完全同构 |
 
 /admin/overview 接受可选 `from_ms`/`to_ms`，语义同 reports/overview。
