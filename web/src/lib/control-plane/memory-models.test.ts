@@ -52,17 +52,22 @@ describe("模型域：上游模型", () => {
     await expect(models.removeUpstreamModel(created.id)).resolves.toBeUndefined();
   });
 
-  it("bulk 删除被引用的进 failed，其余进 changed", async () => {
+  it("bulk 删除要么都删、要么都不删：被引用的整批 409，一行都不删（W10 乙-8）", async () => {
     const models = memory.createMemoryModels();
-    const result = await models.bulkUpstreamModels({
-      ids: ["um_01", "um_05", "um_zz"],
-      action: "delete",
+    await expect(
+      models.bulkUpstreamModels({ ids: ["um_01", "um_05", "um_zz"], action: "delete" }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      details: {
+        missing: ["um_zz"],
+        failed: [{ id: "um_01", code: "MODEL_REFERENCED", message: "仍被公开模型引用" }],
+      },
     });
-    expect(result.changed).toEqual(["um_05"]);
-    expect(result.missing).toEqual(["um_zz"]);
-    expect(result.failed).toEqual([
-      { id: "um_01", code: "MODEL_REFERENCED", message: "仍被公开模型引用" },
-    ]);
+    // um_05 没有被删掉：整批不生效。
+    await expect(
+      models.bulkUpstreamModels({ ids: ["um_05"], action: "delete" }),
+    ).resolves.toMatchObject({ changed: ["um_05"] });
   });
 
   it("adoptModelsDev 只填空键，第二次调用 nothing-to-fill", async () => {

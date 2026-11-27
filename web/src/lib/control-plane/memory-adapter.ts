@@ -59,6 +59,34 @@ function notFound(message: string): ApiError {
   return new ApiError(404, "not_found", message);
 }
 
+/**
+ * 批量删除的 409 文案（W10 乙-8）：批量删除是整批成败，有一条删不掉就一条都不删，
+ * 文案点名是哪些行、为什么，操作者据此去掉那几行再提交。
+ */
+function batchDeleteConflict(
+  missing: readonly string[],
+  failed: ReadonlyArray<{ id: string; message: string }>,
+  details: Record<string, unknown>,
+): ApiError {
+  const parts: string[] = [];
+  if (missing.length > 0) parts.push("已不存在 " + missing.length + " 个：" + missing.join("、"));
+  if (failed.length > 0) {
+    parts.push(
+      "删不掉 " +
+        failed.length +
+        " 个：" +
+        failed.map((item) => item.id + "（" + item.message + "）").join("；"),
+    );
+  }
+  return new ApiError(
+    409,
+    "CONFLICT",
+    "整批没有删除（要么都删、要么都不删）：" + parts.join("；"),
+    "",
+    details,
+  );
+}
+
 function upstreamSeq(): number {
   return fixtures.upstreams.length + 1;
 }
@@ -296,19 +324,31 @@ export function createMemoryUpstreams(): UpstreamsOperations {
     batchDeleteKeys: async (id, input): Promise<KeyBatchDeleteResult> => {
       requireUpstream(id);
       const rows = keyStore(id);
-      const items: KeyBatchDeleteResult["items"] = [];
-      let deleted = 0;
-      for (const keyId of input.ids) {
-        const index = rows.findIndex((item) => item.id === keyId);
-        if (index < 0) {
-          items.push({ key_id: keyId, ok: false, error: "不存在" });
-          continue;
-        }
-        rows.splice(index, 1);
-        deleted += 1;
-        items.push({ key_id: keyId, ok: true });
+      // W10 乙-8：先查后写。有不存在的、或会把密钥删光的，整批 409，一把都不删。
+      const ids = [...new Set(input.ids)];
+      const items: KeyBatchDeleteResult["items"] = ids.map((keyId) =>
+        rows.some((item) => item.id === keyId)
+          ? { key_id: keyId, ok: true }
+          : { key_id: keyId, ok: false, error: "不存在" },
+      );
+      const missing = items.filter((item) => !item.ok).map((item) => item.key_id);
+      if (missing.length > 0) {
+        throw batchDeleteConflict(missing, [], { items });
       }
-      return { deleted, items };
+      if (ids.length >= rows.length) {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "至少保留一把密钥：整批没有删除（要么都删、要么都不删）。",
+          "",
+          { items },
+        );
+      }
+      for (const item of items) {
+        const index = rows.findIndex((row) => row.id === item.key_id);
+        if (index >= 0) rows.splice(index, 1);
+      }
+      return { deleted: items.length, items };
     },
 
     testKeys: async (id, input): Promise<KeyTestResult> => {
@@ -707,22 +747,36 @@ export function createMemoryModels(): ModelsOperations {
       const changed: string[] = [];
       const missing: string[] = [];
       const failed: Array<{ id: string; code: string; message: string }> = [];
+      if (input.action === "delete") {
+        // W10 乙-8：批量删除要么都删、要么都不删——先找齐不存在与被引用的行，
+        // 有任何一条就整批 409，一行都不删。
+        for (const id of [...new Set(input.ids)]) {
+          if (!fixtures.upstreamModels.some((item) => item.id === id)) {
+            missing.push(id);
+            continue;
+          }
+          if (fixtures.modelTargets.some((target) => target.upstream_model_id === id)) {
+            failed.push({ id, code: "MODEL_REFERENCED", message: "仍被公开模型引用" });
+          }
+        }
+        if (missing.length > 0 || failed.length > 0) {
+          throw batchDeleteConflict(missing, failed, { failed, missing });
+        }
+        for (const id of [...new Set(input.ids)]) {
+          const index = fixtures.upstreamModels.findIndex((item) => item.id === id);
+          if (index >= 0) fixtures.upstreamModels.splice(index, 1);
+          changed.push(id);
+        }
+        return { action: input.action, changed, missing, failed };
+      }
       for (const id of input.ids) {
         const row = fixtures.upstreamModels.find((item) => item.id === id);
         if (!row) {
           missing.push(id);
           continue;
         }
-        if (input.action === "delete") {
-          if (fixtures.modelTargets.some((target) => target.upstream_model_id === id)) {
-            failed.push({ id, code: "MODEL_REFERENCED", message: "仍被公开模型引用" });
-            continue;
-          }
-          fixtures.upstreamModels.splice(fixtures.upstreamModels.indexOf(row), 1);
-        } else {
-          row.enabled = input.action === "enable";
-          if (input.action === "enable") row.cooldown_until_ms = 0;
-        }
+        row.enabled = input.action === "enable";
+        if (input.action === "enable") row.cooldown_until_ms = 0;
         changed.push(id);
       }
       return { action: input.action, changed, missing, failed };
@@ -835,22 +889,31 @@ export function createMemoryModels(): ModelsOperations {
     bulkPublicModels: async (input) => {
       const changed: string[] = [];
       const missing: string[] = [];
+      if (input.action === "delete") {
+        // W10 乙-8：先查后写，有不存在的 id 就整批 409，一个都不删。
+        for (const id of [...new Set(input.ids)]) {
+          if (!fixtures.publicModels.some((item) => item.id === id)) missing.push(id);
+        }
+        if (missing.length > 0) throw batchDeleteConflict(missing, [], { missing });
+        for (const id of [...new Set(input.ids)]) {
+          const index = fixtures.publicModels.findIndex((item) => item.id === id);
+          if (index >= 0) fixtures.publicModels.splice(index, 1);
+          for (let i = fixtures.modelTargets.length - 1; i >= 0; i -= 1) {
+            if (fixtures.modelTargets[i]?.public_model_id === id)
+              fixtures.modelTargets.splice(i, 1);
+          }
+          changed.push(id);
+        }
+        return { action: input.action, changed, missing, failed: [] };
+      }
       for (const id of input.ids) {
         const row = fixtures.publicModels.find((item) => item.id === id);
         if (!row) {
           missing.push(id);
           continue;
         }
-        if (input.action === "delete") {
-          fixtures.publicModels.splice(fixtures.publicModels.indexOf(row), 1);
-          for (let index = fixtures.modelTargets.length - 1; index >= 0; index -= 1) {
-            if (fixtures.modelTargets[index]?.public_model_id === id)
-              fixtures.modelTargets.splice(index, 1);
-          }
-        } else {
-          row.enabled = input.action === "enable";
-          if (input.action === "enable") row.cooldown_until_ms = 0;
-        }
+        row.enabled = input.action === "enable";
+        if (input.action === "enable") row.cooldown_until_ms = 0;
         changed.push(id);
       }
       return { action: input.action, changed, missing, failed: [] };

@@ -8,6 +8,11 @@ export interface PriceExportRow {
   id?: string | null;
   name?: string | null;
   model_type?: string | null;
+  /**
+   * 行版本号（W10 乙-6）：带上就按版本冲突保护，对不上整批 409；不带就无条件写。
+   * 手写字段——gen_ts 不生成它（后端 schema 的价目行没有这个键）。
+   */
+  version?: number;
   cost_input_per_1m?: string | number | null;
   cost_output_per_1m?: string | number | null;
   markup?: string | number | null;

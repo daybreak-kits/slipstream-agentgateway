@@ -123,12 +123,22 @@ describe("源密钥组", () => {
     const relabeled = await ops.updateKey("up_01", created.id, { label: "备用" });
     expect(relabeled.label).toBe("备用");
 
-    const result = await ops.batchDeleteKeys("up_01", { ids: [created.id, "uk_missing"] });
+    // W10 乙-8：先查后写。删光整组与「有不存在的」都整批 409，一把都不删。
+    const keeper = await ops.createKey("up_01", { label: "保留", api_key: "sk-keeper-8888" });
+    await expect(
+      ops.batchDeleteKeys("up_01", { ids: [created.id, keeper.id] }),
+    ).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+    await expect(
+      ops.batchDeleteKeys("up_01", { ids: [created.id, "uk_missing"] }),
+    ).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+    const after = await ops.listKeys("up_01");
+    expect(after.items.map((key) => key.id).sort()).toEqual([created.id, keeper.id].sort());
+
+    // 留一把再删：成功。
+    const result = await ops.batchDeleteKeys("up_01", { ids: [created.id] });
     expect(result.deleted).toBe(1);
-    expect(result.items).toEqual([
-      { key_id: created.id, ok: true },
-      { key_id: "uk_missing", ok: false, error: "不存在" },
-    ]);
+    const remaining = await ops.listKeys("up_01");
+    expect(remaining.items.map((key) => key.id)).toEqual([keeper.id]);
   });
 
   it("重复密钥抛 409 DUPLICATE_KEY，超过 20 把抛 KEY_LIMIT", async () => {

@@ -72,7 +72,7 @@ export function PriceIoActions({
       </Button>
       {(!canExport || !canImport) && (
         <p className="basis-full text-2xs text-faint">
-          导出需要上游模型读权限，导入需要写权限；当前账号缺少对应权限，按钮保持禁用。
+          导出需要上游模型读权限，导入需要成本权限与上游模型写权限；当前账号缺少对应权限，按钮保持禁用。
         </p>
       )}
       {importOpen ? (

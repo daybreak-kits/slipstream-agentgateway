@@ -195,6 +195,27 @@ describe("价目 JSON 文档：逐行定位与字段校验", () => {
     ]);
   });
 
+  it("行版本号：正整数原样保留，缺省表示不带（W10 乙-6）", () => {
+    const withVersion = parsePriceDocumentJson(
+      documentWith([{ id: "m1", version: 7, cost_input_per_1m: "2" }]),
+      models,
+    );
+    expect(withVersion.issues).toEqual([]);
+    expect(withVersion.document?.upstream_models[0]?.version).toBe(7);
+    // 不带版本号的行不能凭空补一个：批量改价跨页勾选的历史行就是这样（无条件写）。
+    const withoutVersion = parsePriceDocumentJson(
+      documentWith([{ id: "m1", cost_input_per_1m: "2" }]),
+      models,
+    );
+    expect(withoutVersion.issues).toEqual([]);
+    expect(withoutVersion.document?.upstream_models[0]).not.toHaveProperty("version");
+    for (const bad of [0, -1, 1.5, "3", true]) {
+      expect(issuesOf(documentWith([{ id: "m1", version: bad }]))).toEqual([
+        "version 必须是正整数",
+      ]);
+    }
+  });
+
   it("行必须是对象", () => {
     expect(issuesOf(documentWith(["m1"]))).toEqual(["行必须是对象"]);
   });

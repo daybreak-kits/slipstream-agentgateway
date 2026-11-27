@@ -143,6 +143,8 @@ export function UpstreamsPage() {
       const nameOf = (rowId: string) => rows.find((row) => row.id === rowId)?.name ?? rowId;
       const parts = ["成功 " + result.changed.length + " 个"];
       if (result.missing.length > 0) parts.push(result.missing.length + " 个不存在");
+      // W10 乙-8：批量删除是整批成败，删不掉时后端直接返 409（走 onError），不会再走到这里；
+      // 批量启停仍逐条，所以 failed 只剩启停这一条路径。
       if (result.failed.length > 0) {
         parts.push(
           result.failed.length +
@@ -150,10 +152,7 @@ export function UpstreamsPage() {
             result.failed.map((item) => nameOf(item.id) + "（" + item.message + "）").join("；"),
         );
       }
-      const description = parts.join("；");
-      if (result.failed.length > 0)
-        toast.warning(BATCH_LABEL[vars.action] + "部分完成", { description });
-      else toast.success(BATCH_LABEL[vars.action] + "完成", { description });
+      toast.success(BATCH_LABEL[vars.action] + "完成", { description: parts.join("；") });
       setSelected(new Set());
       refresh();
     },
