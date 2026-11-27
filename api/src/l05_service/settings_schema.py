@@ -15,9 +15,10 @@ from urllib.parse import urlsplit
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import SettingsORM
+from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
-ValueType = Literal["text", "int", "currency", "url"]
+ValueType = Literal["text", "int", "currency", "url", "api_url", "fx_rules"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,65 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 value_type="currency",
                 default="USD",
                 options=_CURRENCY_OPTIONS,
+            ),
+        ),
+    ),
+    SettingGroup(
+        key="fx",
+        title="汇率来源",
+        description=(
+            "汇率按「1 单位该币种折合多少美元」记，报表币种切换时经美元中转。"
+            "可以手动填写，也可以配置一个接口由后台任务自动获取。"
+        ),
+        fields=(
+            SettingField(
+                key="fx_mode",
+                label="汇率来源",
+                description=(
+                    "manual 用手动填写的汇率表；api 由后台任务按接口自动获取"
+                    "（取不到时沿用上一次的汇率）。"
+                ),
+                kind="select",
+                value_type="text",
+                default="manual",
+                options=(
+                    SettingOption("manual", "手动填写"),
+                    SettingOption("api", "接口自动获取"),
+                ),
+            ),
+            SettingField(
+                key="fx_api_url",
+                label="汇率接口地址",
+                description=(
+                    "返回 JSON 的 http(s) 地址，可带查询参数；不能含账号密码或锚点。"
+                    "单次请求，超时按取不到处理。"
+                ),
+                kind="text",
+                value_type="api_url",
+                default="",
+            ),
+            SettingField(
+                key="fx_extract_mode",
+                label="取值方式",
+                description="field 按字段路径（如 rates.CNY）；regex 按正则（取第一个捕获组）。",
+                kind="select",
+                value_type="text",
+                default="field",
+                options=(
+                    SettingOption("field", "按字段路径"),
+                    SettingOption("regex", "按正则"),
+                ),
+            ),
+            SettingField(
+                key="fx_rules_json",
+                label="取值规则",
+                description=(
+                    '每个币种一条规则的 JSON，例如 {"CNY": "rates.CNY"}。'
+                    "规则最长 200 个字符；正则不接受嵌套量词，匹配超时按取不到处理。"
+                ),
+                kind="text",
+                value_type="fx_rules",
+                default="{}",
             ),
         ),
     ),
@@ -188,6 +248,10 @@ SETTING_COLUMNS: dict[str, str] = {
     "payload_logging": "payload_logging",
     "revision_keep_full": "revision_keep_full",
     "gateway_base_url": "gateway_base_url",
+    "fx_mode": "fx_mode",
+    "fx_api_url": "fx_api_url",
+    "fx_extract_mode": "fx_extract_mode",
+    "fx_rules_json": "fx_rules_json",
 }
 
 #: Settings that belong to the ops section (bump ops_version on write).
@@ -282,6 +346,57 @@ def _validate_base_url(key: str, text: str) -> str:
     return stripped.rstrip("/")
 
 
+def _validate_api_url(key: str, text: str) -> str:
+    """A fetched JSON endpoint: absolute http(s), credentials and fragment refused.
+
+    Unlike the public base URL this one MAY carry a query string — rate feeds
+    commonly put the key there — but never an inline username/password, which
+    would end up in the settings payload.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return ""
+    if any(ch.isspace() for ch in stripped):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} must be an absolute http(s) URL with a hostname",
+            details={"key": key, "value": text},
+        )
+    try:
+        parsed = urlsplit(stripped)
+        port = parsed.port
+    except ValueError:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} must be an absolute http(s) URL with a hostname",
+            details={"key": key, "value": text},
+        ) from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} must be an absolute http(s) URL with a hostname",
+            details={"key": key, "value": text},
+        )
+    if port is not None and not 1 <= port <= 65535:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} has an invalid port",
+            details={"key": key, "value": text},
+        )
+    if parsed.username or parsed.password or parsed.fragment:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} must not contain credentials or a fragment",
+            details={"key": key, "value": text},
+        )
+    return stripped
+
+
+def _validate_fx_rules(key: str, text: str) -> str:
+    """Structural rule check; the regex-vs-field half runs with the mode next to it."""
+    return fx_sync.validate_rules_text(text, "field")
+
+
 def coerce_setting(key: str, value: Any) -> str:
     """Validate one incoming value; returns the string written to its column."""
     field = SETTING_FIELDS.get(key)
@@ -332,6 +447,10 @@ def coerce_setting(key: str, value: Any) -> str:
         return upper
     if field.value_type == "url":
         return _validate_base_url(key, text)
+    if field.value_type == "api_url":
+        return _validate_api_url(key, text)
+    if field.value_type == "fx_rules":
+        return _validate_fx_rules(key, text)
     stripped = text.strip()
     if field.kind == "select":
         allowed = tuple(option.value for option in field.options)

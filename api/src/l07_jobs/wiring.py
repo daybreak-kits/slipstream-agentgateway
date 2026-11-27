@@ -28,6 +28,7 @@ from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l07_jobs.cooldown_rerender import make_rerender_job
+from l07_jobs.fx_sync import FX_SYNC_INTERVAL_S, make_fx_sync_job
 from l07_jobs.log_cleanup import LOG_CLEANUP_INTERVAL_S, make_cleanup_job
 from l07_jobs.models_dev_sync import MODELS_DEV_INTERVAL_S, make_models_dev_job
 from l07_jobs.reconcile import RECONCILE_INTERVAL_S, make_reconcile_job
@@ -61,6 +62,12 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
         "models_dev_sync",
         make_models_dev_job(session_factory, resolved),
         float(MODELS_DEV_INTERVAL_S),
+        daily=True,
+    )
+    runner.register(
+        "fx_sync",
+        make_fx_sync_job(session_factory, resolved),
+        float(FX_SYNC_INTERVAL_S),
         daily=True,
     )
     runner.register(

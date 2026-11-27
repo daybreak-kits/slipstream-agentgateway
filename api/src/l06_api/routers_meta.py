@@ -27,8 +27,16 @@ from l01_core.timeutil import ms_to_iso, now_ms
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import AuditLogORM
 from l04_repo.paging import capped_count
-from l04_repo.repository import ensure_settings_row, get_settings_row
-from l05_service import auth, jobs_status, runtime_status, settings_schema, status_notice
+from l04_repo.repository import JOB_FX_SYNC, ensure_settings_row, get_settings_row
+from l05_service import (
+    auth,
+    fx_sync,
+    jobs_status,
+    prices,
+    runtime_status,
+    settings_schema,
+    status_notice,
+)
 from l05_service.concurrency import require_section_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
@@ -146,6 +154,9 @@ def put_settings(
     accepted: dict[str, str] = {}
     for key, raw in values.items():
         accepted[key] = settings_schema.coerce_setting(key, raw)
+    # W10 票 68：切报表币种前必须先有该币种的汇率；fx 规则按生效的取值方式校验。
+    _validate_fx_values(row, accepted)
+    _require_rate_for_currency(session, row, accepted)
     stamp = now_ms()
     for key, text in accepted.items():
         settings_schema.write_setting(row, key, text)
@@ -157,6 +168,220 @@ def put_settings(
     payload_out = _settings_payload(session)
     payload_out["values"] = accepted
     return payload_out
+
+
+#: The four fx settings this page owns (the rate table lives beside them).
+FX_SETTING_KEYS = ("fx_mode", "fx_api_url", "fx_extract_mode", "fx_rules_json")
+
+#: Switching the report currency is refused until the new currency has a rate.
+FX_CURRENCY_MISMATCH = "这个币种还没有汇率，请先填写或同步汇率"
+
+
+def _validate_fx_values(row, values: dict[str, str]) -> None:
+    """Mode-aware rule check (length cap, nested quantifiers, compilability).
+
+    The rule JSON is normalized in place so the stored text is canonical; a
+    missing rules value re-validates whatever is already stored against the new
+    mode, because switching 按字段路径 -> 按正则 must not smuggle a bad pattern.
+    """
+    mode = values.get("fx_extract_mode") or (row.fx_extract_mode or "field")
+    raw = values.get("fx_rules_json")
+    if raw is None:
+        if "fx_extract_mode" not in values:
+            return
+        raw = row.fx_rules_json or "{}"
+    values["fx_rules_json"] = fx_sync.validate_rules_text(raw, mode)
+
+
+def _require_rate_for_currency(session: Session, row, values: dict[str, str]) -> None:
+    """A report-currency switch needs the new currency on file (spec §58)."""
+    target = values.get("report_currency")
+    if not target or target == prices.report_currency_of(row):
+        return
+    if prices.has_rate(session, target):
+        return
+    raise AppError(
+        ErrorCode.VALIDATION_ERROR,
+        FX_CURRENCY_MISMATCH,
+        details={
+            "report_currency": target,
+            "known": sorted(prices.usd_rates(row)),
+            "hint": "在运营设置的汇率分区手动填写，或配置接口后同步",
+        },
+    )
+
+
+def _coerce_rate_table(raw: Any) -> dict[str, int]:
+    """One currency-per-line rate table from the fx form: positive integer micro."""
+    if raw is None or raw == {}:
+        return {}
+    if not isinstance(raw, dict):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "rates must be an object of {currency: rate_micro}",
+            details={"rates": raw},
+        )
+    rates: dict[str, int] = {}
+    for code, value in raw.items():
+        normalized = str(code or "").strip().upper()
+        if not fx_sync.CURRENCY_CODE.match(normalized):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"unknown currency code: {code}",
+                details={"currency": code},
+            )
+        try:
+            amount = int(str(value).strip())
+        except (TypeError, ValueError):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"{normalized} 的汇率必须是整数 micro 单位",
+                details={"currency": normalized, "value": value},
+            ) from None
+        if amount <= 0:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"{normalized} 的汇率必须大于 0",
+                details={"currency": normalized, "value": value},
+            )
+        if normalized == prices.BASE_CURRENCY:
+            continue
+        rates[normalized] = amount
+    return rates
+
+
+def _fx_payload(session: Session) -> dict[str, Any]:
+    """The console 汇率分区: current table, the four settings, the last pass."""
+    row = get_settings_row(session)
+    payload = prices.fx_payload(row)
+    payload["values"] = {key: settings_schema.read_setting(row, key) for key in FX_SETTING_KEYS}
+    payload["versions"] = {"ops": int(row.ops_version or 0)}
+    payload["updated_at_ms"] = int(row.updated_at_ms or 0)
+    payload["last_sync"] = fx_sync.last_result(session) or None
+    payload["job"] = jobs_status.job_payload(session, JOB_FX_SYNC)
+    return payload
+
+
+@router.get("/api/v1/settings/fx", dependencies=[Depends(require("settings:read"))])
+def get_fx_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
+    """汇率分区（W10 票 68）：汇率表、来源设置与最近一次同步结果。
+
+    取代旧的 GET /api/v1/fx：汇率不再是独立资源，而是设置行的一部分；运营
+    设置页一次拿到表、四项来源设置、最近同步与任务运行记录。
+    """
+    return _fx_payload(session)
+
+
+@router.put("/api/v1/settings/fx", dependencies=[Depends(require("settings:write"))])
+def put_fx_settings(
+    payload: dict[str, Any],
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("settings:write")),
+) -> dict[str, Any]:
+    """Save the fx section in one request: source settings plus manual rates.
+
+    Body: {"values": {"fx_mode": ...}, "rates": {"CNY": 138889}, "version": n}.
+    A rate is the micro-USD value of one unit of the currency; an omitted
+    currency keeps what it had. Rules are validated against the *effective*
+    extraction mode (the incoming one, else the stored one).
+    """
+    row = ensure_settings_row(session)
+    if isinstance(payload, dict):
+        require_section_version(
+            entity="运营设置",
+            version=payload.get("version"),
+            latest_version=int(row.ops_version or 0),
+            updated_at_ms=int(row.updated_at_ms or 0),
+            entity_id="settings/ops",
+        )
+    values = payload.get("values") if isinstance(payload, dict) else None
+    if values is None:
+        values = {}
+    if not isinstance(values, dict):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            'body must be {"values": {<key>: <value>}}',
+            details={"body": payload},
+        )
+    unknown = sorted(set(values) - set(FX_SETTING_KEYS))
+    if unknown:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"unknown setting keys: {', '.join(unknown)}",
+            details={"unknown": unknown, "known": list(FX_SETTING_KEYS)},
+        )
+    accepted = {key: settings_schema.coerce_setting(key, raw) for key, raw in values.items()}
+    _validate_fx_values(row, accepted)
+    rates = _coerce_rate_table(payload.get("rates") if isinstance(payload, dict) else None)
+    if not accepted and not rates:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "nothing to save: pass values and/or rates",
+            details={"body": payload},
+        )
+    stamp = now_ms()
+    for key, text in accepted.items():
+        settings_schema.write_setting(row, key, text)
+    if rates:
+        prices.set_fx_rates(session, rates, source="manual")
+    row.ops_version += 1
+    row.updated_at_ms = stamp
+    session.commit()
+    out = _fx_payload(session)
+    out["values_saved"] = accepted
+    out["rates_saved"] = sorted(rates)
+    out["operator"] = principal.username
+    return out
+
+
+@router.post("/api/v1/settings/fx/sync", dependencies=[Depends(require("settings:write"))])
+def sync_fx_now(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("settings:write")),
+) -> dict[str, Any]:
+    """立即同步：run one fx pass now and return what it actually did.
+
+    The pass is the same one the background job runs and is recorded in the same
+    job row, so the page, the run history and the notification center agree. A
+    failed request is reported (not raised): the operator pressed a button and
+    needs the reason, while the run record keeps the failure visible.
+    """
+    started = now_ms()
+    error = ""
+    result: dict[str, Any] = {}
+    try:
+        result = fx_sync.sync_rates(session)
+    except fx_sync.FxSyncError as exc:
+        error = str(exc)
+    if error:
+        record = fx_sync.record_manual_run(
+            session, ok=False, summary=f"失败：{error}", started_ms=started, error=error
+        )
+        fx_sync.store_last_result(
+            session,
+            {
+                "mode": "api",
+                "ok": False,
+                "skipped": False,
+                "updated": [],
+                "missing": [],
+                "failed": [],
+                "error": error,
+                "checked_at_ms": now_ms(),
+            },
+        )
+        session.commit()
+        out = _fx_payload(session)
+        out.update({"ok": False, "error": error, "run": record, "operator": principal.username})
+        return out
+    record = fx_sync.record_manual_run(
+        session, ok=True, summary=fx_sync.summary_text(result), started_ms=started
+    )
+    fx_sync.store_last_result(session, result)
+    session.commit()
+    out = _fx_payload(session)
+    out.update({"ok": True, "result": result, "run": record, "operator": principal.username})
+    return out
 
 
 @router.get("/api/v1/system-status")

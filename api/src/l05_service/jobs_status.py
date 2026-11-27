@@ -27,6 +27,7 @@ JOB_LABELS: dict[str, str] = {
     "log_cleanup": "日志保留清理",
     "models_dev_sync": "模型目录同步",
     "daily_status_check": "每日状态检查",
+    "fx_sync": "汇率同步",
 }
 
 #: A pull that has not succeeded for this long is a timeout, not "never ran".

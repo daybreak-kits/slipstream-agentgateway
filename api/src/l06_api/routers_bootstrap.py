@@ -10,7 +10,8 @@
 * 主题：`routers_auth._read_preferences`（与用户设置页同一份读取）；
 * 网关运行态与配置判定：`runtime_status.read_runtime`（与右上角、系统状态同源）；
 * 最新配置版本：config_revisions 里最新一行，只有持 config:read 的人拿到编号；
-* 后端版本：`status_notice.CONTROL_PLANE_VERSION`（系统状态页报的同一个常量）。
+* 后端版本：`status_notice.CONTROL_PLANE_VERSION`（系统状态页报的同一个常量）；
+* 报表币种：`prices.report_currency_of`（W10 票 68：全站金额符号只有这一个来源）。
 
 只读：不写库、不触发下发、不改变任何判定。
 """
@@ -24,7 +25,8 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import ms_to_iso
 from l04_repo.orm import ConfigRevisionORM, UserORM
-from l05_service import auth, runtime_status
+from l04_repo.repository import get_settings_row
+from l05_service import auth, prices, runtime_status
 from l05_service.status_notice import CONTROL_PLANE_VERSION
 from l06_api.deps import UNAUTHENTICATED_MESSAGE, current_principal, session_of
 from l06_api.routers_auth import _read_preferences
@@ -63,6 +65,7 @@ def bootstrap(
 
     preferences = _read_preferences(session, principal.admin_id)
     gateway = runtime_status.read_runtime(request.app.state, session)
+    report_currency = prices.report_currency_of(get_settings_row(session))
 
     latest: ConfigRevisionOut | None = None
     if REVISION_PERMISSION in principal.permissions:
@@ -81,4 +84,5 @@ def bootstrap(
         gateway=BootstrapGatewayOut.model_validate(gateway),
         config=BootstrapConfigOut(latest_revision=latest),
         backend=BootstrapBackendOut(version=CONTROL_PLANE_VERSION),
+        report_currency=report_currency,
     )

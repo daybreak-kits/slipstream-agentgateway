@@ -914,7 +914,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：88 条路径 / 118 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：89 条路径 / 119 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -945,8 +945,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/config/rollback/{revision_id}` | Rollback | `config:write` |
 | GET | `/api/v1/config/status` | Config Status | `config:read` |
 | GET | `/api/v1/connection` | Connection Info | 无 |
-| GET | `/api/v1/fx` | List Fx | `prices:read` |
-| PUT | `/api/v1/fx` | Put Fx | `prices:write` |
 | GET | `/api/v1/gateway/runtime` | Gateway Runtime | 无 |
 | GET | `/api/v1/guardrails` | Guardrails | `policies:read` |
 | PUT | `/api/v1/guardrails` | Update Guardrails | `policies:write` |
@@ -993,6 +991,9 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/api/v1/roles/{role_id}` | Delete Role | `roles:write` |
 | GET | `/api/v1/settings` | Get Settings | `settings:read` |
 | PUT | `/api/v1/settings` | Put Settings | `settings:write` |
+| GET | `/api/v1/settings/fx` | Get Fx Settings | `settings:read` |
+| PUT | `/api/v1/settings/fx` | Put Fx Settings | `settings:write` |
+| POST | `/api/v1/settings/fx/sync` | Sync Fx Now | `settings:write` |
 | GET | `/api/v1/settings/schema` | Get Settings Schema | `settings:read` |
 | GET | `/api/v1/system-status` | System Status | 无 |
 | GET | `/api/v1/upstream-models` | List Upstream Models | `upstream_models:read` |

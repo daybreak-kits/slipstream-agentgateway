@@ -160,15 +160,15 @@
 | `payload_logging` | `metadata` 或 `full`：是否记录原始正文 |
 | `gateway_base_url` | 公网连接地址；空表示用浏览器地址 + 3600 |
 | `revision_keep_full` | 配置版本保留完整内容的上限，默认 200 |
-| `fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json` | 汇率来源与提取规则 |
-| `fx_rates_json` | 各币种当前汇率、时间、来源 |
+| `fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json` | 汇率来源（`manual` 手动填写 / `api` 接口自动获取）、接口地址、取值方式（`field` 字段路径 / `regex` 正则）、每币种一条取值规则（最长 200 字符，正则不接受嵌套量词） |
+| `fx_rates_json` | 各币种当前汇率、时间、来源。汇率一律按**对美元（记账基准）**记：`rate_micro` = 1 单位该币种折合多少 micro-USD，美元本身恒为 1000000；折算到报表币种时经美元中转（`rate_usd(X) * 1000000 / rate_usd(报表币种)`），切报表币种不改变已存汇率 |
 | `policy_json`、`guardrail_json`、`mcp_json` | 网关策略、护栏、MCP 三份配置 |
 | `ops_version`、`policy_version`、`guardrail_version`、`mcp_version` | 四段独立版本号 |
 | `updated_at_ms` | 修改时间 |
 
-- 写：`l06_api/routers_meta.py`（运营设置）、`l05_service/policy_store.py`（三份配置）、`l05_service/prices.py`（汇率）。
+- 写：`l06_api/routers_meta.py`（运营设置与汇率分区）、`l05_service/policy_store.py`（三份配置）、`l05_service/prices.py`（汇率）、`l05_service/fx_sync.py` + `l07_jobs/fx_sync.py`（接口同步写入 `fx_rates_json`，运行记录写 `jobs.state_json` 的 `last_result`）。
 - 读：几乎所有服务；汇率与保留期由后台任务读取。
-- 汇率更新不改版本号；人工设置保存递增对应段版本号。
+- 汇率更新不改版本号（spec §106：机器写入不动配置行版本）；人工设置（含在汇率分区手填汇率）保存递增 `ops_version`。
 
 ## 运行
 

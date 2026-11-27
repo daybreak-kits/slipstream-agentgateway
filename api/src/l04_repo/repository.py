@@ -41,6 +41,7 @@ JOB_RECONCILE = "reconcile"
 JOB_LOG_CLEANUP = "log_cleanup"
 JOB_MODELS_DEV_SYNC = "models_dev_sync"
 JOB_DAILY_STATUS_CHECK = "daily_status_check"
+JOB_FX_SYNC = "fx_sync"
 
 
 class CrudRepository(Generic[T]):
