@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -718,6 +719,22 @@ export function UpstreamPricesSection() {
             }
             toolbarEnd={batchBar}
             emptyText={unpricedOnly ? "所有上游模型都已配价" : "还没有上游模型"}
+            emptyDescription={
+              unpricedOnly
+                ? "当前没有缺价的模型；关掉「只看未配价」可以查看全部价目。"
+                : "上游模型登记后才能配上游价；先去「模型管理 › 上游模型」登记，再回来配价。"
+            }
+            emptyAction={
+              unpricedOnly ? (
+                <Button variant="outline" size="sm" onClick={() => setUnpricedOnly(false)}>
+                  查看全部价目
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/models">去登记模型</Link>
+                </Button>
+              )
+            }
             onClearFilters={() => {
               setSearchText("");
               setUnpricedOnly(false);

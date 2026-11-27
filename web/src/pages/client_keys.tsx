@@ -250,6 +250,30 @@ export function ClientKeysPage() {
         emptyText={
           search.trim() !== "" || statusFilter !== "all" ? "没有匹配的密钥" : "还没有连接密钥"
         }
+        emptyDescription={
+          search.trim() !== "" || statusFilter !== "all"
+            ? "换个名称或掩码，或者清除筛选看全部密钥。"
+            : "连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
+        }
+        emptyAction={
+          search.trim() !== "" || statusFilter !== "all" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setStatusFilter("all");
+                setOffset(0);
+              }}
+            >
+              清除筛选
+            </Button>
+          ) : canWrite ? (
+            <Button variant="outline" size="sm" onClick={() => setIssueOpen(true)}>
+              新建密钥
+            </Button>
+          ) : undefined
+        }
         filterPlaceholder="筛选名称 / 掩码"
         storageKey="slipstream.cols.client-keys"
         rowTone={keyRowTone}

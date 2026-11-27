@@ -251,6 +251,21 @@ export function RolesTab() {
           loading={rolesQ.isPending}
           filterPlaceholder="筛选名称 / 标识"
           emptyText="还没有角色"
+          emptyDescription="角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
+          emptyAction={
+            canManageRoles ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditingRole(null);
+                  setDrawerOpen(true);
+                }}
+              >
+                新建角色
+              </Button>
+            ) : undefined
+          }
           storageKey="slipstream.cols.roles"
         />
       )}

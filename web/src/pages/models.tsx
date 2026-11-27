@@ -263,6 +263,7 @@ function UpstreamTab() {
   const { can } = usePermissions();
   const canCost = can("billing:cost");
   const canWrite = can("upstream_models:write");
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const availability = useAvailabilityMutation("upstream");
   const batch = useBatchMutation("upstream");
@@ -704,15 +705,22 @@ function UpstreamTab() {
         }}
         toolbarEnd={toolbarEnd}
         emptyText="还没有登记上游模型"
+        emptyDescription={
+          (qUpstreams.data?.length ?? 0) === 0
+            ? "上游模型登记在上游渠道下；还没有上游渠道，先去「上游渠道」新建一个，再回来登记模型。"
+            : "把上游渠道提供的模型登记进来，才能配价、组成公开模型供调用。"
+        }
         emptyAction={
           canWrite ? (
-            <Button
-              size="sm"
-              disabled={(qUpstreams.data?.length ?? 0) === 0}
-              onClick={() => setDrawer({ open: true, initial: null })}
-            >
-              登记模型
-            </Button>
+            (qUpstreams.data?.length ?? 0) === 0 ? (
+              <Button variant="outline" size="sm" onClick={() => navigate("/upstreams")}>
+                去新建上游渠道
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => setDrawer({ open: true, initial: null })}>
+                登记模型
+              </Button>
+            )
           ) : undefined
         }
         onClearFilters={clearFilters}
@@ -1212,6 +1220,14 @@ function PublicTab() {
         searchPlaceholder="搜索公开名或备注"
         toolbarEnd={toolbarEnd}
         emptyText="还没有公开模型"
+        emptyDescription="公开模型是对外发放的别名，由上游模型组成并配价；先在「上游模型」页登记模型，再新建公开模型。"
+        emptyAction={
+          canCreate ? (
+            <Button variant="outline" size="sm" onClick={() => navigate("/models/public/new")}>
+              新建公开模型
+            </Button>
+          ) : undefined
+        }
         onClearFilters={() => {
           setSearch("");
           setOffset(0);

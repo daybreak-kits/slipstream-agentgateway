@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/data-table";
-import { ErrorState } from "@/components/governance/panel";
+import { EmptyState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -557,10 +557,19 @@ export function UsersPanel({
       />
 
       {nodes.length === 0 && !loading ? (
-        <ErrorState
+        <EmptyState
           title="还没有用户"
           description={
-            canCreate ? "新建第一位用户，或检查当前账号的数据范围。" : "当前账号没有可见的用户。"
+            canCreate
+              ? "用户是登录账号，也是余额和连接密钥的归属；先建第一位用户，或检查当前账号的数据范围。"
+              : "当前账号没有可见的用户。需要查看时，请让上级账号把数据范围调大。"
+          }
+          action={
+            canCreate ? (
+              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+                新建用户
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -573,6 +582,31 @@ export function UsersPanel({
           pageSize={25}
           filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
           emptyText={isList ? "没有匹配的用户" : "没有用户"}
+          emptyDescription={
+            isList
+              ? "换个名称或登录帐户，或者清除搜索/状态筛选看全部用户。"
+              : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
+          }
+          emptyAction={
+            isList ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setStatus("all");
+                  onRoleFilterChange(null);
+                  setOffset(0);
+                }}
+              >
+                清除筛选
+              </Button>
+            ) : canCreate ? (
+              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+                新建用户
+              </Button>
+            ) : undefined
+          }
           storageKey="slipstream.cols.users"
           columnLabels={COLUMN_LABELS}
           rowTone={userRowTone}

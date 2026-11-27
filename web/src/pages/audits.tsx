@@ -203,6 +203,11 @@ export function AuditLogsPage() {
         error={isError ? (error as Error).message : null}
         onRetry={() => void refetch()}
         emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
+        emptyDescription={
+          filtered
+            ? "换个操作者或动作关键词，或者清除筛选看全部记录。"
+            : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
+        }
         emptyAction={
           filtered ? (
             <Button variant="outline" size="sm" onClick={clearFilters}>

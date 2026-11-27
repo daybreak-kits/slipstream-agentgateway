@@ -39,17 +39,24 @@ export function TopupDialog({
 }: TopupDialogProps) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setAmount("");
     setNote("");
-    setTouched(false);
   }, [open, userName]);
 
   const amountMicro = parseYuanToMicro(amount);
-  const invalid = touched && amountMicro === null;
+  const amountBlank = amount.trim() === "";
+  // 票 69：按钮可以禁用，但原因必须写在按钮旁边，不能只靠「灰着」。
+  const amountProblem =
+    amountMicro !== null
+      ? null
+      : amountBlank
+        ? "先填写充值金额，确认按钮才可用。"
+        : "「" +
+          amount.trim().slice(0, 20) +
+          "」不是有效金额：请输入大于 0 的数字，最多 6 位小数，可带 ¥ / $ / CNY / USD。";
 
   // 填了金额/备注后 Esc/「取消」先确认放弃。
   const guard = useDialogDraftGuard({
@@ -59,7 +66,6 @@ export function TopupDialog({
   });
 
   const submit = () => {
-    setTouched(true);
     if (amountMicro === null) return;
     onSubmit({ amountMicro, note: note.trim() });
   };
@@ -115,9 +121,9 @@ export function TopupDialog({
                   </Button>
                 ))}
               </div>
-              {invalid && (
-                <p className="text-2xs text-danger-text">请输入大于 0 的金额，最多 6 位小数</p>
-              )}
+              {amountProblem !== null && !amountBlank ? (
+                <p className="text-2xs text-danger-text">{amountProblem}</p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -134,13 +140,22 @@ export function TopupDialog({
             </div>
           </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
-              取消
-            </Button>
-            <Button onClick={submit} disabled={pending || amountMicro === null}>
-              {pending ? SAVE_PENDING_LABEL : "确认充值"}
-            </Button>
+          <DialogFooter className="items-center sm:justify-between">
+            {amountProblem !== null ? (
+              <p className="text-2xs leading-snug text-danger-text sm:max-w-[60%]">
+                {amountProblem}
+              </p>
+            ) : (
+              <span />
+            )}
+            <span className="flex items-center gap-2">
+              <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+                取消
+              </Button>
+              <Button onClick={submit} disabled={pending || amountMicro === null}>
+                {pending ? SAVE_PENDING_LABEL : "确认充值"}
+              </Button>
+            </span>
           </DialogFooter>
         </DialogContent>
       </Dialog>

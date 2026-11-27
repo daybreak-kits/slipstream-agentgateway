@@ -189,6 +189,7 @@ export function CachePricesSection() {
           }}
           searchPlaceholder="搜索模型名或上游"
           emptyText="还没有上游模型"
+          emptyDescription="缓存价属于上游模型；先在「模型管理 › 上游模型」登记模型，再回来设置缓存读写价。"
           emptyAction={
             canWrite ? (
               <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
