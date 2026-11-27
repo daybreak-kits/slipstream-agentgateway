@@ -377,6 +377,22 @@ class ConfigTextAccess(Protocol):
         ...
 
 
+@runtime_checkable
+class PrivateStateAccess(Protocol):
+    """Optional driver-owned tightening of private state (W7 票 74).
+
+    Same pattern as RuntimeProbe/ConfigTextAccess: a driver that materializes no
+    private files (fake/mock) simply does not define the method, and the startup
+    report omits that item. POSIX tightens to owner-only modes; Windows has no
+    chmod semantics -- the equivalent there is a directory ACL, which the driver
+    does not emulate (see docs/contracts/adapter-spi.md).
+    """
+
+    def ensure_private_state(self) -> tuple[str, ...]:
+        """Tighten once; returns warning lines for paths that could not be tightened."""
+        ...
+
+
 def normalize_config(adapter: Any, content: str) -> str:
     """Default-normalize one config text for any adapter (票 57).
 

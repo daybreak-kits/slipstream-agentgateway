@@ -531,6 +531,10 @@ class AgentgatewayAdapter:
             self._config_dir, files, dry_run=dry_run, prune=prune, prune_only=prune_only
         )
 
+    def ensure_private_state(self) -> tuple[str, ...]:
+        """W7 票 74：托管 keys/ 在 POSIX 上收紧为 0700（Windows 由目录 ACL 决定）。"""
+        return credentials.ensure_private_access(self._config_dir)
+
     def client_contract(self) -> ClientContract:
         return ClientContract(
             default_port=self._llm_port,

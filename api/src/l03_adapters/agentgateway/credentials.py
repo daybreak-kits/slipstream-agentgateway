@@ -8,11 +8,19 @@ service layer hands over credential intents through ``materialize_credentials``
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 from collections.abc import Sequence
 
 from l03_adapters.spi import CredentialFile, MaterializationResult
+
+logger = logging.getLogger(__name__)
+
+#: POSIX 才有「仅属主」的模式位；Windows 的等价物是目录 ACL，本适配器不模拟。
+_IS_POSIX = os.name == "posix"
+_PRIVATE_DIR_MODE = 0o700
+_PRIVATE_FILE_MODE = 0o600
 
 
 def _managed_dir(config_dir: str) -> str:
@@ -44,6 +52,45 @@ def _stale_files(managed: str, whitelist: set[str]) -> list[str]:
             continue
         stale.append(entry.path)
     return stale
+
+
+def _private_targets(managed: str) -> list[tuple[str, int]]:
+    """目录在前、它下面每个被托管的 *.key 在后；符号链接一律不动。"""
+    targets: list[tuple[str, int]] = [(managed, _PRIVATE_DIR_MODE)]
+    try:
+        entries = sorted(os.scandir(managed), key=lambda item: item.name)
+    except OSError:
+        entries = []
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_file() or not entry.name.endswith(".key"):
+            continue
+        targets.append((entry.path, _PRIVATE_FILE_MODE))
+    return targets
+
+
+def ensure_private_access(config_dir: str) -> tuple[str, ...]:
+    """把托管 keys/ 目录收紧到仅属主可访问（W10 票 74）。
+
+    POSIX：目录 0700、每把既有 *.key 0600。新建文件走 mkstemp 本来已是 0600，
+    但升级前留下的目录（mkdir 默认 0755）与文件可能不是。Windows 没有 chmod
+    语义，等价物是目录 ACL，由部署方用 icacls 决定；这里不模拟，返回空元组。
+
+    返回的是告警行：单个路径失败只记录、不抛出，启动与 apply 都不因此中断；
+    目录还不存在时什么都不做（也不创建），启动检查因此没有副作用。
+    """
+    if not _IS_POSIX:
+        return ()
+    managed = _managed_dir(config_dir)
+    if not managed or not os.path.isdir(managed):
+        return ()
+    problems: list[str] = []
+    for path, mode in _private_targets(managed):
+        try:
+            if (os.stat(path).st_mode & 0o777) != mode:
+                os.chmod(path, mode)
+        except OSError as exc:
+            problems.append(f"{path} 无法收紧为 {mode:o}（{exc.strerror or exc}）")
+    return tuple(problems)
 
 
 def materialize(
@@ -84,7 +131,7 @@ def materialize(
             try:
                 directory = os.path.dirname(path)
                 if directory:
-                    os.makedirs(directory, exist_ok=True)
+                    os.makedirs(directory, exist_ok=True, mode=_PRIVATE_DIR_MODE)
                 fd, tmp_path = tempfile.mkstemp(dir=directory or ".", suffix=".tmp")
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
@@ -109,6 +156,9 @@ def materialize(
             failed.append(path)
         else:
             deleted.append(path)
+    # 写完/清理完再统一收紧一次：升级前留下的 0755 目录与 0644 密钥在这一步归位。
+    for problem in ensure_private_access(config_dir):
+        logger.warning("密钥文件权限：%s", problem)
     return MaterializationResult(
         written=tuple(written),
         stale=tuple(stale),
@@ -117,4 +167,4 @@ def materialize(
     )
 
 
-__all__ = ["materialize"]
+__all__ = ["ensure_private_access", "materialize"]
