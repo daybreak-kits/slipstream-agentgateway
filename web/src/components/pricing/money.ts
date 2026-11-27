@@ -4,7 +4,7 @@
  */
 
 /** 单价单位：进价/派生售价/缓存价都按每 1M 词元计（item=request 的按次价除外）。 */
-export const UNIT_HINT = "元 / 1M 词元";
+export const UNIT_HINT = "单价 / 1M 词元";
 
 /**
  * 进价/售价的十进制字符串 → 整数微单位（1e-6 元），与后端账本的 micro 口径对齐；

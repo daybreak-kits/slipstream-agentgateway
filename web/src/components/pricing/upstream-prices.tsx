@@ -500,13 +500,13 @@ export function UpstreamPricesSection() {
             <div>
               <span className="mr-1.5 text-2xs text-faint">入</span>
               <span className={derivedInput === null ? "text-faint" : "text-title"}>
-                {fmtUnitPriceMicro(derivedInput, "CNY")}
+                {fmtUnitPriceMicro(derivedInput)}
               </span>
             </div>
             <div>
               <span className="mr-1.5 text-2xs text-faint">出</span>
               <span className={derivedOutput === null ? "text-faint" : "text-title"}>
-                {fmtUnitPriceMicro(derivedOutput, "CNY")}
+                {fmtUnitPriceMicro(derivedOutput)}
               </span>
             </div>
           </div>

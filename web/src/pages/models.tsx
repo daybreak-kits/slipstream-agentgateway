@@ -197,7 +197,7 @@ function BatchPriceDialog({
               hint={
                 Number.isNaN(inNum) || (inNum !== null && inNum < 0)
                   ? "必须是非负数字"
-                  : "元，留空不动"
+                  : "单价，留空不动"
               }
             >
               <Input
@@ -212,7 +212,7 @@ function BatchPriceDialog({
               hint={
                 Number.isNaN(outNum) || (outNum !== null && outNum < 0)
                   ? "必须是非负数字"
-                  : "元，留空不动"
+                  : "单价，留空不动"
               }
             >
               <Input

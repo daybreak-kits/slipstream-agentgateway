@@ -7,6 +7,7 @@ import { App } from "./app";
 import { Toaster } from "./components/ui/sonner";
 import { preloadInitialRoute } from "./lib/route-preload";
 import { PermissionsProvider } from "./lib/permissions";
+import { ReportCurrencyProvider } from "./lib/report-currency";
 import { QUERY_DEFAULTS } from "./lib/query-options";
 import { queryRetry } from "./lib/query-retry";
 import "./index.css";
@@ -25,9 +26,11 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <PermissionsProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
+        <ReportCurrencyProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ReportCurrencyProvider>
       </PermissionsProvider>
       <Toaster />
     </QueryClientProvider>

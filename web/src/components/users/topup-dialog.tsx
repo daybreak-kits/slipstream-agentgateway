@@ -13,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { parseYuanToMicro } from "@/lib/format";
+import { currencySymbol, fmtMoney, parseYuanToMicro } from "@/lib/format";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -76,8 +76,8 @@ export function TopupDialog({
           <DialogHeader>
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
-              充值会写入账本并下发数据面；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到
-              ¥0.01 以上后恢复。
+              充值会写入账本并下发数据面；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到{" "}
+              {fmtMoney(10_000, "USD")} 以上后恢复。
             </DialogDescription>
           </DialogHeader>
 
@@ -110,7 +110,8 @@ export function TopupDialog({
                     disabled={pending}
                     onClick={() => setAmount(value)}
                   >
-                    ¥{value}
+                    {currencySymbol("USD")}
+                    {value}
                   </Button>
                 ))}
               </div>

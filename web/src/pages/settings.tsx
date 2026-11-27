@@ -5,7 +5,7 @@ import { Link, NavLink, useParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { roleHint, roleLabel } from "@/components/governance/roles";
-import { fmtCny, fmtInt, fmtMs } from "@/lib/format";
+import { fmtInt, fmtMoney, fmtMs } from "@/lib/format";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -340,7 +340,7 @@ function SpendSection() {
       </SettingsTile>
       <SettingsTile title="我的花费" hint="近 30 天 · 营收口径">
         <p className="tnum text-metric font-semibold text-title">
-          {stats.charge_micro === null ? "-" : fmtCny(stats.charge_micro)}
+          {stats.charge_micro === null ? "-" : fmtMoney(stats.charge_micro)}
         </p>
       </SettingsTile>
       {showCost && (
@@ -348,7 +348,7 @@ function SpendSection() {
           <p className="tnum text-metric font-semibold text-title">
             {stats.cost_micro === null || stats.cost_micro === undefined
               ? "-"
-              : fmtCny(stats.cost_micro)}
+              : fmtMoney(stats.cost_micro)}
           </p>
         </SettingsTile>
       )}
@@ -357,7 +357,7 @@ function SpendSection() {
           <p className="tnum text-metric font-semibold text-title">
             {stats.margin_micro === null || stats.margin_micro === undefined
               ? "-"
-              : fmtCny(stats.margin_micro)}
+              : fmtMoney(stats.margin_micro)}
           </p>
         </SettingsTile>
       )}
@@ -372,7 +372,7 @@ function SpendSection() {
         className="md:col-span-3 xl:col-span-6"
       >
         <p className="text-2xs text-faint">
-          金额按整数 micro 记账（1 元 = 1,000,000 micro），界面折元保留两位小数。
+          金额按整数 micro 记账（1 单位 = 1,000,000 micro），界面按报表币种保留两位小数。
           成本与毛利字段只在具备 billing:cost 时由后端返回；无权限时接口里没有这些键。
         </p>
       </SettingsTile>

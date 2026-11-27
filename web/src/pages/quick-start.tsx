@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlPlane } from "@/lib/control-plane";
 import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
-import { fmtCny } from "@/lib/format";
+import { fmtMoney } from "@/lib/format";
 import {
   CUSTOMER_TOPUP_HINT,
   onboardingProgress,
@@ -244,7 +244,9 @@ export function OverviewPage() {
         ...(values.note.trim() ? { note: values.note.trim() } : {}),
       }),
     onSuccess: (result) => {
-      announceSaveApplied("充值已生效 · 当前余额 " + fmtCny(result.balance_after_micro));
+      announceSaveApplied(
+        "充值已生效 · 当前余额 " + fmtMoney(result.balance_after_micro, "USD"),
+      );
       setTopupOpen(false);
       void queryClient.invalidateQueries({ queryKey: ONBOARDING_QUERY_KEY });
     },

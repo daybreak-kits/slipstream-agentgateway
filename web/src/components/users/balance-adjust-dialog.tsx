@@ -25,9 +25,9 @@ interface BalanceAdjustDialogProps {
   onSubmit: (values: { deltaMicro: number; note: string }) => void;
 }
 
-/** 输入带符号金额（元），折成带符号 micro；非法输入回 null。 */
+/** 输入带符号金额（元），折成带符号 micro；非法输入回 null（$、¥ 前缀由 format 负责剥）。 */
 function parseSignedYuanToMicro(input: string): number | null {
-  const text = input.trim().replace(/^¥/, "");
+  const text = input.trim();
   if (text === "" || text === "-" || text === "+") return null;
   const negative = text.startsWith("-");
   const magnitude = negative ? text.slice(1) : text.replace(/^\+/, "");

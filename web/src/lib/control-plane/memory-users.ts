@@ -116,7 +116,7 @@ export function createMemoryUsers(): UsersOperations {
         kind: "refund",
         delta_micro: body.amount_micro,
         balance_after_micro: row.balance_micro,
-        currency: body.currency ?? "CNY",
+        currency: body.currency ?? "USD",
         ref_type: body.charge_entry_id ? "usage_event" : null,
         ref_id: body.charge_entry_id ?? null,
         note: body.note?.trim() || "退款",

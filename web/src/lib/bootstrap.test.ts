@@ -64,6 +64,7 @@ const BOOTSTRAP: BootstrapPayload = {
   },
   config: { latest_revision: null },
   backend: { version: "0.1.0" },
+  report_currency: "USD",
 };
 
 function renderWithBootstrap(element: React.ReactElement, data: BootstrapPayload | null): string {
