@@ -1,7 +1,7 @@
 # W10 · W8 整体审核后的整改 交底
 
 - 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W7 已完成，集成分支 `w10/system-overhaul` 的 HEAD 是 `25afcfc`。
-- 依据：ADR-037 第 5 条（2026-11-28 用户裁定由服务端执行，修订注记在 ADR 末尾）；ADR-020 修订注记（2026-11-28 用户裁定：批量改价要么都成功、要么都不算）；ADR-034（界面上的说法叫「基座网关」）；W6 票 10 定的「关闭行置尾」规则；2026-11-27 整体审核的结论。
+- 依据：ADR-037 第 5 条（2026-11-28 用户裁定由服务端执行，修订注记在 ADR 末尾）；ADR-020 修订注记（2026-11-28 用户裁定：批量改价要么都成功、要么都不算）；ADR-016 修订注记（2026-11-28 用户裁定：价目导入接口补上 `billing:cost`）；ADR-027、ADR-026 修订注记（2026-11-28 用户裁定：批量删除要么都删、要么都不删，批量启停与冷却不变）；ADR-034（界面上的说法叫「基座网关」）；W6 票 10 定的「关闭行置尾」规则；2026-11-27 整体审核的结论。
 - 并行：三个工位同时做（甲后端、乙前端、丙测试与门禁），丁（文档）排在其后，或者顶替先完工的那个工位进场。通用约定第 6 节规定同一时间最多 3 个工位。
 - 这一波不另开实施票。工作项编号（甲-1、乙-3 这样）就是工单号，回执按编号逐条对应。
 - 范围：只修审核查出来的问题，不新增功能。行号以 `25afcfc` 为准，文件一改行号就会变，找不到行时按函数名或检查名找。
@@ -13,6 +13,8 @@
 3. 「自动调整」的配置版本不能通过接口回滚。
 4. 五张服务端分页的表，默认视图里关闭的行重新排在最后。
 5. 批量改价整批要么都生效、要么都不算，不再有「部分完成」。
+6. 没有 `billing:cost` 的账号调不了价目导入接口，价目页的「导入 JSON」按钮也按这个口径显示。
+7. 批量删除（上游模型、公开模型、上游渠道、上游密钥）要么都删、要么都不删，不再有「部分完成」；批量启停和批量冷却照旧逐条。
 
 审核时五道红门禁的现状，做完应当变成：
 
@@ -67,10 +69,10 @@
 
 | 工位 | 能改的文件 |
 |---|---|
-| 甲 | `api/src/l06_api/list_support.py`、`routers_upstreams.py`、`routers_models.py`、`routers_apikeys.py`、`routers_policies.py`；`api/src/l05_service/rollout.py`、`availability.py`；`api/src/server.py`；`api/src/l03_adapters/registry.py`；`api/tests/integration/test_list_contract.py`、`test_revision_rules.py`、`test_startup_config_consistency.py`、`test_startup_checks.py`、`test_startup_security.py`、`test_pricing_io_api.py`；`docs/api-contract.md`；甲-6 另加 `api/src/l06_api/schemas.py`、`api/src/l05_service/pricing.py`，以及重新生成出来的 `web/src/generated/contract.ts`（只由生成器改，不手改） |
-| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/pages/models.tsx`（排序初值与批量改价弹窗）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选）；乙-6 另加 `web/src/components/pricing/upstream-prices.tsx`、`web/src/components/pricing/batch-price-dialog.tsx`（新建）、`web/src/lib/pricing/document.ts` 及其测试、`web/src/lib/control-plane/memory-prices.ts`（只在类型需要时改） |
+| 甲 | `api/src/l06_api/list_support.py`、`routers_upstreams.py`、`routers_models.py`、`routers_apikeys.py`、`routers_policies.py`；`api/src/l05_service/rollout.py`、`availability.py`；`api/src/server.py`；`api/src/l03_adapters/registry.py`；`api/tests/integration/test_list_contract.py`、`test_revision_rules.py`、`test_startup_config_consistency.py`、`test_startup_checks.py`、`test_startup_security.py`、`test_pricing_io_api.py`；`docs/api-contract.md`；甲-6 另加 `api/src/l06_api/schemas.py`、`api/src/l05_service/pricing.py`，以及重新生成出来的 `web/src/generated/contract.ts`（只由生成器改，不手改）；甲-7 另加 `api/src/l06_api/routers_pricing_io.py`；甲-8 另加 `api/src/l05_service/auto_public.py`、`crud.py`、`upstream_ops.py`、`concurrency.py`，以及 `api/tests/integration/test_model_management_api.py`、`test_upstream_actions.py` |
+| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/pages/models.tsx`（排序初值、批量改价弹窗、`runBatch` 里清勾选的时机）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选）；乙-6 另加 `web/src/components/pricing/upstream-prices.tsx`、`web/src/components/pricing/batch-price-dialog.tsx`（新建）、`web/src/lib/pricing/document.ts` 及其测试、`web/src/lib/control-plane/memory-prices.ts`（只在类型需要时改）；乙-7 另加 `web/src/components/pricing/pricing-tab.tsx`、`web/src/components/pricing/price-io.tsx`（只改一句说明文字）；乙-8 另加 `web/src/components/models/availability.ts`（只改一句注释）、`web/src/components/upstreams/keys-panel.tsx`、`web/src/lib/control-plane/memory-adapter.ts` 及其测试、`web/src/lib/control-plane/memory-models.test.ts` |
 | 丙 | `api/tests/real_gateway/test_gateway_contract.py`；`api/tests/integration/test_apply_binary_gate_real.py`、`test_seed_baseline.py`；`api/tests/unit/test_ag_binary_validate.py`；`.gitignore`；删除 `api/src/l06_api/cors.py` |
-| 丁 | `docs/contracts/billing.md`；`README.md`；`docs/DECISIONS.md`（只改 ADR-045 的状态行、给 ADR-041 加一行注记）；`docs/DELIVERY.md`；`.scratch/system-overhaul/deferred.md` |
+| 丁 | `docs/contracts/billing.md`；`README.md`；`docs/DECISIONS.md`（只改丁-3 列出的那几条状态行与注记）；`docs/DELIVERY.md`；`.scratch/system-overhaul/deferred.md` |
 
 ---
 
@@ -187,13 +189,73 @@
 
 不带 `version` 的行为不变，现有用例照旧通过。
 
-**权限不动**：导入接口只要求 `upstream_models:write`，单行改价还要求 `billing:cost`，两边不一致。这是十期之前就有的口径，这一波不改（见「不属于这一波的事」第 5 条）。
+**权限**：导入接口原来只要 `upstream_models:write`，补上 `billing:cost` 见甲-7（用户 2026-11-28 裁定）。
+
+### 甲-7 价目导入接口补上 `billing:cost`（ADR-016 修订注记）
+
+**背景**：新建模型和单行改价都要求 `billing:cost`（`api/src/l06_api/routers_models.py` 第 251、427 行），价目导入接口只要求 `upstream_models:write`。也就是没有 `billing:cost` 的账号改不了单个模型的价格，却能通过导入整批写入进价。十期之前就是这样。用户 2026-11-28 裁定补齐：写价格一律要 `billing:cost`。批量改价改走导入接口之后（甲-6），这一条更要补上。
+
+**改法**：
+
+1. `api/src/l06_api/routers_pricing_io.py` 第 51 行的 `dependencies=[Depends(apply_queue_turn)]` 改成 `[Depends(require("billing:cost")), Depends(apply_queue_turn)]`，与 `routers_models.py` 第 427 行同一个写法、同一个顺序。第 57 行的 `principal=Depends(require("upstream_models:write"))` 不动。导出接口（第 42 行）不动。
+2. 同文件第 11 至 14 行的模块注释跟着改：导出要 `upstream_models:read`；导入要 `billing:cost` 和 `upstream_models:write`，与单行改价一致；没有新增权限键。
+3. 重新生成契约（命令见甲-6 第 3 条）。接口表里导入那一行的权限列会变成两个键。
+4. `docs/api-contract.md` 手写的两处改成「`billing:cost`、`upstream_models:write`」：第 587 行表格里的权限列，第 614 行标题后面的括号。第 614 行那段里补一句：没有 `billing:cost` 时回 403 `FORBIDDEN`。
+
+**测试**：`api/tests/integration/test_pricing_io_api.py` 里 `test_export_filters_cost_fields_without_billing_cost_and_import_denied`（第 308 行起）验证的是「没有写权限被拒」。在它后面加一条 `test_import_requires_billing_cost`：照第 318 至 321 行建一个角色，权限只给 `upstream_models:write`；照第 322 行用它登录；POST 导入（请求体照第 334 行），断言 403、`code == "FORBIDDEN"`、`_model_row(factory)` 读到的值没变。同一个请求体换 admin 客户端发是 200。
+
+现有的导入用例都用 admin，照旧通过。界面的那一半见乙-7。
+
+### 甲-8 批量删除整批成败（后端；ADR-027、ADR-026 修订注记）
+
+**背景**：用户 2026-11-28 裁定，批量启停和批量冷却照旧逐条成败（ADR-027 第 2 条不变），批量删除改成要么都删、要么都不删。涉及四处：
+
+| 接口 | 处理函数 | 现在 |
+|---|---|---|
+| `PATCH /api/v1/upstream-models/batch`、`PATCH /api/v1/public-models/batch` | `api/src/l06_api/routers_models.py` 的 `_apply_batch`（第 933 至 1017 行） | 删不掉的行进 `failed[]`，不存在的 id 进 `missing[]`，其余照删 |
+| `PATCH /api/v1/upstreams/batch` | `api/src/l05_service/upstream_ops.py` 的 `batch_upstreams`（第 1142 至 1175 行） | 同上 |
+| `POST /api/v1/upstreams/{id}/keys/batch-delete` | 同文件的 `batch_delete_keys`（第 341 至 380 行） | 逐把回报；全选时删到只剩一把，最后一把单独报错 |
+
+密钥的批量测试是「测」，不是写，每把密钥的结果本来就是它要回报的内容，不动。
+
+顺带有一个现成的坑：`api/src/l05_service/crud.py` 的 `delete_upstream_model` 先删掉这个模型名下自动生成的直连公开模型（第 504 行），再查还有没有人工写的引用（第 505 至 516 行）。单行删除被拒时整个请求不提交，没有影响；批量时这个异常被 `_apply_batch` 第 1000 行接住、接着删下一行，那次删除就跟着这一批提交了。按下面的改法（先查完、再动手），这个问题一并消失。
+
+**改法**：原则是先查完、再动手。查的时候一个字都不写；查到任何一行删不了或已不存在，整批回 409，一行都不删。
+
+1. `api/src/l05_service/auto_public.py` 加一个只读查询 `hand_authored_references(session, upstream_model_ids) -> list[ModelTargetORM]`：返回引用了这些上游模型、而且所属公开模型不是自动生成的成员行（外连接 `PublicModelORM`，公开模型不存在或 `auto_generated` 为假都算）。同文件的 `remove_for_upstream_model`（第 170 至 199 行）删掉的恰好是「自动生成」的那一部分，所以它删完以后剩下的，就是这个查询的结果。`crud.py` 第 40 行已经导入了这个模块，`upstream_ops.py` 第 1105 行有函数内导入，照用。
+2. `api/src/l05_service/concurrency.py` 加 `batch_delete_refused(kind: str, failed: list[dict], missing: list[str]) -> AppError`，放在 `unique_conflict`（第 196 行）后面。它返回 409 `CONFLICT`，`details` 是 `{"failed": failed, "missing": missing}`，`failed` 每项是 `{id, name, code, message, details}`。文案是「批量删除{kind}没有执行，整批都没有删除：」后面接原因，各原因用「；」隔开：
+   - 有删不掉的行：「N 个删不掉（名称：它单独删除时那句文案；……）」，最多列 3 个，超过写「；等共 N 个」。
+   - 有不存在的：「N 个已不存在」。
+3. `api/src/l05_service/crud.py`：在 `delete_upstream_model`（第 497 行）上面加 `upstream_model_delete_blocker(session, upstream_model_id) -> AppError | None`，内容就是现在第 505 至 516 行那段（查引用改成 `hand_authored_references`，取第一条），查到就返回那个 409，查不到返回 `None`。`delete_upstream_model` 第 505 至 516 行换成调它，不为空就 `raise`；位置还在第 504 行之后。`delete_public_model` 没有拦截条件，不动。
+4. `api/src/l05_service/upstream_ops.py`：
+   - 在 `delete_upstream`（第 1095 行）上面加 `upstream_delete_blocker(session, upstream) -> AppError | None`，内容就是现在第 1109 至 1124 行那段（取模型 id 列表、查引用、拼文案和 `details`），查到返回 409，查不到返回 `None`。`delete_upstream` 第 1109 至 1124 行换成调它，位置还在那个删自动生成行的循环之后。
+   - `batch_upstreams`（第 1142 行）：`action == "delete"` 时，在第 1150 行的循环之前先查一遍（重复的 id 只算一次，与循环里的 `seen` 一致）。每个 id 取上游，取不到的进 `missing`；`upstream_delete_blocker` 不为空的进 `failed`：`id`、`name`（上游的 `name`）、`code`（`exc.code.value`）、`message`（`exc.message` 加「（模型名、模型名）」，模型名取自 `exc.details["models"]`）、`details`（照搬）。`failed` 或 `missing` 非空就 `raise batch_delete_refused("上游渠道", failed, missing)`。都空才进原来的循环；循环里 `delete` 分支去掉 `try/except`（第 1159 至 1163 行），直接调 `delete_upstream`。`enable`、`disable` 两个分支一个字不动。第 1145 行的注释改掉。
+   - `batch_delete_keys`（第 341 行）：改成先查后写。第 350、351 行取出 `rows`、`by_id` 之后，把请求里的 id 按顺序去重，逐个看：取不到的记一条 `{key_id, ok: False, error: "密钥不存在"}`；存在的那些如果与 `rows` 的把数相同（这一批会把密钥删光），它们每一条都记 `{key_id, ok: False, error: "至少保留一把密钥；如需停止调用请直接停用上游"}`。记下的条目只要有一条，就抛 409 `CONFLICT`：文案是「批量删除密钥没有执行，一把都没有删：」加原因（「N 把已不存在」「这批会把密钥删光，至少保留一把；如需停止调用请直接停用上游」，用「；」隔开），`details` 是 `{"items": 记下的条目}`。一条都没有才 `_save_keys`、`_audit`（第 370 至 379 行不动）。成功响应的形状不变，`items` 里每项的 `ok` 都是 `True`。第 349 行的注释改掉。
+5. `api/src/l06_api/routers_models.py` 的 `_apply_batch`：加一个必填的关键字参数 `kind`（「上游模型」或「公开模型」），两个调用处（第 412、755 行）传进去，只用在下面的文案里。`action == "delete"` 时，在第 966 行的循环之前先查一遍：每个 id 用 `repo.get` 取行，取不到的进 `missing`；是 `UpstreamModelORM` 的调 `crud.upstream_model_delete_blocker`，不为空的进 `failed`（照第 1002 至 1009 行的写法，多一个 `name`）；`PublicModelORM` 没有拦截条件。`failed` 或 `missing` 非空就 `raise batch_delete_refused(kind, failed, missing)`。都空才进原来的循环；循环里 `delete` 分支去掉 `try/except`，异常直接往上抛（这时还什么都没写，`save_and_apply` 也走不到）。其余动作（启用、关闭、冷却、解除）一个字不动。第 944 至 951 行的注释改成只说启停与冷却是逐条回报。
+6. `api/src/l06_api/schemas.py` 第 526 行、`api/src/l06_api/routers_upstreams.py` 第 235 行两条注释改掉：批量删除密钥是整批成败，删不了回 409、一把不删。
+7. 重新生成契约（路由上的注释会进接口表）。
+8. `docs/api-contract.md` 手写的四处：
+   - 第 426、427 行两张表末尾补：「`delete` 是整批成败：任何一行删不掉或已不存在 → 409 `CONFLICT`，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记）」。
+   - 第 444 行「批量语义」那一句后面补同样一句。
+   - 第 428 行 `PATCH /api/v1/model-targets/batch` 整行删掉：代码里没有这个接口（`routers_models.py` 里成员只有第 877 行的 GET）。
+
+**测试**（先改写死旧做法的三张，再补两张）：
+
+- `api/tests/integration/test_model_management_api.py` 第 743 行 `test_batch_availability_and_delete_partial_success`：名字里的 `partial_success` 去掉；前面冷却、解除、两个 422 的断言不动；第 784 至 793 行那段改成：409、`code == "CONFLICT"`、`details.failed` 只有 `ids["upstream_model_id"]`、`details.missing == ["does_not_exist"]`、文案里有「整批都没有删除」；`free` 那个模型还在列表里。
+- 同文件加一张公开模型的：`PATCH /api/v1/public-models/batch` 删两个，其中一个 id 不存在 → 409，存在的那个没被删。
+- `api/tests/integration/test_upstream_actions.py` 第 385 行 `test_batch_enable_disable_delete_with_per_item_report`：前半段启停逐条回报的断言不动；第 405 至 415 行改成 409、`details.failed[0]["id"] == ids["upstream_id"]`、`second` 还在（GET 回 200）。名字改成 `test_batch_enable_disable_report_per_item_and_delete_is_all_or_nothing`。
+- 同文件第 423 行的参数去掉 `"delete"`；另加一张：`delete` 带一个不存在的 id → 409。
+- 同文件第 101 行 `test_batch_delete_reports_per_key_and_keeps_the_last`：改成三步。第一次请求不变（两把存在的加一个不存在的）→ 409，上游还是 3 把密钥；去掉不存在的那个再发 → 200、`deleted == 2`、`items` 都是 `ok`；把最后一把删掉 → 409、文案里有「至少保留一把」、那把还在。第 140 行空列表回 422 的断言不动。
+
+现有的单行删除用例（两个文件里的删除保护）照旧通过。挂了先查是不是第 3、4 条改坏了，不是去放宽拦截。
+
+**我按判断定的，可否决**：全选密钥删除时，原来是删到只剩一把，现在是整批不删。依据是「删除收紧」和「至少保留一把」两条都要满足，而「删了 19 把、剩 1 把报错」正是一种混合结果。
 
 ---
 
 ## 工位乙 · 前端
 
-每做完一项，在 `web/` 下跑 `npm run typecheck`、`npm run lint`、`npm test`，以及 `node scripts/check-ui-foundation.mjs`、`node scripts/check-semantic-dirty.mjs`（下面称「五条命令」）。乙-6 要等甲-6 合入之后再做，它用的类型来自甲-6 重新生成的契约。
+每做完一项，在 `web/` 下跑 `npm run typecheck`、`npm run lint`、`npm test`，以及 `node scripts/check-ui-foundation.mjs`、`node scripts/check-semantic-dirty.mjs`（下面称「五条命令」）。乙-6 要等甲-6 合入之后再做，它用的类型来自甲-6 重新生成的契约。乙-8 同理，要等甲-8 合入之后再做。乙-7 不依赖别人。
 
 ### 乙-1 两道契约检查的 21 项失败
 
@@ -274,7 +336,7 @@
    - 422：弹窗不关，填的值保留；在弹窗里列出后端 `details.errors` 里的行和原因。
    - 409：弹窗不关，填的值保留；显示 `ConflictNotice`（`web/src/components/ui/conflict-notice.tsx`），`description` 写明有几个模型的价格在打开弹窗后被改过、是哪几个（`details.conflicts`）。「加载最新内容」刷新列表；弹窗的版本号是页面传进来的，列表刷新后就更新了，再提交一次即可。
    - 其它失败（包括下发失败的 502）：弹窗不关，填的值保留，按失败反馈显示原因。没生效就不出现「成功」两个字（ADR-037 第 2、3 条）。
-   - 这两个弹窗不再有「部分完成」，不再调 `announceSavePartial`。别处的批量启停、批量删除、密钥批量操作不动。
+   - 这两个弹窗不再有「部分完成」，不再调 `announceSavePartial`。别处的批量启停不动；批量删除（含密钥批量删除）见乙-8。
 4. `web/src/lib/pricing/document.ts`：第 24 至 31 行的 `ROW_FIELDS` 和第 40 至 47 行的 `PriceDocumentRow` 加上可选的 `version`（后端已经允许这个字段，前端发请求前的预校验要一致）；`web/src/lib/pricing/document.test.ts` 补一条。
 5. `web/src/lib/control-plane/memory-prices.ts` 第 30 行起的 `importPrices` 行为不用改，类型跟着重新生成的契约走，类型报错就改类型。
 
@@ -287,6 +349,41 @@
 3. 正常提交：提示「已生效」，列表里价格都变了。
 
 做不了浏览器验证就在回执里写明没做，不要写「应该可以」。
+
+### 乙-7 价目页「导入 JSON」按钮按两个权限显示（不依赖别人）
+
+`web/src/components/pricing/pricing-tab.tsx` 第 30 行的 `canImport={!isPending && can("upstream_models:write")}` 加上 `&& can("billing:cost")`。`web/src/components/pricing/price-io.tsx` 第 75 行的说明文字「导入需要写权限」改成「导入需要成本权限与上游模型写权限」。按钮保持禁用并写明原因的做法不变（ADR-044 通则第 1 条）。
+
+查过、不用改的两处：模型管理页的批量工具条只在有 `upstream_models:write` 时渲染（`web/src/pages/models.tsx` 第 571 行），里面的「批量改价」又只在有 `billing:cost` 时出现（第 594 行）；价目页的 JSON 编辑和它的保存只在两个权限都有时出现（`web/src/components/pricing/upstream-prices.tsx` 第 111 行的 `canEdit`，切换按钮在第 613 行）。
+
+这一行先于甲-7 合入也没关系，只是按钮提前按新口径显示。改完跑五条命令。
+
+### 乙-8 批量删除的界面（在甲-8 合入之后做）
+
+**现状**：三处界面各自把「部分完成」拼出来。模型管理页是 `web/src/components/models/availability.ts` 第 291 至 303 行的 `reportBatchResult`（有不存在的或失败的行就 `announceSavePartial`）；上游渠道页是 `web/src/pages/upstreams.tsx` 第 145 至 159 行（`toast.warning(… "部分完成")`）；上游详情的密钥表是 `web/src/components/upstreams/keys-panel.tsx` 第 536 至 551 行（`announceSavePartial`）。另外模型管理页发请求时就把勾选清掉了（`web/src/pages/models.tsx` 第 565 至 568 行、第 1040 至 1043 行）。
+
+**改法**：后端已经把名称和原因写进 409 的文案，前端不用再拼，只要去掉走不到的分支、失败时留住勾选。
+
+1. `availability.ts`：代码不用动。第 291 行的注释补一句：批量删除是整批成败，被拒时是 409，走 `onError`。
+2. `web/src/pages/models.tsx` 第 565 至 568 行、第 1040 至 1043 行的 `runBatch`：把紧跟在 `batch.mutate(...)` 后面的 `setSelected(new Set())` 挪进 `mutate` 的第二个参数，写成 `batch.mutate({ ids: Array.from(selected), action }, { onSuccess: () => setSelected(new Set()) })`。失败时勾选留着，操作者去掉删不掉的那几行再提交。
+3. `upstreams.tsx` 第 145 至 162 行：删掉 `failed` 那一段（第 149 至 155 行）和「部分完成」分支（第 157 至 159 行），留一句 `toast.success(BATCH_LABEL[vars.action] + "完成", { description })`。第 148 行 `missing` 那一句留着，启停仍然逐条。第 160 行清勾选不动，它本来就只在成功时执行。
+4. `keys-panel.tsx` 第 536 至 551 行：`onSuccess` 改成 `announceSaveApplied("已删除 " + result.deleted + " 把密钥")`，后面的 `setSelected`、`refresh` 不动；加一行 `onError: (error) => announceSaveFailed(error)`，与上面单把删除（第 518 行）一致。
+5. `web/src/lib/control-plane/memory-adapter.ts` 是开发用的内存版后端，三处跟着改成同样的口径：
+   - `bulkUpstreamModels`（第 706 至 729 行）：`delete` 时先按现在的判断（第 717 行，成员表里有引用）把拦下的、不存在的找齐；有就 `throw new ApiError(409, "CONFLICT", 文案, "", { failed, missing })`，一条都不删；都没有才删。
+   - `bulkPublicModels`（第 835 至 857 行）：`delete` 时有不存在的 id 就同样抛 409。
+   - `batchDeleteKeys`（第 296 至 312 行）：先查后写，有不存在的、或会删光的，抛 409，`details` 是 `{ items }`。
+   - `ApiError` 的参数顺序是 `(status, code, message, requestId, details)`（`web/src/lib/control-plane/errors.ts` 第 80 至 86 行），第四个传空字符串。
+6. 测试：`web/src/lib/control-plane/memory-models.test.ts` 第 55 至 66 行（「bulk 删除被引用的进 failed，其余进 changed」）改成断言抛 409、`um_05` 没被删；`web/src/lib/control-plane/memory-adapter.test.ts` 第 126 至 131 行改成：带 `uk_missing` 时抛 409、新建的那把还在；去掉它再删，`deleted` 是 1。
+
+`web/src/lib/control-plane/http-models.test.ts`（第 43、65 行）和 `http-adapter.test.ts`（第 153 行）测的是请求怎么拼，不动。两道契约检查和 `npm test` 里没有盯着这几处界面的断言（已查）。
+
+**页面验证**：起一套真的看三个场景（隔离端口加临时数据库，通用约定红线 2）：
+
+1. 模型管理页批量删三个上游模型，其中一个是某个公开模型的成员：整批没删，提示点名那一个，勾选还在。去掉它再删，两个都删了。
+2. 上游渠道页批量删两个，其中一个的模型仍被引用：同上。
+3. 上游详情的密钥表全选删除：一把没删，提示至少保留一把；取消勾选一把再删，其余删掉。
+
+做不了浏览器验证就在回执里写明没做。
 
 ---
 
@@ -363,7 +460,7 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 2. 第 307 行：目录树里还列着已删除的 `migrate_priority_v2`，删掉，与 `api/scripts/` 下实际的脚本对一下。
 3. 第 327 至 341 行的环境变量表补一行 `SLIPSTREAM_CORS_ORIGINS`：默认只允许 `http://localhost:5173` 与 `http://127.0.0.1:5173`；逗号分隔可以追加；不要写 `*`（详见 `SECURITY.md` 第 27 行）。读它的地方是 `api/src/l01_core/cors.py` 第 17 至 24 行。
 
-### 丁-3 `docs/DECISIONS.md` 两处
+### 丁-3 `docs/DECISIONS.md` 的状态行与注记
 
 决策原文是历史记录，不回改，只维护状态行、追加注记。行号会随注记增减而变，按 ADR 编号找。
 
@@ -371,6 +468,8 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 2. ADR-041 的后果里，提到 `docs/AUDIT-WEB.md` 里的路由数那一条。这份文档已归档。不改这一行，在 ADR-041 后果的末尾加一行注记，写明它现在的位置（先在 `docs/archive/` 下确认文件名）。
 3. ADR-037 的状态行末尾「待 W8 整改落实」：甲-2 合入之后改成「已实施（写日期）」。甲-2 没合入就不要动。
 4. ADR-020 末尾的修订注记（批量改价）里写着「待 W8 整改落实」：甲-6、乙-6 都合入之后改成「已实施（写日期）」。
+5. ADR-016 末尾的修订注记（价目导入的权限）里同样写着「待 W8 整改落实」：甲-7、乙-7 都合入之后改成「已实施（写日期）」。
+6. ADR-027、ADR-026 末尾的修订注记（批量删除）：甲-8、乙-8 都合入之后改成「已实施（写日期）」。ADR-026 那条里「全选时整批不删」如果被用户否决了，先停下来问 Lead，不要自己改口径。
 
 ### 丁-4 `docs/DELIVERY.md` 第 91 行（已知边界第 9 条）写准
 
@@ -404,6 +503,8 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
    - 乙-3：日志页「模型不一致」徽标能点开看到两个名字和提示。
    - 乙-4：通知中心把一条通知标为已读后，未读数减一；刷新后不会再变回去。
    - 甲-6、乙-6：批量改价时有一个模型的版本号已过期，整批未生效，弹窗不关，提示点名那个模型。
+   - 甲-7、乙-7：用一个没有 `billing:cost` 的自定义角色登录，价目页的「导入 JSON」是禁用的并写明原因；直接调 `POST /api/v1/prices/import` 回 403。
+   - 甲-8、乙-8：批量删除三个上游模型，其中一个是某个公开模型的成员，整批回 409、一个都没删，提示点名那一个，勾选还在；去掉它再删，两个都删了。上游详情的密钥表全选删除，一把没删，提示至少保留一把。
    - 丙：`tests/real_gateway` 12 个全过。
 5. 跑完再 `git status`，确认测试没有在仓库里留下没被忽略的文件。
 
@@ -419,8 +520,8 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 2. **票 36 依赖锁文件**：要 push 之后在 GitHub Actions 上跑 `freeze-deps` 工作流产出，只能用户触发。
 3. **三个列表的默认方向**（观察，请用户定）：上游渠道、上游模型、公开模型三张表现在默认按创建时间**升序**。十期之前所有行都在一页里，看不出问题；改成服务端分页之后，新建的行会落在最后一页。建议改成降序（最新在前）。用户同意的话，甲-3 表里三个「升序」改成「降序」，前端不用再动。
 4. **看板冷首开**：丁-4 只把措辞改准。要不要再压，由用户定。不建预聚合表的一个省事办法是：每次回流结束时在后台顺手把看板四个报表算一遍，冷首开就基本不出现在用户眼前，代价是每分钟多约 2.6 秒的后台计算。要做的话另开一票。
-5. **价目导入接口的权限口径**（观察，请用户定）：`POST /api/v1/prices/import` 只要求 `upstream_models:write`，而新建模型与单行改价还要求 `billing:cost`（`api/src/l06_api/routers_models.py` 第 251、427 行）。也就是没有 `billing:cost` 的账号改不了单个模型的价格，却能通过导入整批写入进价。界面上的按钮都按 `billing:cost` 隐藏了，只有直接调接口才碰得到。这是十期之前就有的口径（`docs/api-contract.md` 第 587、614 行），这一波不动。
-6. **其它批量操作仍是逐条成败**（请用户定）：批量启用、批量关闭、批量删除（`api/src/l06_api/routers_models.py` 第 933 行的 `_apply_batch`），以及密钥的批量测试、批量粘贴、批量删除，都是一个请求里逐条处理、逐条回报成败，失败的行不影响其余的行。批量冷却、批量启停「不整体失败」是 ADR-027 定的。这一波只按用户裁定收紧了批量改价，其余要不要一并改成整批成败，请用户定。
-7. **`.scratch/system-overhaul/evidence/`**（约 179 MB，审核时的脚本与日志）：删不删，用户定。
-8. **仓库外的残留**（`w10-venv` 约 156 MB、`w10-ag` 约 102 MB、`w10-eb` 约 14 MB、`w10-build-test` 约 3 MB、`w10-worktrees` 约 3 MB）：删不删，用户定。
-9. **ADR-043「已实施」的措辞**：等 CI 在 `main` 上第一次跑过之后核对。
+5. **`.scratch/system-overhaul/evidence/`**（约 179 MB，审核时的脚本与日志）：删不删，用户定。
+6. **仓库外的残留**（`w10-venv` 约 156 MB、`w10-ag` 约 102 MB、`w10-eb` 约 14 MB、`w10-build-test` 约 3 MB、`w10-worktrees` 约 3 MB）：删不删，用户定。
+7. **ADR-043「已实施」的措辞**：等 CI 在 `main` 上第一次跑过之后核对。
+
+2026-11-28 用户裁定之后，下面两件已经进了这一波，不再是开着的：价目导入接口的权限口径（甲-7、乙-7）；其它批量操作要不要收紧（批量删除进了甲-8、乙-8，批量启停和冷却按裁定保持逐条）。
