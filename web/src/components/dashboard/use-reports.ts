@@ -8,7 +8,6 @@ import type {
   TimeseriesReportOut,
 } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
-import { queryOptions } from "@/lib/query-options";
 import type { MarginReport, ReportWindow } from "@/lib/control-plane/operations/reports";
 
 import { timeWindowKey, timeWindowUsable, type TimeWindow } from "@/components/time-range-picker";
@@ -16,7 +15,6 @@ import { timeWindowBounds } from "@/components/time-range-picker/window";
 
 import { normalizeTimeseries } from "./report-types";
 import type {
-  HealthReport,
   HeatmapMetric,
   HeatmapRange,
   RevisionLike,
@@ -164,17 +162,6 @@ export function useReportsFlow({
         { signal },
       );
     },
-  });
-}
-
-/** 控制面健康：真实模式打 /api/v1/health，离线演示由内存适配器给等价 fixture。 */
-export function useControlPlaneHealth() {
-  return useQuery({
-    queryKey: ["reports", "health"],
-    queryFn: async ({ signal }): Promise<HealthReport> => {
-      return controlPlane.reports.health({ signal });
-    },
-    ...queryOptions.poll("slow", "list"),
   });
 }
 

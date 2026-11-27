@@ -84,15 +84,6 @@ export interface RevisionLike {
   previous_revision_id?: string | null;
 }
 
-/** 控制面健康响应（routers_health.py）。 */
-export interface HealthReport {
-  status: string;
-  ir_version: string;
-  adapter: string;
-  data_plane_port: number;
-  now_ms: number;
-}
-
 export interface ReportsOperations {
   overview(window: ReportWindow, options?: OperationOptions): Promise<ReportsOverviewOut>;
   timeseries(query: TimeseriesQuery, options?: OperationOptions): Promise<TimeseriesReportOut>;
@@ -102,7 +93,6 @@ export interface ReportsOperations {
   /** 毛利报表（billing:cost）：看板的毛利卡片与趋势只在有该权限时请求。 */
   margin(query: MarginQuery, options?: OperationOptions): Promise<MarginReport>;
   flow(query: FlowQuery, options?: OperationOptions): Promise<FlowReportOut>;
-  health(options?: OperationOptions): Promise<HealthReport>;
   /** GET /api/v1/config/revisions：看板只要最新几版，统一走列表信封。 */
   revisions(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<RevisionLike>>;
 }

@@ -232,3 +232,55 @@ def test_gateway_offline_boots_with_a_degraded_item(engine_and_sessionmaker, mon
     finally:
         monkeypatch.setenv("SLIPSTREAM_AG_ADMIN_ADDR", "off")
         reset_settings_cache()
+
+
+def test_secret_access_passes_at_startup_for_the_real_driver(engine_and_sessionmaker):
+    """票 74：真实驱动启动时把托管密钥目录收成 0700（POSIX）/无操作（Windows）。"""
+    _, factory = engine_and_sessionmaker
+    app = create_app(session_factory=factory, init_tables=False, jobs=False)
+    try:
+        degraded = {check.key: check for check in app.state.startup_report.degraded}
+        assert degraded["secret_access"].ok is True
+    finally:
+        app.state.instance_lock.release()
+
+
+def test_secret_access_degrades_without_refusing_startup(
+    engine_and_sessionmaker, monkeypatch, caplog
+):
+    """收不紧只记降级告警：控制台照常启动，密钥文件仍可用。"""
+    _, factory = engine_and_sessionmaker
+    from l03_adapters.agentgateway import credentials
+
+    monkeypatch.setattr(
+        credentials, "ensure_private_access", lambda config_dir: ("<keys> 无法收紧为 700",)
+    )
+    with caplog.at_level(logging.WARNING, logger="slipstream.startup"):
+        app = create_app(session_factory=factory, init_tables=False, jobs=False)
+    try:
+        assert app.state.startup_report.refused is False
+        degraded = {check.key: check for check in app.state.startup_report.degraded}
+        assert degraded["secret_access"].ok is False
+        assert "无法收紧" in degraded["secret_access"].detail
+        assert any("密钥" in record.message for record in caplog.records)
+    finally:
+        app.state.instance_lock.release()
+
+
+def test_driver_without_the_private_state_port_has_no_secret_access_item(
+    engine_and_sessionmaker, monkeypatch
+):
+    """fake/mock 这类不落密钥的驱动没有该项，启动报告不出现空壳降级项。"""
+    _, factory = engine_and_sessionmaker
+    monkeypatch.setenv("SLIPSTREAM_DATA_PLANE_ADAPTER", "fake")
+    reset_settings_cache()
+    try:
+        app = create_app(session_factory=factory, init_tables=False, jobs=False)
+        try:
+            degraded = {check.key: check for check in app.state.startup_report.degraded}
+            assert "secret_access" not in degraded
+        finally:
+            app.state.instance_lock.release()
+    finally:
+        monkeypatch.delenv("SLIPSTREAM_DATA_PLANE_ADAPTER", raising=False)
+        reset_settings_cache()

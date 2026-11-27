@@ -194,6 +194,41 @@ def _check_telemetry() -> tuple[StartupCheck, StartupCheck | None]:
     return bind_check, port_check
 
 
+def _check_secret_access(adapter: DataPlaneAdapter) -> StartupCheck | None:
+    """非必要项：托管密钥只给属主访问（W10 票 74 甲-3）。
+
+    可选端口：不落私有文件的驱动（fake/mock）没有 ensure_private_state，
+    这一项就不出现在启动报告里。POSIX 上把 keys/ 收紧为 0700、既有密钥
+    0600；收不紧只记降级，绝不阻止启动（文件仍可用，只是同机其他账号可能
+    读得到）。Windows 没有 chmod 语义，权限由目录 ACL 决定，适配器不模拟。
+    """
+    ensure = getattr(adapter, "ensure_private_state", None)
+    if ensure is None:
+        return None
+    try:
+        problems = tuple(ensure())
+    except Exception as exc:  # noqa: BLE001 - 降级项，启动检查不能自己把启动搞挂
+        return StartupCheck(
+            "secret_access",
+            "密钥文件权限",
+            False,
+            f"收紧密钥目录失败（{_safe_error_text(exc)}）；文件仍可用，但不保证仅属主可读",
+        )
+    if problems:
+        return StartupCheck(
+            "secret_access",
+            "密钥文件权限",
+            False,
+            "；".join(problems) + "；文件仍可用，但不保证仅属主可读",
+        )
+    detail = (
+        "托管密钥目录与密钥文件仅属主可访问"
+        if os.name == "posix"
+        else "Windows 不模拟 chmod，权限由目录 ACL 决定"
+    )
+    return StartupCheck("secret_access", "密钥文件权限", True, detail)
+
+
 def _check_gateway(adapter: DataPlaneAdapter | None = None) -> StartupCheck:
     """非必要项：启动时向基座网关问一次运行态（W10 票 55 甲-3）。
 
@@ -323,7 +358,14 @@ def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport
         _check_config_consistency(session_factory, adapter) if session_factory is not None else None
     )
     degraded = [
-        check for check in (port_check, _check_gateway(adapter), consistency) if check is not None
+        check
+        for check in (
+            port_check,
+            _check_gateway(adapter),
+            consistency,
+            _check_secret_access(adapter),
+        )
+        if check is not None
     ]
     return StartupReport(necessary=tuple(necessary), degraded=tuple(degraded))
 

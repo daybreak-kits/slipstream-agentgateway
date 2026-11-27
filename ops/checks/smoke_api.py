@@ -318,11 +318,8 @@ def main() -> int:
 
             c.check(f"GET {path}", check_nonempty)
 
-        def check_daily() -> None:
-            rows = items_of(c.ok(c.get("/api/v1/usage/daily")))
-            assert rows, "usage/daily empty"
-
-        c.check("GET /api/v1/usage/daily", check_daily)
+        # W10 起没有按天汇总接口（票 42 删除 GET /api/v1/usage/daily，ADR-033
+        # 连 user_daily 表一起删）：按天汇总改由报表接口查询时现算，这里不再探测。
 
         def check_unpriced() -> None:
             payload = c.ok(c.get("/api/v1/unpriced"))

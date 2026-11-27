@@ -41,9 +41,10 @@
   默认值 theme="system"。存于 `users.preferences_json`，不会混进运营设置列表（§2.1）。
 - `PUT /admin/auth/preferences` body `{theme}`；`theme` 只接受 light/dark/system，越界 422；
   旧的通知/简介字段已删除，再提交会因 extra="forbid" 返回 422。响应回显保存后的值。
-- 除 `/api/health`、`/admin/health`、`/admin/auth/login`、`/admin/auth/logout` 外，
-  所有 `/admin/*` 需要有效会话；未登录 / 已过期 / 伪造 cookie → 401 `UNAUTHORIZED`
-  「未登录或会话已失效」。
+- 免登录的只有 `/api/v1/health`（存活探针，只回 `{"status":"ok"}`）、
+  `/api/v1/auth/login`、`/api/v1/auth/logout`；其余接口（旧 `/admin/*` 表述与
+  `/api/v1/*` 同一套规则）都需要有效会话；未登录 / 已过期 / 伪造 cookie → 401
+  `UNAUTHORIZED`「未登录或会话已失效」。
 - 登录失败（用户不存在 / 密码错 / 账号禁用）统一 401「用户名或密码错误」；同一用户名或
   同 IP 60 秒内失败 5 次 → 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」。
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
@@ -138,7 +139,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /admin/health | 无 | 存活探针，200 即健康 |
+| GET | /api/v1/health | 无 | 存活探针：只回 `{"status":"ok"}`（票 74 起不再带适配器名/端口）；这些细节在登录后的 GET /api/v1/gateway/runtime |
 | GET | /admin/overview | reports:read | 别名，与 /admin/reports/overview 完全同构 |
 
 /admin/overview 接受可选 `from_ms`/`to_ms`，语义同 reports/overview。
@@ -524,6 +525,13 @@ AES-GCM 密文 + sk-...abcd 掩码。
 - 内置角色：`admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use`；分销商在此之上
   增加 `users:read/create/update` 与 `billing:subtree`。
+- `billing:subtree`（查看下级花费）的用途：把用量/花费/账本的可见范围从「本人」放大到
+  「自己节点及其全部下级用户」：用户树的可见范围（`user_tree` 的 `visible_ids`）与
+  `GET /api/v1/bills/my-spend?scope=subtree` 都以它为准。它**不是**看成本/毛利的权限：
+  成本与毛利始终要 `billing:cost`，没有该权限时响应里直接不出现成本字段；只有
+  `billing:subtree` 而没有 `billing:cost` 时，看得到下级的花费、看不到对应的成本。
+  内置角色里 `admin` 与 `reseller` 有它，`customer` 没有；它只放宽范围校验，不新增接口，
+  前端权限矩阵按 `GET /api/v1/permissions` 的注册表渲染。
 - 自定义角色 key 必须匹配 `^[a-z][a-z0-9_]{2,31}$`，权限必须是注册表里的键；授权只认权限键，
   不认角色名，所以自定义角色与内置角色等价。
 - 旧角色 key 不是 alias：`user`/`agent`/`owner`/`operator`/`viewer` 不在内置定义、契约或前端常量里；
@@ -566,7 +574,7 @@ legacy `/admin/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /admin/usage/events | 请求事件（分页），含 tokens/latency/status |
 | GET | /admin/usage/events/{event_id} | 单条事件详情 |
 | GET | /admin/usage/ledger | 账本分录（charge/topup/refund/adjust） |
-| GET | /admin/usage/daily | 按日聚合（user_daily） |
+| - | ~~/admin/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
 | POST | /admin/usage/pull | 立即触发 AG SQLite → usage_events 增量拉取（运维按钮） |
 
 ### 4.3 价格与对账

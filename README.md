@@ -103,7 +103,7 @@ python scripts/seed_demo.py
 python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 ```
 
-成功判据：另开终端访问 `http://127.0.0.1:3700/admin/health`，返回 `{"status":"ok","ir_version":"...","adapter":"agentgateway",...}`。
+成功判据：另开终端访问 `http://127.0.0.1:3700/api/v1/health`，返回 `{"status":"ok"}`（存活探针只回这一个状态；适配器名、IR 版本与数据面端口在登录后的 `GET /api/v1/gateway/runtime` 里）。
 
 ### 4）起管理台
 

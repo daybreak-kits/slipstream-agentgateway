@@ -1,32 +1,18 @@
-"""Control-plane health endpoint.
+"""控制面健康检查（存活探针）。
 
-ADR-029 (ticket 04): the data-plane port fact comes from the adapter's client
-contract, not from system settings — the system layer never spells a data-plane
-wire field itself.
+W7 乙-1（票 74）：这是唯一免登录的接口，所以它只回一个状态。适配器名、IR 版本与
+数据面端口都是部署细节，原本随这个免登录响应出去，现在挪到有会话门的
+GET /api/v1/gateway/runtime（字段名不变）。请求编号仍由全局中间件写在
+X-Request-Id 响应头里，统一信封要素不受影响。
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-
-from l01_core.settings import get_settings
-from l01_core.timeutil import now_ms
-from l02_domain.ir import IR_VERSION
-from l03_adapters.spi import DataPlaneAdapter
-from l06_api.deps import get_adapter
+from fastapi import APIRouter
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/api/v1/health")
-def health(adapter: DataPlaneAdapter = Depends(get_adapter)) -> dict:
-    settings = get_settings()
-    # The legacy wire field (byte-stable for the console) is adapter-owned: the
-    # contract supplies both key and value, so no system code hardcodes a port.
-    return {
-        "status": "ok",
-        "ir_version": IR_VERSION,
-        "adapter": settings.data_plane_adapter,
-        **adapter.client_contract().health_fields(),
-        "now_ms": now_ms(),
-    }
+def health() -> dict:
+    return {"status": "ok"}
