@@ -158,21 +158,22 @@ def _delete_batch(
     ]
     attempts = 0
     if keys:
-        attempts = int(
+        attempts = _rowcount(
             session.execute(
                 delete(RequestAttemptORM).where(RequestAttemptORM.correlation_key.in_(keys))
-            ).rowcount
-            or 0
+            )
         )
     session.execute(delete(UsageEventPayloadORM).where(UsageEventPayloadORM.event_id.in_(ids)))
-    events = int(
-        session.execute(
-            delete(GatewayUsageEventORM).where(GatewayUsageEventORM.event_id.in_(ids))
-        ).rowcount
-        or 0
+    events = _rowcount(
+        session.execute(delete(GatewayUsageEventORM).where(GatewayUsageEventORM.event_id.in_(ids)))
     )
     session.commit()
     return events, attempts
+
+
+def _rowcount(result: Any) -> int:
+    """Deleted-row count; only a cursor result has rowcount, so read it defensively."""
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 def _mark_run(session: Session, status: str) -> None:
