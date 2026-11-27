@@ -229,7 +229,7 @@ node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3
 | 17 | 分流图重设计 | 阶段轴右侧、搜索左侧、隐藏块删除、后端 `focus`/`q`/`top_n` | `check-flow-mock.mjs` 8 PASS |
 | 18/19 | 模型试验参数 | `reasoning_effort` 七档（default 不传）、`stop`（至多 4 条）/`top_k` 转发、max_output_tokens 后端兜底 | pytest `test_dataplane_contract.py` |
 | 20 | 术语/破折号 | 产品名统一、em/en dash 棘轮（`terminology_baseline.json`） | `terminology_audit.mjs` PASS |
-| 21 | 角色迁移 | key `admin`/`customer`/`reseller`，无 alias；`api/scripts/migrate_roles_w6.py` | pytest `test_role_migration.py` + `test_role_key_audit.py` |
+| 21 | 角色迁移 | key `admin`/`customer`/`reseller`，无 alias；迁移脚本曾在 `api/scripts/migrate_roles_w6.py`（W7 清理时已删除，旧库用 W10 基线重建） | pytest `test_role_migration.py` + `test_role_key_audit.py` |
 
 ## 20. W7 登录渐变视觉门禁（2026-11-22，票 13）
 
