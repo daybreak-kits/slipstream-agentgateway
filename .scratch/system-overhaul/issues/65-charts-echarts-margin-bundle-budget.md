@@ -6,7 +6,7 @@
 
 **Blocked by:** 60（右上角两个状态、系统状态分区、日志页的回流说明与刷新、通知中心的数据源）、61（配置版本页：默认不含自动调整、文字对比、回滚走保存反馈）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w5-ui-onboarding-feedback.md` 工位丙的丙-1、丙-2、丙-5。
 
