@@ -35,7 +35,7 @@ gateway_usage_events（不可变事实，event_id 唯一）
 ```
 
 > W10 数据层重设计（ADR-033，票 42）：`cost_daily` / `user_daily` 两张日聚合表与
-> `GET /admin/usage/daily` 已删除，按天汇总改为查询时即时计算（与 ADR-022 一致）；
+> `GET /api/v1/usage/daily` 已删除，按天汇总改为查询时即时计算（与 ADR-022 一致）；
 > 上面的两个日聚合箭头只表示历史口径。
 
 ## 4. 表结构
