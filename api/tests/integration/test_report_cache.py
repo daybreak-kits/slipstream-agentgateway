@@ -20,7 +20,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import event
-
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l03_adapters.spi import UsageCursor, UsagePage
@@ -56,7 +55,9 @@ class _StubAdapter:
 
     def usage(self, cursor: UsageCursor | None) -> UsagePage:
         self.calls += 1
-        return UsagePage(events=(), next_cursor=UsageCursor(self.next_cursor) if self.next_cursor else None)
+        return UsagePage(
+            events=(), next_cursor=UsageCursor(self.next_cursor) if self.next_cursor else None
+        )
 
 
 def _seed(factory, events: list[dict], *, user_id: str = "usr_cache") -> None:
@@ -150,7 +151,9 @@ def test_second_identical_request_never_reads_the_usage_table(
     assert second.json() == first.json(), url
 
 
-def test_a_different_window_is_a_different_entry(client, engine_and_sessionmaker, fixed_now) -> None:
+def test_a_different_window_is_a_different_entry(
+    client, engine_and_sessionmaker, fixed_now
+) -> None:
     engine, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_cache_scope"}])
     narrow = client.get(f"/api/v1/reports/overview?from_ms={FROM_MS}&to_ms={TO_MS}")

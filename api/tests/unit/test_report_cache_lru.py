@@ -72,6 +72,4 @@ def test_make_key_carries_route_user_scope_and_every_parameter() -> None:
     assert report_cache.make_key("overview", "usr_a", "scope:x", {"from_ms": 0, "to_ms": 1}) != base
     assert report_cache.make_key("overview", "usr_a", "all", {"from_ms": 0, "to_ms": 2}) != base
     # Parameter order does not create a second key for the same request.
-    assert report_cache.make_key(
-        "overview", "usr_a", "all", {"to_ms": 1, "from_ms": 0}
-    ) == base
+    assert report_cache.make_key("overview", "usr_a", "all", {"to_ms": 1, "from_ms": 0}) == base
