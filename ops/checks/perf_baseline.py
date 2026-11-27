@@ -758,6 +758,7 @@ def _measure_real_gateway(
         name: os.environ.get(name)
         for name in (
             "AG_BINARY",
+            "SLIPSTREAM_AG_BINARY",
             "SLIPSTREAM_AG_CONFIG_DIR",
             "SLIPSTREAM_DATA_PLANE_CONFIG_DIR",
             "SLIPSTREAM_AG_LLM_PORT",
@@ -772,6 +773,9 @@ def _measure_real_gateway(
     os.environ.update(
         {
             "AG_BINARY": str(binary_path),
+            # 应用侧读的是 SLIPSTREAM_AG_BINARY（适配层命名空间）；AG_BINARY 只给
+            # 测试夹具/量法自己用。两个都指到同一份副本，校验才会真的执行。
+            "SLIPSTREAM_AG_BINARY": str(binary_path),
             "SLIPSTREAM_AG_CONFIG_DIR": str(config_dir),
             # 中性名优先于历史别名（settings 的迁移规则），两个都要指到同一个目录。
             "SLIPSTREAM_DATA_PLANE_CONFIG_DIR": str(config_dir),
@@ -815,6 +819,7 @@ def _measure_real_gateway(
         if warmup.status_code != 200:
             raise SystemExit("真实网关首次下发失败：" + warmup.text[:600])
         version = int(warmup.json().get("version", version))
+        validation_note = _latest_validation_note(factory)
         values: list[float] = []
         statuses: list[int] = []
         enabled = False
@@ -836,7 +841,8 @@ def _measure_real_gateway(
             + str(llm_port)
             + "，管理监听回环 "
             + admin_addr
-            + "，每次保存都走 --validate-only + 原子写 + 读回确认"
+            + "，每次保存都走 --validate-only + 原子写 + 读回确认；最近一次校验备注："
+            + (validation_note or "（空）")
         )
         if any(status != 200 for status in statuses):
             note += "；非 200：" + ",".join(str(status) for status in statuses)
@@ -1171,6 +1177,19 @@ def main(argv: list[str] | None = None) -> int:
     if failures and not args.report_only:
         return 1
     return 0
+
+
+def _latest_validation_note(factory: Any) -> str:
+    """最近一版配置的校验备注：能证明 --validate-only 真的跑了，而不是被跳过。"""
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from l04_repo.orm import ConfigRevisionORM  # noqa: PLC0415
+
+    with factory() as session:
+        row = session.scalars(
+            select(ConfigRevisionORM).order_by(ConfigRevisionORM.created_at_ms.desc()).limit(1)
+        ).first()
+    return str(row.validation_note) if row is not None else ""
 
 
 def _event_count(factory: Any, upstream_model_id: str) -> int:
