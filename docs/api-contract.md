@@ -20,7 +20,7 @@
 
 五期同步（W5，2026-11-21）：模型探测 `POST /api/v1/upstreams/{id}/models/probe` 与「模型拉取」`discover-models` 术语分工（ticket 05）；请求尝试链 `GET /api/v1/logs/{event_id}/attempts` 与日志行 `requested_model/attempts_count/has_attempts/last_failure_status/last_failure_error_type/last_failure_error_message`（ADR-028、ticket 03/04）；公开模型单事务整页保存（ticket 12，旧 `PUT /api/v1/public-models/{id}/targets` 删除）；报表分流隐藏阶段后端 `collapse` 投影（ticket 01）；冷却单次/周期互斥 409（ticket 02，ADR-027）；多密钥 `keys/*.key` 白名单清理（ticket 16，ADR-026 补记）。
 
-六期同步（W6，2026-11-21）：系统与基座网关边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无基座网关时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /api/v1/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py`）。
+六期同步（W6，2026-11-21）：系统与基座网关边界（ADR-029，`docs/SYSTEM-BOUNDARY.md`）：connection/health/playground 端点来自适配器 `client_contract()`（ticket 04），日志正文走 `read_log_payload` 端口（ticket 02）；错误治理（ticket 07）：500 也返回 JSON 信封（含 `request_id`），无基座网关时日志正文/用量拉取返回 503 `DATA_PLANE_UNAVAILABLE`；每日状态检查 `GET /api/v1/system-status`（ticket 08）；报表分流生产规模收窄参数 `focus`/`q`/`top_n`（ticket 17，默认值输出逐字节不变）；模型试验 `reasoning_effort` 七档与 `stop`（至多 4 条）/`top_k` 真实转发（ticket 18/19）；角色 key 迁移为 `admin`/`customer`/`reseller`，旧 key `user`/`agent` 不保留 alias（ticket 21，迁移脚本 `api/scripts/migrate_roles_w6.py` 已在 W7 删除，旧库直接用 W10 基线重建）。
 
 ## 0. 通用约定
 
@@ -95,12 +95,12 @@
   档位的唯一来源是 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`，生成器输出到
   `web/src/generated/contract.ts:PAGE_SIZE_TIERS`，前端分页器不再复制一份。
 - `offset` ≥ 0，负数 → 422。
-- 返回形态（2026-11-17 03:27 Lead 实测确认，前端不得再猜）：
-  - **列表型：裸数组 `[item, ...]`**：upstreams / upstream-models /
-    public-models / model-targets / users / api-keys / availability-rules /
-    config/revisions / cost/entries / charge/entries / prices/*。
-  - **分页信封：只有两处** `/api/v1/logs` 与 `/api/v1/audit-logs`，
-    `{"items": [...], "total": <int>, "next_offset": <int|null>}`（next_offset=null 表示末页）。
+- 返回形态（W10 票50 统一）：
+  - **列表接口一律使用列表信封** `{items, total, total_capped, next_offset}`：upstreams / upstream-models /
+    public-models / model-targets / users / api-keys / availability-rules / config/revisions /
+    logs / audit-logs / ledger / prices/public-models 等；`next_offset=null` 表示末页。
+  - `total_capped=true` 只用于日志、账本、审计三类大表，`total` 封顶 10000，前端显示「总计 1 万条以上」；
+    其余列表 `total` 精确。
   - **自定义对象**：reports/overview（扁平）、reports/trend、reports/flow、settings（{items}）。
 - 嵌入式字段：public-models 列表项默认嵌 `targets[]`（`?with_targets=false` 可关）；
   upstream-models 列表项嵌 `upstream_name`。
@@ -371,7 +371,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 ### 3.2 上游 upstreams
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /api/v1/upstreams | upstreams:read | 列表；每项含 `has_api_key`（由密钥行数量派生，`has_api_key == key_count > 0`；只统计 `upstream_keys` 行，**不再回退退役的 `upstreams.api_key_enc` 镜像**，未迁移旧库返回 false/0，前端提示运行 `scripts/migrate_multikey_v2.py`）、`key_count`、`model_count`、`last_probe` |
+| GET | /api/v1/upstreams | upstreams:read | 列表；每项含 `has_api_key`（由密钥行数量派生，`has_api_key == key_count > 0`；只统计 `upstream_keys` 行，**不再回退退役的 `upstreams.api_key_enc` 镜像**，未迁移旧库返回 false/0；该迁移脚本已在 W7 删除，旧库直接用 W10 基线重建）、`key_count`、`model_count`、`last_probe` |
 | POST | /api/v1/upstreams | upstreams:write | body {name?, alias?, base_url, api_style, api_key, transforms?, max_buffer_bytes?}；命名规则见下 |
 | GET | /api/v1/upstreams/{upstream_id} | upstreams:read | 详情（含密钥数、模型数、最近探测、`api_style_source`） |
 | PATCH | /api/v1/upstreams/{upstream_id} | upstreams:write | 可改 name/base_url/api_style/enabled；`name` 可选（缺省或空白=不改名，显式改名重名 422）；api_style 同创建一样接受 `auto`，落库前解析为具体风格 |
@@ -443,7 +443,7 @@ W4-H 兑入语义：
 | --- | --- | --- | --- |
 | GET | /api/v1/my/models | 仅登录会话 | 登录用户可查**所有启用中的公开模型**的参数合集：`[{name, model_type, parameters{9 键规范块}, sources[]}]`，成员按 priority 升序合并（首个启用成员打底，后者只填空键）。**不含任何成本/倍率/价格键**；演练场参数面板与「我的」页消费 |
 
-批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交；`delete` 例外（W8）：整批成败——任何一行删不掉（仍被人工公开模型引用）或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记）。
+批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交；`delete` 例外（W8）：整批成败：任何一行删不掉（仍被人工公开模型引用）或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记）。
 
 不变量（`api/src/l02_domain/validation.py` + 渲染器双重校验）：每个公开模型至少一个启用目标；
 failover 目标 `priority` 为正整数（升序优先，同值=同层）；weighted 目标 `weight` 为正整数，
@@ -537,8 +537,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
 - 自定义角色 key 必须匹配 `^[a-z][a-z0-9_]{2,31}$`，权限必须是注册表里的键；授权只认权限键，
   不认角色名，所以自定义角色与内置角色等价。
 - 旧角色 key 不是 alias：`user`/`agent`/`owner`/`operator`/`viewer` 不在内置定义、契约或前端常量里；
-  分配一个没有对应 `admin_roles` 行的旧 key 返回 422。升级必须先运行
-  `scripts/migrate_roles_w6.py --apply`，由脚本重命名/合并数据库里的旧行。
+  分配一个没有对应 `admin_roles` 行的旧 key 返回 422。迁移脚本已在 W7 删除；旧库直接用 W10 基线重建，新库不需要迁移。
 
 ## 4. 报表、用量与计费
 
@@ -568,34 +567,33 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /api/v1/reports/timeseries?range=7d&bucket=auto&dimension=combo&metric=&metrics=&top_n=10&tz= | {range, bucket, dimension, metric, metrics:[...], from_ms, to_ms, timezone, currency, points:[{bucket_start_ms, label, total, values}], members:[{id, label, total, share, requests, tokens, cost_micro, charge_micro, totals?}], totals:{requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, tokens, cost_micro, charge_micro, error_count, active_minutes}, metric_total, folded_members, fx_missing, estimate_note}。dimension ∈ combo/upstream/channel（综合模型/上游模型/上游渠道）；**`metrics=cost_micro,charge_micro` 逗号多指标一次返回**：points[].values 变为 {member_id:{<metric>:value}}，members 增 `totals:{<metric>:total}`；单数 `metric` 向后兼容（values 为 {member_id:value} 平面结构）；top_n 1..50，超出排名的成员折叠为 `other:<dimension>`（label「其他（N）」） |
 | GET | /api/v1/reports/heatmap?range=7d\|30d\|365d&metric=tokens\|cost\|spend&tz= | {range, mode:"weekday_hour"\|"date_hour", metric, from_ms, to_ms, timezone, currency, columns:[{key,label}×24], rows:[{key, label, values:[24]}], max, total, fx_missing, estimate_note}。7d=星期×小时，30d/365d=日期×小时 |
 | GET | /api/v1/reports/flow?range=&metric=&from_ms=&to_ms=&tz=&collapse=&focus=&q=&top_n= | 五段桑基 `{metric, nodes, node_meta, links:[{source, target, requests, tokens, value, cost_micro?, charge_micro?}], stages, totals, range, from_ms, to_ms, timezone, currency, fx_missing, estimate_note}`。`collapse` 为逗号分隔的阶段 id（`user,key,model,upstream,channel`，去重、忽略空白项），服务端按完整五元组路径投影：隐藏阶段从路径中删除、其余可见阶段按原顺序连边，节点/边与金额严格守恒（charge 只记首条可见边、cost 只记末条可见边、totals 按完整路径累计一次），`stages` 只返回可见段；未知阶段 → 422 `VALIDATION_ERROR`，details `{collapse, allowed:[user,key,model,upstream,channel]}`；隐藏后少于 2 段 → 422，details `{collapse}`（即最多隐藏 3 段）。`metric` 只认 `requests`/`tokens`，其它值静默回退 `requests`（不 422）。**W6 ticket 17 生产规模收窄三参数**（全部可选，缺省=no-op，默认输出与旧五段实现逐字节一致；先 `collapse` 投影，再 `q` → `focus` → `top_n`）：`focus=<node id>` 只保留该节点及祖先+后代闭包链（未知 id 得到空子图）；`q=<文本>` 对节点 label 不区分大小写子串匹配，保留全部命中及其闭包链；`top_n=<n>` 每个可见阶段按指标值保留前 n 个节点、其余折叠为一个 `other:<stage>` 合成节点（0=关闭，负数 → 422 `VALIDATION_ERROR`；折叠只重挂边端点，路径边数与金额锚点守恒，搜索链不会被 top_n 削掉）。子图内边值仍是聚合窗口口径；`stages`/`totals` 恒为完整窗口值。显式 `from_ms/to_ms` 成对窗口优先于 `range`，回显 `range="custom"`。 |
-| GET | /api/v1/reports/margin | {from_ms, to_ms（回显实际生效窗口；省略/<=0 = 全时段，to_ms 取 now+1ms）, report_currency, by_currency:{<cur>:{charge_micro, cost_micro, margin_micro, fx_rate_micro_to_report}}, report_currency_margin_micro, report_currency_charge_micro, report_currency_cost_micro, fx_missing:[string], estimate_note}。报表币种自身 fx_rate=1000000（无需快照）；外币缺汇率时总额为 null 且列出 fx_missing，补 PUT /api/v1/fx 后立即折算；失败请求的空币种行不计入任何桶 |
+| GET | /api/v1/reports/margin | {from_ms, to_ms（回显实际生效窗口；省略/<=0 = 全时段，to_ms 取 now+1ms）, report_currency, by_currency:{<cur>:{charge_micro, cost_micro, margin_micro, fx_rate_micro_to_report}}, report_currency_margin_micro, report_currency_charge_micro, report_currency_cost_micro, fx_missing:[string], estimate_note}。报表币种自身 fx_rate=1000000（无需快照）；外币缺汇率时总额为 null 且列出 fx_missing，补 PUT /api/v1/settings/fx 后立即折算；失败请求的空币种行不计入任何桶 |
 
 ### 4.2 用量
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /api/v1/usage/events | 请求事件（分页），含 tokens/latency/status |
-| GET | /api/v1/usage/events/{event_id} | 单条事件详情 |
-| GET | /api/v1/usage/ledger | 账本分录（charge/topup/refund/adjust） |
+| GET | /api/v1/logs | logs:read | 请求日志列表，统一列表信封 `{items,total,total_capped,next_offset}`；支持 `query`/`q`/`from_ms`/`to_ms`/`has_error`/`sort`/`order`/`page_size`/`offset`，`page_size` 只接受 25/50/100/200（默认 50） |
+| GET | /api/v1/logs/query-syntax | logs:read | 日志查询词法目录（帮助弹窗与服务端解析同一份） |
+| GET | /api/v1/logs/{event_id} | logs:read | 单条日志详情（金额按 §0.5 字段过滤；正文/诊断另行取） |
+| GET | /api/v1/logs/{event_id}/attempts | logs:read | 尝试链：只收真实上游调用（不含 `/response` 合成尝试） |
+| GET | /api/v1/ledger | ledger:read | 合并后的余额账本（charge/topup/refund/adjust），统一列表信封；支持 `user_id`/`kind`/`from_ms`/`to_ms`/`q`/`sort`/`page_size`/`offset`；跨分支 403 |
 | - | ~~/api/v1/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
-| POST | /api/v1/usage/pull | 立即触发 AG SQLite → usage_events 增量拉取（运维按钮） |
+| POST | /api/v1/usage/pull | logs:pull | 立即触发 AG SQLite → usage_events 增量拉取，返回 `{added,skipped,reason,pulled_at_ms,last_success_at_ms}`（运维按钮） |
 
 ### 4.3 价格与对账
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET/POST | /api/v1/prices/upstream | 缓存价（挂 `upstream_model_id` + item，版本自动 +1；ADR-030，旧 vendor+model 键已删） |
-| GET/POST | /api/v1/prices/charge | 对外计费价（mode=markup 万分比 12000=1.2x，或 fixed） |
-| GET | /api/v1/prices/public-models | prices:read | **公开模型售价**（裸数组，只读派生）：按成员上游模型成本 × 倍率加权平均实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效 |
-| GET | /api/v1/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=模型行）：见下方「价目 JSON 导入/导出」 |
-| POST | /api/v1/prices/import | billing:cost、upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
+| GET | /api/v1/prices/public-models | prices:read | **公开模型售价**（只读派生，统一列表信封）：按成员上游模型成本 × 倍率实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效；支持 `q`/`sort`/`page_size`/`offset`/`ids`（最多 200 个） |
+| GET | /api/v1/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=上游模型行）：见下方「价目 JSON 导入/导出」 |
+| POST | /api/v1/prices/import | billing:cost、upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」；逐行可带 `version`，对不上整批 409 `details.conflicts` |
 | - | ~~/api/v1/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
-| GET | /api/v1/cost/entries | 上游成本分录（status: ok\|unpriced） |
-| GET | /api/v1/charge/entries | 用户计费分录（status: ok\|unpriced\|free） |
-| GET/PUT | /api/v1/fx | 汇率快照（USD→CNY，rate_micro） |
+| GET/PUT | /api/v1/settings/fx | settings:read / settings:write | 报表币种与汇率（`report_currency`、`fx_mode`、`fx_rates_json`；旧 `/api/v1/fx` 已删） |
+| POST | /api/v1/settings/fx/sync | settings:write | 立即从接口同步汇率，返回 `{ok,result{updated,missing,failed,detail},run,rates,job}` |
 
 #### 价目 JSON 导入/导出（ADR-020）
 
 数据源=**上游模型行**（`cost_input_per_1m` / `cost_output_per_1m` / `markup`，现行权威），两请求体同构。
-**v1 不含缓存价**：缓存价仍走 `/api/v1/prices/upstream` 版本化端点维护，导出文件 `meta.cache_prices` 恒为
+**v1 不含缓存价**：缓存价在上游模型行的 `cache_read_per_1m` / `cache_write_per_1m` 列维护，导出文件 `meta.cache_prices` 恒为
 `"not_included_v1"`。金额为字符串（成本 6 位小数，倍率 4 位小数）；未配价导出为 `null`。无 `billing:cost`
 权限的调用方，导出响应中成本/倍率键被中央过滤整体剔除（§0.5）。
 
@@ -721,9 +719,9 @@ body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | /api/v1/bills/my-spend?range=30d&scope=self\|subtree&user_id=&tz= | billing:spend（subtree 另需 billing:subtree，客户 403）。返回 {range, bucket, timezone, from_ms, to_ms, scope, all_users, user:{id,name,role}\|null, summary:{charges/costs/margins per currency + report_currency 汇总}, series:[{start_ms,label,...}], by_user:[...], by_model:[...]}：登录者本人节点或可见子树的花费/成本/毛利聚合；`user_id` 用于子树页切换分支（须可见）。比值/占比由前端计算 |
-| GET | /api/v1/billing/ledger?page_size=&offset= | ledger:read。**逐请求金额台账**（裸数组）：每条用量事件的 cost（成本账）/ charge（花费账）/ margin = charge - cost / markup = charge÷cost（cost 为 0 或未配价时 null）；按 created_at_ms 降序；金额字段过 §0.5 字段级过滤，无 billing:cost 时 cost/margin 键缺失 |
+| GET | /api/v1/ledger?user_id=&kind=&from_ms=&to_ms=&q=&sort=&page_size=&offset= | ledger:read。合并后的余额账本（列表信封）：charge/topup/refund/adjust；每条含金额与 `balance_after_micro`；按 `created_at_ms desc, id desc` 稳定排序；跨分支 403；金额字段过 §0.5 字段级过滤 |
 
-## 5. 前端旧路径 → 契约基准（t7 修复清单）
+## 5. 前端旧路径 → 契约基准（t7 历史清单，部分目标已删除，仅保留追溯）
 
 下表是 t7 当时的旧调用与当时的基准路径，前缀都写作 `/admin`；十期（W10，ADR-039）起前缀统一为 `/api/v1`，旧前缀没有兼容别名，表内路径按下面前缀替换后理解。
 
@@ -765,10 +763,7 @@ loadtest（压测环境，客户 `customer`）。默认密码 admin12345，可�
 settings 六个可编辑键均已有值：base_currency=USD、timezone=Asia/Shanghai、
 log_retention_days=30、audit_retention_days=180、default_tokens_per_minute=60000、default_concurrency=8。
 另有策略/护栏/MCP 三份可编辑样例（policy_config / guardrail_config / mcp_config）与
-`priority_semantics=v2` 标记。旧库升级：priority 语义用 `PYTHONPATH=src python scripts/migrate_priority_v2.py`，
-多密钥（`upstreams.api_key_enc` 镜像 → `upstream_keys` 行）用 `scripts/migrate_multikey_v2.py`；该脚本是旧库密钥可用的唯一路径：读取路径（`key_count`/`list_keys`/`has_api_key`）只认 `upstream_keys` 行，未迁移旧库返回 0 / 空列表（不再合成「默认密钥」行），前端据此提示运行迁移。两者均先 dry-run
-再 `--apply`，已有 v2 标记时是 no-op。新库无需执行多密钥迁移（`init_db` 建库即带 `upstream_keys`，
-seed/CRUD 只写密钥行），跑脚本只会补 `multikey_semantics=v2` 标记。
+`priority_semantics=v2` 标记。旧库升级：`migrate_priority_v2.py`、`migrate_multikey_v2.py`、`migrate_roles_w6.py` 均已在 W7 清理时删除；读取路径（`key_count`/`list_keys`/`has_api_key`）只认 `upstream_keys` 行，旧库直接用 W10 基线重建（`init_db` 建库即带 `upstream_keys`，seed/CRUD 只写密钥行）；新库无需执行任何迁移脚本。
 
 自检：`python ops/checks/smoke_api.py`（需先起 3700 并已 seed）。当前基线实测 **40/40 通过**
 （含登录、未认证 401、伪造头、限流、logout；smoke 脚本共 30 个 check 调用点，其中两个循环展开后
@@ -797,7 +792,7 @@ HTTPS + `SameSite=None; Secure`，本 ticket 不启用。
 所有示例共用：
 
 ```bash
-B=http://127.0.0.1:3700/admin
+B=http://127.0.0.1:3700/api/v1
 J=.slipstream-cookies.txt
 curl -s -c "$J" -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin12345"}' $B/auth/login
@@ -805,62 +800,35 @@ curl -s -c "$J" -H 'Content-Type: application/json' \
 
 除登录/健康检查外，后续请求都带上会话 cookie（`-b "$J"`）。
 
-### 8.1 裸数组类
+### 8.1 列表信封类
 
 ```bash
-curl -s -b "$J" $B/public-models | head -c 400
+curl -s -b "$J" $B/public-models | head -c 500
 ```
 ```json
-[{"id":"pmdl2b8568b4cad44dcb9cfd8e269526c69a","name":"glm-5.3","routing_mode":"failover",
-  "note":"旗舰对话模型，三层降级","enabled":true,"created_at_ms":1794875743970,
-  "targets":[{"target_upstream_model_id":"umdlf8166bfcd98a4dcaaee3c1521170d2ac","priority":1,"weight":0,"conditions":""}]}]
-```
-
-```bash
-curl -s -b "$J" $B/upstream-models | head -c 300
-```
-```json
-[{"id":"umdlf8166bfcd98a4dcaaee3c1521170d2ac","upstream_id":"upse0e2183aa0f9491c9aea8f42d25b30b4",
-  "name":"glm-5.3","model_type":"chat","enabled":true,"created_at_ms":1794875743938,
-  "upstream_name":"open-bigmodel-cn"}]
+{"items":[{"id":"pmdl2b8568b4cad44dcb9cfd8e269526c69a","name":"glm-5.3",
+  "routing_mode":"failover","note":"旗舰对话模型，三层降级","enabled":true,
+  "created_at_ms":1794875743970,"targets":[{"target_upstream_model_id":"umdlf8166bfcd98a4dcaaee3c1521170d2ac",
+  "priority":1,"weight":0,"conditions":""}]}],
+ "total":24,"total_capped":false,"next_offset":null}
 ```
 
 ```bash
-curl -s -b "$J" $B/api-keys | head -c 250
+curl -s -b "$J" $B/logs?page_size=25 | head -c 500
 ```
 ```json
-[{"id":"key5cc268df0bfc449e90c43512f97f590c","user_id":"useraae59a05152f401a8b495848a6747cdc",
-  "mask":"sk-...3CAM","key_suffix":"3CAM","status":"active","created_at_ms":1794875744037}]
+{"items":[{"id":"evt_...","created_at_ms":1794875743970,"request_model":"glm-5.3",
+  "http_status":200,"duration_ms":812,"cost_micro":3127,"charge_micro":3753}],
+ "total":10000,"total_capped":true,"next_offset":25}
 ```
 
 ```bash
-curl -s -b "$J" $B/config/revisions | head -c 300
+curl -s -b "$J" $B/ledger?page_size=25 | head -c 400
 ```
 ```json
-[{"id":"revdde11c6c2dac411cb3d9f0ebb123b8c9","artifact_hash":"16258127...",
-  "adapter_id":"agentgateway","operator":"李四","reason":"新增 qwen-max 权重路由与冷却规则",
-  "status":"active","previous_revision_id":"rev0afed7d6ad4d486f9c2e4b4f67fd59c0","created_at_ms":1794832543844},
- {"id":"rev0afed7d6ad4d486f9c2e4b4f67fd59c0","operator":"张三","status":"superseded"}]
-```
-
-```bash
-curl -s -b "$J" $B/cost/entries | head -c 260
-```
-```json
-[{"id":"costea54fabaf41e42a49745f94d93880156","gateway_event_id":"seed_evt_6_000",
-  "upstream_model_id":"umdl2ab50a3a654f4810ac5c84390846b87a",
-  "input_tokens":3037,"output_tokens":218,"amount_micro":3127,"currency":"CNY",
-  "price_version_id":"uprdbe3b2bbae19400ea254bcfe9c60920d","status":"ok"}]
-```
-
-```bash
-curl -s -b "$J" $B/charge/entries | head -c 260
-```
-```json
-[{"id":"chge1e68d98c2004e0f80eaf0ee34e3637e","gateway_event_id":"seed_evt_6_000",
-  "user_id":"user6201055a3b49479d9dd2b27cc250a966","public_model_id":"pmdl2b8568b4cad44dcb9cfd8e269526c69a",
-  "input_tokens":3037,"output_tokens":218,"amount_micro":3753,"currency":"CNY",
-  "price_version_id":"cpr7f1abcbb4ed44c84b51531eef8e17c6a","status":"ok"}]
+{"items":[{"id":"ledg_...","kind":"charge","amount_micro":3753,
+  "balance_after_micro":1240000,"created_at_ms":1794875743970}],
+ "total":10000,"total_capped":true,"next_offset":25}
 ```
 
 ```bash

@@ -38,7 +38,7 @@
   2. 协议名在适配层（api/src/l03_adapters/agentgateway/usage.py 的 _provider_fact）置空，真实 wire 值只留在 raw_json；任何按 provider 列读数据的旧代码都会看到空串。
   3. 没有 correlation_key 的历史行/演示行按票 40 口径保留 wire 里的 display provider，不再尝试解析接入点。
 - **票 43 的环境限制**：从 junction 启动 agentgateway.exe 时子进程写不了 config.yaml 与 SQLite，必须用普通路径的二进制副本（本机 C:/Users/microsoft/worksapce/webdev/w10-ag/agentgateway.exe）并设 AG_BINARY。
-- **票 49 的 PG 文档密码偏差**：README 与 docs 里 PG 测试库示例密码写成 slw10_test，实际容器口令是 slw10-pgtest（连错会 FATAL: password authentication failed for user "postgres"）。W7 文档对齐时修。
+- **票 49 的 PG 文档密码偏差**：README 与 docs 里 PG 测试库示例密码写成 slw10_test，实际容器口令是 slw10-pgtest（连错会 FATAL: password authentication failed for user "postgres"）。W8 文档对齐时已改成实际口令，了结。
 - **票 49 的 CI 局限**：本地 venv 没有 PyYAML，.github/workflows/ci.yml 只做了结构人工核对；真实解析以 GitHub 侧为准（与第 2 条一起等审核后处理）。
 
 ## 6. 票 51 的偏离（2026-11-26 记录）
@@ -59,10 +59,10 @@
 ## 7. 票 55/56/57/59 的偏离（2026-11-27 记录）
 
 - **票 55**：运行态探测做成独立 RuntimeProbe Protocol + 模块级默认实现（没有往 DataPlaneAdapter 加强制方法，契约测试要求 FakeAdapter 仍合法）；工厂按次解析适配器；conftest 默认 SLIPSTREAM_AG_ADMIN_ADDR=off 并还原；Windows 关闭端口 connect 拒绝约 2 秒，离线检测实际约 17 秒。
-- **票 56**：真实 AG 1.7 在 file store 下 /api/runtime 的 configReload.synchronized 恒 true（20ms×400 次不变），确认改为 GET /api/config/effective 连续 2 次与渲染结果比对（不可用回退 runtime）；渲染新增由部署 secret_key 确定性派生的 config.session.key，避免网关重写监视文件造成假 404；充值从 keep-booked 改为严格事务（网关确认失败会回滚充值并 502），产品需知悉；reconcile/usage_pull 保留 booked-then-apply（ADR-038 例外）；既有 tests/real_gateway/test_gateway_contract.py 仍用旧 /admin 路径，留给 W7 清。
+- **票 56**：真实 AG 1.7 在 file store 下 /api/runtime 的 configReload.synchronized 恒 true（20ms×400 次不变），确认改为 GET /api/config/effective 连续 2 次与渲染结果比对（不可用回退 runtime）；渲染新增由部署 secret_key 确定性派生的 config.session.key，避免网关重写监视文件造成假 404；充值从 keep-booked 改为严格事务（网关确认失败会回滚充值并 502），产品需知悉；reconcile/usage_pull 保留 booked-then-apply（ADR-038 例外）；既有 tests/real_gateway/test_gateway_contract.py 仍用旧 /admin 路径，留给 W7 清；W8 丙-1 已清掉。
 - **票 57**：
   1. 上限清理排除当前 active 版本（保证启动对账/失败恢复可重放），完整内容条数可能等于上限+1。
-  2. 未按 ADR-037 #5 在服务端禁止回滚「自动调整」版本（票面只要求摘要行不能回滚），票 61 只在前端展开；是否服务端限制待用户审核。→ 2026-11-28 用户裁定：服务端拦（修订注记已记入 ADR-037），交 W8 整改，见 `docs/plans/w10-w8-review-fixes.md` 甲-2。
+  2. 未按 ADR-037 #5 在服务端禁止回滚「自动调整」版本（票面只要求摘要行不能回滚），票 61 只在前端展开；是否服务端限制待用户审核。→ 2026-11-28 用户裁定：服务端拦（修订注记已记入 ADR-037），交 W8 整改，见 `docs/plans/w10-w8-review-fixes.md` 甲-2；W8 甲-2 已实施（自动版本回滚 422）。
   3. trigger 只有枚举值（manual/auto/rollback），中文「自动调整」留给票 61 前端渲染。
   4. 回滚确认在 file store 只能依赖 synchronized（项目无 YAML 解析器，config_matches 只收 GatewayIR），管理接口 off 视同成功；「已生效」由 real_gateway 数据面请求证明。
   5. 上游「展示名/备注」在 W2 schema 无对应列，用 upstream.alias/upstream.name、cost_*、markup_bp、public.note 作等价验证；上游模型 name 是调用名，改它算内容变化。
@@ -70,10 +70,17 @@
   7. 手动同内容下发仍重新下发但不新增版本（ADR-037 #4）。
 - **票 59**：写操作前端超时放宽到 180 秒（5 个以上保存同时排队仍可能被前端先判超时）；价格页等少量入口沿用原通知文案；无 DOM 测试栈，反馈类组件靠静态渲染与 mock 验证。
 
-## 9. 票 71 的冷首开与测量口径（2026-11-27 记录，**需要用户裁定**）
+## 9. 票 71 的冷首开与测量口径（2026-11-27 记录，用户已裁定）
 
 - **看板四个报表请求**：热路径（同一回流周期内命中报表缓存）约 26ms，达标；**冷首开**（缓存为空，例如用量回流后的第一次进入看板）约 2.6s，其中 timeseries grouped 约 2.3s 是唯一超 1s 的部分。
 - 原因：timeseries grouped 需要公开模型名与金额列，覆盖索引要 11 列（1M 库 +255MB），SQLite/PG planner 实测仍不走该索引，因此未采用；未引入按天预聚合表（属口径变更，票面写「必要时」）。
 - perf_baseline 的看板数字现在是缓存命中后的稳态值；票 70 改造前 29.8s 是无缓存的冷值，两者口径不同。
 - **用户裁定（2026-11-27）**：接受「冷首开约 2.6s、之后 26ms」，记入已知边界（已补 docs/DELIVERY.md §4.1 第 9 条）；不另开按天预聚合表票。
 - 另：票 74 把迁移头指针测试改成读 head_revision，票 71 跟到 0004；以后加迁移不必再改该测试。
+
+## 10. W8 整体审核后的整改（2026-11-28 记录）
+
+- 已实施：甲-1 启动对账补密钥文件；甲-2 服务端拒绝回滚 auto 版本；甲-3 五列表服务端关闭置尾；甲-5 标题去 AG 1.7；甲-6 批量改价整批成败 + 逐行 version；甲-7 价目导入补 billing:cost；甲-8 四类批量删除整批成败；甲-4 跳过。
+- 已实施：乙-1 两道契约检查 21 项（146/146、48/48）；乙-2 check-ui-foundation 主动退出（>120s → 约 8s）；乙-3 日志模型不一致 HoverInfo；乙-4 未读数口径；乙-5 失败标题（可选）；乙-6 批量改价共用弹窗走 importPrices；乙-7 导入按钮权限；乙-8 批量删除前端。
+- 已实施：丙-1~丙-6（real_gateway 12/12、归一化哈希、CA bundle、seed 临时目录、.tmp 忽略、删 cors.py、回滚用例目标改 manual）；丁-1/2/2b/3/4/5 文档与 ADR 状态。
+- 仍然开着：票 36 依赖锁文件与真实 GitHub Actions 等用户整体审核后处理；乙-6 跨页勾选无 version 是用户 2026-11-28 明确接受的缺口；乙-6/乙-8 浏览器三场景未做，留给集成后验收；bin-e14 带 Low 完整性标签，需复制到普通路径并设 AG_BINARY（或调整 verify）才能跑真实网关门禁；`ops/verify.ps1 --full` 尚未最终跑完。
