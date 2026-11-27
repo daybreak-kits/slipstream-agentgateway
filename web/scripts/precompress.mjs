@@ -3,7 +3,7 @@
  * 构建后预压缩（W10 票 35）：给 dist/assets 下的 .js/.css/.svg 各生成 .gz 与 .br。
  *
  * 只用 Node 自带的 zlib，不引构建插件、不装依赖。原文件保留，产物名就是
- * 「原文件名 + .gz/.br」——控制面（api/src/l06_api/spa.py）按请求的
+ * 「原文件名 + .gz/.br」——用户平台（api/src/l06_api/spa.py）按请求的
  * Accept-Encoding 直接发这些文件，不再每次请求现压。
  *
  * 用法：

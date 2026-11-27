@@ -2,12 +2,12 @@
 /**
  * M4 终版验收 · 流程七：请求内重试 + 健康驱逐（ADR-024 / M3 配置面）。
  *
- * 这是把 M3 冒烟（.scratch/m3_smoke.mjs）固化为正式回归脚本：全程走真实控制面 + 真实
+ * 这是把 M3 冒烟（.scratch/m3_smoke.mjs）固化为正式回归脚本：全程走真实用户平台 + 真实
  * agentgateway 二进制，验证「网关策略页开 retry → mock 主 500 → 客户端切备 200 → 关闭 →
  * 回到透传」的完整闭环，并留证据到 ops/checks/.logs/acceptance/m4-retry-<stamp>/。
  *
  * 步骤：
- *   1) seed_demo 重置演示库 + 起 3700 控制面（单端口托管 web/dist）
+ *   1) seed_demo 重置演示库 + 起 3700 用户平台（单端口托管 web/dist）
  *   2) 建 mock upstream（主 8911 恒 500 / 备 8912 恒 200）+ 上游模型 + 公开模型（failover）
  *   3) 浏览器 /gateway-policies?tab=policies：开「请求内重试」，4xx 码必须与健康驱逐成对
  *      （未配对时保存禁用 + 提示），配对后保存下发

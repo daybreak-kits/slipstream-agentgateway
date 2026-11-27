@@ -30,7 +30,7 @@ from server import create_app
 
 FAKE_ADAPTER_ENV = "SLIPSTREAM_DATA_PLANE_ADAPTER"
 
-#: 免登录健康检查只回一个状态（W7 乙-1 票 74）：适配器名、IR 版本与数据面端口
+#: 免登录健康检查只回一个状态（W7 乙-1 票 74）：适配器名、IR 版本与基座网关端口
 #: 都挪到有会话门的 GET /api/v1/gateway/runtime，字段名保持不变。
 HEALTH_KEYS = ["status"]
 

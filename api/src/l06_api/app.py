@@ -449,8 +449,8 @@ def create_app(
         seed_session.commit()
     for router in ALL_ROUTERS:
         app.include_router(router)
-    # 单端口部署：构建后的管理台（web/dist）由控制面在 3700 同源托管。
-    # dist 不存在时静默跳过（pytest / 纯 API 模式），不阻塞控制面启动。
+    # 单端口部署：构建后的管理台（web/dist）由用户平台在 3700 同源托管。
+    # dist 不存在时静默跳过（pytest / 纯 API 模式），不阻塞用户平台启动。
     mount_web_console(app)
     # W10 票 55（甲-3）：运行态探测循环挂在应用生命周期上，每 15 秒问一次基座
     # 网关；答案只挂在 app.state 上，不写库。启动时也探测一次：不在线不阻止启动。

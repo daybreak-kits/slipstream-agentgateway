@@ -22,7 +22,7 @@
  * 前提：web/dist 已构建（cd web && npx vite build）。脚本自管 seed/服务进程，结束后全部清理；
  * 使用临时 SQLite 与临时 ag-config，绝不触碰 3700/3600 与主仓库工作树。
  *
- * 夹具：seed 里所有模型都是正常态。用控制面 API 造两种非正常态（与页面读的是同一份投影）：
+ * 夹具：seed 里所有模型都是正常态。用用户平台 API 造两种非正常态（与页面读的是同一份投影）：
  *   - 关闭：PATCH /api/v1/upstream-models/{id} {enabled:false} → availability.state=closed；
  *   - 冷却：PATCH /api/v1/upstream-models/{id} {cooldown_until_ms:now+2h} → availability.state=cooling。
  * 未知态是「控制台不认识的状态」，后端投影只有 normal/cooling/closed，只能由响应改写制造：

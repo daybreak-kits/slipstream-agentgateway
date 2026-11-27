@@ -320,7 +320,7 @@ class AgentgatewayAdapter:
                     "policies.cors",
                     True,
                     "1.7.0",
-                    "数据面 CORS（显式配置才渲染）",
+                    "基座网关 CORS（显式配置才渲染）",
                     verified=False,
                 ),
                 Capability(
@@ -487,7 +487,7 @@ class AgentgatewayAdapter:
             # payload" -- reads answer 503 DATA_PLANE_UNAVAILABLE (W6 ticket 07).
             # The usage port deliberately keeps its silent empty-page semantics:
             # a background pull must not crash on an absent data plane.
-            raise AppError(ErrorCode.DATA_PLANE_UNAVAILABLE, "数据面未配置，日志正文不可读")
+            raise AppError(ErrorCode.DATA_PLANE_UNAVAILABLE, "基座网关未配置，日志正文不可读")
         conn = open_readonly(self._ag_db_path)
         try:
             payload = fetch_request_payload(conn, event_id)

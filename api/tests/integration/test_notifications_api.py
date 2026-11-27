@@ -105,7 +105,7 @@ def _status_store(factory, at_ms: int) -> None:
                             "status": "mismatch",
                             "expected": "a" * 64,
                             "actual": "b" * 64,
-                            "detail": "数据面运行版本与最新配置不一致",
+                            "detail": "基座网关运行版本与最新配置不一致",
                         },
                         "attribution_missing": {
                             "status": "mismatch",

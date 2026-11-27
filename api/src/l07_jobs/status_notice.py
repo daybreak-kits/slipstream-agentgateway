@@ -115,7 +115,7 @@ def _check_config_hash(session_factory: sessionmaker, adapter: object) -> dict:
             "status": "unknown",
             "expected": expected,
             "actual": None,
-            "detail": f"数据面状态不可得：{exc}",
+            "detail": f"基座网关状态不可得：{exc}",
         }
     actual = getattr(status, "config_hash", None)
     if expected is None:
@@ -126,7 +126,7 @@ def _check_config_hash(session_factory: sessionmaker, adapter: object) -> dict:
             "detail": "无活跃配置版本",
         }
     if actual is None:
-        detail = "数据面运行 hash 不可得"
+        detail = "基座网关运行 hash 不可得"
         if getattr(status, "detail", ""):
             detail += f"：{status.detail}"
         return {"status": "unknown", "expected": expected, "actual": None, "detail": detail}

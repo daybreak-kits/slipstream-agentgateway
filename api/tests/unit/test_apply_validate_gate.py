@@ -131,7 +131,7 @@ def test_write_failure_does_not_leak_filesystem_path(tmp_path: Path, monkeypatch
         )
     assert result.ok is False
     assert result.rolled_back is True
-    assert "写入数据面配置失败" in result.message
+    assert "写入基座网关配置失败" in result.message
     assert secret not in result.message
     assert secret not in " ".join(result.errors)
     assert str(tmp_path) in caplog.text
