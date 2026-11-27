@@ -26,7 +26,10 @@ class SecretBox:
         try:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except InvalidToken:
-            raise AppError(ErrorCode.CRYPTO_FAILED, "upstream key decryption failed") from None
+            raise AppError(
+                ErrorCode.CRYPTO_FAILED,
+                "上游密钥解密失败：服务端加密密钥可能已更换，请到该上游渠道重新录入密钥",
+            ) from None
 
 
 class AesGcmBox:
@@ -49,7 +52,10 @@ class AesGcmBox:
             plaintext = AESGCM(self._key).decrypt(nonce, ciphertext, None)
             return plaintext.decode("utf-8")
         except Exception:
-            raise AppError(ErrorCode.CRYPTO_FAILED, "client key decryption failed") from None
+            raise AppError(
+                ErrorCode.CRYPTO_FAILED,
+                "客户端密钥解密失败：服务端加密密钥与数据不匹配，请重新签发这把密钥",
+            ) from None
 
 
 def fingerprint(text: str) -> str:

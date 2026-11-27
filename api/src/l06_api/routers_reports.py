@@ -110,7 +110,7 @@ def _validate_metric(metric: str) -> None:
     if (metric or "").strip().lower() not in aggregates.METRIC_ALIASES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "metric must be requests/tokens/input_tokens/output_tokens/cost/spend",
+            "指标不支持：只能选 requests / tokens / input_tokens / output_tokens / cost / spend",
             details={"metric": metric},
         )
 
@@ -131,7 +131,8 @@ def _parse_metrics(metrics: str, metric: str) -> list[str]:
         if not name:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                "metric must be requests/tokens/input_tokens/output_tokens/cost/spend",
+                "指标不支持：只能选 requests / tokens / input_tokens / "
+                "output_tokens / cost / spend",
                 details={"metric": token},
             )
         _validate_metric(name)
@@ -314,13 +315,13 @@ def timeseries(
     if bucket_key not in aggregates.BUCKET_KEYS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "bucket must be auto, hour or day",
+            "分桶方式不支持：只能选 auto、hour 或 day",
             details={"bucket": bucket},
         )
     if override is None and bucket_key == "hour" and range_key == "365d":
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "bucket=hour is not supported for range=365d",
+            "365 天范围不支持按小时分桶：请把 bucket 改成 day 或 auto",
             details={"range": range, "bucket": bucket_key},
         )
     payload = aggregates.build_timeseries(
@@ -368,7 +369,7 @@ def heatmap(
         if range not in _HEATMAP_RANGES:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"heatmap range must be one of {_HEATMAP_RANGES}",
+                f"热力图范围不支持：只能选 {_HEATMAP_RANGES}",
                 details={"range": range},
             )
         window_from, window_to, _bucket = _range_window(range, now_ms(), zone)

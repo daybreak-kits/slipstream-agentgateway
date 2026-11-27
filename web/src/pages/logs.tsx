@@ -175,7 +175,7 @@ export function LogsPage() {
   // from/to（后端缺省=全时段）；取 all 块——全样本、不过滤 ttft>0 配对，非流式
   // 行的真实耗时也参与锚定（DESIGN-AUDIT §11）。
   // W6 票 16：超界自定义窗不发请求（与看板同一扇门）；失败不再静默——下方有可见错误态，
-  // 通知中心条目由 lib/api 的票 07 查询失败语义统一去重落条。
+  // 查询失败由票 07 语义按同因去重记录；票69 起通知中心只读后端，不展示本机记录。
   const latencyQuery = useQuery({
     queryKey: ["logs", "latency", applied.from_ms ?? 0, applied.to_ms ?? 0],
     enabled: timeWindowUsable(applied.draft.window),

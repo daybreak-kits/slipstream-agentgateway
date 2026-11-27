@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/data-table";
-import { ErrorState } from "@/components/governance/panel";
+import { EmptyState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,8 +82,6 @@ interface UsersPanelProps {
   onChanged: () => void;
 }
 
-type ResetTarget = { id: string; name: string };
-
 /**
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
@@ -141,7 +139,6 @@ export function UsersPanel({
   const [topupUser, setTopupUser] = useState<UserTreeNode | null>(null);
   const [adjustUser, setAdjustUser] = useState<UserTreeNode | null>(null);
   const [ledgerUser, setLedgerUser] = useState<UserTreeNode | null>(null);
-  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserTreeNode | null>(null);
   /** 创建/重置成功返回的一次性密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
   const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
@@ -254,14 +251,12 @@ export function UsersPanel({
     mutationFn: (vars: { id: string; password: string }) =>
       controlPlane.users.resetPassword(vars.id, { password: vars.password }),
     onSuccess: (result, vars) => {
-      announceSaveApplied("密码已重置：" + result.username + " 的已有会话已全部注销");
-      setResetTarget(null);
+      announceSaveApplied(
+        "密码已重置：" + result.username + " 的已有会话已全部注销；新密码已弹出，请当场复制",
+      );
       setOneTimeSecret({ title: "密码已重置", secret: vars.password });
     },
-    onError: (error) => {
-      setResetTarget(null);
-      announceSaveFailed(error, describeApiError(error));
-    },
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   const topup = useMutation({
@@ -430,61 +425,64 @@ export function UsersPanel({
                 <Button
                   variant="ghost"
                   size="dense"
-                  onClick={() => setResetTarget({ id: user.id, name: user.name })}
+                  onClick={() =>
+                    resetPassword.mutate({ id: user.id, password: generatePassword(12) })
+                  }
                 >
                   <ACTION_ICONS.resetKey className="h-3.5 w-3.5" /> 重置密码
                 </Button>
               </span>
             )}
-            {canUpdate && (
-              // DESIGN-AUDIT §4：关闭/重新启用是可逆操作，直接执行不弹确认；
-              // 唯一需要保护的是当前登录账号（关闭会让本次会话立即失效），用禁用 + 说明代替确认框。
-              <ActionButton
-                action={disabledNow ? "enable" : "disable"}
-                size="dense"
-                disabled={
-                  patchStatus.isPending || (isRoot && !disabledNow) || (isSelf && !disabledNow)
-                }
-                title={
-                  isSelf && !disabledNow
-                    ? "不能关闭当前登录账号"
-                    : isRoot && !disabledNow
-                      ? "根用户不可关闭"
-                      : undefined
-                }
-                onClick={() =>
-                  disabledNow
-                    ? patchStatus.mutate({
-                        id: user.id,
-                        status: "active",
-                        ...(user.version !== undefined ? { version: user.version } : {}),
-                      })
-                    : patchStatus.mutate({
-                        id: user.id,
-                        status: "disabled",
-                        ...(user.version !== undefined ? { version: user.version } : {}),
-                      })
-                }
-              >
-                {disabledNow ? "启用" : "关闭"}
-              </ActionButton>
-            )}
+            {canUpdate &&
+              (disabledNow ? (
+                <ActionButton
+                  action="enable"
+                  size="dense"
+                  disabled={patchStatus.isPending}
+                  onClick={() =>
+                    patchStatus.mutate({
+                      id: user.id,
+                      status: "active",
+                      ...(user.version !== undefined ? { version: user.version } : {}),
+                    })
+                  }
+                >
+                  启用
+                </ActionButton>
+              ) : isRoot || isSelf ? (
+                // 禁用是静默的；这里不用禁用按钮，直接写明为什么不可关闭。
+                <span className="text-2xs text-faint">
+                  {isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
+                </span>
+              ) : (
+                <ActionButton
+                  action="disable"
+                  size="dense"
+                  disabled={patchStatus.isPending}
+                  onClick={() =>
+                    patchStatus.mutate({
+                      id: user.id,
+                      status: "disabled",
+                      ...(user.version !== undefined ? { version: user.version } : {}),
+                    })
+                  }
+                >
+                  关闭
+                </ActionButton>
+              ))}
             {canUpdate && (
               <ActionButton action="edit" size="dense" onClick={() => setEditing(user)}>
                 编辑
               </ActionButton>
             )}
-            {canDelete && (
-              <ActionButton
-                action="delete"
-                size="dense"
-                disabled={isRoot}
-                title={isRoot ? "根用户不可删除" : undefined}
-                onClick={() => setDeleteTarget(user)}
-              >
-                删除
-              </ActionButton>
-            )}
+            {canDelete &&
+              (isRoot ? (
+                <span className="text-2xs text-faint">根用户不可删除</span>
+              ) : (
+                <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(user)}>
+                  删除
+                </ActionButton>
+              ))}
           </div>
         );
       },
@@ -557,10 +555,19 @@ export function UsersPanel({
       />
 
       {nodes.length === 0 && !loading ? (
-        <ErrorState
+        <EmptyState
           title="还没有用户"
           description={
-            canCreate ? "新建第一位用户，或检查当前账号的数据范围。" : "当前账号没有可见的用户。"
+            canCreate
+              ? "用户是登录账号，也是余额和连接密钥的归属；先建第一位用户，或检查当前账号的数据范围。"
+              : "当前账号没有可见的用户。需要查看时，请让上级账号把数据范围调大。"
+          }
+          action={
+            canCreate ? (
+              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+                新建用户
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -573,6 +580,31 @@ export function UsersPanel({
           pageSize={25}
           filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
           emptyText={isList ? "没有匹配的用户" : "没有用户"}
+          emptyDescription={
+            isList
+              ? "换个名称或登录帐户，或者清除搜索/状态筛选看全部用户。"
+              : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
+          }
+          emptyAction={
+            isList ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setStatus("all");
+                  onRoleFilterChange(null);
+                  setOffset(0);
+                }}
+              >
+                清除筛选
+              </Button>
+            ) : canCreate ? (
+              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+                新建用户
+              </Button>
+            ) : undefined
+          }
           storageKey="slipstream.cols.users"
           columnLabels={COLUMN_LABELS}
           rowTone={userRowTone}
@@ -701,21 +733,6 @@ export function UsersPanel({
         userId={ledgerUser?.id ?? null}
         userName={ledgerUser?.name ?? ""}
         onClose={() => setLedgerUser(null)}
-      />
-
-      <ConfirmDialog
-        open={resetTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setResetTarget(null);
-        }}
-        title={"重置「" + (resetTarget?.name ?? "") + "」的控制台密码？"}
-        description="重置会生成新的 12 位随机密码，原密码立即失效，该账号所有已登录会话被注销。"
-        confirmLabel="生成新密码"
-        destructive
-        onConfirm={() => {
-          if (resetTarget === null) return;
-          resetPassword.mutate({ id: resetTarget.id, password: generatePassword(12) });
-        }}
       />
 
       <ConfirmDialog

@@ -270,7 +270,7 @@ describe("createHttpRequester", () => {
     expect(pushErrorNotificationOnce).not.toHaveBeenCalled();
   });
 
-  it("GET 失败进通知中心（同因去重），写操作失败弹 toast", async () => {
+  it("GET 失败按同因去重记录（不弹 toast），写操作失败弹 toast", async () => {
     const body = JSON.stringify({ code: "INTERNAL", message: "服务器异常", request_id: "req_1" });
     vi.stubGlobal(
       "fetch",

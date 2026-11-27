@@ -759,7 +759,7 @@ def test_unknown_probe_style_is_rejected(client):
         f"/api/v1/upstreams/{upstream_id}/discover-models", json={"api_style": "nope"}
     )
     assert response.status_code == 422
-    assert "unknown api_style" in response.json()["message"]
+    assert "不支持的 api_style" in response.json()["message"]
 
 
 # --------------------------------------------------------------- ADR-023 #6:

@@ -106,6 +106,8 @@ interface PriceTableProps<T> {
   /** 筛选行尾内容（批量操作区），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
   emptyText: string;
+  /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
+  emptyDescription?: ReactNode;
   emptyAction?: ReactNode;
   onClearFilters: () => void;
   rowKey: (row: T) => string;
@@ -148,6 +150,7 @@ export function PriceTable<T>({
   toolbarStart,
   toolbarEnd,
   emptyText,
+  emptyDescription,
   emptyAction,
   onClearFilters,
   rowKey,
@@ -413,7 +416,7 @@ export function PriceTable<T>({
                 ) : sortedRows.length === 0 ? (
                   <tr>
                     <td colSpan={colCount}>
-                      <Empty text={emptyText} action={emptyAction} />
+                      <Empty text={emptyText} description={emptyDescription} action={emptyAction} />
                     </td>
                   </tr>
                 ) : (

@@ -135,7 +135,7 @@ def resolve_timezone(name: str | None) -> ZoneInfo:
     except (ZoneInfoNotFoundError, ValueError):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown timezone: {name}",
+            f"时区无效：{name}（请填 IANA 时区，例如 Asia/Shanghai）",
             details={"timezone": name},
         ) from None
 
@@ -175,7 +175,7 @@ def resolve_range(
     if key not in RANGE_KEYS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"range must be one of {RANGE_KEYS}",
+            f"时间范围不支持：只能选 {RANGE_KEYS}",
             details={"range": range_key},
         )
     now = int(at_ms if at_ms is not None else now_ms())
@@ -199,7 +199,7 @@ def bucket_starts(from_ms: int, to_ms: int, bucket: str, tz: ZoneInfo) -> list[i
     if bucket not in BUCKET_KEYS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"bucket must be one of {BUCKET_KEYS}",
+            f"分桶方式不支持：只能选 {BUCKET_KEYS}",
             details={"bucket": bucket},
         )
     cursor = _bucket_start(from_ms, bucket, tz)
@@ -730,19 +730,19 @@ def build_timeseries(
     if not series or any(item not in _METRIC_FIELDS for item in series):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "metric must be requests/tokens/input_tokens/output_tokens/cost/spend",
+            "指标不支持：只能选 requests / tokens / input_tokens / output_tokens / cost / spend",
             details={"metric": metrics or metric},
         )
     if dimension not in DIMENSION_KEYS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"dimension must be one of {DIMENSION_KEYS}",
+            f"分组维度不支持：只能选 {DIMENSION_KEYS}",
             details={"dimension": dimension},
         )
     if top_n < 1 or top_n > 50:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "top_n must be between 1 and 50",
+            "top_n 必须在 1 到 50 之间",
             details={"top_n": top_n},
         )
     ensure_report_indexes(session)
@@ -970,7 +970,7 @@ def build_heatmap(
     if canonical not in ("tokens", "cost_micro", "charge_micro"):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "heatmap metric must be tokens, cost or spend",
+            "热力图指标只支持 tokens、cost 或 spend",
             details={"metric": metric},
         )
     if range_key == "7d":
@@ -988,7 +988,7 @@ def build_heatmap(
     else:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "heatmap range must be 7d, 30d, 365d or custom",
+            "热力图范围只支持 7d、30d、365d 或 custom",
             details={"range": range_key},
         )
     if mode == "weekday_hour":

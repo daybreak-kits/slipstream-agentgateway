@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -8,7 +9,6 @@ import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +37,6 @@ import {
   normalizePriceImportErrors,
   parsePriceDocumentJson,
   priceDocumentHasChanges,
-  priceImportConfirmDescription,
   type PriceDocument,
   type PriceDocumentIssue,
   type PriceImportErrorRow,
@@ -149,7 +148,6 @@ export function UpstreamPricesSection() {
   const [jsonIssues, setJsonIssues] = useState<PriceDocumentIssue[]>([]);
   const [jsonDocument, setJsonDocument] = useState<PriceDocument | null>(null);
   const [jsonTouched, setJsonTouched] = useState(false);
-  const [jsonConfirm, setJsonConfirm] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importRowErrors, setImportRowErrors] = useState<PriceImportErrorRow[] | null>(null);
   // JSON 视图的全量行（不再用当前页拼 JSON）；进入 JSON 时按 200 一页重新拉一遍。
@@ -718,6 +716,22 @@ export function UpstreamPricesSection() {
             }
             toolbarEnd={batchBar}
             emptyText={unpricedOnly ? "所有上游模型都已配价" : "还没有上游模型"}
+            emptyDescription={
+              unpricedOnly
+                ? "当前没有缺价的模型；关掉「只看未配价」可以查看全部价目。"
+                : "上游模型登记后才能配上游价；先去「模型管理 › 上游模型」登记，再回来配价。"
+            }
+            emptyAction={
+              unpricedOnly ? (
+                <Button variant="outline" size="sm" onClick={() => setUnpricedOnly(false)}>
+                  查看全部价目
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/models">去登记模型</Link>
+                </Button>
+              )
+            }
             onClearFilters={() => {
               setSearchText("");
               setUnpricedOnly(false);
@@ -761,7 +775,9 @@ export function UpstreamPricesSection() {
                 saving={importJson.isPending}
                 saveBlocker={jsonSaveBlocker}
                 onChange={(text) => applyJsonText(text)}
-                onSave={() => setJsonConfirm(true)}
+                onSave={() => {
+                  if (jsonDocument !== null) importJson.mutate(jsonDocument);
+                }}
                 onReload={() => reloadJsonFromTable()}
               />
             }
@@ -781,21 +797,6 @@ export function UpstreamPricesSection() {
           }
           onClose={() => setBatchOpen(false)}
           onDone={() => setSelected(new Set())}
-        />
-      ) : null}
-      {jsonConfirm && jsonDocument !== null ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setJsonConfirm(false);
-          }}
-          title="确认保存价目 JSON？"
-          description={priceImportConfirmDescription(jsonDocument)}
-          confirmLabel="确认保存"
-          onConfirm={() => {
-            setJsonConfirm(false);
-            importJson.mutate(jsonDocument);
-          }}
         />
       ) : null}
       {leaveGuard}

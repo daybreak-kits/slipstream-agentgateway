@@ -57,6 +57,9 @@ export function UsersPage() {
       const fetched = await fetchRoles();
       return fetched.map((item) => ({ key: item.key, name: item.name }));
     },
+    // 没有 roles:read 的账号（分销商/客户）用内置角色兜底，不去请求会 403 的列表，
+    // 否则用户管理页一进来就在控制台留一条权限错误（票 69 整波验收）。
+    enabled: can("roles:read"),
     ...queryOptions.dictionary(),
     retry: false,
   });
@@ -81,12 +84,7 @@ export function UsersPage() {
         title="用户管理"
         description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护；根用户不可关闭或删除。"
       />
-      <TabBar
-        ariaLabel="用户管理分区"
-        items={tabs}
-        value={active}
-        onValueChange={setTab}
-      />
+      <TabBar ariaLabel="用户管理分区" items={tabs} value={active} onValueChange={setTab} />
       {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}
       <div hidden={active !== "users"} className="space-y-4">
         {tree.isError ? (

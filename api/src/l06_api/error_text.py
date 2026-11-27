@@ -83,22 +83,28 @@ def _field_name(location: Sequence[Any]) -> str:
     return ".".join(parts) or "body"
 
 
+def _has_chinese(text: str) -> bool:
+    return any("\u3400" <= ch <= "\u9fff" for ch in text)
+
+
 def _reason(error: Mapping[str, Any]) -> str:
     kind = str(error.get("type") or "")
     context = error.get("ctx") or {}
     message = str(error.get("msg") or "")
     if kind == "value_error":
-        # Custom validators already write the operator-facing reason in Chinese.
-        return message.removeprefix("Value error, ").strip() or "取值不合法"
+        # Custom validators write the operator-facing reason in Chinese; an
+        # English validator message must not leak through the 422 envelope.
+        reason = message.removeprefix("Value error, ").strip()
+        return reason if _has_chinese(reason) else "取值不合法"
     template = _REASON_TEMPLATES.get(kind)
     if template is None:
-        return message or kind or "取值不合法"
+        return message if _has_chinese(message) else "取值不合法"
     if "{" in template:
         try:
             return template.format(**context)
         except (KeyError, IndexError, ValueError):
-            return message or template
-    return template or message
+            return template
+    return template or "取值不合法"
 
 
 def validation_error_lines(errors: Iterable[Mapping[str, Any]]) -> list[str]:

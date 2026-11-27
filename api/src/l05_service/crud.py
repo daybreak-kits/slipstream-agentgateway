@@ -157,7 +157,9 @@ def create_upstream(
     try:
         ApiStyle(api_style)
     except ValueError:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown api_style: {api_style}") from None
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"不支持的 api_style：{api_style}（可选值见接口文档）"
+        ) from None
     upstream_id = new_id("ups")
     detected: list = []
     if api_style == ApiStyle.AUTO:
@@ -212,7 +214,7 @@ def update_upstream(
     """
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     if "base_url" in fields:
         fields["base_url"] = validate_base_url(fields["base_url"])
     if "transforms" in fields:
@@ -224,7 +226,7 @@ def update_upstream(
         except ValueError:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"unknown api_style: {fields['api_style']}",
+                f"不支持的 api_style：{fields['api_style']}（可选值见接口文档）",
             ) from None
     if fields.get("api_style") == ApiStyle.AUTO:
         api_key = probe_key_plaintext(session, upstream, secret_box=secret_box)
@@ -247,7 +249,7 @@ def set_upstream_transforms(
     """Store (or clear) the structured rewrite rules; returns the canonical JSON."""
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     canonical = transforms_to_json(parse_transforms(transforms)) if transforms else ""
     upstream.transforms_json = canonical
     session.flush()
@@ -266,7 +268,9 @@ def validate_model_type(model_type: str) -> str:
     try:
         ModelType(model_type)
     except ValueError:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown model_type: {model_type}") from None
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"不支持的 model_type：{model_type}（可选值见接口文档）"
+        ) from None
     return model_type
 
 
@@ -287,7 +291,7 @@ def create_upstream_model(
     stays control-plane metadata because the AG IR has no per-model params slot.
     """
     if session.get(UpstreamORM, upstream_id) is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream not found: {upstream_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     model = UpstreamModelORM(
         id=new_id("umdl"),
         upstream_id=upstream_id,
@@ -321,7 +325,7 @@ def create_public_model(
     if routing_mode not in ROUTING_MODES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown routing_mode: {routing_mode}",
+            f"不支持的路由模式：{routing_mode}（可选 failover / weighted / conditional）",
             details={"routing_mode": routing_mode, "known": list(ROUTING_MODES)},
         )
     model = PublicModelORM(
@@ -350,7 +354,10 @@ def validate_target_shape(routing_mode: str, *, priority: int, weight: int, when
         if weight <= 0:
             raise AppError(ErrorCode.VALIDATION_ERROR, "weighted 模式的成员 weight 必须 >= 1")
     elif routing_mode != "conditional":
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"unknown routing_mode: {routing_mode}")
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"不支持的路由模式：{routing_mode}（可选 failover / weighted / conditional）",
+        )
 
 
 def replace_public_model_targets(
@@ -375,7 +382,7 @@ def replace_public_model_targets(
     """
     public = session.get(PublicModelORM, public_model_id)
     if public is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
     if require_members and not targets:
         raise AppError(ErrorCode.VALIDATION_ERROR, "公开模型至少需要一个成员（members）")
     existing = {
@@ -401,7 +408,7 @@ def replace_public_model_targets(
             )
         seen.add(upstream_model_id)
         if session.get(UpstreamModelORM, upstream_model_id) is None:
-            raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+            raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
         priority = int(draft.get("priority", 1))
         weight = int(draft.get("weight", 0))
         when_expr = str(draft.get("when", "") or "")
@@ -460,7 +467,7 @@ def set_public_model_routing_mode(
     if routing_mode not in ROUTING_MODES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown routing_mode: {routing_mode}",
+            f"不支持的路由模式：{routing_mode}（可选 failover / weighted / conditional）",
             details={"routing_mode": routing_mode, "known": list(ROUTING_MODES)},
         )
     if validate_members:
@@ -490,7 +497,7 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
     """Referenced models are protected (old console refused the same deletion)."""
     row = session.get(UpstreamModelORM, upstream_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"upstream model not found: {upstream_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
     # W9: auto-generated direct-call rows are owned by this model; remove them
     # before checking hand-authored references.
     auto_public.remove_for_upstream_model(session, upstream_model_id)
@@ -520,7 +527,7 @@ def delete_public_model(session: Session, public_model_id: str, *, actor: str = 
     """Members are owned by the public model, so deletion cascades to its targets."""
     row = session.get(PublicModelORM, public_model_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"public model not found: {public_model_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
     for target in session.scalars(
         select(ModelTargetORM).where(ModelTargetORM.public_model_id == public_model_id)
     ).all():
@@ -610,25 +617,27 @@ def delete_entity(
     """Delete by id for any repository-backed entity, guarding FK orphans upstream."""
     obj = repo.get(session, entity_id)
     if obj is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"{orm_class.__tablename__} not found: {entity_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"记录不存在：{entity_id}")
     if orm_class is UpstreamORM:
         orphans = session.scalars(
             select(UpstreamModelORM).where(UpstreamModelORM.upstream_id == entity_id)
         ).first()
         if orphans is not None:
-            raise AppError(ErrorCode.CONFLICT, "upstream still has models")
+            raise AppError(ErrorCode.CONFLICT, "上游渠道下还有模型，不能删除；先删除或迁移这些模型")
     if orm_class is PublicModelORM:
         orphans = session.scalars(
             select(ModelTargetORM).where(ModelTargetORM.public_model_id == entity_id)
         ).first()
         if orphans is not None:
-            raise AppError(ErrorCode.CONFLICT, "public model still has targets")
+            raise AppError(ErrorCode.CONFLICT, "公开模型还有成员，不能删除；先移除全部成员")
     if orm_class is UpstreamModelORM:
         orphans = session.scalars(
             select(ModelTargetORM).where(ModelTargetORM.upstream_model_id == entity_id)
         ).first()
         if orphans is not None:
-            raise AppError(ErrorCode.CONFLICT, "upstream model still referenced by targets")
+            raise AppError(
+                ErrorCode.CONFLICT, "上游模型仍被公开模型引用，不能删除；先把成员从公开模型中移除"
+            )
     repo.delete(session, obj)
     _audit(
         session,

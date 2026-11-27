@@ -10,7 +10,6 @@ import { RoleDrawer, type RoleFormValues } from "@/components/roles/role-drawer"
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describeApiError } from "@/components/users/api-error";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -43,7 +42,6 @@ export function RolesTab() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<RoleDefinition | null>(null);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
@@ -86,12 +84,10 @@ export function RolesTab() {
   const removeRole = useMutation({
     mutationFn: (id: string) => deleteRole(id),
     onSuccess: () => {
-      toast.success("角色已删除");
-      setDeleteTarget(null);
+      toast.success("角色已删除，已从列表移除");
       invalidate();
     },
     onError: (error) => {
-      setDeleteTarget(null);
       toast.error("删除角色失败", { description: describeApiError(error) });
     },
   });
@@ -192,7 +188,7 @@ export function RolesTab() {
               )
             )}
             {!role.builtin && canManageRoles && (
-              <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(role)}>
+              <ActionButton action="delete" size="dense" onClick={() => removeRole.mutate(role.id)}>
                 删除
               </ActionButton>
             )}
@@ -251,6 +247,21 @@ export function RolesTab() {
           loading={rolesQ.isPending}
           filterPlaceholder="筛选名称 / 标识"
           emptyText="还没有角色"
+          emptyDescription="角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
+          emptyAction={
+            canManageRoles ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditingRole(null);
+                  setDrawerOpen(true);
+                }}
+              >
+                新建角色
+              </Button>
+            ) : undefined
+          }
           storageKey="slipstream.cols.roles"
         />
       )}
@@ -292,21 +303,6 @@ export function RolesTab() {
               values,
               ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
             });
-        }}
-      />
-
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) setDeleteTarget(null);
-        }}
-        title={"删除角色「" + (deleteTarget?.name ?? "") + "」？"}
-        description="删除后使用该角色的账号立即失去对应权限，且不可恢复；角色下仍有成员时后端会拒绝删除。"
-        confirmLabel="删除角色"
-        destructive
-        onConfirm={() => {
-          if (deleteTarget === null) return;
-          removeRole.mutate(deleteTarget.id);
         }}
       />
     </div>

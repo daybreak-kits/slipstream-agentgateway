@@ -16,7 +16,6 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState, PageToolbar } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
@@ -66,7 +65,6 @@ export function GatewayPoliciesPage() {
   const [mcpDraft, setMcpDraft] = useState<McpDraftDocument | null>(null);
   const [validating, setValidating] = useState(false);
   // W4-G 确认校准：保存前先出影响摘要确认（写入并等基座网关确认）。
-  const [saveConfirm, setSaveConfirm] = useState(false);
 
   const dirtyPolicies =
     policies.data === undefined ? 0 : countDirtyPolicies(policies.data.config, policyDraft);
@@ -242,7 +240,7 @@ export function GatewayPoliciesPage() {
         <PageToolbar>
           <span className="text-2sm text-faint">
             {dirtyTotal === 0
-              ? "三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
+              ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
               : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
           </span>
           {canWrite && (
@@ -259,7 +257,7 @@ export function GatewayPoliciesPage() {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setSaveConfirm(true)}
+                onClick={saveAll}
                 disabled={dirtyTotal === 0 || busy || policyProblem !== null}
               >
                 <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
@@ -321,26 +319,6 @@ export function GatewayPoliciesPage() {
       {tab === "revisions" ? <ConfigRevisionsTab /> : null}
 
       {leaveGuard}
-
-      {/* 确认框按需挂载（见 upstream_detail 同款注释）；确认后才走保存链。 */}
-      {saveConfirm ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setSaveConfirm(false);
-          }}
-          title="保存改动？"
-          description={
-            `影响摘要：流量策略 ${dirtyPolicies} 处 · 护栏 ${dirtyGuardrails} 处 · MCP ${dirtyMcp} 处将被写入并下发，` +
-            "基座网关确认后才算生效；确认没到或超时会自动恢复到上一个生效版本。"
-          }
-          confirmLabel="确认保存"
-          onConfirm={() => {
-            setSaveConfirm(false);
-            saveAll();
-          }}
-        />
-      ) : null}
     </div>
   );
 }

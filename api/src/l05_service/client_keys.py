@@ -127,7 +127,7 @@ def authenticate_client_key(session: Session, presented_key: str) -> ApiKeyORM:
         select(ApiKeyORM).where(ApiKeyORM.key_hash == hash_client_key(presented_key))
     ).first()
     if row is None or row.status != "active":
-        raise AppError(ErrorCode.UNAUTHORIZED, "unknown or disabled client key")
+        raise AppError(ErrorCode.UNAUTHORIZED, "客户端密钥不存在或已停用")
     return row
 
 
@@ -145,7 +145,7 @@ def rotate_client_key(
     """
     old = session.get(ApiKeyORM, key_id)
     if old is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     plaintext = generate_key_text(length=length, prefix=prefix)
     old.key_hash = hash_client_key(plaintext)
     old.key_enc = box.encrypt(plaintext)
@@ -167,7 +167,7 @@ def rename_client_key(session: Session, key_id: str, name: str) -> ApiKeyORM:
         raise AppError(ErrorCode.VALIDATION_ERROR, "密钥名称过长")
     row = session.get(ApiKeyORM, key_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     row.name = cleaned
     session.flush()
     return row
@@ -181,7 +181,7 @@ def delete_client_key(session: Session, key_id: str) -> None:
     """
     row = session.get(ApiKeyORM, key_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     session.delete(row)
     session.flush()
 
@@ -190,9 +190,12 @@ def reveal_client_key(session: Session, key_id: str, box: AesGcmBox) -> str:
     """Copy-key feature: decrypt the stored plaintext copy (caller checked by the API + audit)."""
     row = session.get(ApiKeyORM, key_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     if not row.key_enc:
-        raise AppError(ErrorCode.NOT_FOUND, "no stored plaintext copy for this key")
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "这把密钥没有保存明文副本，无法再次显示；请在列表里重置密钥，再复制新明文",
+        )
     return box.decrypt(row.key_enc)
 
 
@@ -201,12 +204,12 @@ def set_key_status(session: Session, key_id: str, status: str) -> ApiKeyORM:
     if status not in KEY_STATUSES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"unknown key status: {status}",
+            f"不支持的密钥状态：{status}（只能选 active 或 disabled）",
             details={"status": status, "known": list(KEY_STATUSES)},
         )
     row = session.get(ApiKeyORM, key_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"api key not found: {key_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     row.status = status
     session.flush()
     return row

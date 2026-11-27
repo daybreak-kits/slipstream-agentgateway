@@ -87,7 +87,7 @@ export function TimeRangePicker({
     }
   }, [open, value]);
 
-  /** 跨度超界的统一反馈（W6 票 16）：只走通知中心（票 07 语义），不弹逐条 toast。 */
+  /** 跨度超界的统一反馈（W6 票 16）：按同因去重记录（票 07 语义），不弹逐条 toast；票69 起不进通知中心。 */
   const notifySpanBlocked = (message: string) => {
     pushErrorNotificationOnce({
       title: "时间范围超出上限",

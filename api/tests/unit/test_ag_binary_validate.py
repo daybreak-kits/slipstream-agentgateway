@@ -66,14 +66,14 @@ def test_build_validator_skips_and_records_when_binary_missing(
     validator = bv.build_validator()
     result = validator(str(tmp_path / "config.yaml"))
     assert result.ok is True and result.skipped is True
-    assert "not found" in result.note
+    assert "找不到 agentgateway" in result.note
     assert result.errors == ()
 
 
 def test_build_validator_records_explicit_disable(tmp_path: Path) -> None:
     result = bv.build_validator("")(str(tmp_path / "config.yaml"))
     assert result.ok is True and result.skipped is True
-    assert "disabled" in result.note
+    assert "已停用" in result.note
 
 
 def _binary_or_skip() -> str:

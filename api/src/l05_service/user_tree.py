@@ -227,7 +227,7 @@ def get_visible(session: Session, principal: Principal, user_id: str) -> UserORM
     """Load one user inside the principal's scope; 404 unknown, 403 cross-branch."""
     row = session.get(UserORM, user_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"user not found: {user_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
     if not can_see(session, principal, user_id):
         raise AppError(
             ErrorCode.FORBIDDEN,

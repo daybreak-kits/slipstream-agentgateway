@@ -183,7 +183,7 @@ def get_rule(
     """One rule — the detail page stops pulling the list (甲-3)."""
     rule = session.get(AvailabilityRuleORM, rule_id)
     if rule is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"可用性规则不存在：{rule_id}")
     return _body(rule)
 
 
@@ -197,7 +197,7 @@ def update_rule(
 ) -> dict:
     current = session.get(AvailabilityRuleORM, rule_id)
     if current is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"可用性规则不存在：{rule_id}")
     changes = payload.model_dump(exclude_unset=True)
     version = changes.pop("version", None)
     require_version(current, version, entity="可用性规则")

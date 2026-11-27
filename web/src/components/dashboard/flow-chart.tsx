@@ -329,7 +329,7 @@ export function FlowChart({
               aria-label="仅显示搜索目标"
               data-slot="flow-only-chain"
             />
-            仅显示搜索目标
+            {effectiveSearch ? "仅显示搜索目标" : "仅显示搜索目标（先输入搜索词）"}
           </label>
         )}
         <span

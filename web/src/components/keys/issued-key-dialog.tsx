@@ -168,6 +168,11 @@ export function IssuedKeyDialog({
             >
               {tryOnce.status === "running" ? "正在试…" : "试一次"}
             </Button>
+            {modelName === "" && (
+              <span className="text-2xs text-faint">
+                还没有可用的公开模型：先去「模型管理 › 公开模型」登记并配价，再回来试。
+              </span>
+            )}
             {tryOnce.status !== "idle" ? (
               <span
                 className={

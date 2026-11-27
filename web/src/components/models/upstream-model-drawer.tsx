@@ -68,7 +68,6 @@ import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { usePermissions } from "@/lib/permissions";
 import type {
   AdoptModelsDevResult,
-  AvailabilityRule,
   ModelParameters,
   ModelParamsSource,
   ModelTypeSource,
@@ -305,7 +304,6 @@ export function UpstreamModelDrawer({
   // 冷却草稿（自定义时刻/原因/周期窗口）也算未保存：关闭时一并提示。
   const [cooldownDraftDirty, setCooldownDraftDirty] = useState(false);
   const [cooldownMode, setCooldownMode] = useState<CooldownMode>("single");
-  const [removingRule, setRemovingRule] = useState<AvailabilityRule | null>(null);
 
   // 冷却数据：规则可读才预判互斥；不可读时面板降级，冲突交给后端 409 兜底。
   const rulesQuery = useAvailabilityRulesQuery(initial !== null && canReadRules);
@@ -370,8 +368,7 @@ export function UpstreamModelDrawer({
   const removePeriodic = useMutation({
     mutationFn: (ruleId: string) => controlPlane.models.removeRule(ruleId),
     onSuccess: () => {
-      announceSaveApplied("周期冷却规则已删除");
-      setRemovingRule(null);
+      announceSaveApplied("周期冷却规则已删除，已从规则列表移除");
       refreshCooldown();
     },
     onError: (e: Error) => announceSaveFailed(e),
@@ -749,9 +746,7 @@ export function UpstreamModelDrawer({
                       rules={rules}
                       pending={createPeriodic.isPending || removePeriodic.isPending}
                       onSubmit={(input) => createPeriodic.mutate(input)}
-                      onRemoveRule={(ruleId) =>
-                        setRemovingRule(rules.find((rule) => rule.id === ruleId) ?? null)
-                      }
+                      onRemoveRule={(ruleId) => removePeriodic.mutate(ruleId)}
                       onDirtyChange={setCooldownDraftDirty}
                     />
                   }
@@ -772,6 +767,11 @@ export function UpstreamModelDrawer({
                 reloading={reloadingLatest || liveQ.isFetching}
               />
             </div>
+            {invalid && (
+              <p className="mb-2 text-2xs text-faint">
+                还有必填项没填或倍率格式不对：按上方字段提示修正后，「保存」按钮才可用。
+              </p>
+            )}
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
               <Button variant="outline" size="sm" disabled={save.isPending} onClick={requestClose}>
                 取消
@@ -803,19 +803,6 @@ export function UpstreamModelDrawer({
             setConfirmDiscard(false);
             onClose();
           }}
-        />
-      ) : null}
-      {removingRule !== null ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(v) => {
-            if (!v) setRemovingRule(null);
-          }}
-          title="删除周期冷却规则？"
-          description="该周期规则会被删除，之后不再按窗口冷却；已生效的当前窗口也会随规则删除而结束。"
-          confirmLabel="删除规则"
-          destructive
-          onConfirm={() => removePeriodic.mutate(removingRule.id)}
         />
       ) : null}
     </>

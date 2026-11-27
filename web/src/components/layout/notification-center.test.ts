@@ -43,6 +43,15 @@ describe("通知中心数据源（票 60 乙-8）", () => {
     expect(html).toContain("配置");
   });
 
+  it("未读行有圆点，已读行没有", () => {
+    const unread = renderToStaticMarkup(
+      createElement(NotificationRow, { item: ITEMS[0]!, unread: true }),
+    );
+    expect(unread).toContain('data-slot="notification-unread-dot"');
+    const read = renderToStaticMarkup(createElement(NotificationRow, { item: ITEMS[0]! }));
+    expect(read).not.toContain('data-slot="notification-unread-dot"');
+  });
+
   it("无摘要时只保留标题，不渲染空正文", () => {
     const html = renderToStaticMarkup(
       createElement(NotificationRow, { item: { ...ITEMS[0]!, summary: "" } }),

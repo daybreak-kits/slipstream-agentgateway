@@ -474,6 +474,19 @@ export function UpstreamDetailPage() {
           </Button>
         </div>
       </div>
+      {!canWrite && (
+        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          只读账号：保存、启停、测试连接和密钥管理需要 upstreams:write
+          权限，按钮保持禁用；需要改动请联系管理员开通。
+        </p>
+      )}
+      {canWrite && !canSave && !save.isPending && (
+        <p className="text-2xs text-faint">
+          {draft.baseUrl.trim() === ""
+            ? "先填写连接地址，「保存」按钮才可用。"
+            : "新建上游至少要粘贴一把密钥；填好后再保存。"}
+        </p>
+      )}
 
       {/* W7 t04（US 13）：TabBar 根是 display:contents，父级 space-y 的 margin 落在它身上不渲染，
           内容会贴着下划线——显式 mb-4 给页签分隔线与内容区（含「添加模型」等操作行）留出间距。 */}

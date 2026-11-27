@@ -115,6 +115,9 @@ function PasswordTile() {
         onChange={(event) => setConfirmPassword(event.target.value)}
       />
       {formError !== null && <p className="text-2xs text-danger-text">{formError}</p>}
+      {!filled && (
+        <p className="text-2xs text-faint">旧密码、新密码、确认新密码三格都填写后，按钮才可用。</p>
+      )}
       <Button variant="primary" size="sm" disabled={!filled || save.isPending} onClick={submit}>
         {save.isPending ? "修改中…" : "修改密码"}
       </Button>
@@ -178,7 +181,8 @@ function ProfileSection() {
           disabled={!dirty || saveProfile.isPending}
           onClick={() =>
             saveProfile.mutate(trimmed, {
-              onSuccess: () => toast.success("个人资料已保存"),
+              onSuccess: () =>
+                toast.success("个人资料已保存", { description: "新的显示名已同步到顶栏" }),
               onError: (error) => toast.error("保存失败", { description: error.message }),
             })
           }
@@ -186,6 +190,13 @@ function ProfileSection() {
           <Save className="h-3.5 w-3.5" />
           {saveProfile.isPending ? "保存中…" : "保存"}
         </Button>
+        {!dirty && (
+          <p className="text-2xs text-faint">
+            {trimmed === ""
+              ? "显示名不能为空，填写后才能保存。"
+              : "显示名没有变化，无需保存；改过后按钮才可用。"}
+          </p>
+        )}
       </SettingsTile>
       <SettingsTile title="账号" hint="用户名与角色由管理用户维护。">
         <p className="font-mono text-2sm text-title">{current.username}</p>

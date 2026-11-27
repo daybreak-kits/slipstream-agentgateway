@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { ResultCell } from "@/components/ui/table";
 import { PriceTable, type PriceColumn } from "@/components/pricing/table";
@@ -30,6 +32,7 @@ export function PublicPricesSection() {
   const { can, isPending: permissionsPending } = usePermissions();
   const canReadPublicModels = can("public_models:read");
   const canReadUpstreamModels = can("upstream_models:read");
+  const canWritePublicModels = can("public_models:write");
 
   const [searchText, setSearchText] = useState("");
   const [offset, setOffset] = useState(0);
@@ -217,6 +220,14 @@ export function PublicPricesSection() {
         }}
         searchPlaceholder="搜索公开名"
         emptyText="还没有公开模型"
+        emptyDescription="公开模型售价由成员上游价加权得出；先新建公开模型并选择成员，这里会自动出现。"
+        emptyAction={
+          canWritePublicModels ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/models/public/new">新建公开模型</Link>
+            </Button>
+          ) : undefined
+        }
         onClearFilters={() => {
           setSearchText("");
           setOffset(0);

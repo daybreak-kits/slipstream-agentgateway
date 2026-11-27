@@ -2,7 +2,8 @@
  * 顶栏通知中心（W4 票60 乙-8）：数据只来自 GET /api/v1/notifications，每 60 秒拉一次。
  *
  * 后端每次按现有事实即时派生通知，没有本地存储。类型筛选直接用后端的 type 字段；
- * 未读数用信封的 unread_count（目前等于 total，已读状态票 69 再补）。
+ * 已读状态只存在当前浏览器（lib/notification-read），未读数只算接口返回且本地没标过的条目。
+ * 成功提示只弹 toast，不写这里；这里只收「需要处理」的事。
  */
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Bell, Info, Settings2, Wallet } from "lucide-react";
@@ -14,6 +15,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
 import { filterNotifications, type NotificationFilter } from "@/lib/notification-filter";
+import {
+  markAllNotificationsRead,
+  markNotificationRead,
+  unreadNotificationCount,
+  useReadNotificationIds,
+} from "@/lib/notification-read";
 import { queryOptions } from "@/lib/query-options";
 import { cn } from "@/lib/utils";
 
@@ -46,9 +53,12 @@ function detailOf(item: NotificationItem): string {
 /** 导出供 check-ui-foundation SSR 渲染真实行 DOM（面板容器在 Radix Portal 内，SSR 不落 DOM）。 */
 export function NotificationRow({
   item,
+  unread = false,
   onOpen,
 }: {
   item: NotificationItem;
+  /** 本地没标过已读：标题前加一个圆点，和未读数同口径。 */
+  unread?: boolean;
   onOpen?: (item: NotificationItem) => void;
 }) {
   const meta = TYPE_META[item.type] ?? FALLBACK_META;
@@ -68,13 +78,22 @@ export function NotificationRow({
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} strokeWidth={1.75} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2" data-slot="notification-head">
-            <p
-              className="truncate text-2sm font-medium text-title"
-              title={item.title}
-              data-slot="notification-title"
-            >
-              {item.title}
-            </p>
+            <span className="flex min-w-0 items-center gap-1.5">
+              {unread ? (
+                <span
+                  aria-label="未读"
+                  className="size-1.5 shrink-0 rounded-full bg-primary"
+                  data-slot="notification-unread-dot"
+                />
+              ) : null}
+              <p
+                className="truncate text-2sm font-medium text-title"
+                title={item.title}
+                data-slot="notification-title"
+              >
+                {item.title}
+              </p>
+            </span>
             <time
               className="shrink-0 text-2xs text-faint"
               dateTime={at.toISOString()}
@@ -104,14 +123,16 @@ export function NotificationCenter() {
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const notifications = useQuery({
     queryKey: ["notifications"],
-    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 100 }, { signal }),
+    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 200 }, { signal }),
     ...queryOptions.poll("slow", "notification"),
   });
   const all = notifications.data?.items ?? [];
   const shown = filterNotifications(all, filter);
-  const unread = notifications.data?.unread_count ?? 0;
+  const readIds = useReadNotificationIds();
+  const unread = unreadNotificationCount(all, readIds, notifications.data?.unread_count);
 
   const onOpenItem = (item: NotificationItem) => {
+    markNotificationRead(item.id);
     setOpen(false);
     if (item.link) navigate(item.link);
   };
@@ -139,10 +160,21 @@ export function NotificationCenter() {
         className="w-[min(20rem,calc(100vw-2rem))] p-0"
         data-slot="notification-panel"
       >
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
           <span className="text-2sm font-medium text-title">通知</span>
-          <span className="text-2xs text-faint">
-            {unread > 0 ? unread + " 条待处理" : "没有待处理"}
+          <span className="flex items-center gap-2">
+            <span className="text-2xs text-faint">
+              {unread > 0 ? unread + " 条未读" : "没有待处理"}
+            </span>
+            {unread > 0 ? (
+              <button
+                type="button"
+                onClick={() => markAllNotificationsRead(all.map((item) => item.id))}
+                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                全部已读
+              </button>
+            ) : null}
           </span>
         </div>
 
@@ -183,13 +215,32 @@ export function NotificationCenter() {
             </Button>
           </div>
         ) : shown.length === 0 ? (
-          <p className="px-3 py-10 text-center text-2sm text-faint">
-            {all.length === 0 ? "暂无通知" : "这个类型下没有通知"}
-          </p>
+          <div className="space-y-2 px-3 py-8 text-center">
+            <p className="text-2sm font-medium text-title">
+              {all.length === 0 ? "没有要处理的事" : "这个分类下没有要处理的事"}
+            </p>
+            <p className="text-2xs text-faint">
+              {all.length === 0
+                ? "配置下发失败、余额不足、网关离线这类需要你处理的事才会出现在这里；操作成功只弹提示。"
+                : "切回「全部」看看其他分类，或者刷新一次。"}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => (all.length === 0 ? void notifications.refetch() : setFilter("all"))}
+            >
+              {all.length === 0 ? "刷新" : "看全部"}
+            </Button>
+          </div>
         ) : (
           <ul className="max-h-96 overflow-y-auto">
             {shown.map((item) => (
-              <NotificationRow key={item.id} item={item} onOpen={onOpenItem} />
+              <NotificationRow
+                key={item.id}
+                item={item}
+                unread={!readIds.includes(item.id)}
+                onOpen={onOpenItem}
+              />
             ))}
           </ul>
         )}

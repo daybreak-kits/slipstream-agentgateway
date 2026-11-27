@@ -365,7 +365,7 @@ def log_attempts(
     resolved = attempts_for_event(session, event_id)
     row = session.get(GatewayUsageEventORM, event_id)
     if resolved is None or row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"log entry not found: {event_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"日志条目不存在：{event_id}")
     user_tree.assert_event_visible(session, principal, row, label="日志")
     correlation_key, rows = resolved
     facts = resolve_attempt_upstream_facts(session, [row.upstream_ref for row in rows])
@@ -405,7 +405,7 @@ def log_detail(
     """
     row = session.get(GatewayUsageEventORM, event_id)
     if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"log entry not found: {event_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"日志条目不存在：{event_id}")
     user_tree.assert_event_visible(session, principal, row, label="日志")
     keys_by_id, users_by_id = log_facts.identity_tables(session)
     public = session.scalar(select(PublicModelORM).where(PublicModelORM.name == row.public_model))

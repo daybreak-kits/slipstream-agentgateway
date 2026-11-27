@@ -38,12 +38,14 @@ def _parse_conditions(raw: list[dict]) -> tuple[RewriteCondition, ...]:
         if mode not in CONDITION_MODES:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"unknown condition mode: {mode}",
+                f"条件判断方式不支持：{mode}（可选 {list(CONDITION_MODES)}）",
                 details={"mode": mode, "known": list(CONDITION_MODES)},
             )
         field = str(item.get("field", ""))
         if not field:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "condition field is required")
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR, "condition 字段不能为空：条件路由需要写明条件表达式"
+            )
         conditions.append(
             RewriteCondition(field=field, mode=mode, value=str(item.get("value", "")))
         )
@@ -58,8 +60,7 @@ def _check_fallback_last(rules: tuple, segment: str) -> None:
             if seen_fallback:
                 raise AppError(
                     ErrorCode.VALIDATION_ERROR,
-                    "conditional row after unconditional fallback in "
-                    f"{segment}; fallback must be last",
+                    f"{segment} 的兜底规则必须放在最后；条件规则不能再排在无条件的兜底行后面",
                     details={"segment": segment},
                 )
         else:
@@ -70,7 +71,7 @@ def _validate_op(op: str, segment: str) -> None:
     if op not in UNIFIED_OPS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"op {op!r} not allowed on {segment}",
+            f"{segment} 不支持操作 {op}（可选 {list(UNIFIED_OPS)}）",
             details={"op": op, "known": list(UNIFIED_OPS)},
         )
 
@@ -83,16 +84,19 @@ def parse_header_rules(segment: str, raw: list[dict]) -> tuple[HeaderRule, ...]:
         _validate_op(op, segment)
         name = str(item.get("name", ""))
         if not name:
-            raise AppError(ErrorCode.VALIDATION_ERROR, f"{segment} rule needs a header name")
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"{segment} 的规则缺少响应头名称")
         targets = [name, str(item.get("target_name", ""))]
         if _is_protected(name) or any(_is_protected(t) for t in targets if t):
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                f"protected header {name!r} cannot be rewritten",
+                f"不能改写受保护的响应头 {name}",
                 details={"header": name, "protected": list(PROTECTED_HEADERS)},
             )
         if op == "copy" and not str(item.get("source_name", "")):
-            raise AppError(ErrorCode.VALIDATION_ERROR, "copy needs source_name")
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "copy 操作缺少 source_name：复制响应头时需要写明源字段名",
+            )
         rules.append(
             HeaderRule(
                 op=op,
@@ -127,7 +131,10 @@ def parse_body_rules(segment: str, raw: list[dict]) -> tuple[BodyRule, ...]:
         )
         needs_path = op not in ("to_upper", "to_lower")
         if needs_path and not rule.path and not (op == "copy" and rule.target_path):
-            raise AppError(ErrorCode.VALIDATION_ERROR, f"body op {op} needs a path")
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"body 操作 {op} 缺少 path：要修改的响应字段路径不能为空",
+            )
         # W2 (user decision): body rules may rewrite ANY path, including
         # model/stream. Rewriting body.model changes routing and toggling stream
         # can break SSE framing, but that risk belongs to the administrator, so
@@ -161,7 +168,9 @@ def transforms_from_json(raw: str | None) -> TransformsSpec | None:
     try:
         return parse_transforms(json.loads(raw))
     except json.JSONDecodeError:
-        raise AppError(ErrorCode.SCHEMA_MISMATCH, "transforms_json is not valid JSON") from None
+        raise AppError(
+            ErrorCode.SCHEMA_MISMATCH, "transforms_json 不是合法 JSON：请检查转写配置的引号与括号"
+        ) from None
 
 
 def header_rule_to_dict(rule: HeaderRule) -> dict:

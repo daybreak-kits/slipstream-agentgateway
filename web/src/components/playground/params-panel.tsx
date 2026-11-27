@@ -130,7 +130,7 @@ function ModelInfoBlock({ modelInfo }: { modelInfo: MyModelOut }) {
     ([, label]) => label,
   );
   return (
-    <ParamGroup title="模型参数" count={4}>
+    <ParamGroup title="模型参数" count={4} defaultOpen={false}>
       <div className="space-y-1.5 text-2xs leading-relaxed">
         <div className="tnum">
           上下文窗口 {p.max_input_tokens > 0 ? fmtInt(p.max_input_tokens) : "未声明"}
@@ -205,7 +205,7 @@ export function ParamsPanel({
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-0">
           {modelInfo ? <ModelInfoBlock modelInfo={modelInfo} /> : null}
           <ParamGroup title="系统" count={3}>
-            <ParamField id="playground-system" label="system prompt" hintKey="systemPrompt">
+            <ParamField id="playground-system" label="系统提示词" hintKey="systemPrompt">
               <Textarea
                 id="playground-system"
                 rows={3}
@@ -238,6 +238,10 @@ export function ParamsPanel({
                   <p id="playground-reasoning-level" className="truncate text-2xs text-faint">
                     {chatParams.thinkingLabel(value.thinkingMode)}
                   </p>
+                  <p className="mt-0.5 text-2xs leading-snug text-faint">
+                    由模型登记决定（模型管理 › 上游模型 /
+                    公开模型），这里只读；点「去模型管理」补登记或改档位。
+                  </p>
                 </div>
                 <Button
                   variant="outline"
@@ -246,7 +250,7 @@ export function ParamsPanel({
                   onClick={onOpenModels}
                   disabled={disabled}
                 >
-                  调整
+                  去模型管理
                 </Button>
               </div>
             ) : null}

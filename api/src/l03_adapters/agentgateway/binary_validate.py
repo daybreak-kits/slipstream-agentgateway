@@ -64,14 +64,14 @@ def build_validator(binary: str | None = None) -> Validator:
         return lambda _path: BinaryValidation(
             ok=True,
             skipped=True,
-            note="agentgateway --validate-only disabled (SLIPSTREAM_AG_BINARY='')",
+            note="agentgateway --validate-only 已停用（SLIPSTREAM_AG_BINARY 为空）",
         )
     resolved = find_binary(binary)
     if resolved is None:
         return lambda _path: BinaryValidation(
             ok=True,
             skipped=True,
-            note="agentgateway binary not found; --validate-only skipped",
+            note="找不到 agentgateway 可执行文件，已跳过 --validate-only",
         )
 
     def validate(candidate_path: str) -> BinaryValidation:
@@ -99,20 +99,20 @@ def run_validate(
         return BinaryValidation(
             ok=False,
             errors=("agentgateway 二进制不存在（请检查服务端配置）",),
-            note="agentgateway --validate-only could not start",
+            note="agentgateway --validate-only 无法启动",
         )
     except subprocess.TimeoutExpired:
         return BinaryValidation(
             ok=False,
             errors=(f"agentgateway --validate-only 超过 {timeout:g}s 未返回",),
-            note="agentgateway --validate-only timed out",
+            note="agentgateway --validate-only 超时",
         )
     except OSError:
         logger.warning("无法执行 agentgateway --validate-only：%s", binary, exc_info=True)
         return BinaryValidation(
             ok=False,
             errors=("无法执行 agentgateway --validate-only（详见服务端日志）",),
-            note="agentgateway --validate-only could not start",
+            note="agentgateway --validate-only 无法启动",
         )
     stdout = _text(completed.stdout)
     stderr = _text(completed.stderr)
@@ -125,7 +125,7 @@ def run_validate(
     return BinaryValidation(
         ok=False,
         errors=errors,
-        note="agentgateway --validate-only rejected the configuration",
+        note="agentgateway --validate-only 认为配置不合法",
     )
 
 

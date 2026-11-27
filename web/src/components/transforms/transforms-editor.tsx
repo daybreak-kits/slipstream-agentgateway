@@ -239,6 +239,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
             生成两行
           </Button>
         </div>
+        {!renameValid && (renameSrc !== "" || renameDst !== "") && (
+          <p className="text-2xs text-faint">源和目标都填写、且两者不同，才能生成两行。</p>
+        )}
         {rules.length === 0 && (
           <div className="py-6 text-center text-2xs text-faint">
             本段暂无规则，点击下方「添加规则」

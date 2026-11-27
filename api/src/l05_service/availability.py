@@ -528,7 +528,7 @@ def update_rule(session: Session, rule_id: str, changes: Mapping[str, Any]) -> A
     """
     rule = AVAILABILITY_REPO.get(session, rule_id)
     if rule is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"可用性规则不存在：{rule_id}")
     merged: dict[str, Any] = {
         "kind": rule.kind,
         "scope": rule.scope,
@@ -570,7 +570,7 @@ def delete_rule(session: Session, rule_id: str) -> None:
     """Delete a rule and refresh the projection of its scope."""
     rule = AVAILABILITY_REPO.get(session, rule_id)
     if rule is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"availability rule not found: {rule_id}")
+        raise AppError(ErrorCode.NOT_FOUND, f"可用性规则不存在：{rule_id}")
     AVAILABILITY_REPO.delete(session, rule)
     session.flush()
 
@@ -752,20 +752,22 @@ def validate_rule_payload(
     configuration is rendered.
     """
     if kind not in {"ban", "cooldown"}:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"kind 必须是 ban/cooldown，得到 {kind!r}")
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"kind 只能是 ban 或 cooldown，收到 {kind!r}")
     if scope not in CREATABLE_SCOPES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
             f"scope 必须是 {'/'.join(CREATABLE_SCOPES)}，得到 {scope!r}",
         )
     if not scope_id:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "scope_id 不能为空")
+        raise AppError(ErrorCode.VALIDATION_ERROR, "scope_id 不能为空（要作用到哪个模型或上游）")
     _require_scope_id(session, scope, scope_id)
     if kind == "ban":
         return
     rec = recurrence or "once"
     if rec not in {"once", "daily", "weekly", "monthly"}:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "recurrence 必须是 once/daily/weekly/monthly")
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, "recurrence 只能是 once / daily / weekly / monthly"
+        )
     if rec == "once" and expires_at_ms is None:
         raise AppError(ErrorCode.VALIDATION_ERROR, "一次性冷却必须提供 expires_at_ms")
     if rec in {"daily", "weekly", "monthly"}:
@@ -813,7 +815,7 @@ def _require_scope_id(session: Session, scope: str, scope_id: str) -> None:
     }
     model = models[scope]
     if session.get(model, scope_id) is None:
-        raise AppError(ErrorCode.VALIDATION_ERROR, f"scope_id 指向不存在的 {scope}: {scope_id}")
+        raise AppError(ErrorCode.VALIDATION_ERROR, f"scope_id 指向的 {scope} 不存在：{scope_id}")
 
 
 def _load_schedule(schedule_json: str | None) -> dict[str, Any]:

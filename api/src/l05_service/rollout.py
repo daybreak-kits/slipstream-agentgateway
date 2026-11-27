@@ -661,7 +661,7 @@ class Rollout:
         """
         target = self._session.get(ConfigRevisionORM, revision_id)
         if target is None:
-            raise AppError(ErrorCode.NOT_FOUND, f"revision not found: {revision_id}")
+            raise AppError(ErrorCode.NOT_FOUND, f"配置版本不存在：{revision_id}")
         if not target.has_full_content:
             # 票57: 超出保留上限的版本只剩摘要（编号/操作人/时间/原因/结果/哈希），
             # 没有可重新下发的配置内容，不能作为回滚目标。

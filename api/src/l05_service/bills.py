@@ -209,7 +209,7 @@ def my_spend(
     if scope_key not in SCOPE_KEYS:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"scope must be one of {SCOPE_KEYS}",
+            f"账期范围不支持：只能选 {SCOPE_KEYS}",
             details={"scope": scope},
         )
     if scope_key == "subtree" and "billing:subtree" not in principal.permissions:

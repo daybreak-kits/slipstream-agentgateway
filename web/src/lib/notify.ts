@@ -1,58 +1,35 @@
 /**
- * toast 统一入口：右上角 3s 自动消失、带关闭按钮，同时写一条到顶栏通知中心。
+ * toast 统一入口：右上角 3s 自动消失、带关闭按钮。
  *
- * 页面只 import { toast } from "@/lib/notify"；不要直接 import sonner，否则该条
- * 消息不会进通知历史。时长/位置/关闭按钮统一由 lib/toast-policy 决定，调用方
- * 传 duration 也会被强制覆盖成 3 秒——需要持续可见的反馈去通知中心回看。
+ * 票 69 起，toast 只负责即时反馈，默认不写通知中心：通知中心只收
+ * GET /api/v1/notifications 里需要处理的事（配置/计费/运行三类）。
+ * 「登录成功」「已保存」这类成功提示因此不会进入通知中心。
+ *
+ * 页面只 import { toast } from "@/lib/notify"；不要直接 import sonner，否则时长/
+ * 位置/关闭按钮不受 lib/toast-policy 统一约束。需要长期回看的异常走通知接口，
+ * 不靠 toast 历史。
  */
 import type { ExternalToast } from "sonner";
 import { toast as sonnerToast } from "sonner";
 
-import { pushNotification, type NotificationKind } from "@/lib/notification-store";
 import { withToastDefaults } from "@/lib/toast-policy";
 
 export { NOTIFY_DURATION_MS } from "@/lib/toast-policy";
 
-function record(kind: NotificationKind, title: unknown, options?: ExternalToast): void {
-  const description = typeof options?.description === "string" ? options.description : undefined;
-  pushNotification({
-    kind,
-    title: typeof title === "string" ? title : "通知",
-    description,
-  });
-}
-
-function success(title: string, options?: ExternalToast): string | number {
-  record("success", title, options);
-  return sonnerToast.success(title, withToastDefaults(options));
-}
-
-function error(title: string, options?: ExternalToast): string | number {
-  record("error", title, options);
-  return sonnerToast.error(title, withToastDefaults(options));
-}
-
-function info(title: string, options?: ExternalToast): string | number {
-  record("info", title, options);
-  return sonnerToast.info(title, withToastDefaults(options));
-}
-
-function warning(title: string, options?: ExternalToast): string | number {
-  record("warning", title, options);
-  return sonnerToast.warning(title, withToastDefaults(options));
-}
-
 function plain(message: string, options?: ExternalToast): string | number {
-  record("info", message, options);
   return sonnerToast(message, withToastDefaults(options));
 }
 
-/** 形状与 sonner 的 toast 一致（含 dismiss/promise 等少数直通方法，它们不进历史）。 */
+/** 形状与 sonner 的 toast 一致（含 dismiss/promise 等少数直通方法）。 */
 export const toast = Object.assign(plain, {
-  success,
-  error,
-  info,
-  warning,
+  success: (title: string, options?: ExternalToast) =>
+    sonnerToast.success(title, withToastDefaults(options)),
+  error: (title: string, options?: ExternalToast) =>
+    sonnerToast.error(title, withToastDefaults(options)),
+  info: (title: string, options?: ExternalToast) =>
+    sonnerToast.info(title, withToastDefaults(options)),
+  warning: (title: string, options?: ExternalToast) =>
+    sonnerToast.warning(title, withToastDefaults(options)),
   message: sonnerToast.message,
   custom: sonnerToast.custom,
   loading: sonnerToast.loading,

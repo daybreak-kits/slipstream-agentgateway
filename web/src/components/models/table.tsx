@@ -90,6 +90,8 @@ interface ModelsTableProps<T> {
   /** 筛选行尾内容（批量操作按钮组），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
   emptyText: string;
+  /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
+  emptyDescription?: ReactNode;
   emptyAction?: ReactNode;
   onClearFilters: () => void;
   /** 行点击回调（W4-C：公开模型整行进入整页编辑器）；传入后行加 cursor-pointer。行内按钮/复选框的点击不触发。 */
@@ -155,6 +157,7 @@ export function ModelsTable<T>({
   typeFilter,
   toolbarEnd,
   emptyText,
+  emptyDescription,
   emptyAction,
   onClearFilters,
   onRowClick,
@@ -372,7 +375,7 @@ export function ModelsTable<T>({
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={colCount}>
-                  <Empty text={emptyText} action={emptyAction} />
+                  <Empty text={emptyText} description={emptyDescription} action={emptyAction} />
                 </td>
               </tr>
             ) : (

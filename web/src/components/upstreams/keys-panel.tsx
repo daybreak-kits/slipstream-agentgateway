@@ -5,7 +5,6 @@ import { toast } from "@/lib/notify";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import {
   Dialog,
@@ -400,6 +399,11 @@ function PanelHeader({
           <AddIcon className="h-3.5 w-3.5" /> 添加密钥
         </Button>
       </div>
+      {addDisabled && (
+        <p className="basis-full text-2xs text-faint">
+          密钥数量已达 {limit} 把上限：先删除不用的密钥，才能继续添加或批量粘贴。
+        </p>
+      )}
     </div>
   );
 }
@@ -424,8 +428,6 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const [renaming, setRenaming] = useState<UpstreamKey | null>(null);
   const [renameLabel, setRenameLabel] = useState("");
   // W4-A2 弹窗草稿守卫（D11 统一实现）：备注改了之后 Esc/遮罩/取消先确认「放弃修改？」。
-  const [deleting, setDeleting] = useState<UpstreamKey | null>(null);
-  const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false);
 
   const renameGuard = useDialogDraftGuard({
     dirty: renaming !== null && renameLabel !== renaming.label,
@@ -510,8 +512,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const del = useMutation({
     mutationFn: (key: UpstreamKey) => controlPlane.upstreams.removeKey(upstreamId, key.id),
     onSuccess: () => {
-      announceSaveApplied("密钥已删除");
-      setDeleting(null);
+      announceSaveApplied("密钥已删除，已从列表移除");
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
@@ -545,7 +546,6 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         announceSaveApplied(parts.join(" · "));
       }
       setSelected(new Set());
-      setBatchDeleteConfirm(false);
       refresh();
     },
   });
@@ -593,7 +593,12 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
           {batchTestLabel(batchTestPending, selectedCount)}
         </Button>
       ) : null}
-      <Button variant="danger" size="sm" onClick={() => setBatchDeleteConfirm(true)}>
+      <Button
+        variant="danger"
+        size="sm"
+        disabled={batchDelete.isPending}
+        onClick={() => batchDelete.mutate()}
+      >
         <DeleteIcon className="h-3.5 w-3.5" /> 删除选中 {selectedCount} 把
       </Button>
     </>
@@ -659,7 +664,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
                 variant="ghost"
                 size="dense"
                 className="text-danger-text"
-                onClick={() => setDeleting(keys.find((key) => key.id === row.id)!)}
+                onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
               >
                 删除
               </Button>
@@ -724,32 +729,6 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       </Dialog>
 
       {renameGuard.confirmNode}
-
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title={"删除密钥 " + (deleting?.label || deleting?.masked) + "？"}
-        description="删除不可撤销；至少保留一把密钥（最后一把会被拒绝）。被删除密钥展开的 AG 上游将随下一次配置下发移除。"
-        confirmLabel="确认删除"
-        destructive
-        onConfirm={() => {
-          if (deleting) del.mutate(deleting);
-        }}
-      />
-
-      <ConfirmDialog
-        open={batchDeleteConfirm}
-        onOpenChange={(open) => {
-          if (!open) setBatchDeleteConfirm(false);
-        }}
-        title={"批量删除 " + selectedCount + " 把密钥？"}
-        description="删除不可撤销，逐把返回结果；至少保留一把密钥（最后一把会被拒绝）。"
-        confirmLabel="确认删除"
-        destructive
-        onConfirm={() => batchDelete.mutate()}
-      />
     </div>
   );
 }
