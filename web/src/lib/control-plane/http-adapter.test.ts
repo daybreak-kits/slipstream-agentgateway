@@ -410,11 +410,11 @@ describe("票 51：按 id 详情与版本接线", () => {
 
   it("设置保存把 ops 版本放进 body.version", async () => {
     const { calls, request } = capture({ values: {} });
-    await createHttpSettings(request).saveSettings({ base_currency: "CNY" }, 4);
+    await createHttpSettings(request).saveSettings({ report_currency: "CNY" }, 4);
     expect(calls[0]).toMatchObject({
       method: "PUT",
       path: "/api/v1/settings",
-      body: { values: { base_currency: "CNY" }, version: 4 },
+      body: { values: { report_currency: "CNY" }, version: 4 },
     });
   });
 

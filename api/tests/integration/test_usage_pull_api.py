@@ -89,6 +89,7 @@ def test_manual_pull_returns_count_and_last_success_time(pull_client) -> None:
         "reconcile",
         "log_cleanup",
         "models_dev_sync",
+        "fx_sync",
         "daily_status_check",
     }
     assert next(job for job in status["jobs"] if job["job"] == "usage_pull")["label"] == "日志回流"
