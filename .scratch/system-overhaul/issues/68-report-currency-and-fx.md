@@ -6,7 +6,7 @@
 
 **Blocked by:** 66（一个启动接口、页面模块提前加载、脚本分片合并、每页自己的错误边界）
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-11-27)
 
 **交底：** `docs/plans/w10-w5-ui-onboarding-feedback.md` 的「工位丁 · 报表币种与汇率来源」（2026-11-25 核对时补的工位）。
 
