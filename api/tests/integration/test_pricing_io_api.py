@@ -10,8 +10,20 @@ from __future__ import annotations
 from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import UpstreamModelORM, UpstreamORM
-from l06_api.deps import SESSION_COOKIE
+from l03_adapters.spi import (
+    AdapterInfo,
+    ApplyResult,
+    MaterializationResult,
+    ValidationResult,
+    make_artifact,
+)
+from l04_repo.orm import (
+    ConfigRevisionORM,
+    LedgerEntryORM,
+    UpstreamModelORM,
+    UpstreamORM,
+)
+from l06_api.deps import SESSION_COOKIE, get_adapter
 
 EXPORT_URL = "/api/v1/prices/export"
 IMPORT_URL = "/api/v1/prices/import"
@@ -61,6 +73,41 @@ def _as_customer(factory, role: str = "customer"):
     admin_id = make_admin(factory, username="pricing-io-" + role, role=role)
     browser.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
     return browser
+
+
+class _RejectingAdapter:
+    """Renders fine, refuses the apply: the import must leave nothing behind."""
+
+    def describe(self) -> AdapterInfo:
+        return AdapterInfo(adapter_id="stub", version="test")
+
+    def validate(self, ir) -> ValidationResult:
+        return ValidationResult(ok=True)
+
+    def render(self, ir):
+        return make_artifact("models: rejected\n", revision=ir.revision)
+
+    def materialize_credentials(
+        self, files, *, dry_run: bool = False, prune: bool = True, prune_only: bool = False
+    ) -> MaterializationResult:
+        return MaterializationResult(dry_run=dry_run, written=())
+
+    def apply(self, artifact) -> ApplyResult:
+        return ApplyResult(ok=False, message="gate rejected", errors=("bad field",))
+
+
+def _revision_statuses(factory) -> list[str]:
+    from sqlalchemy import select
+
+    with factory() as session:
+        return [row.status for row in session.scalars(select(ConfigRevisionORM)).all()]
+
+
+def _ledger_count(factory) -> int:
+    from sqlalchemy import select
+
+    with factory() as session:
+        return len(list(session.scalars(select(LedgerEntryORM)).all()))
 
 
 def test_export_shape_and_seed_values(client, engine_and_sessionmaker):
@@ -305,6 +352,99 @@ def test_import_rejects_bad_envelopes(client, engine_and_sessionmaker):
     assert client.post(IMPORT_URL).status_code == 422  # body required
 
 
+def test_import_with_a_stale_version_rejects_the_whole_batch(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    _add_model(factory, "umdl_v2", "glm-5.3-extra")
+    _add_model(factory, "umdl_v3", "glm-5.3-extra2")
+    with factory() as session:
+        session.get(UpstreamModelORM, "umdl_v2").version = 5
+        session.commit()
+
+    resp = client.post(
+        IMPORT_URL,
+        json={
+            "upstream_models": [
+                {"id": "umdl_test", "version": 1, "cost_input_per_1m": "1"},
+                {"id": "umdl_v2", "version": 4, "cost_input_per_1m": "2"},
+                {"id": "umdl_v3", "version": 1, "cost_input_per_1m": "3"},
+            ]
+        },
+    )
+    assert resp.status_code == 409, resp.text
+    body = resp.json()
+    assert body["code"] == "CONFLICT"
+    # One wording for a stale page (W10 票51), same as a single-row save.
+    assert body["message"] == "别人已经改过，这次没有生效"
+    assert [item["id"] for item in body["details"]["conflicts"]] == ["umdl_v2"]
+    conflict = body["details"]["conflicts"][0]
+    assert conflict["name"] == "glm-5.3-extra"
+    assert conflict["your_version"] == 4
+    assert conflict["latest_version"] == 5
+    assert body["details"]["entity"] == "上游模型"
+    assert body["details"]["id"] == "umdl_v2"
+    # Dry-run: not one of the three rows moved, and no config revision was made.
+    assert _model_row(factory)[0] is None
+    assert _model_row(factory, "umdl_v2")[0] is None
+    assert _model_row(factory, "umdl_v3")[0] is None
+    assert _revision_statuses(factory) == []
+
+
+def test_import_with_current_versions_applies_every_row(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    # A second model on the SAME upstream: the apply needs that upstream's key row.
+    with factory() as session:
+        session.add(
+            UpstreamModelORM(
+                id="umdl_v2",
+                upstream_id=ids["upstream_id"],
+                name="glm-5.3-extra",
+                created_at_ms=now_ms(),
+            )
+        )
+        session.commit()
+
+    resp = client.post(
+        IMPORT_URL,
+        json={
+            "upstream_models": [
+                {"id": "umdl_test", "version": 1, "cost_input_per_1m": "1"},
+                {"id": "umdl_v2", "version": 1, "cost_output_per_1m": "2"},
+            ]
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["changed"] == 2
+    assert _model_row(factory)[0] == 1_000_000
+    assert _model_row(factory, "umdl_v2")[1] == 2_000_000
+    assert _revision_statuses(factory) == ["active"]
+
+
+def test_import_rolls_back_when_the_apply_fails(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    client.app.dependency_overrides[get_adapter] = lambda: _RejectingAdapter()
+    try:
+        resp = client.post(
+            IMPORT_URL,
+            json={
+                "upstream_models": [
+                    {"id": "umdl_test", "version": 1, "cost_input_per_1m": "5"},
+                ]
+            },
+        )
+    finally:
+        client.app.dependency_overrides.pop(get_adapter, None)
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["code"] == "APPLY_FAILED"
+    # The staged price write, and the reprice pass that rode the same session,
+    # rolled back: rows keep their values, no charge landed, one failed revision.
+    assert _model_row(factory)[0] is None
+    assert _ledger_count(factory) == 0
+    assert _revision_statuses(factory) == ["failed"]
+
+
 def test_export_filters_cost_fields_without_billing_cost_and_import_denied(
     client, engine_and_sessionmaker
 ):
@@ -329,10 +469,31 @@ def test_export_filters_cost_fields_without_billing_cost_and_import_denied(
     assert "cost_output_per_1m" not in row
     assert "markup" not in row
 
-    # Import needs upstream_models:write, which 普通用户 does not have.
+    # Import needs billing:cost plus upstream_models:write; this role has neither.
     denied = browser.post(
         IMPORT_URL, json={"upstream_models": [{"id": "umdl_test", "markup": "2"}]}
     )
     assert denied.status_code == 403
     assert denied.json()["code"] == "FORBIDDEN"
     assert _model_row(factory)[2] == 12_000
+
+
+def test_import_requires_billing_cost(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    created = client.post(
+        "/api/v1/roles",
+        json={"name": "价目导入写", "permissions": ["upstream_models:write"]},
+    )
+    assert created.status_code == 201, created.text
+    browser = _as_customer(factory, created.json()["key"])
+    body = {"upstream_models": [{"id": "umdl_test", "markup": "2"}]}
+
+    denied = browser.post(IMPORT_URL, json=body)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["code"] == "FORBIDDEN"
+    assert _model_row(factory)[2] == 12_000
+
+    allowed = client.post(IMPORT_URL, json=body)
+    assert allowed.status_code == 200, allowed.text
+    assert _model_row(factory)[2] == 20_000

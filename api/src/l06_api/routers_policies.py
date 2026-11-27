@@ -166,7 +166,7 @@ def update_policies(
         policy_config=config,
         guardrail_config=guardrail_config,
         mcp_config=mcp_config,
-        title="策略配置未通过 AG 1.7 校验，未保存",
+        title="策略配置未通过基座网关校验，未保存",
     )
     updated = save_policy_config(session, config)
     save_and_apply(session, adapter, principal.username, reason="policy-save")
@@ -270,7 +270,7 @@ def update_guardrails(
         policy_config=policy_config,
         guardrail_config=config,
         mcp_config=mcp_config,
-        title="护栏配置未通过 AG 1.7 校验，未保存",
+        title="护栏配置未通过基座网关校验，未保存",
     )
     updated = save_guardrail_config(session, config)
     save_and_apply(session, adapter, principal.username, reason="guardrail-save")
@@ -370,7 +370,7 @@ def replace_mcp_servers(
         policy_config=policy_config,
         guardrail_config=guardrail_config,
         mcp_config=config,
-        title="MCP 配置未通过 AG 1.7 校验，未保存",
+        title="MCP 配置未通过基座网关校验，未保存",
     )
     updated = save_mcp_config(session, config)
     save_and_apply(session, adapter, principal.username, reason="mcp-save")

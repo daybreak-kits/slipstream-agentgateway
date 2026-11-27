@@ -106,6 +106,9 @@
   upstream-models 列表项嵌 `upstream_name`。
 - 时间字段两套并存：`created_at_ms`（毫秒 epoch，列表接口主用）与
   `created_at`（ISO8601，settings/audit-logs 用）。
+- 关闭行置尾（W6 票10）：`upstreams` / `upstream-models` / `public-models` / `users` /
+  `api-keys` 五个列表在不带 `sort` 时把关闭的行排在最后（停用、或因 ban 规则关闭的模型行、
+  非 active 的用户/密钥）；请求一旦带 `sort`（或 `order`），严格按请求的列与方向排序，不再置尾。
 
 ### 0.4 金额
 - 一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；货币 `currency`
@@ -377,7 +380,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | POST | /api/v1/upstreams/{id}/keys | upstreams:write | {label, api_key}；重复密钥 409；超过 20 把 409；每把密钥渲染为一个独立 AG 上游（`{upstream_id}#{seq}`） |
 | PATCH | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 仅改 label；`is_primary` 已废，请求携带即 422（schema extra=forbid） |
 | DELETE | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 最后一把 409「至少保留一把密钥；如需停止调用请直接停用上游」 |
-| POST | /api/v1/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；逐把删除并返回逐把结果 `{items:[{key_id, ok, error?}], deleted}`；最后一把以 per-item 错误拒绝 |
+| POST | /api/v1/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；**整批成败（W8）**：任何一把不存在、或这批会把密钥删光（至少保留一把，如需停止调用请直接停用上游）→ 409 CONFLICT「批量删除密钥没有执行，一把都没有删：…」，`details.items` 列出失败条目，一把都不删；全部可删才逐把删除并返回 `{items:[{key_id, ok:true}], deleted}` |
 | POST | /api/v1/upstreams/{id}/keys/test | upstreams:write | body {api_style?}；逐把按 base_url 发最小鉴权请求，返回 `{items:[{key_id, ok, status_code, latency_ms, error}]}`；结果落每把的 last_test_json/last_test_at_ms |
 | POST | /api/v1/upstreams/{id}/test-connection | upstreams:write | **整体连通性探测**：8s 超时，写 `upstream_probes`；返回 kind/status/http_status/latency_ms/model_count/tested_at_ms + 协议探测三字段（见下）。与逐模型「模型探测」不同（见下一行） |
 | POST | /api/v1/upstreams/{id}/models/probe | upstream_models:write | **模型探测（W9）**：body `{model_id?, model_ids?: string[≤200]}`（`extra=forbid`）；逐模型经基座网关以自动公开名 `<上游>/<模型>` 和内置“测试专用”凭据发一次非流式 chat（`hi`、`max_tokens=16`、单模型 60s），请求经 AG 鉴权/路由并写用量日志；返回 `{upstream_id, key_id, pulled_events, items:[{model_id, model, public_model, ok, status, latency_ms, error_type, message, usage}]}`。不再管理面直连上游、不再写私有 probe 表。 |
@@ -423,9 +426,8 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | PATCH | /api/v1/public-models/{id} | public_models:write；body 含 `targets` 时另需 model_targets:write | **单事务整页保存**（W5 票 12）：`name / routing_mode / note / enabled / targets` 一次提交。`targets` **缺省=成员不变；给定=全量替换**（`null`/`[]` 最终 0 成员 → 422，`require_members`）；`targets` 键存在才要求 `model_targets:write`；body 携带 `cooldown_until_ms` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`enabled` 变更触发写后立即下发（reason `model-enable`/`model-disable`，`on_failure=keep-booked`）；响应 body 顶层带 `window_skip`（启用命中周期窗口时 `{rule_ids, skip_until_ms, message}`，否则 null）。按最终状态校验（至少一个成员、去重、conditional 兜底末位、priority 顺序），失败整体回滚。旧 `PUT /api/v1/public-models/{id}/targets` 已删除，不保留别名 |
 | GET | /api/v1/model-targets | model_targets:read | 目标（priority/weight/enabled） |
 | PATCH/DELETE | /api/v1/model-targets/{target_id} | model_targets:write | 改 priority / enabled，或删除（PATCH 不接受 weight，weight 只在创建时给定） |
-| PATCH | /api/v1/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027） |
-| PATCH | /api/v1/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」 |
-| PATCH | /api/v1/model-targets/batch | model_targets:write | 同结构，`action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「成员没有冷却语义；请对上游模型设置冷却」 |
+| PATCH | /api/v1/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027）；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
+| PATCH | /api/v1/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
 | POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H）：先尽力刷新快照（失败降级用库内 `model_dev_snapshots`），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
 | POST | /api/v1/upstream-models/adopt-modelsdev | upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务 |
 | GET | /api/v1/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
@@ -441,7 +443,7 @@ W4-H 兑入语义：
 | --- | --- | --- | --- |
 | GET | /api/v1/my/models | 仅登录会话 | 登录用户可查**所有启用中的公开模型**的参数合集：`[{name, model_type, parameters{9 键规范块}, sources[]}]`，成员按 priority 升序合并（首个启用成员打底，后者只填空键）。**不含任何成本/倍率/价格键**；演练场参数面板与「我的」页消费 |
 
-批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交。
+批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交；`delete` 例外（W8）：整批成败——任何一行删不掉（仍被人工公开模型引用）或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记）。
 
 不变量（`api/src/l02_domain/validation.py` + 渲染器双重校验）：每个公开模型至少一个启用目标；
 failover 目标 `priority` 为正整数（升序优先，同值=同层）；weighted 目标 `weight` 为正整数，
@@ -584,7 +586,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET/POST | /api/v1/prices/charge | 对外计费价（mode=markup 万分比 12000=1.2x，或 fixed） |
 | GET | /api/v1/prices/public-models | prices:read | **公开模型售价**（裸数组，只读派生）：按成员上游模型成本 × 倍率加权平均实时计算，不落库、不独立维护（ADR-017/GLOSSARY §5 口径）；成员价或权重变化后立即生效 |
 | GET | /api/v1/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=模型行）：见下方「价目 JSON 导入/导出」 |
-| POST | /api/v1/prices/import | upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
+| POST | /api/v1/prices/import | billing:cost、upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」 |
 | - | ~~/api/v1/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
 | GET | /api/v1/cost/entries | 上游成本分录（status: ok\|unpriced） |
 | GET | /api/v1/charge/entries | 用户计费分录（status: ok\|unpriced\|free） |
@@ -611,7 +613,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 }
 ```
 
-**POST /api/v1/prices/import**（权限 `upstream_models:write`）：
+**POST /api/v1/prices/import**（权限 `billing:cost`、`upstream_models:write`，与单行改价一致；只带 `upstream_models:write` 回 403 `FORBIDDEN`）：
 
 - 请求体与导出文件同构（`schema_version` 必须=1，`exported_at_ms`/`meta` 收下忽略；`upstream_models`
   必填非空数组；未知键 → 422）。
@@ -620,6 +622,10 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 - 校验（与单行编辑同界）：cost ≥ 0（未配价行为 `null`）；markup ∈ (0,100]（复用 `validate_markup`）。
   **空白字段（缺省 / `null` / `""`）= 不动该项**（与前端批量改价「留空」语义一致）；清除某字段定价请走
   模型行 PATCH（显式 null=清为未配价）。
+- 可选并发保护（W8）：行里可带 `version`（模型行当前版本号；「批量改价」弹窗按 id 逐行带上，JSON 文件
+  导入不带）。带了且与库中当前版本不一致 → 整批 409 `CONFLICT`（文案同单行「别人已经改过，这次没有
+  生效」），`details.conflicts` 列出全部冲突行（`{id, name, your_version, latest_version, updated_at_ms}`），
+  **零落库、不建配置版本**；批量改价因此整批要么都生效、要么都不算。
 - **整体事务（dry-run 原则 ADR-023）**：未知模型 / 数值越界 / 同批重复条目 → 422
   `VALIDATION_ERROR`，`details.errors` 逐行列明（`{index, id, name, message}`），**零落库**；
   全部通过才逐条 UPDATE 模型行价格字段（`enabled`/`cooldown`/`model_type` 等非价格字段永不改动，
@@ -681,7 +687,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | --- | --- | --- |
 | GET | /api/v1/config/status | config:read | 基座网关当前 hash/listening/detail + active_revision |
 | POST | /api/v1/config/apply | body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
-| POST | /api/v1/config/rollback/{revision_id} | 回滚到指定版本：先 `adapter.rollback(rev_id)`，驱动无历史（重启）则用归档 artifact 走 `apply` 重放；失败归档 status=failed 且旧 active 继续服务，返回 APPLY_FAILED + details.message（见 adapter-spi §4.2） |
+| POST | /api/v1/config/rollback/{revision_id} | 回滚到指定版本：先 `adapter.rollback(rev_id)`，驱动无历史（重启）则用归档 artifact 走 `apply` 重放；失败归档 status=failed 且旧 active 继续服务，返回 APPLY_FAILED + details.message（见 adapter-spi §4.2）；`trigger=auto`（自动调整）的版本不作为回滚目标 → 422 VALIDATION_ERROR（ADR-037 第 5 条，W8） |
 | GET | /api/v1/config/revisions | 版本历史（点号路径，不是 /api/v1/config-revisions） |
 | GET | /api/v1/config/revisions/latest | 最新一条（见 2.5） |
 
@@ -983,7 +989,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/api/v1/policies` | Reset Policies | `policies:write` |
 | POST | `/api/v1/policies/validate` | Validate Policies | `policies:read` |
 | GET | `/api/v1/prices/export` | Export Prices | `upstream_models:read` |
-| POST | `/api/v1/prices/import` | Import Prices | `upstream_models:write` |
+| POST | `/api/v1/prices/import` | Import Prices | `billing:cost`、`upstream_models:write` |
 | GET | `/api/v1/prices/public-models` | Public Model Prices | `public_models:read` |
 | GET | `/api/v1/public-models` | List Public Models | `public_models:read` |
 | POST | `/api/v1/public-models` | Create Public Model | `public_models:write` |

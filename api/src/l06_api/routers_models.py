@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -43,13 +43,14 @@ from l05_service.availability import (
     SCOPE_PUBLIC_MODEL,
     SCOPE_UPSTREAM_MODEL,
     AvailabilitySnapshot,
+    ban_closed_ids,
     enable_model_availability,
     evaluate,
     release_model_cooldown,
     set_model_cooldown,
     validate_cooldown_until,
 )
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import batch_delete_refused, bump, require_version
 from l05_service.model_params import (
     canonical_parameters,
     decode_parameters,
@@ -299,7 +300,8 @@ def list_upstream_models(
 
     Filters: upstream_id、enabled、priced（是否配价）、model_type. Sort keys:
     name、created_at_ms、updated_at_ms (default created_at_ms.asc, id tie-break).
-    Total is exact (configuration table).
+    Total is exact (configuration table). Without an explicit sort/order rows the
+    console paints CLOSED (disabled, or banned here/on their upstream) are last.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(
@@ -327,11 +329,22 @@ def list_upstream_models(
     if model_type:
         statement = statement.where(UpstreamModelORM.model_type == model_type)
     count = exact_count(session, statement)
+    availability = evaluate(session)
+    closed_models, _ = ban_closed_ids(availability)
+    strict_sort = bool((sort or "").strip() or (order or "").strip())
     statement = order_by_stable(
         statement,
         column=UPSTREAM_MODEL_SORTS[key],
         descending=descending,
         tiebreak=UpstreamModelORM.id,
+        closed_last=(
+            None
+            if strict_sort
+            else or_(
+                UpstreamModelORM.enabled.is_(False),
+                UpstreamModelORM.id.in_(sorted(closed_models)),
+            )
+        ),
     )
     models, has_more = fetch_page(session, statement, limit=limit, offset=off)
     upstreams = {u.id: u for u in session.scalars(select(UpstreamORM)).all()}
@@ -343,7 +356,6 @@ def list_upstream_models(
             )
         ).all()
     }
-    availability = evaluate(session)
     items: list[dict] = []
     for model in models:
         upstream = upstreams.get(model.upstream_id)
@@ -412,6 +424,7 @@ def batch_upstream_models(
     result = _apply_batch(
         session,
         UPSTREAM_MODEL_REPO,
+        kind="上游模型",
         ids=payload.ids,
         action=payload.action,
         cooldown_until_ms=payload.cooldown_until_ms,
@@ -687,7 +700,8 @@ def list_public_models(
     """Public models: q over name/note, enabled/auto_generated filters, server sort.
 
     Sort keys: name、created_at_ms、updated_at_ms (default created_at_ms.asc,
-    id tie-break). Total is exact (configuration table).
+    id tie-break). Total is exact (configuration table). Without an explicit
+    sort/order rows the console paints CLOSED (disabled, or banned) are last.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(
@@ -705,16 +719,26 @@ def list_public_models(
     if auto_generated is not None:
         statement = statement.where(PublicModelORM.auto_generated.is_(auto_generated))
     count = exact_count(session, statement)
+    availability = evaluate(session)
+    _, closed_public = ban_closed_ids(availability)
+    strict_sort = bool((sort or "").strip() or (order or "").strip())
     statement = order_by_stable(
         statement,
         column=PUBLIC_MODEL_SORTS[key],
         descending=descending,
         tiebreak=PublicModelORM.id,
+        closed_last=(
+            None
+            if strict_sort
+            else or_(
+                PublicModelORM.enabled.is_(False),
+                PublicModelORM.id.in_(sorted(closed_public)),
+            )
+        ),
     )
     models, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
     targets = _targets_by_public(session, [model.id for model in models]) if with_targets else {}
-    availability = evaluate(session)
     items = [
         _pm_body(
             model,
@@ -755,6 +779,7 @@ def batch_public_models(
     result = _apply_batch(
         session,
         PUBLIC_MODEL_REPO,
+        kind="公开模型",
         ids=payload.ids,
         action=payload.action,
         cooldown_until_ms=payload.cooldown_until_ms,
@@ -930,10 +955,23 @@ def _release_row_cooldown(session: Session, row: UpstreamModelORM | PublicModelO
     release_model_cooldown(session, scope=_row_scope(row), scope_id=row.id)
 
 
+def _unique_ids(ids: list[str]) -> list[str]:
+    """Request order, duplicates dropped: a batch id list is a set."""
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in ids:
+        if item in seen:
+            continue
+        seen.add(item)
+        ordered.append(item)
+    return ordered
+
+
 def _apply_batch(
     session: Session,
     repo,
     *,
+    kind: str,
     ids: list[str],
     action: str,
     cooldown_until_ms: int | None = None,
@@ -943,10 +981,11 @@ def _apply_batch(
 ) -> dict:
     """Shared availability/delete batch for the three model-family entities.
 
-    Partial success is reported per id (old console behaviour): a referenced
-    upstream model cannot be deleted, but the rest of the batch still applies.
-    A mutual-exclusion conflict (ticket 02) is also a per-id failure, never an
-    overall failure. `schedule` is not a batch action (periodic rules live on
+    Delete is all-or-nothing (ADR-027 修订注记): every id is checked first and
+    one stale id or one hand-authored reference rejects the whole batch with a
+    409 naming the rows, deleting nothing. Enable/disable/cooldown/release stay
+    per-row (a mutual-exclusion conflict is a per-id failure, never an overall
+    failure). `schedule` is not a batch action (periodic rules live on
     /api/v1/availability-rules), so it never even reaches this function.
     """
     changed: list[str] = []
@@ -963,20 +1002,42 @@ def _apply_batch(
         deadline = validate_cooldown_until(cooldown_until_ms)
         if not deadline:
             raise AppError(ErrorCode.VALIDATION_ERROR, "批量冷却必须提供 cooldown_until_ms")
-    for entity_id in ids:
+    if action == "delete":
+        for entity_id in _unique_ids(ids):
+            row = repo.get(session, entity_id)
+            if row is None:
+                missing.append(entity_id)
+                continue
+            if isinstance(row, UpstreamModelORM):
+                blocker = crud.upstream_model_delete_blocker(session, entity_id)
+                if blocker is not None:
+                    failed.append(
+                        {
+                            "id": entity_id,
+                            "name": row.name,
+                            "code": blocker.code.value,
+                            "message": blocker.message,
+                            "details": blocker.details,
+                        }
+                    )
+        if failed or missing:
+            raise batch_delete_refused(kind, failed, missing)
+    for entity_id in _unique_ids(ids):
         row = repo.get(session, entity_id)
         if row is None:
             missing.append(entity_id)
             continue
+        if action == "delete":
+            if isinstance(row, UpstreamModelORM):
+                crud.delete_upstream_model(session, entity_id, actor=actor)
+            elif isinstance(row, PublicModelORM):
+                crud.delete_public_model(session, entity_id, actor=actor)
+            else:
+                repo.delete(session, row)
+            changed.append(entity_id)
+            continue
         try:
-            if action == "delete":
-                if isinstance(row, UpstreamModelORM):
-                    crud.delete_upstream_model(session, entity_id, actor=actor)
-                elif isinstance(row, PublicModelORM):
-                    crud.delete_public_model(session, entity_id, actor=actor)
-                else:
-                    repo.delete(session, row)
-            elif action == "enable":
+            if action == "enable":
                 row.enabled = True
                 if allow_cooldown:
                     window_skip = enable_model_availability(

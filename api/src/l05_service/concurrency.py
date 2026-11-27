@@ -226,6 +226,29 @@ def unique_conflict(exc: IntegrityError, *, entity: str = "") -> AppError:
     )
 
 
+def batch_delete_refused(kind: str, failed: list[dict], missing: list[str]) -> AppError:
+    """The 409 of an all-or-nothing batch delete (ADR-027 修订注记).
+
+    A batch delete is one operation: if any row cannot be deleted, or any id no
+    longer exists, nothing is deleted. failed repeats each row's single-delete
+    409 so the console can show the same per-row text; missing lists the stale
+    ids. The message names only the first three failures to stay readable.
+    """
+    reasons: list[str] = []
+    if failed:
+        shown = "；".join(f"{item['name']}：{item['message']}" for item in failed[:3])
+        if len(failed) > 3:
+            shown += f"；等共 {len(failed)} 个"
+        reasons.append(f"{len(failed)} 个删不掉（{shown}）")
+    if missing:
+        reasons.append(f"{len(missing)} 个已不存在")
+    return AppError(
+        ErrorCode.CONFLICT,
+        f"批量删除{kind}没有执行，整批都没有删除：" + "；".join(reasons),
+        details={"failed": failed, "missing": missing},
+    )
+
+
 def flush_or_conflict(session: Session, *, entity: str = "") -> None:
     """Commit-to-database helper: a unique violation becomes the 409 envelope."""
     try:

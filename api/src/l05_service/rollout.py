@@ -670,6 +670,14 @@ class Rollout:
                 "该配置版本只保留了摘要（完整内容已按保留上限清理），不能回滚",
                 details={"revision": revision_id},
             )
+        if target.trigger == TriggerKind.AUTO:
+            # ADR-037 第 5 条：自动调整的版本不作为回滚目标（票61 只是在前端列表
+            # 默认收起；服务端这里是最终防线）。判断在取锁与写任何东西之前。
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "自动调整的版本不作为回滚目标；如需回到那一刻的配置，请选择相邻的人工下发版本",
+                details={"revision": revision_id},
+            )
         previous = self._latest_active()
         unchanged = previous is not None and _same_content(
             self._adapter, target.artifact, previous.artifact

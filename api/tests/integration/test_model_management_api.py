@@ -740,7 +740,7 @@ def test_upstream_cooldown_leaves_data_plane_until_expiry(client, engine_and_ses
     }
 
 
-def test_batch_availability_and_delete_partial_success(client, engine_and_sessionmaker):
+def test_batch_availability_and_delete_is_all_or_nothing(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     free = _create_upstream_model(client, ids["upstream_id"], name="free-model")
@@ -781,16 +781,43 @@ def test_batch_availability_and_delete_partial_success(client, engine_and_sessio
     )
     assert scheduled.status_code == 422
 
+    # ADR-027 修订注记: a batch delete is one operation - one undeletable row or
+    # one stale id rejects the whole batch with 409 and nothing is deleted.
     deleted = client.patch(
         "/api/v1/upstream-models/batch",
         json={"ids": [ids["upstream_model_id"], free["id"], "does_not_exist"], "action": "delete"},
     )
-    assert deleted.status_code == 200, deleted.text
+    assert deleted.status_code == 409, deleted.text
     body = deleted.json()
-    assert body["changed"] == [free["id"]]
-    assert body["missing"] == ["does_not_exist"]
-    assert [item["id"] for item in body["failed"]] == [ids["upstream_model_id"]]
-    assert body["failed"][0]["code"] == "CONFLICT"
+    assert body["code"] == "CONFLICT"
+    assert "整批都没有删除" in body["message"]
+    assert [item["id"] for item in body["details"]["failed"]] == [ids["upstream_model_id"]]
+    assert body["details"]["failed"][0]["code"] == "CONFLICT"
+    assert body["details"]["missing"] == ["does_not_exist"]
+    # The deletable row of the batch is still there: the batch applied nothing.
+    assert _find(client.get("/api/v1/upstream-models?page_size=200").json(), free["id"]) is not None
+
+
+def test_batch_delete_public_models_is_all_or_nothing(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    first = client.post("/api/v1/public-models", json={"name": "batch-first"})
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/public-models", json={"name": "batch-second"})
+    assert second.status_code == 201, second.text
+
+    response = client.patch(
+        "/api/v1/public-models/batch",
+        json={"ids": [first.json()["id"], "pmdl_does_not_exist"], "action": "delete"},
+    )
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == "CONFLICT"
+    assert body["details"]["missing"] == ["pmdl_does_not_exist"]
+    assert body["details"]["failed"] == []
+    assert "整批都没有删除" in body["message"]
+    names = {item["name"] for item in client.get("/api/v1/public-models").json()["items"]}
+    assert {"batch-first", "batch-second"} <= names
 
 
 # ------------------------------------- ticket 02: 批量冲突 failed 与写后下发

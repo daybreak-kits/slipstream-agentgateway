@@ -464,6 +464,39 @@ def blocked_target_ids(session: Session, now_ms: int) -> set[str]:
     return set(evaluate(session, now_ms).blocked_target_ids)
 
 
+def ban_closed_ids(
+    snapshot: AvailabilitySnapshot,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Ids painted CLOSED because a ban is in effect, without touching the DB.
+
+    Returns (upstream_model_ids, public_model_ids) under the same rule the row
+    view uses: an upstream model is closed when its own row or its upstream
+    carries a ban; a public model when its own row does. Cooling rows are
+    deliberately absent - a cooldown is not 关闭, so closed-last ordering must
+    not move cooling rows - which is why this walks rules_by_scope instead of
+    the snapshot's excluded_*_ids (those also carry cooldowns).
+    """
+    upstream_bans = {
+        scope_id
+        for (scope, scope_id), rules in snapshot.rules_by_scope.items()
+        if scope == SCOPE_UPSTREAM and any(rule.kind == "ban" for rule in rules)
+    }
+    closed_models = {
+        model_id
+        for model_id, upstream_id in snapshot.upstream_id_by_model.items()
+        if upstream_id in upstream_bans
+    }
+    closed_public: set[str] = set()
+    for (scope, scope_id), rules in snapshot.rules_by_scope.items():
+        if not any(rule.kind == "ban" for rule in rules):
+            continue
+        if scope == SCOPE_UPSTREAM_MODEL:
+            closed_models.add(scope_id)
+        elif scope == SCOPE_PUBLIC_MODEL:
+            closed_public.add(scope_id)
+    return frozenset(closed_models), frozenset(closed_public)
+
+
 def create_rule(
     session: Session,
     *,

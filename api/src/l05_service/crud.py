@@ -494,6 +494,28 @@ def set_public_model_routing_mode(
     session.flush()
 
 
+def upstream_model_delete_blocker(session: Session, upstream_model_id: str) -> AppError | None:
+    """The 409 when a hand-authored public model still routes to this model.
+
+    Auto-generated direct-call members are owned by the upstream model (W9) and
+    are pruned by the delete itself, so only hand-authored references block. This
+    check is read-only: the single-row delete and the all-or-nothing batch delete
+    both run it before mutating anything.
+    """
+    reference = auto_public.hand_authored_references(session, [upstream_model_id])
+    if not reference:
+        return None
+    first = reference[0]
+    return AppError(
+        ErrorCode.CONFLICT,
+        "该上游模型仍被公开模型引用，先移除成员再删除",
+        details={
+            "target_id": first.id,
+            "public_model_id": first.public_model_id,
+        },
+    )
+
+
 def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: str = "") -> None:
     """Referenced models are protected (old console refused the same deletion)."""
     row = session.get(UpstreamModelORM, upstream_model_id)
@@ -502,18 +524,9 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
     # W9: auto-generated direct-call rows are owned by this model; remove them
     # before checking hand-authored references.
     auto_public.remove_for_upstream_model(session, upstream_model_id)
-    reference = session.scalars(
-        select(ModelTargetORM).where(ModelTargetORM.upstream_model_id == upstream_model_id)
-    ).first()
-    if reference is not None:
-        raise AppError(
-            ErrorCode.CONFLICT,
-            "该上游模型仍被公开模型引用，先移除成员再删除",
-            details={
-                "target_id": reference.id,
-                "public_model_id": reference.public_model_id,
-            },
-        )
+    blocker = upstream_model_delete_blocker(session, upstream_model_id)
+    if blocker is not None:
+        raise blocker
     # W6 ticket 70 / ADR-033: the usage history (events, attachments, the
     # attempts of the same chain) is cleaned by the background job; deleting a
     # model with ~100k events through the database cascade measured ~10 s.

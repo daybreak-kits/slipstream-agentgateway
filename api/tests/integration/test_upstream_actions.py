@@ -110,31 +110,42 @@ def test_batch_delete_reports_per_key_and_keeps_the_last(client):
         assert response.status_code == 201, response.text
         ids.append(response.json()["id"])
 
-    # three deletable keys + one unknown id; the batch never aborts on a miss
+    # ADR-027 修订注记: one unknown id rejects the whole batch, nothing deleted.
     response = client.post(
         f"/api/v1/upstreams/{upstream_id}/keys/batch-delete",
         json={"ids": [initial, ids[0], "upk_missing"]},
     )
-    assert response.status_code == 200, response.text
-    report = response.json()
+    assert response.status_code == 409, response.text
+    error = response.json()
+    assert error["code"] == "CONFLICT"
+    assert "一把都没有删" in error["message"]
+    assert [item["key_id"] for item in error["details"]["items"]] == ["upk_missing"]
+    assert "不存在" in error["details"]["items"][0]["error"]
+    assert len(_keys(client, upstream_id)["items"]) == 3
+
+    # Without the miss the batch applies and still reports every key.
+    applied = client.post(
+        f"/api/v1/upstreams/{upstream_id}/keys/batch-delete",
+        json={"ids": [initial, ids[0]]},
+    )
+    assert applied.status_code == 200, applied.text
+    report = applied.json()
     assert report["upstream_id"] == upstream_id
     assert report["deleted"] == 2
-    assert [item["key_id"] for item in report["items"]] == [initial, ids[0], "upk_missing"]
-    assert report["items"][0]["ok"] is True
-    assert report["items"][2]["ok"] is False and "不存在" in report["items"][2]["error"]
+    assert [item["key_id"] for item in report["items"]] == [initial, ids[0]]
+    assert all(item["ok"] is True for item in report["items"])
 
     keys = _keys(client, upstream_id)["items"]
     assert [key["id"] for key in keys] == [ids[1]]
 
-    # the last remaining key is refused as a per-item 409-shaped error, not an abort
+    # Deleting the last remaining key refuses the whole batch with one 409.
     blocked = client.post(
         f"/api/v1/upstreams/{upstream_id}/keys/batch-delete",
         json={"ids": [ids[1]]},
     )
-    assert blocked.status_code == 200, blocked.text
-    assert blocked.json()["deleted"] == 0
-    assert blocked.json()["items"][0]["ok"] is False
-    assert "至少保留一把" in blocked.json()["items"][0]["error"]
+    assert blocked.status_code == 409, blocked.text
+    assert "至少保留一把" in blocked.json()["message"]
+    assert blocked.json()["details"]["items"][0]["ok"] is False
     assert len(_keys(client, upstream_id)["items"]) == 1
 
     empty = client.post(f"/api/v1/upstreams/{upstream_id}/keys/batch-delete", json={"ids": []})
@@ -382,7 +393,9 @@ def test_delete_removes_keys_and_models_for_an_unreferenced_upstream(client):
     assert client.get(f"/api/v1/upstreams/{upstream_id}/keys").status_code == 404
 
 
-def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_sessionmaker):
+def test_batch_enable_disable_report_per_item_and_delete_is_all_or_nothing(
+    client, engine_and_sessionmaker
+):
     first = _upstream(client, key="sk-a-1111")["id"]
     second = _upstream(client, key="sk-b-2222")["id"]
 
@@ -403,15 +416,20 @@ def test_batch_enable_disable_delete_with_per_item_report(client, engine_and_ses
     assert client.get(f"/api/v1/upstreams/{first}").json()["enabled"] is True
 
     ids = seed_channel(*engine_and_sessionmaker)
-    deleted = client.patch(
+    # ADR-027 修订注记: the seeded upstream is referenced by a hand-authored
+    # public model, so the whole batch is refused and the deletable row stays.
+    blocked = client.patch(
         "/api/v1/upstreams/batch",
         json={"ids": [ids["upstream_id"], second], "action": "delete"},
     )
-    report = deleted.json()
-    assert report["changed"] == [second]
-    assert report["failed"][0]["id"] == ids["upstream_id"]
-    assert report["failed"][0]["code"] == "CONFLICT"
-    assert client.get(f"/api/v1/upstreams/{second}").status_code == 404
+    assert blocked.status_code == 409, blocked.text
+    error = blocked.json()
+    assert error["code"] == "CONFLICT"
+    assert "整批都没有删除" in error["message"]
+    assert [item["id"] for item in error["details"]["failed"]] == [ids["upstream_id"]]
+    assert error["details"]["failed"][0]["code"] == "CONFLICT"
+    assert error["details"]["missing"] == []
+    assert client.get(f"/api/v1/upstreams/{second}").status_code == 200
     assert client.get(f"/api/v1/upstreams/{ids['upstream_id']}").status_code == 200
 
 
@@ -420,7 +438,7 @@ def test_batch_validation_rejects_unknown_action(client):
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("missing_action", ["enable", "disable", "delete"])
+@pytest.mark.parametrize("missing_action", ["enable", "disable"])
 def test_batch_only_reports_missing_ids(client, missing_action):
     response = client.patch(
         "/api/v1/upstreams/batch",
@@ -429,6 +447,39 @@ def test_batch_only_reports_missing_ids(client, missing_action):
     assert response.status_code == 200, response.text
     assert response.json()["missing"] == ["ups_nope"]
     assert response.json()["changed"] == []
+
+
+def test_batch_delete_with_missing_id_rejects_the_whole_batch(client):
+    response = client.patch(
+        "/api/v1/upstreams/batch",
+        json={"ids": ["ups_nope"], "action": "delete"},
+    )
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == "CONFLICT"
+    assert body["details"]["missing"] == ["ups_nope"]
+    assert body["details"]["failed"] == []
+    assert "整批都没有删除" in body["message"]
+
+
+def test_batch_delete_succeeds_with_auto_generated_public_models(client):
+    """The direct-call row an upstream model auto-creates must not block the batch."""
+    upstream = _upstream(client)
+    upstream_id = upstream["id"]
+    imported = client.post(
+        f"/api/v1/upstreams/{upstream_id}/import-models", json={"names": ["auto-m1"]}
+    )
+    assert imported.status_code == 200, imported.text
+    names = {item["name"] for item in client.get("/api/v1/public-models").json()["items"]}
+    assert f"{upstream['name']}/auto-m1" in names
+
+    deleted = client.patch(
+        "/api/v1/upstreams/batch",
+        json={"ids": [upstream_id], "action": "delete"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["changed"] == [upstream_id]
+    assert client.get(f"/api/v1/upstreams/{upstream_id}").status_code == 404
 
 
 # --- ADR-023 #6: explicit rename via PATCH ------------------------------------
