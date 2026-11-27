@@ -2,14 +2,13 @@
 
 Opt-in by presence: when the pinned Windows binary (or AG_BINARY) is missing the
 test skips, exactly like test_ag_validate. It covers the two outcomes the ticket
-requires: an accepted config is written with its real on-disk sha256 recorded,
+requires: an accepted config is written with its normalized on-disk sha256 recorded,
 and a tampered config is rejected with displayable errors while the previous
 file and marker keep serving.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from l02_domain.ir import (
     UpstreamSpec,
 )
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
+from l03_adapters.agentgateway.apply import hash_normalized_text
 from l03_adapters.agentgateway.binary_validate import find_binary
 from l03_adapters.spi import make_artifact
 
@@ -61,9 +61,12 @@ def test_real_binary_accepts_config_then_rejects_tampered_one(tmp_path: Path) ->
     accepted = adapter.apply(artifact)
     assert accepted.ok, accepted.message + " | " + " | ".join(accepted.errors)
     assert "valid" in accepted.validation_note.lower()
-    on_disk = (tmp_path / "config.yaml").read_bytes()
-    assert accepted.file_hash == hashlib.sha256(on_disk).hexdigest()
-    assert adapter.status().config_hash == artifact.hash
+    on_disk = (tmp_path / "config.yaml").read_text(encoding="utf-8")
+    # Ticket 57: the driven hash is the normalized one (AG session state
+    # stripped), so compare against the same normalization, not the raw bytes.
+    expected_hash = hash_normalized_text(artifact.content)
+    assert accepted.file_hash == hash_normalized_text(on_disk)
+    assert adapter.status().config_hash == expected_hash
 
     tampered = make_artifact(
         artifact.content.replace("llm:\n", "llm:\n  bogusField: 1\n", 1),
@@ -76,5 +79,6 @@ def test_real_binary_accepts_config_then_rejects_tampered_one(tmp_path: Path) ->
     errors = " | ".join(rejected.errors)
     assert "bogusField" in errors or "unknown field" in errors, errors
     assert (tmp_path / "config.yaml").read_bytes() == before
-    assert adapter.status().config_hash == artifact.hash
-    assert (tmp_path / "config.yaml.hash").read_text(encoding="utf-8").strip() == artifact.hash
+    assert adapter.status().config_hash == expected_hash
+    marker = (tmp_path / "config.yaml.hash").read_text(encoding="utf-8").strip()
+    assert marker == expected_hash
