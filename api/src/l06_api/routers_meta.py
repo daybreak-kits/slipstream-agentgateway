@@ -282,5 +282,3 @@ def list_audit_logs(
         for row in rows
     ]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
-
-

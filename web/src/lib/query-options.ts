@@ -10,8 +10,6 @@
  * 就加一个档位，别在页面里报数。
  */
 
-import { queryRetry } from "./query-retry";
-
 /** 一档缓存口径：staleTime = 多久之后算旧，gcTime = 没人看之后还留多久。 */
 export interface CachePolicy {
   staleTime: number;
@@ -81,11 +79,12 @@ export const queryOptions = {
 };
 
 /**
- * QueryClient 的全局默认：口径跟 list 档一致，外加全站统一的失败重试与焦点策略。
- * main.tsx 与单测的渲染辅助都从这里取，不各写一份。
+ * QueryClient 的全局默认：口径跟 list 档一致，外加全站统一的焦点策略。
+ *
+ * 失败重试不在这里：它是 lib/query-retry 的领域（4xx 不重试、5xx/网络错一次），
+ * 由 main.tsx 接到 QueryClient，别处不再重复声明。
  */
 export const QUERY_DEFAULTS = {
   ...CACHE_TIERS.list,
-  retry: queryRetry,
   refetchOnWindowFocus: false,
 } as const;

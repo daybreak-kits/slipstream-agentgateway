@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { queryRetry } from "./query-retry";
 import {
   CACHE_TIERS,
   POLL_CADENCES,
@@ -67,7 +66,8 @@ describe("查询选项工厂（票 66 丙-3）", () => {
   it("QueryClient 默认值 = list 档 + 全站重试/焦点策略", () => {
     expect(QUERY_DEFAULTS.staleTime).toBe(CACHE_TIERS.list.staleTime);
     expect(QUERY_DEFAULTS.gcTime).toBe(CACHE_TIERS.list.gcTime);
-    expect(QUERY_DEFAULTS.retry).toBe(queryRetry);
+    // 重试策略属 lib/query-retry，由入口接线：工厂只给缓存口径。
+    expect("retry" in QUERY_DEFAULTS).toBe(false);
     expect(QUERY_DEFAULTS.refetchOnWindowFocus).toBe(false);
   });
 });

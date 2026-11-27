@@ -8,12 +8,13 @@ import { Toaster } from "./components/ui/sonner";
 import { preloadInitialRoute } from "./lib/route-preload";
 import { PermissionsProvider } from "./lib/permissions";
 import { QUERY_DEFAULTS } from "./lib/query-options";
+import { queryRetry } from "./lib/query-retry";
 import "./index.css";
 
-// 票 66 丙-3：缓存口径与重试策略都收在 lib/query-options（list 档 + 4xx 不重试），
-// 页面只挑档位，不在这里也不在页面里写时间。
+// 票 66 丙-3：缓存口径收在 lib/query-options（list 档），页面只挑档位、不写时间；
+// 失败重试仍走 lib/query-retry 的策略函数（4xx 不重试），在这里显式接上。
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { ...QUERY_DEFAULTS } },
+  defaultOptions: { queries: { ...QUERY_DEFAULTS, retry: queryRetry } },
 });
 
 // 票 66 丙-3：页面模块与启动请求同时开始下载，不等启动接口回来才触发路由的 lazy()。
