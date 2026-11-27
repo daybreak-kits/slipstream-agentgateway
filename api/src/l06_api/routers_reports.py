@@ -63,9 +63,9 @@ def _cache_key(
     so a permission change that widens or narrows the subtree misses instead of
     replaying a stale slice. See l05_service.report_cache.
     """
-    return report_cache.make_key(
-        route, principal.admin_id, report_cache.scope_key(visible), params
-    )
+    return report_cache.make_key(route, principal.admin_id, report_cache.scope_key(visible), params)
+
+
 _RANGES_MS = {"7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000}
 _ESTIMATE_NOTE = aggregates.ESTIMATE_NOTE
 _HEATMAP_RANGES = ("7d", "30d", "365d")
@@ -177,16 +177,15 @@ def overview(
     """
     ensure_window_pair(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
-    cache_key = _cache_key(
-        "reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms
-    )
+    cache_key = _cache_key("reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms)
     cached = report_cache.get(cache_key)
     if cached is not None:
         return cached
-    stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
-    flat = aggregates.overview_flat_latency(
-        session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible
-    )
+    # W6 ticket 71: one bundle, three scans - counters, latency calibres and the
+    # legacy flat quantiles share the same window pass.
+    bundle = aggregates.overview_bundle(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
+    stats = bundle["stats"]
+    flat = bundle["flat"]
 
     # Money must follow the SAME window as the request counters (the dashboard
     # labels this card "today"); the books also own currency normalisation, so
@@ -222,7 +221,7 @@ def overview(
         "latency_p50_ms": flat["latency_p50_ms"],
         "latency_p95_ms": flat["latency_p95_ms"],
         "ttft_p50_ms": flat["ttft_p50_ms"],
-        "latency": stats["latency"],
+        "latency": bundle["latency"],
         "estimate_note": _ESTIMATE_NOTE,
     }
     return report_cache.put(cache_key, payload)
