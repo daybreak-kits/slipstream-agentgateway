@@ -1,7 +1,7 @@
 # W10 · W8 整体审核后的整改 交底
 
 - 前置读物：[`w10-00-basics.md`](w10-00-basics.md)。W0 至 W7 已完成，集成分支 `w10/system-overhaul` 的 HEAD 是 `25afcfc`。
-- 依据：ADR-037 第 5 条（2026-11-28 用户裁定由服务端执行，修订注记在 ADR 末尾）；ADR-034（界面上的说法叫「基座网关」）；W6 票 10 定的「关闭行置尾」规则；2026-11-27 整体审核的结论。
+- 依据：ADR-037 第 5 条（2026-11-28 用户裁定由服务端执行，修订注记在 ADR 末尾）；ADR-020 修订注记（2026-11-28 用户裁定：批量改价要么都成功、要么都不算）；ADR-034（界面上的说法叫「基座网关」）；W6 票 10 定的「关闭行置尾」规则；2026-11-27 整体审核的结论。
 - 并行：三个工位同时做（甲后端、乙前端、丙测试与门禁），丁（文档）排在其后，或者顶替先完工的那个工位进场。通用约定第 6 节规定同一时间最多 3 个工位。
 - 这一波不另开实施票。工作项编号（甲-1、乙-3 这样）就是工单号，回执按编号逐条对应。
 - 范围：只修审核查出来的问题，不新增功能。行号以 `25afcfc` 为准，文件一改行号就会变，找不到行时按函数名或检查名找。
@@ -12,6 +12,7 @@
 2. 启动对账在配置目录没了的时候能把配置恢复回来。
 3. 「自动调整」的配置版本不能通过接口回滚。
 4. 五张服务端分页的表，默认视图里关闭的行重新排在最后。
+5. 批量改价整批要么都生效、要么都不算，不再有「部分完成」。
 
 审核时五道红门禁的现状，做完应当变成：
 
@@ -66,8 +67,8 @@
 
 | 工位 | 能改的文件 |
 |---|---|
-| 甲 | `api/src/l06_api/list_support.py`、`routers_upstreams.py`、`routers_models.py`、`routers_apikeys.py`、`routers_policies.py`；`api/src/l05_service/rollout.py`、`availability.py`；`api/src/server.py`；`api/src/l03_adapters/registry.py`；`api/tests/integration/test_list_contract.py`、`test_revision_rules.py`、`test_startup_config_consistency.py`、`test_startup_checks.py`、`test_startup_security.py`；`docs/api-contract.md` |
-| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`models.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选） |
+| 甲 | `api/src/l06_api/list_support.py`、`routers_upstreams.py`、`routers_models.py`、`routers_apikeys.py`、`routers_policies.py`；`api/src/l05_service/rollout.py`、`availability.py`；`api/src/server.py`；`api/src/l03_adapters/registry.py`；`api/tests/integration/test_list_contract.py`、`test_revision_rules.py`、`test_startup_config_consistency.py`、`test_startup_checks.py`、`test_startup_security.py`、`test_pricing_io_api.py`；`docs/api-contract.md`；甲-6 另加 `api/src/l06_api/schemas.py`、`api/src/l05_service/pricing.py`，以及重新生成出来的 `web/src/generated/contract.ts`（只由生成器改，不手改） |
+| 乙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`；`web/src/pages/upstreams.tsx`、`client_keys.tsx`（只改排序初值）；`web/src/pages/models.tsx`（排序初值与批量改价弹窗）；`web/src/components/users/users-panel.tsx`（只改排序初值）；`web/src/lib/format.ts`、`web/src/components/ops-settings/fx-section.tsx`；`web/src/pages/upstream_detail.tsx`（只改一句注释）；`web/src/pages/logs.tsx` 与 `web/src/components/logs/` 下新建的文件；`web/src/lib/notification-read.ts`、`web/src/components/layout/notification-center.tsx` 及两者的测试；`web/src/lib/control-plane/http-adapter.ts` 及其测试（可选）；乙-6 另加 `web/src/components/pricing/upstream-prices.tsx`、`web/src/components/pricing/batch-price-dialog.tsx`（新建）、`web/src/lib/pricing/document.ts` 及其测试、`web/src/lib/control-plane/memory-prices.ts`（只在类型需要时改） |
 | 丙 | `api/tests/real_gateway/test_gateway_contract.py`；`api/tests/integration/test_apply_binary_gate_real.py`、`test_seed_baseline.py`；`api/tests/unit/test_ag_binary_validate.py`；`.gitignore`；删除 `api/src/l06_api/cors.py` |
 | 丁 | `docs/contracts/billing.md`；`README.md`；`docs/DECISIONS.md`（只改 ADR-045 的状态行、给 ADR-041 加一行注记）；`docs/DELIVERY.md`；`.scratch/system-overhaul/deferred.md` |
 
@@ -165,11 +166,34 @@
 
 术语门禁的 `ag-version-copy` 规则（`ops/checks/terminology_audit.mjs` 第 325 至 333 行）不扫后端代码，所以这三处没被拦。没有测试断言这三句标题。
 
+### 甲-6 批量改价整批成败（后端）
+
+**背景**：界面上的两个「批量改价」弹窗现在是逐个模型各发一个保存请求，各自保存、各自下发，中途有失败的就会改了一半（弹窗那一半见乙-6）。用户 2026-11-28 裁定：批量改价要么都成功、要么都不算（ADR-020 修订注记）。
+
+仓库里已经有整批成败的价目写入接口：`POST /api/v1/prices/import`（`api/src/l06_api/routers_pricing_io.py` 第 48 至 89 行）。它先把全部行校验一遍，有一行错就整批 422、一行不写；待补价补算和下发在同一个事务里，下发失败整体回滚。弹窗改走它。`PriceImportRow` 的注释本来就写着批量编辑器用这个形状（`api/src/l06_api/schemas.py` 第 266 至 267 行），只是两个弹窗一直没接上。后端只差一样：这个接口不查版本号，而单行改价是查的（`api/src/l06_api/routers_models.py` 第 444 行）。不补上，批量改价会覆盖别人刚改过的价格。
+
+**改法**：
+
+1. `api/src/l06_api/schemas.py` 的 `PriceImportRow`（第 262 至 298 行）加一个可选字段 `version: int | None = Field(default=None, ge=1)`，含义是「打开页面时这一行的版本号」。类上的注释补一句：批量改价弹窗按 id 逐行带上它，JSON 文件导入不带。
+2. `api/src/l05_service/pricing.py` 的 `import_model_prices`（第 315 至 402 行）。在逐行校验的循环里（第 335 至 377 行）定位到 `target`、并且这一行没有别的错误之后，若这一行带了 `version` 且与 `current_version(target)` 不同，记进一个 `conflicts` 列表，每项带 `id`、`name`、`your_version`、`latest_version`、`updated_at_ms`（后两个取自 `api/src/l05_service/concurrency.py` 第 75 至 80 行的 `current_version`、`current_updated_at_ms`）。`patch` 为空的行这次不写，跳过不查。循环结束之后、第 379 行那段「有错就 422」之后、第 391 行开始写入之前，`conflicts` 非空就抛 409 `CONFLICT`：文案用 `concurrency.py` 第 30 行的 `CONFLICT_MESSAGE`；`details` 里放全部冲突行 `conflicts`，并带上第一行的 `entity`（「上游模型」）、`id`、`latest_version`、`updated_at_ms`、`your_version`，与单行冲突（`concurrency.py` 第 83 至 102 行的 `version_conflict`）同一个形状，前端的冲突提示才认得。没带 `version` 的行不查。
+3. 重新生成契约：在仓库根目录跑 `api/.venv/Scripts/python.exe ops/contract/gen_ts.py`。它更新 `web/src/generated/contract.ts` 和 `docs/api-contract.md` 里生成的那一段，`generated-contract` 门禁会比对。
+4. `docs/api-contract.md` 第 614 行那段「POST /api/v1/prices/import」的手写说明里补两点：行里可以带 `version`，带了而对不上就整批 409；「批量改价」弹窗也走这个接口，整批要么都生效、要么都不算。
+
+**测试**：加在 `api/tests/integration/test_pricing_io_api.py`，放在 `test_import_value_bounds_and_duplicates_fail`（第 231 行）之后：
+
+- 三行里有一行 `version` 过期：409，`details.conflicts` 只列这一行；三行都没被改；没有新增配置版本。
+- `version` 全部正确：200，各行都改了。
+- 下发失败：照 `api/tests/integration/test_save_and_apply.py` 第 44 行的 `_StubAdapter` 做一个拒绝下发的适配器，断言整批没写入、待补价补算没留下扣费、留了一条 `status=failed` 的配置版本。
+
+不带 `version` 的行为不变，现有用例照旧通过。
+
+**权限不动**：导入接口只要求 `upstream_models:write`，单行改价还要求 `billing:cost`，两边不一致。这是十期之前就有的口径，这一波不改（见「不属于这一波的事」第 5 条）。
+
 ---
 
 ## 工位乙 · 前端
 
-每做完一项，在 `web/` 下跑 `npm run typecheck`、`npm run lint`、`npm test`，以及 `node scripts/check-ui-foundation.mjs`、`node scripts/check-semantic-dirty.mjs`。
+每做完一项，在 `web/` 下跑 `npm run typecheck`、`npm run lint`、`npm test`，以及 `node scripts/check-ui-foundation.mjs`、`node scripts/check-semantic-dirty.mjs`（下面称「五条命令」）。乙-6 要等甲-6 合入之后再做，它用的类型来自甲-6 重新生成的契约。
 
 ### 乙-1 两道契约检查的 21 项失败
 
@@ -236,6 +260,33 @@
 ### 乙-5 （可选）通用失败提示的标题
 
 `web/src/lib/control-plane/http-adapter.ts` 第 156 至 162 行：写操作失败时弹出的提示标题固定是「请求失败」，后端给的中文说明被放进了描述里，前面还拼着错误码。后端返回的 `err.message` 是一句中文说明时（错误码不是 `INTERNAL_ERROR` 这类笼统的），标题直接用它，描述保留错误码与 `request_id`；否则维持现状。不改行为，只改措辞。不做就在回执里写明。
+
+### 乙-6 批量改价整批成败（前端；在甲-6 合入之后做）
+
+**现状**：两个弹窗是同一份代码抄了两遍，一个在 `web/src/pages/models.tsx` 第 85 行起，一个在 `web/src/components/pricing/upstream-prices.tsx` 第 808 行起。提交时对每个勾选的模型各发一个 `PATCH /api/v1/upstream-models/{id}`（`Promise.allSettled`，`models.tsx` 第 132 至 140 行、`upstream-prices.tsx` 第 855 至 863 行），各自保存、各自下发。有失败的就提示「已变更 X 个；Y 个没有生效」（`models.tsx` 第 147 至 156 行）或「批量改价部分完成」（`upstream-prices.tsx` 第 873 至 883 行），然后关掉弹窗。
+
+**改法**：
+
+1. 两个弹窗收成一个共用组件，放 `web/src/components/pricing/batch-price-dialog.tsx`，两处改成引用它。两个页面的挂载处（`models.tsx` 第 720 行起、`upstream-prices.tsx` 第 788 行起）传的 props 不变：`ids`、`versions`、`onDone`、`onClose`。弹窗的样子（三个输入框、留空表示不改、关掉前的草稿确认）不变。
+2. 提交改成一次请求：`controlPlane.prices.importPrices(...)`（`web/src/lib/control-plane/operations/prices.ts` 第 45、46 行，价目 JSON 保存用的就是它）。请求体是 `{ schema_version: 1, upstream_models: [...] }`，每个勾选的模型一行：`{ id, version?, cost_input_per_1m?, cost_output_per_1m?, markup? }`，留空的字段不带；`version` 只在 `versions` 里有这个模型时带（跨页勾选的行没有版本号，不带，与现在一致）。这两个弹窗不再调 `controlPlane.models.updateUpstreamModel`。
+3. 结果反馈全部走统一的保存反馈（`web/src/lib/save-feedback/announce.ts`）。价目页那个弹窗原来直接调 `toast` 的写法一并换掉。
+   - 成功：`announceSaveApplied("批量改价完成，已变更 N 个" + 补算说明)`，补算说明用 `web/src/lib/reprice.ts` 的 `repriceNote(result.reprice)`，与价目 JSON 保存同一个句式。然后关弹窗、清掉勾选、刷新列表（两页现在的做法不变）。
+   - 422：弹窗不关，填的值保留；在弹窗里列出后端 `details.errors` 里的行和原因。
+   - 409：弹窗不关，填的值保留；显示 `ConflictNotice`（`web/src/components/ui/conflict-notice.tsx`），`description` 写明有几个模型的价格在打开弹窗后被改过、是哪几个（`details.conflicts`）。「加载最新内容」刷新列表；弹窗的版本号是页面传进来的，列表刷新后就更新了，再提交一次即可。
+   - 其它失败（包括下发失败的 502）：弹窗不关，填的值保留，按失败反馈显示原因。没生效就不出现「成功」两个字（ADR-037 第 2、3 条）。
+   - 这两个弹窗不再有「部分完成」，不再调 `announceSavePartial`。别处的批量启停、批量删除、密钥批量操作不动。
+4. `web/src/lib/pricing/document.ts`：第 24 至 31 行的 `ROW_FIELDS` 和第 40 至 47 行的 `PriceDocumentRow` 加上可选的 `version`（后端已经允许这个字段，前端发请求前的预校验要一致）；`web/src/lib/pricing/document.test.ts` 补一条。
+5. `web/src/lib/control-plane/memory-prices.ts` 第 30 行起的 `importPrices` 行为不用改，类型跟着重新生成的契约走，类型报错就改类型。
+
+两道契约检查与 `npm test` 里没有盯着这两个弹窗的断言（已查）。改完把五条命令都跑一遍。
+
+**页面验证**：前端行为没有自动化测试，要起一套真的看一眼。用隔离端口加临时数据库（通用约定红线 2），不要连 3700。三个场景，模型管理页和价目页各走一遍：
+
+1. 勾三个模型改价，提交前在另一个会话里改掉其中一个的价格：整批未生效，弹窗还在、值还在，提示点名那个模型；点「加载最新内容」再提交，三个都生效。
+2. 勾一个模型，提交前把它删掉：整批未生效，弹窗不关，指出是哪一个。
+3. 正常提交：提示「已生效」，列表里价格都变了。
+
+做不了浏览器验证就在回执里写明没做，不要写「应该可以」。
 
 ---
 
@@ -319,6 +370,7 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 1. ADR-045 的状态行：末尾「旧文档归档与分支/worktree 清理按票 76/77 执行，尚未合入」改成「已实施（2026-11-27）」。写之前对一下 `.scratch/system-overhaul/issues/` 里票 76、77 的状态。
 2. ADR-041 的后果里，提到 `docs/AUDIT-WEB.md` 里的路由数那一条。这份文档已归档。不改这一行，在 ADR-041 后果的末尾加一行注记，写明它现在的位置（先在 `docs/archive/` 下确认文件名）。
 3. ADR-037 的状态行末尾「待 W8 整改落实」：甲-2 合入之后改成「已实施（写日期）」。甲-2 没合入就不要动。
+4. ADR-020 末尾的修订注记（批量改价）里写着「待 W8 整改落实」：甲-6、乙-6 都合入之后改成「已实施（写日期）」。
 
 ### 丁-4 `docs/DELIVERY.md` 第 91 行（已知边界第 9 条）写准
 
@@ -351,6 +403,7 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
    - 乙-1：两道契约检查 146/146、48/48。
    - 乙-3：日志页「模型不一致」徽标能点开看到两个名字和提示。
    - 乙-4：通知中心把一条通知标为已读后，未读数减一；刷新后不会再变回去。
+   - 甲-6、乙-6：批量改价时有一个模型的版本号已过期，整批未生效，弹窗不关，提示点名那个模型。
    - 丙：`tests/real_gateway` 12 个全过。
 5. 跑完再 `git status`，确认测试没有在仓库里留下没被忽略的文件。
 
@@ -366,7 +419,8 @@ $env:AG_BINARY = (Resolve-Path ..\ops\experiments\ag-lab\bin-e14\agentgateway.ex
 2. **票 36 依赖锁文件**：要 push 之后在 GitHub Actions 上跑 `freeze-deps` 工作流产出，只能用户触发。
 3. **三个列表的默认方向**（观察，请用户定）：上游渠道、上游模型、公开模型三张表现在默认按创建时间**升序**。十期之前所有行都在一页里，看不出问题；改成服务端分页之后，新建的行会落在最后一页。建议改成降序（最新在前）。用户同意的话，甲-3 表里三个「升序」改成「降序」，前端不用再动。
 4. **看板冷首开**：丁-4 只把措辞改准。要不要再压，由用户定。不建预聚合表的一个省事办法是：每次回流结束时在后台顺手把看板四个报表算一遍，冷首开就基本不出现在用户眼前，代价是每分钟多约 2.6 秒的后台计算。要做的话另开一票。
-5. **批量改价的「要么都成功、要么都不算」**：审核时发现批量改价不保证整体成功或整体不算。要不要收紧，请用户定。
-6. **`.scratch/system-overhaul/evidence/`**（约 179 MB，审核时的脚本与日志）：删不删，用户定。
-7. **仓库外的残留**（`w10-venv` 约 156 MB、`w10-ag` 约 102 MB、`w10-eb` 约 14 MB、`w10-build-test` 约 3 MB、`w10-worktrees` 约 3 MB）：删不删，用户定。
-8. **ADR-043「已实施」的措辞**：等 CI 在 `main` 上第一次跑过之后核对。
+5. **价目导入接口的权限口径**（观察，请用户定）：`POST /api/v1/prices/import` 只要求 `upstream_models:write`，而新建模型与单行改价还要求 `billing:cost`（`api/src/l06_api/routers_models.py` 第 251、427 行）。也就是没有 `billing:cost` 的账号改不了单个模型的价格，却能通过导入整批写入进价。界面上的按钮都按 `billing:cost` 隐藏了，只有直接调接口才碰得到。这是十期之前就有的口径（`docs/api-contract.md` 第 587、614 行），这一波不动。
+6. **其它批量操作仍是逐条成败**（请用户定）：批量启用、批量关闭、批量删除（`api/src/l06_api/routers_models.py` 第 933 行的 `_apply_batch`），以及密钥的批量测试、批量粘贴、批量删除，都是一个请求里逐条处理、逐条回报成败，失败的行不影响其余的行。批量冷却、批量启停「不整体失败」是 ADR-027 定的。这一波只按用户裁定收紧了批量改价，其余要不要一并改成整批成败，请用户定。
+7. **`.scratch/system-overhaul/evidence/`**（约 179 MB，审核时的脚本与日志）：删不删，用户定。
+8. **仓库外的残留**（`w10-venv` 约 156 MB、`w10-ag` 约 102 MB、`w10-eb` 约 14 MB、`w10-build-test` 约 3 MB、`w10-worktrees` 约 3 MB）：删不删，用户定。
+9. **ADR-043「已实施」的措辞**：等 CI 在 `main` 上第一次跑过之后核对。
