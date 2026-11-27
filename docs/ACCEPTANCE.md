@@ -138,7 +138,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:ad
 | # | User Story（摘要） | 维度 | 验证方式（脚本 check / 命令 / 步骤） | 证据 | 状态 |
 |---|---|---|---|---|---|
 | 1 | 管理台一眼是「驭流」品牌（图标/中文名/英文小字/页签标题/favicon） | 页面·术语 | `login.brand`；`terminology_audit` 的 title/logo 资产检查 | `login-brand.png`；audit stdout | ✅ |
-| 2 | 字号/间距/圆角/阴影/按钮/空态/提示符合旧 UI 规范 | 页面 | 手动：1440×900 逐页对照 `docs/research/phase2/OLD-UI-SPEC.md` §2/§3；脚本只保证非白屏/无 NaN | 逐页截图 | 🟡（无自动视觉基线） |
+| 2 | 字号/间距/圆角/阴影/按钮/空态/提示符合旧 UI 规范 | 页面 | 手动：1440×900 逐页对照 `docs/archive/OLD-UI-SPEC.md` §2/§3；脚本只保证非白屏/无 NaN | 逐页截图 | 🟡（无自动视觉基线） |
 | 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游管理/公开模型/连接密钥/价目管理齐全）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
 | 4 | 价目管理收进「系统」分组 | 页面 | 手动：侧栏分组标题与顺序（脚本只看名称，不看分组） | 侧栏截图 | ✅ 06 |
 | 5 | 可用性不单独成页，改在模型管理内 关闭/启用/冷却/解除 | 页面·权限 | `availability.removed`；手动在模型管理行操作 | `report.json` | ✅ 10 |
@@ -193,7 +193,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:ad
 ### 5.1 品牌与 UI 规范（Story 1 至 3、39 至 41）
 
 1. 打开 `/login`：页签标题必须是「驭流 Slipstream · 模型接口网关」，favicon 为 `/logo-v10-contrast.svg`，品牌锁同时出现「驭流」与「Slipstream」。
-2. 登录后 1440×900 逐页截图，对照 `docs/research/phase2/OLD-UI-SPEC.md` 检查字号 11/12/13/14、控件高度 28/32/36/40/44、圆角 6/8/12/16、间距基数 4、阴影 card/pop；按钮默认 primary，空态、Toaster 主题跟随。
+2. 登录后 1440×900 逐页截图，对照 `docs/archive/OLD-UI-SPEC.md` 检查字号 11/12/13/14、控件高度 28/32/36/40/44、圆角 6/8/12/16、间距基数 4、阴影 card/pop；按钮默认 primary，空态、Toaster 主题跟随。
 3. 检查侧栏分组标题与顺序；spec 目标是「页面类型」等固定分组，价目管理归入「系统」。
 4. 模型试验：一行 3 个参数、一屏可见；参数悬停有说明；20 项与 `web/src/lib/playground-params.ts` 一致（脚本已自动比对 20 项文案）。
 

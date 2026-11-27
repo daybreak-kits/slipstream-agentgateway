@@ -3,7 +3,7 @@ key-expanded providers + in-request failover consistency, on the pinned AG
 1.7.0 hybrid form (ADR-024: gateways + llm.gateways + llm.models/virtualModels
 + top-level policies[] retry targeting internal/llm:request).
 
-Questions (docs/plans/w4-e18-multikey-probe.md):
+Questions (docs/archive/w4-e18-multikey-probe.md):
   T1   is `llm.models[]` with duplicate names (each provider.reference -> a
        different key-provider) legal for --validate-only? (x2 / x3 / distinct
        control / + virtualModel shapes)
