@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from l03_adapters.agentgateway import binary_validate as bv
+from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
 
 FIXTURE = Path(__file__).parents[1] / "contract" / "fixtures" / "ag_1_7_full_config.yaml"
 
@@ -23,10 +24,16 @@ def _install_fake_binary(path: Path) -> str:
 
 
 def _write_config(directory: Path, text: str | None = None) -> Path:
-    """Rendered fixture + the key files AG reads while validating."""
+    """Rendered fixture + the key and CA files AG reads while validating.
+
+    The golden config points provider TLS at ca/certifi-ca.pem; a real apply
+    materializes that bundle through ensure_ca_bundle (adapter.py), so the
+    --validate-only cases have to put it in place the same way.
+    """
     (directory / "keys").mkdir(parents=True, exist_ok=True)
     for name in ("ups_a.key", "ups_b.key"):
         (directory / "keys" / name).write_text("test-key\n", encoding="utf-8")
+    ensure_ca_bundle(str(directory))
     config = directory / "config.yaml"
     payload = text if text is not None else FIXTURE.read_text(encoding="utf-8")
     config.write_text(payload, encoding="utf-8")

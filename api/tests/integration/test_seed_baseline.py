@@ -74,12 +74,21 @@ def test_seed_without_database_url_exits_two(tmp_path: Path) -> None:
 
 
 def test_seed_refuses_the_default_data_store(tmp_path: Path) -> None:
-    """默认 .data_store 是用户实例数据（红线 1），造数脚本碰都不该碰。"""
-    result = _run(["--database-url", "sqlite:///./.data_store/slipstream.db", *TINY], tmp_path)
+    """默认 .data_store 是用户实例数据（红线 1），造数脚本碰都不该碰。
+
+    The relative URL is resolved from tmp_path, so the assertion looks at a
+    throw-away location: the user's api/.data_store exists in the main workspace,
+    and the test must neither read nor write it.
+    """
+    result = _run(
+        ["--database-url", "sqlite:///./.data_store/slipstream.db", *TINY],
+        tmp_path,
+        cwd=tmp_path,
+    )
     assert result.returncode != 0
     assert "临时库" in result.stderr
     assert ".data_store" in result.stderr
-    assert not (API_ROOT / ".data_store" / "slipstream.db").exists()
+    assert not (tmp_path / ".data_store" / "slipstream.db").exists()
 
 
 def test_seed_refuses_a_database_that_already_has_tables(tmp_path: Path) -> None:
