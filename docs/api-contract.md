@@ -531,7 +531,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   成本与毛利始终要 `billing:cost`，没有该权限时响应里直接不出现成本字段；只有
   `billing:subtree` 而没有 `billing:cost` 时，看得到下级的花费、看不到对应的成本。
   内置角色里 `admin` 与 `reseller` 有它，`customer` 没有；它只放宽范围校验，不新增接口，
-  前端权限矩阵按 `GET /api/v1/permissions` 的注册表渲染（§3.6 表内路径为旧表述）。
+  前端权限矩阵按 `GET /api/v1/permissions` 的注册表渲染。
 - 自定义角色 key 必须匹配 `^[a-z][a-z0-9_]{2,31}$`，权限必须是注册表里的键；授权只认权限键，
   不认角色名，所以自定义角色与内置角色等价。
 - 旧角色 key 不是 alias：`user`/`agent`/`owner`/`operator`/`viewer` 不在内置定义、契约或前端常量里；
