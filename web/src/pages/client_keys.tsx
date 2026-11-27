@@ -8,7 +8,6 @@ import { RenameKeyDialog } from "@/components/keys/rename-key-dialog";
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
@@ -70,8 +69,6 @@ export function ClientKeysPage() {
   });
 
   const [renameTarget, setRenameTarget] = useState<ApiKey | null>(null);
-  const [rotateTarget, setRotateTarget] = useState<ApiKey | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ApiKey | null>(null);
   /** rotate 返回的新明文：仅弹窗存活期可见，关闭即不再持有 */
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
   /** 签发（W6 流程 2 补口）：弹窗与一次性明文都在共享组件里，本页只开关。 */
@@ -117,28 +114,20 @@ export function ClientKeysPage() {
   const rotate = useMutation({
     mutationFn: (keyId: string) => controlPlane.clientKeys.rotate(keyId),
     onSuccess: (data) => {
-      setRotateTarget(null);
       setRotatedSecret(data.key);
-      announceSaveApplied("密钥已重置，旧密钥材料已失效");
+      announceSaveApplied("密钥已重置，旧密钥材料已失效；新密钥已弹出，请当场复制");
       invalidate();
     },
-    onError: (error) => {
-      setRotateTarget(null);
-      announceSaveFailed(error);
-    },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const deleteKey = useMutation({
     mutationFn: (keyId: string) => controlPlane.clientKeys.remove(keyId),
     onSuccess: () => {
-      announceSaveApplied("密钥已删除，使用它的客户端会收到 401");
-      setDeleteTarget(null);
+      announceSaveApplied("密钥已删除，已从列表移除；使用它的客户端会收到 401");
       invalidate();
     },
-    onError: (error) => {
-      setDeleteTarget(null);
-      announceSaveFailed(error);
-    },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const columns: ColumnDef<ApiKey, unknown>[] = [
@@ -203,10 +192,10 @@ export function ClientKeysPage() {
             <ActionButton action="rename" size="dense" onClick={() => setRenameTarget(key)}>
               重命名
             </ActionButton>
-            <ActionButton action="resetKey" size="dense" onClick={() => setRotateTarget(key)}>
+            <ActionButton action="resetKey" size="dense" onClick={() => rotate.mutate(key.id)}>
               重置
             </ActionButton>
-            <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(key)}>
+            <ActionButton action="delete" size="dense" onClick={() => deleteKey.mutate(key.id)}>
               删除
             </ActionButton>
           </div>
@@ -355,36 +344,6 @@ export function ClientKeysPage() {
             name,
             ...(renameTarget.version !== undefined ? { version: renameTarget.version } : {}),
           });
-        }}
-      />
-
-      <ConfirmDialog
-        open={rotateTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setRotateTarget(null);
-        }}
-        title={"重置密钥「" + (rotateTarget?.name ?? rotateTarget?.key_suffix ?? "") + "」？"}
-        description="重置会生成新密钥材料，旧密钥在本次下发后立即失效；新密钥明文仅展示一次，请先复制再关闭。"
-        confirmLabel="重置密钥"
-        destructive
-        onConfirm={() => {
-          if (rotateTarget === null) return;
-          rotate.mutate(rotateTarget.id);
-        }}
-      />
-
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-        title={"删除密钥「" + (deleteTarget?.name ?? deleteTarget?.key_suffix ?? "") + "」？"}
-        description="删除后该密钥立即失效且不可恢复，使用它的客户端会收到 401。此操作不可撤销。"
-        confirmLabel="删除密钥"
-        destructive
-        onConfirm={() => {
-          if (deleteTarget === null) return;
-          deleteKey.mutate(deleteTarget.id);
         }}
       />
 

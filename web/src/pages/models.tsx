@@ -36,21 +36,10 @@ import { usePublicPrices } from "@/components/pricing/queries";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { PageHeader } from "@/components/layout/page-header";
 import { ModelsTable, type ModelColumn } from "@/components/models/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -302,8 +291,6 @@ function UpstreamTab() {
     open: false,
     initial: null,
   });
-  const [deleting, setDeleting] = useState<UpstreamModel | null>(null);
-  const [batchDelete, setBatchDelete] = useState(false);
   const [batchPrice, setBatchPrice] = useState(false);
 
   const rows = q.data?.items ?? [];
@@ -330,10 +317,9 @@ function UpstreamTab() {
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
     onSuccess: () => {
-      announceSaveApplied("上游模型已删除");
+      announceSaveApplied("上游模型已删除，已从列表移除；引用它的公开模型成员同步更新");
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["public-models"] });
-      setDeleting(null);
     },
     onError: (error) => announceSaveFailed(error),
   });
@@ -559,15 +545,7 @@ function UpstreamTab() {
                     解除
                   </ActionButton>
                 ) : null}
-                <ActionButton
-                  action="delete"
-                  size="dense"
-                  disabled={(row.target_count ?? 0) > 0}
-                  title={
-                    (row.target_count ?? 0) > 0 ? "被公开模型引用，先移除成员再删除" : undefined
-                  }
-                  onClick={() => setDeleting(row)}
-                >
+                <ActionButton action="delete" size="dense" onClick={() => del.mutate(row.id)}>
                   删除
                 </ActionButton>
               </div>
@@ -580,7 +558,6 @@ function UpstreamTab() {
   const runBatch = (action: "enable" | "disable" | "delete") => {
     batch.mutate({ ids: Array.from(selected), action });
     setSelected(new Set());
-    setBatchDelete(false);
   };
 
   // W4-H：「同步 models.dev」是常驻工具条动作（不依赖勾选），与批量按钮并存。
@@ -615,7 +592,7 @@ function UpstreamTab() {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
-            onClick={() => setBatchDelete(true)}
+            onClick={() => runBatch("delete")}
           >
             批量删除
           </ActionButton>
@@ -733,28 +710,6 @@ function UpstreamTab() {
           onClose={() => setDrawer({ open: false, initial: null })}
         />
       ) : null}
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title={"删除上游模型 " + (deleting?.name ?? "") + "？"}
-        description="被公开模型引用的模型不能删除；历史计费流水保留。此操作不可逆。"
-        confirmLabel="确认删除"
-        destructive
-        onConfirm={() => {
-          if (deleting !== null) del.mutate(deleting.id);
-        }}
-      />
-      {batchDelete ? (
-        <BatchDeleteDialog
-          count={selected.size}
-          subject="上游模型"
-          pending={batch.isPending}
-          onConfirm={() => runBatch("delete")}
-          onClose={() => setBatchDelete(false)}
-        />
-      ) : null}
       {batchPrice ? (
         <BatchPriceDialog
           ids={Array.from(selected)}
@@ -770,71 +725,6 @@ function UpstreamTab() {
         />
       ) : null}
     </div>
-  );
-}
-
-/** 批量删除红色确认；超过 10 条需手动输入「删除」二字（DESIGN-AUDIT §4 三档确认）。 */
-function BatchDeleteDialog({
-  count,
-  subject,
-  pending,
-  onConfirm,
-  onClose,
-}: {
-  count: number;
-  subject: string;
-  pending: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const [typed, setTyped] = useState("");
-  const needTyping = count > 10;
-  const ready = !needTyping || typed.trim() === "删除";
-  return (
-    <AlertDialog
-      open
-      onOpenChange={(v) => {
-        if (!v) onClose();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            批量删除 {count} 个{subject}？
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            此操作不可逆：
-            {subject === "上游模型"
-              ? "被公开模型引用的条目会逐条删除失败，其余仍会执行"
-              : "成员引用关系级联删除"}
-            ；历史计费流水保留。
-            {needTyping ? "数量超过 10 条，请输入「删除」二字确认。" : ""}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {needTyping ? (
-          <Input
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder="输入「删除」以确认"
-            aria-label="输入删除以确认"
-            autoFocus
-          />
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-danger text-white hover:bg-danger/90"
-            disabled={!ready || pending}
-            onClick={(event) => {
-              event.preventDefault();
-              onConfirm();
-            }}
-          >
-            {pending ? "删除中…" : "确认删除"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
@@ -885,8 +775,6 @@ function PublicTab() {
   const batch = useBatchMutation("public");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [deleting, setDeleting] = useState<PublicModel | null>(null);
-  const [batchDelete, setBatchDelete] = useState(false);
 
   const total = q.data?.total ?? 0;
   const totalCapped = q.data?.total_capped ?? false;
@@ -906,9 +794,8 @@ function PublicTab() {
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
-      announceSaveApplied("公开模型已删除，已从数据面移除");
+      announceSaveApplied("公开模型已删除，已从列表和数据面移除");
       void qc.invalidateQueries({ queryKey: ["public-models"] });
-      setDeleting(null);
     },
     onError: (error) => announceSaveFailed(error),
   });
@@ -1133,7 +1020,7 @@ function PublicTab() {
                     启用
                   </ActionButton>
                 )}
-                <ActionButton action="delete" size="dense" onClick={() => setDeleting(row)}>
+                <ActionButton action="delete" size="dense" onClick={() => del.mutate(row.id)}>
                   删除
                 </ActionButton>
               </div>
@@ -1146,7 +1033,6 @@ function PublicTab() {
   const runBatch = (action: "enable" | "disable" | "delete") => {
     batch.mutate({ ids: Array.from(selected), action });
     setSelected(new Set());
-    setBatchDelete(false);
   };
 
   const toolbarEnd = canWrite ? (
@@ -1175,7 +1061,7 @@ function PublicTab() {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
-            onClick={() => setBatchDelete(true)}
+            onClick={() => runBatch("delete")}
           >
             批量删除
           </ActionButton>
@@ -1258,28 +1144,6 @@ function PublicTab() {
           },
         }}
       />
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title={"删除公开模型 " + (deleting?.name ?? "") + "？"}
-        description="成员关系会级联删除；历史计费流水保留。此操作不可逆。"
-        confirmLabel="确认删除"
-        destructive
-        onConfirm={() => {
-          if (deleting !== null) del.mutate(deleting.id);
-        }}
-      />
-      {batchDelete ? (
-        <BatchDeleteDialog
-          count={selected.size}
-          subject="公开模型"
-          pending={batch.isPending}
-          onConfirm={() => runBatch("delete")}
-          onClose={() => setBatchDelete(false)}
-        />
-      ) : null}
     </div>
   );
 }

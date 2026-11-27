@@ -5,22 +5,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Select,
@@ -64,63 +53,6 @@ const STATUS_OPTIONS = [
   { value: "disabled", label: "关闭" },
 ];
 
-/** 批量删除红色确认；超过 10 条需手动输入「删除」二字（DESIGN-AUDIT §4 三档确认）。 */
-function BatchDeleteDialog({
-  count,
-  pending,
-  onConfirm,
-  onClose,
-}: {
-  count: number;
-  pending: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const [typed, setTyped] = useState("");
-  const needTyping = count > 10;
-  const ready = !needTyping || typed.trim() === "删除";
-  return (
-    <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>批量删除 {count} 个上游渠道？</AlertDialogTitle>
-          <AlertDialogDescription>
-            此操作不可逆：逐项处理，被公开模型目标引用的上游会单独拒绝并保留，其余照常删除；密钥、上游模型与探测记录连带删除，历史计费流水保留。
-            {needTyping ? "数量超过 10 条，请输入「删除」二字确认。" : ""}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {needTyping ? (
-          <Input
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder="输入「删除」以确认"
-            aria-label="输入删除以确认"
-            autoFocus
-          />
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-danger text-white hover:bg-danger/90"
-            disabled={!ready || pending}
-            onClick={(event) => {
-              event.preventDefault();
-              onConfirm();
-            }}
-          >
-            {pending ? "删除中…" : "确认删除"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 export function UpstreamsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -138,7 +70,6 @@ export function UpstreamsPage() {
     direction: "asc",
   });
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
-  const [batchDelete, setBatchDelete] = useState(false);
   const sortParam = serverSortParam(sort);
 
   // 服务端列表（票 53）：搜索、状态筛选、排序与翻页都在请求里，页面只拿当前页。
@@ -224,7 +155,6 @@ export function UpstreamsPage() {
         toast.warning(BATCH_LABEL[vars.action] + "部分完成", { description });
       else toast.success(BATCH_LABEL[vars.action] + "完成", { description });
       setSelected(new Set());
-      setBatchDelete(false);
       refresh();
     },
     onError: () => {
@@ -470,7 +400,7 @@ export function UpstreamsPage() {
               <ActionButton
                 action="delete"
                 disabled={batch.isPending || !canWrite}
-                onClick={() => setBatchDelete(true)}
+                onClick={() => batch.mutate({ ids: Array.from(selected), action: "delete" })}
               >
                 批量删除
               </ActionButton>
@@ -558,15 +488,6 @@ export function UpstreamsPage() {
           if (deleting !== null) del.mutate(deleting);
         }}
       />
-
-      {batchDelete ? (
-        <BatchDeleteDialog
-          count={selected.size}
-          pending={batch.isPending}
-          onConfirm={() => batch.mutate({ ids: Array.from(selected), action: "delete" })}
-          onClose={() => setBatchDelete(false)}
-        />
-      ) : null}
     </div>
   );
 }

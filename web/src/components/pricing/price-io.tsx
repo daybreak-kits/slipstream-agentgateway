@@ -4,7 +4,6 @@ import { toast } from "@/lib/notify";
 import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -18,11 +17,7 @@ import type { PriceExportFile } from "@/lib/control-plane/operations/prices";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { repriceNote } from "@/lib/reprice";
-import {
-  normalizePriceImportErrors,
-  priceImportConfirmDescription,
-  type PriceImportErrorRow,
-} from "@/lib/pricing/document";
+import { normalizePriceImportErrors, type PriceImportErrorRow } from "@/lib/pricing/document";
 import { formatDateTime, useTimezone } from "@/lib/time";
 
 /**
@@ -98,7 +93,6 @@ function ImportDialog({
   const [rowErrors, setRowErrors] = useState<PriceImportErrorRow[] | null>(null);
   const [serverMessage, setServerMessage] = useState<string | null>(null);
   // W4-G 确认校准：「开始导入」先出覆盖行数确认，再发请求。
-  const [importConfirm, setImportConfirm] = useState(false);
 
   function chooseFile(file: File) {
     setRowErrors(null);
@@ -161,7 +155,7 @@ function ImportDialog({
         <DialogContent
           className="max-w-2xl"
           onSubmit={() => {
-            if (parsed) setImportConfirm(true);
+            if (parsed) importMutation.mutate(parsed);
           }}
           submitDisabled={!parsed || importMutation.isPending}
         >
@@ -257,7 +251,7 @@ function ImportDialog({
             </Button>
             <Button
               onClick={() => {
-                if (parsed) setImportConfirm(true);
+                if (parsed) importMutation.mutate(parsed);
               }}
               disabled={!parsed || importMutation.isPending}
             >
@@ -266,21 +260,6 @@ function ImportDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {importConfirm && parsed ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setImportConfirm(false);
-          }}
-          title={"确认导入价目？"}
-          description={priceImportConfirmDescription(parsed)}
-          confirmLabel="确认导入"
-          onConfirm={() => {
-            setImportConfirm(false);
-            importMutation.mutate(parsed);
-          }}
-        />
-      ) : null}
     </>
   );
 }

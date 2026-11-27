@@ -15,7 +15,6 @@ import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -75,7 +74,6 @@ export function UpstreamModelsPanel({
     open: false,
     initial: null,
   });
-  const [deleting, setDeleting] = useState<UpstreamModel | null>(null);
   // ticket 11：冷却设置进抽屉，行内只保留「解除」快捷入口。
   const availability = useAvailabilityMutation("upstream");
 
@@ -115,8 +113,7 @@ export function UpstreamModelsPanel({
   const del = useMutation({
     mutationFn: (model: UpstreamModel) => controlPlane.models.removeUpstreamModel(model.id),
     onSuccess: () => {
-      announceSaveApplied("模型已删除");
-      setDeleting(null);
+      announceSaveApplied("模型已删除，已从列表移除");
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["upstream", upstream.id] });
     },
@@ -246,15 +243,7 @@ export function UpstreamModelsPanel({
                 解除
               </ActionButton>
             ) : null}
-            <ActionButton
-              action="delete"
-              size="dense"
-              disabled={(row.target_count ?? 0) > 0}
-              title={
-                (row.target_count ?? 0) > 0 ? "被公开模型成员引用，先移除成员再删除" : undefined
-              }
-              onClick={() => setDeleting(row)}
-            >
+            <ActionButton action="delete" size="dense" onClick={() => del.mutate(row)}>
               删除
             </ActionButton>
           </div>
@@ -346,19 +335,6 @@ export function UpstreamModelsPanel({
           }}
         />
       ) : null}
-      <ConfirmDialog
-        open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title={"删除上游模型 " + (deleting?.name ?? "") + "？"}
-        description="被公开模型引用的模型不能删除；历史计费流水保留。此操作不可逆。"
-        confirmLabel="确认删除"
-        destructive
-        onConfirm={() => {
-          if (deleting !== null) del.mutate(deleting);
-        }}
-      />
     </div>
   );
 }

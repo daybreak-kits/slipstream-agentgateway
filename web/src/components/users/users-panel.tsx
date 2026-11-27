@@ -82,8 +82,6 @@ interface UsersPanelProps {
   onChanged: () => void;
 }
 
-type ResetTarget = { id: string; name: string };
-
 /**
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
@@ -141,7 +139,6 @@ export function UsersPanel({
   const [topupUser, setTopupUser] = useState<UserTreeNode | null>(null);
   const [adjustUser, setAdjustUser] = useState<UserTreeNode | null>(null);
   const [ledgerUser, setLedgerUser] = useState<UserTreeNode | null>(null);
-  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserTreeNode | null>(null);
   /** 创建/重置成功返回的一次性密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
   const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
@@ -254,14 +251,12 @@ export function UsersPanel({
     mutationFn: (vars: { id: string; password: string }) =>
       controlPlane.users.resetPassword(vars.id, { password: vars.password }),
     onSuccess: (result, vars) => {
-      announceSaveApplied("密码已重置：" + result.username + " 的已有会话已全部注销");
-      setResetTarget(null);
+      announceSaveApplied(
+        "密码已重置：" + result.username + " 的已有会话已全部注销；新密码已弹出，请当场复制",
+      );
       setOneTimeSecret({ title: "密码已重置", secret: vars.password });
     },
-    onError: (error) => {
-      setResetTarget(null);
-      announceSaveFailed(error, describeApiError(error));
-    },
+    onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
 
   const topup = useMutation({
@@ -430,7 +425,9 @@ export function UsersPanel({
                 <Button
                   variant="ghost"
                   size="dense"
-                  onClick={() => setResetTarget({ id: user.id, name: user.name })}
+                  onClick={() =>
+                    resetPassword.mutate({ id: user.id, password: generatePassword(12) })
+                  }
                 >
                   <ACTION_ICONS.resetKey className="h-3.5 w-3.5" /> 重置密码
                 </Button>
@@ -735,21 +732,6 @@ export function UsersPanel({
         userId={ledgerUser?.id ?? null}
         userName={ledgerUser?.name ?? ""}
         onClose={() => setLedgerUser(null)}
-      />
-
-      <ConfirmDialog
-        open={resetTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setResetTarget(null);
-        }}
-        title={"重置「" + (resetTarget?.name ?? "") + "」的控制台密码？"}
-        description="重置会生成新的 12 位随机密码，原密码立即失效，该账号所有已登录会话被注销。"
-        confirmLabel="生成新密码"
-        destructive
-        onConfirm={() => {
-          if (resetTarget === null) return;
-          resetPassword.mutate({ id: resetTarget.id, password: generatePassword(12) });
-        }}
       />
 
       <ConfirmDialog

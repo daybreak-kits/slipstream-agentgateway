@@ -9,7 +9,6 @@ import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +37,6 @@ import {
   normalizePriceImportErrors,
   parsePriceDocumentJson,
   priceDocumentHasChanges,
-  priceImportConfirmDescription,
   type PriceDocument,
   type PriceDocumentIssue,
   type PriceImportErrorRow,
@@ -150,7 +148,6 @@ export function UpstreamPricesSection() {
   const [jsonIssues, setJsonIssues] = useState<PriceDocumentIssue[]>([]);
   const [jsonDocument, setJsonDocument] = useState<PriceDocument | null>(null);
   const [jsonTouched, setJsonTouched] = useState(false);
-  const [jsonConfirm, setJsonConfirm] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importRowErrors, setImportRowErrors] = useState<PriceImportErrorRow[] | null>(null);
   // JSON 视图的全量行（不再用当前页拼 JSON）；进入 JSON 时按 200 一页重新拉一遍。
@@ -778,7 +775,9 @@ export function UpstreamPricesSection() {
                 saving={importJson.isPending}
                 saveBlocker={jsonSaveBlocker}
                 onChange={(text) => applyJsonText(text)}
-                onSave={() => setJsonConfirm(true)}
+                onSave={() => {
+                  if (jsonDocument !== null) importJson.mutate(jsonDocument);
+                }}
                 onReload={() => reloadJsonFromTable()}
               />
             }
@@ -798,21 +797,6 @@ export function UpstreamPricesSection() {
           }
           onClose={() => setBatchOpen(false)}
           onDone={() => setSelected(new Set())}
-        />
-      ) : null}
-      {jsonConfirm && jsonDocument !== null ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setJsonConfirm(false);
-          }}
-          title="确认保存价目 JSON？"
-          description={priceImportConfirmDescription(jsonDocument)}
-          confirmLabel="确认保存"
-          onConfirm={() => {
-            setJsonConfirm(false);
-            importJson.mutate(jsonDocument);
-          }}
         />
       ) : null}
       {leaveGuard}
