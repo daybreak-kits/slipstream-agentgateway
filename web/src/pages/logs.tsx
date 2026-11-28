@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
+import { FileText, ListFilter, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AllSamplesLatencyOut, LatencyReportOut } from "@/generated/contract";
 
@@ -682,15 +682,18 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
                   align="start"
                   label="模型说明：请求与应答的模型不一致"
                   content={
-                    <div className="space-y-1">
+                    <div className="max-w-60 space-y-1">
                       <div>{MODEL_MISMATCH_HINT}</div>
-                      <div>
-                        请求：{mismatch.requested} 应答：{mismatch.responded}
-                      </div>
+                      <div className="break-all">请求：{mismatch.requested}</div>
+                      <div className="break-all">应答：{mismatch.responded}</div>
                     </div>
                   }
                 >
-                  <Badge tone="warning">模型不一致</Badge>
+                  <TriangleAlert
+                    aria-label="模型不一致"
+                    className="h-3.5 w-3.5 shrink-0 text-warning-text"
+                    strokeWidth={2}
+                  />
                 </HoverInfo>
               ) : null}
               {item.has_attempts && attemptsCount > 1 ? (

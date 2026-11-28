@@ -20,7 +20,7 @@
 | 图表连线渐变 | 有意设计 | `web/src/components/dashboard/flow-chart.tsx` 的 sankey `lineStyle`（`color: "gradient"`, `opacity: 0.26`）：连线按源/目标色渐变，透明度已压低，不构成发光感；该文件同时承载分流图隐藏阶段的图例交互（§18 工单 01） |
 | toast 遮挡表单 | 已修 | 统一策略在 `web/src/lib/toast-policy.ts`（`TOAST_POSITION="top-right"`、`TOAST_OFFSET={top:80,right:16}`、3000ms、最多 3 条）；`components/ui/sonner.tsx` 的 Toaster 用 `position={TOAST_POSITION}` / 同一 offset，`web/src/main.tsx` 不覆盖。7abfb6b 的 `bottom-right` 方案已废弃（会压住表格底部与 sticky 操作列），本表旧描述已按实际修正 |
 | 控件可读名称 | 已修 | `pages/settings.tsx` 显示名/邮件通知/浏览器通知/周报摘要/个人简介补 `aria-label`；三个通知开关改由 `NOTIFY_PREFS` 列表统一渲染 |
-| 登录页配色 | W6 票12 / W7 票13 / review-9 | 全屏左右分栏：左侧深紫品牌面直线斜切，右侧无卡片登录表单；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 384/460/576 + 密码显隐 + 错误区固定预留；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
+| 登录页配色 | W6 票12 / W7 票13 / review-9 | 全屏左右分栏：左侧品牌 primary 渐层（#4f46e5→#3730a3→#1e1b4b，含柔光）直线斜切，右侧无卡片登录表单、向左投影；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 384/460/576 + 密码显隐 + 错误区固定预留；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
 
 ## 复跑方式
 

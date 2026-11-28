@@ -990,10 +990,10 @@ export function TransformsEditor({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <div className="space-y-3">
           <nav
             aria-label="改写段落导航"
-            className="flex flex-row gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"
+            className="flex gap-1 overflow-x-auto border-b border-border"
           >
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;
@@ -1005,10 +1005,10 @@ export function TransformsEditor({
                   aria-current={active ? "true" : undefined}
                   onClick={() => setActiveSection(meta.section)}
                   className={cn(
-                    "flex shrink-0 items-center gap-2 rounded-control px-2.5 py-2 text-left transition-colors lg:w-full",
+                    "-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-left transition-colors",
                     active
-                      ? "bg-primary-soft text-primary"
-                      : "text-body hover:bg-surface-2 hover:text-title",
+                      ? "border-primary text-primary"
+                      : "border-transparent text-body hover:border-border hover:text-title",
                   )}
                 >
                   <span className="min-w-0 flex-1 text-2sm font-medium">{meta.title}</span>
@@ -1057,7 +1057,7 @@ export function TransformsEditor({
         </Card>
       )}
 
-      <Card className="lg:ml-[13.75rem]">
+      <Card>
         <CardHeader className="flex items-center justify-between">
           <CardTitle className="text-2sm">样例测试</CardTitle>
           <Badge tone="neutral">不访问上游 · 不落库</Badge>

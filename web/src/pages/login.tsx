@@ -176,7 +176,8 @@ export function LoginPage() {
         <aside
           className="relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-white lg:flex xl:px-16"
           style={{
-            background: "linear-gradient(155deg, #2d1b4e 0%, #241442 58%, #1b0f33 100%)",
+            background:
+              "radial-gradient(60% 55% at 20% 18%, rgba(255,255,255,.16), transparent 70%), radial-gradient(45% 60% at 85% 80%, rgba(129,140,248,.25), transparent 70%), linear-gradient(155deg, #4f46e5 0%, #3730a3 55%, #1e1b4b 100%)",
             clipPath: "polygon(0 0, 100% 0, 88% 100%, 0 100%)",
           }}
         >
@@ -199,14 +200,14 @@ export function LoginPage() {
               />
               <div className="leading-tight">
                 <p className="text-sm font-semibold tracking-tight text-white">驭流</p>
-                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-white/50">
+                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-white/70">
                   Slipstream
                 </p>
               </div>
             </div>
 
             <div className="my-10">
-              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-white/45">
+              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-white/65">
                 模型接口网关
               </p>
               <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-white xl:text-4xl">
@@ -214,17 +215,17 @@ export function LoginPage() {
                 <br />
                 送进正确的通道。
               </h1>
-              <p className="mt-4 max-w-md text-sm leading-6 text-white/60">
+              <p className="mt-4 max-w-md text-sm leading-6 text-white/75">
                 从公开模型到上游渠道，再到真实后端模型：路由、重试、观测和计费，在同一条链路里完成。
               </p>
 
               <ul className="mt-8 space-y-4">
                 {CAPABILITIES.map(([number, title, description]) => (
                   <li key={number} className="flex gap-3">
-                    <span className="mt-0.5 font-mono text-2xs text-white/35">{number}</span>
+                    <span className="mt-0.5 font-mono text-2xs text-white/60">{number}</span>
                     <div>
                       <p className="text-sm font-medium text-white">{title}</p>
-                      <p className="mt-0.5 text-2xs leading-5 text-white/50">{description}</p>
+                      <p className="mt-0.5 text-2xs leading-5 text-white/70">{description}</p>
                     </div>
                   </li>
                 ))}
@@ -233,11 +234,14 @@ export function LoginPage() {
               <RouteSignal />
             </div>
 
-            <p className="font-mono text-2xs text-white/30">SLIPSTREAM · ROUTE CONTROL</p>
+            <p className="font-mono text-2xs text-white/50">SLIPSTREAM · ROUTE CONTROL</p>
           </div>
         </aside>
 
-        <main className="relative flex min-h-full min-w-0 flex-1 items-center justify-center px-5 py-10 sm:px-8 lg:px-12">
+        <main
+          className="relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12"
+          style={{ boxShadow: "-30px 0 60px -36px rgba(0,0,0,.65)" }}
+        >
           <section className="mx-auto w-full min-w-0 max-w-[384px] md:max-w-[460px] 2xl:max-w-[576px]">
             <div className="login-landscape-hide mb-6 flex items-center gap-3 lg:hidden">
               <img
@@ -311,7 +315,7 @@ export function LoginPage() {
                   ) : null}
                   <Button
                     type="submit"
-                    className="w-full"
+                    className="w-full shadow-[0_14px_32px_-14px_rgba(79,70,229,.75)] disabled:shadow-none"
                     disabled={busy || username.trim() === "" || password === ""}
                   >
                     {busy ? "登录中…" : "登录"}

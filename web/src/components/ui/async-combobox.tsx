@@ -226,7 +226,7 @@ export function AsyncCombobox<T>({
             <PopoverContent
               align="start"
               sideOffset={6}
-              className="w-72 p-0 motion-reduce:animate-none"
+              className="w-[var(--radix-popover-trigger-width)] min-w-[16rem] max-w-[calc(100vw-2rem)] p-0 motion-reduce:animate-none"
             >
               <Command shouldFilter={false}>
                 <CommandInput
@@ -267,14 +267,14 @@ export function AsyncCombobox<T>({
                           <span className="min-w-0 flex-1">
                             <span
                               className={cn(
-                                "block truncate",
+                                "block break-all",
                                 checked ? "text-primary" : "text-title",
                               )}
                             >
                               {getLabel(item)}
                             </span>
                             {description ? (
-                              <span className="mt-0.5 block truncate text-xs text-faint">
+                              <span className="mt-0.5 block break-all text-xs text-faint">
                                 {description}
                               </span>
                             ) : null}

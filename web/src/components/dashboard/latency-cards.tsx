@@ -31,8 +31,8 @@ function quantileOf(block: LatencyBlockOut | undefined, key: QuantileKey): numbe
 }
 
 /**
- * 延迟分位卡（F1 定案，参考旧系统横条图样式）：两行（首字延迟 TTFT / 总体耗时）×
- * 四列（P50/P75/P95/P99）。每格 = 数值（秒，2 位小数）+ 横条（宽 = 值 / 行内最大，色板色）；
+ * 延迟分位卡（F1 定案，参考旧系统横条图样式）：两行（首字延迟 TTFT / 请求耗时）×
+ * 四列（P50/P75/P95/P99）。每格 = 数值（秒，2 位小数）+ 横条（两行共用请求耗时 P99 比例尺）；
  * 配对样本 < min_samples 时后端给 null，界面显示「样本不足」。
  */
 export function LatencyCards({ window, data, loading, error, onRetry }: LatencyCardsProps) {
@@ -52,12 +52,20 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
     },
     {
       key: "total",
-      label: "总体耗时",
+      label: "请求耗时",
       hint: "请求到响应结束",
       block: data?.total,
       color: seriesVar(1),
     },
   ];
+
+  const visibleMax = Math.max(
+    0,
+    ...rows.flatMap((row) =>
+      QUANTILES.map((quantile) => quantileOf(row.block, quantile.key) ?? 0),
+    ),
+  );
+  const scaleMax = Math.max(data?.total?.p99_ms ?? 0, visibleMax);
 
   return (
     <ChartCard
@@ -69,7 +77,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
     >
       <div
         role="group"
-        aria-label="延迟分位横条图：首字延迟与总体耗时的 P50 / P75 / P95 / P99"
+        aria-label="延迟分位横条图：首字延迟与请求耗时的 P50 / P75 / P95 / P99，比例尺为请求耗时 P99"
         className="space-y-3"
       >
         <div className="grid gap-x-5" style={GRID_COLUMNS}>
@@ -82,10 +90,6 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         </div>
         {rows.map((row) => {
           const values = QUANTILES.map((quantile) => quantileOf(row.block, quantile.key));
-          const rowMax = values.reduce<number>(
-            (peak, value) => (value !== null && value > peak ? value : peak),
-            0,
-          );
           return (
             <div key={row.key} className="grid gap-x-5" style={GRID_COLUMNS}>
               <div className="min-w-0">
@@ -107,11 +111,11 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
                       <span className="tnum text-2sm text-title">{fmtSeconds(value)}</span>
                     )}
                     <div className="h-1.5 rounded-control bg-surface-2">
-                      {value !== null && rowMax > 0 && (
+                      {value !== null && scaleMax > 0 && (
                         <div
                           className="h-full rounded-control"
                           style={{
-                            width: `${Math.max(2, Math.round((value / rowMax) * 100))}%`,
+                            width: `${Math.min(100, Math.max(2, Math.round((value / scaleMax) * 100)))}%`,
                             backgroundColor: row.color,
                           }}
                         />
