@@ -8,8 +8,14 @@
 
 from __future__ import annotations
 
+import os
+
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
-from l03_adapters.agentgateway.apply import normalized_text, strip_session_fields
+from l03_adapters.agentgateway.apply import (
+    _replace_with_retry,
+    normalized_text,
+    strip_session_fields,
+)
 from l03_adapters.spi import current_config_text, normalize_config
 
 BASE = """llm:
@@ -95,3 +101,27 @@ def test_optional_port_helpers_fall_back_for_plain_drivers() -> None:
     driver = _Plain()
     assert normalize_config(driver, BASE) == BASE
     assert current_config_text(driver) is None
+
+
+def test_replace_retries_while_the_gateway_briefly_holds_the_file(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "config.yaml"
+    target.write_text("old", encoding="utf-8")
+    source = tmp_path / "config.yaml.tmp"
+    source.write_text("new", encoding="utf-8")
+    real_replace = os.replace
+    calls: list[str] = []
+
+    def flaky_replace(src: str, dst: str) -> None:
+        calls.append(src)
+        if len(calls) < 3:
+            error = OSError(13, "busy")
+            error.winerror = 5  # type: ignore[attr-defined]
+            raise error
+        real_replace(src, dst)
+
+    monkeypatch.setattr("l03_adapters.agentgateway.apply.os.replace", flaky_replace)
+
+    _replace_with_retry(str(source), str(target))
+
+    assert target.read_text(encoding="utf-8") == "new"
+    assert len(calls) == 3

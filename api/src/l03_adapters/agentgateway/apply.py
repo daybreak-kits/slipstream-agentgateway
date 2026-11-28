@@ -21,12 +21,34 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import time
 
 from l01_core.errors import AppError, ErrorCode
 from l03_adapters.agentgateway.binary_validate import BinaryValidation, Validator
 from l03_adapters.spi import ApplyResult, Artifact, DataPlaneStatus
 
 logger = logging.getLogger(__name__)
+
+_REPLACE_ATTEMPTS = 40
+_REPLACE_DELAY_S = 0.05
+
+
+def _replace_with_retry(source: str, target: str) -> None:
+    """Replace atomically, tolerating a gateway briefly holding the target open.
+
+    Windows refuses os.replace while the running gateway is reading or watching
+    the config file (WinError 5/32). The watcher releases it within tens of
+    milliseconds; retrying avoids a spurious 502 on the first save after start.
+    """
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            if winerror not in (5, 32) or attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(_REPLACE_DELAY_S)
 
 
 class ConfigApplier:
@@ -91,7 +113,7 @@ class ConfigApplier:
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(artifact.content)
-            os.replace(tmp_path, target_path)
+            _replace_with_retry(tmp_path, target_path)
         except OSError:
             cleanup_quietly(tmp_path)
             # W10 ticket 34: OS errors embed the absolute path; log it, never
