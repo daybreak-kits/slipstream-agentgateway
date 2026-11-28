@@ -57,6 +57,7 @@ USER_SORTS = {
     "balance_micro": UserORM.balance_micro,
 }
 API_KEY_SORTS = {
+    "name": ApiKeyORM.name,
     "created_at_ms": ApiKeyORM.created_at_ms,
     "last_used_at_ms": ApiKeyORM.last_used_at_ms,
 }
@@ -576,7 +577,7 @@ def list_keys(
     """Keys of the users this caller may see (ADR-008/019); admin sees all.
 
     q searches key name/prefix; filters user_id/status. Sort keys:
-    created_at_ms、last_used_at_ms (default created_at_ms.desc, id tie-break).
+    name、created_at_ms、last_used_at_ms (default created_at_ms.desc, id tie-break).
     The subtree rule is the same one the user routes use, so a branch admin's
     key list stops at its own branch instead of leaking sibling key metadata.
     Without an explicit sort/order keys that are not active are listed last.

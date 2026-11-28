@@ -591,7 +591,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       <Button
         variant="danger"
         size="sm"
-        disabled={batchDelete.isPending}
+        disabled={batchDelete.isPending || selectedCount >= keys.length}
+        title={selectedCount >= keys.length ? "至少保留一把密钥，先新增一把再删除" : undefined}
         onClick={() => batchDelete.mutate()}
       >
         <DeleteIcon className="h-3.5 w-3.5" /> 删除选中 {selectedCount} 把
@@ -659,6 +660,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
                 variant="ghost"
                 size="dense"
                 className="text-danger-text"
+                disabled={keys.length <= 1}
+                title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
                 onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
               >
                 删除

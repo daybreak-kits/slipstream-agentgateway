@@ -11,7 +11,7 @@ export interface TabItem {
 
 /** 页签触发器：下划线高亮；键盘 ←/→、Home/End 与 roving tabindex 由 Radix Tabs 提供。 */
 const TRIGGER_CLASS =
-  "-mb-px h-9 border-b-2 border-transparent px-3 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary";
+  "-mb-px h-9 border-b-2 border-transparent px-2.5 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary sm:px-3";
 
 /**
  * 页签头 + 内容区。缺省由组件托管选中项；传 value/onValueChange 即受控，
@@ -38,9 +38,13 @@ export function Tabs({
   };
   return (
     <TabsPrimitive.Root value={active} onValueChange={handleChange} className="space-y-3">
-      <TabsPrimitive.List className="flex gap-1 border-b border-border">
+      <TabsPrimitive.List className="flex gap-1 overflow-x-auto border-b border-border">
         {items.map((item) => (
-          <TabsPrimitive.Trigger key={item.key} value={item.key} className={TRIGGER_CLASS}>
+          <TabsPrimitive.Trigger
+            key={item.key}
+            value={item.key}
+            className={cn(TRIGGER_CLASS, "shrink-0 whitespace-nowrap")}
+          >
             {item.label}
           </TabsPrimitive.Trigger>
         ))}
@@ -76,10 +80,14 @@ export function TabBar({
     <TabsPrimitive.Root value={value} onValueChange={onValueChange} className="contents">
       <TabsPrimitive.List
         aria-label={ariaLabel}
-        className={cn("flex gap-1 border-b border-border", className)}
+        className={cn("flex gap-1 overflow-x-auto border-b border-border", className)}
       >
         {items.map((item) => (
-          <TabsPrimitive.Trigger key={item.key} value={item.key} className={TRIGGER_CLASS}>
+          <TabsPrimitive.Trigger
+            key={item.key}
+            value={item.key}
+            className={cn(TRIGGER_CLASS, "shrink-0 whitespace-nowrap")}
+          >
             {item.label}
             {item.dot ? (
               <span

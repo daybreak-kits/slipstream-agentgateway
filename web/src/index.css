@@ -511,6 +511,11 @@
   .login-landscape-hide {
     display: none;
   }
+
+  /* 667x375 横屏：卡片上下内边距各收 4px，保证提交按钮下缘仍在 375 内。 */
+  [data-slot="login-card"] {
+    padding-block: 1.25rem;
+  }
 }
 
 /* 共享响应式容器：图表高度与表格滚动区高度只走 token，页面不再写死 320px/17rem。 */

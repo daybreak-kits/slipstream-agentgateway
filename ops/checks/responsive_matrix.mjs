@@ -588,7 +588,7 @@ async function assertNotificationCenterNarrow(page) {
 
   // 类型筛选用后端 type：切到「配置」没有条目，切回「全部」恢复。
   await page.getByRole("button", { name: "配置", exact: true }).click();
-  assert(await visible(page.getByText("这个类型下没有通知")), "类型筛选没有按后端 type 过滤");
+  assert(await visible(page.getByText("这个分类下没有要处理的事")), "类型筛选没有按后端 type 过滤");
   await page.getByRole("button", { name: "全部", exact: true }).click();
   const firstRowButton = page.locator('[data-slot="notification-row"] button').first();
   assert(await visible(firstRowButton), "切回全部后通知行未恢复");
@@ -745,6 +745,12 @@ async function assertModelsTable(page, width, fixtures, tabKey) {
     width + " 下" + (tabKey === "public" ? "公开" : "上游") + "模型表没有横向滚动（scroll=" + dims.scrollWidth + " client=" + dims.clientWidth + "）",
   );
   const modelName = tabKey === "public" ? fixtures.publicModelName : fixtures.upstreamModelName;
+  if (tabKey === "public") {
+    // W10 列表默认每页 25 行；公开模型里有自动注册项，播种行可能落到第 2 页。
+    // 用服务端搜索把目标行拉回当前页，避免测试依赖总行数。
+    await page.getByPlaceholder("搜索公开名或备注").fill(modelName);
+    await page.waitForTimeout(400);
+  }
   const row = page.locator("tbody tr").filter({ hasText: modelName }).first();
   await row.waitFor({ state: "visible", timeout: 8000 });
   // 表体在 table-responsive 容器内自滚动：375 下行可能整行在折叠区外，先滚入视口再量盒。
@@ -809,7 +815,8 @@ async function assertRolloutTable(page, width, fixtures, spec) {
       await page.waitForTimeout(250);
     }
   }
-  const wrap = page.locator('[data-slot="table-wrap"]').first();
+  // 页签页把非当前页签的表格也留在 DOM 里（display:none）；只取可见的那张。
+  const wrap = page.locator('[data-slot="table-wrap"]:visible').first();
   await wrap.waitFor({ state: "visible", timeout: 8000 });
   const dims = await wrap.evaluate((node) => ({
     scrollWidth: node.scrollWidth,
@@ -888,7 +895,7 @@ async function assertClientKeysRollout(page, width, fixtures) {
   // 三态图标（浏览器实证）：未排序 ArrowUpDown 常驻，点击后升序 ArrowUpNarrowWide。
   const beforeIcon = (await nameTh.locator("svg").first().getAttribute("class")) || "";
   assert(beforeIcon.includes("lucide-arrow-up-down"), "可排序列未排序必须常驻 ArrowUpDown（当前 " + beforeIcon + "）");
-  // 375 下冻结操作列（约 290px 宽）盖住首列右半：点表头左缘，避开冻结列拦截点击。
+  // 375 下操作列是图标按钮（约 160px 宽），仍冻结在右侧；点名称表头左缘避开拦截。
   await nameTh.click({ position: { x: 5, y: 12 } });
   await page.waitForTimeout(300);
   assert((await nameTh.getAttribute("aria-sort")) === "ascending", "显式排序后名称列表头必须带 aria-sort=ascending");
@@ -1198,7 +1205,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   });
   await page.getByLabel("备注", { exact: true }).fill("矩阵回滚回归");
   await saveBtn.click();
-  await page.locator('[data-slot="save-error"]').waitFor({ state: "visible", timeout: 8000 });
+  await page.getByRole("alert").filter({ hasText: "这次没有生效" }).first().waitFor({ state: "visible", timeout: 8000 });
   assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "矩阵回滚回归", "保存失败后备注输入被清空（回滚契约破坏）");
   const noteDirtyField = page.locator('[data-slot="field-note"] [data-slot="dirty-field"]');
   assert((await noteDirtyField.getAttribute("data-dirty")) === "true", "保存失败后脏标记丢失");
@@ -1236,8 +1243,14 @@ async function ensureFlowSeeded(page, fixtures) {
   if (flowSeeded) return;
   flowSeeded = true;
   void fixtures;
-  const serverDir = path.join(OUT, "server");
-  const databaseFile = path.join(serverDir, "matrix.db").replace(/\\/g, "/");
+  const serverDirs = [path.join(OUT, "server"), path.join(path.dirname(OUT), "server")];
+  const serverDir = serverDirs.find((dir) => fs.existsSync(dir));
+  if (!serverDir) throw new MatrixError("分流播种找不到隔离站点 server 目录");
+  const databaseName = fs.existsSync(path.join(serverDir, "matrix.db"))
+    ? "matrix.db"
+    : fs.readdirSync(serverDir).find((name) => name.endsWith(".sqlite"));
+  if (!databaseName) throw new MatrixError("分流播种找不到隔离站点 SQLite 数据库");
+  const databaseFile = path.join(serverDir, databaseName).replace(/\\/g, "/");
   const script = path.join(OUT, "seed-flow-events.py");
   fs.writeFileSync(
     script,
@@ -1245,7 +1258,7 @@ async function ensureFlowSeeded(page, fixtures) {
       "import sys, time",
       "from sqlalchemy import create_engine",
       "from sqlalchemy.orm import sessionmaker",
-      "from l04_repo.orm import ChargeEntryORM, GatewayUsageEventORM, UserORM",
+      "from l04_repo.orm import GatewayUsageEventORM, UserORM",
       "",
       'engine = create_engine("sqlite:///" + sys.argv[1])',
       "Session = sessionmaker(bind=engine, future=True)",
@@ -1255,6 +1268,7 @@ async function ensureFlowSeeded(page, fixtures) {
       '    ("usr_mflow_a", "matrixflow公开甲", "matrixflow上游A", "matrixflow渠道X"),',
       '    ("usr_mflow_a", "matrixflow公开甲", "matrixflow上游B", "matrixflow渠道Y"),',
       '    ("usr_mflow_b", "matrixflow公开甲", "matrixflow上游A", "matrixflow渠道Y"),',
+      '    ("usr_mflow_c", "matrixflow公开甲", "matrixflow上游A", "matrixflow渠道X"),',
       '    ("usr_mflow_b", "matrixflow公开乙", "matrixflow上游A", "matrixflow渠道X"),',
       '    ("usr_mflow_c", "matrixflow公开乙", "matrixflow上游B", "matrixflow渠道X"),',
       '    ("usr_mflow_c", "matrixflow公开丙", "matrixflow上游A", "matrixflow渠道X"),',
@@ -1269,7 +1283,7 @@ async function ensureFlowSeeded(page, fixtures) {
       "    for user_id, name in USERS:",
       "        if session.get(UserORM, user_id) is None:",
       "            session.add(UserORM(id=user_id, name=name, balance_micro=0, created_at_ms=now))",
-      "    for index, (user_id, public_model, upstream_model, provider) in enumerate(PATHS):",
+      "    for index, (user_id, public_model, upstream_model, channel) in enumerate(PATHS):",
       "        at = now - 3_600_000 * (index + 1)",
       '        event_id = "evt_mflow_%d" % index',
       "        session.add(GatewayUsageEventORM(",
@@ -1281,19 +1295,17 @@ async function ensureFlowSeeded(page, fixtures) {
       "            http_status=200,",
       "            public_model=public_model,",
       "            upstream_model=upstream_model,",
-      "            provider=provider,",
+      "            upstream_name=channel,",
+      "            charge_user_id=user_id,",
       "            input_tokens=10,",
       "            output_tokens=5,",
       "            total_tokens=15,",
-      "        ))",
-      "        session.add(ChargeEntryORM(",
-      '            id="ce_" + event_id,',
-      "            gateway_event_id=event_id,",
-      "            user_id=user_id,",
-      "            amount_micro=1000,",
-      '            currency="CNY",',
-      '            status="ok",',
-      "            created_at_ms=at,",
+      '            cost_status="ok",',
+      "            cost_amount_micro=1000,",
+      '            cost_currency="USD",',
+      '            charge_status="ok",',
+      "            charge_amount_micro=1000,",
+      '            charge_currency="USD",',
       "        ))",
       "    session.commit()",
       'print("seeded")',
@@ -1313,7 +1325,7 @@ async function ensureFlowSeeded(page, fixtures) {
 
 /* W6 ticket 17：分流搜索专项——页头入口、无独立请求链路面板、无「已隐藏」芯片块、
  * 隐藏阶段卡片高度稳定、阶段轴在右/搜索在左（窄屏堆叠）、搜索高亮链路计数、
- * 仅显示链路、清除恢复全图。期望计数来自上方播种的 9 条路径（确定性）。 */
+ * 仅显示链路、清除恢复全图。期望计数来自上方播种的 10 条路径（确定性）。 */
 async function assertFlowSearch(page, width, fixtures) {
   await ensureFlowSeeded(page, fixtures);
   await goto(page, "/dashboard");
@@ -1384,12 +1396,6 @@ async function assertFlowSearch(page, width, fixtures) {
   await shot(page, width + "-flow-search");
   return "轴右搜索左（" + Math.round(axisBox.x - canvasBox.x) + "px）· 高度 " + Math.round(heightBefore) + "→" + Math.round(heightAfter) + " 稳定 · 搜索高亮 9/10 · 仅显示链 · 清除恢复";
 }
-
-/* W6 ticket 15：成员编排专项——左6右6行内编辑（行内字段随策略收敛）、行内编辑变脏
- * 页头计数联动、候选按上游分组 chip 搜索固定滚动区外、加入成员走 chip。
- * 375 只验堆叠 + chip 加入 + 搜索；1536 全量并含大列表预算（300 候选时页面高度有界）。
- * 跑在 public-edit / regression 之后；结束恢复全部，保证页面零脏态不影响后续测试。 */
-const MEMBER_CHIP_BUDGET = 120;
 async function assertMemberBoard(page, width, fixtures) {
   await ensureModelsSeeded(page, fixtures);
   await goto(page, "/models/public/" + fixtures.publicModelId);
@@ -1401,91 +1407,96 @@ async function assertMemberBoard(page, width, fixtures) {
   if (width >= 1024) {
     assert(
       Math.abs(leftBox.y - rightBox.y) < 2 && rightBox.x >= leftBox.x + leftBox.width - 2,
-      width + " 下成员编排不是左右两栏（左6右6）",
+      width + " 下成员编排不是左右两栏（左7右5）",
     );
   } else {
     assert(rightBox.y >= leftBox.y + leftBox.height - 2, width + " 下成员编排两栏未上下堆叠");
   }
 
-  // 搜索框固定滚动区外：DOM 上不得是 member-scroll 的后代（列头槽位）。
+  // 搜索入口固定在滚动区外：成员候选改走 AsyncCombobox（票 52/53），入口不再
+  // 是常驻输入框，但必须仍在 member-scroll 之外，滚动候选列表时不会跟着滚走。
   const searchOutside = await page.evaluate(() => {
-    const input = document.querySelector('[data-slot="member-board-right"] input[aria-label="搜索上游渠道或模型"]');
+    const trigger = document.querySelector('[data-slot="member-candidate-search"] [role="combobox"]');
     const scroll = document.querySelector('[data-slot="member-board-right"] [data-slot="member-scroll"]');
-    return Boolean(input && scroll && !scroll.contains(input));
+    return Boolean(trigger && scroll && !scroll.contains(trigger));
   });
-  assert(searchOutside, "候选搜索框必须在 member-scroll 之外（固定列头）");
+  assert(searchOutside, "候选搜索入口必须在 member-scroll 之外（固定列头）");
 
   const rows = page.locator('[data-slot="member-board-left"] [data-slot="member-row"]');
-  const hasInput = async (label) =>
-    (await page.locator('[data-slot="member-board-left"] [data-slot="member-row"] input[aria-label="' + label + '"]').count()) > 0;
+  const fieldInput = (label) =>
+    page.locator('[data-slot="member-board-left"] [data-slot="member-row"] input[aria-label="' + label + '"]').first();
+  const hasInput = async (label) => (await fieldInput(label).count()) > 0;
+  const isDisabled = async (label) => fieldInput(label).isDisabled();
   assert((await rows.count()) === 1, "播种场景应恰好一行成员，实际 " + (await rows.count()));
-  assert(await hasInput("priority"), "failover 行内必须有 priority 输入");
-  assert(!(await hasInput("weight")) && !(await hasInput("when")), "failover 行不得渲染 weight/when 输入");
+  assert(await hasInput("优先级"), "failover 行内必须有优先级输入");
+  assert(!(await isDisabled("优先级")), "failover 的优先级必须可编辑");
+  assert(await isDisabled("权重") && (await isDisabled("条件")), "failover 的权重/条件必须禁用（W9 起字段常驻，不再隐藏）");
 
   // 行内字段随策略收敛（1536 桌面）：切策略卡后字段集合跟着变，非当前策略字段完全不渲染。
   if (width >= 1024) {
     await page.locator('[data-slot="strategy-card"]', { hasText: "weighted" }).first().click();
     await page.waitForTimeout(200);
-    assert(await hasInput("weight"), "weighted 行内必须有 weight 输入");
-    assert(!(await hasInput("when")), "weighted 行不得渲染 when 输入");
+    assert(await hasInput("权重") && !(await isDisabled("权重")), "weighted 的权重必须可编辑");
+    assert(await isDisabled("条件"), "weighted 的条件必须禁用");
     await page.locator('[data-slot="strategy-card"]', { hasText: "conditional" }).first().click();
     await page.waitForTimeout(200);
-    assert(await hasInput("when"), "conditional 行内必须有 when 输入");
-    assert(!(await hasInput("weight")), "conditional 行不得渲染 weight 输入");
+    assert(await hasInput("条件") && !(await isDisabled("条件")), "conditional 的条件必须可编辑");
+    assert(await isDisabled("权重"), "conditional 的权重必须禁用");
     assert(await visible(page.locator('[data-slot="chip-order"]').first()), "conditional 行应有顺序徽标");
     await page.locator('[data-slot="strategy-card"]', { hasText: "failover" }).first().click();
     await page.waitForTimeout(200);
   }
 
-  // 行内编辑变脏 → 页头未保存计数联动；恢复成员编排后计数清零、值回基线。
-  const dirtyCount = page.locator('[data-slot="dirty-count"]');
-  assert((await dirtyCount.count()) === 0, "行内编辑前不应有未保存计数徽章");
-  const priorityInput = rows.first().locator('input[aria-label="priority"]');
+  // 行内编辑变脏 → 页头摘要联动；恢复全部后摘要回到「所有修改已保存」、值回基线。
+  const dirtySummary = page.locator('[data-slot="dirty-summary"]').first();
+  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "行内编辑前应显示所有修改已保存");
+  const priorityInput = rows.first().locator('input[aria-label="优先级"]');
   await priorityInput.fill("3");
   await page.waitForTimeout(250);
-  assert(await dirtyCount.isVisible(), "行内编辑后页头应出现未保存计数");
-  const countText = (await dirtyCount.textContent()) ?? "";
-  assert(countText.includes("1 项未保存"), "未保存计数应显示 1 项，实际「" + countText.trim() + "」");
-  await page.getByRole("button", { name: "恢复成员编排" }).click();
+  const countText = (await dirtySummary.textContent()) ?? "";
+  assert(countText.includes("未保存 1 项"), "页头摘要应显示未保存 1 项，实际「" + countText.trim() + "」");
+  await page.getByRole("button", { name: "恢复全部" }).first().click();
   await page.waitForTimeout(250);
-  assert((await dirtyCount.count()) === 0, "恢复成员编排后计数徽章应消失");
+  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "恢复全部后摘要应回到所有修改已保存");
   assert((await priorityInput.inputValue()) === "1", "恢复后 priority 应回基线值");
 
-  // 加入成员走 chip：点未选中的候选 chip → 左栏新增一行 + 计数联动；
-  // W7 票05 起候选原地灰显不消失，所以必须点 data-selected="false" 的 chip。
-  const candidateChip = page.locator('[data-slot="member-candidate-chip"][data-selected="false"]').first();
-  assert(await visible(candidateChip), "候选区应有未加入成员的 chip");
-  const joinedId = await candidateChip.getAttribute("data-upstream-model-id");
+  // 加入成员走 AsyncCombobox：打开搜索、按模型名精确过滤、选中即加入左栏。
+  const candidateName = fixtures.upstreamModelName + "b";
+  const combobox = page.locator('[data-slot="member-candidate-search"] [role="combobox"]').first();
+  await combobox.click();
+  const search = page.getByPlaceholder("搜索上游模型名或上游渠道");
+  await search.fill(candidateName);
+  await page.waitForTimeout(500);
+  const option = page.locator('[role="option"]').filter({ hasText: candidateName }).first();
+  assert(await visible(option), "按模型名搜索应找到候选 " + candidateName);
   const beforeRows = await rows.count();
-  await candidateChip.click();
-  await page.waitForTimeout(250);
-  assert((await rows.count()) === beforeRows + 1, "点候选 chip 后左栏应新增一行成员");
-  assert(await dirtyCount.isVisible(), "加入成员后应有未保存计数");
+  await option.click();
+  await page.waitForTimeout(300);
+  assert((await rows.count()) === beforeRows + 1, "选中候选后左栏应新增一行成员");
+  assert((await dirtySummary.textContent())?.includes("未保存"), "加入成员后应有未保存摘要");
 
-  // 搜索过滤：无命中时候选清空，命中时只留匹配 chip；搜索框始终在滚动区外。
-  const search = page.locator('[data-slot="member-board-right"] input[aria-label="搜索上游渠道或模型"]');
+  // 无命中时显示空态；搜索入口仍在滚动区外。
+  await combobox.click();
   await search.fill("matrix-no-such-model");
+  await page.waitForTimeout(400);
+  assert(await visible(page.getByText("没有匹配的上游模型")), "搜索无命中时应显示候选空态");
+  const stillOutside = await page.evaluate(() => {
+    const trigger = document.querySelector('[data-slot="member-candidate-search"] [role="combobox"]');
+    const scroll = document.querySelector('[data-slot="member-board-right"] [data-slot="member-scroll"]');
+    return Boolean(trigger && scroll && !scroll.contains(trigger));
+  });
+  assert(stillOutside, "搜索打开后候选搜索入口必须仍在滚动区外");
+  await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
-  assert((await page.locator('[data-slot="member-candidate-chip"]').count()) === 0, "搜索无命中时候选 chip 应清空");
-  await search.fill("closed");
-  await page.waitForTimeout(200);
-  assert((await page.locator('[data-slot="member-candidate-chip"]').count()) === 1, "按模型名搜索应只留命中 chip");
-  assert(
-    await page.evaluate(() => {
-      const input = document.querySelector('[data-slot="member-board-right"] input[aria-label="搜索上游渠道或模型"]');
-      const scroll = document.querySelector('[data-slot="member-board-right"] [data-slot="member-scroll"]');
-      return Boolean(input && scroll && !scroll.contains(input));
-    }),
-    "搜索后候选搜索框必须仍固定在滚动区外",
-  );
-  await search.fill("");
 
-  // 清理加入的成员：按上游模型 id 精确移除，回到基线（后续测试依赖零脏态）。
-  await page.locator('[data-slot="member-row"][data-upstream-model-id="' + joinedId + '"] [data-slot="member-row-remove"]').click();
-  await page.waitForTimeout(250);
+  // 清理加入的成员：按上游模型名精确定位行并移除，回到基线（后续测试依赖零脏态）。
+  const joinedRow = page.locator('[data-slot="member-row"]').filter({ hasText: candidateName }).first();
+  await joinedRow.locator('[data-slot="member-row-remove"]').click();
+  await page.waitForTimeout(300);
   assert((await rows.count()) === beforeRows, "移除新成员后应回到基线行数");
 
-  // 大列表预算（1536 一次）：临时播种 300 个候选模型，页面不被无限拉长、chip 有预算截断与展开。
+  // 大列表预算（1536 一次）：临时播种 300 个候选模型，候选只按一页 25 条渲染，
+  // 页面不被拉长；「加载下一页」仍在，不一次铺开 300 条。
   if (width >= 1024) {
     for (let index = 0; index < 300; index += 1) {
       const response = await page.request.post(baseUrl() + "/api/v1/upstream-models", {
@@ -1495,38 +1506,25 @@ async function assertMemberBoard(page, width, fixtures) {
     }
     await goto(page, "/models/public/" + fixtures.publicModelId);
     await page.locator('[data-slot="member-board-left"]').waitFor({ state: "visible", timeout: 8000 });
-    const heights = await page.evaluate(() => {
-      const scroll = document.querySelector('[data-slot="member-board-right"] [data-slot="member-scroll"]');
-      return {
-        doc: document.documentElement.scrollHeight,
-        scrollH: scroll ? scroll.getBoundingClientRect().height : 0,
-        scrollCap: scroll ? Math.min(window.innerHeight * 0.6, 560) : 0,
-      };
-    });
-    assert(heights.scrollCap > 0 && heights.scrollH <= heights.scrollCap + 2, "候选滚动区高度必须被 min(60vh,560px) 约束，实际 " + Math.round(heights.scrollH) + "px > " + Math.round(heights.scrollCap) + "px");
-    assert(heights.doc < 8000, "大列表下页面不得被无限拉长，scrollHeight=" + heights.doc);
-    const chipCount = await page.locator('[data-slot="member-candidate-chip"]').count();
-    assert(chipCount === MEMBER_CHIP_BUDGET, "候选 chip 必须按预算 " + MEMBER_CHIP_BUDGET + " 截断渲染，实际 " + chipCount);
-    const expand = page.getByRole("button", { name: /展开全部/ });
-    assert(await visible(expand), "截断时必须提供「展开全部」入口");
-    await expand.click();
-    await page.waitForTimeout(300);
-    const afterExpand = await page.evaluate(() => ({
-      chips: document.querySelectorAll('[data-slot="member-candidate-chip"]').length,
-      scrollH: document.querySelector('[data-slot="member-board-right"] [data-slot="member-scroll"]')?.getBoundingClientRect().height ?? 0,
-    }));
-    assert(afterExpand.chips > MEMBER_CHIP_BUDGET, "展开全部后应渲染预算外候选，实际 " + afterExpand.chips);
-    assert(afterExpand.scrollH <= heights.scrollCap + 2, "展开全部后候选滚动区仍受最大高度约束，实际 " + Math.round(afterExpand.scrollH) + "px");
+    await page.locator('[data-slot="member-candidate-search"] [role="combobox"]').first().click();
+    await page.getByPlaceholder("搜索上游模型名或上游渠道").fill("matrixbulk");
+    await page.waitForTimeout(700);
+    const bulkOptions = await page.locator('[role="option"]').filter({ hasText: "matrixbulk" }).count();
+    assert(bulkOptions > 0 && bulkOptions <= 25, "候选结果应按每页 25 条截断，实际 " + bulkOptions);
+    assert(await visible(page.getByRole("button", { name: /加载下一页/ })), "有下一页时应提供「加载下一页」");
+    const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert(docHeight < 8000, "大列表下页面不得被无限拉长，scrollHeight=" + docHeight);
+    await page.keyboard.press("Escape");
   }
 
   // 收尾：恢复成员编排（若仍有脏态），保证零脏态离开页面。
-  if ((await dirtyCount.count()) > 0) {
-    await page.getByRole("button", { name: "恢复全部" }).click();
+  if ((await dirtySummary.textContent())?.includes("未保存")) {
+    await page.getByRole("button", { name: "恢复全部" }).first().click();
     await page.waitForTimeout(200);
   }
-  assert((await dirtyCount.count()) === 0, "成员编排专项结束必须回到零脏态");
+  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "成员编排专项结束必须回到零脏态");
   await shot(page, width + "-member-board");
-  return "行内字段随策略收敛、脏计数联动、chip 加入/移除往返、搜索固定" + (width >= 1024 ? "、大列表高度有界" : "");
+  return "行内字段随策略收敛、脏计数联动、AsyncCombobox 加入/移除往返、搜索固定" + (width >= 1024 ? "、大列表分页有界" : "");
 }
 
 /* W6 ticket 12：登录页专项——三态主题（复用全站 slipstream.theme 存储）、登录框三档
@@ -1958,18 +1956,18 @@ async function main() {
           }));
         await test("rollout-table.roles." + label, label + " 角色表横滚 + 冻结操作列贴边", () =>
           assertRolloutTable(page, width, fixtures, {
-            key: "roles", path: "/roles", label: "角色表", actionButton: "查看权限",
+            key: "roles", path: "/users?tab=roles", label: "角色表", actionButton: "查看权限",
             // 角色行内容窄，768 下本就放得下：只要求容器可横滚，不强制溢出。
             expectOverflow: false,
           }));
         await test("rollout-table.pricing." + label, label + " 价目表横滚 + 操作列贴边", () =>
           assertRolloutTable(page, width, fixtures, {
-            key: "pricing", path: "/pricing", label: "价目表", actionButton: null,
+            key: "pricing", path: "/models?tab=pricing", label: "价目表", actionButton: null,
             rowText: fixtures.upstreamModelName, seedModels: true,
           }));
         await test("rollout-table.config-revisions." + label, label + " 配置版本表横滚 + 冻结操作列贴边", () =>
           assertRolloutTable(page, width, fixtures, {
-            key: "config-revisions", path: "/config-revisions", label: "配置版本表", actionButton: "详情",
+            key: "config-revisions", path: "/gateway-policies?tab=revisions", label: "配置版本表", actionButton: "详情",
             // 版本行内容窄：只要求容器可横滚；有行时验冻结/贴边，空表只验容器。
             expectOverflow: false,
           }));

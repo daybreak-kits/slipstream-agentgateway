@@ -162,6 +162,9 @@ export function reportFailure(err: ApiError, isQuery: boolean): void {
   // W10 乙-5：后端给的中文说明直接当标题（用户读得懂的那句），描述只留错误码与
   // request_id；说明是英文/空（笼统失败）时维持「请求失败」+ 完整描述。只改措辞，不改行为。
   const readable = HAS_CJK.test(err.message);
+  // 409 是版本冲突/引用保护等业务约束：页面用 ConflictNotice / SaveFeedback / 行内提示
+  // 呈现具体原因，全局再弹一次会和页面提示重复（W8 视觉验收发现的「这次没有生效」双 toast）。
+  if (!isQuery && err.status === 409) return;
   if (!isQuery) {
     toast.error(readable ? err.message : "请求失败", {
       description: readable

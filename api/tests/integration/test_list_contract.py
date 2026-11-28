@@ -277,6 +277,11 @@ def test_key_list_puts_inactive_rows_last_unless_sorted(client, engine_and_sessi
     strict = client.get("/api/v1/api-keys", params={"sort": "created_at_ms.desc"}).json()
     assert strict["items"][0]["id"] == "key_off"
 
+    # 名称排序显式传参时不套用「关闭置尾」，按 name 升序返回（W10 列表契约）。
+    by_name = client.get("/api/v1/api-keys", params={"sort": "name.asc"}).json()
+    ordered = [row["id"] for row in by_name["items"] if row["id"] in {"key_on", "key_off"}]
+    assert ordered == ["key_on", "key_off"]
+
 
 def _add_ledger(factory, *, entry_id: str, user_id: str, created_at_ms: int, kind: str = "topup"):
     from l04_repo.orm import LedgerEntryORM

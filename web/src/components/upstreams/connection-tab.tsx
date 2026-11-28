@@ -55,8 +55,8 @@ export function ConnectionTab({
   const baseUrl = draft.baseUrl.trim();
 
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <Card>
+    <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle className="text-2sm">连接信息</CardTitle>
         </CardHeader>

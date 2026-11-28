@@ -15,7 +15,8 @@ export interface ActionButtonProps extends Omit<ButtonProps, "variant" | "size">
 
 /**
  * 行内语义动作按钮（spec §7）：启用=绿、关闭/冷却=琥珀、解除=绿、测试=蓝、删除=红、编辑=中性。
- * 始终「图标 + 文字」双编码，不只靠颜色；图标与色 tone 来自 lib/icons 单一来源，页面不再自拼。
+ * 默认「图标 + 文字」双编码，不只靠颜色；图标与色 tone 来自 lib/icons 单一来源，页面不再自拼。
+ * dense 尺寸用于表格行内操作：手机上只留图标，避免冻结操作列撑满窄屏；文字仍在 DOM，可访问名走 aria-label。
  */
 export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(function ActionButton(
   {
@@ -30,16 +31,24 @@ export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(fun
   ref,
 ) {
   const Icon = ACTION_ICONS[action];
+  // dense 表格操作在手机上只留图标：375 宽度下四个「图标+文字」按钮会把冻结操作列撑到约 300px，
+  // 首列只剩几十像素。文字仍保留在 DOM（sm 起显示），可访问名走 aria-label，读屏与自动化不受影响；
+  // 工具栏/页面级按钮（默认 sm）保留文字，避免主操作变成一排难辨认的图标。
+  const compactOnMobile = size === "dense";
+  const textLabel = typeof children === "string" ? children : undefined;
+  const accessibleLabel = rest["aria-label"] ?? textLabel;
   return (
     <Button
       ref={ref}
       variant={variant}
       size={size}
+      aria-label={accessibleLabel}
+      title={rest.title ?? textLabel}
       className={cn(toneText(ACTION_TONES[action]), className)}
       {...rest}
     >
       <Icon aria-hidden="true" className={iconClassName} />
-      {children}
+      <span className={compactOnMobile ? "hidden sm:inline" : undefined}>{children}</span>
     </Button>
   );
 });

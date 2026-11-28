@@ -10,10 +10,7 @@ import {
 } from "@/components/models/member-chip";
 import { type MemberDraft, nextPriority } from "@/components/models/member-drafts";
 import { MODEL_TYPES } from "@/components/models/model-vocab";
-import {
-  AsyncCombobox,
-  type AsyncComboboxLoadArgs,
-} from "@/components/ui/async-combobox";
+import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -394,35 +391,38 @@ export function MemberChipFlow({
             <span>输入即搜索上游模型</span>
             <span>选中即加入</span>
           </div>
+          <div className="mb-2" data-slot="member-candidate-search">
+            <AsyncCombobox<UpstreamModel>
+              placeholder="输入上游渠道或模型名搜索"
+              searchPlaceholder="搜索上游模型名或上游渠道"
+              emptyText="没有匹配的上游模型"
+              ariaLabel="搜索上游渠道或模型"
+              value=""
+              load={load}
+              getValue={(model) => model.id}
+              getLabel={(model) => memberChipLabel(model.upstream_name, model.name)}
+              getDescription={(model) =>
+                model.model_type + (model.upstream_name ? " · " + model.upstream_name : "")
+              }
+              onSelectItem={(model) =>
+                setKnown((current) => {
+                  const next = new Map(current);
+                  next.set(model.id, model);
+                  return next;
+                })
+              }
+              onChange={(modelId) => {
+                if (modelId === "") return;
+                if (members.some((member) => member.upstream_model_id === modelId)) return;
+                addModel(modelId);
+              }}
+            />
+          </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
             <div
               data-slot="member-candidates"
-              className="space-y-2 rounded-md border border-border bg-surface p-2"
+              className="rounded-md border border-border bg-surface p-2"
             >
-              <AsyncCombobox<UpstreamModel>
-                placeholder="输入上游渠道或模型名搜索"
-                searchPlaceholder="搜索上游模型名或上游渠道"
-                emptyText="没有匹配的上游模型"
-                value=""
-                load={load}
-                getValue={(model) => model.id}
-                getLabel={(model) => memberChipLabel(model.upstream_name, model.name)}
-                getDescription={(model) =>
-                  model.model_type + (model.upstream_name ? " · " + model.upstream_name : "")
-                }
-                onSelectItem={(model) =>
-                  setKnown((current) => {
-                    const next = new Map(current);
-                    next.set(model.id, model);
-                    return next;
-                  })
-                }
-                onChange={(modelId) => {
-                  if (modelId === "") return;
-                  if (members.some((member) => member.upstream_model_id === modelId)) return;
-                  addModel(modelId);
-                }}
-              />
               <p className="text-2xs text-faint">
                 候选由服务端按关键词分页返回（每页 25 条），选中的模型立即加入左侧成员。
               </p>

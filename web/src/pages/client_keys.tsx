@@ -131,6 +131,8 @@ export function ClientKeysPage() {
     {
       accessorKey: "name",
       header: "名称",
+      // 窄屏下冻结操作列会吃掉大半宽度；名称列给最小可读宽度，避免中文被压成一字一行。
+      meta: { width: "9rem" },
       cell: (cell) => (
         <span className="font-medium text-title">{cell.row.original.name ?? "未命名密钥"}</span>
       ),
@@ -279,7 +281,7 @@ export function ClientKeysPage() {
             setSort(next);
             setOffset(0);
           },
-          sortableColumns: ["last_used_at_ms", "created_at_ms"],
+          sortableColumns: ["name", "last_used_at_ms", "created_at_ms"],
           search,
           onSearchChange: (value) => {
             setSearch(value);

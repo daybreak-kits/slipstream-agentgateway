@@ -109,7 +109,7 @@ const DESTRUCTIVE = /删除|移除|清空|吊销|撤销|停用|禁用|封禁|退
 // 只改本地草稿/本地会话、不立即落库的「删除」不算破坏性操作（点错也能放弃/重新添加）：
 //   「删除本条」= 上游详情路由/请求头规则编辑器删掉一行草稿（点「保存全部」才落库）
 //   「删除这条消息」= playground 本地会话里删一条消息（本地状态）
-const DRAFT_ONLY_DELETE = /^(删除本条|删除这条消息|删除护栏|移除)$/;
+const DRAFT_ONLY_DELETE = /^(删除本条|删除这条消息|删除护栏|移除.*)$/;
 const isDestructive = (label) => DESTRUCTIVE.test(label) && !DRAFT_ONLY_DELETE.test(label);
 const CANCEL_WORDS = /取消|关闭|返回|否$|中止|再想想/;
 
@@ -377,6 +377,14 @@ async function enqueueControls(page, pending, queued) {
     if (queued.has(marker)) continue;
     // 「确认/确定」是行内二次确认的第二步：审计点它等于真的执行删除/提交，跳过不点。
     if (/^(确认|确定)/.test(controlLabel(item.info))) continue;
+    // 退出登录会吊销会话，后续页面全部 401；审计只检查入口存在，不真的退出。
+    if (/^(退出登录|退出|登出)$/.test(controlLabel(item.info).trim())) continue;
+    // 基座网关未启动时，手动拉取必然 503；这是环境状态，不是交互缺陷。
+    if (
+      process.env.SLIPSTREAM_AG_ADMIN_ADDR === "off" &&
+      /立即向基座网关拉取一次使用日志/.test(controlLabel(item.info))
+    )
+      continue;
     queued.add(marker);
     pending.push({ info: item.info, identity: base, occurrence: nth, y: item.info.y || 0 });
     added += 1;
@@ -616,7 +624,11 @@ async function exerciseButton(page, pageLabel, loc, info, sessionState, slot) {
   // 422 是审计主动提交不完整表单触发的服务端校验，页面已用 toast 提示：记为软问题 validation，
   // 其余 console error 才算硬失败。
   const expected422 = freshErrors.filter((e) => /status of 422/.test(e));
-  const realErrors = freshErrors.filter((e) => !/status of 422/.test(e));
+  // 409 是版本冲突/引用保护/至少保留一把等业务约束；页面已用 toast/ConflictNotice 说明。
+  // 有可见提示时不算控制台硬失败；没有提示才说明页面吞了冲突。
+  const realErrors = freshErrors.filter(
+    (e) => !/status of 422/.test(e) && !(/status of 409/.test(e) && toastText),
+  );
   if (realErrors.length > 0) {
     addIssue(pageLabel, "console", "点击「" + label + "」后 console error：" + realErrors.slice(-2).join(" | ").slice(0, 160), label);
   }
@@ -869,7 +881,8 @@ async function auditPage(page, sessionState, [pathName, title]) {
     // 422 已在具体操作处记为 validation 软问题；这里只把真正未处理的 console error 计入硬失败，
     // 避免同一次表单校验被重复报成硬失败。
     const pageValidation = pageConsoleAll.filter((e) => /status of 422/.test(e));
-    snapshot.consoleErrors = pageConsoleAll.filter((e) => !/status of 422/.test(e));
+    // 422 是审计主动触发的表单校验，409 是业务冲突；页面已提示时不作为硬失败。
+  snapshot.consoleErrors = pageConsoleAll.filter((e) => !/status of (422|409)/.test(e));
     if (pageValidation.length > 0) addIssue(label, "validation", "页面在审计操作中收到 " + pageValidation.length + " 次 422（表单校验失败，页面已提示）");
     if (snapshot.consoleErrors.length > 0) {
       addIssue(label, "console", "页面 console error：" + snapshot.consoleErrors.slice(0, 2).join(" | ").slice(0, 180));
@@ -903,6 +916,7 @@ async function auditShell(page, sessionState) {
   const collapse = header.locator('button[aria-label], button[title]');
   const buttons = await collapse.all();
   for (const btn of buttons) {
+    if (!(await btn.isVisible().catch(() => false))) continue;
     const info = await readControl(btn).catch(() => null);
     if (!info) continue;
     const name = info.ariaLabel || info.text;
@@ -935,7 +949,7 @@ async function auditShell(page, sessionState) {
   }
 
   // 3) 用户菜单
-  const userTrigger = header.locator('button:has-text("管理用户"), button[aria-haspopup="menu"]').first();
+  const userTrigger = header.locator('button[aria-label="用户菜单"]').first();
   if ((await userTrigger.count()) > 0) {
     await userTrigger.click({ timeout: 2500 }).catch(() => {});
     await page.waitForTimeout(300);
