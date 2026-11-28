@@ -36,6 +36,7 @@ import {
   type LogStatusFilter,
 } from "@/components/logs/query";
 import { QuerySyntaxHelp } from "@/components/logs/query-syntax-help";
+import { queryOptions } from "@/lib/query-options";
 import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatch";
 import type { LogRow } from "@/components/logs/types";
 import {
@@ -143,6 +144,8 @@ export function LogsPage() {
   const logAbort = useRef(createLatestAbort());
   useEffect(() => () => logAbort.current.abort(), []);
   const logsQuery = useQuery({
+    // 日志是“每次进页面都要最新”的数据：从模型试验/看板切回来时不能命中 15s 列表缓存。
+    ...queryOptions.live(),
     queryKey: [
       "logs",
       applied.query,
@@ -177,6 +180,7 @@ export function LogsPage() {
   // W6 票 16：超界自定义窗不发请求（与看板同一扇门）；失败不再静默——下方有可见错误态，
   // 查询失败由票 07 语义按同因去重记录；票69 起通知中心只读后端，不展示本机记录。
   const latencyQuery = useQuery({
+    ...queryOptions.live(),
     queryKey: ["logs", "latency", applied.from_ms ?? 0, applied.to_ms ?? 0],
     enabled: timeWindowUsable(applied.draft.window),
     placeholderData: keepPreviousData,
