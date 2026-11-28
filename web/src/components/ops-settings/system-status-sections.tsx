@@ -443,11 +443,12 @@ export function PullAndAttemptSection({
   lastAttemptPushAtMs: number | null | undefined;
 }) {
   const meta = jobStatusMeta(usagePull?.last_status);
+  const interval = usagePull?.interval_seconds ?? 10;
   return (
     <PanelSection
       id="system-pull-attempt"
       title="日志回流与尝试链"
-      description="使用日志约 60 秒回流一次；日志页的「刷新」会立刻拉取一次。"
+      description={`使用日志约 ${interval} 秒回流一次；日志页的「刷新」会立刻拉取一次。`}
     >
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         <Detail label="上次日志回流">

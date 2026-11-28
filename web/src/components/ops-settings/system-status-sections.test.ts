@@ -42,7 +42,7 @@ const usage: UsagePullStatus = {
   last_status: "ok",
   last_run_at_ms: 1_760_000_000_000,
   last_run_at: "2026-10-09T12:00:00+08:00",
-  interval_seconds: 60,
+  interval_seconds: 10,
   next_run_at_ms: 1_760_000_060_000,
   next_run_at: "2026-10-09T12:01:00+08:00",
 };
@@ -150,7 +150,7 @@ describe("系统状态分区（票 60 乙-4）", () => {
         lastAttemptPushAtMs: null,
       }),
     );
-    expect(never).toContain("使用日志约 60 秒回流一次");
+    expect(never).toContain("使用日志约 10 秒回流一次");
     expect(never).toContain("上次收到尝试链");
     expect(never).toContain("还没收到过");
     const got = renderToStaticMarkup(

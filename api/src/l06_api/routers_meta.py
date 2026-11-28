@@ -15,6 +15,7 @@ ticket 54: the console always called the report route itself.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -59,8 +60,10 @@ from l06_api.list_support import (
     parse_sort,
 )
 from l06_api.schemas import SettingsSchemaOut
+from l07_jobs import wiring as job_wiring
 
 router = APIRouter(tags=["meta"])
+LOGGER = logging.getLogger("slipstream.settings")
 
 AUDIT_SORTS = {"created_at_ms": AuditLogORM.created_at_ms}
 
@@ -118,6 +121,7 @@ def get_settings_schema() -> SettingsSchemaOut:
     dependencies=[Depends(require("settings:write")), Depends(apply_queue_turn)],
 )
 def put_settings(
+    request: Request,
     payload: dict[str, Any],
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
@@ -166,6 +170,16 @@ def put_settings(
     # W10 票 56：影响基座网关的设置（请求正文是否记录）保存即生效；其余设置
     # 渲染结果不变，入口会直接跳过下发并照常提交。
     save_and_apply(session, adapter, principal.username, reason="settings-save")
+    if "job_interval_seconds" in accepted:
+        runner = getattr(request.app.state, "job_runner", None)
+        session_factory = getattr(request.app.state, "session_factory", None)
+        if runner is not None and session_factory is not None:
+            try:
+                job_wiring.update_periodic_interval(
+                    runner, session_factory, float(accepted["job_interval_seconds"])
+                )
+            except Exception:  # a live-runner hiccup must not undo the saved setting
+                LOGGER.exception("job interval saved but could not update the live runner")
     payload_out = _settings_payload(session)
     payload_out["values"] = accepted
     return payload_out

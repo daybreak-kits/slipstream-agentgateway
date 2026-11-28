@@ -367,6 +367,9 @@ class SettingsORM(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     report_currency: Mapped[str] = mapped_column(String(8), default="USD")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Shanghai")
+    # W10 review: periodic jobs (usage pull, cooldown rerender, usage cleanup)
+    # share this interval; operators tune it from 运营设置 when the device is slow.
+    job_interval_seconds: Mapped[int] = mapped_column(Integer, default=10)
     log_retention_days: Mapped[int] = mapped_column(Integer, default=30)
     audit_retention_days: Mapped[int] = mapped_column(Integer, default=180)
     payload_logging: Mapped[str] = mapped_column(String(16), default="metadata")

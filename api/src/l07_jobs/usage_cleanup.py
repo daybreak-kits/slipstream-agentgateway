@@ -2,9 +2,9 @@
 
 W6 ticket 70: the delete requests only remove configuration rows and queue the
 scope (l05_service.usage_cleanup); this job is what actually removes the usage
-history, a few thousand events per transaction. Its interval is deliberately
-short - a delete should visibly clean up within about a minute - while the
-per-pass batch keeps a huge scope from holding the database for long.
+history, a few thousand events per transaction. It shares the operator-editable
+periodic interval (default 10 s); the per-pass batch keeps a huge scope from
+holding the database for long.
 """
 
 from __future__ import annotations
@@ -19,11 +19,7 @@ from l05_service.usage_cleanup import (
     cleanup_pending,
 )
 
-#: A minute is the shortest cadence the runner supports without busy waiting and
-#: matches the ~60 s usage-log feedback loop the console already promises.
-USAGE_CLEANUP_INTERVAL_S = 60.0
-
-__all__ = ["USAGE_CLEANUP_INTERVAL_S", "make_usage_cleanup_job"]
+__all__ = ["make_usage_cleanup_job"]
 
 
 def make_usage_cleanup_job(

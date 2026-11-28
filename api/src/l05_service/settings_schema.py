@@ -198,6 +198,27 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
         ),
     ),
     SettingGroup(
+        key="jobs",
+        title="后台任务",
+        description="日志回流、冷却重渲染与用量清理的周期；设备性能不足时调高，保存后下一轮生效。",
+        fields=(
+            SettingField(
+                key="job_interval_seconds",
+                label="周期任务间隔",
+                description=(
+                    "使用日志回流、冷却到期重新下发和已删除模型用量清理共用的间隔。"
+                    "默认 10 秒；设备扛不住时调高，最大 300 秒。"
+                ),
+                kind="number",
+                value_type="int",
+                default="10",
+                unit="秒",
+                min=5,
+                max=300,
+            ),
+        ),
+    ),
+    SettingGroup(
         key="config",
         title="配置版本",
         description="配置版本表的保留策略；超限后清空完整内容，只留摘要。",
@@ -243,6 +264,7 @@ SETTING_FIELDS: dict[str, SettingField] = {
 SETTING_COLUMNS: dict[str, str] = {
     "report_currency": "report_currency",
     "timezone": "timezone",
+    "job_interval_seconds": "job_interval_seconds",
     "log_retention_days": "log_retention_days",
     "audit_retention_days": "audit_retention_days",
     "payload_logging": "payload_logging",

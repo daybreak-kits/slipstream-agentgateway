@@ -27,6 +27,7 @@ import logging
 from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
+from l04_repo.orm import SettingsORM
 from l07_jobs.cooldown_rerender import make_rerender_job
 from l07_jobs.fx_sync import FX_SYNC_INTERVAL_S, make_fx_sync_job
 from l07_jobs.log_cleanup import LOG_CLEANUP_INTERVAL_S, make_cleanup_job
@@ -34,17 +35,46 @@ from l07_jobs.models_dev_sync import MODELS_DEV_INTERVAL_S, make_models_dev_job
 from l07_jobs.reconcile import RECONCILE_INTERVAL_S, make_reconcile_job
 from l07_jobs.runner import JobRunner
 from l07_jobs.status_notice import STATUS_CHECK_INTERVAL_S, make_status_check_job
-from l07_jobs.usage_cleanup import USAGE_CLEANUP_INTERVAL_S, make_usage_cleanup_job
+from l07_jobs.usage_cleanup import make_usage_cleanup_job
 from l07_jobs.usage_pull import make_pull_job
 
 LOGGER = logging.getLogger("slipstream.jobs")
+
+#: Jobs whose cadence follows the operator-editable "周期任务间隔" setting.
+PERIODIC_INTERVAL_JOBS = ("usage_pull", "cooldown_rerender", "usage_cleanup")
+
+
+def _db_job_interval(session_factory: sessionmaker, fallback: float) -> float:
+    """The persisted interval wins; env stays the fallback for old/readonly DBs."""
+    try:
+        with session_factory() as session:
+            row = session.get(SettingsORM, 1)
+            if row is not None and int(row.job_interval_seconds or 0) > 0:
+                return float(row.job_interval_seconds)
+    except Exception:  # startup/read failure must not prevent the jobs from running
+        LOGGER.warning("could not read job_interval_seconds from settings; using %ss", fallback)
+    return float(fallback)
+
+
+def update_periodic_interval(
+    runner: JobRunner, session_factory: sessionmaker, interval_seconds: float
+) -> None:
+    """Apply a settings-row interval change to a live runner (next pass onward)."""
+    seconds = max(1.0, float(interval_seconds))
+    runner.update_interval("usage_pull", seconds)
+    runner.update_interval(
+        "cooldown_rerender",
+        seconds,
+        factory=make_rerender_job(session_factory, seconds),
+    )
+    runner.update_interval("usage_cleanup", seconds)
 
 
 def build_runner(session_factory: sessionmaker, settings: Settings | None = None) -> JobRunner:
     """A runner with all periodic jobs registered (the three daily ones anchored)."""
     resolved = settings or get_settings()
     runner = JobRunner(session_factory=session_factory)
-    interval = float(resolved.job_interval_seconds)
+    interval = _db_job_interval(session_factory, float(resolved.job_interval_seconds))
     runner.register("usage_pull", make_pull_job(session_factory, resolved), interval)
     runner.register("cooldown_rerender", make_rerender_job(session_factory, interval), interval)
     runner.register(
@@ -76,7 +106,7 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
     runner.register(
         "usage_cleanup",
         make_usage_cleanup_job(session_factory),
-        float(USAGE_CLEANUP_INTERVAL_S),
+        interval,
     )
     runner.register(
         "daily_status_check",

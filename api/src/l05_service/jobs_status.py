@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from l01_core.settings import Settings
 from l01_core.timeutil import ms_to_iso
 from l04_repo.orm import JobORM
-from l04_repo.repository import JOB_USAGE_PULL
+from l04_repo.repository import JOB_USAGE_PULL, get_settings_row
 from l05_service.usage_pull import LAST_SUCCESS_KEY
 
 #: Display order and Chinese labels; the API is the single source for both.
@@ -87,8 +87,9 @@ def jobs_payload(session: Session) -> list[dict[str, Any]]:
 
 
 def usage_pull_payload(session: Session, settings: Settings) -> dict[str, Any]:
-    """The pull interval (an environment setting) plus its last-success watermark."""
+    """The persisted pull interval plus its last-success watermark."""
     row = session.get(JobORM, JOB_USAGE_PULL)
+    settings_row = get_settings_row(session)
     state = _state(row)
     last_success_at_ms = int(state.get(LAST_SUCCESS_KEY) or 0)
     if not last_success_at_ms and row is not None and (row.last_status or "") == "ok":
@@ -103,7 +104,7 @@ def usage_pull_payload(session: Session, settings: Settings) -> dict[str, Any]:
         "last_status": (row.last_status or "") if row is not None else "",
         "last_run_at_ms": last_run_at_ms,
         "last_run_at": _iso(last_run_at_ms),
-        "interval_seconds": float(settings.job_interval_seconds),
+        "interval_seconds": float(settings_row.job_interval_seconds),
         "next_run_at_ms": next_run_at_ms,
         "next_run_at": _iso(next_run_at_ms),
     }

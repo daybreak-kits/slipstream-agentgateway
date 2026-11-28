@@ -82,7 +82,7 @@ def test_manual_pull_returns_count_and_last_success_time(pull_client) -> None:
 
     status = client.get("/api/v1/system-status").json()
     assert status["usage_pull"]["last_success_at_ms"] == body["last_success_at_ms"]
-    assert status["usage_pull"]["interval_seconds"] == 60.0
+    assert status["usage_pull"]["interval_seconds"] == 10.0
     assert {job["job"] for job in status["jobs"]} == {
         "usage_pull",
         "cooldown_rerender",

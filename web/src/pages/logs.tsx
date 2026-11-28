@@ -285,6 +285,7 @@ export function LogsPage() {
   );
 
   const total = logsQuery.data?.total ?? 0;
+  const pullIntervalSeconds = systemStatus.data?.usage_pull.interval_seconds ?? 10;
   const showEmpty = total === 0 && !logsQuery.isError && !logsQuery.isPending;
   const noMatch = showEmpty && hasActiveLogFilters(applied.draft);
 
@@ -485,8 +486,8 @@ export function LogsPage() {
             title="暂无日志"
             description={
               canPull
-                ? "当前时间窗内还没有使用日志。使用日志约 60 秒回流一次：刚发出的请求可能还没到；可以点「立即拉取」马上向基座网关拉取，拉取后仍为空说明这段时间确实没有请求。"
-                : "当前时间窗内还没有使用日志。使用日志约 60 秒回流一次：刚发出的请求可能还没到；当前角色没有 logs:pull 权限，可稍后再刷新。"
+                ? `当前时间窗内还没有使用日志。使用日志约 ${pullIntervalSeconds} 秒回流一次：刚发出的请求可能还没到；可以点「立即拉取」马上向基座网关拉取，拉取后仍为空说明这段时间确实没有请求。`
+                : `当前时间窗内还没有使用日志。使用日志约 ${pullIntervalSeconds} 秒回流一次：刚发出的请求可能还没到；当前角色没有 logs:pull 权限，可稍后再刷新。`
             }
             action={
               canPull ? (
@@ -692,7 +693,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
                   <Badge tone="warning">模型不一致</Badge>
                 </HoverInfo>
               ) : null}
-              {item.has_attempts && attemptsCount > 0 ? (
+              {item.has_attempts && attemptsCount > 1 ? (
                 <RequestAttemptChainPopover
                   eventId={item.event_id}
                   attemptsCount={attemptsCount}
@@ -747,7 +748,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       id: "tokens",
       header: () => <SortHeader label="词元" field="total_tokens" sort={sort} onSort={onSort} />,
       enableSorting: false,
-      meta: { numeric: true },
+      meta: { numeric: true, align: "left" },
       cell: ({ row }) => {
         const item = row.original;
         const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
@@ -779,7 +780,7 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
         ? () => <SortHeader label="费用" field="charge_micro" sort={sort} onSort={onSort} />
         : "费用",
       enableSorting: false,
-      meta: { numeric: true },
+      meta: { numeric: true, align: "left" },
       cell: ({ row }) => {
         const item = row.original;
         const marginPct = marginFraction(item.margin_micro, item.charge_micro);
@@ -808,12 +809,12 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
       id: "duration",
       header: () => <SortHeader label="耗时" field="duration_ms" sort={sort} onSort={onSort} />,
       enableSorting: false,
-      meta: { numeric: true },
+      meta: { numeric: true, align: "left" },
       cell: ({ row }) => {
         const anchors = latencyAll;
         return (
           <div
-            className="flex flex-col items-end gap-0.5 whitespace-nowrap tnum"
+            className="flex flex-col items-start gap-0.5 whitespace-nowrap tnum"
             title="色条按当前窗口分位动态着色：≤P50 绿、P50 至 P95 黄、>P95 红；灰色 = 样本不足或零值"
           >
             <LatencyLine

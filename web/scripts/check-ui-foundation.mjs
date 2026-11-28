@@ -2366,7 +2366,7 @@ check(
     const drawer = read("src/components/logs/log-detail-drawer.tsx");
     includesAll(
       drawer,
-      ["request-attempt-chain", "RequestAttemptChain", "NoChainRecord", "use-log-attempts"],
+      ["request-attempt-chain", "RequestAttemptChain", "use-log-attempts"],
       "详情抽屉复用路由链组件",
     );
     expect(
@@ -2741,7 +2741,7 @@ check("成员编排：展示名统一「上游渠道/模型」，术语不单用
       // 票 53：候选区改成输入即搜索的服务端搜索框（AsyncCombobox），候选 chip 不再全量渲染。
       "AsyncCombobox",
       "输入上游渠道或模型名搜索",
-      "候选由服务端按关键词分页返回（每页 25 条）",
+      "点击图标加入",
       'data-slot="member-table"',
       'data-slot="member-table-head"',
       'data-slot="member-row"',
@@ -3293,7 +3293,7 @@ check("公开模型页头保存：保存/状态/未保存数量固定页头、�
 });
 
 check(
-  "成员编排容器：桌面左7右5栅格（W9 左侧成员卡加宽）、两栏 min(60vh,560px) 内部滚动、列头固定",
+  "成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定",
   () => {
     const flow = read("src/components/models/member-chip-flow.tsx");
     includesAll(
@@ -3303,8 +3303,7 @@ check(
         "lg:grid-cols-12",
         'data-slot="member-board-left"',
         'data-slot="member-board-right"',
-        "lg:col-span-7",
-        "lg:col-span-5",
+        "lg:col-span-6",
         'data-slot="member-column-head"',
         'data-slot="member-scroll"',
         "max-h-[min(60vh,560px)]",

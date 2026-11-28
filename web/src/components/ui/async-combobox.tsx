@@ -23,6 +23,8 @@ export interface AsyncComboboxLoadArgs {
   query: string;
   /** 0 表示第一页；翻下一页时用上一页的 next_offset。 */
   offset: number;
+  /** 本次要取多少条；候选全量加载时传 200，默认沿用 25。 */
+  pageSize?: number;
   signal: AbortSignal;
 }
 
@@ -118,7 +120,7 @@ export function AsyncCombobox<T>({
       setLoading(true);
       setError(null);
       loadRef
-        .current({ query: query.trim(), offset: 0, signal: controller.signal })
+        .current({ query: query.trim(), offset: 0, pageSize: pageSizeRef.current, signal: controller.signal })
         .then((page) => {
           if (seq !== requestSeq.current) return;
           setItems(page.items);
@@ -149,6 +151,7 @@ export function AsyncCombobox<T>({
       .current({
         query: query.trim(),
         offset: nextOffset,
+        pageSize: pageSizeRef.current,
         signal: new AbortController().signal,
       })
       .then((page) => {

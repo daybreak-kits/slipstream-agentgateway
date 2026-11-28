@@ -1,7 +1,7 @@
 /**
  * 日志页回流说明（W4 票60 乙-6）。
  *
- * 使用日志由后台任务约 60 秒回流一次；这里的「刷新」不是重新查询页面缓存，
+ * 使用日志由后台任务按运营设置间隔回流（默认 10 秒）；这里的「刷新」不是重新查询页面缓存，
  * 而是 POST /api/v1/usage/pull 立刻向基座网关拉一次。等待与结果都在这条说明里
  * 就地反馈，不弹 toast、不遮表格。
  */
@@ -25,7 +25,7 @@ const FEEDBACK_CLASS: Record<PullFeedbackTone, string> = {
 
 export function LogsPullNote({
   lastSuccessAtMs,
-  intervalSeconds = 60,
+  intervalSeconds = 10,
   loading = false,
   error = null,
   canPull,

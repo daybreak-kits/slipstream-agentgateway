@@ -174,7 +174,7 @@ class Settings(BaseSettings):
     # with these intervals; SLIPSTREAM_JOBS_ENABLED=0 disables it entirely (tests
     # and any deployment that runs the jobs as a separate worker).
     jobs_enabled: bool = True
-    job_interval_seconds: float = 60.0
+    job_interval_seconds: float = 10.0
 
     # W4-H models.dev snapshot source. The URL is a knob so a mirror can be
     # pointed at without a code change; the adopt pass degrades to the last

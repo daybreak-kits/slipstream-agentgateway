@@ -7,7 +7,7 @@ import { fmtMs } from "@/lib/format";
 import { LogsPullNote } from "./pull-status";
 
 describe("日志页回流说明（票 60 乙-6）", () => {
-  it("写明约 60 秒回流一次与上次回流时间", () => {
+  it("写明约 10 秒回流一次与上次回流时间", () => {
     const html = renderToStaticMarkup(
       createElement(LogsPullNote, {
         lastSuccessAtMs: 1_760_000_000_000,
@@ -16,7 +16,7 @@ describe("日志页回流说明（票 60 乙-6）", () => {
         feedback: null,
       }),
     );
-    expect(html).toContain("使用日志约 60 秒回流一次");
+    expect(html).toContain("使用日志约 10 秒回流一次");
     expect(html).toContain("上次回流：");
     expect(html).toContain(fmtMs(1_760_000_000_000));
   });

@@ -70,12 +70,25 @@ def test_app_registers_the_runner_when_jobs_enabled(engine_and_sessionmaker):
         "daily_status_check",
         "usage_cleanup",
     }
-    # Three jobs share the configured interval; the five daily jobs run daily.
+    # Three periodic jobs share the configured interval; the five daily jobs run daily.
     intervals = {name: interval for name, (_f, interval) in runner._jobs.items()}
     for daily in ("reconcile", "log_cleanup", "models_dev_sync", "fx_sync", "daily_status_check"):
         assert intervals.pop(daily) == 86_400.0
         assert daily in runner._daily, f"{daily} 必须按每日节奏锚定"
-    assert set(intervals.values()) == {60.0}
+    assert set(intervals.values()) == {10.0}
+
+
+def test_live_interval_update_replaces_periodic_jobs(engine_and_sessionmaker):
+    """运营设置保存后，正在跑的 runner 和 cooldown 闭包都换到新周期。"""
+    _, factory = engine_and_sessionmaker
+    app = create_app(session_factory=factory, init_tables=False, jobs=True)
+    runner = app.state.job_runner
+    assert runner is not None
+    wiring.update_periodic_interval(runner, factory, 5.0)
+    intervals = {name: interval for name, (_f, interval) in runner._jobs.items()}
+    assert intervals["usage_pull"] == 5.0
+    assert intervals["cooldown_rerender"] == 5.0
+    assert intervals["usage_cleanup"] == 5.0
 
 
 def test_status_check_job_failure_does_not_kill_the_runner(

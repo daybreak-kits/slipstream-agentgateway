@@ -64,8 +64,8 @@ export function PublicModelEditor({ id }: { id: string }) {
   });
   const model = isNew ? NEW_PUBLIC_MODEL : (q.data ?? null);
   // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。
-  const loadCandidates = async ({ query, offset, signal }: AsyncComboboxLoadArgs) =>
-    controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset), { signal });
+  const loadCandidates = async ({ query, offset, pageSize, signal }: AsyncComboboxLoadArgs) =>
+    controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset, pageSize), { signal });
 
   const [form, setForm] = useState<PublicModelForm>(EMPTY_PUBLIC_MODEL_FORM);
   // baseline = 上一次保存成功（或首次载入）时的整页快照：保存成功回填后脏标记清零，

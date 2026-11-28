@@ -27,7 +27,7 @@ import type { IntervalTimezone } from "@/lib/time-range";
 
 import { statusLabel, statusTone, upstreamLabel } from "./format";
 import { rowErrorText } from "./error-summary";
-import { NoChainRecord, RequestAttemptChain } from "./request-attempt-chain";
+import { RequestAttemptChain } from "./request-attempt-chain";
 import type { LogDetail, LogRow } from "./types";
 import { useLogAttempts } from "./use-log-attempts";
 
@@ -309,11 +309,12 @@ function TraceChainSection({
 }) {
   const attemptsQuery = useLogAttempts(eventId, hasAttempts !== false);
   const attempts = attemptsQuery.data?.attempts ?? [];
+  // 单次成功请求没有“故障转移链”，不展示一个假装有链路的第 1 轮。
+  if (hasAttempts === false) return null;
+  if (attemptsQuery.isSuccess && attempts.length <= 1) return null;
   return (
     <CollapsibleSection title="路由链" defaultOpen>
-      {hasAttempts === false ? (
-        <NoChainRecord />
-      ) : attemptsQuery.isPending ? (
+      {attemptsQuery.isPending ? (
         <p className="flex items-center gap-2 text-2xs text-faint">
           <Spinner size="sm" />
           正在加载路由链

@@ -132,6 +132,27 @@ class JobRunner:
         if daily:
             self._daily.add(name)
 
+    def update_interval(
+        self,
+        name: str,
+        interval_seconds: float,
+        *,
+        factory: Factory | None = None,
+    ) -> None:
+        """Apply an operator-changed interval without restarting the runner.
+
+        Existing jobs keep their name (the loop iterates keys, not the tuple), and
+        a job that was already scheduled later than the new interval is pulled
+        forward to now + interval so the next pass reflects the setting.
+        """
+        if name not in self._jobs:
+            return
+        old_factory, _old_interval = self._jobs[name]
+        seconds = max(1.0, float(interval_seconds))
+        self._jobs[name] = (factory or old_factory, seconds)
+        if name in self._next_run:
+            self._next_run[name] = min(self._next_run[name], self._clock() + seconds)
+
     def stop(self) -> None:
         self._stop.set()
 

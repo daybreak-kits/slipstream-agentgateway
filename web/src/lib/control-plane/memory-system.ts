@@ -43,7 +43,7 @@ function usagePull(): UsagePullStatus {
     last_status: "ok",
     last_run_at_ms: lastPullAtMs,
     last_run_at: new Date(lastPullAtMs).toISOString(),
-    interval_seconds: 60,
+    interval_seconds: 10,
     next_run_at_ms: lastPullAtMs + 60_000,
     next_run_at: new Date(lastPullAtMs + 60_000).toISOString(),
   };

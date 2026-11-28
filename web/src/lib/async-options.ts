@@ -4,10 +4,10 @@ import type { ListQuery } from "@/lib/control-plane/types";
 export const TYPEAHEAD_PAGE_SIZE = 25;
 
 /** 下拉取数参数：关键词去首尾空白后作为 q，空白关键词不传。 */
-export function typeaheadQuery(query: string, offset: number): ListQuery {
+export function typeaheadQuery(query: string, offset: number, pageSize = TYPEAHEAD_PAGE_SIZE): ListQuery {
   const keyword = query.trim();
   return {
-    pageSize: TYPEAHEAD_PAGE_SIZE,
+    pageSize,
     offset,
     ...(keyword === "" ? {} : { q: keyword }),
   };
