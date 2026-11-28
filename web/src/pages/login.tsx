@@ -121,7 +121,7 @@ function RouteSignal() {
 }
 
 /**
- * 登录页（review-9）：全屏左右分栏，左侧深紫品牌面直线斜切，右侧登录表单
+ * 登录页（review-9）：全屏左右分栏，左侧品牌色面垂直分栏，右侧登录表单
  * 直接落在页面背景上，不使用卡片容器。左栏承担品牌与产品解释，右栏只做登录。
  *
  * 保留 W6/W7 契约：三态主题、密码显隐、错误固定槽、底部提示固定槽、
@@ -178,7 +178,6 @@ export function LoginPage() {
           style={{
             background:
               "radial-gradient(60% 55% at 20% 18%, rgba(255,255,255,.16), transparent 70%), radial-gradient(45% 60% at 85% 80%, rgba(129,140,248,.25), transparent 70%), linear-gradient(155deg, #4f46e5 0%, #3730a3 55%, #1e1b4b 100%)",
-            clipPath: "polygon(0 0, 100% 0, 88% 100%, 0 100%)",
           }}
         >
           <div
@@ -190,7 +189,7 @@ export function LoginPage() {
               backgroundSize: "32px 32px",
             }}
           />
-          <div className="relative z-10 flex h-full flex-col justify-between pr-20">
+          <div className="relative z-10 flex h-full flex-col justify-between pr-8">
             <div className="flex items-center gap-3">
               <img
                 src="/logo-v10-contrast.svg"
@@ -313,13 +312,15 @@ export function LoginPage() {
                   {username.trim() === "" || password === "" ? (
                     <p className="text-2xs text-faint">填写账号和密码后，「登录」按钮才可用。</p>
                   ) : null}
-                  <Button
-                    type="submit"
-                    className="w-full shadow-[0_14px_32px_-14px_rgba(79,70,229,.75)] disabled:shadow-none"
-                    disabled={busy || username.trim() === "" || password === ""}
-                  >
-                    {busy ? "登录中…" : "登录"}
-                  </Button>
+                  <div className="rounded-control shadow-[0_20px_40px_-8px_rgba(15,23,42,.38)]">
+                    <Button
+                      type="submit"
+                      className="w-full"
+                      disabled={busy || username.trim() === "" || password === ""}
+                    >
+                      {busy ? "登录中…" : "登录"}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </form>
