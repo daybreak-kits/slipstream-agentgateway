@@ -132,7 +132,7 @@ function BatchPasteDialog({
   );
 }
 
-/** 单条添加弹窗（两态共用）：备注 + 密钥；密钥平权，无主备概念（ADR-026）。 */
+/** 单条添加弹窗（两态共用）：密钥 + 备注；密钥平权，无主备概念（ADR-026）。 */
 function AddKeyDialog({
   busy,
   onConfirm,
@@ -174,22 +174,23 @@ function AddKeyDialog({
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1">
-              <Label htmlFor="up-key-label">备注</Label>
+              <Label htmlFor="up-key-secret">API Key</Label>
+              <Input
+                id="up-key-secret"
+                type="password"
+                autoFocus
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="仅提交后保存为密文"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="up-key-label">备注（选填）</Label>
               <Input
                 id="up-key-label"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="如 主账号 / 备用账号"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="up-key-secret">API Key</Label>
-              <Input
-                id="up-key-secret"
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="仅提交后保存为密文"
               />
             </div>
           </div>

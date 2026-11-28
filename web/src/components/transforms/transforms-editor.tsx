@@ -1057,7 +1057,7 @@ export function TransformsEditor({
         </Card>
       )}
 
-      <Card size="compact">
+      <Card className="lg:ml-[13.75rem]">
         <CardHeader className="flex items-center justify-between">
           <CardTitle className="text-2sm">样例测试</CardTitle>
           <Badge tone="neutral">不访问上游 · 不落库</Badge>

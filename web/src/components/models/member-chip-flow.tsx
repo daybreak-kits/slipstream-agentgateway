@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 
 import {
   type MemberChip,
@@ -219,6 +219,174 @@ function MemberRowDetail({ chip, upstreamName, typeLabel, hint }: MemberRowDetai
   );
 }
 
+interface MemberCandidateListProps {
+  load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
+  members: MemberDraft[];
+  onAdd: (model: UpstreamModel) => void;
+  onRemove: (id: string) => void;
+}
+
+/**
+ * 右栏可点击候选：首屏直接展示服务端第一页（25 条），点击加入左侧；
+ * 已加入的行保留原位并显示勾选，再点一次移除；上方 AsyncCombobox 仍用于快速精确搜索。
+ * 这样既保留票 53 的服务端分页预算，也恢复「点选而不是逐个搜」的主路径。
+ */
+function MemberCandidateList({ load, members, onAdd, onRemove }: MemberCandidateListProps) {
+  const [items, setItems] = useState<UpstreamModel[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    loadRef
+      .current({ query: "", offset: 0, signal: controller.signal })
+      .then((page) => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        setItems(page.items);
+        setTotal(page.total);
+        setNextOffset(page.next_offset);
+      })
+      .catch((reason: unknown) => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        setError(reason instanceof Error && reason.message ? reason.message : "候选加载失败");
+      })
+      .finally(() => {
+        if (mountedRef.current && !controller.signal.aborted) setLoading(false);
+      });
+    return () => {
+      mountedRef.current = false;
+      controller.abort();
+    };
+  }, []);
+
+  const selectedIds = useMemo(
+    () => new Set(members.map((member) => member.upstream_model_id)),
+    [members],
+  );
+
+  const loadMore = () => {
+    if (nextOffset === null || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    loadRef
+      .current({ query: "", offset: nextOffset, signal: new AbortController().signal })
+      .then((page) => {
+        if (!mountedRef.current) return;
+        setItems((current) => {
+          const seen = new Set(current.map((model) => model.id));
+          return [...current, ...page.items.filter((model) => !seen.has(model.id))];
+        });
+        setTotal(page.total);
+        setNextOffset(page.next_offset);
+      })
+      .catch((reason: unknown) => {
+        if (!mountedRef.current) return;
+        setError(reason instanceof Error && reason.message ? reason.message : "候选加载失败");
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoadingMore(false);
+      });
+  };
+
+  return (
+    <div
+      data-slot="member-candidates"
+      className="rounded-md border border-border bg-surface"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-2xs font-medium text-body">
+          <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-faint" />
+          候选（{items.length}
+          {total > items.length ? " / " + String(total) : ""}）
+        </span>
+        <span className="shrink-0 text-2xs text-faint">点击加入，再点移除</span>
+      </div>
+      {loading ? (
+        <p className="px-2.5 py-3 text-2xs text-faint">加载候选…</p>
+      ) : error ? (
+        <p className="px-2.5 py-3 text-2xs text-danger-text">{error}</p>
+      ) : items.length === 0 ? (
+        <p className="px-2.5 py-3 text-2xs text-faint">没有匹配的上游模型</p>
+      ) : (
+        <ul className="space-y-0.5 p-1">
+          {items.map((model) => {
+            const selected = selectedIds.has(model.id);
+            return (
+              <li key={model.id}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  data-slot="member-candidate-chip"
+                  aria-pressed={selected}
+                  onClick={() => (selected ? onRemove(model.id) : onAdd(model))}
+                  className={cn(
+                    "h-auto w-full items-center justify-start gap-2 rounded-control px-2 py-1.5 text-left font-normal transition-colors hover:bg-surface-2",
+                    selected && "bg-primary-soft/60",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border text-faint",
+                    )}
+                  >
+                    {selected ? (
+                      <Check className="h-2.5 w-2.5" />
+                    ) : (
+                      <Plus className="h-2.5 w-2.5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-2sm text-body">
+                      {memberChipLabel(model.upstream_name, model.name)}
+                    </span>
+                    <span className="block truncate text-2xs text-faint">
+                      {model.model_type}
+                      {model.upstream_name ? " / " + model.upstream_name : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-2xs text-faint">
+                    {selected ? "已加入" : "加入"}
+                  </span>
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {nextOffset !== null && !loading ? (
+        <div className="border-t border-border p-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="dense"
+            className="w-full"
+            disabled={loadingMore}
+            onClick={loadMore}
+          >
+            {loadingMore ? "加载中…" : "加载下一页"}
+          </Button>
+        </div>
+      ) : null}
+      <p className="border-t border-border px-2.5 py-1.5 text-2xs text-faint">
+        候选由服务端按关键词分页返回（每页 25 条）；上方搜索可精确查找。
+      </p>
+    </div>
+  );
+}
+
 /**
  * 成员编排左 6 右 6（W7 ticket 05 表格化）：左栏已选成员是输入前置的表格
  * （优先级/权重/表达式在前，成员信息靠后），按 priority 升序逐行展示，行内只渲染
@@ -307,7 +475,7 @@ export function MemberChipFlow({
                 className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
                 data-slot="member-empty"
               >
-                暂无成员；从右侧搜索并选中上游模型加入。
+                暂无成员；从右侧候选点击加入。
               </p>
             ) : (
               <div role="table" aria-label="已选成员" data-slot="member-table" className="w-full">
@@ -419,14 +587,19 @@ export function MemberChipFlow({
             />
           </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
-            <div
-              data-slot="member-candidates"
-              className="rounded-md border border-border bg-surface p-2"
-            >
-              <p className="text-2xs text-faint">
-                候选由服务端按关键词分页返回（每页 25 条），选中的模型立即加入左侧成员。
-              </p>
-            </div>
+            <MemberCandidateList
+              load={load}
+              members={members}
+              onAdd={(model) => {
+                setKnown((current) => {
+                  const next = new Map(current);
+                  next.set(model.id, model);
+                  return next;
+                });
+                addModel(model.id);
+              }}
+              onRemove={(id) => onChange(members.filter((member) => member.upstream_model_id !== id))}
+            />
           </div>
         </section>
       </div>

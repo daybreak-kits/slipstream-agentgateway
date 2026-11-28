@@ -58,8 +58,11 @@ export function MemberPanel({
   if (visible.length === 0) {
     return <div className="text-2xs text-faint">所选区间没有成员数据</div>;
   }
+  // 八行以内让成员列表自然展开，和固定高度图表并排时不再多一条无意义的滚动条；
+  // 超过八行才启用固定高度 + 内部滚动，避免大列表把整张卡片拉长。
+  const scrollable = visible.length > 8;
   return (
-    <div className="chart-frame flex min-w-0 flex-col">
+    <div className={cn("flex min-w-0 flex-col", scrollable && "chart-frame")}>
       <div className="flex items-center justify-between gap-2 pb-1">
         <span className="text-2xs font-medium text-muted-foreground">成员（{visible.length}）</span>
         {hidden.length > 0 && (
@@ -68,7 +71,12 @@ export function MemberPanel({
           </Button>
         )}
       </div>
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+      <ul
+        className={cn(
+          "min-h-0 flex-1 space-y-0.5 pr-1",
+          scrollable && "overflow-y-auto",
+        )}
+      >
         {visible.map((member) => {
           const index = indexById.get(member.id) ?? 0;
           const isHidden = hidden.includes(member.id);

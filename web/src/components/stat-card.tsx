@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { IconBadge } from "@/components/ui/icon-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -73,7 +73,7 @@ export function MetricCard({
           : undefined
       }
     >
-      <CardContent className="flex items-start gap-3">
+      <div data-slot="metric-card-body" className="flex items-start gap-3 p-4">
         {Icon && (
           // 图标方块 = ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg）；
           // 形状由 icon 决定、颜色由分类 tone 决定，配合右侧标签文字双编码。
@@ -112,7 +112,7 @@ export function MetricCard({
             </HoverInfo>
           )}
         </div>
-      </CardContent>
+      </div>
     </Card>
   );
 }

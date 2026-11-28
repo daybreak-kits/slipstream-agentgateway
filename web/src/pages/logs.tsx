@@ -27,7 +27,6 @@ import {
   createDefaultLogFilters,
   cycleLogSort,
   DEFAULT_LOG_SORT,
-  applyLogQuickFilter,
   filterDraftEqual,
   hasActiveLogFilters,
   logWindowBounds,
@@ -357,19 +356,6 @@ export function LogsPage() {
             highlighted={draft.user !== applied.draft.user}
             className="w-44"
           />
-          <Button
-            type="button"
-            variant={applied.hasError === true ? "primary" : "outline"}
-            className="h-9"
-            onClick={() => {
-              const next = applyLogQuickFilter(draft, "failed");
-              setDraft(next);
-              applyDraft(next);
-            }}
-            title="按 has_error 口径筛选失败请求"
-          >
-            失败请求
-          </Button>
           <Select
             value={draft.status}
             onValueChange={(value) => updateDraft({ status: value as LogStatusFilter })}

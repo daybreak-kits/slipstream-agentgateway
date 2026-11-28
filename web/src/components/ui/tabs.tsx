@@ -68,6 +68,7 @@ export function TabBar({
   onValueChange,
   ariaLabel,
   className,
+  scrollable = true,
 }: {
   /** dot=true 时在 label 旁渲染 2px 琥珀圆点（未保存状态提示，title 说明）。 */
   items: Array<{ key: string; label: string; dot?: boolean }>;
@@ -75,12 +76,18 @@ export function TabBar({
   onValueChange: (key: string) => void;
   ariaLabel: string;
   className?: string;
+  /** 页签放不下时是否横向滚动；少量固定页签可关闭，避免无意义的滚动条。 */
+  scrollable?: boolean;
 }) {
   return (
     <TabsPrimitive.Root value={value} onValueChange={onValueChange} className="contents">
       <TabsPrimitive.List
         aria-label={ariaLabel}
-        className={cn("flex gap-1 overflow-x-auto border-b border-border", className)}
+        className={cn(
+          "flex gap-1 border-b border-border",
+          scrollable ? "overflow-x-auto" : "flex-wrap overflow-visible",
+          className,
+        )}
       >
         {items.map((item) => (
           <TabsPrimitive.Trigger

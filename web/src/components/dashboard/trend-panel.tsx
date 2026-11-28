@@ -412,15 +412,14 @@ export function TrendPanel({
       title="用量趋势"
       subtitle={subtitle}
       actions={
-        <div className="max-w-full overflow-x-auto">
-          <TabBar
-            items={CHART_VIEWS.map((item) => ({ key: item.value, label: item.label }))}
-            value={view}
-            onValueChange={(key) => onViewChange(key as ChartView)}
-            ariaLabel="图表类型"
-            className="-mb-px"
-          />
-        </div>
+        <TabBar
+          items={CHART_VIEWS.map((item) => ({ key: item.value, label: item.label }))}
+          value={view}
+          onValueChange={(key) => onViewChange(key as ChartView)}
+          ariaLabel="图表类型"
+          className="-mb-px"
+          scrollable={false}
+        />
       }
       loading={loading}
       error={error}
