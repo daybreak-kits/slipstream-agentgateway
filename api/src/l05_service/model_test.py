@@ -167,9 +167,17 @@ def test_upstream_models(
             test_key=test_key,
         )
         if not ok and status == 404:
-            message = "基座网关还没有这个公开模型；请先保存并下发配置。" + (
-                f"（上游返回：{message}）" if message else ""
+            configured = bool(
+                active_revision is not None and public_name in (active_revision.artifact or "")
             )
+            if configured:
+                message = (
+                    "基座网关返回 404：当前下发配置中已包含该公开模型，请检查上游是否仍提供该模型。"
+                ) + (f"（上游返回：{message}）" if message else "")
+            else:
+                message = "基座网关还没有这个公开模型；请先保存并下发配置。" + (
+                    f"（上游返回：{message}）" if message else ""
+                )
         elif not ok and status == 401 and not test_key_loaded and _data_plane_auth_failure(message):
             message = (
                 "基座网关尚未加载这把连接密钥，模型测试被网关拒绝（401）；"

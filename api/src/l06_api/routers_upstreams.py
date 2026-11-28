@@ -15,7 +15,7 @@ from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
-from l05_service import auth, crud, model_test, upstream_ops
+from l05_service import auth, auto_public, crud, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
@@ -378,7 +378,7 @@ def import_models(
 
 @router.post(
     "/{upstream_id}/models/probe",
-    dependencies=[Depends(require("upstream_models:write"))],
+    dependencies=[Depends(require("upstream_models:write")), Depends(apply_queue_turn)],
 )
 def probe_models(
     upstream_id: str,
@@ -400,6 +400,11 @@ def probe_models(
     model_ids = list(payload.model_ids)
     if payload.model_id:
         model_ids.insert(0, payload.model_id)
+    # W9 direct-call public rows are created lazily by model_test._public_names.
+    # They must be in the active artifact before the HTTP test, otherwise the
+    # gateway correctly answers 404 even though the model exists in the console.
+    auto_public.ensure_for_upstream(session, upstream_id, actor=principal.admin_id)
+    save_and_apply(session, adapter, principal.username, reason="upstream-model-probe")
     result = model_test.test_upstream_models(
         session,
         upstream,

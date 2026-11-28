@@ -98,6 +98,37 @@ def test_probe_uses_the_operators_key_and_auto_public_name(
     assert request["headers"]["Authorization"] == "Bearer " + key["plaintext"]
 
 
+def test_probe_applies_the_direct_call_config_before_testing(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    """An old model may have been backfilled without a config apply (W9).
+
+    The probe must put the auto public row into the active artifact before it
+    asks the data plane to route it; otherwise the gateway correctly answers 404
+    even though the console row exists.
+    """
+    client, _admin_id, _key = funded_client
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    plane = _DataPlane([httpx.Response(200, json={"usage": {}})])
+    monkeypatch.setattr(model_test.httpx, "Client", plane)
+    calls: list[str] = []
+
+    def fake_apply(*_args, **kwargs):
+        calls.append(str(kwargs.get("reason") or ""))
+        return None
+
+    from l06_api import routers_upstreams
+
+    monkeypatch.setattr(routers_upstreams, "save_and_apply", fake_apply)
+    response = client.post(
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
+        json={"model_ids": [ids["upstream_model_id"]]},
+    )
+    assert response.status_code == 200, response.text
+    assert calls == ["upstream-model-probe"]
+
+
 def test_upstream_error_is_reported_without_raising(
     funded_client, engine_and_sessionmaker, monkeypatch
 ):
