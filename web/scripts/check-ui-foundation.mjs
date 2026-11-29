@@ -3292,27 +3292,24 @@ check("公开模型页头保存：保存/状态/未保存数量固定页头、�
   );
 });
 
-check(
-  "成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定",
-  () => {
-    const flow = read("src/components/models/member-chip-flow.tsx");
-    includesAll(
-      flow,
-      [
-        'data-slot="member-board-grid"',
-        "lg:grid-cols-12",
-        'data-slot="member-board-left"',
-        'data-slot="member-board-right"',
-        "lg:col-span-6",
-        'data-slot="member-column-head"',
-        'data-slot="member-scroll"',
-        "max-h-[min(60vh,560px)]",
-        "overflow-y-auto",
-      ],
-      "成员编排两栏容器",
-    );
-  },
-);
+check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
+  const flow = read("src/components/models/member-chip-flow.tsx");
+  includesAll(
+    flow,
+    [
+      'data-slot="member-board-grid"',
+      "lg:grid-cols-12",
+      'data-slot="member-board-left"',
+      'data-slot="member-board-right"',
+      "lg:col-span-6",
+      'data-slot="member-column-head"',
+      'data-slot="member-scroll"',
+      "max-h-[min(60vh,560px)]",
+      "overflow-y-auto",
+    ],
+    "成员编排两栏容器",
+  );
+});
 
 // ---------- 十、公开模型成员编排行内编辑与分组候选（W6 ticket 15）----------
 check("成员编排行内编辑：行内字段按策略收敛、候选走服务端搜索", () => {
@@ -3646,12 +3643,12 @@ check("登录页：底部提示区预留固定空间——单行省略、hover �
   expect(/\bh-5\b/.test(hintTag), "提示区必须预留固定 h-5 高度（不随文案增减位移）");
 });
 
-check("登录页：登录框三档宽度 384/460/576（1x/1.2x/1.5x）+ 矮视口压缩契约", () => {
+check("登录页：登录框三档宽度 360/400/420（收窄后）+ 矮视口压缩契约", () => {
   const page = read("src/pages/login.tsx");
   includesAll(
     page,
-    ["max-w-[384px]", "md:max-w-[460px]", "2xl:max-w-[576px]"],
-    "登录框三档宽度（user story 32）",
+    ["max-w-[360px]", "md:max-w-[400px]", "2xl:max-w-[420px]"],
+    "登录框三档宽度（user story 32，review-14 收窄）",
   );
   const css = read("src/index.css");
   expect(
@@ -3674,9 +3671,9 @@ check("登录页 SSR：渐变根容器、三档宽度列、错误区/提示区�
   const html = await renderLogin();
   expect(html.includes("login-gradient"), "登录页根容器必须有 login-gradient");
   expect(
-    html.includes("max-w-[384px]") &&
-      html.includes("md:max-w-[460px]") &&
-      html.includes("2xl:max-w-[576px]"),
+    html.includes("max-w-[360px]") &&
+      html.includes("md:max-w-[400px]") &&
+      html.includes("2xl:max-w-[420px]"),
     "登录框列必须带三档宽度类（渲染输出可见，不只源码声明）",
   );
   expect(

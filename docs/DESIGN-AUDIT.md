@@ -20,7 +20,7 @@
 | 图表连线渐变 | 有意设计 | `web/src/components/dashboard/flow-chart.tsx` 的 sankey `lineStyle`（`color: "gradient"`, `opacity: 0.26`）：连线按源/目标色渐变，透明度已压低，不构成发光感；该文件同时承载分流图隐藏阶段的图例交互（§18 工单 01） |
 | toast 遮挡表单 | 已修 | 统一策略在 `web/src/lib/toast-policy.ts`（`TOAST_POSITION="top-right"`、`TOAST_OFFSET={top:80,right:16}`、3000ms、最多 3 条）；`components/ui/sonner.tsx` 的 Toaster 用 `position={TOAST_POSITION}` / 同一 offset，`web/src/main.tsx` 不覆盖。7abfb6b 的 `bottom-right` 方案已废弃（会压住表格底部与 sticky 操作列），本表旧描述已按实际修正 |
 | 控件可读名称 | 已修 | `pages/settings.tsx` 显示名/邮件通知/浏览器通知/周报摘要/个人简介补 `aria-label`；三个通知开关改由 `NOTIFY_PREFS` 列表统一渲染 |
-| 登录页配色 | W6 票12 / W7 票13 / review-9 / review-11 | 全屏左右分栏：左侧品牌 primary 渐层（#4f46e5→#3730a3→#1e1b4b，含柔光）垂直分栏，右侧无卡片登录表单、向左投影；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 384/460/576 + 密码显隐 + 错误区固定预留；review-11 去掉会随输入出现/消失的条件提示，空输入按钮仍为主色，空提交只写固定错误槽，登录区高度不位移；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
+| 登录页配色 | W6 票12 / W7 票13 / review-9 / review-11 / review-14 | 全宽左右分栏：左侧品牌 primary 渐层（#4f46e5→#3730a3→#1e1b4b，含柔光）垂直分栏，右侧无卡片登录表单、向左投影；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 360/400/420 + 密码显隐 + 错误区固定预留；review-11 去掉会随输入出现/消失的条件提示，空输入按钮仍为主色，空提交只写固定错误槽，登录区高度不位移；review-14 仅收窄登录表单宽度，分栏保持全宽；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
 | 客户端认证失败审计 | W10 review-12 | 审计日志页新增「认证失败」Tab（仅 auth_failures:read 可见）：来源地址、方法/路径、User-Agent、失败原因；与 usage 列表分离、不参与计费；来源只取 AG attributes，不存请求体 | `test_auth_failures_api.py`、`test_usage_trace_mapping.py`、`check-semantic-dirty.mjs` |
 
 ## 复跑方式
@@ -280,7 +280,7 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 - 成员编排（W7 t05）：已选成员是表格（`data-slot="member-table"`，输入前置：优先级 → 权重/表达式 → 成员/上游 → 更多配置 → 移除），行内 chevron 展开更多配置；候选 chip 原位灰显 + ×，再点取消；两栏列头与候选搜索同一水平线对齐。门禁：`check-ui-foundation`「成员表格（W7 票05）」与 `check-semantic-dirty`「MemberChipFlow：已选成员表格化」（46 条内）。
 - 日志页（W7 t06）：独立「尝试」列删除；`attempts_count > 0` 时模型旁分叉图标 + popover（懒加载，与详情抽屉同一份数据）；查询按钮默认白底、筛选未应用时黄边 + 按钮变 primary；「筛选已修改」提示与输入框样式的「请求模型未记录」占位删除。门禁：`w7_logs_filters_attempts`（9 用例）。
 - 有操作表格去状态列（W7 t10）：用户/上游/连接密钥/模型管理的状态列删除，行底色与操作文案表达状态；模型仅非 normal 显示 StatusIcon。门禁：`w7_status_columns`（12 用例）。
-- 用户管理（W7 t01）：列名「用户名称/登录帐户」，无「类型」列、无「无登录帐户」行；所有 seed 用户可登录。
+- 用户管理（W7 t01）：列名「用户名称/登录帐户」，无「类型」列、无「无登录帐户」行；所有 seed 用户可登录。review-14：根用户/当前账号的关闭动作和根用户删除动作保留按钮位置但禁用置灰，原因只放 title，不在表格里显示「不可关闭/不可删除」文字。
 - 上游渠道（W7 t04）：列改「上游标志/上游别名」，无厂商字段/筛选；详情页标志/别名、地址/协议 md+ 两两同排；测试密钥默认项去重、页签下按钮不贴边。
 - 连接密钥（W7 t07）：客户新建不出现用户选择（self-only），管理员/分销商保留代签入口；复制走 Clipboard API + textarea/execCommand 回退，失败明确报错。
 - 模型参数列（W7 t09）：只显示输入/输出上限；完整参数进 HoverInfo（含指标卡示范接线）。门禁：`w7_model_params`（10 用例）、`w7_hover_info`（7 用例）。

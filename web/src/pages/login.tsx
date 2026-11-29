@@ -125,7 +125,7 @@ function RouteSignal() {
  * 直接落在页面背景上，不使用卡片容器。左栏承担品牌与产品解释，右栏只做登录。
  *
  * 保留 W6/W7 契约：三态主题、密码显隐、错误固定槽、底部提示固定槽、
- * 登录框三档宽度 384/460/576、矮视口压缩，以及 data-slot 验收槽位。
+ * 登录框三档宽度 360/400/420、矮视口压缩，以及 data-slot 验收槽位。
  */
 export function LoginPage() {
   const navigate = useNavigate();
@@ -176,7 +176,7 @@ export function LoginPage() {
       className="login-gradient relative flex min-h-full flex-col overflow-hidden"
     >
       <ThemeSwitcher />
-      <div className="relative flex min-h-full flex-1">
+      <div className="relative flex min-h-full w-full flex-1">
         <aside
           className="relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-white lg:flex xl:px-16"
           style={{
@@ -245,7 +245,7 @@ export function LoginPage() {
           className="relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12"
           style={{ boxShadow: "-30px 0 60px -36px rgba(0,0,0,.65)" }}
         >
-          <section className="mx-auto w-full min-w-0 max-w-[384px] md:max-w-[460px] 2xl:max-w-[576px]">
+          <section className="mx-auto w-full min-w-0 max-w-[360px] md:max-w-[400px] 2xl:max-w-[420px]">
             <div className="login-landscape-hide mb-6 flex items-center gap-3 lg:hidden">
               <img
                 src="/logo-v10-contrast.svg"
@@ -290,7 +290,10 @@ export function LoginPage() {
                         onChange={(e) => setPassword(e.target.value)}
                         autoComplete="current-password"
                         aria-invalid={Boolean(error)}
-                        className={cn("pr-11", error && "border-danger focus-visible:border-danger")}
+                        className={cn(
+                          "pr-11",
+                          error && "border-danger focus-visible:border-danger",
+                        )}
                       />
                       <button
                         type="button"
@@ -311,7 +314,9 @@ export function LoginPage() {
                   </div>
                   {/* 错误区固定预留 h-10：错误出现时按钮零位移（user story 50）；错误就地展示，不写通知中心。 */}
                   <div data-slot="login-error" aria-live="polite" className="h-10 overflow-hidden">
-                    {error ? <p className="line-clamp-2 text-sm text-danger-text">{error}</p> : null}
+                    {error ? (
+                      <p className="line-clamp-2 text-sm text-danger-text">{error}</p>
+                    ) : null}
                   </div>
                   <div className="rounded-control shadow-[0_20px_40px_-8px_rgba(15,23,42,.38)]">
                     <Button type="submit" className="w-full" disabled={busy}>

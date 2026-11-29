@@ -447,10 +447,15 @@ export function UsersPanel({
                   启用
                 </ActionButton>
               ) : isRoot || isSelf ? (
-                // 禁用是静默的；这里不用禁用按钮，直接写明为什么不可关闭。
-                <span className="text-2xs text-faint">
-                  {isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
-                </span>
+                // 不可关闭时保留动作位置，直接置灰；原因放 title，不在表格里堆文字。
+                <ActionButton
+                  action="disable"
+                  size="dense"
+                  disabled
+                  title={isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
+                >
+                  关闭
+                </ActionButton>
               ) : (
                 <ActionButton
                   action="disable"
@@ -474,7 +479,9 @@ export function UsersPanel({
             )}
             {canDelete &&
               (isRoot ? (
-                <span className="text-2xs text-faint">根用户不可删除</span>
+                <ActionButton action="delete" size="dense" disabled title="根用户不可删除">
+                  删除
+                </ActionButton>
               ) : (
                 <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(user)}>
                   删除

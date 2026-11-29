@@ -910,10 +910,14 @@ for (const [file, actions] of actionFiles) {
   });
 }
 
-check("用户关闭：可逆操作不弹确认（DESIGN-AUDIT §4），当前登录账号禁用并说明", () => {
+check("用户关闭：可逆操作不弹确认（DESIGN-AUDIT §4），受保护账号按钮置灰并用 title 说明", () => {
   const text = read("src/components/users/users-panel.tsx");
-  // 票 69：禁用原因直接显示在操作列，文案是「当前账号不可关闭」。
-  includesAll(text, ["usePermissions", "me?.id", "当前账号不可关闭"], "当前账号关闭按钮的禁用说明");
+  // review-14：原因只放 title，不在操作列显示「不可关闭/不可删除」文字。
+  includesAll(
+    text,
+    ["usePermissions", "me?.id", "当前账号不可关闭", "根用户不可关闭", "disabled"],
+    "当前账号/根用户关闭按钮的禁用说明",
+  );
   expect(
     !text.includes("disableTarget"),
     "关闭/重新启用是可逆操作，不得再弹二次确认弹窗（可逆操作直接执行）",

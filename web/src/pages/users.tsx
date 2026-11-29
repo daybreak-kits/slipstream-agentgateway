@@ -82,7 +82,7 @@ export function UsersPage() {
     <div className="space-y-4">
       <PageHeader
         title="用户管理"
-        description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护；根用户不可关闭或删除。"
+        description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护。"
       />
       <TabBar ariaLabel="用户管理分区" items={tabs} value={active} onValueChange={setTab} />
       {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}

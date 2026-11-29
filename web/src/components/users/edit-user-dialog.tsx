@@ -269,7 +269,6 @@ export function EditUserDialog({
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                {isRoot && <p className="text-2xs text-faint">根用户不可关闭。</p>}
               </div>
             </DirtyField>
           </div>
