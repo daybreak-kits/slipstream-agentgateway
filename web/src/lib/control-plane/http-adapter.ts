@@ -304,6 +304,12 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
     createKey: (id, input) => request({ method: "POST", path: keys(id), body: input }),
     updateKey: (id, keyId, input) =>
       request({ method: "PATCH", path: keys(id) + "/" + encodeURIComponent(keyId), body: input }),
+    replaceKey: (id, keyId, input) =>
+      request({
+        method: "POST",
+        path: keys(id) + "/" + encodeURIComponent(keyId) + "/replace",
+        body: input,
+      }),
     removeKey: async (id, keyId) => {
       await request<unknown>({
         method: "DELETE",

@@ -213,6 +213,91 @@ function AddKeyDialog({
   );
 }
 
+/** 替换密钥弹窗：原子替换，旧值立即失效；列表位置/备注保持不变。 */
+function ReplaceKeyDialog({
+  row,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  row: UpstreamKey;
+  busy: boolean;
+  onConfirm: (label: string, apiKey: string) => void;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(row.label);
+  const [apiKey, setApiKey] = useState("");
+  const ready = apiKey.trim() !== "";
+  const guard = useDialogDraftGuard({
+    dirty: apiKey.trim() !== "" || label.trim() !== row.label,
+    onClose,
+    description: "弹窗内已填的新密钥明文不会写入任何上游，关闭后将丢失。",
+  });
+  return (
+    <>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) guard.requestClose();
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onSubmit={() => {
+            if (ready) onConfirm(label.trim(), apiKey.trim());
+          }}
+          submitDisabled={!ready || busy}
+        >
+          <DialogHeader>
+            <DialogTitle>替换密钥</DialogTitle>
+            <DialogDescription>
+              保存后旧密钥立即失效，新密钥从当前位置接管；只会下发一次配置。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="up-key-replace-secret">新 API Key</Label>
+              <Input
+                id="up-key-replace-secret"
+                type="password"
+                autoFocus
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="仅提交后保存为密文"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="up-key-replace-label">备注</Label>
+              <Input
+                id="up-key-replace-label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="留空沿用原备注"
+              />
+            </div>
+            <p className="text-2xs text-faint">
+              旧密钥明文不可恢复；如果新密钥还未在上游开通，请先取消。
+            </p>
+          </div>
+          <SaveSlowHint pending={busy} />
+          <DialogFooter>
+            <Button variant="ghost" onClick={guard.requestClose}>
+              取消
+            </Button>
+            <Button
+              disabled={!ready || busy}
+              onClick={() => onConfirm(label.trim(), apiKey.trim())}
+            >
+              {busy ? SAVE_PENDING_LABEL : "确认替换"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
+    </>
+  );
+}
+
 interface KeyRowModel {
   id: string;
   /** 1-based ordinal in the same (created_at_ms, id) order AG uses for provider #N. */
@@ -426,6 +511,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const [adding, setAdding] = useState(false);
   const [batching, setBatching] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [replacing, setReplacing] = useState<UpstreamKey | null>(null);
   const [renaming, setRenaming] = useState<UpstreamKey | null>(null);
   const [renameLabel, setRenameLabel] = useState("");
   // W4-A2 弹窗草稿守卫（D11 统一实现）：备注改了之后 Esc/遮罩/取消先确认「放弃修改？」。
@@ -490,6 +576,20 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       if (failed > 0) announceSavePartial(parts.join(" · "));
       else announceSaveApplied(parts.join(" · "));
       setBatching(false);
+      refresh();
+    },
+    onError: (error) => announceSaveFailed(error),
+  });
+
+  const replace = useMutation({
+    mutationFn: (vars: { row: UpstreamKey; label: string; apiKey: string }) =>
+      controlPlane.upstreams.replaceKey(upstreamId, vars.row.id, {
+        label: vars.label,
+        api_key: vars.apiKey,
+      }),
+    onSuccess: () => {
+      announceSaveApplied("密钥已替换，旧密钥已失效");
+      setReplacing(null);
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
@@ -569,6 +669,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const selectedCount = selected.size;
   const DeleteIcon = ACTION_ICONS.delete;
   const TestIcon = ACTION_ICONS.testConnection;
+  const ReplaceIcon = ACTION_ICONS.resetKey;
   // 正在测试的目标：只有它（批量则它的每一行）显示「测试中」，其余按钮禁用但文案不变。
   const activeTarget = testKeys.isPending ? (testKeys.variables ?? null) : null;
   const batchTarget = batchTestTarget(selected);
@@ -660,6 +761,15 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               <Button
                 variant="ghost"
                 size="dense"
+                title="用新密钥替换这一把；旧密钥立即失效"
+                onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
+              >
+                <ReplaceIcon className="h-3.5 w-3.5" />
+                替换
+              </Button>
+              <Button
+                variant="ghost"
+                size="dense"
                 className="text-danger-text"
                 disabled={keys.length <= 1}
                 title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
@@ -677,6 +787,14 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
           busy={add.isPending}
           onConfirm={(label, apiKey) => add.mutate({ label, apiKey })}
           onClose={() => setAdding(false)}
+        />
+      ) : null}
+      {replacing ? (
+        <ReplaceKeyDialog
+          row={replacing}
+          busy={replace.isPending}
+          onConfirm={(label, apiKey) => replace.mutate({ row: replacing, label, apiKey })}
+          onClose={() => setReplacing(null)}
         />
       ) : null}
       {batching ? (

@@ -313,6 +313,52 @@ def update_key(
     return row
 
 
+def replace_key(
+    session: Session,
+    upstream: UpstreamORM,
+    key_id: str,
+    *,
+    label: str,
+    api_key: str,
+    secret_box: SecretBox,
+    actor: str = "",
+) -> UpstreamKey:
+    """Replace one credential in place, atomically, without a no-key window.
+
+    Add-new-then-delete-old is the safe rotation order: the row keeps its
+    position/identity in the list, the config is applied once, and the
+    last-key protection is irrelevant because the count never drops.
+    """
+    rows = _ensure_rows(session, upstream, secret_box)
+    old = _resolve(rows, key_id)
+    if _decrypt(secret_box, old.key_enc) == api_key:
+        raise AppError(ErrorCode.CONFLICT, "新密钥与当前密钥相同，未替换")
+    for row in rows:
+        if row.id != key_id and _decrypt(secret_box, row.key_enc) == api_key:
+            raise AppError(ErrorCode.CONFLICT, "该密钥已存在，未重复添加")
+    replacement = UpstreamKey(
+        id=new_id("upk"),
+        label=label or old.label,
+        key_enc=secret_box.encrypt(api_key),
+        key_suffix=_suffix(api_key),
+        created_at_ms=now_ms(),
+    )
+    _save_keys(
+        session,
+        upstream,
+        [replacement if row.id == key_id else row for row in rows],
+    )
+    _audit(
+        session,
+        actor=actor,
+        action="replace_key",
+        entity_type="upstream",
+        entity_id=upstream.id,
+        detail_json=json.dumps({"key_id": old.id, "new_key_id": replacement.id}),
+    )
+    return replacement
+
+
 def delete_key(
     session: Session,
     upstream: UpstreamORM,

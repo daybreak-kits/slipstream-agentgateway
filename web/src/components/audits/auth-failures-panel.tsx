@@ -91,11 +91,7 @@ export function AuthFailuresPanel() {
           onClick={() => void query.refetch()}
           disabled={query.isFetching}
         >
-          {query.isFetching ? (
-            <Spinner size="sm" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
+          {query.isFetching ? <Spinner size="sm" /> : <RefreshCw className="h-3.5 w-3.5" />}
           {query.isFetching ? "刷新中…" : "刷新"}
         </Button>
       </div>
@@ -106,7 +102,13 @@ export function AuthFailuresPanel() {
         rowHeight="two-line"
         emptyText="暂无认证失败记录"
         storageKey="slipstream.cols.auth-failures"
-        columnLabels={{ started_at: "时间", source: "来源", request: "请求", user_agent: "User-Agent", error: "失败原因" }}
+        columnLabels={{
+          started_at: "时间",
+          source: "来源",
+          request: "请求",
+          user_agent: "User-Agent",
+          error: "失败原因",
+        }}
         paging={{
           mode: "server",
           offset: page * pageSize,

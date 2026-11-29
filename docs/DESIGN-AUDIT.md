@@ -21,7 +21,7 @@
 | toast 遮挡表单 | 已修 | 统一策略在 `web/src/lib/toast-policy.ts`（`TOAST_POSITION="top-right"`、`TOAST_OFFSET={top:80,right:16}`、3000ms、最多 3 条）；`components/ui/sonner.tsx` 的 Toaster 用 `position={TOAST_POSITION}` / 同一 offset，`web/src/main.tsx` 不覆盖。7abfb6b 的 `bottom-right` 方案已废弃（会压住表格底部与 sticky 操作列），本表旧描述已按实际修正 |
 | 控件可读名称 | 已修 | `pages/settings.tsx` 显示名/邮件通知/浏览器通知/周报摘要/个人简介补 `aria-label`；三个通知开关改由 `NOTIFY_PREFS` 列表统一渲染 |
 | 登录页配色 | W6 票12 / W7 票13 / review-9 / review-11 | 全屏左右分栏：左侧品牌 primary 渐层（#4f46e5→#3730a3→#1e1b4b，含柔光）垂直分栏，右侧无卡片登录表单、向左投影；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 384/460/576 + 密码显隐 + 错误区固定预留；review-11 去掉会随输入出现/消失的条件提示，空输入按钮仍为主色，空提交只写固定错误槽，登录区高度不位移；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
-| 客户端认证失败审计 | W10 review-12 | 使用日志新增「认证失败」Tab（仅 auth_failures:read 可见）：来源地址、方法/路径、User-Agent、失败原因；与 usage 列表分离、不参与计费；来源只取 AG attributes，不存请求体 | `test_auth_failures_api.py`、`test_usage_trace_mapping.py`、`check-semantic-dirty.mjs` |
+| 客户端认证失败审计 | W10 review-12 | 审计日志页新增「认证失败」Tab（仅 auth_failures:read 可见）：来源地址、方法/路径、User-Agent、失败原因；与 usage 列表分离、不参与计费；来源只取 AG attributes，不存请求体 | `test_auth_failures_api.py`、`test_usage_trace_mapping.py`、`check-semantic-dirty.mjs` |
 
 ## 复跑方式
 
@@ -178,10 +178,11 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 ### 15. 确认弹窗校准（定案）
 - 「保存并下发」（网关策略页）与「开始导入」（价目导入）加确认：前者显示影响摘要（变更分区数），后者显示覆盖行数。
 - 「匿名尝试」确认与匿名探测分支**整体删除**：创建上游后端强制 api_key 非空（schemas.py min_length=1）、删最后一把 409，空上游不可能存在（2026-11-20 用户裁定「拒绝保存空上游」重申；实测库内 8 上游零空上游），该分支为死路径。
-- 「轮换主密钥」随主密钥概念废除（ADR-026）一并消失，无此入口。
+- 「轮换主密钥」随主密钥概念废除（ADR-026）一并消失；每把密钥的「替换」是 ADR-047 的原子换值，不引入主备概念。
 
 ### 16. 上游密钥状态可视化
 - 逐把「测试连接」的结果落在密钥行：**失效密钥标红**（danger 语义色），成功标绿，未测为中性；与 ADR-026 的逐把测试配套。
+- 每条密钥操作区提供「替换」：确认弹窗输入新值和可选备注，保存后旧值立即失效、列表位置不变、只下发一次配置（ADR-047）；最后一把也可替换，不触发“至少保留一把”限制。
 
 ### 17. W5 语义色、脏标记与 toast 原语（ticket 09）
 - 语义色五档 = 成功绿 / 警示琥珀 / 信息蓝 / 危险红 / 中性灰；token 三件套 `--{tone}` / `--{tone}-text` / `--{tone}-soft`（index.css）。`lib/semantic-tone` 提供 tone → 文字/浅底/描边工具类映射，页面不得自拼裸色。

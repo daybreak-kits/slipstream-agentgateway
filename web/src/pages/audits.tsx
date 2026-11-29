@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
 
+import { AuthFailuresPanel } from "@/components/audits/auth-failures-panel";
 import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,8 +15,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { controlPlane } from "@/lib/control-plane";
+import { usePermissions } from "@/lib/permissions";
 import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
 import { fmtTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { ACTION_ICONS } from "@/lib/icons";
 import type { AuditLog } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
@@ -70,6 +73,9 @@ function AuditDetailDrawer({
 }
 
 export function AuditLogsPage() {
+  const { can } = usePermissions();
+  const canAuthFailures = can("auth_failures:read");
+  const [view, setView] = useState<"audit" | "auth">("audit");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [actor, setActor] = useState("");
@@ -87,6 +93,7 @@ export function AuditLogsPage() {
   };
 
   const { data, isPending, isError, error, refetch } = useQuery({
+    enabled: view === "audit" || !canAuthFailures,
     placeholderData: keepPreviousData,
     queryKey: ["audit-logs", page, pageSize, actor, action],
     queryFn: () =>
@@ -152,6 +159,45 @@ export function AuditLogsPage() {
     },
   ];
 
+  const tabs = (
+    <div role="tablist" aria-label="审计视图" className="flex gap-1 border-b border-border">
+      <Button
+        type="button"
+        role="tab"
+        aria-selected={view === "audit"}
+        variant="ghost"
+        size="sm"
+        className={cn(
+          "rounded-none border-b-2 px-3",
+          view === "audit"
+            ? "border-primary text-title"
+            : "border-transparent text-faint hover:text-title",
+        )}
+        onClick={() => setView("audit")}
+      >
+        审计日志
+      </Button>
+      {canAuthFailures ? (
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={view === "auth"}
+          variant="ghost"
+          size="sm"
+          className={cn(
+            "rounded-none border-b-2 px-3",
+            view === "auth"
+              ? "border-primary text-title"
+              : "border-transparent text-faint hover:text-title",
+          )}
+          onClick={() => setView("auth")}
+        >
+          认证失败
+        </Button>
+      ) : null}
+    </div>
+  );
+
   const clearFilters = () => {
     setActor("");
     setAction("");
@@ -160,12 +206,26 @@ export function AuditLogsPage() {
     setPage(0);
   };
 
+  if (view === "auth" && canAuthFailures) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="审计日志"
+          description="记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
+        />
+        {tabs}
+        <AuthFailuresPanel />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="审计日志"
         description="记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
       />
+      {tabs}
       <div className="flex flex-wrap items-center gap-2">
         <Input
           className="w-44"

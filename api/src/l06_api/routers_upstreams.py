@@ -37,6 +37,7 @@ from l06_api.schemas import (
     UpstreamKeyBatchDelete,
     UpstreamKeyCreate,
     UpstreamKeyPatch,
+    UpstreamKeyReplace,
     UpstreamKeyTestIn,
     UpstreamModelProbeIn,
     UpstreamPatch,
@@ -287,6 +288,33 @@ def test_keys(
     )
     session.commit()
     return result
+
+
+@router.post(
+    "/{upstream_id}/keys/{key_id}/replace",
+    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
+)
+def replace_key(
+    upstream_id: str,
+    key_id: str,
+    payload: UpstreamKeyReplace,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstreams:write")),
+) -> dict:
+    """Replace one credential atomically so the upstream never has zero keys."""
+    upstream = _load(session, upstream_id)
+    row = upstream_ops.replace_key(
+        session,
+        upstream,
+        key_id,
+        label=payload.label,
+        api_key=payload.api_key,
+        secret_box=_secret_box(),
+        actor=principal.username,
+    )
+    save_and_apply(session, adapter, principal.username, reason="upstream-key-replace")
+    return upstream_ops.key_view(row)
 
 
 @router.patch(

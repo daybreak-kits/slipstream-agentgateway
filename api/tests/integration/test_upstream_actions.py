@@ -98,6 +98,33 @@ def test_key_add_patch_and_delete_stay_equal_peers(client):
     assert "is_primary" not in remaining[0]
 
 
+def test_replace_key_is_atomic_and_keeps_the_last_key(client):
+    upstream = _upstream(client, key="sk-old-1111")
+    upstream_id = upstream["id"]
+    old = _keys(client, upstream_id)["items"][0]
+
+    replaced = client.post(
+        f"/api/v1/upstreams/{upstream_id}/keys/{old['id']}/replace",
+        json={"label": "轮换后", "api_key": "sk-new-2222"},
+    )
+    assert replaced.status_code == 200, replaced.text
+    body = replaced.json()
+    assert body["id"] != old["id"]
+    assert body["label"] == "轮换后"
+    assert body["masked"] == "…2222"
+
+    rows = _keys(client, upstream_id)["items"]
+    assert len(rows) == 1
+    assert rows[0]["id"] == body["id"]
+
+    same = client.post(
+        f"/api/v1/upstreams/{upstream_id}/keys/{body['id']}/replace",
+        json={"api_key": "sk-new-2222"},
+    )
+    assert same.status_code == 409
+    assert "相同" in same.json()["message"]
+
+
 def test_batch_delete_reports_per_key_and_keeps_the_last(client):
     upstream_id = _upstream(client)["id"]
     initial = _keys(client, upstream_id)["items"][0]["id"]

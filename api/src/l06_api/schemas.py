@@ -518,6 +518,15 @@ class UpstreamKeyCreate(BaseModel):
     api_key: str = Field(min_length=1)
 
 
+class UpstreamKeyReplace(BaseModel):
+    """Replace one key's value atomically; add-new-then-delete-old."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(default="", max_length=64)
+    api_key: str = Field(min_length=1)
+
+
 class UpstreamKeyPatch(BaseModel):
     """ADR-026 ②: label only; is_primary is retired and rejected (extra=forbid)."""
 

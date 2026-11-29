@@ -1029,6 +1029,11 @@ export interface UpstreamKeyPatch {
   label?: string | null;
 }
 
+export interface UpstreamKeyReplace {
+  label?: string;
+  api_key: string;
+}
+
 export interface UpstreamKeyTestIn {
   api_style?: string | null;
   key_id?: string | null;

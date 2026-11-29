@@ -313,6 +313,35 @@ export function createMemoryUpstreams(): UpstreamsOperations {
       return clone(row);
     },
 
+    replaceKey: async (id, keyId, input) => {
+      requireUpstream(id);
+      const rows = keyStore(id);
+      const index = rows.findIndex((item) => item.id === keyId);
+      if (index < 0) throw notFound("密钥不存在：" + keyId);
+      const current = rows[index];
+      if (!current) throw notFound("密钥不存在：" + keyId);
+      const masked = maskKey(input.api_key);
+      if (
+        rows.some(
+          (row, rowIndex) =>
+            rowIndex !== index && row.key_suffix === masked.suffix && row.masked === masked.masked,
+        )
+      ) {
+        throw new ApiError(409, "DUPLICATE_KEY", "该密钥已存在");
+      }
+      const replacement: UpstreamKey = {
+        id: "uk_" + String((upstreamKeySeq += 1)).padStart(2, "0"),
+        label: input.label?.trim() || current.label,
+        masked: masked.masked,
+        key_suffix: masked.suffix,
+        created_at_ms: Date.now(),
+        last_test: null,
+        last_test_at_ms: 0,
+      };
+      rows[index] = replacement;
+      return clone(replacement);
+    },
+
     removeKey: async (id, keyId) => {
       requireUpstream(id);
       const rows = keyStore(id);

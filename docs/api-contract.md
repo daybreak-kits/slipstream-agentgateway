@@ -380,6 +380,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | POST | /api/v1/upstreams/{id}/keys | upstreams:write | {label, api_key}；重复密钥 409；超过 20 把 409；每把密钥渲染为一个独立 AG 上游（`{upstream_id}#{seq}`） |
 | PATCH | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 仅改 label；`is_primary` 已废，请求携带即 422（schema extra=forbid） |
 | DELETE | /api/v1/upstreams/{id}/keys/{key_id} | upstreams:write | 最后一把 409「至少保留一把密钥；如需停止调用请直接停用上游」 |
+| POST | /api/v1/upstreams/{id}/keys/{key_id}/replace | upstreams:write | {label?, api_key}；原子替换，旧值立即失效、列表位置不变、只下发一次配置；相同/重复值 409 |
 | POST | /api/v1/upstreams/{id}/keys/batch-delete | upstreams:write | body {ids[]}；**整批成败（W8）**：任何一把不存在、或这批会把密钥删光（至少保留一把，如需停止调用请直接停用上游）→ 409 CONFLICT「批量删除密钥没有执行，一把都没有删：…」，`details.items` 列出失败条目，一把都不删；全部可删才逐把删除并返回 `{items:[{key_id, ok:true}], deleted}` |
 | POST | /api/v1/upstreams/{id}/keys/test | upstreams:write | body {api_style?}；逐把按 base_url 发最小鉴权请求，返回 `{items:[{key_id, ok, status_code, latency_ms, error}]}`；结果落每把的 last_test_json/last_test_at_ms |
 | POST | /api/v1/upstreams/{id}/test-connection | upstreams:write | **整体连通性探测**：8s 超时，写 `upstream_probes`；返回 kind/status/http_status/latency_ms/model_count/tested_at_ms + 协议探测三字段（见下）。与逐模型「模型探测」不同（见下一行） |
@@ -901,7 +902,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：90 条路径 / 120 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：91 条路径 / 121 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1007,6 +1008,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstreams/{upstream_id}/keys/test` | Test Keys | `upstreams:write` |
 | PATCH | `/api/v1/upstreams/{upstream_id}/keys/{key_id}` | Patch Key | `upstreams:write` |
 | DELETE | `/api/v1/upstreams/{upstream_id}/keys/{key_id}` | Delete Key | `upstreams:write` |
+| POST | `/api/v1/upstreams/{upstream_id}/keys/{key_id}/replace` | Replace Key | `upstreams:write` |
 | POST | `/api/v1/upstreams/{upstream_id}/models/probe` | Probe Models | `upstream_models:write` |
 | GET | `/api/v1/upstreams/{upstream_id}/models/test-results` | Model Test Results | `upstream_models:read` |
 | GET | `/api/v1/upstreams/{upstream_id}/transforms` | Get Transforms | `transforms:read` |

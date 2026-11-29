@@ -154,6 +154,8 @@ export interface UpstreamsOperations {
   listKeys(id: string, options?: OperationOptions): Promise<UpstreamKeyList>;
   createKey(id: string, input: UpstreamKeyCreate): Promise<UpstreamKey>;
   updateKey(id: string, keyId: string, input: UpstreamKeyPatch): Promise<UpstreamKey>;
+  /** Replace the secret value in place (add-new-then-delete-old; no key gap). */
+  replaceKey(id: string, keyId: string, input: UpstreamKeyCreate): Promise<UpstreamKey>;
   removeKey(id: string, keyId: string): Promise<void>;
   /** 勾选批量删除；逐把成败都在返回里。 */
   batchDeleteKeys(id: string, input: UpstreamKeyBatchDelete): Promise<KeyBatchDeleteResult>;
