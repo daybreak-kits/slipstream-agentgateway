@@ -146,6 +146,10 @@ export function LoginPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (username.trim() === "" || password === "") {
+      setError("请输入用户名和密码。");
+      return;
+    }
     setBusy(true);
     setError(null);
     const outcome = await loginAdmin(username.trim(), password);
@@ -309,15 +313,8 @@ export function LoginPage() {
                   <div data-slot="login-error" aria-live="polite" className="h-10 overflow-hidden">
                     {error ? <p className="line-clamp-2 text-sm text-danger-text">{error}</p> : null}
                   </div>
-                  {username.trim() === "" || password === "" ? (
-                    <p className="text-2xs text-faint">填写账号和密码后，「登录」按钮才可用。</p>
-                  ) : null}
                   <div className="rounded-control shadow-[0_20px_40px_-8px_rgba(15,23,42,.38)]">
-                    <Button
-                      type="submit"
-                      className="w-full"
-                      disabled={busy || username.trim() === "" || password === ""}
-                    >
+                    <Button type="submit" className="w-full" disabled={busy}>
                       {busy ? "登录中…" : "登录"}
                     </Button>
                   </div>
