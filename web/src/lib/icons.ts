@@ -39,13 +39,15 @@ import type { SemanticTone } from "@/lib/semantic-tone";
  * 行内/批量操作按钮统一「图标 + 短词（2 字为主）」；纯图标按钮必须带 title/aria-label。
  * 同一动词在全站必须是同一图标：新增动词先在这里登记，页面不得各自从 lucide-react 挑图标。
  * 语义色跟随动作性质（§12）：危险=红（text-danger-text）、可逆启停=中性、成功反馈=绿。
- * 注意：本表不设密钥更换映射——该概念已废除（ADR-026），相关入口归 D 波移除。
+ * 注意：替换密钥（replaceKey）与重置/签发（resetKey/issueKey）是不同动作；W10 review-13 恢复了替换入口。
  */
 export const ACTION_ICONS = {
   /** 编辑 */
   edit: Pencil,
   /** 重命名（与编辑同形） */
   rename: Pencil,
+  /** 替换（换入新密钥，旧密钥立即失效；与刷新同形） */
+  replaceKey: RefreshCw,
   /** 删除（不可逆、服务端删除；红色） */
   delete: Trash2,
   /** 关闭（可逆启停，中性色） */
@@ -119,6 +121,7 @@ export type ActionIconKey = keyof typeof ACTION_ICONS;
 export const ACTION_TONES = {
   edit: "neutral",
   rename: "neutral",
+  replaceKey: "neutral",
   delete: "danger",
   disable: "warning",
   enable: "success",

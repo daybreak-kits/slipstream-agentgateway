@@ -189,7 +189,7 @@ export function ClientKeysPage() {
               {active ? "关闭" : "启用"}
             </ActionButton>
             <ActionButton action="rename" size="dense" onClick={() => setRenameTarget(key)}>
-              重命名
+              改名
             </ActionButton>
             <ActionButton action="resetKey" size="dense" onClick={() => rotate.mutate(key.id)}>
               重置

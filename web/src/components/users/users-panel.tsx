@@ -396,38 +396,46 @@ export function UsersPanel({
         return (
           <div className="flex items-center gap-1.5">
             {canUpdate && (
-              <Button variant="ghost" size="dense" onClick={() => setTopupUser(user)}>
-                <ACTION_ICONS.recharge className="h-3.5 w-3.5" /> 充值
-              </Button>
+              <ActionButton action="recharge" size="dense" onClick={() => setTopupUser(user)}>
+                充值
+              </ActionButton>
             )}
             {/* W6 ticket 11：操作列单行不换行（票 10 防回潮规则）后，7 个操作在基础档放不下
                 （实测冻结列宽 > 375 视口，贴边失效）。低频操作按断点收敛（user story 28 的
-                窄屏策略）：调整余额/流水/重置密码 sm 起显示，基础档保留充值/启停/编辑/删除。 */}
+                窄屏策略）：余额/流水/改密 sm 起显示，基础档保留充值/启停/编辑/删除。 */}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
-                <Button variant="ghost" size="dense" onClick={() => setAdjustUser(user)}>
-                  <ACTION_ICONS.adjustBalance className="h-3.5 w-3.5" /> 调整余额
-                </Button>
+                <ActionButton
+                  action="adjustBalance"
+                  size="dense"
+                  onClick={() => setAdjustUser(user)}
+                >
+                  余额
+                </ActionButton>
               </span>
             )}
             {canReadLedger && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
-                <Button variant="ghost" size="dense" onClick={() => setLedgerUser(user)}>
-                  <ACTION_ICONS.transactions className="h-3.5 w-3.5" /> 流水
-                </Button>
+                <ActionButton
+                  action="transactions"
+                  size="dense"
+                  onClick={() => setLedgerUser(user)}
+                >
+                  流水
+                </ActionButton>
               </span>
             )}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
-                <Button
-                  variant="ghost"
+                <ActionButton
+                  action="resetKey"
                   size="dense"
                   onClick={() =>
                     resetPassword.mutate({ id: user.id, password: generatePassword(12) })
                   }
                 >
-                  <ACTION_ICONS.resetKey className="h-3.5 w-3.5" /> 重置密码
-                </Button>
+                  改密
+                </ActionButton>
               </span>
             )}
             {canUpdate &&

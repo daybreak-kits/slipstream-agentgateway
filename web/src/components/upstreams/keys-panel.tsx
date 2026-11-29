@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -494,7 +495,7 @@ function PanelHeader({
   );
 }
 
-/** 已保存上游的源密钥面板：密钥平权（ADR-026）——重命名/删除/逐把测试/勾选批量删除。 */
+/** 已保存上游的源密钥面板：密钥平权（ADR-026）——改名/替换/删除/逐把测试/勾选批量删除。 */
 export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const qc = useQueryClient();
   const { can } = usePermissions();
@@ -669,7 +670,6 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const selectedCount = selected.size;
   const DeleteIcon = ACTION_ICONS.delete;
   const TestIcon = ACTION_ICONS.testConnection;
-  const ReplaceIcon = ACTION_ICONS.resetKey;
   // 正在测试的目标：只有它（批量则它的每一行）显示「测试中」，其余按钮禁用但文案不变。
   const activeTarget = testKeys.isPending ? (testKeys.variables ?? null) : null;
   const batchTarget = batchTestTarget(selected);
@@ -738,45 +738,43 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
           actions={(row) => (
             <div className="flex gap-1">
               {canTest ? (
-                <Button
-                  variant="outline"
+                <ActionButton
+                  action="testConnection"
                   size="dense"
                   disabled={testKeys.isPending}
                   title="只对该密钥发起一次最小鉴权请求"
                   onClick={() => testKeys.mutate({ keyId: row.id })}
                 >
                   {rowTestLabel(testKeys.isPending, isKeyTestTarget(activeTarget, row.id))}
-                </Button>
+                </ActionButton>
               ) : null}
-              <Button
-                variant="ghost"
+              <ActionButton
+                action="rename"
                 size="dense"
                 onClick={() => {
                   setRenaming(keys.find((key) => key.id === row.id)!);
                   setRenameLabel(row.label);
                 }}
               >
-                重命名
-              </Button>
-              <Button
-                variant="ghost"
+                改名
+              </ActionButton>
+              <ActionButton
+                action="replaceKey"
                 size="dense"
                 title="用新密钥替换这一把；旧密钥立即失效"
                 onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
               >
-                <ReplaceIcon className="h-3.5 w-3.5" />
                 替换
-              </Button>
-              <Button
-                variant="ghost"
+              </ActionButton>
+              <ActionButton
+                action="delete"
                 size="dense"
-                className="text-danger-text"
                 disabled={keys.length <= 1}
                 title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
                 onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
               >
                 删除
-              </Button>
+              </ActionButton>
             </div>
           )}
         />

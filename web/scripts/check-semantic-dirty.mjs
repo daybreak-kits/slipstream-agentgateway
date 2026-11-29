@@ -873,11 +873,24 @@ check("冷却表单：单次预设/自定义截止与周期规则编辑", async 
 
 // ---------- 7. 行内语义动作按钮接线 ----------
 const actionFiles = [
-  ["src/pages/models.tsx", ["edit", "delete", "releaseCooldown", "disable", "enable"]],
+  ["src/pages/models.tsx", ["copy", "edit", "delete", "releaseCooldown", "disable", "enable"]],
   ["src/pages/upstreams.tsx", ["edit", "delete", "testConnection", "disable", "enable"]],
   ["src/pages/client_keys.tsx", ["rename", "resetKey", "delete", "disable", "enable"]],
   ["src/pages/roles.tsx", ["edit", "delete"]],
-  ["src/components/users/users-panel.tsx", ["edit", "delete", "disable", "enable"]],
+  [
+    "src/components/users/users-panel.tsx",
+    [
+      "recharge",
+      "adjustBalance",
+      "transactions",
+      "resetKey",
+      "edit",
+      "delete",
+      "disable",
+      "enable",
+    ],
+  ],
+  ["src/components/upstreams/keys-panel.tsx", ["rename", "replaceKey", "delete", "testConnection"]],
   [
     "src/components/upstreams/models-panel.tsx",
     ["edit", "delete", "disable", "enable", "testConnection", "fetchModels", "releaseCooldown"],

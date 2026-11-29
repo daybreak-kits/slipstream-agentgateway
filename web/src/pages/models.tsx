@@ -789,19 +789,18 @@ function PublicTab() {
             // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
             sticky: "right",
             hideable: false,
-            // 复制公开名（图标按钮）+ 编辑/关闭|启用/删除，列宽按按钮数固定。
+            // 复制公开名（图标+短词）+ 编辑/关闭|启用/删除，列宽按按钮数固定。
             cell: (row: PublicModel) => (
               <div className="flex gap-1">
-                <Button
-                  variant="ghost"
+                <ActionButton
+                  action="copy"
                   size="dense"
-                  className="h-7 w-7 px-0"
                   aria-label={"复制公开名 " + row.name}
                   title="复制公开名"
                   onClick={() => void copyText(row.name)}
                 >
-                  <ACTION_ICONS.copy className="h-3.5 w-3.5" />
-                </Button>
+                  复制
+                </ActionButton>
                 {/* ADR-025：编辑+成员合并为整页编辑器入口；新建打开同一个整页编辑器。 */}
                 <ActionButton action="edit" size="dense" onClick={() => openEditor(row)}>
                   编辑
