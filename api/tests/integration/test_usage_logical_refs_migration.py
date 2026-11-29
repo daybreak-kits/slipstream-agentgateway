@@ -29,6 +29,46 @@ def _alembic_config(engine) -> Config:
     return config
 
 
+def _insert_legacy_event(
+    engine,
+    *,
+    event_id: str,
+    public_model: str = "",
+    upstream_model: str = "",
+    upstream_name: str = "",
+    requested_model: str = "",
+    correlation_key: str = "",
+    upstream_model_id: str | None = None,
+) -> None:
+    """Insert a pre-0006 usage row; the ORM now carries review-12 columns."""
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO gateway_usage_events "
+                "(event_id, started_at_ms, completed_at_ms, duration_ms, "
+                "time_to_first_token_ms, http_status, requested_model, public_model, "
+                "request_upstream_model, upstream_model, upstream_name, api_key_name, "
+                "input_tokens, output_tokens, total_tokens, cache_read_tokens, "
+                "cache_write_tokens, error, has_payload, is_stream, correlation_key, "
+                "upstream_model_id, ingested_at_ms, cost_status, cost_currency, "
+                "charge_status, charge_currency) "
+                "VALUES (:event_id, :started, :started, 0, 0, 200, :requested, :public, "
+                "'', :upstream, :upstream_name, '', 0, 0, 0, 0, 0, '', 0, 0, :corr, "
+                ":model_id, :started, '', '', '', '')"
+            ),
+            {
+                "event_id": event_id,
+                "started": _T,
+                "public": public_model,
+                "upstream": upstream_model,
+                "upstream_name": upstream_name,
+                "requested": requested_model,
+                "corr": correlation_key,
+                "model_id": upstream_model_id,
+            },
+        )
+
+
 def _referenced_tables(engine) -> set[str]:
     """Tables the event columns still point at through a database foreign key."""
     with engine.connect() as connection:
@@ -77,20 +117,15 @@ def test_0003_rebuild_keeps_searching_rows_written_before_it():
     with dialect.empty_control_plane_engine() as engine:
         config = _alembic_config(engine)
         command.upgrade(config, "0002")
-        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
-        with factory() as session:
-            session.add(
-                GatewayUsageEventORM(
-                    event_id="evt_before",
-                    started_at_ms=_T,
-                    public_model="历史公开名",
-                    upstream_model="历史上游模型",
-                    upstream_name="历史上游",
-                    requested_model="历史请求名",
-                    correlation_key="trace-before",
-                )
-            )
-            session.commit()
+        _insert_legacy_event(
+            engine,
+            event_id="evt_before",
+            public_model="历史公开名",
+            upstream_model="历史上游模型",
+            upstream_name="历史上游",
+            requested_model="历史请求名",
+            correlation_key="trace-before",
+        )
 
         command.upgrade(config, "0003")
         assert _keyword_ids(engine, "历史上游模型") == {"evt_before"}
@@ -120,16 +155,16 @@ def test_deleting_the_model_row_leaves_the_history_in_place():
                 updated_at_ms=_T,
             )
             session.add(model)
-            session.add(
-                GatewayUsageEventORM(
-                    event_id="evt_kept",
-                    started_at_ms=_T,
-                    upstream_model_id="umdl-logical",
-                    upstream_model="logical-ref-model",
-                )
-            )
             session.commit()
 
+        _insert_legacy_event(
+            engine,
+            event_id="evt_kept",
+            upstream_model_id="umdl-logical",
+            upstream_model="logical-ref-model",
+        )
+
+        with factory() as session:
             session.delete(session.get(UpstreamModelORM, "umdl-logical"))
             session.commit()
 

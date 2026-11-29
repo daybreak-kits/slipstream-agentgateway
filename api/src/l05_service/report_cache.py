@@ -2,9 +2,9 @@
 
 The dashboard's four cards pay for the same expensive scans every time they are
 opened, and the numbers cannot change between two usage pulls: events only enter
-the control plane through `l05_service.usage_pull` (the "数据约 60 秒更新一次"
-promise the UI prints), so a result computed once stays correct until the next
-successful pull clears this cache.
+the control plane through `l05_service.usage_pull` (the UI prints the actual
+configured interval, default 10 seconds), so a result computed once stays
+correct until the next successful pull clears this cache.
 
 Invariants:
 

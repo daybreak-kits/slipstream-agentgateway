@@ -433,6 +433,14 @@ class GatewayUsageEventORM(Base):
     cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(Text, default="")
+    # W10 review-12: an AG client-auth failure is a gateway fact, not usage.
+    # It stays in this append-only table (idempotent by event_id) but the usage
+    # log list excludes it; the dedicated auth-failure view reads it directly.
+    is_auth_failure: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_addr: Mapped[str] = mapped_column(String(64), default="")
+    http_path: Mapped[str] = mapped_column(String(255), default="")
+    http_method: Mapped[str] = mapped_column(String(16), default="")
+    user_agent_name: Mapped[str] = mapped_column(String(255), default="")
     has_payload: Mapped[bool] = mapped_column(Boolean, default=False)
     is_stream: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     correlation_key: Mapped[str] = mapped_column(String(64), default="", index=True)
@@ -449,6 +457,9 @@ class GatewayUsageEventORM(Base):
     )
 
     __table_args__ = (
+        # Auth failures are a separate, newest-first audit stream; the flag is
+        # highly selective, so the composite index keeps that list cheap.
+        Index("ix_gateway_usage_events_auth_started", "is_auth_failure", "started_at_ms"),
         # W10 ticket 47 丙-2: 我的花费 filters a window and, for any scoped
         # viewer, equality on the charged user; the composite index turns each
         # visible user into one range seek instead of a window scan. Created by

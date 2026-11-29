@@ -154,3 +154,41 @@ def test_usage_reader_degrades_malformed_wire_attributes_to_neutral_defaults() -
         assert event.is_stream is None, row["id"]
         assert event.error == "", row["id"]
         assert event.has_payload is False, row["id"]
+
+
+def test_usage_reader_marks_client_auth_failure_without_usage_facts() -> None:
+    attrs = {
+        "src.addr": "192.0.2.10:4567",
+        "http.path": "/v1/chat/completions",
+        "http.method": "POST",
+    }
+    event = _fetch_one(
+        {
+            "id": "evt_auth",
+            "started_at": "2026-11-29T03:24:01.311942+00:00",
+            "http_status": 401,
+            "error": "api key authentication failure: invalid credentials",
+            "user_agent_name": "curl/8.0",
+            "attributes_json": json.dumps(attrs),
+        }
+    )
+    assert event.is_auth_failure is True
+    assert event.source_addr == "192.0.2.10:4567"
+    assert event.http_path == "/v1/chat/completions"
+    assert event.http_method == "POST"
+    assert event.user_agent_name == "curl/8.0"
+    assert event.api_key_id is None
+
+
+def test_usage_reader_does_not_mark_an_upstream_401_as_client_auth_failure() -> None:
+    event = _fetch_one(
+        {
+            "id": "evt_upstream_401",
+            "started_at": "2026-11-29T03:24:01.311942+00:00",
+            "http_status": 401,
+            "error": "Unauthorized",
+            "agentgateway_user": "keyed-user",
+            "gen_ai_request_model": "up-a",
+        }
+    )
+    assert event.is_auth_failure is False

@@ -60,7 +60,6 @@ from l06_api.list_support import (
     parse_sort,
 )
 from l06_api.schemas import SettingsSchemaOut
-from l07_jobs import wiring as job_wiring
 
 router = APIRouter(tags=["meta"])
 LOGGER = logging.getLogger("slipstream.settings")
@@ -175,7 +174,7 @@ def put_settings(
         session_factory = getattr(request.app.state, "session_factory", None)
         if runner is not None and session_factory is not None:
             try:
-                job_wiring.update_periodic_interval(
+                jobs_status.update_live_interval(
                     runner, session_factory, float(accepted["job_interval_seconds"])
                 )
             except Exception:  # a live-runner hiccup must not undo the saved setting

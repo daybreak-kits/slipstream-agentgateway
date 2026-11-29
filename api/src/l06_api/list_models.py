@@ -18,6 +18,7 @@ from l06_api.schemas import ConfigRevisionOut, MyModelOut
 __all__ = [
     "ApiKeyOut",
     "AuditLogOut",
+    "AuthFailureOut",
     "AvailabilityOut",
     "AvailabilityRuleOut",
     "ConfigRevisionOut",
@@ -240,6 +241,27 @@ class AuditLogOut(BaseModel):
     target: str
     detail: str
     created_at: str
+
+
+class AuthFailureOut(BaseModel):
+    """One gateway client-key authentication failure (dedicated audit stream).
+
+    Deliberately not a usage row: no user/model/token/billing fields are
+    exposed. source_addr/http_path/user_agent_name come from AG attributes and
+    may be blank on historical rows that predate migration 0006.
+    """
+
+    event_id: str
+    started_at_ms: int
+    completed_at_ms: int
+    duration_ms: int
+    http_status: int
+    source_addr: str
+    http_method: str
+    http_path: str
+    user_agent_name: str
+    error: str
+    trace_id: str
 
 
 class LogItemOut(BaseModel):

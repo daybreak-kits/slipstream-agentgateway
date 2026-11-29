@@ -239,9 +239,24 @@ def fetch_events(
     return UsagePage(events=events, next_cursor=next_cursor)
 
 
+#: AG's client-auth rejection prefix in request_logs.error. Upstream 401s
+#: carry agentgateway_user, so they are ordinary usage failures and are not
+#: mistaken for a client-auth audit fact.
+_AUTH_FAILURE_PREFIX = "api key authentication failure"
+
+
+def _is_auth_failure(raw: dict) -> bool:
+    return (
+        int(raw.get("http_status") or 0) == 401
+        and not raw.get("agentgateway_user")
+        and str(raw.get("error") or "").startswith(_AUTH_FAILURE_PREFIX)
+    )
+
+
 def _row_to_event(row: sqlite3.Row) -> UsageEvent:
     keys = row.keys()
     raw = dict(row)
+    attrs = _attributes_of(raw)
     requested_model = _requested_model(raw)
     request_model = _request_model(row)
     response_model = _response_model(row)
@@ -276,6 +291,11 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         if "cache_creation_input_tokens" in keys
         else 0,
         error=_error_text(raw),
+        is_auth_failure=_is_auth_failure(raw),
+        source_addr=str(attrs.get("src.addr") or ""),
+        http_path=str(attrs.get("http.path") or ""),
+        http_method=str(attrs.get("http.method") or ""),
+        user_agent_name=str(raw.get("user_agent_name") or attrs.get("user_agent.name") or ""),
         has_payload=bool(raw.get("has_payload")),
         raw_json=json.dumps(raw, ensure_ascii=False, default=str),
         # Wire flags decide the streaming verdict; without any explicit signal the

@@ -1,4 +1,4 @@
-# 交付说明（截至十期（W10），2026-11-27）
+# 交付说明（截至十期（W10 review-12），2026-11-29）
 
 本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
@@ -10,15 +10,15 @@
 
 | 层 | 位置 | 内容 | 验证 |
 |---|---|---|---|
-| 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 37 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
-| 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、37 个权限键、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
+| 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 38 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口；客户端认证失败单独审计，默认不进使用日志）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
+| 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、38 个权限键、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
 | 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + 业务端口 + `fake`/`mock`/`agentgateway` 渲染/下发/回滚/用量拉取/遥测；IR 在 `l02_domain/ir.py`；AG 1.7 `--validate-only` 门禁；Alembic 基线 17 表 | 契约测试 + 渲染快照 + 真实二进制校验 + 真实网关联调 |
-| 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、上游渠道 + 上游详情（四 Tab：连接与模型/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、连接密钥（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、审计日志、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
+| 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索；认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与模型/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、连接密钥（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、审计日志、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（连接密钥/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node ops/checks/route-audit.mjs` |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值 maxFirstLoad 220KB / minChunks 20 / maxChunk 400KB / 看板页 500KB | `check:bundle`（数值以每次构建结果为准，不在此复写） |
 | 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`w6_acceptance.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（五档矩阵）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-045）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-046）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 

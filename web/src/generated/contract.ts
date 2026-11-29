@@ -92,6 +92,20 @@ export interface AuditLogOut {
   created_at: string;
 }
 
+export interface AuthFailureOut {
+  event_id: string;
+  started_at_ms: number;
+  completed_at_ms: number;
+  duration_ms: number;
+  http_status: number;
+  source_addr: string;
+  http_method: string;
+  http_path: string;
+  user_agent_name: string;
+  error: string;
+  trace_id: string;
+}
+
 export interface AvailabilityOut {
   state: string;
   cooldown_until_ms: number;
@@ -390,6 +404,13 @@ export interface ListEnvelope_ApiKeyOut_ {
 
 export interface ListEnvelope_AuditLogOut_ {
   items: AuditLogOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
+export interface ListEnvelope_AuthFailureOut_ {
+  items: AuthFailureOut[];
   total: number;
   total_capped: boolean;
   next_offset: number | null;

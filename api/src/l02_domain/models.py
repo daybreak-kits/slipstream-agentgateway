@@ -177,6 +177,13 @@ class UsageEvent:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     error: str = ""
+    #: AG rejected the request at client-key authentication, before routing.
+    #: It is an auth fact for the dedicated audit view, never a billable usage row.
+    is_auth_failure: bool = False
+    source_addr: str = ""
+    http_path: str = ""
+    http_method: str = ""
+    user_agent_name: str = ""
     has_payload: bool = False
     raw_json: str = ""
     # Adapter-verdicted streaming: True/False when a wire flag decided, None when

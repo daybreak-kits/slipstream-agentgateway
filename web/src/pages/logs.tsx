@@ -17,6 +17,7 @@ import {
   LATENCY_TONE_TEXT_CLASS,
   latencyTone,
 } from "@/components/logs/latency-tone";
+import { AuthFailuresPanel } from "@/components/logs/auth-failures-panel";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
 import { LogsPullNote, type PullFeedback } from "@/components/logs/pull-status";
 import { SortIndicator } from "@/components/ui/sort-indicator";
@@ -130,10 +131,12 @@ export function LogsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(50);
   const [selected, setSelected] = useState<LogRow | null>(null);
+  const [view, setView] = useState<"usage" | "auth">("usage");
   const [pullFeedback, setPullFeedback] = useState<PullFeedback | null>(null);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
+  const canAuthFailures = can("auth_failures:read");
   const systemStatus = useSystemStatus("slow");
 
   /** 选中过的候选名：AsyncCombobox 只回传值，已选标签靠这里回显。 */
@@ -295,6 +298,50 @@ export function LogsPage() {
         title="使用日志"
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P50 绿 / ≤P95 黄 / >P95 红 / 缺失灰）。"
       />
+      <div
+        role="tablist"
+        aria-label="请求日志视图"
+        className="flex gap-1 border-b border-border"
+      >
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={view === "usage"}
+          variant="ghost"
+          size="sm"
+          className={cn(
+            "rounded-none border-b-2 px-3",
+            view === "usage"
+              ? "border-primary text-title"
+              : "border-transparent text-faint hover:text-title",
+          )}
+          onClick={() => setView("usage")}
+        >
+          使用日志
+        </Button>
+        {canAuthFailures ? (
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={view === "auth"}
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "rounded-none border-b-2 px-3",
+              view === "auth"
+                ? "border-primary text-title"
+                : "border-transparent text-faint hover:text-title",
+            )}
+            onClick={() => setView("auth")}
+          >
+            认证失败
+          </Button>
+        ) : null}
+      </div>
+      {view === "auth" && canAuthFailures ? (
+        <AuthFailuresPanel />
+      ) : (
+        <>
       <LogsPullNote
         lastSuccessAtMs={systemStatus.data?.usage_pull.last_success_at_ms}
         intervalSeconds={systemStatus.data?.usage_pull.interval_seconds}
@@ -539,6 +586,8 @@ export function LogsPage() {
           if (!open) setSelected(null);
         }}
       />
+        </>
+      )}
     </div>
   );
 }

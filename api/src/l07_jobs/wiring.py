@@ -28,6 +28,7 @@ from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l04_repo.orm import SettingsORM
+from l05_service import jobs_status
 from l07_jobs.cooldown_rerender import make_rerender_job
 from l07_jobs.fx_sync import FX_SYNC_INTERVAL_S, make_fx_sync_job
 from l07_jobs.log_cleanup import LOG_CLEANUP_INTERVAL_S, make_cleanup_job
@@ -68,6 +69,10 @@ def update_periodic_interval(
         factory=make_rerender_job(session_factory, seconds),
     )
     runner.update_interval("usage_cleanup", seconds)
+
+
+# The API layer talks to this neutral callback instead of importing l07.
+jobs_status.register_interval_updater(update_periodic_interval)
 
 
 def build_runner(session_factory: sessionmaker, settings: Settings | None = None) -> JobRunner:

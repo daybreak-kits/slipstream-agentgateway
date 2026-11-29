@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -33,7 +33,7 @@ from l05_service.attempts import (
 from l05_service.models_dev import user_model_parameters
 from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
-from l06_api.list_models import LogItemOut
+from l06_api.list_models import AuthFailureOut, LogItemOut
 from l06_api.list_support import (
     ListEnvelope,
     envelope,
@@ -304,6 +304,10 @@ def search_logs(
     clauses, needs_identity = log_query.filter_clauses(
         parsed, from_ms=from_ms, to_ms=to_ms, has_error=has_error
     )
+    # Auth failures have their own permission and view (GET /api/v1/auth-failures).
+    # Keeping them out of the usage stream also keeps its total and billing
+    # filters honest; the append-only row is still retained for audit.
+    clauses = [*clauses, GatewayUsageEventORM.is_auth_failure.is_(False)]
     # W10 ticket 44: a customer reads only its own branch's traffic.
     scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
     if scope is not None:
@@ -340,6 +344,57 @@ def search_logs(
         )
     rows, has_more = fetch_page(session, page_stmt, limit=limit, offset=off)
     items = _log_page_items(session, rows)
+    return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get("/api/v1/auth-failures", response_model=ListEnvelope[AuthFailureOut])
+def list_auth_failures(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("auth_failures:read")),
+    from_ms: int = 0,
+    to_ms: int = 0,
+    page_size: int = 50,
+    offset: int = 0,
+) -> ListEnvelope[AuthFailureOut]:
+    """Gateway client-key authentication failures, newest first.
+
+    These rows exist in AG's request log but never entered routing: there is no
+    model, user, token or money fact. They are a security audit stream, not a
+    usage stream, and require the dedicated auth_failures:read permission.
+    """
+    limit, off = page_params(page_size, offset)
+    clauses: list[ColumnElement[bool]] = [GatewayUsageEventORM.is_auth_failure.is_(True)]
+    if from_ms:
+        clauses.append(GatewayUsageEventORM.started_at_ms >= from_ms)
+    if to_ms:
+        clauses.append(GatewayUsageEventORM.started_at_ms < to_ms)
+    count_stmt = select(GatewayUsageEventORM.event_id).where(*clauses)
+    count = capped_count(session, count_stmt)
+    stmt = (
+        select(GatewayUsageEventORM)
+        .where(*clauses)
+        .order_by(
+            GatewayUsageEventORM.started_at_ms.desc(),
+            GatewayUsageEventORM.event_id.desc(),
+        )
+    )
+    rows, has_more = fetch_page(session, stmt, limit=limit, offset=off)
+    items = [
+        AuthFailureOut(
+            event_id=row.event_id,
+            started_at_ms=row.started_at_ms,
+            completed_at_ms=row.completed_at_ms,
+            duration_ms=row.duration_ms,
+            http_status=row.http_status,
+            source_addr=row.source_addr or "",
+            http_method=row.http_method or "",
+            http_path=row.http_path or "",
+            user_agent_name=row.user_agent_name or "",
+            error=row.error or "",
+            trace_id=row.correlation_key or "",
+        )
+        for row in rows
+    ]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 

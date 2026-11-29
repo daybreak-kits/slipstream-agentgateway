@@ -54,7 +54,7 @@ AGENTGATEWAY_DOWNLOAD_URL=https://gh-proxy.com/https://github.com/agentgateway/a
 
 - 转发目标写 `http://127.0.0.1:3700`，并传 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`，否则登录跳转与审计里的来源地址会错。
 - 关响应缓冲（nginx 的 `proxy_buffering off`，Caddy 默认透传）：模型试验是 SSE 流，被代理攒着就看不到增量。
-- 上传上限放到 8 MB（nginx 的 `client_max_body_size 8m`）：`/admin/prices/import` 允许 8 MB，其余接口 2 MB。
+- 上传上限放到 8 MB（nginx 的 `client_max_body_size 8m`）：`/api/v1/prices/import` 允许 8 MB，其余接口 2 MB。
 - HTTPS 在 `.env` 设 `SLIPSTREAM_COOKIE_SECURE=1`，并把 `SLIPSTREAM_SECRET_KEY` 换成随机值（`openssl rand -hex 32`）。管理台与接口必须同主机名，否则 SameSite=Lax 的会话 cookie 不会被带上。
 - 确定要直接暴露 3700（只建议受信网络）时，把 compose 里的 `127.0.0.1:` 前缀去掉；同时自己加 TLS 并设 `SLIPSTREAM_COOKIE_SECURE=1`，否则会话 cookie 与口令明文过网。
 
@@ -67,11 +67,11 @@ AGENTGATEWAY_DOWNLOAD_URL=https://gh-proxy.com/https://github.com/agentgateway/a
 ```bash
 curl -sS -c /tmp/slipstream.cookies -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin"}' \
-  http://127.0.0.1:3700/admin/auth/login
+  http://127.0.0.1:3700/api/v1/auth/login
 
 curl -sS -b /tmp/slipstream.cookies -H 'Content-Type: application/json' \
   -d '{"reason":"first docker deploy"}' \
-  http://127.0.0.1:3700/admin/config/apply
+  http://127.0.0.1:3700/api/v1/config/apply
 ```
 
 下发成功后 `gateway` 日志应出现 `loaded config from File("/data/ag-config/config.yaml")` 和 `started bind bind="bind/3600"`。在此之前 gateway 保持等待是预期行为。
@@ -86,7 +86,7 @@ curl -sS -b /tmp/slipstream.cookies -H 'Content-Type: application/json' \
 | `SLIPSTREAM_AG_STATS_ADDR` | `off` | Prometheus 指标。不需要就不开。 |
 | `SLIPSTREAM_AG_READINESS_ADDR` | `off` | 就绪探针。compose 用 HTTP 健康检查，不需要。 |
 
-原生部署（两个部件同机）默认是 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`。改地址后：`docker compose up -d` 让 `app` 重新读 `.env`，再到管理台「保存并下发」（或 `POST /admin/config/apply`），三项会写进渲染出的配置；换了监听没生效时重启 `gateway` 容器。管理接口默认不关：用户平台要靠它确认下发是否生效。
+原生部署（两个部件同机）默认是 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`。改地址后：`docker compose up -d` 让 `app` 重新读 `.env`，再到管理台「保存并下发」（或 `POST /api/v1/config/apply`），三项会写进渲染出的配置；换了监听没生效时重启 `gateway` 容器。管理接口默认不关：用户平台要靠它确认下发是否生效。
 
 ## 遥测地址与共享令牌
 
@@ -111,7 +111,7 @@ docker compose exec db psql -U slipstream -d slipstream -c 'select count(*) from
 docker compose exec app python -c "import psycopg; print(psycopg.__version__)"
 ```
 
-用户平台日志里不应出现 SQLite 路径；`/api/v1/health` 应返回 `{"status":"ok"}`（适配器名与基座网关端口在登录后的 `/api/v1/gateway/runtime`）。W8 修复后 `/admin/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
+用户平台日志里不应出现 SQLite 路径；`/api/v1/health` 应返回 `{"status":"ok"}`（适配器名与基座网关端口在登录后的 `/api/v1/gateway/runtime`）。W8 修复后 `/api/v1/usage/pull` 在 Postgres 上可正常把 agentgateway 的 request_logs 增量写入 `gateway_usage_events`。
 
 ## 基座网关
 
@@ -145,5 +145,5 @@ docker compose down -v       # 删除 Postgres 与配置数据，重新初始化
 - 生产环境还要给 `appdata`、Postgres 卷做备份。
 - 真实上游需要可访问的公网/内网地址；基座网关容器与上游之间的 TLS 证书由管理台配置的 `tls.root` 提供。
 - 若只验证用户平台，可先不配置基座网关；`gateway` 会保持等待状态，不影响管理台。
-- 已知限制：`/admin/config/status` 的 `listening` 字段对真实 agentgateway 适配器目前恒为 false（SPI 的 status 未设置 listening）；配置是否生效应以 `config_hash` 与 `active_revision` 为准，不影响基座网关。
+- 已知限制：`/api/v1/config/status` 的 `listening` 字段对真实 agentgateway 适配器目前恒为 false（SPI 的 status 未设置 listening）；配置是否生效应以 `config_hash` 与 `active_revision` 为准，不影响基座网关。
 - 已知限制：Docker 里使用日志的尝试链依赖上面「遥测地址与共享令牌」的三项；旧版 `docker-compose.yml` 或自己拼的编排没设这三项时，基座网关会把遥测推到自己的回环，尝试链为空（2026-11-26 已用隔离容器实测：回环收不到、改 `http://app:4318` 后收得到）。

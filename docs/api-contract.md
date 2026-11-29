@@ -1,4 +1,4 @@
-# Slipstream 用户平台 API 契约（六期现行稿）
+# Slipstream 用户平台 API 契约（十期现行稿，W10 review-12）
 
 用户平台 base URL：`http://127.0.0.1:3700`
 
@@ -8,12 +8,12 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`w7/t14-docs-gates`（2026-11-22，W7 ticket 01 至 13 全部合入 `w7/integration`，本票做文档与全量验收收口）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`；W6 新增 `GET /api/v1/system-status`；W7 删除厂商域后路径/操作比 W6 基线 100/134 各减 4，ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
+> 基线：`main`（2026-11-29，W10 review-12）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
 `web/src/generated/contract.ts`，`--check` 在 CI/本地防止手改。凡前端调用与两者不符，按前端 bug
-处理（t7 改），不为旧路径加兼容层：旧的 `/api/v1/...` 前缀在十期（W10，ADR-039）全部迁到
+处理（t7 改），不为旧路径加兼容层：旧的 `/admin/...` 前缀在十期（W10，ADR-039）全部迁到
 `/api/v1/...`（含下面四个 task-170 补齐入口），没有兼容别名。
 
 二期同步（历史）：真实认证、三角色 RBAC、字段级金额权限、上游多密钥、策略/护栏/MCP 可编辑（ticket 02/03/09/11）；计费/价目/看板/日志/设置/账单/用户层级（ticket 04/05/06/10/12/13/14/16/17）；seed 与 priority 迁移（ticket 19）。
@@ -50,7 +50,7 @@
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
   会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
-- 角色：内置 `admin`（管理用户，全部 37 个权限）、`customer`（客户）、`reseller`（分销商）；
+- 角色：内置 `admin`（管理用户，全部 38 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
   W6/21 起旧 key `user`/`agent` 不再保留 alias（owner/operator/viewer 同次折叠，权限不变）；
   十期起不提供表结构升级（ADR-032），旧库按 README「旧库升级」删库重建，迁移脚本已删除。
@@ -656,6 +656,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
 | GET | /api/v1/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
 | GET | /api/v1/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
+| GET | /api/v1/auth-failures?from_ms=&to_ms=&page_size=&offset= | 权限 `auth_failures:read`（仅管理员）。AG 客户端认证失败审计，按 started_at_ms 倒序；item={event_id,started_at_ms,completed_at_ms,duration_ms,http_status,source_addr,http_method,http_path,user_agent_name,error,trace_id}；没有模型/用户/词元/金额，不含请求体；默认 /api/v1/logs 排除这些行。 |
 | GET | /api/v1/logs/{event_id}/attempts | 权限 `logs:read`。路由链（ADR-028）：`{event_id, correlation_key, attempts:[{attempt, upstream_id, upstream_name, upstream_key_seq, model, status_code, error_type, error_message, duration_ms, outcome, started_at_ms}]}`，attempts 按 attempt 升序（1 起）；无尝试记录或日志无关联键 → 200 空列表；event 不存在 → 404 `NOT_FOUND`。数据来源：适配器遥测归一化的 `request_attempts` 表（AG 适配器内部 OTLP 采集，AttemptSink 写入），系统层不接触 OTel |
 
 列表/详情共用的行字段（**主键名是 `event_id`，不是 `id`**）：
@@ -731,7 +732,7 @@ body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 | GET /admin/billing/requests | GET /admin/usage/events（请求视角）或 GET /admin/cost/entries（成本视角） | 按页面语义选一个 |
 | GET /admin/billing/revenue | GET /admin/reports/trend?metric=charge_micro + GET /admin/charge/entries | 营收页改报表接口 |
 | GET /admin/config-revisions | GET /admin/config/revisions | 改点号路径 |
-| GET /admin/audit-logs | 本文 2.4 | 已补齐 |
+| GET /api/v1/audit-logs | 本文 2.4 | 已补齐 |
 | GET /admin/settings | 本文 2.1 | 已补齐 |
 | GET /admin/settings/schema | 本文 2.2 | 已补齐 |
 | GET /admin/overview | 本文 1（= reports/overview） | 已补齐 |
@@ -900,7 +901,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：89 条路径 / 119 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：90 条路径 / 120 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -912,6 +913,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/api-keys/{key_id}/rotate` | Rotate Key | `apikeys:write` |
 | PATCH | `/api/v1/api-keys/{key_id}/status` | Patch Key Status | `apikeys:write` |
 | GET | `/api/v1/audit-logs` | List Audit Logs | `audits:read` |
+| GET | `/api/v1/auth-failures` | List Auth Failures | `auth_failures:read` |
 | POST | `/api/v1/auth/change-password` | Change Password | 无 |
 | POST | `/api/v1/auth/login` | Login | 无 |
 | POST | `/api/v1/auth/logout` | Logout | 无 |

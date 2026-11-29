@@ -44,7 +44,7 @@
 - **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到基座网关内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
 - **下发安全链**：文档 → GatewayIR → `validate_gateway_ir` → `adapter.validate` → `adapter.render` 的 dry-run，再用 pinned AG `--validate-only` 预校验候选配置，全部通过才原子替换；任一步失败返回 422，不落盘、不静默丢弃。
 - **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由用户平台账本权威，基座网关 localRateLimit 只做单实例快速拦截（ADR-007/011）。
-- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（37 个权限键、三角色 + 自建角色、字段级金额裁剪）。
+- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（38 个权限键、三角色 + 自建角色、字段级金额裁剪）。
 - **管理台**：Vite + React 19 + TypeScript strict；生产构建 `web/dist` 由用户平台 3700 同源托管，开发期用 5173。管理台能力（W5 至 W9）：日志请求尝试链（模型列两行 +「N 次尝试」popover）、分流图隐藏阶段（后端投影）、公开模型单页（单 PATCH 整页保存 + 成员 chip）、上游模型 100vh 抽屉与模型测试（走基座网关、日志回读）/逐把密钥测试、冷却单次/周期互斥（409，ADR-027）、表格操作列 sticky/头身对齐、语义色五档 + 字段级脏标记 + 统一 toast、看板 8 KPI 卡。
 
 ## 快速开始
@@ -411,7 +411,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 |---|---|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
 | [SECURITY.md](SECURITY.md) | 怎么报告安全问题；上线前必须改的默认值清单 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-045 决策记录（含状态与取代关系） |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-046 决策记录（含状态与取代关系） |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | 术语表（现行口径与页面清单） |
 | [docs/api-contract.md](docs/api-contract.md) | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
 | [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md) | 系统层与基座网关的边界契约、import/词表规则 |
@@ -451,7 +451,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 - **只支持单进程**：用 `--workers` 或多副本启动会被配置目录上的单进程锁拒绝（中文报错）。后台任务与遥测接收端都按单进程设计，不要用多进程或多副本分摊负载。
 - 控制台登录为 DB 会话（httpOnly + SameSite=Lax cookie，固定 7 天绝对过期、不随操作续期）；生产必须设 `SLIPSTREAM_COOKIE_SECURE=1` 并使用 HTTPS。
 - 演示账号与默认密钥仅用于本地开发；生产覆盖 `SLIPSTREAM_SECRET_KEY`、`SLIPSTREAM_ADMIN_PASSWORD` 并轮换所有密钥。上线前必须改的完整清单见 [SECURITY.md](SECURITY.md)。
-- 十期（W10）边界：余额停用有滞后（用量约 60 秒回流，最多多放行约一分钟）；停用后客户端只看到 401，与密钥写错无法区分；待补价是事后补扣，补价前的请求按新价格补扣；图片类调用在基座网关 1.7.0 不记词元，账本覆盖不到；用量游标在基座网关重启清库时可能跳过事件。
+- 十期（W10）边界：余额停用有滞后（用量回流默认 10 秒，可在运营设置按 5 至 300 秒调整，最多多放行一个周期）；停用后客户端只看到 401，与密钥写错无法区分；这类客户端认证失败单独进入「认证失败」审计，不占使用日志、不计费。待补价是事后补扣，补价前的请求按新价格补扣；图片类调用在基座网关 1.7.0 不记词元，账本覆盖不到；用量游标在基座网关重启清库时可能跳过事件。
 
 ## License
 

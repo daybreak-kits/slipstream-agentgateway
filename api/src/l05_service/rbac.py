@@ -76,6 +76,7 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission("ledger:read", "查看账本", "计费"),
     # 用量
     Permission("logs:read", "查看调用日志", "用量"),
+    Permission("auth_failures:read", "查看认证失败", "用量", "AG 客户端密钥认证失败的安全审计"),
     Permission("logs:pull", "拉取上游用量", "用量"),
     Permission("reports:read", "查看报表与看板", "用量"),
     # 账号

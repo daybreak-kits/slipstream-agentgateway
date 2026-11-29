@@ -5,7 +5,11 @@
  * 类型（后端这些路由返回 dict，未声明 response_model），attempts/query-syntax 用生成契约。
  */
 
-import type { LogAttemptsOut, LogQuerySyntaxOut } from "@/generated/contract";
+import type {
+  ListEnvelope_AuthFailureOut_,
+  LogAttemptsOut,
+  LogQuerySyntaxOut,
+} from "@/generated/contract";
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
 
 import type { OperationOptions } from "../types";
@@ -22,8 +26,19 @@ export interface LogListQuery {
   hasError?: boolean;
 }
 
+export interface AuthFailureListQuery {
+  pageSize: number;
+  offset: number;
+  fromMs?: number;
+  toMs?: number;
+}
+
 export interface LogsOperations {
   list(query: LogListQuery, options?: OperationOptions): Promise<LogListResponse>;
+  authFailures(
+    query: AuthFailureListQuery,
+    options?: OperationOptions,
+  ): Promise<ListEnvelope_AuthFailureOut_>;
   detail(eventId: string, options?: OperationOptions): Promise<LogDetail>;
   payload(eventId: string, options?: OperationOptions): Promise<LogPayload>;
   attempts(eventId: string, options?: OperationOptions): Promise<LogAttemptsOut>;

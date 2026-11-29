@@ -23,6 +23,7 @@ import type {
   LogQuerySyntaxOut,
   HeatmapReportOut,
   LatencyReportOut,
+  ListEnvelope_AuthFailureOut_,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
   TimeseriesReportOut,
@@ -52,7 +53,7 @@ import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiErro
 import type { ControlPlane } from "./operations";
 import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
 import type { AvailabilityPatchResult, ModelsOperations } from "./operations/models";
-import type { LogListQuery, LogsOperations } from "./operations/logs";
+import type { AuthFailureListQuery, LogListQuery, LogsOperations } from "./operations/logs";
 import type {
   BalanceResult,
   CreatedUser,
@@ -905,6 +906,19 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
         options,
       });
       return unwrapList(payload);
+    },
+    authFailures: async (query: AuthFailureListQuery, options) => {
+      const params = new URLSearchParams({
+        page_size: String(query.pageSize),
+        offset: String(query.offset),
+      });
+      if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
+      if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
+      return request<ListEnvelope_AuthFailureOut_>({
+        method: "GET",
+        path: "/api/v1/auth-failures?" + params.toString(),
+        options,
+      });
     },
     detail: (eventId, options) =>
       request<LogDetail>({ method: "GET", path: one(eventId), options }),

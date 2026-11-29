@@ -9,6 +9,7 @@ means "this job has not run yet".
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -32,6 +33,22 @@ JOB_LABELS: dict[str, str] = {
 
 #: A pull that has not succeeded for this long is a timeout, not "never ran".
 USAGE_PULL_TIMEOUT_MS = 5 * 60 * 1000
+
+#: l07 owns the runner; l06 only knows this neutral callback. Wiring registers
+#: the live interval update at import, so the API never imports a higher layer.
+LiveIntervalUpdater = Callable[[Any, Any, float], None]
+_live_interval_updater: LiveIntervalUpdater | None = None
+
+
+def register_interval_updater(updater: LiveIntervalUpdater) -> None:
+    global _live_interval_updater
+    _live_interval_updater = updater
+
+
+def update_live_interval(runner: Any, session_factory: Any, seconds: float) -> None:
+    """Best-effort live runner update after settings save; DB remains the truth."""
+    if _live_interval_updater is not None:
+        _live_interval_updater(runner, session_factory, seconds)
 
 
 def _iso(stamp_ms: int) -> str:

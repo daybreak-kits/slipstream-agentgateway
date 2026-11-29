@@ -63,9 +63,10 @@ def test_admin_role_is_all_permissions() -> None:
 
 
 def test_registry_retires_the_two_admins_keys() -> None:
-    """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37。"""
-    assert len(rbac.PERMISSIONS) == 37
-    assert len(rbac.PERMISSION_KEYS) == 37
+    """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37；
+    W10 review-12 增加 auth_failures:read，37 -> 38。"""
+    assert len(rbac.PERMISSIONS) == 38
+    assert len(rbac.PERMISSION_KEYS) == 38
     for retired in RETIRED_PERMISSION_KEYS:
         assert retired not in rbac.PERMISSION_KEYS
 

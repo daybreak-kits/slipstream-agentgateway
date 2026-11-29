@@ -8,7 +8,7 @@ import type { LogDetail, LogPayload } from "@/components/logs/types";
 
 import { ApiError } from "./errors";
 import * as fixtures from "./memory/fixtures";
-import type { LogListQuery, LogsOperations } from "./operations/logs";
+import type { AuthFailureListQuery, LogListQuery, LogsOperations } from "./operations/logs";
 
 function paramsOf(query: LogListQuery): URLSearchParams {
   const params = new URLSearchParams({
@@ -40,6 +40,11 @@ export function createMemoryLogs(): LogsOperations {
         total_capped: false,
         next_offset: page.next_offset,
       };
+    },
+    authFailures: async (query: AuthFailureListQuery) => {
+      // Mock mode has no gateway auth-failure stream; keep the shape stable.
+      void query;
+      return { items: [], total: 0, total_capped: false, next_offset: null };
     },
     detail: async (eventId) => requireLog(eventId),
     payload: async (eventId) => {

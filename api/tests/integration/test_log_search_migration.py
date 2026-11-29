@@ -28,6 +28,39 @@ def _alembic_config(engine) -> Config:
     return config
 
 
+def _insert_legacy_event(
+    engine, *, event_id: str, correlation_key: str, requested_model: str
+) -> None:
+    """Insert a 0001/0002-era usage row without the review-12 columns.
+
+    The ORM now carries is_auth_failure/source fields, but this row must exist
+    before migration 0006 so the test still proves the FTS backfill, not a
+    post-head insert.
+    """
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO gateway_usage_events "
+                "(event_id, started_at_ms, completed_at_ms, duration_ms, "
+                "time_to_first_token_ms, http_status, requested_model, public_model, "
+                "request_upstream_model, upstream_model, upstream_name, api_key_name, "
+                "input_tokens, output_tokens, total_tokens, cache_read_tokens, "
+                "cache_write_tokens, error, has_payload, is_stream, correlation_key, "
+                "ingested_at_ms, cost_status, cost_currency, charge_status, charge_currency) "
+                "VALUES (:event_id, :started, :completed, 10, 0, 200, :requested, "
+                "'legacy-flagship', '', 'glm-5.3', '旧上游', '', 1, 0, 1, 0, 0, "
+                "'升级前错误', 1, 0, :corr, :started, '', '', '', '')"
+            ),
+            {
+                "event_id": event_id,
+                "started": _T,
+                "completed": _T + 10,
+                "requested": requested_model,
+                "corr": correlation_key,
+            },
+        )
+
+
 def _keyword_ids(engine, keyword: str) -> set[str]:
     factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
     clauses = log_query.keyword_filter_clauses([keyword], dialect=engine.dialect.name)
@@ -59,10 +92,10 @@ def _index_columns(engine, name: str) -> list[str]:
         return [part.strip() for part in inside.split(",")]
 
 
-def test_head_is_migration_0005(engine_and_sessionmaker):
+def test_head_is_migration_0006(engine_and_sessionmaker):
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0005"
-    assert current_revision(engine) == "0005"
+    assert head_revision() == "0006"
+    assert current_revision(engine) == "0006"
 
 
 def test_upgrade_from_0001_backfills_the_index():
@@ -73,25 +106,11 @@ def test_upgrade_from_0001_backfills_the_index():
 
         factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
         with factory() as session:
-            session.add(
-                GatewayUsageEventORM(
-                    event_id="evt_old",
-                    started_at_ms=_T,
-                    completed_at_ms=_T + 10,
-                    duration_ms=10,
-                    time_to_first_token_ms=0,
-                    http_status=200,
-                    requested_model="迁移前中文记录",
-                    public_model="legacy-flagship",
-                    upstream_model="glm-5.3",
-                    upstream_name="旧上游",
-                    input_tokens=1,
-                    output_tokens=0,
-                    total_tokens=1,
-                    error="升级前错误",
-                    has_payload=True,
-                    correlation_key="trace-old",
-                )
+            _insert_legacy_event(
+                engine,
+                event_id="evt_old",
+                correlation_key="trace-old",
+                requested_model="迁移前中文记录",
             )
             session.add(
                 UsageEventPayloadORM(

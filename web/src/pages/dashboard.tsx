@@ -59,7 +59,9 @@ export function DashboardPage() {
             调用量、词元、成本与花费
             {currency ? ` · 金额币种 ${currency}` : ""}
             {timezone ? ` · 时区 ${timezone}` : ""}
-            <span className="block text-2xs text-faint">数据约 60 秒更新一次。</span>
+            <span className="block text-2xs text-faint">
+              数据随用量回流更新（默认 10 秒，可在运营设置调整）。
+            </span>
           </>
         }
         actions={

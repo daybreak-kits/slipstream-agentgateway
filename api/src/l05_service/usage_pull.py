@@ -70,7 +70,7 @@ def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
     state.pop(OFFLINE_SINCE_KEY, None)
     put_job_state(session, JOB_USAGE_PULL, state)
     # W6 ticket 71: the dashboard's cached payloads are only valid inside one
-    # pull interval (the "数据约 60 秒更新一次" promise), so a successful pull -
+    # pull interval (default 10 seconds, configurable), so a successful pull -
     # which also ran the billing/待补价 pass above - drops them. Clearing before
     # the caller's commit is safe: a rollback only discards cache entries, it
     # never serves a stale one.

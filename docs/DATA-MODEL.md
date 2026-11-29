@@ -187,12 +187,15 @@
 | `api_key_id`、`api_key_name` | 连接密钥（外键，删密钥置空）、密钥名快照 |
 | `input_tokens`、`output_tokens`、`total_tokens`、`cache_read_tokens`、`cache_write_tokens` | 词元数 |
 | `error`、`has_payload`、`is_stream`、`correlation_key`、`ingested_at_ms` | 错误、附件标记、流式、关联键、入库时间 |
+| `is_auth_failure` | AG 客户端密钥认证失败（401 且无 `agentgateway_user`）；认证审计事实，不是使用/计费事实 |
+| `source_addr`、`http_path`、`http_method`、`user_agent_name` | 认证失败来源；仅从 AG `attributes_json` 归一化，不存请求体 |
 | `billed_at_ms`、`cost_status`、`cost_amount_micro`、`cost_currency` | 成本组；`billed_at_ms` 空表示未计费 |
 | `charge_status`、`charge_amount_micro`、`charge_currency`、`charge_user_id` | 收费组；失败请求无收费；`charge_user_id` 外键，有收费时禁止删用户 |
 
-- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）等。
+- 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）、复合 `(is_auth_failure, started_at_ms)`（认证失败审计流）等。
 - 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
-- 读：日志、报表、账单、用量归因、不完整定价列表。
+- 读：日志、报表、账单、用量归因、不完整定价列表；`is_auth_failure` 行由 `GET /api/v1/auth-failures` 读取，默认使用日志排除。
+- 认证失败：AG 在客户端认证阶段拒绝，无模型/密钥/词元，因此不进入路由、不计费、不计入使用日志；历史 401 行由迁移 0006 回填。它能区分“认证失败”，但**不能区分密钥写错与密钥被停用/余额挂起**，文案不得断言“密钥无效”。
 - 保留：长期保留，不设上限；删配置行时由后台任务（`usage_cleanup`）分批清掉对应历史与同链尝试（W6 票 70 / ADR-033）。
 - 为什么两列不是外键：级联删除一个挂约 10 万事件的模型在 SQLite 上要 10 秒量级，不能挡在删除请求里；事件里另有名称快照，清理期间报表/日志照常显示（兜底文案是「已删除的模型」），`ledger_entries.ref_id` 不跟着删。
 
