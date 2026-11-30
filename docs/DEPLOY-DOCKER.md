@@ -2,7 +2,7 @@
 
 这是一套从 **git clone 后直接启动** 的部署形态。旧版默认值曾在 Ubuntu WSL2 + Docker 29.7.2 + Compose v5.5.0 上实测过；后来默认值改过（3700 只发布到宿主回环、遥测推送目标改成容器服务名、基座网关三个监听改地址或关闭）。**新默认值已于 2026-11-26 用隔离的 `slw10-probe` 项目做过对照实测**：回环目标时尝试链不新增，改 `http://app:4318` 后新增；用户已有容器未动，前后快照一致。
 
-- 用户平台 HTTP（管理台 + 管理接口）：容器内 `0.0.0.0:3700`，宿主只发布到 `127.0.0.1:3700`（端口可用 `SLIPSTREAM_PORT` 改）；远程访问经同一台机器的反向代理，见「反向代理与 HTTPS」。
+- 用户平台 HTTP（管理台 + 管理接口）：容器内 `0.0.0.0:3700`，宿主默认只发布到 `127.0.0.1:3700`（端口用 `SLIPSTREAM_PORT` 改，发布地址用 `SLIPSTREAM_BIND_ADDR` 改）；远程访问经反向代理，见「反向代理与 HTTPS」。
 - PostgreSQL 16：用户平台主数据、账本、日志查询全部走 Postgres。
 - agentgateway 1.7.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与基座网关容器使用。
 - 基座网关容器默认等待 `/data/ag-config/config.yaml` 出现后启动；首次需要先在管理台保存并下发配置。
@@ -10,6 +10,7 @@
 - 遥测：基座网关把 OTLP 推到 `http://app:4318`（容器内用服务名 `app`），接收端绑 `0.0.0.0`，共享令牌占位值必须改；见「遥测地址与共享令牌」。
 - 默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时显式设为 `1`。
 - 2026-11-30 用当前 Dockerfile 重建镜像，并在隔离项目 `slipstream-doc-test` 启动 `app`/`db`（宿主 3711）验证：迁移自动跑到 `0006`，`/api/v1/health`、登录均返回 200（另以 `SLIPSTREAM_DOCS_ENABLED=true` 验证 `/docs` 200）；未配置公开模型时 `gateway` 保持等待是预期。真实上游请求未在本次隔离验证中覆盖。
+- 2026-11-30 另做了一次跨 Docker daemon 的反向代理验证：WSL2 的 `ubuntu-pre` 里 Caddy 用 `host.docker.internal:3700` 转发；默认回环绑定时连接失败，设 `SLIPSTREAM_BIND_ADDR=0.0.0.0` 重建 `app` 后 `/api/v1/health` 返回 200。
 
 ## 启动
 
@@ -49,15 +50,20 @@ AGENTGATEWAY_DOWNLOAD_URL=https://gh-proxy.com/https://github.com/agentgateway/a
 
 ## 反向代理与 HTTPS
 
-`docker-compose.yml` 只把 3700 发布到宿主回环（`127.0.0.1:${SLIPSTREAM_PORT:-3700}:3700`），别的机器直连不到。远程访问时让同一台机器上的 nginx 或 Caddy 终结 TLS，再转发到 `127.0.0.1:3700`；完整示例（nginx 含 80 跳 443、Caddy 三行）见仓库 README 的「Docker 部署」。
+`docker-compose.yml` 默认把 3700 发布到宿主回环（`${SLIPSTREAM_BIND_ADDR:-127.0.0.1}:${SLIPSTREAM_PORT:-3700}:3700`），别的机器直连不到。
+
+- 代理与用户平台在同一台宿主机、且代理用 host 网络：转发到 `127.0.0.1:3700`。
+- 代理在另一个 Docker 网络或 WSL 发行版：宿主的 `127.0.0.1` 在代理容器里不可达。把 `.env` 的 `SLIPSTREAM_BIND_ADDR` 设为 `0.0.0.0`（或宿主网关地址，如 `172.17.0.1`），代理目标用 `host.docker.internal:3700`，并用防火墙只放行代理所在网段。
+
+完整示例（nginx 含 80 跳 443、Caddy 三行）见仓库 README 的「Docker 部署」。
 
 代理侧几条硬要求：
 
-- 转发目标写 `http://127.0.0.1:3700`，并传 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`，否则登录跳转与审计里的来源地址会错。
+- 转发目标按上面的网络形态选择 `http://127.0.0.1:3700` 或 `http://host.docker.internal:3700`，并传 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`，否则登录跳转与审计里的来源地址会错。
 - 关响应缓冲（nginx 的 `proxy_buffering off`，Caddy 默认透传）：模型试验是 SSE 流，被代理攒着就看不到增量。
 - 上传上限放到 8 MB（nginx 的 `client_max_body_size 8m`）：`/api/v1/prices/import` 允许 8 MB，其余接口 2 MB。
 - HTTPS 在 `.env` 设 `SLIPSTREAM_COOKIE_SECURE=1`，并把 `SLIPSTREAM_SECRET_KEY` 换成随机值（`openssl rand -hex 32`）。管理台与接口必须同主机名，否则 SameSite=Lax 的会话 cookie 不会被带上。
-- 确定要直接暴露 3700（只建议受信网络）时，把 compose 里的 `127.0.0.1:` 前缀去掉；同时自己加 TLS 并设 `SLIPSTREAM_COOKIE_SECURE=1`，否则会话 cookie 与口令明文过网。
+- 确定要直接暴露 3700（只建议受信网络）时，把 `.env` 的 `SLIPSTREAM_BIND_ADDR` 改为 `0.0.0.0`；同时自己加 TLS 并设 `SLIPSTREAM_COOKIE_SECURE=1`，否则会话 cookie 与口令明文过网。
 
 > 来源地址：uvicorn 默认只信任来自 `127.0.0.1` 的 `X-Forwarded-For`。经 Docker 端口发布进来的请求在容器里看到的是网桥地址，所以审计记录里的来源地址可能都一样；登录限流另有按用户名的全局计数兜底。
 

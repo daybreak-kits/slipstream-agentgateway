@@ -177,9 +177,9 @@ docker compose up -d --build
 
 ### 只从本机访问，对外走反向代理
 
-`docker-compose.yml` 只把用户平台的 3700 发布到宿主回环（`127.0.0.1:${SLIPSTREAM_PORT:-3700}:3700`），其它机器直接访问不到。`gateway` 的 3600 照旧发布到所有网卡，因为客户端要打它。
+`docker-compose.yml` 默认只把用户平台的 3700 发布到宿主回环（`${SLIPSTREAM_BIND_ADDR:-127.0.0.1}:${SLIPSTREAM_PORT:-3700}:3700`），其它机器直接访问不到。`gateway` 的 3600 照旧发布到所有网卡，因为客户端要打它。
 
-远程访问管理台时，让同一台机器上的反向代理终结 TLS，再转发到 `127.0.0.1:3700`。nginx 最小示例（证书路径换成自己的）：
+远程访问管理台时，让反向代理终结 TLS，再转发到 3700。代理在宿主机上（host 网络）时用 `127.0.0.1:3700`；代理在**另一个 Docker 网络或 WSL 发行版**里时，宿主的回环地址在代理容器里不可达，需要把 `.env` 的 `SLIPSTREAM_BIND_ADDR` 设为 `0.0.0.0`（或宿主网关地址，如 `172.17.0.1`），并限制宿主防火墙，只允许代理所在网段访问 3700。nginx 最小示例（证书路径换成自己的）：
 
 ```nginx
 server {
@@ -213,6 +213,7 @@ Caddy 只要三行（自动申请证书，流式响应默认透传）：
 
 ```caddyfile
 slipstream.example.com {
+    # 代理在另一 Docker 网络时改成 host.docker.internal:3700
     reverse_proxy 127.0.0.1:3700
 }
 ```
@@ -236,15 +237,14 @@ echo "SLIPSTREAM_SECRET_KEY=$(openssl rand -hex 32)" >> .env
 
 ### 想直接暴露 3700
 
-把 `app` 的端口发布改成所有网卡（去掉 `127.0.0.1:` 前缀）：
+把 `.env` 的 `SLIPSTREAM_BIND_ADDR` 从 `127.0.0.1` 改成 `0.0.0.0`（默认已由 compose 读取，不需要改 YAML）：
 
-```yaml
-  app:
-    ports:
-      - "${SLIPSTREAM_PORT:-3700}:3700"
+```bash
+# .env
+SLIPSTREAM_BIND_ADDR=0.0.0.0
 ```
 
-只建议在受信网络里这么做。跨网段访问要自己加 TLS（见上）并设 `SLIPSTREAM_COOKIE_SECURE: "1"`；否则会话 cookie 和登录口令都明文过网。
+只建议在受信网络里这么做。跨网段访问要自己加 TLS（见上）并设 `SLIPSTREAM_COOKIE_SECURE=1`；否则会话 cookie 和登录口令都明文过网。
 
 ### 基座网关自带的三个监听
 
@@ -334,6 +334,7 @@ slipstream-agentgateway/
 | `SLIPSTREAM_AG_BINARY` | 自动探测 | pinned AG `--validate-only` 闸门；设空字符串禁用闸门（会在 apply 记录） |
 | `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 落库加密主密钥，生产必须覆盖 |
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `1` |
+| `SLIPSTREAM_BIND_ADDR` | `127.0.0.1` | 仅 compose：app 的 3700 在宿主上的发布地址；反向代理在另一 Docker 网络/WSL 发行版时设 `0.0.0.0` 或宿主网关地址，并限制防火墙 |
 | `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开后暴露 `/docs`、`/redoc` 与 `/openapi.json`；只对受信来源开放，用完关掉 |
 | `SLIPSTREAM_JOBS_ENABLED` | `true` | `0` 关闭进程内定时任务（测试/独立 worker） |
 | `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` | `admin` / `admin` | 仅首次无管理员时用于 bootstrap（ADR-019），之后只认 DB |

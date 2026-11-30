@@ -21,7 +21,7 @@
 | `SLIPSTREAM_ADMIN_PASSWORD` | `admin` | 空库首次启动会用它建唯一的全权限管理用户 | 改成强口令；账号建好后环境变量不再被读取，之后改密走界面或重置接口 |
 | 演示 seed 的 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` | `admin12345`（Docker 样例显式覆盖为 `admin`） | 演示账号是公开口令 | 生产不要跑 demo seed（`SLIPSTREAM_SEED_DEMO=0`）；确需演示数据则改成随机口令，并以实际 `.env` 为准 |
 | `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开会暴露 `/docs`、`/redoc` 与 `/openapi.json`，后者列出全部内部路由 | 保持关闭；确需交互文档时只对受信来源开放，用完关掉 |
-| 监听地址 `SLIPSTREAM_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR` | 原生默认全部只绑回环；Docker 样例把遥测绑 `0.0.0.0`、网关管理绑 `0.0.0.0:15000`（均只在容器网络，compose 不发布） | 绑到 `0.0.0.0` 会把用户平台或基座网关管理面暴露到局域网 | 原生保持回环；Docker 不要给 15000/4318 加 `ports`；对外只暴露反向代理的 443，由代理转发到 3700 |
+| 监听地址 `SLIPSTREAM_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR`；compose 发布地址 `SLIPSTREAM_BIND_ADDR` | 原生默认全部只绑回环；Docker 样例把遥测绑 `0.0.0.0`、网关管理绑 `0.0.0.0:15000`（均只在容器网络，compose 不发布）；app 的 3700 默认只发布到宿主 `127.0.0.1` | 绑到 `0.0.0.0` 会把用户平台或基座网关管理面暴露到局域网；把 `SLIPSTREAM_BIND_ADDR` 设为 `0.0.0.0` 同样会让 3700 出现在宿主所有网卡 | 原生保持回环；Docker 不要给 15000/4318 加 `ports`；对外只暴露反向代理的 443，由代理转发到 3700；只有反向代理在另一 Docker 网络/WSL 发行版时才设 `SLIPSTREAM_BIND_ADDR=0.0.0.0`，并用防火墙限制来源 |
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | HTTPS 下会话 cookie 仍可被明文链路带走 | 反向代理终结 TLS 时设为 `1`（Docker 里是 `SLIPSTREAM_COOKIE_SECURE=1`） |
 | `SLIPSTREAM_AG_TRACE_TOKEN` | 空（Docker 样例是占位值） | 非回环绑定时必须同时设置令牌，否则拒绝启动；占位值等同公开 | 换成随机值，并同步改基座网关侧的导出配置 |
 | `SLIPSTREAM_CORS_ORIGINS` | 只允许 `http://localhost:5173` 与 `http://127.0.0.1:5173` | 写成 `*` 会允许任意站点带用户 cookie 调管理接口（凭据模式关闭，但仍应避免） | 只列真实前端源；不要把 `*` 带上生产 |
@@ -30,7 +30,7 @@
 
 补充：
 
-- 反向代理只转发到 `127.0.0.1:3700`，并自行加 TLS、请求体上限与速率限制；用户平台自带的登录限流（默认 60 秒 5 次）不能替代边界防护。
+- 反向代理只转发到 `127.0.0.1:3700`（代理在另一 Docker 网络时用 `host.docker.internal:3700`，并限制宿主 3700 的来源），并自行加 TLS、请求体上限与速率限制；用户平台自带的登录限流（默认 60 秒 5 次）不能替代边界防护。
 - 上游密钥以密文落库，明文只在签发或揭示时返回一次；不要把 `.data_store/`、数据库备份与 `state_dir` 提交或共享。
 - 日志正文（prompt 与响应）是否落盘由运营设置 `payload_logging` 与保留天数决定；对外部署前按合规要求确认开关与保留期。
 

@@ -1,10 +1,12 @@
-# 交付说明（截至十期（W10 review-15），2026-11-30）
+# 交付说明（截至十期（W10 review-17），2026-11-30）
 
 本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
 状态：二期 ticket 01 至 22 **全部合入** `phase2/integration`；三期（W1 至 W7）、四期（多密钥平权/路由链/看板八卡等，M1 至 M4）与五期（W5 ticket 01 至 16）已合入本地 `w5/integration`；六期（W6 ticket 01 至 21）已合入本地 `w6/integration`；七期（W7 ticket 01 至 14）已合入本地 `w7/integration`；九期（W9）与十期（W10，票 01 至 77）已合入本地 `main`（票 36 的锁文件与真实 GitHub Actions 仍遗留；均未 push）。历史逐项变更见 `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md`；五期变更见 §7 与 `docs/archive/CHANGELOG-phase4.md`「五期（W5）变更记录」；六期变更见 §8；七期变更见 §9（取代关系：W7 spec 收口了 W4/W5/W6 计划中与「厂商域、用户两 Tab、成员 chip 流、状态列、登录渐变低对比」相关的旧条目，历史计划文档保留原样）。
 
 2026-11-30 review-13 至 review-15 的界面变更：客户端认证失败移入审计日志的「认证失败」Tab；上游密钥支持同位置替换；登录表单三档宽度收窄为 360/400/420；用户管理的根用户/当前账号受保护动作保留位置但禁用置灰；表格行内动作统一文案与图标，表格外的批量按钮不变。
+
+review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透传文档开关并支持数据库连接串覆盖；新增 `SLIPSTREAM_BIND_ADDR`，默认仍只发布到宿主回环，反向代理在另一个 Docker 网络/WSL 发行版时设为 `0.0.0.0`（或宿主网关地址）并限制防火墙。
 
 > 阅读提示：§1 是当前交付范围，§1.1 说明门禁结果怎么查（本文不复写用例数、接口数与包体数字）；§3、§6.2、§7.4、§8.3、§9.4、§10.4 是各期当时的验收记录，保留「验了什么」、不再写死数字；**§10 为九期（W9）交付段**，十期口径见 §1、§4.1 与 README。
 

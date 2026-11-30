@@ -62,8 +62,9 @@ services:
     volumes:
       - appdata:/data
     ports:
-      # 控制台只发布到本机回环，避免把管理面暴露到局域网。
-      - "127.0.0.1:${SLIPSTREAM_PORT:-3700}:3700"
+      # 默认只发布到本机回环。反向代理在另一个 Docker 网络/WSL 发行版时，
+      # 用 SLIPSTREAM_BIND_ADDR=0.0.0.0（或宿主网关地址）让它能转发到 3700。
+      - "${SLIPSTREAM_BIND_ADDR:-127.0.0.1}:${SLIPSTREAM_PORT:-3700}:3700"
 
   gateway:
     image: slipstream-agentgateway:local
