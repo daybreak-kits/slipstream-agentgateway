@@ -26,6 +26,7 @@ import {
   attemptPushText,
   configStatus,
   gatewayStatus,
+  isUnconfigured,
   jobRunMeta,
   jobStatusMeta,
   usageIntervalText,
@@ -81,6 +82,7 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
   }
   const gateway = gatewayStatus(runtime);
   const config = configStatus(runtime);
+  const unconfigured = isUnconfigured(runtime);
   return (
     <PanelSection
       id="system-gateway"
@@ -99,6 +101,14 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
           <AlertDescription className="text-2xs">
             顶栏只用警告色显示「无法确认」。请部署人员确认基座网关管理接口地址；启用后这里会在 15
             秒内恢复。
+          </AlertDescription>
+        </Alert>
+      ) : unconfigured ? (
+        <Alert variant="info" data-slot="gateway-unconfigured">
+          <AlertTitle>还没有首次下发配置</AlertTitle>
+          <AlertDescription className="text-2xs">
+            基座网关正在等待 config.yaml；先创建上游和公开模型并保存，系统会自动下发，这里会在 15
+            秒内变为在线。当前不是故障，启动检查里的「基座网关在线」也会在首次下发后恢复。
           </AlertDescription>
         </Alert>
       ) : !runtime.online ? (
@@ -122,9 +132,9 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         <Detail label="网关版本">{runtime.version || "未知"}</Detail>
         <Detail label="配置同步">
-          {runtime.synchronized ? "已同步" : "未同步"}
+          {unconfigured ? "未下发" : runtime.synchronized ? "已同步" : "未同步"}
           <span className="ml-1 text-2xs text-faint">
-            （{runtime.config_state_label || config.label}）
+            （{unconfigured ? "等待首次下发" : runtime.config_state_label || config.label}）
           </span>
         </Detail>
         <Detail label="最近探测">{fmtMs(runtime.checked_at_ms)}</Detail>
@@ -145,25 +155,41 @@ function StartupCheckRow({
   ok,
   detail,
   degraded,
+  waiting,
 }: {
   label: string;
   ok: boolean;
   detail: string;
   degraded?: boolean;
+  waiting?: boolean;
 }) {
   return (
     <li className="flex flex-wrap items-start gap-2 rounded-md border border-border px-2.5 py-1.5">
-      <Badge tone={ok ? "success" : "warning"}>
-        {degraded && !ok ? "降级" : ok ? "通过" : "未通过"}
+      <Badge tone={waiting ? "neutral" : ok ? "success" : "warning"}>
+        {waiting ? "待配置" : degraded && !ok ? "降级" : ok ? "通过" : "未通过"}
       </Badge>
       <span className="min-w-0 flex-1 text-2sm text-title">{label}</span>
-      {detail ? <span className="text-2xs text-faint">{detail}</span> : null}
+      {waiting ? (
+        <span className="text-2xs text-faint">尚无首次下发配置，网关等待启动</span>
+      ) : detail ? (
+        <span className="text-2xs text-faint">{detail}</span>
+      ) : null}
     </li>
   );
 }
 
 /** 启动检查：必要项是否通过、非必要项哪些降级。 */
-export function StartupStatusSection({ startup }: { startup: StartupStatus | null | undefined }) {
+export function StartupStatusSection({
+  startup,
+  unconfigured = false,
+}: {
+  startup: StartupStatus | null | undefined;
+  unconfigured?: boolean;
+}) {
+  const unexpectedDegraded =
+    startup?.degraded.filter(
+      (check) => !check.ok && !(unconfigured && check.key === "gateway_online"),
+    ).length ?? 0;
   return (
     <PanelSection
       id="system-startup"
@@ -178,8 +204,8 @@ export function StartupStatusSection({ startup }: { startup: StartupStatus | nul
             <Badge tone={startup.necessary_ok ? "success" : "danger"}>
               {startup.necessary_ok ? "必要项全部通过" : "必要项未通过"}
             </Badge>
-            <Badge tone={startup.degraded.some((check) => !check.ok) ? "warning" : "neutral"}>
-              非必要项降级 {startup.degraded.filter((check) => !check.ok).length} 项
+            <Badge tone={unexpectedDegraded > 0 ? "warning" : "neutral"}>
+              非必要项降级 {unexpectedDegraded} 项
             </Badge>
             {startup.refused ? <Badge tone="danger">启动曾被拒绝</Badge> : null}
           </div>
@@ -209,6 +235,7 @@ export function StartupStatusSection({ startup }: { startup: StartupStatus | nul
                     ok={check.ok}
                     detail={check.detail}
                     degraded
+                    waiting={unconfigured && check.key === "gateway_online" && !check.ok}
                   />
                 ))}
               </ul>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { fmtMs } from "@/lib/format";
 import { queryOptions } from "@/lib/query-options";
+import { isUnconfigured } from "@/lib/runtime-status";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
 import {
   inferField,
@@ -535,7 +536,10 @@ function RuntimeSection({
         ) : (
           <>
             <GatewayStatusSection runtime={status.data.runtime} />
-            <StartupStatusSection startup={status.data.startup} />
+            <StartupStatusSection
+              startup={status.data.startup}
+              unconfigured={isUnconfigured(status.data.runtime)}
+            />
             <JobsSection jobs={status.data.jobs} />
             <RecentApplySection
               revision={latest.data}

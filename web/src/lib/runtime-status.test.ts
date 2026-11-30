@@ -66,6 +66,21 @@ describe("顶栏运行状态（票 60 乙-3）", () => {
     expect(checkedAtText(undefined)).toBe("最近探测：-");
   });
 
+
+  it("首次下发前把等待状态显示为待配置，不冒充离线故障", () => {
+    const waiting = runtime({
+      online: false,
+      synchronized: false,
+      config_state: "abnormal",
+      config_state_label: "异常",
+      last_apply_confirmed: null,
+      last_error: "",
+    });
+    expect(gatewayStatus(waiting)).toMatchObject({ tone: "warning", label: "网关待配置" });
+    expect(configStatus(waiting)).toMatchObject({ tone: "warning", label: "配置未下发" });
+    expect(gatewayStatus(waiting).tone).not.toBe("danger");
+  });
+
   it("尝试链从未收到时显示「还没收到过」", () => {
     expect(attemptPushText(0)).toBe("还没收到过");
     expect(attemptPushText(undefined)).toBe("还没收到过");

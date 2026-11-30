@@ -103,6 +103,39 @@ describe("系统状态分区（票 60 乙-4）", () => {
     expect(html).toContain("降级");
   });
 
+
+  it("首次下发前用信息提示，不显示红色离线/异常", () => {
+    const waiting = runtime({
+      online: false,
+      synchronized: false,
+      config_state: "abnormal",
+      config_state_label: "异常",
+      last_apply_confirmed: null,
+      last_error: "",
+    });
+    const html = renderToStaticMarkup(createElement(GatewayStatusSection, { runtime: waiting }));
+    expect(html).toContain("还没有首次下发配置");
+    expect(html).toContain("网关待配置");
+    expect(html).toContain("配置未下发");
+    expect(html).not.toContain("网关离线");
+    expect(html).not.toContain("配置异常");
+
+    const startupHtml = renderToStaticMarkup(
+      createElement(StartupStatusSection, {
+        startup: {
+          ...startup,
+          degraded: [
+            { key: "gateway_online", label: "基座网关在线", ok: false, detail: "暂时连不上管理接口" },
+          ],
+        },
+        unconfigured: true,
+      }),
+    );
+    expect(startupHtml).toContain("待配置");
+    expect(startupHtml).toContain("非必要项降级 0 项");
+    expect(startupHtml).not.toContain("降级</span>");
+  });
+
   it("在线但配置没生效时单独提示，不把在线当正常", () => {
     const html = renderToStaticMarkup(
       createElement(GatewayStatusSection, {

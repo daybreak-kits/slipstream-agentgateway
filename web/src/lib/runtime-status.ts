@@ -27,6 +27,16 @@ function gatewayDetail(runtime: GatewayRuntime): string {
   return "每 15 秒探测一次基座网关管理接口，目前能连上。";
 }
 
+export function isUnconfigured(runtime: GatewayRuntime | null | undefined): boolean {
+  return Boolean(
+    runtime &&
+      runtime.admin_enabled &&
+      runtime.last_apply_confirmed === null &&
+      !runtime.synchronized &&
+      !runtime.last_error,
+  );
+}
+
 function configDetail(runtime: GatewayRuntime): string {
   if (runtime.config_state === "ok") {
     return "配置已同步、没有报错，且最近一次下发已确认。";
@@ -51,6 +61,13 @@ export function gatewayStatus(runtime: GatewayRuntime | null | undefined): Runti
       detail: "基座网关管理接口未启用，无法确认网关是否在线。",
     };
   }
+  if (isUnconfigured(runtime)) {
+    return {
+      label: "网关待配置",
+      tone: "warning",
+      detail: "还没有下发过配置，基座网关在等待首次下发；保存上游和公开模型后会自动启动。",
+    };
+  }
   return {
     label: runtime.online ? "网关在线" : "网关离线",
     tone: runtime.online ? "success" : "danger",
@@ -72,6 +89,13 @@ export function configStatus(runtime: GatewayRuntime | null | undefined): Runtim
       label: "配置无法确认",
       tone: "warning",
       detail: "基座网关管理接口未启用，无法确认配置是否生效。",
+    };
+  }
+  if (isUnconfigured(runtime)) {
+    return {
+      label: "配置未下发",
+      tone: "warning",
+      detail: "还没有下发过配置；保存上游与公开模型后，系统会自动下发并在这里确认。",
     };
   }
   if (runtime.config_state === "ok") {
