@@ -375,12 +375,21 @@ def collect(state: Any, session: Session, now: int | None = None) -> list[Notifi
     current = now_ms() if now is None else int(now)
     info = runtime_status.snapshot_of(state)
     offline = bool(info.available and not info.online)
+    # A fresh install has no config revision yet; the gateway is intentionally
+    # waiting for its first config.yaml, not failing. Do not raise an outage
+    # notification for that expected wait (the UI shows it as 待配置).
+    unconfigured = bool(
+        offline
+        and not info.synchronized
+        and not info.last_error
+        and runtime_status.last_apply_confirmed(session) is None
+    )
     items: list[Notification] = []
     items.extend(_config_failures(session))
     not_applied = _not_applied(session, info, offline)
     if not_applied is not None:
         items.append(not_applied)
-    offline_item = _offline(state, info)
+    offline_item = None if unconfigured else _offline(state, info)
     if offline_item is not None:
         items.append(offline_item)
     items.extend(_job_failures(session))

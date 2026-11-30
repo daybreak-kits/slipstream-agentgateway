@@ -337,6 +337,23 @@ def test_offline_episode_yields_exactly_one_stable_entry(client):
     assert client.get(URL).json()["total"] == 0
 
 
+def test_unconfigured_gateway_wait_is_not_an_outage_notification(client):
+    probe = _Probe(
+        RuntimeInfo(
+            available=True,
+            online=False,
+            synchronized=False,
+            checked_at_ms=9_000,
+            last_error="",
+        )
+    )
+    client.app.state.runtime_probe = probe
+
+    body = client.get(URL).json()
+    assert body["total"] == 0, [item["id"] for item in body["items"]]
+    assert probe.marked == 0
+
+
 def test_pagination_uses_the_w3_envelope(client, monkeypatch):
     items = [
         Notification(
