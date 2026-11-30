@@ -32,6 +32,10 @@ RUN apt-get update \
 WORKDIR /app
 COPY api/pyproject.toml /app/api/pyproject.toml
 COPY api/src /app/api/src
+# Alembic files live beside src, not inside the installed package; startup runs
+# `alembic upgrade head` from l04_repo.base, so both must be in the image.
+COPY api/alembic.ini /app/api/alembic.ini
+COPY api/alembic /app/api/alembic
 COPY api/scripts /app/api/scripts
 RUN pip install --no-cache-dir -e /app/api
 COPY --from=web-builder /workspace/web/dist /app/web/dist

@@ -9,6 +9,7 @@
 - 基座网关自带的三个监听：管理 `0.0.0.0:15000`（compose 不发布，只在容器网络内）、指标 `off`、就绪 `off`；变量见「基座网关自带的三个监听」。
 - 遥测：基座网关把 OTLP 推到 `http://app:4318`（容器内用服务名 `app`），接收端绑 `0.0.0.0`，共享令牌占位值必须改；见「遥测地址与共享令牌」。
 - 默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时显式设为 `1`。
+- 2026-11-30 用当前 Dockerfile 重建镜像，并在隔离项目 `slipstream-doc-test` 启动 `app`/`db`（宿主 3711）验证：迁移自动跑到 `0006`，`/api/v1/health`、登录均返回 200（另以 `SLIPSTREAM_DOCS_ENABLED=true` 验证 `/docs` 200）；未配置公开模型时 `gateway` 保持等待是预期。真实上游请求未在本次隔离验证中覆盖。
 
 ## 启动
 
@@ -22,7 +23,7 @@ docker compose up -d --build
 curl http://127.0.0.1:3700/api/v1/health
 ```
 
-打开 `http://localhost:3700`，默认登录 **admin / admin**。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`；容器/Ubuntu 内仍可用 `127.0.0.1`。该密码来自 `.env` 的 `SLIPSTREAM_ADMIN_PASSWORD`（空库初始化）；生产环境必须改掉。若把 `SLIPSTREAM_SEED_DEMO` 设为 `1`，演示数据账号密码另取 `SLIPSTREAM_DEMO_ADMIN_PASSWORD`（默认同为 `admin`）。
+打开 `http://localhost:3700`，默认登录 **admin / admin**。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`；容器/Ubuntu 内仍可用 `127.0.0.1`。该密码来自 `.env` 的 `SLIPSTREAM_ADMIN_PASSWORD`（空库初始化）；生产环境必须改掉。若把 `SLIPSTREAM_SEED_DEMO` 设为 `1`，演示数据账号密码另取 `SLIPSTREAM_DEMO_ADMIN_PASSWORD`（默认同为 `admin`）。注意 `SLIPSTREAM_SEED_DEMO=1` 只在**空库首次启动**时由 entrypoint 执行；库里已有管理员后再改值重启不会补种，需按 README 的说明重建或手工执行 seed。
 
 ## 数据库迁移与全文检索扩展
 
@@ -32,7 +33,7 @@ curl http://127.0.0.1:3700/api/v1/health
 - 如果应用使用的数据库账号没有创建扩展的权限，迁移会停下并给出中文提示，不会跳过索引。（跳过的话，关键词检索会在请求时才报错。）先由有权限的账号手工建一次：
 
   ```bash
-  docker compose exec db psql -U postgres -d slipstream -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+  docker compose exec db psql -U slipstream -d slipstream -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
   ```
 
   再用原来的账号重新启动 `app`（或手工执行 `alembic upgrade head`）。库名/账号按 `.env` 里的 `POSTGRES_DB`、`POSTGRES_USER` 替换；扩展只需在目标库里建一次。
@@ -141,7 +142,8 @@ docker compose down -v       # 删除 Postgres 与配置数据，重新初始化
 - `.env` 不应提交；示例文件只包含占位值。
 - 上线前必须换掉默认值：`POSTGRES_PASSWORD`、`SLIPSTREAM_ADMIN_PASSWORD`、`SLIPSTREAM_AG_TRACE_TOKEN`、`SLIPSTREAM_SECRET_KEY`；HTTPS 还要设 `SLIPSTREAM_COOKIE_SECURE=1`。
 - `SLIPSTREAM_SECRET_KEY` 要在空库首次启动前设好：一旦用它加过密就不能再换，换了解不开库里已有的密钥（启动会直接报错）。
-- `SLIPSTREAM_SEED_DEMO` 默认已为 `0`；只有需要演示数据时才设为 `1`，演示数据不要用于生产。
+- `SLIPSTREAM_SEED_DEMO` 默认已为 `0`；只有需要演示数据时才设为 `1`，演示数据不要用于生产。该值只在空库首次启动时生效；已有库不会被补种。
+- `POSTGRES_PASSWORD` 会被直接拼进 SQLAlchemy URL。请用不含 `@`、`:`、`/`、`%` 等 URL 特殊字符的随机串（例如 `openssl rand -hex 24`）；已经包含特殊字符时，在 `.env` 里设 `SLIPSTREAM_DATABASE_URL` 为百分号编码后的完整连接串（compose 会优先用它）。
 - 生产环境还要给 `appdata`、Postgres 卷做备份。
 - 真实上游需要可访问的公网/内网地址；基座网关容器与上游之间的 TLS 证书由管理台配置的 `tls.root` 提供。
 - 若只验证用户平台，可先不配置基座网关；`gateway` 会保持等待状态，不影响管理台。

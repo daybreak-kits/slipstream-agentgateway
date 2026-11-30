@@ -1,4 +1,4 @@
-# Slipstream 用户平台 API 契约（十期现行稿，W10 review-12）
+# Slipstream 用户平台 API 契约（十期现行稿，W10 review-15）
 
 用户平台 base URL：`http://127.0.0.1:3700`
 
@@ -8,7 +8,7 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`main`（2026-11-29，W10 review-12）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
+> 基线：`main`（2026-11-30，W10 review-15）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到

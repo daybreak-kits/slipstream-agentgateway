@@ -22,6 +22,7 @@
 | 控件可读名称 | 已修 | `pages/settings.tsx` 显示名/邮件通知/浏览器通知/周报摘要/个人简介补 `aria-label`；三个通知开关改由 `NOTIFY_PREFS` 列表统一渲染 |
 | 登录页配色 | W6 票12 / W7 票13 / review-9 / review-11 / review-14 | 全宽左右分栏：左侧品牌 primary 渐层（#4f46e5→#3730a3→#1e1b4b，含柔光）垂直分栏，右侧无卡片登录表单、向左投影；背景保留可见但克制的多层柔光渐变（3 层 radial 色场，静态不动画，单层强度 ≤22%）+ 三态主题 + 登录框三档宽度 360/400/420 + 密码显隐 + 错误区固定预留；review-11 去掉会随输入出现/消失的条件提示，空输入按钮仍为主色，空提交只写固定错误槽，登录区高度不位移；review-14 仅收窄登录表单宽度，分栏保持全宽；`web/src/index.css` 登录域 token 与矮视口压缩契约在位，`pages/login.tsx` 为唯一实现 |
 | 客户端认证失败审计 | W10 review-12 | 审计日志页新增「认证失败」Tab（仅 auth_failures:read 可见）：来源地址、方法/路径、User-Agent、失败原因；与 usage 列表分离、不参与计费；来源只取 AG attributes，不存请求体 | `test_auth_failures_api.py`、`test_usage_trace_mapping.py`、`check-semantic-dirty.mjs` |
+| 行内动作按钮 | W10 review-15 | 表格行内统一无边框图标按钮；公开模型复制显示「复制」、连接密钥「改名」、用户管理显示「余额」「改密」；表格外的批量测试/删除选中保持原样 | `web/scripts/check-semantic-dirty.mjs` 与前端 UI 门禁 |
 
 ## 复跑方式
 
@@ -234,6 +235,8 @@ node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3
 | 21 | 角色迁移 | key `admin`/`customer`/`reseller`，无 alias；迁移脚本曾在 `api/scripts/migrate_roles_w6.py`（W7 清理时已删除，旧库用 W10 基线重建） | pytest `test_role_migration.py` + `test_role_key_audit.py` |
 
 ## 20. W7 登录渐变视觉门禁（2026-11-22，票 13）
+
+> 历史记录：本节描述的是 W7 票 13 的「白底」版本。W10 review-9 已改为左侧品牌色分栏，review-14 只收窄表单宽度；现行口径以顶部「登录页配色」和 `web/src/pages/login.tsx` 为准。
 
 登录渐变从「低对比 / 有意设计」改为「可见但克制」（W7 spec User Stories 1 至 3、
 Conflict Review C8）。白底、左右布局、三态主题、密码显隐、错误预留位置一律不变，

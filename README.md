@@ -100,8 +100,10 @@ python scripts/seed_demo.py
 ### 3）起用户平台（3700）
 
 ```bash
-python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
+python -m uvicorn server:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 ```
+
+> 用组合根 `server:create_app`，不要用 `l06_api.app:create_app`：后者只建 API，不启动用量回流/对账等后台任务、遥测接收端和配置目录单进程锁。
 
 成功判据：另开终端访问 `http://127.0.0.1:3700/api/v1/health`，返回 `{"status":"ok"}`（存活探针只回这一个状态；适配器名、IR 版本与基座网关端口在登录后的 `GET /api/v1/gateway/runtime` 里）。
 
@@ -169,7 +171,7 @@ cp .env.docker.example .env
 docker compose up -d --build
 ```
 
-打开 `http://localhost:3700`，默认登录 **admin / admin**。默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时把 `.env` 中的值改为 `1` 后重启，或执行 `docker compose exec app python scripts/seed_demo.py`。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`。
+打开 `http://localhost:3700`，默认登录 **admin / admin**。默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据。需要演示数据时，应在**首次启动前**把 `.env` 中的值改为 `1`；已经在运行且库里已有管理员后，再改成 `1` 重启不会补种（entrypoint 只在空库时执行）。已有库要重建演示数据可执行 `docker compose exec app python scripts/seed_demo.py`（会 DROP 重建，先备份），或 `docker compose down -v` 后重新启动。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`。
 
 空库首次登录后没有上游和公开模型：按「快速上手」的清单创建上游渠道（保存后自动拉取模型并弹出导入框）、再建公开模型并保存下发，基座网关才开始监听 3600。完整说明见 [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md)。
 
@@ -332,6 +334,7 @@ slipstream-agentgateway/
 | `SLIPSTREAM_AG_BINARY` | 自动探测 | pinned AG `--validate-only` 闸门；设空字符串禁用闸门（会在 apply 记录） |
 | `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 落库加密主密钥，生产必须覆盖 |
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `1` |
+| `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开后暴露 `/docs`、`/redoc` 与 `/openapi.json`；只对受信来源开放，用完关掉 |
 | `SLIPSTREAM_JOBS_ENABLED` | `true` | `0` 关闭进程内定时任务（测试/独立 worker） |
 | `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` | `admin` / `admin` | 仅首次无管理员时用于 bootstrap（ADR-019），之后只认 DB |
 | `SLIPSTREAM_AG_TRACE_HOST` | `http://127.0.0.1:4318` | 基座网关推送遥测（OTLP/HTTP）的目标；Docker 用 `http://app:4318`，写成 `127.0.0.1` 会推到网关自己的容器 |

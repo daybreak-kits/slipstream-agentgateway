@@ -29,7 +29,9 @@ services:
       db:
         condition: service_healthy
     environment:
-      SLIPSTREAM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-slipstream}:${POSTGRES_PASSWORD:-slipstream_demo_change_me}@db:5432/${POSTGRES_DB:-slipstream}
+      # 默认按 POSTGRES_* 拼 URL；口令含 @ : / % 等字符时，在 .env 里给
+      # SLIPSTREAM_DATABASE_URL 赋一个百分号编码后的完整连接串来覆盖。
+      SLIPSTREAM_DATABASE_URL: ${SLIPSTREAM_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-slipstream}:${POSTGRES_PASSWORD:-slipstream_demo_change_me}@db:5432/${POSTGRES_DB:-slipstream}}
       SLIPSTREAM_WEB_DIST_DIR: /app/web/dist
       SLIPSTREAM_DATA_PLANE_CONFIG_DIR: /data/ag-config
       SLIPSTREAM_DATA_PLANE_ADAPTER: agentgateway
@@ -38,6 +40,8 @@ services:
       SLIPSTREAM_DATA_PLANE_BASE_URL: http://gateway:3600
       SLIPSTREAM_ADMIN_USERNAME: ${SLIPSTREAM_ADMIN_USERNAME:-admin}
       SLIPSTREAM_ADMIN_PASSWORD: ${SLIPSTREAM_ADMIN_PASSWORD:-admin}
+      # 交互文档默认关闭；.env.docker.example 已列出这一项，必须透传才有用。
+      SLIPSTREAM_DOCS_ENABLED: ${SLIPSTREAM_DOCS_ENABLED:-false}
       # 落库加密主密钥与会话 cookie：从 .env 传进来，别依赖容器内的默认值。
       SLIPSTREAM_SECRET_KEY: ${SLIPSTREAM_SECRET_KEY:-dev-only-change-me}
       SLIPSTREAM_COOKIE_SECURE: ${SLIPSTREAM_COOKIE_SECURE:-0}
