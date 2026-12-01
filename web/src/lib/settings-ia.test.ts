@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { validateAdminBaseUrl, validateInternalBaseUrl } from "./settings-ia";
+import {
+  validateAdminBaseUrl,
+  validateInternalBaseUrl,
+  validatePublicBaseUrl,
+} from "./settings-ia";
 
 /**
  * W10 票 01：运营设置页的管理接口地址只收基址。
@@ -88,6 +92,51 @@ describe("validateInternalBaseUrl", () => {
       "http://gateway.lan:3600/slipstream/v1/chat/completions",
     ]) {
       expect(validateInternalBaseUrl(bad), bad).toContain("基址");
+    }
+  });
+});
+
+/**
+ * W10 票 03：公开接入地址与内网/管理共用“只填基址”的规则。
+ * 留空仍合法（跟随浏览器），但 /v1、/api 与完整端点会在保存前被拦下。
+ */
+describe("validatePublicBaseUrl", () => {
+  it("accepts an empty value as the browser fallback", () => {
+    expect(validatePublicBaseUrl("")).toBeNull();
+    expect(validatePublicBaseUrl("   ")).toBeNull();
+  });
+
+  it("accepts a base URL with an optional path prefix", () => {
+    expect(validatePublicBaseUrl("https://api.example.com")).toBeNull();
+    expect(validatePublicBaseUrl("https://api.example.com/slipstream")).toBeNull();
+  });
+
+  it("keeps the shared base URL syntax checks", () => {
+    expect(validatePublicBaseUrl("ftp://api.example.com")).not.toBeNull();
+    expect(validatePublicBaseUrl("api.example.com")).not.toBeNull();
+    expect(validatePublicBaseUrl("https://user:pw@api.example.com")).not.toBeNull();
+    expect(validatePublicBaseUrl("https://api.example.com?x=1")).not.toBeNull();
+    expect(validatePublicBaseUrl("https://api.example.com#top")).not.toBeNull();
+    expect(validatePublicBaseUrl("https://api.example.com:99999")).not.toBeNull();
+  });
+
+  it("refuses a version segment at the end of the path", () => {
+    expect(validatePublicBaseUrl("https://api.example.com/v1")).toContain("基址");
+    expect(validatePublicBaseUrl("https://api.example.com/v1/")).toContain("基址");
+    expect(validatePublicBaseUrl("https://api.example.com/API")).toContain("基址");
+    expect(validatePublicBaseUrl("https://api.example.com/slipstream/api")).toContain("基址");
+  });
+
+  it("refuses known complete endpoints, including behind a path prefix", () => {
+    for (const bad of [
+      "https://api.example.com/v1/chat/completions",
+      "https://api.example.com/v1/models",
+      "https://api.example.com/v1/embeddings",
+      "https://api.example.com/api/runtime",
+      "https://api.example.com/api/config/effective",
+      "https://api.example.com/slipstream/v1/models",
+    ]) {
+      expect(validatePublicBaseUrl(bad), bad).toContain("基址");
     }
   });
 });

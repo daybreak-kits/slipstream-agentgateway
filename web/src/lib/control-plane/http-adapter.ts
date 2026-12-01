@@ -92,6 +92,7 @@ import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operati
 import type {
   FxSaveBody,
   FxSettingsPayload,
+  SettingsAddressSnapshot,
   SettingsOperations,
   SettingsResponse,
 } from "./operations/settings";
@@ -644,6 +645,12 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
     },
     getSettings: (options) =>
       request<SettingsResponse>({ method: "GET", path: "/api/v1/settings", options }),
+    getSettingsAddresses: (options) =>
+      request<SettingsAddressSnapshot>({
+        method: "GET",
+        path: "/api/v1/settings/addresses",
+        options,
+      }),
     saveSettings: (values, version) =>
       request<{ values: Record<string, string> }>({
         method: "PUT",

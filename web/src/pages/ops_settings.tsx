@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, CircleDollarSign, Link2, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
-import { fmtMs } from "@/lib/format";
 import { queryOptions } from "@/lib/query-options";
 import { isUnconfigured } from "@/lib/runtime-status";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
@@ -37,8 +36,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AdminAddressTile } from "@/components/ops-settings/admin-address-tile";
-import { InternalAddressTile } from "@/components/ops-settings/internal-address-tile";
+import { ConnectionAddressesTile } from "@/components/ops-settings/connection-addresses";
+import {
+  addressSaveRequest,
+  type ConnectionAddressKey,
+  type ConnectionAddressValues,
+} from "@/components/ops-settings/connection-addresses-model";
 import { FxSection } from "@/components/ops-settings/fx-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
@@ -54,7 +57,6 @@ import {
 import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
-  SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   saveFailureReason,
@@ -63,13 +65,14 @@ import {
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import {
+  ADDRESSES_QUERY_KEY,
   CONNECTION_QUERY_KEY,
-  useConnection,
+  useAddressSnapshot,
   validateAdminBaseUrl,
-  validateBaseUrl,
   validateInternalBaseUrl,
+  validatePublicBaseUrl,
 } from "@/lib/settings-ia";
-import { dataPlanePortCopy, defaultBaseUrl, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
+import { dataPlanePortCopy } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -101,7 +104,13 @@ const FIELD_DESCRIPTION_OVERRIDES: Record<string, string> = {
     "metadata 只记元数据；full 额外记录请求/响应正文（prompt 与 completion），磁盘随流量线性增长并随日志保留期清理；正文含用户敏感内容，开启前请评估合规要求。",
 };
 
-/** 运营设置·连接地址：默认浏览器 host + 当前部署提供的基座网关端口，可改公网地址，所有用户共用。 */
+/**
+ * 运营设置·连接地址（W10 票 03）。
+ *
+ * 三个地址共用一次保存、一个 ops 版本号与一个脏数据守卫；任一字段校验失败
+ * 或服务端拒绝时三个字段都不落库。公开地址留空时仍跟随浏览器，不在服务端
+ * 伪造默认值。
+ */
 function ConnectionSection({
   canWrite,
   version,
@@ -112,257 +121,110 @@ function ConnectionSection({
   items: SettingsItem[];
 }) {
   const queryClient = useQueryClient();
-  const connection = useConnection();
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  // W10 票 01：管理接口拨号地址是独立设置项；绑定地址由部署决定，页面不展示。
-  const adminItem = items.find((item) => item.key === "gateway_admin_url");
-  const adminBaselineValue = adminItem?.value ?? "";
-  const [adminValue, setAdminValue] = useState(adminBaselineValue);
-  const [adminError, setAdminError] = useState<string | null>(null);
+  const snapshot = useAddressSnapshot();
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // baseline = 服务端当前值；按原始字符串 memo，避免父级每次渲染都重置草稿。
+  const publicBaseline = items.find((item) => item.key === "gateway_base_url")?.value ?? "";
+  const internalBaseline = items.find((item) => item.key === "gateway_internal_url")?.value ?? "";
+  const adminBaseline = items.find((item) => item.key === "gateway_admin_url")?.value ?? "";
+  const baseline = useMemo<ConnectionAddressValues>(
+    () => ({
+      gateway_base_url: publicBaseline,
+      gateway_internal_url: internalBaseline,
+      gateway_admin_url: adminBaseline,
+    }),
+    [publicBaseline, internalBaseline, adminBaseline],
+  );
+  const [values, setValues] = useState<ConnectionAddressValues>(baseline);
   useEffect(() => {
-    setAdminValue(adminBaselineValue);
-  }, [adminBaselineValue]);
-  const adminSave = useMutation({
-    mutationFn: (next: string) =>
-      controlPlane.settings.saveSettings({ gateway_admin_url: next }, version),
-    onSuccess: () => {
-      announceSaveApplied("网关管理接口地址已保存；下一次探活与下发确认使用新地址");
-      setAdminError(null);
-      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-    },
-    onError: (mutationError) => {
-      setAdminError(
-        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
-      );
-      announceSaveFailed(mutationError);
-    },
-  });
-  // W10 票 02：平台后端拨 /v1 的内网接入地址；留空由服务端按回退链解析。
-  const internalItem = items.find((item) => item.key === "gateway_internal_url");
-  const internalBaselineValue = internalItem?.value ?? "";
-  const [internalValue, setInternalValue] = useState(internalBaselineValue);
-  const [internalError, setInternalError] = useState<string | null>(null);
-  useEffect(() => {
-    setInternalValue(internalBaselineValue);
-  }, [internalBaselineValue]);
-  const internalSave = useMutation({
-    mutationFn: (next: string) =>
-      controlPlane.settings.saveSettings({ gateway_internal_url: next }, version),
-    onSuccess: () => {
-      announceSaveApplied(
-        "网关内网接入地址已保存；模型测试、模型试验与上游模型测试下次请求使用新地址",
-      );
-      setInternalError(null);
-      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-    },
-    onError: (mutationError) => {
-      setInternalError(
-        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
-      );
-      announceSaveFailed(mutationError);
-    },
-  });
+    setValues(baseline);
+  }, [baseline]);
+
+  const { dirtyFields, dirtyCount, isDirty } = useDirtyFields(baseline, values);
+  const clientErrors: Record<ConnectionAddressKey, string | null> = {
+    gateway_base_url: validatePublicBaseUrl(values.gateway_base_url),
+    gateway_internal_url: validateInternalBaseUrl(values.gateway_internal_url),
+    gateway_admin_url: validateAdminBaseUrl(values.gateway_admin_url),
+  };
+
   const save = useMutation({
-    mutationFn: (next: string) =>
-      controlPlane.settings.saveSettings({ gateway_base_url: next }, version),
+    mutationFn: () => {
+      const request = addressSaveRequest(baseline, values, version);
+      return controlPlane.settings.saveSettings(request.values, request.version);
+    },
     onSuccess: () => {
-      announceSaveApplied("连接地址已保存，基座网关已确认；所有用户读同一地址");
-      setError(null);
-      void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
+      announceSaveApplied("连接地址已保存；三个地址下一次请求使用新值，客户仍只看到公开地址");
+      setFormError(null);
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+      void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ADDRESSES_QUERY_KEY });
     },
     onError: (mutationError) => {
-      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
+      setFormError(
+        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
+      );
       announceSaveFailed(mutationError);
     },
   });
 
-  useEffect(() => {
-    if (connection.data) setValue(connection.data.base_url);
-  }, [connection.data]);
+  // W4-G：任一地址改了没保存就点左侧子导航/侧栏离开 → 出确认框。
+  const leaveGuard = useDirtyGuard(isDirty);
 
-  const address = effectiveBaseUrl(connection.data);
-  // baseline = 服务端当前值；保存成功 invalidate 后 fetch 回填，脏标记自然清零。
-  const baseline = connection.data !== undefined ? { baseUrl: connection.data.base_url } : null;
-  const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, { baseUrl: value });
-  const clientError = validateBaseUrl(value);
-  const adminBaseline = adminItem ? { adminUrl: adminBaselineValue } : null;
-  const { isDirty: adminIsDirty } = useDirtyFields(adminBaseline, { adminUrl: adminValue });
-  const adminClientError = validateAdminBaseUrl(adminValue);
-  const internalBaseline = internalItem ? { internalUrl: internalBaselineValue } : null;
-  const { isDirty: internalIsDirty } = useDirtyFields(internalBaseline, {
-    internalUrl: internalValue,
-  });
-  const internalClientError = validateInternalBaseUrl(internalValue);
-  // W4-G：连接地址改了没保存就点左侧子导航/侧栏离开 → 出确认框。
-  const leaveGuard = useDirtyGuard(isDirty || adminIsDirty || internalIsDirty);
-
-  const resetField = () => {
-    if (!baseline) return;
-    setValue(baseline.baseUrl);
-    setError(null);
+  const change = (key: ConnectionAddressKey, next: string) => {
+    setValues((previous) => ({ ...previous, [key]: next }));
+    setFormError(null);
   };
 
-  const resetAdmin = () => {
-    setAdminValue(adminBaselineValue);
-    setAdminError(null);
+  const resetField = (key: ConnectionAddressKey) => {
+    setValues((previous) => ({ ...previous, [key]: baseline[key] }));
+    setFormError(null);
   };
 
-  const resetInternal = () => {
-    setInternalValue(internalBaselineValue);
-    setInternalError(null);
+  const resetAll = () => {
+    save.reset();
+    setValues(baseline);
+    setFormError(null);
+  };
+
+  const clearAll = () => {
+    save.reset();
+    setValues({
+      gateway_base_url: "",
+      gateway_internal_url: "",
+      gateway_admin_url: "",
+    });
+    setFormError(null);
   };
 
   return (
     <>
       <SettingsGrid>
-        <SettingsTile
-          title="当前生效地址"
-          hint="客户只能读，不能改。"
-          className="md:col-span-3 xl:col-span-2"
-        >
-          <p className="break-all font-mono text-2sm text-title">
-            {connection.isPending ? "读取中…" : address}
-          </p>
-          <p className="text-2xs text-faint">
-            {connection.isPending
-              ? "读取连接设置…"
-              : connection.data?.configured
-                ? "来源：运营设置显式配置"
-                : isDataPlaneEnabled(connection.data)
-                  ? dataPlanePortCopy("source-default", connection.data?.default_port)
-                  : dataPlanePortCopy("source-disabled")}
-          </p>
-          {connection.data?.updated_at && (
-            <p className="text-2xs text-faint">
-              更新于 {fmtMs(Date.parse(connection.data.updated_at))}
-            </p>
-          )}
-        </SettingsTile>
-        <SettingsTile
-          title="公网连接地址"
-          hint={dataPlanePortCopy("base-url-hint")}
-          action={
-            <Badge tone={connection.data?.configured ? "success" : "neutral"}>
-              {connection.data?.configured ? "已配置" : "自动"}
-            </Badge>
-          }
-          className="md:col-span-3 xl:col-span-3"
-        >
-          {connection.isPending ? (
-            <Skeleton className="h-8 w-full" />
-          ) : connection.isError ? (
-            <p className="text-2xs text-danger-text">
-              连接设置加载失败：{connection.error.message}
-            </p>
-          ) : (
-            <>
-              <DirtyField
-                dirty={isDirtyField("baseUrl")}
-                onReset={resetField}
-                resetLabel="恢复连接地址"
-              >
-                <div className="space-y-1.5">
-                  <Input
-                    className="h-8 font-mono"
-                    placeholder={
-                      isDataPlaneEnabled(connection.data)
-                        ? defaultBaseUrl(connection.data?.default_port)
-                        : "https://gateway.example.com"
-                    }
-                    value={value}
-                    disabled={!canWrite}
-                    onChange={(event) => {
-                      setValue(event.target.value);
-                      setError(null);
-                    }}
-                  />
-                  {clientError !== null && (
-                    <p className="text-2xs text-danger-text">{clientError}</p>
-                  )}
-                  <ConflictNotice
-                    error={save.error}
-                    onReload={() => {
-                      save.reset();
-                      setError(null);
-                      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-                      void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
-                    }}
-                    reloading={save.isPending}
-                  />
-                  {error !== null && (
-                    <p className="text-2xs text-danger-text">这次没有生效：{error}</p>
-                  )}
-                  <SaveSlowHint pending={save.isPending} />
-                </div>
-              </DirtyField>
-              {canWrite ? (
-                <DirtyFooter count={dirtyCount} onResetAll={resetField} saving={save.isPending}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={save.isPending}
-                    onClick={() => save.mutate("")}
-                  >
-                    <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 恢复默认
-                  </Button>
-                  <DirtySaveButton
-                    dirty={isDirty}
-                    pending={save.isPending}
-                    savingLabel={SAVE_PENDING_LABEL}
-                    onClick={() => save.mutate(value.trim())}
-                    disabled={clientError !== null}
-                  >
-                    保存
-                  </DirtySaveButton>
-                </DirtyFooter>
-              ) : (
-                <p className="text-2xs text-faint">只读（缺少 settings:write）</p>
-              )}
-            </>
-          )}
-        </SettingsTile>
-        <InternalAddressTile
-          value={internalValue}
-          configured={internalBaselineValue.length > 0}
+        <ConnectionAddressesTile
+          values={values}
+          snapshot={snapshot.data}
+          snapshotLoading={snapshot.isPending}
+          snapshotError={snapshot.isError ? snapshot.error.message : null}
           canWrite={canWrite}
-          dirty={internalIsDirty}
-          saving={internalSave.isPending}
-          clientError={internalClientError}
-          formError={internalError}
-          conflictError={internalSave.error}
-          onChange={(next) => {
-            setInternalValue(next);
-            setInternalError(null);
+          dirtyFields={dirtyFields}
+          saving={save.isPending}
+          clientErrors={clientErrors}
+          formError={formError}
+          conflictError={save.error}
+          onChange={change}
+          onReset={resetField}
+          onResetAll={resetAll}
+          onClearAll={clearAll}
+          onSave={() => {
+            if (dirtyCount > 0) save.mutate();
           }}
-          onReset={resetInternal}
-          onSave={() => internalSave.mutate(internalValue.trim())}
           onReload={() => {
-            internalSave.reset();
-            setInternalError(null);
+            save.reset();
+            setFormError(null);
             void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-          }}
-        />
-        <AdminAddressTile
-          value={adminValue}
-          configured={adminBaselineValue.length > 0}
-          canWrite={canWrite}
-          dirty={adminIsDirty}
-          saving={adminSave.isPending}
-          clientError={adminClientError}
-          formError={adminError}
-          conflictError={adminSave.error}
-          onChange={(next) => {
-            setAdminValue(next);
-            setAdminError(null);
-          }}
-          onReset={resetAdmin}
-          onSave={() => adminSave.mutate(adminValue.trim())}
-          onReload={() => {
-            adminSave.reset();
-            setAdminError(null);
-            void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+            void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
+            void queryClient.invalidateQueries({ queryKey: ADDRESSES_QUERY_KEY });
+            void snapshot.refetch();
           }}
         />
         <SettingsTile
@@ -707,8 +569,8 @@ export function OpsSettingsPage() {
     ...queryOptions.dictionary(),
   });
   const items = normalizeSettings(settings.data);
-  // 连接地址有独立的读写交互（/api/v1/connection），汇率有自己的读写接口
-  // （/api/v1/settings/fx）；系统参数只渲染其余分组。
+  // 连接地址读写同一份 /api/v1/settings，并单独读取地址快照；汇率有自己的读写
+  // 接口（/api/v1/settings/fx）；系统参数只渲染其余分组。
   const allSchemaGroups = schema.data?.groups ?? [];
   const schemaGroups = allSchemaGroups.filter(
     (group) => group.key !== "connection" && group.key !== "fx",

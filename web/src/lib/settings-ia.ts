@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "./bootstrap";
 import { controlPlane } from "./control-plane";
+import type { SettingsAddressSnapshot } from "./control-plane/operations/settings";
 import { queryOptions } from "./query-options";
 import { applyTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
 import type { ConnectionInfo, UserPreferences } from "@/types";
@@ -9,6 +10,7 @@ import type { ConnectionInfo, UserPreferences } from "@/types";
 /** ticket 16：用户设置 / 运营设置的数据层，读写既有用户平台接口。 */
 
 export const CONNECTION_QUERY_KEY = ["settings", "connection"] as const;
+export const ADDRESSES_QUERY_KEY = ["settings", "addresses"] as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: "system",
@@ -75,6 +77,11 @@ export function validateInternalBaseUrl(input: string): string | null {
   return validateDialBaseUrl(input, "/v1");
 }
 
+/** 公开接入地址：系统同样拼 /v1，规则与内网/管理地址一致（W10 票 03）。 */
+export function validatePublicBaseUrl(input: string): string | null {
+  return validateDialBaseUrl(input, "/v1");
+}
+
 export async function fetchConnection(): Promise<ConnectionInfo> {
   return controlPlane.settings.connection();
 }
@@ -92,6 +99,20 @@ export function useConnection() {
   return useQuery({
     queryKey: CONNECTION_QUERY_KEY,
     queryFn: fetchConnection,
+    ...queryOptions.detail(),
+    retry: false,
+  });
+}
+
+export async function fetchAddressSnapshot(): Promise<SettingsAddressSnapshot> {
+  return controlPlane.settings.getSettingsAddresses();
+}
+
+/** 读取三地址快照：生效值与来源；管理绑定地址不在响应里。 */
+export function useAddressSnapshot() {
+  return useQuery({
+    queryKey: ADDRESSES_QUERY_KEY,
+    queryFn: fetchAddressSnapshot,
     ...queryOptions.detail(),
     retry: false,
   });

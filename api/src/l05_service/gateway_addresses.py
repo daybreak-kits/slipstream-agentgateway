@@ -44,6 +44,8 @@ from l04_repo.repository import get_settings_row
 ADMIN_DEFAULT_PORT = 15000
 
 SOURCE_SETTING = "setting"
+#: 公开地址留空时由前端按浏览器当前 host 推导；服务端不猜测请求来源。
+SOURCE_BROWSER = "browser"
 SOURCE_PUBLIC = "public"
 SOURCE_DEPLOYMENT = "deployment"
 SOURCE_BIND = "bind"
@@ -182,6 +184,57 @@ def resolve_internal_address(
         setting="",
         effective="",
         source=SOURCE_UNAVAILABLE,
+    )
+
+
+def resolve_public_address(row: SettingsAddressRow) -> ResolvedAddress:
+    """Resolve the customer-facing public base URL.
+
+    An empty setting stays empty: the browser computes the display fallback from
+    its own host and the adapter default port. The server must not turn that
+    client-side fallback into a server-side "effective" address.
+    """
+    raw = (getattr(row, "gateway_base_url", "") or "").strip()
+    if raw:
+        return ResolvedAddress(
+            key="gateway_base_url",
+            setting=raw,
+            effective=_normalize_base(raw),
+            source=SOURCE_SETTING,
+        )
+    return ResolvedAddress(
+        key="gateway_base_url",
+        setting="",
+        effective="",
+        source=SOURCE_BROWSER,
+    )
+
+
+def resolve_all_addresses(
+    row: SettingsAddressRow,
+    deployment: Settings | None = None,
+    contract: ClientAddressContract | None = None,
+) -> tuple[ResolvedAddress, ResolvedAddress, ResolvedAddress]:
+    """The three operator-facing addresses in reading order.
+
+    The management binding address is a deployment fact and never appears in
+    this tuple. When the management dial target would be the concrete bind
+    address, keep the source visible but blank the effective URL: operators may
+    know a deployment bind is in use without seeing the listener address.
+    """
+    deployment = deployment or get_settings()
+    admin = resolve_admin_address(row, deployment)
+    if admin.source == SOURCE_BIND:
+        admin = ResolvedAddress(
+            key=admin.key,
+            setting=admin.setting,
+            effective="",
+            source=SOURCE_BIND,
+        )
+    return (
+        resolve_public_address(row),
+        resolve_internal_address(row, deployment, contract),
+        admin,
     )
 
 

@@ -248,10 +248,11 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
         fields=(
             SettingField(
                 key="gateway_base_url",
-                label="公网连接地址",
+                label="网关公开接入地址",
                 description=(
                     "留空 = 自动取浏览器当前 host + 3600；必须 http(s) 且带主机名，"
-                    "不能含账号密码/查询参数/锚点。"
+                    "不能含账号密码/查询参数/锚点。这里只填基址（可带路径前缀），"
+                    "系统自动拼 /v1；不能以 /v1、/api 或完整端点结尾。"
                 ),
                 kind="text",
                 value_type="url",
@@ -549,7 +550,8 @@ def coerce_setting(key: str, value: Any) -> str:
             )
         return upper
     if field.value_type == "url":
-        return _validate_base_url(key, text)
+        # W10 票 03：公开接入地址与内网/管理地址共用基址规则；系统拼 /v1。
+        return _validate_dial_base_url(key, text, system_path="/v1")
     if field.value_type == "internal_url":
         return _validate_internal_base_url(key, text)
     if field.value_type == "admin_url":

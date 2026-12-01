@@ -12,7 +12,9 @@ from types import SimpleNamespace
 from l01_core.settings import Settings
 from l05_service.gateway_addresses import (
     resolve_admin_address,
+    resolve_all_addresses,
     resolve_internal_address,
+    resolve_public_address,
 )
 
 
@@ -187,3 +189,60 @@ def test_no_adapter_port_means_no_internal_url_at_all():
 
     assert resolved.effective == ""
     assert resolved.source == "unavailable"
+
+
+# --- W10 票 03：公开接入地址与三项地址快照 ---------------------------------
+
+
+def test_public_setting_is_normalized_and_sourced_from_the_setting():
+    resolved = resolve_public_address(_row(gateway_base_url="https://api.example.com/gw/"))
+
+    assert resolved.key == "gateway_base_url"
+    assert resolved.setting == "https://api.example.com/gw/"
+    assert resolved.effective == "https://api.example.com/gw"
+    assert resolved.source == "setting"
+
+
+def test_empty_public_setting_is_left_to_the_browser():
+    """服务端不根据请求 host 猜测公开地址：生效值保持空，来源交给前端。"""
+    resolved = resolve_public_address(_row())
+
+    assert resolved.effective == ""
+    assert resolved.source == "browser"
+
+
+def test_all_addresses_are_returned_in_operator_reading_order():
+    resolved = resolve_all_addresses(
+        _row(
+            gateway_base_url="https://api.example.com/gw/",
+            gateway_admin_url="",
+            gateway_internal_url="",
+        ),
+        _deployment(admin_addr="off", data_plane_base_url="http://deploy:3600"),
+        _contract(default_port=3600),
+    )
+
+    assert [item.key for item in resolved] == [
+        "gateway_base_url",
+        "gateway_internal_url",
+        "gateway_admin_url",
+    ]
+    assert [item.source for item in resolved] == ["setting", "public", "disabled"]
+    assert resolved[1].effective == "https://api.example.com/gw"
+    # 管理接口即使公开地址有值也不会回退到公开地址。
+    assert resolved[2].effective == ""
+
+
+def test_operator_snapshot_hides_a_concrete_management_bind_address():
+    resolved = resolve_all_addresses(
+        _row(),
+        _deployment(admin_addr="10.1.2.3:15999"),
+        _contract(default_port=3600),
+    )
+
+    admin = resolved[2]
+    assert admin.source == "bind"
+    # 绑定地址是部署事实：可以告知“用了部署绑定”，但不返回监听地址。
+    assert admin.effective == ""
+    assert "10.1.2.3" not in repr(resolved)
+    assert "15999" not in repr(resolved)

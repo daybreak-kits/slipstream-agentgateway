@@ -59,6 +59,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     await createHttpRoles(request).list();
     await createHttpSettings(request).connection();
     await createHttpSettings(request).getSettingsSchema();
+    await createHttpSettings(request).getSettingsAddresses();
     await createHttpConfig(request).revisions({ pageSize: 25 });
     await createHttpGovernance(request).policies();
     // 路径映射只关心动词与 URL，body 由调用方校验。
@@ -73,6 +74,7 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
       "GET /api/v1/roles",
       "GET /api/v1/connection",
       "GET /api/v1/settings/schema",
+      "GET /api/v1/settings/addresses",
       "GET /api/v1/config/revisions",
       "GET /api/v1/policies",
       "POST /api/v1/policies/validate",
@@ -80,9 +82,9 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
       "GET /api/v1/my/models",
       "GET /api/v1/system-status",
     ]);
-    expect(calls[6]!.path).toContain("page_size=25");
+    expect(calls[7]!.path).toContain("page_size=25");
     // 概览只支持成对 from_ms/to_ms；预设窗由后端默认窗承接（旧 use-reports 同语义）。
-    expect(calls[9]!.path).toContain("from_ms=1");
+    expect(calls[10]!.path).toContain("from_ms=1");
     const presets = capture();
     await createHttpReports(presets.request).overview({ kind: "range", value: "7d" });
     expect(presets.calls[0]!.path).toBe("/api/v1/reports/overview");
