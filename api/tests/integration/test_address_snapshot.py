@@ -91,9 +91,7 @@ def test_snapshot_reports_setting_and_public_fallback_sources(client):
     assert items["gateway_admin_url"]["effective"] == "http://gateway:15000"
 
 
-def test_snapshot_reports_deployment_and_local_sources_without_binding_address(
-    client, monkeypatch
-):
+def test_snapshot_reports_deployment_and_local_sources_without_binding_address(client, monkeypatch):
     monkeypatch.setenv("SLIPSTREAM_DATA_PLANE_BASE_URL", "http://deploy.lan:3600/")
     monkeypatch.setenv("SLIPSTREAM_AG_ADMIN_ADDR", "0.0.0.0:15000")
     reset_settings_cache()

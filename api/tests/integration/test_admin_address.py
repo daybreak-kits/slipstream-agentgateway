@@ -42,6 +42,7 @@ def test_the_connection_group_exposes_a_management_address_field(client):
     assert "绑定" in field["description"]
     assert "公开" in field["description"]
 
+
 def test_management_address_round_trips_and_clears(client):
     saved = client.put(
         "/api/v1/settings",
@@ -201,9 +202,7 @@ def test_apply_confirmation_dials_the_saved_management_address(
     assert baseline.revision is not None
 
     with _management_server({"version": "1.7.0", "synchronized": True}) as (base, seen):
-        saved = client.put(
-            "/api/v1/settings", json={"values": {"gateway_admin_url": base}}
-        )
+        saved = client.put("/api/v1/settings", json={"values": {"gateway_admin_url": base}})
         assert saved.status_code == 200, saved.text
 
         with factory() as session:
@@ -218,6 +217,7 @@ def test_apply_confirmation_dials_the_saved_management_address(
         assert "/api/runtime" in seen
         # 配置比对也走同一基址；假接口没有 effective 端点时按旧网关回退。
         assert all(path.endswith(("/api/runtime", "/api/config/effective")) for path in seen)
+
 
 def test_changing_the_management_address_does_not_change_customer_connection_info(client):
     """客户可见的连接信息（地址/端点/端口）不受管理接口地址影响。

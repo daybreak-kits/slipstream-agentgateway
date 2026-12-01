@@ -296,9 +296,7 @@ def start_runtime_probe(
     root passes ``l06_api.adapter_factory.get_adapter`` so each probe reads the
     current settings instead of a snapshot taken at application creation.
     """
-    monitor = RuntimeProbeMonitor(
-        adapter, interval_s=interval_s, admin_base_url=admin_base_url
-    )
+    monitor = RuntimeProbeMonitor(adapter, interval_s=interval_s, admin_base_url=admin_base_url)
     app.state.runtime_probe = monitor
     app.router.add_event_handler("startup", monitor.start)
     app.router.add_event_handler("shutdown", monitor.stop)

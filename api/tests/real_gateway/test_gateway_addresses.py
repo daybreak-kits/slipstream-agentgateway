@@ -222,9 +222,7 @@ class _RecordingProxy(BaseHTTPRequestHandler):
         if not self.path.startswith("/gw/"):
             self.send_error(404)
             return
-        connection = http.client.HTTPConnection(
-            "127.0.0.1", type(self).admin_port, timeout=5
-        )
+        connection = http.client.HTTPConnection("127.0.0.1", type(self).admin_port, timeout=5)
         try:
             connection.request("GET", self.path[len("/gw") :])
             response = connection.getresponse()
@@ -440,7 +438,9 @@ def test_saving_the_three_addresses_reports_their_sources(gateway_run: GatewayRu
     assert items["gateway_internal_url"]["source"] == "setting"
     assert items["gateway_internal_url"]["effective"] == f"http://127.0.0.1:{gateway_run.llm_port}"
     assert items["gateway_admin_url"]["source"] == "setting"
-    assert items["gateway_admin_url"]["effective"] == f"http://127.0.0.1:{gateway_run.proxy_port}/gw"
+    assert (
+        items["gateway_admin_url"]["effective"] == f"http://127.0.0.1:{gateway_run.proxy_port}/gw"
+    )
     # The concrete binding is a deployment fact, never part of the snapshot.
     assert f"127.0.0.1:{gateway_run.admin_port}" not in json.dumps(items)
 
