@@ -21,6 +21,7 @@ DEPLOYMENT_VARS = (
     "SLIPSTREAM_AG_TRACE_BIND",
     "SLIPSTREAM_AG_TRACE_TOKEN",
     "SLIPSTREAM_AG_ADMIN_ADDR",
+    "SLIPSTREAM_AG_ADMIN_URL",
     "SLIPSTREAM_AG_STATS_ADDR",
     "SLIPSTREAM_AG_READINESS_ADDR",
 )
@@ -70,7 +71,9 @@ def _ports(service: str) -> list[str]:
 
 
 def test_console_is_published_on_loopback_only():
-    assert _ports("app") == ["127.0.0.1:${SLIPSTREAM_PORT:-3700}:3700"]
+    assert _ports("app") == [
+        "${SLIPSTREAM_BIND_ADDR:-127.0.0.1}:${SLIPSTREAM_PORT:-3700}:3700"
+    ]
 
 
 def test_gateway_port_stays_public():
@@ -117,3 +120,15 @@ def test_env_docker_example_documents_every_new_variable():
         assert name in text, name
     assert "上线前必须改成随机值" in text
     assert "127.0.0.1" in text
+
+def test_docker_app_dials_the_gateway_service_and_gateway_still_binds_all_interfaces():
+    """管理绑定 0.0.0.0:15000 是监听事实；app 在容器网络里拨 http://gateway:15000。"""
+    environment = _environment("app")
+    assert environment["SLIPSTREAM_AG_ADMIN_URL"] == "${SLIPSTREAM_AG_ADMIN_URL:-http://gateway:15000}"
+    assert environment["SLIPSTREAM_AG_ADMIN_ADDR"] == "${SLIPSTREAM_AG_ADMIN_ADDR:-0.0.0.0:15000}"
+    assert all("15000" not in entry for entry in _ports("gateway"))
+
+
+def test_local_env_example_leaves_the_management_dial_address_empty():
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "SLIPSTREAM_AG_ADMIN_URL=" in text

@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,10 +58,10 @@ class SyncOutcome:
     detail: str = ""
 
 
-def _safe_probe(adapter: Any) -> RuntimeInfo:
+def _safe_probe(adapter: Any, admin_base_url: str) -> RuntimeInfo:
     """A probe must never raise into the loop or the confirmation wait."""
     try:
-        return probe_runtime(adapter)
+        return probe_runtime(adapter, admin_base_url)
     except Exception:  # noqa: BLE001 - a driver defect becomes one offline answer
         logger.debug("基座网关运行态探测异常（这一次按离线处理）", exc_info=True)
         return RuntimeInfo(
@@ -188,12 +189,21 @@ class RuntimeProbeMonitor:
     seconds; the production default is PROBE_INTERVAL_S.
     """
 
-    def __init__(self, adapter: Any, *, interval_s: float = PROBE_INTERVAL_S) -> None:
+    def __init__(
+        self,
+        adapter: Any,
+        *,
+        interval_s: float = PROBE_INTERVAL_S,
+        admin_base_url: str | Callable[[], str] = "",
+    ) -> None:
         # adapter 可以是实例，也可以是零参工厂。组合根传 get_adapter 工厂：
         # 适配器在每次探测时才解析当前设置，不在建应用时就把部署命名空间
         # （含基座网关日志库路径）缓存下来。
+        # admin_base_url 同理：可以是固定基址，也可以是每轮重新读设置的零参
+        # 解析器（W10 票 01）；空串表示管理接口未启用。
         self.interval_s = float(interval_s)
         self._adapter = adapter
+        self._admin_base_url = admin_base_url
         self._info: RuntimeInfo | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -227,8 +237,17 @@ class RuntimeProbeMonitor:
         source = self._adapter
         return source() if callable(source) else source
 
+    def _current_admin_base(self) -> str:
+        source = self._admin_base_url
+        return source() if callable(source) else source
+
     def probe_once(self) -> RuntimeInfo:
-        info = _safe_probe(self._resolve_adapter())
+        try:
+            admin_base = self._current_admin_base()
+        except Exception:  # noqa: BLE001 - a resolver defect becomes "无法确认"
+            logger.debug("管理接口地址解析异常（本次按未启用处理）", exc_info=True)
+            admin_base = ""
+        info = _safe_probe(self._resolve_adapter(), admin_base)
         with self._lock:
             previous = self._info
             self._info = info
@@ -265,7 +284,11 @@ class RuntimeProbeMonitor:
 
 
 def start_runtime_probe(
-    app: Any, adapter: Any, *, interval_s: float = PROBE_INTERVAL_S
+    app: Any,
+    adapter: Any,
+    *,
+    interval_s: float = PROBE_INTERVAL_S,
+    admin_base_url: str | Callable[[], str] = "",
 ) -> RuntimeProbeMonitor:
     """Attach the probe to an application lifespan and state (结果不写库).
 
@@ -273,7 +296,9 @@ def start_runtime_probe(
     root passes ``l06_api.adapter_factory.get_adapter`` so each probe reads the
     current settings instead of a snapshot taken at application creation.
     """
-    monitor = RuntimeProbeMonitor(adapter, interval_s=interval_s)
+    monitor = RuntimeProbeMonitor(
+        adapter, interval_s=interval_s, admin_base_url=admin_base_url
+    )
     app.state.runtime_probe = monitor
     app.router.add_event_handler("startup", monitor.start)
     app.router.add_event_handler("shutdown", monitor.stop)
@@ -283,6 +308,7 @@ def start_runtime_probe(
 def wait_for_sync(
     adapter: Any,
     *,
+    admin_base_url: str,
     deadline_s: float = CONFIRM_DEADLINE_S,
     interval_s: float = CONFIRM_INTERVAL_S,
     expected: Any | None = None,
@@ -300,7 +326,7 @@ def wait_for_sync(
     started = time.monotonic()
     matched_checks = 0
     while True:
-        info = _safe_probe(adapter)
+        info = _safe_probe(adapter, admin_base_url)
         waited_ms = int((time.monotonic() - started) * 1000)
         if not info.available:
             return SyncOutcome(
@@ -323,7 +349,7 @@ def wait_for_sync(
                     waited_ms=waited_ms,
                     detail="基座网关已确认配置同步",
                 )
-            matches = matcher(expected)
+            matches = matcher(expected, admin_base_url)
             if matches is None:
                 # The effective-config endpoint is unavailable (older gateway):
                 # fall back to the runtime probe's own verdict.

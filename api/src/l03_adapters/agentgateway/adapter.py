@@ -55,7 +55,26 @@ DEFAULT_MAX_BUFFER_BYTES = 2097152
 #: W10 票 55: one read-only confirmation call must never stall the control plane.
 RUNTIME_PROBE_TIMEOUT_S = 3.0
 
+#: W10 票 01: the adapter owns the management endpoints it appends to a dial base.
+ADMIN_RUNTIME_PATH = "/api/runtime"
+ADMIN_EFFECTIVE_CONFIG_PATH = "/api/config/effective"
+
 logger = logging.getLogger(__name__)
+
+
+def _dial_base(value: str) -> str:
+    """Normalize a caller-supplied management base for URL concatenation.
+
+    The system layer resolves settings/deployment into a base URL; a scheme is
+    optional here so older callers that pass host:port keep working. Empty
+    means the management interface is disabled.
+    """
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "http://" + text
+    return text.rstrip("/")
 
 
 def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
@@ -554,22 +573,23 @@ class AgentgatewayAdapter:
 
     # --- W10 票 55: read-only runtime probe --------------------------------
 
-    def probe_runtime(self) -> RuntimeInfo:
+    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo:
         """向基座网关自带的管理接口发一个只读请求（GET /api/runtime，超时 3 秒）。
 
-        取版本、配置是否已同步、最后一次报错。管理地址来自部署配置
-        （SLIPSTREAM_AG_ADMIN_ADDR）；地址是 ``off`` 时返回「无法确认」并且
-        不发任何请求。连不上按离线回答，不是异常。
+        取版本、配置是否已同步、最后一次报错。管理基址由系统层解析后传入
+        （设置值 / 部署地址 / 具体绑定 / 本机回环），适配器只负责拼接自己
+        声明的端点；基址为空表示管理接口未启用，返回「无法确认」并且不发任何
+        请求。连不上按离线回答，不是异常。
         """
         from l01_core.timeutil import now_ms
 
-        address = (get_settings().admin_addr or "").strip()
-        if not address or address.lower() == "off":
+        base = _dial_base(admin_base_url)
+        if not base:
             return RuntimeInfo.unavailable()
         checked_at = now_ms()
         try:
             with httpx.Client(timeout=RUNTIME_PROBE_TIMEOUT_S, trust_env=False) as client:
-                response = client.get(f"http://{address}/api/runtime")
+                response = client.get(base + ADMIN_RUNTIME_PATH)
         except httpx.HTTPError:
             return RuntimeInfo(available=True, online=False, checked_at_ms=checked_at)
         if response.status_code != 200:
@@ -595,7 +615,7 @@ class AgentgatewayAdapter:
             **_runtime_fields(payload),
         )
 
-    def config_matches(self, ir: GatewayIR) -> bool | None:
+    def config_matches(self, ir: GatewayIR, admin_base_url: str) -> bool | None:
         """Does the gateway's *loaded* config equal what this IR renders?
 
         The pinned binary keeps ``configReload.synchronized`` true in file store
@@ -606,12 +626,12 @@ class AgentgatewayAdapter:
         Returns None when the management API is off or cannot answer.
         """
 
-        address = (get_settings().admin_addr or "").strip()
-        if not address or address.lower() == "off":
+        base = _dial_base(admin_base_url)
+        if not base:
             return None
         try:
             with httpx.Client(timeout=RUNTIME_PROBE_TIMEOUT_S, trust_env=False) as client:
-                response = client.get(f"http://{address}/api/config/effective")
+                response = client.get(base + ADMIN_EFFECTIVE_CONFIG_PATH)
         except httpx.HTTPError:
             return None
         if response.status_code != 200:

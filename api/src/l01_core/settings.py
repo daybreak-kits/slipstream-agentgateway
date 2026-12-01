@@ -127,6 +127,13 @@ class Settings(BaseSettings):
         default="127.0.0.1:15000",
         validation_alias="SLIPSTREAM_AG_ADMIN_ADDR",
     )
+    # Management API *dial* address (W10 ticket 01). The bind address above is
+    # a deployment fact and must never be used as a dial target when it is a
+    # wildcard; Docker sets this to http://gateway:15000 on the app container.
+    admin_url: str = Field(
+        default="",
+        validation_alias="SLIPSTREAM_AG_ADMIN_URL",
+    )
     stats_addr: str = Field(
         default="127.0.0.1:15020",
         validation_alias="SLIPSTREAM_AG_STATS_ADDR",

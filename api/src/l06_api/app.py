@@ -24,7 +24,7 @@ from l01_core.settings import DEV_ADMIN_PASSWORD, DEV_SECRET_KEY, get_settings
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ApiKeyORM, UpstreamORM
 from l04_repo.repository import ensure_settings_row
-from l05_service import auth, auto_public, roles, runtime_status, user_tree
+from l05_service import auth, auto_public, gateway_addresses, roles, runtime_status, user_tree
 from l05_service.concurrency import unique_conflict
 from l06_api.adapter_factory import get_adapter
 from l06_api.auth_middleware import AdminSessionMiddleware
@@ -455,7 +455,11 @@ def create_app(
     # W10 票 55（甲-3）：运行态探测循环挂在应用生命周期上，每 15 秒问一次基座
     # 网关；答案只挂在 app.state 上，不写库。启动时也探测一次：不在线不阻止启动。
     # 传工厂而不是实例：探测时再解析适配器，避免建应用时冻结部署命名空间。
-    runtime_status.start_runtime_probe(app, get_adapter)
+    runtime_status.start_runtime_probe(
+        app,
+        get_adapter,
+        admin_base_url=gateway_addresses.admin_base_url_provider(app.state.session_factory),
+    )
 
     def _resolve_request_id(request: Request) -> str:
         """One request id per request: minted by the outer middleware below.

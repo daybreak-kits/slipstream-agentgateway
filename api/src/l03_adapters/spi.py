@@ -353,7 +353,7 @@ class RuntimeProbe(Protocol):
     test double to grow one (ADR-038: the confirmation is best-effort).
     """
 
-    def probe_runtime(self) -> RuntimeInfo: ...
+    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo: ...
 
 
 @runtime_checkable
@@ -416,17 +416,18 @@ def current_config_text(adapter: Any) -> str | None:
     return text
 
 
-def probe_runtime(adapter: Any) -> RuntimeInfo:
+def probe_runtime(adapter: Any, admin_base_url: str) -> RuntimeInfo:
     """Default implementation of the runtime probe for any adapter (票 55).
 
     This is the "无法确认" default the ticket asks for: drivers with a real
     management interface override it (AgentgatewayAdapter does), everything else
-    keeps answering 无法确认 without changing its class.
+    keeps answering 无法确认 without changing its class. The caller supplies the
+    resolved management base URL (W10 ticket 01); an empty base means disabled.
     """
     probe = getattr(adapter, "probe_runtime", None)
     if not callable(probe):
         return RuntimeInfo.unavailable()
-    info: RuntimeInfo = probe()
+    info: RuntimeInfo = probe(admin_base_url)
     return info
 
 

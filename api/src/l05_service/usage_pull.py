@@ -15,6 +15,7 @@ from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter, UsageCursor, probe_runtime
 from l04_repo.repository import JOB_USAGE_PULL, get_job, job_state, put_job_state
 from l05_service import report_cache
+from l05_service.gateway_addresses import admin_base_url
 from l05_service.rollout import save_and_apply
 from l05_service.usage_ingest import bill_events, ingest_usage_events
 
@@ -88,7 +89,7 @@ def pull_quietly(session: Session, adapter: DataPlaneAdapter) -> tuple[int, str]
     """
     job = get_job(session, JOB_USAGE_PULL)
     state = job_state(session, JOB_USAGE_PULL)
-    info = probe_runtime(adapter)
+    info = probe_runtime(adapter, admin_base_url(session))
     if info.available and not info.online:
         skipped_ms = now_ms()
         state[OFFLINE_KEY] = True

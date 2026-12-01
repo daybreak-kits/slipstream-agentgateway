@@ -51,6 +51,7 @@ from l03_adapters.spi import (
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
 from l05_service import rendering
+from l05_service.gateway_addresses import admin_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -369,6 +370,7 @@ class Rollout:
 
         sync = wait_for_sync(
             self._adapter,
+            admin_base_url=admin_base_url(self._session),
             deadline_s=CONFIRM_DEADLINE_S if deadline_s is None else deadline_s,
             expected=prepared.ir,
         )
@@ -768,7 +770,11 @@ class Rollout:
         #    from, and the driver has no YAML parser for the reverse direction.
         from l05_service.runtime_status import CONFIRM_DEADLINE_S, wait_for_sync
 
-        sync = wait_for_sync(self._adapter, deadline_s=CONFIRM_DEADLINE_S)
+        sync = wait_for_sync(
+            self._adapter,
+            admin_base_url=admin_base_url(self._session),
+            deadline_s=CONFIRM_DEADLINE_S,
+        )
         if not sync.ok:
             restored, restore_detail = self._restore_previous(previous)
             head = (

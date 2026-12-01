@@ -28,7 +28,7 @@ FAKE_ADAPTER_ENV = "SLIPSTREAM_DATA_PLANE_ADAPTER"
 
 
 class _OfflineAdapter(FakeAdapter):
-    def probe_runtime(self) -> RuntimeInfo:
+    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo:
         return RuntimeInfo(
             available=True,
             online=False,
@@ -38,7 +38,7 @@ class _OfflineAdapter(FakeAdapter):
 
 
 class _OnlineAdapter(FakeAdapter):
-    def probe_runtime(self) -> RuntimeInfo:
+    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo:
         return RuntimeInfo(
             available=True,
             online=True,

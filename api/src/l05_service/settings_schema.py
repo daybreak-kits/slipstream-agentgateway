@@ -18,7 +18,7 @@ from l04_repo.orm import SettingsORM
 from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
-ValueType = Literal["text", "int", "currency", "url", "api_url", "fx_rules"]
+ValueType = Literal["text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +252,19 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 value_type="url",
                 default="",
             ),
+            SettingField(
+                key="gateway_admin_url",
+                label="网关管理接口地址",
+                description=(
+                    "用户平台探活、下发确认时拨的管理接口基址；留空 = 使用部署管理地址，"
+                    "再回退到具体可拨号的绑定地址，最后用本机 127.0.0.1:15000。"
+                    "这里只填基址（可带路径前缀），系统自动拼 /api；不能以 /v1、/api "
+                    "或完整端点结尾。它是拨号地址，不是网关的监听绑定地址，永不回退公开接入地址。"
+                ),
+                kind="text",
+                value_type="admin_url",
+                default="",
+            ),
         ),
     ),
 )
@@ -270,6 +283,7 @@ SETTING_COLUMNS: dict[str, str] = {
     "payload_logging": "payload_logging",
     "revision_keep_full": "revision_keep_full",
     "gateway_base_url": "gateway_base_url",
+    "gateway_admin_url": "gateway_admin_url",
     "fx_mode": "fx_mode",
     "fx_api_url": "fx_api_url",
     "fx_extract_mode": "fx_extract_mode",
@@ -366,6 +380,45 @@ def _validate_base_url(key: str, text: str) -> str:
             details={"key": key, "value": text},
         )
     return stripped.rstrip("/")
+
+
+#: Full management/data-plane endpoints that must never be stored as a base.
+#: A reverse proxy may mount the gateway under a prefix, so a path that merely
+#: *ends* with one of these is refused too (e.g. /gateway/api/runtime).
+_FORBIDDEN_ENDPOINT_SUFFIXES = (
+    "/v1/chat/completions",
+    "/v1/models",
+    "/v1/embeddings",
+    "/api/runtime",
+    "/api/config/effective",
+)
+
+
+def _validate_admin_base_url(key: str, text: str) -> str:
+    """Management dial base: http(s) base URL, never a version segment or endpoint.
+
+    The system appends /api itself, so a path ending in /v1 or /api (or a full
+    endpoint) would produce /v1/v1 or /api/api. Saves only check shape; no
+    connectivity/DNS check happens here.
+    """
+    stripped = _validate_base_url(key, text)
+    if not stripped:
+        return ""
+    path = urlsplit(stripped).path.rstrip("/").lower()
+    segments = [segment for segment in path.split("/") if segment]
+    if segments and segments[-1] in ("v1", "api"):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} 只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 /api",
+            details={"key": key, "value": text},
+        )
+    if any(path == suffix or path.endswith(suffix) for suffix in _FORBIDDEN_ENDPOINT_SUFFIXES):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} 只填基址，不能包含完整端点；去掉 /v1/... 或 /api/... 后重试",
+            details={"key": key, "value": text},
+        )
+    return stripped
 
 
 def _validate_api_url(key: str, text: str) -> str:
@@ -469,6 +522,8 @@ def coerce_setting(key: str, value: Any) -> str:
         return upper
     if field.value_type == "url":
         return _validate_base_url(key, text)
+    if field.value_type == "admin_url":
+        return _validate_admin_base_url(key, text)
     if field.value_type == "api_url":
         return _validate_api_url(key, text)
     if field.value_type == "fx_rules":
