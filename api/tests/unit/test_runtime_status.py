@@ -47,8 +47,10 @@ class ScriptedGateway:
     def __init__(self, *answers: RuntimeInfo) -> None:
         self._answers = list(answers)
         self.calls = 0
+        self.bases: list[str] = []
 
-    def probe_runtime(self) -> RuntimeInfo:
+    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo:
+        self.bases.append(admin_base_url)
         index = min(self.calls, len(self._answers) - 1)
         self.calls += 1
         return self._answers[index]
@@ -261,7 +263,10 @@ def test_payload_carries_the_verdict_and_renders_times():
 
 def test_wait_for_sync_returns_as_soon_as_the_gateway_reports_sync():
     gateway = ScriptedGateway(_offline(), _online(synchronized=False), _online())
-    outcome = wait_for_sync(gateway, deadline_s=2.0, interval_s=0.01)
+    outcome = wait_for_sync(
+        gateway,
+        admin_base_url="http://127.0.0.1:15000",
+        deadline_s=2.0, interval_s=0.01)
 
     assert outcome.ok is True
     assert outcome.confirmed is True
@@ -278,7 +283,8 @@ class _MatchingGateway(ScriptedGateway):
         self._matches = list(matches)
         self.match_calls = 0
 
-    def config_matches(self, ir: object) -> bool | None:
+    def config_matches(self, ir: object, admin_base_url: str) -> bool | None:
+        self.bases.append(admin_base_url)
         self.match_calls += 1
         return self._matches.pop(0) if self._matches else True
 
@@ -287,7 +293,10 @@ def test_wait_for_sync_waits_until_the_effective_config_matches():
     """The real binary keeps synchronized=true while it is still reloading, so
     the artifact comparison is what decides when a save is confirmed."""
     gateway = _MatchingGateway([False, True, True])
-    outcome = wait_for_sync(gateway, deadline_s=2.0, interval_s=0.01, expected=object())
+    outcome = wait_for_sync(
+        gateway,
+        admin_base_url="http://127.0.0.1:15000",
+        deadline_s=2.0, interval_s=0.01, expected=object())
 
     assert outcome.ok is True
     assert outcome.confirmed is True
@@ -299,7 +308,10 @@ def test_wait_for_sync_waits_until_the_effective_config_matches():
 def test_wait_for_sync_times_out_with_the_last_error():
     gateway = ScriptedGateway(_offline(last_error="配置载入失败"))
     started = time.monotonic()
-    outcome = wait_for_sync(gateway, deadline_s=0.08, interval_s=0.01)
+    outcome = wait_for_sync(
+        gateway,
+        admin_base_url="http://127.0.0.1:15000",
+        deadline_s=0.08, interval_s=0.01)
 
     assert outcome.ok is False
     assert outcome.confirmed is False
@@ -311,10 +323,41 @@ def test_wait_for_sync_times_out_with_the_last_error():
 
 def test_wait_for_sync_with_the_admin_api_off_is_a_success_without_waiting():
     gateway = ScriptedGateway(RuntimeInfo.unavailable())
-    outcome = wait_for_sync(gateway, deadline_s=5.0, interval_s=0.01)
+    outcome = wait_for_sync(
+        gateway,
+        admin_base_url="http://127.0.0.1:15000",
+        deadline_s=5.0, interval_s=0.01)
 
     assert outcome.ok is True
     assert outcome.confirmed is False
     assert outcome.unavailable is True
     assert gateway.calls == 1
     assert "按写成功算生效" in outcome.detail
+
+def test_wait_for_sync_probes_and_compares_through_the_resolved_base():
+    gateway = _MatchingGateway([True, True])
+    base = "http://gateway:15000/gateway"
+    outcome = wait_for_sync(
+        gateway,
+        admin_base_url=base,
+        deadline_s=2.0,
+        interval_s=0.01,
+        expected=object(),
+    )
+
+    assert outcome.ok is True
+    assert gateway.bases  # 探测与配置比对都经过同一个基址
+    assert set(gateway.bases) == {base}
+
+
+def test_the_monitor_resolves_the_admin_base_on_every_probe():
+    gateway = ScriptedGateway(_online())
+    bases = iter(["http://first:15000", "http://second:15000"])
+    monitor = RuntimeProbeMonitor(
+        gateway, interval_s=0.02, admin_base_url=lambda: next(bases)
+    )
+
+    monitor.probe_once()
+    monitor.probe_once()
+
+    assert gateway.bases == ["http://first:15000", "http://second:15000"]

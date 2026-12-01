@@ -309,7 +309,7 @@ def test_runtime_probe_reads_the_real_response_body(gateway_run: GatewayRun) -> 
     assert raw["configReload"]["lastError"] is None
     assert isinstance(raw["build"]["version"], str) and raw["build"]["version"]
 
-    info = make_adapter(get_settings()).probe_runtime()
+    info = make_adapter(get_settings()).probe_runtime(f"http://{gateway_run.admin_addr}")
 
     assert info.available is True
     assert info.online is True

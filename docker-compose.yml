@@ -55,6 +55,8 @@ services:
       SLIPSTREAM_AG_TRACE_TOKEN: ${SLIPSTREAM_AG_TRACE_TOKEN:-change-me-before-going-live}
       # 管理面监听：容器内不发布 15000，仅容器网络可达。
       SLIPSTREAM_AG_ADMIN_ADDR: ${SLIPSTREAM_AG_ADMIN_ADDR:-0.0.0.0:15000}
+      # 管理面拨号：app 在容器网络里拨网关服务名；不要填 0.0.0.0。
+      SLIPSTREAM_AG_ADMIN_URL: ${SLIPSTREAM_AG_ADMIN_URL:-http://gateway:15000}
       # 统计面关闭：不发布 15020，也不需要该监听。
       SLIPSTREAM_AG_STATS_ADDR: ${SLIPSTREAM_AG_STATS_ADDR:-off}
       # 就绪探针关闭：compose 用 HTTP 健康检查，不依赖该监听。

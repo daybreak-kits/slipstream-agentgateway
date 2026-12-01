@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AdminAddressTile } from "@/components/ops-settings/admin-address-tile";
 import { FxSection } from "@/components/ops-settings/fx-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
@@ -60,7 +61,12 @@ import {
 } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
-import { CONNECTION_QUERY_KEY, useConnection, validateBaseUrl } from "@/lib/settings-ia";
+import {
+  CONNECTION_QUERY_KEY,
+  useConnection,
+  validateAdminBaseUrl,
+  validateBaseUrl,
+} from "@/lib/settings-ia";
 import { dataPlanePortCopy, defaultBaseUrl, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
@@ -94,11 +100,42 @@ const FIELD_DESCRIPTION_OVERRIDES: Record<string, string> = {
 };
 
 /** 运营设置·连接地址：默认浏览器 host + 当前部署提供的基座网关端口，可改公网地址，所有用户共用。 */
-function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?: number }) {
+function ConnectionSection({
+  canWrite,
+  version,
+  items,
+}: {
+  canWrite: boolean;
+  version?: number;
+  items: SettingsItem[];
+}) {
   const queryClient = useQueryClient();
   const connection = useConnection();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // W10 票 01：管理接口拨号地址是独立设置项；绑定地址由部署决定，页面不展示。
+  const adminItem = items.find((item) => item.key === "gateway_admin_url");
+  const adminBaselineValue = adminItem?.value ?? "";
+  const [adminValue, setAdminValue] = useState(adminBaselineValue);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  useEffect(() => {
+    setAdminValue(adminBaselineValue);
+  }, [adminBaselineValue]);
+  const adminSave = useMutation({
+    mutationFn: (next: string) =>
+      controlPlane.settings.saveSettings({ gateway_admin_url: next }, version),
+    onSuccess: () => {
+      announceSaveApplied("网关管理接口地址已保存；下一次探活与下发确认使用新地址");
+      setAdminError(null);
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+    },
+    onError: (mutationError) => {
+      setAdminError(
+        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
+      );
+      announceSaveFailed(mutationError);
+    },
+  });
   const save = useMutation({
     mutationFn: (next: string) =>
       controlPlane.settings.saveSettings({ gateway_base_url: next }, version),
@@ -123,13 +160,21 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
   const baseline = connection.data !== undefined ? { baseUrl: connection.data.base_url } : null;
   const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, { baseUrl: value });
   const clientError = validateBaseUrl(value);
+  const adminBaseline = adminItem ? { adminUrl: adminBaselineValue } : null;
+  const { isDirty: adminIsDirty } = useDirtyFields(adminBaseline, { adminUrl: adminValue });
+  const adminClientError = validateAdminBaseUrl(adminValue);
   // W4-G：连接地址改了没保存就点左侧子导航/侧栏离开 → 出确认框。
-  const leaveGuard = useDirtyGuard(isDirty);
+  const leaveGuard = useDirtyGuard(isDirty || adminIsDirty);
 
   const resetField = () => {
     if (!baseline) return;
     setValue(baseline.baseUrl);
     setError(null);
+  };
+
+  const resetAdmin = () => {
+    setAdminValue(adminBaselineValue);
+    setAdminError(null);
   };
 
   return (
@@ -241,6 +286,27 @@ function ConnectionSection({ canWrite, version }: { canWrite: boolean; version?:
             </>
           )}
         </SettingsTile>
+        <AdminAddressTile
+          value={adminValue}
+          configured={adminBaselineValue.length > 0}
+          canWrite={canWrite}
+          dirty={adminIsDirty}
+          saving={adminSave.isPending}
+          clientError={adminClientError}
+          formError={adminError}
+          conflictError={adminSave.error}
+          onChange={(next) => {
+            setAdminValue(next);
+            setAdminError(null);
+          }}
+          onReset={resetAdmin}
+          onSave={() => adminSave.mutate(adminValue.trim())}
+          onReload={() => {
+            adminSave.reset();
+            setAdminError(null);
+            void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+          }}
+        />
         <SettingsTile
           title="端口约定"
           hint={dataPlanePortCopy("port-hint")}
@@ -637,7 +703,11 @@ export function OpsSettingsPage() {
 
         <div className="min-w-0">
           {active.key === "connection" && (
-            <ConnectionSection canWrite={canWrite && settings.isSuccess} version={versions.ops} />
+            <ConnectionSection
+              canWrite={canWrite && settings.isSuccess}
+              version={versions.ops}
+              items={items}
+            />
           )}
           {active.key === "system" &&
             (settings.isPending || schema.isPending ? (

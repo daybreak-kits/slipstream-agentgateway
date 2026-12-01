@@ -44,6 +44,10 @@ from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ConfigRevisionORM
 from l05_service import rendering
 from l05_service.attempts import build_attempt_sink
+from l05_service.gateway_addresses import (
+    admin_base_url,
+    admin_base_url_from_deployment,
+)
 from l06_api.adapter_factory import make_adapter
 from l06_api.app import create_app as build_api_app
 from l07_jobs.wiring import start_runner
@@ -230,14 +234,24 @@ def _check_secret_access(adapter: DataPlaneAdapter) -> StartupCheck | None:
     return StartupCheck("secret_access", "密钥文件权限", True, detail)
 
 
-def _check_gateway(adapter: DataPlaneAdapter | None = None) -> StartupCheck:
+def _check_gateway(
+    adapter: DataPlaneAdapter | None = None,
+    session_factory: sessionmaker | None = None,
+) -> StartupCheck:
     """非必要项：启动时向基座网关问一次运行态（W10 票 55 甲-3）。
 
     不在线只记降级、绝不阻止启动：控制台照常可用，系统状态里显示基座网关
     离线；管理接口关掉时在这里记为「无法确认」而不是「离线」。
     """
     try:
-        info = probe_runtime(adapter if adapter is not None else make_adapter(get_settings()))
+        if session_factory is not None:
+            with session_factory() as session:
+                admin_base = admin_base_url(session)
+        else:
+            admin_base = admin_base_url_from_deployment()
+        info = probe_runtime(
+            adapter if adapter is not None else make_adapter(get_settings()), admin_base
+        )
     except Exception as exc:  # noqa: BLE001 - 启动检查不能自己把启动搞挂
         return StartupCheck(
             "gateway_online",
@@ -377,7 +391,7 @@ def startup_checks(session_factory: sessionmaker | None = None) -> StartupReport
         check
         for check in (
             port_check,
-            _check_gateway(adapter),
+            _check_gateway(adapter, session_factory),
             consistency,
             _check_secret_access(adapter),
         )

@@ -64,7 +64,9 @@ class _StubAdapter:
         self._active = 0
         self.max_active = 0
         if probe is not None:
-            self.probe_runtime = probe
+            # W10 ticket 01: the system passes the resolved management base; this
+            # stub cares about the scripted answer, not the address.
+            self.probe_runtime = lambda admin_base_url: probe()
 
     def describe(self) -> AdapterInfo:
         return AdapterInfo(adapter_id="stub", version="test")

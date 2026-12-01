@@ -28,6 +28,7 @@ from l03_adapters.agentgateway.telemetry import (
 )
 from l04_repo.orm import ConfigRevisionORM
 from l05_service import runtime_status
+from l05_service.gateway_addresses import admin_base_url_provider
 from server import startup_checks
 
 RUNTIME_URL = "/api/v1/gateway/runtime"
@@ -119,7 +120,11 @@ def probe(client):
 
     def _start(*, interval_s: float = 0.05) -> runtime_status.RuntimeProbeMonitor:
         adapter = AgentgatewayAdapter(config_dir=get_settings().data_plane_config_dir)
-        monitor = runtime_status.RuntimeProbeMonitor(adapter, interval_s=interval_s)
+        monitor = runtime_status.RuntimeProbeMonitor(
+            adapter,
+            interval_s=interval_s,
+            admin_base_url=admin_base_url_provider(client.app.state.session_factory),
+        )
         client.app.state.runtime_probe = monitor
         monitor.start()
         started.append(monitor)

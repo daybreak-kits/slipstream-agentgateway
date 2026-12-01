@@ -32,6 +32,39 @@ export function validateBaseUrl(input: string): string | null {
   return null;
 }
 
+const ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES = [
+  "/v1/chat/completions",
+  "/v1/models",
+  "/v1/embeddings",
+  "/api/runtime",
+  "/api/config/effective",
+] as const;
+
+/**
+ * 管理接口地址只收基址（W10 票 01）：系统自己拼 /api，用户误填 /v1、/api
+ * 或完整端点会拼出 /api/api、/api/runtime 这类路径，保存前直接拒绝。
+ */
+export function validateAdminBaseUrl(input: string): string | null {
+  const baseError = validateBaseUrl(input);
+  if (baseError !== null) return baseError;
+  const value = input.trim();
+  if (value.length === 0) return null;
+  const path = new URL(value).pathname.replace(/\/+$/, "").toLowerCase();
+  const segments = path.split("/").filter(Boolean);
+  const last = segments[segments.length - 1];
+  if (last === "v1" || last === "api") {
+    return "只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 /api";
+  }
+  if (
+    ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES.some(
+      (suffix) => path === suffix || path.endsWith(suffix),
+    )
+  ) {
+    return "只填基址，不能包含完整端点；去掉 /v1/... 或 /api/... 后重试";
+  }
+  return null;
+}
+
 export async function fetchConnection(): Promise<ConnectionInfo> {
   return controlPlane.settings.connection();
 }
