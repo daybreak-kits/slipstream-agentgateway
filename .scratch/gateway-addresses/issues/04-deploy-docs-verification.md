@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Docker Compose 与 `.env.docker.example` 说明公开、内网、管理三类地址；Docker 默认管理拨号指向 `http://gateway:15000`，绑定地址仍隐藏。
 - [ ] README、部署文档、安全文档、GLOSSARY 和 ADR 记录三地址模型、回退顺序、永不回退公开的管理地址、地址不产生配置版本。
