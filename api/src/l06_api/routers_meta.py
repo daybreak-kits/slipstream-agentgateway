@@ -203,7 +203,12 @@ def put_settings(
     row.updated_at_ms = stamp
     # W10 票 56：影响基座网关的设置（请求正文是否记录）保存即生效；其余设置
     # 渲染结果不变，入口会直接跳过下发并照常提交。
-    save_and_apply(session, adapter, principal.username, reason="settings-save")
+    # W10 票 01/03：三项地址不进渲染，地址-only 保存不能为了不存在的配置
+    # 版本去渲染并等待下发确认；直接提交只递增 ops 版本。
+    if set(accepted) <= settings_schema.ADDRESS_SETTING_KEYS:
+        session.commit()
+    else:
+        save_and_apply(session, adapter, principal.username, reason="settings-save")
     if "job_interval_seconds" in accepted:
         runner = getattr(request.app.state, "job_runner", None)
         session_factory = getattr(request.app.state, "session_factory", None)

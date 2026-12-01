@@ -172,7 +172,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
   full 额外落 prompt/补全正文到 `request_log_payloads`，随 log_retention_days 一并清理）。
 
 - 三个 `gateway_*` 地址都只填基址（可带路径前缀），系统分别自动拼 `/v1` 或 `/api`。语法要求：绝对 `http(s)`、
-  带主机名、端口 1–65535；拒绝账号密码、查询参数与锚点；去掉尾斜杠；末尾不能是 `/v1`、`/api` 或已知完整端点
+  带主机名、端口 1 至 65535；拒绝账号密码、查询参数与锚点；去掉尾斜杠；末尾不能是 `/v1`、`/api` 或已知完整端点
   （`/v1/chat/completions`、`/v1/models`、`/v1/embeddings`、`/api/runtime`、`/api/config/effective`）。空串合法。
   保存只校验语法，不做 DNS/TLS/连通性预检；地址不渲染进基座网关配置，不产生配置版本、不触发下发。
 - 管理接口的**绑定地址**（`SLIPSTREAM_AG_ADMIN_ADDR`）是部署事实，不是设置键，不在本接口、客户接口或地址快照中出现。

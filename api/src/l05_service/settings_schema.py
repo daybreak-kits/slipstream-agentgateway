@@ -263,7 +263,7 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 label="网关内网接入地址",
                 description=(
                     "用户平台后端发起模型测试、模型试验、上游模型测试时拨的接入基址；"
-                    "留空 = 回退公开接入地址，再回退部署内部数据面地址"
+                    "留空 = 回退公开接入地址，再回退部署内部网关地址"
                     "（data_plane_base_url），最后回退本机适配器端口。"
                     "这里只填基址（可带路径前缀），系统自动拼 /v1；不能以 /v1、/api "
                     "或完整端点结尾。"
@@ -313,6 +313,10 @@ SETTING_COLUMNS: dict[str, str] = {
 
 #: Settings that belong to the ops section (bump ops_version on write).
 OPS_SETTING_KEYS = frozenset(SETTING_COLUMNS)
+
+#: Connection addresses never enter the rendered gateway config: saving one must
+#: not create a config revision nor trigger a rollout (W10 tickets 01/03).
+ADDRESS_SETTING_KEYS = frozenset({"gateway_base_url", "gateway_internal_url", "gateway_admin_url"})
 
 
 def default_text(key: str) -> str:

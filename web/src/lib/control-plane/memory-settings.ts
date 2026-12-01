@@ -92,7 +92,14 @@ function settingValue(key: string): string {
   return settings.find((item) => item.key === key)?.value ?? "";
 }
 
-/** 演示模式的地址快照：规则与后端一致，但部署事实固定为本机默认。 */
+/**
+ * 演示模式的地址快照（非生产实现）。
+ *
+ * 生产值由服务端 GET /settings/addresses 按完整矩阵计算；mock 没有部署环境，
+ * 因此这里没有 deployment（data_plane_base_url / SLIPSTREAM_AG_ADMIN_URL）与
+ * bind/disabled 事实：内网未设置时直接落到本机默认，管理未设置时恒为本机默认。
+ * 真实来源与回退顺序以服务端为准，这里只保证演示页面不白屏。
+ */
 function memoryAddresses(): SettingsAddressSnapshot {
   const publicValue = settingValue("gateway_base_url");
   const internalValue = settingValue("gateway_internal_url");

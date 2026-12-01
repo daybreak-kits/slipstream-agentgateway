@@ -39,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConnectionAddressesTile } from "@/components/ops-settings/connection-addresses";
 import {
   addressSaveRequest,
+  connectionAddressErrors,
   type ConnectionAddressKey,
   type ConnectionAddressValues,
 } from "@/components/ops-settings/connection-addresses-model";
@@ -68,9 +69,6 @@ import {
   ADDRESSES_QUERY_KEY,
   CONNECTION_QUERY_KEY,
   useAddressSnapshot,
-  validateAdminBaseUrl,
-  validateInternalBaseUrl,
-  validatePublicBaseUrl,
 } from "@/lib/settings-ia";
 import { dataPlanePortCopy } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -142,11 +140,9 @@ function ConnectionSection({
   }, [baseline]);
 
   const { dirtyFields, dirtyCount, isDirty } = useDirtyFields(baseline, values);
-  const clientErrors: Record<ConnectionAddressKey, string | null> = {
-    gateway_base_url: validatePublicBaseUrl(values.gateway_base_url),
-    gateway_internal_url: validateInternalBaseUrl(values.gateway_internal_url),
-    gateway_admin_url: validateAdminBaseUrl(values.gateway_admin_url),
-  };
+  // 只校验本次改过的字段：升级前保存的旧地址可能不合新规则，未修改时不阻塞
+  // 其他地址保存（保存请求也只提交脏字段，服务端只校验提交的键）。
+  const clientErrors = connectionAddressErrors(values, dirtyFields);
 
   const save = useMutation({
     mutationFn: () => {

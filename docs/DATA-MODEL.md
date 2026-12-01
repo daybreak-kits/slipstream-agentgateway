@@ -159,6 +159,8 @@
 | `log_retention_days`、`audit_retention_days` | 请求日志保留天数、审计保留天数 |
 | `payload_logging` | `metadata` 或 `full`：是否记录原始正文 |
 | `gateway_base_url` | 公网连接地址；空表示用浏览器地址 + 3600 |
+| `gateway_internal_url` | 平台内部调用（模型测试/模型试验/上游模型测试）拨的网关内网接入基址；空 = 公开地址 → 部署 `SLIPSTREAM_DATA_PLANE_BASE_URL` → 本机适配器端口 |
+| `gateway_admin_url` | 平台探活与下发确认拨的网关管理接口基址；空 = 部署 `SLIPSTREAM_AG_ADMIN_URL` → 具体可拨号绑定地址 → 本机 `127.0.0.1:15000`；永不回退公开接入地址 |
 | `revision_keep_full` | 配置版本保留完整内容的上限，默认 200 |
 | `fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json` | 汇率来源（`manual` 手动填写 / `api` 接口自动获取）、接口地址、取值方式（`field` 字段路径 / `regex` 正则）、每币种一条取值规则（最长 200 字符，正则不接受嵌套量词） |
 | `fx_rates_json` | 各币种当前汇率、时间、来源。汇率一律按**对美元（记账基准）**记：`rate_micro` = 1 单位该币种折合多少 micro-USD，美元本身恒为 1000000；折算到报表币种时经美元中转（`rate_usd(X) * 1000000 / rate_usd(报表币种)`），切报表币种不改变已存汇率 |

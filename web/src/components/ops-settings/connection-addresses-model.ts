@@ -1,4 +1,9 @@
 import type { SettingsAddressItem } from "@/lib/control-plane/operations/settings";
+import {
+  validateAdminBaseUrl,
+  validateInternalBaseUrl,
+  validatePublicBaseUrl,
+} from "@/lib/settings-ia";
 
 /** 三项连接地址的键；顺序就是运营设置页的阅读顺序。 */
 export const CONNECTION_ADDRESS_KEYS = [
@@ -52,4 +57,28 @@ export function addressSaveRequest(
     if (next !== baseline[key]) changed[key] = next;
   }
   return version === undefined ? { values: changed } : { values: changed, version };
+}
+
+const ADDRESS_VALIDATORS: Record<ConnectionAddressKey, (value: string) => string | null> = {
+  gateway_base_url: validatePublicBaseUrl,
+  gateway_internal_url: validateInternalBaseUrl,
+  gateway_admin_url: validateAdminBaseUrl,
+};
+
+/**
+ * 只校验本次改动过的字段（W10 票 03 升级兼容）。
+ *
+ * 升级前保存的公开地址可能以 /v1、/api 结尾；基线非法但用户没改它时，不能因为
+ * 未提交的旧值拦住内网/管理地址保存。保存请求也只提交脏字段，服务端只校验提交
+ * 的键，因此这里与提交范围保持一致。
+ */
+export function connectionAddressErrors(
+  values: ConnectionAddressValues,
+  dirtyFields: ReadonlySet<ConnectionAddressKey>,
+): Record<ConnectionAddressKey, string | null> {
+  const errors = {} as Record<ConnectionAddressKey, string | null>;
+  for (const key of CONNECTION_ADDRESS_KEYS) {
+    errors[key] = dirtyFields.has(key) ? ADDRESS_VALIDATORS[key](values[key]) : null;
+  }
+  return errors;
 }

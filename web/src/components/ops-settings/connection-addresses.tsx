@@ -45,7 +45,7 @@ const ADDRESS_FIELDS: readonly AddressFieldConfig[] = [
     hint: "平台模型测试、模型试验与上游模型测试拨的 /v1 基址。",
     description:
       "只填基址（可带路径前缀），系统自动拼 /v1；留空 = 先回退公开接入地址，" +
-      "再回退部署内部数据面地址（data_plane_base_url），最后回退本机适配器端口。" +
+      "再回退部署内部网关地址（data_plane_base_url），最后回退本机适配器端口。" +
       "客户拿到的连接信息仍然只有公开接入地址。",
     placeholder: "http://gateway.lan:3600 或 https://gateway.example.com/slipstream",
   },
