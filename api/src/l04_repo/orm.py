@@ -374,6 +374,9 @@ class SettingsORM(Base):
     audit_retention_days: Mapped[int] = mapped_column(Integer, default=180)
     payload_logging: Mapped[str] = mapped_column(String(16), default="metadata")
     gateway_base_url: Mapped[str] = mapped_column(String(512), default="")
+    # W10 ticket 02: internal /v1 dial base for platform model tests, model
+    # trials and upstream model tests; empty keeps the fallback chain.
+    gateway_internal_url: Mapped[str] = mapped_column(String(512), default="")
     # W10 ticket 01: management API *dial* base URL; the bind address stays a
     # deployment setting (SLIPSTREAM_AG_ADMIN_ADDR) and is never shown here.
     gateway_admin_url: Mapped[str] = mapped_column(String(512), default="")

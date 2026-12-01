@@ -27,6 +27,7 @@ from l04_repo.orm import (
     UpstreamORM,
 )
 from l05_service import auto_public
+from l05_service.gateway_addresses import internal_base_url
 from l05_service.testing_access import first_active_key, operator_test_credentials
 from l05_service.usage_pull import pull_once
 
@@ -154,7 +155,10 @@ def test_upstream_models(
         active_revision and key.key_hash and key.key_hash in (active_revision.artifact or "")
     )
     names = _public_names(session, models)
-    base_url = contract.base_url()
+    # W10 ticket 02: platform model tests dial the internal address (setting ->
+    # public address -> deployment data plane -> adapter local port), not the
+    # deployment-only base_url_hint.
+    base_url = internal_base_url(session, contract)
 
     items: list[dict[str, Any]] = []
     for model_id in requested:

@@ -41,10 +41,10 @@ const ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES = [
 ] as const;
 
 /**
- * 管理接口地址只收基址（W10 票 01）：系统自己拼 /api，用户误填 /v1、/api
- * 或完整端点会拼出 /api/api、/api/runtime 这类路径，保存前直接拒绝。
+ * 拨号基址只收版本段之前的部分（W10 票 01/02）：系统自己拼 systemPath，
+ * 用户误填 /v1、/api 或完整端点会拼出 /api/api、/v1/v1 这类路径，保存前拒绝。
  */
-export function validateAdminBaseUrl(input: string): string | null {
+function validateDialBaseUrl(input: string, systemPath: "/v1" | "/api"): string | null {
   const baseError = validateBaseUrl(input);
   if (baseError !== null) return baseError;
   const value = input.trim();
@@ -53,7 +53,7 @@ export function validateAdminBaseUrl(input: string): string | null {
   const segments = path.split("/").filter(Boolean);
   const last = segments[segments.length - 1];
   if (last === "v1" || last === "api") {
-    return "只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 /api";
+    return `只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 ${systemPath}`;
   }
   if (
     ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES.some(
@@ -63,6 +63,16 @@ export function validateAdminBaseUrl(input: string): string | null {
     return "只填基址，不能包含完整端点；去掉 /v1/... 或 /api/... 后重试";
   }
   return null;
+}
+
+/** 管理接口地址：系统拼 /api（W10 票 01）。 */
+export function validateAdminBaseUrl(input: string): string | null {
+  return validateDialBaseUrl(input, "/api");
+}
+
+/** 内网接入地址：系统拼 /v1（W10 票 02）。 */
+export function validateInternalBaseUrl(input: string): string | null {
+  return validateDialBaseUrl(input, "/v1");
 }
 
 export async function fetchConnection(): Promise<ConnectionInfo> {

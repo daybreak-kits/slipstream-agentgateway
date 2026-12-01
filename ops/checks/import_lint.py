@@ -65,6 +65,13 @@ RAW_JSON_ALLOWLIST: dict[str, str] = {
     "api/src/l06_api/routers_ops.py": "keyword-search haystack, never served (ticket 05 Lead note)",
 }
 
+#: Explicit client-contract allowlist (SYSTEM-BOUNDARY.md §5.3). The only
+#: sanctioned entry is the address validator's *rejection* list: these endpoint
+#: literals are never dialed, only refused as saved bases (W10 tickets 01/02).
+CLIENT_CONTRACT_ALLOWLIST: dict[str, str] = {
+    "api/src/l05_service/settings_schema.py": "address validator refuses full endpoints; never dialed",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Finding:
@@ -151,6 +158,8 @@ def _adapter_name_findings(path: Path, tree: ast.AST) -> list[Finding]:
 
 
 def _client_contract_findings(path: Path, tree: ast.AST) -> list[Finding]:
+    if _relative(path) in CLIENT_CONTRACT_ALLOWLIST:
+        return []
     lines: list[int] = []
     details: str = ""
     for node in ast.walk(tree):
