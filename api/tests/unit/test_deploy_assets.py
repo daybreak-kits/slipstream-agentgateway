@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
+
+from l01_core.settings import Settings
+from l05_service.gateway_addresses import resolve_admin_address
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = REPO_ROOT / "docker-compose.yml"
@@ -133,3 +137,28 @@ def test_docker_app_dials_the_gateway_service_and_gateway_still_binds_all_interf
 def test_local_env_example_leaves_the_management_dial_address_empty():
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     assert "SLIPSTREAM_AG_ADMIN_URL=" in text
+
+
+def _compose_default(value: str, name: str) -> str:
+    """The fallback in ${NAME:-fallback}; fails loudly if compose drops it."""
+    match = re.fullmatch(r"\$\{" + name + r":-([^}]+)\}", value)
+    assert match is not None, value
+    return match.group(1)
+
+
+def test_the_docker_default_management_address_is_a_dialable_deployment_url():
+    """compose 默认的 0.0.0.0:15000 只用于监听；app 实际拨 http://gateway:15000。"""
+    environment = _environment("app")
+    admin_url = _compose_default(environment["SLIPSTREAM_AG_ADMIN_URL"], "SLIPSTREAM_AG_ADMIN_URL")
+    admin_addr = _compose_default(
+        environment["SLIPSTREAM_AG_ADMIN_ADDR"], "SLIPSTREAM_AG_ADMIN_ADDR"
+    )
+    assert admin_addr == "0.0.0.0:15000"
+
+    resolved = resolve_admin_address(
+        SimpleNamespace(gateway_admin_url=""),
+        Settings(_env_file=None, admin_url=admin_url, admin_addr=admin_addr),
+    )
+
+    assert resolved.effective == "http://gateway:15000"
+    assert resolved.source == "deployment"

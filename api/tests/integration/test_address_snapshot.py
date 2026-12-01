@@ -16,6 +16,7 @@ from l01_core.settings import reset_settings_cache
 from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.rollout import Rollout
+from l06_api import routers_meta
 
 ADDRESS_KEYS = ("gateway_base_url", "gateway_internal_url", "gateway_admin_url")
 
@@ -241,6 +242,66 @@ def test_saving_all_three_addresses_does_not_create_a_config_revision(
 
     assert saved.status_code == 200, saved.text
     assert _revision_ids(factory) == before
+
+
+def test_address_only_save_without_an_active_revision_never_touches_the_rollout(
+    client, engine_and_sessionmaker, monkeypatch
+):
+    """空库/无 active revision 时保存地址不得为了地址去渲染、下发或等确认。
+
+    spec §85：三项地址不进入渲染配置，因此既不创建配置版本，也不应触发实际
+    下发。全新控制面第一次保存地址时，入口不能因为“没有 active revision”而
+    走完整的 apply + 确认流程（会 502 或白等 30 秒）。
+    """
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    ops_before = int(client.get("/api/v1/settings").json()["versions"]["ops"])
+
+    def _forbidden(*_args, **_kwargs):
+        raise AssertionError("地址保存不应触发出配置版本的下发")
+
+    monkeypatch.setattr(routers_meta, "save_and_apply", _forbidden)
+
+    saved = _save(
+        client,
+        {
+            "gateway_base_url": "https://api.example.com",
+            "gateway_internal_url": "http://gateway.lan:3600",
+            "gateway_admin_url": "http://gateway:15000",
+        },
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["values"] == {
+        "gateway_base_url": "https://api.example.com",
+        "gateway_internal_url": "http://gateway.lan:3600",
+        "gateway_admin_url": "http://gateway:15000",
+    }
+    assert _revision_ids(factory) == []
+    assert int(client.get("/api/v1/settings").json()["versions"]["ops"]) == ops_before + 1
+    assert _settings_values(client)["gateway_base_url"] == "https://api.example.com"
+
+
+def test_address_save_with_a_gateway_affecting_setting_still_applies(
+    client, engine_and_sessionmaker
+):
+    """地址与会影响渲染的设置同一次提交时，仍走正常 apply 并产生版本。"""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+
+    saved = _save(
+        client,
+        {
+            "gateway_internal_url": "http://gateway.lan:3600",
+            "payload_logging": "full",
+        },
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert len(_revision_ids(factory)) == 1
+    values = _settings_values(client)
+    assert values["gateway_internal_url"] == "http://gateway.lan:3600"
+    assert values["payload_logging"] == "full"
 
 
 def test_customer_connection_info_never_carries_internal_or_admin_addresses(

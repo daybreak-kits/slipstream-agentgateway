@@ -10,6 +10,7 @@ import {
   addressEffectiveLabel,
   addressSaveRequest,
   addressSourceLabel,
+  connectionAddressErrors,
   type ConnectionAddressKey,
   type ConnectionAddressValues,
 } from "./connection-addresses-model";
@@ -219,6 +220,64 @@ describe("addressSaveRequest", () => {
     );
 
     expect(request.values).toEqual({ gateway_admin_url: "" });
+  });
+});
+
+describe("connectionAddressErrors", () => {
+  const legacyPublic: ConnectionAddressValues = {
+    gateway_base_url: "https://api.example.com/v1",
+    gateway_internal_url: "",
+    gateway_admin_url: "",
+  };
+
+  it("does not block an untouched legacy public address", () => {
+    // 升级前保存的公开地址可能以 /v1 结尾；不改它时不能拦住内网/管理地址保存。
+    const values: ConnectionAddressValues = {
+      ...legacyPublic,
+      gateway_internal_url: "http://gateway.lan:3600",
+    };
+
+    const errors = connectionAddressErrors(
+      values,
+      new Set<ConnectionAddressKey>(["gateway_internal_url"]),
+    );
+
+    expect(errors.gateway_base_url).toBeNull();
+    expect(errors.gateway_internal_url).toBeNull();
+    expect(addressSaveRequest(legacyPublic, values, 3).values).toEqual({
+      gateway_internal_url: "http://gateway.lan:3600",
+    });
+  });
+
+  it("still rejects a public address the operator changed into an invalid one", () => {
+    const values: ConnectionAddressValues = {
+      ...legacyPublic,
+      gateway_base_url: "https://api.example.com/api",
+    };
+
+    const errors = connectionAddressErrors(
+      values,
+      new Set<ConnectionAddressKey>(["gateway_base_url"]),
+    );
+
+    expect(errors.gateway_base_url).toContain("基址");
+  });
+
+  it("validates dirty fields on their own value", () => {
+    const values: ConnectionAddressValues = {
+      gateway_base_url: "https://api.example.com",
+      gateway_internal_url: "ftp://gateway.lan:3600",
+      gateway_admin_url: "http://gateway:15000",
+    };
+
+    const errors = connectionAddressErrors(
+      values,
+      new Set<ConnectionAddressKey>(["gateway_internal_url", "gateway_admin_url"]),
+    );
+
+    expect(errors.gateway_base_url).toBeNull();
+    expect(errors.gateway_internal_url).not.toBeNull();
+    expect(errors.gateway_admin_url).toBeNull();
   });
 });
 

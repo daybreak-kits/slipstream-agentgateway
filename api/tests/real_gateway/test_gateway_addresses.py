@@ -80,6 +80,7 @@ class GatewayRun:
     upstream_id: str
     upstream_model_ids: dict[str, str]
     api_key: str
+    mock: MockUpstreams
 
 
 @dataclass
@@ -403,6 +404,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                     upstream_id=upstream_id,
                     upstream_model_ids=upstream_model_ids,
                     api_key=api_key,
+                    mock=mock,
                 )
     finally:
         _terminate(process)
@@ -495,6 +497,40 @@ def test_model_test_uses_the_saved_internal_address(gateway_run: GatewayRun) -> 
 
     # The model test itself must use the internal address, never the public decoy.
     assert len(_RecordingDecoy.recorder.snapshot()) == before_decoy
+
+
+def test_playground_stream_uses_the_saved_internal_address(gateway_run: GatewayRun) -> None:
+    """模型试验（SSE）必须拨内网地址；公开地址只指向 decoy，命中即路由缺陷。"""
+    _save_addresses(
+        gateway_run.client,
+        {
+            "gateway_base_url": f"http://127.0.0.1:{gateway_run.decoy_port}",
+            "gateway_internal_url": f"http://127.0.0.1:{gateway_run.llm_port}",
+            "gateway_admin_url": f"http://127.0.0.1:{gateway_run.proxy_port}/gw",
+        },
+    )
+    upstream_before = len(gateway_run.mock.calls_for(LANE))
+    decoy_before = len(_RecordingDecoy.recorder.snapshot())
+
+    response = gateway_run.client.post(
+        "/api/v1/playground/stream",
+        json={
+            "model": f"{LANE}/chat-a",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "c0" in response.text
+    assert "[DONE]" in response.text
+
+    calls = gateway_run.mock.calls_for(LANE)[upstream_before:]
+    assert calls, "模型试验没有到达真实上游"
+    assert calls[-1].model == "chat-a"
+    assert calls[-1].stream is True
+    # 模型试验走内网地址，公开 decoy 不应收到任何流量。
+    assert len(_RecordingDecoy.recorder.snapshot()) == decoy_before
 
 
 def test_internal_address_falls_back_to_the_saved_public_address(gateway_run: GatewayRun) -> None:

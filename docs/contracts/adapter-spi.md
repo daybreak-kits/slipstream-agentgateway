@@ -56,7 +56,7 @@ class DataPlaneAdapter(Protocol):
 
 两个端口故意**不在** `DataPlaneAdapter` 的必选方法里：没有管理接口、或没有文本配置文件的驱动不定义它们，系统层用 `getattr` 回退，测试替身不必跟着长方法。
 
-- `RuntimeProbe.probe_runtime() -> RuntimeInfo`：只读问基座网关自己的运行态；未实现时 `probe_runtime(adapter)` 返回「无法确认」。
+- `RuntimeProbe.probe_runtime(admin_base_url: str) -> RuntimeInfo`：只读问基座网关自己的运行态；管理接口基址由调用方传入（W10 地址解析模块给出），驱动在它后面拼自己声明的 `/api/runtime`。未实现时模块级 `probe_runtime(adapter, admin_base_url)` 返回「无法确认」。
 - `ConfigTextAccess.normalize_config(content) -> str`：把驱动自己写回的状态行剔除后的可比文本；`current_config_text() -> str | None`：当前运行版本的归一化文本（AG 读磁盘配置文件，不读库）。未实现时 `normalize_config` 原样返回、`current_config_text` 返回 None。系统层用前者判断「保存的内容真的变了没有」，用后者做「某条版本与当前运行版本」的文字对比。
 - `PrivateStateAccess.ensure_private_state() -> tuple[str, ...]`：把驱动自己落盘的私有状态（AG 的 `<config_dir>/keys/*.key`）收紧到仅属主可访问，返回收不紧的告警行。**POSIX**：目录 `0700`、已有密钥文件 `0600`（新建文件本来就是 `0600`）；启动自检时跑一次，收不紧只记降级告警、不阻止启动。**Windows**：没有 chmod 语义，等价物是目录 ACL（部署方用 `icacls` 决定），适配器不模拟，返回空元组。未实现该端口的驱动（fake/mock，不落私有文件）在启动报告里没有「密钥文件权限」这一项。
 
