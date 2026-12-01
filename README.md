@@ -260,6 +260,22 @@ SLIPSTREAM_BIND_ADDR=0.0.0.0
 
 要关掉或改地址：改 `.env` 里对应的三项，`docker compose up -d` 让 `app` 重新读环境变量，再在管理台保存并下发一次（或 `POST /api/v1/config/apply`）。三项会写进渲染出的配置（`adminAddr` / `statsAddr` / `readinessAddr`），基座网关加载新配置后生效；没换监听就 `docker compose restart gateway`。管理接口默认不关：用户平台要靠它确认下发是否生效，确定不需要时再设 `off`。
 
+### 三类网关接入地址
+
+管理台「运营设置 → 连接地址」里另有三项地址。它们是**拨号地址**，不是上面三个监听：
+
+| 设置键 | 用途 | 留空时的回退 |
+|---|---|---|
+| `gateway_base_url` 网关公开接入地址 | 客户端打 `/v1` 的地址；只用于连接信息、连接密钥与快速上手，不参与平台内部请求 | 浏览器当前 host + 3600；服务端不猜 host，接口快照里的 `effective` 保持空串（来源 `browser`） |
+| `gateway_internal_url` 网关内网接入地址 | 用户平台后端做模型测试、模型试验、上游模型测试时打的 `/v1` | 公开接入地址 → 部署参数 `SLIPSTREAM_DATA_PLANE_BASE_URL` → 本机适配器端口 |
+| `gateway_admin_url` 网关管理接口地址 | 用户平台探活、下发确认时打的 `/api` | 部署参数 `SLIPSTREAM_AG_ADMIN_URL` → 具体可拨号的绑定地址 → 本机 `127.0.0.1:15000`；**永不回退公开接入地址** |
+
+- **绑定地址不是设置项。** `SLIPSTREAM_AG_ADMIN_ADDR` 是部署事实：Docker 里网关监听 `0.0.0.0:15000`（只在容器网络内，不发布），平台拨的是 `http://gateway:15000`。`0.0.0.0` 只能监听，不能当拨号目标；绑定地址不会出现在设置页、客户接口或地址快照里。
+- **地址不产生配置版本。** 保存三项地址只更新运营设置，不渲染配置、不触发下发；只有改上游/模型/策略等配置才会产生版本。地址保存只校验语法，不做 DNS/TLS/连通性预检。
+- **URL 写法。** 必须是绝对 `http(s)` 地址、带主机名、端口 1–65535；拒绝账号密码、查询参数与锚点。只填基址（可带路径前缀），系统分别自动拼 `/v1` 或 `/api`，所以末尾不能是 `/v1`、`/api`，也不能是完整端点（如 `/v1/chat/completions`、`/api/runtime`）。
+- 设置页会用 `GET /api/v1/settings/addresses` 显示每一项的当前值与来源（setting/public/browser/deployment/bind/local/disabled/unavailable）；该接口不返回绑定地址。
+- 分离部署时，平台与网关不在同一容器/主机：把内网地址指到平台能拨通的网关地址，管理地址指到网关管理接口的实际拨号地址；Docker 默认的 `http://gateway:*` 只适用于 compose 内的服务名。
+
 ### 遥测地址与共享令牌
 
 日志里的尝试链靠基座网关把 OTLP 推回用户平台，涉及三个变量：
@@ -330,6 +346,8 @@ slipstream-agentgateway/
 | `SLIPSTREAM_CORS_ORIGINS` | 仅 `http://localhost:5173`、`http://127.0.0.1:5173` | 逗号分隔追加允许的前端来源；不能写 `*`（管理接口带 Cookie，启动会拒绝） |
 | `SLIPSTREAM_DATA_PLANE_CONFIG_DIR` | `./.data_store/ag-config` | 渲染配置与 key 文件的落盘/白名单目录（中性部署目录）；`SLIPSTREAM_AG_CONFIG_DIR` 仍是弃用别名、继续生效，两者同设时中性名优先（迁移而非拒绝） |
 | `SLIPSTREAM_AG_LLM_PORT` | `3600` | 基座网关客户端端口（适配器命名空间；渲染进配置并出现在健康/连接信息） |
+| `SLIPSTREAM_DATA_PLANE_BASE_URL` | 空 | 内网接入地址的部署兜底；内网地址留空时，平台模型测试/试验用它。Docker 为 `http://gateway:3600` |
+| `SLIPSTREAM_AG_ADMIN_URL` | 空 | 管理接口的**拨号**基址；空则回退具体绑定地址 → `127.0.0.1:15000`。Docker 为 `http://gateway:15000`；不是监听地址，不能填 `0.0.0.0` |
 | `SLIPSTREAM_AG_DB_PATH` | 未设 | 基座网关日志 SQLite 路径覆盖；未设时用适配器默认（配置目录内 `ag-data.db`） |
 | `SLIPSTREAM_AG_BINARY` | 自动探测 | pinned AG `--validate-only` 闸门；设空字符串禁用闸门（会在 apply 记录） |
 | `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 落库加密主密钥，生产必须覆盖 |
@@ -345,7 +363,7 @@ slipstream-agentgateway/
 | `SLIPSTREAM_AG_STATS_ADDR` | `127.0.0.1:15020` | 基座网关指标监听；Docker 用 `off` |
 | `SLIPSTREAM_AG_READINESS_ADDR` | `127.0.0.1:15021` | 基座网关就绪探针监听；Docker 用 `off` |
 
-> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；基座网关专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。遥测地址与令牌、基座网关的三个监听地址同属适配器私有的部署参数（由 `api/src/l01_core/settings.py` 的「部署」段读取）：界面不提供入口，随「保存并下发」写进基座网关配置。
+> ADR-029 命名空间策略（W6 票 04）：核心 settings 只保留中性运行配置；基座网关专有旋钮（`SLIPSTREAM_AG_CONFIG_FILENAME`、`SLIPSTREAM_AG_LLM_PORT`、`SLIPSTREAM_AG_DB_PATH`、`SLIPSTREAM_AG_BINARY`）由适配器命名空间 `api/src/l03_adapters/agentgateway/deployment.py` 读取，变量名不变，行为不变。遥测地址与令牌、基座网关的三个监听地址同属适配器私有的部署参数（由 `api/src/l01_core/settings.py` 的「部署」段读取）：界面不提供入口，随「保存并下发」写进基座网关配置。管理接口的绑定地址同样只在部署侧配置；管理接口拨号地址与内网接入地址属于运营设置里的「连接地址」，可在界面修改。
 
 ## 验证
 
@@ -356,7 +374,7 @@ cd api
 python -m pytest          # 全绿即通过（用例数以 CI 结果为准；Windows 终端可能不打印统计行，以 EXIT 码为准）
 ```
 
-> 提示：`pyproject.toml` 已设 `addopts = "-q"`，再传 `-q` 会变成 `-qq`，统计行不再打印。集成测试中「下发前二进制校验」需要 pinned AG：设 `SLIPSTREAM_AG_BINARY` 指向 1.7.0 二进制；找不到时自动跳过并记录，不阻塞其余测试。
+> 提示：`pyproject.toml` 已设 `addopts = "-q"`，再传 `-q` 会变成 `-qq`，统计行不再打印。集成测试中「下发前二进制校验」需要 pinned AG：设 `SLIPSTREAM_AG_BINARY` 指向 1.7.0 二进制；找不到时自动跳过并记录，不阻塞其余测试。`api/tests/real_gateway/` 的真实网关门禁不同：必须设 `AG_BINARY` 指向真实 `agentgateway` 二进制，缺失或文件不存在时直接失败，不会静默跳过。
 
 渲染/前后端契约：
 

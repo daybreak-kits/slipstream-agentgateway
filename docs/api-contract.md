@@ -1,4 +1,4 @@
-# Slipstream 用户平台 API 契约（十期现行稿，W10 review-15）
+# Slipstream 用户平台 API 契约（十期现行稿，2026-12-02）
 
 用户平台 base URL：`http://127.0.0.1:3700`
 
@@ -8,7 +8,7 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`main`（2026-11-30，W10 review-15）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
+> 基线：`main`（2026-12-02，W10 三地址改造）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/settings/addresses`（三地址生效值与来源快照）、`GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
@@ -53,7 +53,7 @@
 - 角色：内置 `admin`（管理用户，全部 38 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
   W6/21 起旧 key `user`/`agent` 不再保留 alias（owner/operator/viewer 同次折叠，权限不变）；
-  十期起不提供表结构升级（ADR-032），旧库按 README「旧库升级」删库重建，迁移脚本已删除。
+  十期前没有 Alembic 标记的旧库不提供表结构升级（ADR-032），按 README「旧库升级」删库重建；W10 基线之后的库（含 0006/0007）由 `alembic upgrade head` 升级。
 - 权限键共 37 个（W7 t03 起 `vendors:read/write` 退场，十期退役 `admins:read`/`admins:write`），注册表在 `l05_service/rbac.py`，`GET /api/v1/permissions` 返回分组与 keys；
   每个接口的权限列写的是权限键；缺权限统一 403 `FORBIDDEN`。五期没有新增权限键：模型探测复用
   `upstream_models:write`，公开模型 PATCH 携带 `targets` 时复用 `model_targets:write`（对照见 §3.2/§3.3）。
@@ -164,9 +164,40 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 - 受支持键（唯一来源 `l05_service/settings_schema.py:SETTING_FIELDS`，分组/标签/类型/范围由 §2.2 下发）：
   base_currency（CNY|USD，默认 USD）、timezone（默认 Asia/Shanghai）、log_retention_days（int 1..365，默认 30）、
   audit_retention_days（int 7..3650，默认 180）、default_tokens_per_minute（int 0..1_000_000，默认 60000）、
-  default_concurrency（int 0..1000，默认 8）、gateway_base_url（http(s) URL，留空自动取当前 host+3600）、
+  default_concurrency（int 0..1000，默认 8）、gateway_base_url（公开接入地址：http(s) 基址，留空由浏览器当前 host + 3600 推导）、
+  gateway_internal_url（内网接入地址：平台模型测试/试验/上游模型测试的 http(s) 基址；留空回退公开地址 → 部署
+  `SLIPSTREAM_DATA_PLANE_BASE_URL` → 本机适配器端口）、gateway_admin_url（管理接口地址：探活/下发确认的 http(s) 基址；
+  留空回退部署 `SLIPSTREAM_AG_ADMIN_URL` → 具体可拨号绑定地址 → `127.0.0.1:15000`；**永不回退公开地址**）、
   ag_access_log_llm（metadata|full，默认 metadata；ADR-021 请求正文日志全局开关：metadata 只存元数据，
   full 额外落 prompt/补全正文到 `request_log_payloads`，随 log_retention_days 一并清理）。
+
+- 三个 `gateway_*` 地址都只填基址（可带路径前缀），系统分别自动拼 `/v1` 或 `/api`。语法要求：绝对 `http(s)`、
+  带主机名、端口 1–65535；拒绝账号密码、查询参数与锚点；去掉尾斜杠；末尾不能是 `/v1`、`/api` 或已知完整端点
+  （`/v1/chat/completions`、`/v1/models`、`/v1/embeddings`、`/api/runtime`、`/api/config/effective`）。空串合法。
+  保存只校验语法，不做 DNS/TLS/连通性预检；地址不渲染进基座网关配置，不产生配置版本、不触发下发。
+- 管理接口的**绑定地址**（`SLIPSTREAM_AG_ADMIN_ADDR`）是部署事实，不是设置键，不在本接口、客户接口或地址快照中出现。
+
+### 2.1.1 GET /api/v1/settings/addresses
+权限：`settings:read`。只读快照，返回三个地址的保存值与当前生效值及来源：
+
+```json
+{
+  "items": [
+    {"key": "gateway_base_url", "label": "网关公开接入地址", "value": "https://gw.example.com", "effective": "https://gw.example.com", "source": "setting"},
+    {"key": "gateway_internal_url", "label": "网关内网接入地址", "value": "", "effective": "http://gateway:3600", "source": "deployment"},
+    {"key": "gateway_admin_url", "label": "网关管理接口地址", "value": "", "effective": "http://gateway:15000", "source": "deployment"}
+  ],
+  "versions": {"ops": 7},
+  "updated_at_ms": 1794000000000
+}
+```
+
+- `value` 是保存的设置值（未落库或留空为空串）；`effective` 是解析后的可拨基址；`source` 取值：
+  `setting`（设置值）、`browser`（公开地址留空，由前端按浏览器 host 推导；服务端 `effective` 为空串）、
+  `public`（内网回退公开地址）、`deployment`（部署参数）、`bind`（回退到具体可拨号的绑定地址；
+  此时 `effective` 留空，绑定地址不展示）、`local`（本机默认端口）、`disabled`（管理接口关闭）、
+  `unavailable`（无法解析）。
+- 响应**不包含**管理接口绑定地址；`versions.ops` 与 `updated_at_ms` 用于设置页的并发保护展示。
 
 ### 2.2 GET /api/v1/settings/schema
 权限：settings:read。返回设置的分组、字段元数据与默认值；前端据此渲染表单，不再维护静态副本。
@@ -222,7 +253,9 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 校验与错误：
 - 未知键 → 422 VALIDATION_ERROR，details={unknown:[...], known:[...]}。
   决策：拒绝而非静默忽略，避免前端拼错键后误以为保存成功。
-- 值为空、int 键非整数/负数、currency 非 CNY|USD → 422。
+- 非 URL 键值为空、int 键非整数/负数、currency 非 CNY|USD → 422；三个 `gateway_*` 地址允许空串（表示走回退）。
+- `gateway_*` 地址不是绝对 `http(s)`、无主机名、端口越界、含账号密码/查询/锚点，或末尾是 `/v1`、`/api`、
+  已知完整端点 → 422 `VALIDATION_ERROR`，`details.key` 指出具体键。保存不拨测目标地址。
 - 空 values 或缺 values → 422。
 
 ### 2.4 GET /api/v1/audit-logs
@@ -902,7 +935,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：91 条路径 / 121 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：92 条路径 / 122 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -980,6 +1013,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | DELETE | `/api/v1/roles/{role_id}` | Delete Role | `roles:write` |
 | GET | `/api/v1/settings` | Get Settings | `settings:read` |
 | PUT | `/api/v1/settings` | Put Settings | `settings:write` |
+| GET | `/api/v1/settings/addresses` | Get Settings Addresses | `settings:read` |
 | GET | `/api/v1/settings/fx` | Get Fx Settings | `settings:read` |
 | PUT | `/api/v1/settings/fx` | Put Fx Settings | `settings:write` |
 | POST | `/api/v1/settings/fx/sync` | Sync Fx Now | `settings:write` |

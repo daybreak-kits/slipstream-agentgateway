@@ -92,10 +92,9 @@ def _index_columns(engine, name: str) -> list[str]:
         return [part.strip() for part in inside.split(",")]
 
 
-def test_head_is_migration_0006(engine_and_sessionmaker):
+def test_migration_head_matches_the_initialized_database(engine_and_sessionmaker):
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0006"
-    assert current_revision(engine) == "0006"
+    assert current_revision(engine) == head_revision()
 
 
 def test_upgrade_from_0001_backfills_the_index():
