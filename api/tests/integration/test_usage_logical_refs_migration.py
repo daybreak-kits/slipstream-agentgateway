@@ -53,8 +53,8 @@ def _insert_legacy_event(
                 "upstream_model_id, ingested_at_ms, cost_status, cost_currency, "
                 "charge_status, charge_currency) "
                 "VALUES (:event_id, :started, :started, 0, 0, 200, :requested, :public, "
-                "'', :upstream, :upstream_name, '', 0, 0, 0, 0, 0, '', 0, 0, :corr, "
-                ":model_id, :started, '', '', '', '')"
+                "'', :upstream, :upstream_name, '', 0, 0, 0, 0, 0, '', "
+                ":has_payload, :is_stream, :corr, :model_id, :started, '', '', '', '')"
             ),
             {
                 "event_id": event_id,
@@ -65,6 +65,9 @@ def _insert_legacy_event(
                 "requested": requested_model,
                 "corr": correlation_key,
                 "model_id": upstream_model_id,
+                # PostgreSQL rejects integers for boolean columns; SQLite adapts bools.
+                "has_payload": False,
+                "is_stream": False,
             },
         )
 

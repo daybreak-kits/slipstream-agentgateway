@@ -49,7 +49,7 @@ def _insert_legacy_event(
                 "ingested_at_ms, cost_status, cost_currency, charge_status, charge_currency) "
                 "VALUES (:event_id, :started, :completed, 10, 0, 200, :requested, "
                 "'legacy-flagship', '', 'glm-5.3', '旧上游', '', 1, 0, 1, 0, 0, "
-                "'升级前错误', 1, 0, :corr, :started, '', '', '', '')"
+                "'升级前错误', :has_payload, :is_stream, :corr, :started, '', '', '', '')"
             ),
             {
                 "event_id": event_id,
@@ -57,6 +57,9 @@ def _insert_legacy_event(
                 "completed": _T + 10,
                 "requested": requested_model,
                 "corr": correlation_key,
+                # PostgreSQL rejects integers for boolean columns; SQLite adapts bools.
+                "has_payload": True,
+                "is_stream": False,
             },
         )
 
