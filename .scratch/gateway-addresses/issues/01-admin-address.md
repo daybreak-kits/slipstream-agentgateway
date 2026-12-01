@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 管理接口地址成为可读写设置项，带数据库迁移；空值有明确含义，不把监听绑定地址当作拨号地址。
 - [ ] 解析顺序为：设置值 → 部署管理地址 → 具体可拨号的管理绑定地址 → 本机管理地址；永不回退公开接入地址，且不会把通配绑定地址当拨号目标。
