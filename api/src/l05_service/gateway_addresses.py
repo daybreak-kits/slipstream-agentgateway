@@ -66,10 +66,17 @@ class SettingsAddressRow(Protocol):
 
 
 class ClientAddressContract(Protocol):
-    """The adapter-owned part of an internal address: scheme and local port."""
+    """The adapter-owned part of an internal address: scheme and local port.
 
-    default_port: int
-    scheme: str
+    Read-only properties so the frozen ClientContract dataclass satisfies it
+    structurally; mutability is not part of the address resolver's contract.
+    """
+
+    @property
+    def default_port(self) -> int: ...
+
+    @property
+    def scheme(self) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
