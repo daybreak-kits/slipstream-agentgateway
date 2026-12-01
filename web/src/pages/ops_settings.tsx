@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminAddressTile } from "@/components/ops-settings/admin-address-tile";
+import { InternalAddressTile } from "@/components/ops-settings/internal-address-tile";
 import { FxSection } from "@/components/ops-settings/fx-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
@@ -66,6 +67,7 @@ import {
   useConnection,
   validateAdminBaseUrl,
   validateBaseUrl,
+  validateInternalBaseUrl,
 } from "@/lib/settings-ia";
 import { dataPlanePortCopy, defaultBaseUrl, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -136,6 +138,31 @@ function ConnectionSection({
       announceSaveFailed(mutationError);
     },
   });
+  // W10 票 02：平台后端拨 /v1 的内网接入地址；留空由服务端按回退链解析。
+  const internalItem = items.find((item) => item.key === "gateway_internal_url");
+  const internalBaselineValue = internalItem?.value ?? "";
+  const [internalValue, setInternalValue] = useState(internalBaselineValue);
+  const [internalError, setInternalError] = useState<string | null>(null);
+  useEffect(() => {
+    setInternalValue(internalBaselineValue);
+  }, [internalBaselineValue]);
+  const internalSave = useMutation({
+    mutationFn: (next: string) =>
+      controlPlane.settings.saveSettings({ gateway_internal_url: next }, version),
+    onSuccess: () => {
+      announceSaveApplied(
+        "网关内网接入地址已保存；模型测试、模型试验与上游模型测试下次请求使用新地址",
+      );
+      setInternalError(null);
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+    },
+    onError: (mutationError) => {
+      setInternalError(
+        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
+      );
+      announceSaveFailed(mutationError);
+    },
+  });
   const save = useMutation({
     mutationFn: (next: string) =>
       controlPlane.settings.saveSettings({ gateway_base_url: next }, version),
@@ -163,8 +190,13 @@ function ConnectionSection({
   const adminBaseline = adminItem ? { adminUrl: adminBaselineValue } : null;
   const { isDirty: adminIsDirty } = useDirtyFields(adminBaseline, { adminUrl: adminValue });
   const adminClientError = validateAdminBaseUrl(adminValue);
+  const internalBaseline = internalItem ? { internalUrl: internalBaselineValue } : null;
+  const { isDirty: internalIsDirty } = useDirtyFields(internalBaseline, {
+    internalUrl: internalValue,
+  });
+  const internalClientError = validateInternalBaseUrl(internalValue);
   // W4-G：连接地址改了没保存就点左侧子导航/侧栏离开 → 出确认框。
-  const leaveGuard = useDirtyGuard(isDirty || adminIsDirty);
+  const leaveGuard = useDirtyGuard(isDirty || adminIsDirty || internalIsDirty);
 
   const resetField = () => {
     if (!baseline) return;
@@ -175,6 +207,11 @@ function ConnectionSection({
   const resetAdmin = () => {
     setAdminValue(adminBaselineValue);
     setAdminError(null);
+  };
+
+  const resetInternal = () => {
+    setInternalValue(internalBaselineValue);
+    setInternalError(null);
   };
 
   return (
@@ -286,6 +323,27 @@ function ConnectionSection({
             </>
           )}
         </SettingsTile>
+        <InternalAddressTile
+          value={internalValue}
+          configured={internalBaselineValue.length > 0}
+          canWrite={canWrite}
+          dirty={internalIsDirty}
+          saving={internalSave.isPending}
+          clientError={internalClientError}
+          formError={internalError}
+          conflictError={internalSave.error}
+          onChange={(next) => {
+            setInternalValue(next);
+            setInternalError(null);
+          }}
+          onReset={resetInternal}
+          onSave={() => internalSave.mutate(internalValue.trim())}
+          onReload={() => {
+            internalSave.reset();
+            setInternalError(null);
+            void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
+          }}
+        />
         <AdminAddressTile
           value={adminValue}
           configured={adminBaselineValue.length > 0}

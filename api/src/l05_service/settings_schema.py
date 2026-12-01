@@ -18,7 +18,9 @@ from l04_repo.orm import SettingsORM
 from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
-ValueType = Literal["text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"]
+ValueType = Literal[
+    "text", "int", "currency", "url", "internal_url", "admin_url", "api_url", "fx_rules"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +241,10 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
     SettingGroup(
         key="connection",
         title="连接地址",
-        description="所有控制台用户共用的接入地址；留空跟随浏览器当前 host + 3600 端口。",
+        description=(
+            "公开接入、内网接入与网关管理接口的基址；公开地址留空时前端跟随"
+            "浏览器当前 host + 3600 端口。"
+        ),
         fields=(
             SettingField(
                 key="gateway_base_url",
@@ -250,6 +255,20 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 ),
                 kind="text",
                 value_type="url",
+                default="",
+            ),
+            SettingField(
+                key="gateway_internal_url",
+                label="网关内网接入地址",
+                description=(
+                    "用户平台后端发起模型测试、模型试验、上游模型测试时拨的接入基址；"
+                    "留空 = 回退公开接入地址，再回退部署内部数据面地址"
+                    "（data_plane_base_url），最后回退本机适配器端口。"
+                    "这里只填基址（可带路径前缀），系统自动拼 /v1；不能以 /v1、/api "
+                    "或完整端点结尾。"
+                ),
+                kind="text",
+                value_type="internal_url",
                 default="",
             ),
             SettingField(
@@ -283,6 +302,7 @@ SETTING_COLUMNS: dict[str, str] = {
     "payload_logging": "payload_logging",
     "revision_keep_full": "revision_keep_full",
     "gateway_base_url": "gateway_base_url",
+    "gateway_internal_url": "gateway_internal_url",
     "gateway_admin_url": "gateway_admin_url",
     "fx_mode": "fx_mode",
     "fx_api_url": "fx_api_url",
@@ -394,12 +414,12 @@ _FORBIDDEN_ENDPOINT_SUFFIXES = (
 )
 
 
-def _validate_admin_base_url(key: str, text: str) -> str:
-    """Management dial base: http(s) base URL, never a version segment or endpoint.
+def _validate_dial_base_url(key: str, text: str, *, system_path: str) -> str:
+    """A dial base the system appends system_path to, never an endpoint.
 
-    The system appends /api itself, so a path ending in /v1 or /api (or a full
-    endpoint) would produce /v1/v1 or /api/api. Saves only check shape; no
-    connectivity/DNS check happens here.
+    A path ending in /v1 or /api (or a full endpoint) would produce
+    /v1/v1 or /api/api. Saves only check shape; no connectivity/DNS check
+    happens here.
     """
     stripped = _validate_base_url(key, text)
     if not stripped:
@@ -409,7 +429,7 @@ def _validate_admin_base_url(key: str, text: str) -> str:
     if segments and segments[-1] in ("v1", "api"):
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"{key} 只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 /api",
+            f"{key} 只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 {system_path}",
             details={"key": key, "value": text},
         )
     if any(path == suffix or path.endswith(suffix) for suffix in _FORBIDDEN_ENDPOINT_SUFFIXES):
@@ -419,6 +439,14 @@ def _validate_admin_base_url(key: str, text: str) -> str:
             details={"key": key, "value": text},
         )
     return stripped
+
+
+def _validate_admin_base_url(key: str, text: str) -> str:
+    return _validate_dial_base_url(key, text, system_path="/api")
+
+
+def _validate_internal_base_url(key: str, text: str) -> str:
+    return _validate_dial_base_url(key, text, system_path="/v1")
 
 
 def _validate_api_url(key: str, text: str) -> str:
@@ -522,6 +550,8 @@ def coerce_setting(key: str, value: Any) -> str:
         return upper
     if field.value_type == "url":
         return _validate_base_url(key, text)
+    if field.value_type == "internal_url":
+        return _validate_internal_base_url(key, text)
     if field.value_type == "admin_url":
         return _validate_admin_base_url(key, text)
     if field.value_type == "api_url":

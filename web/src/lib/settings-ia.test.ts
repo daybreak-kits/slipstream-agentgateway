@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateAdminBaseUrl } from "./settings-ia";
+import { validateAdminBaseUrl, validateInternalBaseUrl } from "./settings-ia";
 
 /**
  * W10 票 01：运营设置页的管理接口地址只收基址。
@@ -44,6 +44,50 @@ describe("validateAdminBaseUrl", () => {
       "http://gateway:15000/slipstream/api/runtime",
     ]) {
       expect(validateAdminBaseUrl(bad), bad).toContain("基址");
+    }
+  });
+});
+
+/**
+ * W10 票 02：内网接入地址同样只收基址，只是系统拼接的是 /v1。
+ * 空值合法 —— 回退链由服务端解析，前端不替它选默认值。
+ */
+describe("validateInternalBaseUrl", () => {
+  it("accepts an empty value as the fallback chain", () => {
+    expect(validateInternalBaseUrl("")).toBeNull();
+    expect(validateInternalBaseUrl("   ")).toBeNull();
+  });
+
+  it("accepts a base URL with an optional path prefix", () => {
+    expect(validateInternalBaseUrl("http://gateway.lan:3600")).toBeNull();
+    expect(validateInternalBaseUrl("https://gateway.lan/slipstream")).toBeNull();
+  });
+
+  it("keeps the shared base URL syntax checks", () => {
+    expect(validateInternalBaseUrl("ftp://gateway.lan:3600")).not.toBeNull();
+    expect(validateInternalBaseUrl("gateway.lan:3600")).not.toBeNull();
+    expect(validateInternalBaseUrl("http://user:pw@gateway.lan:3600")).not.toBeNull();
+    expect(validateInternalBaseUrl("http://gateway.lan:3600?x=1")).not.toBeNull();
+    expect(validateInternalBaseUrl("http://gateway.lan:3600#top")).not.toBeNull();
+  });
+
+  it("refuses a version segment and names the /v1 it would append", () => {
+    expect(validateInternalBaseUrl("http://gateway.lan:3600/v1")).toContain("/v1");
+    expect(validateInternalBaseUrl("http://gateway.lan:3600/v1/")).toContain("/v1");
+    expect(validateInternalBaseUrl("http://gateway.lan:3600/API")).toContain("/v1");
+    expect(validateInternalBaseUrl("http://gateway.lan:3600/slipstream/v1")).toContain("/v1");
+  });
+
+  it("refuses known complete endpoints, including behind a path prefix", () => {
+    for (const bad of [
+      "http://gateway.lan:3600/v1/chat/completions",
+      "http://gateway.lan:3600/v1/models",
+      "http://gateway.lan:3600/v1/embeddings",
+      "http://gateway.lan:3600/api/runtime",
+      "http://gateway.lan:3600/api/config/effective",
+      "http://gateway.lan:3600/slipstream/v1/chat/completions",
+    ]) {
+      expect(validateInternalBaseUrl(bad), bad).toContain("基址");
     }
   });
 });

@@ -30,6 +30,7 @@ from l05_service.attempts import (
     attempts_for_event,
     resolve_attempt_upstream_facts,
 )
+from l05_service.gateway_addresses import internal_base_url
 from l05_service.models_dev import user_model_parameters
 from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
@@ -546,7 +547,11 @@ def _prepare_playground_stream(
     It returns plain values only: the SQLAlchemy session is used on this one
     thread and is never touched after the call returns.
 
-    Returns (operator key plaintext, chat endpoint path, data-plane base URL).
+    W10 ticket 02: the base URL is the resolved internal access address
+    (setting -> public address -> deployment data plane -> adapter local port),
+    not the deployment-only contract.base_url().
+
+    Returns (operator key plaintext, chat endpoint path, internal base URL).
     """
     # Ticket 19: the registered max_output_tokens is the backend backstop for
     # the output token cap; the frontend inline hint is the first layer.
@@ -569,7 +574,7 @@ def _prepare_playground_stream(
             "当前基座网关没有提供模型试验所需的对话端点",
             details={"adapter": settings.data_plane_adapter},
         )
-    return plaintext, endpoint.path, contract.base_url()
+    return plaintext, endpoint.path, internal_base_url(session, contract)
 
 
 @router.post("/api/v1/playground/stream", dependencies=[Depends(require("playground:use"))])
