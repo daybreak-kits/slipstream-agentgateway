@@ -1431,7 +1431,24 @@ export const settings: SettingItem[] = [
     label: "配置版本完整内容上限",
     updated_at: "2026-11-15T09:00:00",
   },
-  { key: "gateway_base_url", value: "", label: "公网连接地址", updated_at: "2026-11-15T09:00:00" },
+  {
+    key: "gateway_base_url",
+    value: "",
+    label: "网关公开接入地址",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "gateway_internal_url",
+    value: "",
+    label: "网关内网接入地址",
+    updated_at: "2026-11-15T09:00:00",
+  },
+  {
+    key: "gateway_admin_url",
+    value: "",
+    label: "网关管理接口地址",
+    updated_at: "2026-11-15T09:00:00",
+  },
 ];
 
 /** 与 l05_service/settings_schema.py 同形；演示时由 mock 路由下发。 */
@@ -1547,13 +1564,37 @@ export const settingsSchema = {
     {
       key: "connection",
       title: "连接地址",
-      description: "所有控制台用户共用的接入地址；留空跟随浏览器当前 host + 3600 端口。",
+      description: "公开接入、内网接入与网关管理接口的基址；三字段一次保存。",
       fields: [
         {
           key: "gateway_base_url",
-          label: "公网连接地址",
+          label: "网关公开接入地址",
           description:
-            "留空 = 自动取浏览器当前 host + 3600；必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。",
+            "留空 = 自动取浏览器当前 host + 3600；只填基址（可带路径前缀），系统自动拼 /v1。",
+          kind: "text",
+          default: "",
+          unit: "",
+          min: null,
+          max: null,
+          options: [],
+        },
+        {
+          key: "gateway_internal_url",
+          label: "网关内网接入地址",
+          description:
+            "平台模型测试、模型试验与上游模型测试拨的 /v1 基址；留空回退公开接入地址。",
+          kind: "text",
+          default: "",
+          unit: "",
+          min: null,
+          max: null,
+          options: [],
+        },
+        {
+          key: "gateway_admin_url",
+          label: "网关管理接口地址",
+          description:
+            "平台探活与下发确认拨的管理接口基址；留空使用部署默认，永不回退公开地址。",
           kind: "text",
           default: "",
           unit: "",

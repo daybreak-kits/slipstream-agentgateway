@@ -18,6 +18,8 @@ import type {
   FxRateRow,
   FxSettingsPayload,
   JobPayload,
+  SettingsAddressItem,
+  SettingsAddressSnapshot,
   SettingsOperations,
 } from "./operations/settings";
 
@@ -86,6 +88,48 @@ function spendSummary(
   };
 }
 
+function settingValue(key: string): string {
+  return settings.find((item) => item.key === key)?.value ?? "";
+}
+
+/** 演示模式的地址快照：规则与后端一致，但部署事实固定为本机默认。 */
+function memoryAddresses(): SettingsAddressSnapshot {
+  const publicValue = settingValue("gateway_base_url");
+  const internalValue = settingValue("gateway_internal_url");
+  const adminValue = settingValue("gateway_admin_url");
+  const publicSource = publicValue ? "setting" : "browser";
+  const internalSource = internalValue
+    ? "setting"
+    : publicValue
+      ? "public"
+      : "local";
+  const internalEffective = internalValue || publicValue || "http://127.0.0.1:3600";
+  const items: SettingsAddressItem[] = [
+    {
+      key: "gateway_base_url",
+      label: "网关公开接入地址",
+      value: publicValue,
+      effective: publicValue,
+      source: publicSource,
+    },
+    {
+      key: "gateway_internal_url",
+      label: "网关内网接入地址",
+      value: internalValue,
+      effective: internalEffective,
+      source: internalSource,
+    },
+    {
+      key: "gateway_admin_url",
+      label: "网关管理接口地址",
+      value: adminValue,
+      effective: adminValue || "http://127.0.0.1:15000",
+      source: adminValue ? "setting" : "local",
+    },
+  ];
+  return { items, versions: { ops: 1 }, updated_at_ms: 0 };
+}
+
 /** 内存设置域：偏好/系统参数/改密/我的花费都从 fixtures 派生，写入落回内存。 */
 export function createMemorySettings(): SettingsOperations {
   return {
@@ -109,6 +153,7 @@ export function createMemorySettings(): SettingsOperations {
       mockSession.name = body.name;
     },
     getSettings: async () => ({ items: clone(settings) }),
+    getSettingsAddresses: async () => clone(memoryAddresses()) as SettingsAddressSnapshot,
     saveSettings: async (values, _version) => {
       for (const [key, value] of Object.entries(values)) {
         const row = settings.find((item) => item.key === key);

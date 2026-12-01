@@ -15,6 +15,33 @@ export interface SettingsSaveResult {
   values: Record<string, string>;
 }
 
+/** 地址快照的来源码；后端新增来源时前端按未知来源兜底显示。 */
+export type SettingsAddressSource =
+  | "setting"
+  | "browser"
+  | "public"
+  | "deployment"
+  | "bind"
+  | "local"
+  | "disabled"
+  | "unavailable";
+
+/** GET /api/v1/settings/addresses 的一项：原始值、生效值与来源。 */
+export interface SettingsAddressItem {
+  key: string;
+  label: string;
+  value: string;
+  effective: string;
+  source: SettingsAddressSource | string;
+}
+
+/** 三地址只读快照（W10 票 03）；管理绑定地址永不出现在这里。 */
+export interface SettingsAddressSnapshot {
+  items: SettingsAddressItem[];
+  versions: { ops?: number } & Record<string, number>;
+  updated_at_ms: number;
+}
+
 export interface PasswordChangeResult {
   ok: boolean;
   revoked_sessions: number;
@@ -110,6 +137,8 @@ export interface SettingsOperations {
   saveProfile(body: ProfileIn): Promise<void>;
   /** GET /api/v1/settings：系统参数当前值。 */
   getSettings(options?: OperationOptions): Promise<SettingsResponse>;
+  /** GET /api/v1/settings/addresses：三地址生效值与来源（管理绑定地址不返回）。 */
+  getSettingsAddresses(options?: OperationOptions): Promise<SettingsAddressSnapshot>;
   /** PUT /api/v1/settings：只提交本轮改动的键值；version 是 ops 段的前置条件。 */
   saveSettings(values: Record<string, string>, version?: number): Promise<SettingsSaveResult>;
   /** GET /api/v1/settings/schema：字段表（分组/标签/范围/选项）。 */

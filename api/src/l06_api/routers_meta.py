@@ -33,6 +33,7 @@ from l04_repo.repository import JOB_FX_SYNC, ensure_settings_row, get_settings_r
 from l05_service import (
     auth,
     fx_sync,
+    gateway_addresses,
     jobs_status,
     prices,
     runtime_status,
@@ -113,6 +114,40 @@ def get_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
 def get_settings_schema() -> SettingsSchemaOut:
     """Machine-readable field table: the UI renders labels/kinds/ranges from it."""
     return SettingsSchemaOut.model_validate({"groups": settings_schema.wire_groups()})
+
+
+@router.get(
+    "/api/v1/settings/addresses",
+    dependencies=[Depends(require("settings:read"))],
+)
+def get_settings_addresses(
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+) -> dict[str, Any]:
+    """Read-only snapshot of the three address bases.
+
+    W10 票 03：运营设置页据此显示每一项的当前生效值与来源。公开地址留空时
+    effective 保持空串、来源为 browser——浏览器默认由前端计算，服务端不猜
+    host。管理接口的绑定地址是部署事实，不在响应里出现。
+    """
+    row = ensure_settings_row(session)
+    resolved = gateway_addresses.resolve_all_addresses(
+        row, load_settings(), adapter.client_contract()
+    )
+    return {
+        "items": [
+            {
+                "key": item.key,
+                "label": settings_schema.SETTING_FIELDS[item.key].label,
+                "value": item.setting,
+                "effective": item.effective,
+                "source": item.source,
+            }
+            for item in resolved
+        ],
+        "versions": {"ops": int(row.ops_version or 0)},
+        "updated_at_ms": int(row.updated_at_ms or 0),
+    }
 
 
 @router.put(
