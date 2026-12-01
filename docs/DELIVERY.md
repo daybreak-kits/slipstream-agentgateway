@@ -1,4 +1,4 @@
-# 交付说明（截至十期（W10 review-17），2026-11-30）
+# 交付说明（截至十期（W10），2026-12-02）
 
 本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
@@ -22,7 +22,7 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值 maxFirstLoad 220KB / minChunks 20 / maxChunk 400KB / 看板页 500KB | `check:bundle`（数值以每次构建结果为准，不在此复写） |
 | 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`w6_acceptance.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（五档矩阵）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-047）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-048）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 
@@ -33,6 +33,15 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 - 接口数与路径：`python ops/contract/gen_ts.py --check` 校验生成物，当前接口清单就是 `docs/api-contract.md` 末尾的自动生成段（全部 `/api/v1/`）。
 - 冒烟：先起 3700，再 `python ops/checks/smoke_api.py`。
 - CI：推送到 `main` 与每晚定时各跑一遍（`.github/workflows/ci.yml`，ADR-043），结果以那次运行为准；分支合入前的把关靠本地 `ops/verify`。
+
+### 1.2 W10 三地址改造（2026-12-02，票 04）
+
+- **三个地址各归其位**：`gateway_base_url` 保留公开接入，只给客户端 `/v1` 与连接信息；`gateway_internal_url` 给平台模型测试、模型试验、上游模型测试；`gateway_admin_url` 给探活与下发确认。管理地址永不回退公开地址；`SLIPSTREAM_AG_ADMIN_ADDR` 绑定地址不展示、不出现在设置页/客户接口/地址快照。
+- **地址不产生配置版本**：保存只写运营设置、只校验 URL 语法，不渲染配置、不触发下发；`GET /api/v1/settings/addresses` 返回三项的 value/effective/source。
+- **升级兼容**：新增 `api/tests/integration/test_gateway_address_migration.py`，覆盖 `0006`→head、`0007`→head 与回退 0006；原 `gateway_base_url` 保留，`gateway_internal_url`/`gateway_admin_url` 为空串并按回退链解析。与既有迁移测试合跑：`cd api && .venv/Scripts/python -m pytest tests/integration/test_gateway_address_migration.py tests/integration/test_log_search_migration.py -q` → 9 passed。
+- **真实网关门禁**：新增 `api/tests/real_gateway/test_gateway_addresses.py`，覆盖保存/来源快照、运行态探活走保存的管理地址、下发确认走管理代理并核对真实 `/api/config/effective` 与客户端 200/404、模型测试走内网地址、内网地址回退公开地址。命令与结果：`cd api && AG_BINARY=<agentgateway.exe> .venv/Scripts/python -m pytest tests/real_gateway/test_gateway_addresses.py -q` → 5 passed。无 `AG_BINARY` 或文件不存在时直接失败，不静默跳过。
+- **未覆盖/剩余风险**：真实门禁用本地真实 `agentgateway` + 记录代理/诱饵，不覆盖 DNS、TLS、反向代理、NAT/防火墙；后台探活用手动 `probe_once()` 触发，未等 15 秒定时器（provider 与状态回写仍是真实路径）；模型试验的 SSE 路径未单独在真门禁复现，它与模型测试共用内网地址解析；未做 Docker Compose 实机启动，只验证部署资产与文档。
+- **部署参数需确认**：公开地址按客户端实际可达的域名/端口填写（反向代理后填 `https://域名`，系统自动拼 `/v1`）；平台与网关分离时内网地址指到平台能拨通的 `/v1` 基址；管理地址指到管理接口的可拨基址；确认 15000 不发布到宿主机，且只有受信网络能访问管理面。
 
 ## 2. 怎么跑（Windows 单机）
 
@@ -50,7 +59,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 # 打开 http://localhost:3700
 ```
 
-- **旧库不提供结构升级**：Alembic 基线从 17 张表起（ADR-032），没有旧表结构的升级脚本。删掉库文件（默认 `api/.data_store/slipstream.db`）后重跑 seed；启动时会自动 `alembic upgrade head`。
+- **结构升级范围**：Alembic 基线从 17 张表起（ADR-032），基线之前没有旧表结构的升级脚本；删掉库文件（默认 `api/.data_store/slipstream.db`）后重跑 seed。W10 基线之后的库由启动时的 `alembic upgrade head` 升级；2026-12-02 已验证 `0006`、`0007` 库升到 `0008`（原公开地址保留、新地址列为空）。
 - **演示数据规模**：见 api-contract §6 与 seed 脚本输出，本文不复写行数。
 - **登录**：演示数据把 `admin` 口令设为 `admin12345`（`SLIPSTREAM_DEMO_ADMIN_PASSWORD` 可覆盖，其余演示账号同密码）；不跑 seed 时用 `SLIPSTREAM_ADMIN_PASSWORD` 引导账号（默认 `admin`）。除登录、登出、健康检查外的 `/api/v1/*` 全部要求会话。
 - **端口**：管理台与用户平台同为 **3700**（单端口：`web/dist` 由用户平台同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/api/v1`、`/api` 到 3700）；基座网关 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
@@ -96,7 +105,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 ## 5. 范围外 / 后续
 
-1. **旧库不提供结构升级**：按 README「旧库升级」删库重建（ADR-032）；不写旧表结构迁移脚本（W7 起也没有厂商表可迁）。
+1. **十期前无 Alembic 标记的旧库不提供结构升级**：按 README「旧库升级」删库重建（ADR-032）；不写基线前的旧表结构迁移脚本（W7 起也没有厂商表可迁）。W10 Alembic 基线之后的库（含 `0006`/`0007`）由 `alembic upgrade head` 升级。
 2. **（可选）** 把用户平台迁到 WSL 中的项目目录运行，Windows 侧只留基座网关。
 
 总纲第 7 节明确不做的事（不做，不是待办）：两机部署/单容器；跨进程限流、基座网关监听鉴权、二进制哈希校验、首登强制改密、主密钥自动生成；接口幂等键表、通用撤销、会话续期提示与表单保留；原生成本目录、独立日志导出界面。远期再评估项见 `docs/plans/w10-system-overhaul.md` 第 7 节。

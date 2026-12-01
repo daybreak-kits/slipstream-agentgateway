@@ -37,6 +37,12 @@ services:
       SLIPSTREAM_DATA_PLANE_ADAPTER: agentgateway
       SLIPSTREAM_AG_BINARY: /usr/local/bin/agentgateway
       SLIPSTREAM_AG_LLM_PORT: "3600"
+      # 三类网关地址（管理台「运营设置 → 连接地址」）：
+      #   公开接入：客户端 /v1；留空由浏览器 host + 3600 推导，只用于连接信息/密钥/快速上手。
+      #   内网接入：平台模型测试/试验拨 /v1；未设时回退公开地址，再回退下面的部署兜底。
+      #   管理接口：平台探活/下发确认拨 /api；未设时回退 SLIPSTREAM_AG_ADMIN_URL，再回退
+      #             具体可拨号的绑定地址、127.0.0.1:15000；永不回退公开地址。
+      # 绑定地址是部署事实，不在设置页/客户接口/地址快照展示；保存地址不产生配置版本。
       SLIPSTREAM_DATA_PLANE_BASE_URL: http://gateway:3600
       SLIPSTREAM_ADMIN_USERNAME: ${SLIPSTREAM_ADMIN_USERNAME:-admin}
       SLIPSTREAM_ADMIN_PASSWORD: ${SLIPSTREAM_ADMIN_PASSWORD:-admin}
@@ -54,6 +60,7 @@ services:
       # 遥测共享令牌：占位值等同公开，上线前必须改成随机值。
       SLIPSTREAM_AG_TRACE_TOKEN: ${SLIPSTREAM_AG_TRACE_TOKEN:-change-me-before-going-live}
       # 管理面监听：容器内不发布 15000，仅容器网络可达。
+      # 这是绑定地址，不是下面的拨号地址；0.0.0.0 不能直接当拨号目标。
       SLIPSTREAM_AG_ADMIN_ADDR: ${SLIPSTREAM_AG_ADMIN_ADDR:-0.0.0.0:15000}
       # 管理面拨号：app 在容器网络里拨网关服务名；不要填 0.0.0.0。
       SLIPSTREAM_AG_ADMIN_URL: ${SLIPSTREAM_AG_ADMIN_URL:-http://gateway:15000}

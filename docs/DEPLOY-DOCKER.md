@@ -6,11 +6,12 @@
 - PostgreSQL 16：用户平台主数据、账本、日志查询全部走 Postgres。
 - agentgateway 1.7.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与基座网关容器使用。
 - 基座网关容器默认等待 `/data/ag-config/config.yaml` 出现后启动；首次需要先在管理台保存并下发配置。
-- 基座网关自带的三个监听：管理 `0.0.0.0:15000`（compose 不发布，只在容器网络内）、指标 `off`、就绪 `off`；变量见「基座网关自带的三个监听」。
+- 基座网关自带的三个监听：管理 `0.0.0.0:15000`（compose 不发布，只在容器网络内）、指标 `off`、就绪 `off`；变量见「基座网关自带的三个监听」。平台默认拨 `http://gateway:15000` 访问管理接口（`SLIPSTREAM_AG_ADMIN_URL`）。
 - 遥测：基座网关把 OTLP 推到 `http://app:4318`（容器内用服务名 `app`），接收端绑 `0.0.0.0`，共享令牌占位值必须改；见「遥测地址与共享令牌」。
 - 默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时显式设为 `1`。
 - 2026-11-30 用当前 Dockerfile 重建镜像，并在隔离项目 `slipstream-doc-test` 启动 `app`/`db`（宿主 3711）验证：迁移自动跑到 `0006`，`/api/v1/health`、登录均返回 200（另以 `SLIPSTREAM_DOCS_ENABLED=true` 验证 `/docs` 200）；未配置公开模型时 `gateway` 保持等待是预期。真实上游请求未在本次隔离验证中覆盖。
 - 2026-11-30 另做了一次跨 Docker daemon 的反向代理验证：WSL2 的 `ubuntu-pre` 里 Caddy 用 `host.docker.internal:3700` 转发；默认回环绑定时连接失败，设 `SLIPSTREAM_BIND_ADDR=0.0.0.0` 重建 `app` 后 `/api/v1/health` 返回 200。
+- 2026-12-02 W10 票 04 升级兼容：在 0006 与 0007 的旧库上验证 `alembic upgrade head`（当前 0008）；原 `gateway_base_url` 保留，新列 `gateway_internal_url` / `gateway_admin_url` 为空串，空值按回退链解析。更早的十期前旧库仍按 ADR-032 删库重建。
 
 ## 启动
 
@@ -94,6 +95,22 @@ curl -sS -b /tmp/slipstream.cookies -H 'Content-Type: application/json' \
 | `SLIPSTREAM_AG_READINESS_ADDR` | `off` | 就绪探针。compose 用 HTTP 健康检查，不需要。 |
 
 原生部署（两个部件同机）默认是 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`。改地址后：`docker compose up -d` 让 `app` 重新读 `.env`，再到管理台「保存并下发」（或 `POST /api/v1/config/apply`），三项会写进渲染出的配置；换了监听没生效时重启 `gateway` 容器。管理接口默认不关：用户平台要靠它确认下发是否生效。
+
+## 三类网关接入地址
+
+管理台「运营设置 → 连接地址」有三项**拨号地址**，和上面的监听是两件事：
+
+| 设置键 | 用途 | 留空时的回退 |
+|---|---|---|
+| `gateway_base_url` 网关公开接入地址 | 客户端打 `/v1` 的地址；只用于连接信息、连接密钥与快速上手，不参与平台内部请求 | 浏览器当前 host + 3600；服务端不猜 host，地址快照的 `effective` 保持空串（来源 `browser`） |
+| `gateway_internal_url` 网关内网接入地址 | 平台模型测试、模型试验、上游模型测试打的 `/v1` | 公开接入地址 → 部署参数 `SLIPSTREAM_DATA_PLANE_BASE_URL` → 本机适配器端口 |
+| `gateway_admin_url` 网关管理接口地址 | 平台探活、下发确认打的 `/api` | 部署参数 `SLIPSTREAM_AG_ADMIN_URL` → 具体可拨号的绑定地址 → 本机 `127.0.0.1:15000`；**永不回退公开接入地址** |
+
+- **绑定 ≠ 拨号。** compose 让网关监听 `0.0.0.0:15000`，只是让容器网络里的平台能连进来；平台实际拨的是 `http://gateway:15000`。`0.0.0.0` 不能当拨号目标，15000 也不发布到宿主机。绑定地址 `SLIPSTREAM_AG_ADMIN_ADDR` 是部署事实，不出现在设置页、客户接口或地址快照。
+- **默认零配置可用。** 公开地址留空时连接信息跟随浏览器；内网地址留空时回退公开地址，而 compose 已把 `SLIPSTREAM_DATA_PLANE_BASE_URL` 设为 `http://gateway:3600`；管理地址留空时回退 `SLIPSTREAM_AG_ADMIN_URL`（默认 `http://gateway:15000`）。这三条都不改变已有默认行为。
+- **地址不产生配置版本。** 保存三项地址只写运营设置，不渲染配置、不触发下发；改上游/模型/策略才会产生版本。保存只校验 URL 语法（绝对 `http(s)`、带主机名、端口 1–65535、拒绝账号密码/查询/锚点；末尾不能是 `/v1`、`/api` 或完整端点），不做 DNS/TLS/连通性预检。
+- **分离部署。** 平台与网关不在同一个 compose 网络时，把内网地址指到平台能拨通的网关 `/v1` 基址，管理地址指到网关管理接口的实际拨号基址；compose 内置的 `http://gateway:*` 服务名只在同一 compose 项目内有效。公开地址若走反向代理域名，填代理的 `https://域名` 基址即可，`/v1` 由系统自动拼。
+- 设置页通过 `GET /api/v1/settings/addresses` 显示每项的生效值与来源；来源可能是 setting/public/browser/deployment/bind/local/disabled/unavailable，响应里没有绑定地址。
 
 ## 遥测地址与共享令牌
 
