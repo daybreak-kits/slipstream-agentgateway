@@ -12,11 +12,13 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { GlobalSearch } from "@/components/global-search";
 import { roleLabel } from "@/components/governance/roles";
+import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { NotificationCenter } from "@/components/layout/notification-center";
 import { TopbarRuntimeStatus } from "@/components/layout/runtime-status-links";
 import { Badge } from "@/components/ui/badge";
@@ -73,6 +75,7 @@ export function Topbar({
   const bootstrap = useBootstrap();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   const onLogout = () => {
     void logoutAdmin().then(() => {
@@ -213,7 +216,7 @@ export function Topbar({
                 <UserRound />
                 用户设置
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate("/settings/profile")}>
+              <DropdownMenuItem onClick={() => setPasswordOpen(true)}>
                 <KeyRound />
                 修改密码
               </DropdownMenuItem>
@@ -227,6 +230,14 @@ export function Topbar({
         ) : null}
         <TopbarOverflowMenu theme={theme} onChange={onThemeChange} onRefresh={onRefresh} />
       </div>
+
+      {/* 改密统一为用户管理里的同一套语义；顶栏入口保证没有 users:read 的角色也能自助改密。 */}
+      <ChangePasswordDialog
+        open={passwordOpen}
+        mode="self"
+        userName={displayName}
+        onClose={() => setPasswordOpen(false)}
+      />
     </header>
   );
 }

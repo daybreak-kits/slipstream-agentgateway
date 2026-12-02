@@ -123,7 +123,7 @@ npm run dev
 
 ### 5）登录并改密码
 
-用 seed 演示账号 `admin / admin12345`（未跑 seed、由引导创建时默认为 `admin / admin`，可用 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` 覆盖）登录，在「用户设置 → 安全」自助修改密码；管理员重置他人密码在「用户管理」。
+用 seed 演示账号 `admin / admin12345`（未跑 seed、由引导创建时默认为 `admin / admin`，可用 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` 覆盖）登录。改密统一在「用户管理」：点自己那一行的「改密」，输入旧密码 + 新密码 + 确认；只有 `users:update` 权限的用户才能设置严格下级的新密码（不需要旧密码）。顶部用户菜单的「修改密码」会直接打开自己的改密弹窗。
 
 ### 6）首装清单：从空库到第一条请求
 

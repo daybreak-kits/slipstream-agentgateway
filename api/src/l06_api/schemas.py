@@ -190,8 +190,8 @@ class UserUpdate(BaseModel):
     status: str | None = Field(default=None, pattern=r"^(active|disabled)$")
 
 
-class UserPasswordReset(BaseModel):
-    """Admin/agent password reset for another user (permission users:update)."""
+class UserPasswordSet(BaseModel):
+    """Set a strict descendant's new password (permission users:update); never self."""
 
     password: str = Field(min_length=8, max_length=256)
 

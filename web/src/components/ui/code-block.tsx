@@ -20,8 +20,8 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
     }
   };
   return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 py-3 pl-3 pr-10 text-2xs leading-5">
+    <div className="relative min-w-0 max-w-full">
+      <pre className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-2 py-3 pl-3 pr-10 text-2xs leading-5">
         <code className="font-mono text-body">{code}</code>
       </pre>
       <Button

@@ -10,12 +10,28 @@ export function SettingsGrid({ children, className }: { children: ReactNode; cla
   return (
     <div
       className={cn(
-        "grid grid-cols-1 items-start gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6",
+        "grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6",
         className,
       )}
     >
       {children}
     </div>
+  );
+}
+
+/**
+ * 设置卡片里的字段栅格：窄屏单列，md 起两列；调用方按字段密度再追加
+ * xl:grid-cols-3 等断点。输入框始终占满所在列，不跨整页拉成超长单行。
+ */
+export function SettingsFieldGrid({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2", className)}>{children}</div>
   );
 }
 

@@ -1,7 +1,8 @@
-"""User hierarchy (ticket 04): root user D, parent/child tree, data scope.
+"""User hierarchy (ticket 04): root user Admin, parent/child tree, data scope.
 
 User accounts (`users`) form a tree through `parent_user_id`; the seeded root
-`D` is the ancestor of every account. Since ADR-019 there is ONE user table:
+`Admin` is the ancestor of every account (its login name stays `admin`). Since
+ADR-019 there is ONE user table:
 the console login IS a users row, so the subtree rule binds by identity —
 
 - an all-permission role (管理用户) sees every user;
@@ -30,23 +31,33 @@ from l05_service import rbac
 if TYPE_CHECKING:
     from l05_service.auth import Principal
 
-ROOT_USER_NAME = "D"
+ROOT_USER_NAME = "Admin"
+#: 0009 之前的显示名；旧库未迁移时也要认出来，就地改名而不是新建第二个根。
+LEGACY_ROOT_USER_NAME = "D"
+ROOT_USER_NAMES = (ROOT_USER_NAME, LEGACY_ROOT_USER_NAME)
 
 
 # ---------------------------------------------------------------- root
 
 
+def _root_by_name(session: Session, name: str) -> UserORM | None:
+    return session.scalars(
+        select(UserORM).where(UserORM.name == name, UserORM.parent_user_id.is_(None))
+    ).first()
+
+
 def root_user(session: Session) -> UserORM | None:
-    """The root consumer `D` (read-only lookup; `ensure_root_user` creates it)."""
-    return session.scalars(select(UserORM).where(UserORM.name == ROOT_USER_NAME)).first()
+    """The root account (read-only; `ensure_root_user` creates or renames it)."""
+    return _root_by_name(session, ROOT_USER_NAME) or _root_by_name(session, LEGACY_ROOT_USER_NAME)
 
 
 def ensure_root_user(session: Session) -> UserORM:
-    """Create root `D` if missing and re-parent every orphan account under it.
+    """Create root `Admin` if missing, rename legacy `D`, adopt every orphan.
 
     Idempotent; called once per app start and by the demo seed. Existing users
-    whose `parent_user_id` is NULL (v1 data) join D's subtree on the next start.
-    Caller commits.
+    whose `parent_user_id` is NULL (v1 data) join the root's subtree on the
+    next start. An old database whose root is still named `D` is renamed in
+    place (same id/login name), so no second root can appear. Caller commits.
     """
     root = root_user(session)
     changed = False
@@ -64,8 +75,8 @@ def ensure_root_user(session: Session) -> UserORM:
         session.add(root)
         session.flush()
         changed = True
-    elif root.parent_user_id is not None:
-        root.parent_user_id = None
+    elif root.name != ROOT_USER_NAME:
+        root.name = ROOT_USER_NAME
         changed = True
     orphans = session.scalars(
         select(UserORM).where(UserORM.parent_user_id.is_(None), UserORM.id != root.id)
@@ -141,7 +152,7 @@ def snapshot(session: Session) -> dict:
         if row.parent_user_id in sizes:
             sizes[row.parent_user_id] += sizes[row.id]
     root = next(
-        (row for row in rows if row.name == ROOT_USER_NAME and row.parent_user_id is None),
+        (row for row in rows if row.name in ROOT_USER_NAMES and row.parent_user_id is None),
         None,
     )
     return {
@@ -235,6 +246,40 @@ def get_visible(session: Session, principal: Principal, user_id: str) -> UserORM
             details={"user_id": user_id},
         )
     return row
+
+
+def assert_password_target(session: Session, principal: Principal, user_id: str) -> UserORM:
+    """PUT users/{id}/password 的目标：只能是当前登录的严格后代。
+
+    Admin's global read scope is deliberately NOT reused here: a manager may set
+    a descendant's password, but changing their own password must go through the
+    old-password flow, and ancestors/siblings stay off limits. 404 unknown,
+    403 otherwise.
+    """
+    row = session.get(UserORM, user_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
+    if row.id == principal.admin_id:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "不能在这里修改自己的密码，请使用旧密码验证",
+            details={"user_id": user_id},
+        )
+    seen: set[str] = {row.id}
+    current = row.parent_user_id
+    while current:
+        if current == principal.admin_id:
+            return row
+        if current in seen:
+            break
+        seen.add(current)
+        parent = session.get(UserORM, current)
+        current = parent.parent_user_id if parent is not None else None
+    raise AppError(
+        ErrorCode.FORBIDDEN,
+        "只能修改自己下级用户的密码",
+        details={"user_id": user_id},
+    )
 
 
 # ---------------------------------------------------------------- data scope

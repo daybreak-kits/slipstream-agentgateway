@@ -495,7 +495,7 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | POST | /api/v1/users/{user_id}/balance/refund | users:update | 退款 {amount_micro, note?} |
 | GET | /api/v1/users/{user_id}/ledger | ledger:read | 账本流水 |
 | PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限 |
-| PUT | /api/v1/users/{user_id}/password | users:update | 重置他人密码 {password}（管理员全域、代理仅子树）；重置即全端撤销会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |
+| PUT | /api/v1/users/{user_id}/password | users:update | 设置严格后代的新密码 {password}（管理员与代理都排除自己/祖先/兄弟分支）；设置即全端撤销目标会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |
 | DELETE | /api/v1/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级 |
 | POST | /api/v1/users/{user_id}/api-keys | apikeys:write | 签发密钥，明文只返回一次 |
 | GET | /api/v1/api-keys | apikeys:read | 路径基准（不是 /api/v1/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms |
@@ -785,12 +785,12 @@ seed 覆盖（连续跑两次后的真实计数，幂等；W7 t14 实测）：**
 4 上游（`name` 由连接地址生成：open-bigmodel-cn 是**一个上游三把等权密钥**，api-nebula-example
 与两个本地 127-0-0-1:800x 各一把，共 6 条上游密钥；每行带可选 `alias` 字段，seed 默认留空；ADR-026 多密钥平权）/
 16 上游模型（15 个带成本 cost_input/output_per_1m + 1.2 倍率 markup，1 个故意未定价）/
-24 公开模型（16 个 W9 自动直调 + 8 个手建：6 failover + 2 weighted）/ 32 目标 / 6 用户（根用户 D + 两层分销树，5 把 sk- 客户端密钥 + 充值流水）/
+24 公开模型（16 个 W9 自动直调 + 8 个手建：6 failover + 2 weighted）/ 32 目标 / 6 用户（根用户 Admin + 两层分销树，5 把 sk- 客户端密钥 + 充值流水）/
 15 个模型带进价（另 30 条缓存价，挂 `upstream_model_id`：cache_read / cache_write 各 15）/
 7 天 252 条用量事件（cost 与 charge 各 3 条缺价 unpriced）/ 245 条计费流水 /
 2 条配置版本（operator 张三 superseded / 李四 active）/ 61 条审计 / 13 条 app_settings /
 2 条可用性规则（ban + cooldown，无排期窗口）/ **6 个账号全部可登录**（W7：每个用户都有登录名与密码，
-没有「无登录帐户」的行）：root（根用户 D，管理用户 `admin`）、admin（内部平台，管理用户 `admin`）、
+没有「无登录帐户」的行）：root（根用户 Admin，管理用户 `admin`）、admin（内部平台，管理用户 `admin`）、
 lisi（数据分析组，分销商 `reseller`）、wangwu（试用-临时，客户 `customer`）、finance（财务对账，客户 `customer`）、
 loadtest（压测环境，客户 `customer`）。默认密码 admin12345，可用 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 覆盖，
 首次登录后修改。
@@ -1060,7 +1060,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/users/{user_id}/balance` | Topup Balance | `users:update` |
 | POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `users:update` |
 | POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `users:update` |
-| PUT | `/api/v1/users/{user_id}/password` | Reset User Password | `users:update` |
+| PUT | `/api/v1/users/{user_id}/password` | Set User Password | `users:update` |
 
 说明取自接口函数首行；长破折号与 en dash 按现行 docs 规范替换为半角横线；「无」表示接口没有声明权限键。
 <!-- generated:end -->

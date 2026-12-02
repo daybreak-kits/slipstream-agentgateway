@@ -274,7 +274,7 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 
 - `ui/hover-info.tsx`（W7 t08）：统一悬浮详情原语。触发元素带 `data-hover-info="trigger"` 且 `tabindex="0"`；浮层 `data-slot="hover-info-panel"` Portal 到 body，hover 250ms / 键盘 focus / 触屏轻点三路触发，视口碰撞翻转收拢，显式 label 成为可访问名称；禁用与空内容是稳定态（不浮层、不新增焦点落点）。
 - `ui/status-icon.tsx`（W7 t10）：模型名旁三态状态图标。仅 closed/cooling/unknown 渲染（`data-status-icon="<kind>"`），normal 零占位；图标自带可聚焦触发元素，悬浮详情经 HoverInfo 给出关闭/冷却原因与冷却解除时间（yyyy-mm-dd hh:mm:ss）。上游模型表与公开模型表都接线（`check-ui-foundation` SSR 断言四态）。
-- `ui/dialog.tsx` / `ui/alert-dialog.tsx` / `ui/confirm-dialog.tsx`（W7 t11）：统一键盘行为。Enter 触发主操作（输入法组合中不触发；多行输入与按钮自身的 Enter 不重复触发），Escape 取消（脏内容有确认保护），Tab 焦点陷阱，危险确认默认焦点在「取消」，提交中防重复，关闭后焦点还原到触发按钮。全部创建/保存/确认/签发/重置密码弹框共用同一套原语。
+- `ui/dialog.tsx` / `ui/alert-dialog.tsx` / `ui/confirm-dialog.tsx`（W7 t11）：统一键盘行为。Enter 触发主操作（输入法组合中不触发；多行输入与按钮自身的 Enter 不重复触发），Escape 取消（脏内容有确认保护），Tab 焦点陷阱，危险确认默认焦点在「取消」，提交中防重复，关闭后焦点还原到触发按钮。全部创建/保存/确认/签发/设置密码弹框共用同一套原语。
 - `ui/dirty-field.tsx`（W7 t12 终态）：脏字段只有浅黄背景 + 「已修改」图标/文字 + 单项恢复；**左侧 2px 深色警示线已去除**（§17 的旧描述已就地标注）；标记用绝对定位固定槽，脏/净切换不推挤、不移动原有元素（w7_dirty_field 验收含零位移对比）。
 - `components/ui` 原语文件数 40 个 tsx（W7 净增 hover-info、status-icon 两件；§原语化整改记录的是 2026-11-18 当时的 42 件清单，progress/input-group/form 等零引用件后续已清理）。
 

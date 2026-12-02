@@ -93,7 +93,7 @@ export function createMemoryUsers(): UsersOperations {
       row.updated_at_ms = Date.now();
       return { id: row.id, status: row.status };
     },
-    resetPassword: async (id) => {
+    setPassword: async (id) => {
       const row = requireUser(id);
       return { id: row.id, username: row.username };
     },

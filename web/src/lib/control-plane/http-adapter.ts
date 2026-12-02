@@ -58,7 +58,7 @@ import type {
   BalanceResult,
   CreatedUser,
   DeleteUserResult,
-  PasswordResetResult,
+  PasswordSetResult,
   UsersOperations,
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
@@ -870,8 +870,8 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
-    resetPassword: (id, body) =>
-      request<PasswordResetResult>({ method: "PUT", path: one(id) + "/password", body }),
+    setPassword: (id, body) =>
+      request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
     topup: (id, body) =>
       request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
     adjust: (id, body) =>

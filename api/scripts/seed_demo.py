@@ -3,7 +3,7 @@
 Creates a realistic 7-day dataset so every frontend page has something to show:
 4 upstreams (one zai channel with THREE equal keys, ADR-026), 16 upstream models
 (cost + 1.2x markup where the row is priced), 8 public models (failover +
-weighted, AG 1.7 小优先 priority), 6 consumers (root user D + two-level tree),
+weighted, AG 1.7 小优先 priority), 6 consumers (root user Admin + two-level tree),
 5 client keys (sk- + 64 upper case chars), upstream prices and FX settings,
 ~250 gateway usage events with cost/charge booked on the event row and ledger
 entries, 3 unpriced rows, 2 availability rules (ban + cooldown; no scheduled
@@ -36,7 +36,7 @@ users rows (username + password + role), so every user is a login account:
     override:         SLIPSTREAM_DEMO_ADMIN_PASSWORD=... python scripts/seed_demo.py
     accounts:         admin(管理用户, 内部平台) / lisi(分销商, 数据分析组) /
                       wangwu(客户, 试用-临时) / finance(客户, 财务对账) /
-                      loadtest(客户, 压测环境) / root(根用户 D)
+                      loadtest(客户, 压测环境) / root(根用户 Admin)
 
 Change the password after the first login (用户管理 or PUT /api/v1/users/{id}/password).
 """
@@ -187,19 +187,19 @@ PUBLIC_MODELS = [
 ]
 
 # (name, initial micro, topup history micro, parent name, role)
-# 根用户 D 由 user_tree.ensure_root_user 创建；其余账号演示两层分销结构。
+# 根用户 Admin 由 user_tree.ensure_root_user 创建；其余账号演示两层分销结构。
 USERS = [
-    ("内部平台", 200_000_000, [150_000_000, 50_000_000], "D", "admin"),
-    ("数据分析组", 120_000_000, [80_000_000, 40_000_000], "D", "reseller"),
+    ("内部平台", 200_000_000, [150_000_000, 50_000_000], "Admin", "admin"),
+    ("数据分析组", 120_000_000, [80_000_000, 40_000_000], "Admin", "reseller"),
     ("试用-临时", 30_000_000, [30_000_000], "数据分析组", "customer"),
     ("财务对账", 80_000_000, [80_000_000], "内部平台", "customer"),
-    ("压测环境", 50_000_000, [50_000_000], "D", "customer"),
+    ("压测环境", 50_000_000, [50_000_000], "Admin", "customer"),
 ]
 
-# ADR-019 + W7：users 单表，用户即登录账号——每个 seed 用户（含根用户 D）都有
+# ADR-019 + W7：users 单表，用户即登录账号——每个 seed 用户（含根用户 Admin）都有
 # 登录名与密码，不再存在「无登录帐户」的行。登录名唯一且不可改。
 LOGIN_ACCOUNTS = {
-    "D": "root",
+    "Admin": "root",
     "内部平台": "admin",
     "数据分析组": "lisi",
     "试用-临时": "wangwu",

@@ -30,13 +30,14 @@ import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row"
 import { describeApiError } from "./api-error";
 import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
+import { ChangePasswordDialog } from "./change-password-dialog";
 import { CreateUserDialog } from "./create-user-dialog";
 import { EditUserDialog } from "./edit-user-dialog";
 import { LedgerDrawer } from "./ledger-drawer";
 import { OneTimeSecretDialog } from "./one-time-secret-dialog";
-import { generatePassword } from "./password";
+import { resolvePasswordChangeMode } from "./password-change";
 import { TopupDialog } from "./topup-dialog";
-import { buildTreeRows } from "./tree";
+import { buildTreeRows, isStrictDescendant } from "./tree";
 
 /** 术语门禁：状态动词统一「启用/关闭」（docs/GLOSSARY.md）。 */
 const STATUS_LABEL: Record<string, string> = {
@@ -86,7 +87,8 @@ interface UsersPanelProps {
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
  * 操作显隐一律查权限键（DESIGN-AUDIT §13 RBAC 红线，键值逐一对应后端 require）：
- * 充值/调整余额/重置密码/编辑/启闭 = users:update，流水 = ledger:read，删除 = users:delete。
+ * 充值/调整余额/编辑/启闭 = users:update；给下级设置密码也需 users:update；
+ * 自己的密码走旧密码验证（不要求 users:update）；流水 = ledger:read，删除 = users:delete。
  */
 export function UsersPanel({
   nodes,
@@ -137,7 +139,11 @@ export function UsersPanel({
   const [adjustUser, setAdjustUser] = useState<UserTreeNode | null>(null);
   const [ledgerUser, setLedgerUser] = useState<UserTreeNode | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserTreeNode | null>(null);
-  /** 创建/重置成功返回的一次性密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
+  const [passwordTarget, setPasswordTarget] = useState<{
+    user: UserTreeNode;
+    mode: "self" | "descendant";
+  } | null>(null);
+  /** 创建成功返回的一次性初始密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
   const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
     null,
   );
@@ -236,22 +242,6 @@ export function UsersPanel({
           "）",
       );
       reload();
-    },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
-  });
-
-  /**
-   * 重置密码：后端 PUT password 不生成也不回显，因此由前端生成 12 位随机密码
-   * 提交并一次性展示（ADR-019 密码策略）。
-   */
-  const resetPassword = useMutation({
-    mutationFn: (vars: { id: string; password: string }) =>
-      controlPlane.users.resetPassword(vars.id, { password: vars.password }),
-    onSuccess: (result, vars) => {
-      announceSaveApplied(
-        "密码已重置：" + result.username + " 的已有会话已全部注销；新密码已弹出，请当场复制",
-      );
-      setOneTimeSecret({ title: "密码已重置", secret: vars.password });
     },
     onError: (error) => announceSaveFailed(error, describeApiError(error)),
   });
@@ -392,6 +382,12 @@ export function UsersPanel({
         if (user.status === "deleted") return <span className="text-2xs text-faint">已删除</span>;
         const isRoot = rootIds.includes(user.id);
         const isSelf = me?.id === user.id;
+        // 自己的密码走旧密码验证；他人的密码只允许严格后代（后端同样收紧，前端只做显隐）。
+        const passwordMode = resolvePasswordChangeMode({
+          isSelf,
+          canUpdate,
+          isDescendant: me !== null && me !== undefined && isStrictDescendant(user.id, me.id, byId),
+        });
         const disabledNow = user.status === "disabled";
         return (
           <div className="flex items-center gap-1.5">
@@ -400,9 +396,9 @@ export function UsersPanel({
                 充值
               </ActionButton>
             )}
-            {/* W6 ticket 11：操作列单行不换行（票 10 防回潮规则）后，7 个操作在基础档放不下
-                （实测冻结列宽 > 375 视口，贴边失效）。低频操作按断点收敛（user story 28 的
-                窄屏策略）：余额/流水/改密 sm 起显示，基础档保留充值/启停/编辑/删除。 */}
+            {/* W6 ticket 11：操作列单行不换行（票 10 防回潮规则）后，多操作在基础档放不下
+                （实测冻结列宽 > 375 视口，贴边失效）。余额/流水 sm 起显示；基础档保留
+                充值/改密/编辑/删除，启停收进「编辑」弹窗（user story 28 的窄屏策略）。 */}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
@@ -425,61 +421,64 @@ export function UsersPanel({
                 </ActionButton>
               </span>
             )}
+            {passwordMode !== null && (
+              // 改密是账号自助入口（user story：用户管理里能找到自己的改密），
+              // 不像余额/流水那样在基础档收起；375 仍保留，避免手机上只能去顶栏找。
+              <ActionButton
+                action="resetKey"
+                size="dense"
+                onClick={() => setPasswordTarget({ user, mode: passwordMode })}
+              >
+                改密
+              </ActionButton>
+            )}
+            {/* 基础档操作列只放 4 个图标：充值/改密/编辑/删除。启停收进「编辑」弹窗
+                （编辑里本就有状态选择），给改密让出位置；sm 起恢复独立启停按钮。 */}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
-                <ActionButton
-                  action="resetKey"
-                  size="dense"
-                  onClick={() =>
-                    resetPassword.mutate({ id: user.id, password: generatePassword(12) })
-                  }
-                >
-                  改密
-                </ActionButton>
+                {disabledNow ? (
+                  <ActionButton
+                    action="enable"
+                    size="dense"
+                    disabled={patchStatus.isPending}
+                    onClick={() =>
+                      patchStatus.mutate({
+                        id: user.id,
+                        status: "active",
+                        ...(user.version !== undefined ? { version: user.version } : {}),
+                      })
+                    }
+                  >
+                    启用
+                  </ActionButton>
+                ) : isRoot || isSelf ? (
+                  // 不可关闭时保留动作位置，直接置灰；原因放 title，不在表格里堆文字。
+                  <ActionButton
+                    action="disable"
+                    size="dense"
+                    disabled
+                    title={isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
+                  >
+                    关闭
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    action="disable"
+                    size="dense"
+                    disabled={patchStatus.isPending}
+                    onClick={() =>
+                      patchStatus.mutate({
+                        id: user.id,
+                        status: "disabled",
+                        ...(user.version !== undefined ? { version: user.version } : {}),
+                      })
+                    }
+                  >
+                    关闭
+                  </ActionButton>
+                )}
               </span>
             )}
-            {canUpdate &&
-              (disabledNow ? (
-                <ActionButton
-                  action="enable"
-                  size="dense"
-                  disabled={patchStatus.isPending}
-                  onClick={() =>
-                    patchStatus.mutate({
-                      id: user.id,
-                      status: "active",
-                      ...(user.version !== undefined ? { version: user.version } : {}),
-                    })
-                  }
-                >
-                  启用
-                </ActionButton>
-              ) : isRoot || isSelf ? (
-                // 不可关闭时保留动作位置，直接置灰；原因放 title，不在表格里堆文字。
-                <ActionButton
-                  action="disable"
-                  size="dense"
-                  disabled
-                  title={isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
-                >
-                  关闭
-                </ActionButton>
-              ) : (
-                <ActionButton
-                  action="disable"
-                  size="dense"
-                  disabled={patchStatus.isPending}
-                  onClick={() =>
-                    patchStatus.mutate({
-                      id: user.id,
-                      status: "disabled",
-                      ...(user.version !== undefined ? { version: user.version } : {}),
-                    })
-                  }
-                >
-                  关闭
-                </ActionButton>
-              ))}
             {canUpdate && (
               <ActionButton action="edit" size="dense" onClick={() => setEditing(user)}>
                 编辑
@@ -765,9 +764,19 @@ export function UsersPanel({
       <OneTimeSecretDialog
         open={oneTimeSecret !== null}
         title={oneTimeSecret?.title ?? ""}
-        description="新密码仅显示一次，请立即复制保存；关闭后不再可见。"
+        description="初始密码仅显示一次，请立即复制保存；关闭后不再可见。"
         secret={oneTimeSecret?.secret ?? ""}
         onClose={() => setOneTimeSecret(null)}
+      />
+
+      <ChangePasswordDialog
+        open={passwordTarget !== null}
+        mode={passwordTarget?.mode ?? "self"}
+        {...(passwordTarget?.mode === "descendant" && passwordTarget !== null
+          ? { userId: passwordTarget.user.id }
+          : {})}
+        userName={passwordTarget?.user.name ?? ""}
+        onClose={() => setPasswordTarget(null)}
       />
     </div>
   );

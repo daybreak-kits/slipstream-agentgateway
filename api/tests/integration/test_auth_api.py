@@ -141,19 +141,42 @@ def test_disabled_admin_cannot_login(anon_client, engine_and_sessionmaker):
     assert response.json()["code"] == "UNAUTHORIZED"
 
 
-def test_password_change_revokes_existing_sessions(client, engine_and_sessionmaker):
-    """管理员重置他人密码（ADR-019）：目标账号的全部会话立即失效。"""
+def test_descendant_password_change_revokes_target_sessions(client, engine_and_sessionmaker):
+    """管理员设置严格后代密码（ADR-019）：目标账号的全部会话立即失效。"""
     from l05_service import auth
 
     _, factory = engine_and_sessionmaker
-    admin_id = make_admin(factory, username="heidi", password=DEMO_PASSWORD, role="admin")
-    token = new_session_token(factory, admin_id)
+    me = client.get("/api/v1/auth/me").json()
+    child = client.post("/api/v1/users", json={"name": "heidi 的下级", "parent_user_id": me["id"]})
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+    token = new_session_token(factory, child_id)
     cookies = {"slipstream_admin_session": token}
     assert client.get("/api/v1/auth/me", cookies=cookies).status_code == 200
-    reset = client.put(f"/api/v1/users/{admin_id}/password", json={"password": "brand-new-pw-1"})
+    reset = client.put(f"/api/v1/users/{child_id}/password", json={"password": "brand-new-pw-1"})
     assert reset.status_code == 200, reset.text
     assert client.get("/api/v1/auth/me", cookies=cookies).status_code == 401
-    assert auth.verify_password("brand-new-pw-1", _hash_of(factory, admin_id))
+    assert auth.verify_password("brand-new-pw-1", _hash_of(factory, child_id))
+
+
+def test_admin_password_endpoint_rejects_self_and_non_descendants(client):
+    """管理员也只能改严格后代：自己走旧密码流程，兄弟分支不可越权。"""
+    me = client.get("/api/v1/auth/me").json()
+    root_id = client.get("/api/v1/users/tree").json()["root_id"]
+    sibling = client.post("/api/v1/users", json={"name": "兄弟分支", "parent_user_id": root_id})
+    assert sibling.status_code == 201, sibling.text
+    sibling_id = sibling.json()["id"]
+    assert sibling_id != me["id"]
+
+    self_reset = client.put(
+        f"/api/v1/users/{me['id']}/password", json={"password": "brand-new-pw-1"}
+    )
+    assert self_reset.status_code == 403, self_reset.text
+
+    sibling_reset = client.put(
+        f"/api/v1/users/{sibling_id}/password", json={"password": "brand-new-pw-1"}
+    )
+    assert sibling_reset.status_code == 403, sibling_reset.text
 
 
 def test_self_password_change_verifies_old_and_keeps_session(anon_client, engine_and_sessionmaker):

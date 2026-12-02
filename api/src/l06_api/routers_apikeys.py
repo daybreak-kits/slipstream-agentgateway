@@ -45,7 +45,7 @@ from l06_api.schemas import (
     BalanceTopup,
     RefundCreate,
     UserCreate,
-    UserPasswordReset,
+    UserPasswordSet,
     UserUpdate,
 )
 
@@ -422,19 +422,20 @@ def delete_user(
     "/api/v1/users/{user_id}/password",
     dependencies=[Depends(require("users:update"))],
 )
-def reset_user_password(
+def set_user_password(
     user_id: str,
-    payload: UserPasswordReset,
+    payload: UserPasswordSet,
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:update")),
 ) -> dict:
-    """管理员/代理重置他人密码（ADR-019）：管理员全域，代理仅子树。
+    """设置严格后代的新密码（ADR-019）；管理员同样不能改自己或越出子树。
 
-    Scope comes from user_tree.get_visible (403 across branches); resetting
-    signs the account out everywhere so stale sessions cannot survive it.
-    Self-service change (verify old password) lives in routers_auth.
+    Scope comes from user_tree.assert_password_target (403 for self, ancestors
+    and cross-branch targets); setting it signs the account out everywhere so
+    stale sessions cannot survive. Self-service change (verify old password)
+    lives in routers_auth.
     """
-    row = user_tree.get_visible(session, principal, user_id)
+    row = user_tree.assert_password_target(session, principal, user_id)
     row.password_hash = auth.hash_password(payload.password)
     row.updated_at_ms = now_ms()
     auth.revoke_sessions_for_admin(session, row.id)

@@ -1173,7 +1173,7 @@ export interface UserOut {
   version: number;
 }
 
-export interface UserPasswordReset {
+export interface UserPasswordSet {
   password: string;
 }
 

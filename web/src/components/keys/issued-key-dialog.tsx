@@ -95,15 +95,15 @@ export function IssuedKeyDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-4">
+          <div className="flex min-w-0 items-start justify-between gap-3">
             <p className="min-w-0 flex-1 break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
               {secret}
             </p>
             <Button
               variant="outline"
               size="sm"
-              className="shrink-0"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => void copySecret()}
             >
               {copiedSecret ? "已复制" : "复制密钥"}

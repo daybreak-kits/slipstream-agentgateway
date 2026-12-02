@@ -5,6 +5,24 @@ export interface TreeRow {
   level: number;
 }
 
+/** 判断 target 是否落在 ancestor 的严格子树里（排除自己；父链断掉或目标不可见时保守为 false）。 */
+export function isStrictDescendant(
+  targetId: string,
+  ancestorId: string,
+  byId: ReadonlyMap<string, Pick<UserTreeNode, "id" | "parent_user_id">>,
+): boolean {
+  if (targetId === ancestorId) return false;
+  const visited = new Set<string>();
+  let current = byId.get(targetId);
+  while (current !== undefined && current.parent_user_id !== null) {
+    if (current.parent_user_id === ancestorId) return true;
+    if (visited.has(current.parent_user_id)) return false;
+    visited.add(current.parent_user_id);
+    current = byId.get(current.parent_user_id);
+  }
+  return false;
+}
+
 /** 作用域内的森林按父子关系展开；跨分支的边不会出现（后端已过滤）。 */
 export function buildTreeRows(nodes: UserTreeNode[], rootIds: string[]): TreeRow[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));

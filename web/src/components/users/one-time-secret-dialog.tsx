@@ -20,7 +20,7 @@ interface OneTimeSecretDialogProps {
 }
 
 /**
- * 一次性明文展示（ADR-019/ADR-023）：创建用户的 initial_password、重置密码、
+ * 一次性明文展示（ADR-019/ADR-023）：创建用户的 initial_password、
  * 重置密钥的新明文共用同一个弹窗形态——大号等宽字 + 复制 + 仅显示一次警示。
  * 关闭即失效，前端不缓存明文；footer 只有复制与关闭两个同尺寸按钮（票13，
  * 复制可重复点击，不设第二个复制入口）。

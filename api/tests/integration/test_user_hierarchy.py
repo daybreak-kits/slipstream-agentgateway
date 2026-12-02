@@ -1,7 +1,8 @@
 """User hierarchy, proxy-user scope and the /api/v1/users tree (ticket 04).
 
-Regression focus: root user D owns every account, 代理用户 only ever sees and
-edits its own subtree (403 across branches), and 普通用户 sees just its own node.
+Regression focus: root user Admin owns every account (the login name stays
+admin), 代理用户 only ever sees and edits its own subtree (403 across branches),
+and 普通用户 sees just its own node.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ def _node_by_name(client, name: str) -> dict:
     return next(node for node in nodes if node["name"] == name)
 
 
-def test_root_user_d_bootstraps_and_adopts_orphans(engine_and_sessionmaker):
+def test_root_user_admin_bootstraps_and_adopts_orphans(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     with factory() as session:
         session.add(UserORM(id="usr_old", name="v1 旧账号", created_at_ms=1))
@@ -34,10 +35,11 @@ def test_root_user_d_bootstraps_and_adopts_orphans(engine_and_sessionmaker):
     app.cookies.set(SESSION_COOKIE, new_session_token(factory, owner_id))
 
     tree = app.get("/api/v1/users/tree").json()
-    root = next(node for node in tree["nodes"] if node["name"] == "D")
+    root = next(node for node in tree["nodes"] if node["name"] == "Admin")
     assert root["parent_user_id"] is None
     assert root["role"] == "admin"
     assert tree["root_id"] == root["id"]
+    assert not any(node["name"] == "D" for node in tree["nodes"])
     assert _node_by_name(app, "v1 旧账号")["parent_user_id"] == root["id"]
 
 
@@ -99,7 +101,30 @@ def test_reseller_sees_only_its_subtree_and_cannot_cross_branches(engine_and_ses
         agent.post(f"/api/v1/users/{sibling_id}/balance", json={"amount_micro": 1000}).status_code
         == 403
     )
+    assert (
+        agent.put(
+            f"/api/v1/users/{sibling_id}/password", json={"password": "brand-new-pw-1"}
+        ).status_code
+        == 403
+    )
     assert agent.get("/api/v1/ledger", params={"user_id": sibling_id}).status_code == 403
+
+
+def test_reseller_password_targets_strict_descendants_only(engine_and_sessionmaker):
+    """分销商可改下级密码；改自己必须走旧密码流程，admin 端点直接拒绝。"""
+    _, factory = engine_and_sessionmaker
+    agent, agent_id = _client_for(factory, "reseller", "agent-password")
+    child = agent.post("/api/v1/users", json={"name": "代理的下级"})
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+
+    allowed = agent.put(f"/api/v1/users/{child_id}/password", json={"password": "brand-new-pw-1"})
+    assert allowed.status_code == 200, allowed.text
+
+    self_reset = agent.put(
+        f"/api/v1/users/{agent_id}/password", json={"password": "brand-new-pw-1"}
+    )
+    assert self_reset.status_code == 403, self_reset.text
 
 
 def test_reseller_cannot_grant_admin_role(engine_and_sessionmaker):

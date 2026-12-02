@@ -390,7 +390,7 @@ export function LogsPage() {
             onChange={(event) => updateDraft({ keyword: event.target.value })}
             placeholder="关键词，或输入 user: / key: / status: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
             className={cn(
-              "h-9 min-w-56 flex-1 font-mono text-2xs",
+              "h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs",
               draft.keyword !== applied.draft.keyword && "filter-dirty border-warning",
             )}
             aria-label="关键词或查询语法"

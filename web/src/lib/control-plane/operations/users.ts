@@ -3,7 +3,7 @@ import type {
   BalanceTopup,
   RefundCreate,
   UserCreate,
-  UserPasswordReset,
+  UserPasswordSet,
   UserUpdate,
 } from "@/generated/contract";
 import type { LedgerEntry } from "@/components/governance/types";
@@ -22,8 +22,8 @@ export interface BalanceResult {
 /** 退款请求体：user_id 由路径给出，调用层不需要重复填写。 */
 export type RefundInput = Omit<RefundCreate, "user_id">;
 
-/** 重置密码结果：回显登录名，提示已有会话注销。 */
-export interface PasswordResetResult {
+/** 设置后代密码的结果：回显登录名，提示目标已有会话注销。 */
+export interface PasswordSetResult {
   id: string;
   username: string;
 }
@@ -51,8 +51,8 @@ export interface UsersOperations {
   update(id: string, body: UserUpdate): Promise<UserTreeNode>;
   /** DELETE /api/v1/users/{id}：软删除，余额与流水留档。 */
   remove(id: string): Promise<DeleteUserResult>;
-  /** PUT /api/v1/users/{id}/password：重置密码，已有会话注销。 */
-  resetPassword(id: string, body: UserPasswordReset): Promise<PasswordResetResult>;
+  /** PUT /api/v1/users/{id}/password：设置严格后代的新密码；目标已有会话注销。 */
+  setPassword(id: string, body: UserPasswordSet): Promise<PasswordSetResult>;
   /** POST /api/v1/users/{id}/balance：充值。 */
   topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */

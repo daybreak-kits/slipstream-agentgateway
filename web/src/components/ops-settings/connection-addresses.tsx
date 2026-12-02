@@ -1,14 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
-import {
-  DirtyField,
-  DirtyFooter,
-  DirtySaveButton,
-} from "@/components/ui/dirty-field";
+import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
-import { SettingsTile } from "@/components/settings/tile";
+import { SettingsFieldGrid, SettingsTile } from "@/components/settings/tile";
 import type { SettingsAddressSnapshot } from "@/lib/control-plane/operations/settings";
 import { ACTION_ICONS } from "@/lib/icons";
 
@@ -130,12 +126,12 @@ export function ConnectionAddressesTile({
       }
       className="md:col-span-3 xl:col-span-6"
     >
-      <div className="space-y-3">
+      <SettingsFieldGrid className="xl:grid-cols-3">
         {ADDRESS_FIELDS.map((field) => {
           const item = snapshotByKey.get(field.key);
           const configured = values[field.key].trim().length > 0;
           return (
-            <div key={field.key} className="space-y-1.5">
+            <div key={field.key} className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-2sm font-medium text-title">{field.title}</span>
                 <Badge tone={configured ? "success" : "neutral"}>
@@ -176,6 +172,8 @@ export function ConnectionAddressesTile({
             </div>
           );
         })}
+      </SettingsFieldGrid>
+      <div className="mt-3 space-y-3">
         <ConflictNotice error={conflictError} onReload={onReload} reloading={saving} />
         {formError !== null && (
           <p className="text-2xs text-danger-text">这次没有生效：{formError}</p>

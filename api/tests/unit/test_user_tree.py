@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
 from l01_core.errors import AppError
 from l04_repo.orm import UserORM
@@ -65,6 +66,64 @@ def test_ensure_root_is_idempotent_and_backfills(engine_and_sessionmaker):
         assert root.id == again.id
         assert session.get(UserORM, "usr_a").parent_user_id == root.id
         assert user_tree.root_user(session).parent_user_id is None
+
+
+def test_ensure_root_renames_legacy_d_without_creating_a_second_root(
+    engine_and_sessionmaker,
+):
+    """旧库里的显示名 D 就地改成 Admin；id、登录名和子树都不动。"""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        _add(session, "usr_d", "D", username="admin", role="admin")
+        _add(session, "usr_child", "下级", parent="usr_d")
+        session.commit()
+
+        root = user_tree.ensure_root_user(session)
+        session.commit()
+        assert root.id == "usr_d"
+        assert root.name == "Admin"
+        assert root.username == "admin"
+        assert session.get(UserORM, "usr_child").parent_user_id == "usr_d"
+        assert user_tree.root_user(session).id == "usr_d"
+
+        roots = session.scalars(
+            select(UserORM).where(
+                UserORM.parent_user_id.is_(None), UserORM.name.in_(("Admin", "D"))
+            )
+        ).all()
+        assert [row.id for row in roots] == ["usr_d"]
+
+
+def test_password_target_is_strict_descendant_not_self(engine_and_sessionmaker):
+    """PUT users/{id}/password 的目标：只能是自己的后代，自己/祖先/兄弟都拒绝。"""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        root = user_tree.ensure_root_user(session)
+        _add(session, "usr_agent", "代理", parent=root.id, role="reseller")
+        _add(session, "usr_child", "子级", parent="usr_agent")
+        _add(session, "usr_grand", "孙级", parent="usr_child")
+        _add(session, "usr_sibling", "兄弟", parent=root.id)
+        session.commit()
+
+        agent = _principal("usr_agent", frozenset({"users:update", "billing:subtree"}))
+        assert user_tree.assert_password_target(session, agent, "usr_child").id == "usr_child"
+        assert user_tree.assert_password_target(session, agent, "usr_grand").id == "usr_grand"
+        for target in ("usr_agent", root.id, "usr_sibling"):
+            with pytest.raises(AppError) as blocked:
+                user_tree.assert_password_target(session, agent, target)
+            assert blocked.value.status_code == 403
+
+        _add(session, "usr_sibling_child", "兄弟的子级", parent="usr_sibling")
+        session.flush()
+        admin = _principal("usr_sibling", rbac.PERMISSION_KEYS)
+        assert (
+            user_tree.assert_password_target(session, admin, "usr_sibling_child").id
+            == "usr_sibling_child"
+        )
+        for target in (root.id, "usr_grand", "usr_sibling"):
+            with pytest.raises(AppError) as blocked:
+                user_tree.assert_password_target(session, admin, target)
+            assert blocked.value.status_code == 403
 
 
 def test_descendants_and_snapshot_metrics(engine_and_sessionmaker):
