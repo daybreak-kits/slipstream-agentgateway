@@ -11,6 +11,7 @@ import httpx
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
+from l01_core.urls import normalize_base_url
 from l02_domain.ir import GatewayIR, TransformsSpec
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.agentgateway import credentials
@@ -60,27 +61,6 @@ ADMIN_RUNTIME_PATH = "/api/runtime"
 ADMIN_EFFECTIVE_CONFIG_PATH = "/api/config/effective"
 
 logger = logging.getLogger(__name__)
-
-
-def _dial_base(value: str) -> str:
-    """Normalize a caller-supplied management base for URL concatenation.
-
-    The system layer resolves settings/deployment into a base URL; a scheme is
-    optional here so older callers that pass host:port keep working. Empty
-    means the management interface is disabled.
-
-    Deliberately duplicates `l05_service.gateway_addresses._normalize_base`:
-    this copy defends the adapter boundary against any caller-supplied base,
-    while the system copy normalizes settings. The system layer must not import
-    the adapter, so the two stay separate; `tests/unit/test_gateway_addresses.py`
-    asserts they agree.
-    """
-    text = (value or "").strip()
-    if not text:
-        return ""
-    if "://" not in text:
-        text = "http://" + text
-    return text.rstrip("/")
 
 
 def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
@@ -589,7 +569,7 @@ class AgentgatewayAdapter:
         """
         from l01_core.timeutil import now_ms
 
-        base = _dial_base(admin_base_url)
+        base = normalize_base_url(admin_base_url)
         if not base:
             return RuntimeInfo.unavailable()
         checked_at = now_ms()
@@ -632,7 +612,7 @@ class AgentgatewayAdapter:
         Returns None when the management API is off or cannot answer.
         """
 
-        base = _dial_base(admin_base_url)
+        base = normalize_base_url(admin_base_url)
         if not base:
             return None
         try:

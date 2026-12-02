@@ -38,6 +38,7 @@ from typing import Any, Literal, Protocol
 from sqlalchemy.orm import Session
 
 from l01_core.settings import Settings, get_settings
+from l01_core.urls import normalize_base_url
 from l04_repo.repository import get_settings_row
 
 #: 管理接口的本机默认端口；与部署默认的 admin_addr 保持一致。
@@ -118,7 +119,7 @@ def resolve_admin_address(
             "gateway_admin_url",
             "",
             SOURCE_DEPLOYMENT,
-            effective=_normalize_base(deployed),
+            effective=normalize_base_url(deployed),
         )
 
     bind = (getattr(deployment, "admin_addr", "") or "").strip()
@@ -166,7 +167,7 @@ def resolve_internal_address(
             "gateway_internal_url",
             "",
             SOURCE_PUBLIC,
-            effective=_normalize_base(public),
+            effective=normalize_base_url(public),
         )
 
     deployed = (getattr(deployment, "data_plane_base_url", "") or "").strip()
@@ -175,7 +176,7 @@ def resolve_internal_address(
             "gateway_internal_url",
             "",
             SOURCE_DEPLOYMENT,
-            effective=_normalize_base(deployed),
+            effective=normalize_base_url(deployed),
         )
 
     port = int(getattr(contract, "default_port", 0) or 0)
@@ -290,30 +291,13 @@ def _resolved(
     return ResolvedAddress(
         key=key,
         setting=setting,
-        effective=_normalize_base(setting) if effective is None else effective,
+        effective=normalize_base_url(setting) if effective is None else effective,
         source=source,
     )
 
 
 def _disabled() -> ResolvedAddress:
     return _resolved("gateway_admin_url", "", SOURCE_DISABLED)
-
-
-def _normalize_base(value: str) -> str:
-    """Keep a base URL; deployments may omit the scheme (gateway:15000).
-
-    Deliberately duplicated in `l03_adapters.agentgateway.adapter._dial_base`:
-    this copy normalizes operator settings at the system boundary; the adapter
-    copy normalizes caller-supplied dial targets at its own boundary, because
-    the system layer must not import the adapter. Keep the two in step —
-    `tests/unit/test_gateway_addresses.py` asserts they agree.
-    """
-    text = value.strip()
-    if not text:
-        return ""
-    if "://" not in text:
-        text = "http://" + text
-    return text.rstrip("/")
 
 
 def _split_bind(value: str) -> tuple[str, str]:
