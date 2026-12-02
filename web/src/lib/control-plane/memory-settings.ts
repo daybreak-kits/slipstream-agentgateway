@@ -2,6 +2,9 @@ import type { MySpendResponse, SpendDimension, SpendPoint, SpendSummary } from "
 
 import type { SettingsSchemaPayload } from "@/components/governance/settings-schema";
 
+import { ADAPTER_DEFAULT_PORT, ADMIN_LOCAL_FALLBACK } from "@/lib/gateway-ports";
+import { defaultBaseUrl } from "@/lib/url";
+
 import { ApiError } from "./errors";
 import { clone } from "./memory-adapter";
 import {
@@ -95,42 +98,34 @@ function settingValue(key: string): string {
 /**
  * 演示模式的地址快照（非生产实现）。
  *
- * 生产值由服务端 GET /settings/addresses 按完整矩阵计算；mock 没有部署环境，
- * 因此这里没有 deployment（data_plane_base_url / SLIPSTREAM_AG_ADMIN_URL）与
- * bind/disabled 事实：内网未设置时直接落到本机默认，管理未设置时恒为本机默认。
- * 真实来源与回退顺序以服务端为准，这里只保证演示页面不白屏。
+ * 生产值由服务端 GET /settings/addresses 按完整回退矩阵计算；mock 没有部署环境，
+ * 这里只是演示夹具：配置过的地址按设置值展示，没配置的直接落到本机默认。
+ * 「公开 → 部署内部地址 → 适配器端口」的回退链属于服务端契约，不在这里复刻。
  */
 function memoryAddresses(): SettingsAddressSnapshot {
   const publicValue = settingValue("gateway_base_url");
   const internalValue = settingValue("gateway_internal_url");
   const adminValue = settingValue("gateway_admin_url");
-  const publicSource = publicValue ? "setting" : "browser";
-  const internalSource = internalValue
-    ? "setting"
-    : publicValue
-      ? "public"
-      : "local";
-  const internalEffective = internalValue || publicValue || "http://127.0.0.1:3600";
   const items: SettingsAddressItem[] = [
     {
       key: "gateway_base_url",
       label: "网关公开接入地址",
       value: publicValue,
       effective: publicValue,
-      source: publicSource,
+      source: publicValue ? "setting" : "browser",
     },
     {
       key: "gateway_internal_url",
       label: "网关内网接入地址",
       value: internalValue,
-      effective: internalEffective,
-      source: internalSource,
+      effective: internalValue || defaultBaseUrl(ADAPTER_DEFAULT_PORT),
+      source: internalValue ? "setting" : "local",
     },
     {
       key: "gateway_admin_url",
       label: "网关管理接口地址",
       value: adminValue,
-      effective: adminValue || "http://127.0.0.1:15000",
+      effective: adminValue || "http://" + ADMIN_LOCAL_FALLBACK,
       source: adminValue ? "setting" : "local",
     },
   ];
@@ -146,7 +141,7 @@ export function createMemorySettings(): SettingsOperations {
       return {
         base_url: base,
         configured: base.trim().length > 0,
-        default_port: 3600,
+        default_port: ADAPTER_DEFAULT_PORT,
         endpoints: ["/v1/chat/completions", "/v1/models", "/v1/embeddings"],
         updated_at: base.trim().length > 0 ? (row?.updated_at ?? "") : "",
         editable: mockSession.permissions.includes("settings:write"),

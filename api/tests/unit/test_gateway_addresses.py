@@ -246,3 +246,19 @@ def test_operator_snapshot_hides_a_concrete_management_bind_address():
     assert admin.effective == ""
     assert "10.1.2.3" not in repr(resolved)
     assert "15999" not in repr(resolved)
+
+
+def test_normalize_base_stays_in_step_with_the_adapter_dial_base():
+    """系统层与适配器层各留一份基址归一化；两份必须保持同形。"""
+    from l03_adapters.agentgateway.adapter import _dial_base
+    from l05_service.gateway_addresses import _normalize_base
+
+    for raw in (
+        "",
+        "   ",
+        "gateway:15000",
+        "  gateway:15000  ",
+        "http://gateway:15000/",
+        "https://gw.example.com/base//",
+    ):
+        assert _normalize_base(raw) == _dial_base(raw), raw

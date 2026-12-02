@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from sqlalchemy.orm import Session
 
@@ -43,15 +43,27 @@ from l04_repo.repository import get_settings_row
 #: 管理接口的本机默认端口；与部署默认的 admin_addr 保持一致。
 ADMIN_DEFAULT_PORT = 15000
 
-SOURCE_SETTING = "setting"
+#: Where one resolved address came from (the operator-facing snapshot label).
+AddressSource = Literal[
+    "setting",
+    "browser",
+    "public",
+    "deployment",
+    "bind",
+    "local",
+    "disabled",
+    "unavailable",
+]
+
+SOURCE_SETTING: AddressSource = "setting"
 #: 公开地址留空时由前端按浏览器当前 host 推导；服务端不猜测请求来源。
-SOURCE_BROWSER = "browser"
-SOURCE_PUBLIC = "public"
-SOURCE_DEPLOYMENT = "deployment"
-SOURCE_BIND = "bind"
-SOURCE_LOCAL = "local"
-SOURCE_DISABLED = "disabled"
-SOURCE_UNAVAILABLE = "unavailable"
+SOURCE_BROWSER: AddressSource = "browser"
+SOURCE_PUBLIC: AddressSource = "public"
+SOURCE_DEPLOYMENT: AddressSource = "deployment"
+SOURCE_BIND: AddressSource = "bind"
+SOURCE_LOCAL: AddressSource = "local"
+SOURCE_DISABLED: AddressSource = "disabled"
+SOURCE_UNAVAILABLE: AddressSource = "unavailable"
 
 #: 这些主机名只表示「监听所有网卡」，不能作为拨号目标。
 _WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "0:0:0:0:0:0:0:0"})
@@ -86,7 +98,7 @@ class ResolvedAddress:
     key: str
     setting: str
     effective: str
-    source: str
+    source: AddressSource
 
 
 def resolve_admin_address(
@@ -96,22 +108,17 @@ def resolve_admin_address(
     deployment = deployment or get_settings()
     raw = (getattr(row, "gateway_admin_url", "") or "").strip()
     if raw:
-        return ResolvedAddress(
-            key="gateway_admin_url",
-            setting=raw,
-            effective=_normalize_base(raw),
-            source=SOURCE_SETTING,
-        )
+        return _resolved("gateway_admin_url", raw, SOURCE_SETTING)
 
     deployed = (getattr(deployment, "admin_url", "") or "").strip()
     if deployed:
         if deployed.lower() == "off":
             return _disabled()
-        return ResolvedAddress(
-            key="gateway_admin_url",
-            setting="",
+        return _resolved(
+            "gateway_admin_url",
+            "",
+            SOURCE_DEPLOYMENT,
             effective=_normalize_base(deployed),
-            source=SOURCE_DEPLOYMENT,
         )
 
     bind = (getattr(deployment, "admin_addr", "") or "").strip()
@@ -120,19 +127,19 @@ def resolve_admin_address(
 
     host, port = _split_bind(bind)
     if bind and host and not _is_wildcard(host) and port.isdigit():
-        return ResolvedAddress(
-            key="gateway_admin_url",
-            setting="",
+        return _resolved(
+            "gateway_admin_url",
+            "",
+            SOURCE_BIND,
             effective=f"http://{_format_host(host)}:{port}",
-            source=SOURCE_BIND,
         )
 
     local_port = port if port.isdigit() else str(ADMIN_DEFAULT_PORT)
-    return ResolvedAddress(
-        key="gateway_admin_url",
-        setting="",
+    return _resolved(
+        "gateway_admin_url",
+        "",
+        SOURCE_LOCAL,
         effective=f"http://127.0.0.1:{local_port}",
-        source=SOURCE_LOCAL,
     )
 
 
@@ -151,47 +158,37 @@ def resolve_internal_address(
 
     raw = (getattr(row, "gateway_internal_url", "") or "").strip()
     if raw:
-        return ResolvedAddress(
-            key="gateway_internal_url",
-            setting=raw,
-            effective=_normalize_base(raw),
-            source=SOURCE_SETTING,
-        )
+        return _resolved("gateway_internal_url", raw, SOURCE_SETTING)
 
     public = (getattr(row, "gateway_base_url", "") or "").strip()
     if public:
-        return ResolvedAddress(
-            key="gateway_internal_url",
-            setting="",
+        return _resolved(
+            "gateway_internal_url",
+            "",
+            SOURCE_PUBLIC,
             effective=_normalize_base(public),
-            source=SOURCE_PUBLIC,
         )
 
     deployed = (getattr(deployment, "data_plane_base_url", "") or "").strip()
     if deployed:
-        return ResolvedAddress(
-            key="gateway_internal_url",
-            setting="",
+        return _resolved(
+            "gateway_internal_url",
+            "",
+            SOURCE_DEPLOYMENT,
             effective=_normalize_base(deployed),
-            source=SOURCE_DEPLOYMENT,
         )
 
     port = int(getattr(contract, "default_port", 0) or 0)
     if port > 0:
         scheme = (getattr(contract, "scheme", "") or "http").strip() or "http"
-        return ResolvedAddress(
-            key="gateway_internal_url",
-            setting="",
+        return _resolved(
+            "gateway_internal_url",
+            "",
+            SOURCE_LOCAL,
             effective=f"{scheme}://127.0.0.1:{port}",
-            source=SOURCE_LOCAL,
         )
 
-    return ResolvedAddress(
-        key="gateway_internal_url",
-        setting="",
-        effective="",
-        source=SOURCE_UNAVAILABLE,
-    )
+    return _resolved("gateway_internal_url", "", SOURCE_UNAVAILABLE)
 
 
 def resolve_public_address(row: SettingsAddressRow) -> ResolvedAddress:
@@ -203,18 +200,8 @@ def resolve_public_address(row: SettingsAddressRow) -> ResolvedAddress:
     """
     raw = (getattr(row, "gateway_base_url", "") or "").strip()
     if raw:
-        return ResolvedAddress(
-            key="gateway_base_url",
-            setting=raw,
-            effective=_normalize_base(raw),
-            source=SOURCE_SETTING,
-        )
-    return ResolvedAddress(
-        key="gateway_base_url",
-        setting="",
-        effective="",
-        source=SOURCE_BROWSER,
-    )
+        return _resolved("gateway_base_url", raw, SOURCE_SETTING)
+    return _resolved("gateway_base_url", "", SOURCE_BROWSER)
 
 
 def resolve_all_addresses(
@@ -232,12 +219,7 @@ def resolve_all_addresses(
     deployment = deployment or get_settings()
     admin = resolve_admin_address(row, deployment)
     if admin.source == SOURCE_BIND:
-        admin = ResolvedAddress(
-            key=admin.key,
-            setting=admin.setting,
-            effective="",
-            source=SOURCE_BIND,
-        )
+        admin = _resolved(admin.key, admin.setting, SOURCE_BIND)
     return (
         resolve_public_address(row),
         resolve_internal_address(row, deployment, contract),
@@ -293,17 +275,39 @@ class _EmptyRow:
     gateway_internal_url = ""
 
 
-def _disabled() -> ResolvedAddress:
+def _resolved(
+    key: str,
+    setting: str,
+    source: AddressSource,
+    effective: str | None = None,
+) -> ResolvedAddress:
+    """Build one resolution result.
+
+    A resolved setting is normalized here; deployment/bind/local targets pass
+    their already-shaped URL explicitly. An empty effective string means the
+    caller must not dial anything.
+    """
     return ResolvedAddress(
-        key="gateway_admin_url",
-        setting="",
-        effective="",
-        source=SOURCE_DISABLED,
+        key=key,
+        setting=setting,
+        effective=_normalize_base(setting) if effective is None else effective,
+        source=source,
     )
 
 
+def _disabled() -> ResolvedAddress:
+    return _resolved("gateway_admin_url", "", SOURCE_DISABLED)
+
+
 def _normalize_base(value: str) -> str:
-    """Keep a base URL; deployments may omit the scheme (gateway:15000)."""
+    """Keep a base URL; deployments may omit the scheme (gateway:15000).
+
+    Deliberately duplicated in `l03_adapters.agentgateway.adapter._dial_base`:
+    this copy normalizes operator settings at the system boundary; the adapter
+    copy normalizes caller-supplied dial targets at its own boundary, because
+    the system layer must not import the adapter. Keep the two in step —
+    `tests/unit/test_gateway_addresses.py` asserts they agree.
+    """
     text = value.strip()
     if not text:
         return ""

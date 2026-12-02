@@ -16,7 +16,7 @@ ticket 54: the console always called the report route itself.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, TypedDict
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
@@ -100,6 +100,24 @@ def _settings_payload(session: Session) -> dict[str, Any]:
     }
 
 
+class AddressItemOut(TypedDict):
+    """One address in the operator snapshot (value/effective/source)."""
+
+    key: str
+    label: str
+    value: str
+    effective: str
+    source: str
+
+
+class SettingsAddressesOut(TypedDict):
+    """Response shape of GET /api/v1/settings/addresses."""
+
+    items: list[AddressItemOut]
+    versions: dict[str, int]
+    updated_at_ms: int
+
+
 @router.get("/api/v1/settings", dependencies=[Depends(require("settings:read"))])
 def get_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     """All editable settings, in a stable order; missing rows fall back to defaults."""
@@ -123,7 +141,7 @@ def get_settings_schema() -> SettingsSchemaOut:
 def get_settings_addresses(
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
-) -> dict[str, Any]:
+) -> SettingsAddressesOut:
     """Read-only snapshot of the three address bases.
 
     W10 票 03：运营设置页据此显示每一项的当前生效值与来源。公开地址留空时

@@ -68,6 +68,12 @@ def _dial_base(value: str) -> str:
     The system layer resolves settings/deployment into a base URL; a scheme is
     optional here so older callers that pass host:port keep working. Empty
     means the management interface is disabled.
+
+    Deliberately duplicates `l05_service.gateway_addresses._normalize_base`:
+    this copy defends the adapter boundary against any caller-supplied base,
+    while the system copy normalizes settings. The system layer must not import
+    the adapter, so the two stay separate; `tests/unit/test_gateway_addresses.py`
+    asserts they agree.
     """
     text = (value or "").strip()
     if not text:

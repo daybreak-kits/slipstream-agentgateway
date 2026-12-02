@@ -112,10 +112,34 @@ describe("ConnectionAddressesTile", () => {
   it("shows the effective value and source from the address snapshot", () => {
     const html = render();
 
-    // 公开地址为空：跟随浏览器，不把浏览器默认伪装成服务端生效值。
-    expect(html).toContain("当前生效：跟随浏览器（来源：跟随浏览器）");
+    // 公开地址为空：跟随浏览器，但没有部署端口时不伪造地址。
+    expect(html).toContain("当前生效：跟随浏览器 · 当前部署未提供端口（来源：跟随浏览器）");
     expect(html).toContain("当前生效：https://api.example.com（来源：公开地址回退）");
     expect(html).toContain("当前生效：http://127.0.0.1:15000（来源：本机默认）");
+  });
+
+  it("fills the browser-following public address with the deployment port", () => {
+    // 服务端对留空公开地址只回 source=browser、effective 为空；页面用 default_port 补出
+    // 浏览器实际会用的地址，同时保留「跟随浏览器」的来源标注。
+    const html = render({ defaultPort: 3600 });
+
+    expect(html).toContain("当前生效：http://localhost:3600（来源：跟随浏览器）");
+    expect(html).not.toContain("当前生效：跟随浏览器 ·");
+  });
+
+  it("keeps a configured public address instead of overwriting it with the browser default", () => {
+    const configured: SettingsAddressSnapshot = {
+      ...SNAPSHOT,
+      items: SNAPSHOT.items.map((item) =>
+        item.key === "gateway_base_url"
+          ? { ...item, value: "https://api.example.com", effective: "https://api.example.com", source: "setting" }
+          : item,
+      ),
+    };
+    const html = render({ defaultPort: 3600, snapshot: configured });
+
+    expect(html).toContain("当前生效：https://api.example.com（来源：设置值）");
+    expect(html).not.toContain("当前生效：http://localhost:3600");
   });
 
   it("never renders the management binding address or its env name", () => {
@@ -303,7 +327,19 @@ describe("address source copy", () => {
         effective: "",
         source: "browser",
       }),
-    ).toBe("跟随浏览器");
+    ).toBe("跟随浏览器 · 当前部署未提供端口");
+    expect(
+      addressEffectiveLabel(
+        {
+          key: "gateway_base_url",
+          label: "网关公开接入地址",
+          value: "",
+          effective: "",
+          source: "browser",
+        },
+        "http://localhost:3600",
+      ),
+    ).toBe("http://localhost:3600");
     expect(
       addressEffectiveLabel({
         key: "gateway_admin_url",

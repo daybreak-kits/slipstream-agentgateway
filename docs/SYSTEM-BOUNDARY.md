@@ -124,11 +124,11 @@ settings.ag_llm_port
 
 白名单之外，系统层任何新出现的 `raw_json` 引用都会被门禁以 `raw-json-read` 规则拒绝。
 
-客户端契约字面量也有一条例外（脚本内 `CLIENT_CONTRACT_ALLOWLIST`）：地址校验器用一组完整端点字面量**拒绝**误填的基址，从不发起拨号，因此不构成客户端契约硬编码。
+客户端契约字面量也有一条例外（脚本内 `CLIENT_CONTRACT_LITERAL_TABLES`）：地址校验器用一组完整端点字面量**拒绝**误填的基址，从不发起拨号，因此不构成客户端契约硬编码。例外精确到**表**而不是文件：只放行目标表中的字面量，同一文件里其它位置再出现同形端点、或出现 `ag_llm_port`/`data_plane_port`，门禁照旧失败（自证见 `api/tests/unit/test_import_lint.py`）。
 
-| 白名单文件 | 理由 |
-|---|---|
-| `api/src/l05_service/settings_schema.py` | 地址校验的拒绝表：仅用于拒绝以完整端点结尾的输入，不参与拨号（W10 票 01/02） |
+| 白名单文件 | 放行的模块级表 | 理由 |
+|---|---|---|
+| `api/src/l05_service/settings_schema.py` | `_FORBIDDEN_ENDPOINT_SUFFIXES` | 地址校验的拒绝表：仅用于拒绝以完整端点结尾的输入，不参与拨号（W10 票 01/02） |
 
 词表门禁（`ops/checks/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），基座网关列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、基座网关存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node ops/checks/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
 

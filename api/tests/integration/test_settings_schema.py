@@ -101,3 +101,47 @@ def test_audit_retention_accepts_one_day(client):
     assert response.json()["values"]["audit_retention_days"] == "1"
     served = {item["key"]: item["value"] for item in client.get("/api/v1/settings").json()["items"]}
     assert served["audit_retention_days"] == "1"
+
+
+ADDRESS_KEYS = ("gateway_base_url", "gateway_internal_url", "gateway_admin_url")
+
+
+def test_every_address_key_shares_the_same_url_shape_rules(client):
+    """三个地址共用同一套形状校验；internal_url 与 url 已合并为同一实现。"""
+    rejected = (
+        "ftp://gw.example",
+        "gw.example",
+        "http://exa mple.com",
+        "http://user:pass@gw.example",
+        "http://gw.example?x=1",
+        "http://gw.example#anchor",
+        "http://gw.example:99999",
+        "http://gw.example/v1",
+        "http://gw.example/prefix/API",
+        "http://gw.example/v1/chat/completions",
+        "http://gw.example/api/runtime",
+        "http://gw.example/api/config/effective",
+        "off",
+    )
+    for key in ADDRESS_KEYS:
+        for bad in rejected:
+            response = client.put("/api/v1/settings", json={"values": {key: bad}})
+            assert response.status_code == 422, (key, bad, response.text)
+
+    for key in ADDRESS_KEYS:
+        response = client.put(
+            "/api/v1/settings", json={"values": {key: "https://gw.example/base/"}}
+        )
+        assert response.status_code == 200, (key, response.text)
+        served = {
+            item["key"]: item["value"] for item in client.get("/api/v1/settings").json()["items"]
+        }
+        assert served[key] == "https://gw.example/base"
+
+    for key in ADDRESS_KEYS:
+        response = client.put("/api/v1/settings", json={"values": {key: ""}})
+        assert response.status_code == 200, (key, response.text)
+        served = {
+            item["key"]: item["value"] for item in client.get("/api/v1/settings").json()["items"]
+        }
+        assert served[key] == ""

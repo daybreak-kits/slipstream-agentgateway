@@ -10,12 +10,14 @@ import { Input } from "@/components/ui/input";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { SettingsTile } from "@/components/settings/tile";
 import type { SettingsAddressSnapshot } from "@/lib/control-plane/operations/settings";
+import { ADMIN_DEFAULT_PORT, ADMIN_LOCAL_FALLBACK, ADAPTER_DEFAULT_PORT } from "@/lib/gateway-ports";
 import { ACTION_ICONS } from "@/lib/icons";
 
 import {
   CONNECTION_ADDRESS_KEYS,
   addressEffectiveLabel,
   addressSourceLabel,
+  browserDefaultAddress,
   type ConnectionAddressKey,
   type ConnectionAddressValues,
 } from "./connection-addresses-model";
@@ -47,7 +49,8 @@ const ADDRESS_FIELDS: readonly AddressFieldConfig[] = [
       "只填基址（可带路径前缀），系统自动拼 /v1；留空 = 先回退公开接入地址，" +
       "再回退部署内部网关地址（data_plane_base_url），最后回退本机适配器端口。" +
       "客户拿到的连接信息仍然只有公开接入地址。",
-    placeholder: "http://gateway.lan:3600 或 https://gateway.example.com/slipstream",
+    placeholder:
+      "http://gateway.lan:" + ADAPTER_DEFAULT_PORT + " 或 https://gateway.example.com/slipstream",
   },
   {
     key: "gateway_admin_url",
@@ -55,14 +58,18 @@ const ADDRESS_FIELDS: readonly AddressFieldConfig[] = [
     hint: "平台探活与下发确认拨的管理接口；不是网关的监听绑定地址。",
     description:
       "只填基址（可带路径前缀），系统自动拼 /api；留空 = 使用部署管理地址，" +
-      "再回退到具体可拨号的绑定地址，最后用本机 127.0.0.1:15000。" +
+      "再回退到具体可拨号的绑定地址，最后用本机 " +
+      ADMIN_LOCAL_FALLBACK +
+      "。" +
       "管理接口绑定地址由部署决定、只在网关侧监听，不在这里展示；本地址永不回退公开接入地址。",
-    placeholder: "http://gateway:15000 或 https://ops.example/gateway",
+    placeholder: "http://gateway:" + ADMIN_DEFAULT_PORT + " 或 https://ops.example/gateway",
   },
 ];
 
 export interface ConnectionAddressesTileProps {
   values: ConnectionAddressValues;
+  /** 当前部署提供的基座网关端口（GET /api/v1/connection 的 default_port）；0/缺失 = 未启用。 */
+  defaultPort?: number | null;
   snapshot?: SettingsAddressSnapshot;
   snapshotLoading?: boolean;
   snapshotError?: string | null;
@@ -88,10 +95,12 @@ export interface ConnectionAddressesTileProps {
  *
  * 三个地址在同一个分区展示，共用一次保存、一个 ops 版本号和一个脏数据守卫；
  * 管理接口的监听绑定地址由部署决定，既不展示也不提交。每个字段下面显示
- * 地址快照的生效值与来源，公开地址留空时只写“跟随浏览器”，不伪造服务端值。
+ * 地址快照的生效值与来源；公开地址留空时服务端不伪造 host，页面用当前部署的
+ * default_port 补出「浏览器实际会用的地址」并照常标注来源，不停在占位词上。
  */
 export function ConnectionAddressesTile({
   values,
+  defaultPort = null,
   snapshot,
   snapshotLoading = false,
   snapshotError = null,
@@ -109,6 +118,8 @@ export function ConnectionAddressesTile({
   onReload,
 }: ConnectionAddressesTileProps) {
   const snapshotByKey = new Map(snapshot?.items.map((item) => [item.key, item]));
+  // 公开地址留空时服务端只回 source=browser、effective 为空；浏览器默认值由页面补。
+  const browserDefault = browserDefaultAddress(defaultPort);
   const dirtyCount = dirtyFields.size;
   const hasClientError = CONNECTION_ADDRESS_KEYS.some((key) => clientErrors[key]);
 
@@ -158,7 +169,7 @@ export function ConnectionAddressesTile({
                       : snapshotError
                         ? "当前生效值读取失败：" + snapshotError
                         : "当前生效：" +
-                          addressEffectiveLabel(item) +
+                          addressEffectiveLabel(item, browserDefault) +
                           "（来源：" +
                           addressSourceLabel(item?.source) +
                           "）"}

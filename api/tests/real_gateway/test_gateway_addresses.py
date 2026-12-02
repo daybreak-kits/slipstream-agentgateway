@@ -556,3 +556,40 @@ def test_internal_address_falls_back_to_the_saved_public_address(gateway_run: Ga
     assert item["status"] == 200, item
     # The public setting is now the real data plane, so the decoy sees nothing.
     assert len(_RecordingDecoy.recorder.snapshot()) == before_decoy
+
+
+def test_deployment_management_address_is_used_when_the_setting_is_empty(
+    gateway_run: GatewayRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模拟 compose 的部署层管理地址：设置为空时用部署值解析并真的探活。
+
+    compose 把 SLIPSTREAM_AG_ADMIN_URL 固定为 http://gateway:15000；这里把它指向
+    转发到真实 AG 管理 API 的本地代理（与可拨号 bind 地址不同），从而证明探活走的
+    是部署值而不是 bind 回退，且对真实网关可用。compose 文件的静态断言仍在
+    api/tests/unit/test_deploy_assets.py（未实机跑 compose，见 docs/DELIVERY.md）。
+    """
+    deployment_admin = f"http://127.0.0.1:{gateway_run.proxy_port}/gw"
+    monkeypatch.setenv("SLIPSTREAM_AG_ADMIN_URL", deployment_admin)
+    reset_settings_cache()
+    reset_deployment_cache()
+    try:
+        _save_addresses(gateway_run.client, {"gateway_admin_url": ""})
+
+        items = _address_items(gateway_run.client)
+        assert items["gateway_admin_url"]["source"] == "deployment"
+        assert items["gateway_admin_url"]["effective"] == deployment_admin
+
+        before = len(_RecordingProxy.recorder.snapshot())
+        gateway_run.client.app.state.runtime_probe.probe_once()
+        runtime = gateway_run.client.get("/api/v1/gateway/runtime")
+        assert runtime.status_code == 200, runtime.text
+        body = runtime.json()
+        assert body["online"] is True, body
+        assert body["admin_enabled"] is True, body
+        hits = _RecordingProxy.recorder.snapshot()[before:]
+        assert "/gw/api/runtime" in hits, hits
+    finally:
+        # 先撤环境变量再重读设置，避免把本用例的部署值缓存给后续用例。
+        monkeypatch.undo()
+        reset_settings_cache()
+        reset_deployment_cache()

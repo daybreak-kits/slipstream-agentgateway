@@ -65,11 +65,13 @@ RAW_JSON_ALLOWLIST: dict[str, str] = {
     "api/src/l06_api/routers_ops.py": "keyword-search haystack, never served (ticket 05 Lead note)",
 }
 
-#: Explicit client-contract allowlist (SYSTEM-BOUNDARY.md §5.3). The only
-#: sanctioned entry is the address validator's *rejection* list: these endpoint
+#: Explicit client-contract exception (SYSTEM-BOUNDARY.md §5.3). The only
+#: sanctioned entry is the address validator's *rejection* table: these endpoint
 #: literals are never dialed, only refused as saved bases (W10 tickets 01/02).
-CLIENT_CONTRACT_ALLOWLIST: dict[str, str] = {
-    "api/src/l05_service/settings_schema.py": "address validator refuses full endpoints; never dialed",
+#: The value names the module-level table that may hold the literals; a literal
+#: of the same shape anywhere else in the file is still a gate failure.
+CLIENT_CONTRACT_LITERAL_TABLES: dict[str, tuple[str, ...]] = {
+    "api/src/l05_service/settings_schema.py": ("_FORBIDDEN_ENDPOINT_SUFFIXES",),
 }
 
 
@@ -157,9 +159,35 @@ def _adapter_name_findings(path: Path, tree: ast.AST) -> list[Finding]:
     return findings
 
 
+def _literal_table_lines(tree: ast.AST, names: tuple[str, ...]) -> set[int]:
+    """Line numbers of literals inside the named module-level tables.
+
+    Allowances are scoped to the table the reason names, not to the file: the
+    same literal assigned anywhere else keeps failing the gate.
+    """
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        if not any(isinstance(target, ast.Name) and target.id in names for target in targets):
+            continue
+        value = node.value
+        if value is None:
+            continue
+        lines.update(
+            child.lineno for child in ast.walk(value) if isinstance(child, ast.Constant)
+        )
+    return lines
+
+
 def _client_contract_findings(path: Path, tree: ast.AST) -> list[Finding]:
-    if _relative(path) in CLIENT_CONTRACT_ALLOWLIST:
-        return []
+    allowed_lines = _literal_table_lines(
+        tree, CLIENT_CONTRACT_LITERAL_TABLES.get(_relative(path), ())
+    )
     lines: list[int] = []
     details: str = ""
     for node in ast.walk(tree):
@@ -169,6 +197,8 @@ def _client_contract_findings(path: Path, tree: ast.AST) -> list[Finding]:
         elif isinstance(node, ast.Constant):
             value = node.value
             if value in ENDPOINT_LITERALS:
+                if node.lineno in allowed_lines:
+                    continue
                 lines.append(node.lineno)
                 details = "hardcodes a data-plane client endpoint"
             elif value == "data_plane_port":

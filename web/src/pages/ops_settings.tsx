@@ -69,6 +69,7 @@ import {
   ADDRESSES_QUERY_KEY,
   CONNECTION_QUERY_KEY,
   useAddressSnapshot,
+  useConnection,
 } from "@/lib/settings-ia";
 import { dataPlanePortCopy } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -120,6 +121,8 @@ function ConnectionSection({
 }) {
   const queryClient = useQueryClient();
   const snapshot = useAddressSnapshot();
+  // 部署提供的基座网关端口：公开地址留空时页面用它补出「浏览器实际会用的地址」。
+  const connection = useConnection();
   const [formError, setFormError] = useState<string | null>(null);
 
   // baseline = 服务端当前值；按原始字符串 memo，避免父级每次渲染都重置草稿。
@@ -198,6 +201,7 @@ function ConnectionSection({
       <SettingsGrid>
         <ConnectionAddressesTile
           values={values}
+          defaultPort={connection.data?.default_port ?? null}
           snapshot={snapshot.data}
           snapshotLoading={snapshot.isPending}
           snapshotError={snapshot.isError ? snapshot.error.message : null}

@@ -4,6 +4,7 @@ import {
   validateInternalBaseUrl,
   validatePublicBaseUrl,
 } from "@/lib/settings-ia";
+import { defaultBaseUrl, isPortEnabled } from "@/lib/url";
 
 /** 三项连接地址的键；顺序就是运营设置页的阅读顺序。 */
 export const CONNECTION_ADDRESS_KEYS = [
@@ -32,13 +33,32 @@ export function addressSourceLabel(source: string | null | undefined): string {
   return ADDRESS_SOURCE_LABELS[source] ?? "未知来源";
 }
 
-/** 生效值展示：空生效值按来源解释成“跟随浏览器/未启用”。 */
-export function addressEffectiveLabel(item: SettingsAddressItem | undefined): string {
+/**
+ * 公开地址的浏览器默认值：当前 host + 当前部署端口，与服务端不伪造的口径一致。
+ *
+ * 端口 0/缺失表示当前部署没有可拨的基座网关端口，此时没有可展示的地址。
+ */
+export function browserDefaultAddress(port: number | null | undefined): string | null {
+  return isPortEnabled(port) ? defaultBaseUrl(port) : null;
+}
+
+/**
+ * 生效值展示：空生效值按来源解释成“浏览器默认/未启用”。
+ *
+ * 公开地址留空时服务端返回 source=browser、effective 为空（服务端不猜 host），
+ * 页面用传入的浏览器默认值补上“实际会用的地址”，而不是只显示一个占位词。
+ */
+export function addressEffectiveLabel(
+  item: SettingsAddressItem | undefined,
+  browserDefault?: string | null,
+): string {
   if (!item) return "读取中…";
   // 管理接口的具体绑定地址是部署事实，快照不返回它，页面也不展示。
   if (item.source === "bind") return "由部署绑定决定（地址不展示）";
   if (item.effective) return item.effective;
-  if (item.source === "browser") return "跟随浏览器";
+  if (item.source === "browser") {
+    return browserDefault || "跟随浏览器 · 当前部署未提供端口";
+  }
   return "未启用";
 }
 

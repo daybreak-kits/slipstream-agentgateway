@@ -19,7 +19,7 @@ from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
 ValueType = Literal[
-    "text", "int", "currency", "url", "internal_url", "admin_url", "api_url", "fx_rules"
+    "text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"
 ]
 
 
@@ -243,14 +243,14 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
         title="连接地址",
         description=(
             "公开接入、内网接入与网关管理接口的基址；公开地址留空时前端跟随"
-            "浏览器当前 host + 3600 端口。"
+            "浏览器当前 host + 当前部署提供的网关端口。"
         ),
         fields=(
             SettingField(
                 key="gateway_base_url",
                 label="网关公开接入地址",
                 description=(
-                    "留空 = 自动取浏览器当前 host + 3600；必须 http(s) 且带主机名，"
+                    "留空 = 自动取浏览器当前 host + 当前部署提供的网关端口；必须 http(s) 且带主机名，"
                     "不能含账号密码/查询参数/锚点。这里只填基址（可带路径前缀），"
                     "系统自动拼 /v1；不能以 /v1、/api 或完整端点结尾。"
                 ),
@@ -269,7 +269,7 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                     "或完整端点结尾。"
                 ),
                 kind="text",
-                value_type="internal_url",
+                value_type="url",
                 default="",
             ),
             SettingField(
@@ -367,7 +367,11 @@ def wire_groups() -> list[dict[str, Any]]:
 
 
 def _validate_base_url(key: str, text: str) -> str:
-    """Public Base URL: http(s) + hostname, no credentials/query/fragment; empty = auto."""
+    """Shared address shape: http(s) + hostname, no credentials/query/fragment; empty = auto.
+
+    Every address setting starts here; the per-setting validators below add the
+    path rules of the system path they are dialed with.
+    """
     stripped = text.strip()
     if not stripped:
         return ""
@@ -448,10 +452,6 @@ def _validate_dial_base_url(key: str, text: str, *, system_path: str) -> str:
 
 def _validate_admin_base_url(key: str, text: str) -> str:
     return _validate_dial_base_url(key, text, system_path="/api")
-
-
-def _validate_internal_base_url(key: str, text: str) -> str:
-    return _validate_dial_base_url(key, text, system_path="/v1")
 
 
 def _validate_api_url(key: str, text: str) -> str:
@@ -556,8 +556,6 @@ def coerce_setting(key: str, value: Any) -> str:
     if field.value_type == "url":
         # W10 票 03：公开接入地址与内网/管理地址共用基址规则；系统拼 /v1。
         return _validate_dial_base_url(key, text, system_path="/v1")
-    if field.value_type == "internal_url":
-        return _validate_internal_base_url(key, text)
     if field.value_type == "admin_url":
         return _validate_admin_base_url(key, text)
     if field.value_type == "api_url":

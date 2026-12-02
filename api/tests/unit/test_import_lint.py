@@ -133,3 +133,34 @@ def test_raw_json_storage_path_stays_whitelisted() -> None:
         path = REPO_ROOT / relative
         findings = import_lint._raw_json_findings(path, ast.parse(path.read_text(encoding="utf-8")))
         assert findings == [], relative
+
+
+SETTINGS_SCHEMA = REPO_ROOT / "api" / "src" / "l05_service" / "settings_schema.py"
+
+
+def test_client_contract_exception_is_scoped_to_the_rejection_table() -> None:
+    """§5.3: the address validator may hold endpoints only in its refusal table."""
+    import_lint = _load_module()
+    findings = import_lint._client_contract_findings(
+        SETTINGS_SCHEMA, ast.parse(SETTINGS_SCHEMA.read_text(encoding="utf-8"))
+    )
+    assert findings == []
+
+
+def test_client_contract_literal_outside_the_rejection_table_still_fails() -> None:
+    """The same literal assigned elsewhere in the same file is a gate failure."""
+    import_lint = _load_module()
+    source = SETTINGS_SCHEMA.read_text(encoding="utf-8") + '\nPLANTED = "/v1/chat/completions"\n'
+    findings = import_lint._client_contract_findings(SETTINGS_SCHEMA, ast.parse(source))
+    assert len(findings) == 1
+    assert findings[0].rule == "client-contract-hardcode"
+    assert findings[0].detail == "hardcodes a data-plane client endpoint"
+
+
+def test_client_contract_exception_leaves_the_port_rules_active() -> None:
+    """The table exception covers endpoint literals only, not the port hardcodes."""
+    import_lint = _load_module()
+    source = SETTINGS_SCHEMA.read_text(encoding="utf-8") + "\nPLANTED = row.ag_llm_port\n"
+    findings = import_lint._client_contract_findings(SETTINGS_SCHEMA, ast.parse(source))
+    assert len(findings) == 1
+    assert findings[0].detail == "uses the data-plane port from system settings"

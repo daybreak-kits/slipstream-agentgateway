@@ -1,5 +1,7 @@
 // 演示状态：部分 export let 由内存适配器的命令操作（登录/策略保存等）重写，fixtures 只给初始值。
 /* eslint-disable prefer-const -- 演示状态会被命令操作重写 */
+import { ADAPTER_DEFAULT_PORT } from "@/lib/gateway-ports";
+
 import type {
   AdminAccount,
   ApiKey,
@@ -1570,7 +1572,9 @@ export const settingsSchema = {
           key: "gateway_base_url",
           label: "网关公开接入地址",
           description:
-            "留空 = 自动取浏览器当前 host + 3600；只填基址（可带路径前缀），系统自动拼 /v1。",
+            "留空 = 自动取浏览器当前 host + " +
+            ADAPTER_DEFAULT_PORT +
+            "；只填基址（可带路径前缀），系统自动拼 /v1。",
           kind: "text",
           default: "",
           unit: "",

@@ -8,6 +8,14 @@ export type PageSizeTier = (typeof PAGE_SIZE_TIERS)[number];
 export const MAX_CUSTOM_SPAN_MS = 31622400000;
 export const MAX_CUSTOM_SPAN_DAYS = 366;
 
+export interface AddressItemOut {
+  key: string;
+  label: string;
+  value: string;
+  effective: string;
+  source: string;
+}
+
 export interface AdoptModelsDevBatchResult {
   refreshed: boolean;
   snapshot?: Record<string, number>;
@@ -916,6 +924,12 @@ export interface SettingGroupOut {
 export interface SettingOptionOut {
   value: string;
   label: string;
+}
+
+export interface SettingsAddressesOut {
+  items: AddressItemOut[];
+  versions: Record<string, number>;
+  updated_at_ms: number;
 }
 
 export interface SettingsSchemaOut {

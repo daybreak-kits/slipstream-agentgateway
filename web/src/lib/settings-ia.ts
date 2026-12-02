@@ -34,7 +34,7 @@ export function validateBaseUrl(input: string): string | null {
   return null;
 }
 
-const ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES = [
+const DIAL_BASE_FORBIDDEN_ENDPOINT_SUFFIXES = [
   "/v1/chat/completions",
   "/v1/models",
   "/v1/embeddings",
@@ -58,7 +58,7 @@ function validateDialBaseUrl(input: string, systemPath: "/v1" | "/api"): string 
     return `只填基址，不能以 /v1 或 /api 结尾；系统会自动拼接 ${systemPath}`;
   }
   if (
-    ADMIN_FORBIDDEN_ENDPOINT_SUFFIXES.some(
+    DIAL_BASE_FORBIDDEN_ENDPOINT_SUFFIXES.some(
       (suffix) => path === suffix || path.endsWith(suffix),
     )
   ) {
@@ -77,10 +77,11 @@ export function validateInternalBaseUrl(input: string): string | null {
   return validateDialBaseUrl(input, "/v1");
 }
 
-/** 公开接入地址：系统同样拼 /v1，规则与内网/管理地址一致（W10 票 03）。 */
-export function validatePublicBaseUrl(input: string): string | null {
-  return validateDialBaseUrl(input, "/v1");
-}
+/**
+ * 公开接入地址：系统同样拼 /v1，规则与内网地址完全一致（W10 票 03）。
+ * 直接复用内网校验，避免两份同形实现后续漂移。
+ */
+export const validatePublicBaseUrl = validateInternalBaseUrl;
 
 export async function fetchConnection(): Promise<ConnectionInfo> {
   return controlPlane.settings.connection();
