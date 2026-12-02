@@ -18,9 +18,7 @@ from l04_repo.orm import SettingsORM
 from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
-ValueType = Literal[
-    "text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"
-]
+ValueType = Literal["text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,8 +248,9 @@ SETTING_GROUPS: tuple[SettingGroup, ...] = (
                 key="gateway_base_url",
                 label="网关公开接入地址",
                 description=(
-                    "留空 = 自动取浏览器当前 host + 当前部署提供的网关端口；必须 http(s) 且带主机名，"
-                    "不能含账号密码/查询参数/锚点。这里只填基址（可带路径前缀），"
+                    "留空 = 自动取浏览器当前 host + 当前部署提供的网关端口；"
+                    "必须 http(s) 且带主机名，不能含账号密码/查询参数/锚点。"
+                    "这里只填基址（可带路径前缀），"
                     "系统自动拼 /v1；不能以 /v1、/api 或完整端点结尾。"
                 ),
                 kind="text",
