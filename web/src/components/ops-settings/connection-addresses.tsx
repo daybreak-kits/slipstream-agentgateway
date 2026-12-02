@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/input";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { SettingsTile } from "@/components/settings/tile";
 import type { SettingsAddressSnapshot } from "@/lib/control-plane/operations/settings";
-import { ADMIN_DEFAULT_PORT, ADMIN_LOCAL_FALLBACK, ADAPTER_DEFAULT_PORT } from "@/lib/gateway-ports";
 import { ACTION_ICONS } from "@/lib/icons";
 
 import {
@@ -49,8 +48,7 @@ const ADDRESS_FIELDS: readonly AddressFieldConfig[] = [
       "只填基址（可带路径前缀），系统自动拼 /v1；留空 = 先回退公开接入地址，" +
       "再回退部署内部网关地址（data_plane_base_url），最后回退本机适配器端口。" +
       "客户拿到的连接信息仍然只有公开接入地址。",
-    placeholder:
-      "http://gateway.lan:" + ADAPTER_DEFAULT_PORT + " 或 https://gateway.example.com/slipstream",
+    placeholder: "http://gateway.lan 或 https://gateway.example.com/slipstream",
   },
   {
     key: "gateway_admin_url",
@@ -58,11 +56,9 @@ const ADDRESS_FIELDS: readonly AddressFieldConfig[] = [
     hint: "平台探活与下发确认拨的管理接口；不是网关的监听绑定地址。",
     description:
       "只填基址（可带路径前缀），系统自动拼 /api；留空 = 使用部署管理地址，" +
-      "再回退到具体可拨号的绑定地址，最后用本机 " +
-      ADMIN_LOCAL_FALLBACK +
-      "。" +
+      "再回退到具体可拨号的绑定地址，最后用本机管理接口默认端口。" +
       "管理接口绑定地址由部署决定、只在网关侧监听，不在这里展示；本地址永不回退公开接入地址。",
-    placeholder: "http://gateway:" + ADMIN_DEFAULT_PORT + " 或 https://ops.example/gateway",
+    placeholder: "http://gateway 或 https://ops.example/gateway",
   },
 ];
 
