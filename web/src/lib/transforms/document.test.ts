@@ -33,10 +33,11 @@ const bodyRule = (patch: Partial<TransformRule> = {}): TransformRule => ({
 });
 
 describe("变换动作词表：中文展示、wire 值不变", () => {
-  it("九个动作的 wire 值保持英文枚举，label 全部是中文", () => {
+  it("十个动作的 wire 值保持英文枚举，label 全部是中文", () => {
     expect(TRANSFORM_OPS.map((op) => op.value)).toEqual([
       "create",
       "update",
+      "overwrite",
       "delete",
       "copy",
       "prepend",
@@ -162,6 +163,9 @@ describe("逐条校验：目标、动作字段与 conditions", () => {
     expect(
       ruleValidation(bodyRule({ op: "regex_replace", regex: "" }), "request_body").message,
     ).toContain("正则");
+    expect(ruleValidation(headerRule({ op: "overwrite", value: "" }), "request_headers").message).toContain(
+      "缺值",
+    );
     expect(
       ruleValidation(headerRule({ op: "create", value: "" }), "request_headers").message,
     ).toContain("值");

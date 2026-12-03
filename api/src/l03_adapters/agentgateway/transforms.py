@@ -94,6 +94,8 @@ def _apply_body_rule(expr: str, rule: BodyRule) -> str:
         ref = _body_ref(rule.path)
         guard = ref + " != null ? " + _cel_value(rule.value) + " : " + ref
         return head + _merge_expr(rule.path, guard) + "))"
+    if rule.op == "overwrite":
+        return head + _merge_expr(rule.path, _cel_value(rule.value)) + "))"
     if rule.op == "delete":
         return head + _filter_expr(rule.path) + "))"
     if rule.op == "copy":
@@ -141,6 +143,11 @@ def _header_rule_ops(rule: HeaderRule, root: str) -> dict:
     if rule.op == "create":
         add_map[rule.name] = _cel_string(rule.value)
     elif rule.op == "update":
+        set_map[rule.name] = _cel_string(rule.value)
+    elif rule.op == "overwrite":
+        # AG add creates a missing header; set replaces an existing one. Emitting
+        # both for the same key gives the requested upsert semantics.
+        add_map[rule.name] = _cel_string(rule.value)
         set_map[rule.name] = _cel_string(rule.value)
     elif rule.op == "delete":
         remove_list.append(rule.name)

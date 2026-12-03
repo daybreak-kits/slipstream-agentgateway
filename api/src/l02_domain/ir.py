@@ -20,6 +20,7 @@ SEGMENTS = HEADER_SEGMENTS + BODY_SEGMENTS
 UNIFIED_OPS = (
     "create",
     "update",
+    "overwrite",
     "delete",
     "copy",
     "prepend",

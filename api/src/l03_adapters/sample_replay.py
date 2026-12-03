@@ -255,6 +255,9 @@ def _apply_header_rule(rule: HeaderRule, phase: dict) -> dict | None:
         # implementation detail, not the semantic contract).
         if before is not _MISSING:
             _header_set(headers, target, rule.value)
+    elif rule.op == "overwrite":
+        # Upsert: create when missing, replace when present.
+        _header_set(headers, target, rule.value)
     elif rule.op == "create":
         if before is _MISSING:
             _header_set(headers, target, rule.value)
@@ -299,6 +302,8 @@ def _apply_body_rule(rule: BodyRule, phase: dict) -> dict | None:
     if rule.op == "update":
         if _body_has_value(before):
             body = _body_set(body, target, _typed_value(rule.value))
+    elif rule.op == "overwrite":
+        body = _body_set(body, target, _typed_value(rule.value))
     elif rule.op == "create":
         if not _body_has_value(before):
             body = _body_set(body, target, _typed_value(rule.value))

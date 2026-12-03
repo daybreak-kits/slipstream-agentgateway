@@ -22,6 +22,12 @@ def test_header_update_sets():
     assert out["request"]["set"] == {"x-trace": '"slip"'}
 
 
+def test_header_overwrite_compiles_add_and_set():
+    out = _compile({"request_headers": [{"op": "overwrite", "name": "x-trace", "value": "slip"}]})
+    assert out["request"]["add"] == {"x-trace": '"slip"'}
+    assert out["request"]["set"] == {"x-trace": '"slip"'}
+
+
 def test_header_delete_removes():
     out = _compile({"request_headers": [{"op": "delete", "name": "x-trace"}]})
     assert out["request"]["remove"] == ["x-trace"]

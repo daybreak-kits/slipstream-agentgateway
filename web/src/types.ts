@@ -312,6 +312,7 @@ export type TransformSection =
 export type TransformOp =
   | "create"
   | "update"
+  | "overwrite"
   | "delete"
   | "copy"
   | "prepend"

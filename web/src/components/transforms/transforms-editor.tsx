@@ -166,8 +166,15 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
     });
   };
   const addRule = () => {
-    onChange([...rules, emptyTransformRule(kind)]);
-    setExpanded(new Set([rules.length]));
+    const next = [...rules, emptyTransformRule(kind)];
+    onChange(next);
+    // Keep existing rows open: collapsing a row with an open Select/portal while
+    // adding another row can leave an invisible focus trap over the editor.
+    setExpanded((prev) => {
+      const expandedNext = new Set(prev);
+      expandedNext.add(next.length - 1);
+      return expandedNext;
+    });
   };
 
   /** 重命名不是独立动作：一键生成 copy + delete 两行，wire 字段按段 canonical。 */

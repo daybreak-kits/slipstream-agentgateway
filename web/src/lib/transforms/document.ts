@@ -32,6 +32,7 @@ export interface TransformOpMeta {
 export const TRANSFORM_OPS: readonly TransformOpMeta[] = [
   { value: "create", label: "创建字段", hint: "不存在才写，已存在保持不变" },
   { value: "update", label: "更新字段", hint: "存在才覆盖，不存在保持不变（请求头同理）" },
+  { value: "overwrite", label: "覆盖字段", hint: "不存在则创建，存在则替换（upsert）" },
   // W9：操作菜单用「动词 + 字段」的完整说法，避免「删除/复制」与行操作（删除本行/复制规则）混淆。
   { value: "delete", label: "删除字段", hint: "删除该字段；不存在视为成功" },
   { value: "copy", label: "复制字段", hint: "从源字段复制到目标字段（头填源头名 / 体填源路径）" },

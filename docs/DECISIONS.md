@@ -188,7 +188,7 @@
 
 - 状态：已定（2026-11-17 用户裁定）
 
-**决策**：请求头、请求体、响应头、响应体**共用同一套动词**：`create` / `update` / `delete` / `copy` / `prepend` / `append` / `regex_replace` / `to_upper` / `to_lower`。
+**决策**：请求头、请求体、响应头、响应体**共用同一套动词**：`create` / `update` / `overwrite` / `delete` / `copy` / `prepend` / `append` / `regex_replace` / `to_upper` / `to_lower`。`overwrite` 是不存在则创建、存在则替换的 upsert，补充 create/update 无法表达的覆盖语义。
 
 - 取消 `set` / `add` / `remove` / `rename` 这套独立词汇；`rename` 由「copy + delete」两行表达，编辑器提供一键生成。
 - 编译时映射到 AG 的 `add` / `set` / `remove` 与 CEL 字符串运算（见 `docs/contracts/transforms-compiler.md`）。

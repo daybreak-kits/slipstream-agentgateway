@@ -14,6 +14,7 @@
 |---|---|---|---|
 | `create` | 不存在才写，已存在保持不变 | `add`（同名头已存在时以 set 兜底） | 条件表达式：字段为空才 merge |
 | `update` | 存在才覆盖，不存在保持不变 | `set` | 条件表达式：字段非空才覆盖 |
+| `overwrite` | 不存在则创建，存在则替换（upsert） | `add` + `set` | 无条件 merge |
 | `delete` | 删除；不存在视为成功 | `remove` | `filterKeys` 过滤 |
 | `copy` | 从源复制到目标 | 源头值写入目标头 | 源路径值写入目标路径 |
 | `prepend` | 字符串开头插入 | 头值前缀 | 字段字符串前缀 |
@@ -30,7 +31,7 @@
 
 AG 的 `request.body`/`response.body` 是**字符串**；可用 `json()` 解析、`toJson()` 序列化、`with` 绑定、`merge` 合并、`filterKeys` 过滤、`mapValues` 逐值处理。
 
-- 头：`create`→`add`、`update`→`set`、`delete`→`remove`，其余动作对 `request.headers["K"]` 做字符串运算后 `set`。
+- 头：`create`→`add`、`update`→`set`、`overwrite`→`add` + `set`（missing 由 add 创建，existing 由 set 替换）、`delete`→`remove`，其余动作对 `request.headers["K"]` 做字符串运算后 `set`。
 - 体：`toJson(json(request.body).with(b, ...))` 组装；嵌套路径用嵌套 `with`。
 - 顺序：界面行序 = 编译后应用顺序；同段内后行可引用前行结果。
 - `regex_replace` 两侧都编译成 CEL 的 `regexReplaceAll(<ref>, <regex>, <replacement>)`：`regex` 按正则解释、不做固定子串匹配，也不存在「只认预置模式」的降级分支；存储里 `regex` 与 `replacement` 是两个独立字段。

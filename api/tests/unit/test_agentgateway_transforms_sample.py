@@ -74,6 +74,20 @@ def test_header_update_only_overwrites_an_existing_header(adapter):
     assert result["diff"] == []
 
 
+def test_header_overwrite_upserts_missing_and_existing(adapter):
+    rules = {
+        "request_headers": [
+            {"op": "overwrite", "name": "x-missing", "value": "v"},
+            {"op": "overwrite", "name": "x-existing", "value": "new"},
+        ]
+    }
+    result = run(adapter, rules, request={"headers": {"x-existing": "old"}})
+    assert result["after"]["request"]["headers"] == {
+        "x-existing": "new",
+        "x-missing": "v",
+    }
+
+
 def test_header_copy_uses_source_name_and_never_writes_a_noop_diff(adapter):
     rules = {
         "request_headers": [
@@ -126,6 +140,20 @@ def test_body_update_skips_a_json_null_field(adapter):
     result = run(adapter, rules, request={"headers": {}, "body": {"temperature": None}})
     assert result["after"]["request"]["body"] == {"temperature": None}
     assert result["diff"] == []
+
+
+def test_body_overwrite_creates_and_replaces(adapter):
+    rules = {
+        "request_body": [
+            {"op": "overwrite", "path": "temperature", "value": "0.2"},
+            {"op": "overwrite", "path": "meta.created", "value": "true"},
+        ]
+    }
+    result = run(adapter, rules, request={"headers": {}, "body": {"temperature": 0.9}})
+    assert result["after"]["request"]["body"] == {
+        "temperature": 0.2,
+        "meta": {"created": True},
+    }
 
 
 def test_body_copy_with_a_missing_source_writes_nothing(adapter):
