@@ -44,7 +44,7 @@ llm:
           consecutiveFailures: 1
       requestTransformation:
         set:
-          x-trace: "slipstream"
+          x-trace: "\"slipstream\""
         body: "toJson(json(request.body).with(b, b.merge({\"temperature\": b[\"temperature\"] != null ? 0.2 : b[\"temperature\"]})))"
       responseHeaders:
         remove:
@@ -150,7 +150,7 @@ llm:
         - predicate: "request.headers[\"x-mode\"] == \"golden\""
           request:
             set:
-              x-tenant: "golden"
+              x-tenant: "\"golden\""
 policies:
   - name:
       name: "gateway-retry"
