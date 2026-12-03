@@ -114,6 +114,8 @@ class ModelTargetOut(BaseModel):
     weight: int
     when: str
     enabled: bool
+    #: 成员的上游模型是否还启用；关闭的成员不进下发配置（控制台据此标注）。
+    upstream_model_enabled: bool = True
     #: Members ride their public model's version (甲-3); PATCHes read that one.
     version: int
 
@@ -127,6 +129,8 @@ class PublicModelOut(BaseModel):
     note: str
     enabled: bool
     auto_generated: bool
+    #: 这次关闭是上游模型关闭连带写下的（重新启用上游模型会恢复）。
+    disabled_by_upstream: bool = False
     cooldown_until_ms: int
     availability: AvailabilityOut
     target_count: int

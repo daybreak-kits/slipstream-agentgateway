@@ -631,6 +631,7 @@ export interface ModelTargetOut {
   weight: number;
   when: string;
   enabled: boolean;
+  upstream_model_enabled?: boolean;
   version: number;
 }
 
@@ -772,6 +773,7 @@ export interface PublicModelOut {
   note: string;
   enabled: boolean;
   auto_generated: boolean;
+  disabled_by_upstream?: boolean;
   cooldown_until_ms: number;
   availability: AvailabilityOut;
   target_count: number;

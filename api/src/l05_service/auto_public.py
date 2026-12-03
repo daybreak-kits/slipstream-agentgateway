@@ -222,3 +222,43 @@ def remove_for_upstream_model(session: Session, upstream_model_id: str) -> list[
             removed.append(public)
     session.flush()
     return removed
+
+
+def sync_upstream_model_enabled(
+    session: Session, upstream_model: UpstreamModelORM
+) -> PublicModelORM | None:
+    """让直连公开模型跟随上游模型的启用/关闭。
+
+    只处理「这条自动行就是这个模型的直连名」：auto_generated、名字等于
+    <上游>/<模型>、且只有一个成员正好指向它。手建公开模型、或被人工改过成员的
+    自动行都不动。关闭时记下 disabled_by_upstream，启用时只恢复这一类——操作员
+    手动关闭的自动行在往返之后仍然保持关闭。
+
+    返回被改动的公开模型；无需改动时返回 None。
+    """
+    upstream = session.get(UpstreamORM, upstream_model.upstream_id)
+    if upstream is None:
+        return None
+    public = _find_by_name(session, auto_public_name(upstream.name, upstream_model.name))
+    if public is None or not public.auto_generated:
+        return None
+    targets = list(
+        session.scalars(
+            select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
+        ).all()
+    )
+    if len(targets) != 1 or targets[0].upstream_model_id != upstream_model.id:
+        return None
+    if upstream_model.enabled:
+        if not public.disabled_by_upstream:
+            return None
+        public.enabled = True
+        public.disabled_by_upstream = False
+    else:
+        if not public.enabled:
+            # 已经关着（多半是操作员自己关的）：保留他的选择，不记连带标记。
+            return None
+        public.enabled = False
+        public.disabled_by_upstream = True
+    session.flush()
+    return public

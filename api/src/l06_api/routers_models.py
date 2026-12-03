@@ -150,6 +150,7 @@ def _mt_body(
     row: ModelTargetORM,
     names: dict[str, tuple[str, str]],
     versions: dict[str, int],
+    model_enabled: dict[str, bool] | None = None,
 ) -> dict:
     model_name, upstream_name = names.get(row.upstream_model_id, ("", ""))
     return {
@@ -162,6 +163,11 @@ def _mt_body(
         "weight": row.weight,
         "when": row.when_expr,
         "enabled": row.enabled,
+        # 成员自己的 upstream model 是否还开着：关掉的成员不会进下发配置，
+        # 控制台要能标出来，而不是等运行时才发现它不路由。
+        "upstream_model_enabled": (
+            True if model_enabled is None else model_enabled.get(row.upstream_model_id, True)
+        ),
         # Members ride the public model's version (甲-3).
         "version": int(versions.get(row.public_model_id, 1)),
     }
@@ -173,6 +179,7 @@ def _pm_body(
     targets: list[ModelTargetORM],
     names: dict[str, tuple[str, str]],
     availability: AvailabilitySnapshot,
+    model_enabled: dict[str, bool] | None = None,
 ) -> dict:
     state = availability.public_model_view(row)
     return {
@@ -182,14 +189,25 @@ def _pm_body(
         "note": row.note,
         "enabled": row.enabled,
         "auto_generated": bool(row.auto_generated),
+        "disabled_by_upstream": bool(row.disabled_by_upstream),
         "cooldown_until_ms": state.cooldown_until_ms,
         "availability": state.as_dict(),
         "target_count": len(targets),
-        "targets": [_mt_body(target, names, {row.id: int(row.version or 1)}) for target in targets],
+        "targets": [
+            _mt_body(target, names, {row.id: int(row.version or 1)}, model_enabled)
+            for target in targets
+        ],
         "created_at_ms": row.created_at_ms,
         # Members ride the public model's version (甲-3).
         "version": row.version,
         "updated_at_ms": row.updated_at_ms,
+    }
+
+
+def _model_enabled(session: Session) -> dict[str, bool]:
+    """id → 上游模型当前是否启用；成员体用它标注「已关闭的成员不会下发」。"""
+    return {
+        model.id: bool(model.enabled) for model in session.scalars(select(UpstreamModelORM)).all()
     }
 
 
@@ -484,6 +502,9 @@ def update_upstream_model(
         if payload.enabled is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
         row.enabled = payload.enabled
+        # 直连公开模型跟着上游模型开关：否则关闭后公开模型仍显示启用，下发时
+        # 却因为成员不可路由被静默丢掉。
+        auto_public.sync_upstream_model_enabled(session, row)
         if payload.enabled:  # 启用=解除关闭+托管冷却；周期窗口内仅跳过当前窗口（GLOSSARY §3）
             window_skip = enable_model_availability(
                 session, scope=SCOPE_UPSTREAM_MODEL, scope_id=row.id
@@ -678,6 +699,7 @@ def create_public_model(
         targets=targets,
         names=_model_names(session),
         availability=evaluate(session),
+        model_enabled=_model_enabled(session),
     )
 
 
@@ -738,6 +760,7 @@ def list_public_models(
     )
     models, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
+    model_enabled = _model_enabled(session)
     targets = _targets_by_public(session, [model.id for model in models]) if with_targets else {}
     items = [
         _pm_body(
@@ -745,6 +768,7 @@ def list_public_models(
             targets=targets.get(model.id, []),
             names=names,
             availability=availability,
+            model_enabled=model_enabled,
         )
         for model in models
     ]
@@ -766,6 +790,7 @@ def get_public_model(
         targets=_targets_by_public(session, [row.id]).get(row.id, []),
         names=_model_names(session),
         availability=evaluate(session),
+        model_enabled=_model_enabled(session),
     )
 
 
@@ -848,6 +873,8 @@ def update_public_model(
         if payload.enabled is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
         row.enabled = payload.enabled
+        # 操作员显式开关过这一行，连带关系就结束了：之后上游模型的开关不再改它。
+        row.disabled_by_upstream = False
         if payload.enabled:  # 启用=解除关闭，遗留窗口只跳过当前窗口（GLOSSARY §3）
             window_skip = enable_model_availability(
                 session, scope=SCOPE_PUBLIC_MODEL, scope_id=row.id
@@ -876,6 +903,7 @@ def update_public_model(
         targets=targets,
         names=_model_names(session),
         availability=evaluate(session),
+        model_enabled=_model_enabled(session),
     )
     body["window_skip"] = window_skip
     return body
@@ -940,8 +968,9 @@ def list_model_targets(
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)
+    model_enabled = _model_enabled(session)
     versions = _public_versions(session)
-    items = [_mt_body(row, names, versions) for row in rows]
+    items = [_mt_body(row, names, versions, model_enabled) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
@@ -1039,6 +1068,11 @@ def _apply_batch(
         try:
             if action == "enable":
                 row.enabled = True
+                if isinstance(row, UpstreamModelORM):
+                    auto_public.sync_upstream_model_enabled(session, row)
+                elif isinstance(row, PublicModelORM):
+                    # 操作员显式开关过这一行，连带关系结束。
+                    row.disabled_by_upstream = False
                 if allow_cooldown:
                     window_skip = enable_model_availability(
                         session, scope=_row_scope(row), scope_id=entity_id
@@ -1047,6 +1081,10 @@ def _apply_batch(
                         skipped_windows.append({"id": entity_id, **window_skip})
             elif action == "disable":
                 row.enabled = False
+                if isinstance(row, UpstreamModelORM):
+                    auto_public.sync_upstream_model_enabled(session, row)
+                elif isinstance(row, PublicModelORM):
+                    row.disabled_by_upstream = False
                 if allow_cooldown:
                     _release_row_cooldown(session, row)
             elif action == "cooldown":

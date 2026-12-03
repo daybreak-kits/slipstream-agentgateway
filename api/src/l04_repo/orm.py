@@ -124,6 +124,9 @@ class PublicModelORM(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str] = mapped_column(Text, default="")
     auto_generated: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 关闭由「上游模型被关闭」连带写下时置真（不是操作员自己关的）；上游模型
+    # 重新启用时只恢复这一类，操作员手动关闭的保持关闭。
+    disabled_by_upstream: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)

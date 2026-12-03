@@ -42,10 +42,10 @@ def _users(engine) -> list[tuple[str, str, str | None, str | None]]:
         ]
 
 
-def test_head_is_migration_0009(engine_and_sessionmaker):
+def test_head_is_migration_0010(engine_and_sessionmaker):
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0009"
-    assert current_revision(engine) == "0009"
+    assert head_revision() == "0010"
+    assert current_revision(engine) == "0010"
 
 
 def test_legacy_root_is_renamed_and_the_login_name_is_kept():
@@ -75,7 +75,7 @@ def test_legacy_root_is_renamed_and_the_login_name_is_kept():
             )
 
         command.upgrade(config, "head")
-        assert current_revision(engine) == "0009"
+        assert current_revision(engine) == "0010"
 
         assert _users(engine) == [
             ("usr_child", "D", "child-d", "usr_root"),
