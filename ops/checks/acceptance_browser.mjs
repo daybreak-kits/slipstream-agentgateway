@@ -26,7 +26,7 @@
  *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:3700             # 单端口（默认）
  *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:5173 --api-url http://localhost:3700  # Vite HMR 模式
  *   node ops/checks/acceptance_browser.mjs --channel msedge --headed
- *   node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:admin12345 --agent lisi:admin12345
+ *   node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
  *   node ops/checks/acceptance_browser.mjs --strict      # PENDING 也当失败（ticket 06/10/16 合入后用作发布门禁）
  *   node ops/checks/acceptance_browser.mjs --only login.brand,playground.params
  *
@@ -56,9 +56,9 @@ const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const ONLY = flags.has("only") ? String(flags.get("only")).split(",").map((s) => s.trim()).filter(Boolean) : null;
 const TEXT_IGNORE = flags.has("text-ignore") ? new RegExp(String(flags.get("text-ignore")), "g") : null;
 
-const ADMIN_CRED = parseCred(flags.get("admin") || process.env.ACCEPTANCE_ADMIN, { user: "admin", pass: "admin12345" });
-const USER_CRED = parseCred(flags.get("user") || process.env.ACCEPTANCE_USER, { user: "wangwu", pass: "admin12345" });
-const AGENT_CRED = parseCred(flags.get("agent") || process.env.ACCEPTANCE_AGENT, { user: "lisi", pass: "admin12345" });
+const ADMIN_CRED = parseCred(flags.get("admin") || process.env.ACCEPTANCE_ADMIN, { user: "admin", pass: "admin" });
+const USER_CRED = parseCred(flags.get("user") || process.env.ACCEPTANCE_USER, { user: "wangwu", pass: "admin" });
+const AGENT_CRED = parseCred(flags.get("agent") || process.env.ACCEPTANCE_AGENT, { user: "lisi", pass: "admin" });
 
 const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "acceptance", stamp()));
 fs.mkdirSync(OUT, { recursive: true });
@@ -931,7 +931,7 @@ async function main() {
 
   await test("user.nav-hidden", "客户看不到成本/管理员/用户管理入口", async () => {
     const outcome = await user.login(USER_CRED);
-    if (!outcome.ok) throw new SkipError("客户 " + USER_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 wangwu/admin12345，可用 --user 覆盖）");
+    if (!outcome.ok) throw new SkipError("客户 " + USER_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 wangwu/admin，可用 --user 覆盖）");
     userLoggedIn = true;
     await user.settle();
     const links = await user.navLinks();
@@ -996,7 +996,7 @@ async function main() {
   agent.cred = AGENT_CRED;
   await test("agent.permissions", "分销商可管用户但看不到成本", async () => {
     const outcome = await agent.login(AGENT_CRED);
-    if (!outcome.ok) throw new SkipError("分销商 " + AGENT_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 lisi/admin12345，可用 --agent 覆盖）");
+    if (!outcome.ok) throw new SkipError("分销商 " + AGENT_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 lisi/admin，可用 --agent 覆盖）");
     await agent.settle();
     const me = await agent.apiGet("/api/v1/auth/me");
     const permissions = (me.body && me.body.permissions) || [];

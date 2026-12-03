@@ -50,7 +50,7 @@ const BASE_URL_FLAG = (flags.get("base-url") || process.env.W6_BASE_URL || "").r
 const PORT = Number(flags.get("port") || process.env.W6_GUARD_PORT || 3778);
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
-const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin12345" });
+const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin" });
 const OUT = path.resolve(
   flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "dashboard-date-guard", stamp()),
 );

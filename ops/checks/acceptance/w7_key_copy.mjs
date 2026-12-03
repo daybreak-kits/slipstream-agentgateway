@@ -43,7 +43,7 @@ const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const REUSE = Boolean(flags.get("base-url"));
 const BASE_URL = (flags.get("base-url") || "").replace(/\/$/, "");
-const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W7_ADMIN, { user: "admin", pass: "admin12345" });
+const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W7_ADMIN, { user: "admin", pass: "admin" });
 const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "acceptance", "w7-key-copy-" + stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -207,7 +207,7 @@ async function runCopyChecks(base) {
       await page.goto(base + "/login", { waitUntil: "domcontentloaded", timeout: 30000 });
       await page.waitForTimeout(300);
       await page.fill("#login-username", "wangwu");
-      await page.fill("#login-password", "admin12345");
+      await page.fill("#login-password", "admin");
       await page.click('button[type="submit"]');
       const outcome = await waitLoginOutcome(page, { timeoutMs: 15000 });
       assert(outcome.ok, "客户登录失败：" + outcome.message);

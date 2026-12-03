@@ -92,7 +92,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--verbose", action="store_true", help="print details for passes too")
     parser.add_argument("--username", default="admin", help="seed 默认管理员")
-    parser.add_argument("--password", default="admin12345", help="seed 默认密码")
+    parser.add_argument("--password", default="admin", help="seed 默认密码")
     parser.add_argument("--viewer", default="wangwu", help="只读角色账号（seed 内置客户）")
     args = parser.parse_args()
 
@@ -113,7 +113,7 @@ def main() -> int:
         login = client.post("/api/v1/auth/login", json=auth)
         if login.status_code != 200:
             print(f"登录失败（{args.username}）：HTTP {login.status_code} {login.text[:300]}")
-            print("请确认已执行 seed_demo.py，或传 --username/--password；默认 admin / admin12345")
+            print("请确认已执行 seed_demo.py，或传 --username/--password；默认 admin / admin")
             return 2
         viewer = httpx.Client(base_url=args.base, timeout=args.timeout)
         viewer_login = viewer.post(

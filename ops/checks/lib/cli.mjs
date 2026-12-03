@@ -41,9 +41,9 @@ export function parseCred(raw, fallback) {
 
 /** 演示种子账号：acceptance 与 interaction_audit 默认值保持一致。 */
 export const DEFAULT_CREDS = {
-  admin: { user: "admin", pass: "admin12345" },
-  user: { user: "wangwu", pass: "admin12345" },
-  agent: { user: "lisi", pass: "admin12345" },
+  admin: { user: "admin", pass: "admin" },
+  user: { user: "wangwu", pass: "admin" },
+  agent: { user: "lisi", pass: "admin" },
 };
 
 export async function loadPlaywright() {

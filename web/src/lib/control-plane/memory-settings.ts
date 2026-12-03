@@ -204,7 +204,7 @@ export function createMemorySettings(): SettingsOperations {
       return payload;
     },
     changePassword: async (body) => {
-      if (body.old_password !== "admin12345" && body.old_password !== "admin123") {
+      if (body.old_password !== "admin" && body.old_password !== "admin123") {
         throw new ApiError(400, "invalid_password", "旧密码不正确");
       }
       if (body.new_password.length < 8) {

@@ -32,7 +32,7 @@ Console login (ticket 02 / ADR-019 + W7) — every seeded account shares one dem
 password. The seed writes the login credentials straight onto the unified
 users rows (username + password + role), so every user is a login account:
 
-    default password: admin12345
+    default password: admin
     override:         SLIPSTREAM_DEMO_ADMIN_PASSWORD=... python scripts/seed_demo.py
     accounts:         admin(管理用户, 内部平台) / lisi(分销商, 数据分析组) /
                       wangwu(客户, 试用-临时) / finance(客户, 财务对账) /
@@ -329,7 +329,7 @@ def seed(session, rng: random.Random) -> dict[str, object]:
     key_texts: dict[str, str] = {}
     # ADR-019 + W7：users 单表里每个用户都是登录账号——seed 直接写登录名与密码，
     # 不再留「无登录帐户」的行。演示口令对所有账号相同（可用环境变量覆盖）。
-    demo_password = os.environ.get("SLIPSTREAM_DEMO_ADMIN_PASSWORD", "admin12345")
+    demo_password = os.environ.get("SLIPSTREAM_DEMO_ADMIN_PASSWORD", "admin")
     root = user_tree.ensure_root_user(session)
     root.username = LOGIN_ACCOUNTS[root.name]
     root.password_hash = auth.hash_password(demo_password)
@@ -779,7 +779,7 @@ def main() -> int:
     if os.environ.get("SLIPSTREAM_DEMO_ADMIN_PASSWORD"):
         print("登录账号: admin / (来自 SLIPSTREAM_DEMO_ADMIN_PASSWORD；其余账号同密码)")
     else:
-        print("登录账号: admin / admin12345  ← 默认演示密码，首次登录后请立即修改")
+        print("登录账号: admin / admin  ← 默认演示密码，首次登录后请立即修改")
     print(
         "全部用户都有登录名（共用同一密码）: "
         + " / ".join(f"{username}({name})" for name, username in LOGIN_ACCOUNTS.items())

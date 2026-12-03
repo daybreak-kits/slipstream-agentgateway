@@ -40,7 +40,7 @@ const MOCK_PRIMARY_PORT = 8911;
 const MOCK_BACKUP_PORT = 8912;
 const API = "http://127.0.0.1:3700";
 const AG_URL = "http://127.0.0.1:3600";
-const ADMIN = { username: "admin", password: "admin12345" };
+const ADMIN = { username: "admin", password: "admin" };
 
 function stamp() {
   const d = new Date();

@@ -232,7 +232,7 @@ async function startIsolatedSite() {
     SLIPSTREAM_WEB_DIST_DIR: path.join(WEB_ROOT, "dist"),
     SLIPSTREAM_JOBS_ENABLED: "0",
     SLIPSTREAM_ADMIN_USERNAME: "admin",
-    SLIPSTREAM_ADMIN_PASSWORD: "admin12345",
+    SLIPSTREAM_ADMIN_PASSWORD: "admin",
     SLIPSTREAM_SECRET_KEY: "w7-login-acceptance-only",
     SLIPSTREAM_COOKIE_SECURE: "0",
     SLIPSTREAM_AG_BINARY: "",

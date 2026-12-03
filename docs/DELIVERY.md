@@ -62,7 +62,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 - **结构升级范围**：Alembic 基线从 17 张表起（ADR-032），基线之前没有旧表结构的升级脚本；删掉库文件（默认 `api/.data_store/slipstream.db`）后重跑 seed。W10 基线之后的库由启动时的 `alembic upgrade head` 升级；2026-12-02 已验证 `0006`、`0007` 库升到 `0008`（原公开地址保留、新地址列为空）。
 - **演示数据规模**：见 api-contract §6 与 seed 脚本输出，本文不复写行数。
-- **登录**：演示数据把 `admin` 口令设为 `admin12345`（`SLIPSTREAM_DEMO_ADMIN_PASSWORD` 可覆盖，其余演示账号同密码）；不跑 seed 时用 `SLIPSTREAM_ADMIN_PASSWORD` 引导账号（默认 `admin`）。除登录、登出、健康检查外的 `/api/v1/*` 全部要求会话。
+- **登录**：演示数据把 `admin` 口令设为 `admin`（`SLIPSTREAM_DEMO_ADMIN_PASSWORD` 可覆盖，其余演示账号同密码）；不跑 seed 时用 `SLIPSTREAM_ADMIN_PASSWORD` 引导账号（默认 `admin`）。除登录、登出、健康检查外的 `/api/v1/*` 全部要求会话。
 - **端口**：管理台与用户平台同为 **3700**（单端口：`web/dist` 由用户平台同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/api/v1`、`/api` 到 3700）；基座网关 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。
 - **主机名**：管理台与 API 必须同主机名（都用 `localhost`）；混用 `localhost` 与 `127.0.0.1` 会因 SameSite=Lax 不带 cookie。
 
@@ -137,7 +137,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 ### 6.3 部署注意（生产必读）
 
-- **必须覆盖 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD`**（ADR-019 引导）：默认 `admin / admin` 仅本地演示；生产首次启动前必须设置，否则控制台入口是公开弱口令。配置可写在系统环境变量或仓库根/启动目录的 `.env`（`.env` 已随 hotfix 提交），优先级为系统环境变量 > `.env` > 默认值。`seed_demo` 的演示账号密码另由 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 控制（默认 `admin12345`）。
+- **必须覆盖 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD`**（ADR-019 引导）：默认 `admin / admin` 仅本地演示；生产首次启动前必须设置，否则控制台入口是公开弱口令。配置可写在系统环境变量或仓库根/启动目录的 `.env`（`.env` 已随 hotfix 提交），优先级为系统环境变量 > `.env` > 默认值。`seed_demo` 的演示账号密码另由 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 控制（默认 `admin`）。
 - 控制台会话固定 7 天绝对过期（604800 秒，无滑动续期、无续期提示）；生产置 `SLIPSTREAM_COOKIE_SECURE=1` 并置于 TLS 之后，管理台与 API 必须同主机名。
 - 单端口：先 `cd web && npm run build` 再启动用户平台 3700（spa.py 同源托管 `web/dist`，深链回退 index.html）。
 - **后台任务随 app 启动**（`l07_jobs`，进程内 `JobRunner`）：增量用量拉取 / 冷却到期重渲染 / 账本对账三项共享默认间隔 `SLIPSTREAM_JOB_INTERVAL_SECONDS=60`；请求日志留存清理（ADR-021）每日执行一次，按 `log_retention_days` 删除基座网关 `request_logs`/`request_log_payloads` 旧行（用户平台账本与用户平台数据一律不删）。每日状态检查（W6 票08）每日执行一次：比对活跃配置的配置文件哈希（活跃配置 artifact 的 sha256，ADR-038）与基座网关侧的当前配置事实（问运行态；拿不到就报「未知」，不误报）、后端版本与前端构建 `app-version` meta（vite 构建注入）；不一致经 `GET /api/v1/system-status` 推给通知中心，同一问题 24 小时内去重（去重状态与提醒持久化在 settings 单行，重启不失效），恢复后再次提醒。**启动命令用组合根入口**：`cd api && uvicorn server:create_app --factory --port 3700`（ADR-010 禁止 l06 import l07，接线在 `api/src/server.py` 组合层完成；`l06_api.app:create_app --factory` 仍可用但不带任务）。置 `SLIPSTREAM_JOBS_ENABLED=0` 可整体停用（例如任务改由独立 worker 跑：在 worker 入口里调用 `l07_jobs.wiring.build_runner(session_factory).run_forever()`）。多副本部署时只应有一个进程开启任务，否则同一游标被重复拉取（幂等，但浪费）。

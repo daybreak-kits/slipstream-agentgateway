@@ -49,7 +49,7 @@ const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const REUSE = Boolean(flags.get("base-url"));
 const BASE_URL = (flags.get("base-url") || "").replace(/\/$/, "");
-const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin12345" });
+const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin" });
 const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "acceptance", "w7-dirty-" + stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 

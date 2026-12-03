@@ -85,7 +85,7 @@ PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0
 # 仅本地 HMR 调试：cd web && npm run dev（5173，vite 已代理 /admin、/api 到 3700）
 ```
 
-演示账号（`api/scripts/seed_demo.py`，6 个账号共用密码 `admin12345`，可用 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 覆盖；W7 起全部账号都有登录凭证）：
+演示账号（`api/scripts/seed_demo.py`，6 个账号共用密码 `admin`，可用 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 覆盖；W7 起全部账号都有登录凭证）：
 
 | 账号 | 显示名 | 角色 | 用途 |
 |---|---|---|---|
@@ -115,7 +115,7 @@ PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0
 node ops/checks/acceptance_browser.mjs --channel msedge --headed   # 没有 playwright、用本机 Edge
 node ops/checks/acceptance_browser.mjs --only login.brand,playground.params   # 只跑某几条
 node ops/checks/acceptance_browser.mjs --strict                    # 发布门禁：PENDING/WARN 也算失败
-node ops/checks/acceptance_browser.mjs --admin admin:admin12345 --user wangwu:admin12345 --agent lisi:admin12345
+node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
 ```
 
 **没有 Playwright 时**（本分支 `web/` 当前未安装任何依赖）：

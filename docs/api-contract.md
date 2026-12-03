@@ -792,7 +792,7 @@ seed 覆盖（连续跑两次后的真实计数，幂等；W7 t14 实测）：**
 2 条可用性规则（ban + cooldown，无排期窗口）/ **6 个账号全部可登录**（W7：每个用户都有登录名与密码，
 没有「无登录帐户」的行）：root（根用户 Admin，管理用户 `admin`）、admin（内部平台，管理用户 `admin`）、
 lisi（数据分析组，分销商 `reseller`）、wangwu（试用-临时，客户 `customer`）、finance（财务对账，客户 `customer`）、
-loadtest（压测环境，客户 `customer`）。默认密码 admin12345，可用 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 覆盖，
+loadtest（压测环境，客户 `customer`）。默认密码 admin，可用 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` 覆盖，
 首次登录后修改。
 
 settings 六个可编辑键均已有值：base_currency=USD、timezone=Asia/Shanghai、
@@ -830,7 +830,7 @@ HTTPS + `SameSite=None; Secure`，本 ticket 不启用。
 B=http://127.0.0.1:3700/api/v1
 J=.slipstream-cookies.txt
 curl -s -c "$J" -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin12345"}' $B/auth/login
+  -d '{"username":"admin","password":"admin"}' $B/auth/login
 ```
 
 除登录/健康检查外，后续请求都带上会话 cookie（`-b "$J"`）。

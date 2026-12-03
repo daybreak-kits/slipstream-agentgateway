@@ -19,7 +19,7 @@
 |---|---|---|---|
 | `SLIPSTREAM_SECRET_KEY` | `dev-only-change-me` | 这是落库加密与签名的主密钥（当前按 `sha256(secret_key)` 派生密钥材料），默认值等于公开 | 换成随机值：`openssl rand -hex 32`；空库首次启动前设好，加过密之后再换会解不开已有上游密钥 |
 | `SLIPSTREAM_ADMIN_PASSWORD` | `admin` | 空库首次启动会用它建唯一的全权限管理用户 | 改成强口令；账号建好后环境变量不再被读取，之后改密走界面或重置接口 |
-| 演示 seed 的 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` | `admin12345`（Docker 样例显式覆盖为 `admin`） | 演示账号是公开口令 | 生产不要跑 demo seed（`SLIPSTREAM_SEED_DEMO=0`）；确需演示数据则改成随机口令，并以实际 `.env` 为准 |
+| 演示 seed 的 `SLIPSTREAM_DEMO_ADMIN_PASSWORD` | `admin`（Docker 样例显式覆盖为 `admin`） | 演示账号是公开口令 | 生产不要跑 demo seed（`SLIPSTREAM_SEED_DEMO=0`）；确需演示数据则改成随机口令，并以实际 `.env` 为准 |
 | `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开会暴露 `/docs`、`/redoc` 与 `/openapi.json`，后者列出全部内部路由 | 保持关闭；确需交互文档时只对受信来源开放，用完关掉 |
 | 监听地址 `SLIPSTREAM_HOST` / `SLIPSTREAM_AG_TRACE_BIND` / `SLIPSTREAM_AG_ADMIN_ADDR` / `SLIPSTREAM_AG_STATS_ADDR` / `SLIPSTREAM_AG_READINESS_ADDR`；compose 发布地址 `SLIPSTREAM_BIND_ADDR` | 原生默认全部只绑回环；Docker 样例把遥测绑 `0.0.0.0`、网关管理绑 `0.0.0.0:15000`（均只在容器网络，compose 不发布）；app 的 3700 默认只发布到宿主 `127.0.0.1` | 绑到 `0.0.0.0` 会把用户平台或基座网关管理面暴露到局域网；把 `SLIPSTREAM_BIND_ADDR` 设为 `0.0.0.0` 同样会让 3700 出现在宿主所有网卡 | 原生保持回环；Docker 不要给 15000/4318 加 `ports`；对外只暴露反向代理的 443，由代理转发到 3700；只有反向代理在另一 Docker 网络/WSL 发行版时才设 `SLIPSTREAM_BIND_ADDR=0.0.0.0`，并用防火墙限制来源 |
 | `SLIPSTREAM_COOKIE_SECURE` | `false` | HTTPS 下会话 cookie 仍可被明文链路带走 | 反向代理终结 TLS 时设为 `1`（Docker 里是 `SLIPSTREAM_COOKIE_SECURE=1`） |

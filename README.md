@@ -91,7 +91,7 @@ python scripts/seed_demo.py
 
 ```text
 写入: 上游 4（上游密钥 6，其中 open-bigmodel-cn 一个上游 3 把等权密钥）/ 上游模型 16 / 公开模型 24（16 个自动直调 + 8 个手建）/ 目标 32 / 用户 6 / 用量事件 252（其中未定价 3）/ 计费流水 245 / 审计 64
-登录账号: admin / admin12345（可用 SLIPSTREAM_DEMO_ADMIN_PASSWORD 覆盖）← 首次登录后请立即修改
+登录账号: admin / admin（可用 SLIPSTREAM_DEMO_ADMIN_PASSWORD 覆盖）← 首次登录后请立即修改
 演示账号另有 lisi（代理用户）/ wangwu（普通用户）；管理员引导账号可用 SLIPSTREAM_ADMIN_USERNAME / SLIPSTREAM_ADMIN_PASSWORD 覆盖（系统环境 > .env > 默认，ADR-019）
 ```
 
@@ -123,7 +123,7 @@ npm run dev
 
 ### 5）登录并改密码
 
-用 seed 演示账号 `admin / admin12345`（未跑 seed、由引导创建时默认为 `admin / admin`，可用 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` 覆盖）登录。改密统一在「用户管理」：点自己那一行的「改密」，输入旧密码 + 新密码 + 确认；只有 `users:update` 权限的用户才能设置严格下级的新密码（不需要旧密码）。顶部用户菜单的「修改密码」会直接打开自己的改密弹窗。
+用 seed 演示账号 `admin / admin`（未跑 seed、由引导创建时默认为 `admin / admin`，可用 `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` 覆盖）登录。改密统一在「用户管理」：点自己那一行的「改密」，输入旧密码 + 新密码 + 确认；只有 `users:update` 权限的用户才能设置严格下级的新密码（不需要旧密码）。顶部用户菜单的「修改密码」会直接打开自己的改密弹窗。
 
 ### 6）首装清单：从空库到第一条请求
 
