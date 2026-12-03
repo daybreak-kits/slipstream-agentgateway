@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, CircleDollarSign, Link2, Settings2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { queryOptions } from "@/lib/query-options";
 import { isUnconfigured } from "@/lib/runtime-status";
@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { AddressTestOut } from "@/generated/contract";
 import { ConnectionAddressesTile } from "@/components/ops-settings/connection-addresses";
 import {
   addressSaveRequest,
@@ -47,7 +48,7 @@ import { FxSection } from "@/components/ops-settings/fx-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { setReportCurrency } from "@/lib/report-currency";
-import { conflictNoticeOf } from "@/lib/control-plane/errors";
+import { conflictNoticeOf, errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import {
@@ -147,6 +148,54 @@ function ConnectionSection({
   // 其他地址保存（保存请求也只提交脏字段，服务端只校验提交的键）。
   const clientErrors = connectionAddressErrors(values, dirtyFields);
 
+  // 连接测试（W10 票 65）只是展示：自己的状态、自己的请求，绝不写回 values 或
+  // 参与 dirty/save。seq 用来丢弃用户改值后迟到的旧结果。
+  const [testResults, setTestResults] = useState<
+    Partial<Record<ConnectionAddressKey, AddressTestOut>>
+  >({});
+  const [testErrors, setTestErrors] = useState<Partial<Record<ConnectionAddressKey, string>>>({});
+  const [testingField, setTestingField] = useState<ConnectionAddressKey | null>(null);
+  const testSeq = useRef(0);
+
+  const forgetTest = (key: ConnectionAddressKey) => {
+    setTestResults((previous) => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+    setTestErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const cancelPendingTest = () => {
+    testSeq.current += 1;
+    setTestingField(null);
+  };
+
+  const runTest = (key: ConnectionAddressKey, baseUrl: string) => {
+    const seq = testSeq.current + 1;
+    testSeq.current = seq;
+    setTestingField(key);
+    forgetTest(key);
+    controlPlane.settings
+      .testAddress(key, baseUrl)
+      .then((result) => {
+        if (testSeq.current !== seq) return;
+        setTestResults((previous) => ({ ...previous, [key]: result }));
+        setTestingField(null);
+      })
+      .catch((error: unknown) => {
+        if (testSeq.current !== seq) return;
+        setTestErrors((previous) => ({ ...previous, [key]: errorMessage(error) }));
+        setTestingField(null);
+      });
+  };
+
   const save = useMutation({
     mutationFn: () => {
       const request = addressSaveRequest(baseline, values, version);
@@ -171,22 +220,32 @@ function ConnectionSection({
   const leaveGuard = useDirtyGuard(isDirty);
 
   const change = (key: ConnectionAddressKey, next: string) => {
+    cancelPendingTest();
+    forgetTest(key);
     setValues((previous) => ({ ...previous, [key]: next }));
     setFormError(null);
   };
 
   const resetField = (key: ConnectionAddressKey) => {
+    cancelPendingTest();
+    forgetTest(key);
     setValues((previous) => ({ ...previous, [key]: baseline[key] }));
     setFormError(null);
   };
 
   const resetAll = () => {
+    cancelPendingTest();
+    setTestResults({});
+    setTestErrors({});
     save.reset();
     setValues(baseline);
     setFormError(null);
   };
 
   const clearAll = () => {
+    cancelPendingTest();
+    setTestResults({});
+    setTestErrors({});
     save.reset();
     setValues({
       gateway_base_url: "",
@@ -211,6 +270,10 @@ function ConnectionSection({
           clientErrors={clientErrors}
           formError={formError}
           conflictError={save.error}
+          testResults={testResults}
+          testErrors={testErrors}
+          testingField={testingField}
+          onTest={runTest}
           onChange={change}
           onReset={resetField}
           onResetAll={resetAll}

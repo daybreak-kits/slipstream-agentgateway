@@ -16,6 +16,21 @@ export interface AddressItemOut {
   source: string;
 }
 
+export interface AddressTestIn {
+  key: string;
+  base_url: string;
+}
+
+export interface AddressTestOut {
+  probe_url: string;
+  http_status: number | null;
+  content_type: string;
+  is_json: boolean;
+  ok: boolean;
+  message: string;
+  elapsed_ms: number;
+}
+
 export interface AdoptModelsDevBatchResult {
   refreshed: boolean;
   snapshot?: Record<string, number>;

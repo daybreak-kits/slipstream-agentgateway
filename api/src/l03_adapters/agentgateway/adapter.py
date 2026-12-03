@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 from collections.abc import Sequence
 from typing import Any
 
@@ -32,6 +33,7 @@ from l03_adapters.agentgateway.usage import (
 from l03_adapters.sample_replay import replay_transform_sample
 from l03_adapters.spi import (
     AdapterInfo,
+    AddressProbeResult,
     ApplyResult,
     Artifact,
     AttemptSink,
@@ -61,6 +63,11 @@ ADMIN_RUNTIME_PATH = "/api/runtime"
 ADMIN_EFFECTIVE_CONFIG_PATH = "/api/config/effective"
 
 logger = logging.getLogger(__name__)
+
+
+def _transport_reason(exc: Exception) -> str:
+    text = str(exc).strip()
+    return text or type(exc).__name__
 
 
 def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
@@ -599,6 +606,100 @@ class AgentgatewayAdapter:
             online=True,
             checked_at_ms=checked_at,
             **_runtime_fields(payload),
+        )
+
+    # --- W10 票 65: read-only address connectivity probe --------------------
+
+    def probe_address(
+        self,
+        purpose: str,
+        base_url: str,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> AddressProbeResult:
+        """GET the adapter endpoint for one operator address; JSON means reachable.
+
+        The system layer validates the base and passes a neutral purpose; the
+        adapter owns the concrete path. No retries, no redirect following, three
+        seconds at most. A non-2xx JSON answer is still a live endpoint; only
+        transport failures and non-JSON bodies count as disconnected.
+        """
+        path = self._address_probe_path(purpose)
+        base = normalize_base_url(base_url)
+        if not base:
+            return AddressProbeResult.unavailable("地址为空，无法测试连接")
+        if not path:
+            return AddressProbeResult.unavailable(f"未知的探测目标：{purpose}")
+        probe_url = base + path
+        started = time.perf_counter()
+        try:
+            with httpx.Client(
+                timeout=RUNTIME_PROBE_TIMEOUT_S,
+                follow_redirects=False,
+                trust_env=False,
+                transport=transport,
+            ) as client:
+                response = client.get(probe_url)
+        except httpx.TimeoutException:
+            return self._probe_result(
+                probe_url,
+                started,
+                message=f"连接超时：{RUNTIME_PROBE_TIMEOUT_S:g} 秒内没有收到响应",
+            )
+        except (httpx.HTTPError, OSError) as exc:
+            return self._probe_result(
+                probe_url,
+                started,
+                message="连接失败：" + _transport_reason(exc),
+            )
+        content_type = response.headers.get("content-type", "")
+        try:
+            response.json()
+        except (ValueError, UnicodeError):
+            return self._probe_result(
+                probe_url,
+                started,
+                http_status=response.status_code,
+                content_type=content_type,
+                message=f"连接失败：返回的不是 JSON（HTTP {response.status_code}）",
+            )
+        return self._probe_result(
+            probe_url,
+            started,
+            http_status=response.status_code,
+            content_type=content_type,
+            is_json=True,
+            ok=True,
+            message=f"连接正常：返回了 JSON（HTTP {response.status_code}）",
+        )
+
+    def _address_probe_path(self, purpose: str) -> str:
+        if purpose == "admin.runtime":
+            return ADMIN_RUNTIME_PATH
+        if purpose == "models.list":
+            endpoint = self.client_contract().endpoint_for("models.list")
+            return endpoint.path if endpoint is not None else ""
+        return ""
+
+    @staticmethod
+    def _probe_result(
+        probe_url: str,
+        started: float,
+        *,
+        http_status: int | None = None,
+        content_type: str = "",
+        is_json: bool = False,
+        ok: bool = False,
+        message: str,
+    ) -> AddressProbeResult:
+        return AddressProbeResult(
+            probe_url=probe_url,
+            http_status=http_status,
+            content_type=content_type,
+            is_json=is_json,
+            ok=ok,
+            message=message,
+            elapsed_ms=max(0, int(round((time.perf_counter() - started) * 1000))),
         )
 
     def config_matches(self, ir: GatewayIR, admin_base_url: str) -> bool | None:

@@ -6,12 +6,16 @@ import { Input } from "@/components/ui/input";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { SettingsFieldGrid, SettingsTile } from "@/components/settings/tile";
 import type { SettingsAddressSnapshot } from "@/lib/control-plane/operations/settings";
+import type { AddressTestOut } from "@/generated/contract";
 import { ACTION_ICONS } from "@/lib/icons";
 
 import {
   CONNECTION_ADDRESS_KEYS,
   addressEffectiveLabel,
   addressSourceLabel,
+  addressTestTarget,
+  addressTestTargetLabel,
+  addressTestUnavailableHint,
   browserDefaultAddress,
   type ConnectionAddressKey,
   type ConnectionAddressValues,
@@ -74,6 +78,14 @@ export interface ConnectionAddressesTileProps {
   formError: string | null;
   /** 409 版本冲突错误对象，交给 ConflictNotice 识别。 */
   conflictError: unknown;
+  /** 三项连接测试的结果（W10 票 65）；与保存互不影响。 */
+  testResults?: Partial<Record<ConnectionAddressKey, AddressTestOut | null>>;
+  /** 测试请求本身失败（例如 403/网络错误）时的文案。 */
+  testErrors?: Partial<Record<ConnectionAddressKey, string | null>>;
+  /** 当前正在测试的字段；同一时间只测一项。 */
+  testingField?: ConnectionAddressKey | null;
+  /** 对当前输入（或回退生效值）发起一次只读探测。 */
+  onTest: (key: ConnectionAddressKey, baseUrl: string) => void;
   onChange: (key: ConnectionAddressKey, value: string) => void;
   onReset: (key: ConnectionAddressKey) => void;
   onResetAll: () => void;
@@ -102,6 +114,10 @@ export function ConnectionAddressesTile({
   clientErrors,
   formError,
   conflictError,
+  testResults = {},
+  testErrors = {},
+  testingField = null,
+  onTest,
   onChange,
   onReset,
   onResetAll,
@@ -130,6 +146,21 @@ export function ConnectionAddressesTile({
         {ADDRESS_FIELDS.map((field) => {
           const item = snapshotByKey.get(field.key);
           const configured = values[field.key].trim().length > 0;
+          const testTarget = addressTestTarget(
+            field.key,
+            values[field.key],
+            item,
+            browserDefault,
+          );
+          const testResult = testResults[field.key] ?? null;
+          const testError = testErrors[field.key] ?? null;
+          const testingThis = testingField === field.key;
+          const unavailableHint = addressTestUnavailableHint({
+            key: field.key,
+            item,
+            snapshotLoading,
+            snapshotError,
+          });
           return (
             <div key={field.key} className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -154,6 +185,65 @@ export function ConnectionAddressesTile({
                   />
                   {clientErrors[field.key] ? (
                     <p className="text-2xs text-danger-text">{clientErrors[field.key]}</p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="dense"
+                      disabled={testTarget === null || testingField !== null}
+                      title={
+                        testTarget
+                          ? "只读探测一次；测试结果不影响保存，也不会下发配置"
+                          : unavailableHint
+                      }
+                      onClick={() => {
+                        if (testTarget) onTest(field.key, testTarget.baseUrl);
+                      }}
+                    >
+                      <ACTION_ICONS.testConnection className="h-3.5 w-3.5" aria-hidden="true" />
+                      {testingThis ? "测试中…" : "测试连接"}
+                    </Button>
+                    {testTarget && testTarget.source !== "input" ? (
+                      <span className="text-2xs text-faint">
+                        将测试{addressTestTargetLabel(testTarget.source)}
+                      </span>
+                    ) : null}
+                    {!testTarget ? (
+                      <span className="text-2xs text-faint">{unavailableHint}</span>
+                    ) : null}
+                    {testingField !== null && !testingThis ? (
+                      <span className="text-2xs text-faint">正在测试另一项…</span>
+                    ) : null}
+                  </div>
+                  {testingThis ? (
+                    <p className="text-2xs text-faint" role="status">
+                      正在探测，最多 3 秒…
+                    </p>
+                  ) : null}
+                  {!testingThis && testError ? (
+                    <p className="text-2xs text-danger-text" role="alert">
+                      测试失败：{testError}
+                    </p>
+                  ) : null}
+                  {!testingThis && testResult ? (
+                    <div
+                      className="space-y-0.5 rounded-control bg-surface-2 px-2 py-1.5 text-2xs"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={testResult.ok ? "success" : "danger"}>
+                          {testResult.ok ? "连接正常" : "连接失败"}
+                        </Badge>
+                        <span className="text-body">{testResult.message}</span>
+                        <span className="text-faint">{testResult.elapsed_ms} ms</span>
+                      </div>
+                      <p className="break-all font-mono text-faint">{testResult.probe_url}</p>
+                      <p className="text-faint">
+                        HTTP {testResult.http_status ?? "无响应"} ·{" "}
+                        {testResult.content_type || "无 Content-Type"}
+                      </p>
+                    </div>
                   ) : null}
                   <p className="text-2xs text-faint">
                     {snapshotLoading

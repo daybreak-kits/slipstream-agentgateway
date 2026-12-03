@@ -79,6 +79,63 @@ export function addressSaveRequest(
   return version === undefined ? { values: changed } : { values: changed, version };
 }
 
+/** 连接测试实际拨的地址来自哪里：当前输入 / 快照生效值 / 浏览器默认值。 */
+export type AddressTestTargetSource = "input" | "snapshot" | "browser";
+
+export interface AddressTestTarget {
+  baseUrl: string;
+  source: AddressTestTargetSource;
+}
+
+/**
+ * 测试目标（W10 票 65）：优先测当前输入；输入为空时回退同字段快照生效值，
+ * 公开地址再回退浏览器默认值。都没有时返回 null，按钮禁用并给出提示。
+ */
+export function addressTestTarget(
+  key: ConnectionAddressKey,
+  value: string,
+  item: SettingsAddressItem | undefined,
+  browserDefault?: string | null,
+): AddressTestTarget | null {
+  const input = value.trim();
+  if (input) return { baseUrl: input, source: "input" };
+  const effective = item?.effective?.trim();
+  if (effective) return { baseUrl: effective, source: "snapshot" };
+  if (key === "gateway_base_url") {
+    const fallback = browserDefault?.trim();
+    if (fallback) return { baseUrl: fallback, source: "browser" };
+  }
+  return null;
+}
+
+/** 测试目标来源的页面文案；结果里要能看出测的是哪一份地址。 */
+export function addressTestTargetLabel(source: AddressTestTargetSource): string {
+  if (source === "input") return "当前输入";
+  if (source === "snapshot") return "当前生效地址";
+  return "浏览器默认地址";
+}
+
+/**
+ * 没有可测试目标时的提示：说清为什么不能测，避免按钮禁用却没有解释。
+ * 管理接口的绑定地址是部署事实、不展示，因此不能拿它当测试目标。
+ */
+export function addressTestUnavailableHint(input: {
+  key: ConnectionAddressKey;
+  item?: SettingsAddressItem;
+  snapshotLoading?: boolean;
+  snapshotError?: string | null;
+}): string {
+  if (input.snapshotLoading) return "读取当前生效值后可测试";
+  if (input.snapshotError) return "当前生效值读取失败；填写地址后可测试";
+  if (input.key === "gateway_admin_url" && input.item?.source === "bind") {
+    return "管理接口使用部署绑定地址、地址不展示；填写具体地址后可测试";
+  }
+  if (input.key === "gateway_admin_url" && input.item?.source === "disabled") {
+    return "管理接口未启用；填写地址后可测试";
+  }
+  return "没有可测试的地址；请填写地址";
+}
+
 const ADDRESS_VALIDATORS: Record<ConnectionAddressKey, (value: string) => string | null> = {
   gateway_base_url: validatePublicBaseUrl,
   gateway_internal_url: validateInternalBaseUrl,

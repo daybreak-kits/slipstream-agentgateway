@@ -19,6 +19,7 @@ import logging
 from typing import Any, TypedDict
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,7 @@ from l04_repo.orm import AuditLogORM
 from l04_repo.paging import capped_count
 from l04_repo.repository import JOB_FX_SYNC, ensure_settings_row, get_settings_row
 from l05_service import (
+    address_probe,
     auth,
     fx_sync,
     gateway_addresses,
@@ -118,6 +120,25 @@ class SettingsAddressesOut(TypedDict):
     updated_at_ms: int
 
 
+class AddressTestIn(BaseModel):
+    """One address to probe: the settings key plus the base URL to dial."""
+
+    key: str
+    base_url: str
+
+
+class AddressTestOut(BaseModel):
+    """Read-only probe verdict; it never changes settings or triggers an apply."""
+
+    probe_url: str
+    http_status: int | None
+    content_type: str
+    is_json: bool
+    ok: bool
+    message: str
+    elapsed_ms: int
+
+
 @router.get("/api/v1/settings", dependencies=[Depends(require("settings:read"))])
 def get_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     """All editable settings, in a stable order; missing rows fall back to defaults."""
@@ -166,6 +187,35 @@ def get_settings_addresses(
         "versions": {"ops": int(row.ops_version or 0)},
         "updated_at_ms": int(row.updated_at_ms or 0),
     }
+
+
+@router.post(
+    "/api/v1/settings/addresses/test",
+    dependencies=[Depends(require("settings:read"))],
+    response_model=AddressTestOut,
+)
+def post_settings_address_test(
+    payload: AddressTestIn,
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+) -> AddressTestOut:
+    """Probe one connection address read-only: JSON means reachable.
+
+    The address is validated with the same rule PUT uses and then handed to the
+    adapter, which dials its own endpoint once with a three-second timeout, no
+    retries and no redirect following. A JSON body proves the endpoint answered
+    even for 4xx/5xx; HTML or a network error is reported as a failed probe.
+    Nothing is written and nothing is applied.
+    """
+    result = address_probe.probe_address(adapter, payload.key, payload.base_url)
+    return AddressTestOut(
+        probe_url=result.probe_url,
+        http_status=result.http_status,
+        content_type=result.content_type,
+        is_json=result.is_json,
+        ok=result.ok,
+        message=result.message,
+        elapsed_ms=result.elapsed_ms,
+    )
 
 
 @router.put(

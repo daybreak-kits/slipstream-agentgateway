@@ -1,4 +1,4 @@
-import type { ProfileIn, SelfPasswordChange } from "@/generated/contract";
+import type { AddressTestOut, ProfileIn, SelfPasswordChange } from "@/generated/contract";
 import type {
   SettingsItem,
   SettingsPayload,
@@ -41,6 +41,12 @@ export interface SettingsAddressSnapshot {
   versions: { ops?: number } & Record<string, number>;
   updated_at_ms: number;
 }
+
+/** 连接测试只接受这三个设置键（W10 票 65）。 */
+export type SettingsAddressKey =
+  | "gateway_base_url"
+  | "gateway_internal_url"
+  | "gateway_admin_url";
 
 export interface PasswordChangeResult {
   ok: boolean;
@@ -139,6 +145,11 @@ export interface SettingsOperations {
   getSettings(options?: OperationOptions): Promise<SettingsResponse>;
   /** GET /api/v1/settings/addresses：三地址生效值与来源（管理绑定地址不返回）。 */
   getSettingsAddresses(options?: OperationOptions): Promise<SettingsAddressSnapshot>;
+  /**
+   * POST /api/v1/settings/addresses/test：对当前输入做一次只读探测。
+   * HTTP 非 2xx 但返回 JSON 也算连接正常；不写设置、不产生版本、不触发下发。
+   */
+  testAddress(key: SettingsAddressKey, baseUrl: string): Promise<AddressTestOut>;
   /** PUT /api/v1/settings：只提交本轮改动的键值；version 是 ops 段的前置条件。 */
   saveSettings(values: Record<string, string>, version?: number): Promise<SettingsSaveResult>;
   /** GET /api/v1/settings/schema：字段表（分组/标签/范围/选项）。 */

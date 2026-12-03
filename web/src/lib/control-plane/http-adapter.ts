@@ -15,6 +15,7 @@ import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { toast } from "@/lib/notify";
 
 import type {
+  AddressTestOut,
   AdoptModelsDevBatchResult,
   AdoptModelsDevResult,
   ConfigRevisionDiffOut,
@@ -650,6 +651,12 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
         method: "GET",
         path: "/api/v1/settings/addresses",
         options,
+      }),
+    testAddress: (key, baseUrl) =>
+      request<AddressTestOut>({
+        method: "POST",
+        path: "/api/v1/settings/addresses/test",
+        body: { key, base_url: baseUrl },
       }),
     saveSettings: (values, version) =>
       request<{ values: Record<string, string> }>({

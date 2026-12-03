@@ -156,6 +156,19 @@ export function createMemorySettings(): SettingsOperations {
     },
     getSettings: async () => ({ items: clone(settings) }),
     getSettingsAddresses: async () => clone(memoryAddresses()) as SettingsAddressSnapshot,
+    testAddress: async (key, baseUrl) => {
+      // 演示模式没有真实网关：只回放一次「JSON 正常」的结果，不联网。
+      const path = key === "gateway_admin_url" ? "/api/runtime" : "/v1/models";
+      return {
+        probe_url: baseUrl.trim().replace(/\/+$/, "") + path,
+        http_status: 200,
+        content_type: "application/json",
+        is_json: true,
+        ok: true,
+        message: "演示模式：模拟返回 JSON（未发起真实请求）",
+        elapsed_ms: 1,
+      };
+    },
     saveSettings: async (values, _version) => {
       for (const [key, value] of Object.entries(values)) {
         const row = settings.find((item) => item.key === key);

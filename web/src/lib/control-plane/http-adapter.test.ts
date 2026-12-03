@@ -423,6 +423,16 @@ describe("票 51：按 id 详情与版本接线", () => {
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
+  it("地址测试走 POST /settings/addresses/test 且只提交 key/base_url", async () => {
+    const { calls, request } = capture({ ok: true });
+    await createHttpSettings(request).testAddress("gateway_admin_url", "http://gateway.lan:15000");
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/settings/addresses/test",
+      body: { key: "gateway_admin_url", base_url: "http://gateway.lan:15000" },
+    });
+  });
+
   it("设置保存把 ops 版本放进 body.version", async () => {
     const { calls, request } = capture({ values: {} });
     await createHttpSettings(request).saveSettings({ report_currency: "CNY" }, 4);

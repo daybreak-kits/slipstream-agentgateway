@@ -47,6 +47,9 @@ __all__ = [
     "UsageCursor",
     "UsagePage",
     "ValidationResult",
+    "AddressProbeResult",
+    "AddressProbe",
+    "address_probe",
     "current_config_text",
     "make_artifact",
     "normalize_config",
@@ -132,6 +135,38 @@ class HealthSnapshot:
     healthy: bool
     detail: str = ""
     checked_at_ms: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AddressProbeResult:
+    """One read-only address probe verdict (W10 ticket 65).
+
+    The adapter owns the concrete endpoint it appends; the system layer only
+    renders these neutral facts. A non-2xx answer with a JSON body is still a
+    reachable endpoint (the gateway answered), so ok means "the endpoint spoke
+    JSON", never "the model call would succeed".
+    """
+
+    probe_url: str
+    http_status: int | None
+    content_type: str
+    is_json: bool
+    ok: bool
+    message: str
+    elapsed_ms: int
+
+    @classmethod
+    def unavailable(cls, message: str) -> AddressProbeResult:
+        """A probe that could not run at all (no driver support, empty base)."""
+        return cls(
+            probe_url="",
+            http_status=None,
+            content_type="",
+            is_json=False,
+            ok=False,
+            message=message,
+            elapsed_ms=0,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +392,19 @@ class RuntimeProbe(Protocol):
 
 
 @runtime_checkable
+class AddressProbe(Protocol):
+    """Optional read-only connectivity probe for one operator-declared address.
+
+    W10 ticket 65: the driver maps a neutral purpose (models.list /
+    admin.runtime) to the endpoint it declares, dials it once and reports
+    whether the answer was JSON. A driver without this port simply gets the
+    unavailable result, mirroring RuntimeProbe.
+    """
+
+    def probe_address(self, purpose: str, base_url: str) -> AddressProbeResult: ...
+
+
+@runtime_checkable
 class ConfigTextAccess(Protocol):
     """Optional driver-owned access to the config text (票 57).
 
@@ -429,6 +477,20 @@ def probe_runtime(adapter: Any, admin_base_url: str) -> RuntimeInfo:
         return RuntimeInfo.unavailable()
     info: RuntimeInfo = probe(admin_base_url)
     return info
+
+
+def address_probe(adapter: Any, purpose: str, base_url: str) -> AddressProbeResult:
+    """Default implementation of the address probe for any adapter (W10 票 65).
+
+    The caller has already validated the base; the driver only appends the
+    endpoint it owns. Drivers without the optional port answer unavailable
+    instead of forcing every test double to grow one.
+    """
+    probe = getattr(adapter, "probe_address", None)
+    if not callable(probe):
+        return AddressProbeResult.unavailable("当前适配器不支持地址探测")
+    result: AddressProbeResult = probe(purpose, base_url)
+    return result
 
 
 def make_artifact(
