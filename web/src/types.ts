@@ -175,6 +175,8 @@ export interface ModelTarget {
   /** conditional 模式的条件表达式，如 request.user_id == "u1" */
   when: string | null;
   enabled: boolean;
+  /** 成员自己的上游模型是否还启用；关闭的成员不进下发配置（控制台标出来） */
+  upstream_model_enabled?: boolean;
 }
 
 export type RoutingMode = "failover" | "weighted" | "conditional";
@@ -187,6 +189,8 @@ export interface PublicModel {
   enabled: boolean;
   /** W9：由上游模型自动注册的直接调用名（<上游>/<模型>） */
   auto_generated?: boolean;
+  /** 这次关闭是上游模型关闭连带写下的：重新启用上游模型会自动恢复 */
+  disabled_by_upstream?: boolean;
   created_at_ms: number;
   /** ticket 10：行级可用性，与上游模型同一套语义 */
   cooldown_until_ms?: number;

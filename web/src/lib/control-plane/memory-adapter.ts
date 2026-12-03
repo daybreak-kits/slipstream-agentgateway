@@ -703,8 +703,14 @@ function adoptOne(id: string): AdoptModelsDevResult {
 export function createMemoryModels(): ModelsOperations {
   return {
     listUpstreamModels: async (query) => {
+      const enabledFilter = query?.filters?.enabled;
+      const rows = fixtures.upstreamModels.map(upstreamModelView);
       const page = paginateRows(
-        fixtures.upstreamModels.map(upstreamModelView),
+        enabledFilter === undefined || enabledFilter === null
+          ? rows
+          : rows.filter(
+              (row) => row.enabled === (enabledFilter === true || enabledFilter === "true"),
+            ),
         query,
         (row) => row.name + " " + (row.upstream_name ?? ""),
       );

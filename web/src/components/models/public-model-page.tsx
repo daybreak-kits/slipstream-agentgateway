@@ -51,6 +51,8 @@ export interface PublicModelPageViewProps {
   reloadingLatest: boolean;
   onReloadLatest: () => void;
   missingPermissions: string[];
+  /** 上游模型已关闭的成员 id：行上标「不会下发」（成员仍在配置里，保存也不报错）。 */
+  closedMembers: Set<string>;
   onFormChange: (patch: Partial<PublicModelForm>) => void;
   onMembersChange: (members: MemberDraft[]) => void;
   onResetField: (field: keyof PublicModelForm) => void;
@@ -79,6 +81,7 @@ export function PublicModelPageView({
   reloadingLatest,
   onReloadLatest,
   missingPermissions,
+  closedMembers,
   onFormChange,
   onMembersChange,
   onResetField,
@@ -126,7 +129,7 @@ export function PublicModelPageView({
       {/* sticky 页头：保存/状态/未保存数量固定在这里，长页不必滚到底（main 是滚动容器）。 */}
       <header
         data-slot="page-head"
-        className="sticky top-0 z-[var(--z-sticky)] -mx-4 border-b border-border bg-surface px-4 pb-3 pt-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        className="sticky top-0 z-[var(--z-sticky)] border-b border-border bg-surface px-4 pb-3 pt-2"
       >
         <div className="space-y-1">
           <div
@@ -257,6 +260,14 @@ export function PublicModelPageView({
                       onCheckedChange={(checked) => onFormChange({ enabled: checked === true })}
                     />
                   </div>
+                  {model.disabled_by_upstream ? (
+                    <p
+                      className="mt-1 text-2xs text-warning-text"
+                      data-slot="disabled-by-upstream-note"
+                    >
+                      已随上游模型一起关闭：重新启用上游模型会自动恢复；在这里手动勾选则解除连带。
+                    </p>
+                  ) : null}
                 </Field>
               </DirtyField>
             </div>
@@ -324,6 +335,7 @@ export function PublicModelPageView({
                 mode={form.routing_mode}
                 onChange={onMembersChange}
                 load={loadCandidates}
+                closedMembers={closedMembers}
               />
             </fieldset>
             {fallbackLabel !== null ? (

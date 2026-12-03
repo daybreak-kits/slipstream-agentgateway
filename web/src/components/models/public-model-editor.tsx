@@ -65,7 +65,12 @@ export function PublicModelEditor({ id }: { id: string }) {
   const model = isNew ? NEW_PUBLIC_MODEL : (q.data ?? null);
   // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。
   const loadCandidates = async ({ query, offset, pageSize, signal }: AsyncComboboxLoadArgs) =>
-    controlPlane.models.listUpstreamModels(typeaheadQuery(query, offset, pageSize), { signal });
+    controlPlane.models.listUpstreamModels(
+      // 成员候选只列启用中的上游模型：关闭的模型即使是成员也不会进下发配置，
+      // 让它在候选里可选只会存下一个「看着能用、实际不路由」的成员。
+      typeaheadQuery(query, offset, pageSize, { enabled: true }),
+      { signal },
+    );
 
   const [form, setForm] = useState<PublicModelForm>(EMPTY_PUBLIC_MODEL_FORM);
   // baseline = 上一次保存成功（或首次载入）时的整页快照：保存成功回填后脏标记清零，
@@ -108,6 +113,16 @@ export function PublicModelEditor({ id }: { id: string }) {
       if (target.upstream_model_id) map.set(target.upstream_model_id, target.upstream_model_name);
     }
     return map;
+  }, [model]);
+
+  // 上游模型已关闭的成员：成员行标「不会下发」，配置照存但导出的网关配置里没有它。
+  const closedMembers = useMemo(() => {
+    const set = new Set<string>();
+    for (const target of model?.targets ?? []) {
+      if (target.upstream_model_id && target.upstream_model_enabled === false)
+        set.add(target.upstream_model_id);
+    }
+    return set;
   }, [model]);
 
   // 单 PATCH 提交整页：基本字段 + 策略 + 启用 + 成员整批替换，服务端单事务提交。
@@ -244,6 +259,7 @@ export function PublicModelEditor({ id }: { id: string }) {
         reloadingLatest={reloadingLatest}
         onReloadLatest={reloadLatest}
         missingPermissions={permissionGaps}
+        closedMembers={closedMembers}
         onFormChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
         onMembersChange={(members) => setForm((previous) => ({ ...previous, members }))}
         onResetField={resetField}

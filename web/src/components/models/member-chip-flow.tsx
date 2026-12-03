@@ -54,6 +54,8 @@ export interface MemberChipFlowProps {
   onChange: (next: MemberDraft[]) => void;
   /** 候选上游模型：输入即搜索，每次只取 25 条并可翻下一页（票 53）。 */
   load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
+  /** 上游模型已关闭的成员 id：这些成员留在配置里但不会进下发配置，行上要标出来。 */
+  closedMembers?: Set<string>;
 }
 
 /** 窄屏卡片模式下的行内字段标签（桌面由表头提供，lg 起隐藏）。 */
@@ -69,13 +71,15 @@ interface MemberRowProps {
   chip: MemberChip;
   mode: RoutingMode;
   expanded: boolean;
+  /** 该成员的上游模型已关闭：这个成员还在配置里，但不会进下发配置。 */
+  closed: boolean;
   onToggle: () => void;
   onPatch: (patch: Partial<MemberDraft>) => void;
   onRemove: () => void;
 }
 
 /** 已选成员表格行：输入前置（优先级 → 权重/表达式 → 成员/上游），chevron 展开更多配置；脏态走页头体系（整页单 PATCH）。 */
-function MemberRow({ chip, mode, expanded, onToggle, onPatch, onRemove }: MemberRowProps) {
+function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }: MemberRowProps) {
   const { member } = chip;
   return (
     <div
@@ -168,6 +172,15 @@ function MemberRow({ chip, mode, expanded, onToggle, onPatch, onRemove }: Member
           {chip.fallback ? (
             <Badge tone="info" data-slot="chip-fallback">
               末位兜底
+            </Badge>
+          ) : null}
+          {closed ? (
+            <Badge
+              tone="warning"
+              data-slot="chip-closed"
+              title="上游模型已关闭，这个成员不会进下发配置"
+            >
+              不会下发
             </Badge>
           ) : null}
         </div>
@@ -310,10 +323,7 @@ function MemberCandidateList({
   }, [groupByUpstream, items]);
 
   return (
-    <div
-      data-slot="member-candidates"
-      className="rounded-md border border-border bg-surface"
-    >
+    <div data-slot="member-candidates" className="rounded-md border border-border bg-surface">
       <div className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2">
         <span className="flex min-w-0 items-center gap-1.5 text-2xs font-medium text-body">
           <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-faint" />
@@ -408,6 +418,7 @@ export function MemberChipFlow({
   mode,
   onChange,
   load,
+  closedMembers,
 }: MemberChipFlowProps) {
   const upstreams = useUpstreams();
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
@@ -517,6 +528,7 @@ export function MemberChipFlow({
                       chip={chip}
                       mode={mode}
                       expanded={expandedIndex === chip.index}
+                      closed={closedMembers?.has(chip.member.upstream_model_id) ?? false}
                       onToggle={() =>
                         setExpandedIndex((current) => (current === chip.index ? null : chip.index))
                       }
@@ -612,7 +624,9 @@ export function MemberChipFlow({
                 });
                 addModel(model.id);
               }}
-              onRemove={(id) => onChange(members.filter((member) => member.upstream_model_id !== id))}
+              onRemove={(id) =>
+                onChange(members.filter((member) => member.upstream_model_id !== id))
+              }
             />
           </div>
         </section>
