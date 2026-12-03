@@ -15,7 +15,7 @@ _INDENT = "  "
 def _needs_quotes(value: str) -> bool:
     if value == "" or value != value.strip():
         return True
-    special = ":{}[],&*#?|-<>=!%@\\" + "'`"
+    special = ':{}[],&*#?|-<>=!%@\\"' + "'`"
     if any(ch in special for ch in value):
         return True
     lowered = value.lower()

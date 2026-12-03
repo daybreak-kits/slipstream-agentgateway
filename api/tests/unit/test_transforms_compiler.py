@@ -6,6 +6,7 @@ import json
 
 from l02_domain.transforms_codec import parse_transforms
 from l03_adapters.agentgateway.transforms import compile_transforms, compile_warnings
+from l03_adapters.yaml_dumps import to_yaml
 
 
 def _compile(payload: dict) -> dict:
@@ -26,6 +27,19 @@ def test_header_overwrite_compiles_add_and_set():
     out = _compile({"request_headers": [{"op": "overwrite", "name": "x-trace", "value": "slip"}]})
     assert out["request"]["add"] == {"x-trace": '"slip"'}
     assert out["request"]["set"] == {"x-trace": '"slip"'}
+
+
+def test_header_values_keep_cel_string_quotes_in_yaml():
+    """AG parses add/set values as CEL; YAML must preserve the CEL string quotes."""
+    out = _compile(
+        {
+            "request_headers": [
+                {"op": "overwrite", "name": "X-Codegen-Client-Version", "value": "1.8.21"}
+            ]
+        }
+    )
+    rendered = to_yaml({"requestTransformation": out["request"]})
+    assert 'X-Codegen-Client-Version: "\\"1.8.21\\""' in rendered
 
 
 def test_header_delete_removes():
