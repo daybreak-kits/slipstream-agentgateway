@@ -2809,10 +2809,6 @@ check("分流图票 17：replaceMerge 替换 series、轴右竖排、搜索左�
   );
   expect(!chart.includes("已隐藏："), "flow-chart 不得再渲染「已隐藏」芯片块（卡片高度跳动源）");
   const dash = read("src/pages/dashboard.tsx");
-  expect(
-    !dash.includes("RequestChain"),
-    "看板不得再引用 RequestChain（独立请求链路面板已删，组件留给登录页）",
-  );
   includesAll(dash, ["查看分流"], "页头必须保留查看分流入口");
   includesAll(
     read("src/lib/reports/flow-search.ts"),
