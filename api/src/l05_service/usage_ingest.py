@@ -34,7 +34,7 @@ from l04_repo.orm import (
     UsageEventPayloadORM,
     UserORM,
 )
-from l05_service import pricing, report_cache
+from l05_service import money, pricing, report_cache
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
 from l05_service.suspension import BalanceCrossings, crossings_from_balances
@@ -575,7 +575,7 @@ def bill_events(session: Session, *, recompute_event_ids: list[str] | None = Non
                 # Cache is folded into the same numerator so the event is
                 # rounded exactly once, at the micro boundary.
                 numerator += _cache_numerator(row, model)
-                cost_amount = pricing.round_half_up_micro(numerator)
+                cost_amount = money.round_micro(numerator)
                 row.cost_status = "ok"
                 row.cost_amount_micro = cost_amount
                 row.cost_currency = "USD"
@@ -714,7 +714,7 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
         if numerator is None:
             continue  # one bucket still has no price: keep it pending
         numerator += _cache_numerator(row, model)
-        cost_amount = pricing.round_half_up_micro(numerator)
+        cost_amount = money.round_micro(numerator)
         amount = pricing.spend_micro(cost_amount, model.markup_bp)
         if amount is None:
             continue

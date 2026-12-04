@@ -25,8 +25,8 @@ from l05_service.concurrency import (
     current_updated_at_ms,
     current_version,
 )
+from l05_service.money import MICRO, round_micro
 
-MICRO = 1_000_000  # 1 USD == 1_000_000 micro units
 BP_SCALE = 10_000  # markup 12000 bp == 1.2x
 MAX_MARKUP_BP = 1_000_000  # 100x ceiling for typos
 #: Price-import row diagnostics shown in one 422 (甲-4: 价目导入同样设上限).
@@ -96,13 +96,6 @@ def validate_markup(value: object) -> int:
     return bp
 
 
-def round_half_up_micro(value: int, denominator: int = MICRO) -> int:
-    """Integer half-up division by 1M, the one rounding rule for micro amounts."""
-    if value >= 0:
-        return (value + denominator // 2) // denominator
-    return -((-value + denominator // 2) // denominator)
-
-
 def cost_numerator(
     input_tokens: int,
     output_tokens: int,
@@ -141,14 +134,14 @@ def cost_micro(
     numerator = cost_numerator(
         input_tokens, output_tokens, cost_input_per_1m_micro, cost_output_per_1m_micro
     )
-    return None if numerator is None else round_half_up_micro(numerator)
+    return None if numerator is None else round_micro(numerator)
 
 
 def spend_micro(cost_amount_micro: int | None, markup_bp: int | None) -> int | None:
     """花费 = 成本 × 倍率 (one rounding); None stays unpriced."""
     if cost_amount_micro is None or markup_bp is None:
         return None
-    return round_half_up_micro(int(cost_amount_micro) * int(markup_bp), BP_SCALE)
+    return round_micro(int(cost_amount_micro) * int(markup_bp), BP_SCALE)
 
 
 def margin_micro(spend: int | None, cost: int | None) -> int | None:
