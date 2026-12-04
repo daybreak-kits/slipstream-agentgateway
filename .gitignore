@@ -64,6 +64,11 @@ ops/experiments/ag-lab/.e20-tmp/
 /web/.scratch/
 /api/pytest-of-*/
 /api/.tmp-*/
+# 测试临时库：契约测试在 cwd 建 slipstream-contract-*.sqlite，并发跑测还会留下 journal
+*.sqlite
+*.sqlite-journal
+/slipstream-contract-*.sqlite
+/api/tmp*
 
 # Agent instructions are local-only, not part of the product tree
 /AGENTS.md
