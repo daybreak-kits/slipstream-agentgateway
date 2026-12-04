@@ -5,11 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 interface ChartCardProps {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  /** 动作区容器附加类：趋势卡用它在 lg 把页签条放进 260px 右栏轨道（W11 票 84）。 */
+  actionsClassName?: string;
   loading?: boolean;
   error?: unknown;
   onRetry?: () => void;
@@ -30,6 +33,7 @@ export function ChartCard({
   title,
   subtitle,
   actions,
+  actionsClassName,
   loading = false,
   error,
   onRetry,
@@ -45,7 +49,11 @@ export function ChartCard({
           <CardTitle>{title}</CardTitle>
           {subtitle !== undefined && <div className="mt-0.5 text-2xs text-faint">{subtitle}</div>}
         </div>
-        {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions !== undefined && (
+          <div className={cn("flex shrink-0 items-center gap-2", actionsClassName)}>
+            {actions}
+          </div>
+        )}
       </CardHeader>
       <CardContent>
         {error ? (

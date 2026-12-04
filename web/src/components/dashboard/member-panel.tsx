@@ -62,7 +62,13 @@ export function MemberPanel({
   // 超过八行才启用固定高度 + 内部滚动，避免大列表把整张卡片拉长。
   const scrollable = visible.length > 8;
   return (
-    <div className={cn("flex min-w-0 flex-col", scrollable && "chart-frame")}>
+    // W11 票 84：这块与图形类型页签、指标块共用同一条 260px 右栏轨道，
+    // role+aria-label 让「成员列」有稳定名字（无障碍 + 布局回归都可断言）。
+    <div
+      role="group"
+      aria-label="成员列"
+      className={cn("flex min-w-0 flex-col", scrollable && "chart-frame")}
+    >
       <div className="flex items-center justify-between gap-2 pb-1">
         <span className="text-2xs font-medium text-muted-foreground">成员（{visible.length}）</span>
         {hidden.length > 0 && (
@@ -89,7 +95,10 @@ export function MemberPanel({
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-2xs text-body">{member.label}</span>
+                  {/* W11 票 84：名字列宽有限会截断，悬停给出完整成员名（行按钮的操作提示不受影响）。 */}
+                  <span className="truncate text-2xs text-body" title={member.label}>
+                    {member.label}
+                  </span>
                   <span className="shrink-0 text-2xs tnum text-title">
                     {memberValue(member, metric, currency)}
                   </span>

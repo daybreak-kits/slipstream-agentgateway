@@ -26,13 +26,16 @@ import { Button } from "@/components/ui/button";
  * ?tab= 写 URL 与旧系统一致；桶边界与币种全部来自接口，前端不自算。
  * W6 票 17：独立「请求链路」面板已删（与分流图重复，组件留给登录页复用），
  * 「查看分流」入口移到页头，仍一键直达分流视图。
+ * W11 票 84：页面贴住视口恰好一屏（票 80 地基）——页头固定，其余卡片在下方滚动区里滚；
+ * 趋势指标默认词元（顺序 词元 → 请求 → 费用），右栏三块共用 260px 轨道见 trend-panel。
  */
 export function DashboardPage() {
   const [params, setParams] = useSearchParams();
   const view = parseChartView(params.get("tab"));
   const [timeWindow, setTimeWindow] = useState<TimeWindow>({ kind: "range", value: "7d" });
   const [dimension, setDimension] = useState<TrendDimension>("combo");
-  const [metric, setMetric] = useState<TrendMetric>("requests");
+  // W11 票 84：打开看板默认看词元（用户口径：词元指标放第一位）。
+  const [metric, setMetric] = useState<TrendMetric>("tokens");
 
   const series = useReportsTimeseries({ window: timeWindow, dimension, metric });
   // 分流只接受 requests/tokens：指标是费用时回落到请求量。
@@ -51,8 +54,11 @@ export function DashboardPage() {
   const timezone = series.data?.timezone;
 
   return (
-    <div className="space-y-4">
+    // W11 票 84 一屏布局：根节点撑满 main 的可视高度，页头固定；看板内容远高于一屏，
+    // 滚动留在下面这块区域里，main 本身不滚（切页签/换区间不再出现整页滚动条跳动）。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="数据看板"
         description={
           <>
@@ -83,46 +89,48 @@ export function DashboardPage() {
         }
       />
 
-      <DashboardKpis
-        data={series.data}
-        latency={latency.data}
-        loading={series.isPending}
-        error={series.isError ? series.error : undefined}
-        onRetry={() => void series.refetch()}
-      />
-
-      <div id="trend-panel">
-        <TrendPanel
-          window={timeWindow}
-          view={view}
-          onViewChange={setView}
-          dimension={dimension}
-          onDimensionChange={setDimension}
-          metric={metric}
-          onMetricChange={setMetric}
-          series={series.data}
-          seriesLoading={series.isPending}
-          seriesError={series.isError ? series.error : undefined}
-          onSeriesRetry={() => void series.refetch()}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <DashboardKpis
+          data={series.data}
+          latency={latency.data}
+          loading={series.isPending}
+          error={series.isError ? series.error : undefined}
+          onRetry={() => void series.refetch()}
         />
+
+        <div id="trend-panel">
+          <TrendPanel
+            window={timeWindow}
+            view={view}
+            onViewChange={setView}
+            dimension={dimension}
+            onDimensionChange={setDimension}
+            metric={metric}
+            onMetricChange={setMetric}
+            series={series.data}
+            seriesLoading={series.isPending}
+            seriesError={series.isError ? series.error : undefined}
+            onSeriesRetry={() => void series.refetch()}
+          />
+        </div>
+
+        <MarginSection window={timeWindow} />
+
+        <LatencyCards
+          window={timeWindow}
+          data={latency.data}
+          loading={latency.isPending}
+          error={latency.isError ? latency.error : undefined}
+          onRetry={() => void latency.refetch()}
+        />
+
+        <HeatmapCard />
+
+        <p className="text-2xs text-faint">
+          {estimateNoteText(series.data?.estimate_note ?? "")}
+          {" · 成本/花费仅对具备相应权限的账号展示，无权限时接口直接不返回这些字段。"}
+        </p>
       </div>
-
-      <MarginSection window={timeWindow} />
-
-      <LatencyCards
-        window={timeWindow}
-        data={latency.data}
-        loading={latency.isPending}
-        error={latency.isError ? latency.error : undefined}
-        onRetry={() => void latency.refetch()}
-      />
-
-      <HeatmapCard />
-
-      <p className="text-2xs text-faint">
-        {estimateNoteText(series.data?.estimate_note ?? "")}
-        {" · 成本/花费仅对具备相应权限的账号展示，无权限时接口直接不返回这些字段。"}
-      </p>
     </div>
   );
 }

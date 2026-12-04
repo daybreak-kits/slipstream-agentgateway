@@ -21,7 +21,8 @@ import {
   CHART_VIEWS,
   FLOW_STAGES,
   TREND_DIMENSIONS,
-  TREND_METRICS,
+  availableTrendMetrics,
+  resolveTrendMetric,
   type ChartView,
   type TimeseriesReport,
   type TrendDimension,
@@ -46,6 +47,14 @@ const CHIP =
 /** 节点数超过阈值后，搜索改走后端 q（生产上万密钥不靠前端硬算，W6 票 17）。 */
 const FLOW_SERVER_SEARCH_MIN_NODES = 600;
 const FLOW_SEARCH_DEBOUNCE_MS = 250;
+
+/**
+ * 右栏轨道（W11 票 84）：图形类型页签、指标块、成员列三块共用同一条 260px 轨道，
+ * 右缘贴齐卡片内容区、左缘与宽度完全一致，切图型时指标芯片不再左右跳。
+ * 拆分列模板与单块宽度写在同一对常量里，三处引用同一份，避免又靠 padding 凑。
+ */
+const RAIL_WIDTH = "lg:w-[260px]";
+const RAIL_SPLIT = "lg:grid-cols-[minmax(0,1fr)_260px]";
 
 function formatMetric(value: number, metric: TrendMetric, currency: string | undefined): string {
   // tooltip 是用户直接读数的位置（W5-D2）：计数走千分位整数；K/M/B 只留给坐标轴刻度。
@@ -369,16 +378,8 @@ export function TrendPanel({
     if (!serverQuery && flow.data) setFullNodeCount(flow.data.nodes.length);
   }, [serverQuery, flow.data]);
   const serverNarrowed = serverSearch && serverQuery !== "";
-  const allowedMetrics = TREND_METRICS.filter(
-    (option) => !option.permission || can(option.permission),
-  );
-  const metricOptions = isFlow
-    ? allowedMetrics.filter((option) => option.value === "requests" || option.value === "tokens")
-    : allowedMetrics;
-  const fallback = metricOptions[0]?.value ?? "requests";
-  const effectiveMetric = metricOptions.some((option) => option.value === metric)
-    ? metric
-    : fallback;
+  const metricOptions = availableTrendMetrics(can, view);
+  const effectiveMetric = resolveTrendMetric(metric, metricOptions);
   useEffect(() => {
     if (effectiveMetric !== metric) onMetricChange(effectiveMetric);
   }, [effectiveMetric, metric, onMetricChange]);
@@ -412,15 +413,17 @@ export function TrendPanel({
       title="用量趋势"
       subtitle={subtitle}
       actions={
+        // W11 票 84：页签条自己撑满 260px 轨道，下边框就是右栏轨道的可见尺子。
         <TabBar
           items={CHART_VIEWS.map((item) => ({ key: item.value, label: item.label }))}
           value={view}
           onValueChange={(key) => onViewChange(key as ChartView)}
           ariaLabel="图表类型"
-          className="-mb-px"
+          className="-mb-px w-full [&>[role=tab]]:flex-1"
           scrollable={false}
         />
       }
+      actionsClassName={RAIL_WIDTH}
       loading={loading}
       error={error}
       onRetry={onRetry}
@@ -428,12 +431,16 @@ export function TrendPanel({
     >
       {isFlow ? (
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <span className="text-2xs text-faint">指标</span>
+          {/* 分流视图没有成员列，但指标块仍落在 260px 右栏轨道上：切图型时芯片不横跳。 */}
+          <div className={`grid items-center gap-2 ${RAIL_SPLIT}`}>
+            <div className="hidden lg:flex lg:items-center lg:justify-end">
+              <span className="text-2xs text-faint">指标</span>
+            </div>
             <ToggleGroup
               type="single"
               value={effectiveMetric}
               aria-label="分流指标"
+              className="w-full"
               onValueChange={(value) => {
                 if (value) onMetricChange(value as TrendMetric);
               }}
@@ -442,7 +449,7 @@ export function TrendPanel({
                 <ToggleGroupItem
                   key={item.value}
                   value={item.value}
-                  className={CHIP}
+                  className={`${CHIP} flex-1`}
                   title={item.hint}
                 >
                   {item.label}
@@ -463,8 +470,9 @@ export function TrendPanel({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          {/* W11 票 84：维度在左、指标块落在 260px 右栏轨道（与页签条/成员列同左缘）。 */}
+          <div className={`grid items-center gap-2 ${RAIL_SPLIT}`}>
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-2xs text-faint">维度</span>
               <ToggleGroup
                 type="single"
@@ -480,34 +488,34 @@ export function TrendPanel({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
+              {/* 「指标」小标签贴在指标块左边（不放进右栏轨道），芯片左缘才和页签条、成员列齐平。 */}
+              <span className="ml-auto text-2xs text-faint">指标</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-2xs text-faint">指标</span>
-              <ToggleGroup
-                type="single"
-                value={effectiveMetric}
-                aria-label="指标"
-                onValueChange={(value) => {
-                  if (value) onMetricChange(value as TrendMetric);
-                }}
-              >
-                {metricOptions.map((item) => (
-                  <ToggleGroupItem
-                    key={item.value}
-                    value={item.value}
-                    className={CHIP}
-                    title={item.hint}
-                  >
-                    {item.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </div>
+            <ToggleGroup
+              type="single"
+              value={effectiveMetric}
+              aria-label="指标"
+              className="w-full"
+              onValueChange={(value) => {
+                if (value) onMetricChange(value as TrendMetric);
+              }}
+            >
+              {metricOptions.map((item) => (
+                <ToggleGroupItem
+                  key={item.value}
+                  value={item.value}
+                  className={`${CHIP} flex-1`}
+                  title={item.hint}
+                >
+                  {item.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </div>
 
           {series && effectiveMetric === "money" && <MoneyLegend />}
           {series && (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_180px]">
+            <div className={`grid gap-4 ${RAIL_SPLIT}`}>
               <TrendPlot report={series} metric={effectiveMetric} hidden={hidden} kind={view} />
               <MemberPanel
                 members={series.members}

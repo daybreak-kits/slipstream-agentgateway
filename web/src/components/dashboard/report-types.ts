@@ -35,7 +35,7 @@ export const TREND_DIMENSIONS: Array<{ value: TrendDimension; label: string }> =
 ];
 
 /**
- * 趋势指标：请求 / 词元 / 费用。
+ * 趋势指标：词元 / 请求 / 费用（W11 票 84 用户口径：词元排第一位，打开看板默认也看词元）。
  * 费用 = 成本 + 花费双系列（请求带 metrics=cost_micro,charge_micro，一次取回两条序列）。
  */
 export type TrendMetric = "requests" | "tokens" | "money";
@@ -49,13 +49,34 @@ export interface TrendMetricOption {
 }
 
 export const TREND_METRICS: TrendMetricOption[] = [
-  { value: "requests", label: "请求", hint: "按条数统计的请求量" },
   { value: "tokens", label: "词元", hint: "输入 + 输出词元（输入为折算口径）" },
+  { value: "requests", label: "请求", hint: "按条数统计的请求量" },
   { value: "money", label: "费用", hint: "成本与花费双系列对比", permission: "billing:spend" },
 ];
 
 export function trendMetricLabel(metric: TrendMetric): string {
   return TREND_METRICS.find((item) => item.value === metric)?.label ?? metric;
+}
+
+/**
+ * 当前视图可选的指标（W11 票 84）：先按权限裁掉拿不到金额字段的指标，逗分流图只画
+ * 请求 / 词元两种可加权口径；返回顺序即芯片顺序（词元 → 请求 → 费用）。
+ */
+export function availableTrendMetrics(
+  can: (permission: string) => boolean,
+  view: ChartView,
+): TrendMetricOption[] {
+  const allowed = TREND_METRICS.filter((option) => !option.permission || can(option.permission));
+  if (view !== "flow") return allowed;
+  return allowed.filter((option) => option.value === "requests" || option.value === "tokens");
+}
+
+/** 选中指标不在可选集合里时回落到集合第一项（词元优先，无权限/分流时同一口径）。 */
+export function resolveTrendMetric(
+  metric: TrendMetric,
+  options: TrendMetricOption[],
+): TrendMetric {
+  return options.some((option) => option.value === metric) ? metric : (options[0]?.value ?? "tokens");
 }
 
 /** 热力图独立于页面区间（7D 星期×小时；30D/365D 日期×小时）。 */
