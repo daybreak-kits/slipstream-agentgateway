@@ -17,7 +17,11 @@ IR_VERSION = "v2"
 HEADER_SEGMENTS = ("request_headers", "response_headers")
 BODY_SEGMENTS = ("request_body", "response_body")
 # ADR-009: one verb set shared by all four segments (set/add/remove/rename are gone).
-UNIFIED_OPS = (
+#: Transform vocabulary; the literal types are the source, the tuples are derived
+#: so response schemas and the compiler cannot drift from the wire type.
+TransformSegment = Literal["request_headers", "request_body", "response_headers", "response_body"]
+TRANSFORM_SEGMENTS: tuple[str, ...] = get_args(TransformSegment)
+TransformOp = Literal[
     "create",
     "update",
     "overwrite",
@@ -28,8 +32,10 @@ UNIFIED_OPS = (
     "regex_replace",
     "to_upper",
     "to_lower",
-)
-CONDITION_MODES = ("full", "regex", "gt", "gte", "lt", "lte")
+]
+UNIFIED_OPS: tuple[str, ...] = get_args(TransformOp)
+ConditionMode = Literal["full", "regex", "gt", "gte", "lt", "lte"]
+CONDITION_MODES: tuple[str, ...] = get_args(ConditionMode)
 # ADR-014: exactly one routing mode per public model; the modes are mutually
 # exclusive in the IR and in the rendered config.
 ROUTING_MODES = ("failover", "weighted", "conditional")

@@ -29,6 +29,22 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
+from l06_api.responses.common import DeletedOut
+from l06_api.responses.upstreams import (
+    DiscoverModelsOut,
+    ImportModelsResultOut,
+    KeyBatchDeleteResultOut,
+    KeyTestResultOut,
+    ModelProbeResultOut,
+    ModelTestResultsOut,
+    TransformPreviewOut,
+    TransformSampleResultOut,
+    UpstreamBatchResultOut,
+    UpstreamKeyListOut,
+    UpstreamKeyOut,
+    UpstreamTransformsResponseOut,
+    UpstreamTransformsSavedOut,
+)
 from l06_api.schemas import (
     TransformSampleIn,
     UpstreamBatch,
@@ -111,6 +127,7 @@ def _load(session: Session, upstream_id: str) -> UpstreamORM:
 
 @router.post(
     "",
+    response_model=UpstreamOut,
     status_code=201,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
@@ -192,6 +209,7 @@ def list_upstreams(
 
 @router.get(
     "/{upstream_id}/keys",
+    response_model=UpstreamKeyListOut,
     dependencies=[Depends(require("upstreams:read"))],
 )
 def list_keys(upstream_id: str, session: Session = Depends(session_of)) -> dict:
@@ -204,6 +222,7 @@ def list_keys(upstream_id: str, session: Session = Depends(session_of)) -> dict:
 
 @router.post(
     "/{upstream_id}/keys",
+    response_model=UpstreamKeyOut,
     status_code=201,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
@@ -228,6 +247,7 @@ def add_key(
 
 @router.post(
     "/{upstream_id}/keys/batch-delete",
+    response_model=KeyBatchDeleteResultOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def batch_delete_keys(
@@ -252,6 +272,7 @@ def batch_delete_keys(
 
 @router.post(
     "/{upstream_id}/keys/test",
+    response_model=KeyTestResultOut,
     dependencies=[Depends(require("upstreams:write"))],
 )
 def test_keys(
@@ -292,6 +313,7 @@ def test_keys(
 
 @router.post(
     "/{upstream_id}/keys/{key_id}/replace",
+    response_model=UpstreamKeyOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def replace_key(
@@ -319,6 +341,7 @@ def replace_key(
 
 @router.patch(
     "/{upstream_id}/keys/{key_id}",
+    response_model=UpstreamKeyOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def patch_key(
@@ -344,6 +367,7 @@ def patch_key(
 
 @router.delete(
     "/{upstream_id}/keys/{key_id}",
+    response_model=DeletedOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def delete_key(
@@ -361,6 +385,7 @@ def delete_key(
 
 @router.post(
     "/{upstream_id}/discover-models",
+    response_model=DiscoverModelsOut,
     dependencies=[Depends(require("upstreams:write"))],
 )
 def discover_models(
@@ -384,6 +409,7 @@ def discover_models(
 
 @router.post(
     "/{upstream_id}/import-models",
+    response_model=ImportModelsResultOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def import_models(
@@ -406,6 +432,7 @@ def import_models(
 
 @router.post(
     "/{upstream_id}/models/probe",
+    response_model=ModelProbeResultOut,
     dependencies=[Depends(require("upstream_models:write")), Depends(apply_queue_turn)],
 )
 def probe_models(
@@ -446,6 +473,7 @@ def probe_models(
 
 @router.get(
     "/{upstream_id}/models/test-results",
+    response_model=ModelTestResultsOut,
     dependencies=[Depends(require("upstream_models:read"))],
 )
 def model_test_results(
@@ -465,6 +493,7 @@ def model_test_results(
 
 @router.patch(
     "/batch",
+    response_model=UpstreamBatchResultOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def batch_upstreams(
@@ -481,6 +510,7 @@ def batch_upstreams(
 
 @router.delete(
     "/{upstream_id}",
+    response_model=DeletedOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def delete_upstream(
@@ -494,13 +524,16 @@ def delete_upstream(
     return {"deleted": upstream_id}
 
 
-@router.get("/{upstream_id}", dependencies=[Depends(require("upstreams:read"))])
+@router.get(
+    "/{upstream_id}", response_model=UpstreamOut, dependencies=[Depends(require("upstreams:read"))]
+)
 def get_upstream(upstream_id: str, session: Session = Depends(session_of)) -> dict:
     return _body(session, _load(session, upstream_id))
 
 
 @router.patch(
     "/{upstream_id}",
+    response_model=UpstreamOut,
     dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
 )
 def patch_upstream(
@@ -532,6 +565,7 @@ def patch_upstream(
 
 @router.get(
     "/{upstream_id}/transforms",
+    response_model=UpstreamTransformsResponseOut,
     dependencies=[Depends(require("transforms:read"))],
 )
 def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> dict:
@@ -543,6 +577,7 @@ def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> 
 
 @router.put(
     "/{upstream_id}/transforms",
+    response_model=UpstreamTransformsSavedOut,
     dependencies=[Depends(require("transforms:write")), Depends(apply_queue_turn)],
 )
 def put_transforms(
@@ -571,6 +606,7 @@ def put_transforms(
 
 @router.post(
     "/{upstream_id}/transforms/preview",
+    response_model=TransformPreviewOut,
     dependencies=[Depends(require("transforms:read"))],
 )
 def preview_transforms(
@@ -591,6 +627,7 @@ def preview_transforms(
 
 @router.post(
     "/{upstream_id}/transforms/sample",
+    response_model=TransformSampleResultOut,
     dependencies=[Depends(require("transforms:read"))],
 )
 def sample_transforms(
