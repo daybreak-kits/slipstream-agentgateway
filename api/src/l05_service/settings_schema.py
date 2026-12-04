@@ -10,7 +10,7 @@ module maps the public setting keys onto those columns.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 from l01_core.errors import AppError, ErrorCode
@@ -18,9 +18,9 @@ from l04_repo.orm import SettingsORM
 from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
-#: User preference themes; the profile route and the settings schema share one tuple.
-THEMES: tuple[str, ...] = ("light", "dark", "system")
-Theme = Literal[*THEMES]
+#: User preference themes; the literal type is the source, the tuple is derived from it.
+Theme = Literal["light", "dark", "system"]
+THEMES: tuple[str, ...] = get_args(Theme)
 ValueType = Literal["text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"]
 
 

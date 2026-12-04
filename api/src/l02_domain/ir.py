@@ -10,6 +10,7 @@ No gateway nouns: CEL compilation happens in l03_adapters.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal, get_args
 
 IR_VERSION = "v2"
 
@@ -37,7 +38,10 @@ GUARD_ACTIONS = ("mask", "reject", "audit")
 GUARD_SCOPES = ("systemPrompt", "messages", "toolOutput", "toolInput")
 BUILTIN_GUARD_RULES = ("ssn", "creditCard", "phoneNumber", "email", "caSin")
 GUARD_STREAMING = ("Disabled", "Enabled")
-MCP_TRANSPORTS = ("sse", "stdio", "http")
+#: MCP transports the gateway accepts; the literal type is the source, the tuple
+#: is derived so validation patterns and schema defaults cannot drift from it.
+MCPServerTransport = Literal["sse", "stdio", "http"]
+MCP_TRANSPORTS: tuple[str, ...] = get_args(MCPServerTransport)
 GUARD_KINDS = ("regex", "webhook")
 WEBHOOK_GUARD_ACTIONS = ("reject", "audit")
 WEBHOOK_FAILURE_MODES = ("failClosed", "failOpen")

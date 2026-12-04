@@ -537,7 +537,7 @@ def issue_key(
         actor=principal.username,
         action="issue_key",
         entity_id=issued.key_id,
-        detail="",
+        detail_json="",
     )
     save_and_apply(session, adapter, principal.username, reason="key-issue")
     return {
@@ -655,7 +655,7 @@ def rename_key(
         actor=principal.username,
         action="rename_key",
         entity_id=key_id,
-        detail=payload.name,
+        detail_json=payload.name,
     )
     session.commit()
     return _key_body(row)
@@ -684,7 +684,7 @@ def delete_key(
         actor=principal.username,
         action="delete_key",
         entity_id=key_id,
-        detail="",
+        detail_json="",
     )
     save_and_apply(session, adapter, principal.username, reason="key-delete")
 
@@ -714,7 +714,7 @@ def patch_key_status(
         actor=principal.username,
         action="set_key_status",
         entity_id=key_id,
-        detail=payload.status,
+        detail_json=payload.status,
     )
     save_and_apply(session, adapter, principal.username, reason=f"key-{payload.status}")
     return _key_body(row)
@@ -744,7 +744,7 @@ def rotate_key(
         actor=principal.username,
         action="rotate_key",
         entity_id=key_id,
-        detail="",
+        detail_json="",
     )
     save_and_apply(session, adapter, principal.username, reason="key-rotate")
     return {
@@ -788,7 +788,7 @@ def reveal_key(
         actor=principal.username,
         action="reveal_key",
         entity_id=key_id,
-        detail=json.dumps(
+        detail_json=json.dumps(
             {
                 "user_id": key.user_id,
                 "username": (owner.username or owner.name) if owner else "",

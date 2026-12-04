@@ -11,7 +11,7 @@ invalid rules never reach storage.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
     BaseModel,
@@ -21,7 +21,7 @@ from pydantic import (
     field_validator,
 )
 
-from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES
+from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES, MCPServerTransport
 from l05_service import availability
 from l05_service.rollout import RevisionStatus, TriggerKind
 from l05_service.settings_schema import Theme, WidgetKind
@@ -781,7 +781,7 @@ class McpServerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=64)
-    transport: Literal[*MCP_TRANSPORTS] = MCP_TRANSPORTS[0]
+    transport: MCPServerTransport = cast(MCPServerTransport, MCP_TRANSPORTS[0])
     host: str = ""
     url: str = ""
     port: int | None = Field(default=None, ge=1, le=65535)
