@@ -332,11 +332,6 @@ def assert_event_visible(
     )
 
 
-def assert_parent_allowed(session: Session, principal: Principal, parent_id: str) -> UserORM:
-    """The chosen parent must be inside the caller's scope (no re-parenting out)."""
-    return get_visible(session, principal, parent_id)
-
-
 def assert_can_grant_role(session: Session, principal: Principal, role_key: str) -> str:
     """Who may hand out which role (W10 ticket 44).
 

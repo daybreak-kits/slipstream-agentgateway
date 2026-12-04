@@ -515,7 +515,7 @@ def system_status(request: Request, session: Session = Depends(session_of)) -> d
 
     W10 票 55 只做加法：既有的 checked_at/backend_version/checks/notices 原样
     保留（W6 前端在用），另加 runtime（运行态与配置判定）与 startup（启动检查）。
-    W10 票 58：再加 jobs（六个后台任务的运行历史与退避状态）与 usage_pull
+    W10 票 58：再加 jobs（后台任务的运行历史与退避状态）与 usage_pull
     （日志回流的水位与间隔），供系统状态分区与通知中心共读。
     """
     payload = status_notice.read_status(session)

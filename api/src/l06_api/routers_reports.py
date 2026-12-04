@@ -22,7 +22,7 @@ overrides the range enum and one alone or an invalid pair is a 422. For
 timeseries/heatmap/flow neither param keeps the enum behaviour byte-identical;
 latency since W4-F reports the all-time calibre instead (0=全时段, payload
 "range" reads "all") so the log page can omit the window and stay aligned with
-/api/v1/logs. See _window_override.
+/api/v1/logs. See window_override.
 """
 
 from __future__ import annotations
@@ -83,16 +83,6 @@ def _range_window(range_key: str, to_ms: int, tz) -> tuple[int, int, str]:
 
 
 _AUTO_HOUR_SPAN_MS = 48 * 3_600_000
-
-
-def _window_override(from_ms: int | None, to_ms: int | None) -> tuple[int, int] | None:
-    """Explicit from_ms/to_ms millisecond window for latency/timeseries/heatmap/flow.
-
-    The rule now lives in l06_api.deps.window_override so overview, margin, the
-    four report routes and my-spend all answer a half window with the same 422
-    (spec 93).
-    """
-    return window_override(from_ms, to_ms)
 
 
 def _echo_range(range_key: str) -> str:
@@ -248,10 +238,10 @@ def latency(
     422; giving neither is now the all-time calibre (0=全时段, payload "range"
     reads "all") instead of the old 7d enum default, so the log page can omit
     the window and stay aligned with /api/v1/logs. An explicit range=... keeps
-    the enum behaviour. See _window_override.
+    the enum behaviour. See window_override.
     """
     zone = _timezone(session, tz)
-    override = _window_override(from_ms, to_ms)
+    override = window_override(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
     cache_key = _cache_key(
         "reports.latency", principal, visible, range=range, from_ms=from_ms, to_ms=to_ms, tz=tz
@@ -309,7 +299,7 @@ def timeseries(
     An explicit from_ms/to_ms pair (epoch ms) overrides the range enum; with
     bucket=auto a span <= 48h picks hour buckets and anything longer picks
     day buckets, while an explicit bucket parameter keeps winning over both.
-    Payload "range" reads "custom" for an explicit window. See _window_override.
+    Payload "range" reads "custom" for an explicit window. See window_override.
 
     totals always carries every key (shape stable across metric combinations);
     token口径: input_tokens is the cache-folded figure (input = net + cache), so
@@ -347,7 +337,7 @@ def timeseries(
     if cached is not None:
         return cached
     bucket_param = (bucket or "").strip().lower()
-    override = _window_override(from_ms, to_ms)
+    override = window_override(from_ms, to_ms)
     if override is not None:
         window_from, window_to = override
         range_key = "custom"
@@ -400,7 +390,7 @@ def heatmap(
     <= 7 days keeps the 7-row weekday×hour layout, longer spans use date×hour
     with one row per covered local day (the 30d/365d shape); max/total and the
     metric rules are unchanged. Payload "range" reads "custom" then.
-    See _window_override.
+    See window_override.
     """
     _validate_metric(metric)
     _require_metric_permission(principal, metric)
@@ -419,7 +409,7 @@ def heatmap(
     cached = report_cache.get(cache_key)
     if cached is not None:
         return cached
-    override = _window_override(from_ms, to_ms)
+    override = window_override(from_ms, to_ms)
     if override is not None:
         window_from, window_to = override
         range_key = "custom"
@@ -467,7 +457,7 @@ def flow(
     An explicit from_ms/to_ms pair (epoch ms) overrides the range enum and
     restricts the link aggregation to that window; the all-time default only
     survives when neither param is given. Payload "range" reads "custom" for
-    an explicit window. See _window_override.
+    an explicit window. See window_override.
 
     W6 ticket 17 adds optional narrowing for production-scale graphs; all three
     default to blank/0 and keep the payload byte-identical (collapse golden):
@@ -525,7 +515,7 @@ def flow(
     cached = report_cache.get(cache_key)
     if cached is not None:
         return cached
-    override = _window_override(from_ms, to_ms)
+    override = window_override(from_ms, to_ms)
     if override is not None:
         window_from, window_to = override
         range_key = "custom"

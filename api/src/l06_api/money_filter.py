@@ -89,7 +89,7 @@ class MoneyVisibilityMiddleware:
                     await send(start)
                 await send({"type": "http.response.body", "body": body})
                 return
-            cleaned = field_filter.filter_payload(
+            cleaned = field_filter.sanitize(
                 payload,
                 principal.permissions,
                 amount_micro=amount_class_for_scope(scope),

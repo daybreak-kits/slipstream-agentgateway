@@ -63,6 +63,7 @@ from l04_repo.orm import (
     UpstreamORM,
 )
 from l05_service.model_params import (
+    BOOL_FIELDS,
     INPUT_TYPES,
     MAX_TOKEN_LIMIT,
     OUTPUT_TYPES,
@@ -498,8 +499,6 @@ _BLANK_DEFAULTS = {
     "structured_output": False,
 }
 
-_BOOL_PARAM_KEYS = ("tool_call", "reasoning", "attachment", "structured_output")
-
 
 def _merge_limits(snapshots: list[SnapshotRow]) -> tuple[int, int]:
     """(max input, max output) over the duplicate group; 0 = undeclared.
@@ -549,7 +548,7 @@ def _merge_flags(snapshots: list[SnapshotRow]) -> dict[str, bool]:
     """Capability flags OR-ed over the duplicate group (True is authoritative)."""
     return {
         key: any(_params_of(snapshot).get(key) is True for snapshot in snapshots)
-        for key in _BOOL_PARAM_KEYS
+        for key in BOOL_FIELDS
     }
 
 
@@ -662,7 +661,7 @@ def _adopt_from_snapshots(
             _record(key, False)
 
     flags = _merge_flags(group)
-    for key in _BOOL_PARAM_KEYS:
+    for key in BOOL_FIELDS:
         if params[key] is not _BLANK_DEFAULTS[key]:
             _record(key, False)
         elif flags[key]:
@@ -837,7 +836,7 @@ def _merge_member_parameters(base: dict[str, Any], incoming: dict[str, Any]) -> 
     for key in ("input_types", "output_types"):
         if base[key] == _BLANK_DEFAULTS[key] and incoming[key] != _BLANK_DEFAULTS[key]:
             base[key] = list(incoming[key])
-    for key in _BOOL_PARAM_KEYS:
+    for key in BOOL_FIELDS:
         if base[key] is False and incoming[key] is True:
             base[key] = True
     if base["reasoning_level"] == "" and incoming["reasoning_level"]:

@@ -138,19 +138,3 @@ def sanitize(
         return value
 
     return scrub(payload)
-
-
-def filter_payload(
-    payload: Any,
-    permissions: frozenset[str] | set[str],
-    *,
-    amount_micro: CostClass | None = None,
-    attempt_upstream: bool = False,
-) -> Any:
-    """Central response filter; one call site (MoneyVisibilityMiddleware)."""
-    return sanitize(
-        payload,
-        permissions,
-        amount_micro=amount_micro,
-        attempt_upstream=attempt_upstream,
-    )

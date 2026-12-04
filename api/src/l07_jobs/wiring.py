@@ -1,11 +1,12 @@
 """Job wiring for the in-process background runner (PLAN §6).
 
-Six periodic jobs run inside the control-plane process: incremental usage pull
-(l05_service.usage_pull), cooldown expiry re-render (ADR-004), the ledger/balance
-reconcile (ADR-011), the daily request-log retention cleanup (ADR-021), the
-daily models.dev snapshot sync + adopt (W4-H) and the daily status check +
-notice (W6 ticket 08). The first two share one interval
-(``job_interval_seconds``); the four daily jobs keep their 24h registration
+Eight periodic jobs run inside the control-plane process: incremental usage pull
+(l05_service.usage_pull), cooldown expiry re-render (ADR-004), the deleted-model
+usage cleanup queue (W6 ticket 70), the ledger/balance reconcile (ADR-011), the
+daily request-log retention cleanup (ADR-021), the daily models.dev snapshot
+sync + adopt (W4-H), the daily fx-rate sync and the daily status check + notice
+(W6 ticket 08). The first three share one interval
+(``job_interval_seconds``); the five daily jobs keep their 24h registration
 interval and the runner anchors each of their passes to just after local
 midnight. The cleanup, models.dev and status-check jobs also self-gate on
 their jobs last-run record, so a restart or a second replica never repeats
@@ -28,6 +29,16 @@ from sqlalchemy.orm import sessionmaker
 
 from l01_core.settings import Settings, get_settings
 from l04_repo.orm import SettingsORM
+from l04_repo.repository import (
+    JOB_COOLDOWN_RERENDER,
+    JOB_DAILY_STATUS_CHECK,
+    JOB_FX_SYNC,
+    JOB_LOG_CLEANUP,
+    JOB_MODELS_DEV_SYNC,
+    JOB_RECONCILE,
+    JOB_USAGE_CLEANUP,
+    JOB_USAGE_PULL,
+)
 from l05_service import jobs_status
 from l07_jobs.cooldown_rerender import make_rerender_job
 from l07_jobs.fx_sync import FX_SYNC_INTERVAL_S, make_fx_sync_job
@@ -61,13 +72,13 @@ def update_periodic_interval(
 ) -> None:
     """Apply a settings-row interval change to a live runner (next pass onward)."""
     seconds = max(1.0, float(interval_seconds))
-    runner.update_interval("usage_pull", seconds)
+    runner.update_interval(JOB_USAGE_PULL, seconds)
     runner.update_interval(
-        "cooldown_rerender",
+        JOB_COOLDOWN_RERENDER,
         seconds,
         factory=make_rerender_job(session_factory, seconds),
     )
-    runner.update_interval("usage_cleanup", seconds)
+    runner.update_interval(JOB_USAGE_CLEANUP, seconds)
 
 
 # The API layer talks to this neutral callback instead of importing l07.
@@ -79,28 +90,28 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
     resolved = settings or get_settings()
     runner = JobRunner(session_factory=session_factory)
     interval = _db_job_interval(session_factory, float(resolved.job_interval_seconds))
-    runner.register("usage_pull", make_pull_job(session_factory, resolved), interval)
-    runner.register("cooldown_rerender", make_rerender_job(session_factory, interval), interval)
+    runner.register(JOB_USAGE_PULL, make_pull_job(session_factory, resolved), interval)
+    runner.register(JOB_COOLDOWN_RERENDER, make_rerender_job(session_factory, interval), interval)
     runner.register(
-        "reconcile",
+        JOB_RECONCILE,
         make_reconcile_job(session_factory, resolved),
         float(RECONCILE_INTERVAL_S),
         daily=True,
     )
     runner.register(
-        "log_cleanup",
+        JOB_LOG_CLEANUP,
         make_cleanup_job(session_factory, resolved),
         float(LOG_CLEANUP_INTERVAL_S),
         daily=True,
     )
     runner.register(
-        "models_dev_sync",
+        JOB_MODELS_DEV_SYNC,
         make_models_dev_job(session_factory, resolved),
         float(MODELS_DEV_INTERVAL_S),
         daily=True,
     )
     runner.register(
-        "fx_sync",
+        JOB_FX_SYNC,
         make_fx_sync_job(session_factory, resolved),
         float(FX_SYNC_INTERVAL_S),
         daily=True,
@@ -108,12 +119,12 @@ def build_runner(session_factory: sessionmaker, settings: Settings | None = None
     # W6 ticket 70: drains the deleted-model usage cleanup queue promptly; the
     # batch inside the pass keeps one huge scope from blocking the database.
     runner.register(
-        "usage_cleanup",
+        JOB_USAGE_CLEANUP,
         make_usage_cleanup_job(session_factory),
         interval,
     )
     runner.register(
-        "daily_status_check",
+        JOB_DAILY_STATUS_CHECK,
         make_status_check_job(session_factory, resolved),
         float(STATUS_CHECK_INTERVAL_S),
         daily=True,

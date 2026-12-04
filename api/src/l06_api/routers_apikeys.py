@@ -196,7 +196,7 @@ def create_user(
     role_key = roles.require_role(session, payload.role or rbac.BUILTIN_ROLE_CUSTOMER)
     role_key = user_tree.assert_can_grant_role(session, principal, role_key)
     if payload.parent_user_id:
-        parent = user_tree.assert_parent_allowed(session, principal, payload.parent_user_id)
+        parent = user_tree.get_visible(session, principal, payload.parent_user_id)
     elif user_tree.has_global_scope(principal):
         parent = user_tree.ensure_root_user(session)
     else:
@@ -362,7 +362,7 @@ def update_user(
                 raise AppError(ErrorCode.FORBIDDEN, "只有管理用户可以把用户挂到根用户下")
             new_parent_id = user_tree.ensure_root_user(session).id
         else:
-            user_tree.assert_parent_allowed(session, principal, payload.parent_user_id)
+            user_tree.get_visible(session, principal, payload.parent_user_id)
             new_parent_id = payload.parent_user_id
             user_tree.assert_no_cycle(session, row.id, new_parent_id)
         row.parent_user_id = new_parent_id

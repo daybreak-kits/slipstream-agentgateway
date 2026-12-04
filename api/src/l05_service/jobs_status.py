@@ -1,4 +1,4 @@
-"""Read models for the six scheduled jobs and the usage-pull watermark.
+"""Read models for the scheduled jobs and the usage-pull watermark.
 
 The runner (ticket 58) persists run history and backoff on the jobs row, so the
 console needs no new table: the system-status page and the notification center
@@ -27,6 +27,7 @@ JOB_LABELS: dict[str, str] = {
     "reconcile": "余额与流水对账",
     "log_cleanup": "日志保留清理",
     "models_dev_sync": "模型目录同步",
+    "usage_cleanup": "用量清理",
     "daily_status_check": "每日状态检查",
     "fx_sync": "汇率同步",
 }
@@ -107,7 +108,7 @@ def job_payload(session: Session, job: str) -> dict[str, Any]:
 
 
 def jobs_payload(session: Session) -> list[dict[str, Any]]:
-    """All six jobs in display order (a fixed list, unlike a DB listing)."""
+    """Every scheduled job in display order (a fixed list, unlike a DB listing)."""
     return [job_payload(session, job) for job in JOB_LABELS]
 
 
