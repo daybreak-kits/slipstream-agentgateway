@@ -1551,7 +1551,14 @@ check(
     // 状态信息不能跟着列一起消失：名字旁出图标，周期规则摘要搬进名字格。
     expect(upstreamSlice.includes("StatusIcon"), "上游模型名旁必须挂状态图标（normal 不出图标）");
     expect(publicSlice.includes("StatusIcon"), "公开模型名旁必须挂状态图标");
-    expect(upstreamSlice.includes("周期："), "周期规则摘要必须保留（随状态列删除搬到模型名下方）");
+    expect(
+      !upstreamSlice.includes("周期："),
+      "周期冷却不再在表格里另起文字行：改为状态图标常驻 + 悬停两行详情",
+    );
+    expect(
+      upstreamSlice.includes("schedule={periodic ? ruleSummary(periodic) : undefined}"),
+      "周期规则摘要必须挂到状态图标的悬停详情（schedule 传入）",
+    );
   },
 );
 
@@ -1586,6 +1593,37 @@ check(
     const unknown = render(createElement(StatusIcon, { kind: "unknown" }));
     expect(unknown.includes('data-status-icon="unknown"'), "未知态必须渲染 unknown 状态图标");
     expect(unknown.includes('aria-label="状态未知"'), "未知态悬浮文案必须是「状态未知」");
+
+    const standby = render(
+      createElement(StatusIcon, { kind: "normal", schedule: "每周 周一 14:00 至 18:00" }),
+    );
+    expect(
+      standby.includes('data-status-icon="cooling-standby"'),
+      "配置了周期冷却的正常模型必须常驻待命图标（窗口外灰色，不再等冷却才出现）",
+    );
+    expect(standby.includes("data-cooldown-standby=\"true\""), "待命图标必须带 data-cooldown-standby 标记");
+    expect(standby.includes("text-neutral-text"), "待命图标必须是中性灰（未到冷却计划）");
+    expect(
+      standby.includes("当前状态：正常") && standby.includes("冷却周期：每周 周一 14:00 至 18:00"),
+      "周期冷却的悬停详情必须是两行：当前状态 / 冷却周期，实际：" + standby,
+    );
+
+    const coolingWithSchedule = render(
+      createElement(StatusIcon, {
+        kind: "cooling",
+        cooldownUntilMs: 1795000000000,
+        schedule: "每周 周一 14:00 至 18:00",
+      }),
+    );
+    expect(
+      coolingWithSchedule.includes("text-info-text"),
+      "窗口内图标用当前状态色（info），不是灰色",
+    );
+    expect(
+      coolingWithSchedule.includes("当前状态：冷却中，") &&
+        coolingWithSchedule.includes("冷却周期：每周 周一 14:00 至 18:00"),
+      "窗口内的悬停详情同样两行",
+    );
   },
 );
 

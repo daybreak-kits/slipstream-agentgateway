@@ -131,11 +131,6 @@ export interface ChargeEntry {
   cost_micro?: number | null;
 }
 
-/** 待补价：/api/v1/unpriced → {cost, charge} */
-export interface UnpricedList {
-  cost: CostEntry[];
-  charge: ChargeEntry[];
-}
 
 export type ConfigRevision = ConfigRevisionOut;
 export type AuditLog = AuditLogOut;
@@ -167,15 +162,6 @@ export type TransformSampleSnapshot = TransformSampleSnapshotOut;
 export type TransformSampleResult = TransformSampleResultOut;
 
 export type SettingItem = SettingItemOut;
-/** 运营设置页的旧账号视图（mock 域仍在用，走批次 4 清除）。 */
-export interface AdminAccount {
-  id: string;
-  username: string;
-  role: "admin" | "customer" | "reseller";
-  enabled: boolean;
-  created_at: string;
-  last_login_at: string | null;
-}
 
 export type ConnectionInfo = ConnectionOut;
 

@@ -243,13 +243,13 @@ function UpstreamTab() {
               >
                 {row.name}
               </span>
-              <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
+              <StatusIcon
+                kind={modelStatusKind(row)}
+                cooldownUntilMs={coolingUntil(row)}
+                schedule={periodic ? ruleSummary(periodic) : undefined}
+              />
             </div>
             <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
-            {/* 周期规则摘要随状态列一起搬到这里：它不是启停的重复信息，删列不能连带丢掉。 */}
-            {periodic ? (
-              <div className="text-2xs text-faint">周期：{ruleSummary(periodic)}</div>
-            ) : null}
           </div>
         );
       },

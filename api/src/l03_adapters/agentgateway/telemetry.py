@@ -38,6 +38,8 @@ from l01_core.timeutil import now_ms
 from l02_domain.models import AttemptSink, RequestAttempt
 from l03_adapters.agentgateway.otel import DecodedSpan, OtlpDecodeError, decode_trace_export
 
+from .correlation import attempt_key
+
 logger = logging.getLogger("slipstream.agentgateway.telemetry")
 
 #: Historical loopback constant; the effective bind address now comes from
@@ -167,6 +169,32 @@ def resolve_upstream(http_path: str) -> str:
 
 #: AG's fixed outbound category for a real upstream model call (E19). Guardrail
 #: callbacks and internal round-trips are client spans with another kind/path.
+def _owning_root(
+    span: DecodedSpan,
+    servers_by_trace: dict[str, dict[str, DecodedSpan]],
+    by_id: dict[tuple[str, str], DecodedSpan],
+) -> DecodedSpan | None:
+    """Walk parent links up to the server span that owns this client call.
+
+    One trace can carry several server roots when the client reuses its trace id
+    (W3C trace context allows it), so the parent chain is the only reliable
+    owner. A broken chain falls back to the trace's single root (old exporters)
+    and otherwise to no root at all, which keeps the bare trace id as key.
+    """
+    parent = span.parent_span_id
+    for _ in range(32):
+        if not parent:
+            break
+        candidate = by_id.get((span.trace_id, parent))
+        if candidate is None:
+            break
+        if candidate.kind == "server":
+            return candidate
+        parent = candidate.parent_span_id
+    servers = servers_by_trace.get(span.trace_id, {})
+    return next(iter(servers.values())) if len(servers) == 1 else None
+
+
 PRIMARY_OUTBOUND_KIND = "Primary"
 #: Paths of gateway-internal client spans that are not upstream attempts.
 _INTERNAL_RESPONSE_PATHS = frozenset({"/response"})
@@ -214,28 +242,36 @@ def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
     model; each client span carries its own access point, requested model,
     status, error and duration. The response-reported model is never used here.
     """
-    roots: dict[str, DecodedSpan] = {}
-    clients: dict[str, list[DecodedSpan]] = {}
+    servers_by_trace: dict[str, dict[str, DecodedSpan]] = {}
+    by_id: dict[tuple[str, str], DecodedSpan] = {}
     for span in spans:
         if not span.trace_id:
             continue
+        by_id[(span.trace_id, span.span_id)] = span
         if span.kind == "server":
-            roots.setdefault(span.trace_id, span)
-        elif span.kind == "client":
-            clients.setdefault(span.trace_id, []).append(span)
+            servers_by_trace.setdefault(span.trace_id, {})[span.span_id] = span
+    chains: dict[tuple[str, str], list[DecodedSpan]] = {}
+    for span in spans:
+        if span.kind != "client" or not span.trace_id:
+            continue
+        if not _is_real_upstream_call(span):
+            continue
+        root = _owning_root(span, servers_by_trace, by_id)
+        root_span_id = root.span_id if root is not None else ""
+        chains.setdefault((span.trace_id, root_span_id), []).append(span)
     attempts: list[RequestAttempt] = []
-    for trace_id, spans_for_trace in clients.items():
-        root = roots.get(trace_id)
+    for (trace_id, root_span_id), spans_for_request in chains.items():
+        root = servers_by_trace.get(trace_id, {}).get(root_span_id) if root_span_id else None
         root_model = _request_model(root)
         ordered = sorted(
-            (span for span in spans_for_trace if _is_real_upstream_call(span)),
+            spans_for_request,
             key=lambda span: (span.start_ms, span.span_id),
         )
         for index, span in enumerate(ordered, start=1):
             status_code = span.http_status
             attempts.append(
                 RequestAttempt(
-                    correlation_key=trace_id,
+                    correlation_key=attempt_key(trace_id, root_span_id),
                     attempt_no=index,
                     upstream_ref=resolve_upstream(span.http_path) or span.http_path,
                     model=_request_model(span) or root_model,

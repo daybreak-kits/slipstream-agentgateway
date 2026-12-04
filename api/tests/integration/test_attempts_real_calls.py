@@ -15,6 +15,7 @@ from sqlalchemy import select
 from tests.conftest import seed_channel
 from tests.otlp_builder import (
     BASE_NS,
+    ROOT_SPAN_ID,
     TRACE_ID,
     attempt_root_span,
     export,
@@ -28,6 +29,8 @@ from l05_service.attempts import build_attempt_sink
 from l05_service.usage_ingest import ingest_usage_events
 
 CONTENT_TYPE = "application/x-protobuf"
+#: request_logs 与 request_attempts 的 join 键：trace + 服务端根 span（ADR-028 修订）。
+CHAIN_KEY = f"{TRACE_ID}:{ROOT_SPAN_ID}"
 _MS = 1_000_000
 EVENT_ID = "evt_real_calls"
 
@@ -94,7 +97,7 @@ def test_receiver_and_api_expose_only_real_upstream_calls(client, engine_and_ses
             1_800_000_000_004,
         ]
         assert [row.outcome for row in rows] == ["ok", "error"]
-        assert {row.correlation_key for row in rows} == {TRACE_ID}
+        assert {row.correlation_key for row in rows} == {CHAIN_KEY}
 
         ingest_usage_events(
             session,
@@ -106,14 +109,14 @@ def test_receiver_and_api_expose_only_real_upstream_calls(client, engine_and_ses
                     duration_ms=20,
                     http_status=200,
                     public_model="flagship",
-                    correlation_key=TRACE_ID,
+                    correlation_key=CHAIN_KEY,
                 )
             ],
         )
         session.commit()
 
     body = client.get(f"/api/v1/logs/{EVENT_ID}/attempts").json()
-    assert body["correlation_key"] == TRACE_ID
+    assert body["correlation_key"] == CHAIN_KEY
     assert [attempt["attempt"] for attempt in body["attempts"]] == [1, 2]
     assert [attempt["model"] for attempt in body["attempts"]] == ["up-a-model", "up-b-model"]
     assert [attempt["status_code"] for attempt in body["attempts"]] == [200, 503]

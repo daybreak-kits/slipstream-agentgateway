@@ -57,18 +57,32 @@ def _fetch_one(row: dict):
         conn.close()
 
 
-def test_usage_reader_normalizes_correlation_key_from_trace_id() -> None:
+def test_usage_reader_keys_the_chain_by_trace_and_root_span() -> None:
     event = _fetch_one(
         {
             "id": "evt_1",
             "started_at": "2026-11-19T16:33:34.791243+00:00",
             "trace_id": "12379ecdbe383b2adf77ac4b61fa6898",
+            "span_id": "3614b578e3f41fbb",
             "http_status": 200,
         }
     )
-    # The neutral join key survives; the wire column name stays adapter-internal.
-    assert event.correlation_key == "12379ecdbe383b2adf77ac4b61fa6898"
+    # Trace ids repeat across requests (W3C session traces), so the per-request
+    # root span id is part of the join key; wire column names stay adapter-internal.
+    assert event.correlation_key == "12379ecdbe383b2adf77ac4b61fa6898:3614b578e3f41fbb"
     assert '"trace_id": "12379ecdbe383b2adf77ac4b61fa6898"' in event.raw_json
+
+
+def test_usage_reader_falls_back_to_the_trace_id_without_a_span_id() -> None:
+    event = _fetch_one(
+        {
+            "id": "evt_1b",
+            "started_at": "2026-11-19T16:33:34.791243+00:00",
+            "trace_id": "12379ecdbe383b2adf77ac4b61fa6898",
+            "http_status": 200,
+        }
+    )
+    assert event.correlation_key == "12379ecdbe383b2adf77ac4b61fa6898"
 
 
 def test_usage_reader_decodes_requested_model_from_wire_attributes() -> None:

@@ -15,6 +15,7 @@ from __future__ import annotations
 from tests.conftest import seed_channel
 from tests.otlp_builder import (
     BASE_NS,
+    ROOT_SPAN_ID,
     TRACE_ID,
     attempt_root_span,
     export,
@@ -100,7 +101,7 @@ def test_each_attempt_keeps_its_own_access_point_model_status_and_duration() -> 
     assert first.duration_ms == 7
     assert first.started_at_ms == BASE_NS // _MS + 10
     assert first.outcome == "error"
-    assert first.correlation_key == TRACE_ID
+    assert first.correlation_key == f"{TRACE_ID}:{ROOT_SPAN_ID}"
 
     assert second.upstream_ref == "/up-b/v1/chat/completions"
     # The root request model, never the routed response name ("answer-model").
@@ -116,6 +117,33 @@ def test_root_response_name_is_never_used_as_the_attempt_model() -> None:
         upstream_call_span("aa" * 8, path="/up-a/v1/chat/completions"),
     )
     assert [attempt.model for attempt in attempts] == [""]
+
+
+def test_one_trace_with_two_server_roots_keeps_two_chains() -> None:
+    """W3C lets a client reuse a trace id for a whole session.
+
+    The opencode client did: 661 gateway requests shared 89 traces, one trace
+    carrying 77 requests. Grouping by trace id merged them into a single chain
+    and the console reported retries that never happened; the root span id keeps
+    one chain per HTTP request.
+    """
+    second_root = "ee" * 8
+    attempts = _attempts(
+        attempt_root_span(),
+        attempt_root_span(span_id=second_root),
+        upstream_call_span("aa" * 8, path="/up-a/v1/chat/completions", status=200),
+        upstream_call_span(
+            "bb" * 8,
+            path="/up-b/v1/chat/completions",
+            status=502,
+            parent_span_id=second_root,
+        ),
+    )
+
+    assert [(a.correlation_key, a.attempt_no, a.status_code) for a in attempts] == [
+        (f"{TRACE_ID}:{ROOT_SPAN_ID}", 1, 200),
+        (f"{TRACE_ID}:{second_root}", 1, 502),
+    ]
 
 
 def test_attempts_without_a_correlation_key_are_not_written(engine_and_sessionmaker) -> None:

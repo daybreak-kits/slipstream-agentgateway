@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
-from tests.otlp_builder import TRACE_ID, e19_export
+from tests.otlp_builder import ROOT_SPAN_ID, TRACE_ID, e19_export
 
 from l02_domain.models import RequestAttempt, UsageEvent
 from l03_adapters.agentgateway import telemetry
@@ -57,7 +57,7 @@ def test_telemetry_app_decodes_e19_export_into_normalized_attempts():
         "/fail500/chat/completions",
         "/ok/chat/completions",
     ]
-    assert {attempt.correlation_key for attempt in captured} == {TRACE_ID}
+    assert {attempt.correlation_key for attempt in captured} == {f"{TRACE_ID}:{ROOT_SPAN_ID}"}
     assert {attempt.adapter_id for attempt in captured} == {"agentgateway"}
     assert {attempt.model for attempt in captured} == {"mock-model"}
 

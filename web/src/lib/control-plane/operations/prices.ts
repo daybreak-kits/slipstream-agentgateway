@@ -64,14 +64,3 @@ export interface PricesOperations {
   importPrices(body: PriceImportFile): Promise<PriceImportResult>;
 }
 
-/**
- * 未定价条目（ticket 17 口径）：成本/花费两侧待补价行。
- *
- * 后端 GET /api/v1/unpriced 已退役（见 api/src/l06_api/routers_billing.py 头部注释），
- * 没有对应的 response_model，故无契约类型；本导出目前全仓无引用，保留以免破坏
- * 潜在调用点（types.ts 的同名类型是账单域在用，二者不是同一形状）。
- */
-export interface UnpricedList {
-  cost: Array<Record<string, unknown>>;
-  charge: Array<Record<string, unknown>>;
-}

@@ -136,7 +136,9 @@ def test_frontend_role_constants_only_contain_new_keys() -> None:
 
     auth_types = _read(WEB_SRC / "types.ts")
     assert 'role: "admin" | "agent" | "user"' not in auth_types
-    assert 'role: "admin" | "customer" | "reseller"' in auth_types
+    # 旧管理员视图（AdminAccount）已随 ADR-019 删除：角色键不再由手写类型声明，
+    # 生成契约只暴露 role: string，枚举以 users.tsx 的 ROLE 列表为准（上面已断言）。
+    assert "AdminAccount" not in auth_types
 
 
 def test_generated_contract_has_no_retired_role_key_literals() -> None:

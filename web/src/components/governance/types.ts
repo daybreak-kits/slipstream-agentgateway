@@ -3,26 +3,6 @@
 /** 角色 key 由后端 admin_roles 决定：内置 admin/customer/reseller，可加自定义角色。 */
 export type AdminRole = string;
 
-/** 旧管理员接口列表的返回项（ADR-019 后该接口已删除；后端无 created_at 字段）。 */
-export interface AdminAccount {
-  id: string;
-  username: string;
-  role: AdminRole;
-}
-
-/** 旧管理员接口的创建请求体（ADR-019 后该接口已删除）。 */
-export interface AdminCreateInput {
-  username: string;
-  password: string;
-  role: AdminRole;
-}
-
-/** 旧管理员接口的更新请求体（ADR-019 后该接口已删除）：登录名不可改，只接受角色与密码。 */
-export interface AdminPatchInput {
-  role?: AdminRole;
-  password?: string;
-}
-
 /** GET /api/v1/users 的返回项（用户平台里的用户 = API 消费者，金额单位 micro）。 */
 export interface ConsumerUser {
   id: string;

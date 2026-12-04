@@ -175,10 +175,13 @@ export function SingleCooldownFields({
   pending,
   onSubmit,
   onDirtyChange,
+  resetSignal,
 }: {
   pending: boolean;
   onSubmit: (deadline: number, note: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** 保存成功后由抽屉自增：清掉自由输入，避免已保存的草稿继续算「未保存」。 */
+  resetSignal?: number;
 }) {
   const { mode: timezone } = useTimezone();
   const [preset, setPreset] = useState<number | null>(DEFAULT_COOLDOWN_HOURS);
@@ -193,6 +196,10 @@ export function SingleCooldownFields({
   const invalid = !Number.isFinite(deadline) || deadline <= Date.now();
   // 草稿守卫只看自由输入（自定义时刻/原因）：预设一键可恢复，不当作未保存草稿。
   const dirty = custom !== "" || note !== "";
+  useEffect(() => {
+    setCustom("");
+    setNote("");
+  }, [resetSignal]);
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -271,6 +278,7 @@ export function PeriodicCooldownFields({
   onSubmit,
   onRemoveRule,
   onDirtyChange,
+  resetSignal,
 }: {
   scope: string;
   scopeId: string;
@@ -279,6 +287,8 @@ export function PeriodicCooldownFields({
   onSubmit: (input: PeriodicCooldownInput) => void;
   onRemoveRule: (ruleId: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** 保存成功后由抽屉自增：表单回默认值，否则已保存的窗口继续算「未保存」。 */
+  resetSignal?: number;
 }) {
   const [recurrence, setRecurrence] = useState<Exclude<CooldownRecurrence, "once">>("daily");
   const [start, setStart] = useState("02:00");
@@ -300,6 +310,14 @@ export function PeriodicCooldownFields({
     !timePattern.test(end) ||
     (recurrence === "weekly" && days.length === 0) ||
     (recurrence === "monthly" && (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31));
+  useEffect(() => {
+    setRecurrence("daily");
+    setStart("02:00");
+    setEnd("04:00");
+    setDays([1]);
+    setDayOfMonth("1");
+    setNote("");
+  }, [resetSignal]);
   // 守卫口径与 useState 初值一致：改了任何默认项即视为草稿。
   const dirty =
     recurrence !== "daily" ||

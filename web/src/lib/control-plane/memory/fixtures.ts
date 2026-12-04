@@ -5,7 +5,6 @@ import { ADAPTER_DEFAULT_PORT } from "@/lib/gateway-ports";
 import { mockWire } from "./mock-wire";
 
 import type {
-  AdminAccount,
   ApiKey,
   AuditLog,
   AvailabilityRule,
@@ -18,7 +17,6 @@ import type {
   PublicModel,
   PublicModelPrice,
   SettingItem,
-  UnpricedList,
   Upstream,
   UpstreamModel,
   UpstreamTransforms,
@@ -905,37 +903,6 @@ export const chargePrices: ChargePrice[] = [
   },
 ];
 
-export const unpricedRows: UnpricedList = {
-  cost: [
-    {
-      id: "ce_5020",
-      gateway_event_id: "gev_9020",
-      upstream_model_id: "um_90",
-      input_tokens: 912,
-      output_tokens: 233,
-      amount_micro: 0,
-      currency: "USD",
-      price_version_id: null,
-      status: "unpriced",
-    },
-  ],
-  charge: [
-    {
-      id: "ch_7015",
-      gateway_event_id: "gev_9015",
-      user_id: "eu_02",
-      public_model_id: "pm_90",
-      input_tokens: 22100,
-      output_tokens: 1902,
-      amount_micro: 0,
-      currency: "USD",
-      price_version_id: null,
-      status: "unpriced",
-    },
-  ],
-};
-
-/** 配置版本：默认列表只展示 trigger=manual；演示数据里还留了自动调整与回滚各一条。 */
 export const configRevisions: ConfigRevision[] = [
   {
     id: "cr_04",
@@ -1677,37 +1644,6 @@ export const sampleTransforms: UpstreamTransforms = {
 };
 
 /** 旧管理员接口 mock（ADR-019 后由统一用户表取代）：仅保留读取桩，角色键与 admin_roles 对齐。 */
-export const adminAccounts: AdminAccount[] = [
-  {
-    id: "ad_01",
-    username: "legacy-admin",
-    role: "admin",
-    enabled: true,
-    created_at: "2026-10-01T08:00:00",
-    last_login_at: "2026-11-17T02:00:00",
-  },
-  {
-    id: "ad_02",
-    username: "ops-admin",
-    role: "admin",
-    enabled: true,
-    created_at: "2026-10-12T08:00:00",
-    last_login_at: "2026-11-16T23:30:00",
-  },
-  {
-    id: "ad_03",
-    username: "audit-viewer",
-    role: "customer",
-    enabled: false,
-    created_at: "2026-11-01T08:00:00",
-    last_login_at: null,
-  },
-];
-
-/**
- * ADR-019 统一用户表（GET /api/v1/users 与 /api/v1/users/tree 同行形，见 UserTreeNode）。
- * 每个用户都是登录账号（W7）：username 非空即表示可登录，没有「无登录帐户」的行。
- */
 export const mockUsers: UserTreeNode[] = [
   {
     id: "eu_01",

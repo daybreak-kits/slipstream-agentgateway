@@ -26,6 +26,7 @@ from typing import Any
 
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.models import UsageEvent
+from l03_adapters.agentgateway.correlation import attempt_key
 from l03_adapters.agentgateway.providers import PROTOCOL_PROVIDER_NAMES
 from l03_adapters.spi import UsageCursor, UsagePage
 
@@ -302,7 +303,10 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         # verdict stays None and the system falls back to its own TTFT rule.
         is_stream=_stream_verdict(raw),
         # Wire column trace_id is the correlation key the attempts chain joins on.
-        correlation_key=str(row["trace_id"] or "") if "trace_id" in keys else "",
+        correlation_key=attempt_key(
+            str(row["trace_id"] or "") if "trace_id" in keys else "",
+            str(row["span_id"] or "") if "span_id" in keys else "",
+        ),
     )
 
 

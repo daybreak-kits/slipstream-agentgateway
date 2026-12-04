@@ -305,6 +305,8 @@ export function UpstreamModelDrawer({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // 冷却草稿（自定义时刻/原因/周期窗口）也算未保存：关闭时一并提示。
   const [cooldownDraftDirty, setCooldownDraftDirty] = useState(false);
+  // 冷却保存成功后自增：让表单回默认值，已保存的窗口不再算未保存草稿。
+  const [cooldownFormEpoch, setCooldownFormEpoch] = useState(0);
   const [cooldownMode, setCooldownMode] = useState<CooldownMode>("single");
 
   // 冷却数据：规则可读才预判互斥；不可读时面板降级，冲突交给后端 409 兜底。
@@ -348,7 +350,12 @@ export function UpstreamModelDrawer({
         note,
         ...(liveRow?.version !== undefined ? { version: liveRow.version } : {}),
       },
-      { onSuccess: refreshCooldown },
+      {
+        onSuccess: () => {
+          refreshCooldown();
+          setCooldownFormEpoch((epoch) => epoch + 1);
+        },
+      },
     );
   };
   const createPeriodic = useMutation({
@@ -364,6 +371,7 @@ export function UpstreamModelDrawer({
     onSuccess: () => {
       announceSaveApplied("周期冷却已设置");
       refreshCooldown();
+      setCooldownFormEpoch((epoch) => epoch + 1);
     },
     onError: (e: Error) => announceSaveFailed(e, conflictDescription(e, timezone)),
   });
@@ -739,6 +747,7 @@ export function UpstreamModelDrawer({
                       pending={availability.isPending}
                       onSubmit={setSingleCooldown}
                       onDirtyChange={setCooldownDraftDirty}
+                      resetSignal={cooldownFormEpoch}
                     />
                   }
                   periodicForm={
@@ -750,6 +759,7 @@ export function UpstreamModelDrawer({
                       onSubmit={(input) => createPeriodic.mutate(input)}
                       onRemoveRule={(ruleId) => removePeriodic.mutate(ruleId)}
                       onDirtyChange={setCooldownDraftDirty}
+                      resetSignal={cooldownFormEpoch}
                     />
                   }
                 />

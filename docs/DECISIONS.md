@@ -563,6 +563,8 @@
 
 **后果**：request_attempts 取代 trace_spans（旧表不迁移，历史路由链丢失）；l05/l06 不再 import OTel 接收器；AG 适配器仍会监听一个 loopback 端口（AG 1.7 只支持 push OTLP，E19 已证没有其它可靠的逐次尝试上游身份来源），这是适配器边界内的代价；若要求系统绝对零新增监听端口，只能放弃逐次尝试链。AG 能力矩阵以 observe.request_attempts 暴露，其它适配器无该能力时 UI 隐藏路由链。
 
+**修订注记（2026-12-04）**：`correlation_key` 由裸 `trace_id` 改为 `trace_id:根 span_id`。W3C trace context 允许客户端整会话复用同一 trace id（实测 opencode 连续多次独立请求共用 trace、span 各异），只按 trace 归并会把独立请求误算成同一次请求的多次重试（日志页「尝试 3 次」但每轮都 200）。适配器改为按 server 根 span 分组，`request_logs` 侧用同一根 span_id（AG 的 `request_logs.span_id`）拼键；无 span 的旧行退回裸 trace id。历史 attempts 行仍是裸 trace 键，不会与新日志 join，保留期后自然过期。
+
 ## ADR-029 系统与数据面边界：系统层只依赖标准接口与领域事实
 
 - 状态：已定（2026-11-21，W6 ticket 01；把历史 PLAN 与 ADR-001/006 的口头原则升级为可执行契约）。ticket 06 收口复核（2026-11-21）：基线 8 条泄漏全部清零，import-lint 默认即强制（`--strict` 为等价别名），词表门禁扩展覆盖契约出参中性词表，legacy `gateway_usage_events.trace_id` 列退役。
