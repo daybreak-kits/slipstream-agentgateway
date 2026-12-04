@@ -67,10 +67,6 @@ def ensure_unique_name(session: Session, orm_class: Any, name: str) -> None:
         )
 
 
-#: Kept for existing internal call sites.
-_ensure_unique_name = ensure_unique_name
-
-
 def _audit(
     session: Session,
     *,
@@ -322,7 +318,7 @@ def create_public_model(
     """Alias-layer entry; routing_mode selects failover/weighted/conditional (ADR-014)."""
     from l02_domain.ir import ROUTING_MODES
 
-    _ensure_unique_name(session, PublicModelORM, name)
+    ensure_unique_name(session, PublicModelORM, name)
     if routing_mode not in ROUTING_MODES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,

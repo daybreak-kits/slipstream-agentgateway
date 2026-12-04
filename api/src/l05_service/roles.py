@@ -196,7 +196,7 @@ def create_role(
                 ErrorCode.VALIDATION_ERROR,
                 "角色标识须为 3-32 位小写字母/数字/下划线且以字母开头",
             )
-        if candidate in rbac.RESERVED_ROLE_KEYS or role_exists(session, candidate):
+        if candidate in rbac.BUILTIN_ROLE_KEYS or role_exists(session, candidate):
             raise AppError(ErrorCode.CONFLICT, f"角色标识已保留或存在: {candidate}")
     else:
         candidate = _generate_key(session)

@@ -53,7 +53,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.repository import get_settings_row
-from l05_service import money, prices
+from l05_service import prices
 
 MIN_PERCENTILE_SAMPLES = 5
 DEFAULT_TIMEZONE = "Asia/Shanghai"
@@ -74,7 +74,6 @@ METRIC_ALIASES = {
 }
 _MONEY_METRICS = frozenset({"cost_micro", "charge_micro"})
 _RANGE_DAYS = {"7d": 7, "30d": 30, "365d": 365}
-_MICRO = money.MICRO
 _OTHER_PREFIX = "other:"
 _FLOW_STAGES: tuple[tuple[str, str], ...] = (
     ("user", "用户"),

@@ -67,7 +67,6 @@ def _cache_key(
 
 
 _RANGES_MS = {"7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000}
-_ESTIMATE_NOTE = aggregates.ESTIMATE_NOTE
 _HEATMAP_RANGES = ("7d", "30d", "365d")
 
 
@@ -222,7 +221,7 @@ def overview(
         "latency_p95_ms": flat["latency_p95_ms"],
         "ttft_p50_ms": flat["ttft_p50_ms"],
         "latency": bundle["latency"],
-        "estimate_note": _ESTIMATE_NOTE,
+        "estimate_note": aggregates.ESTIMATE_NOTE,
     }
     return report_cache.put(cache_key, payload)
 
@@ -278,7 +277,7 @@ def latency(
             to_ms=window_to,
             visible_ids=visible,
         ),
-        "estimate_note": _ESTIMATE_NOTE,
+        "estimate_note": aggregates.ESTIMATE_NOTE,
     }
     return report_cache.put(cache_key, payload)
 

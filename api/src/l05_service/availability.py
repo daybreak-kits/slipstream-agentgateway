@@ -75,8 +75,6 @@ EVALUATOR_SCOPES = (
     SCOPE_PUBLIC_MODEL,
     SCOPE_MODEL_TARGET,
 )
-#: Scopes accepted by the create payload (schemas.RuleCreate).
-CREATABLE_SCOPES = EVALUATOR_SCOPES
 #: Scopes that own a ``cooldown_until_ms`` projection column.
 MODEL_SCOPES = (SCOPE_UPSTREAM_MODEL, SCOPE_PUBLIC_MODEL)
 #: Note used by the idempotent migration that adopts a legacy row deadline.
@@ -785,10 +783,10 @@ def validate_rule_payload(
     """
     if kind not in {"ban", "cooldown"}:
         raise AppError(ErrorCode.VALIDATION_ERROR, f"kind 只能是 ban 或 cooldown，收到 {kind!r}")
-    if scope not in CREATABLE_SCOPES:
+    if scope not in EVALUATOR_SCOPES:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            f"scope 必须是 {'/'.join(CREATABLE_SCOPES)}，得到 {scope!r}",
+            f"scope 必须是 {'/'.join(EVALUATOR_SCOPES)}，得到 {scope!r}",
         )
     if not scope_id:
         raise AppError(ErrorCode.VALIDATION_ERROR, "scope_id 不能为空（要作用到哪个模型或上游）")

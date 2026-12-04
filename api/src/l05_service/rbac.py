@@ -167,7 +167,6 @@ BUILTIN_ROLES: tuple[RoleDefinition, ...] = (
 )
 
 BUILTIN_ROLE_KEYS: frozenset[str] = frozenset(role.key for role in BUILTIN_ROLES)
-RESERVED_ROLE_KEYS: frozenset[str] = BUILTIN_ROLE_KEYS
 
 
 def role_definition(role_key: str) -> RoleDefinition | None:

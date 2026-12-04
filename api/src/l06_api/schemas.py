@@ -85,10 +85,6 @@ class UpstreamModelPatch(BaseModel):
     markup: Decimal | None = None
 
 
-#: Legacy name used by ticket 05 callers.
-UpstreamModelPricePatch = UpstreamModelPatch
-
-
 class PublicModelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     routing_mode: str = Field(default="failover", pattern=r"^(failover|weighted|conditional)$")
@@ -118,10 +114,6 @@ class PublicModelPatch(BaseModel):
     targets: list[TargetDraft] | None = None
 
 
-#: Legacy name used by earlier callers.
-PublicModelUpdate = PublicModelPatch
-
-
 class ModelBulk(BaseModel):
     """Batch availability/delete.
 
@@ -134,12 +126,6 @@ class ModelBulk(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=200)
     action: str = Field(pattern=r"^(enable|disable|delete|cooldown|release)$")
     cooldown_until_ms: int | None = Field(default=None, ge=0)
-
-
-#: Per-entity aliases keep call sites readable; the payload shape is shared.
-ModelTargetBulk = ModelBulk
-UpstreamModelBulk = ModelBulk
-PublicModelBulk = ModelBulk
 
 
 class UserCreate(BaseModel):
@@ -321,9 +307,6 @@ class PriceImportResult(BaseModel):
 
 class ApplyIn(BaseModel):
     reason: str = ""
-
-
-ConfigApplyIn = ApplyIn  # legacy alias
 
 
 class ConfigRevisionOut(BaseModel):
