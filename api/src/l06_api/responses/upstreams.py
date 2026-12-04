@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from l02_domain.ir import ConditionMode, TransformOp, TransformSegment
+from l06_api.responses.common import BatchFailureOut
 
 
 class ProbeStepOut(BaseModel):
@@ -60,14 +61,6 @@ class ImportModelsResultOut(BaseModel):
     created: list[str] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
     errors: list[ImportModelsErrorOut] = Field(default_factory=list)
-
-
-class BatchFailureOut(BaseModel):
-    """Per-row failure inside a batch action (partial success stays a 200)."""
-
-    id: str
-    code: str
-    message: str
 
 
 class UpstreamBatchResultOut(BaseModel):

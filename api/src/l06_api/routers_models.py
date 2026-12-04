@@ -69,6 +69,11 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
+from l06_api.responses.models import (
+    ModelBatchResultOut,
+    PublicModelPatchOut,
+    UpstreamModelPatchOut,
+)
 from l06_api.schemas import (
     AdoptModelsDevBatchResult,
     AdoptModelsDevResult,
@@ -267,6 +272,7 @@ def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
 
 @router.post(
     "/api/v1/upstream-models",
+    response_model=UpstreamModelOut,
     status_code=201,
     dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
@@ -433,7 +439,11 @@ def get_upstream_model(
     )
 
 
-@router.patch("/api/v1/upstream-models/batch", dependencies=[Depends(apply_queue_turn)])
+@router.patch(
+    "/api/v1/upstream-models/batch",
+    response_model=ModelBatchResultOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def batch_upstream_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -456,6 +466,7 @@ def batch_upstream_models(
 
 @router.patch(
     "/api/v1/upstream-models/{upstream_model_id}",
+    response_model=UpstreamModelPatchOut,
     dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def update_upstream_model(
@@ -663,6 +674,7 @@ def adopt_modelsdev_one(
 
 @router.post(
     "/api/v1/public-models",
+    response_model=PublicModelOut,
     status_code=201,
     dependencies=[Depends(apply_queue_turn)],
 )
@@ -795,7 +807,11 @@ def get_public_model(
     )
 
 
-@router.patch("/api/v1/public-models/batch", dependencies=[Depends(apply_queue_turn)])
+@router.patch(
+    "/api/v1/public-models/batch",
+    response_model=ModelBatchResultOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def batch_public_models(
     payload: ModelBulk,
     session: Session = Depends(session_of),
@@ -819,6 +835,7 @@ def batch_public_models(
 
 @router.patch(
     "/api/v1/public-models/{public_model_id}",
+    response_model=PublicModelPatchOut,
     dependencies=[Depends(apply_queue_turn)],
 )
 def update_public_model(
