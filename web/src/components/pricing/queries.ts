@@ -21,14 +21,6 @@ export async function invalidatePricing(queryClient: QueryClient): Promise<void>
   );
 }
 
-export function useUpstreams(enabled: boolean) {
-  return useQuery({
-    queryKey: pricingKeys.upstreams,
-    queryFn: async () => (await controlPlane.upstreams.list()).items,
-    enabled,
-  });
-}
-
 /**
  * 公开模型售价（票 53 后端补口）：传当前页公开模型 id 只取这一页的价格，
  * 不再整包拉全量 map；ids 上限 200，与表格页大小上限一致。
