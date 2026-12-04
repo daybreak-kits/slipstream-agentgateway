@@ -170,7 +170,9 @@ def test_transport_failure_fact_without_status_is_an_error_attempt(engine_and_se
                         UsageAttemptFact(
                             model="dead-model",
                             target="127.0.0.1:1",
-                            error="upstream call failed: Connect: Connection refused (os error 111)",
+                            error=(
+                                "upstream call failed: Connect: Connection refused (os error 111)"
+                            ),
                         ),
                     ),
                 )

@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 
 import { usePermissions } from "@/lib/permissions";
 
+import type { MarginPanel as MarginPanelComponent } from "./margin-panel";
+
 import type { TimeWindow } from "@/components/time-range-picker";
 
 /**
@@ -9,9 +11,14 @@ import type { TimeWindow } from "@/components/time-range-picker";
  * 因此看板不会为无权限用户下载 margin-panel chunk，更不会发出毛利请求。
  * 有权限时才动态 import；权限从空到有（登录态刷新）后也能自然加载。
  */
-const MarginPanel = lazy(() =>
-  import("./margin-panel").then((module) => ({ default: module.MarginPanel })),
-);
+/**
+ * 显式命名 loader：引用图里能看到 MarginPanel 这个符号，静态清理不会把它当死导出；
+ * 仍然是动态 import，只有具备 billing:cost 的用户才会下载这个 chunk。
+ */
+const loadMarginPanel = (): Promise<{ default: typeof MarginPanelComponent }> =>
+  import("./margin-panel").then((module) => ({ default: module.MarginPanel }));
+
+const MarginPanel = lazy(loadMarginPanel);
 
 function MarginFallback() {
   return (
