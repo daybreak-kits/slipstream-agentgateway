@@ -224,7 +224,10 @@ def _retry_spec(raw: object) -> RetryPolicySpec | None:
     return RetryPolicySpec(
         attempts=int(raw.get("attempts", 2)),
         backoff=str(raw.get("backoff") or ""),
-        codes=tuple(int(code) for code in raw.get("codes") or (502, 503, 504)),
+        # Tokens stay text end-to-end; legacy int codes become their decimal token.
+        codes=tuple(
+            str(code).strip() for code in raw.get("codes") or (502, 503, 504) if str(code).strip()
+        ),
         precondition=str(raw.get("precondition") or ""),
         condition=str(raw.get("condition") or ""),
     )

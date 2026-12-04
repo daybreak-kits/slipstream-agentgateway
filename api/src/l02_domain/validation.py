@@ -32,6 +32,7 @@ from l02_domain.ir import (
     GuardSpec,
     PublicModelSpec,
 )
+from l02_domain.retry_codes import four_xx_retry_tokens, retry_code_tokens_problem
 
 _DURATION_RE = re.compile(r"^[1-9][0-9]*(ms|s|m|h)$")
 
@@ -352,23 +353,17 @@ def _validate_policies(ir: GatewayIR, errors: list[str]) -> None:
                 f"policies.retry.attempts 必须为 1-10 的整数，得到 {retry.attempts!r}"
                 "（E16：attempts=2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试）"
             )
-        if not retry.codes:
-            errors.append("policies.retry.codes 不能为空（如 [429, 500, 502, 503]）")
-        illegal_codes = [
-            code
-            for code in retry.codes
-            if not isinstance(code, int) or isinstance(code, bool) or not 400 <= code <= 599
-        ]
-        if illegal_codes:
-            errors.append(f"policies.retry.codes 含非法状态码: {illegal_codes!r}（仅允许 400-599）")
+        codes_problem = retry_code_tokens_problem(retry.codes)
+        if codes_problem is not None:
+            errors.append(codes_problem)
         if retry.backoff and not _DURATION_RE.match(retry.backoff):
             errors.append(f"policies.retry.backoff 不是合法时长: {retry.backoff!r}（如 100ms/1s）")
         # ADR-024 mandatory pairing: E16/E17 show that retry codes containing a
         # 4xx only reach the next priority layer when health marks + eviction are
         # rendered together (codes alone keep retrying the same backend).
-        four_xx_codes = sorted(set(code for code in retry.codes if 400 <= code <= 499))
+        four_xx_codes = four_xx_retry_tokens(retry.codes)
         if four_xx_codes and policies.health is None:
-            labels = ", ".join(str(code) for code in four_xx_codes)
+            labels = ", ".join(four_xx_codes)
             errors.append(
                 f"policies.retry.codes 含 4xx（{labels}）时必须同时配置 policies.health"
                 "（unhealthy_expression 非空 + consecutive_failures >= 1）："

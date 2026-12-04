@@ -126,7 +126,7 @@ class PolicyEffectiveGuardrailsOut(BaseModel):
 
 class PolicyEffectiveRetryOut(BaseModel):
     attempts: int
-    codes: list[int]
+    codes: list[str]
     backoff: str
 
 

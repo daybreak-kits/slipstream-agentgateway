@@ -331,7 +331,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 | `local_rate_limit` | `requests_per_minute` / `tokens_per_minute`，null 不渲染；渲染到 `llm.policies.localRateLimit` |
 | `timeout` | `request_timeout` / `backend_request_timeout` / `response_idle_timeout`（humantime 字符串，如 `60s`）；全空不渲染 |
 | `transformations` | `default_response_header_deletes` + `protected_request_headers`；前者按 ADR-010 追加在用户规则之后 |
-| `retry` | 请求内重试（ADR-024）：`{attempts: 1-10, codes: [400-599], backoff: humantime}`；缺省 null=不启用（现行为）。渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`），不写入 `llm.policies`（1.7 在该处拒绝 retry）。`attempts` 为首次之后的尝试次数，>=2 才可能跨层 failover |
+| `retry` | 请求内重试（ADR-024）：`{attempts: 1-10, codes: list[str], backoff: humantime}`；`codes` 元素是 400-599 的状态码或闭区间 token（`"429"` / `"500-504"`），保存与 GET 往返保留管理员原文，渲染 AG 时展开成排序去重的 u16 列表（E21：AG 只收 u16，`"500-504"` 会被 validate 拒绝）。缺省 null=不启用（现行为）。渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`），不写入 `llm.policies`（1.7 在该处拒绝 retry）。`attempts` 为首次之后的尝试次数，>=2 才可能跨层 failover |
 | `health` | 逐模型健康标记与驱逐（ADR-024）：`{unhealthy_expression: 非空, consecutive_failures: >=1, duration: humantime, restore_health: >=0}`；缺省 null=不启用。渲染为 `llm.models[].health`。**成对规则**：`retry.codes` 含任一 4xx（400-499）时必须同时给出 `health`（非空表达式 + consecutive_failures>=1），否则 422 `details.errors` 逐行说明（E16/E17：仅 codes 不会换组） |
 
 `effective` 是下发前的可读预览（含 key_auth 语义、令牌桶语义、routing 说明），`capabilities` 是适配器

@@ -119,7 +119,7 @@ def test_mcp_targets_require_declared_support():
 
 
 def test_retry_policy_is_part_of_v2_ir_but_adapter_may_reject():
-    retry = RetryPolicySpec(attempts=2, backoff="100ms", codes=(502, 503))
+    retry = RetryPolicySpec(attempts=2, backoff="100ms", codes=("502", "503"))
     ir = _ir(policies=PoliciesSpec(retry=retry))
     assert ir.policies.retry is not None
 

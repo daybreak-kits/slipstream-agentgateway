@@ -490,6 +490,8 @@
 
 **注记（2026-11-21，W5 ticket 17）**：上条修正已由 ADR-028 落地——路由链改由适配器 loopback OTLP 归一化为 `RequestAttempt`，落 `request_attempts`，经 `GET /admin/logs/{event_id}/attempts` 暴露；系统级 OTLP 接收器、`trace_spans` 表与 `GET /admin/traces/{trace_id}` 均已删除。`request_logs` 1 请求 1 行不变，路由链可视化不再依赖 trace/span 存储（ADR-028）。
 
+**修订注记（2026-12-04 用户裁定；实现见 `api/src/l02_domain/retry_codes.py`）**：`retry.codes` 从逐码枚举改为管理员原文 token 列表（`list[str]`，元素 `"429"` 或 `"500-504"`；限 400-599、start<=end）。保存/GET 往返保留 token 原文，渲染前由 `expand_retry_codes` 展开成排序去重的 u16 列表——E21 实测 AG 只收 u16：区间字符串、`"5xx"`、字符串单值均被 validate 拒绝，展开 `400-599`（200 个）则通过。校验仍在域层（语法 + 含 4xx 必须成对 health），前端改为逗号/空格分隔的自由输入，开关默认值 `["429","500-504"]` + `response.code == 429 || response.code >= 500`（consecutive_failures=1）。
+
 ## ADR-025 可用性措施归属上游模型，公开模型只有启停
 
 - 状态：已定（2026-11-19 用户裁决；收窄 ADR-004「可用性并入模型管理」的适用面）

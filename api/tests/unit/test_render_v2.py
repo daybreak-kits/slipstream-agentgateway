@@ -470,7 +470,9 @@ def test_route_retry_renders_as_top_level_route_policy():
     """ADR-024 M2: llm.policies rejects retry; it renders on internal/llm:request."""
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(attempts=2, codes=(401, 429, 500, 502, 503), backoff="200ms")
+            retry=RetryPolicySpec(
+                attempts=2, codes=("401", "429", "500", "502", "503"), backoff="200ms"
+            )
         )
     )
     cfg = render_config(ir, 3600)
@@ -489,6 +491,21 @@ def test_route_retry_renders_as_top_level_route_policy():
             },
         }
     ]
+
+
+def test_retry_code_ranges_expand_to_ag_u16_codes():
+    """E21: AG only accepts u16 codes; admin range tokens expand at render time."""
+    ir = _ir(
+        policies=PoliciesSpec(
+            retry=RetryPolicySpec(attempts=2, codes=("429", "500-504"), backoff="200ms"),
+            health=HealthPolicySpec(
+                unhealthy_expression="response.code == 429 || response.code >= 500",
+                consecutive_failures=1,
+            ),
+        )
+    )
+    cfg = render_config(ir, 3600)
+    assert cfg["policies"][0]["policy"]["retry"]["codes"] == [429, 500, 501, 502, 503, 504]
 
 
 def test_https_models_render_tls_hostname_and_policy_health():
@@ -529,7 +546,9 @@ def test_e17_triple_retry_health_fragment_matches_the_pinned_evidence():
     """
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(attempts=2, codes=(401, 429, 500, 502, 503), backoff="50ms"),
+            retry=RetryPolicySpec(
+                attempts=2, codes=("401", "429", "500", "502", "503"), backoff="50ms"
+            ),
             health=HealthPolicySpec(
                 unhealthy_expression="response.code >= 400",
                 consecutive_failures=1,
@@ -571,12 +590,12 @@ def test_validation_requires_key_file_and_absolute_base_url():
 
 
 def test_validation_rejects_4xx_retry_without_health_pairing():
-    ir = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=(401, 500))))
+    ir = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=("401", "500"))))
     result = validate_gateway_ir(ir)
     assert not result.ok and any("4xx" in e and "health" in e for e in result.errors)
     ok = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(attempts=2, codes=(401, 500)),
+            retry=RetryPolicySpec(attempts=2, codes=("401", "500")),
             health=HealthPolicySpec(
                 unhealthy_expression="response.code >= 400", consecutive_failures=1
             ),
@@ -589,7 +608,7 @@ def test_validation_rejects_health_expression_without_eviction():
     """E16/E17: expression-only health breaks eviction (the 4xx triple)."""
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(attempts=2, codes=(500,)),
+            retry=RetryPolicySpec(attempts=2, codes=("500",)),
             health=HealthPolicySpec(unhealthy_expression="", consecutive_failures=0),
         )
     )
@@ -604,14 +623,32 @@ def test_validation_rejects_illegal_retry_bounds():
     empty_codes = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=())))
     result = validate_gateway_ir(empty_codes)
     assert not result.ok and any("codes" in error for error in result.errors)
-    bad_attempts = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=0, codes=(500,))))
+    bad_attempts = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=0, codes=("500",))))
     result = validate_gateway_ir(bad_attempts)
     assert not result.ok and any("attempts" in error for error in result.errors)
     bad_backoff = _ir(
-        policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=(500,), backoff="soon"))
+        policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=("500",), backoff="soon"))
     )
     result = validate_gateway_ir(bad_backoff)
     assert not result.ok and any("backoff" in error for error in result.errors)
+
+
+def test_validation_accepts_retry_code_ranges_and_rejects_bad_tokens():
+    good = _ir(
+        policies=PoliciesSpec(
+            retry=RetryPolicySpec(attempts=2, codes=("429", "500-504")),
+            health=HealthPolicySpec(
+                unhealthy_expression="response.code == 429 || response.code >= 500",
+                consecutive_failures=1,
+            ),
+        )
+    )
+    assert validate_gateway_ir(good).ok
+    for bad in (("399",), ("600",), ("504-500",), ("500-",), ("5xx",)):
+        ir = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=2, codes=bad)))
+        result = validate_gateway_ir(ir)
+        assert not result.ok, bad
+        assert any("codes" in error for error in result.errors), (bad, result.errors)
 
 
 def test_model_aliases_raise_instead_of_being_dropped():
@@ -668,7 +705,7 @@ def test_adapter_validate_accepts_route_retry_and_warns_max_buffer():
     adapter = AgentgatewayAdapter(config_dir="unused")
     ir = _ir(
         policies=PoliciesSpec(
-            retry=RetryPolicySpec(attempts=2, codes=(500,)),
+            retry=RetryPolicySpec(attempts=2, codes=("500",)),
             health=HealthPolicySpec(
                 unhealthy_expression="response.code >= 400", consecutive_failures=1
             ),
@@ -678,7 +715,7 @@ def test_adapter_validate_accepts_route_retry_and_warns_max_buffer():
     assert accepted.ok, accepted.errors
     # E16: inter-group failover only happens after the eviction mark, i.e. on the
     # attempt after the first retry - attempts=1 cannot switch layers.
-    sparse = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=1, codes=(500,))))
+    sparse = _ir(policies=PoliciesSpec(retry=RetryPolicySpec(attempts=1, codes=("500",))))
     warned = adapter.validate(sparse)
     assert warned.ok, warned.errors
     assert any("attempts" in warning for warning in warned.warnings)

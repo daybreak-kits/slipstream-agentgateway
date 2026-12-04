@@ -303,7 +303,8 @@ class RetryPolicySpec:
 
     attempts: int = 1
     backoff: str = ""
-    codes: tuple[int, ...] = (502, 503, 504)
+    # Admin tokens ("429", "500-504"); the adapter expands them to u16 codes.
+    codes: tuple[str, ...] = ("502", "503", "504")
     precondition: str = ""
     condition: str = ""
 

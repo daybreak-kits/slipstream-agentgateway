@@ -159,7 +159,7 @@ def golden_ir() -> GatewayIR:
             # paired health expression + eviction (E16/E17 4xx triple).
             retry=RetryPolicySpec(
                 attempts=2,
-                codes=(429, 500, 502, 503),
+                codes=("429", "500", "502", "503"),
                 backoff="100ms",
             ),
             health=HealthPolicySpec(

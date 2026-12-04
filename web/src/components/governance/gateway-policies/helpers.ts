@@ -4,32 +4,57 @@ import type { GuardrailConfig, McpServerConfig, PolicyConfig } from "@/lib/polic
 /** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
 
 /** 请求内重试与健康驱逐（ADR-024）：UI 与页级保存门禁共用的纯函数。 */
-export const RETRY_CODE_PRESETS = [
-  400, 401, 403, 404, 408, 409, 422, 429, 500, 502, 503, 504,
-] as const;
+/** codes 存管理员原文 token（"429" / "500-504"）；渲染时才展开成 AG 的 u16 列表（E21）。 */
+export const DEFAULT_RETRY_CODES = ["429", "500-504"] as const;
+export const DEFAULT_HEALTH_EXPRESSION = "response.code == 429 || response.code >= 500";
 export const BACKOFF_OPTIONS = ["50ms", "100ms", "200ms", "500ms", "1s", "2s"] as const;
-export const HEALTH_EXPRESSION_PRESETS = ["response.code >= 500", "response.code >= 400"] as const;
+export const HEALTH_EXPRESSION_PRESETS = [
+  DEFAULT_HEALTH_EXPRESSION,
+  "response.code >= 500",
+  "response.code >= 400",
+] as const;
 
 const DURATION_RE = /^[1-9][0-9]*(ms|s|m|h)$/;
+const RETRY_CODE_TOKEN_RE = /^(\d{3})(?:-(\d{3}))?$/;
 
-export function isFourXxCode(code: number): boolean {
-  return code >= 400 && code <= 499;
+export interface RetryCodeRange {
+  start: number;
+  end: number;
 }
 
-/** 把「400, 401 429」这类输入解析成去重数字；非法项返回 null。 */
-export function parseRetryCodes(text: string): number[] | null {
-  const parts = text
-    .split(/[\s,，;；]+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  const codes: number[] = [];
-  for (const part of parts) {
-    if (!/^[0-9]+$/.test(part)) return null;
-    const code = Number(part);
-    if (code < 400 || code > 599) return null;
-    if (!codes.includes(code)) codes.push(code);
+/** 单个 token → 闭区间；非法（非 400-599、start>end）返回 null。 */
+export function parseRetryCodeToken(token: string): RetryCodeRange | null {
+  const match = RETRY_CODE_TOKEN_RE.exec(token.trim());
+  if (match === null) return null;
+  const start = Number(match[1]);
+  const end = match[2] === undefined ? start : Number(match[2]);
+  if (start < 400 || end > 599 || end < start) return null;
+  return { start, end };
+}
+
+/** 整组 token 的校验文案；null = 全部合法。后端仍是权威。 */
+export function retryCodesProblem(codes: readonly string[]): string | null {
+  if (codes.length === 0) {
+    return "请求内重试：codes 至少填写一个 400-599 状态码或区间（如 429、500-504）。";
   }
-  return codes;
+  for (const token of codes) {
+    if (parseRetryCodeToken(token) === null) {
+      return (
+        "请求内重试：codes 含非法项「" +
+        token +
+        "」：只允许 400-599 的状态码或区间（如 429、500-504）。"
+      );
+    }
+  }
+  return null;
+}
+
+/** codes 是否触及 4xx（400-499）：触及就必须成对启用健康驱逐。 */
+export function retryCodesHit4xx(codes: readonly string[]): boolean {
+  return codes.some((token) => {
+    const range = parseRetryCodeToken(token);
+    return range !== null && range.start <= 499 && range.end >= 400;
+  });
 }
 
 /**
@@ -48,22 +73,16 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
     if (!Number.isInteger(attempts) || attempts < 1 || attempts > 10) {
       return "请求内重试：attempts 必须是 1-10 的整数。";
     }
-    if (codes.length === 0) return "请求内重试：codes 至少勾选一个 400-599 状态码。";
-    if (codes.some((code) => !Number.isInteger(code) || code < 400 || code > 599)) {
-      return "请求内重试：codes 只能包含 400-599 的状态码。";
-    }
+    const codesProblem = retryCodesProblem(codes);
+    if (codesProblem !== null) return codesProblem;
     if (backoff.trim() !== "" && !DURATION_RE.test(backoff.trim())) {
       return "请求内重试：backoff 必须是 50ms/1s/1m 这类时长。";
     }
   }
   const health = config.health;
-  const fourXx = retry === null ? [] : codes.filter(isFourXxCode);
-  if (fourXx.length > 0 && health === null) {
-    return (
-      "retry.codes 含 4xx（" +
-      fourXx.join("、") +
-      "）时必须配置健康驱逐：E16/E17 证实仅靠 codes 不会换组。请打开健康组并填写表达式与连续失败次数。"
-    );
+  const fourXx = retry !== null && retryCodesHit4xx(codes);
+  if (fourXx && health === null) {
+    return "retry.codes 含 4xx（400-499）时必须配置健康驱逐：E16/E17 证实仅靠 codes 不会换组。请打开健康组并填写表达式与连续失败次数。";
   }
   if (health !== null) {
     if (health.unhealthy_expression.trim() === "")

@@ -1229,7 +1229,7 @@ export interface PolicyEffectiveRateLimitOut {
 
 export interface PolicyEffectiveRetryOut {
   attempts: number;
-  codes: number[];
+  codes: string[];
   backoff: string;
 }
 
@@ -1429,7 +1429,7 @@ export interface RepriceSummary {
 
 export interface RetryConfig {
   attempts?: number;
-  codes?: number[];
+  codes?: string[];
   backoff?: string;
   precondition?: string;
   condition?: string;
@@ -1674,7 +1674,7 @@ export interface StoredRegexRule {
 
 export interface StoredRetryConfig {
   attempts?: number;
-  codes?: number[];
+  codes?: string[];
   backoff?: string;
   precondition?: string;
   condition?: string;

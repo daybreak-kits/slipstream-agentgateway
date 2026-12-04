@@ -687,18 +687,42 @@ class RetryConfig(BaseModel):
     (E16: attempts=2 => 3 total upstream attempts), and inter-group failover only
     materialises on the attempt AFTER the primary is marked unhealthy, so
     attempts >= 2 is required in practice.
+
+    codes keeps admin tokens: single codes ("429") and inclusive ranges
+    ("500-504"). The adapter expands them to AG's u16 list (E21); syntax and
+    400-599 bounds are enforced by validate_gateway_ir so failures come back as
+    line-level details.errors instead of a RequestValidationError.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     attempts: int = Field(default=2, ge=1, le=10)
-    codes: list[int] = Field(default_factory=lambda: [502, 503, 504], min_length=1, max_length=64)
+    codes: list[str] = Field(
+        default_factory=lambda: ["502", "503", "504"], min_length=1, max_length=200
+    )
     # 400-599 range is enforced by validate_gateway_ir (line-level details.errors);
     # a ValueError raised inside a pydantic validator is not JSON serialisable in
     # the RequestValidationError handler, so bounds stay in the domain layer.
     backoff: str = Field(default="200ms", pattern=_DURATION_PATTERN)
     precondition: str = ""
     condition: str = ""
+
+    @field_validator("codes", mode="before")
+    @classmethod
+    def _normalize_retry_codes(cls, value: object) -> object:
+        """Legacy int codes become tokens; trim/ignore empties without failing.
+
+        Syntax errors stay in the domain layer so the admin gets line-level
+        details.errors from the apply gate, not an opaque validation error.
+        """
+        if not isinstance(value, (list, tuple)):
+            return value
+        normalized: list[str] = []
+        for item in value:
+            token = str(item).strip()
+            if token and token not in normalized:
+                normalized.append(token)
+        return normalized
 
 
 class HealthConfig(BaseModel):

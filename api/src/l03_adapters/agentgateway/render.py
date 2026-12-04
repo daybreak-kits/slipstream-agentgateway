@@ -26,7 +26,8 @@ Shapes verified against the pinned 1.7 binary with --validate-only:
 - llm.policies carries apiKey/localRateLimit/transformations/cors/timeout/
   guardrails (retry is NOT accepted there); localRateLimit is a SEQUENCE.
 - retry is a TOP-LEVEL policies[] entry: {name, target: {route: {name:
-  llm:request, namespace: internal}}, phase: route, policy: {retry}}.
+  llm:request, namespace: internal}}, phase: route, policy: {retry}}; the admin's
+  token list ("429", "500-504") expands to AG's u16 codes here (E21).
 - MCP is a TOP-LEVEL mcp section (targets + policies), never inside llm.
 
 Capability matrix: anything agentgateway 1.7 cannot express raises ValueError
@@ -55,6 +56,7 @@ from l02_domain.ir import (
     TransformsSpec,
     sort_targets,
 )
+from l02_domain.retry_codes import expand_retry_codes
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
 from l03_adapters.agentgateway.deployment import get_deployment
@@ -278,7 +280,12 @@ def _render_route_retry(ir: GatewayIR) -> list[dict]:
     retry = ir.policies.retry
     if retry is None:
         return []
-    body: dict = {"attempts": retry.attempts, "codes": list(retry.codes)}
+    # Admin tokens ("429", "500-504") expand here: AG retry.codes is a u16 list
+    # and rejects range strings (E21). Validation has already checked them.
+    codes = expand_retry_codes(retry.codes)
+    if not codes:
+        raise ValueError("policies.retry.codes 展开后为空：请检查区间写法（如 429 或 500-504）")
+    body: dict = {"attempts": retry.attempts, "codes": codes}
     if retry.backoff:
         body["backoff"] = retry.backoff
     if retry.precondition:

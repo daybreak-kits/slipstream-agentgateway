@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { CapabilityBadge, Chips, DirtyHint, Fact, Field } from "./shared";
 import {
   BACKOFF_OPTIONS,
+  DEFAULT_HEALTH_EXPRESSION,
+  DEFAULT_RETRY_CODES,
   HEALTH_EXPRESSION_PRESETS,
-  RETRY_CODE_PRESETS,
   policyDraftProblem,
 } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
@@ -33,6 +34,46 @@ import {
   type PoliciesResponse,
 } from "@/lib/policies";
 import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+
+/** codes 自由输入：支持逗号/空格分隔与 a-b 区间；输入过程中保留原文不抖动。 */
+function RetryCodesField({
+  codes,
+  onChange,
+  disabled,
+}: {
+  codes: readonly string[];
+  onChange: (codes: string[]) => void;
+  disabled?: boolean;
+}) {
+  const normalized = codes.join(", ");
+  const [text, setText] = useState(normalized);
+  const synced = useRef(normalized);
+  useEffect(() => {
+    if (normalized !== synced.current) {
+      synced.current = normalized;
+      setText(normalized);
+    }
+  }, [normalized]);
+  return (
+    <Input
+      aria-label="retry codes"
+      placeholder="429, 500-504"
+      className="font-mono text-xs"
+      value={text}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setText(raw);
+        const next = raw
+          .split(/[,，\s]+/)
+          .map((token) => token.trim())
+          .filter((token) => token.length > 0);
+        synced.current = next.join(", ");
+        onChange(next);
+      }}
+      disabled={disabled}
+    />
+  );
+}
 
 /**
  * 网关策略·流量策略 Tab：表单/原始 JSON 都只改草稿；校验与保存统一走页级动作条
@@ -431,7 +472,7 @@ export function PoliciesTab({
                           ? {
                               attempts: 2,
                               backoff: "200ms",
-                              codes: [500, 502, 503, 504],
+                              codes: [...DEFAULT_RETRY_CODES],
                               precondition: "",
                               condition: "",
                             }
@@ -452,8 +493,8 @@ export function PoliciesTab({
                       update((next) => {
                         next.health = checked
                           ? {
-                              unhealthy_expression: "response.code >= 500",
-                              consecutive_failures: 3,
+                              unhealthy_expression: DEFAULT_HEALTH_EXPRESSION,
+                              consecutive_failures: 1,
                               duration: "",
                               restore_health: 0,
                             }
@@ -538,39 +579,19 @@ export function PoliciesTab({
 
               {draft.retry !== null && (
                 <Field
-                  label="重试状态码（400-599 档位勾选）"
-                  hint="返回这些状态码时按 attempts 重试；含 4xx 时必须同时启用健康组，否则不能保存（ADR-024 成对规则）。"
+                  label="重试状态码（400-599，支持区间）"
+                  hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按 attempts 重试；含 4xx 时必须同时启用健康组，否则不能保存（ADR-024 成对规则）。"
                 >
-                  <div className="flex flex-wrap gap-1">
-                    {RETRY_CODE_PRESETS.map((code) => {
-                      const active =
-                        draft.retry !== null && (draft.retry.codes ?? []).includes(code);
-                      return (
-                        <button
-                          key={code}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            update((next) => {
-                              if (next.retry === null) return;
-                              const codes = new Set(next.retry.codes ?? []);
-                              if (codes.has(code)) codes.delete(code);
-                              else codes.add(code);
-                              next.retry.codes = [...codes].sort((a, b) => a - b);
-                            })
-                          }
-                          className={
-                            "rounded border px-2 py-1 font-mono text-2xs " +
-                            (active
-                              ? "border-primary bg-primary-soft text-primary-text"
-                              : "border-border bg-surface-2 text-faint hover:text-body")
-                          }
-                        >
-                          {code}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <RetryCodesField
+                    codes={draft.retry.codes ?? []}
+                    disabled={!caps.retry.supported}
+                    onChange={(codes) =>
+                      update((next) => {
+                        if (next.retry === null) return;
+                        next.retry.codes = codes;
+                      })
+                    }
+                  />
                 </Field>
               )}
 
