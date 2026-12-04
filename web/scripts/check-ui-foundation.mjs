@@ -3825,7 +3825,9 @@ check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行
   const routingCell = models.slice(start, end);
   includesAll(
     routingCell,
-    ["HoverInfo", "Badge", "ROUTING_LABELS[row.routing_mode]"],
+    // 契约迁移后 routing_mode 是 string 列，界面用 asRoutingMode 收窄到词表再取文案；
+    // 这里只钉「文案来自 ROUTING_LABELS、键来自当前行」，不钉收窄函数的具体写法。
+    ["HoverInfo", "Badge", "ROUTING_LABELS[", "row.routing_mode"],
     "策略列只渲染 Badge，解释文字放在 HoverInfo 内容里",
   );
   expect(routingCell.includes(".desc"), "策略说明必须复用 ROUTING_LABELS 的 desc（单一文案来源）");
