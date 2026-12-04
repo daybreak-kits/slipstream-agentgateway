@@ -1,6 +1,8 @@
 import { fmtInt } from "@/lib/format";
 import { REASONING_LEVEL_LABELS } from "@/lib/chat";
-import type { ModelParameters, ModelParamsSource, ModelTypeSource, RoutingMode } from "@/types";
+import type { ModelParameters, ModelTypeSource, RoutingMode } from "@/types";
+
+export { asModelTypeSource, asParamsSource, asRoutingMode } from "@/lib/model-vocab-guards";
 
 /** 路由策略词表：标签 + 说明（列表策略列、编辑弹窗与整页编辑器共用）。 */
 export const ROUTING_LABELS: Record<RoutingMode, { label: string; desc: string }> = {
@@ -55,24 +57,6 @@ export function toInt(raw: string): number {
   const n = Number(raw);
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.trunc(n));
-}
-
-/**
- * 契约里路由策略是 string 列（后端存的就是字符串）；界面词表是三档字面量联合，
- * 在边界收窄一次，未知值回落到后端默认 failover。
- */
-export function asRoutingMode(value: string | null | undefined): RoutingMode {
-  return value === "weighted" || value === "conditional" ? value : "failover";
-}
-
-/** 同上：契约里 model_type_source 是 string 列，界面按三档词表分支。 */
-export function asModelTypeSource(value: string | null | undefined): ModelTypeSource {
-  return value === "upstream" || value === "manual" ? value : "default";
-}
-
-/** 契约里 params_source 是 string 列；界面只区分「models.dev 兑入」与「人手录入」。 */
-export function asParamsSource(value: string | null | undefined): ModelParamsSource {
-  return value === "models.dev" ? "models.dev" : "manual";
 }
 
 /** 带参数块的行：契约是 Record<string, unknown>（后端 parameters_json），旧行可能缺键。 */

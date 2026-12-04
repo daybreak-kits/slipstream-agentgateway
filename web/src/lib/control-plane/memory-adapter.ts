@@ -8,7 +8,7 @@
  *  - 错误也用统一 ApiError 抛出，页面只认一种错误形状。
  */
 
-import { asModelTypeSource, asRoutingMode } from "@/components/models/model-vocab";
+import { asModelTypeSource, asRoutingMode } from "@/lib/model-vocab-guards";
 import type {
   AdoptModelsDevResult,
   ModelBatchResultOut,
