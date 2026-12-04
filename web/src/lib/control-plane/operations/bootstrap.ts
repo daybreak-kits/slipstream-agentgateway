@@ -1,8 +1,5 @@
-import type { ConfigRevisionOut } from "@/generated/contract";
-import type { UserPreferences } from "@/types";
+import type { BootstrapOut, BootstrapUserOut } from "@/generated/contract";
 
-import type { AdminIdentity } from "./auth";
-import type { GatewayRuntime } from "./system";
 import type { OperationOptions } from "../types";
 
 /**
@@ -20,18 +17,10 @@ import type { OperationOptions } from "../types";
  *
  * 聚合只省请求，不改变任何一条事实的来源：页面要的仍是同一份数据。
  */
-/** 启动接口的 user：与登录响应同一份身份，外加「后端是否关闭了登录」。 */
-export type BootstrapUser = AdminIdentity & { auth_disabled: boolean };
+/** 启动接口的 user：登录身份 + 会话到期时间 + 后端是否关闭了登录。 */
+export type BootstrapUser = BootstrapUserOut;
 
-export interface BootstrapPayload {
-  user: BootstrapUser;
-  preferences: UserPreferences;
-  gateway: GatewayRuntime;
-  config: { latest_revision: ConfigRevisionOut | null };
-  backend: { version: string };
-  /** 报表币种（大写代码，运营设置里可改）。全站金额符号跟随它。 */
-  report_currency: string;
-}
+export type BootstrapPayload = BootstrapOut;
 
 export interface BootstrapOperations {
   /** 未登录（401/403）返回 null，与 auth.me 同一语义；其余失败照常抛出。 */

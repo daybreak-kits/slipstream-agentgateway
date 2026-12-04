@@ -3,7 +3,7 @@
  * 详情与路由链复用 mockLogs / mockAttempts；错误同样是统一 ApiError。
  */
 
-import type { LogQuerySyntaxOut } from "@/generated/contract";
+import type { LogItemOut, LogQuerySyntaxOut } from "@/generated/contract";
 import type { LogDetail, LogPayload } from "@/components/logs/types";
 
 import { ApiError } from "./errors";
@@ -24,10 +24,18 @@ function paramsOf(query: LogListQuery): URLSearchParams {
   return params;
 }
 
+/**
+ * mock 行没有记录「请求上游模型」这一列（fixtures 是手写夹具）；线上契约要求必填，
+ * 这里按演示语义用实际路由到的上游模型补齐，其余字段由 MockLogRow 结构对齐保证。
+ */
+function toLogItem(row: fixtures.MockLogRow): LogItemOut {
+  return { ...structuredClone(row), request_upstream_model: row.upstream_model };
+}
+
 function requireLog(eventId: string): LogDetail {
   const row = fixtures.mockLogs.find((item) => item.event_id === eventId);
   if (!row) throw new ApiError(404, "not_found", "日志不存在：" + eventId);
-  return structuredClone(row);
+  return toLogItem(row);
 }
 
 export function createMemoryLogs(): LogsOperations {
@@ -36,7 +44,7 @@ export function createMemoryLogs(): LogsOperations {
       const page = fixtures.queryMockLogs(paramsOf(query));
       return {
         total: page.total,
-        items: page.items,
+        items: page.items.map(toLogItem),
         total_capped: false,
         next_offset: page.next_offset,
       };

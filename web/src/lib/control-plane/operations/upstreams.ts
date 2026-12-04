@@ -3,11 +3,22 @@
  *
  * 页面只调用这里的语义方法：URL/query/响应信封不进页面，HTTP 与内存适配器
  * 各自实现同一份接口（见 control-plane/http-adapter.ts、memory-adapter.ts）。
- * 请求体使用 web/src/generated/contract.ts 的生成类型；响应类型仍是手写领域
- * 类型（后端这些路由返回 dict，未声明 response_model，暂时不在生成契约里）。
+ * 请求体与响应类型一律来自 web/src/generated/contract.ts 的生成契约；下面这些
+ * 导出名是页面沿用的语义别名，不是手写线缆形状。
  */
 
 import type {
+  DiscoverModelsOut,
+  KeyBatchDeleteResultOut,
+  KeyDeleteItemOut,
+  KeyTestItemOut,
+  KeyTestResultOut,
+  ModelProbeItemOut,
+  ModelProbeResultOut,
+  ModelTestResultItemOut,
+  ModelTestResultsOut,
+  ProbeStepOut,
+  ProbeSummaryOut,
   UpstreamBatch,
   UpstreamCreate,
   UpstreamImportModels,
@@ -16,13 +27,15 @@ import type {
   UpstreamKeyPatch,
   UpstreamKeyTestIn,
   UpstreamModelProbeIn,
+  UpstreamOut,
   UpstreamPatch,
+  UpstreamProbeIn,
+  UpstreamTransformsSavedOut,
 } from "@/generated/contract";
 import type {
   TransformPreviewResult,
   TransformSampleInput,
   TransformSampleResult,
-  Upstream,
   UpstreamBatchResult,
   UpstreamImportResult,
   UpstreamKey,
@@ -32,104 +45,40 @@ import type {
 } from "@/types";
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/** 详情行带 api_style_source；has_api_key 由 key_count 派生，仅兼容旧数据。 */
-export type UpstreamRow = Upstream & {
-  has_api_key?: boolean;
-  api_style_source?: string;
-};
+/** 上游列表/详情行：契约 UpstreamOut（has_api_key、api_style_source 与派生计数都在响应里）。 */
+export type UpstreamRow = UpstreamOut;
 
 /** 逐把测试（POST /{id}/keys/test）的单把结果。 */
-export interface KeyTestItem {
-  key_id: string;
-  ok: boolean;
-  status_code: number;
-  latency_ms: number;
-  error: string;
-}
+export type KeyTestItem = KeyTestItemOut;
 
 /** 逐把测试响应：每把密钥一条结果，同步落库到各密钥行。 */
-export interface KeyTestResult {
-  upstream_id: string;
-  api_style: string;
-  items: KeyTestItem[];
-}
+export type KeyTestResult = KeyTestResultOut;
 
-/** 协议探测单步（后端 C probe_steps 的项，l05_service/upstream_ops.detect_api_style）。 */
-export interface ProbeStep {
-  order: number;
-  protocol: string;
-  method: string;
-  url: string;
-  http_status: number;
-  latency_ms: number;
-  ok: boolean;
-  detail?: string;
-}
+/** 协议探测单步（后端 detect_api_style 的 probe_steps 项）。 */
+export type ProbeStep = ProbeStepOut;
 
-/** test-connection / discover-models 响应：历史探测行 + 协议三字段。 */
-export interface ProbeResultView {
-  kind?: string;
-  status: "ok" | "timeout" | "error";
-  http_status: number;
-  latency_ms: number;
-  message?: string;
-  model_count?: number;
-  tested_at_ms?: number;
-  models?: string[];
-  protocol?: string | null;
-  protocol_source?: string;
-  probe_steps?: ProbeStep[];
-}
+/** test-connection / discover-models 响应（DiscoverModelsOut）：历史探测行 + 协议三字段。 */
+export type ProbeResultView = DiscoverModelsOut;
+
+/** 上游行里的最近探测摘要（ProbeSummaryOut）：只回摘要，不含步骤与模型清单。 */
+export type ProbeSummary = ProbeSummaryOut;
 
 /** 批量删除源密钥的单行结果。 */
-export interface KeyDeleteItem {
-  key_id: string;
-  ok: boolean;
-  error?: string;
-}
+export type KeyDeleteItem = KeyDeleteItemOut;
 
-export interface KeyBatchDeleteResult {
-  deleted: number;
-  items: KeyDeleteItem[];
-}
+/** 批量删除源密钥响应。 */
+export type KeyBatchDeleteResult = KeyBatchDeleteResultOut;
 
-/** 后端 probe 单项：{model_id, model, ok, status, latency_ms, error_type, message}。 */
-export interface ModelProbeItem {
-  model_id: string;
-  model: string;
-  ok: boolean;
-  status: number;
-  latency_ms: number;
-  /** "" | "http" | "timeout" | "connection" */
-  error_type: string;
-  /** 后端截断 + 脱敏后的一行说明 */
-  message: string;
-}
+/** 后端 probe 单项（ModelProbeItemOut）：逐模型探测的落库结果。 */
+export type ModelProbeItem = ModelProbeItemOut;
 
-export interface ModelProbeResponse {
-  upstream_id: string;
-  key_id: string;
-  items: ModelProbeItem[];
-}
+/** 模型探测响应（ModelProbeResultOut）：pulled_events 是本次顺带拉到的用量事件数。 */
+export type ModelProbeResponse = ModelProbeResultOut;
 
 /** 日志回读的最近一次模型测试结果（GET /api/v1/upstreams/{id}/models/test-results）。 */
-export interface ModelTestResultItem {
-  model_id: string;
-  model: string;
-  public_model: string;
-  ok: boolean;
-  status: number;
-  latency_ms: number;
-  started_at_ms: number;
-  input_tokens: number;
-  output_tokens: number;
-  error: string;
-}
+export type ModelTestResultItem = ModelTestResultItemOut;
 
-export interface ModelTestResultsResponse {
-  upstream_id: string;
-  items: ModelTestResultItem[];
-}
+export type ModelTestResultsResponse = ModelTestResultsOut;
 
 /** 上游模型探测的调用选项：后端逐模型 20s，用户平台留余量（25s 是页面口径）。 */
 export interface ProbeModelsOptions extends OperationOptions {
@@ -148,7 +97,7 @@ export interface UpstreamsOperations {
   /** 批量启用/关闭/删除。 */
   batch(input: UpstreamBatch): Promise<UpstreamBatchResult>;
   /** 拉取模型（discover-models）：按 base_url 探测 /models。 */
-  discoverModels(id: string, input: { api_style?: string | null }): Promise<ProbeResultView>;
+  discoverModels(id: string, input: UpstreamProbeIn): Promise<ProbeResultView>;
   importModels(id: string, input: UpstreamImportModels): Promise<UpstreamImportResult>;
   /** 源密钥列表。 */
   listKeys(id: string, options?: OperationOptions): Promise<UpstreamKeyList>;
@@ -171,7 +120,8 @@ export interface UpstreamsOperations {
   listModelTestResults(id: string, options?: OperationOptions): Promise<ModelTestResultsResponse>;
   /** 请求/响应改写规则。 */
   getTransforms(id: string): Promise<UpstreamTransformsResponse>;
-  saveTransforms(id: string, value: UpstreamTransforms): Promise<{ saved: boolean }>;
+  /** PUT /transforms：返回规范化后的 stored/parsed 文本（上游行本身不在这里改）。 */
+  saveTransforms(id: string, value: UpstreamTransforms): Promise<UpstreamTransformsSavedOut>;
   previewTransforms(id: string, value: UpstreamTransforms): Promise<TransformPreviewResult>;
   /** 用粘贴的请求/响应样例回放规则（不访问上游、不落库），返回 before/after 与字段 diff。 */
   sampleTransforms(id: string, input: TransformSampleInput): Promise<TransformSampleResult>;

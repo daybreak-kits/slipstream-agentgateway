@@ -18,8 +18,12 @@ import type {
   AddressTestOut,
   AdoptModelsDevBatchResult,
   AdoptModelsDevResult,
+  ApiKeyRevealedOut,
+  ApiKeyRotatedOut,
   ConfigRevisionDiffOut,
   FlowReportOut,
+  FxSettingsSavedOut,
+  FxSyncOut,
   LogAttemptsOut,
   LogQuerySyntaxOut,
   HeatmapReportOut,
@@ -27,6 +31,7 @@ import type {
   ListEnvelope_AuthFailureOut_,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
+  SettingsSavedOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
@@ -659,7 +664,7 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
         body: { key, base_url: baseUrl },
       }),
     saveSettings: (values, version) =>
-      request<{ values: Record<string, string> }>({
+      request<SettingsSavedOut>({
         method: "PUT",
         path: "/api/v1/settings",
         body: { values, ...(version !== undefined ? { version } : {}) },
@@ -669,9 +674,8 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
     getFxSettings: (options) =>
       request<FxSettingsPayload>({ method: "GET", path: "/api/v1/settings/fx", options }),
     saveFxSettings: (body: FxSaveBody) =>
-      request<FxSettingsPayload>({ method: "PUT", path: "/api/v1/settings/fx", body }),
-    syncFxNow: () =>
-      request<FxSettingsPayload>({ method: "POST", path: "/api/v1/settings/fx/sync" }),
+      request<FxSettingsSavedOut>({ method: "PUT", path: "/api/v1/settings/fx", body }),
+    syncFxNow: () => request<FxSyncOut>({ method: "POST", path: "/api/v1/settings/fx/sync" }),
     changePassword: (body: SelfPasswordChange) =>
       request<{ ok: boolean; revoked_sessions: number }>({
         method: "POST",
@@ -852,10 +856,10 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
     setStatus: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id) + "/status", body }),
     rename: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id), body }),
     rotate: (id) =>
-      request<{ key: string }>({ method: "POST", path: one(id) + "/rotate", body: {} }),
+      request<ApiKeyRotatedOut>({ method: "POST", path: one(id) + "/rotate", body: {} }),
     remove: (id) => request<void>({ method: "DELETE", path: one(id) }),
     reveal: (id) =>
-      request<{ key: string }>({ method: "POST", path: one(id) + "/reveal", body: {} }),
+      request<ApiKeyRevealedOut>({ method: "POST", path: one(id) + "/reveal", body: {} }),
   };
 }
 

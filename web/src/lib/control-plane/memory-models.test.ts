@@ -164,6 +164,6 @@ describe("模型域：可用性规则与行级启停", () => {
     const result = await models.setAvailability("upstream", "um_01", { enabled: true });
     expect(result.window_skip?.message).toContain("仅跳过当前窗口");
     const plain = await models.setAvailability("upstream", "um_02", { enabled: true });
-    expect(plain.window_skip).toBeUndefined();
+    expect(plain.window_skip).toBeNull();
   });
 });

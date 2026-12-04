@@ -1,13 +1,7 @@
+import type { AuthUserOut } from "@/generated/contract";
+
 /** 登录响应里 user 的形状（permissions 由 RBAC 填充）。 */
-export interface AdminIdentity {
-  id: string;
-  username: string;
-  name: string;
-  role: string;
-  status: string;
-  permissions: string[];
-  expires_at?: string;
-}
+export type AdminIdentity = AuthUserOut;
 
 export type LoginOutcome = { kind: "ok"; user: AdminIdentity } | { kind: "error"; message: string };
 

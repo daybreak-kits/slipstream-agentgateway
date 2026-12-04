@@ -30,8 +30,8 @@ function runtime(overrides: Partial<GatewayRuntime> = {}): GatewayRuntime {
     config_state: "ok",
     config_state_label: "已同步",
     last_apply_confirmed: true,
-    last_attempt_push_at_ms: null,
-    last_attempt_push_at: null,
+    last_attempt_push_at_ms: 1_759_999_970_000,
+    last_attempt_push_at: "2026-10-09T11:59:30+08:00",
     ...overrides,
   };
 }
@@ -86,7 +86,8 @@ const job: JobStatus = {
       ok: true,
       skipped: false,
       summary: "拉到 12 条",
-      error: null,
+      error: "",
+      manual: false,
     },
   ],
 };
@@ -102,7 +103,6 @@ describe("系统状态分区（票 60 乙-4）", () => {
     expect(html).toContain("配置是否生效无法确认");
     expect(html).toContain("降级");
   });
-
 
   it("首次下发前用信息提示，不显示红色离线/异常", () => {
     const waiting = runtime({
@@ -125,7 +125,12 @@ describe("系统状态分区（票 60 乙-4）", () => {
         startup: {
           ...startup,
           degraded: [
-            { key: "gateway_online", label: "基座网关在线", ok: false, detail: "暂时连不上管理接口" },
+            {
+              key: "gateway_online",
+              label: "基座网关在线",
+              ok: false,
+              detail: "暂时连不上管理接口",
+            },
           ],
         },
         unconfigured: true,

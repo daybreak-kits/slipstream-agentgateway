@@ -13,11 +13,15 @@ import {
 } from "@/components/ui/dialog";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { invalidatePricing } from "@/components/pricing/queries";
-import type { PriceExportFile } from "@/lib/control-plane/operations/prices";
+import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { repriceNote } from "@/lib/reprice";
-import { normalizePriceImportErrors, type PriceImportErrorRow } from "@/lib/pricing/document";
+import {
+  isPriceImportFile,
+  normalizePriceImportErrors,
+  type PriceImportErrorRow,
+} from "@/lib/pricing/document";
 import { formatDateTime, useTimezone } from "@/lib/time";
 
 /**
@@ -93,7 +97,7 @@ function ImportDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState("");
   const [rawText, setRawText] = useState("");
-  const [parsed, setParsed] = useState<PriceExportFile | null>(null);
+  const [parsed, setParsed] = useState<PriceImportFile | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<PriceImportErrorRow[] | null>(null);
   const [serverMessage, setServerMessage] = useState<string | null>(null);
@@ -108,8 +112,8 @@ function ImportDialog({
     void file.text().then((text) => {
       setRawText(text);
       try {
-        const body = JSON.parse(text) as PriceExportFile;
-        if (!body || typeof body !== "object" || !Array.isArray(body.upstream_models)) {
+        const body: unknown = JSON.parse(text);
+        if (!isPriceImportFile(body)) {
           setParseError("文件缺少 upstream_models 数组，不是价目导出文件的形状");
           return;
         }
@@ -125,7 +129,7 @@ function ImportDialog({
   }
 
   const importMutation = useMutation({
-    mutationFn: (body: PriceExportFile) => controlPlane.prices.importPrices(body),
+    mutationFn: (body: PriceImportFile) => controlPlane.prices.importPrices(body),
     onSuccess: async (result) => {
       // W10 票62：导入写价同样会触发待补价补算，条数与补扣金额写进成功提示。
       const note = repriceNote(result.reprice);

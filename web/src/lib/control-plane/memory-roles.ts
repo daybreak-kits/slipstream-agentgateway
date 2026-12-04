@@ -102,6 +102,7 @@ export function createMemoryRoles(): RolesOperations {
       } else {
         key = "custom_" + Math.random().toString(16).slice(2, 10);
       }
+      const now = Date.now();
       const created: RoleDefinition = {
         id: "rol_" + Math.random().toString(16).slice(2, 10),
         key,
@@ -111,6 +112,9 @@ export function createMemoryRoles(): RolesOperations {
         all_permissions: false,
         permissions: [...new Set(body.permissions ?? [])],
         member_count: 0,
+        created_at_ms: now,
+        updated_at_ms: now,
+        version: 1,
       };
       adminRoles.push(created);
       return rolePayload(created);

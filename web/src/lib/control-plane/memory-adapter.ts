@@ -281,6 +281,8 @@ export function createMemoryUpstreams(): UpstreamsOperations {
       requireUpstream(id);
       void input;
       return {
+        id,
+        upstream_id: id,
         kind: "discover",
         status: "ok",
         http_status: 200,
@@ -418,11 +420,10 @@ export function createMemoryUpstreams(): UpstreamsOperations {
       const rows = keyStore(id);
       // W10 乙-8：先查后写。有不存在的、或会把密钥删光的，整批 409，一把都不删。
       const ids = [...new Set(input.ids)];
-      const items: KeyBatchDeleteResult["items"] = ids.map((keyId) =>
-        rows.some((item) => item.id === keyId)
-          ? { key_id: keyId, ok: true }
-          : { key_id: keyId, ok: false, error: "不存在" },
-      );
+      const items: KeyBatchDeleteResult["items"] = ids.map((keyId) => ({
+        key_id: keyId,
+        ok: rows.some((item) => item.id === keyId),
+      }));
       const missing = items.filter((item) => !item.ok).map((item) => item.key_id);
       if (missing.length > 0) {
         throw batchDeleteConflict(missing, [], { items });
@@ -440,7 +441,7 @@ export function createMemoryUpstreams(): UpstreamsOperations {
         const index = rows.findIndex((row) => row.id === item.key_id);
         if (index >= 0) rows.splice(index, 1);
       }
-      return { deleted: items.length, items };
+      return { upstream_id: id, deleted: items.length, items };
     },
 
     testKeys: async (id, input): Promise<KeyTestResult> => {
@@ -503,14 +504,17 @@ export function createMemoryUpstreams(): UpstreamsOperations {
           return {
             model_id: model.id,
             model: model.name,
+            // 演示数据不维护公开模型映射，直接回上游模型名（契约只要求可读标识）。
+            public_model: model.name,
             ok: !failed,
             status: failed ? 400 : 200,
             latency_ms: failed ? 240 : 320 + index * 15,
             error_type: failed ? "http" : "",
             message: failed ? "上游返回 HTTP 400：model not supported" : "",
+            usage: {},
           };
         });
-      return { upstream_id: id, key_id: "", items };
+      return { upstream_id: id, key_id: "", pulled_events: 0, items };
     },
 
     getTransforms: async (id) => {
@@ -521,7 +525,8 @@ export function createMemoryUpstreams(): UpstreamsOperations {
     saveTransforms: async (id, value) => {
       requireUpstream(id);
       transformsByUpstream.set(id, clone(value));
-      return { saved: true };
+      // 契约回规范化后的两份文本（stored 满分号格式，parsed 回读后紧凑 JSON）。
+      return { upstream_id: id, stored: JSON.stringify(value), parsed: JSON.stringify(value) };
     },
 
     previewTransforms: async (id, value) => {
@@ -1123,10 +1128,22 @@ export function createMemoryModels(): ModelsOperations {
           rule.kind === "cooldown" &&
           rule.recurrence !== "once",
       );
-      if (input.enabled === true && periodic) {
-        return { window_skip: { message: "本次启用仅跳过当前窗口，后续窗口照常" } };
+      const windowSkip =
+        input.enabled === true && periodic
+          ? {
+              id: null,
+              rule_ids: [],
+              skip_until_ms: 0,
+              message: "本次启用仅跳过当前窗口，后续窗口照常",
+            }
+          : null;
+      // 契约两条 PATCH 都回整行（含 window_skip），这里同样回更新后的完整视图。
+      if (kind === "upstream") {
+        return { ...upstreamModelView(requireUpstreamModel(id)), window_skip: windowSkip };
       }
-      return {};
+      const view = fixtures.publicModelsView().find((item) => item.id === id);
+      if (!view) throw notFound("公开模型不存在：" + id);
+      return { ...view, window_skip: windowSkip };
     },
   };
 }

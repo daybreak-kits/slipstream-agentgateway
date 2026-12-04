@@ -267,7 +267,7 @@ export function UpstreamDetailPage() {
     onError: (error) => {
       // 保存选 auto 时后端落库前探测；失败 422 带 probe_steps，右侧状态卡展示步骤。
       // 具体原因由 SaveFeedback 统一展示（红色、不含「成功」），这里只补探测步骤指引。
-      const view = probeViewFromApiError(error);
+      const view = probeViewFromApiError(error, id);
       if (view) {
         setProbe(view);
         announceSaveFailed(error, "自动探测未识别协议；查看右侧探测步骤，或改选具体协议风格后重试");

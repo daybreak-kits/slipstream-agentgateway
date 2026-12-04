@@ -2,25 +2,28 @@
  * 系统设置的前端契约：字段表不再由前端维护。
  *
  * 唯一来源：GET /api/v1/settings/schema（l05_service/settings_schema.py）。
- * 这里只保留渲染所需的类型、值归一化与“后端多下发的未知键”兜底；
- * 分组顺序、中文标签、类型、范围、选项、默认值全部来自后端。
+ * 字段/分组类型直接别名到生成契约；这里只保留值归一化与“后端多下发的未知键”兜底，
+ * 以及兼容旧裸数组（normalizeSettings 的输入）的宽松 UI 形状。
  */
 
-export interface SettingsItem {
-  key: string;
-  value: string;
-  label?: string;
-  description?: string;
-  updated_at?: string;
-}
+import type {
+  SettingFieldOut,
+  SettingGroupOut,
+  SettingItemOut,
+  SettingOptionOut,
+  SettingsSchemaOut,
+  SettingsVersionsOut,
+} from "@/generated/contract";
 
-/** 票 51：设置行四段的版本号，写请求要带回对应段。 */
-export interface SettingsVersions {
-  ops?: number;
-  policy?: number;
-  guardrail?: number;
-  mcp?: number;
-}
+/**
+ * 设置了 label/updated_at 的响应行直接来自契约；description 是 schema 侧补充说明，
+ * 旧裸数组夹具可能缺 label/updated_at，故在这里放宽为可选。
+ */
+export type SettingsItem = Pick<SettingItemOut, "key" | "value"> &
+  Partial<Pick<SettingItemOut, "label" | "updated_at">> & { description?: string };
+
+/** 设置行四段的版本号；旧裸数组没有版本，统一按 Partial 处理。 */
+export type SettingsVersions = Partial<SettingsVersionsOut>;
 
 export interface SettingsPayload {
   items: SettingsItem[];
@@ -28,35 +31,15 @@ export interface SettingsPayload {
   updated_at_ms?: number;
 }
 
-export type SettingFieldKind = "text" | "number" | "select";
+export type SettingFieldKind = SettingFieldOut["kind"];
 
-export interface SettingOptionDef {
-  value: string;
-  label: string;
-}
+export type SettingOptionDef = SettingOptionOut;
 
-export interface SettingFieldDef {
-  key: string;
-  label: string;
-  description: string;
-  kind: SettingFieldKind;
-  default: string;
-  unit: string;
-  min: number | null;
-  max: number | null;
-  options: SettingOptionDef[];
-}
+export type SettingFieldDef = SettingFieldOut;
 
-export interface SettingGroupDef {
-  key: string;
-  title: string;
-  description: string;
-  fields: SettingFieldDef[];
-}
+export type SettingGroupDef = SettingGroupOut;
 
-export interface SettingsSchemaPayload {
-  groups: SettingGroupDef[];
-}
+export type SettingsSchemaPayload = SettingsSchemaOut;
 
 /** 运行信息：环境变量型配置，界面只读，不参与 PUT。 */
 export const RUN_INFO_KEYS: ReadonlyArray<{ key: string; label: string }> = [

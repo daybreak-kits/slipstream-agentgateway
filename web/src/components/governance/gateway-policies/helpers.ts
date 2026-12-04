@@ -39,20 +39,25 @@ export function parseRetryCodes(text: string): number[] | null {
 export function policyDraftProblem(config: PolicyConfig | null): string | null {
   if (config === null) return null;
   const retry = config.retry;
+  // 响应文档里 retry/health 的组内字段是可选形状（后端按默认值补齐）；这里按缺省值校验，
+  // 缺字段等价于「没填」，保存前仍会被下面的必填检查拦下。
+  const attempts = retry?.attempts ?? 0;
+  const codes = retry?.codes ?? [];
+  const backoff = retry?.backoff ?? "";
   if (retry !== null) {
-    if (!Number.isInteger(retry.attempts) || retry.attempts < 1 || retry.attempts > 10) {
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 10) {
       return "请求内重试：attempts 必须是 1-10 的整数。";
     }
-    if (retry.codes.length === 0) return "请求内重试：codes 至少勾选一个 400-599 状态码。";
-    if (retry.codes.some((code) => !Number.isInteger(code) || code < 400 || code > 599)) {
+    if (codes.length === 0) return "请求内重试：codes 至少勾选一个 400-599 状态码。";
+    if (codes.some((code) => !Number.isInteger(code) || code < 400 || code > 599)) {
       return "请求内重试：codes 只能包含 400-599 的状态码。";
     }
-    if (retry.backoff.trim() !== "" && !DURATION_RE.test(retry.backoff.trim())) {
+    if (backoff.trim() !== "" && !DURATION_RE.test(backoff.trim())) {
       return "请求内重试：backoff 必须是 50ms/1s/1m 这类时长。";
     }
   }
   const health = config.health;
-  const fourXx = retry === null ? [] : retry.codes.filter(isFourXxCode);
+  const fourXx = retry === null ? [] : codes.filter(isFourXxCode);
   if (fourXx.length > 0 && health === null) {
     return (
       "retry.codes 含 4xx（" +
@@ -63,13 +68,16 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
   if (health !== null) {
     if (health.unhealthy_expression.trim() === "")
       return "健康驱逐：unhealthy_expression 不能为空。";
-    if (!Number.isInteger(health.consecutive_failures) || health.consecutive_failures < 1) {
+    const failures = health.consecutive_failures ?? 0;
+    if (!Number.isInteger(failures) || failures < 1) {
       return "健康驱逐：consecutive_failures 必须是 >= 1 的整数（表达式单独配置不会驱逐主层）。";
     }
-    if (health.duration.trim() !== "" && !DURATION_RE.test(health.duration.trim())) {
+    const duration = health.duration ?? "";
+    if (duration.trim() !== "" && !DURATION_RE.test(duration.trim())) {
       return "健康驱逐：duration 必须是 60s/5m 这类时长。";
     }
-    if (!Number.isInteger(health.restore_health) || health.restore_health < 0) {
+    const restore = health.restore_health ?? 0;
+    if (!Number.isInteger(restore) || restore < 0) {
       return "健康驱逐：restore_health 必须是 >= 0 的整数。";
     }
   }

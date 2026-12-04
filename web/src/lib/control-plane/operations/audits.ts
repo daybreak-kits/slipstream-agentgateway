@@ -1,7 +1,7 @@
 /**
  * 审计域的 typed operations（W4 票04）：分页列表 + actor/action 子串筛选。
  *
- * 审计行的响应仍是手写领域类型（后端该路由返回 dict 未声明 response_model）。
+ * 审计行的响应来自生成契约（web/src/types.ts 的 AuditLogList = ListEnvelope_AuditLogOut_）。
  */
 
 import type { AuditLogList } from "@/types";

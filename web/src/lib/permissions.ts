@@ -7,11 +7,11 @@ import {
   type ReactNode,
 } from "react";
 
-import type { AdminIdentity } from "./auth";
+import type { BootstrapUser } from "./control-plane/operations/bootstrap";
 import { useBootstrap } from "./bootstrap";
 
 export interface PermissionApi {
-  me: AdminIdentity | null | undefined;
+  me: BootstrapUser | null | undefined;
   permissions: readonly string[];
   can: (permission: string) => boolean;
   canAny: (...permissions: string[]) => boolean;

@@ -3,7 +3,6 @@
 import { clone } from "./memory-adapter";
 import { configRevisions, mockLoggedIn, mockPreferences, mockSession } from "./memory/fixtures";
 import { createMemorySystem } from "./memory-system";
-import type { AdminIdentity } from "./operations/auth";
 import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
 
 export function createMemoryBootstrap(): BootstrapOperations {
@@ -13,7 +12,10 @@ export function createMemoryBootstrap(): BootstrapOperations {
       const system = createMemorySystem();
       return {
         // 内存会话没有「后端关掉登录」这回事，auth_disabled 恒为 false。
-        user: { ...(clone(mockSession) as AdminIdentity), auth_disabled: false },
+        user: {
+          ...clone(mockSession),
+          auth_disabled: false,
+        },
         preferences: clone(mockPreferences),
         gateway: await system.runtime(),
         // 演示数据里最新一条就是数组头部（与 HTTP 适配器同样的「新→旧」约定）。

@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import type { AddressTestOut } from "@/generated/contract";
 import { ApiError } from "@/lib/control-plane/errors";
-import type { SettingsAddressSnapshot } from "@/lib/control-plane/operations/settings";
+import type {
+  SettingsAddressSnapshot,
+  SettingsAddressSource,
+} from "@/lib/control-plane/operations/settings";
 
 import { ConnectionAddressesTile, type ConnectionAddressesTileProps } from "./connection-addresses";
 import {
@@ -63,7 +66,9 @@ const CONFLICT = new ApiError(409, "CONFLICT", "版本冲突", "", {
   updated_at_ms: 1_700_000_000_000,
 });
 
-function props(overrides: Partial<ConnectionAddressesTileProps> = {}): ConnectionAddressesTileProps {
+function props(
+  overrides: Partial<ConnectionAddressesTileProps> = {},
+): ConnectionAddressesTileProps {
   return {
     values: VALUES,
     snapshot: SNAPSHOT,
@@ -147,7 +152,12 @@ describe("ConnectionAddressesTile", () => {
       ...SNAPSHOT,
       items: SNAPSHOT.items.map((item) =>
         item.key === "gateway_base_url"
-          ? { ...item, value: "https://api.example.com", effective: "https://api.example.com", source: "setting" }
+          ? {
+              ...item,
+              value: "https://api.example.com",
+              effective: "https://api.example.com",
+              source: "setting",
+            }
           : item,
       ),
     };
@@ -162,9 +172,7 @@ describe("ConnectionAddressesTile", () => {
       snapshot: {
         ...SNAPSHOT,
         items: SNAPSHOT.items.map((item) =>
-          item.key === "gateway_admin_url"
-            ? { ...item, effective: "", source: "bind" }
-            : item,
+          item.key === "gateway_admin_url" ? { ...item, effective: "", source: "bind" } : item,
         ),
       },
     });
@@ -322,7 +330,9 @@ describe("ConnectionAddressesTile connection tests", () => {
 });
 
 describe("addressTestTarget", () => {
-  const snapshotItem = (overrides: Partial<SettingsAddressSnapshot["items"][number]>) => ({
+  const snapshotItem = (
+    overrides: Partial<SettingsAddressSnapshot["items"][number]>,
+  ): SettingsAddressSnapshot["items"][number] => ({
     key: "gateway_internal_url",
     label: "网关内网接入地址",
     value: "",
@@ -351,7 +361,12 @@ describe("addressTestTarget", () => {
 
   it("uses the browser default only for the public address", () => {
     expect(
-      addressTestTarget("gateway_base_url", "", snapshotItem({ effective: "" }), "http://localhost:3600"),
+      addressTestTarget(
+        "gateway_base_url",
+        "",
+        snapshotItem({ effective: "" }),
+        "http://localhost:3600",
+      ),
     ).toEqual({ baseUrl: "http://localhost:3600", source: "browser" });
     expect(
       addressTestTarget(
@@ -364,12 +379,14 @@ describe("addressTestTarget", () => {
   });
 
   it("returns null when the input, snapshot and browser default are all empty", () => {
-    expect(addressTestTarget("gateway_base_url", "   ", snapshotItem({ effective: "" }), null)).toBeNull();
+    expect(
+      addressTestTarget("gateway_base_url", "   ", snapshotItem({ effective: "" }), null),
+    ).toBeNull();
   });
 });
 
 describe("addressTestUnavailableHint", () => {
-  const snapshotItem = (source: string) => ({
+  const snapshotItem = (source: SettingsAddressSource) => ({
     key: "gateway_admin_url",
     label: "网关管理接口地址",
     value: "",

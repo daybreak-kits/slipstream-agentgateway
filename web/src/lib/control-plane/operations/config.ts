@@ -1,14 +1,10 @@
-import type { ConfigRevisionDiffOut } from "@/generated/contract";
+import type { ConfigRevisionDiffOut, ConfigRevisionOut } from "@/generated/contract";
 import type { ConfigRevision } from "@/types";
 
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/** 下发结果：只回版本号/状态/artifact 摘要。 */
-export interface ApplyRevision {
-  id: string;
-  status: string;
-  artifact_hash: string;
-}
+/** 下发结果：完整配置版本行（含状态与 artifact 摘要）。 */
+export type ApplyRevision = ConfigRevisionOut;
 
 /** 配置版本与下发操作：列表 / 文字对比 / 回滚 / 下发留档。 */
 export interface ConfigOperations {

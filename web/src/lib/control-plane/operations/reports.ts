@@ -9,6 +9,8 @@ import type {
   FlowReportOut,
   HeatmapReportOut,
   LatencyReportOut,
+  MarginCurrencyRowOut,
+  MarginReportOut,
   ReportsOverviewOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
@@ -40,25 +42,10 @@ export interface MarginQuery {
 }
 
 /** 单个币种的毛利行；fx_rate 为 null 表示缺该币种汇率（总额因此可能为 null）。 */
-export interface MarginCurrencyRow {
-  charge_micro: number;
-  cost_micro: number;
-  margin_micro: number;
-  fx_rate_micro_to_report: number | null;
-}
+export type MarginCurrencyRow = MarginCurrencyRowOut;
 
-/** GET /api/v1/reports/margin 的响应（api-contract §billing，dict 形状没有生成契约）。 */
-export interface MarginReport {
-  from_ms: number;
-  to_ms: number;
-  report_currency: string;
-  by_currency: Record<string, MarginCurrencyRow>;
-  report_currency_margin_micro: number | null;
-  report_currency_charge_micro: number | null;
-  report_currency_cost_micro: number | null;
-  fx_missing: string[];
-  estimate_note: string;
-}
+/** GET /api/v1/reports/margin 的响应（api-contract §billing）。 */
+export type MarginReport = MarginReportOut;
 
 export interface FlowQuery {
   window: ReportWindow;

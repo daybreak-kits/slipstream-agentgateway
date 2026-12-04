@@ -102,12 +102,18 @@ export function createMemoryUsers(): UsersOperations {
     topup: async (id, body) => {
       const row = requireUser(id);
       row.balance_micro += body.amount_micro;
-      return { balance_after_micro: row.balance_micro };
+      return {
+        ledger_id: "lg-topup-" + row.id + "-" + Date.now().toString(36),
+        balance_after_micro: row.balance_micro,
+      };
     },
     adjust: async (id, body) => {
       const row = requireUser(id);
       row.balance_micro += body.delta_micro;
-      return { balance_after_micro: row.balance_micro };
+      return {
+        ledger_id: "lg-adjust-" + row.id + "-" + Date.now().toString(36),
+        balance_after_micro: row.balance_micro,
+      };
     },
     refund: async (id, body) => {
       const row = requireUser(id);
@@ -128,7 +134,7 @@ export function createMemoryUsers(): UsersOperations {
       const existing = refundLedger.get(id) ?? [];
       existing.unshift(entry);
       refundLedger.set(id, existing);
-      return { balance_after_micro: row.balance_micro };
+      return { ledger_id: entry.id, balance_after_micro: row.balance_micro };
     },
     ledger: async (id, query) => {
       requireUser(id);

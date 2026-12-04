@@ -1,4 +1,4 @@
-import type { PriceExportFile } from "@/lib/control-plane/operations/prices";
+import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
 import { ApiError } from "@/lib/control-plane/errors";
 import { isPlainObject } from "@/lib/plain-object";
 
@@ -51,9 +51,18 @@ export interface PriceDocumentRow {
 }
 
 /** 校验通过的价目文档：可直接作为 importPrices 的入参。 */
-export interface PriceDocument extends PriceExportFile {
+export interface PriceDocument extends PriceImportFile {
   schema_version: number;
   upstream_models: PriceDocumentRow[];
+}
+
+/**
+ * 导入文件的顶层形状守卫（只认对象 + upstream_models 数组；逐行字段交给后端 422）。
+ * ImportDialog 用它代替 JSON.parse 后的 as：行的合法性与业务校验由 parsePriceDocument
+ * 和导入接口负责，这里只挡「明显不是价目文件」的输入。
+ */
+export function isPriceImportFile(value: unknown): value is PriceImportFile {
+  return isPlainObject(value) && Array.isArray(value.upstream_models);
 }
 
 export interface PriceDocumentIssue {
@@ -483,7 +492,7 @@ function sameNumericText(left: string, right: string | null | undefined): boolea
   return Number(left) === Number(rightText);
 }
 
-/** 确认文案只需这三列的非空状态，兼容 PriceDocument 与导入前的 PriceExportFile。 */
+/** 确认文案只需这三列的非空状态，兼容 PriceDocument 与导入前的 PriceImportFile。 */
 export interface PriceImportConfirmRow {
   cost_input_per_1m?: string | number | null;
   cost_output_per_1m?: string | number | null;

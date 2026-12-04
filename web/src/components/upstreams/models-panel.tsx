@@ -24,7 +24,7 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
-import { probeSummary, type ModelProbeController } from "./model-probe";
+import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
 import type { ModelTestResultItem } from "@/lib/control-plane/operations/upstreams";
 import { ModelProbeBadge, ModelProbeProgress } from "./model-probe-view";
 import { type UpstreamRow } from "./shared";
@@ -34,11 +34,9 @@ import type { UpstreamModel } from "@/types";
  *
  *  「模型拉取」（GET /models，探测导入）与「模型探测」（POST models/probe，最小 chat）
  *  是两个独立动作；探测逐模型串行、可选密钥、可中止，结果只在本页会话内展示、不落库。 */
-/** 日志回读结果 → 本页徽章的展示形状。 */
-function persistedToProbeItem(item: ModelTestResultItem) {
+/** 日志回读结果 → 本页徽章的展示形状（只取徽章需要的字段，不硬造探测行）。 */
+function persistedToProbeItem(item: ModelTestResultItem): ProbeOutcome {
   return {
-    model_id: item.model_id,
-    model: item.model,
     ok: item.ok,
     status: item.status,
     latency_ms: item.latency_ms,

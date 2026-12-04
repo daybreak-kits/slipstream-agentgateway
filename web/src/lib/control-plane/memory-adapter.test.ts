@@ -268,7 +268,11 @@ describe("改写规则", () => {
     expect(before.transforms?.response_body).toEqual([]);
 
     const custom = { ...fixtures.sampleTransforms, request_headers: [] };
-    await expect(ops.saveTransforms("up_01", custom)).resolves.toEqual({ saved: true });
+    await expect(ops.saveTransforms("up_01", custom)).resolves.toMatchObject({
+      upstream_id: "up_01",
+      stored: expect.any(String),
+      parsed: expect.any(String),
+    });
     const after = await ops.getTransforms("up_01");
     expect(after.transforms?.request_headers).toEqual([]);
     expect(after.transforms?.request_body).toHaveLength(2);

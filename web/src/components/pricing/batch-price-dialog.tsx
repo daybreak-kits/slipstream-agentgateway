@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
-import type { PriceExportRow } from "@/lib/control-plane/operations/prices";
+import type { PriceImportRow } from "@/lib/control-plane/operations/prices";
 import { PRICE_DOCUMENT_SCHEMA_VERSION, normalizePriceImportErrors } from "@/lib/pricing/document";
 import { isPlainObject } from "@/lib/plain-object";
 import { repriceNote } from "@/lib/reprice";
@@ -84,9 +84,9 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
   });
 
   /** 每个勾选的模型一行；留空的字段不带，没有版本的行也不带版本。 */
-  const rowsOf = (): PriceExportRow[] =>
+  const rowsOf = (): PriceImportRow[] =>
     ids.map((id) => {
-      const row: PriceExportRow = { id };
+      const row: PriceImportRow = { id };
       const version = versions.get(id);
       if (version !== undefined) row.version = version;
       if (input.trim() !== "") row.cost_input_per_1m = input.trim();

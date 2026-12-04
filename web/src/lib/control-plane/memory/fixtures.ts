@@ -1183,13 +1183,13 @@ export const POLICY_NOTES: Record<string, string> = {
 export function policyEffective(config: PolicyConfig): PoliciesResponse["effective"] {
   return {
     cors: {
-      enabled: config.cors.enabled,
-      allow_origins: config.cors.enabled ? [...config.cors.allow_origins] : [],
-      allow_credentials: config.cors.enabled && config.cors.allow_credentials,
+      enabled: config.cors.enabled ?? false,
+      allow_origins: config.cors.enabled ? [...(config.cors.allow_origins ?? [])] : [],
+      allow_credentials: (config.cors.enabled ?? false) && (config.cors.allow_credentials ?? false),
     },
     key_auth: {
-      enabled: config.api_key.enabled,
-      mode: config.api_key.mode,
+      enabled: config.api_key.enabled ?? false,
+      mode: config.api_key.mode ?? "",
       scheme: "Authorization: Bearer sk-...",
       storage: "unsalted sha256(key) key_hash（E11）",
       failure: "认证失败返回纯文本 401 authentication failed（E4）",
@@ -1197,13 +1197,15 @@ export function policyEffective(config: PolicyConfig): PoliciesResponse["effecti
     local_rate_limit: {
       key: "apiKey.user_id",
       type: "tokens",
-      requests_per_minute: config.local_rate_limit.requests_per_minute,
-      tokens_per_minute: config.local_rate_limit.tokens_per_minute,
+      requests_per_minute: config.local_rate_limit.requests_per_minute ?? null,
+      tokens_per_minute: config.local_rate_limit.tokens_per_minute ?? null,
       semantics: "预付费：余额即初始词元桶，永不回填；网关重启桶清零，台账才是权威（E10/E12）",
     },
     transforms_defaults: {
-      response_header_deletes: [...config.transformations.default_response_header_deletes],
-      protected_request_headers: [...config.transformations.protected_request_headers].sort(),
+      response_header_deletes: [...(config.transformations.default_response_header_deletes ?? [])],
+      protected_request_headers: [
+        ...(config.transformations.protected_request_headers ?? []),
+      ].sort(),
       body_editable_paths: "any path, model/stream included (operator owns the risk)",
     },
     routing: {
@@ -1214,7 +1216,11 @@ export function policyEffective(config: PolicyConfig): PoliciesResponse["effecti
       config.timeout.request_timeout ||
       config.timeout.backend_request_timeout ||
       config.timeout.response_idle_timeout
-        ? { ...config.timeout }
+        ? {
+            request_timeout: config.timeout.request_timeout ?? "",
+            backend_request_timeout: config.timeout.backend_request_timeout ?? "",
+            response_idle_timeout: config.timeout.response_idle_timeout ?? "",
+          }
         : null,
     guardrails: {
       streaming: guardrailConfig.streaming,
@@ -1223,12 +1229,19 @@ export function policyEffective(config: PolicyConfig): PoliciesResponse["effecti
     },
     retry: config.retry
       ? {
-          attempts: config.retry.attempts,
-          codes: [...config.retry.codes],
-          backoff: config.retry.backoff,
+          attempts: config.retry.attempts ?? 0,
+          codes: [...(config.retry.codes ?? [])],
+          backoff: config.retry.backoff ?? "",
         }
       : null,
-    health: config.health ? { ...config.health } : null,
+    health: config.health
+      ? {
+          unhealthy_expression: config.health.unhealthy_expression,
+          consecutive_failures: config.health.consecutive_failures ?? 0,
+          duration: config.health.duration ?? "",
+          restore_health: config.health.restore_health ?? 0,
+        }
+      : null,
   };
 }
 
@@ -1246,6 +1259,8 @@ export function policyPayload(): PoliciesResponse {
     capabilities: MOCK_POLICY_CAPABILITIES,
     notes: POLICY_NOTES,
     updated_at_ms: policyUpdatedAt,
+    // mock 文档版本：真实后端每次保存自增，这里只需是个稳定整数。
+    version: 1,
   };
 }
 
@@ -1365,6 +1380,7 @@ export function guardrailPayload(): GuardrailsResponse {
     },
     note: "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经基座网关实测",
     updated_at_ms: guardrailUpdatedAt,
+    version: 1,
   };
 }
 
@@ -1423,6 +1439,7 @@ export function mcpPayload(): McpServersResponse {
     transports: MOCK_MCP_TRANSPORTS,
     note: "mock：顶层 mcp 配置支持 sse/stdio（http 保存时会被 422 拒绝）；targets 由 MCP 配置生成",
     updated_at_ms: mcpUpdatedAt,
+    version: 1,
   };
 }
 
@@ -1807,6 +1824,9 @@ export const MOCK_RESELLER_PERMISSIONS = [
 /** 后端保留键：内置角色（l05_service/rbac.py RESERVED_ROLE_KEYS）；旧名不再保留 alias。 */
 export const RESERVED_ROLE_KEYS = new Set(["admin", "customer", "reseller"]);
 
+/** 内置角色的创建时间：mock 里只需是稳定整数（真实后端按写入时刻）。 */
+const MOCK_ROLE_SEED_MS = Date.parse("2026-11-01T09:00:00");
+
 export const adminRoles: RoleDefinition[] = [
   {
     id: "rol_admin",
@@ -1817,6 +1837,9 @@ export const adminRoles: RoleDefinition[] = [
     all_permissions: true,
     permissions: [...MOCK_ALL_PERMISSIONS],
     member_count: 0,
+    created_at_ms: MOCK_ROLE_SEED_MS,
+    updated_at_ms: MOCK_ROLE_SEED_MS,
+    version: 1,
   },
   {
     id: "rol_customer",
@@ -1827,6 +1850,9 @@ export const adminRoles: RoleDefinition[] = [
     all_permissions: false,
     permissions: [...MOCK_CUSTOMER_PERMISSIONS],
     member_count: 0,
+    created_at_ms: MOCK_ROLE_SEED_MS,
+    updated_at_ms: MOCK_ROLE_SEED_MS,
+    version: 1,
   },
   {
     id: "rol_reseller",
@@ -1837,6 +1863,9 @@ export const adminRoles: RoleDefinition[] = [
     all_permissions: false,
     permissions: MOCK_RESELLER_PERMISSIONS,
     member_count: 0,
+    created_at_ms: MOCK_ROLE_SEED_MS,
+    updated_at_ms: MOCK_ROLE_SEED_MS,
+    version: 1,
   },
   // 自定义角色示例：角色管理页用它演示「编辑/删除」入口（内置角色只有只读的「查看权限」）
   {
@@ -1848,6 +1877,9 @@ export const adminRoles: RoleDefinition[] = [
     all_permissions: false,
     permissions: MOCK_CUSTOMER_PERMISSIONS.slice(0, 12),
     member_count: 0,
+    created_at_ms: MOCK_ROLE_SEED_MS,
+    updated_at_ms: MOCK_ROLE_SEED_MS,
+    version: 1,
   },
 ];
 

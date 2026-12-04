@@ -41,8 +41,8 @@ export function linesToList(text: string): string[] {
     .filter((item) => item.length > 0);
 }
 
-export function listToLines(items: string[]): string {
-  return items.join("\n");
+export function listToLines(items: readonly string[] | undefined): string {
+  return (items ?? []).join("\n");
 }
 
 export function numberOrNull(text: string): number | null {

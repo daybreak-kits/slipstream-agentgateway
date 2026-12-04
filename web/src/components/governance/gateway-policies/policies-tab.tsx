@@ -543,7 +543,8 @@ export function PoliciesTab({
                 >
                   <div className="flex flex-wrap gap-1">
                     {RETRY_CODE_PRESETS.map((code) => {
-                      const active = draft.retry !== null && draft.retry.codes.includes(code);
+                      const active =
+                        draft.retry !== null && (draft.retry.codes ?? []).includes(code);
                       return (
                         <button
                           key={code}
@@ -552,7 +553,7 @@ export function PoliciesTab({
                           onClick={() =>
                             update((next) => {
                               if (next.retry === null) return;
-                              const codes = new Set(next.retry.codes);
+                              const codes = new Set(next.retry.codes ?? []);
                               if (codes.has(code)) codes.delete(code);
                               else codes.add(code);
                               next.retry.codes = [...codes].sort((a, b) => a - b);
@@ -816,7 +817,7 @@ export function PoliciesTab({
                     : "attempts " +
                       config.retry.attempts +
                       " · codes " +
-                      config.retry.codes.join("/") +
+                      (config.retry.codes ?? []).join("/") +
                       " · backoff " +
                       (config.retry.backoff || "-")}
                 </Fact>

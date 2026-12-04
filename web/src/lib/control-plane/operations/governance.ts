@@ -1,196 +1,64 @@
-import type { McpConfig } from "@/generated/contract";
+import type {
+  CapabilityOut,
+  CorsConfig as ContractCorsConfig,
+  GuardIn,
+  GuardrailConfig as GuardrailConfigRequest,
+  GuardrailConfigOut,
+  GuardrailItemOut,
+  GuardrailsOut,
+  HealthConfig as ContractHealthConfig,
+  McpConfig,
+  McpServerOut,
+  McpServersOut,
+  PoliciesOut,
+  PolicyConfig as PolicyConfigRequest,
+  PolicyConfigOut,
+  PolicyCountsOut,
+  RegexRuleIn,
+  ValidationResultOut,
+} from "@/generated/contract";
 
 import type { OperationOptions } from "../types";
 
 /** 网关策略/护栏/MCP 三文档的响应形状（ticket 11 编辑链）。 */
 
-export interface CapabilityInfo {
-  supported: boolean;
-  verified: boolean;
-  since_version: string;
-  note: string;
-}
+/** 文档级能力探测：supported/verified/since_version/note 由后端契约固定。 */
+export type CapabilityInfo = CapabilityOut;
 
-export interface CorsConfig {
-  enabled: boolean;
-  allow_origins: string[];
-  allow_credentials: boolean;
-  expose_headers: string[];
-  allow_methods: string[];
-  allow_headers: string[];
-  max_age: number | null;
-}
+/** CORS 配置：响应里透出请求侧同一份配置，字段全部可选（后端按默认值补齐）。 */
+export type CorsConfig = ContractCorsConfig;
 
-export interface PolicyConfig {
-  cors: CorsConfig;
-  api_key: { enabled: boolean; mode: "strict" };
-  local_rate_limit: {
-    requests_per_minute: number | null;
-    tokens_per_minute: number | null;
-  };
-  timeout: {
-    request_timeout: string;
-    backend_request_timeout: string;
-    response_idle_timeout: string;
-  };
-  transformations: {
-    default_response_header_deletes: string[];
-    protected_request_headers: string[];
-  };
-  retry: {
-    attempts: number;
-    backoff: string;
-    codes: number[];
-    precondition: string;
-    condition: string;
-  } | null;
-  health: HealthConfig | null;
-}
+/** 策略响应里的可编辑文档：顶层七个配置组必填，组内字段沿用请求侧的宽松形状。 */
+export type PolicyConfig = PolicyConfigOut;
 
 /** ADR-024 per-model health marks + eviction (llm.models[].health). */
-export interface HealthConfig {
-  unhealthy_expression: string;
-  consecutive_failures: number;
-  duration: string;
-  restore_health: number;
-}
+export type HealthConfig = ContractHealthConfig;
 
-export interface PolicyCounts {
-  upstreams: number;
-  public_models: number;
-  api_keys_active: number;
-  users: number;
-}
+/** 策略引用的主数据计数（后端可能多回几个只读字段）。 */
+export type PolicyCounts = PolicyCountsOut;
 
-export interface PoliciesResponse {
-  config: PolicyConfig;
-  defaults: PolicyConfig;
-  effective: {
-    cors: { enabled: boolean; allow_origins: string[]; allow_credentials: boolean };
-    key_auth: { enabled: boolean; mode: string; scheme: string; storage: string; failure: string };
-    local_rate_limit: {
-      key: string;
-      type: string;
-      requests_per_minute: number | null;
-      tokens_per_minute: number | null;
-      semantics: string;
-    };
-    transforms_defaults: {
-      response_header_deletes: string[];
-      protected_request_headers: string[];
-      body_editable_paths: string;
-    };
-    routing: { modes: string[]; note: string };
-    timeout: {
-      request_timeout: string;
-      backend_request_timeout: string;
-      response_idle_timeout: string;
-    } | null;
-    guardrails: { streaming: string; request: number; response: number };
-    retry: {
-      attempts: number;
-      codes: number[];
-      backoff: string;
-    } | null;
-    health: {
-      unhealthy_expression: string;
-      consecutive_failures: number;
-      duration: string;
-      restore_health: number;
-    } | null;
-  };
-  counts: PolicyCounts;
-  capabilities: Record<
-    | "cors"
-    | "api_key"
-    | "local_rate_limit"
-    | "timeout"
-    | "transformations"
-    | "retry"
-    | "health"
-    | "request_attempts"
-    | "guardrails_regex"
-    | "guardrails_webhook",
-    CapabilityInfo
-  >;
-  notes: Record<string, string>;
-  updated_at_ms: number;
-  /** 票 51：行版本号（PUT /policies?version=N 的前置条件）。 */
-  version?: number;
-}
+export type PoliciesResponse = PoliciesOut;
 
-export interface RegexRuleConfig {
-  pattern: string;
-  builtin: string;
-}
+/** 正则规则：pattern 与 builtin 二选一，响应原样回显请求。 */
+export type RegexRuleConfig = RegexRuleIn;
 
-export interface GuardConfig {
-  kind: "regex" | "webhook";
-  action: string;
-  rules: RegexRuleConfig[];
-  scope: string[];
-  rejection_status: number;
-  rejection_body: string;
-  webhook_target: string;
-  failure_mode: "failClosed" | "failOpen";
-}
+/** 单条护栏：kind/action/rules 等字段在请求侧均可省略，响应沿用同一形状。 */
+export type GuardConfig = GuardIn;
 
-export interface GuardrailConfig {
-  streaming: "Disabled" | "Enabled";
-  request: GuardConfig[];
-  response: GuardConfig[];
-}
+/** 护栏文档响应：streaming + request/response 两个护栏列表必填。 */
+export type GuardrailConfig = GuardrailConfigOut;
 
-export interface GuardrailMatrixItem {
-  key: string;
-  supported: boolean;
-  since_version: string;
-  note: string;
-  verified: boolean;
-}
+export type GuardrailMatrixItem = GuardrailItemOut;
 
-export interface GuardrailsResponse {
-  config: GuardrailConfig;
-  defaults: GuardrailConfig;
-  adapter: string;
-  items: GuardrailMatrixItem[];
-  capabilities: { regex: CapabilityInfo; webhook: CapabilityInfo };
-  note: string;
-  updated_at_ms: number;
-  /** 票 51：行版本号（PUT /guardrails?version=N）。 */
-  version?: number;
-}
+export type GuardrailsResponse = GuardrailsOut;
 
-export interface McpServerConfig {
-  name: string;
-  transport: "sse" | "stdio" | "http";
-  host: string;
-  url: string;
-  port: number | null;
-  path: string;
-  cmd: string;
-  args: string[];
-  env: Record<string, string>;
-}
+/** MCP server 响应行：七项目标字段后端总会序列化。 */
+export type McpServerConfig = McpServerOut;
 
-export interface McpServersResponse {
-  servers: McpServerConfig[];
-  port: number | null;
-  defaults: { servers: McpServerConfig[]; port: number | null };
-  supported: boolean;
-  transports: Record<"sse" | "stdio" | "http", CapabilityInfo>;
-  note: string;
-  updated_at_ms: number;
-  /** 票 51：行版本号（PUT /mcp-servers?version=N）。 */
-  version?: number;
-}
+export type McpServersResponse = McpServersOut;
 
 /** 试运行校验结果：ok=false 时 errors 逐条展示。 */
-export interface ValidateResult {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-}
+export type ValidateResult = ValidationResultOut;
 
 /**
  * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、恢复默认、基座网关试运行校验。
@@ -198,14 +66,14 @@ export interface ValidateResult {
  */
 export interface GovernanceOperations {
   policies(options?: OperationOptions): Promise<PoliciesResponse>;
-  savePolicies(config: PolicyConfig, version?: number): Promise<PoliciesResponse>;
+  savePolicies(config: PolicyConfigRequest, version?: number): Promise<PoliciesResponse>;
   resetPolicies(version?: number): Promise<PoliciesResponse>;
   guardrails(options?: OperationOptions): Promise<GuardrailsResponse>;
-  saveGuardrails(config: GuardrailConfig, version?: number): Promise<GuardrailsResponse>;
+  saveGuardrails(config: GuardrailConfigRequest, version?: number): Promise<GuardrailsResponse>;
   resetGuardrails(version?: number): Promise<GuardrailsResponse>;
   mcpServers(options?: OperationOptions): Promise<McpServersResponse>;
   saveMcpServers(config: McpConfig, version?: number): Promise<McpServersResponse>;
-  validatePolicies(config: PolicyConfig): Promise<ValidateResult>;
-  validateGuardrails(config: GuardrailConfig): Promise<ValidateResult>;
+  validatePolicies(config: PolicyConfigRequest): Promise<ValidateResult>;
+  validateGuardrails(config: GuardrailConfigRequest): Promise<ValidateResult>;
   validateMcp(config: McpConfig): Promise<ValidateResult>;
 }

@@ -1,8 +1,8 @@
 /**
  * 使用日志域的 typed operations（W4 票04）：日志列表 / 详情 / 正文 / 路由链 / query 语法帮助。
  *
- * 筛选条件用领域参数对象表达，query 串与端点路径由适配器负责；响应类型是手写领域
- * 类型（后端这些路由返回 dict，未声明 response_model），attempts/query-syntax 用生成契约。
+ * 筛选条件用领域参数对象表达，query 串与端点路径由适配器负责；响应类型全部来自
+ * 生成契约（components/logs/types.ts 只是契约别名），不含手写线缆形状。
  */
 
 import type {

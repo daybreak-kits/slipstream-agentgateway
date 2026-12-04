@@ -51,8 +51,8 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-export function Chips({ items }: { items: string[] }) {
-  if (items.length === 0) return <span className="text-faint">-</span>;
+export function Chips({ items }: { items: readonly string[] | undefined }) {
+  if (!items || items.length === 0) return <span className="text-faint">-</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {items.map((item) => (

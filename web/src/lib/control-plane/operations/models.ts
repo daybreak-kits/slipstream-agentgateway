@@ -1,8 +1,8 @@
 /**
  * 模型域的 typed operations（W4 票04）：上游模型、公开模型、模型可用性规则。
  *
- * 页面只调语义方法；上游模型/公开模型列表的响应仍是手写领域类型（后端这些路由
- * 返回 dict 未声明 response_model），请求体与 models.dev 兑入结果用生成契约类型。
+ * 页面只调语义方法：请求体与行级响应都来自 web/src/generated/contract.ts 的
+ * 生成契约（列表/详情的行类型见 @/types 的别名）。
  */
 
 import type {
@@ -12,10 +12,12 @@ import type {
   ModelsDevSnapshotStatus,
   PublicModelCreate,
   PublicModelPatch,
+  PublicModelPatchOut,
   RuleCreate,
   RulePatch,
   UpstreamModelCreate,
   UpstreamModelPatch,
+  UpstreamModelPatchOut,
 } from "@/generated/contract";
 import type {
   AvailabilityRule,
@@ -27,10 +29,14 @@ import type {
 
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/** 行级可用性写接口的响应：窗口期启用时后端带 window_skip 提示。 */
-export interface AvailabilityPatchResult {
-  window_skip?: { message: string } | null;
-}
+/** 行级可用性写接口的响应：上游模型/公开模型两条 PATCH 路由都回整行（含 window_skip）。 */
+export type AvailabilityPatchResult = UpstreamModelPatchOut | PublicModelPatchOut;
+
+/** 行级启停/冷却的提交字段：两条 PATCH 请求体共有的三个键（窗口期提示由响应给出）。 */
+export type AvailabilityPatchIn = Pick<
+  UpstreamModelPatch,
+  "enabled" | "cooldown_until_ms" | "version"
+>;
 
 export interface ModelsOperations {
   /** GET /api/v1/upstream-models：服务端分页/搜索/排序（page_size 档位由后端校验）。 */
@@ -78,6 +84,6 @@ export interface ModelsOperations {
   setAvailability(
     kind: "upstream" | "public",
     id: string,
-    input: { enabled?: boolean; cooldown_until_ms?: number; version?: number },
+    input: AvailabilityPatchIn,
   ): Promise<AvailabilityPatchResult>;
 }

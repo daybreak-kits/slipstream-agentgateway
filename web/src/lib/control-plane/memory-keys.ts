@@ -66,7 +66,12 @@ export function createMemoryClientKeys(): ClientKeysOperations {
         updated_at_ms: now,
       };
       clientKeys.push(row);
-      return { id: row.id, key: "sk-ss-" + suffix + "A1B2C3D4" };
+      return {
+        id: row.id,
+        name: row.name,
+        key: "sk-ss-" + suffix + "A1B2C3D4",
+        note: "密钥只在签发时显示一次；再次查看会写入审计日志。",
+      };
     },
     setStatus: async (id, body) => {
       const row = requireKey(id);
@@ -88,7 +93,11 @@ export function createMemoryClientKeys(): ClientKeysOperations {
       row.mask = "sk-…" + row.key_suffix;
       // 轮换同样刷新 last_used_at_ms（client_keys.py:144）。
       row.last_used_at_ms = Date.now();
-      return { key: "sk-ss-" + row.key_suffix + "R9T8U7V6" };
+      return {
+        id: row.id,
+        key: "sk-ss-" + row.key_suffix + "R9T8U7V6",
+        note: "轮换后旧密钥立即失效，请更新所有调用方。",
+      };
     },
     remove: async (id) => {
       const index = clientKeys.findIndex((key) => key.id === id);
@@ -98,7 +107,7 @@ export function createMemoryClientKeys(): ClientKeysOperations {
     },
     reveal: async (id) => {
       const row = requireKey(id);
-      return { key: "sk-ss-" + row.key_suffix + "DEMO0000" };
+      return { id: row.id, key: "sk-ss-" + row.key_suffix + "DEMO0000" };
     },
   };
 }

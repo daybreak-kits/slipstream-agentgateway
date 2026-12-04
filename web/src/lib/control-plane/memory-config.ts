@@ -155,9 +155,6 @@ export function createMemoryConfig(): ConfigOperations {
       if (!target) throw fail(404, "not_found", "配置版本不存在：" + id);
       return newRevision("回滚到 " + id, "rollback");
     },
-    apply: async (reason): Promise<ApplyRevision> => {
-      const revision = newRevision(reason ?? "网关策略下发");
-      return { id: revision.id, status: revision.status, artifact_hash: revision.artifact_hash };
-    },
+    apply: async (reason): Promise<ApplyRevision> => newRevision(reason ?? "网关策略下发"),
   };
 }

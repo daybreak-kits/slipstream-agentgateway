@@ -18,8 +18,8 @@ function runtime(overrides: Partial<GatewayRuntime> = {}): GatewayRuntime {
     config_state: "ok",
     config_state_label: "已同步",
     last_apply_confirmed: true,
-    last_attempt_push_at_ms: null,
-    last_attempt_push_at: null,
+    last_attempt_push_at_ms: 1_759_999_970_000,
+    last_attempt_push_at: "2026-10-09T11:59:30+08:00",
     ...overrides,
   };
 }

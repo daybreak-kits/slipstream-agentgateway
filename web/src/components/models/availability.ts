@@ -4,6 +4,7 @@ import { toast } from "@/lib/notify";
 import { controlPlane } from "@/lib/control-plane";
 import { queryOptions } from "@/lib/query-options";
 import { ApiError } from "@/lib/control-plane/errors";
+import type { AvailabilityPatchIn } from "@/lib/control-plane/operations/models";
 import { announceSaveApplied, announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
 import type { TableRowTone } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
@@ -352,7 +353,7 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
       note?: string;
       version?: number;
     }) => {
-      const body: { enabled?: boolean; cooldown_until_ms?: number; version?: number } = {};
+      const body: AvailabilityPatchIn = {};
       if (vars.version !== undefined) body.version = vars.version;
       if (vars.action === "enable") body.enabled = true;
       else if (vars.action === "disable") body.enabled = false;

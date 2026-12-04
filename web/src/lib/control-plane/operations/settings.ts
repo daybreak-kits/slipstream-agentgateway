@@ -1,47 +1,44 @@
-import type { AddressTestOut, ProfileIn, SelfPasswordChange } from "@/generated/contract";
 import type {
-  SettingsItem,
-  SettingsPayload,
-  SettingsSchemaPayload,
-} from "@/components/governance/settings-schema";
+  AddressItemOut,
+  AddressTestOut,
+  ChangePasswordOut,
+  FxRateOut,
+  FxSettingsOut,
+  FxSettingsSavedOut,
+  FxSyncOut,
+  FxSyncResultOut,
+  JobOut,
+  JobRunOut,
+  ProfileIn,
+  SelfPasswordChange,
+  SettingsAddressesOut,
+  SettingsOut,
+  SettingsSavedOut,
+  SettingsSchemaOut,
+} from "@/generated/contract";
 import type { ConnectionInfo, MySpendResponse, UserPreferences } from "@/types";
 
 import type { OperationOptions } from "../types";
 
-/** GET /api/v1/settings：新契约 {items} 与旧裸数组都可能在演示数据里出现。 */
-export type SettingsResponse = SettingsPayload | SettingsItem[];
+/** GET /api/v1/settings：系统参数当前值与四段版本。 */
+export type SettingsResponse = SettingsOut;
 
-export interface SettingsSaveResult {
-  values: Record<string, string>;
-}
+/** PUT /api/v1/settings：保存后的完整设置行 + 本次提交的键值。 */
+export type SettingsSaveResult = SettingsSavedOut;
 
-/** 地址快照的来源码；后端新增来源时前端按未知来源兜底显示。 */
-export type SettingsAddressSource =
-  "setting" | "browser" | "public" | "deployment" | "bind" | "local" | "disabled" | "unavailable";
+/** 地址快照的来源码（后端契约枚举）。 */
+export type SettingsAddressSource = AddressItemOut["source"];
 
 /** GET /api/v1/settings/addresses 的一项：原始值、生效值与来源。 */
-export interface SettingsAddressItem {
-  key: string;
-  label: string;
-  value: string;
-  effective: string;
-  source: SettingsAddressSource | string;
-}
+export type SettingsAddressItem = AddressItemOut;
 
 /** 三地址只读快照（W10 票 03）；管理绑定地址永不出现在这里。 */
-export interface SettingsAddressSnapshot {
-  items: SettingsAddressItem[];
-  versions: { ops?: number } & Record<string, number>;
-  updated_at_ms: number;
-}
+export type SettingsAddressSnapshot = SettingsAddressesOut;
 
 /** 连接测试只接受这三个设置键（W10 票 65）。 */
 export type SettingsAddressKey = "gateway_base_url" | "gateway_internal_url" | "gateway_admin_url";
 
-export interface PasswordChangeResult {
-  ok: boolean;
-  revoked_sessions: number;
-}
+export type PasswordChangeResult = ChangePasswordOut;
 
 export interface SpendQuery {
   /** 契约里 range 是固定枚举（MySpendOut.range），前后端同一份词表。 */
@@ -50,68 +47,25 @@ export interface SpendQuery {
 }
 
 /** 汇率表一行（W10 票 68）：1 单位该币种折合多少 micro-USD。 */
-export interface FxRateRow {
-  currency: string;
-  rate_micro: number;
-  as_of_ms: number;
-  source: string;
-}
+export type FxRateRow = FxRateOut;
 
 /** 一次汇率同步的结论（后台任务与「立即同步」共用同一份形状）。 */
-export interface FxSyncResult {
-  mode?: string;
-  ok?: boolean;
-  skipped?: boolean;
-  updated?: string[];
-  missing?: string[];
-  failed?: string[];
-  detail?: string;
-  error?: string;
-  checked_at_ms?: number;
-}
+export type FxSyncResult = FxSyncResultOut;
 
 /** 后台任务的运行记录（GET /api/v1/system-status 的 jobs 同形状）。 */
-export interface JobRunRecord {
-  started_at_ms: number;
-  finished_at_ms: number;
-  duration_ms: number;
-  ok: boolean;
-  skipped: boolean;
-  summary: string;
-  error?: string;
-  manual?: boolean;
-}
+export type JobRunRecord = JobRunOut;
 
-export interface JobPayload {
-  job: string;
-  label: string;
-  last_run_at_ms: number;
-  last_run_at: string;
-  last_status: string;
-  consecutive_failures: number;
-  next_run_at_ms: number;
-  next_run_at: string;
-  recent_runs: JobRunRecord[];
-}
+/** 后台任务状态。 */
+export type JobPayload = JobOut;
 
-/** GET/PUT /api/v1/settings/fx 的完整形状：汇率表 + 四项来源设置 + 最近一次同步。 */
-export interface FxSettingsPayload {
-  report_currency: string;
-  base_currency: string;
-  rates: FxRateRow[];
-  values: Record<string, string>;
-  versions: { ops?: number };
-  updated_at_ms: number;
-  last_sync: FxSyncResult | null;
-  job: JobPayload;
-  values_saved?: Record<string, string>;
-  rates_saved?: string[];
-  operator?: string;
-  result?: FxSyncResult;
-  run?: JobRunRecord;
-  ok?: boolean;
-  error?: string;
-}
+/** GET /api/v1/settings/fx 的完整形状：汇率表 + 四项来源设置 + 最近一次同步。 */
+export type FxSettingsPayload = FxSettingsOut;
+
+/** PUT /api/v1/settings/fx：保存后的汇率分区 + 本次保存的键与汇率。 */
+export type FxSettingsSaveResult = FxSettingsSavedOut;
+
+/** POST /api/v1/settings/fx/sync：「立即同步」的完整结果（含本次运行记录）。 */
+export type FxSyncResponse = FxSyncOut;
 
 /** PUT /api/v1/settings/fx 的请求体：来源设置与手动汇率表可分开提交。 */
 export interface FxSaveBody {
@@ -143,13 +97,13 @@ export interface SettingsOperations {
   /** PUT /api/v1/settings：只提交本轮改动的键值；version 是 ops 段的前置条件。 */
   saveSettings(values: Record<string, string>, version?: number): Promise<SettingsSaveResult>;
   /** GET /api/v1/settings/schema：字段表（分组/标签/范围/选项）。 */
-  getSettingsSchema(options?: OperationOptions): Promise<SettingsSchemaPayload>;
+  getSettingsSchema(options?: OperationOptions): Promise<SettingsSchemaOut>;
   /** GET /api/v1/settings/fx：汇率分区（汇率表、来源设置、最近一次同步与运行记录）。 */
   getFxSettings(options?: OperationOptions): Promise<FxSettingsPayload>;
   /** PUT /api/v1/settings/fx：来源设置与手动汇率表一次保存；version 是 ops 段的前置条件。 */
-  saveFxSettings(body: FxSaveBody): Promise<FxSettingsPayload>;
+  saveFxSettings(body: FxSaveBody): Promise<FxSettingsSaveResult>;
   /** POST /api/v1/settings/fx/sync：「立即同步」，跑一次后台任务并返回运行结果。 */
-  syncFxNow(): Promise<FxSettingsPayload>;
+  syncFxNow(): Promise<FxSyncResponse>;
   /** POST /api/v1/auth/change-password：验证旧密码后改密，吊销其它会话。 */
   changePassword(body: SelfPasswordChange): Promise<PasswordChangeResult>;
   /** GET /api/v1/bills/my-spend：用户层级账单汇总。 */

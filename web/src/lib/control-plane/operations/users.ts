@@ -1,8 +1,12 @@
 import type {
   BalanceAdjust,
+  BalanceChangeOut,
   BalanceTopup,
   RefundCreate,
   UserCreate,
+  UserCreatedOut,
+  UserDeletedOut,
+  UserPasswordOut,
   UserPasswordSet,
   UserUpdate,
 } from "@/generated/contract";
@@ -12,27 +16,19 @@ import type { UserTreeResponse, UserTreeNode } from "@/types";
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 创建用户的响应：一次性初始密码只在这一条路径出现（ADR-019）。 */
-export type CreatedUser = UserTreeNode & { initial_password?: string };
+export type CreatedUser = UserCreatedOut;
 
-/** 余额变动结果：页面只需要变动后的余额。 */
-export interface BalanceResult {
-  balance_after_micro: number;
-}
+/** 余额变动结果：变动后的余额与对应的账本行 id。 */
+export type BalanceResult = BalanceChangeOut;
 
 /** 退款请求体：user_id 由路径给出，调用层不需要重复填写。 */
 export type RefundInput = Omit<RefundCreate, "user_id">;
 
 /** 设置后代密码的结果：回显登录名，提示目标已有会话注销。 */
-export interface PasswordSetResult {
-  id: string;
-  username: string;
-}
+export type PasswordSetResult = UserPasswordOut;
 
 /** 删除（软删）结果。 */
-export interface DeleteUserResult {
-  id: string;
-  status: string;
-}
+export type DeleteUserResult = UserDeletedOut;
 
 /**
  * 统一用户表（ADR-019）操作：列表/树/CRUD/余额/密码/流水。

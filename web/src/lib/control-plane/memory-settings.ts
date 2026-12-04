@@ -29,18 +29,22 @@ import type {
 const SPEND_RANGE_DAYS = 30;
 
 //: 演示用的汇率分区状态（W10 票 68）：内存模式不联网，「立即同步」只回放一份固定结果。
-const fxState = {
+const fxState: {
+  report_currency: string;
+  base_currency: string;
+  rates: FxRateRow[];
+  values: Record<string, string>;
+  updated_at_ms: number;
+} = {
   report_currency: "USD",
   base_currency: "USD",
-  rates: [
-    { currency: "CNY", rate_micro: 138_889, as_of_ms: 0, source: "manual" },
-  ] as FxRateRow[],
+  rates: [{ currency: "CNY", rate_micro: 138_889, as_of_ms: 0, source: "manual" }],
   values: {
     fx_mode: "manual",
     fx_api_url: "",
     fx_extract_mode: "field",
     fx_rules_json: "{}",
-  } as Record<string, string>,
+  },
   updated_at_ms: 0,
 };
 
@@ -66,9 +70,8 @@ function fxPayload(): FxSettingsPayload {
     updated_at_ms: fxState.updated_at_ms,
     last_sync: null,
     job: EMPTY_JOB,
-  }) as FxSettingsPayload;
+  });
 }
-
 
 function spendSummary(
   requests: number,
@@ -154,8 +157,12 @@ export function createMemorySettings(): SettingsOperations {
     saveProfile: async (body) => {
       mockSession.name = body.name;
     },
-    getSettings: async () => ({ items: clone(settings) }),
-    getSettingsAddresses: async () => clone(memoryAddresses()) as SettingsAddressSnapshot,
+    getSettings: async () => ({
+      items: clone(settings),
+      versions: { ops: 1, policy: 1, guardrail: 1, mcp: 1 },
+      updated_at_ms: 0,
+    }),
+    getSettingsAddresses: async () => clone(memoryAddresses()),
     testAddress: async (key, baseUrl) => {
       // 演示模式没有真实网关：只回放一次「JSON 正常」的结果，不联网。
       const path = key === "gateway_admin_url" ? "/api/runtime" : "/v1/models";
@@ -174,7 +181,12 @@ export function createMemorySettings(): SettingsOperations {
         const row = settings.find((item) => item.key === key);
         if (row) row.value = value;
       }
-      return { values: { ...values } };
+      return {
+        items: clone(settings),
+        versions: { ops: 1, policy: 1, guardrail: 1, mcp: 1 },
+        updated_at_ms: Date.now(),
+        values: { ...values },
+      };
     },
     getSettingsSchema: async () => clone(settingsSchema) as unknown as SettingsSchemaPayload,
     getFxSettings: async () => fxPayload(),
@@ -185,23 +197,48 @@ export function createMemorySettings(): SettingsOperations {
       for (const [code, rate] of Object.entries(body.rates ?? {})) {
         const row = fxState.rates.find((item) => item.currency === code);
         if (row) row.rate_micro = rate;
-        else fxState.rates.push({ currency: code, rate_micro: rate, as_of_ms: 0, source: "manual" });
+        else
+          fxState.rates.push({ currency: code, rate_micro: rate, as_of_ms: 0, source: "manual" });
       }
       fxState.updated_at_ms = Date.now();
-      return fxPayload();
+      return {
+        ...fxPayload(),
+        values_saved: clone(body.values ?? {}),
+        rates_saved: Object.keys(body.rates ?? {}),
+        operator: mockSession.username,
+      };
     },
     syncFxNow: async () => {
-      const payload = fxPayload();
-      payload.ok = true;
-      payload.result = {
-        mode: fxState.values.fx_mode,
+      const checkedAt = Date.now();
+      const result = {
+        mode: fxState.values.fx_mode ?? "manual",
         ok: true,
         skipped: true,
         updated: [],
         missing: [],
-        detail: fxState.values.fx_mode === "api" ? "演示模式不联网，未拉取汇率" : "汇率来源是手动填写",
+        failed: [],
+        detail:
+          fxState.values.fx_mode === "api" ? "演示模式不联网，未拉取汇率" : "汇率来源是手动填写",
+        error: "",
+        checked_at_ms: checkedAt,
       };
-      return payload;
+      return {
+        ...fxPayload(),
+        ok: true,
+        error: "",
+        result,
+        run: {
+          started_at_ms: checkedAt,
+          finished_at_ms: checkedAt,
+          duration_ms: 0,
+          ok: true,
+          skipped: true,
+          summary: result.detail,
+          error: "",
+          manual: true,
+        },
+        operator: mockSession.username,
+      };
     },
     changePassword: async (body) => {
       if (body.old_password !== "admin" && body.old_password !== "admin123") {

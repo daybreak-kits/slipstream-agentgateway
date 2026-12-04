@@ -94,8 +94,18 @@ export interface ModelProbeResultView {
   detail: string;
 }
 
+/** 徽章需要的最小结果形状：会话探测行（ModelProbeItemOut）与日志回读行都可映射到它。 */
+export interface ProbeOutcome {
+  ok: boolean;
+  status: number;
+  latency_ms: number;
+  /** "" | "http" | "timeout" | "connection" */
+  error_type: string;
+  message: string;
+}
+
 /** 单项结果 → 徽章文案/语义色/延迟/脱敏错误行。 */
-export function probeResultView(item: ModelProbeItem): ModelProbeResultView {
+export function probeResultView(item: ProbeOutcome): ModelProbeResultView {
   const latencyText = item.latency_ms > 0 ? item.latency_ms + " ms" : "";
   const detail = (item.message ?? "").trim();
   if (item.ok) return { label: "连通", tone: "success", latencyText, detail: "" };

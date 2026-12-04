@@ -152,7 +152,9 @@ export function GuardrailsTab({
       } else {
         guard.kind = "regex";
         guard.action = guard.action === "length" ? "mask" : guard.action;
-        if (guard.rules.length === 0) guard.rules = [{ pattern: "", builtin: "ssn" }];
+        if (!guard.rules || guard.rules.length === 0) {
+          guard.rules = [{ pattern: "", builtin: "ssn" }];
+        }
       }
     });
   };
@@ -171,6 +173,9 @@ export function GuardrailsTab({
 
   const renderGuardEditor = (phase: Phase, guard: GuardConfig, index: number) => {
     const actions = guard.kind === "webhook" ? WEBHOOK_ACTIONS : REGEX_ACTIONS;
+    // 响应文档里 rules/scope 可省略（后端按默认值补齐）；编辑器一律按空数组处理。
+    const rules = guard.rules ?? [];
+    const scopes = guard.scope ?? [];
     return (
       <div key={phase + "-" + index} className="space-y-2 rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -269,28 +274,30 @@ export function GuardrailsTab({
                   size="sm"
                   onClick={() =>
                     updateGuard(phase, index, (item) => {
-                      item.rules.push({ pattern: "", builtin: "ssn" });
+                      item.rules = [...(item.rules ?? []), { pattern: "", builtin: "ssn" }];
                     })
                   }
                 >
                   添加规则
                 </Button>
               </div>
-              {guard.rules.length === 0 && (
+              {rules.length === 0 && (
                 <p className="text-2xs text-danger-text">regex 护栏至少需要一条规则。</p>
               )}
-              {guard.rules.map((rule, ruleIndex) => {
-                const builtinMode = rule.builtin !== "";
+              {rules.map((rule, ruleIndex) => {
+                const builtinMode = Boolean(rule.builtin);
                 return (
                   <div key={ruleIndex} className="flex flex-wrap items-center gap-1.5">
                     <Select
                       value={builtinMode ? "builtin" : "pattern"}
                       onValueChange={(value) =>
                         updateGuard(phase, index, (item) => {
-                          item.rules[ruleIndex] =
+                          const next = [...(item.rules ?? [])];
+                          next[ruleIndex] =
                             value === "builtin"
                               ? { pattern: "", builtin: "ssn" }
                               : { pattern: "", builtin: "" };
+                          item.rules = next;
                         })
                       }
                     >
@@ -307,7 +314,9 @@ export function GuardrailsTab({
                         value={rule.builtin}
                         onValueChange={(value) =>
                           updateGuard(phase, index, (item) => {
-                            item.rules[ruleIndex] = { pattern: "", builtin: value };
+                            const next = [...(item.rules ?? [])];
+                            next[ruleIndex] = { pattern: "", builtin: value };
+                            item.rules = next;
                           })
                         }
                       >
@@ -329,7 +338,9 @@ export function GuardrailsTab({
                         className="h-8 max-w-xs font-mono text-xs"
                         onChange={(event) =>
                           updateGuard(phase, index, (item) => {
-                            item.rules[ruleIndex] = { pattern: event.target.value, builtin: "" };
+                            const next = [...(item.rules ?? [])];
+                            next[ruleIndex] = { pattern: event.target.value, builtin: "" };
+                            item.rules = next;
                           })
                         }
                       />
@@ -339,7 +350,7 @@ export function GuardrailsTab({
                       size="sm"
                       onClick={() =>
                         updateGuard(phase, index, (item) => {
-                          item.rules.splice(ruleIndex, 1);
+                          item.rules = (item.rules ?? []).filter((_, at) => at !== ruleIndex);
                         })
                       }
                     >
@@ -353,7 +364,7 @@ export function GuardrailsTab({
               <Label className="text-2xs text-body">检查范围 scope</Label>
               <div className="flex flex-wrap gap-3">
                 {SCOPES.map((scope) => {
-                  const checked = guard.scope.includes(scope.value);
+                  const checked = scopes.includes(scope.value);
                   return (
                     <label
                       key={scope.value}
@@ -363,10 +374,11 @@ export function GuardrailsTab({
                         checked={checked}
                         onCheckedChange={(value) =>
                           updateGuard(phase, index, (item) => {
+                            const currentScope = item.scope ?? [];
                             item.scope =
                               value === true
-                                ? [...item.scope, scope.value]
-                                : item.scope.filter((entry) => entry !== scope.value);
+                                ? [...currentScope, scope.value]
+                                : currentScope.filter((entry) => entry !== scope.value);
                           })
                         }
                       />
@@ -563,12 +575,13 @@ export function GuardrailsTab({
                         <div className="mt-1 text-faint">
                           {guard.kind === "webhook"
                             ? guard.webhook_target || "未填写审核地址"
-                            : guard.rules.map((rule) => rule.builtin || rule.pattern).join("、") ||
-                              "无规则"}
+                            : (guard.rules ?? [])
+                                .map((rule) => rule.builtin || rule.pattern)
+                                .join("、") || "无规则"}
                         </div>
-                        {guard.kind === "regex" && guard.scope.length > 0 && (
+                        {guard.kind === "regex" && (guard.scope ?? []).length > 0 && (
                           <div className="mt-0.5 font-mono text-2xs text-faint">
-                            scope: {guard.scope.join(", ")}
+                            scope: {(guard.scope ?? []).join(", ")}
                           </div>
                         )}
                       </div>

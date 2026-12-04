@@ -211,6 +211,7 @@ export function McpTab({
 
   const transportBadge = (transport: McpServerConfig["transport"]) => {
     const cap = data.transports[transport];
+    if (!cap) return <Badge tone="neutral">未知传输</Badge>;
     if (!cap.supported) return <Badge tone="neutral">基座网关拒收</Badge>;
     return cap.verified ? (
       <Badge tone="success">已验证</Badge>
@@ -412,8 +413,8 @@ export function McpTab({
                   <div className="space-y-1">
                     <Label className="text-2xs text-body">能力</Label>
                     <p className="text-2xs text-faint">
-                      supported={String(data.transports[form.transport].supported)} · verified=
-                      {String(data.transports[form.transport].verified)}
+                      supported={String(data.transports[form.transport]?.supported ?? false)} ·
+                      verified={String(data.transports[form.transport]?.verified ?? false)}
                     </p>
                   </div>
                 </div>
@@ -525,7 +526,9 @@ export function McpTab({
                     <span className="font-mono text-2xs text-title">{transport}</span>
                     {transportBadge(transport)}
                   </div>
-                  <p className="mt-1 text-2xs text-faint">{data.transports[transport].note}</p>
+                  <p className="mt-1 text-2xs text-faint">
+                    {data.transports[transport]?.note ?? "-"}
+                  </p>
                 </div>
               ))}
             </div>

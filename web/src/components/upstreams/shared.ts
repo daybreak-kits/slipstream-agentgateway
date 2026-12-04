@@ -3,6 +3,7 @@
 
 import { ApiError } from "@/lib/control-plane/errors";
 import type { ProbeResultView, ProbeStep } from "@/lib/control-plane/operations/upstreams";
+import { isPlainObject } from "@/lib/plain-object";
 
 // 响应类型归 control-plane（W4 票04）：页面从操作层取类型，不再在组件里维护 wire 形状。
 export type {
@@ -10,6 +11,7 @@ export type {
   KeyTestResult,
   ProbeResultView,
   ProbeStep,
+  ProbeSummary,
   UpstreamRow,
 } from "@/lib/control-plane/operations/upstreams";
 
@@ -199,20 +201,62 @@ export function resolveUpstreamTab(value: string | null | undefined): UpstreamTa
     : "connection";
 }
 
-/** 保存/探测选 auto 失败（422，details 带 probe_steps）时，还原一个可展示的探测视图。 */
-export function probeViewFromApiError(error: unknown): ProbeResultView | null {
-  if (!(error instanceof ApiError)) return null;
-  const steps = error.details.probe_steps;
-  if (!Array.isArray(steps)) return null;
+/** 422 details.probe_steps 的单项收窄：坏行丢弃，detail 缺省补空串（后端恒为字符串）。 */
+function probeStepFrom(value: unknown): ProbeStep | null {
+  if (!isPlainObject(value)) return null;
+  const { order, protocol, method, url, http_status, latency_ms, ok, detail } = value;
+  if (
+    typeof order !== "number" ||
+    typeof protocol !== "string" ||
+    typeof method !== "string" ||
+    typeof url !== "string" ||
+    typeof http_status !== "number" ||
+    typeof latency_ms !== "number" ||
+    typeof ok !== "boolean"
+  ) {
+    return null;
+  }
   return {
+    order,
+    protocol,
+    method,
+    url,
+    http_status,
+    latency_ms,
+    ok,
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
+/** details.probe_steps 是后端探测步骤的原样数组；不是数组时返回 null（无视图可还原）。 */
+function probeStepsFrom(value: unknown): ProbeStep[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((item) => {
+    const step = probeStepFrom(item);
+    return step === null ? [] : [step];
+  });
+}
+
+/** 保存/探测选 auto 失败（422，details 带 probe_steps）时，还原一个可展示的探测视图。 */
+export function probeViewFromApiError(error: unknown, upstreamId: string): ProbeResultView | null {
+  if (!(error instanceof ApiError)) return null;
+  const steps = probeStepsFrom(error.details.probe_steps);
+  if (steps === null) return null;
+  return {
+    // 422 的自动探测失败没有落库记录：id 空串、模型清单为空、tested_at_ms 0 表示无落库时间。
+    id: "",
+    upstream_id: upstreamId,
     kind: "detect",
     status: "error",
     http_status: 0,
     latency_ms: 0,
     message: error.message,
     model_count: 0,
+    models: [],
+    tested_at_ms: 0,
     protocol: null,
-    protocol_source: "auto",
-    probe_steps: steps as ProbeStep[],
+    protocol_source:
+      typeof error.details.protocol_source === "string" ? error.details.protocol_source : "auto",
+    probe_steps: steps,
   };
 }

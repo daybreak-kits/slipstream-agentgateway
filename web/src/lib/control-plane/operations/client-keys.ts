@@ -1,16 +1,17 @@
-import type { ApiKeyIssue, ApiKeyRename, ApiKeyStatusPatch } from "@/generated/contract";
+import type {
+  ApiKeyIssue,
+  ApiKeyIssuedOut,
+  ApiKeyRename,
+  ApiKeyRevealedOut,
+  ApiKeyRotatedOut,
+  ApiKeyStatusPatch,
+} from "@/generated/contract";
 import type { ApiKey } from "@/types";
 
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
-/**
- * 签发结果：明文只在这一条响应里出现一次（ADR-023）。
- * 只声明后端真的返回的字段（id/name/key/key_hash/note）；页面只用 id+key。
- */
-export interface IssuedApiKey {
-  id: string;
-  key: string;
-}
+/** 签发结果：明文只在这一条响应里出现一次（ADR-023）。 */
+export type IssuedApiKey = ApiKeyIssuedOut;
 
 /**
  * 连接密钥（ADR-023）操作：列表、签发、启停、重命名、重置、删除、审计化 reveal。
@@ -28,9 +29,9 @@ export interface ClientKeysOperations {
   /** PATCH /api/v1/api-keys/{id}：重命名。 */
   rename(id: string, body: ApiKeyRename): Promise<ApiKey>;
   /** POST /api/v1/api-keys/{id}/rotate：重置密钥材料，返回新明文。 */
-  rotate(id: string): Promise<{ key: string }>;
+  rotate(id: string): Promise<ApiKeyRotatedOut>;
   /** DELETE /api/v1/api-keys/{id}：删除立即生效、不可恢复。 */
   remove(id: string): Promise<void>;
   /** POST /api/v1/api-keys/{id}/reveal：审计化取回明文。 */
-  reveal(id: string): Promise<{ key: string }>;
+  reveal(id: string): Promise<ApiKeyRevealedOut>;
 }
