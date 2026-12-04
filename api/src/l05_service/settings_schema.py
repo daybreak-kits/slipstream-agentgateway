@@ -18,6 +18,9 @@ from l04_repo.orm import SettingsORM
 from l05_service import fx_sync
 
 WidgetKind = Literal["text", "number", "select"]
+#: User preference themes; the profile route and the settings schema share one tuple.
+THEMES: tuple[str, ...] = ("light", "dark", "system")
+Theme = Literal[*THEMES]
 ValueType = Literal["text", "int", "currency", "url", "admin_url", "api_url", "fx_rules"]
 
 

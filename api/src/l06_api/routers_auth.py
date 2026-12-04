@@ -19,6 +19,7 @@ from l01_core.settings import get_settings
 from l01_core.timeutil import ms_to_iso, now_ms
 from l04_repo.orm import UserORM
 from l05_service import auth, rbac, roles
+from l05_service.settings_schema import THEMES
 from l06_api.deps import (
     SESSION_COOKIE,
     UNAUTHENTICATED_MESSAGE,
@@ -169,7 +170,6 @@ def change_password(
 DEFAULT_PREFERENCES: dict[str, object] = {
     "theme": "system",
 }
-THEMES = ("light", "dark", "system")
 
 
 def _read_preferences(session: Session, admin_id: str) -> dict:

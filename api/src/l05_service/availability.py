@@ -75,6 +75,9 @@ EVALUATOR_SCOPES = (
     SCOPE_PUBLIC_MODEL,
     SCOPE_MODEL_TARGET,
 )
+#: Rule kinds and recurrence options (ADR-004); the API payloads mirror these.
+RULE_KINDS: tuple[str, ...] = ("ban", "cooldown")
+RULE_RECURRENCES: tuple[str, ...] = ("once", "daily", "weekly", "monthly")
 #: Scopes that own a ``cooldown_until_ms`` projection column.
 MODEL_SCOPES = (SCOPE_UPSTREAM_MODEL, SCOPE_PUBLIC_MODEL)
 #: Note used by the idempotent migration that adopts a legacy row deadline.

@@ -23,8 +23,6 @@ from l02_domain.ir import (
     TransformsSpec,
 )
 
-KEY_STATUSES = ("active", "disabled")
-
 
 def _is_protected(name: str) -> bool:
     return name.strip().lower() in PROTECTED_HEADERS

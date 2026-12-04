@@ -21,7 +21,21 @@ from pydantic import (
     field_validator,
 )
 
+from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES
+from l05_service import availability
 from l05_service.rollout import RevisionStatus, TriggerKind
+from l05_service.settings_schema import Theme, WidgetKind
+
+
+def _pattern(values: tuple[str, ...]) -> str:
+    """Anchored alternation matching exactly one listed vocabulary value."""
+    return "^(" + "|".join(values) + ")$"
+
+
+_ROUTING_PATTERN = _pattern(ROUTING_MODES)
+_RULE_KIND_PATTERN = _pattern(availability.RULE_KINDS)
+_RULE_SCOPE_PATTERN = _pattern(availability.EVALUATOR_SCOPES)
+_RULE_RECURRENCE_PATTERN = _pattern(availability.RULE_RECURRENCES)
 
 
 class UpstreamCreate(BaseModel):
@@ -87,7 +101,7 @@ class UpstreamModelPatch(BaseModel):
 
 class PublicModelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
-    routing_mode: str = Field(default="failover", pattern=r"^(failover|weighted|conditional)$")
+    routing_mode: str = Field(default=ROUTING_MODES[0], pattern=_ROUTING_PATTERN)
     note: str = ""
     enabled: bool = True
     # Ticket 10: the console creates a public model and its members in one call.
@@ -107,7 +121,7 @@ class PublicModelPatch(BaseModel):
     #: Members ride this version: a stale page cannot overwrite the whole plan.
     version: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=255)
-    routing_mode: str | None = Field(default=None, pattern=r"^(failover|weighted|conditional)$")
+    routing_mode: str | None = Field(default=None, pattern=_ROUTING_PATTERN)
     note: str | None = None
     enabled: bool | None = None
     cooldown_until_ms: int | None = Field(default=None, ge=0)
@@ -389,7 +403,7 @@ class SettingFieldOut(BaseModel):
     key: str
     label: str
     description: str
-    kind: Literal["text", "number", "select"]
+    kind: WidgetKind
     default: str
     unit: str
     min: int | None
@@ -413,10 +427,10 @@ class SettingsSchemaOut(BaseModel):
 class RuleCreate(BaseModel):
     """Availability rule payload (ADR-004); validation lives in l05_service."""
 
-    kind: str = Field(pattern=r"^(ban|cooldown)$")
-    scope: str = Field(pattern=r"^(upstream|upstream_model|public_model|model_target)$")
+    kind: str = Field(pattern=_RULE_KIND_PATTERN)
+    scope: str = Field(pattern=_RULE_SCOPE_PATTERN)
     scope_id: str
-    recurrence: str | None = Field(default=None, pattern=r"^(once|daily|weekly|monthly)$")
+    recurrence: str | None = Field(default=None, pattern=_RULE_RECURRENCE_PATTERN)
     expires_at_ms: int | None = None
     schedule_json: str | None = None
     note: str = ""
@@ -429,12 +443,10 @@ class RulePatch(BaseModel):
 
     #: Optimistic-concurrency token (甲-3) for availability_rules.version.
     version: int | None = Field(default=None, ge=1)
-    kind: str | None = Field(default=None, pattern=r"^(ban|cooldown)$")
-    scope: str | None = Field(
-        default=None, pattern=r"^(upstream|upstream_model|public_model|model_target)$"
-    )
+    kind: str | None = Field(default=None, pattern=_RULE_KIND_PATTERN)
+    scope: str | None = Field(default=None, pattern=_RULE_SCOPE_PATTERN)
     scope_id: str | None = None
-    recurrence: str | None = Field(default=None, pattern=r"^(once|daily|weekly|monthly)$")
+    recurrence: str | None = Field(default=None, pattern=_RULE_RECURRENCE_PATTERN)
     expires_at_ms: int | None = None
     schedule_json: str | None = None
     note: str | None = None
@@ -769,7 +781,7 @@ class McpServerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=64)
-    transport: Literal["sse", "stdio", "http"] = "sse"
+    transport: Literal[*MCP_TRANSPORTS] = MCP_TRANSPORTS[0]
     host: str = ""
     url: str = ""
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -876,7 +888,7 @@ class BootstrapUserOut(BaseModel):
 class BootstrapPreferencesOut(BaseModel):
     """个人偏好（票 63 起只剩主题）。"""
 
-    theme: Literal["light", "dark", "system"]
+    theme: Theme
 
 
 class BootstrapGatewayOut(BaseModel):

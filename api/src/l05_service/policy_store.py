@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from l01_core.cors import cors_origins
 from l01_core.timeutil import now_ms
 from l02_domain.ir import (
+    MCP_TRANSPORTS,
     ApiKeyPolicySpec,
     CorsPolicySpec,
     GatewayIR,
@@ -397,8 +398,7 @@ def policy_capabilities(adapter: DataPlaneAdapter | None) -> dict:
 
 def mcp_capabilities(adapter: DataPlaneAdapter | None) -> dict:
     return {
-        transport: capability(adapter, f"mcp.transport.{transport}")
-        for transport in ("sse", "stdio", "http")
+        transport: capability(adapter, f"mcp.transport.{transport}") for transport in MCP_TRANSPORTS
     }
 
 
