@@ -26,6 +26,9 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
+from l04_repo.paging import fetch_page as fetch_page
+
+__all__ = ["CappedCount", "fetch_page"]
 
 T = TypeVar("T")
 
@@ -132,14 +135,6 @@ def exact_count(session: Session, statement: Select) -> CappedCount:
     window = statement.order_by(None).limit(None).offset(None)
     total = session.scalar(select(func.count()).select_from(window.subquery("counted_rows")))
     return CappedCount(total=int(total or 0), capped=False)
-
-
-def fetch_page(
-    session: Session, statement: Select, *, limit: int, offset: int
-) -> tuple[list[Any], bool]:
-    """One page plus has_more; fetches limit+1 so no empty trailing page."""
-    rows = list(session.scalars(statement.offset(offset).limit(limit + 1)).all())
-    return rows[:limit], len(rows) > limit
 
 
 def envelope(

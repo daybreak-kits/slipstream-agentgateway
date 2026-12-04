@@ -25,8 +25,8 @@ from l04_repo.orm import (
 )
 from l05_service.log_facts import cache_ratio, identity_of, identity_tables, raw_of
 from l05_service.log_query import parse_log_query
+from l05_service.log_search import log_item
 from l06_api.deps import SESSION_COOKIE
-from l06_api.routers_ops import _log_item
 
 # Deterministic clock so from_ms/to_ms cases stay exact; the endpoint echoes it.
 _T = 1_735_000_000_000
@@ -581,7 +581,7 @@ def _legacy_search(
         public_id = public_by_name.get(row.public_model, "")
         umodel_id = umodel_ids_by_name.get(row.upstream_model, "")
         items.append(
-            _log_item(
+            log_item(
                 row,
                 identity=identities[row.event_id],
                 upstream_model_id=umodel_id,

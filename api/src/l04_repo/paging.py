@@ -14,7 +14,7 @@ cost of a list page does not grow with the table.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -51,3 +51,11 @@ def capped_count(
     if total > cap:
         return CappedCount(total=cap, capped=True)
     return CappedCount(total=total, capped=False)
+
+
+def fetch_page(
+    session: Session, statement: Select, *, limit: int, offset: int
+) -> tuple[list[Any], bool]:
+    """One page plus has_more; fetches limit+1 so no empty trailing page."""
+    rows = list(session.scalars(statement.offset(offset).limit(limit + 1)).all())
+    return rows[:limit], len(rows) > limit
