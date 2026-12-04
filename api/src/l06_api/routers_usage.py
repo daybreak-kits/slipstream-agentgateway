@@ -17,11 +17,16 @@ from l04_repo.repository import JOB_USAGE_PULL, job_state
 from l05_service.usage_pull import LAST_SUCCESS_KEY, pull_quietly
 from l06_api.adapter_factory import make_adapter
 from l06_api.deps import require, session_of
+from l06_api.responses.ops import UsagePullResultOut
 
 router = APIRouter(tags=["usage"])
 
 
-@router.post("/api/v1/usage/pull", dependencies=[Depends(require("logs:pull"))])
+@router.post(
+    "/api/v1/usage/pull",
+    response_model=UsagePullResultOut,
+    dependencies=[Depends(require("logs:pull"))],
+)
 def pull_now(session: Session = Depends(session_of)) -> dict:
     """Manual incremental pull + billing pass (the job does the same on a timer).
 

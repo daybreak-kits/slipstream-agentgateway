@@ -26,6 +26,14 @@ from l06_api.deps import (
     current_principal,
     session_of,
 )
+from l06_api.responses.apikeys import (
+    AuthMeOut,
+    AuthUserOut,
+    ChangePasswordOut,
+    LoginOut,
+    LogoutOut,
+    UserPreferencesOut,
+)
 from l06_api.schemas import SelfPasswordChange
 
 router = APIRouter(tags=["auth"])
@@ -60,7 +68,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else ""
 
 
-@router.post("/api/v1/auth/login")
+@router.post("/api/v1/auth/login", response_model=LoginOut)
 def login(
     payload: LoginIn,
     request: Request,
@@ -98,7 +106,7 @@ def login(
     }
 
 
-@router.post("/api/v1/auth/logout")
+@router.post("/api/v1/auth/logout", response_model=LogoutOut)
 def logout(request: Request, response: Response, session: Session = Depends(session_of)) -> dict:
     """Idempotent: revoke the presented session (if any) and clear the cookie."""
     auth.revoke_session(session, request.cookies.get(SESSION_COOKIE))
@@ -107,7 +115,7 @@ def logout(request: Request, response: Response, session: Session = Depends(sess
     return {"ok": True}
 
 
-@router.get("/api/v1/auth/me")
+@router.get("/api/v1/auth/me", response_model=AuthMeOut)
 def me(
     principal: auth.Principal = Depends(current_principal),
     session: Session = Depends(session_of),
@@ -122,7 +130,7 @@ def me(
     return payload
 
 
-@router.patch("/api/v1/auth/me")
+@router.patch("/api/v1/auth/me", response_model=AuthUserOut)
 def update_me(
     payload: ProfileIn,
     principal: auth.Principal = Depends(current_principal),
@@ -141,7 +149,7 @@ def update_me(
     return auth.to_public(user, principal.permissions)
 
 
-@router.post("/api/v1/auth/change-password")
+@router.post("/api/v1/auth/change-password", response_model=ChangePasswordOut)
 def change_password(
     payload: SelfPasswordChange,
     principal: auth.Principal = Depends(current_principal),
@@ -190,7 +198,7 @@ def _read_preferences(session: Session, admin_id: str) -> dict:
     return merged
 
 
-@router.put("/api/v1/auth/preferences")
+@router.put("/api/v1/auth/preferences", response_model=UserPreferencesOut)
 def put_preferences(
     payload: PreferencesIn,
     principal: auth.Principal = Depends(current_principal),

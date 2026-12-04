@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from l06_api.responses.meta import HealthOut
+
 router = APIRouter(tags=["health"])
 
 
-@router.get("/api/v1/health")
+@router.get("/api/v1/health", response_model=HealthOut)
 def health() -> dict:
     return {"status": "ok"}

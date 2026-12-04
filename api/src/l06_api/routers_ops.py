@@ -459,7 +459,7 @@ def log_attempts(
     )
 
 
-@router.get("/api/v1/logs/{event_id}")
+@router.get("/api/v1/logs/{event_id}", response_model=LogItemOut)
 def log_detail(
     event_id: str,
     session: Session = Depends(session_of),

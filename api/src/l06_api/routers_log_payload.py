@@ -18,11 +18,12 @@ from l04_repo.orm import GatewayUsageEventORM
 from l05_service import auth, user_tree
 from l06_api import field_filter
 from l06_api.deps import get_adapter, require, session_of
+from l06_api.responses.meta import LogPayloadOut
 
 router = APIRouter(tags=["logs-payload"])
 
 
-@router.get("/api/v1/logs/{event_id}/payload")
+@router.get("/api/v1/logs/{event_id}/payload", response_model=LogPayloadOut)
 def log_payload(
     event_id: str,
     principal: auth.Principal = Depends(require("logs:read")),

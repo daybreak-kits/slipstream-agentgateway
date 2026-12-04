@@ -21,6 +21,7 @@ from l05_service import prices, pricing
 from l06_api.deps import ensure_window_pair, page_params, require, session_of
 from l06_api.list_models import PublicModelPriceOut
 from l06_api.list_support import ListEnvelope, envelope, parse_sort
+from l06_api.responses.ops import MarginReportOut
 
 router = APIRouter(tags=["billing"])
 
@@ -37,7 +38,11 @@ PUBLIC_PRICE_SORTS = {
 MAX_PUBLIC_PRICE_IDS = 200
 
 
-@router.get("/api/v1/reports/margin", dependencies=[Depends(require("billing:cost"))])
+@router.get(
+    "/api/v1/reports/margin",
+    response_model=MarginReportOut,
+    dependencies=[Depends(require("billing:cost"))],
+)
 def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0) -> dict:
     """Gross margin (charge - cost) per currency plus a report-currency total."""
     ensure_window_pair(from_ms, to_ms)

@@ -45,6 +45,12 @@ from l05_service.policy_store import (
 from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import make_adapter
 from l06_api.deps import apply_queue_turn, get_adapter, require, session_of
+from l06_api.responses.ops import (
+    GuardrailsOut,
+    McpServersOut,
+    PoliciesOut,
+    ValidationResultOut,
+)
 from l06_api.schemas import (
     GuardrailConfigIn,
     GuardrailItemOut,
@@ -133,7 +139,11 @@ def _ensure_valid(
         )
 
 
-@router.get("/api/v1/policies", dependencies=[Depends(require("policies:read"))])
+@router.get(
+    "/api/v1/policies",
+    response_model=PoliciesOut,
+    dependencies=[Depends(require("policies:read"))],
+)
 def current_policies(session: Session = Depends(session_of)) -> dict:
     """Editable document plus the effective data-plane preview and capabilities."""
     config, updated = load_policy_config(session)
@@ -142,6 +152,7 @@ def current_policies(session: Session = Depends(session_of)) -> dict:
 
 @router.put(
     "/api/v1/policies",
+    response_model=PoliciesOut,
     dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
 )
 def update_policies(
@@ -175,6 +186,7 @@ def update_policies(
 
 @router.delete(
     "/api/v1/policies",
+    response_model=PoliciesOut,
     dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
 )
 def reset_policies(
@@ -197,6 +209,7 @@ def reset_policies(
 
 @router.post(
     "/api/v1/policies/validate",
+    response_model=ValidationResultOut,
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_policies(payload: PolicyConfigIn, session: Session = Depends(session_of)) -> dict:
@@ -238,7 +251,11 @@ def _guardrail_payload(session: Session, config: dict, updated_at_ms: int) -> di
     }
 
 
-@router.get("/api/v1/guardrails", dependencies=[Depends(require("policies:read"))])
+@router.get(
+    "/api/v1/guardrails",
+    response_model=GuardrailsOut,
+    dependencies=[Depends(require("policies:read"))],
+)
 def guardrails(session: Session = Depends(session_of)) -> dict:
     config, updated = load_guardrail_config(session)
     return _guardrail_payload(session, config, updated)
@@ -246,6 +263,7 @@ def guardrails(session: Session = Depends(session_of)) -> dict:
 
 @router.put(
     "/api/v1/guardrails",
+    response_model=GuardrailsOut,
     dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
 )
 def update_guardrails(
@@ -279,6 +297,7 @@ def update_guardrails(
 
 @router.delete(
     "/api/v1/guardrails",
+    response_model=GuardrailsOut,
     dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
 )
 def reset_guardrails(
@@ -301,6 +320,7 @@ def reset_guardrails(
 
 @router.post(
     "/api/v1/guardrails/validate",
+    response_model=ValidationResultOut,
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_guardrails(payload: GuardrailConfigIn, session: Session = Depends(session_of)) -> dict:
@@ -330,7 +350,11 @@ def _mcp_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
     }
 
 
-@router.get("/api/v1/mcp-servers", dependencies=[Depends(require("policies:read"))])
+@router.get(
+    "/api/v1/mcp-servers",
+    response_model=McpServersOut,
+    dependencies=[Depends(require("policies:read"))],
+)
 def list_mcp_servers(session: Session = Depends(session_of)) -> dict:
     config, updated = load_mcp_config(session)
     return _mcp_payload(session, config, updated)
@@ -348,6 +372,7 @@ def _require_mcp_version(session: Session, version: int | None) -> None:
 
 @router.put(
     "/api/v1/mcp-servers",
+    response_model=McpServersOut,
     dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
 )
 def replace_mcp_servers(
@@ -379,6 +404,7 @@ def replace_mcp_servers(
 
 @router.post(
     "/api/v1/mcp-servers/validate",
+    response_model=ValidationResultOut,
     dependencies=[Depends(require("policies:read"))],
 )
 def validate_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:

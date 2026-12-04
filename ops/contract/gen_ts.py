@@ -159,6 +159,10 @@ def _ts_type(spec: dict[str, Any]) -> str:
         return str(spec["$ref"]).rsplit("/", 1)[-1]
     if "enum" in spec:
         return _union([json.dumps(value, ensure_ascii=False) for value in spec["enum"]])
+    if "const" in spec:
+        # A single-value Literal serialises as const (OpenAPI 3.1), e.g.
+        # HealthOut.status: Literal["ok"] -> the literal "ok", not plain string.
+        return json.dumps(spec["const"], ensure_ascii=False)
     if "anyOf" in spec:
         return _union([_ts_type(item) for item in spec["anyOf"]])
     if "oneOf" in spec:
@@ -208,6 +212,12 @@ def _render_enum(name: str, values: list[Any]) -> list[str]:
 def _render_interface(name: str, spec: dict[str, Any]) -> list[str]:
     properties = spec.get("properties", {})
     required = set(spec.get("required", []))
+    if name.endswith("Out"):
+        # Response models serialise every declared field (Pydantic emits defaults),
+        # so an *Out schema is always fully populated: marking it optional would
+        # force the console to re-check what the server guarantees. Request models
+        # keep their markers because a client may legitimately omit a field.
+        required = set(properties)
     lines = [f"export interface {name} {{"]
     for prop_name, prop_spec in properties.items():
         key = _ts_identifier(prop_name)

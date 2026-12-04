@@ -16,7 +16,7 @@ ticket 54: the console always called the report route itself.
 from __future__ import annotations
 
 import logging
-from typing import Any, TypedDict
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
@@ -62,6 +62,17 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
+from l06_api.responses.meta import (
+    ConnectionOut,
+    FxSettingsOut,
+    FxSettingsSavedOut,
+    FxSyncOut,
+    GatewayRuntimeOut,
+    SettingsAddressesOut,
+    SettingsOut,
+    SettingsSavedOut,
+    SystemStatusOut,
+)
 from l06_api.schemas import SettingsSchemaOut
 
 router = APIRouter(tags=["meta"])
@@ -102,24 +113,6 @@ def _settings_payload(session: Session) -> dict[str, Any]:
     }
 
 
-class AddressItemOut(TypedDict):
-    """One address in the operator snapshot (value/effective/source)."""
-
-    key: str
-    label: str
-    value: str
-    effective: str
-    source: str
-
-
-class SettingsAddressesOut(TypedDict):
-    """Response shape of GET /api/v1/settings/addresses."""
-
-    items: list[AddressItemOut]
-    versions: dict[str, int]
-    updated_at_ms: int
-
-
 class AddressTestIn(BaseModel):
     """One address to probe: the settings key plus the base URL to dial."""
 
@@ -139,7 +132,11 @@ class AddressTestOut(BaseModel):
     elapsed_ms: int
 
 
-@router.get("/api/v1/settings", dependencies=[Depends(require("settings:read"))])
+@router.get(
+    "/api/v1/settings",
+    response_model=SettingsOut,
+    dependencies=[Depends(require("settings:read"))],
+)
 def get_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     """All editable settings, in a stable order; missing rows fall back to defaults."""
     return _settings_payload(session)
@@ -157,12 +154,13 @@ def get_settings_schema() -> SettingsSchemaOut:
 
 @router.get(
     "/api/v1/settings/addresses",
+    response_model=SettingsAddressesOut,
     dependencies=[Depends(require("settings:read"))],
 )
 def get_settings_addresses(
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
-) -> SettingsAddressesOut:
+) -> dict[str, Any]:
     """Read-only snapshot of the three address bases.
 
     W10 票 03：运营设置页据此显示每一项的当前生效值与来源。公开地址留空时
@@ -220,6 +218,7 @@ def post_settings_address_test(
 
 @router.put(
     "/api/v1/settings",
+    response_model=SettingsSavedOut,
     dependencies=[Depends(require("settings:write")), Depends(apply_queue_turn)],
 )
 def put_settings(
@@ -384,7 +383,11 @@ def _fx_payload(session: Session) -> dict[str, Any]:
     return payload
 
 
-@router.get("/api/v1/settings/fx", dependencies=[Depends(require("settings:read"))])
+@router.get(
+    "/api/v1/settings/fx",
+    response_model=FxSettingsOut,
+    dependencies=[Depends(require("settings:read"))],
+)
 def get_fx_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     """汇率分区（W10 票 68）：汇率表、来源设置与最近一次同步结果。
 
@@ -394,7 +397,11 @@ def get_fx_settings(session: Session = Depends(session_of)) -> dict[str, Any]:
     return _fx_payload(session)
 
 
-@router.put("/api/v1/settings/fx", dependencies=[Depends(require("settings:write"))])
+@router.put(
+    "/api/v1/settings/fx",
+    response_model=FxSettingsSavedOut,
+    dependencies=[Depends(require("settings:write"))],
+)
 def put_fx_settings(
     payload: dict[str, Any],
     session: Session = Depends(session_of),
@@ -456,7 +463,11 @@ def put_fx_settings(
     return out
 
 
-@router.post("/api/v1/settings/fx/sync", dependencies=[Depends(require("settings:write"))])
+@router.post(
+    "/api/v1/settings/fx/sync",
+    response_model=FxSyncOut,
+    dependencies=[Depends(require("settings:write"))],
+)
 def sync_fx_now(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("settings:write")),
@@ -506,7 +517,7 @@ def sync_fx_now(
     return out
 
 
-@router.get("/api/v1/system-status")
+@router.get("/api/v1/system-status", response_model=SystemStatusOut)
 def system_status(request: Request, session: Session = Depends(session_of)) -> dict[str, Any]:
     """每日状态检查结果与当前提醒（W6 ticket 08）；通知中心轮询此端点。
 
@@ -527,7 +538,7 @@ def system_status(request: Request, session: Session = Depends(session_of)) -> d
     return payload
 
 
-@router.get("/api/v1/gateway/runtime")
+@router.get("/api/v1/gateway/runtime", response_model=GatewayRuntimeOut)
 def gateway_runtime(
     request: Request,
     session: Session = Depends(session_of),
@@ -551,7 +562,7 @@ def gateway_runtime(
     return payload
 
 
-@router.get("/api/v1/connection")
+@router.get("/api/v1/connection", response_model=ConnectionOut)
 def connection_info(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(current_principal),

@@ -36,6 +36,16 @@ from l06_api.list_support import (
     order_by_stable,
     parse_sort,
 )
+from l06_api.responses.apikeys import (
+    ApiKeyIssuedOut,
+    ApiKeyRevealedOut,
+    ApiKeyRotatedOut,
+    BalanceChangeOut,
+    UserCreatedOut,
+    UserDeletedOut,
+    UserPasswordOut,
+    UserTreeOut,
+)
 from l06_api.schemas import (
     ApiKeyIssue,
     ApiKeyRename,
@@ -181,7 +191,12 @@ def _visible_key(session: Session, principal, key_id: str) -> ApiKeyORM:
 # ---------------------------------------------------------------- users
 
 
-@router.post("/api/v1/users", status_code=201, dependencies=[Depends(require("users:create"))])
+@router.post(
+    "/api/v1/users",
+    status_code=201,
+    response_model=UserCreatedOut,
+    dependencies=[Depends(require("users:create"))],
+)
 def create_user(
     payload: UserCreate,
     session: Session = Depends(session_of),
@@ -290,7 +305,11 @@ def list_users(
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
 
 
-@router.get("/api/v1/users/tree", dependencies=[Depends(require("users:read"))])
+@router.get(
+    "/api/v1/users/tree",
+    response_model=UserTreeOut,
+    dependencies=[Depends(require("users:read"))],
+)
 def user_tree_view(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:read")),
@@ -319,7 +338,11 @@ def user_tree_view(
     }
 
 
-@router.get("/api/v1/users/{user_id}", dependencies=[Depends(require("users:read"))])
+@router.get(
+    "/api/v1/users/{user_id}",
+    response_model=UserOut,
+    dependencies=[Depends(require("users:read"))],
+)
 def get_user(
     user_id: str,
     session: Session = Depends(session_of),
@@ -331,6 +354,7 @@ def get_user(
 
 @router.patch(
     "/api/v1/users/{user_id}",
+    response_model=UserOut,
     dependencies=[Depends(require("users:update"))],
 )
 def update_user(
@@ -382,6 +406,7 @@ def update_user(
 
 @router.delete(
     "/api/v1/users/{user_id}",
+    response_model=UserDeletedOut,
     dependencies=[Depends(require("users:delete"))],
 )
 def delete_user(
@@ -405,6 +430,7 @@ def delete_user(
 
 @router.put(
     "/api/v1/users/{user_id}/password",
+    response_model=UserPasswordOut,
     dependencies=[Depends(require("users:update"))],
 )
 def set_user_password(
@@ -430,6 +456,7 @@ def set_user_password(
 
 @router.post(
     "/api/v1/users/{user_id}/balance",
+    response_model=BalanceChangeOut,
     dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
 )
 def topup_balance(
@@ -456,6 +483,7 @@ def topup_balance(
 
 @router.post(
     "/api/v1/users/{user_id}/balance/adjust",
+    response_model=BalanceChangeOut,
     dependencies=[Depends(require("users:update"))],
 )
 def adjust_balance(
@@ -479,6 +507,7 @@ def adjust_balance(
 
 @router.post(
     "/api/v1/users/{user_id}/balance/refund",
+    response_model=BalanceChangeOut,
     dependencies=[Depends(require("users:update"))],
 )
 def refund_balance(
@@ -508,6 +537,7 @@ def refund_balance(
 @router.post(
     "/api/v1/users/{user_id}/api-keys",
     status_code=201,
+    response_model=ApiKeyIssuedOut,
     dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def issue_key(
@@ -632,6 +662,7 @@ def get_key(
 
 @router.patch(
     "/api/v1/api-keys/{key_id}",
+    response_model=ApiKeyOut,
     dependencies=[Depends(require("apikeys:write"))],
 )
 def rename_key(
@@ -691,6 +722,7 @@ def delete_key(
 
 @router.patch(
     "/api/v1/api-keys/{key_id}/status",
+    response_model=ApiKeyOut,
     dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def patch_key_status(
@@ -722,6 +754,7 @@ def patch_key_status(
 
 @router.post(
     "/api/v1/api-keys/{key_id}/rotate",
+    response_model=ApiKeyRotatedOut,
     dependencies=[Depends(require("apikeys:write")), Depends(apply_queue_turn)],
 )
 def rotate_key(
@@ -757,6 +790,7 @@ def rotate_key(
 
 @router.post(
     "/api/v1/api-keys/{key_id}/reveal",
+    response_model=ApiKeyRevealedOut,
     dependencies=[Depends(require("apikeys:write"))],
 )
 def reveal_key(

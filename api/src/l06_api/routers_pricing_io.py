@@ -35,12 +35,17 @@ from l05_service import pricing, usage_ingest
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, require, session_of
 from l06_api.error_text import validation_error_lines
+from l06_api.responses.ops import PriceExportOut
 from l06_api.schemas import PriceImportIn, PriceImportResult
 
 router = APIRouter(tags=["pricing-io"])
 
 
-@router.get("/api/v1/prices/export", dependencies=[Depends(require("upstream_models:read"))])
+@router.get(
+    "/api/v1/prices/export",
+    response_model=PriceExportOut,
+    dependencies=[Depends(require("upstream_models:read"))],
+)
 def export_prices(session: Session = Depends(session_of)) -> dict:
     """Current effective prices of every upstream model as one editable JSON file."""
     return pricing.export_model_prices(session)

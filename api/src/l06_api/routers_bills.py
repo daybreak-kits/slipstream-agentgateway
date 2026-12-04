@@ -12,11 +12,12 @@ from sqlalchemy.orm import Session
 
 from l05_service import auth, bills
 from l06_api.deps import require, session_of, window_override
+from l06_api.responses.ops import MySpendOut
 
 router = APIRouter(tags=["bills"])
 
 
-@router.get("/api/v1/bills/my-spend")
+@router.get("/api/v1/bills/my-spend", response_model=MySpendOut)
 def my_spend(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("billing:spend")),

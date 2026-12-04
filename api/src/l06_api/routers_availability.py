@@ -68,7 +68,12 @@ def _body(row: AvailabilityRuleORM) -> dict:
     }
 
 
-@router.post("", status_code=201, dependencies=[Depends(apply_queue_turn)])
+@router.post(
+    "",
+    status_code=201,
+    response_model=AvailabilityRuleOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def create_rule(
     payload: RuleCreate,
     session: Session = Depends(session_of),
@@ -187,7 +192,11 @@ def get_rule(
     return _body(rule)
 
 
-@router.patch("/{rule_id}", dependencies=[Depends(apply_queue_turn)])
+@router.patch(
+    "/{rule_id}",
+    response_model=AvailabilityRuleOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def update_rule(
     rule_id: str,
     payload: RulePatch,

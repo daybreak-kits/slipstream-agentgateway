@@ -13,7 +13,7 @@ export interface AddressItemOut {
   label: string;
   value: string;
   effective: string;
-  source: string;
+  source: "setting" | "browser" | "public" | "deployment" | "bind" | "local" | "disabled" | "unavailable";
 }
 
 export interface AddressTestIn {
@@ -70,13 +70,20 @@ export interface AllSamplesLatencyOut {
 
 export interface ApiKeyConfig {
   enabled?: boolean;
-  mode?: string;
+  mode?: "strict";
 }
 
 export interface ApiKeyIssue {
   length?: number;
   prefix?: string;
   name?: string | null;
+}
+
+export interface ApiKeyIssuedOut {
+  id: string;
+  name: string;
+  key: string;
+  note: string;
 }
 
 export interface ApiKeyOut {
@@ -95,6 +102,17 @@ export interface ApiKeyOut {
 export interface ApiKeyRename {
   version?: number | null;
   name: string;
+}
+
+export interface ApiKeyRevealedOut {
+  id: string;
+  key: string;
+}
+
+export interface ApiKeyRotatedOut {
+  id: string;
+  key: string;
+  note: string;
 }
 
 export interface ApiKeyStatusPatch {
@@ -129,6 +147,26 @@ export interface AuthFailureOut {
   trace_id: string;
 }
 
+export interface AuthMeOut {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  status: string;
+  permissions: string[];
+  expires_at: string;
+  auth_disabled: boolean;
+}
+
+export interface AuthUserOut {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  status: string;
+  permissions: string[];
+}
+
 export interface AvailabilityOut {
   state: string;
   cooldown_until_ms: number;
@@ -155,10 +193,22 @@ export interface BalanceAdjust {
   note?: string;
 }
 
+export interface BalanceChangeOut {
+  ledger_id: string;
+  balance_after_micro: number;
+}
+
 export interface BalanceTopup {
   amount_micro: number;
   currency?: string;
   note?: string;
+}
+
+export interface BatchFailureOut {
+  id: string;
+  code: string;
+  message: string;
+  details: Record<string, unknown> | null;
 }
 
 export interface BootstrapBackendOut {
@@ -190,7 +240,7 @@ export interface BootstrapOut {
   gateway: BootstrapGatewayOut;
   config: BootstrapConfigOut;
   backend: BootstrapBackendOut;
-  report_currency?: string;
+  report_currency: string;
 }
 
 export interface BootstrapPreferencesOut {
@@ -206,6 +256,18 @@ export interface BootstrapUserOut {
   permissions: string[];
   expires_at: string;
   auth_disabled: boolean;
+}
+
+export interface CapabilityOut {
+  supported: boolean;
+  verified: boolean;
+  since_version: string;
+  note: string;
+}
+
+export interface ChangePasswordOut {
+  ok: boolean;
+  revoked_sessions: number;
 }
 
 export interface ConfigDiffLineOut {
@@ -259,6 +321,15 @@ export interface ConfigStatusOut {
   active_revision: ConfigRevisionOut | null;
 }
 
+export interface ConnectionOut {
+  base_url: string;
+  configured: boolean;
+  default_port: number;
+  endpoints: string[];
+  updated_at: string;
+  editable: boolean;
+}
+
 export interface CorsConfig {
   enabled?: boolean;
   allow_origins?: string[];
@@ -269,13 +340,33 @@ export interface CorsConfig {
   max_age?: number | null;
 }
 
+export interface DeletedOut {
+  deleted: string;
+}
+
+export interface DiscoverModelsOut {
+  id: string;
+  kind: string;
+  status: string;
+  http_status: number;
+  latency_ms: number;
+  message: string;
+  model_count: number;
+  models: string[];
+  tested_at_ms: number;
+  protocol: string | null;
+  protocol_source: string;
+  probe_steps: ProbeStepOut[];
+  upstream_id: string;
+}
+
 export interface FlowLinkOut {
   source: string;
   target: string;
   requests: number;
   tokens: number;
-  cost_micro?: number;
-  charge_micro?: number;
+  cost_micro: number;
+  charge_micro: number;
   value: number;
 }
 
@@ -310,8 +401,86 @@ export interface FlowStageOut {
 export interface FlowTotalsOut {
   requests: number;
   tokens: number;
-  cost_micro?: number;
-  charge_micro?: number;
+  cost_micro: number;
+  charge_micro: number;
+}
+
+export interface FxRateOut {
+  currency: string;
+  rate_micro: number;
+  as_of_ms: number;
+  source: string;
+}
+
+export interface FxSettingsOut {
+  report_currency: string;
+  base_currency: string;
+  rates: FxRateOut[];
+  values: Record<string, string>;
+  versions: OpsVersionOut;
+  updated_at_ms: number;
+  last_sync: FxSyncResultOut | null;
+  job: JobOut;
+}
+
+export interface FxSettingsSavedOut {
+  report_currency: string;
+  base_currency: string;
+  rates: FxRateOut[];
+  values: Record<string, string>;
+  versions: OpsVersionOut;
+  updated_at_ms: number;
+  last_sync: FxSyncResultOut | null;
+  job: JobOut;
+  values_saved: Record<string, string>;
+  rates_saved: string[];
+  operator: string;
+}
+
+export interface FxSyncOut {
+  report_currency: string;
+  base_currency: string;
+  rates: FxRateOut[];
+  values: Record<string, string>;
+  versions: OpsVersionOut;
+  updated_at_ms: number;
+  last_sync: FxSyncResultOut | null;
+  job: JobOut;
+  ok: boolean;
+  error: string;
+  result: FxSyncResultOut | null;
+  run: JobRunOut;
+  operator: string;
+}
+
+export interface FxSyncResultOut {
+  mode: string;
+  ok: boolean;
+  skipped: boolean;
+  updated: string[];
+  missing: string[];
+  failed: string[];
+  detail: string;
+  error: string;
+  checked_at_ms: number;
+}
+
+export interface GatewayRuntimeOut {
+  admin_enabled: boolean;
+  online: boolean;
+  version: string;
+  synchronized: boolean;
+  last_error: string;
+  checked_at_ms: number;
+  checked_at: string;
+  config_state: "ok" | "abnormal" | "unknown";
+  config_state_label: string;
+  last_apply_confirmed: boolean | null;
+  last_attempt_push_at_ms: number;
+  last_attempt_push_at: string;
+  adapter: string;
+  ir_version: string;
+  data_plane_port: number;
 }
 
 export interface GuardIn {
@@ -325,6 +494,11 @@ export interface GuardIn {
   failure_mode?: "failClosed" | "failOpen";
 }
 
+export interface GuardrailCapabilitiesOut {
+  regex: CapabilityOut;
+  webhook: CapabilityOut;
+}
+
 export interface GuardrailConfig {
   streaming?: "Disabled" | "Enabled";
   request?: GuardIn[];
@@ -333,6 +507,25 @@ export interface GuardrailConfig {
 
 export interface GuardrailConfigIn {
   config: GuardrailConfig;
+}
+
+export interface GuardrailItemOut {
+  key: string;
+  supported: boolean;
+  since_version: string;
+  note: string;
+  verified: boolean;
+}
+
+export interface GuardrailsOut {
+  config: GuardrailConfig;
+  defaults: GuardrailConfig;
+  adapter: string;
+  items: GuardrailItemOut[];
+  capabilities: GuardrailCapabilitiesOut;
+  note: string;
+  updated_at_ms: number;
+  version: number;
 }
 
 export interface HTTPValidationError {
@@ -344,6 +537,10 @@ export interface HealthConfig {
   consecutive_failures?: number;
   duration?: string;
   restore_health?: number;
+}
+
+export interface HealthOut {
+  status: "ok";
 }
 
 export interface HeatmapColumnOut {
@@ -371,6 +568,66 @@ export interface HeatmapRowOut {
   key: string;
   label: string;
   values: number[];
+}
+
+export interface ImportModelsErrorOut {
+  name: string;
+  message: string;
+}
+
+export interface ImportModelsResultOut {
+  upstream_id: string;
+  created: string[];
+  skipped: string[];
+  errors: ImportModelsErrorOut[];
+}
+
+export interface JobOut {
+  job: string;
+  label: string;
+  last_run_at_ms: number;
+  last_run_at: string;
+  last_status: string;
+  consecutive_failures: number;
+  next_run_at_ms: number;
+  next_run_at: string;
+  recent_runs: JobRunOut[];
+}
+
+export interface JobRunOut {
+  started_at_ms: number;
+  finished_at_ms: number;
+  duration_ms: number;
+  ok: boolean;
+  skipped: boolean;
+  summary: string;
+  error: string;
+  manual: boolean;
+}
+
+export interface KeyBatchDeleteResultOut {
+  upstream_id: string;
+  items: KeyDeleteItemOut[];
+  deleted: number;
+}
+
+export interface KeyDeleteItemOut {
+  key_id: string;
+  ok: boolean;
+}
+
+export interface KeyTestItemOut {
+  key_id: string;
+  ok: boolean;
+  status_code: number;
+  latency_ms: number;
+  error: string;
+}
+
+export interface KeyTestResultOut {
+  upstream_id: string;
+  api_style: string;
+  items: KeyTestItemOut[];
 }
 
 export interface LatencyBlockOut {
@@ -409,8 +666,8 @@ export interface LedgerEntryOut {
   delta_micro: number;
   balance_after_micro: number;
   currency: string;
-  source_currency?: string;
-  fx_missing?: boolean;
+  source_currency: string;
+  fx_missing: boolean;
   ref_type: string;
   ref_id: string | null;
   note: string;
@@ -524,21 +781,21 @@ export interface LocalRateLimitConfig {
 export interface LogAttemptOut {
   attempt: number;
   upstream_id: string;
-  upstream_name?: string;
-  upstream_key_seq?: number | null;
-  model?: string;
-  status_code?: number | null;
-  error_type?: string;
-  error_message?: string;
-  duration_ms?: number;
-  outcome?: string;
-  started_at_ms?: number;
+  upstream_name: string;
+  upstream_key_seq: number | null;
+  model: string;
+  status_code: number | null;
+  error_type: string;
+  error_message: string;
+  duration_ms: number;
+  outcome: string;
+  started_at_ms: number;
 }
 
 export interface LogAttemptsOut {
   event_id: string;
-  correlation_key?: string;
-  attempts?: LogAttemptOut[];
+  correlation_key: string;
+  attempts: LogAttemptOut[];
 }
 
 export interface LogItemOut {
@@ -583,6 +840,12 @@ export interface LogItemOut {
   estimate: boolean;
 }
 
+export interface LogPayloadOut {
+  event_id: string;
+  request_prompt_json: string;
+  response_completion_json: string;
+}
+
 export interface LogQuerySyntaxOut {
   tokens: LogQueryTokenOut[];
 }
@@ -596,6 +859,34 @@ export interface LogQueryTokenOut {
 export interface LoginIn {
   username: string;
   password: string;
+}
+
+export interface LoginOut {
+  user: AuthUserOut;
+  expires_in: number;
+}
+
+export interface LogoutOut {
+  ok: boolean;
+}
+
+export interface MarginCurrencyRowOut {
+  charge_micro: number;
+  cost_micro: number;
+  margin_micro: number;
+  fx_rate_micro_to_report: number | null;
+}
+
+export interface MarginReportOut {
+  from_ms: number;
+  to_ms: number;
+  report_currency: string;
+  by_currency: Record<string, MarginCurrencyRowOut>;
+  report_currency_margin_micro: number | null;
+  report_currency_charge_micro: number | null;
+  report_currency_cost_micro: number | null;
+  fx_missing: string[];
+  estimate_note: string;
 }
 
 export interface McpConfig {
@@ -615,10 +906,48 @@ export interface McpServerIn {
   env?: Record<string, string>;
 }
 
+export interface McpServersOut {
+  servers: McpServerIn[];
+  port: number | null;
+  defaults: McpConfig;
+  supported: boolean;
+  transports: Record<string, CapabilityOut>;
+  note: string;
+  updated_at_ms: number;
+  version: number;
+}
+
+export interface ModelBatchResultOut {
+  action: string;
+  changed: string[];
+  missing: string[];
+  failed: BatchFailureOut[];
+  window_skipped: WindowSkipOut[] | null;
+}
+
 export interface ModelBulk {
   ids: string[];
   action: string;
   cooldown_until_ms?: number | null;
+}
+
+export interface ModelProbeItemOut {
+  model_id: string;
+  model: string;
+  public_model: string;
+  ok: boolean;
+  status: number;
+  latency_ms: number;
+  error_type: string;
+  message: string;
+  usage: Record<string, unknown>;
+}
+
+export interface ModelProbeResultOut {
+  upstream_id: string;
+  key_id: string;
+  pulled_events: number;
+  items: ModelProbeItemOut[];
 }
 
 export interface ModelTargetOut {
@@ -631,8 +960,26 @@ export interface ModelTargetOut {
   weight: number;
   when: string;
   enabled: boolean;
-  upstream_model_enabled?: boolean;
+  upstream_model_enabled: boolean;
   version: number;
+}
+
+export interface ModelTestResultItemOut {
+  model_id: string;
+  model: string;
+  public_model: string;
+  ok: boolean;
+  status: number;
+  latency_ms: number;
+  started_at_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  error: string;
+}
+
+export interface ModelTestResultsOut {
+  upstream_id: string;
+  items: ModelTestResultItemOut[];
 }
 
 export interface ModelsDevSnapshotStatus {
@@ -662,6 +1009,21 @@ export interface MyModelParameters {
   structured_output: boolean;
 }
 
+export interface MySpendOut {
+  range: "today" | "24h" | "7d" | "30d" | "365d" | "custom";
+  bucket: "hour" | "day";
+  timezone: string;
+  from_ms: number;
+  to_ms: number;
+  scope: "self" | "subtree";
+  all_users: boolean;
+  user: SpendUserOut | null;
+  summary: SpendSummaryOut;
+  series: SpendPointOut[];
+  by_user: SpendDimensionOut[];
+  by_model: SpendDimensionOut[];
+}
+
 export interface NotificationListOut {
   items: NotificationOut[];
   total: number;
@@ -688,6 +1050,26 @@ export interface OnboardingOut {
   balance_ok: boolean;
   active_keys: number;
   has_requests: boolean;
+}
+
+export interface OpsVersionOut {
+  ops: number;
+}
+
+export interface PermissionCatalogOut {
+  groups: PermissionGroupOut[];
+  keys: string[];
+}
+
+export interface PermissionEntryOut {
+  key: string;
+  label: string;
+  description: string;
+}
+
+export interface PermissionGroupOut {
+  group: string;
+  permissions: PermissionEntryOut[];
 }
 
 export interface PlaygroundMessage {
@@ -720,6 +1102,30 @@ export interface PlaygroundResponseFormat {
   type: "text" | "json_object";
 }
 
+export interface PoliciesOut {
+  config: PolicyConfig;
+  defaults: PolicyConfig;
+  effective: PolicyEffectiveOut;
+  counts: PolicyCountsOut;
+  capabilities: PolicyCapabilitiesOut;
+  notes: Record<string, string>;
+  updated_at_ms: number;
+  version: number;
+}
+
+export interface PolicyCapabilitiesOut {
+  cors: CapabilityOut;
+  api_key: CapabilityOut;
+  local_rate_limit: CapabilityOut;
+  timeout: CapabilityOut;
+  transformations: CapabilityOut;
+  retry: CapabilityOut;
+  health: CapabilityOut;
+  request_attempts: CapabilityOut;
+  guardrails_regex: CapabilityOut;
+  guardrails_webhook: CapabilityOut;
+}
+
 export interface PolicyConfig {
   cors?: CorsConfig;
   api_key?: ApiKeyConfig;
@@ -734,8 +1140,103 @@ export interface PolicyConfigIn {
   config: PolicyConfig;
 }
 
+export interface PolicyCountsOut {
+  upstreams: number;
+  public_models: number;
+  api_keys_active: number;
+  users: number;
+}
+
+export interface PolicyEffectiveCorsOut {
+  enabled: boolean;
+  allow_origins: string[];
+  allow_credentials: boolean;
+}
+
+export interface PolicyEffectiveGuardrailsOut {
+  streaming: string;
+  request: number;
+  response: number;
+}
+
+export interface PolicyEffectiveHealthOut {
+  unhealthy_expression: string;
+  consecutive_failures: number;
+  duration: string;
+  restore_health: number;
+}
+
+export interface PolicyEffectiveKeyAuthOut {
+  enabled: boolean;
+  mode: string;
+  scheme: string;
+  storage: string;
+  failure: string;
+}
+
+export interface PolicyEffectiveOut {
+  cors: PolicyEffectiveCorsOut;
+  key_auth: PolicyEffectiveKeyAuthOut;
+  local_rate_limit: PolicyEffectiveRateLimitOut;
+  transforms_defaults: PolicyEffectiveTransformsOut;
+  routing: PolicyEffectiveRoutingOut;
+  timeout: PolicyEffectiveTimeoutOut | null;
+  guardrails: PolicyEffectiveGuardrailsOut;
+  retry: PolicyEffectiveRetryOut | null;
+  health: PolicyEffectiveHealthOut | null;
+}
+
+export interface PolicyEffectiveRateLimitOut {
+  key: string;
+  type: string;
+  requests_per_minute: number | null;
+  tokens_per_minute: number | null;
+  semantics: string;
+}
+
+export interface PolicyEffectiveRetryOut {
+  attempts: number;
+  codes: number[];
+  backoff: string;
+}
+
+export interface PolicyEffectiveRoutingOut {
+  modes: string[];
+  note: string;
+}
+
+export interface PolicyEffectiveTimeoutOut {
+  request_timeout: string;
+  backend_request_timeout: string;
+  response_idle_timeout: string;
+}
+
+export interface PolicyEffectiveTransformsOut {
+  response_header_deletes: string[];
+  protected_request_headers: string[];
+  body_editable_paths: string;
+}
+
 export interface PreferencesIn {
   theme?: string;
+}
+
+export interface PriceExportOut {
+  schema_version: number;
+  exported_at_ms: number;
+  meta: Record<string, string>;
+  upstream_models: PriceExportRowOut[];
+}
+
+export interface PriceExportRowOut {
+  id: string;
+  name: string;
+  model_type: string;
+  cost_input_per_1m: string | null;
+  cost_output_per_1m: string | null;
+  cache_read_per_1m: string | null;
+  cache_write_per_1m: string | null;
+  markup: string;
 }
 
 export interface PriceImportResult {
@@ -743,6 +1244,17 @@ export interface PriceImportResult {
   missing?: string[];
   skipped?: number;
   reprice: RepriceSummary;
+}
+
+export interface ProbeStepOut {
+  order: number;
+  protocol: string;
+  method: string;
+  url: string;
+  http_status: number;
+  latency_ms: number;
+  ok: boolean;
+  detail: string;
 }
 
 export interface ProbeSummaryOut {
@@ -773,7 +1285,7 @@ export interface PublicModelOut {
   note: string;
   enabled: boolean;
   auto_generated: boolean;
-  disabled_by_upstream?: boolean;
+  disabled_by_upstream: boolean;
   cooldown_until_ms: number;
   availability: AvailabilityOut;
   target_count: number;
@@ -791,6 +1303,24 @@ export interface PublicModelPatch {
   enabled?: boolean | null;
   cooldown_until_ms?: number | null;
   targets?: TargetDraft[] | null;
+}
+
+export interface PublicModelPatchOut {
+  id: string;
+  name: string;
+  routing_mode: string;
+  note: string;
+  enabled: boolean;
+  auto_generated: boolean;
+  disabled_by_upstream: boolean;
+  cooldown_until_ms: number;
+  availability: AvailabilityOut;
+  target_count: number;
+  targets: ModelTargetOut[];
+  created_at_ms: number;
+  version: number;
+  updated_at_ms: number;
+  window_skip: WindowSkipOut | null;
 }
 
 export interface PublicModelPriceOut {
@@ -828,8 +1358,8 @@ export interface ReportTotalsOut {
   cache_read_tokens: number;
   cache_write_tokens: number;
   tokens: number;
-  cost_micro?: number;
-  charge_micro?: number;
+  cost_micro: number;
+  charge_micro: number;
   error_count: number;
   active_minutes: number;
   peak_rpm: number;
@@ -844,9 +1374,9 @@ export interface ReportsOverviewOut {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
-  charge_micro?: number;
-  cost_micro?: number;
-  margin_micro?: number;
+  charge_micro: number;
+  cost_micro: number;
+  margin_micro: number;
   currency: string;
   money_scope: "converted" | "report_currency_only";
   fx_missing: string[];
@@ -879,11 +1409,36 @@ export const RevisionStatus = {
 } as const;
 export type RevisionStatus = (typeof RevisionStatus)[keyof typeof RevisionStatus];
 
+export interface RewriteConditionOut {
+  field: string;
+  mode: "full" | "regex" | "gt" | "gte" | "lt" | "lte";
+  value: string;
+}
+
 export interface RoleCreate {
   name: string;
   description?: string;
   permissions?: string[];
   key?: string | null;
+}
+
+export interface RoleListOut {
+  items: RoleOut[];
+  total: number;
+}
+
+export interface RoleOut {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  all_permissions: boolean;
+  permissions: string[];
+  member_count: number;
+  created_at_ms: number;
+  updated_at_ms: number;
+  version: number;
 }
 
 export interface RolePatch {
@@ -938,6 +1493,13 @@ export interface SettingGroupOut {
   fields: SettingFieldOut[];
 }
 
+export interface SettingItemOut {
+  key: string;
+  value: string;
+  label: string;
+  updated_at: string;
+}
+
 export interface SettingOptionOut {
   value: string;
   label: string;
@@ -945,12 +1507,126 @@ export interface SettingOptionOut {
 
 export interface SettingsAddressesOut {
   items: AddressItemOut[];
-  versions: Record<string, number>;
+  versions: OpsVersionOut;
   updated_at_ms: number;
+}
+
+export interface SettingsOut {
+  items: SettingItemOut[];
+  versions: SettingsVersionsOut;
+  updated_at_ms: number;
+}
+
+export interface SettingsSavedOut {
+  items: SettingItemOut[];
+  versions: SettingsVersionsOut;
+  updated_at_ms: number;
+  values: Record<string, string>;
 }
 
 export interface SettingsSchemaOut {
   groups: SettingGroupOut[];
+}
+
+export interface SettingsVersionsOut {
+  ops: number;
+  policy: number;
+  guardrail: number;
+  mcp: number;
+}
+
+export interface SpendCurrencyOut {
+  charge_micro: number;
+  cost_micro: number;
+}
+
+export interface SpendDimensionOut {
+  currency: string;
+  charge_micro: number | null;
+  cost_micro: number | null;
+  margin_micro: number | null;
+  by_currency: Record<string, SpendCurrencyOut>;
+  fx_missing: string[];
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  unpriced: number;
+  id: string;
+  name: string;
+}
+
+export interface SpendPointOut {
+  currency: string;
+  charge_micro: number | null;
+  cost_micro: number | null;
+  margin_micro: number | null;
+  by_currency: Record<string, SpendCurrencyOut>;
+  fx_missing: string[];
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  unpriced: number;
+  start_ms: number;
+  label: string;
+}
+
+export interface SpendSummaryOut {
+  currency: string;
+  charge_micro: number | null;
+  cost_micro: number | null;
+  margin_micro: number | null;
+  by_currency: Record<string, SpendCurrencyOut>;
+  fx_missing: string[];
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  unpriced: number;
+}
+
+export interface SpendUserOut {
+  id: string;
+  name: string;
+  role: string | null;
+}
+
+export interface StartupCheckOut {
+  key: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface StartupOut {
+  refused: boolean;
+  necessary: StartupCheckOut[];
+  degraded: StartupCheckOut[];
+  necessary_ok: boolean;
+}
+
+export interface SystemCheckOut {
+  status: string;
+  expected: string | number | null;
+  actual: string | number | null;
+  detail: string;
+}
+
+export interface SystemNoticeOut {
+  check: string;
+  title: string;
+  detail: string;
+  notified_at_ms: number;
+  notified_at: string;
+}
+
+export interface SystemStatusOut {
+  checked_at: string;
+  backend_version: string;
+  checks: Record<string, SystemCheckOut>;
+  notices: SystemNoticeOut[];
+  runtime: BootstrapGatewayOut;
+  startup: StartupOut | null;
+  jobs: JobOut[];
+  usage_pull: UsagePullOut;
 }
 
 export interface TargetDraft {
@@ -973,9 +1649,9 @@ export interface TimeseriesMemberOut {
   share: number;
   requests: number;
   tokens: number;
-  cost_micro?: number;
-  charge_micro?: number;
-  totals?: Record<string, number> | null;
+  cost_micro: number;
+  charge_micro: number;
+  totals: Record<string, number> | null;
 }
 
 export interface TimeseriesPointOut {
@@ -1004,6 +1680,37 @@ export interface TimeseriesReportOut {
   estimate_note: string;
 }
 
+export interface TransformFieldDiffOut {
+  segment: "request_headers" | "request_body" | "response_headers" | "response_body";
+  kind: string;
+  path: string;
+  op: "create" | "update" | "overwrite" | "delete" | "copy" | "prepend" | "append" | "regex_replace" | "to_upper" | "to_lower";
+  before: unknown;
+  after: unknown;
+}
+
+export interface TransformPreviewOut {
+  upstream_id: string;
+  before: unknown;
+  after: unknown;
+  skipped: string[];
+  notes: string[];
+}
+
+export interface TransformRuleOut {
+  op: "create" | "update" | "overwrite" | "delete" | "copy" | "prepend" | "append" | "regex_replace" | "to_upper" | "to_lower";
+  name: string | null;
+  path: string | null;
+  value: string | null;
+  regex: string | null;
+  replacement: string | null;
+  source_name: string | null;
+  target_name: string | null;
+  source_path: string | null;
+  target_path: string | null;
+  conditions: RewriteConditionOut[];
+}
+
 export interface TransformSampleIn {
   transforms: Record<string, unknown>;
   request?: TransformSamplePhaseIn;
@@ -1013,6 +1720,23 @@ export interface TransformSampleIn {
 export interface TransformSamplePhaseIn {
   headers?: Record<string, string>;
   body?: unknown;
+}
+
+export interface TransformSamplePhaseOut {
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+export interface TransformSampleResultOut {
+  upstream_id: string;
+  before: TransformSampleSnapshotOut;
+  after: TransformSampleSnapshotOut;
+  diff: TransformFieldDiffOut[];
+}
+
+export interface TransformSampleSnapshotOut {
+  request: TransformSamplePhaseOut;
+  response: TransformSamplePhaseOut;
 }
 
 export interface TransformationsConfig {
@@ -1029,6 +1753,13 @@ export type TriggerKind = (typeof TriggerKind)[keyof typeof TriggerKind];
 
 export interface UpstreamBatch {
   ids: string[];
+  action: string;
+}
+
+export interface UpstreamBatchResultOut {
+  changed: string[];
+  missing: string[];
+  failed: BatchFailureOut[];
   action: string;
 }
 
@@ -1054,6 +1785,21 @@ export interface UpstreamKeyBatchDelete {
 export interface UpstreamKeyCreate {
   label?: string;
   api_key: string;
+}
+
+export interface UpstreamKeyListOut {
+  items: UpstreamKeyOut[];
+  limit: number;
+}
+
+export interface UpstreamKeyOut {
+  id: string;
+  label: string;
+  masked: string;
+  key_suffix: string;
+  created_at_ms: number;
+  last_test: KeyTestItemOut | null;
+  last_test_at_ms: number | null;
 }
 
 export interface UpstreamKeyPatch {
@@ -1123,6 +1869,31 @@ export interface UpstreamModelPatch {
   markup?: number | string | null;
 }
 
+export interface UpstreamModelPatchOut {
+  id: string;
+  upstream_id: string;
+  upstream_name: string;
+  name: string;
+  model_type: string;
+  model_type_source: string;
+  parameters: Record<string, unknown>;
+  params_source: string;
+  enabled: boolean;
+  cooldown_until_ms: number;
+  availability: AvailabilityOut;
+  target_count: number;
+  created_at_ms: number;
+  cost_input_per_1m: string | null;
+  cost_output_per_1m: string | null;
+  cache_read_per_1m: string | null;
+  cache_write_per_1m: string | null;
+  markup: string;
+  version: number;
+  updated_at_ms: number;
+  window_skip: WindowSkipOut | null;
+  reprice: RepriceSummary | null;
+}
+
 export interface UpstreamModelProbeIn {
   model_id?: string | null;
   model_ids?: string[];
@@ -1163,6 +1934,45 @@ export interface UpstreamProbeIn {
   api_style?: string | null;
 }
 
+export interface UpstreamTransformsOut {
+  request_headers: TransformRuleOut[];
+  request_body: TransformRuleOut[];
+  response_headers: TransformRuleOut[];
+  response_body: TransformRuleOut[];
+}
+
+export interface UpstreamTransformsResponseOut {
+  upstream_id: string;
+  transforms: UpstreamTransformsOut | null;
+}
+
+export interface UpstreamTransformsSavedOut {
+  upstream_id: string;
+  stored: string;
+  parsed: string;
+}
+
+export interface UsagePullOut {
+  last_success_at_ms: number;
+  last_success_at: string;
+  last_status: string;
+  last_run_at_ms: number;
+  last_run_at: string;
+  interval_seconds: number;
+  next_run_at_ms: number;
+  next_run_at: string;
+}
+
+export interface UsagePullResultOut {
+  added: number;
+  skipped: boolean;
+  reason: string;
+  pulled_at_ms: number;
+  pulled_at: string;
+  last_success_at_ms: number;
+  last_success_at: string;
+}
+
 export interface UserCreate {
   name: string;
   username?: string | null;
@@ -1171,6 +1981,29 @@ export interface UserCreate {
   parent_user_id?: string | null;
   role?: string;
   status?: string;
+}
+
+export interface UserCreatedOut {
+  id: string;
+  name: string;
+  username: string;
+  balance_micro: number;
+  role: string;
+  parent_user_id: string | null;
+  status: string;
+  depth: number;
+  direct_children: number;
+  subtree_size: number;
+  key_count: number;
+  created_at_ms: number;
+  updated_at_ms: number;
+  version: number;
+  initial_password: string;
+}
+
+export interface UserDeletedOut {
+  id: string;
+  status: string;
 }
 
 export interface UserOut {
@@ -1190,8 +2023,24 @@ export interface UserOut {
   version: number;
 }
 
+export interface UserPasswordOut {
+  id: string;
+  username: string | null;
+}
+
 export interface UserPasswordSet {
   password: string;
+}
+
+export interface UserPreferencesOut {
+  theme: "light" | "dark" | "system";
+}
+
+export interface UserTreeOut {
+  root_id: string | null;
+  root_ids: string[];
+  total: number;
+  nodes: UserOut[];
 }
 
 export interface UserUpdate {
@@ -1209,4 +2058,17 @@ export interface ValidationError {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+}
+
+export interface ValidationResultOut {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface WindowSkipOut {
+  id: string | null;
+  rule_ids: string[];
+  skip_until_ms: number;
+  message: string;
 }

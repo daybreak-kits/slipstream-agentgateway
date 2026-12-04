@@ -13,6 +13,11 @@ from sqlalchemy.orm import Session
 
 from l05_service import rbac, roles
 from l06_api.deps import require, session_of
+from l06_api.responses.apikeys import (
+    PermissionCatalogOut,
+    RoleListOut,
+    RoleOut,
+)
 
 router = APIRouter(tags=["roles"])
 
@@ -32,7 +37,11 @@ class RolePatch(BaseModel):
     permissions: list[str] | None = None
 
 
-@router.get("/api/v1/permissions", dependencies=[Depends(require("roles:read"))])
+@router.get(
+    "/api/v1/permissions",
+    response_model=PermissionCatalogOut,
+    dependencies=[Depends(require("roles:read"))],
+)
 def list_permissions() -> dict:
     """Full permission registry grouped for the matrix UI."""
     groups = []
@@ -51,13 +60,22 @@ def list_permissions() -> dict:
     return {"groups": groups, "keys": [permission.key for permission in rbac.PERMISSIONS]}
 
 
-@router.get("/api/v1/roles", dependencies=[Depends(require("roles:read"))])
+@router.get(
+    "/api/v1/roles",
+    response_model=RoleListOut,
+    dependencies=[Depends(require("roles:read"))],
+)
 def list_roles(session: Session = Depends(session_of)) -> dict:
     items = roles.list_roles(session)
     return {"items": items, "total": len(items)}
 
 
-@router.post("/api/v1/roles", status_code=201, dependencies=[Depends(require("roles:write"))])
+@router.post(
+    "/api/v1/roles",
+    status_code=201,
+    response_model=RoleOut,
+    dependencies=[Depends(require("roles:write"))],
+)
 def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> dict:
     return roles.create_role(
         session,
@@ -68,7 +86,11 @@ def create_role(payload: RoleCreate, session: Session = Depends(session_of)) -> 
     )
 
 
-@router.patch("/api/v1/roles/{role_id}", dependencies=[Depends(require("roles:write"))])
+@router.patch(
+    "/api/v1/roles/{role_id}",
+    response_model=RoleOut,
+    dependencies=[Depends(require("roles:write"))],
+)
 def patch_role(role_id: str, payload: RolePatch, session: Session = Depends(session_of)) -> dict:
     return roles.update_role(
         session,
