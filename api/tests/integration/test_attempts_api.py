@@ -178,6 +178,20 @@ def test_transport_failure_fact_without_status_is_an_error_attempt(engine_and_se
         )
         session.commit()
     with factory() as session:
+        # A later OTLP export has no status and would classify the attempt as
+        # "unknown"; the access-log error must win.
+        record_attempts(
+            session,
+            [
+                RequestAttempt(
+                    correlation_key="trace:transport",
+                    attempt_no=1,
+                    upstream_ref="/v1/chat/completions",
+                )
+            ],
+        )
+        session.commit()
+    with factory() as session:
         row = session.get(RequestAttemptORM, ("trace:transport", 1))
         assert row is not None
         assert row.status_code is None

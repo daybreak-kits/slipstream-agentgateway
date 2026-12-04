@@ -75,6 +75,16 @@ def record_attempts(session: Session, attempts: Iterable[RequestAttempt]) -> int
                 # path must not replace a resolved access point.
                 if key in _FACT_FIELDS and not value:
                     continue
+                # OTLP cannot classify a transport failure (no status, no error
+                # text on the client span) and emits "unknown". Do not let that
+                # later export downgrade a terminal outcome the access log
+                # already established.
+                if (
+                    key == "outcome"
+                    and existing.outcome in ("success", "error")
+                    and value == "unknown"
+                ):
+                    continue
                 if (
                     key == "upstream_ref"
                     and existing.upstream_ref
