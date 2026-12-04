@@ -79,8 +79,9 @@ export function AuthFailuresPanel() {
   );
 
   return (
-    <section className="space-y-3" aria-label="认证失败审计">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    // 票 81 一屏布局：面板自己填满审计页剩余高度，表格内部滚动、分页贴底。
+    <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="认证失败审计">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <p className="text-2sm text-faint">
           基座网关在连接密钥认证阶段拒绝的请求；没有进入模型路由，因此不计费、不算使用日志。
         </p>
@@ -96,6 +97,7 @@ export function AuthFailuresPanel() {
         </Button>
       </div>
       <DataTable
+        fill
         columns={columns}
         data={query.data?.items}
         error={query.error instanceof Error ? query.error.message : null}

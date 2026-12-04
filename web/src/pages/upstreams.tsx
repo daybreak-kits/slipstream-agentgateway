@@ -350,18 +350,21 @@ export function UpstreamsPage() {
   ];
 
   return (
-    <div className="space-y-4">
+    // 票 81 一屏布局：页头、只读提示与筛选/批量工具条固定在上方，
+    // 表格（DataTable fill）吃满剩余高度、内部滚动、分页贴底；页面整体不滚。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="上游渠道"
         description="管理供应商连接、密钥与连通性；关闭或冷却会直接影响路由可用性。"
       />
       {!canWrite && (
-        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+        <p className="shrink-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           只读账号：新建、编辑、删除、启停和批量操作需要 upstreams:write
           权限，按钮保持禁用；需要改动请联系管理员开通。
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Select
           value={status}
           onValueChange={(value) => {
@@ -428,6 +431,7 @@ export function UpstreamsPage() {
       {/* 裸表迁移到 DataTable（W4-A1）：列设置 + 持久化 + 内部滚动；分页/筛选行为保持不变 ——
           页面自持 search/status 筛选与 page/pageSize 状态，经 server 分页模式只下发当前页。 */}
       <DataTable
+        fill
         columns={columns}
         data={rows}
         rowHeight="two-line"

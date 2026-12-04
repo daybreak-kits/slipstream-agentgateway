@@ -509,8 +509,10 @@ export function UsersPanel({
   );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    // 票 81 一屏布局：页签内容区吃满剩余高度，工具条固定在顶部，
+    // 表格（DataTable fill）在自己的滚动区里滚、分页贴底。
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div className="flex items-center rounded-md border border-border p-0.5">
           <Button
             variant={view === "tree" ? "primary" : "ghost"}
@@ -583,6 +585,7 @@ export function UsersPanel({
         />
       ) : (
         <DataTable
+          fill
           columns={columns}
           data={data}
           loading={isList ? listQuery.isPending : loading}

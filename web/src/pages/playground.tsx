@@ -629,12 +629,15 @@ export function PlaygroundPage() {
   const thinkingLabel = chatParams.thinkingLabel(params.thinkingMode);
 
   return (
-    <div className="space-y-3">
+    // 票 81 一屏布局：根节点在桌面端撑满可视高度，页头固定，三栏（会话/对话/参数）
+    // 各自占位不变——切会话或换模型时列宽与高度都不互相挤动。
+    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       <PageHeader
+        className="shrink-0"
         title="模型试验"
         description="用公开模型发起真实对话，验证参数与输出；会话只保存在本机浏览器。"
       />
-      <div className="flex min-h-0 flex-col gap-3 lg:h-[calc(100vh-11rem)] lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         <aside className="order-2 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
           <SessionList
             sessions={state.sessions}

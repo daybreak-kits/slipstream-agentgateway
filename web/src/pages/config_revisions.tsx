@@ -393,19 +393,23 @@ export function ConfigRevisionsTab() {
   ];
 
   return (
-    <div className="space-y-4">
-      <p className="text-2sm text-faint">
+    // 票 81 一屏布局：说明、筛选条与保存反馈固定在上方，版本表格（DataTable fill）
+    // 吃满剩余高度、内部滚动、分页贴底；配置版本页签内容区不再整页滚动。
+    <div className="flex h-full min-h-0 flex-col gap-4">
+      <p className="shrink-0 text-2sm text-faint">
         配置发布不可变：每次变更新建版本；回滚生成新版本，而不是原地修改历史。
       </p>
       <RevisionsToolbar
+        className="shrink-0"
         showAll={showAll}
         onShowAllChange={(next) => {
           setShowAll(next);
           setOffset(0);
         }}
       />
-      <SaveFeedback feedback={retryFeedback} />
+      <SaveFeedback className="shrink-0" feedback={retryFeedback} />
       <DataTable
+        fill
         columns={columns}
         data={q.data?.items ?? []}
         loading={q.isPending}

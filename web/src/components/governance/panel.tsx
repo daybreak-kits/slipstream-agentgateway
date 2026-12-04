@@ -42,12 +42,14 @@ export function SectionCard({
 interface PageToolbarProps {
   children?: ReactNode;
   actions?: ReactNode;
+  /** 追加布局类（票 81：一屏布局里工具条要 shrink-0，不再参与收缩）。 */
+  className?: string;
 }
 
 /** 表格上方的工具条：左侧计数/说明，右侧主操作。 */
-export function PageToolbar({ children, actions }: PageToolbarProps) {
+export function PageToolbar({ children, actions, className }: PageToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {children}
       {actions !== undefined && <div className="ml-auto flex items-center gap-1.5">{actions}</div>}
     </div>

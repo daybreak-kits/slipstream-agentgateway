@@ -201,8 +201,10 @@ export function RolesTab() {
   const roleList = rolesQ.data ?? [];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+    // 票 81 一屏布局：角色页签内容吃满剩余高度，计数/刷新条固定，
+    // 表格（DataTable fill）内部滚动、分页贴底；权限注册表报错行贴底不参与滚动。
+    <div className="flex h-full min-h-0 flex-col gap-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <p className="text-2sm text-faint">
           共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
           /api/v1/permissions）提供
@@ -241,6 +243,7 @@ export function RolesTab() {
         />
       ) : (
         <DataTable
+          fill
           columns={columns}
           data={rolesQ.data}
           rowHeight="two-line"
@@ -267,7 +270,7 @@ export function RolesTab() {
       )}
 
       {permsQ.isError && (
-        <p className="text-2xs text-danger-text">
+        <p className="shrink-0 text-2xs text-danger-text">
           权限注册表加载失败（编辑抽屉里将看不到分组）：{(permsQ.error as Error).message}
         </p>
       )}

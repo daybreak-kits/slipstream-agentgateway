@@ -230,14 +230,18 @@ export function GatewayPoliciesPage() {
   }
 
   return (
-    <div className="space-y-4">
+    // 票 81 一屏布局：页头、页级保存条与页签条固定；内容区 flex-1 min-h-0 里，
+    // 三个表单页签各自内部滚动、配置版本页签是填满的表格 —— 切换页签时内容区高度不变，
+    // 主滚动容器不会忽有忽无。三个面板仍保持挂载（仅切换显示类），草稿与原始 JSON 编辑态不丢。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="网关策略"
         description="默认关闭，保持现有行为；重试与健康驱逐只对显式开启的策略生效。保存后自动下发，基座网关确认才算生效。"
       />
       {/* 配置版本页签看的是已发布版本，与三个分区的草稿保存无关：不显示页级保存条。 */}
       {showSaveBar && (
-        <PageToolbar>
+        <PageToolbar className="shrink-0">
           <span className="text-2sm text-faint">
             {dirtyTotal === 0
               ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
@@ -268,13 +272,14 @@ export function GatewayPoliciesPage() {
       )}
 
       {showSaveBar && policyProblem !== null && (
-        <div className="rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text">
+        <div className="shrink-0 rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text">
           流量策略暂不能保存：{policyProblem}
         </div>
       )}
 
       {showSaveBar && (
         <SaveFeedback
+          className="shrink-0"
           feedback={saveFeedback}
           reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
           onReload={() => {
@@ -285,38 +290,51 @@ export function GatewayPoliciesPage() {
         />
       )}
 
-      <TabBar ariaLabel="网关策略分区" items={tabs} value={tab} onValueChange={setTab} />
+      <TabBar
+        className="shrink-0"
+        ariaLabel="网关策略分区"
+        items={tabs}
+        value={tab}
+        onValueChange={setTab}
+      />
 
-      {/* 三个面板保持挂载（仅隐藏），Tab 切换不丢草稿与原始 JSON 编辑态。 */}
-      <div hidden={tab !== "policies"}>
-        <PoliciesTab
-          data={policies.data}
-          draft={policyDraft}
-          onDraftChange={setPolicyDraft}
-          canWrite={canWrite}
-          dirtyCount={dirtyPolicies}
-        />
+      {/* 内容区：表单页签（策略/护栏/MCP）自身内部滚动；配置版本页签是表格，自己填满剩余高度。
+          三个面板保持挂载（仅切换显示类），Tab 切换不丢草稿与原始 JSON 编辑态。 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className={tab === "policies" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
+          <PoliciesTab
+            data={policies.data}
+            draft={policyDraft}
+            onDraftChange={setPolicyDraft}
+            canWrite={canWrite}
+            dirtyCount={dirtyPolicies}
+          />
+        </div>
+        <div className={tab === "guardrails" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
+          <GuardrailsTab
+            data={guardrails.data}
+            draft={guardrailDraft}
+            onDraftChange={setGuardrailDraft}
+            canWrite={canWrite}
+            dirtyCount={dirtyGuardrails}
+          />
+        </div>
+        <div className={tab === "mcp" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
+          <McpTab
+            data={mcpServers.data}
+            draft={mcpDraft}
+            onDraftChange={setMcpDraft}
+            canWrite={canWrite}
+            dirtyCount={dirtyMcp}
+          />
+        </div>
+        {/* 配置版本按 config:read 显隐（tabs 已过滤），只有真选中时才挂载。 */}
+        {tab === "revisions" ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <ConfigRevisionsTab />
+          </div>
+        ) : null}
       </div>
-      <div hidden={tab !== "guardrails"}>
-        <GuardrailsTab
-          data={guardrails.data}
-          draft={guardrailDraft}
-          onDraftChange={setGuardrailDraft}
-          canWrite={canWrite}
-          dirtyCount={dirtyGuardrails}
-        />
-      </div>
-      <div hidden={tab !== "mcp"}>
-        <McpTab
-          data={mcpServers.data}
-          draft={mcpDraft}
-          onDraftChange={setMcpDraft}
-          canWrite={canWrite}
-          dirtyCount={dirtyMcp}
-        />
-      </div>
-      {/* 配置版本按 config:read 显隐（tabs 已过滤），只有真选中时才挂载。 */}
-      {tab === "revisions" ? <ConfigRevisionsTab /> : null}
 
       {leaveGuard}
     </div>

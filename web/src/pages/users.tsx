@@ -79,14 +79,24 @@ export function UsersPage() {
   };
 
   return (
-    <div className="space-y-4">
+    // 票 81 一屏布局：页头与页签条固定在上方，页签内容区吃满剩余高度。
+    // 两个面板都保持挂载、只切换显示类（不用 Tabs：Radix 会卸载未选中的 Content，
+    // 用户列表的筛选/翻页与角色编辑态就丢了）；内容区高度恒为一行，切页签不跳动。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="用户管理"
         description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护。"
       />
-      <TabBar ariaLabel="用户管理分区" items={tabs} value={active} onValueChange={setTab} />
+      <TabBar
+        className="shrink-0"
+        ariaLabel="用户管理分区"
+        items={tabs}
+        value={active}
+        onValueChange={setTab}
+      />
       {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}
-      <div hidden={active !== "users"} className="space-y-4">
+      <div className={active === "users" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         {tree.isError ? (
           <ErrorState
             title="用户列表加载失败"
@@ -122,7 +132,11 @@ export function UsersPage() {
           />
         )}
       </div>
-      {active === "roles" ? <RolesTab /> : null}
+      {active === "roles" ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <RolesTab />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -204,32 +204,44 @@ export function ClientKeysPage() {
   ];
 
   return (
-    <div className="space-y-4">
+    // 票 81 一屏布局：页头与保存反馈固定，表格（DataTable fill）吃满剩余高度、
+    // 内部滚动、分页贴底；页面整体不滚。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="连接密钥"
         description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
       />
-      <SaveSlowHint pending={setStatus.isPending || rotate.isPending || deleteKey.isPending} />
-      <ConflictNotice
-        error={setStatus.error ?? rename.error}
-        reloading={reloadingLatest}
-        onReload={() => {
-          const keyId = renameTarget?.id ?? setStatus.variables?.keyId;
-          if (!keyId) return;
-          setReloadingLatest(true);
-          void reloadLatestRow(
-            () => loadClientKeyLatest(keyId),
-            (latest) => {
-              if (renameTarget?.id === keyId) setRenameTarget(latest);
-              setStatus.reset();
-              rename.reset();
-              invalidate();
-            },
-          ).finally(() => setReloadingLatest(false));
-        }}
+      <SaveSlowHint
+        className="shrink-0"
+        pending={setStatus.isPending || rotate.isPending || deleteKey.isPending}
       />
+      {/* 冲突提示只在真的有错时占位（ConflictNotice 自己会返回 null），避免空盒子白吃一段 gap。 */}
+      {setStatus.error ?? rename.error ? (
+        <div className="shrink-0">
+          <ConflictNotice
+            error={setStatus.error ?? rename.error}
+            reloading={reloadingLatest}
+            onReload={() => {
+              const keyId = renameTarget?.id ?? setStatus.variables?.keyId;
+              if (!keyId) return;
+              setReloadingLatest(true);
+              void reloadLatestRow(
+                () => loadClientKeyLatest(keyId),
+                (latest) => {
+                  if (renameTarget?.id === keyId) setRenameTarget(latest);
+                  setStatus.reset();
+                  rename.reset();
+                  invalidate();
+                },
+              ).finally(() => setReloadingLatest(false));
+            }}
+          />
+        </div>
+      ) : null}
 
       <DataTable
+        fill
         columns={columns}
         data={qKeys.data?.items ?? []}
         loading={qKeys.isPending}

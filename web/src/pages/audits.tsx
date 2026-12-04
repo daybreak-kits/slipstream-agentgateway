@@ -160,7 +160,7 @@ export function AuditLogsPage() {
   ];
 
   const tabs = (
-    <div role="tablist" aria-label="审计视图" className="flex gap-1 border-b border-border">
+    <div role="tablist" aria-label="审计视图" className="flex shrink-0 gap-1 border-b border-border">
       <Button
         type="button"
         role="tab"
@@ -206,88 +206,89 @@ export function AuditLogsPage() {
     setPage(0);
   };
 
-  if (view === "auth" && canAuthFailures) {
-    return (
-      <div className="space-y-4">
-        <PageHeader
-          title="审计日志"
-          description="记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
-        />
-        {tabs}
-        <AuthFailuresPanel />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4">
+    // 票 81 一屏布局：页头、视图页签与筛选行固定在上方；两个视图各占一个填满的面板，
+    // 面板里的表格（DataTable fill）内部滚动、分页贴底，页面整体不滚。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="审计日志"
-        description="记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
+        description={
+          view === "auth" && canAuthFailures
+            ? "记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
+            : "记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
+        }
       />
       {tabs}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          className="w-44"
-          aria-label="按操作者筛选"
-          placeholder="操作者（子串）"
-          value={actorDraft}
-          onChange={(event) => setActorDraft(event.target.value)}
-          onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-          onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-        />
-        <Input
-          className="w-56"
-          aria-label="按动作筛选"
-          placeholder="动作（子串）"
-          value={actionDraft}
-          onChange={(event) => setActionDraft(event.target.value)}
-          onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-          onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-        />
-        <Button variant="outline" size="sm" onClick={applyFilters}>
-          筛选
-        </Button>
-        {filtered && (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            清除筛选
-          </Button>
-        )}
-        <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={data?.items}
-        loading={isPending}
-        error={isError ? (error as Error).message : null}
-        onRetry={() => void refetch()}
-        emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
-        emptyDescription={
-          filtered
-            ? "换个操作者或动作关键词，或者清除筛选看全部记录。"
-            : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
-        }
-        emptyAction={
-          filtered ? (
-            <Button variant="outline" size="sm" onClick={clearFilters}>
-              清除筛选
+      {view === "auth" && canAuthFailures ? (
+        <AuthFailuresPanel />
+      ) : (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Input
+              className="w-44"
+              aria-label="按操作者筛选"
+              placeholder="操作者（子串）"
+              value={actorDraft}
+              onChange={(event) => setActorDraft(event.target.value)}
+              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
+              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+            />
+            <Input
+              className="w-56"
+              aria-label="按动作筛选"
+              placeholder="动作（子串）"
+              value={actionDraft}
+              onChange={(event) => setActionDraft(event.target.value)}
+              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
+              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+            />
+            <Button variant="outline" size="sm" onClick={applyFilters}>
+              筛选
             </Button>
-          ) : undefined
-        }
-        storageKey="slipstream.cols.audits"
-        paging={{
-          mode: "server",
-          offset: page * pageSize,
-          pageSize,
-          total: data?.total ?? 0,
-          onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize)),
-          onPageSizeChange: (size) => {
-            setPage(0);
-            setPageSize(size);
-          },
-        }}
-      />
+            {filtered && (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
+          </div>
+
+          <DataTable
+            fill
+            columns={columns}
+            data={data?.items}
+            loading={isPending}
+            error={isError ? (error as Error).message : null}
+            onRetry={() => void refetch()}
+            emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
+            emptyDescription={
+              filtered
+                ? "换个操作者或动作关键词，或者清除筛选看全部记录。"
+                : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
+            }
+            emptyAction={
+              filtered ? (
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              ) : undefined
+            }
+            storageKey="slipstream.cols.audits"
+            paging={{
+              mode: "server",
+              offset: page * pageSize,
+              pageSize,
+              total: data?.total ?? 0,
+              onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize)),
+              onPageSizeChange: (size) => {
+                setPage(0);
+                setPageSize(size);
+              },
+            }}
+          />
+        </>
+      )}
 
       <AuditDetailDrawer row={detailRow} open={drawerOpen} onOpenChange={setDrawerOpen} />
     </div>
