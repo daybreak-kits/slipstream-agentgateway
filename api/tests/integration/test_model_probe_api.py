@@ -170,6 +170,88 @@ def test_data_plane_auth_failure_points_at_missing_config_apply(
     assert "保存并下发" in item["message"]
 
 
+def _set_model_type(factory, model_id: str, model_type: str) -> None:
+    from l04_repo.orm import UpstreamModelORM
+
+    with factory() as session:
+        model = session.get(UpstreamModelORM, model_id)
+        assert model is not None
+        model.model_type = model_type
+        session.commit()
+
+
+def test_embedding_model_is_tested_on_the_embeddings_endpoint(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    client, _admin_id, _key = funded_client
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    _set_model_type(factory, ids["upstream_model_id"], "embedding")
+    plane = _DataPlane([httpx.Response(200, json={"usage": {"prompt_tokens": 2}})])
+    monkeypatch.setattr(model_test.httpx, "Client", plane)
+
+    response = client.post(
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
+        json={"model_ids": [ids["upstream_model_id"]]},
+    )
+    assert response.status_code == 200, response.text
+    item = response.json()["items"][0]
+    assert item["ok"] is True
+    assert plane.requests[0]["url"].endswith("/v1/embeddings")
+    assert plane.requests[0]["json"] == {
+        "model": "upstream-example/glm-5.3",
+        "input": "hi",
+    }
+
+
+def test_rerank_model_is_tested_on_the_rerank_endpoint(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    client, _admin_id, _key = funded_client
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    _set_model_type(factory, ids["upstream_model_id"], "rerank")
+    plane = _DataPlane([httpx.Response(200, json={"results": []})])
+    monkeypatch.setattr(model_test.httpx, "Client", plane)
+
+    response = client.post(
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
+        json={"model_ids": [ids["upstream_model_id"]]},
+    )
+    assert response.status_code == 200, response.text
+    item = response.json()["items"][0]
+    assert item["ok"] is True
+    assert plane.requests[0]["url"].endswith("/v1/rerank")
+    body = plane.requests[0]["json"]
+    assert body["model"] == "upstream-example/glm-5.3"
+    assert body["query"] == "hi"
+    assert len(body["documents"]) == 2
+    assert body["top_n"] == 1
+
+
+def test_unsupported_model_type_reports_it_and_sends_nothing(
+    funded_client, engine_and_sessionmaker, monkeypatch
+):
+    client, _admin_id, _key = funded_client
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    _set_model_type(factory, ids["upstream_model_id"], "image_generation")
+    plane = _DataPlane([])
+    monkeypatch.setattr(model_test.httpx, "Client", plane)
+
+    response = client.post(
+        f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",
+        json={"model_ids": [ids["upstream_model_id"]]},
+    )
+    assert response.status_code == 200, response.text
+    item = response.json()["items"][0]
+    assert item["ok"] is False
+    assert item["status"] == 0
+    assert item["error_type"] == "unsupported"
+    assert "暂不支持测试" in item["message"]
+    assert plane.requests == []
+
+
 def test_unknown_model_and_foreign_model_are_422(funded_client, engine_and_sessionmaker):
     client, _admin_id, _key = funded_client
     engine, factory = engine_and_sessionmaker

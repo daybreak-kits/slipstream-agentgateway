@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from tests.conftest import _app_client, make_admin, new_session_token, seed_channel
 from tests.otlp_builder import ROOT_SPAN_ID, TRACE_ID, e19_export
 
-from l02_domain.models import RequestAttempt, UsageEvent
+from l02_domain.models import RequestAttempt, UsageAttemptFact, UsageEvent
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.telemetry import (
     TelemetryReceiver,
@@ -59,7 +59,9 @@ def test_telemetry_app_decodes_e19_export_into_normalized_attempts():
     ]
     assert {attempt.correlation_key for attempt in captured} == {f"{TRACE_ID}:{ROOT_SPAN_ID}"}
     assert {attempt.adapter_id for attempt in captured} == {"agentgateway"}
-    assert {attempt.model for attempt in captured} == {"mock-model"}
+    # AG 1.7/1.8 client spans carry no per-attempt model; the 1.8 access-log
+    # arrays fill it during usage ingestion (see the enrichment test below).
+    assert {attempt.model for attempt in captured} == {""}
 
 
 def test_duplicate_export_upserts_the_same_attempts(engine_and_sessionmaker):
@@ -73,6 +75,78 @@ def test_duplicate_export_upserts_the_same_attempts(engine_and_sessionmaker):
         ).all()
     assert [row.attempt_no for row in rows] == [1, 2, 3]
     assert [row.status_code for row in rows] == [500, 500, 200]
+
+
+def test_usage_attempt_facts_fill_the_chain_and_survive_a_later_otlp_export(
+    engine_and_sessionmaker,
+):
+    """AG 1.8 access-log arrays are the per-attempt model fact (ADR-028)."""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    with factory() as session:
+        assert (
+            ingest_usage_events(
+                session,
+                [
+                    UsageEvent(
+                        event_id="evt_fact_fill",
+                        started_at_ms=1_800_000_000_000,
+                        completed_at_ms=1_800_000_000_500,
+                        duration_ms=500,
+                        http_status=200,
+                        public_model="flagship",
+                        request_upstream_model="glm-5.3",
+                        correlation_key="trace:root",
+                        attempt_facts=(
+                            UsageAttemptFact(
+                                model="glm-5.3",
+                                status_code=429,
+                                target="upstream.example:443",
+                                error="rate limited",
+                            ),
+                            UsageAttemptFact(
+                                model="glm-5.3",
+                                status_code=200,
+                                target="upstream.example:443",
+                            ),
+                        ),
+                    )
+                ],
+            )
+            == 1
+        )
+        session.commit()
+    with factory() as session:
+        rows = session.scalars(
+            select(RequestAttemptORM).order_by(RequestAttemptORM.attempt_no)
+        ).all()
+        assert [(row.attempt_no, row.model, row.status_code) for row in rows] == [
+            (1, "glm-5.3", 429),
+            (2, "glm-5.3", 200),
+        ]
+        assert [row.upstream_ref for row in rows] == ["ups_test", "ups_test"]
+        assert rows[0].error_message == "rate limited"
+        assert rows[0].outcome == "error" and rows[1].outcome == "success"
+
+        # A later OTLP export has no model and a raw path; it must not erase the
+        # access-log facts or the resolved access point.
+        record_attempts(
+            session,
+            [
+                RequestAttempt(
+                    correlation_key="trace:root",
+                    attempt_no=1,
+                    upstream_ref="/v1/chat/completions",
+                    status_code=429,
+                )
+            ],
+        )
+        session.commit()
+        row = session.get(RequestAttemptORM, ("trace:root", 1))
+        assert row is not None
+        assert row.model == "glm-5.3"
+        assert row.upstream_ref == "ups_test"
+        assert row.error_message == "rate limited"
 
 
 def test_attempt_endpoint_returns_attempts_and_resolves_upstream_name(

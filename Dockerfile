@@ -1,5 +1,5 @@
 # Slipstream control plane + web console. The agentgateway binary is pinned to
-# 1.7.0 so apply --validate-only and the optional data-plane service use the
+# 1.8.0 so apply --validate-only and the optional data-plane service use the
 # same release the adapter renders for.
 
 FROM node:22-alpine AS web-builder
@@ -10,7 +10,7 @@ COPY web ./web
 RUN cd web && npm run build
 
 FROM python:3.12-slim AS runtime
-ARG AG_VERSION=1.7.0
+ARG AG_VERSION=1.8.0
 ARG AG_ARCH=amd64
 ARG AGENTGATEWAY_DOWNLOAD_URL=""
 ENV PYTHONDONTWRITEBYTECODE=1 \

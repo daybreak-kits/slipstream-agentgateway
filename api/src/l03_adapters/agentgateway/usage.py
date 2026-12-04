@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from l01_core.errors import AppError, ErrorCode
-from l02_domain.models import UsageEvent
+from l02_domain.models import UsageAttemptFact, UsageEvent
 from l03_adapters.agentgateway.correlation import attempt_key
 from l03_adapters.agentgateway.providers import PROTOCOL_PROVIDER_NAMES
 from l03_adapters.spi import UsageCursor, UsagePage
@@ -307,6 +307,9 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
             str(row["trace_id"] or "") if "trace_id" in keys else "",
             str(row["span_id"] or "") if "span_id" in keys else "",
         ),
+        # AG 1.8 only: the access-log expression arrays name every outbound
+        # try. 1.7 rows and rows without the access log degrade to no facts.
+        attempt_facts=_attempt_facts(attrs),
     )
 
 
@@ -388,6 +391,74 @@ def _stream_verdict(raw: dict) -> bool | None:
         if key in attrs:
             return _as_bool(attrs[key])
     return None
+
+
+def _array_value(attrs: dict, *keys: str) -> list:
+    """One access-log array; JSON text, a real list, or absent all degrade to [].
+
+    AG writes attributes_json as JSON text, so the expression arrays arrive as
+    nested JSON lists. Tolerating a JSON string too keeps old/fixture rows and
+    a future encoder from breaking the read path.
+    """
+    for key in keys:
+        value = attrs.get(key)
+        if isinstance(value, str) and value.strip():
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if isinstance(value, list):
+            return value
+    return []
+
+
+def _array_text(values: list, index: int) -> str:
+    """The value at one index as trimmed text, without inventing placeholders."""
+    if index >= len(values):
+        return ""
+    value = values[index]
+    if value is None or isinstance(value, (dict, list)):
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in {"", "none", "null", "nil"} else text
+
+
+def _array_status(values: list, index: int) -> int | None:
+    """An HTTP status from the access-log array; non-numeric/0 stays None."""
+    if index >= len(values):
+        return None
+    value = values[index]
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        status = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return status if 100 <= status <= 599 else None
+
+
+def _attempt_facts(attrs: dict) -> tuple[UsageAttemptFact, ...]:
+    """Map the four access-log arrays into per-attempt facts.
+
+    The arrays are indexed by outbound call in execution order. Missing or
+    shorter arrays simply leave that field empty; the fact is never padded with
+    the final model or a guessed status.
+    """
+    models = _array_value(attrs, "attempt_models")
+    statuses = _array_value(attrs, "attempt_status", "attempt_statuses")
+    targets = _array_value(attrs, "attempt_targets")
+    errors = _array_value(attrs, "attempt_errors")
+    facts: list[UsageAttemptFact] = []
+    for index in range(max(len(models), len(statuses), len(targets), len(errors))):
+        fact = UsageAttemptFact(
+            model=_array_text(models, index),
+            status_code=_array_status(statuses, index),
+            target=_array_text(targets, index),
+            error=_array_text(errors, index),
+        )
+        if fact.model or fact.status_code is not None or fact.target or fact.error:
+            facts.append(fact)
+    return tuple(facts)
 
 
 def _error_text(raw: dict) -> str:

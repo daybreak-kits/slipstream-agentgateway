@@ -102,7 +102,7 @@ if settings.data_plane_adapter == "agentgateway":
 
 # 系统层硬编码客户端契约（ticket 04 清零）
 settings.ag_llm_port
-["/v1/chat/completions", "/v1/models", "/v1/embeddings"]
+["/v1/chat/completions", "/v1/models", "/v1/embeddings", "/v1/rerank"]
 ```
 
 ### 5.3 执行基线（W6 ticket 06 收口后）

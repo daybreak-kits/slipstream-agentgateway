@@ -87,7 +87,8 @@ def test_each_attempt_keeps_its_own_access_point_model_status_and_duration() -> 
             start_ns=_start(10),
             duration_ms=7,
         ),
-        # No per-span model: the root's requested upstream model is the step fact.
+        # No per-span model: AG 1.8 fills it from the access log later; the
+        # root's final model must never be copied onto an individual try.
         upstream_call_span(
             "bb" * 8, path="/up-b/v1/chat/completions", start_ns=_start(20), duration_ms=3
         ),
@@ -104,8 +105,9 @@ def test_each_attempt_keeps_its_own_access_point_model_status_and_duration() -> 
     assert first.correlation_key == f"{TRACE_ID}:{ROOT_SPAN_ID}"
 
     assert second.upstream_ref == "/up-b/v1/chat/completions"
-    # The root request model, never the routed response name ("answer-model").
-    assert second.model == "public-model"
+    # Neither the root request model nor the routed response name ("answer-model")
+    # is a per-attempt fact; AG 1.8's access log supplies it during ingestion.
+    assert second.model == ""
     assert second.status_code == 200
     assert second.duration_ms == 3
     assert second.outcome == "ok"

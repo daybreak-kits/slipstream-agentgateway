@@ -11,7 +11,7 @@
 ## 准备环境
 
 - Python 3.11 及以上（CI 用 3.12），Node 22。
-- 可选：agentgateway 1.7.0 二进制，跑真实网关相关测试时需要，路径用 `AG_BINARY` 指定。
+- 可选：agentgateway 1.8.0 二进制，跑真实网关相关测试时需要，路径用 `AG_BINARY` 指定。
 
 后端：
 

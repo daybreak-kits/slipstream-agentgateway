@@ -35,6 +35,7 @@ from l04_repo.orm import (
     UserORM,
 )
 from l05_service import money, pricing, report_cache
+from l05_service.attempts import enrich_usage_attempts
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
 from l05_service.suspension import BalanceCrossings, crossings_from_balances
@@ -263,6 +264,9 @@ def _ingest_batch(
         )
     ).all()
     seen.update(existing)
+    # AG 1.8 access-log facts fill the chain before attribution; OTLP may have
+    # created the same rows already (merge keeps both sources' non-empty facts).
+    enrich_usage_attempts(session, batch)
     # Real AG rows carry the protocol name, not the rendered access point; the
     # attempt chain joined by correlation key supplies the latter (see helper).
     access_points = _attempt_access_points(session, batch)

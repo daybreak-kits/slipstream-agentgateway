@@ -128,6 +128,7 @@ _FAKE_CLIENT_CONTRACT = ClientContract(
         ClientEndpoint("/v1/chat/completions", ("POST",), "chat.completions"),
         ClientEndpoint("/v1/models", ("GET",), "models.list"),
         ClientEndpoint("/v1/embeddings", ("POST",), "embeddings.create"),
+        ClientEndpoint("/v1/rerank", ("POST",), "rerank.create"),
     ),
 )
 

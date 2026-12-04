@@ -130,6 +130,23 @@ class AvailabilityRule:
 
 
 @dataclass(frozen=True, slots=True)
+class UsageAttemptFact:
+    """One upstream try recovered from the AG 1.8 access log (upstreamCalls).
+
+    OTLP client spans carry no model name (AG 1.7/1.8), so the access-log
+    expression arrays are the authoritative source for which model each
+    failover attempt sent. The fact is transport-neutral; adapters map their
+    own arrays into it and ingestion fills request_attempts without inventing
+    ordering or timing it does not have.
+    """
+
+    model: str = ""
+    status_code: int | None = None
+    target: str = ""
+    error: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class UsageEvent:
     """One normalized request fact (ADR-029); append-only, idempotent by id.
 
@@ -175,6 +192,9 @@ class UsageEvent:
     is_stream: bool | None = None
     # Cross-log/attempt-chain join key, normalized by the adapter (ADR-028).
     correlation_key: str = ""
+    #: Per-attempt facts carried by the same row (AG 1.8 access log); empty on
+    #: 1.7 rows and on rows produced without the access log.
+    attempt_facts: tuple[UsageAttemptFact, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -167,6 +167,7 @@ def test_connection_shape_is_byte_stable_and_endpoints_come_from_the_contract(cl
         "/v1/chat/completions",
         "/v1/models",
         "/v1/embeddings",
+        "/v1/rerank",
     ]
     assert body["editable"] is True
 

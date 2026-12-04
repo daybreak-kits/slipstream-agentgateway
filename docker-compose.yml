@@ -20,7 +20,7 @@ services:
     build:
       context: .
       args:
-        AG_VERSION: ${AG_VERSION:-1.7.0}
+        AG_VERSION: ${AG_VERSION:-1.8.0}
         AGENTGATEWAY_DOWNLOAD_URL: ${AGENTGATEWAY_DOWNLOAD_URL:-}
     image: slipstream-agentgateway:local
     pull_policy: build

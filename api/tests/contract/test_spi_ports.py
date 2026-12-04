@@ -209,7 +209,12 @@ def test_agentgateway_driver_ports_keep_the_existing_contract(workdir) -> None:
     contract = adapter.client_contract()
     paths = {endpoint.path for endpoint in contract.endpoints}
     assert contract.default_port == 3600
-    assert {"/v1/chat/completions", "/v1/models", "/v1/embeddings"} <= paths
+    assert {
+        "/v1/chat/completions",
+        "/v1/models",
+        "/v1/embeddings",
+        "/v1/rerank",
+    } <= paths
     assert adapter.capability_note("observe.request_attempts")
 
     preview = adapter.preview_transforms(TransformsSpec())

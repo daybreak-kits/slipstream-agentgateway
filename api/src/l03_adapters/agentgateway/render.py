@@ -43,6 +43,7 @@ user rows; no implicit response.code condition is injected into user body rules.
 from __future__ import annotations
 
 import hashlib
+import json
 from urllib.parse import urlsplit
 
 from l01_core.settings import get_settings
@@ -337,7 +338,22 @@ def _render_provider(upstream) -> dict:
     return entry
 
 
-def _render_model(model, upstream, default_deletes: tuple[str, ...], health) -> dict:
+#: Reserved request header carrying the model name actually sent upstream for
+#: one attempt. AG 1.8 exposes per-attempt upstreamCalls to the access-log
+#: expression language, so this header is the only way to recover which model
+#: each failover attempt used (the client span/official log row only name the
+#: final model). Operators cannot override it: the renderer wins.
+ATTEMPT_MODEL_HEADER = "X-Slipstream-Model"
+
+
+def _render_model(
+    model,
+    upstream,
+    default_deletes: tuple[str, ...],
+    health,
+    *,
+    attempt_observability: bool,
+) -> dict:
     entry: dict = {
         "name": model.id,
         "provider": {"reference": model.upstream_id},
@@ -359,6 +375,17 @@ def _render_model(model, upstream, default_deletes: tuple[str, ...], health) -> 
             f"AG 1.7 没有 modelAliases 配置面，上游模型 {model.id} 的 aliases 无法渲染"
         )
     request, response = _model_transforms(upstream)
+    if attempt_observability:
+        # json.dumps supplies the CEL string literal quotes; AG then stores the
+        # bare model name in the attempt fact (verified against AG 1.8).
+        request.setdefault("set", {})[ATTEMPT_MODEL_HEADER] = json.dumps(
+            model.upstream_model_name, ensure_ascii=False
+        )
+        remove_header = request.get("remove")
+        if isinstance(remove_header, list):
+            request["remove"] = [
+                name for name in remove_header if name.lower() != ATTEMPT_MODEL_HEADER.lower()
+            ]
     if request:
         entry["requestTransformation"] = request
     # ADR-010 #1 defaults are appended after user response-header rows so user
@@ -529,7 +556,23 @@ def _render_access_log(ir: GatewayIR) -> tuple[dict, dict]:
     if not url:
         return {}, {}
     config_block: dict = {"logging": {"database": {"url": url}}}
-    frontend: dict = {"accessLog": {"database": {"llm": access_log.llm}}}
+    frontend: dict = {
+        "accessLog": {
+            "database": {"llm": access_log.llm},
+            # AG 1.8 is the first release where the access-log expression
+            # language exposes upstreamCalls (one entry per outbound call).
+            # These four arrays are the per-attempt facts: which model each
+            # try sent, what came back, where it went and why it failed. They
+            # land in request_logs.attributes_json and are joined to the
+            # request's attempts by correlation_key during usage ingestion.
+            "add": {
+                "attempt_models": ('upstreamCalls.map(c, c.request.headers["x-slipstream-model"])'),
+                "attempt_status": "upstreamCalls.map(c, string(c.response.code))",
+                "attempt_targets": "upstreamCalls.map(c, c.target)",
+                "attempt_errors": "upstreamCalls.map(c, string(c.error))",
+            },
+        }
+    }
     return config_block, frontend
 
 
@@ -614,13 +657,25 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
         providers.append(_render_provider(upstream))
         upstream_by_id[upstream.id] = upstream
     telemetry.register_upstream_paths((u.id, u.base_url) for u in ir.upstreams)
+    # The access log is the only carrier of AG 1.8 upstreamCalls; without it the
+    # attempt header would be an outbound leak with no consumer.
+    logging_block, frontend_policies = _render_access_log(ir)
+    attempt_observability = bool(logging_block)
     models: list[dict] = []
     for model in ir.models:
         matched_upstream = upstream_by_id.get(model.upstream_id)
         if matched_upstream is None:
             raise ValueError(f"上游模型 {model.id} 指向未渲染的上游 {model.upstream_id}")
         default_deletes = ir.policies.transforms_defaults.default_response_header_deletes
-        models.append(_render_model(model, matched_upstream, default_deletes, ir.policies.health))
+        models.append(
+            _render_model(
+                model,
+                matched_upstream,
+                default_deletes,
+                ir.policies.health,
+                attempt_observability=attempt_observability,
+            )
+        )
     if ir.model_aliases:
         raise ValueError("AG 1.7 没有 modelAliases 配置面；请删除模型别名或改用 llm.virtualModels")
     _assert_no_duplicate_model_names(models)
@@ -674,7 +729,6 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     mcp = _render_mcp(ir.mcp)
     if mcp is not None:
         config["mcp"] = mcp
-    logging_block, frontend_policies = _render_access_log(ir)
     frontend_policies.update(_render_tracing())
     # W10 ticket 37: the three agentgateway-owned listeners are deployment
     # facts, always rendered next to the logging block. "off" is a legal value.

@@ -488,6 +488,8 @@
 
 **后果修正（2026-11-20，E19 实测裁决）**：「路由链可视化不回归」修正为**可经 OTel Traces 实现、列为独立后续工单（M5，待立项）**：pinned 1.7.0 渲染 `frontendPolicies.tracing`（顶层 tracing 键属 xds 根、standalone 拒收）后，1 请求产生 1 server 根 span + 每次上游尝试 1 个 client span（含上游身份/逐次状态码/错误类型），根 span 带 retry.attempt，且 request_logs.trace_id/span_id 同步填充可与 span 树 join（9c5ad71）。1.7.0 的 accessLog upstreamCalls CEL 字段实测静默失效（文档宣称支持）——访问日志路线不可用；metrics 仅宏观无 endpoint 标签；agctl 不存在。M5 范围草案：AG 渲染 tracing（randomSampling 策略）→ 控制面常驻轻量 OTLP/HTTP 接收器 → 按 trace_id join 复原 attempts[] → 日志详情路由链展示；量产需采样/过滤。本批四期不含 M5。
 
+**注记（2026-12-04，AG 1.8 升级）**：ADR-028 的访问日志路线在 1.8 已可用——逐次模型/状态/目标/错误写入 `attributes_json`，由用量回流补齐 `request_attempts`；1.7.0 的静默失效成为历史事实。详见 ADR-028 同日修订。
+
 **注记（2026-11-21，W5 ticket 17）**：上条修正已由 ADR-028 落地——路由链改由适配器 loopback OTLP 归一化为 `RequestAttempt`，落 `request_attempts`，经 `GET /admin/logs/{event_id}/attempts` 暴露；系统级 OTLP 接收器、`trace_spans` 表与 `GET /admin/traces/{trace_id}` 均已删除。`request_logs` 1 请求 1 行不变，路由链可视化不再依赖 trace/span 存储（ADR-028）。
 
 **修订注记（2026-12-04 用户裁定；实现见 `api/src/l02_domain/retry_codes.py`）**：`retry.codes` 从逐码枚举改为管理员原文 token 列表（`list[str]`，元素 `"429"` 或 `"500-504"`；限 400-599、start<=end）。保存/GET 往返保留 token 原文，渲染前由 `expand_retry_codes` 展开成排序去重的 u16 列表——E21 实测 AG 只收 u16：区间字符串、`"5xx"`、字符串单值均被 validate 拒绝，展开 `400-599`（200 个）则通过。校验仍在域层（语法 + 含 4xx 必须成对 health），前端改为逗号/空格分隔的自由输入，开关默认值 `["429","500-504"]` + `response.code == 429 || response.code >= 500`（consecutive_failures=1）。
@@ -564,6 +566,8 @@
 **理由**：这样系统数据库与 API 只依赖「请求尝试」这一业务事实；AG 的 OTel 采集是适配器实现细节，未来其它适配器可用 callback/事件/DB 提供同一端口。历史 span 树本就不是业务需求，UI 要的是「第几轮、打到哪个上游、什么结果」。
 
 **后果**：request_attempts 取代 trace_spans（旧表不迁移，历史路由链丢失）；l05/l06 不再 import OTel 接收器；AG 适配器仍会监听一个 loopback 端口（AG 1.7 只支持 push OTLP，E19 已证没有其它可靠的逐次尝试上游身份来源），这是适配器边界内的代价；若要求系统绝对零新增监听端口，只能放弃逐次尝试链。AG 能力矩阵以 observe.request_attempts 暴露，其它适配器无该能力时 UI 隐藏路由链。
+
+**修订注记（2026-12-04，AG 1.8 逐轮事实）**：1.8 的 `accessLog.add` 能读 `upstreamCalls`，渲染层给每个模型注入 `X-Slipstream-Model`（当前上游模型名，CEL 字符串字面量），并追加 `attempt_models`/`attempt_status`/`attempt_targets`/`attempt_errors` 四个数组。适配器把数组归一化成 `UsageEvent.attempt_facts`，用量入库时按 correlation key 补 `request_attempts` 的模型/状态/访问点/错误；OTLP 仍负责时序，先到后到都不互相覆盖非空事实。1.8 的 `request_logs.error` 同时开始写连接失败详情（1.7 为 NULL），日志详情直接显示。关闭访问日志时不注入该头、不渲染这四个数组。
 
 **修订注记（2026-12-04）**：`correlation_key` 由裸 `trace_id` 改为 `trace_id:根 span_id`。W3C trace context 允许客户端整会话复用同一 trace id（实测 opencode 连续多次独立请求共用 trace、span 各异），只按 trace 归并会把独立请求误算成同一次请求的多次重试（日志页「尝试 3 次」但每轮都 200）。适配器改为按 server 根 span 分组，`request_logs` 侧用同一根 span_id（AG 的 `request_logs.span_id`）拼键；无 span 的旧行退回裸 trace id。历史 attempts 行仍是裸 trace 键，不会与新日志 join，保留期后自然过期。
 

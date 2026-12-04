@@ -45,6 +45,7 @@ llm:
       requestTransformation:
         set:
           x-trace: "\"slipstream\""
+          X-Slipstream-Model: "\"glm-5.3\""
         body: "toJson(json(request.body).with(b, b.merge({\"temperature\": b[\"temperature\"] != null ? 0.2 : b[\"temperature\"]})))"
       responseHeaders:
         remove:
@@ -75,6 +76,9 @@ llm:
         unhealthyExpression: "response.code >= 400"
         eviction:
           consecutiveFailures: 1
+      requestTransformation:
+        set:
+          X-Slipstream-Model: "\"claude-sonnet-4-5\""
       responseHeaders:
         remove:
           - server
@@ -193,6 +197,11 @@ frontendPolicies:
   accessLog:
     database:
       llm: full
+    add:
+      attempt_models: "upstreamCalls.map(c, c.request.headers[\"x-slipstream-model\"])"
+      attempt_status: "upstreamCalls.map(c, string(c.response.code))"
+      attempt_targets: "upstreamCalls.map(c, c.target)"
+      attempt_errors: "upstreamCalls.map(c, string(c.error))"
   tracing:
     host: "127.0.0.1:4318"
     protocol: http

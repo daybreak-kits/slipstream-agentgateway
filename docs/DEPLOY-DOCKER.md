@@ -4,7 +4,7 @@
 
 - 用户平台 HTTP（管理台 + 管理接口）：容器内 `0.0.0.0:3700`，宿主默认只发布到 `127.0.0.1:3700`（端口用 `SLIPSTREAM_PORT` 改，发布地址用 `SLIPSTREAM_BIND_ADDR` 改）；远程访问经反向代理，见「反向代理与 HTTPS」。
 - PostgreSQL 16：用户平台主数据、账本、日志查询全部走 Postgres。
-- agentgateway 1.7.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与基座网关容器使用。
+- agentgateway 1.8.0 Linux 二进制：构建进运行镜像，供 `--validate-only` 与基座网关容器使用。
 - 基座网关容器默认等待 `/data/ag-config/config.yaml` 出现后启动；首次需要先在管理台保存并下发配置。
 - 基座网关自带的三个监听：管理 `0.0.0.0:15000`（compose 不发布，只在容器网络内）、指标 `off`、就绪 `off`；变量见「基座网关自带的三个监听」。平台默认拨 `http://gateway:15000` 访问管理接口（`SLIPSTREAM_AG_ADMIN_URL`）。
 - 遥测：基座网关把 OTLP 推到 `http://app:4318`（容器内用服务名 `app`），接收端绑 `0.0.0.0`，共享令牌占位值必须改；见「遥测地址与共享令牌」。
@@ -46,7 +46,7 @@ curl http://127.0.0.1:3700/api/v1/health
 
 ```bash
 # .env
-AGENTGATEWAY_DOWNLOAD_URL=https://gh-proxy.com/https://github.com/agentgateway/agentgateway/releases/download/v1.7.0/agentgateway-linux-amd64
+AGENTGATEWAY_DOWNLOAD_URL=https://gh-proxy.com/https://github.com/agentgateway/agentgateway/releases/download/v1.8.0/agentgateway-linux-amd64
 ```
 
 ## 反向代理与 HTTPS

@@ -17,12 +17,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from sqlalchemy import CursorResult, delete, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from l01_core.timeutil import now_ms
-from l02_domain.models import AttemptSink, RequestAttempt
+from l02_domain.models import AttemptSink, RequestAttempt, UsageAttemptFact, UsageEvent
 from l04_repo.orm import GatewayUsageEventORM, RequestAttemptORM, UpstreamORM
 
 _DAY_MS = 86_400_000
@@ -68,9 +69,134 @@ def record_attempts(session: Session, attempts: Iterable[RequestAttempt]) -> int
             session.add(RequestAttemptORM(**row))
         else:
             for key, value in row.items():
+                # OTLP and the access-log enrichment can arrive in either order.
+                # A later export must not erase a model/status/error/upstream
+                # fact the other source already established, and a raw OTLP
+                # path must not replace a resolved access point.
+                if key in _FACT_FIELDS and not value:
+                    continue
+                if (
+                    key == "upstream_ref"
+                    and existing.upstream_ref
+                    and not existing.upstream_ref.startswith("/")
+                    and str(value).startswith("/")
+                ):
+                    continue
                 setattr(existing, key, value)
     session.flush()
     return len(prepared)
+
+
+#: Fields where an empty later value is absence of a fact, never a correction.
+_FACT_FIELDS = frozenset(
+    {
+        "model",
+        "status_code",
+        "error_type",
+        "error_message",
+        "upstream_ref",
+        "outcome",
+        "started_at_ms",
+        "duration_ms",
+    }
+)
+
+
+def _target_host(value: str) -> str:
+    """Normalize an access-log target ("host:port" or a URL) to host:port."""
+    text = (value or "").strip()
+    if not text:
+        return ""
+    parsed = urlsplit(text if "://" in text else "//" + text)
+    return (parsed.netloc or parsed.path).lower().rstrip("/")
+
+
+def _target_upstreams(session: Session) -> dict[str, str]:
+    """Map each configured upstream's base_url netloc to its logical id.
+
+    AG's access-log target always carries an explicit port, while a base_url may
+    omit the scheme default; both spellings resolve to the same upstream.
+    """
+    mapping: dict[str, str] = {}
+    for upstream in session.scalars(select(UpstreamORM)).all():
+        host = _target_host(upstream.base_url)
+        if host:
+            mapping[host] = upstream.id
+        parsed = urlsplit(upstream.base_url)
+        if parsed.hostname and parsed.port is None:
+            default_port = 443 if parsed.scheme == "https" else 80
+            mapping.setdefault(f"{parsed.hostname.lower()}:{default_port}", upstream.id)
+    return mapping
+
+
+def _apply_fact(
+    row: RequestAttemptORM,
+    fact: UsageAttemptFact,
+    target_upstreams: dict[str, str],
+    request_started_ms: int,
+) -> None:
+    """Merge one access-log fact into an attempt row without wiping OTLP timing."""
+    if fact.model:
+        row.model = fact.model
+    if fact.status_code is not None:
+        row.status_code = fact.status_code
+        row.outcome = "success" if 200 <= fact.status_code < 400 else "error"
+    if fact.error:
+        row.error_message = fact.error
+        if not row.error_type:
+            row.error_type = "upstream"
+    host = _target_host(fact.target)
+    mapped = target_upstreams.get(host) if host else None
+    if mapped:
+        current = row.upstream_ref or ""
+        current_base = current.split("#", 1)[0]
+        if current_base != mapped:
+            row.upstream_ref = mapped
+    elif fact.target and (not row.upstream_ref or row.upstream_ref.startswith("/")):
+        # No configured upstream matches this target: keep the wire target,
+        # which is still more useful to an operator than the internal path.
+        row.upstream_ref = fact.target
+    if not row.started_at_ms:
+        row.started_at_ms = request_started_ms
+
+
+def enrich_usage_attempts(session: Session, events: Iterable[UsageEvent]) -> int:
+    """Fill request_attempts from AG 1.8's per-attempt access-log facts.
+
+    Runs before pricing/attribution so a newly ingested request already has its
+    chain (the OTLP export may lag or, for a 1.8-only deployment, never carry a
+    model). Existing OTLP rows keep their exact start/duration; this function
+    only fills the facts OTLP cannot provide. Missing rows are created with the
+    request start time so retention does not treat them as ancient.
+    """
+    pending = [event for event in events if event.correlation_key and event.attempt_facts]
+    if not pending:
+        return 0
+    keys = list(dict.fromkeys(event.correlation_key for event in pending))
+    rows = session.scalars(
+        select(RequestAttemptORM).where(RequestAttemptORM.correlation_key.in_(keys))
+    ).all()
+    by_key = {(row.correlation_key, row.attempt_no): row for row in rows}
+    target_upstreams = _target_upstreams(session)
+    stamp = now_ms()
+    written = 0
+    for event in pending:
+        for attempt_no, fact in enumerate(event.attempt_facts, start=1):
+            row = by_key.get((event.correlation_key, attempt_no))
+            if row is None:
+                row = RequestAttemptORM(
+                    correlation_key=event.correlation_key,
+                    attempt_no=attempt_no,
+                    started_at_ms=event.started_at_ms,
+                    adapter_id="agentgateway",
+                    recorded_at_ms=stamp,
+                )
+                session.add(row)
+                by_key[(event.correlation_key, attempt_no)] = row
+            _apply_fact(row, fact, target_upstreams, event.started_at_ms)
+            written += 1
+    session.flush()
+    return written
 
 
 def build_attempt_sink(session_factory: sessionmaker) -> AttemptSink:

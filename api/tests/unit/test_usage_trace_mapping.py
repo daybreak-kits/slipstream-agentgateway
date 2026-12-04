@@ -106,6 +106,50 @@ def test_usage_reader_decodes_requested_model_from_wire_attributes() -> None:
     assert event.upstream_model == "up-a"
 
 
+def test_usage_reader_decodes_ag18_access_log_attempt_facts() -> None:
+    attrs = {
+        "attempt_models": ["sensenova-6.8-flash", "stepfun-ai/step-5-preview"],
+        "attempt_status": ["429", "200"],
+        "attempt_targets": ["token.sensenova.cn:443", "integrate.api.nvidia.com:443"],
+        "attempt_errors": ["upstream call failed: rate limited", ""],
+    }
+    event = _fetch_one(
+        {
+            "id": "evt_facts",
+            "started_at": "2026-11-19T16:33:34.791243+00:00",
+            "http_status": 200,
+            "attributes_json": json.dumps(attrs),
+        }
+    )
+    assert [
+        (fact.model, fact.status_code, fact.target, fact.error) for fact in event.attempt_facts
+    ] == [
+        (
+            "sensenova-6.8-flash",
+            429,
+            "token.sensenova.cn:443",
+            "upstream call failed: rate limited",
+        ),
+        ("stepfun-ai/step-5-preview", 200, "integrate.api.nvidia.com:443", ""),
+    ]
+
+
+def test_usage_reader_tolerates_partial_or_malformed_attempt_arrays() -> None:
+    event = _fetch_one(
+        {
+            "id": "evt_facts_partial",
+            "started_at": "2026-11-19T16:33:34.791243+00:00",
+            "http_status": 200,
+            "attributes_json": json.dumps(
+                {"attempt_models": ["only-model"], "attempt_status": "not-an-array"}
+            ),
+        }
+    )
+    assert [(fact.model, fact.status_code) for fact in event.attempt_facts] == [
+        ("only-model", None)
+    ]
+
+
 def test_usage_reader_decodes_stream_flag_from_wire_attributes() -> None:
     event = _fetch_one(
         {

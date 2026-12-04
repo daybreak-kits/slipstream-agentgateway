@@ -1,6 +1,6 @@
 # Slipstream 驭流
 
-模型接口网关的用户平台与管理台：统一管理上游模型、公开模型、路由与重试、价目与额度、审计，把配置渲染/下发给 `agentgateway`（pinned 1.7.0，基座网关）并同源托管管理台。
+模型接口网关的用户平台与管理台：统一管理上游模型、公开模型、路由与重试、价目与额度、审计，把配置渲染/下发给 `agentgateway`（pinned 1.8.0，基座网关）并同源托管管理台。
 
 > 基座网关是 pinned 的 agentgateway 二进制，不可 fork（ADR-001）；本仓库只做用户平台：主数据、价目、路由与健康策略、配置渲染与下发、用量与账本、审计。
 
@@ -162,7 +162,7 @@ ops/start-data-plane.sh
 
 ## Docker 部署
 
-仓库自带 `Dockerfile` 和 `docker-compose.yml`，一条命令起三个容器：`app`（用户平台）、`db`（PostgreSQL 16）、`gateway`（基座网关 agentgateway 1.7.0）。
+仓库自带 `Dockerfile` 和 `docker-compose.yml`，一条命令起三个容器：`app`（用户平台）、`db`（PostgreSQL 16）、`gateway`（基座网关 agentgateway 1.8.0）。
 
 ```bash
 cp .env.docker.example .env
@@ -374,7 +374,7 @@ cd api
 python -m pytest          # 全绿即通过（用例数以 CI 结果为准；Windows 终端可能不打印统计行，以 EXIT 码为准）
 ```
 
-> 提示：`pyproject.toml` 已设 `addopts = "-q"`，再传 `-q` 会变成 `-qq`，统计行不再打印。集成测试中「下发前二进制校验」需要 pinned AG：设 `SLIPSTREAM_AG_BINARY` 指向 1.7.0 二进制；找不到时自动跳过并记录，不阻塞其余测试。`api/tests/real_gateway/` 的真实网关门禁不同：必须设 `AG_BINARY` 指向真实 `agentgateway` 二进制，缺失或文件不存在时直接失败，不会静默跳过。
+> 提示：`pyproject.toml` 已设 `addopts = "-q"`，再传 `-q` 会变成 `-qq`，统计行不再打印。集成测试中「下发前二进制校验」需要 pinned AG：设 `SLIPSTREAM_AG_BINARY` 指向 1.8.0 二进制；找不到时自动跳过并记录，不阻塞其余测试。`api/tests/real_gateway/` 的真实网关门禁不同：必须设 `AG_BINARY` 指向真实 `agentgateway` 二进制，缺失或文件不存在时直接失败，不会静默跳过。
 
 渲染/前后端契约：
 
@@ -409,7 +409,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 - **寻址**：上游渠道（Upstream，连接地址 + 协议风格 + 密钥组 + 改写规则）→ 上游模型（UpstreamModel）→ 公开模型（PublicModel）→ 目标（ModelTarget，带 priority/weight/when）。客户端只写公开模型名；每把上游密钥在基座网关展开为独立上游（`{model}#k{seq}`，ADR-026）。厂商维度已整体退役（ADR-030）。
 - **路由与 failover**：`failover` 按 priority 低值先试；同层由基座网关按 P2C + 延迟 EWMA 选路，用户平台不做轮询。跨层切换发生在主层被逐出后的下一次尝试，`attempts >= 2` 才可能生效（E16/E17）。
-- **请求内重试（ADR-024）**：渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`）；AG 1.7 的 `llm.policies` 仍拒绝 retry。4xx 必须与 `health`（`unhealthyExpression` + `eviction.consecutiveFailures`）成对，否则保存时 422。
+- **请求内重试（ADR-024）**：渲染为顶层 `policies[]` 的 route 级 retry（target `internal/llm:request`）；`llm.policies` 仍拒绝 retry。4xx 必须与 `health`（`unhealthyExpression` + `eviction.consecutiveFailures`）成对，否则保存时 422。
 - **改写**：请求/响应头体统一动作词表 `create/update/delete/copy/prepend/append/regex_replace/to_upper/to_lower`，条件为 CEL 谓词（ADR-009）。
 - **计费**：上游成本与下游收费两本账、两条价目，金额为整数微单位；用量按公开模型、上游模型与上游接入点归因，汇率快照决定报表货币（ADR-011）。下游默认倍率 1.0。
 - **额度**：预付余额（管理员分配/用户充值），用户平台账本权威；基座网关 localRateLimit 仅单实例快速拦截（ADR-007/012）。余额降到停用线时该用户的连接密钥停止下发，调用返回 401（ADR-040）。
@@ -463,10 +463,10 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 
 ## 已知限制
 
-- 渲染为混合形态而非纯完整形态（ADR-024）：AG 1.7 的路由匹配只看 path/method/query/header/host，无法按请求体 model 路由；多公开模型仍需 llm 模型路由层。
+- 渲染为混合形态而非纯完整形态（ADR-024）：pinned 1.8 的路由匹配只看 path/method/query/header/host，无法按请求体 model 路由；多公开模型仍需 llm 模型路由层。
 - 请求内重试 / 健康驱逐默认关；同层组内切换是 P2C 概率性、不保证切到指定目标；流式首字节后不切换；`codes` 含 4xx 必须配对 health，否则 422。
 - 健康运行时状态不落用户平台库（仅人工「关闭/冷却」措施）；基座网关重启后健康状态清零（E3）。
-- MCP 仅支持 `sse/stdio`；AG 1.7 不支持 http 变体与带路径 webhook，保存时 422、前端置灰。
+- MCP 仅支持 `sse/stdio`；当前钉住版本不支持 http 变体与带路径 webhook，保存时 422、前端置灰。
 - 可用性并入模型管理：**措施只属上游模型**（ADR-025），公开模型仅启用/关闭；上游模型行内单按钮「冷却」双模式（单次/周期），不含完整排期日历。单次与周期**互斥**（409；解除只删一次性规则、周期窗口只跳过当前窗口，ADR-027）；公开模型冷却写操作 422。
 - 五期新增边界：路由链依赖 AG 适配器私有的 OTLP 接收端（默认回环、地址可配，见上文「Docker 部署」；历史日志无链路记录，采集端宕机期间尝试丢失）；conditional × 多密钥只展开首把（E20）；按上游密钥分账不可得（账本按最终上游计）；分流隐藏阶段至少保留 2 段；`request_logs` 仍 1 请求 1 行，尝试链单独存 `request_attempts`（30 天）；模型探测不落库、串行单模型 20s、`api_style=auto` 未解析时 422。
 - **自带 Docker 部署的尝试链回流**：基座网关默认把遥测推到 `127.0.0.1:4318`，在 Docker 里那是它自己容器的回环，没有进程接收，用户平台收不到，使用日志的尝试链会是空的。仓库里的 `docker-compose.yml` 已把目标改成 `http://app:4318`、接收端绑 `0.0.0.0` 并设了共享令牌，按仓库文件部署即可；自己拼的编排或旧版 `docker-compose.yml` 没有这三项，必须显式设置。修复前后的对照实测已做（票 38，2026-11-26）：同一套隔离容器里，遥测指回环时 `request_attempts` 不新增、网关日志报 OTLP 导出网络错误；把 `SLIPSTREAM_AG_TRACE_HOST` 改成 `http://app:4318` 后同一请求新增一行（上游 401 也记录）。证据见交付回执；旧 compose 仍要按上面三项显式设置。

@@ -18,7 +18,12 @@ def test_connection_defaults_to_browser_host_contract(client):
     assert body["default_port"] == 3600
     assert body["editable"] is True
     # E14 实测有依据的端点清单，服务端下发（F2a 前端消费）
-    assert body["endpoints"] == ["/v1/chat/completions", "/v1/models", "/v1/embeddings"]
+    assert body["endpoints"] == [
+        "/v1/chat/completions",
+        "/v1/models",
+        "/v1/embeddings",
+        "/v1/rerank",
+    ]
 
 
 def test_connection_is_shared_and_readable_without_settings_permission(anon_client, login_cookies):

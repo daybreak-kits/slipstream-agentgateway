@@ -71,10 +71,11 @@ def _transport_reason(exc: Exception) -> str:
 
 
 def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
-    """Generic IR rules + explicit AG 1.7 capability matrix.
+    """Generic IR rules + explicit AG capability matrix (pinned release 1.8).
 
-    The 1.7 binary accepts several fields only at other layers (retry on routes,
-    not llm.policies) and has no modelAliases/maxBufferSize surface. Those are
+    Each entry names the release that introduced the capability; the pinned
+    binary accepts several fields only at other layers (retry on routes, not
+    llm.policies) and has no modelAliases/maxBufferSize surface. Those are
     reported here and raised again by the renderer - never silently dropped.
     """
     base = validate_gateway_ir(ir)
@@ -395,6 +396,28 @@ class AgentgatewayAdapter:
                     "observe.request_log", True, "1.7.0", "请求日志落自身 SQLite", verified=False
                 ),
                 Capability(
+                    "observe.upstream_calls",
+                    True,
+                    "1.8.0",
+                    "accessLog.add 可读 upstreamCalls；逐轮模型/状态/目标/错误写入 "
+                    "attributes_json，用量回流据此补齐尝试链",
+                    verified=True,
+                ),
+                Capability(
+                    "observe.upstream_error_detail",
+                    True,
+                    "1.8.0",
+                    "上游连接失败时 request_logs.error 写入具体原因（1.7 为 NULL）",
+                    verified=True,
+                ),
+                Capability(
+                    "llm.rerank",
+                    True,
+                    "1.8.0",
+                    "转发 /v1/rerank 并在请求日志记录 rerank 操作",
+                    verified=True,
+                ),
+                Capability(
                     "config.validate_only",
                     True,
                     "1.7.0",
@@ -555,6 +578,7 @@ class AgentgatewayAdapter:
                 ClientEndpoint("/v1/chat/completions", ("POST",), "chat.completions"),
                 ClientEndpoint("/v1/models", ("GET",), "models.list"),
                 ClientEndpoint("/v1/embeddings", ("POST",), "embeddings.create"),
+                ClientEndpoint("/v1/rerank", ("POST",), "rerank.create"),
             ),
         )
 

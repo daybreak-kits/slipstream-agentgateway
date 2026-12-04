@@ -414,6 +414,7 @@ _FORBIDDEN_ENDPOINT_SUFFIXES = (
     "/v1/chat/completions",
     "/v1/models",
     "/v1/embeddings",
+    "/v1/rerank",
     "/api/runtime",
     "/api/config/effective",
 )

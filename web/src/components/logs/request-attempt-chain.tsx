@@ -86,7 +86,18 @@ export function RequestAttemptChain({
                   <span className="text-faint">/</span>
                   <span className="font-mono text-body">{attempt.model}</span>
                 </>
-              ) : null}
+              ) : (
+                <>
+                  <span className="text-faint">/</span>
+                  <span
+                    className="text-faint"
+                    data-slot="attempt-model-missing"
+                    title="该轮的实际模型由基座网关的访问日志回流，旧版本或日志未开启时为空"
+                  >
+                    网关未上报
+                  </span>
+                </>
+              )}
               <span className="ml-auto tnum text-body">{fmtSeconds(attempt.duration_ms ?? 0)}</span>
             </>
           );

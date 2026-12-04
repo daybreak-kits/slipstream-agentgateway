@@ -828,6 +828,32 @@ def test_access_log_full_renders_payload_capture():
     assert cfg["frontendPolicies"]["accessLog"]["database"]["llm"] == "full"
 
 
+def test_access_log_observes_each_attempts_model_and_outcome():
+    from l02_domain.ir import AccessLogSpec
+
+    ir = _ir(policies=PoliciesSpec(access_log=AccessLogSpec(database_url="ag-data.db")))
+    cfg = render_config(ir, 3600)
+    add = cfg["frontendPolicies"]["accessLog"]["add"]
+    assert add == {
+        "attempt_models": 'upstreamCalls.map(c, c.request.headers["x-slipstream-model"])',
+        "attempt_status": "upstreamCalls.map(c, string(c.response.code))",
+        "attempt_targets": "upstreamCalls.map(c, c.target)",
+        "attempt_errors": "upstreamCalls.map(c, string(c.error))",
+    }
+    # The tag is a CEL string literal, not an identifier; AG would otherwise
+    # treat glm-5.3 as a CEL expression and reject the config.
+    assert [
+        model["requestTransformation"]["set"]["X-Slipstream-Model"]
+        for model in cfg["llm"]["models"]
+    ] == ['"glm-5.3"', '"glm-4.6"']
+
+
+def test_per_attempt_model_header_is_absent_without_the_access_log():
+    cfg = render_config(_ir(), 3600)
+    for model in cfg["llm"]["models"]:
+        assert "X-Slipstream-Model" not in model.get("requestTransformation", {}).get("set", {})
+
+
 def test_access_log_empty_url_renders_the_deployment_default():
     """ADR-029 ticket 04：库位置归适配器命名空间，空 URL = 适配器部署默认。"""
     from l02_domain.ir import AccessLogSpec

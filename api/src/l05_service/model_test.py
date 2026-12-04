@@ -18,7 +18,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
-from l01_core.settings import get_settings
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import (
     ConfigRevisionORM,
@@ -34,6 +33,51 @@ from l05_service.usage_pull import pull_once
 MODEL_TEST_TIMEOUT_SECONDS = 60.0
 MODEL_TEST_MAX_OUTPUT_TOKENS = 16
 MODEL_TEST_MESSAGE = "hi"
+
+#: Model type -> neutral client-contract purpose. The three shapes AG 1.8 can
+#: route; other catalog types stay visible but report an explicit unsupported
+#: result instead of silently sending a chat body to the wrong endpoint.
+_TEST_PURPOSES: dict[str, str] = {
+    "chat": "chat.completions",
+    "embedding": "embeddings.create",
+    "rerank": "rerank.create",
+}
+
+#: Types the console may show but that this test path does not speak yet.
+_UNSUPPORTED_TEST_TYPES = {
+    "image_generation": "图像生成",
+    "audio_tts": "语音合成",
+    "audio_transcription": "语音转写",
+    "video": "视频生成",
+}
+
+
+def _test_body(model_type: str, public_name: str) -> dict[str, Any]:
+    """The provider-neutral request body for one model type."""
+    if model_type == "embedding":
+        return {"model": public_name, "input": MODEL_TEST_MESSAGE}
+    if model_type == "rerank":
+        return {
+            "model": public_name,
+            "query": MODEL_TEST_MESSAGE,
+            "documents": ["first document", "second document"],
+            "top_n": 1,
+        }
+    return {
+        "model": public_name,
+        "messages": [{"role": "user", "content": MODEL_TEST_MESSAGE}],
+        "max_tokens": MODEL_TEST_MAX_OUTPUT_TOKENS,
+        "temperature": 0,
+        "stream": False,
+    }
+
+
+def _unsupported_reason(model_type: str) -> str:
+    label = _UNSUPPORTED_TEST_TYPES.get(model_type, model_type or "未知")
+    return (
+        f"暂不支持测试 {label} 类型（{model_type}）："
+        "当前控制台只支持 chat、embedding、rerank 三种端点"
+    )
 
 
 def _display_error(response: httpx.Response) -> str:
@@ -75,17 +119,10 @@ def _one_test(
     *,
     base_url: str,
     endpoint: str,
-    public_name: str,
+    body: dict[str, Any],
     test_key: str,
 ) -> tuple[bool, int, int, str, str, dict[str, Any]]:
     url = base_url.rstrip("/") + endpoint
-    body = {
-        "model": public_name,
-        "messages": [{"role": "user", "content": MODEL_TEST_MESSAGE}],
-        "max_tokens": MODEL_TEST_MAX_OUTPUT_TOKENS,
-        "temperature": 0,
-        "stream": False,
-    }
     headers = {"Authorization": "Bearer " + test_key, "Content-Type": "application/json"}
     started = __import__("time").perf_counter()
     try:
@@ -139,13 +176,6 @@ def test_upstream_models(
 
     key, test_key = operator_test_credentials(session, operator_id)
     contract = adapter.client_contract()
-    endpoint = contract.endpoint_for("chat.completions")
-    if endpoint is None:
-        raise AppError(
-            ErrorCode.CONFLICT,
-            "当前基座网关没有提供对话端点",
-            details={"adapter": get_settings().data_plane_adapter},
-        )
     active_revision = session.scalars(
         select(ConfigRevisionORM)
         .where(ConfigRevisionORM.status == "active")
@@ -164,12 +194,35 @@ def test_upstream_models(
     for model_id in requested:
         model = by_id[model_id]
         public_name = names[model.id]
-        ok, status, latency_ms, error_type, message, usage = _one_test(
-            base_url=base_url,
-            endpoint=endpoint.path,
-            public_name=public_name,
-            test_key=test_key,
-        )
+        model_type = (model.model_type or "chat").strip().lower()
+        purpose = _TEST_PURPOSES.get(model_type)
+        endpoint = contract.endpoint_for(purpose) if purpose else None
+        usage: dict[str, Any]
+        if purpose is None:
+            ok, status, latency_ms, error_type, message, usage = (
+                False,
+                0,
+                0,
+                "unsupported",
+                _unsupported_reason(model_type),
+                {},
+            )
+        elif endpoint is None:
+            ok, status, latency_ms, error_type, message, usage = (
+                False,
+                0,
+                0,
+                "unsupported",
+                f"当前基座网关没有提供 {model_type} 端点，无法测试该模型",
+                {},
+            )
+        else:
+            ok, status, latency_ms, error_type, message, usage = _one_test(
+                base_url=base_url,
+                endpoint=endpoint.path,
+                body=_test_body(model_type, public_name),
+                test_key=test_key,
+            )
         if not ok and status == 404:
             configured = bool(
                 active_revision is not None and public_name in (active_revision.artifact or "")

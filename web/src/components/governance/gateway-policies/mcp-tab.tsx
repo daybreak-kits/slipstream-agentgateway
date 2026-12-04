@@ -69,7 +69,7 @@ function ServerSummary({ server }: { server: McpServerConfig }) {
 /**
  * 网关策略·MCP Tab：server 列表 + 单服务器表单 + 原始 JSON，全部只改草稿；
  * 校验与保存统一走页级动作条（PUT /api/v1/mcp-servers 整份文档 + apply）。
- * http 传输被 pinned AG 1.7 拒收：下拉里禁用并注明。
+ * http 传输被当前钉住的 AG 拒收：下拉里禁用并注明。
  */
 export function McpTab({
   data,

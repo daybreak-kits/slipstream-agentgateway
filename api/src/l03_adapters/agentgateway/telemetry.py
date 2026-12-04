@@ -234,13 +234,15 @@ def _outcome(status_code: int | None) -> str:
 def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
     """Map one AG span tree to normalized attempts (1 server root + N clients).
 
-    AG 1.7 carries no explicit attempt ordinal (E19): real upstream client spans
-    are sorted by start time, exactly matching the hit matrix. Only Primary
+    AG 1.7/1.8 carries no explicit attempt ordinal (E19): real upstream client
+    spans are sorted by start time, exactly matching the hit matrix. Only Primary
     outbound calls count (W10 ticket 40): guardrail callbacks and the internal
     `/response` round-trip are client spans too, but they are not attempts. The
-    root span carries the request correlation id and the requested upstream
-    model; each client span carries its own access point, requested model,
-    status, error and duration. The response-reported model is never used here.
+    root span carries the request correlation id and the final requested model,
+    not the per-attempt one; each client span carries its access point, status,
+    error and duration. The response-reported model is never used here, and the
+    root model is never copied onto an attempt: AG 1.8's access-log facts fill
+    the per-attempt model during usage ingestion.
     """
     servers_by_trace: dict[str, dict[str, DecodedSpan]] = {}
     by_id: dict[tuple[str, str], DecodedSpan] = {}
@@ -261,8 +263,6 @@ def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
         chains.setdefault((span.trace_id, root_span_id), []).append(span)
     attempts: list[RequestAttempt] = []
     for (trace_id, root_span_id), spans_for_request in chains.items():
-        root = servers_by_trace.get(trace_id, {}).get(root_span_id) if root_span_id else None
-        root_model = _request_model(root)
         ordered = sorted(
             spans_for_request,
             key=lambda span: (span.start_ms, span.span_id),
@@ -274,7 +274,7 @@ def decode_attempts(spans: Sequence[DecodedSpan]) -> tuple[RequestAttempt, ...]:
                     correlation_key=attempt_key(trace_id, root_span_id),
                     attempt_no=index,
                     upstream_ref=resolve_upstream(span.http_path) or span.http_path,
-                    model=_request_model(span) or root_model,
+                    model=_request_model(span),
                     status_code=status_code,
                     error_type=span.error_type,
                     error_message="",
