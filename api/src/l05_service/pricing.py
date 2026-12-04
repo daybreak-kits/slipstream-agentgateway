@@ -165,12 +165,6 @@ def markup_ratio(spend: int | None, cost: int | None) -> Decimal | None:
     return (Decimal(spend) / Decimal(cost)).quantize(_MARKUP_QUANTUM, rounding=ROUND_HALF_UP)
 
 
-def markup_bp_of_ratio(value: Decimal | None) -> int | None:
-    if value is None:
-        return None
-    return int((value * BP_SCALE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
 def unit_prices(model: UpstreamModelORM) -> tuple[Decimal | None, Decimal | None]:
     """(input, output) effective unit prices in micro-per-1M = cost x markup."""
     markup = Decimal(int(getattr(model, "markup_bp", 12_000) or 12_000)) / BP_SCALE

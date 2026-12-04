@@ -15,7 +15,6 @@ IR_VERSION = "v2"
 
 HEADER_SEGMENTS = ("request_headers", "response_headers")
 BODY_SEGMENTS = ("request_body", "response_body")
-SEGMENTS = HEADER_SEGMENTS + BODY_SEGMENTS
 # ADR-009: one verb set shared by all four segments (set/add/remove/rename are gone).
 UNIFIED_OPS = (
     "create",
@@ -29,8 +28,6 @@ UNIFIED_OPS = (
     "to_upper",
     "to_lower",
 )
-BODY_OPS = UNIFIED_OPS
-HEADER_OPS = UNIFIED_OPS
 CONDITION_MODES = ("full", "regex", "gt", "gte", "lt", "lte")
 # ADR-014: exactly one routing mode per public model; the modes are mutually
 # exclusive in the IR and in the rendered config.
@@ -45,7 +42,6 @@ GUARD_KINDS = ("regex", "webhook")
 WEBHOOK_GUARD_ACTIONS = ("reject", "audit")
 WEBHOOK_FAILURE_MODES = ("failClosed", "failOpen")
 API_KEY_MODES = ("strict",)
-MCP_PREFIX_MODES = ("conditional", "always", "never")
 PROTECTED_HEADERS = (
     "authorization",
     "api-key",

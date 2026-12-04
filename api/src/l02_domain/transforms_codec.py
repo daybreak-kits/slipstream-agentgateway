@@ -23,7 +23,6 @@ from l02_domain.ir import (
     TransformsSpec,
 )
 
-ENTRY_TYPES = ("topup", "consumption")
 KEY_STATUSES = ("active", "disabled")
 
 

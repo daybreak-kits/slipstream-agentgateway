@@ -45,22 +45,6 @@ class ModelType(StrEnum):
     CUSTOM = "custom"  # operator-supplied path passthrough
 
 
-class AvailabilityKind(StrEnum):
-    """Only two measures exist (ADR-004): permanent ban vs. auto-expiring cooldown."""
-
-    BAN = "ban"
-    COOLDOWN = "cooldown"
-
-
-class Recurrence(StrEnum):
-    """Cooldown shape: a single deadline or a recurring window (still a cooldown)."""
-
-    ONCE = "once"
-    DAILY = "daily"
-    WEEKLY = "weekly"
-    MONTHLY = "monthly"
-
-
 @dataclass(frozen=True, slots=True)
 class Upstream:
     id: str

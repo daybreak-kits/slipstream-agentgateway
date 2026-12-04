@@ -74,7 +74,6 @@ from l05_service.pricing import validate_cost
 
 LOGGER = logging.getLogger("slipstream.modelsdev")
 
-MODELS_DEV_URL = "https://models.dev/api.json"
 #: Guards against a hostile/broken mirror: api.json is ~7 MB today; 64 MB is
 #: generous headroom while still bounding memory.
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
@@ -167,7 +166,6 @@ SKIPPED_MANUAL = "skipped-manual"
 #: conversion), so adopt no longer emits this status. Kept defined because the
 #: API contract / web console still know the value and a future currency knob
 #: may bring it back.
-SKIPPED_NO_FX = "skipped-no-fx"
 NO_MATCH = "no-match"
 NOTHING_TO_FILL = "nothing-to-fill"
 

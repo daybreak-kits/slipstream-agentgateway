@@ -98,9 +98,6 @@ PERMISSIONS: tuple[Permission, ...] = (
 
 
 PERMISSION_KEYS: frozenset[str] = frozenset(permission.key for permission in PERMISSIONS)
-PERMISSION_BY_KEY: dict[str, Permission] = {
-    permission.key: permission for permission in PERMISSIONS
-}
 
 
 @dataclass(frozen=True)

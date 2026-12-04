@@ -36,14 +36,6 @@ class UpstreamCreate(BaseModel):
     max_buffer_bytes: int = Field(default=2_097_152, ge=1)
 
 
-class UpstreamUpdate(BaseModel):
-    base_url: str | None = Field(default=None, min_length=1, max_length=512)
-    api_style: str | None = Field(default=None, min_length=1, max_length=64)
-    api_key: str | None = Field(default=None, min_length=1)
-    transforms: dict | None = None
-    enabled: bool | None = None
-
-
 class TargetDraft(BaseModel):
     """One member of a public model, as the console edits it (ticket 10)."""
 
@@ -150,16 +142,6 @@ UpstreamModelBulk = ModelBulk
 PublicModelBulk = ModelBulk
 
 
-class AvailabilityRuleCreate(BaseModel):
-    kind: str = Field(pattern=r"^(ban|cooldown)$")
-    scope: str = Field(pattern=r"^(upstream|upstream_model|public_model|model_target)$")
-    scope_id: str
-    recurrence: str | None = Field(default=None, pattern=r"^(once|daily|weekly|monthly)$")
-    expires_at_ms: int | None = None
-    schedule: dict | None = None
-    note: str = ""
-
-
 class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     # ADR-019: the immutable login name; derived from name when omitted.
@@ -243,20 +225,6 @@ class RefundCreate(BaseModel):
     currency: str = Field(default="USD", min_length=1, max_length=8)
     charge_entry_id: str | None = None
     note: str = ""
-
-
-class UpstreamPriceCreate(BaseModel):
-    """One cache price version: the scope key, the item and the price itself.
-
-    ADR-030: the scope key is the upstream model row (upstream_model_id) and
-    nothing else - the service rejects a missing key instead of guessing.
-    """
-
-    upstream_model_id: str = Field(min_length=1)
-    item: str = Field(pattern=r"^(input|output|cache_read|cache_write|request)$")
-    unit_price_micro: int = Field(ge=0)
-    currency: str = Field(default="USD", min_length=1, max_length=8)
-    effective_from_ms: int | None = None
 
 
 class PriceImportRow(BaseModel):
@@ -349,10 +317,6 @@ class PriceImportResult(BaseModel):
     missing: list[str] = Field(default_factory=list)
     skipped: int = 0
     reprice: RepriceSummary
-
-
-class RollbackIn(BaseModel):
-    revision_id: str
 
 
 class ApplyIn(BaseModel):
@@ -624,44 +588,6 @@ class TransformSampleIn(BaseModel):
 class UpstreamImportModels(BaseModel):
     names: list[str] = Field(min_length=1, max_length=500)
     model_type: str = "chat"
-
-
-class CorsPolicyOut(BaseModel):
-    allow_origins: list[str]
-    allow_credentials: bool
-    expose_headers: list[str]
-    env_override: str
-    note: str
-
-
-class KeyAuthOut(BaseModel):
-    scheme: str
-    storage: str
-    reveal: str
-    failure: str
-
-
-class LocalRateLimitOut(BaseModel):
-    key: str
-    type: str
-    tokensPerFill: int
-    semantics: str
-
-
-class TransformsDefaultsOut(BaseModel):
-    response_header_deletes: list[str]
-    response_body_guard: str
-    protected_request_headers: list[str]
-    forbidden_body_paths: list[str]
-    body_paths_note: str
-    mount: str
-
-
-class RoutingOut(BaseModel):
-    modes: list[str]
-    failover: str
-    weighted: str
-    conditional: str
 
 
 class PolicyCountsOut(BaseModel):

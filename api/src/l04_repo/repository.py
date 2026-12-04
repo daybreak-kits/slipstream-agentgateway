@@ -10,23 +10,16 @@ from sqlalchemy.orm import Session
 
 from l01_core.timeutil import now_ms
 from l04_repo.orm import (
-    AdminRoleORM,
-    AdminSessionORM,
-    ApiKeyORM,
     AuditLogORM,
     AvailabilityRuleORM,
     Base,
     ConfigRevisionORM,
-    GatewayUsageEventORM,
     JobORM,
-    LedgerEntryORM,
     ModelTargetORM,
     PublicModelORM,
-    RequestAttemptORM,
     SettingsORM,
     UpstreamModelORM,
     UpstreamORM,
-    UsageEventPayloadORM,
     UserORM,
 )
 
@@ -131,15 +124,7 @@ UPSTREAM_MODEL_REPO: CrudRepository[UpstreamModelORM] = CrudRepository(UpstreamM
 PUBLIC_MODEL_REPO: CrudRepository[PublicModelORM] = CrudRepository(PublicModelORM)
 MODEL_TARGET_REPO: CrudRepository[ModelTargetORM] = CrudRepository(ModelTargetORM)
 USER_REPO: CrudRepository[UserORM] = CrudRepository(UserORM)
-API_KEY_REPO: CrudRepository[ApiKeyORM] = CrudRepository(ApiKeyORM)
 AVAILABILITY_REPO: CrudRepository[AvailabilityRuleORM] = CrudRepository(AvailabilityRuleORM)
-USAGE_EVENT_REPO: CrudRepository[GatewayUsageEventORM] = CrudRepository(GatewayUsageEventORM)
-PAYLOAD_REPO: CrudRepository[UsageEventPayloadORM] = CrudRepository(UsageEventPayloadORM)
-ATTEMPT_REPO: CrudRepository[RequestAttemptORM] = CrudRepository(RequestAttemptORM)
-LEDGER_REPO: CrudRepository[LedgerEntryORM] = CrudRepository(LedgerEntryORM)
 REVISION_REPO: CrudRepository[ConfigRevisionORM] = CrudRepository(ConfigRevisionORM)
-ROLE_REPO: CrudRepository[AdminRoleORM] = CrudRepository(AdminRoleORM)
-SESSION_REPO: CrudRepository[AdminSessionORM] = CrudRepository(AdminSessionORM)
 AUDIT_REPO: CrudRepository[AuditLogORM] = CrudRepository(AuditLogORM)
-SETTINGS_REPO: CrudRepository[SettingsORM] = CrudRepository(SettingsORM)
 JOB_REPO: CrudRepository[JobORM] = CrudRepository(JobORM)

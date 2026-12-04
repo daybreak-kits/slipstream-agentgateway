@@ -19,10 +19,6 @@ import json
 
 from l02_domain.ir import BodyRule, HeaderRule, RewriteCondition, TransformsSpec
 
-MOUNT_NOTE = (
-    "transformations mount per upstream (providers[].policies.transformations); "
-    "AG-side confirmation pending E9"
-)
 STREAM_NOTE = "response_body rows apply to non-streaming requests only (contract 4.4)"
 
 

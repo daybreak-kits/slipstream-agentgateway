@@ -948,23 +948,3 @@ def save_and_apply(
         deadline_s=deadline_s,
         on_failure=on_failure,
     )
-
-
-def apply_rollout(
-    session: Session,
-    adapter: DataPlaneAdapter,
-    principal: str,
-    reason: str = "",
-    *,
-    trigger: TriggerKind = TriggerKind.AUTO,
-    on_failure: FailurePolicy = "raise",
-) -> ConfigRevisionORM | None:
-    """Legacy helper: apply one render plan and commit the business rows with it.
-
-    W10 ticket 56 routes console saves through save_and_apply (confirmation and
-    rollback included). This stays for direct/embedded callers that only need
-    the apply primitive and already own their commit.
-    """
-    row = Rollout(session, adapter).apply(principal, reason, trigger=trigger, on_failure=on_failure)
-    session.commit()
-    return row

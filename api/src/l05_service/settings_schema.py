@@ -311,16 +311,10 @@ SETTING_COLUMNS: dict[str, str] = {
 }
 
 #: Settings that belong to the ops section (bump ops_version on write).
-OPS_SETTING_KEYS = frozenset(SETTING_COLUMNS)
 
 #: Connection addresses never enter the rendered gateway config: saving one must
 #: not create a config revision nor trigger a rollout (W10 tickets 01/03).
 ADDRESS_SETTING_KEYS = frozenset({"gateway_base_url", "gateway_internal_url", "gateway_admin_url"})
-
-
-def default_text(key: str) -> str:
-    """Display fallback for a setting that still holds its default."""
-    return SETTING_FIELDS[key].default
 
 
 def read_setting(row: SettingsORM, key: str) -> str:

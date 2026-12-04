@@ -42,7 +42,6 @@ from l07_jobs.usage_pull import make_pull_job
 LOGGER = logging.getLogger("slipstream.jobs")
 
 #: Jobs whose cadence follows the operator-editable "周期任务间隔" setting.
-PERIODIC_INTERVAL_JOBS = ("usage_pull", "cooldown_rerender", "usage_cleanup")
 
 
 def _db_job_interval(session_factory: sessionmaker, fallback: float) -> float:

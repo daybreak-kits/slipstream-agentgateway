@@ -34,7 +34,6 @@ from l05_service.rollout import RevisionStatus, TriggerKind
 from l05_service.suspension import is_suspended
 
 #: Notification categories the console colors and filters by.
-NOTIFICATION_TYPES = ("config", "billing", "runtime")
 
 BALANCE_LINK = "/users"
 CONFIG_LINK = "/config-revisions"

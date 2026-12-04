@@ -115,12 +115,3 @@ def validation_error_lines(errors: Iterable[Mapping[str, Any]]) -> list[str]:
         return lines
     hidden = len(lines) - MAX_ERROR_LINES
     return [*lines[:MAX_ERROR_LINES], f"另有 {hidden} 条"]
-
-
-def cap_error_lines(errors: Iterable[str], *, label: str = "条") -> list[str]:
-    """Cap an already-textual error list the same way (pricing import rows)."""
-    rows = list(errors)
-    if len(rows) <= MAX_ERROR_LINES:
-        return rows
-    hidden = len(rows) - MAX_ERROR_LINES
-    return [*rows[:MAX_ERROR_LINES], f"另有 {hidden} {label}"]

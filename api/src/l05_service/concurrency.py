@@ -21,7 +21,6 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
@@ -147,17 +146,6 @@ def bump(row: Any, *, stamp: int | None = None) -> int:
     return row.version
 
 
-def bump_public_model_of_members(
-    session: Session, public_model_id: str, *, stamp: int | None = None
-) -> None:
-    """Members ride the public model's version (甲-3: 成员跟公开模型走)."""
-    from l04_repo.orm import PublicModelORM  # local: keep module import light
-
-    row = session.get(PublicModelORM, public_model_id)
-    if row is not None:
-        bump(row, stamp=stamp)
-
-
 # ----------------------------------------------------------------------- unique
 
 
@@ -247,12 +235,3 @@ def batch_delete_refused(kind: str, failed: list[dict], missing: list[str]) -> A
         f"批量删除{kind}没有执行，整批都没有删除：" + "；".join(reasons),
         details={"failed": failed, "missing": missing},
     )
-
-
-def flush_or_conflict(session: Session, *, entity: str = "") -> None:
-    """Commit-to-database helper: a unique violation becomes the 409 envelope."""
-    try:
-        session.flush()
-    except IntegrityError as exc:
-        session.rollback()
-        raise unique_conflict(exc, entity=entity) from None

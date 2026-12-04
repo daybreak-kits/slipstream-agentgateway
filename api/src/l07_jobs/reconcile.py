@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from l01_core.errors import AppError
 from l01_core.settings import Settings, get_settings
@@ -23,11 +23,6 @@ from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import get_adapter
 
 RECONCILE_INTERVAL_S = 24 * 3600
-
-
-def reconcile_once(session: Session) -> list[str]:
-    """Recompute balances from the ledger; returns the changed user ids."""
-    return reconcile_balances(session)
 
 
 async def reconcile_job(session_factory: sessionmaker, settings: Settings | None = None) -> int:

@@ -142,10 +142,6 @@ def canonical_metric(metric: str) -> str:
     return METRIC_ALIASES.get((metric or "").strip().lower(), "requests")
 
 
-def is_money_metric(metric: str) -> bool:
-    return canonical_metric(metric) in _MONEY_METRICS
-
-
 def resolve_timezone(name: str | None) -> ZoneInfo:
     """Validate an IANA zone; a bad explicit tz is a 422, not a silent UTC fallback."""
     try:

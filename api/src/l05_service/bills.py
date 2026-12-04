@@ -49,10 +49,6 @@ class _Bucket:
     costs: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
 
-def _currency(value: str | None) -> str:
-    return (value or "").strip().upper()
-
-
 def _rates(session: Session) -> tuple[str, dict[str, int]]:
     """Report currency plus the multiplier into it (see l05_service.prices)."""
     return prices.fx_rates(session)

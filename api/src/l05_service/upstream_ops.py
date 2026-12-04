@@ -169,11 +169,6 @@ def _save_keys(
     session.flush()
 
 
-def _key_rows(session: Session, upstream_id: str) -> list[UpstreamKey]:
-    upstream = session.get(UpstreamORM, upstream_id)
-    return _parse_keys(upstream) if upstream is not None else []
-
-
 def _suffix(plaintext: str) -> str:
     return plaintext[-4:] if len(plaintext) > 4 else plaintext
 

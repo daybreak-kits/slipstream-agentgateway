@@ -121,16 +121,6 @@ def issue_client_key(
     )
 
 
-def authenticate_client_key(session: Session, presented_key: str) -> ApiKeyORM:
-    """Resolve a presented key by hash; disabled or unknown keys never match."""
-    row = session.scalars(
-        select(ApiKeyORM).where(ApiKeyORM.key_hash == hash_client_key(presented_key))
-    ).first()
-    if row is None or row.status != "active":
-        raise AppError(ErrorCode.UNAUTHORIZED, "客户端密钥不存在或已停用")
-    return row
-
-
 def rotate_client_key(
     session: Session,
     key_id: str,

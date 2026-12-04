@@ -43,7 +43,6 @@ _MISSING = object()
 #: Upper bound on an IN (...) id list; one ingestion page / billing batch resolves
 #: in a single query per reference table instead of one query per event.
 _IN_CHUNK = 500
-CHARGED_STATUSES = ("ok", "free")
 
 
 @dataclass(frozen=True, slots=True)

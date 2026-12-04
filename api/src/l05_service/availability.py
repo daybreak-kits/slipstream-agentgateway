@@ -80,7 +80,6 @@ CREATABLE_SCOPES = EVALUATOR_SCOPES
 #: Scopes that own a ``cooldown_until_ms`` projection column.
 MODEL_SCOPES = (SCOPE_UPSTREAM_MODEL, SCOPE_PUBLIC_MODEL)
 #: Note used by the idempotent migration that adopts a legacy row deadline.
-LEGACY_NOTE = "legacy row cooldown migrated to availability_rules"
 
 
 class AvailabilityState(StrEnum):
