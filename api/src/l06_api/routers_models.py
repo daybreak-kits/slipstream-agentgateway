@@ -37,23 +37,25 @@ from l04_repo.repository import (
     PUBLIC_MODEL_REPO,
     UPSTREAM_MODEL_REPO,
 )
-from l05_service import auto_public, crud, model_batch, models_dev, pricing, rbac, usage_ingest
+from l05_service import (
+    crud,
+    model_batch,
+    models_dev,
+    pricing,
+    rbac,
+    upstream_model_update,
+)
 from l05_service.availability import (
     PUBLIC_MODEL_COOLDOWN_MESSAGE,
     SCOPE_PUBLIC_MODEL,
-    SCOPE_UPSTREAM_MODEL,
     AvailabilitySnapshot,
     ban_closed_ids,
     enable_model_availability,
     evaluate,
-    release_model_cooldown,
-    set_model_cooldown,
 )
 from l05_service.concurrency import bump, require_version
 from l05_service.model_params import (
-    canonical_parameters,
     decode_parameters,
-    validate_type_source,
 )
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
@@ -249,20 +251,22 @@ def _targets_by_public(
     return grouped
 
 
-def _apply_cost_fields(row: UpstreamModelORM, payload) -> None:
-    provided = payload.model_fields_set
-    for field, column in (
-        ("cost_input_per_1m", "cost_input_per_1m_micro"),
-        ("cost_output_per_1m", "cost_output_per_1m_micro"),
-        ("cache_read_per_1m", "cache_read_per_1m_micro"),
-        ("cache_write_per_1m", "cache_write_per_1m_micro"),
-    ):
-        if field in provided:
-            setattr(row, column, pricing.validate_cost(getattr(payload, field), field))
-    if "markup" in provided:
-        if payload.markup is None:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "markup 不能为空")
-        row.markup_bp = pricing.validate_markup(payload.markup)
+def _edit_from(payload) -> upstream_model_update.UpstreamModelEdit:
+    return upstream_model_update.UpstreamModelEdit(
+        fields=frozenset(payload.model_fields_set),
+        version=getattr(payload, "version", None),
+        name=getattr(payload, "name", None),
+        model_type=getattr(payload, "model_type", None),
+        model_type_source=getattr(payload, "model_type_source", None),
+        parameters=getattr(payload, "parameters", None),
+        enabled=getattr(payload, "enabled", None),
+        cooldown_until_ms=getattr(payload, "cooldown_until_ms", None),
+        cost_input_per_1m=getattr(payload, "cost_input_per_1m", None),
+        cost_output_per_1m=getattr(payload, "cost_output_per_1m", None),
+        cache_read_per_1m=getattr(payload, "cache_read_per_1m", None),
+        cache_write_per_1m=getattr(payload, "cache_write_per_1m", None),
+        markup=getattr(payload, "markup", None),
+    )
 
 
 # ---------------------------------------------------------------- upstream models
@@ -292,7 +296,7 @@ def create_upstream_model(
         enabled=payload.enabled,
         actor=principal.admin_id,
     )
-    _apply_cost_fields(row, payload)
+    upstream_model_update.apply_cost_fields(row, _edit_from(payload))
     save_and_apply(session, adapter, principal.username, reason="upstream-model-create")
     upstream_name = _um_names(session, row)
     return _um_body(
@@ -479,81 +483,13 @@ def update_upstream_model(
     Declared after the static /batch route so "batch" is never captured as an id.
     Omitted fields stay untouched; an explicit null cost clears it (unpriced).
     """
-    row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
-    require_version(row, payload.version, entity="上游模型")
-    provided = payload.model_fields_set
-    if "name" in provided:
-        name = (payload.name or "").strip()
-        if not name:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "模型名称不能为空")
-        old_name = row.name
-        row.name = name
-        auto_public.rename_for_upstream_model(session, row, old_model_name=old_name)
-    if "model_type" in provided:
-        if payload.model_type is None:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "model_type 不能为空")
-        row.model_type = crud.validate_model_type(payload.model_type)
-    if "model_type_source" in provided:
-        if payload.model_type_source is None:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "model_type_source 不能为空")
-        row.model_type_source = validate_type_source(payload.model_type_source)
-    if "parameters" in provided:
-        canonical = canonical_parameters(payload.parameters)
-        if canonical != row.parameters_json:
-            # W4-H: a manual edit that actually changes the block reclaims the
-            # source badge; a no-op save keeps it.
-            row.parameters_json = canonical
-            row.params_source = "manual"
-    window_skip = None
-    apply_reason = ""
-    if "enabled" in provided:
-        if payload.enabled is None:
-            raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
-        row.enabled = payload.enabled
-        # 直连公开模型跟着上游模型开关：否则关闭后公开模型仍显示启用，下发时
-        # 却因为成员不可路由被静默丢掉。
-        auto_public.sync_upstream_model_enabled(session, row)
-        if payload.enabled:  # 启用=解除关闭+托管冷却；周期窗口内仅跳过当前窗口（GLOSSARY §3）
-            window_skip = enable_model_availability(
-                session, scope=SCOPE_UPSTREAM_MODEL, scope_id=row.id
-            )
-        apply_reason = "model-enable" if payload.enabled else "model-disable"
-    if "cooldown_until_ms" in provided:
-        if payload.cooldown_until_ms:
-            set_model_cooldown(
-                session,
-                scope=SCOPE_UPSTREAM_MODEL,
-                scope_id=row.id,
-                until_ms=payload.cooldown_until_ms,
-            )
-            apply_reason = "model-cooldown"
-        else:
-            # 解除 (ticket 02): 删单次托管规则；命中周期窗口只跳过本窗口并保留规则。
-            window_skip = release_model_cooldown(
-                session, scope=SCOPE_UPSTREAM_MODEL, scope_id=row.id
-            )
-            apply_reason = "model-release"
-    # Ticket 42: a price save re-prices that model's pending events, then the
-    # save feedback reports the count and the deducted amount. Ticket 56 keeps
-    # both in the same transaction as the rollout: a failed save rolls the
-    # re-price back with everything else instead of deducting money for a
-    # configuration that never took effect.
-    price_fields = {
-        "cost_input_per_1m",
-        "cost_output_per_1m",
-        "cache_read_per_1m",
-        "cache_write_per_1m",
-    }
-    _apply_cost_fields(row, payload)
-    reprice = None
-    if provided & price_fields:
-        reprice = usage_ingest.reprice_unpriced_events(session, [row])
-    bump(row)
-    reasons = [apply_reason] if apply_reason else []
-    if reprice is not None and reprice.crossings:
-        reasons.append(reprice.crossings.reason())
+    updated = upstream_model_update.update_upstream_model(
+        session, upstream_model_id, _edit_from(payload)
+    )
+    row = updated.row
+    reasons = [updated.apply_reason] if updated.apply_reason else []
+    if updated.reprice is not None and updated.reprice.crossings:
+        reasons.append(updated.reprice.crossings.reason())
     # 写后立即下发（ticket 02 / W10 票 56），不等 job/人工 apply；余额越线合并为同一次。
     save_and_apply(
         session,
@@ -577,9 +513,9 @@ def update_upstream_model(
         target_count=target_count,
         availability=availability,
     )
-    body["window_skip"] = window_skip
-    if reprice is not None:
-        body["reprice"] = reprice.as_dict()
+    body["window_skip"] = updated.window_skip
+    if updated.reprice is not None:
+        body["reprice"] = updated.reprice.as_dict()
     return body
 
 
