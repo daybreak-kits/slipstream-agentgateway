@@ -96,14 +96,14 @@
       },
       "tabs": [
         {
-          "key": "upstream",
-          "label": "上游模型",
-          "permission": "upstream_models:read"
-        },
-        {
           "key": "public",
           "label": "公开模型",
           "permission": "public_models:read"
+        },
+        {
+          "key": "upstream",
+          "label": "上游模型",
+          "permission": "upstream_models:read"
         },
         {
           "key": "pricing",
@@ -111,7 +111,7 @@
           "permission": "upstream_models:read"
         }
       ],
-      "note": "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）"
+      "note": "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型"
     },
     {
       "path": "/models/public/:id",

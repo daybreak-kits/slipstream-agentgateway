@@ -11,8 +11,9 @@ import { usePageTab } from "@/lib/use-page-tab";
 export function ModelsPage() {
   // W4-C：/models/public/:id 也挂在本页面模块（PAGE_MODULES 按文件懒加载），按路径分流到整页编辑器。
   const editorMatch = useMatch("/models/public/:id");
-  // W10 票62：三个页签（上游模型 / 公开模型 / 价目）写进地址，可直接跳到某一页签；
-  // 页签按权限显隐，客户只有公开模型，越权深链回落到第一个可见页签。
+  // W10 票62：三个页签写进地址，可直接跳到某一页签；
+  // W11 票82：顺序改为 公开模型 → 上游模型 → 价目，默认（第一个可见页签）是公开模型，
+  // 旧书签 ?tab=upstream / ?tab=pricing 照旧可用；页签按权限显隐，客户只有公开模型，越权深链回落。
   const { tabs, active, setTab } = usePageTab("/models");
   if (editorMatch) return <PublicModelEditor id={editorMatch.params.id ?? ""} />;
   return (

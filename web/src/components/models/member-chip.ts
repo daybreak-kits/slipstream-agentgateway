@@ -17,7 +17,10 @@ export function memberChipLabel(upstreamName: string | undefined, modelName: str
   return channel === "" ? model : channel + "/" + model;
 }
 
-/** 成员 id → 展示名；上游模型列表缺失时回退服务端 join 名或 id。 */
+/**
+ * 成员 id → 展示名；上游模型列表里没有这一行时，回退服务端 targets 拼好的
+ * 「上游名/模型名」（W11 票82：upstream_name + upstream_model_name）或裸 id。
+ */
 export function memberLabeler(
   upstreamModels: UpstreamModel[],
   fallbackNames: Map<string, string>,

@@ -18,13 +18,15 @@ const CUSTOMER = ["public_models:read", "logs:read", "reports:read"];
 const RESELLER = [...CUSTOMER, "users:read"];
 
 describe("W10 票62：页签写进地址（甲-2）", () => {
-  it("模型管理：管理员三个页签，默认上游模型，价目可深链", () => {
+  it("模型管理：管理员三个页签，默认公开模型（票82 调序），旧书签仍可深链", () => {
     expect(pageTabs("/models", canOf(ADMIN)).map((tab) => tab.label)).toEqual([
-      "上游模型",
       "公开模型",
+      "上游模型",
       "价目",
     ]);
-    expect(resolvePageTab("/models", null, canOf(ADMIN))).toBe("upstream");
+    expect(resolvePageTab("/models", null, canOf(ADMIN))).toBe("public");
+    // W11 票82：顺序改了，但旧地址 ?tab=upstream / ?tab=pricing 必须照旧打开对应页签。
+    expect(resolvePageTab("/models", "upstream", canOf(ADMIN))).toBe("upstream");
     expect(resolvePageTab("/models", "pricing", canOf(ADMIN))).toBe("pricing");
     expect(resolvePageTab("/models", "public", canOf(ADMIN))).toBe("public");
   });

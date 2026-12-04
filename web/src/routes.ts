@@ -180,13 +180,14 @@ export const ROUTES: RouteDef[] = [
     title: "模型管理",
     permission: "public_models:read",
     nav: { section: "配置", icon: "Layers", order: 2, permission: "public_models:read" },
+    // W11 票82：公开模型排第一并成为默认页签（最常用），旧书签 ?tab=upstream / ?tab=pricing 继续可用。
     tabs: [
-      { key: "upstream", label: "上游模型", permission: "upstream_models:read" },
       { key: "public", label: "公开模型", permission: "public_models:read" },
+      { key: "upstream", label: "上游模型", permission: "upstream_models:read" },
       // 价目看的是同一批上游模型行（W2 起价目就在上游模型行上），没有上游模型读权限就看不到。
       { key: "pricing", label: "价目", permission: "upstream_models:read" },
     ],
-    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）",
+    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型",
   },
   {
     path: "/models/public/:id",

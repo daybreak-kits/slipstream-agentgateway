@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/governance/panel";
 import { PageHeader } from "@/components/layout/page-header";
+import { memberChipLabel } from "@/components/models/member-chip";
 import { PublicModelPageView } from "@/components/models/public-model-page";
 import {
   changedMemberCount,
@@ -115,11 +116,16 @@ export function PublicModelEditor({ id }: { id: string }) {
   );
   const permissionGaps = missingPermissions(can);
 
-  // 服务端 targets 的 id → 名称兜底：上游模型列表不含已被删除的引用行时仍可显示。
+  // 服务端 targets 的 id → 展示名兜底（W11 票82）：上游模型列表不含这个引用行时也要能显示，
+  // 名称用后端给的 upstream_name + upstream_model_name 拼成「上游名/模型名」，同名模型才分得清。
   const fallbackNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const target of model?.targets ?? []) {
-      if (target.upstream_model_id) map.set(target.upstream_model_id, target.upstream_model_name);
+      if (target.upstream_model_id)
+        map.set(
+          target.upstream_model_id,
+          memberChipLabel(target.upstream_name, target.upstream_model_name),
+        );
     }
     return map;
   }, [model]);

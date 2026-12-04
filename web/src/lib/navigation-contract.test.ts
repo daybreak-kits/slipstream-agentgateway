@@ -112,7 +112,8 @@ describe("W10 票62：路由收敛到 18 条", () => {
   it("三个页签写进地址：/models、/users、/gateway-policies 各自声明页签", () => {
     const tabsOf = (path: string) =>
       (ROUTES.find((route) => route.path === path)?.tabs ?? []).map((tab) => tab.key);
-    expect(tabsOf("/models")).toEqual(["upstream", "public", "pricing"]);
+    // W11 票82：公开模型第一（默认页签），旧书签 ?tab=upstream / ?tab=pricing 的 key 不变。
+    expect(tabsOf("/models")).toEqual(["public", "upstream", "pricing"]);
     expect(tabsOf("/users")).toEqual(["users", "roles"]);
     expect(tabsOf("/gateway-policies")).toEqual(["policies", "guardrails", "mcp", "revisions"]);
   });

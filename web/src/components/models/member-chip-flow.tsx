@@ -48,7 +48,7 @@ const ROW_GRID = "lg:grid-cols-[2rem_4.5rem_4.5rem_minmax(6.5rem,1fr)_minmax(0,1
 
 export interface MemberChipFlowProps {
   members: MemberDraft[];
-  /** 服务端 targets 的 id → 名称兜底（上游模型列表不含已被删除的引用行时仍可显示）。 */
+  /** 服务端 targets 的 id → 展示名兜底（票82：已是「上游名/模型名」全名，上游模型列表不含被删的引用行时仍可显示）。 */
   fallbackNames: Map<string, string>;
   mode: RoutingMode;
   onChange: (next: MemberDraft[]) => void;
@@ -424,7 +424,7 @@ export function MemberChipFlow({
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   const [groupByUpstream, setGroupByUpstream] = useState(true);
   // 票 53：候选改为服务端搜索后，只缓存用户选中过的行用于展示名/上报名/类型；
-  // 其余已有成员用服务端 targets 的 join 名兜底，不再要求一次取回全部上游模型。
+  // 其余已有成员用服务端 targets 拼好的「上游名/模型名」兜底（票82），不再要求一次取回全部上游模型。
   const [known, setKnown] = useState<Map<string, UpstreamModel>>(() => new Map());
   const knownModels = useMemo(() => [...known.values()], [known]);
 
