@@ -11,9 +11,21 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
 - [ ] 四类各有清单；某类确实没有发现时显式写「无」，不留空
 - [ ] 每条都有可点开的证据位置与影响判断
 - [ ] 完成三档分组，并给出只修三条的建议
 - [ ] 不改代码（工作区 diff 为空）
+
+## 回执（2026-12-05）
+
+清单全文入库：`research/w11-duplicate-logic-audit.md`（四类：后端同一规则多路径 / 前端格式化与词表重复 / 同一动作多接口 / 前后端各写一遍校验）。
+
+结果：**值得现在修 5 条**、**可排后 9 条**、**不建议动 7 项**（含「金额格式化已经是单点」「模型状态判定是正面样板」「契约生成物手写 union 是必要补丁」）。
+
+只修三条的建议：①抽 `set_model_enabled` 单一服务函数（单条 PATCH / batch / 公开模型整页保存共用；现已被证实「关闭是否释放冷却」两套、batch 不 bump version、window_skip 丢失）；②前端单行启停统一走 `useAvailabilityMutation`，并让 `patchPayloadOf` 不再无条件带 `enabled`（后者会清掉 `disabled_by_upstream`，让连带关闭的自动模型永不恢复）；③时间格式化收敛到 `lib/time.tsx` 的 `formatDateTime`（审计页现在显示 UTC，差 8 小时）。
+
+待用户裁定：⑤冷却状态色两份实现且已不一致（图标蓝、行底色琥珀），需设计先定「冷却=蓝还是琥珀」。
+
+本票不改代码（工作区 diff 为空）。
