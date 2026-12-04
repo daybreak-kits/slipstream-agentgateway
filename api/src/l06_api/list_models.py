@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from l05_service.auto_public import PublicState
 from l06_api.schemas import ConfigRevisionOut, MyModelOut
 
 __all__ = [
@@ -88,6 +89,11 @@ class UpstreamModelOut(BaseModel):
     parameters: dict[str, Any]
     params_source: str
     enabled: bool
+    #: 直连别名（自动注册的公开模型）的 id；没有可切换的直连别名时为 null（票 83）。
+    direct_public_model_id: str | None
+    #: 派生状态：public=直连别名启用、internal=直连别名关闭、custom=没有可切换的
+    #: 直连别名（被删或被改成多成员组合）。判定只在 l05_service.auto_public。
+    public_state: PublicState
     cooldown_until_ms: int
     availability: AvailabilityOut
     target_count: int

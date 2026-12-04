@@ -17,11 +17,38 @@
 
 **Status:** claimed
 
-- [ ] 两处模型表都有「公开状态」列与行内切换；两处都有批量「设为公开 / 设为隐藏」
-- [ ] 设为隐藏后下发成功，基座网关配置里不再包含该直连别名；引用同一上游模型的手工公开模型仍在配置里且可调通
-- [ ] 设回公开后直连别名恢复出现
-- [ ] 单条与批量发同一个请求（`ids` + `action`），无新增接口 / 字段 / 动作
-- [ ] 四种不可用情形置灰并显示原因
-- [ ] 无权限用户看不到可用控件（或置灰）且点击不发出请求
-- [ ] 公开模型页对被隐藏上游的自动行仍显示「已关闭」
-- [ ] 门禁绿：相关 pytest / vitest / typecheck / lint
+- [x] 两处模型表都有「公开状态」列与行内切换；两处都有批量「设为公开 / 设为隐藏」
+- [x] 设为隐藏后下发成功，基座网关配置里不再包含该直连别名；引用同一上游模型的手工公开模型仍在配置里且可调通
+- [x] 设回公开后直连别名恢复出现
+- [x] 单条与批量发同一个请求（`ids` + `action`），无新增接口 / 字段 / 动作
+- [x] 四种不可用情形置灰并显示原因
+- [x] 无权限用户看不到可用控件（或置灰）且点击不发出请求
+- [x] 公开模型页对被隐藏上游的自动行仍显示「已关闭」
+- [x] 门禁绿：相关 pytest / vitest / typecheck / lint
+
+## 回执（2026-12-05）
+
+后端（判定唯一留在 l05_service）：
+
+- api/src/l05_service/auto_public.py 新增 PublicState = Literal[public|internal|custom]、public_state(direct)、direct_public_models(session, upstreams, models)（一次查询批量判定：auto_generated + 名字 <上游>/<模型> + 恰好一个成员指向它）、direct_public_model()；sync_upstream_model_enabled 改为调用同一函数，删掉重复的名字拼接/单成员判定。
+- api/src/l06_api/list_models.py：UpstreamModelOut 增 direct_public_model_id 与 public_state；routers_models.py 的 _um_body 接收 direct_public，list 路由一页一次批量查、create/get/patch 单条查。不新增接口/动作/列/迁移。
+- web/src/generated/contract.ts 重新生成（UpstreamModelOut/UpstreamModelPatchOut 各 +2 字段）。
+
+前端：
+
+- 新增 web/src/components/models/public-state.ts（纯逻辑 + usePublicStateMutation）：状态文案、publicStateControl()（四种置灰，优先级 无权限 > custom > 上游模型未启用 > 上游渠道未启用）、publicStateRowRequest()（ids=[该直连别名]）、publicStateBatch()（设为公开/隐藏，跳过不可切换或已达标行并计 skipped）；切换复用 PATCH /api/v1/public-models/batch，保存即下发。
+- 新增 public-state-cell.tsx（PublicStateCell 彩点+文案+HoverInfo 原因；PublicStateBatchButtons 一次请求带全部可切换 id）。
+- upstream-models-tab.tsx：类型列后插「公开状态」列（9rem）+ 已选区批量按钮；upstreams/models-panel.tsx：新增勾选列（仅 upstream_models:write）+「公开状态」列 + 已选批量条。
+
+证据：
+
+- pytest tests/integration/test_upstream_public_state_api.py（新增 2 例，HTTP+渲染闭环：隐藏并下发后配置无直连名、引用同上游模型的手工公开模型仍在、revision 恰好多一条；设回公开恢复；改造为多成员组合后 public_state=custom 且不再被连带改）→ RC=0（2 passed）。
+- ops/contract/gen_ts.py --check RC=0；node ops/checks/terminology_audit.mjs --strict PASS。
+- cd web：npx vitest public-state.test.ts → 12 passed；npx tsc --noEmit 通过；改动文件 eslint/prettier 通过。
+
+偏差与已知：
+
+1. 新增 3 个文件（public-state.ts / public-state-cell.tsx / public-state.test.ts）超出「允许改」字面清单：两处表格共用同一判定与请求体形状，且 spec 要求控件形状单测缝；否则双份复制。
+2. 批量只作用于当前页已选行（行状态需要行数据，模型页是服务端分页）；跨页批量需后端按条件批量，未做。
+3. 前端无渲染级测试（vitest 是 node 环境只收 *.test.ts）；Playwright 冒烟留给整批验收。
+4. 与审计 #1/#3 交叉的既有缺陷未修（按只回报不修）：模型页批量关闭会释放冷却且不 bump version；公开模型整页保存无条件带 enabled 会清 disabled_by_upstream。

@@ -24,6 +24,8 @@ import {
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
+import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
+import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { ModelsTable, type ModelColumn } from "@/components/models/table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +55,7 @@ export function UpstreamModelsTab() {
   const qc = useQueryClient();
   const availability = useAvailabilityMutation("upstream");
   const batch = useBatchMutation("upstream");
+  const publicState = usePublicStateMutation();
   const rulesQuery = useAvailabilityRulesQuery(can("availability:read"));
   const periodicRules = periodicByRow(rulesQuery.data, "upstream_model");
 
@@ -81,6 +84,15 @@ export function UpstreamModelsTab() {
     queryKey: ["upstreams"],
     queryFn: async () => (await controlPlane.upstreams.list()).items,
   });
+  // 票 83：「公开状态」只看公开模型写权限——它与上游模型/渠道的启用互相独立，
+  // 未启用只让切换置灰，不影响其它能力。
+  const upstreamEnabledById = new Map(
+    (qUpstreams.data ?? []).map((row) => [row.id, row.enabled] as const),
+  );
+  const publicStateContext: PublicStateContext = {
+    canWrite: can("public_models:write"),
+    upstreamEnabled: (upstreamId) => upstreamEnabledById.get(upstreamId) ?? false,
+  };
   const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
     open: false,
     initial: null,
@@ -248,6 +260,20 @@ export function UpstreamModelsTab() {
         </div>
       ),
     },
+    {
+      key: "public",
+      label: "公开状态",
+      width: "9rem",
+      // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
+      cell: (row) => (
+        <PublicStateCell
+          row={row}
+          context={publicStateContext}
+          pending={publicState.isPending}
+          onToggle={(request) => publicState.mutate(request)}
+        />
+      ),
+    },
     ...(canCost
       ? [
           {
@@ -382,6 +408,13 @@ export function UpstreamModelsTab() {
           >
             批量关闭
           </ActionButton>
+          {/* 票 83：批量公开/隐藏与启用互相独立，只对当前页选中的行生效（要按行状态判定）。 */}
+          <PublicStateBatchButtons
+            rows={rows.filter((row) => selected.has(row.id))}
+            context={publicStateContext}
+            disabled={batch.isPending}
+            onDone={() => setSelected(new Set())}
+          />
           {canCost ? (
             <Button variant="outline" size="sm" onClick={() => setBatchPrice(true)}>
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价

@@ -38,6 +38,7 @@ from l04_repo.repository import (
     UPSTREAM_MODEL_REPO,
 )
 from l05_service import (
+    auto_public,
     crud,
     model_batch,
     models_dev,
@@ -118,6 +119,7 @@ def _um_body(
     row: UpstreamModelORM,
     *,
     availability: AvailabilitySnapshot,
+    direct_public: PublicModelORM | None,
     upstream_name: str = "",
     target_count: int = 0,
 ) -> dict:
@@ -133,6 +135,10 @@ def _um_body(
         # W4-H: where the parameter block last came from ("manual" / "models.dev").
         "params_source": row.params_source or "manual",
         "enabled": row.enabled,
+        # W11 票83：直连别名的 id 与公开状态都是派生字段；判定只在
+        # l05_service.auto_public，前端不按名字自行拼判定。
+        "direct_public_model_id": direct_public.id if direct_public is not None else None,
+        "public_state": auto_public.public_state(direct_public),
         "cooldown_until_ms": state.cooldown_until_ms,
         "availability": state.as_dict(),
         "target_count": target_count,
@@ -303,6 +309,7 @@ def create_upstream_model(
         row,
         upstream_name=upstream_name,
         availability=evaluate(session),
+        direct_public=auto_public.direct_public_model(session, row),
     )
 
 
@@ -383,6 +390,8 @@ def list_upstream_models(
             )
         ).all()
     }
+    # 一页一次查出所有直连别名，逐行不再查库（票 83）。
+    direct_public = auto_public.direct_public_models(session, upstreams, models)
     items: list[dict] = []
     for model in models:
         upstream = upstreams.get(model.upstream_id)
@@ -392,6 +401,7 @@ def list_upstream_models(
                 upstream_name=upstream.name if upstream else "",
                 target_count=counts.get(model.id, 0),
                 availability=availability,
+                direct_public=direct_public.get(model.id),
             )
         )
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
@@ -438,6 +448,7 @@ def get_upstream_model(
         upstream_name=_um_names(session, row),
         target_count=target_count,
         availability=evaluate(session),
+        direct_public=auto_public.direct_public_model(session, row),
     )
 
 
@@ -512,6 +523,7 @@ def update_upstream_model(
         upstream_name=upstream_name,
         target_count=target_count,
         availability=availability,
+        direct_public=auto_public.direct_public_model(session, row),
     )
     body["window_skip"] = updated.window_skip
     if updated.reprice is not None:

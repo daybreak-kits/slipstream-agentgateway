@@ -10,11 +10,14 @@ import {
   useAvailabilityMutation,
 } from "@/components/models/availability";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
+import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
+import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -74,12 +77,31 @@ export function UpstreamModelsPanel({
   });
   // ticket 11：冷却设置进抽屉，行内只保留「解除」快捷入口。
   const availability = useAvailabilityMutation("upstream");
+  // 票 83：公开状态列与批量切换（复用公开模型批量接口），与模型启用互相独立。
+  const publicState = usePublicStateMutation();
+  const publicStateContext: PublicStateContext = {
+    canWrite: can("public_models:write"),
+    upstreamEnabled: () => upstream.enabled,
+  };
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // 稳定引用：TanStack Table 行模型 memo 依赖 data 引用（见 DataTable 注释）。
   const rows = useMemo(
     () => (q.data ?? []).filter((model) => model.upstream_id === upstream.id),
     [q.data, upstream.id],
   );
+  const selectedRows = rows.filter((row) => selected.has(row.id));
+  const allSelected = rows.length > 0 && selectedRows.length === rows.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+  const toggleRow = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
   const summary = probeSummary(probe.session);
   const finished = !probe.session.running && probe.session.total > 0;
   const persistedByModel = useMemo(
@@ -118,7 +140,27 @@ export function UpstreamModelsPanel({
     onError: (error) => announceSaveFailed(error),
   });
 
+  const selectColumn: ColumnDef<UpstreamModel, unknown> = {
+    id: "select",
+    header: () => (
+      <Checkbox
+        checked={allSelected ? true : someSelected ? "indeterminate" : false}
+        onCheckedChange={() => toggleAll()}
+        aria-label="全选当前列表"
+      />
+    ),
+    meta: { width: "2.5rem" },
+    cell: (c) => (
+      <Checkbox
+        checked={selected.has(c.row.original.id)}
+        onCheckedChange={() => toggleRow(c.row.original.id)}
+        aria-label={"选择 " + c.row.original.name}
+      />
+    ),
+  };
+
   const columns: ColumnDef<UpstreamModel, unknown>[] = [
+    ...(canWrite ? [selectColumn] : []),
     {
       accessorKey: "name",
       header: "上游模型",
@@ -139,6 +181,20 @@ export function UpstreamModelsPanel({
       // W8 t03：table-fixed 下由列定义写死宽度，内容（型号长短）不再改变列宽。
       meta: { width: "8rem" },
       cell: (c) => <Badge tone="info">{c.row.original.model_type}</Badge>,
+    },
+    {
+      id: "public",
+      header: "公开状态",
+      meta: { width: "9rem" },
+      // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
+      cell: (c) => (
+        <PublicStateCell
+          row={c.row.original}
+          context={publicStateContext}
+          pending={publicState.isPending}
+          onToggle={(request) => publicState.mutate(request)}
+        />
+      ),
     },
     {
       id: "params",
@@ -278,6 +334,23 @@ export function UpstreamModelsPanel({
           </div>
         ) : null}
       </div>
+
+      {canWrite && selectedRows.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
+          <span className="text-2xs text-faint">
+            已选 <span className="tnum font-medium text-title">{selectedRows.length}</span>
+          </span>
+          <PublicStateBatchButtons
+            rows={selectedRows}
+            context={publicStateContext}
+            disabled={toggle.isPending}
+            onDone={() => setSelected(new Set())}
+          />
+          <Button variant="ghost" size="dense" onClick={() => setSelected(new Set())}>
+            清除选择
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
         <span className="text-2xs text-faint">

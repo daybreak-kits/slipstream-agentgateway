@@ -1929,6 +1929,8 @@ export interface UpstreamModelOut {
   parameters: Record<string, unknown>;
   params_source: string;
   enabled: boolean;
+  direct_public_model_id: string | null;
+  public_state: "public" | "internal" | "custom";
   cooldown_until_ms: number;
   availability: AvailabilityOut;
   target_count: number;
@@ -1967,6 +1969,8 @@ export interface UpstreamModelPatchOut {
   parameters: Record<string, unknown>;
   params_source: string;
   enabled: boolean;
+  direct_public_model_id: string | null;
+  public_state: "public" | "internal" | "custom";
   cooldown_until_ms: number;
   availability: AvailabilityOut;
   target_count: number;

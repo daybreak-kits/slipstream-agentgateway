@@ -9,7 +9,8 @@ it up without touching user-authored public models.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -39,6 +40,76 @@ def _target(
             ModelTargetORM.upstream_model_id == upstream_model_id,
         )
     ).first()
+
+
+PublicState = Literal["public", "internal", "custom"]
+
+
+def public_state(direct: PublicModelORM | None) -> PublicState:
+    """直连别名的启用情况 → 上游模型行上的公开状态（W11 票 83）。
+
+    custom 表示「没有可切换的直连别名」（没生成、被删、或被改成多成员组合），
+    前端据此置灰，让操作员去公开模型页管理。
+    """
+    if direct is None:
+        return "custom"
+    return "public" if direct.enabled else "internal"
+
+
+def direct_public_models(
+    session: Session,
+    upstreams: Mapping[str, UpstreamORM],
+    models: Sequence[UpstreamModelORM],
+) -> dict[str, PublicModelORM]:
+    """一批上游模型 → 各自的直连公开模型（W11 票 83）。
+
+    判定的唯一实现：auto_generated、名字等于 <上游>/<模型>、且恰好一个成员正好
+    指向它。被删成员、被改成多成员组合、或被手建模型占用名字的行都不算直连别名
+    （不返回）。一次查询取候选行与成员，列表页不逐行查库。
+    """
+    wanted = {
+        auto_public_name(upstreams[model.upstream_id].name, model.name): model.id
+        for model in models
+        if model.upstream_id in upstreams
+    }
+    if not wanted:
+        return {}
+    candidates = list(
+        session.scalars(
+            select(PublicModelORM).where(
+                PublicModelORM.name.in_(list(wanted)),
+                PublicModelORM.auto_generated.is_(True),
+            )
+        ).all()
+    )
+    if not candidates:
+        return {}
+    members: dict[str, list[ModelTargetORM]] = {}
+    for target in session.scalars(
+        select(ModelTargetORM).where(
+            ModelTargetORM.public_model_id.in_([row.id for row in candidates])
+        )
+    ).all():
+        members.setdefault(target.public_model_id, []).append(target)
+    found: dict[str, PublicModelORM] = {}
+    for row in candidates:
+        row_members = members.get(row.id, [])
+        model_id = wanted[row.name]
+        if len(row_members) == 1 and row_members[0].upstream_model_id == model_id:
+            found[model_id] = row
+    return found
+
+
+def direct_public_model(
+    session: Session, upstream_model: UpstreamModelORM
+) -> PublicModelORM | None:
+    """一条上游模型的直连公开模型；没有可切换对象时返回 None。"""
+    upstream = session.get(UpstreamORM, upstream_model.upstream_id)
+    if upstream is None:
+        return None
+    return direct_public_models(session, {upstream.id: upstream}, [upstream_model]).get(
+        upstream_model.id
+    )
 
 
 def ensure_auto_public_model(
@@ -236,18 +307,10 @@ def sync_upstream_model_enabled(
 
     返回被改动的公开模型；无需改动时返回 None。
     """
-    upstream = session.get(UpstreamORM, upstream_model.upstream_id)
-    if upstream is None:
-        return None
-    public = _find_by_name(session, auto_public_name(upstream.name, upstream_model.name))
-    if public is None or not public.auto_generated:
-        return None
-    targets = list(
-        session.scalars(
-            select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
-        ).all()
-    )
-    if len(targets) != 1 or targets[0].upstream_model_id != upstream_model.id:
+    # 「是不是直连别名」只由 direct_public_models 判定：列表行上的公开状态与这里
+    # 的连带更新必须是同一个答案（W11 票 83）。
+    public = direct_public_model(session, upstream_model)
+    if public is None:
         return None
     if upstream_model.enabled:
         if not public.disabled_by_upstream:
