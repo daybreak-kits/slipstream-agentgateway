@@ -42,6 +42,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -790,26 +791,31 @@ def _position_of_key(keys: list[int], key: int) -> int:
     return index if index >= 0 else 0
 
 
-def build_timeseries(
+@dataclass(slots=True)
+class _TimeseriesRows:
+    series: list[str]
+    primary: str
+    starts: list[int]
+    grouped: list[Any]
+    minute_row: Any
+    report_currency: str
+    rates: Any
+
+
+def _timeseries_query(
     session: Session,
     *,
-    range_key: str,
+    metric: str,
+    metrics: list[str] | None,
+    dimension: str,
     from_ms: int,
     to_ms: int,
     bucket: str,
-    dimension: str,
-    metric: str,
     top_n: int,
     tz: ZoneInfo,
-    metrics: list[str] | None = None,
-    visible_ids: frozenset[str] | None = None,
-) -> dict:
-    """Bucketed series split by one dimension, aggregated in SQL (ADR-022).
-
-    `metrics` extends the single `metric` with a comma list (cost_micro +
-    charge_micro in one round trip); the first entry drives ranking, share and
-    the legacy scalar fields so single-metric responses stay byte-compatible.
-    """
+    visible_ids: frozenset[str] | None,
+) -> _TimeseriesRows:
+    """Validate the timeseries request and run the two SQL passes."""
     series = list(dict.fromkeys(metrics)) if metrics else [canonical_metric(metric)]
     # The first requested series drives ranking/share and the legacy scalar
     # fields; with the singular `metric` the canonical form stays the driver.
@@ -884,6 +890,35 @@ def build_timeseries(
         visible_ids,
     ).one()
 
+    return _TimeseriesRows(
+        series=series,
+        primary=primary,
+        starts=starts,
+        grouped=grouped,
+        minute_row=minute_row,
+        report_currency=report_currency,
+        rates=rates,
+    )
+
+
+def _timeseries_rank(
+    grouped: list[Any],
+    starts: list[int],
+    *,
+    bucket: str,
+    tz: ZoneInfo,
+    dimension: str,
+    primary: str,
+    top_n: int,
+) -> tuple[
+    dict[int, dict[str, dict[str, int]]],
+    dict[str, dict[str, int]],
+    dict[str, int],
+    list[tuple[str, dict[str, int]]],
+    list[tuple[str, dict[str, int]]],
+    int,
+]:
+    """Fold SQL rows into buckets, rank members and fold the tail into other."""
     # bucket_groups[bucket_position][member] = per-field sums; member_agg folds across buckets.
     position_keys = _key_of_position(starts, bucket, tz)
     bucket_groups: dict[int, dict[str, dict[str, int]]] = {}
@@ -933,6 +968,58 @@ def build_timeseries(
                 )
     total_metric = sum(agg.get(primary, 0) for _member, agg in ranked)
 
+    return bucket_groups, member_agg, totals, selected, folded, total_metric
+
+
+def build_timeseries(
+    session: Session,
+    *,
+    range_key: str,
+    from_ms: int,
+    to_ms: int,
+    bucket: str,
+    dimension: str,
+    metric: str,
+    top_n: int,
+    tz: ZoneInfo,
+    metrics: list[str] | None = None,
+    visible_ids: frozenset[str] | None = None,
+) -> dict:
+    """Bucketed series split by one dimension, aggregated in SQL (ADR-022).
+
+    `metrics` extends the single `metric` with a comma list (cost_micro +
+    charge_micro in one round trip); the first entry drives ranking, share and
+    the legacy scalar fields so single-metric responses stay byte-compatible.
+    """
+    rows = _timeseries_query(
+        session,
+        metric=metric,
+        metrics=metrics,
+        dimension=dimension,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bucket=bucket,
+        top_n=top_n,
+        tz=tz,
+        visible_ids=visible_ids,
+    )
+    series = rows.series
+    primary = rows.primary
+    starts = rows.starts
+    grouped = rows.grouped
+    minute_row = rows.minute_row
+    report_currency = rows.report_currency
+    rates = rows.rates
+    bucket_groups, member_agg, totals, selected, folded, total_metric = _timeseries_rank(
+        grouped,
+        starts,
+        bucket=bucket,
+        tz=tz,
+        dimension=dimension,
+        primary=primary,
+        top_n=top_n,
+    )
+    other_id = _OTHER_PREFIX + dimension
     members: list[dict[str, Any]] = []
     for member_id, _agg in selected:
         label = f"其他（{len(folded)}）" if member_id == other_id else member_id.split(":", 1)[1]
