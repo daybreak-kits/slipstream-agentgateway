@@ -143,6 +143,12 @@ def _apply_fact(
         row.outcome = "success" if 200 <= fact.status_code < 400 else "error"
     if fact.error:
         row.error_message = fact.error
+        # A transport failure (DNS, connection refused) has no HTTP status, so
+        # the status branch above cannot classify it; the error array is the
+        # only evidence. Never leave the attempt looking "unknown" when the
+        # gateway explicitly recorded a failed upstream call.
+        if fact.status_code is None:
+            row.outcome = "error"
         if not row.error_type:
             row.error_type = "upstream"
     host = _target_host(fact.target)

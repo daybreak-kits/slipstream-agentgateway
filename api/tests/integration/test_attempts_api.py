@@ -149,6 +149,43 @@ def test_usage_attempt_facts_fill_the_chain_and_survive_a_later_otlp_export(
         assert row.error_message == "rate limited"
 
 
+def test_transport_failure_fact_without_status_is_an_error_attempt(engine_and_sessionmaker):
+    """Connection failures have no HTTP status; the error array must still classify."""
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    with factory() as session:
+        ingest_usage_events(
+            session,
+            [
+                UsageEvent(
+                    event_id="evt_fact_transport_error",
+                    started_at_ms=1_800_000_000_000,
+                    completed_at_ms=1_800_000_000_400,
+                    duration_ms=400,
+                    http_status=503,
+                    public_model="flagship",
+                    request_upstream_model="dead-model",
+                    correlation_key="trace:transport",
+                    attempt_facts=(
+                        UsageAttemptFact(
+                            model="dead-model",
+                            target="127.0.0.1:1",
+                            error="upstream call failed: Connect: Connection refused (os error 111)",
+                        ),
+                    ),
+                )
+            ],
+        )
+        session.commit()
+    with factory() as session:
+        row = session.get(RequestAttemptORM, ("trace:transport", 1))
+        assert row is not None
+        assert row.status_code is None
+        assert row.outcome == "error"
+        assert "Connection refused" in (row.error_message or "")
+        assert row.upstream_ref == "127.0.0.1:1"
+
+
 def test_attempt_endpoint_returns_attempts_and_resolves_upstream_name(
     client, engine_and_sessionmaker
 ):
