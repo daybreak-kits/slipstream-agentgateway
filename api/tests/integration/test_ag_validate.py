@@ -1,8 +1,8 @@
-"""Real AG 1.7 binary validation for representative rendered configs.
+"""Real pinned AG binary validation for representative rendered configs.
 
 Skipped (with a message) when the pinned binary is not installed; the CI gate
 still exercises the renderer and golden fixture. Set AG_BINARY to override the
-default install path; set AG_BINARY to override.
+default install path.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _run_validate(config_text: str, tmp_path: Path) -> subprocess.CompletedProce
     if not binary:
         pytest.skip(
             "agentgateway binary not found; set AG_BINARY to run the "
-            "1.7 --validate-only integration"
+            "pinned --validate-only integration"
         )
     (tmp_path / "keys").mkdir()
     for key_file in ("ups_a.key", "ups_b.key"):
@@ -47,14 +47,14 @@ def _run_validate(config_text: str, tmp_path: Path) -> subprocess.CompletedProce
     )
 
 
-def test_representative_config_passes_ag_1_7_validate_only(tmp_path: Path) -> None:
+def test_representative_config_passes_pinned_validate_only(tmp_path: Path) -> None:
     result = _run_validate(FIXTURE.read_text(encoding="utf-8"), tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "valid" in (result.stdout + result.stderr).lower()
 
 
 def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path) -> None:
-    """The editable surfaces render to shapes the pinned 1.7 binary accepts."""
+    """The editable surfaces render to shapes the pinned 1.8 binary accepts."""
     from l02_domain.ir import (
         ApiKeyPolicySpec,
         CorsPolicySpec,
@@ -75,7 +75,7 @@ def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path)
 
     binary = _find_binary()
     if not binary:
-        pytest.skip("agentgateway binary not found; set AG_BINARY to run the 1.7 validate test")
+        pytest.skip("agentgateway binary not found; set AG_BINARY to run the pinned validate test")
     (tmp_path / "keys").mkdir()
     (tmp_path / "keys" / "ups_a.key").write_text("test-key\n", encoding="utf-8")
     ir = GatewayIR(
@@ -196,8 +196,8 @@ def test_deployment_off_addresses_pass_validate_only(tmp_path: Path, monkeypatch
     assert "valid" in (result.stdout + result.stderr).lower()
 
 
-def test_ag_1_7_rejects_llm_policies_retry(tmp_path: Path) -> None:
-    """Capability-matrix evidence: retry is rejected at llm.policies in 1.7."""
+def test_pinned_binary_rejects_llm_policies_retry_without_codes(tmp_path: Path) -> None:
+    """Capability evidence: 1.8 only accepts llm.policies.retry with codes."""
     config = FIXTURE.read_text(encoding="utf-8").replace(
         "  policies:\n    apiKey:",
         "  policies:\n    retry:\n      attempts: 2\n    apiKey:",
