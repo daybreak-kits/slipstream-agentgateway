@@ -19,9 +19,13 @@ export function PricingTab() {
   const canReadPrices = can("prices:read");
   const canReadPublicModels = can("public_models:read");
 
+  // W11 票86 一屏布局：页签条与说明行固定，三段价目（上游进价 / 缓存价 / 公开售价）
+  // 在页签内部的滚动区里排布——三段表格不可能同时塞进一屏，所以把滚动收进页签，
+  // main 不再整页滚动（来回切页签 main.clientHeight 恒定）；每张表自己的表体滚动与
+  // 横向滚动仍在表格内部，分页跟随各自分段。
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <p className="text-2sm text-faint">
           上游进价与倍率是计费的现行权威（ADR-020）；公开模型售价按成员加权派生，只读。
         </p>
@@ -32,23 +36,28 @@ export function PricingTab() {
         />
       </div>
 
-      <UpstreamPricesSection />
-      {canReadPrices ? (
-        <CachePricesSection />
-      ) : (
-        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
-          当前账号没有 <span className="font-medium text-body">prices:read</span>{" "}
-          权限：缓存价由后端裁剪，不展示。
-        </p>
-      )}
-      {canReadPublicModels ? (
-        <PublicPricesSection />
-      ) : (
-        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
-          当前账号没有 <span className="font-medium text-body">public_models:read</span>{" "}
-          权限：公开模型售价不展示。
-        </p>
-      )}
+      <div
+        data-slot="pricing-sections"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [&_.table-responsive]:max-h-[min(var(--table-responsive-max-height),30vh)]"
+      >
+        <UpstreamPricesSection />
+        {canReadPrices ? (
+          <CachePricesSection />
+        ) : (
+          <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+            当前账号没有 <span className="font-medium text-body">prices:read</span>{" "}
+            权限：缓存价由后端裁剪，不展示。
+          </p>
+        )}
+        {canReadPublicModels ? (
+          <PublicPricesSection />
+        ) : (
+          <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+            当前账号没有 <span className="font-medium text-body">public_models:read</span>{" "}
+            权限：公开模型售价不展示。
+          </p>
+        )}
+      </div>
     </div>
   );
 }

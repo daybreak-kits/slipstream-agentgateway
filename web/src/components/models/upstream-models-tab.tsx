@@ -458,13 +458,15 @@ export function UpstreamModelsTab() {
     </>
   ) : null;
 
+  // W11 票86 一屏布局：说明行固定，模型表吃剩余高度并在表体内部滚动（分页贴底）。
   return (
-    <div className="space-y-3">
-      <p className="text-2xs text-faint">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <p className="shrink-0 text-2xs text-faint">
         关闭是人工长期措施，冷却到期自动恢复。
         {ENABLE_SEMANTICS_NOTE}
       </p>
       <ModelsTable<UpstreamModel>
+        fill
         columns={columns}
         rows={rows}
         rowHeight="two-line"

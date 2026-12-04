@@ -434,71 +434,78 @@ export function PublicModelsTab() {
     </>
   ) : null;
 
+  // W11 票86 一屏布局：主表吃剩余高度并内部滚动，自动注册组固定在主表下方；
+  // 组展开后组内列表自己 max-h-72 内部滚动、空间不足时让主表压缩，页面不产生整体滚动。
   return (
-    <div className="space-y-3">
-      <p className="text-2xs text-faint">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <p className="shrink-0 text-2xs text-faint">
         公开模型是运营对外发放的别名：策略 + 成员（priority / weight）+
         启停。可用性措施（冷却/周期）只作用于上游模型（ADR-025），行内「编辑」进入整页编辑器合并维护成员。
       </p>
-      <ModelsTable<PublicModel>
-        columns={columns}
-        rows={rows}
-        rowHeight="two-line"
-        totalCount={total}
-        loading={q.isPending}
-        error={q.isError ? (q.error as Error).message : null}
-        onRetry={() => void q.refetch()}
-        // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
-        rowTone={modelRowTone}
-        storageKey="slipstream.cols.models"
-        tabKey="public"
-        searchText={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="搜索公开名或备注"
-        toolbarEnd={toolbarEnd}
-        emptyText={autoGroupVisible(autoCount) ? "还没有手工新建的公开模型" : "还没有公开模型"}
-        emptyDescription={
-          autoGroupVisible(autoCount)
-            ? "自动注册的直连别名在下方「自动注册」组里；手工公开模型是对外发放的别名，由上游模型组成并配价。"
-            : "公开模型是对外发放的别名，由上游模型组成并配价；先在「上游模型」页登记模型，再新建公开模型。"
-        }
-        emptyAction={
-          canCreate ? (
-            <Button variant="outline" size="sm" onClick={() => navigate("/models/public/new")}>
-              新建公开模型
-            </Button>
-          ) : undefined
-        }
-        onClearFilters={() => {
-          setSearch("");
-          setOffset(0);
-        }}
-        onRowClick={canWrite ? openEditor : undefined}
-        server={{
-          offset,
-          pageSize,
-          total,
-          totalCapped,
-          sort,
-          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
-          onSortChange: (next) => {
-            setSort(next);
+      {/* 主表保底 16rem：组展开把剩余高度吃掉时，主表仍留得下筛选行 + 约三行表体 + 分页；
+          组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
+      <div className="flex min-h-64 flex-1 flex-col">
+        <ModelsTable<PublicModel>
+          fill
+          columns={columns}
+          rows={rows}
+          rowHeight="two-line"
+          totalCount={total}
+          loading={q.isPending}
+          error={q.isError ? (q.error as Error).message : null}
+          onRetry={() => void q.refetch()}
+          // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
+          rowTone={modelRowTone}
+          storageKey="slipstream.cols.models"
+          tabKey="public"
+          searchText={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="搜索公开名或备注"
+          toolbarEnd={toolbarEnd}
+          emptyText={autoGroupVisible(autoCount) ? "还没有手工新建的公开模型" : "还没有公开模型"}
+          emptyDescription={
+            autoGroupVisible(autoCount)
+              ? "自动注册的直连别名在下方「自动注册」组里；手工公开模型是对外发放的别名，由上游模型组成并配价。"
+              : "公开模型是对外发放的别名，由上游模型组成并配价；先在「上游模型」页登记模型，再新建公开模型。"
+          }
+          emptyAction={
+            canCreate ? (
+              <Button variant="outline" size="sm" onClick={() => navigate("/models/public/new")}>
+                新建公开模型
+              </Button>
+            ) : undefined
+          }
+          onClearFilters={() => {
+            setSearch("");
             setOffset(0);
-          },
-          search,
-          onSearchChange: (value) => {
-            setSearch(value);
-            setOffset(0);
-          },
-          searchPlaceholder: "搜索公开名或备注",
-          hasActiveFilters: search.trim() !== "",
-          onOffsetChange: setOffset,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setOffset(0);
-          },
-        }}
-      />
+          }}
+          onRowClick={canWrite ? openEditor : undefined}
+          server={{
+            offset,
+            pageSize,
+            total,
+            totalCapped,
+            sort,
+            sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+            onSortChange: (next) => {
+              setSort(next);
+              setOffset(0);
+            },
+            search,
+            onSearchChange: (value) => {
+              setSearch(value);
+              setOffset(0);
+            },
+            searchPlaceholder: "搜索公开名或备注",
+            hasActiveFilters: search.trim() !== "",
+            onOffsetChange: setOffset,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setOffset(0);
+            },
+          }}
+        />
+      </div>
       {/* W11 票82：自动注册行收成一个默认折叠的组——手工编排的模型在前，自动行在组里；
           搜索时强制展开并命中，被关闭的自动行也留在组里。关闭态由行色 + 状态图标表达，
           不加徽章、不改「关闭/启用」按钮文案（用户明确按钮颜色/图标/文字已经说明状态）。 */}
@@ -506,9 +513,11 @@ export function PublicModelsTab() {
         <section
           data-slot="auto-models-group"
           aria-label="自动注册的公开模型"
-          className="rounded-lg border border-border bg-surface"
+          // min-h-0 让组在高度不足时可以被压缩（组内列表随之变矮并自己滚），
+          // shrink-0 的页头留在顶部；max-h 由组内列表的 max-h-72 决定。
+          className="flex min-h-0 flex-col rounded-lg border border-border bg-surface"
         >
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 py-1.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 py-1.5">
             <Button
               variant="ghost"
               size="sm"
@@ -536,7 +545,7 @@ export function PublicModelsTab() {
             </span>
           </div>
           {autoExpanded ? (
-            <div className="border-t border-border">
+            <div className="flex min-h-0 flex-col border-t border-border">
               {qAuto.isError ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-2 text-2sm">
                   <span className="text-danger-text">
@@ -557,7 +566,7 @@ export function PublicModelsTab() {
               ) : autoRows.length === 0 ? (
                 <p className="px-3 py-2 text-2sm text-faint">没有匹配的自动注册行。</p>
               ) : (
-                <ul data-slot="auto-models-list" className="max-h-72 overflow-y-auto py-1">
+                <ul data-slot="auto-models-list" className="max-h-72 min-h-0 overflow-y-auto py-1">
                   {autoRows.map((row) => (
                     <li key={row.id} data-slot="auto-model-row" data-model-id={row.id}>
                       <div

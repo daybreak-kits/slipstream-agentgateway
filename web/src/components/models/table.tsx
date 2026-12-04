@@ -109,6 +109,12 @@ interface ModelsTableProps<T> {
   server?: ModelTableServer;
   /** W10 票67：两行式列表的行高 52px；默认保持紧凑 h-8（32px）。 */
   rowHeight?: TableRowHeight;
+  /**
+   * W11 票86：填满剩余高度模式。根节点变纵向 flex，表体在 min-h-0 flex-1 区域内
+   * 自己滚动（表头吸顶），筛选行与分页 shrink-0 固定在滚动区上下；不传时保持既有
+   * 自适应高度（table-responsive 的 max-height），其他模型的调用不受影响。
+   */
+  fill?: boolean;
 }
 
 type ColsMap = Record<string, string[]>;
@@ -166,6 +172,7 @@ export function ModelsTable<T>({
   layout = "auto",
   server,
   rowHeight = "default",
+  fill = false,
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
@@ -237,8 +244,8 @@ export function ModelsTable<T>({
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
+      <div className={cn("flex flex-wrap items-center gap-2", fill && "shrink-0")}>
         <Input
           value={searchValue}
           onChange={(event) => onSearchInput(event.target.value)}
@@ -289,8 +296,14 @@ export function ModelsTable<T>({
           </DropdownMenu>
         </div>
       </div>
-      {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
-      <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
+      {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
+          fill 模式（票 86）不再用 table-responsive 的 max-height，改由 flex-1 min-h-0 吃掉剩余高度。 */}
+      <TableWrap
+        className={cn(
+          "rounded-lg border border-border bg-surface",
+          fill ? "min-h-0 flex-1 overflow-y-auto" : "table-responsive overflow-y-auto",
+        )}
+      >
         <Table fixed={fixedLayout}>
           <THead>
             <tr>
@@ -449,7 +462,7 @@ export function ModelsTable<T>({
           setPageSize(size);
           setPageIndex(1);
         }}
-        className="rounded-lg border border-border bg-surface"
+        className={cn("rounded-lg border border-border bg-surface", fill && "shrink-0")}
       />
     </div>
   );
