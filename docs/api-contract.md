@@ -628,10 +628,10 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 
 #### 价目 JSON 导入/导出（ADR-020）
 
-数据源=**上游模型行**（`cost_input_per_1m` / `cost_output_per_1m` / `markup`，现行权威），两请求体同构。
-**v1 不含缓存价**：缓存价在上游模型行的 `cache_read_per_1m` / `cache_write_per_1m` 列维护，导出文件 `meta.cache_prices` 恒为
-`"not_included_v1"`。金额为字符串（成本 6 位小数，倍率 4 位小数）；未配价导出为 `null`。无 `billing:cost`
-权限的调用方，导出响应中成本/倍率键被中央过滤整体剔除（§0.5）。
+数据源=**上游模型行**（`cost_input_per_1m` / `cost_output_per_1m` / `cache_read_per_1m` / `cache_write_per_1m` / `markup`，现行权威），两请求体同构。
+**缓存价随模型行走**：导出文件每行带 `cache_read_per_1m` / `cache_write_per_1m`，`meta.cache_prices` 恒为
+`"on_model_row"`；导入同样接受这两列（缺省/空值=不动该项）。金额为字符串（成本 6 位小数，倍率 4 位小数）；
+未配价导出为 `null`。无 `billing:cost` 权限的调用方，导出响应中成本/倍率键（含缓存价）被中央过滤整体剔除（§0.5）。
 
 **GET /api/v1/prices/export**（权限 `upstream_models:read`）：
 
@@ -639,10 +639,11 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 {
   "schema_version": 1,
   "exported_at_ms": 1731974400000,
-  "meta": {"cache_prices": "not_included_v1"},
+  "meta": {"cache_prices": "on_model_row"},
   "upstream_models": [
     {"id": "umdl_01", "name": "glm-5.3", "model_type": "chat",
-     "cost_input_per_1m": "2.000000", "cost_output_per_1m": "8.000000", "markup": "1.2000"}
+     "cost_input_per_1m": "2.000000", "cost_output_per_1m": "8.000000",
+     "cache_read_per_1m": null, "cache_write_per_1m": null, "markup": "1.2000"}
   ]
 }
 ```
@@ -653,7 +654,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
   必填非空数组；未知键 → 422）。
 - 定位：每行**按 id 优先**匹配既有 upstream_model；无 id 才按 name，重名歧义即错（同名模型跨上游合法，
   请用导出文件里的 id）。id 存在但查不到 → 未知模型错误，**不会回退按 name 匹配**。
-- 校验（与单行编辑同界）：cost ≥ 0（未配价行为 `null`）；markup ∈ (0,100]（复用 `validate_markup`）。
+- 校验（与单行编辑同界）：cost 与缓存价 ≥ 0（未配价行为 `null`）；markup ∈ (0,100]（复用 `validate_markup`）。
   **空白字段（缺省 / `null` / `""`）= 不动该项**（与前端批量改价「留空」语义一致）；清除某字段定价请走
   模型行 PATCH（显式 null=清为未配价）。
 - 可选并发保护（W8）：行里可带 `version`（模型行当前版本号；「批量改价」弹窗按 id 逐行带上，JSON 文件

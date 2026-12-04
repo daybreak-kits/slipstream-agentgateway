@@ -150,7 +150,7 @@ export function CachePricesSection() {
           <h2 className="text-sm font-semibold text-title">缓存价</h2>
           <p className="mt-1 text-2xs text-faint">
             缓存读 / 写单价挂在模型行（cache_read_per_1m /
-            cache_write_per_1m），保存后新请求按新价计费； JSON 导入导出（v1）不含缓存价。
+            cache_write_per_1m），保存后新请求按新价计费；价目 JSON 的导出与导入同样读写这两列。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

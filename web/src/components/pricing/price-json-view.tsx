@@ -139,8 +139,8 @@ export function PriceJsonView({
       ) : null}
 
       <p className="text-2xs text-faint">
-        JSON 与「导出 JSON」同形状（schema_version=1，v1
-        不含缓存价）；保存复用整批导入端点，任一行校验失败整批不生效。
+        JSON 与「导出
+        JSON」同形状（schema_version=1，含缓存价）；保存复用整批导入端点，任一行校验失败整批不生效。
       </p>
     </div>
   );

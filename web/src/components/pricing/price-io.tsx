@@ -57,7 +57,7 @@ export function PriceIoActions({
     },
     onSuccess: (file) => {
       toast.success("价目已导出", {
-        description: "共 " + file.upstream_models.length + " 个上游模型（v1 不含缓存价）",
+        description: "共 " + file.upstream_models.length + " 个上游模型（含缓存价）",
       });
     },
   });
@@ -172,8 +172,8 @@ function ImportDialog({
             <DialogTitle>导入价目 JSON</DialogTitle>
           </DialogHeader>
           <p className="text-2xs text-faint">
-            与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。v1
-            不含缓存价，缓存价在上方编辑。
+            与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。缓存价
+            也在行内（cache_read_per_1m / cache_write_per_1m）。
           </p>
 
           <input

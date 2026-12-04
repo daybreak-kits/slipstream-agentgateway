@@ -10,7 +10,7 @@ import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 /** 价目导出行：契约 PriceExportOut.upstream_models 的行（v1 只含模型行进价）。 */
 export type PriceExportRow = PriceExportRowOut;
 
-/** GET /api/v1/prices/export 的响应：价目 JSON 导出文件（v1 不含缓存价）。 */
+/** GET /api/v1/prices/export 的响应：价目 JSON 导出文件（含模型行上的缓存价）。 */
 export type PriceExportFile = PriceExportOut;
 
 /**
