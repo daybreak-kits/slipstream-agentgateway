@@ -1,8 +1,8 @@
 /**
  * 上游渠道领域的 typed operations（W4 票04）。
  *
- * 页面只调用这里的语义方法：URL/query/响应信封不进页面，HTTP 与内存适配器
- * 各自实现同一份接口（见 control-plane/http-adapter.ts、memory-adapter.ts）。
+ * 页面只调用这里的语义方法：URL/query/响应信封不进页面，由 control-plane/http-adapter.ts
+ * 实现；页面只通过这里的方法调用。
  * 请求体与响应类型一律来自 web/src/generated/contract.ts 的生成契约；下面这些
  * 导出名是页面沿用的语义别名，不是手写线缆形状。
  */

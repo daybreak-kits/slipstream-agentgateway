@@ -2418,38 +2418,6 @@ check(
   },
 );
 
-check("mock：多尝试失败行与行级错误摘要可用于演示路由链", async () => {
-  const { createMemoryLogs } = await load("/src/lib/control-plane/memory-logs.ts");
-  const logs = createMemoryLogs();
-  const page = await logs.list({
-    query: "",
-    pageSize: 200,
-    offset: 0,
-    sort: "started_at",
-    order: "desc",
-  });
-  const withChain = page.items.find((item) => item.has_attempts && item.http_status >= 400);
-  expect(Boolean(withChain), "mock 必须有一行上游失败但带 attempts 的日志");
-  expect(withChain.attempts_count > 0, "失败行的 attempts_count 必须 > 0");
-  const chain = await logs.attempts(withChain.event_id);
-  expect(
-    chain.attempts.length === withChain.attempts_count,
-    "mock 尝试链长度必须与 attempts_count 一致",
-  );
-  const { rowErrorText } = await load("/src/components/logs/error-summary.ts");
-  const lastFailed = [...chain.attempts].reverse().find((attempt) => attempt.status_code >= 400);
-  expect(Boolean(lastFailed), "mock 尝试链必须包含失败尝试");
-  expect(withChain.error === "", "带尝试链的失败行 error 只保留原始日志文本，UI 摘要由前端拼装");
-  const composed = rowErrorText(withChain);
-  expect(
-    composed === "upstream " + lastFailed.status_code + ": " + lastFailed.error_message,
-    "行级错误摘要必须由前端从 last_failure_* 事实字段拼装，实际：" + composed,
-  );
-  const noChain = page.items.find((item) => !item.has_attempts);
-  expect(Boolean(noChain), "mock 必须保留无 attempts 的历史行（显示无链路记录）");
-  expect(noChain.attempts_count === 0, "无 attempts 行的 attempts_count 必须是 0");
-});
-
 check("金额：全站组件不再出现 6 位小数格式化", () => {
   const bad = [];
   for (const file of sourceFiles()) {
@@ -2823,9 +2791,7 @@ check("分流图隐藏阶段：前端不做跨接重连，隐藏集合作为后�
   includesAll(panel, ["hiddenStages", "collapse: hiddenStages"], "看板 hiddenStages 接线");
 });
 
-check("分流图隐藏阶段：mock 按路径投影 collapse（W6 票 17），隐藏到两段即禁用请求", () => {
-  const mocks = read("src/lib/control-plane/memory/report-fixtures.ts");
-  includesAll(mocks, ["FLOW_PATHS", "flowChainOf", "flowMatchNodes"], "mock 路径投影与闭包复用");
+check("分流图隐藏阶段：至少保留两个可见阶段，否则禁用 flow 请求", () => {
   const panel = read("src/components/dashboard/trend-panel.tsx");
   expect(
     /FLOW_STAGES\.length - hiddenStages\.length >= 2/.test(panel),

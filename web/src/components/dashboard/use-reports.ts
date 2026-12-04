@@ -27,8 +27,8 @@ import type {
  * 全部报表 hooks 都把 react-query 的 queryFn signal 透传给用户平台（AbortController）：
  * 换区间/换维度/换指标时旧请求立刻取消，连点不排队（W6 验收流程 4）。
  *
- * W4 票04：页面/hook 不再判断 mock、不拼 URL——数据来自 control-plane 的 reports 操作，
- * 适配器（HTTP / 内存）在组合根按 VITE_MOCK 选择。
+ * W4 票04：页面/hook 不拼 URL——数据来自 control-plane 的 reports 操作，
+ * HTTP 适配器只在组合根装配。
  */
 
 /** 展示层时间窗 → 操作层参数（query 串由适配器生成）。 */

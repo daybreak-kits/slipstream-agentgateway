@@ -24,7 +24,7 @@ import {
 } from "@/components/playground/sessions";
 import { Button } from "@/components/ui/button";
 import type { LogRow } from "@/components/logs/types";
-import { controlPlane, isMockMode } from "@/lib/control-plane";
+import { controlPlane } from "@/lib/control-plane";
 import { formatDuration } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
@@ -224,7 +224,6 @@ export function PlaygroundPage() {
       startedAt: number,
       usage: PlaygroundUsage,
     ) => {
-      if (isMockMode) return;
       try {
         const page = await controlPlane.logs.list({
           query: "",
@@ -703,7 +702,6 @@ export function PlaygroundPage() {
             value={params}
             onChange={setParams}
             disabled={streaming}
-            mockMode={isMockMode}
             onOpenModels={() => setModelDialogOpen(true)}
             modelInfo={activeModelInfo}
           />

@@ -36,10 +36,29 @@ export const PAGE_LOADERS: Record<PageModule, () => Promise<{ default: PageCompo
   ops_settings: () => import("@/pages/ops_settings").then((m) => ({ default: m.OpsSettingsPage })),
 };
 
-/** React.lazy 版页面表（首帧仍由 Suspense 兜底）。 */
-export const PAGE_MODULES = Object.fromEntries(
-  Object.entries(PAGE_LOADERS).map(([page, load]) => [page, lazy(load)]),
-) as Record<PageModule, LazyExoticComponent<PageComponent>>;
+/**
+ * React.lazy 版页面表（首帧仍由 Suspense 兜底）。
+ *
+ * 逐页显式登记，不用 Object.fromEntries 批量生成：页面清单要能被静态审阅，
+ * 但 loader 仍是动态 import，路由分包不变。
+ */
+export const PAGE_MODULES = {
+  login: lazy(PAGE_LOADERS.login),
+  "not-found": lazy(PAGE_LOADERS["not-found"]),
+  "quick-start": lazy(PAGE_LOADERS["quick-start"]),
+  dashboard: lazy(PAGE_LOADERS.dashboard),
+  logs: lazy(PAGE_LOADERS.logs),
+  playground: lazy(PAGE_LOADERS.playground),
+  models: lazy(PAGE_LOADERS.models),
+  upstreams: lazy(PAGE_LOADERS.upstreams),
+  upstream_detail: lazy(PAGE_LOADERS.upstream_detail),
+  client_keys: lazy(PAGE_LOADERS.client_keys),
+  audits: lazy(PAGE_LOADERS.audits),
+  "gateway-policies": lazy(PAGE_LOADERS["gateway-policies"]),
+  users: lazy(PAGE_LOADERS.users),
+  settings: lazy(PAGE_LOADERS.settings),
+  ops_settings: lazy(PAGE_LOADERS.ops_settings),
+} satisfies Record<PageModule, LazyExoticComponent<PageComponent>>;
 
 /**
  * 预取一个页面模块：与启动请求并发发出。失败不打扰用户——真正的 lazy 加载

@@ -14,14 +14,12 @@ cd ../api && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory -
 npm run dev        # http://localhost:5173
 ```
 
-后端未就绪时可演示：`.env.example` 里有 `VITE_MOCK=1`，复制为 `.env` 即启用内存演示数据（侧栏顶栏会显示「Mock 演示」徽章）。置 `0` 或删掉则直连用户平台。
 
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `VITE_API_BASE` | 空（同源） | 用户平台 API 地址。单端口部署留空走相对路径；独立 dev/分离部署时设为用户平台地址（如 `http://localhost:3700`）。**只允许打 3700 用户平台**；3600 是基座网关入口，3691 / 1900x 是生产实例，前端一律不碰 |
-| `VITE_MOCK` | 未设置=直连 | `1` / `true` 时组合根切到 `src/lib/control-plane/memory-*` 内存适配器（离线演示数据） |
 
 ## 脚本
 
@@ -44,7 +42,7 @@ src/
 ├─ types.ts                  仍手写的领域响应类型（wire 契约以 generated/contract.ts 为准）
 ├─ lib/
 │  ├─ control-plane/         类型化用户平台操作层（组合根 index、operations/ 按域、
-│  │                          http-adapter、memory-adapter、errors、内存 fixtures）
+│  │                          http-adapter、errors）
 │  ├─ transforms/            改写规则的纯逻辑：wire 文档/中文词表/JSON 校验（document）
 │  │                         与样例粘贴解析（sample），可视化与 JSON 视图共用同一份文档
 │  ├─ theme.ts               深浅色（localStorage + .dark class，index.html 反闪烁）

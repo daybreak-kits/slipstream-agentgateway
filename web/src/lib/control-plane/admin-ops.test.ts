@@ -18,9 +18,6 @@ import {
   createHttpUsers,
 } from "./http-adapter";
 import type { HttpRequest, HttpRequester } from "./http-adapter";
-import { createMemoryAudits } from "./memory-audits";
-import { createMemoryPlayground } from "./memory-playground";
-import { createMemorySystem } from "./memory-system";
 import type { PolicyConfig } from "./operations/governance";
 
 function capture() {
@@ -88,31 +85,5 @@ describe("HTTP 适配器：管理域操作映射（URL/query 细节留在这一�
     const presets = capture();
     await createHttpReports(presets.request).overview({ kind: "range", value: "7d" });
     expect(presets.calls[0]!.path).toBe("/api/v1/reports/overview");
-  });
-});
-
-describe("内存适配器：审计/Playground/系统状态离线行为", () => {
-  it("审计按 actor/action 子串过滤并分页", async () => {
-    const audits = createMemoryAudits();
-    const page = await audits.list({ pageSize: 2, offset: 0 });
-    expect(page.total).toBeGreaterThan(2);
-    expect(page.items).toHaveLength(2);
-    const adminRows = await audits.list({ pageSize: 100, offset: 0, actor: "admin" });
-    expect(adminRows.items.every((row) => row.actor.includes("admin"))).toBe(true);
-    const configRows = await audits.list({ pageSize: 100, offset: 0, action: "config." });
-    expect(configRows.items.length).toBeGreaterThan(0);
-    expect(configRows.items.every((row) => row.action.includes("config."))).toBe(true);
-  });
-
-  it("Playground 我的模型返回参数合集", async () => {
-    const models = (await createMemoryPlayground().myModels()).items;
-    expect(models.length).toBeGreaterThan(0);
-    expect(models[0]!.parameters.max_input_tokens).toBeGreaterThan(0);
-  });
-
-  it("系统状态：离线演示无待推送提醒", async () => {
-    const status = await createMemorySystem().status();
-    expect(status.notices).toHaveLength(0);
-    expect(status.backend_version.length).toBeGreaterThan(0);
   });
 });

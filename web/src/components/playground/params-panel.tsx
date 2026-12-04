@@ -29,7 +29,6 @@ export interface ParamsPanelProps {
   value: PlaygroundParamsState;
   onChange: (next: PlaygroundParamsState) => void;
   disabled: boolean;
-  mockMode: boolean;
   onOpenModels: () => void;
   /** W4-H：当前选中公开模型的参数合集（GET /api/v1/my/models，登录即可）；无数据时整块隐藏。 */
   modelInfo?: MyModelOut | null;
@@ -178,7 +177,6 @@ export function ParamsPanel({
   value,
   onChange,
   disabled,
-  mockMode,
   onOpenModels,
   modelInfo,
 }: ParamsPanelProps) {
@@ -197,7 +195,6 @@ export function ParamsPanel({
       <Card className="flex h-full min-h-0 flex-col">
         <CardHeader className="flex-row items-center gap-2 pb-2">
           <CardTitle className="text-sm">参数</CardTitle>
-          {mockMode ? <Badge tone="warning">Mock 演示</Badge> : null}
           <Badge tone={value.streaming ? "primary" : "neutral"} className="ml-auto">
             {value.streaming ? "流式" : "整段"}
           </Badge>

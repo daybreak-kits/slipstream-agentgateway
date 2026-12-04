@@ -9,9 +9,6 @@ export interface OperationOptions {
 /** 列表总数封顶（票 52 / W3）：使用日志、账本这类大表数到 1 万就停，total 的含义变为「不少于」。 */
 export const LIST_TOTAL_CAP = 10_000;
 
-/** 列表默认每页条数：与后端 PAGE_SIZE_TIERS 的默认档一致。 */
-export const DEFAULT_LIST_PAGE_SIZE = 50;
-
 /**
  * 列表信封（W3 甲-2 的统一响应）：每个列表接口都回这个形状。
  *
@@ -78,63 +75,4 @@ export function listQueryString(query?: ListQuery): string {
   }
   const text = params.toString();
   return text === "" ? "" : "?" + text;
-}
-
-function compareValues(left: unknown, right: unknown): number {
-  const leftEmpty = left === undefined || left === null;
-  const rightEmpty = right === undefined || right === null;
-  if (leftEmpty && rightEmpty) return 0;
-  if (leftEmpty) return 1;
-  if (rightEmpty) return -1;
-  if (typeof left === "number" && typeof right === "number") return left - right;
-  if (typeof left === "boolean" && typeof right === "boolean") return Number(left) - Number(right);
-  const a = String(left);
-  const b = String(right);
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** 按「列名.方向」稳定排序：同值保持原顺序（账本同毫秒多行不跳动）。 */
-function sortRows<T>(rows: T[], sort: string): T[] {
-  const [rawColumn, rawDirection] = sort.split(".");
-  const column = rawColumn ?? "";
-  const direction = rawDirection === "desc" ? -1 : 1;
-  return rows
-    .map((row, index) => ({ row, index }))
-    .sort((left, right) => {
-      const a = (left.row as Record<string, unknown>)[column];
-      const b = (right.row as Record<string, unknown>)[column];
-      const compared = compareValues(a, b);
-      return compared === 0 ? left.index - right.index : compared * direction;
-    })
-    .map((entry) => entry.row);
-}
-
-/**
- * 内存适配器按服务端语义取一页（票 52）：关键词、排序、翻页、总数封顶都在这里，
- * 与 HTTP 适配器的行为保持同一口径。searchText 指定关键词匹配的文本列，缺省用整行 JSON。
- */
-export function paginateRows<T>(
-  rows: T[],
-  query: ListQuery = {},
-  searchText?: (row: T) => string,
-): ListEnvelope<T> {
-  const keyword = query.q?.trim().toLowerCase() ?? "";
-  const filtered = keyword
-    ? rows.filter((row) => {
-        const text = searchText ? searchText(row) : JSON.stringify(row);
-        return text.toLowerCase().includes(keyword);
-      })
-    : rows;
-  const sorted = query.sort ? sortRows(filtered, query.sort) : filtered;
-  const total = Math.min(sorted.length, LIST_TOTAL_CAP);
-  const offset = Math.max(0, query.offset ?? 0);
-  const pageSize = Math.max(1, query.pageSize ?? DEFAULT_LIST_PAGE_SIZE);
-  const items = sorted.slice(offset, offset + pageSize);
-  const consumed = offset + items.length;
-  return {
-    items,
-    total,
-    total_capped: sorted.length > LIST_TOTAL_CAP,
-    next_offset: consumed < total ? consumed : null,
-  };
 }

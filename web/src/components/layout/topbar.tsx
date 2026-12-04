@@ -39,7 +39,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
-import { API_BASE_LABEL, isMockMode } from "@/lib/control-plane";
+import { API_BASE_LABEL } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -142,11 +142,6 @@ export function Topbar({
         <span className="truncate font-medium text-title">{title}</span>
       </nav>
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {isMockMode ? (
-          <Badge tone="warning" className="hidden md:inline-flex">
-            Mock 演示
-          </Badge>
-        ) : null}
         <span className="hidden text-2xs text-faint xl:inline">
           {API_BASE_LABEL.replace("https://", "").replace("http://", "")}
         </span>

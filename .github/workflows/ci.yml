@@ -135,12 +135,12 @@ jobs:
         working-directory: web
         run: npm test
 
-      - name: Contract checks (UI foundation / semantic dirty / flow mock)
+      - name: Contract checks (UI foundation / semantic dirty / flow search)
         working-directory: web
         run: |
           node scripts/check-ui-foundation.mjs
           node scripts/check-semantic-dirty.mjs
-          node scripts/check-flow-mock.mjs
+          node scripts/check-flow-search.mjs
 
       - name: Build
         working-directory: web
