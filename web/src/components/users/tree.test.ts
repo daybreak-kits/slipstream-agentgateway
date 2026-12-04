@@ -16,8 +16,10 @@ function node(id: string, parent: string | null): UserTreeNode {
     depth: parent === null ? 0 : 1,
     direct_children: 0,
     subtree_size: 1,
+    key_count: 0,
     created_at_ms: 0,
     updated_at_ms: 0,
+    version: 1,
   };
 }
 

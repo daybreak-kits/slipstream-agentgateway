@@ -210,7 +210,7 @@ export function mockTimeseries(
       tokens: mTokens,
       cost_micro: mCost,
       charge_micro: mCharge,
-      totals: metric === "money" ? { cost_micro: mCost, charge_micro: mCharge } : undefined,
+      totals: metric === "money" ? { cost_micro: mCost, charge_micro: mCharge } : null,
     };
   });
   const metricTotal = members.reduce((sum, member) => sum + member.total, 0);

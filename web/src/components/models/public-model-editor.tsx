@@ -44,8 +44,17 @@ const NEW_PUBLIC_MODEL: PublicModel = {
   routing_mode: "failover",
   note: "",
   enabled: true,
-  created_at_ms: 0,
+  // 只读派生列在新建态给空值：表单只读写下面这几个可编辑字段。
+  auto_generated: false,
+  disabled_by_upstream: false,
+  cooldown_until_ms: 0,
+  availability: { state: "normal", cooldown_until_ms: 0, window_skip_until_ms: 0 },
+  target_count: 0,
   targets: [],
+  created_at_ms: 0,
+  version: 0,
+  updated_at_ms: 0,
+  window_skip: null,
 };
 
 export function PublicModelEditor({ id }: { id: string }) {

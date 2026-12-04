@@ -663,7 +663,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     masked: key.masked,
     createdText: formatDateTime(key.created_at_ms, timezone),
     lastTest: key.last_test,
-    lastTestAtMs: key.last_test_at_ms,
+    lastTestAtMs: key.last_test_at_ms ?? 0,
     pending: false,
   }));
 

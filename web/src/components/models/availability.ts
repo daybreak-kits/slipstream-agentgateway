@@ -96,21 +96,28 @@ export function parseSchedule(scheduleJson: string | null): ScheduleWindow[] {
   }
 }
 
+/** 契约里 recurrence 是 string|null 列（人工关闭的 ban 规则没有重现方式）；
+ *  界面四档词表在边界收窄一次，未知/缺省按单次处理。 */
+export function asCooldownRecurrence(value: string | null | undefined): CooldownRecurrence {
+  return value === "daily" || value === "weekly" || value === "monthly" ? value : "once";
+}
+
 /** Human summary of a rule: once shows its deadline, periodic shows recurrence + window. */
 export function ruleSummary(rule: AvailabilityRule): string {
   if (rule.kind === "ban") return "关闭（人工）";
-  if (rule.recurrence === "once") {
+  const recurrence = asCooldownRecurrence(rule.recurrence);
+  if (recurrence === "once") {
     return rule.expires_at_ms ? "单次至 " + fmtDeadline(rule.expires_at_ms) : "单次";
   }
   const window = parseSchedule(rule.schedule_json)[0];
   const span = window ? (window.start ?? "00:00") + " 至 " + (window.end ?? "23:59") : "";
-  let scopeText = RECURRENCE_LABELS[rule.recurrence];
-  if (rule.recurrence === "weekly" && window?.days?.length) {
+  let scopeText = RECURRENCE_LABELS[recurrence];
+  if (recurrence === "weekly" && window?.days?.length) {
     scopeText +=
       " " +
       window.days.map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)?.label ?? "?").join("/");
   }
-  if (rule.recurrence === "monthly" && window?.days_of_month?.length) {
+  if (recurrence === "monthly" && window?.days_of_month?.length) {
     scopeText += " " + window.days_of_month.join("/") + " 日";
   }
   return scopeText + (span ? " " + span : "");

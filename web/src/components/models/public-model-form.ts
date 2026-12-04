@@ -4,7 +4,7 @@ import {
   targetsPayload,
   validateMembers,
 } from "@/components/models/member-drafts";
-import { toInt } from "@/components/models/model-vocab";
+import { asRoutingMode, toInt } from "@/components/models/model-vocab";
 import type { PublicModel, RoutingMode } from "@/types";
 
 /**
@@ -45,7 +45,7 @@ export const PERMISSION_SCOPE: Record<(typeof SAVE_PERMISSIONS)[number], string>
 export function formOf(model: PublicModel): PublicModelForm {
   return {
     name: model.name,
-    routing_mode: model.routing_mode,
+    routing_mode: asRoutingMode(model.routing_mode),
     note: model.note ?? "",
     enabled: model.enabled,
     members: memberDraftsOf(model),

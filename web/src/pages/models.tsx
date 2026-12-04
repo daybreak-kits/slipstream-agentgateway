@@ -18,6 +18,8 @@ import {
   useBatchMutation,
 } from "@/components/models/availability";
 import {
+  asModelTypeSource,
+  asRoutingMode,
   isImageType,
   MODEL_TYPES,
   ROUTING_LABELS,
@@ -260,7 +262,7 @@ function UpstreamTab() {
         <div className="space-y-1">
           <Badge tone="info">{row.model_type}</Badge>
           <div className="text-2xs text-faint">
-            {TYPE_SOURCE_LABELS[row.model_type_source ?? "default"]}
+            {TYPE_SOURCE_LABELS[asModelTypeSource(row.model_type_source)]}
           </div>
           {isImageType(row.model_type) ? (
             <div className="text-2xs text-warning-text">AG 不记词元，无法计费</div>
@@ -673,7 +675,7 @@ function PublicTab() {
       // W8 票06：列里只留徽章；长解释进统一悬浮详情（hover/键盘/触屏三路可读），
       // 不再用第二行说明撑高表格行。
       cell: (row) => {
-        const routing = ROUTING_LABELS[row.routing_mode];
+        const routing = ROUTING_LABELS[asRoutingMode(row.routing_mode)];
         return (
           <HoverInfo
             side="top"

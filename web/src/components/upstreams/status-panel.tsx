@@ -99,13 +99,17 @@ export function UpstreamStatusPanel({
   showDraftHint: boolean;
 }) {
   const { mode: timezone } = useTimezone();
-  // upstream.last_probe 是列表摘要（无协议三字段/步骤）；运行时安全，读不到即为 undefined。
-  const view = (probe ?? upstream?.last_probe ?? null) as ProbeResultView | null;
-  const status = probeStatusView(view?.status);
+  // 本次实测是发现详情（DiscoverModelsOut，带协议三字段与步骤）；回退的 upstream.last_probe
+  // 是列表摘要（ProbeSummaryOut，只有 kind/status/http_status/latency_ms/model_count/tested_at_ms）。
+  const summary = upstream?.last_probe ?? null;
+  const status = probeStatusView(probe?.status ?? summary?.status);
   // 探测响应没带 protocol 时回退生效风格（api_style 永不落库为 auto）。
-  const protocol = view?.protocol ?? upstream?.api_style ?? null;
-  const protocolSource = view?.protocol_source ?? upstream?.api_style_source ?? null;
-  const hasSteps = Array.isArray(view?.probe_steps) && (view?.probe_steps?.length ?? 0) > 0;
+  const protocol = probe?.protocol ?? upstream?.api_style ?? null;
+  const protocolSource = probe?.protocol_source ?? upstream?.api_style_source ?? null;
+  const probeSteps = probe?.probe_steps ?? [];
+  const hasSteps = probeSteps.length > 0;
+  const latencyMs = probe?.latency_ms ?? summary?.latency_ms;
+  const testedAtMs = probe?.tested_at_ms ?? summary?.tested_at_ms ?? 0;
   // 密钥行落库的逐把测试（label 用密钥行备注补齐）；runtime 响应与落库内容一致。
   const keysQ = useQuery({
     queryKey: ["upstream-keys", upstream?.id ?? ""],
@@ -123,25 +127,27 @@ export function UpstreamStatusPanel({
       </CardHeader>
       <CardContent className="space-y-1 pt-0">
         <StatusRow label="最近探测">
-          {view ? (
+          {probe || summary ? (
             <span className="flex flex-wrap items-center gap-2">
               <Badge tone={status.tone}>{status.label}</Badge>
-              <span className="text-2xs text-faint">{probeKindLabel(view.kind)}</span>
+              <span className="text-2xs text-faint">
+                {probeKindLabel(probe?.kind ?? summary?.kind)}
+              </span>
             </span>
           ) : (
             <span className="text-faint">-</span>
           )}
         </StatusRow>
         <StatusRow label="耗时">
-          {view ? (
-            <span className="tnum">{view.latency_ms} ms</span>
+          {latencyMs !== undefined ? (
+            <span className="tnum">{latencyMs} ms</span>
           ) : (
             <span className="text-faint">-</span>
           )}
         </StatusRow>
         <StatusRow label="最近测试">
-          {view?.tested_at_ms ? (
-            <span className="tnum">{formatDateTime(view.tested_at_ms, timezone)}</span>
+          {testedAtMs > 0 ? (
+            <span className="tnum">{formatDateTime(testedAtMs, timezone)}</span>
           ) : (
             <span className="text-faint">-</span>
           )}
@@ -170,6 +176,7 @@ export function UpstreamStatusPanel({
             <ul className="space-y-1">
               {testedRows.map((row) => {
                 const result = row.last_test!;
+                const testedAt = row.last_test_at_ms ?? 0;
                 const label = keyLabelOf(result.key_id) || row.masked;
                 return (
                   <li key={row.id} className="flex flex-wrap items-center gap-2 text-2xs">
@@ -181,9 +188,9 @@ export function UpstreamStatusPanel({
                     ) : (
                       <Badge tone="danger">{result.error || "HTTP " + result.status_code}</Badge>
                     )}
-                    {row.last_test_at_ms > 0 ? (
+                    {testedAt > 0 ? (
                       <span className="tnum text-2xs text-faint">
-                        {formatDateTime(row.last_test_at_ms, timezone)}
+                        {formatDateTime(testedAt, timezone)}
                       </span>
                     ) : null}
                   </li>
@@ -197,15 +204,15 @@ export function UpstreamStatusPanel({
         {hasSteps ? (
           <StatusRow label="探测步骤">
             <div>
-              <ProbeStepsList steps={view?.probe_steps ?? []} />
-              <StepDetailList steps={view?.probe_steps ?? []} />
+              <ProbeStepsList steps={probeSteps} />
+              <StepDetailList steps={probeSteps} />
             </div>
           </StatusRow>
         ) : null}
-        {view?.message ? (
+        {probe?.message ? (
           <StatusRow label="结果说明">
-            <span className={view.status === "ok" ? "text-body" : "text-danger-text"}>
-              {view.message}
+            <span className={probe?.status === "ok" ? "text-body" : "text-danger-text"}>
+              {probe.message}
             </span>
           </StatusRow>
         ) : null}
@@ -214,7 +221,7 @@ export function UpstreamStatusPanel({
             连接地址已修改未保存；测试连接与获取模型使用已保存的地址执行。
           </p>
         ) : null}
-        {!view && testedRows.length === 0 ? (
+        {!probe && !summary && testedRows.length === 0 ? (
           <p className="py-2 text-2xs text-faint">
             还没有探测记录；用页头「测试连接」逐把验证密钥连通性，结果会写库并在这里展示。
           </p>

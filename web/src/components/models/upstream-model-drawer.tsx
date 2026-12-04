@@ -19,6 +19,8 @@ import {
 import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field } from "@/components/models/field";
 import {
+  asModelTypeSource,
+  asParamsSource,
   MODEL_TYPES,
   parametersOf,
   toInt,
@@ -277,14 +279,14 @@ export function UpstreamModelDrawer({
   const { mode: timezone } = useTimezone();
   // W4-H：参数块来源徽章（manual / models.dev），随兑入结果与手改实时更新。
   const [paramsSource, setParamsSource] = useState<ModelParamsSource>(
-    initial?.params_source === "models.dev" ? "models.dev" : "manual",
+    asParamsSource(initial?.params_source),
   );
   const [reloadingLatest, setReloadingLatest] = useState(false);
   const formOfRow = (row: UpstreamModel | null): UpstreamFormState => ({
     upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
     name: row?.name ?? "",
     model_type: row?.model_type ?? "chat",
-    model_type_source: row?.model_type_source ?? "default",
+    model_type_source: asModelTypeSource(row?.model_type_source),
     parameters: parametersOf(row ?? {}),
     cost_input_per_1m: row?.cost_input_per_1m ?? "",
     cost_output_per_1m: row?.cost_output_per_1m ?? "",
@@ -447,7 +449,7 @@ export function UpstreamModelDrawer({
         });
         setForm(backfill);
         setBaseline(backfill);
-        setParamsSource(row.params_source === "models.dev" ? "models.dev" : "manual");
+        setParamsSource(asParamsSource(row.params_source));
         if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
       }
       const summary = adoptSummary(result);
@@ -470,7 +472,7 @@ export function UpstreamModelDrawer({
         const next = formOfRow(row);
         setForm(next);
         setBaseline(next);
-        setParamsSource(row.params_source === "models.dev" ? "models.dev" : "manual");
+        setParamsSource(asParamsSource(row.params_source));
         save.reset();
         availability.reset();
       },

@@ -86,7 +86,7 @@ describe("上游写入", () => {
     });
     expect(updated.name).toBe(original.name);
     expect(updated.enabled).toBe(false);
-    expect(JSON.parse(updated.transforms ?? "null")).toEqual({ request: [] });
+    expect(updated.transforms).toEqual({ request: [] });
   });
 
   it("batch enable/disable/delete 与 missing 汇总", async () => {
@@ -250,16 +250,28 @@ describe("模型发现与导入", () => {
 });
 
 describe("改写规则", () => {
-  it("getTransforms 返回 fixtures，saveTransforms 后可回读", async () => {
+  it("getTransforms 回读 fixtures 规则；GET 响应按契约补全缺省字段", async () => {
     const ops = memory.createMemoryUpstreams();
     const before = await ops.getTransforms("up_01");
     expect(before.upstream_id).toBe("up_01");
-    expect(before.transforms).toEqual(fixtures.sampleTransforms);
+    // 真实后端 GET 的 response_model 会把规则里没写的字段补成 null（upstreams.py:171-181），
+    // 这里同样按契约形状返回，界面拿到的是完整 TransformRuleOut。
+    expect(before.transforms?.request_headers).toMatchObject([
+      { op: "update", name: "x-trace", value: "slipstream", conditions: [] },
+    ]);
+    expect(before.transforms?.request_body).toMatchObject([
+      { op: "update", path: "temperature", value: "0.2" },
+      { op: "copy", source_path: "temperature", target_path: "top_p" },
+    ]);
+    expect(before.transforms?.request_headers?.[0]?.path).toBeNull();
+    expect(before.transforms?.response_headers).toEqual([]);
+    expect(before.transforms?.response_body).toEqual([]);
 
     const custom = { ...fixtures.sampleTransforms, request_headers: [] };
     await expect(ops.saveTransforms("up_01", custom)).resolves.toEqual({ saved: true });
     const after = await ops.getTransforms("up_01");
-    expect(after.transforms).toEqual(custom);
+    expect(after.transforms?.request_headers).toEqual([]);
+    expect(after.transforms?.request_body).toHaveLength(2);
   });
 
   it("previewTransforms 返回 before/after 示例", async () => {

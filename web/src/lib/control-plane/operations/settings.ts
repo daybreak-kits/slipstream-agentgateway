@@ -17,14 +17,7 @@ export interface SettingsSaveResult {
 
 /** 地址快照的来源码；后端新增来源时前端按未知来源兜底显示。 */
 export type SettingsAddressSource =
-  | "setting"
-  | "browser"
-  | "public"
-  | "deployment"
-  | "bind"
-  | "local"
-  | "disabled"
-  | "unavailable";
+  "setting" | "browser" | "public" | "deployment" | "bind" | "local" | "disabled" | "unavailable";
 
 /** GET /api/v1/settings/addresses 的一项：原始值、生效值与来源。 */
 export interface SettingsAddressItem {
@@ -43,10 +36,7 @@ export interface SettingsAddressSnapshot {
 }
 
 /** 连接测试只接受这三个设置键（W10 票 65）。 */
-export type SettingsAddressKey =
-  | "gateway_base_url"
-  | "gateway_internal_url"
-  | "gateway_admin_url";
+export type SettingsAddressKey = "gateway_base_url" | "gateway_internal_url" | "gateway_admin_url";
 
 export interface PasswordChangeResult {
   ok: boolean;
@@ -54,10 +44,10 @@ export interface PasswordChangeResult {
 }
 
 export interface SpendQuery {
-  range: string;
+  /** 契约里 range 是固定枚举（MySpendOut.range），前后端同一份词表。 */
+  range: MySpendResponse["range"];
   scope: "self" | "subtree";
 }
-
 
 /** 汇率表一行（W10 票 68）：1 单位该币种折合多少 micro-USD。 */
 export interface FxRateRow {

@@ -8,12 +8,20 @@
  *  - 错误也用统一 ApiError 抛出，页面只认一种错误形状。
  */
 
-import type { AdoptModelsDevResult, TargetDraft } from "@/generated/contract";
+import { asModelTypeSource, asRoutingMode } from "@/components/models/model-vocab";
+import type {
+  AdoptModelsDevResult,
+  ModelBatchResultOut,
+  TargetDraft,
+  TransformRuleOut,
+  UpstreamTransformsOut,
+} from "@/generated/contract";
 import type {
   AvailabilityRule,
   ModelParameters,
   ModelTarget,
   PublicModel,
+  TransformRule,
   Upstream,
   UpstreamKey,
   UpstreamModel,
@@ -144,6 +152,34 @@ function transformValue(id: string): UpstreamTransforms {
   return clone(transformsByUpstream.get(id) ?? fixtures.sampleTransforms);
 }
 
+/**
+ * 编辑态规则（可选字段）补成落库形状：GET /transforms 的每条规则每个字段都在（缺省为 null），
+ * 与真实后端一致——response_model 的 TransformRuleOut 字段都有默认 None（upstreams.py:171-181），
+ * 存进去时没写的键在响应里会被补成 null。
+ */
+function toWireTransforms(document: UpstreamTransforms): UpstreamTransformsOut {
+  const rules = (rows: TransformRule[]): TransformRuleOut[] =>
+    rows.map((rule) => ({
+      op: rule.op,
+      name: rule.name ?? null,
+      path: rule.path ?? null,
+      value: rule.value ?? null,
+      regex: rule.regex ?? null,
+      replacement: rule.replacement ?? null,
+      source_name: rule.source_name ?? null,
+      target_name: rule.target_name ?? null,
+      source_path: rule.source_path ?? null,
+      target_path: rule.target_path ?? null,
+      conditions: rule.conditions.map((condition) => ({ ...condition })),
+    }));
+  return {
+    request_headers: rules(document.request_headers),
+    request_body: rules(document.request_body),
+    response_headers: rules(document.response_headers),
+    response_body: rules(document.response_body),
+  };
+}
+
 /** 上游渠道领域的内存实现。 */
 export function createMemoryUpstreams(): UpstreamsOperations {
   return {
@@ -162,16 +198,24 @@ export function createMemoryUpstreams(): UpstreamsOperations {
       const baseUrl = input.base_url.trim();
       if (baseUrl === "")
         throw new ApiError(422, "validation_error", "连接地址不能为空", "", { base_url: "必填" });
+      const now = Date.now();
       const created: Upstream = {
         id: "up_" + String(upstreamSeq()).padStart(2, "0"),
         name: input.name?.trim() || fixtures.upstreamNameFromBaseUrl(baseUrl, fixtures.upstreams),
         alias: input.alias?.trim() ?? "",
         base_url: baseUrl,
         api_style: input.api_style === "auto" ? "openai_chat" : input.api_style,
+        api_style_source: input.api_style === "auto" ? "auto" : "manual",
         transforms: null,
         max_buffer_bytes: input.max_buffer_bytes ?? 2097152,
+        has_api_key: input.api_key.trim() !== "",
         enabled: true,
-        created_at_ms: Date.now(),
+        key_count: 0,
+        model_count: 0,
+        last_probe: null,
+        created_at_ms: now,
+        version: 1,
+        updated_at_ms: now,
       };
       fixtures.upstreams.push(created);
       if (input.api_key.trim() !== "") {
@@ -186,6 +230,7 @@ export function createMemoryUpstreams(): UpstreamsOperations {
           last_test_at_ms: 0,
         });
       }
+      created.key_count = keyStore(created.id).length;
       return upstreamView(created);
     },
 
@@ -197,8 +242,8 @@ export function createMemoryUpstreams(): UpstreamsOperations {
       // 留空保持原名（与后端契约一致，ADR-023 #6）
       if (input.name != null && input.name.trim() !== "") row.name = input.name.trim();
       if (input.alias != null) row.alias = input.alias.trim();
-      // 上游行里的 transforms 是落库的 JSON 文本（响应字段），写入口是对象
-      if (input.transforms != null) row.transforms = JSON.stringify(input.transforms);
+      // 响应里的 transforms 就是对象（契约 Record<string, unknown>|null），不再是 JSON 文本
+      if (input.transforms != null) row.transforms = input.transforms;
       if (input.max_buffer_bytes != null) row.max_buffer_bytes = input.max_buffer_bytes;
       return upstreamView(row);
     },
@@ -228,7 +273,7 @@ export function createMemoryUpstreams(): UpstreamsOperations {
         changed,
         missing,
         failed: [],
-        action: input.action as "enable" | "disable" | "delete",
+        action: input.action,
       };
     },
 
@@ -257,6 +302,7 @@ export function createMemoryUpstreams(): UpstreamsOperations {
           .filter((model) => model.upstream_id === id)
           .map((model) => model.name),
       );
+      const upstreamName = fixtures.upstreams.find((item) => item.id === id)?.name ?? "";
       const created: string[] = [];
       const skipped: string[] = [];
       for (const name of input.names) {
@@ -264,13 +310,30 @@ export function createMemoryUpstreams(): UpstreamsOperations {
           skipped.push(name);
           continue;
         }
+        const now = Date.now();
         const row: UpstreamModel = {
           id: "um_" + String(modelSeq()).padStart(2, "0"),
           upstream_id: id,
+          upstream_name: upstreamName,
           name,
           model_type: input.model_type ?? "chat",
+          model_type_source: "default",
+          parameters: {},
+          params_source: "manual",
           enabled: true,
-          created_at_ms: Date.now(),
+          cooldown_until_ms: 0,
+          availability: { state: "normal", cooldown_until_ms: 0, window_skip_until_ms: 0 },
+          target_count: 0,
+          created_at_ms: now,
+          cost_input_per_1m: null,
+          cost_output_per_1m: null,
+          cache_read_per_1m: null,
+          cache_write_per_1m: null,
+          markup: "",
+          version: 1,
+          updated_at_ms: now,
+          window_skip: null,
+          reprice: null,
         };
         fixtures.upstreamModels.push(row);
         existing.add(name);
@@ -452,7 +515,7 @@ export function createMemoryUpstreams(): UpstreamsOperations {
 
     getTransforms: async (id) => {
       requireUpstream(id);
-      return { upstream_id: id, transforms: transformValue(id) };
+      return { upstream_id: id, transforms: toWireTransforms(transformValue(id)) };
     },
 
     saveTransforms: async (id, value) => {
@@ -620,8 +683,8 @@ function upstreamModelView(row: UpstreamModel): UpstreamModel {
     target_count: fixtures.modelTargets.filter((target) => target.upstream_model_id === row.id)
       .length,
     availability: cooling
-      ? { state: "cooling", cooldown_until_ms: row.cooldown_until_ms }
-      : { state: row.enabled ? "normal" : "closed" },
+      ? { state: "cooling", cooldown_until_ms: row.cooldown_until_ms ?? 0, window_skip_until_ms: 0 }
+      : { state: row.enabled ? "normal" : "closed", cooldown_until_ms: 0, window_skip_until_ms: 0 },
   };
 }
 
@@ -639,9 +702,12 @@ function targetDraftsToRows(publicModelId: string, drafts: TargetDraft[]): Model
       upstream_model_name: member?.name ?? draft.upstream_model_id,
       upstream_name: upstream?.name ?? "",
       priority: draft.priority ?? index + 1,
-      weight: draft.weight ?? null,
-      when: draft.when ?? null,
+      // 后端缺省：weight=0、when=""（orm.py:162-164，crud.py:395-396 同样兜底）。
+      weight: draft.weight ?? 0,
+      when: draft.when ?? "",
       enabled: true,
+      upstream_model_enabled: member?.enabled ?? true,
+      version: 1,
     };
   });
 }
@@ -663,7 +729,7 @@ function adoptOne(id: string): AdoptModelsDevResult {
   const results: Record<string, string> = {};
   const filled: string[] = [];
   if (row.parameters == null) {
-    row.parameters = clone(match.parameters);
+    row.parameters = { ...match.parameters };
     results["parameters"] = "filled";
     filled.push("parameters");
   } else {
@@ -724,9 +790,8 @@ export function createMemoryModels(): ModelsOperations {
       if (input.name != null) row.name = input.name;
       if (input.model_type != null) row.model_type = input.model_type;
       if (input.model_type_source != null)
-        row.model_type_source = input.model_type_source as UpstreamModel["model_type_source"];
-      if (input.parameters !== undefined)
-        row.parameters = input.parameters as unknown as UpstreamModel["parameters"];
+        row.model_type_source = asModelTypeSource(input.model_type_source);
+      if (input.parameters !== undefined) row.parameters = input.parameters ?? {};
       if (typeof input.enabled === "boolean") row.enabled = input.enabled;
       if (input.enabled === true) row.cooldown_until_ms = 0;
       if (typeof input.cooldown_until_ms === "number")
@@ -746,22 +811,33 @@ export function createMemoryModels(): ModelsOperations {
     createUpstreamModel: async (input) => {
       const upstream = fixtures.upstreams.find((item) => item.id === input.upstream_id);
       if (!upstream) throw notFound("上游不存在：" + input.upstream_id);
+      const now = Date.now();
       const row: UpstreamModel = {
         id: nextUpstreamModelId(),
         upstream_id: input.upstream_id,
+        upstream_name: upstream.name,
         name: input.name,
         model_type: input.model_type ?? "chat",
+        // 后端 create_upstream_model 的默认来源就是 default（crud.py:259）。
+        model_type_source: asModelTypeSource(input.model_type_source),
+        parameters: input.parameters ?? {},
+        params_source: "manual",
         enabled: input.enabled ?? true,
-        created_at_ms: Date.now(),
-        upstream_name: upstream.name,
-        model_type_source:
-          (input.model_type_source as UpstreamModel["model_type_source"]) ?? "manual",
-        parameters: input.parameters as unknown as UpstreamModel["parameters"],
         cooldown_until_ms: 0,
+        availability: { state: "normal", cooldown_until_ms: 0, window_skip_until_ms: 0 },
+        target_count: 0,
+        created_at_ms: now,
         cost_input_per_1m: input.cost_input_per_1m == null ? null : String(input.cost_input_per_1m),
         cost_output_per_1m:
           input.cost_output_per_1m == null ? null : String(input.cost_output_per_1m),
+        cache_read_per_1m: input.cache_read_per_1m == null ? null : String(input.cache_read_per_1m),
+        cache_write_per_1m:
+          input.cache_write_per_1m == null ? null : String(input.cache_write_per_1m),
         markup: input.markup == null ? "" : String(input.markup),
+        version: 1,
+        updated_at_ms: now,
+        window_skip: null,
+        reprice: null,
       };
       fixtures.upstreamModels.push(row);
       return upstreamModelView(row);
@@ -781,7 +857,7 @@ export function createMemoryModels(): ModelsOperations {
     bulkUpstreamModels: async (input) => {
       const changed: string[] = [];
       const missing: string[] = [];
-      const failed: Array<{ id: string; code: string; message: string }> = [];
+      const failed: ModelBatchResultOut["failed"] = [];
       if (input.action === "delete") {
         // W10 乙-8：批量删除要么都删、要么都不删——先找齐不存在与被引用的行，
         // 有任何一条就整批 409，一行都不删。
@@ -791,7 +867,12 @@ export function createMemoryModels(): ModelsOperations {
             continue;
           }
           if (fixtures.modelTargets.some((target) => target.upstream_model_id === id)) {
-            failed.push({ id, code: "MODEL_REFERENCED", message: "仍被公开模型引用" });
+            failed.push({
+              id,
+              code: "MODEL_REFERENCED",
+              message: "仍被公开模型引用",
+              details: null,
+            });
           }
         }
         if (missing.length > 0 || failed.length > 0) {
@@ -802,7 +883,7 @@ export function createMemoryModels(): ModelsOperations {
           if (index >= 0) fixtures.upstreamModels.splice(index, 1);
           changed.push(id);
         }
-        return { action: input.action, changed, missing, failed };
+        return { action: input.action, changed, missing, failed, window_skipped: null };
       }
       for (const id of input.ids) {
         const row = fixtures.upstreamModels.find((item) => item.id === id);
@@ -814,7 +895,7 @@ export function createMemoryModels(): ModelsOperations {
         if (input.action === "enable") row.cooldown_until_ms = 0;
         changed.push(id);
       }
-      return { action: input.action, changed, missing, failed };
+      return { action: input.action, changed, missing, failed, window_skipped: null };
     },
 
     adoptModelsDev: async (id) => adoptOne(id),
@@ -866,13 +947,23 @@ export function createMemoryModels(): ModelsOperations {
     createPublicModel: async (input) => {
       if (input.name.trim() === "") throw new ApiError(422, "validation_error", "模型名称不能为空");
       const id = nextPublicModelId();
+      const now = Date.now();
       const row: PublicModel = {
         id,
         name: input.name.trim(),
-        routing_mode: (input.routing_mode ?? "failover") as PublicModel["routing_mode"],
-        note: input.note ?? null,
+        routing_mode: asRoutingMode(input.routing_mode),
+        note: input.note ?? "",
         enabled: input.enabled ?? true,
-        created_at_ms: Date.now(),
+        auto_generated: false,
+        disabled_by_upstream: false,
+        cooldown_until_ms: 0,
+        availability: { state: "normal", cooldown_until_ms: 0, window_skip_until_ms: 0 },
+        target_count: 0,
+        targets: [],
+        created_at_ms: now,
+        version: 1,
+        updated_at_ms: now,
+        window_skip: null,
       };
       fixtures.publicModels.push(row);
       if (input.targets && input.targets.length > 0) {
@@ -886,9 +977,9 @@ export function createMemoryModels(): ModelsOperations {
     updatePublicModel: async (id, input) => {
       const row = requirePublicModel(id);
       if (input.name != null) row.name = input.name;
-      if (input.routing_mode != null)
-        row.routing_mode = input.routing_mode as PublicModel["routing_mode"];
-      if (input.note !== undefined) row.note = input.note;
+      if (input.routing_mode != null) row.routing_mode = asRoutingMode(input.routing_mode);
+      // 后端 PATCH：row.note = payload.note or ""（routers_models.py:887）。
+      if (input.note !== undefined) row.note = input.note ?? "";
       if (typeof input.enabled === "boolean") row.enabled = input.enabled;
       if (input.enabled === true) row.cooldown_until_ms = 0;
       if (typeof input.cooldown_until_ms === "number")
@@ -939,7 +1030,7 @@ export function createMemoryModels(): ModelsOperations {
           }
           changed.push(id);
         }
-        return { action: input.action, changed, missing, failed: [] };
+        return { action: input.action, changed, missing, failed: [], window_skipped: null };
       }
       for (const id of input.ids) {
         const row = fixtures.publicModels.find((item) => item.id === id);
@@ -951,7 +1042,7 @@ export function createMemoryModels(): ModelsOperations {
         if (input.action === "enable") row.cooldown_until_ms = 0;
         changed.push(id);
       }
-      return { action: input.action, changed, missing, failed: [] };
+      return { action: input.action, changed, missing, failed: [], window_skipped: null };
     },
 
     listRules: async (query) => {
@@ -976,11 +1067,13 @@ export function createMemoryModels(): ModelsOperations {
         kind: input.kind === "ban" ? "ban" : "cooldown",
         scope: input.scope,
         scope_id: input.scope_id,
-        recurrence: (input.recurrence as AvailabilityRule["recurrence"]) ?? "once",
+        recurrence: input.recurrence ?? "once",
         expires_at_ms: input.expires_at_ms ?? null,
         schedule_json: input.schedule_json ?? null,
         note: input.note ?? "",
         created_at_ms: Date.now(),
+        version: 1,
+        updated_at_ms: Date.now(),
       };
       fixtures.availabilityRules.push(rule);
       return clone(rule);
@@ -993,7 +1086,7 @@ export function createMemoryModels(): ModelsOperations {
       if (input.scope != null) rule.scope = input.scope;
       if (input.scope_id != null) rule.scope_id = input.scope_id;
       if (input.recurrence !== undefined && input.recurrence !== null)
-        rule.recurrence = input.recurrence as AvailabilityRule["recurrence"];
+        rule.recurrence = input.recurrence;
       if (input.expires_at_ms !== undefined) rule.expires_at_ms = input.expires_at_ms;
       if (input.schedule_json !== undefined) rule.schedule_json = input.schedule_json;
       if (input.note !== undefined && input.note !== null) rule.note = input.note;

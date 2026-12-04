@@ -11,15 +11,16 @@ const BOOKKEEPING_CURRENCY = "USD";
  *
  * 返回 null 表示没有可说的（没有补到条目），调用方保持原提示不变。
  */
-export function repriceNote(reprice: RepriceSummary | undefined): string | null {
-  if (reprice === undefined) return null;
+export function repriceNote(reprice: RepriceSummary | null | undefined): string | null {
+  if (reprice === null || reprice === undefined) return null;
   const events = reprice.events ?? 0;
   if (events === 0) return null;
 
   const parts = ["补算 " + events + " 条待补价"];
   const charge = reprice.charge_micro;
   // 补扣动的是用户余额：记账货币（spec §56 流水与余额按原货币记），不随报表币种折算。
-  if (charge !== undefined && charge !== null) parts.push("补扣 " + fmtMoneyAvg(charge, BOOKKEEPING_CURRENCY));
+  if (charge !== undefined && charge !== null)
+    parts.push("补扣 " + fmtMoneyAvg(charge, BOOKKEEPING_CURRENCY));
   const free = reprice.free_events ?? 0;
   if (free > 0) parts.push("其中 " + free + " 条免费");
   const suspended = reprice.suspended_user_ids?.length ?? 0;

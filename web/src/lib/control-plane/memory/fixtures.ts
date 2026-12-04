@@ -2,6 +2,8 @@
 /* eslint-disable prefer-const -- 演示状态会被命令操作重写 */
 import { ADAPTER_DEFAULT_PORT } from "@/lib/gateway-ports";
 
+import { mockWire } from "./mock-wire";
+
 import type {
   AdminAccount,
   ApiKey,
@@ -153,7 +155,7 @@ export function upstreamNameFromBaseUrl(baseUrl: string, existing: Upstream[]): 
 }
 
 /** 实测 /api/v1/upstreams 形状：名称由 base_url 生成（ADR-023 #6）；alias 为 t04 展示名 */
-export const upstreams: Upstream[] = [
+export const upstreams: Upstream[] = mockWire<Upstream[]>([
   {
     id: "up_01",
     name: "zai-01",
@@ -187,9 +189,9 @@ export const upstreams: Upstream[] = [
     enabled: false,
     created_at_ms: Date.parse("2026-11-01T09:02:00"),
   },
-];
+]);
 
-export const upstreamModels: UpstreamModel[] = [
+export const upstreamModels: UpstreamModel[] = mockWire<UpstreamModel[]>([
   {
     id: "um_01",
     upstream_id: "up_01",
@@ -250,9 +252,9 @@ export const upstreamModels: UpstreamModel[] = [
     cost_output_per_1m: "4.800000",
     markup: "1.1000",
   },
-];
+]);
 
-export const publicModels: PublicModel[] = [
+export const publicModels: PublicModel[] = mockWire<PublicModel[]>([
   {
     id: "pm_01",
     name: "glm-5.3",
@@ -277,7 +279,7 @@ export const publicModels: PublicModel[] = [
     enabled: false,
     created_at_ms: Date.parse("2026-11-07T10:00:00"),
   },
-];
+]);
 
 /** W4-H：GET /api/v1/my/models 的演示数据（启用公开模型 → 成员参数合集，无金额键）。 */
 export const myModels: MyModelOut[] = [
@@ -319,7 +321,7 @@ export const myModels: MyModelOut[] = [
   },
 ];
 
-export const modelTargets: ModelTarget[] = [
+export const modelTargets: ModelTarget[] = mockWire<ModelTarget[]>([
   {
     id: "mt_01",
     public_model_id: "pm_01",
@@ -364,7 +366,7 @@ export const modelTargets: ModelTarget[] = [
     when: 'request.user_tier == "trial"',
     enabled: true,
   },
-];
+]);
 export let mtSeq = 4;
 
 export const clientKeys: ApiKey[] = [
@@ -374,7 +376,11 @@ export const clientKeys: ApiKey[] = [
     mask: "sk-…G7H8",
     key_suffix: "G7H8",
     status: "active",
+    name: "",
+    last_used_at_ms: Date.parse("2026-11-01T10:00:00"),
     created_at_ms: Date.parse("2026-11-01T10:00:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-11-01T10:00:00"),
   },
   {
     id: "ak_02",
@@ -382,7 +388,11 @@ export const clientKeys: ApiKey[] = [
     mask: "sk-…R5S6",
     key_suffix: "R5S6",
     status: "active",
+    name: "",
+    last_used_at_ms: Date.parse("2026-11-10T14:30:00"),
     created_at_ms: Date.parse("2026-11-10T14:30:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-11-10T14:30:00"),
   },
   {
     id: "ak_03",
@@ -390,7 +400,11 @@ export const clientKeys: ApiKey[] = [
     mask: "sk-…Z3A4",
     key_suffix: "Z3A4",
     status: "disabled",
+    name: "",
+    last_used_at_ms: Date.parse("2026-10-20T09:00:00"),
     created_at_ms: Date.parse("2026-10-20T09:00:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-10-20T09:00:00"),
   },
 ];
 
@@ -780,6 +794,8 @@ export const availabilityRules: AvailabilityRule[] = [
     schedule_json: null,
     note: "连续超时，人工关闭待查",
     created_at_ms: Date.parse("2026-11-17T08:00:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-11-17T08:00:00"),
   },
   {
     id: "ar_02",
@@ -791,6 +807,8 @@ export const availabilityRules: AvailabilityRule[] = [
     schedule_json: null,
     note: "429 限流自动冷却",
     created_at_ms: Date.parse("2026-11-17T01:30:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-11-17T01:30:00"),
   },
   {
     id: "ar_03",
@@ -802,6 +820,8 @@ export const availabilityRules: AvailabilityRule[] = [
     schedule_json: JSON.stringify({ windows: [{ start: "22:00", end: "06:00" }] }),
     note: "每日 22:00-06:00 例行维护",
     created_at_ms: Date.parse("2026-11-15T09:00:00"),
+    version: 1,
+    updated_at_ms: Date.parse("2026-11-15T09:00:00"),
   },
 ];
 
@@ -1585,8 +1605,7 @@ export const settingsSchema = {
         {
           key: "gateway_internal_url",
           label: "网关内网接入地址",
-          description:
-            "平台模型测试、模型试验与上游模型测试拨的 /v1 基址；留空回退公开接入地址。",
+          description: "平台模型测试、模型试验与上游模型测试拨的 /v1 基址；留空回退公开接入地址。",
           kind: "text",
           default: "",
           unit: "",
@@ -1597,8 +1616,7 @@ export const settingsSchema = {
         {
           key: "gateway_admin_url",
           label: "网关管理接口地址",
-          description:
-            "平台探活与下发确认拨的管理接口基址；留空使用部署默认，永不回退公开地址。",
+          description: "平台探活与下发确认拨的管理接口基址；留空使用部署默认，永不回退公开地址。",
           kind: "text",
           default: "",
           unit: "",
@@ -1685,8 +1703,10 @@ export const mockUsers: UserTreeNode[] = [
     depth: 0,
     direct_children: 3,
     subtree_size: 5,
+    key_count: 0,
     created_at_ms: Date.parse("2026-11-01T10:00:00"),
     updated_at_ms: Date.parse("2026-11-17T01:22:00"),
+    version: 1,
   },
   {
     id: "eu_02",
@@ -1699,8 +1719,10 @@ export const mockUsers: UserTreeNode[] = [
     depth: 1,
     direct_children: 1,
     subtree_size: 2,
+    key_count: 0,
     created_at_ms: Date.parse("2026-11-10T14:30:00"),
     updated_at_ms: Date.parse("2026-11-12T09:00:00"),
+    version: 1,
   },
   {
     id: "eu_03",
@@ -1713,8 +1735,10 @@ export const mockUsers: UserTreeNode[] = [
     depth: 2,
     direct_children: 0,
     subtree_size: 1,
+    key_count: 0,
     created_at_ms: Date.parse("2026-10-20T09:00:00"),
     updated_at_ms: Date.parse("2026-11-14T18:00:00"),
+    version: 1,
   },
   {
     id: "eu_04",
@@ -1727,8 +1751,10 @@ export const mockUsers: UserTreeNode[] = [
     depth: 1,
     direct_children: 0,
     subtree_size: 1,
+    key_count: 0,
     created_at_ms: Date.parse("2026-11-05T11:00:00"),
     updated_at_ms: Date.parse("2026-11-05T11:00:00"),
+    version: 1,
   },
   {
     id: "eu_05",
@@ -1741,8 +1767,10 @@ export const mockUsers: UserTreeNode[] = [
     depth: 1,
     direct_children: 0,
     subtree_size: 1,
+    key_count: 0,
     created_at_ms: Date.parse("2026-11-15T08:20:00"),
     updated_at_ms: Date.parse("2026-11-15T08:20:00"),
+    version: 1,
   },
 ];
 

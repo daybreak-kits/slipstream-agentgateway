@@ -65,8 +65,10 @@ export function createMemoryUsers(): UsersOperations {
         depth: (parent?.depth ?? -1) + 1,
         direct_children: 0,
         subtree_size: 1,
+        key_count: 0,
         created_at_ms: now,
         updated_at_ms: now,
+        version: 1,
       };
       mockUsers.push(created);
       if (parent) {

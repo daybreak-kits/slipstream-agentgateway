@@ -4,9 +4,9 @@ import {
   parameterDetailRows,
   parameterLimitPairs,
   parameterLimitsText,
+  type ModelParametersSource,
 } from "@/components/models/model-vocab";
 import { HoverInfo } from "@/components/ui/hover-info";
-import type { ModelParameters } from "@/types";
 
 /**
  * 模型表参数列单元格（W7 t09 · D9 · spec User Story 36/37）。
@@ -18,7 +18,7 @@ import type { ModelParameters } from "@/types";
  * 正常值不加提示图标：图标在每行重复出现就是噪音，触发元素本身带 cursor-help
  * 与焦点环就够了。缺失值写「未配置」，不用空白也不用输入框式占位。
  */
-export function ModelParamsCell({ row }: { row: { parameters?: ModelParameters } }) {
+export function ModelParamsCell({ row }: { row: ModelParametersSource }) {
   const text = parameterLimitsText(row);
   const pairs = parameterLimitPairs(row);
   const details = parameterDetailRows(row);

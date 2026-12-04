@@ -51,14 +51,19 @@ export function createMemoryClientKeys(): ClientKeysOperations {
         });
       }
       const suffix = randomSuffix();
+      const now = Date.now();
       const row: ApiKey = {
         id: nextKeyId(),
         user_id: userId,
+        name: body.name?.trim() ?? "",
         mask: "sk-…" + suffix,
         key_suffix: suffix,
         status: "active",
-        created_at_ms: Date.now(),
-        ...(body.name?.trim() ? { name: body.name.trim() } : {}),
+        // 后端发号即把 last_used_at_ms 置为发放时间（client_keys.py:94）。
+        last_used_at_ms: now,
+        created_at_ms: now,
+        version: 1,
+        updated_at_ms: now,
       };
       clientKeys.push(row);
       return { id: row.id, key: "sk-ss-" + suffix + "A1B2C3D4" };
@@ -81,7 +86,8 @@ export function createMemoryClientKeys(): ClientKeysOperations {
       const row = requireKey(id);
       row.key_suffix = randomSuffix();
       row.mask = "sk-…" + row.key_suffix;
-      row.last_used_at_ms = undefined;
+      // 轮换同样刷新 last_used_at_ms（client_keys.py:144）。
+      row.last_used_at_ms = Date.now();
       return { key: "sk-ss-" + row.key_suffix + "R9T8U7V6" };
     },
     remove: async (id) => {
