@@ -41,6 +41,7 @@ export interface PublicStateRequest {
 /** 控件可用性依赖：公开模型写权限 + 所属上游渠道是否启用。 */
 export interface PublicStateContext {
   canWrite: boolean;
+  /** 所属上游渠道是否启用；实现必须真的按传入的上游 id 判断，不能忽略入参。 */
   upstreamEnabled: (upstreamId: string) => boolean;
 }
 
@@ -141,7 +142,10 @@ export function publicStateBatch(
   return { ids, action, skipped: rows.length - ids.length };
 }
 
-/** 切换公开状态：复用公开模型批量接口，成功后报告结果并刷新两处列表。 */
+/**
+ * 切换公开状态：复用公开模型批量接口，成功后报告结果并刷新两处列表。
+ * 行内切换与批量切换共用同一个实例（pending 状态与刷新一次到位）。
+ */
 export function usePublicStateMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -155,3 +159,6 @@ export function usePublicStateMutation() {
     onError: (error: Error) => announceSaveFailed(error),
   });
 }
+
+/** usePublicStateMutation 的返回类型：行内切换与批量按钮共用一个实例。 */
+export type PublicStateMutation = ReturnType<typeof usePublicStateMutation>;

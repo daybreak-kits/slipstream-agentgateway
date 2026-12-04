@@ -94,12 +94,6 @@ export function TabBar({
   onValueChange: (key: string) => void;
   ariaLabel: string;
   className?: string;
-  /**
-   * 保留兼容（W11 票 80）：页签条现在任何宽度都换行、不再产生横向滚动，
-   * 这个开关已不影响渲染，仅为既有调用点保留参数类型。
-   * @deprecated 不再生效；页签条统一换行。
-   */
-  scrollable?: boolean;
 }) {
   return (
     <TabsPrimitive.Root value={value} onValueChange={onValueChange} className="contents">

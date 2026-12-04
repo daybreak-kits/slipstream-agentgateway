@@ -60,6 +60,9 @@ export function UpstreamModelsPanel({
   const qc = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("upstream_models:write");
+  // 票 83：这里的勾选只服务「公开状态」批量切换，所以按 public_models:write 显形
+  // （动作权限与上游模型启用权限互相独立，别让无权者看到可点的批量控件）。
+  const canPublicState = can("public_models:write");
   const canCost = can("billing:cost");
   const q = useQuery({
     queryKey: ["upstream-models"],
@@ -80,8 +83,8 @@ export function UpstreamModelsPanel({
   // 票 83：公开状态列与批量切换（复用公开模型批量接口），与模型启用互相独立。
   const publicState = usePublicStateMutation();
   const publicStateContext: PublicStateContext = {
-    canWrite: can("public_models:write"),
-    upstreamEnabled: () => upstream.enabled,
+    canWrite: canPublicState,
+    upstreamEnabled: (upstreamId) => (upstreamId === upstream.id ? upstream.enabled : false),
   };
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -160,7 +163,7 @@ export function UpstreamModelsPanel({
   };
 
   const columns: ColumnDef<UpstreamModel, unknown>[] = [
-    ...(canWrite ? [selectColumn] : []),
+    ...(canPublicState ? [selectColumn] : []),
     {
       accessorKey: "name",
       header: "上游模型",
@@ -335,7 +338,7 @@ export function UpstreamModelsPanel({
         ) : null}
       </div>
 
-      {canWrite && selectedRows.length > 0 ? (
+      {canPublicState && selectedRows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
           <span className="text-2xs text-faint">
             已选 <span className="tnum font-medium text-title">{selectedRows.length}</span>
@@ -343,6 +346,7 @@ export function UpstreamModelsPanel({
           <PublicStateBatchButtons
             rows={selectedRows}
             context={publicStateContext}
+            mutation={publicState}
             disabled={toggle.isPending}
             onDone={() => setSelected(new Set())}
           />

@@ -51,6 +51,8 @@ export function UpstreamModelsTab() {
   const { can } = usePermissions();
   const canCost = can("billing:cost");
   const canWrite = can("upstream_models:write");
+  // 票 83：公开状态的读写权限是 public_models:write，与上游模型启用权限互相独立。
+  const canPublicState = can("public_models:write");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const availability = useAvailabilityMutation("upstream");
@@ -90,7 +92,7 @@ export function UpstreamModelsTab() {
     (qUpstreams.data ?? []).map((row) => [row.id, row.enabled] as const),
   );
   const publicStateContext: PublicStateContext = {
-    canWrite: can("public_models:write"),
+    canWrite: canPublicState,
     upstreamEnabled: (upstreamId) => upstreamEnabledById.get(upstreamId) ?? false,
   };
   const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
@@ -409,12 +411,15 @@ export function UpstreamModelsTab() {
             批量关闭
           </ActionButton>
           {/* 票 83：批量公开/隐藏与启用互相独立，只对当前页选中的行生效（要按行状态判定）。 */}
-          <PublicStateBatchButtons
-            rows={rows.filter((row) => selected.has(row.id))}
-            context={publicStateContext}
-            disabled={batch.isPending}
-            onDone={() => setSelected(new Set())}
-          />
+          {canPublicState ? (
+            <PublicStateBatchButtons
+              rows={rows.filter((row) => selected.has(row.id))}
+              context={publicStateContext}
+              mutation={publicState}
+              disabled={batch.isPending}
+              onDone={() => setSelected(new Set())}
+            />
+          ) : null}
           {canCost ? (
             <Button variant="outline" size="sm" onClick={() => setBatchPrice(true)}>
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价

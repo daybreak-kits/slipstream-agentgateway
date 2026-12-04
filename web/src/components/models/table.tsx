@@ -93,6 +93,12 @@ interface ModelsTableProps<T> {
   /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
   emptyDescription?: ReactNode;
   emptyAction?: ReactNode;
+  /**
+   * W11 票82 遗留：服务端搜索下「当前页为空」的空态文案覆盖。
+   * 缺省逐字保持「没有匹配的模型 / 换个关键词，或清除筛选查看全部。」；
+   * 页面在「命中不在本表」时传自己的说法，避免绝对化文案与别处命中并存。
+   */
+  noMatch?: { title?: string; description?: string };
   onClearFilters: () => void;
   /** 行点击回调（W4-C：公开模型整行进入整页编辑器）；传入后行加 cursor-pointer。行内按钮/复选框的点击不触发。 */
   onRowClick?: (row: T) => void;
@@ -165,6 +171,7 @@ export function ModelsTable<T>({
   emptyText,
   emptyDescription,
   emptyAction,
+  noMatch: noMatchOverride,
   onClearFilters,
   onRowClick,
   closedLast,
@@ -375,8 +382,8 @@ export function ModelsTable<T>({
                 <td colSpan={colCount}>
                   <Empty
                     icon={ListFilter}
-                    title="没有匹配的模型"
-                    description="换个关键词，或清除筛选查看全部。"
+                    title={noMatchOverride?.title ?? "没有匹配的模型"}
+                    description={noMatchOverride?.description ?? "换个关键词，或清除筛选查看全部。"}
                     action={
                       <Button variant="outline" size="sm" onClick={onClearFilters}>
                         清除筛选

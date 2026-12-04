@@ -15,7 +15,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved (2026-12-05)
 
 - [x] 两处模型表都有「公开状态」列与行内切换；两处都有批量「设为公开 / 设为隐藏」
 - [x] 设为隐藏后下发成功，基座网关配置里不再包含该直连别名；引用同一上游模型的手工公开模型仍在配置里且可调通
@@ -38,17 +38,19 @@
 
 - 新增 web/src/components/models/public-state.ts（纯逻辑 + usePublicStateMutation）：状态文案、publicStateControl()（四种置灰，优先级 无权限 > custom > 上游模型未启用 > 上游渠道未启用）、publicStateRowRequest()（ids=[该直连别名]）、publicStateBatch()（设为公开/隐藏，跳过不可切换或已达标行并计 skipped）；切换复用 PATCH /api/v1/public-models/batch，保存即下发。
 - 新增 public-state-cell.tsx（PublicStateCell 彩点+文案+HoverInfo 原因；PublicStateBatchButtons 一次请求带全部可切换 id）。
-- upstream-models-tab.tsx：类型列后插「公开状态」列（9rem）+ 已选区批量按钮；upstreams/models-panel.tsx：新增勾选列（仅 upstream_models:write）+「公开状态」列 + 已选批量条。
+- upstream-models-tab.tsx：类型列后插「公开状态」列（9rem）+ 已选区批量按钮；upstreams/models-panel.tsx：新增勾选列 +「公开状态」列 + 已选批量条。两处的勾选列与批量条都按 `public_models:write` 显形（原先误按 `upstream_models:write`，本批已修复）。
 
 证据：
 
 - pytest tests/integration/test_upstream_public_state_api.py（新增 2 例，HTTP+渲染闭环：隐藏并下发后配置无直连名、引用同上游模型的手工公开模型仍在、revision 恰好多一条；设回公开恢复；改造为多成员组合后 public_state=custom 且不再被连带改）→ RC=0（2 passed）。
 - ops/contract/gen_ts.py --check RC=0；node ops/checks/terminology_audit.mjs --strict PASS。
 - cd web：npx vitest public-state.test.ts → 12 passed；npx tsc --noEmit 通过；改动文件 eslint/prettier 通过。
+- 3700 端到端验收通过：`/models?tab=upstream` 表头含「公开状态」列，行内切换与批量「设为公开 / 设为隐藏」可用；上游渠道详情的模型表同样含「公开状态」列与批量条。
 
 偏差与已知：
 
 1. 新增 3 个文件（public-state.ts / public-state-cell.tsx / public-state.test.ts）超出「允许改」字面清单：两处表格共用同一判定与请求体形状，且 spec 要求控件形状单测缝；否则双份复制。
 2. 批量只作用于当前页已选行（行状态需要行数据，模型页是服务端分页）；跨页批量需后端按条件批量，未做。
-3. 前端无渲染级测试（vitest 是 node 环境只收 *.test.ts）；Playwright 冒烟留给整批验收。
-4. 与审计 #1/#3 交叉的既有缺陷未修（按只回报不修）：模型页批量关闭会释放冷却且不 bump version；公开模型整页保存无条件带 enabled 会清 disabled_by_upstream。
+3. 上游详情页的勾选列/批量条原先按 `upstream_models:write` 显形，与动作实际所需的 `public_models:write` 不一致——已修复：两处入口的公开状态控件与批量条统一按 `public_models:write` 显形。
+4. 前端无渲染级测试（vitest 是 node 环境只收 *.test.ts）；Playwright 冒烟留给整批验收。
+5. 与审计 #1/#3 交叉的既有缺陷未修（按只回报不修）：模型页批量关闭会释放冷却且不 bump version；公开模型整页保存无条件带 enabled 会清 disabled_by_upstream。

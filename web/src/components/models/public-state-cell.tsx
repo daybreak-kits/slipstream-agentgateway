@@ -1,3 +1,4 @@
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { cn } from "@/lib/utils";
@@ -6,9 +7,9 @@ import {
   publicStateBatch,
   publicStateControl,
   publicStateRowRequest,
-  usePublicStateMutation,
   type PublicStateBatch,
   type PublicStateContext,
+  type PublicStateMutation,
   type PublicStateRequest,
   type PublicStateRow,
 } from "./public-state";
@@ -67,15 +68,17 @@ export function PublicStateCell({
 export function PublicStateBatchButtons({
   rows,
   context,
+  mutation,
   disabled,
   onDone,
 }: {
   rows: PublicStateRow[];
   context: PublicStateContext;
+  /** 与行内切换共用同一个 mutation 实例：一次请求、一次刷新、同一份 pending 状态。 */
+  mutation: PublicStateMutation;
   disabled: boolean;
   onDone: () => void;
 }) {
-  const mutation = usePublicStateMutation();
   const toPublic = publicStateBatch(rows, context, "enable");
   const toInternal = publicStateBatch(rows, context, "disable");
   const hint = (batch: PublicStateBatch, verb: string) =>
@@ -90,7 +93,8 @@ export function PublicStateBatchButtons({
   };
   return (
     <>
-      <Button
+      <ActionButton
+        action="enable"
         variant="outline"
         size="sm"
         disabled={disabled || mutation.isPending || toPublic.ids.length === 0}
@@ -98,8 +102,9 @@ export function PublicStateBatchButtons({
         onClick={() => run(toPublic)}
       >
         设为公开
-      </Button>
-      <Button
+      </ActionButton>
+      <ActionButton
+        action="disable"
         variant="outline"
         size="sm"
         disabled={disabled || mutation.isPending || toInternal.ids.length === 0}
@@ -107,7 +112,7 @@ export function PublicStateBatchButtons({
         onClick={() => run(toInternal)}
       >
         设为隐藏
-      </Button>
+      </ActionButton>
     </>
   );
 }

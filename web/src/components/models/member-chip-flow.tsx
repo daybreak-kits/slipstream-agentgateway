@@ -10,9 +10,11 @@ import {
 } from "@/components/models/member-chip";
 import { type MemberDraft, nextPriority } from "@/components/models/member-drafts";
 import { MODEL_TYPES } from "@/components/models/model-vocab";
+import { PUBLIC_STATE_LABELS, type PublicState } from "@/components/models/public-state";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -233,6 +235,63 @@ function MemberRowDetail({ chip, upstreamName, typeLabel, hint }: MemberRowDetai
   );
 }
 
+/**
+ * 候选行「是否对外」的文案（W11 票 83）：状态由后端按「有没有启用的直连别名」派生，
+ * 行上带 public_state；这里只做文案，不按名字拼、也不自己算。
+ * 口径与公开模型页的公开状态列一致：公开 = 外部可直接调用它的直连别名，其余都是灰点。
+ */
+const PUBLIC_STATE_NOTES: Record<PublicState, string> = {
+  public: "公开：外部可直接调用它的直连别名",
+  internal: "仅内部：外部调不到它的直连别名，自家公开模型的路由组合照常可用",
+  custom: "自定义：直连别名被删除或改成了多成员组合，外部调不到它",
+};
+
+/** 后端没给 public_state（字段缺省）时按未知处理：灰点，绝不当成公开。 */
+const UNKNOWN_PUBLIC_STATE_NOTE = "对外状态未知：接口没有返回公开状态，不能判断外部能否直接调用它";
+
+/** 候选行对外标识：短标签（进 chip 的可访问名称）+ 悬浮说明 + 是否可直调（决定点的颜色）。 */
+function candidatePublicState(state: PublicState | undefined): {
+  label: string;
+  note: string;
+  publiclyCallable: boolean;
+} {
+  if (state === undefined) {
+    return { label: "对外状态未知", note: UNKNOWN_PUBLIC_STATE_NOTE, publiclyCallable: false };
+  }
+  return {
+    label: PUBLIC_STATE_LABELS[state],
+    note: PUBLIC_STATE_NOTES[state],
+    publiclyCallable: state === "public",
+  };
+}
+
+/**
+ * 候选行右侧的对外标识（W11 票 83 收尾）：彩点 + 悬浮说明，鼠标/键盘/触屏三路都读得到
+ * （统一走 HoverInfo，不用原生 title）。点本身不进 Tab 序列——候选常有上百条，不能每条
+ * 再加一个焦点落点；状态同时写进 chip 的可访问名称，读屏照样听得到。
+ */
+export function CandidatePublicStateMark({ state }: { state: PublicState | undefined }) {
+  const view = candidatePublicState(state);
+  return (
+    <HoverInfo side="top" align="end" label={view.note} content={view.note}>
+      <span
+        tabIndex={-1}
+        data-slot="member-candidate-public-state"
+        data-public-state={state ?? "unknown"}
+        className="inline-flex h-3 w-3 shrink-0 items-center justify-center"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            view.publiclyCallable ? "bg-success" : "bg-faint",
+          )}
+        />
+      </span>
+    </HoverInfo>
+  );
+}
+
 interface MemberCandidateListProps {
   load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
   members: MemberDraft[];
@@ -329,7 +388,13 @@ function MemberCandidateList({
           <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-faint" />
           候选（{items.length}）
         </span>
-        <span className="shrink-0 text-2xs text-faint">点击图标加入或移除</span>
+        {/* 票83：候选名右侧圆点的图例——绿点外部可直调，其余（仅内部/自定义/未知）调不到。 */}
+        <span className="flex shrink-0 items-center gap-1 text-2xs text-faint">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
+          外部可直调
+          <span aria-hidden="true" className="ml-1 h-1.5 w-1.5 rounded-full bg-faint" />
+          外部调不到
+        </span>
       </div>
       {loading ? (
         <p className="px-2.5 py-3 text-2xs text-faint">加载候选…</p>
@@ -351,42 +416,54 @@ function MemberCandidateList({
                 {models.map((model) => {
                   const selected = selectedIds.has(model.id);
                   const label = memberChipLabel(model.upstream_name, model.name);
+                  // 票83：候选行带上后端派生的 public_state；缺省按未知处理，不当成公开。
+                  const publicState: PublicState | undefined = model.public_state;
+                  const stateLabel = candidatePublicState(publicState).label;
                   return (
-                    <Button
-                      key={model.id}
-                      type="button"
-                      variant="ghost"
-                      data-slot="member-candidate-chip"
-                      data-upstream-model-id={model.id}
-                      data-selected={selected ? "true" : "false"}
-                      aria-pressed={selected}
-                      aria-label={(selected ? "取消选择成员 " : "加入成员 ") + label}
-                      title={label}
-                      onClick={() => (selected ? onRemove(model.id) : onAdd(model))}
-                      className={cn(
-                        "h-8 min-w-0 justify-start gap-1.5 rounded-control border px-2 text-left font-normal",
-                        selected
-                          ? "border-primary/50 bg-primary-soft/60 text-title hover:bg-primary-soft"
-                          : "border-border bg-surface text-body hover:bg-surface-2",
-                      )}
-                    >
-                      <span
-                        aria-hidden="true"
+                    <div key={model.id} className="flex min-w-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        data-slot="member-candidate-chip"
+                        data-upstream-model-id={model.id}
+                        data-selected={selected ? "true" : "false"}
+                        data-public-state={publicState ?? "unknown"}
+                        aria-pressed={selected}
+                        aria-label={
+                          (selected ? "取消选择成员 " : "加入成员 ") +
+                          label +
+                          "（" +
+                          stateLabel +
+                          "）"
+                        }
+                        title={label}
+                        onClick={() => (selected ? onRemove(model.id) : onAdd(model))}
                         className={cn(
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                          "h-8 min-w-0 flex-1 justify-start gap-1.5 rounded-control border px-2 text-left font-normal",
                           selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border text-faint",
+                            ? "border-primary/50 bg-primary-soft/60 text-title hover:bg-primary-soft"
+                            : "border-border bg-surface text-body hover:bg-surface-2",
                         )}
                       >
-                        {selected ? (
-                          <Check className="h-2.5 w-2.5" />
-                        ) : (
-                          <Plus className="h-2.5 w-2.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-2xs">{label}</span>
-                    </Button>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border text-faint",
+                          )}
+                        >
+                          {selected ? (
+                            <Check className="h-2.5 w-2.5" />
+                          ) : (
+                            <Plus className="h-2.5 w-2.5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-2xs">{label}</span>
+                      </Button>
+                      <CandidatePublicStateMark state={publicState} />
+                    </div>
                   );
                 })}
               </div>

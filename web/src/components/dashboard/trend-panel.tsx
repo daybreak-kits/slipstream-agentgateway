@@ -17,6 +17,7 @@ import { EChart } from "./echart";
 import { FlowChart } from "./flow-chart";
 import { useReportsFlow } from "./use-reports";
 import { MemberPanel } from "./member-panel";
+import { RAIL_SPLIT, RAIL_WIDTH } from "./rail";
 import {
   CHART_VIEWS,
   FLOW_STAGES,
@@ -47,14 +48,6 @@ const CHIP =
 /** 节点数超过阈值后，搜索改走后端 q（生产上万密钥不靠前端硬算，W6 票 17）。 */
 const FLOW_SERVER_SEARCH_MIN_NODES = 600;
 const FLOW_SEARCH_DEBOUNCE_MS = 250;
-
-/**
- * 右栏轨道（W11 票 84）：图形类型页签、指标块、成员列三块共用同一条 260px 轨道，
- * 右缘贴齐卡片内容区、左缘与宽度完全一致，切图型时指标芯片不再左右跳。
- * 拆分列模板与单块宽度写在同一对常量里，三处引用同一份，避免又靠 padding 凑。
- */
-const RAIL_WIDTH = "lg:w-[260px]";
-const RAIL_SPLIT = "lg:grid-cols-[minmax(0,1fr)_260px]";
 
 function formatMetric(value: number, metric: TrendMetric, currency: string | undefined): string {
   // tooltip 是用户直接读数的位置（W5-D2）：计数走千分位整数；K/M/B 只留给坐标轴刻度。
@@ -420,7 +413,6 @@ export function TrendPanel({
           onValueChange={(key) => onViewChange(key as ChartView)}
           ariaLabel="图表类型"
           className="-mb-px w-full [&>[role=tab]]:flex-1"
-          scrollable={false}
         />
       }
       actionsClassName={RAIL_WIDTH}

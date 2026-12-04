@@ -68,10 +68,4 @@ describe("TabBar（票 80：页签条统一换行）", () => {
     expect(html).toContain("flex-wrap");
     expect(html).not.toContain("overflow-x-auto");
   });
-
-  it("兼容参数 scrollable 仍可通过类型检查，但不改变渲染", () => {
-    const html = renderToStaticMarkup(createElement(TabBar, { ...barProps, scrollable: false }));
-    expect(html).toContain("flex-wrap");
-    expect(html).not.toContain("overflow-x-auto");
-  });
 });
