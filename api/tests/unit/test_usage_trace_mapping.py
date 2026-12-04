@@ -238,6 +238,40 @@ def test_usage_reader_marks_client_auth_failure_without_usage_facts() -> None:
     assert event.api_key_id is None
 
 
+def test_usage_reader_reads_the_calling_key_from_pinned_attributes() -> None:
+    # Pinned 1.8 no longer fills the wire column: the calling key id rides in the
+    # access-log attribute agw.api_key.name. Without this fallback every
+    # post-upgrade event lost its identity and its charge lost its owner.
+    event = _fetch_one(
+        {
+            "id": "evt_key_attr",
+            "started_at": "2026-12-05T02:17:20+00:00",
+            "http_status": 200,
+            "attributes_json": json.dumps(
+                {
+                    "agw.api_key.name": "keyc61b88bd5222467c9065940bb349d255",
+                    "agw.ai.original_model": "qbasis",
+                }
+            ),
+        }
+    )
+    assert event.api_key_id == "keyc61b88bd5222467c9065940bb349d255"
+    assert event.is_auth_failure is False
+
+
+def test_usage_reader_prefers_the_wire_column_over_the_attribute() -> None:
+    event = _fetch_one(
+        {
+            "id": "evt_key_both",
+            "started_at": "2026-12-05T02:17:20+00:00",
+            "http_status": 200,
+            "agentgateway_user": "key-from-column",
+            "attributes_json": json.dumps({"agw.api_key.name": "key-from-attribute"}),
+        }
+    )
+    assert event.api_key_id == "key-from-column"
+
+
 def test_usage_reader_does_not_mark_an_upstream_401_as_client_auth_failure() -> None:
     event = _fetch_one(
         {

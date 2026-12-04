@@ -241,15 +241,28 @@ def fetch_events(
 
 
 #: AG's client-auth rejection prefix in request_logs.error. Upstream 401s
-#: carry agentgateway_user, so they are ordinary usage failures and are not
+#: carry the calling key, so they are ordinary usage failures and are not
 #: mistaken for a client-auth audit fact.
 _AUTH_FAILURE_PREFIX = "api key authentication failure"
 
+#: The calling key id. Pinned 1.8 dropped the `agentgateway_user` column (it is
+#: always NULL now) and writes the api key id into the access-log attribute
+#: `agw.api_key.name`; 1.7 rows only have the column. Read the column first so
+#: old rows keep their identity, then fall back to the attribute.
+_KEY_ID_ATTR = "agw.api_key.name"
 
-def _is_auth_failure(raw: dict) -> bool:
+
+def _api_key_id(raw: dict, attrs: dict) -> str | None:
+    value = str(raw.get("agentgateway_user") or "").strip()
+    if not value:
+        value = str(attrs.get(_KEY_ID_ATTR) or "").strip()
+    return value or None
+
+
+def _is_auth_failure(raw: dict, api_key_id: str | None) -> bool:
     return (
         int(raw.get("http_status") or 0) == 401
-        and not raw.get("agentgateway_user")
+        and not api_key_id
         and str(raw.get("error") or "").startswith(_AUTH_FAILURE_PREFIX)
     )
 
@@ -261,6 +274,7 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
     requested_model = _requested_model(raw)
     request_model = _request_model(row)
     response_model = _response_model(row)
+    api_key_id = _api_key_id(raw, attrs)
     return UsageEvent(
         event_id=str(row["id"]),
         started_at_ms=_started_at_ms(row["started_at"]),
@@ -281,7 +295,7 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         # so they keep the requested name here.
         upstream_model=response_model or request_model,
         provider=_provider_fact(row["gen_ai_provider_name"]),
-        api_key_id=str(row["agentgateway_user"] or "") or None,
+        api_key_id=api_key_id,
         input_tokens=int(row["input_tokens"] or 0),
         output_tokens=int(row["output_tokens"] or 0),
         total_tokens=int(row["total_tokens"] or 0),
@@ -292,7 +306,7 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         if "cache_creation_input_tokens" in keys
         else 0,
         error=_error_text(raw),
-        is_auth_failure=_is_auth_failure(raw),
+        is_auth_failure=_is_auth_failure(raw, api_key_id),
         source_addr=str(attrs.get("src.addr") or ""),
         http_path=str(attrs.get("http.path") or ""),
         http_method=str(attrs.get("http.method") or ""),
