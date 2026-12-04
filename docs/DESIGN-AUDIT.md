@@ -423,3 +423,26 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 - 手工冒烟：登录；11 个导航入口与三个页签逐页无控制台错误；首装清单前两步；客户与分销商账号各登录一次；下线再恢复一个上游模型，确认提示说明它去了哪里。
 - 回归时优先搜：`disabled={` 后没有解释的按钮、`toast.success("已`、直接拼接 `error.message` 的英文原话、`ConfirmDialog` 的新增用法。
 
+
+## 24. W11 一屏布局与页签条（2026-12-05，票 80/81/84/86）
+
+### 24.1 页签条一律换行，不横向滚动
+
+- 页签条（`web/src/components/ui/tabs.tsx` 的 `Tabs.List` / `TabBar`）统一 `flex flex-wrap gap-1 border-b`，**不得**再加 `overflow-x-auto`；窄宽时换行而不是出现约 10px 的横向滚动条。
+- `TabBar` 不再提供 `scrollable` 参数（已废弃删除）。这条是用户红线，优先于「不传 fill 时行为与现在完全一致」的原语约定（见 `docs/DECISIONS.md` ADR-050）。
+
+### 24.2 一屏页面的配方
+
+- 页面根：`flex h-full min-h-0 flex-col gap-4`；路由层 `min-h-0 flex-1`；外壳内容列 `flex h-full flex-col`。
+- 页头、筛选行、工具条、说明文字：`shrink-0`；表格/内容区吃掉剩余高度。
+- 表格两档填充模式（互不强制）：`<DataTable fill>` 与 `<ModelsTable fill>`：表体 `min-h-0 flex-1 overflow-y-auto`，分页条 `shrink-0`；不传时旧布局逐字不变。
+- 目标：`main` 的 `scrollHeight === clientHeight`，分页条在首屏可见，表体自滚（与四期 §3「表格内部滚动、页面不滚」同一目标）。表单页、详情页、改写规则编辑器不套一屏，保持整页滚动。
+
+### 24.3 例外：模型页「价目」页签
+
+价目页签三张表各自带分页，无法同时贴到同一底边。该页签按「页签内部滚动」处理：三段价目包在 `data-slot="pricing-sections"` 的 `min-h-0 flex-1 overflow-y-auto` 容器里，每段表体上限 `min(var(--table-responsive-max-height), 30vh)`，保证第一段「上游进价」的分页首屏可见，后两段在页签内继续滚；`main` 仍不滚。这是四期 §3 / §9 在「多分页表」场景下的显式例外，裁定见 ADR-050，不要再当违规「修」回整页滚。
+
+### 24.4 可检查项
+
+- 静态/单测：`web/src/pages/list-pages-layout.test.ts`、`web/src/components/models/models-tabs-layout.test.ts`、`web/src/components/audits/auth-failures-panel.layout.test.ts`（锁布局类名与结构契约，不做像素断言）；`web/scripts/check-ui-foundation.mjs` 守住页签条不含 `overflow-x-auto`。
+- 实测证据（部署后，不进 CI）：1280×720 与 1600×900 两档量 `main` 的 `scrollHeight/clientHeight`、表体滚动、页签条 `scrollWidth === clientWidth`。

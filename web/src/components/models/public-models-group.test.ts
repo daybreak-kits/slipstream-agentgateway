@@ -4,6 +4,7 @@ import {
   autoGroupExpanded,
   autoGroupTitle,
   autoGroupVisible,
+  autoPageOffsets,
   publicModelsListQuery,
 } from "./public-models-group";
 
@@ -50,6 +51,19 @@ describe("公开模型自动注册分组（票82）", () => {
       offset: 0,
       filters: { auto_generated: true },
     });
+  });
+
+  it("自动组翻页用 offset 累加，不把 page_size 乘大（档位只收 25/50/100/200）", () => {
+    // 一档就够：33 条自动行，首屏一页 200 就全拿到，不出现「加载更多」。
+    expect(autoPageOffsets(33, 1)).toEqual([0]);
+    expect(autoPageOffsets(33, 2)).toEqual([0]);
+    // 超过一档时才按 200 逐页累加，每页仍是合法档位。
+    expect(autoPageOffsets(250, 1)).toEqual([0]);
+    expect(autoPageOffsets(250, 2)).toEqual([0, 200]);
+    expect(autoPageOffsets(401, 3)).toEqual([0, 200, 400]);
+    // 空组 / 非法 pages 兜底：至少取第一页的偏移由调用方决定，这里只保证不返回负偏移。
+    expect(autoPageOffsets(0, 1)).toEqual([]);
+    expect(autoPageOffsets(10, 0)).toEqual([0]);
   });
 
   it("自动组查询不按 enabled 过滤：被关闭的自动行仍在组里", () => {

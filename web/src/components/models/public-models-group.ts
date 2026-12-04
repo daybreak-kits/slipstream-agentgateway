@@ -37,6 +37,19 @@ export interface PublicModelsQueryArgs {
 }
 
 /**
+ * 自动组「加载更多」要取的页偏移。
+ *
+ * `page_size` 只接受 25/50/100/200（后端 `deps.page_params` 会拒绝其它档位），
+ * 所以翻页只能靠 `offset` 累加：`pages` 决定总共要看多少行，偏移按页宽切出来。
+ */
+export function autoPageOffsets(total: number, pages: number, pageSize = 200): number[] {
+  const wanted = Math.min(Math.max(total, 0), Math.max(1, pages) * pageSize);
+  const offsets: number[] = [];
+  for (let offset = 0; offset < wanted; offset += pageSize) offsets.push(offset);
+  return offsets;
+}
+
+/**
  * 公开模型列表查询参数。来源过滤只钉 `auto_generated`，**不钉 enabled**：
  * 被关闭的自动行仍留在组里（票82 用户故事 25），关闭态由行色 + 名字旁状态图标表达。
  */
