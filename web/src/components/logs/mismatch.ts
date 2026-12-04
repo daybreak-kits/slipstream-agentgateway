@@ -8,17 +8,33 @@ export interface ModelMismatch {
 }
 
 /**
+ * 名字的比较键：只看最后一段（最后一个 `/` 之后），不区分大小写。
+ *
+ * 请求上游模型常常带路由前缀（`cbai/hy4-flash`、`9router/cbcn/hy4-flash`），
+ * 上游应答回的却是裸模型名（`hy4-flash`）；有的上游还会改大小写
+ * （`MiniMax-M3.1-Flash`）。这两种都不是「上游改写模型」，不该标不一致。
+ */
+function modelKey(name: string): string {
+  const trimmed = name.trim();
+  const tail = trimmed.slice(trimmed.lastIndexOf("/") + 1).trim();
+  return (tail || trimmed).toLowerCase();
+}
+
+/**
  * 「模型不一致」事实（票 53 / 决策票 23）：请求上游模型与应答上游模型名字不同。
  *
  * 只做事实判定，不猜：任一侧缺失（旧行、上游失败没有应答模型、后端未序列化该字段）
- * 或名字相同都返回 null。两个名字的大小写与前后空白先归一。
+ * 或名字相同都返回 null。两个名字先去掉前后空白，再按「最后一段 + 不分大小写」
+ * 比较——请求带渠道前缀或应答大小写不同都不算不一致，只报真正的模型名字不同。
  */
 export function logModelMismatch(
   row: Partial<Pick<LogRow, "request_upstream_model" | "upstream_model">>,
 ): ModelMismatch | null {
   const requested = (row.request_upstream_model ?? "").trim();
   const responded = (row.upstream_model ?? "").trim();
-  if (requested === "" || responded === "" || requested === responded) return null;
+  if (requested === "" || responded === "" || modelKey(requested) === modelKey(responded)) {
+    return null;
+  }
   return { requested, responded };
 }
 
