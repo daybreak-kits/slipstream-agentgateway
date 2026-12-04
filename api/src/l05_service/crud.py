@@ -21,7 +21,6 @@ from l01_core.timeutil import now_ms
 from l02_domain.models import ApiStyle, ModelType
 from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l04_repo.orm import (
-    AuditLogORM,
     AvailabilityRuleORM,
     ModelTargetORM,
     PublicModelORM,
@@ -30,14 +29,13 @@ from l04_repo.orm import (
     UserORM,
 )
 from l04_repo.repository import (
-    AUDIT_REPO,
     MODEL_TARGET_REPO,
     PUBLIC_MODEL_REPO,
     UPSTREAM_MODEL_REPO,
     UPSTREAM_REPO,
     USER_REPO,
 )
-from l05_service import auto_public, availability, usage_cleanup
+from l05_service import audit, auto_public, availability, usage_cleanup
 from l05_service.concurrency import entity_label, field_label
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.upstream_ops import (
@@ -65,29 +63,6 @@ def ensure_unique_name(session: Session, orm_class: Any, name: str) -> None:
                 "table": table,
             },
         )
-
-
-def _audit(
-    session: Session,
-    *,
-    actor: str,
-    action: str,
-    entity_type: str,
-    entity_id: str,
-    detail_json: str = "{}",
-) -> None:
-    AUDIT_REPO.add(
-        session,
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=actor,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            detail_json=detail_json,
-            created_at_ms=now_ms(),
-        ),
-    )
 
 
 def _name_from_base_url(base_url: str) -> str:
@@ -191,7 +166,9 @@ def create_upstream(
     if detected:
         _store_probe(session, upstream, detected[0])
     create_initial_key(session, upstream, api_key=api_key, secret_box=secret_box)
-    _audit(session, actor=actor, action="create", entity_type="upstream", entity_id=upstream.id)
+    audit.write_audit(
+        session, actor=actor, action="create", entity_type="upstream", entity_id=upstream.id
+    )
     return upstream
 
 
@@ -236,7 +213,9 @@ def update_upstream(
     for key, value in fields.items():
         setattr(upstream, key, value)
     session.flush()
-    _audit(session, actor=actor, action="update", entity_type="upstream", entity_id=upstream.id)
+    audit.write_audit(
+        session, actor=actor, action="update", entity_type="upstream", entity_id=upstream.id
+    )
     return upstream
 
 
@@ -250,7 +229,7 @@ def set_upstream_transforms(
     canonical = transforms_to_json(parse_transforms(transforms)) if transforms else ""
     upstream.transforms_json = canonical
     session.flush()
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="set_transforms",
@@ -303,7 +282,9 @@ def create_upstream_model(
     session.flush()
     # W9: every upstream model is directly callable as <upstream>/<model>.
     auto_public.ensure_auto_public_model(session, model, actor=actor)
-    _audit(session, actor=actor, action="create", entity_type="upstream_model", entity_id=model.id)
+    audit.write_audit(
+        session, actor=actor, action="create", entity_type="upstream_model", entity_id=model.id
+    )
     return model
 
 
@@ -333,7 +314,9 @@ def create_public_model(
         created_at_ms=now_ms(),
     )
     PUBLIC_MODEL_REPO.add(session, model)
-    _audit(session, actor=actor, action="create", entity_type="public_model", entity_id=model.id)
+    audit.write_audit(
+        session, actor=actor, action="create", entity_type="public_model", entity_id=model.id
+    )
     return model
 
 
@@ -436,7 +419,7 @@ def replace_public_model_targets(
         if upstream_model_id not in seen:
             MODEL_TARGET_REPO.delete(session, row)
     session.flush()
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="replace_targets",
@@ -533,7 +516,7 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
         label="上游模型 " + row.name,
     )
     UPSTREAM_MODEL_REPO.delete(session, row)
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="delete",
@@ -559,7 +542,7 @@ def delete_public_model(session: Session, public_model_id: str, *, actor: str = 
         label="公开模型 " + row.name,
     )
     PUBLIC_MODEL_REPO.delete(session, row)
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="delete",
@@ -605,7 +588,7 @@ def create_user(
         updated_at_ms=stamp,
     )
     USER_REPO.add(session, user)
-    _audit(session, actor=actor, action="create", entity_type="user", entity_id=user.id)
+    audit.write_audit(session, actor=actor, action="create", entity_type="user", entity_id=user.id)
     return user
 
 
@@ -631,7 +614,7 @@ def create_availability_rule(
         schedule_json=schedule_json,
         note=note,
     )
-    _audit(
+    audit.write_audit(
         session, actor=actor, action="create", entity_type="availability_rule", entity_id=rule.id
     )
     return rule

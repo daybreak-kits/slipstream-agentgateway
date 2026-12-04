@@ -29,11 +29,11 @@ from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
 from l02_domain.models import ApiStyle, ModelType
 from l04_repo.orm import (
-    AuditLogORM,
     UpstreamModelORM,
     UpstreamORM,
 )
-from l04_repo.repository import AUDIT_REPO, UPSTREAM_MODEL_REPO, UPSTREAM_REPO
+from l04_repo.repository import UPSTREAM_MODEL_REPO, UPSTREAM_REPO
+from l05_service import audit
 from l05_service.concurrency import batch_delete_refused
 
 MAX_UPSTREAM_KEYS = 20
@@ -88,29 +88,6 @@ def _upstream(session: Session, upstream_id: str) -> UpstreamORM:
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     return upstream
-
-
-def _audit(
-    session: Session,
-    *,
-    actor: str,
-    action: str,
-    entity_type: str,
-    entity_id: str,
-    detail_json: str = "{}",
-) -> None:
-    AUDIT_REPO.add(
-        session,
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=actor,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            detail_json=detail_json,
-            created_at_ms=now_ms(),
-        ),
-    )
 
 
 @dataclass(slots=True)
@@ -271,7 +248,7 @@ def add_key(
         created_at_ms=now_ms(),
     )
     _save_keys(session, upstream, [*rows, row])
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="add_key",
@@ -297,7 +274,7 @@ def update_key(
     if label is not None:
         row.label = label
     _save_keys(session, upstream, rows)
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="update_key",
@@ -343,7 +320,7 @@ def replace_key(
         upstream,
         [replacement if row.id == key_id else row for row in rows],
     )
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="replace_key",
@@ -368,7 +345,7 @@ def delete_key(
     if len(rows) <= 1:
         raise AppError(ErrorCode.CONFLICT, LAST_KEY_ERROR)
     _save_keys(session, upstream, [row for row in rows if row.id != key_id])
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="delete_key",
@@ -378,7 +355,7 @@ def delete_key(
     )
 
 
-def _unique_ids(ids: list[str]) -> list[str]:
+def unique_ids(ids: list[str]) -> list[str]:
     """Request order, duplicates dropped (batch verbs treat ids as a set)."""
     seen: set[str] = set()
     ordered: list[str] = []
@@ -406,7 +383,7 @@ def batch_delete_keys(
     """
     rows = _ensure_rows(session, upstream, secret_box)
     by_id = {row.id: row for row in rows}
-    requested = _unique_ids(ids)
+    requested = unique_ids(ids)
     missing = [key_id for key_id in requested if key_id not in by_id]
     would_keep_nothing = not missing and len(requested) == len(rows)
     if missing or would_keep_nothing:
@@ -427,7 +404,7 @@ def batch_delete_keys(
             details={"items": items},
         )
     _save_keys(session, upstream, [row for row in rows if row.id not in set(requested)])
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="batch_delete_keys",
@@ -523,7 +500,7 @@ def test_keys(
         row.last_test_at_ms = now_ms()
     _save_keys(session, upstream, rows, bump=False)
     session.flush()
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="test_keys",
@@ -1074,7 +1051,7 @@ def probe(
             }
         ]
     _store_probe(session, upstream, record)
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="probe_" + kind,
@@ -1140,7 +1117,7 @@ def import_models(
         auto_public.ensure_auto_public_model(session, model, actor=actor)
         existing.add(name)
         created.append(name)
-    _audit(
+    audit.write_audit(
         session,
         actor=actor,
         action="import_models",
@@ -1210,7 +1187,9 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
         UPSTREAM_MODEL_REPO.delete(session, model)
     UPSTREAM_REPO.delete(session, upstream)
     session.flush()
-    _audit(session, actor=actor, action="delete", entity_type="upstream", entity_id=upstream_id)
+    audit.write_audit(
+        session, actor=actor, action="delete", entity_type="upstream", entity_id=upstream_id
+    )
 
 
 def _delete_failure(exc: AppError, upstream: UpstreamORM) -> dict[str, Any]:
@@ -1243,7 +1222,7 @@ def batch_upstreams(
     missing: list[str] = []
     failed: list[dict[str, Any]] = []
     if action == "delete":
-        for upstream_id in _unique_ids(ids):
+        for upstream_id in unique_ids(ids):
             upstream = UPSTREAM_REPO.get(session, upstream_id)
             if upstream is None:
                 missing.append(upstream_id)
@@ -1266,7 +1245,7 @@ def batch_upstreams(
             delete_upstream(session, upstream_id, actor=actor)
         else:
             upstream.enabled = action == "enable"
-            _audit(
+            audit.write_audit(
                 session,
                 actor=actor,
                 action=action,

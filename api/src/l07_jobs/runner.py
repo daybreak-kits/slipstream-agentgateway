@@ -39,6 +39,7 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.logging import setup_logging
 from l01_core.timeutil import ms_to_iso
 from l04_repo.repository import get_job
+from l05_service.jobs_status import decode_runs
 
 LOGGER = logging.getLogger("slipstream.jobs")
 
@@ -66,16 +67,6 @@ def _one_line(text: str, limit: int = 300) -> str:
     """Collapse whitespace so one run record stays one readable line."""
     collapsed = " ".join(str(text).split())
     return collapsed[:limit]
-
-
-def _decode_recent(raw: str) -> list[dict[str, Any]]:
-    try:
-        value = json.loads(raw or "[]")
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, dict)]
 
 
 def describe_result(result: Any) -> tuple[bool, str]:
@@ -231,7 +222,7 @@ class JobRunner:
                 with self._session_factory() as session:
                     row = get_job(session, name)
                     failures = int(row.consecutive_failures or 0)
-                    recent = _decode_recent(row.recent_runs_json)
+                    recent = decode_runs(row.recent_runs_json)
                     after, next_due, last_status = self._next_state(
                         name, record, failures, finished_s
                     )

@@ -18,25 +18,12 @@ from sqlalchemy.orm.attributes import set_committed_value
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
-from l04_repo.orm import AuditLogORM, LedgerEntryORM, UserORM
+from l04_repo.orm import LedgerEntryORM, UserORM
+from l05_service import audit
 
 LEDGER_KINDS = ("charge", "topup", "refund", "adjust")
 
 LOGGER = logging.getLogger("slipstream.balances")
-
-
-def _audit(session: Session, *, actor: str, action: str, user_id: str, detail: str) -> None:
-    session.add(
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=actor or "system",
-            action=action,
-            entity_type="user",
-            entity_id=user_id,
-            detail_json=detail,
-            created_at_ms=now_ms(),
-        )
-    )
 
 
 def _apply_delta(
@@ -120,7 +107,14 @@ def record_topup(
         note=note,
         created_by=created_by,
     )
-    _audit(session, actor=created_by, action="balance_topup", user_id=user_id, detail=note)
+    audit.write_audit(
+        session,
+        actor=created_by or "system",
+        action="balance_topup",
+        entity_type="user",
+        entity_id=user_id,
+        detail_json=note,
+    )
     return row
 
 

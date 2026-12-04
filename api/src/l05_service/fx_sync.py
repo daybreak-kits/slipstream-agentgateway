@@ -36,6 +36,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l04_repo.repository import JOB_FX_SYNC, get_job, get_settings_row
 from l05_service import prices
+from l05_service.jobs_status import decode_runs
 
 LOGGER = logging.getLogger("slipstream.fx")
 
@@ -407,16 +408,6 @@ def store_last_result(session: Session, result: Mapping[str, Any]) -> None:
     session.flush()
 
 
-def _decode_recent(raw: str | None) -> list[dict[str, Any]]:
-    try:
-        value = json.loads(raw or "[]")
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, dict)]
-
-
 def record_manual_run(
     session: Session,
     *,
@@ -443,7 +434,7 @@ def record_manual_run(
     if error:
         record["error"] = " ".join(str(error).split())[:500]
     row = get_job(session, JOB_FX_SYNC)
-    recent = _decode_recent(row.recent_runs_json)[-(MAX_RECENT_RUNS - 1) :]
+    recent = decode_runs(row.recent_runs_json)[-(MAX_RECENT_RUNS - 1) :]
     recent.append(record)
     row.recent_runs_json = json.dumps(recent, ensure_ascii=False)
     row.last_run_at_ms = finished_ms

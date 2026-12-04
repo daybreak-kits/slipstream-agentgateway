@@ -57,6 +57,7 @@ from l05_service.model_params import (
     validate_type_source,
 )
 from l05_service.rollout import save_and_apply
+from l05_service.upstream_ops import unique_ids
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
 from l06_api.list_support import (
@@ -984,18 +985,6 @@ def _release_row_cooldown(session: Session, row: UpstreamModelORM | PublicModelO
     release_model_cooldown(session, scope=_row_scope(row), scope_id=row.id)
 
 
-def _unique_ids(ids: list[str]) -> list[str]:
-    """Request order, duplicates dropped: a batch id list is a set."""
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for item in ids:
-        if item in seen:
-            continue
-        seen.add(item)
-        ordered.append(item)
-    return ordered
-
-
 def _apply_batch(
     session: Session,
     repo,
@@ -1032,7 +1021,7 @@ def _apply_batch(
         if not deadline:
             raise AppError(ErrorCode.VALIDATION_ERROR, "批量冷却必须提供 cooldown_until_ms")
     if action == "delete":
-        for entity_id in _unique_ids(ids):
+        for entity_id in unique_ids(ids):
             row = repo.get(session, entity_id)
             if row is None:
                 missing.append(entity_id)
@@ -1051,7 +1040,7 @@ def _apply_batch(
                     )
         if failed or missing:
             raise batch_delete_refused(kind, failed, missing)
-    for entity_id in _unique_ids(ids):
+    for entity_id in unique_ids(ids):
         row = repo.get(session, entity_id)
         if row is None:
             missing.append(entity_id)

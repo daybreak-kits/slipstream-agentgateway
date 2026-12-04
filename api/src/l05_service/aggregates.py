@@ -303,11 +303,6 @@ def _local_ms_expr(segments: list[tuple[int, int, int]], column: str = "e.starte
     return f"({column} + CASE {whens} ELSE {segments[-1][2]} END)"
 
 
-def _fx_rates(session: Session) -> tuple[str, dict[str, int]]:
-    """Report currency plus the multiplier into it (single rule: l05_service.prices)."""
-    return prices.fx_rates(session)
-
-
 def _active_currencies(
     session: Session,
     from_ms: int,
@@ -841,7 +836,7 @@ def build_timeseries(
     starts = bucket_starts(from_ms, to_ms, bucket, tz)
     scope = _scope(visible_ids)
     params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
-    _report_currency, rates = _fx_rates(session)
+    report_currency, rates = prices.fx_rates(session)
     cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
     charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     member_expr = _MEMBER_EXPR[dimension]
@@ -997,7 +992,7 @@ def build_timeseries(
         "from_ms": from_ms,
         "to_ms": to_ms,
         "timezone": str(tz),
-        "currency": _report_currency,
+        "currency": report_currency,
         "points": points,
         "members": members,
         # totals always carries every key regardless of the requested series so
@@ -1091,7 +1086,7 @@ def build_heatmap(
     ensure_report_indexes(session)
     scope = _scope(visible_ids)
     params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
-    _report_currency, rates = _fx_rates(session)
+    report_currency, rates = prices.fx_rates(session)
     joins = ""
     if canonical == "tokens":
         value_sql = "(e.input_tokens + e.output_tokens)"
@@ -1126,7 +1121,7 @@ def build_heatmap(
         "from_ms": from_ms,
         "to_ms": to_ms,
         "timezone": str(tz),
-        "currency": _report_currency,
+        "currency": report_currency,
         "columns": [{"key": str(hour), "label": f"{hour:02d}"} for hour in range(24)],
         "rows": [
             {"key": key, "label": label, "values": matrix[index]}
@@ -1314,7 +1309,7 @@ def build_flow(
     ensure_report_indexes(session)
     scope = _scope(visible_ids)
     params = _scope_params(_window_params(from_ms, to_ms), visible_ids)
-    _report_currency, rates = _fx_rates(session)
+    report_currency, rates = prices.fx_rates(session)
     cost_case = _money_case("e.cost_amount_micro", "e.cost_currency", params, rates)
     charge_case = _money_case("e.charge_amount_micro", "e.charge_currency", params, rates)
     model_expr = _MEMBER_EXPR["combo"]
@@ -1457,7 +1452,7 @@ def build_flow(
             {"id": _FLOW_STAGES[index][0], "label": _FLOW_STAGES[index][1]} for index in visible
         ],
         "totals": totals,
-        "currency": _report_currency,
+        "currency": report_currency,
         "fx_missing": _fx_missing(session, from_ms, to_ms, rates, visible_ids),
         "estimate_note": ESTIMATE_NOTE,
     }

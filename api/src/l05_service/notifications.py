@@ -13,7 +13,6 @@ as a badge; ticket 69 wires the UI).
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,7 +28,7 @@ from l04_repo.repository import (
     JOB_USAGE_PULL,
 )
 from l05_service import runtime_status, status_notice
-from l05_service.jobs_status import JOB_LABELS, USAGE_PULL_TIMEOUT_MS, read_job_state
+from l05_service.jobs_status import JOB_LABELS, USAGE_PULL_TIMEOUT_MS, read_job_state, recent_runs
 from l05_service.rollout import RevisionStatus, TriggerKind
 from l05_service.suspension import is_suspended
 
@@ -64,16 +63,6 @@ class Notification:
             "at_ms": self.at_ms,
             "link": self.link,
         }
-
-
-def _recent_runs(row: JobORM | None) -> list[dict[str, Any]]:
-    if row is None or not row.recent_runs_json:
-        return []
-    try:
-        value = json.loads(row.recent_runs_json)
-    except (TypeError, ValueError):
-        return []
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
 def _short(text: Any, limit: int = 200) -> str:
@@ -180,7 +169,7 @@ def _job_failures(session: Session) -> list[Notification]:
         row = session.get(JobORM, job)
         if row is None:
             continue
-        runs = _recent_runs(row)
+        runs = recent_runs(row)
         last = runs[-1] if runs else {}
         last_failure: dict[str, Any] = next(
             (run for run in reversed(runs) if run.get("ok") is False), {}

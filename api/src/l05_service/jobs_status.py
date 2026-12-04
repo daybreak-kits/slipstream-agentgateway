@@ -70,14 +70,22 @@ def read_job_state(session: Session, job: str) -> dict[str, Any]:
     return _state(session.get(JobORM, job))
 
 
-def _recent_runs(row: JobORM | None) -> list[dict[str, Any]]:
-    if row is None or not row.recent_runs_json:
-        return []
+def decode_runs(raw: str | None) -> list[dict[str, Any]]:
+    """Decode one job's persisted run ring (tolerant of legacy and corrupt rows)."""
     try:
-        value = json.loads(row.recent_runs_json)
+        value = json.loads(raw or "[]")
     except (TypeError, ValueError):
         return []
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+def recent_runs(row: JobORM | None) -> list[dict[str, Any]]:
+    """The run ring of one job row; an absent row has no runs."""
+    if row is None:
+        return []
+    return decode_runs(row.recent_runs_json)
 
 
 def job_payload(session: Session, job: str) -> dict[str, Any]:
@@ -94,7 +102,7 @@ def job_payload(session: Session, job: str) -> dict[str, Any]:
         "consecutive_failures": int(row.consecutive_failures or 0) if row is not None else 0,
         "next_run_at_ms": next_run_at_ms,
         "next_run_at": _iso(next_run_at_ms),
-        "recent_runs": _recent_runs(row),
+        "recent_runs": recent_runs(row),
     }
 
 

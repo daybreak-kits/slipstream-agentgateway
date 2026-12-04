@@ -49,11 +49,6 @@ class _Bucket:
     costs: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
 
-def _rates(session: Session) -> tuple[str, dict[str, int]]:
-    """Report currency plus the multiplier into it (see l05_service.prices)."""
-    return prices.fx_rates(session)
-
-
 def _money(bucket: _Bucket, rates: dict[str, int], report_currency: str) -> dict:
     codes = sorted(set(bucket.charges) | set(bucket.costs))
     by_currency = {
@@ -276,7 +271,7 @@ def my_spend(
 
     user_names = {row.id: row.name for row in session.scalars(select(UserORM)).all()}
     model_names = {row.id: row.name for row in session.scalars(select(PublicModelORM)).all()}
-    report_currency, rates = _rates(session)
+    report_currency, rates = prices.fx_rates(session)
 
     by_user_rows = [
         _body(

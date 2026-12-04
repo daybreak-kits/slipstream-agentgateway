@@ -17,13 +17,12 @@ from sqlalchemy.orm import Session
 
 from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
-from l01_core.ids import new_id
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import ApiKeyORM, AuditLogORM, UserORM
+from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.paging import CappedCount
-from l05_service import auth, balances, client_keys, crud, rbac, roles, user_tree
+from l05_service import audit, auth, balances, client_keys, crud, rbac, roles, user_tree
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
@@ -177,20 +176,6 @@ def _visible_key(session: Session, principal, key_id: str) -> ApiKeyORM:
         raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     user_tree.get_visible(session, principal, row.user_id)
     return row
-
-
-def _audit(session: Session, *, actor: str, action: str, entity_id: str, detail: str) -> None:
-    session.add(
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=actor,
-            action=action,
-            entity_type="api_key",
-            entity_id=entity_id,
-            detail_json=detail,
-            created_at_ms=now_ms(),
-        )
-    )
 
 
 # ---------------------------------------------------------------- users
@@ -546,8 +531,13 @@ def issue_key(
         prefix=payload.prefix,
         name=payload.name,
     )
-    _audit(
-        session, actor=principal.username, action="issue_key", entity_id=issued.key_id, detail=""
+    audit.write_audit(
+        session,
+        entity_type="api_key",
+        actor=principal.username,
+        action="issue_key",
+        entity_id=issued.key_id,
+        detail="",
     )
     save_and_apply(session, adapter, principal.username, reason="key-issue")
     return {
@@ -659,8 +649,9 @@ def rename_key(
     require_version(current, payload.version, entity="连接密钥")
     row = client_keys.rename_client_key(session, key_id, payload.name)
     bump(row)
-    _audit(
+    audit.write_audit(
         session,
+        entity_type="api_key",
         actor=principal.username,
         action="rename_key",
         entity_id=key_id,
@@ -687,7 +678,14 @@ def delete_key(
     """
     _visible_key(session, principal, key_id)
     client_keys.delete_client_key(session, key_id)
-    _audit(session, actor=principal.username, action="delete_key", entity_id=key_id, detail="")
+    audit.write_audit(
+        session,
+        entity_type="api_key",
+        actor=principal.username,
+        action="delete_key",
+        entity_id=key_id,
+        detail="",
+    )
     save_and_apply(session, adapter, principal.username, reason="key-delete")
 
 
@@ -710,8 +708,9 @@ def patch_key_status(
     require_version(current, payload.version, entity="连接密钥")
     row = client_keys.set_key_status(session, key_id, payload.status)
     bump(row)
-    _audit(
+    audit.write_audit(
         session,
+        entity_type="api_key",
         actor=principal.username,
         action="set_key_status",
         entity_id=key_id,
@@ -739,7 +738,14 @@ def rotate_key(
     issued = client_keys.rotate_client_key(session, key_id, _box())
     # Rotating material is a manual write: the row's version moves with it.
     bump(current)
-    _audit(session, actor=principal.username, action="rotate_key", entity_id=key_id, detail="")
+    audit.write_audit(
+        session,
+        entity_type="api_key",
+        actor=principal.username,
+        action="rotate_key",
+        entity_id=key_id,
+        detail="",
+    )
     save_and_apply(session, adapter, principal.username, reason="key-rotate")
     return {
         "id": issued.key_id,
@@ -776,8 +782,9 @@ def reveal_key(
         )
     plaintext = client_keys.reveal_client_key(session, key_id, _box())
     owner = session.get(UserORM, key.user_id)
-    _audit(
+    audit.write_audit(
         session,
+        entity_type="api_key",
         actor=principal.username,
         action="reveal_key",
         entity_id=key_id,
