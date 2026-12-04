@@ -1130,3 +1130,25 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 迁移 `0007` 增加 `gateway_admin_url`，`0008` 增加 `gateway_internal_url`；旧库升级到 head 时原 `gateway_base_url` 保留，新列为空并按回退链解析。
 - 新增只读快照 `GET /api/v1/settings/addresses`，返回三项的 `value/effective/source`，不返回绑定地址；来源枚举为 setting/browser/public/deployment/bind/local/disabled/unavailable。
 - Docker 默认零配置可用：网关管理监听 `0.0.0.0:15000` 但不发布，平台拨 `http://gateway:15000`；内网兜底保持 `http://gateway:3600`。不新增 TLS、认证、DNS/反代或保存前拨测；这些仍由部署边界负责。
+
+## ADR-049 响应契约单一来源：后端 response_model 生成前端 wire 类型
+
+- 状态：已定（2026-12-04 用户「A 彻底点；为了系统未来的可持续性、可扩展性、结构语义清晰」）；已实施（2026-12-04，批次 3）
+
+**背景**：接口响应原先靠路由 `return dict`，前端在 `web/src/types.ts` 手抄一份 wire 类型；两边各写各的，字段漂移只能靠人肉发现（`ConnectionInfo` 少了后端一直返回的 `endpoints`、`PermissionEntry` 多了后端没有的 `group`、花费区间的 `range` 被写成 `string` 而实际是枚举）。生成契约只覆盖了一部分模型，缺口正好在「没有 response_model」的那些路由上。
+
+**决策**：
+
+1. **每个返回 JSON 的路由必须声明 `response_model`**，响应模型集中在 `api/src/l06_api/responses/<域>.py`；只有 204 删除与 SSE 流（`/playground/stream`）例外。新增/改动接口先改响应模型，再跑 `ops/contract/gen_ts.py`。
+2. **响应模型按后端真实形状声明。** 受权限过滤的键（`cost_*`、`markup`、`charge_micro`）在模型里是必填可空，由 `money_filter` 在序列化之后删键；不为了「可能没有」把字段声明成可选，否则前端又被逼着到处兜底。
+3. **`*Out` 一律必填，请求模型保留可选。** Pydantic 响应总会序列化默认值（`Field(default_factory=list)` 也会输出 `[]`），所以 `gen_ts` 对 `*Out` 接口不再输出 `?`；请求模型（`…In`/`…Create`/`…Patch`）保持可选，因为客户端可以省略。
+4. **存储文档的响应模型对未知键宽松（`extra="ignore"`）。** 旧库可能残留已退役的键（如 `tracing`），读路径不能因此 500；写路径仍是 `extra="forbid"`，未知键是客户端错误。为此 `responses/ops.py` 为 `PolicyConfig`/`GuardrailConfig`/`McpConfig`/`McpServerIn` 各派生一个 `…Out` 副本。
+5. **前端不再手写 wire 形状。** `web/src/types.ts` 只保留界面词表（如 `RoutingMode`、`ModelStatusKind`）与派生视图，线缆形状一律 alias 到 `web/src/generated/contract.ts`；要加字段先改后端模型并重生成契约。
+
+**理由**：契约是两端唯一的交汇点，让它由代码生成、只有一处定义，字段漂移就变成编译期错误而不是线上惊喜。必填性的规则按「谁保证这个键」划分：响应由后端保证，请求由调用方决定。
+
+**后果**：
+
+- `ops/contract/gen_ts.py` 增加两条规则（`*Out` 必填、`const` 输出字面量），生成的 `contract.ts` 组件数从 90 增到 190+。
+- 前端迁移时暴露并修掉一批历史漂移：`UpstreamModel.parameters` 实际是 `Record<string, unknown>`（后端 `parameters_json`）、列表里的 `last_probe` 只是摘要（`ProbeSummaryOut`，没有 `models/probe_steps`）、`UserTreeNode` 就是 `UserOut`、审计列表是分页信封。
+- 旧库残留键、权限过滤键、`null` 与缺键的差别都在契约里显式化；前端再出现「字段可能有也可能没有」的兜底，应视为后端响应模型没有声明清楚。

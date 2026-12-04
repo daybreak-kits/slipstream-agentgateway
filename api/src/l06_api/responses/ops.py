@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from l06_api.report_schemas import ReportBucket, ReportRange
 from l06_api.schemas import (
@@ -158,11 +158,40 @@ class PolicyCapabilitiesOut(BaseModel):
     guardrails_webhook: CapabilityOut
 
 
+class PolicyConfigOut(PolicyConfig):
+    """Response copy of the policy document.
+
+    The store keeps whatever a past release wrote; a key retired since then is
+    ignored here rather than turning GET /policies into a 500 (the request models
+    keep extra="forbid", where an unknown key is a real client mistake).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class GuardrailConfigOut(GuardrailConfig):
+    """Response copy, see PolicyConfigOut: the stored document may predate a key."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class McpConfigOut(McpConfig):
+    """Response copy, see PolicyConfigOut: the stored document may predate a key."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class McpServerOut(McpServerIn):
+    """Response copy of one stored MCP server row."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
 class PoliciesOut(BaseModel):
     """GET/PUT/DELETE /api/v1/policies: document, defaults, preview, metadata."""
 
-    config: PolicyConfig
-    defaults: PolicyConfig
+    config: PolicyConfigOut
+    defaults: PolicyConfigOut
     effective: PolicyEffectiveOut
     counts: PolicyCountsOut
     capabilities: PolicyCapabilitiesOut
@@ -179,8 +208,8 @@ class GuardrailCapabilitiesOut(BaseModel):
 class GuardrailsOut(BaseModel):
     """GET/PUT/DELETE /api/v1/guardrails: document plus the capability matrix."""
 
-    config: GuardrailConfig
-    defaults: GuardrailConfig
+    config: GuardrailConfigOut
+    defaults: GuardrailConfigOut
     adapter: str
     items: list[GuardrailItemOut]
     capabilities: GuardrailCapabilitiesOut
@@ -192,9 +221,9 @@ class GuardrailsOut(BaseModel):
 class McpServersOut(BaseModel):
     """GET/PUT /api/v1/mcp-servers: whole-document read and replace result."""
 
-    servers: list[McpServerIn]
+    servers: list[McpServerOut]
     port: int | None
-    defaults: McpConfig
+    defaults: McpConfigOut
     supported: bool
     transports: dict[str, CapabilityOut]
     note: str

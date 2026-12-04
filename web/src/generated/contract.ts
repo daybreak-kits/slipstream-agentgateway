@@ -509,6 +509,12 @@ export interface GuardrailConfigIn {
   config: GuardrailConfig;
 }
 
+export interface GuardrailConfigOut {
+  streaming: "Disabled" | "Enabled";
+  request: GuardIn[];
+  response: GuardIn[];
+}
+
 export interface GuardrailItemOut {
   key: string;
   supported: boolean;
@@ -518,8 +524,8 @@ export interface GuardrailItemOut {
 }
 
 export interface GuardrailsOut {
-  config: GuardrailConfig;
-  defaults: GuardrailConfig;
+  config: GuardrailConfigOut;
+  defaults: GuardrailConfigOut;
   adapter: string;
   items: GuardrailItemOut[];
   capabilities: GuardrailCapabilitiesOut;
@@ -894,6 +900,11 @@ export interface McpConfig {
   port?: number | null;
 }
 
+export interface McpConfigOut {
+  servers: McpServerIn[];
+  port: number | null;
+}
+
 export interface McpServerIn {
   name: string;
   transport?: "sse" | "stdio" | "http";
@@ -906,10 +917,22 @@ export interface McpServerIn {
   env?: Record<string, string>;
 }
 
-export interface McpServersOut {
-  servers: McpServerIn[];
+export interface McpServerOut {
+  name: string;
+  transport: "sse" | "stdio" | "http";
+  host: string;
+  url: string;
   port: number | null;
-  defaults: McpConfig;
+  path: string;
+  cmd: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+export interface McpServersOut {
+  servers: McpServerOut[];
+  port: number | null;
+  defaults: McpConfigOut;
   supported: boolean;
   transports: Record<string, CapabilityOut>;
   note: string;
@@ -1103,8 +1126,8 @@ export interface PlaygroundResponseFormat {
 }
 
 export interface PoliciesOut {
-  config: PolicyConfig;
-  defaults: PolicyConfig;
+  config: PolicyConfigOut;
+  defaults: PolicyConfigOut;
   effective: PolicyEffectiveOut;
   counts: PolicyCountsOut;
   capabilities: PolicyCapabilitiesOut;
@@ -1138,6 +1161,16 @@ export interface PolicyConfig {
 
 export interface PolicyConfigIn {
   config: PolicyConfig;
+}
+
+export interface PolicyConfigOut {
+  cors: CorsConfig;
+  api_key: ApiKeyConfig;
+  local_rate_limit: LocalRateLimitConfig;
+  timeout: TimeoutConfig;
+  transformations: TransformationsConfig;
+  retry: RetryConfig | null;
+  health: HealthConfig | null;
 }
 
 export interface PolicyCountsOut {
