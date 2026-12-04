@@ -22,6 +22,8 @@ import { createServer } from "vite";
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = (...p) => join(webRoot, "src", ...p);
 const read = (p) => readFileSync(join(webRoot, p), "utf8");
+const MODEL_TAB_SOURCES = ["src/pages/models.tsx", "src/components/models/upstream-models-tab.tsx", "src/components/models/public-models-tab.tsx"];
+const readModels = () => MODEL_TAB_SOURCES.map(read).join("");
 /** 递归列出 src 下的源码文件：术语门禁要扫全部 UI 文案，不能只抽查几个页面。 */
 const sourceFiles = (dir = src()) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -670,7 +672,8 @@ const ACTION_COLUMN_FILES = [
   "src/pages/roles.tsx",
   "src/components/users/users-panel.tsx",
   "src/components/upstreams/models-panel.tsx",
-  "src/pages/models.tsx",
+  "src/components/models/upstream-models-tab.tsx",
+  "src/components/models/public-models-tab.tsx",
   "src/components/pricing/upstream-prices.tsx",
   "src/components/pricing/cache-prices.tsx",
 ];
@@ -1274,7 +1277,7 @@ check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度
   const modelsPanel = read("src/components/upstreams/models-panel.tsx");
   includesAll(modelsPanel, ['sticky: "right"', "ResultCell"], "路由与模型表");
   expect(!modelsPanel.includes("actionColumnWidth("), "路由与模型表不得再用 actionColumnWidth");
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   includesAll(models, ['sticky: "right"'], "模型表");
   expect(!models.includes("actionColumnWidth("), "模型表不得再用 actionColumnWidth");
   expect(!models.includes('layout="fixed"'), "模型表不得再传 layout=fixed（W9 全站 auto）");
@@ -1501,7 +1504,7 @@ check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 
 });
 
 check("模型管理：两张表都接入行色与关闭置尾（rowTone + closedLast 走同一套模型可用性语义）", () => {
-  const text = read("src/pages/models.tsx");
+  const text = readModels();
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
   // 票 53：两张表改成服务端分页后，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
   const lastCalls = (text.match(/useState<ServerSortState \| null>\(null\)/g) ?? []).length;
@@ -1534,9 +1537,9 @@ check("模型管理：两张表都接入行色与关闭置尾（rowTone + closed
 check(
   "模型管理：两张表都删掉状态列——状态改由行底色 + 操作文案 + 名字旁状态图标表达（W7 ticket 10）",
   () => {
-    const text = read("src/pages/models.tsx");
-    const upstreamStart = text.indexOf("function UpstreamTab");
-    const publicStart = text.indexOf("function PublicTab");
+    const text = readModels();
+    const upstreamStart = text.indexOf("function UpstreamModelsTab");
+    const publicStart = text.indexOf("function PublicModelsTab");
     expect(upstreamStart >= 0 && publicStart > upstreamStart, "未找到上游/公开两个 Tab 函数");
     const upstreamSlice = text.slice(upstreamStart, publicStart);
     const publicSlice = text.slice(publicStart);
@@ -1658,7 +1661,7 @@ check(
 check(
   "模型管理：操作列内容单行不换行——flex-wrap 会把末按钮甩到第二行左缘，贴边失效（768 实测 149px）",
   () => {
-    const text = read("src/pages/models.tsx");
+    const text = readModels();
     const wraps = (text.match(/flex flex-wrap gap-1/g) ?? []).length;
     expect(
       wraps === 0,
@@ -3832,7 +3835,7 @@ check("模型参数明细：完整参数（上下文/模态/能力/思考档位�
 });
 
 check("接线：两处模型表同一参数列口径，旧的堆叠摘要下线", () => {
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   const panel = read("src/components/upstreams/models-panel.tsx");
   includesAll(models, ["ModelParamsCell"], "模型管理页参数列");
   includesAll(panel, ["ModelParamsCell"], "上游详情模型表参数列");
@@ -3851,7 +3854,7 @@ check("接线：两处模型表同一参数列口径，旧的堆叠摘要下线"
 // spec User Story 25 + Implementation Decisions「模型」：策略列只留 Badge；长解释收进统一
 // HoverInfo（hover/键盘/触屏三路可读），表格行高不再被说明文字撑高。
 check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行高稳定）", () => {
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   expect(
     models.includes('from "@/components/ui/hover-info"'),
     "策略列的长解释必须复用统一 HoverInfo 原语（不得用原生 title 或新造浮层）",

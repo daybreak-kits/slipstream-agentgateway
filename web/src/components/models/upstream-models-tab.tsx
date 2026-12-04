@@ -1,0 +1,529 @@
+import { useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "@/lib/notify";
+import { queryOptions } from "@/lib/query-options";
+import { useNavigate } from "react-router-dom";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import {
+  coolingUntil,
+  isCooling,
+  modelRowTone,
+  modelStatusKind,
+  periodicByRow,
+  ruleSummary,
+  useAvailabilityMutation,
+  useAvailabilityRulesQuery,
+  useBatchMutation,
+} from "@/components/models/availability";
+import {
+  asModelTypeSource,
+  isImageType,
+  MODEL_TYPES,
+  TYPE_SOURCE_LABELS,
+} from "@/components/models/model-vocab";
+import { ModelParamsCell } from "@/components/models/model-params-cell";
+import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
+import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
+import { ModelsTable, type ModelColumn } from "@/components/models/table";
+import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { StatusIcon } from "@/components/ui/status-icon";
+import { controlPlane } from "@/lib/control-plane";
+import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
+import { ACTION_ICONS } from "@/lib/icons";
+import { usePermissions } from "@/lib/permissions";
+import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
+import type { UpstreamModel } from "@/types";
+
+/** 周期冷却窗口语义增强（窗口期内启用=仅跳过当前窗口）待后端合入；本页文案按现行为描述。 */
+const ENABLE_SEMANTICS_NOTE =
+  "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
+
+// ---------------------------------------------------------------- 上游模型 Tab
+
+export function UpstreamModelsTab() {
+  const { can } = usePermissions();
+  const canCost = can("billing:cost");
+  const canWrite = can("upstream_models:write");
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const availability = useAvailabilityMutation("upstream");
+  const batch = useBatchMutation("upstream");
+  const rulesQuery = useAvailabilityRulesQuery(can("availability:read"));
+  const periodicRules = periodicByRow(rulesQuery.data, "upstream_model");
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
+  const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [sort, setSort] = useState<ServerSortState | null>(null);
+  const sortParam = serverSortParam(sort);
+  // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
+  const q = useQuery({
+    queryKey: ["upstream-models", search, typeValue, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    ...queryOptions.poll("standard", "list"),
+    queryFn: async () =>
+      controlPlane.models.listUpstreamModels({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        filters: typeValue === SELECT_ALL_VALUE ? {} : { model_type: typeValue },
+      }),
+  });
+  const qUpstreams = useQuery({
+    queryKey: ["upstreams"],
+    queryFn: async () => (await controlPlane.upstreams.list()).items,
+  });
+  const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
+    open: false,
+    initial: null,
+  });
+  const [batchPrice, setBatchPrice] = useState(false);
+
+  const rows = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+  const totalCapped = q.data?.total_capped ?? false;
+
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const someSelected = selected.size > 0 && !allSelected;
+  const toggleRow = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+  const clearFilters = () => {
+    setSearch("");
+    setTypeValue(SELECT_ALL_VALUE);
+    setOffset(0);
+  };
+
+  const del = useMutation({
+    mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
+    onSuccess: () => {
+      announceSaveApplied("上游模型已删除，已从列表移除；引用它的公开模型成员同步更新");
+      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
+      void qc.invalidateQueries({ queryKey: ["public-models"] });
+    },
+    onError: (error) => announceSaveFailed(error),
+  });
+
+  // W4-H：工具条「同步 models.dev」——批量兑入端点（只填空键，手改不覆盖）。
+  const syncModelsDev = useMutation({
+    mutationFn: () => controlPlane.models.adoptAllModelsDev(),
+    onSuccess: (result) => {
+      const source = result.refreshed ? "已拉取 models.dev 快照" : "拉取失败，使用库内快照";
+      if (result.filled_models > 0) {
+        toast.success("已兑入 " + result.filled_models + " 个模型", {
+          description:
+            source +
+            "；共填 " +
+            result.filled_keys +
+            " 个键，" +
+            result.no_match +
+            " 个未命中（手改值未覆盖）",
+        });
+      } else {
+        toast.info("没有需要兑入的空键", {
+          description:
+            source + "；" + result.matched + " 个命中但无空键，" + result.no_match + " 个未命中",
+        });
+      }
+      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
+      void qc.invalidateQueries({ queryKey: ["modelsdev-status"] });
+    },
+    onError: (e: Error) => toast.error("同步 models.dev 失败", { description: e.message }),
+  });
+
+  // W4-H：工具条常显「上次同步」——读库内快照摘要，不发网络请求；同步成功后刷新。
+  const modelsDevStatus = useQuery({
+    queryKey: ["modelsdev-status"],
+    queryFn: () => controlPlane.models.modelsDevStatus(),
+    ...queryOptions.detail(),
+  });
+
+  // 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
+  const priceCell = (row: UpstreamModel) => {
+    const unpriced =
+      (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
+    return (
+      <div className="space-y-0.5 text-2sm tnum">
+        {unpriced ? (
+          <div className="text-faint">未设置</div>
+        ) : (
+          <div
+            className="whitespace-nowrap"
+            title={
+              "入 " +
+              fmtPricePerM(row.cost_input_per_1m) +
+              " / 出 " +
+              fmtPricePerM(row.cost_output_per_1m)
+            }
+          >
+            {fmtPricePerM(row.cost_input_per_1m)} / {fmtPricePerM(row.cost_output_per_1m)}
+          </div>
+        )}
+        <div className="whitespace-nowrap text-2xs text-faint">
+          倍率 {fmtMarkup(row.markup)} · 缓存 {fmtPricePerM(row.cache_read_per_1m)}
+        </div>
+      </div>
+    );
+  };
+
+  const selectColumn: ModelColumn<UpstreamModel> = {
+    key: "select",
+    label: "选择",
+    hideable: false,
+    // W8 t03：固定布局下改由 width 声明列宽（w-10 在 table-fixed 下不生效）。
+    width: "2.5rem",
+    header: (
+      <Checkbox
+        checked={allSelected ? true : someSelected ? "indeterminate" : false}
+        onCheckedChange={() => toggleAll()}
+        aria-label="全选当前列表"
+      />
+    ),
+    cell: (row) => (
+      <Checkbox
+        checked={selected.has(row.id)}
+        onCheckedChange={() => toggleRow(row.id)}
+        aria-label={"选择 " + row.name}
+      />
+    ),
+  };
+
+  const columns: ModelColumn<UpstreamModel>[] = [
+    ...(canWrite ? [selectColumn] : []),
+    {
+      key: "name",
+      label: "模型 / 上游",
+      sortable: true,
+      cell: (row) => {
+        const periodic = periodicRules.get(row.id);
+        return (
+          <div>
+            {/* W7 t10：状态列删除后，状态由「行底色 + 操作文案 + 名字旁图标」表达；
+                图标只在非正常状态出现（normal 不出图标也不留占位）。 */}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="tnum min-w-0 max-w-56 truncate font-medium text-title"
+                title={row.name}
+              >
+                {row.name}
+              </span>
+              <StatusIcon
+                kind={modelStatusKind(row)}
+                cooldownUntilMs={coolingUntil(row)}
+                schedule={periodic ? ruleSummary(periodic) : undefined}
+              />
+            </div>
+            <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "type",
+      label: "类型 / 来源",
+      width: "9rem",
+      cell: (row) => (
+        <div className="space-y-1">
+          <Badge tone="info">{row.model_type}</Badge>
+          <div className="text-2xs text-faint">
+            {TYPE_SOURCE_LABELS[asModelTypeSource(row.model_type_source)]}
+          </div>
+          {isImageType(row.model_type) ? (
+            <div className="text-2xs text-warning-text">AG 不记词元，无法计费</div>
+          ) : null}
+        </div>
+      ),
+    },
+    ...(canCost
+      ? [
+          {
+            key: "price",
+            label: "价格（入 / 出）",
+            width: "11rem",
+            numeric: true,
+            className: "whitespace-nowrap",
+            cell: priceCell,
+          } as ModelColumn<UpstreamModel>,
+        ]
+      : []),
+    {
+      key: "params",
+      label: "参数",
+      width: "12rem",
+      // W7 t09：列里只留输入/输出上限；模态、能力、思考档位进悬浮详情。
+      cell: (row) => <ModelParamsCell row={row} />,
+    },
+    {
+      key: "targets",
+      label: "被引用",
+      width: "4.5rem",
+      numeric: true,
+      cell: (row) => <span className="text-2sm">{fmtInt(row.target_count ?? 0)}</span>,
+    },
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            label: "操作",
+            // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
+            sticky: "right",
+            hideable: false,
+            // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
+            cell: (row: UpstreamModel) => (
+              <div className="flex gap-1">
+                <ActionButton
+                  action="edit"
+                  size="dense"
+                  onClick={() => setDrawer({ open: true, initial: row })}
+                >
+                  编辑
+                </ActionButton>
+                {row.enabled ? (
+                  <ActionButton
+                    action="disable"
+                    size="dense"
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "disable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
+                  >
+                    关闭
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    action="enable"
+                    size="dense"
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "enable",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
+                  >
+                    启用
+                  </ActionButton>
+                )}
+                {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
+              单次规则删除；命中周期窗口时后端只跳过本窗口并保留周期规则。
+              ticket 11：设置冷却收进编辑抽屉，行内只保留「解除」快捷入口。 */}
+                {isCooling(row) ? (
+                  <ActionButton
+                    action="releaseCooldown"
+                    size="dense"
+                    onClick={() =>
+                      availability.mutate({
+                        id: row.id,
+                        action: "release",
+                        ...(row.version !== undefined ? { version: row.version } : {}),
+                      })
+                    }
+                  >
+                    解除
+                  </ActionButton>
+                ) : null}
+                <ActionButton action="delete" size="dense" onClick={() => del.mutate(row.id)}>
+                  删除
+                </ActionButton>
+              </div>
+            ),
+          } as ModelColumn<UpstreamModel>,
+        ]
+      : []),
+  ];
+
+  const runBatch = (action: "enable" | "disable" | "delete") => {
+    // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
+    // 操作者去掉删不掉的那几行再提交；批量启停与冷却仍逐条，失败时同样留下勾选。
+    batch.mutate(
+      { ids: Array.from(selected), action },
+      { onSuccess: () => setSelected(new Set()) },
+    );
+  };
+
+  // W4-H：「同步 models.dev」是常驻工具条动作（不依赖勾选），与批量按钮并存。
+  const toolbarEnd = canWrite ? (
+    <>
+      {selected.size > 0 ? (
+        <>
+          <span className="text-2xs text-faint">
+            已选 <span className="tnum font-medium text-title">{selected.size}</span>
+          </span>
+          <ActionButton
+            action="enable"
+            variant="outline"
+            disabled={batch.isPending}
+            onClick={() => runBatch("enable")}
+          >
+            批量启用
+          </ActionButton>
+          <ActionButton
+            action="disable"
+            variant="outline"
+            disabled={batch.isPending}
+            onClick={() => runBatch("disable")}
+          >
+            批量关闭
+          </ActionButton>
+          {canCost ? (
+            <Button variant="outline" size="sm" onClick={() => setBatchPrice(true)}>
+              <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
+            </Button>
+          ) : null}
+          <ActionButton
+            action="delete"
+            disabled={batch.isPending}
+            onClick={() => runBatch("delete")}
+          >
+            批量删除
+          </ActionButton>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={batch.isPending}
+            onClick={() => setSelected(new Set())}
+          >
+            <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
+          </Button>
+        </>
+      ) : null}
+      <span className="text-2xs text-faint">
+        {modelsDevStatus.data?.fetched_at_ms
+          ? "上次同步 " + fmtMs(modelsDevStatus.data.fetched_at_ms)
+          : "尚未同步 models.dev"}
+        {modelsDevStatus.data?.models
+          ? " · " + fmtInt(modelsDevStatus.data.models) + " 条快照"
+          : ""}
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={syncModelsDev.isPending}
+        title="拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
+        onClick={() => syncModelsDev.mutate()}
+      >
+        <ACTION_ICONS.refresh className="h-3.5 w-3.5" />
+        {syncModelsDev.isPending ? "同步中…" : "同步 models.dev"}
+      </Button>
+    </>
+  ) : null;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-2xs text-faint">
+        关闭是人工长期措施，冷却到期自动恢复。
+        {ENABLE_SEMANTICS_NOTE}
+      </p>
+      <ModelsTable<UpstreamModel>
+        columns={columns}
+        rows={rows}
+        rowHeight="two-line"
+        totalCount={total}
+        loading={q.isPending}
+        error={q.isError ? (q.error as Error).message : null}
+        onRetry={() => void q.refetch()}
+        // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
+        rowTone={modelRowTone}
+        storageKey="slipstream.cols.models"
+        tabKey="upstream"
+        searchText={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="搜索模型名、上游或类型"
+        typeFilter={{
+          value: typeValue,
+          onChange: (value) => {
+            setTypeValue(value);
+            setOffset(0);
+          },
+          options: MODEL_TYPES,
+        }}
+        server={{
+          offset,
+          pageSize,
+          total,
+          totalCapped,
+          sort,
+          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          onSortChange: (next) => {
+            setSort(next);
+            setOffset(0);
+          },
+          search,
+          onSearchChange: (value) => {
+            setSearch(value);
+            setOffset(0);
+          },
+          searchPlaceholder: "搜索模型名或上游",
+          hasActiveFilters: search.trim() !== "" || typeValue !== SELECT_ALL_VALUE,
+          onOffsetChange: setOffset,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setOffset(0);
+          },
+        }}
+        toolbarEnd={toolbarEnd}
+        emptyText="还没有登记上游模型"
+        emptyDescription={
+          (qUpstreams.data?.length ?? 0) === 0
+            ? "上游模型登记在上游渠道下；还没有上游渠道，先去「上游渠道」新建一个，再回来登记模型。"
+            : "把上游渠道提供的模型登记进来，才能配价、组成公开模型供调用。"
+        }
+        emptyAction={
+          canWrite ? (
+            (qUpstreams.data?.length ?? 0) === 0 ? (
+              <Button variant="outline" size="sm" onClick={() => navigate("/upstreams")}>
+                去新建上游渠道
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => setDrawer({ open: true, initial: null })}>
+                登记模型
+              </Button>
+            )
+          ) : undefined
+        }
+        onClearFilters={clearFilters}
+      />
+      {drawer.open ? (
+        <UpstreamModelDrawer
+          initial={drawer.initial}
+          upstreams={qUpstreams.data ?? []}
+          canCost={canCost}
+          onClose={() => setDrawer({ open: false, initial: null })}
+        />
+      ) : null}
+      {batchPrice ? (
+        <BatchPriceDialog
+          ids={Array.from(selected)}
+          versions={
+            new Map(
+              rows.flatMap((row) =>
+                row.version === undefined ? [] : [[row.id, row.version] as const],
+              ),
+            )
+          }
+          onDone={() => setSelected(new Set())}
+          onClose={() => setBatchPrice(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 公开模型 Tab

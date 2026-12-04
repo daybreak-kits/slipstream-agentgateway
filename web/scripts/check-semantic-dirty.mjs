@@ -20,6 +20,8 @@ import { createServer } from "vite";
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(webRoot, p), "utf8");
+const MODEL_TAB_SOURCES = ["src/pages/models.tsx", "src/components/models/upstream-models-tab.tsx", "src/components/models/public-models-tab.tsx"];
+const readModels = () => MODEL_TAB_SOURCES.map(read).join("");
 
 const checks = [];
 const check = (name, fn) => checks.push({ name, fn });
@@ -783,7 +785,7 @@ check("未保存计数固定槽：分组标题不换行、徽章出现/消失不
 });
 
 check("接线：两处上游模型编辑改用抽屉，冷却入口只在抽屉", () => {
-  for (const file of ["src/pages/models.tsx", "src/components/upstreams/models-panel.tsx"]) {
+  for (const file of ["src/components/models/upstream-models-tab.tsx", "src/components/upstreams/models-panel.tsx"]) {
     const text = read(file);
     expect(text.includes("upstream-model-drawer"), file + " 必须使用满高抽屉编辑上游模型");
     expect(!text.includes("upstream-model-dialog"), file + " 不能再引用旧弹窗");
@@ -792,7 +794,7 @@ check("接线：两处上游模型编辑改用抽屉，冷却入口只在抽屉"
       file + " 冷却控制必须收进抽屉（行内不再弹冷却窗）",
     );
   }
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   expect(!models.includes("cooldownFor"), "行内不再保留冷却快捷入口（冷却只从抽屉进入）");
   const panel = read("src/components/upstreams/models-panel.tsx");
   expect(panel.includes("releaseCooldown"), "上游详情模型行冷却中要保留「解除」快捷入口");
@@ -873,7 +875,8 @@ check("冷却表单：单次预设/自定义截止与周期规则编辑", async 
 
 // ---------- 7. 行内语义动作按钮接线 ----------
 const actionFiles = [
-  ["src/pages/models.tsx", ["copy", "edit", "delete", "releaseCooldown", "disable", "enable"]],
+  ["src/components/models/upstream-models-tab.tsx", ["edit", "delete", "releaseCooldown", "disable", "enable"]],
+  ["src/components/models/public-models-tab.tsx", ["copy", "edit", "delete", "disable", "enable"]],
   ["src/pages/upstreams.tsx", ["edit", "delete", "testConnection", "disable", "enable"]],
   ["src/pages/client_keys.tsx", ["rename", "resetKey", "delete", "disable", "enable"]],
   ["src/pages/roles.tsx", ["edit", "delete"]],
@@ -1678,7 +1681,7 @@ check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页�
   includesAll(page, ["MemberChipFlow", "DirtyField", "恢复成员编排"], "成员段接线");
   expect(!page.includes("MemberBoard"), "单页编辑器不得再用 MemberBoard");
   expect(!page.includes('" · "'), "单页编辑器不得再用「模型名 · 上游名」拼接");
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   const legacyEditor = "Member" + "Editor";
   expect(!models.includes(legacyEditor), "票 63：列表不得再引用旧成员编辑器");
   expect(!models.includes("PublicModelCreateDialog"), "票 63：新建不得再走独立弹窗");
@@ -1760,7 +1763,7 @@ check("参数列与悬浮详情：走语义色 token，不写死颜色", () => {
 check("缺失值口径：两处模型表共用同一个「未配置」写法", () => {
   const vocab = read("src/components/models/model-vocab.ts");
   expect(vocab.includes('PARAM_MISSING = "未配置"'), "缺失值口径必须收在一个常量里");
-  const models = read("src/pages/models.tsx");
+  const models = readModels();
   const panel = read("src/components/upstreams/models-panel.tsx");
   for (const [file, text] of [
     ["models.tsx", models],
