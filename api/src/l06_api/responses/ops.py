@@ -24,16 +24,24 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from l06_api.report_schemas import ReportBucket, ReportRange
 from l06_api.schemas import (
+    ApiKeyConfig,
+    CorsConfig,
+    GuardIn,
     GuardrailConfig,
     GuardrailItemOut,
+    LocalRateLimitConfig,
     McpConfig,
     McpServerIn,
     PolicyConfig,
     PolicyCountsOut,
+    RegexRuleIn,
+    RetryConfig,
+    TimeoutConfig,
+    TransformationsConfig,
 )
 
 # ---------------------------------------------------------------- logs
@@ -158,33 +166,83 @@ class PolicyCapabilitiesOut(BaseModel):
     guardrails_webhook: CapabilityOut
 
 
-class PolicyConfigOut(PolicyConfig):
-    """Response copy of the policy document.
+# The store keeps whatever a past release wrote. Every response copy below drops
+# unknown keys instead of raising, so a retired key (top level or nested) can
+# never turn a GET into a 500. Request models keep extra="forbid": there an
+# unknown key is a real client mistake.
 
-    The store keeps whatever a past release wrote; a key retired since then is
-    ignored here rather than turning GET /policies into a 500 (the request models
-    keep extra="forbid", where an unknown key is a real client mistake).
-    """
+
+class StoredCorsConfig(CorsConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredApiKeyConfig(ApiKeyConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredLocalRateLimitConfig(LocalRateLimitConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredTimeoutConfig(TimeoutConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredTransformationsConfig(TransformationsConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredRetryConfig(RetryConfig):
+    model_config = ConfigDict(extra="ignore")
+
+
+class PolicyConfigOut(PolicyConfig):
+    """Response copy of the policy document; see the note above."""
 
     model_config = ConfigDict(extra="ignore")
+
+    cors: StoredCorsConfig = Field(default_factory=StoredCorsConfig)
+    api_key: StoredApiKeyConfig = Field(default_factory=StoredApiKeyConfig)
+    local_rate_limit: StoredLocalRateLimitConfig = Field(default_factory=StoredLocalRateLimitConfig)
+    timeout: StoredTimeoutConfig = Field(default_factory=StoredTimeoutConfig)
+    transformations: StoredTransformationsConfig = Field(
+        default_factory=StoredTransformationsConfig
+    )
+    retry: StoredRetryConfig | None = None
+
+
+class StoredRegexRule(RegexRuleIn):
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoredGuardIn(GuardIn):
+    model_config = ConfigDict(extra="ignore")
+
+    rules: list[StoredRegexRule] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class GuardrailConfigOut(GuardrailConfig):
-    """Response copy, see PolicyConfigOut: the stored document may predate a key."""
+    """Response copy, see the note above: the stored document may predate a key."""
 
     model_config = ConfigDict(extra="ignore")
 
-
-class McpConfigOut(McpConfig):
-    """Response copy, see PolicyConfigOut: the stored document may predate a key."""
-
-    model_config = ConfigDict(extra="ignore")
+    # list 是不变的，mypy 不接受子类化后的覆写；运行时正是靠这个覆写放宽校验。
+    request: list[StoredGuardIn] = Field(default_factory=list)  # type: ignore[assignment]
+    response: list[StoredGuardIn] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class McpServerOut(McpServerIn):
     """Response copy of one stored MCP server row."""
 
     model_config = ConfigDict(extra="ignore")
+
+
+class McpConfigOut(McpConfig):
+    """Response copy, see the note above: the stored document may predate a key."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    servers: list[McpServerOut] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class PoliciesOut(BaseModel):

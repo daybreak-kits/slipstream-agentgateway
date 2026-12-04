@@ -511,8 +511,8 @@ export interface GuardrailConfigIn {
 
 export interface GuardrailConfigOut {
   streaming: "Disabled" | "Enabled";
-  request: GuardIn[];
-  response: GuardIn[];
+  request: StoredGuardIn[];
+  response: StoredGuardIn[];
 }
 
 export interface GuardrailItemOut {
@@ -901,7 +901,7 @@ export interface McpConfig {
 }
 
 export interface McpConfigOut {
-  servers: McpServerIn[];
+  servers: McpServerOut[];
   port: number | null;
 }
 
@@ -1164,12 +1164,12 @@ export interface PolicyConfigIn {
 }
 
 export interface PolicyConfigOut {
-  cors: CorsConfig;
-  api_key: ApiKeyConfig;
-  local_rate_limit: LocalRateLimitConfig;
-  timeout: TimeoutConfig;
-  transformations: TransformationsConfig;
-  retry: RetryConfig | null;
+  cors: StoredCorsConfig;
+  api_key: StoredApiKeyConfig;
+  local_rate_limit: StoredLocalRateLimitConfig;
+  timeout: StoredTimeoutConfig;
+  transformations: StoredTransformationsConfig;
+  retry: StoredRetryConfig | null;
   health: HealthConfig | null;
 }
 
@@ -1634,6 +1634,61 @@ export interface StartupOut {
   necessary: StartupCheckOut[];
   degraded: StartupCheckOut[];
   necessary_ok: boolean;
+}
+
+export interface StoredApiKeyConfig {
+  enabled?: boolean;
+  mode?: "strict";
+}
+
+export interface StoredCorsConfig {
+  enabled?: boolean;
+  allow_origins?: string[];
+  allow_credentials?: boolean;
+  expose_headers?: string[];
+  allow_methods?: string[];
+  allow_headers?: string[];
+  max_age?: number | null;
+}
+
+export interface StoredGuardIn {
+  kind?: "regex" | "webhook";
+  action?: string;
+  rules?: StoredRegexRule[];
+  scope?: string[];
+  rejection_status?: number;
+  rejection_body?: string;
+  webhook_target?: string;
+  failure_mode?: "failClosed" | "failOpen";
+}
+
+export interface StoredLocalRateLimitConfig {
+  requests_per_minute?: number | null;
+  tokens_per_minute?: number | null;
+}
+
+export interface StoredRegexRule {
+  pattern?: string;
+  builtin?: string;
+}
+
+export interface StoredRetryConfig {
+  attempts?: number;
+  codes?: number[];
+  backoff?: string;
+  precondition?: string;
+  condition?: string;
+}
+
+export interface StoredTimeoutConfig {
+  request_timeout?: string;
+  backend_request_timeout?: string;
+  response_idle_timeout?: string;
+}
+
+export interface StoredTransformationsConfig {
+  default_response_header_deletes?: string[];
+  protected_request_headers?: string[];
 }
 
 export interface SystemCheckOut {
