@@ -73,11 +73,16 @@ export function AppShell() {
           onToggleCollapse={() => setCollapsed((value) => !value)}
           onOpenMobileNav={() => setMobileNavOpen(true)}
         />
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-480 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* 票 80：内边距放在滚动容器 main 上——长表单滚到底时底部留白仍属于 main 的滚动区，
+            正文内容列本身固定 h-full 撑满可视高度。 */}
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {/* 票 80：内容列撑满可视高度，页面可以选择「填满 + 内部滚动」而不是让整页滚动。
+              容器固定 h-full、路由层 flex-1 min-h-0：页面根节点写 flex h-full min-h-0 flex-col
+              就能贴住视口；普通表单页内容超出时仍由 main 滚动（overflow 计入祖先滚动区）。 */}
+          <div className="mx-auto flex h-full w-full max-w-480 flex-col">
             {/* 票 66 丙-4：错误边界下放到每条路由（app.tsx），这里只留懒加载兜底。 */}
             <Suspense fallback={<RouteFallback />}>
-              <div key={location.pathname} className="animate-fade-up">
+              <div key={location.pathname} className="min-h-0 flex-1 animate-fade-up">
                 <Outlet />
               </div>
             </Suspense>

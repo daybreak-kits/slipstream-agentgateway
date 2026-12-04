@@ -206,6 +206,12 @@ interface DataTableProps<T> {
   layout?: "auto" | "fixed";
   /** W10 票67：两行式列表的行高 52px；默认保持单行 h-9（36px）。 */
   rowHeight?: TableRowHeight;
+  /**
+   * W11 票 80：填满剩余高度模式。根节点变纵向 flex，表格容器 min-h-0 flex-1
+   * 在自己的区域内滚动（表头吸顶），分页固定在滚动区外侧底部。
+   * 不传时保持既有自适应高度（table-responsive 上限），几十处调用不受影响。
+   */
+  fill?: boolean;
 }
 
 /** 全站统一的表格封装：排序 / 全局筛选 / 分页 / 空态 / 加载骨架。 */
@@ -228,6 +234,7 @@ export function DataTable<T>({
   rowTone,
   layout = "auto",
   rowHeight = "default",
+  fill = false,
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
@@ -360,7 +367,7 @@ export function DataTable<T>({
   const serverToolbarEnd = serverPaging?.toolbarEnd;
 
   return (
-    <div className="space-y-2">
+    <div className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
       {showServerSearch ||
       serverToolbar !== undefined ||
       serverToolbarEnd !== undefined ||
@@ -418,8 +425,15 @@ export function DataTable<T>({
         </div>
       ) : null}
       {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：滚动区高度自适应视口（起步公式 17rem），
-          不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。 */}
-      <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
+          不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。
+          票 80 填满模式：不再用 table-responsive 的 max-height，改由 flex-1 min-h-0
+          吃掉剩余高度，表格在容器内滚（横向滚动仍在容器内），分页贴在容器外底部。 */}
+      <TableWrap
+        className={cn(
+          "rounded-lg border border-border bg-surface",
+          fill ? "min-h-0 flex-1 overflow-y-auto" : "table-responsive overflow-y-auto",
+        )}
+      >
         <Table fixed={fixedLayout}>
           <THead>
             {table.getHeaderGroups().map((hg) => (
@@ -561,7 +575,7 @@ export function DataTable<T>({
             serverPaging.onPageSizeChange(size);
             serverPaging.onOffsetChange(0);
           }}
-          className="rounded-lg border border-border bg-surface"
+          className={cn("rounded-lg border border-border bg-surface", fill && "shrink-0")}
         />
       ) : (
         <Pagination
@@ -571,7 +585,7 @@ export function DataTable<T>({
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           onPageChange={(page) => table.setPageIndex(page - 1)}
           onPageSizeChange={(size) => table.setPageSize(size)}
-          className="rounded-lg border border-border bg-surface"
+          className={cn("rounded-lg border border-border bg-surface", fill && "shrink-0")}
         />
       )}
     </div>

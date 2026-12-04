@@ -998,10 +998,7 @@ export function TransformsEditor({
         </Card>
       ) : (
         <div className="space-y-3">
-          <nav
-            aria-label="改写段落导航"
-            className="flex gap-1 overflow-x-auto border-b border-border"
-          >
+          <nav aria-label="改写段落导航" className="flex flex-wrap gap-1 border-b border-border">
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;
               const count = document[meta.section].length;

@@ -156,3 +156,36 @@ describe("DataTable 两行式行高（W10 票67）", () => {
     expect(html).not.toContain("table-row-two-line");
   });
 });
+
+describe("DataTable 填满模式（票 80）", () => {
+  const serverPaging = {
+    mode: "server" as const,
+    offset: 0,
+    pageSize: 25,
+    total: 120,
+    onOffsetChange: () => undefined,
+    onPageSizeChange: () => undefined,
+  };
+
+  it("默认不传 fill：根节点保持 space-y-2、表体仍用 table-responsive 上限", () => {
+    const html = render({ columns, data: [{ id: "r1", name: "甲" }], paging: serverPaging });
+    expect(html).toContain("space-y-2");
+    expect(html).not.toContain("flex h-full min-h-0 flex-1 flex-col gap-2");
+    expect(html).toContain("table-responsive");
+    expect(html).not.toContain("min-h-0 flex-1 overflow-y-auto");
+  });
+
+  it("fill=true：根节点吃满剩余高度、表格容器内部滚动、分页固定在滚动区外", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      paging: serverPaging,
+      fill: true,
+    });
+    expect(html).toContain("flex h-full min-h-0 flex-1 flex-col gap-2");
+    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).not.toContain("table-responsive");
+    // 分页条不参与收缩，始终贴在表格滚动区外侧底部。
+    expect(html).toContain("bg-surface shrink-0");
+  });
+});

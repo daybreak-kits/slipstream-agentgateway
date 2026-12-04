@@ -2022,14 +2022,20 @@ check("数字格式：RPM 两位小数、百分比一位小数", async () => {
   expect(fmt.fmtPctPoint(41.48) === "41.5%", "已是百分数的值（如 cache_ratio）直接一位小数");
 });
 
-check("数字格式：金额表格两位、单请求均值四位、取消六位小数", async () => {
+check("数字格式：金额/均值两位、单请求精确最多六位去尾零（票 79 口径）", async () => {
   const fmt = await load("/src/lib/format.ts");
   expect(fmt.fmtMoney(2_000_000, "CNY") === "¥2.00", "金额默认两位小数");
   expect(fmt.fmtMoney(-1_500_000, "CNY") === "-¥1.50", "负数符号必须在货币符号之前");
   expect(fmt.fmtMoney(1_500_000, "USD") === "$1.50", "币种符号按 currency 选择");
   expect(fmt.fmtMoney(null) === "-", "金额缺值显示「-」，不渲染 0");
-  expect(fmt.fmtMoneyAvg(3_400, "CNY") === "¥0.0034", "单请求金额/均值必须四位小数");
-  expect(fmt.fmtMoneyAvg(1_234_567, "CNY") === "¥1.2346", "单请求金额四位小数四舍五入");
+  // 票 79：均值/汇总回到两位小数（与表格同口径），不再固定四位。
+  expect(fmt.fmtMoneyAvg(3_400, "CNY") === "¥0.00", "均值两位小数（不足一分按 0.00）");
+  expect(fmt.fmtMoneyAvg(1_234_567, "CNY") === "¥1.23", "均值两位小数四舍五入");
+  // 票 79：单请求金额改用精确口径（最多 6 位、去掉末尾 0），整分不补零。
+  expect(fmt.fmtMoneyExact(13_450, "USD") === "$0.01345", "单请求金额保留 micro 精度");
+  expect(fmt.fmtMoneyExact(10_000, "USD") === "$0.01", "整分金额去尾零后不补零");
+  expect(fmt.fmtMoneyExact(1, "USD") === "$0.000001", "最小 micro 精度可见");
+  expect(fmt.fmtMoneyExact(null, "USD") === "-", "单请求金额缺值显示「-」");
   // 票 68：不传币种时取的是报表币种，检查环境里不一定是人民币，断言要显式传币种；fmtCny 已随票 68 删除。
   expect(
     fmt.fmtMoney6 === undefined &&
@@ -2291,16 +2297,26 @@ check(
   },
 );
 
-check("日志：费用列两行（金额 + 明细），金额两位、毛利一位", () => {
+check("日志：费用列两行（金额 + 明细）、单请求金额走精确口径、毛利一位（票 79）", () => {
   const text = read("src/pages/logs.tsx");
   includesAll(
     text,
-    ["fmtMoney(item.charge_micro", "fmtMoney(item.cost_micro", "利 ", "fmtPct(marginPct)"],
+    [
+      "fmtMoneyExact(item.charge_micro",
+      "fmtMoneyExact(item.cost_micro",
+      "利 ",
+      "fmtPct(marginPct)",
+    ],
     "日志费用列",
   );
-  expect(!text.includes("fmtMoney6"), "日志费用列不得再用 6 位小数");
+  expect(!text.includes("fmtMoney6"), "日志费用列不得再用 6 位小数旧别名");
+  // 票 79：费用列是单笔金额，必须用精确口径而不是表格汇总的两位小数。
+  expect(!text.includes("fmtMoney(item.charge_micro"), "费用列不得退回两位小数的表格口径");
+  expect(!text.includes("fmtMoneyAvg("), "费用列不得用均值口径渲染单笔金额");
   const detail = read("src/components/logs/log-detail-drawer.tsx");
-  expect(detail.includes("fmtMoneyAvg("), "单请求金额必须四位小数（fmtMoneyAvg）");
+  expect(detail.includes("fmtMoneyExact("), "详情抽屉与表格共用精确金额口径（fmtMoneyExact）");
+  expect(detail.includes("fmtMoneyExact(micro, currency)"), "抽屉金额卡片走精确口径");
+  expect(!detail.includes("fmtMoneyAvg("), "单请求金额不得用均值两位口径");
   expect(!detail.includes("fmtMoney6"), "日志详情不得再用 6 位小数");
 });
 
@@ -2430,15 +2446,25 @@ check("金额：全站组件不再出现 6 位小数格式化", () => {
 });
 
 check(
-  "设计审计 §5：数字口径更新为千分位整数 / RPM 2 位 / 百分比 1 位 / 金额 2 位、单请求 4 位",
+  "设计审计 §5：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零",
   () => {
     const text = read("../docs/DESIGN-AUDIT.md");
     includesAll(
       text,
-      ["千分位整数", "RPM", "2 位小数", "1 位小数", "单请求", "图表轴"],
+      ["千分位整数", "RPM", "2 位小数", "1 位小数", "单请求", "图表轴", "fmtMoneyExact"],
       "DESIGN-AUDIT §5",
     );
-    expect(!/6 位小数/.test(text), "DESIGN-AUDIT 不得再保留金额 6 位小数的旧规则");
+    // 票 79 后「6 位小数」只在单请求精确口径那一行是合法的；其它地方出现即旧规则回潮。
+    const sixDigitLines = text
+      .split(/\r?\n/)
+      .filter((line) => line.includes("6 位小数"));
+    expect(sixDigitLines.length > 0, "§5 应写明单请求金额最多 6 位（精确口径）");
+    for (const line of sixDigitLines) {
+      expect(
+        line.includes("单请求") && line.includes("fmtMoneyExact"),
+        "6 位小数只允许出现在单请求精确口径（fmtMoneyExact）一行：" + line,
+      );
+    }
   },
 );
 

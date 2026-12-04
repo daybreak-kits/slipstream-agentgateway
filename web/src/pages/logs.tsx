@@ -284,8 +284,12 @@ export function LogsPage() {
   const noMatch = showEmpty && hasActiveLogFilters(applied.draft);
 
   return (
-    <div className="space-y-4">
+    // 票 80 一屏布局：页面根节点撑满 main 的可视高度（flex h-full min-h-0 flex-col），
+    // 页头/回流提示/筛选行/延迟提示固定在上方，日志表格吃剩余高度并在卡片内滚动，
+    // 分页贴在卡片外底部常驻；main 不再整页滚动（滚动条忽有忽无的跳动也一并消失）。
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
+        className="shrink-0"
         title="使用日志"
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P50 绿 / ≤P95 黄 / >P95 红 / 缺失灰）。"
       />
@@ -298,7 +302,10 @@ export function LogsPage() {
         pending={pullUsage.isPending}
         feedback={pullFeedback}
       />
-      <form onSubmit={submit} className="space-y-2 rounded-lg border border-border bg-surface p-3">
+      <form
+        onSubmit={submit}
+        className="shrink-0 space-y-2 rounded-lg border border-border bg-surface p-3"
+      >
         <div className="flex flex-wrap items-end gap-2">
           <TimeRangePicker
             value={draft.window}
@@ -504,6 +511,7 @@ export function LogsPage() {
         </div>
       ) : (
         <DataTable
+          fill
           columns={columns}
           data={logsQuery.data?.items}
           rowHeight="two-line"
