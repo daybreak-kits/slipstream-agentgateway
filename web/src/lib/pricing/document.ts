@@ -16,8 +16,8 @@ import { isPlainObject } from "@/lib/plain-object";
  */
 
 export const PRICE_DOCUMENT_SCHEMA_VERSION = 1;
-/** v1 文件只含模型行进价；缓存价仍在版本化价目里维护（与后端 CACHE_PRICES_SCOPE 一致）。 */
-export const CACHE_PRICES_SCOPE = "not_included_v1";
+/** 缓存价与输入/输出价同在上游模型行上（与后端 pricing.CACHE_PRICES_SCOPE 一致）。 */
+export const CACHE_PRICES_SCOPE = "on_model_row";
 const MAX_MARKUP = 100;
 
 const TOP_LEVEL_FIELDS = ["schema_version", "exported_at_ms", "meta", "upstream_models"] as const;
@@ -29,6 +29,8 @@ const ROW_FIELDS = [
   "version",
   "cost_input_per_1m",
   "cost_output_per_1m",
+  "cache_read_per_1m",
+  "cache_write_per_1m",
   "markup",
 ] as const;
 
@@ -47,6 +49,8 @@ export interface PriceDocumentRow {
   version?: number;
   cost_input_per_1m: string | null;
   cost_output_per_1m: string | null;
+  cache_read_per_1m: string | null;
+  cache_write_per_1m: string | null;
   markup: string | null;
 }
 
@@ -258,6 +262,8 @@ function parseDocumentBody(
     const version = versionValue(item.version, problems);
     const costInput = costValue(item.cost_input_per_1m, "cost_input_per_1m", problems);
     const costOutput = costValue(item.cost_output_per_1m, "cost_output_per_1m", problems);
+    const cacheRead = costValue(item.cache_read_per_1m, "cache_read_per_1m", problems);
+    const cacheWrite = costValue(item.cache_write_per_1m, "cache_write_per_1m", problems);
     const markup = markupValue(item.markup, problems);
 
     const context = { index, id, name };
@@ -290,6 +296,8 @@ function parseDocumentBody(
       ...(version !== null ? { version } : {}),
       cost_input_per_1m: costInput,
       cost_output_per_1m: costOutput,
+      cache_read_per_1m: cacheRead,
+      cache_write_per_1m: cacheWrite,
       markup,
     });
   });
@@ -345,6 +353,8 @@ export interface PriceDocumentModel extends PriceModelRef {
   model_type?: string | null;
   cost_input_per_1m?: string | null;
   cost_output_per_1m?: string | null;
+  cache_read_per_1m?: string | null;
+  cache_write_per_1m?: string | null;
   markup?: string | null;
 }
 
@@ -373,6 +383,9 @@ export function priceDocumentFromModels(
         model_type: model.model_type ?? null,
         cost_input_per_1m: draftText(draft ? draft.input : model.cost_input_per_1m),
         cost_output_per_1m: draftText(draft ? draft.output : model.cost_output_per_1m),
+        // 缓存价不在表格里编辑，导出时原样带出持久值，保证「导出→改→导入」不丢。
+        cache_read_per_1m: draftText(model.cache_read_per_1m),
+        cache_write_per_1m: draftText(model.cache_write_per_1m),
         markup: draftText(draft ? draft.markup : model.markup) ?? "1.0000",
       };
     }),

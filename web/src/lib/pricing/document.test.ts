@@ -22,7 +22,7 @@ const models: PriceModelRef[] = [
 const exported = {
   schema_version: 1,
   exported_at_ms: 1730000000000,
-  meta: { cache_prices: "not_included_v1" },
+  meta: { cache_prices: "on_model_row" },
   upstream_models: [
     {
       id: "m1",
@@ -58,7 +58,7 @@ describe("价目 JSON 文档：解析与形状校验", () => {
     expect(result.document).not.toBeNull();
     expect(result.document?.schema_version).toBe(1);
     expect(result.document?.exported_at_ms).toBe(1730000000000);
-    expect(result.document?.meta).toEqual({ cache_prices: "not_included_v1" });
+    expect(result.document?.meta).toEqual({ cache_prices: "on_model_row" });
     expect(result.document?.upstream_models).toHaveLength(2);
     expect(result.document?.upstream_models[0]).toEqual({
       id: "m1",
@@ -66,6 +66,8 @@ describe("价目 JSON 文档：解析与形状校验", () => {
       model_type: "chat",
       cost_input_per_1m: "1.500000",
       cost_output_per_1m: null,
+      cache_read_per_1m: null,
+      cache_write_per_1m: null,
       markup: "1.2000",
     });
     expect(result.document?.upstream_models[1]).toEqual({
@@ -74,6 +76,8 @@ describe("价目 JSON 文档：解析与形状校验", () => {
       model_type: "chat",
       cost_input_per_1m: null,
       cost_output_per_1m: "3",
+      cache_read_per_1m: null,
+      cache_write_per_1m: null,
       markup: null,
     });
   });
@@ -265,6 +269,8 @@ describe("价目 JSON 文档：格式化与草稿往返（切换保留未保存 
       model_type: "chat",
       cost_input_per_1m: "1.500000",
       cost_output_per_1m: null,
+      cache_read_per_1m: "0.1",
+      cache_write_per_1m: null,
       markup: "1.2000",
     },
     {
@@ -273,6 +279,8 @@ describe("价目 JSON 文档：格式化与草稿往返（切换保留未保存 
       model_type: "chat",
       cost_input_per_1m: null,
       cost_output_per_1m: "3.000000",
+      cache_read_per_1m: null,
+      cache_write_per_1m: "0.2",
       markup: "1.0000",
     },
   ];
@@ -284,7 +292,7 @@ describe("价目 JSON 文档：格式化与草稿往返（切换保留未保存 
     const parsed = parsePriceDocumentJson(text, priceModels);
     expect(parsed.issues).toEqual([]);
     expect(parsed.document?.schema_version).toBe(1);
-    expect(parsed.document?.meta).toEqual({ cache_prices: "not_included_v1" });
+    expect(parsed.document?.meta).toEqual({ cache_prices: "on_model_row" });
     expect(typeof parsed.document?.exported_at_ms).toBe("number");
     const [first, second] = parsed.document?.upstream_models ?? [];
     expect(first).toMatchObject({
@@ -293,11 +301,15 @@ describe("价目 JSON 文档：格式化与草稿往返（切换保留未保存 
       model_type: "chat",
       cost_input_per_1m: "2.25",
       cost_output_per_1m: null,
+      cache_read_per_1m: "0.1",
+      cache_write_per_1m: null,
       markup: "1.5",
     });
     expect(second).toMatchObject({
       cost_input_per_1m: null,
       cost_output_per_1m: "3.000000",
+      cache_read_per_1m: null,
+      cache_write_per_1m: "0.2",
       markup: "1.0000",
     });
   });
