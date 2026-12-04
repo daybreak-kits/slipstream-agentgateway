@@ -30,6 +30,7 @@ import {
   filterDraftEqual,
   hasActiveLogFilters,
   logWindowBounds,
+  STATUS_OPTIONS,
   type LogFilterDraft,
   type LogSort,
   type LogSortField,
@@ -61,10 +62,9 @@ import { controlPlane } from "@/lib/control-plane";
 import { SYSTEM_STATUS_QUERY_KEY, useSystemStatus } from "@/lib/use-runtime-status";
 import { typeaheadQuery } from "@/lib/async-options";
 import { createLatestAbort } from "@/lib/latest-abort";
-import { fmtInt, fmtMoney, fmtPct, fmtSeconds } from "@/lib/format";
+import { fmtInt, fmtMoneyExact, fmtPct, fmtSeconds, fmtThroughputRate } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
-import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
@@ -88,17 +88,10 @@ interface AppliedLogFilters {
   to_ms?: number;
 }
 
-const STATUS_OPTIONS: Array<{ value: LogStatusFilter; label: string }> = [
-  { value: SELECT_ALL_VALUE, label: "全部" },
-  { value: "error", label: "全部错误" },
-  { value: "ok", label: "全部成功" },
-  { value: "2xx", label: "2XX 成功" },
-  { value: "4xx", label: "4XX 客户端错误" },
-  { value: "5xx", label: "5XX 服务端错误" },
-];
-
 /** DataTable 列设置菜单的展示名（表头是函数/自定义节点时需要显式给出）。 */
-const LOG_COLUMN_LABELS: Record<string, string> = {
+// 列注册表要能被列测试直接断言（react-refresh 只认组件导出，这里显式豁免）。
+// eslint-disable-next-line react-refresh/only-export-components
+export const LOG_COLUMN_LABELS: Record<string, string> = {
   datetime: "日期时间",
   model: "模型",
   user: "用户",
@@ -106,6 +99,7 @@ const LOG_COLUMN_LABELS: Record<string, string> = {
   tokens: "词元",
   money: "费用",
   duration: "耗时",
+  throughput: "输出速度",
 };
 function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
   const built = buildLogQuery(draft);
@@ -396,7 +390,7 @@ export function LogsPage() {
             aria-label="关键词或查询语法"
           />
           <QuerySyntaxHelp />
-          <Button type="button" variant="ghost" onClick={reset}>
+          <Button type="button" variant="outline" onClick={reset}>
             <ACTION_ICONS.restore className="h-3.5 w-3.5" />
             重置
           </Button>
@@ -617,7 +611,9 @@ function LatencyLine({
 }
 
 /** 两行式单元格（DESIGN-AUDIT §2）：主行 primary、次行 muted；数字列右对齐 tnum。 */
-function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
+// 列定义导出给列测试直接渲染（react-refresh 只认组件导出，这里显式豁免）。
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
   const { mode, sort, onSort, onOpen, canCost, canSpend, latencyAll } = spec;
   const columns: ColumnDef<LogRow, unknown>[] = [
     {
@@ -788,16 +784,17 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
         const item = row.original;
         const marginPct = marginFraction(item.margin_micro, item.charge_micro);
         return (
-          // W5-D2：费用列两行（金额 + 明细），金额表格 2 位小数；毛利百分比 1 位。
+          // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
+          // （fmtMoneyExact，最多 6 位小数去尾零），与详情抽屉同一格式化出口；毛利百分比 1 位。
           <div className="whitespace-nowrap tnum">
             {canSpend ? (
               <p className="text-2sm text-body" title="花费（向用户计费）">
-                {fmtMoney(item.charge_micro, item.currency)}
+                {fmtMoneyExact(item.charge_micro, item.currency)}
               </p>
             ) : null}
             {canCost ? (
               <p className="mt-0.5 text-2xs text-faint" title="成本（付上游进价）">
-                本 {fmtMoney(item.cost_micro, item.currency)}
+                本 {fmtMoneyExact(item.cost_micro, item.currency)}
                 {canSpend ? " · 利 " + (marginPct === null ? "-" : fmtPct(marginPct)) : null}
               </p>
             ) : null}
@@ -835,6 +832,22 @@ function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
           </div>
         );
       },
+    },
+    {
+      // W11 票 79：输出速度 = 输出词元 ÷（请求耗时 − 首字耗时），后端已算好 throughput_tps；
+      // 非流式/缺首字耗时时为 null，显示「-」而不是 0。
+      id: "throughput",
+      header: "输出速度",
+      enableSorting: false,
+      meta: { numeric: true, align: "left" },
+      cell: ({ row }) => (
+        <span
+          className="whitespace-nowrap tnum text-2sm text-body"
+          title="输出速度 = 输出词元 ÷（请求耗时 − 首字耗时）"
+        >
+          {fmtThroughputRate(row.original.throughput_tps)}
+        </span>
+      ),
     },
     {
       id: "actions",

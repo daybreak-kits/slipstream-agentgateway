@@ -107,11 +107,13 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 | RPM | 2 位小数（`fmtRpm`） |
 | 百分比 / 比率 | 1 位小数（`fmtPct` 收 0 至 1 比例，`fmtPctPoint` 收已是百分数的值）；缓存命中率口径见 GLOSSARY §5 |
 | 金额（表格 / 汇总 / KPI） | 2 位小数（`fmtMoney`）；未配置显示「-」，不渲染 0 |
-| 单请求金额 / 均值 | 4 位小数（`fmtMoneyAvg`），避免单次请求被舍成 ¥0.00 |
+| 单请求金额 | 最多 6 位小数、去掉末尾 0（`fmtMoneyExact`），直接暴露 micro 的真实精度：$0.01345 不显示成 $0.01，整分仍显示 $0.01 |
+| 均值 / 汇总 | 2 位小数（`fmtMoneyAvg`），避免汇总视图因精度变化而晃动 |
 | 单价（元 / 1M 词元） | 2 位小数；< 0.01 升 4 位（`fmtPriceAmount` / `fmtPricePerM` / `fmtUnitPriceMicro`） |
 | 延迟 | 秒（s）2 位小数 |
+| 吞吐（输出词元/秒） | 1 位小数 + `t/s`（`fmtThroughputRate`，≥100 取整并千分位）；无可算速度显示「-」，不渲染成 0 |
 | 缓存比例 | 缓 ÷（入+缓），见 GLOSSARY §5 |
-| 已取消的旧口径 | 六位小数金额、带小数的 K/M/B 紧凑计数 |
+| 已取消的旧口径 | 带小数的 K/M/B 紧凑计数（金额精度按上两行区分单笔与汇总） |
 
 ### 6. 动效
 
@@ -201,7 +203,7 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 | 03/04 | 日志模型列两行 +「N 次尝试」popover + 费用两行 | `pages/logs.tsx`：模型列两行（公开模型 / 请求模型 → 上游模型）、费用列两行（计费/成本）；`components/logs/request-attempt-chain.tsx`（`RequestAttemptChain`、`RequestAttemptChainPopover`、「无链路记录」空态）、`use-log-attempts.ts`（读 `GET /admin/logs/{event_id}/attempts`）、`log-detail-drawer.tsx` 复用同一链组件（不维护第二套尝试行渲染）。后端行字段 `requested_model / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message`（事实字段；错误摘要由 `components/logs/error-summary.ts` 唯一拼装） | `check-ui-foundation.mjs`：路由链 2 次尝试/展开详情/无 attempts 显示「无链路记录」不伪造、「N 次尝试」按钮与日志页接线、mock 多尝试失败行；api-contract §4.4 字段表 + `api/tests/integration/test_logs_requested_model.py` |
 | 05/07 | 模型探测 vs 模型拉取（术语分工） | 模型探测：`components/upstreams/model-probe-view.tsx`（逐模型徽章「连通/失败/超时/连接失败」、全部探测 + 取消、清空结果；仅本上游已存模型），后端 `POST /admin/upstreams/{id}/models/probe`（权限 `upstream_models:write`、串行、单模型 20s、不落库/不写 probes）。模型拉取：`components/upstreams/discover-dialog.tsx` + `discover-models`（拉候选清单、不自动建记录；旧名「发现模型」废弃） | `check-ui-foundation.mjs` 探测组件断言；api-contract §3.2 权限对照；术语表「模型探测/模型拉取」词条；浏览器：api_style=auto 时 422 提示、探测不落库 |
 | 06 | 表格操作列 sticky / 头身对齐 / 行节奏 | `lib/table-columns.ts`（align/sticky 单一来源）+ `components/ui/table.tsx`（th/td 同用、冻结列不透明行底色、`--z-sticky`）+ `components/models/table.tsx`（sticky 表头、筛选行、行尾批量）；页面表全部走 DataTable/ModelsTable/PriceTable | `check-ui-foundation.mjs`：列元数据 align/sticky 头身同用、冻结列在最后一列、垂直居中、行操作文件必须声明 `sticky:"right"` |
-| 08 | 数字口径 | `lib/format.ts` 单一来源：`fmtInt` 千分位整数（计数/词元/TPM/尝试次数）、`fmtRpm` 两位小数、`fmtPct` 一位、`fmtMoney` 两位、`fmtMoneyAvg` 四位、单价 <0.01 升四位；图表轴才允许 `fmtCount` K/M/B | `check-ui-foundation.mjs`「数字格式」断言；本文件 §5 表 |
+| 08 | 数字口径 | `lib/format.ts` 单一来源：`fmtInt` 千分位整数（计数/词元/TPM/尝试次数）、`fmtRpm` 两位小数、`fmtPct` 一位、`fmtMoney` 两位、`fmtMoneyExact` 单笔最多六位去尾零、`fmtMoneyAvg` 均值两位、单价 <0.01 升四位；图表轴才允许 `fmtCount` K/M/B | `check-ui-foundation.mjs`「数字格式」断言；本文件 §5 表 |
 | 09 | 语义色五档 / 脏标记 / toast | `lib/semantic-tone.ts`（五档 tone → 文字/浅底/描边）、`lib/icons.ts:ACTION_TONES`、`lib/dirty-fields.ts` + `lib/use-dirty-fields.ts` + `ui/dirty-field.tsx`、`lib/toast-policy.ts` + `lib/notification-store`；token 在 `index.css`（§17） | `web/scripts/check-semantic-dirty.mjs` 40 条（tone 五档/ACTION_TONES/脏标记原语/toast 3s 右上 80px/抽屉与设置页接线/冷却互斥） |
 | 10 | KPI 八卡八形 + 图标映射 | `components/dashboard/metric-cards.tsx`（8 卡：请求量/词元/缓存/费用/成本·毛利率/P50 延迟/RPM/TPM；每卡一个分类 tint 图形）、`lib/metric-icons.ts`（图标单一来源） | `check-ui-foundation.mjs`：八卡图标语义与分类色、不得再用 info 灰；本文件 §12/§14 |
 | 11 | 上游模型抽屉 100vh | `components/models/upstream-model-drawer.tsx`：右侧 100vh、四组内容（连接与模型/路由与模型/请求与响应/其他设置）、内部滚动、固定底栏、字段级脏标记；760 至 860px 视口自适应 | `check-semantic-dirty.mjs`「上游模型满高抽屉」；浏览器 760/860 两档 + 内部滚动/保存后关闭 |

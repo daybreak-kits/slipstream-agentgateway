@@ -117,6 +117,16 @@ export function fmtThroughput(tps: number | null | undefined): string {
   return tps >= 100 ? fmtInt(Math.round(tps)) : tps.toFixed(1);
 }
 
+/**
+ * 日志「输出速度」列（W11 票 79）：吞吐数值 + 单位，形如 `42.3 t/s`；
+ * 取整口径沿用 fmtThroughput（≥100 取整并千分位）；无可算速度（无值/零/负数）回「-」，
+ * 不把占位符渲染成 0。
+ */
+export function fmtThroughputRate(tps: number | null | undefined): string {
+  const value = fmtThroughput(tps);
+  return value === "-" ? value : value + " t/s";
+}
+
 export function fmtTime(iso: string | null): string {
   if (!iso) return "-";
   return iso.replace("T", " ").slice(0, 19);
@@ -168,15 +178,23 @@ export function currencySymbol(currency?: string | null): string {
   return CURRENCY_SYMBOLS[code] ?? code + " ";
 }
 
+/** 去掉小数末尾的 0；整数不留小数点（"0.013450" → "0.01345"、"1.000000" → "1"）。 */
+function trimTrailingZeros(text: string): string {
+  return text.replace(/\.?0+$/, "");
+}
+
+/** 金额格式化唯一出口：固定小数位数，或去掉末尾 0 的「精确」口径。 */
 function moneyText(
   micro: number | null | undefined,
   currency: string | null | undefined,
   digits: number,
+  trimZeros = false,
 ): string {
   if (micro === null || micro === undefined || !Number.isFinite(micro)) return "-";
   const value = micro / 1_000_000;
   const sign = value < 0 ? "-" : "";
-  return sign + currencySymbol(currency) + Math.abs(value).toFixed(digits);
+  const text = Math.abs(value).toFixed(digits);
+  return sign + currencySymbol(currency) + (trimZeros ? trimTrailingZeros(text) : text);
 }
 
 /**
@@ -188,11 +206,21 @@ export function fmtMoney(micro: number | null | undefined, currency?: string | n
 }
 
 /**
- * 单请求金额/均值（DESIGN-AUDIT §5 / W5-D2）：单次请求的金额量级很小，固定 4 位小数，
- * 避免 2 位小数把每一次请求都显示成 0.00；缺值回「—」。
+ * 单笔金额的精确口径（W11 票 79）：micro 本身就是 1e-6 精度，最多 6 位小数并去掉末尾 0，
+ * 于是 $0.01345 不再被舍成 $0.01、整分金额仍是 $0.01 而不是 $0.010000。
+ * 日志表格与详情抽屉的单请求金额共用它，保证两处字符串完全一致；汇总/均价仍走 fmtMoney。
+ * 缺值回「—」，负数符号在货币符号之前。
+ */
+export function fmtMoneyExact(micro: number | null | undefined, currency?: string | null): string {
+  return moneyText(micro, currency, 6, true);
+}
+
+/**
+ * 均价（W11 票 79 起）：均值/汇总类金额固定 2 位小数，避免汇总视图因精度变化而晃动。
+ * 单请求金额要按实际精度展示时用 fmtMoneyExact；缺值回「—」。
  */
 export function fmtMoneyAvg(micro: number | null | undefined, currency?: string | null): string {
-  return moneyText(micro, currency, 4);
+  return moneyText(micro, currency, 2);
 }
 
 /** 金额的紧凑刻度（y 轴）：1.2K → 1K / 3.4M → 3M 元（轴标签只留整数）。 */

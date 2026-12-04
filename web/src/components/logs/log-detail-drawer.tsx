@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
-import { fmtInt, fmtMoneyAvg, fmtPctPoint, fmtSeconds, fmtThroughput } from "@/lib/format";
+import { fmtInt, fmtMoneyExact, fmtPctPoint, fmtSeconds, fmtThroughput } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { formatDateTime } from "@/lib/time";
@@ -223,7 +223,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
                 <p className="text-2xs text-faint">
                   毛利{" "}
                   <span className="tnum text-body">
-                    {margin === undefined || margin === null ? "-" : fmtMoneyAvg(margin, currency)}
+                    {margin === undefined || margin === null ? "-" : fmtMoneyExact(margin, currency)}
                   </span>{" "}
                   · 花费 − 成本
                 </p>
@@ -420,7 +420,8 @@ function PayloadBlock({ title, content }: { title: string; content: PrettyPayloa
   );
 }
 
-function MoneyCard({
+/** 单笔金额卡片：与日志表格共用 fmtMoneyExact，同一事件两处金额字符串完全一致（W11 票 79）。 */
+export function MoneyCard({
   label,
   hint,
   micro,
@@ -433,7 +434,6 @@ function MoneyCard({
   currency: string;
   estimate: boolean;
 }) {
-  // W5-D2：单请求金额 4 位小数（表格/汇总才是 2 位，见 fmtMoney）。
   return (
     <div className="rounded-lg border border-border bg-surface-2 p-3">
       <p className="text-2xs text-faint">{label}</p>
@@ -443,7 +443,7 @@ function MoneyCard({
         </div>
       ) : (
         <p className="mt-1 text-lg font-semibold tabular-nums text-title">
-          {fmtMoneyAvg(micro, currency)}
+          {fmtMoneyExact(micro, currency)}
         </p>
       )}
       <p className="mt-1 text-2xs text-faint">

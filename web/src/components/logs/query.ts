@@ -27,6 +27,19 @@ export function cycleLogSort(current: LogSort, field: LogSortField): LogSort {
 /** 状态下拉五态：全部 / 全部错误（has_error）/ 全部成功（has_error）/ 2XX·4XX·5XX（status 段）。 */
 export type LogStatusFilter = typeof SELECT_ALL_VALUE | "error" | "ok" | "2xx" | "4xx" | "5xx";
 
+/**
+ * 状态下拉选项（W11 票 79）：首项文案「全部响应状态」——这里筛的是 HTTP 响应状态，
+ * 不是「全部事件」，旧文案「全部」容易和别的筛选混；选项顺序保持稳定。
+ */
+export const STATUS_OPTIONS: Array<{ value: LogStatusFilter; label: string }> = [
+  { value: SELECT_ALL_VALUE, label: "全部响应状态" },
+  { value: "error", label: "全部错误" },
+  { value: "ok", label: "全部成功" },
+  { value: "2xx", label: "2XX 成功" },
+  { value: "4xx", label: "4XX 客户端错误" },
+  { value: "5xx", label: "5XX 服务端错误" },
+];
+
 /** 页面草稿：改动不立即请求，点「查询」后才写入 applied。 */
 export interface LogFilterDraft {
   window: TimeWindow;
