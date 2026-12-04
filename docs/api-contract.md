@@ -10,6 +10,8 @@
 
 > 基线：`main`（2026-12-02，W10 三地址改造）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/settings/addresses`（三地址生效值与来源快照）、`GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
+> 响应形状单一来源（ADR-049，W10）：每个返回 JSON 的路由都声明 `response_model`（定义在 `api/src/l06_api/responses/*.py`），前端形状只从 `web/src/generated/contract.ts` 取（`web/src/types.ts` 只做别名）；改响应先改响应模型再 `cd api && .venv/Scripts/python.exe ../ops/contract/gen_ts.py`。
+
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
 副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
 `web/src/generated/contract.ts`，`--check` 在 CI/本地防止手改。凡前端调用与两者不符，按前端 bug
