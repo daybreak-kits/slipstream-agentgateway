@@ -39,13 +39,11 @@ function ProbeStepsList({ steps }: { steps: ProbeStep[] }) {
             {step.ok ? (
               <Check
                 className="mt-0.5 h-3 w-3 shrink-0 text-success-text"
-                strokeWidth={2.25}
                 aria-label="通过"
               />
             ) : (
               <X
                 className="mt-0.5 h-3 w-3 shrink-0 text-danger-text"
-                strokeWidth={2.25}
                 aria-label="未通过"
               />
             )}

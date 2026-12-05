@@ -170,7 +170,7 @@ export function LogsPage() {
 
   // 耗时语义色的分位锚（W4-F）：与 /api/v1/logs 同窗口并发拉取。窗口缺省时不传
   // from/to（后端缺省=全时段）；取 all 块——全样本、不过滤 ttft>0 配对，非流式
-  // 行的真实耗时也参与锚定（DESIGN-AUDIT §11）。
+  // 行的真实耗时也参与锚定（DESIGN.md 第 13 节：延迟分位色）。
   // W6 票 16：超界自定义窗不发请求（与看板同一扇门）；失败不再静默——下方有可见错误态，
   // 查询失败由票 07 语义按同因去重记录；票69 起通知中心只读后端，不展示本机记录。
   const latencyQuery = useQuery({
@@ -589,7 +589,7 @@ interface LogColumnSpec {
 }
 
 /**
- * 语义色条行（DESIGN-AUDIT §5）：竖色条 3px 圆角 + 标签 + 数值。
+ * 语义色条行（DESIGN.md 第 13 节）：竖色条 3px 圆角 + 标签 + 数值。
  * 色条颜色由 latencyTone 按当前窗口分位动态判定（首字用 all.ttft、耗时用 all.total）。
  */
 function LatencyLine({
@@ -618,7 +618,7 @@ function LatencyLine({
   );
 }
 
-/** 两行式单元格（DESIGN-AUDIT §2）：主行 primary、次行 muted；数字列右对齐 tnum。 */
+/** 两行式单元格（规范 7.7 / DESIGN.md 第 10 节）：主行 primary、次行 muted；数字列右对齐 tnum。 */
 // 列定义导出给列测试直接渲染（react-refresh 只认组件导出，这里显式豁免）。
 // eslint-disable-next-line react-refresh/only-export-components
 export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
@@ -696,7 +696,6 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   <TriangleAlert
                     aria-label="模型不一致"
                     className="h-3.5 w-3.5 shrink-0 text-warning-text"
-                    strokeWidth={2}
                   />
                 </HoverInfo>
               ) : null}

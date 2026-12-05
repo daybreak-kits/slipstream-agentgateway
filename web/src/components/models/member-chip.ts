@@ -103,44 +103,6 @@ export function conditionalFallback(
   return fallbackOf(chipsOf(members, labelOf), mode);
 }
 
-export interface CandidateGroup {
-  key: string;
-  /** 上游渠道名（分组标题）。 */
-  name: string;
-  models: UpstreamModel[];
-}
-
-/** 候选成员按上游渠道分组：组名与组内模型名都按名称升序。 */
-export function candidateGroups(upstreamModels: UpstreamModel[]): CandidateGroup[] {
-  const byUpstream = new Map<string, UpstreamModel[]>();
-  for (const model of upstreamModels) {
-    const key = model.upstream_id || model.upstream_name || "unknown";
-    const list = byUpstream.get(key);
-    if (list === undefined) byUpstream.set(key, [model]);
-    else list.push(model);
-  }
-  return [...byUpstream.entries()]
-    .map(([key, models]) => ({
-      key,
-      name: models[0]?.upstream_name ?? key,
-      models: [...models].sort((left, right) => left.name.localeCompare(right.name)),
-    }))
-    .sort((left, right) => left.name.localeCompare(right.name));
-}
-
-/** 搜索候选：上游渠道名命中保留整组，否则只按模型名过滤；关键词大小写不敏感。 */
-export function filterCandidateGroups(groups: CandidateGroup[], needle: string): CandidateGroup[] {
-  const keyword = needle.trim().toLowerCase();
-  if (keyword === "") return groups;
-  return groups.flatMap((group) => {
-    const channelHit = group.name.toLowerCase().includes(keyword);
-    const models = channelHit
-      ? group.models
-      : group.models.filter((model) => model.name.toLowerCase().includes(keyword));
-    return models.length > 0 ? [{ ...group, models }] : [];
-  });
-}
-
 /**
  * E20（P0-RESULTS §E20）：conditional 模式 × 成员引用的上游配了多把密钥 →
  * AG conditional targets first-match 首条独占，密钥平权与密钥级容错不生效，

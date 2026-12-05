@@ -7,6 +7,16 @@
  * TSX、用 react-dom/server 渲染真实组件，断言的是用户能看到的 DOM 与设计 token，不是
  * 内部实现；纯函数边界另由 src 下的 vitest 单测覆盖。
  *
+ * 规范 19.4 的检查映射见 DESIGN.md 第 20 节。本脚本负责的编号与条款：
+ *   G-04 部分  原生控件：行内编辑流、成员行等处复用 ui 原语（规范 0.3、7.9、18.2；不是全站扫描）
+ *   G-05 部分  图标按钮 aria-label 与 outline:none：只覆盖关键控件（规范 15.2、15.4；非全站扫描，outline 未拦）
+ *   G-06 部分  label 与禁用原因：只覆盖冷却面板、受保护账号、只读原因等具体位置（规范 7.5、12）
+ *   G-09       数字与格式化单一来源（规范 3.3、9.2、9.3；取值见 DESIGN.md 第 12 节）
+ *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
+ *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
+ *   G-19       图标只从 lucide-react 导入、web/src 无自写 <svg>（规范 7.11；见第 12 节）
+ * 未拦的编号（G-01、G-02、G-03）与存量基线见 DESIGN.md 第 20 节。
+ *
  * 用法：node scripts/check-ui-foundation.mjs
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -661,7 +671,7 @@ check("术语：UI 文案统一「词元 / 花费」（src 下无 Tokens、无�
   expect(bad.length === 0, "仍有旧术语：\n       " + bad.join("\n       "));
 });
 
-// ---------- 4. 表格列元数据与操作列冻结（W5 ticket 06 / DESIGN-AUDIT 四期 §2） ----------
+// ---------- 4. 表格列元数据与操作列冻结（W5 ticket 06；规范 6.4、7.7，DESIGN.md 第 10 节） ----------
 /** 走 DataTable/ModelsTable/PriceTable 且带行操作的文件：操作列必须声明 sticky:"right"（最后一列 + 尾部冻结）。 */
 const ACTION_COLUMN_FILES = [
   "src/pages/upstreams.tsx",
@@ -2446,13 +2456,13 @@ check("金额：全站组件不再出现 6 位小数格式化", () => {
 });
 
 check(
-  "设计审计 §5：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零",
+  "DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零",
   () => {
-    const text = read("../docs/DESIGN-AUDIT.md");
+    const text = read("../DESIGN.md");
     includesAll(
       text,
       ["千分位整数", "RPM", "2 位小数", "1 位小数", "单请求", "图表轴", "fmtMoneyExact"],
-      "DESIGN-AUDIT §5",
+      "DESIGN.md 第 12 节",
     );
     // 票 79 后「6 位小数」只在单请求精确口径那一行是合法的；其它地方出现即旧规则回潮。
     const sixDigitLines = text
@@ -2872,7 +2882,6 @@ check("查询重试策略：4xx 不重试，5xx/网络错误最多重试 1 次",
 
 check("错误通知去重：同因失败窗口内只产生一条通知", async () => {
   const store = await load("/src/lib/notification-store.ts");
-  store.clearNotifications();
   const push = store.pushErrorNotificationOnce;
   const key = "INTERNAL_ERROR|internal server error";
   const first = push(
@@ -2892,7 +2901,6 @@ check("错误通知去重：同因失败窗口内只产生一条通知", async (
     1_000 + store.ERROR_DEDUPE_WINDOW_MS + 1,
   );
   expect(afterWindow === true, "窗口外的新失败要再次提示");
-  store.clearNotifications();
 });
 
 check("错误治理接线：main.tsx retry 接策略函数，control-plane 请求层查询失败进通知中心", () => {
@@ -3869,6 +3877,116 @@ check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行
     "策略列不得再把长解释渲染成第二行（行高必须保持稳定）",
   );
   expect(!routingCell.includes("mt-1"), "策略列不得用第二行说明（mt-1 会撑高表格行）");
+});
+
+// ---------- 12. 图标：单一图标库与不自绘 <svg>（规范 7.11 / G-19） ----------
+// 规范 7.11 要求全站一个图标库、图标映射集中。这一波只钉住两件一旦发生就立刻分裂
+// 口径的事：从第二个图标库导入、在 src 里自写 <svg>（含直接 import svg 文件）。
+// 「页面直接从 lucide-react 挑图标、不经映射表」是存量（2026-12-06 为 57 个文件），
+// 记在 DESIGN.md 第 20 节，这一波不强制。
+const ICON_LIBRARY_PATTERN =
+  /^(?:@?heroicons(?:\/|$)|react-icons(?:\/|$)|@radix-ui\/react-icons(?:\/|$)|@tabler\/icons(?:\/|$)|@phosphor-icons\/react(?:\/|$)|@mui\/icons-material(?:\/|$)|@ant-design\/icons(?:\/|$)|@fortawesome\/|feather-icons$|ionicons(?:\/|$)|@iconify\/|lucide-static$)/;
+const ICON_IMPORT = /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+check("G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>", () => {
+  const secondLibrary = [];
+  const selfDrawn = [];
+  for (const file of sourceFiles()) {
+    const text = readFileSync(file, "utf8");
+    for (const match of text.matchAll(ICON_IMPORT)) {
+      const specifier = match[1] ?? match[2] ?? match[3] ?? "";
+      if (ICON_LIBRARY_PATTERN.test(specifier)) secondLibrary.push(rel(file) + " → " + specifier);
+    }
+    if (/<svg[\s>]/.test(text)) selfDrawn.push(rel(file));
+  }
+  const pkg = JSON.parse(read("package.json"));
+  const dependencyNames = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+  const iconDependencies = dependencyNames.filter(
+    (name) => /icon/i.test(name) && name !== "lucide-react",
+  );
+  expect(
+    secondLibrary.length === 0 && iconDependencies.length === 0,
+    "图标只能从 lucide-react 导入，出现第二个图标库：" +
+      [...secondLibrary, ...iconDependencies.map((name) => "package.json → " + name)].join("、"),
+  );
+  expect(
+    selfDrawn.length === 0,
+    "web/src 不得自写 <svg>（图标走 lucide-react，图标资产进 public/）：" + selfDrawn.join("、"),
+  );
+});
+
+// ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
+// 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
+// 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码
+// 整行匹配（规范 19.4：结构断言优先于源码字符串）。
+check("G-13 分页定位祖先：pagination 的 <nav> 带 relative", () => {
+  const text = read("src/components/ui/pagination.tsx");
+  const start = text.search(/<nav\b/);
+  expect(start >= 0, "pagination.tsx 里找不到 <nav> 元素");
+  let depth = 0;
+  let quote = null;
+  let end = -1;
+  for (let i = start + 4; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote !== null) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") depth -= 1;
+    else if (ch === ">" && depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  expect(end > start, "pagination 的 <nav> 开始标签没有闭合");
+  // JSX 属性区里可能有 // 与 /* */ 注释（注释里也写着 relative），断言前先去掉，
+  // 否则注释能把检查骗过去。
+  const stripComments = (source) => {
+    let output = "";
+    let index = 0;
+    let quote = null;
+    while (index < source.length) {
+      const ch = source[index];
+      if (quote !== null) {
+        output += ch;
+        if (ch === "\\") {
+          output += source[index + 1] ?? "";
+          index += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        index += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        output += ch;
+        index += 1;
+        continue;
+      }
+      if (ch === "/" && source[index + 1] === "/") {
+        while (index < source.length && source[index] !== "\n") index += 1;
+        continue;
+      }
+      if (ch === "/" && source[index + 1] === "*") {
+        index += 2;
+        while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) index += 1;
+        index += 2;
+        continue;
+      }
+      output += ch;
+      index += 1;
+    }
+    return output;
+  };
+  const openTag = stripComments(text.slice(start, end + 1));
+  expect(
+    /\brelative\b/.test(openTag),
+    "分页的 <nav> 必须带 relative（sr-only 状态段是绝对定位）：" + openTag.replace(/\s+/g, " "),
+  );
 });
 
 // ---------- run ----------

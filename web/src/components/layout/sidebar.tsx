@@ -116,7 +116,7 @@ export function Sidebar({
                                 : "bg-surface-2 text-muted-foreground",
                             )}
                           >
-                            <item.icon className="size-4" strokeWidth={1.75} />
+                            <item.icon className="size-4" />
                           </span>
                           <span className={cn("truncate", collapsed && "sr-only")}>
                             {item.label}

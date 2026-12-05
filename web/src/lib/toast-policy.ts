@@ -1,14 +1,18 @@
 /**
- * toast 统一策略（spec §7）：所有 toast 3 秒自动消失、带关闭按钮；票69 起默认只弹提示，不写通知中心。
+ * toast 统一策略（规范 10.2、ADR-052）：常规 3 秒、错误类与警示类 8 秒自动消失，都带常驻
+ * 关闭按钮；票69 起默认只弹提示，不写通知中心。
  *
- * 位置选右上（DESIGN-AUDIT 四期 §4 / W2.6）：避开表格底部、分页条与 sticky 操作列；
- * top 偏移按 64px 顶栏 + 16px 间距下移，不会被顶栏压住。需要持续可见的反馈由
- * lib/notification-store 的历史承担（每条 toast 都会记一条），而不是让 toast 常驻。
+ * 位置选右上（DESIGN.md 第 7 节）：避开表格底部、分页条与 sticky 操作列；top 偏移按
+ * 64px 顶栏 + 16px 间距下移，不会被顶栏压住。需要持续可见的反馈由
+ * lib/notification-store 的历史承担，而不是让 toast 常驻。
  */
 import type { ExternalToast } from "sonner";
 
-/** 统一时长：3 秒，任何调用方都不能覆盖。 */
+/** 常规时长：成功、信息与不带类型的提示，3 秒。 */
 export const NOTIFY_DURATION_MS = 3000;
+
+/** 错误类与警示类时长：至少 8 秒，调用方不能缩短（ADR-052）。 */
+export const NOTIFY_ERROR_DURATION_MS = 8000;
 
 /** 右上，且从顶栏下方出现，不遮挡页面标题/筛选行与表格操作列。 */
 export const TOAST_POSITION = "top-right" as const;
@@ -19,7 +23,17 @@ export const TOAST_OFFSET = { top: 80, right: 16 } as const;
 /** 同屏最多 3 条，避免堆叠盖住内容。 */
 export const TOAST_VISIBLE_COUNT = 3;
 
-/** 先铺开调用方选项，再强制统一时长与关闭按钮（顺序是有意的）。 */
-export function withToastDefaults(options?: ExternalToast): ExternalToast {
-  return { ...options, closeButton: true, duration: NOTIFY_DURATION_MS };
+/**
+ * 先铺开调用方选项，再强制统一时长与关闭按钮（顺序是有意的）。
+ * kind="error" 用于错误类与警示类：ADR-052 要求至少 8 秒，调用方给的时长同样被覆盖。
+ */
+export function withToastDefaults(
+  options?: ExternalToast,
+  kind: "standard" | "error" = "standard",
+): ExternalToast {
+  return {
+    ...options,
+    closeButton: true,
+    duration: kind === "error" ? NOTIFY_ERROR_DURATION_MS : NOTIFY_DURATION_MS,
+  };
 }

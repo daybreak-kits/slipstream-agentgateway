@@ -75,7 +75,7 @@ export function NotificationRow({
         className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
-        <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} strokeWidth={1.75} />
+        <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2" data-slot="notification-head">
             <span className="flex min-w-0 items-center gap-1.5">

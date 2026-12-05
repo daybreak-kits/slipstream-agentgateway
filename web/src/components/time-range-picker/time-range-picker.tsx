@@ -188,7 +188,6 @@ export function TimeRangePicker({
           >
             <CalendarDays
               className="h-3.5 w-3.5 shrink-0 text-faint"
-              strokeWidth={1.75}
               aria-hidden="true"
             />
             <span className="min-w-0 truncate tabular-nums">{timeWindowLabel(value)}</span>
@@ -197,7 +196,6 @@ export function TimeRangePicker({
                 "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
                 open && "rotate-180",
               )}
-              strokeWidth={1.75}
               aria-hidden="true"
             />
           </Button>

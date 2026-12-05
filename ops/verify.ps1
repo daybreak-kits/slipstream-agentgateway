@@ -148,11 +148,13 @@ Add-Gate "frontend-test" "web" $Npm @("test")
 Add-Gate "frontend-contract-ui-foundation" "web" "node" @("scripts/check-ui-foundation.mjs")
 Add-Gate "frontend-contract-semantic-dirty" "web" "node" @("scripts/check-semantic-dirty.mjs")
 Add-Gate "frontend-contract-flow-search" "web" "node" @("scripts/check-flow-search.mjs")
+Add-Gate "frontend-contract-dependency-direction" "web" "node" @("scripts/check-dependency-direction.mjs")
 # 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
 Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "--emptyOutDir")
 Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
 Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
 Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
+Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(

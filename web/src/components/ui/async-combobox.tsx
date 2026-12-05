@@ -216,7 +216,6 @@ export function AsyncCombobox<T>({
                       "h-3.5 w-3.5 shrink-0 text-faint transition-transform",
                       open && "rotate-180",
                     )}
-                    strokeWidth={1.75}
                     aria-hidden="true"
                   />
                 </button>
@@ -248,7 +247,6 @@ export function AsyncCombobox<T>({
                       {value === "" ? (
                         <Check
                           className="h-3.5 w-3.5 shrink-0 text-primary"
-                          strokeWidth={2}
                           aria-hidden="true"
                         />
                       ) : null}
@@ -282,7 +280,6 @@ export function AsyncCombobox<T>({
                           {checked ? (
                             <Check
                               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary"
-                              strokeWidth={2}
                               aria-hidden="true"
                             />
                           ) : null}

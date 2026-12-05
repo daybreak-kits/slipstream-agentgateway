@@ -42,13 +42,11 @@ export function IconBadge({
   tone = "neutral",
   size = "md",
   className,
-  strokeWidth = 1.75,
 }: {
   icon: LucideIcon;
   tone?: IconTone;
   size?: keyof typeof SIZE_CLASS;
   className?: string;
-  strokeWidth?: number;
 }) {
   return (
     <span
@@ -59,7 +57,7 @@ export function IconBadge({
         className,
       )}
     >
-      <Icon className={ICON_SIZE_CLASS[size]} strokeWidth={strokeWidth} aria-hidden="true" />
+      <Icon className={ICON_SIZE_CLASS[size]} aria-hidden="true" />
     </span>
   );
 }

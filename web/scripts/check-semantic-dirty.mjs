@@ -2,9 +2,16 @@
 /**
  * 09 ticket 门禁：语义色 token、字段级脏标记原语与 toast 统一策略。
  *
- * 本仓前端没有测试运行器（package.json 无 vitest/jest），沿用 check-ui-foundation 的做法：
- * 用 Vite 的 SSR 加载器把真实 TS/TSX 编译进内存，断言设计 token、纯函数行为与组件 SSR
+ * 纯函数边界另有 src 下的 vitest 单测（frontend-test 门禁）；本脚本沿用 check-ui-foundation
+ * 的做法：用 Vite 的 SSR 加载器把真实 TS/TSX 编译进内存，断言设计 token、纯函数行为与组件 SSR
  * 出的 DOM/class；再对外层页面做源码接线契约（哪些表单用了原语、哪些操作行用了语义按钮）。
+ *
+ * 规范 19.4 的检查映射见 DESIGN.md 第 20 节。本脚本负责的编号与条款：
+ *   G-01 部分  裸值：只对 HoverInfo 一个组件扫魔法色值（规范 0.4、2.3；不是全站扫描，存量见第 20 节）
+ *   G-04 部分  原生控件：行内编辑流等处不得手写 <button>（规范 0.3、7.9、18.2；不是全站扫描）
+ *   G-05 部分  图标按钮 aria-label 与 outline:none：只覆盖关键控件（规范 15.2、15.4）
+ *   G-06 部分  label 与禁用原因：只覆盖冷却面板、受保护账号、只读原因等具体位置（规范 7.5、12）
+ *   toast 时长与关闭按钮：规范 10.2、ADR-052（不在 19.4 的 G 编号里；取值见 DESIGN.md 第 7 节）
  *
  * 用法：node scripts/check-semantic-dirty.mjs
  */
@@ -31,6 +38,16 @@ const expect = (condition, message) => {
 const includesAll = (haystack, needles, label) => {
   const missing = needles.filter((needle) => !haystack.includes(needle));
   expect(missing.length === 0, label + " 缺少：" + missing.join("、"));
+};
+
+/** 取 notify.ts 的 Object.assign 里某个方法的源码片段（到下一个方法或对象结尾）。 */
+const toastMethod = (source, name) => {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => line.startsWith("  " + name + ":"));
+  if (start < 0) return "";
+  let end = start + 1;
+  while (end < lines.length && !/^ {2}\w+:/.test(lines[end]) && !lines[end].startsWith("})")) end += 1;
+  return lines.slice(start, end).join("\n");
 };
 
 // ---------- 1. 语义 token（index.css） ----------
@@ -309,7 +326,7 @@ check(
     );
     expect(
       !footer.includes("backdrop-blur") && !footer.includes("bg-surface/95"),
-      "底栏必须不透明（DESIGN-AUDIT：不做半透明 + 背景模糊）",
+      "底栏必须不透明（规范 2.6 反模式：普通卡片不做玻璃拟态，浮层与底栏不放背景模糊）",
     );
     const dirtySource = read("src/components/ui/dirty-field.tsx");
     expect(
@@ -320,16 +337,21 @@ check(
   },
 );
 
-// ---------- 5. toast 统一策略 ----------
-check("toast-policy：统一 3s、右上且避开顶栏、不可被调用方延长", async () => {
+// ---------- 5. toast 统一策略（规范 10.2、ADR-052） ----------
+check("toast-policy：常规 3s、错误与警示 8s、右上且避开顶栏、不可被调用方覆盖", async () => {
   const {
     NOTIFY_DURATION_MS,
+    NOTIFY_ERROR_DURATION_MS,
     TOAST_POSITION,
     TOAST_OFFSET,
     TOAST_VISIBLE_COUNT,
     withToastDefaults,
   } = await load("/src/lib/toast-policy.ts");
-  expect(NOTIFY_DURATION_MS === 3000, "统一时长必须是 3 秒，实际 " + NOTIFY_DURATION_MS);
+  expect(NOTIFY_DURATION_MS === 3000, "常规时长必须是 3 秒，实际 " + NOTIFY_DURATION_MS);
+  expect(
+    NOTIFY_ERROR_DURATION_MS === 8000,
+    "错误类与警示类必须是 8 秒（ADR-052），实际 " + NOTIFY_ERROR_DURATION_MS,
+  );
   expect(
     TOAST_POSITION === "top-right",
     "toast 必须在右上（避开表格底部与操作列），实际 " + TOAST_POSITION,
@@ -337,16 +359,46 @@ check("toast-policy：统一 3s、右上且避开顶栏、不可被调用方延�
   expect(TOAST_OFFSET.top >= 64, "右上 toast 必须下移避开 64px 顶栏，实际 top=" + TOAST_OFFSET.top);
   expect(TOAST_VISIBLE_COUNT === 3, "同屏最多 3 条");
   const defaults = withToastDefaults();
-  expect(defaults.duration === 3000 && defaults.closeButton === true, "默认必须 3s + 关闭按钮");
-  const forced = withToastDefaults({ duration: 60000, closeButton: false });
-  expect(forced.duration === 3000, "调用方给的 duration 必须被 3s 覆盖，实际 " + forced.duration);
-  expect(forced.closeButton === true, "调用方不能关掉关闭按钮");
+  expect(defaults.duration === 3000 && defaults.closeButton === true, "默认必须常规 3s + 关闭按钮");
+  const errorDefaults = withToastDefaults(undefined, "error");
+  expect(
+    errorDefaults.duration === 8000 && errorDefaults.closeButton === true,
+    "错误类与警示类必须 8s + 关闭按钮，实际 " + errorDefaults.duration,
+  );
+  const forcedLong = withToastDefaults({ duration: 60000, closeButton: false });
+  expect(
+    forcedLong.duration === 3000,
+    "调用方给的长 duration 必须被常规 3s 覆盖，实际 " + forcedLong.duration,
+  );
+  const forcedShort = withToastDefaults({ duration: 1000, closeButton: false }, "error");
+  expect(
+    forcedShort.duration === 8000,
+    "错误与警示提示即使调用方给了短 duration 也必须覆盖成 8s，实际 " + forcedShort.duration,
+  );
+  expect(forcedShort.closeButton === true, "调用方不能关掉关闭按钮");
 });
 
 check("接线：notify 与 Toaster 都用 toast-policy，Toaster 位置/时长来自常量", () => {
   const notify = read("src/lib/notify.ts");
   includesAll(notify, ['from "@/lib/toast-policy"', "withToastDefaults"], "lib/notify.ts");
   expect(!notify.includes("...options }"), "旧实现允许调用方覆盖 duration，必须移除");
+  const errorToast = toastMethod(notify, "error");
+  const warningToast = toastMethod(notify, "warning");
+  expect(
+    errorToast.includes('withToastDefaults(options, "error")'),
+    "错误类提示必须走 8 秒分支（withToastDefaults 第二参数 error），实际：\n" + errorToast,
+  );
+  expect(
+    warningToast.includes('withToastDefaults(options, "error")'),
+    "警示类提示必须走 8 秒分支（withToastDefaults 第二参数 error），实际：\n" + warningToast,
+  );
+  for (const method of ["success", "info"]) {
+    const body = toastMethod(notify, method);
+    expect(
+      body.includes("withToastDefaults(options)") && !body.includes('"error"'),
+      method + " 必须保持常规 3 秒（不得传 error 分支），实际：\n" + body,
+    );
+  }
   const sonner = read("src/components/ui/sonner.tsx");
   includesAll(
     sonner,
@@ -926,7 +978,7 @@ for (const [file, actions] of actionFiles) {
   });
 }
 
-check("用户关闭：可逆操作不弹确认（DESIGN-AUDIT §4），受保护账号按钮置灰并用 title 说明", () => {
+check("用户关闭：可逆操作不弹确认（DESIGN.md 第 8 节 / ADR-044），受保护账号按钮置灰并用 title 说明", () => {
   const text = read("src/components/users/users-panel.tsx");
   // review-14：原因只放 title，不在操作列显示「不可关闭/不可删除」文字。
   includesAll(
@@ -1450,30 +1502,6 @@ check("member-chip：conditional 顺序/末位兜底与候选按上游渠道分�
     chip.conditionalFallback(chipMembers, labelOf, "failover") === null,
     "仅 conditional 模式才有末位兜底",
   );
-  const groups = chip.candidateGroups(chipUpstreamModels);
-  expect(
-    JSON.stringify(groups.map((group) => group.name)) === JSON.stringify(["nebula-01", "zai-01"]),
-    "候选必须按上游渠道名升序分组，实际 " + JSON.stringify(groups.map((group) => group.name)),
-  );
-  expect(
-    JSON.stringify(groups[1].models.map((model) => model.name)) ===
-      JSON.stringify(["glm-5.3", "glm-5.3-flash"]),
-    "组内模型必须按名称升序",
-  );
-  const byChannel = chip.filterCandidateGroups(groups, "NEBULA");
-  expect(
-    byChannel.length === 1 && byChannel[0].models.length === 2,
-    "上游渠道名命中时必须整组保留（大小写不敏感）",
-  );
-  const byModel = chip.filterCandidateGroups(groups, "embed");
-  expect(
-    byModel.length === 1 &&
-      byModel[0].models.length === 1 &&
-      byModel[0].models[0].name === "nebula-embed-1",
-    "模型名命中时只保留命中的模型",
-  );
-  expect(chip.filterCandidateGroups(groups, "no-such").length === 0, "无命中时返回空列表");
-  expect(chip.filterCandidateGroups(groups, "  ").length === 2, "空关键词返回全部组");
   const hint = chip.conditionalMultiKeyHint([{ upstream_model_id: "um_01" }], chipUpstreamModels, [
     { id: "up_01", name: "zai-01", key_count: 3 },
   ]);
@@ -1716,8 +1744,6 @@ check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页�
       "memberChipLabel",
       "memberLayers",
       "conditionalFallback",
-      "candidateGroups",
-      "filterCandidateGroups",
     ],
     "纯函数契约",
   );

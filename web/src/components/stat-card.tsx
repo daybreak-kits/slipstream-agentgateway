@@ -127,7 +127,7 @@ function TrendChip({ trend }: { trend: NonNullable<MetricCardProps["trend"]> }) 
         up ? "text-success-text" : "text-danger-text",
       )}
     >
-      <Icon className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+      <Icon className="h-3 w-3" aria-hidden="true" />
       {fmtPctPoint(Math.abs(trend.delta))}
       <span className="sr-only">{up ? "上升" : "下降"}</span>
       {trend.label !== undefined && <span className="text-faint">· {trend.label}</span>}

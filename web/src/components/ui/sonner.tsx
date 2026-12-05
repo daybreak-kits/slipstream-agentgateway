@@ -9,7 +9,8 @@ import {
 import { useTheme } from "@/lib/theme";
 
 /**
- * 全局唯一 Toaster：右上角 3s 自动消失 + 手动关闭；票69 起只做即时反馈，不写通知中心。
+ * 全局唯一 Toaster：右上角常规 3 秒（错误与警示 8 秒，由 lib/toast-policy 按类型给定）
+ * 自动消失 + 常驻手动关闭；票69 起只做即时反馈，不写通知中心。
  * 右上并下移 80px（顶栏 64 + 16）是为了不压住表格底部、分页条与 sticky 操作列。
  */
 export function Toaster(props: ToasterProps) {
