@@ -449,6 +449,7 @@ export function UpstreamModelsTab() {
         {modelsDevStatus.data?.models
           ? " · " + fmtInt(modelsDevStatus.data.models) + " 条快照"
           : ""}
+        {" · 每天自动同步，新模型自动匹配本地快照"}
       </span>
       <Button
         variant="outline"

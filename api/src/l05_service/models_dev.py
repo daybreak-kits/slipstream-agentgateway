@@ -43,7 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -789,6 +789,60 @@ def adopt_model(
         refreshed=refreshed,
         provider_hints=_provider_hints(session, row),
     )
+
+
+def adopt_model_from_cache(
+    session: Session,
+    row: UpstreamModelORM,
+    *,
+    fetch: Callable[[], dict[str, Any]] | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Fill one row from the STORED snapshot; fetch only when the snapshot is empty.
+
+    W11 feedback: a console click must not hit models.dev every time. The daily
+    job (and the toolbar's explicit "同步 models.dev") keep the file fresh, so
+    the common path is pure disk + DB. An empty snapshot still triggers ONE
+    best-effort fetch so a fresh deployment can adopt on first use.
+    """
+    resolved = settings or get_settings()
+    rows = _snapshot_rows()
+    refreshed = False
+    if not rows:
+        refreshed, _counts = _refresh_best_effort(session, fetch=fetch, settings=resolved)
+        rows = _snapshot_rows()
+    return _adopt_item(
+        row,
+        rows=rows,
+        refreshed=refreshed,
+        provider_hints=_provider_hints(session, row),
+    )
+
+
+def adopt_rows_from_cache(
+    session: Session,
+    rows: Iterable[UpstreamModelORM],
+) -> dict[str, int]:
+    """Fill blank keys on freshly created rows from the stored snapshot only.
+
+    Import / manual creation must stay fast and offline-tolerant: no network
+    here, a missing or stale snapshot simply fills nothing (the daily job or the
+    toolbar sync catches up). Returns {filled_models, filled_keys}.
+    """
+    snapshot_rows = _snapshot_rows()
+    filled_models = 0
+    filled_keys = 0
+    for row in rows:
+        item = _adopt_item(
+            row,
+            rows=snapshot_rows,
+            refreshed=False,
+            provider_hints=_provider_hints(session, row),
+        )
+        if item["filled"]:
+            filled_models += 1
+            filled_keys += len(item["filled"])
+    return {"filled_models": filled_models, "filled_keys": filled_keys}
 
 
 def adopt_all(

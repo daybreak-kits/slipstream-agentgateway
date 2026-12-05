@@ -464,7 +464,7 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | PATCH/DELETE | /api/v1/model-targets/{target_id} | model_targets:write | 改 priority / enabled，或删除（PATCH 不接受 weight，weight 只在创建时给定） |
 | PATCH | /api/v1/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027）；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
 | PATCH | /api/v1/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
-| POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H）：先尽力刷新快照（失败降级用库内 `model_dev_snapshots`），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
+| POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H，W11 起缓存优先）：先读库内 `model_dev_snapshots`（本地还没有快照时才单次拉取，失败按 no-match 返回 200），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
 | POST | /api/v1/upstream-models/adopt-modelsdev | upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务 |
 | GET | /api/v1/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
 
@@ -473,6 +473,7 @@ W4-H 兑入语义：
 - 参数来源徽章：upstream-models 列表/创建/PATCH 出参新增 `params_source`（`manual`=人工录入 / `models.dev`=最近一次兑入填过空键；PATCH 真改参数块会翻回 manual，无操作保存不翻）。
 - models.dev 价格是 USD/1M；W9 起直接写入 USD 进价账本，**不再按 `fx_snapshots` 换算成 CNY**，无汇率也可写；`skipped-no-fx` 仅保留为历史契约状态，正常 flow 不产生。
 - 每日 job：`l07_jobs/models_dev_sync.py`（24h）拉快照+自动兑入，失败保留旧快照并记 warning。
+- W11 起模型兑入缓存优先：单条「从 models.dev 兑入」只读库内快照（无快照才联网一次）；新建/导入上游模型时立即用库内快照自动兑入空键（不联网）。真正拉取 models.dev 的只有工具条「同步 models.dev」（批量端点）与每日 job，快照文件在 `<state_dir>/models-dev.json`。
 
 ### 3.3.1 用户侧模型参数（W4-H）
 | 方法 | 路径 | 权限 | 说明 |

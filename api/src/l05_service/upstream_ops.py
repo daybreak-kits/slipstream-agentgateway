@@ -33,7 +33,7 @@ from l04_repo.orm import (
     UpstreamORM,
 )
 from l04_repo.repository import UPSTREAM_MODEL_REPO, UPSTREAM_REPO
-from l05_service import audit
+from l05_service import audit, models_dev
 from l05_service.concurrency import batch_delete_refused
 
 MAX_UPSTREAM_KEYS = 20
@@ -1091,6 +1091,7 @@ def import_models(
         ).all()
     }
     created: list[str] = []
+    created_rows: list[UpstreamModelORM] = []
     skipped: list[str] = []
     errors: list[dict[str, str]] = []
     for raw in names:
@@ -1117,13 +1118,28 @@ def import_models(
         auto_public.ensure_auto_public_model(session, model, actor=actor)
         existing.add(name)
         created.append(name)
+        created_rows.append(model)
+    # W11 feedback: newly imported models are matched against the stored
+    # models.dev snapshot immediately (disk only; blank keys only).
+    adopted = (
+        models_dev.adopt_rows_from_cache(session, created_rows)
+        if created_rows
+        else {"filled_models": 0, "filled_keys": 0}
+    )
     audit.write_audit(
         session,
         actor=actor,
         action="import_models",
         entity_type="upstream",
         entity_id=upstream.id,
-        detail_json=json.dumps({"created": len(created), "skipped": len(skipped)}),
+        detail_json=json.dumps(
+            {
+                "created": len(created),
+                "skipped": len(skipped),
+                "adopted_models": adopted["filled_models"],
+                "adopted_keys": adopted["filled_keys"],
+            }
+        ),
     )
     return {"created": created, "skipped": skipped, "errors": errors}
 

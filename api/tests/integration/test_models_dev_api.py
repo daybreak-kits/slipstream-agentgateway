@@ -281,3 +281,46 @@ def test_my_models_login_only(client, seeded_ids, login_cookies, anon_client):
         assert set(body) == {"items", "total", "total_capped", "next_offset"}
         assert isinstance(body["items"], list)
     assert anon_client.get("/api/v1/my/models").status_code == 401
+
+
+# ------------------------------------------- cache-first adoption (W11 feedback)
+
+
+def test_single_adopt_reuses_stored_snapshot_without_network(client, seeded_ids, monkeypatch):
+    """After one sync the console button must fill from disk, not refetch."""
+    assert client.post("/api/v1/upstream-models/adopt-modelsdev").status_code == 200
+
+    def _boom(*_a, **_k):
+        raise models_dev.ModelsDevError("网络不可用")
+
+    monkeypatch.setattr(models_dev, "fetch_snapshot", _boom)
+    created = _create_model(client, "claude-haiku-4-5")
+    response = client.post(f"/api/v1/upstream-models/{created['id']}/adopt-modelsdev")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["matched"] is True
+    assert body["refreshed"] is False
+    assert body["filled"]
+
+
+def test_new_model_auto_adopts_from_stored_snapshot(client, seeded_ids):
+    """A model added after a sync is filled from the snapshot on creation."""
+    assert client.post("/api/v1/upstream-models/adopt-modelsdev").status_code == 200
+    created = _create_model(client, "glm-4.6", cost_input_per_1m=None, cost_output_per_1m=None)
+    assert created["params_source"] == "models.dev"
+    assert created["parameters"]["max_input_tokens"] == 204_800
+    assert Decimal(created["cost_input_per_1m"]) == Decimal("0.6")
+
+
+def test_imported_models_auto_adopt_from_stored_snapshot(client, seeded_ids):
+    """Importing names (discovery flow) fills blanks without a network round trip."""
+    assert client.post("/api/v1/upstream-models/adopt-modelsdev").status_code == 200
+    imported = client.post(
+        "/api/v1/upstreams/ups_test/import-models",
+        json={"names": ["glm-4.6"], "model_type": "chat"},
+    )
+    assert imported.status_code == 200, imported.text
+    listed = client.get("/api/v1/upstream-models?page_size=200").json()["items"]
+    row = next(item for item in listed if item["name"] == "glm-4.6")
+    assert row["params_source"] == "models.dev"
+    assert row["parameters"]["max_input_tokens"] == 204_800

@@ -477,3 +477,80 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         assert fallback_result["matched"] is True
         assert fallback.cost_input_per_1m_micro == 2000000  # max(1.0, 2.0)
         assert fallback.cost_output_per_1m_micro == 9000000  # max(9.0, 3.0)
+
+
+# ------------------------------------------------- cache-first adoption (W11)
+
+
+def test_adopt_model_from_cache_never_calls_fetch_when_snapshot_exists(session_factory):
+    """W11 feedback: a console click fills from the stored snapshot, no network."""
+    payload = _fixture_payload()
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload)
+        session.commit()
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+
+        def _boom(*_a, **_k):
+            raise AssertionError("adopt_model_from_cache must not hit the network")
+
+        result = models_dev.adopt_model_from_cache(session, row, fetch=_boom)
+        session.commit()
+        assert result["matched"] is True
+        assert result["refreshed"] is False
+        assert "parameters.max_input_tokens" in result["filled"]
+        assert row.params_source == "models.dev"
+
+
+def test_adopt_model_from_cache_fetches_once_when_snapshot_is_empty(session_factory):
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    calls = {"n": 0}
+
+    def _fetch():
+        calls["n"] += 1
+        return _fixture_payload()
+
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+        result = models_dev.adopt_model_from_cache(session, row, fetch=_fetch)
+        session.commit()
+        assert calls["n"] == 1
+        assert result["refreshed"] is True
+        assert result["matched"] is True
+    with session_factory() as session:
+        assert models_dev.load_snapshot(), "the fetched snapshot is stored for next time"
+
+
+def test_adopt_rows_from_cache_fills_new_rows_without_network(session_factory):
+    payload = _fixture_payload()
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload)
+        session.commit()
+        row = UpstreamModelORM(
+            id="m-new",
+            upstream_id="u1",
+            name="glm-4.6",
+            model_type="chat",
+            created_at_ms=now_ms(),
+        )
+        session.add(row)
+        session.flush()
+        summary = models_dev.adopt_rows_from_cache(session, [row])
+        session.commit()
+        assert summary["filled_models"] == 1
+        assert summary["filled_keys"] > 0
+        assert row.params_source == "models.dev"
+        params = json.loads(row.parameters_json)
+        assert params["max_input_tokens"] == 204_800
+
+
+def test_adopt_rows_from_cache_without_snapshot_is_a_noop(session_factory):
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+        before = row.parameters_json
+        summary = models_dev.adopt_rows_from_cache(session, [row])
+        session.commit()
+        assert summary == {"filled_models": 0, "filled_keys": 0}
+        assert row.parameters_json == before

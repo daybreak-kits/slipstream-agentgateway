@@ -302,6 +302,9 @@ def create_upstream_model(
         actor=principal.admin_id,
     )
     upstream_model_update.apply_cost_fields(row, _edit_from(payload))
+    # W11 feedback: a freshly added model is matched against the stored
+    # models.dev snapshot right away (no network; only blank keys filled).
+    models_dev.adopt_rows_from_cache(session, [row])
     save_and_apply(session, adapter, principal.username, reason="upstream-model-create")
     upstream_name = _um_names(session, row)
     return _um_body(
@@ -599,7 +602,7 @@ def adopt_modelsdev_one(
     row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
-    result = models_dev.adopt_model(session, row)
+    result = models_dev.adopt_model_from_cache(session, row)
     _audit_adopt(
         session,
         actor=principal.username or principal.admin_id,

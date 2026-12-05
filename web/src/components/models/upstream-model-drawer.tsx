@@ -628,6 +628,7 @@ export function UpstreamModelDrawer({
                     size="sm"
                     className="ml-auto h-7 px-2 text-2xs"
                     disabled={adopt.isPending}
+                    title="从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
                     onClick={() => adopt.mutate()}
                   >
                     {adopt.isPending ? "兑入中…" : "从 models.dev 兑入"}
