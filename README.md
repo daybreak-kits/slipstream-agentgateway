@@ -317,7 +317,7 @@ slipstream-agentgateway/
 │   ├── src/
 │   │   ├── l01_core/            # 配置、错误、日志、时间
 │   │   ├── l02_domain/          # 领域模型、GatewayIR、校验、改写规则编译
-│   │   ├── l03_adapters/        # 基座网关适配层（SPI + agentgateway 驱动 + mock）
+│   │   ├── l03_adapters/        # 基座网关适配层（SPI + agentgateway 驱动 + fake/mock 测试适配器）
 │   │   ├── l04_repo/            # SQLite 仓储（ORM + repository）
 │   │   ├── l05_service/         # 业务服务（价目、账本、下发、用量回流、策略）
 │   │   ├── l06_api/             # FastAPI 路由与请求/响应模型
@@ -425,7 +425,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 - 完整形态下组间 failover 需要 **retry codes + health 表达式 + eviction** 三件套（E16/E17）；只配 codes 不会换组，4xx 尤甚。
 - 流式响应**首字节之后无法切换**目标（E14/E17），客户端会收到截断流；每次请求仍只记一条日志。
 - 真实上游鉴权：`backendAuth` 的 key file → `Authorization: Bearer`；错误 key 时上游 401/403 原样回传（E17）。
-- 已知上游风险：AG 1.7 在真实 429 场景出现 `outlierdetection.rs` SystemTime overflow panic（E17 记录），需等上游修复；生产选备上游避免依赖不可用免费额度。
+- 历史上游风险（AG 1.7）：真实 429 场景曾出现 `outlierdetection.rs` SystemTime overflow panic（E17 记录）；W10 于 2026-12-04 升级到 pinned 1.8，但 1.8 上未单独复验、上游是否修复未确认，接会返回 429 的上游前仍应选备上游兜底。
 
 ## 文档
 
@@ -433,7 +433,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 |---|---|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
 | [SECURITY.md](SECURITY.md) | 怎么报告安全问题；上线前必须改的默认值清单 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-047 决策记录（含状态与取代关系） |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-050 决策记录（含状态与取代关系） |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | 术语表（现行口径与页面清单） |
 | [docs/api-contract.md](docs/api-contract.md) | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
 | [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md) | 系统层与基座网关的边界契约、import/词表规则 |
@@ -473,7 +473,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 - **只支持单进程**：用 `--workers` 或多副本启动会被配置目录上的单进程锁拒绝（中文报错）。后台任务与遥测接收端都按单进程设计，不要用多进程或多副本分摊负载。
 - 控制台登录为 DB 会话（httpOnly + SameSite=Lax cookie，固定 7 天绝对过期、不随操作续期）；生产必须设 `SLIPSTREAM_COOKIE_SECURE=1` 并使用 HTTPS。
 - 演示账号与默认密钥仅用于本地开发；生产覆盖 `SLIPSTREAM_SECRET_KEY`、`SLIPSTREAM_ADMIN_PASSWORD` 并轮换所有密钥。上线前必须改的完整清单见 [SECURITY.md](SECURITY.md)。
-- 十期（W10）边界：余额停用有滞后（用量回流默认 10 秒，可在运营设置按 5 至 300 秒调整，最多多放行一个周期）；停用后客户端只看到 401，与密钥写错无法区分；这类客户端认证失败单独进入「认证失败」审计，不占使用日志、不计费。待补价是事后补扣，补价前的请求按新价格补扣；图片类调用在基座网关 1.7.0 不记词元，账本覆盖不到；用量游标在基座网关重启清库时可能跳过事件。
+- 十期（W10）边界：余额停用有滞后（用量回流默认 10 秒，可在运营设置按 5 至 300 秒调整，最多多放行一个周期）；停用后客户端只看到 401，与密钥写错无法区分；这类客户端认证失败单独进入「认证失败」审计，不占使用日志、不计费。待补价是事后补扣，补价前的请求按新价格补扣；图片类调用在基座网关 1.7.0 不记词元（历史事实；1.8 未单独验证），账本覆盖不到；用量游标在基座网关重启清库时可能跳过事件。
 
 ## License
 

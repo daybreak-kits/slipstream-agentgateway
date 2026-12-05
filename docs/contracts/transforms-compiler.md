@@ -75,6 +75,6 @@ AG 的 `request.body`/`response.body` 是**字符串**；可用 `json()` 解析�
 
 1. **后端不对改写内容设限制（W2）**：`model`、`stream`、`messages` 都可以改，控制权完全在管理员；`api/src/l02_domain/transforms_codec.py` 只做路径形状校验（`body op ... needs a path`），不设路径黑名单。契约要求 UI 只提示不阻断。
    - 当前实现状态（12:40 已跟随）：`transforms-editor.tsx` 已删除 `RESERVED_BODY_PATHS` 与 `isReservedBodyPath`，`ruleValid` 只拦保护头；改 `model` / `stream` 时给黄色提示（影响后续选路 / SSE 帧），**只提示不阻断**，与 W2 一致。
-2. **不对响应改写加默认条件（W1）**：错误体是否一起改写由管理员决定，平台不预设。`render.py:with_default_actions()` 不再注入 `response.code < 400`；`test_default_actions_only_two_header_deletes` 断言渲染文本里不出现 `response.code`。
+2. **不对响应改写加默认条件（W1）**：错误体是否一起改写由管理员决定，平台不预设。渲染不再注入 `response.code < 400`（默认动作只剩 IR 的 `default_response_header_deletes` 两条 header delete）；`test_default_actions_only_two_header_deletes` 断言渲染文本里不出现 `response.code`。
    - 当前实现状态（12:40 已跟随）：改写页只读块改为「响应改写默认条件：无（W1 整改）」，文案要求管理员自行加 `response.code < 400` 条件行。
 3. **默认剔除上游指纹头**：每个上游自动追加**两条**响应头 `delete`（`server`、`x-powered-by`），位置在用户规则之后。这两条不出现在用户规则列表里，在「系统默认规则」只读区块展示。

@@ -31,7 +31,7 @@
 | 模型拉取 Discover models | `POST /api/v1/upstreams/{id}/discover-models`：从上游拉取候选模型清单，不自动建记录，管理员再选择导入 | 旧名「发现模型」已废；不是探测（不做逐模型调用验证） |
 | 尝试链 / 路由链 RequestAttempt | ADR-028：一次客户端请求的逐次上游尝试（attempt_no、上游、模型、状态码、错误类型/文本、耗时、结果），存 `request_attempts`；数据仍经 `GET /api/v1/logs/{event_id}/attempts` 读取。W7 t06 起日志页**没有独立「尝试」列**：`attempts_count > 0` 时模型旁显示分叉图标，点开 popover 看每行模型/状态/耗时、可展开错误详情 | 不是请求日志本身（`request_logs` 仍 1 请求 1 行）；历史日志无链路记录时显示「无链路记录」；与 OTel/trace/span 概念无关（系统层不出现） |
 | 冷却互斥 Cooldown exclusivity | 同一 scope 的**单次冷却**与**周期冷却**互斥：一种生效时另一种的创建/改期返回 409 `CONFLICT`，`details` 固定 `{blocking_rule_ids, cooldown_until_ms, window_end_ms}`；仅改 note 的 PATCH 放行（ADR-027，取代 ADR-004 叠加口径） | 批量冷却的冲突项进 `failed[]`，不整体失败；关闭（closed）不参与互斥 |
-| 分流投影 Flow collapse | 分流桑基图隐藏阶段由**后端**按完整五段路径投影重算（`collapse` 参数），隐藏段从路径删除、其余可见段按序连边，节点/边与金额守恒；至少保留 2 段 | 不是前端 splice；mock 不重算投影；未知阶段或不足 2 段 422 |
+| 分流投影 Flow collapse | 分流桑基图隐藏阶段由**后端**按完整五段路径投影重算（`collapse` 参数），隐藏段从路径删除、其余可见段按序连边，节点/边与金额守恒；至少保留 2 段 | 不是前端 splice（W10 已删离线 mock 域，无 mock 侧投影实现）；未知阶段或不足 2 段 422 |
 | 成员编排 Member table | 公开模型单页「成员编排」段（左 6 右 6 两栏，窄屏堆叠）：W7 t05 起**已选成员是表格**（`data-slot="member-table"`），列顺序输入前置：优先级 → 权重或表达式 → 成员/上游 → 更多配置 → 移除；字段按当前路由策略出现（failover 只优先级、weighted 加权重、conditional 加表达式，中文标签）；每行 chevron 展开更多配置；conditional 末位兜底。右栏**候选**按上游渠道分组为 chip、可搜索、始终保留原位：点击加入原地灰显、+ 变 ×，再点灰态候选取消；已选成员只能点行内 × 移除。两栏标题/表头/搜索框同一水平线对齐，各自内部滚动 | 不是旧「成员双栏编辑」，也不是 W5/W6 的「成员也是 chip」分层 chip 流（chip 现在只用于右栏候选）；成员增删/行内编辑会产生整页脏标记（页头计数，不推挤布局），随唯一保存一次提交 |
 | 种子计数口径 | demo seed 的真实行数（上游/上游模型/公开模型/目标/用户/用量事件/计费流水/审计/app_settings/可用性规则/上游密钥/缓存价）以 `api-contract §6` 为准，DELIVERY 只引用不复写。W7 起：无 `vendors` 表（ADR-030），上游名由连接地址生成、带可选 alias，全部用户有登录凭证 | 不要在文档里各写一套数字；「一个上游三把等权密钥」并计共 6 条上游密钥 |
 
@@ -113,7 +113,7 @@
 | 术语 | 定义 | 易混 |
 |---|---|---|
 | 接口风格 ApiStyle | `openai_chat` / `openai_responses` / `anthropic_messages` / `gemini` + `auto`（自动探测：依次试前四种；其他类型用户自行标记） | 不叫 protocol，避免与 HTTP/2、TLS 混；`auto` 的「自动探测」≠「模型探测」（后者是逐模型主动调用验证，见 §1.1） |
-| 模型类型 ModelType | `chat` / `embedding` / `rerank` / `image` / `video` / `audio` / `systemone`（**AG 内置 SystemOne 协议**，非透传：请求缺字段会被 AG 400 `failed to parse SystemOne request`；平台内部未来也用）+ `custom`（用户自填端点路径，body 原样转发） | 与接口风格正交：风格管「怎么连上游」，类型管「是什么接口」；UI 展示 chat→「OpenAI兼容」；**AG 1.7 对 image 类调用不记词元**（E14b 实测）：该类流量无用量、账本覆盖不到，属已知盲区，模型行需提示 |
+| 模型类型 ModelType | `chat` / `embedding` / `rerank` / `image` / `video` / `audio` / `systemone`（**AG 内置 SystemOne 协议**，非透传：请求缺字段会被 AG 400 `failed to parse SystemOne request`；平台内部未来也用）+ `custom`（用户自填端点路径，body 原样转发） | 与接口风格正交：风格管「怎么连上游」，类型管「是什么接口」；UI 展示 chat→「OpenAI兼容」；**AG 1.7 对 image 类调用不记词元**（E14b 实测；1.8 未单独验证）：该类流量无用量、账本覆盖不到，属已知盲区，模型行需提示 |
 
 ## 5. 用量、计费与金额（现行口径）
 
@@ -149,7 +149,7 @@
 |---|---|
 | 中间表示 IR | 与网关无关的期望状态（`l02_domain/ir.py`），唯一跨层契约 |
 | 渲染 Render | IR → 具体网关配置，纯函数 |
-| 下发 Apply | 原子写 + AG 1.7 `--validate-only` + 热加载 + 确认 + 失败回滚 |
+| 下发 Apply | 原子写 + AG 1.8 `--validate-only` + 热加载 + 确认 + 失败回滚 |
 | 配置版本 ConfigRevision | 下发的留档：配置内容、真实哈希、操作人、状态、失败细节。只有基座网关拿到的内容真的变了才留一条；系统自动触发的下发记为「自动调整」，不进回滚列表；保留完整内容的条数上限由运营配置，默认 200，超出只留摘要；任意两条保留完整内容的版本之间可以做文字对比（ADR-037/ADR-041） |
 | Dry-run | 策略/护栏/MCP 保存前的完整校验：IR → validate → render；失败 422 且不落库。十期起全站保存即下发，生效了才算保存成功（ADR-037） |
 | 密钥文件清理 KeyFilePrune | apply 成功后按**本次渲染的 `key_files` 白名单**清理基座网关配置目录（`data_plane_config_dir`）`keys/` 下直接存放的陈旧 `*.key`；目录外、非 `.key`、子目录与符号链接永不触碰；删除失败只告警不阻断（best-effort），`dry_run` 可先看计划（ADR-026 补记，ticket 16） |

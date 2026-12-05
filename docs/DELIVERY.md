@@ -16,13 +16,13 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 |---|---|---|---|
 | 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 38 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口；客户端认证失败单独审计，默认不进使用日志）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
 | 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、38 个权限键、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
-| 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + 业务端口 + `fake`/`mock`/`agentgateway` 渲染/下发/回滚/用量拉取/遥测；IR 在 `l02_domain/ir.py`；AG 1.7 `--validate-only` 门禁；Alembic 基线 17 表 | 契约测试 + 渲染快照 + 真实二进制校验 + 真实网关联调 |
+| 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + 业务端口 + `fake`/`mock` 测试适配器 + `agentgateway` 驱动（渲染/下发/回滚/用量拉取/遥测）；IR 在 `l02_domain/ir.py`；AG 1.8 `--validate-only` 门禁；Alembic 基线 17 表 | 契约测试 + 渲染快照 + 真实二进制校验 + 真实网关联调 |
 | 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与模型/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、连接密钥（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（连接密钥/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node ops/checks/route-audit.mjs` |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值 maxFirstLoad 220KB / minChunks 20 / maxChunk 400KB / 看板页 500KB | `check:bundle`（数值以每次构建结果为准，不在此复写） |
 | 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`w6_acceptance.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（五档矩阵）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-048）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-050）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、DESIGN-AUDIT、plans/w10-*、archive/（历史归档）、ops/README | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 
@@ -99,9 +99,9 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 3. **待补价是事后补扣**：没有价格的请求先放行，补上价格并生效后按新价格补扣，不阻止调用。
 4. **基座网关原生预算不当余额用**：用户平台账本才是权威，基座网关只留 localRateLimit 做单实例实时兜底。
 5. **基座网关日志不记「是否流式」**：界面按首字延迟推断，推断不出的按非流式算。
-6. **图片类调用在基座网关 1.7.0 不记词元**：这类流量没有用量、账本覆盖不到，模型行需要提示。
+6. **图片类调用在基座网关 1.7.0 不记词元**（历史事实；1.8 未单独验证）：这类流量没有用量、账本覆盖不到，模型行需要提示。
 7. **用量游标在基座网关重启清库时可能跳过事件**：按静态代码推断，回归用例补齐后再定论。
-8. **基座网关上游有未修溢出缺陷**：遇到某些上游限流时间会崩溃（SystemTime overflow），生产应选备上游兜底。
+8. **基座网关上游溢出缺陷（AG 1.7 实测，1.8 未复验）**：遇到某些上游限流时间会崩溃（SystemTime overflow），生产应选备上游兜底。
 9. **看板冷首开约 2.6 秒**：报表结果缓存到下一次用量回流为止（默认每 10 秒一次，可在运营设置调整）；缓存还在时四请求并发约 26 毫秒；回流之后的第一次进入（隔一个回流周期以上再打开都是这种情况）约 2.6 秒，慢在按维度拆分的趋势查询。若要把冷首开压到 1 秒内需另做按天预聚合表，当前按「同一回流周期内重复打开 ≤1 秒」验收。
 
 ## 5. 范围外 / 后续
@@ -318,7 +318,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - `upstreams.alias`：可选展示名，不参与路由、不唯一；列表列「上游别名」、详情与标志同排（md+）。
 - `upstream_prices`：一行只挂 `upstream_model_id` + item（cache_read/cache_write）+ 时间区间 + 单价；缺归属键 422、指向不存在模型行 404；成本/账单/报表口径同价迁移（黄金字面量钉在 `test_seed_billing_golden.py`）。
 - 上游创建/更新：`name` 唯一（重名 422，就地呈现）；无 slug/code（ADR-023 决议维持）。
-- 权限键 39 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 6 / 用量 3 / 账号 10 / 模型试验 1。
+- 权限键 38 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 6 / 用量 4 / 账号 8 / 模型试验 1。
 - seed：61 条审计（实测；较 W6 口径的 64 条少 3）、用户显示名调整（内部平台/数据分析组/试用-临时/财务对账/压测环境）、30 条缓存价挂上游模型。
 
 ### 9.4 W7 门禁与验收（2026-11-22 票 14 当时，历史记录）

@@ -84,3 +84,24 @@
 - 已实施：乙-1 两道契约检查 21 项（146/146、48/48）；乙-2 check-ui-foundation 主动退出（>120s → 约 8s）；乙-3 日志模型不一致 HoverInfo；乙-4 未读数口径；乙-5 失败标题（可选）；乙-6 批量改价共用弹窗走 importPrices；乙-7 导入按钮权限；乙-8 批量删除前端。
 - 已实施：丙-1~丙-6（real_gateway 12/12、归一化哈希、CA bundle、seed 临时目录、.tmp 忽略、删 cors.py、回滚用例目标改 manual）；丁-1/2/2b/3/4/5 文档与 ADR 状态。
 - 仍然开着：票 36 依赖锁文件与真实 GitHub Actions 等用户整体审核后处理；乙-6 跨页勾选无 version 是用户 2026-11-28 明确接受的缺口；乙-6/乙-8 浏览器三场景未做，留给集成后验收；bin-e14 带 Low 完整性标签，需复制到普通路径并设 AG_BINARY（或调整 verify）才能跑真实网关门禁；`ops/verify.ps1 --full` 尚未最终跑完。
+
+## 11. W11 之后的遗留清理（2026-12-05 记录）
+
+用户 2026-12-05 说「可以开，推进吧」（m09949），本轮清理死代码、核对文档、盘点仓库外临时物；范围不含已在本轮之前完成的「批次 4」（结构项 14–18、删离线 mock 域、分支清理，见 aab69dd 及之前的提交）。
+
+### 已关闭
+
+- **死代码（后端 9 处）**：`l02_domain/ir.py` 的 `HEADER_SEGMENTS`/`BODY_SEGMENTS`/`TRANSFORM_SEGMENTS`、`l02_domain/models.py` 的 `ClientApiKey`、`l03_adapters/agentgateway/render.py` 的 `with_default_actions`、`l05_service/aggregates.py` 的 `_MONEY_METRICS`、`l05_service/rendering.py` 的 `apply_configuration`/`rollback_to_revision`、`l06_api/routers_reports.py` 的 `_METRICS`。
+- **死代码（前端 53 个导出 + 1 个整文件）**：清单见 `.scratch/deadcode/ts_todo.md`（不被跟踪）；`web/src/lib/gateway-ports.ts` 整文件删除（三个导出连锁零引用）。
+- **ListEnvelope 双轨（原第 6 节第 7 条）**：`ops/contract/gen_ts.py` 现在把 `ListEnvelope_<Model>_` 具体 schema 折叠成一个泛型 `ListEnvelope<T>`（OpenAPI 表达不了 Pydantic 泛型），不再生成 14 个具体别名与 `HTTPValidationError`；前端 4 处具体别名用法改 `ListEnvelope<Xxx>`，`web/src/lib/control-plane/types.ts` 的泛型改为契约泛型的别名。
+- **文档陈旧点**：README（适配器描述、AG 1.7 风险注记、图片词元注记、ADR 编号到 050）、DELIVERY（AG 1.8 门禁、权限键 38 个、已知边界加版本限定）、DESIGN-AUDIT（mock 域已删的落点与现行检查方法）、GLOSSARY（AG 1.8、mock 投影注记）、DECISIONS（ADR-010 实现引用、ADR-028 下发入口改 Rollout）、contracts/transforms-compiler.md（default_response_header_deletes）、plans/w11（scrollable 已删）、SECURITY（图片词元版本限定）、`api/scripts/seed_demo.py` 注释。
+
+### 仍然开着
+
+- 票 36 依赖锁文件与真实 GitHub Actions（与第 1、2 节相同：不 push 就做不了，等整体审核）。
+- `ops/verify.ps1 --full` 尚未最终跑完；钉住的 AG 二进制在 `ops/experiments/ag-lab/bin-e14/agentgateway.exe`（含 .sha256），`--full` 时用 `AG_BINARY` 显式指向即可跑真实网关项。
+- 票 43 的 junction 限制（第 5 节）仍然成立：从 junction 启动的 AG 子进程写不了文件，真实网关测试要用普通路径副本。
+- 乙-6 跨页勾选无 version、乙-6/乙-8 浏览器三场景（第 10 节）仍按原口径保留。
+- PostgreSQL 测试容器 `slw10-pgtest`（127.0.0.1:15432，postgres/slw10-pgtest）仍在运行，去留待用户定。
+- 仓库外临时物（等待用户点头后再删，均无 git worktree 注册）：`C:/Users/microsoft/worksapce/webdev/` 下 `w10-layout-*.mjs` 13 个（60K）、`w10-layout-dist` 28K、`w10-layout-run` 1.6M、`w10-layout-shots` 8.1M、`w10-layout-tmp` 0、`w10-venv` 157M、`w10-worktrees` 20K、`w6-worktrees` 4K、`w7-worktrees` 0、`w8-worktrees` 0。
+- `.scratch` 内的大件（本轮未删，等用户确认；保留 `*.md` 追踪文档、`.scratch/shots/` 验收截图、`.scratch/deploy_*.sh`）：`s2f99584c.jsonl` 105M、`agentgateway-1.7.exe` 102M、`ag18-windows.exe` 107M、`ag18-mirror.exe` 17M、`ag18parts/` 107M、`system-overhaul/` 160M、`tmp/` 54M、`aglive.db` 7.2M、`ag.db` 1.7M、`logs2.jsonl` 1.6M、`modelsdev.json` 6.5M、`ag18/` 3.6M。

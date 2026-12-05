@@ -601,7 +601,7 @@ def seed(session, rng: random.Random) -> dict[str, object]:
     settings_row.revision_keep_full = 200
     settings_row.updated_at_ms = now
 
-    # 策略 / 护栏 / MCP 样例（ticket 11/19）：形态与 AG 1.7 validate-only
+    # 策略 / 护栏 / MCP 样例（ticket 11/19）：形态与 pinned AG 1.8 validate-only
     # 集成测试覆盖的一致，页面打开就能看到可编辑的真实文档。
     policy_config = json.loads(json.dumps(policy_store.DEFAULT_POLICY_CONFIG))
     policy_config["cors"].update(

@@ -138,7 +138,7 @@
 
 **适配器由上层注入（S2 整改后）**：
 
-- 唯一的构造点是组合层 `api/src/l06_api/adapter_factory.py` 的 `make_adapter(settings)`；`l06_api` 的 router 与 `l07_jobs` 调用它，再把实例传进 `build_render_plan(session, revision=..., adapter=...)`、`apply_configuration(session, adapter=...)`、`rollback_to_revision(session, adapter=..., revision_id=...)`。
+- 唯一的构造点是组合层 `api/src/l06_api/adapter_factory.py` 的 `make_adapter(settings)`；`l06_api` 的 router 与 `l07_jobs` 调用它，再把实例传进 `build_render_plan(session, revision=..., adapter=...)`，下发与回滚分别走 `Rollout(session, adapter).apply(...)` / `.rollback(revision_id, ...)`。
 - `l05_service` 只 import `l03_adapters.spi`（`DataPlaneAdapter` 协议与 `ValidationResult` 等数据类型），`from l03_adapters.registry import create` 只出现在 factory 里，`l05_service` 出现 `adapter_factory` 字样即视为越层。
 - `ValidationResult` / `validate_gateway_ir` 从 `l03_adapters` **下沉**到 `api/src/l02_domain/validation.py`：`l02_domain` 不能反向 import `l03_adapters`，而校验结果类型必须与驱动共享，因此放在域层，`l03_adapters/spi.py` 重导出以保持同一类型身份。
 - 用量拉取 `pull_once` 下沉到 `api/src/l05_service/usage_pull.py`：`l06_api` 不能 import `l07_jobs`，但运维要能手动触发拉取，所以实现放服务层、`l07_jobs` 只负责定时器接线。
@@ -215,7 +215,7 @@
 | E10：Tokens 额度**先计费后拦截**（最多超一个请求）；无 modelCatalog 时 USD 完全不生效；reload 保留已用额度；重启清零 | 额度以控制面账本为准，AG 预算只当单实例兜底 |
 | E11：`keyHash` 可用、hex 大小写不敏感、可与明文共存 | 下发只放 sha256，控制面自校验格式 |
 
-**默认动作（W1 整改后只剩两条 header delete）**（不依赖用户配置，由 `l03_adapters/agentgateway/render.py:with_default_actions()` 追加）：
+**默认动作（W1 整改后只剩两条 header delete）**（不依赖用户配置，由 IR 的 `default_response_header_deletes` 在渲染时生效）：
 
 1. 每个上游在用户规则**之后**追加两条响应头 `delete`：`server`、`x-powered-by`（避免泄露上游实现）。放在用户规则之后，是为了让管理员自己写的无条件兜底行仍然排在前面。
 2. 响应改写**不再注入**任何默认条件：历史上注入过的 `response.code < 400` 守卫已删除，管理员的行原样生效，错误体是否一起改写由管理员自己决定。
