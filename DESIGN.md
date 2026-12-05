@@ -295,7 +295,7 @@
 | G-18 | `ops/checks/terminology_audit.mjs --strict`（门禁 `repo-terminology`） | 保留 | 基线 `ops/checks/terminology_baseline.json` 只减不增；整份与逐行豁免写在脚本里 |
 | G-19 | `web/scripts/check-ui-foundation.mjs` 第 12 节，检查「G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>」 | 新增 | 单一图标库是 `lucide-react`（`web/package.json` 只有这一个图标依赖，`src` 无自写 `<svg>`）；57 个文件直接从库挑图标，只记数不强制走映射表；线宽全站走库默认 2（已删掉全部显式 `strokeWidth`） |
 
-两个新门禁在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证——它只比对命令行里真正执行的检查脚本文件名，注释不算，只允许两条登记差异（`check-dashboard-date-guard.mjs` 只在 shell 版 verify；`nightly_browser_audit.mjs` 只在 CI 夜间任务）。
+两个新门禁在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名，注释不算，只允许两条登记差异（`check-dashboard-date-guard.mjs` 只在 shell 版 verify；`nightly_browser_audit.mjs` 只在 CI 夜间任务）。
 
 G-01、G-02、G-03、G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。
 
