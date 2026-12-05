@@ -17,7 +17,8 @@ import {
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
-import { fmtTime } from "@/lib/format";
+import { isoMs } from "@/lib/format";
+import { formatDateTime, useTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ACTION_ICONS } from "@/lib/icons";
 import type { AuditLog } from "@/types";
@@ -48,6 +49,7 @@ function AuditDetailDrawer({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { mode: timezone } = useTimezone();
   const pretty = useMemo(() => prettyDetail(row?.detail ?? ""), [row?.detail]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -58,7 +60,7 @@ function AuditDetailDrawer({
             <Badge tone="neutral">{row?.actor ?? "-"}</Badge>
           </SheetTitle>
           <SheetDescription className="text-2xs">
-            对象 {row?.target || "-"} · {fmtTime(row?.created_at ?? null)}
+            对象 {row?.target || "-"} · {formatDateTime(isoMs(row?.created_at), timezone)}
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -73,6 +75,7 @@ function AuditDetailDrawer({
 }
 
 export function AuditLogsPage() {
+  const { mode: timezone } = useTimezone();
   const { can } = usePermissions();
   const canAuthFailures = can("auth_failures:read");
   const [view, setView] = useState<"audit" | "auth">("audit");
@@ -122,7 +125,7 @@ export function AuditLogsPage() {
       header: "时间",
       // 时间列保持左对齐，数字部分用等宽字体（W10 票67）。
       meta: { className: "tnum" },
-      cell: (c) => <span>{fmtTime(c.row.original.created_at)}</span>,
+      cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
     },
     { accessorKey: "actor", header: "操作者" },
     {

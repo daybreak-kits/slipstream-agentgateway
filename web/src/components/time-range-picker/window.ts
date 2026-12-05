@@ -5,6 +5,7 @@
  *     后端 F 契约：成对生效，payload range 回显 "custom"。
  */
 import { MAX_CUSTOM_SPAN_DAYS, MAX_CUSTOM_SPAN_MS } from "@/generated/contract";
+import { pad2 } from "@/lib/time";
 
 export type TimeWindowRange = "today" | "24h" | "7d" | "30d";
 
@@ -103,10 +104,6 @@ export function timeWindowEquals(a: TimeWindow, b: TimeWindow): boolean {
 /** 进 react-query queryKey 的稳定片段：预设与毫秒窗互不混淆。 */
 export function timeWindowKey(window: TimeWindow): Array<string | number> {
   return window.kind === "range" ? ["range", window.value] : ["custom", window.fromMs, window.toMs];
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
 }
 
 function stamp(ms: number): string {

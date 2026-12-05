@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
+import { pad2 } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 import {
@@ -36,10 +37,6 @@ export interface TimeRangePickerProps {
   className?: string;
   /** 草稿窗口与已生效窗口不同：触发按钮加黄边（W7 日志筛选 dirty 视觉）。 */
   highlighted?: boolean;
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
 }
 
 /** Date + HH:mm → 本地时区毫秒。 */

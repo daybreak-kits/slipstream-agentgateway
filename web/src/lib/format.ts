@@ -1,3 +1,5 @@
+import { formatDateTime, pad2 } from "@/lib/time";
+
 import { reportCurrency } from "./report-currency";
 
 const intFmt = new Intl.NumberFormat("zh-CN");
@@ -40,10 +42,6 @@ export function fmtCount(n: number | null | undefined): string {
     return thousands + "K";
   }
   return intFmt.format(Math.round(n));
-}
-
-function pad2(value: number): string {
-  return value < 10 ? "0" + value : String(value);
 }
 
 /**
@@ -127,28 +125,9 @@ export function fmtThroughputRate(tps: number | null | undefined): string {
   return value === "-" ? value : value + " t/s";
 }
 
-export function fmtTime(iso: string | null): string {
-  if (!iso) return "-";
-  return iso.replace("T", " ").slice(0, 19);
-}
-
-/** 毫秒时间戳按本地时区展示到秒；0/空回「—」。 */
+/** 毫秒时间戳按本地时区展示到秒（W11 票 85 起统一走 lib/time.formatDateTime）；0/空回「-」。 */
 export function fmtMs(ms: number | null | undefined): string {
-  if (!ms) return "-";
-  const d = new Date(ms);
-  return (
-    d.getFullYear() +
-    "-" +
-    pad2(d.getMonth() + 1) +
-    "-" +
-    pad2(d.getDate()) +
-    " " +
-    pad2(d.getHours()) +
-    ":" +
-    pad2(d.getMinutes()) +
-    ":" +
-    pad2(d.getSeconds())
-  );
+  return formatDateTime(ms, "local");
 }
 
 /** ISO 字符串（旧 mock / 部分只读字段）折成毫秒；解析失败给 undefined。 */

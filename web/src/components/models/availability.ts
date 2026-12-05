@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/control-plane/errors";
 import type { AvailabilityPatchIn } from "@/lib/control-plane/operations/models";
 import { announceSaveApplied, announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
 import type { TableRowTone } from "@/lib/table-columns";
-import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
+import { formatDateTime, pad2, useTimezone, type TimezoneMode } from "@/lib/time";
 import type {
   AvailabilityRule,
   CooldownRecurrence,
@@ -46,10 +46,6 @@ export const RECURRENCE_LABELS: Record<CooldownRecurrence, string> = {
   weekly: "每周",
   monthly: "每月",
 };
-
-export function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 
 export function toLocalInput(ms: number): string {
   const d = new Date(ms);

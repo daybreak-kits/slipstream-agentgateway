@@ -1,8 +1,6 @@
-export type IntervalTimezone = "local" | "utc";
+import { pad2 } from "@/lib/time";
 
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
+export type IntervalTimezone = "local" | "utc";
 
 /** 秒级完整时刻，形如 2026/11/11 13:30:34；默认按浏览器本地时区展示。 */
 export function formatIntervalDateTime(ms: number, timezone: IntervalTimezone = "local"): string {

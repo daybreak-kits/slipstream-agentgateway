@@ -1,22 +1,41 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { afterEach, describe, expect, it } from "vitest";
 
+import * as formatModule from "./format";
 import {
   currencySymbol,
   fmtMoney,
   fmtMoneyAvg,
   fmtMoneyExact,
+  fmtMs,
   fmtPricePerM,
   fmtSignedMicro,
   fmtThroughputRate,
   fmtUnitPriceMicro,
+  isoMs,
   parseYuanToMicro,
   parseYuanToMicroAllowZero,
 } from "./format";
 import { DEFAULT_REPORT_CURRENCY, setReportCurrency } from "./report-currency";
+import { formatDateTime } from "./time";
 
 afterEach(() => {
   setReportCurrency(DEFAULT_REPORT_CURRENCY);
 });
+
+/** 前端源码根（web/src）：fmtTime 清除断言按全目录扫描，等同一次 grep。 */
+const SRC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".test.ts") ? [path] : [];
+  });
+}
 
 describe("金额符号只从报表币种取（W10 票 68 丁-4）", () => {
   it("已知币种按映射表给符号，未知币种用大写代码", () => {
@@ -110,5 +129,30 @@ describe("输出速度（W11 票 79）", () => {
     expect(fmtThroughputRate(Number.NaN)).toBe("-");
     expect(fmtThroughputRate(0)).toBe("-");
     expect(fmtThroughputRate(-1)).toBe("-");
+  });
+});
+
+describe("时间格式化收敛（W11 票 85）", () => {
+  it("fmtMs 与 formatDateTime(ms, \"local\") 同一实现、同一结果", () => {
+    const samples = [1_760_000_000_000, 1, Date.UTC(2026, 11, 4, 22, 7, 3)];
+    for (const ms of samples) expect(fmtMs(ms)).toBe(formatDateTime(ms, "local"));
+    // 0 / null / undefined 都回占位符，与原 fmtMs 的 !ms 语义一致。
+    for (const empty of [0, null, undefined]) expect(fmtMs(empty)).toBe("-");
+    expect(fmtMs(1_760_000_000_000)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+
+  it("审计页口径：UTC ISO 先折毫秒再按本地时区显示", () => {
+    const iso = "2026-12-04T22:07:03.871Z";
+    expect(isoMs(iso)).toBe(Date.parse(iso));
+    // UTC 模式还原后端原始时刻；旧 fmtTime 的裸字符串切片只在 UTC 下碰巧正确。
+    expect(formatDateTime(isoMs(iso), "utc")).toBe("2026-12-04 22:07:03");
+  });
+
+  it("fmtTime 已彻底不存在：模块无此导出，src 里也没有引用", () => {
+    expect(Object.prototype.hasOwnProperty.call(formatModule, "fmtTime")).toBe(false);
+    const offenders = sourceFiles(SRC_DIR).filter((file) =>
+      /\bfmtTime\b/.test(readFileSync(file, "utf8")),
+    );
+    expect(offenders).toEqual([]);
   });
 });

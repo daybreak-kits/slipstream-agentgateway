@@ -60,6 +60,11 @@ export function formatDateTimeParts(
   };
 }
 
+// 全站唯一补零实现（W11 票 85）：页面 / 其它 lib 不要再各写一份 pad2，统一从这里导入。
+export function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
 export function formatDateTime(ms: number | null | undefined, mode: TimezoneMode): string {
   const parts = formatDateTimeParts(ms, mode);
   if (!parts) return "-";
