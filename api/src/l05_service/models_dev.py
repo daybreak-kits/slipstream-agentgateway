@@ -31,7 +31,11 @@ One service, three concerns:
    ``default_reasoning_level``; ``toggle`` / ``budget_tokens`` do not name
    discrete levels and deliberately fill nothing (documented safe mapping).
    Per-key results use filled / skipped-manual / no-match so the console can
-   toast exactly what happened.
+   toast exactly what happened. W11: when the names simply do not line up
+   (vendors rename ids), an operator can BIND the row to an explicit snapshot
+   entry; every later adopt pass uses that binding and reports
+   "binding-missing" when the entry disappears — never a silent fallback to
+   name matching.
 
 The daily job (l07_jobs.models_dev_sync) runs the same adopt pass; the console
 buttons hit the /api/v1/upstream-models adopt endpoints which share this
@@ -169,6 +173,11 @@ SKIPPED_MANUAL = "skipped-manual"
 #: may bring it back.
 NO_MATCH = "no-match"
 NOTHING_TO_FILL = "nothing-to-fill"
+#: W11 manual binding: the row is bound to a models.dev entry that the current
+#: snapshot no longer publishes. Reported instead of falling back to the name
+#: rule, because silently adopting a different model's capabilities is worse
+#: than telling the operator to re-bind.
+BINDING_MISSING = "binding-missing"
 
 #: models.dev modality strings -> this repo's vocabulary; unknowns are dropped.
 _INPUT_MODALITY_MAP = {"pdf": "file", "document": "file"}
@@ -360,6 +369,19 @@ def _provider_hints(session: Session, row: UpstreamModelORM) -> tuple[str, ...]:
     return tuple(hints)
 
 
+def _binding_hints(row: UpstreamModelORM, provider_hints: tuple[str, ...]) -> tuple[str, ...]:
+    """Provider precedence for a BOUND row: the chosen provider comes first.
+
+    A manual binding names the exact snapshot entry, so its provider must win
+    the duplicate-group merge (its quote and capabilities are authoritative)
+    even when the upstream's own provider clues point elsewhere.
+    """
+    bound = _normalize_provider(row.modelsdev_provider or "")
+    if not bound or bound in provider_hints:
+        return provider_hints
+    return (bound, *provider_hints)
+
+
 def _provider_matches(provider: str, hints: tuple[str, ...]) -> bool:
     """True when a models.dev provider id plausibly is the upstream's provider."""
     normalized = _normalize_provider(provider)
@@ -433,6 +455,87 @@ def match_snapshots(session: Session, name: str) -> tuple[bool, list[SnapshotRow
     """Single-name entry point (loads the table once per call)."""
     rows = _snapshot_rows()
     return _match_from_rows(rows, name)
+
+
+# --------------------------------------------------------- manual binding search
+
+
+def _usd_text(raw: object) -> str:
+    """models.dev USD price -> fixed-point text; float never reaches the wire."""
+    price = _usd_number(raw)
+    if price is None:
+        return ""
+    text = f"{price:.9f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _candidate_rank(row: SnapshotRow, needle: str) -> tuple[int, int, int, str, str]:
+    """Search order: exact id, prefix, substring, provider/name; shorter id wins.
+
+    Query "glm" must surface glm-4.6 before glm-5.3-flash: a longer id is a
+    looser match. Within the same id (aggregator mirrors) the richer row wins,
+    matching the duplicate-group merge order.
+    """
+    model = row.model.lower()
+    if model == needle:
+        rank = 0
+    elif model.startswith(needle):
+        rank = 1
+    elif needle in model:
+        rank = 2
+    else:
+        rank = 3
+    return (rank, len(model), -_row_richness(row), row.model, row.provider)
+
+
+def _candidate_body(row: SnapshotRow) -> dict[str, Any]:
+    """One search hit, display-sized: never the raw params/pricing blobs."""
+    params = _params_of(row)
+    max_input, max_output = _merge_limits([row])
+    cost = _cost_of(row)
+    return {
+        "provider": row.provider,
+        "model": row.model,
+        "name": str(params.get("name") or ""),
+        "max_input_tokens": max_input,
+        "max_output_tokens": max_output,
+        "input_types": _merge_modalities([row], "input", INPUT_TYPES, _INPUT_MODALITY_MAP),
+        "output_types": _merge_modalities([row], "output", OUTPUT_TYPES, _OUTPUT_MODALITY_MAP),
+        "tool_call": params.get("tool_call") is True,
+        "reasoning": params.get("reasoning") is True,
+        "cost_input_usd": _usd_text(cost.get("input")),
+        "cost_output_usd": _usd_text(cost.get("output")),
+    }
+
+
+def search_candidates(query: str, *, limit: int = 20) -> dict[str, Any]:
+    """Search the STORED snapshot by model id / display name / provider.
+
+    Vendors rename ids (nvidia/nemotron-3.5-embed-8b is not
+    NVIDIA-Nemotron-3-Ultra), so exact-name matching is not enough: the picker
+    lets the operator find the intended row explicitly. Every whitespace token
+    must appear in id, provider or display name; an empty query returns nothing
+    (the snapshot holds thousands of rows — the picker asks for a keyword).
+    """
+    needle = query.strip().lower()
+    rows = _snapshot_rows()
+    fetched_at_ms = rows[0].fetched_at_ms if rows else 0
+    if not needle:
+        return {"items": [], "total": 0, "fetched_at_ms": fetched_at_ms}
+    tokens = needle.split()
+    matches: list[tuple[tuple[int, int, int, str, str], SnapshotRow]] = []
+    for row in rows:
+        name = str(_params_of(row).get("name") or "")
+        haystack = f"{row.model} {row.provider} {name}".lower()
+        if not all(token in haystack for token in tokens):
+            continue
+        matches.append((_candidate_rank(row, needle), row))
+    matches.sort(key=lambda item: item[0])
+    return {
+        "items": [_candidate_body(row) for _key, row in matches[:limit]],
+        "total": len(matches),
+        "fetched_at_ms": fetched_at_ms,
+    }
 
 
 # --------------------------------------------------------------------- adopt
@@ -741,7 +844,28 @@ def _adopt_item(
     refreshed: bool,
     provider_hints: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    matched, snapshots = _match_from_rows(rows, row.name)
+    # A manual binding (W11) replaces name matching: the operator said exactly
+    # which snapshot entry this row is. A bound entry missing from the current
+    # snapshot is reported, never silently replaced by a name guess.
+    binding_model = (row.modelsdev_model or "").strip()
+    if binding_model:
+        snapshots = [snapshot for snapshot in rows if snapshot.model == binding_model]
+        if not snapshots:
+            return {
+                "id": row.id,
+                "name": row.name,
+                "matched": False,
+                "status": BINDING_MISSING,
+                "provider": (row.modelsdev_provider or "").strip(),
+                "model": binding_model,
+                "refreshed": refreshed,
+                "results": {},
+                "filled": [],
+            }
+        matched = True
+        provider_hints = _binding_hints(row, provider_hints)
+    else:
+        matched, snapshots = _match_from_rows(rows, row.name)
     if not matched:
         return {
             "id": row.id,
@@ -817,6 +941,49 @@ def adopt_model_from_cache(
         refreshed=refreshed,
         provider_hints=_provider_hints(session, row),
     )
+
+
+def bind_and_adopt(
+    session: Session,
+    row: UpstreamModelORM,
+    *,
+    provider: str,
+    model: str,
+    fetch: Callable[[], dict[str, Any]] | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any] | None:
+    """Persist an explicit binding and adopt from that models.dev entry.
+
+    Returns None when the snapshot publishes no such (provider, model) row, so
+    the route can answer 404 instead of storing a binding that can never
+    resolve. The binding is only written after validation; an empty snapshot
+    gets ONE best-effort fetch first (the console normally syncs before this).
+    """
+    resolved = settings or get_settings()
+    rows = _snapshot_rows()
+    refreshed = False
+    if not rows:
+        refreshed, _counts = _refresh_best_effort(session, fetch=fetch, settings=resolved)
+        rows = _snapshot_rows()
+    if not any(snapshot.provider == provider and snapshot.model == model for snapshot in rows):
+        return None
+    row.modelsdev_provider = provider
+    row.modelsdev_model = model
+    result = _adopt_item(
+        row,
+        rows=rows,
+        refreshed=refreshed,
+        provider_hints=_provider_hints(session, row),
+    )
+    if refreshed:
+        result["refreshed"] = True
+    return result
+
+
+def clear_binding(row: UpstreamModelORM) -> None:
+    """Drop the explicit binding; later adopt passes fall back to name matching."""
+    row.modelsdev_provider = ""
+    row.modelsdev_model = ""
 
 
 def adopt_rows_from_cache(

@@ -18,6 +18,7 @@ import {
 } from "@/components/models/cooldown-panel";
 import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field } from "@/components/models/field";
+import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
   asModelTypeSource,
   asParamsSource,
@@ -112,6 +113,13 @@ function adoptSummary(result: AdoptModelsDevResult): { title: string; descriptio
       .filter(Boolean)
       .join("；"),
   };
+}
+
+/** 手动搜索的默认关键词：去掉 vendor 前缀，只留模型短名（nvidia/nemotron-3.5-embed-8b → nemotron-3.5-embed-8b）。 */
+function basenameOf(name: string): string {
+  const trimmed = name.trim();
+  const slash = trimmed.lastIndexOf("/");
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
 }
 
 /** 能力参数编辑块（旧系统 channel_models.parameters：两态布尔全量写入，0 表示未声明）。 */
@@ -281,6 +289,9 @@ export function UpstreamModelDrawer({
   const [paramsSource, setParamsSource] = useState<ModelParamsSource>(
     asParamsSource(initial?.params_source),
   );
+  // W11：未命中 models.dev 时手动搜索并绑定条目（打开时预填的搜索词）。
+  const [bindOpen, setBindOpen] = useState(false);
+  const [bindQuery, setBindQuery] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
   const formOfRow = (row: UpstreamModel | null): UpstreamFormState => ({
     upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
@@ -396,6 +407,19 @@ export function UpstreamModelDrawer({
     if (isDirty || cooldownDraftDirty) setConfirmDiscard(true);
     else onClose();
   };
+  /** 兑入/绑定成功后把服务端行回填到表单与基线（已落库，基线随之前移）。 */
+  const applyAdoptedRow = (row: UpstreamModel) => {
+    const backfill = (prev: UpstreamFormState): UpstreamFormState => ({
+      ...prev,
+      parameters: parametersOf(row),
+      cost_input_per_1m: row.cost_input_per_1m ?? prev.cost_input_per_1m,
+      cost_output_per_1m: row.cost_output_per_1m ?? prev.cost_output_per_1m,
+    });
+    setForm(backfill);
+    setBaseline(backfill);
+    setParamsSource(asParamsSource(row.params_source));
+    if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
+  };
   const save = useMutation({
     mutationFn: () => {
       const body: Record<string, unknown> = {
@@ -443,23 +467,22 @@ export function UpstreamModelDrawer({
     },
     onSuccess: ({ result, row }) => {
       if (!result.matched) {
-        toast.warning("未命中 models.dev", {
-          description: "快照里没有与该模型名匹配的条目（不做模糊猜测）",
-        });
+        // W11：未命中不再只报错——直接打开「手动指定条目」弹窗，带上可用的搜索词。
+        if (result.status === "binding-missing") {
+          toast.warning("绑定的 models.dev 条目已不存在", {
+            description: "快照里找不到 " + (result.model || "该条目") + "，请重新选择目标条目",
+          });
+          setBindQuery(result.model ?? "");
+        } else {
+          toast.info("未命中 models.dev", {
+            description: "可手动搜索并绑定正确的条目（厂商常改标准模型名）",
+          });
+          setBindQuery(basenameOf(form.name));
+        }
+        setBindOpen(true);
         return;
       }
-      if (row) {
-        const backfill = (prev: UpstreamFormState): UpstreamFormState => ({
-          ...prev,
-          parameters: parametersOf(row),
-          cost_input_per_1m: row.cost_input_per_1m ?? prev.cost_input_per_1m,
-          cost_output_per_1m: row.cost_output_per_1m ?? prev.cost_output_per_1m,
-        });
-        setForm(backfill);
-        setBaseline(backfill);
-        setParamsSource(asParamsSource(row.params_source));
-        if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
-      }
+      if (row) applyAdoptedRow(row);
       const summary = adoptSummary(result);
       if ((result.filled ?? []).length > 0)
         toast.success(summary.title, { description: summary.description });
@@ -468,6 +491,34 @@ export function UpstreamModelDrawer({
       onSaved?.();
     },
     onError: (e: Error) => toast.error("兑入失败", { description: e.message }),
+  });
+  // W11：手动绑定后接口只回兑入结果，行仍需按 id 取回并回填；来源徽章与绑定行随之刷新。
+  const handleBound = (result: AdoptModelsDevResult) => {
+    if (initial === null) return;
+    void controlPlane.models
+      .getUpstreamModel(initial.id)
+      .then((row) => {
+        applyAdoptedRow(row);
+        const summary = adoptSummary(result);
+        if ((result.filled ?? []).length > 0)
+          toast.success(summary.title + "（已绑定）", { description: summary.description });
+        else toast.info("已绑定 models.dev 条目", { description: "没有需要兑入的空键" });
+        void qc.invalidateQueries({ queryKey: ["upstream-models"] });
+        onSaved?.();
+      })
+      .catch((error: Error) => toast.error("绑定成功但回填失败", { description: error.message }));
+  };
+  const unbind = useMutation({
+    mutationFn: async () => {
+      if (initial === null) throw new Error("新模型还没有绑定");
+      return controlPlane.models.clearModelsDevBinding(initial.id);
+    },
+    onSuccess: (row) => {
+      if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
+      toast.success("已解除 models.dev 绑定", { description: "之后的兑入回到按模型名匹配" });
+      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
+    },
+    onError: (error: Error) => toast.error("解除绑定失败", { description: error.message }),
   });
   /** 409 后按 id 重新取最新行：保留已填内容直到用户点「加载最新内容」。 */
   const reloadLatest = () => {
@@ -623,18 +674,51 @@ export function UpstreamModelDrawer({
                   {paramsSource === "models.dev" ? "来源 models.dev" : "来源 手动"}
                 </Badge>
                 {initial !== null ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ml-auto h-7 px-2 text-2xs"
-                    disabled={adopt.isPending}
-                    title="从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
-                    onClick={() => adopt.mutate()}
-                  >
-                    {adopt.isPending ? "兑入中…" : "从 models.dev 兑入"}
-                  </Button>
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-2xs"
+                      title="按名称匹配不准时，手动搜索本地快照并绑定目标条目"
+                      onClick={() => {
+                        setBindQuery(basenameOf(form.name));
+                        setBindOpen(true);
+                      }}
+                    >
+                      手动指定条目
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-2xs"
+                      disabled={adopt.isPending}
+                      title="从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
+                      onClick={() => adopt.mutate()}
+                    >
+                      {adopt.isPending ? "兑入中…" : "从 models.dev 兑入"}
+                    </Button>
+                  </div>
                 ) : null}
               </div>
+              {liveRow?.modelsdev_provider || liveRow?.modelsdev_model ? (
+                <div className="flex flex-wrap items-center gap-2 text-2xs text-faint">
+                  <span>
+                    已绑定 models.dev：
+                    <span className="ml-1 font-mono text-body">
+                      {liveRow?.modelsdev_provider || "?"} / {liveRow?.modelsdev_model || "?"}
+                    </span>
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-2xs"
+                    disabled={unbind.isPending}
+                    onClick={() => unbind.mutate()}
+                  >
+                    解除绑定
+                  </Button>
+                </div>
+              ) : null}
               <p className="text-2xs text-faint">
                 旧系统 channel_models.parameters：两态布尔全量写入，0
                 表示未声明；兑入只填空键，手改值永不覆盖。
@@ -816,6 +900,17 @@ export function UpstreamModelDrawer({
             setConfirmDiscard(false);
             onClose();
           }}
+        />
+      ) : null}
+      {initial !== null ? (
+        <ModelsDevBindDialog
+          open={bindOpen}
+          onOpenChange={setBindOpen}
+          modelId={initial.id}
+          initialQuery={bindQuery}
+          currentProvider={liveRow?.modelsdev_provider}
+          currentModel={liveRow?.modelsdev_model}
+          onBound={handleBound}
         />
       ) : null}
     </>

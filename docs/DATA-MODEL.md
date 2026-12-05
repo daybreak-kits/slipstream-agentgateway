@@ -46,6 +46,7 @@
 | `upstream_id` | 所属上游，外键，级联删 |
 | `name`、`model_type` | 上游模型名、类型（chat/embedding/…） |
 | `model_type_source`、`params_source` | 类型来源、参数来源（default/upstream/manual/models.dev） |
+| `modelsdev_provider`、`modelsdev_model` | 手动绑定的 models.dev 快照条目（W11，ADR-051）；空串 = 未绑定、按模型名匹配。绑定后单条/批量/每日兑入优先用该条目，快照里找不到时返回 `binding-missing` |
 | `parameters_json` | 能力与参数块 |
 | `enabled` | 是否启用 |
 | `cost_input_per_1m_micro`、`cost_output_per_1m_micro` | 输入/输出进价，可空；空表示未定价 |

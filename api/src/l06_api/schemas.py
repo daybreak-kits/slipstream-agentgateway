@@ -862,6 +862,40 @@ class ModelsDevSnapshotStatus(BaseModel):
     fetched_at_ms: int
 
 
+class ModelsDevCandidateOut(BaseModel):
+    """One models.dev snapshot row as shown in the manual-binding picker."""
+
+    provider: str
+    model: str
+    name: str = ""
+    max_input_tokens: int = 0
+    max_output_tokens: int = 0
+    input_types: list[str] = Field(default_factory=list)
+    output_types: list[str] = Field(default_factory=list)
+    tool_call: bool = False
+    reasoning: bool = False
+    #: USD per 1M tokens as fixed-point DECIMAL text ("" = the row has no price).
+    cost_input_usd: str = ""
+    cost_output_usd: str = ""
+
+
+class ModelsDevCandidatesOut(BaseModel):
+    """Keyword search over the stored snapshot; empty query returns no rows."""
+
+    items: list[ModelsDevCandidateOut] = Field(default_factory=list)
+    total: int
+    fetched_at_ms: int
+
+
+class ModelsDevBindingIn(BaseModel):
+    """Explicit (provider, model) binding chosen from ModelsDevCandidateOut."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(min_length=1, max_length=64)
+    model: str = Field(min_length=1, max_length=255)
+
+
 class MyModelParameters(BaseModel):
     """The canonical capability block (same shape as upstream models' parameters);
     no cost/markup key ever appears here (user-facing endpoint)."""

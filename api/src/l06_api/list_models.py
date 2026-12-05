@@ -88,6 +88,9 @@ class UpstreamModelOut(BaseModel):
     model_type_source: str
     parameters: dict[str, Any]
     params_source: str
+    #: W11 手动绑定：操作员显式指定的 models.dev 条目；空串 = 按模型名匹配。
+    modelsdev_provider: str
+    modelsdev_model: str
     enabled: bool
     #: 直连别名（自动注册的公开模型）的 id；没有可切换的直连别名时为 null（票 83）。
     direct_public_model_id: str | None

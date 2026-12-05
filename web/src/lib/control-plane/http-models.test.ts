@@ -55,6 +55,20 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     ]);
   });
 
+  it("models.dev 手动搜索/绑定/解绑路径", async () => {
+    const { calls, request } = capture({ items: [] });
+    const ops = createHttpModels(request);
+    await ops.searchModelsDevCandidates("glm 4.6");
+    await ops.bindModelsDev("um_01", { provider: "zhipuai", model: "glm-4.6" });
+    await ops.clearModelsDevBinding("um_01");
+    expect(calls.map((call) => call.method + " " + call.path)).toEqual([
+      "GET /api/v1/upstream-models/modelsdev-candidates?q=glm%204.6",
+      "PUT /api/v1/upstream-models/um_01/modelsdev-binding",
+      "DELETE /api/v1/upstream-models/um_01/modelsdev-binding",
+    ]);
+    expect(calls[1]?.body).toEqual({ provider: "zhipuai", model: "glm-4.6" });
+  });
+
   it("公开模型 CRUD/批量路径", async () => {
     const { calls, request } = capture([{ id: "pm_01" }]);
     const ops = createHttpModels(request);

@@ -92,6 +92,10 @@ class UpstreamModelORM(Base):
     model_type_source: Mapped[str] = mapped_column(String(16), default="default")
     parameters_json: Mapped[str] = mapped_column(Text, default="")
     params_source: Mapped[str] = mapped_column(String(16), default="manual")
+    #: W11 手动绑定：操作员显式指定这一行对应 models.dev 的哪个条目。
+    #: 非空时兑入用它而不是按模型名猜；空串 = 未绑定（按名称匹配）。
+    modelsdev_provider: Mapped[str] = mapped_column(String(64), default="")
+    modelsdev_model: Mapped[str] = mapped_column(String(255), default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     #: 进价，每百万词元的整数微单位；NULL = 未定价（绝非静默 0）。
     cost_input_per_1m_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

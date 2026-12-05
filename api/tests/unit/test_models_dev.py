@@ -554,3 +554,173 @@ def test_adopt_rows_from_cache_without_snapshot_is_a_noop(session_factory):
         session.commit()
         assert summary == {"filled_models": 0, "filled_keys": 0}
         assert row.parameters_json == before
+
+
+# --------------------------------------------- manual binding (W11 feedback)
+
+
+def test_search_candidates_ranks_and_filters_snapshot(session_factory):
+    """W11: the picker searches id / display name / provider on the STORED table.
+
+    Vendors rename ids, so exact-name matching can miss; the operator must be
+    able to find the intended entry by keyword. Empty queries return nothing
+    instead of dumping the thousands of snapshot rows.
+    """
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, _fixture_payload(), fetched_at_ms=123)
+        session.commit()
+
+        ranked = models_dev.search_candidates("glm")
+        assert ranked["total"] == 3
+        assert ranked["fetched_at_ms"] == 123
+        # The vendor row outruns its bare aggregator mirror.
+        assert ranked["items"][0]["provider"] == "zhipuai"
+        assert ranked["items"][0]["model"] == "glm-4.6"
+        assert ranked["items"][0]["name"] == "GLM-4.6"
+        assert ranked["items"][0]["max_input_tokens"] == 204_800
+        assert ranked["items"][0]["max_output_tokens"] == 131_072
+        assert ranked["items"][0]["input_types"] == ["text"]
+        assert ranked["items"][0]["output_types"] == ["text"]
+        assert ranked["items"][0]["tool_call"] is True
+        assert ranked["items"][0]["reasoning"] is True
+        assert ranked["items"][0]["cost_input_usd"] == "0.6"
+        assert ranked["items"][0]["cost_output_usd"] == "2.2"
+
+        assert models_dev.search_candidates("glm 4.6")["total"] == 2  # every token
+        by_provider = models_dev.search_candidates("anthropic")
+        assert by_provider["total"] == 2
+        assert {item["model"] for item in by_provider["items"]} == {
+            "claude-haiku-4-5",
+            "claude-sonnet-4-5",
+        }
+        assert models_dev.search_candidates("no-such-model")["total"] == 0
+        empty = models_dev.search_candidates("")
+        assert empty == {"items": [], "total": 0, "fetched_at_ms": 123}
+        limited = models_dev.search_candidates("claude", limit=1)
+        assert len(limited["items"]) == 1
+        assert limited["total"] == 2
+
+
+def test_search_candidates_without_snapshot_is_empty(session_factory):
+    assert models_dev.search_candidates("glm") == {
+        "items": [],
+        "total": 0,
+        "fetched_at_ms": 0,
+    }
+
+
+def test_bind_and_adopt_uses_the_chosen_entry_not_the_name(session_factory):
+    """W11: bind nvidia/nemotron-3.5-embed-8b to zhipuai/glm-4.6 explicitly.
+
+    After binding, every adopt pass (single click / batch / daily job) reads the
+    chosen entry even though the upstream model name matches nothing, and the
+    bound provider wins the duplicate-group merge (its quote is authoritative).
+    """
+    row_id = _seed_model(factory=session_factory, name="nvidia/nemotron-3.5-embed-8b")
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, _fixture_payload(), fetched_at_ms=1)
+        session.commit()
+        row = session.get(UpstreamModelORM, row_id)
+        before = models_dev.adopt_model_from_cache(session, row)
+        assert before["matched"] is False and before["status"] == models_dev.NO_MATCH
+
+        result = models_dev.bind_and_adopt(session, row, provider="zhipuai", model="glm-4.6")
+        session.commit()
+        assert result is not None
+        assert result["matched"] is True
+        assert result["status"] == models_dev.FILLED
+        assert result["provider"] == "zhipuai"
+        assert result["model"] == "glm-4.6"
+        assert row.modelsdev_provider == "zhipuai"
+        assert row.modelsdev_model == "glm-4.6"
+        assert json.loads(row.parameters_json)["max_input_tokens"] == 204_800
+        assert row.cost_input_per_1m_micro == 600000  # zhipuai quote, not max
+        assert row.cost_output_per_1m_micro == 2200000
+
+        # A later cache adopt keeps using the binding. Text-only modality
+        # defaults stay "blank" by design (0/未声明 semantics), so they are
+        # recorded again; every other value is untouched.
+        again = models_dev.adopt_model_from_cache(session, row)
+        session.commit()
+        assert again["matched"] is True
+        assert set(again["filled"]) <= {
+            "parameters.input_types",
+            "parameters.output_types",
+        }
+        assert json.loads(row.parameters_json)["max_input_tokens"] == 204_800
+
+
+def test_binding_missing_is_reported_instead_of_name_guessing(session_factory):
+    """A bound entry that vanished from the snapshot must be surfaced, not
+    silently replaced by whatever the model name happens to match."""
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, _fixture_payload(), fetched_at_ms=1)
+        row = session.get(UpstreamModelORM, row_id)
+        row.modelsdev_provider = "zhipuai"
+        row.modelsdev_model = "glm-4.6-retired"
+        session.commit()
+
+        result = models_dev.adopt_model_from_cache(session, row)
+        session.commit()
+        assert result["matched"] is False
+        assert result["status"] == models_dev.BINDING_MISSING
+        assert result["provider"] == "zhipuai"
+        assert result["model"] == "glm-4.6-retired"
+        assert row.parameters_json == ""
+        assert row.modelsdev_model == "glm-4.6-retired"  # binding untouched
+
+        summary = models_dev.adopt_all(session, fetch=lambda: _fixture_payload())
+        session.commit()
+        assert summary["no_match"] == 1
+
+
+def test_bind_and_adopt_rejects_unknown_entry_without_writing(session_factory):
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, _fixture_payload())
+        session.commit()
+        row = session.get(UpstreamModelORM, row_id)
+        assert models_dev.bind_and_adopt(session, row, provider="zhipuai", model="nope") is None
+        assert row.modelsdev_provider == ""
+        assert row.modelsdev_model == ""
+
+
+def test_bind_and_adopt_fetches_once_when_snapshot_is_empty(session_factory):
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    calls = {"n": 0}
+
+    def _fetch():
+        calls["n"] += 1
+        return _fixture_payload()
+
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+        result = models_dev.bind_and_adopt(
+            session, row, provider="zhipuai", model="glm-4.6", fetch=_fetch
+        )
+        session.commit()
+        assert calls["n"] == 1
+        assert result is not None and result["refreshed"] is True
+        assert result["matched"] is True
+    with session_factory() as session:
+        assert models_dev.load_snapshot()
+
+
+def test_clear_binding_falls_back_to_name_matching(session_factory):
+    row_id = _seed_model(factory=session_factory, name="glm-4.6")
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, _fixture_payload())
+        session.commit()
+        row = session.get(UpstreamModelORM, row_id)
+        bound = models_dev.bind_and_adopt(session, row, provider="aihubmix", model="glm-4.6")
+        session.commit()
+        assert bound is not None and bound["provider"] == "aihubmix"
+
+        models_dev.clear_binding(row)
+        session.commit()
+        assert row.modelsdev_provider == "" and row.modelsdev_model == ""
+        unbound = models_dev.adopt_model_from_cache(session, row)
+        session.commit()
+        assert unbound["matched"] is True
+        assert unbound["provider"] == "zhipuai"  # richest row wins again

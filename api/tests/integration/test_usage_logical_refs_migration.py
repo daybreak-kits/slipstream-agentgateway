@@ -139,7 +139,9 @@ def test_deleting_the_model_row_leaves_the_history_in_place():
     """The split ADR-033 asks for: configuration goes, the event row stays."""
     with dialect.empty_control_plane_engine() as engine:
         config = _alembic_config(engine)
-        command.upgrade(config, "0003")
+        # ORM 行带全部当前列（W11 起含 modelsdev_*），必须升到 head 才能落库；
+        # 0003 的「事件外键改逻辑引用」在 head 里原样保留，断言不受影响。
+        command.upgrade(config, "head")
         factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
         with factory() as session:
             upstream = crud.create_upstream(

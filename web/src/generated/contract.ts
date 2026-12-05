@@ -913,6 +913,31 @@ export interface ModelTestResultsOut {
   items: ModelTestResultItemOut[];
 }
 
+export interface ModelsDevBindingIn {
+  provider: string;
+  model: string;
+}
+
+export interface ModelsDevCandidateOut {
+  provider: string;
+  model: string;
+  name: string;
+  max_input_tokens: number;
+  max_output_tokens: number;
+  input_types: string[];
+  output_types: string[];
+  tool_call: boolean;
+  reasoning: boolean;
+  cost_input_usd: string;
+  cost_output_usd: string;
+}
+
+export interface ModelsDevCandidatesOut {
+  items: ModelsDevCandidateOut[];
+  total: number;
+  fetched_at_ms: number;
+}
+
 export interface ModelsDevSnapshotStatus {
   models: number;
   providers: number;
@@ -1836,6 +1861,8 @@ export interface UpstreamModelOut {
   model_type_source: string;
   parameters: Record<string, unknown>;
   params_source: string;
+  modelsdev_provider: string;
+  modelsdev_model: string;
   enabled: boolean;
   direct_public_model_id: string | null;
   public_state: "public" | "internal" | "custom";
@@ -1876,6 +1903,8 @@ export interface UpstreamModelPatchOut {
   model_type_source: string;
   parameters: Record<string, unknown>;
   params_source: string;
+  modelsdev_provider: string;
+  modelsdev_model: string;
   enabled: boolean;
   direct_public_model_id: string | null;
   public_state: "public" | "internal" | "custom";

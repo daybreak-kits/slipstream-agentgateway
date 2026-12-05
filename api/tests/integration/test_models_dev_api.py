@@ -324,3 +324,117 @@ def test_imported_models_auto_adopt_from_stored_snapshot(client, seeded_ids):
     row = next(item for item in listed if item["name"] == "glm-4.6")
     assert row["params_source"] == "models.dev"
     assert row["parameters"]["max_input_tokens"] == 204_800
+
+
+# --------------------------------------- W11 manual models.dev binding (HTTP)
+
+
+def _store_snapshot(client) -> None:
+    """One batch adopt stores the fixture snapshot (offline, from the fixture)."""
+    response = client.post("/api/v1/upstream-models/adopt-modelsdev")
+    assert response.status_code == 200, response.text
+    assert response.json()["snapshot"]["models"] == 5
+
+
+def test_candidates_search_reads_stored_snapshot(client, seeded_ids, anon_client):
+    empty = client.get("/api/v1/upstream-models/modelsdev-candidates", params={"q": "glm"})
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {"items": [], "total": 0, "fetched_at_ms": 0}
+
+    _store_snapshot(client)
+    found = client.get("/api/v1/upstream-models/modelsdev-candidates", params={"q": "glm"})
+    body = found.json()
+    assert body["total"] == 3
+    assert body["fetched_at_ms"] > 0
+    assert body["items"][0]["provider"] == "zhipuai"
+    assert body["items"][0]["model"] == "glm-4.6"
+    assert body["items"][0]["max_input_tokens"] == 204_800
+    assert body["items"][0]["cost_input_usd"] == "0.6"
+
+    limited = client.get(
+        "/api/v1/upstream-models/modelsdev-candidates",
+        params={"q": "claude", "limit": 1},
+    ).json()
+    assert len(limited["items"]) == 1 and limited["total"] == 2
+    # Empty keyword never dumps the thousands of snapshot rows.
+    assert client.get("/api/v1/upstream-models/modelsdev-candidates").json()["items"] == []
+    assert (
+        anon_client.get("/api/v1/upstream-models/modelsdev-candidates", params={"q": "glm"})
+    ).status_code == 401
+
+
+def test_manual_binding_adopts_chosen_entry_and_unbinds(client, seeded_ids):
+    created = _create_model(client, "nvidia/nemotron-3.5-embed-8b")
+    _store_snapshot(client)
+    unbound = client.get(f"/api/v1/upstream-models/{created['id']}").json()
+    assert unbound["modelsdev_provider"] == ""
+    assert unbound["modelsdev_model"] == ""
+
+    bound = client.put(
+        f"/api/v1/upstream-models/{created['id']}/modelsdev-binding",
+        json={"provider": "zhipuai", "model": "glm-4.6"},
+    )
+    assert bound.status_code == 200, bound.text
+    body = bound.json()
+    assert body["matched"] is True
+    assert body["status"] == "filled"
+    assert body["provider"] == "zhipuai" and body["model"] == "glm-4.6"
+    assert body["params_source"] == "models.dev"
+
+    row = client.get(f"/api/v1/upstream-models/{created['id']}").json()
+    assert row["modelsdev_provider"] == "zhipuai"
+    assert row["modelsdev_model"] == "glm-4.6"
+    assert row["parameters"]["max_input_tokens"] == 204_800
+    assert Decimal(row["cost_input_per_1m"]) == Decimal("0.6")
+    assert Decimal(row["cost_output_per_1m"]) == Decimal("2.2")
+
+    cleared = client.delete(f"/api/v1/upstream-models/{created['id']}/modelsdev-binding")
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["modelsdev_provider"] == ""
+    assert cleared.json()["modelsdev_model"] == ""
+    assert client.get(f"/api/v1/upstream-models/{created['id']}").json()["modelsdev_model"] == ""
+
+
+def test_manual_binding_validates_entry(client, seeded_ids):
+    created = _create_model(client, "glm-4.6")
+    _store_snapshot(client)
+    url = f"/api/v1/upstream-models/{created['id']}/modelsdev-binding"
+
+    unknown = client.put(url, json={"provider": "zhipuai", "model": "nope"})
+    assert unknown.status_code == 404, unknown.text
+    assert "models.dev" in unknown.json()["message"]
+    assert client.get(f"/api/v1/upstream-models/{created['id']}").json()["modelsdev_model"] == ""
+
+    assert client.put(url, json={"model": "glm-4.6"}).status_code == 422
+    assert client.put(url, json={"provider": "", "model": "glm-4.6"}).status_code == 422
+
+
+def test_binding_missing_is_visible_after_snapshot_loses_the_entry(client, seeded_ids, monkeypatch):
+    created = _create_model(client, "nvidia/nemotron-3.5-embed-8b")
+    _store_snapshot(client)
+    url = f"/api/v1/upstream-models/{created['id']}/modelsdev-binding"
+    assert client.put(url, json={"provider": "zhipuai", "model": "glm-4.6"}).status_code == 200
+    before = client.get(f"/api/v1/upstream-models/{created['id']}").json()
+
+    # Next sync publishes an empty snapshot: the bound entry is gone.
+    monkeypatch.setattr(models_dev, "fetch_snapshot", lambda *a, **k: {})
+    summary = client.post("/api/v1/upstream-models/adopt-modelsdev").json()
+    item = next(row for row in summary["items"] if row["id"] == created["id"])
+    assert item["matched"] is False
+    assert item["status"] == "binding-missing"
+    assert item["provider"] == "zhipuai" and item["model"] == "glm-4.6"
+
+    after = client.get(f"/api/v1/upstream-models/{created['id']}").json()
+    assert after["modelsdev_model"] == "glm-4.6"  # binding kept for a re-bind
+    assert after["parameters"] == before["parameters"]
+
+
+def test_binding_routes_require_write_permission(client, seeded_ids, login_cookies, anon_client):
+    created = _create_model(client, "glm-4.6")
+    _store_snapshot(client)
+    url = f"/api/v1/upstream-models/{created['id']}/modelsdev-binding"
+    body = {"provider": "zhipuai", "model": "glm-4.6"}
+    assert client.put(url, json=body, cookies=login_cookies("customer")).status_code == 403
+    assert client.delete(url, cookies=login_cookies("customer")).status_code == 403
+    assert anon_client.put(url, json=body).status_code == 401
+    assert anon_client.delete(url).status_code == 401

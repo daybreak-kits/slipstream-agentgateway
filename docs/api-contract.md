@@ -464,9 +464,12 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | PATCH/DELETE | /api/v1/model-targets/{target_id} | model_targets:write | 改 priority / enabled，或删除（PATCH 不接受 weight，weight 只在创建时给定） |
 | PATCH | /api/v1/upstream-models/batch | upstream_models:write | body `{ids:[...], action:"enable"\|"disable"\|"delete"\|"cooldown"\|"release", cooldown_until_ms?}`；`cooldown` 必须给 `cooldown_until_ms`（否则 422）；返回 `{action, changed:[id], missing:[id], failed:[{id, code, message, details}], window_skipped?}`（`enable` 时逐行给出被跳过的周期窗口 `[{id, rule_ids, skip_until_ms, message}]`）。冷却互斥命中行只进 `failed[]`，整批不失败（ADR-027）；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
 | PATCH | /api/v1/public-models/batch | public_models:write | 同结构，但 `action` 只接受 `enable`\|`disable`\|`delete`；`cooldown`/`release` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`delete` 是整批成败：任何一行删不掉或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记） |
-| POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H，W11 起缓存优先）：先读库内 `model_dev_snapshots`（本地还没有快照时才单次拉取，失败按 no-match 返回 200），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
+| POST | /api/v1/upstream-models/{id}/adopt-modelsdev | upstream_models:write | **从 models.dev 兑入单条**（W4-H，W11 起缓存优先）：先读库内 `model_dev_snapshots`（本地还没有快照时才单次拉取，失败按 no-match 返回 200），按模型名匹配（精确优先，大小写不敏感且唯一才回退；不做模糊猜测；**有手动绑定时直接用绑定条目**，见下），**只填空键**（0/False/默认单模态/NULL 进价视为空，手改永不覆盖）→ `AdoptModelsDevResult {id, name, matched, status, provider, model, refreshed, results{键→filled\|skipped-manual\|skipped-no-fx\|no-match}, filled[], params_source}` |
 | POST | /api/v1/upstream-models/adopt-modelsdev | upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务 |
 | GET | /api/v1/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
+| GET | /api/v1/upstream-models/modelsdev-candidates | upstream_models:read | **搜索 models.dev 快照条目**（W11）：只读 `model_dev_snapshots`、不发网络请求；`q` 按空白分词，所有词都要出现在 `model + provider + name` 里；排序「model 全等 > 前缀 > 子串 > 其它，短名优先」；`limit` 1..50（默认 20）→ `ModelsDevCandidatesOut {items[{provider, model, name, max_input_tokens, max_output_tokens, input_types[], output_types[], tool_call, reasoning, cost_input_usd, cost_output_usd}], total, fetched_at_ms}`；`fetched_at_ms=0` 表示本地还没有快照，需先「同步 models.dev」|
+| PUT | /api/v1/upstream-models/{id}/modelsdev-binding | upstream_models:write | **手动绑定 models.dev 条目并立即兑入**（W11）：body `{provider, model}`，快照里没有该精确条目 → 404（不做模糊猜）；写入 `upstream_models.modelsdev_provider/modelsdev_model` 后按该条目兑入空键（同一次合并组，provider 优先定价），响应同单条 adopt（`AdoptModelsDevResult`，`status` 为 `filled`/`skipped-manual`/`nothing-to-fill`）；之后单条/批量/每日兑入都优先走绑定；写后立即下发（reason `modelsdev-bind`）|
+| DELETE | /api/v1/upstream-models/{id}/modelsdev-binding | upstream_models:write | **解除手动绑定**（W11）：只清两列，已写入的参数与来源不回滚；之后兑入回到按模型名匹配。返回整行 `UpstreamModelOut`；记审计 `unbind_modelsdev` |
 
 W4-H 兑入语义：
 
@@ -474,6 +477,7 @@ W4-H 兑入语义：
 - models.dev 价格是 USD/1M；W9 起直接写入 USD 进价账本，**不再按 `fx_snapshots` 换算成 CNY**，无汇率也可写；`skipped-no-fx` 仅保留为历史契约状态，正常 flow 不产生。
 - 每日 job：`l07_jobs/models_dev_sync.py`（24h）拉快照+自动兑入，失败保留旧快照并记 warning。
 - W11 起模型兑入缓存优先：单条「从 models.dev 兑入」只读库内快照（无快照才联网一次）；新建/导入上游模型时立即用库内快照自动兑入空键（不联网）。真正拉取 models.dev 的只有工具条「同步 models.dev」（批量端点）与每日 job，快照文件在 `<state_dir>/models-dev.json`。
+- W11 手动绑定：名称匹配不上的模型可在上游模型抽屉「手动指定条目」，搜索本地快照并选中目标条目（如厂商改名后的 `nvidia/...`）。绑定的 `(provider, model)` 存在 `upstream_models.modelsdev_provider/modelsdev_model`，优先于名称匹配，且单条/批量/每日兑入都继承；快照更新后绑定条目消失时，兑入返回 `status=binding-missing`，参数不动并提示重新选择（ADR-051）。
 
 ### 3.3.1 用户侧模型参数（W4-H）
 | 方法 | 路径 | 权限 | 说明 |
@@ -939,7 +943,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：93 条路径 / 123 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：95 条路径 / 126 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1028,11 +1032,14 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
 | POST | `/api/v1/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
 | PATCH | `/api/v1/upstream-models/batch` | Batch Upstream Models | `upstream_models:write` |
+| GET | `/api/v1/upstream-models/modelsdev-candidates` | Modelsdev Candidates | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/modelsdev-status` | Modelsdev Status | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/{upstream_model_id}` | Get Upstream Model | `upstream_models:read` |
 | PATCH | `/api/v1/upstream-models/{upstream_model_id}` | Update Upstream Model | `billing:cost`、`upstream_models:write` |
 | DELETE | `/api/v1/upstream-models/{upstream_model_id}` | Delete Upstream Model | `upstream_models:write` |
 | POST | `/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev` | Adopt Modelsdev One | `upstream_models:write` |
+| PUT | `/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding` | Bind Modelsdev Entry | `upstream_models:write` |
+| DELETE | `/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding` | Clear Modelsdev Binding | `upstream_models:write` |
 | GET | `/api/v1/upstreams` | List Upstreams | `upstreams:read` |
 | POST | `/api/v1/upstreams` | Create Upstream | `upstreams:write` |
 | PATCH | `/api/v1/upstreams/batch` | Batch Upstreams | `upstreams:write` |

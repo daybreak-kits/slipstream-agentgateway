@@ -9,6 +9,8 @@ import type {
   AdoptModelsDevBatchResult,
   AdoptModelsDevResult,
   ModelBulk,
+  ModelsDevBindingIn,
+  ModelsDevCandidatesOut,
   ModelsDevSnapshotStatus,
   PublicModelCreate,
   PublicModelPatch,
@@ -55,6 +57,15 @@ export interface ModelsOperations {
   /** POST /api/v1/upstream-models/adopt-modelsdev：批量兑入 */
   adoptAllModelsDev(): Promise<AdoptModelsDevBatchResult>;
   modelsDevStatus(options?: OperationOptions): Promise<ModelsDevSnapshotStatus>;
+  /** GET /api/v1/upstream-models/modelsdev-candidates?q=：库内快照关键词搜索（手动绑定）。 */
+  searchModelsDevCandidates(
+    query: string,
+    options?: OperationOptions,
+  ): Promise<ModelsDevCandidatesOut>;
+  /** PUT /api/v1/upstream-models/{id}/modelsdev-binding：显式绑定快照条目并兑入。 */
+  bindModelsDev(id: string, input: ModelsDevBindingIn): Promise<AdoptModelsDevResult>;
+  /** DELETE /api/v1/upstream-models/{id}/modelsdev-binding：解除绑定（回到按名称匹配）。 */
+  clearModelsDevBinding(id: string): Promise<UpstreamModel>;
 
   /** GET /api/v1/model-targets：公开模型成员行（路由成员选择/实验模型清单）。 */
   listModelTargets(

@@ -78,6 +78,8 @@ from l06_api.schemas import (
     AdoptModelsDevBatchResult,
     AdoptModelsDevResult,
     ModelBulk,
+    ModelsDevBindingIn,
+    ModelsDevCandidatesOut,
     ModelsDevSnapshotStatus,
     PublicModelCreate,
     PublicModelPatch,
@@ -133,6 +135,9 @@ def _um_body(
         "parameters": decode_parameters(row.parameters_json),
         # W4-H: where the parameter block last came from ("manual" / "models.dev").
         "params_source": row.params_source or "manual",
+        # W11 反馈：手动绑定的 models.dev 条目；空串 = 未绑定（按名称匹配）。
+        "modelsdev_provider": row.modelsdev_provider or "",
+        "modelsdev_model": row.modelsdev_model or "",
         "enabled": row.enabled,
         # W11 票83：直连别名的 id 与公开状态都是派生字段；判定只在
         # l05_service.auto_public，前端不按名字自行拼判定。
@@ -425,6 +430,27 @@ def modelsdev_status(
 
 
 @router.get(
+    "/api/v1/upstream-models/modelsdev-candidates",
+    response_model=ModelsDevCandidatesOut,
+)
+def modelsdev_candidates(
+    q: str = "",
+    limit: int = 20,
+    _principal=Depends(require("upstream_models:read")),
+) -> dict:
+    """Search the STORED models.dev snapshot for manual binding (no network).
+
+    Vendors publish renamed ids (nvidia/nemotron-3.5-embed-8b is not
+    NVIDIA-Nemotron-3-Ultra), so exact name matching can miss. The operator
+    searches id/display name/provider and binds the intended row explicitly.
+    An empty query returns no rows — the picker asks for a keyword instead of
+    dumping the whole snapshot. Declared before the parametrized route so
+    "modelsdev-candidates" is never captured as an id.
+    """
+    return models_dev.search_candidates(q, limit=max(1, min(limit, 50)))
+
+
+@router.get(
     "/api/v1/upstream-models/{upstream_model_id}",
     response_model=UpstreamModelOut,
 )
@@ -615,6 +641,108 @@ def adopt_modelsdev_one(
     )
     save_and_apply(session, adapter, principal.username, reason="modelsdev-adopt-one")
     return result
+
+
+# ------------------------------------------------- W11 manual models.dev binding
+
+
+@router.put(
+    "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
+    response_model=AdoptModelsDevResult,
+    dependencies=[Depends(apply_queue_turn)],
+)
+def bind_modelsdev_entry(
+    upstream_model_id: str,
+    payload: ModelsDevBindingIn,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("upstream_models:write")),
+) -> dict:
+    """Bind one row to an explicit models.dev entry and adopt from it.
+
+    W11 feedback: the operator searched the snapshot and picked the row. The
+    binding is validated against the stored snapshot BEFORE it is written, so
+    a typo answers 404 instead of leaving a binding that can never resolve.
+    Later adopt passes (single click, batch sync, daily job) then use this
+    entry instead of guessing by model name.
+    """
+    row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
+    result = models_dev.bind_and_adopt(session, row, provider=payload.provider, model=payload.model)
+    if result is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            f"models.dev 快照里没有该条目：{payload.provider}/{payload.model}",
+        )
+    _audit_adopt(
+        session,
+        actor=principal.username or principal.admin_id,
+        entity_id=row.id,
+        detail=json.dumps(
+            {
+                "binding": f"{payload.provider}/{payload.model}",
+                "matched": result["matched"],
+                "filled": result["filled"],
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
+    )
+    save_and_apply(session, adapter, principal.username, reason="modelsdev-bind")
+    return result
+
+
+@router.delete(
+    "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
+    response_model=UpstreamModelOut,
+)
+def clear_modelsdev_binding(
+    upstream_model_id: str,
+    session: Session = Depends(session_of),
+    principal=Depends(require("upstream_models:write")),
+) -> dict:
+    """Drop the explicit binding; name matching applies again.
+
+    The binding never changed the rendered gateway config (it only steers
+    future adopt passes), so this route commits the row without a rollout.
+    """
+    row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
+    previous = {
+        "provider": row.modelsdev_provider,
+        "model": row.modelsdev_model,
+    }
+    models_dev.clear_binding(row)
+    session.add(
+        AuditLogORM(
+            id=new_id("aud"),
+            actor=principal.username or principal.admin_id,
+            action="unbind_modelsdev",
+            entity_type="upstream_model",
+            entity_id=row.id,
+            detail_json=json.dumps(previous, ensure_ascii=False, sort_keys=True),
+            created_at_ms=now_ms(),
+        )
+    )
+    target_count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(ModelTargetORM)
+            .where(ModelTargetORM.upstream_model_id == row.id)
+        )
+        or 0
+    )
+    body = _um_body(
+        row,
+        upstream_name=_um_names(session, row),
+        target_count=target_count,
+        availability=evaluate(session),
+        direct_public=auto_public.direct_public_model(session, row),
+    )
+    session.commit()
+    return body
 
 
 # ------------------------------------------------------------------ public models

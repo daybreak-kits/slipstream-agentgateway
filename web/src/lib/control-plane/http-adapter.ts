@@ -29,6 +29,7 @@ import type {
   LogQuerySyntaxOut,
   HeatmapReportOut,
   LatencyReportOut,
+  ModelsDevCandidatesOut,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
   SettingsSavedOut,
@@ -401,6 +402,23 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
         method: "GET",
         path: upstream + "/modelsdev-status",
         options,
+      }),
+    searchModelsDevCandidates: (query, options) =>
+      request<ModelsDevCandidatesOut>({
+        method: "GET",
+        path: upstream + "/modelsdev-candidates?q=" + encodeURIComponent(query),
+        options,
+      }),
+    bindModelsDev: (id, input) =>
+      request<AdoptModelsDevResult>({
+        method: "PUT",
+        path: upstream + "/" + encodeURIComponent(id) + "/modelsdev-binding",
+        body: input,
+      }),
+    clearModelsDevBinding: (id) =>
+      request<UpstreamModel>({
+        method: "DELETE",
+        path: upstream + "/" + encodeURIComponent(id) + "/modelsdev-binding",
       }),
 
     listModelTargets: async (query, options) => {

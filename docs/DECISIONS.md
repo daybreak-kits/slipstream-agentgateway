@@ -1187,3 +1187,27 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 看板右栏宽度常量落在 `web/src/components/dashboard/rail.ts`，页面与组件都从那里取，避免同一宽度在两处各写一份。
 - 日志页单笔金额走 `fmtMoneyExact`（最多 6 位、去尾零），均价与汇总走 `fmtMoneyAvg`（2 位）。
 - 本批的词条与票的最终口径同步进 `docs/GLOSSARY.md`（§1.5、§8）与 `.scratch/system-overhaul/` 下的 spec 与票。
+
+## ADR-051 上游模型可手动绑定 models.dev 条目
+
+- 状态：已定（2026-12-05，W11 用户反馈）；已实施（2026-12-05）
+
+**背景**：models.dev 快照里的模型名与厂商实际模型名并不总一致：厂商会在标准名上加前缀/后缀，快照叫别的名字。W4-H 兑入口径是「不做模糊猜测」——只走精确名、唯一大小写不敏感、去 vendor 前缀三阶段，未命中就返回 no-match 让用户手填。用户 2026-12-05 反馈（截图红字）：未命中时应该弹窗让用户自己搜 models.dev、自己映射绑定到哪个模型，选中后直接兑入，减少大量手填交互（如 `nvidia/nemotron-3.5-embed-8b` 快照里没有同名条目）。手填几十个能力/价格字段既慢又容易错，而「该上游模型对应快照哪个条目」是一次人工判定，值得记下来复用。
+
+**决策**：
+
+1. **绑定落库，不做临时映射。** `upstream_models` 增加 `modelsdev_provider`、`modelsdev_model` 两列（迁移 0011，空串 = 未绑定）。非空时它就是该模型兑入的**唯一**匹配来源，优先于名称猜测；不是请求级参数，也不是前端本地状态。
+2. **绑定与兑入一体。** `PUT /api/v1/upstream-models/{id}/modelsdev-binding` 只接受快照里实际存在的 `(provider, model)`（否则 404，不猜近似条目）；写入绑定后立即按该条目兑入空键，并沿用写后即下发的既有语义（reason `modelsdev-bind`）。`DELETE` 只清两列、不回滚已写参数，之后回到名称匹配。
+3. **搜索只读本地快照、不联网。** `GET /api/v1/upstream-models/modelsdev-candidates?q=` 搜 `model_dev_snapshots`，按空白分词全部命中；排序「model 全等 > 前缀 > 子串 > 其它，短名优先」。前端在「未命中」时直接弹窗（预填去 vendor 前缀的短名），同时保留常驻「手动指定条目」入口；选中即绑定兑入并回填表单。真正拉取 models.dev 的仍只有「同步 models.dev」与每日 job。
+4. **绑定失效显式化，不静默回落。** 快照更新后绑定条目可能消失：兑入返回 `status=binding-missing`，不改参数、不回退名称匹配，前端提示重新选择。
+5. **不引入模糊匹配。** 搜索是人工显式选择；系统仍不做相似度猜测，避免把错误成本和能力写进配置。
+
+**理由**：名称对不上时继续猜只会写错成本和能力；人工选一次、系统记住，才能让绑定被单条/批量/每日 job/新建模型自动继承。只读快照搜索把一次按钮点击保持在本地，符合「控制台不隐式联网」的既有口径；绑定放数据库而不是前端，才能让后台任务也拿到同一事实。
+
+**后果**：
+
+- 迁移 0011 两列；`UpstreamModelOut`/`UpstreamModelPatchOut` 出参加 `modelsdev_provider`/`modelsdev_model`，`contract.ts` 与生成段重生成。
+- 新增两条端点（搜索 read、绑定/解绑 write）与 `ModelsDevCandidateOut`/`ModelsDevCandidatesOut`/`ModelsDevBindingIn` 契约；endpoint inventory / authz gate 的清单随之更新。
+- 单条/批量/每日兑入统一「绑定优先」；绑定指向的条目消失时返回 `binding-missing`，由用户重新绑定。
+- 前端上游模型抽屉：未命中不再只 toast 警告，而是打开搜索弹窗；能力区显示当前绑定并可解除。
+- 测试覆盖：搜索排序与分词、绑定后按显式条目兑入（provider 优先定价）、绑定失效不改参数、未知条目 404 不写绑定、解绑回退名称匹配，以及端点 RBAC/401/403。
