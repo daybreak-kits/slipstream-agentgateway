@@ -172,10 +172,12 @@ $Plan = @(
   "frontend-contract-ui-foundation",
   "frontend-contract-semantic-dirty",
   "frontend-contract-flow-search",
+  "frontend-contract-dependency-direction",
   "frontend-build",
   "frontend-bundle-check",
   "repo-route-audit",
   "repo-terminology",
+  "repo-gate-list-consistency",
   "backend-pytest"
 )
 $FastPlan = @(
