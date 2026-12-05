@@ -79,10 +79,10 @@ def test_frontend_role_constants_only_contain_new_keys() -> None:
     admin_roles = re.findall(r"[\"']([^\"']+)[\"']", declared.group(1))
     assert admin_roles == ["admin", "customer", "reseller"]
 
+    # ROLE_TONE 是批次 4 遗留的死导出，W11 后清理批次已删除；这里只守仍在用的两张表。
     for header in (
         "export const ROLE_LABEL",
         "export const ROLE_HINT",
-        "export const ROLE_TONE",
     ):
         block = _object_block(roles_ts, header)
         keys = re.findall(r"^\s*([a-z_]+)\s*:", block, re.M)

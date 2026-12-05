@@ -23,7 +23,7 @@ import { fmtInt, fmtMoneyExact, fmtPctPoint, fmtSeconds, fmtThroughput } from "@
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { formatDateTime } from "@/lib/time";
-import type { IntervalTimezone } from "@/lib/time-range";
+import type { IntervalTimezone } from "@/lib/time";
 
 import { statusLabel, statusTone, upstreamLabel } from "./format";
 import { rowErrorText } from "./error-summary";

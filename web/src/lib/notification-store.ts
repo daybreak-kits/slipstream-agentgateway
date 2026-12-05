@@ -47,7 +47,6 @@ function load(): NotificationItem[] {
 }
 
 let items: NotificationItem[] = load();
-const listeners = new Set<() => void>();
 
 function emit(): void {
   if (typeof window !== "undefined") {
@@ -57,7 +56,6 @@ function emit(): void {
       // 存储写满/被禁用时只保留内存历史，不影响 toast。
     }
   }
-  for (const listener of listeners) listener();
 }
 
 function nextId(): string {
@@ -122,11 +120,6 @@ export function clearNotifications(): void {
   if (items.length === 0) return;
   items = [];
   emit();
-}
-
-export function subscribeNotifications(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
 }
 
 export function getNotificationsSnapshot(): NotificationItem[] {

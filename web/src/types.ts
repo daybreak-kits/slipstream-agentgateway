@@ -78,9 +78,6 @@ export type ApiKey = ApiKeyOut;
 export type CooldownRecurrence = "once" | "daily" | "weekly" | "monthly";
 export type AvailabilityRule = AvailabilityRuleOut;
 
-/** 价目页的价目主题（C 端价目：input/output/cache_read/cache_write/request）。 */
-export type PriceItem = "input" | "output" | "cache_read" | "cache_write" | "request";
-
 export type ConfigRevision = ConfigRevisionOut;
 export type AuditLog = AuditLogOut;
 /** 审计列表是分页信封（items/total/total_capped/next_offset）。 */

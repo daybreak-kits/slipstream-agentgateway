@@ -1,5 +1,8 @@
 export type TimezoneMode = "local" | "utc";
 
+/** 时间区间选择器沿用「本地/UTC」两态（W11 后只剩本地，保留别名便于将来切回）。 */
+export type IntervalTimezone = TimezoneMode;
+
 interface TimezoneContextValue {
   mode: TimezoneMode;
 }

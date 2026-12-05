@@ -22,9 +22,3 @@ export const ROLE_HINT: Record<string, string> = {
 export function roleHint(role: string | null | undefined): string {
   return ROLE_HINT[role ?? ""] ?? "自定义角色（权限由权限矩阵配置）";
 }
-
-export const ROLE_TONE: Record<string, "primary" | "info" | "success" | "neutral"> = {
-  admin: "primary",
-  reseller: "success",
-  customer: "neutral",
-};
