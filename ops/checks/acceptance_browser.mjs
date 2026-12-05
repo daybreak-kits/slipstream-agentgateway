@@ -712,9 +712,10 @@ async function main() {
       try {
         await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + model.id, { data: { cooldown_until_ms: 0 } });
         const rulesRes = await admin.apiGet("/api/v1/availability-rules?page_size=200");
-        const rules = Array.isArray(rulesRes.body) ? rulesRes.body : [];
+        const rules = Array.isArray(rulesRes.body) ? rulesRes.body : (rulesRes.body && rulesRes.body.items) || [];
         for (const rule of rules) {
-          if (rule.scope === "upstream_model" && rule.scope_id === model.id && String(rule.note || "").includes(MARK)) {
+          // 前缀而不是本轮的 MARK：失败的上一轮留下的规则也要清掉，否则「删除规则」会有多个入口。
+          if (rule.scope === "upstream_model" && rule.scope_id === model.id && String(rule.note || "").startsWith("ticket11-acceptance-")) {
             await admin.page.request.delete(admin.apiBase + "/api/v1/availability-rules/" + rule.id);
           }
         }
@@ -798,7 +799,8 @@ async function main() {
       const windowText = await drawer.innerText();
       assertIncludes(windowText, "周期冷却窗口生效期间不能设置单次冷却", "互斥说明");
       assertIncludes(windowText, "窗口至", "互斥说明含窗口结束时间");
-      assertIncludes(windowText, "00:00–00:00", "互斥说明含阻塞规则摘要");
+      // 摘要走 ruleSummary 的「每天 00:00 至 00:00」口径（旧断言写的是「00:00–00:00」）。
+      assertIncludes(windowText, "每天 00:00 至 00:00", "互斥说明含阻塞规则摘要");
       await admin.shot("models-upstream-drawer-cooldown-conflict");
       await drawer.locator('[data-slot="cooldown-release"]').click();
       await drawer.getByText("无冷却", { exact: true }).waitFor({ state: "visible", timeout: 10000 });
@@ -818,7 +820,10 @@ async function main() {
       assert(Math.abs(small.height - 844) <= 2, "窄屏抽屉必须满高，实际 " + JSON.stringify(small));
       await admin.shot("models-upstream-drawer-small");
 
-      // ⑦ 未保存离开提示：周期草稿未提交时点「取消」先确认。
+      // ⑦ 未保存离开提示：先造一个未提交的周期草稿（改窗口时间），再点「取消」应弹确认。
+      await drawer.locator('[data-mode="periodic"]').click();
+      await drawer.locator('input[type="time"]').nth(0).fill("01:00");
+      await admin.page.waitForTimeout(200);
       await drawer.getByRole("button", { name: "取消", exact: true }).click();
       const discard = admin.page.getByRole("alertdialog");
       await discard.waitFor({ state: "visible", timeout: 5000 });

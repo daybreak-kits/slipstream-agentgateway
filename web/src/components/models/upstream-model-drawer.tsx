@@ -314,6 +314,8 @@ export function UpstreamModelDrawer({
   const markupInvalid =
     form.markup.trim() !== "" && (!Number.isFinite(markupNum) || markupNum <= 0 || markupNum > 100);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // 删除周期规则是破坏性动作：先确认再提交（与「放弃修改」同一种确认框）。
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<string | null>(null);
   // 冷却草稿（自定义时刻/原因/周期窗口）也算未保存：关闭时一并提示。
   const [cooldownDraftDirty, setCooldownDraftDirty] = useState(false);
   // 冷却保存成功后自增：让表单回默认值，已保存的窗口不再算未保存草稿。
@@ -847,7 +849,7 @@ export function UpstreamModelDrawer({
                       rules={rules}
                       pending={createPeriodic.isPending || removePeriodic.isPending}
                       onSubmit={(input) => createPeriodic.mutate(input)}
-                      onRemoveRule={(ruleId) => removePeriodic.mutate(ruleId)}
+                      onRemoveRule={setPendingDeleteRule}
                       onDirtyChange={setCooldownDraftDirty}
                       resetSignal={cooldownFormEpoch}
                     />
@@ -904,6 +906,23 @@ export function UpstreamModelDrawer({
           onConfirm={() => {
             setConfirmDiscard(false);
             onClose();
+          }}
+        />
+      ) : null}
+      {pendingDeleteRule !== null ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(v) => {
+            if (!v) setPendingDeleteRule(null);
+          }}
+          title="删除这条周期冷却规则？"
+          description="删除后该时间窗不再生效；已生效的窗口也会立即解除，对象恢复参与路由。"
+          confirmLabel="删除规则"
+          destructive
+          onConfirm={() => {
+            const ruleId = pendingDeleteRule;
+            setPendingDeleteRule(null);
+            removePeriodic.mutate(ruleId);
           }}
         />
       ) : null}
