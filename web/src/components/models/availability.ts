@@ -229,7 +229,7 @@ export function availabilityTone(row: {
     (row.availability?.state !== "closed" && isCooling(row))
   )
     return "warning";
-  // 「已关闭」用 warning 语义色（DESIGN-AUDIT 四期 §16 / W4-A1）：中性灰不表达「被人为关闭」的警示。
+  // 「已关闭」用 warning 语义色（DESIGN.md 第 13 节 / W4-A1）：中性灰不表达「被人为关闭」的警示。
   if (row.availability?.state === "closed" || !row.enabled) return "warning";
   return "success";
 }

@@ -86,7 +86,7 @@ interface UsersPanelProps {
 /**
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
- * 操作显隐一律查权限键（DESIGN-AUDIT §13 RBAC 红线，键值逐一对应后端 require）：
+ * 操作显隐一律查权限键（规范 7.10 RBAC 红线，键值逐一对应后端 require）：
  * 充值/调整余额/编辑/启闭 = users:update；给下级设置密码也需 users:update；
  * 自己的密码走旧密码验证（不要求 users:update）；流水 = ledger:read，删除 = users:delete。
  */

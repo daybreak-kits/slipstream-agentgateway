@@ -20,7 +20,7 @@ interface DashboardKpisProps {
 }
 
 /**
- * 看板八卡（DESIGN-AUDIT 四期 §14「只拆不加」，本文件是 check-ui-foundation 门禁钉住的
+ * 看板八卡（DESIGN.md 第 11 节「只拆不加」，本文件是 check-ui-foundation 门禁钉住的
  * 「看板指标条」文件）：请求量 / 词元 / 缓存 / 费用 / 成本·毛利率 / P50 延迟 / RPM / TPM，
  * 大屏每行 6 卡铺开（6+2），响应式降档 6→4→3→2（xl 起 6 列）。
  * 数据源 = 趋势接口的 totals（含 error_count/active_minutes/peak_rpm/peak_tpm 与缓存词元）
@@ -89,7 +89,7 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
   return (
     <div
       className={cn(
-        // 八卡按每行 4 铺开（DESIGN-AUDIT 四期 §8/§14）：lg 起 4 列（4+4 两行），
+        // 八卡按每行 4 铺开（DESIGN.md 第 11 节）：lg 起 4 列（4+4 两行），
         // 向下 3→2 逐档降列；权限裁剪只影响卡片数量，不换栅格模板。
         "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4",
       )}

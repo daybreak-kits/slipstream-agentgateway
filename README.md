@@ -442,13 +442,15 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 | `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
 | [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
 | [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
-| [docs/DESIGN-AUDIT.md](docs/DESIGN-AUDIT.md) | 设计巡检、视觉规范与设计决策 |
+| [docs/UI-DESIGN-SPEC.md](docs/UI-DESIGN-SPEC.md) | 界面规范（通用，v2.0） |
+| [DESIGN.md](DESIGN.md) | 设计登记：本项目的取值与例外 |
+| [AGENTS.md](AGENTS.md) | 界面红线（八条，指向规范与设计登记） |
 | [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |
 | [docs/plans/w10-system-overhaul.md](docs/plans/w10-system-overhaul.md) | 十期（W10）总纲、范围与已知边界 |
 | [docs/plans/w10-00-basics.md](docs/plans/w10-00-basics.md) | 十期红线、开工与交工约定、门禁入口 |
 | [docs/plans/](docs/plans/) | 各期实施计划与工票记录（历史交底） |
 | `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
-| `docs/archive/PLAN.md`、`docs/archive/FRONTEND-PLAN.md`、`docs/archive/AUDIT-WEB.md`、`docs/archive/FEATURE-PARITY.md` | 早期方案与审计快照（历史，不再维护） |
+| `docs/archive/PLAN.md`、`docs/archive/FRONTEND-PLAN.md`、`docs/archive/AUDIT-WEB.md`、`docs/archive/FEATURE-PARITY.md`、`docs/archive/DESIGN-AUDIT.md` | 早期方案、审计与设计巡检快照（历史，不再维护） |
 | [ops/README.md](ops/README.md) | 质量门禁、性能基准与 CI 任务说明 |
 
 ## 贡献

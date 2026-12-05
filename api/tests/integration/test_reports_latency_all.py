@@ -1,6 +1,6 @@
 """W4-F: the latency report's all-sample block and the default all-time window.
 
-The ``all`` block anchors the log page's semantic colour (DESIGN-AUDIT §11):
+The ``all`` block anchors the log page's semantic colour (DESIGN.md 第 13 节):
 same window as the paired blocks but WITHOUT the ttft>0/duration>0 pairing
 filter, p50/p75/p95 nearest-rank, nulled below MIN_PERCENTILE_SAMPLES per
 block. The window rule changes too: neither from_ms/to_ms nor range now means

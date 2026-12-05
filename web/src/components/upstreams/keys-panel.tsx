@@ -499,7 +499,7 @@ function PanelHeader({
 export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const qc = useQueryClient();
   const { can } = usePermissions();
-  // 测试会真实请求上游（写操作）：没有 upstreams:write 时按钮不出现，与 DESIGN-AUDIT §13 一致。
+  // 测试会真实请求上游（写操作）：没有 upstreams:write 时按钮不出现，与规范 7.10 一致。
   const canTest = can("upstreams:write");
   const { mode: timezone } = useTimezone();
   const q = useQuery({
