@@ -385,7 +385,8 @@ async function runDirtyChecks(session, fixtures) {
   });
 
   await test("dirty.uniform.role-drawer", "角色抽屉（新建角色）：同一契约", async () => {
-    await page.goto(session.base + "/roles", { waitUntil: "domcontentloaded", timeout: 30000 });
+    // W10 票62：角色管理并进用户管理「角色」页签，旧 /roles 已删。
+    await page.goto(session.base + "/users?tab=roles", { waitUntil: "domcontentloaded", timeout: 30000 });
     await settle(page, { quietMs: 400 });
     await session.assertSane("角色管理");
     await page.getByRole("button", { name: "新建角色" }).first().click();

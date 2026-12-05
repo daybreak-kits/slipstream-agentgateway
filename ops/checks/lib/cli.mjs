@@ -98,7 +98,8 @@ export function attachConsoleCollector(page, { ignore = [], allowUnauthorized = 
     const location = typeof msg.location === "function" ? msg.location() : null;
     const url = location && location.url ? location.url : "";
     if (url.includes("/api/v1/auth/me") && text.includes("401")) return;
-    // 登录页在未登录状态探测 /api/v1/auth/me，Chromium 的通用资源 401 文案不带 URL。
+    // 登录页在未登录状态探测启动接口 /api/v1/bootstrap（票 66）同样必然 401，属预期噪声。
+    if (url.includes("/api/v1/bootstrap") && text.includes("401")) return;
     if (allowUnauthorized && /401|Unauthorized/.test(text)) return;
     consoleErrors.push(text);
   });

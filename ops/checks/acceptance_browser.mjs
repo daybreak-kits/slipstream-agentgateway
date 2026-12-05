@@ -13,7 +13,7 @@
  *   - 日志模型列两行 +「N 次尝试」路由链 popover + 费用两行
  *   - 表格操作列 sticky 冻结、头身对齐、数字千分位；字段级脏标记与语义色
  *   - 模型试验 20 参数、会话复制/删除/重试、模型对话框
- *   - 客户看不到成本/管理员/用户管理入口；已删入口 /cost 404、/admins 跳转后无权限；后端 403；字段级权限缺失
+ *   - 客户看不到成本/管理员/用户管理入口；已删入口 /cost 与 /admins 均落 404；后端 403；字段级权限缺失
  *   - 分销商可进用户页、仍无成本
  *
  * 运行前提：
@@ -302,8 +302,12 @@ async function main() {
   });
 
   await test("login.admin", "管理员真实登录成功并拿到全部权限", async () => {
+    // 登录页会先探测 GET /api/v1/bootstrap，未登录必然 401（预期噪声）：
+    // 先落到登录页再记基线，避免把这条 401 记成「登录后首页」的问题。
+    await admin.gotoLogin();
     const before = admin.consoleErrors.length;
-    const outcome = await admin.login(ADMIN_CRED);
+    await admin.submitLogin(ADMIN_CRED);
+    const outcome = await admin.waitLoginOutcome();
     if (!outcome.ok) throw new CheckError("管理员登录失败：" + outcome.message + "（先跑 seed_demo.py）");
     await admin.settle();
     const me = await admin.apiGet("/api/v1/auth/me");
@@ -494,8 +498,8 @@ async function main() {
   await test("pricing.edit", "价目管理成本列可内联编辑并保存（验证后还原）", async () => {
     await admin.ensureAuthed();
     const from = admin.consoleErrors.length;
-    await admin.visit("/pricing", "价目管理");
-    // 现行口径：上游进价表行内编辑（aria-label=<模型> 入价成本单价），改值后点同行「保存」落盘。
+    await admin.visit("/models?tab=pricing", "价目");
+    // 现行口径：价目是模型管理的页签（W10 票62 并页）；上游进价表行内编辑（aria-label=<模型> 入价成本单价），改值后点同行「保存」落盘。
     const inputs = admin.page.locator('input[aria-label$="入价成本单价"]');
     await inputs.first().waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
     assert((await inputs.count()) > 0, "价目表没有可编辑的成本单价输入框");
@@ -902,11 +906,12 @@ async function main() {
   });
 
   /* ---------- 信息架构（spec 目标态） ---------- */
-  await test("nav.spec-labels", "导航术语为 模型试验/上游渠道/连接密钥/价目管理（公开模型为模型管理 Tab）", async () => {
+  await test("nav.spec-labels", "导航术语为 模型试验/上游渠道/连接密钥/模型管理（价目为模型管理页签）", async () => {
     await admin.ensureAuthed();
     const links = await admin.navLinks();
     const labels = links.map((l) => l.label);
-    const required = ["模型试验", "上游渠道", "连接密钥", "价目管理"];
+    // W10 票62：价目管理并进「模型管理」的价目页签，侧栏不再有独立「价目管理」项。
+    const required = ["模型试验", "上游渠道", "连接密钥", "模型管理"];
     const missing = required.filter((label) => !labels.includes(label));
     assert(missing.length === 0, "导航缺少：" + missing.join("、") + "；当前为 " + labels.join("/"));
     for (const old of ["游乐场", "客户端密钥", "上游", "对外模型", "封禁"]) {
@@ -969,11 +974,13 @@ async function main() {
       await user.page.goto(BASE_URL + "/admins", { waitUntil: "domcontentloaded" });
       await user.settle();
       const text = await user.mainText();
-      assert(text.includes("没有访问权限"), "/admins（旧入口重定向 /roles）未显示「没有访问权限」");
+      // /admins 随 W10 票62 角色管理并进 /users?tab=roles 而删除（无重定向），直连应落到 404 页。
+      assert(/页面不存在|404|没有这个页面|Not Found/i.test(text), "/admins（已删入口）未落到 404 页，实际：" + text.slice(0, 80));
+      assert(!text.includes("成本（运营）"), "客户在 /admins 落点看到了「成本（运营）」");
       user.assertNoNewErrors(from, "/admins");
       await user.shot("user-forbidden-admins");
     }
-    return "运营成本不可见 · /cost 已删（404/引导） · /admins 显示没有访问权限";
+    return "运营成本不可见 · /cost 已删（404/引导） · /admins 已删（404）";
   });
 
   await test("user.api-permissions", "客户后端无 billing:cost，成本接口 403", async () => {
@@ -1141,7 +1148,7 @@ async function main() {
   await test("tables.align-sticky", "表格：操作列 sticky 冻结在最后一列、数字列头身同用右对齐", async () => {
     await admin.ensureAuthed();
     const from = admin.consoleErrors.length;
-    await admin.visit("/pricing", "价目管理");
+    await admin.visit("/models?tab=pricing", "价目");
     const sticky = await admin.page.evaluate(() => {
       for (const table of document.querySelectorAll("table")) {
         const ths = [...table.querySelectorAll("thead th")];
