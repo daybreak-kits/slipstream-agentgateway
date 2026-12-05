@@ -66,7 +66,7 @@ function RuntimeStatusButton({
         data-slot={slot}
         onClick={onOpen}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-control px-1.5 text-2xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
+          "inline-flex h-8 items-center gap-1.5 rounded-control px-1.5 text-2xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
           TONE_CLASS[status.tone],
         )}
       >

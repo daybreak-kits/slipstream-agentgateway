@@ -421,9 +421,12 @@
     transition: background-color 9999s ease-out 0s;
   }
 
+  /* 描边画在自身边框盒内侧（inset）：控件常贴着一屏内容列/表格/工具条的内容
+     边缘，外扩 2px 的描边会被 overflow-hidden 的父容器裁掉，看起来像描边"
+     跑出了框"。内描边颜色与宽度不变，任何容器都不会切到它，也不改布局。 */
   :focus-visible {
     outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
   input::placeholder,
