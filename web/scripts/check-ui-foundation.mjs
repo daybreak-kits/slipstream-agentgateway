@@ -14,7 +14,7 @@
  *   G-09       数字与格式化单一来源（规范 3.3、9.2、9.3；取值见 DESIGN.md 第 12 节）
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
  *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
- *   G-19       图标只从 lucide-react 导入、web/src 无自写 <svg>（规范 7.11；见第 12 节）
+ *   G-19       功能图标只从唯一登记的 lucide-react 导入（已知图标库黑名单 + 裸包名 icon/feather 启发式 + package.json 依赖过滤）、web/src 无自写 <svg>（规范 7.11；见第 12 节）
  * 未拦的编号（G-01、G-02、G-03）与存量基线见 DESIGN.md 第 20 节。
  *
  * 用法：node scripts/check-ui-foundation.mjs
@@ -3879,13 +3879,25 @@ check("公开模型策略列：只留 Badge，长解释进 HoverInfo（表格行
   expect(!routingCell.includes("mt-1"), "策略列不得用第二行说明（mt-1 会撑高表格行）");
 });
 
-// ---------- 12. 图标：单一图标库与不自绘 <svg>（规范 7.11 / G-19） ----------
+// ---------- 12. 图标：唯一图标库（黑名单 + 裸包名启发式）与不自绘 <svg>（规范 7.11 / G-19） ----------
 // 规范 7.11 要求全站一个图标库、图标映射集中。这一波只钉住两件一旦发生就立刻分裂
 // 口径的事：从第二个图标库导入、在 src 里自写 <svg>（含直接 import svg 文件）。
+// 「第二个图标库」分三层识别，避免新增库换个包名就漏过去：
+//   ① 已知图标库黑名单（含 lucide-react 的常见同类实现）；
+//   ② 裸包名（非相对路径、非 @/ 别名）里含 icon / feather / iconoir 的一律按图标库处理，
+//      唯一登记的例外是 lucide-react 自身；
+//   ③ package.json 依赖名按 /icon|feather/i 过滤（排除 lucide-react），防「装了没 import」漏网。
+// 未覆盖：emoji 当图标、图标映射表是否集中（规范 7.11 的映射表部分）不在本脚本自动检查范围；
 // 「页面直接从 lucide-react 挑图标、不经映射表」是存量（2026-12-06 为 57 个文件），
-// 记在 DESIGN.md 第 20 节，这一波不强制。
+// 只记数不强制，见 DESIGN.md 第 20 节。
 const ICON_LIBRARY_PATTERN =
-  /^(?:@?heroicons(?:\/|$)|react-icons(?:\/|$)|@radix-ui\/react-icons(?:\/|$)|@tabler\/icons(?:\/|$)|@phosphor-icons\/react(?:\/|$)|@mui\/icons-material(?:\/|$)|@ant-design\/icons(?:\/|$)|@fortawesome\/|feather-icons$|ionicons(?:\/|$)|@iconify\/|lucide-static$)/;
+  /^(?:@?heroicons(?:\/|$)|react-icons(?:\/|$)|@radix-ui\/react-icons(?:\/|$)|@tabler\/icons(?:\/|$)|@phosphor-icons\/react(?:\/|$)|@mui\/icons-material(?:\/|$)|@ant-design\/icons(?:\/|$)|@fortawesome\/|feather-icons$|react-feather(?:\/|$)|ionicons(?:\/|$)|@iconify\/|lucide-static$|@iconoir\/react(?:\/|$)|react-native-vector-icons(?:\/|$)|@expo\/vector-icons(?:\/|$)|bootstrap-icons(?:\/|$)|boxicons(?:\/|$)|remixicon(?:\/|$)|@remixicon\/react(?:\/|$)|@coreui\/icons(?:\/|$)|@primer\/octicons-react(?:\/|$)|@patternfly\/react-icons(?:\/|$)|@blueprintjs\/icons(?:\/|$)|@chakra-ui\/icons(?:\/|$)|@mantine\/icons(?:\/|$))/;
+/** 裸包名启发式：非相对路径、非 @/ 别名，且名字含 icon / feather / iconoir（大小写不敏感）；lucide-react 是唯一例外。 */
+const isBareIconSpecifier = (specifier) =>
+  !specifier.startsWith(".") &&
+  !specifier.startsWith("@/") &&
+  !/^lucide-react(?:\/|$)/.test(specifier) &&
+  /icon|feather|iconoir/i.test(specifier);
 const ICON_IMPORT = /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
 
 check("G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>", () => {
@@ -3895,14 +3907,16 @@ check("G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>", (
     const text = readFileSync(file, "utf8");
     for (const match of text.matchAll(ICON_IMPORT)) {
       const specifier = match[1] ?? match[2] ?? match[3] ?? "";
-      if (ICON_LIBRARY_PATTERN.test(specifier)) secondLibrary.push(rel(file) + " → " + specifier);
+      if (ICON_LIBRARY_PATTERN.test(specifier) || isBareIconSpecifier(specifier)) {
+        secondLibrary.push(rel(file) + " → " + specifier);
+      }
     }
     if (/<svg[\s>]/.test(text)) selfDrawn.push(rel(file));
   }
   const pkg = JSON.parse(read("package.json"));
   const dependencyNames = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
   const iconDependencies = dependencyNames.filter(
-    (name) => /icon/i.test(name) && name !== "lucide-react",
+    (name) => /icon|feather/i.test(name) && name !== "lucide-react",
   );
   expect(
     secondLibrary.length === 0 && iconDependencies.length === 0,

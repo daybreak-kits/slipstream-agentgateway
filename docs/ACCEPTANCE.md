@@ -48,7 +48,7 @@
 | 12 | 用户（seed 口径）：username/password_hash 非空且能登录（同矩阵 #1，seed 侧） | pytest `test_user_accounts.py::test_every_seeded_user_has_credentials_and_can_log_in` + `test_seed_demo_multikey.py` | PASS |
 | 13 | 厂商（全仓口径）：API/DB/seed/文档不再出现 vendor 字段、vendors 路由或 vendor_name；缓存价按 upstream_model_id | pytest `test_no_vendor_dimension.py` + `test_seed_billing_golden.py` + 全仓 grep（票 14 §9.4 术语门禁 + 人工 grep） | PASS |
 | 14 | 脏字段：去左线后保留「已修改」文字/图标与恢复入口，键盘可操作；脏/净切换元素位置和尺寸不变 | `w7_dirty_field.mjs`（9 用例，含零位移对比） | PASS |
-| 15 | 登录渐变：浅/深主题截图可见但不压文字；DESIGN-AUDIT §20 门禁通过 | `w7_login_gradient.mjs`（12 用例：存在/可见/克制/层次/静态/可读/零位移）+ `check-ui-foundation` 登录断言 | PASS |
+| 15 | 登录渐变：浅/深主题截图可见但不压文字；DESIGN.md §20 门禁通过 | `w7_login_gradient.mjs`（12 用例：存在/可见/克制/层次/静态/可读/零位移）+ `check-ui-foundation` 登录断言 | PASS |
 | 16 | 响应式/主题：无文档级横向溢出；登录渐变不遮挡输入；深色对比度通过 | `responsive_matrix.mjs`（五档 70/0）+ `w7_login_gradient.mjs` 375/768/1440 零位移用例 | PASS |
 
 运行（票 14 复跑口径，全部隔离端口，不碰 3700/3600）：

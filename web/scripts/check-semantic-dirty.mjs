@@ -11,7 +11,8 @@
  *   G-04 部分  原生控件：行内编辑流等处不得手写 <button>（规范 0.3、7.9、18.2；不是全站扫描）
  *   G-05 部分  图标按钮 aria-label 与 outline:none：只覆盖关键控件（规范 15.2、15.4）
  *   G-06 部分  label 与禁用原因：只覆盖冷却面板、受保护账号、只读原因等具体位置（规范 7.5、12）
- *   toast 时长与关闭按钮：规范 10.2、ADR-052（不在 19.4 的 G 编号里；取值见 DESIGN.md 第 7 节）
+ *   toast 时长与关闭按钮：规范 10.2、ADR-052（不在 19.4 的 G 编号里；取值见 DESIGN.md 第 7 节；
+ *     notify 的接线行为由 src/lib/notify.test.ts 的 vitest 行为断言覆盖，本脚本只保留 Toaster 接线）
  *
  * 用法：node scripts/check-semantic-dirty.mjs
  */
@@ -38,16 +39,6 @@ const expect = (condition, message) => {
 const includesAll = (haystack, needles, label) => {
   const missing = needles.filter((needle) => !haystack.includes(needle));
   expect(missing.length === 0, label + " 缺少：" + missing.join("、"));
-};
-
-/** 取 notify.ts 的 Object.assign 里某个方法的源码片段（到下一个方法或对象结尾）。 */
-const toastMethod = (source, name) => {
-  const lines = source.split("\n");
-  const start = lines.findIndex((line) => line.startsWith("  " + name + ":"));
-  if (start < 0) return "";
-  let end = start + 1;
-  while (end < lines.length && !/^ {2}\w+:/.test(lines[end]) && !lines[end].startsWith("})")) end += 1;
-  return lines.slice(start, end).join("\n");
 };
 
 // ---------- 1. 语义 token（index.css） ----------
@@ -378,27 +369,9 @@ check("toast-policy：常规 3s、错误与警示 8s、右上且避开顶栏、�
   expect(forcedShort.closeButton === true, "调用方不能关掉关闭按钮");
 });
 
-check("接线：notify 与 Toaster 都用 toast-policy，Toaster 位置/时长来自常量", () => {
-  const notify = read("src/lib/notify.ts");
-  includesAll(notify, ['from "@/lib/toast-policy"', "withToastDefaults"], "lib/notify.ts");
-  expect(!notify.includes("...options }"), "旧实现允许调用方覆盖 duration，必须移除");
-  const errorToast = toastMethod(notify, "error");
-  const warningToast = toastMethod(notify, "warning");
-  expect(
-    errorToast.includes('withToastDefaults(options, "error")'),
-    "错误类提示必须走 8 秒分支（withToastDefaults 第二参数 error），实际：\n" + errorToast,
-  );
-  expect(
-    warningToast.includes('withToastDefaults(options, "error")'),
-    "警示类提示必须走 8 秒分支（withToastDefaults 第二参数 error），实际：\n" + warningToast,
-  );
-  for (const method of ["success", "info"]) {
-    const body = toastMethod(notify, method);
-    expect(
-      body.includes("withToastDefaults(options)") && !body.includes('"error"'),
-      method + " 必须保持常规 3 秒（不得传 error 分支），实际：\n" + body,
-    );
-  }
+// notify 的 error/warning 分支由 src/lib/notify.test.ts 的 vitest 行为断言覆盖
+// （规范 19.4、ADR-052 决策 5：不再新增对源码字符串的断言）；这里只钉 Toaster 的接线。
+check("接线：Toaster 的位置/时长来自 toast-policy 常量（notify 行为见 src/lib/notify.test.ts）", () => {
   const sonner = read("src/components/ui/sonner.tsx");
   includesAll(
     sonner,
@@ -1471,7 +1444,7 @@ check("member-chip：成员名统一「上游渠道/模型」，按 priority 分
   expect(chip.memberLayers([], labelOf, "failover").length === 0, "空成员不能凭空造层");
 });
 
-check("member-chip：conditional 顺序/末位兜底与候选按上游渠道分组搜索", async () => {
+check("member-chip：conditional 顺序、末位兜底与多密钥提示", async () => {
   const chip = await load("/src/components/models/member-chip.ts");
   const labelOf = chip.memberLabeler(chipUpstreamModels, new Map());
   const chips = chip
