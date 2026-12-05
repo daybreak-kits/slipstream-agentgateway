@@ -58,5 +58,14 @@
 
 用户裁定按既定黄色语义色走：`web/src/components/ui/status-icon.tsx` 的 `STATUS_TONES.cooling` 由 info 改 warning（与行底色 `modelRowTone`、协作徽章 `availabilityTone` 一致），standby 仍中性灰；`web/scripts/check-ui-foundation.mjs` 断言同步改为 `text-warning-text`。
 
-**门禁**：affected pytest 全绿（`test_model_management_api.py`、`test_public_model_upstream_cascade.py` 等 6 个文件）；cd web 的 typecheck/lint/vitest（77 files / 586 tests）/check-ui-foundation 145/145/check-semantic-dirty 50/50 全绿；整批 `ops/verify.sh` 见部署回执。
+**门禁与验收（2026-12-05）**
+
+- 定向：affected pytest 6 个文件全绿；cd web 的 typecheck / lint / vitest（77 files / 586 tests）/ check-ui-foundation 145/145 / check-semantic-dirty 50/50 全绿。
+- 整批 `ops/verify.sh`（default，HEAD=5cbb62a）：**20/20 PASS**，其中 backend-pytest 935s、frontend-test 11s、frontend-build 10s。
+- 部署 3700（`docker compose -p slipstream-git` 重建，health 200，配置 valid）后 Playwright 实测：
+  - 上游模型表「公开状态」列实为「● 公开 + 显式隐藏按钮」；点隐藏 → 行变「● 仅内部 + 公开按钮」，公开模型页被连带关闭的自动行显示「启用」（即已关闭）；点公开 → 恢复公开、自动行回到启用。全程 0 console error。
+  - 冷却图标 class 含 `text-warning-text`、悬浮「冷却中，2026-12-05 11:14:51 后解除」；单条 PATCH 冷却版本 +1、解除后 state=normal 版本再 +1。
+  - 审计页第一行 API 返回 `2026-12-04T22:07:03.871Z` → 页面显示 `2026-12-05 06:07:03`（+8h，时差已修）。
+  - `/dashboard`、`/models`（三个页签）、`/logs`、`/audits`、`/users`、`/upstreams`、`/settings` 九页 console 0 error。
+- 证据截图：`.scratch/shots/public-toggle.png`（隐藏/公开按钮）、`.scratch/shots/cooling-tone.png`（琥珀冷却图标与行底色）、`.scratch/shots/logs-order.png`（新列顺序）。
 

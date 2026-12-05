@@ -56,6 +56,7 @@
 - `web/src/lib/icons.ts` 的 `ACTION_ICONS` / `ACTION_TONES` 新增 `publish: Globe/success`、`unpublish: EyeOff/warning`（Eye 已被「查看」占用）。
 - 两处公开状态列宽 9rem → 11rem。
 - 接口、动作、批量请求体形状全部不变；`PublicStateBatchButtons` 未动。
+- 3700 实测：qwen-flash 点「隐藏」→ 行变「仅内部」、公开模型页 `qianxin/qwen-flash` 自动行变「启用」（已关闭）；点「公开」→ 行恢复、自动行恢复启用。
 
 偏差与已知：
 

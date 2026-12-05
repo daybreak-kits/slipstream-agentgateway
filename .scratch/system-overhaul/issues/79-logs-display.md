@@ -40,3 +40,5 @@
 ## 补充（2026-12-05，用户在看板验收时顺带提的）
 
 数值列顺序改为 **费用 → 词元 → 输出速度 → 耗时**（原为 …词元、费用、耗时、输出速度）。`buildLogColumns` 里 tokens 列从基础数组移到条件 money 之后统一 push（tokens、throughput、duration、actions），`LOG_COLUMN_LABELS` 同步重排；`columns.test.ts` 的列顺序断言与用例名同步更新。
+
+部署 3700 实测表头：日期时间 / 模型 / 用户 / 密钥 / **费用 / 词元 / 输出速度 / 耗时** / 查看详情；首行金额 `$0.069733`（6 位去尾零）、输出速度 `286 t/s`；`/logs` 主容器 836/836 一屏。截图 `.scratch/shots/logs-order.png`。
