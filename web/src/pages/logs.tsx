@@ -96,10 +96,10 @@ export const LOG_COLUMN_LABELS: Record<string, string> = {
   model: "模型",
   user: "用户",
   key: "密钥",
-  tokens: "词元",
   money: "费用",
-  duration: "耗时",
+  tokens: "词元",
   throughput: "输出速度",
+  duration: "耗时",
 };
 function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
   const built = buildLogQuery(draft);
@@ -751,33 +751,6 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         </span>
       ),
     },
-    {
-      id: "tokens",
-      header: () => <SortHeader label="词元" field="total_tokens" sort={sort} onSort={onSort} />,
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
-        const item = row.original;
-        const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
-        const cacheFraction = cacheHitFraction(
-          item.input_tokens,
-          item.cache_read_tokens,
-          item.cache_write_tokens,
-        );
-        return (
-          <div className="whitespace-nowrap tnum">
-            <p className="text-2sm text-body">
-              入{fmtInt(item.input_tokens)} / 出{fmtInt(item.output_tokens)}
-            </p>
-            <p className="mt-0.5 text-2xs text-faint">
-              {cacheFraction === null
-                ? "无缓存"
-                : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheFraction)}
-            </p>
-          </div>
-        );
-      },
-    },
   ];
 
   if (canCost || canSpend) {
@@ -814,6 +787,49 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
 
   columns.push(
     {
+      id: "tokens",
+      header: () => <SortHeader label="词元" field="total_tokens" sort={sort} onSort={onSort} />,
+      enableSorting: false,
+      meta: { numeric: true, align: "left" },
+      cell: ({ row }) => {
+        const item = row.original;
+        const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
+        const cacheFraction = cacheHitFraction(
+          item.input_tokens,
+          item.cache_read_tokens,
+          item.cache_write_tokens,
+        );
+        return (
+          <div className="whitespace-nowrap tnum">
+            <p className="text-2sm text-body">
+              入{fmtInt(item.input_tokens)} / 出{fmtInt(item.output_tokens)}
+            </p>
+            <p className="mt-0.5 text-2xs text-faint">
+              {cacheFraction === null
+                ? "无缓存"
+                : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheFraction)}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      // W11 票 79：输出速度 = 输出词元 ÷（请求耗时 − 首字耗时），后端已算好 throughput_tps；
+      // 非流式/缺首字耗时时为 null，显示「-」而不是 0。
+      id: "throughput",
+      header: "输出速度",
+      enableSorting: false,
+      meta: { numeric: true, align: "left" },
+      cell: ({ row }) => (
+        <span
+          className="whitespace-nowrap tnum text-2sm text-body"
+          title="输出速度 = 输出词元 ÷（请求耗时 − 首字耗时）"
+        >
+          {fmtThroughputRate(row.original.throughput_tps)}
+        </span>
+      ),
+    },
+    {
       id: "duration",
       header: () => <SortHeader label="耗时" field="duration_ms" sort={sort} onSort={onSort} />,
       enableSorting: false,
@@ -840,22 +856,6 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
           </div>
         );
       },
-    },
-    {
-      // W11 票 79：输出速度 = 输出词元 ÷（请求耗时 − 首字耗时），后端已算好 throughput_tps；
-      // 非流式/缺首字耗时时为 null，显示「-」而不是 0。
-      id: "throughput",
-      header: "输出速度",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => (
-        <span
-          className="whitespace-nowrap tnum text-2sm text-body"
-          title="输出速度 = 输出词元 ÷（请求耗时 − 首字耗时）"
-        >
-          {fmtThroughputRate(row.original.throughput_tps)}
-        </span>
-      ),
     },
     {
       id: "actions",

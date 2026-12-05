@@ -93,17 +93,17 @@ afterEach(() => {
 });
 
 describe("日志表格列（W11 票 79）", () => {
-  it("输出速度列在耗时之后，并登记列设置标签", () => {
+  it("数值列顺序是费用、词元、输出速度、耗时，并登记列设置标签", () => {
     expect(LOG_COLUMN_LABELS.throughput).toBe("输出速度");
     expect(columns().map((column) => column.id)).toEqual([
       "datetime",
       "model",
       "user",
       "key",
-      "tokens",
       "money",
-      "duration",
+      "tokens",
       "throughput",
+      "duration",
       "actions",
     ]);
   });

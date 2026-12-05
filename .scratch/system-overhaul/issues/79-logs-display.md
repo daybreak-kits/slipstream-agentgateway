@@ -36,3 +36,7 @@
 - npx tsc --noEmit exit 0；改动文件 npx eslint exit 0。
 - 断言覆盖：13450 micro → 0.01345 美元、整分 → 0.01、42.3 t/s、无吞吐 -、列顺序（…耗时,输出速度,详情）、抽屉与表格同字符串。
 - 部署后浏览器复核（金额列/抽屉/输出速度列可见且可隐藏）留在整批 3700 验收时做。
+
+## 补充（2026-12-05，用户在看板验收时顺带提的）
+
+数值列顺序改为 **费用 → 词元 → 输出速度 → 耗时**（原为 …词元、费用、耗时、输出速度）。`buildLogColumns` 里 tokens 列从基础数组移到条件 money 之后统一 push（tokens、throughput、duration、actions），`LOG_COLUMN_LABELS` 同步重排；`columns.test.ts` 的列顺序断言与用例名同步更新。
