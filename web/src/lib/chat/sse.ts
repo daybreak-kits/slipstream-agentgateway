@@ -13,6 +13,8 @@ import type { ChatMessagePayload, ChatUsage, ThinkingCarrier } from "./types";
 /** 一帧 SSE 能产出的全部事件；sendTurn 按事件累积，mock 也按同一事件集断言。 */
 export type ChatEvent =
   | { type: "request-id"; requestId: string }
+  // 上游实际响应的模型名（多上游路由时与请求的公开模型不同），每帧都带。
+  | { type: "response-model"; model: string }
   | { type: "content"; delta: string }
   | { type: "reasoning"; delta: string; carrier: ThinkingCarrier }
   | { type: "usage"; usage: ChatUsage }
@@ -44,6 +46,9 @@ export function interpretSseData(data: string): ChatEvent[] {
   const events: ChatEvent[] = [];
   if (typeof payload.id === "string" && payload.id) {
     events.push({ type: "request-id", requestId: payload.id });
+  }
+  if (typeof payload.model === "string" && payload.model) {
+    events.push({ type: "response-model", model: payload.model });
   }
   const choices = Array.isArray(payload.choices) ? payload.choices : [];
   const choice = (choices[0] ?? {}) as Record<string, unknown>;

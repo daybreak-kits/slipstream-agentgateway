@@ -78,6 +78,21 @@ describe("SSE 解析：事件集覆盖 content/reasoning/usage/finish/done/error
     expect(crlf.map((event) => event.type)).toEqual(["request-id", "content", "done"]);
   });
 
+  it("模型帧 → response-model 事件：请求的公开模型与上游响应模型可区分", async () => {
+    const events = await collect([
+      frame({ id: "req_4", model: "glm-5.3-flash", choices: [{ delta: { content: "答" } }] }),
+    ]);
+    expect(events).toEqual([
+      { type: "request-id", requestId: "req_4" },
+      { type: "response-model", model: "glm-5.3-flash" },
+      { type: "content", delta: "答" },
+    ]);
+    // 没有 model 字段的旧端点不产生该事件。
+    expect(interpretSseData(JSON.stringify({ id: "r", choices: [] }))).toEqual([
+      { type: "request-id", requestId: "r" },
+    ]);
+  });
+
   it("坏 JSON 静默忽略；上游 error 帧转成 error 事件", async () => {
     expect(await collect(["data: {oops}\n\n"])).toEqual([]);
     expect(

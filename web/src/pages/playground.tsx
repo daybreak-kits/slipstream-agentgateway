@@ -327,6 +327,7 @@ export function PlaygroundPage() {
           content: outcome.content,
           reasoning: outcome.reasoning,
           thinkingLabel: outcome.thinkingLabel ?? undefined,
+          responseModel: outcome.responseModel ?? undefined,
           requestId: outcome.requestId,
           usage,
           streaming: false,

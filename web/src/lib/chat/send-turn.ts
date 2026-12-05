@@ -54,7 +54,10 @@ export interface ChatTurnOutcome {
   reasoning: string;
   /** 思考块标记；只有 done 且确实有思考时非空。 */
   thinkingLabel: string | null;
+  /** 请求的公开模型（对外别名）。 */
   model: string;
+  /** 上游实际响应的模型名；没收到 model 帧（如旧端点）时为 null。 */
+  responseModel: string | null;
   requestId: string;
   /** 首字耗时（毫秒）；一条正文都没收到时为 null。 */
   ttftMs: number | null;
@@ -168,6 +171,7 @@ export async function sendTurn(
   let finishReason: string | null = null;
   let usage: ChatUsage | null = null;
   let requestId = "";
+  let responseModel: string | null = null;
   let sawDone = false;
 
   const partial = () => ({
@@ -184,6 +188,9 @@ export async function sendTurn(
       switch (event.type) {
         case "request-id":
           requestId = event.requestId;
+          break;
+        case "response-model":
+          responseModel = event.model;
           break;
         case "content":
           if (ttftMs === null) ttftMs = elapsedMs(started);
@@ -218,6 +225,7 @@ export async function sendTurn(
       reasoning: live.reasoning,
       thinkingLabel: null,
       model,
+      responseModel,
       requestId,
       ttftMs,
       elapsedMs: elapsedMs(started),
@@ -249,6 +257,7 @@ export async function sendTurn(
         resultCarrier,
       )?.label ?? null,
     model,
+    responseModel,
     requestId,
     ttftMs,
     elapsedMs: duration,

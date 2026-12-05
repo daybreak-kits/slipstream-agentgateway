@@ -239,7 +239,16 @@ export function MessageList({
           >
             <div className="flex w-full items-center gap-2 text-2xs text-faint">
               <span className="font-medium text-body">{isUser ? "你" : "助手"}</span>
-              {message.model ? <span className="tnum">{message.model}</span> : null}
+              {message.model ? (
+                <span className="tnum" title="请求的公开模型">
+                  请求 <span className="text-body">{message.model}</span>
+                </span>
+              ) : null}
+              {message.responseModel ? (
+                <span className="tnum" title="上游实际响应的模型">
+                  响应 <span className="text-body">{message.responseModel}</span>
+                </span>
+              ) : null}
               {message.streamed ? <Badge tone="info">流式</Badge> : null}
               {!isUser && message.usage && !message.streamed ? (
                 <Badge tone="neutral">整段</Badge>
@@ -254,7 +263,7 @@ export function MessageList({
                   className="max-w-40 truncate font-mono text-[10px] text-faint"
                   title={message.requestId}
                 >
-                  请求 {message.requestId.slice(0, 12)}
+                  请求编号 {message.requestId.slice(0, 12)}
                 </span>
               ) : null}
               <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">

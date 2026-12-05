@@ -24,7 +24,11 @@ function fakeTransport(frames: string[], captured: Captured[]): ChatStreamTransp
 }
 
 const DONE_FRAMES = [
-  frame({ id: "req_1", choices: [{ delta: { reasoning_content: "先想" } }] }),
+  frame({
+    id: "req_1",
+    model: "glm-5.3-flash",
+    choices: [{ delta: { reasoning_content: "先想" } }],
+  }),
   frame({ id: "req_1", choices: [{ delta: { content: "你" } }] }),
   frame({ id: "req_1", choices: [{ delta: { content: "好" } }] }),
   frame({
@@ -68,6 +72,9 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     expect(outcome.reasoning).toBe("先想");
     expect(outcome.thinkingLabel).toBe("reasoning_effort=high");
     expect(outcome.requestId).toBe("req_1");
+    // 请求的是公开模型 flagship，上游实际响应 glm-5.3-flash（多上游路由）。
+    expect(outcome.model).toBe("flagship");
+    expect(outcome.responseModel).toBe("glm-5.3-flash");
     expect(outcome.ttftMs).not.toBeNull();
     expect(outcome.elapsedMs).toBeGreaterThanOrEqual(0);
     expect(outcome.finishReason).toBe("stop");
@@ -110,6 +117,7 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
       fakeTransport(frames, []),
     );
     expect(outcome.status).toBe("done");
+    expect(outcome.responseModel).toBeNull();
     expect(outcome.usage?.estimated).toBe(true);
     expect(outcome.usage?.promptTokens).toBeGreaterThan(0);
     expect(outcome.usage?.completionTokens).toBe(1);

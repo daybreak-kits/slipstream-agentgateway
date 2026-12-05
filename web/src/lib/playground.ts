@@ -141,7 +141,10 @@ export interface PlaygroundMessage {
   id: string;
   role: "system" | "user" | "assistant";
   content: string;
+  /** 请求的公开模型（对外别名）。 */
   model?: string;
+  /** 上游实际响应的模型名（多上游路由时与 model 不同）。 */
+  responseModel?: string;
   createdAt: number;
   /** 助手消息仍在流式接收中。 */
   streaming?: boolean;
