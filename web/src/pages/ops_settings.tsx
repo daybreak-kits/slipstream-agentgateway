@@ -299,7 +299,7 @@ function ConnectionSection({
             默认值不落库：用户平台只在显式配置公网地址时写入 gateway_base_url。
             {dataPlanePortCopy("reset-note")}
             端口为 0 或缺失表示基座网关未启用（外部基座网关），页面不会生成 host:0。
-            同一份设置被连接密钥页、概览页与客户端配置示例统一读取。
+            同一份设置被连接密钥页、快速上手页与客户端配置示例统一读取。
           </p>
         </SettingsTile>
       </SettingsGrid>

@@ -133,7 +133,7 @@ export function GlobalSearch() {
         id: "upstream-model-" + row.id,
         label: row.name,
         detail: [row.upstream_name, row.model_type].filter(Boolean).join(" · "),
-        path: "/models",
+        path: "/models?tab=upstream",
         keywords: [row.name, row.upstream_name, row.model_type].filter(Boolean).join(" "),
       })),
     },

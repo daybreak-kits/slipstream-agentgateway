@@ -13,7 +13,7 @@ export function NotFoundPage() {
         <p className="text-2xs text-faint">地址可能写错，或该页面尚未上线。</p>
         <div className="flex items-center justify-center gap-2 pt-1">
           <Button asChild size="sm">
-            <Link to="/">返回概览</Link>
+            <Link to="/">返回快速上手</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/dashboard">查看看板</Link>

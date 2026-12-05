@@ -493,7 +493,7 @@ export function PublicModelsTab() {
           emptyDescription={
             autoGroupVisible(autoCount)
               ? "自动注册的直连别名在下方「自动注册」组里；手工公开模型是对外发放的别名，由上游模型组成并配价。"
-              : "公开模型是对外发放的别名，由上游模型组成并配价；先在「上游模型」页登记模型，再新建公开模型。"
+              : "公开模型是对外发放的别名，由上游模型组成并配价；先在「模型管理 › 上游模型」页签登记模型，再新建公开模型。"
           }
           emptyAction={
             canCreate ? (

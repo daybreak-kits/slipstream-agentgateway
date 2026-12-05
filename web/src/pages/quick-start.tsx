@@ -86,7 +86,7 @@ function DefaultPasswordNotice() {
       <span>
         安全提醒：管理员还在用默认口令 admin。请到{" "}
         <Link className="underline underline-offset-2 hover:no-underline" to="/settings/profile">
-          用户设置 · 修改密码
+          用户设置 › 个人资料 › 修改密码
         </Link>{" "}
         改掉它；改完这条提示会自动消失，不强制。
       </span>

@@ -71,6 +71,6 @@ export function Chips({ items }: { items: readonly string[] | undefined }) {
 export function DirtyHint({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页级动作条。</p>
+    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页面顶部的「校验 / 保存」。</p>
   );
 }

@@ -54,4 +54,4 @@ export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
 
 /** 上游自己回答了但不可用（discover.status !== "ok"）时的下一步建议。 */
 export const DISCOVER_UPSTREAM_REJECTED_NEXT =
-  "检查基础地址、上游密钥与网络出口；需要代理时先在运营设置里配好，再回来拉取。";
+  "检查基础地址、上游密钥与网络出口；需要代理时由部署侧配好出网（系统没有代理设置项），再回来拉取。";

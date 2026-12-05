@@ -66,7 +66,7 @@ export function DashboardPage() {
             {currency ? ` · 金额币种 ${currency}` : ""}
             {timezone ? ` · 时区 ${timezone}` : ""}
             <span className="block text-2xs text-faint">
-              数据随用量回流更新（默认 10 秒，可在运营设置调整）。
+              数据随用量回流更新（默认 10 秒，可在「运营设置 › 系统参数」调整）。
             </span>
           </>
         }

@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Coins, Monitor, Moon, Palette, Save, Sun, UserRound } from "lucide-react";
+import { Check, Coins, KeyRound, Monitor, Moon, Palette, Save, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { roleHint, roleLabel } from "@/components/governance/roles";
+import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { fmtInt, fmtMoney, fmtMs } from "@/lib/format";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +46,7 @@ function ProfileSection() {
   const { me, isPending } = usePermissions();
   const saveProfile = useSaveProfile();
   const [name, setName] = useState("");
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     if (me?.name) setName(me.name);
@@ -118,6 +120,22 @@ function ProfileSection() {
           <Badge tone="primary">{roleLabel(current.role)}</Badge>
           <span className="text-2xs text-faint">{roleHint(current.role)}</span>
         </div>
+      </SettingsTile>
+      <SettingsTile
+        title="修改密码"
+        hint="验证当前口令后设置新口令；保存后其他设备的会话全部吊销，当前会话保留。"
+      >
+        <p className="text-2xs text-faint">口令不会回显；改密与顶栏用户菜单是同一对话框。</p>
+        <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
+          <KeyRound className="h-3.5 w-3.5" />
+          修改密码
+        </Button>
+        <ChangePasswordDialog
+          open={passwordOpen}
+          mode="self"
+          userName={current.name || current.username}
+          onClose={() => setPasswordOpen(false)}
+        />
       </SettingsTile>
       <SettingsTile title="会话" hint="httpOnly 会话，退出登录即撤销。">
         <p className="text-2xs text-faint">当前身份</p>
@@ -218,6 +236,7 @@ function SpendSection() {
     ...queryOptions.list(),
   });
   const stats = spend.data?.summary;
+  const canSeeBills = can("users:read");
   const showCost = can("billing:cost") && stats?.cost_micro !== undefined;
   const showMargin = can("billing:cost") && stats?.margin_micro !== undefined;
 
@@ -285,10 +304,23 @@ function SpendSection() {
           </p>
         </SettingsTile>
       )}
-      <SettingsTile title="完整账单" hint="按时间范围与子树切换查看。">
-        <Link to="/users" className="text-2sm text-primary hover:underline">
-          去账单页查看 →
-        </Link>
+      <SettingsTile
+        title="完整账单"
+        hint={
+          canSeeBills
+            ? "按时间范围与子树切换查看。"
+            : "流水在用户管理里，只对具备 users:read 的账号开放。"
+        }
+      >
+        {canSeeBills ? (
+          <Link to="/users" className="text-2sm text-primary hover:underline">
+            去用户管理查看流水 →
+          </Link>
+        ) : (
+          <p className="text-2xs text-faint">
+            当前账号没有查看账单流水的权限；上面三项近 30 天汇总就是你的花费口径。
+          </p>
+        )}
       </SettingsTile>
       <SettingsTile
         title="口径说明"

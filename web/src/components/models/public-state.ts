@@ -63,7 +63,7 @@ export interface PublicStateControl {
 }
 
 const NO_PERMISSION = "需要公开模型写权限（public_models:write）才能切换公开状态";
-const CUSTOM_REASON = "直连别名已被删除或改造成多成员组合，没有可切换对象；去「公开模型」页管理";
+const CUSTOM_REASON = "直连别名已被删除或改造成多成员组合，没有可切换对象；可在「模型管理 › 公开模型」页签管理";
 const MODEL_OFF_REASON = "上游模型未启用，先启用它再切换公开状态";
 const UPSTREAM_OFF_REASON = "上游渠道未启用，先启用所属上游渠道再切换公开状态";
 

@@ -117,7 +117,7 @@ export function CreateUserDialog({
           <DialogHeader>
             <DialogTitle>新建用户</DialogTitle>
             <DialogDescription>
-              创建成功后会生成 12 位随机初始密码，仅弹窗展示一次；登录帐户创建后不可修改。
+              创建成功后会生成 12 位随机初始密码，仅弹窗展示一次；登录名创建后不可修改，初始密码可随时在用户管理或用户设置里改。
             </DialogDescription>
           </DialogHeader>
 

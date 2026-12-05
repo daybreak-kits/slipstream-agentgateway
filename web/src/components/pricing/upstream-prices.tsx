@@ -721,7 +721,7 @@ export function UpstreamPricesSection() {
                 </Button>
               ) : (
                 <Button variant="outline" size="sm" asChild>
-                  <Link to="/models">去登记模型</Link>
+                  <Link to="/models?tab=upstream">去登记模型</Link>
                 </Button>
               )
             }
