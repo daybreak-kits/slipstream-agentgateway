@@ -73,7 +73,6 @@ METRIC_ALIASES = {
     "charge": "charge_micro",
     "charge_micro": "charge_micro",
 }
-_MONEY_METRICS = frozenset({"cost_micro", "charge_micro"})
 _RANGE_DAYS = {"7d": 7, "30d": 30, "365d": 365}
 _OTHER_PREFIX = "other:"
 _FLOW_STAGES: tuple[tuple[str, str], ...] = (

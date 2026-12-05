@@ -50,8 +50,6 @@ from l06_api.report_schemas import (
 
 router = APIRouter(tags=["reports"])
 
-_METRICS = ("requests", "input_tokens", "output_tokens", "cost_micro", "charge_micro")
-
 
 def _cache_key(
     route: str, principal: auth.Principal, visible: frozenset[str] | None, **params: object

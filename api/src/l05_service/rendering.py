@@ -47,7 +47,6 @@ from l02_domain.validation import validate_gateway_ir
 from l03_adapters.spi import CredentialFile, DataPlaneAdapter
 from l04_repo.orm import (
     ApiKeyORM,
-    ConfigRevisionORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
@@ -326,24 +325,3 @@ def _access_log_spec(session: Session) -> AccessLogSpec:
     if mode.strip() not in ACCESS_LOG_LLM_MODES:
         mode = "metadata"
     return AccessLogSpec(database_url="", llm=mode.strip())
-
-
-def apply_configuration(
-    session: Session, *, adapter: DataPlaneAdapter, operator: str = "", reason: str = ""
-) -> ConfigRevisionORM:
-    """Deprecated entry point; new code uses Rollout.apply directly."""
-    from l05_service.rollout import Rollout
-
-    row = Rollout(session, adapter).apply(operator, reason=reason)
-    if row is None:  # pragma: no cover - the default "raise" policy never returns None
-        raise AppError(ErrorCode.APPLY_FAILED, "配置下发失败")
-    return row
-
-
-def rollback_to_revision(
-    session: Session, *, adapter: DataPlaneAdapter, revision_id: str, operator: str = ""
-) -> ConfigRevisionORM:
-    """Deprecated entry point; new code uses Rollout.rollback directly."""
-    from l05_service.rollout import Rollout
-
-    return Rollout(session, adapter).rollback(revision_id, operator)

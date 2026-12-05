@@ -101,20 +101,6 @@ class User:
 
 
 @dataclass(frozen=True, slots=True)
-class ClientApiKey:
-    """Hash-only for the data plane (ADR-008); status is active|disabled."""
-
-    id: str
-    user_id: str
-    prefix: str
-    key_hash: str
-    key_enc: str = ""
-    key_suffix: str = ""
-    status: str = "active"
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class AvailabilityRule:
     """One unavailability measure over a scope (ADR-004: single table, two kinds)."""
 

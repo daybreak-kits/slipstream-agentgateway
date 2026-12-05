@@ -50,11 +50,9 @@ from l01_core.settings import get_settings
 from l02_domain.ir import (
     CorsPolicySpec,
     GatewayIR,
-    HeaderRule,
     McpSpec,
     PromptCachingSpec,
     PromptGuardSpec,
-    TransformsSpec,
     sort_targets,
 )
 from l02_domain.retry_codes import expand_retry_codes
@@ -94,21 +92,6 @@ TRANSFORMS_NOTE = (
     "header rules on llm.models[].responseHeaders; only the global "
     "llm.policies.transformations surface carries conditional rows"
 )
-
-
-def with_default_actions(transforms: TransformsSpec | None) -> TransformsSpec:
-    """Compose ADR-010 default response-header deletes onto stored rules."""
-    spec = transforms if transforms is not None else TransformsSpec()
-    builtins = (
-        HeaderRule(op="delete", name="server"),
-        HeaderRule(op="delete", name="x-powered-by"),
-    )
-    return TransformsSpec(
-        request_headers=spec.request_headers,
-        request_body=spec.request_body,
-        response_headers=spec.response_headers + builtins,
-        response_body=spec.response_body,
-    )
 
 
 def _render_cors(cors: CorsPolicySpec) -> dict:

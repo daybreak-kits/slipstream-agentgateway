@@ -14,13 +14,10 @@ from typing import Literal, get_args
 
 IR_VERSION = "v2"
 
-HEADER_SEGMENTS = ("request_headers", "response_headers")
-BODY_SEGMENTS = ("request_body", "response_body")
 # ADR-009: one verb set shared by all four segments (set/add/remove/rename are gone).
-#: Transform vocabulary; the literal types are the source, the tuples are derived
-#: so response schemas and the compiler cannot drift from the wire type.
+#: The literal types are the single source for the vocabulary; tuples below are
+#: derived from them so response schemas and the compiler cannot drift from the wire.
 TransformSegment = Literal["request_headers", "request_body", "response_headers", "response_body"]
-TRANSFORM_SEGMENTS: tuple[str, ...] = get_args(TransformSegment)
 TransformOp = Literal[
     "create",
     "update",
