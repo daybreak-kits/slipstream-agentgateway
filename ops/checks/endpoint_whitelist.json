@@ -16,7 +16,7 @@
     {
       "method": "GET",
       "path": "/api/v1/auth/me",
-      "reason": "界面已改走启动接口 GET /api/v1/bootstrap（票 66），这条路只剩运维冒烟 smoke_api.py、浏览器验收 acceptance_browser.mjs / w6_acceptance.mjs 与后端集成测试在探测会话；PATCH /api/v1/auth/me（改显示名）仍在用，所以路径保留。",
+      "reason": "界面已改走启动接口 GET /api/v1/bootstrap（票 66），这条路只剩运维冒烟 smoke_api.py、浏览器验收 acceptance_browser.mjs 与后端集成测试在探测会话；PATCH /api/v1/auth/me（改显示名）仍在用，所以路径保留。",
       "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
     }
   ]

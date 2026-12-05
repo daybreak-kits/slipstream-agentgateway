@@ -59,8 +59,8 @@ cd web && npm run build && node scripts/check-bundle.mjs && node scripts/check-u
 cd .. && node ops/checks/terminology_audit.mjs
 # 后端
 cd api && python -m ruff check . --no-cache && python -m pytest -q && python ../ops/contract/gen_ts.py --check
-# 响应式矩阵与六期回归
-cd .. && node ops/checks/responsive_matrix.mjs && node ops/checks/w6_acceptance.mjs
+# 响应式矩阵（W6 收官脚本 w6_acceptance.mjs 已归档到 docs/archive/checks/，不再随现行路由维护）
+cd .. && node ops/checks/responsive_matrix.mjs
 # W7 十脚本（各自默认隔离端口 3885 至 3907；自起 seed + uvicorn + 静态站点）
 for s in hover_info model_params member_table upstream_identity status_columns dirty_field logs_filters_attempts key_copy login_gradient dialog_keyboard; do node ops/checks/acceptance/w7_$s.mjs; done
 ```
@@ -141,7 +141,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 |---|---|---|---|---|---|
 | 1 | 管理台一眼是「驭流」品牌（图标/中文名/英文小字/页签标题/favicon） | 页面·术语 | `login.brand`；`terminology_audit` 的 title/logo 资产检查 | `login-brand.png`；audit stdout | ✅ |
 | 2 | 字号/间距/圆角/阴影/按钮/空态/提示符合旧 UI 规范 | 页面 | 手动：1440×900 逐页对照 `docs/archive/OLD-UI-SPEC.md` §2/§3；脚本只保证非白屏/无 NaN | 逐页截图 | 🟡（无自动视觉基线） |
-| 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游管理/公开模型/连接密钥/价目管理齐全）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
+| 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游渠道/连接密钥/模型管理齐全；价目为模型管理页签）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
 | 4 | 价目管理收进「系统」分组 | 页面 | 手动：侧栏分组标题与顺序（脚本只看名称，不看分组） | 侧栏截图 | ✅ 06 |
 | 5 | 可用性不单独成页，改在模型管理内 关闭/启用/冷却/解除 | 页面·权限 | `availability.removed`；手动在模型管理行操作 | `report.json` | ✅ 10 |
 | 6 | 关闭/启用/冷却/解除文案明确区分（不再叫封禁/解封） | 术语 | `terminology_audit` + 手动过模型管理操作菜单（五期已全部改称关闭/启用/冷却/解除，术语门禁清零） | grep 输出；截图 | ✅ 10 |
@@ -152,7 +152,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 | 11 | 公开模型支持 failover/weighted/conditional + 成员优先级/权重 | 页面·接口 | 手动：`/models/public/:id` 单页「成员编排」段（三模式 + priority/weight/when；W7 起已选成员表格、候选原位灰态） | 单页截图 | ✅ 05/10 |
 | 12 | 公开模型只展示按成员加权平均价（不可单独定价） | 页面 | 手动：公开模型价格列只读；API `/admin/public-models` 无单价写入字段 | 截图 + 接口 | ✅ 05 |
 | 13 | 每个上游模型一个倍率，卖价 = 成本 × 倍率 | 页面·接口 | 手动：上游模型编辑中的倍率；API 成本/花费对账 | 截图 + 接口 | ✅ 05 |
-| 14 | 价目管理合并上下游为一个界面 | 页面 | 手动：`/pricing` 单页三段（成本价/缓存价/公开模型售价）；旧 `/upstream-prices`、`/downstream-prices` 为重定向 | 截图 | ✅ 06 |
+| 14 | 价目管理合并上下游为一个界面 | 页面 | 手动：`/models?tab=pricing` 三段（成本价/缓存价/公开模型售价；W10 票62 起为模型管理页签）；旧 `/upstream-prices`、`/downstream-prices`、`/pricing` 均已删除（404，无重定向） | 截图 | ✅ 06 |
 | 15 | 看板有柱形图/面积图/分流图三个标签页 | 页面 | 手动：`/dashboard` 趋势卡切柱形/面积/分流图；另有 8 KPI 卡、延迟分位卡、热力图 | 截图；`dashboard.flow-hide` | ✅ 12/13 |
 | 16 | 柱形/面积右侧成员详情（成员/合计/占比、可隐藏恢复） | 页面 | 手动：`/dashboard` 趋势卡右侧成员列；成员可隐藏恢复 | 截图 | ✅ 12/13 |
 | 17 | 维度一次只看一个（综合模型/上游模型/上游渠道），指标可选 | 页面·接口 | 手动 + API `/admin/reports/trend` 的 `dimension/metric` | 截图 + 接口 | ✅ 12/13 |
@@ -164,7 +164,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 | 23 | 主题浅色/深色/跟随系统并持久化 | 页面 | 手动：顶栏主题切换 → 刷新后保持；查 `localStorage` 主题键 | 截图 | 🟡 |
 | 24 | 连接令牌页展示统一连接地址与我的密钥 | 页面 | `settings.ia` + 手动：`/client-keys`（连接密钥只在此页管理） | 截图 | ✅ 63 |
 | 25 | 代理用户创建下级用户并查看子树花费 | 权限·接口 | `agent.permissions`（`users:create`+`billing:subtree`、无 `billing:cost`）；手动 `/users` 新建 + `/settings/spend` 子树 | `report.json` | ✅ 04 |
-| 26 | 管理用户建/编辑自定义角色并分配权限 | 页面·接口 | 手动：`/roles` 角色与权限矩阵（`/admins` 旧入口重定向）；API `/admin/roles`、`/admin/permissions` | 截图 + 接口 | ✅ 03 |
+| 26 | 管理用户建/编辑自定义角色并分配权限 | 页面·接口 | 手动：`/users?tab=roles` 角色与权限矩阵（W10 票62 并页；`/roles`、`/admins` 旧入口已删除，404）；API `/admin/roles`、`/admin/permissions` | 截图 + 接口 | ✅ 03 |
 | 27 | 用户面板统一展示角色/父级/状态 | 页面 | 手动：`/users` 列表列（W7 起为 用户名称/登录帐户/角色/余额/密钥数/层级，无类型与状态列） | 截图 | 🟡（04） |
 | 28 | 所有权限后端强制执行，改前端/伪造头无法越权 | 权限·接口 | `user.api-permissions`（403 + 权限列表缺失）+ 手动：无 cookie curl `/admin/cost/entries` → 401 | `report.json`；curl 输出 | ✅ |
 | 29 | 真实用户名密码 + 会话登录 | 接口·错误态 | `login.admin`、`login.wrong-password`；手动：退出后回登录页、会话固定 7 天过期 | `report.json`；`login-wrong-password.png` | ✅ |
@@ -172,9 +172,9 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 | 31 | 运营设置子导航，未来可扩展 | 页面 | `settings.ia`：`/ops-settings/:section` 3 段子导航 | 截图 | ✅ 16 |
 | 32 | 表格成本/花费合成一列上下展示并自动算毛利 | 页面 | 手动：`/logs` 费用列两行（计费/成本）上下展示并算毛利 | 截图 | ✅ 13/14 |
 | 33 | 表格相似列合并（模型/路由、用量/费用） | 页面 | 手动：`/logs` 模型列两行、用量/费用两行 | 截图 | ✅ 13/14 |
-| 34 | 策略/护栏/MCP 可增删改并真实下发 AG | 页面·接口 | `admin.governance`（可打开且有编辑入口）、`api.switches`（GET 200）；手动 CRUD + 配置版本页确认 rollout | `report.json`；`/config-revisions` 截图 | 部分（CRUD 需 seed 环境手测） |
-| 35 | 护栏支持正则/敏感信息/外部审核/webhook 多层 | 页面 | 手动：`/guardrails`「添加规则/添加 webhook 审核」 | 截图 | 🟡 |
-| 36 | MCP 服务器可配 target 与基础策略 | 页面 | 手动：`/mcp`「新增服务器」（sse/stdio；http 置灰，见 DELIVERY §4.3） | 截图 | 🟡 |
+| 34 | 策略/护栏/MCP 可增删改并真实下发 AG | 页面·接口 | `admin.governance`（可打开且有编辑入口）、`api.switches`（GET 200）；手动 CRUD + 配置版本页签确认 rollout | `report.json`；`/gateway-policies?tab=revisions` 截图 | 部分（CRUD 需 seed 环境手测） |
+| 35 | 护栏支持正则/敏感信息/外部审核/webhook 多层 | 页面 | 手动：`/gateway-policies?tab=guardrails`「添加规则/添加 webhook 审核」 | 截图 | 🟡 |
+| 36 | MCP 服务器可配 target 与基础策略 | 页面 | 手动：`/gateway-policies?tab=mcp`「新增服务器」（sse/stdio；http 置灰，见 DELIVERY §4.3） | 截图 | 🟡 |
 | 37 | 请求级重试：AG 支持则开启，否则明示不支持 | 页面·术语 | 手动：策略页 retry 区可开关（ADR-024 已支持、默认关；codes 含 4xx 需成对健康表达式否则 422） | 截图 + 文档 | ✅ 37 |
 | 38 | 优先级显示 AG 原值并注明「数值小优先」 | 术语·页面 | 手动：公开模型单页成员编排段注释（数值小优先） | 单页截图 | ✅ 10 |
 | 39 | 参数面板一行 3 个且一屏看全 | 页面 | 手动：1440×900 截图评估 | `playground-params.png` | 🟡 |
@@ -217,7 +217,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 
 ### 5.4 账号、权限与设置（Story 22 至 31、46）
 
-1. `/admins`：内置角色不可删；可新建自定义角色并勾选权限；权限矩阵与实际菜单一致。
+1. `/users?tab=roles`：内置角色不可删；可新建自定义角色并勾选权限；权限矩阵与实际菜单一致（W10 票62 起角色管理并进用户管理页签，`/admins`、`/roles` 已删除）。
 2. `/users`：列表展示 用户名称/登录帐户/角色/余额/密钥数/层级（无类型、无状态列，所有行都有登录帐户）；分销商（lisi）能新建下级，且新建用户的父级默认是自己。
 3. 花费：旧 `/revenue` 已删除（不是重定向）。管理用户/代理用户的花费与子树数据在 `/settings/spend`（我的花费）与 `/users`（流水/充值）；普通用户只看自己。
 4. 设置：用户设置 3 段（个人资料 / 主题 / 我的花费，`/settings/:section`；连接密钥在 `/client-keys` 页管理）与运营设置 3 段（连接地址 / 系统参数+正文日志开关 / 运行信息，`/ops-settings/:section`，页内子导航）。主题切换与持久化在顶栏与 `/settings/theme` 均可验收（Story 23）。
@@ -225,9 +225,9 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 
 ### 5.5 策略、护栏、MCP 与渲染（Story 34 至 38、48）
 
-1. `/gateway-policies?tab=policies`：「编辑」「原始 JSON」可打开；保存后 `/config-revisions` 出现新版本并标记 rollout 状态。旧入口 `/policies` 重定向到该 Tab（不在侧栏）。
-2. `/gateway-policies?tab=guardrails`：「添加护栏」→ 规则可用正则/敏感信息/外部审核/自定义 webhook；不支持的类型必须显式报错或置灰，不允许静默丢弃。旧入口 `/guardrails` 重定向。
-3. `/gateway-policies?tab=mcp`：「新增服务器」配 target 与基础策略；http/url 形态当前被 AG 1.7 拒绝，应 422 且表单置灰（DELIVERY §4.3）。旧入口 `/mcp` 重定向。
+1. `/gateway-policies?tab=policies`：「编辑」「原始 JSON」可打开；保存后 `/gateway-policies?tab=revisions` 出现新版本并标记 rollout 状态。旧入口 `/policies`、`/config-revisions` 已删除（404，不在侧栏）。
+2. `/gateway-policies?tab=guardrails`：「添加护栏」→ 规则可用正则/敏感信息/外部审核/自定义 webhook；不支持的类型必须显式报错或置灰，不允许静默丢弃。旧入口 `/guardrails` 已删除（404）。
+3. `/gateway-policies?tab=mcp`：「新增服务器」配 target 与基础策略；http/url 形态被基座网关拒绝，应 422 且表单置灰（DELIVERY §4.3）。旧入口 `/mcp` 已删除（404）。
 4. retry：**ADR-024 已支持 route 级请求内重试（默认关闭）**：策略页可开「请求内重试」+「健康标记与驱逐」，`codes` 含 4xx 必须成对配置健康表达式与 `consecutiveFailures`，否则保存 422；关闭即回默认透传。渲染产物出现 `internal/llm:request` + `gateway-retry`。
 5. 优先级：显示 AG 原值并注明「数值小优先」；公开模型单页成员编排段展示 priority/weight/when（列表行内不再开旧「路由目标」弹窗）。
 6. 渲染：`cd api && python -m pytest -q` 覆盖 golden YAML/契约；所有渲染产物需 `--validate-only` 通过后才 apply（ADR-007/08 实现）。
@@ -251,8 +251,8 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 1. 打开 `http://localhost:3700/login`，快照断言标题/品牌/logo；填 `#login-username`、`#login-password`，提交后断言错误文案。
 2. 用 admin 登录，逐个点击侧栏 **15 个一级导航项**（运营设置 3 段为页内子导航，不重复挂侧栏），每次断言无「页面渲染失败」、无 NaN/undefined、控制台无 error（DevTools console 或 MCP 日志），截图。
 3. 打开 `/upstreams/<id>` 点击**四个 Tab**（连接与模型/路由与模型/请求与响应/其他设置）；打开 `/playground` 断言 20 个参数名与三个会话按钮 aria-label；打开模型对话框搜索；打开 `/models/public/<id>` 断言单页三段与唯一「保存」。
-4. 打开 `/gateway-policies?tab=policies|guardrails|mcp`，断言编辑入口存在并截图；旧入口 `/policies`、`/guardrails`、`/mcp` 应重定向到对应 Tab。
-5. 退出，用 wangwu 登录，断言侧栏无成本/管理员/用户管理入口；直连 `/cost`（已删除，应 404 或引导到用户设置；**不是重定向 /bills**）、`/admins`（旧入口重定向 /roles，应显示「没有访问权限」）；调用 `/admin/cost/entries` 断言 403。
+4. 打开 `/gateway-policies?tab=policies|guardrails|mcp`，断言编辑入口存在并截图；旧入口 `/policies`、`/guardrails`、`/mcp` 已删除，直连应落 404 页。
+5. 退出，用 wangwu 登录，断言侧栏无成本/管理员/用户管理入口；直连 `/cost`（已删除，应 404 或引导到用户设置；**不是重定向 /bills**）、`/admins`（已删除，应落 404 页）；调用 `/admin/cost/entries` 断言 403。
 6. 用 lisi 登录，断言可见「用户」、不可见「成本」。
 7. 资产检查可用浏览器直接看 favicon 与页签标题，或跑 `terminology_audit.mjs` 的资产部分。
 

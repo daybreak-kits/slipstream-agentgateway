@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 /**
+ * 已归档（2026-12-05，W11 后清理批次）：W6 收官脚本冻结在当时的 26 条路由口径。
+ * 现行路由已演进（/pricing、/roles、/config-revisions 等独立页删除、`pricing_redirect`
+ * 路由字段不存在、默认页签与 /models?tab=pricing 入口都变了），这份脚本直接运行会失败。
+ * 只作 W6 验收历史证据保留；现行验收见 ops/checks/acceptance_browser.mjs、
+ * nightly_browser_audit.mjs、interaction_audit.mjs 与 ops/verify.sh。
+ */
+/**
  * W6 收官验收（2026-11-19）：26 条路由逐页四查截图 + 六条关键流程端到端。
  *
  * 与旧 acceptance_browser.mjs 的关系：旧断言基于二期页面集（/policies /guardrails /mcp
