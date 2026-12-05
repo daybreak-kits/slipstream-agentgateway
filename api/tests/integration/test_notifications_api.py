@@ -220,12 +220,12 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert apply_failed["type"] == "config"
     assert apply_failed["title"] == "配置下发失败"
     assert "写配置文件失败" in apply_failed["summary"]
-    assert apply_failed["link"] == "/config-revisions"
+    assert apply_failed["link"] == "/gateway-policies?tab=revisions"
 
     rollback_failed = by_id["config:rollback_failed:rev_rollback"]
     assert rollback_failed["type"] == "config"
     assert rollback_failed["title"] == "配置回滚失败"
-    assert rollback_failed["link"] == "/config-revisions"
+    assert rollback_failed["link"] == "/gateway-policies?tab=revisions"
 
     not_applied = by_id["config:not_applied"]
     assert not_applied["type"] == "config"
@@ -248,7 +248,7 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert unpriced["type"] == "billing"
     assert unpriced["title"].startswith("有待补价")
     assert "1" in unpriced["summary"] and "mystery-model" in unpriced["summary"]
-    assert unpriced["link"] == "/pricing"
+    assert unpriced["link"] == "/models?tab=pricing"
 
     drift = by_id["billing:reconcile_drift"]
     assert drift["type"] == "billing"

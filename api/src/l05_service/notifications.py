@@ -35,9 +35,11 @@ from l05_service.suspension import is_suspended
 #: Notification categories the console colors and filters by.
 
 BALANCE_LINK = "/users"
-CONFIG_LINK = "/config-revisions"
+#: 配置版本是网关策略的第四个页签（W10 票62 把原 /config-revisions 独立页并了进来）。
+CONFIG_LINK = "/gateway-policies?tab=revisions"
 LOG_LINK = "/logs"
-PRICING_LINK = "/pricing"
+#: 价目是模型管理的第三个页签（W10 票62 把原 /pricing 独立页并了进来）。
+PRICING_LINK = "/models?tab=pricing"
 RUNTIME_LINK = "/ops-settings/runtime"
 #: 汇率取不到 jumps straight to the ops-settings fx section (ticket 68).
 FX_LINK = "/ops-settings/fx"
