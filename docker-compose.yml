@@ -34,6 +34,9 @@ services:
       SLIPSTREAM_DATABASE_URL: ${SLIPSTREAM_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-slipstream}:${POSTGRES_PASSWORD:-slipstream_demo_change_me}@db:5432/${POSTGRES_DB:-slipstream}}
       SLIPSTREAM_WEB_DIST_DIR: /app/web/dist
       SLIPSTREAM_DATA_PLANE_CONFIG_DIR: /data/ag-config
+      # models.dev 快照等非表文件落在 appdata 卷里，容器重建/升级不丢；
+      # 不设时默认在 /app/api/.data_store（容器内临时目录，重建即清空）。
+      SLIPSTREAM_STATE_DIR: ${SLIPSTREAM_STATE_DIR:-/data}
       SLIPSTREAM_DATA_PLANE_ADAPTER: agentgateway
       SLIPSTREAM_AG_BINARY: /usr/local/bin/agentgateway
       SLIPSTREAM_AG_LLM_PORT: "3600"
