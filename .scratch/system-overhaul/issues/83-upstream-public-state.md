@@ -47,10 +47,20 @@
 - cd web：npx vitest public-state.test.ts → 12 passed；npx tsc --noEmit 通过；改动文件 eslint/prettier 通过。
 - 3700 端到端验收通过：`/models?tab=upstream` 表头含「公开状态」列，行内切换与批量「设为公开 / 设为隐藏」可用；上游渠道详情的模型表同样含「公开状态」列与批量条。
 
+
+## 补充（2026-12-05，用户验收反馈）
+
+用户认为「公开状态」只靠彩点文案切换不够显眼，要求行上给出显式的「隐藏 / 公开」按钮：
+
+- `web/src/components/models/public-state-cell.tsx` 拆成「只读徽标（彩点 + 文案 + 悬浮说明）+ 显式 ActionButton」：公开 → 隐藏（`unpublish`，琥珀）、仅内部 → 公开（`publish`，绿）；`state=custom` 或没有可切换直连别名时只留徽标；无权限 / 上游模型未启用 / 上游渠道未启用时按钮置灰并把原因放进 title。
+- `web/src/lib/icons.ts` 的 `ACTION_ICONS` / `ACTION_TONES` 新增 `publish: Globe/success`、`unpublish: EyeOff/warning`（Eye 已被「查看」占用）。
+- 两处公开状态列宽 9rem → 11rem。
+- 接口、动作、批量请求体形状全部不变；`PublicStateBatchButtons` 未动。
+
 偏差与已知：
 
 1. 新增 3 个文件（public-state.ts / public-state-cell.tsx / public-state.test.ts）超出「允许改」字面清单：两处表格共用同一判定与请求体形状，且 spec 要求控件形状单测缝；否则双份复制。
 2. 批量只作用于当前页已选行（行状态需要行数据，模型页是服务端分页）；跨页批量需后端按条件批量，未做。
 3. 上游详情页的勾选列/批量条原先按 `upstream_models:write` 显形，与动作实际所需的 `public_models:write` 不一致——已修复：两处入口的公开状态控件与批量条统一按 `public_models:write` 显形。
 4. 前端无渲染级测试（vitest 是 node 环境只收 *.test.ts）；Playwright 冒烟留给整批验收。
-5. 与审计 #1/#3 交叉的既有缺陷未修（按只回报不修）：模型页批量关闭会释放冷却且不 bump version；公开模型整页保存无条件带 enabled 会清 disabled_by_upstream。
+5. 与审计 #1/#3 交叉的两条既有缺陷已在票 85 本波修掉（`set_model_enabled` 单一路径；`patchPayloadOf` 只在 enabled 真脏时携带）。

@@ -28,4 +28,35 @@
 
 待用户裁定：⑤冷却状态色两份实现且已不一致（图标蓝、行底色琥珀），需设计先定「冷却=蓝还是琥珀」。
 
-本票不改代码（工作区 diff 为空）。
+清单阶段本票不改代码（当时工作区 diff 为空）；本波按用户裁定落地了下面三条 + 冷却色。
+
+## 实施回执（2026-12-05，用户裁定「审计 ①②③ 本波一起搞定」）
+
+清单本身仍只读；以下三条是在同一波里落地的修复，提交见 w11/integration。
+
+**① 后端启停单一路径**
+
+- 新增 `api/src/l05_service/model_enablement.py`：`set_model_enabled(session, row, enabled) -> window_skip` 统一改 `enabled`、上游模型连带同步直连公开模型、公开模型清 `disabled_by_upstream`、启用时解除托管冷却并返回 window_skip、末尾 `bump` 一次版本。
+- `api/src/l05_service/model_batch.py`（enable/disable 合并调用；cooldown/release 也补 `bump`）、`api/src/l05_service/upstream_model_update.py`（单条 PATCH，去掉结尾重复 bump）、`api/src/l06_api/routers_models.py`（公开模型整页保存，去掉内联写字段与重复 bump）三处改调同一函数。
+- 裁定：**关闭不碰冷却**（closed 求值时已压过 cooling，启用必然解除）——批量关闭不再顺手删托管规则，这是本波唯一的行为变化；window_skip 提示三条路径一致。
+- 测试：`test_disable_keeps_the_cooldown_rule_and_advances_the_version`（单条/批量都只 +1 版本、state=closed、规则保留，批量启用后规则删除）、`test_batch_cooldown_advances_the_row_version`、`test_full_save_that_leaves_enabled_alone_keeps_the_cascade_marker`。
+
+**② 前端同一启停两条路径**
+
+- `web/src/components/upstreams/models-panel.tsx` 删掉本地 toggle mutation，行内关闭/启用改走 `useAvailabilityMutation`（window_skip 提示、`availability-rules` 失效回来）。
+- `web/src/components/models/public-model-form.ts` 的 `patchPayloadOf(form, baseline)`：enabled 只有真脏才带；`public-model-editor.tsx` 新建传 `null`、编辑传 baseline。后端见到 enabled 会清 `disabled_by_upstream`，原先无条件携带会让被上游连带关闭的自动公开模型在任意一次「只改备注」保存后永久恢复。
+- 测试：`public-model-form.test.ts` 4 例（脏/干净/新建）。
+
+**③ 时间格式化收敛**
+
+- `web/src/lib/format.ts` 删除 `fmtTime`（只切 ISO 字符串、不做时区换算，审计页因此差 8 小时）；`fmtMs` 改一行转发 `formatDateTime(ms, "local")`。
+- `pad2` 唯一来源移到 `web/src/lib/time.tsx`，另 4 处副本（`components/models/availability.ts`、`components/time-range-picker/window.ts`、`components/time-range-picker/time-range-picker.tsx`、`lib/time-range.ts`）改 import。
+- `web/src/pages/audits.tsx` 两处改 `formatDateTime(isoMs(...), useTimezone().mode)`。
+- 测试：`format.test.ts` 增加 fmtMs ≡ formatDateTime 等价、审计 UTC 口径、fmtTime 不存在三组断言。
+
+**④ 冷却语义色（实施回执里待裁定的第 ⑤ 条）**
+
+用户裁定按既定黄色语义色走：`web/src/components/ui/status-icon.tsx` 的 `STATUS_TONES.cooling` 由 info 改 warning（与行底色 `modelRowTone`、协作徽章 `availabilityTone` 一致），standby 仍中性灰；`web/scripts/check-ui-foundation.mjs` 断言同步改为 `text-warning-text`。
+
+**门禁**：affected pytest 全绿（`test_model_management_api.py`、`test_public_model_upstream_cascade.py` 等 6 个文件）；cd web 的 typecheck/lint/vitest（77 files / 586 tests）/check-ui-foundation 145/145/check-semantic-dirty 50/50 全绿；整批 `ops/verify.sh` 见部署回执。
+
