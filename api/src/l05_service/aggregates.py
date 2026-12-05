@@ -565,7 +565,7 @@ def _window_where(from_ms: int, to_ms: int, visible_ids: frozenset[str] | None) 
 
 # Nearest-rank quantile sets per block kind: the paired blocks keep the legacy
 # p99 read, while the W4-F all-sample block only carries the p50/p75/p95 anchors
-# the semantic colour needs (DESIGN-AUDIT §11).
+# the semantic colour needs (DESIGN.md 第 13 节).
 _PAIRED_FRACTIONS: tuple[tuple[str, float], ...] = (
     ("p50_ms", 0.50),
     ("p75_ms", 0.75),

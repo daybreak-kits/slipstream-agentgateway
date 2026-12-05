@@ -309,7 +309,7 @@
 
 ### 乙-4 未读数只数接口返回且本机未读的条目
 
-`docs/DESIGN-AUDIT.md` 第 363 行定的是「未读数 = 当前接口返回、且本机未读的条目数；不再直接使用后端 `unread_count`」。现在 `web/src/components/layout/notification-center.tsx` 第 132 行把后端的 `unread_count` 当第三个实参传了进去，已读但不在最近 200 条里的通知仍会被数进去。
+`docs/archive/DESIGN-AUDIT.md` 第 363 行定的是「未读数 = 当前接口返回、且本机未读的条目数；不再直接使用后端 `unread_count`」。现在 `web/src/components/layout/notification-center.tsx` 第 132 行把后端的 `unread_count` 当第三个实参传了进去，已读但不在最近 200 条里的通知仍会被数进去。
 
 改法：
 

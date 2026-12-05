@@ -152,7 +152,7 @@ function writeHiddenCols(storageKey: string, tabKey: string, hidden: string[]): 
   }
 }
 
-/** 模型管理页专用表格（DESIGN-AUDIT §2）：筛选行 + 行尾批量区、列显隐、sticky 表头、
+/** 模型管理页专用表格（DESIGN.md 第 10 节）：筛选行 + 行尾批量区、列显隐、sticky 表头、
  * 紧凑行高、无数据/无匹配双空态 + 清除筛选 CTA、分页。 */
 export function ModelsTable<T>({
   columns,
@@ -303,7 +303,7 @@ export function ModelsTable<T>({
           </DropdownMenu>
         </div>
       </div>
-      {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
+      {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
           fill 模式（票 86）不再用 table-responsive 的 max-height，改由 flex-1 min-h-0 吃掉剩余高度。 */}
       <TableWrap
         className={cn(

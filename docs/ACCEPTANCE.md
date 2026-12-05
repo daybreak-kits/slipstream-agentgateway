@@ -107,7 +107,7 @@ PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0
 | 后端回归 | `cd api && python -m pytest -q` | pytest 汇总（W1 后 324 passed） | 0 全过 |
 | 接口冒烟 | `python ops/checks/smoke_api.py` | stdout（登录/401/settings 往返/margin 口径等） | 0 全过 |
 | 路由审计 | `node ops/checks/route-audit.mjs` | stdout | 0 全过 |
-| 设计巡检 | 静态检索 + 交互审计截图目视 | `docs/DESIGN-AUDIT.md` | 人工核对，无失败退出码 |
+| 设计巡检 | 静态检索 + 交互审计截图目视 | 根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md` 第 22 章 | 人工核对，无失败退出码 |
 
 浏览器脚本常用参数：
 

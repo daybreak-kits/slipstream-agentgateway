@@ -162,7 +162,7 @@ export type DataTablePaging =
 
 /**
  * 列定义 meta 契约：align/sticky 与 ModelsTable/PriceTable 共用 lib/table-columns（头身同用），
- * 另带列设置菜单信息（DESIGN-AUDIT 四期 §2/§6）。
+ * 另带列设置菜单信息（DESIGN.md 第 10 节）。
  */
 export interface DataTableMeta extends TableColumnLayoutMeta {
   /** 列设置菜单的展示名（表头为函数/自定义节点时用它补充）。 */
@@ -191,7 +191,7 @@ interface DataTableProps<T> {
   pageSize?: (typeof PAGE_SIZE_OPTIONS)[number];
   /** 不传等价于 `{mode:"client"}`，保持既有页面行为不变 */
   paging?: DataTablePaging;
-  /** 列显隐持久化（DESIGN-AUDIT §2）：localStorage key 存隐藏列 id 数组，如 slipstream.cols.audits */
+  /** 列显隐持久化（DESIGN.md 第 10 节）：localStorage key 存隐藏列 id 数组，如 slipstream.cols.audits */
   storageKey?: string;
   /** 列设置菜单的展示名：表头为函数/自定义节点时用它补充（键为列 id） */
   columnLabels?: Record<string, string>;
@@ -338,7 +338,7 @@ export function DataTable<T>({
     return result;
   }, [columnLabels, table]);
 
-  // 列设置强制（DESIGN-AUDIT 四期 §10）：有可隐藏列却不给 storageKey，勾选状态会静默不持久化。
+  // 列设置强制（DESIGN.md 第 10 节）：有可隐藏列却不给 storageKey，勾选状态会静默不持久化。
   // 不直接禁用，只在本实例首个命中时 console.warn 一次，提醒接入页补 key（A2 扫尾票清零）。
   const warnedNoStorageKey = useRef(false);
   useEffect(() => {
@@ -424,7 +424,7 @@ export function DataTable<T>({
           ) : null}
         </div>
       ) : null}
-      {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：滚动区高度自适应视口（起步公式 17rem），
+      {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：滚动区高度自适应视口（起步公式 17rem），
           不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。
           票 80 填满模式：不再用 table-responsive 的 max-height，改由 flex-1 min-h-0
           吃掉剩余高度，表格在容器内滚（横向滚动仍在容器内），分页贴在容器外底部。 */}

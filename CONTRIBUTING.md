@@ -74,6 +74,7 @@ w10(W7-jia): 接口契约正文对齐 /api/v1
 - 后端分层：依赖只能指向编号更小的层，系统层只经适配器 SPI 接触基座网关（`ops/checks/import_lint.py` 强制）。
 - 接口：管理接口一律在 `/api/v1/` 下；改接口后跑 `python ops/contract/gen_ts.py`，同步 `web/src/generated/contract.ts` 与 [docs/api-contract.md](docs/api-contract.md) 的生成段，`--check` 会拦手改。
 - 路由与页面：改 `web/src/routes.ts` 后跑 `cd web && npm run routes:json` 重新生成 `ops/checks/routes.json`。
+- 界面：改界面之前先读根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md`；红线在根目录 `AGENTS.md`；修了界面缺陷要归到条款，并留下一条会失败的检查。
 - 决策：影响架构、协议、数据模型的选择写一条 ADR 追加到 [docs/DECISIONS.md](docs/DECISIONS.md)，不改历史原文，只加状态或注记。
 - 测试：修 bug 先写能复现的失败用例，再让它转绿；后端放 `api/tests/`，前端放对应 `*.test.ts(x)`。
 

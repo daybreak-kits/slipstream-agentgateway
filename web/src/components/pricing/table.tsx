@@ -30,7 +30,7 @@ import {
 import { nextServerSort, serverPageIndex, type ServerTablePaging } from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
-/** 列显隐持久化（DESIGN-AUDIT §2）：key=slipstream.cols.pricing，按段存隐藏列 key 数组。 */
+/** 列显隐持久化（DESIGN.md 第 10 节）：key=slipstream.cols.pricing，按段存隐藏列 key 数组。 */
 const COLS_STORAGE_KEY = "slipstream.cols.pricing";
 
 type ColsMap = Record<string, string[]>;
@@ -69,7 +69,7 @@ export interface PriceColumn<T> extends TableColumnLayoutMeta {
   label: string;
   header?: ReactNode;
   cell: (row: T) => ReactNode;
-  /** 可排序列（DESIGN-AUDIT §2）：点击表头循环 升 → 降 → 取消。 */
+  /** 可排序列（规范 7.7 与 DESIGN.md 第 10 节）：点击表头循环 升 → 降 → 取消。 */
   sortable?: boolean;
   /** 排序取值；null（未配价等）恒排在最后（客户端模式）。 */
   sortValue?: (row: T) => number | string | null;
@@ -134,7 +134,7 @@ interface PriceTableProps<T> {
 
 type SortDir = "asc" | "desc";
 
-/** 价目页表格（DESIGN-AUDIT §2）：筛选行 + 行尾批量区、列显隐、表头排序、sticky 表头、
+/** 价目页表格（DESIGN.md 第 10 节）：筛选行 + 行尾批量区、列显隐、表头排序、sticky 表头、
  * 紧凑行高、无数据/无匹配双空态 + 清除筛选 CTA、分页。 */
 export function PriceTable<T>({
   columns,
@@ -316,7 +316,7 @@ export function PriceTable<T>({
         jsonView
       ) : (
         <>
-          {/* 表体内部滚动（DESIGN-AUDIT 四期 §3/§9）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
+          {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
           <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
             <Table fixed={fixedLayout}>
               <THead>

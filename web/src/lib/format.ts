@@ -10,7 +10,7 @@ const rpmFmt = new Intl.NumberFormat("zh-CN", {
 });
 
 /**
- * 整数千分位（DESIGN-AUDIT §5 / W5-D2）：计数、词元、TPM、尝试次数、输入/输出词元一律
+ * 整数千分位（DESIGN.md 第 12 节 / W5-D2）：计数、词元、TPM、尝试次数、输入/输出词元一律
  * 「千分位整数」—— 先四舍五入到整数再编号，避免 565,920.4 这类小数漏出。
  * 缺值/非有限值回「—」。
  */
@@ -20,7 +20,7 @@ export function fmtInt(n: number | null | undefined): string {
 }
 
 /**
- * 图表轴紧凑计数（DESIGN-AUDIT §5：只有坐标轴可以用 K/M/B）：K/M/B 自适应但**不留小数**
+ * 图表轴紧凑计数（DESIGN.md 第 12 节：只有坐标轴可以用 K/M/B）：K/M/B 自适应但**不留小数**
  * （565920 → 566K，1.5M → 2M）；千位以内退千分位整数，999999 进位后升到 M。
  * 卡片、表格、tooltip 等用户直接读数的位置一律用 fmtInt。
  */
@@ -45,7 +45,7 @@ export function fmtCount(n: number | null | undefined): string {
 }
 
 /**
- * 全站统一计时（DESIGN-AUDIT §5）：毫秒入，默认秒出、固定 2 位小数。
+ * 全站统一计时（DESIGN.md 第 12 节）：毫秒入，默认秒出、固定 2 位小数。
  * null / undefined / NaN / 负数统一显示破折号占位。
  */
 export function formatDuration(ms: number | null | undefined): string {
@@ -66,7 +66,7 @@ export function fmtFixed(n: number, digits = 2): string {
 }
 
 /**
- * RPM（DESIGN-AUDIT §5 / W5-D2）：固定 2 位小数；值域缺失回「—」。
+ * RPM（DESIGN.md 第 12 节 / W5-D2）：固定 2 位小数；值域缺失回「—」。
  * TPM 属于词元计数，走 fmtInt，不要用本函数。
  */
 export function fmtRpm(n: number | null | undefined): string {
@@ -75,7 +75,7 @@ export function fmtRpm(n: number | null | undefined): string {
 }
 
 /**
- * 百分比（DESIGN-AUDIT §5 / W5-D2）：入参是 0–1 的比例，固定 1 位小数。
+ * 百分比（DESIGN.md 第 12 节 / W5-D2）：入参是 0–1 的比例，固定 1 位小数。
  * 例如 0.4148 → 41.5%；缺值/非有限值回「—」。
  */
 export function fmtPct(n: number | null | undefined): string {
@@ -160,7 +160,7 @@ function moneyText(
 }
 
 /**
- * 金额（DESIGN-AUDIT §5 / W5-D2）：表格、汇总、KPI 一律 2 位小数，负数符号在货币符号之前；
+ * 金额（DESIGN.md 第 12 节 / W5-D2）：表格、汇总、KPI 一律 2 位小数，负数符号在货币符号之前；
  * 缺值回「—」，不把未配置渲染成 0。
  */
 export function fmtMoney(micro: number | null | undefined, currency?: string | null): string {
@@ -229,7 +229,7 @@ export function fmtFxRateInput(micro: number): string {
 }
 
 /**
- * 单价金额（DESIGN-AUDIT §5 / W5-D2）：2 位小数；绝对值 < 0.01 时升到 4 位，
+ * 单价金额（DESIGN.md 第 12 节 / W5-D2）：2 位小数；绝对值 < 0.01 时升到 4 位，
  * 避免 0.00 掩盖真实单价（含 0 = 明示零价）；未配置回「—」。
  * 入参可以是十进制字符串（价目表）或数字（已从 micro 折算的元）。
  */

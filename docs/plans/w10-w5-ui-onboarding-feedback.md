@@ -11,14 +11,14 @@
 
 1. 快速上手页是按真实状态算的清单；接入一个上游不超过 4 次点击，从登录到第一次调通不超过 8 次点击、3 个页面。
 2. 侧栏四组 11 项；路由从 27 条收到 18 条；成员编排只剩一套。
-3. 规范八条落地，并写进 `docs/DESIGN-AUDIT.md` 新的一章。通知中心只收需要处理的事，分三类可筛选。
+3. 规范八条落地，并写进 `docs/archive/DESIGN-AUDIT.md` 新的一章。通知中心只收需要处理的事，分三类可筛选。
 4. 图表库只剩 echarts；四个壳层接口合并成一个启动接口；数据看板一页压缩后不超过 500 KB。
 5. 视觉五问解决。会话默认 7 天过期。
 
 | 工位 | 负责的文件 |
 |---|---|
 | 甲 · 结构 | `web/src/routes.ts`、`web/src/components/layout/nav-items.ts`、`topbar.tsx`（只改头像菜单）、`web/src/pages/models.tsx`（加价目页签）、`users.tsx`（加角色页签）、`gateway-policies.tsx`（加配置版本页签）、`config_revisions.tsx` 与 `roles.tsx`（改成页签用的组件）、`settings.tsx`、`web/src/components/models/member-editor.tsx`（删）、`models.tsx` 里的新建弹窗、`web/src/lib/settings-ia.ts`、后端的个人偏好接口、`api/src/l01_core/settings.py`（会话时长一行）、`web/src/components/users/ledger-drawer.tsx`（甲-6） |
-| 乙 · 首装与反馈 | `web/src/pages/quick-start.tsx`、`web/src/pages/client_keys.tsx`（只改签发成功的弹窗）、`web/src/pages/upstream_detail.tsx` 与 `upstreams.tsx`（只改保存后的自动拉取）、`web/src/components/layout/notification-center.tsx`、`web/src/lib/notification-store.ts`、新建的反馈组件与每页的错误边界、各页面的空状态与按钮禁用说明、`docs/DESIGN-AUDIT.md`、`README.md` 的首装部分、后端的首装状态接口 |
+| 乙 · 首装与反馈 | `web/src/pages/quick-start.tsx`、`web/src/pages/client_keys.tsx`（只改签发成功的弹窗）、`web/src/pages/upstream_detail.tsx` 与 `upstreams.tsx`（只改保存后的自动拉取）、`web/src/components/layout/notification-center.tsx`、`web/src/lib/notification-store.ts`、新建的反馈组件与每页的错误边界、各页面的空状态与按钮禁用说明、`docs/archive/DESIGN-AUDIT.md`、`README.md` 的首装部分、后端的首装状态接口 |
 | 丙 · 图表与加载 | `web/src/components/dashboard/`、`web/src/pages/dashboard.tsx`、`web/src/index.css`（视觉五问的令牌）、`web/src/components/ui/card.tsx`、`governance/panel.tsx`、`settings/tile.tsx`、`web/src/main.tsx`、`web/src/lib/auth.ts`、`web/src/lib/permissions.ts`、`web/src/lib/control-plane/operations/`（启动接口相关）、`web/src/components/layout/app-shell.tsx`（启动数据的加载）、`web/vite.config.ts`、`web/scripts/check-bundle.mjs`、`web/package.json`（移除依赖）、后端的启动接口 |
 | 丁 · 报表币种与汇率 | `api/src/l05_service/prices.py` 里汇率的读写、`bills.py` 与 `aggregates.py` 里读币种与汇率的地方、`api/src/l06_api/routers_billing.py` 的汇率两个接口、运营设置的读写接口与请求模型、`api/src/l07_jobs/` 下新增的汇率同步任务与 `wiring.py` 里注册它的那一行、`web/src/pages/ops_settings.tsx` 的「系统参数」分区、`web/src/lib/format.ts`、`web/src/lib/control-plane/` 里与设置和汇率有关的操作 |
 
@@ -155,7 +155,7 @@
 
 ### 乙-5 写进规范
 
-在 `docs/DESIGN-AUDIT.md` 新增一章「操作反馈与防呆」：八条通则；保存生效的等待与失败反馈；冲突、重名、请求写错、补算结果这四种反馈的写法；余额不足的显示；通知的三类；只对不可逆的操作二次确认（删除上游、删除用户、回滚到旧版本），其余直接执行。规范更新写进现有文档，不新建文档。
+在 `docs/archive/DESIGN-AUDIT.md` 新增一章「操作反馈与防呆」：八条通则；保存生效的等待与失败反馈；冲突、重名、请求写错、补算结果这四种反馈的写法；余额不足的显示；通知的三类；只对不可逆的操作二次确认（删除上游、删除用户、回滚到旧版本），其余直接执行。规范更新写进现有文档，不新建文档。
 
 ### 工位乙的验收
 
@@ -164,7 +164,7 @@
 3. 通知中心只有三类筛选，未读数对得上接口返回的条数。
 4. 充值框输入 `$100`：能充值；输入 `abc`：按钮旁边说明原因。
 5. 故意让一个页面渲染出错：只有那一页坏，侧栏还在。
-6. `docs/DESIGN-AUDIT.md` 里有新的一章。
+6. `docs/archive/DESIGN-AUDIT.md` 里有新的一章。
 7. 除了删除上游、删除用户、回滚三处，界面上没有别的确认弹窗；改掉的位置列在回执里。
 8. 打开模型试验：常用的参数组是展开的，不常用的收着；对话加改一个常用参数不超过 4 次点击。
 9. 登录成功、保存成功之后通知中心里没有新条目，只有提示。
@@ -208,7 +208,7 @@
 | 问题 | 做法 |
 |---|---|
 | 浅色主题次要文字对比度不到标准 | `web/src/index.css` 里的 `--text-faint` 一次改到 4.5 比 1 以上。只改令牌，不去逐个改使用处 |
-| 卡片内边距三套 | `web/src/components/ui/card.tsx` 是 24 像素，`governance/panel.tsx` 是 16 像素，`settings/tile.tsx` 是 12 像素。定两档：默认 24、紧凑 16。12 像素只留在设置的网格里，在 `docs/DESIGN-AUDIT.md` 登记为例外 |
+| 卡片内边距三套 | `web/src/components/ui/card.tsx` 是 24 像素，`governance/panel.tsx` 是 16 像素，`settings/tile.tsx` 是 12 像素。定两档：默认 24、紧凑 16。12 像素只留在设置的网格里，在 `docs/archive/DESIGN-AUDIT.md` 登记为例外 |
 | 两行式表格行高四档 | 统一定 52 像素 |
 | 图轴字号 11 像素 | 先试 12 像素，配旋转或隔行显示。可读性变差就登记 11 像素为例外 |
 | 数值列不等宽 | 数值列统一等宽右对齐 |

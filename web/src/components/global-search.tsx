@@ -78,7 +78,7 @@ export function GlobalSearch() {
   }, [open]);
 
   // 只在打开时拉取；与页面共享同一组 queryKey，打开即命中缓存。
-  // 用户/角色按权限键拉取（DESIGN-AUDIT §13）：无对应权限不发请求、不出现分组。
+  // 用户/角色按权限键拉取（规范 7.10）：无对应权限不发请求、不出现分组。
   const upstreams = useQuery({
     queryKey: ["upstreams"],
     queryFn: async () => (await controlPlane.upstreams.list()).items,

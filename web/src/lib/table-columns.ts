@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * 表格列元数据（DESIGN-AUDIT 四期 §2 + W5 D1）：
+ * 表格列元数据（规范 7.7 与 DESIGN.md 第 10 节 + W5 D1）：
  * DataTable、ModelsTable、PriceTable 共用同一套「对齐 align / 尾部冻结 sticky」口径，
  * 列定义只声明语义，具体类名由本模块统一给出，避免三套表格各自手写导致头身不一致或漏冻结。
  */
