@@ -357,6 +357,10 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
             ? "已启用，新请求可以命中"
             : AVAIL_LABEL[vars.action];
       announceSaveApplied(skipMessage ? description + "：" + skipMessage : description);
+      // 抽屉/编辑器按 id 缓存详情行；可用性 PATCH 返回整行，直接回填让版本号立即前进。
+      // 否则「设冷却后马上解除」/「关闭后马上启用」会拿着旧 version 被后端 409 拦住。
+      const detailKey = kind === "upstream" ? "upstream-model" : "public-model";
+      qc.setQueryData([detailKey, vars.id], result);
       void qc.invalidateQueries({ queryKey: [listKey] });
       if (vars.action === "enable" || vars.action === "release") {
         void qc.invalidateQueries({ queryKey: ["availability-rules"] });

@@ -724,7 +724,8 @@ async function main() {
       await admin.page.setViewportSize({ width: 1440, height: 900 });
     };
     try {
-      await admin.visit("/models", "模型管理");
+      // 直接深链到上游模型页签：只跑本用例（--only）时默认页签是「公开模型」。
+      await admin.visit("/models?tab=upstream", "模型管理/上游模型");
       const row = admin.page.locator("tr", { hasText: model.name }).first();
       await row.waitFor({ state: "visible", timeout: 15000 });
       await row.getByRole("button", { name: "编辑", exact: true }).click();
@@ -829,6 +830,125 @@ async function main() {
       await cleanup();
     }
   });
+
+  await test("models.modelsdevBind", "models.dev 未命中：手动搜索绑定 → 回填 → 解除绑定", async () => {
+    await admin.ensureAuthed();
+    const from = admin.consoleErrors.length;
+    const status = await admin.apiGet("/api/v1/upstream-models/modelsdev-status");
+    assert(status.status === 200, "/api/v1/upstream-models/modelsdev-status 返回 " + status.status);
+    if (!((status.body && status.body.models) > 0)) {
+      throw new SkipError("本地没有 models.dev 快照：先在模型页工具条点「同步 models.dev」");
+    }
+    // 绑定目标：快照里带上下文长度的真实条目（兑入会把它回填到表单）。
+    let candidate = null;
+    for (const query of ["gpt", "claude", "glm", "llama"]) {
+      const res = await admin.apiGet("/api/v1/upstream-models/modelsdev-candidates?q=" + encodeURIComponent(query) + "&limit=20");
+      assert(res.status === 200, "modelsdev-candidates 返回 " + res.status);
+      const items = (res.body && res.body.items) || [];
+      candidate = items.find((item) => item.provider && item.model && item.max_input_tokens > 0) || candidate;
+      if (candidate) break;
+    }
+    if (candidate === null) throw new SkipError("快照里没有带上下文长度的候选条目");
+    // 候选必须能被自己的关键词搜到（搜索框按子串匹配），否则换不到稳定选择器。
+    const selfRes = await admin.apiGet("/api/v1/upstream-models/modelsdev-candidates?q=" + encodeURIComponent(candidate.model) + "&limit=20");
+    assert(selfRes.status === 200, "候选自查返回 " + selfRes.status);
+    const selfItems = (selfRes.body && selfRes.body.items) || [];
+    if (!selfItems.some((item) => item.provider === candidate.provider && item.model === candidate.model)) {
+      throw new SkipError("候选 " + candidate.model + " 在自己的关键词下搜不到");
+    }
+
+    const upstreamsRes = await admin.apiGet("/api/v1/upstreams?page_size=200");
+    assert(upstreamsRes.status === 200, "/api/v1/upstreams 返回 " + upstreamsRes.status);
+    const upstreams = Array.isArray(upstreamsRes.body) ? upstreamsRes.body : (upstreamsRes.body && upstreamsRes.body.items) || [];
+    if (upstreams.length === 0) throw new SkipError("没有上游（先跑 seed_demo.py）");
+    const MARK = "modelsdev-bind-" + Date.now();
+    const name = "acceptance/" + MARK;
+    const createdRes = await admin.page.request.post(admin.apiBase + "/api/v1/upstream-models", {
+      data: { upstream_id: upstreams[0].id, name, model_type: "chat" },
+    });
+    assert(createdRes.status() === 201, "创建临时上游模型返回 " + createdRes.status());
+    const modelId = (await createdRes.json()).id;
+    const cleanup = async () => {
+      // 关抽屉：草稿被兑入改过时先确认放弃，再删临时模型，保证验收幂等。
+      try {
+        await admin.page.keyboard.press("Escape");
+        await admin.page.waitForTimeout(200);
+        const discard = admin.page.getByRole("alertdialog");
+        if (await discard.count()) {
+          const giveUp = discard.getByRole("button", { name: "放弃修改", exact: true });
+          if (await giveUp.count()) await giveUp.click();
+          await admin.page.waitForTimeout(200);
+        }
+      } catch {
+        // 关闭失败不改变验收结论
+      }
+      try {
+        await admin.page.request.delete(admin.apiBase + "/api/v1/upstream-models/" + modelId);
+      } catch {
+        // 清理失败不改变验收结论
+      }
+    };
+    try {
+      // 页签默认是「公开模型」；上游模型列表必须带 ?tab=upstream 才可直接深链。
+      await admin.visit("/models?tab=upstream", "模型管理/上游模型");
+      await admin.page.getByRole("textbox", { name: "搜索" }).first().fill(MARK);
+      const row = admin.page.locator("tr", { hasText: name }).first();
+      await row.waitFor({ state: "visible", timeout: 15000 });
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      const drawer = admin.page.locator('[data-slot="upstream-model-drawer"]');
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      await admin.page.waitForTimeout(400);
+
+      // 随机名按名称兑入必然未命中：自动打开「手动指定条目」弹窗并预填短名。
+      await drawer.getByRole("button", { name: "从 models.dev 兑入", exact: true }).click();
+      const dialog = admin.page.getByRole("dialog", { name: "手动指定 models.dev 条目" });
+      await dialog.waitFor({ state: "visible", timeout: 10000 });
+      const queryInput = dialog.getByLabel("搜索 models.dev 条目");
+      await queryInput.waitFor({ state: "visible", timeout: 5000 });
+      const prefill = await queryInput.inputValue();
+      assert(prefill === MARK, "弹窗应预填模型短名，实际「" + prefill + "」");
+
+      // 搜索真实条目 → 选中 → 绑定并兑入。
+      await queryInput.fill(candidate.model);
+      const option = dialog.locator("button[aria-pressed]").filter({ hasText: candidate.model }).first();
+      await option.waitFor({ state: "visible", timeout: 10000 });
+      await option.click();
+      assert((await option.getAttribute("aria-pressed")) === "true", "选中候选行必须高亮 aria-pressed");
+      await admin.shot("models-modelsdev-bind-selected");
+      await dialog.getByRole("button", { name: "绑定并兑入", exact: true }).click();
+      await dialog.waitFor({ state: "hidden", timeout: 15000 });
+
+      // 抽屉出现绑定行 + 来源徽章；兑入结果落库并回填表单。
+      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "visible", timeout: 10000 });
+      const boundText = await drawer.innerText();
+      assertIncludes(boundText, candidate.provider + " / " + candidate.model, "绑定行");
+      assertIncludes(boundText, "解除绑定", "绑定行");
+      assertIncludes(boundText, "来源 models.dev", "参数来源徽章");
+      const boundRes = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(boundRes.status === 200, "取回上游模型返回 " + boundRes.status);
+      assert(boundRes.body.modelsdev_provider === candidate.provider, "绑定 provider 未落库");
+      assert(boundRes.body.modelsdev_model === candidate.model, "绑定 model 未落库");
+      const params = boundRes.body.parameters || {};
+      assert(
+        params.max_input_tokens === candidate.max_input_tokens,
+        "绑定未把上下文长度兑入参数，实际 " + params.max_input_tokens + " / 期望 " + candidate.max_input_tokens,
+      );
+      await admin.shot("models-modelsdev-bind-bound");
+
+      // 解除绑定 → 绑定行消失、接口字段清空。
+      await drawer.getByRole("button", { name: "解除绑定", exact: true }).click();
+      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "hidden", timeout: 10000 });
+      const cleared = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(cleared.status === 200, "解除后取回上游模型返回 " + cleared.status);
+      assert(cleared.body.modelsdev_provider === "" && cleared.body.modelsdev_model === "", "解除绑定后接口字段必须清空");
+      await admin.shot("models-modelsdev-unbound");
+      admin.assertNoNewErrors(from, "models.dev 手动绑定");
+      return "未命中自动开弹窗、预填短名、搜索选中、绑定落库并回填上下文长度、解除绑定清空";
+    } finally {
+      await cleanup();
+    }
+  });
+
 
   /* ---------- 模型试验 ---------- */
   const PLAYGROUND_PARAMS = [

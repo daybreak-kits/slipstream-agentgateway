@@ -350,6 +350,11 @@ export function UpstreamModelDrawer({
   const refreshCooldown = () => {
     void qc.invalidateQueries({ queryKey: ["availability-rules"] });
     void qc.invalidateQueries({ queryKey: ["upstream-models"] });
+    // 周期窗口是否生效是服务端算出的行投影（cooldown_until_ms）：规则增删后必须重取
+    // 详情，否则面板停在「无冷却」，要关掉抽屉重开才刷新（单次冷却靠 PATCH 响应回填）。
+    if (initial !== null) {
+      void qc.invalidateQueries({ queryKey: ["upstream-model", initial.id] });
+    }
   };
   const setSingleCooldown = (deadline: number, note: string) => {
     if (initial === null) return;
