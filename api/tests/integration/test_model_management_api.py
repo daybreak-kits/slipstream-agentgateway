@@ -1038,3 +1038,79 @@ def test_batch_availability_writes_apply_one_revision(client, engine_and_session
     )
     assert _revision_count(factory) == before + 1
     assert _last_reason(factory) == "models-batch-cooldown"
+
+
+def test_disable_keeps_the_cooldown_rule_and_advances_the_version(client, engine_and_sessionmaker):
+    """W11 票 85 ①：单条与批量关闭共用一条写路径。
+
+    关闭不再顺手删托管冷却规则（旧批量路径会删、单条不会；closed 本来就在求值
+    时压过 cooling），两条路径都只推进一次版本——批量以前完全不 bump，陈旧客户端
+    可以绕过乐观锁，window_skip 提示也在批量路径被丢掉。
+    """
+    from l04_repo.orm import AvailabilityRuleORM
+    from l05_service.availability import row_cooldown_rule_id
+
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    single = _create_upstream_model(client, ids["upstream_id"], name="single-close")
+    batched = _create_upstream_model(client, ids["upstream_id"], name="batch-close")
+
+    cooled: list[dict] = []
+    for model in (single, batched):
+        response = client.patch(
+            f"/api/v1/upstream-models/{model['id']}",
+            json={"cooldown_until_ms": _future_ms()},
+        )
+        assert response.status_code == 200, response.text
+        cooled.append(response.json())
+
+    closed_single = client.patch(
+        f"/api/v1/upstream-models/{single['id']}",
+        json={"enabled": False, "version": cooled[0]["version"]},
+    )
+    assert closed_single.status_code == 200, closed_single.text
+    assert closed_single.json()["version"] == cooled[0]["version"] + 1
+    assert closed_single.json()["availability"]["state"] == "closed"
+
+    closed_batch = client.patch(
+        "/api/v1/upstream-models/batch",
+        json={"ids": [batched["id"]], "action": "disable"},
+    )
+    assert closed_batch.status_code == 200, closed_batch.text
+    after = _find(client.get("/api/v1/upstream-models?page_size=200").json(), batched["id"])
+    assert after["enabled"] is False
+    assert after["version"] == cooled[1]["version"] + 1
+    assert after["availability"]["state"] == "closed"
+
+    # 关闭保留托管冷却规则；启用时才解除（GLOSSARY §3：启用=解除关闭+托管冷却）。
+    with factory() as session:
+        for model in (single, batched):
+            assert (
+                session.get(
+                    AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", model["id"])
+                )
+                is not None
+            )
+    reopened = client.patch(
+        "/api/v1/upstream-models/batch", json={"ids": [batched["id"]], "action": "enable"}
+    )
+    assert reopened.status_code == 200, reopened.text
+    with factory() as session:
+        assert (
+            session.get(AvailabilityRuleORM, row_cooldown_rule_id("upstream_model", batched["id"]))
+            is None
+        )
+
+
+def test_batch_cooldown_advances_the_row_version(client, engine_and_sessionmaker):
+    """批量冷却也是行编辑：与单条 PATCH 一样推进版本（W11 票 85 ①）。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    model = _create_upstream_model(client, ids["upstream_id"], name="batch-cooldown-version")
+    response = client.patch(
+        "/api/v1/upstream-models/batch",
+        json={"ids": [model["id"]], "action": "cooldown", "cooldown_until_ms": _future_ms()},
+    )
+    assert response.status_code == 200, response.text
+    after = _find(client.get("/api/v1/upstream-models?page_size=200").json(), model["id"])
+    assert after["version"] == model["version"] + 1

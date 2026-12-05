@@ -11,16 +11,16 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import PublicModelORM, UpstreamModelORM
-from l05_service import auto_public, crud
+from l05_service import crud
 from l05_service.availability import (
     SCOPE_PUBLIC_MODEL,
     SCOPE_UPSTREAM_MODEL,
-    enable_model_availability,
     release_model_cooldown,
     set_model_cooldown,
     validate_cooldown_until,
 )
-from l05_service.concurrency import batch_delete_refused
+from l05_service.concurrency import batch_delete_refused, bump
+from l05_service.model_enablement import set_model_enabled
 from l05_service.upstream_ops import unique_ids
 
 
@@ -103,27 +103,13 @@ def apply_model_batch(
             changed.append(entity_id)
             continue
         try:
-            if action == "enable":
-                row.enabled = True
-                if isinstance(row, UpstreamModelORM):
-                    auto_public.sync_upstream_model_enabled(session, row)
-                elif isinstance(row, PublicModelORM):
-                    # 操作员显式开关过这一行，连带关系结束。
-                    row.disabled_by_upstream = False
-                if allow_cooldown:
-                    window_skip = enable_model_availability(
-                        session, scope=_row_scope(row), scope_id=entity_id
-                    )
-                    if window_skip:
-                        skipped_windows.append({"id": entity_id, **window_skip})
-            elif action == "disable":
-                row.enabled = False
-                if isinstance(row, UpstreamModelORM):
-                    auto_public.sync_upstream_model_enabled(session, row)
-                elif isinstance(row, PublicModelORM):
-                    row.disabled_by_upstream = False
-                if allow_cooldown:
-                    _release_row_cooldown(session, row)
+            if action in {"enable", "disable"}:
+                # 与单条 PATCH、公开模型整页保存共用同一条写路径（bump 与
+                # window_skip 都在里面）；批量曾自己写 row.enabled 而不 bump，
+                # 乐观锁因此失真（W11 票 85 ①）。
+                window_skip = set_model_enabled(session, row, action == "enable")
+                if window_skip:
+                    skipped_windows.append({"id": entity_id, **window_skip})
             elif action == "cooldown":
                 set_model_cooldown(
                     session,
@@ -131,8 +117,11 @@ def apply_model_batch(
                     scope_id=entity_id,
                     until_ms=deadline,
                 )
+                # 冷却也是行编辑：推进版本，陈旧客户端不能用旧 version 覆盖。
+                bump(row)
             else:  # release
                 _release_row_cooldown(session, row)
+                bump(row)
         except AppError as exc:
             # 409 conflict details ride along so the console can name the blocker.
             failed.append(

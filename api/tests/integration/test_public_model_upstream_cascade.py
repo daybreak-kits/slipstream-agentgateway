@@ -117,3 +117,34 @@ def test_batch_disable_also_closes_the_direct_public_model(client, engine_and_se
     )
     assert response.status_code == 200, response.text
     assert _public_by_name(client, "upstream-example/glm-8")["enabled"] is True
+
+
+def test_full_save_that_leaves_enabled_alone_keeps_the_cascade_marker(
+    client, engine_and_sessionmaker
+):
+    """W11 票 85 ②：整页保存只有 enabled 真脏时才带它。
+
+    前端 patchPayloadOf 以前无条件输出 enabled，改个备注都会把 disabled_by_upstream
+    清掉，于是被上游连带关闭的自动公开模型再也恢复不了；后端这边靠「enabled 不在
+    请求里就不动连带标记」兜底。
+    """
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    model = _create_model(client, ids["upstream_id"], name="glm-9")
+    client.patch(f"/api/v1/upstream-models/{model['id']}", json={"enabled": False})
+    direct = _public_by_name(client, "upstream-example/glm-9")
+    assert direct["enabled"] is False
+    assert direct["disabled_by_upstream"] is True
+
+    saved = client.patch(
+        f"/api/v1/public-models/{direct['id']}",
+        json={"note": "只改备注", "version": direct["version"]},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["enabled"] is False
+    assert saved.json()["disabled_by_upstream"] is True
+    assert saved.json()["version"] == direct["version"] + 1
+
+    # 上游模型重新启用：连带关闭的这一类照旧恢复。
+    client.patch(f"/api/v1/upstream-models/{model['id']}", json={"enabled": True})
+    assert _public_by_name(client, "upstream-example/glm-9")["enabled"] is True

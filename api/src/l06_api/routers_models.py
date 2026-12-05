@@ -48,13 +48,12 @@ from l05_service import (
 )
 from l05_service.availability import (
     PUBLIC_MODEL_COOLDOWN_MESSAGE,
-    SCOPE_PUBLIC_MODEL,
     AvailabilitySnapshot,
     ban_closed_ids,
-    enable_model_availability,
     evaluate,
 )
 from l05_service.concurrency import bump, require_version
+from l05_service.model_enablement import set_model_enabled
 from l05_service.model_params import (
     decode_parameters,
 )
@@ -836,13 +835,9 @@ def update_public_model(
     if "enabled" in provided:
         if payload.enabled is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
-        row.enabled = payload.enabled
-        # 操作员显式开关过这一行，连带关系就结束了：之后上游模型的开关不再改它。
-        row.disabled_by_upstream = False
-        if payload.enabled:  # 启用=解除关闭，遗留窗口只跳过当前窗口（GLOSSARY §3）
-            window_skip = enable_model_availability(
-                session, scope=SCOPE_PUBLIC_MODEL, scope_id=row.id
-            )
+        # 与单条 PATCH、批量共用一条写路径（W11 票 85 ①）：连带标记与版本推进
+        # 都在 set_model_enabled 里，整页保存不再自己写 row.enabled。
+        window_skip = set_model_enabled(session, row, payload.enabled)
         apply_reason = "model-enable" if payload.enabled else "model-disable"
     if "targets" in provided:
         drafts = (
@@ -856,7 +851,9 @@ def update_public_model(
             actor=principal.admin_id,
             require_members=True,
         )
-    bump(row)
+    if "enabled" not in provided:
+        # set_model_enabled 已经 bump 过；整页保存仍然只推进一次版本。
+        bump(row)
     # 写后立即下发（ticket 02 / W10 票 56：保存即生效）。
     save_and_apply(
         session, adapter, principal.username, reason=apply_reason or "public-model-patch"

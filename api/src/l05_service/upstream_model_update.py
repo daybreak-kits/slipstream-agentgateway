@@ -16,11 +16,11 @@ from l04_repo.orm import UpstreamModelORM
 from l05_service import auto_public, crud, pricing, usage_ingest
 from l05_service.availability import (
     SCOPE_UPSTREAM_MODEL,
-    enable_model_availability,
     release_model_cooldown,
     set_model_cooldown,
 )
 from l05_service.concurrency import bump, require_version
+from l05_service.model_enablement import set_model_enabled
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.usage_ingest import RepriceResult
 
@@ -112,14 +112,9 @@ def update_upstream_model(
     if "enabled" in provided:
         if edit.enabled is None:
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
-        row.enabled = edit.enabled
-        # 直连公开模型跟着上游模型开关：否则关闭后公开模型仍显示启用，下发时
-        # 却因为成员不可路由被静默丢掉。
-        auto_public.sync_upstream_model_enabled(session, row)
-        if edit.enabled:  # 启用=解除关闭+托管冷却；周期窗口内仅跳过当前窗口（GLOSSARY §3）
-            window_skip = enable_model_availability(
-                session, scope=SCOPE_UPSTREAM_MODEL, scope_id=row.id
-            )
+        # 单条、批量、公开模型整页保存共用这一条写路径（W11 票 85 ①）：
+        # 连带公开模型、window_skip 提示与版本推进都在 set_model_enabled 里。
+        window_skip = set_model_enabled(session, row, edit.enabled)
         apply_reason = "model-enable" if edit.enabled else "model-disable"
     if "cooldown_until_ms" in provided:
         if edit.cooldown_until_ms:
@@ -151,7 +146,9 @@ def update_upstream_model(
     reprice = None
     if provided & price_fields:
         reprice = usage_ingest.reprice_unpriced_events(session, [row])
-    bump(row)
+    if "enabled" not in provided:
+        # set_model_enabled 已经 bump 过；同一次保存只推进一次版本。
+        bump(row)
     return UpstreamModelUpdate(
         row=row, window_skip=window_skip, reprice=reprice, apply_reason=apply_reason
     )
