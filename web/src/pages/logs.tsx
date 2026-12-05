@@ -291,7 +291,7 @@ export function LogsPage() {
       <PageHeader
         className="shrink-0"
         title="使用日志"
-        description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75–P95 黄 / >P95 红 / 缺失灰）。"
+        description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
       <LogsPullNote
         lastSuccessAtMs={systemStatus.data?.usage_pull.last_success_at_ms}
