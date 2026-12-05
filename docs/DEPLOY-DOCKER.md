@@ -11,7 +11,7 @@
 - 默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据；需要演示数据时显式设为 `1`。
 - 2026-11-30 用当前 Dockerfile 重建镜像，并在隔离项目 `slipstream-doc-test` 启动 `app`/`db`（宿主 3711）验证：迁移自动跑到 `0006`，`/api/v1/health`、登录均返回 200（另以 `SLIPSTREAM_DOCS_ENABLED=true` 验证 `/docs` 200）；未配置公开模型时 `gateway` 保持等待是预期。真实上游请求未在本次隔离验证中覆盖。
 - 2026-11-30 另做了一次跨 Docker daemon 的反向代理验证：WSL2 的 `ubuntu-pre` 里 Caddy 用 `host.docker.internal:3700` 转发；默认回环绑定时连接失败，设 `SLIPSTREAM_BIND_ADDR=0.0.0.0` 重建 `app` 后 `/api/v1/health` 返回 200。
-- 2026-12-02 W10 票 04 升级兼容：在 0006 与 0007 的旧库上验证 `alembic upgrade head`（当前 0008）；原 `gateway_base_url` 保留，新列 `gateway_internal_url` / `gateway_admin_url` 为空串，空值按回退链解析。更早的十期前旧库仍按 ADR-032 删库重建。
+- 2026-12-02 W10 票 04 升级兼容：在 0006 与 0007 的旧库上验证 `alembic upgrade head`（当时为 0008）；原 `gateway_base_url` 保留，新列 `gateway_internal_url` / `gateway_admin_url` 为空串，空值按回退链解析。更早的十期前旧库仍按 ADR-032 删库重建。
 
 ## 启动
 

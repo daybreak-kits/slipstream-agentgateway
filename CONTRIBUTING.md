@@ -35,7 +35,7 @@ cp .env.example .env    # Windows PowerShell: Copy-Item .env.example .env
 
 ```bash
 bash ops/verify.sh --fast    # 提交前快速档（约 20 秒）
-bash ops/verify.sh           # 默认全量（约 5 分钟）
+bash ops/verify.sh           # 默认全量（约 16 分钟，pytest 占 14 分钟以上）
 bash ops/verify.sh --full    # 追加 PostgreSQL 与二进制测试（有条件才跑）
 bash ops/verify.sh --perf    # 追加性能基准；加 --report-only 只出报告
 ```
@@ -57,7 +57,7 @@ bash ops/verify.sh --perf    # 追加性能基准；加 --report-only 只出报�
 
 ## 分支与提交
 
-- 长期分支只有 `main`。工作分支从 `w10/system-overhaul`（当前集成分支）切出，命名沿用 `w10-impl-t<票号>`；完成后先合并回集成分支，集成分支再进 `main`。
+- 长期分支只有 `main`。工作分支从 `main` 切出，命名沿用 `w10-impl-t<票号>`；完成后合并回 `main`。
 - 仓库不设分支保护；合入前的关口是本地 `ops/verify`，CI 在 `main` 有新提交时和每晚运行（ADR-043）。
 - 提交信息用中文，格式 `w10(Wx-yy): 说明`：`x` 是波次，`yy` 是工作包或票号。例如：
 

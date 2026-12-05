@@ -87,14 +87,14 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `backend-ruff-format` | `cd api && .venv/Scripts/python.exe -m ruff format --check src tests scripts` | <1s | 后端格式与 `ruff format` 一致 | 跑 `... -m ruff format <改过的文件>`（W0 全仓格式化之后可以整体跑） |
 | `backend-mypy-ratchet` | `python api/.venv/Scripts/python.exe ops/checks/mypy_ratchet.py` | ~8s | 类型检查零新增：新增错误必须清零，存量记在基线里 | 新增条目会连文件:行号一起打印；改代码消掉。基线 `ops/checks/mypy-baseline.txt` 只在错误变少时用 `--update-baseline` 收紧（行数必须更少） |
 | `backend-import-lint` | `python api/.venv/Scripts/python.exe ops/checks/import_lint.py` | <1s | 系统层不许直接依赖具体适配层实现（l03_adapters） | 把实现挪回 `l03_adapters`，系统层经端口/依赖注入拿；确需放行的写进脚本白名单并同步 `docs/SYSTEM-BOUNDARY.md` 第 5 节 |
-| `backend-schema-gates` | `python api/.venv/Scripts/python.exe ops/checks/schema_gates.py` | <1s | 三道表结构闸门：非主键 `*_id` 必须是外键（四处白名单）、只被数据层引用的表是死表、`docs/DATA-MODEL.md` 的表清单与 ORM 逐一对上 | 按 `[foreign-keys]`/`[dead-tables]`/`[table-list]` 条目修：补外键或加有理由的白名单；接业务访问器或删表；同步文档表清单。故意违反时的失败形态在 `api/tests/unit/test_schema_gates.py` |
-| `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~4m15s | SQLite 上的全部后端测试（1089 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
+| `backend-schema-gates` | `python api/.venv/Scripts/python.exe ops/checks/schema_gates.py` | <1s | 四道表结构闸门：非主键 `*_id` 必须是外键（四处白名单）、只被数据层引用的表是死表、`docs/DATA-MODEL.md` 的表清单与 ORM 逐一对上、迁移测试不钉 head 编号也不在旧版本用 ORM 写行 | 按 `[foreign-keys]`/`[dead-tables]`/`[table-list]`/`[migration-pins]` 条目修：补外键或加有理由的白名单；接业务访问器或删表；同步文档表清单；迁移测试改用 `head_revision()`、旧版本写行走原生 SQL。故意违反时的失败形态在 `api/tests/unit/test_schema_gates.py` |
+| `backend-pytest` | `cd api && .venv/Scripts/python.exe -m pytest` | ~14m30s | SQLite 上的全部后端测试（1634 例） | 先用 `-m pytest tests/<文件> -k <名字>` 单跑；verify 失败时会打印该步日志末尾与日志路径 |
 | `generated-contract` | `python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check` | ~2s | 生成物未过期：`web/src/generated/contract.ts` 与 `docs/api-contract.md` 的生成段 | 跑 `... gen_ts.py`（不带 `--check`）重新生成后提交。只看退出码；脚本启动的安全告警走 stderr，不算失败 |
 | `repo-authz-gate` | `python api/.venv/Scripts/python.exe ops/checks/authz_gate.py` | ~2s | `/api/` 下每个操作不带登录必须 401；白名单只有登录、登出、健康检查三条，脚本还会注入一个免登录接口自证能抓到漏挂鉴权 | 按打印的 METHOD 路径找对应 router；改白名单必须同时改 `api/src/l06_api/auth_middleware.py` 的 `EXEMPT_PATHS` 与脚本里的 `WHITELIST` |
 | `repo-endpoint-inventory` | `python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py` | ~2s | 接口清单闸（票 54）：后端 OpenAPI 里的每个 `/api/` 操作，要么被前端请求层 `web/src/lib/control-plane/http-adapter.ts` 调用，要么写进 `ops/checks/endpoint_whitelist.json` 并写明 reason；反过来，请求层调用了后端没有的路径也失败。白名单里「界面已经调用」的条目只告警（提醒删掉），「后端已经不存在」的条目失败。脚本最后还会删一条白名单、注入一个不存在的调用自证两个方向都能抓住 | 界面要用的接口就补到请求层；暂时没人用的接口写进白名单并写清给谁用（测试/验收脚本/运维）或哪张票接界面；reason 空着、条目过期都会被拦 |
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
-| `frontend-test` | `cd web && npm test` | ~4s | 前端单测（vitest，475 例） | `npx vitest run <文件>` 单跑 |
+| `frontend-test` | `cd web && npm test` | ~8s | 前端单测（vitest，529 例） | `npx vitest run <文件>` 单跑 |
 | `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页等 145 条（SSR DOM + 源码契约） | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
 | `frontend-contract-semantic-dirty` | `cd web && node scripts/check-semantic-dirty.mjs` | ~1s | 语义化与脏标记契约（保存态、只读、未保存数量等） | 按失败断言名找页面；脏标记要走统一的表单状态，不要页面各自为政 |
 | `frontend-contract-flow-search` | `cd web && node scripts/check-flow-search.mjs` | ~1s | 看板分流图搜索闭包（方向性、计数、空搜索） | 按断言名看 `web/src/lib/reports/flow-search.ts`；闭包要沿祖先与后代单向 BFS，兄弟分支不得入链 |
@@ -107,7 +107,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `backend-perf-baseline`（`--perf`） | `python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --json <日志目录>/perf-baseline.json --bundle-dir <构建目录> --real-gateway auto` | 现造库约 20 分钟；复用 `SLIPSTREAM_PERF_DATABASE_URL` 给库时约 3–5 分钟 | 性能基准（W6 票 70 / ADR-042）：列表翻页三项 ≤300ms、看板四个报表请求全部返回 ≤1s、保存到生效 ≤2s（真实基座网关那行才是权威，假适配器那行只作日常对照）、首页可操作 ≤1s（无头浏览器）、看板一页压缩后 ≤500KB（读 `check-bundle`）、删除挂约 10 万事件的上游模型 ≤2s；每项 10 次取中位数，默认超标即失败 | 先看打印的「项目/实测/目标/结果」表与 JSON 里每项 note：报表慢看 `api/src/l05_service/aggregates.py` 的扫描次数与索引（票 71）、保存慢看适配器的 `--validate-only` 与落盘、删模型慢看后台清理任务 `usage_cleanup` 是否在跑。目标数字不许为达标而改；本机或 runner 慢到不具代表性时用 `--report-only` 只出报告 |
 | `backend-real-gateway-contract`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/real_gateway` | ~10s | 票 43 的真实网关联调：起钉住二进制（端口 3800-3999，三个管理监听 off）与两个模拟上游，走建上游、导入模型、下发、签发连接密钥、10 个请求、拉取计费，断言公开模型/上游模型/上游接入点归属、成本与花费、尝试链只有真实上游调用 | 默认 pytest 不收集该目录（`api/pyproject.toml` 的 `norecursedirs`），显式传路径才跑；二进制缺失是失败不是跳过；红了先看网关日志（`gateway.log`）与 OTLP 尝试链 |
 
-整轮耗时：默认约 5 分钟（pytest 占 4 分钟以上），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
+整轮耗时：默认约 16 分钟（pytest 占 14 分钟以上，排在最后），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
 
 ## CI 与夜间任务
 

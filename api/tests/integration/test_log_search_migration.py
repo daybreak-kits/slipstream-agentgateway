@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.orm import sessionmaker
 from tests import dialect
 
@@ -106,23 +106,23 @@ def test_upgrade_from_0001_backfills_the_index():
         command.upgrade(config, "0001")
         assert current_revision(engine) == "0001"
 
-        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
-        with factory() as session:
-            _insert_legacy_event(
-                engine,
-                event_id="evt_old",
-                correlation_key="trace-old",
-                requested_model="迁移前中文记录",
-            )
-            session.add(
-                UsageEventPayloadORM(
+        _insert_legacy_event(
+            engine,
+            event_id="evt_old",
+            correlation_key="trace-old",
+            requested_model="迁移前中文记录",
+        )
+        # 只升到 0001 时不能用 ORM 写行（ORM 行带全部当前列）；用 Core insert
+        # 只给 0001 就存在的列，JSON 列仍按方言正确绑定。
+        with engine.begin() as connection:
+            connection.execute(
+                insert(UsageEventPayloadORM).values(
                     event_id="evt_old",
                     payload={"note": "迁移前附件正文"},
                     bytes=24,
                     created_at_ms=_T,
                 )
             )
-            session.commit()
 
         command.upgrade(config, "head")
         assert current_revision(engine) == head_revision()
@@ -166,6 +166,7 @@ def test_upgrade_from_0001_backfills_the_index():
         assert _keyword_ids(engine, "legacy") == {"evt_old"}
 
         # Writes after the upgrade are indexed too (trigger on SQLite, GIN on PG).
+        factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
         with factory() as session:
             session.add(
                 GatewayUsageEventORM(

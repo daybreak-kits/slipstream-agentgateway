@@ -42,10 +42,10 @@ def _users(engine) -> list[tuple[str, str, str | None, str | None]]:
         ]
 
 
-def test_head_is_migration_0011(engine_and_sessionmaker):
+def test_database_is_at_the_shipped_head(engine_and_sessionmaker):
+    """钉行为不钉编号：加新迁移时不需要回来改这个测试。"""
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0011"
-    assert current_revision(engine) == "0011"
+    assert current_revision(engine) == head_revision()
 
 
 def test_legacy_root_is_renamed_and_the_login_name_is_kept():
@@ -75,7 +75,7 @@ def test_legacy_root_is_renamed_and_the_login_name_is_kept():
             )
 
         command.upgrade(config, "head")
-        assert current_revision(engine) == "0011"
+        assert current_revision(engine) == head_revision()
 
         assert _users(engine) == [
             ("usr_child", "D", "child-d", "usr_root"),

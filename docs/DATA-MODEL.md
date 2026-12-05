@@ -3,6 +3,10 @@
 本文件是 Slipstream 用户平台数据库的现行表结构说明，**改表结构的唯一入口**。
 迁移由 Alembic 管理，基线是 `api/alembic/versions/0001_baseline.py`；表结构变更只能新增版本，不改历史版本。
 
+- 迁移测试断言 `head_revision()`，不写死当前编号；`ops/checks/schema_gates.py` 的 migration-pins 闸会扫出来。
+- 测试只升到旧版本时不要用 ORM 写行（ORM 行带全部当前列）：用原生 SQL / Core insert，或先升到 head。
+- 新增迁移时同步更新本文件的表清单；table-list 闸会比对。
+
 - 金额与单价：整数微单位（`_micro`，1 美元 = 1,000,000）。
 - 倍率：整数万分比（`markup_bp`，12000 = 1.2 倍）。
 - 时间：毫秒时间戳，列名以 `_ms` 结尾。

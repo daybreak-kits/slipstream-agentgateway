@@ -1,6 +1,6 @@
 """W10 票 04：旧库升级到 head 后三地址设置仍可用。
 
-Ticket 04 要求覆盖 0006/0007 旧库迁移到 head（当前 0011）的兼容性：已有设置行
+Ticket 04 要求覆盖 0006/0007 旧库迁移到 head 的兼容性：已有设置行
 必须保留原来的公开接入地址，新增的网关内网/管理地址列以空串落库，并继续
 走解析回退链。测试复用现有 Alembic + dialect.empty_control_plane_engine()
 模式，不另建迁移框架。
@@ -83,10 +83,10 @@ def _column_names(engine) -> set[str]:
     return {column["name"] for column in inspect(engine).get_columns("settings")}
 
 
-def test_head_is_migration_0011(engine_and_sessionmaker):
+def test_database_is_at_the_shipped_head(engine_and_sessionmaker):
+    """钉行为不钉编号：加新迁移时不需要回来改这个测试。"""
     engine, _ = engine_and_sessionmaker
-    assert head_revision() == "0011"
-    assert current_revision(engine) == "0011"
+    assert current_revision(engine) == head_revision()
 
 
 def test_a_0006_database_upgrades_and_keeps_the_public_address():
@@ -102,7 +102,7 @@ def test_a_0006_database_upgrades_and_keeps_the_public_address():
             )
 
         command.upgrade(config, "head")
-        assert current_revision(engine) == "0011"
+        assert current_revision(engine) == head_revision()
 
         columns = _column_names(engine)
         assert {"gateway_base_url", "gateway_internal_url", "gateway_admin_url"} <= columns
@@ -131,7 +131,7 @@ def test_a_0007_database_keeps_its_management_setting_and_defaults_the_new_one()
             )
 
         command.upgrade(config, "head")
-        assert current_revision(engine) == "0011"
+        assert current_revision(engine) == head_revision()
 
         row = _settings_row(engine)
         assert row.gateway_base_url == "https://old.example.com/gw"

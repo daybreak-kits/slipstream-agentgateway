@@ -174,7 +174,6 @@ PLAN=(
   backend-mypy-ratchet
   backend-import-lint
   backend-schema-gates
-  backend-pytest
   generated-contract
   repo-authz-gate
   repo-endpoint-inventory
@@ -189,6 +188,7 @@ PLAN=(
   frontend-bundle-check
   repo-route-audit
   repo-terminology
+  backend-pytest
 )
 FAST_PLAN=(
   backend-ruff-check

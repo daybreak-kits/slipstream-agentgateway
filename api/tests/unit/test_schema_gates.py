@@ -1,4 +1,4 @@
-"""W10 ticket 48: the three schema gates catch deliberate violations.
+"""W10 ticket 48: the four schema gates catch deliberate violations.
 
 The gates live in `ops/checks/schema_gates.py` and run in `ops/verify.*` and
 CI. These tests pin both directions: the real 17-table schema passes, and a
@@ -188,6 +188,66 @@ def test_schema_gate_script_runs_clean_from_the_repository_root() -> None:
     assert "foreign-keys: 0" in result.stdout
     assert "dead-tables: 0" in result.stdout
     assert "table-list: 0" in result.stdout
+    assert "migration-pins: 0" in result.stdout
+
+
+def _migration_findings(tmp_path: Path, source: str) -> list:
+    module = _load()
+    (tmp_path / "test_sample.py").write_text(source, encoding="utf-8")
+    return module.migration_pin_findings(tmp_path, head="0011")
+
+
+def test_migration_pin_gate_passes_on_the_real_test_suite() -> None:
+    module = _load()
+    assert module.migration_pin_findings() == []
+
+
+def _head_pin_sample(revision: str) -> str:
+    """The planted text is formatted at runtime so this file stays clean."""
+    return f'def test_head(engine):\n    assert current_revision(engine) == "{revision}"\n'
+
+
+def test_migration_pin_gate_flags_a_hard_coded_head_revision(tmp_path: Path) -> None:
+    """A new migration must not need edits to old tests (W11 feedback #1)."""
+    findings = _migration_findings(tmp_path, _head_pin_sample("0011"))
+
+    assert [finding.gate for finding in findings] == ["migration-pins"]
+    assert findings[0].location.endswith("test_sample.py:2")
+    assert "head_revision()" in findings[0].message
+
+
+def test_migration_pin_gate_ignores_older_revisions(tmp_path: Path) -> None:
+    findings = _migration_findings(tmp_path, _head_pin_sample("0007"))
+
+    assert findings == []
+
+
+def test_migration_pin_gate_flags_orm_writes_before_reaching_head(tmp_path: Path) -> None:
+    """ORM rows carry every current column, so they need the full schema."""
+    findings = _migration_findings(
+        tmp_path,
+        """def test_partial(config, session, row):
+    command.upgrade(config, "0003")
+    session.add(row)
+""",
+    )
+
+    assert [finding.gate for finding in findings] == ["migration-pins"]
+    assert findings[0].location.endswith("test_sample.py:3")
+    assert "0003" in findings[0].message
+
+
+def test_migration_pin_gate_allows_orm_writes_after_upgrading_to_head(tmp_path: Path) -> None:
+    findings = _migration_findings(
+        tmp_path,
+        """def test_full(config, session, row):
+    command.upgrade(config, "0001")
+    command.upgrade(config, "head")
+    session.add(row)
+""",
+    )
+
+    assert findings == []
 
 
 def test_gate_script_exits_nonzero_when_a_gate_has_a_finding(monkeypatch, capsys) -> None:
@@ -197,7 +257,12 @@ def test_gate_script_exits_nonzero_when_a_gate_has_a_finding(monkeypatch, capsys
     monkeypatch.setattr(
         module,
         "run_all",
-        lambda: {"foreign-keys": [planted], "dead-tables": [], "table-list": []},
+        lambda: {
+            "foreign-keys": [planted],
+            "dead-tables": [],
+            "table-list": [],
+            "migration-pins": [],
+        },
     )
 
     assert module.main([]) == 1

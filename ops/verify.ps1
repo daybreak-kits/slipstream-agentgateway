@@ -1,4 +1,4 @@
-﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
 # 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
 # Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
 # 用法与 ops/verify.sh 一致：
@@ -161,7 +161,6 @@ $Plan = @(
   "backend-mypy-ratchet",
   "backend-import-lint",
   "backend-schema-gates",
-  "backend-pytest",
   "generated-contract",
   "repo-authz-gate",
   "repo-endpoint-inventory",
@@ -174,7 +173,8 @@ $Plan = @(
   "frontend-build",
   "frontend-bundle-check",
   "repo-route-audit",
-  "repo-terminology"
+  "repo-terminology",
+  "backend-pytest"
 )
 $FastPlan = @(
   "backend-ruff-check",
