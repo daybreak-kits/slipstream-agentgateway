@@ -265,7 +265,7 @@ export function UpstreamModelsTab() {
     {
       key: "public",
       label: "公开状态",
-      width: "9rem",
+      width: "11rem",
       // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
       cell: (row) => (
         <PublicStateCell

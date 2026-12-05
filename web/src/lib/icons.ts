@@ -6,9 +6,11 @@ import {
   Coins,
   Copy,
   Eye,
+  EyeOff,
   FileJson,
   FlaskConical,
   FolderOpen,
+  Globe,
   KeyRound,
   Pencil,
   Play,
@@ -54,6 +56,10 @@ export const ACTION_ICONS = {
   disable: Ban,
   /** 启用 */
   enable: Play,
+  /** 公开（恢复直连别名的对外直调；与启用同属恢复类动作） */
+  publish: Globe,
+  /** 隐藏（关闭直连别名的对外直调；与关闭同属可逆停用） */
+  unpublish: EyeOff,
   /** 测试连接 */
   testConnection: PlugZap,
   /** 获取上游模型（从上游渠道拉取模型列表） */
@@ -125,6 +131,10 @@ export const ACTION_TONES = {
   delete: "danger",
   disable: "warning",
   enable: "success",
+  /** 公开=成功绿（与 enable 一致：恢复对外可用） */
+  publish: "success",
+  /** 隐藏=警示琥珀（与 disable 一致：关闭对外可用） */
+  unpublish: "warning",
   testConnection: "info",
   fetchModels: "neutral",
   refresh: "neutral",

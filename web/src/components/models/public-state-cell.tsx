@@ -1,5 +1,4 @@
 import { ActionButton } from "@/components/ui/action-button";
-import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { cn } from "@/lib/utils";
 
@@ -15,10 +14,14 @@ import {
 } from "./public-state";
 
 /**
- * 「公开状态」列的单元格（W11 票 83）：彩点 + 状态文案，点一下切换公开/隐藏。
+ * 「公开状态」列的单元格（W11 票 83；票 85 拆成「只读徽标 + 显式动作按钮」）。
  *
- * 不可切换的四种情形（没有写权限、直连别名已被改造成组合、上游模型未启用、
- * 上游渠道未启用）按钮置灰，原因放在悬浮提示里；置灰时点击不发请求。
+ * 徽标只表达状态（公开 / 仅内部 / 自定义：彩点 + 文案 + 原有悬浮说明），不再承担点击；
+ * 切换入口是旁边的「隐藏 / 公开」按钮（公开 → 隐藏，仅内部 → 公开），动作文案与图标一一对应。
+ *
+ * 不可切换的情形：没有可切换的直连别名（state=custom）时不渲染动作按钮，只留徽标；
+ * 有别名但没有写权限 / 上游模型未启用 / 上游渠道未启用时按钮置灰，原因放在 title 与
+ * 徽标悬浮提示里；置灰或 pending 时点击不发请求。
  */
 export function PublicStateCell({
   row,
@@ -33,19 +36,9 @@ export function PublicStateCell({
 }) {
   const control = publicStateControl(row, context);
   return (
-    <HoverInfo side="top" align="start" label={control.detail} content={control.detail}>
-      {/* 置灰的 button 不产生 pointer 事件，悬浮提示要挂在包一层的 span 上。 */}
-      <span className="inline-flex">
-        <Button
-          variant="ghost"
-          size="dense"
-          className="gap-1.5 px-1.5 text-2sm"
-          disabled={control.disabled || pending}
-          onClick={() => {
-            const request = publicStateRowRequest(row, context);
-            if (request !== null) onToggle(request);
-          }}
-        >
+    <span className="inline-flex items-center gap-1.5">
+      <HoverInfo side="top" align="start" label={control.detail} content={control.detail}>
+        <span className="inline-flex items-center gap-1.5">
           <span
             aria-hidden
             className={cn(
@@ -53,10 +46,25 @@ export function PublicStateCell({
               control.publiclyCallable ? "bg-success" : "bg-faint",
             )}
           />
-          {control.label}
-        </Button>
-      </span>
-    </HoverInfo>
+          <span className="text-2sm text-body">{control.label}</span>
+        </span>
+      </HoverInfo>
+      {/* 没有可切换的直连别名（state=custom）时只留徽标：动作按钮没有可下发的对象。 */}
+      {control.state !== "custom" && control.publicModelId !== null ? (
+        <ActionButton
+          action={control.publiclyCallable ? "unpublish" : "publish"}
+          size="dense"
+          disabled={control.disabled || pending}
+          title={control.disabled ? control.reason : undefined}
+          onClick={() => {
+            const request = publicStateRowRequest(row, context);
+            if (request !== null) onToggle(request);
+          }}
+        >
+          {control.publiclyCallable ? "隐藏" : "公开"}
+        </ActionButton>
+      ) : null}
+    </span>
   );
 }
 

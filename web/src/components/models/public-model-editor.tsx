@@ -140,13 +140,15 @@ export function PublicModelEditor({ id }: { id: string }) {
     return set;
   }, [model]);
 
-  // 单 PATCH 提交整页：基本字段 + 策略 + 启用 + 成员整批替换，服务端单事务提交。
+  // 单 PATCH 提交整页：基本字段 + 策略 + 成员整批替换，服务端单事务提交。
+  // 启用只在草稿与 baseline 不一致时携带（W11 票 85）：无条件带 enabled 会清掉
+  // disabled_by_upstream，让被上游连带关闭的自动注册公开模型在保存后永久恢复。
   const save = useMutation({
     mutationFn: () =>
       isNew
-        ? controlPlane.models.createPublicModel(patchPayloadOf(form))
+        ? controlPlane.models.createPublicModel(patchPayloadOf(form, null))
         : controlPlane.models.updatePublicModel(id, {
-            ...patchPayloadOf(form),
+            ...patchPayloadOf(form, baseline),
             ...(model?.version !== undefined ? { version: model.version } : {}),
           }),
     onSuccess: (savedRow) => {

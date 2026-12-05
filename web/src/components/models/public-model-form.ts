@@ -74,12 +74,22 @@ export function normalizeForm(form: PublicModelForm): PublicModelForm {
   };
 }
 
-/** 单 PATCH 请求体：基本字段 + 策略 + 启用 + 成员整批替换（ticket 12 契约）。 */
-export function patchPayloadOf(form: PublicModelForm): {
+/**
+ * 单 PATCH 请求体：基本字段 + 策略 + 成员整批替换（ticket 12 契约）。
+ *
+ * enabled 只在真脏时携带（W11 票 85）：后端只要请求体里出现 enabled 就会把
+ * disabled_by_upstream 清零，整页保存无条件带 enabled 会让「被上游连带关闭的
+ * 自动注册公开模型」在任意一次只改备注的保存后永久恢复。新建（baseline 为空）
+ * 仍显式带 enabled——新建没有「服务端既有状态」可保。
+ */
+export function patchPayloadOf(
+  form: PublicModelForm,
+  baseline?: PublicModelForm | null,
+): {
   name: string;
   routing_mode: RoutingMode;
   note: string;
-  enabled: boolean;
+  enabled?: boolean;
   targets: ReturnType<typeof targetsPayload>;
 } {
   const normalized = normalizeForm(form);
@@ -87,7 +97,9 @@ export function patchPayloadOf(form: PublicModelForm): {
     name: normalized.name,
     routing_mode: normalized.routing_mode,
     note: normalized.note,
-    enabled: normalized.enabled,
+    ...(baseline === null || baseline === undefined || normalized.enabled !== baseline.enabled
+      ? { enabled: normalized.enabled }
+      : {}),
     targets: targetsPayload(normalized.members),
   };
 }

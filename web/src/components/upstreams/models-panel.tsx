@@ -78,7 +78,8 @@ export function UpstreamModelsPanel({
     open: false,
     initial: null,
   });
-  // ticket 11：冷却设置进抽屉，行内只保留「解除」快捷入口。
+  // ticket 11 / W11 票85：启停与解除冷却统一走 availability（window_skip 提示、列表与
+  // availability-rules 刷新都在 useAvailabilityMutation 里）；冷却设置仍只在抽屉里。
   const availability = useAvailabilityMutation("upstream");
   // 票 83：公开状态列与批量切换（复用公开模型批量接口），与模型启用互相独立。
   const publicState = usePublicStateMutation();
@@ -119,19 +120,6 @@ export function UpstreamModelsPanel({
     }
     wasRunning.current = probe.session.running;
   }, [probe.session.running, qc, upstream.id]);
-
-  const toggle = useMutation({
-    mutationFn: (model: UpstreamModel) =>
-      controlPlane.models.updateUpstreamModel(model.id, {
-        enabled: !model.enabled,
-        ...(model.version !== undefined ? { version: model.version } : {}),
-      }),
-    onSuccess: (model) => {
-      announceSaveApplied(model.enabled ? "模型已启用" : "模型已关闭，移到了列表末尾");
-      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
 
   const del = useMutation({
     mutationFn: (model: UpstreamModel) => controlPlane.models.removeUpstreamModel(model.id),
@@ -188,7 +176,7 @@ export function UpstreamModelsPanel({
     {
       id: "public",
       header: "公开状态",
-      meta: { width: "9rem" },
+      meta: { width: "11rem" },
       // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
       cell: (c) => (
         <PublicStateCell
@@ -279,8 +267,14 @@ export function UpstreamModelsPanel({
             <ActionButton
               action={row.enabled ? "disable" : "enable"}
               size="dense"
-              disabled={toggle.isPending}
-              onClick={() => toggle.mutate(row)}
+              disabled={availability.isPending}
+              onClick={() =>
+                availability.mutate({
+                  id: row.id,
+                  action: row.enabled ? "disable" : "enable",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })
+              }
             >
               {row.enabled ? "关闭" : "启用"}
             </ActionButton>
@@ -347,7 +341,7 @@ export function UpstreamModelsPanel({
             rows={selectedRows}
             context={publicStateContext}
             mutation={publicState}
-            disabled={toggle.isPending}
+            disabled={availability.isPending}
             onDone={() => setSelected(new Set())}
           />
           <Button variant="ghost" size="dense" onClick={() => setSelected(new Set())}>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { ACTION_ICONS, ACTION_TONES } from "@/lib/icons";
+
 import {
   PUBLIC_STATE_LABELS,
   publicStateBatch,
@@ -172,5 +174,17 @@ describe("publicStateBatch", () => {
       action: "enable",
       skipped: 0,
     });
+  });
+});
+
+describe("公开状态动作按钮的图标与语义色（W11 票 85）", () => {
+  it("公开=Globe/success，隐藏=EyeOff/warning：与 enable/disable 语义一致", () => {
+    expect(ACTION_ICONS.publish).toBeDefined();
+    expect(ACTION_ICONS.unpublish).toBeDefined();
+    // 详情/查看已占用 Eye，隐藏必须另选图标（EyeOff），不能与「查看」同形。
+    expect(ACTION_ICONS.unpublish).not.toBe(ACTION_ICONS.view);
+    expect(ACTION_ICONS.publish).not.toBe(ACTION_ICONS.view);
+    expect(ACTION_TONES.publish).toBe("success");
+    expect(ACTION_TONES.unpublish).toBe("warning");
   });
 });
