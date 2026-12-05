@@ -70,5 +70,3 @@ ops/experiments/ag-lab/.e20-tmp/
 /slipstream-contract-*.sqlite
 /api/tmp*
 
-# Agent instructions are local-only, not part of the product tree
-/AGENTS.md
