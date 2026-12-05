@@ -237,15 +237,20 @@ export function MessageList({
             data-message-role={message.role}
             className={cn("group flex flex-col gap-1", isUser && "items-end")}
           >
-            <div className="flex w-full items-center gap-2 text-2xs text-faint">
-              <span className="font-medium text-body">{isUser ? "你" : "助手"}</span>
+            <div className="flex w-full flex-wrap items-center gap-2 text-2xs text-faint">
+              <span className="shrink-0 whitespace-nowrap font-medium text-body">
+                {isUser ? "你" : "助手"}
+              </span>
               {message.model ? (
-                <span className="tnum" title="请求的公开模型">
+                <span className="tnum whitespace-nowrap" title={"请求的公开模型：" + message.model}>
                   请求 <span className="text-body">{message.model}</span>
                 </span>
               ) : null}
               {message.responseModel ? (
-                <span className="tnum" title="上游实际响应的模型">
+                <span
+                  className="tnum whitespace-nowrap"
+                  title={"上游实际响应的模型：" + message.responseModel}
+                >
                   响应 <span className="text-body">{message.responseModel}</span>
                 </span>
               ) : null}
