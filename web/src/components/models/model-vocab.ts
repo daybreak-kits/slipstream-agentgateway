@@ -204,22 +204,3 @@ export function parameterDetailRows(
 export function isImageType(modelType: string): boolean {
   return modelType.startsWith("image");
 }
-
-/** 名称相似度：子串优先，其次子序列；用于创建公开模型时提示相似上游模型。 */
-export function similarity(needle: string, candidate: string): number {
-  if (!needle) return 0;
-  const normalized = candidate.toLowerCase();
-  if (normalized === needle) return 200;
-  const index = normalized.indexOf(needle);
-  if (index >= 0) return 120 - index + needle.length * 2;
-  let pos = 0;
-  let gaps = 0;
-  for (const ch of needle) {
-    if (ch === "-" || ch === "_" || ch === "." || ch === "/") continue;
-    const found = normalized.indexOf(ch, pos);
-    if (found < 0) return 0;
-    gaps += found - pos;
-    pos = found + 1;
-  }
-  return Math.max(1, 60 - gaps - needle.length);
-}

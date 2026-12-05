@@ -6,7 +6,8 @@
  */
 
 import type {
-  ListEnvelope_AuthFailureOut_,
+  AuthFailureOut,
+  ListEnvelope,
   LogAttemptsOut,
   LogQuerySyntaxOut,
 } from "@/generated/contract";
@@ -38,7 +39,7 @@ export interface LogsOperations {
   authFailures(
     query: AuthFailureListQuery,
     options?: OperationOptions,
-  ): Promise<ListEnvelope_AuthFailureOut_>;
+  ): Promise<ListEnvelope<AuthFailureOut>>;
   detail(eventId: string, options?: OperationOptions): Promise<LogDetail>;
   payload(eventId: string, options?: OperationOptions): Promise<LogPayload>;
   attempts(eventId: string, options?: OperationOptions): Promise<LogAttemptsOut>;

@@ -12,9 +12,8 @@ import type {
   AvailabilityRuleOut,
   ConfigRevisionOut,
   ConnectionOut,
-  DiscoverModelsOut,
   ImportModelsResultOut,
-  ListEnvelope_AuditLogOut_,
+  ListEnvelope,
   ModelBatchResultOut,
   ModelTargetOut,
   MyModelParameters,
@@ -22,17 +21,11 @@ import type {
   PublicModelPatchOut,
   PublicModelPriceOut,
   RewriteConditionOut,
-  SettingItemOut,
-  SpendDimensionOut,
-  SpendPointOut,
-  SpendSummaryOut,
-  TransformFieldDiffOut,
   TransformPreviewOut,
   TransformRuleOut,
   TransformSampleIn,
   TransformSamplePhaseIn,
   TransformSampleResultOut,
-  TransformSampleSnapshotOut,
   UpstreamBatchResultOut,
   UpstreamKeyListOut,
   UpstreamKeyOut,
@@ -60,8 +53,6 @@ export type Upstream = UpstreamOut;
 /** 源密钥行；last_test 是最近一次逐把测试的摘要。 */
 export type UpstreamKey = UpstreamKeyOut;
 export type UpstreamKeyList = UpstreamKeyListOut;
-/** 探测/发现模型结果（POST .../discover-models）；列表摘要用 Upstream["last_probe"]。 */
-export type UpstreamProbe = DiscoverModelsOut;
 export type UpstreamBatchResult = UpstreamBatchResultOut;
 export type UpstreamImportResult = ImportModelsResultOut;
 
@@ -90,52 +81,10 @@ export type AvailabilityRule = AvailabilityRuleOut;
 /** 价目页的价目主题（C 端价目：input/output/cache_read/cache_write/request）。 */
 export type PriceItem = "input" | "output" | "cache_read" | "cache_write" | "request";
 
-/** 下游价目（营收账）：markup 用万分数避免浮点（12000 = 1.2 倍）；fixed 单价同上游单位 */
-export interface ChargePrice {
-  id: string;
-  public_model: string;
-  item: PriceItem;
-  mode: "markup" | "fixed";
-  value: number;
-  currency: string;
-  effective_from: string;
-  version: number;
-}
-
-/** 成本流水（运营侧）：/api/v1/cost/entries */
-export interface CostEntry {
-  id: string;
-  gateway_event_id: string;
-  upstream_model_id: string;
-  input_tokens: number;
-  output_tokens: number;
-  amount_micro: number;
-  currency: string;
-  price_version_id: string | null;
-  status: "ok" | "unpriced" | "free";
-}
-
-/** 花费流水（用户侧）：/api/v1/charge/entries */
-export interface ChargeEntry {
-  id: string;
-  gateway_event_id: string;
-  user_id: string;
-  public_model_id: string;
-  input_tokens: number;
-  output_tokens: number;
-  amount_micro: number;
-  currency: string;
-  price_version_id: string | null;
-  status: "ok" | "unpriced" | "free";
-  /** ticket 17：同一事件的成本，用于「花费 + 成本」合并列；无 billing:cost 时后端不返回该键 */
-  cost_micro?: number | null;
-}
-
-
 export type ConfigRevision = ConfigRevisionOut;
 export type AuditLog = AuditLogOut;
 /** 审计列表是分页信封（items/total/total_capped/next_offset）。 */
-export type AuditLogList = ListEnvelope_AuditLogOut_;
+export type AuditLogList = ListEnvelope<AuditLogOut>;
 
 /** 改写规则的 4 个作用段；键名与网关配置一致。 */
 export type TransformSection = keyof UpstreamTransformsOut;
@@ -157,11 +106,7 @@ export type TransformPreviewResult = TransformPreviewOut;
 export type TransformSamplePhase = TransformSamplePhaseIn;
 /** POST .../transforms/sample 的输入：规则文档 + 请求/响应样例；不访问上游、不落库。 */
 export type TransformSampleInput = TransformSampleIn;
-export type TransformFieldDiff = TransformFieldDiffOut;
-export type TransformSampleSnapshot = TransformSampleSnapshotOut;
 export type TransformSampleResult = TransformSampleResultOut;
-
-export type SettingItem = SettingItemOut;
 
 export type ConnectionInfo = ConnectionOut;
 
@@ -175,18 +120,4 @@ export type UserTreeResponse = UserTreeOut;
 /** 公开模型价格是派生值：成员有效单价（成本 × 倍率）的加权平均，只读不落库 */
 export type PublicModelPrice = PublicModelPriceOut;
 
-/** 金额四件套；无 billing:cost 时 cost/margin 键在后端就被裁掉（不是 null）。 */
-export type BillMoney = Pick<
-  SpendSummaryOut,
-  "currency" | "charge_micro" | "cost_micro" | "margin_micro" | "by_currency" | "fx_missing"
->;
-export type SpendCounters = Pick<
-  SpendSummaryOut,
-  "requests" | "input_tokens" | "output_tokens" | "unpriced"
->;
-export type SpendSummary = SpendSummaryOut;
-/** 时间序列桶：bucket=hour|day；label 由后端按账本时区生成。 */
-export type SpendPoint = SpendPointOut;
-/** by_user / by_model 的一行；name 已由后端 join，查不到时回落到 id。 */
-export type SpendDimension = SpendDimensionOut;
 export type MySpendResponse = MySpendOut;

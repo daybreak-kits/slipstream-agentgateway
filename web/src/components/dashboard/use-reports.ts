@@ -4,7 +4,6 @@ import type {
   FlowReportOut,
   HeatmapReportOut,
   LatencyReportOut,
-  ReportsOverviewOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
@@ -17,7 +16,6 @@ import { normalizeTimeseries } from "./report-types";
 import type {
   HeatmapMetric,
   HeatmapRange,
-  RevisionLike,
   TimeseriesReport,
   TrendDimension,
   TrendMetric,
@@ -36,21 +34,6 @@ function toReportWindow(window: TimeWindow): ReportWindow {
   return window.kind === "range"
     ? { kind: "range", value: window.value }
     : { kind: "custom", fromMs: window.fromMs, toMs: window.toMs };
-}
-
-/**
- * W6 票 16：自定义窗超界（跨度 > 契约上限）时 enabled=false，聚合请求根本不发出——
- * 这是发布路径校验之外的纵深防御，日志页/未来调用方同样被这扇门覆盖。
- */
-export function useReportsOverview(window: TimeWindow) {
-  return useQuery({
-    queryKey: ["reports", "overview", ...timeWindowKey(window)],
-    enabled: timeWindowUsable(window),
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }): Promise<ReportsOverviewOut> => {
-      return controlPlane.reports.overview(toReportWindow(window), { signal });
-    },
-  });
 }
 
 export interface TimeseriesParams {
@@ -161,18 +144,6 @@ export function useReportsFlow({
         { window: toReportWindow(window), metric, collapse, focus, q, topN },
         { signal },
       );
-    },
-  });
-}
-
-/** 最近配置版本；两个端点字段形状不同，渲染层用 normalizeRevision 归一。 */
-export function useRecentRevisions(limit = 5) {
-  return useQuery({
-    queryKey: ["reports", "revisions", limit],
-    queryFn: async ({ signal }): Promise<RevisionLike[]> => {
-      // 后端 page_size 只接受 25/50/100/200；取最小档后在前端截取调用方要的条数。
-      const page = await controlPlane.reports.revisions({ pageSize: 25 }, { signal });
-      return page.items.slice(0, limit);
     },
   });
 }

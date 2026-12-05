@@ -10,7 +10,6 @@
 import type {
   DiscoverModelsOut,
   KeyBatchDeleteResultOut,
-  KeyDeleteItemOut,
   KeyTestItemOut,
   KeyTestResultOut,
   ModelProbeItemOut,
@@ -62,9 +61,6 @@ export type ProbeResultView = DiscoverModelsOut;
 
 /** 上游行里的最近探测摘要（ProbeSummaryOut）：只回摘要，不含步骤与模型清单。 */
 export type ProbeSummary = ProbeSummaryOut;
-
-/** 批量删除源密钥的单行结果。 */
-export type KeyDeleteItem = KeyDeleteItemOut;
 
 /** 批量删除源密钥响应。 */
 export type KeyBatchDeleteResult = KeyBatchDeleteResultOut;

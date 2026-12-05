@@ -9,7 +9,6 @@
 
 import type {
   ChatRequestParams,
-  ReasoningEffort,
   ReasoningLevel,
   ResponseFormatType,
 } from "./types";
@@ -64,9 +63,6 @@ export function maxOutputTokensFor(registered: number | null | undefined): numbe
 }
 
 // ---------------------------------------------------------------- 思考档位
-
-/** 档位全集：default 表示不发送 reasoning_effort，其余档位用户平台按值转发。 */
-export type ReasoningEffortLevel = ReasoningEffort;
 
 /** 档位既定顺序；与后端 model_params.REASONING_LEVELS 同源。 */
 export const REASONING_LEVELS: ReasoningLevel[] = [

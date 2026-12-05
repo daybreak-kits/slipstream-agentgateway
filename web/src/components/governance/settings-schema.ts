@@ -10,7 +10,6 @@ import type {
   SettingFieldOut,
   SettingGroupOut,
   SettingItemOut,
-  SettingOptionOut,
   SettingsSchemaOut,
   SettingsVersionsOut,
 } from "@/generated/contract";
@@ -30,10 +29,6 @@ export interface SettingsPayload {
   versions?: SettingsVersions;
   updated_at_ms?: number;
 }
-
-export type SettingFieldKind = SettingFieldOut["kind"];
-
-export type SettingOptionDef = SettingOptionOut;
 
 export type SettingFieldDef = SettingFieldOut;
 

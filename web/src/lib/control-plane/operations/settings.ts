@@ -2,13 +2,9 @@ import type {
   AddressItemOut,
   AddressTestOut,
   ChangePasswordOut,
-  FxRateOut,
   FxSettingsOut,
   FxSettingsSavedOut,
   FxSyncOut,
-  FxSyncResultOut,
-  JobOut,
-  JobRunOut,
   ProfileIn,
   SelfPasswordChange,
   SettingsAddressesOut,
@@ -45,18 +41,6 @@ export interface SpendQuery {
   range: MySpendResponse["range"];
   scope: "self" | "subtree";
 }
-
-/** 汇率表一行（W10 票 68）：1 单位该币种折合多少 micro-USD。 */
-export type FxRateRow = FxRateOut;
-
-/** 一次汇率同步的结论（后台任务与「立即同步」共用同一份形状）。 */
-export type FxSyncResult = FxSyncResultOut;
-
-/** 后台任务的运行记录（GET /api/v1/system-status 的 jobs 同形状）。 */
-export type JobRunRecord = JobRunOut;
-
-/** 后台任务状态。 */
-export type JobPayload = JobOut;
 
 /** GET /api/v1/settings/fx 的完整形状：汇率表 + 四项来源设置 + 最近一次同步。 */
 export type FxSettingsPayload = FxSettingsOut;

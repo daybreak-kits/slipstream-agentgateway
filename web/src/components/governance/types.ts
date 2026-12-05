@@ -3,16 +3,6 @@
 /** 角色 key 由后端 admin_roles 决定：内置 admin/customer/reseller，可加自定义角色。 */
 export type AdminRole = string;
 
-/** GET /api/v1/users 的返回项（用户平台里的用户 = API 消费者，金额单位 micro）。 */
-export interface ConsumerUser {
-  id: string;
-  name: string;
-  balance_micro: number;
-  created_at_ms: number;
-  /** 旧 mock 只给 ISO 字符串；真实接口用 created_at_ms。 */
-  created_at?: string;
-}
-
 /** 账本条目类型（ADb-011：charge 为负 delta）。 */
 export type LedgerKind = "charge" | "topup" | "refund" | "adjust";
 
@@ -30,28 +20,4 @@ export interface LedgerEntry {
   created_at_ms: number;
   /** 旧 mock 的账本行用 ts（ISO 字符串）；真实接口用 created_at_ms。 */
   ts?: string;
-}
-
-/** GET /api/v1/api-keys：密钥只给掩码，密钥数按 user_id 汇总。 */
-export interface ApiKeyRow {
-  id: string;
-  user_id: string;
-  mask: string;
-  key_suffix: string;
-  status: "active" | "disabled";
-  created_at_ms: number;
-}
-
-/** POST /api/v1/users/{id}/balance 的返回体。 */
-export interface BalanceTopupResult {
-  ledger_id?: string;
-  /** 旧 mock 只回 { balance_micro }；真实接口回 balance_after_micro。 */
-  balance_after_micro?: number;
-}
-
-export interface CreateUserResult {
-  id: string;
-  name: string;
-  balance_micro: number;
-  created_at_ms: number;
 }

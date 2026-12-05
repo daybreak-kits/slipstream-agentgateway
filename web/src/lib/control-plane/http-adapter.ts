@@ -17,6 +17,7 @@ import { toast } from "@/lib/notify";
 import type {
   AddressTestOut,
   AdoptModelsDevBatchResult,
+  AuthFailureOut,
   AdoptModelsDevResult,
   ApiKeyRevealedOut,
   ApiKeyRotatedOut,
@@ -28,7 +29,6 @@ import type {
   LogQuerySyntaxOut,
   HeatmapReportOut,
   LatencyReportOut,
-  ListEnvelope_AuthFailureOut_,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
   SettingsSavedOut,
@@ -938,7 +938,7 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
       });
       if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
       if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
-      return request<ListEnvelope_AuthFailureOut_>({
+      return request<ListEnvelope<AuthFailureOut>>({
         method: "GET",
         path: "/api/v1/auth-failures?" + params.toString(),
         options,

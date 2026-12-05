@@ -43,7 +43,3 @@ export function toneText(tone: SemanticTone): string {
 export function toneSoftBg(tone: SemanticTone): string {
   return TONE_SOFT_BG[tone];
 }
-
-export function toneBorder(tone: SemanticTone): string {
-  return TONE_BORDER[tone];
-}

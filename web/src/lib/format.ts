@@ -1,4 +1,4 @@
-import { formatDateTime, pad2 } from "@/lib/time";
+import { formatDateTime } from "@/lib/time";
 
 import { reportCurrency } from "./report-currency";
 
@@ -57,23 +57,6 @@ export function formatDuration(ms: number | null | undefined): string {
 /** 兼作延迟口径（§5）：毫秒入、秒出，固定 2 位小数。 */
 export function fmtSeconds(ms: number | null | undefined): string {
   return formatDuration(ms);
-}
-
-/**
- * 自适应计时格式：不足 60s 仍用秒（2 位小数），更长时自动转 m/s、h/m、d/h，
- * 例如 75.765s → "1m15s"、1h2m → "1h02m"、2d3h → "2d03h"。
- * 60s 以上内部取整到秒，不再带小数，保证可读性。
- */
-export function formatDurationAdaptive(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
-  const centiseconds = Math.round(ms / 10);
-  if (centiseconds < 6000) return (centiseconds / 100).toFixed(2) + "s";
-  const seconds = Math.floor(centiseconds / 100);
-  if (seconds < 3600) return Math.floor(seconds / 60) + "m" + pad2(seconds % 60) + "s";
-  if (seconds < 86400) {
-    return Math.floor(seconds / 3600) + "h" + pad2(Math.floor((seconds % 3600) / 60)) + "m";
-  }
-  return Math.floor(seconds / 86400) + "d" + pad2(Math.floor((seconds % 86400) / 3600)) + "h";
 }
 
 /** 通用定点小数（均价、成本倍率等派生数）；非有限值回「—」。 */
@@ -238,11 +221,6 @@ export function parseYuanToMicroAllowZero(input: string): number | null {
   const text = stripCurrencyPrefix(input);
   if (text === "" || text === "0") return 0;
   return parseYuanToMicro(text);
-}
-
-/** 金额输入框回填：micro -> 元（两位小数足够人工编辑）。 */
-export function yuanInput(micro: number): string {
-  return (micro / 1_000_000).toFixed(2);
 }
 
 /** 汇率输入框的回填文本，要 6 位小数（micro-USD 折回「1 单位该币种折合多少美元」）。 */

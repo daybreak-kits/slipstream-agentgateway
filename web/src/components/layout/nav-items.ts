@@ -134,7 +134,3 @@ export const NAV_LEAVES: Array<{ item: NavItem; section: string; parent?: string
     section: "",
   })),
 ];
-
-export const PAGE_TITLES: Record<string, string> = Object.fromEntries(
-  NAV_LEAVES.map(({ item }) => [item.path, item.label]),
-);

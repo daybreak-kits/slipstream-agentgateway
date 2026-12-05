@@ -12,11 +12,6 @@ export function useTimezone(): TimezoneContextValue {
   return LOCAL_MODE;
 }
 
-export const TIMEZONE_LABEL: Record<TimezoneMode, string> = {
-  local: "本地",
-  utc: "UTC",
-};
-
 interface DateTimeParts {
   date: string;
   time: string;

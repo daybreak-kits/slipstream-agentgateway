@@ -1,5 +1,3 @@
-import type { ComponentType } from "react";
-
 import type { TimeWindowRange } from "@/components/time-range-picker";
 
 /** 后端字段一律 snake_case（docs/archive/PLAN.md §3：用户平台 3700，基座网关 3600）。 */
@@ -53,10 +51,6 @@ export const TREND_METRICS: TrendMetricOption[] = [
   { value: "requests", label: "请求", hint: "按条数统计的请求量" },
   { value: "money", label: "费用", hint: "成本与花费双系列对比", permission: "billing:spend" },
 ];
-
-export function trendMetricLabel(metric: TrendMetric): string {
-  return TREND_METRICS.find((item) => item.value === metric)?.label ?? metric;
-}
 
 /**
  * 当前视图可选的指标（W11 票 84）：先按权限裁掉拿不到金额字段的指标，逗分流图只画
@@ -214,6 +208,3 @@ const ESTIMATE_NOTE_ZH: Record<string, string> = {
 export function estimateNoteText(note: string): string {
   return ESTIMATE_NOTE_ZH[note] ?? note;
 }
-
-/** 图标映射的宽松类型：图表页只借用 Icon 组件类型，避免循环依赖 metric-icons。 */
-export type IconComponent = ComponentType<{ className?: string; strokeWidth?: number }>;

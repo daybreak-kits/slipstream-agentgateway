@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 
 /** 图表 16 槽色板：与 index.css 的 --chart-1..16 一一对应，浅/深主题各一套。 */
 export const SERIES_SLOT_COUNT = 16;
@@ -87,33 +87,4 @@ export function useChartPalette(): ChartPalette {
   }, []);
 
   return palette;
-}
-
-/** echarts 必须显式 init 尺寸：量容器真实宽高，容器缩放（侧栏折叠/窗口变化）时重设。 */
-export function useMeasuredSize<T extends HTMLElement>(): {
-  ref: RefObject<T | null>;
-  width: number;
-  height: number;
-} {
-  const ref = useRef<T | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const update = () => {
-      const rect = element.getBoundingClientRect();
-      setSize((prev) => {
-        const width = Math.round(rect.width);
-        const height = Math.round(rect.height);
-        return prev.width === width && prev.height === height ? prev : { width, height };
-      });
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  return { ref, width: size.width, height: size.height };
 }

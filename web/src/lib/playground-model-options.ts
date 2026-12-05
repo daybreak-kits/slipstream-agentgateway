@@ -28,16 +28,6 @@ export interface ModelParameters {
   structured_output?: boolean;
 }
 
-export const DEFAULT_MODEL_PARAMETERS: ModelParameters = {
-  max_input_tokens: 0,
-  max_output_tokens: 0,
-  reasoning_level: "",
-  reasoning_levels: [],
-  default_reasoning_level: "",
-  input_types: ["text"],
-  output_types: ["text"],
-};
-
 export type ScheduleRuleKind = "daily" | "weekly" | "monthly";
 
 export interface ScheduleRule {

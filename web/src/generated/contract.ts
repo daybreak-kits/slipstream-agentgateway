@@ -8,6 +8,16 @@ export type PageSizeTier = (typeof PAGE_SIZE_TIERS)[number];
 export const MAX_CUSTOM_SPAN_MS = 31622400000;
 export const MAX_CUSTOM_SPAN_DAYS = 366;
 
+// Every list endpoint returns this envelope (api/src/l06_api/list_support.py).
+// OpenAPI cannot express Pydantic generics, so the concrete
+// `ListEnvelope_<Model>_` schemas are folded into this generic instead.
+export interface ListEnvelope<T> {
+  items: T[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+}
+
 export interface AddressItemOut {
   key: string;
   label: string;
@@ -534,10 +544,6 @@ export interface GuardrailsOut {
   version: number;
 }
 
-export interface HTTPValidationError {
-  detail?: ValidationError[];
-}
-
 export interface HealthConfig {
   unhealthy_expression: string;
   consecutive_failures?: number;
@@ -679,104 +685,6 @@ export interface LedgerEntryOut {
   note: string;
   created_by: string;
   created_at_ms: number;
-}
-
-export interface ListEnvelope_ApiKeyOut_ {
-  items: ApiKeyOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_AuditLogOut_ {
-  items: AuditLogOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_AuthFailureOut_ {
-  items: AuthFailureOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_AvailabilityRuleOut_ {
-  items: AvailabilityRuleOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_ConfigRevisionOut_ {
-  items: ConfigRevisionOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_LedgerEntryOut_ {
-  items: LedgerEntryOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_LogItemOut_ {
-  items: LogItemOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_ModelTargetOut_ {
-  items: ModelTargetOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_MyModelOut_ {
-  items: MyModelOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_PublicModelOut_ {
-  items: PublicModelOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_PublicModelPriceOut_ {
-  items: PublicModelPriceOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_UpstreamModelOut_ {
-  items: UpstreamModelOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_UpstreamOut_ {
-  items: UpstreamOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
-
-export interface ListEnvelope_UserOut_ {
-  items: UserOut[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
 }
 
 export interface LocalRateLimitConfig {

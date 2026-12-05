@@ -76,5 +76,3 @@ export const METRIC_ICONS = {
   /** 接口风格 */
   apiStyle: { icon: Plug, tone: "neutral" },
 } as const satisfies Record<string, MetricVisual>;
-
-export type MetricKey = keyof typeof METRIC_ICONS;

@@ -9,7 +9,6 @@ import type {
   FlowReportOut,
   HeatmapReportOut,
   LatencyReportOut,
-  MarginCurrencyRowOut,
   MarginReportOut,
   ReportsOverviewOut,
   TimeseriesReportOut,
@@ -40,9 +39,6 @@ export interface MarginQuery {
   fromMs: number;
   toMs: number;
 }
-
-/** 单个币种的毛利行；fx_rate 为 null 表示缺该币种汇率（总额因此可能为 null）。 */
-export type MarginCurrencyRow = MarginCurrencyRowOut;
 
 /** GET /api/v1/reports/margin 的响应（api-contract §billing）。 */
 export type MarginReport = MarginReportOut;

@@ -44,11 +44,3 @@ export function linesToList(text: string): string[] {
 export function listToLines(items: readonly string[] | undefined): string {
   return (items ?? []).join("\n");
 }
-
-export function numberOrNull(text: string): number | null {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) return null;
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) throw new Error("请输入数字：" + trimmed);
-  return value;
-}

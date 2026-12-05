@@ -41,11 +41,6 @@ export interface CatalogItem {
   status_message?: string;
 }
 
-export interface CatalogList {
-  items: CatalogItem[];
-  total: number;
-}
-
 export interface RequestLog {
   id: string;
   request_id: string;
@@ -67,10 +62,6 @@ export interface RequestLog {
   created_at: number;
 }
 
-export interface RequestLogList {
-  items: RequestLog[];
-  total: number;
-}
 /** 最近使用的模型名（本地存储，仅用于对话框排序）。 */
 export const PLAYGROUND_RECENT_MODELS_KEY = "slipstream.playground.recentModels.v1";
 export const PLAYGROUND_RECENT_MODELS_LIMIT = 8;
@@ -129,11 +120,6 @@ export interface CatalogEntry extends CatalogItem {
   cooldown_reason?: "MODEL_BANNED" | "MODEL_COOLDOWN" | "COOLDOWN_WINDOW" | null;
 }
 
-export interface CatalogEntries {
-  items: CatalogEntry[];
-  total: number;
-}
-
 /**
  * 目录类型的查询已迁回模型管理页自己的 lib（v1 只有 /api/v1/public-models 等真实端点），
  * 游乐场不再需要「目录」视图，这里只保留聊天与参数相关的纯函数。
@@ -174,14 +160,6 @@ export interface PlaygroundMessage {
   attachments?: PlaygroundAttachment[];
 }
 
-/** combobox 的本地过滤：调用串、上游名与上游模型名任一命中即保留。 */
-export function filterCatalogEntries(items: CatalogEntry[], query: string): CatalogEntry[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return items;
-  return items.filter((item) =>
-    `${item.name} ${item.upstream_name} ${item.upstream_model}`.toLowerCase().includes(needle),
-  );
-}
 /** 解析浏览器里存的聊天记录；坏数据整段丢弃，不让旧格式把页面打挂。 */
 export function parsePlaygroundHistory(raw: string | null): PlaygroundMessage[] {
   if (!raw) return [];

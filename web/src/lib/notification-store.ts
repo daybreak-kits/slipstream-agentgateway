@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 /**
  * 本机错误记录（票 07 的去重窗口，不落服务端；最多 50 条）。
  *
@@ -137,12 +135,4 @@ export function getNotificationsSnapshot(): NotificationItem[] {
 
 export function unreadNotificationCount(list: NotificationItem[]): number {
   return list.reduce((count, item) => (item.read ? count : count + 1), 0);
-}
-
-export function useNotifications(): NotificationItem[] {
-  return useSyncExternalStore(
-    subscribeNotifications,
-    getNotificationsSnapshot,
-    getNotificationsSnapshot,
-  );
 }

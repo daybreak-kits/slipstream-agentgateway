@@ -1,3 +1,5 @@
+import type { ListEnvelope as ContractListEnvelope } from "@/generated/contract";
+
 /** 用户平台 typed operations 的公共类型。 */
 
 /** 单次操作的调用选项：signal 透传（react-query 换 key 自动取消旧请求）；timeoutMs=0 表示不设超时（流式用）。 */
@@ -15,15 +17,10 @@ export const LIST_TOTAL_CAP = 10_000;
  * total 是总数（封顶时是 1 万）；total_capped 为真表示「不少于 total」；
  * next_offset 是下一页起点，没有下一页时是 null（输入即搜索的下拉靠它翻页）。
  */
-// The generated contract also emits concrete ListEnvelope_<Model>_ aliases; this
-// generic stays the single type the adapters use (same four fields, so the two
-// shapes are interchangeable at the call sites).
-export interface ListEnvelope<T> {
-  items: T[];
-  total: number;
-  total_capped: boolean;
-  next_offset: number | null;
-}
+// The envelope shape is contract-owned: gen_ts folds the backend's generic list envelope
+// into `ListEnvelope<T>` (see api/src/l06_api/list_support.py). This alias is what the
+// operations layer imports so call sites do not depend on the generated module directly.
+export type ListEnvelope<T> = ContractListEnvelope<T>;
 
 /**
  * 列表请求参数（W3 甲-2 的统一口径）：page_size / offset / q / sort / 各资源自己的筛选。
@@ -35,11 +32,6 @@ export interface ListQuery {
   q?: string;
   sort?: string;
   filters?: Record<string, string | number | boolean | null | undefined>;
-}
-
-/** 空信封：没有数据且没有下一页。 */
-export function emptyListEnvelope<T>(): ListEnvelope<T> {
-  return { items: [], total: 0, total_capped: false, next_offset: null };
 }
 
 /** 裸数组 → 信封；已是信封则补齐缺省字段（旧接口只回 {items,total}）。 */

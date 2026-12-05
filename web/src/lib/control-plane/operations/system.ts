@@ -10,19 +10,14 @@ import type {
   BootstrapGatewayOut,
   GatewayRuntimeOut,
   JobOut,
-  JobRunOut,
   StartupCheckOut,
   StartupOut,
-  SystemNoticeOut,
   SystemStatusOut,
   UsagePullOut,
   UsagePullResultOut,
 } from "@/generated/contract";
 
 import type { OperationOptions } from "../types";
-
-/** GET /api/v1/system-status 的单条提醒。 */
-export type SystemStatusNotice = SystemNoticeOut;
 
 /** 基座网关管理接口的探测结果（GET /api/v1/gateway/runtime 与 system-status 共用的基础块）。 */
 export type GatewayRuntime = BootstrapGatewayOut;
@@ -40,9 +35,6 @@ export type StartupCheck = StartupCheckOut;
 
 /** 进程启动时的检查报告；非启动流程为 null。 */
 export type StartupStatus = StartupOut;
-
-/** 后台任务最近一次运行记录（runner 最多保留 50 条）。 */
-export type JobRun = JobRunOut;
 
 /** 后台任务状态。 */
 export type JobStatus = JobOut;
