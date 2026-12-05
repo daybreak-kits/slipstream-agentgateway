@@ -291,7 +291,7 @@ export function LogsPage() {
       <PageHeader
         className="shrink-0"
         title="使用日志"
-        description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P50 绿 / ≤P95 黄 / >P95 红 / 缺失灰）。"
+        description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75–P95 黄 / >P95 红 / 缺失灰）。"
       />
       <LogsPullNote
         lastSuccessAtMs={systemStatus.data?.usage_pull.last_success_at_ms}
@@ -595,15 +595,15 @@ interface LogColumnSpec {
 function LatencyLine({
   label,
   value,
-  p50,
+  p75,
   p95,
 }: {
   label: string;
   value: number;
-  p50: number | null | undefined;
+  p75: number | null | undefined;
   p95: number | null | undefined;
 }) {
-  const tone = latencyTone(value, p50, p95);
+  const tone = latencyTone(value, p75, p95);
   return (
     <p className="flex items-center gap-1.5 text-2xs leading-4">
       <span
@@ -839,18 +839,18 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         return (
           <div
             className="flex flex-col items-start gap-0.5 whitespace-nowrap tnum"
-            title="色条按当前窗口分位动态着色：≤P50 绿、P50 至 P95 黄、>P95 红；灰色 = 样本不足或零值"
+            title="色条按当前窗口分位动态着色：≤P75 绿、P75 至 P95 黄、>P95 红；灰色 = 样本不足或零值"
           >
             <LatencyLine
               label="首字"
               value={row.original.time_to_first_token_ms}
-              p50={anchors?.ttft.p50_ms}
+              p75={anchors?.ttft.p75_ms}
               p95={anchors?.ttft.p95_ms}
             />
             <LatencyLine
               label="耗时"
               value={row.original.duration_ms}
-              p50={anchors?.total.p50_ms}
+              p75={anchors?.total.p75_ms}
               p95={anchors?.total.p95_ms}
             />
           </div>
