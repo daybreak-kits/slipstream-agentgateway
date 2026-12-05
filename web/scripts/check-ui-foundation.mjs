@@ -1619,8 +1619,8 @@ check(
       }),
     );
     expect(
-      coolingWithSchedule.includes("text-info-text"),
-      "窗口内图标用当前状态色（info），不是灰色",
+      coolingWithSchedule.includes("text-warning-text"),
+      "窗口内图标用警示琥珀（与行底色 / 协作徽章同色，W11 票 85 ③），不是灰色也不是信息蓝",
     );
     expect(
       coolingWithSchedule.includes("当前状态：冷却中，") &&

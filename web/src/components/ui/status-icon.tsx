@@ -34,12 +34,12 @@ const STATUS_ICONS: Record<StatusIconKind, LucideIcon> = {
 };
 
 /**
- * 语义色：关闭=警示琥珀（与既有「已关闭」徽标同色，DESIGN-AUDIT 四期 §16）、
- * 冷却=信息蓝（临时态，与「已关闭」区分）、未知=中性灰（不制造警报）。
+ * 语义色：关闭与冷却都=警示琥珀（同一行底色与协作徽章的状态色，W11 票 85 ③；
+ * 两者靠图标形状与文案区分，不再用信息蓝另起一套）、未知=中性灰（不制造警报）。
  */
 const STATUS_TONES: Record<StatusIconKind, SemanticTone> = {
   closed: "warning",
-  cooling: "info",
+  cooling: "warning",
   unknown: "neutral",
 };
 
@@ -86,7 +86,7 @@ export function StatusIcon({
   const standby = !active;
   const detail = active ? statusDetailText(kind, cooldownUntilMs, timezone) : "正常";
   const Icon = active ? STATUS_ICONS[kind] : Snowflake;
-  // 待命（窗口外）用中性灰；窗口内仍是 cooling 的信息蓝。
+  // 待命（窗口外）用中性灰；窗口内冷却与关闭同为警示琥珀（票 85 ③）。
   const tone = active ? STATUS_TONES[kind] : "neutral";
   const label = schedule
     ? "当前状态：" + detail + "；冷却周期：" + schedule
