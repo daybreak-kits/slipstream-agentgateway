@@ -84,9 +84,12 @@ export async function launchBrowser(playwright, { channel = "", headed = false, 
   throw new Error("浏览器启动失败：" + errors.join(" | "));
 }
 
+/** 登录页在未登录状态会探测的接口：401 属预期噪声（只在 /login 阶段豁免）。 */
+const UNAUTH_PROBE_ENDPOINTS = ["/api/v1/bootstrap", "/api/v1/auth/me"];
+
 /**
  * 采集 console error / 未捕获异常。两个脚本共用同一条排除规则：
- * React DevTools 提示、ResizeObserver 循环告警、未登录时 /api/v1/auth/me 的 401。
+ * React DevTools 提示、ResizeObserver 循环告警，以及登录页探测启动/身份接口的 401。
  */
 export function attachConsoleCollector(page, { ignore = [], allowUnauthorized = false } = {}) {
   const consoleErrors = [];
@@ -97,9 +100,8 @@ export function attachConsoleCollector(page, { ignore = [], allowUnauthorized = 
     if (ignore.some((item) => text.includes(item))) return;
     const location = typeof msg.location === "function" ? msg.location() : null;
     const url = location && location.url ? location.url : "";
-    if (url.includes("/api/v1/auth/me") && text.includes("401")) return;
-    // 登录页在未登录状态探测启动接口 /api/v1/bootstrap（票 66）同样必然 401，属预期噪声。
-    if (url.includes("/api/v1/bootstrap") && text.includes("401")) return;
+    const onLoginPage = /\/login(?:[?#]|$)/.test(page.url());
+    if (onLoginPage && text.includes("401") && UNAUTH_PROBE_ENDPOINTS.some((path) => url.includes(path))) return;
     if (allowUnauthorized && /401|Unauthorized/.test(text)) return;
     consoleErrors.push(text);
   });

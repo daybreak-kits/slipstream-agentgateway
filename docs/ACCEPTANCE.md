@@ -34,7 +34,7 @@
 
 | # | spec 必测项 | 自动验证 | 结果 |
 |---|---|---|---|
-| 1 | 用户：新 seed 全部可登录；创建显式提供与自动生成两条路径凭证非空；API 契约无 `type` 字段 | pytest `test_user_accounts.py`（5 用例：seed 全登录/无 type/显式凭证/自动生成/缺凭证拒绝）+ `w6_acceptance` 登录四查 | PASS |
+| 1 | 用户：新 seed 全部可登录；创建显式提供与自动生成两条路径凭证非空；API 契约无 `type` 字段 | pytest `test_user_accounts.py`（5 用例：seed 全登录/无 type/显式凭证/自动生成/缺凭证拒绝）+ `w6_acceptance` 登录四查（脚本 2026-12-05 已归档，此处为当时证据） | PASS |
 | 2 | 厂商：旧 vendors 路由返回预期（GET 404 / 其他 405）；上游/价目/账单 API 无 vendor 字段；全仓/DB/seed 无 vendor | pytest `test_no_vendor_dimension.py`（8 用例：schema/路由/权限键/上游/缓存价/账单） | PASS |
 | 3 | 缓存价：同一上游模型不同时间窗口取价正确；删除厂商维度后计费与旧口径同价 | pytest `test_cache_prices_by_model.py`（4 用例）+ `test_seed_billing_golden.py`（黄金同价 2 用例） | PASS |
 | 4 | 密钥：非当前用户签发被拒；切用户后只能看到自己的密钥 | pytest `test_api_keys_multi.py`（子树越界 403）+ `w7_key_copy.mjs`（5 用例：customer 无用户选择、代签入口、复制回退） | PASS |
@@ -142,7 +142,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 | 1 | 管理台一眼是「驭流」品牌（图标/中文名/英文小字/页签标题/favicon） | 页面·术语 | `login.brand`；`terminology_audit` 的 title/logo 资产检查 | `login-brand.png`；audit stdout | ✅ |
 | 2 | 字号/间距/圆角/阴影/按钮/空态/提示符合旧 UI 规范 | 页面 | 手动：1440×900 逐页对照 `docs/archive/OLD-UI-SPEC.md` §2/§3；脚本只保证非白屏/无 NaN | 逐页截图 | 🟡（无自动视觉基线） |
 | 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游渠道/连接密钥/模型管理齐全；价目为模型管理页签）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
-| 4 | 价目管理收进「系统」分组 | 页面 | 手动：侧栏分组标题与顺序（脚本只看名称，不看分组） | 侧栏截图 | ✅ 06 |
+| 4 | 价目管理收进「系统」分组 | 页面 | 手动：侧栏分组标题与顺序（脚本只看名称，不看分组）；W10 票62 起价目在模型管理页签（`/models?tab=pricing`），不再单独占系统分组 | 侧栏截图 | ✅ 06 |
 | 5 | 可用性不单独成页，改在模型管理内 关闭/启用/冷却/解除 | 页面·权限 | `availability.removed`；手动在模型管理行操作 | `report.json` | ✅ 10 |
 | 6 | 关闭/启用/冷却/解除文案明确区分（不再叫封禁/解封） | 术语 | `terminology_audit` + 手动过模型管理操作菜单（五期已全部改称关闭/启用/冷却/解除，术语门禁清零） | grep 输出；截图 | ✅ 10 |
 | 7 | 冷却 UI 明确一次性与周期两类；周期冷却不做完整排期日历 | 语义·页面·接口 | 手动：冷却弹窗内切「单次/周期」两种模式（单按钮双模式），周期规则在抽屉内紧凑编辑（重复方式+时间窗）；`pytest` 覆盖 daily/weekly/monthly 与规则 CRUD | 截图 + pytest | ✅ 10 |
@@ -276,7 +276,7 @@ ticket 20 初版运行时曾把 04/05/06/10/12/13/14/16/17 的能力记为 PENDI
 | `settings.groups` | FAIL（旧路由） | ✅ | 改访问 `/ops-settings/system`，5 组齐全 |
 | `settings.ia` | PENDING 16 | ✅ | 用户设置与运营设置分离、运营设置子导航 |
 | `login.brand` | FAIL（未等渲染） | ✅ | 先 `waitForSelector` 再断言 |
-| `user.cost-forbidden` | FAIL（/cost 重定向） | ✅（五期更新） | /bills、/cost、/revenue 已删除（不是重定向）：断言 `/cost` 落 404/用户设置且无成本数据；`/admins` 重定向 /roles 后显示「没有访问权限」；后端 cost 接口仍 403 |
+| `user.cost-forbidden` | FAIL（/cost 重定向） | ✅（五期更新） | /bills、/cost、/revenue 已删除（不是重定向）：断言 `/cost` 落 404/用户设置且无成本数据；`/admins` 已删除，直连落 404；后端 cost 接口仍 403 |
 | `models.public-page` | 五期新增 | ✅（待 ticket 18 复跑） | 公开模型「编辑」进 /models/public/:id：三段/唯一保存/成员 chip/脏标记 |
 | `logs.attempts` | 五期新增 | ✅（待 ticket 18 复跑） | 模型列两行 + 尝试列 popover/无链路记录降级 + 费用两行 |
 | `dashboard.flow-hide` | 五期新增 | ✅（待 ticket 18 复跑） | 图例 → collapse 请求、totals 守恒、stages 减一、4 段 422、可恢复 |

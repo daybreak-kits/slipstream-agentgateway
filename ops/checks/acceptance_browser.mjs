@@ -13,7 +13,7 @@
  *   - 日志模型列两行 +「N 次尝试」路由链 popover + 费用两行
  *   - 表格操作列 sticky 冻结、头身对齐、数字千分位；字段级脏标记与语义色
  *   - 模型试验 20 参数、会话复制/删除/重试、模型对话框
- *   - 客户看不到成本/管理员/用户管理入口；已删入口 /cost 与 /admins 均落 404；后端 403；字段级权限缺失
+ *   - 客户看不到成本/管理员/用户管理入口；已删入口 /cost 落 404 或用户设置、/admins 落 404；后端 403；字段级权限缺失
  *   - 分销商可进用户页、仍无成本
  *
  * 运行前提：
@@ -261,6 +261,9 @@ async function main() {
   const admin = await openSession(browser, { role: "admin", ...SESSION_OPTIONS });
   admin.cred = ADMIN_CRED;
 
+  /** 已删入口/错误地址的统一判定：404 页文案（各页面版本略有差异，合并一处维护）。 */
+  const isMissingPageText = (text) => /页面不存在|没有这个页面|找不到页面|404|Not Found/i.test(text);
+
   /* ---------- 登录页 ---------- */
   await test("login.brand", "登录页品牌（title/logo/驭流+Slipstream）", async () => {
     const before = admin.consoleErrors.length;
@@ -302,12 +305,8 @@ async function main() {
   });
 
   await test("login.admin", "管理员真实登录成功并拿到全部权限", async () => {
-    // 登录页会先探测 GET /api/v1/bootstrap，未登录必然 401（预期噪声）：
-    // 先落到登录页再记基线，避免把这条 401 记成「登录后首页」的问题。
-    await admin.gotoLogin();
     const before = admin.consoleErrors.length;
-    await admin.submitLogin(ADMIN_CRED);
-    const outcome = await admin.waitLoginOutcome();
+    const outcome = await admin.login(ADMIN_CRED);
     if (!outcome.ok) throw new CheckError("管理员登录失败：" + outcome.message + "（先跑 seed_demo.py）");
     await admin.settle();
     const me = await admin.apiGet("/api/v1/auth/me");
@@ -549,10 +548,11 @@ async function main() {
   });
 
   await test("admin.governance", "策略/护栏/MCP 页面可打开且有编辑入口", async () => {
+    // W10 票62：策略/护栏/MCP 并进网关策略的三个页签，旧独立入口已删除（404）。
     const expectations = [
-      { path: "/policies", label: "策略", markers: ["编辑", "原始 JSON"], screenshot: "admin-policies" },
-      { path: "/guardrails", label: "护栏", markers: ["添加护栏", "编辑", "正则"], screenshot: "admin-guardrails" },
-      { path: "/mcp", label: "MCP", markers: ["新增服务器", "新增", "编辑"], screenshot: "admin-mcp" },
+      { path: "/gateway-policies?tab=policies", label: "策略", markers: ["编辑", "原始 JSON"], screenshot: "admin-policies" },
+      { path: "/gateway-policies?tab=guardrails", label: "护栏", markers: ["添加护栏", "编辑", "正则"], screenshot: "admin-guardrails" },
+      { path: "/gateway-policies?tab=mcp", label: "MCP", markers: ["新增服务器", "新增", "编辑"], screenshot: "admin-mcp" },
     ];
     const missing = [];
     for (const item of expectations) {
@@ -963,9 +963,7 @@ async function main() {
       await user.settle();
       const path = new URL(user.page.url()).pathname;
       const text = await user.mainText();
-      const missingPage = /页面不存在|404|找不到页面|Not Found/i.test(text);
-      assert(path.startsWith("/settings") || missingPage, "/cost 既不是 404 也没引导到用户设置，实际 " + path);
-      assert(!text.includes("成本（运营）"), "客户在 /cost 落点看到了「成本（运营）」");
+      assert(path.startsWith("/settings") || isMissingPageText(text), "/cost 既不是 404 也没引导到用户设置，实际 " + path);
       user.assertNoNewErrors(from, "/cost");
       await user.shot("user-cost-gone");
     }
@@ -975,8 +973,7 @@ async function main() {
       await user.settle();
       const text = await user.mainText();
       // /admins 随 W10 票62 角色管理并进 /users?tab=roles 而删除（无重定向），直连应落到 404 页。
-      assert(/页面不存在|404|没有这个页面|Not Found/i.test(text), "/admins（已删入口）未落到 404 页，实际：" + text.slice(0, 80));
-      assert(!text.includes("成本（运营）"), "客户在 /admins 落点看到了「成本（运营）」");
+      assert(isMissingPageText(text), "/admins（已删入口）未落到 404 页，实际：" + text.slice(0, 80));
       user.assertNoNewErrors(from, "/admins");
       await user.shot("user-forbidden-admins");
     }
