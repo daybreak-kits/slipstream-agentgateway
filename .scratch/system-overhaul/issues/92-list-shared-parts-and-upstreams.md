@@ -2,7 +2,7 @@
 
 **What to build:** 列表页的公共件（已选条件标签、URL 状态、标识列冻结），并在上游渠道列表上完整做一遍，作为列表页的样板：「新建」移到页头右侧；默认露出 7 列；标识列冻结在最左；筛选以标签显示、可单独移除、末尾清除全部；筛选、排序、页码写入 URL。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §4.1、§4.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §4.1、§4.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 91（另加样板经维护者过目）
 

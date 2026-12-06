@@ -2,9 +2,9 @@
 
 **What to build:** 把这一波的裁定落进设计登记与词表，清掉残留的旧写法，响应式矩阵加 1920 一档，整波验收。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §11（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §11（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
-**Blocked by:** 其余全部
+**Blocked by:** 90 至 103 全部
 
 **Status:** ready-for-agent
 

@@ -2,7 +2,7 @@
 
 **What to build:** 整页保存的三个页面（上游详情、公开模型、网关策略）的保存移到贴底常驻的操作栏，页头不再放保存；页内分区自带独立保存的不套这个设计；表单加必填星号与顶部说明；密码与密钥值输入框有显示切换；去掉模型探测视图的宽度动画。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §5.1（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §5.1（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 91（原语）；93、94（要改它们文件里的对话框）
 

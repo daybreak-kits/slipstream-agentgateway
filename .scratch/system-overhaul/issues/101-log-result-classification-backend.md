@@ -2,7 +2,7 @@
 
 **What to build:** 使用日志每条请求落一个结果分类（超时、客户端断开、上游错误），入库时算好，历史数据回填；搜索语法加 `result:`；「全部错误」把三类都算进去；接口多带 `result_kind`。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §9.1（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §9.1（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 90
 

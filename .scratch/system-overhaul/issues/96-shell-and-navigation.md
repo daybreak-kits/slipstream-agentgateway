@@ -2,7 +2,7 @@
 
 **What to build:** 侧栏宽度改用 token 并去掉宽度动画；全局搜索升级为命令面板，能直接执行「新建」动作；运营设置与用户设置手写的子导航改用页签原语；快速上手页只留一个主按钮。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §6（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §6（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 91（另加样板经维护者过目）；命令面板的「动作」一组另等 92、93、94
 

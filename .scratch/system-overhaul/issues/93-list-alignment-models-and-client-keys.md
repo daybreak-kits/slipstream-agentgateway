@@ -2,7 +2,7 @@
 
 **What to build:** 模型管理的两个页签（公开模型、上游模型）与连接密钥列表按票 92 的同一套做：「新建」移到页头右侧并显示当前页签的；默认露出的列不含操作列最多 6 列、含操作列最多 7 列；标识列冻结；筛选标签与 URL 状态。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §4.1、§4.3（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §4.1、§4.3（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 92
 

@@ -2,7 +2,7 @@
 
 **What to build:** 日志页的响应状态下拉改成「全部状态」并分「响应状态」「结果分类」两组；状态与尝试链用分类名替掉「无状态」；语法帮助加 `result:`。同时日志页按列表页的同一套对齐：筛选标签、URL 状态、默认 6 列、标识列冻结。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §9.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §9.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 92（列表公共件）、101（接口字段）
 

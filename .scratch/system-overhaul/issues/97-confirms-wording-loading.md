@@ -2,7 +2,7 @@
 
 **What to build:** 确认清单按 ADR-053 修订：批量删除、重置密钥与密码加确认并写明影响条数，回滚升为强确认；确认按钮写动词；脏字段的「恢复」改「撤销」；手写的进行时按钮改用 `Button` 的 `loading`。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §5.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §5.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 95；96（96 和它都会改 `web/src/pages/settings.tsx`）
 

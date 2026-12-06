@@ -2,7 +2,7 @@
 
 **What to build:** 看板八张卡每张带上一等长时段的对比值，写明对比的是哪个时段；上期为 0 或没有上期数据时不显示百分比。
 
-做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §7.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
+做法与文件归属见实施交底 `docs/plans/w13-ui-spec-alignment.md` §7.2（先读 §0），需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，决策见 `docs/DECISIONS.md` 的 ADR-053。交底里的行号是 2026-12-06 核对的，对不上时按内容找，在回执里写明。
 
 **Blocked by:** 91、98
 
