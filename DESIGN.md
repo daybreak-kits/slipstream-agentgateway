@@ -135,6 +135,7 @@
 ## 10. 表格与卡片
 
 - 凡表必有列设置（显示与隐藏列，持久化到 localStorage，key 是 `slipstream.cols.<page>`，带「恢复默认」）。无列可隐的极简表例外，要在代码注释里写明。
+- 有限集合的筛选项（下拉选项是固定枚举）在选项名后显示命中数量，显示口径叫「名称（N）」：数量由后端在其余筛选生效的前提下按该维度分组算出，与列表分开请求、互不等待；0 条时显示 `0` 并禁用该项（「全部」始终可选，用来清掉筛选）；数量拿不到、该表计数封顶（如日志 10000）或请求出错时不显示数字，不拿 0 冒充（规范 6.7；票 103）。原语见第 18.2 节 `FilterSelect`。
 - 默认排序是时间倒序；可排序列点击表头循环升、降、取消。
 - 两行式行高 52（最小高度），用 `rowHeight="two-line"`。已接线：使用日志、上游渠道、上游详情的模型表、模型管理的公开模型与上游模型两张表、价目三表、用户管理的角色表、审计日志的认证失败表（`web/src/components/audits/auth-failures-panel.tsx`）。上游详情的密钥表已改为单行裸表，不套两行式。单行表不强制。
 - 数值列的表头与表体同时右对齐并等宽（列定义里的 `numeric`），不由页面手写。
@@ -240,6 +241,7 @@
 | DirtyField、DirtySummary、DirtySaveButton、DirtyFooter | `web/src/components/ui/dirty-field.tsx` | 脏字段标记、待保存计数、撤销与保存 |
 | SaveBar | `web/src/components/ui/dirty-field.tsx` | 表单页贴底常驻操作栏：左侧放摘要或次要操作（如测试连接），右侧放主保存；不带脏计数时用它，带计数用 `DirtyFooter`（规范 6.3 表单页骨架、第 12 章；ADR-053） |
 | FilterTags | `web/src/components/ui/filter-tags.tsx` | 列表结果上方的已选条件标签：每个可单独移除（移除按钮独立可聚焦、24×24、有可访问名称），末尾「清除全部」；空数组不渲染（规范 6.7 / 7.6 / 15.3） |
+| FilterSelect | `web/src/components/ui/filter-select.tsx`（选项与计数渲染在 `web/src/components/ui/select.tsx` 的 `SelectOptions` / `SelectItem`） | 有限集合筛选下拉：选项名后显示命中数（右对齐、等宽数字、弱化色），计数由 `components/ui/select.tsx` 的 `count` 插槽渲染；0 条的选项禁用并显示 `0`（`alwaysEnabled` 的「全部」项除外），计数未知时 `count` 为 `undefined`、不显示数字。计数与列表分开请求，随其它筛选变化（规范 6.7 / 7.9；票 103） |
 | PasswordInput | `web/src/components/ui/password-input.tsx` | 密码与密钥值的显示切换：右侧眼睛按钮在明文与掩码之间切换，`aria-pressed` 表达当前状态（规范 7.4、15.2） |
 | RequiredMark、RequiredFieldsNote | `web/src/components/ui/field.tsx` | 必填标记与必填说明：`required` 字段标签后加星号，表单顶部统一写「* 为必填项」（规范 12） |
 | 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
