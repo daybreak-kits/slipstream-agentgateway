@@ -18,7 +18,7 @@ from alembic.config import Config
 from sqlalchemy import MetaData, Table, inspect, text
 from tests import dialect
 
-from l04_repo.base import ALEMBIC_INI, current_revision
+from l04_repo.base import ALEMBIC_INI, current_revision, head_revision
 
 TABLE = "gateway_usage_events"
 COLUMN = "result_kind"
@@ -85,8 +85,8 @@ def test_0012_adds_the_result_kind_column_and_index_and_downgrade_removes_them()
         assert INDEX not in _index_names(engine)
         _insert_legacy_row(engine, "legacy-ev")
 
-        command.upgrade(config, "0012")
-        assert current_revision(engine) == "0012"
+        command.upgrade(config, "head")
+        assert current_revision(engine) == head_revision()
         assert COLUMN in _column_names(engine)
         assert INDEX in _index_names(engine)
         # The row that predates the migration reads back as the empty string,
