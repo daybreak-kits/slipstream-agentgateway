@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 import { queryOptions } from "@/lib/query-options";
@@ -31,9 +31,11 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverSortParam } from "@/lib/table-server";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -47,7 +49,12 @@ const ENABLE_SEMANTICS_NOTE =
 
 // ---------------------------------------------------------------- 上游模型 Tab
 
-export function UpstreamModelsTab() {
+export interface UpstreamModelsTabProps {
+  /** 页头「登记模型」的触发信号：数值递增即打开新建抽屉（票 93，页头按钮与 ?new=1 共用）。 */
+  newRequest?: number;
+}
+
+export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const { can } = usePermissions();
   const canCost = can("billing:cost");
   const canWrite = can("upstream_models:write");
@@ -62,11 +69,15 @@ export function UpstreamModelsTab() {
   const periodicRules = periodicByRow(rulesQuery.data, "upstream_model");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
-  const [typeValue, setTypeValue] = useState<string>(SELECT_ALL_VALUE);
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>(null);
+  // 票 93（规范 6.7 / 13）：搜索、类型筛选、排序、页码、每页条数都进 URL。
+  const listState = useListUrlState({
+    filterDefaults: { q: "", type: SELECT_ALL_VALUE },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+  });
+  const search = listState.filters.q;
+  const typeValue = listState.filters.type;
+  const { offset, pageSize, sort } = listState;
   const sortParam = serverSortParam(sort);
   // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
   const q = useQuery({
@@ -100,6 +111,14 @@ export function UpstreamModelsTab() {
     initial: null,
   });
   const [batchPrice, setBatchPrice] = useState(false);
+  // 票 93：页头「登记模型」（含 ?new=1）通过递增 newRequest 请求打开抽屉；读到即消费，
+  // 之后刷新/返回不再重复弹。
+  const handledNewRequest = useRef(newRequest ?? 0);
+  useEffect(() => {
+    if (newRequest === undefined || newRequest === handledNewRequest.current) return;
+    handledNewRequest.current = newRequest;
+    setDrawer({ open: true, initial: null });
+  }, [newRequest]);
 
   const rows = q.data?.items ?? [];
   const total = q.data?.total ?? 0;
@@ -116,12 +135,6 @@ export function UpstreamModelsTab() {
     });
   };
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-  const clearFilters = () => {
-    setSearch("");
-    setTypeValue(SELECT_ALL_VALUE);
-    setOffset(0);
-  };
-
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
     onSuccess: () => {
@@ -156,7 +169,11 @@ export function UpstreamModelsTab() {
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       void qc.invalidateQueries({ queryKey: ["modelsdev-status"] });
     },
-    onError: (e: Error) => toast.error("同步 models.dev 失败", { description: e.message }),
+    onError: (e: Error) =>
+      toast.error("同步 models.dev 失败", {
+        description: e.message,
+        action: { label: "重试", onClick: () => syncModelsDev.mutate() },
+      }),
   });
 
   // W4-H：工具条常显「上次同步」——读库内快照摘要，不发网络请求；同步成功后刷新。
@@ -222,6 +239,9 @@ export function UpstreamModelsTab() {
       key: "name",
       label: "模型 / 上游",
       sortable: true,
+      // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+      sticky: "left",
+      width: "13rem",
       cell: (row) => {
         const periodic = periodicRules.get(row.id);
         return (
@@ -454,15 +474,35 @@ export function UpstreamModelsTab() {
       <Button
         variant="secondary"
         size="sm"
-        disabled={syncModelsDev.isPending}
+        loading={syncModelsDev.isPending}
+        loadingLabel="同步中…"
         title="拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
         onClick={() => syncModelsDev.mutate()}
       >
         <ACTION_ICONS.refresh className="h-3.5 w-3.5" />
-        {syncModelsDev.isPending ? "同步中…" : "同步 models.dev"}
+        同步 models.dev
       </Button>
     </>
   ) : null;
+
+  // 规范 6.7：已选筛选以标签展示，可单个移除，也能一次清除全部。
+  const activeTags: FilterTag[] = [];
+  if (search.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + search.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  if (typeValue !== SELECT_ALL_VALUE) {
+    const typeLabel = MODEL_TYPES.find((item) => item.value === typeValue)?.label ?? typeValue;
+    activeTags.push({
+      key: "type",
+      label: "类型：" + typeLabel,
+      onRemove: () => listState.setFilter("type", SELECT_ALL_VALUE),
+    });
+  }
+  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   // W11 票86 一屏布局：说明行固定，模型表吃剩余高度并在表体内部滚动（分页贴底）。
   return (
@@ -482,17 +522,15 @@ export function UpstreamModelsTab() {
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
-        storageKey="slipstream.cols.models"
-        tabKey="upstream"
+        storageKey="slipstream.cols.models.upstream"
+        // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
+        defaultHidden={["targets"]}
         searchText={search}
-        onSearchChange={setSearch}
+        onSearchChange={(value) => listState.setFilter("q", value)}
         searchPlaceholder="搜索模型名、上游或类型"
         typeFilter={{
           value: typeValue,
-          onChange: (value) => {
-            setTypeValue(value);
-            setOffset(0);
-          },
+          onChange: (value) => listState.setFilter("type", value),
           options: MODEL_TYPES,
         }}
         server={{
@@ -502,24 +540,25 @@ export function UpstreamModelsTab() {
           totalCapped,
           sort,
           sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
-          onSortChange: (next) => {
-            setSort(next);
-            setOffset(0);
-          },
+          onSortChange: listState.setSort,
           search,
-          onSearchChange: (value) => {
-            setSearch(value);
-            setOffset(0);
-          },
+          onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索模型名或上游",
           hasActiveFilters: search.trim() !== "" || typeValue !== SELECT_ALL_VALUE,
-          onOffsetChange: setOffset,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setOffset(0);
-          },
+          onOffsetChange: (nextOffset) =>
+            listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageSizeChange: listState.setPageSize,
         }}
         toolbarEnd={toolbarEnd}
+        filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
+        noMatch={
+          activeTags.length > 0
+            ? {
+                description:
+                  "当前条件：" + filterSummary + "。换个关键词，或清除筛选查看全部。",
+              }
+            : undefined
+        }
         emptyText="还没有登记上游模型"
         emptyDescription={
           (qUpstreams.data?.length ?? 0) === 0
@@ -539,7 +578,7 @@ export function UpstreamModelsTab() {
             )
           ) : undefined
         }
-        onClearFilters={clearFilters}
+        onClearFilters={listState.clearFilters}
       />
       {drawer.open ? (
         <UpstreamModelDrawer

@@ -27,13 +27,15 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverSortParam } from "@/lib/table-server";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { fmtInt, fmtPriceAmount } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -50,7 +52,10 @@ async function copyText(text: string): Promise<void> {
     await navigator.clipboard.writeText(text);
     toast.success("已复制");
   } catch {
-    toast.error("复制失败", { description: "浏览器拒绝了剪贴板访问" });
+    toast.error("复制失败", {
+      description: "浏览器拒绝了剪贴板访问",
+      action: { label: "重试", onClick: () => void copyText(text) },
+    });
   }
 }
 
@@ -62,10 +67,14 @@ export function PublicModelsTab() {
   const canCreate = canWrite && canReadUpstreamModels;
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>(null);
+  // 票 93（规范 6.7 / 13）：搜索、排序、页码、每页条数都进 URL，刷新/分享可复现。
+  const listState = useListUrlState({
+    filterDefaults: { q: "" },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+  });
+  const search = listState.filters.q;
+  const { offset, pageSize, sort } = listState;
   // 自动注册组默认折叠；搜索时由 autoGroupExpanded 强制展开，不受这个开关影响。
   const [autoExpandedByUser, setAutoExpandedByUser] = useState(false);
   const sortParam = serverSortParam(sort);
@@ -249,6 +258,9 @@ export function PublicModelsTab() {
       key: "name",
       label: "公开模型",
       sortable: true,
+      // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+      sticky: "left",
+      width: "13rem",
       cell: (row) => (
         <div className="min-w-0">
           {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
@@ -453,13 +465,19 @@ export function PublicModelsTab() {
           </Button>
         </>
       ) : null}
-      {canCreate ? (
-        <Button size="sm" onClick={() => navigate("/models/public/new")}>
-          <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建公开模型
-        </Button>
-      ) : null}
     </>
   ) : null;
+
+  // 规范 6.7：已选筛选以标签展示、可单个移除，也能一次清除全部。
+  const activeTags: FilterTag[] = [];
+  if (search.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + search.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   // W11 票86 一屏布局：主表吃剩余高度并内部滚动，自动注册组固定在主表下方；
   // 组展开后组内列表自己 max-h-72 内部滚动、空间不足时让主表压缩，页面不产生整体滚动。
@@ -483,12 +501,12 @@ export function PublicModelsTab() {
           onRetry={() => void q.refetch()}
           // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
           rowTone={modelRowTone}
-          storageKey="slipstream.cols.models"
-          tabKey="public"
+          storageKey="slipstream.cols.models.public"
           searchText={search}
-          onSearchChange={setSearch}
+          onSearchChange={(value) => listState.setFilter("q", value)}
           searchPlaceholder="搜索公开名或备注"
           toolbarEnd={toolbarEnd}
+          filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
           emptyText={autoGroupVisible(autoCount) ? "还没有手工新建的公开模型" : "还没有公开模型"}
           emptyDescription={
             autoGroupVisible(autoCount)
@@ -506,14 +524,18 @@ export function PublicModelsTab() {
             autoOnlyMatch
               ? {
                   title: "主表没有匹配的公开模型",
-                  description: "命中的是自动注册行，结果在下方「自动注册」组里。",
+                  description:
+                    "命中的是自动注册行，结果在下方「自动注册」组里。当前条件：" +
+                    filterSummary +
+                    "。",
                 }
-              : undefined
+              : {
+                  // 规范 6.7 / 11.3：筛选后为空要原样列出当前条件，并给清除筛选的出口。
+                  description:
+                    "当前条件：" + filterSummary + "。换个关键词，或清除筛选查看全部。",
+                }
           }
-          onClearFilters={() => {
-            setSearch("");
-            setOffset(0);
-          }}
+          onClearFilters={listState.clearFilters}
           onRowClick={canWrite ? openEditor : undefined}
           server={{
             offset,
@@ -522,22 +544,14 @@ export function PublicModelsTab() {
             totalCapped,
             sort,
             sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
-            onSortChange: (next) => {
-              setSort(next);
-              setOffset(0);
-            },
+            onSortChange: listState.setSort,
             search,
-            onSearchChange: (value) => {
-              setSearch(value);
-              setOffset(0);
-            },
+            onSearchChange: (value) => listState.setFilter("q", value),
             searchPlaceholder: "搜索公开名或备注",
             hasActiveFilters: search.trim() !== "",
-            onOffsetChange: setOffset,
-            onPageSizeChange: (size) => {
-              setPageSize(size);
-              setOffset(0);
-            },
+            onOffsetChange: (nextOffset) =>
+              listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            onPageSizeChange: listState.setPageSize,
           }}
         />
       </div>
