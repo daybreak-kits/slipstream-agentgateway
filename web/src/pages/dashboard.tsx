@@ -14,7 +14,11 @@ import {
   type TrendMetric,
 } from "@/components/dashboard/report-types";
 import { TrendPanel } from "@/components/dashboard/trend-panel";
-import { useReportsLatency, useReportsTimeseries } from "@/components/dashboard/use-reports";
+import {
+  useReportsLatency,
+  useReportsOverview,
+  useReportsTimeseries,
+} from "@/components/dashboard/use-reports";
 import { TimeRangePicker, type TimeWindow } from "@/components/time-range-picker";
 import { Button } from "@/components/ui/button";
 
@@ -40,6 +44,8 @@ export function DashboardPage() {
   const series = useReportsTimeseries({ window: timeWindow, dimension, metric });
   // 分流只接受 requests/tokens：指标是费用时回落到请求量。
   const latency = useReportsLatency(timeWindow);
+  // W13 票 99：八卡环比的上期值来自 overview 的 previous，与上面两条同一时间窗并发发出。
+  const overview = useReportsOverview(timeWindow);
 
   const setView = useCallback(
     (next: ChartView) => {
@@ -96,6 +102,10 @@ export function DashboardPage() {
           loading={series.isPending}
           error={series.isError ? series.error : undefined}
           onRetry={() => void series.refetch()}
+          overview={overview.data}
+          comparisonLoading={overview.isPending}
+          comparisonError={overview.isError ? overview.error : undefined}
+          onComparisonRetry={() => void overview.refetch()}
         />
 
         <div id="trend-panel">
