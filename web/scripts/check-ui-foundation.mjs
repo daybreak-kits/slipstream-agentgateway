@@ -1567,15 +1567,20 @@ check("模型管理：两张表都接入行色与关闭置尾（rowTone + closed
   const text = readModels();
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
   // 票 53：两张表改成服务端分页后，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  const lastCalls = (text.match(/useState<ServerSortState \| null>\(null\)/g) ?? []).length;
+  // 票 93：排序来源从本地 useState 换成 URL 状态（规范 6.7 / 13），向量随之改为
+  // useListUrlState( + serverSortParam(sort)——意图不变（默认 null 交给服务端），只跟随实现换接口。
+  const lastCalls = (text.match(/useListUrlState\(/g) ?? []).length;
+  const sortParamCalls = (text.match(/serverSortParam\(sort\)/g) ?? []).length;
   expect(
     toneCalls >= 2,
     "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）",
   );
   expect(
-    lastCalls >= 2,
-    "两张表都必须把默认排序交给服务端：useState<ServerSortState | null>(null)（当前 " +
+    lastCalls >= 2 && sortParamCalls >= 2,
+    "两张表都必须把默认排序交给服务端：排序状态来自 useListUrlState( 且经 serverSortParam(sort) 下发（当前 " +
       lastCalls +
+      " / " +
+      sortParamCalls +
       " 处）",
   );
   const vocab = read("src/components/models/availability.ts");
@@ -1764,9 +1769,11 @@ check("连接密钥：状态列只表达启停 → 删除重复状态列；关�
     "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
   );
   // 票 53：密钥表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
+  // 票 93：排序来源从本地 useState 换成 URL 状态（规范 6.7 / 13），向量改为
+  // useListUrlState( + serverSortParam(sort)——意图不变（默认 null 交给服务端），只跟随实现换接口。
   expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "连接密钥必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭密钥默认置尾）",
+    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
+    "连接密钥必须把默认排序交给服务端：排序状态来自 useListUrlState( 且经 serverSortParam(sort) 下发（关闭密钥默认置尾）",
   );
   expect(
     text.includes("rowTone={keyRowTone}"),

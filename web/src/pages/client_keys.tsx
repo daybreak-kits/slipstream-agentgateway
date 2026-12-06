@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CopyKeyButton } from "@/components/keys/copy-key-button";
 import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
 import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
@@ -9,6 +10,7 @@ import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Select,
@@ -24,8 +26,9 @@ import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ApiKey } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -43,14 +46,20 @@ function keyRowTone(key: ApiKey): TableRowTone | undefined {
  */
 export function ClientKeysPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, isPending: permissionsPending } = usePermissions();
   const canWrite = can("apikeys:write");
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>(null);
+  // 票 93（规范 6.7 / 13）：搜索、状态筛选、排序、页码、每页条数都进 URL。
+  const listState = useListUrlState({
+    filterDefaults: { q: "", status: "all" },
+    filterValues: { status: ["all", "active", "disabled"] },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: ["name", "last_used_at_ms", "created_at_ms"],
+  });
+  const search = listState.filters.q;
+  const statusFilter = listState.filters.status;
+  const { offset, pageSize, sort } = listState;
   const sortParam = serverSortParam(sort);
   const qKeys = useQuery({
     queryKey: [...KEYS_QUERY_KEY, "server", search, statusFilter, offset, pageSize, sortParam],
@@ -72,6 +81,24 @@ export function ClientKeysPage() {
   const [issueOpen, setIssueOpen] = useState(false);
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
   const [reloadingLatest, setReloadingLatest] = useState(false);
+
+  // 票 93（规范 8.2 / 13）：页面认识 ?new=1，进页读一次后从地址去掉；刷新/返回不再弹，无权限忽略。
+  const newRequestHandled = useRef(false);
+  useEffect(() => {
+    if (newRequestHandled.current) return;
+    if (searchParams.get("new") !== "1") return;
+    if (permissionsPending) return;
+    newRequestHandled.current = true;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("new");
+        return next;
+      },
+      { replace: true },
+    );
+    if (canWrite) setIssueOpen(true);
+  }, [canWrite, permissionsPending, searchParams, setSearchParams]);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
@@ -131,8 +158,9 @@ export function ClientKeysPage() {
     {
       accessorKey: "name",
       header: "名称",
-      // 窄屏下冻结操作列会吃掉大半宽度；名称列给最小可读宽度，避免中文被压成一字一行。
-      meta: { width: "9rem" },
+      // 规范 6.7：标识列冻结在最左；窄屏下冻结操作列会吃掉大半宽度，
+      // 名称列给最小可读宽度，避免中文被压成一字一行。
+      meta: { width: "9rem", sticky: "left" },
       cell: (cell) => (
         <span className="font-medium text-title">{cell.row.original.name ?? "未命名密钥"}</span>
       ),
@@ -203,6 +231,26 @@ export function ClientKeysPage() {
     },
   ];
 
+  // 规范 6.7：已选筛选以标签展示，可单个移除，也能一次清除全部。
+  const activeTags: FilterTag[] = [];
+  if (search.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + search.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  if (statusFilter !== "all") {
+    const statusLabel =
+      statusFilter === "active" ? "启用" : statusFilter === "disabled" ? "已关闭" : statusFilter;
+    activeTags.push({
+      key: "status",
+      label: "状态：" + statusLabel,
+      onRemove: () => listState.setFilter("status", "all"),
+    });
+  }
+  const filterSummary = activeTags.map((tag) => tag.label).join("；");
+
   return (
     // 票 81 一屏布局：页头与保存反馈固定，表格（DataTable fill）吃满剩余高度、
     // 内部滚动、分页贴底；页面整体不滚。
@@ -211,6 +259,13 @@ export function ClientKeysPage() {
         className="shrink-0"
         title="连接密钥"
         description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
+        actions={
+          canWrite ? (
+            <Button size="sm" onClick={() => setIssueOpen(true)}>
+              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建密钥
+            </Button>
+          ) : undefined
+        }
       />
       <SaveSlowHint
         className="shrink-0"
@@ -247,25 +302,15 @@ export function ClientKeysPage() {
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}
-        emptyText={
-          search.trim() !== "" || statusFilter !== "all" ? "没有匹配的密钥" : "还没有连接密钥"
-        }
+        emptyText={activeTags.length > 0 ? "没有匹配的密钥" : "还没有连接密钥"}
         emptyDescription={
-          search.trim() !== "" || statusFilter !== "all"
-            ? "换个名称或掩码，或者清除筛选看全部密钥。"
+          activeTags.length > 0
+            ? "当前条件：" + filterSummary + "。换个名称或掩码，或者清除筛选看全部密钥。"
             : "连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
         }
         emptyAction={
-          search.trim() !== "" || statusFilter !== "all" ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSearch("");
-                setStatusFilter("all");
-                setOffset(0);
-              }}
-            >
+          activeTags.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={listState.clearFilters}>
               清除筛选
             </Button>
           ) : canWrite ? (
@@ -274,7 +319,7 @@ export function ClientKeysPage() {
             </Button>
           ) : undefined
         }
-        filterPlaceholder="筛选名称 / 掩码"
+        filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
         storageKey="slipstream.cols.client-keys"
         rowTone={keyRowTone}
         paging={{
@@ -283,37 +328,21 @@ export function ClientKeysPage() {
           pageSize,
           total: qKeys.data?.total ?? 0,
           totalCapped: qKeys.data?.total_capped ?? false,
-          onOffsetChange: setOffset,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setOffset(0);
-          },
+          onOffsetChange: (nextOffset) =>
+            listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageSizeChange: listState.setPageSize,
           sort,
-          onSortChange: (next) => {
-            setSort(next);
-            setOffset(0);
-          },
+          onSortChange: listState.setSort,
           sortableColumns: ["name", "last_used_at_ms", "created_at_ms"],
           search,
-          onSearchChange: (value) => {
-            setSearch(value);
-            setOffset(0);
-          },
+          onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索名称 / 掩码",
           // 客户只有「新建密钥 + 列设置」两个动作：工具条右侧不留空位，让搜索框伸展（R02-010）。
           searchGrow: true,
-          toolbarEnd: canWrite ? (
-            <Button variant="primary" size="md" onClick={() => setIssueOpen(true)}>
-              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建密钥
-            </Button>
-          ) : undefined,
           toolbar: (
             <Select
               value={statusFilter}
-              onValueChange={(value) => {
-                setStatusFilter(value);
-                setOffset(0);
-              }}
+              onValueChange={(value) => listState.setFilter("status", value)}
             >
               <SelectTrigger className="h-8 w-28" aria-label="密钥状态">
                 <SelectValue />
