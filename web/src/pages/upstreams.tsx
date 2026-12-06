@@ -11,15 +11,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -27,6 +21,7 @@ import { formatDateTime, useTimezone } from "@/lib/time";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import { ACTION_COLUMN_SIZING_CLASS, type TableRowTone } from "@/lib/table-columns";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import {
   API_STYLE_LABELS,
@@ -106,6 +101,16 @@ export function UpstreamsPage() {
     );
     if (canWrite) navigate("/upstreams/new");
   }, [canWrite, navigate, permissionsPending, searchParams, setSearchParams]);
+
+  // 状态下拉的命中数（票 103）：后端按状态分组、保留其它筛选（这里是关键词）；
+  // 和列表分开请求，计数没回来时下拉只是不显示数字，列表照常出。
+  const statusCounts = useFilterCounts({
+    queryKey: ["upstreams", "filter-counts", search],
+    load: () =>
+      controlPlane.upstreams.filterCounts({
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+      }),
+  });
 
   // 服务端列表（票 53）：搜索、状态筛选、排序与翻页都在请求里，页面只拿当前页。
   const q = useQuery({
@@ -479,20 +484,19 @@ export function UpstreamsPage() {
           onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索上游标志、别名或接口地址",
           searchGrow: true,
-          // 筛选留在上方工具条（ADR-053 项目取值，规范 6.7）：状态筛选与搜索同处一个工具条。
+          // 筛选留在上方工具条（ADR-053 项目取值，规范 6.7）：状态筛选与搜索同处一个工具条；
+          // 选项后带命中条数（票 103），0 条的选项禁用。
           toolbar: (
-            <Select value={status} onValueChange={(value) => listState.setFilter("status", value)}>
-              <SelectTrigger className="w-28" aria-label="按状态筛选">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUS_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <FilterSelect
+              value={status}
+              onValueChange={(value) => listState.setFilter("status", value)}
+              options={STATUS_OPTIONS}
+              counts={statusCounts}
+              countGroup="enabled"
+              allValue="all"
+              label="按状态筛选"
+              className="w-28"
+            />
           ),
           // 批量动作只在有选中行时出现，避免工具条右端留空档（R02-010）。
           toolbarEnd:

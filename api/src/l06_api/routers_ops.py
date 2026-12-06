@@ -33,6 +33,9 @@ from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.list_models import AuthFailureOut, LogItemOut
 from l06_api.list_support import (
+    FILTER_COUNT_ALL_KEY,
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     envelope,
     fetch_page,
@@ -126,6 +129,35 @@ def search_logs(
     return ListEnvelope(
         **envelope(page.items, count=page.count, has_more=page.has_more, limit=limit, offset=off)
     )
+
+
+@router.get("/api/v1/logs/filter-counts", response_model=FilterCountsOut)
+def log_filter_counts(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("logs:read")),
+    query: str = "",
+    q: str = "",
+    from_ms: int = 0,
+    to_ms: int = 0,
+) -> FilterCountsOut:
+    """Per-option hit counts for the log status control (W13 ticket 103).
+
+    Response status and result class are one dimension in the console, so both of
+    their query conditions are dropped while the keyword, the window and the
+    visibility scope stay applied. The usage-event table is the reference big
+    table: once its total hits the 10000 cap the numbers are not measured and
+    groups is empty, so the console hides them instead of showing a zero it did
+    not measure (spec 6.7).
+    """
+    query = " ".join(part for part in (query, q) if part).strip()
+    counts = log_search.status_filter_counts(
+        session, principal, query=query, from_ms=from_ms, to_ms=to_ms
+    )
+    if counts is None:
+        return FilterCountsOut(groups=[])
+    wire = {FILTER_COUNT_ALL_KEY: counts.total}
+    wire.update(counts.by_option)
+    return FilterCountsOut(groups=[FilterCountGroupOut(key="status", counts=wire)])
 
 
 @router.get("/api/v1/auth-failures", response_model=ListEnvelope[AuthFailureOut])

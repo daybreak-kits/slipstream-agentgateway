@@ -943,11 +943,12 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：95 条路径 / 126 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：101 条路径 / 132 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/api-keys` | List Keys | `apikeys:read` |
+| GET | `/api/v1/api-keys/filter-counts` | Key Filter Counts | `apikeys:read` |
 | GET | `/api/v1/api-keys/{key_id}` | Get Key | `apikeys:read` |
 | PATCH | `/api/v1/api-keys/{key_id}` | Rename Key | `apikeys:write` |
 | DELETE | `/api/v1/api-keys/{key_id}` | Delete Key | `apikeys:write` |
@@ -983,6 +984,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/health` | Health | 无 |
 | GET | `/api/v1/ledger` | List Ledger | `ledger:read` |
 | GET | `/api/v1/logs` | Search Logs | `logs:read` |
+| GET | `/api/v1/logs/filter-counts` | Log Filter Counts | `logs:read` |
 | GET | `/api/v1/logs/query-syntax` | Log Query Syntax | `logs:read` |
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
@@ -1006,6 +1008,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/public-models` | List Public Models | `public_models:read` |
 | POST | `/api/v1/public-models` | Create Public Model | `public_models:write` |
 | PATCH | `/api/v1/public-models/batch` | Batch Public Models | `public_models:write` |
+| GET | `/api/v1/public-models/filter-counts` | Public Model Filter Counts | `public_models:read` |
 | GET | `/api/v1/public-models/{public_model_id}` | Get Public Model | `public_models:read` |
 | PATCH | `/api/v1/public-models/{public_model_id}` | Update Public Model | `public_models:write` |
 | DELETE | `/api/v1/public-models/{public_model_id}` | Delete Public Model | `public_models:write` |
@@ -1032,6 +1035,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
 | POST | `/api/v1/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
 | PATCH | `/api/v1/upstream-models/batch` | Batch Upstream Models | `upstream_models:write` |
+| GET | `/api/v1/upstream-models/filter-counts` | Upstream Model Filter Counts | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/modelsdev-candidates` | Modelsdev Candidates | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/modelsdev-status` | Modelsdev Status | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/{upstream_model_id}` | Get Upstream Model | `upstream_models:read` |
@@ -1043,6 +1047,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/upstreams` | List Upstreams | `upstreams:read` |
 | POST | `/api/v1/upstreams` | Create Upstream | `upstreams:write` |
 | PATCH | `/api/v1/upstreams/batch` | Batch Upstreams | `upstreams:write` |
+| GET | `/api/v1/upstreams/filter-counts` | Upstream Filter Counts | `upstreams:read` |
 | GET | `/api/v1/upstreams/{upstream_id}` | Get Upstream | `upstreams:read` |
 | PATCH | `/api/v1/upstreams/{upstream_id}` | Patch Upstream | `upstreams:write` |
 | DELETE | `/api/v1/upstreams/{upstream_id}` | Delete Upstream | `upstreams:write` |
@@ -1064,6 +1069,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
+| GET | `/api/v1/users/filter-counts` | User Filter Counts | `users:read` |
 | GET | `/api/v1/users/tree` | User Tree View | `users:read` |
 | GET | `/api/v1/users/{user_id}` | Get User | `users:read` |
 | PATCH | `/api/v1/users/{user_id}` | Update User | `users:update` |

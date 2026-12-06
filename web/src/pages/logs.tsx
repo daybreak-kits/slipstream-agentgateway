@@ -74,6 +74,7 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -195,6 +196,44 @@ export function LogsPage() {
   useEffect(() => () => logAbort.current.abort(), []);
 
   const applied = useMemo(() => makeApplied(appliedDraft), [appliedDraft]);
+
+  // 状态下拉的命中数（票 103）：口径是「只选这一项、其余筛选不变」——后端丢掉状态/结果
+  // 分类这一维度，保留已应用的时间窗与关键词；总数封顶（10000）时后端不返回计数，
+  // 这里就整组不显示数字，不拿 0 冒充。计数跟着 applied（已查询条件）走，不跟草稿走。
+  const statusCounts = useFilterCounts({
+    queryKey: [
+      "logs",
+      "filter-counts",
+      applied.query,
+      applied.from_ms ?? 0,
+      applied.to_ms ?? 0,
+    ],
+    load: () =>
+      controlPlane.logs.filterCounts({
+        query: applied.query,
+        ...(applied.from_ms === undefined ? {} : { fromMs: applied.from_ms }),
+        ...(applied.to_ms === undefined ? {} : { toMs: applied.to_ms }),
+      }),
+  });
+  const countedStatus = useMemo(
+    () => ({
+      leading: [
+        {
+          ...STATUS_ALL_OPTION,
+          count: statusCounts.countOf("status", STATUS_ALL_OPTION.value),
+          alwaysEnabled: true,
+        },
+      ],
+      groups: STATUS_GROUPS.map((group) => ({
+        label: group.label,
+        options: group.options.map((option) => ({
+          ...option,
+          count: statusCounts.countOf("status", option.value),
+        })),
+      })),
+    }),
+    [statusCounts],
+  );
   // URL 里的筛选被外部改动（前进后退、点标签移除、清除全部）时，未提交草稿作废。
   useEffect(() => {
     setDraftState(null);
@@ -491,8 +530,9 @@ export function LogsPage() {
             >
               <SelectValue />
             </SelectTrigger>
-            {/* 规范 7.9：分组下拉由 ui/select 原语实现（首项「全部状态」+ 响应状态/结果分类两组）。 */}
-            <GroupedSelectContent leading={[STATUS_ALL_OPTION]} groups={STATUS_GROUPS} />
+            {/* 规范 7.9：分组下拉由 ui/select 原语实现（首项「全部状态」+ 响应状态/结果分类两组）；
+                票 103：每个选项后带当前筛选下的命中条数，0 条的选项禁用。 */}
+            <GroupedSelectContent leading={countedStatus.leading} groups={countedStatus.groups} />
           </Select>
         </div>
 

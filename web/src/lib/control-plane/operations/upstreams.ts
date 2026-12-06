@@ -42,6 +42,7 @@ import type {
   UpstreamTransforms,
   UpstreamTransformsResponse,
 } from "@/types";
+import type { FilterCounts, UpstreamFilterCountsQuery } from "./filter-counts";
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 上游列表/详情行：契约 UpstreamOut（has_api_key、api_style_source 与派生计数都在响应里）。 */
@@ -84,6 +85,11 @@ export interface ProbeModelsOptions extends OperationOptions {
 export interface UpstreamsOperations {
   /** 上游列表（含 key_count/model_count 派生列）：分页/搜索/排序都走 ListQuery。 */
   list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<UpstreamRow>>;
+  /** GET /api/v1/upstreams/filter-counts：状态下拉的命中数（其余筛选照常生效）。 */
+  filterCounts(
+    query?: UpstreamFilterCountsQuery,
+    options?: OperationOptions,
+  ): Promise<FilterCounts>;
   /** 上游详情（编辑页整页表单）。 */
   get(id: string, options?: OperationOptions): Promise<UpstreamRow>;
   create(input: UpstreamCreate): Promise<UpstreamRow>;
