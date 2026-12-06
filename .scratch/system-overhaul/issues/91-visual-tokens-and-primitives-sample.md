@@ -105,6 +105,7 @@
 - `node ops/checks/gate_list_consistency.mjs` → exit 0，1/1（17 个脚本，1 条已登记差异）
 - 前端构建：`npx vite build --minify false --target esnext --outDir …/after/dist --emptyOutDir` → exit 0（14.21s）。默认 `npx vite build` 在本机稳定失败（`[vite:esbuild-transpile] remove …esbuild-<hash>: Access is denied`），未改动的主检出同样失败，属环境问题（见 §6）。
 - Windows 全量门禁 `ops/verify.ps1` 由 lead 统一跑；本票跑的是受影响子集（上面全部 + 下列浏览器验收）。
+- 收工前合入合集成分支 `w13/ui-spec-alignment`（`b9190d7`），无冲突；合后复跑：`npx tsc --noEmit` 首跑 exit 2，报 `src/components/logs/columns.test.ts(11,7): error TS2741: Property 'result_kind' is missing …` —— 这是合集成分支自带的跨票缺口（票 101 给 `LogItemOut` 加了 `result_kind`，但 `web/src/components/logs/columns.test.ts` 的 `LogRow` 夹具没同步），与本票改动无关；本票补了夹具的 `result_kind: ""`（空串表示「不归类」，取值见 `api/src/l05_service/log_result.py`），之后 typecheck exit 0、该测试 5/5。
 
 浏览器验收（隔离站点：`createIsolatedSite` 临时 SQLite、自选端口 3896/3897 与 3902/3903，站点构建到临时目录，不碰仓库 `web/dist`、不碰用户实例；浏览器 `playwright-core` + `channel: "msedge"`，视口 1440×900）：
 
@@ -150,6 +151,8 @@
 6. **焦点描边不进过渡**：`transition-colors` 的属性清单包含 `outline-color`，其初值是 `currentColor`；改前实测键盘聚焦头 150ms 描边颜色从白渐变到 `--ring`（primary 按钮上等于看不见）。本票在静止态把 `outline-color` 定成 `--focus-ring`（没新增取值），并加了会失败的检查。`transition-colors` 本身超出规范 16.2 允许的颜色集合（还含 `text-decoration-color`、`fill`、`stroke`），是 Tailwind 默认，本票没动，是否整体收窄由维护者定。
 7. **交底里的行号**：`sidebar.tsx:61` 与现状一致；`DESIGN.md` 第 7 节「错误提示带重试」原在 120 行附近，内容已按票改成「已实现」。其余按内容找，未发现对不上的条目。
 8. **设计登记已改**：DESIGN.md 第 2 节（token 文件、类名映射表、三条项目差异、层级/时长变量名对照）、第 4 节、第 21 节（原语差异从 15 行收到 5 行）、第 7 节（提示动作已实现）、18.1（IconButton/StatusBadge 落点）、第 20 节（G-01 63 处/31 文件、G-08 三个 describe、G-12 页签条、尺寸混排 1 处/1 文件）。
+
+9. **跨票集成修复（需要 lead 知晓）**：合入合集成分支后 typecheck 被票 101 的契约变更打断（见 §3 最后一条），本票在 `web/src/components/logs/columns.test.ts` 的夹具里补了 `result_kind: ""` 一行。该文件属日志页，不在票 91 的文件清单里——如果票 101 或日志页的后续票另有改法，可以覆盖这一行。
 
 ### 7. 没验证
 

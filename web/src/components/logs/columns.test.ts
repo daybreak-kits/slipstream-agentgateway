@@ -16,6 +16,8 @@ const ROW: LogRow = {
   duration_ms: 1_000,
   time_to_first_token_ms: 200,
   http_status: 200,
+  // 票 101 的契约新增字段：空串表示「不归类」（api/src/l05_service/log_result.py 的 RESULT_KINDS）。
+  result_kind: "",
   public_model: "glm-5.3",
   requested_model: "glm-5.3",
   request_upstream_model: "glm-5.3",
