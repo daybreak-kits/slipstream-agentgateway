@@ -51,9 +51,7 @@ def _seed(factory) -> None:
         )
         session.add_all(
             [
-                UpstreamModelORM(
-                    id="um_a1", upstream_id="ups_a", name="glm-5", created_at_ms=now
-                ),
+                UpstreamModelORM(id="um_a1", upstream_id="ups_a", name="glm-5", created_at_ms=now),
                 UpstreamModelORM(
                     id="um_a2",
                     upstream_id="ups_a",
@@ -266,9 +264,7 @@ def test_user_status_and_role_counts_use_each_other(client, engine_and_sessionma
     by_role = _counts(client, "/api/v1/users/filter-counts", role="customer")["status"]
     assert by_role[FILTER_COUNT_ALL_KEY] == _list_total(client, "/api/v1/users", role="customer")
     for value in ("active", "disabled", "deleted"):
-        assert by_role[value] == _list_total(
-            client, "/api/v1/users", role="customer", status=value
-        )
+        assert by_role[value] == _list_total(client, "/api/v1/users", role="customer", status=value)
 
     by_status = _counts(client, "/api/v1/users/filter-counts", status="active")["role"]
     assert by_status[FILTER_COUNT_ALL_KEY] == _list_total(client, "/api/v1/users", status="active")
@@ -295,9 +291,7 @@ def test_key_status_counts_follow_keyword_and_user_filters(client, engine_and_se
     assert by_user["disabled"] == 1
 
 
-def test_log_status_counts_drop_the_whole_status_dimension(
-    client, engine_and_sessionmaker
-) -> None:
+def test_log_status_counts_drop_the_whole_status_dimension(client, engine_and_sessionmaker) -> None:
     """Response status and result class are one dimension: both drop, keyword stays."""
     _, factory = engine_and_sessionmaker
     _seed(factory)

@@ -337,9 +337,7 @@ def list_users(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    filters, visible = _list_user_filters(
-        session, principal, q=q, parent_user_id=parent_user_id
-    )
+    filters, visible = _list_user_filters(session, principal, q=q, parent_user_id=parent_user_id)
     if not visible:
         return ListEnvelope(
             **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
@@ -386,9 +384,7 @@ def user_filter_counts(
     is filled in - zero is measured, not guessed - and roles come from the role
     dictionary so a role nobody holds reads 0 instead of disappearing.
     """
-    filters, visible = _list_user_filters(
-        session, principal, q=q, parent_user_id=parent_user_id
-    )
+    filters, visible = _list_user_filters(session, principal, q=q, parent_user_id=parent_user_id)
     status_counts: dict[str, int] = {value: 0 for value in USER_STATUS_VALUES}
     role_counts: dict[str, int] = {}
     if visible:
