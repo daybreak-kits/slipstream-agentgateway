@@ -4,6 +4,7 @@ import type {
   FlowReportOut,
   HeatmapReportOut,
   LatencyReportOut,
+  ReportsOverviewOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
@@ -93,6 +94,37 @@ export function useReportsMargin(window: TimeWindow) {
     queryFn: async ({ signal }): Promise<MarginReport> => {
       const { fromMs, toMs } = timeWindowBounds(window);
       return controlPlane.reports.margin({ fromMs, toMs }, { signal });
+    },
+  });
+}
+
+/**
+ * 环比 overview 的请求窗口（W13 票 99）：后端只认显式 from_ms/to_ms，
+ * 传 range 枚举会退化成全时段（previous 恒为空），所以这里统一换算成毫秒窗——
+ * 与 useReportsMargin 同一做法，展示边界与后端桶边界允许秒级误差。
+ */
+export function overviewReportWindow(window: TimeWindow, now = Date.now()): ReportWindow {
+  const { fromMs, toMs } = timeWindowBounds(window, now);
+  return { kind: "custom", fromMs, toMs };
+}
+
+/** overview 查询键：含时间窗，换范围就是另一条查询；与 timeseries 各占一段缓存。 */
+export function overviewQueryKey(window: TimeWindow): Array<string | number> {
+  return ["reports", "overview", ...timeWindowKey(window)];
+}
+
+/**
+ * 看板八卡的「上期」对比值（W13 票 99）：与指标卡同一个时间窗并发请求。
+ *
+ * 刻意不 keepPreviousData：对比行必须与当前数字同窗，切窗的一瞬宁可显示加载态，
+ * 也不能把上一窗的 +3.2% 挂在下一窗的数字下面。
+ */
+export function useReportsOverview(window: TimeWindow) {
+  return useQuery({
+    queryKey: overviewQueryKey(window),
+    enabled: timeWindowUsable(window),
+    queryFn: async ({ signal }): Promise<ReportsOverviewOut> => {
+      return controlPlane.reports.overview(overviewReportWindow(window), { signal });
     },
   });
 }

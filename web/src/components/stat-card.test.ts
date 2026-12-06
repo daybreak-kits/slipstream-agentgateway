@@ -1,0 +1,72 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { MetricCard } from "./stat-card";
+
+/**
+ * 指标卡对比行（W13 票 99）：
+ * 数字下面独立一行「较上期 ±x%」，上期算不出时明说「上期无数据」；
+ * 涨跌色由 dashboard/comparison 的指标语义决定，卡片只负责取用与箭头方向。
+ */
+
+const render = (props: Parameters<typeof MetricCard>[0]) =>
+  renderToStaticMarkup(createElement(MetricCard, props));
+
+describe("指标卡对比行", () => {
+  it("显示「较上期 +3.2%」并带上行箭头与成功色", () => {
+    const html = render({
+      label: "缓存",
+      value: "41.5%",
+      comparison: { kind: "change", deltaPct: 3.2, tone: "success" },
+    });
+    expect(html.includes("较上期 +3.2%")).toBe(true);
+    expect(html.includes("text-success-text")).toBe(true);
+    expect(/lucide-arrow-up/.test(html)).toBe(true);
+  });
+
+  it("负值带负号与下行箭头；警示色由指标语义给（费用涨也是上行箭头但警示色）", () => {
+    const falling = render({
+      label: "P50 延迟",
+      value: "234 ms",
+      comparison: { kind: "change", deltaPct: -25, tone: "success" },
+    });
+    expect(falling.includes("较上期 -25.0%")).toBe(true);
+    expect(/lucide-arrow-down/.test(falling)).toBe(true);
+    const warning = render({
+      label: "费用",
+      value: "¥12.34",
+      comparison: { kind: "change", deltaPct: 12.5, tone: "warning" },
+    });
+    expect(warning.includes("较上期 +12.5%")).toBe(true);
+    expect(/lucide-arrow-up/.test(warning)).toBe(true);
+    expect(warning.includes("text-warning-text")).toBe(true);
+  });
+
+  it("上期算不出时明说「上期无数据」，不硬给百分比与箭头", () => {
+    const html = render({
+      label: "词元",
+      value: "565,920",
+      comparison: { kind: "unavailable" },
+    });
+    expect(html.includes("上期无数据")).toBe(true);
+    expect(html.includes("较上期")).toBe(false);
+    expect(/lucide-arrow-(?:up|down)/.test(html)).toBe(false);
+  });
+
+  it("没有对比数据时整行不渲染", () => {
+    const html = render({ label: "请求量", value: "1,234,567" });
+    expect(html.includes("较上期")).toBe(false);
+    expect(html.includes("上期无数据")).toBe(false);
+  });
+
+  it("对比值加载中显示占位骨架，不与旧值混排", () => {
+    const html = render({
+      label: "请求量",
+      value: "1,234,567",
+      comparisonPending: true,
+    });
+    expect(html.includes("animate-pulse")).toBe(true);
+    expect(html.includes("较上期")).toBe(false);
+  });
+});
