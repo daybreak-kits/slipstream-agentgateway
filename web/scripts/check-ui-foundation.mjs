@@ -378,10 +378,8 @@ check("Sidebar：主导航带 aria-label 与折叠态可读名称", async () => 
   const html = render(createElement(Sidebar, { collapsed: true }));
   expect(html.includes('aria-label="主导航"'), "导航必须有 aria-label=主导航");
   expect(/title="[^"]+"/.test(html), "折叠态导航项必须有 title 兜底");
-  expect(
-    html.includes("w-18") || html.includes("--width-sidebar-collapsed"),
-    "折叠态宽度必须是 72px 档",
-  );
+  expect(html.includes("w-sidebar-collapsed"), "折叠态宽度必须走 w-sidebar-collapsed（64px）");
+  expect(!html.includes("w-18"), "折叠态不得再写死 w-18（72px 的间距档，不是侧栏 token）");
   const expanded = render(createElement(Sidebar, { collapsed: false }));
   expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（240px）");
 });
@@ -4139,10 +4137,9 @@ const compareToBaseline = (counts, baseline) => {
 // ---------- 15. G-02 动效属性（规范 16.2、16.3；19.4 的 G-02） ----------
 //
 // 禁 transition-all、禁动画/过渡 width、height、top、left、margin、禁 animate-bounce、禁 hover:scale-*。
-// 存量 2 处登记在 G02_STOCK 里（票 96、95 清掉）；登记之外的新增即失败，登记失效也失败
+// 存量 1 处登记在 G02_STOCK 里（票 95 清掉；票 96 已清掉侧栏那一处）；登记之外的新增即失败，登记失效也失败
 // （清掉实现时一并删登记，避免清单腐烂）。
 const G02_STOCK = [
-  { file: "src/components/layout/sidebar.tsx", snippet: "transition-[width]" },
   { file: "src/components/upstreams/model-probe-view.tsx", snippet: "transition-[width]" },
 ];
 const G02_FORBIDDEN_PROPERTY = /^(?:width|height|top|left|margin)/;
