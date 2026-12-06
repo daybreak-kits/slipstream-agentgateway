@@ -20,22 +20,31 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import AdminRoleORM, ApiKeyORM, UserORM
+from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.paging import CappedCount
-from l05_service import audit, auth, balances, client_keys, crud, rbac, roles, user_tree
+from l05_service import (
+    audit,
+    auth,
+    balances,
+    client_keys,
+    crud,
+    list_facets,
+    rbac,
+    roles,
+    user_tree,
+)
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
-    FILTER_COUNT_ALL_KEY,
     FilterCountGroupOut,
     FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
-    keyword_clause,
+    filter_counts_payload,
     order_by_stable,
     parse_sort,
 )
@@ -247,67 +256,6 @@ def create_user(
     return body
 
 
-#: User statuses the console offers as the finite-set status filter (W13 ticket 103).
-USER_STATUS_VALUES = ("active", "disabled", "deleted")
-
-
-def _list_user_filters(
-    session: Session,
-    principal: auth.Principal,
-    *,
-    q: str,
-    parent_user_id: str,
-) -> tuple[list, bool]:
-    """WHERE clauses shared by the user list and its filter-counts endpoint.
-
-    Returns (clauses, visible); visible=False means this caller may see no user at
-    all, so the list answers an empty page and every count is a measured zero. The
-    status and role dimensions are absent on purpose: an option count drops only
-    its own dimension and keeps the other one applied (ADR-053 / spec 6.7).
-    """
-    filters: list = []
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return [], False
-        filters.append(UserORM.id.in_(visible))
-    clause = keyword_clause([UserORM.name, UserORM.username], q)
-    if clause is not None:
-        filters.append(clause)
-    if parent_user_id:
-        filters.append(UserORM.parent_user_id == parent_user_id)
-    return filters, True
-
-
-def _list_key_filters(
-    session: Session,
-    principal: auth.Principal,
-    *,
-    q: str,
-    user_id: str,
-) -> tuple[list, bool]:
-    """WHERE clauses shared by the key list and its filter-counts endpoint.
-
-    Same subtree rule as the user routes; a user_id outside the caller's visible
-    set is 403 here too, so a count can never say anything the list would refuse
-    to show. The status dimension is absent on purpose (ADR-053).
-    """
-    filters: list = []
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return [], False
-        filters.append(ApiKeyORM.user_id.in_(visible))
-    clause = keyword_clause([ApiKeyORM.name, ApiKeyORM.prefix], q)
-    if clause is not None:
-        filters.append(clause)
-    if user_id:
-        if visible is not None and user_id not in visible:
-            raise AppError(ErrorCode.FORBIDDEN, "无权查看该用户的密钥")
-        filters.append(ApiKeyORM.user_id == user_id)
-    return filters, True
-
-
 @router.get(
     "/api/v1/users",
     response_model=ListEnvelope[UserOut],
@@ -337,7 +285,9 @@ def list_users(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    filters, visible = _list_user_filters(session, principal, q=q, parent_user_id=parent_user_id)
+    filters, visible = list_facets.user_filters(
+        session, principal, q=q, parent_user_id=parent_user_id
+    )
     if not visible:
         return ListEnvelope(
             **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
@@ -384,35 +334,24 @@ def user_filter_counts(
     is filled in - zero is measured, not guessed - and roles come from the role
     dictionary so a role nobody holds reads 0 instead of disappearing.
     """
-    filters, visible = _list_user_filters(session, principal, q=q, parent_user_id=parent_user_id)
-    status_counts: dict[str, int] = {value: 0 for value in USER_STATUS_VALUES}
-    role_counts: dict[str, int] = {}
-    if visible:
-        rows = session.execute(
-            select(UserORM.role, UserORM.status, func.count())
-            .where(*filters)
-            .group_by(UserORM.role, UserORM.status)
-        ).all()
-        for raw_role, row_status, count in rows:
-            hits = int(count)
-            # role 列可空（历史数据）；空角色单独成桶，不丢命中数，也不冒充任何角色。
-            row_role = raw_role or ""
-            if not role or row_role == role:
-                status_counts[row_status] = status_counts.get(row_status, 0) + hits
-            if not status or row_status == status:
-                role_counts[row_role] = role_counts.get(row_role, 0) + hits
-    for role_key in session.scalars(select(AdminRoleORM.key)).all():
-        role_counts.setdefault(role_key, 0)
-    status_counts[FILTER_COUNT_ALL_KEY] = sum(
-        count for value, count in status_counts.items() if value != FILTER_COUNT_ALL_KEY
-    )
-    role_counts[FILTER_COUNT_ALL_KEY] = sum(
-        count for role_key, count in role_counts.items() if role_key != FILTER_COUNT_ALL_KEY
+    status_counts, role_counts = list_facets.user_facet_counts(
+        session,
+        principal,
+        q=q,
+        parent_user_id=parent_user_id,
+        role=role,
+        status=status,
     )
     return FilterCountsOut(
         groups=[
-            FilterCountGroupOut(key="status", counts=status_counts),
-            FilterCountGroupOut(key="role", counts=role_counts),
+            FilterCountGroupOut(
+                key="status",
+                counts=filter_counts_payload(status_counts.total, status_counts.by_option),
+            ),
+            FilterCountGroupOut(
+                key="role",
+                counts=filter_counts_payload(role_counts.total, role_counts.by_option),
+            ),
         ]
     )
 
@@ -720,7 +659,7 @@ def list_keys(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    filters, visible = _list_key_filters(session, principal, q=q, user_id=user_id)
+    filters, visible = list_facets.key_filters(session, principal, q=q, user_id=user_id)
     if not visible:
         return ListEnvelope(
             **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
@@ -765,20 +704,14 @@ def key_filter_counts(
     uses; the status condition itself is dropped. Declared before the parametrized
     route so "filter-counts" is never read as a key id.
     """
-    filters, visible = _list_key_filters(session, principal, q=q, user_id=user_id)
-    rows = (
-        session.execute(
-            select(ApiKeyORM.status, func.count()).where(*filters).group_by(ApiKeyORM.status)
-        ).all()
-        if visible
-        else []
+    counts = list_facets.key_status_counts(session, principal, q=q, user_id=user_id)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="status", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
     )
-    counts = {FILTER_COUNT_ALL_KEY: sum(int(count) for _, count in rows)}
-    counts.update({key_status: int(count) for key_status, count in rows})
-    # Every offered status is present; a zero is measured, not a missing answer.
-    for known in client_keys.KEY_STATUSES:
-        counts.setdefault(known, 0)
-    return FilterCountsOut(groups=[FilterCountGroupOut(key="status", counts=counts)])
 
 
 @router.get(

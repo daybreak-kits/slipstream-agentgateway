@@ -33,12 +33,12 @@ from l05_service.testing_access import operator_test_credentials
 from l06_api.deps import get_adapter, page_params, require, session_of
 from l06_api.list_models import AuthFailureOut, LogItemOut
 from l06_api.list_support import (
-    FILTER_COUNT_ALL_KEY,
     FilterCountGroupOut,
     FilterCountsOut,
     ListEnvelope,
     envelope,
     fetch_page,
+    filter_counts_payload,
     parse_sort,
 )
 from l06_api.playground import (
@@ -96,7 +96,9 @@ def search_logs(
     fragment over the indexed event text and the raw attachment (ticket 46; the
     removed stream: token is now plain text). result_kind is the same filter as
     the dropdown sends (W13 ticket 101, ADR-053); has_error true is the "all
-    errors" option and covers all three result classes.
+    errors" option: the same predicate as the row field has_error (error text,
+    result class, or http_status >= 400), so it covers all three result classes
+    and 4xx/5xx rows that carry no adapter text.
     Malformed tokens are 422, never 500. Rows carry the merged columns the UI
     renders: identity (user + masked key), streaming flag, throughput, cache
     ratio, cost/charge/margin and the error text. The usage-event table is the
@@ -147,7 +149,9 @@ def log_filter_counts(
     visibility scope stay applied. The usage-event table is the reference big
     table: once its total hits the 10000 cap the numbers are not measured and
     groups is empty, so the console hides them instead of showing a zero it did
-    not measure (spec 6.7).
+    not measure (spec 6.7). The error/ok numbers use the same predicate as the
+    list's has_error filter and the row field (W13 ticket 101), so they agree
+    with what the list returns for has_error true/false.
     """
     query = " ".join(part for part in (query, q) if part).strip()
     counts = log_search.status_filter_counts(
@@ -155,9 +159,13 @@ def log_filter_counts(
     )
     if counts is None:
         return FilterCountsOut(groups=[])
-    wire = {FILTER_COUNT_ALL_KEY: counts.total}
-    wire.update(counts.by_option)
-    return FilterCountsOut(groups=[FilterCountGroupOut(key="status", counts=wire)])
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="status", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
+    )
 
 
 @router.get("/api/v1/auth-failures", response_model=ListEnvelope[AuthFailureOut])

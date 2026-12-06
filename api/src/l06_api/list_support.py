@@ -17,18 +17,30 @@ Configuration tables use an exact count.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
 from l04_repo.paging import fetch_page as fetch_page
+from l04_repo.query import contains_ci, keyword_clause
 
-__all__ = ["CappedCount", "FilterCountGroupOut", "FilterCountsOut", "fetch_page"]
+# contains_ci / keyword_clause live in l04_repo.query because l05_service.list_facets
+# builds the same clauses for the filter-count queries; re-exported here so the list
+# endpoints keep importing their list plumbing from one module.
+__all__ = [
+    "CappedCount",
+    "FilterCountGroupOut",
+    "FilterCountsOut",
+    "contains_ci",
+    "fetch_page",
+    "filter_counts_payload",
+    "keyword_clause",
+]
 
 T = TypeVar("T")
 
@@ -112,24 +124,6 @@ def order_by_stable(
     return statement.order_by(closed_last.asc(), primary, tie)
 
 
-def contains_ci(column: Any, needle: str) -> Any:
-    """Case-insensitive literal substring match, identical on SQLite and PostgreSQL.
-
-    SQLAlchemy compiles ilike to lower(col) LIKE lower(?) on SQLite and ILIKE on
-    PostgreSQL; the escape makes % / _ / backslash literal in the user's text.
-    """
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return column.ilike(f"%{escaped}%", escape="\\")
-
-
-def keyword_clause(columns: Sequence[Any], q: str) -> Any | None:
-    """OR the configured search columns; None when q is blank."""
-    needle = (q or "").strip()
-    if not needle:
-        return None
-    return or_(*[contains_ci(column, needle) for column in columns])
-
-
 def exact_count(session: Session, statement: Select) -> CappedCount:
     """Exact total for a small configuration table."""
     window = statement.order_by(None).limit(None).offset(None)
@@ -160,6 +154,17 @@ def envelope(
 #: cannot collide with a real value (statuses are words, a custom role key is a
 #: plain [a-z][a-z0-9_]* word).
 FILTER_COUNT_ALL_KEY = "__all__"
+
+
+def filter_counts_payload(total: int, by_option: Mapping[str, int]) -> dict[str, int]:
+    """Wire counts for one filter dimension: the "all" bucket plus every option.
+
+    l05_service.list_facets measures a dimension into FacetCounts(total, by_option)
+    and deliberately keeps the "all" bucket unnamed; this is the one place the wire
+    key comes from, so the list endpoints cannot invent different spellings for the
+    same bucket (ADR-053 / spec 6.7). Options measured as zero stay in the dict.
+    """
+    return {FILTER_COUNT_ALL_KEY: total, **by_option}
 
 
 class FilterCountGroupOut(BaseModel):

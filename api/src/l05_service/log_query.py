@@ -356,6 +356,45 @@ def _cache_min_clause(min_ratio: float):
     return and_(cached > 0, rounded_tenths >= threshold)
 
 
+def failed_request_clause():
+    """The one definition of "failed request" for rows, filters and counts.
+
+    A row is a failed request when the adapter stored an error text, when the row
+    carries a result class (a client abort can leave its text on the attempt
+    chain, not on the event row), or when the response status itself is 4xx/5xx.
+    The three parts are ORed, so a 4xx/5xx row without any adapter text counts too
+    — that is what the console's "all errors" option promises. The response field
+    has_error is is_failed_row() over the same columns, so field, filter and the
+    status counts cannot drift apart (W13 ticket 101; ticket 53 introduced the
+    status part).
+    """
+    return or_(
+        GatewayUsageEventORM.error != "",
+        GatewayUsageEventORM.result_kind != "",
+        func.coalesce(GatewayUsageEventORM.http_status, 0) >= 400,
+    )
+
+
+def succeeded_request_clause():
+    """Exact complement of failed_request_clause() over the same NOT NULL columns."""
+    return and_(
+        GatewayUsageEventORM.error == "",
+        GatewayUsageEventORM.result_kind == "",
+        func.coalesce(GatewayUsageEventORM.http_status, 0) < 400,
+    )
+
+
+def is_failed_row(*, http_status: int | None, error: str, result_kind: str) -> bool:
+    """Python twin of failed_request_clause() for one already-loaded row.
+
+    log_item() reports the response field has_error with this, so "has_error=true
+    as a filter" and "has_error in the row" are the same predicate by
+    construction; a row with NULL http_status (only possible outside the current
+    schema) reads as status 0, exactly like the SQL coalesce.
+    """
+    return bool(error) or bool(result_kind) or int(http_status or 0) >= 400
+
+
 def filter_clauses(
     parsed: ParsedLogQuery,
     *,
@@ -419,27 +458,15 @@ def filter_clauses(
         clauses.append(ttft > parsed.min_ttft)
     if parsed.min_cache_ratio >= 0:
         clauses.append(_cache_min_clause(parsed.min_cache_ratio))
-    # Failed-request filter (ticket 53): a 4xx/5xx row counts as failed even when
-    # the adapter stored no error text; the response field has_error keeps its
-    # original meaning (an error text exists) and is not changed here.
-    # W13 ticket 101 (ADR-053): a row with a result class counts as failed too,
-    # so "all errors" covers a client abort that left no error text behind.
+    # Failed-request filter (tickets 53 + 101): one predicate, shared with the
+    # response field has_error (log_item -> is_failed_row) and the status counts
+    # (log_search.status_filter_counts). 4xx/5xx counts even without adapter text,
+    # and a result class counts too, so "all errors" also covers a client abort
+    # whose text lives only on the attempt chain.
     if has_error is True:
-        clauses.append(
-            or_(
-                GatewayUsageEventORM.error != "",
-                GatewayUsageEventORM.http_status >= 400,
-                GatewayUsageEventORM.result_kind != "",
-            )
-        )
+        clauses.append(failed_request_clause())
     elif has_error is False:
-        clauses.append(
-            and_(
-                GatewayUsageEventORM.error == "",
-                GatewayUsageEventORM.http_status < 400,
-                GatewayUsageEventORM.result_kind == "",
-            )
-        )
+        clauses.append(succeeded_request_clause())
     if from_ms:
         clauses.append(GatewayUsageEventORM.started_at_ms >= from_ms)
     if to_ms:

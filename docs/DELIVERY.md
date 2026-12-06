@@ -65,10 +65,11 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
   ```powershell
   cd api
-  python scripts/backfill_log_result_kind.py
+  python scripts/backfill_log_result_kind.py        # 只补空值（默认）
+  python scripts/backfill_log_result_kind.py --all  # 全量重算（升级基座网关后修错）
   ```
 
-  脚本每批 5000 条按 `(started_at_ms, event_id)` 往后走，读 `request_attempts` 里该关联键的尝试链重算，只写和现值不一样的行，所以可以重复跑：第二遍会输出「扫描 N 条，更新 0 条」。结束时打印四类（不归类 / timeout / client_abort / upstream_error）各多少条，以及「对不上任何样例、靠兜底归到上游错误」的报错原文分布；升级基座网关后再跑一次，看这个分布就知道新措辞有没有被样例覆盖。数据库不在默认位置时用 `--database-url` 指定（默认取系统参数里的 `database_url`）；某批失败会以非零退出码停下，修好目标库重跑即可接着做完。注意当前脚本对已分类的行也会重算（只写和现值不一样的行），所以不需要先清空该列；「默认只补空值、另给 `--all` 显式全量重算」的入参口径尚未实现（脚本 `api/scripts/backfill_log_result_kind.py` 不在票 104 的文件归属，列在票 104 回执的待裁定），实现后本节按新行为补说明。
+  脚本每批 5000 条按 `(started_at_ms, event_id)` 往后走，读 `request_attempts` 里该关联键的尝试链算分类。默认**只补空值**：`result_kind` 为空的行才写，已分类的行原样保留（只计数、不覆盖），所以可以重复跑：第二遍会输出「扫描 N 条，更新 0 条，保留已分类 K 条」。这条默认口径同时挡住尝试链保留期比用量事件短的问题：靠尝试链判出来的分类，重跑时不会被算回空串。结束时打印四类（不归类 / timeout / client_abort / upstream_error）各多少条，以及「对不上任何样例、靠兜底归到上游错误」的报错原文分布（只统计这一遍真正重算的行）；升级基座网关、错误措辞变了以后用 `--all` 显式全量重算（连已分类行一起覆盖，代价是尝试链已过期的行会退回不归类），再看这个分布就知道新措辞有没有被样例覆盖。数据库不在默认位置时用 `--database-url` 指定（默认取系统参数里的 `database_url`）；某批失败会以非零退出码停下，修好目标库重跑即可接着做完。
 - **演示数据规模**：见 api-contract §6 与 seed 脚本输出，本文不复写行数。
 - **登录**：演示数据把 `admin` 口令设为 `admin`（`SLIPSTREAM_DEMO_ADMIN_PASSWORD` 可覆盖，其余演示账号同密码）；不跑 seed 时用 `SLIPSTREAM_ADMIN_PASSWORD` 引导账号（默认 `admin`）。除登录、登出、健康检查外的 `/api/v1/*` 全部要求会话。
 - **端口**：管理台与用户平台同为 **3700**（单端口：`web/dist` 由用户平台同源托管，不再单独起前端端口）；仅本地 HMR 可选 `cd web && npm run dev`（5173，vite 代理 `/api/v1`、`/api` 到 3700）；基座网关 **3600**；旧的 agentgateway（3691 / 19004-19006）**未做任何改动**。W10 起 3700 默认只绑本机：Docker 里 `docker-compose.yml` 只发布到 `127.0.0.1`，远程访问经反向代理（README「Docker 部署」有 nginx 与 Caddy 最小示例，含 HTTPS）；基座网关自带的管理、指标、就绪三个监听默认 `127.0.0.1:15000` / `127.0.0.1:15020` / `127.0.0.1:15021`（Docker 里 `0.0.0.0:15000` 只在容器网络内、不发布，另两个 `off`）；遥测接收端默认 `127.0.0.1:4318`，Docker 里绑 `0.0.0.0`、推送目标是用户平台容器 `http://app:4318`，共享令牌默认是占位值，上线前必须换。

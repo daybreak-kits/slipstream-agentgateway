@@ -15,20 +15,19 @@ from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
-from l05_service import auth, auto_public, crud, model_test, upstream_ops
+from l05_service import auth, auto_public, crud, list_facets, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import UpstreamOut
 from l06_api.list_support import (
-    FILTER_COUNT_ALL_KEY,
     FilterCountGroupOut,
     FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
-    keyword_clause,
+    filter_counts_payload,
     order_by_stable,
     parse_sort,
 )
@@ -155,17 +154,6 @@ def create_upstream(
     return _body(session, upstream)
 
 
-def _list_filters(q: str) -> list:
-    """Filters shared by the upstream list and its filter-counts endpoint.
-
-    The status dimension (enabled) is deliberately absent: an option count drops
-    the dimension's own condition while every other filter stays applied, so the
-    number equals what the list returns when that option is chosen (ADR-053).
-    """
-    clause = keyword_clause([UpstreamORM.name, UpstreamORM.alias, UpstreamORM.base_url], q)
-    return [] if clause is None else [clause]
-
-
 @router.get(
     "",
     response_model=ListEnvelope[UpstreamOut],
@@ -195,7 +183,7 @@ def list_upstreams(
         order=order,
     )
     strict_sort = bool((sort or "").strip() or (order or "").strip())
-    statement = select(UpstreamORM).where(*_list_filters(q))
+    statement = select(UpstreamORM).where(*list_facets.upstream_filters(q))
     if enabled is not None:
         statement = statement.where(UpstreamORM.enabled.is_(enabled))
     count = exact_count(session, statement)
@@ -229,20 +217,19 @@ def upstream_filter_counts(
 ) -> FilterCountsOut:
     """Per-status hit counts for the upstream list (W13 ticket 103).
 
-    One GROUP BY computes every option of the status dropdown; q is the only
-    other filter this list has, so it stays applied while the status condition is
-    dropped. Declared before the parametrized routes so "filter-counts" is never
-    read as an upstream id.
+    The counting SQL lives in l05_service.list_facets: q is the only other filter
+    this list has, so it stays applied while the status condition is dropped.
+    Declared before the parametrized routes so "filter-counts" is never read as an
+    upstream id.
     """
-    rows = session.execute(
-        select(UpstreamORM.enabled, func.count())
-        .where(*_list_filters(q))
-        .group_by(UpstreamORM.enabled)
-    ).all()
-    enabled = sum(int(count) for value, count in rows if value)
-    disabled = sum(int(count) for value, count in rows if not value)
-    counts = {FILTER_COUNT_ALL_KEY: enabled + disabled, "enabled": enabled, "disabled": disabled}
-    return FilterCountsOut(groups=[FilterCountGroupOut(key="enabled", counts=counts)])
+    counts = list_facets.upstream_enabled_counts(session, q=q)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
+    )
 
 
 @router.get(

@@ -17,8 +17,6 @@ accident (spec :104-105).
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
-from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, or_, select
@@ -42,6 +40,7 @@ from l04_repo.repository import (
 from l05_service import (
     auto_public,
     crud,
+    list_facets,
     model_batch,
     models_dev,
     pricing,
@@ -63,13 +62,13 @@ from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
 from l06_api.list_support import (
-    FILTER_COUNT_ALL_KEY,
     FilterCountGroupOut,
     FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
+    filter_counts_payload,
     keyword_clause,
     order_by_stable,
     parse_sort,
@@ -325,55 +324,6 @@ def create_upstream_model(
     )
 
 
-def _upstream_model_filters(
-    *, q: str, upstream_id: str, priced: bool | None, model_type: str
-) -> list:
-    """Filters shared by the upstream-model list and its filter-counts endpoint.
-
-    The status dimension (enabled) is absent on purpose: an option count drops the
-    dimension's own condition and keeps every other filter applied, so the number
-    equals what the list returns when that status is chosen (ADR-053 / spec 6.7).
-    """
-    filters: list = []
-    clause = keyword_clause([UpstreamModelORM.name, UpstreamORM.name], q)
-    if clause is not None:
-        filters.append(clause)
-    if upstream_id:
-        filters.append(UpstreamModelORM.upstream_id == upstream_id)
-    if priced is not None:
-        filters.append(
-            UpstreamModelORM.cost_input_per_1m_micro.is_not(None)
-            if priced
-            else UpstreamModelORM.cost_input_per_1m_micro.is_(None)
-        )
-    if model_type:
-        filters.append(UpstreamModelORM.model_type == model_type)
-    return filters
-
-
-def _public_model_filters(*, q: str) -> list:
-    """Filters shared by the public-model list and its filter-counts endpoint.
-
-    The status dimension (enabled) is absent on purpose (ADR-053). auto_generated
-    is not a filter but a view split: the console paints the manual and the
-    automatic group together, so the counts cover both and neither is counted
-    alone.
-    """
-    clause = keyword_clause([PublicModelORM.name, PublicModelORM.note], q)
-    return [] if clause is None else [clause]
-
-
-def _enabled_counts(rows: Sequence[Any]) -> dict[str, int]:
-    """Fold GROUP BY enabled rows into the status dropdown vocabulary."""
-    enabled = sum(int(count) for value, count in rows if value)
-    disabled = sum(int(count) for value, count in rows if not value)
-    return {
-        FILTER_COUNT_ALL_KEY: enabled + disabled,
-        "enabled": enabled,
-        "disabled": disabled,
-    }
-
-
 @router.get(
     "/api/v1/upstream-models",
     response_model=ListEnvelope[UpstreamModelOut],
@@ -409,7 +359,7 @@ def list_upstream_models(
         select(UpstreamModelORM)
         .join(UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id)
         .where(
-            *_upstream_model_filters(
+            *list_facets.upstream_model_filters(
                 q=q, upstream_id=upstream_id, priced=priced, model_type=model_type
             )
         )
@@ -475,24 +425,21 @@ def upstream_model_filter_counts(
 ) -> FilterCountsOut:
     """Per-status hit counts for the upstream-model list (W13 ticket 103).
 
-    One GROUP BY over the same join and filters the list uses: q, upstream_id,
-    priced and model_type stay applied while enabled is dropped, so each number
-    equals what selecting that status returns. Declared before the parametrized
-    routes so "filter-counts" is never read as a model id.
+    The counting SQL lives in l05_service.list_facets, over the same join and
+    filters the list uses: q, upstream_id, priced and model_type stay applied while
+    enabled is dropped, so each number equals what selecting that status returns.
+    Declared before the parametrized routes so "filter-counts" is never read as a
+    model id.
     """
-    rows = session.execute(
-        select(UpstreamModelORM.enabled, func.count())
-        .select_from(UpstreamModelORM)
-        .join(UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id)
-        .where(
-            *_upstream_model_filters(
-                q=q, upstream_id=upstream_id, priced=priced, model_type=model_type
-            )
-        )
-        .group_by(UpstreamModelORM.enabled)
-    ).all()
+    counts = list_facets.upstream_model_enabled_counts(
+        session, q=q, upstream_id=upstream_id, priced=priced, model_type=model_type
+    )
     return FilterCountsOut(
-        groups=[FilterCountGroupOut(key="enabled", counts=_enabled_counts(rows))]
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
     )
 
 
@@ -903,7 +850,7 @@ def list_public_models(
         default="created_at_ms",
         order=order,
     )
-    statement = select(PublicModelORM).where(*_public_model_filters(q=q))
+    statement = select(PublicModelORM).where(*list_facets.public_model_filters(q=q))
     if enabled is not None:
         statement = statement.where(PublicModelORM.enabled.is_(enabled))
     if auto_generated is not None:
@@ -954,18 +901,18 @@ def public_model_filter_counts(
 ) -> FilterCountsOut:
     """Per-status hit counts for the public-model list (W13 ticket 103).
 
-    q stays applied and enabled is dropped; the automatic group is part of the
-    same page, so both groups are counted together (no group is counted alone).
-    Declared before the parametrized route so "filter-counts" is never read as a
-    public model id.
+    The counting SQL lives in l05_service.list_facets. q stays applied and enabled
+    is dropped; the automatic group is part of the same page, so both groups are
+    counted together (no group is counted alone). Declared before the parametrized
+    route so "filter-counts" is never read as a public model id.
     """
-    rows = session.execute(
-        select(PublicModelORM.enabled, func.count())
-        .where(*_public_model_filters(q=q))
-        .group_by(PublicModelORM.enabled)
-    ).all()
+    counts = list_facets.public_model_enabled_counts(session, q=q)
     return FilterCountsOut(
-        groups=[FilterCountGroupOut(key="enabled", counts=_enabled_counts(rows))]
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
     )
 
 
