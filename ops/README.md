@@ -95,7 +95,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `frontend-typecheck` | `cd web && npm run typecheck` | ~8s | 前端 TypeScript 类型 | 逐条改 `tsc` 报错；不要用 `any`/`as` 糊过去 |
 | `frontend-lint` | `cd web && npm run lint` | ~5s | 前端 eslint | `npm run lint -- --fix` 先修能修的，剩下的按提示改 |
 | `frontend-test` | `cd web && npm test` | ~8s | 前端单测（vitest，598 例 / 79 个文件） | `npx vitest run <文件>` 单跑 |
-| `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页、图标库与分页定位等 147 条（SSR DOM + 源码契约） | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
+| `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页、图标库与分页定位等 151 条（SSR DOM + 源码契约），另含 G-01 视觉裸值、G-02 动效属性、G-03 渐变文字与发光彩色阴影、玻璃拟态、规范 4.2 尺寸混排四条按文件基线只减不增的棘轮 | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
 | `frontend-contract-semantic-dirty` | `cd web && node scripts/check-semantic-dirty.mjs` | ~1s | 语义化与脏标记契约（保存态、只读、未保存数量等） | 按失败断言名找页面；脏标记要走统一的表单状态，不要页面各自为政 |
 | `frontend-contract-flow-search` | `cd web && node scripts/check-flow-search.mjs` | ~1s | 看板分流图搜索闭包（方向性、计数、空搜索） | 按断言名看 `web/src/lib/reports/flow-search.ts`；闭包要沿祖先与后代单向 BFS，兄弟分支不得入链 |
 | `frontend-build` | `cd web && npx vite build --outDir <仓库外临时目录> --emptyOutDir` | ~8s | 生产构建能过 | 看 vite 报错；本机 agent 沙箱里 esbuild 可能删不掉自己的临时文件（`remove ...: Access is denied`），把 `node_modules/@esbuild/win32-x64/esbuild.exe` 复制到普通目录再设 `ESBUILD_BINARY_PATH` 指过去即可（沙箱专有，不是项目问题） |
@@ -106,8 +106,9 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `backend-binary-tests`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/integration/test_ag_validate.py tests/integration/test_apply_binary_gate_real.py tests/unit/test_ag_binary_validate.py` | ~1m | 真基座网关二进制（1.8.0）的 `--validate-only` 与下发校验 | 二进制缺了就装回 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 或设 `AG_BINARY`；校验不过看渲染出的 config 与二进制版本 |
 | `backend-perf-baseline`（`--perf`） | `python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --json <日志目录>/perf-baseline.json --bundle-dir <构建目录> --real-gateway auto` | 现造库约 20 分钟；复用 `SLIPSTREAM_PERF_DATABASE_URL` 给库时约 3–5 分钟 | 性能基准（W6 票 70 / ADR-042）：列表翻页三项 ≤300ms、看板四个报表请求全部返回 ≤1s、保存到生效 ≤2s（真实基座网关那行才是权威，假适配器那行只作日常对照）、首页可操作 ≤1s（无头浏览器）、看板一页压缩后 ≤500KB（读 `check-bundle`）、删除挂约 10 万事件的上游模型 ≤2s；每项 10 次取中位数，默认超标即失败 | 先看打印的「项目/实测/目标/结果」表与 JSON 里每项 note：报表慢看 `api/src/l05_service/aggregates.py` 的扫描次数与索引（票 71）、保存慢看适配器的 `--validate-only` 与落盘、删模型慢看后台清理任务 `usage_cleanup` 是否在跑。目标数字不许为达标而改；本机或 runner 慢到不具代表性时用 `--report-only` 只出报告 |
 | `backend-real-gateway-contract`（`--full`） | `cd api && AG_BINARY=<路径> .venv/Scripts/python.exe -m pytest tests/real_gateway` | ~10s | 票 43 的真实网关联调：起钉住二进制（端口 3800-3999，三个管理监听 off）与两个模拟上游，走建上游、导入模型、下发、签发连接密钥、10 个请求、拉取计费，断言公开模型/上游模型/上游接入点归属、成本与花费、尝试链只有真实上游调用 | 默认 pytest 不收集该目录（`api/pyproject.toml` 的 `norecursedirs`），显式传路径才跑；二进制缺失是失败不是跳过；红了先看网关日志（`gateway.log`）与 OTLP 尝试链 |
-| `frontend-contract-dependency-direction` | `cd web && node scripts/check-dependency-direction.mjs` | ~1s | 依赖方向（规范 18.4）：`components/ui` 不得引用业务组件与页面，`lib` 不得引用 `components` 与 `pages`（`import type` 也算）；存量 28 行反向引用按文件登记在脚本的 `ALLOWED` 里只提示不修，清单外新增即失败 | 新写的反向 import 改结构（把共用类型/组件挪到下层）；确实是存量就在脚本 `ALLOWED` 里加一行并同步 `DESIGN.md` 第 20 节的 G-10 基线 |
-| `repo-gate-list-consistency` | `node ops/checks/gate_list_consistency.mjs` | <1s | 门禁清单一致性：`ops/verify.ps1` 的 Add-Gate、`ops/verify.sh` 的 gate_*、`ci.yml` 的 run: 里真正执行的检查脚本按文件名一致（注释不算）；只登记两条差异——`check-dashboard-date-guard.mjs` 只在 verify.sh、`nightly_browser_audit.mjs` 只在 CI 夜间任务 | 新增检查脚本时三处一起登记（外加这张表）；确认是有意只在一处跑，就写进脚本的 `KNOWN_DIFFERENCES` 并写清理由 |
+| `frontend-contract-dependency-direction` | `cd web && node scripts/check-dependency-direction.mjs` | ~1s | 依赖方向（规范 18.4）：`components/ui` 不得引用业务组件与页面，`lib` 不得引用 `components` 与 `pages`（`import type` 也算）；存量 13 行反向引用按文件登记在脚本的 `ALLOWED` 里只提示不修，清单外新增即失败 | 新写的反向 import 改结构（把共用类型/组件挪到下层）；确实是存量就在脚本 `ALLOWED` 里加一行并同步 `DESIGN.md` 第 20 节的 G-10 基线 |
+| `frontend-contract-dashboard-date` | `cd web && node scripts/check-dashboard-date-guard.mjs` | ~1s | 看板日期上限：报表请求与时间范围选择器都不许越过合同里的 366 天上限 | 按失败断言名找对应页面或 `web/src/lib/reports/time-range-picker/window.ts`；改日期上限要同时改合同与实现 |
+| `repo-gate-list-consistency` | `node ops/checks/gate_list_consistency.mjs` | <1s | 门禁清单一致性：`ops/verify.ps1` 的 Add-Gate、`ops/verify.sh` 的 gate_*、`ci.yml` 的 run: 里真正执行的检查脚本按文件名一致（注释不算）；只登记一条差异——`nightly_browser_audit.mjs` 只在 CI 夜间任务 | 新增检查脚本时三处一起登记（外加这张表）；确认是有意只在一处跑，就写进脚本的 `KNOWN_DIFFERENCES` 并写清理由 |
 
 整轮耗时：默认约 16 分钟（pytest 占 14 分钟以上，排在最后），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
 
@@ -118,7 +119,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | 任务 | 跑什么 | 拦不拦合并 |
 |---|---|---|
 | `backend (sqlite)` / `backend (postgres)` | ruff check、ruff format --check、完整 pytest（SQLite 与 PostgreSQL 两档矩阵） | 拦 |
-| `frontend` | typecheck、lint、单测、四项前端契约（UI foundation / semantic dirty / flow search / dependency direction）、构建、包体检查 | 拦 |
+| `frontend` | typecheck、lint、单测、五项前端契约（UI foundation / semantic dirty / flow search / dependency direction / dashboard date）、构建、包体检查 | 拦 |
 | `contract-and-gates` | `gen_ts.py --check`、authz_gate、endpoint_inventory、mypy 棘轮、import_lint、schema_gates、route-audit、terminology --strict、门禁清单一致性 | 拦 |
 | `real-gateway` | 钉住 1.8.0 二进制，跑二进制测试与 `tests/real_gateway`（票 43） | 拦 |
 | `perf-baseline` | `perf_baseline.py --report-only`，报告作为 artifact 上传 | 不拦（只出报告） |

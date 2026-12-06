@@ -12,8 +12,9 @@
  * DESIGN.md 第 20 节（G-10 存量基线）：
  *   - 13 行是 `lib` 反过来引用 `components`（9 个文件，其中 7 行是纯类型导入），
  *     交底 §3.4 已登记；
- *   - 15 行是 `src/lib/page-modules.ts` 懒加载路由表引用 `@/pages/*`（W10 票 66 的
- *     组合根）。这一波只登记，是否把该文件移出 `lib` 由维护者定，见回执「待裁定」。
+ *   - 懒加载路由表 `src/page-modules.ts` 引用 `@/pages/*`（W10 票 66 的组合根）已按
+ *     ADR-053 移到 `web/src/` 根目录（路由层），`lib` 不再反向引用 `pages`，
+ *     这 15 行登记随之删除。
  *
  * 用法：node scripts/check-dependency-direction.mjs
  */
@@ -45,22 +46,6 @@ const ALLOWED = new Set([
   "src/lib/save-feedback/slow-hint.tsx|@/components/ui/spinner",
   "src/lib/use-dialog-draft-guard.tsx|@/components/ui/confirm-dialog",
   "src/lib/use-dirty-guard.tsx|@/components/ui/confirm-dialog",
-  // lib 引用 pages：页面懒加载表（组合根），15 行 / 1 个文件，待维护者裁定。
-  "src/lib/page-modules.ts|@/pages/login",
-  "src/lib/page-modules.ts|@/pages/not-found",
-  "src/lib/page-modules.ts|@/pages/quick-start",
-  "src/lib/page-modules.ts|@/pages/dashboard",
-  "src/lib/page-modules.ts|@/pages/logs",
-  "src/lib/page-modules.ts|@/pages/playground",
-  "src/lib/page-modules.ts|@/pages/models",
-  "src/lib/page-modules.ts|@/pages/upstreams",
-  "src/lib/page-modules.ts|@/pages/upstream_detail",
-  "src/lib/page-modules.ts|@/pages/client_keys",
-  "src/lib/page-modules.ts|@/pages/audits",
-  "src/lib/page-modules.ts|@/pages/gateway-policies",
-  "src/lib/page-modules.ts|@/pages/users",
-  "src/lib/page-modules.ts|@/pages/settings",
-  "src/lib/page-modules.ts|@/pages/ops_settings",
 ]);
 
 /** 递归列出 src 下的源码文件；测试文件不算生产代码。 */

@@ -15,11 +15,14 @@
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
  *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
  *   G-19       功能图标只从唯一登记的 lucide-react 导入（已知图标库黑名单 + 裸包名 icon/feather 启发式 + package.json 依赖过滤）、web/src 无自写 <svg>（规范 7.11；见第 12 节）
- * 未拦的编号（G-01、G-02、G-03）与存量基线见 DESIGN.md 第 20 节。
+ *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）
+ *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
+ *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
+ *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 ops/checks/ui_size_mixing_baseline.json）
  *
  * 用法：node scripts/check-ui-foundation.mjs
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -4001,6 +4004,289 @@ check("G-13 分页定位祖先：pagination 的 <nav> 带 relative", () => {
     /\brelative\b/.test(openTag),
     "分页的 <nav> 必须带 relative（sr-only 状态段是绝对定位）：" + openTag.replace(/\s+/g, " "),
   );
+});
+
+// ---------- 14. G-01 视觉裸值（规范 0.4；19.4 的 G-01）：按文件基线，只减不增 ----------
+//
+// 口径（规范 0.4）：扫 #色值、[Npx]、[Nrem]、[Nms]、duration-[…]、不带 token 的 z-[…] 与 shadow-[…]。
+// 三类不算：[var(--…)]、栅格模板（grid-cols-[…] 一类）、选择器变体（data-[…]/has-[…] 一类）。
+// token 文件 web/src/index.css 除外；登录页的品牌配色除外（设计登记第 5 节登记过）。
+// 棘轮：ops/checks/ui_bare_values_baseline.json 记每个文件的存量处数；超出基线即失败，
+// 变少只提示「可以收紧基线」，不失败（分批清理，口径同术语门禁的棘轮）。
+// 重写基线：node scripts/check-ui-foundation.mjs --update-baseline
+const REPO_ROOT = join(webRoot, "..");
+const BARE_VALUES_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_bare_values_baseline.json");
+const SIZE_MIXING_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_size_mixing_baseline.json");
+
+/** 视觉与尺寸检查只算界面源码：token 文件与测试文件不算。 */
+const uiSourceFiles = () =>
+  sourceFiles()
+    .map(rel)
+    .filter((file) => !/\.test\.tsx?$/.test(file) && file !== "src/index.css");
+
+/** 任意值类名：前缀（text-、md:max-w-…）与方括号里的值。 */
+const ARBITRARY_VALUE_CLASS = /(?<![\w/])((?:[a-z][\w-]*:)*-?[a-z][\w-]*)-(\[[^\]\s"'`]+\])/g;
+/** 栅格模板：规范 0.4 明确不算裸值。 */
+const GRID_TEMPLATE = /^(?:grid|col|row|auto-cols|auto-rows|template-cols|template-rows|grid-cols|grid-rows|grid-col|grid-row)/;
+/** 选择器变体：规范 0.4 明确不算裸值。 */
+const SELECTOR_VARIANT = /^(?:data|has|group|peer|aria|supports|nth|not|in|marker)-/;
+/** 视觉数值裸值：px / rem / ms。 */
+const VISUAL_UNIT = /-?\d*\.?\d+(?:px|rem|ms)\b/;
+
+const readBaseline = (path) => {
+  if (!existsSync(path)) return {};
+  return JSON.parse(readFileSync(path, "utf8"));
+};
+
+/** 扫视觉裸值（规范 0.4 口径），返回命中明细。 */
+const bareValueHits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      if (file !== "src/pages/login.tsx") {
+        for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
+          hits.push({ file, line: index + 1, snippet: match[0] });
+        }
+      }
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (value.includes("var(--")) continue;
+        if (GRID_TEMPLATE.test(base)) continue;
+        if (SELECTOR_VARIANT.test(base)) continue;
+        const isDuration = base === "duration";
+        const isZ = base === "z";
+        const isShadow = base === "shadow" || base === "drop-shadow";
+        if (!isDuration && !isZ && !isShadow && !VISUAL_UNIT.test(value)) continue;
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+    });
+  }
+  return hits;
+};
+
+const countByFile = (hits) => {
+  const counts = new Map();
+  for (const hit of hits) counts.set(hit.file, (counts.get(hit.file) ?? 0) + 1);
+  return counts;
+};
+
+/** 棘轮比较：超出基线即失败，变少只提示可收紧。 */
+const compareToBaseline = (counts, baseline) => {
+  const over = [];
+  const shrunk = [];
+  for (const [file, count] of counts) {
+    const allowed = baseline[file] ?? 0;
+    if (count > allowed) over.push(`${file}：${count} 处，基线 ${allowed} 处`);
+  }
+  for (const [file, allowed] of Object.entries(baseline)) {
+    const count = counts.get(file) ?? 0;
+    if (count < allowed) shrunk.push(`${file}：${count} 处，基线 ${allowed} 处`);
+  }
+  return { over, shrunk };
+};
+
+// ---------- 15. G-02 动效属性（规范 16.2、16.3；19.4 的 G-02） ----------
+//
+// 禁 transition-all、禁动画/过渡 width、height、top、left、margin、禁 animate-bounce、禁 hover:scale-*。
+// 存量 2 处登记在 G02_STOCK 里（票 96、95 清掉）；登记之外的新增即失败，登记失效也失败
+// （清掉实现时一并删登记，避免清单腐烂）。
+const G02_STOCK = [
+  { file: "src/components/layout/sidebar.tsx", snippet: "transition-[width]" },
+  { file: "src/components/upstreams/model-probe-view.tsx", snippet: "transition-[width]" },
+];
+const G02_FORBIDDEN_PROPERTY = /^(?:width|height|top|left|margin)/;
+
+/** @keyframes 里动画布局属性的名字（CSS 自定义动画同样受 16.2 约束）。 */
+const layoutKeyframeNames = (css) => {
+  const names = [];
+  let index = css.indexOf("@keyframes");
+  while (index >= 0) {
+    const name = css.slice(index).match(/@keyframes\s+([\w-]+)/)?.[1];
+    const open = css.indexOf("{", index);
+    if (!name || open < 0) break;
+    let depth = 0;
+    let end = open;
+    for (; end < css.length; end += 1) {
+      if (css[end] === "{") depth += 1;
+      else if (css[end] === "}") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const body = css.slice(open, end);
+    if (/(?:^|[;{])\s*(?:width|height|top|left|margin)\s*:/.test(body)) names.push(name);
+    index = css.indexOf("@keyframes", end);
+  }
+  return names;
+};
+
+const g02Hits = () => {
+  const hits = [];
+  const css = read("src/index.css");
+  for (const match of css.matchAll(/transition(?:-property)?\s*:\s*all\b/g)) {
+    hits.push({ file: "src/index.css", snippet: match[0].trim() });
+  }
+  const keyframes = layoutKeyframeNames(css);
+  for (const file of uiSourceFiles()) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      const push = (snippet) => hits.push({ file, line: index + 1, snippet });
+      for (const match of line.matchAll(/(?<![\w-])transition-all(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/(?<![\w-])animate-bounce(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/hover:scale-[\w.[\]-]+/g)) push(match[0]);
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (base === "transition" || base === "transition-properties") {
+          if (value.split(",").some((prop) => G02_FORBIDDEN_PROPERTY.test(prop.trim()))) push(match[0]);
+        }
+        if (base === "animate" && keyframes.includes(value)) push(match[0]);
+      }
+    });
+  }
+  return hits;
+};
+
+// ---------- 16. G-03 渐变文字、发光彩色阴影、卡片玻璃拟态（规范 2.6；19.4 的 G-03） ----------
+//
+// 禁 bg-clip-text（渐变文字）、禁发光与彩色阴影（不带 token 的 shadow/drop-shadow 任意值）、
+// 禁普通卡片的 backdrop-blur。登录页是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），
+// 按文件豁免。
+const G03_EXEMPT_FILES = ["src/pages/login.tsx"];
+
+const g03Hits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    if (G03_EXEMPT_FILES.includes(file)) continue;
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      const push = (snippet) => hits.push({ file, line: index + 1, snippet });
+      for (const match of line.matchAll(/(?<![\w-])bg-clip-text(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/backdrop-blur(?:-[\w]+)?(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (base !== "shadow" && base !== "drop-shadow") continue;
+        if (value.includes("var(--")) continue;
+        push(match[0]);
+      }
+    });
+  }
+  return hits;
+};
+
+// ---------- 17. 控件尺寸混排棘轮（规范 4.2「同一区域同一档高度」） ----------
+//
+// 同一文件里，标了最小一档尺寸的按钮（size="sm"）前后 10 行内出现输入类控件
+// （组件名含 Input、Textarea、Select、Combobox、Picker）算一处；只盯 sm。
+// 基线 ops/checks/ui_size_mixing_baseline.json 按文件记处数，只许减不许增（票 91 改完下调）。
+const SIZE_MIXING_WINDOW = 10;
+const INPUT_LIKE_COMPONENT = /^(?:[A-Z][A-Za-z0-9]*)?(?:Input|Textarea|Select|Combobox|Picker)[A-Za-z0-9]*$/;
+
+const sizeMixingHits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    const source = read(file);
+    const lines = source.split(/\r?\n/);
+    for (const match of source.matchAll(/size="sm"/g)) {
+      const at = match.index ?? 0;
+      // 找到 size="sm" 所在的开标签名
+      let open = source.lastIndexOf("<", at);
+      let tag = "";
+      while (open >= 0) {
+        const candidate = source.slice(open + 1).match(/^([A-Za-z][\w.]*)/);
+        if (candidate) {
+          tag = candidate[1];
+          break;
+        }
+        open = source.lastIndexOf("<", open - 1);
+      }
+      if (!/Button/.test(tag)) continue;
+      const line = source.slice(0, at).split(/\r?\n/).length;
+      const window = lines.slice(Math.max(0, line - 1 - SIZE_MIXING_WINDOW), line + SIZE_MIXING_WINDOW).join("\n");
+      const inputLike = [...window.matchAll(/<([A-Z][A-Za-z0-9]*)/g)]
+        .map((m) => m[1])
+        .filter((name) => INPUT_LIKE_COMPONENT.test(name));
+      if (inputLike.length === 0) continue;
+      hits.push({ file, line, snippet: `${tag} size="sm" 邻近 ${[...new Set(inputLike)].join("/")}` });
+    }
+  }
+  return hits;
+};
+
+// ---------- 基线重写（--update-baseline）：G-01 与尺寸混排各写一份 ----------
+if (process.argv.includes("--update-baseline")) {
+  const bare = countByFile(bareValueHits());
+  const size = countByFile(sizeMixingHits());
+  const sorted = (counts) => Object.fromEntries([...counts.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  writeFileSync(
+    BARE_VALUES_BASELINE_PATH,
+    JSON.stringify({ "g01-bare-values": sorted(bare) }, null, 2) + "\n",
+  );
+  writeFileSync(
+    SIZE_MIXING_BASELINE_PATH,
+    JSON.stringify({ "size-mixing-sm": sorted(size) }, null, 2) + "\n",
+  );
+  console.log("基线已更新：");
+  console.log("  " + BARE_VALUES_BASELINE_PATH + "（G-01 视觉裸值）");
+  console.log("  " + SIZE_MIXING_BASELINE_PATH + "（规范 4.2 尺寸混排）");
+  process.exit(0);
+}
+
+check("G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）", () => {
+  const hits = bareValueHits();
+  const counts = countByFile(hits);
+  const baseline = readBaseline(BARE_VALUES_BASELINE_PATH)["g01-bare-values"] ?? {};
+  const { over, shrunk } = compareToBaseline(counts, baseline);
+  expect(
+    over.length === 0,
+    "G-01 视觉裸值超出基线（只许减不许增）：\n" + over.join("\n"),
+  );
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  console.log(`     · G-01 存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
+  if (shrunk.length > 0) console.log("     · G-01 可以收紧基线：" + shrunk.join("；"));
+});
+
+check("G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）", () => {
+  const hits = g02Hits();
+  const unknown = hits.filter(
+    (hit) => !G02_STOCK.some((stock) => stock.file === hit.file && stock.snippet === hit.snippet),
+  );
+  expect(
+    unknown.length === 0,
+    "G-02 出现未登记的违规动效：\n" + unknown.map((hit) => `${hit.file}:${hit.line} ${hit.snippet}`).join("\n"),
+  );
+  const stale = G02_STOCK.filter(
+    (stock) => !hits.some((hit) => hit.file === stock.file && hit.snippet === stock.snippet),
+  );
+  expect(
+    stale.length === 0,
+    "G-02 登记已失效（实现已改掉），请同步删登记：\n" + stale.map((stock) => `${stock.file} ${stock.snippet}`).join("\n"),
+  );
+});
+
+check("G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）", () => {
+  const hits = g03Hits();
+  expect(
+    hits.length === 0,
+    "G-03 出现违规写法：\n" + hits.map((hit) => `${hit.file}:${hit.line} ${hit.snippet}`).join("\n"),
+  );
+});
+
+check("控件尺寸混排按文件基线只减不增（规范 4.2）", () => {
+  const hits = sizeMixingHits();
+  const counts = countByFile(hits);
+  const baseline = readBaseline(SIZE_MIXING_BASELINE_PATH)["size-mixing-sm"] ?? {};
+  const { over, shrunk } = compareToBaseline(counts, baseline);
+  expect(
+    over.length === 0,
+    "尺寸混排超出基线（只许减不许增）：\n" + over.join("\n"),
+  );
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  console.log(`     · 尺寸混排存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
+  if (shrunk.length > 0) console.log("     · 尺寸混排可以收紧基线：" + shrunk.join("；"));
 });
 
 // ---------- run ----------

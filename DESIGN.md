@@ -199,6 +199,7 @@
 | 原语层（`components/ui`） | `web/src/components/ui` |
 | 复合模式与业务展示组件（`patterns`、`features`） | `web/src/components/<域>`。两者合住，按现状登记，不强制拆开 |
 | 容器层与页面层 | `web/src/pages` |
+| 路由层（本项目登记） | `web/src/` 根目录：`routes.ts`、`page-modules.ts`（页面懒加载表）、`route-preload.ts`（路由预取）。路由层是页面层的上游、允许引用 `pages`；`lib` 不得引用 `pages`（ADR-053） |
 | `lib` | `web/src/lib`（格式化、图标映射、提示策略、语义色等）；接口与数据在 `web/src/lib/control-plane` |
 | `hooks` | 没有独立目录：跨域的放 `web/src/lib`，领域的放在各自的组件目录 |
 | token | `web/src/index.css` |
@@ -276,16 +277,16 @@
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
-| G-01 | 无全站检查。只有 `web/scripts/check-semantic-dirty.mjs` 组「10. 统一悬浮详情 HoverInfo」对单个组件兜底魔法色值 | 未拦 | 视觉裸值 112 处（46 个文件），见第 21 节「0.4 任意值」；按 0.4 收窄口径，`[var(--…)]` 87 处、栅格模板 17 处、选择器变体 185 处不算裸值。全站扫描与棘轮待裁定（票 89 回执） |
-| G-02 | 无 | 未拦 | `transition-all`、`animate-bounce`、`hover:scale-*` 全仓零命中；动画 `width` / `height` 的 `transition-[width]` 2 处见第 21 节「16.2 动效属性」 |
-| G-03 | 无全站检查。局部只有 `web/scripts/check-semantic-dirty.mjs` 组「4. 脏标记原语」与 `web/scripts/check-ui-foundation.mjs` 的检查「原语复用：脏表单底栏不透明、进度用 ui/spinner；冷却模式卡用 ToggleGroup 单选」 | 未拦（部分） | 普通卡片的玻璃拟态无存量（第 21 节无此条）；`bg-clip-text`、发光与彩色阴影、`hover:scale-*` 全仓零命中 |
+| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」 | 新增 | 扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算；token 文件 `web/src/index.css` 与登录页的品牌配色（设计登记第 5 节）除外。存量 66 处 / 32 个文件记在 `ops/checks/ui_bare_values_baseline.json`（与第 21 节「0.4 任意值」的 112 处不是同一口径），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦 |
+| G-02 | `web/scripts/check-ui-foundation.mjs` 第 15 节，检查「G-02 动效属性只允许登记过的存量（规范 16.2、16.3、19.4 的 G-02）」 | 新增 | 禁 `transition-all`、过渡或动画 `width` / `height` / `top` / `left` / `margin`、`animate-bounce`、`hover:scale-*`；CSS 里的 `transition: all` 与动画布局属性的 `@keyframes` 一并算。存量 2 处是 `web/src/components/layout/sidebar.tsx` 与 `web/src/components/upstreams/model-probe-view.tsx` 的 `transition-[width]`（第 21 节「16.2 动效属性」），登记在脚本的 `G02_STOCK`，由票 96、95 清掉；清单外新增失败，登记失效（实现改掉后没删登记）也失败，免得留下死登记。未覆盖：`transition-colors` 等非动画属性的过渡不逐条校验，靠禁表兜底 |
+| G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页 `web/src/pages/login.tsx` 是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），按文件豁免。除豁免外全仓零命中。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
 | G-04 | `web/scripts/check-semantic-dirty.mjs` 组「9. 公开模型成员编排 chip 流」的检查「行内编辑流不得手写 <button>」；`web/scripts/check-ui-foundation.mjs` 里各「原语复用」「不得手写」类检查（如「原语复用：脏表单底栏不透明…」） | 保留（部分覆盖） | 不是全站扫描，只钉住已知会分裂的调用点；表格的 `<tbody>`、`TR`、`TD`、`TH` 与隐藏的 `<input type="file">` 是第 19 节登记的结构性例外。全站棘轮待裁定 |
 | G-05 | `web/scripts/check-ui-foundation.mjs` 里关键控件的 `aria-label` 断言（如「Sidebar：主导航带 aria-label 与折叠态可读名称」、表格搜索框、价目表编辑按钮） | 保留（部分覆盖） | 只覆盖关键控件，不做全站扫描；`outline: none` 没有替代样式检查，现状由代码评审兜。全站扫描待裁定 |
 | G-06 | `web/scripts/check-semantic-dirty.mjs` 组「6b. 上游模型满高抽屉与冷却互斥」的互斥原因与只读原因；`web/scripts/check-ui-foundation.mjs` 组「十、公开模型成员编排行内编辑与分组候选」里各 `disabled` 字段的中文提示 | 保留（部分覆盖） | 只覆盖登记过的具体位置（冷却面板、受保护账号、只读原因、按策略禁用的字段），没有全站 label 关联检查。全站扫描待裁定 |
 | G-07 | 无统一四态容器。各表用 `DataTable` 的 `emptyDescription`（14 个文件）与 `emptyAction`；空态与错误态用 `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；加载态用 `web/src/components/ui/skeleton.tsx` | 等价做法 | 规范 19.2 的最小集没有 `DataState`，按 0.6 与第 21 节「19.2 最小集」登记为等价做法；不另建容器层 |
 | G-08 | `web/src/lib/design-tokens.test.ts`（describe「设计令牌：浅色次要文字达到 WCAG AA」），走 `frontend-test` 门禁 | 保留 | 断言全绿，无基线文件 |
 | G-09 | `web/scripts/check-ui-foundation.mjs` 组「7. 数字与格式化单一来源（ticket 08）」，以及检查「DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零」 | 改写（读取路径与标签改指 DESIGN.md 第 12 节，断言内容不动） | 断言全绿，无基线文件；格式化单一来源是 `web/src/lib/format.ts`（第 12 节） |
-| G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 28 行 / 10 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型），15 行是 `web/src/lib/page-modules.ts` 引用 `@/pages/*` 的懒加载路由表（组合根）。清单外新增即失败；该文件是否移出 `lib` 待裁定；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
+| G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 13 行 / 9 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型）。懒加载路由表与路由预取按 ADR-053 移到 `web/src/` 根目录（路由层，见第 16 节），`lib` 不再反向引用 `pages`，那 15 行登记随之删除。清单外新增即失败；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
 | G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」 | 保留 | 断言全绿，无基线文件 |
 | G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（票 80：页签条统一换行）」与「Tabs 默认模式」的「页签条无条件换行、任何宽度都不产生横向滚动」，走 `frontend-test` 门禁 | 保留 | 断言全绿。另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>`，用 `flex gap-1 overflow-x-auto`，没有用统一的页签原语（第 21 节「8.2 页签条」，待对齐） |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |
@@ -296,9 +297,11 @@
 | G-18 | `ops/checks/terminology_audit.mjs --strict`（门禁 `repo-terminology`） | 保留 | 基线 `ops/checks/terminology_baseline.json` 只减不增；整份与逐行豁免写在脚本里 |
 | G-19 | `web/scripts/check-ui-foundation.mjs` 第 12 节（已知图标库黑名单 + 裸包名 icon/feather/iconoir 启发式 + package.json 依赖过滤），检查「G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>」 | 新增 | 单一图标库是 `lucide-react`（`web/package.json` 只有这一个图标依赖，`src` 无自写 `<svg>`）；第二个图标库按三层识别：已知库黑名单、裸包名（非相对、非 @/）含 icon/feather/iconoir 的启发式、`package.json` 依赖名按 /icon|feather/i 过滤，`lucide-react` 是唯一例外；57 个文件直接从库挑图标，只记数不强制走映射表；线宽全站走库默认 2（已删掉全部显式 `strokeWidth`）。未覆盖：emoji 当图标、图标映射表是否集中（规范 7.11 的映射表部分）尚未自动检查；名字不含 icon/feather/iconoir 的未知图标库也不会被黑名单或启发式命中 |
 
-两个新门禁在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名，注释不算，只允许两条登记差异（`check-dashboard-date-guard.mjs` 只在 shell 版 verify；`nightly_browser_audit.mjs` 只在 CI 夜间任务）。
+本波的门禁（`frontend-contract-ui-foundation` 的 G-01、G-02、G-03 与尺寸混排，以及 `frontend-contract-dashboard-date`）在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名，注释不算，只允许一条登记差异（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`check-dashboard-date-guard.mjs` 已补进 PowerShell 版与 CI，与 shell 版一致）。
 
-G-01、G-02、G-03、G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。
+G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。G-01、G-02、G-03 已在票 90 补上全站扫描与按文件棘轮，落点见上表。
+
+另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 6 处 / 6 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完下调。未覆盖：靠原语默认值隐式定高的组合、跨文件同一区域的混排。
 
 ## 21. 原语差异
 

@@ -10,7 +10,7 @@
  *   - .github/workflows/ci.yml：每个 step 的 `run:` 命令（含 `|` 多行块）。
  * 注释里的路径一律不算（YAML 顶层注释、shell/PS 整行注释、run 块里的行内注释）。
  *
- * 允许的差异只有登记在 KNOWN_DIFFERENCES 里的两条，并且登记本身也要对得上：
+ * 允许的差异只有登记在 KNOWN_DIFFERENCES 里的那一条，并且登记本身也要对得上：
  * 脚本哪天补进了另外两处，这里会要求删掉登记，不会让清单悄悄腐烂。
  *
  * 用法：node ops/checks/gate_list_consistency.mjs
@@ -108,11 +108,6 @@ function scriptsOf(text) {
  * 登记失效（脚本补进了另一处或彻底消失）也会失败，见下面的校验。
  */
 const KNOWN_DIFFERENCES = [
-  {
-    name: "check-dashboard-date-guard.mjs",
-    only: ["ops/verify.sh"],
-    reason: "看板 366 天上限静态门禁只在 shell 版 verify 的默认计划里；PowerShell 版与 CI 尚未接入，见票 89 回执「待裁定」",
-  },
   {
     name: "nightly_browser_audit.mjs",
     only: [".github/workflows/ci.yml"],
