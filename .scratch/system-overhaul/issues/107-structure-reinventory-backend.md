@@ -16,7 +16,7 @@
 
 ## 回执（w13-t107，2026-12-06）
 
-**提交：** w13/107 分支上「w13(structure): 票 107 后端结构体检复盘回执」这一提交（本回执与勾选在同一提交；合入由 lead 做）。
+**提交：** ce33ba5「w13(structure): 票 107 后端结构体检复盘回执」（本回执与勾选）；其后一个提交只补记 merge 后的复核结果。已 merge w13/ui-spec-alignment（merge commit 7ba9135，当时集成分支 HEAD b5b4e63；合入集成分支由 lead 做）。
 **分支 / 工作树：** w13/107 @ C:/Users/microsoft/worksapce/webdev/w13-worktrees/t107。
 **盘点基线：** w13/ui-spec-alignment 3927aeb；收工时集成分支已前进到 b5b4e63（票 104 resolved）。已核 3927aeb..b5b4e63 的 diff：后端只改了 api/src/l06_api/routers_apikeys.py 的格式化（8 行）与一处集成测试，无结构变化，本表结论不变；行号若与最新集成分支有差，按函数名/符号名定位。
 **一句话：** 把 2026-12-04 结构体检后端部分逐条对现状，给维护者一张可裁决的余量表；只盘点，没有改代码。
@@ -85,6 +85,7 @@
 - cd api && ruff check src → All checks passed（EXIT=0）。
 - cd api && ruff format --check src：在盘点基线 3927aeb 上报 1 个文件待格式化（src/l06_api/routers_apikeys.py:340 与 387，来自票 103 的提交 7b48053、2026-12-06；本机 ruff 0.17.6、pyproject line-length=100）——这是基线提交上的存量漂移，不是本票引入（本票只改票文件）。收工 merge 时集成分支已前进到 b5b4e63，其中票 104 的提交 09ab1b2「票 103 两文件 ruff format」已修掉这处；merge 后已复跑，结果见本节末。
 - cd api && python -m pytest -q → 启动后 16 分钟仍未结束，已取消（tail 缓冲，无部分结果）。本票只改票文件、未改产品代码，全量后端测试不是本票的验收依据；后端相关门禁与收窄测试已单跑通过（见上下各条）。
+- merge 后复跑（HEAD 7ba9135，已含集成分支 b5b4e63 的票 104 收尾）：ruff check src → All checks passed；ruff format --check src → 144 files already formatted（基线上那处漂移已被 104 的 09ab1b2 修掉）；同 4 个测试文件 → 26 个点全过、EXIT=0（仓库 pytest addopts 已有 -q，再加 -q 成了 -qq，不打印汇总行）；ops/checks/import_lint.py → findings 0；ops/checks/schema_gates.py → 四闸门 0、clean。merge 无冲突，git status 干净。
 - cd api && pytest -q tests/unit/test_money.py tests/unit/test_pricing_engine.py tests/integration/test_pricing_api.py tests/test_import_layers.py → 26 passed。
 - python ops/checks/mypy_ratchet.py → 当前 0 条错误（0 个文件）、基线 0 条、新增 0 条，通过（EXIT=0）。
 - python ops/checks/import_lint.py → findings 0、boundary clean（EXIT=0）。
