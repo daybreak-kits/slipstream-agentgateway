@@ -1,6 +1,6 @@
 # 设计登记（驭流 Slipstream 管理台）
 
-采用《Web 界面设计与开发规范》v2.0，出处是本仓库的 `docs/UI-DESIGN-SPEC.md`。本文件只登记本项目的取值、例外和项目专有的做法；行为规则以规范为准，这里不重复。条款的三档硬度见规范 0.2。
+采用《Web 界面设计与开发规范》v2.1（2026-12-06 由 v2.0 升版，ADR-052 补充裁定第 8 条），出处是本仓库的 `docs/UI-DESIGN-SPEC.md`。本文件只登记本项目的取值、例外和项目专有的做法；行为规则以规范为准，这里不重复。条款的三档硬度见规范 0.2。
 
 
 ## 1. 站点类型与页面清单
@@ -111,7 +111,7 @@
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
 | 模型页「价目」页签 | 登记例外 | 三张表各自带分页，滚动收进 `data-slot="pricing-sections"` 容器，每段表体上限 `min(var(--table-responsive-max-height), 30vh)`（ADR-050） |
 
-一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条一律换行，不横向滚动（`TabBar` 没有 `scrollable` 参数）。
+一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条目前是换行、不横向滚动（W11，ADR-050）；规范 v2.1 的 8.2 已改为固定一行，差异见第 21 节，待对齐（ADR-053）。
 
 ## 7. 反馈策略
 
@@ -287,7 +287,7 @@
 | G-09 | `web/scripts/check-ui-foundation.mjs` 组「7. 数字与格式化单一来源（ticket 08）」，以及检查「DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零」 | 改写（读取路径与标签改指 DESIGN.md 第 12 节，断言内容不动） | 断言全绿，无基线文件；格式化单一来源是 `web/src/lib/format.ts`（第 12 节） |
 | G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 28 行 / 10 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型），15 行是 `web/src/lib/page-modules.ts` 引用 `@/pages/*` 的懒加载路由表（组合根）。清单外新增即失败；该文件是否移出 `lib` 待裁定；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
 | G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」 | 保留 | 断言全绿，无基线文件 |
-| G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（票 80：页签条统一换行）」与「Tabs 默认模式」的「页签条无条件换行、任何宽度都不产生横向滚动」，走 `frontend-test` 门禁 | 保留 | 断言全绿。另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>`，用 `flex gap-1 overflow-x-auto`，与第 6 节的换行要求不符（票 89 回执登记，未改） |
+| G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（票 80：页签条统一换行）」与「Tabs 默认模式」的「页签条无条件换行、任何宽度都不产生横向滚动」，走 `frontend-test` 门禁 | 保留 | 断言全绿。另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>`，用 `flex gap-1 overflow-x-auto`，没有用统一的页签原语（第 21 节「8.2 页签条」，待对齐） |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |
 | G-14 | `ops/checks/responsive_matrix.mjs`（四档宽度量横向溢出），由 `ops/checks/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `ops/README.md` |
 | G-15 | `ops/checks/interaction_audit.mjs` 的逐页截图与 `nightly_browser_audit.mjs` 的报告，人工目视对比 | 等价做法 | 不做自动像素比对（避免维护视觉基线）；产物在 `ops/checks/.logs/ci-browser/`，只出报告 |
@@ -319,3 +319,4 @@ G-01、G-02、G-03、G-04、G-05、G-06 目前没有全站检查；按票 89 的
 | 7.4 输入类控件 | 边框 `--border-strong`；聚焦 `--ring` 描边；文本域最小 3 行 | 边框用 `--border`；聚焦用 1px 环（`ring-1 ... ring-primary`）；文本域最小 60px（约 2 行） |
 | 19.2 Button 的 loading | `Button` 含 loading（7.3：左侧 spinner、文字改进行时、宽度不变） | 原语没有 `loading` 属性；等待态由页面把标签改成「保存中…」并 `disabled` |
 | 19.2 Badge 与 StatusBadge | 最小集分 `Badge` 与 `StatusBadge` | 没有 `StatusBadge`；状态用 `Badge` 加 `StatusIcon`（图标加文字）表达 |
+| 8.2 页签条 | 固定一行，不换行、不横向滚动；放不下时文字截断，悬停显示全名；页签超过 7 个改下拉或分组 | 现状是换行（`TabBar` 用 `flex-wrap`，ADR-050）；运营设置、用户设置的子导航是手写的，没有用 `TabBar` |

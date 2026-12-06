@@ -442,7 +442,7 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 | `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
 | [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
 | [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
-| [docs/UI-DESIGN-SPEC.md](docs/UI-DESIGN-SPEC.md) | 界面规范（通用，v2.0） |
+| [docs/UI-DESIGN-SPEC.md](docs/UI-DESIGN-SPEC.md) | 界面规范（通用，v2.1） |
 | [DESIGN.md](DESIGN.md) | 设计登记：本项目的取值与例外 |
 | [AGENTS.md](AGENTS.md) | 界面红线（八条，指向规范与设计登记） |
 | [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |
