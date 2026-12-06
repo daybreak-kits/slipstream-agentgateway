@@ -108,10 +108,18 @@ def test_previous_is_the_equal_length_window_right_before(client, engine_and_ses
     _seed(
         factory,
         [
-            {"event_id": "evt_previous", "at_ms": start - DAY_MS + 1000,
-             "input_tokens": 10, "output_tokens": 5},
-            {"event_id": "evt_current", "at_ms": start + 1000,
-             "input_tokens": 20, "output_tokens": 6},
+            {
+                "event_id": "evt_previous",
+                "at_ms": start - DAY_MS + 1000,
+                "input_tokens": 10,
+                "output_tokens": 5,
+            },
+            {
+                "event_id": "evt_current",
+                "at_ms": start + 1000,
+                "input_tokens": 20,
+                "output_tokens": 6,
+            },
         ],
     )
 
