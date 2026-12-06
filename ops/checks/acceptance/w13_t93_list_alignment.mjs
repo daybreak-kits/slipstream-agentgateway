@@ -7,7 +7,7 @@
  *   2. 默认露出列不超过上限（公开 6 / 上游 7 / 密钥 5，均含操作列），次要列进列设置；
  *   3. 标识列冻结在最左（sticky left 0）；
  *   4. 公开 / 上游两个页签列设置存储键分开（slipstream.cols.models.public / .upstream）；
- *   5. 已选筛选以标签展示、可单删 / 清除全部，筛选 / 排序 / 页码 / 每页条数进 URL；
+ *   5. 已选筛选以标签展示、可单删 / 清除全部，筛选 / 排序 / 页码 / 每页条数进 URL（默认每页 50 不写，规范 6.7）；
  *   6. 筛选后为空态列出当前条件；清除筛选恢复；
  *   7. 1440×900 浅色 + 深色整页截图。
  *
@@ -365,23 +365,28 @@ async function runChecks(base) {
     }
   });
 
-  await test("sort.page-url", "排序与每页条数写进 URL", async () => {
+  await test("sort.page-url", "排序与非默认每页条数写进 URL；默认每页 50（规范 6.7）不写", async () => {
     const session = await openKeysSession(base);
     const page = session.page;
     try {
       await session.visit("/models", "模型管理");
+      // 规范 6.7：默认选 50。默认值不写进 URL（DESIGN 第 18 节 URL 约定）。
+      assert(searchParam(page, "pageSize") === null, "默认每页 50 不应写进 URL：" + page.url());
+      const pageSizeTrigger = page.getByLabel("每页行数");
+      const triggerText = (await pageSizeTrigger.innerText()).trim();
+      assert(triggerText.includes("50"), "每页行数触发器默认不是 50，实际「" + triggerText + "」");
       await page.locator("main table").first().locator("thead th", { hasText: "公开模型" }).click();
       await page.waitForTimeout(500);
       const sortValue = searchParam(page, "sort");
       assert(sortValue !== null && /^name\.(asc|desc)$/.test(sortValue), "排序没有按 name 进 URL：" + page.url());
       const headerAria = await page.locator("main table").first().locator("thead th", { hasText: "公开模型" }).getAttribute("aria-sort");
       assert(headerAria === "ascending" || headerAria === "descending", "表头 aria-sort 未更新：" + headerAria);
-      await page.getByLabel("每页行数").click();
-      await page.getByRole("option", { name: "50" }).click();
+      await pageSizeTrigger.click();
+      await page.getByRole("option", { name: "100" }).click();
       await page.waitForTimeout(600);
-      assert(searchParam(page, "pageSize") === "50", "每页条数没有进 URL：" + page.url());
+      assert(searchParam(page, "pageSize") === "100", "非默认每页条数没有进 URL：" + page.url());
       await shot(page, "sort-page-url");
-      return "sort=" + sortValue + "；pageSize=50";
+      return "sort=" + sortValue + "；默认 50 不写 URL；选 100 后 pageSize=100";
     } finally {
       await session.close();
     }
