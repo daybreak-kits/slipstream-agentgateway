@@ -1,6 +1,12 @@
 import { ArrowDown, ArrowUp, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import {
+  comparisonDirection,
+  comparisonText,
+  comparisonToneClass,
+  type MetricComparison,
+} from "@/components/dashboard/comparison";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { HoverInfo } from "@/components/ui/hover-info";
@@ -20,6 +26,10 @@ export interface MetricCardProps {
   tone?: MetricTone;
   /** 环比趋势：↑/↓ + 百分比（正数 success、负数 danger） */
   trend?: { delta: number; label?: string };
+  /** 与上一等长时段的对比（W13 票 99）：语义色与文案取自 dashboard/comparison，卡片不自己定色 */
+  comparison?: MetricComparison;
+  /** 对比值加载中：给一行占位骨架，避免数字先到、对比后到造成跳动 */
+  comparisonPending?: boolean;
   loading?: boolean;
   /** 请求失败信息；非空时显示错误+重试，骨架不再永挂 */
   error?: string | null;
@@ -40,6 +50,8 @@ export function MetricCard({
   icon,
   tone = "neutral",
   trend,
+  comparison,
+  comparisonPending = false,
   loading = false,
   error,
   onRetry,
@@ -104,6 +116,15 @@ export function MetricCard({
               {trend && <TrendChip trend={trend} />}
             </div>
           )}
+          {!error && !loading && value !== undefined && (comparisonPending || comparison) && (
+            <div data-slot="metric-card-comparison">
+              {comparisonPending ? (
+                <Skeleton className="h-3 w-24" />
+              ) : (
+                comparison && <ComparisonLine comparison={comparison} />
+              )}
+            </div>
+          )}
           {hint !== undefined && (
             // 说明文字两行截断：完整文案走统一悬浮详情（hover/键盘/触屏都能读，
             // 原生 title 只有鼠标能用，键盘与触屏读不到）。
@@ -114,6 +135,20 @@ export function MetricCard({
         </div>
       </div>
     </Card>
+  );
+}
+
+/** 对比行：方向看涨跌数字，颜色看指标语义（费用涨是警示、延迟跌是成功）。 */
+function ComparisonLine({ comparison }: { comparison: MetricComparison }) {
+  const direction = comparisonDirection(comparison);
+  const Icon = direction === "up" ? ArrowUp : direction === "down" ? ArrowDown : null;
+  const toneClass =
+    comparison.kind === "unavailable" ? "text-faint" : comparisonToneClass(comparison.tone);
+  return (
+    <div className={cn("flex min-w-0 items-center gap-1 text-2xs leading-snug", toneClass)}>
+      {Icon && <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />}
+      <span className="tnum truncate">{comparisonText(comparison)}</span>
+    </div>
   );
 }
 

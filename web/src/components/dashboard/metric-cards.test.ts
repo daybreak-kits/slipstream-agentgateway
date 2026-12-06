@@ -1,0 +1,230 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
+import { PermissionsProvider } from "@/lib/permissions";
+import type {
+  LatencyReportOut,
+  OverviewPeriodOut,
+  ReportsOverviewOut,
+} from "@/generated/contract";
+
+import { DashboardKpis } from "./metric-cards";
+import type { TimeseriesReport } from "./report-types";
+
+/**
+ * 看板八卡环比（W13 票 99）：
+ * 1. 八张卡数字下面都有一行「较上期 ±x%」，说明里写明对比时段；
+ * 2. 上期为 0/该指标上期不可得 → 「上期无数据」；没有上期数据 → 整行不显示；
+ * 3. 涨跌色按指标含义：费用涨警示、缓存命中率与毛利率涨成功、量类中性；
+ * 4. 对比值加载有骨架、失败有带重试的提示，且不影响本期数字。
+ */
+
+const NOW = new Date(2026, 11, 6, 17, 45).getTime();
+const PREVIOUS_FROM = new Date(2026, 10, 29, 17, 45).getTime();
+const PERIOD_TEXT = "11-29 17:45 至 12-06 17:45";
+
+const TIMESERIES = {
+  currency: "CNY",
+  totals: {
+    requests: 1100,
+    error_count: 11,
+    input_tokens: 1200,
+    cache_read_tokens: 440,
+    cache_write_tokens: 0,
+    output_tokens: 500,
+    tokens: 1700,
+    active_minutes: 100,
+    peak_rpm: 120,
+    peak_tpm: 5000,
+    charge_micro: 1200,
+    cost_micro: 900,
+  },
+} as unknown as TimeseriesReport;
+
+const LATENCY = {
+  total: { p50_ms: 150, p95_ms: 400 },
+  paired_samples: 120,
+  min_samples: 5,
+} as unknown as LatencyReportOut;
+
+const PREVIOUS: OverviewPeriodOut = {
+  requests: 1000,
+  error_count: 10,
+  active_minutes: 100,
+  input_tokens: 1000,
+  output_tokens: 500,
+  cache_read_tokens: 300,
+  cache_write_tokens: 0,
+  charge_micro: 1000,
+  cost_micro: 800,
+  margin_micro: 200,
+  currency: "CNY",
+  money_scope: "converted",
+  fx_missing: [],
+  latency_p50_ms: 200,
+  latency_p95_ms: 400,
+  ttft_p50_ms: 100,
+  latency: {
+    paired_samples: 120,
+    min_samples: 5,
+    ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500, p99_ms: 600 },
+    total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400, p99_ms: 500 },
+    all: {
+      samples: 120,
+      ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500 },
+      total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400 },
+    },
+  },
+  estimate_note: "",
+};
+
+function overviewWith(previous: OverviewPeriodOut | null): ReportsOverviewOut {
+  return {
+    ...PREVIOUS,
+    previous,
+    previous_from_ms: previous ? PREVIOUS_FROM : null,
+    previous_to_ms: previous ? NOW : null,
+  };
+}
+
+const BOOTSTRAP = {
+  user: {
+    id: "u-1",
+    username: "admin",
+    name: "管理员",
+    role: "admin",
+    status: "active",
+    permissions: ["billing:spend", "billing:cost"],
+  },
+  preferences: { theme: "light" },
+  gateway: {},
+  config: { latest_revision: null },
+  backend: { version: "test" },
+};
+
+type KpisProps = Parameters<typeof DashboardKpis>[0];
+
+function renderKpis(props: KpisProps): string {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(BOOTSTRAP_QUERY_KEY, BOOTSTRAP);
+  const tree: ReactNode = createElement(
+    QueryClientProvider,
+    { client },
+    createElement(PermissionsProvider, null, createElement(DashboardKpis, props)),
+  );
+  return renderToStaticMarkup(tree);
+}
+
+const baseProps: KpisProps = {
+  data: TIMESERIES,
+  latency: LATENCY,
+  loading: false,
+  error: null,
+  onRetry: () => {},
+  overview: overviewWith(PREVIOUS),
+};
+
+/** 卡片正文按 data-slot 切开：每张卡的对比行只跟自己的指标语义有关。 */
+function cardChunk(html: string, label: string): string {
+  const chunks = html.split('data-slot="metric-card-body"');
+  const found = chunks.find((chunk) => chunk.includes(">" + label + "<"));
+  if (!found) throw new Error("找不到指标卡：" + label);
+  return found;
+}
+
+describe("八卡对比行", () => {
+  it("八张卡都有「较上期」行，说明里写明对比时段", () => {
+    const html = renderKpis(baseProps);
+    expect((html.match(/较上期/g) ?? []).length).toBe(8);
+    expect((html.match(new RegExp("对比 " + PERIOD_TEXT, "g")) ?? []).length).toBe(8);
+  });
+
+  it("涨跌色按指标含义：缓存/毛利率/P50 向好用成功色，费用涨用警示色，量类中性", () => {
+    const html = renderKpis(baseProps);
+
+    const cache = cardChunk(html, "缓存");
+    expect(cache.includes("较上期 +22.2%")).toBe(true);
+    expect(cache.includes("text-success-text")).toBe(true);
+
+    const cost = cardChunk(html, "成本 · 毛利率");
+    expect(cost.includes("较上期 +25.0%")).toBe(true);
+    expect(cost.includes("text-success-text")).toBe(true);
+
+    const p50 = cardChunk(html, "P50 延迟");
+    expect(p50.includes("较上期 -25.0%")).toBe(true);
+    expect(p50.includes("text-success-text")).toBe(true);
+    expect(/lucide-arrow-down/.test(p50)).toBe(true);
+
+    const charge = cardChunk(html, "费用");
+    expect(charge.includes("较上期 +20.0%")).toBe(true);
+    expect(charge.includes("text-warning-text")).toBe(true);
+
+    const requests = cardChunk(html, "请求量");
+    expect(requests.includes("较上期 +10.0%")).toBe(true);
+    expect(requests.includes("text-success-text")).toBe(false);
+    expect(requests.includes("text-warning-text")).toBe(false);
+  });
+
+  it("previous 为空时整行不显示（也不写对比时段）", () => {
+    const html = renderKpis({ ...baseProps, overview: overviewWith(null) });
+    expect(html.includes("较上期")).toBe(false);
+    expect(html.includes("上期无数据")).toBe(false);
+    expect(html.includes("对比 " + PERIOD_TEXT)).toBe(false);
+  });
+
+  it("上期该指标不可得时该卡写「上期无数据」，其它卡照常", () => {
+    const partial: OverviewPeriodOut = {
+      ...PREVIOUS,
+      active_minutes: 0,
+      latency: { ...PREVIOUS.latency, total: { ...PREVIOUS.latency.total, p50_ms: null } },
+    };
+    const html = renderKpis({ ...baseProps, overview: overviewWith(partial) });
+    expect(cardChunk(html, "P50 延迟").includes("上期无数据")).toBe(true);
+    expect(cardChunk(html, "RPM 请求/分").includes("上期无数据")).toBe(true);
+    expect(cardChunk(html, "TPM 词元/分").includes("上期无数据")).toBe(true);
+    expect(cardChunk(html, "请求量").includes("较上期 +10.0%")).toBe(true);
+  });
+
+  it("对比值加载中给骨架行，不先挂旧对比值", () => {
+    const html = renderKpis({
+      ...baseProps,
+      overview: undefined,
+      comparisonLoading: true,
+    });
+    expect((html.match(/data-slot="metric-card-comparison"/g) ?? []).length).toBe(8);
+    expect(html.includes("animate-pulse")).toBe(true);
+    expect(html.includes("较上期")).toBe(false);
+  });
+
+  it("环比失败时给出失败环节与重试入口，本期数字照常显示", () => {
+    const html = renderKpis({
+      ...baseProps,
+      overview: undefined,
+      comparisonLoading: false,
+      comparisonError: new Error("网络中断"),
+      onComparisonRetry: () => {},
+    });
+    expect(html.includes("环比对比值加载失败")).toBe(true);
+    expect(html.includes("网络中断")).toBe(true);
+    expect(html.includes("重试")).toBe(true);
+    expect(html.includes("1,100")).toBe(true);
+    expect(html.includes("较上期")).toBe(false);
+  });
+
+  it("旧调用方不传对比相关属性时行为不变（门禁脚本按旧 props 渲染）", () => {
+    const html = renderKpis({
+      data: TIMESERIES,
+      latency: LATENCY,
+      loading: false,
+      error: null,
+      onRetry: () => {},
+    });
+    expect(html.includes("较上期")).toBe(false);
+    expect(html.includes("上期无数据")).toBe(false);
+    expect(html.includes("环比")).toBe(false);
+    expect(html.includes("1,100")).toBe(true);
+  });
+});

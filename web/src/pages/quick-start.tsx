@@ -8,15 +8,16 @@ import { PageHeader } from "@/components/layout/page-header";
 import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
 import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
 import { TopupDialog } from "@/components/users/topup-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
 import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
 import { fmtMoney } from "@/lib/format";
 import {
   CUSTOMER_TOPUP_HINT,
+  currentStepKey,
   onboardingProgress,
   onboardingSteps,
   type OnboardingAbilities,
@@ -75,6 +76,90 @@ function StepLink({ to, label, primary }: { to: string; label: string; primary?:
   );
 }
 
+/**
+ * 一步的主操作：上游/密钥去现有页面，充值/签发在本页开现有弹窗。
+ * primary 只由 currentStepKey 决定，调用方不再按「这一步没完成」各自抢主色。
+ */
+export function StepAction({
+  step,
+  primary,
+  onTopup,
+  onIssue,
+}: {
+  step: OnboardingStep;
+  primary: boolean;
+  onTopup: () => void;
+  onIssue: () => void;
+}) {
+  const action = actionForStep(step);
+  switch (action.kind) {
+    case "link":
+      return <StepLink to={action.to} label={action.label} primary={primary} />;
+    case "topup":
+      return (
+        <Button
+          variant={primary ? "primary" : "secondary"}
+          size="sm"
+          onClick={onTopup}
+        >
+          {step.done ? "再充一点" : "充值"}
+        </Button>
+      );
+    case "issue-and-try":
+      return (
+        <Button
+          variant={primary ? "primary" : "secondary"}
+          size="sm"
+          onClick={onIssue}
+        >
+          {step.done ? "再试一次" : "试一次"}
+        </Button>
+      );
+  }
+}
+
+/**
+ * 清单本体：页面与单测共用这一份接线——主色只给 currentStepKey 那一步（规范 7.2），
+ * 其余步骤一律次要，避免测试自己拼 primary 而漏掉接线。
+ */
+export function OnboardingStepList({
+  steps,
+  onTopup,
+  onIssue,
+}: {
+  steps: OnboardingStep[];
+  onTopup: () => void;
+  onIssue: () => void;
+}) {
+  const primaryKey = currentStepKey(steps);
+  return (
+    <ul>
+      {steps.map((step, index) => (
+        <StepRow
+          key={step.key}
+          step={step}
+          index={index}
+          action={
+            <StepAction
+              step={step}
+              primary={step.key === primaryKey}
+              onTopup={onTopup}
+              onIssue={onIssue}
+            />
+          }
+          hint={
+            step.key === "request" && !step.done ? (
+              <p className="text-2xs text-faint">
+                在本页签发一把密钥，成功后弹窗里就有「试一次」。
+              </p>
+            ) : null
+          }
+        />
+      ))}
+    </ul>
+  );
+}
+
 /** 一行提醒：还在用默认口令（只对管理用户出现）。不是清单里的一步，也不拦人。 */
 function DefaultPasswordNotice() {
   return (
@@ -122,7 +207,9 @@ function StepRow({
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-title">{step.title}</span>
-          <Badge tone={step.done ? "success" : "neutral"}>{step.done ? "已完成" : "未完成"}</Badge>
+          <StatusBadge tone={step.done ? "success" : "neutral"}>
+            {step.done ? "已完成" : "未完成"}
+          </StatusBadge>
         </div>
         <p className="text-2xs text-faint">{step.description}</p>
         <p className="text-2xs text-faint">完成判据：{step.criteria}</p>
@@ -253,34 +340,6 @@ export function OverviewPage() {
     onError: (error) => announceSaveFailed(error),
   });
 
-  const actionFor = (step: OnboardingStep): ReactNode => {
-    const action = actionForStep(step);
-    switch (action.kind) {
-      case "link":
-        return <StepLink to={action.to} label={action.label} primary={!step.done} />;
-      case "topup":
-        return (
-          <Button
-            variant={step.done ? "secondary" : "primary"}
-            size="sm"
-            onClick={() => setTopupOpen(true)}
-          >
-            {step.done ? "再充一点" : "充值"}
-          </Button>
-        );
-      case "issue-and-try":
-        return (
-          <Button
-            variant={step.done ? "secondary" : "primary"}
-            size="sm"
-            onClick={() => setIssueOpen(true)}
-          >
-            {step.done ? "再试一次" : "试一次"}
-          </Button>
-        );
-    }
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -300,9 +359,9 @@ export function OverviewPage() {
               </p>
             </div>
             {status ? (
-              <Badge tone={allDone ? "success" : "neutral"}>
+              <StatusBadge tone={allDone ? "success" : "neutral"}>
                 <span className="tnum">{onboardingProgress(steps)}</span>
-              </Badge>
+              </StatusBadge>
             ) : null}
           </div>
 
@@ -328,23 +387,11 @@ export function OverviewPage() {
             </p>
           ) : (
             <>
-              <ul>
-                {steps.map((step, index) => (
-                  <StepRow
-                    key={step.key}
-                    step={step}
-                    index={index}
-                    action={actionFor(step)}
-                    hint={
-                      step.key === "request" && !step.done ? (
-                        <p className="text-2xs text-faint">
-                          在本页签发一把密钥，成功后弹窗里就有「试一次」。
-                        </p>
-                      ) : null
-                    }
-                  />
-                ))}
-              </ul>
+              <OnboardingStepList
+                steps={steps}
+                onTopup={() => setTopupOpen(true)}
+                onIssue={() => setIssueOpen(true)}
+              />
               {!abilities.canTopupSelf && status && !status.balance_ok ? (
                 <p className="text-2xs text-warning-text" role="status">
                   {CUSTOMER_TOPUP_HINT}

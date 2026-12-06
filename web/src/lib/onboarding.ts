@@ -84,6 +84,14 @@ export function onboardingSteps(
   return steps;
 }
 
+/**
+ * 当前该做的那一步：清单里第一个还没完成的步骤（规范 7.2 每个视图最多一个主色按钮）。
+ * 返回 null 表示全部完成，此时所有操作都用次要按钮。
+ */
+export function currentStepKey(steps: readonly OnboardingStep[]): OnboardingStepKey | null {
+  return steps.find((step) => !step.done)?.key ?? null;
+}
+
 /** 「3 / 4 已完成」；逐步文案给页头与进度条共用。 */
 export function onboardingProgress(steps: readonly OnboardingStep[]): string {
   const done = steps.filter((step) => step.done).length;

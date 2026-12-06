@@ -116,6 +116,10 @@ export function GlobalSearch() {
   const loading = queries.some((query) => query.isPending && query.isEnabled);
   const failed = queries.find((query) => query.isEnabled && query.isError);
 
+  // TODO（票 96 第二段，等票 92/93/94 合入后做）：命令面板还要有「动作」一组——新建上游渠道、
+  // 新建公开模型、新建用户、新建角色、新建连接密钥。权限判断与页面入口一致（usePermissions().can，
+  // 规范 7.10：无权限整组不渲染）；回车直接执行，跳到列表页再打开新建框的用各页认识的 ?new=1。
+  // 本段只整理结构与留位，不实现这一组；验收等 92 至 94 合入后再做。
   const groups = [
     {
       heading: "上游",

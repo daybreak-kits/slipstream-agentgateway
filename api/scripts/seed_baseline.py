@@ -65,6 +65,7 @@ from l04_repo.orm import (  # noqa: E402
 )
 from l04_repo.repository import ensure_settings_row  # noqa: E402
 from l05_service import auth, client_keys, crud, money, prices, roles, upstream_ops  # noqa: E402
+from l05_service.log_result import classify_log_result  # noqa: E402
 from l05_service.pricing import (  # noqa: E402
     cost_numerator,
     spend_micro,
@@ -669,6 +670,10 @@ def _iter_events(
             "cache_read_tokens": cache_read,
             "cache_write_tokens": cache_write,
             "error": error,
+            # 分类和线上入库用同一处规则（l05_service.log_result）：5xx 归上游
+            # 错误，4xx 是调用方自己的错、成功请求不归类——基准库里分类这一列
+            # 不是随手填空，查日志分类筛选时量的就是真实形状。
+            "result_kind": classify_log_result(http_status=status, error=error).kind,
             "is_auth_failure": False,
             "source_addr": "",
             "http_path": "",

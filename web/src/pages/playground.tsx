@@ -353,7 +353,7 @@ export function PlaygroundPage() {
           streaming: false,
           error: reason,
         }));
-        toast.error("生成失败", { description: reason });
+        // 规范 10.2：就地错误行已写原因并带「重试」，不再弹重复提示（交底 §0.4）。
       }
     },
     [enrichUsage, params, patchMessage, patchSession, activeModelInfo],
@@ -701,7 +701,7 @@ export function PlaygroundPage() {
           />
         </section>
 
-        <aside className="order-3 flex min-h-0 flex-col lg:w-[24rem] lg:shrink-0 xl:w-[26rem]">
+        <aside className="order-3 flex min-h-0 flex-col lg:w-96 lg:shrink-0 xl:w-104">
           <ParamsPanel
             value={params}
             onChange={setParams}
