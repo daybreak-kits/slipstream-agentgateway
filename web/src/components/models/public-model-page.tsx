@@ -17,6 +17,7 @@ import {
 } from "@/components/models/public-model-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DirtyField, DirtySaveButton, DirtySummary, SaveBar } from "@/components/ui/dirty-field";
 import { RequiredFieldsNote } from "@/components/ui/field";
@@ -160,7 +161,7 @@ export function PublicModelPageView({
             {/* 页头只留标识：分类与状态徽章；保存移到底部常驻操作栏（规范 6.3 / 12，票 95）。 */}
             <div className="flex flex-wrap items-center gap-2" data-slot="page-head-badges">
               <Badge tone="primary">{routing.label}</Badge>
-              <Badge tone={statusTone}>{statusText}</Badge>
+              <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
             </div>
           </div>
           <p className="max-w-[76ch] text-pretty text-sm leading-5 text-faint">

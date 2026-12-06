@@ -127,10 +127,16 @@ export function GatewayPoliciesPage() {
           description: warnings.length > 0 ? warnings.join("；") : "可以保存，保存后自动下发",
         });
       } else {
-        toast.error("配置未通过校验", { description: failures.join("；") });
+        toast.error("配置未通过校验", {
+          description: failures.join("；"),
+          action: { label: "重试", onClick: () => { void validateAll(); } },
+        });
       }
     } catch (error) {
-      toast.error("校验请求失败", { description: describeError(error) });
+      toast.error("校验请求失败", {
+        description: describeError(error),
+        action: { label: "重试", onClick: () => { void validateAll(); } },
+      });
     } finally {
       setValidating(false);
     }

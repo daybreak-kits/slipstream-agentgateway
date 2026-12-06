@@ -31,6 +31,7 @@ import {
 } from "@/components/models/model-vocab";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
@@ -498,7 +499,11 @@ export function UpstreamModelDrawer({
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
     },
-    onError: (e: Error) => toast.error("兑入失败", { description: e.message }),
+    onError: (e: Error) =>
+      toast.error("兑入失败", {
+        description: e.message,
+        action: { label: "重试", onClick: () => adopt.mutate() },
+      }),
   });
   // W11：手动绑定后接口只回兑入结果，行仍需按 id 取回并回填；来源徽章与绑定行随之刷新。
   const handleBound = (result: AdoptModelsDevResult) => {
@@ -514,7 +519,12 @@ export function UpstreamModelDrawer({
         void qc.invalidateQueries({ queryKey: ["upstream-models"] });
         onSaved?.();
       })
-      .catch((error: Error) => toast.error("绑定成功但回填失败", { description: error.message }));
+      .catch((error: Error) =>
+        toast.error("绑定成功但回填失败", {
+          description: error.message,
+          action: { label: "重试", onClick: () => handleBound(result) },
+        }),
+      );
   };
   const unbind = useMutation({
     mutationFn: async () => {
@@ -526,7 +536,11 @@ export function UpstreamModelDrawer({
       toast.success("已解除 models.dev 绑定", { description: "之后的兑入回到按模型名匹配" });
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
     },
-    onError: (error: Error) => toast.error("解除绑定失败", { description: error.message }),
+    onError: (error: Error) =>
+      toast.error("解除绑定失败", {
+        description: error.message,
+        action: { label: "重试", onClick: () => unbind.mutate() },
+      }),
   });
   /** 409 后按 id 重新取最新行：保留已填内容直到用户点「加载最新内容」。 */
   const reloadLatest = () => {
@@ -565,9 +579,9 @@ export function UpstreamModelDrawer({
   const upstreamName = upstreams.find((item) => item.id === form.upstream_id)?.name ?? "-";
   const statusBadge =
     liveRow !== null ? (
-      <Badge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</Badge>
+      <StatusBadge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</StatusBadge>
     ) : (
-      <Badge tone="neutral">未保存</Badge>
+      <StatusBadge tone="neutral">未保存</StatusBadge>
     );
 
   return (

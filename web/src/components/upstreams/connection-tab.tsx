@@ -11,7 +11,7 @@ import {
   type UpstreamDraft,
   type UpstreamRow,
 } from "./shared";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Field,
@@ -206,9 +206,9 @@ export function ConnectionTab({
               <span className="text-2sm text-body">
                 已接入 <span className="tnum font-medium text-title">{modelCount}</span> 个模型
               </span>
-              <Badge tone={modelCount > 0 ? "success" : "neutral"}>
+              <StatusBadge tone={modelCount > 0 ? "success" : "neutral"}>
                 {modelCount > 0 ? "可路由" : "暂无可路由模型"}
-              </Badge>
+              </StatusBadge>
             </div>
             <button
               type="button"

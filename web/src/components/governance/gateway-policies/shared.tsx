@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { RequiredMark } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import type { CapabilityInfo } from "@/lib/policies";
@@ -8,20 +8,20 @@ import type { CapabilityInfo } from "@/lib/policies";
 /** 网关策略三 Tab 的共用小件（只放组件，保证 react-refresh 可用）。 */
 
 export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) {
-  if (!capability.supported) return <Badge tone="neutral">基座网关不支持</Badge>;
+  if (!capability.supported) return <StatusBadge tone="neutral">基座网关不支持</StatusBadge>;
   return capability.verified ? (
-    <Badge tone="success">已验证</Badge>
+    <StatusBadge tone="success">已验证</StatusBadge>
   ) : (
-    <Badge tone="warning">未实测</Badge>
+    <StatusBadge tone="warning">未实测</StatusBadge>
   );
 }
 
 /** MCP 总开关徽标（来自 GET /api/v1/mcp-servers 的 supported 字段）。 */
 export function TransportBadgeNote({ supported }: { supported: boolean }) {
   return supported ? (
-    <Badge tone="success">MCP 已启用</Badge>
+    <StatusBadge tone="success">MCP 已启用</StatusBadge>
   ) : (
-    <Badge tone="warning">MCP 不支持</Badge>
+    <StatusBadge tone="warning">MCP 不支持</StatusBadge>
   );
 }
 

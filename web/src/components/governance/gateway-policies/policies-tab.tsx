@@ -12,7 +12,7 @@ import {
 } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
 import { PageToolbar, SectionCard } from "@/components/governance/panel";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -244,7 +244,7 @@ export function PoliciesTab({
                       next.cors.allow_origins = linesToList(event.target.value);
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
               </Field>
@@ -256,7 +256,7 @@ export function PoliciesTab({
                       next.cors.expose_headers = linesToList(event.target.value);
                     })
                   }
-                  className="min-h-[56px] font-mono text-xs"
+                  className="min-h-14 font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
               </Field>
@@ -431,7 +431,7 @@ export function PoliciesTab({
                       );
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
               </Field>
@@ -445,7 +445,7 @@ export function PoliciesTab({
                       );
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
               </Field>
@@ -733,9 +733,9 @@ export function PoliciesTab({
             <div className="space-y-2">
               <Fact label="基座网关渲染">
                 {config.cors.enabled ? (
-                  <Badge tone="success">已启用</Badge>
+                  <StatusBadge tone="success">已启用</StatusBadge>
                 ) : (
-                  <Badge tone="neutral">未启用（不渲染）</Badge>
+                  <StatusBadge tone="neutral">未启用（不渲染）</StatusBadge>
                 )}
               </Fact>
               <Fact label="允许来源">
@@ -753,9 +753,9 @@ export function PoliciesTab({
             <div className="space-y-2">
               <Fact label="基座网关校验">
                 {config.api_key.enabled ? (
-                  <Badge tone="success">启用 strict</Badge>
+                  <StatusBadge tone="success">启用 strict</StatusBadge>
                 ) : (
-                  <Badge tone="warning">匿名放行</Badge>
+                  <StatusBadge tone="warning">匿名放行</StatusBadge>
                 )}
               </Fact>
               <Fact label="存储与失败响应">

@@ -90,7 +90,7 @@ export function DirtyCountBadge({ count, className, ...rest }: DirtyCountBadgePr
       data-slot="dirty-count-slot"
       data-count={active ? count : 0}
       aria-hidden={active ? undefined : true}
-      className={cn("inline-flex h-[22px] w-24 shrink-0 items-center justify-end", className)}
+      className={cn("inline-flex h-5.5 w-24 shrink-0 items-center justify-end", className)}
       {...rest}
     >
       {active ? (
