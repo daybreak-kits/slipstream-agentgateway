@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
@@ -54,6 +54,9 @@ function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+/** 必填上下文：Field 标 required，内部 FieldLabel 自动补星号（不必每个调用点重复写）。 */
+const FieldRequiredContext = createContext(false);
+
 const fieldVariants = cva("group/field data-[invalid=true]:text-destructive flex w-full gap-3", {
   variants: {
     orientation: {
@@ -78,16 +81,50 @@ const fieldVariants = cva("group/field data-[invalid=true]:text-destructive flex
 function Field({
   className,
   orientation = "vertical",
+  required = false,
   ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
+}: React.ComponentProps<"div"> &
+  VariantProps<typeof fieldVariants> & {
+    /** 必填字段（规范 12）：标签后自动补「*」，并由表单顶部统一说明「* 为必填项」。 */
+    required?: boolean;
+  }) {
   return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
+    <FieldRequiredContext.Provider value={required}>
+      <div
+        role="group"
+        data-slot="field"
+        data-orientation={orientation}
+        data-required={required ? "true" : undefined}
+        className={cn(fieldVariants({ orientation }), className)}
+        {...props}
+      />
+    </FieldRequiredContext.Provider>
+  );
+}
+
+/** 必填星号：标签后紧跟「*」（规范 12），与表单顶部的「* 为必填项」说明配对。 */
+function RequiredMark({ className, ...props }: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="required-mark"
+      className={cn("text-danger-text", className)}
       {...props}
-    />
+    >
+      *
+    </span>
+  );
+}
+
+/** 表单顶部必填说明（规范 12）：有必填字段的表单在顶部放一行「* 为必填项」。 */
+function RequiredFieldsNote({ className, ...props }: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="required-fields-note"
+      className={cn("text-2xs text-faint", className)}
+      {...props}
+    >
+      * 为必填项
+    </p>
   );
 }
 
@@ -101,7 +138,17 @@ function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
+function FieldLabel({
+  className,
+  required,
+  children,
+  ...props
+}: React.ComponentProps<typeof Label> & {
+  /** 单独覆盖上下文：默认跟随外层 Field 的 required。 */
+  required?: boolean;
+}) {
+  const inheritedRequired = useContext(FieldRequiredContext);
+  const isRequired = required ?? inheritedRequired;
   return (
     <Label
       data-slot="field-label"
@@ -112,7 +159,11 @@ function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>)
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {/* 星号紧贴标签文字：抵消 FieldLabel 自身的 gap-2 间距，只留 4px。 */}
+      {isRequired ? <RequiredMark className="-ml-1" /> : null}
+    </Label>
   );
 }
 
@@ -221,6 +272,8 @@ function FieldError({
 export {
   Field,
   FieldLabel,
+  RequiredFieldsNote,
+  RequiredMark,
   FieldDescription,
   FieldError,
   FieldGroup,

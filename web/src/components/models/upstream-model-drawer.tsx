@@ -18,6 +18,7 @@ import {
 } from "@/components/models/cooldown-panel";
 import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field } from "@/components/models/field";
+import { RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
   asModelTypeSource,
@@ -164,7 +165,7 @@ function ParameterFields({
           ))}
         </div>
       </Field>
-      <Field label="输入类型" hint="至少选择 1 个">
+      <Field label="输入类型" hint="至少选择 1 个" required>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {INPUT_TYPES.map((item) => (
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
@@ -179,7 +180,7 @@ function ParameterFields({
           ))}
         </div>
       </Field>
-      <Field label="输出类型" hint="至少选择 1 个">
+      <Field label="输出类型" hint="至少选择 1 个" required>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {OUTPUT_TYPES.map((item) => (
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
@@ -591,13 +592,15 @@ export function UpstreamModelDrawer({
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
+            {/* 表单顶部必填说明（规范 12）：必填项是「所属上游/模型名/输入类型/输出类型」，星号见各标签。 */}
+            <RequiredFieldsNote />
             <DrawerSection title="基本信息" dirtyCount={basicDirtyCount}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <DirtyField
                   dirty={isDirtyField("upstream_id")}
                   onReset={() => resetField("upstream_id")}
                 >
-                  <Field label="所属上游">
+                  <Field label="所属上游" required>
                     <Select
                       value={form.upstream_id}
                       disabled={initial !== null}
@@ -617,7 +620,7 @@ export function UpstreamModelDrawer({
                   </Field>
                 </DirtyField>
                 <DirtyField dirty={isDirtyField("name")} onReset={() => resetField("name")}>
-                  <Field label="模型名">
+                  <Field label="模型名" required>
                     <Input
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}

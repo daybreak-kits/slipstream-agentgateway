@@ -10,6 +10,7 @@ import {
   DirtyFooter,
   DirtySaveButton,
 } from "@/components/ui/dirty-field";
+import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -80,6 +81,7 @@ export function RoleDrawer({
     permissions: ReadonlySet<string>;
   } | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
 
   const isOpen = open;
   const readOnly = role !== null && role.builtin;
@@ -89,6 +91,7 @@ export function RoleDrawer({
     if (!isOpen) {
       setBaseline(null);
       setConfirmDiscard(false);
+      setNameTouched(false);
       return;
     }
     const initial = {
@@ -102,6 +105,7 @@ export function RoleDrawer({
     setDescription(initial.description);
     setPermissions(initial.permissions);
     setBaseline(initial);
+    setNameTouched(false);
   }, [isOpen, role]);
 
   const grantedCount = useMemo(() => permissions.size, [permissions]);
@@ -146,10 +150,16 @@ export function RoleDrawer({
     onClose();
   };
 
+  // 角色名称必填：清空后点保存要明确告诉用户卡在哪一步，而不是静默不动。
+  const nameInvalid = nameTouched && name.trim().length === 0;
+
   const submit = () => {
     if (readOnly) return;
     const cleanedName = name.trim();
-    if (cleanedName.length === 0) return;
+    if (cleanedName.length === 0) {
+      setNameTouched(true);
+      return;
+    }
     onSubmit({
       name: cleanedName,
       key: key.trim(),
@@ -187,6 +197,9 @@ export function RoleDrawer({
             </Alert>
           )}
 
+          {/* 表单顶部必填说明（规范 12）：只有「角色名称」必填，星号见标签。 */}
+          <RequiredFieldsNote />
+
           <div className="space-y-3">
             <DirtyField
               dirty={isDirtyField("name")}
@@ -194,7 +207,10 @@ export function RoleDrawer({
               resetLabel="恢复角色名称"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="role-name">角色名称</Label>
+                <Label htmlFor="role-name">
+                  角色名称
+                  <RequiredMark className="ml-0.5" />
+                </Label>
                 <Input
                   id="role-name"
                   value={name}
@@ -202,7 +218,14 @@ export function RoleDrawer({
                   maxLength={64}
                   disabled={pending || readOnly}
                   autoComplete="off"
+                  aria-invalid={nameInvalid ? true : undefined}
+                  aria-describedby={nameInvalid ? "role-name-error" : undefined}
                 />
+                {nameInvalid && (
+                  <p id="role-name-error" className="text-2xs text-danger-text" role="alert">
+                    角色名称不能为空：它是授权页与用户列表里显示的角色名，填写后才能保存。
+                  </p>
+                )}
               </div>
             </DirtyField>
 
@@ -300,6 +323,7 @@ export function RoleDrawer({
                 savingLabel={isCreate ? "创建中…" : "保存中…"}
                 onClick={submit}
                 disabled={name.trim().length === 0}
+                title={name.trim().length === 0 ? "先填写角色名称" : undefined}
               >
                 {isCreate ? "创建角色" : "保存"}
               </DirtySaveButton>

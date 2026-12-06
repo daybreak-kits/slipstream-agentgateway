@@ -222,7 +222,7 @@ async function fillField(page, upstreamModelId, label, value) {
 
 /** 点击页头「保存」并等待单 PATCH 返回 200（ticket 12 契约：一次保存一个 PATCH）。 */
 async function savePage(page) {
-  const saveBtn = page.locator('[data-slot="header-save"] button', { hasText: "保存" }).first();
+  const saveBtn = page.locator('[data-slot="save-bar"] button', { hasText: "保存" }).first();
   assert(await saveBtn.isEnabled(), "保存按钮应可用（校验未通过时是禁用的）");
   const [response] = await Promise.all([
     page.waitForResponse(

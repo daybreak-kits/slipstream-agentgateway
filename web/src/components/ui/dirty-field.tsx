@@ -230,3 +230,34 @@ export function DirtyFooter({
     </div>
   );
 }
+
+export interface SaveBarProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+  /** 左侧：未保存摘要或页面级次要动作（如「测试连接」）；空则只留右侧主操作。 */
+  left?: ReactNode;
+  /** 右侧：页面主操作（保存）与其配套按钮。 */
+  children?: ReactNode;
+}
+
+/**
+ * 整页保存栏（规范 6.3 / 12，票 95）：页面只有一份草稿、一个保存动作时，保存固定
+ * 贴底常驻——页头不再放保存按钮，长表单滚到任何位置都能看见主操作。
+ *
+ * 与 DirtyFooter 的分工：DirtyFooter 的左侧固定是「未保存 N 项 + 恢复全部」（表单本身
+ * 带动作文档）；本组件左侧由调用点决定（未保存摘要、页面级次要动作），用于上游详情 /
+ * 公开模型 / 网关策略三处整页保存。sticky bottom-0 相对页面滚动容器（main）贴底。
+ */
+export function SaveBar({ left, children, className, ...rest }: SaveBarProps) {
+  return (
+    <div
+      data-slot="save-bar"
+      className={cn(
+        "sticky bottom-0 z-[var(--z-sticky)] -mx-1 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-1 pb-1 pt-2",
+        className,
+      )}
+      {...rest}
+    >
+      <div className="min-w-0 flex-1 text-2sm text-faint">{left}</div>
+      <div className="flex items-center gap-1.5">{children}</div>
+    </div>
+  );
+}

@@ -1044,7 +1044,7 @@ async function assertDrawer(page, width, height) {
   return "抽屉 " + Math.round(box.width) + "px（视口 " + width + "），内容区 overflow-y-auto（" + scroll.scrollHeight + "/" + scroll.clientHeight + "）";
 }
 
-/* W6 ticket 14：公开模型编辑页专项——紧凑布局（基本信息三列/策略三横卡/页头保存）、
+/* W6 ticket 14：公开模型编辑页专项——紧凑布局（基本信息三列/策略三横卡/贴底常驻保存栏）、
  * 只读摘要折叠不占主编辑区、成员编排左6右6容器与内部滚动、脏标记变脏布局零位移、
  * 窄屏（375/768）堆叠且保存入口可见。
  * 变脏断言改备注字段：页头 h1 随名称变化，改名称会引入与脏标记无关的布局噪声。 */
@@ -1055,13 +1055,13 @@ async function assertPublicModelEdit(page, width, fixtures) {
   await page.locator('[data-slot="public-model-page"]').waitFor({ state: "visible", timeout: 8000 });
 
   // 1. 保存/状态/未保存数量固定页头：不滚动即可见（sticky 页头挂在 main 滚动上下文）。
-  const headerSave = page.locator('[data-slot="header-save"]');
-  assert(await visible(headerSave), width + " 下页头保存区（header-save）不可见");
-  const saveBtn = headerSave.getByRole("button", { name: "保存" }).first();
-  assert(await visible(saveBtn), width + " 下页头保存按钮不可见");
+  const saveBar = page.locator('[data-slot="save-bar"]');
+  assert(await visible(saveBar), width + " 下贴底保存栏（save-bar）不可见");
+  const saveBtn = saveBar.getByRole("button", { name: "保存" }).first();
+  assert(await visible(saveBtn), width + " 下贴底保存栏里的保存按钮不可见");
   const saveBox = await boxOf(saveBtn);
   const height = (VIEWPORTS.find((item) => item.width === width) || { height: 900 }).height;
-  assertInViewport(saveBox, width, height, "页头保存按钮");
+  assertInViewport(saveBox, width, height, "贴底保存栏的保存按钮");
 
   // 2. 基本信息三列（≥md 同排；375 单列堆叠）与策略三张横向卡片。
   const nameBox = await boxOf(page.locator('[data-slot="field-name"]'));
@@ -1190,7 +1190,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   await ensureModelsSeeded(page, fixtures);
   await goto(page, "/models/public/" + fixtures.publicModelId);
   await page.locator('[data-slot="public-model-page"]').waitFor({ state: "visible", timeout: 8000 });
-  const saveBtn = page.locator('[data-slot="header-save"]').getByRole("button", { name: "保存" }).first();
+  const saveBtn = page.locator('[data-slot="save-bar"]').getByRole("button", { name: "保存" }).first();
 
   await page.route(/\/api\/v1\/public-models\/[^/]+$/, (route) => {
     if (route.request().method() === "PATCH") {
@@ -1978,7 +1978,7 @@ async function main() {
         await test("public-edit." + label, label + " 公开模型编辑页紧凑布局与脏标记零位移", () =>
           assertPublicModelEdit(page, width, fixtures));
         if (width === 1536) {
-          await test("public-edit.regression", "公开模型保存与错误回滚回归（页头保存）", () =>
+          await test("public-edit.regression", "公开模型保存与错误回滚回归（贴底保存栏）", () =>
             assertPublicModelSaveRollback(page, fixtures));
         }
         // W6 ticket 15：成员编排专项——1536 全量行内编辑 + 大列表预算；375 堆叠 + chip 加入。

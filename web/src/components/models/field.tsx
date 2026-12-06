@@ -1,5 +1,6 @@
 import { Children, cloneElement, isValidElement, useId, type ReactElement } from "react";
 
+import { RequiredMark } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 
 /**
@@ -12,10 +13,13 @@ import { Label } from "@/components/ui/label";
 export function Field({
   label,
   hint,
+  required = false,
   children,
 }: {
   label: string;
   hint?: string;
+  /** 必填字段（规范 12）：标签后补「*」，表单顶部另放一行「* 为必填项」。 */
+  required?: boolean;
   children: React.ReactNode;
 }) {
   // useId 产物含框架特殊字符（如 :r0:），转成可安全放进 id/htmlFor 的片段。
@@ -32,7 +36,10 @@ export function Field({
     : children;
   return (
     <div className="space-y-1">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>
+        {label}
+        {required ? <RequiredMark className="ml-0.5" /> : null}
+      </Label>
       {control}
       {hint ? <p className="text-2xs text-faint">{hint}</p> : null}
     </div>

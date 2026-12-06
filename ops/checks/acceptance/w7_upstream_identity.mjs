@@ -190,7 +190,7 @@ async function readConnectionForm(page) {
   }, { nameSel: NAME_INPUT, aliasSel: ALIAS_INPUT, baseUrlSel: BASE_URL_INPUT, styleSel: API_STYLE_TRIGGER });
 }
 
-/** 清掉右上角 sonner 提示：toast 悬停会暂停自动消失，持续遮住页头保存按钮，先点关闭钮再操作。 */
+/** 清掉右上角 sonner 提示：toast 悬停会暂停自动消失，会遮住页面右上角的操作按钮，先点关闭钮再操作。 */
 async function dismissToasts(page) {
   for (let i = 0; i < 5; i += 1) {
     const close = page.locator('[data-sonner-toast] button');

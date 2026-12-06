@@ -3334,23 +3334,94 @@ check("公开模型紧凑布局：基本信息三列、策略三张横向卡片"
   expect(!dirty.includes("pl-2.5"), "脏字段不得再加左 padding（pl-2.5 会改变字段宽度）");
 });
 
-check("公开模型页头保存：保存/状态/未保存数量固定页头、只读摘要折叠、脏标记绝对定位", () => {
+check("表单页保存与必填：三处整页保存贴底、密码框统一原语、必填星号与顶部说明", () => {
+  // 三处整页保存（上游详情 / 公开模型 / 网关策略）必须用贴底常驻操作栏 SaveBar，
+  // 页头不再放保存（规范 6.3 / 12；票 95）。
+  const detail = read("src/pages/upstream_detail.tsx");
+  includesAll(
+    detail,
+    ["<SaveBar", "loading={save.isPending}", "<Button"],
+    "上游详情贴底保存栏",
+  );
+  expect(
+    !detail.includes('data-slot="header-save"'),
+    "上游详情页头不得再渲染保存区（保存固定在底部操作栏）",
+  );
+
+  const policies = read("src/pages/gateway-policies.tsx");
+  includesAll(policies, ["<SaveBar", "试运行校验", "loading={saving}"], "网关策略贴底保存栏");
+  expect(
+    !policies.includes("PageToolbar"),
+    "网关策略保存条已移到底部 SaveBar，不得再用页级 PageToolbar（票 95）",
+  );
+
+  // 密码输入框统一走 ui/password-input（显示/隐藏切换 + aria-label），调用点不得再手写
+  // type="password"（否则切换逻辑会按弹窗分叉）。
+  const passwordInput = read("src/components/ui/password-input.tsx");
+  includesAll(
+    passwordInput,
+    ["aria-label={toggleLabel}", "aria-pressed", "pr-10", "Eye", "EyeOff"],
+    "密码输入框原语",
+  );
+  for (const [file, label] of [
+    ["src/components/users/change-password-dialog.tsx", "改密对话框"],
+    ["src/components/upstreams/keys-panel.tsx", "密钥面板"],
+  ]) {
+    const source = read(file);
+    expect(source.includes("<PasswordInput"), label + "必须使用 PasswordInput 原语");
+    expect(
+      !source.includes('type="password"'),
+      label + '不得再手写 type="password" 的输入框（切换逻辑会分叉）',
+    );
+  }
+
+  // 必填（规范 12）：ui/field 提供 RequiredMark / RequiredFieldsNote；登记的表单都要顶部说明。
+  const field = read("src/components/ui/field.tsx");
+  includesAll(field, ["RequiredMark", "RequiredFieldsNote", "* 为必填项"], "必填星号与说明原语");
+  for (const file of [
+    "src/components/upstreams/connection-tab.tsx",
+    "src/components/models/public-model-page.tsx",
+    "src/pages/gateway-policies.tsx",
+    "src/components/users/create-user-dialog.tsx",
+    "src/components/users/change-password-dialog.tsx",
+    "src/components/roles/role-drawer.tsx",
+    "src/components/models/upstream-model-drawer.tsx",
+  ]) {
+    // 必须真的渲染 <RequiredFieldsNote />，只 import 不算（票 95 负向自证）。
+    expect(
+      read(file).includes("<RequiredFieldsNote"),
+      file + " 缺表单顶部「* 为必填项」说明",
+    );
+  }
+});
+
+check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标记绝对定位", () => {
   const page = read("src/components/models/public-model-page.tsx");
+  // 票 95 页面骨架：表单页（应用型）填满视口——页头与保存栏是 flex 的固定项，
+  // 表单区 min-h-0 flex-1 overflow-y-auto 自己滚动；页头不再需要 sticky top-0
+  //（sticky 只对 main 滚动有意义，而本页不再让 main 滚）。
   includesAll(
     page,
     [
-      "sticky top-0",
-      'data-slot="header-save"',
+      "flex h-full min-h-0 flex-col gap-3",
+      "min-h-0 flex-1 space-y-3 overflow-y-auto",
+      "shrink-0",
+      "<SaveBar",
       "DirtySummary",
       "DirtySaveButton",
       'data-slot="readonly-summary"',
+      "RequiredFieldsNote",
       "<details",
     ],
-    "页头保存与只读摘要折叠",
+    "贴底保存栏与只读摘要折叠",
+  );
+  expect(
+    !page.includes('data-slot="header-save"'),
+    "保存已移到底部常驻操作栏（票 95），页头不得再渲染 header-save 保存区",
   );
   expect(
     !page.includes("DirtyFooter"),
-    "保存动作条已上移页头，公开模型页不得再渲染底部 DirtyFooter",
+    "公开模型页用贴底 SaveBar 保存，不得再渲染 DirtyFooter",
   );
   // W8 票06：页头未保存数量由摘要统一呈现（计数 + 恢复全部）；计数徽章固定槽只用于分组标题。
   expect(
@@ -4148,11 +4219,9 @@ const compareToBaseline = (counts, baseline) => {
 // ---------- 15. G-02 动效属性（规范 16.2、16.3；19.4 的 G-02） ----------
 //
 // 禁 transition-all、禁动画/过渡 width、height、top、left、margin、禁 animate-bounce、禁 hover:scale-*。
-// 存量 1 处登记在 G02_STOCK 里（票 95 清掉；票 96 已清掉侧栏那一处）；登记之外的新增即失败，登记失效也失败
-// （清掉实现时一并删登记，避免清单腐烂）。
-const G02_STOCK = [
-  { file: "src/components/upstreams/model-probe-view.tsx", snippet: "transition-[width]" },
-];
+// 存量 2 处已全部清掉（票 95 清掉模型探测进度条的 width 过渡，票 96 清掉侧栏那一处）；
+// 登记之外的新增即失败，登记失效也失败（清掉实现时一并删登记，避免清单腐烂）。
+const G02_STOCK = [];
 const G02_FORBIDDEN_PROPERTY = /^(?:width|height|top|left|margin)/;
 
 /** @keyframes 里动画布局属性的名字（CSS 自定义动画同样受 16.2 约束）。 */

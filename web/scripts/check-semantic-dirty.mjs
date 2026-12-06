@@ -1170,16 +1170,23 @@ check("PublicModelPageView：单页三段 + 页头 h1/状态/脏标记 + 唯一�
   expect(saveButtons.length === 1, "整页只能有一个保存按钮，实际 " + saveButtons.length);
   expect(!html.includes("保存整页"), "旧「保存整页」文案必须移除");
   expect(!html.includes("保存成员"), "旧成员保存按钮必须移除");
-  // ticket 14：保存/状态/未保存数量固定页头（sticky），不再有底部动作条。
+  // 票 95：保存与未保存数量固定在页面底部常驻操作栏（data-slot=save-bar），页头只留名称/分类/状态。
   const headStart = html.indexOf('data-slot="page-head"');
-  const headerSave = html.indexOf('data-slot="header-save"');
+  const saveBarStart = html.indexOf('data-slot="save-bar"');
   expect(
-    headStart >= 0 && headerSave > headStart,
-    "保存/状态/未保存数量必须固定在 sticky 页头（data-slot=header-save）",
+    headStart >= 0 && saveBarStart > headStart,
+    "保存与未保存数量必须固定在贴底常驻操作栏（data-slot=save-bar），不得回页头",
+  );
+  expect(
+    !html.includes('data-slot="header-save"'),
+    "页头不得再渲染 header-save 保存区（票 95 已移到底部操作栏）",
   );
   const summaryStart = html.indexOf('data-slot="readonly-summary"');
   const summaryHtml = html.slice(summaryStart);
-  expect(summaryStart > headerSave, "只读摘要折叠容器必须在页头之后（不占主编辑区）");
+  expect(
+    summaryStart > headStart && summaryStart < saveBarStart,
+    "只读摘要折叠容器在页头之后、保存栏之前（不占主编辑区）",
+  );
   expect(!/<input|<textarea|<select/i.test(summaryHtml), "只读摘要内不得有可编辑控件");
   includesAll(
     summaryHtml,

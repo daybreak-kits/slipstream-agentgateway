@@ -511,6 +511,7 @@ export function PoliciesTab({
                   <Field
                     label="attempts（首次之后的尝试次数，1-10）"
                     hint="E16：attempts=2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试。"
+                    required
                   >
                     <Input
                       aria-label="attempts"
@@ -581,6 +582,7 @@ export function PoliciesTab({
                 <Field
                   label="重试状态码（400-599，支持区间）"
                   hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按 attempts 重试；含 4xx 时必须同时启用健康组，否则不能保存（ADR-024 成对规则）。"
+                  required
                 >
                   <RetryCodesField
                     codes={draft.retry.codes ?? []}
@@ -632,7 +634,7 @@ export function PoliciesTab({
                       </SelectContent>
                     </Select>
                   </Field>
-                  <Field label="表达式（可自定义 CEL）">
+                  <Field label="表达式（可自定义 CEL）" required>
                     <Input
                       aria-label="unhealthy_expression"
                       value={draft.health.unhealthy_expression}
@@ -648,6 +650,7 @@ export function PoliciesTab({
                   <Field
                     label="consecutive_failures（>=1）"
                     hint="连续失败几次后驱逐；E16/E17：表达式单独配置不会换组。"
+                    required
                   >
                     <Input
                       aria-label="consecutive_failures"

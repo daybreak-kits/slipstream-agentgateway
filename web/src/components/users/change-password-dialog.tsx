@@ -11,8 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { controlPlane } from "@/lib/control-plane";
 import { toast } from "@/lib/notify";
 
@@ -116,6 +117,18 @@ export function ChangePasswordDialog({
   const filled =
     (mode === "descendant" || oldPassword !== "") && newPassword !== "" && confirmPassword !== "";
 
+  // 错误就地（规范 12）：按校验顺序判定是哪一步没过，只把该输入框标红并关联到错误说明，
+  // 其他框保持正常。文案本身由 validatePasswordChange 统一给（哪一步 + 为什么）。
+  const oldInvalid = mode === "self" && formError !== null && oldPassword.trim() === "";
+  const newInvalid =
+    formError !== null &&
+    (newPassword.length < PASSWORD_MIN_LENGTH || newPassword === oldPassword);
+  const confirmInvalid =
+    formError !== null &&
+    newPassword.length >= PASSWORD_MIN_LENGTH &&
+    newPassword !== oldPassword &&
+    newPassword !== confirmPassword;
+
   return (
     <Dialog
       open={open}
@@ -140,19 +153,25 @@ export function ChangePasswordDialog({
         </DialogHeader>
 
         <div className="space-y-3">
+          {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
+          <RequiredFieldsNote />
           {formError !== null && (
-            <Alert variant="destructive">
+            <Alert variant="destructive" id="change-password-error">
               <span>{formError}</span>
             </Alert>
           )}
 
           {mode === "self" && (
             <div className="space-y-1.5">
-              <Label htmlFor="change-password-old">旧密码</Label>
-              <Input
+              <Label htmlFor="change-password-old">
+                旧密码
+                <RequiredMark className="ml-0.5" />
+              </Label>
+              <PasswordInput
                 id="change-password-old"
-                type="password"
                 autoComplete="current-password"
+                aria-invalid={oldInvalid ? true : undefined}
+                aria-describedby={oldInvalid ? "change-password-error" : undefined}
                 value={oldPassword}
                 onChange={(event) => {
                   setOldPassword(event.target.value);
@@ -164,11 +183,15 @@ export function ChangePasswordDialog({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="change-password-new">新密码</Label>
-            <Input
+            <Label htmlFor="change-password-new">
+              新密码
+              <RequiredMark className="ml-0.5" />
+            </Label>
+            <PasswordInput
               id="change-password-new"
-              type="password"
               autoComplete="new-password"
+              aria-invalid={newInvalid ? true : undefined}
+              aria-describedby={newInvalid ? "change-password-error" : undefined}
               value={newPassword}
               onChange={(event) => {
                 setNewPassword(event.target.value);
@@ -182,11 +205,15 @@ export function ChangePasswordDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="change-password-confirm">确认新密码</Label>
-            <Input
+            <Label htmlFor="change-password-confirm">
+              确认新密码
+              <RequiredMark className="ml-0.5" />
+            </Label>
+            <PasswordInput
               id="change-password-confirm"
-              type="password"
               autoComplete="new-password"
+              aria-invalid={confirmInvalid ? true : undefined}
+              aria-describedby={confirmInvalid ? "change-password-error" : undefined}
               value={confirmPassword}
               onChange={(event) => {
                 setConfirmPassword(event.target.value);
@@ -201,8 +228,15 @@ export function ChangePasswordDialog({
           <Button variant="secondary" onClick={close} disabled={save.isPending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} disabled={!filled || save.isPending}>
-            {save.isPending ? "保存中…" : "保存新密码"}
+          <Button
+            variant="primary"
+            onClick={submit}
+            loading={save.isPending}
+            loadingLabel="保存中…"
+            disabled={!filled}
+            title={filled ? undefined : "先填完这一页的密码输入框"}
+          >
+            保存新密码
           </Button>
         </DialogFooter>
       </DialogContent>

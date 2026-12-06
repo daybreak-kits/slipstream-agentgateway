@@ -68,7 +68,7 @@ export function ModelProbeProgress({
         className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-2"
       >
         <span
-          className="block h-full rounded-full bg-info transition-[width]"
+          className="block h-full rounded-full bg-info"
           style={{ width: summary.percent + "%" }}
         />
       </span>

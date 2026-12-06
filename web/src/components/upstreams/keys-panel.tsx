@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { ActionButton } from "@/components/ui/action-button";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -15,9 +14,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { ResultCell, Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
@@ -101,12 +103,14 @@ function BatchPasteDialog({
               一行一把密钥；以 # 开头的行视为注释跳过，本次粘贴内重复的行自动去重。
             </DialogDescription>
           </DialogHeader>
+          {/* 表单顶部必填说明（规范 12）：必须解析出至少一把密钥才能提交。 */}
+          <RequiredFieldsNote />
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={6}
             placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
-            aria-label="批量粘贴密钥"
+            aria-label="批量粘贴密钥（必填）"
             className="font-mono text-2xs"
           />
           <p className="text-2xs text-faint">
@@ -120,10 +124,13 @@ function BatchPasteDialog({
               取消
             </Button>
             <Button
-              disabled={!ready || busy}
+              loading={busy}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={!ready}
+              title={ready ? undefined : "先粘贴至少一把密钥"}
               onClick={() => onConfirm(parsed.entries, parsed.duplicates)}
             >
-              {busy ? SAVE_PENDING_LABEL : "逐条添加 " + parsed.entries.length + " 把"}
+              逐条添加 {parsed.entries.length} 把
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -174,11 +181,15 @@ function AddKeyDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {/* 表单顶部必填说明（规范 12）：API Key 必填，备注可选。 */}
+            <RequiredFieldsNote />
             <div className="space-y-1">
-              <Label htmlFor="up-key-secret">API Key</Label>
-              <Input
+              <Label htmlFor="up-key-secret">
+                API Key
+                <RequiredMark className="ml-0.5" />
+              </Label>
+              <PasswordInput
                 id="up-key-secret"
-                type="password"
                 autoFocus
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -201,10 +212,13 @@ function AddKeyDialog({
               取消
             </Button>
             <Button
-              disabled={!ready || busy}
+              loading={busy}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={!ready}
+              title={ready ? undefined : "先填写 API Key"}
               onClick={() => onConfirm(label.trim(), apiKey.trim())}
             >
-              {busy ? SAVE_PENDING_LABEL : "保存"}
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -256,11 +270,15 @@ function ReplaceKeyDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {/* 表单顶部必填说明（规范 12）：新 API Key 必填，备注可选。 */}
+            <RequiredFieldsNote />
             <div className="space-y-1">
-              <Label htmlFor="up-key-replace-secret">新 API Key</Label>
-              <Input
+              <Label htmlFor="up-key-replace-secret">
+                新 API Key
+                <RequiredMark className="ml-0.5" />
+              </Label>
+              <PasswordInput
                 id="up-key-replace-secret"
-                type="password"
                 autoFocus
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -286,10 +304,13 @@ function ReplaceKeyDialog({
               取消
             </Button>
             <Button
-              disabled={!ready || busy}
+              loading={busy}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={!ready}
+              title={ready ? undefined : "先填写新 API Key"}
               onClick={() => onConfirm(label.trim(), apiKey.trim())}
             >
-              {busy ? SAVE_PENDING_LABEL : "确认替换"}
+              确认替换
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -318,16 +339,16 @@ interface KeyRowModel {
 function KeyTestCell({ row }: { row: KeyRowModel }) {
   const { mode: timezone } = useTimezone();
   if (row.pending || row.lastTest === null || row.lastTest === undefined) {
-    return <ResultCell primary={<Badge tone="neutral">未测试</Badge>} />;
+    return <ResultCell primary={<StatusBadge tone="neutral">未测试</StatusBadge>} />;
   }
   const testedAt = row.lastTestAtMs > 0 ? formatDateTime(row.lastTestAtMs, timezone) : "";
   if (row.lastTest.ok) {
     return (
       <ResultCell
         primary={
-          <Badge tone="success">
+          <StatusBadge tone="success">
             HTTP {row.lastTest.status_code} · {row.lastTest.latency_ms} ms
-          </Badge>
+          </StatusBadge>
         }
         secondary={testedAt}
         secondaryClassName="tnum text-faint"
@@ -340,9 +361,9 @@ function KeyTestCell({ row }: { row: KeyRowModel }) {
   return (
     <ResultCell
       primary={
-        <Badge tone="danger" title={reason}>
+        <StatusBadge tone="danger" title={reason}>
           {reason}
-        </Badge>
+        </StatusBadge>
       }
       secondary={testedAt}
       secondaryClassName="tnum text-danger-text"
@@ -426,7 +447,7 @@ export function KeysTable({
                   title={row.label || undefined}
                 >
                   <span className="truncate">{row.label || "未命名"}</span>
-                  {row.pending ? <Badge tone="warning">待保存</Badge> : null}
+                  {row.pending ? <StatusBadge tone="warning">待保存</StatusBadge> : null}
                 </span>
               </TD>
               <TD className="whitespace-nowrap">
@@ -838,10 +859,13 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               取消
             </Button>
             <Button
-              disabled={renameLabel.trim() === "" || rename.isPending}
+              loading={rename.isPending}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={renameLabel.trim() === ""}
+              title={renameLabel.trim() === "" ? "备注不能为空" : undefined}
               onClick={() => rename.mutate()}
             >
-              {rename.isPending ? SAVE_PENDING_LABEL : "保存"}
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { RequiredMark } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import type { CapabilityInfo } from "@/lib/policies";
 
@@ -27,15 +28,21 @@ export function TransportBadgeNote({ supported }: { supported: boolean }) {
 export function Field({
   label,
   hint,
+  required = false,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  /** 必填字段（规范 12）：标签后补「*」，页头另放一行「* 为必填项」。 */
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-2xs text-body">{label}</Label>
+      <Label className="text-2xs text-body">
+        {label}
+        {required ? <RequiredMark className="ml-0.5" /> : null}
+      </Label>
       {children}
       {hint !== undefined && <p className="text-2xs text-faint">{hint}</p>}
     </div>
@@ -71,6 +78,6 @@ export function Chips({ items }: { items: readonly string[] | undefined }) {
 export function DirtyHint({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页面顶部的「校验 / 保存」。</p>
+    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页面底部常驻的「试运行校验 / 保存」。</p>
   );
 }

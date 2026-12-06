@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { SaveBar } from "@/components/ui/dirty-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { TabBar } from "@/components/ui/tabs";
@@ -413,8 +414,10 @@ export function UpstreamDetailPage() {
   );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/* 页面骨架（规范 6.3 表单页 / 应用型）：页头与页签固定，正文内容区自己滚动，贴底保存栏常驻。 */}
+      <div className="shrink-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="ghost" size="sm" className="gap-1.5">
           <Link to="/upstreams">
             <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
@@ -450,30 +453,6 @@ export function UpstreamDetailPage() {
               {draft.enabled ? "保存后启用" : "保存后关闭"}
             </label>
           )}
-          {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
-          {/* 逐把密钥测试（旧 test-connection）留在页头/「连接与模型」；模型探测在「路由与模型」。 */}
-          <ActionButton
-            action="testConnection"
-            variant="secondary"
-            disabled={isNew || !canWrite || test.isPending}
-            title={
-              isNew
-                ? "先保存上游渠道，再测试连接"
-                : "逐把测试密钥连通性（结果写库并展示在连接状态）"
-            }
-            onClick={requestTest}
-          >
-            {test.isPending ? "测试中…" : "测试连接"}
-          </ActionButton>
-          <Button
-            size="sm"
-            disabled={!canSave || !canWrite}
-            title="保存写入配置；测试连接使用页面最新填写的协议风格"
-            onClick={() => save.mutate()}
-          >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" />
-            {saveFeedback.buttonLabel}
-          </Button>
         </div>
       </div>
       {!canWrite && (
@@ -506,7 +485,10 @@ export function UpstreamDetailPage() {
         ariaLabel="上游渠道编辑器页签"
         className="mb-4"
       />
+      </div>
 
+      {/* 正文内容区：页签内容在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
       {activeTab === "connection" ? (
         <ConnectionTab
           isNew={isNew}
@@ -629,6 +611,45 @@ export function UpstreamDetailPage() {
           )}
         </div>
       ) : null}
+
+      </div>
+
+      {/* 贴底常驻操作栏（规范 6.3 / 12，票 95）：页头不再放保存；左侧页面级次要动作
+          「测试连接」，右侧唯一主操作「保存」。保存中当前按钮内显示进度、不可重复提交。 */}
+      <SaveBar
+        className="shrink-0"
+        left={
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              action="testConnection"
+              variant="secondary"
+              size="sm"
+              disabled={isNew || !canWrite || test.isPending}
+              title={
+                isNew
+                  ? "先保存上游渠道，再测试连接"
+                  : "逐把测试密钥连通性（结果写库并展示在连接状态）"
+              }
+              onClick={requestTest}
+            >
+              {test.isPending ? "测试中…" : "测试连接"}
+            </ActionButton>
+            {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
+          </div>
+        }
+      >
+        <Button
+          size="sm"
+          loading={save.isPending}
+          loadingLabel={saveFeedback.buttonLabel}
+          disabled={!canSave || !canWrite}
+          title="保存写入配置；测试连接使用页面最新填写的协议风格"
+          onClick={() => save.mutate()}
+        >
+          <ACTION_ICONS.save className="h-3.5 w-3.5" />
+          {saveFeedback.buttonLabel}
+        </Button>
+      </SaveBar>
 
       {discoverOpen && upstream ? (
         <DiscoverModelsDialog

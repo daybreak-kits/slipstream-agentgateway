@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -122,6 +123,8 @@ export function CreateUserDialog({
           </DialogHeader>
 
           <div className="space-y-3">
+            {/* 表单顶部必填说明（规范 12）：只有「用户名称」「角色」必填，其余可选。 */}
+            <RequiredFieldsNote />
             {errorText !== null && (
               <Alert variant="destructive">
                 <span>{errorText}</span>
@@ -129,7 +132,10 @@ export function CreateUserDialog({
             )}
 
             <div className="space-y-1.5">
-              <Label htmlFor="create-user-name">用户名称</Label>
+              <Label htmlFor="create-user-name">
+                用户名称
+                <RequiredMark className="ml-0.5" />
+              </Label>
               <Input
                 id="create-user-name"
                 value={name}
@@ -138,8 +144,14 @@ export function CreateUserDialog({
                 maxLength={255}
                 disabled={pending}
                 autoComplete="off"
+                aria-invalid={nameInvalid ? true : undefined}
+                aria-describedby={nameInvalid ? "create-user-name-error" : undefined}
               />
-              {nameInvalid && <p className="text-2xs text-danger-text">请输入用户名称</p>}
+              {nameInvalid && (
+                <p id="create-user-name-error" className="text-2xs text-danger-text" role="alert">
+                  用户名称不能为空：它是用户列表与计费归属里的显示名，填写后才能创建。
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -164,7 +176,10 @@ export function CreateUserDialog({
             </Alert>
 
             <div className="space-y-1.5">
-              <Label htmlFor="create-user-role">角色</Label>
+              <Label htmlFor="create-user-role">
+                角色
+                <RequiredMark className="ml-0.5" />
+              </Label>
               <Select value={role} onValueChange={setRole}>
                 <SelectTrigger id="create-user-role" className="w-full">
                   <SelectValue placeholder="选择角色" />
@@ -201,8 +216,14 @@ export function CreateUserDialog({
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
-            <Button onClick={submit} disabled={pending || name.trim().length === 0}>
-              {pending ? "创建中…" : "创建用户"}
+            <Button
+              onClick={submit}
+              loading={pending}
+              loadingLabel="创建中…"
+              disabled={name.trim().length === 0}
+              title={name.trim().length === 0 ? "先填写用户名称" : undefined}
+            >
+              创建用户
             </Button>
           </DialogFooter>
         </DialogContent>

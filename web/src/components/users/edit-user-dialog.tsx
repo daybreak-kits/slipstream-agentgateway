@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
+import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -70,6 +71,7 @@ export function EditUserDialog({
   const [role, setRole] = useState("");
   const [parentId, setParentId] = useState<string>(SELECT_NONE_VALUE);
   const [status, setStatus] = useState<"active" | "disabled">("active");
+  const [nameTouched, setNameTouched] = useState(false);
 
   const isOpen = open && user !== null;
   useEffect(() => {
@@ -78,6 +80,7 @@ export function EditUserDialog({
     setRole(user.role);
     setParentId(user.parent_user_id ?? SELECT_NONE_VALUE);
     setStatus(user.status === "disabled" ? "disabled" : "active");
+    setNameTouched(false);
   }, [isOpen, user]);
 
   // 角色列表异步到达（或当前角色已不在可选列表）时兜底
@@ -135,10 +138,17 @@ export function EditUserDialog({
     description: "编辑用户弹框里的修改不会保存，关闭后将丢失。",
   });
 
+  // 用户名称必填：清空后点保存过去会静默落回原名（看起来像没生效），改为就地报错并拦下提交。
+  const nameInvalid = nameTouched && name.trim().length === 0;
+
   const submit = () => {
     if (user === null) return;
+    if (name.trim().length === 0) {
+      setNameTouched(true);
+      return;
+    }
     onSubmit({
-      name: name.trim() || user.name,
+      name: name.trim(),
       role,
       parentUserId: parentId === SELECT_NONE_VALUE ? null : parentId,
       status,
@@ -169,13 +179,19 @@ export function EditUserDialog({
               </Alert>
             )}
 
+            {/* 表单顶部必填说明（规范 12）：四个字段都必填，星号见各标签。 */}
+            <RequiredFieldsNote />
+
             <DirtyField
               dirty={isDirtyField("name")}
               onReset={() => resetField("name")}
               resetLabel="恢复用户名称"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="edit-user-name">用户名称</Label>
+                <Label htmlFor="edit-user-name">
+                  用户名称
+                  <RequiredMark className="ml-0.5" />
+                </Label>
                 <Input
                   id="edit-user-name"
                   value={name}
@@ -183,7 +199,14 @@ export function EditUserDialog({
                   maxLength={255}
                   disabled={pending}
                   autoComplete="off"
+                  aria-invalid={nameInvalid ? true : undefined}
+                  aria-describedby={nameInvalid ? "edit-user-name-error" : undefined}
                 />
+                {nameInvalid && (
+                  <p id="edit-user-name-error" className="text-2xs text-danger-text" role="alert">
+                    用户名称不能为空：它是用户列表与计费归属里的显示名，填写后才能保存。
+                  </p>
+                )}
               </div>
             </DirtyField>
 
@@ -193,7 +216,10 @@ export function EditUserDialog({
               resetLabel="恢复角色"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="edit-user-role">角色</Label>
+                <Label htmlFor="edit-user-role">
+                  角色
+                  <RequiredMark className="ml-0.5" />
+                </Label>
                 <Select value={role} onValueChange={setRole}>
                   <SelectTrigger id="edit-user-role" className="w-full">
                     <SelectValue placeholder="选择角色" />
@@ -215,7 +241,10 @@ export function EditUserDialog({
               resetLabel="恢复上级用户"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="edit-user-parent">上级用户</Label>
+                <Label htmlFor="edit-user-parent">
+                  上级用户
+                  <RequiredMark className="ml-0.5" />
+                </Label>
                 <Select value={parentId} onValueChange={setParentId}>
                   <SelectTrigger id="edit-user-parent" className="w-full">
                     <SelectValue placeholder="选择上级" />
@@ -240,7 +269,10 @@ export function EditUserDialog({
               resetLabel="恢复状态"
             >
               <div className="space-y-1.5">
-                <Label htmlFor="edit-user-status">状态</Label>
+                <Label htmlFor="edit-user-status">
+                  状态
+                  <RequiredMark className="ml-0.5" />
+                </Label>
                 <Select
                   value={status}
                   onValueChange={(next) => setStatus(next === "disabled" ? "disabled" : "active")}
@@ -281,6 +313,8 @@ export function EditUserDialog({
               dirty={isDirty}
               pending={pending}
               savingLabel={SAVE_PENDING_LABEL}
+              disabled={name.trim().length === 0}
+              title={name.trim().length === 0 ? "先填写用户名称" : undefined}
               onClick={submit}
             >
               保存
