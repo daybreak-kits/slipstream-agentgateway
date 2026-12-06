@@ -106,23 +106,39 @@ function stableColumnRenderer(
   return renderer;
 }
 
-/** 列显隐持久化：JSON 字符串数组（隐藏列 id）；存储不可用（隐私模式）时只在当前会话生效。 */
-function readHiddenCols(storageKey: string | undefined): string[] {
-  if (!storageKey) return [];
+/**
+ * 列设置存储键版本（W13 票 92）：默认露出列变了（次要列收进列设置），旧设置里的「隐藏列 id 集合」
+ * 不再对应新的默认列——直接沿用会让用户看不到新默认列，或继续藏起本该露出的列。
+ * 升版后只读写新键、旧键不读；版本号只在本文件拼一次，11 个列表传的
+ * storageKey="slipstream.cols.<page>" 保持不动。
+ */
+const COLUMN_SETTINGS_VERSION = 2;
+
+/** 默认隐藏列为空时的稳定引用：不让内联数组每次渲染都变成新值。 */
+const EMPTY_HIDDEN_COLUMNS: string[] = [];
+
+function columnSettingsKey(storageKey: string): string {
+  return storageKey + ".v" + COLUMN_SETTINGS_VERSION;
+}
+
+/** 列显隐持久化：JSON 字符串数组（隐藏列 id）；无存储或无记录时回落到 defaultHidden；
+ * 存储不可用（隐私模式）时只在当前会话生效。 */
+function readHiddenCols(storageKey: string | undefined, defaultHidden: string[]): string[] {
+  if (!storageKey) return defaultHidden;
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return [];
+    const raw = localStorage.getItem(columnSettingsKey(storageKey));
+    if (!raw) return defaultHidden;
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : defaultHidden;
   } catch {
-    return [];
+    return defaultHidden;
   }
 }
 
 function writeHiddenCols(storageKey: string | undefined, hidden: string[]): void {
   if (!storageKey) return;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(hidden));
+    localStorage.setItem(columnSettingsKey(storageKey), JSON.stringify(hidden));
   } catch {
     // 存储不可用（隐私模式）时列设置只在当前会话生效
   }
@@ -191,8 +207,15 @@ interface DataTableProps<T> {
   pageSize?: (typeof PAGE_SIZE_OPTIONS)[number];
   /** 不传等价于 `{mode:"client"}`，保持既有页面行为不变 */
   paging?: DataTablePaging;
-  /** 列显隐持久化（DESIGN.md 第 10 节）：localStorage key 存隐藏列 id 数组，如 slipstream.cols.audits */
+  /** 列显隐持久化（DESIGN.md 第 10 节）：localStorage key 存隐藏列 id 数组，如 slipstream.cols.audits；
+   * 真实读写键由本组件追加版本后缀（票 92 升版），调用页不用改。 */
   storageKey?: string;
+  /** 默认隐藏列（W13 票 92）：默认露出列有上限（规范 6.7），次要列默认收进列设置；
+   * 用户没动过列设置（或存储不可用）时按它隐藏，恢复默认也回到这组列。 */
+  defaultHidden?: string[];
+  /** 已选筛选条件标签槽位（W13 票 92，规范 6.7）：渲染在工具条下方、结果上方；
+   * 内容由页面用 FilterTags 构造，DataTable 只负责摆位。 */
+  filterTags?: ReactNode;
   /** 列设置菜单的展示名：表头为函数/自定义节点时用它补充（键为列 id） */
   columnLabels?: Record<string, string>;
   /** W6 ticket 10（user story 41）：返回 true 的行在默认（未排序）视图置尾；显式列排序激活时
@@ -229,6 +252,8 @@ export function DataTable<T>({
   pageSize = 50,
   paging,
   storageKey,
+  defaultHidden = EMPTY_HIDDEN_COLUMNS,
+  filterTags,
   columnLabels,
   closedLast,
   rowTone,
@@ -240,7 +265,9 @@ export function DataTable<T>({
   const twoLine = rowHeight === "two-line";
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
-  const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey));
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
+    readHiddenCols(storageKey, defaultHidden),
+  );
   const serverPaging = paging?.mode === "server" ? paging : undefined;
   /** 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。 */
   const [searchDraft, setSearchDraft] = useState(serverPaging?.search ?? "");
@@ -358,8 +385,8 @@ export function DataTable<T>({
     });
   };
   const resetColumns = () => {
-    setHiddenCols([]);
-    writeHiddenCols(storageKey, []);
+    setHiddenCols(defaultHidden);
+    writeHiddenCols(storageKey, defaultHidden);
   };
 
   const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;
@@ -424,6 +451,8 @@ export function DataTable<T>({
           ) : null}
         </div>
       ) : null}
+      {/* 已选条件标签（规范 6.7）：紧贴结果上方，移除单个条件或全部清除都在标签行内完成。 */}
+      {filterTags ?? null}
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：滚动区高度自适应视口（起步公式 17rem），
           不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。
           票 80 填满模式：不再用 table-responsive 的 max-height，改由 flex-1 min-h-0
@@ -570,10 +599,12 @@ export function DataTable<T>({
           totalCapped={serverPaging.totalCapped}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           onPageChange={(page) => serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)}
+          // 每页条数变化只交给页面的 onPageSizeChange：现有 server 分页页面都在里面把页码/偏移
+          // 回第 1 页。这里不再补 onOffsetChange(0)——票 92 的 URL 状态一次性写 URL，补调会让
+          // 旧档位（页码回 1 那次写出的旧 pageSize）覆盖刚选的新档位。
           onPageSizeChange={(size) => {
             if (size === serverPaging.pageSize) return;
             serverPaging.onPageSizeChange(size);
-            serverPaging.onOffsetChange(0);
           }}
           className={cn("rounded-lg border border-border bg-surface", fill && "shrink-0")}
         />

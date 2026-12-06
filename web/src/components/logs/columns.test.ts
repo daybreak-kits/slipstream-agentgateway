@@ -155,7 +155,8 @@ describe("输出速度列可隐藏并记住偏好（W11 票 79）", () => {
   });
 
   it("被列设置隐藏后不再渲染", () => {
-    stubLocalStorage({ "slipstream.cols.logs": JSON.stringify(["throughput"]) });
+    // W13 票 92：列设置存储键升到 v2（默认列变化后旧键不再沿用），这里跟着用当前键。
+    stubLocalStorage({ "slipstream.cols.logs.v2": JSON.stringify(["throughput"]) });
     expect(renderTable()).not.toContain("输出速度");
   });
 });

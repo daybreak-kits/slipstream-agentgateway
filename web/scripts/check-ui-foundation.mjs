@@ -1813,10 +1813,12 @@ check("上游渠道：状态列已下线（与操作列启停重复），状态�
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
   );
-  // 票 53：上游渠道表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
+  // 票 53：上游渠道表改成服务端分页，关闭置尾由服务端做；页面只把默认排序交给服务端。
+  // 票 92：排序来源从组件 state 改为 URL 状态 hook，默认仍是 null（无 sort 参数），
+  // server 分页照旧把 null 交给服务端置尾；断言意图不变，只跟随实现换接口。
   expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "上游渠道必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭上游默认置尾）",
+    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
+    "上游渠道必须把默认排序交给服务端：useListUrlState(...) + serverSortParam(sort)（关闭上游默认置尾）",
   );
 });
 

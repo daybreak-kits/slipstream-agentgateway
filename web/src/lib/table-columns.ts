@@ -3,12 +3,13 @@ import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * 表格列元数据（规范 7.7 与 DESIGN.md 第 10 节 + W5 D1）：
- * DataTable、ModelsTable、PriceTable 共用同一套「对齐 align / 尾部冻结 sticky」口径，
+ * 表格列元数据（规范 7.7 与 DESIGN.md 第 10 节 + W5 D1 + W13 票 92）：
+ * DataTable、ModelsTable、PriceTable 共用同一套「对齐 align / 冻结 sticky」口径，
  * 列定义只声明语义，具体类名由本模块统一给出，避免三套表格各自手写导致头身不一致或漏冻结。
+ * sticky 两端封闭：left = 标识列冻结在数据列最左（规范 6.7），right = 操作列冻结在尾部。
  */
 export type TableColumnAlign = "left" | "center" | "right";
-export type TableColumnSticky = "right";
+export type TableColumnSticky = "left" | "right";
 
 /** 列布局元数据：表格组件把它同时应用到 th 与 td（头身同用）。 */
 export interface TableColumnLayoutMeta {
@@ -16,7 +17,8 @@ export interface TableColumnLayoutMeta {
   align?: TableColumnAlign;
   /** 数值列（金额/数量/百分比）：表头与表体同时右对齐并加 .tnum 等宽数字，页面不再手写。 */
   numeric?: boolean;
-  /** 操作列 = 最后一列 + 冻结在尾部：窄屏横向滚动时始终可见（Excel 冻结窗格语义）。 */
+  /** 冻结列（Excel 冻结窗格语义）：left = 标识列（名称/编号）冻结在数据列最左；
+   * right = 操作列（最后一列）冻结在尾部。窄屏横向滚动时都始终可见。 */
   sticky?: TableColumnSticky;
   /** 追加到 th 与 td 的类（对齐/字号等逃生通道；常规对齐优先用 align）。 */
   className?: string;
@@ -46,6 +48,18 @@ export const FROZEN_COLUMN_CELL_CLASS =
 /** 冻结列表头：底色跟随表头行（bg-surface-2），层级高于吸顶表头，横向滚动时压住其它表头；末列同样收窄右 padding。 */
 export const FROZEN_COLUMN_HEADER_CLASS =
   "sticky right-0 z-[var(--z-sticky-head)] pr-2 bg-surface-2 shadow-[inset_1px_0_0_var(--border)]";
+
+/**
+ * 标识列左侧冻结（W13 票 92，规范 6.7）：名称/编号列冻结在数据列最左，横向滚动时始终可见。
+ * 与右侧操作列同一套机制：不透明底色（--row-bg，无行色回落 --surface）+ 列层级 + 分割阴影；
+ * 分割线画在列的右缘（inset_-1px），因为冻结列贴在左边界、右侧才是与滚动内容的分界。
+ */
+export const FROZEN_COLUMN_LEFT_CELL_CLASS =
+  "sticky left-0 z-[var(--z-sticky-column)] bg-[var(--row-bg,var(--surface))] shadow-[inset_-1px_0_0_var(--border)] group-hover:bg-[var(--row-hover)]";
+
+/** 左侧冻结列表头：底色跟随表头行（bg-surface-2），层级高于吸顶表头，横向滚动时压住其它表头。 */
+export const FROZEN_COLUMN_LEFT_HEADER_CLASS =
+  "sticky left-0 z-[var(--z-sticky-head)] bg-surface-2 shadow-[inset_-1px_0_0_var(--border)]";
 
 /**
  * 操作列单元格内容的统一包装（W6 ticket 10 / user story 38）：表格组件对 sticky 列的
@@ -124,9 +138,12 @@ export function tableColumnAlignClass(align?: TableColumnAlign): string | undefi
   return align ? ALIGN_CLASS[align] : undefined;
 }
 
-/** sticky 尾列 = 操作列约定（W5 D1 + W6 ticket 10）；数值列同理：未显式声明 align 时默认右对齐，头身同侧。 */
+/** 冻结列默认对齐（W5 D1 + W6 ticket 10 + 票 92）：标识列左冻结默认左对齐（文本列），
+ * 操作列右冻结与数值列默认右对齐；显式 align 永远优先，头身同侧。 */
 function resolvedAlign(meta: TableColumnLayoutMeta): TableColumnAlign | undefined {
-  return meta.align ?? (meta.sticky === "right" || meta.numeric === true ? "right" : undefined);
+  if (meta.align) return meta.align;
+  if (meta.sticky === "left") return "left";
+  return meta.sticky === "right" || meta.numeric === true ? "right" : undefined;
 }
 
 /** 数值列的等宽数字类：表头与表体共用，避免有的列只有 td 有 tnum。 */
@@ -140,6 +157,7 @@ export function tableColumnHeaderClass(meta?: TableColumnLayoutMeta): string | u
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
+    meta.sticky === "left" && FROZEN_COLUMN_LEFT_HEADER_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_HEADER_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,
@@ -153,6 +171,7 @@ export function tableColumnCellClass(meta?: TableColumnLayoutMeta): string | und
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
+    meta.sticky === "left" && FROZEN_COLUMN_LEFT_CELL_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_CELL_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,
