@@ -152,8 +152,7 @@ def classify_log_result(
     #    请求自己的失败（没有最终响应或 5xx）同样按这个口径兜底。
     unmatched = [
         text
-        for text in ([request_text] if failed_request and request_text else [])
-        + attempt_texts
+        for text in ([request_text] if failed_request and request_text else []) + attempt_texts
         if text and not _is_known_sample(text)
     ]
     if any(_attempt_failed(fact) for fact in facts) or unmatched or http_status >= 500:

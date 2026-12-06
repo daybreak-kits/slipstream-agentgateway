@@ -252,9 +252,7 @@ def _stored_upstream_name(
     return provider
 
 
-def attempt_facts_by_key(
-    session: Session, keys: Iterable[str]
-) -> dict[str, list[AttemptFacts]]:
+def attempt_facts_by_key(session: Session, keys: Iterable[str]) -> dict[str, list[AttemptFacts]]:
     """The attempt chain of each correlation key, for the result classification.
 
     One place reads the chain, so a row classified on the way in (see
