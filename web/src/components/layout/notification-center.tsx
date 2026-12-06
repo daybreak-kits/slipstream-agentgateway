@@ -73,7 +73,7 @@ export function NotificationRow({
       <button
         type="button"
         onClick={() => onOpen?.(item)}
-        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />
@@ -172,7 +172,7 @@ export function NotificationCenter() {
               <button
                 type="button"
                 onClick={() => markAllNotificationsRead(all.map((item) => item.id))}
-                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover"
               >
                 全部已读
               </button>
@@ -194,7 +194,7 @@ export function NotificationCenter() {
                 aria-pressed={filter === entry.value}
                 onClick={() => setFilter(entry.value)}
                 className={cn(
-                  "rounded-control px-2 py-1 text-2xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  "rounded-control px-2 py-1 text-2xs font-medium transition-colors",
                   filter === entry.value
                     ? "bg-primary-soft text-primary"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-title",

@@ -276,7 +276,7 @@ export function HoverInfo({
     <Slot
       ref={triggerRef}
       className={cn(
-        "cursor-help focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
+        "cursor-help",
         className,
       )}
       tabIndex={inert || childTabIndex !== undefined ? undefined : 0}

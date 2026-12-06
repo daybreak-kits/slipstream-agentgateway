@@ -198,7 +198,7 @@ export function AsyncCombobox<T>({
                   aria-label={ariaLabel ?? placeholder}
                   disabled={disabled}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-sm text-title transition-colors hover:bg-surface-2 focus-visible:border-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-sm text-title transition-colors hover:bg-surface-2 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50",
                     highlighted && "filter-dirty border-warning",
                   )}
                 >

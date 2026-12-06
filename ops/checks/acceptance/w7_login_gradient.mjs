@@ -14,7 +14,7 @@
  *   4. 布局零位移：开/关渐变时登录框、输入、按钮、主题切换、错误槽、提示槽逐像素
  *      一致；375/768/1440 三档无横向溢出。
  *   5. W6 t12 固定槽契约未破坏：错误区 40px、提示区 20px、登录框三档宽度
- *      384/460/576、密码显隐、三态主题切换器。
+ *      360/400/420（W10 review-14 收窄，2026-11-29）、密码显隐、三态主题切换器。
  *
  * 运行：
  *   node ops/checks/acceptance/w7_login_gradient.mjs               # 自起隔离站点：API 3902 + web 3903
@@ -81,9 +81,9 @@ const RESPONSIVE_WIDTHS = [
   { width: 1440, height: 900 },
 ];
 const CARD_WIDTH_TIERS = [
-  { width: 640, height: 900, expect: 384 },
-  { width: 768, height: 1024, expect: 460 },
-  { width: 1536, height: 864, expect: 576 },
+  { width: 640, height: 900, expect: 360 },
+  { width: 768, height: 1024, expect: 400 },
+  { width: 1536, height: 864, expect: 420 },
 ];
 
 const results = [];
@@ -871,7 +871,7 @@ async function runChecks(base) {
   });
 
   /* —— W6 t12 固定槽契约未破坏 —— */
-  await test("gradient.w6-contract", "W6 t12 契约未破坏：错误区 40px、提示区 20px、登录框三档宽度 384/460/576", async () => {
+  await test("gradient.w6-contract", "W6 t12 契约未破坏：错误区 40px、提示区 20px、登录框三档宽度 360/400/420（W10 review-14 收窄）", async () => {
     const session = await openLoginPage(browser, base, { width: 640, height: 900 });
     const details = [];
     try {
@@ -903,7 +903,7 @@ async function runChecks(base) {
         });
         assert(
           Math.abs(width - tier.expect) <= 2,
-          tier.width + " 下登录框宽度 " + Math.round(width) + "px ≠ " + tier.expect + "px（W6 三档契约）",
+          tier.width + " 下登录框宽度 " + Math.round(width) + "px ≠ " + tier.expect + "px（W10 review-14 三档）",
         );
         details.push(tier.width + "→" + Math.round(width));
       }
