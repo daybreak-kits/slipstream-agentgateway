@@ -147,7 +147,7 @@
 
 八张卡的清单在 `web/src/components/dashboard/metric-cards.tsx`：请求量、词元、缓存、费用、成本与毛利率、P50 延迟、RPM、TPM。不新增卡片。每卡一个分类色的图形。右栏是一条 260px 的轨道，宽度常量在 `web/src/components/dashboard/rail.ts`（ADR-050）。
 
-每卡带一行环比（极性、变化率数学与时段文案在 `web/src/components/dashboard/comparison.ts`，文案、语义色与方向在 `web/src/lib/comparison.ts`——卡片与看板共用，卡片不反向引用看板模块，票 99）：对比时段是同一时间窗的上一等长时段，取 `GET /api/v1/reports/overview` 的 `previous`（`previous_from_ms` / `previous_to_ms`），时段写进该卡说明；上期该指标为 0 或算不出时写「上期无数据」，不写 0%，没有上期数据时整行不显示、说明里也不提对比。涨跌色：请求量、词元、RPM、TPM 用中性色；缓存命中率与毛利率涨为成功、跌为警示；费用与 P50 延迟涨为警示、跌为成功。
+每卡带一行环比（极性、变化率数学与时段文案在 `web/src/components/dashboard/comparison.ts`，文案、语义色与方向在 `web/src/lib/comparison.ts`；卡片与看板共用，卡片不反向引用看板模块，票 99）：对比时段是同一时间窗的上一等长时段，取 `GET /api/v1/reports/overview` 的 `previous`（`previous_from_ms` / `previous_to_ms`），时段写进该卡说明；上期该指标为 0 或算不出时写「上期无数据」，不写 0%，没有上期数据时整行不显示、说明里也不提对比。涨跌色：请求量、词元、RPM、TPM 用中性色；缓存命中率与毛利率涨为成功、跌为警示；费用与 P50 延迟涨为警示、跌为成功。
 
 ## 12. 数字格式
 
