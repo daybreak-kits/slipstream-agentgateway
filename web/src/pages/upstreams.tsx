@@ -82,6 +82,8 @@ export function UpstreamsPage() {
   const status = filters.status;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
+  // 批量删除是整批不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const sortParam = serverSortParam(sort);
 
   // ?new=1（规范 8.2 / 交底 §4.1 ①）：命令面板或外部链接一次进入新建，读完就从地址里去掉，
@@ -518,7 +520,7 @@ export function UpstreamsPage() {
                 <ActionButton
                   action="delete"
                   disabled={batch.isPending || !canWrite}
-                  onClick={() => batch.mutate({ ids: Array.from(selected), action: "delete" })}
+                  onClick={() => setBatchDeleteOpen(true)}
                 >
                   批量删除
                 </ActionButton>
@@ -545,10 +547,26 @@ export function UpstreamsPage() {
         }}
         title={"删除上游渠道 " + (deleting?.name ?? "") + "？"}
         description="连带删除该上游的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除。此操作不可逆。"
-        confirmLabel="确认删除"
+        confirmLabel="删除"
         destructive
         onConfirm={() => {
           if (deleting !== null) del.mutate(deleting);
+        }}
+      />
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={"删除选中的 " + selected.size + " 个上游渠道？"}
+        description={
+          "将连带删除这 " +
+          selected.size +
+          " 个上游渠道的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除，整批不会删除。此操作不可逆。"
+        }
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          batch.mutate({ ids: Array.from(selected), action: "delete" });
         }}
       />
     </div>

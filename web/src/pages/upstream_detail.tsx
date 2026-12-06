@@ -588,7 +588,7 @@ export function UpstreamDetailPage() {
               </CardHeader>
               <CardContent className="space-y-2 pt-0">
                 <p className="text-2xs text-faint">
-                  删除会连带移除该上游的全部密钥、上游模型与探测记录，且不可撤销；被公开模型引用的上游会被拒绝删除。
+                  删除会连带移除该上游的全部密钥、上游模型与探测记录，删除后无法恢复；被公开模型引用的上游会被拒绝删除。
                 </p>
                 <Button
                   variant="danger"
@@ -689,7 +689,7 @@ export function UpstreamDetailPage() {
           }}
           title={"删除上游渠道 " + (upstream?.name ?? "") + "？"}
           description="连带删除该上游的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除。此操作不可逆。"
-          confirmLabel="确认删除"
+          confirmLabel="删除"
           destructive
           onConfirm={() => del.mutate()}
         />

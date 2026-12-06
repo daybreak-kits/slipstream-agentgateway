@@ -205,7 +205,7 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("name")}
                 onReset={() => onResetField("name")}
-                resetLabel="恢复名称"
+                resetLabel="撤销名称"
               >
                 <Field label="名称" hint="用户请求时使用的模型名；保存时不能为空" required>
                   <Input
@@ -220,7 +220,7 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("note")}
                 onReset={() => onResetField("note")}
-                resetLabel="恢复备注"
+                resetLabel="撤销备注"
               >
                 <Field label="备注">
                   <Input
@@ -235,7 +235,7 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("enabled")}
                 onReset={() => onResetField("enabled")}
-                resetLabel="恢复启用状态"
+                resetLabel="撤销启用状态"
               >
                 <Field
                   label="启用"
@@ -271,7 +271,7 @@ export function PublicModelPageView({
           <DirtyField
             dirty={dirty.isDirtyField("routing_mode")}
             onReset={() => onResetField("routing_mode")}
-            resetLabel="恢复策略"
+            resetLabel="撤销策略"
           >
             <RadioGroup
               value={form.routing_mode}
@@ -309,7 +309,7 @@ export function PublicModelPageView({
         <DirtyField
           dirty={dirty.isDirtyField("members")}
           onReset={() => onResetField("members")}
-          resetLabel="恢复成员编排"
+          resetLabel="撤销成员编排"
         >
           <div className="space-y-3">
             <p className="text-2xs text-faint" data-slot="member-rules">

@@ -278,8 +278,18 @@ function CachePriceDialog({
       await invalidatePricing(queryClient);
       onClose();
     },
-    onError: (error: Error) => toast.error("保存失败", { description: error.message }),
   });
+
+  /** 保存失败带「重试」动作（规范 10.2）：重试即重新提交同一份草稿。 */
+  const saveWithRetry = (): void => {
+    save.mutate(undefined, {
+      onError: (error: Error) =>
+        toast.error("保存失败", {
+          description: error.message,
+          action: { label: "重试", onClick: () => saveWithRetry() },
+        }),
+    });
+  };
 
   return (
     <>
@@ -291,7 +301,7 @@ function CachePriceDialog({
       >
         <DialogContent
           className="max-w-md"
-          onSubmit={() => save.mutate()}
+          onSubmit={() => saveWithRetry()}
           submitDisabled={!canSubmit || save.isPending}
         >
           <DialogHeader>
@@ -377,8 +387,13 @@ function CachePriceDialog({
             <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
-            <Button onClick={() => save.mutate()} disabled={!canSubmit || save.isPending}>
-              {save.isPending ? "保存中…" : "保存"}
+            <Button
+              onClick={() => saveWithRetry()}
+              loading={save.isPending}
+              loadingLabel="保存中…"
+              disabled={!canSubmit}
+            >
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -69,10 +69,12 @@ export function PriceJsonView({
           <Button
             size="md"
             onClick={onSave}
-            disabled={saveBlocker !== null || saving}
+            loading={saving}
+            loadingLabel="保存中…"
+            disabled={saveBlocker !== null}
             title={saveBlocker ?? "校验整批价目并保存"}
           >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saving ? "保存中…" : "保存 JSON"}
+            <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存 JSON
           </Button>
         </div>
       </div>

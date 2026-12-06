@@ -1373,7 +1373,7 @@ check("W8 t07：价目页提供表格/JSON 双视图与常驻编辑入口（源�
   );
   expect(
     !upstream.includes("confirmLabel="),
-    "票 69：保存价目 JSON 不再弹确认，直接执行；按规范只有删除上游、删除用户、回滚保留确认",
+    "票 69：保存价目 JSON 不再弹确认，直接执行；ADR-053 的确认清单只含批量删除、重置密钥/密码、回滚与删除",
   );
   expect(!upstream.includes('layout="fixed"'), "W9：价目表不再传 layout=fixed（改 auto 列宽）");
   expect(
@@ -3490,7 +3490,7 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
     !page.includes("DirtyFooter"),
     "公开模型页用贴底 SaveBar 保存，不得再渲染 DirtyFooter",
   );
-  // W8 票06：页头未保存数量由摘要统一呈现（计数 + 恢复全部）；计数徽章固定槽只用于分组标题。
+  // W8 票06：页头未保存数量由摘要统一呈现（计数 + 撤销全部）；计数徽章固定槽只用于分组标题。
   expect(
     !page.includes("DirtyCountBadge"),
     "公开模型页头不得重复渲染计数徽章（未保存数量由 DirtySummary 统一呈现）",
@@ -3500,7 +3500,7 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
   const dirty = read("src/components/ui/dirty-field.tsx");
   includesAll(
     dirty,
-    ['data-slot="dirty-marker"', "absolute", "bg-warning-soft", "已修改", "恢复"],
+    ['data-slot="dirty-marker"', "absolute", "bg-warning-soft", "已修改", "撤销"],
     "绝对定位标记槽与文字/图标信号",
   );
   expect(
@@ -4200,6 +4200,96 @@ check("G-13 分页定位祖先：pagination 的 <nav> 带 relative", () => {
     /\brelative\b/.test(openTag),
     "分页的 <nav> 必须带 relative（sr-only 状态段是绝对定位）：" + openTag.replace(/\s+/g, " "),
   );
+});
+
+// ---------- 票 97：确认框文案与强确认（规范 10.3、7.2；ADR-053） ----------
+check("ConfirmDialog：确认文案必填、强确认要输入短语（规范 10.3 / 票 97）", () => {
+  const source = read("src/components/ui/confirm-dialog.tsx");
+  includesAll(
+    source,
+    [
+      "confirmLabel: string",
+      "requireInput?: string",
+      "inputMatched",
+      "@/components/ui/input",
+      "@/components/ui/label",
+    ],
+    "确认框源码契约",
+  );
+  expect(
+    !/confirmLabel\s*=\s*"确认"/.test(source),
+    "ConfirmDialog 的 confirmLabel 不得再有「确认」默认值（票 97 / 规范 7.2：按钮写动词）",
+  );
+  includesAll(source, ["输入「", "disabled={!inputMatched}"], "强确认的输入要求与禁用");
+});
+
+check("确认清单：批量删除/重置走普通确认并写明影响条数（规范 10.3 / 20.1；ADR-053）", () => {
+  const upstreams = read("src/pages/upstreams.tsx");
+  includesAll(
+    upstreams,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个上游渠道？"', 'confirmLabel="删除"'],
+    "上游渠道批量删除确认",
+  );
+  const publicModels = read("src/components/models/public-models-tab.tsx");
+  includesAll(
+    publicModels,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个公开模型？"', 'confirmLabel="删除"'],
+    "公开模型批量删除确认",
+  );
+  const upstreamModels = read("src/components/models/upstream-models-tab.tsx");
+  includesAll(
+    upstreamModels,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个上游模型？"', 'confirmLabel="删除"'],
+    "上游模型批量删除确认",
+  );
+  const keysPanel = read("src/components/upstreams/keys-panel.tsx");
+  includesAll(
+    keysPanel,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selectedCount + " 把密钥？"', 'confirmLabel="删除"'],
+    "密钥面板批量删除确认",
+  );
+  expect(!keysPanel.includes("batchTestOpen"), "批量测试不删东西，不得加确认（票 97 / 规范 8.5）");
+  const clientKeys = read("src/pages/client_keys.tsx");
+  includesAll(
+    clientKeys,
+    ["setResetTarget(key)", 'confirmLabel="重置密钥"', "将重置 1 把密钥"],
+    "重置连接密钥确认",
+  );
+  const users = read("src/components/users/users-panel.tsx");
+  includesAll(
+    users,
+    ["setPasswordConfirmTarget", 'confirmLabel="重置密码"', "将重置 1 个账号的密码"],
+    "重置密码确认",
+  );
+  // 确认框按钮写动词，不再出现「确认删除 / 确认回滚」（票 97 / 规范 7.2）。
+  const offenders = sourceFiles()
+    .filter((file) => /confirmLabel="确认/.test(readFileSync(file, "utf8")))
+    .map(rel);
+  expect(offenders.length === 0, "确认框按钮必须写动词，不得再叫「确认…」：" + offenders.join("、"));
+});
+
+check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-053）", () => {
+  const revisions = read("src/pages/config_revisions.tsx");
+  includesAll(
+    revisions,
+    ['requireInput="回滚"', 'confirmLabel="回滚"', "请输入「回滚」二字确认"],
+    "回滚强确认",
+  );
+});
+
+check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {
+  for (const file of [
+    "src/components/pricing/cache-prices.tsx",
+    "src/components/pricing/price-json-view.tsx",
+    "src/components/pricing/upstream-prices.tsx",
+  ]) {
+    const source = read(file);
+    includesAll(source, ['loadingLabel="保存中…"'], file + " 的保存按钮");
+    expect(
+      !/["']保存中…["']\s*:/.test(source),
+      file + " 不得再手写「保存中…」三元分支（票 97 / 规范 7.3）",
+    );
+  }
 });
 
 // ---------- 14. G-01 视觉裸值（规范 0.4；19.4 的 G-01）：按文件基线，只减不增 ----------

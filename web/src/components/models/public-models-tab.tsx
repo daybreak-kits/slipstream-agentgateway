@@ -27,6 +27,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
@@ -149,6 +150,8 @@ export function PublicModelsTab() {
   const batch = useBatchMutation("public");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 批量删除公开模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
   const total = q.data?.total ?? 0;
   const totalCapped = q.data?.total_capped ?? false;
@@ -451,7 +454,7 @@ export function PublicModelsTab() {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
-            onClick={() => runBatch("delete")}
+            onClick={() => setBatchDeleteOpen(true)}
           >
             批量删除
           </ActionButton>
@@ -666,6 +669,20 @@ export function PublicModelsTab() {
           ) : null}
         </section>
       ) : null}
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={"删除选中的 " + selected.size + " 个公开模型？"}
+        description={
+          "将从列表和基座网关移除这 " +
+          selected.size +
+          " 个公开模型：调用这些公开名的路由会立即失效。此操作不可逆。"
+        }
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => runBatch("delete")}
+      />
     </div>
   );
 }

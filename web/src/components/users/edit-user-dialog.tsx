@@ -185,7 +185,7 @@ export function EditUserDialog({
             <DirtyField
               dirty={isDirtyField("name")}
               onReset={() => resetField("name")}
-              resetLabel="恢复用户名称"
+              resetLabel="撤销用户名称"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-name">
@@ -213,7 +213,7 @@ export function EditUserDialog({
             <DirtyField
               dirty={isDirtyField("role")}
               onReset={() => resetField("role")}
-              resetLabel="恢复角色"
+              resetLabel="撤销角色"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-role">
@@ -238,7 +238,7 @@ export function EditUserDialog({
             <DirtyField
               dirty={isDirtyField("parentId")}
               onReset={() => resetField("parentId")}
-              resetLabel="恢复上级用户"
+              resetLabel="撤销上级用户"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-parent">
@@ -266,7 +266,7 @@ export function EditUserDialog({
             <DirtyField
               dirty={isDirtyField("status")}
               onReset={() => resetField("status")}
-              resetLabel="恢复状态"
+              resetLabel="撤销状态"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-status">

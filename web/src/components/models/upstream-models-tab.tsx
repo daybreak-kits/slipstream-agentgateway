@@ -31,6 +31,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
@@ -69,6 +70,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const periodicRules = periodicByRow(rulesQuery.data, "upstream_model");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 批量删除上游模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   // 票 93（规范 6.7 / 13）：搜索、类型筛选、排序、页码、每页条数都进 URL。
   const listState = useListUrlState({
     filterDefaults: { q: "", type: SELECT_ALL_VALUE },
@@ -448,7 +451,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
-            onClick={() => runBatch("delete")}
+            onClick={() => setBatchDeleteOpen(true)}
           >
             批量删除
           </ActionButton>
@@ -602,6 +605,20 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           onClose={() => setBatchPrice(false)}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={"删除选中的 " + selected.size + " 个上游模型？"}
+        description={
+          "将删除这 " +
+          selected.size +
+          " 个上游模型：仍被公开模型引用的会删不掉，整批都不会删除；删除后相关路由不再可用。此操作不可逆。"
+        }
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => runBatch("delete")}
+      />
     </div>
   );
 }

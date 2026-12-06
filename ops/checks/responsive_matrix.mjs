@@ -1171,16 +1171,16 @@ async function assertPublicModelEdit(page, width, fixtures) {
   assert(shifts === "", width + " 变脏后布局位移：" + shifts.trim());
   await shot(page, width + "-public-edit-dirty");
 
-  // 6. 恢复按钮在字段固定操作槽：点击恢复备注原值且标记消失（data-dirty 在内层 dirty-field 上）。
-  const reset = page.getByRole("button", { name: "恢复备注" });
-  assert(await visible(reset), width + " 下备注字段缺少恢复按钮");
+  // 6. 撤销按钮在字段固定操作槽：点击撤销备注原值且标记消失（data-dirty 在内层 dirty-field 上）。
+  const reset = page.getByRole("button", { name: "撤销备注" });
+  assert(await visible(reset), width + " 下备注字段缺少撤销按钮");
   await reset.click();
   await page.waitForTimeout(250);
-  assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "", "恢复备注后输入值未复原");
+  assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "", "撤销备注后输入值未复原");
   const noteDirtyField = page.locator('[data-slot="field-note"] [data-slot="dirty-field"]');
-  assert((await noteDirtyField.getAttribute("data-dirty")) === "false", "恢复后脏标记未清除");
+  assert((await noteDirtyField.getAttribute("data-dirty")) === "false", "撤销后脏标记未清除");
   await shot(page, width + "-public-edit");
-  return "保存入口可见 " + Math.round(saveBox.y) + "px，变脏零位移（字段/策略区/成员区逐像素一致），恢复入口可用";
+  return "保存入口可见 " + Math.round(saveBox.y) + "px，变脏零位移（字段/策略区/成员区逐像素一致），撤销入口可用";
 }
 
 /* W6 ticket 14：公开模型保存与错误回滚回归（1536 一次）——
@@ -1211,7 +1211,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   assert((await noteDirtyField.getAttribute("data-dirty")) === "true", "保存失败后脏标记丢失");
   await page.unroute(/\/api\/v1\/public-models\/[^/]+$/);
 
-  await page.getByRole("button", { name: "恢复备注" }).click();
+  await page.getByRole("button", { name: "撤销备注" }).click();
   const unique = "矩阵公开模型改名" + Date.now().toString(36);
   await page.getByLabel("名称", { exact: true }).fill(unique);
   await saveBtn.click();
@@ -1447,7 +1447,7 @@ async function assertMemberBoard(page, width, fixtures) {
     await page.waitForTimeout(200);
   }
 
-  // 行内编辑变脏 → 页头摘要联动；恢复全部后摘要回到「所有修改已保存」、值回基线。
+  // 行内编辑变脏 → 页头摘要联动；撤销全部后摘要回到「所有修改已保存」、值回基线。
   const dirtySummary = page.locator('[data-slot="dirty-summary"]').first();
   assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "行内编辑前应显示所有修改已保存");
   const priorityInput = rows.first().locator('input[aria-label="优先级"]');
@@ -1455,10 +1455,10 @@ async function assertMemberBoard(page, width, fixtures) {
   await page.waitForTimeout(250);
   const countText = (await dirtySummary.textContent()) ?? "";
   assert(countText.includes("未保存 1 项"), "页头摘要应显示未保存 1 项，实际「" + countText.trim() + "」");
-  await page.getByRole("button", { name: "恢复全部" }).first().click();
+  await page.getByRole("button", { name: "撤销全部" }).first().click();
   await page.waitForTimeout(250);
-  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "恢复全部后摘要应回到所有修改已保存");
-  assert((await priorityInput.inputValue()) === "1", "恢复后 priority 应回基线值");
+  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "撤销全部后摘要应回到所有修改已保存");
+  assert((await priorityInput.inputValue()) === "1", "撤销后 priority 应回基线值");
 
   // 加入成员走 AsyncCombobox：打开搜索、按模型名精确过滤、选中即加入左栏。
   const candidateName = fixtures.upstreamModelName + "b";
@@ -1517,9 +1517,9 @@ async function assertMemberBoard(page, width, fixtures) {
     await page.keyboard.press("Escape");
   }
 
-  // 收尾：恢复成员编排（若仍有脏态），保证零脏态离开页面。
+  // 收尾：撤销成员编排（若仍有脏态），保证零脏态离开页面。
   if ((await dirtySummary.textContent())?.includes("未保存")) {
-    await page.getByRole("button", { name: "恢复全部" }).first().click();
+    await page.getByRole("button", { name: "撤销全部" }).first().click();
     await page.waitForTimeout(200);
   }
   assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "成员编排专项结束必须回到零脏态");

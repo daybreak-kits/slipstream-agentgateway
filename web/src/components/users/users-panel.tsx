@@ -180,6 +180,11 @@ export function UsersPanel({
     user: UserTreeNode;
     mode: "self" | "descendant";
   } | null>(null);
+  /** 重置他人密码前的确认目标（ADR-053：重置密码不可逆，先写明影响再进入设置新密码）。 */
+  const [passwordConfirmTarget, setPasswordConfirmTarget] = useState<{
+    user: UserTreeNode;
+    mode: "descendant";
+  } | null>(null);
   /** 创建成功返回的一次性初始密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
   const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
     null,
@@ -493,7 +498,14 @@ export function UsersPanel({
               <ActionButton
                 action="resetKey"
                 size="sm"
-                onClick={() => setPasswordTarget({ user, mode: passwordMode })}
+                onClick={() => {
+                  // 重置他人密码会立即作废旧密码并注销其会话；自己的改密需要旧密码，不加确认。
+                  if (passwordMode === "descendant") {
+                    setPasswordConfirmTarget({ user, mode: passwordMode });
+                  } else {
+                    setPasswordTarget({ user, mode: passwordMode });
+                  }
+                }}
               >
                 改密
               </ActionButton>
@@ -819,6 +831,22 @@ export function UsersPanel({
         description="初始密码仅显示一次，请立即复制保存；关闭后不再可见。"
         secret={oneTimeSecret?.secret ?? ""}
         onClose={() => setOneTimeSecret(null)}
+      />
+
+      <ConfirmDialog
+        open={passwordConfirmTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setPasswordConfirmTarget(null);
+        }}
+        title={"重置用户「" + (passwordConfirmTarget?.user.name ?? "") + "」的密码？"}
+        description="将重置 1 个账号的密码：旧密码立即失效，该账号已登录的会话全部注销，需要把新密码告知本人。确认后进入设置新密码。"
+        confirmLabel="重置密码"
+        destructive
+        onConfirm={() => {
+          if (passwordConfirmTarget === null) return;
+          setPasswordTarget(passwordConfirmTarget);
+          setPasswordConfirmTarget(null);
+        }}
       />
 
       <ChangePasswordDialog

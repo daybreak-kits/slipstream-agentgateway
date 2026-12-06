@@ -329,7 +329,7 @@ function SystemField({
       }
       action={dirty ? <StatusBadge tone="warning">已修改</StatusBadge> : undefined}
     >
-      <DirtyField dirty={dirty} onReset={onReset} resetLabel={"恢复" + field.label}>
+      <DirtyField dirty={dirty} onReset={onReset} resetLabel={"撤销" + field.label}>
         {field.kind === "select" ? (
           <Select
             value={value || (field.options[0]?.value ?? "")}

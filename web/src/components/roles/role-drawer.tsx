@@ -204,7 +204,7 @@ export function RoleDrawer({
             <DirtyField
               dirty={isDirtyField("name")}
               onReset={() => resetField("name")}
-              resetLabel="恢复角色名称"
+              resetLabel="撤销角色名称"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="role-name">
@@ -232,7 +232,7 @@ export function RoleDrawer({
             <DirtyField
               dirty={isDirtyField("key")}
               onReset={() => resetField("key")}
-              resetLabel="恢复角色标识"
+              resetLabel="撤销角色标识"
             >
               {isCreate ? (
                 <div className="space-y-1.5">
@@ -262,7 +262,7 @@ export function RoleDrawer({
             <DirtyField
               dirty={isDirtyField("description")}
               onReset={() => resetField("description")}
-              resetLabel="恢复角色描述"
+              resetLabel="撤销角色描述"
             >
               <div className="space-y-1.5">
                 <Label htmlFor="role-description">描述</Label>
@@ -281,7 +281,7 @@ export function RoleDrawer({
             <DirtyField
               dirty={isDirtyField("permissions")}
               onReset={() => resetField("permissions")}
-              resetLabel="恢复权限勾选"
+              resetLabel="撤销权限勾选"
             >
               <div className="space-y-2 border-t border-border pt-3">
                 <div className="flex flex-wrap items-center gap-2">

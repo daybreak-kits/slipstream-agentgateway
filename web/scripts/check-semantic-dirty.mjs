@@ -227,15 +227,19 @@ check("useDirtyFields：返回 dirtyFields/dirtyCount/isDirty/isDirtyField", asy
 });
 
 check(
-  "DirtyField：脏时浅底 + 已修改点 + 恢复该项、无左侧警示线（W7 A 方案）；干净时不渲染标记",
+  "DirtyField：脏时浅底 + 已修改点 + 撤销该项、无左侧警示线（W7 A 方案）；干净时不渲染标记",
   async () => {
     const { DirtyField } = await load("/src/components/ui/dirty-field.tsx");
     const input = createElement("input", { defaultValue: "v", "aria-label": "字段" });
     const dirtyHtml = render(
       createElement(DirtyField, { dirty: true, onReset: () => {}, children: input }),
     );
-    includesAll(dirtyHtml, ["bg-warning-soft", "已修改", "恢复该项", "dirty-marker"], "脏字段标记");
-    expect(dirtyHtml.includes("<svg"), "恢复该项按钮必须带图标");
+    includesAll(dirtyHtml, ["bg-warning-soft", "已修改", "撤销该项", "dirty-marker"], "脏字段标记");
+    expect(dirtyHtml.includes("<svg"), "撤销该项按钮必须带图标");
+    expect(
+      !dirtyHtml.includes("恢复该项") && !dirtyHtml.includes(">恢复<"),
+      "脏字段的「恢复」必须改叫「撤销」（规范 9.4 / 票 97）",
+    );
     expect(
       !dirtyHtml.includes("dirty-bar"),
       "W7 ticket 12：脏字段不得再渲染左侧 2px 警示线（dirty-bar）",
@@ -273,7 +277,11 @@ check(
     );
     expect(!countHtml.includes('aria-hidden="true"'), "有计数时徽章不得对读屏隐藏");
     const summaryHtml = render(createElement(DirtySummary, { count: 2, onResetAll: () => {} }));
-    includesAll(summaryHtml, ["未保存 2 项", "恢复全部"], "底部未保存摘要");
+    includesAll(summaryHtml, ["未保存 2 项", "撤销全部"], "底部未保存摘要");
+    expect(
+      !summaryHtml.includes("恢复全部"),
+      "底部摘要的「恢复全部」必须改叫「撤销全部」（规范 9.4 / 票 97）",
+    );
     includesAll(
       render(createElement(DirtySummary, { count: 2, saving: true })),
       ["保存中"],
@@ -313,7 +321,7 @@ check(
     );
     includesAll(
       footer,
-      ["sticky", "bottom-0", "未保存 2 项", "恢复全部", "保存"],
+      ["sticky", "bottom-0", "未保存 2 项", "撤销全部", "保存"],
       "脏表单底部动作条",
     );
     expect(
@@ -326,6 +334,23 @@ check(
       "进度必须走 ui/spinner，不得手写旋转动画",
     );
     includesAll(dirtySource, ["@/components/ui/spinner", "<Spinner"], "脏表单进度指示器");
+    // 票 97：保存按钮的进行时交给 Button 的 loading（规范 7.3），不再手写 Spinner + 禁用分支。
+    includesAll(
+      dirtySource,
+      ["loading={pending}", "loadingLabel={savingLabel}"],
+      "脏表单保存按钮必须用 Button 的 loading",
+    );
+    expect(
+      !dirtySource.includes("pending ?"),
+      "脏表单保存按钮不得再手写 pending 分支（票 97 / 规范 7.3）",
+    );
+    // 票 97：撤销图标只从项目唯一图标库映射取（规范 7.11）。
+    expect(dirtySource.includes("ACTION_ICONS.undo"), "「撤销」必须用 ACTION_ICONS.undo");
+    expect(
+      !dirtySource.includes('from "lucide-react"'),
+      "页面/组件不得直接 import lucide-react（规范 7.11：图标只从 lib/icons.ts 取）",
+    );
+    expect(!dirtySource.includes("恢复"), "dirty-field.tsx 不应再有「恢复」字样（票 97 / 规范 9.4）");
   },
 );
 
@@ -421,7 +446,7 @@ check("弹窗表单 edit-user-dialog：字段级脏标记 + 语义状态选项 +
   );
 });
 
-check("页面表单 ops_settings：连接地址用脏标记原语 + 恢复 + 底部摘要", () => {
+check("页面表单 ops_settings：连接地址用脏标记原语 + 撤销 + 底部摘要", () => {
   const text = read("src/pages/ops_settings.tsx");
   includesAll(
     text,
@@ -1655,8 +1680,8 @@ check("PublicModelPageView：成员表格新命名、末位兜底与成员脏标
   );
   includesAll(
     memberSection,
-    ['data-slot="dirty-field"', 'data-dirty="true"', "已修改", "恢复成员编排"],
-    "成员段必须有脏标记与恢复入口",
+    ['data-slot="dirty-field"', 'data-dirty="true"', "已修改", "撤销成员编排"],
+    "成员段必须有脏标记与撤销入口",
   );
   const conditional = render(
     createElement(
@@ -1687,7 +1712,7 @@ check("PublicModelPageView：成员表格新命名、末位兜底与成员脏标
 
 check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页编辑器", () => {
   const page = read("src/components/models/public-model-page.tsx");
-  includesAll(page, ["MemberChipFlow", "DirtyField", "恢复成员编排"], "成员段接线");
+  includesAll(page, ["MemberChipFlow", "DirtyField", "撤销成员编排"], "成员段接线");
   expect(!page.includes("MemberBoard"), "单页编辑器不得再用 MemberBoard");
   expect(!page.includes('" · "'), "单页编辑器不得再用「模型名 · 上游名」拼接");
   const models = readModels();

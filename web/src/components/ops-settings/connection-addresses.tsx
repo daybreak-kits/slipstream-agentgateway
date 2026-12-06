@@ -173,7 +173,7 @@ export function ConnectionAddressesTile({
               <DirtyField
                 dirty={dirtyFields.has(field.key)}
                 onReset={() => onReset(field.key)}
-                resetLabel={"恢复" + field.title}
+                resetLabel={"撤销" + field.title}
               >
                 <div className="space-y-1.5">
                   <Input

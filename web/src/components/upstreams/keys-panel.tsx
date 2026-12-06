@@ -5,6 +5,7 @@ import { toast } from "@/lib/notify";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import {
   Dialog,
@@ -533,6 +534,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const [adding, setAdding] = useState(false);
   const [batching, setBatching] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 批量删除密钥不可逆（ADR-053 / 规范 10.3）：先确认并写明影响把数。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [replacing, setReplacing] = useState<UpstreamKey | null>(null);
   const [renaming, setRenaming] = useState<UpstreamKey | null>(null);
   const [renameLabel, setRenameLabel] = useState("");
@@ -720,7 +723,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         size="sm"
         disabled={batchDelete.isPending || selectedCount >= keys.length}
         title={selectedCount >= keys.length ? "至少保留一把密钥，先新增一把再删除" : undefined}
-        onClick={() => batchDelete.mutate()}
+        onClick={() => setBatchDeleteOpen(true)}
       >
         <DeleteIcon className="h-3.5 w-3.5" /> 删除选中 {selectedCount} 把
       </Button>
@@ -870,6 +873,20 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={"删除选中的 " + selectedCount + " 把密钥？"}
+        description={
+          "将从该上游删除这 " +
+          selectedCount +
+          " 把密钥：使用这些密钥的上游请求会失败，删除后不可恢复；上游至少保留一把密钥。"
+        }
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => batchDelete.mutate()}
+      />
 
       {renameGuard.confirmNode}
     </div>

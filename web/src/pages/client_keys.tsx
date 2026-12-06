@@ -9,6 +9,7 @@ import { RenameKeyDialog } from "@/components/keys/rename-key-dialog";
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
@@ -41,8 +42,8 @@ function keyRowTone(key: ApiKey): TableRowTone | undefined {
 
 /**
  * 连接密钥（ADR-023）：掩码常驻、明文只经审计化 reveal 取回；
- * 充值入口移到用户管理，每用户最多 50 把。启停可逆不弹确认，
- * 重置（rotate）与删除走危险操作确认。
+ * 充值入口移到用户管理，每用户最多 50 把。启停可逆不弹确认；重置（rotate）
+ * 会作废旧密钥材料，属于不可逆操作，先弹普通确认并写明影响（ADR-053 / 规范 10.3）。
  */
 export function ClientKeysPage() {
   const queryClient = useQueryClient();
@@ -75,6 +76,8 @@ export function ClientKeysPage() {
   });
 
   const [renameTarget, setRenameTarget] = useState<ApiKey | null>(null);
+  /** 重置密钥的确认目标（ADR-053：重置属于不可逆操作，先确认再提交）。 */
+  const [resetTarget, setResetTarget] = useState<ApiKey | null>(null);
   /** rotate 返回的新明文：仅弹窗存活期可见，关闭即不再持有 */
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
   /** 签发（W6 流程 2 补口）：弹窗与一次性明文都在共享组件里，本页只开关。 */
@@ -219,7 +222,7 @@ export function ClientKeysPage() {
             <ActionButton action="rename" size="sm" onClick={() => setRenameTarget(key)}>
               改名
             </ActionButton>
-            <ActionButton action="resetKey" size="sm" onClick={() => rotate.mutate(key.id)}>
+            <ActionButton action="resetKey" size="sm" onClick={() => setResetTarget(key)}>
               重置
             </ActionButton>
             <ActionButton action="delete" size="sm" onClick={() => deleteKey.mutate(key.id)}>
@@ -384,6 +387,20 @@ export function ClientKeysPage() {
             name,
             ...(renameTarget.version !== undefined ? { version: renameTarget.version } : {}),
           });
+        }}
+      />
+
+      <ConfirmDialog
+        open={resetTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null);
+        }}
+        title={"重置「" + (resetTarget?.name ?? "未命名密钥") + "」的密钥？"}
+        description="将重置 1 把密钥的密钥材料：旧材料立即失效，使用它的客户端会收到 401；新密钥只显示一次，关闭后不再可见。此操作不可逆。"
+        confirmLabel="重置密钥"
+        destructive
+        onConfirm={() => {
+          if (resetTarget !== null) rotate.mutate(resetTarget.id);
         }}
       />
 
