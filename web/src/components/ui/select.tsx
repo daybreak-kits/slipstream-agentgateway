@@ -72,7 +72,7 @@ const SelectContent = React.forwardRef<
       data-slot="floating-layer"
       className={cn(
         // 下拉属于轻浮层：dropdown 档层级 + 中档阴影（规范 5.3 / 5.4），圆角走 control 档（规范 5.1）。
-        "relative z-[var(--z-dropdown)] max-h-[var(--radix-select-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-control border bg-surface text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-select-content-transform-origin)]",
+        "relative z-[var(--z-dropdown)] max-h-[var(--radix-select-content-available-height)] min-w-32 overflow-y-auto overflow-x-hidden rounded-control border bg-surface text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-select-content-transform-origin)]",
         position === "popper" &&
           "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
         className,
@@ -141,6 +141,62 @@ const SelectSeparator = React.forwardRef<
   />
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
+
+/** 下拉选项（分组组合件用，和 SelectItem 同值域）。 */
+export interface SelectOptionItem {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+/** 一组下拉选项；组名渲染成不可选的分组标题。 */
+export interface SelectOptionGroup {
+  label: string;
+  options: readonly SelectOptionItem[];
+}
+
+function OptionItems({ options }: { options: readonly SelectOptionItem[] }) {
+  return options.map((option) => (
+    <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+      {option.label}
+    </SelectItem>
+  ));
+}
+
+/**
+ * 分组下拉内容（W13 票 102，规范 7.9：分组下拉由 Select 原语实现，页面不手写）：
+ * 先渲染不分组的引导项（如「全部状态」），其后每组一个 SelectGroup + SelectLabel。
+ * 下拉的打开/关闭/键盘/浮层职责仍在 SelectContent，组名只是视觉分组，不进入选项值域。
+ */
+export function GroupedSelectContent({
+  leading,
+  groups,
+  className,
+}: {
+  leading?: readonly SelectOptionItem[];
+  groups: readonly SelectOptionGroup[];
+  className?: string;
+}) {
+  return (
+    <SelectContent className={className}>
+      {leading && leading.length > 0 ? <OptionItems options={leading} /> : null}
+      {groups.map((group, index) => (
+        <React.Fragment key={group.label}>
+          {index > 0 || (leading !== undefined && leading.length > 0) ? <SelectSeparator /> : null}
+          <SelectGroup>
+            <SelectLabel
+              data-slot="select-group-label"
+              className="px-2 py-1.5 text-2xs font-medium text-faint"
+            >
+              {group.label}
+            </SelectLabel>
+            <OptionItems options={group.options} />
+          </SelectGroup>
+        </React.Fragment>
+      ))}
+    </SelectContent>
+  );
+}
 
 export {
   Select,

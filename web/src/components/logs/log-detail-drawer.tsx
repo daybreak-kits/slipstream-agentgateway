@@ -25,9 +25,11 @@ import { queryOptions } from "@/lib/query-options";
 import { formatDateTime } from "@/lib/time";
 import type { IntervalTimezone } from "@/lib/time";
 
-import { statusLabel, statusTone, upstreamLabel } from "./format";
+import { upstreamLabel } from "./format";
 import { rowErrorText } from "./error-summary";
+import { LogStatusBadge } from "./log-status-badge";
 import { RequestAttemptChain } from "./request-attempt-chain";
+import { resultKindText } from "./result-kind";
 import type { LogDetail, LogRow } from "./types";
 import { useLogAttempts } from "./use-log-attempts";
 
@@ -114,7 +116,16 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
     ["首字（TTFT）", fmtSeconds(view.time_to_first_token_ms)],
     ["吞吐", view.throughput_tps ? fmtThroughput(view.throughput_tps) + " 词元/s" : "-"],
     ["流式", view.is_stream ? "是" : "否"],
-    ["状态码", <Badge tone={statusTone(view.http_status)}>{statusLabel(view.http_status)}</Badge>],
+    [
+      "状态码",
+      <LogStatusBadge status={view.http_status} resultKind={view.result_kind} />,
+    ],
+    [
+      "结果分类",
+      <span data-slot="detail-result-kind" title="按根因归类（ADR-053）：超时、客户端断开、上游错误；未命中已知样例的显示未归类">
+        {resultKindText(view.result_kind)}
+      </span>,
+    ],
   ];
 
   const usageFields: Array<[string, ReactNode]> = [
@@ -154,7 +165,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
 
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={statusTone(view.http_status)}>{statusLabel(view.http_status)}</Badge>
+            <LogStatusBadge status={view.http_status} resultKind={view.result_kind} />
             <span className="text-sm font-medium text-title">{view.requested_model || "-"}</span>
             <span className="text-faint">→</span>
             <span className="text-sm text-body">{upstreamLabel(view)}</span>
@@ -195,6 +206,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
             eventId={view.event_id}
             hasAttempts={row.has_attempts}
             totalDurationMs={view.duration_ms}
+            resultKind={view.result_kind}
           />
 
           {showMoney ? (
@@ -301,11 +313,14 @@ function TraceChainSection({
   eventId,
   hasAttempts,
   totalDurationMs,
+  resultKind,
 }: {
   eventId: string;
   /** 列表行的 has_attempts：false 时无需再请求，直接给出降级文案。 */
   hasAttempts?: boolean;
   totalDurationMs?: number;
+  /** 请求级结果分类：链头显示分类，链内每一跳显示该跳的派生分类与报错原文。 */
+  resultKind?: string;
 }) {
   const attemptsQuery = useLogAttempts(eventId, hasAttempts !== false);
   const attempts = attemptsQuery.data?.attempts ?? [];
@@ -325,7 +340,11 @@ function TraceChainSection({
           {attemptsQuery.error instanceof Error ? attemptsQuery.error.message : "未知错误"}
         </p>
       ) : (
-        <RequestAttemptChain attempts={attempts} totalDurationMs={totalDurationMs} />
+        <RequestAttemptChain
+          attempts={attempts}
+          totalDurationMs={totalDurationMs}
+          resultKind={resultKind}
+        />
       )}
     </CollapsibleSection>
   );
