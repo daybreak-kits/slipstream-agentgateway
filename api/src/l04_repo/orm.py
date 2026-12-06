@@ -446,6 +446,11 @@ class GatewayUsageEventORM(Base):
     cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(Text, default="")
+    # W13 ticket 101 / ADR-053: 这一次请求为什么失败，按根因只有一个答案：
+    # timeout / client_abort / upstream_error，空串是「不归类」。入库时按
+    # l05_service.log_result 的规则算好；查询侧只按存好的值筛（尝试记录有保留期，
+    # 且筛选要排在分页前面，不能现算）。历史行由迁移 0012 加列后跑一次回填。
+    result_kind: Mapped[str] = mapped_column(String(16), default="")
     # W10 review-12: an AG client-auth failure is a gateway fact, not usage.
     # It stays in this append-only table (idempotent by event_id) but the usage
     # log list excludes it; the dedicated auth-failure view reads it directly.
@@ -473,6 +478,10 @@ class GatewayUsageEventORM(Base):
         # Auth failures are a separate, newest-first audit stream; the flag is
         # highly selective, so the composite index keeps that list cheap.
         Index("ix_gateway_usage_events_auth_started", "is_auth_failure", "started_at_ms"),
+        # W13 ticket 101: the log list's result: filter is equality on the class
+        # followed by the started_at ordering, so the class leads the index.
+        # Created by migration 0012, declared here so autogenerate does not drop it.
+        Index("ix_gateway_usage_events_result_started", "result_kind", "started_at_ms"),
         # W10 ticket 47 丙-2: 我的花费 filters a window and, for any scoped
         # viewer, equality on the charged user; the composite index turns each
         # visible user into one range seek instead of a window scan. Created by
