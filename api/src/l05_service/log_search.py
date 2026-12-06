@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -174,9 +174,13 @@ def log_item(
         "cache_ratio": log_facts.cache_ratio(row),
         "throughput_tps": _throughput_tps(row, is_stream=stream),
         "is_stream": stream,
-        # A classified failure counts even when the row carries no error text: a
-        # client abort leaves the text on the attempt chain, not on the event.
-        "has_error": bool(error) or bool(result_kind),
+        # The same predicate as the has_error filter and the status counts
+        # (log_query.is_failed_row): error text, result class, or http_status >= 400.
+        # A classified failure counts even without text on the event row, and a
+        # 4xx/5xx counts even when the adapter stored no text at all.
+        "has_error": log_query.is_failed_row(
+            http_status=row.http_status, error=error, result_kind=result_kind
+        ),
         "result_kind": result_kind,
         "has_payload": bool(row.has_payload),
         "error": error,
@@ -352,19 +356,11 @@ def status_filter_counts(
     if count.capped:
         return None
     http_status = func.coalesce(GatewayUsageEventORM.http_status, 0)
-    failed = or_(
-        GatewayUsageEventORM.error != "",
-        GatewayUsageEventORM.http_status >= 400,
-        GatewayUsageEventORM.result_kind != "",
-    )
-    succeeded = and_(
-        GatewayUsageEventORM.error == "",
-        GatewayUsageEventORM.http_status < 400,
-        GatewayUsageEventORM.result_kind == "",
-    )
+    # Same predicate as the list's has_error filter and the row field, so the
+    # status control's error/ok numbers agree with what the list returns.
     expressions = {
-        "error": func.sum(case((failed, 1), else_=0)),
-        "ok": func.sum(case((succeeded, 1), else_=0)),
+        "error": func.sum(case((log_query.failed_request_clause(), 1), else_=0)),
+        "ok": func.sum(case((log_query.succeeded_request_clause(), 1), else_=0)),
         "2xx": func.sum(case((and_(http_status >= 200, http_status < 300), 1), else_=0)),
         "4xx": func.sum(case((and_(http_status >= 400, http_status < 500), 1), else_=0)),
         "5xx": func.sum(case((and_(http_status >= 500, http_status < 600), 1), else_=0)),

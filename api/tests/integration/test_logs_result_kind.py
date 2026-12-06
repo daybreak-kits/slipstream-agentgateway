@@ -18,7 +18,7 @@ from tests import dialect
 
 from l02_domain.models import RequestAttempt, UsageAttemptFact, UsageEvent
 from l04_repo.base import init_db
-from l04_repo.orm import GatewayUsageEventORM
+from l04_repo.orm import GatewayUsageEventORM, RequestAttemptORM
 from l05_service.attempts import record_attempts
 from l05_service.log_result import (
     RESULT_CLIENT_ABORT,
@@ -28,6 +28,7 @@ from l05_service.log_result import (
     classify_log_result,
 )
 from l05_service.usage_ingest import ingest_usage_events
+from l06_api.list_support import FILTER_COUNT_ALL_KEY
 
 API_ROOT = Path(__file__).resolve().parents[2]
 BACKFILL = API_ROOT / "scripts" / "backfill_log_result_kind.py"
@@ -258,6 +259,48 @@ def test_the_all_errors_filter_counts_the_three_classes(client, engine_and_sessi
     assert set(succeeded) == {"evt_ok"}
 
 
+def test_the_has_error_field_uses_the_same_predicate_as_the_filter(client, engine_and_sessionmaker):
+    """W13 票 101 收尾：行字段 has_error 与 has_error 筛选、状态计数是同一个谓词。
+
+    票 53 的旧口径里字段只表示「有报错原文」，筛选却还把 4xx/5xx 算成失败；
+    W13 统一成「原文非空 / 结果分类非空 / 响应状态 ≥ 400 任一」。
+    """
+    _, factory = engine_and_sessionmaker
+    _seed(
+        factory,
+        [
+            _event("evt_ok", status=200),
+            _event("evt_text", status=200, error="boom"),
+            # 4xx/5xx 没有适配器原文：旧字段口径说 false，却是失败请求。
+            _event("evt_429_textless", status=429),
+            _event("evt_500_textless", status=500),
+            # 客户端断开：原文只在尝试链上，事件行上既没有状态码也没有原文。
+            _event(
+                "evt_abort_textless",
+                status=0,
+                correlation_key="tr_abort_textless",
+                attempt_facts=(_attempt_fact(error=ABORT_TEXT_18),),
+            ),
+            _event("evt_zero", status=0),
+        ],
+    )
+    failed_ids = {"evt_text", "evt_429_textless", "evt_500_textless", "evt_abort_textless"}
+    items = _items(client)
+    assert {event_id for event_id, item in items.items() if item["has_error"]} == failed_ids
+    # 字段不等于「有原文」：429 那行字段为真而 error 仍是空串。
+    assert items["evt_429_textless"]["error"] == ""
+
+    # 字段与筛选两个方向都等价，不是各算各的。
+    assert set(_items(client, {"has_error": "true"})) == failed_ids
+    assert set(_items(client, {"has_error": "false"})) == set(items) - failed_ids
+
+    # 状态下拉的失败/成功计数与同一个谓词一致（票 103 的计数）。
+    counts = client.get("/api/v1/logs/filter-counts").json()["groups"][0]["counts"]
+    assert counts[FILTER_COUNT_ALL_KEY] == len(items)
+    assert counts["error"] == len(failed_ids)
+    assert counts["ok"] == len(items) - len(failed_ids)
+
+
 def test_the_result_token_filters_the_list(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _three_classes(factory)
@@ -410,6 +453,8 @@ def test_the_backfill_classifies_history_and_changes_nothing_on_a_second_run(
         "evt_h_bare": "",
     }
     assert first.updated == 3
+    # 默认口径只补空值：这一遍没有已分类的行，保留数为 0。
+    assert first.preserved == 0
     assert first.counts == {
         "": 1,
         RESULT_TIMEOUT: 1,
@@ -422,8 +467,11 @@ def test_the_backfill_classifies_history_and_changes_nothing_on_a_second_run(
     with factory() as session:
         second = module.backfill(session)
     assert second.updated == 0
+    # 已分类的 3 行不重算、不覆盖，但仍按库里存的值计入四类统计（票 101 回执第 5 条）。
+    assert second.preserved == 3
     assert second.counts == first.counts
-    assert second.unmatched == first.unmatched
+    # 这一遍没有写任何行，所以没有新的「对不上样例」原文要报告。
+    assert second.unmatched == {}
 
 
 def test_the_backfill_command_runs_against_a_database_url_and_exits_zero():
@@ -462,3 +510,96 @@ def test_the_backfill_command_exits_non_zero_when_the_database_is_unreachable():
         check=False,
     )
     assert completed.returncode != 0, completed.stdout
+
+
+def test_the_default_backfill_keeps_a_classified_row_and_all_recalculates_it(
+    engine_and_sessionmaker,
+):
+    """默认只补空值，不覆盖已分类的行；--all 才全量重算（票 101 回执第 5 条）。"""
+    _, factory = engine_and_sessionmaker
+    _seed_history(factory)
+    module = _load_backfill()
+    with factory() as session:
+        module.backfill(session)
+    # 把一行改错，模拟「升级基座网关之后要修错」。
+    with factory() as session:
+        row = session.get(GatewayUsageEventORM, "evt_h_timeout")
+        assert row is not None
+        row.result_kind = RESULT_UPSTREAM_ERROR
+        session.commit()
+
+    with factory() as session:
+        default_run = module.backfill(session)
+    assert _kinds(factory)["evt_h_timeout"] == RESULT_UPSTREAM_ERROR
+    assert default_run.updated == 0
+    assert default_run.preserved == 3
+
+    with factory() as session:
+        full_run = module.backfill(session, recalculate_all=True)
+    assert _kinds(factory)["evt_h_timeout"] == RESULT_TIMEOUT
+    assert full_run.updated == 1
+    assert full_run.preserved == 0
+
+
+def test_the_default_backfill_never_rolls_a_classified_row_back_to_empty(
+    engine_and_sessionmaker,
+):
+    """尝试链有保留期：链被清掉后，默认口径不能把已分类的行算回空串。"""
+    _, factory = engine_and_sessionmaker
+    _seed_history(factory)
+    module = _load_backfill()
+    with factory() as session:
+        module.backfill(session)
+    # 保留期到期：尝试链被清理，分类依据只剩请求自己那一行。
+    with factory() as session:
+        session.query(RequestAttemptORM).delete()
+        session.commit()
+
+    with factory() as session:
+        kept = module.backfill(session)
+    kinds = _kinds(factory)
+    assert kinds["evt_h_timeout"] == RESULT_TIMEOUT
+    assert kinds["evt_h_abort"] == RESULT_CLIENT_ABORT
+    assert kept.updated == 0
+    assert kept.preserved == 3
+
+    # --all 会把这两类算回不归类——这是显式全量重算已知的代价，默认口径不碰。
+    with factory() as session:
+        module.backfill(session, recalculate_all=True)
+    assert _kinds(factory)["evt_h_timeout"] == ""
+    assert _kinds(factory)["evt_h_abort"] == ""
+
+
+def test_the_backfill_cli_defaults_to_filling_only_empty_rows() -> None:
+    """帮助文本写清两个口径；--all 显式打开全量重算。"""
+    module = _load_backfill()
+    assert module.parse_args([]).recalculate_all is False
+    assert module.parse_args(["--all"]).recalculate_all is True
+    completed = subprocess.run(
+        [sys.executable, str(BACKFILL), "--help"],
+        cwd=str(API_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "只补" in completed.stdout
+    assert "--all" in completed.stdout
+
+
+def test_the_backfill_command_recalculates_classified_rows_with_all() -> None:
+    with dialect.empty_control_plane_engine() as engine:
+        init_db(engine)
+        factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
+        _seed_history(factory)
+        url = engine.url.render_as_string(hide_password=False)
+        for extra in ([], ["--all"]):
+            completed = subprocess.run(
+                [sys.executable, str(BACKFILL), "--database-url", url, *extra],
+                cwd=str(API_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert completed.returncode == 0, completed.stderr
+        assert _kinds(factory)["evt_h_timeout"] == RESULT_TIMEOUT
