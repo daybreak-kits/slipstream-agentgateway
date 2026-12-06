@@ -32,10 +32,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { serverSortParam } from "@/lib/table-server";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
@@ -45,6 +47,14 @@ import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UpstreamModel } from "@/types";
 
 /** 周期冷却窗口语义增强（窗口期内启用=仅跳过当前窗口）待后端合入；本页文案按现行为描述。 */
+/** 状态筛选（票 103：选项后带命中条数）；「全部状态」= 不按启停过滤。 */
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "enabled", label: "启用" },
+  { value: "disabled", label: "关闭" },
+];
+const STATUS_FILTER_VALUES: readonly string[] = STATUS_OPTIONS.map((option) => option.value);
+
 const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
 
@@ -72,19 +82,31 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除上游模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
-  // 票 93（规范 6.7 / 13）：搜索、类型筛选、排序、页码、每页条数都进 URL。
+  // 票 93（规范 6.7 / 13）：搜索、类型筛选、排序、页码、每页条数都进 URL；
+  // 票 103 补状态筛选（选项带命中条数），默认「全部状态」= 不按启停过滤。
   const listState = useListUrlState({
-    filterDefaults: { q: "", type: SELECT_ALL_VALUE },
+    filterDefaults: { q: "", type: SELECT_ALL_VALUE, status: "all" },
+    filterValues: { status: STATUS_FILTER_VALUES },
     pageSizeOptions: PAGE_SIZE_OPTIONS,
     sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
   });
   const search = listState.filters.q;
   const typeValue = listState.filters.type;
+  const status = listState.filters.status;
   const { offset, pageSize, sort } = listState;
   const sortParam = serverSortParam(sort);
-  // 服务端列表（票 53）：搜索/类型筛选/排序/翻页都进请求，页面只拿当前页。
+  // 状态命中数（票 103）：后端按状态分组、保留关键词与类型；与列表分开请求，不阻塞列表。
+  const statusCounts = useFilterCounts({
+    queryKey: ["upstream-models", "filter-counts", search, typeValue],
+    load: () =>
+      controlPlane.models.upstreamModelFilterCounts({
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(typeValue === SELECT_ALL_VALUE ? {} : { modelType: typeValue }),
+      }),
+  });
+  // 服务端列表（票 53）：搜索/类型筛选/状态筛选/排序/翻页都进请求，页面只拿当前页。
   const q = useQuery({
-    queryKey: ["upstream-models", search, typeValue, offset, pageSize, sortParam],
+    queryKey: ["upstream-models", search, typeValue, status, offset, pageSize, sortParam],
     placeholderData: keepPreviousData,
     ...queryOptions.poll("standard", "list"),
     queryFn: async () =>
@@ -93,7 +115,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         offset,
         ...(search.trim() === "" ? {} : { q: search.trim() }),
         ...(sortParam === undefined ? {} : { sort: sortParam }),
-        filters: typeValue === SELECT_ALL_VALUE ? {} : { model_type: typeValue },
+        filters: {
+          ...(typeValue === SELECT_ALL_VALUE ? {} : { model_type: typeValue }),
+          ...(status === "all" ? {} : { enabled: status === "enabled" }),
+        },
       }),
   });
   const qUpstreams = useQuery({
@@ -505,6 +530,13 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
       onRemove: () => listState.setFilter("type", SELECT_ALL_VALUE),
     });
   }
+  if (status !== "all") {
+    activeTags.push({
+      key: "status",
+      label: "状态：" + (STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status),
+      onRemove: () => listState.setFilter("status", "all"),
+    });
+  }
   const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   // W11 票86 一屏布局：说明行固定，模型表吃剩余高度并在表体内部滚动（分页贴底）。
@@ -536,6 +568,18 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           onChange: (value) => listState.setFilter("type", value),
           options: MODEL_TYPES,
         }}
+        filters={
+          <FilterSelect
+            value={status}
+            onValueChange={(value) => listState.setFilter("status", value)}
+            options={STATUS_OPTIONS}
+            counts={statusCounts}
+            countGroup="enabled"
+            allValue="all"
+            label="按模型状态筛选"
+            className="h-8 w-28"
+          />
+        }
         server={{
           offset,
           pageSize,
@@ -547,7 +591,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           search,
           onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索模型名或上游",
-          hasActiveFilters: search.trim() !== "" || typeValue !== SELECT_ALL_VALUE,
+          hasActiveFilters:
+            search.trim() !== "" || typeValue !== SELECT_ALL_VALUE || status !== "all",
           onOffsetChange: (nextOffset) =>
             listState.setPage(Math.floor(nextOffset / pageSize) + 1),
           onPageSizeChange: listState.setPageSize,

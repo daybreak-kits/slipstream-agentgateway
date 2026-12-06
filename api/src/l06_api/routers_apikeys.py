@@ -20,7 +20,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import ApiKeyORM, UserORM
+from l04_repo.orm import AdminRoleORM, ApiKeyORM, UserORM
 from l04_repo.paging import CappedCount
 from l05_service import audit, auth, balances, client_keys, crud, rbac, roles, user_tree
 from l05_service.concurrency import bump, require_version
@@ -28,6 +28,9 @@ from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
+    FILTER_COUNT_ALL_KEY,
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
@@ -244,6 +247,67 @@ def create_user(
     return body
 
 
+#: User statuses the console offers as the finite-set status filter (W13 ticket 103).
+USER_STATUS_VALUES = ("active", "disabled", "deleted")
+
+
+def _list_user_filters(
+    session: Session,
+    principal: auth.Principal,
+    *,
+    q: str,
+    parent_user_id: str,
+) -> tuple[list, bool]:
+    """WHERE clauses shared by the user list and its filter-counts endpoint.
+
+    Returns (clauses, visible); visible=False means this caller may see no user at
+    all, so the list answers an empty page and every count is a measured zero. The
+    status and role dimensions are absent on purpose: an option count drops only
+    its own dimension and keeps the other one applied (ADR-053 / spec 6.7).
+    """
+    filters: list = []
+    visible = user_tree.visible_ids(session, principal)
+    if visible is not None:
+        if not visible:
+            return [], False
+        filters.append(UserORM.id.in_(visible))
+    clause = keyword_clause([UserORM.name, UserORM.username], q)
+    if clause is not None:
+        filters.append(clause)
+    if parent_user_id:
+        filters.append(UserORM.parent_user_id == parent_user_id)
+    return filters, True
+
+
+def _list_key_filters(
+    session: Session,
+    principal: auth.Principal,
+    *,
+    q: str,
+    user_id: str,
+) -> tuple[list, bool]:
+    """WHERE clauses shared by the key list and its filter-counts endpoint.
+
+    Same subtree rule as the user routes; a user_id outside the caller's visible
+    set is 403 here too, so a count can never say anything the list would refuse
+    to show. The status dimension is absent on purpose (ADR-053).
+    """
+    filters: list = []
+    visible = user_tree.visible_ids(session, principal)
+    if visible is not None:
+        if not visible:
+            return [], False
+        filters.append(ApiKeyORM.user_id.in_(visible))
+    clause = keyword_clause([ApiKeyORM.name, ApiKeyORM.prefix], q)
+    if clause is not None:
+        filters.append(clause)
+    if user_id:
+        if visible is not None and user_id not in visible:
+            raise AppError(ErrorCode.FORBIDDEN, "无权查看该用户的密钥")
+        filters.append(ApiKeyORM.user_id == user_id)
+    return filters, True
+
+
 @router.get(
     "/api/v1/users",
     response_model=ListEnvelope[UserOut],
@@ -273,23 +337,18 @@ def list_users(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    statement = select(UserORM)
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return ListEnvelope(
-                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
-            )
-        statement = statement.where(UserORM.id.in_(visible))
-    clause = keyword_clause([UserORM.name, UserORM.username], q)
-    if clause is not None:
-        statement = statement.where(clause)
+    filters, visible = _list_user_filters(
+        session, principal, q=q, parent_user_id=parent_user_id
+    )
+    if not visible:
+        return ListEnvelope(
+            **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+        )
+    statement = select(UserORM).where(*filters)
     if role:
         statement = statement.where(UserORM.role == role)
     if status:
         statement = statement.where(UserORM.status == status)
-    if parent_user_id:
-        statement = statement.where(UserORM.parent_user_id == parent_user_id)
     count = exact_count(session, statement)
     statement = order_by_stable(
         statement,
@@ -303,6 +362,63 @@ def list_users(
     key_counts = _key_counts(session, [row.id for row in rows])
     items = [_user_body(session, row, tree, key_counts) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get(
+    "/api/v1/users/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("users:read"))],
+)
+def user_filter_counts(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("users:read")),
+    q: str = "",
+    parent_user_id: str = "",
+    role: str = "",
+    status: str = "",
+) -> FilterCountsOut:
+    """Status and role hit counts for the user list (W13 ticket 103).
+
+    One GROUP BY (role, status) under the same scope and keyword filters the list
+    uses: the status group keeps the selected role filter, and the role group
+    keeps the selected status filter, because each number is "this option only,
+    every other filter stays applied" (ADR-053 / spec 6.7). Every offered option
+    is filled in - zero is measured, not guessed - and roles come from the role
+    dictionary so a role nobody holds reads 0 instead of disappearing.
+    """
+    filters, visible = _list_user_filters(
+        session, principal, q=q, parent_user_id=parent_user_id
+    )
+    status_counts: dict[str, int] = {value: 0 for value in USER_STATUS_VALUES}
+    role_counts: dict[str, int] = {}
+    if visible:
+        rows = session.execute(
+            select(UserORM.role, UserORM.status, func.count())
+            .where(*filters)
+            .group_by(UserORM.role, UserORM.status)
+        ).all()
+        for raw_role, row_status, count in rows:
+            hits = int(count)
+            # role 列可空（历史数据）；空角色单独成桶，不丢命中数，也不冒充任何角色。
+            row_role = raw_role or ""
+            if not role or row_role == role:
+                status_counts[row_status] = status_counts.get(row_status, 0) + hits
+            if not status or row_status == status:
+                role_counts[row_role] = role_counts.get(row_role, 0) + hits
+    for role_key in session.scalars(select(AdminRoleORM.key)).all():
+        role_counts.setdefault(role_key, 0)
+    status_counts[FILTER_COUNT_ALL_KEY] = sum(
+        count for value, count in status_counts.items() if value != FILTER_COUNT_ALL_KEY
+    )
+    role_counts[FILTER_COUNT_ALL_KEY] = sum(
+        count for role_key, count in role_counts.items() if role_key != FILTER_COUNT_ALL_KEY
+    )
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(key="status", counts=status_counts),
+            FilterCountGroupOut(key="role", counts=role_counts),
+        ]
+    )
 
 
 @router.get(
@@ -608,21 +724,12 @@ def list_keys(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    statement = select(ApiKeyORM)
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return ListEnvelope(
-                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
-            )
-        statement = statement.where(ApiKeyORM.user_id.in_(visible))
-    clause = keyword_clause([ApiKeyORM.name, ApiKeyORM.prefix], q)
-    if clause is not None:
-        statement = statement.where(clause)
-    if user_id:
-        if visible is not None and user_id not in visible:
-            raise AppError(ErrorCode.FORBIDDEN, "无权查看该用户的密钥")
-        statement = statement.where(ApiKeyORM.user_id == user_id)
+    filters, visible = _list_key_filters(session, principal, q=q, user_id=user_id)
+    if not visible:
+        return ListEnvelope(
+            **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+        )
+    statement = select(ApiKeyORM).where(*filters)
     if status:
         statement = statement.where(ApiKeyORM.status == status)
     count = exact_count(session, statement)
@@ -643,6 +750,39 @@ def list_keys(
             offset=off,
         )
     )
+
+
+@router.get(
+    "/api/v1/api-keys/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("apikeys:read"))],
+)
+def key_filter_counts(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("apikeys:read")),
+    q: str = "",
+    user_id: str = "",
+) -> FilterCountsOut:
+    """Per-status hit counts for the client-key list (W13 ticket 103).
+
+    One GROUP BY status under the same scope, keyword and user_id filters the list
+    uses; the status condition itself is dropped. Declared before the parametrized
+    route so "filter-counts" is never read as a key id.
+    """
+    filters, visible = _list_key_filters(session, principal, q=q, user_id=user_id)
+    rows = (
+        session.execute(
+            select(ApiKeyORM.status, func.count()).where(*filters).group_by(ApiKeyORM.status)
+        ).all()
+        if visible
+        else []
+    )
+    counts = {FILTER_COUNT_ALL_KEY: sum(int(count) for _, count in rows)}
+    counts.update({key_status: int(count) for key_status, count in rows})
+    # Every offered status is present; a zero is measured, not a missing answer.
+    for known in client_keys.KEY_STATUSES:
+        counts.setdefault(known, 0)
+    return FilterCountsOut(groups=[FilterCountGroupOut(key="status", counts=counts)])
 
 
 @router.get(

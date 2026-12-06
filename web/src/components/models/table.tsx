@@ -88,6 +88,8 @@ interface ModelsTableProps<T> {
     onChange: (value: string) => void;
     options: Array<{ value: string; label: string }>;
   };
+  /** 类型下拉之后的其它有限集合筛选（票 103：状态等，选项带命中条数） */
+  filters?: ReactNode;
   /** 筛选行尾内容（批量操作按钮组），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
   /** 已选筛选条件标签（票 92 公共件 FilterTags）：渲染在工具条与表体之间（规范 6.7）。 */
@@ -163,6 +165,7 @@ export function ModelsTable<T>({
   onSearchChange,
   searchPlaceholder,
   typeFilter,
+  filters,
   toolbarEnd,
   filterTags,
   emptyText,
@@ -274,6 +277,7 @@ export function ModelsTable<T>({
             </SelectContent>
           </Select>
         ) : null}
+        {filters}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {toolbarEnd}
           <DropdownMenu>

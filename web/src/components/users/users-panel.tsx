@@ -8,23 +8,19 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtMoney } from "@/lib/format";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
+import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UserTreeNode } from "@/types";
 
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
@@ -62,6 +58,9 @@ const STATUS_OPTIONS: Array<{ value: FinalStatus; label: string }> = [
   { value: "disabled", label: "关闭" },
   { value: "deleted", label: "已删除" },
 ];
+
+/** 角色筛选的「全部角色」项（URL 里用空串表示不限角色，保持 ?role= 旧入口不变）。 */
+const ALL_ROLE_OPTION = { value: SELECT_ALL_VALUE, label: "全部角色" };
 
 /** W6 ticket 11（user story 43）：关闭/已删除用户行微灰（--neutral-soft）。
  * 模块作用域：组件内每次渲染新建函数会让 DataTable 的数据 memo 失效（autoReset 循环）。 */
@@ -169,6 +168,24 @@ export function UsersPanel({
                 ...(filters.status === "all" ? {} : { status: filters.status }),
               },
             }),
+      }),
+  });
+  // 状态与角色的命中数（票 103）：后端一次分组查询分别算「固定另一维度 + 关键词」的条数；
+  // 只在列表视图显示，树视图不请求。计数没回来时下拉只是不显示数字。
+  const filterCounts = useFilterCounts({
+    queryKey: [
+      "admin-users-list",
+      "filter-counts",
+      filters.q,
+      roleFilter ?? "",
+      filters.status,
+    ],
+    enabled: view === "list",
+    load: () =>
+      controlPlane.users.filterCounts({
+        ...(filters.q.trim() === "" ? {} : { q: filters.q.trim() }),
+        ...(roleFilter === null ? {} : { role: roleFilter }),
+        ...(filters.status === "all" ? {} : { status: filters.status }),
       }),
   });
   const [editing, setEditing] = useState<UserTreeNode | null>(null);
@@ -711,21 +728,33 @@ export function UsersPanel({
                   searchPlaceholder: "搜索用户名 / 登录帐户",
                   searchGrow: true,
                   toolbar: (
-                    <Select
-                      value={filters.status}
-                      onValueChange={(value) => listState.setFilter("status", value)}
-                    >
-                      <SelectTrigger className="w-28" aria-label="用户状态">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STATUS_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <>
+                      <FilterSelect
+                        value={filters.status}
+                        onValueChange={(value) => listState.setFilter("status", value)}
+                        options={STATUS_OPTIONS}
+                        counts={filterCounts}
+                        countGroup="status"
+                        allValue="all"
+                        label="用户状态"
+                        className="w-28"
+                      />
+                      <FilterSelect
+                        value={roleFilter ?? SELECT_ALL_VALUE}
+                        onValueChange={(value) =>
+                          listState.setFilter("role", value === SELECT_ALL_VALUE ? "" : value)
+                        }
+                        options={[
+                          ALL_ROLE_OPTION,
+                          ...roleOptions.map((role) => ({ value: role.key, label: role.name })),
+                        ]}
+                        counts={filterCounts}
+                        countGroup="role"
+                        allValue={SELECT_ALL_VALUE}
+                        label="用户角色"
+                        className="w-32"
+                      />
+                    </>
                   ),
                 }
               : undefined

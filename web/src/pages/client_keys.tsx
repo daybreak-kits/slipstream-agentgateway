@@ -11,15 +11,9 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
@@ -29,11 +23,19 @@ import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest
 import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ApiKey } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
 
 const KEYS_QUERY_KEY = ["api-keys"] as const;
+
+/** 密钥状态筛选的选项（票 103：选项后带命中条数）。 */
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "active", label: "启用" },
+  { value: "disabled", label: "已关闭" },
+];
 
 /** W6 ticket 11（user story 41/43）：关闭密钥行微灰；状态列只表达启停已删除（与操作列启停按钮重复）。 */
 function keyRowTone(key: ApiKey): TableRowTone | undefined {
@@ -62,6 +64,14 @@ export function ClientKeysPage() {
   const statusFilter = listState.filters.status;
   const { offset, pageSize, sort } = listState;
   const sortParam = serverSortParam(sort);
+  // 状态命中数（票 103）：后端按状态分组、保留关键词；和列表分开请求，不阻塞列表。
+  const statusCounts = useFilterCounts({
+    queryKey: [...KEYS_QUERY_KEY, "filter-counts", search],
+    load: () =>
+      controlPlane.clientKeys.filterCounts({
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+      }),
+  });
   const qKeys = useQuery({
     queryKey: [...KEYS_QUERY_KEY, "server", search, statusFilter, offset, pageSize, sortParam],
     placeholderData: keepPreviousData,
@@ -343,19 +353,16 @@ export function ClientKeysPage() {
           // 客户只有「新建密钥 + 列设置」两个动作：工具条右侧不留空位，让搜索框伸展（R02-010）。
           searchGrow: true,
           toolbar: (
-            <Select
+            <FilterSelect
               value={statusFilter}
               onValueChange={(value) => listState.setFilter("status", value)}
-            >
-              <SelectTrigger className="h-8 w-28" aria-label="密钥状态">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="active">启用</SelectItem>
-                <SelectItem value="disabled">已关闭</SelectItem>
-              </SelectContent>
-            </Select>
+              options={STATUS_OPTIONS}
+              counts={statusCounts}
+              countGroup="status"
+              allValue="all"
+              label="密钥状态"
+              className="h-8 w-28"
+            />
           ),
         }}
       />

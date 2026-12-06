@@ -28,7 +28,7 @@ from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
 from l04_repo.paging import fetch_page as fetch_page
 
-__all__ = ["CappedCount", "fetch_page"]
+__all__ = ["CappedCount", "FilterCountGroupOut", "FilterCountsOut", "fetch_page"]
 
 T = TypeVar("T")
 
@@ -152,3 +152,40 @@ def envelope(
         "total_capped": count.capped,
         "next_offset": offset + limit if has_more else None,
     }
+
+
+#: Counts key of the "all" option of a filter dimension - the bucket that answers
+#: "no condition on this dimension". It matches SELECT_ALL_VALUE in the web
+#: client (lib/select-sentinels.ts) so wire and UI share one vocabulary, and it
+#: cannot collide with a real value (statuses are words, a custom role key is a
+#: plain [a-z][a-z0-9_]* word).
+FILTER_COUNT_ALL_KEY = "__all__"
+
+
+class FilterCountGroupOut(BaseModel):
+    """One finite-set filter dimension and its per-option hit counts.
+
+    The key names the dimension (upstreams/keys: enabled or status; users: status
+    or role; logs: status), and "counts" maps the option value the console sends
+    back - the "all" entry included - to the number of rows the list returns when
+    only that option is selected. Each number is measured with the list's other
+    filters applied and the dimension's own condition dropped, so two dimensions
+    can be read together without contradicting each other (ADR-053 / spec 6.7).
+    """
+
+    key: str
+    counts: dict[str, int]
+
+
+class FilterCountsOut(BaseModel):
+    """Per-option hit counts for the finite-set filters of one list endpoint.
+
+    Counts are a separate answer to a separate question ("what would each option
+    give?") and are fetched apart from the page so they can never delay or
+    reshape the list (W13 ticket 103, ADR-053). An empty groups list means the
+    counts are unknown - the log list answers that way once its total hits the
+    10000 cap - and the console then hides the numbers instead of showing a zero
+    it did not measure (spec 6.7).
+    """
+
+    groups: list[FilterCountGroupOut]

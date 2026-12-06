@@ -8,6 +8,7 @@ import type {
 } from "@/generated/contract";
 import type { ApiKey } from "@/types";
 
+import type { ClientKeyFilterCountsQuery, FilterCounts } from "./filter-counts";
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 签发结果：明文只在这一条响应里出现一次（ADR-023）。 */
@@ -20,6 +21,11 @@ export type IssuedApiKey = ApiKeyIssuedOut;
 export interface ClientKeysOperations {
   /** GET /api/v1/api-keys：掩码列表（服务端分页/搜索；页面只拿当前页）。 */
   list(query?: ListQuery, options?: OperationOptions): Promise<ListEnvelope<ApiKey>>;
+  /** GET /api/v1/api-keys/filter-counts：状态下拉的命中数（关键词/归属用户照常生效）。 */
+  filterCounts(
+    query?: ClientKeyFilterCountsQuery,
+    options?: OperationOptions,
+  ): Promise<FilterCounts>;
   /** GET /api/v1/api-keys/{id}：按 id 取单把密钥（冲突后重新加载）。 */
   get(id: string, options?: OperationOptions): Promise<ApiKey>;
   /** POST /api/v1/users/{userId}/api-keys：为目标用户签发一把密钥。 */

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -23,6 +23,7 @@ from l04_repo.orm import (
 from l04_repo.paging import CappedCount, capped_count, fetch_page
 from l05_service import auth, log_facts, log_query, user_tree
 from l05_service.attempts import AttemptChainSummary, attempt_summaries
+from l05_service.log_result import RESULT_KINDS
 
 _MIN_GENERATION_MS = 100
 
@@ -292,3 +293,92 @@ def search_logs(
         )
     rows, has_more = fetch_page(session, page_stmt, limit=limit, offset=off)
     return LogPage(items=_log_page_items(session, rows), count=count, has_more=has_more)
+
+
+@dataclass(frozen=True, slots=True)
+class LogStatusCounts:
+    """Hit counts for the log list's status control, before wire naming.
+
+    total is the "all" option; by_option maps each status/result option value to
+    its own hit count. The route layer renames the total bucket, so this module
+    stays free of wire vocabulary.
+    """
+
+    total: int
+    by_option: dict[str, int]
+
+
+def status_filter_counts(
+    session: Session,
+    principal: auth.Principal,
+    *,
+    query: str,
+    from_ms: int,
+    to_ms: int,
+) -> LogStatusCounts | None:
+    """Per-option hit counts for the log status control (W13 ticket 103).
+
+    The console's status control is ONE dimension: it offers response-status
+    classes and result classes in the same dropdown, so both kinds of condition
+    are dropped while every other filter (keyword, window, visibility scope)
+    stays applied - each number is what the list returns when that option alone
+    is chosen (ADR-053 / spec 6.7). One aggregate query computes all options; the
+    usage-event table is the reference big table, so a total at the 10000 cap
+    means the numbers were not measured and None is returned instead of
+    estimates (spec 6.7).
+    """
+    parsed = log_query.parse_log_query(query)
+    parsed.statuses = []
+    parsed.result_kinds = []
+    clauses, needs_identity = log_query.filter_clauses(
+        parsed, from_ms=from_ms, to_ms=to_ms, has_error=None
+    )
+    # Auth failures have their own view; the usage stream never counts them.
+    clauses = [*clauses, GatewayUsageEventORM.is_auth_failure.is_(False)]
+    scope = user_tree.event_scope_condition(user_tree.visible_ids(session, principal))
+    if scope is not None:
+        clauses = [*clauses, scope]
+    if parsed.keywords:
+        clauses = [
+            *clauses,
+            *log_query.keyword_filter_clauses(
+                parsed.keywords, dialect=session.get_bind().dialect.name
+            ),
+        ]
+    count_stmt = _log_join(select(GatewayUsageEventORM.event_id), identity=needs_identity).where(
+        *clauses
+    )
+    count = capped_count(session, count_stmt)
+    if count.capped:
+        return None
+    http_status = func.coalesce(GatewayUsageEventORM.http_status, 0)
+    failed = or_(
+        GatewayUsageEventORM.error != "",
+        GatewayUsageEventORM.http_status >= 400,
+        GatewayUsageEventORM.result_kind != "",
+    )
+    succeeded = and_(
+        GatewayUsageEventORM.error == "",
+        GatewayUsageEventORM.http_status < 400,
+        GatewayUsageEventORM.result_kind == "",
+    )
+    expressions = {
+        "error": func.sum(case((failed, 1), else_=0)),
+        "ok": func.sum(case((succeeded, 1), else_=0)),
+        "2xx": func.sum(case((and_(http_status >= 200, http_status < 300), 1), else_=0)),
+        "4xx": func.sum(case((and_(http_status >= 400, http_status < 500), 1), else_=0)),
+        "5xx": func.sum(case((and_(http_status >= 500, http_status < 600), 1), else_=0)),
+        **{
+            kind: func.sum(case((GatewayUsageEventORM.result_kind == kind, 1), else_=0))
+            for kind in RESULT_KINDS
+        },
+    }
+    statement = _log_join(
+        select(*[expression.label(name) for name, expression in expressions.items()]),
+        identity=needs_identity,
+    ).where(*clauses)
+    row = session.execute(statement).one()
+    return LogStatusCounts(
+        total=count.total,
+        by_option={name: int(row._mapping[name] or 0) for name in expressions},
+    )

@@ -108,10 +108,21 @@ const SelectLabel = React.forwardRef<
 ));
 SelectLabel.displayName = SelectPrimitive.Label.displayName;
 
+/** 选项命中条数的标记（票 103）：独立节点，不进入触发器文案。 */
+const SELECT_OPTION_COUNT_SLOT = "select-option-count";
+
+interface SelectItemProps extends React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item> {
+  /**
+   * 该选项在当前筛选下的命中条数（W13 票 103 / 规范 6.7）。
+   * 不传 = 拿不到计数，不显示数字；传 0 由调用方决定是否禁用（见 SelectOptionItem）。
+   */
+  count?: number;
+}
+
 const SelectItem = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>
->(({ className, children, ...props }, ref) => (
+  SelectItemProps
+>(({ className, children, count, ...props }, ref) => (
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
@@ -125,7 +136,19 @@ const SelectItem = React.forwardRef<
         <Check className="h-4 w-4" />
       </SelectPrimitive.ItemIndicator>
     </span>
+    {/*
+      计数必须留在 ItemText 之外：Radix 会把选中项 ItemText 的子节点 portal 进触发器
+      的 SelectValue，放进去会让触发器显示「全部状态 3」。
+    */}
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    {count === undefined ? null : (
+      <span
+        data-slot={SELECT_OPTION_COUNT_SLOT}
+        className="ml-auto pl-3 text-2xs tabular-nums text-faint"
+      >
+        {count}
+      </span>
+    )}
   </SelectPrimitive.Item>
 ));
 SelectItem.displayName = SelectPrimitive.Item.displayName;
@@ -147,6 +170,10 @@ export interface SelectOptionItem {
   value: string;
   label: string;
   disabled?: boolean;
+  /** 命中条数（票 103）：undefined 表示拿不到计数，不显示数字。 */
+  count?: number;
+  /** 命中 0 条时仍可选：「全部」项要能在 0 条时清掉筛选。 */
+  alwaysEnabled?: boolean;
 }
 
 /** 一组下拉选项；组名渲染成不可选的分组标题。 */
@@ -155,12 +182,21 @@ export interface SelectOptionGroup {
   options: readonly SelectOptionItem[];
 }
 
-function OptionItems({ options }: { options: readonly SelectOptionItem[] }) {
-  return options.map((option) => (
-    <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-      {option.label}
-    </SelectItem>
-  ));
+/** 选项列表（有限集合下拉用）：带计数时 0 条的选项禁用并显示「0」。 */
+export function SelectOptions({ options }: { options: readonly SelectOptionItem[] }) {
+  return options.map((option) => {
+    const empty = option.count === 0 && option.alwaysEnabled !== true;
+    return (
+      <SelectItem
+        key={option.value}
+        value={option.value}
+        count={option.count}
+        disabled={option.disabled === true || empty}
+      >
+        {option.label}
+      </SelectItem>
+    );
+  });
 }
 
 /**
@@ -179,7 +215,7 @@ export function GroupedSelectContent({
 }) {
   return (
     <SelectContent className={className}>
-      {leading && leading.length > 0 ? <OptionItems options={leading} /> : null}
+      {leading && leading.length > 0 ? <SelectOptions options={leading} /> : null}
       {groups.map((group, index) => (
         <React.Fragment key={group.label}>
           {index > 0 || (leading !== undefined && leading.length > 0) ? <SelectSeparator /> : null}
@@ -190,7 +226,7 @@ export function GroupedSelectContent({
             >
               {group.label}
             </SelectLabel>
-            <OptionItems options={group.options} />
+            <SelectOptions options={group.options} />
           </SelectGroup>
         </React.Fragment>
       ))}

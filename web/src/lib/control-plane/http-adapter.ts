@@ -121,7 +121,22 @@ import type {
   UpstreamRow,
   UpstreamsOperations,
 } from "./operations/upstreams";
-import { listQueryString, unwrapList, type ListEnvelope, type OperationOptions } from "./types";
+import type {
+  ClientKeyFilterCountsQuery,
+  FilterCounts,
+  LogFilterCountsQuery,
+  PublicModelFilterCountsQuery,
+  UpstreamFilterCountsQuery,
+  UpstreamModelFilterCountsQuery,
+  UserFilterCountsQuery,
+} from "./operations/filter-counts";
+import {
+  filterCountsQueryString,
+  listQueryString,
+  unwrapList,
+  type ListEnvelope,
+  type OperationOptions,
+} from "./types";
 
 /** 同源部署（单端口）时为 ""；独立前端部署或需要跨源时用 VITE_API_BASE 覆盖。 */
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -297,6 +312,12 @@ export function createHttpUpstreams(request: HttpRequester): UpstreamsOperations
       });
       return unwrapList(payload);
     },
+    filterCounts: (query: UpstreamFilterCountsQuery | undefined, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path: base + "/filter-counts" + filterCountsQueryString({ q: query?.q }),
+        options,
+      }),
     get: (id, opts) => request<UpstreamRow>({ method: "GET", path: one(id), options: opts }),
     create: (input) => request<UpstreamRow>({ method: "POST", path: base, body: input }),
     update: (id, input) => request<UpstreamRow>({ method: "PATCH", path: one(id), body: input }),
@@ -371,6 +392,22 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload);
     },
+    upstreamModelFilterCounts: (query: UpstreamModelFilterCountsQuery | undefined, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path:
+          upstream +
+          "/filter-counts" +
+          filterCountsQueryString({
+            q: query?.q,
+            filters: {
+              upstream_id: query?.upstreamId,
+              priced: query?.priced,
+              model_type: query?.modelType,
+            },
+          }),
+        options,
+      }),
     getUpstreamModel: (id, options) =>
       request<UpstreamModel>({
         method: "GET",
@@ -438,6 +475,12 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
       });
       return unwrapList(payload);
     },
+    publicModelFilterCounts: (query: PublicModelFilterCountsQuery | undefined, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path: publicModels + "/filter-counts" + filterCountsQueryString({ q: query?.q }),
+        options,
+      }),
     getPublicModel: (id, options) =>
       request<PublicModel>({
         method: "GET",
@@ -864,6 +907,15 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
       });
       return unwrapList(payload);
     },
+    filterCounts: (query: ClientKeyFilterCountsQuery | undefined, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path:
+          base +
+          "/filter-counts" +
+          filterCountsQueryString({ q: query?.q, filters: { user_id: query?.userId } }),
+        options,
+      }),
     get: (id, options) => request<ApiKey>({ method: "GET", path: one(id), options }),
     issue: (userId, body) =>
       request<IssuedApiKey>({
@@ -893,6 +945,21 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
       });
       return unwrapList(payload);
     },
+    filterCounts: (query: UserFilterCountsQuery | undefined, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path:
+          "/api/v1/users/filter-counts" +
+          filterCountsQueryString({
+            q: query?.q,
+            filters: {
+              parent_user_id: query?.parentUserId,
+              role: query?.role,
+              status: query?.status,
+            },
+          }),
+        options,
+      }),
     tree: (options) =>
       request<UserTreeResponse>({ method: "GET", path: "/api/v1/users/tree", options }),
     get: (id, options) => request<UserTreeNode>({ method: "GET", path: one(id), options }),
@@ -948,6 +1015,16 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
         options,
       });
       return unwrapList(payload);
+    },
+    filterCounts: (query: LogFilterCountsQuery, options) => {
+      const params = new URLSearchParams({ query: query.query });
+      if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
+      if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
+      return request<FilterCounts>({
+        method: "GET",
+        path: base + "/filter-counts?" + params.toString(),
+        options,
+      });
     },
     authFailures: async (query: AuthFailureListQuery, options) => {
       const params = new URLSearchParams({

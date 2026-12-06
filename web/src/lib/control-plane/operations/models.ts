@@ -29,6 +29,11 @@ import type {
   UpstreamModel,
 } from "@/types";
 
+import type {
+  FilterCounts,
+  PublicModelFilterCountsQuery,
+  UpstreamModelFilterCountsQuery,
+} from "./filter-counts";
 import type { ListEnvelope, ListQuery, OperationOptions } from "../types";
 
 /** 行级可用性写接口的响应：上游模型/公开模型两条 PATCH 路由都回整行（含 window_skip）。 */
@@ -46,6 +51,11 @@ export interface ModelsOperations {
     query?: ListQuery,
     options?: OperationOptions,
   ): Promise<ListEnvelope<UpstreamModel>>;
+  /** GET /api/v1/upstream-models/filter-counts：状态下拉命中数（其余筛选照常生效）。 */
+  upstreamModelFilterCounts(
+    query?: UpstreamModelFilterCountsQuery,
+    options?: OperationOptions,
+  ): Promise<FilterCounts>;
   /** GET /api/v1/upstream-models/{id}：按 id 取单条（编辑器/抽屉回填，票 51 甲-3）。 */
   getUpstreamModel(id: string, options?: OperationOptions): Promise<UpstreamModel>;
   updateUpstreamModel(id: string, input: UpstreamModelPatch): Promise<UpstreamModel>;
@@ -76,6 +86,11 @@ export interface ModelsOperations {
     query?: ListQuery,
     options?: OperationOptions,
   ): Promise<ListEnvelope<PublicModel>>;
+  /** GET /api/v1/public-models/filter-counts：状态下拉命中数（手工+自动两组一起算）。 */
+  publicModelFilterCounts(
+    query?: PublicModelFilterCountsQuery,
+    options?: OperationOptions,
+  ): Promise<FilterCounts>;
   /** GET /api/v1/public-models/{id}：按 id 取单条（含成员与可用性）。 */
   getPublicModel(id: string, options?: OperationOptions): Promise<PublicModel>;
   createPublicModel(input: PublicModelCreate): Promise<PublicModel>;

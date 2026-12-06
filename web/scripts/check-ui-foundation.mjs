@@ -1608,13 +1608,32 @@ check(
     expect(upstreamStart >= 0 && publicStart > upstreamStart, "未找到上游/公开两个 Tab 函数");
     const upstreamSlice = text.slice(upstreamStart, publicStart);
     const publicSlice = text.slice(publicStart);
+    // 只在 columns 数组里找状态列：筛选条（FilterTags）也用 key: "status" 表示「状态」这个
+    // 筛选条件键（票 103 的命中数量，与 URL 参数同名），那是筛选不是表格列，不能误判。
+    const columnRegion = (slice, tab) => {
+      const start = slice.indexOf("const columns: ModelColumn<");
+      expect(start >= 0, tab + "：未找到 columns 定义");
+      const end = slice.indexOf("\n  ];", start);
+      expect(end > start, tab + "：未找到 columns 数组结尾");
+      return slice.slice(start, end);
+    };
+    const upstreamColumns = columnRegion(upstreamSlice, "上游模型表");
+    const publicColumns = columnRegion(publicSlice, "公开模型表");
     expect(
-      !upstreamSlice.includes('key: "status"'),
+      !upstreamColumns.includes('key: "status"'),
       "上游模型表不得保留状态列（与操作列启停按钮重复；spec C11：用户已明确删除重复状态列）",
     );
     expect(
-      !publicSlice.includes('key: "status"'),
+      !upstreamColumns.includes('label: "状态"'),
+      "上游模型表不得保留状态列（列标题「状态」重复表达启停）",
+    );
+    expect(
+      !publicColumns.includes('key: "status"'),
       "公开模型表不得保留状态列（与操作列启停按钮重复）",
+    );
+    expect(
+      !publicColumns.includes('label: "状态"'),
+      "公开模型表不得保留状态列（列标题「状态」重复表达启停）",
     );
     // 状态信息不能跟着列一起消失：名字旁出图标，周期规则摘要搬进名字格。
     expect(upstreamSlice.includes("StatusIcon"), "上游模型名旁必须挂状态图标（normal 不出图标）");

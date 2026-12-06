@@ -370,6 +370,15 @@ export interface DiscoverModelsOut {
   upstream_id: string;
 }
 
+export interface FilterCountGroupOut {
+  key: string;
+  counts: Record<string, number>;
+}
+
+export interface FilterCountsOut {
+  groups: FilterCountGroupOut[];
+}
+
 export interface FlowLinkOut {
   source: string;
   target: string;
