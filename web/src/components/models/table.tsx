@@ -75,9 +75,10 @@ interface ModelsTableProps<T> {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  /** 列显隐持久化：localStorage 里 key 下的本 Tab 条目（隐藏列 key 数组） */
+  /** 列显隐持久化键：localStorage 里直接存隐藏列 key 数组（票 93 起与 DataTable 同口径，一表一键）。 */
   storageKey: string;
-  tabKey: string;
+  /** 未写过列设置时的默认隐藏列；「恢复默认」回到这一组（票 93，上限见规范 6.7）。 */
+  defaultHidden?: string[];
   searchText: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder: string;
@@ -89,6 +90,8 @@ interface ModelsTableProps<T> {
   };
   /** 筛选行尾内容（批量操作按钮组），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
+  /** 已选筛选条件标签（票 92 公共件 FilterTags）：渲染在工具条与表体之间（规范 6.7）。 */
+  filterTags?: ReactNode;
   emptyText: string;
   /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
   emptyDescription?: ReactNode;
@@ -123,30 +126,23 @@ interface ModelsTableProps<T> {
   fill?: boolean;
 }
 
-type ColsMap = Record<string, string[]>;
+const EMPTY_HIDDEN: string[] = [];
 
-function readHiddenCols(storageKey: string, tabKey: string): string[] {
+function readHiddenCols(storageKey: string, defaultHidden: string[]): string[] {
   try {
     const raw = localStorage.getItem(storageKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as ColsMap;
-    const entry = parsed?.[tabKey];
-    return Array.isArray(entry) ? entry.filter((item) => typeof item === "string") : [];
+    if (!raw) return defaultHidden;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return defaultHidden;
+    return parsed.filter((item): item is string => typeof item === "string");
   } catch {
-    return [];
+    return defaultHidden;
   }
 }
 
-function writeHiddenCols(storageKey: string, tabKey: string, hidden: string[]): void {
+function writeHiddenCols(storageKey: string, hidden: string[]): void {
   try {
-    let map: ColsMap = {};
-    const raw = localStorage.getItem(storageKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object") map = parsed as ColsMap;
-    }
-    map[tabKey] = hidden;
-    localStorage.setItem(storageKey, JSON.stringify(map));
+    localStorage.setItem(storageKey, JSON.stringify(hidden));
   } catch {
     // 存储不可用（隐私模式）时列设置只在当前会话生效
   }
@@ -162,12 +158,13 @@ export function ModelsTable<T>({
   error,
   onRetry,
   storageKey,
-  tabKey,
+  defaultHidden = EMPTY_HIDDEN,
   searchText,
   onSearchChange,
   searchPlaceholder,
   typeFilter,
   toolbarEnd,
+  filterTags,
   emptyText,
   emptyDescription,
   emptyAction,
@@ -183,7 +180,9 @@ export function ModelsTable<T>({
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
-  const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(storageKey, tabKey));
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
+    readHiddenCols(storageKey, defaultHidden),
+  );
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0] ?? 50);
 
@@ -216,13 +215,13 @@ export function ModelsTable<T>({
   const toggleCol = (key: string) => {
     setHiddenCols((prev) => {
       const next = prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key];
-      writeHiddenCols(storageKey, tabKey, next);
+      writeHiddenCols(storageKey, next);
       return next;
     });
   };
   const resetCols = () => {
-    setHiddenCols([]);
-    writeHiddenCols(storageKey, tabKey, []);
+    setHiddenCols(defaultHidden);
+    writeHiddenCols(storageKey, defaultHidden);
   };
 
   const totalPages = server
@@ -305,6 +304,7 @@ export function ModelsTable<T>({
       </div>
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
           fill 模式（票 86）不再用 table-responsive 的 max-height，改由 flex-1 min-h-0 吃掉剩余高度。 */}
+      {filterTags ?? null}
       <TableWrap
         className={cn(
           "rounded-lg border border-border bg-surface",
@@ -459,11 +459,13 @@ export function ModelsTable<T>({
         onPageChange={
           server ? (page) => server.onOffsetChange((page - 1) * server.pageSize) : setPageIndex
         }
+        // 每页条数变化只交给页面的 onPageSizeChange：现有 server 分页页面都在里面把页码回第 1 页
+        // （票 93 的 URL 状态一次写完）。这里不再补 onOffsetChange(0)——补调用会用旧档位覆盖刚选的
+        // 新 pageSize（与 DataTable 票 92 的同一处修正保持一致）。
         onPageSizeChange={(size) => {
           if (server) {
             if (size === server.pageSize) return;
             server.onPageSizeChange(size);
-            server.onOffsetChange(0);
             return;
           }
           setPageSize(size);

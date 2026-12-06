@@ -20,22 +20,24 @@ interface Props {
   totalCount?: number;
   noMatch?: { title?: string; description?: string };
   server?: ModelTableServer;
+  defaultHidden?: string[];
 }
 
-const columns: ModelColumn<Row>[] = [
+const baseColumns: ModelColumn<Row>[] = [
   { key: "name", label: "名称", cell: (row) => row.name, hideable: false },
+  { key: "targets", label: "被引用", cell: () => "0" },
 ];
 
-function render({ rows = [], totalCount = 0, noMatch, server }: Props): string {
+function render({ rows = [], totalCount = 0, noMatch, server, defaultHidden }: Props): string {
   return renderToStaticMarkup(
     createElement(ModelsTable<Row>, {
-      columns,
+      columns: baseColumns,
       rows,
       totalCount,
       loading: false,
       error: null,
       storageKey: "slipstream.test.models",
-      tabKey: "test",
+      ...(defaultHidden === undefined ? {} : { defaultHidden }),
       searchText: "",
       onSearchChange: () => undefined,
       searchPlaceholder: "搜索",
@@ -57,6 +59,20 @@ const searching: ModelTableServer = {
   onOffsetChange: () => undefined,
   onPageSizeChange: () => undefined,
 };
+
+describe("ModelsTable 默认隐藏列（票 93：规范 6.7 列上限）", () => {
+  it("传 defaultHidden：默认不露出的列不进表头", () => {
+    const html = render({ defaultHidden: ["targets"] });
+    expect(html).toContain("名称");
+    expect(html).not.toContain("被引用");
+  });
+
+  it("不传 defaultHidden：全部可隐藏列默认露出（旧行为）", () => {
+    const html = render({});
+    expect(html).toContain("名称");
+    expect(html).toContain("被引用");
+  });
+});
 
 describe("ModelsTable 空态", () => {
   it("服务端搜索无匹配：缺省空态逐字保持「没有匹配的模型」", () => {
