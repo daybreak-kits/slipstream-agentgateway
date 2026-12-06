@@ -137,7 +137,9 @@
 | `--text-muted` | `#475569` / `#94a3b8` | 2.2 |
 | `--text-faint` | 浅色保持 `#667085`（规范第 25 章第六轮更正后的推荐值），深色 `#8b98ab` | 2.2、2.4 |
 | `--primary-on` | `#ffffff` / `#0b0f19` | 2.2 |
-| `--success-soft` 等五个浅底 | `#dcfce7`、`#fef3c7`、`#fee2e2`、`#dbeafe`、`#f1f5f9`；深色沿用现在的同色 14% 透明 | 2.3 |
+| `--success-soft` 等五个浅底 | 浅色 `#dcfce7`、`#fef3c7`、`#fee2e2`、`#dbeafe`、`#f1f5f9`；深色 `#052e16`、`#451a03`、`#450a0a`、`#172554`、`#1e293b`（实色，不再用同色 14% 透明） | 2.3 |
+| `--success-text` 等五个深色文字 | `#86efac`、`#fcd34d`、`#fca5a5`、`#93c5fd`、`#94a3b8`（浅色的五个文字色已经与规范一致） | 2.3 |
+| `--success` 等五个图标用色 | 浅色改成与文字同值：`#15803d`、`#b45309`、`#b91c1c`、`#1d4ed8`、`#475569`；深色 `#4ade80`、`#facc15`、`#f87171`、`#60a5fa`、`#94a3b8` | 2.3 |
 | `--neutral-text` | 浅色 `#475569` | 2.3 |
 | `--text-h1` | 24 / 32 | 3.2 |
 | `--text-2xs` | 12 / 16（类名保留；设计登记第 2 节的映射表写明它就是规范的 `text-xs`） | 3.2 |
@@ -149,7 +151,7 @@
 | 时长 | 三档 token（微交互 150、标准 200、强调 300），退场取进场的约 70%，命名照规范 16.1 | 16.1 |
 | `--width-sidebar` 与收起宽度 | 240 / 64 | 6.1、14.2 |
 
-改完必须过对比度单元测试（`web/src/lib/design-tokens.test.ts`，G-08），浅色深色都算。`index.css:157` 那段关于弱文字对比度的注释按新值更新。行高改了以后固定高度的行与单元格要在浏览器里过一遍，不能有文字被裁切。侧栏宽度的 token 改了以后，到票 96 做完之前，收起宽度还是 `w-18` 的 72px，这是中间状态。
+改完必须过对比度单元测试（`web/src/lib/design-tokens.test.ts`，G-08），浅色深色都算，语义色三件套也算进去（文字对自己的浅底、图标用色对相邻背景）。语义色的深色取值改了以后，深色主题里徽章与状态点的底色由半透明变成实色，截图里看得出。`index.css:157` 那段关于弱文字对比度的注释按新值更新。行高改了以后固定高度的行与单元格要在浏览器里过一遍，不能有文字被裁切。侧栏宽度的 token 改了以后，到票 96 做完之前，收起宽度还是 `w-18` 的 72px，这是中间状态。
 
 ### 2.2 原语（`web/src/components/ui/`）
 
@@ -264,7 +266,7 @@
 ### 5.2 票 97：确认清单、用词、进行时按钮
 
 1. **确认清单**（ADR-053 第二轮 8；规范 10.3、20.1）
-   - 加普通确认，并写明影响的条数：批量删除上游渠道（`web/src/pages/upstreams.tsx` 约 411 行的 `batch.mutate`）、批量删除公开模型与上游模型（`components/models/public-models-tab.tsx`、`upstream-models-tab.tsx`）、密钥面板里的批量操作（`components/upstreams/keys-panel.tsx`）、重置连接密钥（`web/src/pages/client_keys.tsx:194`）、重置密码（入口在 `components/users/`，开工时找）。
+   - 加普通确认，并写明影响的条数：批量删除上游渠道（`web/src/pages/upstreams.tsx` 约 411 行的 `batch.mutate`）、批量删除公开模型与上游模型（`components/models/public-models-tab.tsx`、`upstream-models-tab.tsx`）、密钥面板的批量删除（`components/upstreams/keys-panel.tsx:698`；全选时按钮本来就被禁用、整批不删，确认里写的条数就是选中的条数；批量测试不删东西，不加确认）、重置连接密钥（`web/src/pages/client_keys.tsx:194`）、重置密码（入口在 `components/users/`，开工时找）。
    - 回滚到旧版本升为强确认，要输入「回滚」二字：`web/src/pages/config_revisions.tsx:260`。给 `web/src/components/ui/confirm-dialog.tsx` 加一个要求输入的属性来实现。
    - 可逆的操作（启用、关闭、保存、导入价目这些）不加确认。
 2. **按钮写动词**（规范 7.2、10.3）：「确认删除」改「删除」（`pages/upstreams.tsx:494`、`pages/upstream_detail.tsx:669`），「确认回滚」改「回滚」（`pages/config_revisions.tsx:265`）；`ConfirmDialog` 的 `confirmLabel` 去掉默认值「确认」，改成必填。
