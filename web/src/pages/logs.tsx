@@ -9,8 +9,6 @@ import {
   cacheHitFraction,
   cacheRatioText,
   marginFraction,
-  statusLabel,
-  statusTone,
 } from "@/components/logs/format";
 import {
   LATENCY_TONE_BAR_CLASS,
@@ -18,42 +16,51 @@ import {
   latencyTone,
 } from "@/components/logs/latency-tone";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
+import { LogStatusBadge } from "@/components/logs/log-status-badge";
 import { LogsPullNote, type PullFeedback } from "@/components/logs/pull-status";
-import { SortIndicator } from "@/components/ui/sort-indicator";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { RequestAttemptChainPopover } from "@/components/logs/request-attempt-chain";
 import {
   buildLogQuery,
-  createDefaultLogFilters,
-  cycleLogSort,
   DEFAULT_LOG_SORT,
+  draftToFilterValues,
   filterDraftEqual,
-  hasActiveLogFilters,
+  filterValuesToDraft,
+  LOG_FILTER_DEFAULTS,
+  LOG_FILTER_MODEL_SORT_COLUMNS,
+  LOG_FILTER_STATUS_VALUES,
+  LOG_FILTER_WINDOW_VALUES,
   logWindowBounds,
-  STATUS_OPTIONS,
+  STATUS_ALL_OPTION,
+  STATUS_GROUPS,
+  statusOptionLabel,
   type LogFilterDraft,
+  type LogFilterValues,
   type LogSort,
   type LogSortField,
   type LogStatusFilter,
 } from "@/components/logs/query";
 import { QuerySyntaxHelp } from "@/components/logs/query-syntax-help";
+import { resultKindLabel, resultKindText } from "@/components/logs/result-kind";
 import { queryOptions } from "@/lib/query-options";
 import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatch";
 import type { LogRow } from "@/components/logs/types";
 import {
+  TIME_WINDOW_LABEL,
   TimeRangePicker,
   timeWindowEquals,
+  timeWindowLabel,
   timeWindowUsable,
 } from "@/components/time-range-picker";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
+  GroupedSelectContent,
   Select,
-  SelectContent,
-  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -67,6 +74,7 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
 /** 日志筛选候选一律按关键词走服务端（票 53；每页 25 条，可翻下一页）。 */
@@ -101,6 +109,25 @@ export const LOG_COLUMN_LABELS: Record<string, string> = {
   throughput: "输出速度",
   duration: "耗时",
 };
+
+/** 默认收进列设置的次要列（W13 票 102 / 规范 6.7：默认露 6 列）。 */
+const LOG_DEFAULT_HIDDEN_COLUMNS = ["key", "tokens", "throughput"];
+
+/**
+ * DataTable 的服务端排序按「列 id」工作，后端排序参数用事实字段名；
+ * 两边各说各的，映射只在这里做一次（URL 里存的是后端字段，刷新后过滤/排序都能还原）。
+ */
+const LOG_SORT_FIELD_BY_COLUMN: Record<string, LogSortField> = {
+  datetime: "started_at",
+  duration: "duration_ms",
+  tokens: "total_tokens",
+  money: "charge_micro",
+};
+const LOG_SORTABLE_COLUMNS = Object.keys(LOG_SORT_FIELD_BY_COLUMN);
+const LOG_SORT_COLUMN_BY_FIELD: Record<string, string> = Object.fromEntries(
+  Object.entries(LOG_SORT_FIELD_BY_COLUMN).map(([columnId, field]) => [field, columnId]),
+);
+
 function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
   const built = buildLogQuery(draft);
   const bounds = logWindowBounds(draft.window);
@@ -115,14 +142,43 @@ function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
 
 export function LogsPage() {
   const { mode } = useTimezone();
-  const [draft, setDraft] = useState<LogFilterDraft>(createDefaultLogFilters);
-  const [applied, setApplied] = useState<AppliedLogFilters>(() =>
-    makeApplied(createDefaultLogFilters()),
+  /** 筛选、排序、页码、每页条数都在 URL 里（规范 13）：刷新/分享/前进后退还原同一视图。 */
+  const listState = useListUrlState<LogFilterValues>({
+    filterDefaults: LOG_FILTER_DEFAULTS,
+    filterValues: {
+      window: LOG_FILTER_WINDOW_VALUES,
+      status: LOG_FILTER_STATUS_VALUES,
+    },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    // 规范 6.7：控制台分页默认 50（档位 25/50/100/200）。
+    defaultPageSize: 50,
+    sortableColumns: LOG_FILTER_MODEL_SORT_COLUMNS,
+  });
+  const { filters, sort: urlSort, offset, pageSize } = listState;
+  const filtersKey = JSON.stringify(filters);
+  /** 已应用的筛选（来自 URL）：请求参数、标签、空态都以它为准。 */
+  // URL 状态每次解析都是新对象；依赖必须落到原始值上，否则 applied 每渲染一次就变，
+  // 查询键跟着变，列表会陷入「加载中」循环（浏览器验收时点到过这个坑）。
+  const appliedDraft = useMemo(
+    () => filterValuesToDraft(filters),
+    [
+      filters.window,
+      filters.from,
+      filters.to,
+      filters.model,
+      filters.upstream,
+      filters.user,
+      filters.status,
+      filters.keyword,
+    ],
   );
-  const [sort, setSort] = useState<LogSort>(DEFAULT_LOG_SORT);
+  /**
+   * 未提交的筛选草稿：null 表示与 URL 一致。表单改的是草稿，点「查询」才写 URL；
+   * URL 被前进后退或「清除全部」改动时丢弃草稿（下方 effect）。
+   */
+  const [draftState, setDraftState] = useState<LogFilterDraft | null>(null);
+  const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(50);
   const [selected, setSelected] = useState<LogRow | null>(null);
   const [pullFeedback, setPullFeedback] = useState<PullFeedback | null>(null);
   const queryClient = useQueryClient();
@@ -137,6 +193,18 @@ export function LogsPage() {
   /** 新请求发出时取消上一次还没回来的日志请求（票 53）。 */
   const logAbort = useRef(createLatestAbort());
   useEffect(() => () => logAbort.current.abort(), []);
+
+  const applied = useMemo(() => makeApplied(appliedDraft), [appliedDraft]);
+  // URL 里的筛选被外部改动（前进后退、点标签移除、清除全部）时，未提交草稿作废。
+  useEffect(() => {
+    setDraftState(null);
+  }, [filtersKey]);
+
+  /** 后端排序参数：URL 没有排序参数时回到默认（时间倒序）。 */
+  const sort: LogSort = urlSort
+    ? { field: urlSort.columnId as LogSortField, order: urlSort.direction }
+    : DEFAULT_LOG_SORT;
+
   const logsQuery = useQuery({
     // 日志是“每次进页面都要最新”的数据：从模型试验/看板切回来时不能命中 15s 列表缓存。
     ...queryOptions.live(),
@@ -148,7 +216,7 @@ export function LogsPage() {
       applied.to_ms ?? 0,
       sort.field,
       sort.order,
-      page,
+      offset,
       pageSize,
     ],
     queryFn: () =>
@@ -156,7 +224,7 @@ export function LogsPage() {
         {
           query: applied.query,
           pageSize,
-          offset: page * pageSize,
+          offset,
           sort: sort.field,
           order: sort.order,
           fromMs: applied.from_ms,
@@ -187,16 +255,17 @@ export function LogsPage() {
     },
   });
 
-  const dirty = !filterDraftEqual(draft, applied.draft);
+  const dirty = !filterDraftEqual(draft, appliedDraft);
 
+  // 删除筛选结果变少时把超出末页的页码收回，避免 URL 停在一个空页。
   useEffect(() => {
     if (!logsQuery.data) return;
-    const maxPage = Math.max(0, Math.ceil(logsQuery.data.total / pageSize) - 1);
-    if (page > maxPage) setPage(maxPage);
-  }, [logsQuery.data, page, pageSize]);
+    const lastPage = Math.max(1, Math.ceil(logsQuery.data.total / pageSize));
+    if (listState.page > lastPage) listState.setPage(lastPage);
+  }, [logsQuery.data, listState, pageSize]);
 
   const updateDraft = (patch: Partial<LogFilterDraft>) => {
-    setDraft((current) => ({ ...current, ...patch }));
+    setDraftState((current) => ({ ...(current ?? appliedDraft), ...patch }));
     if (queryError) setQueryError(null);
   };
 
@@ -206,16 +275,9 @@ export function LogsPage() {
       setQueryError(built.error);
       return;
     }
-    const bounds = logWindowBounds(next.window);
     setQueryError(null);
-    setApplied({
-      draft: { ...next },
-      query: built.query,
-      hasError: built.hasError,
-      from_ms: bounds.start,
-      to_ms: bounds.end,
-    });
-    setPage(0);
+    setDraftState(null);
+    listState.setFilters(draftToFilterValues(next));
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -223,10 +285,11 @@ export function LogsPage() {
     applyDraft(draft);
   };
 
+  /** 清除全部筛选（回到默认时间窗与空条件）；草稿一并作废。 */
   const reset = () => {
-    const next = createDefaultLogFilters();
-    setDraft(next);
-    applyDraft(next);
+    setQueryError(null);
+    setDraftState(null);
+    listState.clearFilters();
   };
 
   const pullUsage = useMutation({
@@ -254,11 +317,6 @@ export function LogsPage() {
     else void logsQuery.refetch();
   };
 
-  const handleSort = useCallback((field: LogSortField) => {
-    setSort((current) => cycleLogSort(current, field));
-    setPage(0);
-  }, []);
-
   const openDetail = useCallback((row: LogRow) => setSelected(row), []);
   const canCost = can("billing:cost");
   const canSpend = can("billing:spend");
@@ -268,20 +326,78 @@ export function LogsPage() {
     () =>
       buildLogColumns({
         mode,
-        sort,
-        onSort: handleSort,
         onOpen: openDetail,
         canCost,
         canSpend,
         latencyAll,
       }),
-    [mode, sort, handleSort, openDetail, canCost, canSpend, latencyAll],
+    [mode, openDetail, canCost, canSpend, latencyAll],
   );
+
+  /** 已选筛选标签（规范 6.7）：时间窗、模型、上游、用户、状态、关键词各一条，可单独移除。 */
+  const activeTags = useMemo<FilterTag[]>(() => {
+    const tags: FilterTag[] = [];
+    if (!timeWindowEquals(appliedDraft.window, { kind: "range", value: "today" })) {
+      const label =
+        appliedDraft.window.kind === "range"
+          ? TIME_WINDOW_LABEL[appliedDraft.window.value]
+          : timeWindowLabel(appliedDraft.window);
+      tags.push({
+        key: "window",
+        label: "时间：" + label,
+        onRemove: () => {
+          setDraftState(null);
+          listState.setFilters({
+            window: LOG_FILTER_DEFAULTS.window,
+            from: LOG_FILTER_DEFAULTS.from,
+            to: LOG_FILTER_DEFAULTS.to,
+          });
+        },
+      });
+    }
+    if (filters.model) {
+      tags.push({
+        key: "model",
+        label: "模型：" + (modelLabels[filters.model] ?? filters.model),
+        onRemove: () => listState.setFilter("model", LOG_FILTER_DEFAULTS.model),
+      });
+    }
+    if (filters.upstream) {
+      tags.push({
+        key: "upstream",
+        label: "上游：" + (upstreamLabels[filters.upstream] ?? filters.upstream),
+        onRemove: () => listState.setFilter("upstream", LOG_FILTER_DEFAULTS.upstream),
+      });
+    }
+    if (filters.user) {
+      tags.push({
+        key: "user",
+        label: "用户：" + (userLabels[filters.user] ?? filters.user),
+        onRemove: () => listState.setFilter("user", LOG_FILTER_DEFAULTS.user),
+      });
+    }
+    if (filters.status !== LOG_FILTER_DEFAULTS.status) {
+      tags.push({
+        key: "status",
+        label: "状态：" + statusOptionLabel(filters.status),
+        onRemove: () => listState.setFilter("status", LOG_FILTER_DEFAULTS.status),
+      });
+    }
+    if (filters.keyword.trim()) {
+      tags.push({
+        key: "keyword",
+        label: "关键词：" + filters.keyword.trim(),
+        onRemove: () => listState.setFilter("keyword", LOG_FILTER_DEFAULTS.keyword),
+      });
+    }
+    return tags;
+  }, [appliedDraft.window, filters, listState, modelLabels, upstreamLabels, userLabels]);
 
   const total = logsQuery.data?.total ?? 0;
   const pullIntervalSeconds = systemStatus.data?.usage_pull.interval_seconds ?? 10;
   const showEmpty = total === 0 && !logsQuery.isError && !logsQuery.isPending;
-  const noMatch = showEmpty && hasActiveLogFilters(applied.draft);
+  const noMatch = showEmpty && activeTags.length > 0;
+  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   return (
     // 票 80 一屏布局：页面根节点撑满 main 的可视高度（flex h-full min-h-0 flex-col），
@@ -310,7 +426,7 @@ export function LogsPage() {
           <TimeRangePicker
             value={draft.window}
             onChange={(window) => updateDraft({ window })}
-            highlighted={!timeWindowEquals(draft.window, applied.draft.window)}
+            highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
           />
           <AsyncCombobox
             value={draft.model}
@@ -325,7 +441,7 @@ export function LogsPage() {
             searchPlaceholder="搜索公开模型名"
             ariaLabel="按公开模型筛选"
             selectedLabel={modelLabels[draft.model] ?? draft.model}
-            highlighted={draft.model !== applied.draft.model}
+            highlighted={draft.model !== appliedDraft.model}
             className="w-44"
           />
           <AsyncCombobox
@@ -342,7 +458,7 @@ export function LogsPage() {
             searchPlaceholder="搜索上游名称/标识"
             ariaLabel="按上游渠道筛选"
             selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
-            highlighted={draft.upstream !== applied.draft.upstream}
+            highlighted={draft.upstream !== appliedDraft.upstream}
             className="w-44"
           />
           <AsyncCombobox
@@ -359,7 +475,7 @@ export function LogsPage() {
             searchPlaceholder="搜索用户编号或名称"
             ariaLabel="按用户筛选"
             selectedLabel={userLabels[draft.user] ?? draft.user}
-            highlighted={draft.user !== applied.draft.user}
+            highlighted={draft.user !== appliedDraft.user}
             className="w-44"
           />
           <Select
@@ -369,19 +485,14 @@ export function LogsPage() {
             <SelectTrigger
               className={cn(
                 "h-9 w-44",
-                draft.status !== applied.draft.status && "filter-dirty border-warning",
+                draft.status !== appliedDraft.status && "filter-dirty border-warning",
               )}
               aria-label="按状态筛选"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              {STATUS_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
+            {/* 规范 7.9：分组下拉由 ui/select 原语实现（首项「全部状态」+ 响应状态/结果分类两组）。 */}
+            <GroupedSelectContent leading={[STATUS_ALL_OPTION]} groups={STATUS_GROUPS} />
           </Select>
         </div>
 
@@ -389,10 +500,10 @@ export function LogsPage() {
           <Input
             value={draft.keyword}
             onChange={(event) => updateDraft({ keyword: event.target.value })}
-            placeholder="关键词，或输入 user: / key: / status: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
+            placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
             className={cn(
               "h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs",
-              draft.keyword !== applied.draft.keyword && "filter-dirty border-warning",
+              draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
             )}
             aria-label="关键词或查询语法"
           />
@@ -471,7 +582,7 @@ export function LogsPage() {
           <Empty
             icon={ListFilter}
             title="没有匹配的日志"
-            description="换个时间范围，或清除筛选查看全部记录。"
+            description={"当前条件：" + filterSummary + "。换个时间范围，或清除筛选查看全部记录。"}
             action={
               <Button variant="secondary" size="sm" onClick={reset}>
                 <ACTION_ICONS.clear className="h-3.5 w-3.5" />
@@ -519,16 +630,32 @@ export function LogsPage() {
           emptyText="当前页没有记录"
           storageKey="slipstream.cols.logs"
           columnLabels={LOG_COLUMN_LABELS}
+          defaultHidden={LOG_DEFAULT_HIDDEN_COLUMNS}
+          filterTags={<FilterTags tags={activeTags} onClearAll={reset} />}
           paging={{
             mode: "server",
-            offset: page * pageSize,
+            offset,
             pageSize,
             total: logsQuery.data?.total ?? 0,
-            onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize)),
-            onPageSizeChange: (size) => {
-              setPage(0);
-              setPageSize(size);
+            sort: urlSort
+              ? {
+                  columnId: LOG_SORT_COLUMN_BY_FIELD[urlSort.columnId] ?? urlSort.columnId,
+                  direction: urlSort.direction,
+                }
+              : null,
+            sortableColumns: LOG_SORTABLE_COLUMNS,
+            // URL 与接口都用后端字段名排序；DataTable 的点击事件带的是列 id。
+            onSortChange: (next) => {
+              if (!next) {
+                listState.setSort(null);
+                return;
+              }
+              const field = LOG_SORT_FIELD_BY_COLUMN[next.columnId];
+              listState.setSort(field ? { columnId: field, direction: next.direction } : next);
             },
+            onOffsetChange: (nextOffset) =>
+              listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            onPageSizeChange: (size) => listState.setPageSize(size),
           }}
         />
       )}
@@ -545,42 +672,8 @@ export function LogsPage() {
   );
 }
 
-/** 表头排序按钮：升→降→取消（取消=回默认时间倒序）。
- * W6 ticket 11：三态指示复用共享 SortIndicator——未排序 ArrowUpDown 常驻（否则看不出列可排序）、
- * 升序 ArrowUpNarrowWide、降序 ArrowDownNarrowWide；图标包 aria-hidden，
- * 按钮可访问名保持「按…排序」不被图标状态标签污染（w6 验收按 exact 匹配点按）。 */
-export function SortHeader({
-  label,
-  field,
-  sort,
-  onSort,
-}: {
-  label: string;
-  field: LogSortField;
-  sort: LogSort;
-  onSort: (field: LogSortField) => void;
-}) {
-  const active = sort.field === field;
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="-ml-1.5 gap-1 px-1.5 text-2xs text-faint hover:text-body"
-      onClick={() => onSort(field)}
-      aria-label={"按" + label + "排序"}
-    >
-      {label}
-      <span aria-hidden="true">
-        <SortIndicator direction={active ? sort.order : false} />
-      </span>
-    </Button>
-  );
-}
-
 interface LogColumnSpec {
   mode: TimezoneMode;
-  sort: LogSort;
-  onSort: (field: LogSortField) => void;
   onOpen: (row: LogRow) => void;
   canCost: boolean;
   canSpend: boolean;
@@ -618,34 +711,41 @@ function LatencyLine({
   );
 }
 
-/** 两行式单元格（规范 7.7 / DESIGN.md 第 10 节）：主行 primary、次行 muted；数字列右对齐 tnum。 */
+/**
+ * 日志列表列定义（W13 票 102）：
+ * - 排序交给 DataTable 的服务端排序（paging.sort/sortableColumns），列头只给文案；
+ * - 日期时间列冻结在最左（规范 6.7：标识列在最左并冻结），默认露 6 列；
+ * - 状态列与尝试链显示结果分类（超时/客户端断开/上游错误，未命中样例显示未归类）。
+ */
 // 列定义导出给列测试直接渲染（react-refresh 只认组件导出，这里显式豁免）。
 // eslint-disable-next-line react-refresh/only-export-components
 export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
-  const { mode, sort, onSort, onOpen, canCost, canSpend, latencyAll } = spec;
+  const { mode, onOpen, canCost, canSpend, latencyAll } = spec;
   const columns: ColumnDef<LogRow, unknown>[] = [
     {
       id: "datetime",
-      header: () => <SortHeader label="日期时间" field="started_at" sort={sort} onSort={onSort} />,
+      header: "日期时间",
       enableSorting: false,
-      // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）。
-      meta: { className: "tnum" },
+      // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）；标识列冻结在最左。
+      meta: { className: "tnum", sticky: "left", width: "11rem" },
       cell: ({ row }) => {
-        const status = row.original.http_status;
-        const badge = <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>;
+        const item = row.original;
+        const status = item.http_status;
+        const badge = <LogStatusBadge status={status} resultKind={item.result_kind} />;
+        const openable = status >= 400 || resultKindLabel(item.result_kind) !== "";
         return (
           <div className="min-w-0 whitespace-nowrap">
             <p className="tnum text-2sm text-body">
-              {formatDateTime(row.original.started_at_ms, mode)}
+              {formatDateTime(item.started_at_ms, mode)}
             </p>
             <p>
-              {status >= 400 ? (
+              {openable ? (
                 <button
                   type="button"
                   className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  onClick={() => onOpen(row.original)}
-                  title="查看错误详情"
-                  aria-label={"查看 " + statusLabel(status) + " 错误详情"}
+                  onClick={() => onOpen(item)}
+                  title="查看这条请求的结果分类与路由链"
+                  aria-label={"查看请求详情与结果分类：" + resultKindText(item.result_kind)}
                 >
                   {badge}
                 </button>
@@ -704,6 +804,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   eventId={item.event_id}
                   attemptsCount={attemptsCount}
                   totalDurationMs={item.duration_ms}
+                  resultKind={item.result_kind}
                 />
               ) : null}
             </div>
@@ -725,11 +826,11 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <div className="min-w-0">
-          <p className="max-w-[120px] truncate text-2sm text-body" title={row.original.user_name}>
+          <p className="max-w-30 truncate text-2sm text-body" title={row.original.user_name}>
             {row.original.user_name || "-"}
           </p>
           <p
-            className="max-w-[120px] truncate font-mono text-2xs text-faint"
+            className="max-w-30 truncate font-mono text-2xs text-faint"
             title={row.original.user_id}
           >
             {row.original.user_id}
@@ -743,7 +844,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <span
-          className="block max-w-[140px] truncate font-mono text-2xs text-body"
+          className="block max-w-35 truncate font-mono text-2xs text-body"
           title={row.original.api_key_label || row.original.api_key_id}
         >
           {row.original.api_key_label || "-"}
@@ -752,42 +853,10 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     },
   ];
 
-  if (canCost || canSpend) {
-    columns.push({
-      id: "money",
-      header: canSpend
-        ? () => <SortHeader label="费用" field="charge_micro" sort={sort} onSort={onSort} />
-        : "费用",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
-        const item = row.original;
-        const marginPct = marginFraction(item.margin_micro, item.charge_micro);
-        return (
-          // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
-          // （fmtMoneyExact，最多 6 位小数去尾零），与详情抽屉同一格式化出口；毛利百分比 1 位。
-          <div className="whitespace-nowrap tnum">
-            {canSpend ? (
-              <p className="text-2sm text-body" title="花费（向用户计费）">
-                {fmtMoneyExact(item.charge_micro, item.currency)}
-              </p>
-            ) : null}
-            {canCost ? (
-              <p className="mt-0.5 text-2xs text-faint" title="成本（付上游进价）">
-                本 {fmtMoneyExact(item.cost_micro, item.currency)}
-                {canSpend ? " · 利 " + (marginPct === null ? "-" : fmtPct(marginPct)) : null}
-              </p>
-            ) : null}
-          </div>
-        );
-      },
-    });
-  }
-
   columns.push(
     {
       id: "tokens",
-      header: () => <SortHeader label="词元" field="total_tokens" sort={sort} onSort={onSort} />,
+      header: "词元",
       enableSorting: false,
       meta: { numeric: true, align: "left" },
       cell: ({ row }) => {
@@ -830,7 +899,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     },
     {
       id: "duration",
-      header: () => <SortHeader label="耗时" field="duration_ms" sort={sort} onSort={onSort} />,
+      header: "耗时",
       enableSorting: false,
       meta: { numeric: true, align: "left" },
       cell: ({ row }) => {
@@ -856,6 +925,39 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         );
       },
     },
+  );
+
+  if (canCost || canSpend) {
+    columns.push({
+      id: "money",
+      header: "费用",
+      enableSorting: false,
+      meta: { numeric: true, align: "left" },
+      cell: ({ row }) => {
+        const item = row.original;
+        const marginPct = marginFraction(item.margin_micro, item.charge_micro);
+        return (
+          // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
+          // （fmtMoneyExact，最多 6 位小数去尾零），与详情抽屉同一格式化出口；毛利百分比 1 位。
+          <div className="whitespace-nowrap tnum">
+            {canSpend ? (
+              <p className="text-2sm text-body" title="花费（向用户计费）">
+                {fmtMoneyExact(item.charge_micro, item.currency)}
+              </p>
+            ) : null}
+            {canCost ? (
+              <p className="mt-0.5 text-2xs text-faint" title="成本（付上游进价）">
+                本 {fmtMoneyExact(item.cost_micro, item.currency)}
+                {canSpend ? " · 利 " + (marginPct === null ? "-" : fmtPct(marginPct)) : null}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+    });
+  }
+
+  columns.push(
     {
       id: "actions",
       header: "查看详情",
