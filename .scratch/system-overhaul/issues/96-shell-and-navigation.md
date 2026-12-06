@@ -6,10 +6,10 @@
 
 **Blocked by:** 91（另加样板经维护者过目）；命令面板的「动作」一组另等 92、93、94
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-06)
 
 - [x] 侧栏展开 240、收起 64，两档都跟 token 走（`sidebar.tsx` 里写死的 `w-18` 改掉）；`sidebar.tsx` 的 `transition-[width]` 去掉，G-02 检查里这一处存量删掉；`ops/checks/responsive_matrix.mjs` 说明文字里的 248、72 同步
-- [ ] （第二段：等 92/93/94 合入后补，见回执第 6 条）命令面板有「动作」一组：新建上游渠道、公开模型、用户、角色、连接密钥；按权限过滤；回车执行；跳到页面再打开新建的用 `?new=1`
+- [x] （第二段：92/93/94 合入后补，见回执第二段）命令面板有「动作」一组：新建上游渠道、公开模型、用户、角色、连接密钥；按权限过滤；回车执行；跳到页面再打开新建的用 `?new=1`
 - [x] 运营设置、用户设置的子导航用了 `TabBar`，地址不变；页签条固定一行
 - [x] 快速上手页同一时刻只有一个主色按钮
 - [x] 侧栏四个分组名是名词、每组不超过 7 项（核对结果写进回执）
@@ -94,4 +94,78 @@
 - 命令面板「动作」一组：没做、没验证（第二段）。
 - <lg 移动抽屉与侧栏折叠态的组合：没拍截图（收起态截图只在 1440 宽桌面验证）。
 - 深色主题只目视截图，没有另跑对比度断言（由 G-08 的前端静态检查兜底）。
+
+
+## 回执（2026-12-06）第二段：命令面板「动作」一组
+
+### 1. 这一票让用户做完哪件事
+
+按 ⌘K / Ctrl+K（或点页头「搜索」）打开命令面板后，第一组就是「动作」：新建上游渠道、新建公开模型、登记上游模型、新建用户、新建角色、新建密钥。输入名字或用 ↑↓ 选中后回车，直接落到对应页面的新建入口（页面上的新建对话框/抽屉随深链自动打开），不用先找页面再点按钮。没有对应权限的角色看不到那些动作、也不会因此看到权限报错。
+
+### 2. 做了什么（按提交列）
+
+**2d84b65** `w13(96): 命令面板补「动作」组并按权限门控对象搜索（第二段）`（3 个文件）
+
+- 新增 `web/src/lib/command-palette.ts`（纯函数放 lib，避开 react-refresh/only-export-components）：`PALETTE_ACTIONS` 六条动作（id、label、右侧类型标注 detail、深链 path、keywords、所需 permissions），`paletteActions(can)` 按 `usePermissions().can` 全量具备才投影，`composePaletteGroups(query, can, objectGroups)` 把「动作」组排在最前再拼六个对象组并统一过滤；`filterHits` 同时匹配 label 与 keywords（否则「新建上游渠道」整串搜不到、回车前选不中）。
+- `web/src/components/global-search.tsx`：删掉第一段留的 TODO（原 `:119`）；分组改用 `composePaletteGroups`；新增并导出 `PaletteGroupList`（非空组才渲染标题，空组不出现，规范 7.10）；命令面板描述与输入框占位补「或执行动作」。
+- 六个动作的深链（都走 92/93/94 已落地的页头新建入口与 `?new=1` 分派，本票不重写新建流程）：
+  - 新建上游渠道 → `/upstreams?new=1` → `/upstreams/new`；权限 `upstreams:read` + `upstreams:write`。
+  - 新建公开模型 → `/models?new=1` → `/models/public/new`；权限 `public_models:read` + `public_models:write` + `upstream_models:read`。
+  - 登记上游模型 → `/models?tab=upstream&new=1` → 上游模型页签 + 登记抽屉；权限 `public_models:read` + `upstream_models:write`。
+  - 新建用户 → `/users?new=1` → 用户页签 + 新建用户对话框；权限 `users:read` + `users:create`。
+  - 新建角色 → `/users?tab=roles&new=1` → 角色页签 + 新建角色对话框；权限 `users:read` + `roles:read` + `roles:write`（角色页签本身按 roles:read 显隐）。
+  - 新建密钥 → `/client-keys?new=1` → 新建密钥对话框；权限 `apikeys:read` + `apikeys:write`。票面写「新建连接密钥」，实现用与页面入口一致的「新建密钥」，见第 6 条。
+- 顺带修了一个实测才暴露的权限缺陷（规范 7.10）：六个对象搜索 query 原来只有前四个不按读权限门控，分销商/客户一打开命令面板就整片「加载失败：缺少权限 upstreams:read」，动作组也一起看不到。现在六类对象 query 和对象组都按各自的读权限门控（`upstreams:read` / `upstream_models:read` / `public_models:read` / `apikeys:read` / `users:read` / `roles:read`），无权限不发请求、不渲染分组，loading/failed 只统计启用中的 query；同时保留缓存数据按权限置空，避免串台。
+- 新测试 `web/src/components/global-search.test.ts`（13 个用例，node SSR）：权限齐全时六条动作及顺序、无权限时动作组为空且 HTML 不含「动作」、六个动作各自的权限过滤（含公开模型要 `upstream_models:read`、角色要 `roles:read` + `roles:write`）、六条深链全等且都以 `?new=1`/`&new=1` 结尾、`filterHits` 的整串与大小写匹配、组装后「动作」在首组、空组不渲染标题、query 同时过滤动作与对象、类型标注文案。
+
+**合并**：开工时 `git merge w13/ui-spec-alignment` 快进到 e539900；收工前再合一次最新 b00e006（含票 102 对 `web/scripts/check-ui-foundation.mjs` 与日志页的改动），无冲突，合并后复跑第 3 条全部检查。
+
+### 3. 验证了什么（命令与结果）
+
+- `cd web && npm run typecheck` → 退出码 0。
+- `cd web && npm run lint` → 退出码 0，0 error / 0 warning。
+- `cd web && npx vitest run` → Test Files 97 passed (97)、Tests 791 passed (791)（合并 b00e006 后）。
+- `cd web && npx prettier --check` 三个改动文件 → 通过。
+- `cd web && node scripts/check-ui-foundation.mjs`（`ESBUILD_BINARY_PATH`、`TEMP=TMP` 临时目录）→ 151/151 checks passed（票 102 改过此脚本，基线数字随之变化；G-01 存量与尺寸混排均等于基线，G-02 通过）。
+- 隔离站点实测（1440×900 Edge，种子管理员 admin/admin + 自带 lisi=分销商、wangwu=客户，临时 SQLite 与端口 39171/39172，不碰 3700/3600/8000；脚本与输出见第 4 条）：
+  - 管理员 Ctrl+K：7 个分组标题 [动作, 上游, 上游模型, 公开模型, 连接密钥, 用户, 角色]，共 64 条；动作组 6 条，右侧显示类型标注；footer「共 64 条 · ↑↓ 选择 · 回车跳转 · Esc 关闭」。
+  - 搜「glm」：动作组被过滤掉，只剩 [上游模型, 公开模型] 共 12 条，不出现「正在加载」「没有匹配的结果」（对上 `ops/checks/acceptance_browser.mjs` 的 `shell.command-palette` 断言）。
+  - 六条动作逐条 fill 动作名后回车：新建上游渠道 → `/upstreams/new`；新建公开模型 → `/models/public/new`；登记上游模型 → `/models?tab=upstream` 且登记抽屉可见；新建用户 → `/users` 且对话框可见；新建角色 → `/users?tab=roles` 且对话框可见；新建密钥 → `/client-keys` 且对话框可见。
+  - 权限过滤（真实账号）：lisi 动作组 [新建用户, 新建密钥]，分组 [动作, 公开模型, 连接密钥, 用户]；wangwu 动作组 [新建密钥]，分组 [动作, 公开模型, 连接密钥]；两者都不再出现「加载失败：缺少权限 upstreams:read」。
+  - Esc 关闭对话框；命令面板深色与浅色都截图目视（动作组第一组、类型标注、footer 正常）。
+- 全量门禁 `ops/verify.sh`：没验证（按分工由 lead 跑）。
+
+### 4. 截图路径
+
+`C:/Users/microsoft/worksapce/webdev/w13-worktrees/t96/.scratch/system-overhaul/evidence/w13/96/actions/`（不入库）
+
+- `command-palette-actions-light.png`、`command-palette-actions-dark.png`：管理员打开命令面板，「动作」组在首组、6 条带类型标注。
+- `command-palette-actions-lisi-light.png`、`command-palette-actions-wangwu-light.png`：分销商/客户视角的权限过滤结果。
+- `action-新建密钥-light.png`、`action-新建用户-light.png`、`action-新建角色-light.png`、`action-登记上游模型-light.png`：回车执行后落到的页面/对话框（新建上游渠道与新建公开模型的深链在实测输出里校验，没有另拍截图）。
+- `actions-check.mjs` 与 `actions-check.out.json`：复现脚本与实测输出；站点 dist 构建在 `C:/Users/microsoft/worksapce/webdev/w13-tmp/t96-shots/second/dist`。
+
+### 5. 负向自证（引入违规失败、撤销通过）
+
+- `paletteActions` 去掉 permissions 过滤（直接 map 全部）→ `global-search.test` 7 failed（无权限/上游/公开模型/登记上游模型/角色/密钥/无权限组装各用例）；撤销后 13 passed。
+- 新建上游渠道的 path 改成 `/upstreams`（漏 `?new=1`）→ 深链用例 1 failed；撤销后通过。
+- `composePaletteGroups` 去掉动作组前缀（只返回对象组）→ 3 failed（首组是动作/无权限为空/query 过滤）；撤销后通过。
+- 运行期佐证：修复权限门控前，分销商 lisi 打开命令面板整片「加载失败：缺少权限 upstreams:read」（见实测脚本首次失败输出）；门控后动作组与对象组都正常渲染。
+
+### 6. 与交底不同的地方、待维护者定的事、设计登记要改什么
+
+- **动作条数 6 条 vs 票面 5 条**：票面与交底 §6.2 列的是五个动作（新建上游渠道、公开模型、用户、角色、连接密钥）；lead 要求「用 92/93/94 已落地的各列表页页头新建入口」而模型管理有公开模型、上游模型两个页签各一个新建入口，故多实现一条「登记上游模型」。若维护者坚持五条，删 `PALETTE_ACTIONS` 里 `action-register-upstream-model` 一条及其测试即可。
+- **文案差异**：票面写「新建连接密钥」，页面入口与动作都用「新建密钥」以保持一致；是否需要统一改叫「新建连接密钥」请维护者定（改名要同时改页面按钮与检查/测试）。
+- 规范 8.1 还有「跳到页面」这一类；交底 §6.2 只点名「动作」组，本段**没有加「跳到页面」组**，是否要加请维护者定。
+- 设计登记：`DESIGN.md:275` 第 20 节 G-12 行末尾「另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>` …没有用统一的页签原语（待对齐）」这条现状已在第一段消除，请票 104 从该行删掉这段登记（G-12 主体与断言不动）；本票按分工没有改 `DESIGN.md`。
+- `web/src/index.css:22` 的注释仍写「收起态组件在票 96 之前仍用 w-18(72)，是中间状态」；该文件归票 91，本票没动，请维护者或票 104 改掉（现在已不是中间状态）。
+- 同样过期的还有 `DESIGN.md:300` 的 8.2 行：仍写「运营设置、用户设置的子导航仍是手写 `<nav className="flex gap-1 overflow-x-auto border-b border-border">`（`web/src/pages/ops_settings.tsx`），没有用 `TabBar`」；第一段已把两处换成 `TabBar`，请票 104 一并改掉（本票按分工没改 `DESIGN.md`）。
+- 对象搜索按权限门控是顺带修的权限缺陷（规范 7.10）：票面只要求动作用权限过滤，但原来对象 query 在分销商/客户下会 403 把整个面板打成加载失败、动作组也不可见，因此一并门控；行为变化是低权限角色现在能正常用命令面板搜自己有权看的对象。
+- ENV 徽标、设置页分类标签仍是 `Badge`（分类语义），沿用第一段说明。
+
+### 7. 没验证的
+
+- 全量门禁 `ops/verify.sh`：没验证（lead 跑；本分支只跑了前端四项检查）。
+- 夜间浏览器审计整套（`acceptance_browser.mjs`、`interaction_audit.mjs`、`responsive_matrix.mjs`）：没验证；只做了隔离站点的手工实测与截图。命令面板相关的既有断言（acceptance 的 `shell.command-palette`、interaction_audit 的选中结果后关闭）已按页面行为人工核对，未整包运行。
+- 新建上游渠道、新建公开模型两条动作只校验了落地 URL 与页面标题，没拍截图；六条动作的前端表单本身由 92/93/94 的票验收，本票不重复验证。
+- 深色主题只对命令面板截图目视，动作落地页与权限视角只有浅色截图；对比度与主题断言由前端静态检查（G-08 等）兜底，没有另跑。
 
