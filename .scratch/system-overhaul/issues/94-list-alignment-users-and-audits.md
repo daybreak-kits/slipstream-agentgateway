@@ -43,7 +43,7 @@
 
 **本次提交 `w13(94): 回执与票面结案（resolved 2026-12-06）`**：本回执、勾选复选框、Status 改 `resolved (2026-12-06)`。
 
-收工前合入集成分支 `w13/ui-spec-alignment` 最新 `d64adb9`（fast-forward，无冲突），合后按 §3 全量重跑并通过。
+收工前合入集成分支 `w13/ui-spec-alignment` 最新 `65605c3`（merge commit `a6639fb`，无冲突），合后按 §3 全量重跑并通过（含按合并后代码重建、重跑浏览器验收 9/9）。
 
 ### 3. 验证了什么（命令与结果）
 
@@ -53,13 +53,13 @@
 |---|---|
 | `cd web && npx tsc --noEmit` | exit 0 |
 | `cd web && npx eslint src` | exit 0 |
-| `cd web && npx vitest run` | exit 0，93 文件 / 738 用例全绿 |
+| `cd web && npx vitest run` | exit 0，94 文件 / 751 用例全绿（含合入的票 93 用例） |
 | `node scripts/check-ui-foundation.mjs` | exit 0，152/152 |
 | `node scripts/check-semantic-dirty.mjs` | exit 0，50/50 |
 | `node scripts/check-flow-search.mjs` | exit 0，全部通过 |
 | `node scripts/check-dependency-direction.mjs` | exit 0，1/1 |
 | `node scripts/check-dashboard-date-guard.mjs` | exit 0，8/8 |
-| `node scripts/check-bundle.mjs <临时构建目录>` | PASS：首包 gzip 215.1KB、看板页 br 404.6KB、36 chunks、echarts 独立按需 184.3KB |
+| `node scripts/check-bundle.mjs <临时构建目录>` | PASS：首包 gzip 215.1KB、看板页 br 404.7KB、36 chunks、echarts 独立按需 184.3KB |
 | `node ops/checks/terminology_audit.mjs --strict` | PASS：error 0 · warn 0 · 边界 0 · baseline 残留 0 · 资产 10/10 · 负向自证 5/5 |
 | `node ops/checks/gate_list_consistency.mjs` | exit 0，1/1 |
 | `node ops/checks/route-audit.mjs` | exit 0 |
