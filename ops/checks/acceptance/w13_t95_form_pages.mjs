@@ -117,6 +117,21 @@ async function assertSaveBar(page, label) {
   assert(box.y > VIEWPORT.height / 2, label + "：保存栏没有贴在页面底部（y=" + Math.round(box.y) + "）");
   const saveButton = bar.getByRole("button", { name: /保存/ }).first();
   assert(await saveButton.isVisible(), label + "：底部保存栏里没有「保存」按钮");
+  // 规范 4.2：表单页底部主按钮 lg(40)，同一保存栏里的次要按钮同档（票 95 修复）。
+  const barButtons = bar.locator("button");
+  const barButtonCount = await barButtons.count();
+  for (let index = 0; index < barButtonCount; index += 1) {
+    const button = barButtons.nth(index);
+    if (!(await button.isVisible())) continue;
+    const buttonBox = await button.boundingBox();
+    if (!buttonBox) continue;
+    const text = (await button.innerText()).replace(/\s+/g, " ").trim().slice(0, 20);
+    measure(label + ".save-bar-button-" + index, buttonBox);
+    assert(
+      buttonBox.height >= 39,
+      label + "：保存栏按钮「" + text + "」高度 " + Math.round(buttonBox.height) + "px，应为 lg(40)（规范 4.2）",
+    );
+  }
   assert((await page.locator('[data-slot="header-save"]').count()) === 0, label + "：页头仍渲染 header-save 保存区");
   return box;
 }

@@ -22,6 +22,12 @@ export const LIST_PAGE_SIZE_PARAM = "pageSize";
 /** 排序参数名（列id.方向）。 */
 export const LIST_SORT_PARAM = "sort";
 
+/**
+ * 默认每页条数（规范 6.7「默认选 50」）：档位第一项是 25，不能拿它当默认；
+ * 与后端 `api/src/l06_api/deps.py` 的 DEFAULT_PAGE_SIZE 保持一致。
+ */
+export const DEFAULT_LIST_PAGE_SIZE = 50;
+
 export interface ListUrlStateOptions<F extends Record<string, string>> {
   /** 筛选键与默认值：键同时是 URL 参数名，值等于默认值时 URL 省略。 */
   filterDefaults: F;
@@ -29,7 +35,7 @@ export interface ListUrlStateOptions<F extends Record<string, string>> {
   filterValues?: Partial<Record<keyof F, readonly string[]>>;
   /** 每页条数档位，读 URL 时不在档位里的值回落默认。 */
   pageSizeOptions: readonly number[];
-  /** 默认每页条数；缺省取档位第一项。 */
+  /** 默认每页条数；缺省取 DEFAULT_LIST_PAGE_SIZE（50，规范 6.7）。 */
   defaultPageSize?: number;
   /** 可排序列 id；不在清单里的排序视为非法（后端会 422），回落未排序。 */
   sortableColumns?: readonly string[];
@@ -66,7 +72,7 @@ function parsePage(raw: string | null): number {
 }
 
 function resolveDefaultPageSize(options: ListUrlStateOptions<Record<string, string>>): number {
-  return options.defaultPageSize ?? options.pageSizeOptions[0] ?? 50;
+  return options.defaultPageSize ?? DEFAULT_LIST_PAGE_SIZE;
 }
 
 /** URL → 列表状态；缺省与非法值回落默认（默认筛选值、未排序、第 1 页、默认档位）。 */

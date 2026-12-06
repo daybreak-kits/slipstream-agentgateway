@@ -6,7 +6,7 @@ import {
   comparisonText,
   comparisonToneClass,
   type MetricComparison,
-} from "@/components/dashboard/comparison";
+} from "@/lib/comparison";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { HoverInfo } from "@/components/ui/hover-info";
@@ -26,7 +26,7 @@ export interface MetricCardProps {
   tone?: MetricTone;
   /** 环比趋势：↑/↓ + 百分比（正数 success、负数 danger） */
   trend?: { delta: number; label?: string };
-  /** 与上一等长时段的对比（W13 票 99）：语义色与文案取自 dashboard/comparison，卡片不自己定色 */
+  /** 与上一等长时段的对比（W13 票 99）：语义色、文案与方向取自 lib/comparison，卡片不自己定色 */
   comparison?: MetricComparison;
   /** 对比值加载中：给一行占位骨架，避免数字先到、对比后到造成跳动 */
   comparisonPending?: boolean;

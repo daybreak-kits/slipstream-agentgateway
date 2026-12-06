@@ -1,9 +1,7 @@
 import type { OverviewPeriodOut } from "@/generated/contract";
 import { cacheHitFraction } from "@/components/logs/format";
-import { TONE_TEXT } from "@/lib/semantic-tone";
+import type { ComparisonTone, MetricComparison } from "@/lib/comparison";
 import { formatDateTimeParts } from "@/lib/time";
-
-import { fmtPctPoint } from "@/lib/format";
 
 /**
  * 看板八卡环比（W13 票 99）。
@@ -15,7 +13,8 @@ import { fmtPctPoint } from "@/lib/format";
  * 这里集中三件事，页面与卡片不再各写一份：
  * 1. 指标语义（涨了好还是坏）；
  * 2. 变化率数学（上期为 0 不硬算）；
- * 3. 文案与语义色（费用涨是警示、缓存命中率涨是成功）。
+ * 3. 极性（费用涨是警示、缓存命中率涨是成功）。展示层的文案、语义色与方向在
+ *    `web/src/lib/comparison.ts`——卡片与看板共用，卡片因此不再反向引用本模块。
  */
 
 /** 看板八张指标卡的稳定标识；顺序与 metric-cards 的卡片顺序无关。 */
@@ -44,13 +43,6 @@ export const COMPARISON_POLARITY: Record<DashboardMetricKey, MetricPolarity> = {
   tpm: "neutral",
 };
 
-export type ComparisonTone = "success" | "warning" | "neutral";
-
-/** 一张卡的对比行：能算就显示变化率，算不出就明说「上期无数据」。 */
-export type MetricComparison =
-  | { kind: "change"; deltaPct: number; tone: ComparisonTone }
-  | { kind: "unavailable" };
-
 /** 一张卡在当前时段与上一时段的八个口径（比例用 0–1 小数，金额用 micro）。 */
 export interface ComparisonFigures {
   requests: number | null;
@@ -73,13 +65,6 @@ const METRIC_ORDER: readonly DashboardMetricKey[] = [
   "rpm",
   "tpm",
 ];
-
-const COMPARISON_TONE_CLASS: Record<ComparisonTone, string> = {
-  success: TONE_TEXT.success,
-  warning: TONE_TEXT.warning,
-  // 量类指标只说明规模变化，不借成功/警示色给用户暗示。
-  neutral: "text-faint",
-};
 
 function finiteOrNull(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -161,26 +146,6 @@ export function buildComparisons({
     if (comparison) result[key] = comparison;
   }
   return result;
-}
-
-/** 对比行文案：「较上期 +3.2%」/「较上期 -3.2%」/「上期无数据」。 */
-export function comparisonText(comparison: MetricComparison): string {
-  if (comparison.kind === "unavailable") return "上期无数据";
-  const sign = comparison.deltaPct > 0 ? "+" : comparison.deltaPct < 0 ? "-" : "";
-  return "较上期 " + sign + fmtPctPoint(Math.abs(comparison.deltaPct));
-}
-
-/** 对比行语义色类名（唯一取色处，页面不自己拼 text-success-text 等）。 */
-export function comparisonToneClass(tone: ComparisonTone): string {
-  return COMPARISON_TONE_CLASS[tone];
-}
-
-/** 对比行的方向：决定箭头图标与读屏文案。 */
-export function comparisonDirection(comparison: MetricComparison): "up" | "down" | "flat" | null {
-  if (comparison.kind === "unavailable") return null;
-  if (comparison.deltaPct > 0) return "up";
-  if (comparison.deltaPct < 0) return "down";
-  return "flat";
 }
 
 /**

@@ -41,7 +41,7 @@ describe("连接密钥列表对齐（票 93）", () => {
     expect(source).toContain("filterTags={<FilterTags");
     expect(source).toContain("onClearAll={listState.clearFilters}");
     expect(source).toContain("onRemove:");
-    expect(source).toContain("当前条件：");
+    expect(source).toContain("filterEmptyDescription(");
     expect(source).toContain("listState.clearFilters");
   });
 

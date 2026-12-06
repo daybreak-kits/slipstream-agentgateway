@@ -120,8 +120,9 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
       expect(source).toContain("listState.setFilter(\"q\", value)");
       expect(source).toContain("listState.setSort");
     }
-    expect(publicTab).toContain("当前条件：");
-    expect(upstreamTab).toContain("当前条件：");
+    expect(publicTab).toContain("filterEmptyDescription(");
+    expect(publicTab).toContain("currentFilterSentence(");
+    expect(upstreamTab).toContain("filterEmptyDescription(");
   });
 
   it("连接密钥列表：新建进页头、?new=1 打开弹窗、筛选与排序进 URL、标识列冻结", () => {

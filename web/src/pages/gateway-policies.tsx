@@ -335,7 +335,7 @@ export function GatewayPoliciesPage() {
             <>
               <Button
                 variant="secondary"
-                size="sm"
+                size="lg"
                 loading={validating}
                 loadingLabel="校验中…"
                 onClick={() => void validateAll()}
@@ -345,7 +345,7 @@ export function GatewayPoliciesPage() {
               </Button>
               <Button
                 variant="primary"
-                size="sm"
+                size="lg"
                 loading={saving}
                 loadingLabel={saveFeedback.buttonLabel}
                 onClick={saveAll}

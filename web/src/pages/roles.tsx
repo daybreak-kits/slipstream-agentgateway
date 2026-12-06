@@ -10,7 +10,7 @@ import { RoleDrawer, type RoleFormValues } from "@/components/roles/role-drawer"
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { describeApiError } from "@/components/users/api-error";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
@@ -292,9 +292,7 @@ export function RolesTab({
           emptyText={activeTags.length > 0 ? "没有匹配的角色" : "还没有角色"}
           emptyDescription={
             activeTags.length > 0
-              ? "当前条件：" +
-                activeTags.map((tag) => tag.label).join("；") +
-                "。换个关键词，或清除筛选条件重试。"
+              ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
               : "角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
           }
           emptyAction={

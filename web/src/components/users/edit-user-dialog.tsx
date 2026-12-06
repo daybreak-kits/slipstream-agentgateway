@@ -310,6 +310,7 @@ export function EditUserDialog({
               取消
             </Button>
             <DirtySaveButton
+              size="md"
               dirty={isDirty}
               pending={pending}
               savingLabel={SAVE_PENDING_LABEL}

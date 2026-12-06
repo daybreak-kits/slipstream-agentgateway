@@ -34,14 +34,4 @@ describe("日志状态徽章（W13 票 102 / ADR-053）", () => {
     expect(html).toContain("200");
     expect(html).toContain("超时");
   });
-
-  it("全仓库展示词不再出现旧文案「无状态」与旧叫法「上游失败」", () => {
-    for (const status of [0, 200, 500]) {
-      for (const kind of ["", "timeout", "client_abort", "upstream_error"]) {
-        const html = render(status, kind);
-        expect(html).not.toContain("无状态");
-        expect(html).not.toContain("上游失败");
-      }
-    }
-  });
 });

@@ -273,7 +273,7 @@ export function ConnectionAddressesTile({
           <DirtyFooter count={dirtyCount} onResetAll={onResetAll} saving={saving}>
             <Button
               variant="secondary"
-              size="sm"
+              size="lg"
               disabled={saving}
               onClick={onClearAll}
               title="把三个地址都清空，保存后按各自的回退链生效"

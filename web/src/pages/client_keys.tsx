@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { FilterSelect } from "@/components/ui/filter-select";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -262,7 +262,6 @@ export function ClientKeysPage() {
       onRemove: () => listState.setFilter("status", "all"),
     });
   }
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   return (
     // 票 81 一屏布局：页头与保存反馈固定，表格（DataTable fill）吃满剩余高度、
@@ -318,7 +317,7 @@ export function ClientKeysPage() {
         emptyText={activeTags.length > 0 ? "没有匹配的密钥" : "还没有连接密钥"}
         emptyDescription={
           activeTags.length > 0
-            ? "当前条件：" + filterSummary + "。换个名称或掩码，或者清除筛选看全部密钥。"
+            ? filterEmptyDescription(activeTags, "换个名称或掩码，或者清除筛选看全部密钥。")
             : "连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
         }
         emptyAction={

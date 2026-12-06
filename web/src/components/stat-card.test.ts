@@ -7,7 +7,8 @@ import { MetricCard } from "./stat-card";
 /**
  * 指标卡对比行（W13 票 99）：
  * 数字下面独立一行「较上期 ±x%」，上期算不出时明说「上期无数据」；
- * 涨跌色由 dashboard/comparison 的指标语义决定，卡片只负责取用与箭头方向。
+ * 涨跌色由 lib/comparison 的展示映射（色/文案/方向）与 dashboard/comparison 的指标语义共同决定，
+ * 卡片只负责取用与箭头方向；卡片因此不反向引用看板模块（规范 18.4 / G-10）。
  */
 
 const render = (props: Parameters<typeof MetricCard>[0]) =>

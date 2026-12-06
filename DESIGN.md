@@ -147,7 +147,7 @@
 
 八张卡的清单在 `web/src/components/dashboard/metric-cards.tsx`：请求量、词元、缓存、费用、成本与毛利率、P50 延迟、RPM、TPM。不新增卡片。每卡一个分类色的图形。右栏是一条 260px 的轨道，宽度常量在 `web/src/components/dashboard/rail.ts`（ADR-050）。
 
-每卡带一行环比（`web/src/components/dashboard/comparison.ts`，票 99）：对比时段是同一时间窗的上一等长时段，取 `GET /api/v1/reports/overview` 的 `previous`（`previous_from_ms` / `previous_to_ms`），时段写进该卡说明；上期该指标为 0 或算不出时写「上期无数据」，不写 0%，没有上期数据时整行不显示、说明里也不提对比。涨跌色：请求量、词元、RPM、TPM 用中性色；缓存命中率与毛利率涨为成功、跌为警示；费用与 P50 延迟涨为警示、跌为成功。
+每卡带一行环比（极性、变化率数学与时段文案在 `web/src/components/dashboard/comparison.ts`，文案、语义色与方向在 `web/src/lib/comparison.ts`——卡片与看板共用，卡片不反向引用看板模块，票 99）：对比时段是同一时间窗的上一等长时段，取 `GET /api/v1/reports/overview` 的 `previous`（`previous_from_ms` / `previous_to_ms`），时段写进该卡说明；上期该指标为 0 或算不出时写「上期无数据」，不写 0%，没有上期数据时整行不显示、说明里也不提对比。涨跌色：请求量、词元、RPM、TPM 用中性色；缓存命中率与毛利率涨为成功、跌为警示；费用与 P50 延迟涨为警示、跌为成功。
 
 ## 12. 数字格式
 
@@ -241,12 +241,12 @@
 | DirtyField、DirtySummary、DirtySaveButton、DirtyFooter | `web/src/components/ui/dirty-field.tsx` | 脏字段标记、待保存计数、撤销与保存 |
 | SaveBar | `web/src/components/ui/dirty-field.tsx` | 表单页贴底常驻操作栏：左侧放摘要或次要操作（如测试连接），右侧放主保存；不带脏计数时用它，带计数用 `DirtyFooter`（规范 6.3 表单页骨架、第 12 章；ADR-053） |
 | FilterTags | `web/src/components/ui/filter-tags.tsx` | 列表结果上方的已选条件标签：每个可单独移除（移除按钮独立可聚焦、24×24、有可访问名称），末尾「清除全部」；空数组不渲染（规范 6.7 / 7.6 / 15.3） |
-| FilterSelect | `web/src/components/ui/filter-select.tsx`（选项与计数渲染在 `web/src/components/ui/select.tsx` 的 `SelectOptions` / `SelectItem`） | 有限集合筛选下拉：选项名后显示命中数（右对齐、等宽数字、弱化色），计数由 `components/ui/select.tsx` 的 `count` 插槽渲染；0 条的选项禁用并显示 `0`（`alwaysEnabled` 的「全部」项除外），计数未知时 `count` 为 `undefined`、不显示数字。计数与列表分开请求，随其它筛选变化（规范 6.7 / 7.9；票 103） |
+| FilterSelect | `web/src/components/ui/filter-select.tsx`（选项与计数渲染在 `web/src/components/ui/select.tsx` 的 `SelectOptions` / `SelectItem`） | 有限集合筛选下拉：选项名后显示命中数（右对齐、等宽数字、弱化色），计数由 `components/ui/select.tsx` 的 `count` 插槽渲染；0 条的选项禁用并显示 `0`（`alwaysEnabled` 的「全部」项除外），禁用项用 `aria-describedby` 说明「当前条件下没有匹配」；选项的可访问名含命中数（`名称（N）`，计数未知时只有名称），计数未知时 `count` 为 `undefined`、不显示数字。计数与列表分开请求，随其它筛选变化（规范 6.7 / 7.9；票 103） |
 | PasswordInput | `web/src/components/ui/password-input.tsx` | 密码与密钥值的显示切换：右侧眼睛按钮在明文与掩码之间切换，`aria-pressed` 表达当前状态（规范 7.4、15.2） |
 | RequiredMark、RequiredFieldsNote | `web/src/components/ui/field.tsx` | 必填标记与必填说明：`required` 字段标签后加星号，表单顶部统一写「* 为必填项」（规范 12） |
-| 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
+| 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；默认每页 50（规范 6.7，公共件常量 `DEFAULT_LIST_PAGE_SIZE`，与后端默认一致）；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
 | 命令面板动作组 | `web/src/lib/command-palette.ts`、`web/src/components/global-search.tsx` | 命令面板最前一组「动作」，与各列表页页头的新建入口一一对应；没有权限的动作不渲染（规范 8.1、7.10） |
-| 类型列短标签 | 通用做法（如 `web/src/components/logs/columns.tsx`） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |
+| 类型列短标签 | 通用做法（日志列表见 `web/src/components/logs/columns.tsx`；其余列表页同） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |
 | ConflictNotice | `web/src/components/ui/conflict-notice.tsx` | 409 版本冲突：说明并给「加载最新内容」 |
 | Alert | `web/src/components/ui/alert.tsx` | 页内提示条（错误、警示、信息） |
 | Pagination | `web/src/components/ui/pagination.tsx` | 服务端分页条，贴在表格底部 |
@@ -273,7 +273,7 @@
 | 表格的 `<tbody>` 与 `TR` / `TD` / `TH` | Radix 没有表格语义件，行与单元格用这几个原子 | 维护者 | 2026-11-18 | 不设（结构性例外） |
 | `web/src/components/settings/tile.tsx` 的 12 内边距 | 设置页的密集网格依赖这个密度 | 维护者 | 2026-11-27 | 不设 |
 | 行内图标用 14（第 4 节） | 现状按 `h-3.5 w-3.5`（123 处）与 `size-3.5`（5 处）合计 128 处（2026-12-06 核对），与 13 至 14 号文字同行 | 维护者 | 2026-12-06 | 不设 |
-| 旧文案「无状态」「上游失败」「确认删除」的残留（2026-12-06 复核） | 界面上已不渲染：前两者只留在代码注释、「不得出现」的测试断言与本词表第 9 节的词义说明里；「确认删除」是 `web/src/components/playground/session-list.tsx` 会话行的行内二次确认按钮文案，`ops/checks/interaction_audit.mjs` 靠 `/^(确认\|确定)/` 识别这一类行内确认（票 97 裁定保留） | 维护者 | 2026-12-06 | 不设 |
+| 旧文案「无状态」「上游失败」「确认删除」的残留（2026-12-06 复核） | 界面上已不渲染：前两者只留在代码注释、渲染结果里的负向断言与本词表第 9 节的词义说明里（盯源码的全仓扫描已随实现收尾删除）；「确认删除」是 `web/src/components/playground/session-list.tsx` 会话行的行内二次确认按钮文案，`ops/checks/interaction_audit.mjs` 靠 `/^(确认\|确定)/` 识别这一类行内确认（票 97 裁定保留） | 维护者 | 2026-12-06 | 不设 |
 
 ## 20. 检查映射
 

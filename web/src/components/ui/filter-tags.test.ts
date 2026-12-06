@@ -2,7 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { FilterTags } from "./filter-tags";
+import {
+  currentFilterSentence,
+  filterEmptyDescription,
+  filterSummaryText,
+  FilterTags,
+  type FilterTag,
+} from "./filter-tags";
 
 const noop = () => undefined;
 
@@ -51,5 +57,30 @@ describe("筛选条件标签（票 92，规范 6.7 / 7.6 / 15.3）", () => {
     });
     expect(html).toContain("flex-wrap");
     expect(html).toContain("gap-2");
+  });
+});
+
+describe("筛选空态摘要（规范 6.7 / 11.3）", () => {
+  const noop = () => undefined;
+  const tags: FilterTag[] = [
+    { key: "q", label: "搜索：abc", onRemove: noop },
+    { key: "status", label: "状态：启用", onRemove: noop },
+  ];
+
+  it("按传入顺序用「；」拼接条件文案", () => {
+    expect(filterSummaryText(tags)).toBe("搜索：abc；状态：启用");
+  });
+
+  it("没有条件时不拼出空句（也不编「当前条件：。」）", () => {
+    expect(filterSummaryText([])).toBe("");
+    expect(currentFilterSentence([])).toBe("");
+    expect(filterEmptyDescription([], "换个关键词。")).toBe("");
+  });
+
+  it("空态说明原样列出当前条件，再接下一页的下一步", () => {
+    expect(currentFilterSentence(tags)).toBe("当前条件：搜索：abc；状态：启用。");
+    expect(filterEmptyDescription(tags, "换个关键词。")).toBe(
+      "当前条件：搜索：abc；状态：启用。换个关键词。",
+    );
   });
 });

@@ -318,6 +318,7 @@ export function RoleDrawer({
                 取消
               </Button>
               <DirtySaveButton
+                size="md"
                 dirty={isDirty}
                 pending={pending}
                 savingLabel={isCreate ? "创建中…" : "保存中…"}

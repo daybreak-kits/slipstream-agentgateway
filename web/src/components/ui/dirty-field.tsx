@@ -166,7 +166,11 @@ export interface DirtySaveButtonProps extends Omit<ComponentProps<typeof Button>
   savingLabel?: string;
 }
 
-/** 脏表单保存按钮：脏=primary；干净=secondary+disabled；保存中用 Button 的 loading 态。 */
+/**
+ * 脏表单保存按钮（规范 4.2）：表单页底部主按钮用 lg（40），与同一保存栏里的次要按钮同档；
+ * 对话框/抽屉脚不是表单页底部，调用点显式传 size="md"，与「取消」同档。
+ * 脏=primary；干净=secondary+disabled；保存中用 Button 的 loading 态。
+ */
 export function DirtySaveButton({
   dirty,
   pending = false,
@@ -179,7 +183,7 @@ export function DirtySaveButton({
   return (
     <Button
       variant={dirty ? "primary" : "secondary"}
-      size="sm"
+      size="lg"
       loading={pending}
       loadingLabel={savingLabel}
       disabled={!dirty || disabled}

@@ -8,7 +8,7 @@ import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { Input } from "@/components/ui/input";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
@@ -111,7 +111,6 @@ export function AuditLogsPage() {
   const listState = useListUrlState({
     filterDefaults: { actor: "", action: "" },
     pageSizeOptions: PAGE_SIZE_OPTIONS,
-    defaultPageSize: 50,
   });
   const { filters, page, pageSize } = listState;
   const [actorDraft, setActorDraft] = useState(filters.actor);
@@ -143,7 +142,6 @@ export function AuditLogsPage() {
       onRemove: () => listState.setFilter("action", ""),
     });
   }
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   const { data, isPending, isError, error, refetch } = useQuery({
     enabled: view === "audit" || !canAuthFailures,
@@ -278,7 +276,7 @@ export function AuditLogsPage() {
             emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
             emptyDescription={
               filtered
-                ? "当前条件：" + filterSummary + "。换个关键词，或清除筛选条件重试。"
+                ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
                 : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
             }
             emptyAction={

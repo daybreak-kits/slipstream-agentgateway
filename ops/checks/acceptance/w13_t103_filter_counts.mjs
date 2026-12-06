@@ -8,6 +8,7 @@
  *   3. 0 条的选项显示 0 并禁用；拿不到计数时不显示数字（不拿 0 冒充）；
  *   4. 远程搜索下拉（模型/上游/用户）与关键词输入框不显示数量；
  *   5. 日志状态下拉：全部状态 = 成功 + 错误，2xx+4xx+5xx 逐项，结果分类 0 条的禁用。
+ *   6. 可访问性（红线 6）：选项无障碍名含命中数「名称（N）」，0 条的禁用项带可读原因。
  * 截图：上游渠道页、日志页展开状态下拉各浅色 + 深色 1440×900。
  *
  * 运行（先把 dist 构建到临时目录）：
@@ -148,12 +149,41 @@ async function readOptions(options) {
     const ariaDisabled = await option.getAttribute("aria-disabled");
     const dataDisabled = await option.getAttribute("data-disabled");
     rows.push({
+      index: i,
       label,
       count: hasCount ? Number(countText) : undefined,
       disabled: ariaDisabled === "true" || dataDisabled !== null,
+      accessibleName: (await option.getAttribute("aria-label")) ?? "",
     });
   }
   return rows;
+}
+
+/**
+ * 红线 6 / 票 103：选项的无障碍名必须含命中数。
+ * 用浏览器算出的可访问名（getByRole 的 name 匹配）判断，而不是只读 aria-label；
+ * 命中数节点在 ItemText 之外，不补名字的话读屏听不到数量。
+ */
+async function assertCountedAccessibleNames(page, rows) {
+  const listbox = page.getByRole("listbox");
+  for (const row of rows) {
+    if (row.count === undefined) continue;
+    const name = row.label + "（" + row.count + "）";
+    const matched = await listbox.getByRole("option", { name, exact: true }).count();
+    assert(matched === 1, "选项「" + row.label + "」的无障碍名应为「" + name + "」，实际匹配 " + matched + " 个");
+  }
+}
+
+/** 红线 6：禁用的选项必须写明原因；aria-describedby 指向的文本要能读到。 */
+async function assertDisabledReason(option) {
+  const describedBy = await option.getAttribute("aria-describedby");
+  assert(describedBy, "禁用项缺少 aria-describedby（禁用必须写明原因）");
+  const text = await option.evaluate((el) => {
+    const id = el.getAttribute("aria-describedby");
+    const node = id ? el.ownerDocument.getElementById(id) : null;
+    return node ? (node.textContent ?? "") : "";
+  });
+  assert(text.includes("当前条件下没有匹配"), "禁用原因必须写明「当前条件下没有匹配」，实际「" + text + "」");
 }
 
 async function closeSelect(page) {
@@ -217,6 +247,25 @@ async function runChecks(base) {
   } catch (error) {
     results.push({ id: "upstreams.zero-count.disabled", name: "上游渠道 0 条禁用", status: "fail", detail: String(error.message), evidence: [] });
     console.log("FAIL upstreams.zero-count.disabled / " + error.message);
+  }
+
+  try {
+    await test("upstreams.a11y.counts", "上游渠道：选项无障碍名含「名称（N）」，0 条的禁用项带可读原因（红线 6 / 票 103）", async () => {
+      await gotoPage(session, "/upstreams", page.getByRole("combobox", { name: "按状态筛选" }));
+      const options = await openCountedSelect(page, "按状态筛选");
+      const rows = await readOptions(options);
+      await assertCountedAccessibleNames(page, rows);
+      const closed = findRow(rows, "关闭");
+      assert(closed.disabled, "0 条的「关闭」应禁用（本条检查的前提）");
+      await assertDisabledReason(options.nth(closed.index));
+      const all = findRow(rows, "全部");
+      assert((await options.nth(all.index).getAttribute("aria-describedby")) === null, "可选中的选项不应挂禁用原因");
+      await closeSelect(page);
+      return rows.map((row) => row.label + "「" + row.accessibleName + "」" + (row.disabled ? "（禁用，带原因）" : "")).join(" / ");
+    });
+  } catch (error) {
+    results.push({ id: "upstreams.a11y.counts", name: "上游渠道计数可访问性", status: "fail", detail: String(error.message), evidence: [] });
+    console.log("FAIL upstreams.a11y.counts / " + error.message);
   }
 
   try {

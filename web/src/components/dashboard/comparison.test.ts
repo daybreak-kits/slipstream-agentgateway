@@ -5,8 +5,6 @@ import {
   COMPARISON_POLARITY,
   buildComparisons,
   comparisonPeriodText,
-  comparisonText,
-  comparisonToneClass,
   makeComparison,
   previousFigures,
   type ComparisonFigures,
@@ -208,24 +206,7 @@ describe("八卡对比表（一次算全，页面不再各写一份）", () => {
   });
 });
 
-describe("对比文案与颜色类", () => {
-  it("变化行写「较上期 +3.2%」，负值带负号，零写 0.0%", () => {
-    expect(comparisonText({ kind: "change", deltaPct: 3.2, tone: "success" })).toBe(
-      "较上期 +3.2%",
-    );
-    expect(comparisonText({ kind: "change", deltaPct: -3.2, tone: "warning" })).toBe(
-      "较上期 -3.2%",
-    );
-    expect(comparisonText({ kind: "change", deltaPct: 0, tone: "neutral" })).toBe("较上期 0.0%");
-    expect(comparisonText({ kind: "unavailable" })).toBe("上期无数据");
-  });
-
-  it("语义色只走 semantic-tone 的文本色，中性用弱化文字", () => {
-    expect(comparisonToneClass("success")).toBe("text-success-text");
-    expect(comparisonToneClass("warning")).toBe("text-warning-text");
-    expect(comparisonToneClass("neutral")).toBe("text-faint");
-  });
-
+describe("对比时段文案", () => {
   it("对比时段文案写明区间（月-日 时:分 至 月-日 时:分）", () => {
     const from = new Date(2026, 10, 29, 17, 45).getTime();
     const to = new Date(2026, 11, 6, 17, 45).getTime();

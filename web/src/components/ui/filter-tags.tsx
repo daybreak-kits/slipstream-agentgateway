@@ -13,6 +13,29 @@ export interface FilterTag {
   onRemove: () => void;
 }
 
+/**
+ * 已选条件的可读摘要（规范 6.7 / 11.3）：标签文案按顺序用「；」连接。
+ * 筛选后为空的空态要原样列出当前条件；这份派生只留一处，各页不再各写一遍 join。
+ */
+export function filterSummaryText(tags: readonly FilterTag[]): string {
+  return tags.map((tag) => tag.label).join("；");
+}
+
+/** 「当前条件：a；b。」整句；没有条件时回空串（不写空句）。 */
+export function currentFilterSentence(tags: readonly FilterTag[]): string {
+  const summary = filterSummaryText(tags);
+  return summary === "" ? "" : "当前条件：" + summary + "。";
+}
+
+/**
+ * 筛选后为空的说明（规范 6.7 / 11.3）：先原样列出当前条件，再接各页自己的下一步。
+ * tags 为空时返回空串——没有条件就不是筛选空态，调用方走「还没有数据」分支。
+ */
+export function filterEmptyDescription(tags: readonly FilterTag[], nextStep: string): string {
+  const sentence = currentFilterSentence(tags);
+  return sentence === "" ? "" : sentence + nextStep;
+}
+
 export interface FilterTagsProps {
   /** 已选条件；空数组时整行不渲染（没有条件就没有标签区）。 */
   tags: FilterTag[];

@@ -894,10 +894,11 @@ export function UpstreamModelDrawer({
               </p>
             )}
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
-              <Button variant="secondary" size="sm" disabled={save.isPending} onClick={requestClose}>
+              <Button variant="secondary" size="md" disabled={save.isPending} onClick={requestClose}>
                 取消
               </Button>
               <DirtySaveButton
+                size="md"
                 dirty={isDirty}
                 pending={save.isPending}
                 savingLabel={SAVE_PENDING_LABEL}

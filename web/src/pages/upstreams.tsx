@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -148,7 +148,6 @@ export function UpstreamsPage() {
       onRemove: () => listState.setFilter("status", "all"),
     });
   }
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
@@ -450,7 +449,7 @@ export function UpstreamsPage() {
         emptyText={noMatch ? "没有匹配的上游渠道" : "暂无上游渠道"}
         emptyDescription={
           noMatch
-            ? "当前条件：" + filterSummary + "。换个关键词，或清除筛选条件重试。"
+            ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
             : "先建一个上游渠道：填连接地址、选协议风格（推荐自动探测）、登记第一把密钥。"
         }
         emptyAction={

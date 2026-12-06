@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
@@ -242,7 +242,6 @@ export function UsersPanel({
     });
   }
   const tagsForView = isList ? activeTags : activeTags.filter((tag) => tag.key === "role");
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
   const hasFilters = activeTags.length > 0;
   const total = isList ? (listQuery.data?.total ?? 0) : filteredNodes.length;
   const reload = () => {
@@ -678,7 +677,7 @@ export function UsersPanel({
           emptyDescription={
             isList
               ? hasFilters
-                ? "当前条件：" + filterSummary + "。换个关键词，或清除筛选条件重试。"
+                ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
                 : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
               : roleFilter !== null && filteredNodes.length === 0
                 ? "当前条件：角色：" +

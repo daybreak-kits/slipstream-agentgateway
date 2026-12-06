@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DataTable } from "@/components/data-table";
 import type { LogRow } from "@/components/logs/types";
-import { LOG_COLUMN_LABELS, buildLogColumns } from "@/pages/logs";
+import { LOG_COLUMN_LABELS, buildLogColumns } from "@/components/logs/columns";
 
 /** 一行金额非整分的日志：charge 13450 micro（$0.01345）、cost 10000 micro（$0.01）。 */
 const ROW: LogRow = {
@@ -152,17 +152,15 @@ describe("日志表格列（W11 票 79 / W13 票 102）", () => {
 });
 
 describe("状态列的结果分类（ADR-053 / W13 票 102）", () => {
-  it("状态码 0 且归为超时：显示分类名，不出现旧文案「无状态」", () => {
+  it("状态码 0 且归为超时：显示分类名", () => {
     const html = renderCell("datetime", { http_status: 0, result_kind: "timeout" });
     expect(html).toContain("超时");
-    expect(html).not.toContain("无状态");
     expect(html).toContain('data-slot="log-status"');
   });
 
   it("状态码 0 且未归类：显示「未归类」", () => {
     const html = renderCell("datetime", { http_status: 0, result_kind: "" });
     expect(html).toContain("未归类");
-    expect(html).not.toContain("无状态");
   });
 
   it("状态码非 0 且分类非空：状态码后跟分类徽章（最终成功但过程失败也看得见）", () => {

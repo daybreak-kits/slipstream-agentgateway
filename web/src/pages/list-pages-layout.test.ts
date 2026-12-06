@@ -249,7 +249,7 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
   });
 
   it("筛选后为空时空状态原样列出当前条件并给清除筛选（规范 11.3）", () => {
-    expect(text).toContain("当前条件：");
+    expect(text).toContain("filterEmptyDescription(");
     expect(text).toContain("清除筛选");
   });
 });
@@ -291,7 +291,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(usersPanel).toContain("filterTags={");
     expect(usersPanel).toContain("roleName.get(roleFilter)");
     // 空态原样列出当前条件（规范 11.3）。
-    expect(usersPanel).toContain("当前条件：");
+    expect(usersPanel).toContain("filterEmptyDescription(");
     // 视图也进 URL：否则分享带筛选/页码的链接会落回树视图，参数看起来失效。
     expect(usersPanel).toContain('searchParams.get("view") === "list"');
     expect(usersPanel).toContain('params.set("view", "list")');

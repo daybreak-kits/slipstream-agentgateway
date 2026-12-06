@@ -623,7 +623,7 @@ export function UpstreamDetailPage() {
             <ActionButton
               action="testConnection"
               variant="secondary"
-              size="sm"
+              size="lg"
               disabled={isNew || !canWrite || test.isPending}
               title={
                 isNew
@@ -639,7 +639,7 @@ export function UpstreamDetailPage() {
         }
       >
         <Button
-          size="sm"
+          size="lg"
           loading={save.isPending}
           loadingLabel={saveFeedback.buttonLabel}
           disabled={!canSave || !canWrite}

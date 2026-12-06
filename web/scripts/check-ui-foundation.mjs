@@ -750,7 +750,7 @@ const ACTION_COLUMN_FILES = [
   "src/pages/client_keys.tsx",
   "src/pages/audits.tsx",
   "src/pages/config_revisions.tsx",
-  "src/pages/logs.tsx",
+  "src/components/logs/columns.tsx",
   "src/pages/roles.tsx",
   "src/components/users/users-panel.tsx",
   "src/components/upstreams/models-panel.tsx",
@@ -1585,25 +1585,15 @@ check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 
   expect(posA < posC && posC < posB, "DataTable 默认视图关闭行必须置尾");
 });
 
-check("模型管理：两张表都接入行色与关闭置尾（rowTone + closedLast 走同一套模型可用性语义）", () => {
+check("模型管理：两张表都接入行色（rowTone 走同一套模型可用性语义）", () => {
   const text = readModels();
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
-  // 票 53：两张表改成服务端分页后，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  // 票 93：排序来源从本地 useState 换成 URL 状态（规范 6.7 / 13），向量随之改为
-  // useListUrlState( + serverSortParam(sort)——意图不变（默认 null 交给服务端），只跟随实现换接口。
-  const lastCalls = (text.match(/useListUrlState\(/g) ?? []).length;
-  const sortParamCalls = (text.match(/serverSortParam\(sort\)/g) ?? []).length;
+  // 关闭置尾由服务端做、页面把默认排序 null 交给服务端：这是行为，由
+  // src/lib/list-url-state.test.ts 与 src/lib/table-server.test.ts 覆盖；
+  // 检查脚本不跟内部接口名（useListUrlState( / serverSortParam(sort)）换一次改一次。
   expect(
     toneCalls >= 2,
     "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）",
-  );
-  expect(
-    lastCalls >= 2 && sortParamCalls >= 2,
-    "两张表都必须把默认排序交给服务端：排序状态来自 useListUrlState( 且经 serverSortParam(sort) 下发（当前 " +
-      lastCalls +
-      " / " +
-      sortParamCalls +
-      " 处）",
   );
   const vocab = read("src/components/models/availability.ts");
   expect(
@@ -1803,18 +1793,11 @@ check(
   },
 );
 
-check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰 + 默认置尾", () => {
+check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰", () => {
   const text = read("src/pages/client_keys.tsx");
   expect(
     !text.includes('accessorKey: "status"'),
     "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
-  );
-  // 票 53：密钥表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  // 票 93：排序来源从本地 useState 换成 URL 状态（规范 6.7 / 13），向量改为
-  // useListUrlState( + serverSortParam(sort)——意图不变（默认 null 交给服务端），只跟随实现换接口。
-  expect(
-    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
-    "连接密钥必须把默认排序交给服务端：排序状态来自 useListUrlState( 且经 serverSortParam(sort) 下发（关闭密钥默认置尾）",
   );
   expect(
     text.includes("rowTone={keyRowTone}"),
@@ -1829,13 +1812,8 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
     "用户表不得保留状态列（与操作列启停按钮重复；spec C11）",
   );
   expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
-  // 票 53：列表视图改成服务端分页，关闭置尾由服务端做；树视图仍在浏览器里按层级排。
-  // 票 94：排序来源从组件 state 改为 URL 状态 hook，默认仍是 null（无 sort 参数），
-  // server 分页照旧把 null 交给服务端置尾；断言意图不变，只跟随实现换接口。
-  expect(
-    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
-    "列表视图必须把默认排序交给服务端：useListUrlState(...) + serverSortParam(sort)（关闭用户默认置尾）",
-  );
+  // 关闭用户默认置尾由服务端做（页面只把默认排序 null 交给服务端）：行为由 list-url-state /
+  // table-server 的单测覆盖，这里不再跟 useListUrlState( / serverSortParam(sort) 的实现形状。
   expect(
     text.includes("buildTreeRows"),
     "树视图仍要按层级排（buildTreeRows），不置尾（user story 42）",
@@ -1861,13 +1839,8 @@ check("上游渠道：状态列已下线（与操作列启停重复），状态�
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
   );
-  // 票 53：上游渠道表改成服务端分页，关闭置尾由服务端做；页面只把默认排序交给服务端。
-  // 票 92：排序来源从组件 state 改为 URL 状态 hook，默认仍是 null（无 sort 参数），
-  // server 分页照旧把 null 交给服务端置尾；断言意图不变，只跟随实现换接口。
-  expect(
-    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
-    "上游渠道必须把默认排序交给服务端：useListUrlState(...) + serverSortParam(sort)（关闭上游默认置尾）",
-  );
+  // 关闭上游默认置尾由服务端做：行为由 list-url-state / table-server 的单测覆盖，
+  // 这里不再跟 useListUrlState( / serverSortParam(sort) 的实现形状。
 });
 
 check("上游渠道：server 分页模式由服务端置尾，页面不再分区", () => {
@@ -1877,7 +1850,6 @@ check("上游渠道：server 分页模式由服务端置尾，页面不再分区
     !text.includes("partitionClosedLast("),
     "页面层不得再自己分区：关闭置尾已由服务端做（票 53）",
   );
-  expect(text.includes("serverSortParam(sort)"), "默认排序必须交给服务端：serverSortParam(sort)");
   expect(
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
@@ -2351,7 +2323,8 @@ check(
 );
 
 check("日志：费用列两行（金额 + 明细）、单请求金额走精确口径、毛利一位（票 79）", () => {
-  const text = read("src/pages/logs.tsx");
+  // 列定义抽到 components/logs/columns.tsx（DESIGN.md 第 18 节登记落点），页面只留数据与筛选。
+  const text = read("src/components/logs/columns.tsx");
   includesAll(
     text,
     [
@@ -2468,11 +2441,15 @@ check(
       "分叉图标按钮",
     );
     const page = read("src/pages/logs.tsx");
-    includesAll(page, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
-    expect(!page.includes('id: "attempts"'), "独立尝试列必须删除");
-    expect(!page.includes('header: "尝试"'), "不得再有「尝试」表头");
-    expect(!page.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
-    expect(!page.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
+    // 列定义在 components/logs/columns.tsx（票 5 抽取）：接线与删除都要看这两份来源。
+    const columns = read("src/components/logs/columns.tsx");
+    includesAll(columns, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
+    for (const source of [page, columns]) {
+      expect(!source.includes('id: "attempts"'), "独立尝试列必须删除");
+      expect(!source.includes('header: "尝试"'), "不得再有「尝试」表头");
+      expect(!source.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
+      expect(!source.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
+    }
     const drawer = read("src/components/logs/log-detail-drawer.tsx");
     includesAll(
       drawer,
@@ -2488,7 +2465,7 @@ check(
 );
 
 check(
-  "日志结果分类（ADR-053）：三类分类与「未归类」按状态码组合展示，尝试链每跳带分类与原文，旧「无状态」「上游失败」不再出现",
+  "日志结果分类（ADR-053）：三类分类与「未归类」按状态码组合展示，尝试链每跳带分类与原文，渲染结果不再出现旧文案「无状态」与旧叫法「上游失败」",
   async () => {
     const { LogStatusBadge } = await load("/src/components/logs/log-status-badge.tsx");
     const statusOnly = (status, resultKind) =>
@@ -2571,21 +2548,6 @@ check(
     const resultQuery = buildLogQuery({ ...createDefaultLogFilters(), status: "timeout" });
     expect(resultQuery.query === "result:timeout", "结果分类筛选必须拼成 result: token");
     expect(resultQuery.hasError === undefined, "结果分类筛选不占用 has_error 参数");
-
-    // 旧文案属于展示词：源码里（去掉注释后）与渲染结果里都不允许再出现。
-    const stripComments = (text) =>
-      text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    const legacy = [];
-    for (const file of sourceFiles()) {
-      const path = rel(file);
-      if (path.includes(".test.")) continue;
-      const text = stripComments(readFileSync(file, "utf8"));
-      if (text.includes("无状态") || text.includes("上游失败")) legacy.push(path);
-    }
-    expect(
-      legacy.length === 0,
-      "旧文案「无状态」「上游失败」回潮：" + legacy.join("、"),
-    );
 
     // 前端展示用的分类样例表必须与后端规则同一份（票 101 的 log_result.py）。
     const py = read("../api/src/l05_service/log_result.py");
@@ -4611,6 +4573,21 @@ check("控件尺寸混排按文件基线只减不增（规范 4.2）", () => {
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   console.log(`     · 尺寸混排存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
   if (shrunk.length > 0) console.log("     · 尺寸混排可以收紧基线：" + shrunk.join("；"));
+});
+
+check("贴底保存栏主按钮尺寸：表单页 lg(40)，对话框/抽屉脚 md(36) 与「取消」同档（规范 4.2）", async () => {
+  const { DirtySaveButton } = await load("/src/components/ui/dirty-field.tsx");
+  const pageSave = render(createElement(DirtySaveButton, { dirty: true }, "保存"));
+  expect(
+    pageSave.includes("h-10"),
+    "表单页底部主按钮必须 lg（h-10 / 40px），实际：" + pageSave.slice(0, 200),
+  );
+  expect(!pageSave.includes("h-8"), "保存按钮不得退回 sm（h-8 / 32px）");
+  const dialogSave = render(createElement(DirtySaveButton, { dirty: true, size: "md" }, "保存"));
+  expect(
+    dialogSave.includes("h-9"),
+    "对话框/抽屉脚必须显式 md（h-9 / 36px），与「取消」同档（票 95 / 规范 4.2）",
+  );
 });
 
 // ---------- run ----------

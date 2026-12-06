@@ -20,7 +20,6 @@ export function AuthFailuresPanel() {
   const listState = useListUrlState({
     filterDefaults: {},
     pageSizeOptions: PAGE_SIZE_OPTIONS,
-    defaultPageSize: 50,
   });
   const { page, pageSize } = listState;
   const query = useQuery({

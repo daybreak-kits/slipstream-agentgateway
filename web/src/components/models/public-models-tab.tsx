@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, currentFilterSentence, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -512,7 +512,6 @@ export function PublicModelsTab() {
       onRemove: () => listState.setFilter("status", "all"),
     });
   }
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   // W11 票86 一屏布局：主表吃剩余高度并内部滚动，自动注册组固定在主表下方；
   // 组展开后组内列表自己 max-h-72 内部滚动、空间不足时让主表压缩，页面不产生整体滚动。
@@ -572,14 +571,12 @@ export function PublicModelsTab() {
               ? {
                   title: "主表没有匹配的公开模型",
                   description:
-                    "命中的是自动注册行，结果在下方「自动注册」组里。当前条件：" +
-                    filterSummary +
-                    "。",
+                    "命中的是自动注册行，结果在下方「自动注册」组里。" +
+                    currentFilterSentence(activeTags),
                 }
               : {
                   // 规范 6.7 / 11.3：筛选后为空要原样列出当前条件，并给清除筛选的出口。
-                  description:
-                    "当前条件：" + filterSummary + "。换个关键词，或清除筛选查看全部。",
+                  description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
                 }
           }
           onClearFilters={listState.clearFilters}

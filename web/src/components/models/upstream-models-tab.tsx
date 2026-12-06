@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
-import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { serverSortParam } from "@/lib/table-server";
@@ -537,7 +537,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
       onRemove: () => listState.setFilter("status", "all"),
     });
   }
-  const filterSummary = activeTags.map((tag) => tag.label).join("；");
 
   // W11 票86 一屏布局：说明行固定，模型表吃剩余高度并在表体内部滚动（分页贴底）。
   return (
@@ -602,8 +601,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         noMatch={
           activeTags.length > 0
             ? {
-                description:
-                  "当前条件：" + filterSummary + "。换个关键词，或清除筛选查看全部。",
+                description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
               }
             : undefined
         }

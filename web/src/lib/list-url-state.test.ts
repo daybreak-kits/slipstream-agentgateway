@@ -21,7 +21,7 @@ describe("列表 URL 状态解析（票 92，规范 13）", () => {
     expect(state.filters).toEqual({ q: "", status: "all" });
     expect(state.sort).toBeNull();
     expect(state.page).toBe(1);
-    expect(state.pageSize).toBe(25);
+    expect(state.pageSize).toBe(50);
     expect(state.offset).toBe(0);
   });
 
@@ -45,17 +45,23 @@ describe("列表 URL 状态解析（票 92，规范 13）", () => {
     expect(state.filters.status).toBe("all");
     expect(state.sort).toBeNull();
     expect(state.page).toBe(1);
-    expect(state.pageSize).toBe(25);
+    expect(state.pageSize).toBe(50);
 
     expect(parseListUrlState(params("sort=name.sideways"), options).sort).toBeNull();
     expect(parseListUrlState(params("page=-2"), options).page).toBe(1);
     expect(parseListUrlState(params("page=abc"), options).page).toBe(1);
-    expect(parseListUrlState(params("pageSize=999"), options).pageSize).toBe(25);
+    expect(parseListUrlState(params("pageSize=999"), options).pageSize).toBe(50);
   });
 
-  it("分页档位可显式给默认值（project 默认 50）", () => {
-    const state = parseListUrlState(params(""), { ...options, defaultPageSize: 50 });
-    expect(state.pageSize).toBe(50);
+  it("默认每页 50（规范 6.7），不取档位第一项", () => {
+    expect(options.pageSizeOptions[0]).toBe(25);
+    expect(parseListUrlState(params(""), options).pageSize).toBe(50);
+  });
+
+  it("分页档位可显式覆盖默认值", () => {
+    const state = parseListUrlState(params(""), { ...options, defaultPageSize: 100 });
+    expect(state.pageSize).toBe(100);
+    expect(parseListUrlState(params(""), { ...options, defaultPageSize: 100 }).pageSize).not.toBe(25);
   });
 
   it("与页签等其它 query 参数并存：解析只认自己的键", () => {
@@ -71,7 +77,7 @@ describe("列表 URL 状态写回（票 92，规范 13）", () => {
       filters: { q: "", status: "all" },
       sort: null,
       page: 1,
-      pageSize: 25,
+      pageSize: 50,
       offset: 0,
     }, options);
     expect(next.toString()).toBe("");
@@ -105,7 +111,7 @@ describe("列表 URL 状态写回（票 92，规范 13）", () => {
         filters: { q: "", status: "all" },
         sort: null,
         page: 1,
-        pageSize: 25,
+        pageSize: 50,
         offset: 0,
       },
       options,

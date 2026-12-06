@@ -111,46 +111,80 @@ SelectLabel.displayName = SelectPrimitive.Label.displayName;
 /** 选项命中条数的标记（票 103）：独立节点，不进入触发器文案。 */
 const SELECT_OPTION_COUNT_SLOT = "select-option-count";
 
+/** 0 条命中时禁用项的读屏原因（红线 6：禁用必须写明原因；票 103 / 规范 6.7）。 */
+export const SELECT_OPTION_EMPTY_REASON = "当前条件下没有匹配";
+
+/**
+ * 选项的无障碍名（W13 票 103 / 红线 6）：视觉上的命中条数在 ItemText 之外，
+ * 默认读不到；名字里带上「名称（N）」，读屏听到的数量才与视觉一致。
+ * 不传 count 时返回名称本身（拿不到计数就不编数字）。
+ */
+export function selectOptionAccessibleName(label: string, count?: number): string {
+  return count === undefined ? label : label + "（" + count + "）";
+}
+
 interface SelectItemProps extends React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item> {
   /**
    * 该选项在当前筛选下的命中条数（W13 票 103 / 规范 6.7）。
    * 不传 = 拿不到计数，不显示数字；传 0 由调用方决定是否禁用（见 SelectOptionItem）。
    */
   count?: number;
+  /** 选项的纯文本名；与 count 一起并进无障碍名，读屏才听得到命中数。 */
+  label?: string;
+  /** 不可选原因：渲染成引用目标，经 aria-describedby 挂到选项上（红线 6）。 */
+  disabledReason?: string;
 }
 
 const SelectItem = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Item>,
   SelectItemProps
->(({ className, children, count, ...props }, ref) => (
-  <SelectPrimitive.Item
-    ref={ref}
-    className={cn(
-      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-2 pr-8 text-sm outline-hidden focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-      className,
-    )}
-    {...props}
-  >
-    <span className="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
-      <SelectPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" />
-      </SelectPrimitive.ItemIndicator>
-    </span>
-    {/*
-      计数必须留在 ItemText 之外：Radix 会把选中项 ItemText 的子节点 portal 进触发器
-      的 SelectValue，放进去会让触发器显示「全部状态 3」。
-    */}
-    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    {count === undefined ? null : (
-      <span
-        data-slot={SELECT_OPTION_COUNT_SLOT}
-        className="ml-auto pl-3 text-2xs tabular-nums text-faint"
-      >
-        {count}
+>(({ className, children, count, label, disabledReason, ...props }, ref) => {
+  const reasonId = React.useId();
+  // 无障碍名要在 ItemText 之外补：ItemText 里放计数会被 portal 进触发器。
+  const accessibleName = label === undefined ? undefined : selectOptionAccessibleName(label, count);
+  // aria-labelledby 优先于 aria-label，必须显式清掉 Radix 默认指向 ItemText 的引用。
+  const nameProps: React.AriaAttributes =
+    accessibleName === undefined ? {} : { "aria-label": accessibleName, "aria-labelledby": undefined };
+  const reasonProps: React.AriaAttributes =
+    disabledReason === undefined ? {} : { "aria-describedby": reasonId };
+  return (
+    <SelectPrimitive.Item
+      ref={ref}
+      className={cn(
+        "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-2 pr-8 text-sm outline-hidden focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className,
+      )}
+      {...props}
+      {...nameProps}
+      {...reasonProps}
+    >
+      <span className="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
+        <SelectPrimitive.ItemIndicator>
+          <Check className="h-4 w-4" />
+        </SelectPrimitive.ItemIndicator>
       </span>
-    )}
-  </SelectPrimitive.Item>
-));
+      {/*
+        计数必须留在 ItemText 之外：Radix 会把选中项 ItemText 的子节点 portal 进触发器
+        的 SelectValue，放进去会让触发器显示「全部状态 3」。
+      */}
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {count === undefined ? null : (
+        <span
+          data-slot={SELECT_OPTION_COUNT_SLOT}
+          className="ml-auto pl-3 text-2xs tabular-nums text-faint"
+        >
+          {count}
+        </span>
+      )}
+      {/* hidden 不占 innerText，但 aria-describedby 仍能解析到它的文本。 */}
+      {disabledReason === undefined ? null : (
+        <span id={reasonId} hidden>
+          {disabledReason}
+        </span>
+      )}
+    </SelectPrimitive.Item>
+  );
+});
 SelectItem.displayName = SelectPrimitive.Item.displayName;
 
 const SelectSeparator = React.forwardRef<
@@ -182,7 +216,10 @@ export interface SelectOptionGroup {
   options: readonly SelectOptionItem[];
 }
 
-/** 选项列表（有限集合下拉用）：带计数时 0 条的选项禁用并显示「0」。 */
+/**
+ * 选项列表（有限集合下拉用）：带计数时 0 条的选项禁用并显示「0」。
+ * 无障碍名带「名称（N）」，0 条的禁用项挂上可读原因（红线 6 / 票 103）。
+ */
 export function SelectOptions({ options }: { options: readonly SelectOptionItem[] }) {
   return options.map((option) => {
     const empty = option.count === 0 && option.alwaysEnabled !== true;
@@ -190,8 +227,10 @@ export function SelectOptions({ options }: { options: readonly SelectOptionItem[
       <SelectItem
         key={option.value}
         value={option.value}
+        label={option.label}
         count={option.count}
         disabled={option.disabled === true || empty}
+        disabledReason={empty ? SELECT_OPTION_EMPTY_REASON : undefined}
       >
         {option.label}
       </SelectItem>
