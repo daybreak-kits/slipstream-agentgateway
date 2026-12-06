@@ -303,7 +303,7 @@ export function UpstreamsPage() {
       header: "操作",
       enableSorting: false,
       meta: {
-        // 操作列 = 最后一列 + 尾部冻结（DESIGN-AUDIT 四期 §2 / W5 D1）：align/sticky 由 lib/table-columns
+        // 操作列 = 最后一列 + 尾部冻结（规范 7.7 与 DESIGN.md 第 10 节 / W5 D1）：align/sticky 由 lib/table-columns
         // 统一给 th 与 td 上类（不透明底 + 左分割阴影 + 行悬浮同步），窄屏横向滚动时仍可见。
         hideable: false,
         sticky: "right",

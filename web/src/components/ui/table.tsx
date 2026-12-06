@@ -35,7 +35,7 @@ export function THead({ className, ...rest }: HTMLAttributes<HTMLTableSectionEle
 export function TH({ className, ...rest }: ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
-      // 表头行节奏（DESIGN-AUDIT 四期 §2 / W5 D1）：与 TD 同档 h-9、显式 align-middle 垂直居中；
+      // 表头行节奏（规范 6.4 与 DESIGN.md 第 10 节 / W5 D1）：与 TD 同档 h-9、显式 align-middle 垂直居中；
       // 字号仍是 12px，但行盒用 leading-5 与正文 20px 行高对齐，不再让表头单独撑高。
       // 旧实现 h-9 + 12/18 行盒 vs 紧凑正文 32px，造成「头高身矮」与表头/按钮不居中。
       // 默认 text-left；列定义传 text-right / text-center（列元数据 align）时经 cn 覆盖默认值，

@@ -576,12 +576,14 @@ const DOCS_RULES = [
 
 const CURRENT_DOCS = [
   "README.md",
+  "AGENTS.md",
+  "DESIGN.md",
   "docs/api-contract.md",
   "docs/GLOSSARY.md",
-  "docs/DESIGN-AUDIT.md",
   "docs/ACCEPTANCE.md",
   "docs/DELIVERY.md",
   "docs/SYSTEM-BOUNDARY.md",
+  "docs/UI-DESIGN-SPEC.md",
   "docs/contracts/adapter-spi.md",
   "docs/contracts/billing.md",
   "docs/contracts/ir-and-rendering.md",

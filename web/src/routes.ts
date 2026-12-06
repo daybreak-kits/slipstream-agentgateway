@@ -136,7 +136,7 @@ export const ROUTES: RouteDef[] = [
     component: "OverviewPage",
     title: "快速上手",
     nav: { section: "常规", icon: "LayoutGrid", order: 1, permission: "reports:read" },
-    note: "ADR-023：全局概览改名快速上手，页面类型「上手指引」；页面内容重写归 F2 工位",
+    note: "ADR-023：全局概览改名快速上手，页面族「内容页」；页面内容重写归 F2 工位",
   },
   {
     path: "/dashboard",

@@ -678,7 +678,7 @@ export function OpsSettingsPage() {
                 )
               }
             >
-              <item.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <item.icon className="h-3.5 w-3.5 shrink-0" />
               <span className="font-medium">{item.label}</span>
             </NavLink>
           ))}

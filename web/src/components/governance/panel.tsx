@@ -73,7 +73,7 @@ export function ErrorState({
   return (
     <Card>
       <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-        <AlertCircle aria-hidden="true" className="h-5 w-5 text-danger" strokeWidth={1.75} />
+        <AlertCircle aria-hidden="true" className="h-5 w-5 text-danger" />
         <div className="text-2sm font-medium text-title">{title}</div>
         {description !== undefined && <p className="max-w-xl text-2xs text-faint">{description}</p>}
         {onRetry !== undefined && (
@@ -97,7 +97,7 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
     <Card>
       <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-        <Inbox aria-hidden="true" className="h-5 w-5 text-faint" strokeWidth={1.75} />
+        <Inbox aria-hidden="true" className="h-5 w-5 text-faint" />
         <div className="text-2sm font-medium text-title">{title}</div>
         {description !== undefined && <p className="max-w-xl text-2xs text-faint">{description}</p>}
         {action !== undefined && <div className="mt-1">{action}</div>}

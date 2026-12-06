@@ -135,12 +135,13 @@ jobs:
         working-directory: web
         run: npm test
 
-      - name: Contract checks (UI foundation / semantic dirty / flow search)
+      - name: Contract checks (UI foundation / semantic dirty / flow search / dependency direction)
         working-directory: web
         run: |
           node scripts/check-ui-foundation.mjs
           node scripts/check-semantic-dirty.mjs
           node scripts/check-flow-search.mjs
+          node scripts/check-dependency-direction.mjs
 
       - name: Build
         working-directory: web
@@ -209,6 +210,9 @@ jobs:
 
       - name: Terminology audit (strict)
         run: node ops/checks/terminology_audit.mjs --strict
+
+      - name: Gate list consistency (verify.ps1 / verify.sh / ci.yml)
+        run: node ops/checks/gate_list_consistency.mjs
 
   # ---------------------------------------------------------------------------
   # 真实基座网关：下载钉住的 1.7.0 Linux 二进制并跑依赖二进制的测试。

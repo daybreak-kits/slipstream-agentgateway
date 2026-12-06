@@ -44,7 +44,7 @@ export const Alert = forwardRef<HTMLDivElement, AlertProps>(
         className={cn(alertVariants({ variant }), className)}
         {...props}
       >
-        <Icon aria-hidden="true" className="shrink-0" strokeWidth={1.75} />
+        <Icon aria-hidden="true" className="shrink-0" />
         {children}
       </div>
     );

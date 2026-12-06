@@ -116,12 +116,6 @@ export function markAllNotificationsRead(): void {
   emit();
 }
 
-export function clearNotifications(): void {
-  if (items.length === 0) return;
-  items = [];
-  emit();
-}
-
 export function getNotificationsSnapshot(): NotificationItem[] {
   return items;
 }

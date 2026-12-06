@@ -29,7 +29,6 @@ export const Spinner = forwardRef<SVGSVGElement, SpinnerProps>(
       role="status"
       aria-label={label}
       data-slot="spinner"
-      strokeWidth={1.75}
       className={cn(spinnerVariants({ size }), className)}
       {...props}
     />

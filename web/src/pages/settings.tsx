@@ -207,7 +207,7 @@ function ThemeSection() {
             )}
           >
             <span className="flex w-full items-center gap-1.5">
-              <option.icon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+              <option.icon className="h-4 w-4 text-muted-foreground" />
               <span className="flex-1 text-2sm font-medium text-title">{option.label}</span>
               {theme === option.value && <Check className="h-3.5 w-3.5 text-primary" />}
             </span>
@@ -362,7 +362,7 @@ export function SettingsPage() {
               )
             }
           >
-            <item.icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <item.icon className="h-3.5 w-3.5" />
             {item.label}
           </NavLink>
         ))}

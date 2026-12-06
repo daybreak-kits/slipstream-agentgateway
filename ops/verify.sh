@@ -134,6 +134,7 @@ gate_frontend_test() { npm test; }
 gate_frontend_contract_ui_foundation() { node scripts/check-ui-foundation.mjs; }
 gate_frontend_contract_semantic_dirty() { node scripts/check-semantic-dirty.mjs; }
 gate_frontend_contract_flow_search() { node scripts/check-flow-search.mjs; }
+gate_frontend_contract_dependency_direction() { node scripts/check-dependency-direction.mjs; }
 # 看板 366 天上限的静态门禁（契约值 → 选择器前置校验）；浏览器网络证据另见
 # ops/checks/dashboard_date_guard.mjs（验收证据，不进默认门禁）。
 gate_frontend_contract_dashboard_date() { node scripts/check-dashboard-date-guard.mjs; }
@@ -158,6 +159,7 @@ gate_backend_perf_baseline() {
 }
 gate_repo_route_audit() { node ops/checks/route-audit.mjs; }
 gate_repo_terminology() { node ops/checks/terminology_audit.mjs --strict; }
+gate_repo_gate_list_consistency() { node ops/checks/gate_list_consistency.mjs; }
 
 gate_dir() {
   case "$1" in
@@ -183,11 +185,13 @@ PLAN=(
   frontend-contract-ui-foundation
   frontend-contract-semantic-dirty
   frontend-contract-flow-search
+  frontend-contract-dependency-direction
   frontend-contract-dashboard-date
   frontend-build
   frontend-bundle-check
   repo-route-audit
   repo-terminology
+  repo-gate-list-consistency
   backend-pytest
 )
 FAST_PLAN=(

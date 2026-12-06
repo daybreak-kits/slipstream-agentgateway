@@ -131,7 +131,7 @@ export function toggleReasoningLevel(parameters: ModelParameters, level: string)
 export const PARAM_MISSING = "未配置";
 
 /** 参数列两行文本的取值（W9）：输入/输出上限分开，各自一行；千分位走 fmtInt 统一口径。
- * 大数（1,000,000 级）不再挤在一行里被列宽截断，也不需要 K/M 缩写（DESIGN-AUDIT §5）。 */
+ * 大数（1,000,000 级）不再挤在一行里被列宽截断，也不需要 K/M 缩写（DESIGN.md 第 12 节）。 */
 export function parameterLimitPairs(
   row: ModelParametersSource,
 ): Array<{ label: string; value: string }> {

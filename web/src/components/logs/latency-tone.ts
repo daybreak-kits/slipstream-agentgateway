@@ -1,5 +1,5 @@
 /**
- * 耗时语义色（DESIGN-AUDIT §11 分位锚定 + §5 语义色条 pattern）。
+ * 耗时语义色（DESIGN.md 第 13 节：分位锚定 + 语义色条 pattern）。
  *
  * 口径随窗口动态：p75/p95 来自 /api/v1/reports/latency 的 all 块（窗口内全部
  * 事件、不过滤 ttft>0 配对，W4-F），随日志页时间窗刷新——这里不锁死任何绝对

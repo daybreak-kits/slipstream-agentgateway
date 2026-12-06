@@ -228,7 +228,7 @@ def latency(
     ``ttft``/``total`` stay the legacy paired blocks (ttft > 0 AND duration > 0,
     p50/p75/p95/p99; non-streaming requests never enter); ``all`` is the W4-F
     addition - the same window with no pairing filter, p50/p75/p95 - which the
-    log page uses to anchor its latency semantic colour (DESIGN-AUDIT §11).
+    log page uses to anchor its latency semantic colour (DESIGN.md 第 13 节).
     Below five samples each calibre nulls its own quantiles independently.
 
     Window resolution: an explicit from_ms/to_ms pair overrides the range enum

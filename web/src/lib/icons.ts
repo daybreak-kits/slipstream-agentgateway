@@ -36,7 +36,7 @@ import {
 import type { SemanticTone } from "@/lib/semantic-tone";
 
 /**
- * 动作动词 → lucide 图标单一来源（DESIGN-AUDIT 四期增补 §12，W4-A1）。
+ * 动作动词 → lucide 图标单一来源（DESIGN.md 第 4 节，W4-A1）。
  *
  * 行内/批量操作按钮统一「图标 + 短词（2 字为主）」；纯图标按钮必须带 title/aria-label。
  * 同一动词在全站必须是同一图标：新增动词先在这里登记，页面不得各自从 lucide-react 挑图标。
@@ -119,7 +119,7 @@ export const ACTION_ICONS = {
 export type ActionIconKey = keyof typeof ACTION_ICONS;
 
 /**
- * 动作动词 → 语义 tone 单一来源（spec §7 / DESIGN-AUDIT §12）。
+ * 动作动词 → 语义 tone 单一来源（spec §7 / DESIGN.md 第 4 节）。
  *
  * 启用=成功绿、关闭/冷却=警示琥珀、解除=成功绿、测试=信息蓝、删除=危险红、编辑=中性。
  * 页面用 components/ui/action-button 的 ActionButton 消费本表，不再各自写 text-danger-text。
