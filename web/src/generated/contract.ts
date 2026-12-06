@@ -742,6 +742,7 @@ export interface LogItemOut {
   has_error: boolean;
   has_payload: boolean;
   error: string;
+  result_kind: string;
   attempts_count: number;
   has_attempts: boolean;
   last_failure_status: number | null;

@@ -81,15 +81,19 @@ def search_logs(
     sort: str = "",
     order: str = "",
     has_error: bool | None = None,
+    result_kind: str = "",
     page_size: int = 50,
     offset: int = 0,
 ) -> ListEnvelope[LogItemOut]:
     """Log search with field tokens + free-text keyword (all AND-combined).
 
-    Tokens: model:x upstream:x user:x key:x status:200|4xx|5xx latency>ms
-    latency<ms ttft>ms cache>pct; anything else is a keyword matched as a
-    continuous character fragment over the indexed event text and the raw
-    attachment (ticket 46; the removed stream: token is now plain text).
+    Tokens: model:x upstream:x user:x key:x status:200|4xx|5xx
+    result:timeout|client_abort|upstream_error latency>ms latency<ms ttft>ms
+    cache>pct; anything else is a keyword matched as a continuous character
+    fragment over the indexed event text and the raw attachment (ticket 46; the
+    removed stream: token is now plain text). result_kind is the same filter as
+    the dropdown sends (W13 ticket 101, ADR-053); has_error true is the "all
+    errors" option and covers all three result classes.
     Malformed tokens are 422, never 500. Rows carry the merged columns the UI
     renders: identity (user + masked key), streaming flag, throughput, cache
     ratio, cost/charge/margin and the error text. The usage-event table is the
@@ -117,6 +121,7 @@ def search_logs(
         descending=descending,
         limit=limit,
         off=off,
+        result_kind=result_kind,
     )
     return ListEnvelope(
         **envelope(page.items, count=page.count, has_more=page.has_more, limit=limit, offset=off)

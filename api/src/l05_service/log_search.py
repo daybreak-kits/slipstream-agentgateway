@@ -130,6 +130,8 @@ def log_item(
     user_id, user_name, api_key_label = identity
     stream = log_facts.stream_verdict(row)
     error = row.error or ""
+    # W13 ticket 101 (ADR-053): the stored result class; empty means "not classified".
+    result_kind = row.result_kind or ""
     # Ticket 04: the error field is the normalized log text only. The row also
     # carries the last failed attempt's facts; the console composes any fallback
     # wording so the service layer does not own UI copy.
@@ -171,7 +173,10 @@ def log_item(
         "cache_ratio": log_facts.cache_ratio(row),
         "throughput_tps": _throughput_tps(row, is_stream=stream),
         "is_stream": stream,
-        "has_error": bool(error),
+        # A classified failure counts even when the row carries no error text: a
+        # client abort leaves the text on the attempt chain, not on the event.
+        "has_error": bool(error) or bool(result_kind),
+        "result_kind": result_kind,
         "has_payload": bool(row.has_payload),
         "error": error,
         "attempts_count": attempts.count if attempts is not None else 0,
@@ -229,6 +234,7 @@ def search_logs(
     descending: bool,
     limit: int,
     off: int,
+    result_kind: str = "",
 ) -> LogPage:
     """Search the usage-event reference table for one page of UI rows."""
     # Ordering by money leaks relative amounts even when the keys are stripped.
@@ -237,6 +243,10 @@ def search_logs(
     if key == "charge_micro" and "billing:spend" not in principal.permissions:
         raise AppError(ErrorCode.FORBIDDEN, "没有花费权限，不能按花费排序")
     parsed = log_query.parse_log_query(query)
+    # The list's result_kind parameter speaks the same vocabulary as result:.
+    for kind in log_query.parse_result_kind(result_kind):
+        if kind not in parsed.result_kinds:
+            parsed.result_kinds.append(kind)
     clauses, needs_identity = log_query.filter_clauses(
         parsed, from_ms=from_ms, to_ms=to_ms, has_error=has_error
     )

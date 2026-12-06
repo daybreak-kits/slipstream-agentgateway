@@ -311,6 +311,8 @@ class LogItemOut(BaseModel):
     has_error: bool
     has_payload: bool
     error: str
+    #: 结果分类（ADR-053）：timeout / client_abort / upstream_error，空串是不归类。
+    result_kind: str
     attempts_count: int
     has_attempts: bool
     last_failure_status: int | None
