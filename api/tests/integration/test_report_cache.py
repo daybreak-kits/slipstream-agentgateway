@@ -11,6 +11,10 @@ the three invariants the ticket asks for:
    the pull just added;
 3. two different logins never read each other's cached payload - not even for
    the same URL - and the unrestricted admin scope is its own key.
+
+W13 ticket 98 adds the comparison period: one overview request fills two
+entries - the window asked for and the equal-length window right before it -
+and the second identical request still reads nothing from the usage table.
 """
 
 from __future__ import annotations
@@ -159,7 +163,10 @@ def test_a_different_window_is_a_different_entry(
     narrow = client.get(f"/api/v1/reports/overview?from_ms={FROM_MS}&to_ms={TO_MS}")
     wide = client.get(f"/api/v1/reports/overview?from_ms={FROM_MS - DAY_MS}&to_ms={TO_MS}")
     assert narrow.status_code == wide.status_code == 200
-    assert report_cache.size() == 2
+    # W13 ticket 98: each overview request fills two entries - the window asked
+    # for and the equal-length comparison window before it - and both windows
+    # differ here, so two requests make four entries.
+    assert report_cache.size() == 4
 
 
 def test_successful_usage_pull_clears_the_cache(client, engine_and_sessionmaker, fixed_now) -> None:
@@ -169,7 +176,8 @@ def test_successful_usage_pull_clears_the_cache(client, engine_and_sessionmaker,
 
     first = client.get(url).json()
     assert first["requests"] == 1
-    assert report_cache.size() == 1
+    # The requested window plus its comparison window (W13 ticket 98).
+    assert report_cache.size() == 2
 
     adapter = _StubAdapter(next_cursor="cursor-2")
     with factory() as session:
@@ -214,8 +222,8 @@ def test_two_logins_never_share_a_cached_report(engine_and_sessionmaker, fixed_n
     assert alice_first.json()["input_tokens"] == 10
     assert bob_first.json()["input_tokens"] == 20
 
-    # Two separate entries; re-reading Alice's window still returns Alice's rows.
-    assert report_cache.size() == 2
+    # Two separate windows, two comparison windows: four entries, none shared.
+    assert report_cache.size() == 4
     assert alice.get(url).json() == alice_first.json()
     assert bob.get(url).json() == bob_first.json()
 
@@ -240,7 +248,8 @@ def test_unrestricted_admin_scope_is_its_own_key(engine_and_sessionmaker, fixed_
     customer_payload = customer.get(url).json()
     assert customer_payload["requests"] == 1
     assert customer_payload != admin_payload
-    assert report_cache.size() == 2
+    # Window + comparison window per login, and the scopes never mix.
+    assert report_cache.size() == 4
 
 
 def test_cache_is_cleared_between_tests(client, engine_and_sessionmaker, fixed_now) -> None:

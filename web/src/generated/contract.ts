@@ -1013,6 +1013,27 @@ export interface OpsVersionOut {
   ops: number;
 }
 
+export interface OverviewPeriodOut {
+  requests: number;
+  error_count: number;
+  active_minutes: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  charge_micro: number;
+  cost_micro: number;
+  margin_micro: number;
+  currency: string;
+  money_scope: "converted" | "report_currency_only";
+  fx_missing: string[];
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  ttft_p50_ms: number;
+  latency: LatencyStatsOut;
+  estimate_note: string;
+}
+
 export interface PermissionCatalogOut {
   groups: PermissionGroupOut[];
   keys: string[];
@@ -1352,6 +1373,9 @@ export interface ReportsOverviewOut {
   ttft_p50_ms: number;
   latency: LatencyStatsOut;
   estimate_note: string;
+  previous: OverviewPeriodOut | null;
+  previous_from_ms: number | null;
+  previous_to_ms: number | null;
 }
 
 export interface RepriceSummary {

@@ -27,6 +27,8 @@ latency since W4-F reports the all-time calibre instead (0=全时段, payload
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -49,6 +51,8 @@ from l06_api.report_schemas import (
 )
 
 router = APIRouter(tags=["reports"])
+
+LOGGER = logging.getLogger("slipstream.reports")
 
 
 def _cache_key(
@@ -144,30 +148,15 @@ def _parse_metrics(metrics: str, metric: str) -> list[str]:
     return series
 
 
-@router.get("/api/v1/reports/overview", response_model=ReportsOverviewOut)
-def overview(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("reports:read")),
-    from_ms: int = 0,
-    to_ms: int = 0,
+def _overview_period(
+    session: Session, *, from_ms: int, to_ms: int, visible: frozenset[str] | None
 ) -> dict:
-    """Top-line numbers: requests, errors, active minutes, tokens, money, latency.
+    """One window of overview numbers: the current period or the comparison one.
 
-    Token口径: input_tokens is the cache-folded figure (input = net + cache),
-    so net input derives as input_tokens - cache_read_tokens - cache_write_tokens
-    (GLOSSARY §5); cache_read_tokens/cache_write_tokens share the same window
-    and filters as input_tokens/output_tokens.
-
-    W6 ticket 16: an explicit positive from_ms/to_ms pair obeys the same shared
-    366-day cap as the other report routes; the 0 = beginning/now defaults are
-    not a custom window and stay untouched.
+    W13 ticket 98: the comparison is only meaningful if both periods are
+    measured the same way, so the aggregate, the money books and the latency
+    calibre all come from this one function.
     """
-    ensure_window_pair(from_ms, to_ms)
-    visible = user_tree.visible_ids(session, principal)
-    cache_key = _cache_key("reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms)
-    cached = report_cache.get(cache_key)
-    if cached is not None:
-        return cached
     # W6 ticket 71: one bundle, three scans - counters, latency calibres and the
     # legacy flat quantiles share the same window pass.
     bundle = aggregates.overview_bundle(session, from_ms=from_ms, to_ms=to_ms, visible_ids=visible)
@@ -188,7 +177,7 @@ def overview(
         # and say so, so the card does not pass itself off as a full total.
         charge, cost = native["charge_micro"], native["cost_micro"]
         money_scope = "report_currency_only"
-    payload = {
+    return {
         "requests": stats["requests"],
         "error_count": stats["error_count"],
         "active_minutes": stats["active_minutes"],
@@ -211,6 +200,116 @@ def overview(
         "latency": bundle["latency"],
         "estimate_note": aggregates.ESTIMATE_NOTE,
     }
+
+
+def _previous_window(from_ms: int, to_ms: int) -> tuple[int, int] | None:
+    """The equal-length window right before [from_ms, to_ms): [start - span, start).
+
+    W13 ticket 98: presets and custom windows share this one rule - the window's
+    length decides, not how the window was chosen (handover §7.1). Two window
+    shapes have no earlier equal-length window and therefore no comparison:
+
+    * the documented all-time default (from_ms = to_ms = 0) has no length;
+    * a window starting so early that start - span falls before the epoch has
+      no earlier data to compare against.
+    """
+    start = int(from_ms)
+    end = int(to_ms)
+    if start <= 0 or end <= 0:
+        return None
+    span = end - start
+    if span <= 0:
+        return None
+    earlier = start - span
+    if earlier < 0:
+        return None
+    return earlier, start
+
+
+def _previous_figures(
+    session: Session,
+    *,
+    from_ms: int,
+    to_ms: int,
+    visible: frozenset[str] | None,
+    principal: auth.Principal,
+) -> dict:
+    """The comparison window's numbers, cached under its own window key.
+
+    Keying the entry by the comparison window itself (not by the requested one)
+    lets several current windows share one earlier window: the presets drift by
+    seconds while the earlier window stays put until the next usage pull. A
+    cache write failure must not fail the card - the numbers are still returned,
+    that one period is just not cached (handover §7.1).
+    """
+    cache_key = _cache_key(
+        "reports.overview.previous", principal, visible, from_ms=from_ms, to_ms=to_ms
+    )
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    figures = _overview_period(session, from_ms=from_ms, to_ms=to_ms, visible=visible)
+    try:
+        report_cache.put(cache_key, figures)
+    except Exception:  # noqa: BLE001 - a cache write must never fail the report
+        LOGGER.warning("overview comparison period could not be cached", exc_info=True)
+    return figures
+
+
+@router.get("/api/v1/reports/overview", response_model=ReportsOverviewOut)
+def overview(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("reports:read")),
+    from_ms: int = 0,
+    to_ms: int = 0,
+) -> dict:
+    """Top-line numbers: requests, errors, active minutes, tokens, money, latency.
+
+    Token口径: input_tokens is the cache-folded figure (input = net + cache),
+    so net input derives as input_tokens - cache_read_tokens - cache_write_tokens
+    (GLOSSARY §5); cache_read_tokens/cache_write_tokens share the same window
+    and filters as input_tokens/output_tokens.
+
+    W6 ticket 16: an explicit positive from_ms/to_ms pair obeys the same shared
+    366-day cap as the other report routes; the 0 = beginning/now defaults are
+    not a custom window and stay untouched.
+
+    W13 ticket 98: the response also carries the comparison period - the
+    equal-length window right before this one, [from_ms - span, from_ms). Its
+    numbers arrive in `previous` (same shape, same money books, same latency
+    calibre); `previous_from_ms`/`previous_to_ms` name that window so the card
+    can say which period it compares against (spec 6.8). The all-time default
+    (0/0) has no length and therefore no comparison period, and a comparison
+    window without any usage event is empty as well - no estimated numbers.
+    """
+    ensure_window_pair(from_ms, to_ms)
+    visible = user_tree.visible_ids(session, principal)
+    cache_key = _cache_key("reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms)
+    cached = report_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    payload = _overview_period(session, from_ms=from_ms, to_ms=to_ms, visible=visible)
+    # W13 ticket 98: the comparison period is the equal-length window right
+    # before this one. Both periods come out of _overview_period, so the card
+    # compares like with like; the all-time default has no such window.
+    window = _previous_window(from_ms, to_ms)
+    payload["previous"] = None
+    payload["previous_from_ms"] = None
+    payload["previous_to_ms"] = None
+    if window is not None:
+        previous_from, previous_to = window
+        payload["previous_from_ms"] = previous_from
+        payload["previous_to_ms"] = previous_to
+        figures = _previous_figures(
+            session,
+            from_ms=previous_from,
+            to_ms=previous_to,
+            visible=visible,
+            principal=principal,
+        )
+        # An earlier window without a single usage event has nothing to compare
+        # against: show no comparison row instead of a zero we did not measure.
+        payload["previous"] = figures if figures["requests"] > 0 else None
     return report_cache.put(cache_key, payload)
 
 

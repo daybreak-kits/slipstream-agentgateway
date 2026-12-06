@@ -34,6 +34,10 @@ REPORT_CONTRACTS = [
             "ttft_p50_ms",
             "latency",
             "estimate_note",
+            # W13 ticket 98: the comparison period rides along with its bounds.
+            "previous",
+            "previous_from_ms",
+            "previous_to_ms",
         ),
     ),
     (
@@ -151,6 +155,41 @@ def test_report_money_fields_are_optional_in_contract(client):
             assert field in schema["properties"], f"{model}.{field}"
             assert field not in required, f"{model}.{field} must stay optional"
             assert schema["properties"][field]["type"] == "integer", f"{model}.{field}"
+
+
+def test_overview_comparison_period_shares_the_current_shape(client):
+    """W13 ticket 98: previous is the same block of numbers for the earlier
+    equal-length window, plus the bounds that name it; both stay nullable so
+    "no earlier data" is a state the console can render."""
+    # W10 ticket 34: docs/schema HTTP routes are opt-in; the contract still reads
+    # the same generated schema directly from the app object.
+    spec = client.app.openapi()
+    schemas = spec["components"]["schemas"]
+    overview = schemas["ReportsOverviewOut"]["properties"]
+    assert overview["previous"]["anyOf"] == [
+        {"$ref": "#/components/schemas/OverviewPeriodOut"},
+        {"type": "null"},
+    ]
+    assert overview["previous_from_ms"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+    assert overview["previous_to_ms"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+    # The comparison block carries every current-period field, money included
+    # (the middleware deletes the money keys from BOTH when billing is missing).
+    current = set(schemas["OverviewPeriodOut"]["properties"])
+    assert current >= {
+        "requests",
+        "error_count",
+        "active_minutes",
+        "input_tokens",
+        "output_tokens",
+        "charge_micro",
+        "cost_micro",
+        "margin_micro",
+        "currency",
+        "latency_p50_ms",
+        "latency",
+        "estimate_note",
+    }
+    assert set(overview) == current | {"previous", "previous_from_ms", "previous_to_ms"}
 
 
 def test_report_range_literals_cover_custom_and_all(client):
