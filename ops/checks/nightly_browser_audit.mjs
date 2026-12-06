@@ -5,7 +5,7 @@
  * 串行跑两个现成的审计脚本，各自起一个一次性隔离站点（临时 SQLite + 临时
  * ag-config + web/dist 静态托管，拒绝 3700/3600），跑完立即关停：
  *
- *   1. responsive_matrix.mjs  响应式矩阵：五档视口、三态主题、登录框宽度、
+ *   1. responsive_matrix.mjs  响应式矩阵：六档视口（含 1920 超宽档）、三态主题、登录框宽度、
  *                             横屏提交按钮可见可点，逐页截图；
  *   2. interaction_audit.mjs  全站交互审计：逐页操作可见控件，抓 console/
  *                             pageerror/错误边界/5xx，看对话框、校验、二次确认。

@@ -18,6 +18,7 @@
  *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）
  *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
  *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
+ *   残留清理   阴影只用三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104）
  *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 ops/checks/ui_size_mixing_baseline.json）
  *
  * 用法：node scripts/check-ui-foundation.mjs
@@ -211,6 +212,27 @@ check("index.css：阴影三档（规范 5.3）sm 可拖拽 / md 下拉·气泡�
   );
   expect(!css.includes("--shadow-card"), "shadow-card 已下线：页面内卡片用边框（规范 5.3 / 7.8）");
   expect(!css.includes("--shadow-pop"), "shadow-pop 已下线：按浮层档拆成 md / lg（规范 5.3）");
+});
+
+check("阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）", () => {
+  // 两个回潮点：shadow-xs 是 Tailwind 第四档阴影（规范只留 sm/md/lg）；原语自己画
+  // focus-visible:ring / 用 outline-hidden 压掉全局外描边，会让焦点环在页面间不一致。
+  const css = read("src/index.css");
+  expect(!css.includes("shadow-xs"), "index.css 不得定义第四档阴影 shadow-xs（规范 5.3）");
+  const legacy = [];
+  for (const file of sourceFiles()) {
+    if (/\.test\.tsx?$/.test(file)) continue; // 测试用负向断言盯着这些类名，不算实现
+    const body = readFileSync(file, "utf8");
+    const hits = [];
+    if (/\bshadow-xs\b/.test(body)) hits.push("shadow-xs");
+    if (/focus-visible:outline-(?:hidden|none)/.test(body)) hits.push("focus-visible:outline-hidden/none");
+    if (/focus-visible:ring-/.test(body)) hits.push("focus-visible:ring-*");
+    if (hits.length > 0) legacy.push(rel(file) + "（" + hits.join("、") + "）");
+  }
+  expect(
+    legacy.length === 0,
+    "焦点环交给 index.css 全局 :focus-visible（2px 外描边、offset 2px），原语不得再自画或压掉：" + legacy.join("；"),
+  );
 });
 
 check("index.css：字号（规范 3.2）2xs 12/16、正文 14/22、标题 24/32", () => {

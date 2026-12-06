@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * W6 ticket 09：全站自适应五档浏览器矩阵。
+ * W6 ticket 09：全站自适应六档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上）。
  *
  * 为什么是独立脚本：响应式缺陷（侧栏把主内容压到 127px、顶栏按钮被裁、抽屉固定
  * 820px 在 768 出屏）都不是 TypeScript/ESLint 能发现的，必须用真实视口驱动
  * Chromium 断言「关键控件可见、可点、不超出视口」。
  *
- * 覆盖（375 / 640 / 768 / 1024 / 1536 五档逐档执行）：
+ * 覆盖（375 / 640 / 768 / 1024 / 1536 / 1920 六档逐档执行）：
  *   1. 登录页提交按钮在视口内可见；
  *   2. <lg 汉堡打开 off-canvas 侧栏、Esc 关闭，主内容宽度不被常驻侧栏挤压；
  *      ≥lg 侧栏常驻且可折叠；
@@ -27,7 +27,7 @@
  *   8. 静态断点审计：只允许 Tailwind 默认断点，禁止 --breakpoint-* 自定义 token
  *      与 min-[…]/max-[…] 裸断点；图表/表格响应式容器 token 必须在位。
  *   9. （W6 ticket 12）登录页专项（未登录独立上下文）：375/667×375/768/1536 四档
- *      三态主题切换与持久化、登录框三档宽度 384/460/576、密码显隐 aria-pressed、
+ *      三态主题切换与持久化、登录框三档宽度 360/400/420（W10 review-14 收窄）、密码显隐 aria-pressed、
  *      登录失败错误区固定 h-10 按钮零位移 + 字段标红 + 详情进通知中心、
  *      667×375 横屏提交按钮免滚可见可点、登录成功/失败流程回归。
  *
@@ -73,6 +73,8 @@ const VIEWPORTS = [
   { label: "768", width: 768, height: 1024 },
   { label: "1024", width: 1024, height: 768 },
   { label: "1536", width: 1536, height: 864 },
+  // W13 票 104（规范 14.4）：超宽屏 1920 一档，只看通用四项（侧栏/顶栏/表格/弹窗）。
+  { label: "1920", width: 1920, height: 1080 },
 ];
 
 const PLAYWRIGHT_TIMEOUT = 15_000;
@@ -1528,7 +1530,7 @@ async function assertMemberBoard(page, width, fixtures) {
 }
 
 /* W6 ticket 12：登录页专项——三态主题（复用全站 slipstream.theme 存储）、登录框三档
- * 宽度（384/460/576）、密码显隐、错误零位移（错误区固定 h-10 + 字段 aria-invalid +
+ * 宽度（360/400/420，W10 review-14 收窄）、密码显隐、错误零位移（错误区固定 h-10 + 字段 aria-invalid +
  * 失败详情进通知中心）、667×375 横屏免滚可见提交按钮、成功/失败流程回归。
  * 全部跑在未登录的独立上下文里，不污染主矩阵的已登录会话。 */
 async function openLoginContext(width, height) {
@@ -1583,9 +1585,9 @@ async function assertLoginTheme(width, height) {
 
 async function assertLoginWidths() {
   const cases = [
-    { width: 640, height: 900, expect: 384, tier: "基础 384" },
-    { width: 768, height: 1024, expect: 460, tier: "md 460" },
-    { width: 1536, height: 864, expect: 576, tier: "2xl 576" },
+    { width: 640, height: 900, expect: 360, tier: "基础 360" },
+    { width: 768, height: 1024, expect: 400, tier: "md 400" },
+    { width: 1536, height: 864, expect: 420, tier: "2xl 420" },
   ];
   const measured = [];
   for (const item of cases) {
@@ -1598,7 +1600,7 @@ async function assertLoginWidths() {
       measured.push(item.width + "→" + actual);
       assert(
         Math.abs(box.width - item.expect) <= 2,
-        item.width + " 下登录框宽度 " + actual + "px ≠ " + item.tier + "px（user story 32 三档 384/460/576）",
+        item.width + " 下登录框宽度 " + actual + "px ≠ " + item.tier + "px（W10 review-14 三档 360/400/420）",
       );
       await shot(loginPage, "login-width-" + item.width);
     } finally {
@@ -1867,7 +1869,7 @@ async function main() {
   await test("login.theme.667x375", "667×375 横屏登录页三态主题切换可见", () => assertLoginTheme(667, 375));
   await test("login.theme.768", "768 登录页三态主题切换与持久化", () => assertLoginTheme(768, 1024));
   await test("login.theme.1536", "1536 登录页三态主题切换与持久化", () => assertLoginTheme(1536, 864));
-  await test("login.widths", "登录框三档宽度 384/460/576（640/768/1536 实测）", () => assertLoginWidths());
+  await test("login.widths", "登录框三档宽度 360/400/420（640/768/1536 实测，W10 review-14 收窄）", () => assertLoginWidths());
   await test("login.password-toggle", "375 登录页密码显隐切换与 aria-pressed", () => assertLoginPasswordToggle(375));
   await test("login.error-zero-shift", "375 登录失败错误区固定、按钮零位移、字段标红、详情进通知中心", () =>
     assertLoginErrorZeroShift(375, 667));
@@ -1994,7 +1996,7 @@ async function main() {
           assertFlowSearch(page, width, fixtures));
       }
     }
-    await test("runtime.console", "五档交互无新增 console error / 未捕获异常", () => {
+    await test("runtime.console", "六档交互无新增 console error / 未捕获异常", () => {
       assert(consoleErrors.length === 0, "console/page error：" + consoleErrors.slice(0, 5).join(" | "));
       return "console error 0 条";
     });

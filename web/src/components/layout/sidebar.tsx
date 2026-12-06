@@ -120,7 +120,7 @@ export function Sidebar({
                               className={cn(
                                 "grid h-7 w-7 shrink-0 place-items-center rounded-md",
                                 isActive
-                                  ? "bg-surface text-primary shadow-xs"
+                                  ? "bg-surface text-primary shadow-sm"
                                   : "bg-surface-2 text-muted-foreground",
                               )}
                             >

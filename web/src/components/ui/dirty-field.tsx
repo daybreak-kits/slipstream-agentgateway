@@ -47,7 +47,7 @@ export function DirtyField({
       {dirty ? (
         <div
           data-slot="dirty-marker"
-          className="absolute right-1 top-0 z-[var(--z-sticky-column)] flex h-5 -translate-y-1/2 items-center gap-0.5 rounded-badge border border-warning/50 bg-surface px-1 text-2xs text-warning-text shadow-xs"
+          className="absolute right-1 top-0 z-[var(--z-sticky-column)] flex h-5 -translate-y-1/2 items-center gap-0.5 rounded-badge border border-warning/50 bg-surface px-1 text-2xs text-warning-text shadow-sm"
         >
           <span aria-hidden="true">●</span>
           <span>已修改</span>

@@ -782,7 +782,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
               {openable ? (
                 <button
                   type="button"
-                  className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="rounded-sm"
                   onClick={() => onOpen(item)}
                   title="查看这条请求的结果分类与路由链"
                   aria-label={"查看请求详情与结果分类：" + resultKindText(item.result_kind)}

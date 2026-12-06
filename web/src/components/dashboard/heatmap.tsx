@@ -310,8 +310,8 @@ export function HeatmapCard() {
                           title={aggCellTitle(row, column?.label ?? "", value)}
                           className={
                             value > 0
-                              ? "block rounded-[2px] bg-primary"
-                              : "block rounded-[2px] bg-surface-2"
+                              ? "block rounded-badge bg-primary"
+                              : "block rounded-badge bg-surface-2"
                           }
                           style={{
                             height: aggCellH,
@@ -357,8 +357,8 @@ export function HeatmapCard() {
                             title={cellTitle(row.label, column?.label ?? "", value)}
                             className={
                               value > 0
-                                ? "block rounded-[2px] bg-primary"
-                                : "block rounded-[2px] bg-surface-2"
+                                ? "block rounded-badge bg-primary"
+                                : "block rounded-badge bg-surface-2"
                             }
                             style={{
                               height: Math.max(MIN_ROW_H - 2, rowH - 2),
@@ -380,7 +380,7 @@ export function HeatmapCard() {
                 <span
                   key={opacity}
                   aria-hidden="true"
-                  className="h-2.5 w-4 rounded-[2px] bg-primary"
+                  className="h-2.5 w-4 rounded-badge bg-primary"
                   style={{ opacity }}
                 />
               ))}
