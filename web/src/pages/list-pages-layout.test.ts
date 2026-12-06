@@ -122,15 +122,19 @@ describe("票 81：页头与工具条固定，不参与收缩", () => {
     });
   }
 
-  it("roles 页签的计数/刷新条与权限报错行固定", () => {
+  it("roles 页签的计数条与权限报错行固定", () => {
     const text = read("./roles.tsx");
+    expect(text).toContain('className="shrink-0 text-2sm text-faint"');
     expect(text).toContain('className="flex shrink-0 flex-wrap items-center gap-2"');
-    expect(text).toContain('className="shrink-0 text-2xs text-danger-text"');
+    expect(text).toContain('className="text-2xs text-danger-text"');
   });
 
-  it("审计页的视图页签与筛选行固定", () => {
+  it("审计页的视图页签（统一 TabBar）与筛选行固定", () => {
     const text = read("./audits.tsx");
-    expect(text).toContain('className="flex shrink-0 gap-1 border-b border-border"');
+    // 票 94 / 规范 7.9：并列视图用统一 TabBar，不再手写 role="tablist"。
+    expect(text).toContain("<TabBar");
+    expect(text).toContain('ariaLabel="审计视图"');
+    expect(text).not.toContain('role="tablist"');
     expect(text).toContain('className="flex shrink-0 flex-wrap items-center gap-2"');
   });
 
@@ -247,6 +251,98 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
   it("筛选后为空时空状态原样列出当前条件并给清除筛选（规范 11.3）", () => {
     expect(text).toContain("当前条件：");
     expect(text).toContain("清除筛选");
+  });
+});
+
+describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13）", () => {
+  const users = read("./users.tsx");
+  const usersPanel = read("../components/users/users-panel.tsx");
+  const roles = read("./roles.tsx");
+  const audits = read("./audits.tsx");
+  const authPanel = read("../components/audits/auth-failures-panel.tsx");
+
+  it("用户管理：新建动作在页头，随页签给「新建用户 / 新建角色」（规范 8.2）", () => {
+    const headers = jsxElements(users, "PageHeader");
+    expect(headers).toHaveLength(1);
+    expect(headers[0]).toContain("actions={");
+    expect(headers[0]).toContain("新建用户");
+    expect(headers[0]).toContain("新建角色");
+    expect(headers[0]).toContain("setUserCreateOpen(true)");
+    expect(headers[0]).toContain("setRoleCreateOpen(true)");
+    // 工具条不再自建新建按钮（动作统一在页头）。
+    expect(usersPanel).not.toContain('className="ml-auto"');
+  });
+
+  it("?new=1 读完删参数，按当前页签打开对应对话框；权限未定时先等（规范 8.2）", () => {
+    expect(users).toContain('searchParams.get("new")');
+    expect(users).toContain('next.delete("new")');
+    expect(users).toContain("replace: true");
+    expect(users).toContain("permissionsPending");
+  });
+
+  it("用户列表：筛选/排序/页码/每页条数走 URL 状态，?role= 并入筛选键（规范 13）", () => {
+    expect(usersPanel).toContain("useListUrlState(");
+    expect(usersPanel).toContain('role: ""');
+    expect(usersPanel).toContain('status: "all"');
+    expect(usersPanel).toContain("pageSizeOptions: PAGE_SIZE_OPTIONS");
+    expect(usersPanel).toContain("sortableColumns: [...SORTABLE_COLUMNS]");
+    expect(usersPanel).not.toContain("const [offset, setOffset] = useState(0)");
+    expect(usersPanel).not.toContain("onRoleFilterChange");
+    expect(usersPanel).toContain("filterTags={");
+    expect(usersPanel).toContain("roleName.get(roleFilter)");
+    // 空态原样列出当前条件（规范 11.3）。
+    expect(usersPanel).toContain("当前条件：");
+    // 视图也进 URL：否则分享带筛选/页码的链接会落回树视图，参数看起来失效。
+    expect(usersPanel).toContain('searchParams.get("view") === "list"');
+    expect(usersPanel).toContain('params.set("view", "list")');
+  });
+
+  it("用户表标识列冻结在最左（规范 6.7）", () => {
+    expect(usersPanel).toContain('meta: { sticky: "left", width: "13rem" }');
+    expect(usersPanel).toContain('id: "user"');
+  });
+
+  it("角色列表：筛选/排序/页码写进 URL，用 DataTable 的 server 分页渲染本地切片（规范 13）", () => {
+    expect(roles).toContain("useListUrlState(");
+    expect(roles).toContain("ROLE_SORTABLE_COLUMNS");
+    expect(roles).toContain("pagedRoles");
+    expect(roles).toContain('mode: "server"');
+    expect(roles).toContain("filterTags={");
+    expect(roles).toContain("清除筛选");
+    // 客户端全局筛选改为受控的 URL 搜索（同一份状态驱动标签与地址）。
+    expect(roles).not.toContain("filterPlaceholder=");
+  });
+
+  it("角色表标识列冻结（规范 6.7）", () => {
+    expect(roles).toContain('meta: { sticky: "left", width: "9rem" }');
+  });
+
+  it("审计视图页签写进地址 ?tab=auth，无权限深链清理参数（规范 8.2）", () => {
+    expect(audits).toContain("useSearchParams()");
+    expect(audits).toContain('searchParams.get("tab")');
+    expect(audits).toContain("withTabParam");
+    expect(audits).toContain("canAuthFailures");
+  });
+
+  it("审计筛选与页码走 URL 状态，沿用票 53「回车/失焦才应用」的草稿交互（规范 13）", () => {
+    expect(audits).toContain("useListUrlState(");
+    expect(audits).toContain('filterDefaults: { actor: "", action: "" }');
+    expect(audits).toContain("auditFilterValues({ actor: actorDraft, action: actionDraft })");
+    expect(audits).toContain("filterTags={");
+    expect(audits).toContain('key: "actor"');
+    expect(audits).toContain('key: "action"');
+  });
+
+  it("审计表时间列冻结在最左（规范 6.7）", () => {
+    expect(audits).toContain('meta: { className: "tnum", sticky: "left", width: "12rem" }');
+    expect(authPanel).toContain('meta: { sticky: "left", width: "12rem" }');
+  });
+
+  it("认证失败面板四态齐全：loading + error + onRetry，页码进 URL（规范 11 / 13）", () => {
+    expect(authPanel).toContain("loading={query.isPending}");
+    expect(authPanel).toContain("onRetry={() => void query.refetch()}");
+    expect(authPanel).toContain("emptyDescription=");
+    expect(authPanel).toContain("useListUrlState(");
   });
 });
 

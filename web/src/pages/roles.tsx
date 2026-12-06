@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
@@ -10,6 +10,8 @@ import { RoleDrawer, type RoleFormValues } from "@/components/roles/role-drawer"
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FilterTags, type FilterTag } from "@/components/ui/filter-tags";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { describeApiError } from "@/components/users/api-error";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -19,9 +21,18 @@ import { controlPlane } from "@/lib/control-plane";
 import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
 import type { RoleDefinition } from "@/lib/roles";
+import { useListUrlState } from "@/lib/use-list-url-state";
 
 const ROLES_KEY = ["roles"] as const;
 const PERMISSIONS_KEY = ["permission-groups"] as const;
+
+/** 页内手动分页的可排序列（角色是客户端全量数据，排序在本页完成）。 */
+const ROLE_SORTABLE_COLUMNS = ["key", "name", "builtin", "member_count", "permissions"] as const;
+
+/** 「全部权限」排到权限数最大，与单元格文案「全部」一致。 */
+function rolePermissionCount(role: RoleDefinition): number {
+  return role.all_permissions ? Number.MAX_SAFE_INTEGER : role.permissions.length;
+}
 
 /**
  * 角色管理（ADR-023 #4）：角色列表 + 分节权限编辑；
@@ -30,7 +41,14 @@ const PERMISSIONS_KEY = ["permission-groups"] as const;
  * W10 票62：原 /roles 独立页并进用户管理的「角色」页签（/users?tab=roles），
  * 页级标题由用户管理页的 PageHeader 提供，本组件不再重复 h1。
  */
-export function RolesTab() {
+export function RolesTab({
+  createOpen,
+  onCreateOpenChange,
+}: {
+  /** 页头「新建角色」按钮的打开状态（票 94：新建动作上移到用户管理页页头）。 */
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { can } = usePermissions();
@@ -58,6 +76,7 @@ export function RolesTab() {
     onSuccess: (role) => {
       toast.success("角色已创建", { description: role.name + "（" + role.key + "）" });
       setDrawerOpen(false);
+      onCreateOpenChange(false);
       invalidate();
     },
     onError: (error) => toast.error("创建角色失败", { description: describeApiError(error) }),
@@ -74,6 +93,7 @@ export function RolesTab() {
     onSuccess: (role) => {
       toast.success("角色已保存", { description: role.name });
       setDrawerOpen(false);
+      onCreateOpenChange(false);
       invalidate();
       // 权限变化影响当前登录人自己的可用操作，重新取启动数据（含 user.permissions）
       void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
@@ -96,6 +116,8 @@ export function RolesTab() {
     {
       accessorKey: "key",
       header: "标识",
+      // 标识列冻结在数据列最左（规范 6.7）：横向滚动时角色标识始终可见。
+      meta: { sticky: "left", width: "9rem" },
       cell: (cell) => <span className="font-mono text-2xs text-body">{cell.row.original.key}</span>,
     },
     {
@@ -199,40 +221,59 @@ export function RolesTab() {
   ];
 
   const roleList = rolesQ.data ?? [];
+  // 角色是客户端全量数据：筛选/排序/页码仍然全部写进 URL（票 94 / 规范 13），
+  // 数据在本页过滤、排序、切片后交给 DataTable 的 server 分页渲染。
+  const listState = useListUrlState({
+    filterDefaults: { q: "" },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: ROLE_SORTABLE_COLUMNS,
+  });
+  const { filters, sort, offset, pageSize } = listState;
+  const activeTags: FilterTag[] = [];
+  if (filters.q.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + filters.q.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  const filteredRoles = useMemo(() => {
+    const needle = filters.q.trim().toLowerCase();
+    if (needle === "") return roleList;
+    return roleList.filter(
+      (role) =>
+        role.key.toLowerCase().includes(needle) ||
+        role.name.toLowerCase().includes(needle) ||
+        role.description.toLowerCase().includes(needle),
+    );
+  }, [roleList, filters.q]);
+  const sortedRoles = useMemo(() => {
+    if (sort === null) return filteredRoles;
+    const sorted = [...filteredRoles].sort((left, right) => {
+      if (sort.columnId === "member_count") return left.member_count - right.member_count;
+      if (sort.columnId === "permissions") return rolePermissionCount(left) - rolePermissionCount(right);
+      if (sort.columnId === "builtin") return Number(left.builtin) - Number(right.builtin);
+      const leftText = sort.columnId === "key" ? left.key : left.name;
+      const rightText = sort.columnId === "key" ? right.key : right.name;
+      return leftText.localeCompare(rightText, "zh-Hans-CN");
+    });
+    return sort.direction === "desc" ? sorted.reverse() : sorted;
+  }, [filteredRoles, sort]);
+  const pagedRoles = useMemo(
+    () => sortedRoles.slice(offset, offset + pageSize),
+    [sortedRoles, offset, pageSize],
+  );
 
   return (
-    // 票 81 一屏布局：角色页签内容吃满剩余高度，计数/刷新条固定，
+    // 票 81 一屏布局：角色页签内容吃满剩余高度，计数条固定，
     // 表格（DataTable fill）内部滚动、分页贴底；权限注册表报错行贴底不参与滚动。
+    // 票 94：刷新并入表格工具条、新建动作上移到用户管理页页头（规范 6.7 / 8.2）；
+    // 筛选/排序/页码写进 URL（规范 13），DataTable 的搜索框与可排序表头直接驱动地址栏。
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <p className="text-2sm text-faint">
-          共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
-          /api/v1/permissions）提供
-        </p>
-        <span className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void rolesQ.refetch()}
-            disabled={rolesQ.isFetching}
-          >
-            <ACTION_ICONS.refresh className="h-3.5 w-3.5" />
-            {rolesQ.isFetching ? "刷新中…" : "刷新"}
-          </Button>
-          {canManageRoles && (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setEditingRole(null);
-                setDrawerOpen(true);
-              }}
-            >
-              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建角色
-            </Button>
-          )}
-        </span>
-      </div>
+      <p className="shrink-0 text-2sm text-faint">
+        共 <span className="tnum">{roleList.length}</span> 个角色 · 权限键由后端注册表（GET
+        /api/v1/permissions）提供
+      </p>
 
       {rolesQ.isError ? (
         <ErrorState
@@ -245,39 +286,79 @@ export function RolesTab() {
         <DataTable
           fill
           columns={columns}
-          data={rolesQ.data}
+          data={pagedRoles}
           rowHeight="two-line"
           loading={rolesQ.isPending}
-          filterPlaceholder="筛选名称 / 标识"
-          emptyText="还没有角色"
-          emptyDescription="角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
+          emptyText={activeTags.length > 0 ? "没有匹配的角色" : "还没有角色"}
+          emptyDescription={
+            activeTags.length > 0
+              ? "当前条件：" +
+                activeTags.map((tag) => tag.label).join("；") +
+                "。换个关键词，或清除筛选条件重试。"
+              : "角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
+          }
           emptyAction={
-            canManageRoles ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setEditingRole(null);
-                  setDrawerOpen(true);
-                }}
-              >
+            activeTags.length > 0 ? (
+              <Button variant="secondary" size="sm" onClick={() => listState.clearFilters()}>
+                清除筛选
+              </Button>
+            ) : canManageRoles ? (
+              <Button variant="secondary" size="sm" onClick={() => onCreateOpenChange(true)}>
                 新建角色
               </Button>
             ) : undefined
           }
+          filterTags={<FilterTags tags={activeTags} onClearAll={() => listState.clearFilters()} />}
           storageKey="slipstream.cols.roles"
+          paging={{
+            mode: "server",
+            offset,
+            pageSize,
+            total: sortedRoles.length,
+            onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            onPageSizeChange: (size) => listState.setPageSize(size),
+            sort,
+            onSortChange: (next) => listState.setSort(next),
+            sortableColumns: [...ROLE_SORTABLE_COLUMNS],
+            search: filters.q,
+            onSearchChange: (value) => listState.setFilter("q", value),
+            searchPlaceholder: "筛选名称 / 标识",
+            searchGrow: true,
+            toolbarEnd: (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={rolesQ.isFetching}
+                loadingLabel="刷新中…"
+                onClick={() => void rolesQ.refetch()}
+              >
+                <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
+              </Button>
+            ),
+          }}
         />
       )}
 
-      {permsQ.isError && (
-        <p className="shrink-0 text-2xs text-danger-text">
-          权限注册表加载失败（编辑抽屉里将看不到分组）：{(permsQ.error as Error).message}
-        </p>
-      )}
+      {permsQ.isError ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <p className="text-2xs text-danger-text">
+            权限注册表加载失败，编辑/新建角色时看不到权限分组：{(permsQ.error as Error).message}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={permsQ.isFetching}
+            loadingLabel="重试中…"
+            onClick={() => void permsQ.refetch()}
+          >
+            重试
+          </Button>
+        </div>
+      ) : null}
 
       <RoleDrawer
-        open={drawerOpen}
-        role={editingRole}
+        open={drawerOpen || createOpen}
+        role={createOpen ? null : editingRole}
         groups={permsQ.data ?? []}
         groupsPending={permsQ.isPending}
         pending={createRole.isPending || patchRole.isPending}
@@ -297,9 +378,12 @@ export function RolesTab() {
             patchRole.reset();
           });
         }}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          onCreateOpenChange(false);
+        }}
         onSubmit={(values) => {
-          if (editingRole === null) createRole.mutate(values);
+          if (createOpen || editingRole === null) createRole.mutate(values);
           else
             patchRole.mutate({
               id: editingRole.id,

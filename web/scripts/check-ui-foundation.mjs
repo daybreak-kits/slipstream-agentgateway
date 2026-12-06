@@ -1782,9 +1782,11 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
   );
   expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
   // 票 53：列表视图改成服务端分页，关闭置尾由服务端做；树视图仍在浏览器里按层级排。
+  // 票 94：排序来源从组件 state 改为 URL 状态 hook，默认仍是 null（无 sort 参数），
+  // server 分页照旧把 null 交给服务端置尾；断言意图不变，只跟随实现换接口。
   expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "列表视图必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭用户默认置尾）",
+    text.includes("useListUrlState(") && text.includes("serverSortParam(sort)"),
+    "列表视图必须把默认排序交给服务端：useListUrlState(...) + serverSortParam(sort)（关闭用户默认置尾）",
   );
   expect(
     text.includes("buildTreeRows"),
