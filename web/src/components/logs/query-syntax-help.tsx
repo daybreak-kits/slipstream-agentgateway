@@ -94,14 +94,17 @@ export function QuerySyntaxHelp() {
               <p className="font-medium text-title">示例</p>
               <p className="mt-1 font-mono text-2xs">user:alice stream:true cache&gt;30</p>
               <p className="mt-1 font-mono text-2xs">model:glm status:5xx latency&gt;1000</p>
+              <p className="mt-1 font-mono text-2xs">result:timeout result:upstream_error</p>
               <p className="mt-1 text-faint">
                 多个条件同时满足才会返回；status 只接受 3 位状态码或 1xx 至 5xx，latency / ttft
-                后必须是毫秒整数， cache 后是 0 至 100 的百分比。语法写错时后端返回 422
+                后必须是毫秒整数， cache 后是 0 至 100 的百分比。结果分类用 result:timeout /
+                result:client_abort / result:upstream_error，三类互斥按根因归类，也都算进「全部错误」；
+                状态码为 0 的行按分类显示，未命中已知样例的行显示「未归类」。语法写错时后端返回 422
                 并指出具体位置。
               </p>
             </div>
             <p className="text-xs text-faint">
-              查询为空表示不限定关键词；时间范围、公开模型、上游渠道、用户、状态由筛选行拼成对应查询条件，「全部错误
+              查询为空表示不限定关键词；时间范围、公开模型、上游渠道、用户、状态、结果分类由筛选行拼成对应查询条件，「全部错误
               / 全部成功」走独立的 has_error 参数； 排序由点击表头切换（sort + order
               参数）。密钥没有独立筛选框，直接用 key: 过滤即可；无花费权限时费用列不可排序。
             </p>

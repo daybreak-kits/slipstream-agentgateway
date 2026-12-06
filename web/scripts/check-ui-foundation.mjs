@@ -1859,28 +1859,6 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-check(
-  "日志页：SortHeader 换共享三态 SortIndicator（未排序 ArrowUpDown 常驻），两态 ArrowUp/ArrowDown 移除",
-  () => {
-    const text = read("src/pages/logs.tsx");
-    expect(
-      text.includes("SortIndicator"),
-      "日志服务端排序列必须复用共享 SortIndicator（三态语义不另起一套）",
-    );
-    expect(
-      !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
-      "日志页不得再从 lucide 引两态 ArrowUp（未排序也要有可排序指示）",
-    );
-    expect(!/const Arrow = /.test(text), "日志页不得保留 asc/desc 二选一的旧图标逻辑");
-    // SortIndicator 自带 aria-label（未排序/升序/降序）；外层按钮已有「按…排序」可访问名，
-    // 图标必须 aria-hidden，否则按钮可访问名变成「按词元排序 未排序」，exact 匹配的验收断言全断。
-    expect(
-      /aria-hidden="true"[^>]*>\s*<SortIndicator/.test(text) ||
-        text.includes('<span aria-hidden="true"><SortIndicator'),
-      "SortIndicator 必须包在 aria-hidden 内，保持「按…排序」按钮可访问名不变",
-    );
-  },
-);
 
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
@@ -1987,43 +1965,6 @@ check("上游详情密钥裸表：操作列表头右对齐、单元格内容由 
     "W9：裸表操作列必须带 ACTION_COLUMN_SIZING_CLASS（w-[1%] whitespace-nowrap，auto 布局下 max-content）",
   );
 });
-
-check(
-  "日志页 SortHeader（SSR）：未排序 ArrowUpDown 常驻、升序 ArrowUpNarrowWide，按钮可访问名不被图标污染",
-  async () => {
-    const { SortHeader } = await load("/src/pages/logs.tsx");
-    const unsorted = render(
-      createElement(SortHeader, {
-        label: "词元",
-        field: "total_tokens",
-        sort: { field: "started_at", order: "desc" },
-        onSort: () => {},
-      }),
-    );
-    expect(
-      unsorted.includes("lucide-arrow-up-down"),
-      "未排序的排序列必须常驻 ArrowUpDown（此前只在激活时出图标）",
-    );
-    expect(/aria-label="按词元排序"/.test(unsorted), "按钮可访问名必须是「按词元排序」");
-    expect(
-      unsorted.includes('aria-hidden="true"'),
-      "SortIndicator 必须包在 aria-hidden 内：图标状态标签不得进入按钮可访问名",
-    );
-    const asc = render(
-      createElement(SortHeader, {
-        label: "词元",
-        field: "total_tokens",
-        sort: { field: "total_tokens", order: "asc" },
-        onSort: () => {},
-      }),
-    );
-    expect(
-      asc.includes("lucide-arrow-up-narrow-wide"),
-      "升序必须渲染 ArrowUpNarrowWide（上窄下宽）",
-    );
-    expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
-  },
-);
 
 // ---------- 7. 数字与格式化单一来源（ticket 08） ----------
 // 数字口径的边界值在这里用 vite SSR 加载真实模块断言（与 src 下的 vitest 单测互补），
@@ -2502,6 +2443,132 @@ check(
       "抽屉不得自己再拉一份路由链数据，必须复用共享 hook",
     );
     expect(!drawer.includes("attemptDotClass"), "抽屉不得再维护第二套尝试行渲染");
+  },
+);
+
+check(
+  "日志结果分类（ADR-053）：三类分类与「未归类」按状态码组合展示，尝试链每跳带分类与原文，旧「无状态」「上游失败」不再出现",
+  async () => {
+    const { LogStatusBadge } = await load("/src/components/logs/log-status-badge.tsx");
+    const statusOnly = (status, resultKind) =>
+      render(createElement(LogStatusBadge, { status, resultKind }));
+    includesAll(statusOnly(0, "timeout"), ["超时", 'data-slot="log-status"'], "状态码 0 + 超时");
+    includesAll(statusOnly(0, "client_abort"), ["客户端断开"], "状态码 0 + 客户端断开");
+    includesAll(statusOnly(0, "upstream_error"), ["上游错误"], "状态码 0 + 上游错误");
+    includesAll(statusOnly(0, ""), ["未归类"], "状态码 0 + 未归类");
+    includesAll(statusOnly(503, "timeout"), ["503", "超时"], "错误状态码 + 分类");
+    includesAll(
+      statusOnly(200, "upstream_error"),
+      ["200", "上游错误"],
+      "最终成功但过程失败：状态码与分类同时显示",
+    );
+
+    const { RequestAttemptChain } = await load("/src/components/logs/request-attempt-chain.tsx");
+    const chain = render(
+      createElement(RequestAttemptChain, {
+        resultKind: "timeout",
+        totalDurationMs: 120,
+        attempts: [
+          {
+            attempt: 1,
+            upstream_id: "ups_zai",
+            upstream_name: "zai-01",
+            upstream_key_seq: 1,
+            model: "glm-5.3",
+            status_code: null,
+            error_type: "upstream_timeout",
+            error_message: "context deadline has elapsed",
+            duration_ms: 60,
+            outcome: "error",
+            started_at_ms: 1_700_000_000_000,
+          },
+          {
+            attempt: 2,
+            upstream_id: "ups_or",
+            upstream_name: "or-01",
+            upstream_key_seq: 1,
+            model: "glm-5.3",
+            status_code: 500,
+            error_type: "500",
+            error_message: "upstream connection reset by peer",
+            duration_ms: 60,
+            outcome: "error",
+            started_at_ms: 1_700_000_000_060,
+          },
+        ],
+      }),
+    );
+    includesAll(
+      chain,
+      [
+        "路由链",
+        "结果分类：",
+        "超时",
+        "上游错误",
+        "第 1 轮：",
+        "第 2 轮：",
+        "错误：",
+        "context deadline has elapsed",
+        "upstream connection reset by peer",
+        "上游 ID：",
+      ],
+      "尝试链每跳分类与报错原文",
+    );
+    expect(!chain.includes("无状态"), "尝试链不得再出现旧文案「无状态」");
+
+    const { attemptFailureSummary } = await load("/src/components/logs/error-summary.ts");
+    expect(
+      attemptFailureSummary(null, "", "", "upstream_error") === "上游错误",
+      "无状态码的失败摘要必须按分类名写「上游错误」，不得写「上游失败」",
+    );
+    expect(
+      attemptFailureSummary(null, "", "", "") === "上游错误",
+      "没有分类兜底时也写「上游错误」",
+    );
+
+    const { buildLogQuery, createDefaultLogFilters } = await load("/src/components/logs/query.ts");
+    const resultQuery = buildLogQuery({ ...createDefaultLogFilters(), status: "timeout" });
+    expect(resultQuery.query === "result:timeout", "结果分类筛选必须拼成 result: token");
+    expect(resultQuery.hasError === undefined, "结果分类筛选不占用 has_error 参数");
+
+    // 旧文案属于展示词：源码里（去掉注释后）与渲染结果里都不允许再出现。
+    const stripComments = (text) =>
+      text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const legacy = [];
+    for (const file of sourceFiles()) {
+      const path = rel(file);
+      if (path.includes(".test.")) continue;
+      const text = stripComments(readFileSync(file, "utf8"));
+      if (text.includes("无状态") || text.includes("上游失败")) legacy.push(path);
+    }
+    expect(
+      legacy.length === 0,
+      "旧文案「无状态」「上游失败」回潮：" + legacy.join("、"),
+    );
+
+    // 前端展示用的分类样例表必须与后端规则同一份（票 101 的 log_result.py）。
+    const py = read("../api/src/l05_service/log_result.py");
+    const pyStrings = (name) => {
+      const match = py.match(
+        new RegExp(name + "\\s*=\\s*(?:frozenset\\()?[\\{\\(]([\\s\\S]*?)[\\}\\)]\\s*\\n\\n"),
+      );
+      expect(Boolean(match), "后端 log_result.py 里找不到常量 " + name);
+      return [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]);
+    };
+    const kinds = await load("/src/components/logs/result-kind.ts");
+    expect(
+      JSON.stringify(kinds.TIMEOUT_ERROR_TYPES) === JSON.stringify(pyStrings("TIMEOUT_ERROR_TYPES")),
+      "前端 TIMEOUT_ERROR_TYPES 与后端 log_result.py 不一致",
+    );
+    expect(
+      JSON.stringify(kinds.TIMEOUT_TEXT_MARKERS) === JSON.stringify(pyStrings("TIMEOUT_TEXT_MARKERS")),
+      "前端 TIMEOUT_TEXT_MARKERS 与后端 log_result.py 不一致",
+    );
+    expect(
+      JSON.stringify(kinds.CLIENT_ABORT_TEXT_MARKERS) ===
+        JSON.stringify(pyStrings("CLIENT_ABORT_TEXT_MARKERS")),
+      "前端 CLIENT_ABORT_TEXT_MARKERS 与后端 log_result.py 不一致",
+    );
   },
 );
 

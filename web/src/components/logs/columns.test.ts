@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DataTable } from "@/components/data-table";
-import { DEFAULT_LOG_SORT } from "@/components/logs/query";
 import type { LogRow } from "@/components/logs/types";
 import { LOG_COLUMN_LABELS, buildLogColumns } from "@/pages/logs";
 
@@ -54,12 +53,13 @@ const ROW: LogRow = {
 
 const SPEC = {
   mode: "local" as const,
-  sort: DEFAULT_LOG_SORT,
-  onSort: () => undefined,
   onOpen: () => undefined,
   canCost: true,
   canSpend: true,
 };
+
+/** 页面默认收进列设置的次要列（与 pages/logs.tsx 保持一致）。 */
+const DEFAULT_HIDDEN = ["key", "tokens", "throughput"];
 
 function columns() {
   return buildLogColumns(SPEC);
@@ -94,20 +94,46 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, "localStorage");
 });
 
-describe("日志表格列（W11 票 79）", () => {
-  it("数值列顺序是费用、词元、输出速度、耗时，并登记列设置标签", () => {
+function renderTable(hidden: string[] = DEFAULT_HIDDEN): string {
+  const Table = DataTable<LogRow>;
+  return renderToStaticMarkup(
+    createElement(Table, {
+      columns: columns(),
+      data: [ROW],
+      storageKey: "slipstream.cols.logs",
+      columnLabels: LOG_COLUMN_LABELS,
+      defaultHidden: hidden,
+      paging: {
+        mode: "server" as const,
+        offset: 0,
+        pageSize: 25,
+        total: 1,
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+    }),
+  );
+}
+
+describe("日志表格列（W11 票 79 / W13 票 102）", () => {
+  it("列顺序按交底 9.2：日期时间、模型、用户、耗时、费用、操作，且登记列设置标签", () => {
     expect(LOG_COLUMN_LABELS.throughput).toBe("输出速度");
     expect(columns().map((column) => column.id)).toEqual([
       "datetime",
       "model",
       "user",
       "key",
-      "money",
       "tokens",
       "throughput",
       "duration",
+      "money",
       "actions",
     ]);
+  });
+
+  it("标识列（日期时间）冻结在最左，宽度走 token 档", () => {
+    const datetime = columns().find((column) => column.id === "datetime");
+    expect(datetime?.meta).toMatchObject({ sticky: "left", width: "11rem" });
   });
 
   it("输出速度按 42.3 t/s 显示，无值回占位符", () => {
@@ -125,37 +151,62 @@ describe("日志表格列（W11 票 79）", () => {
   });
 });
 
-describe("输出速度列可隐藏并记住偏好（W11 票 79）", () => {
+describe("状态列的结果分类（ADR-053 / W13 票 102）", () => {
+  it("状态码 0 且归为超时：显示分类名，不出现旧文案「无状态」", () => {
+    const html = renderCell("datetime", { http_status: 0, result_kind: "timeout" });
+    expect(html).toContain("超时");
+    expect(html).not.toContain("无状态");
+    expect(html).toContain('data-slot="log-status"');
+  });
+
+  it("状态码 0 且未归类：显示「未归类」", () => {
+    const html = renderCell("datetime", { http_status: 0, result_kind: "" });
+    expect(html).toContain("未归类");
+    expect(html).not.toContain("无状态");
+  });
+
+  it("状态码非 0 且分类非空：状态码后跟分类徽章（最终成功但过程失败也看得见）", () => {
+    const html = renderCell("datetime", { http_status: 200, result_kind: "upstream_error" });
+    expect(html).toContain("200");
+    expect(html).toContain("上游错误");
+    const failed = renderCell("datetime", { http_status: 503, result_kind: "timeout" });
+    expect(failed).toContain("503");
+    expect(failed).toContain("超时");
+  });
+
+  it("客户端断开显示分类名，不叫「客户断联」", () => {
+    const html = renderCell("datetime", { http_status: 0, result_kind: "client_abort" });
+    expect(html).toContain("客户端断开");
+    expect(html).not.toContain("客户断联");
+  });
+});
+
+describe("默认露出 6 列，次要列收进列设置（规范 6.7 / W13 票 102）", () => {
   beforeEach(() => {
     stubLocalStorage({});
   });
 
-  function renderTable(): string {
-    const Table = DataTable<LogRow>;
-    return renderToStaticMarkup(
-      createElement(Table, {
-        columns: columns(),
-        data: [ROW],
-        storageKey: "slipstream.cols.logs",
-        columnLabels: LOG_COLUMN_LABELS,
-        paging: {
-          mode: "server" as const,
-          offset: 0,
-          pageSize: 25,
-          total: 1,
-          onOffsetChange: () => undefined,
-          onPageSizeChange: () => undefined,
-        },
-      }),
-    );
-  }
+  it("默认可见列：日期时间、模型、用户、费用、耗时、操作", () => {
+    const html = renderTable();
+    expect(html).toContain("日期时间");
+    expect(html).toContain("模型");
+    expect(html).toContain("用户");
+    expect(html).toContain("费用");
+    expect(html).toContain("耗时");
+    expect(html).toContain("查看详情");
+    // 次要列默认收进列设置菜单，不在表格里。
+    expect(html).not.toContain("输出速度");
+    expect(html).not.toContain("密钥");
+    expect(html).not.toContain("词元");
+  });
 
-  it("默认可见", () => {
+  it("列设置里勾回后重新渲染（偏好优先于默认隐藏）", () => {
+    // 空数组 = 用户把默认隐藏的列全部勾回来了。
+    stubLocalStorage({ "slipstream.cols.logs.v2": JSON.stringify([]) });
     expect(renderTable()).toContain("输出速度");
   });
 
-  it("被列设置隐藏后不再渲染", () => {
-    // W13 票 92：列设置存储键升到 v2（默认列变化后旧键不再沿用），这里跟着用当前键。
+  it("被列设置隐藏的列不再渲染", () => {
     stubLocalStorage({ "slipstream.cols.logs.v2": JSON.stringify(["throughput"]) });
     expect(renderTable()).not.toContain("输出速度");
   });

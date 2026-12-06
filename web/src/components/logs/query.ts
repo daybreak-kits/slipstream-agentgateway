@@ -1,5 +1,18 @@
-import { dayStartMs, timeWindowEquals, type TimeWindow } from "@/components/time-range-picker";
+import {
+  dayStartMs,
+  TIME_WINDOW_RANGES,
+  timeWindowEquals,
+  type TimeWindow,
+  type TimeWindowRange,
+} from "@/components/time-range-picker";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
+
+import {
+  isLogResultKind,
+  RESULT_KIND_LABELS,
+  RESULT_KINDS,
+  type LogResultKind,
+} from "./result-kind";
 
 /** 表头可排序的字段：后端 /api/v1/logs sort 白名单的子集（费用列需 billing:spend）。 */
 export type LogSortField = "started_at" | "duration_ms" | "total_tokens" | "charge_micro";
@@ -24,21 +37,59 @@ export function cycleLogSort(current: LogSort, field: LogSortField): LogSort {
   return DEFAULT_LOG_SORT;
 }
 
-/** 状态下拉五态：全部 / 全部错误（has_error）/ 全部成功（has_error）/ 2XX·4XX·5XX（status 段）。 */
-export type LogStatusFilter = typeof SELECT_ALL_VALUE | "error" | "ok" | "2xx" | "4xx" | "5xx";
-
 /**
- * 状态下拉选项（W11 票 79）：首项文案「全部响应状态」——这里筛的是 HTTP 响应状态，
- * 不是「全部事件」，旧文案「全部」容易和别的筛选混；选项顺序保持稳定。
+ * 状态下拉：响应状态五态（全部错误 / 全部成功走 has_error，2XX·4XX·5XX 走 status:）
+ * 加三类结果分类（result: token，见 result-kind.ts）。
  */
-export const STATUS_OPTIONS: Array<{ value: LogStatusFilter; label: string }> = [
-  { value: SELECT_ALL_VALUE, label: "全部响应状态" },
+export type LogStatusFilter =
+  | typeof SELECT_ALL_VALUE
+  | "error"
+  | "ok"
+  | "2xx"
+  | "4xx"
+  | "5xx"
+  | LogResultKind;
+
+export interface LogStatusOption {
+  value: LogStatusFilter;
+  label: string;
+}
+
+/** 首项「全部状态」：不筛响应状态，也不筛结果分类。 */
+export const STATUS_ALL_OPTION: LogStatusOption = { value: SELECT_ALL_VALUE, label: "全部状态" };
+
+/** 响应状态组：全部错误含三类结果分类（含最终成功但过程失败的行），由后端 has_error 兜底。 */
+export const HTTP_STATUS_OPTIONS: LogStatusOption[] = [
   { value: "error", label: "全部错误" },
   { value: "ok", label: "全部成功" },
   { value: "2xx", label: "2XX 成功" },
   { value: "4xx", label: "4XX 客户端错误" },
   { value: "5xx", label: "5XX 服务端错误" },
 ];
+
+/** 结果分类组：ADR-053 的三类互斥根因，走 result: token。 */
+export const RESULT_STATUS_OPTIONS: LogStatusOption[] = RESULT_KINDS.map((kind) => ({
+  value: kind,
+  label: RESULT_KIND_LABELS[kind],
+}));
+
+/** 下拉分组（规范 7.9：分组下拉由 Select 原语一次实现，页面不手写）。 */
+export const STATUS_GROUPS: Array<{ label: string; options: LogStatusOption[] }> = [
+  { label: "响应状态", options: HTTP_STATUS_OPTIONS },
+  { label: "结果分类", options: RESULT_STATUS_OPTIONS },
+];
+
+/** 拍平后的全部选项：首项「全部状态」，其后按组顺序。 */
+export const STATUS_OPTIONS: LogStatusOption[] = [
+  STATUS_ALL_OPTION,
+  ...HTTP_STATUS_OPTIONS,
+  ...RESULT_STATUS_OPTIONS,
+];
+
+/** 筛选标签等处用的选项文案；未知值原样返回。 */
+export function statusOptionLabel(value: string): string {
+  return STATUS_OPTIONS.find((option) => option.value === value)?.label ?? value;
+}
 
 /** 页面草稿：改动不立即请求，点「查询」后才写入 applied。 */
 export interface LogFilterDraft {
@@ -131,6 +182,13 @@ export function validateLogQuery(query: string): string | null {
       }
       continue;
     }
+    if (token.startsWith("result:")) {
+      const value = token.slice(7);
+      if (!isLogResultKind(value)) {
+        return "result: 只接受 timeout、client_abort 或 upstream_error";
+      }
+      continue;
+    }
     if (token.startsWith("stream:")) {
       const value = token.slice(7).toLowerCase();
       if (value !== "true" && value !== "false")
@@ -162,6 +220,7 @@ export function buildLogQuery(draft: LogFilterDraft): {
   if (draft.status === "2xx" || draft.status === "4xx" || draft.status === "5xx") {
     parts.push("status:" + draft.status);
   }
+  if (isLogResultKind(draft.status)) parts.push("result:" + draft.status);
   if (draft.keyword.trim()) parts.push(draft.keyword.trim());
 
   const query = parts.join(" ");
@@ -202,5 +261,110 @@ export function hasActiveLogFilters(draft: LogFilterDraft): boolean {
     draft.user !== "" ||
     draft.status !== SELECT_ALL_VALUE ||
     draft.keyword.trim() !== ""
+  );
+}
+
+// ---------- URL 筛选状态（W13 票 102：筛选、排序、页码写进 URL） ----------
+
+/**
+ * 日志页的 URL 筛选状态：键就是 URL 参数名，等于默认值时 URL 省略（lib/list-url-state）。
+ * 自定义时间窗用 window=custom + from/to 毫秒记录。
+ */
+export type LogFilterValues = Record<
+  "window" | "from" | "to" | "model" | "upstream" | "user" | "status" | "keyword",
+  string
+>;
+
+export const LOG_FILTER_DEFAULTS: LogFilterValues = {
+  window: "today",
+  from: "",
+  to: "",
+  model: "",
+  upstream: "",
+  user: "",
+  status: SELECT_ALL_VALUE,
+  keyword: "",
+};
+
+/** 时间窗筛选的合法取值：四个预设加自定义。 */
+export const LOG_FILTER_WINDOW_VALUES: readonly string[] = [
+  ...TIME_WINDOW_RANGES.map((range) => range.value),
+  "custom",
+];
+
+/** 状态下拉的合法取值（含首项「全部状态」）。 */
+export const LOG_FILTER_STATUS_VALUES: readonly string[] = [
+  SELECT_ALL_VALUE,
+  ...HTTP_STATUS_OPTIONS.map((option) => option.value),
+  ...RESULT_KINDS,
+];
+
+export const LOG_FILTER_MODEL_SORT_COLUMNS: readonly string[] = [
+  "started_at",
+  "duration_ms",
+  "total_tokens",
+  "charge_micro",
+];
+
+function isTimeWindowRange(value: string): value is TimeWindowRange {
+  return TIME_WINDOW_RANGES.some((range) => range.value === value);
+}
+
+/** URL 筛选状态 → 时间窗；自定义窗的 from/to 缺失或非法时回落「今天」。 */
+export function filterValuesToWindow(filters: LogFilterValues): TimeWindow {
+  if (filters.window === "custom") {
+    const fromMs = Number(filters.from);
+    const toMs = Number(filters.to);
+    if (Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs > 0 && toMs > fromMs) {
+      return { kind: "custom", fromMs, toMs };
+    }
+  }
+  if (isTimeWindowRange(filters.window)) return { kind: "range", value: filters.window };
+  return { kind: "range", value: "today" };
+}
+
+/** URL 筛选状态 → 页面草稿（筛选项都是合法值；非法值已在 parseListUrlState 回落）。 */
+export function filterValuesToDraft(filters: LogFilterValues): LogFilterDraft {
+  const status = STATUS_OPTIONS.some((option) => option.value === filters.status)
+    ? (filters.status as LogStatusFilter)
+    : SELECT_ALL_VALUE;
+  return {
+    window: filterValuesToWindow(filters),
+    model: filters.model,
+    upstream: filters.upstream,
+    user: filters.user,
+    status,
+    keyword: filters.keyword,
+  };
+}
+
+/** 页面草稿 → URL 筛选状态（自定义时间窗写毫秒字符串，预设窗清空 from/to）。 */
+export function draftToFilterValues(draft: LogFilterDraft): LogFilterValues {
+  const common = {
+    model: draft.model,
+    upstream: draft.upstream,
+    user: draft.user,
+    status: draft.status,
+    keyword: draft.keyword,
+  };
+  if (draft.window.kind === "custom") {
+    return {
+      ...common,
+      window: "custom",
+      from: String(draft.window.fromMs),
+      to: String(draft.window.toMs),
+    };
+  }
+  return { ...common, window: draft.window.value, from: "", to: "" };
+}
+
+/** URL 筛选状态里是否有起作用的筛选（不含时间窗，口径同 hasActiveLogFilters）。 */
+export function hasActiveFilterValues(filters: LogFilterValues): boolean {
+  return (
+    filters.model !== LOG_FILTER_DEFAULTS.model ||
+    filters.upstream !== LOG_FILTER_DEFAULTS.upstream ||
+    filters.user !== LOG_FILTER_DEFAULTS.user ||
+    filters.status !== LOG_FILTER_DEFAULTS.status ||
+    filters.keyword.trim() !== ""
   );
 }
