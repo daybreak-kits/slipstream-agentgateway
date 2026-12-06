@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
@@ -142,9 +143,8 @@ export function NotificationCenter() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
+        <IconButton
           variant="ghost"
-          size="icon"
           className="relative"
           title={unread > 0 ? "通知（" + unread + " 条未读）" : "通知"}
           aria-label={unread > 0 ? "通知，未读 " + unread + " 条" : "通知"}
@@ -155,7 +155,7 @@ export function NotificationCenter() {
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}
-        </Button>
+        </IconButton>
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -212,7 +212,7 @@ export function NotificationCenter() {
           <div className="space-y-2 px-3 py-8 text-center">
             <p className="text-2sm text-title">通知加载失败</p>
             <p className="text-2xs text-faint">{notifications.error.message}</p>
-            <Button variant="outline" size="sm" onClick={() => void notifications.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void notifications.refetch()}>
               重试
             </Button>
           </div>
@@ -227,7 +227,7 @@ export function NotificationCenter() {
                 : "切回「全部」看看其他分类，或者刷新一次。"}
             </p>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => (all.length === 0 ? void notifications.refetch() : setFilter("all"))}
             >

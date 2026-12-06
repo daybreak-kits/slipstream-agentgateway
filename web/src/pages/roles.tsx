@@ -165,7 +165,7 @@ export function RolesTab() {
               // 内置角色只读入口：不要求 roles:write（查看权限摘要不是写操作）
               <Button
                 variant="ghost"
-                size="dense"
+                size="sm"
                 onClick={() => {
                   setEditingRole(role);
                   setDrawerOpen(true);
@@ -177,7 +177,7 @@ export function RolesTab() {
               canManageRoles && (
                 <ActionButton
                   action="edit"
-                  size="dense"
+                  size="sm"
                   onClick={() => {
                     setEditingRole(role);
                     setDrawerOpen(true);
@@ -188,7 +188,7 @@ export function RolesTab() {
               )
             )}
             {!role.builtin && canManageRoles && (
-              <ActionButton action="delete" size="dense" onClick={() => removeRole.mutate(role.id)}>
+              <ActionButton action="delete" size="sm" onClick={() => removeRole.mutate(role.id)}>
                 删除
               </ActionButton>
             )}
@@ -211,7 +211,7 @@ export function RolesTab() {
         </p>
         <span className="ml-auto flex items-center gap-1.5">
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => void rolesQ.refetch()}
             disabled={rolesQ.isFetching}
@@ -254,7 +254,7 @@ export function RolesTab() {
           emptyAction={
             canManageRoles ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   setEditingRole(null);

@@ -15,7 +15,7 @@ export function NotFoundPage() {
           <Button asChild size="sm">
             <Link to="/">返回快速上手</Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="secondary" size="sm">
             <Link to="/dashboard">查看看板</Link>
           </Button>
         </div>

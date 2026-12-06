@@ -315,7 +315,7 @@ export function UpstreamModelsTab() {
               <div className="flex gap-1">
                 <ActionButton
                   action="edit"
-                  size="dense"
+                  size="sm"
                   onClick={() => setDrawer({ open: true, initial: row })}
                 >
                   编辑
@@ -323,7 +323,7 @@ export function UpstreamModelsTab() {
                 {row.enabled ? (
                   <ActionButton
                     action="disable"
-                    size="dense"
+                    size="sm"
                     onClick={() =>
                       availability.mutate({
                         id: row.id,
@@ -337,7 +337,7 @@ export function UpstreamModelsTab() {
                 ) : (
                   <ActionButton
                     action="enable"
-                    size="dense"
+                    size="sm"
                     onClick={() =>
                       availability.mutate({
                         id: row.id,
@@ -355,7 +355,7 @@ export function UpstreamModelsTab() {
                 {isCooling(row) ? (
                   <ActionButton
                     action="releaseCooldown"
-                    size="dense"
+                    size="sm"
                     onClick={() =>
                       availability.mutate({
                         id: row.id,
@@ -367,7 +367,7 @@ export function UpstreamModelsTab() {
                     解除
                   </ActionButton>
                 ) : null}
-                <ActionButton action="delete" size="dense" onClick={() => del.mutate(row.id)}>
+                <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
                   删除
                 </ActionButton>
               </div>
@@ -396,7 +396,7 @@ export function UpstreamModelsTab() {
           </span>
           <ActionButton
             action="enable"
-            variant="outline"
+            variant="secondary"
             disabled={batch.isPending}
             onClick={() => runBatch("enable")}
           >
@@ -404,7 +404,7 @@ export function UpstreamModelsTab() {
           </ActionButton>
           <ActionButton
             action="disable"
-            variant="outline"
+            variant="secondary"
             disabled={batch.isPending}
             onClick={() => runBatch("disable")}
           >
@@ -421,7 +421,7 @@ export function UpstreamModelsTab() {
             />
           ) : null}
           {canCost ? (
-            <Button variant="outline" size="sm" onClick={() => setBatchPrice(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setBatchPrice(true)}>
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
             </Button>
           ) : null}
@@ -452,7 +452,7 @@ export function UpstreamModelsTab() {
         {" · 每天自动同步，新模型自动匹配本地快照"}
       </span>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={syncModelsDev.isPending}
         title="拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
@@ -529,7 +529,7 @@ export function UpstreamModelsTab() {
         emptyAction={
           canWrite ? (
             (qUpstreams.data?.length ?? 0) === 0 ? (
-              <Button variant="outline" size="sm" onClick={() => navigate("/upstreams")}>
+              <Button variant="secondary" size="sm" onClick={() => navigate("/upstreams")}>
                 去新建上游渠道
               </Button>
             ) : (

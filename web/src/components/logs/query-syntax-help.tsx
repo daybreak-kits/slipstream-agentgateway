@@ -42,7 +42,7 @@ export function QuerySyntaxHelp() {
 
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         <BookOpen className="h-3.5 w-3.5" />
         查询语法
       </Button>

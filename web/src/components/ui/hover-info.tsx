@@ -306,7 +306,7 @@ export function HoverInfo({
       data-slot="hover-info-panel"
       data-state="open"
       style={{ position: "fixed", top: 0, left: 0, visibility: "hidden" }}
-      className="fixed z-[var(--z-popover)] max-w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-card border bg-popover px-3 py-2 text-2xs leading-snug text-popover-foreground shadow-pop animate-in fade-in-0 zoom-in-95"
+      className="fixed z-[var(--z-tooltip)] max-w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-md border bg-popover px-3 py-2 text-2xs leading-snug text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95"
       onPointerEnter={() => {
         if (closeTimer.current !== null) {
           window.clearTimeout(closeTimer.current);

@@ -392,7 +392,7 @@ export function UsersPanel({
         return (
           <div className="flex items-center gap-1.5">
             {canUpdate && (
-              <ActionButton action="recharge" size="dense" onClick={() => setTopupUser(user)}>
+              <ActionButton action="recharge" size="sm" onClick={() => setTopupUser(user)}>
                 充值
               </ActionButton>
             )}
@@ -403,7 +403,7 @@ export function UsersPanel({
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
                   action="adjustBalance"
-                  size="dense"
+                  size="sm"
                   onClick={() => setAdjustUser(user)}
                 >
                   余额
@@ -414,7 +414,7 @@ export function UsersPanel({
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
                   action="transactions"
-                  size="dense"
+                  size="sm"
                   onClick={() => setLedgerUser(user)}
                 >
                   流水
@@ -426,7 +426,7 @@ export function UsersPanel({
               // 不像余额/流水那样在基础档收起；375 仍保留，避免手机上只能去顶栏找。
               <ActionButton
                 action="resetKey"
-                size="dense"
+                size="sm"
                 onClick={() => setPasswordTarget({ user, mode: passwordMode })}
               >
                 改密
@@ -439,7 +439,7 @@ export function UsersPanel({
                 {disabledNow ? (
                   <ActionButton
                     action="enable"
-                    size="dense"
+                    size="sm"
                     disabled={patchStatus.isPending}
                     onClick={() =>
                       patchStatus.mutate({
@@ -455,7 +455,7 @@ export function UsersPanel({
                   // 不可关闭时保留动作位置，直接置灰；原因放 title，不在表格里堆文字。
                   <ActionButton
                     action="disable"
-                    size="dense"
+                    size="sm"
                     disabled
                     title={isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
                   >
@@ -464,7 +464,7 @@ export function UsersPanel({
                 ) : (
                   <ActionButton
                     action="disable"
-                    size="dense"
+                    size="sm"
                     disabled={patchStatus.isPending}
                     onClick={() =>
                       patchStatus.mutate({
@@ -480,17 +480,17 @@ export function UsersPanel({
               </span>
             )}
             {canUpdate && (
-              <ActionButton action="edit" size="dense" onClick={() => setEditing(user)}>
+              <ActionButton action="edit" size="sm" onClick={() => setEditing(user)}>
                 编辑
               </ActionButton>
             )}
             {canDelete &&
               (isRoot ? (
-                <ActionButton action="delete" size="dense" disabled title="根用户不可删除">
+                <ActionButton action="delete" size="sm" disabled title="根用户不可删除">
                   删除
                 </ActionButton>
               ) : (
-                <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(user)}>
+                <ActionButton action="delete" size="sm" onClick={() => setDeleteTarget(user)}>
                   删除
                 </ActionButton>
               ))}
@@ -536,7 +536,7 @@ export function UsersPanel({
         </p>
         {roleFilter !== null && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => {
               onRoleFilterChange(null);
@@ -577,7 +577,7 @@ export function UsersPanel({
           }
           action={
             canCreate ? (
-              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => setCreateOpen(true)}>
                 新建用户
               </Button>
             ) : undefined
@@ -602,7 +602,7 @@ export function UsersPanel({
           emptyAction={
             isList ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   setSearch("");
@@ -614,7 +614,7 @@ export function UsersPanel({
                 清除筛选
               </Button>
             ) : canCreate ? (
-              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => setCreateOpen(true)}>
                 新建用户
               </Button>
             ) : undefined

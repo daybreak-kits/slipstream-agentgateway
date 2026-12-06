@@ -65,13 +65,13 @@ export function PriceIoActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
-        variant="outline"
+        variant="secondary"
         disabled={!canExport || exportMutation.isPending}
         onClick={() => exportMutation.mutate()}
       >
         <Download className="h-4 w-4" /> {exportMutation.isPending ? "导出中…" : "导出 JSON"}
       </Button>
-      <Button variant="outline" disabled={!canImport} onClick={() => setImportOpen(true)}>
+      <Button variant="secondary" disabled={!canImport} onClick={() => setImportOpen(true)}>
         <Upload className="h-4 w-4" /> 导入 JSON
       </Button>
       {(!canExport || !canImport) && (
@@ -191,7 +191,7 @@ function ImportDialog({
 
           {!rawText ? (
             <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
-              <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
+              <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
                 选择文件
               </Button>
             </div>
@@ -255,7 +255,7 @@ function ImportDialog({
           ) : null}
 
           <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="secondary" onClick={onClose}>
               取消
             </Button>
             <Button

@@ -25,6 +25,7 @@ import {
 import { TransformsEditor } from "@/components/transforms/transforms-editor";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -308,8 +309,10 @@ export function UpstreamDetailPage() {
           description: "成功 " + okCount + " 把 · 结果已标在密钥行与状态面板。",
         });
       } else {
+        // 规范 10.2：警示类提示带一个动作——直接重跑逐把测试，不用再回页面找按钮。
         toast.warning("逐把测试完成", {
           description: "成功 " + okCount + " 把 · 失效 " + failCount + " 把（已标红）。",
+          action: { label: "重试", onClick: () => test.mutate() },
         });
       }
       void qc.invalidateQueries({ queryKey: ["upstream-keys", id] });
@@ -363,18 +366,18 @@ export function UpstreamDetailPage() {
 
   const probeView = probe ?? upstream?.last_probe ?? null;
   const headerBadge = useMemo(() => {
-    if (isNew) return <Badge tone="warning">未保存</Badge>;
-    if (dirty) return <Badge tone="warning">有未保存修改</Badge>;
+    if (isNew) return <StatusBadge tone="warning">未保存</StatusBadge>;
+    if (dirty) return <StatusBadge tone="warning">有未保存修改</StatusBadge>;
     if (probeView) {
       const status = probeStatusView(probeView.status);
       return (
-        <Badge tone={status.tone}>
+        <StatusBadge tone={status.tone}>
           {status.label}
           {probeView.status === "ok" ? " " + probeView.latency_ms + "ms" : ""}
-        </Badge>
+        </StatusBadge>
       );
     }
-    return <Badge tone="neutral">未测试</Badge>;
+    return <StatusBadge tone="neutral">未测试</StatusBadge>;
   }, [isNew, dirty, probeView]);
 
   if (!isNew && upstreamQ.isPending) return <Skeleton className="h-64 w-full" />;
@@ -392,9 +395,9 @@ export function UpstreamDetailPage() {
   const modelCount = upstream?.model_count ?? 0;
   const probeRow = probeView ? (
     <span className="flex flex-wrap items-center gap-2">
-      <Badge tone={probeStatusView(probeView.status).tone}>
+      <StatusBadge tone={probeStatusView(probeView.status).tone}>
         {probeStatusView(probeView.status).label}
-      </Badge>
+      </StatusBadge>
       <span className="text-2xs text-faint">
         {probeKindLabel(probeView.kind)}
         {probeView.status === "ok" ? " · " + probeView.latency_ms + " ms" : ""}
@@ -412,12 +415,11 @@ export function UpstreamDetailPage() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/upstreams"
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-2sm font-medium text-body transition-colors hover:bg-surface-2"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
-        </Link>
+        <Button asChild variant="ghost" size="sm" className="gap-1.5">
+          <Link to="/upstreams">
+            <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
+          </Link>
+        </Button>
         <h1 className="text-lg font-semibold text-title">
           {isNew ? draft.name.trim() || "新建上游渠道" : (upstream?.name ?? "")}
         </h1>
@@ -452,7 +454,7 @@ export function UpstreamDetailPage() {
           {/* 逐把密钥测试（旧 test-connection）留在页头/「连接与模型」；模型探测在「路由与模型」。 */}
           <ActionButton
             action="testConnection"
-            variant="outline"
+            variant="secondary"
             disabled={isNew || !canWrite || test.isPending}
             title={
               isNew
@@ -550,11 +552,11 @@ export function UpstreamDetailPage() {
               </InfoRow>
               <InfoRow label="状态">
                 {isNew ? (
-                  <Badge tone="warning">草稿</Badge>
+                  <StatusBadge tone="warning">草稿</StatusBadge>
                 ) : (
-                  <Badge tone={upstream?.enabled ? "success" : "neutral"}>
+                  <StatusBadge tone={upstream?.enabled ? "success" : "neutral"}>
                     {upstream?.enabled ? "启用" : "关闭"}
-                  </Badge>
+                  </StatusBadge>
                 )}
               </InfoRow>
               <InfoRow label="协议风格">

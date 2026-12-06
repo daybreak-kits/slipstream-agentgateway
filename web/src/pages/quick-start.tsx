@@ -67,7 +67,7 @@ function StepLink({ to, label, primary }: { to: string; label: string; primary?:
   return (
     <Link
       to={to}
-      className={cn(buttonVariants({ variant: primary ? "primary" : "outline", size: "sm" }))}
+      className={cn(buttonVariants({ variant: primary ? "primary" : "secondary", size: "sm" }))}
     >
       {label}
       <ArrowRight className="h-3.5 w-3.5" />
@@ -261,7 +261,7 @@ export function OverviewPage() {
       case "topup":
         return (
           <Button
-            variant={step.done ? "outline" : "primary"}
+            variant={step.done ? "secondary" : "primary"}
             size="sm"
             onClick={() => setTopupOpen(true)}
           >
@@ -271,7 +271,7 @@ export function OverviewPage() {
       case "issue-and-try":
         return (
           <Button
-            variant={step.done ? "outline" : "primary"}
+            variant={step.done ? "secondary" : "primary"}
             size="sm"
             onClick={() => setIssueOpen(true)}
           >
@@ -318,7 +318,7 @@ export function OverviewPage() {
                 读取清单状态失败：
                 {statusQ.error instanceof Error ? statusQ.error.message : "未知错误"}
               </p>
-              <Button variant="outline" size="sm" onClick={() => void statusQ.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void statusQ.refetch()}>
                 重试
               </Button>
             </div>

@@ -193,7 +193,7 @@ export function GlobalSearch() {
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         className="gap-2 border-border-strong bg-surface font-normal text-faint hover:text-body"
         title="全局搜索（⌘K / Ctrl+K）"

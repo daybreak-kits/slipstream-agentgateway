@@ -180,7 +180,7 @@ export function RequestAttemptChainPopover({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           className="h-6 w-auto shrink-0 gap-1 px-1.5 text-info-text"
           data-slot="log-attempts-trigger"
           data-event-id={eventId}

@@ -35,7 +35,7 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-[var(--z-modal)] bg-overlay  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-[var(--z-overlay)] bg-overlay  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
     )}
     {...props}
@@ -51,7 +51,8 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
  * - 高度用 h-dvh，避免 iOS 地址栏/键盘把 footer 顶出屏幕。
  */
 const sheetVariants = cva(
-  "fixed z-[var(--z-modal)] gap-4 bg-surface p-6 shadow-pop transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out",
+  // 抽屉属重浮层：modal 档层级 + 大档阴影，进场 300ms / 退场 200ms（规范 16.1、5.3）。
+  "fixed z-[var(--z-modal)] gap-4 bg-surface p-6 shadow-lg transition ease-standard data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {
@@ -108,6 +109,7 @@ const SheetContent = React.forwardRef<
         <SheetOverlay />
         <SheetPrimitive.Content
           ref={ref}
+          data-slot="modal-layer"
           onCloseAutoFocus={handleCloseAutoFocus}
           className={cn(sheetVariants({ side, size }), className)}
           {...props}

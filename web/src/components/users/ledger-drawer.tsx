@@ -147,7 +147,7 @@ function RefundDialog({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose} disabled={refund.isPending}>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={refund.isPending}>
               取消
             </Button>
             <Button onClick={submit} disabled={refund.isPending || amountMicro === null}>
@@ -231,7 +231,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
           </span>
           <div className="ml-auto flex items-center gap-2">
             {canRefund ? (
-              <Button variant="outline" size="sm" onClick={() => setRefundOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => setRefundOpen(true)}>
                 退款
               </Button>
             ) : null}
@@ -244,7 +244,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
               {ledger.isFetching ? "刷新中…" : "刷新"}
             </Button>
           </div>
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" onClick={onClose}>
             关闭
           </Button>
         </div>

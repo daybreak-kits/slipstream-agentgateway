@@ -198,7 +198,7 @@ export function ChangePasswordDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={close} disabled={save.isPending}>
+          <Button variant="secondary" onClick={close} disabled={save.isPending}>
             取消
           </Button>
           <Button variant="primary" onClick={submit} disabled={!filled || save.isPending}>

@@ -198,7 +198,7 @@ export function CreateUserDialog({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
             <Button onClick={submit} disabled={pending || name.trim().length === 0}>

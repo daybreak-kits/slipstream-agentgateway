@@ -555,7 +555,7 @@ function RuntimeSection({
       actions={
         canWrite ? (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={apply.isPending}
             title="失败后重试用；成功保存会自动下发，不需要手动点"

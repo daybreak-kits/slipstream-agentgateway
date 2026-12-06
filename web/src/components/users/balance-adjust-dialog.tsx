@@ -131,7 +131,7 @@ export function BalanceAdjustDialog({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
             <Button onClick={submit} disabled={pending || deltaMicro === null || deltaMicro === 0}>

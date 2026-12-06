@@ -191,7 +191,7 @@ function RevisionDetailDrawer({
               </code>
               {row && (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() => void copyText(row.artifact_hash, "Artifact 哈希")}
                 >
@@ -428,11 +428,11 @@ export function ConfigRevisionsTab() {
         }
         emptyAction={
           searchActive ? (
-            <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+            <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
               清除筛选
             </Button>
           ) : showAll ? undefined : (
-            <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setShowAll(true)}>
               显示全部记录
             </Button>
           )

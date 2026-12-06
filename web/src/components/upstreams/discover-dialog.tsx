@@ -133,7 +133,7 @@ export function DiscoverModelsDialog({
           <div className="space-y-2 py-4 text-2sm">
             <p className="text-danger-text">获取失败：{failure?.reason}</p>
             <p className="text-faint">下一步：{failure?.next}</p>
-            <Button variant="outline" size="sm" onClick={() => void discover.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void discover.refetch()}>
               重试
             </Button>
           </div>

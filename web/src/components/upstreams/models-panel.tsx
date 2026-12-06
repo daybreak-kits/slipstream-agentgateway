@@ -250,7 +250,7 @@ export function UpstreamModelsPanel({
           <div className="flex gap-1">
             <ActionButton
               action="testConnection"
-              size="dense"
+              size="sm"
               disabled={probe.running}
               title="对该模型发一次最小 chat，结果写入使用日志，刷新后仍显示最近一次"
               onClick={() => probe.run([{ id: row.id, name: row.name }])}
@@ -259,14 +259,14 @@ export function UpstreamModelsPanel({
             </ActionButton>
             <ActionButton
               action="edit"
-              size="dense"
+              size="sm"
               onClick={() => setDrawer({ open: true, initial: row })}
             >
               编辑
             </ActionButton>
             <ActionButton
               action={row.enabled ? "disable" : "enable"}
-              size="dense"
+              size="sm"
               disabled={availability.isPending}
               onClick={() =>
                 availability.mutate({
@@ -281,7 +281,7 @@ export function UpstreamModelsPanel({
             {isCooling(row) ? (
               <ActionButton
                 action="releaseCooldown"
-                size="dense"
+                size="sm"
                 disabled={availability.isPending}
                 onClick={() =>
                   availability.mutate({
@@ -294,7 +294,7 @@ export function UpstreamModelsPanel({
                 解除
               </ActionButton>
             ) : null}
-            <ActionButton action="delete" size="dense" onClick={() => del.mutate(row)}>
+            <ActionButton action="delete" size="sm" onClick={() => del.mutate(row)}>
               删除
             </ActionButton>
           </div>
@@ -315,12 +315,12 @@ export function UpstreamModelsPanel({
             <Button size="sm" onClick={() => setDrawer({ open: true, initial: null })}>
               <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加模型
             </Button>
-            <ActionButton action="fetchModels" variant="outline" size="sm" onClick={onFetchModels}>
+            <ActionButton action="fetchModels" variant="secondary" size="sm" onClick={onFetchModels}>
               拉取模型
             </ActionButton>
             <ActionButton
               action="testConnection"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={probe.running || rows.length === 0}
               title={rows.length === 0 ? "先拉取或添加模型" : "串行测试该上游的全部模型"}
@@ -344,7 +344,7 @@ export function UpstreamModelsPanel({
             disabled={availability.isPending}
             onDone={() => setSelected(new Set())}
           />
-          <Button variant="ghost" size="dense" onClick={() => setSelected(new Set())}>
+          <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
             清除选择
           </Button>
         </div>
@@ -366,7 +366,7 @@ export function UpstreamModelsPanel({
                 <span className="tnum">{Object.keys(probe.session.results).length}</span>
                 {probe.session.cancelled ? "（已取消）" : ""}
               </span>
-              <Button variant="ghost" size="dense" onClick={probe.clear}>
+              <Button variant="ghost" size="sm" onClick={probe.clear}>
                 清空结果
               </Button>
             </>

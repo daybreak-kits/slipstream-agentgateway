@@ -70,7 +70,7 @@ function ProfileSection() {
           hint="未取得登录身份"
           className="md:col-span-3 xl:col-span-6"
         >
-          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
             重试
           </Button>
         </SettingsTile>
@@ -85,14 +85,13 @@ function ProfileSection() {
     <SettingsGrid>
       <SettingsTile title="显示名" hint="用于顶栏与操作记录，保存后立即生效。">
         <Input
-          className="h-8"
           value={name}
           onChange={(event) => setName(event.target.value)}
           maxLength={255}
           aria-label="显示名"
         />
         <Button
-          size="sm"
+          size="md"
           variant="primary"
           disabled={!dirty || saveProfile.isPending}
           onClick={() =>
@@ -126,7 +125,7 @@ function ProfileSection() {
         hint="验证当前口令后设置新口令；保存后其他设备的会话全部吊销，当前会话保留。"
       >
         <p className="text-2xs text-faint">口令不会回显；改密与顶栏用户菜单是同一对话框。</p>
-        <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
+        <Button size="sm" variant="secondary" onClick={() => setPasswordOpen(true)}>
           <KeyRound className="h-3.5 w-3.5" />
           修改密码
         </Button>
@@ -202,7 +201,7 @@ function ThemeSection() {
             key={option.value}
             value={option.value}
             className={cn(
-              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-border bg-surface p-3 text-left shadow-card transition-colors hover:bg-surface-2",
+              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:bg-surface-2",
               "data-[state=on]:border-primary data-[state=on]:bg-primary-soft",
             )}
           >
@@ -260,7 +259,7 @@ function SpendSection() {
           <p className="text-2xs text-danger-text">
             花费加载失败：{spend.error?.message ?? "没有账单权限"}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void spend.refetch()}>
+          <Button variant="secondary" size="sm" onClick={() => void spend.refetch()}>
             重试
           </Button>
         </SettingsTile>

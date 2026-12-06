@@ -399,7 +399,7 @@ export function DataTable<T>({
               {storageKey !== undefined && hideableColumns.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" aria-label="列设置">
+                    <Button variant="secondary" size="sm" aria-label="列设置">
                       <Settings2 className="h-3.5 w-3.5" /> 列设置
                     </Button>
                   </DropdownMenuTrigger>
@@ -505,7 +505,7 @@ export function DataTable<T>({
                   <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                     <p className="text-sm text-danger-text">加载失败：{error}</p>
                     {onRetry && (
-                      <Button variant="outline" size="sm" onClick={onRetry}>
+                      <Button variant="secondary" size="sm" onClick={onRetry}>
                         <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 重试
                       </Button>
                     )}

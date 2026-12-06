@@ -520,7 +520,7 @@ export function UpstreamPricesSection() {
           <div className="flex items-center justify-end gap-1">
             {/* W8 ticket 07：编辑入口常驻（不再用「-」占位），点击定位到该行入价输入框。 */}
             <Button
-              size="dense"
+              size="sm"
               variant="ghost"
               aria-label={"编辑 " + model.name + " 的价目"}
               title="定位到该行入价输入框"
@@ -531,7 +531,7 @@ export function UpstreamPricesSection() {
             {dirty ? (
               <>
                 <Button
-                  size="dense"
+                  size="sm"
                   variant="ghost"
                   onClick={() => resetDraft(model.id)}
                   disabled={saving}
@@ -539,7 +539,7 @@ export function UpstreamPricesSection() {
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 撤销
                 </Button>
                 <Button
-                  size="dense"
+                  size="sm"
                   onClick={() => save.mutate({ model, draft })}
                   disabled={!draftValid(draft) || saving}
                 >
@@ -606,7 +606,7 @@ export function UpstreamPricesSection() {
     canEdit && models.length > 0 ? (
       <ToggleGroup
         type="single"
-        variant="outline"
+        variant="secondary"
         size="sm"
         value={view}
         onValueChange={(next) => changeView(next === "json" ? "json" : "table")}
@@ -716,11 +716,11 @@ export function UpstreamPricesSection() {
             }
             emptyAction={
               unpricedOnly ? (
-                <Button variant="outline" size="sm" onClick={() => setUnpricedOnly(false)}>
+                <Button variant="secondary" size="sm" onClick={() => setUnpricedOnly(false)}>
                   查看全部价目
                 </Button>
               ) : (
-                <Button variant="outline" size="sm" asChild>
+                <Button variant="secondary" size="sm" asChild>
                   <Link to="/models?tab=upstream">去登记模型</Link>
                 </Button>
               )

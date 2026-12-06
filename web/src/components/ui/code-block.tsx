@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/notify";
 
@@ -21,19 +21,18 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
   };
   return (
     <div className="relative min-w-0 max-w-full">
-      <pre className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-2 py-3 pl-3 pr-10 text-2xs leading-5">
+      <pre className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-2 py-3 pl-3 pr-12 text-2xs leading-5">
         <code className="font-mono text-body">{code}</code>
       </pre>
-      <Button
+      <IconButton
         variant="ghost"
-        size="icon"
         aria-label={"复制" + label}
         title={"复制" + label}
-        className="absolute right-1.5 top-1.5 h-7 w-7"
+        className="absolute right-1.5 top-1.5"
         onClick={() => void copy()}
       >
         <Copy className="h-3.5 w-3.5" />
-      </Button>
+      </IconButton>
     </div>
   );
 }

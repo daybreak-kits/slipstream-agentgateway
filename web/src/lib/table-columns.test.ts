@@ -65,7 +65,7 @@ describe("固定表格布局原语（W8 t03）", () => {
 
   it("结果列固定两行槽位：两行高度写死，空槽也占位，行高不随结果出现变化", () => {
     expect(RESULT_CELL_LINE_COUNT).toBe(2);
-    // 第一行 22px（徽章行，text-2xs 18px + py 4px）、第二行 18px（时间/补充）
+    // 第一行 22px（徽章行，text-2xs 12/16 即 16px + py 4px）、第二行 18px（时间/补充）
     expect(RESULT_CELL_SLOT_CLASS).toContain("grid-rows-[1.375rem_1.125rem]");
   });
 });

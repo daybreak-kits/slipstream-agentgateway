@@ -274,7 +274,7 @@ export function EditUserDialog({
           </div>
 
           <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={pending}>
-            <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
             <DirtySaveButton

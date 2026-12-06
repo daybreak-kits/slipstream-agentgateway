@@ -291,7 +291,7 @@ export function RoleDrawer({
               saving={pending}
               className="mt-auto"
             >
-              <Button variant="outline" onClick={requestClose} disabled={pending}>
+              <Button variant="secondary" onClick={requestClose} disabled={pending}>
                 取消
               </Button>
               <DirtySaveButton

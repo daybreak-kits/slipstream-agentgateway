@@ -87,7 +87,7 @@ function seriesTooltipHtml(
   const head = `<div class="mb-1 font-medium">${escapeHtml(label)}</div>`;
   if (total <= 0) {
     return (
-      `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">` +
+      `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
       head +
       `<div class="text-[var(--tooltip-fg-muted)]">该时段无数据</div></div>`
     );
@@ -99,7 +99,7 @@ function seriesTooltipHtml(
     )
     .join("");
   return (
-    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">` +
+    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
     head +
     `<ul class="space-y-0.5">${items}</ul>` +
     (rest > 0 ? `<div class="mt-1 text-[var(--tooltip-fg-muted)]">另有 ${rest} 个成员</div>` : "") +

@@ -344,7 +344,7 @@ function FragmentRow({
         <TD className="text-right">
           <Button
             variant="ghost"
-            size="dense"
+            size="sm"
             aria-expanded={open}
             aria-controls={panelId}
             onClick={onToggle}

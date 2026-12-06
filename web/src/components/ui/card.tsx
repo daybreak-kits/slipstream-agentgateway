@@ -27,7 +27,8 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
         data-slot="card"
         data-size={size}
         className={cn(
-          "rounded-card border border-border bg-surface text-body shadow-card",
+          // 卡片边界（规范 7.8 / 5.3）：radius-lg + border + 无阴影；普通内容卡片不浮起来。
+          "rounded-card border border-border bg-surface text-body",
           className,
         )}
         {...rest}

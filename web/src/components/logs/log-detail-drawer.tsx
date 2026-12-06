@@ -145,7 +145,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
                 {row.event_id}
               </SheetDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void copyId()}>
+            <Button variant="secondary" size="sm" onClick={() => void copyId()}>
               <Copy className="h-3.5 w-3.5" />
               复制 ID
             </Button>
@@ -246,7 +246,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
               <AlertTitle>详情加载失败</AlertTitle>
               <AlertDescription className="space-y-2">
                 <p>{detailQuery.error instanceof Error ? detailQuery.error.message : "未知错误"}</p>
-                <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+                <Button variant="secondary" size="sm" onClick={() => void detailQuery.refetch()}>
                   <RefreshCw className="h-3.5 w-3.5" />
                   重试
                 </Button>
@@ -379,7 +379,7 @@ function PayloadSection({ eventId }: { eventId: string }) {
               正文加载失败：
               {payloadQuery.error instanceof Error ? payloadQuery.error.message : "未知错误"}
             </p>
-            <Button variant="outline" size="sm" onClick={() => void payloadQuery.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void payloadQuery.refetch()}>
               <RefreshCw className="h-3.5 w-3.5" />
               重试
             </Button>

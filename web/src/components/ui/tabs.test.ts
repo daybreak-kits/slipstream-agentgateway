@@ -23,10 +23,21 @@ describe("Tabs 默认模式（票 80 回归：不传 fill 时渲染不变）", (
     expect(html).not.toContain("overflow-hidden");
   });
 
-  it("页签条无条件换行、任何宽度都不产生横向滚动（票 80 用户红线）", () => {
+  it("页签条固定一行：不换行、不横向滚动（规范 8.2 / G-12）", () => {
     const html = renderTabs();
-    expect(html).toContain("flex-wrap");
+    expect(html).toContain("flex-nowrap");
+    expect(html).not.toContain("flex-wrap");
     expect(html).not.toContain("overflow-x-auto");
+    expect(html).not.toContain("overflow-x-scroll");
+  });
+
+  it("页签文字单行截断、完整页签名走 title（规范 8.2）", () => {
+    const html = renderTabs();
+    expect(html).toContain("truncate");
+    expect(html).toContain('title="概览"');
+    expect(html).toContain('title="成员"');
+    // 截断靠子项自己收窄，不靠 overflow 裁切：聚焦外描边（offset 2px）才不会被裁掉。
+    expect(html).not.toContain("overflow-hidden");
   });
 
   it("仍渲染页签触发器与选中页签的内容", () => {
@@ -45,14 +56,14 @@ describe("Tabs 填满模式（票 80 一屏布局）", () => {
     expect(html).not.toContain("space-y-3");
   });
 
-  it("填满模式下页签条同样换行不横滚", () => {
+  it("填满模式下页签条同样固定一行", () => {
     const html = renderTabs({ fill: true });
-    expect(html).toContain("flex-wrap");
+    expect(html).toContain("flex-nowrap");
     expect(html).not.toContain("overflow-x-auto");
   });
 });
 
-describe("TabBar（票 80：页签条统一换行）", () => {
+describe("TabBar（规范 8.2 / G-12：页签条固定一行）", () => {
   const barProps = {
     items: [
       { key: "trend", label: "趋势" },
@@ -63,9 +74,12 @@ describe("TabBar（票 80：页签条统一换行）", () => {
     ariaLabel: "看板图型",
   };
 
-  it("不再输出横向滚动容器", () => {
+  it("固定一行、不横向滚动，且每个页签带完整名称 title", () => {
     const html = renderToStaticMarkup(createElement(TabBar, barProps));
-    expect(html).toContain("flex-wrap");
+    expect(html).toContain("flex-nowrap");
+    expect(html).not.toContain("flex-wrap");
     expect(html).not.toContain("overflow-x-auto");
+    expect(html).toContain('title="趋势"');
+    expect(html).toContain('title="延迟"');
   });
 });

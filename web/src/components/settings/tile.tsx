@@ -48,7 +48,7 @@ export function SettingsTile({ title, hint, action, children, className }: Setti
   return (
     <section
       className={cn(
-        "flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3 shadow-card",
+        "flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3",
         className,
       )}
     >

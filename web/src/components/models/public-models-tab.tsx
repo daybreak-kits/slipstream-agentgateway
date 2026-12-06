@@ -177,20 +177,20 @@ export function PublicModelsTab() {
     <div className="flex gap-1">
       <ActionButton
         action="copy"
-        size="dense"
+        size="sm"
         aria-label={"复制公开名 " + row.name}
         title="复制公开名"
         onClick={() => void copyText(row.name)}
       >
         复制
       </ActionButton>
-      <ActionButton action="edit" size="dense" onClick={() => openEditor(row)}>
+      <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
         编辑
       </ActionButton>
       {row.enabled ? (
         <ActionButton
           action="disable"
-          size="dense"
+          size="sm"
           onClick={() =>
             availability.mutate({
               id: row.id,
@@ -204,7 +204,7 @@ export function PublicModelsTab() {
       ) : (
         <ActionButton
           action="enable"
-          size="dense"
+          size="sm"
           onClick={() =>
             availability.mutate({
               id: row.id,
@@ -216,7 +216,7 @@ export function PublicModelsTab() {
           启用
         </ActionButton>
       )}
-      <ActionButton action="delete" size="dense" onClick={() => del.mutate(row.id)}>
+      <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
         删除
       </ActionButton>
     </div>
@@ -422,7 +422,7 @@ export function PublicModelsTab() {
           </span>
           <ActionButton
             action="enable"
-            variant="outline"
+            variant="secondary"
             disabled={batch.isPending}
             onClick={() => runBatch("enable")}
           >
@@ -430,7 +430,7 @@ export function PublicModelsTab() {
           </ActionButton>
           <ActionButton
             action="disable"
-            variant="outline"
+            variant="secondary"
             disabled={batch.isPending}
             onClick={() => runBatch("disable")}
           >
@@ -497,7 +497,7 @@ export function PublicModelsTab() {
           }
           emptyAction={
             canCreate ? (
-              <Button variant="outline" size="sm" onClick={() => navigate("/models/public/new")}>
+              <Button variant="secondary" size="sm" onClick={() => navigate("/models/public/new")}>
                 新建公开模型
               </Button>
             ) : undefined
@@ -586,7 +586,7 @@ export function PublicModelsTab() {
                   <span className="text-danger-text">
                     自动注册行加载失败：{(qAuto.error as Error).message}
                   </span>
-                  <Button variant="outline" size="sm" onClick={() => void qAuto.refetch()}>
+                  <Button variant="secondary" size="sm" onClick={() => void qAuto.refetch()}>
                     重试
                   </Button>
                 </div>
@@ -637,8 +637,8 @@ export function PublicModelsTab() {
                         已显示 {fmtInt(autoRows.length)} / 共 {fmtInt(autoCount)} 条自动注册行
                       </span>
                       <Button
-                        variant="outline"
-                        size="dense"
+                        variant="secondary"
+                        size="sm"
                         disabled={qAuto.isFetching}
                         onClick={() => setAutoPaging({ key: autoQueryKey, pages: autoPages + 1 })}
                       >

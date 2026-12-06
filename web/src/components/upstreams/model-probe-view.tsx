@@ -72,7 +72,7 @@ export function ModelProbeProgress({
           style={{ width: summary.percent + "%" }}
         />
       </span>
-      <Button variant="ghost" size="dense" onClick={onCancel}>
+      <Button variant="ghost" size="sm" onClick={onCancel}>
         <ACTION_ICONS.clear className="h-3.5 w-3.5" aria-hidden="true" /> 取消测试
       </Button>
     </span>

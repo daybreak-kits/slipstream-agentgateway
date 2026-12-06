@@ -127,7 +127,7 @@ export function CachePricesSection() {
       sticky: "right",
       cell: (model) =>
         canWrite ? (
-          <Button size="dense" variant="outline" onClick={() => setEditing(model)}>
+          <Button size="sm" variant="secondary" onClick={() => setEditing(model)}>
             编辑
           </Button>
         ) : (
@@ -192,7 +192,7 @@ export function CachePricesSection() {
           emptyDescription="缓存价属于上游模型；先在「模型管理 › 上游模型」登记模型，再回来设置缓存读写价。"
           emptyAction={
             canWrite ? (
-              <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+              <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>
                 新建缓存价
               </Button>
             ) : undefined
@@ -374,7 +374,7 @@ function CachePriceDialog({
             </p>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose}>
+            <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
             <Button onClick={() => save.mutate()} disabled={!canSubmit || save.isPending}>

@@ -158,11 +158,11 @@ export function PoliciesTab({
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
             <>
-              <Button variant="outline" size="sm" onClick={startRaw}>
+              <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => reset.mutate()}
                 disabled={reset.isPending}

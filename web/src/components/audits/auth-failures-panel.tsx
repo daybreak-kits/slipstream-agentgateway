@@ -87,7 +87,7 @@ export function AuthFailuresPanel() {
         </p>
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
           onClick={() => void query.refetch()}
           disabled={query.isFetching}

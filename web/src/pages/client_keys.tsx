@@ -176,7 +176,7 @@ export function ClientKeysPage() {
           <div className="flex items-center gap-1.5">
             <ActionButton
               action={active ? "disable" : "enable"}
-              size="dense"
+              size="sm"
               disabled={setStatus.isPending}
               onClick={() =>
                 setStatus.mutate({
@@ -188,13 +188,13 @@ export function ClientKeysPage() {
             >
               {active ? "关闭" : "启用"}
             </ActionButton>
-            <ActionButton action="rename" size="dense" onClick={() => setRenameTarget(key)}>
+            <ActionButton action="rename" size="sm" onClick={() => setRenameTarget(key)}>
               改名
             </ActionButton>
-            <ActionButton action="resetKey" size="dense" onClick={() => rotate.mutate(key.id)}>
+            <ActionButton action="resetKey" size="sm" onClick={() => rotate.mutate(key.id)}>
               重置
             </ActionButton>
-            <ActionButton action="delete" size="dense" onClick={() => deleteKey.mutate(key.id)}>
+            <ActionButton action="delete" size="sm" onClick={() => deleteKey.mutate(key.id)}>
               删除
             </ActionButton>
           </div>
@@ -258,7 +258,7 @@ export function ClientKeysPage() {
         emptyAction={
           search.trim() !== "" || statusFilter !== "all" ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => {
                 setSearch("");
@@ -269,7 +269,7 @@ export function ClientKeysPage() {
               清除筛选
             </Button>
           ) : canWrite ? (
-            <Button variant="outline" size="sm" onClick={() => setIssueOpen(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setIssueOpen(true)}>
               新建密钥
             </Button>
           ) : undefined
@@ -303,7 +303,7 @@ export function ClientKeysPage() {
           // 客户只有「新建密钥 + 列设置」两个动作：工具条右侧不留空位，让搜索框伸展（R02-010）。
           searchGrow: true,
           toolbarEnd: canWrite ? (
-            <Button variant="primary" size="sm" onClick={() => setIssueOpen(true)}>
+            <Button variant="primary" size="md" onClick={() => setIssueOpen(true)}>
               <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建密钥
             </Button>
           ) : undefined,

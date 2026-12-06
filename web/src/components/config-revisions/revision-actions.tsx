@@ -25,7 +25,7 @@ export function RevisionActions({
       {row.status === "failed" && canRetry ? (
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           disabled={retryPending}
           title="按当前保存的配置手动下发一次"
           onClick={() => onRetry(row)}
@@ -33,7 +33,7 @@ export function RevisionActions({
           <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> {retryPending ? "重试中" : "重试"}
         </Button>
       ) : null}
-      <Button variant="ghost" size="dense" onClick={() => onOpen(row)}>
+      <Button variant="ghost" size="sm" onClick={() => onOpen(row)}>
         <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
       </Button>
     </div>

@@ -155,7 +155,7 @@ export function AuditLogsPage() {
       enableSorting: false,
       meta: { sticky: "right" },
       cell: (c) => (
-        <Button variant="ghost" size="dense" onClick={() => openDetail(c.row.original)}>
+        <Button variant="ghost" size="sm" onClick={() => openDetail(c.row.original)}>
           <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
         </Button>
       ),
@@ -246,11 +246,11 @@ export function AuditLogsPage() {
               onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
               onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
             />
-            <Button variant="outline" size="sm" onClick={applyFilters}>
+            <Button variant="secondary" size="md" onClick={applyFilters}>
               筛选
             </Button>
             {filtered && (
-              <Button variant="ghost" size="sm" onClick={clearFilters}>
+              <Button variant="ghost" size="md" onClick={clearFilters}>
                 清除筛选
               </Button>
             )}
@@ -272,7 +272,7 @@ export function AuditLogsPage() {
             }
             emptyAction={
               filtered ? (
-                <Button variant="outline" size="sm" onClick={clearFilters}>
+                <Button variant="secondary" size="sm" onClick={clearFilters}>
                   清除筛选
                 </Button>
               ) : undefined

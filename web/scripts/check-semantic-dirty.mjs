@@ -42,23 +42,23 @@ const includesAll = (haystack, needles, label) => {
 };
 
 // ---------- 1. 语义 token（index.css） ----------
-check("index.css：信息蓝与中性灰补齐 text/soft 三件套并映射到 @theme", () => {
+check("index.css：语义五档补齐 text/soft 三件套并映射到 @theme（规范 2.3）", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--info: #2563eb;",
+      "--info: #1d4ed8;",
       "--info-text: #1d4ed8;",
-      "--info-soft: #eff6ff;",
-      "--neutral: #6b7280;",
-      "--neutral-text: #4b5563;",
-      "--neutral-soft: #f3f4f6;",
+      "--info-soft: #dbeafe;",
+      "--neutral: #475569;",
+      "--neutral-text: #475569;",
+      "--neutral-soft: #f1f5f9;",
       "--info: #60a5fa;",
       "--info-text: #93c5fd;",
-      "--info-soft: rgba(96, 165, 250, 0.14);",
-      "--neutral: #9ca3af;",
-      "--neutral-text: #d1d5db;",
-      "--neutral-soft: rgba(156, 163, 175, 0.14);",
+      "--info-soft: #172554;",
+      "--neutral: #94a3b8;",
+      "--neutral-text: #94a3b8;",
+      "--neutral-soft: #1e293b;",
       "--color-info: var(--info);",
       "--color-info-text: var(--info-text);",
       "--color-info-soft: var(--info-soft);",
@@ -69,6 +69,7 @@ check("index.css：信息蓝与中性灰补齐 text/soft 三件套并映射到 @
     "语义 token",
   );
   expect(!css.includes("--info: #5b6573"), "旧的灰色 --info 必须收敛为信息蓝");
+  expect(!css.includes("rgba(96, 165, 250, 0.14)"), "深色浅底必须用实色（规范 2.3）");
 });
 
 // ---------- 2. 纯函数/模块契约 ----------

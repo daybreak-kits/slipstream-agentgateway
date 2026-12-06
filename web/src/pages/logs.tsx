@@ -397,7 +397,7 @@ export function LogsPage() {
             aria-label="关键词或查询语法"
           />
           <QuerySyntaxHelp />
-          <Button type="button" variant="outline" onClick={reset}>
+          <Button type="button" variant="secondary" onClick={reset}>
             <ACTION_ICONS.restore className="h-3.5 w-3.5" />
             重置
           </Button>
@@ -405,7 +405,7 @@ export function LogsPage() {
               查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
           <Button
             type="submit"
-            variant={dirty ? "primary" : "outline"}
+            variant={dirty ? "primary" : "secondary"}
             data-slot="logs-query-button"
           >
             <Search className="h-3.5 w-3.5" />
@@ -413,7 +413,7 @@ export function LogsPage() {
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             onClick={refresh}
             disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
             title={
@@ -442,7 +442,7 @@ export function LogsPage() {
             延迟分位加载失败：
             {latencyQuery.error instanceof Error ? latencyQuery.error.message : "请稍后重试"}
           </span>
-          <Button variant="outline" size="dense" onClick={() => void latencyQuery.refetch()}>
+          <Button variant="secondary" size="sm" onClick={() => void latencyQuery.refetch()}>
             重试
           </Button>
         </div>
@@ -457,7 +457,7 @@ export function LogsPage() {
               : "请检查用户平台 API 是否可达"}
           </p>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="mt-3"
             onClick={() => void logsQuery.refetch()}
@@ -473,7 +473,7 @@ export function LogsPage() {
             title="没有匹配的日志"
             description="换个时间范围，或清除筛选查看全部记录。"
             action={
-              <Button variant="outline" size="sm" onClick={reset}>
+              <Button variant="secondary" size="sm" onClick={reset}>
                 <ACTION_ICONS.clear className="h-3.5 w-3.5" />
                 清除筛选
               </Button>
@@ -493,7 +493,7 @@ export function LogsPage() {
             action={
               canPull ? (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={pullUsage.isPending}
                   onClick={() => pullUsage.mutate()}
@@ -564,7 +564,7 @@ export function SortHeader({
   return (
     <Button
       variant="ghost"
-      size="dense"
+      size="sm"
       className="-ml-1.5 gap-1 px-1.5 text-2xs text-faint hover:text-body"
       onClick={() => onSort(field)}
       aria-label={"按" + label + "排序"}
@@ -864,7 +864,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       cell: ({ row }) => (
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           aria-label={"查看 " + row.original.event_id + " 详情"}
           onClick={() => onOpen(row.original)}
         >

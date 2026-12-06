@@ -188,8 +188,8 @@ export function ConnectionAddressesTile({
                   ) : null}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
-                      variant="outline"
-                      size="dense"
+                      variant="secondary"
+                      size="sm"
                       disabled={testTarget === null || testingField !== null}
                       title={
                         testTarget
@@ -272,7 +272,7 @@ export function ConnectionAddressesTile({
         {canWrite ? (
           <DirtyFooter count={dirtyCount} onResetAll={onResetAll} saving={saving}>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={saving}
               onClick={onClearAll}

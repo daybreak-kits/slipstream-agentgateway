@@ -479,7 +479,7 @@ function PanelHeader({
         <span className="text-2xs text-faint tnum">
           {count} / {limit} 把
         </span>
-        <Button variant="outline" size="sm" disabled={addDisabled} onClick={onBatch}>
+        <Button variant="secondary" size="sm" disabled={addDisabled} onClick={onBatch}>
           批量粘贴
         </Button>
         <Button size="sm" disabled={addDisabled} onClick={onAdd}>
@@ -627,7 +627,11 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     onSuccess: (result, target) => {
       const notice = keyTestNotice(target, result);
       if (notice.tone === "warning")
-        toast.warning(notice.title, { description: notice.description });
+        // 规范 10.2：警示类提示带一个动作——按本次同一目标重跑密钥测试。
+        toast.warning(notice.title, {
+          description: notice.description,
+          action: { label: "重试", onClick: () => testKeys.mutate(target) },
+        });
       else toast.success(notice.title, { description: notice.description });
       // 批量完成后收掉选中态：批量按钮只属于「本次多选」。
       if ("keyIds" in target) setSelected(new Set());
@@ -678,7 +682,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     <>
       {canTest ? (
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           // 固定按钮宽度（W8 票04）：文案在「批量测试 N 把 / 测试中」间切换时不挤动并列的批量删除。
           className="min-w-40"
@@ -718,7 +722,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       ) : q.isError ? (
         <div className="flex items-center gap-2 text-2sm text-danger-text">
           密钥加载失败：{(q.error as Error).message}
-          <Button variant="outline" size="sm" onClick={() => void q.refetch()}>
+          <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>
             重试
           </Button>
         </div>
@@ -740,7 +744,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               {canTest ? (
                 <ActionButton
                   action="testConnection"
-                  size="dense"
+                  size="sm"
                   disabled={testKeys.isPending}
                   title="只对该密钥发起一次最小鉴权请求"
                   onClick={() => testKeys.mutate({ keyId: row.id })}
@@ -750,7 +754,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               ) : null}
               <ActionButton
                 action="rename"
-                size="dense"
+                size="sm"
                 onClick={() => {
                   setRenaming(keys.find((key) => key.id === row.id)!);
                   setRenameLabel(row.label);
@@ -760,7 +764,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               </ActionButton>
               <ActionButton
                 action="replaceKey"
-                size="dense"
+                size="sm"
                 title="用新密钥替换这一把；旧密钥立即失效"
                 onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
               >
@@ -768,7 +772,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               </ActionButton>
               <ActionButton
                 action="delete"
-                size="dense"
+                size="sm"
                 disabled={keys.length <= 1}
                 title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
                 onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
@@ -900,7 +904,7 @@ export function PendingKeysPanel({
             <div className="flex gap-1">
               <Button
                 variant="ghost"
-                size="dense"
+                size="sm"
                 className="text-danger-text"
                 onClick={() => onChange(keys.filter((key) => key.localId !== row.id))}
               >

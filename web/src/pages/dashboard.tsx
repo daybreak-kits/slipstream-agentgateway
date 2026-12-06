@@ -73,8 +73,8 @@ export function DashboardPage() {
         actions={
           <>
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onClick={() => {
                 setView("flow");
                 document

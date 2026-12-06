@@ -180,7 +180,7 @@ export function TimeRangePicker({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
-            variant="outline"
+            variant="secondary"
             size="md"
             aria-haspopup="dialog"
             aria-label={`时间区间：${timeWindowLabel(value)}`}
@@ -287,8 +287,8 @@ export function TimeRangePicker({
                 </div>
                 <div className="mt-2 flex items-center gap-1.5">
                   <Button
-                    variant="outline"
-                    size="dense"
+                    variant="secondary"
+                    size="sm"
                     onClick={pickNow}
                     disabled={!days?.from}
                     title="开始日 00:00 至当前时刻"
@@ -296,8 +296,8 @@ export function TimeRangePicker({
                     此刻
                   </Button>
                   <Button
-                    variant="outline"
-                    size="dense"
+                    variant="secondary"
+                    size="sm"
                     onClick={pickMidnight}
                     disabled={!days?.from}
                     title="开始日 00:00 至结束日次日 00:00"

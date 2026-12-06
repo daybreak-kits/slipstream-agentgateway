@@ -151,8 +151,9 @@ describe("DataTable 两行式行高（W10 票67）", () => {
     expect(html).toContain("table-row-two-line");
   });
 
-  it("默认仍是单行 h-9，不改变既有列表的行高", () => {
+  it("默认是单行 40px（h-10，规范 4.3），不改成两行式", () => {
     const html = render({ columns, data: rows });
+    expect(html).toContain("h-10");
     expect(html).not.toContain("table-row-two-line");
   });
 });

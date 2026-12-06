@@ -101,7 +101,7 @@ export function IssuedKeyDialog({
               {secret}
             </p>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               className="shrink-0 whitespace-nowrap"
               onClick={() => void copySecret()}

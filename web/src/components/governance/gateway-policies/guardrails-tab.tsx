@@ -270,7 +270,7 @@ export function GuardrailsTab({
               <div className="flex items-center justify-between">
                 <Label className="text-2xs text-body">规则（内置敏感信息或自定义正则）</Label>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() =>
                     updateGuard(phase, index, (item) => {
@@ -433,11 +433,11 @@ export function GuardrailsTab({
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
             <>
-              <Button variant="outline" size="sm" onClick={startRaw}>
+              <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => reset.mutate()}
                 disabled={reset.isPending}
@@ -511,7 +511,7 @@ export function GuardrailsTab({
               }
               actions={
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() =>
                     update((next) => {

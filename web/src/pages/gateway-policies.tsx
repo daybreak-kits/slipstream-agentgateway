@@ -250,7 +250,7 @@ export function GatewayPoliciesPage() {
           {canWrite && (
             <div className="ml-auto flex items-center gap-1.5">
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => void validateAll()}
                 disabled={dirtyTotal === 0 || busy || policyProblem !== null}

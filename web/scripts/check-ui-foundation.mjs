@@ -181,14 +181,14 @@ check("index.css：shadcn 别名层（bg-background/foreground/…/ring 全部�
   expect(/@theme inline\s*\{/.test(css), "@theme inline 的 inline 不能省（否则深色拿不到覆盖）");
 });
 
-check("index.css：圆角两套标尺（control/card/badge + shadcn 四档）", () => {
+check("index.css：圆角（规范 5.1）徽章 4 / 控件 6 / 卡片 12 + shadcn 四档", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--radius-control: 8px;",
+      "--radius-control: 6px;",
       "--radius-card: 12px;",
-      "--radius-badge: 6px;",
+      "--radius-badge: 4px;",
       "--radius-sm: 6px;",
       "--radius-md: 8px;",
       "--radius-lg: 12px;",
@@ -198,36 +198,41 @@ check("index.css：圆角两套标尺（control/card/badge + shadcn 四档）", 
   );
 });
 
-check("index.css：阴影两档 shadow-card / shadow-pop", () => {
+check("index.css：阴影三档（规范 5.3）sm 可拖拽 / md 下拉·气泡·菜单 / lg 弹窗·抽屉·toast", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px -18px rgba(17, 24, 39, 0.28);",
-      "--shadow-pop: 0 18px 40px -20px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.06);",
+      "--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);",
+      "--shadow-md: 0 8px 24px -18px rgb(15 23 42 / 0.28), 0 2px 6px rgb(15 23 42 / 0.06);",
+      "--shadow-lg: 0 18px 40px -20px rgb(15 23 42 / 0.35), 0 2px 8px rgb(15 23 42 / 0.06);",
     ],
     "阴影",
   );
+  expect(!css.includes("--shadow-card"), "shadow-card 已下线：页面内卡片用边框（规范 5.3 / 7.8）");
+  expect(!css.includes("--shadow-pop"), "shadow-pop 已下线：按浮层档拆成 md / lg（规范 5.3）");
 });
 
-check("index.css：字号四档 + metric 20 + h1 22（14px 基准，最小 12px）", () => {
+check("index.css：字号（规范 3.2）2xs 12/16、正文 14/22、标题 24/32", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
       "--text-2xs: 12px;",
-      "--text-2xs--line-height: 18px;",
+      "--text-2xs--line-height: 16px;",
       "--text-2sm: 13px;",
       "--text-2sm--line-height: 20px;",
+      "--text-sm--line-height: 22px;",
       "--text-metric: 20px;",
       "--text-metric--line-height: 28px;",
-      "--text-h1: 22px;",
-      "--text-h1--line-height: 30px;",
+      "--text-h1: 24px;",
+      "--text-h1--line-height: 32px;",
     ],
     "字号",
   );
-  expect(!/--text-sm:\s*\d/.test(css), "不得覆盖内置 text-sm（14/20），旧规范要求只加档");
-  expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16）");
+  // text-2xs 就是规范的 text-xs 12/16（类名保留，映射写在 DESIGN.md 第 2 节）。
+  expect(!/--text-sm:\s*\d/.test(css), "只覆盖 text-sm 行高 22，不改内置字号 14");
+  expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16），text-2xs 已对齐同一值");
 });
 
 check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () => {
@@ -241,30 +246,67 @@ check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () 
 });
 
 check(
-  "index.css：z-index 五档（sticky/topbar/popover/modal/toast；popover 高于 modal：Dialog 内下拉需浮在遮罩上，W6 验收修复）",
+  "index.css：z-index（规范 5.4）sticky 10 / dropdown 40 / overlay 50 / modal 60 / toast 70 / tooltip 80",
   () => {
     const css = read("src/index.css");
     includesAll(
       css,
       [
         "--z-sticky: 10;",
-        "--z-topbar: 30;",
-        "--z-modal: 50;",
-        "--z-popover: 60;",
+        "--z-dropdown: 40;",
+        "--z-overlay: 50;",
+        "--z-modal: 60;",
         "--z-toast: 70;",
+        "--z-tooltip: 80;",
       ],
       "z-index",
+    );
+    expect(!css.includes("--z-popover"), "z-popover 已按规范 5.4 改名 --z-dropdown");
+    expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-slot=\"modal-layer\" 认（Radix 气泡内容也带 role=dialog）");
+    // 弹窗内浮层（W6 实测被遮罩拦点击）：Radix 把这些浮层 Portal 到 body，
+    // 基础层级 dropdown 40 < overlay 50，打开弹窗期间必须抬到工具提示档。
+    expect(
+      css.includes('body:has([data-slot="modal-layer"]) [data-slot="floating-layer"]') &&
+        /body:has\(\[data-slot="modal-layer"\]\) \[data-slot="floating-layer"\] \{\s*z-index: var\(--z-tooltip\);/.test(
+          css,
+        ),
+      "弹窗内浮层必须抬到 --z-tooltip（否则遮罩 50 / 弹窗 60 会拦住点击）",
+    );
+    expect(
+      /html \[data-sonner-toaster\] \{[^}]*z-index: var\(--z-toast\);/.test(css),
+      "提示层收归 --z-toast 70（sonner 自带 999999999 会把提示压在工具提示之上）",
     );
   },
 );
 
-check("index.css：动效 fade-up / fade-in（keyframes 在 @theme 内）", () => {
+check("index.css：焦点描边不做颜色过渡（规范 7.3 / 15.2 / 16.2）", () => {
+  const css = read("src/index.css");
+  // transition-colors 的默认列表包含 outline-color，而 outline-color 的初值是 currentColor：
+  // 静止态不写 outline-color 时，键盘聚焦的头 150ms 描边会从文字色渐变到 --ring
+  // （primary 按钮文字是白色，等于聚焦瞬间看不到描边）。
+  expect(
+    /:where\([^)]*button[^)]*\) \{\s*outline-color: var\(--focus-ring\);/.test(css),
+    "静止态把 outline-color 定成 --focus-ring（否则聚焦瞬间描边从文字色渐变 150ms）",
+  );
+  expect(
+    /:focus-visible \{\s*outline: 2px solid var\(--focus-ring\);\s*outline-offset: 2px;/.test(css),
+    ":focus-visible 画 2px --ring 外描边、偏移 2px（规范 15.2）",
+  );
+});
+
+check("index.css：动效三档时长 + 标准/退场曲线 + fade-up/fade-in（规范 16.1）", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--animate-fade-up: fade-up 200ms ease-out both;",
-      "--animate-fade-in: fade-in 200ms ease-out both;",
+      "--motion-micro: 150ms;",
+      "--motion-standard: 200ms;",
+      "--motion-emphasis: 300ms;",
+      "--motion-exit: 140ms;",
+      "--ease-standard: cubic-bezier(0.2, 0, 0, 1);",
+      "--ease-exit: ease-in;",
+      "--animate-fade-up: fade-up var(--motion-standard) var(--ease-standard) both;",
+      "--animate-fade-in: fade-in var(--motion-standard) var(--ease-standard) both;",
       "@keyframes fade-up",
       "@keyframes fade-in",
     ],
@@ -274,7 +316,8 @@ check("index.css：动效 fade-up / fade-in（keyframes 在 @theme 内）", () =
 
 check("index.css：布局宽度 + base 层（placeholder/autofill/光标/选区）", () => {
   const css = read("src/index.css");
-  includesAll(css, ["--width-sidebar: 248px;", "--width-sidebar-collapsed: 72px;"], "侧栏宽度");
+  // 规范 14.2：≥1024 侧栏 240 展开可收起，768–1023 图标栏 64。
+  includesAll(css, ["--width-sidebar: 240px;", "--width-sidebar-collapsed: 64px;"], "侧栏宽度");
   includesAll(
     css,
     ["input::placeholder", "-webkit-autofill", "cursor: pointer;", "::selection", "svg text"],
@@ -340,7 +383,7 @@ check("Sidebar：主导航带 aria-label 与折叠态可读名称", async () => 
     "折叠态宽度必须是 72px 档",
   );
   const expanded = render(createElement(Sidebar, { collapsed: false }));
-  expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（248px）");
+  expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（240px）");
 });
 
 check("Button：默认变体是 primary（不是 secondary）", async () => {
@@ -351,15 +394,21 @@ check("Button：默认变体是 primary（不是 secondary）", async () => {
   expect(!html.includes("bg-surface-2"), "默认按钮不得退化为 secondary 底");
 });
 
-check("Button：控件高度阶梯 28/32/36/40/44", async () => {
+check("Button：控件高度阶梯（规范 4.2）sm 32 / md 36 / lg 40 + 图标按钮 36×36", async () => {
   const { Button } = await load("/src/components/ui/button.tsx");
+  const { IconButton } = await load("/src/components/ui/icon-button.tsx");
   const heightOf = (size) => render(createElement(Button, { size }, "x"));
-  expect(heightOf("dense").includes("h-7"), "dense 必须是 28（h-7）");
   expect(heightOf("sm").includes("h-8"), "sm 必须是 32（h-8）");
   expect(heightOf("md").includes("h-9"), "md 必须是 36（h-9）");
-  expect(heightOf("default").includes("h-10"), "default 必须是 40（h-10）");
-  expect(heightOf("lg").includes("h-11"), "lg 必须是 44（h-11）");
-  expect(/h-10[^"]*w-10|w-10[^"]*h-10/.test(heightOf("icon")), "icon 必须是 40×40");
+  expect(heightOf("lg").includes("h-10"), "lg 必须是 40（h-10）");
+  // 规范 5.3：阴影只给浮层与可拖拽对象，按钮（含主按钮与危险按钮）不投影。
+  expect(!heightOf("md").includes("shadow-"), "按钮不投影（规范 5.3 / 7.2）");
+  const icon = render(
+    createElement(IconButton, { "aria-label": "刷新" }, createElement("span", null, "x")),
+  );
+  expect(/h-9[^"]*w-9|w-9[^"]*h-9/.test(icon), "图标按钮必须 36×36（h-9 w-9）");
+  expect(icon.includes('aria-label="刷新"'), "图标按钮必须带可读名称（规范 7.2 / 19.2）");
+  expect(icon.includes('title="刷新"'), "图标按钮 title 缺省跟随 aria-label");
 });
 
 check("Empty：图标圆底 + 标题 + 说明 + 动作", async () => {
@@ -386,7 +435,7 @@ check("Empty：旧 text 调用仍渲染标题（兼容既有页面）", async ()
   expect(html.includes("暂无数据"), "text 兼容属性必须仍渲染");
 });
 
-check("Card：使用 shadow-card / rounded-card token", async () => {
+check("Card：无阴影 + rounded-card token（规范 7.8）", async () => {
   const { Card, CardHeader, CardTitle, CardContent } = await load("/src/components/ui/card.tsx");
   const html = render(
     createElement(
@@ -396,7 +445,7 @@ check("Card：使用 shadow-card / rounded-card token", async () => {
       createElement(CardContent, null, "内容"),
     ),
   );
-  expect(html.includes("shadow-card"), "Card 必须用 shadow-card token");
+  expect(!html.includes("shadow-"), "卡片不投影：用边框分隔（规范 5.3 / 7.8）");
   expect(html.includes("rounded-card"), "Card 必须用 rounded-card token");
   expect(html.includes("bg-surface"), "Card 必须用 surface 面");
   expect(html.includes("p-6"), "Card 内边距必须是旧规范 24（p-6）");
@@ -405,34 +454,34 @@ check("Card：使用 shadow-card / rounded-card token", async () => {
 // ---------- 4. 浮层与主题（源码契约：portal 内容不在 SSR 输出里） ----------
 const sourceChecks = [
   [
-    "Popover：shadow-pop + rounded-card + popover 层",
+    "Popover：shadow-md + rounded-md + dropdown 层（规范 5.1 / 5.3）",
     "src/components/ui/popover.tsx",
-    ["shadow-pop", "rounded-card", "z-[var(--z-popover)]"],
+    ["shadow-md", "rounded-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Dialog：shadow-pop + rounded-card + modal 层",
+    "Dialog：shadow-lg + rounded-card，遮罩 overlay 50 / 内容 modal 60（规范 5.1 / 5.3 / 5.4）",
     "src/components/ui/dialog.tsx",
-    ["shadow-pop", "rounded-card", "z-[var(--z-modal)]"],
+    ["shadow-lg", "rounded-card", "z-[var(--z-modal)]", "z-[var(--z-overlay)]"],
   ],
   [
-    "Sheet：shadow-pop + modal 层",
+    "Sheet：shadow-lg，遮罩 overlay 50 / 内容 modal 60",
     "src/components/ui/sheet.tsx",
-    ["shadow-pop", "z-[var(--z-modal)]"],
+    ["shadow-lg", "z-[var(--z-modal)]", "z-[var(--z-overlay)]"],
   ],
   [
-    "DropdownMenu：shadow-pop + popover 层",
+    "DropdownMenu：shadow-md + dropdown 层",
     "src/components/ui/dropdown-menu.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Select：shadow-pop + popover 层",
+    "Select：shadow-md + dropdown 层",
     "src/components/ui/select.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Tooltip：shadow-pop + popover 层",
+    "Tooltip：shadow-md + tooltip 层",
     "src/components/ui/tooltip.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-tooltip)]", 'data-slot="floating-layer"'],
   ],
 ];
 for (const [name, file, needles] of sourceChecks) {
@@ -457,7 +506,7 @@ check("main.tsx：全局只挂载统一 Toaster", () => {
 });
 
 // ---------- 5. 壳层密度 ----------
-check("壳层：侧栏 248/72、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
+check("壳层：侧栏 240/64、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
   const shell = read("src/components/layout/app-shell.tsx");
   const sidebar = read("src/components/layout/sidebar.tsx");
   const topbar = existsSync(src("components/layout/topbar.tsx"))
@@ -483,7 +532,7 @@ check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px �
     }),
   );
   expect(html.includes("h-9 w-9"), "图标方块必须是 36×36（h-9 w-9）");
-  expect(html.includes("rounded-control"), "图标方块圆角必须是 rounded-control（8px）");
+  expect(html.includes("rounded-control"), "图标方块圆角必须是 rounded-control（6px）");
   // W5 ticket 10：指标图标走 ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg 浅色 wash），
   // 不再所有卡共用 primary 12% 底色；底色与前景必须来自同一分类。
   expect(html.includes("bg-[var(--badge-flow-bg)]"), "tone 底色必须是分类 tint（badge-flow）");
@@ -859,9 +908,9 @@ check("表格行节奏：表头/正文同高且垂直居中，行悬浮色与冻
   const th = render(createElement(TH, null, "列头"));
   const td = render(createElement(TD, null, "值"));
   const tr = render(createElement(TR, null, createElement(TD, null, "行")));
-  expect(/<th[^>]*class="[^"]*h-9/.test(th), "表头行高必须与正文同档（h-9）");
+  expect(/<th[^>]*class="[^"]*h-10/.test(th), "表头行高必须与正文同档（h-10 = 40，规范 4.3）");
   expect(/<th[^>]*class="[^"]*align-middle/.test(th), "表头必须垂直居中");
-  expect(/<td[^>]*class="[^"]*h-9/.test(td), "正文行高必须 h-9（与表头同档）");
+  expect(/<td[^>]*class="[^"]*h-10/.test(td), "正文行高必须 h-10（40，与表头同档）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(td), "正文必须垂直居中");
   expect(
     /class="[^"]*group/.test(tr) && /--row-hover/.test(tr),
@@ -1082,7 +1131,7 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
             cell: () =>
               createElement(
                 "button",
-                { type: "button", className: "h-7 rounded-control border px-2" },
+                { type: "button", className: "h-8 rounded-control border px-2" },
                 pending ? "测试中" : "测试",
               ),
           },
@@ -1179,7 +1228,7 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
             cell: () =>
               createElement(
                 "button",
-                { type: "button", className: "h-7 rounded-md border px-2" },
+                { type: "button", className: "h-8 rounded-md border px-2" },
                 pending ? "测试中" : "测试",
               ),
           },
@@ -1239,7 +1288,7 @@ check(
           onToggle: () => {},
           onToggleAll: () => {},
           selectable: true,
-          actions: () => createElement("button", { type: "button", className: "h-7" }, "测试"),
+          actions: () => createElement("button", { type: "button", className: "h-8" }, "测试"),
         }),
       );
     const idle = renderKeys(null);
@@ -3440,7 +3489,7 @@ check(
     expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
     // 票 53：候选改成服务端搜索框，不再全量原位渲染候选 chip（原「候选原位双态」断言下线）。
     expect(failover.includes('role="combobox"'), "候选区必须是输入即搜索的 combobox");
-    // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-9）之后，y 对齐由浏览器验收断言。
+    // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-10 = 40）之后，y 对齐由浏览器验收断言。
     includesAll(
       failover,
       [

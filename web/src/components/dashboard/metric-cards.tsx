@@ -47,7 +47,7 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
             {error instanceof Error ? error.message : "指标加载失败，请稍后重试"}
           </AlertDescription>
         </Alert>
-        <Button variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry}>
           重试
         </Button>
       </div>

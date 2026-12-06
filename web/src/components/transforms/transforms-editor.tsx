@@ -232,7 +232,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
             onChange={(e) => setRenameSrc(e.target.value)}
             placeholder={kind === "header" ? "源头名" : "源路径"}
             aria-label="重命名的源"
-            className="h-7 max-w-40 font-mono text-2xs"
+            className="max-w-40 font-mono text-2xs"
           />
           <span className="text-2xs text-faint">改为</span>
           <Input
@@ -240,9 +240,9 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
             onChange={(e) => setRenameDst(e.target.value)}
             placeholder={kind === "header" ? "新头名" : "新路径"}
             aria-label="重命名的目标"
-            className="h-7 max-w-40 font-mono text-2xs"
+            className="max-w-40 font-mono text-2xs"
           />
-          <Button variant="outline" size="dense" disabled={!renameValid} onClick={addRename}>
+          <Button variant="secondary" size="md" disabled={!renameValid} onClick={addRename}>
             生成两行
           </Button>
         </div>
@@ -322,7 +322,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                   <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
-                      size="dense"
+                      size="sm"
                       title="上移"
                       aria-label="上移"
                       disabled={index === 0}
@@ -332,7 +332,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                     </Button>
                     <Button
                       variant="ghost"
-                      size="dense"
+                      size="sm"
                       title="下移"
                       aria-label="下移"
                       disabled={index === rules.length - 1}
@@ -342,7 +342,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                     </Button>
                     <Button
                       variant="ghost"
-                      size="dense"
+                      size="sm"
                       title="删除本行"
                       aria-label="删除本行"
                       onClick={() => removeRow(index)}
@@ -591,7 +591,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
-          <Button variant="outline" size="sm" onClick={addRule}>
+          <Button variant="secondary" size="sm" onClick={addRule}>
             <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加规则
           </Button>
           <span className="text-2xs text-faint">
@@ -858,7 +858,7 @@ export function TransformsEditor({
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup
               type="single"
-              variant="outline"
+              variant="secondary"
               size="sm"
               value={view}
               onValueChange={(next) => {
@@ -882,7 +882,7 @@ export function TransformsEditor({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={blocked || previewMut.isPending}
             title={blocked ? "先修正校验问题再预览" : "编译预览下发内容，不落库"}
@@ -933,7 +933,7 @@ export function TransformsEditor({
                 JSON 视图里还有 {String(jsonIssues.length)}{" "}
                 处未应用的问题；当前按可视化规则预览/保存，未应用的 JSON 文本不会写入。
               </span>
-              <Button variant="outline" size="dense" onClick={reloadJsonFromDocument}>
+              <Button variant="secondary" size="sm" onClick={reloadJsonFromDocument}>
                 重新载入 JSON
               </Button>
             </div>
@@ -950,16 +950,16 @@ export function TransformsEditor({
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant="outline"
-                  size="dense"
+                  variant="secondary"
+                  size="md"
                   onClick={reloadJsonFromDocument}
                   title="放弃 JSON 面板里的手改，按当前规则文档重新生成"
                 >
                   重新载入
                 </Button>
                 <Button
-                  variant="outline"
-                  size="dense"
+                  variant="secondary"
+                  size="md"
                   onClick={formatJson}
                   disabled={jsonText.trim().length === 0}
                 >
@@ -1121,7 +1121,7 @@ export function TransformsEditor({
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={sampleMut.isPending || blocked}
               title={blocked ? "先修正校验问题再运行样例" : "用当前规则回放粘贴的样例"}

@@ -7,6 +7,7 @@ import { toast } from "@/lib/notify";
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -208,7 +209,7 @@ export function UpstreamsPage() {
               >
                 {item.name}
               </Link>
-              {!item.enabled ? <Badge tone="warning">已关闭</Badge> : null}
+              {!item.enabled ? <StatusBadge tone="warning">已关闭</StatusBadge> : null}
             </div>
           </div>
         );
@@ -288,7 +289,7 @@ export function UpstreamsPage() {
           <ResultCell
             primary={
               <>
-                <Badge tone={probeStatus.tone}>{probeStatus.label}</Badge>
+                <StatusBadge tone={probeStatus.tone}>{probeStatus.label}</StatusBadge>
                 <span className="tnum text-2xs text-body">{probe.latency_ms} ms</span>
               </>
             }
@@ -316,7 +317,7 @@ export function UpstreamsPage() {
           <div className="flex gap-1" onClick={(event) => event.stopPropagation()}>
             <ActionButton
               action={item.enabled ? "disable" : "enable"}
-              size="dense"
+              size="sm"
               disabled={toggle.isPending || !canWrite}
               onClick={() => toggle.mutate(item)}
             >
@@ -326,18 +327,18 @@ export function UpstreamsPage() {
                 不再点一行就全局 pending 灰掉所有行。 */}
             <ActionButton
               action="testConnection"
-              size="dense"
+              size="sm"
               title="打开该上游的「路由与模型」页签执行模型探测"
               onClick={() => navigate(upstreamRoutingHref(item.id))}
             >
               测试
             </ActionButton>
-            <ActionButton action="edit" size="dense" onClick={() => openEditor(item)}>
+            <ActionButton action="edit" size="sm" onClick={() => openEditor(item)}>
               编辑
             </ActionButton>
             <ActionButton
               action="delete"
-              size="dense"
+              size="sm"
               disabled={!canWrite}
               onClick={() => setDeleting(item)}
             >
@@ -391,7 +392,7 @@ export function UpstreamsPage() {
               </span>
               <ActionButton
                 action="enable"
-                variant="outline"
+                variant="secondary"
                 disabled={batch.isPending || !canWrite}
                 onClick={() => batch.mutate({ ids: Array.from(selected), action: "enable" })}
               >
@@ -399,7 +400,7 @@ export function UpstreamsPage() {
               </ActionButton>
               <ActionButton
                 action="disable"
-                variant="outline"
+                variant="secondary"
                 disabled={batch.isPending || !canWrite}
                 onClick={() => batch.mutate({ ids: Array.from(selected), action: "disable" })}
               >
@@ -446,7 +447,7 @@ export function UpstreamsPage() {
         }
         emptyAction={
           noMatch ? (
-            <Button variant="outline" size="sm" onClick={clearFilters}>
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
               清除筛选
             </Button>
           ) : canWrite ? (

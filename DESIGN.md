@@ -34,43 +34,27 @@
 
 ## 2. token 文件
 
-`web/src/index.css`。取值只在那一处维护，这里不抄第二份。下表只列与规范推荐值不同的项；没列出的项与规范一致（`--surface`、`--primary`、`--primary-soft`、`--focus-ring` 的取值与规范相同）。表里写的是「浅色 / 深色」两个主题的值。
+`web/src/index.css`。取值只在那一处维护，这里不抄第二份。下表只列与规范推荐值不同的项；没列出的项与规范一致（票 91 已把页面底、次级面、悬停面、边框、强边框、正文、次要文字、主色前景、语义五档三件套、控件高度、表格行高、圆角、阴影档位、层级六档、时长三档对齐规范；阴影三档沿用 Tailwind 的 `shadow-sm` / `shadow-md` / `shadow-lg` 类名，具体偏移与不透明度定义在本项目 `@theme` 里，规范 5.3 只规定档位用法）。表里写的是「浅色 / 深色」两个主题的值。
 
 | 规范条款 | 规范推荐值 | 本项目 token | 本项目取值 |
 |---|---|---|---|
-| 2.2 页面底 | `background` #f8fafc / #0b0f19 | `--bg` | #f7f8fa / #0b0f17 |
-| 2.2 次级面 | `surface-muted` #f1f5f9 / #1a2233 | `--surface-2` | #f3f4f6 / #172033 |
-| 2.2 悬停面 | `surface-hover` #f1f5f9 / #1f2937 | `--row-hover` | 表格行 #fafbfb / #131b2c；菜单项与按钮的 hover 用 `--surface-2`，没有单独的悬停面 token |
-| 2.2 边框 | rgb(15 23 42 / 0.10) / rgb(148 163 184 / 0.16) | `--border` | #e5e7eb / #273244 |
-| 2.2 强边框 | rgb(15 23 42 / 0.20) / rgb(148 163 184 / 0.30) | `--border-strong` | #d1d5db / #374357 |
-| 2.2 正文 | `text` #0f172a / #f1f5f9 | `--text-title`（标题、主数字）、`--text-body`（正文） | #111827 / #f9fafb；#1f2937 / #e5e7eb |
-| 2.2 次要文字 | `text-muted` #475569 / #94a3b8 | `--text-muted` | #5b6573 / #9ca3af |
-| 2.2 弱文字 | `text-subtle` #64748b / #8b98ab | `--text-faint` | #667085 / #7f8a9c |
-| 2.2 主色前景 | `primary-foreground` #ffffff / #0b0f19 | `--primary-on` | #ffffff / #0b0f17 |
-| 2.3 语义色浅底 | success #dcfce7、warning #fef3c7、danger #fee2e2、info #dbeafe、neutral #f1f5f9 | `--success-soft`、`--warning-soft`、`--danger-soft`、`--info-soft`、`--neutral-soft` | success #f0fdf4、warning #fffbeb、danger #fef2f2、info #eff6ff、neutral #f3f4f6；深色主题是同色的 14% 透明 |
-| 2.3 中性色文字 | #475569 | `--neutral-text` | #4b5563 / #d1d5db |
-| 3.2 字号阶梯 | 见下面的映射表 | `--text-2xs`、`--text-2sm`、`--text-metric`、`--text-h1` | 12/18、13/20、20/28、22/30 |
-| 4.2 控件高度 | sm 32、md 36（默认）、lg 40 | 没有单独的 token，取值写在原语类名里 | 按钮 28/32/36/40/44；输入框 32；下拉与 combobox 36。差异见第 21 节 |
-| 4.3 表格行高 | dense 32、default 40、two-line 52 | `--table-row-height-two-line` | 52（两行式）；单行表用 36。差异见第 21 节 |
-| 5.1 圆角（徽章） | `radius-xs` 4 | `--radius-badge` | 6 |
-| 5.1 圆角（按钮、输入框、下拉、标签页） | `radius-sm` 6 | `--radius-control` | 8 |
-| 5.1 圆角（菜单、气泡、popover） | `radius-md` 8 | 菜单用 `--radius-md`；popover 与 hover 详情用 `--radius-card` | 8；12 |
-| 5.3 阴影 | 四档：`shadow-none`（默认）、`shadow-sm`、`shadow-md`、`shadow-lg` | `--shadow-card`、`--shadow-pop` | 卡片浅阴影；浮层阴影。没有四档命名 |
-| 5.4 层级 | sticky 10、dropdown 40、overlay 50、modal 60、toast 70、tooltip 80 | `--z-sticky`、`--z-sticky-head`、`--z-sticky-column`、`--z-topbar`、`--z-modal`、`--z-popover`、`--z-toast` | 10、11、9、30、50、60、70；遮罩与弹窗同一层（50），浮层与 tooltip 同一层（60） |
-| 16.1 时长 | micro 120 至 150、standard 200、emphasis 250 至 300；退场约为进场的 70% | 没有时长 token；`--animate-fade-up`、`--animate-fade-in` 固定 200ms | 进入 200ms ease-out；按钮过渡 150ms；抽屉开 500ms、关 300ms（超过 300ms 的微交互上限） |
+| 2.2 弱文字 | `text-subtle` #64748b / #8b98ab | `--text-faint` | #667085 / #8b98ab。浅色不取规范值：#64748b 在次级面 #f1f5f9 上只有 4.34:1，达不到 2.4 的 4.5:1；#667085 是 4.54:1（用例在 `web/src/lib/design-tokens.test.ts`） |
+| 5.4 层级 | 六档：sticky 10、dropdown 40、overlay 50、modal 60、toast 70、tooltip 80 | `--z-sticky-column`、`--z-sticky-head`、`--z-topbar` | 9、11、30。这三档是布局内部的排序，规范没有对应档位：冻结列表头 9 排在吸顶表头（10 / 11）之下，顶栏 30 要盖住页内吸顶与冻结列、又必须低于下拉 40 与遮罩 50。对外新增浮层仍只用规范的六档 |
+| 14.2 侧栏宽度 | 展开 240、收起 64 | `--width-sidebar`、`--width-sidebar-collapsed` | 240px、64px，与规范一致；但折叠态在票 96 收口前仍写死 `w-18`（72px，`web/src/components/layout/sidebar.tsx`），是中间状态，票 96 改成按 token 取值 |
+
+层级与时长的变量名与规范的对应（取值一致，只是名字不同）：`--z-sticky` 10、`--z-dropdown` 40、`--z-overlay` 50、`--z-modal` 60、`--z-toast` 70、`--z-tooltip` 80；`--motion-micro` 150ms、`--motion-standard` 200ms、`--motion-emphasis` 300ms、`--motion-exit` 140ms（退场约为进场的 70%，规范 16.1），`--ease-standard` 是 `cubic-bezier(0.2, 0, 0, 1)`、`--ease-exit` 是 `ease-in`。
 
 字号阶梯的类名映射（规范 3.2 的 token 名是语义名，Tailwind 的默认类名不是一回事）：
 
 | 规范 3.2 级别 | 规范值 | 本项目类名或 token | 说明 |
 |---|---|---|---|
-| `text-xs` | 12/16 | `text-xs` | 一致 |
-| （规范没有这一档） | - | `--text-2xs` | 项目自有：12/18，用于说明、徽章、表头 |
+| `text-xs` | 12/16 | `--text-2xs` | 名称不同，值一致；用于说明、徽章、表头 |
 | `text-sm` | 13/20 | `--text-2sm` | 名称不同，值一致 |
-| `text-base` | 14/22 | `text-sm` | 控制台正文用 14/20；`body` 声明 14px、行高 1.65 |
+| `text-base` | 14/22 | `text-sm` | 值一致（`--text-sm--line-height` 改成 22px）；控制台正文、输入框文字、按钮用它 |
 | `text-md` | 16/24 | `text-base` | 名称不同，值一致；用于卡片标题、空状态标题、文本域的移动端 |
 | `text-lg` | 18/28 | `text-lg` | 一致；弹窗标题用它 |
 | `text-xl` | 20/28 | `--text-metric` | 名称不同，值一致；用于指标数字 |
-| `text-2xl` | 24/32 | `--text-h1` | 页面 h1 用 22/30，与规范不同 |
+| `text-2xl` | 24/32 | `--text-h1` | 名称不同，值一致；页面标题用它 |
 | `text-3xl` 及以上 | 30/36 起 | 不用 | 应用型站点没有展示型大字 |
 
 ## 3. 技术栈
@@ -117,7 +101,7 @@
 
 - Toaster：右上，偏移 top 80、right 16（顶栏 64 加间距 16），同屏最多 3 条，关闭按钮常驻。取值在 `web/src/lib/toast-policy.ts`。
 - 时长：成功与信息类 3 秒；错误类与警示类 8 秒（ADR-052）。撤回：不提供。
-- 现状差异：规范 10.2 的「错误提示带重试/查看详情」本波未采用，只弹文字提示；登记为现状差异，下一波裁定。
+- 错误与警示类提示带一个动作，标签封闭为「重试」「查看详情」，取值与类型在 `web/src/lib/toast-policy.ts`，入口是 `web/src/lib/notify.ts` 的 `notify.error()` 与 `notify.warning()`（规范 10.2）。成功与信息类不开放动作。
 - 通知中心只收需要处理的事：数据源 `GET /api/v1/notifications`，三类筛选（配置、计费、运行），已读状态只存浏览器（`slipstream.notification-read.v1`，最多 500 条），每 60 秒拉取。登录成功、保存成功、复制成功只弹提示，不进通知中心（ADR-044）。
 - 保存生效的等待提示：`SAVE_SLOW_AFTER_MS = 1000`，超过 1 秒显示「正在等基座网关确认，最长 30 秒」。
 
@@ -217,13 +201,13 @@
 | 19.2 的组件 | 本项目文件 |
 |---|---|
 | Button | `web/src/components/ui/button.tsx` |
-| IconButton | 没有独立组件，工具条与行内的图标按钮用 `Button size="icon"`（差异见第 21 节） |
+| IconButton | `web/src/components/ui/icon-button.tsx`（类型层强制 `aria-label`，`title` 缺省跟随 `aria-label`） |
 | Input、Textarea、Label | `web/src/components/ui/input.tsx`、`ui/textarea.tsx`、`ui/label.tsx` |
 | Select、Combobox | `web/src/components/ui/select.tsx`、`ui/async-combobox.tsx` |
 | Checkbox、Switch | `web/src/components/ui/checkbox.tsx`、`ui/switch.tsx` |
 | Tabs、Dialog、Drawer | `web/src/components/ui/tabs.tsx`、`ui/dialog.tsx`、`ui/sheet.tsx`（抽屉） |
 | Popover、DropdownMenu、Tooltip | `web/src/components/ui/popover.tsx`、`ui/dropdown-menu.tsx`、`ui/tooltip.tsx` |
-| Badge、StatusBadge | `web/src/components/ui/badge.tsx`；状态用 `ui/status-icon.tsx`，没有 `StatusBadge`（第 21 节） |
+| Badge、StatusBadge | `web/src/components/ui/badge.tsx`、`web/src/components/ui/status-badge.tsx`（状态用 `StatusBadge`：tone 映射语义色，带文字加状态圆点） |
 | Card | `web/src/components/ui/card.tsx` |
 | PageHeader、PageShell | `web/src/components/layout/page-header.tsx`、`components/layout/app-shell.tsx` |
 | Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar` |
@@ -277,18 +261,18 @@
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
-| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」 | 新增 | 扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算；token 文件 `web/src/index.css` 与登录页的品牌配色（设计登记第 5 节）除外。存量 66 处 / 32 个文件记在 `ops/checks/ui_bare_values_baseline.json`（与第 21 节「0.4 任意值」的 112 处不是同一口径），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦 |
+| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」 | 新增 | 扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算；token 文件 `web/src/index.css` 与登录页的品牌配色（设计登记第 5 节）除外。存量 63 处 / 31 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 91 下调）（与第 21 节「0.4 任意值」的 112 处不是同一口径），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦 |
 | G-02 | `web/scripts/check-ui-foundation.mjs` 第 15 节，检查「G-02 动效属性只允许登记过的存量（规范 16.2、16.3、19.4 的 G-02）」 | 新增 | 禁 `transition-all`、过渡或动画 `width` / `height` / `top` / `left` / `margin`、`animate-bounce`、`hover:scale-*`；CSS 里的 `transition: all` 与动画布局属性的 `@keyframes` 一并算。存量 2 处是 `web/src/components/layout/sidebar.tsx` 与 `web/src/components/upstreams/model-probe-view.tsx` 的 `transition-[width]`（第 21 节「16.2 动效属性」），登记在脚本的 `G02_STOCK`，由票 96、95 清掉；清单外新增失败，登记失效（实现改掉后没删登记）也失败，免得留下死登记。未覆盖：`transition-colors` 等非动画属性的过渡不逐条校验，靠禁表兜底 |
 | G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页 `web/src/pages/login.tsx` 是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），按文件豁免。除豁免外全仓零命中。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
 | G-04 | `web/scripts/check-semantic-dirty.mjs` 组「9. 公开模型成员编排 chip 流」的检查「行内编辑流不得手写 <button>」；`web/scripts/check-ui-foundation.mjs` 里各「原语复用」「不得手写」类检查（如「原语复用：脏表单底栏不透明…」） | 保留（部分覆盖） | 不是全站扫描，只钉住已知会分裂的调用点；表格的 `<tbody>`、`TR`、`TD`、`TH` 与隐藏的 `<input type="file">` 是第 19 节登记的结构性例外。全站棘轮待裁定 |
 | G-05 | `web/scripts/check-ui-foundation.mjs` 里关键控件的 `aria-label` 断言（如「Sidebar：主导航带 aria-label 与折叠态可读名称」、表格搜索框、价目表编辑按钮） | 保留（部分覆盖） | 只覆盖关键控件，不做全站扫描；`outline: none` 没有替代样式检查，现状由代码评审兜。全站扫描待裁定 |
 | G-06 | `web/scripts/check-semantic-dirty.mjs` 组「6b. 上游模型满高抽屉与冷却互斥」的互斥原因与只读原因；`web/scripts/check-ui-foundation.mjs` 组「十、公开模型成员编排行内编辑与分组候选」里各 `disabled` 字段的中文提示 | 保留（部分覆盖） | 只覆盖登记过的具体位置（冷却面板、受保护账号、只读原因、按策略禁用的字段），没有全站 label 关联检查。全站扫描待裁定 |
 | G-07 | 无统一四态容器。各表用 `DataTable` 的 `emptyDescription`（14 个文件）与 `emptyAction`；空态与错误态用 `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；加载态用 `web/src/components/ui/skeleton.tsx` | 等价做法 | 规范 19.2 的最小集没有 `DataState`，按 0.6 与第 21 节「19.2 最小集」登记为等价做法；不另建容器层 |
-| G-08 | `web/src/lib/design-tokens.test.ts`（describe「设计令牌：浅色次要文字达到 WCAG AA」），走 `frontend-test` 门禁 | 保留 | 断言全绿，无基线文件 |
+| G-08 | `web/src/lib/design-tokens.test.ts`（describe「设计令牌：正文与次要文字达到 WCAG AA（规范 2.2 / 2.4）」「设计令牌：语义五档三件套（规范 2.3 / 2.4）」「设计令牌：控件边界与焦点环（规范 2.4 / 7.3 / 7.4）」），走 `frontend-test` 门禁 | 改写（票 91 按新取值重算对比度） | 浅深两主题各跑一遍：正文四档文字与语义五档文字对各自浅底 ≥4.5、语义图标色 ≥3、主按钮前景 ≥4.5、焦点环 ≥3、强边框叠在容器面上 ≥1.5；断言全绿，无基线文件 |
 | G-09 | `web/scripts/check-ui-foundation.mjs` 组「7. 数字与格式化单一来源（ticket 08）」，以及检查「DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零」 | 改写（读取路径与标签改指 DESIGN.md 第 12 节，断言内容不动） | 断言全绿，无基线文件；格式化单一来源是 `web/src/lib/format.ts`（第 12 节） |
 | G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 13 行 / 9 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型）。懒加载路由表与路由预取按 ADR-053 移到 `web/src/` 根目录（路由层，见第 16 节），`lib` 不再反向引用 `pages`，那 15 行登记随之删除。清单外新增即失败；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
 | G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」 | 保留 | 断言全绿，无基线文件 |
-| G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（票 80：页签条统一换行）」与「Tabs 默认模式」的「页签条无条件换行、任何宽度都不产生横向滚动」，走 `frontend-test` 门禁 | 保留 | 断言全绿。另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>`，用 `flex gap-1 overflow-x-auto`，没有用统一的页签原语（第 21 节「8.2 页签条」，待对齐） |
+| G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（规范 8.2 / G-12：页签条固定一行）」与「Tabs 默认模式」的「页签条固定一行：不换行、不横向滚动」「页签文字单行截断、完整页签名走 title」，走 `frontend-test` 门禁 | 改写（票 91 把页签条从换行改成固定一行） | 断言全绿。另有现状不一致只登记：`web/src/pages/ops_settings.tsx` 的子导航是自定义 `<nav>`，用 `flex gap-1 overflow-x-auto`，没有用统一的页签原语（第 21 节「8.2 页签条」，待对齐） |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |
 | G-14 | `ops/checks/responsive_matrix.mjs`（四档宽度量横向溢出），由 `ops/checks/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `ops/README.md` |
 | G-15 | `ops/checks/interaction_audit.mjs` 的逐页截图与 `nightly_browser_audit.mjs` 的报告，人工目视对比 | 等价做法 | 不做自动像素比对（避免维护视觉基线）；产物在 `ops/checks/.logs/ci-browser/`，只出报告 |
@@ -301,25 +285,16 @@
 
 G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。G-01、G-02、G-03 已在票 90 补上全站扫描与按文件棘轮，落点见上表。
 
-另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 6 处 / 6 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完下调。未覆盖：靠原语默认值隐式定高的组合、跨文件同一区域的混排。
+另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 1 处 / 1 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完后下调；剩下的是 `web/src/components/governance/gateway-policies/guardrails-tab.tsx`：行内操作按钮与同区的 `Select` 触发器同为 32，±10 行的粗判仍算一处。未覆盖：靠原语默认值隐式定高的组合、跨文件同一区域的混排。
 
 ## 21. 原语差异
 
-维护者已定：只登记，不对齐；要不要对齐、怎么对齐，另立一波规划（ADR-052）。下面是 2026-12-06 核对出来的差异，用量是当时的数字。
+维护者已定：只登记，不对齐；要不要对齐、怎么对齐，另立一波规划（ADR-052）。下面是 2026-12-06 核对出来的差异，用量是票 91 对齐之后的数字。
 
 | 规范条款 | 规范怎么写 | 本项目现状 |
 |---|---|---|
-| 4.2 控件尺寸 | 高度三档：32、36（默认）、40 | 按钮有五档高度：28（`dense`，75 处）、32、36、40（默认）、44，另有一档 40 的图标按钮 |
-| 7.2 按钮变体 | 五个：primary、secondary（描边）、ghost、danger、link | 七个名字：`default` 是 `primary` 的别名；`outline`（139 处）就是规范的 secondary；`secondary`（浅底）没人用 |
-| 7.3 按钮状态 | 样式由组件内部的 token 决定 | 主按钮与危险按钮带 `shadow-xs`；悬停与按下用 `[var(--…)]` 写法 |
-| 5.3 阴影 | 普通内容卡片不加阴影 | `Card` 带 `--shadow-card` 浅阴影（`web/src/components/ui/card.tsx`） |
-| 19.2 最小集 | 含 `IconButton`、`DataState` | 没有 `IconButton`，也没有统一的四态容器；空状态与错误态在 `web/src/components/governance/panel.tsx` |
-| 7.11 图标尺寸 | 四档：12、16、20、24 | 行内图标用 14（124 处），已登记为例外（第 19 节） |
-| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 112 处（46 个文件）。另有 87 处 `[var(--…)]`、17 处栅格模板、185 处选择器变体，按规范 0.4 不算 |
-| 16.2 动效属性 | 不动画 `width`、`height` | `transition-[width]` 2 处 |
-| 4.2 输入类控件高度 | 输入、下拉、combobox 默认 36；同一区域同档 | 输入框 32（`h-8`）、下拉与 combobox 36（`h-9`）；同一表单里两种高度混排（如 `web/src/components/users/create-user-dialog.tsx`） |
-| 7.3 聚焦环 | 2px `--ring` 外描边，偏移 2px，不得被吸顶元素遮挡 | 按钮与输入类控件一律 `ring-inset`（`ring-2` 或 `ring-1`），焦点环画在控件内部，不外扩、不偏移 |
-| 7.4 输入类控件 | 边框 `--border-strong`；聚焦 `--ring` 描边；文本域最小 3 行 | 边框用 `--border`；聚焦用 1px 环（`ring-1 ... ring-primary`）；文本域最小 60px（约 2 行） |
-| 19.2 Button 的 loading | `Button` 含 loading（7.3：左侧 spinner、文字改进行时、宽度不变） | 原语没有 `loading` 属性；等待态由页面把标签改成「保存中…」并 `disabled` |
-| 19.2 Badge 与 StatusBadge | 最小集分 `Badge` 与 `StatusBadge` | 没有 `StatusBadge`；状态用 `Badge` 加 `StatusIcon`（图标加文字）表达 |
-| 8.2 页签条 | 固定一行，不换行、不横向滚动；放不下时文字截断，悬停显示全名；页签超过 7 个改下拉或分组 | 现状是换行（`TabBar` 用 `flex-wrap`，ADR-050）；运营设置、用户设置的子导航是手写的，没有用 `TabBar` |
+| 19.2 最小集 | 含 `DataState` | 没有统一的四态容器：空状态与错误状态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`，其余靠各表的 `DataTable` 的 `emptyDescription`（第 18.1 节与第 20 节 G-07） |
+| 7.11 图标尺寸 | 四档：12、16、20、24 | 行内图标用 14，已登记为例外（第 19 节） |
+| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 63 处（31 个文件），按文件记在 `ops/checks/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 84 处 `[var(--…)]`、19 处栅格模板、15 处选择器变体，按规范 0.4 不算 |
+| 16.2 动效属性 | 不动画 `width`、`height` | `transition-[width]` 2 处，登记在检查脚本的 `G02_STOCK`，由票 95、96 清掉 |
+| 8.2 页签条 | 固定一行，不换行、不横向滚动；放不下时文字截断，悬停显示全名；页签超过 7 个改下拉或分组 | `TabBar` 已对齐（固定一行、文字截断、`title` 是完整页签名）；运营设置、用户设置的子导航仍是手写 `<nav className="flex gap-1 overflow-x-auto border-b border-border">`（`web/src/pages/ops_settings.tsx`），没有用 `TabBar` |

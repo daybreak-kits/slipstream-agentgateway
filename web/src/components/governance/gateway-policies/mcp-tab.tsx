@@ -230,7 +230,7 @@ export function McpTab({
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
             <>
-              <Button variant="outline" size="sm" onClick={startRaw}>
+              <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
@@ -271,7 +271,7 @@ export function McpTab({
             description={data.note}
             actions={
               editing ? (
-                <Button variant="outline" size="sm" onClick={openNewForm}>
+                <Button variant="secondary" size="sm" onClick={openNewForm}>
                   新增服务器
                 </Button>
               ) : (
@@ -335,15 +335,15 @@ export function McpTab({
                           <TD className={FROZEN_COLUMN_CELL_CLASS + " text-right"}>
                             <div className="flex justify-end gap-1.5">
                               <Button
-                                variant="outline"
-                                size="dense"
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => openEditForm(index)}
                               >
                                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑
                               </Button>
                               <Button
                                 variant="ghost"
-                                size="dense"
+                                size="sm"
                                 onClick={() => removeServer(index)}
                               >
                                 移除

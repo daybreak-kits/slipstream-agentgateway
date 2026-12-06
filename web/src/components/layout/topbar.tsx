@@ -36,6 +36,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
@@ -110,26 +111,24 @@ export function Topbar({
 
   return (
     <header className="relative z-[var(--z-topbar)] flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 sm:h-16 sm:gap-3 sm:px-4 lg:px-6">
-      <Button
+      <IconButton
         variant="ghost"
-        size="icon"
         className="lg:hidden"
         title="打开导航"
         aria-label="打开导航"
         onClick={onOpenMobileNav}
       >
         <Menu className="size-4" />
-      </Button>
-      <Button
+      </IconButton>
+      <IconButton
         variant="ghost"
-        size="icon"
         className="hidden lg:inline-flex"
         title={collapsed ? "展开侧栏" : "收起侧栏"}
         aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
         onClick={onToggleCollapse}
       >
         {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-      </Button>
+      </IconButton>
       <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-2sm">
         {group ? (
           <>
@@ -166,16 +165,15 @@ export function Topbar({
           <ThemeMenu theme={theme} onChange={onThemeChange} />
         </div>
         <NotificationCenter />
-        <Button
+        <IconButton
           variant="ghost"
-          size="icon"
           className="hidden md:inline-flex"
           title="刷新全部数据"
           aria-label="刷新全部数据"
           onClick={onRefresh}
         >
           <RefreshCw className="size-4" />
-        </Button>
+        </IconButton>
         {me ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -253,15 +251,14 @@ function TopbarOverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
+        <IconButton
           variant="ghost"
-          size="icon"
           className="md:hidden"
           title="更多操作"
           aria-label="更多操作"
         >
           <MoreHorizontal className="size-4" />
-        </Button>
+        </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuLabel>更多操作</DropdownMenuLabel>
@@ -302,9 +299,9 @@ function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (next: string)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" title={"主题：" + current.label} aria-label="切换主题">
+        <IconButton variant="ghost" title={"主题：" + current.label} aria-label="切换主题">
           <CurrentIcon className="size-4" />
-        </Button>
+        </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-36">
         <DropdownMenuLabel>主题</DropdownMenuLabel>

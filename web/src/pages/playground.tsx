@@ -89,7 +89,7 @@ function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: stri
       {hasModel ? (
         <div className="flex flex-wrap justify-center gap-1.5">
           {SAMPLE_PROMPTS.map((prompt) => (
-            <Button key={prompt} variant="outline" size="sm" onClick={() => onPick(prompt)}>
+            <Button key={prompt} variant="secondary" size="sm" onClick={() => onPick(prompt)}>
               {prompt}
             </Button>
           ))}
@@ -673,7 +673,7 @@ export function PlaygroundPage() {
             </div>
             {!atBottom && activeSession.messages.length > 0 ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="absolute bottom-3 right-3 gap-1 shadow-md"
                 onClick={scrollToBottom}

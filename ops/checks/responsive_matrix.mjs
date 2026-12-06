@@ -575,7 +575,7 @@ async function assertNotificationCenterNarrow(page) {
   assert(Math.abs(timeBox.y - titleBox.y) <= 4, "时间与标题不在同一行：delta=" + (timeBox.y - titleBox.y).toFixed(1));
   assert(timeBox.x >= titleBox.x + titleBox.width - 1, "时间未在标题行尾（与标题重叠）");
   assert(timeBox.x + timeBox.width <= rowBox.x + rowBox.width + 0.5, "时间超出行右缘");
-  // 正文单行省略：一行高（text-2xs 行高 18）且长文案下 scrollWidth > clientWidth 证明 truncate 生效。
+  // 正文单行省略：一行高（text-2xs 行高 16，规范 3.2）且长文案下 scrollWidth > clientWidth 证明 truncate 生效。
   const descBox = await boxOf(rowDesc);
   assert(descBox.height <= 20, "通知正文不是单行：height=" + descBox.height);
   const descTruncated = await rowDesc.evaluate((node) => node.scrollWidth > node.clientWidth);
@@ -1910,7 +1910,7 @@ async function main() {
         await assertSidebar(page, width, height);
         return width < 1024
           ? "汉堡开合正常，主内容 " + width + "px 不被常驻侧栏挤压"
-          : "桌面侧栏常驻且 248↔72 折叠正常";
+          : "桌面侧栏常驻且 240↔64 折叠正常";
       });
       await test("topbar." + label, label + " 顶栏主题/通知/刷新/用户菜单可见可点", async () => {
         await goto(page, "/users");

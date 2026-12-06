@@ -100,7 +100,7 @@ function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }
       <div role="cell" className={cn("flex items-center", CELL_CARD_ROW1)}>
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           data-slot="member-row-expand"
           aria-expanded={expanded}
           aria-label={(expanded ? "收起更多配置 " : "展开更多配置 ") + chip.label}
@@ -190,7 +190,7 @@ function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }
       <div role="cell" className={cn("flex items-center justify-end", CELL_CARD_ROW1)}>
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           data-slot="member-row-remove"
           className="shrink-0 text-faint hover:bg-danger-soft hover:text-danger-text"
           title="移除成员"

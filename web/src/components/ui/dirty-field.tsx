@@ -55,7 +55,7 @@ export function DirtyField({
           {onReset ? (
             <Button
               variant="ghost"
-              size="dense"
+              size="sm"
               className="h-4 gap-0.5 px-0.5 text-2xs text-warning-text hover:bg-warning-soft hover:text-warning-text"
               onClick={onReset}
               title={resetLabel}
@@ -141,7 +141,7 @@ export function DirtySummary({
         {onResetAll ? (
           <Button
             variant="ghost"
-            size="dense"
+            size="sm"
             className="h-5 gap-0.5 px-1 text-2xs text-warning-text hover:bg-warning-soft hover:text-warning-text"
             onClick={onResetAll}
           >

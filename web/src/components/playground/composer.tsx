@@ -3,6 +3,7 @@ import { Boxes, ChevronDown, Paperclip, Send, Square, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtFileSize } from "@/lib/format";
 import type { PlaygroundAttachment } from "@/lib/chat";
@@ -55,15 +56,14 @@ export function Composer({
                 <Paperclip className="h-3 w-3" />
                 <span className="max-w-40 truncate">{file.name}</span>
                 <span className="tnum text-faint">{fmtFileSize(file.size)}</span>
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   className="h-6 w-6"
                   aria-label={"移除附件 " + file.name}
                   onClick={() => onRemoveAttachment(index)}
                 >
                   <X className="h-3 w-3" />
-                </Button>
+                </IconButton>
               </Badge>
             ))}
           </div>
@@ -106,9 +106,8 @@ export function Composer({
         />
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-2xs text-faint">
-          <Button
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-7 w-7"
             title="添加文本附件"
             aria-label="添加文本附件"
@@ -116,7 +115,7 @@ export function Composer({
             onClick={() => fileRef.current?.click()}
           >
             <Paperclip className="h-3.5 w-3.5" />
-          </Button>
+          </IconButton>
           <span className="min-w-0 max-w-[42%] truncate" title={summary}>
             {summary}
           </span>
@@ -126,7 +125,7 @@ export function Composer({
 
           <div className="ml-auto flex items-center gap-1.5">
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               className="max-w-64 gap-1.5"
               title="选择公开模型与思考等级"
@@ -138,7 +137,7 @@ export function Composer({
               <ChevronDown className="h-3 w-3 opacity-60" />
             </Button>
             {streaming ? (
-              <Button variant="outline" size="sm" onClick={onStop}>
+              <Button variant="secondary" size="sm" onClick={onStop}>
                 <Square className="h-3.5 w-3.5" />
                 停止生成
               </Button>

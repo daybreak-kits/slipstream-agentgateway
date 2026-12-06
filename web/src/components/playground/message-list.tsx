@@ -3,7 +3,7 @@ import { AlertCircle, Copy, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "@/lib/notify";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { fmtInt, fmtMoney, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
 import type { PlaygroundUsage } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
@@ -272,39 +272,36 @@ export function MessageList({
                 </span>
               ) : null}
               <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   className="h-7 w-7"
                   title="复制这条消息"
                   aria-label="复制这条消息"
                   onClick={() => void copyText(message.content)}
                 >
                   <Copy className="h-3.5 w-3.5" />
-                </Button>
+                </IconButton>
                 {!streaming ? (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7"
                     title={isUser ? "重试这条消息" : "重新生成"}
                     aria-label={isUser ? "重试这条消息" : "重新生成"}
                     onClick={() => onRetryMessage(message)}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                  </Button>
+                  </IconButton>
                 ) : null}
                 {!streaming ? (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7 text-danger-text"
                     title="删除这条消息"
                     aria-label="删除这条消息"
                     onClick={() => onDeleteMessage(message)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  </IconButton>
                 ) : null}
               </div>
             </div>

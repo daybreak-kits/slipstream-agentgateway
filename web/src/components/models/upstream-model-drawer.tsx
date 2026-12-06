@@ -683,7 +683,7 @@ export function UpstreamModelDrawer({
                 {initial !== null ? (
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
                       title="按名称匹配不准时，手动搜索本地快照并绑定目标条目"
@@ -695,7 +695,7 @@ export function UpstreamModelDrawer({
                       手动指定条目
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
                       disabled={adopt.isPending}
@@ -809,7 +809,7 @@ export function UpstreamModelDrawer({
                 {liveRow !== null ? (
                   <ActionButton
                     action={liveRow.enabled ? "disable" : "enable"}
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={availability.isPending}
                     onClick={() =>
@@ -877,7 +877,7 @@ export function UpstreamModelDrawer({
               </p>
             )}
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
-              <Button variant="outline" size="sm" disabled={save.isPending} onClick={requestClose}>
+              <Button variant="secondary" size="sm" disabled={save.isPending} onClick={requestClose}>
                 取消
               </Button>
               <DirtySaveButton
