@@ -1,4 +1,4 @@
-# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
 # 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
 # Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
 # 用法与 ops/verify.sh 一致：
@@ -149,6 +149,7 @@ Add-Gate "frontend-contract-ui-foundation" "web" "node" @("scripts/check-ui-foun
 Add-Gate "frontend-contract-semantic-dirty" "web" "node" @("scripts/check-semantic-dirty.mjs")
 Add-Gate "frontend-contract-flow-search" "web" "node" @("scripts/check-flow-search.mjs")
 Add-Gate "frontend-contract-dependency-direction" "web" "node" @("scripts/check-dependency-direction.mjs")
+Add-Gate "frontend-contract-dashboard-date" "web" "node" @("scripts/check-dashboard-date-guard.mjs")
 # 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
 Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "--emptyOutDir")
 Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
@@ -173,6 +174,7 @@ $Plan = @(
   "frontend-contract-semantic-dirty",
   "frontend-contract-flow-search",
   "frontend-contract-dependency-direction",
+  "frontend-contract-dashboard-date",
   "frontend-build",
   "frontend-bundle-check",
   "repo-route-audit",

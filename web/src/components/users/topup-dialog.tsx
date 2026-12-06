@@ -112,7 +112,7 @@ export function TopupDialog({
                 {QUICK_AMOUNTS.map((value) => (
                   <Button
                     key={value}
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     className="tnum"
                     disabled={pending}
@@ -151,7 +151,7 @@ export function TopupDialog({
               <span />
             )}
             <span className="flex items-center gap-2">
-              <Button variant="outline" onClick={guard.requestClose} disabled={pending}>
+              <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
                 取消
               </Button>
               <Button onClick={submit} disabled={pending || amountMicro === null}>

@@ -21,7 +21,6 @@ function renderTable(props: Partial<ComponentProps<typeof ModelsTable<Row>>> = {
       rows: [{ id: "r1", name: "第一行" }],
       totalCount: 1,
       storageKey: "slipstream.cols.models-layout-test",
-      tabKey: "test",
       searchText: "",
       onSearchChange: () => undefined,
       searchPlaceholder: "搜索名称",
@@ -71,6 +70,70 @@ describe("ModelsTable 填满模式（票 86 一屏布局）", () => {
   it("横向滚动仍留在表格自身，不搬到外层", () => {
     const html = renderTable({ fill: true });
     expect(html).toContain("w-full overflow-x-auto");
+  });
+});
+
+describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）", () => {
+  const modelsPage = read("../../pages/models.tsx");
+  const publicTab = read("./public-models-tab.tsx");
+  const upstreamTab = read("./upstream-models-tab.tsx");
+  const clientKeysPage = read("../../pages/client_keys.tsx");
+
+  it("页头唯一主操作按当前页签渲染，且页面认识 ?new=1（读一次后从地址去掉）", () => {
+    expect(modelsPage).toContain("新建公开模型");
+    expect(modelsPage).toContain("登记上游模型");
+    expect(modelsPage).toContain("actions={headerActions}");
+    expect(modelsPage).toContain('searchParams.get("new") !== "1"');
+    expect(modelsPage).toContain("next.delete(\"new\")");
+    expect(modelsPage).toContain("newRequestHandled.current");
+    // 上游模型的新建是抽屉：页头通过信号让页签打开，不在页面里重写抽屉动作。
+    expect(modelsPage).toContain("<UpstreamModelsTab newRequest={newRequest} />");
+    expect(upstreamTab).toContain("newRequest");
+    expect(upstreamTab).toContain("handledNewRequest");
+  });
+
+  it("两个模型页签的列设置存储键分开（不再共用 slipstream.cols.models）", () => {
+    expect(publicTab).toContain('storageKey="slipstream.cols.models.public"');
+    expect(upstreamTab).toContain('storageKey="slipstream.cols.models.upstream"');
+    expect(publicTab).not.toContain("tabKey=");
+    expect(upstreamTab).not.toContain("tabKey=");
+  });
+
+  it("上游模型页签默认隐藏「被引用」，两个页签都不超过默认列上限", () => {
+    // 上游：选择 + 模型/上游 + 类型/来源 + 公开状态 + 价格 + 参数 + 操作 = 7（含操作列此时隐藏了 targets）
+    expect(upstreamTab).toContain('defaultHidden={["targets"]}');
+    expect(publicTab).not.toContain("defaultHidden=");
+  });
+
+  it("两个模型页签的标识列冻结在最左", () => {
+    for (const source of [publicTab, upstreamTab]) {
+      expect(source).toContain('sticky: "left"');
+      expect(source).toContain('width: "13rem"');
+    }
+  });
+
+  it("两个模型页签的搜索/排序/翻页进 URL，已选条件以标签展示", () => {
+    for (const source of [publicTab, upstreamTab]) {
+      expect(source).toContain("useListUrlState(");
+      expect(source).toContain("filterTags={<FilterTags");
+      expect(source).toContain("onClearAll={listState.clearFilters}");
+      expect(source).toContain("listState.setFilter(\"q\", value)");
+      expect(source).toContain("listState.setSort");
+    }
+    expect(publicTab).toContain("filterEmptyDescription(");
+    expect(publicTab).toContain("currentFilterSentence(");
+    expect(upstreamTab).toContain("filterEmptyDescription(");
+  });
+
+  it("连接密钥列表：新建进页头、?new=1 打开弹窗、筛选与排序进 URL、标识列冻结", () => {
+    expect(clientKeysPage).toContain("新建密钥");
+    expect(clientKeysPage).toContain('searchParams.get("new") !== "1"');
+    expect(clientKeysPage).toContain("setIssueOpen(true)");
+    expect(clientKeysPage).toContain("useListUrlState(");
+    expect(clientKeysPage).toContain("filterTags={<FilterTags");
+    expect(clientKeysPage).toContain('sticky: "left"');
+    // 新建入口不再挂在表格工具条上（只留页头这一个）。
+    expect(clientKeysPage).not.toContain("toolbarEnd:");
   });
 });
 

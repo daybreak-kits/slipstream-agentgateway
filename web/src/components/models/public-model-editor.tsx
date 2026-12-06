@@ -253,7 +253,7 @@ export function PublicModelEditor({ id }: { id: string }) {
           title="未找到该公开模型"
           description="它可能已被删除，或链接里的编号无效。"
           action={
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="secondary" size="sm" asChild>
               <Link to="/models?tab=public">返回模型管理</Link>
             </Button>
           }

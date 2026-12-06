@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * W6 ticket 09：全站自适应五档浏览器矩阵。
+ * W6 ticket 09：全站自适应六档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上）。
  *
  * 为什么是独立脚本：响应式缺陷（侧栏把主内容压到 127px、顶栏按钮被裁、抽屉固定
  * 820px 在 768 出屏）都不是 TypeScript/ESLint 能发现的，必须用真实视口驱动
  * Chromium 断言「关键控件可见、可点、不超出视口」。
  *
- * 覆盖（375 / 640 / 768 / 1024 / 1536 五档逐档执行）：
+ * 覆盖（375 / 640 / 768 / 1024 / 1536 / 1920 六档逐档执行）：
  *   1. 登录页提交按钮在视口内可见；
  *   2. <lg 汉堡打开 off-canvas 侧栏、Esc 关闭，主内容宽度不被常驻侧栏挤压；
  *      ≥lg 侧栏常驻且可折叠；
@@ -27,7 +27,7 @@
  *   8. 静态断点审计：只允许 Tailwind 默认断点，禁止 --breakpoint-* 自定义 token
  *      与 min-[…]/max-[…] 裸断点；图表/表格响应式容器 token 必须在位。
  *   9. （W6 ticket 12）登录页专项（未登录独立上下文）：375/667×375/768/1536 四档
- *      三态主题切换与持久化、登录框三档宽度 384/460/576、密码显隐 aria-pressed、
+ *      三态主题切换与持久化、登录框三档宽度 360/400/420（W10 review-14 收窄）、密码显隐 aria-pressed、
  *      登录失败错误区固定 h-10 按钮零位移 + 字段标红 + 详情进通知中心、
  *      667×375 横屏提交按钮免滚可见可点、登录成功/失败流程回归。
  *
@@ -73,6 +73,8 @@ const VIEWPORTS = [
   { label: "768", width: 768, height: 1024 },
   { label: "1024", width: 1024, height: 768 },
   { label: "1536", width: 1536, height: 864 },
+  // W13 票 104（规范 14.4）：超宽屏 1920 一档，只看通用四项（侧栏/顶栏/表格/弹窗）。
+  { label: "1920", width: 1920, height: 1080 },
 ];
 
 const PLAYWRIGHT_TIMEOUT = 15_000;
@@ -575,7 +577,7 @@ async function assertNotificationCenterNarrow(page) {
   assert(Math.abs(timeBox.y - titleBox.y) <= 4, "时间与标题不在同一行：delta=" + (timeBox.y - titleBox.y).toFixed(1));
   assert(timeBox.x >= titleBox.x + titleBox.width - 1, "时间未在标题行尾（与标题重叠）");
   assert(timeBox.x + timeBox.width <= rowBox.x + rowBox.width + 0.5, "时间超出行右缘");
-  // 正文单行省略：一行高（text-2xs 行高 18）且长文案下 scrollWidth > clientWidth 证明 truncate 生效。
+  // 正文单行省略：一行高（text-2xs 行高 16，规范 3.2）且长文案下 scrollWidth > clientWidth 证明 truncate 生效。
   const descBox = await boxOf(rowDesc);
   assert(descBox.height <= 20, "通知正文不是单行：height=" + descBox.height);
   const descTruncated = await rowDesc.evaluate((node) => node.scrollWidth > node.clientWidth);
@@ -1044,7 +1046,7 @@ async function assertDrawer(page, width, height) {
   return "抽屉 " + Math.round(box.width) + "px（视口 " + width + "），内容区 overflow-y-auto（" + scroll.scrollHeight + "/" + scroll.clientHeight + "）";
 }
 
-/* W6 ticket 14：公开模型编辑页专项——紧凑布局（基本信息三列/策略三横卡/页头保存）、
+/* W6 ticket 14：公开模型编辑页专项——紧凑布局（基本信息三列/策略三横卡/贴底常驻保存栏）、
  * 只读摘要折叠不占主编辑区、成员编排左6右6容器与内部滚动、脏标记变脏布局零位移、
  * 窄屏（375/768）堆叠且保存入口可见。
  * 变脏断言改备注字段：页头 h1 随名称变化，改名称会引入与脏标记无关的布局噪声。 */
@@ -1055,13 +1057,13 @@ async function assertPublicModelEdit(page, width, fixtures) {
   await page.locator('[data-slot="public-model-page"]').waitFor({ state: "visible", timeout: 8000 });
 
   // 1. 保存/状态/未保存数量固定页头：不滚动即可见（sticky 页头挂在 main 滚动上下文）。
-  const headerSave = page.locator('[data-slot="header-save"]');
-  assert(await visible(headerSave), width + " 下页头保存区（header-save）不可见");
-  const saveBtn = headerSave.getByRole("button", { name: "保存" }).first();
-  assert(await visible(saveBtn), width + " 下页头保存按钮不可见");
+  const saveBar = page.locator('[data-slot="save-bar"]');
+  assert(await visible(saveBar), width + " 下贴底保存栏（save-bar）不可见");
+  const saveBtn = saveBar.getByRole("button", { name: "保存" }).first();
+  assert(await visible(saveBtn), width + " 下贴底保存栏里的保存按钮不可见");
   const saveBox = await boxOf(saveBtn);
   const height = (VIEWPORTS.find((item) => item.width === width) || { height: 900 }).height;
-  assertInViewport(saveBox, width, height, "页头保存按钮");
+  assertInViewport(saveBox, width, height, "贴底保存栏的保存按钮");
 
   // 2. 基本信息三列（≥md 同排；375 单列堆叠）与策略三张横向卡片。
   const nameBox = await boxOf(page.locator('[data-slot="field-name"]'));
@@ -1171,16 +1173,16 @@ async function assertPublicModelEdit(page, width, fixtures) {
   assert(shifts === "", width + " 变脏后布局位移：" + shifts.trim());
   await shot(page, width + "-public-edit-dirty");
 
-  // 6. 恢复按钮在字段固定操作槽：点击恢复备注原值且标记消失（data-dirty 在内层 dirty-field 上）。
-  const reset = page.getByRole("button", { name: "恢复备注" });
-  assert(await visible(reset), width + " 下备注字段缺少恢复按钮");
+  // 6. 撤销按钮在字段固定操作槽：点击撤销备注原值且标记消失（data-dirty 在内层 dirty-field 上）。
+  const reset = page.getByRole("button", { name: "撤销备注" });
+  assert(await visible(reset), width + " 下备注字段缺少撤销按钮");
   await reset.click();
   await page.waitForTimeout(250);
-  assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "", "恢复备注后输入值未复原");
+  assert((await page.getByLabel("备注", { exact: true }).inputValue()) === "", "撤销备注后输入值未复原");
   const noteDirtyField = page.locator('[data-slot="field-note"] [data-slot="dirty-field"]');
-  assert((await noteDirtyField.getAttribute("data-dirty")) === "false", "恢复后脏标记未清除");
+  assert((await noteDirtyField.getAttribute("data-dirty")) === "false", "撤销后脏标记未清除");
   await shot(page, width + "-public-edit");
-  return "保存入口可见 " + Math.round(saveBox.y) + "px，变脏零位移（字段/策略区/成员区逐像素一致），恢复入口可用";
+  return "保存入口可见 " + Math.round(saveBox.y) + "px，变脏零位移（字段/策略区/成员区逐像素一致），撤销入口可用";
 }
 
 /* W6 ticket 14：公开模型保存与错误回滚回归（1536 一次）——
@@ -1190,7 +1192,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   await ensureModelsSeeded(page, fixtures);
   await goto(page, "/models/public/" + fixtures.publicModelId);
   await page.locator('[data-slot="public-model-page"]').waitFor({ state: "visible", timeout: 8000 });
-  const saveBtn = page.locator('[data-slot="header-save"]').getByRole("button", { name: "保存" }).first();
+  const saveBtn = page.locator('[data-slot="save-bar"]').getByRole("button", { name: "保存" }).first();
 
   await page.route(/\/api\/v1\/public-models\/[^/]+$/, (route) => {
     if (route.request().method() === "PATCH") {
@@ -1211,7 +1213,7 @@ async function assertPublicModelSaveRollback(page, fixtures) {
   assert((await noteDirtyField.getAttribute("data-dirty")) === "true", "保存失败后脏标记丢失");
   await page.unroute(/\/api\/v1\/public-models\/[^/]+$/);
 
-  await page.getByRole("button", { name: "恢复备注" }).click();
+  await page.getByRole("button", { name: "撤销备注" }).click();
   const unique = "矩阵公开模型改名" + Date.now().toString(36);
   await page.getByLabel("名称", { exact: true }).fill(unique);
   await saveBtn.click();
@@ -1447,7 +1449,7 @@ async function assertMemberBoard(page, width, fixtures) {
     await page.waitForTimeout(200);
   }
 
-  // 行内编辑变脏 → 页头摘要联动；恢复全部后摘要回到「所有修改已保存」、值回基线。
+  // 行内编辑变脏 → 页头摘要联动；撤销全部后摘要回到「所有修改已保存」、值回基线。
   const dirtySummary = page.locator('[data-slot="dirty-summary"]').first();
   assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "行内编辑前应显示所有修改已保存");
   const priorityInput = rows.first().locator('input[aria-label="优先级"]');
@@ -1455,10 +1457,10 @@ async function assertMemberBoard(page, width, fixtures) {
   await page.waitForTimeout(250);
   const countText = (await dirtySummary.textContent()) ?? "";
   assert(countText.includes("未保存 1 项"), "页头摘要应显示未保存 1 项，实际「" + countText.trim() + "」");
-  await page.getByRole("button", { name: "恢复全部" }).first().click();
+  await page.getByRole("button", { name: "撤销全部" }).first().click();
   await page.waitForTimeout(250);
-  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "恢复全部后摘要应回到所有修改已保存");
-  assert((await priorityInput.inputValue()) === "1", "恢复后 priority 应回基线值");
+  assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "撤销全部后摘要应回到所有修改已保存");
+  assert((await priorityInput.inputValue()) === "1", "撤销后 priority 应回基线值");
 
   // 加入成员走 AsyncCombobox：打开搜索、按模型名精确过滤、选中即加入左栏。
   const candidateName = fixtures.upstreamModelName + "b";
@@ -1517,9 +1519,9 @@ async function assertMemberBoard(page, width, fixtures) {
     await page.keyboard.press("Escape");
   }
 
-  // 收尾：恢复成员编排（若仍有脏态），保证零脏态离开页面。
+  // 收尾：撤销成员编排（若仍有脏态），保证零脏态离开页面。
   if ((await dirtySummary.textContent())?.includes("未保存")) {
-    await page.getByRole("button", { name: "恢复全部" }).first().click();
+    await page.getByRole("button", { name: "撤销全部" }).first().click();
     await page.waitForTimeout(200);
   }
   assert((await dirtySummary.textContent())?.includes("所有修改已保存"), "成员编排专项结束必须回到零脏态");
@@ -1528,7 +1530,7 @@ async function assertMemberBoard(page, width, fixtures) {
 }
 
 /* W6 ticket 12：登录页专项——三态主题（复用全站 slipstream.theme 存储）、登录框三档
- * 宽度（384/460/576）、密码显隐、错误零位移（错误区固定 h-10 + 字段 aria-invalid +
+ * 宽度（360/400/420，W10 review-14 收窄）、密码显隐、错误零位移（错误区固定 h-10 + 字段 aria-invalid +
  * 失败详情进通知中心）、667×375 横屏免滚可见提交按钮、成功/失败流程回归。
  * 全部跑在未登录的独立上下文里，不污染主矩阵的已登录会话。 */
 async function openLoginContext(width, height) {
@@ -1583,9 +1585,9 @@ async function assertLoginTheme(width, height) {
 
 async function assertLoginWidths() {
   const cases = [
-    { width: 640, height: 900, expect: 384, tier: "基础 384" },
-    { width: 768, height: 1024, expect: 460, tier: "md 460" },
-    { width: 1536, height: 864, expect: 576, tier: "2xl 576" },
+    { width: 640, height: 900, expect: 360, tier: "基础 360" },
+    { width: 768, height: 1024, expect: 400, tier: "md 400" },
+    { width: 1536, height: 864, expect: 420, tier: "2xl 420" },
   ];
   const measured = [];
   for (const item of cases) {
@@ -1598,7 +1600,7 @@ async function assertLoginWidths() {
       measured.push(item.width + "→" + actual);
       assert(
         Math.abs(box.width - item.expect) <= 2,
-        item.width + " 下登录框宽度 " + actual + "px ≠ " + item.tier + "px（user story 32 三档 384/460/576）",
+        item.width + " 下登录框宽度 " + actual + "px ≠ " + item.tier + "px（W10 review-14 三档 360/400/420）",
       );
       await shot(loginPage, "login-width-" + item.width);
     } finally {
@@ -1867,7 +1869,7 @@ async function main() {
   await test("login.theme.667x375", "667×375 横屏登录页三态主题切换可见", () => assertLoginTheme(667, 375));
   await test("login.theme.768", "768 登录页三态主题切换与持久化", () => assertLoginTheme(768, 1024));
   await test("login.theme.1536", "1536 登录页三态主题切换与持久化", () => assertLoginTheme(1536, 864));
-  await test("login.widths", "登录框三档宽度 384/460/576（640/768/1536 实测）", () => assertLoginWidths());
+  await test("login.widths", "登录框三档宽度 360/400/420（640/768/1536 实测，W10 review-14 收窄）", () => assertLoginWidths());
   await test("login.password-toggle", "375 登录页密码显隐切换与 aria-pressed", () => assertLoginPasswordToggle(375));
   await test("login.error-zero-shift", "375 登录失败错误区固定、按钮零位移、字段标红、详情进通知中心", () =>
     assertLoginErrorZeroShift(375, 667));
@@ -1910,7 +1912,7 @@ async function main() {
         await assertSidebar(page, width, height);
         return width < 1024
           ? "汉堡开合正常，主内容 " + width + "px 不被常驻侧栏挤压"
-          : "桌面侧栏常驻且 248↔72 折叠正常";
+          : "桌面侧栏常驻且 240↔64 折叠正常";
       });
       await test("topbar." + label, label + " 顶栏主题/通知/刷新/用户菜单可见可点", async () => {
         await goto(page, "/users");
@@ -1978,7 +1980,7 @@ async function main() {
         await test("public-edit." + label, label + " 公开模型编辑页紧凑布局与脏标记零位移", () =>
           assertPublicModelEdit(page, width, fixtures));
         if (width === 1536) {
-          await test("public-edit.regression", "公开模型保存与错误回滚回归（页头保存）", () =>
+          await test("public-edit.regression", "公开模型保存与错误回滚回归（贴底保存栏）", () =>
             assertPublicModelSaveRollback(page, fixtures));
         }
         // W6 ticket 15：成员编排专项——1536 全量行内编辑 + 大列表预算；375 堆叠 + chip 加入。
@@ -1994,7 +1996,7 @@ async function main() {
           assertFlowSearch(page, width, fixtures));
       }
     }
-    await test("runtime.console", "五档交互无新增 console error / 未捕获异常", () => {
+    await test("runtime.console", "六档交互无新增 console error / 未捕获异常", () => {
       assert(consoleErrors.length === 0, "console/page error：" + consoleErrors.slice(0, 5).join(" | "));
       return "console error 0 条";
     });

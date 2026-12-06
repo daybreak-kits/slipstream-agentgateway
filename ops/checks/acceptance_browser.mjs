@@ -760,7 +760,7 @@ async function main() {
       assert(after.y + after.height >= viewport.height - 80 && after.y + after.height <= viewport.height - 2, "底部按钮必须贴着视口底部，实际 " + JSON.stringify(after));
       await admin.shot("models-upstream-drawer-scrolled");
 
-      // ③ 09 脏标记：字段改动 → 已修改点 + 未保存摘要 + 保存变主按钮；恢复全部后清零并中性禁用。
+      // ③ 09 脏标记：字段改动 → 已修改点 + 未保存摘要 + 保存变主按钮；撤销全部后清零并中性禁用。
       await scroller.evaluate((el) => { el.scrollTop = 0; });
       const nameInput = drawer.locator("input.font-mono").first();
       const originalName = await nameInput.inputValue();
@@ -768,9 +768,9 @@ async function main() {
       await drawer.getByText("已修改", { exact: true }).first().waitFor({ state: "visible", timeout: 5000 });
       assertIncludes(await drawer.innerText(), "未保存 1 项", "未保存摘要");
       assert(!(await save.isDisabled()), "有未保存修改时保存按钮必须可用（主按钮）");
-      await drawer.getByRole("button", { name: "恢复全部", exact: true }).click();
+      await drawer.getByRole("button", { name: "撤销全部", exact: true }).click();
       await admin.page.waitForTimeout(200);
-      assert((await nameInput.inputValue()) === originalName, "恢复全部必须回填基线值");
+      assert((await nameInput.inputValue()) === originalName, "撤销全部必须回填基线值");
       assert(await save.isDisabled(), "干净状态下保存按钮必须中性禁用");
 
       // ④ 冷却互斥：设单次冷却 → 周期模式禁用 + 互斥说明（含截止）→ 唯一解除。
@@ -830,7 +830,7 @@ async function main() {
       await discard.getByRole("button", { name: "放弃修改", exact: true }).click();
       await drawer.waitFor({ state: "hidden", timeout: 5000 });
       admin.assertNoNewErrors(from, "上游模型抽屉");
-      return "大屏 820×900 满高贴右、内容滚动底栏固定、脏标记/恢复、单次与周期互斥+唯一解除、小屏 390 全宽、未保存离开确认";
+      return "大屏 820×900 满高贴右、内容滚动底栏固定、脏标记/撤销、单次与周期互斥+唯一解除、小屏 390 全宽、未保存离开确认";
     } finally {
       await cleanup();
     }
@@ -1173,12 +1173,12 @@ async function main() {
     await admin.page.waitForTimeout(300);
     assert((await admin.page.locator('[data-slot="dirty-count"]').count()) > 0, "修改备注后未出现脏标记计数");
     assertIncludes(await admin.mainText(), "未保存 1 项", "底部脏摘要");
-    await admin.page.getByRole("button", { name: "恢复全部" }).first().click();
+    await admin.page.getByRole("button", { name: "撤销全部" }).first().click();
     await admin.page.waitForTimeout(300);
-    assert((await admin.page.locator('[data-slot="dirty-count"]').count()) === 0, "恢复全部后脏标记未清零");
+    assert((await admin.page.locator('[data-slot="dirty-count"]').count()) === 0, "撤销全部后脏标记未清零");
     admin.assertNoNewErrors(from, "公开模型单页");
     await admin.shot("models-public-page");
-    return "单页三段 + 唯一保存 + 成员行 " + (await chips.count()) + " 行 + 脏标记/恢复";
+    return "单页三段 + 唯一保存 + 成员行 " + (await chips.count()) + " 行 + 脏标记/撤销";
   });
 
   await test("logs.attempts", "日志模型列两行 + 尝试列（N 次尝试 popover / 无链路记录）+ 费用两行", async () => {

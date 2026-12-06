@@ -223,7 +223,7 @@ export function FxSection({
         actions={
           canWrite ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={sync.isPending}
               onClick={() => sync.mutate()}
@@ -365,7 +365,7 @@ export function FxSection({
                     }
                   }}
                 />
-                <Button variant="outline" size="sm" onClick={addRate}>
+                <Button variant="secondary" size="sm" onClick={addRate}>
                   <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加币种
                 </Button>
               </div>

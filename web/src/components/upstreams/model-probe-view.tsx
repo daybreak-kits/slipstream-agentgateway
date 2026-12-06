@@ -1,7 +1,7 @@
 /** 模型探测的展示组件：结果徽章（语义色 + 延迟 + 脱敏错误行）与运行中进度。
  *  纯逻辑/会话状态在 model-probe.ts，本文件只放组件，保证 react-refresh 可用。 */
 
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { ResultCell } from "@/components/ui/table";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -28,7 +28,7 @@ export function ModelProbeBadge({ item }: { item: ProbeOutcome }) {
       data-probe-tone={view.tone}
       primary={
         <>
-          <Badge tone={view.tone}>{view.label}</Badge>
+          <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
           {view.latencyText !== "" ? (
             <span className="tnum text-2xs text-body">{view.latencyText}</span>
           ) : null}
@@ -68,11 +68,11 @@ export function ModelProbeProgress({
         className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-2"
       >
         <span
-          className="block h-full rounded-full bg-info transition-[width]"
+          className="block h-full rounded-full bg-info"
           style={{ width: summary.percent + "%" }}
         />
       </span>
-      <Button variant="ghost" size="dense" onClick={onCancel}>
+      <Button variant="ghost" size="sm" onClick={onCancel}>
         <ACTION_ICONS.clear className="h-3.5 w-3.5" aria-hidden="true" /> 取消测试
       </Button>
     </span>

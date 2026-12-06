@@ -50,7 +50,7 @@ export function ConflictNotice({
       <AlertDescription className="space-y-2">
         <p>{description ?? body}</p>
         {onReload ? (
-          <Button variant="outline" size="sm" onClick={onReload} disabled={reloading}>
+          <Button variant="secondary" size="sm" onClick={onReload} disabled={reloading}>
             {reloading ? "加载中…" : "加载最新内容"}
           </Button>
         ) : null}

@@ -12,7 +12,7 @@ import {
 } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
 import { PageToolbar, SectionCard } from "@/components/governance/panel";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -158,11 +158,11 @@ export function PoliciesTab({
         <div className="ml-auto flex items-center gap-1.5">
           {!editing && canWrite ? (
             <>
-              <Button variant="outline" size="sm" onClick={startRaw}>
+              <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => reset.mutate()}
                 disabled={reset.isPending}
@@ -244,7 +244,7 @@ export function PoliciesTab({
                       next.cors.allow_origins = linesToList(event.target.value);
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
               </Field>
@@ -256,7 +256,7 @@ export function PoliciesTab({
                       next.cors.expose_headers = linesToList(event.target.value);
                     })
                   }
-                  className="min-h-[56px] font-mono text-xs"
+                  className="min-h-14 font-mono text-xs"
                   disabled={!caps.cors.supported || !draft.cors.enabled}
                 />
               </Field>
@@ -431,7 +431,7 @@ export function PoliciesTab({
                       );
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
               </Field>
@@ -445,7 +445,7 @@ export function PoliciesTab({
                       );
                     })
                   }
-                  className="min-h-[72px] font-mono text-xs"
+                  className="min-h-18 font-mono text-xs"
                   disabled={!caps.transformations.supported}
                 />
               </Field>
@@ -511,6 +511,7 @@ export function PoliciesTab({
                   <Field
                     label="attempts（首次之后的尝试次数，1-10）"
                     hint="E16：attempts=2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试。"
+                    required
                   >
                     <Input
                       aria-label="attempts"
@@ -581,6 +582,7 @@ export function PoliciesTab({
                 <Field
                   label="重试状态码（400-599，支持区间）"
                   hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按 attempts 重试；含 4xx 时必须同时启用健康组，否则不能保存（ADR-024 成对规则）。"
+                  required
                 >
                   <RetryCodesField
                     codes={draft.retry.codes ?? []}
@@ -632,7 +634,7 @@ export function PoliciesTab({
                       </SelectContent>
                     </Select>
                   </Field>
-                  <Field label="表达式（可自定义 CEL）">
+                  <Field label="表达式（可自定义 CEL）" required>
                     <Input
                       aria-label="unhealthy_expression"
                       value={draft.health.unhealthy_expression}
@@ -648,6 +650,7 @@ export function PoliciesTab({
                   <Field
                     label="consecutive_failures（>=1）"
                     hint="连续失败几次后驱逐；E16/E17：表达式单独配置不会换组。"
+                    required
                   >
                     <Input
                       aria-label="consecutive_failures"
@@ -730,9 +733,9 @@ export function PoliciesTab({
             <div className="space-y-2">
               <Fact label="基座网关渲染">
                 {config.cors.enabled ? (
-                  <Badge tone="success">已启用</Badge>
+                  <StatusBadge tone="success">已启用</StatusBadge>
                 ) : (
-                  <Badge tone="neutral">未启用（不渲染）</Badge>
+                  <StatusBadge tone="neutral">未启用（不渲染）</StatusBadge>
                 )}
               </Fact>
               <Fact label="允许来源">
@@ -750,9 +753,9 @@ export function PoliciesTab({
             <div className="space-y-2">
               <Fact label="基座网关校验">
                 {config.api_key.enabled ? (
-                  <Badge tone="success">启用 strict</Badge>
+                  <StatusBadge tone="success">启用 strict</StatusBadge>
                 ) : (
-                  <Badge tone="warning">匿名放行</Badge>
+                  <StatusBadge tone="warning">匿名放行</StatusBadge>
                 )}
               </Fact>
               <Fact label="存储与失败响应">

@@ -1,15 +1,21 @@
 import { ChevronDown, Circle, GitBranch, Trophy } from "lucide-react";
 import { useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
+import { StatusBadge } from "@/components/ui/status-badge";
 import type { LogAttemptOut } from "@/generated/contract";
 import { fmtSeconds } from "@/lib/format";
 
 import { attemptFailureSummary } from "./error-summary";
 import { statusTone } from "./format";
+import {
+  attemptResultKind,
+  resultKindLabel,
+  resultKindTone,
+  UNCLASSIFIED_RESULT_LABEL,
+} from "./result-kind";
 import { useLogAttempts } from "./use-log-attempts";
 
 /** 无尝试记录时的统一降级文案（列表、popover、抽屉三处一致）。 */
@@ -25,7 +31,12 @@ function attemptFailed(attempt: LogAttemptOut): boolean {
 
 /** 折叠行错误摘要：最后一次尝试的错误类型/文案压成一行（拼装规则见 error-summary）。 */
 function attemptErrorSummary(attempt: LogAttemptOut): string {
-  return attemptFailureSummary(attempt.status_code, attempt.error_type, attempt.error_message);
+  return attemptFailureSummary(
+    attempt.status_code,
+    attempt.error_type,
+    attempt.error_message,
+    attemptResultKind(attempt),
+  );
 }
 
 /** 显示「上游标志#密钥序号」；序号由服务端归一化，组件不解析 provider ref。 */
@@ -33,6 +44,29 @@ function attemptUpstreamLabel(attempt: LogAttemptOut): string {
   const name = attempt.upstream_name || attempt.upstream_id || "-";
   const seq = attempt.upstream_key_seq;
   return seq === null || seq === undefined ? name : name + "#" + seq;
+}
+
+/**
+ * 每一跳的状态徽章（W13 票 102）：状态码为 0 时显示该跳派生出的结果分类（未命中样例
+ * 显示「未归类」，不再出现旧实现的「无状态」）；有状态码时状态码后跟分类徽章，
+ * 这样「最终成功但过程失败」的请求也能看出是哪一轮因何失败。
+ */
+function AttemptStatusBadges({ attempt }: { attempt: LogAttemptOut }) {
+  const kind = attemptResultKind(attempt);
+  const status = attempt.status_code;
+  if (status === null || status === undefined) {
+    return (
+      <StatusBadge tone={resultKindTone(kind)}>
+        {kind ? resultKindLabel(kind) : UNCLASSIFIED_RESULT_LABEL}
+      </StatusBadge>
+    );
+  }
+  return (
+    <>
+      <StatusBadge tone={attemptTone(status)}>{status}</StatusBadge>
+      {kind ? <StatusBadge tone={resultKindTone(kind)}>{resultKindLabel(kind)}</StatusBadge> : null}
+    </>
+  );
 }
 
 /** 无尝试记录：明确告诉运营者这是数据缺失，不是「没有重试」。 */
@@ -43,24 +77,39 @@ export function NoChainRecord() {
 /**
  * 请求尝试链展示（ticket 04 / ADR-028；W7-D6 收进模型格）：列表 popover 与日志详情
  * 抽屉共用本组件，两处数据都来自 GET /api/v1/logs/{id}/attempts，不各自拼一份。
- * 折叠行给「轮次 · 上游渠道 · 实际模型 · 状态码 · 耗时」；失败轮行首箭头、成功轮行首奖杯，
- * 展开——详情（上游地址、错误类型、开始时间与错误全文）收在展开区，长错误不塞折叠行。
+ * 折叠行给「轮次 · 上游渠道 · 实际模型 · 状态码与结果分类 · 耗时」；失败轮行首箭头、
+ * 成功轮行首奖杯，展开——分类依据、错误全文与上游 ID 收在展开区，长错误不塞折叠行。
  */
 export function RequestAttemptChain({
   attempts,
   totalDurationMs,
+  resultKind,
 }: {
   attempts: LogAttemptOut[];
   /** 行总耗时；缺省时用各次尝试耗时之和。 */
   totalDurationMs?: number;
+  /** 请求级结果分类（日志行的 result_kind）：链头显示，空串不显示。 */
+  resultKind?: string | null;
 }) {
   if (attempts.length === 0) return <NoChainRecord />;
   const totalMs =
     totalDurationMs ?? attempts.reduce((sum, attempt) => sum + (attempt.duration_ms ?? 0), 0);
+  const chainKindLabel = resultKindLabel(resultKind);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-2xs font-medium text-title">路由链</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-2xs font-medium text-title">路由链</p>
+          {chainKindLabel ? (
+            <StatusBadge
+              tone={resultKindTone(resultKind)}
+              data-slot="chain-result-kind"
+              title="请求级结果分类：按根因归类，见 ADR-053"
+            >
+              {chainKindLabel}
+            </StatusBadge>
+          ) : null}
+        </div>
         <p className="text-2xs text-faint">
           总耗时 <span className="tnum text-body">{fmtSeconds(totalMs)}</span>
         </p>
@@ -69,14 +118,11 @@ export function RequestAttemptChain({
         {attempts.map((attempt) => {
           const failed = attemptFailed(attempt);
           const upstreamLabel = attemptUpstreamLabel(attempt);
+          const attemptKind = attemptResultKind(attempt);
           const row = (
             <>
               <span className="font-medium text-title">第 {attempt.attempt} 轮：</span>
-              <Badge tone={attemptTone(attempt.status_code)}>
-                {attempt.status_code === null || attempt.status_code === undefined
-                  ? "无状态"
-                  : attempt.status_code}
-              </Badge>
+              <AttemptStatusBadges attempt={attempt} />
               <span className="text-faint">·</span>
               <span className="text-body" title={attempt.upstream_id || undefined}>
                 {upstreamLabel}
@@ -98,6 +144,16 @@ export function RequestAttemptChain({
                   </span>
                 </>
               )}
+              {failed ? (
+                // 票 102：每一跳直接露出报错原文（折叠行给摘要，展开区给全文）。
+                <span
+                  className="min-w-0 max-w-48 truncate text-danger-text"
+                  data-slot="attempt-error"
+                  title={attempt.error_message || attemptErrorSummary(attempt)}
+                >
+                  {attempt.error_message || attemptErrorSummary(attempt)}
+                </span>
+              ) : null}
               <span className="ml-auto tnum text-body">{fmtSeconds(attempt.duration_ms ?? 0)}</span>
             </>
           );
@@ -116,7 +172,7 @@ export function RequestAttemptChain({
                 >
                   <summary className="flex w-full cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded text-2xs marker:hidden hover:bg-surface-2/60">
                     <ChevronDown
-                      className="absolute -left-[6px] top-1.5 h-3 w-3 bg-surface text-danger transition-transform group-open:rotate-180"
+                      className="absolute -left-1.5 top-1.5 h-3 w-3 bg-surface text-danger transition-transform group-open:rotate-180"
                       aria-hidden="true"
                     />
                     {row}
@@ -125,7 +181,10 @@ export function RequestAttemptChain({
                     data-slot="attempt-detail-body"
                     className="mt-1 rounded-md border border-border bg-surface-2/60 px-2 py-1.5"
                   >
-                    <p className="whitespace-pre-wrap break-all text-2xs text-danger-text">
+                    <p className="text-2xs text-body" data-slot="attempt-result-kind">
+                      {"结果分类：" + (attemptKind ? resultKindLabel(attemptKind) : UNCLASSIFIED_RESULT_LABEL)}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap break-all text-2xs text-danger-text">
                       {"错误：" +
                         (attempt.error_message || attemptErrorSummary(attempt) || "未记录错误详情")}
                     </p>
@@ -138,12 +197,12 @@ export function RequestAttemptChain({
                 <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded text-2xs">
                   {attemptTone(attempt.status_code) === "success" ? (
                     <Trophy
-                      className="absolute -left-[6px] top-1.5 h-3 w-3 bg-surface text-success"
+                      className="absolute -left-1.5 top-1.5 h-3 w-3 bg-surface text-success"
                       aria-hidden="true"
                     />
                   ) : (
                     <Circle
-                      className="absolute -left-[6px] top-1.5 h-3 w-3 bg-surface text-faint"
+                      className="absolute -left-1.5 top-1.5 h-3 w-3 bg-surface text-faint"
                       aria-hidden="true"
                     />
                   )}
@@ -166,10 +225,12 @@ export function RequestAttemptChainPopover({
   eventId,
   attemptsCount,
   totalDurationMs,
+  resultKind,
 }: {
   eventId: string;
   attemptsCount: number;
   totalDurationMs?: number;
+  resultKind?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const attemptsQuery = useLogAttempts(eventId, open);
@@ -180,7 +241,7 @@ export function RequestAttemptChainPopover({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size="dense"
+          size="sm"
           className="h-6 w-auto shrink-0 gap-1 px-1.5 text-info-text"
           data-slot="log-attempts-trigger"
           data-event-id={eventId}
@@ -197,7 +258,7 @@ export function RequestAttemptChainPopover({
       {/* 展开错误全文会把内容撑高：限高在可用空间内滚动，长错误不被裁掉（W7 US 32）。 */}
       <PopoverContent
         align="start"
-        className="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[min(92vw,480px)] overflow-y-auto p-3"
+        className="max-h-[min(70vh,var(--radix-popover-content-available-height))] max-w-[92vw] w-120 overflow-y-auto p-3"
         data-slot="log-attempts-popover"
       >
         {attemptsQuery.isPending ? (
@@ -211,7 +272,11 @@ export function RequestAttemptChainPopover({
             {attemptsQuery.error instanceof Error ? attemptsQuery.error.message : "未知错误"}
           </p>
         ) : (
-          <RequestAttemptChain attempts={attempts} totalDurationMs={totalDurationMs} />
+          <RequestAttemptChain
+            attempts={attempts}
+            totalDurationMs={totalDurationMs}
+            resultKind={resultKind}
+          />
         )}
       </PopoverContent>
     </Popover>

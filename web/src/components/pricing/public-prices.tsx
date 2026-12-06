@@ -223,7 +223,7 @@ export function PublicPricesSection() {
         emptyDescription="公开模型售价由成员上游价加权得出；先新建公开模型并选择成员，这里会自动出现。"
         emptyAction={
           canWritePublicModels ? (
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="secondary" size="sm" asChild>
               <Link to="/models/public/new">新建公开模型</Link>
             </Button>
           ) : undefined

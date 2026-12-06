@@ -6,7 +6,9 @@
 3. UserOut carries key_count (disabled keys included) so the user page stops
    aggregating keys client-side.
 4. has_error=true means "failed request": 4xx/5xx without an error text count
-   too; the response field has_error keeps meaning "an error text exists".
+   too. W13 ticket 101 unified the definition: the response field has_error and
+   the has_error filter are the same predicate (error text, result class, or
+   http_status >= 400), so a 4xx/5xx row now reports has_error=true as well..
 """
 
 from __future__ import annotations
@@ -161,9 +163,11 @@ def test_failed_request_filter_includes_http_errors_without_error_text(
 
     failed = _items_by_id(client.get("/api/v1/logs", params={"has_error": "true"}).json())
     assert set(failed) == {"evt_error_text", "evt_401", "evt_500"}
-    # The response field keeps its original meaning: only an error text is "有错误".
-    assert failed["evt_401"]["has_error"] is False
-    assert failed["evt_500"]["has_error"] is False
+    # W13 ticket 101: the field and the filter are one predicate, so a 4xx/5xx row
+    # is has_error=true even though no adapter error text exists on it.
+    assert failed["evt_401"]["error"] == ""
+    assert failed["evt_401"]["has_error"] is True
+    assert failed["evt_500"]["has_error"] is True
     assert failed["evt_error_text"]["has_error"] is True
 
     clean = _items_by_id(client.get("/api/v1/logs", params={"has_error": "false"}).json())

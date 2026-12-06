@@ -1,12 +1,16 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { AuthFailuresPanel } from "@/components/audits/auth-failures-panel";
 import { DataTable } from "@/components/data-table";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { Input } from "@/components/ui/input";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Sheet,
   SheetContent,
@@ -14,20 +18,25 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
-import { usePermissions } from "@/lib/permissions";
-import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
 import { isoMs } from "@/lib/format";
-import { formatDateTime, useTimezone } from "@/lib/time";
-import { cn } from "@/lib/utils";
 import { ACTION_ICONS } from "@/lib/icons";
+import { withTabParam } from "@/lib/page-tabs";
+import { usePermissions } from "@/lib/permissions";
+import { formatDateTime, useTimezone } from "@/lib/time";
+import { useListUrlState } from "@/lib/use-list-url-state";
+import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
 import type { AuditLog } from "@/types";
-import { PageHeader } from "@/components/layout/page-header";
 
 /**
  * 审计（统一列表规范）：操作者 / 动作按子串筛选 + 统一表列 + 行详情抽屉（detail JSON
  * 美化懒序列化）+ 服务端分页。候选项不再抽样最新 200 条：后端没有 distinct 候选人接口，
  * 子串筛选（actor/action 参数）本身走数据库，直接输入关键词即可。
+ *
+ * W13 票94（规范 8.2 / 13 / 6.7）：视图页签改用统一 TabBar 并写进地址（?tab=auth），
+ * 无 auth_failures:read 时只保留审计视图并清掉不该出现的 tab 参数；筛选、每页条数与
+ * 页码全部写进 URL；筛选条回到上方工具条，已选条件用 FilterTags 汇总、可单删或清空。
  */
 
 /** detail JSON 美化：只在抽屉目标变化时算一次；非 JSON 原样展示。 */
@@ -76,43 +85,84 @@ function AuditDetailDrawer({
 
 export function AuditLogsPage() {
   const { mode: timezone } = useTimezone();
-  const { can } = usePermissions();
+  const { can, isPending: permissionsPending } = usePermissions();
   const canAuthFailures = can("auth_failures:read");
-  const [view, setView] = useState<"audit" | "auth">("audit");
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
-  const [actor, setActor] = useState("");
-  const [action, setAction] = useState("");
-  const [actorDraft, setActorDraft] = useState("");
-  const [actionDraft, setActionDraft] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  // 视图页签写进地址（?tab=auth，默认 audit 不写）：刷新与分享都停在同一个视图。
+  const requestedView = searchParams.get("tab") === "auth" ? "auth" : "audit";
+  const view = requestedView === "auth" && canAuthFailures ? "auth" : "audit";
   const [detailRow, setDetailRow] = useState<AuditLog | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const filtered = actor !== "" || action !== "";
-  const applyFilters = () => {
-    const next = auditFilterValues({ actor: actorDraft, action: actionDraft });
-    setActor(next.actor);
-    setAction(next.action);
-    setPage(0);
+
+  // 无权限深链（?tab=auth 但没有 auth_failures:read）：等权限确定后把参数清掉，
+  // 回落到审计视图；不删参数会让地址栏与画面长期不一致。
+  useEffect(() => {
+    if (permissionsPending) return;
+    if (requestedView !== "auth" || canAuthFailures) return;
+    setSearchParams((current) => withTabParam(current, "audit", "audit"), { replace: true });
+  }, [canAuthFailures, permissionsPending, requestedView, setSearchParams]);
+
+  const setView = (next: "audit" | "auth") => {
+    setSearchParams((current) => withTabParam(current, next, "audit"), { replace: true });
   };
+
+  // 筛选/每页条数/页码全部写进 URL（规范 13）。操作者与动作保留票 53 的交互：
+  // 输入时只改草稿，回车、点「筛选」或离开输入框才应用，避免每敲一个字就发一次请求。
+  const listState = useListUrlState({
+    filterDefaults: { actor: "", action: "" },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
+  const { filters, page, pageSize } = listState;
+  const [actorDraft, setActorDraft] = useState(filters.actor);
+  const [actionDraft, setActionDraft] = useState(filters.action);
+  useEffect(() => {
+    setActorDraft(filters.actor);
+  }, [filters.actor]);
+  useEffect(() => {
+    setActionDraft(filters.action);
+  }, [filters.action]);
+
+  const applyFilters = () => {
+    // 应用时整组写（空值会从地址里删掉），等价于票 53 的 setActor/setAction + 回第一页。
+    listState.setFilters(auditFilterValues({ actor: actorDraft, action: actionDraft }));
+  };
+  const filtered = filters.actor !== "" || filters.action !== "";
+  const activeTags: FilterTag[] = [];
+  if (filters.actor !== "") {
+    activeTags.push({
+      key: "actor",
+      label: "操作者：" + filters.actor,
+      onRemove: () => listState.setFilter("actor", ""),
+    });
+  }
+  if (filters.action !== "") {
+    activeTags.push({
+      key: "action",
+      label: "动作：" + filters.action,
+      onRemove: () => listState.setFilter("action", ""),
+    });
+  }
 
   const { data, isPending, isError, error, refetch } = useQuery({
     enabled: view === "audit" || !canAuthFailures,
     placeholderData: keepPreviousData,
-    queryKey: ["audit-logs", page, pageSize, actor, action],
+    queryKey: ["audit-logs", page, pageSize, filters.actor, filters.action],
     queryFn: () =>
       controlPlane.audits.list({
         pageSize,
-        offset: page * pageSize,
-        ...(actor !== "" ? { actor } : {}),
-        ...(action !== "" ? { action } : {}),
+        offset: listState.offset,
+        ...(filters.actor !== "" ? { actor: filters.actor } : {}),
+        ...(filters.action !== "" ? { action: filters.action } : {}),
       }),
   });
 
+  // 页码越界（删记录、筛选收窄、旧链接）回落到最后一页，而不是停在空页。
+  // 认证失败视图有自己的列表状态：此时不能拿审计数据去改共用的 page 参数。
   useEffect(() => {
-    if (!data) return;
-    const maxPage = Math.max(0, Math.ceil(data.total / pageSize) - 1);
-    if (page > maxPage) setPage(maxPage);
-  }, [data, page, pageSize]);
+    if (view !== "audit" || !data) return;
+    const maxPage = Math.max(1, Math.ceil(data.total / pageSize));
+    if (page > maxPage) listState.setPage(maxPage);
+  }, [data, page, pageSize, listState]);
 
   const openDetail = (row: AuditLog) => {
     setDetailRow(row);
@@ -123,8 +173,8 @@ export function AuditLogsPage() {
     {
       accessorKey: "created_at",
       header: "时间",
-      // 时间列保持左对齐，数字部分用等宽字体（W10 票67）。
-      meta: { className: "tnum" },
+      // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
+      meta: { className: "tnum", sticky: "left", width: "12rem" },
       cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
     },
     { accessorKey: "actor", header: "操作者" },
@@ -155,59 +205,12 @@ export function AuditLogsPage() {
       enableSorting: false,
       meta: { sticky: "right" },
       cell: (c) => (
-        <Button variant="ghost" size="dense" onClick={() => openDetail(c.row.original)}>
+        <Button variant="ghost" size="sm" onClick={() => openDetail(c.row.original)}>
           <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
         </Button>
       ),
     },
   ];
-
-  const tabs = (
-    <div role="tablist" aria-label="审计视图" className="flex shrink-0 gap-1 border-b border-border">
-      <Button
-        type="button"
-        role="tab"
-        aria-selected={view === "audit"}
-        variant="ghost"
-        size="sm"
-        className={cn(
-          "rounded-none border-b-2 px-3",
-          view === "audit"
-            ? "border-primary text-title"
-            : "border-transparent text-faint hover:text-title",
-        )}
-        onClick={() => setView("audit")}
-      >
-        审计日志
-      </Button>
-      {canAuthFailures ? (
-        <Button
-          type="button"
-          role="tab"
-          aria-selected={view === "auth"}
-          variant="ghost"
-          size="sm"
-          className={cn(
-            "rounded-none border-b-2 px-3",
-            view === "auth"
-              ? "border-primary text-title"
-              : "border-transparent text-faint hover:text-title",
-          )}
-          onClick={() => setView("auth")}
-        >
-          认证失败
-        </Button>
-      ) : null}
-    </div>
-  );
-
-  const clearFilters = () => {
-    setActor("");
-    setAction("");
-    setActorDraft("");
-    setActionDraft("");
-    setPage(0);
-  };
 
   return (
     // 票 81 一屏布局：页头、视图页签与筛选行固定在上方；两个视图各占一个填满的面板，
@@ -217,13 +220,24 @@ export function AuditLogsPage() {
         className="shrink-0"
         title="审计日志"
         description={
-          view === "auth" && canAuthFailures
+          view === "auth"
             ? "记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
             : "记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
         }
       />
-      {tabs}
-      {view === "auth" && canAuthFailures ? (
+      {canAuthFailures ? (
+        <TabBar
+          className="shrink-0"
+          ariaLabel="审计视图"
+          items={[
+            { key: "audit", label: "审计日志" },
+            { key: "auth", label: "认证失败" },
+          ]}
+          value={view}
+          onValueChange={(next) => setView(next === "auth" ? "auth" : "audit")}
+        />
+      ) : null}
+      {view === "auth" ? (
         <AuthFailuresPanel />
       ) : (
         <>
@@ -246,14 +260,9 @@ export function AuditLogsPage() {
               onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
               onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
             />
-            <Button variant="outline" size="sm" onClick={applyFilters}>
+            <Button variant="secondary" size="md" onClick={applyFilters}>
               筛选
             </Button>
-            {filtered && (
-              <Button variant="ghost" size="sm" onClick={clearFilters}>
-                清除筛选
-              </Button>
-            )}
             <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
           </div>
 
@@ -267,27 +276,27 @@ export function AuditLogsPage() {
             emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
             emptyDescription={
               filtered
-                ? "换个操作者或动作关键词，或者清除筛选看全部记录。"
+                ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
                 : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
             }
             emptyAction={
               filtered ? (
-                <Button variant="outline" size="sm" onClick={clearFilters}>
+                <Button variant="secondary" size="sm" onClick={() => listState.clearFilters()}>
                   清除筛选
                 </Button>
               ) : undefined
             }
+            filterTags={
+              <FilterTags tags={activeTags} onClearAll={() => listState.clearFilters()} />
+            }
             storageKey="slipstream.cols.audits"
             paging={{
               mode: "server",
-              offset: page * pageSize,
+              offset: listState.offset,
               pageSize,
               total: data?.total ?? 0,
-              onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize)),
-              onPageSizeChange: (size) => {
-                setPage(0);
-                setPageSize(size);
-              },
+              onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+              onPageSizeChange: (size) => listState.setPageSize(size),
             }}
           />
         </>

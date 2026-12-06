@@ -53,7 +53,7 @@ export function PublicStateCell({
       {control.state !== "custom" && control.publicModelId !== null ? (
         <ActionButton
           action={control.publiclyCallable ? "unpublish" : "publish"}
-          size="dense"
+          size="sm"
           disabled={control.disabled || pending}
           title={control.disabled ? control.reason : undefined}
           onClick={() => {
@@ -103,7 +103,7 @@ export function PublicStateBatchButtons({
     <>
       <ActionButton
         action="enable"
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={disabled || mutation.isPending || toPublic.ids.length === 0}
         title={hint(toPublic, "设为公开")}
@@ -113,7 +113,7 @@ export function PublicStateBatchButtons({
       </ActionButton>
       <ActionButton
         action="disable"
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={disabled || mutation.isPending || toInternal.ids.length === 0}
         title={hint(toInternal, "设为隐藏")}

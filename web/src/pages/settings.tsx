@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Coins, KeyRound, Monitor, Moon, Palette, Save, Sun, UserRound } from "lucide-react";
+import { Check, KeyRound, Monitor, Moon, Save, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { roleHint, roleLabel } from "@/components/governance/roles";
@@ -12,11 +12,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TabBar } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { queryOptions } from "@/lib/query-options";
 import { usePermissions } from "@/lib/permissions";
-import { usePreferencesSync, useSavePreferences, useSaveProfile } from "@/lib/settings-ia";
+import {
+  settingsSectionPath,
+  usePreferencesSync,
+  useSavePreferences,
+  useSaveProfile,
+} from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { controlPlane } from "@/lib/control-plane";
@@ -24,10 +30,10 @@ import { PageHeader } from "@/components/layout/page-header";
 
 type SectionKey = "profile" | "theme" | "spend";
 
-const SECTIONS: Array<{ key: SectionKey; label: string; icon: typeof UserRound }> = [
-  { key: "profile", label: "个人资料", icon: UserRound },
-  { key: "theme", label: "主题", icon: Palette },
-  { key: "spend", label: "我的花费", icon: Coins },
+const SECTIONS: Array<{ key: SectionKey; label: string }> = [
+  { key: "profile", label: "个人资料" },
+  { key: "theme", label: "主题" },
+  { key: "spend", label: "我的花费" },
 ];
 
 const THEME_OPTIONS: Array<{ value: Theme; label: string; hint: string; icon: typeof Sun }> = [
@@ -70,7 +76,7 @@ function ProfileSection() {
           hint="未取得登录身份"
           className="md:col-span-3 xl:col-span-6"
         >
-          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
             重试
           </Button>
         </SettingsTile>
@@ -85,26 +91,31 @@ function ProfileSection() {
     <SettingsGrid>
       <SettingsTile title="显示名" hint="用于顶栏与操作记录，保存后立即生效。">
         <Input
-          className="h-8"
           value={name}
           onChange={(event) => setName(event.target.value)}
           maxLength={255}
           aria-label="显示名"
         />
         <Button
-          size="sm"
+          size="md"
           variant="primary"
-          disabled={!dirty || saveProfile.isPending}
+          disabled={!dirty}
+          loading={saveProfile.isPending}
+          loadingLabel="保存中…"
           onClick={() =>
             saveProfile.mutate(trimmed, {
               onSuccess: () =>
                 toast.success("个人资料已保存", { description: "新的显示名已同步到顶栏" }),
-              onError: (error) => toast.error("保存失败", { description: error.message }),
+              onError: (error) =>
+                toast.error("保存失败", {
+                  description: error.message,
+                  action: { label: "重试", onClick: () => saveProfile.mutate(trimmed) },
+                }),
             })
           }
         >
           <Save className="h-3.5 w-3.5" />
-          {saveProfile.isPending ? "保存中…" : "保存"}
+          保存
         </Button>
         {!dirty && (
           <p className="text-2xs text-faint">
@@ -126,7 +137,7 @@ function ProfileSection() {
         hint="验证当前口令后设置新口令；保存后其他设备的会话全部吊销，当前会话保留。"
       >
         <p className="text-2xs text-faint">口令不会回显；改密与顶栏用户菜单是同一对话框。</p>
-        <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
+        <Button size="sm" variant="secondary" onClick={() => setPasswordOpen(true)}>
           <KeyRound className="h-3.5 w-3.5" />
           修改密码
         </Button>
@@ -181,7 +192,10 @@ function ThemeSection() {
         onSuccess: () =>
           toast.success("主题已保存", { description: "已写入用户设置，换浏览器登录仍生效" }),
         onError: (error) =>
-          toast.error("主题已在本机生效，但保存到用户设置失败", { description: error.message }),
+          toast.error("主题已在本机生效，但保存到用户设置失败", {
+            description: error.message,
+            action: { label: "重试", onClick: () => save.mutate({ ...prefs.preferences, theme: next }) },
+          }),
       },
     );
   };
@@ -202,7 +216,7 @@ function ThemeSection() {
             key={option.value}
             value={option.value}
             className={cn(
-              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-border bg-surface p-3 text-left shadow-card transition-colors hover:bg-surface-2",
+              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:bg-surface-2",
               "data-[state=on]:border-primary data-[state=on]:bg-primary-soft",
             )}
           >
@@ -260,7 +274,7 @@ function SpendSection() {
           <p className="text-2xs text-danger-text">
             花费加载失败：{spend.error?.message ?? "没有账单权限"}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void spend.refetch()}>
+          <Button variant="secondary" size="sm" onClick={() => void spend.refetch()}>
             重试
           </Button>
         </SettingsTile>
@@ -336,6 +350,21 @@ function SpendSection() {
   );
 }
 
+/**
+ * 用户设置子导航（规范 8.2）：统一页签条，固定一行、不换行不横向滚动。
+ */
+export function SettingsTabs({ activeKey }: { activeKey: SectionKey }) {
+  const navigate = useNavigate();
+  return (
+    <TabBar
+      ariaLabel="用户设置子导航"
+      items={SECTIONS.map(({ key, label }) => ({ key, label }))}
+      value={activeKey}
+      onValueChange={(key) => navigate(settingsSectionPath(key))}
+    />
+  );
+}
+
 /** 用户设置：个人资料 / 主题 / 我的花费（票 63：连接密钥归连接密钥页，通知/简介删除）。 */
 export function SettingsPage() {
   const { section } = useParams<{ section?: string }>();
@@ -345,28 +374,7 @@ export function SettingsPage() {
     <div className="space-y-4">
       <PageHeader title="用户设置" description="只影响你自己的账号与浏览器。" />
 
-      <nav
-        aria-label="用户设置子导航"
-        className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
-      >
-        {SECTIONS.map((item) => (
-          <NavLink
-            key={item.key}
-            to={"/settings/" + item.key}
-            className={({ isActive }) =>
-              cn(
-                "flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-2sm transition-colors",
-                isActive || active.key === item.key
-                  ? "bg-primary-soft font-medium text-primary"
-                  : "text-body hover:bg-surface-2 hover:text-title",
-              )
-            }
-          >
-            <item.icon className="h-3.5 w-3.5" />
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+      <SettingsTabs activeKey={active.key} />
 
       {active.key === "profile" && <ProfileSection />}
       {active.key === "theme" && <ThemeSection />}

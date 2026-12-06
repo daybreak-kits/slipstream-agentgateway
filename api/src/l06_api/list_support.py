@@ -17,18 +17,30 @@ Configuration tables use an exact count.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
 from l04_repo.paging import fetch_page as fetch_page
+from l04_repo.query import contains_ci, keyword_clause
 
-__all__ = ["CappedCount", "fetch_page"]
+# contains_ci / keyword_clause live in l04_repo.query because l05_service.list_facets
+# builds the same clauses for the filter-count queries; re-exported here so the list
+# endpoints keep importing their list plumbing from one module.
+__all__ = [
+    "CappedCount",
+    "FilterCountGroupOut",
+    "FilterCountsOut",
+    "contains_ci",
+    "fetch_page",
+    "filter_counts_payload",
+    "keyword_clause",
+]
 
 T = TypeVar("T")
 
@@ -112,24 +124,6 @@ def order_by_stable(
     return statement.order_by(closed_last.asc(), primary, tie)
 
 
-def contains_ci(column: Any, needle: str) -> Any:
-    """Case-insensitive literal substring match, identical on SQLite and PostgreSQL.
-
-    SQLAlchemy compiles ilike to lower(col) LIKE lower(?) on SQLite and ILIKE on
-    PostgreSQL; the escape makes % / _ / backslash literal in the user's text.
-    """
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return column.ilike(f"%{escaped}%", escape="\\")
-
-
-def keyword_clause(columns: Sequence[Any], q: str) -> Any | None:
-    """OR the configured search columns; None when q is blank."""
-    needle = (q or "").strip()
-    if not needle:
-        return None
-    return or_(*[contains_ci(column, needle) for column in columns])
-
-
 def exact_count(session: Session, statement: Select) -> CappedCount:
     """Exact total for a small configuration table."""
     window = statement.order_by(None).limit(None).offset(None)
@@ -152,3 +146,51 @@ def envelope(
         "total_capped": count.capped,
         "next_offset": offset + limit if has_more else None,
     }
+
+
+#: Counts key of the "all" option of a filter dimension - the bucket that answers
+#: "no condition on this dimension". It matches SELECT_ALL_VALUE in the web
+#: client (lib/select-sentinels.ts) so wire and UI share one vocabulary, and it
+#: cannot collide with a real value (statuses are words, a custom role key is a
+#: plain [a-z][a-z0-9_]* word).
+FILTER_COUNT_ALL_KEY = "__all__"
+
+
+def filter_counts_payload(total: int, by_option: Mapping[str, int]) -> dict[str, int]:
+    """Wire counts for one filter dimension: the "all" bucket plus every option.
+
+    l05_service.list_facets measures a dimension into FacetCounts(total, by_option)
+    and deliberately keeps the "all" bucket unnamed; this is the one place the wire
+    key comes from, so the list endpoints cannot invent different spellings for the
+    same bucket (ADR-053 / spec 6.7). Options measured as zero stay in the dict.
+    """
+    return {FILTER_COUNT_ALL_KEY: total, **by_option}
+
+
+class FilterCountGroupOut(BaseModel):
+    """One finite-set filter dimension and its per-option hit counts.
+
+    The key names the dimension (upstreams/keys: enabled or status; users: status
+    or role; logs: status), and "counts" maps the option value the console sends
+    back - the "all" entry included - to the number of rows the list returns when
+    only that option is selected. Each number is measured with the list's other
+    filters applied and the dimension's own condition dropped, so two dimensions
+    can be read together without contradicting each other (ADR-053 / spec 6.7).
+    """
+
+    key: str
+    counts: dict[str, int]
+
+
+class FilterCountsOut(BaseModel):
+    """Per-option hit counts for the finite-set filters of one list endpoint.
+
+    Counts are a separate answer to a separate question ("what would each option
+    give?") and are fetched apart from the page so they can never delay or
+    reshape the list (W13 ticket 103, ADR-053). An empty groups list means the
+    counts are unknown - the log list answers that way once its total hits the
+    10000 cap - and the console then hides the numbers instead of showing a zero
+    it did not measure (spec 6.7).
+    """
+
+    groups: list[FilterCountGroupOut]

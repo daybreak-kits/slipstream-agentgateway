@@ -176,7 +176,7 @@ export function ModelsDevBindDialog({
           ) : candidates.isError ? (
             <div className="space-y-2 py-4 text-center text-2sm">
               <p className="text-danger-text">搜索失败：{candidates.error.message}</p>
-              <Button variant="outline" size="sm" onClick={() => void candidates.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void candidates.refetch()}>
                 重试
               </Button>
             </div>

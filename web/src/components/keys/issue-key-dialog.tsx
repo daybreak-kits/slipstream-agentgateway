@@ -150,7 +150,7 @@ export function IssueKeyDialog({
           </div>
           <SaveSlowHint pending={issue.isPending} />
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose} disabled={issue.isPending}>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={issue.isPending}>
               取消
             </Button>
             <Button onClick={submit} disabled={issue.isPending || !targetId}>

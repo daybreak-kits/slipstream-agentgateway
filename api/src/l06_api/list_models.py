@@ -308,9 +308,13 @@ class LogItemOut(BaseModel):
     cache_ratio: float | None
     throughput_tps: float | None
     is_stream: bool
+    #: 失败请求标记：与列表的 has_error 筛选同一谓词（报错原文非空、结果分类非空、
+    #: 响应状态 ≥ 400 三者任一；W13 票 101 统一），4xx/5xx 无适配器原文也为 true。
     has_error: bool
     has_payload: bool
     error: str
+    #: 结果分类（ADR-053）：timeout / client_abort / upstream_error，空串是不归类。
+    result_kind: str
     attempts_count: int
     has_attempts: bool
     last_failure_status: int | None

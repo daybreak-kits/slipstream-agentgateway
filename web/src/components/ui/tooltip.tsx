@@ -64,8 +64,10 @@ const TooltipContent = React.forwardRef<
       <TooltipPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
+        data-slot="floating-layer"
         className={cn(
-          "z-[var(--z-popover)] rounded-md border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] px-3 py-1.5 text-xs leading-snug text-[var(--tooltip-fg)] shadow-pop animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-tooltip-content-transform-origin)]",
+          // 气泡提示是最上层浮层：tooltip 档层级（规范 5.4），轻浮层用中档阴影。
+          "z-[var(--z-tooltip)] rounded-md border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] px-3 py-1.5 text-xs leading-snug text-[var(--tooltip-fg)] shadow-md animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-tooltip-content-transform-origin)]",
           clampClass ? "max-w-70" : undefined,
           className,
         )}

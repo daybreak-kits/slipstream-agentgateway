@@ -4,6 +4,8 @@ import { toast } from "@/lib/notify";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { fmtInt, fmtMoney, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
 import type { PlaygroundUsage } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
@@ -206,7 +208,11 @@ async function copyText(text: string) {
     await navigator.clipboard.writeText(text);
     toast.success("已复制到剪贴板");
   } catch {
-    toast.error("复制失败", { description: "浏览器拒绝写入剪贴板，请手动选中复制" });
+    // 规范 10.2：错误提示带一个动作；写剪贴板可以原样重来，所以给「重试」。
+    toast.error("复制失败", {
+      description: "浏览器拒绝写入剪贴板，请手动选中复制",
+      action: { label: "重试", onClick: () => void copyText(text) },
+    });
   }
 }
 
@@ -258,53 +264,50 @@ export function MessageList({
               {!isUser && message.usage && !message.streamed ? (
                 <Badge tone="neutral">整段</Badge>
               ) : null}
-              {message.stopped ? <Badge tone="warning">已停止</Badge> : null}
-              {streaming ? <Badge tone="primary">生成中</Badge> : null}
+              {message.stopped ? <StatusBadge tone="warning">已停止</StatusBadge> : null}
+              {streaming ? <StatusBadge tone="info">生成中</StatusBadge> : null}
               {message.attachments?.length ? (
                 <Badge tone="neutral">{message.attachments.length} 个附件</Badge>
               ) : null}
               {message.requestId ? (
                 <span
-                  className="max-w-40 truncate font-mono text-[10px] text-faint"
+                  className="max-w-40 truncate font-mono text-2xs text-faint"
                   title={message.requestId}
                 >
                   请求编号 {message.requestId.slice(0, 12)}
                 </span>
               ) : null}
               <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   className="h-7 w-7"
                   title="复制这条消息"
                   aria-label="复制这条消息"
                   onClick={() => void copyText(message.content)}
                 >
                   <Copy className="h-3.5 w-3.5" />
-                </Button>
+                </IconButton>
                 {!streaming ? (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7"
                     title={isUser ? "重试这条消息" : "重新生成"}
                     aria-label={isUser ? "重试这条消息" : "重新生成"}
                     onClick={() => onRetryMessage(message)}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                  </Button>
+                  </IconButton>
                 ) : null}
                 {!streaming ? (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7 text-danger-text"
                     title="删除这条消息"
                     aria-label="删除这条消息"
                     onClick={() => onDeleteMessage(message)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  </IconButton>
                 ) : null}
               </div>
             </div>
@@ -345,6 +348,17 @@ export function MessageList({
               <div className="flex w-full items-start gap-1.5 rounded-md border border-danger/40 bg-danger-soft px-2.5 py-1.5 text-2xs text-danger-text">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span className="break-words">{message.error}</span>
+                {!streaming ? (
+                  // 规范 10.2：就地错误已带原因，再给一个「重试」动作，页面不再弹重复 toast。
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="ml-auto shrink-0"
+                    onClick={() => onRetryMessage(message)}
+                  >
+                    重试
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 

@@ -100,7 +100,7 @@ export function ModelDialog({
                 <Button
                   key={level}
                   size="sm"
-                  variant={thinkingMode === level ? "primary" : "outline"}
+                  variant={thinkingMode === level ? "primary" : "secondary"}
                   className="h-7 px-2 text-2xs"
                   onClick={() => onThinkingModeChange(level)}
                 >

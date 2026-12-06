@@ -15,17 +15,19 @@ from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l04_repo.repository import UPSTREAM_REPO
-from l05_service import auth, auto_public, crud, model_test, upstream_ops
+from l05_service import auth, auto_public, crud, list_facets, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import UpstreamOut
 from l06_api.list_support import (
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
-    keyword_clause,
+    filter_counts_payload,
     order_by_stable,
     parse_sort,
 )
@@ -181,10 +183,7 @@ def list_upstreams(
         order=order,
     )
     strict_sort = bool((sort or "").strip() or (order or "").strip())
-    statement = select(UpstreamORM)
-    clause = keyword_clause([UpstreamORM.name, UpstreamORM.alias, UpstreamORM.base_url], q)
-    if clause is not None:
-        statement = statement.where(clause)
+    statement = select(UpstreamORM).where(*list_facets.upstream_filters(q))
     if enabled is not None:
         statement = statement.where(UpstreamORM.enabled.is_(enabled))
     count = exact_count(session, statement)
@@ -204,6 +203,32 @@ def list_upstreams(
             limit=limit,
             offset=off,
         )
+    )
+
+
+@router.get(
+    "/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("upstreams:read"))],
+)
+def upstream_filter_counts(
+    session: Session = Depends(session_of),
+    q: str = "",
+) -> FilterCountsOut:
+    """Per-status hit counts for the upstream list (W13 ticket 103).
+
+    The counting SQL lives in l05_service.list_facets: q is the only other filter
+    this list has, so it stays applied while the status condition is dropped.
+    Declared before the parametrized routes so "filter-counts" is never read as an
+    upstream id.
+    """
+    counts = list_facets.upstream_enabled_counts(session, q=q)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
     )
 
 

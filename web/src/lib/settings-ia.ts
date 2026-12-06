@@ -10,6 +10,18 @@ import type { ConnectionInfo, UserPreferences } from "@/types";
 /** ticket 16：用户设置 / 运营设置的数据层，读写既有用户平台接口。 */
 
 export const CONNECTION_QUERY_KEY = ["settings", "connection"] as const;
+
+/**
+ * 两个设置页的页签地址（票 96，规范 8.2）：子导航改用统一页签原语后，地址形状不变。
+ * 页签换 URL 只走这两个函数，测试与路由表共用同一份定义。
+ */
+export function settingsSectionPath(key: string): string {
+  return "/settings/" + key;
+}
+
+export function opsSettingsSectionPath(key: string): string {
+  return "/ops-settings/" + key;
+}
 export const ADDRESSES_QUERY_KEY = ["settings", "addresses"] as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

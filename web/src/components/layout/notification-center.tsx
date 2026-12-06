@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
@@ -72,7 +73,7 @@ export function NotificationRow({
       <button
         type="button"
         onClick={() => onOpen?.(item)}
-        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />
@@ -142,9 +143,8 @@ export function NotificationCenter() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
+        <IconButton
           variant="ghost"
-          size="icon"
           className="relative"
           title={unread > 0 ? "通知（" + unread + " 条未读）" : "通知"}
           aria-label={unread > 0 ? "通知，未读 " + unread + " 条" : "通知"}
@@ -155,7 +155,7 @@ export function NotificationCenter() {
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}
-        </Button>
+        </IconButton>
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -172,7 +172,7 @@ export function NotificationCenter() {
               <button
                 type="button"
                 onClick={() => markAllNotificationsRead(all.map((item) => item.id))}
-                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover"
               >
                 全部已读
               </button>
@@ -194,7 +194,7 @@ export function NotificationCenter() {
                 aria-pressed={filter === entry.value}
                 onClick={() => setFilter(entry.value)}
                 className={cn(
-                  "rounded-control px-2 py-1 text-2xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  "rounded-control px-2 py-1 text-2xs font-medium transition-colors",
                   filter === entry.value
                     ? "bg-primary-soft text-primary"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-title",
@@ -212,7 +212,7 @@ export function NotificationCenter() {
           <div className="space-y-2 px-3 py-8 text-center">
             <p className="text-2sm text-title">通知加载失败</p>
             <p className="text-2xs text-faint">{notifications.error.message}</p>
-            <Button variant="outline" size="sm" onClick={() => void notifications.refetch()}>
+            <Button variant="secondary" size="sm" onClick={() => void notifications.refetch()}>
               重试
             </Button>
           </div>
@@ -227,7 +227,7 @@ export function NotificationCenter() {
                 : "切回「全部」看看其他分类，或者刷新一次。"}
             </p>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => (all.length === 0 ? void notifications.refetch() : setFilter("all"))}
             >

@@ -15,11 +15,15 @@
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
  *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
  *   G-19       功能图标只从唯一登记的 lucide-react 导入（已知图标库黑名单 + 裸包名 icon/feather 启发式 + package.json 依赖过滤）、web/src 无自写 <svg>（规范 7.11；见第 12 节）
- * 未拦的编号（G-01、G-02、G-03）与存量基线见 DESIGN.md 第 20 节。
+ *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）
+ *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
+ *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
+ *   残留清理   阴影只用三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104）
+ *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 ops/checks/ui_size_mixing_baseline.json）
  *
  * 用法：node scripts/check-ui-foundation.mjs
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -178,14 +182,14 @@ check("index.css：shadcn 别名层（bg-background/foreground/…/ring 全部�
   expect(/@theme inline\s*\{/.test(css), "@theme inline 的 inline 不能省（否则深色拿不到覆盖）");
 });
 
-check("index.css：圆角两套标尺（control/card/badge + shadcn 四档）", () => {
+check("index.css：圆角（规范 5.1）徽章 4 / 控件 6 / 卡片 12 + shadcn 四档", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--radius-control: 8px;",
+      "--radius-control: 6px;",
       "--radius-card: 12px;",
-      "--radius-badge: 6px;",
+      "--radius-badge: 4px;",
       "--radius-sm: 6px;",
       "--radius-md: 8px;",
       "--radius-lg: 12px;",
@@ -195,36 +199,62 @@ check("index.css：圆角两套标尺（control/card/badge + shadcn 四档）", 
   );
 });
 
-check("index.css：阴影两档 shadow-card / shadow-pop", () => {
+check("index.css：阴影三档（规范 5.3）sm 可拖拽 / md 下拉·气泡·菜单 / lg 弹窗·抽屉·toast", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px -18px rgba(17, 24, 39, 0.28);",
-      "--shadow-pop: 0 18px 40px -20px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.06);",
+      "--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);",
+      "--shadow-md: 0 8px 24px -18px rgb(15 23 42 / 0.28), 0 2px 6px rgb(15 23 42 / 0.06);",
+      "--shadow-lg: 0 18px 40px -20px rgb(15 23 42 / 0.35), 0 2px 8px rgb(15 23 42 / 0.06);",
     ],
     "阴影",
   );
+  expect(!css.includes("--shadow-card"), "shadow-card 已下线：页面内卡片用边框（规范 5.3 / 7.8）");
+  expect(!css.includes("--shadow-pop"), "shadow-pop 已下线：按浮层档拆成 md / lg（规范 5.3）");
 });
 
-check("index.css：字号四档 + metric 20 + h1 22（14px 基准，最小 12px）", () => {
+check("阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）", () => {
+  // 两个回潮点：shadow-xs 是 Tailwind 第四档阴影（规范只留 sm/md/lg）；原语自己画
+  // focus-visible:ring / 用 outline-hidden 压掉全局外描边，会让焦点环在页面间不一致。
+  const css = read("src/index.css");
+  expect(!css.includes("shadow-xs"), "index.css 不得定义第四档阴影 shadow-xs（规范 5.3）");
+  const legacy = [];
+  for (const file of sourceFiles()) {
+    if (/\.test\.tsx?$/.test(file)) continue; // 测试用负向断言盯着这些类名，不算实现
+    const body = readFileSync(file, "utf8");
+    const hits = [];
+    if (/\bshadow-xs\b/.test(body)) hits.push("shadow-xs");
+    if (/focus-visible:outline-(?:hidden|none)/.test(body)) hits.push("focus-visible:outline-hidden/none");
+    if (/focus-visible:ring-/.test(body)) hits.push("focus-visible:ring-*");
+    if (hits.length > 0) legacy.push(rel(file) + "（" + hits.join("、") + "）");
+  }
+  expect(
+    legacy.length === 0,
+    "焦点环交给 index.css 全局 :focus-visible（2px 外描边、offset 2px），原语不得再自画或压掉：" + legacy.join("；"),
+  );
+});
+
+check("index.css：字号（规范 3.2）2xs 12/16、正文 14/22、标题 24/32", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
       "--text-2xs: 12px;",
-      "--text-2xs--line-height: 18px;",
+      "--text-2xs--line-height: 16px;",
       "--text-2sm: 13px;",
       "--text-2sm--line-height: 20px;",
+      "--text-sm--line-height: 22px;",
       "--text-metric: 20px;",
       "--text-metric--line-height: 28px;",
-      "--text-h1: 22px;",
-      "--text-h1--line-height: 30px;",
+      "--text-h1: 24px;",
+      "--text-h1--line-height: 32px;",
     ],
     "字号",
   );
-  expect(!/--text-sm:\s*\d/.test(css), "不得覆盖内置 text-sm（14/20），旧规范要求只加档");
-  expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16）");
+  // text-2xs 就是规范的 text-xs 12/16（类名保留，映射写在 DESIGN.md 第 2 节）。
+  expect(!/--text-sm:\s*\d/.test(css), "只覆盖 text-sm 行高 22，不改内置字号 14");
+  expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16），text-2xs 已对齐同一值");
 });
 
 check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () => {
@@ -238,30 +268,67 @@ check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () 
 });
 
 check(
-  "index.css：z-index 五档（sticky/topbar/popover/modal/toast；popover 高于 modal：Dialog 内下拉需浮在遮罩上，W6 验收修复）",
+  "index.css：z-index（规范 5.4）sticky 10 / dropdown 40 / overlay 50 / modal 60 / toast 70 / tooltip 80",
   () => {
     const css = read("src/index.css");
     includesAll(
       css,
       [
         "--z-sticky: 10;",
-        "--z-topbar: 30;",
-        "--z-modal: 50;",
-        "--z-popover: 60;",
+        "--z-dropdown: 40;",
+        "--z-overlay: 50;",
+        "--z-modal: 60;",
         "--z-toast: 70;",
+        "--z-tooltip: 80;",
       ],
       "z-index",
+    );
+    expect(!css.includes("--z-popover"), "z-popover 已按规范 5.4 改名 --z-dropdown");
+    expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-slot=\"modal-layer\" 认（Radix 气泡内容也带 role=dialog）");
+    // 弹窗内浮层（W6 实测被遮罩拦点击）：Radix 把这些浮层 Portal 到 body，
+    // 基础层级 dropdown 40 < overlay 50，打开弹窗期间必须抬到工具提示档。
+    expect(
+      css.includes('body:has([data-slot="modal-layer"]) [data-slot="floating-layer"]') &&
+        /body:has\(\[data-slot="modal-layer"\]\) \[data-slot="floating-layer"\] \{\s*z-index: var\(--z-tooltip\);/.test(
+          css,
+        ),
+      "弹窗内浮层必须抬到 --z-tooltip（否则遮罩 50 / 弹窗 60 会拦住点击）",
+    );
+    expect(
+      /html \[data-sonner-toaster\] \{[^}]*z-index: var\(--z-toast\);/.test(css),
+      "提示层收归 --z-toast 70（sonner 自带 999999999 会把提示压在工具提示之上）",
     );
   },
 );
 
-check("index.css：动效 fade-up / fade-in（keyframes 在 @theme 内）", () => {
+check("index.css：焦点描边不做颜色过渡（规范 7.3 / 15.2 / 16.2）", () => {
+  const css = read("src/index.css");
+  // transition-colors 的默认列表包含 outline-color，而 outline-color 的初值是 currentColor：
+  // 静止态不写 outline-color 时，键盘聚焦的头 150ms 描边会从文字色渐变到 --ring
+  // （primary 按钮文字是白色，等于聚焦瞬间看不到描边）。
+  expect(
+    /:where\([^)]*button[^)]*\) \{\s*outline-color: var\(--focus-ring\);/.test(css),
+    "静止态把 outline-color 定成 --focus-ring（否则聚焦瞬间描边从文字色渐变 150ms）",
+  );
+  expect(
+    /:focus-visible \{\s*outline: 2px solid var\(--focus-ring\);\s*outline-offset: 2px;/.test(css),
+    ":focus-visible 画 2px --ring 外描边、偏移 2px（规范 15.2）",
+  );
+});
+
+check("index.css：动效三档时长 + 标准/退场曲线 + fade-up/fade-in（规范 16.1）", () => {
   const css = read("src/index.css");
   includesAll(
     css,
     [
-      "--animate-fade-up: fade-up 200ms ease-out both;",
-      "--animate-fade-in: fade-in 200ms ease-out both;",
+      "--motion-micro: 150ms;",
+      "--motion-standard: 200ms;",
+      "--motion-emphasis: 300ms;",
+      "--motion-exit: 140ms;",
+      "--ease-standard: cubic-bezier(0.2, 0, 0, 1);",
+      "--ease-exit: ease-in;",
+      "--animate-fade-up: fade-up var(--motion-standard) var(--ease-standard) both;",
+      "--animate-fade-in: fade-in var(--motion-standard) var(--ease-standard) both;",
       "@keyframes fade-up",
       "@keyframes fade-in",
     ],
@@ -271,7 +338,8 @@ check("index.css：动效 fade-up / fade-in（keyframes 在 @theme 内）", () =
 
 check("index.css：布局宽度 + base 层（placeholder/autofill/光标/选区）", () => {
   const css = read("src/index.css");
-  includesAll(css, ["--width-sidebar: 248px;", "--width-sidebar-collapsed: 72px;"], "侧栏宽度");
+  // 规范 14.2：≥1024 侧栏 240 展开可收起，768–1023 图标栏 64。
+  includesAll(css, ["--width-sidebar: 240px;", "--width-sidebar-collapsed: 64px;"], "侧栏宽度");
   includesAll(
     css,
     ["input::placeholder", "-webkit-autofill", "cursor: pointer;", "::selection", "svg text"],
@@ -332,12 +400,10 @@ check("Sidebar：主导航带 aria-label 与折叠态可读名称", async () => 
   const html = render(createElement(Sidebar, { collapsed: true }));
   expect(html.includes('aria-label="主导航"'), "导航必须有 aria-label=主导航");
   expect(/title="[^"]+"/.test(html), "折叠态导航项必须有 title 兜底");
-  expect(
-    html.includes("w-18") || html.includes("--width-sidebar-collapsed"),
-    "折叠态宽度必须是 72px 档",
-  );
+  expect(html.includes("w-sidebar-collapsed"), "折叠态宽度必须走 w-sidebar-collapsed（64px）");
+  expect(!html.includes("w-18"), "折叠态不得再写死 w-18（72px 的间距档，不是侧栏 token）");
   const expanded = render(createElement(Sidebar, { collapsed: false }));
-  expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（248px）");
+  expect(expanded.includes("w-sidebar"), "展开态宽度必须走 w-sidebar（240px）");
 });
 
 check("Button：默认变体是 primary（不是 secondary）", async () => {
@@ -348,15 +414,21 @@ check("Button：默认变体是 primary（不是 secondary）", async () => {
   expect(!html.includes("bg-surface-2"), "默认按钮不得退化为 secondary 底");
 });
 
-check("Button：控件高度阶梯 28/32/36/40/44", async () => {
+check("Button：控件高度阶梯（规范 4.2）sm 32 / md 36 / lg 40 + 图标按钮 36×36", async () => {
   const { Button } = await load("/src/components/ui/button.tsx");
+  const { IconButton } = await load("/src/components/ui/icon-button.tsx");
   const heightOf = (size) => render(createElement(Button, { size }, "x"));
-  expect(heightOf("dense").includes("h-7"), "dense 必须是 28（h-7）");
   expect(heightOf("sm").includes("h-8"), "sm 必须是 32（h-8）");
   expect(heightOf("md").includes("h-9"), "md 必须是 36（h-9）");
-  expect(heightOf("default").includes("h-10"), "default 必须是 40（h-10）");
-  expect(heightOf("lg").includes("h-11"), "lg 必须是 44（h-11）");
-  expect(/h-10[^"]*w-10|w-10[^"]*h-10/.test(heightOf("icon")), "icon 必须是 40×40");
+  expect(heightOf("lg").includes("h-10"), "lg 必须是 40（h-10）");
+  // 规范 5.3：阴影只给浮层与可拖拽对象，按钮（含主按钮与危险按钮）不投影。
+  expect(!heightOf("md").includes("shadow-"), "按钮不投影（规范 5.3 / 7.2）");
+  const icon = render(
+    createElement(IconButton, { "aria-label": "刷新" }, createElement("span", null, "x")),
+  );
+  expect(/h-9[^"]*w-9|w-9[^"]*h-9/.test(icon), "图标按钮必须 36×36（h-9 w-9）");
+  expect(icon.includes('aria-label="刷新"'), "图标按钮必须带可读名称（规范 7.2 / 19.2）");
+  expect(icon.includes('title="刷新"'), "图标按钮 title 缺省跟随 aria-label");
 });
 
 check("Empty：图标圆底 + 标题 + 说明 + 动作", async () => {
@@ -383,7 +455,7 @@ check("Empty：旧 text 调用仍渲染标题（兼容既有页面）", async ()
   expect(html.includes("暂无数据"), "text 兼容属性必须仍渲染");
 });
 
-check("Card：使用 shadow-card / rounded-card token", async () => {
+check("Card：无阴影 + rounded-card token（规范 7.8）", async () => {
   const { Card, CardHeader, CardTitle, CardContent } = await load("/src/components/ui/card.tsx");
   const html = render(
     createElement(
@@ -393,7 +465,7 @@ check("Card：使用 shadow-card / rounded-card token", async () => {
       createElement(CardContent, null, "内容"),
     ),
   );
-  expect(html.includes("shadow-card"), "Card 必须用 shadow-card token");
+  expect(!html.includes("shadow-"), "卡片不投影：用边框分隔（规范 5.3 / 7.8）");
   expect(html.includes("rounded-card"), "Card 必须用 rounded-card token");
   expect(html.includes("bg-surface"), "Card 必须用 surface 面");
   expect(html.includes("p-6"), "Card 内边距必须是旧规范 24（p-6）");
@@ -402,34 +474,34 @@ check("Card：使用 shadow-card / rounded-card token", async () => {
 // ---------- 4. 浮层与主题（源码契约：portal 内容不在 SSR 输出里） ----------
 const sourceChecks = [
   [
-    "Popover：shadow-pop + rounded-card + popover 层",
+    "Popover：shadow-md + rounded-md + dropdown 层（规范 5.1 / 5.3）",
     "src/components/ui/popover.tsx",
-    ["shadow-pop", "rounded-card", "z-[var(--z-popover)]"],
+    ["shadow-md", "rounded-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Dialog：shadow-pop + rounded-card + modal 层",
+    "Dialog：shadow-lg + rounded-card，遮罩 overlay 50 / 内容 modal 60（规范 5.1 / 5.3 / 5.4）",
     "src/components/ui/dialog.tsx",
-    ["shadow-pop", "rounded-card", "z-[var(--z-modal)]"],
+    ["shadow-lg", "rounded-card", "z-[var(--z-modal)]", "z-[var(--z-overlay)]"],
   ],
   [
-    "Sheet：shadow-pop + modal 层",
+    "Sheet：shadow-lg，遮罩 overlay 50 / 内容 modal 60",
     "src/components/ui/sheet.tsx",
-    ["shadow-pop", "z-[var(--z-modal)]"],
+    ["shadow-lg", "z-[var(--z-modal)]", "z-[var(--z-overlay)]"],
   ],
   [
-    "DropdownMenu：shadow-pop + popover 层",
+    "DropdownMenu：shadow-md + dropdown 层",
     "src/components/ui/dropdown-menu.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Select：shadow-pop + popover 层",
+    "Select：shadow-md + dropdown 层",
     "src/components/ui/select.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-dropdown)]", 'data-slot="floating-layer"'],
   ],
   [
-    "Tooltip：shadow-pop + popover 层",
+    "Tooltip：shadow-md + tooltip 层",
     "src/components/ui/tooltip.tsx",
-    ["shadow-pop", "z-[var(--z-popover)]"],
+    ["shadow-md", "z-[var(--z-tooltip)]", 'data-slot="floating-layer"'],
   ],
 ];
 for (const [name, file, needles] of sourceChecks) {
@@ -454,7 +526,7 @@ check("main.tsx：全局只挂载统一 Toaster", () => {
 });
 
 // ---------- 5. 壳层密度 ----------
-check("壳层：侧栏 248/72、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
+check("壳层：侧栏 240/64、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
   const shell = read("src/components/layout/app-shell.tsx");
   const sidebar = read("src/components/layout/sidebar.tsx");
   const topbar = existsSync(src("components/layout/topbar.tsx"))
@@ -480,7 +552,7 @@ check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px �
     }),
   );
   expect(html.includes("h-9 w-9"), "图标方块必须是 36×36（h-9 w-9）");
-  expect(html.includes("rounded-control"), "图标方块圆角必须是 rounded-control（8px）");
+  expect(html.includes("rounded-control"), "图标方块圆角必须是 rounded-control（6px）");
   // W5 ticket 10：指标图标走 ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg 浅色 wash），
   // 不再所有卡共用 primary 12% 底色；底色与前景必须来自同一分类。
   expect(html.includes("bg-[var(--badge-flow-bg)]"), "tone 底色必须是分类 tint（badge-flow）");
@@ -678,7 +750,7 @@ const ACTION_COLUMN_FILES = [
   "src/pages/client_keys.tsx",
   "src/pages/audits.tsx",
   "src/pages/config_revisions.tsx",
-  "src/pages/logs.tsx",
+  "src/components/logs/columns.tsx",
   "src/pages/roles.tsx",
   "src/components/users/users-panel.tsx",
   "src/components/upstreams/models-panel.tsx",
@@ -856,9 +928,9 @@ check("表格行节奏：表头/正文同高且垂直居中，行悬浮色与冻
   const th = render(createElement(TH, null, "列头"));
   const td = render(createElement(TD, null, "值"));
   const tr = render(createElement(TR, null, createElement(TD, null, "行")));
-  expect(/<th[^>]*class="[^"]*h-9/.test(th), "表头行高必须与正文同档（h-9）");
+  expect(/<th[^>]*class="[^"]*h-10/.test(th), "表头行高必须与正文同档（h-10 = 40，规范 4.3）");
   expect(/<th[^>]*class="[^"]*align-middle/.test(th), "表头必须垂直居中");
-  expect(/<td[^>]*class="[^"]*h-9/.test(td), "正文行高必须 h-9（与表头同档）");
+  expect(/<td[^>]*class="[^"]*h-10/.test(td), "正文行高必须 h-10（40，与表头同档）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(td), "正文必须垂直居中");
   expect(
     /class="[^"]*group/.test(tr) && /--row-hover/.test(tr),
@@ -1079,7 +1151,7 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
             cell: () =>
               createElement(
                 "button",
-                { type: "button", className: "h-7 rounded-control border px-2" },
+                { type: "button", className: "h-8 rounded-control border px-2" },
                 pending ? "测试中" : "测试",
               ),
           },
@@ -1176,7 +1248,7 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
             cell: () =>
               createElement(
                 "button",
-                { type: "button", className: "h-7 rounded-md border px-2" },
+                { type: "button", className: "h-8 rounded-md border px-2" },
                 pending ? "测试中" : "测试",
               ),
           },
@@ -1236,7 +1308,7 @@ check(
           onToggle: () => {},
           onToggleAll: () => {},
           selectable: true,
-          actions: () => createElement("button", { type: "button", className: "h-7" }, "测试"),
+          actions: () => createElement("button", { type: "button", className: "h-8" }, "测试"),
         }),
       );
     const idle = renderKeys(null);
@@ -1323,7 +1395,7 @@ check("W8 t07：价目页提供表格/JSON 双视图与常驻编辑入口（源�
   );
   expect(
     !upstream.includes("confirmLabel="),
-    "票 69：保存价目 JSON 不再弹确认，直接执行；按规范只有删除上游、删除用户、回滚保留确认",
+    "票 69：保存价目 JSON 不再弹确认，直接执行；ADR-053 的确认清单只含批量删除、重置密钥/密码、回滚与删除",
   );
   expect(!upstream.includes('layout="fixed"'), "W9：价目表不再传 layout=fixed（改 auto 列宽）");
   expect(
@@ -1513,20 +1585,15 @@ check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 
   expect(posA < posC && posC < posB, "DataTable 默认视图关闭行必须置尾");
 });
 
-check("模型管理：两张表都接入行色与关闭置尾（rowTone + closedLast 走同一套模型可用性语义）", () => {
+check("模型管理：两张表都接入行色（rowTone 走同一套模型可用性语义）", () => {
   const text = readModels();
   const toneCalls = (text.match(/rowTone=\{modelRowTone\}/g) ?? []).length;
-  // 票 53：两张表改成服务端分页后，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  const lastCalls = (text.match(/useState<ServerSortState \| null>\(null\)/g) ?? []).length;
+  // 关闭置尾由服务端做、页面把默认排序 null 交给服务端：这是行为，由
+  // src/lib/list-url-state.test.ts 与 src/lib/table-server.test.ts 覆盖；
+  // 检查脚本不跟内部接口名（useListUrlState( / serverSortParam(sort)）换一次改一次。
   expect(
     toneCalls >= 2,
     "上游模型与公开模型两张表都必须传 rowTone={modelRowTone}（当前 " + toneCalls + " 处）",
-  );
-  expect(
-    lastCalls >= 2,
-    "两张表都必须把默认排序交给服务端：useState<ServerSortState | null>(null)（当前 " +
-      lastCalls +
-      " 处）",
   );
   const vocab = read("src/components/models/availability.ts");
   expect(
@@ -1553,13 +1620,32 @@ check(
     expect(upstreamStart >= 0 && publicStart > upstreamStart, "未找到上游/公开两个 Tab 函数");
     const upstreamSlice = text.slice(upstreamStart, publicStart);
     const publicSlice = text.slice(publicStart);
+    // 只在 columns 数组里找状态列：筛选条（FilterTags）也用 key: "status" 表示「状态」这个
+    // 筛选条件键（票 103 的命中数量，与 URL 参数同名），那是筛选不是表格列，不能误判。
+    const columnRegion = (slice, tab) => {
+      const start = slice.indexOf("const columns: ModelColumn<");
+      expect(start >= 0, tab + "：未找到 columns 定义");
+      const end = slice.indexOf("\n  ];", start);
+      expect(end > start, tab + "：未找到 columns 数组结尾");
+      return slice.slice(start, end);
+    };
+    const upstreamColumns = columnRegion(upstreamSlice, "上游模型表");
+    const publicColumns = columnRegion(publicSlice, "公开模型表");
     expect(
-      !upstreamSlice.includes('key: "status"'),
+      !upstreamColumns.includes('key: "status"'),
       "上游模型表不得保留状态列（与操作列启停按钮重复；spec C11：用户已明确删除重复状态列）",
     );
     expect(
-      !publicSlice.includes('key: "status"'),
+      !upstreamColumns.includes('label: "状态"'),
+      "上游模型表不得保留状态列（列标题「状态」重复表达启停）",
+    );
+    expect(
+      !publicColumns.includes('key: "status"'),
       "公开模型表不得保留状态列（与操作列启停按钮重复）",
+    );
+    expect(
+      !publicColumns.includes('label: "状态"'),
+      "公开模型表不得保留状态列（列标题「状态」重复表达启停）",
     );
     // 状态信息不能跟着列一起消失：名字旁出图标，周期规则摘要搬进名字格。
     expect(upstreamSlice.includes("StatusIcon"), "上游模型名旁必须挂状态图标（normal 不出图标）");
@@ -1707,16 +1793,11 @@ check(
   },
 );
 
-check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰 + 默认置尾", () => {
+check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰", () => {
   const text = read("src/pages/client_keys.tsx");
   expect(
     !text.includes('accessorKey: "status"'),
     "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
-  );
-  // 票 53：密钥表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "连接密钥必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭密钥默认置尾）",
   );
   expect(
     text.includes("rowTone={keyRowTone}"),
@@ -1731,11 +1812,8 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
     "用户表不得保留状态列（与操作列启停按钮重复；spec C11）",
   );
   expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
-  // 票 53：列表视图改成服务端分页，关闭置尾由服务端做；树视图仍在浏览器里按层级排。
-  expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "列表视图必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭用户默认置尾）",
-  );
+  // 关闭用户默认置尾由服务端做（页面只把默认排序 null 交给服务端）：行为由 list-url-state /
+  // table-server 的单测覆盖，这里不再跟 useListUrlState( / serverSortParam(sort) 的实现形状。
   expect(
     text.includes("buildTreeRows"),
     "树视图仍要按层级排（buildTreeRows），不置尾（user story 42）",
@@ -1761,11 +1839,8 @@ check("上游渠道：状态列已下线（与操作列启停重复），状态�
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
   );
-  // 票 53：上游渠道表改成服务端分页，关闭置尾由服务端做；页面只把默认排序 null 交给服务端。
-  expect(
-    text.includes("useState<ServerSortState | null>(null)"),
-    "上游渠道必须把默认排序交给服务端：useState<ServerSortState | null>(null)（关闭上游默认置尾）",
-  );
+  // 关闭上游默认置尾由服务端做：行为由 list-url-state / table-server 的单测覆盖，
+  // 这里不再跟 useListUrlState( / serverSortParam(sort) 的实现形状。
 });
 
 check("上游渠道：server 分页模式由服务端置尾，页面不再分区", () => {
@@ -1775,7 +1850,6 @@ check("上游渠道：server 分页模式由服务端置尾，页面不再分区
     !text.includes("partitionClosedLast("),
     "页面层不得再自己分区：关闭置尾已由服务端做（票 53）",
   );
-  expect(text.includes("serverSortParam(sort)"), "默认排序必须交给服务端：serverSortParam(sort)");
   expect(
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
@@ -1798,28 +1872,6 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-check(
-  "日志页：SortHeader 换共享三态 SortIndicator（未排序 ArrowUpDown 常驻），两态 ArrowUp/ArrowDown 移除",
-  () => {
-    const text = read("src/pages/logs.tsx");
-    expect(
-      text.includes("SortIndicator"),
-      "日志服务端排序列必须复用共享 SortIndicator（三态语义不另起一套）",
-    );
-    expect(
-      !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
-      "日志页不得再从 lucide 引两态 ArrowUp（未排序也要有可排序指示）",
-    );
-    expect(!/const Arrow = /.test(text), "日志页不得保留 asc/desc 二选一的旧图标逻辑");
-    // SortIndicator 自带 aria-label（未排序/升序/降序）；外层按钮已有「按…排序」可访问名，
-    // 图标必须 aria-hidden，否则按钮可访问名变成「按词元排序 未排序」，exact 匹配的验收断言全断。
-    expect(
-      /aria-hidden="true"[^>]*>\s*<SortIndicator/.test(text) ||
-        text.includes('<span aria-hidden="true"><SortIndicator'),
-      "SortIndicator 必须包在 aria-hidden 内，保持「按…排序」按钮可访问名不变",
-    );
-  },
-);
 
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
@@ -1926,43 +1978,6 @@ check("上游详情密钥裸表：操作列表头右对齐、单元格内容由 
     "W9：裸表操作列必须带 ACTION_COLUMN_SIZING_CLASS（w-[1%] whitespace-nowrap，auto 布局下 max-content）",
   );
 });
-
-check(
-  "日志页 SortHeader（SSR）：未排序 ArrowUpDown 常驻、升序 ArrowUpNarrowWide，按钮可访问名不被图标污染",
-  async () => {
-    const { SortHeader } = await load("/src/pages/logs.tsx");
-    const unsorted = render(
-      createElement(SortHeader, {
-        label: "词元",
-        field: "total_tokens",
-        sort: { field: "started_at", order: "desc" },
-        onSort: () => {},
-      }),
-    );
-    expect(
-      unsorted.includes("lucide-arrow-up-down"),
-      "未排序的排序列必须常驻 ArrowUpDown（此前只在激活时出图标）",
-    );
-    expect(/aria-label="按词元排序"/.test(unsorted), "按钮可访问名必须是「按词元排序」");
-    expect(
-      unsorted.includes('aria-hidden="true"'),
-      "SortIndicator 必须包在 aria-hidden 内：图标状态标签不得进入按钮可访问名",
-    );
-    const asc = render(
-      createElement(SortHeader, {
-        label: "词元",
-        field: "total_tokens",
-        sort: { field: "total_tokens", order: "asc" },
-        onSort: () => {},
-      }),
-    );
-    expect(
-      asc.includes("lucide-arrow-up-narrow-wide"),
-      "升序必须渲染 ArrowUpNarrowWide（上窄下宽）",
-    );
-    expect(!asc.includes("lucide-arrow-up-down"), "激活态不得残留未排序图标");
-  },
-);
 
 // ---------- 7. 数字与格式化单一来源（ticket 08） ----------
 // 数字口径的边界值在这里用 vite SSR 加载真实模块断言（与 src 下的 vitest 单测互补），
@@ -2308,7 +2323,8 @@ check(
 );
 
 check("日志：费用列两行（金额 + 明细）、单请求金额走精确口径、毛利一位（票 79）", () => {
-  const text = read("src/pages/logs.tsx");
+  // 列定义抽到 components/logs/columns.tsx（DESIGN.md 第 18 节登记落点），页面只留数据与筛选。
+  const text = read("src/components/logs/columns.tsx");
   includesAll(
     text,
     [
@@ -2425,11 +2441,15 @@ check(
       "分叉图标按钮",
     );
     const page = read("src/pages/logs.tsx");
-    includesAll(page, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
-    expect(!page.includes('id: "attempts"'), "独立尝试列必须删除");
-    expect(!page.includes('header: "尝试"'), "不得再有「尝试」表头");
-    expect(!page.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
-    expect(!page.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
+    // 列定义在 components/logs/columns.tsx（票 5 抽取）：接线与删除都要看这两份来源。
+    const columns = read("src/components/logs/columns.tsx");
+    includesAll(columns, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
+    for (const source of [page, columns]) {
+      expect(!source.includes('id: "attempts"'), "独立尝试列必须删除");
+      expect(!source.includes('header: "尝试"'), "不得再有「尝试」表头");
+      expect(!source.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
+      expect(!source.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
+    }
     const drawer = read("src/components/logs/log-detail-drawer.tsx");
     includesAll(
       drawer,
@@ -2441,6 +2461,117 @@ check(
       "抽屉不得自己再拉一份路由链数据，必须复用共享 hook",
     );
     expect(!drawer.includes("attemptDotClass"), "抽屉不得再维护第二套尝试行渲染");
+  },
+);
+
+check(
+  "日志结果分类（ADR-053）：三类分类与「未归类」按状态码组合展示，尝试链每跳带分类与原文，渲染结果不再出现旧文案「无状态」与旧叫法「上游失败」",
+  async () => {
+    const { LogStatusBadge } = await load("/src/components/logs/log-status-badge.tsx");
+    const statusOnly = (status, resultKind) =>
+      render(createElement(LogStatusBadge, { status, resultKind }));
+    includesAll(statusOnly(0, "timeout"), ["超时", 'data-slot="log-status"'], "状态码 0 + 超时");
+    includesAll(statusOnly(0, "client_abort"), ["客户端断开"], "状态码 0 + 客户端断开");
+    includesAll(statusOnly(0, "upstream_error"), ["上游错误"], "状态码 0 + 上游错误");
+    includesAll(statusOnly(0, ""), ["未归类"], "状态码 0 + 未归类");
+    includesAll(statusOnly(503, "timeout"), ["503", "超时"], "错误状态码 + 分类");
+    includesAll(
+      statusOnly(200, "upstream_error"),
+      ["200", "上游错误"],
+      "最终成功但过程失败：状态码与分类同时显示",
+    );
+
+    const { RequestAttemptChain } = await load("/src/components/logs/request-attempt-chain.tsx");
+    const chain = render(
+      createElement(RequestAttemptChain, {
+        resultKind: "timeout",
+        totalDurationMs: 120,
+        attempts: [
+          {
+            attempt: 1,
+            upstream_id: "ups_zai",
+            upstream_name: "zai-01",
+            upstream_key_seq: 1,
+            model: "glm-5.3",
+            status_code: null,
+            error_type: "upstream_timeout",
+            error_message: "context deadline has elapsed",
+            duration_ms: 60,
+            outcome: "error",
+            started_at_ms: 1_700_000_000_000,
+          },
+          {
+            attempt: 2,
+            upstream_id: "ups_or",
+            upstream_name: "or-01",
+            upstream_key_seq: 1,
+            model: "glm-5.3",
+            status_code: 500,
+            error_type: "500",
+            error_message: "upstream connection reset by peer",
+            duration_ms: 60,
+            outcome: "error",
+            started_at_ms: 1_700_000_000_060,
+          },
+        ],
+      }),
+    );
+    includesAll(
+      chain,
+      [
+        "路由链",
+        "结果分类：",
+        "超时",
+        "上游错误",
+        "第 1 轮：",
+        "第 2 轮：",
+        "错误：",
+        "context deadline has elapsed",
+        "upstream connection reset by peer",
+        "上游 ID：",
+      ],
+      "尝试链每跳分类与报错原文",
+    );
+    expect(!chain.includes("无状态"), "尝试链不得再出现旧文案「无状态」");
+
+    const { attemptFailureSummary } = await load("/src/components/logs/error-summary.ts");
+    expect(
+      attemptFailureSummary(null, "", "", "upstream_error") === "上游错误",
+      "无状态码的失败摘要必须按分类名写「上游错误」，不得写「上游失败」",
+    );
+    expect(
+      attemptFailureSummary(null, "", "", "") === "上游错误",
+      "没有分类兜底时也写「上游错误」",
+    );
+
+    const { buildLogQuery, createDefaultLogFilters } = await load("/src/components/logs/query.ts");
+    const resultQuery = buildLogQuery({ ...createDefaultLogFilters(), status: "timeout" });
+    expect(resultQuery.query === "result:timeout", "结果分类筛选必须拼成 result: token");
+    expect(resultQuery.hasError === undefined, "结果分类筛选不占用 has_error 参数");
+
+    // 前端展示用的分类样例表必须与后端规则同一份（票 101 的 log_result.py）。
+    const py = read("../api/src/l05_service/log_result.py");
+    const pyStrings = (name) => {
+      const match = py.match(
+        new RegExp(name + "\\s*=\\s*(?:frozenset\\()?[\\{\\(]([\\s\\S]*?)[\\}\\)]\\s*\\n\\n"),
+      );
+      expect(Boolean(match), "后端 log_result.py 里找不到常量 " + name);
+      return [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]);
+    };
+    const kinds = await load("/src/components/logs/result-kind.ts");
+    expect(
+      JSON.stringify(kinds.TIMEOUT_ERROR_TYPES) === JSON.stringify(pyStrings("TIMEOUT_ERROR_TYPES")),
+      "前端 TIMEOUT_ERROR_TYPES 与后端 log_result.py 不一致",
+    );
+    expect(
+      JSON.stringify(kinds.TIMEOUT_TEXT_MARKERS) === JSON.stringify(pyStrings("TIMEOUT_TEXT_MARKERS")),
+      "前端 TIMEOUT_TEXT_MARKERS 与后端 log_result.py 不一致",
+    );
+    expect(
+      JSON.stringify(kinds.CLIENT_ABORT_TEXT_MARKERS) ===
+        JSON.stringify(pyStrings("CLIENT_ABORT_TEXT_MARKERS")),
+      "前端 CLIENT_ABORT_TEXT_MARKERS 与后端 log_result.py 不一致",
+    );
   },
 );
 
@@ -3273,25 +3404,96 @@ check("公开模型紧凑布局：基本信息三列、策略三张横向卡片"
   expect(!dirty.includes("pl-2.5"), "脏字段不得再加左 padding（pl-2.5 会改变字段宽度）");
 });
 
-check("公开模型页头保存：保存/状态/未保存数量固定页头、只读摘要折叠、脏标记绝对定位", () => {
+check("表单页保存与必填：三处整页保存贴底、密码框统一原语、必填星号与顶部说明", () => {
+  // 三处整页保存（上游详情 / 公开模型 / 网关策略）必须用贴底常驻操作栏 SaveBar，
+  // 页头不再放保存（规范 6.3 / 12；票 95）。
+  const detail = read("src/pages/upstream_detail.tsx");
+  includesAll(
+    detail,
+    ["<SaveBar", "loading={save.isPending}", "<Button"],
+    "上游详情贴底保存栏",
+  );
+  expect(
+    !detail.includes('data-slot="header-save"'),
+    "上游详情页头不得再渲染保存区（保存固定在底部操作栏）",
+  );
+
+  const policies = read("src/pages/gateway-policies.tsx");
+  includesAll(policies, ["<SaveBar", "试运行校验", "loading={saving}"], "网关策略贴底保存栏");
+  expect(
+    !policies.includes("PageToolbar"),
+    "网关策略保存条已移到底部 SaveBar，不得再用页级 PageToolbar（票 95）",
+  );
+
+  // 密码输入框统一走 ui/password-input（显示/隐藏切换 + aria-label），调用点不得再手写
+  // type="password"（否则切换逻辑会按弹窗分叉）。
+  const passwordInput = read("src/components/ui/password-input.tsx");
+  includesAll(
+    passwordInput,
+    ["aria-label={toggleLabel}", "aria-pressed", "pr-10", "Eye", "EyeOff"],
+    "密码输入框原语",
+  );
+  for (const [file, label] of [
+    ["src/components/users/change-password-dialog.tsx", "改密对话框"],
+    ["src/components/upstreams/keys-panel.tsx", "密钥面板"],
+  ]) {
+    const source = read(file);
+    expect(source.includes("<PasswordInput"), label + "必须使用 PasswordInput 原语");
+    expect(
+      !source.includes('type="password"'),
+      label + '不得再手写 type="password" 的输入框（切换逻辑会分叉）',
+    );
+  }
+
+  // 必填（规范 12）：ui/field 提供 RequiredMark / RequiredFieldsNote；登记的表单都要顶部说明。
+  const field = read("src/components/ui/field.tsx");
+  includesAll(field, ["RequiredMark", "RequiredFieldsNote", "* 为必填项"], "必填星号与说明原语");
+  for (const file of [
+    "src/components/upstreams/connection-tab.tsx",
+    "src/components/models/public-model-page.tsx",
+    "src/pages/gateway-policies.tsx",
+    "src/components/users/create-user-dialog.tsx",
+    "src/components/users/change-password-dialog.tsx",
+    "src/components/roles/role-drawer.tsx",
+    "src/components/models/upstream-model-drawer.tsx",
+  ]) {
+    // 必须真的渲染 <RequiredFieldsNote />，只 import 不算（票 95 负向自证）。
+    expect(
+      read(file).includes("<RequiredFieldsNote"),
+      file + " 缺表单顶部「* 为必填项」说明",
+    );
+  }
+});
+
+check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标记绝对定位", () => {
   const page = read("src/components/models/public-model-page.tsx");
+  // 票 95 页面骨架：表单页（应用型）填满视口——页头与保存栏是 flex 的固定项，
+  // 表单区 min-h-0 flex-1 overflow-y-auto 自己滚动；页头不再需要 sticky top-0
+  //（sticky 只对 main 滚动有意义，而本页不再让 main 滚）。
   includesAll(
     page,
     [
-      "sticky top-0",
-      'data-slot="header-save"',
+      "flex h-full min-h-0 flex-col gap-3",
+      "min-h-0 flex-1 space-y-3 overflow-y-auto",
+      "shrink-0",
+      "<SaveBar",
       "DirtySummary",
       "DirtySaveButton",
       'data-slot="readonly-summary"',
+      "RequiredFieldsNote",
       "<details",
     ],
-    "页头保存与只读摘要折叠",
+    "贴底保存栏与只读摘要折叠",
+  );
+  expect(
+    !page.includes('data-slot="header-save"'),
+    "保存已移到底部常驻操作栏（票 95），页头不得再渲染 header-save 保存区",
   );
   expect(
     !page.includes("DirtyFooter"),
-    "保存动作条已上移页头，公开模型页不得再渲染底部 DirtyFooter",
+    "公开模型页用贴底 SaveBar 保存，不得再渲染 DirtyFooter",
   );
-  // W8 票06：页头未保存数量由摘要统一呈现（计数 + 恢复全部）；计数徽章固定槽只用于分组标题。
+  // W8 票06：页头未保存数量由摘要统一呈现（计数 + 撤销全部）；计数徽章固定槽只用于分组标题。
   expect(
     !page.includes("DirtyCountBadge"),
     "公开模型页头不得重复渲染计数徽章（未保存数量由 DirtySummary 统一呈现）",
@@ -3301,7 +3503,7 @@ check("公开模型页头保存：保存/状态/未保存数量固定页头、�
   const dirty = read("src/components/ui/dirty-field.tsx");
   includesAll(
     dirty,
-    ['data-slot="dirty-marker"', "absolute", "bg-warning-soft", "已修改", "恢复"],
+    ['data-slot="dirty-marker"', "absolute", "bg-warning-soft", "已修改", "撤销"],
     "绝对定位标记槽与文字/图标信号",
   );
   expect(
@@ -3437,7 +3639,7 @@ check(
     expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
     // 票 53：候选改成服务端搜索框，不再全量原位渲染候选 chip（原「候选原位双态」断言下线）。
     expect(failover.includes('role="combobox"'), "候选区必须是输入即搜索的 combobox");
-    // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-9）之后，y 对齐由浏览器验收断言。
+    // 左右两栏对齐槽位：左表格表头与右候选表头都固定在列头行（h-10 = 40）之后，y 对齐由浏览器验收断言。
     includesAll(
       failover,
       [
@@ -4000,6 +4202,391 @@ check("G-13 分页定位祖先：pagination 的 <nav> 带 relative", () => {
   expect(
     /\brelative\b/.test(openTag),
     "分页的 <nav> 必须带 relative（sr-only 状态段是绝对定位）：" + openTag.replace(/\s+/g, " "),
+  );
+});
+
+// ---------- 票 97：确认框文案与强确认（规范 10.3、7.2；ADR-053） ----------
+check("ConfirmDialog：确认文案必填、强确认要输入短语（规范 10.3 / 票 97）", () => {
+  const source = read("src/components/ui/confirm-dialog.tsx");
+  includesAll(
+    source,
+    [
+      "confirmLabel: string",
+      "requireInput?: string",
+      "inputMatched",
+      "@/components/ui/input",
+      "@/components/ui/label",
+    ],
+    "确认框源码契约",
+  );
+  expect(
+    !/confirmLabel\s*=\s*"确认"/.test(source),
+    "ConfirmDialog 的 confirmLabel 不得再有「确认」默认值（票 97 / 规范 7.2：按钮写动词）",
+  );
+  includesAll(source, ["输入「", "disabled={!inputMatched}"], "强确认的输入要求与禁用");
+});
+
+check("确认清单：批量删除/重置走普通确认并写明影响条数（规范 10.3 / 20.1；ADR-053）", () => {
+  const upstreams = read("src/pages/upstreams.tsx");
+  includesAll(
+    upstreams,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个上游渠道？"', 'confirmLabel="删除"'],
+    "上游渠道批量删除确认",
+  );
+  const publicModels = read("src/components/models/public-models-tab.tsx");
+  includesAll(
+    publicModels,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个公开模型？"', 'confirmLabel="删除"'],
+    "公开模型批量删除确认",
+  );
+  const upstreamModels = read("src/components/models/upstream-models-tab.tsx");
+  includesAll(
+    upstreamModels,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selected.size + " 个上游模型？"', 'confirmLabel="删除"'],
+    "上游模型批量删除确认",
+  );
+  const keysPanel = read("src/components/upstreams/keys-panel.tsx");
+  includesAll(
+    keysPanel,
+    ['setBatchDeleteOpen(true)', '"删除选中的 " + selectedCount + " 把密钥？"', 'confirmLabel="删除"'],
+    "密钥面板批量删除确认",
+  );
+  expect(!keysPanel.includes("batchTestOpen"), "批量测试不删东西，不得加确认（票 97 / 规范 8.5）");
+  const clientKeys = read("src/pages/client_keys.tsx");
+  includesAll(
+    clientKeys,
+    ["setResetTarget(key)", 'confirmLabel="重置密钥"', "将重置 1 把密钥"],
+    "重置连接密钥确认",
+  );
+  const users = read("src/components/users/users-panel.tsx");
+  includesAll(
+    users,
+    ["setPasswordConfirmTarget", 'confirmLabel="重置密码"', "将重置 1 个账号的密码"],
+    "重置密码确认",
+  );
+  // 确认框按钮写动词，不再出现「确认删除 / 确认回滚」（票 97 / 规范 7.2）。
+  const offenders = sourceFiles()
+    .filter((file) => /confirmLabel="确认/.test(readFileSync(file, "utf8")))
+    .map(rel);
+  expect(offenders.length === 0, "确认框按钮必须写动词，不得再叫「确认…」：" + offenders.join("、"));
+});
+
+check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-053）", () => {
+  const revisions = read("src/pages/config_revisions.tsx");
+  includesAll(
+    revisions,
+    ['requireInput="回滚"', 'confirmLabel="回滚"', "请输入「回滚」二字确认"],
+    "回滚强确认",
+  );
+});
+
+check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {
+  for (const file of [
+    "src/components/pricing/cache-prices.tsx",
+    "src/components/pricing/price-json-view.tsx",
+    "src/components/pricing/upstream-prices.tsx",
+  ]) {
+    const source = read(file);
+    includesAll(source, ['loadingLabel="保存中…"'], file + " 的保存按钮");
+    expect(
+      !/["']保存中…["']\s*:/.test(source),
+      file + " 不得再手写「保存中…」三元分支（票 97 / 规范 7.3）",
+    );
+  }
+});
+
+// ---------- 14. G-01 视觉裸值（规范 0.4；19.4 的 G-01）：按文件基线，只减不增 ----------
+//
+// 口径（规范 0.4）：扫 #色值、[Npx]、[Nrem]、[Nms]、duration-[…]、不带 token 的 z-[…] 与 shadow-[…]。
+// 三类不算：[var(--…)]、栅格模板（grid-cols-[…] 一类）、选择器变体（data-[…]/has-[…] 一类）。
+// token 文件 web/src/index.css 除外；登录页的品牌配色除外（设计登记第 5 节登记过）。
+// 棘轮：ops/checks/ui_bare_values_baseline.json 记每个文件的存量处数；超出基线即失败，
+// 变少只提示「可以收紧基线」，不失败（分批清理，口径同术语门禁的棘轮）。
+// 重写基线：node scripts/check-ui-foundation.mjs --update-baseline
+const REPO_ROOT = join(webRoot, "..");
+const BARE_VALUES_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_bare_values_baseline.json");
+const SIZE_MIXING_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_size_mixing_baseline.json");
+
+/** 视觉与尺寸检查只算界面源码：token 文件与测试文件不算。 */
+const uiSourceFiles = () =>
+  sourceFiles()
+    .map(rel)
+    .filter((file) => !/\.test\.tsx?$/.test(file) && file !== "src/index.css");
+
+/** 任意值类名：前缀（text-、md:max-w-…）与方括号里的值。 */
+const ARBITRARY_VALUE_CLASS = /(?<![\w/])((?:[a-z][\w-]*:)*-?[a-z][\w-]*)-(\[[^\]\s"'`]+\])/g;
+/** 栅格模板：规范 0.4 明确不算裸值。 */
+const GRID_TEMPLATE = /^(?:grid|col|row|auto-cols|auto-rows|template-cols|template-rows|grid-cols|grid-rows|grid-col|grid-row)/;
+/** 选择器变体：规范 0.4 明确不算裸值。 */
+const SELECTOR_VARIANT = /^(?:data|has|group|peer|aria|supports|nth|not|in|marker)-/;
+/** 视觉数值裸值：px / rem / ms。 */
+const VISUAL_UNIT = /-?\d*\.?\d+(?:px|rem|ms)\b/;
+
+const readBaseline = (path) => {
+  if (!existsSync(path)) return {};
+  return JSON.parse(readFileSync(path, "utf8"));
+};
+
+/** 扫视觉裸值（规范 0.4 口径），返回命中明细。 */
+const bareValueHits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      if (file !== "src/pages/login.tsx") {
+        for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
+          hits.push({ file, line: index + 1, snippet: match[0] });
+        }
+      }
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (value.includes("var(--")) continue;
+        if (GRID_TEMPLATE.test(base)) continue;
+        if (SELECTOR_VARIANT.test(base)) continue;
+        const isDuration = base === "duration";
+        const isZ = base === "z";
+        const isShadow = base === "shadow" || base === "drop-shadow";
+        if (!isDuration && !isZ && !isShadow && !VISUAL_UNIT.test(value)) continue;
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+    });
+  }
+  return hits;
+};
+
+const countByFile = (hits) => {
+  const counts = new Map();
+  for (const hit of hits) counts.set(hit.file, (counts.get(hit.file) ?? 0) + 1);
+  return counts;
+};
+
+/** 棘轮比较：超出基线即失败，变少只提示可收紧。 */
+const compareToBaseline = (counts, baseline) => {
+  const over = [];
+  const shrunk = [];
+  for (const [file, count] of counts) {
+    const allowed = baseline[file] ?? 0;
+    if (count > allowed) over.push(`${file}：${count} 处，基线 ${allowed} 处`);
+  }
+  for (const [file, allowed] of Object.entries(baseline)) {
+    const count = counts.get(file) ?? 0;
+    if (count < allowed) shrunk.push(`${file}：${count} 处，基线 ${allowed} 处`);
+  }
+  return { over, shrunk };
+};
+
+// ---------- 15. G-02 动效属性（规范 16.2、16.3；19.4 的 G-02） ----------
+//
+// 禁 transition-all、禁动画/过渡 width、height、top、left、margin、禁 animate-bounce、禁 hover:scale-*。
+// 存量 2 处已全部清掉（票 95 清掉模型探测进度条的 width 过渡，票 96 清掉侧栏那一处）；
+// 登记之外的新增即失败，登记失效也失败（清掉实现时一并删登记，避免清单腐烂）。
+const G02_STOCK = [];
+const G02_FORBIDDEN_PROPERTY = /^(?:width|height|top|left|margin)/;
+
+/** @keyframes 里动画布局属性的名字（CSS 自定义动画同样受 16.2 约束）。 */
+const layoutKeyframeNames = (css) => {
+  const names = [];
+  let index = css.indexOf("@keyframes");
+  while (index >= 0) {
+    const name = css.slice(index).match(/@keyframes\s+([\w-]+)/)?.[1];
+    const open = css.indexOf("{", index);
+    if (!name || open < 0) break;
+    let depth = 0;
+    let end = open;
+    for (; end < css.length; end += 1) {
+      if (css[end] === "{") depth += 1;
+      else if (css[end] === "}") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    const body = css.slice(open, end);
+    if (/(?:^|[;{])\s*(?:width|height|top|left|margin)\s*:/.test(body)) names.push(name);
+    index = css.indexOf("@keyframes", end);
+  }
+  return names;
+};
+
+const g02Hits = () => {
+  const hits = [];
+  const css = read("src/index.css");
+  for (const match of css.matchAll(/transition(?:-property)?\s*:\s*all\b/g)) {
+    hits.push({ file: "src/index.css", snippet: match[0].trim() });
+  }
+  const keyframes = layoutKeyframeNames(css);
+  for (const file of uiSourceFiles()) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      const push = (snippet) => hits.push({ file, line: index + 1, snippet });
+      for (const match of line.matchAll(/(?<![\w-])transition-all(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/(?<![\w-])animate-bounce(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/hover:scale-[\w.[\]-]+/g)) push(match[0]);
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (base === "transition" || base === "transition-properties") {
+          if (value.split(",").some((prop) => G02_FORBIDDEN_PROPERTY.test(prop.trim()))) push(match[0]);
+        }
+        if (base === "animate" && keyframes.includes(value)) push(match[0]);
+      }
+    });
+  }
+  return hits;
+};
+
+// ---------- 16. G-03 渐变文字、发光彩色阴影、卡片玻璃拟态（规范 2.6；19.4 的 G-03） ----------
+//
+// 禁 bg-clip-text（渐变文字）、禁发光与彩色阴影（不带 token 的 shadow/drop-shadow 任意值）、
+// 禁普通卡片的 backdrop-blur。登录页是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），
+// 按文件豁免。
+const G03_EXEMPT_FILES = ["src/pages/login.tsx"];
+
+const g03Hits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    if (G03_EXEMPT_FILES.includes(file)) continue;
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      const push = (snippet) => hits.push({ file, line: index + 1, snippet });
+      for (const match of line.matchAll(/(?<![\w-])bg-clip-text(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(/backdrop-blur(?:-[\w]+)?(?![\w-])/g)) push(match[0]);
+      for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
+        const base = match[1].split(":").pop();
+        const value = match[2].slice(1, -1);
+        if (base !== "shadow" && base !== "drop-shadow") continue;
+        if (value.includes("var(--")) continue;
+        push(match[0]);
+      }
+    });
+  }
+  return hits;
+};
+
+// ---------- 17. 控件尺寸混排棘轮（规范 4.2「同一区域同一档高度」） ----------
+//
+// 同一文件里，标了最小一档尺寸的按钮（size="sm"）前后 10 行内出现输入类控件
+// （组件名含 Input、Textarea、Select、Combobox、Picker）算一处；只盯 sm。
+// 基线 ops/checks/ui_size_mixing_baseline.json 按文件记处数，只许减不许增（票 91 改完下调）。
+const SIZE_MIXING_WINDOW = 10;
+const INPUT_LIKE_COMPONENT = /^(?:[A-Z][A-Za-z0-9]*)?(?:Input|Textarea|Select|Combobox|Picker)[A-Za-z0-9]*$/;
+
+const sizeMixingHits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    const source = read(file);
+    const lines = source.split(/\r?\n/);
+    for (const match of source.matchAll(/size="sm"/g)) {
+      const at = match.index ?? 0;
+      // 找到 size="sm" 所在的开标签名
+      let open = source.lastIndexOf("<", at);
+      let tag = "";
+      while (open >= 0) {
+        const candidate = source.slice(open + 1).match(/^([A-Za-z][\w.]*)/);
+        if (candidate) {
+          tag = candidate[1];
+          break;
+        }
+        open = source.lastIndexOf("<", open - 1);
+      }
+      if (!/Button/.test(tag)) continue;
+      const line = source.slice(0, at).split(/\r?\n/).length;
+      const window = lines.slice(Math.max(0, line - 1 - SIZE_MIXING_WINDOW), line + SIZE_MIXING_WINDOW).join("\n");
+      const inputLike = [...window.matchAll(/<([A-Z][A-Za-z0-9]*)/g)]
+        .map((m) => m[1])
+        .filter((name) => INPUT_LIKE_COMPONENT.test(name));
+      if (inputLike.length === 0) continue;
+      hits.push({ file, line, snippet: `${tag} size="sm" 邻近 ${[...new Set(inputLike)].join("/")}` });
+    }
+  }
+  return hits;
+};
+
+// ---------- 基线重写（--update-baseline）：G-01 与尺寸混排各写一份 ----------
+if (process.argv.includes("--update-baseline")) {
+  const bare = countByFile(bareValueHits());
+  const size = countByFile(sizeMixingHits());
+  const sorted = (counts) => Object.fromEntries([...counts.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  writeFileSync(
+    BARE_VALUES_BASELINE_PATH,
+    JSON.stringify({ "g01-bare-values": sorted(bare) }, null, 2) + "\n",
+  );
+  writeFileSync(
+    SIZE_MIXING_BASELINE_PATH,
+    JSON.stringify({ "size-mixing-sm": sorted(size) }, null, 2) + "\n",
+  );
+  console.log("基线已更新：");
+  console.log("  " + BARE_VALUES_BASELINE_PATH + "（G-01 视觉裸值）");
+  console.log("  " + SIZE_MIXING_BASELINE_PATH + "（规范 4.2 尺寸混排）");
+  process.exit(0);
+}
+
+check("G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）", () => {
+  const hits = bareValueHits();
+  const counts = countByFile(hits);
+  const baseline = readBaseline(BARE_VALUES_BASELINE_PATH)["g01-bare-values"] ?? {};
+  const { over, shrunk } = compareToBaseline(counts, baseline);
+  expect(
+    over.length === 0,
+    "G-01 视觉裸值超出基线（只许减不许增）：\n" + over.join("\n"),
+  );
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  console.log(`     · G-01 存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
+  if (shrunk.length > 0) console.log("     · G-01 可以收紧基线：" + shrunk.join("；"));
+});
+
+check("G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）", () => {
+  const hits = g02Hits();
+  const unknown = hits.filter(
+    (hit) => !G02_STOCK.some((stock) => stock.file === hit.file && stock.snippet === hit.snippet),
+  );
+  expect(
+    unknown.length === 0,
+    "G-02 出现未登记的违规动效：\n" + unknown.map((hit) => `${hit.file}:${hit.line} ${hit.snippet}`).join("\n"),
+  );
+  const stale = G02_STOCK.filter(
+    (stock) => !hits.some((hit) => hit.file === stock.file && hit.snippet === stock.snippet),
+  );
+  expect(
+    stale.length === 0,
+    "G-02 登记已失效（实现已改掉），请同步删登记：\n" + stale.map((stock) => `${stock.file} ${stock.snippet}`).join("\n"),
+  );
+});
+
+check("G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）", () => {
+  const hits = g03Hits();
+  expect(
+    hits.length === 0,
+    "G-03 出现违规写法：\n" + hits.map((hit) => `${hit.file}:${hit.line} ${hit.snippet}`).join("\n"),
+  );
+});
+
+check("控件尺寸混排按文件基线只减不增（规范 4.2）", () => {
+  const hits = sizeMixingHits();
+  const counts = countByFile(hits);
+  const baseline = readBaseline(SIZE_MIXING_BASELINE_PATH)["size-mixing-sm"] ?? {};
+  const { over, shrunk } = compareToBaseline(counts, baseline);
+  expect(
+    over.length === 0,
+    "尺寸混排超出基线（只许减不许增）：\n" + over.join("\n"),
+  );
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  console.log(`     · 尺寸混排存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
+  if (shrunk.length > 0) console.log("     · 尺寸混排可以收紧基线：" + shrunk.join("；"));
+});
+
+check("贴底保存栏主按钮尺寸：表单页 lg(40)，对话框/抽屉脚 md(36) 与「取消」同档（规范 4.2）", async () => {
+  const { DirtySaveButton } = await load("/src/components/ui/dirty-field.tsx");
+  const pageSave = render(createElement(DirtySaveButton, { dirty: true }, "保存"));
+  expect(
+    pageSave.includes("h-10"),
+    "表单页底部主按钮必须 lg（h-10 / 40px），实际：" + pageSave.slice(0, 200),
+  );
+  expect(!pageSave.includes("h-8"), "保存按钮不得退回 sm（h-8 / 32px）");
+  const dialogSave = render(createElement(DirtySaveButton, { dirty: true, size: "md" }, "保存"));
+  expect(
+    dialogSave.includes("h-9"),
+    "对话框/抽屉脚必须显式 md（h-9 / 36px），与「取消」同档（票 95 / 规范 4.2）",
   );
 });
 

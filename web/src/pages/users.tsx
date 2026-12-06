@@ -1,18 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useSearchParams } from "react-router-dom";
 
 import { ErrorState } from "@/components/governance/panel";
+import { PageHeader } from "@/components/layout/page-header";
 import { UsersPanel } from "@/components/users/users-panel";
+import { Button } from "@/components/ui/button";
+import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { fetchRoles } from "@/lib/roles";
 import { usePageTab } from "@/lib/use-page-tab";
 
-import { PageHeader } from "@/components/layout/page-header";
-import { TabBar } from "@/components/ui/tabs";
 import { RolesTab } from "@/pages/roles";
 
 const TREE_KEY = ["admin-user-tree"] as const;
@@ -32,20 +34,55 @@ const BUILTIN_ROLE_OPTIONS = [
  *
  * W10 票62：角色管理并进本页「角色」页签（?tab=roles，按 roles:read 显隐），
  * 不再有独立的 /roles 路由；用户/角色页签都写进地址，可直接深链。
+ *
+ * W13 票94（规范 8.2 / 13）：新建动作上移到页头，按当前页签切换「新建用户 / 新建角色」；
+ * ?new=1 深链由本页读走并打开对应对话框（对话框本体归票 95，打开状态提到页头这一层）。
  */
 export function UsersPage() {
   const { tabs, active, setTab } = usePageTab("/users");
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const [params, setParams] = useSearchParams();
-  const roleFilter = params.get("role");
+  const { can, isPending: permissionsPending } = usePermissions();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const canCreate = can("users:create");
   const canUpdate = can("users:update");
   const canDelete = can("users:delete");
   const canReadLedger = can("ledger:read");
+  const canManageRoles = can("roles:write");
   // 与旧页一致的启发式：能删用户 ≈ 全局层级（分销商只能看自己的子树）
   const globalScope = canDelete;
+
+  // 页头的两个「新建」按钮各自打开所在页签的对话框（对话框本体仍归各自面板/页签）。
+  const [userCreateOpen, setUserCreateOpen] = useState(false);
+  const [roleCreateOpen, setRoleCreateOpen] = useState(false);
+  // 切页签（含浏览器前进后退改 ?tab=）时收起另一个页签的对话框，避免在错误的页签上弹窗。
+  useEffect(() => {
+    setUserCreateOpen(false);
+    setRoleCreateOpen(false);
+  }, [active]);
+
+  // ?new=1：兼容旧书签/外部入口——读完就删参数，再按当前页签打开对应新建对话框；
+  // 没有新建权限时只清理参数、不弹窗（与 upstreams 的 ?new=1 处理一致）。
+  const newRequestHandled = useRef(false);
+  useEffect(() => {
+    if (newRequestHandled.current) return;
+    if (searchParams.get("new") !== "1") return;
+    if (permissionsPending) return;
+    newRequestHandled.current = true;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("new");
+        return next;
+      },
+      { replace: true },
+    );
+    if (active === "roles") {
+      if (canManageRoles) setRoleCreateOpen(true);
+    } else if (canCreate) {
+      setUserCreateOpen(true);
+    }
+  }, [active, canCreate, canManageRoles, permissionsPending, searchParams, setSearchParams]);
 
   const tree = useQuery({
     queryKey: TREE_KEY,
@@ -78,6 +115,15 @@ export function UsersPage() {
     void queryClient.invalidateQueries({ queryKey: TREE_KEY });
   };
 
+  const createDisabledReason =
+    active === "roles"
+      ? canManageRoles
+        ? undefined
+        : "只读账号：需要 roles:write 权限才能新建角色，请联系管理员开通。"
+      : canCreate
+        ? undefined
+        : "只读账号：需要 users:create 权限才能新建用户，请联系管理员开通。";
+
   return (
     // 票 81 一屏布局：页头与页签条固定在上方，页签内容区吃满剩余高度。
     // 两个面板都保持挂载、只切换显示类（不用 Tabs：Radix 会卸载未选中的 Content，
@@ -87,6 +133,27 @@ export function UsersPage() {
         className="shrink-0"
         title="用户管理"
         description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护。"
+        actions={
+          active === "roles" ? (
+            <Button
+              size="sm"
+              disabled={!canManageRoles}
+              title={createDisabledReason}
+              onClick={() => setRoleCreateOpen(true)}
+            >
+              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建角色
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={!canCreate}
+              title={createDisabledReason}
+              onClick={() => setUserCreateOpen(true)}
+            >
+              <ACTION_ICONS.addUser className="h-3.5 w-3.5" /> 新建用户
+            </Button>
+          )
+        }
       />
       <TabBar
         className="shrink-0"
@@ -95,6 +162,11 @@ export function UsersPage() {
         value={active}
         onValueChange={setTab}
       />
+      {createDisabledReason ? (
+        <p className="shrink-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          {createDisabledReason}
+        </p>
+      ) : null}
       {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}
       <div className={active === "users" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         {tree.isError ? (
@@ -110,19 +182,8 @@ export function UsersPage() {
             rootIds={rootIds}
             roles={roleOptions}
             globalScope={globalScope}
-            roleFilter={roleFilter}
-            onRoleFilterChange={(role) =>
-              setParams(
-                (previous) => {
-                  // 只改 ?role=，别把当前页签（?tab=roles）等参数冲掉。
-                  const next = new URLSearchParams(previous);
-                  if (role === null) next.delete("role");
-                  else next.set("role", role);
-                  return next;
-                },
-                { replace: true },
-              )
-            }
+            createOpen={userCreateOpen}
+            onCreateOpenChange={setUserCreateOpen}
             canCreate={canCreate}
             canUpdate={canUpdate}
             canDelete={canDelete}
@@ -134,7 +195,7 @@ export function UsersPage() {
       </div>
       {active === "roles" ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <RolesTab />
+          <RolesTab createOpen={roleCreateOpen} onCreateOpenChange={setRoleCreateOpen} />
         </div>
       ) : null}
     </div>

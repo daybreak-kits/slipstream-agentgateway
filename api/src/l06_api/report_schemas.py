@@ -5,6 +5,12 @@ The five v2 report routes declare these models as their ``response_model`` (the
 renders them into web/src/generated/contract.ts, so the dashboard compiles
 against the same wire shape the backend validates.
 
+W13 ticket 98 adds the comparison period to the overview only: ``previous`` is
+the same block of numbers for the equal-length window right before the one the
+caller asked for, and ``previous_from_ms``/``previous_to_ms`` name that window
+so the card can say which period it compares against (spec 6.8). The other four
+reports keep their shape.
+
 Money fields (cost_micro / charge_micro / margin_micro) are declared with a 0
 default even though the routes always compute them: the money-visibility
 middleware deletes those keys for callers without billing:cost / billing:spend
@@ -75,8 +81,8 @@ class LatencyStatsOut(BaseModel):
     all: AllSamplesLatencyOut
 
 
-class ReportsOverviewOut(BaseModel):
-    """GET /api/v1/reports/overview 响应。"""
+class OverviewPeriodOut(BaseModel):
+    """overview 的一组数：当期与上一个等长时段同一个结构，口径一致才能比。"""
 
     requests: int
     error_count: int
@@ -97,6 +103,19 @@ class ReportsOverviewOut(BaseModel):
     ttft_p50_ms: int
     latency: LatencyStatsOut
     estimate_note: str
+
+
+class ReportsOverviewOut(OverviewPeriodOut):
+    """GET /api/v1/reports/overview 响应：当期 + 上一个等长时段的同一组数。"""
+
+    # 票 98 环比：previous 是 [当期起点 - 当期时长, 当期起点) 这一段的同一组数。
+    # 没有等长上期（全时段默认窗 0/0）或上期一条用量事件都没有时为空，卡片就
+    # 整行不显示对比（规范 6.8 的「上期无可比数据」），绝不返回估出来的数。
+    # 对比时段的起止单独回显：窗口定义出来就要让界面写得清「对比的是哪个时段」。
+    # previous 里的金额键跟当期一样受权限约束：没有权限是缺键，不是 null。
+    previous: OverviewPeriodOut | None = None
+    previous_from_ms: int | None = None
+    previous_to_ms: int | None = None
 
 
 class LatencyReportOut(BaseModel):

@@ -90,9 +90,9 @@ export const ACTION_ICONS = {
   addUser: UserPlus,
   /** 流水 */
   transactions: Receipt,
-  /** 撤销 */
+  /** 撤销未保存的改动（脏字段「撤销」/ 底部摘要「撤销全部」；规范 9.4） */
   undo: Undo2,
-  /** 恢复默认 / 重置筛选 */
+  /** 恢复默认（列设置）/ 重新载入（价目 JSON）；不要用来表达「撤销未保存改动」 */
   restore: RotateCcw,
   /** 保存 */
   save: Save,

@@ -22,17 +22,29 @@ from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.paging import CappedCount
-from l05_service import audit, auth, balances, client_keys, crud, rbac, roles, user_tree
+from l05_service import (
+    audit,
+    auth,
+    balances,
+    client_keys,
+    crud,
+    list_facets,
+    rbac,
+    roles,
+    user_tree,
+)
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
-    keyword_clause,
+    filter_counts_payload,
     order_by_stable,
     parse_sort,
 )
@@ -273,23 +285,18 @@ def list_users(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    statement = select(UserORM)
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return ListEnvelope(
-                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
-            )
-        statement = statement.where(UserORM.id.in_(visible))
-    clause = keyword_clause([UserORM.name, UserORM.username], q)
-    if clause is not None:
-        statement = statement.where(clause)
+    filters, visible = list_facets.user_filters(
+        session, principal, q=q, parent_user_id=parent_user_id
+    )
+    if not visible:
+        return ListEnvelope(
+            **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+        )
+    statement = select(UserORM).where(*filters)
     if role:
         statement = statement.where(UserORM.role == role)
     if status:
         statement = statement.where(UserORM.status == status)
-    if parent_user_id:
-        statement = statement.where(UserORM.parent_user_id == parent_user_id)
     count = exact_count(session, statement)
     statement = order_by_stable(
         statement,
@@ -303,6 +310,50 @@ def list_users(
     key_counts = _key_counts(session, [row.id for row in rows])
     items = [_user_body(session, row, tree, key_counts) for row in rows]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get(
+    "/api/v1/users/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("users:read"))],
+)
+def user_filter_counts(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("users:read")),
+    q: str = "",
+    parent_user_id: str = "",
+    role: str = "",
+    status: str = "",
+) -> FilterCountsOut:
+    """Status and role hit counts for the user list (W13 ticket 103).
+
+    One GROUP BY (role, status) under the same scope and keyword filters the list
+    uses: the status group keeps the selected role filter, and the role group
+    keeps the selected status filter, because each number is "this option only,
+    every other filter stays applied" (ADR-053 / spec 6.7). Every offered option
+    is filled in - zero is measured, not guessed - and roles come from the role
+    dictionary so a role nobody holds reads 0 instead of disappearing.
+    """
+    status_counts, role_counts = list_facets.user_facet_counts(
+        session,
+        principal,
+        q=q,
+        parent_user_id=parent_user_id,
+        role=role,
+        status=status,
+    )
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="status",
+                counts=filter_counts_payload(status_counts.total, status_counts.by_option),
+            ),
+            FilterCountGroupOut(
+                key="role",
+                counts=filter_counts_payload(role_counts.total, role_counts.by_option),
+            ),
+        ]
+    )
 
 
 @router.get(
@@ -608,21 +659,12 @@ def list_keys(
     strict_sort = bool((sort or "").strip() or (order or "").strip())
     if not strict_sort:
         descending = True
-    statement = select(ApiKeyORM)
-    visible = user_tree.visible_ids(session, principal)
-    if visible is not None:
-        if not visible:
-            return ListEnvelope(
-                **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
-            )
-        statement = statement.where(ApiKeyORM.user_id.in_(visible))
-    clause = keyword_clause([ApiKeyORM.name, ApiKeyORM.prefix], q)
-    if clause is not None:
-        statement = statement.where(clause)
-    if user_id:
-        if visible is not None and user_id not in visible:
-            raise AppError(ErrorCode.FORBIDDEN, "无权查看该用户的密钥")
-        statement = statement.where(ApiKeyORM.user_id == user_id)
+    filters, visible = list_facets.key_filters(session, principal, q=q, user_id=user_id)
+    if not visible:
+        return ListEnvelope(
+            **envelope([], count=CappedCount(0, False), has_more=False, limit=limit, offset=off)
+        )
+    statement = select(ApiKeyORM).where(*filters)
     if status:
         statement = statement.where(ApiKeyORM.status == status)
     count = exact_count(session, statement)
@@ -642,6 +684,33 @@ def list_keys(
             limit=limit,
             offset=off,
         )
+    )
+
+
+@router.get(
+    "/api/v1/api-keys/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("apikeys:read"))],
+)
+def key_filter_counts(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("apikeys:read")),
+    q: str = "",
+    user_id: str = "",
+) -> FilterCountsOut:
+    """Per-status hit counts for the client-key list (W13 ticket 103).
+
+    One GROUP BY status under the same scope, keyword and user_id filters the list
+    uses; the status condition itself is dropped. Declared before the parametrized
+    route so "filter-counts" is never read as a key id.
+    """
+    counts = list_facets.key_status_counts(session, principal, q=q, user_id=user_id)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="status", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
     )
 
 

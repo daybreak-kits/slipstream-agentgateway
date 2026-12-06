@@ -210,7 +210,7 @@ export function ParamsPanel({
                 value={value.systemPrompt}
                 disabled={disabled}
                 onChange={(event) => patch({ systemPrompt: event.target.value })}
-                className="min-h-[60px] resize-y text-2xs"
+                className="resize-y text-2xs"
               />
             </ParamField>
 
@@ -241,7 +241,7 @@ export function ParamsPanel({
                   </p>
                 </div>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   className="h-7 px-2 text-2xs"
                   onClick={onOpenModels}

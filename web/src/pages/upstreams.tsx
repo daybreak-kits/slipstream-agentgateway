@@ -1,32 +1,31 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterSelect } from "@/components/ui/filter-select";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { usePermissions } from "@/lib/permissions";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
-import type { TableRowTone } from "@/lib/table-columns";
+import { serverSortParam } from "@/lib/table-server";
+import { ACTION_COLUMN_SIZING_CLASS, type TableRowTone } from "@/lib/table-columns";
+import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import {
   API_STYLE_LABELS,
+  API_STYLE_SHORT,
   probeStatusView,
   upstreamRoutingHref,
   type UpstreamRow,
@@ -53,21 +52,65 @@ const STATUS_OPTIONS = [
   { value: "disabled", label: "关闭" },
 ];
 
+/** URL 状态里 status 的合法取值（非法值回落默认「全部」，见 lib/list-url-state）。 */
+const STATUS_FILTER_VALUES: readonly string[] = STATUS_OPTIONS.map((option) => option.value);
+/** 可排序列：只有后端接受的列（不在清单里的排序会 422）。 */
+const SORTABLE_COLUMNS = ["name", "created_at_ms", "updated_at_ms"] as const;
+
 export function UpstreamsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { can } = usePermissions();
+  const { can, isPending: permissionsPending } = usePermissions();
   const canWrite = can("upstreams:write");
   const { mode: timezone } = useTimezone();
 
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  // 列表状态（筛选/排序/页码/每页条数）全部写进 URL（票 92，规范 13）：刷新、分享链接与
+  // 浏览器前进后退都还原同一视图；与 ?tab= 等其它参数并存（写回时只动自己的键）。
+  const listState = useListUrlState({
+    filterDefaults: { q: "", status: "all" },
+    filterValues: { status: STATUS_FILTER_VALUES },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: SORTABLE_COLUMNS,
+  });
+  const { filters, sort, offset, pageSize } = listState;
+  const search = filters.q;
+  const status = filters.status;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>(null);
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
+  // 批量删除是整批不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const sortParam = serverSortParam(sort);
+
+  // ?new=1（规范 8.2 / 交底 §4.1 ①）：命令面板或外部链接一次进入新建，读完就从地址里去掉，
+  // 刷新或返回不会再弹；无新建权限时只清理参数、不跳转。等启动接口回来再判权限，
+  // 否则权限未加载时 canWrite 恒为 false，会把合法用户挡掉。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const newRequestHandled = useRef(false);
+  useEffect(() => {
+    if (newRequestHandled.current) return;
+    if (searchParams.get("new") !== "1") return;
+    if (permissionsPending) return;
+    newRequestHandled.current = true;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("new");
+        return next;
+      },
+      { replace: true },
+    );
+    if (canWrite) navigate("/upstreams/new");
+  }, [canWrite, navigate, permissionsPending, searchParams, setSearchParams]);
+
+  // 状态下拉的命中数（票 103）：后端按状态分组、保留其它筛选（这里是关键词）；
+  // 和列表分开请求，计数没回来时下拉只是不显示数字，列表照常出。
+  const statusCounts = useFilterCounts({
+    queryKey: ["upstreams", "filter-counts", search],
+    load: () =>
+      controlPlane.upstreams.filterCounts({
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+      }),
+  });
 
   // 服务端列表（票 53）：搜索、状态筛选、排序与翻页都在请求里，页面只拿当前页。
   const q = useQuery({
@@ -88,6 +131,24 @@ export function UpstreamsPage() {
   const totalCapped = q.data?.total_capped ?? false;
   const filtered = search.trim() !== "" || status !== "all";
 
+  // 已选条件标签（规范 6.7）：每条可单独移除，行末「清除全部」；空状态按同一组条件原样列出（11.3）。
+  const statusLabel = STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status;
+  const activeTags: FilterTag[] = [];
+  if (search.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + search.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  if (status !== "all") {
+    activeTags.push({
+      key: "status",
+      label: "状态：" + statusLabel,
+      onRemove: () => listState.setFilter("status", "all"),
+    });
+  }
+
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
   const toggleRow = (rowId: string) => {
@@ -99,11 +160,7 @@ export function UpstreamsPage() {
     });
   };
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-  const clearFilters = () => {
-    setSearch("");
-    setStatus("all");
-    setOffset(0);
-  };
+  const clearFilters = listState.clearFilters;
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["upstreams"] });
@@ -196,6 +253,10 @@ export function UpstreamsPage() {
       accessorKey: "name",
       header: "上游标志",
       enableSorting: false,
+      // W13 票 92（规范 6.7）：上游标志是标识列（唯一 + 详情链接），冻结在数据列最左；
+      // 宽度下限 13rem + 不换行——open-bigmodel-cn 这类长标志必须整行显示，不能折成两行
+      //（维护者 2026-12-06 批注）。auto 布局下 width 写的是 min-width，长名可继续变宽。
+      meta: { sticky: "left", width: "13rem", className: "whitespace-nowrap" },
       cell: ({ row }) => {
         const item = row.original;
         return (
@@ -208,7 +269,7 @@ export function UpstreamsPage() {
               >
                 {item.name}
               </Link>
-              {!item.enabled ? <Badge tone="warning">已关闭</Badge> : null}
+              {!item.enabled ? <StatusBadge tone="warning">已关闭</StatusBadge> : null}
             </div>
           </div>
         );
@@ -235,12 +296,17 @@ export function UpstreamsPage() {
       accessorKey: "api_style",
       header: "类型",
       enableSorting: false,
-      meta: { width: "8rem" },
-      cell: ({ row }) => (
-        <Badge tone="info">
-          {API_STYLE_LABELS[row.original.api_style] ?? row.original.api_style}
-        </Badge>
-      ),
+      // 维护者 2026-12-06 批注：类型只是分类标签，不需要固定 8rem，也不要被全称标签撑宽——
+      // 列表里用短标签（shared.API_STYLE_SHORT，表单/详情仍用全称），列宽复用操作列的
+      // max-content 口径（w-[1%] + 不换行），剩余宽度让给标识列。
+      meta: { className: ACTION_COLUMN_SIZING_CLASS },
+      cell: ({ row }) => {
+        const label =
+          API_STYLE_SHORT[row.original.api_style] ??
+          API_STYLE_LABELS[row.original.api_style] ??
+          row.original.api_style;
+        return <Badge tone="info">{label}</Badge>;
+      },
     },
     {
       id: "keyCount",
@@ -288,7 +354,7 @@ export function UpstreamsPage() {
           <ResultCell
             primary={
               <>
-                <Badge tone={probeStatus.tone}>{probeStatus.label}</Badge>
+                <StatusBadge tone={probeStatus.tone}>{probeStatus.label}</StatusBadge>
                 <span className="tnum text-2xs text-body">{probe.latency_ms} ms</span>
               </>
             }
@@ -316,7 +382,7 @@ export function UpstreamsPage() {
           <div className="flex gap-1" onClick={(event) => event.stopPropagation()}>
             <ActionButton
               action={item.enabled ? "disable" : "enable"}
-              size="dense"
+              size="sm"
               disabled={toggle.isPending || !canWrite}
               onClick={() => toggle.mutate(item)}
             >
@@ -326,18 +392,18 @@ export function UpstreamsPage() {
                 不再点一行就全局 pending 灰掉所有行。 */}
             <ActionButton
               action="testConnection"
-              size="dense"
+              size="sm"
               title="打开该上游的「路由与模型」页签执行模型探测"
               onClick={() => navigate(upstreamRoutingHref(item.id))}
             >
               测试
             </ActionButton>
-            <ActionButton action="edit" size="dense" onClick={() => openEditor(item)}>
+            <ActionButton action="edit" size="sm" onClick={() => openEditor(item)}>
               编辑
             </ActionButton>
             <ActionButton
               action="delete"
-              size="dense"
+              size="sm"
               disabled={!canWrite}
               onClick={() => setDeleting(item)}
             >
@@ -350,13 +416,18 @@ export function UpstreamsPage() {
   ];
 
   return (
-    // 票 81 一屏布局：页头、只读提示与筛选/批量工具条固定在上方，
+    // 票 81 一屏布局：页头与只读提示固定在上方，筛选/批量工具条随 DataTable 一起固定，
     // 表格（DataTable fill）吃满剩余高度、内部滚动、分页贴底；页面整体不滚。
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         className="shrink-0"
         title="上游渠道"
         description="管理供应商连接、密钥与连通性；关闭或冷却会直接影响路由可用性。"
+        actions={
+          <Button size="sm" disabled={!canWrite} onClick={() => navigate("/upstreams/new")}>
+            <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建上游渠道
+          </Button>
+        }
       />
       {!canWrite && (
         <p className="shrink-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
@@ -364,72 +435,9 @@ export function UpstreamsPage() {
           权限，按钮保持禁用；需要改动请联系管理员开通。
         </p>
       )}
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Select
-          value={status}
-          onValueChange={(value) => {
-            setStatus(value);
-            setOffset(0);
-          }}
-        >
-          <SelectTrigger className="w-28" aria-label="按状态筛选">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {selected.size > 0 ? (
-            <>
-              <span className="text-2xs text-faint">
-                已选 <span className="tnum font-medium text-title">{selected.size}</span>
-              </span>
-              <ActionButton
-                action="enable"
-                variant="outline"
-                disabled={batch.isPending || !canWrite}
-                onClick={() => batch.mutate({ ids: Array.from(selected), action: "enable" })}
-              >
-                批量启用
-              </ActionButton>
-              <ActionButton
-                action="disable"
-                variant="outline"
-                disabled={batch.isPending || !canWrite}
-                onClick={() => batch.mutate({ ids: Array.from(selected), action: "disable" })}
-              >
-                批量关闭
-              </ActionButton>
-              <ActionButton
-                action="delete"
-                disabled={batch.isPending || !canWrite}
-                onClick={() => batch.mutate({ ids: Array.from(selected), action: "delete" })}
-              >
-                批量删除
-              </ActionButton>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={batch.isPending}
-                onClick={() => setSelected(new Set())}
-              >
-                <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
-              </Button>
-            </>
-          ) : null}
-          <Button size="sm" disabled={!canWrite} onClick={() => navigate("/upstreams/new")}>
-            <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建上游渠道
-          </Button>
-        </div>
-      </div>
-
-      {/* 裸表迁移到 DataTable（W4-A1）：列设置 + 持久化 + 内部滚动；分页/筛选行为保持不变 ——
-          页面自持 search/status 筛选与 page/pageSize 状态，经 server 分页模式只下发当前页。 */}
+      {/* 裸表迁移到 DataTable（W4-A1）：列设置 + 持久化 + 内部滚动；分页/筛选行为保持不变。
+          票 92：筛选、排序、页码与每页条数不再自持 state，统一由 useListUrlState 读写 URL；
+          server 分页模式只下发当前页；筛选标签紧贴结果上方，空结果原样列出当前条件。 */}
       <DataTable
         fill
         columns={columns}
@@ -441,12 +449,12 @@ export function UpstreamsPage() {
         emptyText={noMatch ? "没有匹配的上游渠道" : "暂无上游渠道"}
         emptyDescription={
           noMatch
-            ? "换个关键词，或清除筛选条件重试。"
+            ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
             : "先建一个上游渠道：填连接地址、选协议风格（推荐自动探测）、登记第一把密钥。"
         }
         emptyAction={
           noMatch ? (
-            <Button variant="outline" size="sm" onClick={clearFilters}>
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
               清除筛选
             </Button>
           ) : canWrite ? (
@@ -457,6 +465,10 @@ export function UpstreamsPage() {
         }
         onRowClick={openEditor}
         storageKey="slipstream.cols.upstreams"
+        // 规范 6.7：含操作列默认最多 7 列——密钥数默认收进列设置（仍在菜单里可勾回来），
+        // 存储键由 DataTable 统一升版（旧设置不读）。
+        defaultHidden={["keyCount"]}
+        filterTags={<FilterTags tags={activeTags} onClearAll={clearFilters} />}
         rowTone={upstreamRowTone}
         paging={{
           mode: "server",
@@ -465,22 +477,69 @@ export function UpstreamsPage() {
           total,
           totalCapped,
           sort,
-          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
-          onSortChange: (next) => {
-            setSort(next);
-            setOffset(0);
-          },
+          sortableColumns: [...SORTABLE_COLUMNS],
+          onSortChange: (next) => listState.setSort(next),
           search,
-          onSearchChange: (value) => {
-            setSearch(value);
-            setOffset(0);
-          },
+          onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索上游标志、别名或接口地址",
-          onOffsetChange: setOffset,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setOffset(0);
-          },
+          searchGrow: true,
+          // 筛选留在上方工具条（ADR-053 项目取值，规范 6.7）：状态筛选与搜索同处一个工具条；
+          // 选项后带命中条数（票 103），0 条的选项禁用。
+          toolbar: (
+            <FilterSelect
+              value={status}
+              onValueChange={(value) => listState.setFilter("status", value)}
+              options={STATUS_OPTIONS}
+              counts={statusCounts}
+              countGroup="enabled"
+              allValue="all"
+              label="按状态筛选"
+              className="w-28"
+            />
+          ),
+          // 批量动作只在有选中行时出现，避免工具条右端留空档（R02-010）。
+          toolbarEnd:
+            selected.size > 0 ? (
+              <>
+                <span className="text-2xs text-faint">
+                  已选 <span className="tnum font-medium text-title">{selected.size}</span>
+                </span>
+                <ActionButton
+                  action="enable"
+                  variant="secondary"
+                  disabled={batch.isPending || !canWrite}
+                  onClick={() => batch.mutate({ ids: Array.from(selected), action: "enable" })}
+                >
+                  批量启用
+                </ActionButton>
+                <ActionButton
+                  action="disable"
+                  variant="secondary"
+                  disabled={batch.isPending || !canWrite}
+                  onClick={() => batch.mutate({ ids: Array.from(selected), action: "disable" })}
+                >
+                  批量关闭
+                </ActionButton>
+                <ActionButton
+                  action="delete"
+                  disabled={batch.isPending || !canWrite}
+                  onClick={() => setBatchDeleteOpen(true)}
+                >
+                  批量删除
+                </ActionButton>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={batch.isPending}
+                  onClick={() => setSelected(new Set())}
+                >
+                  <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
+                </Button>
+              </>
+            ) : undefined,
+          // 分页组件只回传 offset / 档位：页码与档位写回 URL（规范 13）。
+          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageSizeChange: (size) => listState.setPageSize(size),
         }}
       />
 
@@ -491,10 +550,26 @@ export function UpstreamsPage() {
         }}
         title={"删除上游渠道 " + (deleting?.name ?? "") + "？"}
         description="连带删除该上游的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除。此操作不可逆。"
-        confirmLabel="确认删除"
+        confirmLabel="删除"
         destructive
         onConfirm={() => {
           if (deleting !== null) del.mutate(deleting);
+        }}
+      />
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={"删除选中的 " + selected.size + " 个上游渠道？"}
+        description={
+          "将连带删除这 " +
+          selected.size +
+          " 个上游渠道的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除，整批不会删除。此操作不可逆。"
+        }
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          batch.mutate({ ids: Array.from(selected), action: "delete" });
         }}
       />
     </div>

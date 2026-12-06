@@ -5,11 +5,11 @@ import { BrowserRouter } from "react-router-dom";
 
 import { App } from "./app";
 import { Toaster } from "./components/ui/sonner";
-import { preloadInitialRoute } from "./lib/route-preload";
 import { PermissionsProvider } from "./lib/permissions";
 import { ReportCurrencyProvider } from "./lib/report-currency";
 import { QUERY_DEFAULTS } from "./lib/query-options";
 import { queryRetry } from "./lib/query-retry";
+import { preloadInitialRoute } from "./route-preload";
 import "./index.css";
 
 // 票 66 丙-3：缓存口径收在 lib/query-options（list 档），页面只挑档位、不写时间；

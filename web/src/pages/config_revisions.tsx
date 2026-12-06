@@ -17,6 +17,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { typeaheadQuery } from "@/lib/async-options";
 import {
   SUMMARY_ONLY_LABEL,
@@ -152,7 +153,7 @@ function RevisionDetailDrawer({
         <SheetHeader className="border-b border-border px-4 py-3">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="tnum">版本 {row?.id ?? "-"}</span>
-            {meta && <Badge tone={meta.tone}>{meta.label}</Badge>}
+            {meta && <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>}
             {row && (
               <Badge tone={revisionTriggerTone(row.trigger)}>
                 {revisionTriggerLabel(row.trigger)}
@@ -191,7 +192,7 @@ function RevisionDetailDrawer({
               </code>
               {row && (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() => void copyText(row.artifact_hash, "Artifact 哈希")}
                 >
@@ -262,10 +263,11 @@ function RevisionDetailDrawer({
         onOpenChange={setConfirmOpen}
         destructive
         title={"回滚到版本 " + (row?.id ?? "") + "？"}
-        confirmLabel="确认回滚"
+        confirmLabel="回滚"
+        requireInput="回滚"
         description={
-          "回滚到该版本将下发旧配置：基座网关会重新加载该版本的渲染产物，覆盖当前生效配置；" +
-          "回滚本身会生成新版本留档，可再次回滚撤销。确认要继续吗？"
+          "回滚到该版本将把选中的旧配置重新下发：基座网关会重新加载该版本的渲染产物，覆盖当前生效配置；" +
+          "回滚本身会生成新版本留档，需要时可按新版本号再回滚回来。请输入「回滚」二字确认。"
         }
         onConfirm={() => {
           if (row) {
@@ -351,7 +353,7 @@ export function ConfigRevisionsTab() {
       header: "状态",
       cell: (c) => {
         const meta = revisionStatusMeta(c.row.original.status);
-        return <Badge tone={meta.tone}>{meta.label}</Badge>;
+        return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
       },
     },
     {
@@ -428,11 +430,11 @@ export function ConfigRevisionsTab() {
         }
         emptyAction={
           searchActive ? (
-            <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+            <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
               清除筛选
             </Button>
           ) : showAll ? undefined : (
-            <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setShowAll(true)}>
               显示全部记录
             </Button>
           )

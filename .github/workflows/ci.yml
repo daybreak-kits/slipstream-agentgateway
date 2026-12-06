@@ -102,7 +102,7 @@ jobs:
         run: python -m pytest
 
   # ---------------------------------------------------------------------------
-  # 前端：类型、规范、单测、三项契约检查、构建与包体检查。
+  # 前端：类型、规范、单测、五项契约检查、构建与包体检查。
   # ---------------------------------------------------------------------------
   frontend:
     name: frontend
@@ -135,13 +135,14 @@ jobs:
         working-directory: web
         run: npm test
 
-      - name: Contract checks (UI foundation / semantic dirty / flow search / dependency direction)
+      - name: Contract checks (UI foundation / semantic dirty / flow search / dependency direction / dashboard date)
         working-directory: web
         run: |
           node scripts/check-ui-foundation.mjs
           node scripts/check-semantic-dirty.mjs
           node scripts/check-flow-search.mjs
           node scripts/check-dependency-direction.mjs
+          node scripts/check-dashboard-date-guard.mjs
 
       - name: Build
         working-directory: web

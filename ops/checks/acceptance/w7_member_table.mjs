@@ -222,7 +222,7 @@ async function fillField(page, upstreamModelId, label, value) {
 
 /** 点击页头「保存」并等待单 PATCH 返回 200（ticket 12 契约：一次保存一个 PATCH）。 */
 async function savePage(page) {
-  const saveBtn = page.locator('[data-slot="header-save"] button', { hasText: "保存" }).first();
+  const saveBtn = page.locator('[data-slot="save-bar"] button', { hasText: "保存" }).first();
   assert(await saveBtn.isEnabled(), "保存按钮应可用（校验未通过时是禁用的）");
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -236,14 +236,14 @@ async function savePage(page) {
   return response;
 }
 
-/** 有脏态时点页头「恢复全部」回到基线（避免 beforeunload 守卫拦住后续导航）。 */
+/** 有脏态时点页头「撤销全部」回到基线（避免 beforeunload 守卫拦住后续导航）。 */
 async function resetIfDirty(page) {
-  const reset = page.getByRole("button", { name: "恢复全部" });
+  const reset = page.getByRole("button", { name: "撤销全部" });
   if ((await reset.count()) > 0 && (await reset.first().isVisible())) {
     await reset.first().click();
     await page.waitForTimeout(300);
   }
-  assert((await page.locator('[data-slot="dirty-count"]').count()) === 0, "恢复后不应残留未保存计数");
+  assert((await page.locator('[data-slot="dirty-count"]').count()) === 0, "撤销后不应残留未保存计数");
 }
 
 /* ------------------------------------------------------------------ *
@@ -364,7 +364,7 @@ async function runChecks(session) {
     assert(table.rows.length === joinedIds.length, "行内 × 应移除成员，实际 " + table.rows.length + " 行");
     assert(!table.rows.some((row) => row.upstreamModelId === unselectedId), "被移除成员不应再出现在左栏");
 
-    // 收尾：取消选择未恢复干净（toggled chip 回来时 priority 是 max+1，顺序可能与基线不同），恢复全部兜底。
+    // 收尾：取消选择未恢复干净（toggled chip 回来时 priority 是 max+1，顺序可能与基线不同），撤销全部兜底。
     await resetIfDirty(page);
     return "候选 " + candidates.length + " 个原位不重排；加入/取消/移除往返一致";
   });

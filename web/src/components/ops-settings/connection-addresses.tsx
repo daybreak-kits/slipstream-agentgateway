@@ -173,7 +173,7 @@ export function ConnectionAddressesTile({
               <DirtyField
                 dirty={dirtyFields.has(field.key)}
                 onReset={() => onReset(field.key)}
-                resetLabel={"恢复" + field.title}
+                resetLabel={"撤销" + field.title}
               >
                 <div className="space-y-1.5">
                   <Input
@@ -188,8 +188,8 @@ export function ConnectionAddressesTile({
                   ) : null}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
-                      variant="outline"
-                      size="dense"
+                      variant="secondary"
+                      size="sm"
                       disabled={testTarget === null || testingField !== null}
                       title={
                         testTarget
@@ -272,8 +272,8 @@ export function ConnectionAddressesTile({
         {canWrite ? (
           <DirtyFooter count={dirtyCount} onResetAll={onResetAll} saving={saving}>
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="lg"
               disabled={saving}
               onClick={onClearAll}
               title="把三个地址都清空，保存后按各自的回退链生效"

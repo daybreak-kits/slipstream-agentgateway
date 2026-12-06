@@ -13,6 +13,7 @@ import type {
 } from "@/generated/contract";
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
 
+import type { FilterCounts, LogFilterCountsQuery } from "./filter-counts";
 import type { OperationOptions } from "../types";
 
 /** 日志列表筛选与分页（字段语义见 routers_ops.search_logs）。 */
@@ -36,6 +37,14 @@ export interface AuthFailureListQuery {
 
 export interface LogsOperations {
   list(query: LogListQuery, options?: OperationOptions): Promise<LogListResponse>;
+  /**
+   * GET /api/v1/logs/filter-counts：状态/结果分类的命中数。
+   * 总数封顶（10000）时不返回计数（groups 为空），页面据此不显示数字。
+   */
+  filterCounts(
+    query: LogFilterCountsQuery,
+    options?: OperationOptions,
+  ): Promise<FilterCounts>;
   authFailures(
     query: AuthFailureListQuery,
     options?: OperationOptions,

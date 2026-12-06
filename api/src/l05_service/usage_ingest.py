@@ -38,6 +38,7 @@ from l05_service import money, pricing, report_cache
 from l05_service.attempts import enrich_usage_attempts
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
+from l05_service.log_result import AttemptFacts, classify_log_result
 from l05_service.suspension import BalanceCrossings, crossings_from_balances
 
 _MISSING = object()
@@ -251,6 +252,39 @@ def _stored_upstream_name(
     return provider
 
 
+def attempt_facts_by_key(session: Session, keys: Iterable[str]) -> dict[str, list[AttemptFacts]]:
+    """The attempt chain of each correlation key, for the result classification.
+
+    One place reads the chain, so a row classified on the way in (see
+    l05_service.log_result) and a row classified later by
+    api/scripts/backfill_log_result_kind.py cannot disagree about the facts.
+    """
+    facts: dict[str, list[AttemptFacts]] = {}
+    wanted = sorted({key for key in keys if key})
+    for chunk in _batched_ids(wanted):
+        rows = session.execute(
+            select(
+                RequestAttemptORM.correlation_key,
+                RequestAttemptORM.status_code,
+                RequestAttemptORM.error_type,
+                RequestAttemptORM.error_message,
+                RequestAttemptORM.outcome,
+            )
+            .where(RequestAttemptORM.correlation_key.in_(chunk))
+            .order_by(RequestAttemptORM.correlation_key, RequestAttemptORM.attempt_no)
+        ).all()
+        for key, status_code, error_type, error_message, outcome in rows:
+            facts.setdefault(key, []).append(
+                AttemptFacts(
+                    status_code=status_code,
+                    error_type=error_type or "",
+                    error_message=error_message or "",
+                    outcome=outcome or "",
+                )
+            )
+    return facts
+
+
 def _ingest_batch(
     session: Session,
     batch: list[UsageEvent],
@@ -267,6 +301,11 @@ def _ingest_batch(
     # AG 1.8 access-log facts fill the chain before attribution; OTLP may have
     # created the same rows already (merge keeps both sources' non-empty facts).
     enrich_usage_attempts(session, batch)
+    # W13 ticket 101 / ADR-053: why the request failed is decided once, here,
+    # from the request's own status and error plus the attempt chain. The class
+    # is stored, never recomputed at query time (attempt rows have a retention
+    # period and the filter runs before the paging).
+    facts_by_key = attempt_facts_by_key(session, (event.correlation_key for event in batch))
     # Real AG rows carry the protocol name, not the rendered access point; the
     # attempt chain joined by correlation key supplies the latter (see helper).
     access_points = _attempt_access_points(session, batch)
@@ -325,6 +364,11 @@ def _ingest_batch(
                 cache_read_tokens=event.cache_read_tokens,
                 cache_write_tokens=event.cache_write_tokens,
                 error=event.error,
+                result_kind=classify_log_result(
+                    http_status=event.http_status,
+                    error=event.error,
+                    attempts=facts_by_key.get(event.correlation_key, ()),
+                ).kind,
                 is_auth_failure=event.is_auth_failure,
                 source_addr=event.source_addr,
                 http_path=event.http_path,

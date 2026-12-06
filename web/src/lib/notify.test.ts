@@ -37,7 +37,7 @@ vi.mock("sonner", () => ({
   }),
 }));
 
-import { toast } from "@/lib/notify";
+import { toast, type NotifyAction } from "@/lib/notify";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,6 +81,48 @@ describe("notify：toast 时长与关闭按钮统一策略", () => {
     });
     expect(sonner.error).toHaveBeenCalledWith("保存失败", {
       duration: 8000,
+      closeButton: true,
+    });
+  });
+});
+
+describe("notify：错误与警示类支持一个动作（规范 10.2）", () => {
+  it("错误提示带「重试」动作：动作原样交给 Toaster，时长仍是 8 秒", () => {
+    const onRetry = vi.fn();
+    toast.error("保存失败", { action: { label: "重试", onClick: onRetry } });
+
+    expect(sonner.error).toHaveBeenCalledWith("保存失败", {
+      duration: 8000,
+      closeButton: true,
+      action: { label: "重试", onClick: onRetry },
+    });
+  });
+
+  it("警示提示带「查看详情」动作", () => {
+    const onDetail = vi.fn();
+    toast.warning("逐把测试完成", {
+      description: "成功 2 把 · 失效 1 把（已标红）。",
+      action: { label: "查看详情", onClick: onDetail },
+    });
+
+    expect(sonner.warning).toHaveBeenCalledWith("逐把测试完成", {
+      duration: 8000,
+      closeButton: true,
+      description: "成功 2 把 · 失效 1 把（已标红）。",
+      action: { label: "查看详情", onClick: onDetail },
+    });
+  });
+
+  it("动作标签是封闭集合：只允许「重试」或「查看详情」", () => {
+    // @ts-expect-error 规范 10.2：错误与警示类的动作只有这两种
+    const illegal: NotifyAction = { label: "关闭", onClick: () => undefined };
+    expect(illegal.label).toBe("关闭");
+  });
+
+  it("成功与信息类不开放动作入口（规范 10.2 只要求错误与警示类带动作）", () => {
+    toast.success("已保存");
+    expect(sonner.success).toHaveBeenCalledWith("已保存", {
+      duration: 3000,
       closeButton: true,
     });
   });

@@ -55,7 +55,7 @@ export function PageErrorFallback({ error, page }: { error: unknown; page?: stri
         <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
           重新加载
         </Button>
-        <Button variant="outline" size="sm" onClick={() => navigate("/")}>
+        <Button variant="secondary" size="sm" onClick={() => navigate("/")}>
           回到首页
         </Button>
       </div>

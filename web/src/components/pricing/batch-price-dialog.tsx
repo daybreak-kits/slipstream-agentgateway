@@ -227,7 +227,7 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
 
           <SaveSlowHint pending={apply.isPending} />
           <DialogFooter>
-            <Button variant="outline" onClick={guard.requestClose}>
+            <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
             <Button

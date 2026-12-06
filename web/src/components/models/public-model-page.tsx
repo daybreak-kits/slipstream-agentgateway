@@ -17,8 +17,10 @@ import {
 } from "@/components/models/public-model-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DirtyField, DirtySaveButton, DirtySummary } from "@/components/ui/dirty-field";
+import { DirtyField, DirtySaveButton, DirtySummary, SaveBar } from "@/components/ui/dirty-field";
+import { RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SAVE_PENDING_LABEL, SaveFeedback, type SaveFeedbackController } from "@/lib/save-feedback";
@@ -28,9 +30,9 @@ import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { PublicModel, RoutingMode, UpstreamModel } from "@/types";
 
 /**
- * 公开模型单页编辑器的展示层（ticket 13 落地，W6 ticket 14 紧凑化重排）：
- * 保存、状态、未保存数量固定在 sticky 页头（不必滚到底）；基本信息三列
- * （名称/备注/启用）、策略三张横向卡片；只读摘要折叠（details）不占主编辑区；
+ * 公开模型单页编辑器的展示层（ticket 13 落地，W6 ticket 14 紧凑化重排，票 95 改贴底保存栏）：
+ * 页头只留名称/分类/状态，保存与未保存数量固定在底部常驻操作栏（滚到哪都能看见）；
+ * 基本信息三列（名称/备注/启用）、策略三张横向卡片；只读摘要折叠（details）不占主编辑区；
  * 成员编排是左 6 右 6 的两栏容器（内部滚动，见 MemberChipFlow）。
  *
  * 容器（public-model-editor.tsx）负责取数、草稿与单 PATCH 提交；这里只接收
@@ -117,19 +119,20 @@ export function PublicModelPageView({
   if (formErrors.length > 0)
     blockedReasons.push("有 " + formErrors.length + " 处校验未通过，无法保存");
 
+  // 页面骨架（规范 6.3 表单页 / 应用型）：页头固定，表单区自己滚动，贴底保存栏常驻。
   return (
-    <div className="space-y-3" data-slot="public-model-page">
+    <div className="flex h-full min-h-0 flex-col gap-3" data-slot="public-model-page">
       <Link
         to="/models?tab=public"
-        className="inline-flex items-center gap-1 text-2sm text-primary-text hover:underline"
+        className="shrink-0 inline-flex items-center gap-1 text-2sm text-primary-text hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> 返回模型管理
       </Link>
 
-      {/* sticky 页头：保存/状态/未保存数量固定在这里，长页不必滚到底（main 是滚动容器）。 */}
+      {/* sticky 页头：只放名称、分类与状态；保存与未保存数量在页面底部的常驻操作栏。 */}
       <header
         data-slot="page-head"
-        className="sticky top-0 z-[var(--z-sticky)] border-b border-border bg-surface px-4 pb-3 pt-2"
+        className="shrink-0 border-b border-border bg-surface px-4 pb-3 pt-2"
       >
         <div className="space-y-1">
           <div
@@ -155,30 +158,10 @@ export function PublicModelPageView({
                 </Badge>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2" data-slot="header-save">
+            {/* 页头只留标识：分类与状态徽章；保存移到底部常驻操作栏（规范 6.3 / 12，票 95）。 */}
+            <div className="flex flex-wrap items-center gap-2" data-slot="page-head-badges">
               <Badge tone="primary">{routing.label}</Badge>
-              <Badge tone={statusTone}>{statusText}</Badge>
-              {/* W8 票06：未保存数量由摘要统一呈现（计数 + 恢复全部）；不再重复渲染计数徽章，
-                  避免页头 actions 多一枚宽度随脏态变化的徽章。计数徽章固定槽只用于分组标题。 */}
-              <DirtySummary count={dirty.dirtyCount} onResetAll={onResetAll} saving={saving} />
-              {blockedReasons.length > 0 ? (
-                <span
-                  className="text-2xs text-danger-text"
-                  data-slot="save-blocked"
-                  title={blockedReasons.join("；")}
-                >
-                  {blockedReasons.join("；")}
-                </span>
-              ) : null}
-              <DirtySaveButton
-                dirty={dirty.isDirty}
-                pending={saving}
-                savingLabel={SAVE_PENDING_LABEL}
-                disabled={controlsDisabled || formErrors.length > 0}
-                onClick={onSave}
-              >
-                保存
-              </DirtySaveButton>
+              <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
             </div>
           </div>
           <p className="max-w-[76ch] text-pretty text-sm leading-5 text-faint">
@@ -193,8 +176,11 @@ export function PublicModelPageView({
         </div>
       </header>
 
+      {/* 表单顶部必填说明（规范 12）：本页只有「名称」必填，星号见字段标签。 */}
+      <RequiredFieldsNote className="shrink-0" />
+
       {readOnly ? (
-        <Alert variant="warning" data-slot="permission-alert">
+        <Alert variant="warning" data-slot="permission-alert" className="shrink-0">
           <div className="space-y-1">
             <div className="font-medium">缺少权限，页面只读</div>
             {missingPermissions.map((permission) => (
@@ -207,6 +193,8 @@ export function PublicModelPageView({
         </Alert>
       ) : null}
 
+      {/* 表单区：内容超出时在页头与保存栏之间自己滚动（页头、保存栏都不随内容滚走）。 */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
       <SectionCard
         title="基本信息"
         description="名称、备注与启用三列并排；与策略、成员一起在同一个事务里提交。"
@@ -217,9 +205,9 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("name")}
                 onReset={() => onResetField("name")}
-                resetLabel="恢复名称"
+                resetLabel="撤销名称"
               >
-                <Field label="名称" hint="用户请求时使用的模型名">
+                <Field label="名称" hint="用户请求时使用的模型名；保存时不能为空" required>
                   <Input
                     value={form.name}
                     onChange={(event) => onFormChange({ name: event.target.value })}
@@ -232,7 +220,7 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("note")}
                 onReset={() => onResetField("note")}
-                resetLabel="恢复备注"
+                resetLabel="撤销备注"
               >
                 <Field label="备注">
                   <Input
@@ -247,7 +235,7 @@ export function PublicModelPageView({
               <DirtyField
                 dirty={dirty.isDirtyField("enabled")}
                 onReset={() => onResetField("enabled")}
-                resetLabel="恢复启用状态"
+                resetLabel="撤销启用状态"
               >
                 <Field
                   label="启用"
@@ -283,7 +271,7 @@ export function PublicModelPageView({
           <DirtyField
             dirty={dirty.isDirtyField("routing_mode")}
             onReset={() => onResetField("routing_mode")}
-            resetLabel="恢复策略"
+            resetLabel="撤销策略"
           >
             <RadioGroup
               value={form.routing_mode}
@@ -321,7 +309,7 @@ export function PublicModelPageView({
         <DirtyField
           dirty={dirty.isDirtyField("members")}
           onReset={() => onResetField("members")}
-          resetLabel="恢复成员编排"
+          resetLabel="撤销成员编排"
         >
           <div className="space-y-3">
             <p className="text-2xs text-faint" data-slot="member-rules">
@@ -403,6 +391,38 @@ export function PublicModelPageView({
           </SummaryRow>
         </div>
       </details>
+
+      </div>
+
+      {/* 贴底常驻操作栏（规范 6.3 / 12，票 95）：页头不再放保存；左侧未保存摘要与
+          保存受阻原因，右侧唯一主操作「保存」。 */}
+      <SaveBar
+        className="shrink-0"
+        left={
+          <div className="flex flex-wrap items-center gap-2">
+            <DirtySummary count={dirty.dirtyCount} onResetAll={onResetAll} saving={saving} />
+            {blockedReasons.length > 0 ? (
+              <span
+                className="text-2xs text-danger-text"
+                data-slot="save-blocked"
+                title={blockedReasons.join("；")}
+              >
+                {blockedReasons.join("；")}
+              </span>
+            ) : null}
+          </div>
+        }
+      >
+        <DirtySaveButton
+          dirty={dirty.isDirty}
+          pending={saving}
+          savingLabel={SAVE_PENDING_LABEL}
+          disabled={controlsDisabled || formErrors.length > 0}
+          onClick={onSave}
+        >
+          保存
+        </DirtySaveButton>
+      </SaveBar>
     </div>
   );
 }

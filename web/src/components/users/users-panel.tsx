@@ -1,28 +1,26 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterSelect } from "@/components/ui/filter-select";
+import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtMoney } from "@/lib/format";
-import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
+import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListUrlState } from "@/lib/use-list-url-state";
+import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UserTreeNode } from "@/types";
 
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
@@ -45,6 +43,24 @@ const STATUS_LABEL: Record<string, string> = {
   disabled: "关闭",
   deleted: "已删除",
 };
+
+/** URL 状态里 status 的合法取值（非法值回落默认「全部」，见 lib/list-url-state）。 */
+const STATUS_FILTER_VALUES = ["all", "active", "disabled", "deleted"] as const;
+
+/** 列表视图可排序列（后端白名单，见 controlPlane.users.list）：时间倒序与余额。 */
+const SORTABLE_COLUMNS = ["created_at_ms", "balance_micro"] as const;
+
+type FinalStatus = (typeof STATUS_FILTER_VALUES)[number];
+
+const STATUS_OPTIONS: Array<{ value: FinalStatus; label: string }> = [
+  { value: "all", label: "全部状态" },
+  { value: "active", label: "启用" },
+  { value: "disabled", label: "关闭" },
+  { value: "deleted", label: "已删除" },
+];
+
+/** 角色筛选的「全部角色」项（URL 里用空串表示不限角色，保持 ?role= 旧入口不变）。 */
+const ALL_ROLE_OPTION = { value: SELECT_ALL_VALUE, label: "全部角色" };
 
 /** W6 ticket 11（user story 43）：关闭/已删除用户行微灰（--neutral-soft）。
  * 模块作用域：组件内每次渲染新建函数会让 DataTable 的数据 memo 失效（autoReset 循环）。 */
@@ -70,9 +86,10 @@ interface UsersPanelProps {
   roles: Array<{ key: string; name: string }>;
   /** 登录账号是否具备全局层级（决定下拉里是否提供管理用户角色） */
   globalScope: boolean;
-  /** /users?role=<key> 预筛选（角色管理页成员数入口跳入）；null = 不筛 */
-  roleFilter: string | null;
-  onRoleFilterChange: (role: string | null) => void;
+  /** 新建用户对话框的打开状态由用户管理页的页头「新建用户」持有（票 94，规范 8.2），
+   * 本组件只负责把它传给对话框并回报关闭。 */
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
@@ -95,8 +112,8 @@ export function UsersPanel({
   rootIds,
   roles,
   globalScope,
-  roleFilter,
-  onRoleFilterChange,
+  createOpen,
+  onCreateOpenChange,
   canCreate,
   canUpdate,
   canDelete,
@@ -106,34 +123,71 @@ export function UsersPanel({
 }: UsersPanelProps) {
   const queryClient = useQueryClient();
   const { me } = usePermissions();
-  const [view, setView] = useState<"tree" | "list">("tree");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<ServerSortState | null>(null);
+  // 视图（树 / 列表）也进 URL：分享带筛选、排序、页码的链接时能回到列表视图（票 94 补充，
+  // 否则 ?q=&page= 这类参数在默认树视图下不生效，链接看起来像坏了）。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view: "tree" | "list" = searchParams.get("view") === "list" ? "list" : "tree";
+  const setView = (next: "tree" | "list") => {
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next === "list") params.set("view", "list");
+        else params.delete("view");
+        return params;
+      },
+      { replace: true },
+    );
+  };
+  // 列表状态（筛选/排序/页码/每页条数）全部写进 URL（票 94，规范 13）：刷新、分享链接与
+  // 前进后退都还原同一视图，与用户管理页的 ?tab= 并存。?role=（角色页「成员数」入口）留用
+  // 原名并入同一套筛选键，树视图与列表视图都受它约束。
+  const listState = useListUrlState({
+    filterDefaults: { q: "", status: "all", role: "" },
+    filterValues: { status: STATUS_FILTER_VALUES },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: SORTABLE_COLUMNS,
+  });
+  const { filters, sort, offset, pageSize } = listState;
+  const roleFilter = filters.role === "" ? null : filters.role;
   const sortParam = serverSortParam(sort);
   const listQuery = useQuery({
-    queryKey: ["admin-users-list", roleFilter, search, status, offset, pageSize, sortParam],
+    queryKey: ["admin-users-list", roleFilter, filters.q, filters.status, offset, pageSize, sortParam],
     enabled: view === "list",
     placeholderData: keepPreviousData,
     queryFn: async () =>
       controlPlane.users.list({
         pageSize,
         offset,
-        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(filters.q.trim() === "" ? {} : { q: filters.q.trim() }),
         ...(sortParam === undefined ? {} : { sort: sortParam }),
-        ...(roleFilter === null && status === "all"
+        ...(roleFilter === null && filters.status === "all"
           ? {}
           : {
               filters: {
                 ...(roleFilter === null ? {} : { role: roleFilter }),
-                ...(status === "all" ? {} : { status }),
+                ...(filters.status === "all" ? {} : { status: filters.status }),
               },
             }),
       }),
   });
-  const [createOpen, setCreateOpen] = useState(false);
+  // 状态与角色的命中数（票 103）：后端一次分组查询分别算「固定另一维度 + 关键词」的条数；
+  // 只在列表视图显示，树视图不请求。计数没回来时下拉只是不显示数字。
+  const filterCounts = useFilterCounts({
+    queryKey: [
+      "admin-users-list",
+      "filter-counts",
+      filters.q,
+      roleFilter ?? "",
+      filters.status,
+    ],
+    enabled: view === "list",
+    load: () =>
+      controlPlane.users.filterCounts({
+        ...(filters.q.trim() === "" ? {} : { q: filters.q.trim() }),
+        ...(roleFilter === null ? {} : { role: roleFilter }),
+        ...(filters.status === "all" ? {} : { status: filters.status }),
+      }),
+  });
   const [editing, setEditing] = useState<UserTreeNode | null>(null);
   const [topupUser, setTopupUser] = useState<UserTreeNode | null>(null);
   const [adjustUser, setAdjustUser] = useState<UserTreeNode | null>(null);
@@ -142,6 +196,11 @@ export function UsersPanel({
   const [passwordTarget, setPasswordTarget] = useState<{
     user: UserTreeNode;
     mode: "self" | "descendant";
+  } | null>(null);
+  /** 重置他人密码前的确认目标（ADR-053：重置密码不可逆，先写明影响再进入设置新密码）。 */
+  const [passwordConfirmTarget, setPasswordConfirmTarget] = useState<{
+    user: UserTreeNode;
+    mode: "descendant";
   } | null>(null);
   /** 创建成功返回的一次性初始密码（ADR-019：仅此一次），关闭弹窗即不再可见 */
   const [oneTimeSecret, setOneTimeSecret] = useState<{ title: string; secret: string } | null>(
@@ -158,6 +217,32 @@ export function UsersPanel({
     [nodes, roleFilter],
   );
   const isList = view === "list";
+  // 已选筛选条件标签（规范 6.7）：列表视图显示搜索/状态/角色，树视图只显示角色——
+  // 树视图的搜索是 DataTable 的页内客户端筛选，不进 URL（见回执「偏离与待裁定」）。
+  const activeTags: FilterTag[] = [];
+  if (roleFilter !== null) {
+    activeTags.push({
+      key: "role",
+      label: "角色：" + (roleName.get(roleFilter) ?? roleFilter),
+      onRemove: () => listState.setFilter("role", ""),
+    });
+  }
+  if (isList && filters.q.trim() !== "") {
+    activeTags.push({
+      key: "q",
+      label: "搜索：" + filters.q.trim(),
+      onRemove: () => listState.setFilter("q", ""),
+    });
+  }
+  if (isList && filters.status !== "all") {
+    activeTags.push({
+      key: "status",
+      label: "状态：" + (STATUS_LABEL[filters.status] ?? filters.status),
+      onRemove: () => listState.setFilter("status", "all"),
+    });
+  }
+  const tagsForView = isList ? activeTags : activeTags.filter((tag) => tag.key === "role");
+  const hasFilters = activeTags.length > 0;
   const total = isList ? (listQuery.data?.total ?? 0) : filteredNodes.length;
   const reload = () => {
     onChanged();
@@ -193,7 +278,7 @@ export function UsersPanel({
       }),
     onSuccess: (user) => {
       announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
-      setCreateOpen(false);
+      onCreateOpenChange(false);
       reload();
       if (user.initial_password) {
         setOneTimeSecret({ title: "用户已创建", secret: user.initial_password });
@@ -318,6 +403,8 @@ export function UsersPanel({
     {
       id: "user",
       header: "用户名称",
+      // 标识列冻结在数据列最左（规范 6.7 / 6.4 第 8 条）：横向滚动时名称始终可见。
+      meta: { sticky: "left", width: "13rem" },
       accessorFn: (row) => row.name,
       cell: (cell) =>
         renderName(
@@ -353,7 +440,7 @@ export function UsersPanel({
         return (
           <div className="flex items-center justify-end gap-1.5">
             <span className="tnum text-title">{fmtMoney(user.balance_micro, "USD")}</span>
-            {shortage ? <Badge tone="warning">{BALANCE_SHORTAGE_LABEL}</Badge> : null}
+            {shortage ? <StatusBadge tone="warning">{BALANCE_SHORTAGE_LABEL}</StatusBadge> : null}
           </div>
         );
       },
@@ -392,7 +479,7 @@ export function UsersPanel({
         return (
           <div className="flex items-center gap-1.5">
             {canUpdate && (
-              <ActionButton action="recharge" size="dense" onClick={() => setTopupUser(user)}>
+              <ActionButton action="recharge" size="sm" onClick={() => setTopupUser(user)}>
                 充值
               </ActionButton>
             )}
@@ -403,7 +490,7 @@ export function UsersPanel({
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
                   action="adjustBalance"
-                  size="dense"
+                  size="sm"
                   onClick={() => setAdjustUser(user)}
                 >
                   余额
@@ -414,7 +501,7 @@ export function UsersPanel({
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
                   action="transactions"
-                  size="dense"
+                  size="sm"
                   onClick={() => setLedgerUser(user)}
                 >
                   流水
@@ -426,8 +513,15 @@ export function UsersPanel({
               // 不像余额/流水那样在基础档收起；375 仍保留，避免手机上只能去顶栏找。
               <ActionButton
                 action="resetKey"
-                size="dense"
-                onClick={() => setPasswordTarget({ user, mode: passwordMode })}
+                size="sm"
+                onClick={() => {
+                  // 重置他人密码会立即作废旧密码并注销其会话；自己的改密需要旧密码，不加确认。
+                  if (passwordMode === "descendant") {
+                    setPasswordConfirmTarget({ user, mode: passwordMode });
+                  } else {
+                    setPasswordTarget({ user, mode: passwordMode });
+                  }
+                }}
               >
                 改密
               </ActionButton>
@@ -439,7 +533,7 @@ export function UsersPanel({
                 {disabledNow ? (
                   <ActionButton
                     action="enable"
-                    size="dense"
+                    size="sm"
                     disabled={patchStatus.isPending}
                     onClick={() =>
                       patchStatus.mutate({
@@ -455,7 +549,7 @@ export function UsersPanel({
                   // 不可关闭时保留动作位置，直接置灰；原因放 title，不在表格里堆文字。
                   <ActionButton
                     action="disable"
-                    size="dense"
+                    size="sm"
                     disabled
                     title={isSelf ? "当前账号不可关闭" : "根用户不可关闭"}
                   >
@@ -464,7 +558,7 @@ export function UsersPanel({
                 ) : (
                   <ActionButton
                     action="disable"
-                    size="dense"
+                    size="sm"
                     disabled={patchStatus.isPending}
                     onClick={() =>
                       patchStatus.mutate({
@@ -480,17 +574,17 @@ export function UsersPanel({
               </span>
             )}
             {canUpdate && (
-              <ActionButton action="edit" size="dense" onClick={() => setEditing(user)}>
+              <ActionButton action="edit" size="sm" onClick={() => setEditing(user)}>
                 编辑
               </ActionButton>
             )}
             {canDelete &&
               (isRoot ? (
-                <ActionButton action="delete" size="dense" disabled title="根用户不可删除">
+                <ActionButton action="delete" size="sm" disabled title="根用户不可删除">
                   删除
                 </ActionButton>
               ) : (
-                <ActionButton action="delete" size="dense" onClick={() => setDeleteTarget(user)}>
+                <ActionButton action="delete" size="sm" onClick={() => setDeleteTarget(user)}>
                   删除
                 </ActionButton>
               ))}
@@ -534,28 +628,6 @@ export function UsersPanel({
           {isList && listQuery.data?.total_capped ? " 以上" : ""} 位用户 ·
           {isList ? "列表查询走服务端分页/搜索/排序" : "树视图按层级展开"}
         </p>
-        {roleFilter !== null && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              onRoleFilterChange(null);
-              setOffset(0);
-            }}
-          >
-            角色：{roleName.get(roleFilter) ?? roleFilter} · 清除筛选
-          </Button>
-        )}
-        {canCreate && (
-          <Button
-            variant="primary"
-            size="sm"
-            className="ml-auto"
-            onClick={() => setCreateOpen(true)}
-          >
-            <ACTION_ICONS.addUser className="h-3.5 w-3.5" /> 新建用户
-          </Button>
-        )}
       </div>
 
       <ConflictNotice
@@ -577,7 +649,7 @@ export function UsersPanel({
           }
           action={
             canCreate ? (
-              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => onCreateOpenChange(true)}>
                 新建用户
               </Button>
             ) : undefined
@@ -593,31 +665,46 @@ export function UsersPanel({
           onRetry={isList ? () => void listQuery.refetch() : undefined}
           pageSize={25}
           filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
-          emptyText={isList ? "没有匹配的用户" : "没有用户"}
+          emptyText={
+            isList
+              ? hasFilters
+                ? "没有匹配的用户"
+                : "没有用户"
+              : roleFilter !== null && filteredNodes.length === 0
+                ? "没有该角色的用户"
+                : "没有用户"
+          }
           emptyDescription={
             isList
-              ? "换个名称或登录帐户，或者清除搜索/状态筛选看全部用户。"
-              : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
+              ? hasFilters
+                ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
+                : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
+              : roleFilter !== null && filteredNodes.length === 0
+                ? "当前条件：角色：" +
+                  (roleName.get(roleFilter) ?? roleFilter) +
+                  "。清除角色筛选看全部用户，或先在角色页给该角色分配成员。"
+                : "用户列表为空：先新建用户，或检查当前账号的数据范围。"
           }
           emptyAction={
-            isList ? (
+            hasFilters ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
-                onClick={() => {
-                  setSearch("");
-                  setStatus("all");
-                  onRoleFilterChange(null);
-                  setOffset(0);
-                }}
+                onClick={isList ? () => listState.clearFilters() : () => listState.setFilter("role", "")}
               >
                 清除筛选
               </Button>
             ) : canCreate ? (
-              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => onCreateOpenChange(true)}>
                 新建用户
               </Button>
             ) : undefined
+          }
+          filterTags={
+            <FilterTags
+              tags={tagsForView}
+              onClearAll={isList ? () => listState.clearFilters() : () => listState.setFilter("role", "")}
+            />
           }
           storageKey="slipstream.cols.users"
           columnLabels={COLUMN_LABELS}
@@ -630,41 +717,43 @@ export function UsersPanel({
                   pageSize,
                   total: listQuery.data?.total ?? 0,
                   totalCapped: listQuery.data?.total_capped ?? false,
-                  onOffsetChange: setOffset,
-                  onPageSizeChange: (size) => {
-                    setPageSize(size);
-                    setOffset(0);
-                  },
+                  onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+                  onPageSizeChange: (size) => listState.setPageSize(size),
                   sort,
-                  onSortChange: (next) => {
-                    setSort(next);
-                    setOffset(0);
-                  },
-                  sortableColumns: ["created_at_ms", "balance_micro"],
-                  search,
-                  onSearchChange: (value) => {
-                    setSearch(value);
-                    setOffset(0);
-                  },
+                  onSortChange: (next) => listState.setSort(next),
+                  sortableColumns: [...SORTABLE_COLUMNS],
+                  search: filters.q,
+                  onSearchChange: (value) => listState.setFilter("q", value),
                   searchPlaceholder: "搜索用户名 / 登录帐户",
+                  searchGrow: true,
                   toolbar: (
-                    <Select
-                      value={status}
-                      onValueChange={(value) => {
-                        setStatus(value);
-                        setOffset(0);
-                      }}
-                    >
-                      <SelectTrigger className="h-8 w-28" aria-label="用户状态">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">全部状态</SelectItem>
-                        <SelectItem value="active">启用</SelectItem>
-                        <SelectItem value="disabled">关闭</SelectItem>
-                        <SelectItem value="deleted">已删除</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <>
+                      <FilterSelect
+                        value={filters.status}
+                        onValueChange={(value) => listState.setFilter("status", value)}
+                        options={STATUS_OPTIONS}
+                        counts={filterCounts}
+                        countGroup="status"
+                        allValue="all"
+                        label="用户状态"
+                        className="w-28"
+                      />
+                      <FilterSelect
+                        value={roleFilter ?? SELECT_ALL_VALUE}
+                        onValueChange={(value) =>
+                          listState.setFilter("role", value === SELECT_ALL_VALUE ? "" : value)
+                        }
+                        options={[
+                          ALL_ROLE_OPTION,
+                          ...roleOptions.map((role) => ({ value: role.key, label: role.name })),
+                        ]}
+                        counts={filterCounts}
+                        countGroup="role"
+                        allValue={SELECT_ALL_VALUE}
+                        label="用户角色"
+                        className="w-32"
+                      />
+                    </>
                   ),
                 }
               : undefined
@@ -679,7 +768,7 @@ export function UsersPanel({
           errorText={createUser.error ? saveFailureReason(createUser.error) : null}
           roles={roleOptions}
           parents={parents}
-          onClose={() => setCreateOpen(false)}
+          onClose={() => onCreateOpenChange(false)}
           onSubmit={(values) => createUser.mutate(values)}
         />
       )}
@@ -770,6 +859,22 @@ export function UsersPanel({
         description="初始密码仅显示一次，请立即复制保存；关闭后不再可见。"
         secret={oneTimeSecret?.secret ?? ""}
         onClose={() => setOneTimeSecret(null)}
+      />
+
+      <ConfirmDialog
+        open={passwordConfirmTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setPasswordConfirmTarget(null);
+        }}
+        title={"重置用户「" + (passwordConfirmTarget?.user.name ?? "") + "」的密码？"}
+        description="将重置 1 个账号的密码：旧密码立即失效，该账号已登录的会话全部注销，需要把新密码告知本人。确认后进入设置新密码。"
+        confirmLabel="重置密码"
+        destructive
+        onConfirm={() => {
+          if (passwordConfirmTarget === null) return;
+          setPasswordTarget(passwordConfirmTarget);
+          setPasswordConfirmTarget(null);
+        }}
       />
 
       <ChangePasswordDialog

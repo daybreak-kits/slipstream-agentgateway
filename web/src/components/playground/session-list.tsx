@@ -4,6 +4,7 @@ import { Check, Copy, Download, Pencil, Plus, RotateCcw, Trash2, Upload, X } fro
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -93,9 +94,8 @@ export function SessionList({
               event.target.value = "";
             }}
           />
-          <Button
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-7 w-7"
             title="导入会话 JSON"
             aria-label="导入会话 JSON"
@@ -103,10 +103,9 @@ export function SessionList({
             onClick={() => importRef.current?.click()}
           >
             <Upload className="h-3.5 w-3.5" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-7 w-7"
             title="导出全部会话"
             aria-label="导出全部会话"
@@ -114,7 +113,7 @@ export function SessionList({
             onClick={onExport}
           >
             <Download className="h-3.5 w-3.5" />
-          </Button>
+          </IconButton>
           <Button variant="ghost" size="sm" className="h-7 px-1.5" onClick={onNew} disabled={busy}>
             <Plus className="h-3.5 w-3.5" />
             新建
@@ -154,24 +153,22 @@ export function SessionList({
                       }}
                       className="h-7 py-0 text-2xs"
                     />
-                    <Button
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       title="保存名称"
                       aria-label="保存名称"
                       onClick={commitRename}
                     >
                       <Check className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
+                    </IconButton>
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       title="取消"
                       aria-label="取消重命名"
                       onClick={() => setEditingId(null)}
                     >
                       <X className="h-3.5 w-3.5" />
-                    </Button>
+                    </IconButton>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1">
@@ -197,9 +194,8 @@ export function SessionList({
                       </span>
                     </Button>
                     <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                      <Button
+                      <IconButton
                         variant="ghost"
-                        size="icon"
                         className="h-6 w-6"
                         title="复制会话"
                         aria-label="复制会话"
@@ -207,10 +203,9 @@ export function SessionList({
                         onClick={() => onCopy(session)}
                       >
                         <Copy className="h-3 w-3" />
-                      </Button>
-                      <Button
+                      </IconButton>
+                      <IconButton
                         variant="ghost"
-                        size="icon"
                         className="h-6 w-6"
                         title="重试最近一轮"
                         aria-label="重试最近一轮"
@@ -218,21 +213,19 @@ export function SessionList({
                         onClick={() => onRetry(session)}
                       >
                         <RotateCcw className="h-3 w-3" />
-                      </Button>
-                      <Button
+                      </IconButton>
+                      <IconButton
                         variant="ghost"
-                        size="icon"
                         className="h-6 w-6"
                         title="重命名会话"
                         aria-label="重命名会话"
                         onClick={() => startRename(session)}
                       >
                         <Pencil className="h-3 w-3" />
-                      </Button>
+                      </IconButton>
                       {confirming ? (
-                        <Button
+                        <IconButton
                           variant="ghost"
-                          size="icon"
                           className="h-6 w-6 text-danger-text"
                           title="确认删除"
                           aria-label="确认删除"
@@ -242,11 +235,10 @@ export function SessionList({
                           }}
                         >
                           <Check className="h-3 w-3" />
-                        </Button>
+                        </IconButton>
                       ) : (
-                        <Button
+                        <IconButton
                           variant="ghost"
-                          size="icon"
                           className="h-6 w-6"
                           title="删除会话"
                           aria-label="删除会话"
@@ -254,7 +246,7 @@ export function SessionList({
                           onClick={() => setConfirmDeleteId(session.id)}
                         >
                           <Trash2 className="h-3 w-3" />
-                        </Button>
+                        </IconButton>
                       )}
                     </div>
                   </div>
@@ -288,7 +280,7 @@ export function SessionList({
           </>
         ) : (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="ml-auto"
             disabled={activeMessages === 0 || busy}

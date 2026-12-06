@@ -53,6 +53,24 @@ export function unwrapList<T>(payload: T[] | Partial<ListEnvelope<T>>): ListEnve
   };
 }
 
+/** 计数请求参数 → query 串：只有关键词 + 目标维度认得的 snake_case 过滤。 */
+export interface FilterCountsQueryArgs {
+  q?: string;
+  filters?: ListQuery["filters"];
+}
+
+export function filterCountsQueryString(query?: FilterCountsQueryArgs): string {
+  const params = new URLSearchParams();
+  const keyword = query?.q?.trim();
+  if (keyword) params.set("q", keyword);
+  for (const [key, value] of Object.entries(query?.filters ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text === "" ? "" : "?" + text;
+}
+
 /** 列表请求参数 → query 串（空参数返回空串）；筛选值 false 也保留。 */
 export function listQueryString(query?: ListQuery): string {
   const params = new URLSearchParams();

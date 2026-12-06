@@ -104,7 +104,7 @@ function marginTooltipHtml(params: unknown, report: TimeseriesReport): string {
     )
     .join("");
   return (
-    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-pop">` +
+    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
     `<div class="mb-1 font-medium">${escapeHtml(String(first?.axisValue ?? ""))}</div>` +
     `<ul class="space-y-0.5">${items}</ul></div>`
   );

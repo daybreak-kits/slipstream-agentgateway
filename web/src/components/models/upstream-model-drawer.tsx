@@ -18,6 +18,7 @@ import {
 } from "@/components/models/cooldown-panel";
 import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field } from "@/components/models/field";
+import { RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
   asModelTypeSource,
@@ -30,6 +31,7 @@ import {
 } from "@/components/models/model-vocab";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
@@ -164,7 +166,7 @@ function ParameterFields({
           ))}
         </div>
       </Field>
-      <Field label="输入类型" hint="至少选择 1 个">
+      <Field label="输入类型" hint="至少选择 1 个" required>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {INPUT_TYPES.map((item) => (
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
@@ -179,7 +181,7 @@ function ParameterFields({
           ))}
         </div>
       </Field>
-      <Field label="输出类型" hint="至少选择 1 个">
+      <Field label="输出类型" hint="至少选择 1 个" required>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {OUTPUT_TYPES.map((item) => (
             <label key={item} className="flex items-center gap-1.5 text-2sm text-body">
@@ -497,7 +499,11 @@ export function UpstreamModelDrawer({
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
     },
-    onError: (e: Error) => toast.error("兑入失败", { description: e.message }),
+    onError: (e: Error) =>
+      toast.error("兑入失败", {
+        description: e.message,
+        action: { label: "重试", onClick: () => adopt.mutate() },
+      }),
   });
   // W11：手动绑定后接口只回兑入结果，行仍需按 id 取回并回填；来源徽章与绑定行随之刷新。
   const handleBound = (result: AdoptModelsDevResult) => {
@@ -513,7 +519,12 @@ export function UpstreamModelDrawer({
         void qc.invalidateQueries({ queryKey: ["upstream-models"] });
         onSaved?.();
       })
-      .catch((error: Error) => toast.error("绑定成功但回填失败", { description: error.message }));
+      .catch((error: Error) =>
+        toast.error("绑定成功但回填失败", {
+          description: error.message,
+          action: { label: "重试", onClick: () => handleBound(result) },
+        }),
+      );
   };
   const unbind = useMutation({
     mutationFn: async () => {
@@ -525,7 +536,11 @@ export function UpstreamModelDrawer({
       toast.success("已解除 models.dev 绑定", { description: "之后的兑入回到按模型名匹配" });
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
     },
-    onError: (error: Error) => toast.error("解除绑定失败", { description: error.message }),
+    onError: (error: Error) =>
+      toast.error("解除绑定失败", {
+        description: error.message,
+        action: { label: "重试", onClick: () => unbind.mutate() },
+      }),
   });
   /** 409 后按 id 重新取最新行：保留已填内容直到用户点「加载最新内容」。 */
   const reloadLatest = () => {
@@ -564,9 +579,9 @@ export function UpstreamModelDrawer({
   const upstreamName = upstreams.find((item) => item.id === form.upstream_id)?.name ?? "-";
   const statusBadge =
     liveRow !== null ? (
-      <Badge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</Badge>
+      <StatusBadge tone={availabilityTone(liveRow)}>{availabilityText(liveRow)}</StatusBadge>
     ) : (
-      <Badge tone="neutral">未保存</Badge>
+      <StatusBadge tone="neutral">未保存</StatusBadge>
     );
 
   return (
@@ -591,13 +606,15 @@ export function UpstreamModelDrawer({
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
+            {/* 表单顶部必填说明（规范 12）：必填项是「所属上游/模型名/输入类型/输出类型」，星号见各标签。 */}
+            <RequiredFieldsNote />
             <DrawerSection title="基本信息" dirtyCount={basicDirtyCount}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <DirtyField
                   dirty={isDirtyField("upstream_id")}
                   onReset={() => resetField("upstream_id")}
                 >
-                  <Field label="所属上游">
+                  <Field label="所属上游" required>
                     <Select
                       value={form.upstream_id}
                       disabled={initial !== null}
@@ -617,7 +634,7 @@ export function UpstreamModelDrawer({
                   </Field>
                 </DirtyField>
                 <DirtyField dirty={isDirtyField("name")} onReset={() => resetField("name")}>
-                  <Field label="模型名">
+                  <Field label="模型名" required>
                     <Input
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -683,7 +700,7 @@ export function UpstreamModelDrawer({
                 {initial !== null ? (
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
                       title="按名称匹配不准时，手动搜索本地快照并绑定目标条目"
@@ -695,7 +712,7 @@ export function UpstreamModelDrawer({
                       手动指定条目
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
                       disabled={adopt.isPending}
@@ -809,7 +826,7 @@ export function UpstreamModelDrawer({
                 {liveRow !== null ? (
                   <ActionButton
                     action={liveRow.enabled ? "disable" : "enable"}
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={availability.isPending}
                     onClick={() =>
@@ -877,10 +894,11 @@ export function UpstreamModelDrawer({
               </p>
             )}
             <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
-              <Button variant="outline" size="sm" disabled={save.isPending} onClick={requestClose}>
+              <Button variant="secondary" size="md" disabled={save.isPending} onClick={requestClose}>
                 取消
               </Button>
               <DirtySaveButton
+                size="md"
                 dirty={isDirty}
                 pending={save.isPending}
                 savingLabel={SAVE_PENDING_LABEL}

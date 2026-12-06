@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   ACTION_CELL_WRAPPER_CLASS,
   ACTION_COLUMN_SIZING_CLASS,
+  FROZEN_COLUMN_LEFT_CELL_CLASS,
+  FROZEN_COLUMN_LEFT_HEADER_CLASS,
   RESULT_CELL_LINE_COUNT,
   RESULT_CELL_SLOT_CLASS,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
@@ -65,7 +67,7 @@ describe("固定表格布局原语（W8 t03）", () => {
 
   it("结果列固定两行槽位：两行高度写死，空槽也占位，行高不随结果出现变化", () => {
     expect(RESULT_CELL_LINE_COUNT).toBe(2);
-    // 第一行 22px（徽章行，text-2xs 18px + py 4px）、第二行 18px（时间/补充）
+    // 第一行 22px（徽章行，text-2xs 12/16 即 16px + py 4px）、第二行 18px（时间/补充）
     expect(RESULT_CELL_SLOT_CLASS).toContain("grid-rows-[1.375rem_1.125rem]");
   });
 });
@@ -88,6 +90,44 @@ describe("数值列元数据（W10 票67 视觉五问）", () => {
     expect(cell).not.toContain("tnum");
   });
 });
+describe("标识列左侧冻结（票 92，规范 6.7 / G-11）", () => {
+  it("sticky=left 时表头与表体头身同用左冻结：贴左边、列层级、右侧分割阴影", () => {
+    const header = tableColumnHeaderClass({ sticky: "left" });
+    const cell = tableColumnCellClass({ sticky: "left" });
+    for (const classes of [header, cell]) {
+      expect(classes).toContain("sticky left-0");
+      expect(classes).toContain("shadow-[inset_-1px_0_0_var(--border)]");
+    }
+    // 表头层级高于表体、表体只有自身列层级；底色分别跟随表头行与行底色变量。
+    expect(header).toContain("z-[var(--z-sticky-head)]");
+    expect(header).toContain("bg-surface-2");
+    expect(cell).toContain("z-[var(--z-sticky-column)]");
+    expect(cell).toContain("bg-[var(--row-bg,var(--surface))]");
+    expect(header).toContain(FROZEN_COLUMN_LEFT_HEADER_CLASS);
+    expect(cell).toContain(FROZEN_COLUMN_LEFT_CELL_CLASS);
+    // 不能把右侧冻结的「贴右边」类串混进左侧冻结。
+    expect(cell).not.toContain("right-0");
+  });
+
+  it("左侧冻结默认左对齐，且不套操作列的 max-content 收缩", () => {
+    const cell = tableColumnCellClass({ sticky: "left" });
+    expect(cell).not.toContain("text-right");
+    expect(cell).not.toContain(ACTION_COLUMN_SIZING_CLASS);
+    expect(tableColumnCellClass({ sticky: "left", align: "center" })).toContain("text-center");
+    expect(tableColumnHeaderClass({ sticky: "left" })).not.toContain("text-right");
+  });
+
+  it("右侧冻结（操作列）的既有规则不受影响", () => {
+    const header = tableColumnHeaderClass({ sticky: "right" });
+    const cell = tableColumnCellClass({ sticky: "right" });
+    expect(header).toContain("sticky right-0");
+    expect(header).toContain("z-[var(--z-sticky-head)]");
+    expect(cell).toContain("sticky right-0");
+    expect(cell).toContain(ACTION_COLUMN_SIZING_CLASS);
+    expect(cell).toContain("text-right");
+  });
+});
+
 describe("行状态底色（W6 ticket 10 / 票 61 失败行）", () => {
   it("危险行用 danger 底色，冻结列经 --row-bg 同步", async () => {
     const { rowToneClass, rowToneTrStyle } = await import("./table-columns");

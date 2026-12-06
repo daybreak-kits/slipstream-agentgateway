@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -151,9 +152,95 @@ describe("DataTable 两行式行高（W10 票67）", () => {
     expect(html).toContain("table-row-two-line");
   });
 
-  it("默认仍是单行 h-9，不改变既有列表的行高", () => {
+  it("默认是单行 40px（h-10，规范 4.3），不改成两行式", () => {
     const html = render({ columns, data: rows });
+    expect(html).toContain("h-10");
     expect(html).not.toContain("table-row-two-line");
+  });
+});
+
+describe("列设置存储键升版与默认隐藏列（票 92）", () => {
+  const hideableColumns = [
+    { accessorKey: "name", header: "名称" },
+    {
+      accessorKey: "keyCount",
+      header: "密钥数",
+      cell: (ctx: { getValue: () => unknown }) => `KEYCOUNT:${String(ctx.getValue())}`,
+    },
+  ];
+  const data = [{ id: "r1", name: "上游甲", keyCount: 3 }];
+
+  /** node 环境没有 localStorage：按用例注入一个最小的内存实现，观察真实读写键。 */
+  function withStorage<T>(entries: Record<string, string>, fn: (store: Map<string, string>) => T): T {
+    const store = new Map(Object.entries(entries));
+    const globalWithStorage = globalThis as unknown as { localStorage?: unknown };
+    const previous = globalWithStorage.localStorage;
+    globalWithStorage.localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    try {
+      return fn(store);
+    } finally {
+      globalWithStorage.localStorage = previous;
+    }
+  }
+
+  it("defaultHidden 的列默认不渲染，但仍出现在列设置菜单里（否则勾不回来）", () => {
+    withStorage({}, () => {
+      const html = render({
+        columns: hideableColumns,
+        data,
+        storageKey: "slipstream.cols.test",
+        defaultHidden: ["keyCount"],
+      });
+      expect(html).not.toContain("KEYCOUNT:3");
+      expect(html).toContain("列设置");
+    });
+  });
+
+  it("列设置读取升级后的键；旧键（未带版本后缀）不再读", () => {
+    // 旧键藏「名称」、新键藏「密钥数」：只认新键，说明首页即渲染名称列、密钥数列隐藏。
+    withStorage(
+      {
+        "slipstream.cols.test": JSON.stringify(["name"]),
+        "slipstream.cols.test.v2": JSON.stringify(["keyCount"]),
+      },
+      () => {
+        const html = render({ columns: hideableColumns, data, storageKey: "slipstream.cols.test" });
+        expect(html).toContain("上游甲");
+        expect(html).not.toContain("KEYCOUNT:3");
+      },
+    );
+  });
+
+  it("只有旧键时不沿用旧设置，defaultHidden 照常生效", () => {
+    withStorage({ "slipstream.cols.test": JSON.stringify([]) }, () => {
+      const html = render({
+        columns: hideableColumns,
+        data,
+        storageKey: "slipstream.cols.test",
+        defaultHidden: ["keyCount"],
+      });
+      expect(html).not.toContain("KEYCOUNT:3");
+    });
+  });
+
+  it("不传 storageKey 时 defaultHidden 仍在当前会话生效", () => {
+    const html = render({ columns: hideableColumns, data, defaultHidden: ["keyCount"] });
+    expect(html).not.toContain("KEYCOUNT:3");
+  });
+
+  it("filterTags 槽位渲染在工具条下方、表格上方（结果上方显示已选条件）", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      filterTags: createElement("div", null, "已选条件：启用"),
+    });
+    expect(html).toContain("已选条件：启用");
+    expect(html.indexOf("已选条件：启用")).toBeLessThan(html.indexOf("<table"));
   });
 });
 
@@ -187,5 +274,19 @@ describe("DataTable 填满模式（票 80）", () => {
     expect(html).not.toContain("table-responsive");
     // 分页条不参与收缩，始终贴在表格滚动区外侧底部。
     expect(html).toContain("bg-surface shrink-0");
+  });
+});
+
+describe("服务端分页切换每页条数（票 92 回归）", () => {
+  it("只由页面的 onPageSizeChange 处理，DataTable 不再补 onOffsetChange(0)", () => {
+    // 页面级 URL 状态下两次写 URL 会互相覆盖：补调 onOffsetChange(0) 会用旧档位（页码回 1
+    // 那次写出的旧 pageSize）覆盖刚选的新档位，实测每页行数选 50 后 URL 又回到默认 25。
+    // 现有 server 分页页面都在自己的 onPageSizeChange 里把页码/偏移回第 1 页。
+    const source = readFileSync(new URL("./data-table.tsx", import.meta.url), "utf8");
+    const start = source.indexOf("onPageSizeChange={(size) => {");
+    expect(start).toBeGreaterThan(-1);
+    const block = source.slice(start, source.indexOf("}}", start));
+    expect(block).toContain("serverPaging.onPageSizeChange(size)");
+    expect(block).not.toContain("onOffsetChange");
   });
 });

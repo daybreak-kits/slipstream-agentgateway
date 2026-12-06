@@ -40,6 +40,7 @@ from l04_repo.repository import (
 from l05_service import (
     auto_public,
     crud,
+    list_facets,
     model_batch,
     models_dev,
     pricing,
@@ -61,10 +62,13 @@ from l05_service.rollout import save_and_apply
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
 from l06_api.list_support import (
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     envelope,
     exact_count,
     fetch_page,
+    filter_counts_payload,
     keyword_clause,
     order_by_stable,
     parse_sort,
@@ -351,24 +355,17 @@ def list_upstream_models(
         default="created_at_ms",
         order=order,
     )
-    statement = select(UpstreamModelORM).join(
-        UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id
+    statement = (
+        select(UpstreamModelORM)
+        .join(UpstreamORM, UpstreamORM.id == UpstreamModelORM.upstream_id)
+        .where(
+            *list_facets.upstream_model_filters(
+                q=q, upstream_id=upstream_id, priced=priced, model_type=model_type
+            )
+        )
     )
-    clause = keyword_clause([UpstreamModelORM.name, UpstreamORM.name], q)
-    if clause is not None:
-        statement = statement.where(clause)
-    if upstream_id:
-        statement = statement.where(UpstreamModelORM.upstream_id == upstream_id)
     if enabled is not None:
         statement = statement.where(UpstreamModelORM.enabled.is_(enabled))
-    if priced is not None:
-        statement = statement.where(
-            UpstreamModelORM.cost_input_per_1m_micro.is_not(None)
-            if priced
-            else UpstreamModelORM.cost_input_per_1m_micro.is_(None)
-        )
-    if model_type:
-        statement = statement.where(UpstreamModelORM.model_type == model_type)
     count = exact_count(session, statement)
     availability = evaluate(session)
     closed_models, _ = ban_closed_ids(availability)
@@ -412,6 +409,38 @@ def list_upstream_models(
             )
         )
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get(
+    "/api/v1/upstream-models/filter-counts",
+    response_model=FilterCountsOut,
+)
+def upstream_model_filter_counts(
+    session: Session = Depends(session_of),
+    q: str = "",
+    upstream_id: str = "",
+    priced: bool | None = None,
+    model_type: str = "",
+    _principal=Depends(require("upstream_models:read")),
+) -> FilterCountsOut:
+    """Per-status hit counts for the upstream-model list (W13 ticket 103).
+
+    The counting SQL lives in l05_service.list_facets, over the same join and
+    filters the list uses: q, upstream_id, priced and model_type stay applied while
+    enabled is dropped, so each number equals what selecting that status returns.
+    Declared before the parametrized routes so "filter-counts" is never read as a
+    model id.
+    """
+    counts = list_facets.upstream_model_enabled_counts(
+        session, q=q, upstream_id=upstream_id, priced=priced, model_type=model_type
+    )
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
+    )
 
 
 @router.get(
@@ -821,10 +850,7 @@ def list_public_models(
         default="created_at_ms",
         order=order,
     )
-    statement = select(PublicModelORM)
-    clause = keyword_clause([PublicModelORM.name, PublicModelORM.note], q)
-    if clause is not None:
-        statement = statement.where(clause)
+    statement = select(PublicModelORM).where(*list_facets.public_model_filters(q=q))
     if enabled is not None:
         statement = statement.where(PublicModelORM.enabled.is_(enabled))
     if auto_generated is not None:
@@ -862,6 +888,32 @@ def list_public_models(
         for model in models
     ]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get(
+    "/api/v1/public-models/filter-counts",
+    response_model=FilterCountsOut,
+)
+def public_model_filter_counts(
+    session: Session = Depends(session_of),
+    q: str = "",
+    _principal=Depends(require("public_models:read")),
+) -> FilterCountsOut:
+    """Per-status hit counts for the public-model list (W13 ticket 103).
+
+    The counting SQL lives in l05_service.list_facets. q stays applied and enabled
+    is dropped; the automatic group is part of the same page, so both groups are
+    counted together (no group is counted alone). Declared before the parametrized
+    route so "filter-counts" is never read as a public model id.
+    """
+    counts = list_facets.public_model_enabled_counts(session, q=q)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="enabled", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
+    )
 
 
 @router.get("/api/v1/public-models/{public_model_id}", response_model=PublicModelOut)

@@ -1,6 +1,6 @@
 # W13 实施交底：按界面规范对齐管理台页面
 
-决策见 `docs/DECISIONS.md` 的 ADR-053，需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md`，实施票是 `.scratch/system-overhaul/issues/` 里的 90 至 104。本文件只写做法、文件归属与验收步骤。规则本身在 `docs/UI-DESIGN-SPEC.md`（下面叫「规范」）和根目录 `DESIGN.md`（下面叫「设计登记」）里，这里只引用条款编号。
+决策见 `docs/DECISIONS.md` 的 ADR-053，需求口径见 `.scratch/system-overhaul/spec-w13-2026-12-06.md` 与它的补充 `spec-w13-followups-2026-12-06.md`，实施票是 `.scratch/system-overhaul/issues/` 里的 90 至 104；另有补充票 105 至 109（第 14 节）。本文件只写做法、文件归属与验收步骤。规则本身在 `docs/UI-DESIGN-SPEC.md`（下面叫「规范」）和根目录 `DESIGN.md`（下面叫「设计登记」）里，这里只引用条款编号。
 
 行号与数量是 2026-12-06 在 `main` 的 `0854657` 上核对的，之后会漂移。对不上时按函数名、组件名、类名搜，并在回执里写明。
 
@@ -31,7 +31,12 @@
 | 101 | 日志结果分类：后端 | 90 |
 | 102 | 日志结果分类：前端与日志页列表对齐 | 92、101 |
 | 103 | 筛选项命中数量 | 93、94、97、98、102 |
-| 104 | 收尾 | 其余全部 |
+| 104 | 收尾 | 90 至 103 全部 |
+| 105 | 摘掉 W12 留下的集成工作树（补充票） | 无 |
+| 106 | 看板冷首开实测（补充票） | 98、99 |
+| 107 | 结构体检复盘：后端（补充票） | 104 |
+| 108 | 结构体检复盘：前端（补充票） | 104 |
+| 109 | 结构体检复盘：测试与适配器（补充票） | 104 |
 
 三条线可以并行，每条线内部按箭头的顺序做：
 
@@ -41,13 +46,15 @@
 
 票 91 做完后是一个检查点：它的回执带两个样板页的改前改后截图，维护者过目认可后才放行 92、95、96、99、100（ADR-053 第一轮 6）。等的过程中后端线照常做。
 
+补充票 105 至 109 不在对齐范围里，做法在第 14 节：105 随时能做；106 等 98、99；107 至 109 三张只读、可以并行，都等 104。
+
 ### 0.3 文件归属
 
 同一时间在做的票不许改同一个文件。下表是每张票可以动的范围，范围外的要改就在回执里提，不要直接改。
 
 | 票 | 可以动的文件 |
 |---|---|
-| 90 | `.gitattributes`（新建）；`ops/verify.ps1`；`web/src/page-modules.ts`、`web/src/route-preload.ts`、`web/src/route-preload.test.ts`（从 `web/src/lib/` 移过来）；`web/src/app.tsx`、`web/src/main.tsx` 的引用路径；`web/scripts/check-dependency-direction.mjs`；`web/scripts/check-ui-foundation.mjs` 里加 G-01 至 G-03 三节；G-01 的基线文件；`.github/workflows/ci.yml`；`ops/checks/gate_list_consistency.mjs`；`ops/README.md`；`docs/GLOSSARY.md` 的「运营设置」一行；`DESIGN.md` 第 16、20 节 |
+| 90 | `.gitattributes`（新建）；`ops/verify.ps1`；`web/src/page-modules.ts`、`web/src/route-preload.ts`、`web/src/route-preload.test.ts`（从 `web/src/lib/` 移过来）；`web/src/app.tsx`、`web/src/main.tsx` 的引用路径；`web/scripts/check-dependency-direction.mjs`；`web/scripts/check-ui-foundation.mjs` 里加 G-01 至 G-03 三节与一条尺寸混排的棘轮检查；G-01 的基线文件；`.github/workflows/ci.yml`；`ops/checks/gate_list_consistency.mjs`；`ops/README.md`；`docs/GLOSSARY.md` 的「运营设置」一行；`DESIGN.md` 第 16、20 节 |
 | 91 | `web/src/index.css`；`web/src/components/ui/**`；`web/src/components/playground/params-panel.tsx`、`web/src/components/settings/tile.tsx`、`web/src/pages/login.tsx`、`web/src/pages/settings.tsx` 里只是去掉 `min-h-[60px]` 与 `shadow-card` 的那几行；全仓库里 `variant="outline"`、`size="dense"`、`size="icon"` 的机械改名；盯着旧类名的测试与检查（第 2 节列了清单）；`web/src/lib/design-tokens.test.ts`、`notify.ts`、`notify.test.ts`；`DESIGN.md` 第 2、4、21 节 |
 | 92 | `web/src/components/data-table.tsx`；`web/src/lib/table-columns.ts`；`web/src/lib/use-page-tab.ts`；新建的列表公共件（筛选标签、URL 状态）；`web/src/pages/upstreams.tsx`；`web/src/pages/list-pages-layout.test.ts`；新建公共件的单测 |
 | 93 | `web/src/pages/models.tsx`、`web/src/pages/client_keys.tsx`；`web/src/components/models/public-models-tab.tsx`、`upstream-models-tab.tsx`、`table.tsx`；`web/src/components/keys/**` 的列表部分；`web/src/components/models/models-tabs-layout.test.ts` |
@@ -62,6 +69,11 @@
 | 102 | `web/src/pages/logs.tsx`；`web/src/components/logs/**`；`web/src/components/ui/select.tsx`（加分组）；它们的测试；`web/scripts/check-ui-foundation.mjs` 里盯「无状态」的那一条断言 |
 | 103 | `api/src/**` 里各列表接口所在的路由与服务；`web/src/lib/control-plane/operations/**`；各列表页与它的筛选控件；契约生成物 |
 | 104 | `DESIGN.md`；`docs/GLOSSARY.md`；`ops/README.md`；`ops/checks/responsive_matrix.mjs`；各处残留的清理；基线文件 |
+| 105 | 不改仓库里的文件；只动仓库旁边的 `w12-integration` 工作树 |
+| 106 | 不改仓库里的文件 |
+| 107 | 不改仓库里的文件 |
+| 108 | 不改仓库里的文件 |
+| 109 | 不改仓库里的文件 |
 
 三处要留意的共用文件：
 
@@ -115,10 +127,11 @@
    - G-01 视觉裸值：按规范 0.4 的口径扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；`[var(--…)]`、栅格模板、选择器变体三类不算。按文件记存量基线，基线文件放 `ops/checks/` 下，照 `terminology_baseline.json` 的样子命名 `ui_bare_values_baseline.json`；只许减，不许增。`web/src/index.css` 与登录页的品牌配色除外（设计登记第 5 节登记过）。
    - G-02：`transition-all`、动画 `width`、`height`、`top`、`left`、`margin`、`animate-bounce`、`hover:scale-*`。现在有 2 处存量：`web/src/components/layout/sidebar.tsx:60` 与 `web/src/components/upstreams/model-probe-view.tsx`（约 71 行），在检查里登记并由票 96、95 清掉。
    - G-03：`bg-clip-text`、发光与彩色阴影、普通卡片的 `backdrop-blur`。现在只有 `web/src/pages/login.tsx` 一处 `backdrop-blur`，登录页是登记了品牌方向的页面（规范 2.6），按文件豁免。
+   - 尺寸混排的棘轮检查（不占 G 编号，守的是规范 4.2「同一区域同一档高度」）：同一文件里，标了最小一档尺寸的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker` 的那些）算一处；记基线，只许减不许增。只盯 `sm`，`size="dense"` 票 91 改完就不存在了。按这个口径现在是 5 处，以加检查当天实际跑出来的数为准。
    设计登记第 20 节 G-01 至 G-03 三行改成实际落点。
 8. **看板日期检查进门禁**。`web/scripts/check-dashboard-date-guard.mjs` 补进 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`.github/workflows/ci.yml` 的前端任务；`ops/checks/gate_list_consistency.mjs` 的已知差异里去掉这一条；`ops/README.md` 的门禁清单同步。门禁清单一致性检查要过。
 9. **词表**。`docs/GLOSSARY.md` 里「运营设置」的分区数照代码改成四个（连接地址、系统参数、汇率、系统状态）。写着三个分区的有三处（197 行「运营设置 3 个二级分区」、205 行系统那一组的分区清单、211 行「运营设置（三分区）」），都改；只改这几处的意思，不挪动别的行（术语门禁对词表前部有按行号的豁免）。
-10. **验收**：Windows 版全量门禁（`ops/verify.ps1`）全过；三条新检查各做一次负向自证；依赖方向检查在 `lib` 下新增一条反向引用时会失败。
+10. **验收**：Windows 版全量门禁（`ops/verify.ps1`）全过；三条新检查与尺寸混排的棘轮检查各做一次负向自证；依赖方向检查在 `lib` 下新增一条反向引用时会失败。
 
 ## 2. 票 91：视觉取值与原语（样板）
 
@@ -151,7 +164,7 @@
 | 时长 | 三档 token（微交互 150、标准 200、强调 300），退场取进场的约 70%，命名照规范 16.1 | 16.1 |
 | `--width-sidebar` 与收起宽度 | 240 / 64 | 6.1、14.2 |
 
-改完必须过对比度单元测试（`web/src/lib/design-tokens.test.ts`，G-08），浅色深色都算，语义色三件套也算进去（文字对自己的浅底、图标用色对相邻背景）。语义色的深色取值改了以后，深色主题里徽章与状态点的底色由半透明变成实色，截图里看得出。`index.css:157` 那段关于弱文字对比度的注释按新值更新。行高改了以后固定高度的行与单元格要在浏览器里过一遍，不能有文字被裁切。侧栏宽度的 token 改了以后，到票 96 做完之前，收起宽度还是 `w-18` 的 72px，这是中间状态。
+改完必须过对比度单元测试（`web/src/lib/design-tokens.test.ts`，G-08），浅色深色都算，语义色三件套也算进去（文字对自己的浅底、图标用色对相邻背景）；半透明取值按叠在容器面上算（规范 2.4）。语义色的深色取值改了以后，深色主题里徽章与状态点的底色由半透明变成实色，截图里看得出。`index.css:157` 那段关于弱文字对比度的注释按新值更新。行高改了以后固定高度的行与单元格要在浏览器里过一遍，不能有文字被裁切。侧栏宽度的 token 改了以后，到票 96 做完之前，收起宽度还是 `w-18` 的 72px，这是中间状态。
 
 ### 2.2 原语（`web/src/components/ui/`）
 
@@ -181,7 +194,7 @@
 
 `h-7`、`h-8` 这些写在别的元素上的高度不在机械替换的范围里，由改到那些文件的票按 0.4 处理。
 
-`size="dense"` 的 75 处不要一刀切：29 处在表格列定义里，行高改成 40 以后放得下 32 的按钮，直接换成 `sm`；其余 46 处换完要逐处看同一行有没有输入类控件或别的尺寸的按钮，有就改成与它们相同的一档（规范 4.2：同一区域同一档高度；输入类是 `md` 36）。现在旁边 10 行内有输入类控件的一共 7 处，改完应当都是 `md`：`web/src/components/transforms/transforms-editor.tsx:245`、`:962`（现在是 `dense`）；`web/src/components/pricing/price-json-view.tsx:70`、`web/src/pages/audits.tsx:249`、`web/src/pages/client_keys.tsx:306`、`web/src/pages/dashboard.tsx:77`、`web/src/pages/settings.tsx:95`（现在是 `sm`）。这些行号是按前后 10 行初判的，以实际布局为准。`size="sm"` 一共 183 处（160 处在按钮上，15 处是 Spinner，其余在别的组件上），高度不变，不用改，只有上面 5 处要跟着看。回执里写明逐处看的结果。
+`size="dense"` 的 75 处不要一刀切：29 处在表格列定义里，行高改成 40 以后放得下 32 的按钮，直接换成 `sm`；其余 46 处换完要逐处看同一行有没有输入类控件或别的尺寸的按钮，有就改成与它们相同的一档（规范 4.2：同一区域同一档高度；输入类是 `md` 36）。现在旁边 10 行内有输入类控件的一共 7 处，改完应当都是 `md`：`web/src/components/transforms/transforms-editor.tsx:245`、`:962`（现在是 `dense`）；`web/src/components/pricing/price-json-view.tsx:70`、`web/src/pages/audits.tsx:249`、`web/src/pages/client_keys.tsx:306`、`web/src/pages/dashboard.tsx:77`、`web/src/pages/settings.tsx:95`（现在是 `sm`）。这些行号是按前后 10 行初判的，以实际布局为准。`size="sm"` 一共 183 处（160 处在按钮上，15 处是 Spinner，其余在别的组件上），高度不变，不用改，只有上面 5 处要跟着看。改完把第 1 节第 7 步那条尺寸混排检查的基线下调到实际剩下的数。回执里写明逐处看的结果，以及基线剩下的是哪几处、为什么留。
 
 ### 2.4 盯着旧写法的测试与检查
 
@@ -195,7 +208,7 @@
 ### 2.5 样板与验收
 
 1. 动代码之前截两个样板页的改前图：上游渠道列表、上游详情（1440×900，浅色深色）。
-2. 做完截改后图，回执里并排给出路径。
+2. 做完截改后图，回执里并排给出路径。深色主题另截一组：五档语义色（成功、警示、危险、信息、中性）的徽章、状态点、选中行各一张；样板页里凑不齐的档在回执里写明，不要为了截图往页面里加东西。
 3. 验收：类型检查、lint、单元测试、前端静态检查、全量门禁全过；对比度测试全绿；G-01 基线里这一票改过的文件，数只减不增。
 4. 设计登记：第 2 节的取值表按新值重写（与规范一致的项从表里删掉），第 4 节的线宽与尺寸说明不变，第 21 节「原语差异」里已经对齐的行删掉。
 
@@ -388,6 +401,8 @@
 | ADR-053 第一轮「按推荐落定」的 G-01 至 G-03、看板日期检查、词表运营设置 | 90 |
 | ADR-053 第二轮 1 至 6（项目取值；第 1 条列数已写进规范 6.7） | 92 至 94、99、102 按规范与登记的做；104 写进设计登记 |
 | ADR-053 第二轮 7（每页条数 25、50、100、200）与提交前批注的列数 | 已在规范里；列数由 92 至 94、102 按规范做 |
+| ADR-053 提交后的批注（输入框边框、列数、语义色推荐值） | 已在规范里；语义色由 91 对齐 |
+| 补充规格的三件小事（规范 2.4 半透明基准、尺寸混排检查、深色语义色截图） | 90、91 |
 | ADR-053 第二轮 8（确认清单） | 97 |
 | ADR-053 第二轮 9（保存位置与分区自带保存） | 95 |
 | ADR-053 第二轮 10（视觉取值） | 91 |
@@ -397,3 +412,57 @@
 | ADR-053 主会话更正 14（行高 40）、15（`text-2xs`）、16（`route-preload.ts`） | 91、90 |
 | ADR-053「日志结果分类」 | 101、102 |
 | ADR-052 的撤销用词 | 97 |
+| 补充规格的第二类（四件旧事项，维护者批注「没问题」） | 105、106、107 至 109；推送时点写在票 36 上 |
+
+## 14. 补充票：105 至 109
+
+来源是补充规格 `.scratch/system-overhaul/spec-w13-followups-2026-12-06.md`，决策见 ADR-053 末尾。这五张票不改仓库里的文件，不用另开分支；回执写在票的末尾（0.6）。
+
+### 14.1 票 105：摘掉 `w12-integration` 工作树
+
+这一票让仓库旁边不再留着 W12 的工作树。工作树在 `C:\Users\microsoft\worksapce\webdev\w12-integration`，分支是 `w12/ui-spec-landing`。
+
+1. **先核对四项**，任何一项不成立就停下写回执，不摘：
+   - `git -C <工作树> status --short` 没有输出（2026-12-06 核过：干净）。
+   - `git rev-list --count main..w12/ui-spec-landing` 是 0（核过：0）。
+   - 没有进程占着那个目录：Node、Python、编辑器、打开着的资源管理器窗口都关掉。
+   - `git -C <工作树> status --short --ignored` 列出来的，除了依赖目录与构建产物以外没有还要留的东西。
+2. **先摘联接，再摘工作树。** 工作树里的 `web/node_modules` 与 `api/.venv` 是指向主工作区的目录联接（2026-12-06 核过）。用只删链接的办法摘：Python 的 `os.rmdir(路径)`，对联接只删链接本身、不动目标，两个各做一次。摘完确认主工作区的 `web/node_modules`（203 个条目）与 `api/.venv` 还在。不要用 `rm -rf`、`rmdir /s` 或资源管理器去删工作树目录，它们会顺着联接把主工作区的依赖删掉。
+3. 在主工作区执行 `git worktree remove <工作树>`。它拒绝就把原因写进回执，不要加 `--force`。分支 `w12/ui-spec-landing` 保留，不删。
+4. 维护者 2026-12-06 裁定：核对完直接摘，不用再把核对结果给他看。
+
+### 14.2 票 106：看板冷首开实测
+
+这一票给维护者一个数：W13 的看板环比做完以后，数据看板冷首开要多久，值不值得做后台预热。
+
+1. 在集成分支上、票 98 与 99 合入之后做。用隔离站点（0.5 的做法），用 `api/scripts/seed_demo.py` 造演示数据，不连用户的实例。
+2. 量两种打开：冷是报表缓存空着时第一次打开数据看板（起站点后的第一次，或者隔 60 秒以上不碰以后的第一次）；热是紧接着再打开一次。
+3. 量法照 `ops/checks/perf_home_ready.mjs` 的口径（骨架屏消失、至少有一个可见可点的控件），对象换成数据看板；冷热各量 5 次，取中位数。
+4. 报告写在回执里：机器、数据量、口径、每次的数与中位数、与旧结论「约 2.6 秒」的对比与差别的原因、要做「回流后后台预热」的话怎么做与代价。
+5. 不改产品代码。量的时候看到的缺陷只写进报告。做不做预热由维护者看完报告定。
+
+### 14.3 票 107、108、109：结构体检复盘
+
+2026-12-04 做过一次全库结构体检，结论是无阻塞、五类主要问题加一批次要项；当时的盘点脚本没有留下来。三张票把清单逐条对现状，只盘点、不改代码、互不依赖。做法照体检当年的三步：脚本做机械盘点；换一种方法复核（按名字整词搜）；逐条打开落点。
+
+**票 107 后端**：
+
+- 价格簿计价内核（`api/src/l05_service/money.py` 里的 `price_books` 一类）：2026-12-06 核过已经不在了，确认是不是连同调用方与测试一起清干净的。
+- 业务逻辑住在路由层：`api/src/l06_api/routers_models.py` 里的批量应用与更新上游模型（当时 118 行与 114 行）、`api/src/l06_api/routers_ops.py` 里的日志检索。
+- 命名与归属：`api/src/l06_api/routers_meta.py` 是大杂烩；`prices.py` 与 `pricing.py` 名字相近；`status_notice.py` 两层各一个；`api/src/l07_jobs` 反向依赖 `api/src/l06_api`。
+- 零引用定义（当时 57 个：仓储单例、出入参类、别名、标了弃用的包装）、逐字重复的助手与多份 `_audit`、超过 80 行的函数（当时 34 个）、没接线的脚本。
+
+**票 108 前端**：
+
+- 手写接口类型（当时 55 个类型、61 个文件在用）与生成契约（140 个类型、50 个文件）并存，手写里留着已删表、已删接口的类型。
+- 死导出（当时约 50 个）与死文件（当时 2 个）。
+- 两道契约检查里对源码字符串的断言（当时 471 处）有没有盯着早已删除的功能；当时点名的是 `candidateGroups`、`RequestChain`、`clearNotifications`。
+
+**票 109 测试与适配器**：
+
+- 本机通知存储只写不读。
+- 测试里各写一份夹具（当时 14 个测试文件各有一份 `_seed`）。
+- 内存版后端（当时约 5500 行，不进生产包）现在还有没有、在不在用。
+- 适配层里两个假适配器（`api/src/l03_adapters` 的 fake 与 mock）仍能被适配器的选择逻辑选中：列出什么条件下会被选中、系统状态页看不看得到。
+
+**三张票的回执**：一张表，每行是「条目｜当时的现象｜现在（已清、还在、部分清）｜在不在用｜证据（命令与结果）｜建议去向与代价」；表后面单列要维护者定的事。三张表出来以后，合起来给维护者一份建议的范围与顺序，由主会话在验收时做，不另开票。

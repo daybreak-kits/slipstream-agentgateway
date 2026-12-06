@@ -9,6 +9,7 @@ import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
@@ -184,10 +185,18 @@ export function UpstreamPricesSection() {
           (note === null ? "" : "；" + note),
       });
     },
-    onError: (error: Error, variables) => {
-      toast.error("保存失败", { description: variables.model.name + "：" + error.message });
-    },
   });
+
+  /** 行内保存失败带「重试」动作（规范 10.2）：重试同一行同一份草稿。 */
+  const saveRow = (variables: { model: UpstreamModel; draft: Draft }): void => {
+    save.mutate(variables, {
+      onError: (error: Error) =>
+        toast.error("保存失败", {
+          description: variables.model.name + "：" + error.message,
+          action: { label: "重试", onClick: () => saveRow(variables) },
+        }),
+    });
+  };
 
   // 保存 JSON 复用 POST /api/v1/prices/import（ADR-020）：后端先整批校验再单事务写库，
   // 任一行失败 422 且整批不生效；这里把 details.errors 逐行展示，不逐条 PATCH。
@@ -244,7 +253,7 @@ export function UpstreamPricesSection() {
     const draft = drafts[model.id] ?? draftOf(model);
     if (!isDirty(model, draft) || !draftValid(draft) || save.isPending) return;
     event.preventDefault();
-    save.mutate({ model, draft });
+    saveRow({ model, draft });
   }
 
   /** 应用 JSON 文本：合法则回写表格草稿（切换保留未保存 edits），非法则只展示问题。 */
@@ -365,9 +374,9 @@ export function UpstreamPricesSection() {
       cell: (model) => (
         <div className="flex items-center gap-2 whitespace-nowrap">
           <span className="font-medium text-title">{model.name}</span>
-          <Badge tone={model.enabled ? "success" : "neutral"}>
+          <StatusBadge tone={model.enabled ? "success" : "neutral"}>
             {model.enabled ? "启用" : "关闭"}
-          </Badge>
+          </StatusBadge>
         </div>
       ),
     },
@@ -520,7 +529,7 @@ export function UpstreamPricesSection() {
           <div className="flex items-center justify-end gap-1">
             {/* W8 ticket 07：编辑入口常驻（不再用「-」占位），点击定位到该行入价输入框。 */}
             <Button
-              size="dense"
+              size="sm"
               variant="ghost"
               aria-label={"编辑 " + model.name + " 的价目"}
               title="定位到该行入价输入框"
@@ -531,7 +540,7 @@ export function UpstreamPricesSection() {
             {dirty ? (
               <>
                 <Button
-                  size="dense"
+                  size="sm"
                   variant="ghost"
                   onClick={() => resetDraft(model.id)}
                   disabled={saving}
@@ -539,11 +548,13 @@ export function UpstreamPricesSection() {
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 撤销
                 </Button>
                 <Button
-                  size="dense"
-                  onClick={() => save.mutate({ model, draft })}
-                  disabled={!draftValid(draft) || saving}
+                  size="sm"
+                  onClick={() => saveRow({ model, draft })}
+                  loading={saving}
+                  loadingLabel="保存中…"
+                  disabled={!draftValid(draft)}
                 >
-                  <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saving ? "保存中…" : "保存"}
+                  <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存
                 </Button>
               </>
             ) : null}
@@ -606,7 +617,7 @@ export function UpstreamPricesSection() {
     canEdit && models.length > 0 ? (
       <ToggleGroup
         type="single"
-        variant="outline"
+        variant="secondary"
         size="sm"
         value={view}
         onValueChange={(next) => changeView(next === "json" ? "json" : "table")}
@@ -716,11 +727,11 @@ export function UpstreamPricesSection() {
             }
             emptyAction={
               unpricedOnly ? (
-                <Button variant="outline" size="sm" onClick={() => setUnpricedOnly(false)}>
+                <Button variant="secondary" size="sm" onClick={() => setUnpricedOnly(false)}>
                   查看全部价目
                 </Button>
               ) : (
-                <Button variant="outline" size="sm" asChild>
+                <Button variant="secondary" size="sm" asChild>
                   <Link to="/models?tab=upstream">去登记模型</Link>
                 </Button>
               )

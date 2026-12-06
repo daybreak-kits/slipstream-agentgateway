@@ -40,7 +40,7 @@ function ThemeSwitcher() {
       data-slot="login-theme"
       role="group"
       aria-label="主题"
-      className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 shadow-card backdrop-blur-sm sm:right-6 sm:top-6"
+      className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 backdrop-blur-sm sm:right-6 sm:top-6"
     >
       {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
         <button

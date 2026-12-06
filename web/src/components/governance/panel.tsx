@@ -77,7 +77,7 @@ export function ErrorState({
         <div className="text-2sm font-medium text-title">{title}</div>
         {description !== undefined && <p className="max-w-xl text-2xs text-faint">{description}</p>}
         {onRetry !== undefined && (
-          <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+          <Button variant="secondary" size="sm" onClick={onRetry} disabled={retrying}>
             {retrying ? "重试中…" : "重试"}
           </Button>
         )}

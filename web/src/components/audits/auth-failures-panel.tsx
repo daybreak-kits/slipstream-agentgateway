@@ -1,36 +1,51 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import type { AuthFailureOut } from "@/generated/contract";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { controlPlane } from "@/lib/control-plane";
+import { ACTION_ICONS } from "@/lib/icons";
 import { queryOptions } from "@/lib/query-options";
 import { formatDateTime, useTimezone } from "@/lib/time";
+import { useListUrlState } from "@/lib/use-list-url-state";
 
 /** AG 客户端认证失败：独立审计流，不参与 usage 计费/模型归因。 */
 export function AuthFailuresPanel() {
   const { mode } = useTimezone();
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
+  // 页码、每页条数写进 URL（票 94 / 规范 13）：与审计视图共用 page/pageSize 参数，
+  // 切视图时各自把越界页码夹回自己的最后一页。
+  const listState = useListUrlState({
+    filterDefaults: {},
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
+  const { page, pageSize } = listState;
   const query = useQuery({
     ...queryOptions.live(),
     queryKey: ["auth-failures", page, pageSize],
     queryFn: () =>
       controlPlane.logs.authFailures({
         pageSize,
-        offset: page * pageSize,
+        offset: listState.offset,
       }),
   });
+
+  // 页码越界（切视图、旧链接、记录变少）回落到最后一页，而不是停在空页。
+  useEffect(() => {
+    if (!query.data) return;
+    const maxPage = Math.max(1, Math.ceil(query.data.total / pageSize));
+    if (page > maxPage) listState.setPage(maxPage);
+  }, [page, pageSize, query.data, listState]);
 
   const columns = useMemo<ColumnDef<AuthFailureOut, unknown>[]>(
     () => [
       {
         id: "started_at",
         header: "时间",
+        // 时间列是这行审计的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
+        meta: { sticky: "left", width: "12rem" },
         cell: ({ row }) => (
           <span className="font-mono text-2xs text-faint">
             {formatDateTime(row.original.started_at_ms, mode)}
@@ -57,7 +72,7 @@ export function AuthFailuresPanel() {
         id: "user_agent",
         header: "User-Agent",
         cell: ({ row }) => (
-          <span className="block max-w-[22rem] truncate" title={row.original.user_agent_name}>
+          <span className="block max-w-88 truncate" title={row.original.user_agent_name}>
             {row.original.user_agent_name || "-"}
           </span>
         ),
@@ -67,7 +82,7 @@ export function AuthFailuresPanel() {
         header: "失败原因",
         cell: ({ row }) => (
           <span
-            className="block max-w-[24rem] truncate text-danger-text"
+            className="block max-w-96 truncate text-danger-text"
             title={row.original.error}
           >
             {row.original.error || "-"}
@@ -87,22 +102,25 @@ export function AuthFailuresPanel() {
         </p>
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
+          loading={query.isFetching}
+          loadingLabel="刷新中…"
           onClick={() => void query.refetch()}
-          disabled={query.isFetching}
         >
-          {query.isFetching ? <Spinner size="sm" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          {query.isFetching ? "刷新中…" : "刷新"}
+          <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
         </Button>
       </div>
       <DataTable
         fill
         columns={columns}
         data={query.data?.items}
+        loading={query.isPending}
         error={query.error instanceof Error ? query.error.message : null}
+        onRetry={() => void query.refetch()}
         rowHeight="two-line"
         emptyText="暂无认证失败记录"
+        emptyDescription="网关在连接密钥认证阶段拒绝的请求会出现在这里；没有记录说明当前时间段没有认证失败。"
         storageKey="slipstream.cols.auth-failures"
         columnLabels={{
           started_at: "时间",
@@ -113,15 +131,12 @@ export function AuthFailuresPanel() {
         }}
         paging={{
           mode: "server",
-          offset: page * pageSize,
+          offset: listState.offset,
           pageSize,
           total: query.data?.total ?? 0,
           totalCapped: query.data?.total_capped ?? false,
-          onOffsetChange: (offset) => setPage(Math.floor(offset / pageSize)),
-          onPageSizeChange: (size) => {
-            setPage(0);
-            setPageSize(size);
-          },
+          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageSizeChange: (size) => listState.setPageSize(size),
         }}
       />
     </section>

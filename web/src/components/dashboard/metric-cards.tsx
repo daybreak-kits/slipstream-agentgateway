@@ -7,8 +7,13 @@ import { METRIC_ICONS } from "@/lib/metric-icons";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
-import type { LatencyReportOut } from "@/generated/contract";
+import type { LatencyReportOut, ReportsOverviewOut } from "@/generated/contract";
 
+import {
+  buildComparisons,
+  comparisonPeriodSuffix,
+  type ComparisonFigures,
+} from "./comparison";
 import type { TimeseriesReport } from "./report-types";
 
 interface DashboardKpisProps {
@@ -17,24 +22,46 @@ interface DashboardKpisProps {
   loading: boolean;
   error: unknown;
   onRetry: () => void;
+  /**
+   * 环比数据（W13 票 99）：同一时间窗的 overview，只取 previous/previous_from_ms/to_ms，
+   * 不拿它当本期数字（本期仍以趋势接口 totals 为准）。
+   */
+  overview?: ReportsOverviewOut;
+  /** 环比值加载中：卡内给占位骨架；本期数字照常显示。 */
+  comparisonLoading?: boolean;
+  /** 环比值加载失败：卡片区上方给一条带重试的提示，本期数字不受影响。 */
+  comparisonError?: unknown;
+  onComparisonRetry?: () => void;
 }
 
 /**
  * 看板八卡（DESIGN.md 第 11 节「只拆不加」，本文件是 check-ui-foundation 门禁钉住的
  * 「看板指标条」文件）：请求量 / 词元 / 缓存 / 费用 / 成本·毛利率 / P50 延迟 / RPM / TPM，
  * 大屏每行 6 卡铺开（6+2），响应式降档 6→4→3→2（xl 起 6 列）。
- * 数据源 = 趋势接口的 totals（含 error_count/active_minutes/peak_rpm/peak_tpm 与缓存词元）
- * + 延迟分位接口；不走 overview 的 range 枚举——overview 只吃 from_ms/to_ms，预设区间会让
- * 前端自算时区边界。
+ * 本期数据源 = 趋势接口的 totals（含 error_count/active_minutes/peak_rpm/peak_tpm 与缓存词元）
+ * + 延迟分位接口；环比对比值 = overview 接口的 previous（W13 票 99），与本期同一个时间窗、
+ * 同一个查询并发发出。overview 只吃 from_ms/to_ms，时间窗换算在 use-reports 的 hook 里做。
  * 词元口径（GLOSSARY §5）：入 = input − cache、缓 = cache_read + cache_write、总 = 入 + 缓 + 出；
  * 缓存字段待后端 H 合入前为 undefined，按 0 降级（缓存卡显示「无缓存」），不报错。
  * 速率口径（GLOSSARY §5）：RPM = 请求 ÷ 活跃分钟、TPM = 词元 ÷ 活跃分钟（分母是活跃分钟，
  * 不是时间窗长度）；「最高峰」= totals.peak_rpm/peak_tpm，字段缺位（旧后端/mock 未合入）降级「—」。
+ * 环比口径（票 99）：上期是同一时间窗的上一等长时段；上期为 0/该指标上期不可得写「上期无数据」，
+ * 没有上期数据整行不显示；涨跌语义见 comparison.ts（费用涨是警示、缓存命中率涨是成功）。
  * 图标口径（W5 ticket 10）：八卡八形 + 分类 tint 双编码——请求 Activity、词元 Layers、
  * 缓存 Database、费用 Receipt、成本 CircleDollarSign、P50 Gauge、RPM Timer、TPM Zap；
  * 同类账目同色（flow/token/cache/cost/brand/latency），不再四张卡共用 primary。
  */
-export function DashboardKpis({ data, latency, loading, error, onRetry }: DashboardKpisProps) {
+export function DashboardKpis({
+  data,
+  latency,
+  loading,
+  error,
+  onRetry,
+  overview,
+  comparisonLoading = false,
+  comparisonError,
+  onComparisonRetry,
+}: DashboardKpisProps) {
   const { can } = usePermissions();
   const showCost = can("billing:cost");
   const showSpend = can("billing:spend");
@@ -47,7 +74,7 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
             {error instanceof Error ? error.message : "指标加载失败，请稍后重试"}
           </AlertDescription>
         </Alert>
-        <Button variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry}>
           重试
         </Button>
       </div>
@@ -86,98 +113,160 @@ export function DashboardKpis({ data, latency, loading, error, onRetry }: Dashbo
   const peakRpm = totals?.peak_rpm;
   const peakTpm = totals?.peak_tpm;
 
+  const currentFigures: ComparisonFigures = {
+    requests,
+    tokens: totalTokens,
+    cacheHitRate: cacheFraction,
+    charge: charge ?? null,
+    marginRate,
+    p50,
+    rpm,
+    tpm,
+  };
+  const comparisons = buildComparisons({ current: currentFigures, previous: overview?.previous });
+  // 对比时段只在上期确实存在时写进说明；没有上期就不提「对比」二字。
+  const comparisonPeriod = overview?.previous
+    ? comparisonPeriodSuffix(overview.previous_from_ms, overview.previous_to_ms)
+    : "";
+  // 同一窗口重取（如手动刷新）时保留已有对比值，只有换窗口/首次加载才出骨架。
+  const comparisonPending = comparisonLoading && !overview;
+  const comparisonErrorMessage =
+    comparisonError === undefined || comparisonError === null
+      ? null
+      : comparisonError instanceof Error
+        ? comparisonError.message
+        : "请稍后重试";
+
   return (
-    <div
-      className={cn(
-        // 八卡按每行 4 铺开（DESIGN.md 第 11 节）：lg 起 4 列（4+4 两行），
-        // 向下 3→2 逐档降列；权限裁剪只影响卡片数量，不换栅格模板。
-        "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4",
+    <div className="space-y-2">
+      {comparisonErrorMessage && (
+        <Alert variant="warning">
+          <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              环比对比值加载失败：{comparisonErrorMessage}。本期数字不受影响。
+            </span>
+            {onComparisonRetry && (
+              <Button
+                variant="link"
+                onClick={onComparisonRetry}
+                className="h-auto p-0 text-2xs underline underline-offset-2"
+              >
+                重试
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
       )}
-    >
-      <MetricCard
-        label="请求量"
-        value={loading ? undefined : fmtInt(requests)}
-        hint={`错误 ${fmtInt(errorCount)} 次 · 错误率 ${requests > 0 ? fmtPct(errorCount / requests) : "-"}`}
-        icon={METRIC_ICONS.requests.icon}
-        tone={METRIC_ICONS.requests.tone}
-        loading={loading}
-      />
-      <MetricCard
-        label="词元"
-        value={loading ? undefined : fmtInt(totalTokens)}
-        hint={`入 ${fmtInt(inputTokens)}/出 ${fmtInt(outputTokens)}`}
-        icon={METRIC_ICONS.tokens.icon}
-        tone={METRIC_ICONS.tokens.tone}
-        loading={loading}
-      />
-      <MetricCard
-        label="缓存"
-        value={loading ? undefined : cacheTokens > 0 ? fmtInt(cacheTokens) : "无缓存"}
-        hint={
-          loading
-            ? undefined
-            : cacheFraction === null
-              ? "无缓存"
-              : `命中率 ${fmtPct(cacheFraction)}`
-        }
-        icon={METRIC_ICONS.cache.icon}
-        tone={METRIC_ICONS.cache.tone}
-        loading={loading}
-      />
-      {showSpend && (
+      <div
+        className={cn(
+          // 八卡按每行 4 铺开（DESIGN.md 第 11 节）：lg 起 4 列（4+4 两行），
+          // 向下 3→2 逐档降列；权限裁剪只影响卡片数量，不换栅格模板。
+          "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4",
+        )}
+      >
         <MetricCard
-          label="费用"
-          value={loading || charge === undefined ? undefined : fmtMoney(charge, currency)}
-          hint={
-            avgPerMillion === null
-              ? "平均 - 元/百万词元"
-              : `平均 ${fmtFixed(avgPerMillion)} 元/百万词元`
-          }
-          icon={METRIC_ICONS.charge.icon}
-          tone={METRIC_ICONS.charge.tone}
+          label="请求量"
+          value={loading ? undefined : fmtInt(requests)}
+          hint={`错误 ${fmtInt(errorCount)} 次 · 错误率 ${requests > 0 ? fmtPct(errorCount / requests) : "-"}${comparisonPeriod}`}
+          icon={METRIC_ICONS.requests.icon}
+          tone={METRIC_ICONS.requests.tone}
           loading={loading}
+          comparison={comparisons.requests}
+          comparisonPending={comparisonPending}
         />
-      )}
-      {showCost && (
         <MetricCard
-          label="成本 · 毛利率"
-          value={loading || cost === undefined ? undefined : fmtMoney(cost, currency)}
-          hint={
-            marginRate === null ? "毛利率 -（缺花费账或暂无金额）" : `毛利率 ${fmtPct(marginRate)}`
-          }
-          icon={METRIC_ICONS.cost.icon}
-          tone={METRIC_ICONS.cost.tone}
+          label="词元"
+          value={loading ? undefined : fmtInt(totalTokens)}
+          hint={`入 ${fmtInt(inputTokens)}/出 ${fmtInt(outputTokens)}${comparisonPeriod}`}
+          icon={METRIC_ICONS.tokens.icon}
+          tone={METRIC_ICONS.tokens.tone}
           loading={loading}
+          comparison={comparisons.tokens}
+          comparisonPending={comparisonPending}
         />
-      )}
-      <MetricCard
-        label="P50 延迟"
-        value={loading ? undefined : fmtSeconds(p50)}
-        hint={
-          p50 === null && !loading
-            ? `样本不足（${fmtInt(latency?.paired_samples ?? 0)}/${latency?.min_samples ?? 5}）`
-            : `P95 延迟 ${fmtSeconds(p95)}`
-        }
-        icon={METRIC_ICONS.latency.icon}
-        tone={METRIC_ICONS.latency.tone}
-        loading={loading}
-      />
-      <MetricCard
-        label="RPM 请求/分"
-        value={loading ? undefined : fmtRpm(rpm)}
-        hint={`活跃 ${fmtInt(activeMinutes)} 分钟 · 最高峰 ${fmtRpm(peakRpm)}`}
-        icon={METRIC_ICONS.rpm.icon}
-        tone={METRIC_ICONS.rpm.tone}
-        loading={loading}
-      />
-      <MetricCard
-        label="TPM 词元/分"
-        value={loading ? undefined : fmtInt(tpm)}
-        hint={`最高峰 ${fmtInt(peakTpm)} 词元/分`}
-        icon={METRIC_ICONS.tpm.icon}
-        tone={METRIC_ICONS.tpm.tone}
-        loading={loading}
-      />
+        <MetricCard
+          label="缓存"
+          value={loading ? undefined : cacheTokens > 0 ? fmtInt(cacheTokens) : "无缓存"}
+          hint={
+            loading
+              ? undefined
+              : (cacheFraction === null
+                  ? "无缓存"
+                  : `命中率 ${fmtPct(cacheFraction)}`) + comparisonPeriod
+          }
+          icon={METRIC_ICONS.cache.icon}
+          tone={METRIC_ICONS.cache.tone}
+          loading={loading}
+          comparison={comparisons.cacheHitRate}
+          comparisonPending={comparisonPending}
+        />
+        {showSpend && (
+          <MetricCard
+            label="费用"
+            value={loading || charge === undefined ? undefined : fmtMoney(charge, currency)}
+            hint={
+              (avgPerMillion === null
+                ? "平均 - 元/百万词元"
+                : `平均 ${fmtFixed(avgPerMillion)} 元/百万词元`) + comparisonPeriod
+            }
+            icon={METRIC_ICONS.charge.icon}
+            tone={METRIC_ICONS.charge.tone}
+            loading={loading}
+            comparison={comparisons.charge}
+            comparisonPending={comparisonPending}
+          />
+        )}
+        {showCost && (
+          <MetricCard
+            label="成本 · 毛利率"
+            value={loading || cost === undefined ? undefined : fmtMoney(cost, currency)}
+            hint={
+              (marginRate === null
+                ? "毛利率 -（缺花费账或暂无金额）"
+                : `毛利率 ${fmtPct(marginRate)}`) + comparisonPeriod
+            }
+            icon={METRIC_ICONS.cost.icon}
+            tone={METRIC_ICONS.cost.tone}
+            loading={loading}
+            comparison={comparisons.marginRate}
+            comparisonPending={comparisonPending}
+          />
+        )}
+        <MetricCard
+          label="P50 延迟"
+          value={loading ? undefined : fmtSeconds(p50)}
+          hint={
+            (p50 === null && !loading
+              ? `样本不足（${fmtInt(latency?.paired_samples ?? 0)}/${latency?.min_samples ?? 5}）`
+              : `P95 延迟 ${fmtSeconds(p95)}`) + comparisonPeriod
+          }
+          icon={METRIC_ICONS.latency.icon}
+          tone={METRIC_ICONS.latency.tone}
+          loading={loading}
+          comparison={comparisons.p50}
+          comparisonPending={comparisonPending}
+        />
+        <MetricCard
+          label="RPM 请求/分"
+          value={loading ? undefined : fmtRpm(rpm)}
+          hint={`活跃 ${fmtInt(activeMinutes)} 分钟 · 最高峰 ${fmtRpm(peakRpm)}${comparisonPeriod}`}
+          icon={METRIC_ICONS.rpm.icon}
+          tone={METRIC_ICONS.rpm.tone}
+          loading={loading}
+          comparison={comparisons.rpm}
+          comparisonPending={comparisonPending}
+        />
+        <MetricCard
+          label="TPM 词元/分"
+          value={loading ? undefined : fmtInt(tpm)}
+          hint={`最高峰 ${fmtInt(peakTpm)} 词元/分${comparisonPeriod}`}
+          icon={METRIC_ICONS.tpm.icon}
+          tone={METRIC_ICONS.tpm.tone}
+          loading={loading}
+          comparison={comparisons.tpm}
+          comparisonPending={comparisonPending}
+        />
+      </div>
     </div>
   );
 }

@@ -1,41 +1,48 @@
 import type { ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { RequiredMark } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import type { CapabilityInfo } from "@/lib/policies";
 
 /** 网关策略三 Tab 的共用小件（只放组件，保证 react-refresh 可用）。 */
 
 export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) {
-  if (!capability.supported) return <Badge tone="neutral">基座网关不支持</Badge>;
+  if (!capability.supported) return <StatusBadge tone="neutral">基座网关不支持</StatusBadge>;
   return capability.verified ? (
-    <Badge tone="success">已验证</Badge>
+    <StatusBadge tone="success">已验证</StatusBadge>
   ) : (
-    <Badge tone="warning">未实测</Badge>
+    <StatusBadge tone="warning">未实测</StatusBadge>
   );
 }
 
 /** MCP 总开关徽标（来自 GET /api/v1/mcp-servers 的 supported 字段）。 */
 export function TransportBadgeNote({ supported }: { supported: boolean }) {
   return supported ? (
-    <Badge tone="success">MCP 已启用</Badge>
+    <StatusBadge tone="success">MCP 已启用</StatusBadge>
   ) : (
-    <Badge tone="warning">MCP 不支持</Badge>
+    <StatusBadge tone="warning">MCP 不支持</StatusBadge>
   );
 }
 
 export function Field({
   label,
   hint,
+  required = false,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  /** 必填字段（规范 12）：标签后补「*」，页头另放一行「* 为必填项」。 */
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-2xs text-body">{label}</Label>
+      <Label className="text-2xs text-body">
+        {label}
+        {required ? <RequiredMark className="ml-0.5" /> : null}
+      </Label>
       {children}
       {hint !== undefined && <p className="text-2xs text-faint">{hint}</p>}
     </div>
@@ -71,6 +78,6 @@ export function Chips({ items }: { items: readonly string[] | undefined }) {
 export function DirtyHint({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页面顶部的「校验 / 保存」。</p>
+    <p className="text-2xs text-warning-text">本 Tab 修改 {count} 处未保存；保存请用页面底部常驻的「试运行校验 / 保存」。</p>
   );
 }

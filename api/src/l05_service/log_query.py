@@ -32,6 +32,7 @@ from sqlalchemy import Integer, Text, and_, case, column, func, literal, or_, se
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UsageEventPayloadORM, UserORM
+from l05_service.log_result import RESULT_KINDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,17 @@ QUERY_TOKEN_SPECS = (
     ),
     QueryTokenSpec("status:200", "精确 HTTP 状态码", "status:200"),
     QueryTokenSpec("status:5xx", "按状态码段筛选（1xx 至 5xx）", "status:5xx"),
+    QueryTokenSpec("result:timeout", "只看超时的请求（结果分类）", "result:timeout"),
+    QueryTokenSpec(
+        "result:client_abort",
+        "只看调用方在拿到最终响应前断开的请求（结果分类）",
+        "result:client_abort",
+    ),
+    QueryTokenSpec(
+        "result:upstream_error",
+        "只看上游报错或拒绝的请求（结果分类）",
+        "result:upstream_error",
+    ),
     QueryTokenSpec(
         "billing:unpriced",
         "只看成本或收费状态仍为待补价的请求（原待补价清单）",
@@ -105,6 +117,8 @@ class ParsedLogQuery:
     users: list[str] = dc_field(default_factory=list)
     keys: list[str] = dc_field(default_factory=list)
     statuses: list[tuple[int, int]] = dc_field(default_factory=list)
+    #: 结果分类（ADR-053）：同一个字段的多个值之间是或。
+    result_kinds: list[str] = dc_field(default_factory=list)
     billing_unpriced: bool = False
     min_latency: int = 0
     max_latency: int = 0
@@ -172,6 +186,11 @@ def parse_log_query(query: str) -> ParsedLogQuery:
                 else:
                     code = int(value)
                     parsed.statuses.append((code, code + 1))
+            elif token.startswith("result:"):
+                value = token[len("result:") :].strip().lower()
+                if value not in RESULT_KINDS:
+                    raise _query_bad(token, "结果分类需为 timeout、client_abort 或 upstream_error")
+                parsed.result_kinds.append(value)
             elif token.startswith("latency>"):
                 parsed.min_latency = _count_after(token, "latency>")
             elif token.startswith("latency<"):
@@ -183,6 +202,28 @@ def parse_log_query(query: str) -> ParsedLogQuery:
             else:
                 parsed.keywords.append(token.lower())
     return parsed
+
+
+def parse_result_kind(value: str) -> list[str]:
+    """The log list's result_kind parameter: empty, or one of the three classes.
+
+    Same vocabulary as the result: token, so an unknown value is the same 422 shape
+    instead of an empty page. Comma-separated values are OR-combined like repeated
+    result: tokens; the console sends one value from its dropdown.
+    """
+    kinds: list[str] = []
+    for item in (value or "").split(","):
+        kind = item.strip().lower()
+        if not kind:
+            continue
+        if kind not in RESULT_KINDS:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"结果分类需为 {'、'.join(RESULT_KINDS)}：{item.strip()}",
+                details={"parameter": "result_kind", "value": item.strip()},
+            )
+        kinds.append(kind)
+    return kinds
 
 
 def _fts_phrase(keyword: str) -> str:
@@ -315,6 +356,45 @@ def _cache_min_clause(min_ratio: float):
     return and_(cached > 0, rounded_tenths >= threshold)
 
 
+def failed_request_clause():
+    """The one definition of "failed request" for rows, filters and counts.
+
+    A row is a failed request when the adapter stored an error text, when the row
+    carries a result class (a client abort can leave its text on the attempt
+    chain, not on the event row), or when the response status itself is 4xx/5xx.
+    The three parts are ORed, so a 4xx/5xx row without any adapter text counts too
+    — that is what the console's "all errors" option promises. The response field
+    has_error is is_failed_row() over the same columns, so field, filter and the
+    status counts cannot drift apart (W13 ticket 101; ticket 53 introduced the
+    status part).
+    """
+    return or_(
+        GatewayUsageEventORM.error != "",
+        GatewayUsageEventORM.result_kind != "",
+        func.coalesce(GatewayUsageEventORM.http_status, 0) >= 400,
+    )
+
+
+def succeeded_request_clause():
+    """Exact complement of failed_request_clause() over the same NOT NULL columns."""
+    return and_(
+        GatewayUsageEventORM.error == "",
+        GatewayUsageEventORM.result_kind == "",
+        func.coalesce(GatewayUsageEventORM.http_status, 0) < 400,
+    )
+
+
+def is_failed_row(*, http_status: int | None, error: str, result_kind: str) -> bool:
+    """Python twin of failed_request_clause() for one already-loaded row.
+
+    log_item() reports the response field has_error with this, so "has_error=true
+    as a filter" and "has_error in the row" are the same predicate by
+    construction; a row with NULL http_status (only possible outside the current
+    schema) reads as status 0, exactly like the SQL coalesce.
+    """
+    return bool(error) or bool(result_kind) or int(http_status or 0) >= 400
+
+
 def filter_clauses(
     parsed: ParsedLogQuery,
     *,
@@ -354,6 +434,8 @@ def filter_clauses(
             )
         )
     needs_identity = bool(parsed.users or parsed.keys)
+    if parsed.result_kinds:
+        clauses.append(GatewayUsageEventORM.result_kind.in_(parsed.result_kinds))
     if parsed.statuses:
         status = func.coalesce(GatewayUsageEventORM.http_status, 0)
         clauses.append(
@@ -376,23 +458,15 @@ def filter_clauses(
         clauses.append(ttft > parsed.min_ttft)
     if parsed.min_cache_ratio >= 0:
         clauses.append(_cache_min_clause(parsed.min_cache_ratio))
-    # Failed-request filter (ticket 53): a 4xx/5xx row counts as failed even when
-    # the adapter stored no error text; the response field has_error keeps its
-    # original meaning (an error text exists) and is not changed here.
+    # Failed-request filter (tickets 53 + 101): one predicate, shared with the
+    # response field has_error (log_item -> is_failed_row) and the status counts
+    # (log_search.status_filter_counts). 4xx/5xx counts even without adapter text,
+    # and a result class counts too, so "all errors" also covers a client abort
+    # whose text lives only on the attempt chain.
     if has_error is True:
-        clauses.append(
-            or_(
-                GatewayUsageEventORM.error != "",
-                GatewayUsageEventORM.http_status >= 400,
-            )
-        )
+        clauses.append(failed_request_clause())
     elif has_error is False:
-        clauses.append(
-            and_(
-                GatewayUsageEventORM.error == "",
-                GatewayUsageEventORM.http_status < 400,
-            )
-        )
+        clauses.append(succeeded_request_clause())
     if from_ms:
         clauses.append(GatewayUsageEventORM.started_at_ms >= from_ms)
     if to_ms:

@@ -187,7 +187,7 @@ export function Pagination({
 
       <div className="flex flex-wrap items-center gap-1">
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="w-8 px-0"
           aria-label="首页"
@@ -197,7 +197,7 @@ export function Pagination({
           <ChevronsLeft aria-hidden="true" className="h-4 w-4" />
         </Button>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="w-8 px-0"
           aria-label="上一页"
@@ -215,7 +215,7 @@ export function Pagination({
           ) : (
             <Button
               key={item}
-              variant={item === currentPage ? "primary" : "outline"}
+              variant={item === currentPage ? "primary" : "secondary"}
               size="sm"
               className="min-w-[2rem] px-2 tabular-nums"
               aria-label={"第 " + item + " 页"}
@@ -228,7 +228,7 @@ export function Pagination({
         )}
 
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="w-8 px-0"
           aria-label="下一页"
@@ -238,7 +238,7 @@ export function Pagination({
           <ChevronRight aria-hidden="true" className="h-4 w-4" />
         </Button>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="w-8 px-0"
           aria-label="末页"

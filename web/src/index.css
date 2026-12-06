@@ -9,44 +9,56 @@
   --font-sans: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* 圆角两套标尺：语义三档（badge/control/card）+ shadcn 四档（浮层内嵌容器用 xl） */
-  --radius-badge: 6px;
-  --radius-control: 8px;
+  /* 圆角（规范 5.1）：badge 4 / control 6（按钮·输入·下拉·页签）/ card 12（卡片·弹窗·抽屉）；
+     shadcn 四档留给浮层内嵌容器。 */
+  --radius-badge: 4px;
+  --radius-control: 6px;
   --radius-card: 12px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
 
-  /* 布局宽度：旧系统侧栏 248，折叠 72 */
-  --width-sidebar: 248px;
-  --width-sidebar-collapsed: 72px;
+  /* 侧栏宽度（规范 6.1 / 14.2）：展开 240、收起 64；折叠态组件按收起宽度 token 排版。 */
+  --width-sidebar: 240px;
+  --width-sidebar-collapsed: 64px;
 
   /* 响应式容器 token（W6 ticket 09）：全站只用 Tailwind 默认断点，
      md=48rem(768) / 2xl=96rem(1536) 与默认断点表保持一致，不新增断点 token。 */
   --chart-height: 15rem; /* base 240 */
-  /* 两行式表格行高（W10 票67）：52px；单行表格继续用 h-9（36）。 */
+  /* 表格行高（规范 4.3）：单行 40、两行式 52；行高是最小高度，内容更高时自然撑开。 */
   --table-row-height-two-line: 52px;
   --table-responsive-offset: 17rem;
   --table-responsive-max-height: calc(100dvh - var(--table-responsive-offset));
 
-  /* 字号四档：12/18（最小可读）、12/16（内置 text-xs）、13/20、14/20（内置 text-sm）；只加档不覆盖内置 */
+  /* 字号（规范 3.2）：text-2xs 就是规范的 text-xs 12/16（类名保留，映射见 DESIGN.md 第 2 节）；
+     text-2sm 13/20；控制台正文 14/22（覆盖内置 text-sm 的 20 行高）；页面标题 24/32。 */
   --text-2xs: 12px;
-  --text-2xs--line-height: 18px;
+  --text-2xs--line-height: 16px;
   --text-2sm: 13px;
   --text-2sm--line-height: 20px;
+  --text-sm--line-height: 22px;
   --text-metric: 20px;
   --text-metric--line-height: 28px;
-  --text-h1: 22px;
-  --text-h1--line-height: 30px;
+  --text-h1: 24px;
+  --text-h1--line-height: 32px;
 
-  /* 阴影只允许两档：静止卡片 / 浮层（菜单、popover、dialog、toast） */
-  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px -18px rgba(17, 24, 39, 0.28);
-  --shadow-pop: 0 18px 40px -20px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.06);
+  /* 阴影（规范 5.3）：none 是默认（普通卡片用边框）、sm 可拖拽对象、md 下拉/气泡/菜单、lg 弹窗/抽屉/toast。 */
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 8px 24px -18px rgb(15 23 42 / 0.28), 0 2px 6px rgb(15 23 42 / 0.06);
+  --shadow-lg: 0 18px 40px -20px rgb(15 23 42 / 0.35), 0 2px 8px rgb(15 23 42 / 0.06);
 
-  /* 进入动效：只允许 fade-up / fade-in，200ms ease-out，上限 300ms */
-  --animate-fade-up: fade-up 200ms ease-out both;
-  --animate-fade-in: fade-in 200ms ease-out both;
+  /* 时长与缓动（规范 16.1）：微交互 150 / 标准 200 / 强调 300；退场取进场的约 70%，用 ease-in。 */
+  --motion-micro: 150ms;
+  --motion-standard: 200ms;
+  --motion-emphasis: 300ms;
+  --motion-exit: 140ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: ease-in;
+
+  /* 进入动效：只允许 fade-up / fade-in，标准时长 + 标准曲线，上限 300ms */
+  --animate-fade-up: fade-up var(--motion-standard) var(--ease-standard) both;
+  --animate-fade-in: fade-in var(--motion-standard) var(--ease-standard) both;
 
   @keyframes fade-up {
     from {
@@ -143,19 +155,19 @@
 }
 
 :root {
-  --bg: #f7f8fa;
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f3f4f6;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
+  --surface-2: #f1f5f9;
+  --border: rgb(15 23 42 / 0.10);
+  --border-strong: rgb(15 23 42 / 0.20);
   /* 表格行悬浮色（W5 D1）：surface-2/40 叠在 surface 上的不透明等价色——冻结列要同步行背景，
      必须用不透明色，否则横向滚动时下层内容会透出、hover 时出现色块断层。 */
-  --row-hover: #fafbfb;
-  --text-title: #111827;
-  --text-body: #1f2937;
-  --text-muted: #5b6573;
-  /* 浅色次要文字：对 --bg / --surface / --surface-2 分别为 4.68 / 4.97 / 4.52，
-     达到 WCAG AA 4.5:1（W10 票67 视觉五问；改浅会让全站说明文字重新不达标）。 */
+  --row-hover: #f1f5f9;
+  --text-title: #0f172a;
+  --text-body: #0f172a;
+  --text-muted: #475569;
+  /* 浅色次要文字（规范 2.2 推荐值）：对 --bg / --surface / --surface-2 分别为 4.75 / 4.97 / 4.54，
+     达到 WCAG AA 4.5:1；改浅会让全站说明文字重新不达标。 */
   --text-faint: #667085;
 
   --primary: #4f46e5;
@@ -164,21 +176,23 @@
   --primary-soft: #eef2ff;
   --primary-on: #ffffff;
 
-  --success: #16a34a;
+  /* 语义五档（规范 2.3）：图标用色 / 文字色 / 浅底。浅色主题下图标用色与文字同值，
+     再亮一档就对相邻背景不到 3:1。 */
+  --success: #15803d;
   --success-text: #15803d;
-  --success-soft: #f0fdf4;
-  --warning: #d97706;
+  --success-soft: #dcfce7;
+  --warning: #b45309;
   --warning-text: #b45309;
-  --warning-soft: #fffbeb;
-  --danger: #dc2626;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
   --danger-text: #b91c1c;
-  --danger-soft: #fef2f2;
-  --info: #2563eb;
+  --danger-soft: #fee2e2;
+  --info: #1d4ed8;
   --info-text: #1d4ed8;
-  --info-soft: #eff6ff;
-  --neutral: #6b7280;
-  --neutral-text: #4b5563;
-  --neutral-soft: #f3f4f6;
+  --info-soft: #dbeafe;
+  --neutral: #475569;
+  --neutral-text: #475569;
+  --neutral-soft: #f1f5f9;
   --focus-ring: #4f46e5;
 
   /* 徽标 tint（6 组：bg/fg） */
@@ -236,17 +250,18 @@
   --chart-15: #0f766e;
   --chart-16: #7c2d12;
 
-  /* z-index 五档（旧标准另有两档：表格吸顶列 5、全局搜索 60） */
+  /* 层级（规范 5.4）：sticky 10 / dropdown 40 / overlay 50 / modal 60 / toast 70 / tooltip 80。
+     另有两个组件内部排序 token（设计登记第 2 节写明）：冻结列单元格 9 < 吸顶表头 11。 */
   --z-sticky: 10;
   /* 表格冻结列分层（规范 7.7 与 DESIGN.md 第 10 节）：冻结列表头 > 吸顶表头 > 冻结列单元格 > 表体内容 */
   --z-sticky-column: 9;
   --z-sticky-head: 11;
   --z-topbar: 30;
-  --z-modal: 50;
-  /* 弹层（Select/Dropdown/Popover/Tooltip）必须浮在 Dialog 之上：对话框内的
-     下拉若低于 modal 遮罩会被遮罩拦截点击（W6 验收实测），故高于 modal、低于 toast。 */
-  --z-popover: 60;
+  --z-dropdown: 40;
+  --z-overlay: 50;
+  --z-modal: 60;
   --z-toast: 70;
+  --z-tooltip: 80;
 
   /* shadcn 别名层（.dark 同元素覆盖自动跟随） */
   --background: var(--bg);
@@ -283,38 +298,39 @@
 }
 
 .dark {
-  --bg: #0b0f17;
+  --bg: #0b0f19;
   --surface: #111827;
-  --surface-2: #172033;
-  --border: #273244;
-  --border-strong: #374357;
-  --row-hover: #131b2c;
-  --text-title: #f9fafb;
-  --text-body: #e5e7eb;
-  --text-muted: #9ca3af;
-  --text-faint: #7f8a9c;
+  --surface-2: #1a2233;
+  --border: rgb(148 163 184 / 0.16);
+  --border-strong: rgb(148 163 184 / 0.30);
+  --row-hover: #1f2937;
+  --text-title: #f1f5f9;
+  --text-body: #f1f5f9;
+  --text-muted: #94a3b8;
+  --text-faint: #8b98ab;
 
   --primary: #818cf8;
   --primary-hover: #a5b4fc;
   --primary-active: #6366f1;
-  --primary-soft: rgba(129, 140, 248, 0.14);
-  --primary-on: #0b0f17;
+  --primary-soft: rgb(129 140 248 / 0.14);
+  --primary-on: #0b0f19;
 
+  /* 深色语义五档（规范 2.3）：浅底用实色，不用半透明——半透明底的对比度取决于下层底色，没法校验。 */
   --success: #4ade80;
-  --success-text: #4ade80;
-  --success-soft: rgba(74, 222, 128, 0.14);
-  --warning: #fbbf24;
-  --warning-text: #fbbf24;
-  --warning-soft: rgba(251, 191, 36, 0.14);
+  --success-text: #86efac;
+  --success-soft: #052e16;
+  --warning: #facc15;
+  --warning-text: #fcd34d;
+  --warning-soft: #451a03;
   --danger: #f87171;
-  --danger-text: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-text: #fca5a5;
+  --danger-soft: #450a0a;
   --info: #60a5fa;
   --info-text: #93c5fd;
-  --info-soft: rgba(96, 165, 250, 0.14);
-  --neutral: #9ca3af;
-  --neutral-text: #d1d5db;
-  --neutral-soft: rgba(156, 163, 175, 0.14);
+  --info-soft: #172554;
+  --neutral: #94a3b8;
+  --neutral-text: #94a3b8;
+  --neutral-soft: #1e293b;
   --focus-ring: #a5b4fc;
 
   --badge-flow-bg: rgba(96, 165, 250, 0.16);
@@ -382,7 +398,8 @@
     color: var(--text-body);
     font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.65;
+    /* 正文行高（规范 3.2 / 20.1）：14/22。 */
+    line-height: 22px;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -421,12 +438,20 @@
     transition: background-color 9999s ease-out 0s;
   }
 
-  /* 描边画在自身边框盒内侧（inset）：控件常贴着一屏内容列/表格/工具条的内容
-     边缘，外扩 2px 的描边会被 overflow-hidden 的父容器裁掉，看起来像描边"
-     跑出了框"。内描边颜色与宽度不变，任何容器都不会切到它，也不改布局。 */
+  /* 静止态先把描边颜色定成 --focus-ring（规范 7.3 / 15.2 / 16.2）：
+     transition-colors 的默认列表包含 outline-color，而 outline-color 的初值是 currentColor——
+     不写这一条，键盘聚焦的头 150ms 描边会从文字色渐变到 --ring，primary 按钮上文字是白色，
+     等于聚焦瞬间看不到描边。静止态就写成同一个值，过渡就没有可动的量。 */
+  :where(a, button, input, select, textarea, summary, [contenteditable], [role="button"], [role="menuitem"], [role="option"], [tabindex]) {
+    outline-color: var(--focus-ring);
+  }
+
+  /* 焦点描边画在边框盒外侧（规范 7.3 / 15.2）：2px --ring，偏移 2px。
+     贴着内容区边缘的控件（工具条、分页条、吸顶表头旁）要给它留出这 2px，
+     不能靠 overflow-hidden 裁掉——裁切即视为未完成。 */
   :focus-visible {
     outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
 
   input::placeholder,
@@ -561,7 +586,21 @@
   }
 }
 
-/* sonner 注入的样式不带 layer，必须放在 layer 外用 (0,1,1) 特异性覆盖 */
+/* 弹窗里的浮层（规范 5.4 / 7.3、交底 §2.2.6）：Radix 把下拉/日期/气泡/提示 Portal 到 body，
+   基础层级是 dropdown 40 < overlay 50 < modal 60，弹窗打开时浮层会被遮罩拦住点击（W6 实测）。
+   打开弹窗期间把这些浮层整体抬到 tooltip 档（80），层级表本身不变；浮层原语自带
+   data-slot="floating-layer"，新增浮层必须带上，否则会掉回 dropdown 档。
+   弹窗按 data-slot="modal-layer" 认（dialog.tsx / alert-dialog.tsx / sheet.tsx 三处）：
+   不能用 [role="dialog"]——Radix 的气泡内容也带 role="dialog"，按 role 选会把页面级的
+   日期选择/气泡一起抬到 80，弹层层级就跟层级表对不上了。
+   放在 layer 之外，保证盖过组件上的 z-[var(--z-dropdown)] 工具类。 */
+body:has([data-slot="modal-layer"]) [data-slot="floating-layer"] {
+  z-index: var(--z-tooltip);
+}
+
+/* sonner 注入的样式不带 layer，必须放在 layer 外用 (0,1,1) 特异性覆盖。
+   层级同样收归 token（规范 5.4 的 toast 70）：sonner 自带 999999999，会把提示压在工具提示之上。 */
 html [data-sonner-toaster] {
   font-family: var(--font-sans);
+  z-index: var(--z-toast);
 }

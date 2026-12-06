@@ -602,7 +602,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /api/v1/reports/overview | requests, **error_count, active_minutes**, input_tokens, output_tokens, **cache_read_tokens, cache_write_tokens**, charge_micro, cost_micro, margin_micro, currency, fx_missing:[string], money_scope:"converted"\|"report_currency_only", latency_p50_ms, latency_p95_ms, ttft_p50_ms, latency:{paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}}, estimate_note。缓存两列（工单 H）为窗口内原始缓存词元合计，与 input_tokens 同过滤、不并入 input 折算口径；**金额与请求计数同窗口**（from_ms/to_ms 同时作用于事件与 cost/charge；省略=全时段）；currency 恒为报表币种；金额单位 micro；有外币缺汇率时该币种不计入总额并出现在 fx_missing；money_scope=converted 表示已按汇率折算，report_currency_only 表示存在 fx_missing、金额仅含本位币账本（margin 侧此时总额为 null） |
+| GET | /api/v1/reports/overview | requests, **error_count, active_minutes**, input_tokens, output_tokens, **cache_read_tokens, cache_write_tokens**, charge_micro, cost_micro, margin_micro, currency, fx_missing:[string], money_scope:"converted"\|"report_currency_only", latency_p50_ms, latency_p95_ms, ttft_p50_ms, latency:{paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}}, estimate_note。缓存两列（工单 H）为窗口内原始缓存词元合计，与 input_tokens 同过滤、不并入 input 折算口径；**金额与请求计数同窗口**（from_ms/to_ms 同时作用于事件与 cost/charge；省略=全时段）；currency 恒为报表币种；金额单位 micro；有外币缺汇率时该币种不计入总额并出现在 fx_missing；money_scope=converted 表示已按汇率折算，report_currency_only 表示存在 fx_missing、金额仅含本位币账本（margin 侧此时总额为 null）。**环比（W13 票 98）**：另带 `previous`（与当期同一组字段）+ `previous_from_ms`/`previous_to_ms`，对比时段为「当期起点减当期时长」到「当期起点」的等长窗口（快捷项与自定义区间同一规则，半开区间 `[previous_from_ms, previous_to_ms)`）；省略 from_ms/to_ms 的全时段默认窗没有等长上期，`previous` 与两个起止都为 null；对比窗口内一条用量事件都没有时 `previous` 为 null（不返回估出来的数），起止仍回显以便界面写明比的是哪一段；`previous` 内的金额键与当期同样受权限约束（无权限整键删除，不是 null） |
 | GET | /api/v1/reports/trend?metric=&range=7d\|30d\|90d | {metric, range, points:[{day, metric, value}], estimate_note}；metric ∈ requests/input_tokens/output_tokens/cost_micro/charge_micro |
 | GET | /api/v1/reports/latency?range=&tz= | {range, from_ms, to_ms, timezone, paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}, **all:{samples, ttft:{samples, p50_ms, p75_ms, p95_ms}, total:{samples, p50_ms, p75_ms, p95_ms}}**, estimate_note}（W4-F，2026-11-20）。**窗口规则：都缺省=全时段**（from_ms=0/to_ms=0、range 回显 "all"）；给任一则必须成对否则 422；显式 range 枚举保持原行为。`all` 块=**全样本分位**（不过滤配对，非流式请求 ttft=0 也计入，供日志页分位语义色）；`ttft`/`total` 两块仍为**配对样本**口径（ttft>0 且 duration>0）；各块独立套 MIN_PERCENTILE_SAMPLES（<5 全 null，只有 samples）。overview 端点内嵌的 latency 同样带 all 块 |
 | GET | /api/v1/reports/timeseries?range=7d&bucket=auto&dimension=combo&metric=&metrics=&top_n=10&tz= | {range, bucket, dimension, metric, metrics:[...], from_ms, to_ms, timezone, currency, points:[{bucket_start_ms, label, total, values}], members:[{id, label, total, share, requests, tokens, cost_micro, charge_micro, totals?}], totals:{requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, tokens, cost_micro, charge_micro, error_count, active_minutes}, metric_total, folded_members, fx_missing, estimate_note}。dimension ∈ combo/upstream/channel（综合模型/上游模型/上游渠道）；**`metrics=cost_micro,charge_micro` 逗号多指标一次返回**：points[].values 变为 {member_id:{<metric>:value}}，members 增 `totals:{<metric>:total}`；单数 `metric` 向后兼容（values 为 {member_id:value} 平面结构）；top_n 1..50，超出排名的成员折叠为 `other:<dimension>`（label「其他（N）」） |
@@ -695,7 +695,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.4 日志
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求 |
+| GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求（谓词与行字段 has_error 一致：报错原文非空 / 结果分类非空 / 响应状态 ≥ 400 任一） |
 | GET | /api/v1/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
 | GET | /api/v1/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
 | GET | /api/v1/auth-failures?from_ms=&to_ms=&page_size=&offset= | 权限 `auth_failures:read`（仅管理员）。AG 客户端认证失败审计，按 started_at_ms 倒序；item={event_id,started_at_ms,completed_at_ms,duration_ms,http_status,source_addr,http_method,http_path,user_agent_name,error,trace_id}；没有模型/用户/词元/金额，不含请求体；默认 /api/v1/logs 排除这些行。 |
@@ -717,9 +717,11 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | input_tokens / output_tokens / total_tokens / cache_read_tokens / cache_write_tokens | 词元五列（缓存列原始值，未并入输入） |
 | cache_ratio | 缓存命中率（%，containment 口径：cached ≤ input 时分母=input） |
 | throughput_tps / is_stream | 输出速度与是否流式（流式=适配器判定列，无判定时回退 ttft>0；吞吐仅流式且有生成窗口时给值） |
-| has_error / has_payload / error | 失败标记 / 正文存档标记 / 归一化错误文本（适配器采集时归一，只含日志原文，不回填尝试摘要；摘要见 `last_failure_*` 与前端拼装） |
+| has_error / has_payload / error | 失败请求标记（与 `has_error` 筛选、状态计数同一谓词：报错原文非空 / 结果分类非空 / 响应状态 ≥ 400 任一，4xx/5xx 无适配器原文也为 true；不是「有报错原文」）/ 正文存档标记 / 归一化错误文本（适配器采集时归一，只含日志原文，不回填尝试摘要；摘要见 `last_failure_*` 与前端拼装） |
 | cost_micro / margin_micro / charge_micro / currency | 三账金额 + 币种（受 §0.5 字段级权限约束，缺权限键缺失） |
 | estimate | true：token 数为估算口径（cache 折叠进 input，stage B 待核） |
+
+`has_error` 字段、`has_error` 查询参数与 `/api/v1/logs/filter-counts` 的 error/ok 计数共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」）。
 
 注意：`GET /api/v1/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
 
@@ -943,11 +945,12 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：95 条路径 / 126 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：101 条路径 / 132 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/api-keys` | List Keys | `apikeys:read` |
+| GET | `/api/v1/api-keys/filter-counts` | Key Filter Counts | `apikeys:read` |
 | GET | `/api/v1/api-keys/{key_id}` | Get Key | `apikeys:read` |
 | PATCH | `/api/v1/api-keys/{key_id}` | Rename Key | `apikeys:write` |
 | DELETE | `/api/v1/api-keys/{key_id}` | Delete Key | `apikeys:write` |
@@ -983,6 +986,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/health` | Health | 无 |
 | GET | `/api/v1/ledger` | List Ledger | `ledger:read` |
 | GET | `/api/v1/logs` | Search Logs | `logs:read` |
+| GET | `/api/v1/logs/filter-counts` | Log Filter Counts | `logs:read` |
 | GET | `/api/v1/logs/query-syntax` | Log Query Syntax | `logs:read` |
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
@@ -1006,6 +1010,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/public-models` | List Public Models | `public_models:read` |
 | POST | `/api/v1/public-models` | Create Public Model | `public_models:write` |
 | PATCH | `/api/v1/public-models/batch` | Batch Public Models | `public_models:write` |
+| GET | `/api/v1/public-models/filter-counts` | Public Model Filter Counts | `public_models:read` |
 | GET | `/api/v1/public-models/{public_model_id}` | Get Public Model | `public_models:read` |
 | PATCH | `/api/v1/public-models/{public_model_id}` | Update Public Model | `public_models:write` |
 | DELETE | `/api/v1/public-models/{public_model_id}` | Delete Public Model | `public_models:write` |
@@ -1032,6 +1037,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstream-models` | Create Upstream Model | `billing:cost`、`upstream_models:write` |
 | POST | `/api/v1/upstream-models/adopt-modelsdev` | Adopt Modelsdev Batch | `upstream_models:write` |
 | PATCH | `/api/v1/upstream-models/batch` | Batch Upstream Models | `upstream_models:write` |
+| GET | `/api/v1/upstream-models/filter-counts` | Upstream Model Filter Counts | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/modelsdev-candidates` | Modelsdev Candidates | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/modelsdev-status` | Modelsdev Status | `upstream_models:read` |
 | GET | `/api/v1/upstream-models/{upstream_model_id}` | Get Upstream Model | `upstream_models:read` |
@@ -1043,6 +1049,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/upstreams` | List Upstreams | `upstreams:read` |
 | POST | `/api/v1/upstreams` | Create Upstream | `upstreams:write` |
 | PATCH | `/api/v1/upstreams/batch` | Batch Upstreams | `upstreams:write` |
+| GET | `/api/v1/upstreams/filter-counts` | Upstream Filter Counts | `upstreams:read` |
 | GET | `/api/v1/upstreams/{upstream_id}` | Get Upstream | `upstreams:read` |
 | PATCH | `/api/v1/upstreams/{upstream_id}` | Patch Upstream | `upstreams:write` |
 | DELETE | `/api/v1/upstreams/{upstream_id}` | Delete Upstream | `upstreams:write` |
@@ -1064,6 +1071,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
+| GET | `/api/v1/users/filter-counts` | User Filter Counts | `users:read` |
 | GET | `/api/v1/users/tree` | User Tree View | `users:read` |
 | GET | `/api/v1/users/{user_id}` | Get User | `users:read` |
 | PATCH | `/api/v1/users/{user_id}` | Update User | `users:update` |

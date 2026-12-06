@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, CircleDollarSign, Link2, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NavLink, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { queryOptions } from "@/lib/query-options";
 import { isUnconfigured } from "@/lib/runtime-status";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
@@ -23,7 +22,6 @@ import {
   RunInfoSection,
   StartupStatusSection,
 } from "@/components/ops-settings/system-status-sections";
-import { Badge } from "@/components/ui/badge";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
@@ -36,6 +34,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { TabBar } from "@/components/ui/tabs";
 import type { AddressTestOut } from "@/generated/contract";
 import { ConnectionAddressesTile } from "@/components/ops-settings/connection-addresses";
 import {
@@ -60,7 +60,6 @@ import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
   announceSaveApplied,
-  announceSaveFailed,
   saveFailureReason,
   useSaveFeedback,
 } from "@/lib/save-feedback";
@@ -69,6 +68,7 @@ import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import {
   ADDRESSES_QUERY_KEY,
   CONNECTION_QUERY_KEY,
+  opsSettingsSectionPath,
   useAddressSnapshot,
   useConnection,
 } from "@/lib/settings-ia";
@@ -80,21 +80,11 @@ const SETTINGS_KEY = ["settings"] as const;
 const SETTINGS_SCHEMA_KEY = ["settings", "schema"] as const;
 type SectionKey = "connection" | "system" | "fx" | "runtime";
 
-const SECTIONS: Array<{ key: SectionKey; label: string; hint: string; icon: typeof Link2 }> = [
-  { key: "connection", label: "连接地址", hint: "所有用户共用的统一接入地址", icon: Link2 },
-  { key: "system", label: "系统参数", hint: "报表币种、时区、请求正文与留存", icon: Settings2 },
-  {
-    key: "fx",
-    label: "汇率",
-    hint: "报表折算用的汇率表与来源",
-    icon: CircleDollarSign,
-  },
-  {
-    key: "runtime",
-    label: "系统状态",
-    hint: "基座网关、后台任务与配置下发",
-    icon: Activity,
-  },
+const SECTIONS: Array<{ key: SectionKey; label: string }> = [
+  { key: "connection", label: "连接地址" },
+  { key: "system", label: "系统参数" },
+  { key: "fx", label: "汇率" },
+  { key: "runtime", label: "系统状态" },
 ];
 
 /** 个别设置键的 UI 说明文案（覆盖 schema 通用描述）；键 absent 时不影响其它字段。 */
@@ -209,10 +199,11 @@ function ConnectionSection({
       void queryClient.invalidateQueries({ queryKey: ADDRESSES_QUERY_KEY });
     },
     onError: (mutationError) => {
+      // 就地错误（ConnectionAddressesTile 的 formError）已经说明哪一步失败、为什么；
+      // 规范 10.2 要求错误提示带动作，同一件事不再用 toast 重复报一遍（交底 0.4）。
       setFormError(
         conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
       );
-      announceSaveFailed(mutationError);
     },
   });
 
@@ -336,9 +327,9 @@ function SystemField({
           <span className="ml-1 break-all font-mono text-2xs text-faint">{field.key}</span>
         </>
       }
-      action={dirty ? <Badge tone="warning">已修改</Badge> : undefined}
+      action={dirty ? <StatusBadge tone="warning">已修改</StatusBadge> : undefined}
     >
-      <DirtyField dirty={dirty} onReset={onReset} resetLabel={"恢复" + field.label}>
+      <DirtyField dirty={dirty} onReset={onReset} resetLabel={"撤销" + field.label}>
         {field.kind === "select" ? (
           <Select
             value={value || (field.options[0]?.value ?? "")}
@@ -450,8 +441,8 @@ function SystemSection({
       void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     },
     onError: (mutationError) => {
+      // 同上：保存失败的原因留在页面内（error 行），不再另发一条内容相同的 toast。
       setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
-      announceSaveFailed(mutationError);
     },
   });
 
@@ -517,11 +508,13 @@ function RuntimeSection({
   canWrite,
   settingsLoading,
   settingsError,
+  onRetrySettings,
 }: {
   items: SettingsItem[];
   canWrite: boolean;
   settingsLoading: boolean;
   settingsError: string | null;
+  onRetrySettings: () => void;
 }) {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
@@ -555,7 +548,7 @@ function RuntimeSection({
       actions={
         canWrite ? (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={apply.isPending}
             title="失败后重试用；成功保存会自动下发，不需要手动点"
@@ -605,7 +598,17 @@ function RuntimeSection({
         {settingsLoading ? (
           <Skeleton className="h-20 w-full" />
         ) : settingsError ? (
-          <p className="text-2xs text-warning-text">部署运行参数读取失败：{settingsError}</p>
+          <div className="flex flex-wrap items-center gap-2 text-2xs text-warning-text">
+            <span>部署运行参数读取失败：{settingsError}</span>
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-2xs"
+              onClick={onRetrySettings}
+            >
+              重试
+            </Button>
+          </div>
         ) : (
           <RunInfoSection items={items} />
         )}
@@ -614,7 +617,22 @@ function RuntimeSection({
   );
 }
 
-/** 运营设置：左侧子导航 + 连接地址 / 系统参数 / 系统状态（ticket 16）。 */
+/**
+ * 运营设置子导航（规范 8.2）：统一页签条，固定一行、不换行不横向滚动。
+ */
+export function OpsSettingsTabs({ activeKey }: { activeKey: SectionKey }) {
+  const navigate = useNavigate();
+  return (
+    <TabBar
+      ariaLabel="运营设置子导航"
+      items={SECTIONS.map(({ key, label }) => ({ key, label }))}
+      value={activeKey}
+      onValueChange={(key) => navigate(opsSettingsSectionPath(key))}
+    />
+  );
+}
+
+/** 运营设置：连接地址 / 系统参数 / 汇率 / 系统状态（ticket 16）。 */
 export function OpsSettingsPage() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((item) => item.key === section) ?? SECTIONS[0]!;
@@ -660,29 +678,7 @@ export function OpsSettingsPage() {
         </p>
       )}
       <div className="space-y-4">
-        <nav
-          aria-label="运营设置子导航"
-          className="flex gap-1 overflow-x-auto border-b border-border"
-        >
-          {SECTIONS.map((item) => (
-            <NavLink
-              key={item.key}
-              to={"/ops-settings/" + item.key}
-              title={item.hint}
-              className={({ isActive }) =>
-                cn(
-                  "-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-2sm transition-colors",
-                  isActive || active.key === item.key
-                    ? "border-primary text-primary"
-                    : "border-transparent text-body hover:border-border hover:text-title",
-                )
-              }
-            >
-              <item.icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="font-medium">{item.label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        <OpsSettingsTabs activeKey={active.key} />
 
         <div className="min-w-0">
           {active.key === "connection" && (
@@ -726,6 +722,7 @@ export function OpsSettingsPage() {
               canWrite={canWrite}
               settingsLoading={settings.isPending}
               settingsError={settings.isError ? settings.error.message : null}
+              onRetrySettings={() => void settings.refetch()}
             />
           )}
         </div>

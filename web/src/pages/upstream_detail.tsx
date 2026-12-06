@@ -25,10 +25,12 @@ import {
 import { TransformsEditor } from "@/components/transforms/transforms-editor";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { SaveBar } from "@/components/ui/dirty-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { TabBar } from "@/components/ui/tabs";
@@ -308,8 +310,10 @@ export function UpstreamDetailPage() {
           description: "成功 " + okCount + " 把 · 结果已标在密钥行与状态面板。",
         });
       } else {
+        // 规范 10.2：警示类提示带一个动作——直接重跑逐把测试，不用再回页面找按钮。
         toast.warning("逐把测试完成", {
           description: "成功 " + okCount + " 把 · 失效 " + failCount + " 把（已标红）。",
+          action: { label: "重试", onClick: () => test.mutate() },
         });
       }
       void qc.invalidateQueries({ queryKey: ["upstream-keys", id] });
@@ -363,18 +367,18 @@ export function UpstreamDetailPage() {
 
   const probeView = probe ?? upstream?.last_probe ?? null;
   const headerBadge = useMemo(() => {
-    if (isNew) return <Badge tone="warning">未保存</Badge>;
-    if (dirty) return <Badge tone="warning">有未保存修改</Badge>;
+    if (isNew) return <StatusBadge tone="warning">未保存</StatusBadge>;
+    if (dirty) return <StatusBadge tone="warning">有未保存修改</StatusBadge>;
     if (probeView) {
       const status = probeStatusView(probeView.status);
       return (
-        <Badge tone={status.tone}>
+        <StatusBadge tone={status.tone}>
           {status.label}
           {probeView.status === "ok" ? " " + probeView.latency_ms + "ms" : ""}
-        </Badge>
+        </StatusBadge>
       );
     }
-    return <Badge tone="neutral">未测试</Badge>;
+    return <StatusBadge tone="neutral">未测试</StatusBadge>;
   }, [isNew, dirty, probeView]);
 
   if (!isNew && upstreamQ.isPending) return <Skeleton className="h-64 w-full" />;
@@ -392,9 +396,9 @@ export function UpstreamDetailPage() {
   const modelCount = upstream?.model_count ?? 0;
   const probeRow = probeView ? (
     <span className="flex flex-wrap items-center gap-2">
-      <Badge tone={probeStatusView(probeView.status).tone}>
+      <StatusBadge tone={probeStatusView(probeView.status).tone}>
         {probeStatusView(probeView.status).label}
-      </Badge>
+      </StatusBadge>
       <span className="text-2xs text-faint">
         {probeKindLabel(probeView.kind)}
         {probeView.status === "ok" ? " · " + probeView.latency_ms + " ms" : ""}
@@ -410,14 +414,15 @@ export function UpstreamDetailPage() {
   );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/upstreams"
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-2sm font-medium text-body transition-colors hover:bg-surface-2"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
-        </Link>
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/* 页面骨架（规范 6.3 表单页 / 应用型）：页头与页签固定，正文内容区自己滚动，贴底保存栏常驻。 */}
+      <div className="shrink-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="ghost" size="sm" className="gap-1.5">
+          <Link to="/upstreams">
+            <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
+          </Link>
+        </Button>
         <h1 className="text-lg font-semibold text-title">
           {isNew ? draft.name.trim() || "新建上游渠道" : (upstream?.name ?? "")}
         </h1>
@@ -448,30 +453,6 @@ export function UpstreamDetailPage() {
               {draft.enabled ? "保存后启用" : "保存后关闭"}
             </label>
           )}
-          {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
-          {/* 逐把密钥测试（旧 test-connection）留在页头/「连接与模型」；模型探测在「路由与模型」。 */}
-          <ActionButton
-            action="testConnection"
-            variant="outline"
-            disabled={isNew || !canWrite || test.isPending}
-            title={
-              isNew
-                ? "先保存上游渠道，再测试连接"
-                : "逐把测试密钥连通性（结果写库并展示在连接状态）"
-            }
-            onClick={requestTest}
-          >
-            {test.isPending ? "测试中…" : "测试连接"}
-          </ActionButton>
-          <Button
-            size="sm"
-            disabled={!canSave || !canWrite}
-            title="保存写入配置；测试连接使用页面最新填写的协议风格"
-            onClick={() => save.mutate()}
-          >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" />
-            {saveFeedback.buttonLabel}
-          </Button>
         </div>
       </div>
       {!canWrite && (
@@ -504,7 +485,10 @@ export function UpstreamDetailPage() {
         ariaLabel="上游渠道编辑器页签"
         className="mb-4"
       />
+      </div>
 
+      {/* 正文内容区：页签内容在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
       {activeTab === "connection" ? (
         <ConnectionTab
           isNew={isNew}
@@ -550,11 +534,11 @@ export function UpstreamDetailPage() {
               </InfoRow>
               <InfoRow label="状态">
                 {isNew ? (
-                  <Badge tone="warning">草稿</Badge>
+                  <StatusBadge tone="warning">草稿</StatusBadge>
                 ) : (
-                  <Badge tone={upstream?.enabled ? "success" : "neutral"}>
+                  <StatusBadge tone={upstream?.enabled ? "success" : "neutral"}>
                     {upstream?.enabled ? "启用" : "关闭"}
-                  </Badge>
+                  </StatusBadge>
                 )}
               </InfoRow>
               <InfoRow label="协议风格">
@@ -604,7 +588,7 @@ export function UpstreamDetailPage() {
               </CardHeader>
               <CardContent className="space-y-2 pt-0">
                 <p className="text-2xs text-faint">
-                  删除会连带移除该上游的全部密钥、上游模型与探测记录，且不可撤销；被公开模型引用的上游会被拒绝删除。
+                  删除会连带移除该上游的全部密钥、上游模型与探测记录，删除后无法恢复；被公开模型引用的上游会被拒绝删除。
                 </p>
                 <Button
                   variant="danger"
@@ -627,6 +611,45 @@ export function UpstreamDetailPage() {
           )}
         </div>
       ) : null}
+
+      </div>
+
+      {/* 贴底常驻操作栏（规范 6.3 / 12，票 95）：页头不再放保存；左侧页面级次要动作
+          「测试连接」，右侧唯一主操作「保存」。保存中当前按钮内显示进度、不可重复提交。 */}
+      <SaveBar
+        className="shrink-0"
+        left={
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              action="testConnection"
+              variant="secondary"
+              size="lg"
+              disabled={isNew || !canWrite || test.isPending}
+              title={
+                isNew
+                  ? "先保存上游渠道，再测试连接"
+                  : "逐把测试密钥连通性（结果写库并展示在连接状态）"
+              }
+              onClick={requestTest}
+            >
+              {test.isPending ? "测试中…" : "测试连接"}
+            </ActionButton>
+            {!isNew ? <SaveSlowHint pending={toggleEnabled.isPending} /> : null}
+          </div>
+        }
+      >
+        <Button
+          size="lg"
+          loading={save.isPending}
+          loadingLabel={saveFeedback.buttonLabel}
+          disabled={!canSave || !canWrite}
+          title="保存写入配置；测试连接使用页面最新填写的协议风格"
+          onClick={() => save.mutate()}
+        >
+          <ACTION_ICONS.save className="h-3.5 w-3.5" />
+          {saveFeedback.buttonLabel}
+        </Button>
+      </SaveBar>
 
       {discoverOpen && upstream ? (
         <DiscoverModelsDialog
@@ -666,7 +689,7 @@ export function UpstreamDetailPage() {
           }}
           title={"删除上游渠道 " + (upstream?.name ?? "") + "？"}
           description="连带删除该上游的全部密钥、上游模型与探测记录；被公开模型目标引用的上游会被拒绝删除。此操作不可逆。"
-          confirmLabel="确认删除"
+          confirmLabel="删除"
           destructive
           onConfirm={() => del.mutate()}
         />

@@ -63,7 +63,7 @@ export function ChartCard({
               <AlertDescription>{errorMessage(error)}</AlertDescription>
             </Alert>
             {onRetry !== undefined && (
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="secondary" size="sm" onClick={onRetry}>
                 重试
               </Button>
             )}

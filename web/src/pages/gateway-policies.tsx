@@ -14,8 +14,10 @@ import {
   type McpDraftDocument,
 } from "@/components/governance/gateway-policies/helpers";
 import { PageHeader } from "@/components/layout/page-header";
-import { ErrorState, PageToolbar } from "@/components/governance/panel";
+import { ErrorState } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
+import { SaveBar } from "@/components/ui/dirty-field";
+import { RequiredFieldsNote } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
@@ -125,10 +127,16 @@ export function GatewayPoliciesPage() {
           description: warnings.length > 0 ? warnings.join("；") : "可以保存，保存后自动下发",
         });
       } else {
-        toast.error("配置未通过校验", { description: failures.join("；") });
+        toast.error("配置未通过校验", {
+          description: failures.join("；"),
+          action: { label: "重试", onClick: () => { void validateAll(); } },
+        });
       }
     } catch (error) {
-      toast.error("校验请求失败", { description: describeError(error) });
+      toast.error("校验请求失败", {
+        description: describeError(error),
+        action: { label: "重试", onClick: () => { void validateAll(); } },
+      });
     } finally {
       setValidating(false);
     }
@@ -230,53 +238,20 @@ export function GatewayPoliciesPage() {
   }
 
   return (
-    // 票 81 一屏布局：页头、页级保存条与页签条固定；内容区 flex-1 min-h-0 里，
+    // 票 81 一屏布局：页头、页签条与底部保存栏固定；内容区 flex-1 min-h-0 里，
     // 三个表单页签各自内部滚动、配置版本页签是填满的表格 —— 切换页签时内容区高度不变，
     // 主滚动容器不会忽有忽无。三个面板仍保持挂载（仅切换显示类），草稿与原始 JSON 编辑态不丢。
+    // 票 95：页级保存从页头工具条移到贴底常驻操作栏（规范 6.3），页签条上移贴页头。
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         className="shrink-0"
         title="网关策略"
         description="默认关闭，保持现有行为；重试与健康驱逐只对显式开启的策略生效。保存后自动下发，基座网关确认才算生效。"
       />
-      {/* 配置版本页签看的是已发布版本，与三个分区的草稿保存无关：不显示页级保存条。 */}
-      {showSaveBar && (
-        <PageToolbar className="shrink-0">
-          <span className="text-2sm text-faint">
-            {dirtyTotal === 0
-              ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
-              : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
-          </span>
-          {canWrite && (
-            <div className="ml-auto flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void validateAll()}
-                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
-              >
-                <ACTION_ICONS.dryRun className="h-3.5 w-3.5" />{" "}
-                {validating ? "校验中…" : "试运行校验"}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={saveAll}
-                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
-              >
-                <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
-              </Button>
-            </div>
-          )}
-        </PageToolbar>
-      )}
+      {/* 表单顶部必填说明（规范 12）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
+      <RequiredFieldsNote className="shrink-0" />
 
-      {showSaveBar && policyProblem !== null && (
-        <div className="shrink-0 rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text">
-          流量策略暂不能保存：{policyProblem}
-        </div>
-      )}
-
+      {/* 保存结果反馈留在页头下方（保存发生在底栏，反馈紧跟页头不随内容滚动）。 */}
       {showSaveBar && (
         <SaveFeedback
           className="shrink-0"
@@ -335,6 +310,55 @@ export function GatewayPoliciesPage() {
           </div>
         ) : null}
       </div>
+
+      {/* 贴底常驻操作栏（规范 6.3 / 12，票 95）：页级保存从页头移到这里——左未保存摘要与
+          保存受阻原因，右「试运行校验 / 保存」。配置版本页签看已发布版本，不显示。 */}
+      {showSaveBar && (
+        <SaveBar
+          className="shrink-0"
+          left={
+            <div className="flex flex-col gap-0.5">
+              <span>
+                {dirtyTotal === 0
+                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
+                  : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
+              </span>
+              {policyProblem !== null ? (
+                <span className="text-warning-text" data-slot="save-blocked">
+                  流量策略暂不能保存：{policyProblem}
+                </span>
+              ) : null}
+            </div>
+          }
+        >
+          {canWrite ? (
+            <>
+              <Button
+                variant="secondary"
+                size="lg"
+                loading={validating}
+                loadingLabel="校验中…"
+                onClick={() => void validateAll()}
+                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+              >
+                <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> 试运行校验
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                loading={saving}
+                loadingLabel={saveFeedback.buttonLabel}
+                onClick={saveAll}
+                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+              >
+                <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
+              </Button>
+            </>
+          ) : (
+            <span className="text-2xs text-faint">只读账号不能保存或试运行校验</span>
+          )}
+        </SaveBar>
+      )}
 
       {leaveGuard}
     </div>

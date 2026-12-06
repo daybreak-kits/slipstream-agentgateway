@@ -89,7 +89,7 @@ function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: stri
       {hasModel ? (
         <div className="flex flex-wrap justify-center gap-1.5">
           {SAMPLE_PROMPTS.map((prompt) => (
-            <Button key={prompt} variant="outline" size="sm" onClick={() => onPick(prompt)}>
+            <Button key={prompt} variant="secondary" size="sm" onClick={() => onPick(prompt)}>
               {prompt}
             </Button>
           ))}
@@ -353,7 +353,7 @@ export function PlaygroundPage() {
           streaming: false,
           error: reason,
         }));
-        toast.error("生成失败", { description: reason });
+        // 规范 10.2：就地错误行已写原因并带「重试」，不再弹重复提示（交底 §0.4）。
       }
     },
     [enrichUsage, params, patchMessage, patchSession, activeModelInfo],
@@ -673,7 +673,7 @@ export function PlaygroundPage() {
             </div>
             {!atBottom && activeSession.messages.length > 0 ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="absolute bottom-3 right-3 gap-1 shadow-md"
                 onClick={scrollToBottom}
@@ -701,7 +701,7 @@ export function PlaygroundPage() {
           />
         </section>
 
-        <aside className="order-3 flex min-h-0 flex-col lg:w-[24rem] lg:shrink-0 xl:w-[26rem]">
+        <aside className="order-3 flex min-h-0 flex-col lg:w-96 lg:shrink-0 xl:w-104">
           <ParamsPanel
             value={params}
             onChange={setParams}

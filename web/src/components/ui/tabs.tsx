@@ -9,13 +9,17 @@ export interface TabItem {
   content: ReactNode;
 }
 
-/** 页签触发器：下划线高亮；键盘 ←/→、Home/End 与 roving tabindex 由 Radix Tabs 提供。 */
+/** 页签触发器：下划线高亮，文字单行截断（完整页签名走 title）；键盘 ←/→、Home/End 与
+ * roving tabindex 由 Radix Tabs 提供。 */
 const TRIGGER_CLASS =
-  "-mb-px h-9 border-b-2 border-transparent px-2.5 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary sm:px-3";
+  "-mb-px inline-flex h-9 min-w-0 max-w-full shrink items-center gap-1 border-b-2 border-transparent px-2.5 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary sm:px-3";
 
-/** 页签条统一换行、不再横向滚动（W11 票 80）：标题/页签条上那条约 10px 的横向滚动条
- * 就是 overflow-x-auto 在内容比容器宽 1px 时出现的；换行后窄屏高度增加属可接受。 */
-const LIST_CLASS = "flex flex-wrap gap-1 border-b border-border";
+/** 页签条固定一行（规范 8.2 / G-12）：不换行、不横向滚动；放不下时页签文字截断，
+ * 悬停或聚焦由 title 给出完整页签名。
+ * 旧实现 flex-wrap 会在窄屏把页签折成两行、页签条高度随宽度变；
+ * overflow-x-auto 则会在内容比容器宽 1px 时冒出一条横向滚动条。
+ * 这里两样都不用：子项 min-w-0 + truncate 自己收窄即可，也因此不会裁掉聚焦外描边。 */
+const LIST_CLASS = "flex flex-nowrap gap-1 border-b border-border";
 
 /**
  * 页签头 + 内容区。缺省由组件托管选中项；传 value/onValueChange 即受控，
@@ -58,9 +62,10 @@ export function Tabs({
           <TabsPrimitive.Trigger
             key={item.key}
             value={item.key}
-            className={cn(TRIGGER_CLASS, "shrink-0 whitespace-nowrap")}
+            title={item.label}
+            className={TRIGGER_CLASS}
           >
-            {item.label}
+            <span className="truncate">{item.label}</span>
           </TabsPrimitive.Trigger>
         ))}
       </TabsPrimitive.List>
@@ -102,9 +107,10 @@ export function TabBar({
           <TabsPrimitive.Trigger
             key={item.key}
             value={item.key}
-            className={cn(TRIGGER_CLASS, "shrink-0 whitespace-nowrap")}
+            title={item.label}
+            className={TRIGGER_CLASS}
           >
-            {item.label}
+            <span className="truncate">{item.label}</span>
             {item.dot ? (
               <span
                 aria-hidden

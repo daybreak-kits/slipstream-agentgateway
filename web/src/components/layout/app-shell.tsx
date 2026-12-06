@@ -43,7 +43,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-bg">
-      {/* ≥lg：常驻侧栏（248/72 可折叠）；<lg 不占布局宽度。 */}
+      {/* ≥lg：常驻侧栏（240/64 两档可折叠）；<lg 不占布局宽度。 */}
       <div className="hidden shrink-0 lg:block">
         <Sidebar collapsed={collapsed} />
       </div>

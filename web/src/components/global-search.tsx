@@ -15,24 +15,10 @@ import {
 } from "@/components/ui/command";
 import { roleLabel } from "@/components/governance/roles";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { composePaletteGroups, type PaletteGroup, type SearchHit } from "@/lib/command-palette";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { fetchRoles } from "@/lib/roles";
-
-interface SearchHit {
-  id: string;
-  label: string;
-  detail: string;
-  path: string;
-  keywords: string;
-}
-
-/** 本地过滤：任一字段包含关键词即命中；中文按子串匹配，不依赖模糊打分。 */
-function filterHits(hits: SearchHit[], query: string): SearchHit[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return hits;
-  return hits.filter((hit) => hit.keywords.toLowerCase().includes(needle));
-}
 
 function HitGroup({
   heading,
@@ -53,6 +39,28 @@ function HitGroup({
         </CommandItem>
       ))}
     </CommandGroup>
+  );
+}
+
+/** 分组渲染：空分组不渲染；组间用分隔线。导出给单测核对动作组的渲染结构。 */
+export function PaletteGroupList({
+  groups,
+  onPick,
+}: {
+  groups: PaletteGroup[];
+  onPick: (path: string) => void;
+}) {
+  return (
+    <>
+      {groups.map((group, index) =>
+        group.items.length > 0 ? (
+          <div key={group.heading}>
+            {index > 0 ? <CommandSeparator /> : null}
+            <HitGroup heading={group.heading} hits={group.items} onPick={onPick} />
+          </div>
+        ) : null,
+      )}
+    </>
   );
 }
 
@@ -78,29 +86,34 @@ export function GlobalSearch() {
   }, [open]);
 
   // 只在打开时拉取；与页面共享同一组 queryKey，打开即命中缓存。
-  // 用户/角色按权限键拉取（规范 7.10）：无对应权限不发请求、不出现分组。
+  // 六类对象都按页面读权限门控（规范 7.10）：无对应权限不发请求、不出现分组，
+  // 也不让无关的 403 把整个面板打成「加载失败」（客户/分销商没有上游读权限）。
+  const canSearchUpstreams = open && can("upstreams:read");
+  const canSearchUpstreamModels = open && can("upstream_models:read");
+  const canSearchPublicModels = open && can("public_models:read");
+  const canSearchApiKeys = open && can("apikeys:read");
+  const canSearchUsers = open && can("users:read");
+  const canSearchRoles = open && can("roles:read");
   const upstreams = useQuery({
     queryKey: ["upstreams"],
     queryFn: async () => (await controlPlane.upstreams.list()).items,
-    enabled: open,
+    enabled: canSearchUpstreams,
   });
   const upstreamModels = useQuery({
     queryKey: ["upstream-models"],
     queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
-    enabled: open,
+    enabled: canSearchUpstreamModels,
   });
   const publicModels = useQuery({
     queryKey: ["public-models"],
     queryFn: async () => (await controlPlane.models.listPublicModels()).items,
-    enabled: open,
+    enabled: canSearchPublicModels,
   });
   const apiKeys = useQuery({
     queryKey: ["api-keys"],
     queryFn: async () => (await controlPlane.clientKeys.list()).items,
-    enabled: open,
+    enabled: canSearchApiKeys,
   });
-  const canSearchUsers = open && can("users:read");
-  const canSearchRoles = open && can("roles:read");
   const users = useQuery({
     queryKey: ["users"],
     queryFn: async () => (await controlPlane.users.list()).items,
@@ -116,46 +129,56 @@ export function GlobalSearch() {
   const loading = queries.some((query) => query.isPending && query.isEnabled);
   const failed = queries.find((query) => query.isEnabled && query.isError);
 
-  const groups = [
+  // 「动作」一组排在最前（命令面板惯例）：回车直接执行，跳页用各列表页认识的 ?new=1。
+  // 无权限的动作在 paletteActions 里就过滤掉，整组为空时不渲染（规范 7.10）。
+  const groups = composePaletteGroups(query, can, [
     {
       heading: "上游",
-      items: (upstreams.data ?? []).map<SearchHit>((row) => ({
-        id: "upstream-" + row.id,
-        label: row.name,
-        detail: row.base_url,
-        path: "/upstreams/" + row.id,
-        keywords: [row.name, row.alias, row.base_url, row.api_style].filter(Boolean).join(" "),
-      })),
+      items: canSearchUpstreams
+        ? (upstreams.data ?? []).map<SearchHit>((row) => ({
+            id: "upstream-" + row.id,
+            label: row.name,
+            detail: row.base_url,
+            path: "/upstreams/" + row.id,
+            keywords: [row.name, row.alias, row.base_url, row.api_style].filter(Boolean).join(" "),
+          }))
+        : [],
     },
     {
       heading: "上游模型",
-      items: (upstreamModels.data ?? []).map<SearchHit>((row) => ({
-        id: "upstream-model-" + row.id,
-        label: row.name,
-        detail: [row.upstream_name, row.model_type].filter(Boolean).join(" · "),
-        path: "/models?tab=upstream",
-        keywords: [row.name, row.upstream_name, row.model_type].filter(Boolean).join(" "),
-      })),
+      items: canSearchUpstreamModels
+        ? (upstreamModels.data ?? []).map<SearchHit>((row) => ({
+            id: "upstream-model-" + row.id,
+            label: row.name,
+            detail: [row.upstream_name, row.model_type].filter(Boolean).join(" · "),
+            path: "/models?tab=upstream",
+            keywords: [row.name, row.upstream_name, row.model_type].filter(Boolean).join(" "),
+          }))
+        : [],
     },
     {
       heading: "公开模型",
-      items: (publicModels.data ?? []).map<SearchHit>((row) => ({
-        id: "public-model-" + row.id,
-        label: row.name,
-        detail: row.routing_mode,
-        path: "/models?tab=public",
-        keywords: [row.name, row.routing_mode, row.note].filter(Boolean).join(" "),
-      })),
+      items: canSearchPublicModels
+        ? (publicModels.data ?? []).map<SearchHit>((row) => ({
+            id: "public-model-" + row.id,
+            label: row.name,
+            detail: row.routing_mode,
+            path: "/models?tab=public",
+            keywords: [row.name, row.routing_mode, row.note].filter(Boolean).join(" "),
+          }))
+        : [],
     },
     {
       heading: "连接密钥",
-      items: (apiKeys.data ?? []).map<SearchHit>((row) => ({
-        id: "api-key-" + row.id,
-        label: row.mask,
-        detail: [row.key_suffix, row.status].filter(Boolean).join(" · "),
-        path: "/client-keys",
-        keywords: [row.mask, row.key_suffix, row.user_id, row.status].filter(Boolean).join(" "),
-      })),
+      items: canSearchApiKeys
+        ? (apiKeys.data ?? []).map<SearchHit>((row) => ({
+            id: "api-key-" + row.id,
+            label: row.mask,
+            detail: [row.key_suffix, row.status].filter(Boolean).join(" · "),
+            path: "/client-keys",
+            keywords: [row.mask, row.key_suffix, row.user_id, row.status].filter(Boolean).join(" "),
+          }))
+        : [],
     },
     {
       heading: "用户",
@@ -182,7 +205,7 @@ export function GlobalSearch() {
           }))
         : [],
     },
-  ].map((group) => ({ heading: group.heading, items: filterHits(group.items, query) }));
+  ]);
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
 
   const pick = (path: string) => {
@@ -193,7 +216,7 @@ export function GlobalSearch() {
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         className="gap-2 border-border-strong bg-surface font-normal text-faint hover:text-body"
         title="全局搜索（⌘K / Ctrl+K）"
@@ -209,11 +232,11 @@ export function GlobalSearch() {
         <DialogContent className="overflow-hidden p-0">
           <DialogTitle className="sr-only">全局搜索</DialogTitle>
           <DialogDescription className="sr-only">
-            搜索上游、模型、连接密钥、用户与角色；↑↓ 选择，回车跳转。
+            搜索上游、模型、连接密钥、用户与角色，或执行新建动作；↑↓ 选择，回车执行。
           </DialogDescription>
           <Command shouldFilter={false}>
             <CommandInput
-              placeholder="搜索上游 / 模型 / 连接密钥 / 用户 / 角色…"
+              placeholder="搜索上游 / 模型 / 连接密钥 / 用户 / 角色，或执行动作…"
               value={query}
               onValueChange={setQuery}
             />
@@ -239,14 +262,7 @@ export function GlobalSearch() {
               {!loading && !failed ? (
                 <>
                   <CommandEmpty>没有匹配的结果</CommandEmpty>
-                  {groups.map((group, index) =>
-                    group.items.length > 0 ? (
-                      <div key={group.heading}>
-                        {index > 0 ? <CommandSeparator /> : null}
-                        <HitGroup heading={group.heading} hits={group.items} onPick={pick} />
-                      </div>
-                    ) : null,
-                  )}
+                  <PaletteGroupList groups={groups} onPick={pick} />
                 </>
               ) : null}
             </CommandList>

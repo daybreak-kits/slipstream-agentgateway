@@ -90,7 +90,7 @@ export function CooldownControlPanel({
           <ActionButton
             action="releaseCooldown"
             data-slot="cooldown-release"
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={pending}
             title="解除冷却：单次规则删除；若命中周期窗口则只跳过本窗口（周期规则保留）"
@@ -212,7 +212,7 @@ export function SingleCooldownFields({
             <Button
               key={item.label}
               type="button"
-              variant={preset === item.hours ? "secondary" : "outline"}
+              variant={preset === item.hours ? "primary" : "secondary"}
               size="sm"
               aria-pressed={preset === item.hours}
               onClick={() => setPreset(item.hours)}
@@ -251,7 +251,7 @@ export function SingleCooldownFields({
       <div className="flex items-center justify-end">
         <ActionButton
           action="cooldown"
-          variant="outline"
+          variant="secondary"
           disabled={invalid || pending}
           onClick={() => onSubmit(deadline, note)}
         >
@@ -356,7 +356,7 @@ export function PeriodicCooldownFields({
               <span className="text-title">{ruleSummary(rule)}</span>
               <ActionButton
                 action="delete"
-                size="dense"
+                size="sm"
                 disabled={pending}
                 title="删除该周期规则（需要确认；清掉本条排期）"
                 onClick={() => onRemoveRule(rule.id)}
@@ -426,7 +426,7 @@ export function PeriodicCooldownFields({
       <div className="flex items-center justify-end">
         <ActionButton
           action="cooldown"
-          variant="outline"
+          variant="secondary"
           disabled={invalid || pending}
           onClick={() =>
             onSubmit({

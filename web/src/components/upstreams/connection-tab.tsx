@@ -11,9 +11,15 @@ import {
   type UpstreamDraft,
   type UpstreamRow,
 } from "./shared";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  RequiredFieldsNote,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -61,6 +67,8 @@ export function ConnectionTab({
           <CardTitle className="text-2sm">连接信息</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-0">
+          {/* 表单顶部必填说明（规范 12）：星号见「连接地址」与（新建时的）「源密钥」标签。 */}
+          <RequiredFieldsNote />
           {/* 标志/别名同排（md+）：name 是唯一「上游标志」（重名 422），alias 是仅展示的上游别名。 */}
           <div className="grid gap-4 md:grid-cols-2">
             <Field>
@@ -97,7 +105,7 @@ export function ConnectionTab({
 
           {/* 地址/协议风格同排（md+）。 */}
           <div className="grid gap-4 md:grid-cols-2">
-            <Field>
+            <Field required>
               <FieldLabel htmlFor="up-base-url">连接地址</FieldLabel>
               <Input
                 id="up-base-url"
@@ -168,7 +176,7 @@ export function ConnectionTab({
             </FieldDescription>
           </Field>
 
-          <Field>
+          <Field required={isNew}>
             <FieldLabel>源密钥</FieldLabel>
             {isNew ? (
               <PendingKeysPanel keys={pendingKeys} onChange={onPendingKeysChange} />
@@ -198,9 +206,9 @@ export function ConnectionTab({
               <span className="text-2sm text-body">
                 已接入 <span className="tnum font-medium text-title">{modelCount}</span> 个模型
               </span>
-              <Badge tone={modelCount > 0 ? "success" : "neutral"}>
+              <StatusBadge tone={modelCount > 0 ? "success" : "neutral"}>
                 {modelCount > 0 ? "可路由" : "暂无可路由模型"}
-              </Badge>
+              </StatusBadge>
             </div>
             <button
               type="button"

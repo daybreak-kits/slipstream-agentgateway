@@ -4,7 +4,7 @@
  * 一张表两种用法：
  *  - React.lazy 按需加载（路由切到哪个页面才下载哪个 chunk，18 条路由的分包不变）；
  *  - 启动时的预取（main.tsx 在发出启动请求的同一刻开始下载当前页面的模块，
- *    不再等启动接口回来才开始，见 lib/route-preload.ts）。
+ *    不再等启动接口回来才开始，见 route-preload.ts）。
  *
  * 键受 PageModule 联合类型约束：routes.ts 新增页面而这里漏加 loader 会直接 tsc 报错。
  */

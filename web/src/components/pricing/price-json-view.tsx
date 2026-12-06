@@ -58,8 +58,8 @@ export function PriceJsonView({
         <span className="text-2xs text-faint">null / 空串 = 不改该字段</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={onReload}
             disabled={saving}
             title="用当前表格草稿重新生成 JSON（丢弃 JSON 里的手改）"
@@ -67,12 +67,14 @@ export function PriceJsonView({
             <ACTION_ICONS.restore className="h-3.5 w-3.5" /> 重新载入
           </Button>
           <Button
-            size="sm"
+            size="md"
             onClick={onSave}
-            disabled={saveBlocker !== null || saving}
+            loading={saving}
+            loadingLabel="保存中…"
+            disabled={saveBlocker !== null}
             title={saveBlocker ?? "校验整批价目并保存"}
           >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saving ? "保存中…" : "保存 JSON"}
+            <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存 JSON
           </Button>
         </div>
       </div>
