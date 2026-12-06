@@ -116,17 +116,17 @@ function renderTable(hidden: string[] = DEFAULT_HIDDEN): string {
 }
 
 describe("日志表格列（W11 票 79 / W13 票 102）", () => {
-  it("列顺序保持费用、词元、输出速度、耗时，并登记列设置标签", () => {
+  it("列顺序按交底 9.2：日期时间、模型、用户、耗时、费用、操作，且登记列设置标签", () => {
     expect(LOG_COLUMN_LABELS.throughput).toBe("输出速度");
     expect(columns().map((column) => column.id)).toEqual([
       "datetime",
       "model",
       "user",
       "key",
-      "money",
       "tokens",
       "throughput",
       "duration",
+      "money",
       "actions",
     ]);
   });

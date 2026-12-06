@@ -853,36 +853,6 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     },
   ];
 
-  if (canCost || canSpend) {
-    columns.push({
-      id: "money",
-      header: "费用",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
-        const item = row.original;
-        const marginPct = marginFraction(item.margin_micro, item.charge_micro);
-        return (
-          // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
-          // （fmtMoneyExact，最多 6 位小数去尾零），与详情抽屉同一格式化出口；毛利百分比 1 位。
-          <div className="whitespace-nowrap tnum">
-            {canSpend ? (
-              <p className="text-2sm text-body" title="花费（向用户计费）">
-                {fmtMoneyExact(item.charge_micro, item.currency)}
-              </p>
-            ) : null}
-            {canCost ? (
-              <p className="mt-0.5 text-2xs text-faint" title="成本（付上游进价）">
-                本 {fmtMoneyExact(item.cost_micro, item.currency)}
-                {canSpend ? " · 利 " + (marginPct === null ? "-" : fmtPct(marginPct)) : null}
-              </p>
-            ) : null}
-          </div>
-        );
-      },
-    });
-  }
-
   columns.push(
     {
       id: "tokens",
@@ -955,6 +925,39 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         );
       },
     },
+  );
+
+  if (canCost || canSpend) {
+    columns.push({
+      id: "money",
+      header: "费用",
+      enableSorting: false,
+      meta: { numeric: true, align: "left" },
+      cell: ({ row }) => {
+        const item = row.original;
+        const marginPct = marginFraction(item.margin_micro, item.charge_micro);
+        return (
+          // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
+          // （fmtMoneyExact，最多 6 位小数去尾零），与详情抽屉同一格式化出口；毛利百分比 1 位。
+          <div className="whitespace-nowrap tnum">
+            {canSpend ? (
+              <p className="text-2sm text-body" title="花费（向用户计费）">
+                {fmtMoneyExact(item.charge_micro, item.currency)}
+              </p>
+            ) : null}
+            {canCost ? (
+              <p className="mt-0.5 text-2xs text-faint" title="成本（付上游进价）">
+                本 {fmtMoneyExact(item.cost_micro, item.currency)}
+                {canSpend ? " · 利 " + (marginPct === null ? "-" : fmtPct(marginPct)) : null}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+    });
+  }
+
+  columns.push(
     {
       id: "actions",
       header: "查看详情",
