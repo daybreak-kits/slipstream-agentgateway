@@ -23,8 +23,13 @@
   --width-sidebar: 240px;
   --width-sidebar-collapsed: 64px;
 
-  /* 响应式容器 token（W6 ticket 09）：全站只用 Tailwind 默认断点，
-     md=48rem(768) / 2xl=96rem(1536) 与默认断点表保持一致，不新增断点 token。 */
+  /* 项目登记档位：see 上面的断点注释（规范 14.1）。 */
+  --breakpoint-xxl: 120rem;
+
+  /* 响应式断点（W6 ticket 09；W14 票 112）：五档沿用 Tailwind 默认值
+     sm=40rem / md=48rem / lg=64rem / xl=80rem / 2xl=96rem，另有项目登记档位 xxl=120rem(1920)。
+     xxl 全站只在一个地方用：壳层从这一档起放弃内容限宽，铺满侧栏与内边距之外的全部宽度
+     （规范 14.1；页面内仍禁止自定义断点）。 */
   --chart-height: 15rem; /* base 240 */
   /* 表格行高（规范 4.3）：单行 40、两行式 52；行高是最小高度，内容更高时自然撑开。 */
   --table-row-height-two-line: 52px;

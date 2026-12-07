@@ -536,7 +536,7 @@ check("壳层：侧栏 240/64、顶栏 64、内容区封顶 2xl(96rem) + 24/32 p
   includesAll(topbar || shell, ["h-16"], "顶栏");
   // 票 110：封顶从 120rem(1920) 收到 Tailwind 默认断点 token 2xl(96rem)——2560 窗口下
   // 120rem 会把指标卡拉到 471 宽。仍然引用 token，不写裸值。
-  includesAll(shell, ["max-w-(--breakpoint-2xl)", "lg:px-8", "lg:py-8"], "内容区");
+  includesAll(shell, ["max-w-(--breakpoint-2xl)", "xxl:max-w-none", "lg:px-8", "lg:py-8"], "内容区");
 });
 
 // ---------- 6. 指标卡与图标语义（ticket 22：视觉打磨 1/2） ----------
