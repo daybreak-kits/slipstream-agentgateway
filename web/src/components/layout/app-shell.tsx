@@ -79,7 +79,9 @@ export function AppShell() {
           {/* 票 80：内容列撑满可视高度，页面可以选择「填满 + 内部滚动」而不是让整页滚动。
               容器固定 h-full、路由层 flex-1 min-h-0：页面根节点写 flex h-full min-h-0 flex-col
               就能贴住视口；普通表单页内容超出时仍由 main 滚动（overflow 计入祖先滚动区）。 */}
-          <div className="mx-auto flex h-full w-full max-w-480 flex-col">
+          {/* 超宽屏（W14 票 110，规范 14.4）：内容封顶用 Tailwind 默认断点 token 2xl = 96rem，
+              不再用 120rem——2560 窗口下 120rem 会把指标卡拉到 471 宽、表格也拉出大片空白。 */}
+          <div className="mx-auto flex h-full w-full max-w-(--breakpoint-2xl) flex-col">
             {/* 票 66 丙-4：错误边界下放到每条路由（app.tsx），这里只留懒加载兜底。 */}
             <Suspense fallback={<RouteFallback />}>
               <div key={location.pathname} className="min-h-0 flex-1 animate-fade-up">

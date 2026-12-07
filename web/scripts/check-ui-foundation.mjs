@@ -526,7 +526,7 @@ check("main.tsx：全局只挂载统一 Toaster", () => {
 });
 
 // ---------- 5. 壳层密度 ----------
-check("壳层：侧栏 240/64、顶栏 64、内容区 max-w-480 + 24/32 padding", () => {
+check("壳层：侧栏 240/64、顶栏 64、内容区封顶 2xl(96rem) + 24/32 padding", () => {
   const shell = read("src/components/layout/app-shell.tsx");
   const sidebar = read("src/components/layout/sidebar.tsx");
   const topbar = existsSync(src("components/layout/topbar.tsx"))
@@ -534,7 +534,9 @@ check("壳层：侧栏 240/64、顶栏 64、内容区 max-w-480 + 24/32 padding"
     : "";
   includesAll(sidebar, ["w-sidebar", "h-16", "px-5"], "侧栏");
   includesAll(topbar || shell, ["h-16"], "顶栏");
-  includesAll(shell, ["max-w-480", "lg:px-8", "lg:py-8"], "内容区");
+  // 票 110：封顶从 120rem(1920) 收到 Tailwind 默认断点 token 2xl(96rem)——2560 窗口下
+  // 120rem 会把指标卡拉到 471 宽。仍然引用 token，不写裸值。
+  includesAll(shell, ["max-w-(--breakpoint-2xl)", "lg:px-8", "lg:py-8"], "内容区");
 });
 
 // ---------- 6. 指标卡与图标语义（ticket 22：视觉打磨 1/2） ----------
