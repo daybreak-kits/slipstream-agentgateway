@@ -294,7 +294,7 @@
 | G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」 | 保留 | 断言全绿，无基线文件 |
 | G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（规范 8.2 / G-12：页签条固定一行）」与「Tabs 默认模式」的「页签条固定一行：不换行、不横向滚动」「页签文字单行截断、完整页签名走 title」，走 `frontend-test` 门禁 | 改写（票 91 把页签条从换行改成固定一行；票 96 把运营设置、用户设置的子导航也收进 `TabBar`） | 断言全绿 |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |
-| G-14 | `ops/checks/responsive_matrix.mjs`（六档宽度 375 / 640 / 768 / 1024 / 1536 / 1920 量横向溢出，其中 1920 一档由票 104 按规范 14.4 补上），由 `ops/checks/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `ops/README.md` |
+| G-14 | `ops/checks/responsive_matrix.mjs`（七档宽度 375 / 640 / 768 / 1024 / 1536 / 1920 / 2560 量横向溢出；1920 一档由票 104、2560 一档与「内容封顶 1536 居中 + 指标卡 4 列」断言由 W14 票 111 按规范 14.4 补上），由 `ops/checks/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `ops/README.md` |
 | G-15 | `ops/checks/interaction_audit.mjs` 的逐页截图与 `nightly_browser_audit.mjs` 的报告，人工目视对比 | 等价做法 | 不做自动像素比对（避免维护视觉基线）；产物在 `ops/checks/.logs/ci-browser/`，只出报告 |
 | G-16 | 无 | 不适用 | 不为此新增 axe-core 依赖（票 89 口径）；可访问性靠 G-05 与 G-11 的局部断言加评审兜底 |
 | G-17 | 无 | 不适用 | W10 起没有演示数据；按规范 19.4 不添加从未拦下过问题的检查 |

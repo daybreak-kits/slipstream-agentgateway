@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * W6 ticket 09：全站自适应六档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上）。
+ * W6 ticket 09：全站自适应七档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上，
+ * 2560 档与 14.4 判据断言由 W14 票 111 补上）。
  *
  * 为什么是独立脚本：响应式缺陷（侧栏把主内容压到 127px、顶栏按钮被裁、抽屉固定
  * 820px 在 768 出屏）都不是 TypeScript/ESLint 能发现的，必须用真实视口驱动
  * Chromium 断言「关键控件可见、可点、不超出视口」。
  *
- * 覆盖（375 / 640 / 768 / 1024 / 1536 / 1920 六档逐档执行）：
+ * 覆盖（375 / 640 / 768 / 1024 / 1536 / 1920 / 2560 七档逐档执行）：
  *   1. 登录页提交按钮在视口内可见；
  *   2. <lg 汉堡打开 off-canvas 侧栏、Esc 关闭，主内容宽度不被常驻侧栏挤压；
  *      ≥lg 侧栏常驻且可折叠；
@@ -75,6 +76,8 @@ const VIEWPORTS = [
   { label: "1536", width: 1536, height: 864 },
   // W13 票 104（规范 14.4）：超宽屏 1920 一档，只看通用四项（侧栏/顶栏/表格/弹窗）。
   { label: "1920", width: 1920, height: 1080 },
+  // W14 票 111（规范 14.4）：2560 一档，加断言「内容封顶 1536 且居中、指标卡 4 列」。
+  { label: "2560", width: 2560, height: 1440 },
 ];
 
 const PLAYWRIGHT_TIMEOUT = 15_000;
@@ -297,6 +300,57 @@ async function shot(page, name) {
   } catch {
     return "";
   }
+}
+
+// W14 票 111（规范 14.4）：超宽屏不改结构，只看三件事——
+// 不横向溢出、内容封顶 96rem(1536) 且在内容区居中、没被拉宽（指标卡仍是 4 列 375）。
+async function assertUltrawide(page, width, height) {
+  await goto(page, "/dashboard");
+  const doc = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  assert(doc.scrollWidth <= doc.clientWidth + 1, width + " 下整页横向溢出：" + doc.scrollWidth + " > " + doc.clientWidth);
+  const layout = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const col = main.firstElementChild;
+    if (!col) return null;
+    const mainBox = main.getBoundingClientRect();
+    const colBox = col.getBoundingClientRect();
+    const body = document.querySelector('[data-slot="metric-card-body"]');
+    const cards = body ? [...body.parentElement.parentElement.children] : [];
+    const rows = new Map();
+    for (const card of cards) {
+      const top = Math.round(card.getBoundingClientRect().top);
+      rows.set(top, (rows.get(top) || 0) + 1);
+    }
+    return {
+      colWidth: Math.round(colBox.width),
+      maxWidth: getComputedStyle(col).maxWidth,
+      leftGap: Math.round(colBox.left - mainBox.left),
+      rightGap: Math.round(mainBox.right - colBox.right),
+      cardCount: cards.length,
+      cardWidths: [...new Set(cards.map((card) => Math.round(card.getBoundingClientRect().width)))],
+      rowCounts: [...rows.values()],
+    };
+  });
+  assert(layout, width + " 下找不到主内容列（main > div）");
+  assert(layout.maxWidth === "1536px", width + " 下内容封顶不是 2xl(96rem=1536)：max-width=" + layout.maxWidth);
+  assert(layout.colWidth <= 1536, width + " 下内容列宽超过封顶：" + layout.colWidth);
+  assert(Math.abs(layout.leftGap - layout.rightGap) <= 1, width + " 下内容列没有居中（左 " + layout.leftGap + " / 右 " + layout.rightGap + "）");
+  assert(layout.cardCount === 8, width + " 下指标卡不是 8 张：" + layout.cardCount);
+  assert(
+    layout.cardWidths.length === 1 && Math.abs(layout.cardWidths[0] - 375) <= 1,
+    width + " 下指标卡宽度不是 375（4 列）：" + layout.cardWidths.join("/"),
+  );
+  assert(
+    layout.rowCounts.length === 2 && layout.rowCounts.every((count) => count === 4),
+    width + " 下指标卡不是 4 列 2 行：" + layout.rowCounts.join(","),
+  );
+  await shot(page, width + "-ultrawide");
+  return "内容 " + layout.colWidth + "px 居中（左/右 " + layout.leftGap + "/" + layout.rightGap +
+    "）、指标卡 " + layout.cardWidths[0] + "px × 8、4 列 2 行、无横向滚动（视口高 " + height + "）";
 }
 
 async function goto(page, target) {
@@ -1925,6 +1979,11 @@ async function main() {
       await test("dialog." + label, label + " 弹窗不超出视口且内容可滚", async () => {
         return await assertDialog(page, width, height);
       });
+      // W14 票 111（规范 14.4）：超宽屏两档都验「不溢出 + 封顶 1536 居中 + 4 列 375」。
+      if (width >= 1920) {
+        await test("ultrawide." + label, label + " 超宽屏：内容封顶 1536 居中、指标卡 4 列不拉宽", () =>
+          assertUltrawide(page, width, height));
+      }
       if (width === 375) {
         await test("dialog.375x400", "375×400 短视口弹窗可滚、不裁提交区", () => assertShortViewportDialog(page));
         await test("touch.375", "375 粗指针触控目标 ≥44px、行高 ≥40px", () => assertCoarsePointer(page));
