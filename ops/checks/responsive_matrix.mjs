@@ -76,7 +76,7 @@ const VIEWPORTS = [
   { label: "1536", width: 1536, height: 864 },
   // W13 票 104（规范 14.4）：超宽屏 1920 一档，只看通用四项（侧栏/顶栏/表格/弹窗）。
   { label: "1920", width: 1920, height: 1080 },
-  // W14 票 111（规范 14.4）：2560 一档，加断言「内容封顶 1536 且居中、指标卡 4 列」。
+  // W14 票 111/113（规范 14.4）：2560 一档，加断言「外壳流式铺满、限宽下沉到内容块、指标卡 4 列」。
   { label: "2560", width: 2560, height: 1440 },
 ];
 
@@ -154,12 +154,10 @@ function staticAudit() {
   for (const file of listSourceFiles()) {
     const text = fs.readFileSync(file, "utf8");
     const short = rel(file);
-    // W14 票 112：项目只允许登记一档 --breakpoint-xxl(120rem=1920)，其余自定义断点仍禁。
-    if (/--breakpoint-(?!xxl\s*:)[A-Za-z0-9-]+\s*:/.test(text)) violations.push(short + "：自定义断点 token --breakpoint-*（只允许登记的 xxl）");
-    // xxl: 变体全站只在壳层用一次，页面里再出现就说明有人在页面内自定义超宽行为。
-    if (/\bxxl:[a-z]/.test(text) && !short.endsWith("components/layout/app-shell.tsx")) {
-      violations.push(short + "：xxl: 变体只允许出现在 app-shell.tsx");
-    }
+    // W14 票 113 / ADR-055：壳层改回纯流式后不再登记 xxl，任何自定义断点 token 都禁止。
+    if (/--breakpoint-[A-Za-z0-9-]+\s*:/.test(text)) violations.push(short + "：自定义断点 token --breakpoint-*（只许用 Tailwind 默认五档）");
+    // 曾经的 xxl: 变体随档位一起删除；再出现说明有人又给壳层加超宽开关。
+    if (/\bxxl:[a-z]/.test(text)) violations.push(short + "：xxl: 变体已随档位删除（票 113）");
     const lines = text.split(/\r?\n/);
     lines.forEach((line, index) => {
       if (rawBreakpoint.test(line)) violations.push(short + ":" + (index + 1) + "：裸断点 min-[…]/max-[…]");
@@ -307,10 +305,10 @@ async function shot(page, name) {
   }
 }
 
-// W14 票 111/112（规范 14.1、14.4）：超宽屏三件事——
-// ① 不横向溢出；② < xxl(1920) 内容封顶 96rem(1536) 且居中；
-// ③ ≥ xxl 放弃封顶，铺满主区域（左右只剩 main 的 32px 内边距）。
-// 指标卡两档都是 4 列 2 行，单卡宽 = (内容宽 − 3×gap) / 4，不允许只剩一行或奇数列。
+// W14 票 113 / ADR-055（规范 4.4、14.4）：外壳始终流式，任何超宽档都不封顶——
+// ① 不横向溢出；② 内容列 = 主区域 − 两侧 32 内边距（max-width none、左右各 32）；
+// ③ 限宽下沉到内容块：列表页拉满的搜索框 ≤ 48rem(768)，不许随视口拉成 2000px 长条。
+// 指标卡仍是 4 列 2 行，单卡宽 = (内容宽 − 3×gap) / 4，不允许只剩一行或奇数列。
 async function assertUltrawide(page, width, height) {
   await goto(page, "/dashboard");
   const doc = await page.evaluate(() => ({
@@ -344,22 +342,15 @@ async function assertUltrawide(page, width, height) {
     };
   });
   assert(layout, width + " 下找不到主内容列（main > div）");
-  const fullBleed = width >= 1920;
-  const expectedMax = fullBleed ? "none" : "1536px";
-  assert(layout.maxWidth === expectedMax, width + " 下内容 max-width 应为 " + expectedMax + "：" + layout.maxWidth);
-  if (fullBleed) {
-    assert(
-      Math.abs(layout.colWidth - (layout.mainWidth - 64)) <= 1,
-      width + " 下 ≥xxl 未铺满主区域：内容 " + layout.colWidth + "，主区域 " + layout.mainWidth + " − 64 内边距",
-    );
-    assert(
-      Math.abs(layout.leftGap - 32) <= 1 && Math.abs(layout.rightGap - 32) <= 1,
-      width + " 下 ≥xxl 左右应只剩 main 内边距 32：" + layout.leftGap + "/" + layout.rightGap,
-    );
-  } else {
-    assert(layout.colWidth <= 1536, width + " 下内容列宽超过封顶：" + layout.colWidth);
-    assert(Math.abs(layout.leftGap - layout.rightGap) <= 1, width + " 下内容列没有居中（左 " + layout.leftGap + " / 右 " + layout.rightGap + "）");
-  }
+  assert(layout.maxWidth === "none", width + " 下内容 max-width 应为 none（外壳流式）：" + layout.maxWidth);
+  assert(
+    Math.abs(layout.colWidth - (layout.mainWidth - 64)) <= 1,
+    width + " 下内容列未铺满主区域：内容 " + layout.colWidth + "，主区域 " + layout.mainWidth + " − 64 内边距",
+  );
+  assert(
+    Math.abs(layout.leftGap - 32) <= 1 && Math.abs(layout.rightGap - 32) <= 1,
+    width + " 下左右应只剩 main 内边距 32：" + layout.leftGap + "/" + layout.rightGap,
+  );
   assert(layout.cardCount === 8, width + " 下指标卡不是 8 张：" + layout.cardCount);
   const expectedCard = Math.round((layout.colWidth - 36) / 4);
   assert(
@@ -370,9 +361,25 @@ async function assertUltrawide(page, width, height) {
     layout.rowCounts.length === 2 && layout.rowCounts.every((count) => count === 4),
     width + " 下指标卡不是 4 列 2 行：" + layout.rowCounts.join(","),
   );
+  // 内容块限宽（票 113）：上游列表的搜索框 searchGrow 拉满工具条，必须有 48rem 上限。
+  await goto(page, "/upstreams");
+  const searchWidth = await page.evaluate(() => {
+    const skip = new Set(["checkbox", "radio", "hidden", "file", "range", "color"]);
+    const widths = [...document.querySelectorAll("input")]
+      .filter((el) => !skip.has(el.type))
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        return box.width > 0 && box.height > 0;
+      })
+      .map((el) => Math.round(el.getBoundingClientRect().width))
+      .sort((a, b) => b - a);
+    return widths[0] ?? 0;
+  });
+  assert(searchWidth > 0, width + " 下上游列表没找到任何输入框，断言无从判断");
+  assert(searchWidth <= 768 + 1, width + " 下列表搜索框被拉宽到 " + searchWidth + "px（上限 48rem=768）");
   await shot(page, width + "-ultrawide");
-  return (fullBleed ? "满宽 " : "封顶 ") + layout.colWidth + "px（左/右 " + layout.leftGap + "/" + layout.rightGap + "）、指标卡 " +
-    layout.cardWidths[0] + "px × 8、4 列 2 行、无横向滚动（视口高 " + height + "）";
+  return "满宽 " + layout.colWidth + "px（左/右 " + layout.leftGap + "/" + layout.rightGap + "）、指标卡 " +
+    layout.cardWidths[0] + "px × 8、4 列 2 行、搜索框 " + searchWidth + "px、无横向滚动（视口高 " + height + "）";
 }
 
 async function goto(page, target) {
@@ -1887,9 +1894,9 @@ async function main() {
   assertIsolationPort(baseUrl());
   console.log("W6 响应式矩阵：" + baseUrl() + " → " + rel(OUT));
   const staticResult = staticAudit();
-  await test("static.breakpoints", "静态断点审计（Tailwind 默认五档 + 登记档位 xxl、无裸 min/max）", () => {
+  await test("static.breakpoints", "静态断点审计（只用 Tailwind 默认五档、无裸 min/max）", () => {
     assert(staticResult.violations.length === 0, "发现断点违规：\n" + staticResult.violations.join("\n"));
-    return "src 下只有登记档位 --breakpoint-xxl(120rem)，无其它自定义断点 token、无 min-[…]/max-[…] 裸断点，xxl: 只在 app-shell.tsx";
+    return "src 下无自定义断点 token（壳层流式，票 113）、无 min-[…]/max-[…] 裸断点、无 xxl: 变体";
   });
   await test("static.tokens", "响应式容器 token 就位（chart 240/320/360 + table）", () => {
     assert(staticResult.missing.length === 0, "缺少响应式容器 token：\n" + staticResult.missing.join("\n"));
@@ -2001,9 +2008,9 @@ async function main() {
       await test("dialog." + label, label + " 弹窗不超出视口且内容可滚", async () => {
         return await assertDialog(page, width, height);
       });
-      // W14 票 111/112（规范 14.1、14.4）：1536 验封顶，1920/2560 验满宽，指标卡都是 4 列 2 行。
+      // W14 票 113（规范 4.4、14.4）：1536/1920/2560 三档都验「外壳流式 + 内容块限宽」。
       if (width >= 1536) {
-        await test("ultrawide." + label, label + " 超宽屏：<xxl 封顶 1536、≥xxl 铺满主区域，指标卡 4 列 2 行", () =>
+        await test("ultrawide." + label, label + " 超宽屏：外壳流式铺满、限宽下沉到内容块，指标卡 4 列 2 行", () =>
           assertUltrawide(page, width, height));
       }
       if (width === 375) {

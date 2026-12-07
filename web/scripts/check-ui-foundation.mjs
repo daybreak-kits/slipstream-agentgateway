@@ -526,7 +526,7 @@ check("main.tsx：全局只挂载统一 Toaster", () => {
 });
 
 // ---------- 5. 壳层密度 ----------
-check("壳层：侧栏 240/64、顶栏 64、内容区封顶 2xl(96rem) + 24/32 padding", () => {
+check("壳层：侧栏 240/64、顶栏 64、内容区始终流式 + 24/32 padding", () => {
   const shell = read("src/components/layout/app-shell.tsx");
   const sidebar = read("src/components/layout/sidebar.tsx");
   const topbar = existsSync(src("components/layout/topbar.tsx"))
@@ -534,9 +534,10 @@ check("壳层：侧栏 240/64、顶栏 64、内容区封顶 2xl(96rem) + 24/32 p
     : "";
   includesAll(sidebar, ["w-sidebar", "h-16", "px-5"], "侧栏");
   includesAll(topbar || shell, ["h-16"], "顶栏");
-  // 票 110：封顶从 120rem(1920) 收到 Tailwind 默认断点 token 2xl(96rem)——2560 窗口下
-  // 120rem 会把指标卡拉到 471 宽。仍然引用 token，不写裸值。
-  includesAll(shell, ["max-w-(--breakpoint-2xl)", "xxl:max-w-none", "lg:px-8", "lg:py-8"], "内容区");
+  // 票 113 / ADR-055 / 规范 4.4、14.4：外壳不设内容上限，宽度只由 main 的内边距约束；
+  // 限宽下沉到内容块（正文 40em、表单字段行 48em）。壳层再出现 max-w-* 或断点变体就是回退。
+  includesAll(shell, ["w-full", "lg:px-8", "lg:py-8"], "内容区");
+  expect(!/max-w-|\bxxl:/.test(shell), "内容区不得再写 max-w-* 或 xxl: 变体（壳层始终流式）");
 });
 
 // ---------- 6. 指标卡与图标语义（ticket 22：视觉打磨 1/2） ----------

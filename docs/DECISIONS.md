@@ -1357,3 +1357,24 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 2. **只用在壳层一处**：`max-w-(--breakpoint-2xl) xxl:max-w-none`。`<xxl` 维持 1536 封顶，`≥xxl` 铺满侧栏与内边距之外的全部宽度。门禁 `static.breakpoints` 断言：除 `--breakpoint-xxl` 外不得有自定义断点 token，`xxl:` 变体只允许出现在 `app-shell.tsx`。
 3. **指标卡不跟着加列**：两档都是 4 列 2 行，满宽后 2560 下 555/张。维护者知情选择——表格与图表吃满宽度的收益优先于卡片的留白观感。
 4. **遗留**：满宽后表单页（设置、公开模型编辑、上游详情）没有页面级上限，字段会跟着变宽，与规范 4.4「单个表单字段限宽」不一致；需要时另立「页面级限宽」票，不在本 ADR 范围内。
+
+> 状态：决策 1–3 已被 ADR-055 取代（2026-12-08）；本条只留作背景。
+
+## ADR-055 外壳纯流式，限宽下沉到内容块（取代 ADR-054 决策 1–3）
+
+**背景**：维护者问「都是响应式布局，一种控制内容容器宽度、一种吃满剩余宽度，有没有这种说法？控制台为了响应式做固定限宽有点奇怪」。调研（`.scratch/system-overhaul/research-2026-12-08-fluid-vs-capped.md`，只用一手来源）确认：
+
+- 术语分两套：CSS 框架层 `container` / `container-fluid`；设计系统层 `fixed / fluid grid`（Atlassian）、`fixed / stretch / hybrid`（Fluent 2）。
+- 限宽的硬依据只针对文本块：WCAG 1.4.8 要求行宽 ≤80 字符（CJK 40 字），措辞是「提供机制」；WCAG 1.4.10 只要求 320px 下无二维滚动，表格是明文例外。没有条款要求整页封顶。
+- 控制台业界分裂但有共性：Ant Design Pro 默认 `Fluid`；Carbon 栅格封顶 1584 但给 `--full-width`；Atlassian 默认 `fixed-wide` 1296；Primer 1280；M3 与 Fluent 2 不规定页面宽度。限宽都作用在内容层，表格与看板满宽。
+- 本项目 1536 封顶在 2560 下把上游列表搜索框拉成 2038px（`searchGrow` 的 `flex-1` 没有上限），说明上限放错了层。
+
+**决策**：
+
+1. **外壳始终流式**：`app-shell.tsx` 内容列 `flex h-full w-full flex-col`，删掉 `max-w-(--breakpoint-2xl) xxl:max-w-none`；外壳不写任何 `max-w-` 或断点变体（check-ui-foundation 断言）。
+2. **撤回 `xxl` 档**：删掉 `--breakpoint-xxl`、规范 14.1 的 xxl 行与 4.2 段尾的开关说法、DESIGN.md 21.1 的 14.1 行；矩阵 `static.breakpoints` 改为「任何自定义断点 token 都禁止，`xxl:` 变体已删除」。
+3. **限宽下沉到内容块**：正文与说明 ≤40em；表单字段行与搜索框 ≤48em。本轮唯一需要改的控件是 `data-table.tsx` 里 `searchGrow` 的伸展搜索框（加 `max-w-3xl`），其余页面已经按列自适应。表格、图表、看板吃满。
+4. **指标卡维持 4 列 2 行**（沿用 ADR-054 决策 3 的知情选择），2560 下 555/张；观感不佳时另立「看板加列」票。
+5. **门禁**：矩阵 ultrawide 三档（1536/1920/2560）断言 `max-width: none`、内容列 = 主区域 − 64、左右各 32、搜索框 ≤768、指标卡 4 列 2 行。
+
+**后果**：以后要限宽只能加在内容块上，壳层没有任何开关；新页面若把表单一栏拉满整屏，矩阵的搜索框断言不会拦住它，靠评审与规范 4.4 兜。

@@ -165,9 +165,10 @@ export type DataTablePaging =
       onSearchChange?: (query: string) => void;
       searchPlaceholder?: string;
       /**
-       * 搜索框伸展填满工具条剩余宽度（默认限宽 max-w-64）。动作少的角色（例如客户
-       * 的连接密钥页只有「新建密钥 + 列设置」）没有批量条可占位，让搜索框吃掉空位，
-       * 右侧就不留白（W10 票62 / R02-010）。
+       * 搜索框伸展填满工具条剩余宽度（默认限宽 max-w-64），上限 max-w-3xl(48rem)——
+       * 规范 4.4/14.4：外壳流式后单行控件也要有上限，2560 下不许拉成 2000px 长条。
+       * 动作少的角色（例如客户的连接密钥页只有「新建密钥 + 列设置」）没有批量条可占位，
+       * 让搜索框吃掉空位，右侧就不留白（W10 票62 / R02-010）。
        */
       searchGrow?: boolean;
       /** 页面自己的筛选控件（下拉/时间范围等）：变化后由页面发请求，表格只负责摆位。 */
@@ -407,7 +408,7 @@ export function DataTable<T>({
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder={serverPaging?.searchPlaceholder ?? "搜索"}
-              className={serverPaging?.searchGrow ? "min-w-40 flex-1" : "max-w-64"}
+              className={serverPaging?.searchGrow ? "min-w-40 max-w-3xl flex-1" : "max-w-64"}
             />
           ) : null}
           {serverToolbar}

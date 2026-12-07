@@ -79,9 +79,9 @@ export function AppShell() {
           {/* 票 80：内容列撑满可视高度，页面可以选择「填满 + 内部滚动」而不是让整页滚动。
               容器固定 h-full、路由层 flex-1 min-h-0：页面根节点写 flex h-full min-h-0 flex-col
               就能贴住视口；普通表单页内容超出时仍由 main 滚动（overflow 计入祖先滚动区）。 */}
-          {/* 超宽屏（W14 票 110/112，规范 14.4）：2xl(96rem) 起封顶，避免 1536 以上把控件拉宽；
-              到了项目档位 xxl(120rem=1920) 再放弃封顶，铺满侧栏与内边距之外的全部宽度。 */}
-          <div className="mx-auto flex h-full w-full max-w-(--breakpoint-2xl) flex-col xxl:max-w-none">
+          {/* 超宽屏（W14 票 113，ADR-055，规范 4.4/14.4）：外壳始终流式，铺满侧栏与内边距之外的
+              全部宽度；限宽下沉到内容块（正文按 40em、表单字段行 48em），表格与图表满宽。 */}
+          <div className="flex h-full w-full flex-col">
             {/* 票 66 丙-4：错误边界下放到每条路由（app.tsx），这里只留懒加载兜底。 */}
             <Suspense fallback={<RouteFallback />}>
               <div key={location.pathname} className="min-h-0 flex-1 animate-fade-up">
