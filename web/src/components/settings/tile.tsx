@@ -31,7 +31,7 @@ export function SettingsFieldGrid({
   className?: string;
 }) {
   return (
-    <div className={cn("grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2", className)}>{children}</div>
+    <div className={cn("grid min-w-0 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-3", className)}>{children}</div>
   );
 }
 

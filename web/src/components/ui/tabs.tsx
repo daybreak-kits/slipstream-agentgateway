@@ -12,7 +12,7 @@ export interface TabItem {
 /** 页签触发器：下划线高亮，文字单行截断（完整页签名走 title）；键盘 ←/→、Home/End 与
  * roving tabindex 由 Radix Tabs 提供。 */
 const TRIGGER_CLASS =
-  "-mb-px inline-flex h-9 min-w-0 max-w-full shrink items-center gap-1 border-b-2 border-transparent px-2.5 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary sm:px-3";
+  "-mb-px inline-flex h-9 min-w-0 max-w-full shrink items-center justify-center gap-1 border-b-2 border-transparent px-2.5 text-2sm text-body transition-colors hover:text-title data-[state=active]:border-primary data-[state=active]:font-medium data-[state=active]:text-primary sm:px-3";
 
 /** 页签条固定一行（规范 8.2 / G-12）：不换行、不横向滚动；放不下时页签文字截断，
  * 悬停或聚焦由 title 给出完整页签名。
