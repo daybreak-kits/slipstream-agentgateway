@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * W6 ticket 09：全站自适应七档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上，
+ * W6 ticket 09：全站自适应八档浏览器矩阵（1920 超宽档由 W13 票 104 按规范 14.4 补上，
  * 2560 档与 14.4 判据断言由 W14 票 111 补上）。
  *
  * 为什么是独立脚本：响应式缺陷（侧栏把主内容压到 127px、顶栏按钮被裁、抽屉固定
  * 820px 在 768 出屏）都不是 TypeScript/ESLint 能发现的，必须用真实视口驱动
  * Chromium 断言「关键控件可见、可点、不超出视口」。
  *
- * 覆盖（375 / 640 / 768 / 1024 / 1536 / 1920 / 2560 七档逐档执行）：
+ * 覆盖（375 / 640 / 768 / 1024 / 1280 / 1536 / 1920 / 2560 八档逐档执行；
+ * 六档断点 = 375 手机底 + Tailwind 默认五档 640/768/1024/1280/1536，1920/2560 是超宽屏补充档）：
  *   1. 登录页提交按钮在视口内可见；
  *   2. <lg 汉堡打开 off-canvas 侧栏、Esc 关闭，主内容宽度不被常驻侧栏挤压；
  *      ≥lg 侧栏常驻且可折叠；
@@ -73,6 +74,8 @@ const VIEWPORTS = [
   { label: "640", width: 640, height: 900 },
   { label: "768", width: 768, height: 1024 },
   { label: "1024", width: 1024, height: 768 },
+  // 规范 14.3（2026-12-08 修订）：补齐 Tailwind 的 xl=1280，此前只有 1024 与 1536 之间空档。
+  { label: "1280", width: 1280, height: 800 },
   { label: "1536", width: 1536, height: 864 },
   // W13 票 104（规范 14.4）：超宽屏 1920 一档，只看通用四项（侧栏/顶栏/表格/弹窗）。
   { label: "1920", width: 1920, height: 1080 },
@@ -308,7 +311,7 @@ async function shot(page, name) {
 // W14 票 113 / ADR-055（规范 4.4、14.4）：外壳始终流式，任何超宽档都不封顶——
 // ① 不横向溢出；② 内容列 = 主区域 − 两侧 32 内边距（max-width none、左右各 32）；
 // ③ 限宽下沉到内容块：列表页拉满的搜索框 ≤ 48rem(768)，不许随视口拉成 2000px 长条。
-// 指标卡仍是 4 列 2 行，单卡宽 = (内容宽 − 3×gap) / 4，不允许只剩一行或奇数列。
+// 指标卡列数随宽度变：<1536 四列 4+4，≥1536（2xl）六列 6+2；单卡宽 = (内容宽 − (列数−1)×gap) / 列数。
 async function assertUltrawide(page, width, height) {
   await goto(page, "/dashboard");
   const doc = await page.evaluate(() => ({
@@ -352,14 +355,17 @@ async function assertUltrawide(page, width, height) {
     width + " 下左右应只剩 main 内边距 32：" + layout.leftGap + "/" + layout.rightGap,
   );
   assert(layout.cardCount === 8, width + " 下指标卡不是 8 张：" + layout.cardCount);
-  const expectedCard = Math.round((layout.colWidth - 36) / 4);
+  // 规范 14.2：< 1536 四列，≥ 1536（2xl）六列；八卡分别是 4+4 与 6+2。
+  const cols = width >= 1536 ? 6 : 4;
+  const expectedCard = Math.round((layout.colWidth - (cols - 1) * 12) / cols);
   assert(
     layout.cardWidths.length === 1 && Math.abs(layout.cardWidths[0] - expectedCard) <= 1,
-    width + " 下指标卡宽度不是 " + expectedCard + "（4 列）：" + layout.cardWidths.join("/"),
+    width + " 下指标卡宽度不是 " + expectedCard + "（" + cols + " 列）：" + layout.cardWidths.join("/"),
   );
+  const expectedRows = cols === 6 ? [6, 2] : [4, 4];
   assert(
-    layout.rowCounts.length === 2 && layout.rowCounts.every((count) => count === 4),
-    width + " 下指标卡不是 4 列 2 行：" + layout.rowCounts.join(","),
+    layout.rowCounts.length === 2 && layout.rowCounts.every((count, i) => count === expectedRows[i]),
+    width + " 下指标卡不是 " + cols + " 列（应为 " + expectedRows.join("+") + "）：" + layout.rowCounts.join(","),
   );
   // 内容块限宽（票 113）：上游列表的搜索框 searchGrow 拉满工具条，必须有 48rem 上限。
   await goto(page, "/upstreams");
@@ -379,7 +385,8 @@ async function assertUltrawide(page, width, height) {
   assert(searchWidth <= 768 + 1, width + " 下列表搜索框被拉宽到 " + searchWidth + "px（上限 48rem=768）");
   await shot(page, width + "-ultrawide");
   return "满宽 " + layout.colWidth + "px（左/右 " + layout.leftGap + "/" + layout.rightGap + "）、指标卡 " +
-    layout.cardWidths[0] + "px × 8、4 列 2 行、搜索框 " + searchWidth + "px、无横向滚动（视口高 " + height + "）";
+    layout.cardWidths[0] + "px × 8、" + cols + " 列（" + expectedRows.join("+") + "）、搜索框 " + searchWidth +
+    "px、无横向滚动（视口高 " + height + "）";
 }
 
 async function goto(page, target) {
@@ -2010,7 +2017,7 @@ async function main() {
       });
       // W14 票 113（规范 4.4、14.4）：1536/1920/2560 三档都验「外壳流式 + 内容块限宽」。
       if (width >= 1536) {
-        await test("ultrawide." + label, label + " 超宽屏：外壳流式铺满、限宽下沉到内容块，指标卡 4 列 2 行", () =>
+        await test("ultrawide." + label, label + " 超宽屏：外壳流式铺满、限宽下沉到内容块，指标卡 " + (width >= 1536 ? "6 列（6+2）" : "4 列（4+4）"), () =>
           assertUltrawide(page, width, height));
       }
       if (width === 375) {

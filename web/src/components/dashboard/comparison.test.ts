@@ -45,6 +45,7 @@ const PREVIOUS: OverviewPeriodOut = {
       ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500 },
       total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400 },
     },
+    output_speed: { samples: 90, tokens: 45000, generation_ms: 375000, tps: 120 },
   },
   estimate_note: "",
 };
@@ -55,13 +56,13 @@ const CURRENT: ComparisonFigures = {
   cacheHitRate: 0.44,
   charge: 1200,
   marginRate: 0.3,
-  p50: 150,
+  outputSpeed: 150,
   rpm: 12,
   tpm: 16.5,
 };
 
 describe("涨跌极性表（集中一处，按指标含义定）", () => {
-  it("量类指标中性，缓存/毛利率越高越好，费用/P50 越低越好", () => {
+  it("量类指标中性，缓存/毛利率/输出速度越高越好，费用越低越好", () => {
     expect(COMPARISON_POLARITY.requests).toBe("neutral");
     expect(COMPARISON_POLARITY.tokens).toBe("neutral");
     expect(COMPARISON_POLARITY.rpm).toBe("neutral");
@@ -69,7 +70,7 @@ describe("涨跌极性表（集中一处，按指标含义定）", () => {
     expect(COMPARISON_POLARITY.cacheHitRate).toBe("higher-is-better");
     expect(COMPARISON_POLARITY.marginRate).toBe("higher-is-better");
     expect(COMPARISON_POLARITY.charge).toBe("lower-is-better");
-    expect(COMPARISON_POLARITY.p50).toBe("lower-is-better");
+    expect(COMPARISON_POLARITY.outputSpeed).toBe("higher-is-better");
   });
 });
 
@@ -127,14 +128,14 @@ describe("单指标对比（变化率 + 语义色）", () => {
 });
 
 describe("上期口径换算（只从 overview previous 取数，不扩 timeseries）", () => {
-  it("词元=入+出、缓存率=缓÷入、毛利率=(花费−成本)÷花费、速率=量÷活跃分钟、P50 走配对样本", () => {
+  it("词元=入+出、缓存率=缓÷入、毛利率=(花费−成本)÷花费、速率=量÷活跃分钟、输出速度走 latency.output_speed", () => {
     expect(previousFigures(PREVIOUS)).toEqual({
       requests: 1000,
       tokens: 1500,
       cacheHitRate: 0.4,
       charge: 1000,
       marginRate: 0.2,
-      p50: 200,
+      outputSpeed: 120,
       rpm: 10,
       tpm: 15,
     });
@@ -148,14 +149,17 @@ describe("上期口径换算（只从 overview previous 取数，不扩 timeseri
       cache_write_tokens: 0,
       charge_micro: 0,
       cost_micro: 0,
-      latency: { ...PREVIOUS.latency, total: { ...PREVIOUS.latency.total, p50_ms: null } },
+      latency: {
+        ...PREVIOUS.latency,
+        output_speed: { ...PREVIOUS.latency.output_speed, tps: null },
+      },
     };
     const figures = previousFigures(empty);
     expect(figures.rpm).toBeNull();
     expect(figures.tpm).toBeNull();
     expect(figures.cacheHitRate).toBeNull();
     expect(figures.marginRate).toBeNull();
-    expect(figures.p50).toBeNull();
+    expect(figures.outputSpeed).toBeNull();
   });
 
   it("金额键被权限整键删除时毛利率不硬算", () => {
@@ -172,7 +176,7 @@ describe("八卡对比表（一次算全，页面不再各写一份）", () => {
     expect(comparisons.cacheHitRate).toMatchObject({ deltaPct: 10, tone: "success" });
     expect(comparisons.charge).toMatchObject({ deltaPct: 20, tone: "warning" });
     expect(comparisons.marginRate).toMatchObject({ deltaPct: 50, tone: "success" });
-    expect(comparisons.p50).toMatchObject({ deltaPct: -25, tone: "success" });
+    expect(comparisons.outputSpeed).toMatchObject({ deltaPct: 25, tone: "success" });
     expect(comparisons.rpm).toMatchObject({ deltaPct: 20, tone: "neutral" });
     expect(comparisons.tpm).toMatchObject({ deltaPct: 10, tone: "neutral" });
   });
@@ -186,10 +190,13 @@ describe("八卡对比表（一次算全，页面不再各写一份）", () => {
     const partial: OverviewPeriodOut = {
       ...PREVIOUS,
       active_minutes: 0,
-      latency: { ...PREVIOUS.latency, total: { ...PREVIOUS.latency.total, p50_ms: null } },
+      latency: {
+        ...PREVIOUS.latency,
+        output_speed: { ...PREVIOUS.latency.output_speed, tps: null },
+      },
     };
     const comparisons = buildComparisons({ current: CURRENT, previous: partial });
-    expect(comparisons.p50).toEqual({ kind: "unavailable" });
+    expect(comparisons.outputSpeed).toEqual({ kind: "unavailable" });
     expect(comparisons.rpm).toEqual({ kind: "unavailable" });
     expect(comparisons.tpm).toEqual({ kind: "unavailable" });
     expect(comparisons.requests).toMatchObject({ kind: "change" });

@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as formatModule from "./format";
 import {
   currencySymbol,
+  fmtCompactCount,
   fmtMoney,
   fmtMoneyAvg,
   fmtMoneyExact,
   fmtMs,
   fmtPricePerM,
   fmtSignedMicro,
+  fmtSpan,
   fmtThroughputRate,
   fmtUnitPriceMicro,
   isoMs,
@@ -132,6 +134,20 @@ describe("输出速度（W11 票 79）", () => {
   });
 });
 
+describe("生成时长（W14 看板输出速度卡）", () => {
+  it("按时长换挡：不足 1 分用秒、不足 1 小时用分、再往上用小时", () => {
+    expect(fmtSpan(9_400)).toBe("9.4 秒");
+    expect(fmtSpan(375_000)).toBe("6.3 分");
+    expect(fmtSpan(5_420_000)).toBe("1.5 小时");
+  });
+
+  it("缺值与零回占位符", () => {
+    expect(fmtSpan(null)).toBe("-");
+    expect(fmtSpan(0)).toBe("-");
+    expect(fmtSpan(Number.NaN)).toBe("-");
+  });
+});
+
 describe("时间格式化收敛（W11 票 85）", () => {
   it("fmtMs 与 formatDateTime(ms, \"local\") 同一实现、同一结果", () => {
     const samples = [1_760_000_000_000, 1, Date.UTC(2026, 11, 4, 22, 7, 3)];
@@ -154,5 +170,31 @@ describe("时间格式化收敛（W11 票 85）", () => {
       /\bfmtTime\b/.test(readFileSync(file, "utf8")),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("指标卡计数进位 fmtCompactCount（维护者 2026-12-08 口径）", () => {
+  it("千位以内与 fmtInt 一致，缺值回 -", () => {
+    expect(fmtCompactCount(999)).toBe("999");
+    expect(fmtCompactCount(0)).toBe("0");
+    expect(fmtCompactCount(null)).toBe("-");
+  });
+
+  it("K 档 2 位小数千分位，1,845.75K 不升 M", () => {
+    expect(fmtCompactCount(1_000)).toBe("1.00K");
+    expect(fmtCompactCount(1_845_750)).toBe("1,845.75K");
+    expect(fmtCompactCount(9_999_994)).toBe("9,999.99K");
+  });
+
+  it("到下一档 SI×10 才升级：10,000.00K → 10.00M、10,000.00M → 10.00B", () => {
+    expect(fmtCompactCount(10_000_000)).toBe("10.00M");
+    expect(fmtCompactCount(9_999_995)).toBe("10.00M");
+    expect(fmtCompactCount(10_000_000_000)).toBe("10.00B");
+    expect(fmtCompactCount(1e12)).toBe("1,000.00B");
+  });
+
+  it("负数与超大值走同一档位", () => {
+    expect(fmtCompactCount(-1_845_750)).toBe("-1,845.75K");
+    expect(fmtCompactCount(1e24 * 10)).toBe("10.00Y");
   });
 });

@@ -71,6 +71,20 @@ class AllSamplesLatencyOut(BaseModel):
     total: AllSamplesBlockOut
 
 
+class OutputSpeedOut(BaseModel):
+    """平均输出速度：区间内流式样本的输出词元 ÷ 生成秒数（token 加权）。
+
+    口径与日志页的「输出速度」相同（aggregates._SPEED_PREDICATE）：只算流式请求、
+    生成窗 = 总耗时 − 首字耗时、短于 100ms 的样本不进；非流式没有首字时刻，排队
+    时间会混进分母，因此一律排除。`tps` 在分母为 0（没有可算样本）时为 None。
+    """
+
+    samples: int
+    tokens: int
+    generation_ms: int
+    tps: float | None
+
+
 class LatencyStatsOut(BaseModel):
     """overview 内嵌的延迟块（与 /latency 同口径，不含窗口回显字段）。"""
 
@@ -79,6 +93,7 @@ class LatencyStatsOut(BaseModel):
     ttft: LatencyBlockOut
     total: LatencyBlockOut
     all: AllSamplesLatencyOut
+    output_speed: OutputSpeedOut
 
 
 class OverviewPeriodOut(BaseModel):
@@ -130,6 +145,7 @@ class LatencyReportOut(BaseModel):
     ttft: LatencyBlockOut
     total: LatencyBlockOut
     all: AllSamplesLatencyOut
+    output_speed: OutputSpeedOut
     estimate_note: str
 
 

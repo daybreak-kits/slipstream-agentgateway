@@ -78,6 +78,40 @@ def _old_block(session, where, params, column, fractions, min_samples) -> dict:
     return block
 
 
+def _old_output_speed(session, where: str, params: dict) -> dict:
+    """W14 平均输出速度的参考实现：流式（is_stream 为空按 ttft>0）+ 生成窗 ≥ 100ms。"""
+    rows = session.execute(
+        text(
+            "SELECT output_tokens, duration_ms, time_to_first_token_ms, is_stream "
+            "FROM gateway_usage_events e WHERE " + where
+        ),
+        params,
+    ).all()
+    def _streaming(row) -> bool:
+        if row.is_stream is not None:
+            return bool(row.is_stream)
+        return int(row.time_to_first_token_ms or 0) > 0
+
+    samples = [
+        row
+        for row in rows
+        if _streaming(row)
+        and int(row.output_tokens or 0) > 0
+        and int(row.time_to_first_token_ms or 0) > 0
+        and int(row.duration_ms or 0) - int(row.time_to_first_token_ms or 0) >= 100
+    ]
+    tokens = sum(int(row.output_tokens or 0) for row in samples)
+    generation_ms = sum(
+        int(row.duration_ms or 0) - int(row.time_to_first_token_ms or 0) for row in samples
+    )
+    return {
+        "samples": len(samples),
+        "tokens": tokens,
+        "generation_ms": generation_ms,
+        "tps": (round(tokens * 1000.0 / generation_ms, 2) if generation_ms > 0 else None),
+    }
+
+
 def _old_latency_report(session, *, from_ms: int, to_ms: int, min_samples: int) -> dict:
     window, paired, params = _old_window(from_ms=from_ms, to_ms=to_ms)
     paired_samples = _old_count(session, paired, params)
@@ -110,6 +144,7 @@ def _old_latency_report(session, *, from_ms: int, to_ms: int, min_samples: int) 
                 session, window, params, "duration_ms", aggregates._ALL_FRACTIONS, min_samples
             ),
         },
+        "output_speed": _old_output_speed(session, window, params),
     }
 
 

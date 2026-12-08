@@ -24,21 +24,21 @@ export type DashboardMetricKey =
   | "cacheHitRate"
   | "charge"
   | "marginRate"
-  | "p50"
+  | "outputSpeed"
   | "rpm"
   | "tpm";
 
 /** 指标涨了是好事还是坏事。量类指标只描述规模，不做价值判断。 */
 export type MetricPolarity = "higher-is-better" | "lower-is-better" | "neutral";
 
-/** 指标的涨跌语义（唯一登记处）：费用与延迟涨是警示，缓存命中率与毛利率涨是成功。 */
+/** 指标的涨跌语义（唯一登记处）：费用涨是警示；缓存命中率、毛利率与输出速度涨是成功。 */
 export const COMPARISON_POLARITY: Record<DashboardMetricKey, MetricPolarity> = {
   requests: "neutral",
   tokens: "neutral",
   cacheHitRate: "higher-is-better",
   charge: "lower-is-better",
   marginRate: "higher-is-better",
-  p50: "lower-is-better",
+  outputSpeed: "higher-is-better",
   rpm: "neutral",
   tpm: "neutral",
 };
@@ -50,7 +50,7 @@ export interface ComparisonFigures {
   cacheHitRate: number | null;
   charge: number | null;
   marginRate: number | null;
-  p50: number | null;
+  outputSpeed: number | null;
   rpm: number | null;
   tpm: number | null;
 }
@@ -61,7 +61,7 @@ const METRIC_ORDER: readonly DashboardMetricKey[] = [
   "cacheHitRate",
   "charge",
   "marginRate",
-  "p50",
+  "outputSpeed",
   "rpm",
   "tpm",
 ];
@@ -104,7 +104,8 @@ export function makeComparison(
 
 /**
  * 上一时段口径换算：字段全部取 overview 的 previous，与当前卡的口径一一对应。
- * 词元=入+出；缓存命中率=缓÷入；毛利率=(花费−成本)÷花费；速率=量÷活跃分钟；P50 走配对样本。
+ * 词元=入+出；缓存命中率=缓÷入；毛利率=(花费−成本)÷花费；速率=量÷活跃分钟；
+ * 平均输出速度走 latency.output_speed.tps（后端 token 加权的流式口径）。
  */
 export function previousFigures(previous: OverviewPeriodOut): ComparisonFigures {
   const inputTokens = finiteOrNull(previous.input_tokens) ?? 0;
@@ -124,7 +125,7 @@ export function previousFigures(previous: OverviewPeriodOut): ComparisonFigures 
     ),
     charge,
     marginRate: charge !== null && charge > 0 && cost !== null ? (charge - cost) / charge : null,
-    p50: finiteOrNull(previous.latency?.total?.p50_ms),
+    outputSpeed: finiteOrNull(previous.latency?.output_speed?.tps),
     rpm: requests !== null && activeMinutes > 0 ? requests / activeMinutes : null,
     tpm: activeMinutes > 0 ? tokens / activeMinutes : null,
   };

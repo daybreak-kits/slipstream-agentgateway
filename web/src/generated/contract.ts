@@ -669,6 +669,7 @@ export interface LatencyReportOut {
   ttft: LatencyBlockOut;
   total: LatencyBlockOut;
   all: AllSamplesLatencyOut;
+  output_speed: OutputSpeedOut;
   estimate_note: string;
 }
 
@@ -678,6 +679,7 @@ export interface LatencyStatsOut {
   ttft: LatencyBlockOut;
   total: LatencyBlockOut;
   all: AllSamplesLatencyOut;
+  output_speed: OutputSpeedOut;
 }
 
 export interface LedgerEntryOut {
@@ -1020,6 +1022,13 @@ export interface OnboardingOut {
 
 export interface OpsVersionOut {
   ops: number;
+}
+
+export interface OutputSpeedOut {
+  samples: number;
+  tokens: number;
+  generation_ms: number;
+  tps: number | null;
 }
 
 export interface OverviewPeriodOut {

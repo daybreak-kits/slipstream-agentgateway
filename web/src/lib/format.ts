@@ -20,6 +20,46 @@ export function fmtInt(n: number | null | undefined): string {
 }
 
 /**
+ * 指标卡计数进位（DESIGN.md 第 12 节，维护者 2026-12-08 口径）：≥ 1,000 进 K，此后每档
+ * 到「下一档 SI 值 ×10」才升级——10,000.00K 显示 10.00M、10,000.00M 显示 10.00B；
+ * 档内固定 2 位小数并保留千分位（1,845.75K 不升 1.85M，为的是保住低位）。金额不进位
+ * （fmtMoney 自己的口径），千位以内的计数退 fmtInt 千分位整数，显示与升级前完全一致。
+ */
+const compactFmt = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const COMPACT_UNITS: [string, number][] = [
+  ["K", 1e3],
+  ["M", 1e6],
+  ["B", 1e9],
+  ["T", 1e12],
+  ["P", 1e15],
+  ["E", 1e18],
+  ["Z", 1e21],
+  ["Y", 1e24],
+];
+
+export function fmtCompactCount(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "-";
+  const abs = Math.abs(n);
+  if (abs < 1_000) return intFmt.format(Math.round(n));
+  let unit = COMPACT_UNITS[0];
+  for (let i = 1; unit && i < COMPACT_UNITS.length; i++) {
+    const prev = COMPACT_UNITS[i - 1];
+    const candidate = COMPACT_UNITS[i];
+    if (!prev || !candidate) break;
+    // 进位阈值 = 上一档 ×9,999.995：即「下一档 SI 值 ×10」再减 0.005×上一档——显示成
+    // 上一档会在 2 位小数舍进 10,000.00 的那一刻升档，之前全部留在上一档（9,999,994
+    // 仍是 9,999.99K，不会提前变成 10.00M）。
+    if (abs < prev[1] * 9_999.995) break;
+    unit = candidate;
+  }
+  if (!unit) return "-";
+  return compactFmt.format(n / unit[1]) + unit[0];
+}
+
+/**
  * 图表轴紧凑计数（DESIGN.md 第 12 节：只有坐标轴可以用 K/M/B）：K/M/B 自适应但**不留小数**
  * （565920 → 566K，1.5M → 2M）；千位以内退千分位整数，999999 进位后升到 M。
  * 卡片、表格、tooltip 等用户直接读数的位置一律用 fmtInt。
@@ -52,6 +92,17 @@ export function formatDuration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
   // 先取 0.01s 整数再格式化，避免 75.765 一类浮点边界被舍成 75.76。
   return (Math.round(ms / 10) / 100).toFixed(2) + "s";
+}
+
+/**
+ * 生成时长（看板「平均输出速度」说明用）：可跨小时，所以不写两位小数秒。
+ * < 1 分用秒、< 1 小时用分、再往上用小时，都保留 1 位小数；0/空回「-」。
+ */
+export function fmtSpan(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) return "-";
+  if (ms < 60_000) return (ms / 1000).toFixed(1) + " 秒";
+  if (ms < 3_600_000) return (ms / 60_000).toFixed(1) + " 分";
+  return (ms / 3_600_000).toFixed(1) + " 小时";
 }
 
 /** 兼作延迟口径（§5）：毫秒入、秒出，固定 2 位小数。 */

@@ -30,7 +30,7 @@ from l04_repo.orm import (
     UpstreamORM,
     UserORM,
 )
-from l05_service import aggregates, money, prices
+from l05_service import aggregates, log_facts, money, prices
 from l05_service.prices import margin_report
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -508,6 +508,21 @@ def _legacy_latency_report(
     # the p50/p75/p95 tone anchors (no p99 read on this block).
     every_ttft = [int(event.time_to_first_token_ms or 0) for event in events]
     every_total = [int(event.duration_ms or 0) for event in events]
+    # 平均输出速度（W14）与 aggregates._SPEED_PREDICATE 同一口径：流式（is_stream 为空按
+    # ttft>0 判，log_facts.stream_verdict）、有输出词元、生成窗 = 总耗时 − 首字 ≥ 100ms。
+    speed_samples = [
+        event
+        for event in events
+        if log_facts.stream_verdict(event)
+        and int(event.output_tokens or 0) > 0
+        and int(event.time_to_first_token_ms or 0) > 0
+        and int(event.duration_ms or 0) - int(event.time_to_first_token_ms or 0) >= 100
+    ]
+    speed_tokens = sum(int(event.output_tokens or 0) for event in speed_samples)
+    speed_ms = sum(
+        int(event.duration_ms or 0) - int(event.time_to_first_token_ms or 0)
+        for event in speed_samples
+    )
 
     def percentile(values: list[int], fraction: float) -> int | None:
         if not values:
@@ -534,6 +549,12 @@ def _legacy_latency_report(
             "samples": len(every_ttft),
             "ttft": block(every_ttft, all_fractions),
             "total": block(every_total, all_fractions),
+        },
+        "output_speed": {
+            "samples": len(speed_samples),
+            "tokens": speed_tokens,
+            "generation_ms": speed_ms,
+            "tps": (round(speed_tokens * 1000.0 / speed_ms, 2) if speed_ms > 0 else None),
         },
     }
 

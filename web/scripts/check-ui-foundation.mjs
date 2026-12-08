@@ -701,10 +701,10 @@ check("metric-icons：统一 icon/tone 映射覆盖指标条全部指标", () =>
   }
 });
 
-check("指标条：grid gap-3 + 2/3/4 列响应式（lg 起四列，八卡 4+4 两行）", () => {
+check("指标条：grid gap-3 + 2/3/4/6 列响应式（sm/lg/2xl 三档，2xl 起八卡 6+2）", () => {
   includesAll(
     read("src/components/dashboard/metric-cards.tsx"),
-    ["grid-cols-2", "gap-3", "sm:grid-cols-3", "lg:grid-cols-4"],
+    ["grid-cols-2", "gap-3", "sm:grid-cols-3", "lg:grid-cols-4", "2xl:grid-cols-6"],
     "八卡指标条",
   );
   // W4-I：billing 的 cost/unpriced/my-spend 面板是零引用孤儿，已删除。
@@ -2151,27 +2151,29 @@ check("数字格式：图表与价目模块只做 re-export/换算，不再包 f
   );
 });
 
-check("看板 KPI：计数/TPM 千分位整数、RPM 两位、百分比一位（不再用 K/M/B）", () => {
+check("看板 KPI：计数 ≥1,000 进位（fmtCompactCount）、RPM 两位、百分比一位、输出速度 t/s（维护者 2026-12-08 口径）", () => {
   const text = read("src/components/dashboard/metric-cards.tsx");
   includesAll(
     text,
     [
-      "fmtInt(requests)",
-      "fmtInt(errorCount)",
-      "fmtInt(totalTokens)",
-      "fmtInt(tpm)",
+      "fmtCompactCount(requests)",
+      "fmtCompactCount(errorCount)",
+      "fmtCompactCount(totalTokens)",
+      "fmtCompactCount(tpm)",
       "fmtRpm(rpm)",
       "fmtRpm(peakRpm)",
-      "fmtInt(peakTpm)",
+      "fmtCompactCount(peakTpm)",
       "fmtPct(cacheFraction)",
       "fmtPct(marginRate)",
+      "fmtThroughputRate(speedTps)",
     ],
     "看板 KPI 数字口径",
   );
-  expect(!/\bfmtCount\(/.test(text), "KPI 不得再使用 K/M/B 紧凑计数");
+  expect(!/\bfmtCount\(/.test(text), "KPI 不得使用图表轴的 fmtCount（只留整数）");
+  expect(text.includes("fmtMoney(charge"), "金额卡不进位（fmtMoney 自己的口径）");
 });
 
-check("看板 KPI 渲染：大数走千分位整数，RPM 两位、百分比一位", async () => {
+check("看板 KPI 渲染：大数走千分位整数，RPM 两位、百分比一位、输出速度 t/s", async () => {
   const { DashboardKpis } = await load("/src/components/dashboard/metric-cards.tsx");
   const data = {
     currency: "CNY",
@@ -2188,21 +2190,35 @@ check("看板 KPI 渲染：大数走千分位整数，RPM 两位、百分比一�
       peak_tpm: 4567.89,
     },
   };
-  const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
+  const latency = {
+    total: { p50_ms: 234.5, p95_ms: 890 },
+    paired_samples: 120,
+    min_samples: 5,
+    output_speed: { samples: 90, tokens: 45_000, generation_ms: 375_000, tps: 42.3 },
+  };
   const html = render(
     createElement(DashboardKpis, { data, latency, loading: false, error: null, onRetry: () => {} }),
   );
-  expect(html.includes("565,920"), "词元必须千分位整数（不得 565.92K）");
-  expect(html.includes("1,234,567"), "请求量必须千分位整数");
-  expect(html.includes("2,572.01"), "RPM 必须两位小数");
+  // 计数进位（维护者 2026-12-08 口径）：指标卡计数 ≥1,000 走 fmtCompactCount（2 位小数、
+  // 下一档 SI×10 才升档）；金额/百分比/RPM 不进位，千位以内计数仍是千分位整数。
+  expect(html.includes("565.92K"), "词元卡 ≥1,000 必须进位（565,920 → 565.92K）");
+  expect(html.includes("1,234.57K"), "请求量卡 ≥1,000 必须进位（1,234,567 → 1,234.57K）");
+  expect(html.includes("165.92K"), "缓存卡计数必须进位（165,920 → 165.92K）");
+  expect(html.includes("234.08K"), "词元说明的入必须进位（234,080 → 234.08K）");
+  expect(html.includes("1.18K"), "TPM 卡计数必须进位（1,179 → 1.18K）");
+  expect(html.includes("4.57K"), "最高峰 TPM 必须进位（4,567.89 → 4.57K）");
+  expect(html.includes("12 次"), "千位以内的计数仍是千分位整数（12 不进位）");
+  expect(html.includes("2,572.01"), "RPM 必须两位小数（速率不进位）");
   expect(html.includes("123.46"), "最高峰 RPM 必须两位小数");
-  expect(html.includes("1,179"), "TPM 必须千分位整数");
   expect(html.includes("41.5%"), "缓存命中率必须一位小数百分比");
-  expect(!/[0-9]+\.[0-9]+[KMB]/.test(html), "KPI 不得出现带小数的 K/M/B 紧凑格式");
+  expect(html.includes("42.3 t/s"), "输出速度不足 100 时保留一位小数 t/s");
+  const snippet = (html.match(/[^>]*词元[^<]*/g) || []).join(" | ");
+  expect(html.includes("45.00K 词元 / 6.3 分 · 90 条流式请求"), "输出速度说明必须写清词元、生成时长与样本数；实际：" + snippet);
+  expect(!/12\.34[56]?\s*元|¥?12\.35\s*[KMB]/.test(html), "金额不进位");
 });
 
 check(
-  "看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/P50 不用 info、不再四卡共用 primary）",
+  "看板 KPI 图标：八卡八形 + 分类 tint 双重编码（缓存/输出速度不用 info、不再四卡共用 primary）",
   async () => {
     const { DashboardKpis } = await load("/src/components/dashboard/metric-cards.tsx");
     const { METRIC_ICONS } = await load("/src/lib/metric-icons.ts");
@@ -2223,7 +2239,12 @@ check(
         cost_micro: 8_765_432,
       },
     };
-    const latency = { total: { p50_ms: 234.5, p95_ms: 890 }, paired_samples: 120, min_samples: 5 };
+    const latency = {
+      total: { p50_ms: 234.5, p95_ms: 890 },
+      paired_samples: 120,
+      min_samples: 5,
+      output_speed: { samples: 90, tokens: 45_000, generation_ms: 375_000, tps: 42.3 },
+    };
     // 费用 / 成本·毛利率 卡受权限控制；预填启动接口（票 66）缓存让八卡全部渲染。
     const { PermissionsProvider } = await load("/src/lib/permissions.ts");
     const { BOOTSTRAP_QUERY_KEY } = await load("/src/lib/bootstrap.ts");
@@ -2275,7 +2296,7 @@ check(
       "缓存",
       "费用",
       "成本 · 毛利率",
-      "P50 延迟",
+      "平均输出速度",
       "RPM 请求/分",
       "TPM 词元/分",
     ];
@@ -2292,7 +2313,7 @@ check(
     expect(!uniqueIcons.includes("wallet"), "成本不再用泛用的 Wallet 图标");
     expect(html.includes("h-4 w-4"), "指标图标必须 16px（h-4 w-4）");
 
-    // ② 配色：轻盈分类 tint，至少 6 种可区分色；缓存紫、P50 绿，都不再是 info 蓝灰。
+    // ② 配色：轻盈分类 tint，至少 6 种可区分色；缓存紫、输出速度绿，都不再是 info 蓝灰。
     const badgeTones = [...html.matchAll(/bg-\[var\(--badge-([a-z]+)-bg\)\]/g)].map(
       (match) => match[1],
     );
@@ -2313,7 +2334,7 @@ check(
     expect(uniqueTones.includes("cache"), "缓存必须用 cache 分类色（紫），不得再是 info 灰");
     expect(
       uniqueTones.includes("latency"),
-      "P50 延迟必须用 latency 分类色（绿），不得再是 info 灰",
+      "平均输出速度必须用 latency 分类色（绿），不得再是 info 灰",
     );
     expect(!badgeTones.includes("info"), "KPI 图标不得再用 info 灰");
     expect(brandCount <= 1, "最多一张卡用 primary/brand，不能再四张卡共用 primary");
@@ -2321,7 +2342,7 @@ check(
     // ③ 成本/毛利率/费用三个金钱语义图标互相区分。
     expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.margin.icon, "成本与毛利率图标必须区分");
     expect(METRIC_ICONS.cost.icon !== METRIC_ICONS.charge.icon, "成本与费用图标必须区分");
-    expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "P50 与 RPM 图标必须区分");
+    expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "输出速度与 RPM 图标必须区分");
   },
 );
 

@@ -48,6 +48,7 @@ const LATENCY = {
   total: { p50_ms: 150, p95_ms: 400 },
   paired_samples: 120,
   min_samples: 5,
+  output_speed: { samples: 90, tokens: 45000, generation_ms: 375000, tps: 150 },
 } as unknown as LatencyReportOut;
 
 const PREVIOUS: OverviewPeriodOut = {
@@ -77,6 +78,7 @@ const PREVIOUS: OverviewPeriodOut = {
       ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500 },
       total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400 },
     },
+    output_speed: { samples: 90, tokens: 36000, generation_ms: 300000, tps: 120 },
   },
   estimate_note: "",
 };
@@ -153,10 +155,10 @@ describe("八卡对比行", () => {
     expect(cost.includes("较上期 +25.0%")).toBe(true);
     expect(cost.includes("text-success-text")).toBe(true);
 
-    const p50 = cardChunk(html, "P50 延迟");
-    expect(p50.includes("较上期 -25.0%")).toBe(true);
-    expect(p50.includes("text-success-text")).toBe(true);
-    expect(/lucide-arrow-down/.test(p50)).toBe(true);
+    const speed = cardChunk(html, "平均输出速度");
+    expect(speed.includes("较上期 +25.0%")).toBe(true);
+    expect(speed.includes("text-success-text")).toBe(true);
+    expect(/lucide-arrow-up/.test(speed)).toBe(true);
 
     const charge = cardChunk(html, "费用");
     expect(charge.includes("较上期 +20.0%")).toBe(true);
@@ -179,10 +181,13 @@ describe("八卡对比行", () => {
     const partial: OverviewPeriodOut = {
       ...PREVIOUS,
       active_minutes: 0,
-      latency: { ...PREVIOUS.latency, total: { ...PREVIOUS.latency.total, p50_ms: null } },
+      latency: {
+        ...PREVIOUS.latency,
+        output_speed: { ...PREVIOUS.latency.output_speed, tps: null },
+      },
     };
     const html = renderKpis({ ...baseProps, overview: overviewWith(partial) });
-    expect(cardChunk(html, "P50 延迟").includes("上期无数据")).toBe(true);
+    expect(cardChunk(html, "平均输出速度").includes("上期无数据")).toBe(true);
     expect(cardChunk(html, "RPM 请求/分").includes("上期无数据")).toBe(true);
     expect(cardChunk(html, "TPM 词元/分").includes("上期无数据")).toBe(true);
     expect(cardChunk(html, "请求量").includes("较上期 +10.0%")).toBe(true);
@@ -210,7 +215,7 @@ describe("八卡对比行", () => {
     expect(html.includes("环比对比值加载失败")).toBe(true);
     expect(html.includes("网络中断")).toBe(true);
     expect(html.includes("重试")).toBe(true);
-    expect(html.includes("1,100")).toBe(true);
+    expect(html.includes("1.10K")).toBe(true); // requests=1,100 ≥1,000 进位（fmtCompactCount）
     expect(html.includes("较上期")).toBe(false);
   });
 
@@ -225,6 +230,6 @@ describe("八卡对比行", () => {
     expect(html.includes("较上期")).toBe(false);
     expect(html.includes("上期无数据")).toBe(false);
     expect(html.includes("环比")).toBe(false);
-    expect(html.includes("1,100")).toBe(true);
+    expect(html.includes("1.10K")).toBe(true); // requests=1,100 ≥1,000 进位（fmtCompactCount）
   });
 });

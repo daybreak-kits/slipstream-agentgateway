@@ -20,7 +20,7 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 | 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与模型/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、连接密钥（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `ops/checks/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（连接密钥/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node ops/checks/route-audit.mjs` |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值 maxFirstLoad 220KB / minChunks 20 / maxChunk 400KB / 看板页 500KB | `check:bundle`（数值以每次构建结果为准，不在此复写） |
-| 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（六档矩阵，含 1920 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
+| 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`responsive_matrix.mjs`（八档矩阵：375 手机底 + Tailwind 五断点，1920/2560 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图与报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`route-audit.mjs`、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
 | 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-052）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、ops/README | - |
 
@@ -189,7 +189,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - **06 表格**：操作列 `sticky right-0` 冻结、头身对齐一致、行节奏统一（`lib/table-columns.ts` 单一来源）。
 - **08 数字口径**：计数/词元/TPM/尝试次数千分位整数、RPM 两位、百分比一位、金额两位（`lib/format.ts` 单一来源）。
 - **09 语义色/脏标记/toast**：语义色五档 token + `ACTION_TONES`；`dirty-fields` 原语与字段级脏标记；toast 统一 3s/右上 80px/最多 3 条。
-- **10 看板八卡**：请求量/词元/缓存/费用/成本·毛利率/P50 延迟/RPM/TPM，八卡八形 + 图标单一来源。
+- **10 看板八卡**：请求量/词元/缓存/费用/成本·毛利率/平均输出速度/RPM/TPM，八卡八形 + 图标单一来源。
 - **11 上游模型抽屉**：100vh 右侧抽屉、内部滚动、固定底栏、脏标记，760 至 860px 自适应。
 - **12 公开模型单事务**：公开模型保存改单 `PATCH`（基本字段 + routing_mode + enabled + targets 一次提交），旧 `PUT .../targets` 删除、无别名；双权限（`public_models:write` + 条件 `model_targets:write`）。
 - **13 公开模型单页**：列表「编辑」进入 `/models/public/:id` 单页三段（页头 + 基本信息 + 成员编排 + 底部唯一保存），失败回滚并保留输入。

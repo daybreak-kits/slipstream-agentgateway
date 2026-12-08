@@ -386,15 +386,15 @@ async function main() {
     await admin.visit("/dashboard", "数据看板");
     await admin.page.locator("main").getByText("请求量", { exact: true }).first().waitFor({ state: "visible", timeout: 15000 });
 
-    // 指标 → 期望图标（形状即语义）：缓存用 Database、P50 用 Gauge、成本用 CircleDollarSign，
-    // 费用 Receipt / 请求 Activity / 词元 Layers / RPM Timer / TPM Zap，八卡八形。
+    // 指标 → 期望图标（形状即语义）：缓存用 Database、平均输出速度用 Gauge、成本用
+    // CircleDollarSign，费用 Receipt / 请求 Activity / 词元 Layers / RPM Timer / TPM Zap。
     const EXPECTED = [
       ["请求量", "activity"],
       ["词元", "layers"],
       ["缓存", "database"],
       ["费用", "receipt"],
       ["成本 · 毛利率", "circle-dollar-sign"],
-      ["P50 延迟", "gauge"],
+      ["平均输出速度", "gauge"],
       ["RPM 请求/分", "timer"],
       ["TPM 词元/分", "zap"],
     ];
@@ -437,17 +437,17 @@ async function main() {
       assert(card.icon === icon, label + " 图标应为 " + icon + "，实际：" + card.icon);
     }
 
-    // ③ 轻盈分类配色：至少 5 种可区分图标底色；缓存与 P50 不同色；最多一张卡用 primary。
+    // ③ 轻盈分类配色：至少 5 种可区分图标底色；缓存与输出速度不同色；最多一张卡用 primary。
     const backgrounds = cards.map((card) => card.bg);
     assert(new Set(backgrounds).size >= 5, "KPI 图标底色至少 5 种可区分色，实际 " + new Set(backgrounds).size + " 种");
     const cacheBg = cards.find((card) => card.label === "缓存").bg;
-    const p50Bg = cards.find((card) => card.label === "P50 延迟").bg;
-    assert(cacheBg !== p50Bg, "缓存与 P50 图标底色不能相同（不得再共用 info 灰）");
+    const speedBg = cards.find((card) => card.label === "平均输出速度").bg;
+    assert(cacheBg !== speedBg, "缓存与输出速度图标底色不能相同（不得再共用 info 灰）");
     const primaryCards = cards.filter((card) => /bg-primary\/15|text-primary\b/.test(card.iconClass));
     assert(primaryCards.length <= 1, "KPI 图标最多一张卡用 primary，不能再四张卡共用");
     for (const card of cards) assert(!/text-info\b/.test(card.iconClass), card.label + " 图标不得再用 info 灰");
 
-    // ④ 数字口径：计数/词元/TPM 千分位整数、RPM 两位、金额两位、延迟秒两位。
+    // ④ 数字口径：计数/词元/TPM 千分位整数、RPM 两位、金额两位、输出速度 t/s。
     const COUNT_RE = /^-?\d{1,3}(?:,\d{3})*$/;
     const RPM_RE = /^\d{1,3}(?:,\d{3})*\.\d{2}$/;
     const MONEY_RE = /^-?[¥$€]?\d{1,3}(?:,\d{3})*\.\d{2}$/;
@@ -461,10 +461,10 @@ async function main() {
     }
     const cacheValue = valueOf("缓存");
     assert(cacheValue === "无缓存" || COUNT_RE.test(cacheValue), "缓存必须千分位整数或「无缓存」，实际：" + cacheValue);
-    const p50 = valueOf("P50 延迟");
+    const speed = valueOf("平均输出速度");
     assert(
-      /^\d+\.\d{2}s$/.test(p50) || p50 === "-" || p50.startsWith("样本不足"),
-      "P50 延迟必须两位小数秒或占位，实际：" + p50,
+      /^\d{1,3}(?:,\d{3})*(?:\.\d)? t\/s$/.test(speed) || speed === "-",
+      "平均输出速度必须是 t/s 速率或占位，实际：" + speed,
     );
 
     await admin.shot("dashboard-kpis");

@@ -2,7 +2,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/stat-card";
 import { cacheHitFraction } from "@/components/logs/format";
-import { fmtFixed, fmtInt, fmtMoney, fmtPct, fmtRpm, fmtSeconds } from "@/lib/format";
+import {
+  fmtCompactCount,
+  fmtFixed,
+  fmtInt,
+  fmtMoney,
+  fmtPct,
+  fmtRpm,
+  fmtSpan,
+  fmtThroughputRate,
+} from "@/lib/format";
 import { METRIC_ICONS } from "@/lib/metric-icons";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -36,10 +45,10 @@ interface DashboardKpisProps {
 
 /**
  * 看板八卡（DESIGN.md 第 11 节「只拆不加」，本文件是 check-ui-foundation 门禁钉住的
- * 「看板指标条」文件）：请求量 / 词元 / 缓存 / 费用 / 成本·毛利率 / P50 延迟 / RPM / TPM，
- * 大屏每行 6 卡铺开（6+2），响应式降档 6→4→3→2（xl 起 6 列）。
+ * 「看板指标条」文件）：请求量 / 词元 / 缓存 / 费用 / 成本·毛利率 / 平均输出速度 / RPM / TPM，
+ * 列数按 Tailwind 断点四档：2 列（<sm）→ 3 列（sm）→ 4 列（lg）→ 6 列（2xl，8 卡铺成 6+2）。
  * 本期数据源 = 趋势接口的 totals（含 error_count/active_minutes/peak_rpm/peak_tpm 与缓存词元）
- * + 延迟分位接口；环比对比值 = overview 接口的 previous（W13 票 99），与本期同一个时间窗、
+ * + 延迟/速度接口（同一个 /reports/latency 响应）；环比对比值 = overview 接口的 previous（W13 票 99），与本期同一个时间窗、
  * 同一个查询并发发出。overview 只吃 from_ms/to_ms，时间窗换算在 use-reports 的 hook 里做。
  * 词元口径（GLOSSARY §5）：入 = input − cache、缓 = cache_read + cache_write、总 = 入 + 缓 + 出；
  * 缓存字段待后端 H 合入前为 undefined，按 0 降级（缓存卡显示「无缓存」），不报错。
@@ -48,7 +57,7 @@ interface DashboardKpisProps {
  * 环比口径（票 99）：上期是同一时间窗的上一等长时段；上期为 0/该指标上期不可得写「上期无数据」，
  * 没有上期数据整行不显示；涨跌语义见 comparison.ts（费用涨是警示、缓存命中率涨是成功）。
  * 图标口径（W5 ticket 10）：八卡八形 + 分类 tint 双编码——请求 Activity、词元 Layers、
- * 缓存 Database、费用 Receipt、成本 CircleDollarSign、P50 Gauge、RPM Timer、TPM Zap；
+ * 缓存 Database、费用 Receipt、成本 CircleDollarSign、输出速度 Gauge、RPM Timer、TPM Zap；
  * 同类账目同色（flow/token/cache/cost/brand/latency），不再四张卡共用 primary。
  */
 export function DashboardKpis({
@@ -106,8 +115,10 @@ export function DashboardKpis({
   // 均价（元/百万词元）= charge_micro ÷ totalTokens：charge 是 micro（每词元 ×1e-6 元），
   // 与「每百万词元」的 ×1e6 恰好相消，不能再乘 1e6（W4-B 前先算出的是百万倍均价）。
   const avgPerMillion = charge !== undefined && totalTokens > 0 ? charge / totalTokens : null;
-  const p50 = latency?.total.p50_ms ?? null;
-  const p95 = latency?.total.p95_ms ?? null;
+  // 平均输出速度（W14）：区间内流式样本的输出词元 ÷ 生成秒数，后端按 token 加权算好
+  // （aggregates._SPEED_PREDICATE，与日志页「输出速度」同一口径）；没有可算样本时为 null。
+  const outputSpeed = latency?.output_speed ?? null;
+  const speedTps = outputSpeed?.tps ?? null;
   const rpm = activeMinutes > 0 ? requests / activeMinutes : null;
   const tpm = activeMinutes > 0 ? totalTokens / activeMinutes : null;
   const peakRpm = totals?.peak_rpm;
@@ -119,7 +130,7 @@ export function DashboardKpis({
     cacheHitRate: cacheFraction,
     charge: charge ?? null,
     marginRate,
-    p50,
+    outputSpeed: speedTps,
     rpm,
     tpm,
   };
@@ -159,15 +170,15 @@ export function DashboardKpis({
       )}
       <div
         className={cn(
-          // 八卡按每行 4 铺开（DESIGN.md 第 11 节）：lg 起 4 列（4+4 两行），
-          // 向下 3→2 逐档降列；权限裁剪只影响卡片数量，不换栅格模板。
-          "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4",
+          // 八卡列数（DESIGN.md 第 11 节 / 规范 14.2）：2 → 3 → 4 → 6，
+          // 断点 sm / lg / 2xl 各一档；权限裁剪只影响卡片数量，不换栅格模板。
+          "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
         )}
       >
         <MetricCard
           label="请求量"
-          value={loading ? undefined : fmtInt(requests)}
-          hint={`错误 ${fmtInt(errorCount)} 次 · 错误率 ${requests > 0 ? fmtPct(errorCount / requests) : "-"}${comparisonPeriod}`}
+          value={loading ? undefined : fmtCompactCount(requests)}
+          hint={`错误 ${fmtCompactCount(errorCount)} 次 · 错误率 ${requests > 0 ? fmtPct(errorCount / requests) : "-"}${comparisonPeriod}`}
           icon={METRIC_ICONS.requests.icon}
           tone={METRIC_ICONS.requests.tone}
           loading={loading}
@@ -176,8 +187,8 @@ export function DashboardKpis({
         />
         <MetricCard
           label="词元"
-          value={loading ? undefined : fmtInt(totalTokens)}
-          hint={`入 ${fmtInt(inputTokens)}/出 ${fmtInt(outputTokens)}${comparisonPeriod}`}
+          value={loading ? undefined : fmtCompactCount(totalTokens)}
+          hint={`入 ${fmtCompactCount(inputTokens)}/出 ${fmtCompactCount(outputTokens)}${comparisonPeriod}`}
           icon={METRIC_ICONS.tokens.icon}
           tone={METRIC_ICONS.tokens.tone}
           loading={loading}
@@ -186,7 +197,7 @@ export function DashboardKpis({
         />
         <MetricCard
           label="缓存"
-          value={loading ? undefined : cacheTokens > 0 ? fmtInt(cacheTokens) : "无缓存"}
+          value={loading ? undefined : cacheTokens > 0 ? fmtCompactCount(cacheTokens) : "无缓存"}
           hint={
             loading
               ? undefined
@@ -233,17 +244,21 @@ export function DashboardKpis({
           />
         )}
         <MetricCard
-          label="P50 延迟"
-          value={loading ? undefined : fmtSeconds(p50)}
+          label="平均输出速度"
+          value={loading ? undefined : fmtThroughputRate(speedTps)}
           hint={
-            (p50 === null && !loading
-              ? `样本不足（${fmtInt(latency?.paired_samples ?? 0)}/${latency?.min_samples ?? 5}）`
-              : `P95 延迟 ${fmtSeconds(p95)}`) + comparisonPeriod
+            (loading
+              ? "统计中"
+              : speedTps === null
+                ? "样本不足（区间内没有带首字时刻的流式请求）"
+                : `${fmtCompactCount(outputSpeed?.tokens ?? 0)} 词元 / ${fmtSpan(
+                    outputSpeed?.generation_ms ?? 0,
+                  )} · ${fmtInt(outputSpeed?.samples ?? 0)} 条流式请求`) + comparisonPeriod
           }
           icon={METRIC_ICONS.latency.icon}
           tone={METRIC_ICONS.latency.tone}
           loading={loading}
-          comparison={comparisons.p50}
+          comparison={comparisons.outputSpeed}
           comparisonPending={comparisonPending}
         />
         <MetricCard
@@ -258,8 +273,8 @@ export function DashboardKpis({
         />
         <MetricCard
           label="TPM 词元/分"
-          value={loading ? undefined : fmtInt(tpm)}
-          hint={`最高峰 ${fmtInt(peakTpm)} 词元/分${comparisonPeriod}`}
+          value={loading ? undefined : fmtCompactCount(tpm)}
+          hint={`最高峰 ${fmtCompactCount(peakTpm)} 词元/分${comparisonPeriod}`}
           icon={METRIC_ICONS.tpm.icon}
           tone={METRIC_ICONS.tpm.tone}
           loading={loading}

@@ -551,6 +551,17 @@ def _rounded_ranks(count: int, fractions: Sequence[float]) -> dict[float, int]:
 #: One usage event is a *paired* latency sample only when both figures exist.
 _PAIRED_PREDICATE = "e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
 
+#: 输出速度的取样口径，与日志页的 `log_search._throughput_tps` 一致：
+#: 只有流式请求才有「生成窗」（总耗时减首字耗时），非流式拿不到首字时刻，
+#: 排队时间会混进分母。is_stream 为空时按 log_facts.stream_verdict 的规则
+#: 用 ttft>0 兜底；生成窗短于 100ms 的样本不进（除以接近 0 的秒数没有意义）。
+_SPEED_PREDICATE = (
+    "(e.is_stream = TRUE OR (e.is_stream IS NULL AND e.time_to_first_token_ms > 0))"
+    " AND e.output_tokens > 0"
+    " AND e.time_to_first_token_ms > 0"
+    " AND e.duration_ms - e.time_to_first_token_ms >= 100"
+)
+
 
 def _window_where(from_ms: int, to_ms: int, visible_ids: frozenset[str] | None) -> tuple[str, dict]:
     """Window predicate and bound params; to_ms=0 keeps the all-time calibre."""
@@ -618,6 +629,9 @@ def overview_bundle(
         paired_samples,
         duration_positive,
         ttft_positive,
+        speed_samples,
+        speed_tokens,
+        speed_ms,
     ) = _execute(
         session,
         f"SELECT COUNT(*),"
@@ -627,7 +641,11 @@ def overview_bundle(
         f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS}),"
         f" COALESCE(SUM(CASE WHEN {_PAIRED_PREDICATE} THEN 1 ELSE 0 END), 0),"
         f" COALESCE(SUM(CASE WHEN e.duration_ms > 0 THEN 1 ELSE 0 END), 0),"
-        f" COALESCE(SUM(CASE WHEN e.time_to_first_token_ms > 0 THEN 1 ELSE 0 END), 0)"
+        f" COALESCE(SUM(CASE WHEN e.time_to_first_token_ms > 0 THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE} THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE} THEN e.output_tokens ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE}"
+        f" THEN e.duration_ms - e.time_to_first_token_ms ELSE 0 END), 0)"
         f" FROM gateway_usage_events e WHERE {window}",
         params,
         visible_ids,
@@ -706,6 +724,19 @@ def overview_bundle(
                 "samples": all_samples,
                 "ttft": block(all_samples, _ALL_FRACTIONS, all_ranks, ttfts, "all"),
                 "total": block(all_samples, _ALL_FRACTIONS, all_ranks, durations, "all"),
+            },
+            # 平均输出速度 = 区间内所有流式样本的输出词元总和 ÷ 生成秒数总和
+            # （token 加权，不是每条 tps 的算术平均：慢请求词元少，算术平均会被
+            # 大量短请求拉高）。分母为 0 时 tps 为 None，卡片写「样本不足」。
+            "output_speed": {
+                "samples": int(speed_samples),
+                "tokens": int(speed_tokens),
+                "generation_ms": int(speed_ms),
+                "tps": (
+                    round(int(speed_tokens) * 1000.0 / int(speed_ms), 2)
+                    if int(speed_ms) > 0
+                    else None
+                ),
             },
         },
         "flat": {
