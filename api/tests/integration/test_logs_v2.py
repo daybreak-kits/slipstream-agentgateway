@@ -7,7 +7,7 @@ import json
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UserORM
+from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UpstreamORM, UserORM
 from l06_api.deps import SESSION_COOKIE
 
 
@@ -199,6 +199,60 @@ def test_log_detail_matches_list_row_and_serves_neutral_facts(client, engine_and
     # a diagnostic attachment in the table, never an API contract field.
     assert detail["correlation_key"] == "trace-stream"
     assert "raw_json" not in detail
+
+
+def test_log_provider_shows_channel_name_not_the_stored_access_point_id(
+    client, engine_and_sessionmaker
+):
+    """The event stores the access point (upstream id); the console shows its name.
+
+    Key expansion writes "id#seq" there, so the base id is what resolves.
+    An unresolvable value stays verbatim: the row is a fact, never guessed.
+    """
+    _, factory = engine_and_sessionmaker
+    _seed_logs(factory)
+    now = now_ms()
+    with factory() as session:
+        session.add(
+            UpstreamORM(
+                id="ups_test",
+                name="channel-x",
+                base_url="https://upstream.example/v1",
+                api_style="openai_chat",
+                created_at_ms=now,
+                updated_at_ms=now,
+            )
+        )
+        for event_id, stored in (
+            ("evt_id_point", "ups_test"),
+            ("evt_id_key_expanded", "ups_test#1"),
+            ("evt_id_unknown", "ups_missing"),
+        ):
+            session.add(
+                GatewayUsageEventORM(
+                    event_id=event_id,
+                    started_at_ms=now,
+                    completed_at_ms=now + 100,
+                    duration_ms=100,
+                    time_to_first_token_ms=0,
+                    http_status=200,
+                    public_model="flagship",
+                    upstream_model="glm-5.3",
+                    upstream_name=stored,
+                    api_key_id="key_alice",
+                    input_tokens=10,
+                    output_tokens=5,
+                    total_tokens=15,
+                )
+            )
+        session.commit()
+
+    rows = _by_id(client.get("/api/v1/logs").json())
+    assert rows["evt_id_point"]["provider"] == "channel-x"
+    assert rows["evt_id_key_expanded"]["provider"] == "channel-x"
+    assert rows["evt_id_unknown"]["provider"] == "ups_missing"
+    detail = client.get("/api/v1/logs/evt_id_key_expanded").json()
+    assert detail["provider"] == "channel-x"
 
 
 def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessionmaker):

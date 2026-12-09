@@ -12,12 +12,14 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
+from l02_domain.validation import provider_base_id
 from l04_repo.orm import (
     ApiKeyORM,
     GatewayUsageEventORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
+    UpstreamORM,
     UserORM,
 )
 from l04_repo.paging import CappedCount, capped_count, fetch_page
@@ -67,14 +69,20 @@ def _identity_tables_for_rows(
 
 
 def _model_reference_maps(session: Session):
-    """The three small reference tables, read whole exactly like the v1 endpoint."""
+    """The small reference tables, read whole exactly like the v1 endpoint.
+
+    The event's access point is stored as the upstream id ("ups…", and
+    "ups…#seq" when keys expand into several providers), so the page needs the
+    id→name map too to show a channel name instead of an opaque id.
+    """
     upstream_ids_by_name = {row.name: row.id for row in session.scalars(select(UpstreamModelORM))}
     public_ids_by_name = {row.name: row.id for row in session.scalars(select(PublicModelORM))}
     priorities = {
         (row.public_model_id, row.upstream_model_id): row.priority
         for row in session.scalars(select(ModelTargetORM))
     }
-    return upstream_ids_by_name, public_ids_by_name, priorities
+    upstream_names_by_id = {row.id: row.name for row in session.scalars(select(UpstreamORM))}
+    return upstream_ids_by_name, public_ids_by_name, priorities, upstream_names_by_id
 
 
 def _log_page_items(
@@ -88,7 +96,12 @@ def _log_page_items(
         return []
     if identities is None:
         identities = _identity_tables_for_rows(session, rows)
-    upstream_ids_by_name, public_ids_by_name, priorities = _model_reference_maps(session)
+    (
+        upstream_ids_by_name,
+        public_ids_by_name,
+        priorities,
+        upstream_names_by_id,
+    ) = _model_reference_maps(session)
     # Ticket 04: one grouped request_attempts read for the whole page (never N+1).
     attempts_by_key = attempt_summaries(session, [row.correlation_key for row in rows])
     items = []
@@ -106,6 +119,9 @@ def _log_page_items(
                 charge_micro=row.charge_amount_micro,
                 currency=(row.charge_currency or row.cost_currency or ""),
                 attempts=attempts,
+                provider_name=upstream_names_by_id.get(
+                    provider_base_id(row.upstream_name or ""), ""
+                ),
             )
         )
     return items
@@ -121,6 +137,7 @@ def log_item(
     charge_micro: int | None,
     currency: str,
     attempts: AttemptChainSummary | None = None,
+    provider_name: str = "",
 ) -> dict:
     """One record as the UI consumes it; the drawer reuses this exact shape.
 
@@ -161,7 +178,9 @@ def log_item(
         "upstream_model": row.upstream_model,
         "upstream_model_id": upstream_model_id,
         "target_priority": target_priority,
-        "provider": row.upstream_name,
+        # The access point: the channel name when the stored id resolves, else the
+        # stored value verbatim (old rows carried names, key-expanded ones "id#seq").
+        "provider": provider_name or row.upstream_name,
         "user_id": user_id,
         "user_name": user_name,
         "api_key_id": row.api_key_id or "",

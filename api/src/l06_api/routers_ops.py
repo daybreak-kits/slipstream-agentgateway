@@ -13,12 +13,14 @@ from starlette.concurrency import run_in_threadpool
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import Settings, get_settings
+from l02_domain.validation import provider_base_id
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import (
     GatewayUsageEventORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
+    UpstreamORM,
 )
 from l04_repo.paging import capped_count
 from l05_service import auth, log_facts, log_query, log_search, user_tree
@@ -315,6 +317,9 @@ def log_detail(
     attempts = attempt_summaries(session, [row.correlation_key or ""]).get(
         row.correlation_key or ""
     )
+    provider_name = session.scalar(
+        select(UpstreamORM.name).where(UpstreamORM.id == provider_base_id(row.upstream_name or ""))
+    )
     return log_search.log_item(
         row,
         identity=log_facts.identity_of(row.api_key_id, keys_by_id, users_by_id),
@@ -324,6 +329,7 @@ def log_detail(
         charge_micro=row.charge_amount_micro,
         currency=(row.charge_currency or row.cost_currency or ""),
         attempts=attempts,
+        provider_name=provider_name or "",
     )
 
 
