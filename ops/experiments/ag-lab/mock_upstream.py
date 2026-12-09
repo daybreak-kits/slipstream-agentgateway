@@ -235,12 +235,14 @@ def main() -> int:
     global LOG_FILE
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8099)
+    # 默认只绑回环；隔离实验里让容器经宿主机地址访问时传 0.0.0.0（票 123）。
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--log-file", default=None)
     args = parser.parse_args()
     LOG_FILE = args.log_file
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True
-    print(f"mock upstream on 127.0.0.1:{args.port}", flush=True)
+    print(f"mock upstream on {args.host}:{args.port}", flush=True)
     server.serve_forever(poll_interval=0.01)
     return 0
 

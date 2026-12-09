@@ -252,7 +252,8 @@ async function startIsolatedServer() {
     SLIPSTREAM_SECRET_KEY: "responsive-matrix-only",
     SLIPSTREAM_COOKIE_SECURE: "0",
     SLIPSTREAM_AG_BINARY: "",
-    SLIPSTREAM_AG_LLM_PORT: "0",
+    // 默认 0（无真实网关时不需要监听）；接真实数据面时用环境变量覆盖成容器内的 3600。
+    SLIPSTREAM_AG_LLM_PORT: process.env.SLIPSTREAM_AG_LLM_PORT || "0",
   };
   const logFd = fs.openSync(serverLog, "a");
   serverProc = spawn(
@@ -454,10 +455,14 @@ async function seedFixtures(page) {
     throw new MatrixError("创建矩阵测试用户失败 HTTP " + created.status() + "：" + (await created.text()).slice(0, 300));
   }
   const upstreamName = "矩阵上游-" + suffix;
+  // 票 123：默认指向本机死端口（UI 断言不需要上游在线）；接真实数据面时用
+  // W13_MOCK_UPSTREAM_BASE_URL 指向 ops/experiments/ag-lab/mock_upstream.py，
+  // AG 容器经 host.docker.internal 访问 WSL 宿主上的 mock。
+  const upstreamBaseUrl = process.env.W13_MOCK_UPSTREAM_BASE_URL || "http://127.0.0.1:9";
   const upstream = await page.request.post(baseUrl() + "/api/v1/upstreams", {
     data: {
       name: upstreamName,
-      base_url: "http://127.0.0.1:9",
+      base_url: upstreamBaseUrl,
       api_style: "openai_chat",
       api_key: "sk-matrix-" + suffix,
     },
@@ -475,7 +480,6 @@ async function seedFixtures(page) {
 let rolloutSeeded = false;
 async function ensureRolloutSeeded(page, fixtures) {
   if (rolloutSeeded) return;
-  rolloutSeeded = true;
   // 签发密钥会触发配置下发（apply），空库没有公开模型会 502——先保证模型表已播种。
   await ensureModelsSeeded(page, fixtures);
   const suffix = Date.now().toString(36);
@@ -526,6 +530,9 @@ async function ensureRolloutSeeded(page, fixtures) {
     closedKeyName: keyClosed.name || "matrixkeyclosed" + suffix + long,
     closedUsername: closedUser.name,
   };
+  // 播种成功后才置位：中途失败（如造数接口超时）必须让后续调用重试，
+  // 否则 fixtures 缺字段会让整条下游用例级联假失败（票 123）。
+  rolloutSeeded = true;
 }
 
 /* W6 ticket 10：模型表数据惰性播种。「登记模型」入口是 ModelsTable 的空态 CTA——
@@ -534,7 +541,6 @@ async function ensureRolloutSeeded(page, fixtures) {
 let modelsSeeded = false;
 async function ensureModelsSeeded(page, fixtures) {
   if (modelsSeeded) return;
-  modelsSeeded = true;
   const wide = "matrixupstreammodel" + Date.now().toString(36) + "withaverylongunbreakablenameforoverflow";
   const makeModel = async (name, enabled) => {
     const response = await page.request.post(baseUrl() + "/api/v1/upstream-models", {
@@ -569,6 +575,8 @@ async function ensureModelsSeeded(page, fixtures) {
   fixtures.closedUpstreamModelName = closedModel.name;
   fixtures.publicModelName = publicJson.name;
   fixtures.publicModelId = publicJson.id;
+  // 成功后置位；失败必须可重试，否则 publicModelId 永远 undefined（票 123）。
+  modelsSeeded = true;
 }
 
 async function openOverflow(page) {
@@ -823,7 +831,8 @@ async function assertTable(page, width, height, fixtures) {
  * 操作列按钮贴近表格右边缘（≤16px）、关闭行默认置尾。复用票 09 的 table-responsive 与冻结列基建。 */
 async function assertModelsTable(page, width, fixtures, tabKey) {
   await ensureModelsSeeded(page, fixtures);
-  await goto(page, tabKey === "public" ? "/models?tab=public" : "/models");
+  // W11 票82 起 /models 默认落在公开模型页签，上游模型表必须显式带 ?tab=upstream（票 123）。
+  await goto(page, tabKey === "public" ? "/models?tab=public" : "/models?tab=upstream");
   const wrap = page.locator('[data-slot="table-wrap"]').first();
   await wrap.waitFor({ state: "visible", timeout: 8000 });
   const dims = await wrap.evaluate((node) => ({
@@ -1074,31 +1083,39 @@ async function assertDialog(page, width, height) {
 }
 
 async function assertShortViewportDialog(page) {
-  await page.setViewportSize({ width: 375, height: 400 });
-  await goto(page, "/users");
-  await page.getByRole("button", { name: "新建用户" }).first().click();
-  const dialog = page.getByRole("dialog").first();
-  await dialog.waitFor({ state: "visible", timeout: 5000 });
-  await page.waitForTimeout(320);
-  const box = await boxOf(dialog);
-  assertInViewport(box, 375, 400, "375×400 弹窗");
-  const layout = await dialog.evaluate((node) => ({
-    overflowY: getComputedStyle(node).overflowY,
-    scrollHeight: node.scrollHeight,
-    clientHeight: node.clientHeight,
-  }));
-  assert(layout.overflowY === "auto" || layout.overflowY === "scroll", "短视口弹窗不可滚");
-  assert(layout.scrollHeight > layout.clientHeight + 1, "短视口弹窗内容超过高度却没有滚动区");
-  await shot(page, "375x400-dialog-short");
-  await closeOverlay(page);
-  return "375×400 弹窗高 " + Math.round(box.height) + "，可滚（" + layout.scrollHeight + " > " + layout.clientHeight + "）";
+  // 本用例临时把视口压到 375×400；必须恢复，否则后面的 375 用例（抽屉/表格）
+  // 都在 400px 高视口里跑，表格区被挤成 0 高，看起来像产品缺陷（票 123）。
+  const restore = page.viewportSize() ?? { width: 375, height: 667 };
+  try {
+    await page.setViewportSize({ width: 375, height: 400 });
+    await goto(page, "/users");
+    await page.getByRole("button", { name: "新建用户" }).first().click();
+    const dialog = page.getByRole("dialog").first();
+    await dialog.waitFor({ state: "visible", timeout: 5000 });
+    await page.waitForTimeout(320);
+    const box = await boxOf(dialog);
+    assertInViewport(box, 375, 400, "375×400 弹窗");
+    const layout = await dialog.evaluate((node) => ({
+      overflowY: getComputedStyle(node).overflowY,
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+    }));
+    assert(layout.overflowY === "auto" || layout.overflowY === "scroll", "短视口弹窗不可滚");
+    assert(layout.scrollHeight > layout.clientHeight + 1, "短视口弹窗内容超过高度却没有滚动区");
+    await shot(page, "375x400-dialog-short");
+    await closeOverlay(page);
+    return "375×400 弹窗高 " + Math.round(box.height) + "，可滚（" + layout.scrollHeight + " > " + layout.clientHeight + "）";
+  } finally {
+    await page.setViewportSize(restore);
+  }
 }
 
 async function assertDrawer(page, width, height) {
-  await goto(page, "/models");
-  // 「登记模型」是空态 CTA：表里有行（ticket 10 播种后）时改走行内「编辑」，
+  // W11 票82 起 /models 默认落在公开模型页签，抽屉入口在「上游模型」页签（票 123）。
+  await goto(page, "/models?tab=upstream");
+  // 「登记上游模型」是页头主操作：表里有行（ticket 10 播种后）时也可走行内「编辑」，
   // 打开的是同一个 UpstreamModelDrawer，响应式断言等价。
-  const create = page.getByRole("button", { name: "登记模型" }).first();
+  const create = page.getByRole("button", { name: "登记上游模型" }).first();
   let open = create;
   if (!(await visible(create))) {
     open = page.locator("tbody tr").first().getByRole("button", { name: "编辑" }).first();
@@ -1232,17 +1249,31 @@ async function assertPublicModelEdit(page, width, fixtures) {
   //    量三组：变脏字段自身（宽度/高度/位置）、其后策略卡区、更后的成员编排区。
   const rectsOf = () =>
     page.evaluate(() => {
+      // 用内容坐标（视口坐标 + 全部滚动祖先的滚动量）比较：main 与页面内层滚动区
+      // （public-model-page 的 min-h-0 flex-1 overflow-y-auto）都可能因 fill 聚焦而滚动，
+      // 只看视口坐标会把滚动误判成布局位移（票 123）。
       const rect = (slot) => {
         const node = document.querySelector('[data-slot="' + slot + '"]');
         const box = node.getBoundingClientRect();
-        return { x: box.x, y: box.y, w: box.width, h: box.height };
+        let dx = window.scrollX;
+        let dy = window.scrollY;
+        for (let el = node.parentElement; el; el = el.parentElement) {
+          dx += el.scrollLeft || 0;
+          dy += el.scrollTop || 0;
+        }
+        return { x: box.x + dx, y: box.y + dy, w: box.width, h: box.height };
       };
       return { note: rect("field-note"), strategy: rect("strategy-cards"), board: rect("member-board-grid") };
     });
+  // 页面开了平滑滚动时，scrollTop=0 会动画过渡，量测会落在途中（票 123 的假位移）。
   const scrollMainTop = () =>
     page.evaluate(() => {
       const main = document.querySelector("main");
-      if (main) main.scrollTop = 0;
+      if (!main) return;
+      const previous = main.style.scrollBehavior;
+      main.style.scrollBehavior = "auto";
+      main.scrollTop = 0;
+      main.style.scrollBehavior = previous;
     });
   await scrollMainTop();
   await page.waitForTimeout(150);
@@ -1305,7 +1336,8 @@ async function assertPublicModelSaveRollback(page, fixtures) {
 
   await page.getByRole("button", { name: "撤销备注" }).click();
   const unique = "矩阵公开模型改名" + Date.now().toString(36);
-  await page.getByLabel("名称", { exact: true }).fill(unique);
+  // 必填字段标签会跟一个「*」（field.tsx RequiredMark），exact:true 匹配不到。
+  await page.getByLabel(/^名称/).fill(unique);
   await saveBtn.click();
   const nameDirtyField = page.locator('[data-slot="field-name"] [data-slot="dirty-field"]');
   await page.waitForFunction(
@@ -1333,7 +1365,6 @@ async function assertPublicModelSaveRollback(page, fixtures) {
 let flowSeeded = false;
 async function ensureFlowSeeded(page, fixtures) {
   if (flowSeeded) return;
-  flowSeeded = true;
   void fixtures;
   const serverDirs = [path.join(OUT, "server"), path.join(path.dirname(OUT), "server")];
   const serverDir = serverDirs.find((dir) => fs.existsSync(dir));
@@ -1413,6 +1444,7 @@ async function ensureFlowSeeded(page, fixtures) {
   if (result.status !== 0) {
     throw new MatrixError("分流播种失败：" + (result.stderr || result.stdout || "").slice(0, 400));
   }
+  flowSeeded = true;
 }
 
 /* W6 ticket 17：分流搜索专项——页头入口、无独立请求链路面板、无「已隐藏」芯片块、
@@ -1980,12 +2012,14 @@ async function main() {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const text = message.text();
+    // 票 123：404 之类资源消息必须带 URL 才能判断是产品资源还是浏览器噪声。
+    const url = message.location()?.url || "";
     if (text.includes("Download the React DevTools") || text.includes("ResizeObserver loop")) return;
     if (text.includes("401") || text.includes("Unauthorized")) return;
     // 网络层资源消息不算 console 回归：错误治理（ticket 07）把 5xx 呈现为页面内联
     // 错误/通知中心，public-edit.regression 会真实触发一次模拟 500（与上方 401 排除同因）。
     if (/Failed to load resource/.test(text) && /status of 5\d\d/.test(text)) return;
-    consoleErrors.push(text);
+    consoleErrors.push(url ? text + " @ " + url : text);
   });
   page.on("pageerror", (error) => consoleErrors.push("pageerror: " + String(error)));
   let fixtures = null;
