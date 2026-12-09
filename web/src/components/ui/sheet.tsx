@@ -109,10 +109,10 @@ const SheetContent = React.forwardRef<
         <SheetOverlay />
         <SheetPrimitive.Content
           ref={ref}
-          data-slot="modal-layer"
           onCloseAutoFocus={handleCloseAutoFocus}
           className={cn(sheetVariants({ side, size }), className)}
           {...props}
+          data-layer="modal"
         >
           {showCloseButton && (
             <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-secondary">

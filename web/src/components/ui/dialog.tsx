@@ -124,7 +124,6 @@ const DialogContent = React.forwardRef<
         <DialogPrimitive.Content
           ref={setContentRef}
           aria-modal="true"
-          data-slot="modal-layer"
           onCloseAutoFocus={handleCloseAutoFocus}
           onOpenAutoFocus={handleOpenAutoFocus}
           onKeyDown={handleKeyDown}
@@ -140,6 +139,7 @@ const DialogContent = React.forwardRef<
             className,
           )}
           {...props}
+          data-layer="modal"
         >
           {children}
           {showCloseButton && (

@@ -592,11 +592,14 @@
    基础层级是 dropdown 40 < overlay 50 < modal 60，弹窗打开时浮层会被遮罩拦住点击（W6 实测）。
    打开弹窗期间把这些浮层整体抬到 tooltip 档（80），层级表本身不变；浮层原语自带
    data-slot="floating-layer"，新增浮层必须带上，否则会掉回 dropdown 档。
-   弹窗按 data-slot="modal-layer" 认（dialog.tsx / alert-dialog.tsx / sheet.tsx 三处）：
+   弹窗按 data-layer="modal" 认（dialog.tsx / alert-dialog.tsx / sheet.tsx 三处），且这个属性
+   写在 {...props} 之后：data-slot 是调用方的测试钩子，会被调用方覆盖——2026-12-09 上游模型抽屉
+   传了 data-slot="upstream-model-drawer"，把 modal-layer 冲掉，抽屉里的下拉掉回 40 被遮罩挡住，
+   这就是「点类型下拉没有菜单」的根因。
    不能用 [role="dialog"]——Radix 的气泡内容也带 role="dialog"，按 role 选会把页面级的
    日期选择/气泡一起抬到 80，弹层层级就跟层级表对不上了。
    放在 layer 之外，保证盖过组件上的 z-[var(--z-dropdown)] 工具类。 */
-body:has([data-slot="modal-layer"]) [data-slot="floating-layer"] {
+body:has([data-layer="modal"]) [data-slot="floating-layer"] {
   z-index: var(--z-tooltip);
 }
 

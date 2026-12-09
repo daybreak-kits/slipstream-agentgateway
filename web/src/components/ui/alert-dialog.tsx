@@ -90,7 +90,6 @@ const AlertDialogContent = React.forwardRef<
       <AlertDialogPrimitive.Content
         ref={setContentRef}
         aria-modal="true"
-        data-slot="modal-layer"
         onCloseAutoFocus={handleCloseAutoFocus}
         onOpenAutoFocus={handleOpenAutoFocus}
         className={cn(
@@ -98,6 +97,7 @@ const AlertDialogContent = React.forwardRef<
           className,
         )}
         {...props}
+        data-layer="modal"
       />
     </AlertDialogPortal>
   );
