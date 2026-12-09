@@ -35,7 +35,8 @@ AG 的 `request.body`/`response.body` 是**字符串**；可用 `json()` 解析�
 - 体：`toJson(json(request.body).with(b, ...))` 组装；嵌套路径用嵌套 `with`。
 - 顺序：界面行序 = 编译后应用顺序；同段内后行可引用前行结果。
 - `regex_replace` 两侧都编译成 CEL 的 `regexReplaceAll(<ref>, <regex>, <replacement>)`：`regex` 按正则解释、不做固定子串匹配，也不存在「只认预置模式」的降级分支；存储里 `regex` 与 `replacement` 是两个独立字段。
-- 条件：进入 `transformations.conditional[]`，**无条件兜底项必须在末位**（AG 硬要求）。
+- 条件：进入 `transformations.conditional[]`，门控键是 `condition`（`predicate` 被静默忽略，条目会在每个请求上生效），**无条件兜底项必须在末位**（AG 硬要求）。
+- 条件字段的纯数字段是整数下标：`messages.0.role` 编译成 `json(request.body)["messages"][0]["role"]`。动作路径不能带下标（CEL 没有下标赋值），保存时 422 拒绝，把下标放进条件字段判断。
 
 ## 4. 不变量
 

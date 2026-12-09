@@ -4474,14 +4474,14 @@ check("全局改写规则（票 124）：卡片入口、二选一提示、混用
   const helpers = read("src/components/governance/gateway-policies/helpers.ts");
   includesAll(
     helpers,
-    ["把无条件行搬到模型级改写动作", "把条件行拆成另一次配置"],
-    "混用拦截的两种修法",
+    ["把无条件行改到模型级改写动作", "这里只保留条件行"],
+    "混用拦截的修法",
   );
   const transforms = read("../api/src/l03_adapters/agentgateway/transforms.py");
   includesAll(
     transforms,
-    ["网关策略 › 流量策略 › 全局改写规则"],
-    "上游 conditional/response_body 校验文案指引入口",
+    ["把无条件行改到模型级改写动作", "网关策略 › 流量策略 › 全局改写规则"],
+    "上游校验文案与前端同一条修法，并指引入口",
   );
   const adapter = read("../api/src/l03_adapters/agentgateway/adapter.py");
   includesAll(

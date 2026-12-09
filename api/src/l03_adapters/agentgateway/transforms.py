@@ -25,8 +25,8 @@ STREAM_NOTE = "response_body rows apply to non-streaming requests only (contract
 #: One wording for the request/response vs conditional conflict (web card + adapter).
 GLOBAL_ENTRY_PATH = "网关策略 › 流量策略 › 全局改写规则"
 GLOBAL_MIX_MESSAGE = (
-    "AG 1.7 的 llm.policies.transformations 不能同时包含 request/response 与 conditional："
-    "请把无条件行搬到模型级改写动作，或只保留条件行（把无条件行移出这份全局配置）"
+    "AG 1.8 的 llm.policies.transformations 是 untagged enum，条件行与无条件行只能二选一："
+    "请把无条件行改到模型级改写动作（上游渠道 › 改写规则），这里只保留条件行"
 )
 
 
@@ -68,7 +68,7 @@ def _body_ref(path: str, root: str = "b") -> str:
 def _guard_body_path(path: str) -> None:
     """Refuse to compile list-index writes: AG's CEL has no index assignment.
 
-    Live probe (ticket 124, AG 1.7.0): merging into a list fails at runtime with
+    Live probe (ticket 124, AG 1.8.0): merging into a list fails at runtime with
     "Cannot use value as list index: String(...)" / "Unexpected type: got 'list',
     want 'map'", and --validate-only accepts both. Only a content-matched
     list.map(m, ...) rewrite compiles, and it cannot target one position, so an
@@ -79,10 +79,12 @@ def _guard_body_path(path: str) -> None:
 
 
 def _merge_expr(path: str, value_cel: str) -> str:
-    """Nested merge for a.b.0.c -> b.merge({"a": b["a"].merge({"b": b["a"]["b"].merge({"0": v})})}).
+    """Nested merge for a.b.c -> b.merge({"a": b["a"].merge({"b": v})}).
 
-    CEL's map.merge takes a MAP argument (cel-functions.md), not a key/value
-    pair, so the argument must be a map literal.
+    A path with a list index never reaches this function: _guard_body_path
+    rejects it because CEL has no index assignment. CEL's map.merge takes a MAP
+    argument (cel-functions.md), not a key/value pair, so the argument must be a
+    map literal.
     """
     parts = _ref_parts(path)
     if not parts:
@@ -288,7 +290,7 @@ def compile_transforms(spec: TransformsSpec) -> dict:
                 entry_ops: dict = _merge_header_ops([_header_rule_ops(rule, phase)])
             else:
                 entry_ops = {"body": _body_expression((rule,), phase)}
-            # AG 1.7 gates a conditional entry on `condition`; an unknown key
+            # AG 1.8 gates a conditional entry on `condition`; an unknown key
             # (the previous `predicate`) is dropped and the entry runs on every
             # request. Probed on the pinned binary: condition=false skips,
             # condition=true applies, predicate=false still applies.

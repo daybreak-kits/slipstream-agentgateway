@@ -447,7 +447,7 @@ def test_global_transformations_can_carry_conditional_rows():
     )
     cfg = render_config(_ir(policies=PoliciesSpec(global_transformations=spec)), 3600)
     transformations = cfg["llm"]["policies"]["transformations"]
-    # AG 1.7 只认 condition 作为条件策略的门控键（predicate 被静默忽略，票 124 实测）。
+    # AG 1.8 只认 condition 作为条件策略的门控键（predicate 被静默忽略，票 124 实测）。
     assert transformations["conditional"][0]["condition"] == 'request.headers["x-b"] == "on"'
     assert "response" not in transformations
     assert cfg["llm"]["models"][0]["responseHeaders"]["remove"] == ["server", "x-powered-by"]

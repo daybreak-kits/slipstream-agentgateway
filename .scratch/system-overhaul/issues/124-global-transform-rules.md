@@ -112,3 +112,19 @@
 - 没有逐点操作 playground 页面：真机请求直接经 3700 基座网关端口发出（与 playground 同一条网关路径），上游 mock 收到的值作证。
 - 只在钉住的 AG 1.7 二进制上验证，1.8 语义未测。
 - 临时上游、模型与连接密钥已删，全局规则已清空（配置 version 21）；之后若有人在 3700 上另配规则，以那时的配置为准。
+
+## 两轴评审后的补记（2026-12-10 03:00，主会话）
+
+评审（Standards + Spec 两轴只读）指出的事实与处理：
+
+1. **版本标注错了**：`transforms.py` 注释与上面回执写「AG 1.7.0 实测」，实际探针二进制 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 是 **1.8.0**（`--version` 直读，sha256 `77a6d6e8…`，与登记文件的 `909b93dc…` 不符，二进制 gitignored 被换过）。仓库在 `377033d w10(ag18)` 已升 1.8，1.7 未再实测。注释与代码里的版本标注已改 1.8；`ag_1_7_full_config.yaml` 的文件名是历史遗留，未改名。
+2. **契约门禁是红的**：黄金样本仍写 `predicate`（`api/tests/contract/fixtures/ag_1_7_full_config.yaml:154`），`api/tests/integration/test_api.py:84` 仍断言 `["predicate"]`。已重生成黄金样本（diff 仅 1 行）并把断言改成 `condition`；这两项是 `2663819` 之后就存在的 `backend-pytest` 失败，回执里「契约门禁通过」当时只跑了 `gen_ts.py --check`，没有跑 pytest。
+3. **混用修法前后端不一致**：前端说「把条件行拆成另一次配置」，后端说「只保留条件行」。实际上模型级不接受条件行、全局只有一个 `transformations`，所以「另一次配置」不成立。两侧统一成唯一可行修法（把无条件行改到模型级，全局只留条件行），`check-ui-foundation` 12b 现在同时断言前端与后端这条字符串。
+4. **卡片描述漏限制**：`policies-tab.tsx` 的卡片描述补上「动作只能落在顶层或对象字段，数组下标只能放进条件字段」。
+5. **单测补齐**：新增 `test_condition_index_segments_are_integers_anywhere_in_the_path`，覆盖 `a.1.b` 与首段数字 `0.role`。
+6. **失效注释**：`_merge_expr` 的示例仍写 `a.b.0.c`，而 `_guard_body_path` 已让这种路径走不到；改成无下标示例并说明原因。
+7. **规格第 7 块跟裁定**：`spec-w13-rectify-2026-12-09.md` 的「隔离站点改用假适配器启动」改成「跑真实数据面 + 一个上游指向 `mock_upstream.py`」（维护者 2026-12-10 m31307 已批）。
+8. **日志渠道名**：Spec 轴担心对客户泄露，实际由 `MoneyVisibilityMiddleware` 统一按 `upstreams:read` 删键（`field_filter.UPSTREAM_FIELD_NAMES` 含 `provider`）；补了回归用例证明客户拿不到键，管理员仍拿得到。
+9. 决策落 ADR-058（门控键、整数下标、动作路径拒绝、二选一唯一修法、渠道名按 ADR-044）。
+
+未处理（留作已知）：`GlobalRulesField` 用 `useState` 初始化、服务端回填后本地不同步（目前重挂靠 `key`）；`document.ts` 的 `sectionKind()` 与 `TRANSFORM_SECTIONS[].kind` 重复；`EMPTY_DOCUMENT` 两份；路径语法不转义（对象键字面量 `"0"` 或含点不可寻址）。

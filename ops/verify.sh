@@ -24,6 +24,12 @@ API_DIR="$ROOT/api"
 WEB_DIR="$ROOT/web"
 PINNED_AG="$ROOT/ops/experiments/ag-lab/bin-e14/agentgateway.exe"
 
+# This shell is MSYS: the pinned binary and python are Windows programs, so
+# AG_BINARY must be handed over as C:/... instead of /c/... (ticket 115).
+to_win_path() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+
 usage() {
   cat <<'USAGE'
 用法：ops/verify.sh [--fast | --full] [--perf] [--report-only]
@@ -224,6 +230,9 @@ if [ "$MODE" = full ]; then
     AG_BINARY_PATH="$PINNED_AG"
   fi
   if [ -n "$AG_BINARY_PATH" ]; then
+    AG_BINARY_PATH="$(to_win_path "$AG_BINARY_PATH")"
+  fi
+  if [ -n "$AG_BINARY_PATH" ]; then
     RUN_PLAN+=(backend-binary-tests backend-real-gateway-contract)
   else
     SKIP_ROWS+=("backend-binary-tests|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
@@ -236,6 +245,9 @@ if [ "$SAW_PERF" -eq 1 ]; then
   RUN_PLAN+=(backend-perf-baseline)
   if [ -z "$AG_BINARY_PATH" ]; then
     AG_BINARY_PATH="${AG_BINARY:-}"
+    if [ -n "$AG_BINARY_PATH" ]; then
+      AG_BINARY_PATH="$(to_win_path "$AG_BINARY_PATH")"
+    fi
   fi
 fi
 

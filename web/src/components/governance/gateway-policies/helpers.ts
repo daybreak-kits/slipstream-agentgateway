@@ -106,7 +106,7 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
       return "健康驱逐：restore_health 必须是 >= 0 的整数。";
     }
   }
-  // 全局改写规则：AG 1.7 的 llm.policies.transformations 是 untagged enum，条件行与
+  // 全局改写规则：AG 1.8 的 llm.policies.transformations 是 untagged enum，条件行与
   // 无条件行只能二选一；行内问题也在这里拦下，错误指明段名与行号（与后端 422 同规则）。
   const globalRules = config.transformations?.global_rules ?? null;
   if (globalRules) {
@@ -114,7 +114,7 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
     if (globalRulesMixed(document)) {
       return (
         "全局改写规则：条件规则与非条件规则不能同时保存。" +
-        "两种修法：把无条件行搬到模型级改写动作；或把条件行拆成另一次配置。"
+        "把无条件行改到模型级改写动作（上游渠道 › 改写规则），这里只保留条件行。"
       );
     }
     const issue = documentIssues(document)[0];

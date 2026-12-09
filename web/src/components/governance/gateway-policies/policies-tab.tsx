@@ -70,16 +70,15 @@ function GlobalRulesField({
     return (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-2xs text-faint">
-          尚未配置：不下发 llm.policies.transformations。上游模型级改写表达不了的条件规则、响应体规则放在这里。
+          尚未配置：不下发
+          llm.policies.transformations。上游模型级改写表达不了的条件规则、响应体规则放在这里。
         </span>
         <Button
           variant="secondary"
           size="sm"
           disabled={disabled}
           title={
-            disabled
-              ? "基座网关不支持改写策略，不能配置全局改写规则"
-              : "打开编辑器，填行后才下发"
+            disabled ? "基座网关不支持改写策略，不能配置全局改写规则" : "打开编辑器，填行后才下发"
           }
           onClick={() => {
             setDocument(documentFromRules(null));
@@ -523,7 +522,7 @@ export function PoliciesTab({
 
           <SectionCard
             title="全局改写规则"
-            description="作用于全部模型（llm.policies.transformations）。条件规则与非条件规则只能二选一；响应体规则只对非流式请求生效。"
+            description="作用于全部模型（llm.policies.transformations）。条件规则与非条件规则只能二选一；动作只能落在顶层或对象字段，数组下标只能放进条件字段（如 messages.0.role）；响应体规则只对非流式请求生效。"
             actions={<CapabilityBadge capability={caps.transformations} />}
           >
             <GlobalRulesField
@@ -902,7 +901,9 @@ export function PoliciesTab({
                 <Chips items={config.transformations.protected_request_headers} />
               </Fact>
               <Fact label="全局改写规则">
-                <span className="font-mono">{describeGlobalRules(config.transformations.global_rules)}</span>
+                <span className="font-mono">
+                  {describeGlobalRules(config.transformations.global_rules)}
+                </span>
               </Fact>
               <Fact label="允许改写的 body 路径">
                 <span className="font-mono">

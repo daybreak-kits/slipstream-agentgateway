@@ -151,7 +151,7 @@ llm:
             - messages
     transformations:
       conditional:
-        - predicate: "request.headers[\"x-mode\"] == \"golden\""
+        - condition: "request.headers[\"x-mode\"] == \"golden\""
           request:
             set:
               x-tenant: "\"golden\""

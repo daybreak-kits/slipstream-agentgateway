@@ -743,35 +743,35 @@ export function TransformsDocumentEditor({
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
-          <p className="max-w-3xl text-2xs text-faint">
-            四段改写共用同一套动作词表（ADR-009），动作值仍是英文 wire
-            枚举，界面只做中文展示。同段顺序即生效顺序；
-            无条件规则必须排在末位。空白占位行不参与预览/保存校验，保存前自动过滤。
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup
-              type="single"
-              variant="secondary"
-              size="sm"
-              value={view}
-              onValueChange={(next) => {
-                if (next === "visual" || next === "json") changeView(next);
-              }}
-              aria-label="编辑方式"
-            >
-              <ToggleGroupItem value="visual" aria-label="可视化编辑">
-                可视化
-              </ToggleGroupItem>
-              <ToggleGroupItem value="json" aria-label="JSON 编辑">
-                JSON
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <span className="text-2xs text-faint">
-              {view === "json"
-                ? "JSON 合法时立即同步到同一份规则文档；非法只提示，不覆盖已加载文档。"
-                : "可视化与 JSON 共用同一份规则文档，切换视图不丢未保存状态。"}
-            </span>
-          </div>
+      <p className="max-w-3xl text-2xs text-faint">
+        四段改写共用同一套动作词表（ADR-009），动作值仍是英文 wire
+        枚举，界面只做中文展示。同段顺序即生效顺序；
+        无条件规则必须排在末位。空白占位行不参与预览/保存校验，保存前自动过滤。
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <ToggleGroup
+          type="single"
+          variant="secondary"
+          size="sm"
+          value={view}
+          onValueChange={(next) => {
+            if (next === "visual" || next === "json") changeView(next);
+          }}
+          aria-label="编辑方式"
+        >
+          <ToggleGroupItem value="visual" aria-label="可视化编辑">
+            可视化
+          </ToggleGroupItem>
+          <ToggleGroupItem value="json" aria-label="JSON 编辑">
+            JSON
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <span className="text-2xs text-faint">
+          {view === "json"
+            ? "JSON 合法时立即同步到同一份规则文档；非法只提示，不覆盖已加载文档。"
+            : "可视化与 JSON 共用同一份规则文档，切换视图不丢未保存状态。"}
+        </span>
+      </div>
       {issues.length > 0 && (
         <Alert variant="destructive">
           <AlertDescription>
@@ -901,7 +901,6 @@ export function TransformsDocumentEditor({
     </fieldset>
   );
 }
-
 
 export function TransformsEditor({
   upstreamId,

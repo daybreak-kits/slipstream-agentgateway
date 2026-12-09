@@ -52,7 +52,6 @@ export interface LogColumnSpec {
   latencyAll?: AllSamplesLatencyOut;
 }
 
-
 /**
  * 日志列表列定义（W13 票 102）：
  * - 排序交给 DataTable 的服务端排序（paging.sort/sortableColumns），列头只给文案；
@@ -76,9 +75,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         const openable = status >= 400 || resultKindLabel(item.result_kind) !== "";
         return (
           <div className="min-w-0 whitespace-nowrap">
-            <p className="tnum text-2sm text-body">
-              {formatDateTime(item.started_at_ms, mode)}
-            </p>
+            <p className="tnum text-2sm text-body">{formatDateTime(item.started_at_ms, mode)}</p>
             <p>
               {openable ? (
                 <Button
@@ -303,25 +300,23 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     });
   }
 
-  columns.push(
-    {
-      id: "actions",
-      header: "查看详情",
-      enableSorting: false,
-      meta: { sticky: "right" },
-      cell: ({ row }) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={"查看 " + row.original.event_id + " 详情"}
-          onClick={() => onOpen(row.original)}
-        >
-          <ACTION_ICONS.view className="h-3.5 w-3.5" />
-          详情
-        </Button>
-      ),
-    },
-  );
+  columns.push({
+    id: "actions",
+    header: "查看详情",
+    enableSorting: false,
+    meta: { sticky: "right" },
+    cell: ({ row }) => (
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={"查看 " + row.original.event_id + " 详情"}
+        onClick={() => onOpen(row.original)}
+      >
+        <ACTION_ICONS.view className="h-3.5 w-3.5" />
+        详情
+      </Button>
+    ),
+  });
 
   return columns;
 }

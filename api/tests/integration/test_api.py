@@ -81,7 +81,7 @@ def test_upstream_transforms_put_get_preview(client, engine_and_sessionmaker):
     assert preview.status_code == 200
     body = preview.json()
     assert body["after"]["request"]["set"] == {"x-trace": '"slip"'}
-    assert body["after"]["conditional"][0]["predicate"].startswith("json(request.body)")
+    assert body["after"]["conditional"][0]["condition"].startswith("json(request.body)")
     assert body["skipped"] == []
     assert isinstance(body["notes"], list)
 

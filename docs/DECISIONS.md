@@ -1422,3 +1422,19 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 4. **门禁**：`check-dashboard-date-guard.mjs` 断言默认 24h 与三个预设的边界；`check-ui-foundation.mjs` 断言页签 manual 激活、IconButton 三档与裸 button 例外清单。
 
 **后果**：浏览器时区 ≠ 报表时区时，卡片与趋势仍可能有跨时区偏差，属于已知的展示层近似，需要时改为前端把 `range` 直接交给 overview 解析。
+
+## ADR-058 全局改写规则：门控键是 condition，动作路径不接受数组下标
+
+- 状态：已实施（2026-12-10，票 124）
+
+**背景**：票 124 补「全局改写规则」入口（决策见 ADR-053 的整改排期）。落地时实测钉住的基座网关二进制（`--version` = 1.8.0）与 `ops/experiments/ag-lab/schema-config.json`（`condition` 出现 9 次、`predicate` 0 次）：`llm.policies.transformations.conditional[]` 的门控键是 `condition`，写成 `predicate` 会被静默忽略，条目退化成对每个请求都生效。另外两个坑：条件里的 `messages.0.role` 若编译成 `["messages"]["0"]["role"]` 永不命中（CEL 数组要整数下标）；动作路径写 `messages.0.role` 运行期 503（CEL 没有下标赋值），只有对整段列表 `map` 才编得过，且会连带改同值元素。
+
+**决策**：
+
+1. **门控键固定 `condition`**：仓库不再生成 `predicate`；黄金样本 `api/tests/contract/fixtures/ag_1_7_full_config.yaml` 同步（文件名是 1.7 时代遗留，内容随当前渲染，未改名以免动契约路径）。
+2. **条件字段的纯数字段编译成整数下标**：`messages.0.role` → `json(request.body)["messages"][0]["role"]`，出现位置不限（`a.1.b`、首段 `0.role` 同样处理）。
+3. **动作路径含下标保存期拒绝**（`BODY_INDEX_UNSUPPORTED`，422）：文案指路「把下标放进条件字段判断，动作落在顶层或对象字段」，不再等到运行期 503。
+4. **全局配置只能二选一**：`llm.policies.transformations` 是 untagged enum，无条件行与条件行不能同时保存。唯一可行修法是把无条件行改到模型级改写动作（上游渠道 › 改写规则），全局只保留条件行；卡片描述、前端拦截文案、后端 422 用同一句话，门禁同时断言两侧字符串。
+5. **渠道名仍按 ADR-044 决策 4 / ADR-016 修订**：日志行的 `provider` 对没有 `upstreams:read` 的调用方由响应过滤器删键（缺键，不是 null），列表与详情一致；新增回归用例 `test_log_provider_is_absent_without_upstreams_read`。
+
+**后果**：AG 1.7 没有再实测（仓库在 `377033d` 已升级到 1.8；磁盘上 `bin-e14/agentgateway.exe` 的 sha256 与登记文件里的 `909b93dc…` 不符，是被换过的 1.8.0 二进制）。若将来回退 1.7，`condition` 键必须重新验证。条件行只能写进全局配置，模型级仍拒绝条件。

@@ -190,6 +190,26 @@ def test_condition_list_index_is_integer():
     assert predicate == 'json(request.body)["messages"][0]["role"] == "developer"'
 
 
+def test_condition_index_segments_are_integers_anywhere_in_the_path():
+    """A digit-only segment is a list index wherever it sits, including first."""
+
+    def predicate_for(field: str) -> str:
+        payload = {
+            "request_body": [
+                {
+                    "op": "update",
+                    "path": "temperature",
+                    "value": "0.2",
+                    "conditions": [{"field": field, "mode": "full", "value": "x"}],
+                }
+            ]
+        }
+        return _compile(payload)["conditional"][0]["condition"]
+
+    assert predicate_for("a.1.b") == 'json(request.body)["a"][1]["b"] == "x"'
+    assert predicate_for("0.role") == 'json(request.body)[0]["role"] == "x"'
+
+
 def test_body_list_index_action_rejected():
     """No AG CEL form updates one list position; reject instead of a runtime 503."""
     with pytest.raises(ValueError) as excinfo:

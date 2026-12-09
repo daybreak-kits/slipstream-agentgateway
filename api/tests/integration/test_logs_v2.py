@@ -255,6 +255,59 @@ def test_log_provider_shows_channel_name_not_the_stored_access_point_id(
     assert detail["provider"] == "channel-x"
 
 
+def test_log_provider_is_absent_without_upstreams_read(client, engine_and_sessionmaker):
+    """ADR-044 decision 4 / ADR-016: a channel name is an upstream fact.
+
+    The response filter drops the key (absence, not null), so a caller that may
+    read its own logs still never learns which channel answered.
+    """
+    _, factory = engine_and_sessionmaker
+    _seed_logs(factory)
+    now = now_ms()
+    with factory() as session:
+        session.add(
+            UpstreamORM(
+                id="ups_perm",
+                name="channel-secret",
+                base_url="https://upstream.example/v1",
+                api_style="openai_chat",
+                created_at_ms=now,
+                updated_at_ms=now,
+            )
+        )
+        session.add(
+            GatewayUsageEventORM(
+                event_id="evt_perm_provider",
+                started_at_ms=now + 10_000,
+                completed_at_ms=now + 10_100,
+                duration_ms=100,
+                time_to_first_token_ms=0,
+                http_status=200,
+                public_model="flagship",
+                upstream_model="glm-5.3",
+                upstream_name="ups_perm",
+                api_key_id="key_alice",
+                input_tokens=10,
+                output_tokens=5,
+                total_tokens=15,
+                charge_user_id="usr_log_provider",
+            )
+        )
+        session.commit()
+
+    customer = _custom_role_browser(
+        client, factory, ["logs:read"], "仅日志渠道", user_id="usr_log_provider"
+    )
+    row = _by_id(customer.get("/api/v1/logs").json())["evt_perm_provider"]
+    assert "provider" not in row
+    assert "channel-secret" not in json.dumps(row, ensure_ascii=False)
+    detail = customer.get("/api/v1/logs/evt_perm_provider").json()
+    assert "provider" not in detail
+
+    admin_row = _by_id(client.get("/api/v1/logs").json())["evt_perm_provider"]
+    assert admin_row["provider"] == "channel-secret"
+
+
 def test_log_query_tokens_filter_and_report_bad_syntax(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
