@@ -353,3 +353,32 @@ describe("票 81：例外页保持整页滚动", () => {
     expect(jsxElements(detail, "DataTable").some((table) => hasProp(table, "fill"))).toBe(false);
   });
 });
+
+describe("使用日志：筛选区按份数分栏，列设置并入第二行操作组", () => {
+  const text = read("./logs.tsx");
+
+  it("第一行 6 份：时间范围 2 份、4 个下拉各 1 份，窄屏两列换行", () => {
+    expect(text).toContain('className="grid grid-cols-2 gap-3 lg:grid-cols-6"');
+    expect(text).toContain('className="col-span-2 w-full [&>button]:w-full"');
+    expect(text).not.toContain('className="w-44"');
+  });
+
+  it("第二行关键词弹性占满（≤48em），操作组靠右吃满同一份卡片内宽", () => {
+    expect(text).toContain('className="ml-auto flex flex-wrap items-center gap-2"');
+    expect(text).toContain('"h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs"');
+  });
+
+  it("列设置入口落在第二行按钮组末尾，由 DataTable portal 渲染", () => {
+    const columnSettingsAt = text.indexOf('id="logs-column-settings"');
+    const refreshAt = text.indexOf('"正在拉取…" : "刷新"');
+    expect(columnSettingsAt).toBeGreaterThan(refreshAt);
+    expect(text).toContain('columnSettingsPortal="logs-column-settings"');
+  });
+
+  it("页面上不再出现回流说明与上次回流时间（拉取结果改走 toast）", () => {
+    expect(text).not.toContain("回流");
+    expect(text).not.toContain("LogsPullNote");
+    expect(text).toContain("toast.success");
+    expect(text).toContain("toast.warning");
+  });
+});

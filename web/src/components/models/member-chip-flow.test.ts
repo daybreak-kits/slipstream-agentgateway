@@ -1,8 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { CandidatePublicStateMark } from "./member-chip-flow";
+import { CandidatePublicStateMark, MemberChipFlow } from "./member-chip-flow";
 
 /**
  * W11 票83：成员候选面板的「是否对外」标识。
@@ -54,5 +55,89 @@ describe("CandidatePublicStateMark", () => {
     expect(html).toContain(MARK.gray);
     expect(html).not.toContain(MARK.green);
     expect(html).toContain("不能判断外部能否直接调用它");
+  });
+});
+
+/**
+ * 已选成员表格形态（用户反馈：行间留白让每行像按钮，应该是一张表）：
+ * 整张表只有外层一圈 rounded-card + border，行与行之间只有一条 border-t（divide-y），
+ * 行内不再自带边框/圆角/外边距/独立底色；窄屏仍是隐藏表头的卡片式堆叠。
+ */
+const flowMembers = [
+  { upstream_model_id: "um_01", priority: "1", weight: "2", when: "" },
+  { upstream_model_id: "um_02", priority: "2", weight: "1", when: "" },
+];
+const flowFallback = new Map([
+  ["um_01", "zai-01/glm-5.3"],
+  ["um_02", "zai-01/glm-5.3-flash"],
+]);
+
+// 成员表头用 useUpstreams 读页面级 ["upstreams"] 缓存，渲染壳需要 QueryClient。
+const flowQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function renderFlow(): string {
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: flowQueryClient },
+      createElement(MemberChipFlow, {
+        members: flowMembers,
+        fallbackNames: flowFallback,
+        mode: "failover" as const,
+        onChange: () => undefined,
+        // 候选列表首屏由服务端分页拉取：静态渲染不跑 effect，这里只需给个可调用的 load。
+        load: async () => ({ items: [], total: 0, total_capped: false, next_offset: null }),
+      }),
+    ),
+  );
+}
+
+/** 取指定 data-slot 的 <div> 开标签（含 class），用来断言行/容器各自的样式契约。 */
+function openTags(html: string, slot: string): string[] {
+  return [...html.matchAll(new RegExp('<div[^>]*data-slot="' + slot + '"[^>]*>', "g"))].map(
+    (match) => match[0],
+  );
+}
+
+describe("MemberChipFlow 已选成员：一张连续表格", () => {
+  it("只有一个表格容器，外框是 rounded-card + border", () => {
+    const html = renderFlow();
+    const tables = openTags(html, "member-table");
+    expect(tables).toHaveLength(1);
+    expect(tables[0]).toContain("rounded-card");
+    expect(tables[0]).toContain("border border-border");
+    expect(html.match(/rounded-card/g) ?? []).toHaveLength(1);
+  });
+
+  it("行内没有边框、圆角、外边距与独立底色（不再像一排按钮）", () => {
+    const html = renderFlow();
+    const rows = openTags(html, "member-row");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).not.toMatch(/\bmb-\d/);
+      expect(row).not.toContain("rounded");
+      expect(row).not.toMatch(/\bborder(?:-[a-z]+)?\b/);
+      expect(row).not.toContain("bg-surface");
+    }
+  });
+
+  it("行间由表体 divide-y 画分隔线，表头自带下边框", () => {
+    const html = renderFlow();
+    const body = openTags(html, "member-table-body");
+    expect(body).toHaveLength(1);
+    expect(body[0]).toContain("divide-y");
+    const head = openTags(html, "member-table-head");
+    expect(head).toHaveLength(1);
+    expect(head[0]).toContain("border-b border-border");
+    // 窄屏隐藏表头，行内 CellLabel 补字段名（lg 起才恢复表头）。
+    expect(head[0]).toContain("hidden");
+    expect(head[0]).toContain("lg:grid");
+  });
+
+  it("表头列名沿用既有叫法，不新造", () => {
+    const html = renderFlow();
+    for (const label of ["展开", "优先级", "权重", "条件", "成员 / 上游"]) {
+      expect(html).toContain(">" + label + "<");
+    }
   });
 });

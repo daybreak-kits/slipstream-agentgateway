@@ -284,16 +284,29 @@ check(
       "z-index",
     );
     expect(!css.includes("--z-popover"), "z-popover 已按规范 5.4 改名 --z-dropdown");
-    expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-slot=\"modal-layer\" 认（Radix 气泡内容也带 role=dialog）");
+    expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-layer=\"modal\" 认（Radix 气泡内容也带 role=dialog）");
     // 弹窗内浮层（W6 实测被遮罩拦点击）：Radix 把这些浮层 Portal 到 body，
     // 基础层级 dropdown 40 < overlay 50，打开弹窗期间必须抬到工具提示档。
     expect(
-      css.includes('body:has([data-slot="modal-layer"]) [data-slot="floating-layer"]') &&
-        /body:has\(\[data-slot="modal-layer"\]\) \[data-slot="floating-layer"\] \{\s*z-index: var\(--z-tooltip\);/.test(
+      css.includes('body:has([data-layer="modal"]) [data-slot="floating-layer"]') &&
+        /body:has\(\[data-layer="modal"\]\) \[data-slot="floating-layer"\] \{\s*z-index: var\(--z-tooltip\);/.test(
           css,
         ),
       "弹窗内浮层必须抬到 --z-tooltip（否则遮罩 50 / 弹窗 60 会拦住点击）",
     );
+    // 2026-12-09 上游模型抽屉：调用方的 data-slot 覆盖掉原 data-slot="modal-layer" 标记，
+    // 抽屉里的下拉掉回 40 被遮罩挡住。层级标记改用独立属性 data-layer，三处原语都要带上。
+    for (const primitive of ["dialog.tsx", "alert-dialog.tsx", "sheet.tsx"]) {
+      const source = read(`src/components/ui/${primitive}`);
+      expect(
+        source.includes('data-layer="modal"'),
+        `${primitive} 的弹层内容必须带 data-layer="modal"（调用方不能覆盖的层级标记）`,
+      );
+      expect(
+        !source.includes('data-slot="modal-layer"'),
+        `${primitive} 不得再用 data-slot="modal-layer"（会被调用方的 data-slot 覆盖）`,
+      );
+    }
     expect(
       /html \[data-sonner-toaster\] \{[^}]*z-index: var\(--z-toast\);/.test(css),
       "提示层收归 --z-toast 70（sonner 自带 999999999 会把提示压在工具提示之上）",
@@ -3676,6 +3689,56 @@ check(
   },
 );
 
+// ---------- 2026-12-09 使用日志：筛选两行同宽 + 列设置归位 ----------
+check("使用日志：筛选按份数分栏两行同宽，列设置并入按钮组、回流说明下线", () => {
+  const page = read("src/pages/logs.tsx");
+  includesAll(
+    page,
+    [
+      "grid grid-cols-2 gap-3 lg:grid-cols-6",
+      "col-span-2 w-full",
+      'id="logs-column-settings"',
+      'columnSettingsPortal="logs-column-settings"',
+    ],
+    "日志筛选区",
+  );
+  // 用户裁定（2026-12-09）：回流周期与上次回流时间不展示，只在空态说明「刚发出的请求可能还没到」。
+  expect(!page.includes("LogsPullNote"), "日志页不得再渲染回流说明（组件已删）");
+  expect(!page.includes("回流"), "日志页不得再出现「回流」字样");
+  // 列设置必须挂在第二行操作组（刷新之后），不能回到 DataTable 自己的工具条孤悬一行。
+  const settingsAt = page.indexOf('id="logs-column-settings"');
+  const refreshAt = page.indexOf("正在拉取…");
+  expect(refreshAt > 0 && settingsAt > refreshAt, "列设置挂载点必须在刷新按钮之后的操作组里");
+});
+
+// ---------- 2026-12-09 已选成员连续表格 ----------
+check("成员表格：单一外框 + rowgroup divide-y，行内不再有卡片装饰", () => {
+  const source = read("src/components/models/member-chip-flow.tsx");
+  includesAll(
+    source,
+    [
+      "rounded-card border border-border bg-surface",
+      'data-slot="member-table-body"',
+      "divide-y divide-border",
+    ],
+    "成员表格外框与行间线",
+  );
+  expect(
+    (source.match(/rounded-card/g) ?? []).length === 1,
+    "已选成员区只能有一圈外框：rounded-card 全文只许出现一次",
+  );
+  // 行与行之间靠 border-t 分隔，行本身回到表格行：不得再有行级边框/圆角/外边距/独立底色。
+  expect(!source.includes("mb-2 grid"), "成员行不得再带 mb-2 间隔（会看起来像一排按钮）");
+  expect(
+    !source.includes("rounded-md border border-border bg-surface p-2.5"),
+    "成员行不得再带行级边框/圆角/底色",
+  );
+  expect(
+    !source.includes("rounded-b-md border border-t-0"),
+    "展开区不得再有自己的边框（已经是表体内的第二行）",
+  );
+});
+
 // ---------- 十一、通知中心紧凑布局与密钥弹窗二元按钮（W6 ticket 13）----------
 // 行结构与 hover 详情是真实渲染面：NotificationRow 与 BrandLockup 同惯例导出，
 // SSR 渲染真实 DOM 断言；面板容器走 Radix Portal（SSR 不落 DOM），宽度约束按
@@ -4152,6 +4215,20 @@ check("G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>", (
   expect(
     selfDrawn.length === 0,
     "web/src 不得自写 <svg>（图标走 lucide-react，图标资产进 public/）：" + selfDrawn.join("、"),
+  );
+});
+
+// ---------- 2026-12-09 列表默认每页条数（规范 6.7；W13 审计次要 1） ----------
+check("列表默认每页条数：客户端分页默认取 DEFAULT_LIST_PAGE_SIZE(50)，不拿档位首位当默认", () => {
+  const lib = read("src/lib/list-url-state.ts");
+  expect(lib.includes("DEFAULT_LIST_PAGE_SIZE = 50"), "DEFAULT_LIST_PAGE_SIZE 必须是 50（规范 6.7）");
+  // 档位数组首位是 25（给用户手选用）；当默认值会把 7 个列表页的分页悄悄退回 25。
+  const offenders = sourceFiles()
+    .filter((file) => /useState\(\s*PAGE_SIZE_OPTIONS\[0\]\s*\)/.test(readFileSync(file, "utf8")))
+    .map(rel);
+  expect(
+    offenders.length === 0,
+    "默认每页条数必须取 DEFAULT_LIST_PAGE_SIZE，不得用 PAGE_SIZE_OPTIONS[0]：" + offenders.join("、"),
   );
 });
 

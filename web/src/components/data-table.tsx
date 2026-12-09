@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   flexRender,
   getCoreRowModel,
@@ -219,6 +220,10 @@ interface DataTableProps<T> {
   filterTags?: ReactNode;
   /** 列设置菜单的展示名：表头为函数/自定义节点时用它补充（键为列 id） */
   columnLabels?: Record<string, string>;
+  /** 列设置菜单挂到页面指定节点（DOM id），如日志页筛选行的操作组（列设置与筛选同处一块按钮区）。
+   * 传了之后 DataTable 工具条不再渲染列设置，也不为它留空行；不传保持原行为（其它页面不变）。
+   * 按钮档位随挂载点从 sm 升到 md，与筛选行里的输入/按钮同档（规范 4.2）。 */
+  columnSettingsPortal?: string;
   /** W6 ticket 10（user story 41）：返回 true 的行在默认（未排序）视图置尾；显式列排序激活时
    * 尊重排序不强制置尾。仅 client 模式生效——server 模式只见到当前页，须由页面在全量数据上先分区。 */
   closedLast?: (row: T) => boolean;
@@ -256,6 +261,7 @@ export function DataTable<T>({
   defaultHidden = EMPTY_HIDDEN_COLUMNS,
   filterTags,
   columnLabels,
+  columnSettingsPortal,
   closedLast,
   rowTone,
   layout = "auto",
@@ -394,13 +400,54 @@ export function DataTable<T>({
   const serverToolbar = serverPaging?.toolbar;
   const serverToolbarEnd = serverPaging?.toolbarEnd;
 
+  // 列设置搬到页面指定节点（日志页筛选行的按钮组）：目标节点在同一棵树里、且先于表格挂载，
+  // 但函数组件渲染时它还没提交到 DOM，所以在挂载后的 effect 里取一次。
+  const [columnSettingsHost, setColumnSettingsHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!columnSettingsPortal) {
+      setColumnSettingsHost(null);
+      return;
+    }
+    setColumnSettingsHost(document.getElementById(columnSettingsPortal));
+  }, [columnSettingsPortal]);
+  const hasColumnSettings = storageKey !== undefined && hideableColumns.length > 0;
+  /** 列设置菜单：就地渲染与 portal 挂载用同一份，行为（持久化键、菜单项、恢复默认）只有一套。 */
+  const columnSettingsMenu = hasColumnSettings ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="secondary"
+          size={columnSettingsPortal ? "md" : "sm"}
+          aria-label="列设置"
+        >
+          <Settings2 className="h-3.5 w-3.5" /> 列设置
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuLabel>显示列</DropdownMenuLabel>
+        {hideableColumns.map((column) => (
+          <DropdownMenuCheckboxItem
+            key={column.id}
+            checked={!hiddenCols.includes(column.id)}
+            onCheckedChange={() => toggleColumn(column.id)}
+            onSelect={(event) => event.preventDefault()}
+          >
+            {column.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={resetColumns}>恢复默认</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
   return (
     <div className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
       {showServerSearch ||
       serverToolbar !== undefined ||
       serverToolbarEnd !== undefined ||
       (filterPlaceholder !== undefined && serverPaging === undefined) ||
-      (storageKey !== undefined && hideableColumns.length > 0) ? (
+      (hasColumnSettings && columnSettingsPortal === undefined) ? (
         <div className="flex flex-wrap items-center gap-2">
           {showServerSearch ? (
             <Input
@@ -421,37 +468,17 @@ export function DataTable<T>({
             />
           ) : null}
           {serverToolbarEnd !== undefined ||
-          (storageKey !== undefined && hideableColumns.length > 0) ? (
+          (hasColumnSettings && columnSettingsPortal === undefined) ? (
             <div className="ml-auto flex items-center gap-2">
               {serverToolbarEnd}
-              {storageKey !== undefined && hideableColumns.length > 0 ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="secondary" size="sm" aria-label="列设置">
-                      <Settings2 className="h-3.5 w-3.5" /> 列设置
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuLabel>显示列</DropdownMenuLabel>
-                    {hideableColumns.map((column) => (
-                      <DropdownMenuCheckboxItem
-                        key={column.id}
-                        checked={!hiddenCols.includes(column.id)}
-                        onCheckedChange={() => toggleColumn(column.id)}
-                        onSelect={(event) => event.preventDefault()}
-                      >
-                        {column.label}
-                      </DropdownMenuCheckboxItem>
-                    ))}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={resetColumns}>恢复默认</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
+              {columnSettingsPortal === undefined ? columnSettingsMenu : null}
             </div>
           ) : null}
         </div>
       ) : null}
+      {columnSettingsPortal !== undefined && columnSettingsHost !== null
+        ? createPortal(columnSettingsMenu, columnSettingsHost)
+        : null}
       {/* 已选条件标签（规范 6.7）：紧贴结果上方，移除单个条件或全部清除都在标签行内完成。 */}
       {filterTags ?? null}
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：滚动区高度自适应视口（起步公式 17rem），

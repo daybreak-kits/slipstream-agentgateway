@@ -243,7 +243,10 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
         extraCssText: "box-shadow:none;",
         axisPointer: line
           ? { type: "line", lineStyle: { color: palette.axis, type: [3, 3] } }
-          : { type: "shadow", shadowStyle: { color: palette.surface, opacity: 0.6 } },
+          : // 悬停列保持原色：白色高亮带盖在柱子上会把当前列冲淡（2026-12-09 反馈），
+            // 改成 6% 主色低透明带，只起定位作用；ECharts 没有按列淡化其余柱子的原生能力，
+            // 需要那样做就得在 hover 时重设其余类目的 itemStyle，代价不值。
+            { type: "shadow", shadowStyle: { color: palette.primary, opacity: 0.06 } },
         formatter: (params: unknown) => seriesTooltipHtml(params, metric, report.currency),
       },
       xAxis: {

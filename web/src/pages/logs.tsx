@@ -10,7 +10,6 @@ import {
   LOG_DEFAULT_HIDDEN_COLUMNS,
 } from "@/components/logs/columns";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
-import { LogsPullNote, type PullFeedback } from "@/components/logs/pull-status";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import {
   buildLogQuery,
@@ -55,7 +54,8 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
-import { SYSTEM_STATUS_QUERY_KEY, useSystemStatus } from "@/lib/use-runtime-status";
+import { SYSTEM_STATUS_QUERY_KEY } from "@/lib/use-runtime-status";
+import { toast } from "@/lib/notify";
 import { typeaheadQuery } from "@/lib/async-options";
 import { createLatestAbort } from "@/lib/latest-abort";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -150,11 +150,9 @@ export function LogsPage() {
   const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
-  const [pullFeedback, setPullFeedback] = useState<PullFeedback | null>(null);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
-  const systemStatus = useSystemStatus("slow");
 
   /** 选中过的候选名：AsyncCombobox 只回传值，已选标签靠这里回显。 */
   const [modelLabels, setModelLabels] = useState<Record<string, string>>({});
@@ -300,22 +298,24 @@ export function LogsPage() {
     listState.clearFilters();
   };
 
+  /** 手动拉取的结果走全站 toast（DESIGN.md 第 7 节）；错误与警示按规范 10.2 带「重试」。 */
   const pullUsage = useMutation({
     mutationFn: () => controlPlane.system.pullUsage(),
     onSuccess: (result) => {
-      setPullFeedback(
-        result.skipped
-          ? {
-              tone: "warning",
-              text: "这次没有拉取：" + (result.reason || "基座网关当前不可达"),
-            }
-          : { tone: "success", text: "这次拉到 " + result.added + " 条" },
-      );
+      if (result.skipped) {
+        toast.warning("这次没有拉取：" + (result.reason || "基座网关当前不可达"), {
+          action: { label: "重试", onClick: () => pullUsage.mutate() },
+        });
+      } else {
+        toast.success("这次拉到 " + result.added + " 条");
+      }
       void logsQuery.refetch();
       void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
     },
     onError: (error) => {
-      setPullFeedback({ tone: "danger", text: "拉取失败：" + error.message });
+      toast.error("拉取失败：" + error.message, {
+        action: { label: "重试", onClick: () => pullUsage.mutate() },
+      });
     },
   });
 
@@ -402,13 +402,12 @@ export function LogsPage() {
   }, [appliedDraft.window, filters, listState, modelLabels, upstreamLabels, userLabels]);
 
   const total = logsQuery.data?.total ?? 0;
-  const pullIntervalSeconds = systemStatus.data?.usage_pull.interval_seconds ?? 10;
   const showEmpty = total === 0 && !logsQuery.isError && !logsQuery.isPending;
   const noMatch = showEmpty && activeTags.length > 0;
 
   return (
     // 票 80 一屏布局：页面根节点撑满 main 的可视高度（flex h-full min-h-0 flex-col），
-    // 页头/回流提示/筛选行/延迟提示固定在上方，日志表格吃剩余高度并在卡片内滚动，
+    // 页头/筛选行/延迟提示固定在上方，日志表格吃剩余高度并在卡片内滚动，
     // 分页贴在卡片外底部常驻；main 不再整页滚动（滚动条忽有忽无的跳动也一并消失）。
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
@@ -416,24 +415,18 @@ export function LogsPage() {
         title="使用日志"
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
-      <LogsPullNote
-        lastSuccessAtMs={systemStatus.data?.usage_pull.last_success_at_ms}
-        intervalSeconds={systemStatus.data?.usage_pull.interval_seconds}
-        loading={systemStatus.isPending}
-        error={systemStatus.isError ? systemStatus.error.message : null}
-        canPull={canPull}
-        pending={pullUsage.isPending}
-        feedback={pullFeedback}
-      />
       <form
         onSubmit={submit}
-        className="shrink-0 space-y-2 rounded-lg border border-border bg-surface p-3"
+        className="shrink-0 space-y-4 rounded-lg border border-border bg-surface p-3"
       >
-        <div className="flex flex-wrap items-end gap-2">
+        {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
+            4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
           <TimeRangePicker
             value={draft.window}
             onChange={(window) => updateDraft({ window })}
             highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
+            className="col-span-2 w-full [&>button]:w-full"
           />
           <AsyncCombobox
             value={draft.model}
@@ -449,7 +442,7 @@ export function LogsPage() {
             ariaLabel="按公开模型筛选"
             selectedLabel={modelLabels[draft.model] ?? draft.model}
             highlighted={draft.model !== appliedDraft.model}
-            className="w-44"
+            className="w-full"
           />
           <AsyncCombobox
             value={draft.upstream}
@@ -466,7 +459,7 @@ export function LogsPage() {
             ariaLabel="按上游渠道筛选"
             selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
             highlighted={draft.upstream !== appliedDraft.upstream}
-            className="w-44"
+            className="w-full"
           />
           <AsyncCombobox
             value={draft.user}
@@ -483,7 +476,7 @@ export function LogsPage() {
             ariaLabel="按用户筛选"
             selectedLabel={userLabels[draft.user] ?? draft.user}
             highlighted={draft.user !== appliedDraft.user}
-            className="w-44"
+            className="w-full"
           />
           <Select
             value={draft.status}
@@ -491,7 +484,7 @@ export function LogsPage() {
           >
             <SelectTrigger
               className={cn(
-                "h-9 w-44",
+                "h-9 w-full",
                 draft.status !== appliedDraft.status && "filter-dirty border-warning",
               )}
               aria-label="按状态筛选"
@@ -504,7 +497,9 @@ export function LogsPage() {
           </Select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* 第二行：关键词弹性占满（≤48em，规范 4.4），操作组靠右，右端与第一行严格对齐。
+            列设置挂到本行按钮组末尾（portal 占位节点），DataTable 工具条不再为它单独留一行。 */}
+        <div className="flex flex-wrap items-center gap-3">
           <Input
             value={draft.keyword}
             onChange={(event) => updateDraft({ keyword: event.target.value })}
@@ -515,41 +510,44 @@ export function LogsPage() {
             )}
             aria-label="关键词或查询语法"
           />
-          <QuerySyntaxHelp />
-          <Button type="button" variant="secondary" onClick={reset}>
-            <ACTION_ICONS.restore className="h-3.5 w-3.5" />
-            重置
-          </Button>
-          {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
-              查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
-          <Button
-            type="submit"
-            variant={dirty ? "primary" : "secondary"}
-            data-slot="logs-query-button"
-          >
-            <Search className="h-3.5 w-3.5" />
-            查询
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={refresh}
-            disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
-            title={
-              canPull
-                ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
-                : "重读当前页日志"
-            }
-          >
-            {pullUsage.isPending ? (
-              <Spinner size="sm" />
-            ) : logsQuery.isFetching && !canPull ? (
-              <Spinner size="sm" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            {pullUsage.isPending ? "正在拉取…" : "刷新"}
-          </Button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <QuerySyntaxHelp />
+            <Button type="button" variant="secondary" onClick={reset}>
+              <ACTION_ICONS.restore className="h-3.5 w-3.5" />
+              重置
+            </Button>
+            {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
+                查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
+            <Button
+              type="submit"
+              variant={dirty ? "primary" : "secondary"}
+              data-slot="logs-query-button"
+            >
+              <Search className="h-3.5 w-3.5" />
+              查询
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={refresh}
+              disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+              title={
+                canPull
+                  ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
+                  : "重读当前页日志"
+              }
+            >
+              {pullUsage.isPending ? (
+                <Spinner size="sm" />
+              ) : logsQuery.isFetching && !canPull ? (
+                <Spinner size="sm" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {pullUsage.isPending ? "正在拉取…" : "刷新"}
+            </Button>
+            <div id="logs-column-settings" className="flex items-center" />
+          </div>
         </div>
 
         {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
@@ -606,8 +604,8 @@ export function LogsPage() {
             title="暂无日志"
             description={
               canPull
-                ? `当前时间窗内还没有使用日志。使用日志约 ${pullIntervalSeconds} 秒回流一次：刚发出的请求可能还没到；可以点「立即拉取」马上向基座网关拉取，拉取后仍为空说明这段时间确实没有请求。`
-                : `当前时间窗内还没有使用日志。使用日志约 ${pullIntervalSeconds} 秒回流一次：刚发出的请求可能还没到；当前角色没有 logs:pull 权限，可稍后再刷新。`
+                ? "当前时间窗内还没有使用日志。刚发出的请求可能还没到；可以点「立即拉取」马上向基座网关拉取，拉取后仍为空说明这段时间确实没有请求。"
+                : "当前时间窗内还没有使用日志。刚发出的请求可能还没到；当前角色没有 logs:pull 权限，可稍后再刷新。"
             }
             action={
               canPull ? (
@@ -637,6 +635,7 @@ export function LogsPage() {
           loading={logsQuery.isPending}
           emptyText="当前页没有记录"
           storageKey="slipstream.cols.logs"
+          columnSettingsPortal="logs-column-settings"
           columnLabels={LOG_COLUMN_LABELS}
           defaultHidden={LOG_DEFAULT_HIDDEN_COLUMNS}
           filterTags={<FilterTags tags={activeTags} onClearAll={reset} />}

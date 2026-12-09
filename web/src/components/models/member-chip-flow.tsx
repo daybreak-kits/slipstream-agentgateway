@@ -91,10 +91,10 @@ function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }
       data-index={chip.index}
       data-fallback={chip.fallback ? "true" : "false"}
       className={cn(
-        "mb-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-md border border-border bg-surface p-2.5 last:mb-0",
+        // 单一表格容器内的连续行：行间只有 border-t，没有行级边框/圆角/外边距/独立底色。
+        "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 hover:bg-[var(--row-hover)]",
         "lg:items-center lg:gap-2",
         ROW_GRID,
-        expanded ? "rounded-b-none" : null,
       )}
     >
       <div role="cell" className={cn("flex items-center", CELL_CARD_ROW1)}>
@@ -214,11 +214,7 @@ interface MemberRowDetailProps {
 /** 行展开区（更多配置）：承接未来扩展字段；当前放上游渠道/模型类型/成员 ID 与当前策略字段说明。 */
 function MemberRowDetail({ chip, upstreamName, typeLabel, hint }: MemberRowDetailProps) {
   return (
-    <div
-      role="row"
-      data-slot="member-row-detail"
-      className="mb-2 rounded-b-md border border-t-0 border-border bg-surface-2/40 p-2.5 last:mb-0"
-    >
+    <div role="row" data-slot="member-row-detail" className="bg-surface-2/40 px-3 py-2">
       <div role="cell">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-2xs">
           <dt className="shrink-0 text-faint">上游渠道</dt>
@@ -563,6 +559,10 @@ export function MemberChipFlow({
             </span>
           </div>
           <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
+            {/* 已选成员是一张连续表格（用户反馈：行间留白让它像一排按钮）：
+             * 整张表只有外层一圈圆角外框 + border，行间靠 border-t 分隔，行内不再
+             * 自带边框/圆角/外边距/底色；悬停按规范 7.7 走 --row-hover。窄屏隐藏表头，
+             * 回到卡片式堆叠（行内 CellLabel 补字段名），不引入横向滚动。 */}
             {members.length === 0 ? (
               <p
                 className="rounded-md border border-dashed border-border p-3 text-2xs text-faint"
@@ -571,12 +571,17 @@ export function MemberChipFlow({
                 暂无成员；从右侧候选点击加入。
               </p>
             ) : (
-              <div role="table" aria-label="已选成员" data-slot="member-table" className="w-full">
+              <div
+                role="table"
+                aria-label="已选成员"
+                data-slot="member-table"
+                className="w-full overflow-hidden rounded-card border border-border bg-surface"
+              >
                 <div
                   role="row"
                   data-slot="member-table-head"
                   className={cn(
-                    "hidden h-9 items-center gap-2 border-x border-t border-border bg-surface-2/60 px-2 lg:grid",
+                    "hidden h-9 items-center gap-2 border-b border-border bg-surface-2/60 px-3 lg:grid",
                     ROW_GRID,
                   )}
                 >
@@ -599,31 +604,40 @@ export function MemberChipFlow({
                     移除
                   </span>
                 </div>
-                {chips.map((chip) => (
-                  <Fragment key={chip.index}>
-                    <MemberRow
-                      chip={chip}
-                      mode={mode}
-                      expanded={expandedIndex === chip.index}
-                      closed={closedMembers?.has(chip.member.upstream_model_id) ?? false}
-                      onToggle={() =>
-                        setExpandedIndex((current) => (current === chip.index ? null : chip.index))
-                      }
-                      onPatch={(patch) => updateByIndex(chip.index, patch)}
-                      onRemove={() => removeByIndex(chip.index)}
-                    />
-                    {expandedIndex === chip.index ? (
-                      <MemberRowDetail
+                {/* 表体：行间只留一条 border-t（divide-y），行本身无边框/圆角/外边距/底色。 */}
+                <div
+                  role="rowgroup"
+                  data-slot="member-table-body"
+                  className="divide-y divide-border"
+                >
+                  {chips.map((chip) => (
+                    <Fragment key={chip.index}>
+                      <MemberRow
                         chip={chip}
-                        upstreamName={
-                          modelById.get(chip.member.upstream_model_id)?.upstream_name ?? "未记录"
+                        mode={mode}
+                        expanded={expandedIndex === chip.index}
+                        closed={closedMembers?.has(chip.member.upstream_model_id) ?? false}
+                        onToggle={() =>
+                          setExpandedIndex((current) =>
+                            current === chip.index ? null : chip.index,
+                          )
                         }
-                        typeLabel={typeLabelOf(chip.member.upstream_model_id)}
-                        hint={hint}
+                        onPatch={(patch) => updateByIndex(chip.index, patch)}
+                        onRemove={() => removeByIndex(chip.index)}
                       />
-                    ) : null}
-                  </Fragment>
-                ))}
+                      {expandedIndex === chip.index ? (
+                        <MemberRowDetail
+                          chip={chip}
+                          upstreamName={
+                            modelById.get(chip.member.upstream_model_id)?.upstream_name ?? "未记录"
+                          }
+                          typeLabel={typeLabelOf(chip.member.upstream_model_id)}
+                          hint={hint}
+                        />
+                      ) : null}
+                    </Fragment>
+                  ))}
+                </div>
               </div>
             )}
 

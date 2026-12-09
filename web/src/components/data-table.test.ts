@@ -290,3 +290,28 @@ describe("服务端分页切换每页条数（票 92 回归）", () => {
     expect(block).not.toContain("onOffsetChange");
   });
 });
+
+describe("列设置挂到页面占位节点（日志页筛选行）", () => {
+  it("传 columnSettingsPortal 时 DataTable 不渲染列设置，也不留空工具条", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.portal-test",
+      columnSettingsPortal: "logs-column-settings",
+    });
+    // 菜单挂到页面节点里（服务端渲染没有 DOM，effect 取不到目标），表格自己不画按钮；
+    // 工具条整行都不渲染，否则搬走后会在表格上方留一条空行。
+    expect(html).not.toContain("列设置");
+    expect(html).not.toContain("flex flex-wrap items-center gap-2");
+  });
+
+  it("不传 portal 时列设置仍在自己的工具条（其它页面行为不变）", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.portal-test",
+    });
+    expect(html).toContain("列设置");
+    expect(html).toContain("flex flex-wrap items-center gap-2");
+  });
+});
