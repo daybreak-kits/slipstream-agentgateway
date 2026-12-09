@@ -34,6 +34,23 @@ describe("IconButton：可读名称与尺寸（规范 7.2）", () => {
     expect(html).toContain('type="button"');
   });
 
+  it("尺寸只有三档（规范 4.2）：sm 32 / md 36 / lg 40，宽度跟高度同档", () => {
+    const sm = render({ "aria-label": "关闭", size: "sm" });
+    expect(sm).toContain("h-8");
+    expect(sm).toContain("w-8");
+    const lg = render({ "aria-label": "关闭", size: "lg" });
+    expect(lg).toContain("h-10");
+    expect(lg).toContain("w-10");
+    // 规范 4.2 之外没有第四档：越界的 24/28 只能由调用方 className 覆盖，原语不给。
+    expect(sm).not.toMatch(/h-6|h-7|w-6|w-7/);
+    expect(lg).not.toMatch(/h-6|h-7|w-6|w-7/);
+    // 方形按钮不带 Button 的横向内边距（px-3 / px-3.5 / px-6 必须被 px-0 合并掉）。
+    expect(sm).toContain("px-0");
+    expect(sm).not.toMatch(/px-3|px-6/);
+    expect(lg).toContain("px-0");
+    expect(lg).not.toMatch(/px-3|px-6/);
+  });
+
   it("缺 aria-label 不通过类型检查（编译期强制）", () => {
     // @ts-expect-error 纯图标按钮必须有 aria-label（规范 7.2 / 19.2）
     const missingLabel: IconButtonProps = { children: icon };

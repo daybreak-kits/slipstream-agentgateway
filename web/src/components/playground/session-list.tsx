@@ -96,7 +96,7 @@ export function SessionList({
           />
           <IconButton
             variant="ghost"
-            className="h-7 w-7"
+            size="sm"
             title="导入会话 JSON"
             aria-label="导入会话 JSON"
             disabled={busy}
@@ -106,7 +106,7 @@ export function SessionList({
           </IconButton>
           <IconButton
             variant="ghost"
-            className="h-7 w-7"
+            size="sm"
             title="导出全部会话"
             aria-label="导出全部会话"
             disabled={sessions.length === 0}
@@ -196,7 +196,7 @@ export function SessionList({
                     <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                       <IconButton
                         variant="ghost"
-                        className="h-6 w-6"
+                        size="sm"
                         title="复制会话"
                         aria-label="复制会话"
                         disabled={busy}
@@ -206,7 +206,7 @@ export function SessionList({
                       </IconButton>
                       <IconButton
                         variant="ghost"
-                        className="h-6 w-6"
+                        size="sm"
                         title="重试最近一轮"
                         aria-label="重试最近一轮"
                         disabled={busy || !canRetry}
@@ -216,7 +216,7 @@ export function SessionList({
                       </IconButton>
                       <IconButton
                         variant="ghost"
-                        className="h-6 w-6"
+                        size="sm"
                         title="重命名会话"
                         aria-label="重命名会话"
                         onClick={() => startRename(session)}
@@ -226,7 +226,8 @@ export function SessionList({
                       {confirming ? (
                         <IconButton
                           variant="ghost"
-                          className="h-6 w-6 text-danger-text"
+                          size="sm"
+                          className="text-danger-text"
                           title="确认删除"
                           aria-label="确认删除"
                           onClick={() => {
@@ -239,7 +240,7 @@ export function SessionList({
                       ) : (
                         <IconButton
                           variant="ghost"
-                          className="h-6 w-6"
+                          size="sm"
                           title="删除会话"
                           aria-label="删除会话"
                           disabled={sessions.length <= 1 || busy}

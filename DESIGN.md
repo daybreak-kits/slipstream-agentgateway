@@ -149,6 +149,7 @@
 
 「平均输出速度」的口径与日志页「输出速度」一致：只算流式请求，生成窗 = 总耗时 − 首字耗时（短于 100ms 的样本不进），区间内先求和再相除（token 加权，不是每条速率的算术平均），所以慢而长的请求权重更大；卡面说明写「词元 / 生成时长 · 样本数」，时长走 `fmtSpan`（不足 1 分用秒、不足 1 小时用分、再往上用小时）；没有可算样本时卡面写「样本不足」。数据随 `GET /api/v1/reports/latency` 的 `output_speed` 一起下发，环比走 overview `previous.latency.output_speed.tps`。
 
+
 每卡带一行环比（极性、变化率数学与时段文案在 `web/src/components/dashboard/comparison.ts`，文案、语义色与方向在 `web/src/lib/comparison.ts`；卡片与看板共用，卡片不反向引用看板模块，票 99）：对比时段是同一时间窗的上一等长时段，取 `GET /api/v1/reports/overview` 的 `previous`（`previous_from_ms` / `previous_to_ms`），时段写进该卡说明；上期该指标为 0 或算不出时写「上期无数据」，不写 0%，没有上期数据时整行不显示、说明里也不提对比。涨跌色：请求量、词元、RPM、TPM 用中性色；缓存命中率、毛利率与平均输出速度涨为成功、跌为警示；费用涨为警示、跌为成功。
 
 ## 12. 数字格式
@@ -277,6 +278,9 @@
 | `web/src/components/settings/tile.tsx` 的 12 内边距 | 设置页的密集网格依赖这个密度 | 维护者 | 2026-11-27 | 不设 |
 | 行内图标用 14（第 4 节） | 现状按 `h-3.5 w-3.5`（123 处）与 `size-3.5`（5 处）合计 128 处（2026-12-06 核对），与 13 至 14 号文字同行 | 维护者 | 2026-12-06 | 不设 |
 | 旧文案「无状态」「上游失败」「确认删除」的残留（2026-12-06 复核） | 界面上已不渲染：前两者只留在代码注释、渲染结果里的负向断言与本词表第 9 节的词义说明里（盯源码的全仓扫描已随实现收尾删除）；「确认删除」是 `web/src/components/playground/session-list.tsx` 会话行的行内二次确认按钮文案，`ops/checks/interaction_audit.mjs` 靠 `/^(确认\|确定)/` 识别这一类行内确认（票 97 裁定保留） | 维护者 | 2026-12-06 | 不设 |
+| `web/src/components/layout/notification-center.tsx` 的通知行 | 整行可点打开详情，行内没有第二个动作；Button 会压成按钮盒并改变行高 | 维护者 | 2026-12-09 | 不设 |
+| `web/src/components/models/modelsdev-bind-dialog.tsx` 的候选卡 | 整块可点的列表项语义（键盘上下选、回车确认），按钮原语会打断这套导航 | 维护者 | 2026-12-09 | 不设 |
+| `web/src/components/transforms/transforms-editor.tsx` 的规则摘要行与段落页签导航 | 整行展开折叠 + `aria-current` 的导航语义，不需要按钮盒 | 维护者 | 2026-12-09 | 不设 |
 
 ## 20. 检查映射
 

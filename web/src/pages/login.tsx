@@ -7,6 +7,7 @@ import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { useTheme, type Theme } from "@/lib/theme";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { loginAdmin } from "@/lib/auth";
@@ -43,22 +44,22 @@ function ThemeSwitcher() {
       className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 backdrop-blur-sm sm:right-6 sm:top-6"
     >
       {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-        <button
+        <IconButton
           key={value}
-          type="button"
+          variant="ghost"
+          size="sm"
           aria-label={label}
           aria-pressed={theme === value}
           title={label}
           onClick={() => setTheme(value)}
-          className={cn(
-            "flex h-8 w-8 items-center justify-center rounded-control transition-colors",
+          className={
             theme === value
-              ? "bg-primary-soft text-primary"
-              : "text-muted-foreground hover:bg-surface-2 hover:text-title",
-          )}
+              ? "bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary active:bg-primary-soft"
+              : "text-muted-foreground"
+          }
         >
           <Icon aria-hidden="true" className="size-4" />
-        </button>
+        </IconButton>
       ))}
     </div>
   );
@@ -295,21 +296,20 @@ export function LoginPage() {
                           error && "border-danger focus-visible:border-danger",
                         )}
                       />
-                      <button
-                        type="button"
+                      <IconButton
                         data-slot="login-password-toggle"
                         aria-label={showPassword ? "隐藏密码" : "显示密码"}
                         aria-pressed={showPassword}
                         title={showPassword ? "隐藏密码" : "显示密码"}
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground transition-colors hover:text-title"
+                        className="absolute inset-y-0 right-0 h-auto w-11 text-muted-foreground hover:bg-transparent active:bg-transparent"
                       >
                         {showPassword ? (
                           <EyeOff aria-hidden="true" className="size-4" />
                         ) : (
                           <Eye aria-hidden="true" className="size-4" />
                         )}
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
                   {/* 错误区固定预留 h-10：错误出现时按钮零位移（user story 50）；错误就地展示，不写通知中心。 */}

@@ -76,15 +76,16 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
             </p>
             <p>
               {openable ? (
-                <button
-                  type="button"
-                  className="rounded-sm"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto gap-0 rounded-sm p-0 font-normal hover:bg-transparent active:bg-transparent"
                   onClick={() => onOpen(item)}
                   title="查看这条请求的结果分类与路由链"
                   aria-label={"查看请求详情与结果分类：" + resultKindText(item.result_kind)}
                 >
                   {badge}
-                </button>
+                </Button>
               ) : (
                 badge
               )}

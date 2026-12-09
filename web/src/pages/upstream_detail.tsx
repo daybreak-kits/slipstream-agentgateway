@@ -482,6 +482,9 @@ export function UpstreamDetailPage() {
         items={tabItems}
         value={activeTab}
         onValueChange={requestTab}
+        // 请求与响应页签切走会丢草稿，切之前要确认；用 manual 激活，
+        // 否则确认框「取消」把焦点还给页签时又触发一次切换，弹窗永远关不掉。
+        activationMode="manual"
         ariaLabel="上游渠道编辑器页签"
         className="mb-4"
       />

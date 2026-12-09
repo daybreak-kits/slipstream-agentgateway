@@ -35,6 +35,7 @@ export function Tabs({
   value,
   onValueChange,
   fill = false,
+  activationMode = "automatic",
 }: {
   items: TabItem[];
   initialKey?: string;
@@ -44,6 +45,12 @@ export function Tabs({
   onValueChange?: (key: string) => void;
   /** 填满剩余高度模式：根节点纵向 flex、内容区 flex-1 min-h-0 overflow-hidden。 */
   fill?: boolean;
+  /**
+   * 键盘焦点是否直接切换页签（Radix 默认 automatic）。
+   * 切换有副作用（如丢弃未保存草稿要先确认）时传 manual：焦点落在页签上不切换，
+   * 需要 Enter/空格确认。否则确认框取消后焦点回到页签会再次触发切换，取消等于无效。
+   */
+  activationMode?: "automatic" | "manual";
 }) {
   const [uncontrolled, setUncontrolled] = useState(initialKey ?? items[0]?.key ?? "");
   const active = value ?? uncontrolled;
@@ -55,6 +62,7 @@ export function Tabs({
     <TabsPrimitive.Root
       value={active}
       onValueChange={handleChange}
+      activationMode={activationMode}
       className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-3" : "space-y-3"}
     >
       <TabsPrimitive.List className={LIST_CLASS}>
@@ -92,6 +100,7 @@ export function TabBar({
   onValueChange,
   ariaLabel,
   className,
+  activationMode = "automatic",
 }: {
   /** dot=true 时在 label 旁渲染 2px 琥珀圆点（未保存状态提示，title 说明）。 */
   items: Array<{ key: string; label: string; dot?: boolean }>;
@@ -99,9 +108,16 @@ export function TabBar({
   onValueChange: (key: string) => void;
   ariaLabel: string;
   className?: string;
+  /** 同 Tabs：切换有副作用（丢弃未保存草稿要先确认）时传 manual。 */
+  activationMode?: "automatic" | "manual";
 }) {
   return (
-    <TabsPrimitive.Root value={value} onValueChange={onValueChange} className="contents">
+    <TabsPrimitive.Root
+      value={value}
+      onValueChange={onValueChange}
+      activationMode={activationMode}
+      className="contents"
+    >
       <TabsPrimitive.List aria-label={ariaLabel} className={cn(LIST_CLASS, className)}>
         {items.map((item) => (
           <TabsPrimitive.Trigger

@@ -280,7 +280,7 @@ export function MessageList({
               <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                 <IconButton
                   variant="ghost"
-                  className="h-7 w-7"
+                  size="sm"
                   title="复制这条消息"
                   aria-label="复制这条消息"
                   onClick={() => void copyText(message.content)}
@@ -290,7 +290,7 @@ export function MessageList({
                 {!streaming ? (
                   <IconButton
                     variant="ghost"
-                    className="h-7 w-7"
+                    size="sm"
                     title={isUser ? "重试这条消息" : "重新生成"}
                     aria-label={isUser ? "重试这条消息" : "重新生成"}
                     onClick={() => onRetryMessage(message)}
@@ -301,7 +301,8 @@ export function MessageList({
                 {!streaming ? (
                   <IconButton
                     variant="ghost"
-                    className="h-7 w-7 text-danger-text"
+                    size="sm"
+                    className="text-danger-text"
                     title="删除这条消息"
                     aria-label="删除这条消息"
                     onClick={() => onDeleteMessage(message)}

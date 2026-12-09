@@ -150,7 +150,7 @@ export function Composer({
                 <span className="tnum text-faint">{fmtFileSize(file.size)}</span>
                 <IconButton
                   variant="ghost"
-                  className="h-6 w-6"
+                  size="sm"
                   aria-label={"移除附件 " + file.name}
                   onClick={() => onRemoveAttachment(index)}
                 >
@@ -209,7 +209,7 @@ export function Composer({
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-2xs text-faint">
           <IconButton
             variant="ghost"
-            className="h-7 w-7"
+            size="sm"
             title="添加文本附件"
             aria-label="添加文本附件"
             disabled={disabled}

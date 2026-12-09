@@ -12,6 +12,7 @@ import {
   type UpstreamRow,
 } from "./shared";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Field,
@@ -210,13 +211,14 @@ export function ConnectionTab({
                 {modelCount > 0 ? "可路由" : "暂无可路由模型"}
               </StatusBadge>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="link"
+              size="sm"
               onClick={onGoModels}
-              className="mt-2 text-2sm text-primary transition-colors hover:underline"
+              className="mt-2 h-auto px-0 text-2sm font-normal"
             >
               前往路由与模型
-            </button>
+            </Button>
           </CardContent>
         </Card>
       </div>

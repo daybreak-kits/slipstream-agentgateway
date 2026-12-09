@@ -4232,6 +4232,64 @@ check("列表默认每页条数：客户端分页默认取 DEFAULT_LIST_PAGE_SIZ
   );
 });
 
+// ---------- 2026-12-09 第二轮：页签手动激活 / 图标按钮尺寸档 / 裸 button 例外（红线 2） ----------
+check("页签：Tabs 与 TabBar 都声明并透传 activationMode，有未保存守卫的页面用 manual", () => {
+  const tabs = read("src/components/ui/tabs.tsx");
+  const declarations = tabs.match(/activationMode\?: "automatic" \| "manual"/g) ?? [];
+  expect(declarations.length === 2, "Tabs 与 TabBar 都要声明 activationMode，实际 " + declarations.length + " 处");
+  const forwarded = tabs.match(/activationMode=\{activationMode\}/g) ?? [];
+  expect(forwarded.length === 2, "两处都要透传给 TabsPrimitive.Root，实际 " + forwarded.length + " 处");
+  const page = read("src/pages/upstream_detail.tsx");
+  expect(
+    /<TabBar[\s\S]{0,400}?activationMode="manual"/.test(page),
+    "upstream_detail 切页签会丢未保存草稿，必须用 manual：自动激活时取消确认框会把焦点还给页签、再次触发切换，取消等于无效",
+  );
+});
+
+check("图标按钮：尺寸只有 32/36/40 三档（IconButton sm/md/lg），调用方不得用 h-6/h-7 越界", async () => {
+  const { IconButton } = await load("/src/components/ui/icon-button.tsx");
+  const icon = createElement("svg", { viewBox: "0 0 24 24" });
+  const small = render(createElement(IconButton, { size: "sm", "aria-label": "小" }, icon));
+  const medium = render(createElement(IconButton, { "aria-label": "默认" }, icon));
+  const large = render(createElement(IconButton, { size: "lg", "aria-label": "大" }, icon));
+  expect(small.includes("h-8") && small.includes("w-8"), "sm 必须是 32×32：" + small.slice(0, 160));
+  expect(medium.includes("h-9") && medium.includes("w-9"), "默认档必须是 36×36：" + medium.slice(0, 160));
+  expect(large.includes("h-10") && large.includes("w-10"), "lg 必须是 40×40：" + large.slice(0, 160));
+  // 调用方越界：JSX 里给 IconButton 传 h-6/h-7（24/28 不在规范 4.2 的档位里）。
+  const offenders = sourceFiles()
+    .filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return [...text.matchAll(/<IconButton[\s\S]{0,400}?\/>/g)].some((tag) => /\bh-[67]\b/.test(tag[0]));
+    })
+    .map(rel);
+  expect(
+    offenders.length === 0,
+    "IconButton 不得用 className 的 h-6/h-7 越界到 24/28：需要更小的观感收图标（svg 尺寸），不要收按钮盒子：" + offenders.join("、"),
+  );
+});
+
+/** 红线 2 的例外：整行/整块可点，Button 会压成按钮盒并改变行高或列表语义。 */
+const RAW_BUTTON_EXCEPTIONS = [
+  "src/components/layout/notification-center.tsx",
+  "src/components/models/modelsdev-bind-dialog.tsx",
+  "src/components/transforms/transforms-editor.tsx",
+];
+check("裸 <button>：只允许 ui 原语与 DESIGN.md 第 19 节登记例外（红线 2 的可失败检查）", () => {
+  const offenders = sourceFiles()
+    .map(rel)
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .filter((file) => !file.startsWith("src/components/ui/"))
+    .filter((file) => !RAW_BUTTON_EXCEPTIONS.includes(file))
+    .filter((file) => /<button\b/.test(read(file)));
+  expect(
+    offenders.length === 0,
+    "新增裸 <button> 请改用 Button/IconButton；整行/整块可点属例外时登记到 DESIGN.md 第 19 节并加进本检查清单：" + offenders.join("、"),
+  );
+  const design = read("../DESIGN.md");
+  const missing = RAW_BUTTON_EXCEPTIONS.filter((file) => !design.includes(file));
+  expect(missing.length === 0, "第 19 节例外登记缺行（五项齐全，规范 0.5）：" + missing.join("、"));
+});
+
 // ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
 // 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
 // 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码

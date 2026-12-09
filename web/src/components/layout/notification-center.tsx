@@ -70,6 +70,8 @@ export function NotificationRow({
       title={detailOf(item)}
       data-slot="notification-row"
     >
+      {/* 红线 2 例外（DESIGN.md 第 19 节，待补登记）：整行可点——Button 的固定高度、水平内边距
+          与居中排版会把整行缩成按钮盒子并改变行高；这里的语义是列表行，不是按钮。 */}
       <button
         type="button"
         onClick={() => onOpen?.(item)}
@@ -169,13 +171,14 @@ export function NotificationCenter() {
               {unread > 0 ? unread + " 条未读" : "没有待处理"}
             </span>
             {unread > 0 ? (
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="sm"
                 onClick={() => markAllNotificationsRead(all.map((item) => item.id))}
-                className="rounded-control text-2xs font-medium text-primary transition-colors hover:text-primary-hover"
+                className="h-auto px-0 text-2xs"
               >
                 全部已读
-              </button>
+              </Button>
             ) : null}
           </span>
         </div>
@@ -188,20 +191,21 @@ export function NotificationCenter() {
             data-slot="notification-filters"
           >
             {FILTERS.map((entry) => (
-              <button
+              <Button
                 key={entry.value}
-                type="button"
+                variant="ghost"
+                size="sm"
                 aria-pressed={filter === entry.value}
                 onClick={() => setFilter(entry.value)}
                 className={cn(
-                  "rounded-control px-2 py-1 text-2xs font-medium transition-colors",
+                  "h-auto px-2 py-1 text-2xs",
                   filter === entry.value
-                    ? "bg-primary-soft text-primary"
+                    ? "bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary active:bg-primary-soft"
                     : "text-muted-foreground hover:bg-surface-2 hover:text-title",
                 )}
               >
                 {entry.label}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}
