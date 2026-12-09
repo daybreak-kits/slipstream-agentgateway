@@ -83,9 +83,12 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
     expect(modelsPage).toContain("新建公开模型");
     expect(modelsPage).toContain("登记上游模型");
     expect(modelsPage).toContain("actions={headerActions}");
-    expect(modelsPage).toContain('searchParams.get("new") !== "1"');
-    expect(modelsPage).toContain("next.delete(\"new\")");
-    expect(modelsPage).toContain("newRequestHandled.current");
+    // ?new=1 只有一份实现：页面只用 lib 里的 hook，不再各自抄 effect / ref / setSearchParams。
+    expect(modelsPage).toContain(
+      'import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"',
+    );
+    expect(modelsPage).toContain("useOpenNewFromQuery(openNew)");
+    expect(modelsPage).not.toContain('searchParams.get("new")');
     // 上游模型的新建是抽屉：页头通过信号让页签打开，不在页面里重写抽屉动作。
     expect(modelsPage).toContain("<UpstreamModelsTab newRequest={newRequest} />");
     expect(upstreamTab).toContain("newRequest");
@@ -127,7 +130,11 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
 
   it("连接密钥列表：新建进页头、?new=1 打开弹窗、筛选与排序进 URL、标识列冻结", () => {
     expect(clientKeysPage).toContain("新建密钥");
-    expect(clientKeysPage).toContain('searchParams.get("new") !== "1"');
+    expect(clientKeysPage).toContain(
+      'import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"',
+    );
+    expect(clientKeysPage).toContain("useOpenNewFromQuery(openIssue)");
+    expect(clientKeysPage).not.toContain('searchParams.get("new")');
     expect(clientKeysPage).toContain("setIssueOpen(true)");
     expect(clientKeysPage).toContain("useListUrlState(");
     expect(clientKeysPage).toContain("filterTags={<FilterTags");

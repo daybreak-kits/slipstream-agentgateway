@@ -20,11 +20,11 @@ describe("连接密钥列表对齐（票 93）", () => {
     expect(source).not.toContain("toolbarEnd:");
   });
 
-  it("页面认识 ?new=1：读一次后从地址去掉，刷新 / 返回不再弹", () => {
-    expect(source).toContain('searchParams.get("new") !== "1"');
-    expect(source).toContain("newRequestHandled.current");
-    expect(source).toContain('next.delete("new")');
-    expect(source).toContain("permissionsPending");
+  it("页面认识 ?new=1：走统一 hook，读一次后从地址去掉，刷新 / 返回不再弹", () => {
+    expect(source).toContain('import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"');
+    expect(source).toContain("useOpenNewFromQuery(openIssue)");
+    expect(source).not.toContain('searchParams.get("new")');
+    expect(source).not.toContain('next.delete("new")');
   });
 
   it("筛选、排序、页码与每页条数走 URL 状态（刷新 / 分享能还原）", () => {

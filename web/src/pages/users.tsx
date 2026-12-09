@@ -1,7 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
-
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ErrorState } from "@/components/governance/panel";
 import { PageHeader } from "@/components/layout/page-header";
@@ -10,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
+import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { fetchRoles } from "@/lib/roles";
@@ -41,8 +40,7 @@ const BUILTIN_ROLE_OPTIONS = [
 export function UsersPage() {
   const { tabs, active, setTab } = usePageTab("/users");
   const queryClient = useQueryClient();
-  const { can, isPending: permissionsPending } = usePermissions();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { can } = usePermissions();
 
   const canCreate = can("users:create");
   const canUpdate = can("users:update");
@@ -63,26 +61,14 @@ export function UsersPage() {
 
   // ?new=1：兼容旧书签/外部入口——读完就删参数，再按当前页签打开对应新建对话框；
   // 没有新建权限时只清理参数、不弹窗（与 upstreams 的 ?new=1 处理一致）。
-  const newRequestHandled = useRef(false);
-  useEffect(() => {
-    if (newRequestHandled.current) return;
-    if (searchParams.get("new") !== "1") return;
-    if (permissionsPending) return;
-    newRequestHandled.current = true;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("new");
-        return next;
-      },
-      { replace: true },
-    );
+  const openNew = useCallback(() => {
     if (active === "roles") {
       if (canManageRoles) setRoleCreateOpen(true);
     } else if (canCreate) {
       setUserCreateOpen(true);
     }
-  }, [active, canCreate, canManageRoles, permissionsPending, searchParams, setSearchParams]);
+  }, [active, canCreate, canManageRoles]);
+  useOpenNewFromQuery(openNew);
 
   const tree = useQuery({
     queryKey: TREE_KEY,

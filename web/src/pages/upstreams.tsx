@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
@@ -18,6 +18,7 @@ import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
+import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import { ACTION_COLUMN_SIZING_CLASS, type TableRowTone } from "@/lib/table-columns";
@@ -60,7 +61,7 @@ const SORTABLE_COLUMNS = ["name", "created_at_ms", "updated_at_ms"] as const;
 export function UpstreamsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { can, isPending: permissionsPending } = usePermissions();
+  const { can } = usePermissions();
   const canWrite = can("upstreams:write");
   const { mode: timezone } = useTimezone();
 
@@ -84,23 +85,10 @@ export function UpstreamsPage() {
   // ?new=1（规范 8.2 / 交底 §4.1 ①）：命令面板或外部链接一次进入新建，读完就从地址里去掉，
   // 刷新或返回不会再弹；无新建权限时只清理参数、不跳转。等启动接口回来再判权限，
   // 否则权限未加载时 canWrite 恒为 false，会把合法用户挡掉。
-  const [searchParams, setSearchParams] = useSearchParams();
-  const newRequestHandled = useRef(false);
-  useEffect(() => {
-    if (newRequestHandled.current) return;
-    if (searchParams.get("new") !== "1") return;
-    if (permissionsPending) return;
-    newRequestHandled.current = true;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("new");
-        return next;
-      },
-      { replace: true },
-    );
+  const openNew = useCallback(() => {
     if (canWrite) navigate("/upstreams/new");
-  }, [canWrite, navigate, permissionsPending, searchParams, setSearchParams]);
+  }, [canWrite, navigate]);
+  useOpenNewFromQuery(openNew);
 
   // 状态下拉的命中数（票 103）：后端按状态分组、保留其它筛选（这里是关键词）；
   // 和列表分开请求，计数没回来时下拉只是不显示数字，列表照常出。

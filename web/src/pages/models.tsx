@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { useMatch, useNavigate } from "react-router-dom";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { PublicModelEditor } from "@/components/models/public-model-editor";
@@ -10,6 +10,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { UpstreamModelsTab } from "@/components/models/upstream-models-tab";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePageTab } from "@/lib/use-page-tab";
+import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 
 export function ModelsPage() {
@@ -19,9 +20,8 @@ export function ModelsPage() {
   // W11 票82：顺序改为 公开模型 → 上游模型 → 价目，默认（第一个可见页签）是公开模型，
   // 旧书签 ?tab=upstream / ?tab=pricing 照旧可用；页签按权限显隐，客户只有公开模型，越权深链回落。
   const { tabs, active, setTab } = usePageTab("/models");
-  const { can, isPending: permissionsPending } = usePermissions();
+  const { can } = usePermissions();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   // 票 93（规范 8.2）：唯一主操作在页头右侧，按当前页签显示对应的新建入口。
   // 新建公开模型要挑成员，必须能读上游模型清单（与页签内的 canCreate 同口径）。
   const canCreatePublic = can("public_models:write") && can("upstream_models:read");
@@ -35,22 +35,7 @@ export function ModelsPage() {
   }, [active, canCreatePublic, canRegisterUpstream, navigate]);
 
   // 票 93（规范 8.2 / 13）：页面认识 ?new=1，进页读一次后从地址去掉；刷新/返回不再弹，无权限忽略。
-  const newRequestHandled = useRef(false);
-  useEffect(() => {
-    if (newRequestHandled.current) return;
-    if (searchParams.get("new") !== "1") return;
-    if (permissionsPending) return;
-    newRequestHandled.current = true;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("new");
-        return next;
-      },
-      { replace: true },
-    );
-    openNew();
-  }, [openNew, permissionsPending, searchParams, setSearchParams]);
+  useOpenNewFromQuery(openNew);
 
   if (editorMatch) return <PublicModelEditor id={editorMatch.params.id ?? ""} />;
   // W11 票86 一屏布局：页头与页签条固定，三个页签内容各自填满剩余高度并在内部滚动，

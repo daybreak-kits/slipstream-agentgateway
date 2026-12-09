@@ -192,10 +192,9 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
   });
 
   it("?new=1 打开时自动进入新建，读完把 new 从地址里去掉（刷新/返回不再弹）", () => {
-    expect(text).toContain('searchParams.get("new")');
-    expect(text).toContain('searchParams.get("new") !== "1"');
-    expect(text).toContain('next.delete("new")');
-    expect(text).toContain("replace: true");
+    expect(text).toContain('import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"');
+    expect(text).toContain("useOpenNewFromQuery(openNew)");
+    expect(text).not.toContain('searchParams.get("new")');
     expect(text).toContain('navigate("/upstreams/new")');
   });
 
@@ -274,10 +273,9 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("?new=1 读完删参数，按当前页签打开对应对话框；权限未定时先等（规范 8.2）", () => {
-    expect(users).toContain('searchParams.get("new")');
-    expect(users).toContain('next.delete("new")');
-    expect(users).toContain("replace: true");
-    expect(users).toContain("permissionsPending");
+    expect(users).toContain('import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"');
+    expect(users).toContain("useOpenNewFromQuery(openNew)");
+    expect(users).not.toContain('searchParams.get("new")');
   });
 
   it("用户列表：筛选/排序/页码/每页条数走 URL 状态，?role= 并入筛选键（规范 13）", () => {

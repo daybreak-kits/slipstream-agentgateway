@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useCallback, useState } from "react";
 import { CopyKeyButton } from "@/components/keys/copy-key-button";
 import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
 import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
@@ -18,6 +17,7 @@ import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
 import { controlPlane } from "@/lib/control-plane";
+import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
@@ -49,9 +49,8 @@ function keyRowTone(key: ApiKey): TableRowTone | undefined {
  */
 export function ClientKeysPage() {
   const queryClient = useQueryClient();
-  const { can, isPending: permissionsPending } = usePermissions();
+  const { can } = usePermissions();
   const canWrite = can("apikeys:write");
-  const [searchParams, setSearchParams] = useSearchParams();
 
   // 票 93（规范 6.7 / 13）：搜索、状态筛选、排序、页码、每页条数都进 URL。
   const listState = useListUrlState({
@@ -96,22 +95,10 @@ export function ClientKeysPage() {
   const [reloadingLatest, setReloadingLatest] = useState(false);
 
   // 票 93（规范 8.2 / 13）：页面认识 ?new=1，进页读一次后从地址去掉；刷新/返回不再弹，无权限忽略。
-  const newRequestHandled = useRef(false);
-  useEffect(() => {
-    if (newRequestHandled.current) return;
-    if (searchParams.get("new") !== "1") return;
-    if (permissionsPending) return;
-    newRequestHandled.current = true;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("new");
-        return next;
-      },
-      { replace: true },
-    );
+  const openIssue = useCallback(() => {
     if (canWrite) setIssueOpen(true);
-  }, [canWrite, permissionsPending, searchParams, setSearchParams]);
+  }, [canWrite]);
+  useOpenNewFromQuery(openIssue);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
