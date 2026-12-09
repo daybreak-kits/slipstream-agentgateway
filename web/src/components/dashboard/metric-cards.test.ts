@@ -17,8 +17,8 @@ import type { TimeseriesReport } from "./report-types";
 /**
  * 看板八卡环比（W13 票 99）：
  * 1. 八张卡数字下面都有一行「较上期 ±x%」，说明里写明对比时段；
- * 2. 上期为 0/该指标上期不可得 → 「上期无数据」；没有上期数据 → 整行不显示；
- * 3. 涨跌色按指标含义：费用涨警示、缓存命中率与毛利率涨成功、量类中性；
+ * 2. 比较行对比卡面大数字（缓存比词元数、成本比金额）；算不出 → 「无上期数据对比」；
+ * 3. 涨跌色按指标含义：费用与成本涨警示、输出速度涨成功、量类中性；±1% 内按中性；
  * 4. 对比值加载有骨架、失败有带重试的提示，且不影响本期数字。
  */
 
@@ -144,16 +144,19 @@ describe("八卡对比行", () => {
     expect((html.match(new RegExp("对比 " + PERIOD_TEXT, "g")) ?? []).length).toBe(8);
   });
 
-  it("涨跌色按指标含义：缓存/毛利率/P50 向好用成功色，费用涨用警示色，量类中性", () => {
+  it("涨跌色按指标含义：输出速度涨成功、费用与成本涨警示、缓存词元与量类中性", () => {
     const html = renderKpis(baseProps);
 
+    // 缓存卡比缓存词元数（440 vs 300 → +46.7%），量类中性。
     const cache = cardChunk(html, "缓存");
-    expect(cache.includes("较上期 +22.2%")).toBe(true);
-    expect(cache.includes("text-success-text")).toBe(true);
+    expect(cache.includes("较上期 +46.7%")).toBe(true);
+    expect(cache.includes("text-success-text")).toBe(false);
+    expect(cache.includes("text-warning-text")).toBe(false);
 
+    // 成本卡比成本金额（900 vs 800 → +12.5%），涨是警示。
     const cost = cardChunk(html, "成本 · 毛利率");
-    expect(cost.includes("较上期 +25.0%")).toBe(true);
-    expect(cost.includes("text-success-text")).toBe(true);
+    expect(cost.includes("较上期 +12.5%")).toBe(true);
+    expect(cost.includes("text-warning-text")).toBe(true);
 
     const speed = cardChunk(html, "平均输出速度");
     expect(speed.includes("较上期 +25.0%")).toBe(true);
@@ -170,14 +173,14 @@ describe("八卡对比行", () => {
     expect(requests.includes("text-warning-text")).toBe(false);
   });
 
-  it("previous 为空时整行不显示（也不写对比时段）", () => {
+  it("没有上期数据时八张卡都写「无上期数据对比」，说明里也不提对比时段", () => {
     const html = renderKpis({ ...baseProps, overview: overviewWith(null) });
+    expect((html.match(/无上期数据对比/g) ?? []).length).toBe(8);
     expect(html.includes("较上期")).toBe(false);
-    expect(html.includes("上期无数据")).toBe(false);
     expect(html.includes("对比 " + PERIOD_TEXT)).toBe(false);
   });
 
-  it("上期该指标不可得时该卡写「上期无数据」，其它卡照常", () => {
+  it("上期该指标不可得时该卡写「无上期数据对比」，其它卡照常", () => {
     const partial: OverviewPeriodOut = {
       ...PREVIOUS,
       active_minutes: 0,
@@ -187,9 +190,9 @@ describe("八卡对比行", () => {
       },
     };
     const html = renderKpis({ ...baseProps, overview: overviewWith(partial) });
-    expect(cardChunk(html, "平均输出速度").includes("上期无数据")).toBe(true);
-    expect(cardChunk(html, "RPM 请求/分").includes("上期无数据")).toBe(true);
-    expect(cardChunk(html, "TPM 词元/分").includes("上期无数据")).toBe(true);
+    expect(cardChunk(html, "平均输出速度").includes("无上期数据对比")).toBe(true);
+    expect(cardChunk(html, "RPM 请求/分").includes("无上期数据对比")).toBe(true);
+    expect(cardChunk(html, "TPM 词元/分").includes("无上期数据对比")).toBe(true);
     expect(cardChunk(html, "请求量").includes("较上期 +10.0%")).toBe(true);
   });
 
@@ -228,7 +231,7 @@ describe("八卡对比行", () => {
       onRetry: () => {},
     });
     expect(html.includes("较上期")).toBe(false);
-    expect(html.includes("上期无数据")).toBe(false);
+    expect(html.includes("无上期数据对比")).toBe(false);
     expect(html.includes("环比")).toBe(false);
     expect(html.includes("1.10K")).toBe(true); // requests=1,100 ≥1,000 进位（fmtCompactCount）
   });

@@ -2359,6 +2359,149 @@ check(
   },
 );
 
+
+check(
+  "看板比较行：对比卡面大数字；无上期也显示；±1% 用约等号且不冒充涨跌（票 117）",
+  async () => {
+    const { DashboardKpis } = await load("/src/components/dashboard/metric-cards.tsx");
+    const { PermissionsProvider } = await load("/src/lib/permissions.ts");
+    const { BOOTSTRAP_QUERY_KEY } = await load("/src/lib/bootstrap.ts");
+    queryClient.setQueryData(BOOTSTRAP_QUERY_KEY, {
+      user: {
+        id: "u-1",
+        username: "admin",
+        name: "管理员",
+        role: "admin",
+        status: "active",
+        permissions: ["billing:spend", "billing:cost"],
+      },
+      preferences: { theme: "light" },
+      gateway: {},
+      config: { latest_revision: null },
+      backend: { version: "test" },
+    });
+    const data = {
+      currency: "CNY",
+      totals: {
+        requests: 100,
+        error_count: 1,
+        input_tokens: 1000,
+        cache_read_tokens: 500,
+        cache_write_tokens: 0,
+        output_tokens: 500,
+        tokens: 1500,
+        active_minutes: 10,
+        peak_rpm: 10,
+        peak_tpm: 150,
+        charge_micro: 1000,
+        cost_micro: 800,
+      },
+    };
+    const latency = {
+      total: { p50_ms: 200, p95_ms: 400 },
+      paired_samples: 120,
+      min_samples: 5,
+      output_speed: { samples: 90, tokens: 45000, generation_ms: 375000, tps: 42.3 },
+    };
+    const previousBase = {
+      requests: 100,
+      error_count: 1,
+      active_minutes: 10,
+      input_tokens: 1000,
+      output_tokens: 500,
+      cache_read_tokens: 500,
+      cache_write_tokens: 0,
+      charge_micro: 1000,
+      cost_micro: 800,
+      margin_micro: 200,
+      currency: "CNY",
+      money_scope: "converted",
+      fx_missing: [],
+      latency_p50_ms: 200,
+      latency_p95_ms: 400,
+      ttft_p50_ms: 100,
+      latency: {
+        paired_samples: 120,
+        min_samples: 5,
+        ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500, p99_ms: 600 },
+        total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400, p99_ms: 500 },
+        all: {
+          samples: 120,
+          ttft: { samples: 120, p50_ms: 300, p75_ms: 400, p95_ms: 500 },
+          total: { samples: 120, p50_ms: 200, p75_ms: 300, p95_ms: 400 },
+        },
+        output_speed: { samples: 90, tokens: 45000, generation_ms: 375000, tps: 42 },
+      },
+      estimate_note: "",
+    };
+    const overview = (previous) => ({
+      ...previousBase,
+      previous,
+      previous_from_ms: previous ? 1 : null,
+      previous_to_ms: previous ? 2 : null,
+    });
+    const renderKpis = (ov) =>
+      render(
+        createElement(
+          PermissionsProvider,
+          null,
+          createElement(DashboardKpis, {
+            data,
+            latency,
+            loading: false,
+            error: null,
+            onRetry: () => {},
+            overview: ov,
+          }),
+        ),
+      );
+
+    // ① ±1% 以内：八张卡行首都是约等号图标，没有方向箭头，颜色中性。
+    const flat = renderKpis(overview(previousBase));
+    expect(
+      (flat.match(/lucide-equal-approximately/g) || []).length === 8,
+      "±1% 以内的八张卡都必须在比较行行首画约等号",
+    );
+    expect(
+      !/lucide-arrow-(?:up|down)/.test(flat),
+      "±1% 以内不得出现涨跌箭头（噪声不冒充涨跌）",
+    );
+    expect(flat.includes("text-faint"), "噪声带的比较行必须用中性色 text-faint");
+    expect(
+      !flat.includes("text-success-text") && !flat.includes("text-warning-text"),
+      "噪声带的比较行不得用成功/警示色",
+    );
+
+    // ② 没有上期：比较行照常渲染，八张都写「无上期数据对比」。
+    const none = renderKpis(overview(null));
+    expect(
+      (none.match(/无上期数据对比/g) || []).length === 8,
+      "没有上期数据时八张卡都必须写「无上期数据对比」，不得隐藏比较行",
+    );
+
+    // ③ 比较的是卡面大数字：缓存卡比缓存词元数（+100%，量类中性）、成本卡比成本金额（+100%，警示）。
+    const changed = renderKpis(
+      overview({
+        ...previousBase,
+        cache_read_tokens: 250,
+        cost_micro: 400,
+      }),
+    );
+    const chunks = changed.split('data-slot="metric-card-body"');
+    const chunk = (label) => {
+      const found = chunks.find((part) => part.includes(">" + label + "<"));
+      if (!found) throw new Error("找不到指标卡：" + label);
+      return found;
+    };
+    const cache = chunk("缓存");
+    expect(cache.includes("较上期 +100.0%"), "缓存卡必须比较缓存词元数（500 vs 250）");
+    expect(!cache.includes("text-warning-text") && !cache.includes("text-success-text"), "缓存词元是量类，必须中性");
+    const cost = chunk("成本 · 毛利率");
+    expect(cost.includes("较上期 +100.0%"), "成本卡必须比较成本金额（800 vs 400）");
+    expect(cost.includes("text-warning-text"), "成本涨是警示色");
+  },
+);
+
 check("日志：费用列两行（金额 + 明细）、单请求金额走精确口径、毛利一位（票 79）", () => {
   // 列定义抽到 components/logs/columns.tsx（DESIGN.md 第 18 节登记落点），页面只留数据与筛选。
   const text = read("src/components/logs/columns.tsx");

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, EqualApproximately, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -138,15 +138,26 @@ export function MetricCard({
   );
 }
 
-/** 对比行：方向看涨跌数字，颜色看指标语义（费用涨是警示、延迟跌是成功）。 */
+/**
+ * 对比行：方向看涨跌数字，颜色看指标语义（费用涨是警示、输出速度跌是警示）。
+ * ±1% 以内（approximate）行首换成约等号、不给箭头，颜色也按中性：
+ * 舍入级波动不冒充涨跌（维护者 2026-12-09 裁定）。
+ */
 function ComparisonLine({ comparison }: { comparison: MetricComparison }) {
   const direction = comparisonDirection(comparison);
+  const approximate = comparison.kind === "change" && comparison.approximate;
   const Icon = direction === "up" ? ArrowUp : direction === "down" ? ArrowDown : null;
   const toneClass =
     comparison.kind === "unavailable" ? "text-faint" : comparisonToneClass(comparison.tone);
   return (
     <div className={cn("flex min-w-0 items-center gap-1 text-2xs leading-snug", toneClass)}>
       {Icon && <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />}
+      {approximate && (
+        <>
+          <EqualApproximately aria-hidden="true" className="h-3 w-3 shrink-0" />
+          <span className="sr-only">约等于</span>
+        </>
+      )}
       <span className="tnum truncate">{comparisonText(comparison)}</span>
     </div>
   );

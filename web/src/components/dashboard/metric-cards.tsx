@@ -54,8 +54,10 @@ interface DashboardKpisProps {
  * 缓存字段待后端 H 合入前为 undefined，按 0 降级（缓存卡显示「无缓存」），不报错。
  * 速率口径（GLOSSARY §5）：RPM = 请求 ÷ 活跃分钟、TPM = 词元 ÷ 活跃分钟（分母是活跃分钟，
  * 不是时间窗长度）；「最高峰」= totals.peak_rpm/peak_tpm，字段缺位（旧后端/mock 未合入）降级「—」。
- * 环比口径（票 99）：上期是同一时间窗的上一等长时段；上期为 0/该指标上期不可得写「上期无数据」，
- * 没有上期数据整行不显示；涨跌语义见 comparison.ts（费用涨是警示、缓存命中率涨是成功）。
+ * 环比口径（票 99 / 117）：上期是同一时间窗的上一等长时段；比较行一律对比卡面的大数字
+ * （缓存卡比缓存词元数、成本卡比成本金额）；上期为 0/该指标上期不可得写「无上期数据对比」，
+ * 没有上期数据时比较行照常渲染；涨跌语义见 comparison.ts（费用与成本涨是警示、输出速度涨是成功，
+ * 量类中性；变化在 ±1% 以内按噪声处理，行首用约等号）。
  * 图标口径（W5 ticket 10）：八卡八形 + 分类 tint 双编码——请求 Activity、词元 Layers、
  * 缓存 Database、费用 Receipt、成本 CircleDollarSign、输出速度 Gauge、RPM Timer、TPM Zap；
  * 同类账目同色（flow/token/cache/cost/brand/latency），不再四张卡共用 primary。
@@ -127,9 +129,9 @@ export function DashboardKpis({
   const currentFigures: ComparisonFigures = {
     requests,
     tokens: totalTokens,
-    cacheHitRate: cacheFraction,
+    cacheTokens,
     charge: charge ?? null,
-    marginRate,
+    cost: cost ?? null,
     outputSpeed: speedTps,
     rpm,
     tpm,
@@ -208,7 +210,7 @@ export function DashboardKpis({
           icon={METRIC_ICONS.cache.icon}
           tone={METRIC_ICONS.cache.tone}
           loading={loading}
-          comparison={comparisons.cacheHitRate}
+          comparison={comparisons.cacheTokens}
           comparisonPending={comparisonPending}
         />
         {showSpend && (
@@ -239,7 +241,7 @@ export function DashboardKpis({
             icon={METRIC_ICONS.cost.icon}
             tone={METRIC_ICONS.cost.tone}
             loading={loading}
-            comparison={comparisons.marginRate}
+            comparison={comparisons.cost}
             comparisonPending={comparisonPending}
           />
         )}

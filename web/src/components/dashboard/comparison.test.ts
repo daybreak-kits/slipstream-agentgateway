@@ -11,11 +11,13 @@ import {
 } from "./comparison";
 
 /**
- * 看板环比（W13 票 99）：
- * 1. 对比值只跟同一时间窗的上一个等长时段比（overview 的 previous），不改 timeseries 口径；
- * 2. 上期为 0 或该指标上期不可得 → 「上期无数据」，不硬算百分比；
- * 3. 涨跌颜色按指标含义：费用/P50 涨是警示、缓存命中率/毛利率涨是成功、量类中性；
- * 4. 映射集中在本模块，页面与卡片不各写一份。
+ * 看板环比（W13 票 99 / 117）：
+ * 1. 对比值只跟同一时间窗的上一等长时段比（overview 的 previous），不改 timeseries 口径；
+ * 2. 比较行对比卡面的大数字：缓存卡比缓存词元数、成本卡比成本金额；
+ * 3. 上期为 0 或该指标上期不可得 → 「无上期数据对比」；没有上期数据时行照常渲染；
+ * 4. 涨跌颜色按指标含义：费用与成本涨是警示、输出速度涨是成功、量类中性；
+ * 5. ±1% 以内算噪声（approximate），颜色按中性、不给方向；
+ * 6. 映射集中在本模块，页面与卡片不各写一份。
  */
 
 const PREVIOUS: OverviewPeriodOut = {
@@ -53,23 +55,23 @@ const PREVIOUS: OverviewPeriodOut = {
 const CURRENT: ComparisonFigures = {
   requests: 1100,
   tokens: 1650,
-  cacheHitRate: 0.44,
+  cacheTokens: 440,
   charge: 1200,
-  marginRate: 0.3,
+  cost: 900,
   outputSpeed: 150,
   rpm: 12,
   tpm: 16.5,
 };
 
 describe("涨跌极性表（集中一处，按指标含义定）", () => {
-  it("量类指标中性，缓存/毛利率/输出速度越高越好，费用越低越好", () => {
+  it("量类（含缓存词元）中性，输出速度越高越好，费用与成本越低越好", () => {
     expect(COMPARISON_POLARITY.requests).toBe("neutral");
     expect(COMPARISON_POLARITY.tokens).toBe("neutral");
+    expect(COMPARISON_POLARITY.cacheTokens).toBe("neutral");
     expect(COMPARISON_POLARITY.rpm).toBe("neutral");
     expect(COMPARISON_POLARITY.tpm).toBe("neutral");
-    expect(COMPARISON_POLARITY.cacheHitRate).toBe("higher-is-better");
-    expect(COMPARISON_POLARITY.marginRate).toBe("higher-is-better");
     expect(COMPARISON_POLARITY.charge).toBe("lower-is-better");
+    expect(COMPARISON_POLARITY.cost).toBe("lower-is-better");
     expect(COMPARISON_POLARITY.outputSpeed).toBe("higher-is-better");
   });
 });
@@ -80,11 +82,34 @@ describe("单指标对比（变化率 + 语义色）", () => {
       kind: "change",
       deltaPct: 10,
       tone: "neutral",
+      approximate: false,
     });
     expect(makeComparison(90, 100, "neutral")).toEqual({
       kind: "change",
       deltaPct: -10,
       tone: "neutral",
+      approximate: false,
+    });
+  });
+
+  it("±1% 以内算噪声：颜色中性、标 approximate（卡片画约等号、不给箭头）", () => {
+    expect(makeComparison(100.5, 100, "higher-is-better")).toEqual({
+      kind: "change",
+      deltaPct: 0.5,
+      tone: "neutral",
+      approximate: true,
+    });
+    expect(makeComparison(101, 100, "lower-is-better")).toMatchObject({ approximate: true });
+    expect(makeComparison(99, 100, "lower-is-better")).toMatchObject({
+      deltaPct: -1,
+      approximate: true,
+      tone: "neutral",
+    });
+    expect(makeComparison(102, 100, "lower-is-better")).toEqual({
+      kind: "change",
+      deltaPct: 2,
+      tone: "warning",
+      approximate: false,
     });
   });
 
@@ -98,24 +123,27 @@ describe("单指标对比（变化率 + 语义色）", () => {
       kind: "change",
       deltaPct: 20,
       tone: "warning",
+      approximate: false,
     });
     expect(makeComparison(150, 200, "lower-is-better")).toEqual({
       kind: "change",
       deltaPct: -25,
       tone: "success",
+      approximate: false,
     });
   });
 
-  it("变化率保留一位小数（判断符号按四舍五入后的值）", () => {
+  it("变化率保留一位小数（判断符号与噪声带都按四舍五入后的值）", () => {
     expect(makeComparison(103.2, 100, "neutral")).toMatchObject({ deltaPct: 3.2 });
     expect(makeComparison(100.04, 100, "neutral")).toEqual({
       kind: "change",
       deltaPct: 0,
       tone: "neutral",
+      approximate: true,
     });
   });
 
-  it("上期为 0 或缺失算不出百分比 → 上期无数据", () => {
+  it("上期为 0 或缺失算不出百分比 → 无上期数据对比", () => {
     expect(makeComparison(100, 0, "neutral")).toEqual({ kind: "unavailable" });
     expect(makeComparison(100, null, "neutral")).toEqual({ kind: "unavailable" });
     expect(makeComparison(100, undefined, "neutral")).toEqual({ kind: "unavailable" });
@@ -128,27 +156,24 @@ describe("单指标对比（变化率 + 语义色）", () => {
 });
 
 describe("上期口径换算（只从 overview previous 取数，不扩 timeseries）", () => {
-  it("词元=入+出、缓存率=缓÷入、毛利率=(花费−成本)÷花费、速率=量÷活跃分钟、输出速度走 latency.output_speed", () => {
+  it("词元=入+出、缓存词元=缓读+缓写、成本=cost_micro、速率=量÷活跃分钟、输出速度走 latency.output_speed", () => {
     expect(previousFigures(PREVIOUS)).toEqual({
       requests: 1000,
       tokens: 1500,
-      cacheHitRate: 0.4,
+      cacheTokens: 400,
       charge: 1000,
-      marginRate: 0.2,
+      cost: 800,
       outputSpeed: 120,
       rpm: 10,
       tpm: 15,
     });
   });
 
-  it("上期没有活跃分钟/缓存/花费样本时对应指标为 null（后续显示上期无数据）", () => {
+  it("上期没有活跃分钟/成本样本时对应指标为 null（后续显示无上期数据对比）", () => {
     const empty: OverviewPeriodOut = {
       ...PREVIOUS,
       active_minutes: 0,
-      cache_read_tokens: 0,
-      cache_write_tokens: 0,
-      charge_micro: 0,
-      cost_micro: 0,
+      cost_micro: undefined as unknown as number,
       latency: {
         ...PREVIOUS.latency,
         output_speed: { ...PREVIOUS.latency.output_speed, tps: null },
@@ -157,36 +182,40 @@ describe("上期口径换算（只从 overview previous 取数，不扩 timeseri
     const figures = previousFigures(empty);
     expect(figures.rpm).toBeNull();
     expect(figures.tpm).toBeNull();
-    expect(figures.cacheHitRate).toBeNull();
-    expect(figures.marginRate).toBeNull();
+    expect(figures.cost).toBeNull();
     expect(figures.outputSpeed).toBeNull();
-  });
-
-  it("金额键被权限整键删除时毛利率不硬算", () => {
-    const withoutCost = { ...PREVIOUS, cost_micro: undefined as unknown as number };
-    expect(previousFigures(withoutCost).marginRate).toBeNull();
+    expect(figures.cacheTokens).toBe(400);
   });
 });
 
 describe("八卡对比表（一次算全，页面不再各写一份）", () => {
-  it("有上期时八项都给出变化率与语义色", () => {
+  it("有上期时八项都给出变化率与语义色（缓存比词元数、成本比金额）", () => {
     const comparisons = buildComparisons({ current: CURRENT, previous: PREVIOUS });
     expect(comparisons.requests).toMatchObject({ deltaPct: 10, tone: "neutral" });
     expect(comparisons.tokens).toMatchObject({ deltaPct: 10, tone: "neutral" });
-    expect(comparisons.cacheHitRate).toMatchObject({ deltaPct: 10, tone: "success" });
+    expect(comparisons.cacheTokens).toMatchObject({ deltaPct: 10, tone: "neutral" });
     expect(comparisons.charge).toMatchObject({ deltaPct: 20, tone: "warning" });
-    expect(comparisons.marginRate).toMatchObject({ deltaPct: 50, tone: "success" });
+    expect(comparisons.cost).toMatchObject({ deltaPct: 12.5, tone: "warning" });
     expect(comparisons.outputSpeed).toMatchObject({ deltaPct: 25, tone: "success" });
     expect(comparisons.rpm).toMatchObject({ deltaPct: 20, tone: "neutral" });
     expect(comparisons.tpm).toMatchObject({ deltaPct: 10, tone: "neutral" });
   });
 
-  it("previous 为空 → 不返回任何对比（整行不显示）", () => {
-    expect(buildComparisons({ current: CURRENT, previous: null })).toEqual({});
+  it("previous 为 null → 八项都是无上期数据对比（行照常渲染，不隐藏）", () => {
+    const comparisons = buildComparisons({ current: CURRENT, previous: null });
+    expect(Object.keys(comparisons).sort()).toEqual(
+      ["cacheTokens", "charge", "cost", "outputSpeed", "requests", "rpm", "tokens", "tpm"].sort(),
+    );
+    for (const entry of Object.values(comparisons)) {
+      expect(entry).toEqual({ kind: "unavailable" });
+    }
+  });
+
+  it("previous 还没取到（undefined）→ 空表，行不渲染", () => {
     expect(buildComparisons({ current: CURRENT, previous: undefined })).toEqual({});
   });
 
-  it("上期该指标不可得 → 该卡显示上期无数据，其它卡照常", () => {
+  it("上期该指标不可得 → 该卡显示无上期数据对比，其它卡照常", () => {
     const partial: OverviewPeriodOut = {
       ...PREVIOUS,
       active_minutes: 0,
@@ -204,11 +233,11 @@ describe("八卡对比表（一次算全，页面不再各写一份）", () => {
 
   it("当期该指标不可得（隐藏卡）时不给对比，卡片自然不渲染", () => {
     const comparisons = buildComparisons({
-      current: { ...CURRENT, charge: null, marginRate: null },
+      current: { ...CURRENT, charge: null, cost: null },
       previous: PREVIOUS,
     });
     expect(comparisons.charge).toBeUndefined();
-    expect(comparisons.marginRate).toBeUndefined();
+    expect(comparisons.cost).toBeUndefined();
     expect(comparisons.requests).toMatchObject({ kind: "change" });
   });
 });

@@ -11,9 +11,13 @@ import { TONE_TEXT } from "@/lib/semantic-tone";
 
 export type ComparisonTone = "success" | "warning" | "neutral";
 
-/** 一张卡的对比行：能算就显示变化率，算不出就明说「上期无数据」。 */
+/**
+ * 一张卡的对比行：能算就显示变化率，算不出就明说「无上期数据对比」。
+ * approximate = 变化在 ±1% 以内（噪声带），卡片在行首加约等号、不给方向箭头，
+ * 颜色也按中性处理，不把噪声说成涨或跌（维护者 2026-12-09 裁定）。
+ */
 export type MetricComparison =
-  | { kind: "change"; deltaPct: number; tone: ComparisonTone }
+  | { kind: "change"; deltaPct: number; tone: ComparisonTone; approximate: boolean }
   | { kind: "unavailable" };
 
 const COMPARISON_TONE_CLASS: Record<ComparisonTone, string> = {
@@ -23,9 +27,9 @@ const COMPARISON_TONE_CLASS: Record<ComparisonTone, string> = {
   neutral: "text-faint",
 };
 
-/** 对比行文案：「较上期 +3.2%」/「较上期 -3.2%」/「上期无数据」。 */
+/** 对比行文案：「较上期 +3.2%」/「较上期 -3.2%」/「无上期数据对比」。 */
 export function comparisonText(comparison: MetricComparison): string {
-  if (comparison.kind === "unavailable") return "上期无数据";
+  if (comparison.kind === "unavailable") return "无上期数据对比";
   const sign = comparison.deltaPct > 0 ? "+" : comparison.deltaPct < 0 ? "-" : "";
   return "较上期 " + sign + fmtPctPoint(Math.abs(comparison.deltaPct));
 }
@@ -35,10 +39,11 @@ export function comparisonToneClass(tone: ComparisonTone): string {
   return COMPARISON_TONE_CLASS[tone];
 }
 
-/** 对比行的方向：决定箭头图标与读屏文案。 */
-export function comparisonDirection(comparison: MetricComparison): "up" | "down" | "flat" | null {
-  if (comparison.kind === "unavailable") return null;
-  if (comparison.deltaPct > 0) return "up";
-  if (comparison.deltaPct < 0) return "down";
-  return "flat";
+/**
+ * 对比行的方向：决定箭头图标与读屏文案。
+ * ±1% 噪声带内不给方向（行首是约等号），避免把舍入级波动说成涨跌。
+ */
+export function comparisonDirection(comparison: MetricComparison): "up" | "down" | null {
+  if (comparison.kind === "unavailable" || comparison.approximate) return null;
+  return comparison.deltaPct > 0 ? "up" : "down";
 }
