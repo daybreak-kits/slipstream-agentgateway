@@ -119,6 +119,29 @@ check("logs 页：latency 查询接同一扇门，422 不再静默（可见错�
   expect(logs.includes("延迟分位"), "错误态文案必须点名延迟分位");
 });
 
+check("看板默认近 24 小时，预设窗口与后端 resolve_range 同口径（ADR-057）", async () => {
+  const dashboard = read("src/pages/dashboard.tsx");
+  expect(
+    /useState<TimeWindow>\(\{\s*kind: "range",\s*value: "24h"\s*\}\)/.test(dashboard),
+    "看板时间窗初值必须是近 24 小时（2026-12-09 维护者裁定），实际未命中",
+  );
+  const { timeWindowBounds, dayStartMs, hourStartMs } = await load("/src/components/time-range-picker/window.ts");
+  const now = FIXED_NOW;
+  // 期望值用独立事实源推导：与后端 resolve_range 的三个分支逐一对齐。
+  expect(
+    timeWindowBounds({ kind: "range", value: "24h" }, now).fromMs === hourStartMs(now) - 23 * 3_600_000,
+    "24h 必须对齐整点后回退 23 小时（不是「当前时刻 −24h」）",
+  );
+  expect(
+    timeWindowBounds({ kind: "range", value: "7d" }, now).fromMs === dayStartMs(now) - 6 * DAY_MS,
+    "7d 必须从今天 00:00 回退 6 天（含今天共 7 个本地日）",
+  );
+  expect(
+    timeWindowBounds({ kind: "range", value: "30d" }, now).fromMs === dayStartMs(now) - 29 * DAY_MS,
+    "30d 必须从今天 00:00 回退 29 天",
+  );
+});
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({

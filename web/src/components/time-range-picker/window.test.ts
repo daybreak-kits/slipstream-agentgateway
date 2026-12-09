@@ -72,16 +72,24 @@ describe("timeWindowBounds：本地起止毫秒", () => {
     expect(timeWindowBounds({ kind: "custom", fromMs, toMs })).toEqual({ fromMs, toMs });
   });
 
-  it("今天从本地 00:00 起；近 24 小时/7 天/30 天按当前时刻往前推", () => {
+  it("今天从本地 00:00 起；24 小时对齐整点回退 23 小时；7/30 天覆盖含今天的 N 个本地日", () => {
     const now = at(2026, 11, 22, 20, 1, 5);
     expect(timeWindowBounds({ kind: "range", value: "today" }, now)).toEqual({
       fromMs: at(2026, 11, 22, 0, 0, 0),
       toMs: now,
     });
     const day = 86_400_000;
-    expect(timeWindowBounds({ kind: "range", value: "24h" }, now).fromMs).toBe(now - day);
-    expect(timeWindowBounds({ kind: "range", value: "7d" }, now).fromMs).toBe(now - 7 * day);
-    expect(timeWindowBounds({ kind: "range", value: "30d" }, now).fromMs).toBe(now - 30 * day);
+    const hour = 3_600_000;
+    // 与后端 resolve_range 同口径：整点对齐 - 23h，而不是「当前时刻 - 24h」。
+    expect(timeWindowBounds({ kind: "range", value: "24h" }, now).fromMs).toBe(
+      at(2026, 11, 22, 20, 0, 0) - 23 * hour,
+    );
+    expect(timeWindowBounds({ kind: "range", value: "7d" }, now).fromMs).toBe(
+      at(2026, 11, 22, 0, 0, 0) - 6 * day,
+    );
+    expect(timeWindowBounds({ kind: "range", value: "30d" }, now).fromMs).toBe(
+      at(2026, 11, 22, 0, 0, 0) - 29 * day,
+    );
   });
 });
 
@@ -122,14 +130,15 @@ describe("timeWindowLabel：完整区间（预设与自定义同口径、W9 起�
     expect(timeWindowLabel({ kind: "range", value: "today" }, now)).toBe(
       "2026/11/22 00:00:00 至 2026/11/22 20:01:05",
     );
+    // 24h 从整点回退 23 小时开始；7/30 天从今天 00:00 回推 N−1 天。
     expect(timeWindowLabel({ kind: "range", value: "24h" }, now)).toBe(
-      "2026/11/21 20:01:05 至 2026/11/22 20:01:05",
+      "2026/11/21 21:00:00 至 2026/11/22 20:01:05",
     );
     expect(timeWindowLabel({ kind: "range", value: "7d" }, now)).toBe(
-      "2026/11/15 20:01:05 至 2026/11/22 20:01:05",
+      "2026/11/16 00:00:00 至 2026/11/22 20:01:05",
     );
     expect(timeWindowLabel({ kind: "range", value: "30d" }, now)).toBe(
-      "2026/10/23 20:01:05 至 2026/11/22 20:01:05",
+      "2026/10/24 00:00:00 至 2026/11/22 20:01:05",
     );
     for (const value of ["today", "24h", "7d", "30d"] as const) {
       expect(timeWindowLabel({ kind: "range", value }, now)).toMatch(FULL_RANGE);

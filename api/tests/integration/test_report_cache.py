@@ -169,6 +169,35 @@ def test_a_different_window_is_a_different_entry(
     assert report_cache.size() == 4
 
 
+def test_two_windows_inside_the_same_minute_share_one_entry(
+    client, engine_and_sessionmaker, fixed_now
+) -> None:
+    """W13 ticket 106: the browser builds the overview window from its own `now`.
+
+    The key rounds both endpoints down to the minute, so two requests whose
+    windows differ by less than a minute hit the same entry - otherwise every
+    request would carry a fresh millisecond pair and the cache would never hit.
+    The second request must read nothing from the usage table and add no entry.
+    """
+    engine, factory = engine_and_sessionmaker
+    _seed(factory, [{"event_id": "evt_cache_minute"}])
+    first = client.get(f"/api/v1/reports/overview?from_ms={FROM_MS}&to_ms={TO_MS}")
+    assert first.status_code == 200, first.text
+    assert report_cache.size() == 2
+
+    seen, recorder = _record_queries(engine)
+    try:
+        second = client.get(
+            f"/api/v1/reports/overview?from_ms={FROM_MS + 30_000}&to_ms={TO_MS + 59_999}"
+        )
+    finally:
+        _stop(engine, recorder)
+    assert second.status_code == 200, second.text
+    assert seen == [], seen
+    assert report_cache.size() == 2
+    assert second.json() == first.json()
+
+
 def test_successful_usage_pull_clears_the_cache(client, engine_and_sessionmaker, fixed_now) -> None:
     engine, factory = engine_and_sessionmaker
     _seed(factory, [{"event_id": "evt_cache_pull"}])

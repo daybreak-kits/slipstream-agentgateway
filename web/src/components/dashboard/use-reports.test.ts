@@ -13,24 +13,28 @@ const NOW = new Date(2026, 11, 6, 18, 42, 0).getTime();
 const DAY = 86_400_000;
 
 describe("overview 请求窗口（票 99：与指标卡同窗）", () => {
-  it("预设时间窗换算成显式毫秒窗", () => {
+  it("预设时间窗换算成显式毫秒窗（与后端 resolve_range 同口径）", () => {
+    // 7/30 天覆盖含今天在内的 N 个本地日：从今天 00:00 回推 N-1 天。
+    const todayStart = new Date(NOW);
+    todayStart.setHours(0, 0, 0, 0);
     expect(overviewReportWindow({ kind: "range", value: "7d" }, NOW)).toEqual({
       kind: "custom",
-      fromMs: NOW - 7 * DAY,
+      fromMs: todayStart.getTime() - 6 * DAY,
       toMs: NOW,
     });
     expect(overviewReportWindow({ kind: "range", value: "30d" }, NOW)).toEqual({
       kind: "custom",
-      fromMs: NOW - 30 * DAY,
+      fromMs: todayStart.getTime() - 29 * DAY,
       toMs: NOW,
     });
+    // 24h 结束对齐整点后回退 23 小时（滚动 24 个整点桶）。
+    const hourStart = new Date(NOW);
+    hourStart.setMinutes(0, 0, 0);
     expect(overviewReportWindow({ kind: "range", value: "24h" }, NOW)).toEqual({
       kind: "custom",
-      fromMs: NOW - DAY,
+      fromMs: hourStart.getTime() - 23 * 3_600_000,
       toMs: NOW,
     });
-    const todayStart = new Date(NOW);
-    todayStart.setHours(0, 0, 0, 0);
     expect(overviewReportWindow({ kind: "range", value: "today" }, NOW)).toEqual({
       kind: "custom",
       fromMs: todayStart.getTime(),

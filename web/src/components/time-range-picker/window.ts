@@ -19,6 +19,7 @@ export type TimeWindow =
 export const TIME_WINDOW_MAX_SPAN_MS = MAX_CUSTOM_SPAN_MS;
 export const TIME_WINDOW_MAX_SPAN_DAYS = MAX_CUSTOM_SPAN_DAYS;
 
+const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 export const TIME_WINDOW_RANGES: Array<{ value: TimeWindowRange; label: string }> = [
@@ -49,6 +50,13 @@ export function startOfMonthMs(now = Date.now()): number {
   day.setHours(0, 0, 0, 0);
   day.setDate(1);
   return day.getTime();
+}
+
+/** 某小时 00 分；hourMs 可以是任意时刻（后端 24h 口径的结束对齐点）。 */
+export function hourStartMs(at: number | Date): number {
+  const hour = new Date(at);
+  hour.setMinutes(0, 0, 0);
+  return hour.getTime();
 }
 
 /** 某天 00:00；dayMs 可以是任意时刻。 */
@@ -115,9 +123,13 @@ function stamp(ms: number): string {
 }
 
 /**
- * 时间窗的本地起止毫秒：自定义窗原样返回；预设按展示口径换算（今天 = 本地 00:00 → 当前，
- * 近 24 小时/7 天/30 天 = 当前往前推）。查询仍交后端按报表时区算，这里只服务展示，
- * 与后端桶边界允许有秒级渲染误差。
+ * 时间窗的本地起止毫秒：自定义窗原样返回；预设与后端 resolve_range 同口径
+ * （api/src/l05_service/aggregates.py:178）——今天从本地 00:00 起；近 24 小时对齐整点后
+ * 往前 23 小时（滚动 24 个整点桶）；7/30 天覆盖含今天在内的 N 个本地日。
+ *
+ * 看板八卡与环比走 overview，只认显式毫秒窗；若这里按「当前时刻往前推」换算，
+ * 卡片数字会与趋势图（后端按本地整日分桶）对不上，差额随当天已过时长变化。
+ * 与报表时区的差别只发生在浏览器时区 ≠ 报表时区时，仍属已知的展示层近似。
  */
 export function timeWindowBounds(
   window: TimeWindow,
@@ -131,11 +143,12 @@ export function timeWindowBounds(
         case "today":
           return { fromMs: dayStartMs(now), toMs: now };
         case "24h":
-          return { fromMs: now - DAY_MS, toMs: now };
+          // 后端把结束对齐到整点、再回退 23 小时；对齐后卡片与趋势的整点桶一致。
+          return { fromMs: hourStartMs(now) - 23 * HOUR_MS, toMs: now };
         case "7d":
-          return { fromMs: now - 7 * DAY_MS, toMs: now };
+          return { fromMs: dayStartMs(now) - 6 * DAY_MS, toMs: now };
         case "30d":
-          return { fromMs: now - 30 * DAY_MS, toMs: now };
+          return { fromMs: dayStartMs(now) - 29 * DAY_MS, toMs: now };
       }
   }
 }

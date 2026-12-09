@@ -68,6 +68,21 @@ def _cache_key(
     return report_cache.make_key(route, principal.admin_id, report_cache.scope_key(visible), params)
 
 
+#: W13 ticket 106: the dashboard asks the overview for an explicit millisecond
+#: window built from the browser's `now`, so an unrounded key would differ on
+#: every request and the cache would never hit. Rounding both endpoints down to
+#: the minute puts every request inside the same minute on one entry; the
+#: trade-off is that a hit may replay numbers computed for a window up to one
+#: minute away (the numbers are at most a minute stale). Invalidation is
+#: unchanged: entries still only disappear when a usage pull clears the cache.
+_KEY_QUANTUM_MS = 60_000
+
+
+def _key_minute(value: int) -> int:
+    """A window endpoint rounded down to the minute - for the cache key only."""
+    return int(value) // _KEY_QUANTUM_MS * _KEY_QUANTUM_MS
+
+
 _RANGES_MS = {"7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000}
 _HEATMAP_RANGES = ("7d", "30d", "365d")
 
@@ -242,8 +257,14 @@ def _previous_figures(
     cache write failure must not fail the card - the numbers are still returned,
     that one period is just not cached (handover §7.1).
     """
+    # The comparison window derives from the requested one, so it is rounded the
+    # same way: every request inside one minute shares this entry too.
     cache_key = _cache_key(
-        "reports.overview.previous", principal, visible, from_ms=from_ms, to_ms=to_ms
+        "reports.overview.previous",
+        principal,
+        visible,
+        from_ms=_key_minute(from_ms),
+        to_ms=_key_minute(to_ms),
     )
     cached = report_cache.get(cache_key)
     if cached is not None:
@@ -284,7 +305,16 @@ def overview(
     """
     ensure_window_pair(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
-    cache_key = _cache_key("reports.overview", principal, visible, from_ms=from_ms, to_ms=to_ms)
+    # The key rounds the window to the minute (W13 ticket 106, see _key_minute);
+    # the numbers are computed for the window actually asked for, so a hit can
+    # be up to one minute old - never more, and the pull still clears the cache.
+    cache_key = _cache_key(
+        "reports.overview",
+        principal,
+        visible,
+        from_ms=_key_minute(from_ms),
+        to_ms=_key_minute(to_ms),
+    )
     cached = report_cache.get(cache_key)
     if cached is not None:
         return cached

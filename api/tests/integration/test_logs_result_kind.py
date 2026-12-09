@@ -239,6 +239,15 @@ def test_ingest_stores_the_classification_of_the_three_classes(client, engine_an
     assert items["evt_upstream"]["result_kind"] == RESULT_UPSTREAM_ERROR
     assert items["evt_ok"]["result_kind"] == ""
 
+    # 字段名与词表就是入库那一份：列表行逐个与库里的 result_kind 相同，
+    # 传输层不再另算一遍分类（前端删除本地规则后只认这个字段）。
+    assert all("result_kind" in item for item in items.values())
+    with factory() as session:
+        stored = {
+            row.event_id: row.result_kind for row in session.query(GatewayUsageEventORM).all()
+        }
+    assert {event_id: item["result_kind"] for event_id, item in items.items()} == stored
+
     # 详情抽屉复用同一形状。
     detail = client.get("/api/v1/logs/evt_abort").json()
     assert detail["result_kind"] == RESULT_CLIENT_ABORT

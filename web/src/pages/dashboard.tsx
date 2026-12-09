@@ -36,7 +36,8 @@ import { Button } from "@/components/ui/button";
 export function DashboardPage() {
   const [params, setParams] = useSearchParams();
   const view = parseChartView(params.get("tab"));
-  const [timeWindow, setTimeWindow] = useState<TimeWindow>({ kind: "range", value: "7d" });
+  // 默认近 24 小时（2026-12-09 用户裁定）：操作看的是当天与最近一轮，7 天把今日涨幅摊薄。
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>({ kind: "range", value: "24h" });
   const [dimension, setDimension] = useState<TrendDimension>("combo");
   // W11 票 84：打开看板默认看词元（用户口径：词元指标放第一位）。
   const [metric, setMetric] = useState<TrendMetric>("tokens");
