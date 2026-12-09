@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+from l02_domain.ir import BodyRule, TransformsSpec
 from l02_domain.transforms_codec import parse_transforms
 from l03_adapters.agentgateway.transforms import compile_transforms, compile_warnings
 from l03_adapters.yaml_dumps import to_yaml
@@ -153,7 +156,8 @@ def test_body_regex_replace_and_case_ops():
     assert 'b["lang"].lowerAscii()' in expr
 
 
-def test_conditional_row_predicate():
+def test_conditional_row_gates_on_condition():
+    """AG 1.7 reads the gate from `condition`; an unknown key runs on every request."""
     payload = {
         "request_body": [
             {
@@ -165,8 +169,36 @@ def test_conditional_row_predicate():
         ]
     }
     out = _compile(payload)
-    assert out["conditional"][0]["predicate"] == 'json(request.body)["model"] == "glm-5.3"'
+    assert out["conditional"][0]["condition"] == 'json(request.body)["model"] == "glm-5.3"'
+    assert "predicate" not in json.dumps(out)
     assert "request" not in out  # conditional-only rows produce no fallback bucket
+
+
+def test_condition_list_index_is_integer():
+    """Ticket 124 probe: ["messages"]["0"] never matches; ["messages"][0] does."""
+    payload = {
+        "request_body": [
+            {
+                "op": "update",
+                "path": "temperature",
+                "value": "0.2",
+                "conditions": [{"field": "messages.0.role", "mode": "full", "value": "developer"}],
+            }
+        ]
+    }
+    predicate = _compile(payload)["conditional"][0]["condition"]
+    assert predicate == 'json(request.body)["messages"][0]["role"] == "developer"'
+
+
+def test_body_list_index_action_rejected():
+    """No AG CEL form updates one list position; reject instead of a runtime 503."""
+    with pytest.raises(ValueError) as excinfo:
+        compile_transforms(
+            TransformsSpec(
+                request_body=(BodyRule(op="update", path="messages.0.role", value="system"),)
+            )
+        )
+    assert "数组下标" in str(excinfo.value)
 
 
 def test_body_rules_chain_compose():

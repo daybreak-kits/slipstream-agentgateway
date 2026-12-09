@@ -502,6 +502,13 @@ export interface GatewayRuntimeOut {
   data_plane_port: number;
 }
 
+export interface GlobalRulesConfig {
+  request_headers?: TransformRuleConfig[];
+  request_body?: TransformRuleConfig[];
+  response_headers?: TransformRuleConfig[];
+  response_body?: TransformRuleConfig[];
+}
+
 export interface GuardIn {
   kind?: "regex" | "webhook";
   action?: string;
@@ -1418,6 +1425,12 @@ export const RevisionStatus = {
 } as const;
 export type RevisionStatus = (typeof RevisionStatus)[keyof typeof RevisionStatus];
 
+export interface RewriteConditionConfig {
+  field?: string;
+  mode?: string;
+  value?: string;
+}
+
 export interface RewriteConditionOut {
   field: string;
   mode: "full" | "regex" | "gt" | "gte" | "lt" | "lte";
@@ -1665,6 +1678,7 @@ export interface StoredTimeoutConfig {
 export interface StoredTransformationsConfig {
   default_response_header_deletes?: string[];
   protected_request_headers?: string[];
+  global_rules?: GlobalRulesConfig | null;
 }
 
 export interface SystemCheckOut {
@@ -1761,6 +1775,20 @@ export interface TransformPreviewOut {
   notes: string[];
 }
 
+export interface TransformRuleConfig {
+  op?: string;
+  name?: string | null;
+  path?: string;
+  value?: string;
+  regex?: string;
+  replacement?: string;
+  source_name?: string;
+  target_name?: string;
+  source_path?: string;
+  target_path?: string;
+  conditions?: RewriteConditionConfig[];
+}
+
 export interface TransformRuleOut {
   op: "create" | "update" | "overwrite" | "delete" | "copy" | "prepend" | "append" | "regex_replace" | "to_upper" | "to_lower";
   name: string | null;
@@ -1806,6 +1834,7 @@ export interface TransformSampleSnapshotOut {
 export interface TransformationsConfig {
   default_response_header_deletes?: string[];
   protected_request_headers?: string[];
+  global_rules?: GlobalRulesConfig | null;
 }
 
 export const TriggerKind = {

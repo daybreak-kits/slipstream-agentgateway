@@ -18,8 +18,16 @@ from __future__ import annotations
 import json
 
 from l02_domain.ir import BodyRule, HeaderRule, RewriteCondition, TransformsSpec
+from l02_domain.transforms_codec import BODY_INDEX_UNSUPPORTED
 
 STREAM_NOTE = "response_body rows apply to non-streaming requests only (contract 4.4)"
+
+#: One wording for the request/response vs conditional conflict (web card + adapter).
+GLOBAL_ENTRY_PATH = "网关策略 › 流量策略 › 全局改写规则"
+GLOBAL_MIX_MESSAGE = (
+    "AG 1.7 的 llm.policies.transformations 不能同时包含 request/response 与 conditional："
+    "请把无条件行搬到模型级改写动作，或只保留条件行（把无条件行移出这份全局配置）"
+)
 
 
 def _cel_string(value: str) -> str:
@@ -44,8 +52,30 @@ def _ref_parts(path: str) -> list[str]:
     return [part for part in path.split(".") if part]
 
 
+def _is_index(part: str) -> bool:
+    return part.isdigit()
+
+
+def _cel_ref(part: str) -> str:
+    """Pure-digit segments are list indexes (messages.0.role -> ["messages"][0])."""
+    return "[" + (part if _is_index(part) else _cel_string(part)) + "]"
+
+
 def _body_ref(path: str, root: str = "b") -> str:
-    return root + "".join("[" + _cel_string(part) + "]" for part in _ref_parts(path))
+    return root + "".join(_cel_ref(part) for part in _ref_parts(path))
+
+
+def _guard_body_path(path: str) -> None:
+    """Refuse to compile list-index writes: AG's CEL has no index assignment.
+
+    Live probe (ticket 124, AG 1.7.0): merging into a list fails at runtime with
+    "Cannot use value as list index: String(...)" / "Unexpected type: got 'list',
+    want 'map'", and --validate-only accepts both. Only a content-matched
+    list.map(m, ...) rewrite compiles, and it cannot target one position, so an
+    index write has no faithful equivalent; fail loudly instead of 503 later.
+    """
+    if any(_is_index(part) for part in _ref_parts(path)):
+        raise ValueError(BODY_INDEX_UNSUPPORTED.format(path=path))
 
 
 def _merge_expr(path: str, value_cel: str) -> str:
@@ -80,6 +110,9 @@ def _filter_expr(path: str) -> str:
 
 def _apply_body_rule(expr: str, rule: BodyRule) -> str:
     """One body row consumes the previous expression and returns the new one."""
+    for candidate in (rule.path, rule.source_path, rule.target_path):
+        if candidate:
+            _guard_body_path(candidate)
     head = "toJson(json(" + expr + ").with(b, "
     if rule.op == "create":
         # write only when the field is missing: cel(...) ternary on the existing value
@@ -209,7 +242,7 @@ def _condition_predicate(condition: RewriteCondition, segment: str) -> str:
         else:
             left = "json(" + root + ".body)"
             for part in _ref_parts(condition.field):
-                left += "[" + _cel_string(part) + "]"
+                left += _cel_ref(part)
     if condition.mode == "full":
         return left + " == " + _cel_string(condition.value)
     if condition.mode == "regex":
@@ -255,7 +288,11 @@ def compile_transforms(spec: TransformsSpec) -> dict:
                 entry_ops: dict = _merge_header_ops([_header_rule_ops(rule, phase)])
             else:
                 entry_ops = {"body": _body_expression((rule,), phase)}
-            conditional.append({"predicate": predicate, phase: entry_ops})
+            # AG 1.7 gates a conditional entry on `condition`; an unknown key
+            # (the previous `predicate`) is dropped and the entry runs on every
+            # request. Probed on the pinned binary: condition=false skips,
+            # condition=true applies, predicate=false still applies.
+            conditional.append({"condition": predicate, phase: entry_ops})
     if conditional:
         out["conditional"] = conditional
     return out

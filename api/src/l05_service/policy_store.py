@@ -36,7 +36,9 @@ from l02_domain.ir import (
     RetryPolicySpec,
     TimeoutPolicySpec,
     TransformsPolicySpec,
+    TransformsSpec,
 )
+from l02_domain.transforms_codec import parse_transforms
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.repository import ensure_settings_row
@@ -73,6 +75,7 @@ DEFAULT_POLICY_CONFIG: dict = {
     "transformations": {
         "default_response_header_deletes": ["server", "x-powered-by"],
         "protected_request_headers": list(TransformsPolicySpec().protected_request_headers),
+        "global_rules": None,
     },
     "retry": None,
     "health": None,
@@ -186,6 +189,7 @@ def policies_spec_from_config(config: dict) -> PoliciesSpec:
     api_key = config.get("api_key") or {}
     timeout = config.get("timeout") or {}
     transforms = config.get("transformations") or {}
+    global_transforms = _global_transform_spec(transforms.get("global_rules"))
     timeout_values = (
         timeout.get("request_timeout") or "",
         timeout.get("backend_request_timeout") or "",
@@ -209,11 +213,30 @@ def policies_spec_from_config(config: dict) -> PoliciesSpec:
                 or base.transforms_defaults.protected_request_headers
             ),
         ),
+        global_transformations=global_transforms,
         data_plane_cors=_cors_spec(cors) if cors.get("enabled") else None,
         timeout=TimeoutPolicySpec(*timeout_values) if any(timeout_values) else None,
         retry=_retry_spec(config.get("retry")),
         health=_health_spec(config.get("health")),
     )
+
+
+def _global_transform_spec(raw: object) -> TransformsSpec | None:
+    """Global rewrite rows -> IR spec (ticket 124); None when nothing is configured.
+
+    Parsing goes through the storage codec so the policies PUT rejects bad rows
+    with the same segment/row wording as the upstream drawer.
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None
+    spec = parse_transforms(raw)
+    configured = (
+        spec.request_headers,
+        spec.request_body,
+        spec.response_headers,
+        spec.response_body,
+    )
+    return spec if any(configured) else None
 
 
 def _retry_spec(raw: object) -> RetryPolicySpec | None:

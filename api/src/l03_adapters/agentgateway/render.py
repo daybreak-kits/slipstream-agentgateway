@@ -60,7 +60,11 @@ from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
 from l03_adapters.agentgateway.deployment import get_deployment
 from l03_adapters.agentgateway.providers import PROVIDER_BY_API_STYLE
-from l03_adapters.agentgateway.transforms import compile_transforms
+from l03_adapters.agentgateway.transforms import (
+    GLOBAL_ENTRY_PATH,
+    GLOBAL_MIX_MESSAGE,
+    compile_transforms,
+)
 from l03_adapters.spi import Artifact, make_artifact
 from l03_adapters.yaml_dumps import to_yaml
 
@@ -187,14 +191,16 @@ def _model_transforms(upstream) -> tuple[dict, dict]:
     if compiled.get("conditional"):
         raise ValueError(
             "AG 1.7 的 llm.models[].requestTransformation/responseHeaders 不支持 "
-            f"conditional 规则（上游 {upstream.id}）；请改配全局 llm.policies.transformations"
+            f"conditional 规则（上游 {upstream.id}）；请改配 {GLOBAL_ENTRY_PATH}"
+            "（llm.policies.transformations）"
         )
     request = compiled.get("request") or {}
     response = compiled.get("response") or {}
     if "body" in response:
         raise ValueError(
             "AG 1.7 的 llm.models[].responseHeaders 不能表达 response_body 规则"
-            f"（上游 {upstream.id}）；请移到全局 llm.policies.transformations"
+            f"（上游 {upstream.id}）；请移到 {GLOBAL_ENTRY_PATH}"
+            "（llm.policies.transformations）"
         )
     return request, response
 
@@ -212,11 +218,7 @@ def _global_transformations(ir: GatewayIR) -> dict:
         return {}
     compiled = compile_transforms(spec)
     if compiled.get("conditional") and (compiled.get("request") or compiled.get("response")):
-        raise ValueError(
-            "AG 1.7 的 llm.policies.transformations 不能同时包含 request/response 与 "
-            "conditional（--validate-only 拒绝）；请拆成模型级 requestTransformation/"
-            "responseHeaders + 仅 conditional 的全局策略"
-        )
+        raise ValueError(GLOBAL_MIX_MESSAGE)
     return compiled
 
 

@@ -1,5 +1,11 @@
 import { ApiError } from "@/lib/control-plane/errors";
 import type { GuardrailConfig, McpServerConfig, PolicyConfig } from "@/lib/policies";
+import {
+  TRANSFORM_SECTIONS,
+  documentFromRules,
+  documentIssues,
+  globalRulesMixed,
+} from "@/lib/transforms/document";
 
 /** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
 
@@ -98,6 +104,25 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
     const restore = health.restore_health ?? 0;
     if (!Number.isInteger(restore) || restore < 0) {
       return "健康驱逐：restore_health 必须是 >= 0 的整数。";
+    }
+  }
+  // 全局改写规则：AG 1.7 的 llm.policies.transformations 是 untagged enum，条件行与
+  // 无条件行只能二选一；行内问题也在这里拦下，错误指明段名与行号（与后端 422 同规则）。
+  const globalRules = config.transformations?.global_rules ?? null;
+  if (globalRules) {
+    const document = documentFromRules(globalRules);
+    if (globalRulesMixed(document)) {
+      return (
+        "全局改写规则：条件规则与非条件规则不能同时保存。" +
+        "两种修法：把无条件行搬到模型级改写动作；或把条件行拆成另一次配置。"
+      );
+    }
+    const issue = documentIssues(document)[0];
+    if (issue) {
+      const title =
+        TRANSFORM_SECTIONS.find((meta) => meta.section === issue.section)?.title ?? "全局改写规则";
+      const at = issue.section ? title + "第 " + String((issue.index ?? 0) + 1) + " 行：" : "";
+      return "全局改写规则：" + at + issue.message;
     }
   }
   return null;

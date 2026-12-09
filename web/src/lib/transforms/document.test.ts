@@ -6,13 +6,16 @@ import {
   CONDITION_MODES,
   TRANSFORM_OPS,
   TRANSFORM_SECTIONS,
+  documentFromRules,
   documentIssues,
   emptyTransformRule,
   formatTransformsJson,
+  globalRulesMixed,
   isBlankRule,
   isProtectedHeader,
   parseTransformsJson,
   ruleValidation,
+  rulesFromDocument,
   withoutBlankRules,
 } from "./document";
 
@@ -404,5 +407,60 @@ describe("可视化 ↔ JSON 共用同一 document", () => {
     expect(text).toContain('"op": "update"');
     expect(text.indexOf('"name"')).toBeLessThan(text.indexOf('"value"'));
     expect(text).not.toContain("更新");
+  });
+});
+describe("全局改写规则（票 124）", () => {
+  it("body 动作路径含数组下标时拒绝，条件字段仍可用下标", () => {
+    const rule = {
+      op: "update" as const,
+      path: "messages.0.role",
+      value: "system",
+      conditions: [{ field: "messages.0.role", mode: "full" as const, value: "developer" }],
+    };
+    expect(ruleValidation(rule, "request_body").message).toContain("数组下标");
+    expect(ruleValidation(rule, "request_body").conditionMessages).toEqual([null]);
+  });
+
+  it("条件行与无条件行混用可判定（空白占位行不算无条件行）", () => {
+    const conditional = {
+      request_body: [
+        {
+          op: "update" as const,
+          path: "max_tokens",
+          value: "777",
+          conditions: [{ field: "messages.0.role", mode: "full" as const, value: "developer" }],
+        },
+      ],
+      request_headers: [],
+      response_headers: [],
+      response_body: [],
+    };
+    expect(globalRulesMixed(conditional)).toBe(false);
+    expect(globalRulesMixed({ ...conditional, request_headers: [emptyTransformRule("header")] })).toBe(
+      false,
+    );
+    expect(globalRulesMixed({ ...conditional, request_body: [...conditional.request_body, headerRule()] })).toBe(
+      true,
+    );
+  });
+
+  it("契约行与编辑态文档往返一致，四段全空收敛为 null", () => {
+    const rows = {
+      request_body: [
+        {
+          op: "update",
+          path: "max_tokens",
+          value: "777",
+          conditions: [{ field: "messages.0.role", mode: "full" as const, value: "developer" }],
+        },
+      ],
+    };
+    const document = documentFromRules(rows);
+    expect(document.request_body[0]?.path).toBe("max_tokens");
+    expect(rulesFromDocument(document)?.request_body).toEqual(rows.request_body);
+    expect(rulesFromDocument(documentFromRules(null))).toBeNull();
+    expect(
+      rulesFromDocument(documentFromRules({ request_body: [{ op: "update", path: "" }] })),
+    ).toBeNull();
   });
 });

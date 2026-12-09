@@ -666,6 +666,45 @@ class TimeoutConfig(BaseModel):
     response_idle_timeout: str = ""
 
 
+class RewriteConditionConfig(BaseModel):
+    """One rewrite condition; same shape as the upstream drawer rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: str = ""
+    mode: str = ""
+    value: str = ""
+
+
+class TransformRuleConfig(BaseModel):
+    """One structured rewrite row (ADR-009 verb set), shared by both editors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    op: str = ""
+    name: str | None = None
+    path: str = ""
+    value: str = ""
+    regex: str = ""
+    replacement: str = ""
+    source_name: str = ""
+    target_name: str = ""
+    source_path: str = ""
+    target_path: str = ""
+    conditions: list[RewriteConditionConfig] = Field(default_factory=list)
+
+
+class GlobalRulesConfig(BaseModel):
+    """llm.policies.transformations rows (ticket 124); semantic checks live in the codec."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_headers: list[TransformRuleConfig] = Field(default_factory=list)
+    request_body: list[TransformRuleConfig] = Field(default_factory=list)
+    response_headers: list[TransformRuleConfig] = Field(default_factory=list)
+    response_body: list[TransformRuleConfig] = Field(default_factory=list)
+
+
 class TransformationsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -673,6 +712,8 @@ class TransformationsConfig(BaseModel):
         default_factory=lambda: ["server", "x-powered-by"]
     )
     protected_request_headers: list[str] = Field(default_factory=list)
+    #: Global rewrite rows; None means "not configured" and renders nothing.
+    global_rules: GlobalRulesConfig | None = None
 
 
 #: agentgateway humantime subset shared with policies.timeout/health durations.

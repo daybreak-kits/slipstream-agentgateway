@@ -21,6 +21,8 @@ from l03_adapters.agentgateway.binary_validate import build_validator
 from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
 from l03_adapters.agentgateway.render import render_artifact, render_config
 from l03_adapters.agentgateway.transforms import (
+    GLOBAL_ENTRY_PATH,
+    GLOBAL_MIX_MESSAGE,
     compile_transforms,
     compile_warnings,
 )
@@ -109,20 +111,17 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
         if compiled.get("conditional"):
             errors.append(
                 f"上游 {upstream.id} 的 conditional 规则无法放在模型级 transformations；"
-                "请改配全局 llm.policies.transformations"
+                f"请改配 {GLOBAL_ENTRY_PATH}（llm.policies.transformations）"
             )
         if "body" in (compiled.get("response") or {}):
             errors.append(
                 f"上游 {upstream.id} 的 response_body 规则无法放在 llm.models[].responseHeaders；"
-                "请改配全局 llm.policies.transformations"
+                f"请改配 {GLOBAL_ENTRY_PATH}（llm.policies.transformations）"
             )
     if ir.policies.global_transformations is not None:
         compiled = compile_transforms(ir.policies.global_transformations)
         if compiled.get("conditional") and (compiled.get("request") or compiled.get("response")):
-            errors.append(
-                "AG 1.7 的 llm.policies.transformations 不能同时包含 request/response 与 "
-                "conditional；请拆分（能力矩阵 policies.transformations.conditional）"
-            )
+            errors.append(GLOBAL_MIX_MESSAGE)
     for target in ir.mcp.targets:
         if target.transport == "http":
             errors.append(

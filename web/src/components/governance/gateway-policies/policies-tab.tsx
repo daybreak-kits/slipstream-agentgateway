@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { TransformsDocumentEditor } from "@/components/transforms/transforms-editor";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
@@ -34,6 +35,74 @@ import {
   type PoliciesResponse,
 } from "@/lib/policies";
 import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import {
+  TRANSFORM_SECTIONS,
+  documentFromRules,
+  rulesFromDocument,
+} from "@/lib/transforms/document";
+
+/** 全局改写规则的只读摘要：按段报条数，未配置的段不出现。 */
+function describeGlobalRules(raw: PolicyConfig["transformations"]["global_rules"]): string {
+  const document = documentFromRules(raw);
+  const parts = TRANSFORM_SECTIONS.filter((meta) => document[meta.section].length > 0).map(
+    (meta) => meta.title + " " + String(document[meta.section].length) + " 条",
+  );
+  return parts.length > 0 ? parts.join("，") : "未配置（不下发 llm.policies.transformations）";
+}
+
+/**
+ * 全局改写规则的受控容器：空白占位行只存在本地 document，写回草稿前过滤（票 124）。
+ * 未配置时先给入口按钮；编辑器打开后即使清空也保持可用，直到重新进入编辑态。
+ */
+function GlobalRulesField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: PolicyConfig["transformations"]["global_rules"];
+  disabled: boolean;
+  onChange: (next: PolicyConfig["transformations"]["global_rules"]) => void;
+}) {
+  const [document, setDocument] = useState(() => documentFromRules(value));
+  const [open, setOpen] = useState(value !== null);
+
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-2xs text-faint">
+          尚未配置：不下发 llm.policies.transformations。上游模型级改写表达不了的条件规则、响应体规则放在这里。
+        </span>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={disabled}
+          title={
+            disabled
+              ? "基座网关不支持改写策略，不能配置全局改写规则"
+              : "打开编辑器，填行后才下发"
+          }
+          onClick={() => {
+            setDocument(documentFromRules(null));
+            setOpen(true);
+          }}
+        >
+          <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加全局改写规则
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <TransformsDocumentEditor
+      value={document}
+      disabled={disabled}
+      onChange={(next) => {
+        setDocument(next);
+        onChange(rulesFromDocument(next));
+      }}
+    />
+  );
+}
 
 /** codes 自由输入：支持逗号/空格分隔与 a-b 区间；输入过程中保留原文不抖动。 */
 function RetryCodesField({
@@ -453,6 +522,22 @@ export function PoliciesTab({
           </SectionCard>
 
           <SectionCard
+            title="全局改写规则"
+            description="作用于全部模型（llm.policies.transformations）。条件规则与非条件规则只能二选一；响应体规则只对非流式请求生效。"
+            actions={<CapabilityBadge capability={caps.transformations} />}
+          >
+            <GlobalRulesField
+              value={draft.transformations.global_rules}
+              disabled={!caps.transformations.supported}
+              onChange={(next) =>
+                update((current) => {
+                  current.transformations.global_rules = next;
+                })
+              }
+            />
+          </SectionCard>
+
+          <SectionCard
             title="请求内重试与健康驱逐"
             description={data.notes.retry}
             actions={<CapabilityBadge capability={caps.retry} />}
@@ -815,6 +900,9 @@ export function PoliciesTab({
               </Fact>
               <Fact label="受保护请求头">
                 <Chips items={config.transformations.protected_request_headers} />
+              </Fact>
+              <Fact label="全局改写规则">
+                <span className="font-mono">{describeGlobalRules(config.transformations.global_rules)}</span>
               </Fact>
               <Fact label="允许改写的 body 路径">
                 <span className="font-mono">

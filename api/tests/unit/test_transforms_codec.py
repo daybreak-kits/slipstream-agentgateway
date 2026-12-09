@@ -101,6 +101,47 @@ def test_body_model_stream_paths_allowed():
         assert parsed.request_body[0].path == path
 
 
+def test_body_list_index_path_rejected_with_row_number():
+    """Ticket 124 probe: index writes cannot compile, so reject them at save time."""
+    payload = {
+        "request_body": [
+            {"op": "update", "path": "temperature", "value": "0.2"},
+            {"op": "update", "path": "messages.0.role", "value": "system"},
+        ]
+    }
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms(payload)
+    message = excinfo.value.message
+    assert message.startswith("request_body 第 2 行：")
+    assert "数组下标" in message
+    assert "messages.0.role" in message
+
+
+def test_unknown_segment_rejected():
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"request_bodyz": []})
+    assert "未知的规则段" in excinfo.value.message
+
+
+def test_condition_field_may_use_list_index():
+    # Conditions support integer indexes; only the action path cannot write them.
+    parsed = parse_transforms(
+        {
+            "request_body": [
+                {
+                    "op": "update",
+                    "path": "temperature",
+                    "value": "0.2",
+                    "conditions": [
+                        {"field": "messages.0.role", "mode": "full", "value": "developer"}
+                    ],
+                }
+            ]
+        }
+    )
+    assert parsed.request_body[0].conditions[0].field == "messages.0.role"
+
+
 def test_roundtrip_json_stable():
     payload = {
         "request_headers": [{"op": "update", "name": "x-trace", "value": "slipstream"}],

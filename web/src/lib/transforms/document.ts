@@ -19,6 +19,7 @@ import type {
   TransformSection,
   UpstreamTransforms,
 } from "@/types";
+import type { GlobalRulesConfig, TransformRuleConfig } from "@/generated/contract";
 import { isPlainObject } from "@/lib/plain-object";
 
 export interface TransformOpMeta {
@@ -182,6 +183,77 @@ function ruleSource(rule: TransformRule, kind: "header" | "body"): string {
   return kind === "header" ? (rule.source_name ?? "") : (rule.source_path ?? "");
 }
 
+/** 纯数字片段：后端把它编译成列表下标（条件字段支持，动作路径不支持）。 */
+function hasIndexSegment(path: string): boolean {
+  return path.split(".").some((part) => /^\d+$/.test(part));
+}
+
+/** 四段全空的规则文档。 */
+const EMPTY_TRANSFORMS_DOCUMENT: UpstreamTransforms = {
+  request_headers: [],
+  request_body: [],
+  response_headers: [],
+  response_body: [],
+};
+
+/** 契约行 → 编辑态文档：null 收敛为空串，未配置的段给空数组。 */
+export function documentFromRules(raw: GlobalRulesConfig | null | undefined): UpstreamTransforms {
+  const document: UpstreamTransforms = { ...EMPTY_TRANSFORMS_DOCUMENT };
+  for (const meta of TRANSFORM_SECTIONS) {
+    document[meta.section] = (raw?.[meta.section] ?? []).map((row) => ({
+      op: isTransformOp(row.op) ? row.op : "update",
+      name: row.name ?? "",
+      path: row.path ?? "",
+      value: row.value ?? "",
+      regex: row.regex ?? "",
+      replacement: row.replacement ?? "",
+      source_name: row.source_name ?? "",
+      target_name: row.target_name ?? "",
+      source_path: row.source_path ?? "",
+      target_path: row.target_path ?? "",
+      conditions: (row.conditions ?? []).map((condition) => ({
+        field: condition.field ?? "",
+        mode: isConditionMode(condition.mode) ? condition.mode : "full",
+        value: condition.value ?? "",
+      })),
+    }));
+  }
+  return document;
+}
+
+/** 编辑态文档 → 契约行：丢弃空白占位行，只带上当前动作用到的字段。 */
+export function rulesFromDocument(document: UpstreamTransforms): GlobalRulesConfig | null {
+  const normalized = withoutBlankRules(document);
+  if (TRANSFORM_SECTIONS.every((meta) => normalized[meta.section].length === 0)) return null;
+  const payload: GlobalRulesConfig = {};
+  for (const meta of TRANSFORM_SECTIONS) {
+    payload[meta.section] = normalized[meta.section].map((rule) => {
+      const row: TransformRuleConfig = {
+        op: rule.op,
+        conditions: (rule.conditions ?? []).map(({ field, mode, value }) => ({
+          field,
+          mode,
+          value,
+        })),
+      };
+      if (rule.value) row.value = rule.value;
+      if (rule.regex) row.regex = rule.regex;
+      if (rule.replacement) row.replacement = rule.replacement;
+      if (meta.kind === "header") {
+        if (rule.name) row.name = rule.name;
+        if (rule.source_name) row.source_name = rule.source_name;
+        if (rule.target_name) row.target_name = rule.target_name;
+      } else {
+        if (rule.path) row.path = rule.path;
+        if (rule.source_path) row.source_path = rule.source_path;
+        if (rule.target_path) row.target_path = rule.target_path;
+      }
+      return row;
+    });
+  }
+  return payload;
+}
+
 /** 逐条校验一行规则（含每个 condition），预览/保存/JSON 三个入口共用。 */
 export function ruleValidation(rule: TransformRule, section: TransformSection): RuleValidation {
   const kind = sectionKind(section);
@@ -194,6 +266,18 @@ export function ruleValidation(rule: TransformRule, section: TransformSection): 
   }
   if (!ruleTarget(rule, kind).trim()) {
     return { message: kind === "header" ? "缺头名称" : "缺目标路径", conditionMessages };
+  }
+  // 票 124 实测：AG 1.7 的 CEL 没有按下标写列表元素的函数，含下标的动作路径运行期必然失败。
+  if (
+    kind === "body" &&
+    [rule.path, rule.source_path, rule.target_path].some(
+      (path) => typeof path === "string" && hasIndexSegment(path),
+    )
+  ) {
+    return {
+      message: "动作路径不支持数组下标：网关只能按内容改写列表元素，下标请写进条件字段",
+      conditionMessages,
+    };
   }
   if (rule.op === "copy") {
     return ruleSource(rule, kind).trim()
@@ -212,6 +296,27 @@ export function ruleValidation(rule: TransformRule, section: TransformSection): 
   return (rule.value ?? "").length > 0
     ? { message: "", conditionMessages }
     : { message: "缺值", conditionMessages };
+}
+
+/** 是否含带条件的行（空白占位行不计）。 */
+export function hasConditionalRows(document: UpstreamTransforms): boolean {
+  return TRANSFORM_SECTIONS.some((meta) =>
+    (document[meta.section] ?? []).some((rule) => (rule.conditions ?? []).length > 0),
+  );
+}
+
+/** 是否含不带条件的非空白行。 */
+export function hasUnconditionalRows(document: UpstreamTransforms): boolean {
+  return TRANSFORM_SECTIONS.some((meta) =>
+    (document[meta.section] ?? []).some(
+      (rule) => !isBlankRule(rule) && (rule.conditions ?? []).length === 0,
+    ),
+  );
+}
+
+/** 全局改写规则混用条件行与无条件行：AG 1.7 的 llm.policies.transformations 是 untagged enum，只能二选一。 */
+export function globalRulesMixed(document: UpstreamTransforms): boolean {
+  return hasConditionalRows(document) && hasUnconditionalRows(document);
 }
 
 export interface TransformIssue {

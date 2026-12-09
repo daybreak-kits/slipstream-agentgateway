@@ -23,9 +23,27 @@ from l02_domain.ir import (
     TransformsSpec,
 )
 
+#: Shared with the compiler: an index write has no faithful AG CEL form.
+BODY_INDEX_UNSUPPORTED = (
+    "body 规则的路径不支持数组下标（{path}）：网关侧 CEL 只能按内容匹配改写列表元素，"
+    "不能按下标写入；请把下标放进条件字段做判断（如 messages.0.role），"
+    "动作落在顶层字段或对象字段"
+)
+
+SEGMENTS = ("request_headers", "request_body", "response_headers", "response_body")
+
 
 def _is_protected(name: str) -> bool:
     return name.strip().lower() in PROTECTED_HEADERS
+
+
+def _is_index(part: str) -> bool:
+    return part.isdigit()
+
+
+def _row_error(segment: str, number: int, exc: AppError) -> AppError:
+    """Every row error names its segment and 1-based row so the UI can point at it."""
+    return AppError(exc.code, f"{segment} 第 {number} 行：{exc.message}", details=exc.details)
 
 
 def _parse_conditions(raw: list[dict]) -> tuple[RewriteCondition, ...]:
@@ -52,12 +70,12 @@ def _parse_conditions(raw: list[dict]) -> tuple[RewriteCondition, ...]:
 def _check_fallback_last(rules: tuple, segment: str) -> None:
     """Once an unconditional row appears, later conditional rows are an error (v2 §4.2)."""
     seen_fallback = False
-    for rule in rules:
+    for number, rule in enumerate(rules, start=1):
         if rule.conditions:
             if seen_fallback:
                 raise AppError(
                     ErrorCode.VALIDATION_ERROR,
-                    f"{segment} 的兜底规则必须放在最后；条件规则不能再排在无条件的兜底行后面",
+                    f"{segment} 第 {number} 行的条件规则排在无条件兜底行之后；兜底规则必须放在最后",
                     details={"segment": segment},
                 )
         else:
@@ -76,36 +94,39 @@ def _validate_op(op: str, segment: str) -> None:
 def parse_header_rules(segment: str, raw: list[dict]) -> tuple[HeaderRule, ...]:
     """Header rows use the same verbs as body rows (ADR-009); names are protected-checked."""
     rules: list[HeaderRule] = []
-    for item in raw:
-        op = str(item.get("op", ""))
-        _validate_op(op, segment)
-        name = str(item.get("name", ""))
-        if not name:
-            raise AppError(ErrorCode.VALIDATION_ERROR, f"{segment} 的规则缺少响应头名称")
-        targets = [name, str(item.get("target_name", ""))]
-        if _is_protected(name) or any(_is_protected(t) for t in targets if t):
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR,
-                f"不能改写受保护的响应头 {name}",
-                details={"header": name, "protected": list(PROTECTED_HEADERS)},
+    for number, item in enumerate(raw, start=1):
+        try:
+            op = str(item.get("op") or "")
+            _validate_op(op, segment)
+            name = str(item.get("name") or "")
+            if not name:
+                raise AppError(ErrorCode.VALIDATION_ERROR, f"{segment} 的规则缺少响应头名称")
+            targets = [name, str(item.get("target_name") or "")]
+            if _is_protected(name) or any(_is_protected(t) for t in targets if t):
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"不能改写受保护的响应头 {name}",
+                    details={"header": name, "protected": list(PROTECTED_HEADERS)},
+                )
+            if op == "copy" and not str(item.get("source_name") or ""):
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    "copy 操作缺少 source_name：复制响应头时需要写明源字段名",
+                )
+            rules.append(
+                HeaderRule(
+                    op=op,
+                    name=name,
+                    value=str(item.get("value") or ""),
+                    source_name=str(item.get("source_name") or ""),
+                    target_name=str(item.get("target_name") or ""),
+                    regex=str(item.get("regex") or ""),
+                    replacement=str(item.get("replacement") or ""),
+                    conditions=_parse_conditions(item.get("conditions") or []),
+                )
             )
-        if op == "copy" and not str(item.get("source_name", "")):
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR,
-                "copy 操作缺少 source_name：复制响应头时需要写明源字段名",
-            )
-        rules.append(
-            HeaderRule(
-                op=op,
-                name=name,
-                value=str(item.get("value", "")),
-                source_name=str(item.get("source_name", "")),
-                target_name=str(item.get("target_name", "")),
-                regex=str(item.get("regex", "")),
-                replacement=str(item.get("replacement", "")),
-                conditions=_parse_conditions(item.get("conditions", [])),
-            )
-        )
+        except AppError as exc:
+            raise _row_error(segment, number, exc) from None
     result = tuple(rules)
     _check_fallback_last(result, segment)
     return result
@@ -113,30 +134,40 @@ def parse_header_rules(segment: str, raw: list[dict]) -> tuple[HeaderRule, ...]:
 
 def parse_body_rules(segment: str, raw: list[dict]) -> tuple[BodyRule, ...]:
     rules: list[BodyRule] = []
-    for item in raw:
-        op = str(item.get("op", ""))
-        _validate_op(op, segment)
-        rule = BodyRule(
-            op=op,
-            path=str(item.get("path", "")),
-            value=str(item.get("value", "")),
-            source_path=str(item.get("source_path", "")),
-            target_path=str(item.get("target_path", "")),
-            regex=str(item.get("regex", "")),
-            replacement=str(item.get("replacement", "")),
-            conditions=_parse_conditions(item.get("conditions", [])),
-        )
-        needs_path = op not in ("to_upper", "to_lower")
-        if needs_path and not rule.path and not (op == "copy" and rule.target_path):
-            raise AppError(
-                ErrorCode.VALIDATION_ERROR,
-                f"body 操作 {op} 缺少 path：要修改的响应字段路径不能为空",
+    for number, item in enumerate(raw, start=1):
+        try:
+            op = str(item.get("op") or "")
+            _validate_op(op, segment)
+            rule = BodyRule(
+                op=op,
+                path=str(item.get("path") or ""),
+                value=str(item.get("value") or ""),
+                source_path=str(item.get("source_path") or ""),
+                target_path=str(item.get("target_path") or ""),
+                regex=str(item.get("regex") or ""),
+                replacement=str(item.get("replacement") or ""),
+                conditions=_parse_conditions(item.get("conditions") or []),
             )
-        # W2 (user decision): body rules may rewrite ANY path, including
-        # model/stream. Rewriting body.model changes routing and toggling stream
-        # can break SSE framing, but that risk belongs to the administrator, so
-        # the codec no longer rejects it - only the path-shape checks above run.
-        rules.append(rule)
+            needs_path = op not in ("to_upper", "to_lower")
+            if needs_path and not rule.path and not (op == "copy" and rule.target_path):
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"body 操作 {op} 缺少 path：要修改的响应字段路径不能为空",
+                )
+            for written in (rule.path, rule.source_path, rule.target_path):
+                if any(_is_index(part) for part in written.split(".")):
+                    raise AppError(
+                        ErrorCode.VALIDATION_ERROR,
+                        BODY_INDEX_UNSUPPORTED.format(path=written),
+                        details={"path": written, "segment": segment},
+                    )
+            # W2 (user decision): body rules may rewrite ANY path, including
+            # model/stream. Rewriting body.model changes routing and toggling stream
+            # can break SSE framing, but that risk belongs to the administrator, so
+            # the codec no longer rejects it - only the path-shape checks above run.
+            rules.append(rule)
+        except AppError as exc:
+            raise _row_error(segment, number, exc) from None
     result = tuple(rules)
     _check_fallback_last(result, segment)
     return result
@@ -144,6 +175,13 @@ def parse_body_rules(segment: str, raw: list[dict]) -> tuple[BodyRule, ...]:
 
 def parse_transforms(payload: dict) -> TransformsSpec:
     """Validate the v2 storage form; raises AppError with readable reasons."""
+    unknown = [key for key in payload if key not in SEGMENTS]
+    if unknown:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"未知的规则段 {unknown}（可选 {list(SEGMENTS)}）",
+            details={"unknown": unknown, "known": list(SEGMENTS)},
+        )
     spec = TransformsSpec(
         request_headers=parse_header_rules("request_headers", payload.get("request_headers", [])),
         response_headers=parse_header_rules(

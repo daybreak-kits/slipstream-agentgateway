@@ -4459,6 +4459,38 @@ check("裸 <button>：只允许 ui 原语与 DESIGN.md 第 19 节登记例外（
   expect(missing.length === 0, "第 19 节例外登记缺行（五项齐全，规范 0.5）：" + missing.join("、"));
 });
 
+// ---------- 12b. 全局改写规则入口（票 124） ----------
+// 票 124 的界面入口：流量策略 › 全局改写规则。断言卡片存在、二选一提示在、
+// 混用拦截给出两种修法、上游报错指向本入口，避免「有校验没入口」再次出现。
+check("全局改写规则（票 124）：卡片入口、二选一提示、混用修法与上游指引", () => {
+  const tab = read("src/components/governance/gateway-policies/policies-tab.tsx");
+  includesAll(
+    tab,
+    ["title=\"全局改写规则\"", "条件规则与非条件规则只能二选一", "TransformsDocumentEditor"],
+    "流量策略全局改写规则卡",
+  );
+  const editor = read("src/components/transforms/transforms-editor.tsx");
+  includesAll(editor, ["export function TransformsDocumentEditor"], "受控规则文档编辑器");
+  const helpers = read("src/components/governance/gateway-policies/helpers.ts");
+  includesAll(
+    helpers,
+    ["把无条件行搬到模型级改写动作", "把条件行拆成另一次配置"],
+    "混用拦截的两种修法",
+  );
+  const transforms = read("../api/src/l03_adapters/agentgateway/transforms.py");
+  includesAll(
+    transforms,
+    ["网关策略 › 流量策略 › 全局改写规则"],
+    "上游 conditional/response_body 校验文案指引入口",
+  );
+  const adapter = read("../api/src/l03_adapters/agentgateway/adapter.py");
+  includesAll(
+    adapter,
+    ["GLOBAL_ENTRY_PATH"],
+    "上游校验文案引用同一个人口路径常量",
+  );
+});
+
 // ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
 // 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
 // 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码

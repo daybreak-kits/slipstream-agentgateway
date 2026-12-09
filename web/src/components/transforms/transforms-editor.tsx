@@ -672,186 +672,77 @@ function SampleTextarea({
   );
 }
 
-export function TransformsEditor({
-  upstreamId,
-  onDirtyChange,
+/**
+ * 受控的规则文档编辑器（票 124）：四段行编辑 + JSON 视图 + 逐行校验 + 空白行过滤。
+ * 上游抽屉与「全局改写规则」卡共用这一份实现：调用方只传文档与回写函数，
+ * 查询、保存、预览与样例回放留在各自的容器里。
+ */
+export function TransformsDocumentEditor({
+  value,
+  onChange,
+  disabled = false,
+  onBlockingIssuesChange,
 }: {
-  upstreamId: string;
-  /** dirty 状态上抛给页面（upstream_detail）：页签圆点、切页签确认与离页守卫共用（W4-G）。 */
-  onDirtyChange?: (dirty: boolean) => void;
+  value: UpstreamTransforms;
+  onChange: (next: UpstreamTransforms) => void;
+  /** 只读展示：整块用 fieldset 禁用，内部输入与行操作一并失效。 */
+  disabled?: boolean;
+  /** 会阻塞保存的问题数（按当前视图）：可视化看文档校验，JSON 视图还含未应用的文本问题。 */
+  onBlockingIssuesChange?: (count: number) => void;
 }) {
-  const queryClient = useQueryClient();
-  const loaded = useQuery({
-    queryKey: ["upstream-transforms", upstreamId],
-    queryFn: async (): Promise<UpstreamTransforms> => {
-      const data = await controlPlane.upstreams.getTransforms(upstreamId);
-      return data.transforms ?? EMPTY_DOCUMENT;
-    },
-  });
-
-  const [draft, setDraft] = useState<UpstreamTransforms | null>(null);
   const [activeSection, setActiveSection] = useState<TransformSection>("request_headers");
   const [view, setView] = useState<"visual" | "json">("visual");
   const [jsonText, setJsonText] = useState("");
   const [jsonIssues, setJsonIssues] = useState<TransformIssue[]>([]);
-  const [preview, setPreview] = useState<TransformPreviewResult | null>(null);
-  const [sampleForm, setSampleForm] = useState<SampleFormState>(DEFAULT_SAMPLE);
-  const [sampleErrors, setSampleErrors] = useState<string[]>([]);
-  const [sampleResult, setSampleResult] = useState<TransformSampleResult | null>(null);
 
-  const value = draft ?? loaded.data ?? null;
-  /** 预览/保存实际提交的文档：空白占位行只存在于本地草稿。 */
-  const filtered = useMemo(() => (value ? withoutBlankRules(value) : null), [value]);
-  const issues = useMemo(() => (value ? documentIssues(value) : []), [value]);
-  /** dirty 按过滤后文档比较：新增空白占位行不算未保存修改。 */
-  const dirty = useMemo(() => {
-    if (!value || !loaded.data) return false;
-    return (
-      JSON.stringify(withoutBlankRules(value)) !== JSON.stringify(withoutBlankRules(loaded.data))
-    );
-  }, [value, loaded.data]);
-
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
-  // 卸载时复位上抛的 dirty：切页签/保存成功后页面级状态不留脏标记。
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-
-  // 只有当前视图的问题阻塞操作：可视化视图下，JSON 面板里尚未应用的非法文本不可见，
-  // 不能因此永久禁用预览/保存（W8 复审 B1）。JSON 视图的问题仍然阻塞并在面板内提示。
-  const blocked = issues.length > 0 || (view === "json" && jsonIssues.length > 0);
-
-  const previewMut = useMutation({
-    mutationFn: (input: UpstreamTransforms) =>
-      controlPlane.upstreams.previewTransforms(upstreamId, input),
-    onSuccess: (result) => setPreview(result),
-    onError: (error) => toast.error("预览编译失败", { description: errorMessage(error) }),
-  });
-
-  const saveMut = useMutation({
-    mutationFn: (input: UpstreamTransforms) =>
-      controlPlane.upstreams.saveTransforms(upstreamId, input),
-    onSuccess: () => {
-      setDraft(null);
-      setJsonText("");
-      setJsonIssues([]);
-      setPreview(null);
-      setSampleResult(null);
-      void queryClient.invalidateQueries({ queryKey: ["upstream-transforms", upstreamId] });
-    },
-  });
-  const saveFeedback = useSaveFeedback(saveMut, {
-    describeApplied: () => "改写规则已保存并下发，基座网关已确认",
-    idleButtonLabel: "保存全部",
-  });
-
-  const sampleMut = useMutation({
-    mutationFn: (input: TransformSampleInput) =>
-      controlPlane.upstreams.sampleTransforms(upstreamId, input),
-    onSuccess: (result) => setSampleResult(result),
-    onError: (error) => setSampleErrors([errorMessage(error)]),
-  });
-
-  if (loaded.isPending) return <Skeleton className="h-64 w-full" />;
-  if (loaded.isError || !value)
-    return <div className="text-2sm text-danger-text">改写规则加载失败</div>;
-
-  const document = value;
+  const issues = useMemo(() => documentIssues(value), [value]);
   const activeCfg =
     TRANSFORM_SECTIONS.find((meta) => meta.section === activeSection) ?? TRANSFORM_SECTIONS[0]!;
 
+  const blockedCount = issues.length + (view === "json" ? jsonIssues.length : 0);
+  useEffect(() => {
+    onBlockingIssuesChange?.(blockedCount);
+  }, [blockedCount, onBlockingIssuesChange]);
+
   const setSection = (section: TransformSection, rules: TransformRule[]) => {
-    setDraft({ ...(draft ?? loaded.data ?? EMPTY_DOCUMENT), [section]: rules });
+    onChange({ ...value, [section]: rules });
   };
 
   /** 视图切换：可视化 → JSON 时从当前文档重新序列化；JSON 有错则保留用户文本便于修正。 */
   const changeView = (next: "visual" | "json") => {
     if (next === view) return;
     if (next === "json" && jsonIssues.length === 0) {
-      setJsonText(formatTransformsJson(document));
+      setJsonText(formatTransformsJson(value));
       setJsonIssues([]);
     }
     setView(next);
   };
 
-  /** JSON 编辑：合法即回写同一份 draft；非法只记录问题，绝不覆盖已加载的合法文档。 */
+  /** JSON 编辑：合法即回写同一份文档；非法只记录问题，绝不覆盖已加载的合法文档。 */
   const handleJsonChange = (text: string) => {
     setJsonText(text);
     const parsed = parseTransformsJson(text);
     setJsonIssues(parsed.issues);
-    if (parsed.document) setDraft(parsed.document);
+    if (parsed.document) onChange(parsed.document);
   };
 
   const formatJson = () => {
     const parsed = parseTransformsJson(jsonText);
     setJsonIssues(parsed.issues);
     if (parsed.document) {
-      setDraft(parsed.document);
+      onChange(parsed.document);
       setJsonText(formatTransformsJson(parsed.document));
     }
   };
 
   /** 重新载入：放弃 JSON 面板里的手改，用当前规则文档重建文本并清掉未应用的问题（W8 复审 B1）。 */
   const reloadJsonFromDocument = () => {
-    setJsonText(formatTransformsJson(document));
+    setJsonText(formatTransformsJson(value));
     setJsonIssues([]);
   };
 
-  const runPreview = () => {
-    if (!filtered) return;
-    previewMut.mutate(filtered);
-  };
-
-  /** 样例测试：先在前端校验粘贴格式，再交给后端同一 codec 在内存中回放。 */
-  const runSample = () => {
-    const requestHeaders = parseHeaderLines(sampleForm.requestHeaders);
-    const requestBody = parseJsonSample(sampleForm.requestBody, "请求体");
-    const responseHeaders = parseHeaderLines(sampleForm.responseHeaders);
-    const responseBody = parseJsonSample(sampleForm.responseBody, "响应体");
-    const errors = [
-      requestHeaders.error,
-      requestBody.error,
-      responseHeaders.error,
-      responseBody.error,
-    ].filter((item): item is string => Boolean(item));
-    setSampleErrors(errors);
-    setSampleResult(null);
-    if (errors.length > 0 || !filtered) return;
-    sampleMut.mutate({
-      transforms: { ...filtered },
-      request: {
-        headers: requestHeaders.headers,
-        body: requestBody.value,
-      } satisfies TransformSamplePhase,
-      response: {
-        headers: responseHeaders.headers,
-        body: responseBody.value,
-      } satisfies TransformSamplePhase,
-    });
-  };
-
-  const saveBlockedReason = blocked
-    ? "先修正校验问题再保存"
-    : !dirty
-      ? "没有未保存的修改"
-      : "保存全部规则（空白占位行不保存）";
-
   return (
-    <div className="space-y-3">
-      <ReadOnlyBlock
-        title="系统默认规则"
-        lines={["删除出站头 server 与 x-powered-by（代理指纹），对所有上游固定生效"]}
-      />
-      <ReadOnlyBlock
-        title="响应改写默认条件：无"
-        lines={[
-          "用户平台不再注入 response.code < 400 守卫，管理用户写的改写行原样生效",
-          "要只改成功响应，请自行加一行 response.code < 400 条件；错误体是否改写由管理用户决定",
-        ]}
-      />
-
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1.5">
+    <fieldset disabled={disabled} className="min-w-0 space-y-3">
           <p className="max-w-3xl text-2xs text-faint">
             四段改写共用同一套动作词表（ADR-009），动作值仍是英文 wire
             枚举，界面只做中文展示。同段顺序即生效顺序；
@@ -881,33 +772,6 @@ export function TransformsEditor({
                 : "可视化与 JSON 共用同一份规则文档，切换视图不丢未保存状态。"}
             </span>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={blocked || previewMut.isPending}
-            title={blocked ? "先修正校验问题再预览" : "编译预览下发内容，不落库"}
-            onClick={runPreview}
-          >
-            <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> 预览编译
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!dirty || blocked || saveMut.isPending}
-            title={saveBlockedReason}
-            onClick={() => {
-              if (filtered) saveMut.mutate(filtered);
-            }}
-          >
-            <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
-          </Button>
-        </div>
-      </div>
-
-      <SaveFeedback feedback={saveFeedback} className="mb-2" />
-
       {issues.length > 0 && (
         <Alert variant="destructive">
           <AlertDescription>
@@ -942,7 +806,6 @@ export function TransformsEditor({
           </AlertDescription>
         </Alert>
       )}
-
       {view === "json" ? (
         <Card size="compact">
           <CardContent className="space-y-2">
@@ -1005,7 +868,7 @@ export function TransformsEditor({
                 换成 Button 会丢导航语义并按按钮盒排版；等 Tabs 原语支持这条页签样式再收。 */}
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;
-              const count = document[meta.section].length;
+              const count = value[meta.section].length;
               return (
                 <button
                   key={meta.section}
@@ -1030,11 +893,182 @@ export function TransformsEditor({
           <SectionEditor
             key={activeCfg.section}
             config={activeCfg}
-            rules={document[activeCfg.section]}
+            rules={value[activeCfg.section]}
             onChange={(rules) => setSection(activeCfg.section, rules)}
           />
         </div>
       )}
+    </fieldset>
+  );
+}
+
+
+export function TransformsEditor({
+  upstreamId,
+  onDirtyChange,
+}: {
+  upstreamId: string;
+  /** dirty 状态上抛给页面（upstream_detail）：页签圆点、切页签确认与离页守卫共用（W4-G）。 */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const loaded = useQuery({
+    queryKey: ["upstream-transforms", upstreamId],
+    queryFn: async (): Promise<UpstreamTransforms> => {
+      const data = await controlPlane.upstreams.getTransforms(upstreamId);
+      return data.transforms ?? EMPTY_DOCUMENT;
+    },
+  });
+
+  const [draft, setDraft] = useState<UpstreamTransforms | null>(null);
+  const [blockingIssues, setBlockingIssues] = useState(0);
+  // 保存成功后重挂编辑器：JSON 文本、视图与未应用问题一起复位（与旧行为一致）。
+  const [editorEpoch, setEditorEpoch] = useState(0);
+  const [preview, setPreview] = useState<TransformPreviewResult | null>(null);
+  const [sampleForm, setSampleForm] = useState<SampleFormState>(DEFAULT_SAMPLE);
+  const [sampleErrors, setSampleErrors] = useState<string[]>([]);
+  const [sampleResult, setSampleResult] = useState<TransformSampleResult | null>(null);
+
+  const value = draft ?? loaded.data ?? null;
+  /** 预览/保存实际提交的文档：空白占位行只存在于本地草稿。 */
+  const filtered = useMemo(() => (value ? withoutBlankRules(value) : null), [value]);
+  /** dirty 按过滤后文档比较：新增空白占位行不算未保存修改。 */
+  const dirty = useMemo(() => {
+    if (!value || !loaded.data) return false;
+    return (
+      JSON.stringify(withoutBlankRules(value)) !== JSON.stringify(withoutBlankRules(loaded.data))
+    );
+  }, [value, loaded.data]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  // 卸载时复位上抛的 dirty：切页签/保存成功后页面级状态不留脏标记。
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  // 只有当前视图的问题阻塞操作：可视化视图下，JSON 面板里尚未应用的非法文本不可见，
+  // 不能因此永久禁用预览/保存（W8 复审 B1）。JSON 视图的问题仍然阻塞并在面板内提示。
+  const blocked = blockingIssues > 0;
+
+  const previewMut = useMutation({
+    mutationFn: (input: UpstreamTransforms) =>
+      controlPlane.upstreams.previewTransforms(upstreamId, input),
+    onSuccess: (result) => setPreview(result),
+    onError: (error) => toast.error("预览编译失败", { description: errorMessage(error) }),
+  });
+
+  const saveMut = useMutation({
+    mutationFn: (input: UpstreamTransforms) =>
+      controlPlane.upstreams.saveTransforms(upstreamId, input),
+    onSuccess: () => {
+      setDraft(null);
+      setEditorEpoch((epoch) => epoch + 1);
+      setPreview(null);
+      setSampleResult(null);
+      void queryClient.invalidateQueries({ queryKey: ["upstream-transforms", upstreamId] });
+    },
+  });
+  const saveFeedback = useSaveFeedback(saveMut, {
+    describeApplied: () => "改写规则已保存并下发，基座网关已确认",
+    idleButtonLabel: "保存全部",
+  });
+
+  const sampleMut = useMutation({
+    mutationFn: (input: TransformSampleInput) =>
+      controlPlane.upstreams.sampleTransforms(upstreamId, input),
+    onSuccess: (result) => setSampleResult(result),
+    onError: (error) => setSampleErrors([errorMessage(error)]),
+  });
+
+  if (loaded.isPending) return <Skeleton className="h-64 w-full" />;
+  if (loaded.isError || !value)
+    return <div className="text-2sm text-danger-text">改写规则加载失败</div>;
+
+  const document = value;
+
+  const runPreview = () => {
+    if (!filtered) return;
+    previewMut.mutate(filtered);
+  };
+
+  /** 样例测试：先在前端校验粘贴格式，再交给后端同一 codec 在内存中回放。 */
+  const runSample = () => {
+    const requestHeaders = parseHeaderLines(sampleForm.requestHeaders);
+    const requestBody = parseJsonSample(sampleForm.requestBody, "请求体");
+    const responseHeaders = parseHeaderLines(sampleForm.responseHeaders);
+    const responseBody = parseJsonSample(sampleForm.responseBody, "响应体");
+    const errors = [
+      requestHeaders.error,
+      requestBody.error,
+      responseHeaders.error,
+      responseBody.error,
+    ].filter((item): item is string => Boolean(item));
+    setSampleErrors(errors);
+    setSampleResult(null);
+    if (errors.length > 0 || !filtered) return;
+    sampleMut.mutate({
+      transforms: { ...filtered },
+      request: {
+        headers: requestHeaders.headers,
+        body: requestBody.value,
+      } satisfies TransformSamplePhase,
+      response: {
+        headers: responseHeaders.headers,
+        body: responseBody.value,
+      } satisfies TransformSamplePhase,
+    });
+  };
+
+  const saveBlockedReason = blocked
+    ? "先修正校验问题再保存"
+    : !dirty
+      ? "没有未保存的修改"
+      : "保存全部规则（空白占位行不保存）";
+
+  return (
+    <div className="space-y-3">
+      <ReadOnlyBlock
+        title="系统默认规则"
+        lines={["删除出站头 server 与 x-powered-by（代理指纹），对所有上游固定生效"]}
+      />
+      <ReadOnlyBlock
+        title="响应改写默认条件：无"
+        lines={[
+          "用户平台不再注入 response.code < 400 守卫，管理用户写的改写行原样生效",
+          "要只改成功响应，请自行加一行 response.code < 400 条件；错误体是否改写由管理用户决定",
+        ]}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={blocked || previewMut.isPending}
+          title={blocked ? "先修正校验问题再预览" : "编译预览下发内容，不落库"}
+          onClick={runPreview}
+        >
+          <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> 预览编译
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!dirty || blocked || saveMut.isPending}
+          title={saveBlockedReason}
+          onClick={() => {
+            if (filtered) saveMut.mutate(filtered);
+          }}
+        >
+          <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
+        </Button>
+      </div>
+
+      <SaveFeedback feedback={saveFeedback} className="mb-2" />
+
+      <TransformsDocumentEditor
+        key={editorEpoch}
+        value={document}
+        onChange={setDraft}
+        onBlockingIssuesChange={setBlockingIssues}
+      />
 
       {preview && (
         <Card size="compact">
