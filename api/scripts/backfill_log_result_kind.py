@@ -173,7 +173,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--database-url",
         default="",
-        help="控制面数据库；缺省用系统参数里的 database_url",
+        help="用户平台数据库；缺省用系统参数里的 database_url",
     )
     parser.add_argument(
         "--batch-size",

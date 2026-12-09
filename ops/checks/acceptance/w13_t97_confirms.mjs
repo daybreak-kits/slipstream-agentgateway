@@ -15,13 +15,13 @@
  *   node ops/checks/acceptance/w13_t97_confirms.mjs --web-root C:/Users/microsoft/worksapce/webdev/w13-tmp/build97
  *
  * 退出码：0 全部 PASS；1 有 FAIL；2 环境/依赖未就绪。
- * 证据：默认写 C:/Users/microsoft/worksapce/webdev/w13-tmp/evidence/w13/97/（共享证据目录，不入库）。
+ * 证据：默认写 ops/checks/.logs/acceptance/w13-t97-confirms-<时间戳>/（已忽略，不入库）；--out 可覆盖。
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { launchBrowser, loadPlaywright, parseCred, parseFlags } from "../lib/cli.mjs";
+import { launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "../lib/cli.mjs";
 import { openSession, settle } from "../lib/session.mjs";
 import { createIsolatedSite } from "../lib/isolated-site.mjs";
 
@@ -38,7 +38,9 @@ const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W13_T97_ADMIN, { user: "admin", pass: "admin" });
 const SITE_WEB_ROOT = path.resolve(flags.get("web-root") || WEB_ROOT);
 const OUT = path.resolve(
-  flags.get("out") || process.env.W13_T97_OUT || "C:/Users/microsoft/worksapce/webdev/w13-tmp/evidence/w13/97",
+  flags.get("out") ||
+    process.env.W13_T97_OUT ||
+    path.join(ROOT, "ops", "checks", ".logs", "acceptance", "w13-t97-confirms-" + stamp()),
 );
 fs.mkdirSync(OUT, { recursive: true });
 

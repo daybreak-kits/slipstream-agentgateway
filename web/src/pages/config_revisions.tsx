@@ -9,7 +9,7 @@ import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import {
   Sheet,
   SheetContent,
@@ -292,7 +292,7 @@ export function ConfigRevisionsTab() {
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
   const [sort, setSort] = useState<ServerSortState | null>({
     columnId: "created_at_ms",
     direction: "desc",

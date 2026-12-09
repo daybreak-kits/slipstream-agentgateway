@@ -81,9 +81,8 @@ def _enabled_group(session: Session, model: Any, filters: Sequence[Any]) -> list
 def upstream_filters(q: str) -> list:
     """Filters shared by the upstream list and its filter-counts endpoint.
 
-    The status dimension (enabled) is deliberately absent: an option count drops
-    the dimension's own condition while every other filter stays applied, so the
-    number equals what the list returns when that option is chosen (ADR-053).
+    The status dimension (enabled) is absent on purpose (ADR-053); the counting
+    rule lives in the module docstring.
     """
     clause = keyword_clause([UpstreamORM.name, UpstreamORM.alias, UpstreamORM.base_url], q)
     return [] if clause is None else [clause]
@@ -102,9 +101,8 @@ def upstream_model_filters(
 ) -> list:
     """Filters shared by the upstream-model list and its filter-counts endpoint.
 
-    The status dimension (enabled) is absent on purpose: an option count drops the
-    dimension's own condition and keeps every other filter applied, so the number
-    equals what the list returns when that status is chosen (ADR-053 / spec 6.7).
+    The status dimension (enabled) is absent on purpose (ADR-053 / spec 6.7); the
+    counting rule lives in the module docstring.
     """
     filters: list = []
     clause = keyword_clause([UpstreamModelORM.name, UpstreamORM.name], q)
@@ -167,8 +165,7 @@ def user_filters(
 
     Returns (clauses, visible); visible=False means this caller may see no user at
     all, so the list answers an empty page and every count is a measured zero. The
-    status and role dimensions are absent on purpose: an option count drops only
-    its own dimension and keeps the other one applied (ADR-053 / spec 6.7).
+    status and role dimensions are absent on purpose (ADR-053 / spec 6.7).
     """
     filters: list = []
     visible = user_tree.visible_ids(session, principal)

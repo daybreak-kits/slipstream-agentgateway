@@ -18,6 +18,7 @@ import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
@@ -107,7 +108,7 @@ export function UpstreamPricesSection() {
   const [searchText, setSearchText] = useState("");
   const [unpricedOnly, setUnpricedOnly] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
   const [sort, setSort] = useState<ServerSortState | null>({
     columnId: "name",
     direction: "asc",

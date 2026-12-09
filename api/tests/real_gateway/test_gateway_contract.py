@@ -626,7 +626,7 @@ def test_attempt_chain_holds_only_real_upstream_calls(gateway_run: GatewayRun) -
             assert attempt.upstream_ref == f"{gateway_run.upstream_ids[scenario.lane]}#1"
             assert attempt.model == scenario.model
             assert attempt.status_code == scenario.status
-            assert attempt.outcome == ("ok" if scenario.status < 400 else "error")
+            assert attempt.outcome == ("success" if scenario.status < 400 else "error")
             assert attempt.adapter_id == "agentgateway"
     calls = gateway_run.mock.calls
     assert len(calls) == len(SCENARIOS)

@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
-import { useListUrlState, type ListUrlStateOptions } from "./use-list-url-state";
+import {
+  updateListUrlState,
+  useListUrlState,
+  type ListUrlState,
+  type ListUrlStateOptions,
+} from "./use-list-url-state";
 
 const options: ListUrlStateOptions<{ q: string; status: "all" | "enabled" | "disabled" }> = {
   filterDefaults: { q: "", status: "all" },
@@ -25,9 +30,13 @@ function Probe(props: { options: typeof options }) {
       page: state.page,
       pageSize: state.pageSize,
       offset: state.offset,
-      actions: [state.setFilter, state.setSort, state.setPage, state.setPageSize, state.clearFilters].map(
-        (action) => typeof action,
-      ),
+      actions: [
+        state.setFilter,
+        state.setSort,
+        state.setPage,
+        state.setPageSize,
+        state.clearFilters,
+      ].map((action) => typeof action),
     }),
   );
 }
@@ -35,17 +44,15 @@ function Probe(props: { options: typeof options }) {
 function renderAt(path: string): string {
   // SSR 会把 JSON 里的引号转义成 &quot;，断言前还原成文本再比对。
   return renderToStaticMarkup(
-    createElement(
-      MemoryRouter,
-      { initialEntries: [path] },
-      createElement(Probe, { options }),
-    ),
+    createElement(MemoryRouter, { initialEntries: [path] }, createElement(Probe, { options })),
   ).replace(/&quot;/g, '"');
 }
 
 describe("useListUrlState：从 URL 初始化列表状态（票 92，规范 13）", () => {
   it("首屏从 URL 读回筛选、排序、页码、每页条数与 offset（刷新与分享还原同一视图）", () => {
-    const html = renderAt("/upstreams?q=bigmodel&status=enabled&sort=name.desc&page=3&pageSize=100");
+    const html = renderAt(
+      "/upstreams?q=bigmodel&status=enabled&sort=name.desc&page=3&pageSize=100",
+    );
     expect(html).toContain('"q":"bigmodel"');
     expect(html).toContain('"status":"enabled"');
     expect(html).toContain('"columnId":"name","direction":"desc"');
@@ -72,5 +79,43 @@ describe("useListUrlState：从 URL 初始化列表状态（票 92，规范 13�
   it("返回五个动作供页面接线（筛选/排序/页码/每页条数/清除全部）", () => {
     const html = renderAt("/upstreams");
     expect(html).toContain('"actions":["function","function","function","function","function"]');
+  });
+});
+describe("同一事件里连调两个 setter（W13 审计次要 4）", () => {
+  function chained(
+    ...changes: Array<
+      (
+        state: ListUrlState<typeof options.filterDefaults>,
+      ) => ListUrlState<typeof options.filterDefaults>
+    >
+  ) {
+    const start = new URLSearchParams("");
+    return changes.reduce((params, change) => updateListUrlState(params, options, change), start);
+  }
+
+  it("先 setPage(2) 再 setPage(3)：以最后写入的页码为准", () => {
+    const params = chained(
+      (state) => ({ ...state, page: 2 }),
+      (state) => ({ ...state, page: 3 }),
+    );
+    expect(params.getAll("page")).toEqual(["3"]);
+  });
+
+  it("先 setFilter 再 setSort：两次写入都留在 URL 里，不互相覆盖", () => {
+    const params = chained(
+      (state) => ({ ...state, filters: { ...state.filters, q: "bigmodel" }, page: 1 }),
+      (state) => ({ ...state, sort: { columnId: "name", direction: "desc" }, page: 1 }),
+    );
+    expect(params.get("q")).toBe("bigmodel");
+    expect(params.get("sort")).toBe("name.desc");
+  });
+
+  it("先 setFilter 再 setPage：筛选不被页码写入盖掉", () => {
+    const params = chained(
+      (state) => ({ ...state, filters: { ...state.filters, status: "enabled" }, page: 1 }),
+      (state) => ({ ...state, page: 3 }),
+    );
+    expect(params.get("status")).toBe("enabled");
+    expect(params.get("page")).toBe("3");
   });
 });

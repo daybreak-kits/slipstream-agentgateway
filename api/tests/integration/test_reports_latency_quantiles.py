@@ -87,6 +87,7 @@ def _old_output_speed(session, where: str, params: dict) -> dict:
         ),
         params,
     ).all()
+
     def _streaming(row) -> bool:
         if row.is_stream is not None:
             return bool(row.is_stream)

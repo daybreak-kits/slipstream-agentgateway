@@ -13,10 +13,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { PAGE_SIZE_OPTIONS, Pagination } from "@/components/ui/pagination";
+import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortIndicator } from "@/components/ui/sort-indicator";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import {
   ACTION_CELL_WRAPPER_CLASS,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
@@ -168,7 +169,7 @@ export function PriceTable<T>({
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [pageIndex, setPageIndex] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0] ?? 50);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
 
   // 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。
   const serverSearch = server?.search;

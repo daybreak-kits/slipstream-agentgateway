@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { ResultCell } from "@/components/ui/table";
 import { PriceTable, type PriceColumn } from "@/components/pricing/table";
 import { UNIT_HINT } from "@/components/pricing/money";
@@ -55,7 +55,7 @@ export function CachePricesSection() {
 
   const [searchText, setSearchText] = useState("");
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE_OPTIONS[0]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
   const [sort, setSort] = useState<ServerSortState | null>({
     columnId: "name",
     direction: "asc",

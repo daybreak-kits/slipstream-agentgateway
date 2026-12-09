@@ -71,20 +71,43 @@ def test_average_output_speed_is_token_weighted_over_streaming_samples(
         factory,
         [
             # 可算：生成窗 1000ms / 500 词元
-            {"event_id": "sp_1", "at_ms": AT - 1000, "ttft": 100, "duration": 1100,
-             "is_stream": True, "output": 500},
+            {
+                "event_id": "sp_1",
+                "at_ms": AT - 1000,
+                "ttft": 100,
+                "duration": 1100,
+                "is_stream": True,
+                "output": 500,
+            },
             # 可算：生成窗 500ms / 100 词元
-            {"event_id": "sp_2", "at_ms": AT - 2000, "ttft": 200, "duration": 700,
-             "is_stream": True, "output": 100},
+            {
+                "event_id": "sp_2",
+                "at_ms": AT - 2000,
+                "ttft": 200,
+                "duration": 700,
+                "is_stream": True,
+                "output": 100,
+            },
             # 可算（is_stream 为空 → ttft>0 兜底）：生成窗 1000ms / 400 词元
-            {"event_id": "sp_3", "at_ms": AT - 3000, "ttft": 50, "duration": 1050,
-             "output": 400},
+            {"event_id": "sp_3", "at_ms": AT - 3000, "ttft": 50, "duration": 1050, "output": 400},
             # 排除：非流式，没有首字时刻
-            {"event_id": "sp_nonstream", "at_ms": AT - 4000, "ttft": 0, "duration": 800,
-             "is_stream": False, "output": 900},
+            {
+                "event_id": "sp_nonstream",
+                "at_ms": AT - 4000,
+                "ttft": 0,
+                "duration": 800,
+                "is_stream": False,
+                "output": 900,
+            },
             # 排除：生成窗只有 50ms，短于 100ms 下限
-            {"event_id": "sp_short", "at_ms": AT - 5000, "ttft": 100, "duration": 150,
-             "is_stream": True, "output": 30},
+            {
+                "event_id": "sp_short",
+                "at_ms": AT - 5000,
+                "ttft": 100,
+                "duration": 150,
+                "is_stream": True,
+                "output": 30,
+            },
         ],
     )
     body = client.get("/api/v1/reports/latency?range=7d").json()
@@ -95,9 +118,7 @@ def test_average_output_speed_is_token_weighted_over_streaming_samples(
         "tps": 400.0,
     }
     # 环比取的是 overview.previous.latency.output_speed，所以当期 overview 必须是同一份值
-    overview = client.get(
-        f"/api/v1/reports/overview?from_ms={AT - DAY_MS}&to_ms={AT}"
-    ).json()
+    overview = client.get(f"/api/v1/reports/overview?from_ms={AT - DAY_MS}&to_ms={AT}").json()
     assert overview["latency"]["output_speed"]["tps"] == 400.0
 
 
@@ -107,10 +128,22 @@ def test_no_eligible_sample_reports_null_speed(client, engine_and_sessionmaker, 
     _seed(
         factory,
         [
-            {"event_id": "sp_only_1", "at_ms": AT - 1000, "ttft": 0, "duration": 900,
-             "is_stream": False, "output": 700},
-            {"event_id": "sp_only_2", "at_ms": AT - 2000, "ttft": 0, "duration": 1200,
-             "is_stream": False, "output": 300},
+            {
+                "event_id": "sp_only_1",
+                "at_ms": AT - 1000,
+                "ttft": 0,
+                "duration": 900,
+                "is_stream": False,
+                "output": 700,
+            },
+            {
+                "event_id": "sp_only_2",
+                "at_ms": AT - 2000,
+                "ttft": 0,
+                "duration": 1200,
+                "is_stream": False,
+                "output": 300,
+            },
         ],
     )
     body = client.get("/api/v1/reports/latency?range=7d").json()
