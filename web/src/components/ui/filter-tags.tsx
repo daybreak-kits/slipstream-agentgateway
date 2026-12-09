@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 
 /** 一条已选筛选条件：label 是给人看的完整条件（如「状态：启用」），onRemove 只移除这一条。 */
@@ -63,14 +64,15 @@ export function FilterTags({ tags, onClearAll, className }: FilterTagsProps) {
           className="inline-flex h-6 max-w-full min-w-0 items-center rounded-sm border border-border bg-surface-2 pl-2 text-2xs text-body"
         >
           <span className="truncate">{tag.label}</span>
-          <button
-            type="button"
-            onClick={tag.onRemove}
+          <IconButton
+            variant="ghost"
+            size="inline"
+            className="text-faint hover:text-body"
             aria-label={"移除筛选：" + tag.label}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-faint hover:bg-surface hover:text-body"
+            onClick={tag.onRemove}
           >
-            <X aria-hidden className="h-3 w-3" />
-          </button>
+            <X aria-hidden />
+          </IconButton>
         </span>
       ))}
       <Button variant="ghost" size="sm" onClick={onClearAll}>

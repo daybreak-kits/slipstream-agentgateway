@@ -118,7 +118,7 @@ export function Topbar({
         aria-label="打开导航"
         onClick={onOpenMobileNav}
       >
-        <Menu className="size-4" />
+        <Menu />
       </IconButton>
       <IconButton
         variant="ghost"
@@ -127,7 +127,7 @@ export function Topbar({
         aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
         onClick={onToggleCollapse}
       >
-        {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+        {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
       </IconButton>
       <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-2sm">
         {group ? (
@@ -172,7 +172,7 @@ export function Topbar({
           aria-label="刷新全部数据"
           onClick={onRefresh}
         >
-          <RefreshCw className="size-4" />
+          <RefreshCw />
         </IconButton>
         {me ? (
           <DropdownMenu>
@@ -257,7 +257,7 @@ function TopbarOverflowMenu({
           title="更多操作"
           aria-label="更多操作"
         >
-          <MoreHorizontal className="size-4" />
+          <MoreHorizontal />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
@@ -300,7 +300,7 @@ function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (next: string)
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton variant="ghost" title={"主题：" + current.label} aria-label="切换主题">
-          <CurrentIcon className="size-4" />
+          <CurrentIcon />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-36">

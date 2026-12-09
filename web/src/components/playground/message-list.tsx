@@ -285,7 +285,7 @@ export function MessageList({
                   aria-label="复制这条消息"
                   onClick={() => void copyText(message.content)}
                 >
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy />
                 </IconButton>
                 {!streaming ? (
                   <IconButton
@@ -295,7 +295,7 @@ export function MessageList({
                     aria-label={isUser ? "重试这条消息" : "重新生成"}
                     onClick={() => onRetryMessage(message)}
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw />
                   </IconButton>
                 ) : null}
                 {!streaming ? (
@@ -307,7 +307,7 @@ export function MessageList({
                     aria-label="删除这条消息"
                     onClick={() => onDeleteMessage(message)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 />
                   </IconButton>
                 ) : null}
               </div>

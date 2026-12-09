@@ -4389,16 +4389,25 @@ check("页签：Tabs 与 TabBar 都声明并透传 activationMode，有未保存
   );
 });
 
-check("图标按钮：尺寸只有 32/36/40 三档（IconButton sm/md/lg），调用方不得用 h-6/h-7 越界", async () => {
+check("图标按钮：尺寸四档 inline 24 / sm 32 / md 36 / lg 40，图标大小只由原语按 --icon-size 给", async () => {
   const { IconButton } = await load("/src/components/ui/icon-button.tsx");
   const icon = createElement("svg", { viewBox: "0 0 24 24" });
+  const inline = render(createElement(IconButton, { size: "inline", "aria-label": "标签内" }, icon));
   const small = render(createElement(IconButton, { size: "sm", "aria-label": "小" }, icon));
   const medium = render(createElement(IconButton, { "aria-label": "默认" }, icon));
   const large = render(createElement(IconButton, { size: "lg", "aria-label": "大" }, icon));
+  expect(
+    inline.includes("h-6") && inline.includes("w-6"),
+    "inline 必须 24×24（规范 7.6 标签内嵌热区）：" + inline.slice(0, 200),
+  );
   expect(small.includes("h-8") && small.includes("w-8"), "sm 必须是 32×32：" + small.slice(0, 160));
   expect(medium.includes("h-9") && medium.includes("w-9"), "默认档必须是 36×36：" + medium.slice(0, 160));
   expect(large.includes("h-10") && large.includes("w-10"), "lg 必须是 40×40：" + large.slice(0, 160));
-  // 调用方越界：JSX 里给 IconButton 传 h-6/h-7（24/28 不在规范 4.2 的档位里）。
+  // 图标尺寸跟同排文字同宽（规范 7.11，项目取值见 DESIGN.md 21.1）：由原语按 --icon-size 给，四档盒子共用同一条规则。
+  for (const [name, html] of [["inline", inline], ["sm", small], ["md", medium], ["lg", large]]) {
+    expect(html.includes("size-(--icon-size)"), name + " 档的图标尺寸必须由原语按 --icon-size 给：" + html.slice(0, 200));
+  }
+  // 调用方越界：JSX 里给 IconButton 传 h-6/h-7（inline 只能走档位，不能让调用点自己收盒子）。
   const offenders = sourceFiles()
     .filter((file) => {
       const text = readFileSync(file, "utf8");
@@ -4407,8 +4416,25 @@ check("图标按钮：尺寸只有 32/36/40 三档（IconButton sm/md/lg），�
     .map(rel);
   expect(
     offenders.length === 0,
-    "IconButton 不得用 className 的 h-6/h-7 越界到 24/28：需要更小的观感收图标（svg 尺寸），不要收按钮盒子：" + offenders.join("、"),
+    "IconButton 不得用 className 的 h-6/h-7 越界：标签内嵌请用 size=\"inline\"：" + offenders.join("、"),
   );
+  // 图标自身也不该由调用点定尺寸（规范 7.11：不在页面里单独给某个图标改大小）。
+  const glyphOffenders = sourceFiles()
+    .map(rel)
+    .filter((file) => {
+      const text = read(file);
+      return [...text.matchAll(/<IconButton[\s\S]*?<\/IconButton>/g)].some((block) =>
+        [...block[0].matchAll(/<\w+\b[^>]*?\/>/g)].some((tag) => /\b(?:h|w|size)-[\d.]/.test(tag[0])),
+      );
+    });
+  expect(
+    glyphOffenders.length === 0,
+    "IconButton 的子图标不得自带尺寸类（h-3 / size-4 等）：图标大小由原语按 --icon-size 统一给：" + glyphOffenders.join("、"),
+  );
+  // 标签内嵌的删除按钮走 inline 档（规范 7.6）：筛选标签里不再手写按钮。
+  const tags = read("src/components/ui/filter-tags.tsx");
+  expect(/<IconButton[\s\S]{0,240}?size="inline"/.test(tags), "筛选标签的移除按钮必须用 IconButton 的 inline 档（规范 7.6）");
+  expect(!/<button\b/.test(tags), "筛选标签里不得再有裸 <button>（红线 2）");
 });
 
 /** 红线 2 的例外：整行/整块可点，Button 会压成按钮盒并改变行高或列表语义。 */

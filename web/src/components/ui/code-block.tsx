@@ -31,7 +31,7 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
         className="absolute right-1.5 top-1.5"
         onClick={() => void copy()}
       >
-        <Copy className="h-3.5 w-3.5" />
+        <Copy />
       </IconButton>
     </div>
   );

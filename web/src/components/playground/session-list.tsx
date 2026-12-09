@@ -102,7 +102,7 @@ export function SessionList({
             disabled={busy}
             onClick={() => importRef.current?.click()}
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload />
           </IconButton>
           <IconButton
             variant="ghost"
@@ -112,7 +112,7 @@ export function SessionList({
             disabled={sessions.length === 0}
             onClick={onExport}
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download />
           </IconButton>
           <Button variant="ghost" size="sm" className="h-7 px-1.5" onClick={onNew} disabled={busy}>
             <Plus className="h-3.5 w-3.5" />
@@ -159,7 +159,7 @@ export function SessionList({
                       aria-label="保存名称"
                       onClick={commitRename}
                     >
-                      <Check className="h-3.5 w-3.5" />
+                      <Check />
                     </IconButton>
                     <IconButton
                       variant="ghost"
@@ -167,7 +167,7 @@ export function SessionList({
                       aria-label="取消重命名"
                       onClick={() => setEditingId(null)}
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X />
                     </IconButton>
                   </div>
                 ) : (
@@ -202,7 +202,7 @@ export function SessionList({
                         disabled={busy}
                         onClick={() => onCopy(session)}
                       >
-                        <Copy className="h-3 w-3" />
+                        <Copy />
                       </IconButton>
                       <IconButton
                         variant="ghost"
@@ -212,7 +212,7 @@ export function SessionList({
                         disabled={busy || !canRetry}
                         onClick={() => onRetry(session)}
                       >
-                        <RotateCcw className="h-3 w-3" />
+                        <RotateCcw />
                       </IconButton>
                       <IconButton
                         variant="ghost"
@@ -221,7 +221,7 @@ export function SessionList({
                         aria-label="重命名会话"
                         onClick={() => startRename(session)}
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil />
                       </IconButton>
                       {confirming ? (
                         <IconButton
@@ -235,7 +235,7 @@ export function SessionList({
                             setConfirmDeleteId(null);
                           }}
                         >
-                          <Check className="h-3 w-3" />
+                          <Check />
                         </IconButton>
                       ) : (
                         <IconButton
@@ -246,7 +246,7 @@ export function SessionList({
                           disabled={sessions.length <= 1 || busy}
                           onClick={() => setConfirmDeleteId(session.id)}
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <Trash2 />
                         </IconButton>
                       )}
                     </div>

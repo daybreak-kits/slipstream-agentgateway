@@ -265,6 +265,11 @@
   --z-toast: 70;
   --z-tooltip: 80;
 
+  /* 图标尺寸（规范 7.11，票 120，项目取值见 DESIGN.md 21.1）：跟同排文字同宽，取 1em。
+     text-xs 12 → 12、text-sm 14 → 14、text-lg 18 → 18；由原语统一给
+     （IconButton 的 [&_svg]:size-(--icon-size)），页面不写图标尺寸、也不逐个改大小。 */
+  --icon-size: 1em;
+
   /* shadcn 别名层（.dark 同元素覆盖自动跟随） */
   --background: var(--bg);
   --foreground: var(--text-title);

@@ -58,7 +58,7 @@ function ThemeSwitcher() {
               : "text-muted-foreground"
           }
         >
-          <Icon aria-hidden="true" className="size-4" />
+          <Icon aria-hidden="true"  />
         </IconButton>
       ))}
     </div>
@@ -305,9 +305,9 @@ export function LoginPage() {
                         className="absolute inset-y-0 right-0 h-auto w-11 text-muted-foreground hover:bg-transparent active:bg-transparent"
                       >
                         {showPassword ? (
-                          <EyeOff aria-hidden="true" className="size-4" />
+                          <EyeOff aria-hidden="true"  />
                         ) : (
-                          <Eye aria-hidden="true" className="size-4" />
+                          <Eye aria-hidden="true"  />
                         )}
                       </IconButton>
                     </div>

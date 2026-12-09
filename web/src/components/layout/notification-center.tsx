@@ -151,7 +151,7 @@ export function NotificationCenter() {
           title={unread > 0 ? "通知（" + unread + " 条未读）" : "通知"}
           aria-label={unread > 0 ? "通知，未读 " + unread + " 条" : "通知"}
         >
-          <Bell className="size-4" />
+          <Bell />
           {unread > 0 ? (
             <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white">
               {unread > 9 ? "9+" : unread}

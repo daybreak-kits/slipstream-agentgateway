@@ -39,9 +39,9 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           className="absolute right-0 top-0 text-muted-foreground hover:text-title"
         >
           {visible ? (
-            <EyeOff aria-hidden="true" className="h-4 w-4" />
+            <EyeOff aria-hidden="true"  />
           ) : (
-            <Eye aria-hidden="true" className="h-4 w-4" />
+            <Eye aria-hidden="true"  />
           )}
         </IconButton>
       </div>

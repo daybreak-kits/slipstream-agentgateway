@@ -150,11 +150,11 @@ export function Composer({
                 <span className="tnum text-faint">{fmtFileSize(file.size)}</span>
                 <IconButton
                   variant="ghost"
-                  size="sm"
+                  size="inline"
                   aria-label={"移除附件 " + file.name}
                   onClick={() => onRemoveAttachment(index)}
                 >
-                  <X className="h-3 w-3" />
+                  <X />
                 </IconButton>
               </Badge>
             ))}
@@ -215,7 +215,7 @@ export function Composer({
             disabled={disabled}
             onClick={() => fileRef.current?.click()}
           >
-            <Paperclip className="h-3.5 w-3.5" />
+            <Paperclip />
           </IconButton>
           <span className="min-w-0 max-w-[42%] truncate" title={summary}>
             {summary}
