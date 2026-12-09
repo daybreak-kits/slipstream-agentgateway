@@ -35,6 +35,21 @@ export function cacheHitFraction(
   return cache / input;
 }
 
+/**
+ * 上游模型名带渠道前缀：`qianxin/deepseek-flash-internal`、`nvidia/z-ai/glm-5.3-flash`。
+ * 渠道为空、或模型本身已以同名渠道开头时原样返回，避免 `qianxin/qianxin/x`。
+ */
+export function channelModelLabel(
+  provider: string | null | undefined,
+  model: string | null | undefined,
+): string {
+  const name = (model ?? "").trim();
+  const channel = (provider ?? "").trim();
+  if (name === "") return "-";
+  if (channel === "" || name.toLowerCase().startsWith(channel.toLowerCase() + "/")) return name;
+  return channel + "/" + name;
+}
+
 /** 缓存比例的次行文本：无缓存时返回「无缓存」，否则「比例 xx.xx%」。 */
 export function cacheRatioText(fraction: number | null): string {
   if (fraction === null || !Number.isFinite(fraction)) return "无缓存";

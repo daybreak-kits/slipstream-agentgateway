@@ -184,7 +184,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 - **01 看板分流**：分流桑基图支持图例隐藏阶段，隐藏由后端 `collapse` 按完整五段路径投影重算（守恒、至少 2 段），前端删除旧 splice。
 - **02 可用性**：上游模型行内单按钮「冷却」双模式（单次/周期）；单次与周期互斥 409（ADR-027）；解除只删一次性规则、周期窗口只跳过当前窗口；公开模型无冷却（写操作 422）；写后立即下发。
-- **03/04 日志**：模型列两行（公开模型 / 请求模型 → 上游模型），新增「N 次尝试」popover 与尝试链（ADR-028）；费用两行（计费/成本）；日志行新增 `requested_model / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message`（服务层只回事实字段，错误摘要由前端唯一拼装）。
+- **03/04 日志**：模型列两行（公开模型 / 请求模型 → 上游模型，第二行带渠道前缀 `qianxin/deepseek-flash-internal`；模型不一致提示里的「请求：」「应答：」同），新增「N 次尝试」popover 与尝试链（ADR-028）；费用两行（计费/成本）；日志行新增 `requested_model / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message`（服务层只回事实字段，错误摘要由前端唯一拼装）。
 - **05 模型探测**：五期口径为上游模型逐模型主动探测（串行、单模型 20s、不落库）；W9 已改为经基座网关的模型测试（见 §10）；与「模型拉取」`discover-models` 术语分工。
 - **06 表格**：操作列 `sticky right-0` 冻结、头身对齐一致、行节奏统一（`lib/table-columns.ts` 单一来源）。
 - **08 数字口径**：计数/词元/TPM/尝试次数千分位整数、RPM 两位、百分比一位、金额两位（`lib/format.ts` 单一来源）。

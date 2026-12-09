@@ -3,7 +3,12 @@ import type { ColumnDef } from "@tanstack/react-table";
 
 import type { AllSamplesLatencyOut } from "@/generated/contract";
 
-import { cacheHitFraction, cacheRatioText, marginFraction } from "@/components/logs/format";
+import {
+  cacheHitFraction,
+  cacheRatioText,
+  channelModelLabel,
+  marginFraction,
+} from "@/components/logs/format";
 import { LatencyLine } from "@/components/logs/latency-line";
 import { LogStatusBadge } from "@/components/logs/log-status-badge";
 import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatch";
@@ -125,8 +130,12 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   content={
                     <div className="max-w-60 space-y-1">
                       <div>{MODEL_MISMATCH_HINT}</div>
-                      <div className="break-all">请求：{mismatch.requested}</div>
-                      <div className="break-all">应答：{mismatch.responded}</div>
+                      <div className="break-all">
+                        请求：{channelModelLabel(item.provider, mismatch.requested)}
+                      </div>
+                      <div className="break-all">
+                        应答：{channelModelLabel(item.provider, mismatch.responded)}
+                      </div>
                     </div>
                   }
                 >
@@ -148,9 +157,9 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
             {item.requested_model ? (
               <p
                 className="truncate border-t border-border/60 text-2xs text-faint"
-                title={item.upstream_model || "-"}
+                title={channelModelLabel(item.provider, item.upstream_model)}
               >
-                {item.upstream_model || "-"}
+                {channelModelLabel(item.provider, item.upstream_model)}
               </p>
             ) : null}
           </div>
