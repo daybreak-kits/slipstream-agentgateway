@@ -628,8 +628,7 @@ export function DataTable<T>({
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           onPageChange={(page) => serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)}
           // 每页条数变化只交给页面的 onPageSizeChange：现有 server 分页页面都在里面把页码/偏移
-          // 回第 1 页。这里不再补 onOffsetChange(0)——票 92 的 URL 状态一次性写 URL，补调会让
-          // 旧档位（页码回 1 那次写出的旧 pageSize）覆盖刚选的新档位。
+          // 回第 1 页，这里再补一次 onOffsetChange(0) 只是重复写同一个地址状态。
           onPageSizeChange={(size) => {
             if (size === serverPaging.pageSize) return;
             serverPaging.onPageSizeChange(size);
