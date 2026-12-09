@@ -274,7 +274,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
                 )}
               >
                 <div className="flex items-center gap-2 p-2">
-                  {/* 红线 2 例外（DESIGN.md 第 19 节，待补登记）：整行可点——按钮只包住规则摘要行，
+                  {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：整行可点——按钮只包住规则摘要行，
                       左侧展开箭头、右侧徽章与元信息；Button 的固定高度与内边距会改变行高。 */}
                   <button
                     type="button"
@@ -1001,7 +1001,7 @@ export function TransformsEditor({
       ) : (
         <div className="space-y-3">
           <nav aria-label="改写段落导航" className="flex flex-wrap gap-1 border-b border-border">
-            {/* 红线 2 例外（DESIGN.md 第 19 节，待补登记）：页签导航（aria-current + 下划线），
+            {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：页签导航（aria-current + 下划线），
                 换成 Button 会丢导航语义并按按钮盒排版；等 Tabs 原语支持这条页签样式再收。 */}
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;

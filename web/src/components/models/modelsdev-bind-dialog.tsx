@@ -34,7 +34,7 @@ function CandidateRow({
 }) {
   const costs = [candidate.cost_input_usd, candidate.cost_output_usd];
   return (
-    // 红线 2 例外（DESIGN.md 第 19 节，待补登记）：整块候选卡可点（多行内容 + 描边选中态），
+    // 红线 2 例外（DESIGN.md 第 19 节已登记）：整块候选卡可点（多行内容 + 描边选中态），
     // Button 的固定高度与内边距会把卡片压成按钮盒并改变行高；语义是可选中的列表项。
     <button
       type="button"

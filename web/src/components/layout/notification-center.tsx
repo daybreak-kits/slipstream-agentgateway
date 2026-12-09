@@ -70,7 +70,7 @@ export function NotificationRow({
       title={detailOf(item)}
       data-slot="notification-row"
     >
-      {/* 红线 2 例外（DESIGN.md 第 19 节，待补登记）：整行可点——Button 的固定高度、水平内边距
+      {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：整行可点——Button 的固定高度、水平内边距
           与居中排版会把整行缩成按钮盒子并改变行高；这里的语义是列表行，不是按钮。 */}
       <button
         type="button"
