@@ -41,7 +41,9 @@ USER_STATUS_VALUES = ("active", "disabled", "deleted")
 
 @dataclass(frozen=True, slots=True)
 class FacetCounts:
-    """One filter dimension measured: all rows, and rows per option.
+    """One filter dimension: total, and rows per option.
+
+    See the module docstring for what "all" means.
 
     total is the "all" bucket (this dimension unconstrained, every other filter
     applied); by_option holds a measured count per offered value, zero included -
@@ -192,12 +194,9 @@ def user_facet_counts(
 ) -> tuple[FacetCounts, FacetCounts]:
     """Status and role hit counts for the user list, in that order.
 
-    One GROUP BY (role, status) under the same scope and keyword filters the list
-    uses: the status group keeps the selected role filter, and the role group
-    keeps the selected status filter, because each number is "this option only,
-    every other filter stays applied" (ADR-053 / spec 6.7). Every offered option
-    is filled in - zero is measured, not guessed - and roles come from the role
-    dictionary so a role nobody holds reads 0 instead of disappearing.
+    Both groups follow the module's per-dimension rule. Every offered option is
+    filled in, and roles come from the role dictionary so a role nobody holds
+    reads 0 instead of disappearing.
     """
     filters, visible = user_filters(session, principal, q=q, parent_user_id=parent_user_id)
     status_counts: dict[str, int] = {value: 0 for value in USER_STATUS_VALUES}
