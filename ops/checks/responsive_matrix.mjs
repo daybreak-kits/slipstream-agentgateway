@@ -67,6 +67,9 @@ const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin" });
 const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "responsive", "matrix-" + stamp()));
+// 票 125：开发期只跑指定用例（按 id 前缀，逗号分隔），例如 --only logs.mobile.
+// 全量门禁仍不带这个开关，跑的是全部用例。
+const ONLY = (flags.get("only") || "").split(",").map((item) => item.trim()).filter(Boolean);
 fs.mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [
@@ -109,6 +112,7 @@ function sleep(ms) {
 }
 
 async function test(id, name, fn) {
+  if (ONLY.length > 0 && !ONLY.some((prefix) => id.startsWith(prefix))) return null;
   currentEvidence = [];
   const started = Date.now();
   try {
@@ -1929,6 +1933,112 @@ function assertIsolationPort(url) {
   }
 }
 
+/**
+ * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
+ * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
+ * <md：页头说明收起；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ */
+async function assertLogsNarrowHeight(page, width, height) {
+  // 隔离站点没有真实使用日志；这里用路由拦截给 /logs 固定 30 行，布局断言才有表体可量。
+  const now = Date.now();
+  const items = Array.from({ length: 30 }, (_, index) => ({
+    event_id: "matrix-log-" + index,
+    correlation_key: "matrix-correlation-" + index,
+    started_at_ms: now - index * 60_000,
+    completed_at_ms: now - index * 60_000 + 1200,
+    duration_ms: 1200,
+    time_to_first_token_ms: 300,
+    http_status: 200,
+    public_model: "matrix-public-model",
+    requested_model: "matrix-public-model",
+    request_upstream_model: "matrix-upstream-model",
+    upstream_model: "matrix-upstream-model",
+    upstream_model_id: "ups_matrix_model",
+    target_priority: 1,
+    provider: "qianxin",
+    user_id: "usr_matrix",
+    user_name: "matrix",
+    api_key_id: "key_matrix",
+    api_key_label: "matrix-key",
+    input_tokens: 100,
+    output_tokens: 50,
+    total_tokens: 150,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    cache_ratio: null,
+    throughput_tps: 40,
+    is_stream: true,
+    has_error: false,
+    has_payload: true,
+    error: "",
+    result_kind: "ok",
+    attempts_count: 1,
+    has_attempts: false,
+    last_failure_status: null,
+    last_failure_error_type: "",
+    last_failure_error_message: "",
+    cost_micro: 1000,
+    margin_micro: 200,
+    charge_micro: 2000,
+    currency: "USD",
+    estimate: false,
+  }));
+  await page.route(/\/api\/v1\/logs(\?[^/]*)?$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items, total: 30, total_capped: false, next_offset: null }),
+    });
+  });
+  try {
+    await goto(page, "/logs");
+    await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
+    const toggle = page.locator('[data-slot="logs-filters-toggle"]');
+    const filters = page.locator("#logs-filters");
+    const pagination = page.locator('[data-slot="pagination"]');
+    const desc = page.locator('[data-slot="page-head-row"] + p');
+    if (width < 1024) {
+      assert(await visible(toggle), width + " 下缺少「筛选」折叠开关（<lg 应出现）");
+      assert((await toggle.getAttribute("aria-expanded")) === "false", width + " 下筛选区应默认收起");
+      assert(!(await filters.isVisible()), width + " 下收起态仍露出筛选输入区");
+      await toggle.click();
+      assert((await toggle.getAttribute("aria-expanded")) === "true", width + " 展开后 aria-expanded 未更新");
+      assert(await filters.isVisible(), width + " 展开后筛选输入区不可见");
+      await toggle.click();
+      assert(!(await filters.isVisible()), width + " 再次收起失败");
+    } else {
+      assert(!(await visible(toggle)), width + " 下不该出现窄屏「筛选」开关（≥lg 常显）");
+      assert(await filters.isVisible(), width + " 下筛选区应常显");
+    }
+    if (width < 768) {
+      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<md）");
+      const box = await pagination.boundingBox();
+      assert(box !== null && box.height <= 64, width + " 下紧凑分页应 ≤64px，实际 " + (box ? Math.round(box.height) : "null"));
+      const text = (await pagination.innerText()).replace(/\s+/g, " ");
+      assert(/第 \d+ \/ \d+ 页/.test(text), width + " 下分页缺少「第 x / y 页」紧凑文案：" + text.slice(0, 80));
+      assert(!(await page.getByRole("button", { name: "首页" }).isVisible()), width + " 下紧凑分页不该露出「首页」");
+    }
+    const metrics = await page.evaluate(() => {
+      const table = document.querySelector("table");
+      const scroller = table ? table.parentElement : null;
+      if (!scroller) return null;
+      const sbox = scroller.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('[data-testid="data-table-body"] tr')].filter((tr) => {
+        const b = tr.getBoundingClientRect();
+        return b.top >= sbox.top - 1 && b.bottom <= sbox.bottom + 1;
+      }).length;
+      return { scroller: Math.round(scroller.clientHeight), rows };
+    });
+    assert(metrics !== null, width + " 下找不到表体滚动容器");
+    assert(metrics.scroller >= 140, width + " 下表体被压到 " + metrics.scroller + "px（应 ≥140，约表头+3 行）");
+    assert(metrics.rows >= 2, width + " 下表体完整可见行数 " + metrics.rows + "（应 ≥2）");
+    await shot(page, width + "-logs-narrow-height");
+    return (width < 1024 ? "开关收起/展开可用" : "开关不出现、筛选常显") + " · 表体 " + metrics.scroller + "px · 完整行 " + metrics.rows + " · 分页 " + (width < 768 ? "紧凑" : "常规");
+  } finally {
+    await page.unroute(/\/api\/v1\/logs(\?[^/]*)?$/);
+  }
+}
+
 async function main() {
   assertIsolationPort(baseUrl());
   console.log("W6 响应式矩阵：" + baseUrl() + " → " + rel(OUT));
@@ -2046,6 +2156,9 @@ async function main() {
       await test("table." + label, label + " 表格横滚 + 冻结操作列可达", async () => {
         return await assertTable(page, width, height, fixtures);
       });
+      // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
+      await test("logs.mobile." + label, label + " 日志窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
+        assertLogsNarrowHeight(page, width, height));
       await test("dialog." + label, label + " 弹窗不超出视口且内容可滚", async () => {
         return await assertDialog(page, width, height);
       });
