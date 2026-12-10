@@ -36,7 +36,9 @@ export function PageHeader({
       </div>
       {description ? (
         <p
-          className="max-w-[76ch] text-pretty text-sm leading-5 text-faint"
+          // 票 125：<md（手机与窄窗）收起说明行，给列表表体让出高度；
+          // 标题自带 title 提示，说明的完整文案在 tooltip 里仍可读。
+          className="max-w-[76ch] text-pretty text-sm leading-5 text-faint max-md:hidden"
           title={typeof description === "string" ? description : undefined}
         >
           {description}

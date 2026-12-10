@@ -133,13 +133,16 @@ export function Pagination({
         // relative 是实现红线（规范 15.4）：sr-only 状态段是 position:absolute，
         // 父级不带 relative 时包含块逃逸到根元素，长页面会把 html scrollHeight 顶到内容底部，
         // 整个窗口变成可滚动且滚下去全是空白。
-        "relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3",
+        // 票 125：<sm（手机竖屏）只留「总计 + 上一页 + 第 x / y 页 + 下一页」一行，
+        // 页码组、首页/末页、每页行数与跳页在窄屏隐藏——412 高的手机上分页条曾占 174px，
+        // 把表体挤到一屏之外（27 票的手机高度问题）。sm 及以上保持原布局。
+        "relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-3 py-2 sm:px-4 sm:py-3",
         className,
       )}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-xs text-faint">{listTotalLabel(total, totalCapped)}</p>
-        <div className="flex items-center gap-2 text-xs text-faint">
+        <div className="flex items-center gap-2 text-xs text-faint max-sm:hidden">
           <span>每页行数</span>
           <Select
             value={String(pageSize)}
@@ -161,7 +164,7 @@ export function Pagination({
             </SelectContent>
           </Select>
         </div>
-        <label className="flex items-center gap-1.5 text-xs text-faint">
+        <label className="flex items-center gap-1.5 text-xs text-faint max-sm:hidden">
           <span>跳到</span>
           <Input
             aria-label="跳到页码"
@@ -189,7 +192,7 @@ export function Pagination({
         <Button
           variant="secondary"
           size="sm"
-          className="w-8 px-0"
+          className="w-8 px-0 max-sm:hidden"
           aria-label="首页"
           disabled={atFirst}
           onClick={() => go(1)}
@@ -207,25 +210,35 @@ export function Pagination({
           <ChevronLeft aria-hidden="true" className="h-4 w-4" />
         </Button>
 
-        {items.map((item, index) =>
-          item === "ellipsis" ? (
-            <span key={"ellipsis-" + index} aria-hidden="true" className="px-1 text-xs text-faint">
-              …
-            </span>
-          ) : (
-            <Button
-              key={item}
-              variant={item === currentPage ? "primary" : "secondary"}
-              size="sm"
-              className="min-w-[2rem] px-2 tabular-nums"
-              aria-label={"第 " + item + " 页"}
-              aria-current={item === currentPage ? "page" : undefined}
-              onClick={() => go(item)}
-            >
-              {item}
-            </Button>
-          ),
-        )}
+        <div className="flex flex-wrap items-center gap-1 max-sm:hidden">
+          {items.map((item, index) =>
+            item === "ellipsis" ? (
+              <span
+                key={"ellipsis-" + index}
+                aria-hidden="true"
+                className="px-1 text-xs text-faint"
+              >
+                …
+              </span>
+            ) : (
+              <Button
+                key={item}
+                variant={item === currentPage ? "primary" : "secondary"}
+                size="sm"
+                className="min-w-[2rem] px-2 tabular-nums"
+                aria-label={"第 " + item + " 页"}
+                aria-current={item === currentPage ? "page" : undefined}
+                onClick={() => go(item)}
+              >
+                {item}
+              </Button>
+            ),
+          )}
+        </div>
+        {/* <sm 的页码位置换成一行文字，读屏仍从下面的 aria-live 状态段得到同样信息。 */}
+        <p className="px-1 text-xs tabular-nums text-faint sm:hidden" aria-hidden="true">
+          第 {currentPage} / {totalPages} 页
+        </p>
 
         <Button
           variant="secondary"
@@ -240,7 +253,7 @@ export function Pagination({
         <Button
           variant="secondary"
           size="sm"
-          className="w-8 px-0"
+          className="w-8 px-0 max-sm:hidden"
           aria-label="末页"
           disabled={atLast}
           onClick={() => go(totalPages)}

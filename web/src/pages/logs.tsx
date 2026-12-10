@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, FileText, ListFilter, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { LatencyReportOut } from "@/generated/contract";
 
@@ -46,12 +46,7 @@ import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import {
-  GroupedSelectContent,
-  Select,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { GroupedSelectContent, Select, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { controlPlane } from "@/lib/control-plane";
 import { SYSTEM_STATUS_QUERY_KEY } from "@/lib/use-runtime-status";
@@ -150,6 +145,9 @@ export function LogsPage() {
   const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
+  // 票 125：窄屏（<lg）筛选区默认收起，手机竖屏一屏放不下「页头 + 两行筛选 + 表体」。
+  // 桌面始终展开；展开态里的一切行为与原来一致。
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
@@ -168,13 +166,7 @@ export function LogsPage() {
   // 分类这一维度，保留已应用的时间窗与关键词；总数封顶（10000）时后端不返回计数，
   // 这里就整组不显示数字，不拿 0 冒充。计数跟着 applied（已查询条件）走，不跟草稿走。
   const statusCounts = useFilterCounts({
-    queryKey: [
-      "logs",
-      "filter-counts",
-      applied.query,
-      applied.from_ms ?? 0,
-      applied.to_ms ?? 0,
-    ],
+    queryKey: ["logs", "filter-counts", applied.query, applied.from_ms ?? 0, applied.to_ms ?? 0],
     load: () =>
       controlPlane.logs.filterCounts({
         query: applied.query,
@@ -415,142 +407,174 @@ export function LogsPage() {
         title="使用日志"
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
-      <form
-        onSubmit={submit}
-        className="shrink-0 space-y-4 rounded-lg border border-border bg-surface p-3"
-      >
-        {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
-            4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-          <TimeRangePicker
-            value={draft.window}
-            onChange={(window) => updateDraft({ window })}
-            highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
-            className="col-span-2 w-full [&>button]:w-full"
-          />
-          <AsyncCombobox
-            value={draft.model}
-            onChange={(value) => updateDraft({ model: value })}
-            onSelectItem={(model) =>
-              setModelLabels((current) => ({ ...current, [model.name]: model.name }))
-            }
-            load={loadPublicModels}
-            getValue={(model) => model.name}
-            getLabel={(model) => model.name}
-            placeholder="全部公开模型"
-            searchPlaceholder="搜索公开模型名"
-            ariaLabel="按公开模型筛选"
-            selectedLabel={modelLabels[draft.model] ?? draft.model}
-            highlighted={draft.model !== appliedDraft.model}
-            className="w-full"
-          />
-          <AsyncCombobox
-            value={draft.upstream}
-            onChange={(value) => updateDraft({ upstream: value })}
-            onSelectItem={(upstream) =>
-              setUpstreamLabels((current) => ({ ...current, [upstream.id]: upstream.name }))
-            }
-            load={loadUpstreams}
-            getValue={(upstream) => upstream.id}
-            getLabel={(upstream) => upstream.name}
-            getDescription={(upstream) => upstream.base_url}
-            placeholder="全部上游渠道"
-            searchPlaceholder="搜索上游名称/标识"
-            ariaLabel="按上游渠道筛选"
-            selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
-            highlighted={draft.upstream !== appliedDraft.upstream}
-            className="w-full"
-          />
-          <AsyncCombobox
-            value={draft.user}
-            onChange={(value) => updateDraft({ user: value })}
-            onSelectItem={(user) =>
-              setUserLabels((current) => ({ ...current, [user.id]: user.name }))
-            }
-            load={loadUsers}
-            getValue={(user) => user.id}
-            getLabel={(user) => user.name}
-            getDescription={(user) => user.id}
-            placeholder="全部用户"
-            searchPlaceholder="搜索用户编号或名称"
-            ariaLabel="按用户筛选"
-            selectedLabel={userLabels[draft.user] ?? draft.user}
-            highlighted={draft.user !== appliedDraft.user}
-            className="w-full"
-          />
-          <Select
-            value={draft.status}
-            onValueChange={(value) => updateDraft({ status: value as LogStatusFilter })}
+      <form onSubmit={submit} className="shrink-0 rounded-lg border border-border bg-surface p-3">
+        {/* 票 125：<lg 只留一行汇总。按钮上的数字是当前生效的筛选条数（与表体上的条件标签同源）；
+            右侧保留「刷新」——折叠后仍要能重读当前页，否则窄屏只有翻页一条路。 */}
+        <div className="mb-3 flex items-center justify-between gap-2 lg:hidden">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-expanded={filtersOpen}
+            aria-controls="logs-filters"
+            data-slot="logs-filters-toggle"
+            onClick={() => setFiltersOpen((open) => !open)}
           >
-            <SelectTrigger
-              className={cn(
-                "h-9 w-full",
-                draft.status !== appliedDraft.status && "filter-dirty border-warning",
-              )}
-              aria-label="按状态筛选"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            {/* 规范 7.9：分组下拉由 ui/select 原语实现（首项「全部状态」+ 响应状态/结果分类两组）；
-                票 103：每个选项后带当前筛选下的命中条数，0 条的选项禁用。 */}
-            <GroupedSelectContent leading={countedStatus.leading} groups={countedStatus.groups} />
-          </Select>
-        </div>
-
-        {/* 第二行：关键词弹性占满（≤48em，规范 4.4），操作组靠右，右端与第一行严格对齐。
-            列设置挂到本行按钮组末尾（portal 占位节点），DataTable 工具条不再为它单独留一行。 */}
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            value={draft.keyword}
-            onChange={(event) => updateDraft({ keyword: event.target.value })}
-            placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
-            className={cn(
-              "h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs",
-              draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
+            <ListFilter className="h-3.5 w-3.5" />
+            筛选{activeTags.length > 0 ? `（${activeTags.length}）` : ""}
+            <ChevronDown
+              className={cn("h-3.5 w-3.5 transition-transform", filtersOpen && "rotate-180")}
+            />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={refresh}
+            disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+          >
+            {pullUsage.isPending || (logsQuery.isFetching && !canPull) ? (
+              <Spinner size="sm" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
             )}
-            aria-label="关键词或查询语法"
-          />
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <QuerySyntaxHelp />
-            <Button type="button" variant="secondary" onClick={reset}>
-              <ACTION_ICONS.restore className="h-3.5 w-3.5" />
-              重置
-            </Button>
-            {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
-                查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
-            <Button
-              type="submit"
-              variant={dirty ? "primary" : "secondary"}
-              data-slot="logs-query-button"
-            >
-              <Search className="h-3.5 w-3.5" />
-              查询
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={refresh}
-              disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
-              title={
-                canPull
-                  ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
-                  : "重读当前页日志"
-              }
-            >
-              {pullUsage.isPending ? (
-                <Spinner size="sm" />
-              ) : logsQuery.isFetching && !canPull ? (
-                <Spinner size="sm" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              {pullUsage.isPending ? "正在拉取…" : "刷新"}
-            </Button>
-            <div id="logs-column-settings" className="flex items-center" />
-          </div>
+            刷新
+          </Button>
         </div>
+        <div id="logs-filters" className={filtersOpen ? "space-y-4" : "hidden space-y-4 lg:block"}>
+          {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
+            4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            <TimeRangePicker
+              value={draft.window}
+              onChange={(window) => updateDraft({ window })}
+              highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
+              className="col-span-2 w-full [&>button]:w-full"
+            />
+            <AsyncCombobox
+              value={draft.model}
+              onChange={(value) => updateDraft({ model: value })}
+              onSelectItem={(model) =>
+                setModelLabels((current) => ({ ...current, [model.name]: model.name }))
+              }
+              load={loadPublicModels}
+              getValue={(model) => model.name}
+              getLabel={(model) => model.name}
+              placeholder="全部公开模型"
+              searchPlaceholder="搜索公开模型名"
+              ariaLabel="按公开模型筛选"
+              selectedLabel={modelLabels[draft.model] ?? draft.model}
+              highlighted={draft.model !== appliedDraft.model}
+              className="w-full"
+            />
+            <AsyncCombobox
+              value={draft.upstream}
+              onChange={(value) => updateDraft({ upstream: value })}
+              onSelectItem={(upstream) =>
+                setUpstreamLabels((current) => ({ ...current, [upstream.id]: upstream.name }))
+              }
+              load={loadUpstreams}
+              getValue={(upstream) => upstream.id}
+              getLabel={(upstream) => upstream.name}
+              getDescription={(upstream) => upstream.base_url}
+              placeholder="全部上游渠道"
+              searchPlaceholder="搜索上游名称/标识"
+              ariaLabel="按上游渠道筛选"
+              selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
+              highlighted={draft.upstream !== appliedDraft.upstream}
+              className="w-full"
+            />
+            <AsyncCombobox
+              value={draft.user}
+              onChange={(value) => updateDraft({ user: value })}
+              onSelectItem={(user) =>
+                setUserLabels((current) => ({ ...current, [user.id]: user.name }))
+              }
+              load={loadUsers}
+              getValue={(user) => user.id}
+              getLabel={(user) => user.name}
+              getDescription={(user) => user.id}
+              placeholder="全部用户"
+              searchPlaceholder="搜索用户编号或名称"
+              ariaLabel="按用户筛选"
+              selectedLabel={userLabels[draft.user] ?? draft.user}
+              highlighted={draft.user !== appliedDraft.user}
+              className="w-full"
+            />
+            <Select
+              value={draft.status}
+              onValueChange={(value) => updateDraft({ status: value as LogStatusFilter })}
+            >
+              <SelectTrigger
+                className={cn(
+                  "h-9 w-full",
+                  draft.status !== appliedDraft.status && "filter-dirty border-warning",
+                )}
+                aria-label="按状态筛选"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              {/* 规范 7.9：分组下拉由 ui/select 原语实现（首项「全部状态」+ 响应状态/结果分类两组）；
+                票 103：每个选项后带当前筛选下的命中条数，0 条的选项禁用。 */}
+              <GroupedSelectContent leading={countedStatus.leading} groups={countedStatus.groups} />
+            </Select>
+          </div>
 
-        {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
+          {/* 第二行：关键词弹性占满（≤48em，规范 4.4），操作组靠右，右端与第一行严格对齐。
+            列设置挂到本行按钮组末尾（portal 占位节点），DataTable 工具条不再为它单独留一行。 */}
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={draft.keyword}
+              onChange={(event) => updateDraft({ keyword: event.target.value })}
+              placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
+              className={cn(
+                "h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs",
+                draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
+              )}
+              aria-label="关键词或查询语法"
+            />
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <QuerySyntaxHelp />
+              <Button type="button" variant="secondary" onClick={reset}>
+                <ACTION_ICONS.restore className="h-3.5 w-3.5" />
+                重置
+              </Button>
+              {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
+                查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
+              <Button
+                type="submit"
+                variant={dirty ? "primary" : "secondary"}
+                data-slot="logs-query-button"
+              >
+                <Search className="h-3.5 w-3.5" />
+                查询
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={refresh}
+                disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+                title={
+                  canPull
+                    ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
+                    : "重读当前页日志"
+                }
+              >
+                {pullUsage.isPending ? (
+                  <Spinner size="sm" />
+                ) : logsQuery.isFetching && !canPull ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {pullUsage.isPending ? "正在拉取…" : "刷新"}
+              </Button>
+              <div id="logs-column-settings" className="flex items-center" />
+            </div>
+          </div>
+
+          {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
+        </div>
       </form>
 
       {latencyQuery.isError && (
@@ -588,7 +612,10 @@ export function LogsPage() {
           <Empty
             icon={ListFilter}
             title="没有匹配的日志"
-            description={filterEmptyDescription(activeTags, "换个时间范围，或清除筛选查看全部记录。")}
+            description={filterEmptyDescription(
+              activeTags,
+              "换个时间范围，或清除筛选查看全部记录。",
+            )}
             action={
               <Button variant="secondary" size="sm" onClick={reset}>
                 <ACTION_ICONS.clear className="h-3.5 w-3.5" />
