@@ -79,3 +79,38 @@ AG 的 `request.body`/`response.body` 是**字符串**；可用 `json()` 解析�
 2. **不对响应改写加默认条件（W1）**：错误体是否一起改写由管理员决定，平台不预设。渲染不再注入 `response.code < 400`（默认动作只剩 IR 的 `default_response_header_deletes` 两条 header delete）；`test_default_actions_only_two_header_deletes` 断言渲染文本里不出现 `response.code`。
    - 当前实现状态（12:40 已跟随）：改写页只读块改为「响应改写默认条件：无（W1 整改）」，文案要求管理员自行加 `response.code < 400` 条件行。
 3. **默认剔除上游指纹头**：每个上游自动追加**两条**响应头 `delete`（`server`、`x-powered-by`），位置在用户规则之后。这两条不出现在用户规则列表里，在「系统默认规则」只读区块展示。
+## 8. 参数表达式（llm.models[].transformation，票 126）
+
+四段改写改的是「HTTP 头」与「请求体内容」，表达不了「按请求给某个顶层参数求值」这件事：
+AG 1.8.0 的模型条目另有 `transformation` 字段，键是**顶层请求字段**，值是按请求求值的 CEL。
+产品把它做成上游详情的独立一块「参数表达式」，一条渠道的表达式扇出到该渠道每条 `llm.models[]` 条目。
+
+```json
+{
+  "request_headers": [],
+  "request_body": [],
+  "response_headers": [],
+  "response_body": [],
+  "request_params": [
+    {"field": "temperature", "expression": "llmRequest.messages[0].role == \"developer\" ? 0.42 : 0.9"}
+  ]
+}
+```
+
+- **作用域**：按渠道（上游）下达，落在每条模型条目；不同渠道互不串（渲染器把 `request_params` 编成该条目的 `transformation`）。
+- **字段名只接受顶层标识符**（`^[A-Za-z_][A-Za-z0-9_]*$`）：AG 把键当字面量，`messages.0.role` 会变成请求体里多出一个同名字符串字段，不是嵌套赋值；保存期拒绝。
+- **不是改写段**：不参与「无条件行必须末位」、不参与条件行/无条件行二选一，也不受保护头约束。
+- **预览与样例回放不模拟求值**：编译预览展示的是 `after.params` 原样内容，运行时值只有真实请求才出现。
+- **求值出错静默丢弃该字段**（不是 500）：读可选 header 要先判存在（`"x-name" in request.headers`），`has()` 在这里是无效参数。
+- **与请求头改写并存**：同一条目的 `requestTransformation` 与 `transformation` 同时生效，头改头、体改体。
+
+运行时实测（pinned AG 1.8.0 + echo 上游，三分支渠道；2026-12-10）：
+
+| 请求 | 上游收到的正文/头 |
+|---|---|
+| 公共模型 → A 渠道，`messages[0].role=developer` | `temperature=0.42`、`max_tokens=777`、`presence_penalty=1.3`、头 `x-chan-a: 1` |
+| 公共模型 → A 渠道，`role=user` | `temperature=0.9`，其余同上 |
+| 公共模型 → B 渠道 | `top_p=1.1`，客户端 `temperature=1.5` 原样保留，无 `x-chan-a` |
+| 公共模型 → C 渠道（带 `x-extra` 头 / 不带） | `frequency_penalty` 0.5 / 0.7（`"x-extra" in request.headers` 分支） |
+
+`llmRequest.model` 在该层取的是**出站模型名**（条目 `params.model`）——上表 `presence_penalty` 用 `== "real-a"` 命中。

@@ -13,6 +13,7 @@
 
 import type {
   ConditionMode,
+  ParamExpression,
   RewriteCondition,
   TransformOp,
   TransformRule,
@@ -151,7 +152,33 @@ export function withoutBlankRules(document: UpstreamTransforms): UpstreamTransfo
   for (const meta of TRANSFORM_SECTIONS) {
     next[meta.section] = (document[meta.section] ?? []).filter((rule) => !isBlankRule(rule));
   }
+  next.request_params = (document.request_params ?? []).filter((row) => !isBlankParamRow(row));
   return next;
+}
+
+/** 参数表达式的一行是否仍是空白占位（不校验、不下发）。 */
+export function isBlankParamRow(row: Partial<ParamExpression> | null | undefined): boolean {
+  if (!row) return true;
+  return !String(row.field ?? "").trim() && !String(row.expression ?? "").trim();
+}
+
+/** 新建一行的占位：两个输入都空，保存前被过滤。 */
+export function emptyParamRow(): ParamExpression {
+  return { field: "", expression: "" };
+}
+
+/** 网关把 transformation 的键当字面量：只接受顶层字段名，点号/方括号不会形成嵌套。 */
+const PARAM_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** 一行参数表达式的校验；空串表示合法（空白占位行由调用方先跳过）。 */
+export function paramValidation(row: ParamExpression): string {
+  const field = row.field.trim();
+  if (!field) return "缺字段名";
+  if (!PARAM_FIELD_RE.test(field)) {
+    return "字段名不是顶层字段：点号与方括号不会形成嵌套，请填 temperature、max_tokens、model 这类顶层字段";
+  }
+  if (!row.expression.trim()) return "缺表达式";
+  return "";
 }
 
 export interface RuleValidation {
@@ -194,11 +221,12 @@ const EMPTY_TRANSFORMS_DOCUMENT: UpstreamTransforms = {
   request_body: [],
   response_headers: [],
   response_body: [],
+  request_params: [],
 };
 
 /** 契约行 → 编辑态文档：null 收敛为空串，未配置的段给空数组。 */
 export function documentFromRules(raw: GlobalRulesConfig | null | undefined): UpstreamTransforms {
-  const document: UpstreamTransforms = { ...EMPTY_TRANSFORMS_DOCUMENT };
+  const document: UpstreamTransforms = { ...EMPTY_TRANSFORMS_DOCUMENT, request_params: [] };
   for (const meta of TRANSFORM_SECTIONS) {
     document[meta.section] = (raw?.[meta.section] ?? []).map((row) => ({
       op: isTransformOp(row.op) ? row.op : "update",
@@ -340,10 +368,26 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
       });
     });
   }
+  const seen = new Set<string>();
+  (document.request_params ?? []).forEach((row) => {
+    if (isBlankParamRow(row)) return;
+    const message = paramValidation(row);
+    if (message) issues.push({ message: "参数表达式：" + message });
+    const field = row.field.trim();
+    if (!field) return;
+    if (seen.has(field)) {
+      issues.push({
+        message: "参数表达式：" + field + " 重复，同一字段只能写一条；分支请写进表达式",
+      });
+    }
+    seen.add(field);
+  });
   return issues;
 }
 
 const SEGMENT_KEYS = TRANSFORM_SECTIONS.map((meta) => meta.section);
+const PARAM_KEY = "request_params";
+const PARAM_ROW_KEYS = new Set(["field", "expression"]);
 
 const HEADER_RULE_KEYS = new Set([
   "op",
@@ -487,6 +531,52 @@ function parseRule(
   return rule;
 }
 
+function parseParams(raw: unknown, sink: JsonIssueSink): ParamExpression[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    sink.push("参数表达式必须是数组");
+    return [];
+  }
+  const rows: ParamExpression[] = [];
+  const seen = new Set<string>();
+  raw.forEach((item, index) => {
+    const at = "参数表达式第 " + String(index + 1) + " 行：";
+    if (!isPlainObject(item)) {
+      sink.push(at + "必须是对象");
+      return;
+    }
+    for (const key of Object.keys(item)) {
+      if (!PARAM_ROW_KEYS.has(key)) sink.push(at + "未知字段 " + key);
+    }
+    if (item.field !== undefined && typeof item.field !== "string") {
+      sink.push(at + "field 必须是字符串");
+      return;
+    }
+    if (item.expression !== undefined && typeof item.expression !== "string") {
+      sink.push(at + "expression 必须是字符串");
+      return;
+    }
+    const row: ParamExpression = {
+      field: typeof item.field === "string" ? item.field : "",
+      expression: typeof item.expression === "string" ? item.expression : "",
+    };
+    if (isBlankParamRow(row)) return;
+    const message = paramValidation(row);
+    if (message) {
+      sink.push(at + message);
+      return;
+    }
+    const field = row.field.trim();
+    if (seen.has(field)) {
+      sink.push(at + field + " 重复，同一字段只能写一条");
+      return;
+    }
+    seen.add(field);
+    rows.push({ field, expression: row.expression });
+  });
+  return rows;
+}
+
 /**
  * 解析 JSON 视图文本：schema（顶层/段/规则/条件键）、必填（op、目标、条件字段与值）、
  * 类型（字符串字段）与保护头都在这里校验；空白占位行静默丢弃，与可视化视图一致。
@@ -512,7 +602,7 @@ export function parseTransformsJson(text: string): ParseTransformsResult {
     return { document: null, issues: [{ message: "JSON 顶层必须是对象" }] };
   }
   for (const key of Object.keys(parsed)) {
-    if (!(SEGMENT_KEYS as readonly string[]).includes(key)) {
+    if (key !== PARAM_KEY && !(SEGMENT_KEYS as readonly string[]).includes(key)) {
       sink.push("未知字段：" + key);
     }
   }
@@ -535,6 +625,7 @@ export function parseTransformsJson(text: string): ParseTransformsResult {
     });
     document[meta.section] = rules;
   }
+  document.request_params = parseParams(parsed[PARAM_KEY], sink);
   return issues.length > 0 ? { document: null, issues } : { document, issues };
 }
 
@@ -569,5 +660,11 @@ export function formatTransformsJson(document: UpstreamTransforms): string {
   for (const meta of TRANSFORM_SECTIONS) {
     payload[meta.section] = normalized[meta.section].map((rule) => canonicalRule(rule, meta.kind));
   }
+  const params = (normalized.request_params ?? []).map((row) => ({
+    field: row.field.trim(),
+    expression: row.expression,
+  }));
+  // 与后端 transforms_to_json 同口径：没有参数表达式时不写这个键，旧文档字节不变。
+  if (params.length > 0) payload[PARAM_KEY] = params;
   return JSON.stringify(payload, null, 2);
 }

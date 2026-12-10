@@ -247,3 +247,19 @@ def test_compile_is_deterministic_and_regex_has_no_gap_warning():
     assert ".replace(" not in compiled
     notes = compile_warnings(parse_transforms(payload))
     assert notes == []
+
+
+def test_request_params_compile_verbatim_and_warn():
+    out = _compile(
+        {
+            "request_params": [
+                {"field": "temperature", "expression": 'llmRequest.model == "x" ? 0.1 : 0.2'}
+            ]
+        }
+    )
+    assert out["params"] == {"temperature": 'llmRequest.model == "x" ? 0.1 : 0.2'}
+    assert out.get("request") is None and out.get("conditional") is None
+    warnings = compile_warnings(
+        parse_transforms({"request_params": [{"field": "top_p", "expression": "1.0"}]})
+    )
+    assert any("transformation" in warning for warning in warnings)

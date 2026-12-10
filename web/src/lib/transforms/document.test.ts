@@ -8,11 +8,13 @@ import {
   TRANSFORM_SECTIONS,
   documentFromRules,
   documentIssues,
+  emptyParamRow,
   emptyTransformRule,
   formatTransformsJson,
   globalRulesMixed,
   isBlankRule,
   isProtectedHeader,
+  paramValidation,
   parseTransformsJson,
   ruleValidation,
   rulesFromDocument,
@@ -462,5 +464,70 @@ describe("全局改写规则（票 124）", () => {
     expect(
       rulesFromDocument(documentFromRules({ request_body: [{ op: "update", path: "" }] })),
     ).toBeNull();
+  });
+});
+
+
+describe("参数表达式（票 126，llm.models[].transformation）", () => {
+  const withParams = (rows: { field: string; expression: string }[]): UpstreamTransforms => ({
+    request_headers: [],
+    request_body: [],
+    response_headers: [],
+    response_body: [],
+    request_params: rows,
+  });
+
+  it("format 只在有表达式时写 request_params，空白行被过滤", () => {
+    const empty = formatTransformsJson(withParams([emptyParamRow()]));
+    expect(empty).not.toContain("request_params");
+    const text = formatTransformsJson(
+      withParams([
+        { field: " temperature ", expression: 'llmRequest.model == "x" ? 0.1 : 0.2' },
+        emptyParamRow(),
+      ]),
+    );
+    expect(text).toContain('"request_params"');
+    expect(text).toContain('"field": "temperature"');
+    expect(text).toContain('llmRequest.model == \\"x\\" ? 0.1 : 0.2');
+  });
+
+  it("只有参数表达式时不塌缩成空文档，且能往返", () => {
+    const document = withParams([{ field: "top_p", expression: "1.1" }]);
+    const text = formatTransformsJson(document);
+    const parsed = parseTransformsJson(text);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.document?.request_params).toEqual([{ field: "top_p", expression: "1.1" }]);
+    expect(parsed.document?.request_body).toEqual([]);
+    expect(withoutBlankRules(parsed.document as UpstreamTransforms)).toEqual(document);
+  });
+
+  it("字段名带点号或方括号拒绝：网关把键当字面量，不形成嵌套", () => {
+    for (const field of ["messages.0.role", "messages[0].role"]) {
+      expect(paramValidation({ field, expression: "1" })).toContain("顶层字段");
+      const parsed = parseTransformsJson(formatTransformsJson(withParams([{ field, expression: "1" }])));
+      expect(parsed.document).toBeNull();
+      expect(parsed.issues[0]?.message).toContain("顶层字段");
+    }
+  });
+
+  it("缺表达式与重复字段都在保存前拦住", () => {
+    const missing = parseTransformsJson(
+      JSON.stringify({ request_params: [{ field: "temperature", expression: "  " }] }),
+    );
+    expect(missing.document).toBeNull();
+    expect(missing.issues[0]?.message).toContain("缺表达式");
+    const duplicate = parseTransformsJson(
+      JSON.stringify({
+        request_params: [
+          { field: "temperature", expression: "1" },
+          { field: "temperature", expression: "2" },
+        ],
+      }),
+    );
+    expect(duplicate.document).toBeNull();
+    expect(duplicate.issues[0]?.message).toContain("重复");
+    expect(documentIssues(withParams([{ field: "messages.0.role", expression: "1" }]))).toHaveLength(
+      1,
+    );
   });
 });

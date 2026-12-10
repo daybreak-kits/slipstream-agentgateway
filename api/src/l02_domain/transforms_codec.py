@@ -10,6 +10,7 @@ vocabulary is the unified ADR-009 set for all four segments.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict
 
 from l01_core.errors import AppError, ErrorCode
@@ -19,6 +20,7 @@ from l02_domain.ir import (
     UNIFIED_OPS,
     BodyRule,
     HeaderRule,
+    ParamExpression,
     RewriteCondition,
     TransformsSpec,
 )
@@ -31,6 +33,11 @@ BODY_INDEX_UNSUPPORTED = (
 )
 
 SEGMENTS = ("request_headers", "request_body", "response_headers", "response_body")
+#: Non-segment storage key: per-model CEL overrides (llm.models[].transformation).
+PARAM_KEY = "request_params"
+#: agentgateway treats transformation keys as literal top-level payload fields;
+#: dotted or bracketed names silently create a new key instead of nesting.
+_PARAM_FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _is_protected(name: str) -> bool:
@@ -173,9 +180,51 @@ def parse_body_rules(segment: str, raw: list[dict]) -> tuple[BodyRule, ...]:
     return result
 
 
+def _parse_param_expressions(raw: object) -> tuple[ParamExpression, ...]:
+    """Per-model CEL rows: identifier-shaped top-level field + non-empty expression."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{PARAM_KEY} 必须是数组：每行写 {{field, expression}}",
+        )
+    rows: list[ParamExpression] = []
+    seen: set[str] = set()
+    for number, item in enumerate(raw, start=1):
+        label = f"参数表达式 第 {number} 行："
+        if not isinstance(item, dict):
+            raise AppError(ErrorCode.VALIDATION_ERROR, label + "必须是对象 {field, expression}")
+        unknown = [key for key in item if key not in ("field", "expression")]
+        if unknown:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                label + f"未知字段 {unknown}（只接受 field 与 expression）",
+            )
+        field = str(item.get("field") or "").strip()
+        expression = str(item.get("expression") or "").strip()
+        if not field:
+            raise AppError(ErrorCode.VALIDATION_ERROR, label + "缺少字段名 field")
+        if not _PARAM_FIELD_RE.match(field):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                label + f"字段名 {field!r} 不是顶层字段：网关把键当字面量，"
+                "点号与方括号不会形成嵌套；请填 temperature、max_tokens、model 这类顶层字段",
+            )
+        if field in seen:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR, label + f"字段 {field} 重复：同一字段只能有一条表达式"
+            )
+        if not expression:
+            raise AppError(ErrorCode.VALIDATION_ERROR, label + "缺少 CEL 表达式 expression")
+        seen.add(field)
+        rows.append(ParamExpression(field=field, expression=expression))
+    return tuple(rows)
+
+
 def parse_transforms(payload: dict) -> TransformsSpec:
     """Validate the v2 storage form; raises AppError with readable reasons."""
-    unknown = [key for key in payload if key not in SEGMENTS]
+    unknown = [key for key in payload if key not in SEGMENTS + (PARAM_KEY,)]
     if unknown:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
@@ -189,9 +238,16 @@ def parse_transforms(payload: dict) -> TransformsSpec:
         ),
         request_body=parse_body_rules("request_body", payload.get("request_body", [])),
         response_body=parse_body_rules("response_body", payload.get("response_body", [])),
+        request_params=_parse_param_expressions(payload.get(PARAM_KEY)),
     )
     empty = not any(
-        (spec.request_headers, spec.request_body, spec.response_headers, spec.response_body)
+        (
+            spec.request_headers,
+            spec.request_body,
+            spec.response_headers,
+            spec.response_body,
+            spec.request_params,
+        )
     )
     return TransformsSpec() if empty else spec
 
@@ -232,10 +288,16 @@ def transforms_to_json(spec: TransformsSpec | None) -> str:
     """Spec -> §5 storage JSON (stable key order for byte-identical round-trips)."""
     if spec is None:
         return ""
-    payload = {
+    payload: dict = {
         "request_headers": [header_rule_to_dict(r) for r in spec.request_headers],
         "request_body": [body_rule_to_dict(r) for r in spec.request_body],
         "response_headers": [header_rule_to_dict(r) for r in spec.response_headers],
         "response_body": [body_rule_to_dict(r) for r in spec.response_body],
     }
+    # Omitted when empty so documents written before this key existed stay
+    # byte-identical after a read-modify-write cycle.
+    if spec.request_params:
+        payload[PARAM_KEY] = [
+            {"field": row.field, "expression": row.expression} for row in spec.request_params
+        ]
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

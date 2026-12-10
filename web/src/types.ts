@@ -17,6 +17,7 @@ import type {
   ModelBatchResultOut,
   ModelTargetOut,
   MyModelParameters,
+  ParamExpressionOut,
   MySpendOut,
   PublicModelPatchOut,
   PublicModelPriceOut,
@@ -83,8 +84,8 @@ export type AuditLog = AuditLogOut;
 /** 审计列表是分页信封（items/total/total_capped/next_offset）。 */
 export type AuditLogList = ListEnvelope<AuditLogOut>;
 
-/** 改写规则的 4 个作用段；键名与网关配置一致。 */
-export type TransformSection = keyof UpstreamTransformsOut;
+/** 改写规则的 4 个作用段；键名与网关配置一致（request_params 不是段，见下）。 */
+export type TransformSection = Exclude<keyof UpstreamTransformsOut, "request_params">;
 /** 契约 v2：头与体共用同一套动作词表（由后端 TransformOp 生成）。 */
 export type TransformOp = TransformRuleOut["op"];
 export type ConditionMode = RewriteConditionOut["mode"];
@@ -95,7 +96,14 @@ export type TransformRule = Partial<TransformRuleOut> &
 /** 4 段规则齐备的编辑态文档（每段是编辑态规则，未配置的段由空数组表示）。
  * 线缆形状是 TransformRuleOut[]（字段齐、可空者显式为 null），界面编辑态用的是
  * TransformRule（只填当前动作要用的字段），保存/预览由后端 parse_transforms 收口。 */
-export type UpstreamTransforms = Record<TransformSection, TransformRule[]>;
+export type UpstreamTransforms = Record<TransformSection, TransformRule[]> & {
+  /** 参数表达式（票 126）：本渠道每条模型条目自己的顶层字段 CEL，下发为
+   * llm.models[].transformation；空/缺省表示不下发。不是改写段，不参与条件与顺序规则。 */
+  request_params?: ParamExpression[];
+};
+/** 参数表达式的一行：field 是顶层请求字段（temperature、max_tokens、model），
+ * expression 是按请求求值的 CEL；改别的层级请用条件改写行。 */
+export type ParamExpression = ParamExpressionOut;
 /** GET /api/v1/upstreams/{id}/transforms 的响应：未配置时 transforms=null */
 export type UpstreamTransformsResponse = UpstreamTransformsResponseOut;
 export type TransformPreviewResult = TransformPreviewOut;

@@ -178,7 +178,7 @@ def _render_prompt_caching(cache: PromptCachingSpec) -> dict:
     return out
 
 
-def _model_transforms(upstream) -> tuple[dict, dict]:
+def _model_transforms(upstream) -> tuple[dict, dict, dict]:
     """Compile one upstream's rules into model-level AG surfaces.
 
     agentgateway 1.7 llm.models[] has requestTransformation (LocalTransform) and
@@ -186,7 +186,7 @@ def _model_transforms(upstream) -> tuple[dict, dict]:
     body surface. Those cases are capability errors, not silent drops.
     """
     if upstream.transforms is None:
-        return {}, {}
+        return {}, {}, {}
     compiled = compile_transforms(upstream.transforms)
     if compiled.get("conditional"):
         raise ValueError(
@@ -202,7 +202,8 @@ def _model_transforms(upstream) -> tuple[dict, dict]:
             f"（上游 {upstream.id}）；请移到 {GLOBAL_ENTRY_PATH}"
             "（llm.policies.transformations）"
         )
-    return request, response
+    params = compiled.get("params") or {}
+    return request, response, params
 
 
 def _global_transformations(ir: GatewayIR) -> dict:
@@ -359,7 +360,7 @@ def _render_model(
         raise ValueError(
             f"AG 1.7 没有 modelAliases 配置面，上游模型 {model.id} 的 aliases 无法渲染"
         )
-    request, response = _model_transforms(upstream)
+    request, response, params = _model_transforms(upstream)
     if attempt_observability:
         # json.dumps supplies the CEL string literal quotes; AG then stores the
         # bare model name in the attempt fact (verified against AG 1.8).
@@ -373,6 +374,10 @@ def _render_model(
             ]
     if request:
         entry["requestTransformation"] = request
+    if params:
+        # llm.models[].transformation: per-model CEL overrides of top-level
+        # request payload fields (agentgateway evaluates them per request).
+        entry["transformation"] = params
     # ADR-010 #1 defaults are appended after user response-header rows so user
     # fallbacks stay ahead. This also keeps the global policy block free of a
     # response key when the operator needs conditional-only transformations.

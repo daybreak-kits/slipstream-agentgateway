@@ -22,6 +22,12 @@ from l02_domain.transforms_codec import BODY_INDEX_UNSUPPORTED
 
 STREAM_NOTE = "response_body rows apply to non-streaming requests only (contract 4.4)"
 
+#: Param expressions run inside the gateway per request; previews cannot replay them.
+PARAM_RUNTIME_NOTE = (
+    "参数表达式（llm.models[].transformation）由网关按请求求值，预览与样例回放不模拟；"
+    "表达式求值出错时该字段会被网关静默丢弃；"
+    '读可选 header 先判存在（"x-name" in request.headers）'
+)
 #: One wording for the request/response vs conditional conflict (web card + adapter).
 GLOBAL_ENTRY_PATH = "网关策略 › 流量策略 › 全局改写规则"
 GLOBAL_MIX_MESSAGE = (
@@ -297,6 +303,11 @@ def compile_transforms(spec: TransformsSpec) -> dict:
             conditional.append({"condition": predicate, phase: entry_ops})
     if conditional:
         out["conditional"] = conditional
+    # Per-model CEL map (llm.models[].transformation). The adapter keeps the
+    # expressions verbatim: agentgateway evaluates them per request, so nothing
+    # here can or should pre-evaluate them.
+    if spec.request_params:
+        out["params"] = {row.field: row.expression for row in spec.request_params}
     return out
 
 
@@ -307,4 +318,6 @@ def compile_warnings(spec: TransformsSpec) -> list[str]:
         for rule in _segment_rules(spec, segment):
             if segment == "response_body":
                 warnings.append(STREAM_NOTE + " [" + segment + " " + rule.path + "]")
+    if spec.request_params:
+        warnings.append(PARAM_RUNTIME_NOTE)
     return warnings

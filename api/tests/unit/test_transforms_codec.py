@@ -161,3 +161,52 @@ def test_roundtrip_json_stable():
     assert raw == transforms_to_json(spec)
     assert transforms_from_json("") is None
     assert transforms_from_json("{}") is None
+
+
+def test_request_params_roundtrip_and_absent_key_for_legacy_documents():
+    spec = parse_transforms(
+        {
+            "request_params": [
+                {
+                    "field": "temperature",
+                    "expression": 'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9',
+                }
+            ]
+        }
+    )
+    assert [(row.field, row.expression) for row in spec.request_params] == [
+        ("temperature", 'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9')
+    ]
+    assert '"request_params":[{"field":"temperature"' in transforms_to_json(spec)
+    legacy = parse_transforms({"request_body": [{"op": "delete", "path": "x-flag"}]})
+    assert "request_params" not in transforms_to_json(legacy)
+
+
+def test_request_params_field_must_be_a_top_level_identifier():
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"request_params": [{"field": "messages.0.role", "expression": "1"}]})
+    assert "顶层字段" in excinfo.value.message
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"request_params": [{"field": "messages[0].role", "expression": "1"}]})
+    assert "顶层字段" in excinfo.value.message
+
+
+def test_request_params_reject_duplicates_and_empty_expression():
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms(
+            {
+                "request_params": [
+                    {"field": "temperature", "expression": "1.0"},
+                    {"field": "temperature", "expression": "2.0"},
+                ]
+            }
+        )
+    assert "重复" in excinfo.value.message
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"request_params": [{"field": "temperature", "expression": "  "}]})
+    assert "expression" in excinfo.value.message
+
+
+def test_request_params_alone_do_not_collapse_to_an_empty_spec():
+    spec = parse_transforms({"request_params": [{"field": "top_p", "expression": "1.0"}]})
+    assert spec.request_params and spec.request_body == ()

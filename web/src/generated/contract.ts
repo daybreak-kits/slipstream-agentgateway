@@ -1059,6 +1059,11 @@ export interface OverviewPeriodOut {
   estimate_note: string;
 }
 
+export interface ParamExpressionOut {
+  field: string;
+  expression: string;
+}
+
 export interface PermissionCatalogOut {
   groups: PermissionGroupOut[];
   keys: string[];
@@ -2040,6 +2045,7 @@ export interface UpstreamTransformsOut {
   request_body: TransformRuleOut[];
   response_headers: TransformRuleOut[];
   response_body: TransformRuleOut[];
+  request_params: ParamExpressionOut[];
 }
 
 export interface UpstreamTransformsResponseOut {

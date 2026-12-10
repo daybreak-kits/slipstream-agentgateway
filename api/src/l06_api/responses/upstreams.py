@@ -181,11 +181,20 @@ class TransformRuleOut(BaseModel):
     conditions: list[RewriteConditionOut] = Field(default_factory=list)
 
 
+class ParamExpressionOut(BaseModel):
+    """One llm.models[].transformation entry: top-level request field + CEL."""
+
+    field: str
+    expression: str
+
+
 class UpstreamTransformsOut(BaseModel):
     request_headers: list[TransformRuleOut] = Field(default_factory=list)
     request_body: list[TransformRuleOut] = Field(default_factory=list)
     response_headers: list[TransformRuleOut] = Field(default_factory=list)
     response_body: list[TransformRuleOut] = Field(default_factory=list)
+    #: Per-model CEL overrides; absent from older documents, hence the default.
+    request_params: list[ParamExpressionOut] = Field(default_factory=list)
 
 
 class UpstreamTransformsResponseOut(BaseModel):

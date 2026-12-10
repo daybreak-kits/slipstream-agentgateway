@@ -103,6 +103,21 @@ class BodyRule:
 
 
 @dataclass(frozen=True, slots=True)
+class ParamExpression:
+    """One per-model CEL override: top-level request field <- expression.
+
+    Rendered as llm.models[].transformation, which agentgateway evaluates per
+    request with the LLM payload (llmRequest) and the HTTP request
+    (request.headers / json(request.body)) in scope. Keys are literal top-level
+    payload fields - the gateway does not treat dots or brackets as paths - so
+    the codec only accepts identifier-shaped names.
+    """
+
+    field: str
+    expression: str
+
+
+@dataclass(frozen=True, slots=True)
 class TransformsSpec:
     """Structured rewrite rules per segment (transforms-compiler.md v2 §5)."""
 
@@ -110,6 +125,9 @@ class TransformsSpec:
     request_body: tuple[BodyRule, ...] = ()
     response_headers: tuple[HeaderRule, ...] = ()
     response_body: tuple[BodyRule, ...] = ()
+    #: Per-model CEL entries; not a rewrite segment, so they never participate
+    #: in the conditional/fallback ordering rules.
+    request_params: tuple[ParamExpression, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

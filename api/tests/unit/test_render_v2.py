@@ -911,3 +911,51 @@ def test_tracing_and_access_log_share_frontend_policies():
     finally:
         telemetry.set_export_enabled(False)
     assert set(frontend) == {"accessLog", "tracing"}
+
+
+def test_param_expressions_render_per_channel_as_model_transformation():
+    """llm.models[].transformation is per model entry: channel A's CEL never leaks to B."""
+    from l02_domain.ir import ParamExpression
+
+    def _upstream(uid: str, params: tuple) -> UpstreamSpec:
+        return UpstreamSpec(
+            id=uid,
+            base_url="https://api.example.com/v1",
+            api_style="openai_chat",
+            key_file=f"keys/{uid}.key",
+            transforms=TransformsSpec(request_params=params),
+        )
+
+    ir = _ir(
+        upstreams=(
+            _upstream(
+                "ups_a",
+                (
+                    ParamExpression(
+                        field="temperature",
+                        expression='llmRequest.messages[0].role == "developer" ? 0.42 : 0.9',
+                    ),
+                ),
+            ),
+            _upstream("ups_b", (ParamExpression(field="top_p", expression="1.1"),)),
+            _upstream("ups_c", ()),
+        ),
+        models=(
+            UpstreamModelSpec(
+                id="ma", upstream_id="ups_a", upstream_model_name="glm-5.3", model_type="chat"
+            ),
+            UpstreamModelSpec(
+                id="mb", upstream_id="ups_b", upstream_model_name="glm-5.3", model_type="chat"
+            ),
+            UpstreamModelSpec(
+                id="mc", upstream_id="ups_c", upstream_model_name="glm-5.3", model_type="chat"
+            ),
+        ),
+        public_models=(),
+    )
+    entries = {entry["name"]: entry for entry in render_config(ir, 3600)["llm"]["models"]}
+    assert entries["ma"]["transformation"] == {
+        "temperature": 'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9'
+    }
+    assert entries["mb"]["transformation"] == {"top_p": "1.1"}
+    assert "transformation" not in entries["mc"]

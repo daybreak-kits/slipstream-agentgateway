@@ -155,3 +155,34 @@ def test_balance_topup_books_ledger_and_user(client, engine_and_sessionmaker):
     assert "topup" in {row["kind"] for row in ledger.json()["items"]}
     user = client.get(f"/api/v1/users/{ids['user_id']}")
     assert user.json()["balance_micro"] == 50_000_500
+
+
+def test_upstream_transforms_request_params_roundtrip_and_field_validation(
+    client, engine_and_sessionmaker
+):
+    """Per-model CEL rows round-trip and reject path-shaped field names (AG keys are literal)."""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    upstream_id = ids["upstream_id"]
+    saved = {
+        "request_params": [
+            {
+                "field": "temperature",
+                "expression": 'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9',
+            }
+        ]
+    }
+    put = client.put(f"/api/v1/upstreams/{upstream_id}/transforms", json=saved)
+    assert put.status_code == 200, put.text
+    got = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    assert got["request_params"] == saved["request_params"]
+    assert got["request_body"] == []
+    preview = client.post(f"/api/v1/upstreams/{upstream_id}/transforms/preview", json=saved)
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["after"]["params"] == {"temperature": saved["request_params"][0]["expression"]}
+    assert any("transformation" in note for note in body["notes"])
+    bad = {"request_params": [{"field": "messages.0.role", "expression": "1"}]}
+    rejected = client.put(f"/api/v1/upstreams/{upstream_id}/transforms", json=bad)
+    assert rejected.status_code == 422
+    assert "顶层字段" in rejected.json()["message"]

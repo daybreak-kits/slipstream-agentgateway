@@ -27,10 +27,13 @@ import {
   TRANSFORM_OPS,
   TRANSFORM_SECTIONS,
   documentIssues,
+  emptyParamRow,
   emptyTransformRule,
   formatTransformsJson,
+  isBlankParamRow,
   isBlankRule,
   isProtectedHeader,
+  paramValidation,
   parseTransformsJson,
   ruleValidation,
   transformOpLabel,
@@ -42,6 +45,7 @@ import { formatSampleValue, parseHeaderLines, parseJsonSample } from "@/lib/tran
 import { cn } from "@/lib/utils";
 import type {
   ConditionMode,
+  ParamExpression,
   RewriteCondition,
   TransformOp,
   TransformPreviewResult,
@@ -69,6 +73,7 @@ const EMPTY_DOCUMENT: UpstreamTransforms = {
   request_body: [],
   response_headers: [],
   response_body: [],
+  request_params: [],
 };
 
 /** 只读的「系统默认行为」说明块：让管理用户分清哪些改写不是自己写的。 */
@@ -119,6 +124,83 @@ interface SectionEditorProps {
  * 单段规则编辑器：折叠行只显示摘要，展开才编辑；条件逐条就地校验（role=alert），
  * 空白占位行不标无效。行内动作下拉的展示标签是中文，wire 值仍是英文枚举。
  */
+/**
+ * 参数表达式（票 126）：本渠道每条模型条目自己的顶层字段 CEL，下发为
+ * llm.models[].transformation。它不经过改写段，因此不参与条件/顺序规则，
+ * 预览与样例回放也不模拟求值（网关求值失败会静默丢弃该字段）。
+ */
+function ParamExpressionsEditor({
+  rows,
+  onChange,
+}: {
+  rows: ParamExpression[];
+  onChange: (next: ParamExpression[]) => void;
+}) {
+  const update = (index: number, patch: Partial<ParamExpression>) => {
+    onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  };
+  return (
+    <Card size="compact">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-2sm">参数表达式</CardTitle>
+        <Badge tone={rows.length > 0 ? "primary" : "neutral"} className="tnum">
+          {rows.length}
+        </Badge>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <p className="max-w-3xl text-2xs text-faint">
+          按本渠道下发到每条模型条目（网关的 llm.models[].transformation）：字段必须是顶层请求字段，值是按请求求值的
+          CEL 表达式。改到消息列表这类嵌套内容请用上面四段的改写行；预览与样例回放不模拟表达式，求值出错时网关会静默丢弃该字段。
+        </p>
+        {rows.length === 0 && (
+          <div className="text-2xs text-faint">未配置参数表达式：请求体字段原样透传。</div>
+        )}
+        {rows.map((row, index) => {
+          const message = isBlankParamRow(row) ? "" : paramValidation(row);
+          return (
+            <div key={index} className="space-y-1">
+              <div className="flex flex-wrap items-start gap-2">
+                <Input
+                  aria-label={`参数表达式第 ${String(index + 1)} 行字段名`}
+                  placeholder="temperature"
+                  value={row.field}
+                  onChange={(event) => update(index, { field: event.target.value })}
+                  className="w-44"
+                />
+                <Input
+                  aria-label={`参数表达式第 ${String(index + 1)} 行表达式`}
+                  placeholder={'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9'}
+                  value={row.expression}
+                  onChange={(event) => update(index, { expression: event.target.value })}
+                  className="min-w-0 flex-1 font-mono"
+                />
+                <Button
+                  variant="ghost"
+                  size="md"
+                  title="删除这条表达式"
+                  aria-label={`删除参数表达式第 ${String(index + 1)} 行`}
+                  onClick={() => onChange(rows.filter((_, at) => at !== index))}
+                >
+                  <ACTION_ICONS.delete className="h-3.5 w-3.5 text-danger-text" />
+                </Button>
+              </div>
+              {message && <div className="text-2xs text-danger-text">{message}</div>}
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+          <Button variant="secondary" size="md" onClick={() => onChange([...rows, emptyParamRow()])}>
+            <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加表达式
+          </Button>
+          <span className="text-2xs text-faint">
+            空白行不校验也不下发；字段名带点号或方括号会被网关当成字面量，保存时拒绝。
+          </span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
   const kind = config.kind;
   const [renameSrc, setRenameSrc] = useState("");
@@ -895,6 +977,10 @@ export function TransformsDocumentEditor({
             config={activeCfg}
             rules={value[activeCfg.section]}
             onChange={(rules) => setSection(activeCfg.section, rules)}
+          />
+          <ParamExpressionsEditor
+            rows={value.request_params ?? []}
+            onChange={(rows) => onChange({ ...value, request_params: rows })}
           />
         </div>
       )}
