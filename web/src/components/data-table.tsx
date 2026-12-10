@@ -130,7 +130,9 @@ function readHiddenCols(storageKey: string | undefined, defaultHidden: string[])
     const raw = localStorage.getItem(columnSettingsKey(storageKey));
     if (!raw) return defaultHidden;
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : defaultHidden;
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => typeof item === "string")
+      : defaultHidden;
   } catch {
     return defaultHidden;
   }
@@ -415,11 +417,7 @@ export function DataTable<T>({
   const columnSettingsMenu = hasColumnSettings ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="secondary"
-          size={columnSettingsPortal ? "md" : "sm"}
-          aria-label="列设置"
-        >
+        <Button variant="secondary" size={columnSettingsPortal ? "md" : "sm"} aria-label="列设置">
           <Settings2 className="h-3.5 w-3.5" /> 列设置
         </Button>
       </DropdownMenuTrigger>
@@ -488,7 +486,9 @@ export function DataTable<T>({
       <TableWrap
         className={cn(
           "rounded-lg border border-border bg-surface",
-          fill ? "min-h-0 flex-1 overflow-y-auto" : "table-responsive overflow-y-auto",
+          // 票 125：填满模式再给表体一个 3 行下限（表头 40 + 3×52）；矮窗口（手机横屏 412 高）
+          // 里 flex-1 会把表体压到几十像素，加了下限后由 main 整页滚动，至少露出表头与三行。
+          fill ? "min-h-48 flex-1 overflow-y-auto" : "table-responsive overflow-y-auto",
         )}
       >
         <Table fixed={fixedLayout}>

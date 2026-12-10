@@ -142,7 +142,7 @@ export function Pagination({
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-xs text-faint">{listTotalLabel(total, totalCapped)}</p>
-        <div className="flex items-center gap-2 text-xs text-faint max-sm:hidden">
+        <div className="flex items-center gap-2 text-xs text-faint max-md:hidden">
           <span>每页行数</span>
           <Select
             value={String(pageSize)}
@@ -164,7 +164,7 @@ export function Pagination({
             </SelectContent>
           </Select>
         </div>
-        <label className="flex items-center gap-1.5 text-xs text-faint max-sm:hidden">
+        <label className="flex items-center gap-1.5 text-xs text-faint max-md:hidden">
           <span>跳到</span>
           <Input
             aria-label="跳到页码"
@@ -192,7 +192,7 @@ export function Pagination({
         <Button
           variant="secondary"
           size="sm"
-          className="w-8 px-0 max-sm:hidden"
+          className="w-8 px-0 max-md:hidden"
           aria-label="首页"
           disabled={atFirst}
           onClick={() => go(1)}
@@ -210,7 +210,7 @@ export function Pagination({
           <ChevronLeft aria-hidden="true" className="h-4 w-4" />
         </Button>
 
-        <div className="flex flex-wrap items-center gap-1 max-sm:hidden">
+        <div className="flex flex-wrap items-center gap-1 max-md:hidden">
           {items.map((item, index) =>
             item === "ellipsis" ? (
               <span
@@ -236,7 +236,7 @@ export function Pagination({
           )}
         </div>
         {/* <sm 的页码位置换成一行文字，读屏仍从下面的 aria-live 状态段得到同样信息。 */}
-        <p className="px-1 text-xs tabular-nums text-faint sm:hidden" aria-hidden="true">
+        <p className="px-1 text-xs tabular-nums text-faint md:hidden" aria-hidden="true">
           第 {currentPage} / {totalPages} 页
         </p>
 
@@ -253,7 +253,7 @@ export function Pagination({
         <Button
           variant="secondary"
           size="sm"
-          className="w-8 px-0 max-sm:hidden"
+          className="w-8 px-0 max-md:hidden"
           aria-label="末页"
           disabled={atLast}
           onClick={() => go(totalPages)}
