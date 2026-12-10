@@ -27,7 +27,7 @@ describe("认证失败审计面板：一屏布局落到 DOM", () => {
     // DataTable fill 根：纵向 flex + 吃满高度。
     expect(html).toContain('class="flex h-full min-h-0 flex-1 flex-col gap-2"');
     // 表体：自己滚动（不撑高页面）。
-    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).toContain("min-h-48 flex-1 overflow-y-auto");
     // 分页条照常渲染（票 94 起页码来自 URL 状态，SSR 无数据时夹到第 1 页）。
     expect(html).toContain('aria-label="分页"');
   });

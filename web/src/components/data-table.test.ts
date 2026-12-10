@@ -259,7 +259,7 @@ describe("DataTable 填满模式（票 80）", () => {
     expect(html).toContain("space-y-2");
     expect(html).not.toContain("flex h-full min-h-0 flex-1 flex-col gap-2");
     expect(html).toContain("table-responsive");
-    expect(html).not.toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).not.toContain("min-h-48 flex-1 overflow-y-auto");
   });
 
   it("fill=true：根节点吃满剩余高度、表格容器内部滚动、分页固定在滚动区外", () => {
@@ -270,7 +270,7 @@ describe("DataTable 填满模式（票 80）", () => {
       fill: true,
     });
     expect(html).toContain("flex h-full min-h-0 flex-1 flex-col gap-2");
-    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).toContain("min-h-48 flex-1 overflow-y-auto");
     expect(html).not.toContain("table-responsive");
     // 分页条不参与收缩，始终贴在表格滚动区外侧底部。
     expect(html).toContain("bg-surface shrink-0");
