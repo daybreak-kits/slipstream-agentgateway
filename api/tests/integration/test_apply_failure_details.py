@@ -198,6 +198,7 @@ def test_rejected_save_leaves_an_audit_row(engine_and_sessionmaker):
         # 被拒仍然不产生版本。
         assert session.query(ConfigRevisionORM).all() == []
 
+
 def test_manual_retry_of_the_live_content_clears_the_failed_head(
     engine_and_sessionmaker, monkeypatch
 ):
