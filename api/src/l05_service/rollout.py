@@ -344,6 +344,22 @@ class Rollout:
         if not result.ok:
             session.rollback()
             message = result.message or "基座网关配置下发失败（已自动回滚上一版）"
+            if result.rejected:
+                # 校验拒绝 = 保存被拒（与 422 同类）：候选没有写进任何文件、旧配置仍在
+                # 服务，所以不记失败版本、不把「最近一次下发」改成失败——否则一次
+                # 写错表达式就会把配置状态钉在异常，且内容没变时重试下发也不会自愈。
+                logger.info("候选配置被网关校验拒绝（principal=%s）：%s", principal, message)
+                if on_failure == "keep-booked":
+                    return RolloutOutcome(saved=saved, detail=message)
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    message,
+                    details={
+                        "errors": list(result.errors),
+                        "validation": result.validation_note,
+                        "reason": "save_and_apply",
+                    },
+                )
             self._record_failure(
                 prepared,
                 operator=principal,
@@ -589,6 +605,22 @@ class Rollout:
                 "config apply failed before archiving (principal=%s): %s", principal, exc.message
             )
             return None
+        if result.rejected:
+            # 校验拒绝 = 保存被拒（见 save_and_apply 同一分支）：没写任何文件，
+            # 不归档版本，也不把「最近一次下发」改成失败。
+            message = result.message or "配置未通过网关校验，未写入任何文件"
+            logger.info("候选配置被网关校验拒绝（principal=%s）：%s", principal, message)
+            if on_failure == "keep-booked":
+                return None
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                message,
+                details={
+                    "errors": list(result.errors),
+                    "validation": result.validation_note,
+                    "reason": "apply",
+                },
+            )
         previous = self._latest_active()
         unchanged = (
             previous is not None

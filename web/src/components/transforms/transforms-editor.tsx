@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { controlPlane } from "@/lib/control-plane";
-import { errorMessage } from "@/lib/control-plane/errors";
+import { ApiError, errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import {
@@ -149,8 +149,9 @@ function ParamExpressionsEditor({
       </CardHeader>
       <CardContent className="space-y-2">
         <p className="max-w-3xl text-2xs text-faint">
-          按本渠道下发到每条模型条目（网关的 llm.models[].transformation）：字段必须是顶层请求字段，值是按请求求值的
-          CEL 表达式。改到消息列表这类嵌套内容请用上面四段的改写行；预览与样例回放不模拟表达式，求值出错时网关会静默丢弃该字段。
+          按本渠道下发到每条模型条目（网关的
+          llm.models[].transformation）：字段必须是顶层请求字段，值是按请求求值的 CEL
+          表达式。改到消息列表这类嵌套内容请用上面四段的改写行；预览与样例回放不模拟表达式，求值出错时网关会静默丢弃该字段。
         </p>
         {rows.length === 0 && (
           <div className="text-2xs text-faint">未配置参数表达式：请求体字段原样透传。</div>
@@ -189,7 +190,11 @@ function ParamExpressionsEditor({
           );
         })}
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
-          <Button variant="secondary" size="md" onClick={() => onChange([...rows, emptyParamRow()])}>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => onChange([...rows, emptyParamRow()])}
+          >
             <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加表达式
           </Button>
           <span className="text-2xs text-faint">
@@ -1053,6 +1058,9 @@ export function TransformsEditor({
       void queryClient.invalidateQueries({ queryKey: ["upstream-transforms", upstreamId] });
     },
   });
+  // 被网关校验拒绝时后端把原文放在 details.errors（422）：toast 只显示一句概述，
+  // 这里逐行摊开，用户才知道是哪一行写错了。
+  const saveRejection = saveMut.error instanceof ApiError ? saveMut.error.errorLines() : [];
   const saveFeedback = useSaveFeedback(saveMut, {
     describeApplied: () => "改写规则已保存并下发，基座网关已确认",
     idleButtonLabel: "保存全部",
@@ -1147,6 +1155,23 @@ export function TransformsEditor({
       </div>
 
       <SaveFeedback feedback={saveFeedback} className="mb-2" />
+
+      {saveRejection.length > 0 && (
+        <Alert variant="destructive" data-slot="transforms-save-rejection">
+          <AlertDescription>
+            <p className="font-medium">
+              基座网关拒绝了这份配置，未保存（旧配置继续服务）。下面是校验器原文，按行修正后重新保存：
+            </p>
+            <ul className="mt-1 space-y-0.5 font-mono text-2xs">
+              {saveRejection.map((line, index) => (
+                <li key={index} className="break-all">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <TransformsDocumentEditor
         key={editorEpoch}

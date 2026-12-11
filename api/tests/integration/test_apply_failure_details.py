@@ -25,6 +25,7 @@ from l03_adapters.spi import (
 )
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.rollout import Rollout
+from l05_service.runtime_status import last_apply_confirmed
 
 REJECTED = "配置未通过 agentgateway --validate-only 校验，未写入任何文件"
 
@@ -72,7 +73,13 @@ class _GateAdapter:
         raise AssertionError("unused")
 
 
-def test_gate_rejection_archives_reason_and_displayable_errors(engine_and_sessionmaker):
+def test_gate_rejection_is_a_save_rejection_not_a_failed_deploy(engine_and_sessionmaker):
+    """2026-12-11：写盘前被校验拒绝 = 保存被拒（422，不留版本、不改配置状态）。
+
+    之前记成失败版本，会让「最近一次下发」变成未确认，配置状态钉在异常，而且
+    内容没变时重试下发也不会自愈（ADR-037 第 4 条）。
+    """
+
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     adapter = _GateAdapter(
@@ -82,21 +89,20 @@ def test_gate_rejection_archives_reason_and_displayable_errors(engine_and_sessio
             rolled_back=False,
             errors=("llm.models[0]: unknown field bogusField",),
             validation_note="agentgateway --validate-only rejected the configuration",
+            rejected=True,
         )
     )
     with factory() as session:
         with pytest.raises(AppError) as excinfo:
             Rollout(session, adapter).apply("tester")
         session.commit()
-        assert excinfo.value.code == ErrorCode.APPLY_FAILED
+        assert excinfo.value.code == ErrorCode.VALIDATION_ERROR
         details = excinfo.value.details
         assert details["errors"] == ["llm.models[0]: unknown field bogusField"]
         assert details["validation"] == "agentgateway --validate-only rejected the configuration"
-        assert details["file_hash"] is None
-        failed = session.query(ConfigRevisionORM).filter_by(status="failed").one()
-        assert failed.error_detail == REJECTED
-        assert failed.validation_note.startswith("agentgateway --validate-only rejected")
-        assert session.query(ConfigRevisionORM).filter_by(status="active").all() == []
+        assert details["reason"] == "apply"
+        # 什么都没写：不新建版本，连失败版本也不留。
+        assert session.query(ConfigRevisionORM).all() == []
 
 
 def test_success_records_real_file_hash_and_gate_note(engine_and_sessionmaker):
@@ -119,3 +125,38 @@ def test_success_records_real_file_hash_and_gate_note(engine_and_sessionmaker):
         assert row.error_detail == ""
         assert row.validation_note == "Configuration is valid!"
         assert row.artifact == adapter.applied[0].content
+
+class _SequenceAdapter(_GateAdapter):
+    """Uses one scripted result per apply call, so a success can precede a rejection."""
+
+    def __init__(self, results: list[ApplyResult]) -> None:
+        super().__init__(results[0])
+        self._results = list(results)
+        self.applied = []
+
+    def apply(self, artifact: Artifact) -> ApplyResult:
+        self.applied.append(artifact)
+        return self._results.pop(0)
+
+
+def test_rejected_save_keeps_last_apply_confirmed(engine_and_sessionmaker):
+    """被拒的保存不让状态变成「未确认」：最近一条版本仍是那条成功的。"""
+
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _SequenceAdapter(
+        [
+            ApplyResult(ok=True, file_hash="a" * 64, validation_note="Configuration is valid!"),
+            ApplyResult(ok=False, message=REJECTED, errors=("bad cel",), rejected=True),
+        ]
+    )
+    with factory() as session:
+        Rollout(session, adapter).apply("tester")
+        session.commit()
+        assert last_apply_confirmed(session) is True
+        with pytest.raises(AppError) as excinfo:
+            Rollout(session, adapter).apply("tester")
+        assert excinfo.value.code == ErrorCode.VALIDATION_ERROR
+        session.commit()
+        assert last_apply_confirmed(session) is True
+        assert session.query(ConfigRevisionORM).filter_by(status="active").count() == 1

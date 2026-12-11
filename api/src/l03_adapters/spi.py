@@ -100,6 +100,9 @@ class ApplyResult:
     errors: tuple[str, ...] = ()
     file_hash: str | None = None
     validation_note: str = ""
+    #: 二进制门在写盘前拒绝了候选：什么都没写，旧配置继续服务。这类失败按
+    #: 「保存被拒」处理（不记失败版本、不把配置状态打成异常），区别于写盘失败。
+    rejected: bool = False
 
 
 @dataclass(frozen=True, slots=True)

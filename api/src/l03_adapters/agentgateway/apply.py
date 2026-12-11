@@ -102,6 +102,7 @@ class ConfigApplier:
                     rolled_back=False,
                     errors=errors,
                     validation_note=outcome.note,
+                    rejected=True,
                 )
             validation_note = outcome.note
         target_path = os.path.join(self._config_dir, self._filename)
