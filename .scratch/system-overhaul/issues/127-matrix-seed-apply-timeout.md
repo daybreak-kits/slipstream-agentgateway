@@ -10,6 +10,15 @@
   实测 `POST /api/v1/upstream-models` 在 **30.2s 返回 502**（不是永久挂死，是确认截止 + 客户端 30s 超时先到）。
 - 真实部署有网关时同一接口亚秒返回，所以只在「无数据面」的隔离栈暴露。
 
+## 落地（2026-12-11）
+
+选定的是修法 1 的变体：**不是缩短确认截止，而是让隔离栈如实声明「管理接口关闭」**（`SLIPSTREAM_AG_ADMIN_ADDR=off`）。原因：缩短截止只是让失败来得更快，造数仍然 502；而管理接口 off 时 `admin_base_url()` 返回空串，适配器不发探测、`wait_for_sync` 走 ADR-038 的「写成功即生效」立即成功——语义正确（隔离栈确实没有管理接口可确认），造数才能真正成功。
+
+- `ops/checks/responsive_matrix.mjs`：隔离站点 env 增加 `SLIPSTREAM_AG_ADMIN_ADDR: "off"`（带注释说明根因）。
+- 全量矩阵复跑：**PASS 96 / FAIL 0**（ops/checks/.logs/responsive/matrix-20261211-101322），25 条造数失败全部转绿；member-board.1536 一条 56.5s，其余正常。
+- 矩阵进 --full 门禁：`ops/verify.sh` 新增 `checks-responsive-matrix`（条件：本机有 Edge/Chrome；矩阵新增 `--dist` 参数，门禁喂本轮 frontend-build 的产物目录，不覆盖仓库内 web/dist）。
+- 票 125 的「全量矩阵」遗留框随本票勾掉。
+
 ## 可选修法（未实施，待拍板）
 
 1. 环境变量缩短隔离栈的确认截止（如 `SLIPSTREAM_CONFIRM_DEADLINE_S=3`），改动最小，但故意让造数走一次失败保存。
@@ -21,8 +30,8 @@
 
 ## 状态
 
-- [ ] 选定修法
-- [ ] 隔离栈矩阵全量跑绿
-- [ ] 矩阵进门禁（与票 123 遗留一起）
+- [x] 选定修法（隔离栈管理接口声明 off，见上）
+- [x] 隔离栈矩阵全量跑绿（PASS 96 / FAIL 0）
+- [x] 矩阵进门禁（ops/verify.sh --full 的 checks-responsive-matrix）
 
-Status: open（2026-12-11 立票）
+Status: resolved（2026-12-11）

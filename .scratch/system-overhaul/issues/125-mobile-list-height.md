@@ -40,6 +40,6 @@
 - [x] 门禁与矩阵用例
 - [x] 响应式矩阵：`ops/checks/responsive_matrix.mjs` 新增 `logs.mobile.<label>` 八档用例（375/640/768/1024/1280/1536/1920/2560，按 `--only logs.mobile.` 跑 8 PASS 0 FAIL）；用路由拦截给隔离站点注入 30 行日志（临时 SQLite 没有使用日志，否则只会命中空态分支）。
 - [x] 负向自证：把收起态改成常显后重建 dist，375 用例 FAIL「收起态仍露出筛选输入区」；还原后 8/8 PASS。
-- [ ] 全量矩阵：隔离站点其余用例有既有失败（public-edit / member-board / flow-search 等造数 30s 超时，与 104/111/123 记录同源），本票未处理。
+- [x] 全量矩阵：其余用例的既有失败（public-edit / member-board / flow-search 等造数 30s 超时）已在票 127 修复后转绿——2026-12-11 全量矩阵 PASS 96 / FAIL 0（ops/checks/.logs/responsive/matrix-20261211-101322）。
 
 Status: resolved（2026-12-10）

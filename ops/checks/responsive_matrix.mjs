@@ -70,6 +70,9 @@ const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".
 // 票 125：开发期只跑指定用例（按 id 前缀，逗号分隔），例如 --only logs.mobile.
 // 全量门禁仍不带这个开关，跑的是全部用例。
 const ONLY = (flags.get("only") || "").split(",").map((item) => item.trim()).filter(Boolean);
+// 矩阵跑的站点静态资源目录：默认仓库内 web/dist；门禁传入本轮的构建目录，
+// 免得门禁为跑矩阵去覆盖仓库内的 dist（verify.sh 的红线）。
+const DIST_DIR = flags.get("dist") || process.env.MATRIX_DIST || path.join(WEB_ROOT, "dist");
 fs.mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [
@@ -234,7 +237,7 @@ async function startIsolatedServer() {
     if (error instanceof MatrixError) throw error;
     // 连接失败 = 端口空闲，继续启动。
   }
-  const distIndex = path.join(WEB_ROOT, "dist", "index.html");
+  const distIndex = path.join(DIST_DIR, "index.html");
   if (!fs.existsSync(distIndex)) {
     throw new MatrixError("web/dist 不存在：先 cd web && npx vite build，或用 --base-url 指向已构建站点");
   }
@@ -249,13 +252,17 @@ async function startIsolatedServer() {
     SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
     SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
     SLIPSTREAM_AG_DB_PATH: path.join(serverDir, "ag-config", "ag-data.db"),
-    SLIPSTREAM_WEB_DIST_DIR: path.join(WEB_ROOT, "dist"),
+    SLIPSTREAM_WEB_DIST_DIR: DIST_DIR,
     SLIPSTREAM_JOBS_ENABLED: "0",
     SLIPSTREAM_ADMIN_USERNAME: ADMIN_CRED.user,
     SLIPSTREAM_ADMIN_PASSWORD: ADMIN_CRED.pass,
     SLIPSTREAM_SECRET_KEY: "responsive-matrix-only",
     SLIPSTREAM_COOKIE_SECURE: "0",
     SLIPSTREAM_AG_BINARY: "",
+    // 票 127：隔离栈没有数据面，管理接口必须如实声明为关闭（off = 未启用），
+    // 保存走 ADR-038 的「写成功即生效」立即返回；否则会去拨 127.0.0.1:15000，
+    // 等满 30s 确认截止后 502，造数全部超时。
+    SLIPSTREAM_AG_ADMIN_ADDR: "off",
     // 默认 0（无真实网关时不需要监听）；接真实数据面时用环境变量覆盖成容器内的 3600。
     SLIPSTREAM_AG_LLM_PORT: process.env.SLIPSTREAM_AG_LLM_PORT || "0",
   };

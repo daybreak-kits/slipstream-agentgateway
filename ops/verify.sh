@@ -146,6 +146,8 @@ gate_frontend_contract_dependency_direction() { node scripts/check-dependency-di
 gate_frontend_contract_dashboard_date() { node scripts/check-dashboard-date-guard.mjs; }
 # 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
 gate_frontend_build() { npx vite build --outDir "$BUILD_DIR" --emptyOutDir; }
+# 响应式矩阵（票 127）：隔离站点 + 真浏览器，吃本轮 frontend-build 的产物目录。
+gate_checks_responsive_matrix() { node ops/checks/responsive_matrix.mjs --dist "$BUILD_DIR"; }
 gate_frontend_bundle_check() { node scripts/check-bundle.mjs "$BUILD_DIR"; }
 # 性能基准（工作包 B）：五个数各量十次取中位数，超标退出码非 0；--report-only 只打印。
 # 构建产物用本轮 frontend-build 的目录（BUILD_DIR），没跑构建时包体那项记跳过。
@@ -237,6 +239,12 @@ if [ "$MODE" = full ]; then
   else
     SKIP_ROWS+=("backend-binary-tests|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
     SKIP_ROWS+=("backend-real-gateway-contract|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
+  fi
+  # 票 127：响应式矩阵进 --full 门禁。它要一个 Chromium 内核浏览器（msedge/chrome）。
+  if command -v node >/dev/null 2>&1 && { [ -f "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" ] || [ -f "/c/Program Files/Google/Chrome/Application/chrome.exe" ] || [ -f "/c/Program Files/Microsoft/Edge/Application/msedge.exe" ]; }; then
+    RUN_PLAN+=(checks-responsive-matrix)
+  else
+    SKIP_ROWS+=("checks-responsive-matrix|找不到 Edge/Chrome 浏览器，矩阵跑不了")
   fi
 fi
 
