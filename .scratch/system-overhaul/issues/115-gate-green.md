@@ -46,3 +46,9 @@
 六、与规格不同/待定：规格第 1 块写「26 项」，当前脚本的 PLAN 是 24 项 + 1 条件跳过，差额是 W13–W14 门禁清单调整（`verify.ps1` 并入 `verify.sh`、新增 authz/endpoint-inventory 等），不是漏跑；`backend-real-gateway-contract` 依赖磁盘上被换过的 1.8.0 二进制（sha256 `77a6d6e8…`，与登记文件不符），ADR-058 已记。
 
 七、没验证的：`backend-pytest-postgres`（需要 `SLIPSTREAM_TEST_DATABASE_URL`，本机未配置，一直是条件跳过）。
+
+## 补记（2026-12-11，票 127/128 之后）
+
+- `TEMP`/`TMP` 指向 `.scratch/tmp` 跑 `bash ops/verify.sh --full`，树 = `055a80e`：**25 项全 PASS、1 项条件跳过**（`backend-pytest-postgres`，该遍未设 `SLIPSTREAM_TEST_DATABASE_URL`），总耗时约 34 分钟；日志 `.scratch/verify-full-2026-12-11d.log`。新增项 `checks-responsive-matrix`（291s，八档视口 96 条全 PASS）。
+- 上一轮「没验证的」第 7 条（`backend-pytest-postgres` 一直条件跳过）已补：在 `slw10-pgtest` 上带测试库跑全量后端测试 **rc=0、0 失败**（日志 `.scratch/pg-full-2026-12-11.log`），唯一失败的 `test_log_provider_is_absent_without_upstreams_read` 已按票 128 修掉。
+- 期间两处门禁红都是门禁自身报出的真问题（契约文档破折号、矩阵只在 shell 版登记），已修，不是产品回归。

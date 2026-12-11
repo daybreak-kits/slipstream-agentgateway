@@ -109,8 +109,9 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `frontend-contract-dependency-direction` | `cd web && node scripts/check-dependency-direction.mjs` | ~1s | 依赖方向（规范 18.4）：`components/ui` 不得引用业务组件与页面，`lib` 不得引用 `components` 与 `pages`（`import type` 也算）；存量 13 行反向引用按文件登记在脚本的 `ALLOWED` 里只提示不修，清单外新增即失败 | 新写的反向 import 改结构（把共用类型/组件挪到下层）；确实是存量就在脚本 `ALLOWED` 里加一行并同步 `DESIGN.md` 第 20 节的 G-10 基线 |
 | `frontend-contract-dashboard-date` | `cd web && node scripts/check-dashboard-date-guard.mjs` | ~1s | 看板日期上限：报表请求与时间范围选择器都不许越过合同里的 366 天上限 | 按失败断言名找对应页面或 `web/src/lib/reports/time-range-picker/window.ts`；改日期上限要同时改合同与实现 |
 | `repo-gate-list-consistency` | `node ops/checks/gate_list_consistency.mjs` | <1s | 门禁清单一致性：`ops/verify.ps1` 的 Add-Gate、`ops/verify.sh` 的 gate_*、`ci.yml` 的 run: 里真正执行的检查脚本按文件名一致（注释不算）；只登记一条差异——`nightly_browser_audit.mjs` 只在 CI 夜间任务 | 新增检查脚本时三处一起登记（外加这张表）；确认是有意只在一处跑，就写进脚本的 `KNOWN_DIFFERENCES` 并写清理由 |
+| `checks-responsive-matrix`（`--full`） | `node ops/checks/responsive_matrix.mjs --dist <构建目录>` | ~5 分钟 | 八档视口（375/640/768/1024/1280/1536/1920/2560）逐页断言布局：壳层限宽与满宽、表格列宽、弹窗与抽屉视口约束、窄屏列表高度（筛选收起、分页精简、表体至少两行完整可见）、命令面板与搜索，每条失败带视口与页面 | 本机要有 Edge 或 Chrome，没有就进跳过表；矩阵自带隔离站点（端口 3777，不碰 3700/3600），造数靠 `SLIPSTREAM_AG_ADMIN_ADDR=off` 让保存立即生效；`--only <id 前缀>` 只跑指定用例，改前端后要先重建 dist 再跑；报告在 `ops/checks/.logs/responsive/` 下 |
 
-整轮耗时：默认约 16 分钟（pytest 占 14 分钟以上，排在最后），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）与二进制测试（约 1 分钟）。
+整轮耗时：默认约 16 分钟（pytest 占 14 分钟以上，排在最后），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 4 分钟）、二进制测试（约 1 分钟）与响应式矩阵（约 5 分钟）。
 
 ## CI 与夜间任务
 
