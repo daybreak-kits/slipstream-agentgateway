@@ -120,4 +120,5 @@ AG 1.8.0 的模型条目另有 `transformation` 字段，键是**顶层请求字
 两条能力有需求但当前做不了，留档给以后重估；不是缺陷，是有意的缺口。
 
 - **渠道 × 条件组合做不了**：条件行写在全局（`llm.policies.transformations.conditional`），而它的 CEL 上下文只有 HTTP 请求（`request` / `json(request.body)` / `llmRequest`）。1.8.0 实测没有渠道维度信号：`request.model`、`agw.ai.original_model` 都不存在，模型级写入的 `x-slipstream-model` 头条件行也读不到。所以「这个渠道 + 这个条件才改写」无法表达；要么按渠道下达（每条 `llm.models[]` 自带 unconditioned 改写），要么按条件下达（全局条件行，对所有渠道生效）。模型维度可用：`json(request.body)["model"] == "名"`。
+- **渠道没有模型时规则无处下发**：四段改写与参数表达式都渲染进每条 `llm.models[]`；渠道一个模型都没登记时整份文档渲染不出内容，网关 `--validate-only` 也查不出其中的表达式错误（2026-12-11 在 zai 上实测：坏表达式保存 200）。UI 在编辑器上方给一条不阻塞保存的提示（票 132），后端不做额外校验。
 - **全站恒改（网关层）没做**：`gateways.default.transformations` 实测对 LLM 流量生效（`llm: {gateways: "default"}` 形态），能承载「不分渠道都加某个头」这类恒改。产品里没有入口，因为维护者 2026-12-10 明确不希望改全站（渠道 A 处理好了特定内容，改全站可能反让渠道 B 拒绝）。需要时另立票，代价是多一层作用域与覆盖顺序（同名头 llm 层胜网关层，模型级胜渠道默认）。

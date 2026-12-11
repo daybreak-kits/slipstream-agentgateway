@@ -238,6 +238,36 @@ def test_last_apply_confirmed_reads_the_newest_revision(engine_and_sessionmaker)
         assert last_apply_confirmed(session) is True
 
 
+def test_last_apply_confirmed_ignores_retired_failed_rows(engine_and_sessionmaker):
+    """ADR-062：手动重试确认后，失败行退役成 superseded，不再代表当前状态。"""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        session.add(
+            ConfigRevisionORM(
+                id="rev_active",
+                artifact="a: 1",
+                artifact_hash="h1",
+                status="active",
+                created_at_ms=1000,
+            )
+        )
+        session.add(
+            ConfigRevisionORM(
+                id="rev_failed",
+                artifact="a: 2",
+                artifact_hash="h2",
+                status="failed",
+                created_at_ms=2000,
+            )
+        )
+        session.commit()
+        assert last_apply_confirmed(session) is False
+        retired = session.get(ConfigRevisionORM, "rev_failed")
+        retired.status = "superseded"
+        session.commit()
+        assert last_apply_confirmed(session) is True
+
+
 def test_payload_carries_the_verdict_and_renders_times():
     payload = runtime_payload(
         _online(), last_apply_confirmed=True, last_attempt_push_at_ms=1700000000123

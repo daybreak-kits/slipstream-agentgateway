@@ -769,6 +769,7 @@ export function TransformsDocumentEditor({
   onChange,
   disabled = false,
   onBlockingIssuesChange,
+  upstreamModelCount,
 }: {
   value: UpstreamTransforms;
   onChange: (next: UpstreamTransforms) => void;
@@ -776,6 +777,8 @@ export function TransformsDocumentEditor({
   disabled?: boolean;
   /** 会阻塞保存的问题数（按当前视图）：可视化看文档校验，JSON 视图还含未应用的文本问题。 */
   onBlockingIssuesChange?: (count: number) => void;
+  /** 上游渠道已登记的模型数（只有上游编辑器知道；全局规则卡不传）。 */
+  upstreamModelCount?: number;
 }) {
   const [activeSection, setActiveSection] = useState<TransformSection>("request_headers");
   const [view, setView] = useState<"visual" | "json">("visual");
@@ -783,6 +786,19 @@ export function TransformsDocumentEditor({
   const [jsonIssues, setJsonIssues] = useState<TransformIssue[]>([]);
 
   const issues = useMemo(() => documentIssues(value), [value]);
+  // 四段改写与参数表达式都按 `llm.models[]` 条目扇出：渠道没有模型时整个文档
+  // 渲染不出内容，网关的 --validate-only 也就查不出其中的 CEL 错误。
+  const configured = useMemo(() => {
+    const filtered = withoutBlankRules(value);
+    return (
+      filtered.request_headers.length +
+        filtered.request_body.length +
+        filtered.response_headers.length +
+        filtered.response_body.length +
+        (filtered.request_params?.length ?? 0) >
+      0
+    );
+  }, [value]);
   const activeCfg =
     TRANSFORM_SECTIONS.find((meta) => meta.section === activeSection) ?? TRANSFORM_SECTIONS[0]!;
 
@@ -875,6 +891,14 @@ export function TransformsDocumentEditor({
                 <div className="text-2xs">…另有 {String(issues.length - 5)} 处，展开对应行查看</div>
               )}
             </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {upstreamModelCount === 0 && configured && (
+        <Alert variant="warning" data-slot="transforms-no-models-note">
+          <AlertDescription>
+            这条上游渠道还没有登记模型：改写规则与参数表达式都跟着模型条目下发，登记模型后才会生效。
+            现在保存能通过；但规则里的表达式错误在没有模型时不会被网关校验出来。
           </AlertDescription>
         </Alert>
       )}
@@ -1007,6 +1031,17 @@ export function TransformsEditor({
     queryFn: async (): Promise<UpstreamTransforms> => {
       const data = await controlPlane.upstreams.getTransforms(upstreamId);
       return data.transforms ?? EMPTY_DOCUMENT;
+    },
+  });
+  // 参数表达式跟着模型条目下发：渠道没有模型时渲染不出条目，给一条不阻塞保存的提示。
+  const modelCount = useQuery({
+    queryKey: ["upstream-model-count", upstreamId],
+    queryFn: async (): Promise<number> => {
+      const page = await controlPlane.models.listUpstreamModels({
+        pageSize: 1,
+        filters: { upstream_id: upstreamId },
+      });
+      return page.total;
     },
   });
 
@@ -1178,6 +1213,7 @@ export function TransformsEditor({
         value={document}
         onChange={setDraft}
         onBlockingIssuesChange={setBlockingIssues}
+        upstreamModelCount={modelCount.data}
       />
 
       {preview && (

@@ -91,10 +91,13 @@ def last_apply_confirmed(session: Session) -> bool | None:
 
     The revision row is the durable half of the confirmation (ADR-037): ticket 56
     only archives active AFTER the gateway confirmed, so this survives a restart
-    without another database column.
+    without another database column. Superseded rows are history and never the
+    answer (ADR-062): a confirmed manual re-apply retires the failed rows above
+    the live revision, so the newest non-superseded row is the one that counts.
     """
     status = session.execute(
         select(ConfigRevisionORM.status)
+        .where(ConfigRevisionORM.status != RevisionStatus.SUPERSEDED.value)
         .order_by(ConfigRevisionORM.created_at_ms.desc(), ConfigRevisionORM.id.desc())
         .limit(1)
     ).scalar_one_or_none()

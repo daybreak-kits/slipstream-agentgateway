@@ -425,6 +425,9 @@ class Rollout:
             )
         if unchanged:
             # 手动重试重新下发了同一份内容：不留新版本，返回当前生效的那一条。
+            # 网关已确认在跑 active 那份，之前失败的尝试不再代表当前状态，否则
+            # 配置状态会永久钉在「异常」（ADR-037 第 4 条不产生可覆盖它的新版本）。
+            self._retire_failed_attempts(detail=sync.detail)
             self._prune_stale_credentials(prepared.credentials)
             trim_revision_artifacts(session)
             session.commit()
@@ -1001,6 +1004,27 @@ class Rollout:
         self._session.flush()
         trim_revision_artifacts(self._session)
         return row
+
+    def _retire_failed_attempts(self, *, detail: str) -> None:
+        """Retire failed rows above the live revision after a confirmed re-apply（ADR-062）.
+
+        只在「重新下发同一份内容且网关确认同步」之后调用：此刻网关跑的就是
+        active 那一版，失败尝试只该留在历史里，不该再参与「最近一次下发是否
+        已确认」的判定。
+        """
+        active = self._latest_active()
+        floor = active.created_at_ms if active is not None else 0
+        rows = self._session.scalars(
+            select(ConfigRevisionORM).where(
+                ConfigRevisionORM.status == RevisionStatus.FAILED.value,
+                ConfigRevisionORM.created_at_ms >= floor,
+            )
+        ).all()
+        for row in rows:
+            row.status = RevisionStatus.SUPERSEDED.value
+            note = (row.validation_note or "").strip()
+            cleared = f"重试后已确认同一份内容（{detail}）"
+            row.validation_note = f"{note} · {cleared}" if note else cleared
 
     def _latest_active(self) -> ConfigRevisionORM | None:
         rows = self._active_rows()

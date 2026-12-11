@@ -1478,3 +1478,18 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 2. **只把三条真正依赖「独占仓库/实时调度」的用例挪出并行**：契约生成物扫描、边界词表扫描（两者扫全仓，且 `api/tests/conftest.py` 的临时目录建在仓库内）、playground 首字节不阻塞事件循环（依赖调度时序）。其余失败一律当真的修，不靠 deselect 消失。
 3. **串行补跑是独立门禁** `backend-pytest-serial`，失败即失败；PostgreSQL 那遍也带 `-n 8`。
 4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `ops/checks/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。
+
+## ADR-062 手动重试确认同一份内容后，「最近一次下发」回到已确认
+
+- 状态：已实施（2026-12-11，用户选 A：重试成功后状态能回到正常）
+
+**背景**：非内容性失败（写盘异常、确认超时、网关离线）会归档一条 `failed` 版本；状态派生 `last_apply_confirmed` 只看最新一条版本是不是 `active`。内容没变时重新下发不产生新版本（ADR-037 第 4 条），于是「重试下发」即使成功、网关确实在跑 active 那份，最新一条仍是那次失败 —— 配置状态永久钉在「异常」，只有再改一点内容保存一次才会恢复。
+
+**决策**：
+
+1. **手动重试确认后退役失败行**：`POST /api/v1/config/apply` 走 `save_and_apply(trigger=MANUAL)`，网关确认同步之后把 active 之上的失败行改成 `superseded`，并在 `validation_note` 追加「重试后已确认同一份内容（<网关答复>）」；失败原因 `error_detail` 留在历史里不改。
+2. **状态派生只看非 superseded 的行**：`last_apply_confirmed` 取最新一条不是 `superseded` 的版本；superseded 是历史，由 active 那一行回答「最近一次下发是否已确认」。
+3. **自动保存不退役**：AUTO 且内容未变的「跳过下发」分支不向网关确认，不能拿旧结论替它作答；要恢复状态就点「重试下发」。
+4. **不动表结构、不产生新版本**：回答「重试是否恢复」的是行状态与 note，不是多出来的版本行。
+
+**后果**：确认超时造成的异常有了明确的自愈动作；失败历史仍可查（版本页显示 superseded + 失败原因 + 重试确认说明）。代价是版本页会多出「已取代」行，需要用户理解它不是一次新的下发。

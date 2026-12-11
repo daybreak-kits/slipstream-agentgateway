@@ -4950,6 +4950,23 @@ check("贴底保存栏主按钮尺寸：表单页 lg(40)，对话框/抽屉脚 m
   );
 });
 
+check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的提示", () => {
+  const source = read("src/components/transforms/transforms-editor.tsx");
+  includesAll(
+    source,
+    [
+      'data-slot="transforms-no-models-note"',
+      "upstreamModelCount === 0 && configured",
+      'filters: { upstream_id: upstreamId }',
+    ],
+    "无模型提示",
+  );
+  // 提示不参与阻塞：阻塞数仍只由 documentIssues / JSON 文本问题决定。
+  expect(
+    !/transforms-no-models-note[\s\S]{0,240}onBlockingIssuesChange/.test(source),
+    "无模型提示不得计入阻塞保存的问题数",
+  );
+});
 // ---------- run ----------
 const failures = [];
 server = await createServer({

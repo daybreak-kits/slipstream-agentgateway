@@ -26,8 +26,8 @@ from l03_adapters.spi import (
     make_artifact,
 )
 from l04_repo.orm import AuditLogORM, ConfigRevisionORM
-from l05_service.rollout import Rollout
-from l05_service.runtime_status import last_apply_confirmed
+from l05_service.rollout import Rollout, TriggerKind, save_and_apply
+from l05_service.runtime_status import SyncOutcome, last_apply_confirmed
 
 REJECTED = "配置未通过 agentgateway --validate-only 校验，未写入任何文件"
 
@@ -197,3 +197,58 @@ def test_rejected_save_leaves_an_audit_row(engine_and_sessionmaker):
         assert detail["errors"][0].startswith("llm.models[0].transformation")
         # 被拒仍然不产生版本。
         assert session.query(ConfigRevisionORM).all() == []
+
+def test_manual_retry_of_the_live_content_clears_the_failed_head(
+    engine_and_sessionmaker, monkeypatch
+):
+    """ADR-062：手动重试下发同一份内容并确认后，状态能从「异常」回到正常。
+
+    之前失败行会一直停在最新一条，而内容没变不产生新版本（ADR-037 第 4 条），
+    于是配置状态永久钉在异常。现在重试确认后把 active 之上的失败行退役成
+    superseded，由 active 那一行回答「最近一次下发是否已确认」。
+    """
+
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    adapter = _GateAdapter(
+        ApplyResult(ok=True, file_hash="a" * 64, validation_note="Configuration is valid!")
+    )
+    monkeypatch.setattr(
+        "l05_service.runtime_status.wait_for_sync",
+        lambda *args, **kwargs: SyncOutcome(
+            ok=True,
+            confirmed=True,
+            unavailable=False,
+            waited_ms=1,
+            detail="基座网关已确认配置同步",
+        ),
+    )
+    with factory() as session:
+        first = save_and_apply(session, adapter, "tester", "初始", trigger=TriggerKind.MANUAL)
+        assert last_apply_confirmed(session) is True
+        head = session.get(ConfigRevisionORM, first.revision.id)
+        # 模拟一次确认超时：失败行成为最新一条，状态变「未确认」。
+        session.add(
+            ConfigRevisionORM(
+                id="rev_timed_out",
+                artifact="llm:\n  port: 3601\n",
+                artifact_hash="h2",
+                adapter_id="agentgateway",
+                operator="tester",
+                trigger="manual",
+                status="failed",
+                error_detail="基座网关未报告同步",
+                created_at_ms=head.created_at_ms + 1000,
+            )
+        )
+        session.commit()
+        assert last_apply_confirmed(session) is False
+
+        second = save_and_apply(session, adapter, "tester", "重试", trigger=TriggerKind.MANUAL)
+        assert second.revision is not None
+        assert second.revision.id == first.revision.id  # 内容没变：不新增版本
+        assert last_apply_confirmed(session) is True
+        retired = session.get(ConfigRevisionORM, "rev_timed_out")
+        assert retired.status == "superseded"
+        assert "重试后已确认同一份内容" in retired.validation_note
+        assert retired.error_detail == "基座网关未报告同步"  # 失败原因留在历史里
