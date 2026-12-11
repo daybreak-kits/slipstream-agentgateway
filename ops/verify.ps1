@@ -153,6 +153,8 @@ Add-Gate "frontend-contract-dashboard-date" "web" "node" @("scripts/check-dashbo
 # 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
 Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "--emptyOutDir")
 Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
+# 响应式矩阵：8 档视口逐个断言布局（本机要有 Edge 或 Chrome；没有就在门禁里跳过）。
+Add-Gate "checks-responsive-matrix" "" "node" @("ops/checks/responsive_matrix.mjs", "--dist", $BuildDir)
 Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
 Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
@@ -243,6 +245,17 @@ if ($Mode -eq "full") {
   } else {
     $script:SkipRows.Add(@{ Name = "backend-binary-tests"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
     $script:SkipRows.Add(@{ Name = "backend-real-gateway-contract"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
+  }
+  # 票 127：响应式矩阵进 --full 门禁。它要一个 Chromium 内核浏览器（Edge 或 Chrome）。
+  $browserCandidates = @(
+    (Join-Path $env:ProgramFiles "Google/Chrome/Application/chrome.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "Microsoft/Edge/Application/msedge.exe"),
+    (Join-Path $env:ProgramFiles "Microsoft/Edge/Application/msedge.exe")
+  )
+  if (($browserCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count -gt 0) {
+    $script:RunPlan.Add("checks-responsive-matrix")
+  } else {
+    $script:SkipRows.Add(@{ Name = "checks-responsive-matrix"; Reason = "找不到 Edge/Chrome 浏览器，矩阵跑不了" })
   }
 }
 
