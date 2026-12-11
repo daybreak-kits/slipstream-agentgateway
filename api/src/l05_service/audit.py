@@ -37,3 +37,24 @@ def write_audit(
             created_at_ms=now_ms(),
         ),
     )
+
+
+# 分类（票 129）：审计列表按「对象类别」聚合 entity_type，给出稳定词表供筛选。新增一个
+# entity_type 必须登记到这里，否则它只会在「其他」里出现——tests/unit/test_audit_categories.py
+# 会扫源码里实际写出的 entity_type 与本表比对，漏登记直接失败。
+CATEGORIES: dict[str, tuple[str, ...]] = {
+    "channel": ("upstream",),
+    "model": ("upstream_model", "public_model"),
+    "key": ("api_key",),
+    "user": ("user",),
+    "availability": ("availability_rule",),
+    "config": ("config",),
+}
+CATEGORY_OF_ENTITY_TYPE: dict[str, str] = {
+    entity: category for category, entities in CATEGORIES.items() for entity in entities
+}
+
+
+def category_of(entity_type: str) -> str:
+    """One stored entity_type → its filter category ("other" when unregistered)."""
+    return CATEGORY_OF_ENTITY_TYPE.get(entity_type, "other")

@@ -399,6 +399,28 @@ def test_audit_log_filters_are_pushed_down_and_use_the_shared_envelope(
     paged = client.get("/api/v1/audit-logs", params={"page_size": 25, "offset": 0}).json()
     assert paged["total"] == 2
     assert paged["next_offset"] is None
+    # 票 129：分类由 entity_type 聚合，列表返回 category，筛选走 category 参数。
+    assert {row["id"]: row["category"] for row in paged["items"]} == {
+        "aud_a": "key",
+        "aud_b": "user",
+    }
+    by_category = client.get("/api/v1/audit-logs", params={"category": "key"}).json()
+    assert [row["id"] for row in by_category["items"]] == ["aud_a"]
+    empty = client.get("/api/v1/audit-logs", params={"category": "config"}).json()
+    assert empty["items"] == [] and empty["total"] == 0
+    unknown = client.get("/api/v1/audit-logs", params={"category": "nope"})
+    assert unknown.status_code == 422
+    assert "不支持的分类" in unknown.text
+    counts = client.get("/api/v1/audit-logs/filter-counts").json()
+    assert [group["key"] for group in counts["groups"]] == ["category"]
+    measured = counts["groups"][0]["counts"]
+    assert measured["__all__"] == 2
+    assert measured["key"] == 1 and measured["user"] == 1
+    assert measured["config"] == 0  # 没命中也要出现，是量出来的 0
+    by_actor_counts = client.get(
+        "/api/v1/audit-logs/filter-counts", params={"actor": "ALICE"}
+    ).json()["groups"][0]["counts"]
+    assert by_actor_counts["__all__"] == 1 and by_actor_counts["key"] == 1
 
 
 def test_remaining_config_lists_share_the_envelope(client, engine_and_sessionmaker):

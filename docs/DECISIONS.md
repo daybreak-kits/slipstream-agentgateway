@@ -1453,3 +1453,28 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 4. **其它失败语义不变**：写盘失败（`WRITE_FAILED_MESSAGE`）与确认超时仍按失败下发处理、归档失败版本。
 
 **后果**：一次写错表达式不再污染配置状态，也不需要「成功保存一次才能恢复」。代价是「最近一次下发」只反映真正写下去的尝试，被拒的保存不进入版本历史与审计的失败列表；需要审计「谁试过写一份非法配置」时，看接口日志。PostgreSQL 与 SQLite 上的行为一致（只换了错误码与归档路径）。
+
+## ADR-060 审计记录按实体分类，被拒保存单开一条 `config_rejected`
+
+- 状态：已实施（2026-12-11，用户拍板：分类 + 可筛选）
+
+**背景**：审计页此前只有操作者/动作两个筛选，动作词表是一堆没有统一前缀的动词（create/delete/set_transforms/import_models…），用户在噪音里定位「谁动了某个渠道的密钥」只能翻页。校验拒绝此前完全不进审计，只在接口日志里能看到 502/422；ADR-059 把它改成 422 之后，这条轨迹更没有落点。
+
+**决策**：
+
+1. **分类不改表结构，按现有 `entity_type` 聚合**：`CATEGORIES`（上游渠道/模型/密钥/用户/可用性/配置下发）只做映射，未知实体归「其他」。分类是读时派生，行上不存新列，旧数据自动获得分类；新增实体类型必须同时登记，否则 `test_audit_categories.py` 失败。
+2. **分类进契约与筛选**：`AuditLogOut.category` 随列表返回；`GET /api/v1/audit-logs?category=` 过滤，未知值 422；`GET /api/v1/audit-logs/filter-counts` 按分类给命中数（零也返回），口径与其它列表一致（ADR-053 / 规范 6.7）。
+3. **被拒保存单开一条审计**：`action="config_rejected"`、`entity_type="config"`、`entity_id` 是候选版本号，detail 存网关原文 `errors` 与触发入口。写用独立会话，写失败只记日志、不影响对用户的 422（与 `_record_failure` 同一模式）。
+
+## ADR-061 后端测试并行跑，三条靠仓库扫描/实时调度的用例串行补跑
+
+- 状态：已实施（2026-12-11，用户要求全量门禁 ≤15 分钟）
+
+**背景**：`ops/verify.sh --full` 从约 29 分钟涨到 34 分钟，其中 `backend-pytest` 串行 24.5 分钟是绝对大头（其余门禁合计不到 10 分钟）。机器 16 核，并发是唯一不牺牲覆盖的提速手段。
+
+**决策**：
+
+1. **默认 `-n 8`**（`PYTEST_WORKERS` 可调），全套约 7 分钟。不用 `-n auto`：worker 越多，仓库内临时目录与端口竞争越频繁，8 是实测没有新增假红的档位。
+2. **只把三条真正依赖「独占仓库/实时调度」的用例挪出并行**：契约生成物扫描、边界词表扫描（两者扫全仓，且 `api/tests/conftest.py` 的临时目录建在仓库内）、playground 首字节不阻塞事件循环（依赖调度时序）。其余失败一律当真的修，不靠 deselect 消失。
+3. **串行补跑是独立门禁** `backend-pytest-serial`，失败即失败；PostgreSQL 那遍也带 `-n 8`。
+4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `ops/checks/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。

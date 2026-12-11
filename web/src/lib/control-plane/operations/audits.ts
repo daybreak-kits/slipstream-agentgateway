@@ -4,6 +4,7 @@
  * 审计行的响应来自生成契约（web/src/types.ts 的 AuditLogList = ListEnvelope_AuditLogOut_）。
  */
 
+import type { FilterCounts } from "./filter-counts";
 import type { AuditLogList } from "@/types";
 
 import type { OperationOptions } from "../types";
@@ -17,9 +18,19 @@ export interface AuditQuery {
   offset: number;
   actor?: string;
   action?: string;
+  /** 分类（l05_service.audit.CATEGORIES 的键）；缺省不过滤。 */
+  category?: string;
+}
+
+/** GET /api/v1/audit-logs/filter-counts：分类维度的命中条数（其余筛选照旧）。 */
+export interface AuditFilterCountsQuery {
+  actor?: string;
+  action?: string;
 }
 
 export interface AuditsOperations {
   /** GET /api/v1/audit-logs：最新在前。 */
   list(query: AuditQuery, options?: OperationOptions): Promise<AuditLogList>;
+  /** GET /api/v1/audit-logs/filter-counts：每个分类各有多少条（票 129 / 规范 6.7）。 */
+  filterCounts(query?: AuditFilterCountsQuery, options?: OperationOptions): Promise<FilterCounts>;
 }

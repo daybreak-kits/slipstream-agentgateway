@@ -9,7 +9,10 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { Input } from "@/components/ui/input";
+import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
+import { useFilterCounts } from "@/lib/use-filter-counts";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Sheet,
@@ -48,6 +51,20 @@ function prettyDetail(raw: string): string {
     return raw;
   }
 }
+
+/** 分类词表与文案：与后端 l05_service.audit.CATEGORIES 一一对应（票 129）。 */
+const AUDIT_CATEGORIES: readonly { value: string; label: string }[] = [
+  { value: "channel", label: "上游渠道" },
+  { value: "model", label: "模型" },
+  { value: "key", label: "密钥" },
+  { value: "user", label: "用户" },
+  { value: "availability", label: "可用性" },
+  { value: "config", label: "配置下发" },
+  { value: "other", label: "其他" },
+];
+const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
+  AUDIT_CATEGORIES.map((item) => [item.value, item.label]),
+);
 
 function AuditDetailDrawer({
   row,
@@ -109,10 +126,17 @@ export function AuditLogsPage() {
   // 筛选/每页条数/页码全部写进 URL（规范 13）。操作者与动作保留票 53 的交互：
   // 输入时只改草稿，回车、点「筛选」或离开输入框才应用，避免每敲一个字就发一次请求。
   const listState = useListUrlState({
-    filterDefaults: { actor: "", action: "" },
+    filterDefaults: { actor: "", action: "", category: "" },
     pageSizeOptions: PAGE_SIZE_OPTIONS,
   });
   const { filters, page, pageSize } = listState;
+  // 分类命中数（票 103 / 规范 6.7）：只选这一分类、其余筛选不变时会有几行；
+  // 计数与列表分开请求，拿不到时选项不显示数字，不拿 0 冒充。
+  const categoryCounts = useFilterCounts({
+    queryKey: ["audit-logs", "filter-counts", filters.actor, filters.action],
+    load: () => controlPlane.audits.filterCounts({ actor: filters.actor, action: filters.action }),
+    enabled: view === "audit",
+  });
   const [actorDraft, setActorDraft] = useState(filters.actor);
   const [actionDraft, setActionDraft] = useState(filters.action);
   useEffect(() => {
@@ -126,8 +150,15 @@ export function AuditLogsPage() {
     // 应用时整组写（空值会从地址里删掉），等价于票 53 的 setActor/setAction + 回第一页。
     listState.setFilters(auditFilterValues({ actor: actorDraft, action: actionDraft }));
   };
-  const filtered = filters.actor !== "" || filters.action !== "";
+  const filtered = filters.actor !== "" || filters.action !== "" || filters.category !== "";
   const activeTags: FilterTag[] = [];
+  if (filters.category !== "") {
+    activeTags.push({
+      key: "category",
+      label: "分类：" + (CATEGORY_LABELS[filters.category] ?? filters.category),
+      onRemove: () => listState.setFilter("category", ""),
+    });
+  }
   if (filters.actor !== "") {
     activeTags.push({
       key: "actor",
@@ -146,13 +177,14 @@ export function AuditLogsPage() {
   const { data, isPending, isError, error, refetch } = useQuery({
     enabled: view === "audit" || !canAuthFailures,
     placeholderData: keepPreviousData,
-    queryKey: ["audit-logs", page, pageSize, filters.actor, filters.action],
+    queryKey: ["audit-logs", page, pageSize, filters.actor, filters.action, filters.category],
     queryFn: () =>
       controlPlane.audits.list({
         pageSize,
         offset: listState.offset,
         ...(filters.actor !== "" ? { actor: filters.actor } : {}),
         ...(filters.action !== "" ? { action: filters.action } : {}),
+        ...(filters.category !== "" ? { category: filters.category } : {}),
       }),
   });
 
@@ -178,6 +210,11 @@ export function AuditLogsPage() {
       cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
     },
     { accessorKey: "actor", header: "操作者" },
+    {
+      accessorKey: "category",
+      header: "分类",
+      cell: (c) => <Badge tone="neutral">{CATEGORY_LABELS[c.row.original.category] ?? c.row.original.category}</Badge>,
+    },
     {
       accessorKey: "action",
       header: "动作",
@@ -222,7 +259,7 @@ export function AuditLogsPage() {
         description={
           view === "auth"
             ? "记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
-            : "记录用户平台的写操作与治理动作；按操作者、动作筛选后查看详情。"
+            : "记录用户平台的写操作与治理动作；按分类、操作者、动作筛选后查看详情。"
         }
       />
       {canAuthFailures ? (
@@ -259,6 +296,18 @@ export function AuditLogsPage() {
               onChange={(event) => setActionDraft(event.target.value)}
               onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
               onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+            />
+            <FilterSelect
+              value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
+              onValueChange={(value) =>
+                listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
+              }
+              options={AUDIT_CATEGORIES}
+              counts={categoryCounts}
+              countGroup="category"
+              allValue={SELECT_ALL_VALUE}
+              label="按分类筛选"
+              className="w-40"
             />
             <Button variant="secondary" size="md" onClick={applyFilters}>
               筛选

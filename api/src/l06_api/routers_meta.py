@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -33,6 +33,7 @@ from l04_repo.paging import capped_count
 from l04_repo.repository import JOB_FX_SYNC, ensure_settings_row, get_settings_row
 from l05_service import (
     address_probe,
+    audit,
     auth,
     fx_sync,
     gateway_addresses,
@@ -54,10 +55,13 @@ from l06_api.deps import (
 )
 from l06_api.list_models import AuditLogOut
 from l06_api.list_support import (
+    FilterCountGroupOut,
+    FilterCountsOut,
     ListEnvelope,
     contains_ci,
     envelope,
     fetch_page,
+    filter_counts_payload,
     keyword_clause,
     order_by_stable,
     parse_sort,
@@ -604,15 +608,18 @@ def list_audit_logs(
     order: str = "",
     action: str = "",
     actor: str = "",
+    category: str = "",
     from_ms: int = 0,
     to_ms: int = 0,
 ) -> ListEnvelope[AuditLogOut]:
     """Audit trail, newest first; every filter runs in the database.
 
     q searches action/entity_id; action and actor are case-insensitive
-    substring filters; from_ms/to_ms bound created_at_ms. Sort key:
-    created_at_ms (default created_at_ms.desc, id tie-break). Append-only table:
-    the total stops at 10000 and total_capped is true beyond that.
+    substring filters; category selects one entry of
+    l05_service.audit.CATEGORIES (unknown value is a 422); from_ms/to_ms bound
+    created_at_ms. Sort key: created_at_ms (default created_at_ms.desc, id
+    tie-break). Append-only table: the total stops at 10000 and total_capped is
+    true beyond that.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(
@@ -630,6 +637,13 @@ def list_audit_logs(
         statement = statement.where(contains_ci(AuditLogORM.action, action))
     if actor:
         statement = statement.where(contains_ci(AuditLogORM.actor, actor))
+    if category:
+        if category not in audit.CATEGORIES:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"不支持的分类：{category}（可选值：{'、'.join(audit.CATEGORIES)}）",
+            )
+        statement = statement.where(AuditLogORM.entity_type.in_(audit.CATEGORIES[category]))
     if from_ms > 0:
         statement = statement.where(AuditLogORM.created_at_ms >= from_ms)
     if to_ms > 0:
@@ -647,6 +661,7 @@ def list_audit_logs(
             "id": row.id,
             "actor": row.actor or "",
             "action": row.action or "",
+            "category": audit.category_of(row.entity_type or ""),
             "target": row.entity_id or "",
             "detail": row.detail_json or "",
             "created_at": ms_to_iso(row.created_at_ms),
@@ -654,3 +669,51 @@ def list_audit_logs(
         for row in rows
     ]
     return ListEnvelope(**envelope(items, count=count, has_more=has_more, limit=limit, offset=off))
+
+
+@router.get(
+    "/api/v1/audit-logs/filter-counts",
+    response_model=FilterCountsOut,
+    dependencies=[Depends(require("audits:read"))],
+)
+def audit_filter_counts(
+    session: Session = Depends(session_of),
+    q: str = "",
+    action: str = "",
+    actor: str = "",
+) -> FilterCountsOut:
+    """Category hit counts for the audit list (票 129, ADR-053 / spec 6.7).
+
+    One GROUP BY over entity_type under the same keyword/action/actor filters the
+    list uses, then rolled up into the categories of
+    l05_service.audit.CATEGORIES. Every category is offered even when it is 0
+    (measured zero, not hidden), and the "all" bucket is the same total the list
+    would return with no category condition.
+    """
+    statement = (
+        select(AuditLogORM.entity_type, func.count())
+        .group_by(AuditLogORM.entity_type)
+        .order_by(AuditLogORM.entity_type)
+    )
+    clause = keyword_clause([AuditLogORM.action, AuditLogORM.entity_id], q)
+    if clause is not None:
+        statement = statement.where(clause)
+    if action:
+        statement = statement.where(contains_ci(AuditLogORM.action, action))
+    if actor:
+        statement = statement.where(contains_ci(AuditLogORM.actor, actor))
+    by_category = {category: 0 for category in audit.CATEGORIES}
+    by_category["other"] = 0
+    total = 0
+    for entity_type, count in session.execute(statement):
+        category = audit.category_of(entity_type or "")
+        by_category[category] = by_category.get(category, 0) + int(count)
+        total += int(count)
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="category",
+                counts=filter_counts_payload(total, by_category),
+            )
+        ]
+    )

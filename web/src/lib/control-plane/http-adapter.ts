@@ -1060,6 +1060,7 @@ export function createHttpAudits(request: HttpRequester): AuditsOperations {
       });
       if (query.actor) params.set("actor", query.actor);
       if (query.action) params.set("action", query.action);
+      if (query.category) params.set("category", query.category);
       const payload = await request<AuditLogList>({
         method: "GET",
         path: "/api/v1/audit-logs?" + params.toString(),
@@ -1067,6 +1068,14 @@ export function createHttpAudits(request: HttpRequester): AuditsOperations {
       });
       return unwrapList(payload);
     },
+    filterCounts: (query, options) =>
+      request<FilterCounts>({
+        method: "GET",
+        path:
+          "/api/v1/audit-logs/filter-counts" +
+          filterCountsQueryString({ filters: { actor: query?.actor, action: query?.action } }),
+        options,
+      }),
   };
 }
 

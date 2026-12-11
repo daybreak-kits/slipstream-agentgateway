@@ -8,6 +8,8 @@ show why nothing was written.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from tests.conftest import seed_channel
 
@@ -23,7 +25,7 @@ from l03_adapters.spi import (
     ValidationResult,
     make_artifact,
 )
-from l04_repo.orm import ConfigRevisionORM
+from l04_repo.orm import AuditLogORM, ConfigRevisionORM
 from l05_service.rollout import Rollout
 from l05_service.runtime_status import last_apply_confirmed
 
@@ -161,3 +163,37 @@ def test_rejected_save_keeps_last_apply_confirmed(engine_and_sessionmaker):
         session.commit()
         assert last_apply_confirmed(session) is True
         assert session.query(ConfigRevisionORM).filter_by(status="active").count() == 1
+
+
+def test_rejected_save_leaves_an_audit_row(engine_and_sessionmaker):
+    """票 129：被拒的保存不留版本，但要留一条审计（谁、什么原因、网关原文）。"""
+
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    gateway_error = (
+        "llm.models[0].transformation: parse: ERROR: <input>:1:20: invalid argument to has() macro"
+    )
+    adapter = _GateAdapter(
+        ApplyResult(
+            ok=False,
+            message=REJECTED,
+            errors=(gateway_error,),
+            validation_note="agentgateway --validate-only rejected the configuration",
+            rejected=True,
+        )
+    )
+    with factory() as session:
+        with pytest.raises(AppError) as excinfo:
+            Rollout(session, adapter).apply("tester", reason="保存改写规则")
+        # 错误响应不变：仍是 422 + 网关原文。
+        assert excinfo.value.code == ErrorCode.VALIDATION_ERROR
+        row = session.query(AuditLogORM).filter_by(action="config_rejected").one()
+        assert row.actor == "tester"
+        assert row.entity_type == "config"
+        assert row.entity_id  # 候选配置的 revision 号
+        detail = json.loads(row.detail_json)
+        assert detail["reason"] == "保存改写规则"
+        assert detail["trigger"] == "manual"
+        assert detail["errors"][0].startswith("llm.models[0].transformation")
+        # 被拒仍然不产生版本。
+        assert session.query(ConfigRevisionORM).all() == []

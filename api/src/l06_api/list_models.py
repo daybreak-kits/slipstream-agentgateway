@@ -251,6 +251,9 @@ class AuditLogOut(BaseModel):
     id: str
     actor: str
     action: str
+    # 分类（channel/model/key/user/availability/config/other）：由 entity_type 聚合而来，
+    # 筛选词表见 l05_service/audit.py 的 CATEGORIES。
+    category: str
     target: str
     detail: str
     created_at: str

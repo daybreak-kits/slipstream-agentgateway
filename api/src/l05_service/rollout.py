@@ -24,6 +24,7 @@ W10 ticket 56 adds the one save→apply entry (ADR-037 保存即生效):
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from collections.abc import Callable, Iterator
@@ -50,7 +51,7 @@ from l03_adapters.spi import (
 )
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
-from l05_service import rendering
+from l05_service import audit, rendering
 from l05_service.gateway_addresses import admin_base_url
 
 logger = logging.getLogger(__name__)
@@ -349,6 +350,13 @@ class Rollout:
                 # 服务，所以不记失败版本、不把「最近一次下发」改成失败——否则一次
                 # 写错表达式就会把配置状态钉在异常，且内容没变时重试下发也不会自愈。
                 logger.info("候选配置被网关校验拒绝（principal=%s）：%s", principal, message)
+                self._record_rejection(
+                    prepared,
+                    operator=principal,
+                    reason=reason,
+                    trigger=trigger,
+                    result=result,
+                )
                 if on_failure == "keep-booked":
                     return RolloutOutcome(saved=saved, detail=message)
                 raise AppError(
@@ -572,6 +580,44 @@ class Rollout:
         except Exception:  # noqa: BLE001 - keep the original failure visible
             logger.exception("记录失败的下发版本时出错（不影响本次错误响应）")
 
+    def _record_rejection(
+        self,
+        prepared: PreparedRollout,
+        *,
+        operator: str,
+        reason: str,
+        trigger: TriggerKind,
+        result: ApplyResult,
+    ) -> None:
+        """Leave an audit trail for a candidate the gateway validation refused.
+
+        The candidate never reached any file and produced no revision, so this
+        row is the only record of who tried to save what (票 129). Written
+        through its own Session like _record_failure: the business transaction
+        is already rolled back, and a failure here never replaces the 422.
+        """
+        try:
+            detail = {
+                "revision": prepared.revision,
+                "trigger": trigger.value,
+                "reason": reason,
+                "errors": list(result.errors),
+                "validation": result.validation_note,
+            }
+            bind = self._session.get_bind()
+            with Session(bind=bind, expire_on_commit=False, autoflush=False) as store:
+                audit.write_audit(
+                    store,
+                    actor=operator,
+                    action="config_rejected",
+                    entity_type="config",
+                    entity_id=prepared.revision,
+                    detail_json=json.dumps(detail, ensure_ascii=False),
+                )
+                store.commit()
+        except Exception:  # noqa: BLE001 - 审计写失败不影响本次 422
+            logger.exception("记录被拒配置的审计时出错（不影响本次错误响应）")
+
     # ------------------------------------------------------------------ primitive
 
     def apply(
@@ -610,6 +656,16 @@ class Rollout:
             # 不归档版本，也不把「最近一次下发」改成失败。
             message = result.message or "配置未通过网关校验，未写入任何文件"
             logger.info("候选配置被网关校验拒绝（principal=%s）：%s", principal, message)
+            # 被拒 = 这次什么都没写：先结束调用方的事务，独立事务才能落审计（SQLite
+            # 内存库共用一个连接，开着读事务时另一条连接写入会报 database is locked）。
+            self._session.rollback()
+            self._record_rejection(
+                prepared,
+                operator=principal,
+                reason=reason,
+                trigger=trigger,
+                result=result,
+            )
             if on_failure == "keep-booked":
                 return None
             raise AppError(
