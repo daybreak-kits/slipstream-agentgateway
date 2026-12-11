@@ -65,6 +65,9 @@ const AUDIT_CATEGORIES: readonly { value: string; label: string }[] = [
 const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
   AUDIT_CATEGORIES.map((item) => [item.value, item.label]),
 );
+// FilterSelect 的「全部」也是一个选项（票 103 / 规范 6.7）：不放进选项，选中态
+// 就没有文案可显示，下拉框会是空的。
+const CATEGORY_FILTER_OPTIONS = [{ value: SELECT_ALL_VALUE, label: "全部分类" }, ...AUDIT_CATEGORIES];
 
 function AuditDetailDrawer({
   row,
@@ -302,7 +305,7 @@ export function AuditLogsPage() {
               onValueChange={(value) =>
                 listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
               }
-              options={AUDIT_CATEGORIES}
+              options={CATEGORY_FILTER_OPTIONS}
               counts={categoryCounts}
               countGroup="category"
               allValue={SELECT_ALL_VALUE}

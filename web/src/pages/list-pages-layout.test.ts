@@ -333,6 +333,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
 
   it("审计按分类筛选：词表与后端 CATEGORIES 对齐，选项立即应用、可单删（票 129）", () => {
     expect(audits).toContain('{ value: "config", label: "配置下发" }');
+    expect(audits).toContain('{ value: SELECT_ALL_VALUE, label: "全部分类" }');
     expect(audits).toContain('{ value: "channel", label: "上游渠道" }');
     expect(audits).toContain('{ value: "key", label: "密钥" }');
     expect(audits).toContain('listState.setFilter("category"');
