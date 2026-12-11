@@ -263,6 +263,12 @@ def test_log_provider_is_absent_without_upstreams_read(client, engine_and_sessio
     """
     _, factory = engine_and_sessionmaker
     _seed_logs(factory)
+    # 建用户必须先于挂在其名下的用量事件：PostgreSQL 上
+    # gateway_usage_events.charge_user_id 的外键是强制的，SQLite 测试引擎
+    # 没开外键检查，顺序反了只在 PostgreSQL 一遍才炸（票 128）。
+    customer = _custom_role_browser(
+        client, factory, ["logs:read"], "仅日志渠道", user_id="usr_log_provider"
+    )
     now = now_ms()
     with factory() as session:
         session.add(
@@ -295,9 +301,6 @@ def test_log_provider_is_absent_without_upstreams_read(client, engine_and_sessio
         )
         session.commit()
 
-    customer = _custom_role_browser(
-        client, factory, ["logs:read"], "仅日志渠道", user_id="usr_log_provider"
-    )
     row = _by_id(customer.get("/api/v1/logs").json())["evt_perm_provider"]
     assert "provider" not in row
     assert "channel-secret" not in json.dumps(row, ensure_ascii=False)
