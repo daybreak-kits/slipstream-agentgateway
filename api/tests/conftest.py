@@ -109,8 +109,22 @@ def _hold_dir_lock(path: Path):
     """Hold an exclusive lock on <path>/<lock> so other pytest processes skip
     sweeping this dir (W6: parallel pytest race — one session's cleanup must
     not delete another process's live AG_CONFIG_DIR).
+
+    The lock cannot close one window by itself: callers create the directory a
+    moment before the lock file exists, and a sibling worker's sweep sees a dir
+    with no lock as stale and removes it in between (2026-12-11 flake under
+    `-n 8`: `FileNotFoundError: .../.ag-dir.lock` in fixture setup). Recreate
+    the directory and retry instead of failing the test.
     """
-    fh = _open_live_lock(path)
+    for attempt in range(5):
+        try:
+            fh = _open_live_lock(path)
+            break
+        except FileNotFoundError:
+            if attempt == 4:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+            path.mkdir(parents=True, exist_ok=True)
     try:
         yield
     finally:

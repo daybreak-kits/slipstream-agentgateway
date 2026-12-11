@@ -109,6 +109,11 @@ function scriptsOf(text) {
  */
 const KNOWN_DIFFERENCES = [
   {
+    name: "responsive_matrix.mjs",
+    only: ["ops/verify.ps1", "ops/verify.sh"],
+    reason: "响应式矩阵要本机 Edge/Chrome 与约 5 分钟，只在本地 --full 门禁跑；CI 的夜间任务另跑 nightly_browser_audit.mjs 做逐页截图与交互审计",
+  },
+  {
     name: "nightly_browser_audit.mjs",
     only: [".github/workflows/ci.yml"],
     reason: "每晚重型浏览器审计只在 CI 的 browser-audit 任务（schedule 触发、report-only），本地 verify 不跑",

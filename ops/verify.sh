@@ -118,7 +118,22 @@ gate_backend_mypy_ratchet() { "$PY" "$ROOT/ops/checks/mypy_ratchet.py"; }
 gate_backend_import_lint() { "$PY" "$ROOT/ops/checks/import_lint.py"; }
 gate_backend_schema_gates() { "$PY" "$ROOT/ops/checks/schema_gates.py"; }
 # 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
-gate_backend_pytest() { env -u SLIPSTREAM_TEST_DATABASE_URL "$PY" -m pytest; }
+# 票 130：整套用例并行跑（默认 8 进程），三组用例并发下不成立，单独串行补跑——
+# 它们扫仓库全量文件、起 gen_ts 子进程读仓库状态，或依赖实时调度；而测试临时目录在
+# 仓库内（tests/conftest.py 的 _RepoPathFactory），并行时会被别的 worker 的写入与
+# sweep 干扰（2026-12-11 实测：契约扫描、文档块检查各挂一次）。三组单独跑都通过。
+gate_backend_pytest() {
+  local deselect=(
+    --deselect tests/unit/test_boundary_vocabulary_gate.py
+    --deselect tests/unit/test_contract_gen.py
+    --deselect tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop
+  )
+  env -u SLIPSTREAM_TEST_DATABASE_URL "$PY" -m pytest -n "${PYTEST_WORKERS:-8}" "${deselect[@]}" || return 1
+  env -u SLIPSTREAM_TEST_DATABASE_URL "$PY" -m pytest \
+    tests/unit/test_boundary_vocabulary_gate.py \
+    tests/unit/test_contract_gen.py \
+    tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop
+}
 gate_backend_pytest_postgres() { "$PY" -m pytest; }
 gate_backend_binary_tests() {
   AG_BINARY="$AG_BINARY_PATH" "$PY" -m pytest \

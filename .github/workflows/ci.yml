@@ -520,11 +520,6 @@ jobs:
             --channel chrome \
             --out ops/checks/.logs/ci-browser 2>&1 | tee browser-audit.txt
 
-      - name: Responsive matrix (eight viewport widths, layout assertions)
-        run: |
-          set -o pipefail
-          node ops/checks/responsive_matrix.mjs 2>&1 | tee responsive-matrix.txt
-
       - name: Upload screenshots and reports
         if: always()
         uses: actions/upload-artifact@v4

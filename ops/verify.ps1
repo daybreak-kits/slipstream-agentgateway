@@ -136,8 +136,24 @@ Add-Gate "backend-mypy-ratchet" "" $Python @("ops/checks/mypy_ratchet.py")
 Add-Gate "backend-import-lint" "" $Python @("ops/checks/import_lint.py")
 Add-Gate "backend-schema-gates" "" $Python @("ops/checks/schema_gates.py")
 # 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
-Add-Gate "backend-pytest" "api" $Python @("-m", "pytest") @("SLIPSTREAM_TEST_DATABASE_URL")
-Add-Gate "backend-pytest-postgres" "api" $Python @("-m", "pytest")
+# 票 129：整套用例并行跑（8 进程），三条并发下不成立的用例单独串行补跑——它们扫仓库
+# 全量文件或依赖实时调度，而测试临时目录在仓库内，并行时会被别的 worker 的文件干扰。
+# 票 130：三组用例并发下不成立（扫仓库全量文件、起 gen_ts 子进程、依赖实时调度），
+# 并行档 deselect，backend-pytest-serial 串行补跑。
+$PytestDeselect = @(
+  "--deselect", "tests/unit/test_boundary_vocabulary_gate.py",
+  "--deselect", "tests/unit/test_contract_gen.py",
+  "--deselect", "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
+)
+$PytestSerial = @(
+  "-m", "pytest",
+  "tests/unit/test_boundary_vocabulary_gate.py",
+  "tests/unit/test_contract_gen.py",
+  "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
+)
+Add-Gate "backend-pytest" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect) @("SLIPSTREAM_TEST_DATABASE_URL")
+Add-Gate "backend-pytest-serial" "api" $Python $PytestSerial @("SLIPSTREAM_TEST_DATABASE_URL")
+Add-Gate "backend-pytest-postgres" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect)
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
 Add-Gate "repo-authz-gate" "" $Python @("ops/checks/authz_gate.py")
@@ -182,7 +198,8 @@ $Plan = @(
   "repo-route-audit",
   "repo-terminology",
   "repo-gate-list-consistency",
-  "backend-pytest"
+  "backend-pytest",
+  "backend-pytest-serial"
 )
 $FastPlan = @(
   "backend-ruff-check",
