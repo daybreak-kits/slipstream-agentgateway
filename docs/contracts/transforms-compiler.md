@@ -113,4 +113,4 @@ AG 1.8.0 的模型条目另有 `transformation` 字段，键是**顶层请求字
 | 公共模型 → B 渠道 | `top_p=1.1`，客户端 `temperature=1.5` 原样保留，无 `x-chan-a` |
 | 公共模型 → C 渠道（带 `x-extra` 头 / 不带） | `frequency_penalty` 0.5 / 0.7（`"x-extra" in request.headers` 分支） |
 
-`llmRequest.model` 在该层取的是**出站模型名**（条目 `params.model`）——上表 `presence_penalty` 用 `== "real-a"` 命中。
+`llmRequest.model` 在该层取的是**出站模型名**（条目 `params.model`），上表 `presence_penalty` 用 `== "real-a"` 命中。
