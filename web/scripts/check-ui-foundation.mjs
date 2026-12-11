@@ -4961,6 +4961,11 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     ],
     "无模型提示",
   );
+  // 模型数查询走分页接口：page_size 只有 25/50/100/200 四档，写别的档位后端 422、查询永远拿不到 total。
+  expect(
+    /pageSize: (?:25|50|100|200),\n\s+filters: \{ upstream_id: upstreamId \}/.test(source),
+    "模型数查询必须用合法分页档位（25/50/100/200）",
+  );
   // 提示不参与阻塞：阻塞数仍只由 documentIssues / JSON 文本问题决定。
   expect(
     !/transforms-no-models-note[\s\S]{0,240}onBlockingIssuesChange/.test(source),

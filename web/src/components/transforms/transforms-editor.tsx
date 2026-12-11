@@ -1037,8 +1037,9 @@ export function TransformsEditor({
   const modelCount = useQuery({
     queryKey: ["upstream-model-count", upstreamId],
     queryFn: async (): Promise<number> => {
+      // page_size 只有 25/50/100/200 四档（后端校验），取最小档只要 total。
       const page = await controlPlane.models.listUpstreamModels({
-        pageSize: 1,
+        pageSize: 25,
         filters: { upstream_id: upstreamId },
       });
       return page.total;
