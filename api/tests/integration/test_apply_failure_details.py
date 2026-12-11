@@ -126,6 +126,7 @@ def test_success_records_real_file_hash_and_gate_note(engine_and_sessionmaker):
         assert row.validation_note == "Configuration is valid!"
         assert row.artifact == adapter.applied[0].content
 
+
 class _SequenceAdapter(_GateAdapter):
     """Uses one scripted result per apply call, so a success can precede a rejection."""
 

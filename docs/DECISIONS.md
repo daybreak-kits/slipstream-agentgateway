@@ -1438,3 +1438,18 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 5. **渠道名仍按 ADR-044 决策 4 / ADR-016 修订**：日志行的 `provider` 对没有 `upstreams:read` 的调用方由响应过滤器删键（缺键，不是 null），列表与详情一致；新增回归用例 `test_log_provider_is_absent_without_upstreams_read`。
 
 **后果**：AG 1.7 没有再实测（仓库在 `377033d` 已升级到 1.8；磁盘上 `bin-e14/agentgateway.exe` 的 sha256 与登记文件里的 `909b93dc…` 不符，是被换过的 1.8.0 二进制）。若将来回退 1.7，`condition` 键必须重新验证。条件行只能写进全局配置，模型级仍拒绝条件。
+
+## ADR-059 校验拒绝按「保存被拒」处理：422、不归档版本、状态保持正常
+
+- 状态：已实施（2026-12-11，维护者拍板方案 A）
+
+**背景**：`agentgateway --validate-only` 是保存前的一道既有校验（ADR-037 / 票 56）。它拒绝时什么都没写、旧配置继续服务，但系统把它记成一次失败下发：归档一条 failed 版本，`last_apply_confirmed` 变 false，配置状态从「正常」掉到「异常」；而按 ADR-037 第 4 条，内容没变的下发不产生新版本，所以点「重试下发」也修不回来，只能再做一次内容变化的成功保存。用户写错一个 CEL 表达式就要走这套恢复流程（2026-12-10 在 3700 复现）。
+
+**决策**：
+
+1. **`ApplyResult` 增加 `rejected` 标记**：二进制门在写盘前拒绝候选时置 true；写盘失败、确认超时等其它失败保持 false。判别不再靠 message 前缀。
+2. **拒绝 = 保存被拒**：`rollout.apply` 与 `save_and_apply` 两条路径遇到 `rejected` 都不归档版本、不更新「最近一次下发」，改抛 `VALIDATION_ERROR`（422），details 带 `errors`（网关原文）、`validation`、`reason`。`on_failure="keep-booked"` 的调用方拿到的仍是「没有新版本」的结果。
+3. **前端把原文摊开**：改写规则页保存失败时读 `ApiError.errorLines()`，在编辑器上方逐行显示网关返回的错误（含行列与回指），不再只靠一句 toast。
+4. **其它失败语义不变**：写盘失败（`WRITE_FAILED_MESSAGE`）与确认超时仍按失败下发处理、归档失败版本。
+
+**后果**：一次写错表达式不再污染配置状态，也不需要「成功保存一次才能恢复」。代价是「最近一次下发」只反映真正写下去的尝试，被拒的保存不进入版本历史与审计的失败列表；需要审计「谁试过写一份非法配置」时，看接口日志。PostgreSQL 与 SQLite 上的行为一致（只换了错误码与归档路径）。
