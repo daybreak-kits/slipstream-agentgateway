@@ -28,15 +28,11 @@ from l05_service.models_dev import adopt_all
 #: models.dev refreshes slowly; syncing daily is the ticketed cadence.
 MODELS_DEV_INTERVAL_S = 24 * 3600
 
-#: jobs row field recording the last SUCCESSFUL pull (epoch ms); a pull
-#: younger than the cadence skips the fetch.
-MODELS_DEV_LAST_FETCH_KEY = "last_success_at_ms"
 MODELS_DEV_FRESH_WINDOW_MS = MODELS_DEV_INTERVAL_S * 1000
 
 __all__ = [
     "MODELS_DEV_FRESH_WINDOW_MS",
     "MODELS_DEV_INTERVAL_S",
-    "MODELS_DEV_LAST_FETCH_KEY",
     "make_models_dev_job",
     "models_dev_sync_job",
 ]

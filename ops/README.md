@@ -110,6 +110,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `frontend-contract-dependency-direction` | `cd web && node scripts/check-dependency-direction.mjs` | ~1s | 依赖方向（规范 18.4）：`components/ui` 不得引用业务组件与页面，`lib` 不得引用 `components` 与 `pages`（`import type` 也算）；存量 13 行反向引用按文件登记在脚本的 `ALLOWED` 里只提示不修，清单外新增即失败 | 新写的反向 import 改结构（把共用类型/组件挪到下层）；确实是存量就在脚本 `ALLOWED` 里加一行并同步 `DESIGN.md` 第 20 节的 G-10 基线 |
 | `frontend-contract-dashboard-date` | `cd web && node scripts/check-dashboard-date-guard.mjs` | ~1s | 看板日期上限：报表请求与时间范围选择器都不许越过合同里的 366 天上限 | 按失败断言名找对应页面或 `web/src/lib/reports/time-range-picker/window.ts`；改日期上限要同时改合同与实现 |
 | `repo-gate-list-consistency` | `node ops/checks/gate_list_consistency.mjs` | <1s | 门禁清单一致性：`ops/verify.ps1` 的 Add-Gate、`ops/verify.sh` 的 gate_*、`ci.yml` 的 run: 里真正执行的检查脚本按文件名一致（注释不算）；只登记有意分处的差异（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`responsive_matrix.mjs` 只在本地门禁） | 新增检查脚本时三处一起登记（外加这张表）；确认是有意只在一处跑，就写进脚本的 `KNOWN_DIFFERENCES` 并写清理由 |
+| `repo-spec-consistency` | `node ops/checks/spec_consistency.mjs` | <1s | 规范内部口径一致（规范 0.2、0.6 与 G-20）：`docs/UI-DESIGN-SPEC.md` 的 0.2 与 0.6 写出同一条优先级链（红线 > 已登记的例外 > 组件库默认 > 页面自定义）、同一条「0.3 的八条红线不接受例外」，0.6 的规则档与默认值档例外指向 0.2 的分档 | 改这两节时保持三处说法一致；只改一处会被拦下，按失败断言名回查 0.2 与 0.6 的原文 |
 | `checks-responsive-matrix`（`--full`，只在本地） | `node ops/checks/responsive_matrix.mjs --dist <构建目录>` | ~5 分钟 | 八档视口（375/640/768/1024/1280/1536/1920/2560）逐页断言布局：壳层限宽与满宽、表格列宽、弹窗与抽屉视口约束、窄屏列表高度（筛选收起、分页精简、表体至少两行完整可见）、命令面板与搜索，每条失败带视口与页面 | 本机要有 Edge 或 Chrome，没有就进跳过表；矩阵自带隔离站点（端口 3777，不碰 3700/3600），造数靠 `SLIPSTREAM_AG_ADMIN_ADDR=off` 让保存立即生效；`--only <id 前缀>` 只跑指定用例，改前端后要先重建 dist 再跑；报告在 `ops/checks/.logs/responsive/` 下 |
 
 整轮耗时：默认约 8 分钟（pytest 并行约 7 分钟加串行补跑），`--fast` 约 20 秒，`--full` 再加一遍 PostgreSQL（约 2 分钟）、二进制测试（约 1 分钟）与响应式矩阵（约 5 分钟，只在本地跑）。
@@ -122,7 +123,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 |---|---|---|
 | `backend (sqlite)` / `backend (postgres)` | ruff check、ruff format --check、完整 pytest（SQLite 与 PostgreSQL 两档矩阵） | 拦 |
 | `frontend` | typecheck、lint、单测、五项前端契约（UI foundation / semantic dirty / flow search / dependency direction / dashboard date）、构建、包体检查 | 拦 |
-| `contract-and-gates` | `gen_ts.py --check`、authz_gate、endpoint_inventory、mypy 棘轮、import_lint、schema_gates、route-audit、terminology --strict、门禁清单一致性 | 拦 |
+| `contract-and-gates` | `gen_ts.py --check`、authz_gate、endpoint_inventory、mypy 棘轮、import_lint、schema_gates、route-audit、terminology --strict、门禁清单一致性、规范口径一致性 | 拦 |
 | `real-gateway` | 钉住 1.8.0 二进制，跑二进制测试与 `tests/real_gateway`（票 43） | 拦 |
 | `perf-baseline` | `perf_baseline.py --report-only`，报告作为 artifact 上传 | 不拦（只出报告） |
 | `browser-audit` | 仅夜间/手动：`node ops/checks/nightly_browser_audit.mjs --channel chrome --out ops/checks/.logs/ci-browser`，逐页截图与报告上传 | 不拦（report-only） |

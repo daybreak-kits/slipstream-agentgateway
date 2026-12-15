@@ -54,12 +54,12 @@ class DataPlaneAdapter(Protocol):
 
 ### 2.3 可选端口（票55 运行态、票57 配置文本、票74 私有状态权限、票65 地址探测）
 
-这些端口故意**不在** `DataPlaneAdapter` 的必选方法里：没有管理接口、或没有文本配置文件的驱动不定义它们，系统层用 `getattr` 回退，测试替身不必跟着长方法。
+这些端口故意**不在** `DataPlaneAdapter` 的必选方法里：没有管理接口、或没有文本配置文件的驱动不定义它们，系统层用 `getattr` 回退，测试替身不必跟着长方法。运行时靠鸭子类型，`l03_adapters/spi.py` 不为它们声明 Protocol（票 183：声明式接口没人实现，只会与文档漂移）；端口契约以本节为准。
 
-- `RuntimeProbe.probe_runtime(admin_base_url: str) -> RuntimeInfo`：只读问基座网关自己的运行态；管理接口基址由调用方传入（W10 地址解析模块给出），驱动在它后面拼自己声明的 `/api/runtime`。未实现时模块级 `probe_runtime(adapter, admin_base_url)` 返回「无法确认」。
-- `ConfigTextAccess.normalize_config(content) -> str`：把驱动自己写回的状态行剔除后的可比文本；`current_config_text() -> str | None`：当前运行版本的归一化文本（AG 读磁盘配置文件，不读库）。未实现时 `normalize_config` 原样返回、`current_config_text` 返回 None。系统层用前者判断「保存的内容真的变了没有」，用后者做「某条版本与当前运行版本」的文字对比。
-- `PrivateStateAccess.ensure_private_state() -> tuple[str, ...]`：把驱动自己落盘的私有状态（AG 的 `<config_dir>/keys/*.key`）收紧到仅属主可访问，返回收不紧的告警行。**POSIX**：目录 `0700`、已有密钥文件 `0600`（新建文件本来就是 `0600`）；启动自检时跑一次，收不紧只记降级告警、不阻止启动。**Windows**：没有 chmod 语义，等价物是目录 ACL（部署方用 `icacls` 决定），适配器不模拟，返回空元组。未实现该端口的驱动（fake/mock，不落私有文件）在启动报告里没有「密钥文件权限」这一项。
-- `AddressProbe.probe_address(purpose: str, base_url: str) -> AddressProbeResult`：对运营声明的地址做一次只读连通性探测；`purpose` 是中性键（`models.list` / `admin.runtime`），驱动拼自己声明的 `/v1/models` 或 `/api/runtime`，3 秒超时、不重试、不跟随重定向。JSON 解析成功即视为连接正常（HTTP 4xx/5xx 也算），HTML 或网络错误算失败。结果只读，不写设置、不产生配置版本、不触发下发。未实现时模块级 `address_probe(adapter, purpose, base_url)` 返回 `AddressProbeResult.unavailable(...)`。
+- `probe_runtime(admin_base_url: str) -> RuntimeInfo`（可选方法）：只读问基座网关自己的运行态；管理接口基址由调用方传入（W10 地址解析模块给出），驱动在它后面拼自己声明的 `/api/runtime`。未实现时模块级 `probe_runtime(adapter, admin_base_url)` 返回「无法确认」。
+- `normalize_config(content) -> str` 与 `current_config_text() -> str | None`（可选方法）：前者给出把驱动自己写回的状态行剔除后的可比文本，后者给出当前运行版本的归一化文本（AG 读磁盘配置文件，不读库）。未实现时 `normalize_config` 原样返回、`current_config_text` 返回 None。系统层用前者判断「保存的内容真的变了没有」，用后者做「某条版本与当前运行版本」的文字对比。
+- `ensure_private_state() -> tuple[str, ...]`（可选方法）：把驱动自己落盘的私有状态（AG 的 `<config_dir>/keys/*.key`）收紧到仅属主可访问，返回收不紧的告警行。**POSIX**：目录 `0700`、已有密钥文件 `0600`（新建文件本来就是 `0600`）；启动自检时跑一次，收不紧只记降级告警、不阻止启动。**Windows**：没有 chmod 语义，等价物是目录 ACL（部署方用 `icacls` 决定），适配器不模拟，返回空元组。未实现该端口的驱动（fake/mock，不落私有文件）在启动报告里没有「密钥文件权限」这一项。
+- `probe_address(purpose: str, base_url: str) -> AddressProbeResult`（可选方法）：对运营声明的地址做一次只读连通性探测；`purpose` 是中性键（`models.list` / `admin.runtime`），驱动拼自己声明的 `/v1/models` 或 `/api/runtime`，3 秒超时、不重试、不跟随重定向。JSON 解析成功即视为连接正常（HTTP 4xx/5xx 也算），HTML 或网络错误算失败。结果只读，不写设置、不产生配置版本、不触发下发。未实现时模块级 `address_probe(adapter, purpose, base_url)` 返回 `AddressProbeResult.unavailable(...)`。
 
 ## 3. 能力矩阵
 
