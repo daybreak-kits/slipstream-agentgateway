@@ -3558,6 +3558,18 @@ check("发送路径：页面校验用所选模型登记值，面板说明与用�
   );
 });
 
+check("离开模型试验页：卸载时中断在途流，半截回复按已停止落盘（W15 票 173）", () => {
+  // 只停本地状态不中断请求会留下僵尸流（规范 17.4：取消过期请求）。卸载清理里
+  // 必须 abort 在途请求；半截回复落盘时记为已停止，回来不能看着像正常完成。
+  // 只扫源码文本：真实行为由 lib/chat/send-turn.test.ts 的超时用例与浏览器验收覆盖。
+  const abortsOnUnmount = read("src/pages/playground.tsx")
+    .replace(/\s+/g, "")
+    .includes("return()=>abortRef.current?.abort()");
+  expect(abortsOnUnmount, "页面卸载必须 abort 在途流（票 173）");
+  const lib = read("src/lib/playground.ts").replace(/\s+/g, "");
+  expect(lib.includes("stopped:true"), "在途回复落盘时必须标记为已停止（票 173）");
+});
+
 // ---------- 九、公开模型编辑页紧凑布局与脏标记（W6 ticket 14）----------
 check("公开模型紧凑布局：基本信息三列、策略三张横向卡片", () => {
   const page = read("src/components/models/public-model-page.tsx");
