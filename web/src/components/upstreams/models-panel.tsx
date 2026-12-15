@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   coolingUntil,
   isCooling,
-  modelRowRank,
   modelRowTone,
   modelStatusKind,
   useAvailabilityMutation,
@@ -18,6 +17,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -29,10 +29,16 @@ import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
+import { serverSortParam } from "@/lib/table-server";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ModelTestResultItem } from "@/lib/control-plane/operations/upstreams";
 import { ModelProbeBadge, ModelProbeProgress } from "./model-probe-view";
 import { type UpstreamRow } from "./shared";
 import type { UpstreamModel } from "@/types";
+
+/** 票 133：后端允许的排序列（api/src/l06_api/routers_models.py 的 UPSTREAM_MODEL_SORTS）。
+ *  服务端模式下本地排序不可用，未列出的列不显示排序箭头。 */
+const SERVER_SORTABLE = ["name"];
 
 /** Tab2 路由与模型：本上游登记的上游模型表 + 会话内模型探测（W5 ticket 07）。
  *
@@ -65,9 +71,28 @@ export function UpstreamModelsPanel({
   // （动作权限与上游模型启用权限互相独立，别让无权者看到可点的批量控件）。
   const canPublicState = can("public_models:write");
   const canCost = can("billing:cost");
+  // 票 133（规范 6.7 / 13）：搜索、排序、页码与每页条数都进 URL，刷新与分享后还原同一视图；
+  // 列表口径与模型管理页上游模型页签一致（服务端分页，页面只拿当前页）。
+  const listState = useListUrlState({
+    filterDefaults: { q: "" },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: SERVER_SORTABLE,
+  });
+  const search = listState.filters.q;
+  const { offset, pageSize, sort } = listState;
+  const sortParam = serverSortParam(sort);
   const q = useQuery({
-    queryKey: ["upstream-models"],
-    queryFn: async () => (await controlPlane.models.listUpstreamModels()).items,
+    queryKey: ["upstream-models", upstream.id, search, offset, pageSize, sortParam],
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      controlPlane.models.listUpstreamModels({
+        pageSize,
+        offset,
+        ...(search.trim() === "" ? {} : { q: search.trim() }),
+        ...(sortParam === undefined ? {} : { sort: sortParam }),
+        // 票 133：上游过滤交给后端（后端已支持 upstream_id），不再取回全部再客户端过滤。
+        filters: { upstream_id: upstream.id },
+      }),
   });
   const { mode: timezone } = useTimezone();
   const resultsQ = useQuery({
@@ -91,10 +116,10 @@ export function UpstreamModelsPanel({
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // 稳定引用：TanStack Table 行模型 memo 依赖 data 引用（见 DataTable 注释）。
-  const rows = useMemo(
-    () => (q.data ?? []).filter((model) => model.upstream_id === upstream.id),
-    [q.data, upstream.id],
-  );
+  // 票 133：rows 就是后端返回的当前页，不再本地按 upstream_id 过滤（过滤已交给请求）。
+  const rows = useMemo(() => q.data?.items ?? [], [q.data]);
+  // 票 133：分页条与表头总数取后端 total，不再用已取回的行数。
+  const total = q.data?.total ?? 0;
   const selectedRows = rows.filter((row) => selected.has(row.id));
   const allSelected = rows.length > 0 && selectedRows.length === rows.length;
   const someSelected = selectedRows.length > 0 && !allSelected;
@@ -316,7 +341,7 @@ export function UpstreamModelsPanel({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-2xs text-faint">
-          已接入 <span className="tnum">{rows.length}</span> 个模型；公开模型通过成员引用这里的行。
+          已接入 <span className="tnum">{total}</span> 个模型；公开模型通过成员引用这里的行。
           模型测试逐模型经基座网关发最小 chat，结果写入使用日志；刷新后仍显示最近一次测试结果。
         </p>
         {canWrite ? (
@@ -332,10 +357,10 @@ export function UpstreamModelsPanel({
               variant="secondary"
               size="sm"
               disabled={probe.running || rows.length === 0}
-              title={rows.length === 0 ? "先拉取或添加模型" : "串行测试该上游的全部模型"}
+              title={rows.length === 0 ? "先拉取或添加模型" : "串行测试本页的模型"}
               onClick={() => probe.run(rows.map((row) => ({ id: row.id, name: row.name })))}
             >
-              全部测试
+              测试本页
             </ActionButton>
           </div>
         ) : null}
@@ -394,12 +419,26 @@ export function UpstreamModelsPanel({
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
         emptyText="还没有登记模型；先点「拉取模型」探测导入，或手动添加"
-        filterPlaceholder="搜索模型名"
+        // 票 133：服务端分页——翻页、换档位、搜索、排序都回写 URL 并发新请求，表格只画当前页。
+        paging={{
+          mode: "server",
+          offset,
+          pageSize,
+          total,
+          sort,
+          sortableColumns: SERVER_SORTABLE,
+          onSortChange: listState.setSort,
+          search,
+          onSearchChange: (value) => listState.setFilter("q", value),
+          searchPlaceholder: "搜索模型名",
+          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageSizeChange: listState.setPageSize,
+        }}
         storageKey="slipstream.cols.upstream-models"
-        // W6 ticket 11：与模型管理两表同一套行语义——关闭行微灰置尾、冷却行微黄不置尾；
+        // W6 ticket 11：与模型管理两表同一套行语义——关闭行微灰、冷却行微黄；
         // 状态列只表达启停已删除（启停按钮在操作列），冷却态经行色与「解除」按钮呈现。
+        // 票 133：置尾改由后端默认排序负责（无显式排序时关闭行排在最后），客户端 closedLast 不再适用。
         rowTone={modelRowTone}
-        closedLast={modelRowRank}
       />
       {drawer.open ? (
         <UpstreamModelDrawer

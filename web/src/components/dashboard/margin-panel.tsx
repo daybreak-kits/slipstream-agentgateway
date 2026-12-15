@@ -163,6 +163,8 @@ function MarginTrendChart({ report }: { report: TimeseriesReport }) {
       },
       series: [
         {
+          // 固定 id：换时间窗时按 id 就地更新，不整图重建（票 149）。
+          id: "margin",
           name: "毛利",
           type: "line",
           data: margins,

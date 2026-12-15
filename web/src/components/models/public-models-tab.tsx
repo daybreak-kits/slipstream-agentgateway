@@ -39,6 +39,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { fmtInt, fmtPriceAmount } from "@/lib/format";
@@ -91,6 +92,8 @@ export function PublicModelsTab() {
   /** 状态筛选同时作用于手工组与自动组（后端 enabled 参数，不在前端本地过滤）。 */
   const enabledFilter = status === "all" ? undefined : status === "enabled";
   const { offset, pageSize, sort } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   // 自动注册组默认折叠；搜索时由 autoGroupExpanded 强制展开，不受这个开关影响。
   const [autoExpandedByUser, setAutoExpandedByUser] = useState(false);
   const sortParam = serverSortParam(sort);
@@ -542,6 +545,7 @@ export function PublicModelsTab() {
           组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
       <div className="flex min-h-64 flex-1 flex-col">
         <ModelsTable<PublicModel>
+          filterCount={activeTags.length}
           fill
           columns={columns}
           rows={rows}
@@ -552,6 +556,7 @@ export function PublicModelsTab() {
           onRetry={() => void q.refetch()}
           // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
           rowTone={modelRowTone}
+          focusRow={(row) => row.id === focusId}
           storageKey="slipstream.cols.models.public"
           searchText={search}
           onSearchChange={(value) => listState.setFilter("q", value)}
