@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/notify";
 
@@ -25,7 +24,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TransformsDocumentEditor } from "@/components/transforms/transforms-editor";
-import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   linesToList,
@@ -34,7 +32,6 @@ import {
   type PolicyConfig,
   type PoliciesResponse,
 } from "@/lib/policies";
-import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import {
   TRANSFORM_SECTIONS,
   documentFromRules,
@@ -145,7 +142,7 @@ function RetryCodesField({
 
 /**
  * 网关策略·流量策略 Tab：表单/原始 JSON 都只改草稿；校验与保存统一走页级动作条
- * （validate → 保存 → 等基座网关确认 → 配置版本留档）。恢复默认不走草稿，保存后自动下发。
+ * （validate → 保存 → 等基座网关确认 → 配置版本留档）。
  */
 
 export function PoliciesTab({
@@ -161,20 +158,9 @@ export function PoliciesTab({
   canWrite: boolean;
   dirtyCount: number;
 }) {
-  const queryClient = useQueryClient();
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
   const [rawError, setRawError] = useState<string | undefined>(undefined);
-
-  const reset = useMutation({
-    mutationFn: () => controlPlane.governance.resetPolicies(data.version).then(() => undefined),
-    onSuccess: () => {
-      announceSaveApplied("默认流量策略已恢复，基座网关已确认");
-      void queryClient.invalidateQueries({ queryKey: ["policies"] });
-      void queryClient.invalidateQueries({ queryKey: ["config-status"] });
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
 
   const config = data.config;
   const caps = data.capabilities;
@@ -229,21 +215,12 @@ export function PoliciesTab({
               <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => reset.mutate()}
-                disabled={reset.isPending}
-              >
-                <ACTION_ICONS.restore className="h-3.5 w-3.5" />{" "}
-                {reset.isPending ? SAVE_PENDING_LABEL : "恢复默认"}
-              </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑
               </Button>
             </>
           ) : editing ? (
-            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>
+            <Button variant="ghost" size="sm" onClick={cancel}>
               取消
             </Button>
           ) : null}

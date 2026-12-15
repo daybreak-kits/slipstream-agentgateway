@@ -525,6 +525,7 @@ export function PublicModelsTab() {
           组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
       <div className="flex min-h-64 flex-1 flex-col">
         <ModelsTable<PublicModel>
+          filterCount={activeTags.length}
           fill
           columns={columns}
           rows={rows}

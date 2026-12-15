@@ -118,8 +118,8 @@
   - 保存网关策略（`web/src/pages/gateway-policies.tsx`）：确认框列出待保存的分区数与分区名（直接复用保存栏的三份计数），写明将下发到基座网关并立即影响线上流量。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。
-- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥目前也直接执行、无确认（行内入口，是否升普通确认待维护者裁定）。
-- 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。文案必须写明关闭后将丢失（ADR-044）。
+- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥与自定义角色（`web/src/pages/roles.tsx`）直接执行、无确认（行内入口）。2026-12-13 维护者裁定：这四类不升级普通确认，误点即生效的风险保留。
+- 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。页面注册的脏标记统一进共享通道（`web/src/lib/dirty-state.ts`），链接、刷新、浏览器后退与前进、程序化跳转与顶栏菜单由 `web/src/components/layout/dirty-navigation-guard.tsx` 拦截（票 143）。文案必须写明关闭后将丢失（ADR-044）。
 
 ## 9. 反馈文案
 
@@ -157,7 +157,7 @@
 
 ## 12. 数字格式
 
-单一来源是 `web/src/lib/format.ts`，页面不得自写 `toFixed`、`toLocaleString`。括号里是对应的函数名。
+单一来源有两个：数字走格式化模块 `web/src/lib/format.ts`，时间走时间模块 `web/src/lib/time.tsx`。页面不得自写 `toFixed`、`toLocaleString`，也不得自己拼日期字符串。括号里是对应的函数名。
 
 | 场景 | 规则 |
 |---|---|
@@ -165,14 +165,17 @@
 | 计数、词元、TPM（看板指标卡） | ≥1,000 进位 `fmtCompactCount`：K 起、每档到「下一档 SI 值 ×10」才升级（10,000.00K → 10.00M），档内 2 位小数千分位（1,845.75K 不升 1.85M）；金额不进位（维护者 2026-12-08 口径） |
 | 图表轴 | 只有坐标轴允许 K / M / B 紧凑格式，只留整数（`fmtCount`） |
 | RPM | 2 位小数（`fmtRpm`） |
-| 百分比 | 1 位小数；`fmtPct` 收 0 至 1 的比例，`fmtPctPoint` 收已经是百分数的值 |
+| 百分比 | 1 位小数；`fmtPct` 收 0 至 1 的比例，`fmtPctPoint` 收已经是百分数的值；非零但不足 0.1% 的写 `<0.1%`，精确 0 写 `0.0%` |
 | 缓存命中率 | 缓 ÷（入 + 缓），口径见词表 §5 |
-| 金额（表格、汇总、指标卡） | 2 位小数（`fmtMoney`）；未配置显示「-」，不渲染 0 |
+| 金额（表格、汇总、指标卡） | 2 位小数并带千分位分组（`fmtMoney`），分组规则与计数同一套；未配置显示「-」，不渲染 0 |
+| 账本变动 | 正负号在货币符号之前，金额同 `fmtMoney` 分组（`fmtSignedMicro`） |
 | 单请求金额 | 最多 6 位小数，去掉末尾 0（`fmtMoneyExact`） |
 | 均值与汇总 | 2 位小数（`fmtMoneyAvg`） |
 | 单价 | 2 位小数；小于 0.01 时升到 4 位（`fmtPriceAmount`、`fmtPricePerM`、`fmtUnitPriceMicro`） |
 | 延迟 | 秒，2 位小数 |
 | 吞吐 | 1 位小数加 `t/s`（`fmtThroughputRate`）；100 及以上取整并千分位；不进位（日志表格与看板卡同源）；无法计算显示「-」 |
+| 时间 | 唯一写法 `yyyy-mm-dd hh:mm:ss`（`formatDateTime`，规范 9.2）；区间用「至」连接，看板副标题与各列表页选择器按钮共用 `timeWindowLabel`，不得另写斜杠格式 |
+| 缺失值 | 统一显示 `-`，不显示 0、空串、`NaN`、`null` |
 
 ## 13. 语义色与延迟分位色
 
@@ -228,7 +231,7 @@
 | Badge、StatusBadge | `web/src/components/ui/badge.tsx`、`web/src/components/ui/status-badge.tsx`（状态用 `StatusBadge`：tone 映射语义色，带文字加状态圆点） |
 | Card | `web/src/components/ui/card.tsx` |
 | PageHeader、PageShell | `web/src/components/layout/page-header.tsx`、`components/layout/app-shell.tsx` |
-| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar` |
+| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar`（入参 `filterCount`：传了才在 `<lg` 收起成一行「筛选（N）」开关，不传保持常显，见第 21 节 14.2 行，票 162） |
 | DataTable | `web/src/components/data-table.tsx`（`fill`、`rowHeight`、列设置） |
 | DataState | 没有统一的四态容器；空态与错误态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`（第 21 节） |
 | EmptyState、ErrorState、Skeleton | `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；`web/src/components/ui/empty.tsx`；`ui/skeleton.tsx` |
@@ -341,7 +344,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 | 10.4 保存按钮文案 | `保存` → `保存中…` → `已保存` | `保存` → `正在生效` → `已生效` / `这次没有生效` | 保存后要等基座网关下发确认；写「已保存」会让人以为已经生效（ADR-044） |
 | 14.4 超宽屏 | 加列或加栏，不拉宽控件；不给具体数值 | 外壳始终流式（内容区不写 `max-w-`）：内容列 = 主区域减两侧 32；限宽下沉到内容块：正文与说明 ≤ 40em、表单字段行与搜索框 ≤ 48em（`max-w-3xl`），表格、图表、看板吃满；指标卡 2/3/4/6 列（640/1024/1536） | 限宽是阅读体裁的约束，不是响应式的约束：WCAG 1.4.8 只管文本块；Atlassian/Carbon/Primer 也都把上限放在内容层。2560 下 1536 封顶会把搜索框拉成 2038px 长条，证明上限放错了层（票 113、ADR-055） |
 | 19.2 四态容器 | 最小集含 `DataState` | 维持 W12 的等价登记，不另建 `DataState` | 表格四态已收在 `DataTable` 一处，空态与错误态在 `governance/panel.tsx`；再建容器层会两套并存 |
-| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动 | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125，规范 15.3） |
+| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动。适用页面：上游渠道、连接密钥、用户、角色、审计日志、使用日志、公开模型、上游模型、上游进价、公开模型售价、缓存价（各自的工具条都走 `PageToolbar` 并传 `filterCount`） | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125、票 162，规范 15.3） |
 | 7.11 图标尺寸 | 四档 12（配 `text-xs`）、16（配 `text-sm` / `text-base`）、20（配 `text-lg` / `text-xl`）、24（配 `text-2xl` 及以上） | 图标取 `1em`，与同排文字同宽：`text-xs` 12 → 12、`text-sm` 14 → 14、`text-lg` 18 → 18；token 是 `--icon-size`，由原语给到图标 | 图标与文字同高同宽，看起来是同一行文字的一部分；按字号定尺寸省掉四档映射，换字号不用逐个改图标；调用点不再写 `h-3 w-3`（票 120） |
 
 规范 6.7 的列数上限（承载信息的数据列最多 6 列；序号列、勾选列与操作列是控制列，不计入）已是规范的默认值，不另登记。14.1 断点不登记项目档位：全站只用 Tailwind 默认五档，ADR-055 已撤回 ADR-054 的 `xxl`。
