@@ -36,8 +36,10 @@ import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
@@ -127,6 +129,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const typeValue = listState.filters.type;
   const status = listState.filters.status;
   const { offset, pageSize, sort } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const sortParam = serverSortParam(sort);
   // 状态命中数（票 103）：后端按状态分组、保留关键词与类型；与列表分开请求，不阻塞列表。
   const statusCounts = useFilterCounts({
@@ -168,7 +172,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const publicStateContext = useMemo<PublicStateContext>(
     () => ({
       canWrite: canPublicState,
-      upstreamEnabled: (upstreamId) => upstreamEnabledById.get(upstreamId) ?? false,
+      upstreamEnabled: (upstreamId: string) => upstreamEnabledById.get(upstreamId) ?? false,
     }),
     [canPublicState, upstreamEnabledById],
   );
@@ -374,67 +378,77 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               sticky: "right",
               hideable: false,
               // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
-              cell: (row: UpstreamModel) => (
-                <div className="flex gap-1">
-                  <ActionButton
-                    action="edit"
-                    size="sm"
-                    onClick={() => setDrawer({ open: true, initial: row })}
-                  >
-                    编辑
-                  </ActionButton>
-                  {row.enabled ? (
+              cell: (row: UpstreamModel) => {
+                // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+                const deleting = del.isPending && del.variables === row.id;
+                return (
+                  <div className="flex gap-1">
                     <ActionButton
-                      action="disable"
+                      action="edit"
                       size="sm"
-                      onClick={() =>
-                        availability.mutate({
-                          id: row.id,
-                          action: "disable",
-                          ...(row.version !== undefined ? { version: row.version } : {}),
-                        })
-                      }
+                      onClick={() => setDrawer({ open: true, initial: row })}
                     >
-                      关闭
+                      编辑
                     </ActionButton>
-                  ) : (
-                    <ActionButton
-                      action="enable"
-                      size="sm"
-                      onClick={() =>
-                        availability.mutate({
-                          id: row.id,
-                          action: "enable",
-                          ...(row.version !== undefined ? { version: row.version } : {}),
-                        })
-                      }
-                    >
-                      启用
-                    </ActionButton>
-                  )}
-                  {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
+                    {row.enabled ? (
+                      <ActionButton
+                        action="disable"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "disable",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        关闭
+                      </ActionButton>
+                    ) : (
+                      <ActionButton
+                        action="enable"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "enable",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        启用
+                      </ActionButton>
+                    )}
+                    {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
               单次规则删除；命中周期窗口时后端只跳过本窗口并保留周期规则。
               ticket 11：设置冷却收进编辑抽屉，行内只保留「解除」快捷入口。 */}
-                  {isCooling(row) ? (
+                    {isCooling(row) ? (
+                      <ActionButton
+                        action="releaseCooldown"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "release",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        解除
+                      </ActionButton>
+                    ) : null}
                     <ActionButton
-                      action="releaseCooldown"
+                      action="delete"
                       size="sm"
-                      onClick={() =>
-                        availability.mutate({
-                          id: row.id,
-                          action: "release",
-                          ...(row.version !== undefined ? { version: row.version } : {}),
-                        })
-                      }
+                      disabled={deleting}
+                      title={pendingTitle(deleting)}
+                      onClick={() => del.mutate(row.id)}
                     >
-                      解除
+                      {pendingLabel(deleting, "删除")}
                     </ActionButton>
-                  ) : null}
-                  <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
-                    删除
-                  </ActionButton>
-                </div>
-              ),
+                  </div>
+                );
+              },
             } as ModelColumn<UpstreamModel>,
           ]
         : []),
@@ -444,7 +458,9 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     availability.mutate,
     canCost,
     canWrite,
+    del.isPending,
     del.mutate,
+    del.variables,
     periodicRules,
     publicState.mutate,
     publicState.isPending,
@@ -463,6 +479,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     );
   };
 
+  // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
+  const runningBatch = batch.isPending ? batch.variables?.action : undefined;
   // W4-H：「同步 models.dev」是常驻工具条动作（不依赖勾选），与批量按钮并存。
   const toolbarEnd = canWrite ? (
     <>
@@ -475,17 +493,19 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             action="enable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
           >
-            批量启用
+            {pendingLabel(runningBatch === "enable", "批量启用")}
           </ActionButton>
           <ActionButton
             action="disable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
           >
-            批量关闭
+            {pendingLabel(runningBatch === "disable", "批量关闭")}
           </ActionButton>
           {/* 票 83：批量公开/隐藏与启用互相独立，只对当前页选中的行生效（要按行状态判定）。 */}
           {canPublicState ? (
@@ -505,14 +525,16 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
           >
-            批量删除
+            {pendingLabel(runningBatch === "delete", "批量删除")}
           </ActionButton>
           <Button
             variant="ghost"
             size="sm"
             disabled={batch.isPending}
+            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
           >
             <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
@@ -575,6 +597,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         {ENABLE_SEMANTICS_NOTE}
       </p>
       <ModelsTable<UpstreamModel>
+        filterCount={activeTags.length}
         fill
         columns={columns}
         rows={rows}
@@ -585,6 +608,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
+        focusRow={(row) => row.id === focusId}
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}
@@ -621,8 +645,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           searchPlaceholder: "搜索模型名或上游",
           hasActiveFilters:
             search.trim() !== "" || typeValue !== SELECT_ALL_VALUE || status !== "all",
-          onOffsetChange: (nextOffset) =>
-            listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
           onPageSizeChange: listState.setPageSize,
         }}
         toolbarEnd={toolbarEnd}

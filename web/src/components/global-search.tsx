@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -15,7 +15,13 @@ import {
 } from "@/components/ui/command";
 import { roleLabel } from "@/components/governance/roles";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { composePaletteGroups, type PaletteGroup, type SearchHit } from "@/lib/command-palette";
+import {
+  composePaletteGroups,
+  paletteObjectPath,
+  paletteShortcut,
+  type PaletteGroup,
+  type SearchHit,
+} from "@/lib/command-palette";
 import { controlPlane } from "@/lib/control-plane";
 import { usePermissions } from "@/lib/permissions";
 import { fetchRoles } from "@/lib/roles";
@@ -67,22 +73,32 @@ export function PaletteGroupList({
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const { can } = usePermissions();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const hotkey = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
-      if (!hotkey) return;
+      // 规范 8.1：⌘K / Ctrl+K 开关面板，/ 打开面板并聚焦搜索（输入框里按 / 不抢）。
+      const action = paletteShortcut(event, event.target as HTMLElement | null);
+      if (action === null) return;
       event.preventDefault();
-      setOpen((prev) => !prev);
+      if (action === "toggle") setOpen((prev) => !prev);
+      else setOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
-    if (!open) setQuery("");
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    // 打开就把焦点落到搜索框（/ 键的意义所在）：Radix 的自动聚焦落在弹层容器上，
+    // 打字进的是容器，这里显式落一次。
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
   }, [open]);
 
   // 只在打开时拉取；与页面共享同一组 queryKey，打开即命中缓存。
@@ -129,8 +145,9 @@ export function GlobalSearch() {
   const loading = queries.some((query) => query.isPending && query.isEnabled);
   const failed = queries.find((query) => query.isEnabled && query.isError);
 
-  // 「动作」一组排在最前（命令面板惯例）：回车直接执行，跳页用各列表页认识的 ?new=1。
-  // 无权限的动作在 paletteActions 里就过滤掉，整组为空时不渲染（规范 7.10）。
+  // 动作、运维、跳到页面三组排在最前（命令面板惯例，票 153）：回车直接执行；
+  // 新建用各列表页认识的 ?new=1，运维动作落到该动作所在的页签。
+  // 无权限的条目在 composePaletteGroups 里就过滤掉，整组为空时不渲染（规范 7.10）。
   const groups = composePaletteGroups(query, can, [
     {
       heading: "上游",
@@ -139,7 +156,7 @@ export function GlobalSearch() {
             id: "upstream-" + row.id,
             label: row.name,
             detail: row.base_url,
-            path: "/upstreams/" + row.id,
+            path: paletteObjectPath.upstream(row.id),
             keywords: [row.name, row.alias, row.base_url, row.api_style].filter(Boolean).join(" "),
           }))
         : [],
@@ -151,7 +168,7 @@ export function GlobalSearch() {
             id: "upstream-model-" + row.id,
             label: row.name,
             detail: [row.upstream_name, row.model_type].filter(Boolean).join(" · "),
-            path: "/models?tab=upstream",
+            path: paletteObjectPath.upstreamModel(row.id),
             keywords: [row.name, row.upstream_name, row.model_type].filter(Boolean).join(" "),
           }))
         : [],
@@ -163,7 +180,7 @@ export function GlobalSearch() {
             id: "public-model-" + row.id,
             label: row.name,
             detail: row.routing_mode,
-            path: "/models?tab=public",
+            path: paletteObjectPath.publicModel(row.id, can("public_models:write")),
             keywords: [row.name, row.routing_mode, row.note].filter(Boolean).join(" "),
           }))
         : [],
@@ -175,7 +192,7 @@ export function GlobalSearch() {
             id: "api-key-" + row.id,
             label: row.mask,
             detail: [row.key_suffix, row.status].filter(Boolean).join(" · "),
-            path: "/client-keys",
+            path: paletteObjectPath.clientKey(row.id),
             keywords: [row.mask, row.key_suffix, row.user_id, row.status].filter(Boolean).join(" "),
           }))
         : [],
@@ -187,7 +204,7 @@ export function GlobalSearch() {
             id: "user-" + row.id,
             label: row.name,
             detail: [row.username, roleLabel(row.role)].filter(Boolean).join(" · "),
-            path: "/users",
+            path: paletteObjectPath.user(row.id),
             keywords: [row.name, row.username, row.role].filter(Boolean).join(" "),
           }))
         : [],
@@ -199,8 +216,8 @@ export function GlobalSearch() {
             id: "role-" + row.id,
             label: row.name,
             detail: [row.key, row.member_count + " 名成员"].filter(Boolean).join(" · "),
-            // W10 票62：角色管理并进用户管理的角色页签，搜索结果直接落到那个页签。
-            path: "/users?tab=roles",
+            // W10 票62：角色管理并进用户管理的角色页签。
+            path: paletteObjectPath.role(row.id),
             keywords: [row.name, row.key, row.description].filter(Boolean).join(" "),
           }))
         : [],
@@ -232,10 +249,11 @@ export function GlobalSearch() {
         <DialogContent className="overflow-hidden p-0">
           <DialogTitle className="sr-only">全局搜索</DialogTitle>
           <DialogDescription className="sr-only">
-            搜索上游、模型、连接密钥、用户与角色，或执行新建动作；↑↓ 选择，回车执行。
+            搜索上游、模型、连接密钥、用户与角色，或执行动作、跳到页面；↑↓ 选择，回车执行。
           </DialogDescription>
           <Command shouldFilter={false}>
             <CommandInput
+              ref={inputRef}
               placeholder="搜索上游 / 模型 / 连接密钥 / 用户 / 角色，或执行动作…"
               value={query}
               onValueChange={setQuery}

@@ -14,6 +14,7 @@ import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtMs } from "@/lib/format";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { ACTION_ICONS } from "@/lib/icons";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
 import { controlPlane } from "@/lib/control-plane";
@@ -24,6 +25,7 @@ import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/sav
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ApiKey } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
@@ -51,6 +53,8 @@ export function ClientKeysPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("apikeys:write");
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
 
   // 票 93（规范 6.7 / 13）：搜索、状态筛选、排序、页码、每页条数都进 URL。
   const listState = useListUrlState({
@@ -200,12 +204,15 @@ export function ClientKeysPage() {
         if (!canWrite) return <span className="text-2xs text-faint">只读</span>;
         const key = cell.row.original;
         const active = key.status === "active";
+        // 票 138：删除没有确认框（规范 10.3 单条删除口径），提交中必须禁用，否则连点发两次写请求。
+        const deleting = deleteKey.isPending && deleteKey.variables === key.id;
         return (
           <div className="flex items-center gap-1.5">
             <ActionButton
               action={active ? "disable" : "enable"}
               size="sm"
               disabled={setStatus.isPending}
+              title={pendingTitle(setStatus.isPending)}
               onClick={() =>
                 setStatus.mutate({
                   keyId: key.id,
@@ -222,8 +229,14 @@ export function ClientKeysPage() {
             <ActionButton action="resetKey" size="sm" onClick={() => setResetTarget(key)}>
               重置
             </ActionButton>
-            <ActionButton action="delete" size="sm" onClick={() => deleteKey.mutate(key.id)}>
-              删除
+            <ActionButton
+              action="delete"
+              size="sm"
+              disabled={deleting}
+              title={pendingTitle(deleting)}
+              onClick={() => deleteKey.mutate(key.id)}
+            >
+              {pendingLabel(deleting, "删除")}
             </ActionButton>
           </div>
         );
@@ -295,9 +308,11 @@ export function ClientKeysPage() {
       ) : null}
 
       <DataTable
+        filterCount={activeTags.length}
         fill
         columns={columns}
         data={qKeys.data?.items ?? []}
+        focusRow={(row) => row.id === focusId}
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}

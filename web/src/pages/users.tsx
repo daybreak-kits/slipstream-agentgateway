@@ -175,6 +175,7 @@ export function UsersPage() {
             canDelete={canDelete}
             canReadLedger={canReadLedger}
             loading={tree.isPending}
+            refreshing={tree.isFetching}
             onChanged={invalidateShared}
           />
         )}

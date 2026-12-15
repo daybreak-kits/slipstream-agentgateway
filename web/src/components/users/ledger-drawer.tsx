@@ -3,7 +3,13 @@ import { useState } from "react";
 
 import { fmtMoney, fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
-import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import { isTimeoutError } from "@/lib/control-plane/errors";
+import {
+  SAVE_UNCERTAIN_TEXT,
+  SAVE_UNCERTAIN_TITLE,
+  announceSaveApplied,
+  announceSaveFailed,
+} from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { KIND_LABEL, KIND_TONE, LEDGER_KINDS } from "@/components/governance/ledger-meta";
 import type { LedgerEntry } from "@/components/governance/types";
@@ -81,15 +87,26 @@ function RefundDialog({
     },
     onError: (error) => announceSaveFailed(error),
   });
+  // 退款是非幂等写：超时代表结果不确定，不能写「没有生效」，也不能直接重试（票 141）。
+  const uncertain = isTimeoutError(refund.error);
+  const closeAndRefresh = () => {
+    if (refund.error !== null) {
+      refund.reset();
+      void qc.invalidateQueries({ queryKey: ["user-ledger", userId] });
+      void qc.invalidateQueries({ queryKey: ["admin-users-list"] });
+      void qc.invalidateQueries({ queryKey: ["admin-user-tree"] });
+    }
+    onClose();
+  };
   const guard = useDialogDraftGuard({
     dirty: amount !== "" || note !== "",
-    onClose,
+    onClose: closeAndRefresh,
     description: "退款弹窗里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
   const submit = () => {
     setTouched(true);
-    if (amountMicro === null || refund.isPending) return;
+    if (amountMicro === null || refund.isPending || uncertain) return;
     refund.mutate(amountMicro);
   };
 
@@ -101,7 +118,11 @@ function RefundDialog({
           if (!next) guard.requestClose();
         }}
       >
-        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={refund.isPending}>
+        <DialogContent
+          className="max-w-md"
+          onSubmit={submit}
+          submitDisabled={refund.isPending || uncertain}
+        >
           <DialogHeader>
             <DialogTitle>退款 · {userName}</DialogTitle>
             <DialogDescription>
@@ -111,8 +132,12 @@ function RefundDialog({
 
           <div className="space-y-3">
             {refund.error !== null && (
-              <Alert variant="destructive">
-                <span>{refund.error.message}</span>
+              <Alert variant={uncertain ? "warning" : "destructive"}>
+                <span>
+                  {uncertain
+                    ? SAVE_UNCERTAIN_TITLE + "，" + SAVE_UNCERTAIN_TEXT
+                    : refund.error.message}
+                </span>
               </Alert>
             )}
 
@@ -150,7 +175,15 @@ function RefundDialog({
             <Button variant="secondary" onClick={guard.requestClose} disabled={refund.isPending}>
               取消
             </Button>
-            <Button onClick={submit} disabled={refund.isPending || amountMicro === null}>
+            <Button
+              onClick={submit}
+              disabled={refund.isPending || amountMicro === null || uncertain}
+              title={
+                uncertain
+                  ? "上次提交超时：先关闭窗口刷新账本，核对余额与流水后再决定是否重试"
+                  : undefined
+              }
+            >
               {refund.isPending ? "退款中…" : "确认退款"}
             </Button>
           </DialogFooter>

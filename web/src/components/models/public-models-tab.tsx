@@ -29,20 +29,17 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
-import {
-  FilterTags,
-  currentFilterSentence,
-  filterEmptyDescription,
-  type FilterTag,
-} from "@/components/ui/filter-tags";
+import { FilterTags, currentFilterSentence, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { fmtInt, fmtPriceAmount } from "@/lib/format";
@@ -95,6 +92,8 @@ export function PublicModelsTab() {
   /** 状态筛选同时作用于手工组与自动组（后端 enabled 参数，不在前端本地过滤）。 */
   const enabledFilter = status === "all" ? undefined : status === "enabled";
   const { offset, pageSize, sort } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   // 自动注册组默认折叠；搜索时由 autoGroupExpanded 强制展开，不受这个开关影响。
   const [autoExpandedByUser, setAutoExpandedByUser] = useState(false);
   const sortParam = serverSortParam(sort);
@@ -191,7 +190,6 @@ export function PublicModelsTab() {
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
-
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
@@ -209,59 +207,67 @@ export function PublicModelsTab() {
   // 行内动作（主表操作列与自动注册组共用一份）：复制公开名 + 编辑 + 关闭/启用 + 删除。
   // ADR-025：编辑+成员合并为整页编辑器入口；启停按钮的颜色/图标/文字已经表达状态（票82 不加徽章）。
   const publicModelActions = useCallback(
-    (row: PublicModel) => (
-      <div className="flex gap-1">
-        <ActionButton
-          action="copy"
-          size="sm"
-          aria-label={"复制公开名 " + row.name}
-          title="复制公开名"
-          onClick={() => void copyText(row.name)}
-        >
-          复制
-        </ActionButton>
-        <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
-          编辑
-        </ActionButton>
-        {row.enabled ? (
+    (row: PublicModel) => {
+      // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+      const deleting = del.isPending && del.variables === row.id;
+      return (
+        <div className="flex gap-1">
           <ActionButton
-            action="disable"
+            action="copy"
             size="sm"
-            onClick={() =>
-              availability.mutate({
-                id: row.id,
-                action: "disable",
-                ...(row.version !== undefined ? { version: row.version } : {}),
-              })
-            }
+            aria-label={"复制公开名 " + row.name}
+            title="复制公开名"
+            onClick={() => void copyText(row.name)}
           >
-            关闭
+            复制
           </ActionButton>
-        ) : (
+          <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
+            编辑
+          </ActionButton>
+          {row.enabled ? (
+            <ActionButton
+              action="disable"
+              size="sm"
+              onClick={() =>
+                availability.mutate({
+                  id: row.id,
+                  action: "disable",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })
+              }
+            >
+              关闭
+            </ActionButton>
+          ) : (
+            <ActionButton
+              action="enable"
+              size="sm"
+              onClick={() =>
+                availability.mutate({
+                  id: row.id,
+                  action: "enable",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })
+              }
+            >
+              启用
+            </ActionButton>
+          )}
           <ActionButton
-            action="enable"
+            action="delete"
             size="sm"
-            onClick={() =>
-              availability.mutate({
-                id: row.id,
-                action: "enable",
-                ...(row.version !== undefined ? { version: row.version } : {}),
-              })
-            }
+            disabled={deleting}
+            title={pendingTitle(deleting)}
+            onClick={() => del.mutate(row.id)}
           >
-            启用
+            {pendingLabel(deleting, "删除")}
           </ActionButton>
-        )}
-        <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
-          删除
-        </ActionButton>
-      </div>
-    ),
-    [availability.mutate, del.mutate, openEditor],
+        </div>
+      );
+    },
+    [availability.mutate, del.isPending, del.mutate, del.variables, openEditor],
   );
 
-  // 列定义挂在 useMemo 上（票 148）：ModelsTable 拿 columns 当依赖算可见列，
-  // 每次渲染新建数组会连带整表列设置重算。依赖只有勾选、权限、价格与稳定的行内动作。
   const columns = useMemo<ModelColumn<PublicModel>[]>(() => {
     const toggleRow = (id: string) => {
       setSelected((prev) => {
@@ -477,6 +483,8 @@ export function PublicModelsTab() {
     );
   };
 
+  // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
+  const runningBatch = batch.isPending ? batch.variables?.action : undefined;
   const toolbarEnd = canWrite ? (
     <>
       {selected.size > 0 ? (
@@ -488,29 +496,33 @@ export function PublicModelsTab() {
             action="enable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
           >
-            批量启用
+            {pendingLabel(runningBatch === "enable", "批量启用")}
           </ActionButton>
           <ActionButton
             action="disable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
           >
-            批量关闭
+            {pendingLabel(runningBatch === "disable", "批量关闭")}
           </ActionButton>
           <ActionButton
             action="delete"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
           >
-            批量删除
+            {pendingLabel(runningBatch === "delete", "批量删除")}
           </ActionButton>
           <Button
             variant="ghost"
             size="sm"
             disabled={batch.isPending}
+            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
           >
             <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
@@ -549,6 +561,7 @@ export function PublicModelsTab() {
           组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
       <div className="flex min-h-64 flex-1 flex-col">
         <ModelsTable<PublicModel>
+          filterCount={activeTags.length}
           fill
           columns={columns}
           rows={rows}
@@ -559,6 +572,7 @@ export function PublicModelsTab() {
           onRetry={() => void q.refetch()}
           // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
           rowTone={modelRowTone}
+          focusRow={(row) => row.id === focusId}
           storageKey="slipstream.cols.models.public"
           searchText={search}
           onSearchChange={(value) => listState.setFilter("q", value)}

@@ -99,12 +99,14 @@ function RevisionDetailDrawer({
   const rollbackBlock = row ? revisionRollbackBlock(row) : null;
   const targetId = row?.id ?? "";
 
+  // 回滚后重读修订列表与配置状态；超时的「刷新核对」也用它。
+  const refreshRevisions = () => {
+    void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
+    void queryClient.invalidateQueries({ queryKey: ["config-status"] });
+  };
   const rollback = useMutation({
     mutationFn: (revisionId: string) => controlPlane.config.rollback(revisionId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
-      void queryClient.invalidateQueries({ queryKey: ["config-status"] });
-    },
+    onSuccess: refreshRevisions,
   });
   const rollbackFeedback = useSaveFeedback(rollback, {
     idleButtonLabel: "回滚到此版本",
@@ -242,7 +244,12 @@ function RevisionDetailDrawer({
                 <Button
                   variant="danger"
                   size="sm"
-                  disabled={!canRollback || rollback.isPending}
+                  disabled={!canRollback || rollback.isPending || rollbackFeedback.locked}
+                  title={
+                    rollbackFeedback.locked
+                      ? "请求超时后先点「刷新核对」，确认这次回滚有没有生效"
+                      : undefined
+                  }
                   onClick={() => setConfirmOpen(true)}
                 >
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> {rollbackFeedback.buttonLabel}
@@ -252,7 +259,7 @@ function RevisionDetailDrawer({
               <p className="text-2xs text-faint">
                 回滚会按这个版本的内容重新下发，并生成新版本留档；不会原地改历史。
               </p>
-              <SaveFeedback feedback={rollbackFeedback} />
+              <SaveFeedback feedback={rollbackFeedback} onReload={refreshRevisions} />
             </section>
           )}
         </div>
