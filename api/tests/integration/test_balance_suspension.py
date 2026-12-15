@@ -102,6 +102,7 @@ def test_topup_back_over_the_line_restores_the_key(client, engine_and_sessionmak
     topped = client.post(
         "/api/v1/users/usr_below/balance",
         json={"amount_micro": 2, "note": "back over the line"},
+        headers={"Idempotency-Key": "test-topup-back-over"},
     )
     assert topped.status_code == 200, topped.text
     assert topped.json()["balance_after_micro"] == 10_001

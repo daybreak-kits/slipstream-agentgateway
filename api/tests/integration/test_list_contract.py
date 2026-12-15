@@ -207,7 +207,7 @@ def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
                     name="scoped-" + str(index),
                     created_at_ms=index,
                 )
-                for index in range(1, 4)
+                for index in range(1, 30)
             ]
             + [
                 UpstreamModelORM(
@@ -225,22 +225,29 @@ def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
     ).json()
     assert all(item["upstream_id"] == ids["upstream_id"] for item in scoped["items"])
     assert "other-1" not in _names(scoped)
-    # 面板的分页条与「已接入 N 个模型」都取这个 total：必须只数本上游。
-    assert scoped["total"] == len(scoped["items"]) == 4
+    # 面板的分页条与「已接入 N 个模型」都取这个 total：必须只数本上游（1 条种子 + 29 条）。
+    assert scoped["total"] == 30
 
-    page = client.get(
+    first = client.get(
         "/api/v1/upstream-models",
-        params={"upstream_id": ids["upstream_id"], "page_size": 2, "offset": 2},
+        params={"upstream_id": ids["upstream_id"], "page_size": 25},
     ).json()
-    assert page["total"] == 4
-    assert len(page["items"]) == 2
+    assert first["total"] == 30
+    assert len(first["items"]) == 25
 
     last = client.get(
         "/api/v1/upstream-models",
-        params={"upstream_id": ids["upstream_id"], "page_size": 2, "offset": 4},
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 25},
     ).json()
-    assert last["total"] == 4
-    assert last["items"] == []
+    assert last["total"] == 30
+    assert len(last["items"]) == 5
+    # 翻到最后一页之后是空的，页码不会越界返回数据。
+    beyond = client.get(
+        "/api/v1/upstream-models",
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 50},
+    ).json()
+    assert beyond["total"] == 30
+    assert beyond["items"] == []
 
 
 def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
@@ -489,7 +496,6 @@ def test_remaining_config_lists_share_the_envelope(client, engine_and_sessionmak
         "/api/v1/users",
         "/api/v1/my/models",
         "/api/v1/config/revisions",
-        "/api/v1/logs",
     ):
         response = client.get(path)
         assert response.status_code == 200, (path, response.text)
@@ -498,3 +504,18 @@ def test_remaining_config_lists_share_the_envelope(client, engine_and_sessionmak
         assert isinstance(body["items"], list), path
         assert isinstance(body["total"], int), path
         assert isinstance(body["total_capped"], bool), path
+
+
+def test_log_list_envelope_adds_the_status_counts(client, engine_and_sessionmaker):
+    """Ticket 147: the log page adds filter_counts to the shared envelope; nothing else moves.
+
+    The counts ride on the page so the console stops asking a second endpoint for
+    the same base total on every filter change.
+    """
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    body = client.get("/api/v1/logs").json()
+    assert set(body) == {"items", "total", "total_capped", "next_offset", "filter_counts"}
+    assert [group["key"] for group in body["filter_counts"]["groups"]] == ["status"]
+    counts = body["filter_counts"]["groups"][0]["counts"]
+    assert counts["__all__"] == body["total"]

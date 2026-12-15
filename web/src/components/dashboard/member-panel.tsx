@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import type { LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { fmtInt, fmtPct } from "@/lib/format";
@@ -7,6 +9,19 @@ import { cn } from "@/lib/utils";
 import { fmtMoney } from "./chart-format";
 import { seriesVar } from "./chart-theme";
 import type { TimeseriesMember, TrendMetric } from "./report-types";
+
+/**
+ * 成员行的下钻入口（W16 票 152）：行尾一个纯图标链接，跳到能筛到该成员的页面。
+ * 行本身仍是「隐藏/显示」开关，两个动作分开，不把导航塞进开关按钮里。
+ */
+export interface MemberDrilldown {
+  /** 入口的无障碍名（动词短语），后接成员名，如「在使用日志中查看 gpt-4」。 */
+  label: string;
+  /** 目标页图标（与 routes.ts 登记的页面图标同一个，侧栏认得出）。 */
+  icon: LucideIcon;
+  /** 成员 → 目标地址；null = 该成员没有目标（折叠成员、无权限、名称筛不准）。 */
+  hrefFor: (member: TimeseriesMember) => string | null;
+}
 
 interface MemberPanelProps {
   members: TimeseriesMember[];
@@ -17,6 +32,8 @@ interface MemberPanelProps {
   interactive?: boolean;
   onToggle: (id: string) => void;
   onShowAll: () => void;
+  /** 成员下钻入口；不给则只有隐藏/显示。 */
+  drilldown?: MemberDrilldown;
 }
 
 function memberValue(
@@ -48,6 +65,7 @@ export function MemberPanel({
   interactive = true,
   onToggle,
   onShowAll,
+  drilldown,
 }: MemberPanelProps) {
   // 成员序号先建 Map，避免每行 findIndex 的 O(n²)（F1 性能修）。
   const indexById = useMemo(
@@ -77,12 +95,7 @@ export function MemberPanel({
           </Button>
         )}
       </div>
-      <ul
-        className={cn(
-          "min-h-0 flex-1 space-y-0.5 pr-1",
-          scrollable && "overflow-y-auto",
-        )}
-      >
+      <ul className={cn("min-h-0 flex-1 space-y-0.5 pr-1", scrollable && "overflow-y-auto")}>
         {visible.map((member) => {
           const index = indexById.get(member.id) ?? 0;
           const isHidden = hidden.includes(member.id);
@@ -107,29 +120,44 @@ export function MemberPanel({
               </span>
             </>
           );
+          const href = drilldown?.hrefFor(member) ?? null;
+          const DrillIcon = drilldown?.icon;
+          const drillLink =
+            drilldown && href && DrillIcon ? (
+              <Link
+                to={href}
+                aria-label={`${drilldown.label}${member.label}`}
+                title={`${drilldown.label}${member.label}`}
+                className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-faint transition-colors hover:bg-surface-2 hover:text-body"
+              >
+                <DrillIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : null;
           if (!interactive) {
             return (
-              <li key={member.id}>
-                <div className="flex h-auto w-full items-start justify-start gap-1.5 px-1.5 py-1 text-left whitespace-normal">
+              <li key={member.id} className="flex items-start gap-0.5">
+                <div className="flex h-auto min-w-0 flex-1 items-start justify-start gap-1.5 px-1.5 py-1 text-left whitespace-normal">
                   {row}
                 </div>
+                {drillLink}
               </li>
             );
           }
           return (
-            <li key={member.id}>
+            <li key={member.id} className="flex items-start gap-0.5">
               <Button
                 variant="ghost"
                 onClick={() => onToggle(member.id)}
                 aria-pressed={!isHidden}
                 title={isHidden ? "点击显示该成员" : "点击隐藏该成员"}
                 className={cn(
-                  "h-auto w-full items-start justify-start gap-1.5 px-1.5 py-1 text-left font-normal whitespace-normal transition-opacity",
+                  "h-auto min-w-0 flex-1 items-start justify-start gap-1.5 px-1.5 py-1 text-left font-normal whitespace-normal transition-opacity",
                   isHidden && "opacity-40",
                 )}
               >
                 {row}
               </Button>
+              {drillLink}
             </li>
           );
         })}

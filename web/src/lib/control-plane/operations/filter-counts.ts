@@ -44,10 +44,3 @@ export interface UserFilterCountsQuery {
   role?: string;
   status?: string;
 }
-
-/** 日志：关键词与时间范围是其余筛选；状态与结果分类同属一个维度。 */
-export interface LogFilterCountsQuery {
-  query: string;
-  fromMs?: number;
-  toMs?: number;
-}

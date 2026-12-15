@@ -321,8 +321,10 @@ export function PriceTable<T>({
         jsonView
       ) : (
         <>
-          {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
-          <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
+          {/* 票 174（规范 6.2 判定第 5 步）：价目页签是一页多表，滚动收在页签内容区一处，
+              表体不再自带 table-responsive 的视口上限与纵向滚动，只保底 min-h-64；
+              横向滚动（TableWrap 的 overflow-x-auto）仍留在表格自身。 */}
+          <TableWrap className="min-h-64 rounded-lg border border-border bg-surface">
             <Table fixed={fixedLayout}>
               <THead>
                 <tr>

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { currencySymbol, fmtMoney, parseYuanToMicro } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -27,7 +28,7 @@ interface TopupDialogProps {
   submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
-  onSubmit: (values: { amountMicro: number; note: string }) => void;
+  onSubmit: (values: { amountMicro: number; note: string; idempotencyKey: string }) => void;
 }
 
 /** 充值（ADR-023：充值入口在用户管理）：金额按元输入，提交折成 micro，写入账本。 */
@@ -42,11 +43,14 @@ export function TopupDialog({
 }: TopupDialogProps) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  /** 每次打开算新的一轮：同一个金额重开弹框是另一笔充值，不能复用上一轮的键。 */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setAmount("");
     setNote("");
+    setRound((previous) => previous + 1);
   }, [open, userName]);
 
   const amountMicro = parseYuanToMicro(amount);
@@ -68,9 +72,12 @@ export function TopupDialog({
     description: "充值弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
+  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
+  const idempotencyKey = useIdempotencyKey(round + "|" + amountMicro + "|" + note.trim());
+
   const submit = () => {
     if (amountMicro === null) return;
-    onSubmit({ amountMicro, note: note.trim() });
+    onSubmit({ amountMicro, note: note.trim(), idempotencyKey });
   };
 
   return (

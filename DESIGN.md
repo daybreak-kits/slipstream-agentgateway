@@ -92,7 +92,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
-| 模型页「价目」页签 | 登记例外 | 三张表各自带分页，滚动收进 `data-slot="pricing-sections"` 容器，每段表体上限 `min(var(--table-responsive-max-height), 30vh)`（ADR-050） |
+| 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
 
 一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条固定一行、不横向滚动，放不下时文字截断并在悬停或键盘聚焦时显示完整页签名（规范 8.2）；`TabBar` 统一了页签页与运营设置、用户设置的子导航（ADR-053；W13 票 96 对齐）。
 
@@ -120,6 +120,7 @@
   - 余额调整的扣减（负数）（`web/src/components/users/balance-adjust-dialog.tsx`）：确认框写明余额流水只追加、不改写，写错只能再记一条反向调整冲正。正数入账不弹确认。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。
+  - 批量删除用户：说明写明条数与后果（软删除、余额与流水保留存档），输入「删除」二字才能确认；选中里只要有一个删不掉（根用户或有下级），整批都不删（`web/src/components/users/users-panel.tsx`，票 154）。
 - 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥与自定义角色（`web/src/pages/roles.tsx`）直接执行、无确认（行内入口）。2026-12-13 维护者裁定：这四类不升级普通确认，误点即生效的风险保留。
 - 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。页面注册的脏标记统一进共享通道（`web/src/lib/dirty-state.ts`），链接、刷新、浏览器后退与前进、程序化跳转与顶栏菜单由 `web/src/components/layout/dirty-navigation-guard.tsx` 拦截（票 143）。文案必须写明关闭后将丢失（ADR-044）。
 - 关掉一次性密钥弹窗会丢掉没复制下来的明文（创建用户的初始密码、重置连接密钥后的新明文），同样不属于业务操作确认：没点过「复制」时，关闭按钮、Esc、遮罩三条路径都先问「关闭后将无法再次查看这个密钥，确定关闭？」，复制成功过则直接关闭。与上一条共用 `useDialogDraftGuard`（`web/src/components/users/one-time-secret-dialog.tsx`）。
@@ -199,6 +200,8 @@
 
 权限键目录在后端：`api/src/l05_service/rbac.py` 的 `Permission(...)` 条目，共 38 个（2026-12-06 核对；分组是主数据 8、流量治理 4、治理 7、计费 6、用量 4、账号 8、模型试验 1），词表 §7 记的也是 38 个。前端没有集中的目录，各处直接写键名，经 `web/src/components/auth/require-permission.tsx` 与 `usePermissions().can(...)` 判断。
 
+一处入口可以由几个权限键共同决定：`routes.ts` 的 `PermissionSpec`（一个键，或一组键）表达「任一满足即放行」，判定只走 `permissionAllows(spec, can)` 这一个实现，路由守卫、侧栏、页签与命令面板同一口径；页面权限必须与页签权限同宽，不能出现进得了页签却进不了页面（票 155，规范 7.10）。
+
 ## 16. 目录映射与命名
 
 用规范 18.3 的默认命名。各层对应的目录：
@@ -260,6 +263,7 @@
 | RequiredMark、RequiredFieldsNote | `web/src/components/ui/field.tsx` | 必填标记与必填说明：`required` 字段标签后加星号，表单顶部统一写「* 为必填项」（规范 12） |
 | 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；默认每页 50（规范 6.7，公共件常量 `DEFAULT_LIST_PAGE_SIZE`，与后端默认一致）；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
 | 命令面板动作组 | `web/src/lib/command-palette.ts`、`web/src/components/global-search.tsx` | 命令面板最前一组「动作」，与各列表页页头的新建入口一一对应；没有权限的动作不渲染（规范 8.1、7.10） |
+| 详情页标题跟随 | `web/src/lib/detail-title.ts` | 详情页载入后把对象名递给外壳，顶栏标题成为「页面名 · 对象名」；新建态、加载中与卸载后回落到页面名（票 155，规范 8.2、13） |
 | 类型列短标签 | 通用做法（日志列表见 `web/src/components/logs/columns.tsx`；其余列表页同） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |
 | ConflictNotice | `web/src/components/ui/conflict-notice.tsx` | 409 版本冲突：说明并给「加载最新内容」 |
 | Alert | `web/src/components/ui/alert.tsx` | 页内提示条（错误、警示、信息） |
@@ -273,6 +277,7 @@
 | TimeRangePicker | `web/src/components/time-range-picker/time-range-picker.tsx` | 时间范围选择，带快捷项 |
 | GlobalSearch | `web/src/components/global-search.tsx` | 顶栏全局搜索（⌘K） |
 | NotificationCenter | `web/src/components/layout/notification-center.tsx` | 顶栏通知中心（第 7 节） |
+| ConfigRevisionLink | `web/src/components/layout/config-revision-link.tsx` | 配置版本入口：顶栏徽章与运营设置「最近一次下发」共用，可点并落到网关策略的配置版本页签，读中给骨架、无版本时显示「未知」但照样可点（票 155，规范 8.2、13） |
 | ErrorBoundary | `web/src/components/error-boundary.tsx` | 渲染错误兜底，按页重置 |
 | RouteFallback | `web/src/components/route-fallback.tsx` | 路由懒加载的加载态 |
 | RawJsonEditor | `web/src/components/governance/raw-json-editor.tsx` | 治理面板的原始 JSON 编辑 |
@@ -307,7 +312,7 @@
 | G-07 | 无统一四态容器。各表用 `DataTable` 的 `emptyDescription`（15 个文件）与 `emptyAction`；空态与错误态用 `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；加载态用 `web/src/components/ui/skeleton.tsx` | 等价做法 | 规范 19.2 的最小集没有 `DataState`，按 0.6 与第 21 节「19.2 最小集」登记为等价做法；不另建容器层 |
 | G-08 | `web/src/lib/design-tokens.test.ts`（describe「设计令牌：正文与次要文字达到 WCAG AA（规范 2.2 / 2.4）」「设计令牌：语义五档三件套（规范 2.3 / 2.4）」「设计令牌：控件边界与焦点环（规范 2.4 / 7.3 / 7.4）」），走 `frontend-test` 门禁 | 改写（票 91 按新取值重算对比度） | 浅深两主题各跑一遍：正文四档文字与语义五档文字对各自浅底 ≥4.5、语义图标色 ≥3、主按钮前景 ≥4.5、焦点环 ≥3、强边框叠在容器面上 ≥1.5；断言全绿，无基线文件 |
 | G-09 | `web/scripts/check-ui-foundation.mjs` 组「7. 数字与格式化单一来源（ticket 08）」，以及检查「DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零」 | 改写（读取路径与标签改指 DESIGN.md 第 12 节，断言内容不动） | 断言全绿，无基线文件；格式化单一来源是 `web/src/lib/format.ts`（第 12 节） |
-| G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 13 行 / 9 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型）。懒加载路由表与路由预取按 ADR-053 移到 `web/src/` 根目录（路由层，见第 16 节），`lib` 不再反向引用 `pages`，那 15 行登记随之删除。清单外新增即失败；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
+| G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 13 行 / 8 个文件登记在脚本的 `ALLOWED` 里：13 行 `lib` 反向引用 `components`（其中 7 行是纯类型；票 154 给 `save-feedback.tsx` 加了 `ui/button`，票 144 让 `use-dirty-guard.tsx` 那行消失）。懒加载路由表与路由预取按 ADR-053 移到 `web/src/` 根目录（路由层，见第 16 节），`lib` 不再反向引用 `pages`，那 15 行登记随之删除。清单外新增即失败；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
 | G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」 | 保留 | 断言全绿，无基线文件 |
 | G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（规范 8.2 / G-12：页签条固定一行）」与「Tabs 默认模式」的「页签条固定一行：不换行、不横向滚动」「页签文字单行截断、完整页签名走 title」，走 `frontend-test` 门禁 | 改写（票 91 把页签条从换行改成固定一行；票 96 把运营设置、用户设置的子导航也收进 `TabBar`） | 断言全绿 |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |

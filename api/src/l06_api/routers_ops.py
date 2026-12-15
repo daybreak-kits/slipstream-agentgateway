@@ -73,9 +73,35 @@ router = APIRouter(tags=["ops"])
 # ---------------------------------------------------------------- logs
 
 
+class LogListEnvelope(ListEnvelope[LogItemOut]):
+    """Usage log page plus the status control's hit counts (ticket 147).
+
+    The counts ride on the page so one filter change measures its base once.
+    With no status/result condition in the request, the page's own capped count
+    IS that base and the numbers here are measured from it; a request that picks
+    a status option answers two questions with two different bases (its own
+    total, and every option's only-this-option number), which is inherent.
+    """
+
+    filter_counts: FilterCountsOut
+
+
+def _log_counts_out(counts: log_search.LogStatusCounts | None) -> FilterCountsOut:
+    """Wire shape of the status control counts; unknown (capped) is empty groups."""
+    if counts is None:
+        return FilterCountsOut(groups=[])
+    return FilterCountsOut(
+        groups=[
+            FilterCountGroupOut(
+                key="status", counts=filter_counts_payload(counts.total, counts.by_option)
+            )
+        ]
+    )
+
+
 # Below this generation window the upstream buffered the whole answer and
 # flushed it at once; 152 tokens / 5ms would read as a fake 30k t/s. Old UI rule.
-@router.get("/api/v1/logs", response_model=ListEnvelope[LogItemOut])
+@router.get("/api/v1/logs", response_model=LogListEnvelope)
 def search_logs(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("logs:read")),
@@ -89,7 +115,7 @@ def search_logs(
     result_kind: str = "",
     page_size: int = 50,
     offset: int = 0,
-) -> ListEnvelope[LogItemOut]:
+) -> LogListEnvelope:
     """Log search with field tokens + free-text keyword (all AND-combined).
 
     Tokens: model:x upstream:x user:x key:x status:200|4xx|5xx
@@ -130,43 +156,9 @@ def search_logs(
         off=off,
         result_kind=result_kind,
     )
-    return ListEnvelope(
-        **envelope(page.items, count=page.count, has_more=page.has_more, limit=limit, offset=off)
-    )
-
-
-@router.get("/api/v1/logs/filter-counts", response_model=FilterCountsOut)
-def log_filter_counts(
-    session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("logs:read")),
-    query: str = "",
-    q: str = "",
-    from_ms: int = 0,
-    to_ms: int = 0,
-) -> FilterCountsOut:
-    """Per-option hit counts for the log status control (W13 ticket 103).
-
-    Response status and result class are one dimension in the console, so both of
-    their query conditions are dropped while the keyword, the window and the
-    visibility scope stay applied. The usage-event table is the reference big
-    table: once its total hits the 10000 cap the numbers are not measured and
-    groups is empty, so the console hides them instead of showing a zero it did
-    not measure (spec 6.7). The error/ok numbers use the same predicate as the
-    list's has_error filter and the row field (W13 ticket 101), so they agree
-    with what the list returns for has_error true/false.
-    """
-    query = " ".join(part for part in (query, q) if part).strip()
-    counts = log_search.status_filter_counts(
-        session, principal, query=query, from_ms=from_ms, to_ms=to_ms
-    )
-    if counts is None:
-        return FilterCountsOut(groups=[])
-    return FilterCountsOut(
-        groups=[
-            FilterCountGroupOut(
-                key="status", counts=filter_counts_payload(counts.total, counts.by_option)
-            )
-        ]
+    return LogListEnvelope(
+        **envelope(page.items, count=page.count, has_more=page.has_more, limit=limit, offset=off),
+        filter_counts=_log_counts_out(page.status_counts),
     )
 
 

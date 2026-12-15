@@ -1,6 +1,6 @@
 """The daily status notice store (W6 ticket 08).
 
-The daily job (``l07_jobs.status_notice``) computes the raw check results --
+The daily job (``l07_jobs.status_check``) computes the raw check results --
 config artifact hash vs the data-plane running hash, backend version vs the web
 build version -- and hands them to :func:`apply_check_result`; this module owns
 what an operator actually sees: which problems are currently active, whether a

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Layers, ScrollText } from "lucide-react";
 import { BarChart, LineChart } from "echarts/charts";
 import { AxisPointerComponent, GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
@@ -16,7 +17,8 @@ import { seriesVar, useChartPalette } from "./chart-theme";
 import { EChart } from "./echart";
 import { FlowChart } from "./flow-chart";
 import { useReportsFlow } from "./use-reports";
-import { MemberPanel } from "./member-panel";
+import { memberDrilldownPath } from "./drilldown";
+import { MemberPanel, type MemberDrilldown } from "./member-panel";
 import { RAIL_SPLIT, RAIL_WIDTH } from "./rail";
 import { buildTrendSeries } from "./trend-series";
 import {
@@ -26,6 +28,7 @@ import {
   availableTrendMetrics,
   resolveTrendMetric,
   type ChartView,
+  type TimeseriesMember,
   type TimeseriesReport,
   type TrendDimension,
   type TrendMetric,
@@ -260,6 +263,18 @@ export function TrendPanel({
   const [fullNodeCount, setFullNodeCount] = useState(0);
   const windowKey = timeWindowKey(window).join("|");
 
+  // 成员行下钻（W16 票 152）：维度决定落到哪个页面。公开模型与上游渠道落到使用日志的
+  // model/upstream 筛选，上游模型落到模型管理页的上游模型页签（日志页的 upstream 指渠道，
+  // 筛不到上游模型的行情）；无目标页读权限、或成员是折叠出来的「其他」时不给入口。
+  const memberDrilldown = useMemo<MemberDrilldown>(() => {
+    const hrefFor = (member: TimeseriesMember) =>
+      memberDrilldownPath(member, dimension, { window, can });
+    // 图标与 routes.ts 登记的页面图标同一个（使用日志 ScrollText、模型管理 Layers）。
+    return dimension === "upstream"
+      ? { label: "在模型管理中查看", icon: Layers, hrefFor }
+      : { label: "在使用日志中查看", icon: ScrollText, hrefFor };
+  }, [dimension, window, can]);
+
   // 换维度/区间后成员集合、分流轴的隐藏集合与搜索状态都没有意义，一并重置。
   useEffect(() => {
     setHidden([]);
@@ -446,6 +461,7 @@ export function TrendPanel({
                 interactive={effectiveMetric !== "money"}
                 onToggle={toggleMember}
                 onShowAll={() => setHidden([])}
+                drilldown={memberDrilldown}
               />
             </div>
           )}

@@ -7,6 +7,7 @@ import {
   modelRowTone,
   modelStatusKind,
   useAvailabilityMutation,
+  useBatchMutation,
 } from "@/components/models/availability";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
@@ -17,6 +18,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
@@ -28,6 +30,7 @@ import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
+import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
 import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
 import { serverSortParam } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -67,9 +70,10 @@ export function UpstreamModelsPanel({
   const qc = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("upstream_models:write");
-  // 票 83：这里的勾选只服务「公开状态」批量切换，所以按 public_models:write 显形
-  // （动作权限与上游模型启用权限互相独立，别让无权者看到可点的批量控件）。
+  // 票 83：公开状态的读写权限是 public_models:write，与上游模型启用权限互相独立。
   const canPublicState = can("public_models:write");
+  // 票 134：勾选列同时服务两类批量，任一权限可写就显形；批量条里的按钮各按自己的键显形。
+  const batchPerms = modelsPanelBatch(canWrite, canPublicState);
   const canCost = can("billing:cost");
   // 票 133（规范 6.7 / 13）：搜索、排序、页码与每页条数都进 URL，刷新与分享后还原同一视图；
   // 列表口径与模型管理页上游模型页签一致（服务端分页，页面只拿当前页）。
@@ -113,7 +117,11 @@ export function UpstreamModelsPanel({
     canWrite: canPublicState,
     upstreamEnabled: (upstreamId) => (upstreamId === upstream.id ? upstream.enabled : false),
   };
+  // 票 134：批量启用/关闭/删除走上游模型批量端点（后端已有，无需改动）。
+  const batch = useBatchMutation("upstream");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 批量删除不可逆（ADR-053 / 规范 10.3）：先确认并写明条数与「整批不删」。
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
   // 稳定引用：TanStack Table 行模型 memo 依赖 data 引用（见 DataTable 注释）。
   // 票 133：rows 就是后端返回的当前页，不再本地按 upstream_id 过滤（过滤已交给请求）。
@@ -176,8 +184,26 @@ export function UpstreamModelsPanel({
     ),
   };
 
+  // 票 134：批量只作用当前页的选中项（票 133 的服务端分页），翻页后不跨页带入。
+  const selectedIds = selectedRows.map((row) => row.id);
+  const runBatch = (action: "enable" | "disable" | "delete") => {
+    // 勾选只在成功后清：批量删除被拒（409，整批不删）时留着勾选，去掉删不掉的行再提交。
+    batch.mutate(
+      { ids: selectedIds, action },
+      {
+        onSuccess: () => {
+          setSelected(new Set());
+          // 上游详情的模型计数/引用数跟着变。
+          void qc.invalidateQueries({ queryKey: ["upstream", upstream.id] });
+        },
+      },
+    );
+  };
+  // 票 138：提交中禁用并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
+  const runningBatch = batch.isPending ? batch.variables?.action : undefined;
+
   const columns: ColumnDef<UpstreamModel, unknown>[] = [
-    ...(canPublicState ? [selectColumn] : []),
+    ...(batchPerms.showSelection ? [selectColumn] : []),
     {
       accessorKey: "name",
       header: "上游模型",
@@ -366,19 +392,62 @@ export function UpstreamModelsPanel({
         ) : null}
       </div>
 
-      {canPublicState && selectedRows.length > 0 ? (
+      {/* 票 134：批量条只在有选中行时出现；两类批量各按自己的权限键显形。 */}
+      {batchPerms.showSelection && selectedRows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
           <span className="text-2xs text-faint">
-            已选 <span className="tnum font-medium text-title">{selectedRows.length}</span>
+            已选 <span className="tnum font-medium text-title">{selectedRows.length}</span>{" "}
+            个（当前页）
           </span>
-          <PublicStateBatchButtons
-            rows={selectedRows}
-            context={publicStateContext}
-            mutation={publicState}
-            disabled={availability.isPending}
-            onDone={() => setSelected(new Set())}
-          />
-          <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+          {batchPerms.upstreamActions ? (
+            <>
+              <ActionButton
+                action="enable"
+                variant="secondary"
+                size="sm"
+                disabled={batch.isPending}
+                title={pendingTitle(batch.isPending)}
+                onClick={() => runBatch("enable")}
+              >
+                {pendingLabel(runningBatch === "enable", "批量启用")}
+              </ActionButton>
+              <ActionButton
+                action="disable"
+                variant="secondary"
+                size="sm"
+                disabled={batch.isPending}
+                title={pendingTitle(batch.isPending)}
+                onClick={() => runBatch("disable")}
+              >
+                {pendingLabel(runningBatch === "disable", "批量关闭")}
+              </ActionButton>
+              <ActionButton
+                action="delete"
+                size="sm"
+                disabled={batch.isPending}
+                title={pendingTitle(batch.isPending)}
+                onClick={() => setBatchDeleteOpen(true)}
+              >
+                {pendingLabel(runningBatch === "delete", "批量删除")}
+              </ActionButton>
+            </>
+          ) : null}
+          {batchPerms.publicState ? (
+            <PublicStateBatchButtons
+              rows={selectedRows}
+              context={publicStateContext}
+              mutation={publicState}
+              disabled={batch.isPending || availability.isPending}
+              onDone={() => setSelected(new Set())}
+            />
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={batch.isPending}
+            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
+            onClick={() => setSelected(new Set())}
+          >
             清除选择
           </Button>
         </div>
@@ -439,6 +508,16 @@ export function UpstreamModelsPanel({
         // 状态列只表达启停已删除（启停按钮在操作列），冷却态经行色与「解除」按钮呈现。
         // 票 133：置尾改由后端默认排序负责（无显式排序时关闭行排在最后），客户端 closedLast 不再适用。
         rowTone={modelRowTone}
+      />
+      {/* 票 134：批量删除走确认框，写明条数与「任一条不可删则整批不删」（规范 10.3）。 */}
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={batchDeleteTitle(selectedRows.length)}
+        description={batchDeleteDescription(selectedRows.length)}
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => runBatch("delete")}
       />
       {drawer.open ? (
         <UpstreamModelDrawer

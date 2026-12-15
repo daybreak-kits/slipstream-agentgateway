@@ -35,7 +35,7 @@ export interface ClientKeysOperations {
   /** PATCH /api/v1/api-keys/{id}：重命名。 */
   rename(id: string, body: ApiKeyRename): Promise<ApiKey>;
   /** POST /api/v1/api-keys/{id}/rotate：重置密钥材料，返回新明文。 */
-  rotate(id: string): Promise<ApiKeyRotatedOut>;
+  rotate(id: string, idempotencyKey?: string): Promise<ApiKeyRotatedOut>;
   /** DELETE /api/v1/api-keys/{id}：删除立即生效、不可恢复。 */
   remove(id: string): Promise<void>;
   /** POST /api/v1/api-keys/{id}/reveal：审计化取回明文。 */

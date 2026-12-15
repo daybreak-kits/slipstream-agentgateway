@@ -1,0 +1,183 @@
+"""票 172：四类非幂等写带幂等键，重复提交返回第一次的结果。
+
+维护者 2026-12-14 裁定：充值、退款、调账、重置密钥必须带幂等键，重复提交
+不重复记账。实现口径：
+
+* 幂等键放请求头 `Idempotency-Key`，按（操作者，键）唯一；缺键直接 422。
+* 同一个键 + 同一份请求体 = 重放第一次的响应（同一个 ledger id、同一个余额），
+  不再写账本、不再下发网关；同一个键配不同请求体 = 409。
+* 键保留 24 小时，写入时顺手清掉过期行；过期后同键可重新使用，等于一次新提交。
+* 键按操作者隔离：换个人用同一个键不会读到别人的结果。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from uuid import uuid4
+
+from sqlalchemy import func, select
+from tests.conftest import DEMO_PASSWORD, _app_client, make_admin, new_session_token, seed_channel
+
+from l04_repo.orm import ApiKeyORM, IdempotencyKeyORM, LedgerEntryORM
+from l05_service import idempotency
+from l06_api.deps import SESSION_COOKIE
+
+HEADER = "Idempotency-Key"
+
+
+def _second_client(factory):
+    """另一个管理员：证明幂等键按操作者隔离。"""
+    admin_id = make_admin(factory, username="idem-" + uuid4().hex[:6], password=DEMO_PASSWORD)
+    client = _app_client(factory)
+    client.cookies.set(SESSION_COOKIE, new_session_token(factory, admin_id))
+    return client
+
+
+def _ledger_rows(factory, user_id: str, kind: str) -> list[LedgerEntryORM]:
+    with factory() as session:
+        return list(
+            session.scalars(
+                select(LedgerEntryORM).where(
+                    LedgerEntryORM.user_id == user_id, LedgerEntryORM.kind == kind
+                )
+            )
+        )
+
+
+def test_a_write_without_the_header_is_refused(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    before = client.get(f"/api/v1/users/{ids['user_id']}").json()["balance_micro"]
+
+    response = client.post(f"/api/v1/users/{ids['user_id']}/balance", json={"amount_micro": 500})
+
+    assert response.status_code == 422, response.text
+    assert "幂等键" in response.json()["message"]
+    # 没有键就没有写入：账本与余额都不动。
+    assert _ledger_rows(factory, ids["user_id"], "topup") == []
+    assert client.get(f"/api/v1/users/{ids['user_id']}").json()["balance_micro"] == before
+
+
+def test_the_same_key_replays_the_first_topup_instead_of_booking_twice(
+    client, engine_and_sessionmaker
+):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    user_id = ids["user_id"]
+    start = client.get(f"/api/v1/users/{user_id}").json()["balance_micro"]
+    body = {"amount_micro": 500, "note": "recharge"}
+
+    first = client.post(
+        f"/api/v1/users/{user_id}/balance", json=body, headers={HEADER: "topup-key-1"}
+    )
+    again = client.post(
+        f"/api/v1/users/{user_id}/balance", json=body, headers={HEADER: "topup-key-1"}
+    )
+
+    assert first.status_code == 200, first.text
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert again.json()["balance_after_micro"] == start + 500
+    rows = _ledger_rows(factory, user_id, "topup")
+    assert len(rows) == 1, "同一个幂等键只能记一笔"
+    assert client.get(f"/api/v1/users/{user_id}").json()["balance_micro"] == start + 500
+
+
+def test_a_reused_key_with_a_different_body_is_a_conflict(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    user_id = ids["user_id"]
+    url = f"/api/v1/users/{user_id}/balance"
+    client.post(url, json={"amount_micro": 500}, headers={HEADER: "same-key"})
+
+    response = client.post(url, json={"amount_micro": 900}, headers={HEADER: "same-key"})
+
+    assert response.status_code == 409, response.text
+    assert "幂等键" in response.json()["message"]
+    assert len(_ledger_rows(factory, user_id, "topup")) == 1
+
+
+def test_adjust_and_refund_are_deduplicated_too(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    user_id = ids["user_id"]
+    start = client.get(f"/api/v1/users/{user_id}").json()["balance_micro"]
+
+    adjust_url = f"/api/v1/users/{user_id}/balance/adjust"
+    first = client.post(adjust_url, json={"delta_micro": -700}, headers={HEADER: "adj-1"})
+    again = client.post(adjust_url, json={"delta_micro": -700}, headers={HEADER: "adj-1"})
+    assert first.status_code == 200, first.text
+    assert again.json() == first.json()
+
+    refund_url = f"/api/v1/users/{user_id}/balance/refund"
+    refund = {"user_id": user_id, "amount_micro": 300, "charge_entry_id": "led_charge_1"}
+    first_refund = client.post(refund_url, json=refund, headers={HEADER: "ref-1"})
+    again_refund = client.post(refund_url, json=refund, headers={HEADER: "ref-1"})
+    assert first_refund.status_code == 200, first_refund.text
+    assert again_refund.json() == first_refund.json()
+
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 1
+    assert len(_ledger_rows(factory, user_id, "refund")) == 1
+    assert client.get(f"/api/v1/users/{user_id}").json()["balance_micro"] == start - 400
+
+
+def test_key_rotation_with_the_same_key_returns_the_same_new_material(
+    client, engine_and_sessionmaker
+):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    key_url = f"/api/v1/api-keys/{ids['key_id']}/rotate"
+
+    first = client.post(key_url, headers={HEADER: "rotate-1"})
+    again = client.post(key_url, headers={HEADER: "rotate-1"})
+
+    assert first.status_code == 200, first.text
+    assert again.json() == first.json()
+    with factory() as session:
+        row = session.get(ApiKeyORM, ids["key_id"])
+    assert row is not None
+    # 重放拿回的是第一次生成的那把新密钥：库里留的哈希与它一致，说明没有再换一次。
+    assert row.key_hash == "sha256:" + hashlib.sha256(first.json()["key"].encode()).hexdigest()
+
+
+def test_a_key_is_scoped_to_its_operator(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    user_id = ids["user_id"]
+    url = f"/api/v1/users/{user_id}/balance"
+    other = _second_client(factory)
+
+    mine = client.post(url, json={"amount_micro": 500}, headers={HEADER: "shared-key"})
+    theirs = other.post(url, json={"amount_micro": 500}, headers={HEADER: "shared-key"})
+
+    assert mine.status_code == 200 and theirs.status_code == 200
+    # 两个操作者各自记了一笔，不是把别人的结果重放给这个人。
+    assert theirs.json()["ledger_id"] != mine.json()["ledger_id"]
+    assert len(_ledger_rows(factory, user_id, "topup")) == 2
+
+
+def test_an_expired_key_is_purged_and_books_again(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    user_id = ids["user_id"]
+    url = f"/api/v1/users/{user_id}/balance"
+    client.post(url, json={"amount_micro": 500}, headers={HEADER: "old-key"})
+
+    with factory() as session:
+        row = session.scalars(
+            select(IdempotencyKeyORM).where(IdempotencyKeyORM.key == "old-key")
+        ).one()
+        row.expires_at_ms = 1
+        session.commit()
+
+    again = client.post(url, json={"amount_micro": 500}, headers={HEADER: "old-key"})
+
+    assert again.status_code == 200, again.text
+    assert len(_ledger_rows(factory, user_id, "topup")) == 2
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(IdempotencyKeyORM)) == 1
+
+
+def test_the_ttl_is_a_day_and_old_rows_are_deleted_on_write():
+    assert idempotency.TTL_MS == 24 * 3_600_000
+    assert idempotency.IDEMPOTENCY_HEADER == HEADER
