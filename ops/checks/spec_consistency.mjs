@@ -29,7 +29,8 @@ const TIER_REF = "规则档与默认值档的例外按 0.2 的分档处理";
 function section(text, heading, nextHeading) {
   const start = text.indexOf(heading);
   if (start < 0) throw new Error("规范里找不到小节：" + heading);
-  const end = nextHeading === null ? text.length : text.indexOf(nextHeading, start);
+  const end =
+    nextHeading === null ? text.length : text.indexOf(nextHeading, start);
   if (end < 0) throw new Error("规范里找不到小节结束标记：" + nextHeading);
   return text.slice(start, end);
 }
@@ -78,15 +79,149 @@ const gapChecks = [
   ["2.5 写明槽数由项目定", s25.includes("色板槽数由项目定")],
   ["2.5 写明超限合并规则", s25.includes("「其他」")],
   // 变更记录与项目登记
-  ["第 25 章登记第十一轮调整", ch25.includes("第十一轮调整（2026-12-15，票 168")],
+  [
+    "第 25 章登记第十一轮调整",
+    ch25.includes("第十一轮调整（2026-12-15，票 168"),
+  ],
   ["DESIGN.md 第 21 节登记 2.5 的槽数取值", design21.includes("2.5 色板槽数")],
   ["DESIGN.md 第 21 节登记 6.2 的少行口径", design21.includes("6.2 数据少时")],
   ["DESIGN.md 第 19 节登记表体空态例外", design19.includes("表体空态")],
   ["DESIGN.md 第 19 节登记填满模式表体例外", design19.includes("min-h-48")],
-  ["DESIGN.md 第 19 节登记并排卡片空洞例外", design19.includes("policies-tab.tsx")],
+  [
+    "DESIGN.md 第 19 节登记并排卡片空洞例外",
+    design19.includes("policies-tab.tsx"),
+  ],
   ["DESIGN.md 第 19 节登记面包屑内联例外", design19.includes("topbar.tsx")],
   ["DESIGN.md 第 19 节登记槽位取模例外", design19.includes("chart-theme.ts")],
 ];
+
+// —— 票 171：登记缺口逐条有归属、例外表五项齐全、决策记录范围与实际一致 ——
+const s10Start = design.indexOf("## 10. 表格与卡片");
+const design10 =
+  s10Start < 0
+    ? ""
+    : design.slice(s10Start, design.indexOf("## 11. 看板八卡", s10Start));
+const s22Start = design.indexOf("## 22. SPEC-REVIEW 登记缺口的归属");
+const s22 = s22Start < 0 ? "" : design.slice(s22Start);
+const decisions = readFileSync(join(repoRoot, "docs/DECISIONS.md"), "utf8");
+const adrCount = (decisions.match(/^## ADR-\d+ /gm) ?? []).length;
+
+/** 表格行拆成单元格：按未转义的竖线拆（表格里的 \| 是正文）。 */
+const isRule = (line) => cells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
+const cells = (line) =>
+  line
+    .split(/(?<!\\)\|/)
+    .slice(1, -1)
+    .map((cell) => cell.trim());
+
+/** 第 22 节的表格：| 编号 | 落点 | */
+const rows22 = s22
+  .split("\n")
+  .filter((line) => line.startsWith("| ") && !line.startsWith("| 编号") && !isRule(line))
+  .map(cells);
+
+/** 落点写成 §19 E-17 / §21.1 / §12（可带括号说明）。 */
+function pointerExists(pointer) {
+  const m = /^§(\d+(?:\.\d+)?)(?: (E-\d+))?/.exec(pointer);
+  if (!m) return false;
+  const head = m[1].includes(".") ? "### " + m[1] + " " : "## " + m[1] + ". ";
+  if (!design.includes(head)) return false;
+  if (m[2] && !design19.includes("| " + m[2] + " |")) return false;
+  return true;
+}
+
+const severityRows19 = design19
+  .split("\n")
+  .filter((line) => line.startsWith("| E-"))
+  .map(cells);
+
+const gapOwners = [
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
+  "F13",
+  "F14",
+  "F15",
+  "F16",
+  "I1",
+  "I2",
+  "I3",
+  "I4",
+];
+
+const registryChecks = [
+  [
+    "第 22 节列出 F1 至 F16 与 I1 至 I4 共 20 条",
+    gapOwners.every((id) => rows22.some(([key]) => key === id)),
+  ],
+  ["第 22 节没有多出的条目", rows22.length === gapOwners.length],
+  [
+    "第 22 节每条落点都指到存在的小节或例外编号",
+    rows22.length > 0 &&
+      rows22.every(([, to]) => {
+        const pointers = (to ?? "").match(/§\d+(?:\.\d+)?(?: E-\d+)?/g) ?? [];
+        return pointers.length > 0 && pointers.every(pointerExists);
+      }),
+  ],
+  ["第 19 节例外表有编号列", design19.includes("| 编号 | 位置 |")],
+  [
+    "第 19 节每条例外都有 E-编号",
+    severityRows19.length > 0 &&
+      severityRows19.every((row) => /^E-\d+$/.test(row[0] ?? "")),
+  ],
+  [
+    "第 19 节例外编号不重复",
+    new Set(severityRows19.map((row) => row[0])).size === severityRows19.length,
+  ],
+  [
+    "第 19 节每条例外五项齐全（位置、原因、负责人、日期、到期复查）",
+    severityRows19.length > 0 &&
+      severityRows19.every(
+        (row) =>
+          row.length === 6 && row.slice(1).every((cell) => cell.length > 0),
+      ),
+  ],
+  [
+    "决策记录首行的编号范围与实际条数一致",
+    adrCount > 0 &&
+      new RegExp("ADR-001(…|至)ADR-0" + String(adrCount).padStart(2, "0")).test(
+        decisions.split("\n")[0],
+      ),
+  ],
+  [
+    "README 与 DELIVERY 的决策记录范围与实际条数一致",
+    ["README.md", "docs/DELIVERY.md"].every((file) => {
+      const line = readFileSync(join(repoRoot, file), "utf8")
+        .split("\n")
+        .find((l) => /ADR-001 至 ADR-\d+/.test(l));
+      return (
+        line !== undefined &&
+        line.includes("ADR-001 至 ADR-0" + String(adrCount).padStart(2, "0"))
+      );
+    }),
+  ],
+  [
+    "DESIGN.md 21.1 写明指标卡 6 列封顶后允许随视口变宽",
+    design21.includes("指标卡维持 6 列封顶，允许随视口变宽"),
+  ],
+  [
+    "DESIGN.md 10 节不再用代码注释代替例外登记",
+    design10 !== "" &&
+      !design10.includes("代码注释里写明") &&
+      design10.includes("第 19 节"),
+  ],
+];
+
+checks.push(...registryChecks);
 
 checks.push(...gapChecks);
 
