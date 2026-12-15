@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * 表格列元数据（规范 7.7 与 DESIGN.md 第 10 节 + W5 D1 + W13 票 92）：
- * DataTable、ModelsTable、PriceTable 共用同一套「对齐 align / 冻结 sticky」口径，
+ * 所有表格（票 185 起只剩 DataTable 一套）共用同一套「对齐 align / 冻结 sticky」口径，
  * 列定义只声明语义，具体类名由本模块统一给出，避免三套表格各自手写导致头身不一致或漏冻结。
  * sticky 两端封闭：left = 标识列冻结在数据列最左（规范 6.7），right = 操作列冻结在尾部。
  */
@@ -33,7 +33,7 @@ export interface TableColumnLayoutMeta {
 /** 三套表格共用的列定义（票 182）：键、标题、单元格渲染、是否可隐藏、是否可排序、
  * 排序取值、对齐、冻结、宽度都在这一套字段上，别处不再各立一套接口。
  *
- * ModelsTable 与 PriceTable 直接用 `TableColumn<T>` 声明列；DataTable 的页面列仍按 TanStack
+ * 页面既可以直接用 `TableColumn<T>` 声明列，也可以按 TanStack
  * 的 ColumnDef 写（页面调用不动），组件内部用 `toTableColumnSpec` 把列适配成同一套字段。 */
 export interface TableColumnSpec<T = unknown> extends TableColumnLayoutMeta {
   /** 列 id：列显隐、排序、单元格包装都按它找列。 */

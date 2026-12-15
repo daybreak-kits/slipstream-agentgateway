@@ -22,7 +22,7 @@ export function serverSortParam(sort: ServerSortState | null | undefined): strin
 
 /**
  * 表格服务端模式的状态（票 53）：页面把请求参数与后端总数交给表格，
- * 表格只负责渲染当前页、发翻页/换档/排序回调。DataTable / ModelsTable / PriceTable 共用。
+ * 表格只负责渲染当前页、发翻页/换档/排序回调。所有表格（票 185 起只剩 DataTable）共用。
  */
 export interface ServerTablePaging {
   offset: number;

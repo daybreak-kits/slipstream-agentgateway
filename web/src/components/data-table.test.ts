@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { DataTable } from "./data-table";
+import type { TableColumn } from "@/lib/table-columns";
 
 interface Row {
   id: string;
@@ -16,6 +17,24 @@ const Table = DataTable<Row>;
 /** SSR 渲染（node 环境没有 jsdom）：只验证首屏结构与文案，交互仍由页面冒烟覆盖。 */
 function render(props: Parameters<typeof Table>[0]): string {
   return renderToStaticMarkup(createElement(Table, props));
+}
+
+/** node 环境没有 localStorage：按用例注入一个最小的内存实现，观察真实读写键。 */
+function withStorage<T>(entries: Record<string, string>, fn: (store: Map<string, string>) => T): T {
+  const store = new Map(Object.entries(entries));
+  const globalWithStorage = globalThis as unknown as { localStorage?: unknown };
+  const previous = globalWithStorage.localStorage;
+  globalWithStorage.localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+  try {
+    return fn(store);
+  } finally {
+    globalWithStorage.localStorage = previous;
+  }
 }
 
 describe("DataTable 服务端模式（票 52）", () => {
@@ -170,24 +189,6 @@ describe("列设置存储键升版与默认隐藏列（票 92，迁移语义见�
   ];
   const data = [{ id: "r1", name: "上游甲", keyCount: 3 }];
 
-  /** node 环境没有 localStorage：按用例注入一个最小的内存实现，观察真实读写键。 */
-  function withStorage<T>(entries: Record<string, string>, fn: (store: Map<string, string>) => T): T {
-    const store = new Map(Object.entries(entries));
-    const globalWithStorage = globalThis as unknown as { localStorage?: unknown };
-    const previous = globalWithStorage.localStorage;
-    globalWithStorage.localStorage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        store.set(key, value);
-      },
-    };
-    try {
-      return fn(store);
-    } finally {
-      globalWithStorage.localStorage = previous;
-    }
-  }
-
   it("defaultHidden 的列默认不渲染，但仍出现在列设置菜单里（否则勾不回来）", () => {
     withStorage({}, () => {
       const html = render({
@@ -309,5 +310,126 @@ describe("列设置挂到页面占位节点（日志页筛选行）", () => {
     });
     expect(html).toContain("列设置");
     expect(html).toContain("flex flex-wrap items-center gap-2");
+  });
+});
+describe("票 185：三套表格合并后的共用能力（模型表 / 价目表并入 DataTable）", () => {
+  const serverPaging = {
+    mode: "server" as const,
+    offset: 0,
+    pageSize: 25,
+    total: 0,
+    onOffsetChange: () => undefined,
+    onPageSizeChange: () => undefined,
+  };
+
+  it("页面可以直接用 TableColumn 形态声明列（key/label/cell），不再需要专用表格组件", () => {
+    const plainColumns: TableColumn<Row>[] = [
+      { key: "name", label: "名称", cell: (row) => "PLAIN:" + row.name },
+      { key: "amount", label: "金额", align: "right", numeric: true, cell: () => "1.00" },
+    ];
+    const html = render({
+      columns: plainColumns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.plain-columns",
+      paging: serverPaging,
+    });
+    expect(html).toContain("PLAIN:甲");
+    // 列设置菜单按 label 列出可隐藏列（表头是函数也能拿到名字）。
+    expect(html).toContain("列设置");
+    expect(html).toContain("text-right");
+  });
+
+  it("无匹配空态：有筛选条件且当前为空时换成它，并给「清除筛选」出口", () => {
+    const html = render({
+      columns,
+      data: [],
+      paging: { ...serverPaging, search: "zzz", onSearchChange: () => undefined },
+      noMatch: { title: "没有匹配的行", description: "换个关键词，或清除筛选查看全部。" },
+      onClearFilters: () => undefined,
+    });
+    expect(html).toContain("没有匹配的行");
+    expect(html).toContain("清除筛选");
+  });
+
+  it("没有筛选条件时仍是普通空态，不误报「没有匹配」", () => {
+    const html = render({
+      columns,
+      data: [],
+      paging: serverPaging,
+      emptyText: "还没有配价",
+      noMatch: { title: "没有匹配的行" },
+      onClearFilters: () => undefined,
+    });
+    expect(html).toContain("还没有配价");
+    expect(html).not.toContain("没有匹配的行");
+  });
+
+  it("fillFloor=false：填满模式不再给 3 行下限（模型页签自己留保底）", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      paging: serverPaging,
+      fill: true,
+      fillFloor: false,
+    });
+    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).not.toContain("min-h-48 flex-1 overflow-y-auto");
+  });
+
+  it('scroll="page"：表体不自滚，交给页面容器滚（价目页票 174 口径）', () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      paging: serverPaging,
+      scroll: "page",
+    });
+    expect(html).toContain("min-h-64");
+    expect(html).not.toContain("table-responsive");
+    expect(html).not.toContain("flex-1 overflow-y-auto");
+  });
+
+  it("bodyView：表体与分页换成页面视图，搜索与行尾动作让位，列设置禁用", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.body-view",
+      paging: {
+        ...serverPaging,
+        search: "",
+        onSearchChange: () => undefined,
+        searchPlaceholder: "搜索模型名或上游",
+        toolbarEnd: createElement("button", null, "批量配价"),
+      },
+      bodyView: createElement("div", null, "JSON-BODY"),
+      viewToggle: createElement("button", null, "表格视图"),
+    });
+    expect(html).toContain("JSON-BODY");
+    expect(html).not.toContain('data-testid="data-table-body"');
+    expect(html).not.toContain("搜索模型名或上游");
+    expect(html).not.toContain("批量配价");
+    expect(html).toContain("表格视图");
+    expect(html).toContain('title="JSON 视图下没有可配置的列"');
+  });
+
+  it("行点击统一排除行内控件（勾选框/链接/按钮/菜单项不冒泡成行点击）", () => {
+    const source = readFileSync(new URL("./data-table.tsx", import.meta.url), "utf8");
+    expect(source).toContain("ROW_CLICK_EXCLUDE");
+    expect(source).toContain("closest(ROW_CLICK_EXCLUDE)");
+  });
+
+  it("价目旧分段 map 可经 storageLegacy 迁移到分段页面键（票 182 / 185）", () => {
+    withStorage({ "slipstream.cols.pricing": JSON.stringify({ upstream: ["price"] }) }, (store) => {
+      const html = render({
+        columns: [
+          { key: "name", label: "名称", cell: () => "甲" },
+          { key: "price", label: "单价", cell: () => "PRICE:9.9" },
+        ],
+        data: [{ id: "r1", name: "甲" }],
+        storageKey: "slipstream.cols.pricing.upstream",
+        storageLegacy: { key: "slipstream.cols.pricing", section: "upstream" },
+      });
+      expect(html).not.toContain("PRICE:9.9");
+      expect(store.get("slipstream.cols.pricing.upstream.v2")).toBe(JSON.stringify(["price"]));
+    });
   });
 });
