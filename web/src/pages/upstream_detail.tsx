@@ -645,8 +645,12 @@ export function UpstreamDetailPage() {
           size="lg"
           loading={save.isPending}
           loadingLabel={saveFeedback.buttonLabel}
-          disabled={!canSave || !canWrite}
-          title="保存写入配置；测试连接使用页面最新填写的协议风格"
+          disabled={!canSave || !canWrite || saveFeedback.locked}
+          title={
+            saveFeedback.locked
+              ? "请求超时后先点「刷新核对」，确认服务端有没有写入再保存"
+              : "保存写入配置；测试连接使用页面最新填写的协议风格"
+          }
           onClick={() => save.mutate()}
         >
           <ACTION_ICONS.save className="h-3.5 w-3.5" />
