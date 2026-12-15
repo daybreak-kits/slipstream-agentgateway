@@ -6,9 +6,12 @@ l03_adapters.registry. The standard ports added in W6 ticket 01 keep every
 data-plane-specific fact behind the adapter boundary: log payload reads, log
 retention, transform compile previews, transform sample replay, credential
 materialization, the client contract and capability copy. AttemptSink and the
-telemetry lifecycle are part of this same contract (ADR-028/ADR-029). W10 ticket
-55 adds the optional runtime probe as its own protocol: a driver may answer
-"无法确认" by simply not defining the method.
+telemetry lifecycle are part of this same contract (ADR-028/ADR-029).
+
+The optional ports (runtime probe, address probe, config text, private state)
+are duck-typed, not declared as Protocols: a driver that cannot answer simply
+does not define the method, and the module-level helpers below fall back. That
+keeps every test double lean and avoids a second interface to keep in sync.
 """
 
 from __future__ import annotations
@@ -31,8 +34,7 @@ __all__ = [
     "Capability",
     "ClientContract",
     "ClientEndpoint",
-    "ConfigTextAccess",
-    "CredentialFile",
+        "CredentialFile",
     "DataPlaneAdapter",
     "DataPlaneStatus",
     "HealthSnapshot",
@@ -40,15 +42,13 @@ __all__ = [
     "MaterializationResult",
     "RequestAttempt",
     "RuntimeInfo",
-    "RuntimeProbe",
-    "TelemetryHandle",
+        "TelemetryHandle",
     "TransformPreview",
     "TransformSampleResult",
     "UsageCursor",
     "UsagePage",
     "ValidationResult",
     "AddressProbeResult",
-    "AddressProbe",
     "address_probe",
     "current_config_text",
     "make_artifact",
@@ -377,70 +377,6 @@ class DataPlaneAdapter(Protocol):
 
     def stop_telemetry(self, handle: TelemetryHandle | None) -> None:
         """Release one telemetry handle (idempotent; None is a no-op)."""
-        ...
-
-
-@runtime_checkable
-class RuntimeProbe(Protocol):
-    """Optional read-only probe of the data plane's own runtime state (票 55).
-
-    Deliberately a separate protocol: a driver without a management interface
-    (fake/mock drivers, hosts that keep the admin API off) simply does not define
-    the method, so it stays a DataPlaneAdapter and ``probe_runtime`` answers
-    无法确认. Adding a required method to DataPlaneAdapter would have forced every
-    test double to grow one (ADR-038: the confirmation is best-effort).
-    """
-
-    def probe_runtime(self, admin_base_url: str) -> RuntimeInfo: ...
-
-
-@runtime_checkable
-class AddressProbe(Protocol):
-    """Optional read-only connectivity probe for one operator-declared address.
-
-    W10 ticket 65: the driver maps a neutral purpose (models.list /
-    admin.runtime) to the endpoint it declares, dials it once and reports
-    whether the answer was JSON. A driver without this port simply gets the
-    unavailable result, mirroring RuntimeProbe.
-    """
-
-    def probe_address(self, purpose: str, base_url: str) -> AddressProbeResult: ...
-
-
-@runtime_checkable
-class ConfigTextAccess(Protocol):
-    """Optional driver-owned access to the config text (票 57).
-
-    Same pattern as RuntimeProbe: the content comparison and the text-diff
-    endpoint need the driver's own idea of what a config file is -- which
-    bytes are the gateway's own state rather than operator content, and where
-    the serving file lives. A driver without a text file (fake/mock, an
-    embedded adapter) simply does not define the methods, and the system layer
-    falls back to raw text / "无法取到当前运行版本".
-    """
-
-    def normalize_config(self, content: str) -> str:
-        """The comparable content of one config text (driver state stripped)."""
-        ...
-
-    def current_config_text(self) -> str | None:
-        """Normalized text of the configuration the data plane serves now."""
-        ...
-
-
-@runtime_checkable
-class PrivateStateAccess(Protocol):
-    """Optional driver-owned tightening of private state (W7 票 74).
-
-    Same pattern as RuntimeProbe/ConfigTextAccess: a driver that materializes no
-    private files (fake/mock) simply does not define the method, and the startup
-    report omits that item. POSIX tightens to owner-only modes; Windows has no
-    chmod semantics -- the equivalent there is a directory ACL, which the driver
-    does not emulate (see docs/contracts/adapter-spi.md).
-    """
-
-    def ensure_private_state(self) -> tuple[str, ...]:
-        """Tighten once; returns warning lines for paths that could not be tightened."""
         ...
 
 
