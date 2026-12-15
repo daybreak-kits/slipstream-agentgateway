@@ -758,7 +758,7 @@ export function UpstreamModelDrawer({
             <DrawerSection
               title="价格"
               dirtyCount={canCost ? priceDirtyCount : 0}
-              description="billing:cost 才可见"
+              description="有成本查看权限才可见"
             >
               {canCost ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -804,7 +804,7 @@ export function UpstreamModelDrawer({
                 </div>
               ) : (
                 <p className="text-2xs text-faint">
-                  成本与倍率需要 billing:cost 权限；当前账号不可见也不可改。
+                  成本与倍率需要成本查看权限；当前账号不可见也不可改。
                 </p>
               )}
             </DrawerSection>

@@ -1,8 +1,11 @@
+import { isTimeoutError } from "@/lib/control-plane/errors";
 import { toast } from "@/lib/notify";
 
 import {
   SAVE_APPLIED_LABEL,
   SAVE_FAILED_LABEL,
+  SAVE_UNCERTAIN_TEXT,
+  SAVE_UNCERTAIN_TITLE,
   saveFailureReason,
   stripSuccessWord,
 } from "./state";
@@ -18,6 +21,11 @@ export function announceSaveApplied(description?: string | null): void {
 }
 
 export function announceSaveFailed(error: unknown, description?: string): void {
+  // 写超时（票 141）：结果不确定，不能说成「这次没有生效」，页面给的描述也一并让位。
+  if (isTimeoutError(error)) {
+    toast.warning(SAVE_UNCERTAIN_TITLE, { description: SAVE_UNCERTAIN_TEXT });
+    return;
+  }
   const reason =
     description === undefined ? saveFailureReason(error) : stripSuccessWord(description);
   toast.error(SAVE_FAILED_LABEL, { description: reason });

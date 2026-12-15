@@ -251,6 +251,10 @@ class AuditLogOut(BaseModel):
     id: str
     actor: str
     action: str
+    # 显示名（票 160）：动作、对象、操作者的中文说法；查不到名称时回退原始值。
+    action_label: str
+    target_name: str
+    actor_name: str
     # 分类（channel/model/key/user/availability/config/other）：由 entity_type 聚合而来，
     # 筛选词表见 l05_service/audit.py 的 CATEGORIES。
     category: str

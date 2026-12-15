@@ -19,7 +19,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
 from l04_repo.orm import LedgerEntryORM, UserORM
-from l05_service import audit
+from l05_service import audit, notification_cache
 
 LEDGER_KINDS = ("charge", "topup", "refund", "adjust")
 
@@ -79,6 +79,11 @@ def _apply_delta(
     )
     session.add(row)
     session.flush()
+    # W16 ticket 146: the balance just crossed a value that decides whether this
+    # account shows up as 余额不足 (the same SUSPEND_THRESHOLD_MICRO the
+    # notification list filters on), so drop the cached list. Every movement
+    # goes through here, which is why the clear lives here and not per caller.
+    notification_cache.clear_notification_cache()
     return row
 
 

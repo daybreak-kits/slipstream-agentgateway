@@ -66,6 +66,7 @@ import type {
   CreatedUser,
   DeleteUserResult,
   PasswordSetResult,
+  UserBatchResult,
   UsersOperations,
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
@@ -78,6 +79,7 @@ import type {
   UsagePullResult,
 } from "./operations/system";
 import type {
+  NotificationCount,
   NotificationList,
   NotificationListQuery,
   NotificationsOperations,
@@ -787,11 +789,6 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
         path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
         body: { config },
       }),
-    resetPolicies: (version?: number) =>
-      request<PoliciesResponse>({
-        method: "DELETE",
-        path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
-      }),
     guardrails: (options) =>
       request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
     saveGuardrails: (config: GuardrailConfig, version?: number) =>
@@ -799,11 +796,6 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
         method: "PUT",
         path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
         body: { config },
-      }),
-    resetGuardrails: (version?: number) =>
-      request<GuardrailsResponse>({
-        method: "DELETE",
-        path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
       }),
     mcpServers: (options) =>
       request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
@@ -966,6 +958,16 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
+    // 票 154：批量启停/充值一支（users:update），批量删除另一支（users:delete）——
+    // 两个端点分开是因为权限不同，权限列在契约总表里要各写各的。
+    batch: (body) =>
+      request<UserBatchResult>({ method: "PATCH", path: "/api/v1/users/batch", body }),
+    batchDelete: (ids) =>
+      request<UserBatchResult>({
+        method: "POST",
+        path: "/api/v1/users/batch-delete",
+        body: { ids },
+      }),
     setPassword: (id, body) =>
       request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
     topup: (id, body) =>
@@ -1155,9 +1157,15 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
         method: "GET",
         path:
           "/api/v1/notifications?page_size=" +
-          (query.pageSize ?? 100) +
+          (query.pageSize ?? 50) +
           "&offset=" +
           (query.offset ?? 0),
+        options,
+      }),
+    count: (options) =>
+      request<NotificationCount>({
+        method: "GET",
+        path: "/api/v1/notifications/count",
         options,
       }),
   };

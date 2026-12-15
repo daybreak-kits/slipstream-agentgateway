@@ -68,7 +68,7 @@ NOTES = {
     ),
     "api_key": "enabled=false 表示基座网关匿名放行（不渲染 llm.policies.apiKey），密钥仍保留在台账",
     "rate_limit": "请求级限流为全局规则；预付费余额由用户平台账本执行，不渲染逐用户桶（E12）",
-    "timeout": "humantime 字符串（如 60s/500ms）；留空表示不渲染该字段",
+    "timeout": "时长写法（如 60s、500ms，单位 ms/s/m）；留空表示不渲染该字段",
     "retry": (
         "请求内重试渲染为顶层 policies[]（target route internal/llm:request），"
         "attempts 为首次之后的尝试次数（>=2 才能跨层 failover）；"

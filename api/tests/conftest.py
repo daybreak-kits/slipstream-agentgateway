@@ -455,6 +455,16 @@ def _fresh_report_cache():
     report_cache.clear_report_cache()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_notification_cache():
+    """The notification cache is process-global (W16 ticket 146); isolate every test."""
+    from l05_service import notification_cache
+
+    notification_cache.clear_notification_cache()
+    yield
+    notification_cache.clear_notification_cache()
+
+
 @pytest.fixture()
 def client(engine_and_sessionmaker, monkeypatch):
     """Authenticated as a default admin; RBAC tests switch roles via login_cookies."""
