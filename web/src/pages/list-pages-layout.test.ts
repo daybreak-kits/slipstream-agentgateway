@@ -56,7 +56,7 @@ const hasProp = (element: string, prop: string): boolean =>
 /** 元素的 className 里是否包含给定的类。 */
 const hasClass = (element: string, cls: string): boolean =>
   /className="[^"]*\b/.test(element) &&
-  element.split("className=\"")[1]?.split('"')[0]?.split(/\s+/).includes(cls) === true;
+  element.split('className="')[1]?.split('"')[0]?.split(/\s+/).includes(cls) === true;
 
 describe("票 81：列表页根容器贴住视口", () => {
   const pages = [
@@ -386,18 +386,66 @@ describe("票 135：上游详情的模型面板只留一条滚动区", () => {
   });
 });
 
-describe("使用日志：筛选区按份数分栏，列设置并入第二行操作组", () => {
+describe("使用日志：筛选区是一张栅格，两行右端由列轨对齐（票 179）", () => {
   const text = read("./logs.tsx");
+  // 只看工具条里的筛选区：工具条之外的按钮（延迟提示重试、空态清除）不归票 179 管。
+  const block = text.slice(text.indexOf("<PageToolbar"), text.indexOf("</PageToolbar>"));
+  const help = read("../components/logs/query-syntax-help.tsx");
 
-  it("第一行 6 份：时间范围 2 份、4 个下拉各 1 份，窄屏两列换行", () => {
-    expect(text).toContain('className="grid grid-cols-2 gap-3 lg:grid-cols-6"');
-    expect(text).toContain('className="col-span-2 w-full [&>button]:w-full"');
-    expect(text).not.toContain('className="w-44"');
+  it("第一行单行弹性排布：时间范围固定一档宽，四个下拉各吃一份剩余宽度且可收缩", () => {
+    expect(block).toContain("lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]");
+    expect(block).toContain('"col-span-2 w-full lg:col-span-1 lg:w-44 [&>button]:w-full"');
+    // 两条老病根：整行 6 份固定分栏（四个下拉被挤成 1/6）、时间范围窄屏之外被拉满整行。
+    expect(block).not.toContain("lg:grid-cols-6");
+    expect(block).not.toContain('"col-span-2 w-full [&>button]:w-full"');
   });
 
-  it("第二行关键词弹性占满（≤48em），操作组靠右吃满同一份卡片内宽", () => {
-    expect(text).toContain('className="ml-auto flex flex-wrap items-center gap-2"');
-    expect(text).toContain('"h-9 min-w-56 max-w-3xl flex-1 font-mono text-sm"');
+  it("第二行吃同一张栅格的整行轨，右端对齐由列轨给，不再手写靠右", () => {
+    expect(block).toContain('"col-span-full flex flex-wrap items-center justify-between gap-3"');
+    expect(block).not.toContain("ml-auto");
+  });
+
+  it("两行在同一张栅格里：第二行不是栅格的兄弟，折叠也没被模板类顶掉", () => {
+    const gridAt = block.indexOf('<div className="grid w-full');
+    const rowTwoAt = block.indexOf("col-span-full");
+    expect(gridAt).toBeGreaterThan(-1);
+    expect(rowTwoAt).toBeGreaterThan(gridAt);
+    // 栅格与第二行之间只该出现自闭合控件；出现 </div> 就说明第二行掉到栅格外面去了。
+    expect(block.slice(gridAt, rowTwoAt)).not.toContain("</div>");
+    // PageToolbar 靠 "hidden lg:flex" 折叠；bodyClassName 里再写显示类会把 hidden 顶掉，
+    // 窄屏折叠就失效（票 179 实测：原来的 "block w-full space-y-4" 让 375 折不起来）。
+    const bodyClasses = (block.match(/bodyClassName="([^"]*)"/)?.[1] ?? "")
+      .split(" ")
+      .filter(Boolean);
+    for (const displayClass of ["block", "flex", "grid", "inline", "inline-flex", "hidden"]) {
+      expect(bodyClasses).not.toContain(displayClass);
+    }
+  });
+
+  it("按钮组瘦身：查询语法改关键词框旁的图标按钮并带可访问名称，重置只在有已启用筛选时出现", () => {
+    const keywordAt = block.indexOf("<Input");
+    const syntaxAt = block.indexOf("<QuerySyntaxHelp");
+    expect(keywordAt).toBeGreaterThan(0);
+    expect(syntaxAt).toBeGreaterThan(keywordAt);
+    expect(help).toContain("<IconButton");
+    expect(help).toContain('aria-label="查看查询语法"');
+    expect(help).not.toContain("<Button");
+    expect(block).toContain("{activeTags.length > 0 ? (");
+  });
+
+  it("关键词框不再等宽、不再压字号，与输入类控件一致（规范 7.4）", () => {
+    expect(block).toContain('"h-9 min-w-0 max-w-3xl flex-1"');
+    expect(block).not.toContain("font-mono");
+  });
+
+  it("折叠行按钮与展开后的控件同档（规范 4.2），开合不跳档", () => {
+    expect(block).not.toContain("h-8");
+    const panel = read("../components/governance/panel.tsx");
+    const toolbar = panel.slice(
+      panel.indexOf("export function PageToolbar"),
+      panel.indexOf("interface ErrorStateProps"),
+    );
+    expect(toolbar).not.toContain('size="sm"');
   });
 
   it("列设置入口落在第二行按钮组末尾，由 DataTable portal 渲染", () => {
