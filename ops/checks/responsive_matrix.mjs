@@ -127,10 +127,9 @@ const KNOWN_NARROW_FAILURES = [
   { id: "public-edit.regression", cause: "公开模型保存回归依赖同一夹具，随播种超时失败", owner: "矩阵夹具（open-work A-7）" },
   { id: "member-board.375", cause: "成员编排候选依赖上游模型播种（POST /api/v1/upstream-models 30s 超时）", owner: "矩阵夹具（open-work A-7）" },
   { id: "member-board.1536", cause: "同上，300 候选大列表拿不到数据", owner: "矩阵夹具（open-work A-7）" },
-  // 票 166 实测：入口已可达（票 165 把窄屏动作收进「更多操作」），失败下沉到下一层——
-  // 窄屏分流视图里按名字取不到「公开模型」阶段芯片。属看板分流组件，待另开票裁定。
-  { id: "flow-search.375", cause: "窄屏分流视图取不到「公开模型」阶段芯片（click 15s 超时）", owner: "看板分流（未认领）" },
-  { id: "flow-search.1536", cause: "同上", owner: "矩阵夹具（open-work A-7）" },
+  // flow-search.375 / .1536 已不在本表：2026-12-15 查明根因是「更多操作」菜单项没由
+  // DropdownMenuItem 接管，点完菜单不关、整页留在 aria-hidden，窄屏按名字取不到阶段芯片；
+  // 改由 DropdownMenuItem 接管后两档均通过（票 165 补）。
   { id: "drawer.375", cause: "上游模型抽屉依赖已播种的上游模型行", owner: "矩阵夹具（open-work A-7）" },
   { id: "drawer.768", cause: "同上", owner: "矩阵夹具（open-work A-7）" },
   { id: "models-table.upstream.375", cause: "上游模型表无行可断言（播种超时）", owner: "矩阵夹具（open-work A-7）" },
@@ -763,7 +762,10 @@ async function assertDashboardNarrow(page, width, height, fixtures) {
   }
 
   // 4. 「查看分流」入口：<md 收在「更多操作」里，展开后必须在视口内可点。
-  const entry = page.getByRole("button", { name: "查看分流" });
+  // 收进菜单的动作由 DropdownMenuItem 接管，角色是 menuitem（票 165 补）。
+  const entry = page
+    .getByRole("menuitem", { name: "查看分流" })
+    .or(page.getByRole("button", { name: "查看分流" }));
   if (!(await visible(entry))) {
     const overflow = page.locator('[data-slot="page-header-overflow"]');
     assert(
@@ -1999,8 +2001,11 @@ async function assertFlowSearch(page, width, fixtures) {
   await goto(page, "/dashboard");
   // 1. 看板不再有独立「请求链路」面板；「查看分流」入口移到页头仍可达。
   assert((await page.getByText("请求链路", { exact: true }).count()) === 0, "看板仍渲染独立请求链路面板");
-  const entry = page.getByRole("button", { name: "查看分流" });
-  // 票 165（规范 14.2）：<md 页头只留主操作，其余动作收进「更多操作」菜单。
+  const entry = page
+    .getByRole("menuitem", { name: "查看分流" })
+    .or(page.getByRole("button", { name: "查看分流" }));
+  // 票 165（规范 14.2）：<md 页头只留主操作，其余动作收进「更多操作」菜单；菜单项
+  // 由 DropdownMenuItem 接管（角色 menuitem），点完菜单关闭、页面不再留在 aria-hidden。
   // 这里断言的是入口可达，不是字面常显——先从菜单里展开再点。
   if (!(await visible(entry))) {
     const overflow = page.locator('[data-slot="page-header-overflow"]');
