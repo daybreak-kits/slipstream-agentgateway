@@ -549,6 +549,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         {ENABLE_SEMANTICS_NOTE}
       </p>
       <ModelsTable<UpstreamModel>
+        filterCount={activeTags.length}
         fill
         columns={columns}
         rows={rows}

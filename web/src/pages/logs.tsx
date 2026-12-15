@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FileText, ListFilter, RefreshCw, Search } from "lucide-react";
+import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { LatencyReportOut } from "@/generated/contract";
 
 import { DataTable } from "@/components/data-table";
+import { PageToolbar } from "@/components/governance/panel";
 import {
   buildLogColumns,
   LOG_COLUMN_LABELS,
@@ -148,9 +149,6 @@ export function LogsPage() {
   const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
-  // 票 125：窄屏（<lg）筛选区默认收起，手机竖屏一屏放不下「页头 + 两行筛选 + 表体」。
-  // 桌面始终展开；展开态里的一切行为与原来一致。
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
@@ -411,40 +409,30 @@ export function LogsPage() {
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
       <form onSubmit={submit} className="shrink-0 rounded-lg border border-border bg-surface p-3">
-        {/* 票 125：<lg 只留一行汇总。按钮上的数字是当前生效的筛选条数（与表体上的条件标签同源）；
-            右侧保留「刷新」——折叠后仍要能重读当前页，否则窄屏只有翻页一条路。 */}
-        <div className="mb-3 flex items-center justify-between gap-2 lg:hidden">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            aria-expanded={filtersOpen}
-            aria-controls="logs-filters"
-            data-slot="logs-filters-toggle"
-            onClick={() => setFiltersOpen((open) => !open)}
-          >
-            <ListFilter className="h-3.5 w-3.5" />
-            筛选{activeTags.length > 0 ? `（${activeTags.length}）` : ""}
-            <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", filtersOpen && "rotate-180")}
-            />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={refresh}
-            disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
-          >
-            {pullUsage.isPending || (logsQuery.isFetching && !canPull) ? (
-              <Spinner size="sm" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            刷新
-          </Button>
-        </div>
-        <div id="logs-filters" className={filtersOpen ? "space-y-4" : "hidden space-y-4 lg:block"}>
+        {/* 票 162：折叠改由通用工具条统一实现（PageToolbar，规范 14.2）；
+            这里只交出已启用条数，与表体上的条件标签同源。右侧「刷新」放在 actions，
+            折叠后仍能重读当前页，否则窄屏只有翻页一条路。 */}
+        <PageToolbar
+          filterCount={activeTags.length}
+          bodyClassName="block w-full space-y-4"
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="lg:hidden"
+              onClick={refresh}
+              disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+            >
+              {pullUsage.isPending || (logsQuery.isFetching && !canPull) ? (
+                <Spinner size="sm" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              刷新
+            </Button>
+          }
+        >
           {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
             4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -577,7 +565,7 @@ export function LogsPage() {
           </div>
 
           {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
-        </div>
+        </PageToolbar>
       </form>
 
       {latencyQuery.isError && (

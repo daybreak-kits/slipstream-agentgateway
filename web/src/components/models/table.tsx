@@ -44,6 +44,7 @@ import {
 import { partitionClosedLast } from "@/lib/table-order";
 import { nextServerSort, serverPageIndex, type ServerTablePaging } from "@/lib/table-server";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
+import { PageToolbar } from "@/components/governance/panel";
 import { cn } from "@/lib/utils";
 import { ListFilter, Settings2 } from "lucide-react";
 
@@ -99,6 +100,8 @@ interface ModelsTableProps<T> {
   toolbarEnd?: ReactNode;
   /** 已选筛选条件标签（票 92 公共件 FilterTags）：渲染在工具条与表体之间（规范 6.7）。 */
   filterTags?: ReactNode;
+  /** 已启用筛选条数（票 162）：<lg 时工具条收成一行「筛选（N）」开关（规范 14.2）。 */
+  filterCount?: number;
   emptyText: string;
   /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
   emptyDescription?: ReactNode;
@@ -176,6 +179,7 @@ export function ModelsTable<T>({
   filters,
   toolbarEnd,
   filterTags,
+  filterCount,
   emptyText,
   emptyDescription,
   emptyAction,
@@ -274,7 +278,7 @@ export function ModelsTable<T>({
 
   return (
     <div ref={rootRef} className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
-      <div className={cn("flex flex-wrap items-center gap-2", fill && "shrink-0")}>
+      <PageToolbar filterCount={filterCount} className={cn(fill && "shrink-0")}>
         <Input
           value={searchValue}
           onChange={(event) => onSearchInput(event.target.value)}
@@ -325,7 +329,7 @@ export function ModelsTable<T>({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
+      </PageToolbar>
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
           fill 模式（票 86）不再用 table-responsive 的 max-height，改由 flex-1 min-h-0 吃掉剩余高度。 */}
       {filterTags ?? null}
