@@ -7,13 +7,22 @@ notifications table. These tests seed one row per source and pin:
 * one entry per offline episode (app.state holds the episode, not the DB);
 * the W3 list envelope plus unread_count;
 * the login gate.
+
+W16 ticket 146 adds what the cache and the count route promise: a second read
+inside the TTL does not recompute, the five write paths that change an item drop
+the cache immediately, the count route answers with the same ids the list would
+return, and the two scans the list used to run are capped and filtered in SQL.
 """
 
 from __future__ import annotations
 
 import json
 
+from sqlalchemy import event
+
+from l01_core.timeutil import now_ms
 from l02_domain.models import RuntimeInfo
+from l03_adapters.spi import UsageCursor, UsagePage
 from l04_repo.orm import (
     ApiKeyORM,
     ConfigRevisionORM,
@@ -27,9 +36,14 @@ from l04_repo.repository import (
     get_job,
     put_job_state,
 )
+from l05_service import balances, notification_cache, notifications
 from l05_service.notifications import Notification
+from l05_service.rollout import apply_queue_turn
+from l05_service.usage_pull import pull_once
+from l07_jobs.runner import JobRunner
 
 URL = "/api/v1/notifications"
+COUNT_URL = "/api/v1/notifications/count"
 
 
 class _Probe:
@@ -334,6 +348,11 @@ def test_offline_episode_yields_exactly_one_stable_entry(client):
 
     probe.info = RuntimeInfo(available=True, online=True, synchronized=True, checked_at_ms=10_000)
     probe.since_ms = 0
+    # W16 ticket 146: the collection is cached for 30 s, so the recovery shows up
+    # when the cache is dropped - not on the next poll. Pinned here because the
+    # alternative (one cached entry per probe change) is what the ticket rules out.
+    assert client.get(URL).json()["total"] == 1
+    notification_cache.clear_notification_cache()
     assert client.get(URL).json()["total"] == 0
 
 
@@ -366,7 +385,9 @@ def test_pagination_uses_the_w3_envelope(client, monkeypatch):
         )
         for i in range(26)
     ]
-    monkeypatch.setattr("l06_api.routers_notifications.collect", lambda state, session: items)
+    monkeypatch.setattr(
+        "l06_api.routers_notifications.collect_cached", lambda state, session: items
+    )
 
     first = client.get(URL, params={"page_size": 25}).json()
     assert len(first["items"]) == 25
@@ -381,3 +402,142 @@ def test_pagination_uses_the_w3_envelope(client, monkeypatch):
 
 def test_notifications_require_a_session(anon_client):
     assert anon_client.get(URL).status_code == 401
+    assert anon_client.get(COUNT_URL).status_code == 401
+
+
+# --- W16 ticket 146: the read is cached, split, and cheap on the server ------
+
+
+class _EmptyPull:
+    """A data-plane adapter that answers one empty usage page (the real path)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def usage(self, cursor: UsageCursor | None) -> UsagePage:
+        self.calls += 1
+        return UsagePage(events=(), next_cursor=None)
+
+
+def _record_statements(engine) -> tuple[list[str], object]:
+    """Record every statement that touches the notification sources."""
+    seen: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany) -> None:
+        if "gateway_usage_events" in statement or "FROM users" in statement:
+            seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    return seen, _record
+
+
+def test_a_second_read_inside_the_ttl_does_not_recompute(client, monkeypatch):
+    """The two routes share one cached collection (W16 ticket 146)."""
+    calls: list[int] = []
+    monkeypatch.setattr(notifications, "collect", lambda *args, **kwargs: calls.append(1) or [])
+
+    assert client.get(COUNT_URL).json() == {"unread_count": 0, "unread_ids": []}
+    assert client.get(URL).json()["total"] == 0
+    assert client.get(COUNT_URL).json()["unread_count"] == 0
+
+    assert len(calls) == 1, "三个请求里有两次必须命中缓存"
+    assert notification_cache.size() == 1
+
+
+def test_the_count_route_answers_with_the_ids_the_list_returns(client, engine_and_sessionmaker):
+    """The badge subtracts what this browser marked read, so ids must match."""
+    _, factory = engine_and_sessionmaker
+    _suspended_user(factory, 9_000)
+    _unpriced_event(factory, 9_500)
+
+    listed = client.get(URL).json()
+    counted = client.get(COUNT_URL).json()
+
+    assert counted["unread_count"] == listed["total"] == 2
+    assert counted["unread_ids"] == [item["id"] for item in listed["items"]]
+
+
+def test_the_two_scans_are_capped_and_filtered_by_the_database(client, engine_and_sessionmaker):
+    """No naked full-table count, no full user table loaded into Python."""
+    engine, factory = engine_and_sessionmaker
+    _suspended_user(factory, 9_000)
+    _unpriced_event(factory, 9_500)
+
+    seen, recorder = _record_statements(engine)
+    try:
+        assert client.get(URL).json()["total"] == 2
+    finally:
+        event.remove(engine, "before_cursor_execute", recorder)
+
+    counts = [s for s in seen if "count(*)" in s and "gateway_usage_events" in s]
+    assert counts, "待补价 still needs its count"
+    for statement in counts:
+        assert "LIMIT" in statement.upper(), statement
+
+    user_reads = [s for s in seen if "FROM users" in s]
+    assert not any("JOIN api_keys" in s for s in user_reads), (
+        "用户表不能 join 后全量载入再在 Python 里筛"
+    )
+    suspending = [s for s in user_reads if "coalesce" in s.lower() and "balance_micro" in s]
+    assert suspending, "余额不足 must be decided by a WHERE clause"
+    for statement in suspending:
+        assert "<=" in statement, statement
+        assert "LIMIT" in statement.upper(), statement
+
+    assert not any("max(" in s.lower() and "completed_at_ms" in s for s in seen), (
+        "the newest waiting request must be one indexed row, not max() over the matches"
+    )
+
+
+def test_a_balance_movement_drops_the_cached_list(client, engine_and_sessionmaker):
+    """余额调整 is one of the five events that invalidate immediately."""
+    _, factory = engine_and_sessionmaker
+    _suspended_user(factory, 9_000)
+    assert client.get(COUNT_URL).json()["unread_count"] == 1
+    assert notification_cache.size() == 1
+
+    with factory() as session:
+        balances.record_topup(session, user_id="user_broke", amount_micro=5_000_000, currency="CNY")
+        session.commit()
+
+    assert notification_cache.size() == 0, "余额变动后必须清掉通知缓存"
+    assert client.get(COUNT_URL).json()["unread_count"] == 0
+
+
+def test_a_usage_pull_drops_the_cached_list(client, engine_and_sessionmaker):
+    """用量回流成功 is one of the five events that invalidate immediately."""
+    _, factory = engine_and_sessionmaker
+    assert client.get(COUNT_URL).json()["unread_count"] == 0
+    assert notification_cache.size() == 1
+
+    with factory() as session:
+        pull_once(session, _EmptyPull())
+        session.commit()
+
+    assert notification_cache.size() == 0, "回流成功后必须清掉通知缓存"
+
+
+def test_an_apply_turn_drops_the_cached_list(engine_and_sessionmaker):
+    """配置下发与回滚 both run inside the apply turn."""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        notification_cache.NOTIFICATION_CACHE.put(now_ms(), [])
+        with apply_queue_turn(session):
+            assert notification_cache.size() == 1
+    assert notification_cache.size() == 0, "下发或回滚后必须清掉通知缓存"
+
+
+async def test_a_finished_job_pass_drops_the_cached_list(engine_and_sessionmaker):
+    """后台任务状态变化 is the fifth event; the runner persists it, then clears."""
+    _, factory = engine_and_sessionmaker
+    runner = JobRunner(session_factory=factory, clock=lambda: 1_700_000_000.0)
+
+    async def passing() -> int:
+        return 0
+
+    runner.register("notif_cache_demo", passing, 60.0)
+    notification_cache.NOTIFICATION_CACHE.put(now_ms(), [])
+
+    await runner.run_job("notif_cache_demo")
+
+    assert notification_cache.size() == 0, "任务状态落库后必须清掉通知缓存"

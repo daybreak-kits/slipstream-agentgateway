@@ -494,6 +494,8 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?} |
+| PATCH | /api/v1/users/batch | users:update | 批量启用/关闭/充值 {ids（1–200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch） |
+| POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义） |
 | GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
 | GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
 | GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
@@ -945,7 +947,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：102 条路径 / 133 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：105 条路径 / 136 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -998,6 +1000,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |
+| GET | `/api/v1/notifications/count` | Count Notifications | 无 |
 | GET | `/api/v1/onboarding` | Onboarding | 无 |
 | GET | `/api/v1/permissions` | List Permissions | `roles:read` |
 | POST | `/api/v1/playground/stream` | Playground Stream | `playground:use` |
@@ -1072,6 +1075,8 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
+| PATCH | `/api/v1/users/batch` | Batch Users | `users:update` |
+| POST | `/api/v1/users/batch-delete` | Batch Delete Users | `users:delete` |
 | GET | `/api/v1/users/filter-counts` | User Filter Counts | `users:read` |
 | GET | `/api/v1/users/tree` | User Tree View | `users:read` |
 | GET | `/api/v1/users/{user_id}` | Get User | `users:read` |

@@ -1,9 +1,12 @@
 /**
- * 顶栏通知中心（W4 票60 乙-8）：数据只来自 GET /api/v1/notifications，每 60 秒拉一次。
+ * 顶栏通知中心（W4 票60 乙-8）：数据只来自 GET /api/v1/notifications。
  *
  * 后端每次按现有事实即时派生通知，没有本地存储。类型筛选直接用后端的 type 字段；
- * 已读状态只存在当前浏览器（lib/notification-read），未读数只算接口返回且本地没标过的条目。
- * 成功提示只弹 toast，不写这里；这里只收「需要处理」的事。
+ * 已读状态只存在当前浏览器（lib/notification-read）。成功提示只弹 toast，不写这里。
+ *
+ * W16 票146 的两条读：面板关着只请求 /notifications/count（只为徽章上的数字，每 60 秒
+ * 一次），列表 GET /notifications 加 `enabled: open`，点开才拉、且只要 50 条。徽章与
+ * 面板用同一份 id 列表算未读，所以点开那一刻数字不会跳变。
  */
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Bell, Info, Settings2, Wallet } from "lucide-react";
@@ -19,7 +22,7 @@ import { filterNotifications, type NotificationFilter } from "@/lib/notification
 import {
   markAllNotificationsRead,
   markNotificationRead,
-  unreadNotificationCount,
+  unreadIdsNotRead,
   useReadNotificationIds,
 } from "@/lib/notification-read";
 import { queryOptions } from "@/lib/query-options";
@@ -124,17 +127,29 @@ export function NotificationCenter() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
+  // W16 票146：关闭时只跑这一条计数查询，铃铛徽章的数字靠它维持。
+  const count = useQuery({
+    queryKey: ["notifications", "count"],
+    queryFn: ({ signal }) => controlPlane.notifications.count({ signal }),
+    ...queryOptions.poll("slow", "notification"),
+  });
   const notifications = useQuery({
     queryKey: ["notifications"],
-    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 200 }, { signal }),
-    ...queryOptions.poll("slow", "notification"),
+    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 50 }, { signal }),
+    // 打开才拉：查询带轮询间隔，关着的时候一次请求都不该发出去。
+    enabled: open,
+    // 用 live 档（每次挂载都取、不缓存）：notification 档的 30 秒 staleTime 会让
+    // 刚关再开复用到旧列表，而票面要求每次打开都看到最新一条。live 的 gcTime 为 0，
+    // 面板关掉后列表也不留在内存里。
+    ...queryOptions.poll("slow", "live"),
   });
   const all = notifications.data?.items ?? [];
   const shown = filterNotifications(all, filter);
   const readIds = useReadNotificationIds();
-  // W10 乙-4：只算「本次接口返回、且本地没标过」的条目。后端 unread_count 是
-  // 全库未读数，减本页已读会算出负数或虚高（老 id 早被裁掉），不再参与。
-  const unread = unreadNotificationCount(all, readIds);
+  // W10 乙-4：只算「接口返回、且本地没标过」的条目。后端 unread_count 是全库未读数，
+  // 减本页已读会算出负数或虚高，不再参与。W16 票146 起数据源改为 count 返回的 id
+  // 列表：与打开后的列表同口径，关闭→打开时徽章数字不跳变。
+  const unread = unreadIdsNotRead(count.data?.unread_ids ?? [], readIds);
 
   const onOpenItem = (item: NotificationItem) => {
     markNotificationRead(item.id);
@@ -174,7 +189,9 @@ export function NotificationCenter() {
               <Button
                 variant="link"
                 size="sm"
-                onClick={() => markAllNotificationsRead(all.map((item) => item.id))}
+                onClick={() =>
+                  markAllNotificationsRead(count.data?.unread_ids ?? all.map((item) => item.id))
+                }
                 className="h-auto px-0 text-2xs"
               >
                 全部已读

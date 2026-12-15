@@ -250,7 +250,7 @@ export function McpTab({
       {rawOpen ? (
         <SectionCard
           title="原始 JSON 高级编辑"
-          description="整份 MCP 文档 {servers, port}；「应用 JSON 更改」先写回草稿，再由页级动作条校验与保存。port 是 mcp.port。"
+          description="整份 MCP 文档（servers 与 port 两个键）；「应用 JSON 更改」先写回草稿，再由页面底部的保存按钮校验与保存。port 对应网关配置里的 mcp 端口。"
           actions={
             <Button
               variant="primary"
@@ -533,7 +533,7 @@ export function McpTab({
               ))}
             </div>
             <p className="mt-2 text-2xs text-faint">
-              原始 JSON 中 port 是 mcp.port；target 的 port/path 必须成对出现。
+              原始 JSON 里的 port 就是网关配置的 mcp 端口；每个 target 的 port 与 path 必须成对出现。
             </p>
           </SectionCard>
         </>
