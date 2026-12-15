@@ -774,6 +774,14 @@ export interface LogItemOut {
   estimate: boolean;
 }
 
+export interface LogListEnvelope {
+  items: LogItemOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+  filter_counts: FilterCountsOut;
+}
+
 export interface LogPayloadOut {
   event_id: string;
   request_prompt_json: string;

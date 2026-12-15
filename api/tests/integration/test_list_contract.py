@@ -435,7 +435,6 @@ def test_remaining_config_lists_share_the_envelope(client, engine_and_sessionmak
         "/api/v1/users",
         "/api/v1/my/models",
         "/api/v1/config/revisions",
-        "/api/v1/logs",
     ):
         response = client.get(path)
         assert response.status_code == 200, (path, response.text)
@@ -444,3 +443,18 @@ def test_remaining_config_lists_share_the_envelope(client, engine_and_sessionmak
         assert isinstance(body["items"], list), path
         assert isinstance(body["total"], int), path
         assert isinstance(body["total_capped"], bool), path
+
+
+def test_log_list_envelope_adds_the_status_counts(client, engine_and_sessionmaker):
+    """Ticket 147: the log page adds filter_counts to the shared envelope; nothing else moves.
+
+    The counts ride on the page so the console stops asking a second endpoint for
+    the same base total on every filter change.
+    """
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    body = client.get("/api/v1/logs").json()
+    assert set(body) == {"items", "total", "total_capped", "next_offset", "filter_counts"}
+    assert [group["key"] for group in body["filter_counts"]["groups"]] == ["status"]
+    counts = body["filter_counts"]["groups"][0]["counts"]
+    assert counts["__all__"] == body["total"]
