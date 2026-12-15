@@ -25,3 +25,4 @@ export {
 export { SaveFeedback, type SaveFeedbackProps } from "./save-feedback";
 export { SaveSlowHint, type SaveSlowHintProps } from "./slow-hint";
 export { announceSaveApplied, announceSaveFailed, announceSavePartial } from "./announce";
+export { batchDescription, reportBatchResult, type BatchOutcome } from "./batch";

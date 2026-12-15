@@ -5,14 +5,14 @@ import { controlPlane } from "@/lib/control-plane";
 import { queryOptions } from "@/lib/query-options";
 import { ApiError } from "@/lib/control-plane/errors";
 import type { AvailabilityPatchIn } from "@/lib/control-plane/operations/models";
-import { announceSaveApplied, announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
+import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import { reportBatchResult } from "@/lib/save-feedback/batch";
 import type { TableRowTone } from "@/lib/table-columns";
 import { formatDateTime, pad2, useTimezone, type TimezoneMode } from "@/lib/time";
 import type {
   AvailabilityRule,
   CooldownRecurrence,
   ModelAvailability,
-  ModelBatchResult,
   ModelStatusKind,
 } from "@/types";
 
@@ -275,25 +275,6 @@ export function modelRowTone(row: {
 /** 关闭行默认置尾的分区谓词（lib/table-order）：只认「关闭」，冷却不参与置尾。 */
 export function modelRowRank(row: { enabled: boolean; availability?: ModelAvailability }): boolean {
   return row.availability?.state === "closed" || !row.enabled;
-}
-
-/**
- * 批量动作结果（后端回报 changed/missing/failed）：统一走保存反馈的文案。
- *
- * 批量启停/冷却仍逐条，所以还有「部分完成」；批量删除是整批成败——被拒时后端直接
- * 返 409（文案里已写明哪个删不掉、为什么），走 `onError`，不会进到这里。
- */
-export function reportBatchResult(result: ModelBatchResult): void {
-  const notes: string[] = [];
-  if (result.missing.length > 0) notes.push(result.missing.length + " 个已不存在");
-  if (result.failed.length > 0)
-    notes.push(
-      result.failed.length + " 个没有生效：" + result.failed.map((item) => item.message).join("；"),
-    );
-  const description =
-    "已变更 " + result.changed.length + " 个" + (notes.length > 0 ? "；" + notes.join("；") : "");
-  if (result.failed.length > 0 || result.missing.length > 0) announceSavePartial(description);
-  else announceSaveApplied(description);
 }
 
 type AvailabilityAction = "enable" | "disable" | "cooldown" | "release";
