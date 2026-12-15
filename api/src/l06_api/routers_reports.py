@@ -361,9 +361,9 @@ def latency(
     log page uses to anchor its latency semantic colour (DESIGN.md 第 13 节).
     Below five samples each calibre nulls its own quantiles independently.
 
-    票 180：每个分位（含 overview 的扁平值）只统计 chat 类型——上游模型行解析得到
-    且类型不是 embedding / rerank 的事件才进分位，判不出类型的同样不进；被排除的
-    样本数不统计也不展示。
+    票 180：每个分位（含 overview 的扁平值）只统计 chat 类型（白名单）——只有上游模型行
+    的 model_type 明确为 chat 的事件才进分位；embedding、rerank、image_generation、
+    audio_tts 等其它类型，以及判不出类型的事件，一律不进；被排除的样本数不统计也不展示。
 
     Window resolution: an explicit from_ms/to_ms pair overrides the range enum
     with payload "range" reading "custom"; exactly one of the pair is still a

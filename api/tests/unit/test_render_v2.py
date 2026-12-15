@@ -835,14 +835,31 @@ def test_access_log_observes_each_attempts_model_and_outcome():
     ir = _ir(policies=PoliciesSpec(access_log=AccessLogSpec(database_url="ag-data.db")))
     cfg = render_config(ir, 3600)
     add = cfg["frontendPolicies"]["accessLog"]["add"]
+    from l03_adapters.agentgateway.render import UPSTREAM_ERROR_BODY_EXPRESSION
+
     assert add == {
         "attempt_models": 'upstreamCalls.map(c, c.request.headers["x-slipstream-model"])',
         "attempt_status": "upstreamCalls.map(c, string(c.response.code))",
         "attempt_targets": "upstreamCalls.map(c, c.target)",
         "attempt_errors": "upstreamCalls.map(c, string(c.error))",
         # 票 175：只在上游返回 4xx/5xx 时取响应体前缀，成功响应不落正文。
-        "upstream_error_body": 'response.code >= 400 ? response.bodyPrefix : ""',
+        "upstream_error_body": UPSTREAM_ERROR_BODY_EXPRESSION,
     }
+    # 票 175 复核 A5：截断与脱敏不能只在控制面成立。基座网关把整条正文
+    # （缓冲上限 32 MiB，base64 再放大 1.33 倍）写进它自己的日志库，所以
+    # 表达式本身必须先截断、再遮凭据形状，网关侧落库的就是有界内容。
+    expression = add["upstream_error_body"]
+    assert "string(response.bodyPrefix).substring(0, 8192)" in expression, (
+        "网关侧必须先按 8 KB 截断，别让网关日志库存整条正文"
+    )
+    assert "base64.encode(" in expression, "线上格式仍是 base64，适配器的解码路径不变"
+    for shape in (
+        "(?i)bearer[ ]+[A-Za-z0-9._~+/=-]{6,}",
+        "(?i)sk-[A-Za-z0-9._-]{6,}",
+        "(?i)(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|"
+        "client[_-]?secret)",
+    ):
+        assert shape in expression, "网关侧必须遮住这个形状：" + shape
     # The tag is a CEL string literal, not an identifier; AG would otherwise
     # treat glm-5.3 as a CEL expression and reject the config.
     assert [

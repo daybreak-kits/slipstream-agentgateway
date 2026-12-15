@@ -348,7 +348,12 @@ ERROR_BODY_ATTR = "upstream_error_body"
 
 
 def _decode_wire_bytes(value: str) -> str:
-    """CEL `bytes` reach the SQLite log as base64; anything else is kept verbatim."""
+    """The wire value is base64; anything else is kept verbatim.
+
+    Measured against the pinned AG 1.8 binary (ticket 175 receipt): the
+    access-log attribute carries a base64 string (the renderer encodes it with
+    `base64.encode`), so this decode is the one path for it.
+    """
     try:
         decoded = base64.b64decode(value, validate=True).decode("utf-8", "replace")
     except (binascii.Error, ValueError):

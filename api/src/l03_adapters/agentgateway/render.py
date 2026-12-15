@@ -55,6 +55,7 @@ from l02_domain.ir import (
     PromptGuardSpec,
     sort_targets,
 )
+from l02_domain.redaction import MAX_ERROR_BODY_BYTES
 from l02_domain.retry_codes import expand_retry_codes
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
@@ -67,6 +68,34 @@ from l03_adapters.agentgateway.transforms import (
 )
 from l03_adapters.spi import Artifact, make_artifact
 from l03_adapters.yaml_dumps import to_yaml
+
+#: Ticket 175 (review A5/A6): the access-log expression that captures the
+#: upstream error body into the gateway's OWN request log.
+#:
+#: Measured against the pinned AG 1.8 binary (probe 2026-12-16, see the ticket
+#: receipt for the raw output): `response.bodyPrefix` is a CEL **bytes**
+#: value and AG stores bytes attributes base64-encoded in
+#: request_logs.attributes_json. The doc table in cel-variables.md calls the
+#: field a string; the binary says bytes (the functions doc agrees). The
+#: function-call form `substring(s, a, b)` does not evaluate in this
+#: build; the method form `s.substring(a, b)` does.
+#:
+#: So the expression converts to string, cuts to the same 8 KB cap the control
+#: plane uses, masks the three credential shapes, and re-encodes to base64: the
+#: wire format stays base64 (the adapter decodes it unchanged, and rows
+#: captured before this change stay readable) while the gateway's own log
+#: database now holds at most 8 KB of masked text instead of up to 32 MiB of
+#: raw body (base64 made that 1.33x larger).
+UPSTREAM_ERROR_BODY_EXPRESSION = (
+    "response.code >= 400 ? base64.encode("
+    f"string(response.bodyPrefix).substring(0, {MAX_ERROR_BODY_BYTES})"
+    ".regexReplaceAll('(?i)bearer[ ]+[A-Za-z0-9._~+/=-]{6,}', 'bearer ***')"
+    ".regexReplaceAll('(?i)sk-[A-Za-z0-9._-]{6,}', '***')"
+    ".regexReplaceAll('(?i)(authorization|api[_-]?key|access[_-]?token|"
+    "refresh[_-]?token|password|secret|client[_-]?secret)"
+    "[^A-Za-z0-9]{0,4}[A-Za-z0-9._~+/=-]{1,}', '***'))"
+    ' : ""'
+)
 
 BALANCE_NOTE = (
     "rate limits are global request/token rules; limiter state resets on restart. "
@@ -563,13 +592,10 @@ def _render_access_log(ir: GatewayIR) -> tuple[dict, dict]:
                 # Ticket 175: the upstream error body. AG passes an upstream
                 # 4xx/5xx response through unchanged, so the downstream body
                 # prefix is the upstream error body (ruling 2026-12-15). The
-                # ternary keeps successful responses out: AG returns bytes as
-                # base64 and buffers the body (maxBufferSize, 32 MiB inside LLM
-                # processing) as soon as the expression references it, so the
-                # captured payload is bounded here, redacted and cut to 8 KB by
-                # the adapter before anything is stored. It rides the access-log
-                # attribute channel only: no new table, no payload switch needed.
-                "upstream_error_body": 'response.code >= 400 ? response.bodyPrefix : ""',
+                # ternary keeps successful responses out. It rides the
+                # access-log attribute channel only: no new table, no payload
+                # switch needed.
+                "upstream_error_body": UPSTREAM_ERROR_BODY_EXPRESSION,
             },
         }
     }

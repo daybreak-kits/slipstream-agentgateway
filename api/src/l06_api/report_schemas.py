@@ -136,8 +136,9 @@ class ReportsOverviewOut(OverviewPeriodOut):
 class LatencyReportOut(BaseModel):
     """GET /api/v1/reports/latency 响应（W4-F：配对块 + all 全样本块）。
 
-    三套分位口径（配对样本、全样本、overview 的扁平值）只统计 chat 类型：上游模型行
-    解析得到且类型不是 embedding / rerank 的事件才进分位，判不出类型的同样不进
+    三套分位口径（配对样本、全样本、overview 的扁平值）只统计 chat 类型（白名单）：
+    只有上游模型行的 model_type 明确为 chat 的事件才进分位；embedding、rerank、
+    image_generation、audio_tts 等其它类型，以及判不出类型的事件，一律不进
     （票 180，维护者 2026-12-15 裁定）；被排除的样本数不统计也不展示。
     """
 

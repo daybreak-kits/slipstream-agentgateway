@@ -413,8 +413,9 @@ class AgentgatewayAdapter:
                     "observe.upstream_error_body",
                     True,
                     "1.8.0",
-                    "accessLog.add 可读 response.bodyPrefix（base64）；4xx/5xx 时随请求"
-                    "属性回流上游错误响应内容，1.7 上同类表达式曾静默失效（E19）",
+                    "accessLog.add 可读 response.bodyPrefix（CEL bytes，落库为 base64）；"
+                    "4xx/5xx 时随请求属性回流上游错误响应内容，1.7 上同类表达式曾静默失效（E19）；"
+                    "表达式在网关侧先截断到 8 KB 并遮掉凭据形状，网关自己的日志库不再存整条正文",
                     verified=True,
                 ),
                 Capability(
