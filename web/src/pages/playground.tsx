@@ -645,7 +645,8 @@ export function PlaygroundPage() {
         description="用公开模型发起真实对话，验证参数与输出；会话只保存在本机浏览器。"
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        <aside className="order-2 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
+        {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；桌面三栏仍是会话/对话/参数。 */}
+        <aside className="order-3 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
           <SessionList
             sessions={state.sessions}
             activeId={activeSession.id}
@@ -662,7 +663,10 @@ export function PlaygroundPage() {
           />
         </aside>
 
-        <section className="order-1 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:min-h-0">
+        <section
+          data-slot="playground-chat"
+          className="order-2 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:min-h-0"
+        >
           <div className="relative min-h-0 flex-1">
             <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
               {activeSession.messages.length === 0 ? (
@@ -707,7 +711,10 @@ export function PlaygroundPage() {
           />
         </section>
 
-        <aside className="order-3 flex min-h-0 flex-col lg:w-96 lg:shrink-0 xl:w-104">
+        <aside
+          data-slot="playground-params"
+          className="order-1 flex min-h-0 flex-col lg:order-3 lg:w-96 lg:shrink-0 xl:w-104"
+        >
           <ParamsPanel
             value={params}
             onChange={setParams}
