@@ -723,7 +723,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | cost_micro / margin_micro / charge_micro / currency | 三账金额 + 币种（受 §0.5 字段级权限约束，缺权限键缺失） |
 | estimate | true：token 数为估算口径（cache 折叠进 input，stage B 待核） |
 
-`has_error` 字段、`has_error` 查询参数与 `/api/v1/logs/filter-counts` 的 error/ok 计数共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」）。
+`has_error` 字段、`has_error` 查询参数与列表响应 `filter_counts` 的 error/ok 计数（票 147 起随 `GET /api/v1/logs` 返回，独立计数端点已删）共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」）。
 
 注意：`GET /api/v1/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
 
