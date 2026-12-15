@@ -1083,8 +1083,8 @@ async function assertNarrowTable(wrap, width, label, minVisible = 3) {
       container: Math.round(rect.width),
       overflow: Math.round(node.scrollWidth - node.clientWidth),
       cells: atStart,
+      cellsAtEnd: atEnd,
       headers,
-      firstAtEnd: atEnd[0] || null,
       lastAtEnd: atEnd[atEnd.length - 1] || null,
     };
   });
@@ -1102,10 +1102,16 @@ async function assertNarrowTable(wrap, width, label, minVisible = 3) {
       "；容器 " + probe.container + "px，实测列宽 " + widths + "）",
   );
   if (probe.overflow > 1) {
+    // 不按「第一列」判冻结：表首可能还有勾选/序号列，标识列不是第 0 个单元格。
+    // 直接数滚到最右时还有多少数据格左缘贴在容器左缘（sticky left 会一直贴 0）。
+    const pinnedNames = probe.cellsAtEnd
+      .map((cell, index) => ({ cell, header: probe.headers[index] || "#" + index }))
+      .filter(({ cell }, index) => index < probe.cellsAtEnd.length - 1 && cell.left >= -0.5 && cell.left <= 1.5)
+      .map(({ cell, header }) => header + "(左缘 " + cell.left + "px)");
     assert(
-      probe.firstAtEnd.left < -1,
-      width + " 下" + label + "标识列仍冻结在最左（滚到最右后左缘 " + probe.firstAtEnd.left +
-        "px，窄屏应随内容滚走）",
+      pinnedNames.length === 0,
+      width + " 下" + label + "有列仍冻结在最左（滚到最右后仍贴在容器左缘：" + pinnedNames.join("、") +
+        "；窄屏所有列都该随内容滚走）",
     );
     // 操作列自己的内容可能比容器还宽（640 下按钮带文字时 578px），此时只要求滚到最右后贴右缘。
     assert(
