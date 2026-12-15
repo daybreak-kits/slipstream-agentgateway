@@ -4794,6 +4794,52 @@ check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-0
   );
 });
 
+check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6）", () => {
+  const page = read("src/pages/gateway-policies.tsx");
+  includesAll(
+    page,
+    [
+      'from "@/components/ui/confirm-dialog"',
+      "<ConfirmDialog",
+      "setConfirmSaveOpen(true)",
+      "将下发到基座网关并立即影响线上流量",
+      "disabled={dirtyTotal === 0",
+    ],
+    "网关策略保存确认",
+  );
+  // 分区的名字与条数直接复用保存栏已有的计数，不另算一套。
+  expect(
+    /const dirtyZones = \[[\s\S]{0,200}dirtyPolicies[\s\S]{0,200}dirtyGuardrails[\s\S]{0,200}dirtyMcp/.test(
+      page,
+    ),
+    "确认框的分区清单必须复用保存栏的 dirtyPolicies / dirtyGuardrails / dirtyMcp 计数",
+  );
+  // 保存路径必须经过确认：saveAll 只开确认框，save.mutate 只在确认框的回调里。
+  const saveAllStart = page.indexOf("const saveAll = () => {");
+  const saveAllEnd = page.indexOf("\n  };", saveAllStart);
+  expect(saveAllStart >= 0 && saveAllEnd > saveAllStart, "网关策略页缺 saveAll 保存入口");
+  const saveAllBody = page.slice(saveAllStart, saveAllEnd);
+  expect(
+    !saveAllBody.includes("save.mutate()"),
+    "saveAll 不得绕过确认直接提交（规范 23.4 第 3 步）",
+  );
+  const confirmStart = page.indexOf("const confirmSave = () => {");
+  const confirmEnd = page.indexOf("\n  };", confirmStart);
+  expect(confirmStart >= 0 && confirmEnd > confirmStart, "网关策略页缺确认后的提交入口");
+  expect(
+    page.slice(confirmStart, confirmEnd).includes("save.mutate()"),
+    "确认框的 onConfirm 才是 save.mutate 的调用点",
+  );
+  expect(
+    page.includes("onConfirm={confirmSave}"),
+    "确认框必须把 onConfirm 接到 confirmSave，而不是绕过确认",
+  );
+  // 设计登记：本票新增的确认档位写进 DESIGN.md 第 8 节。
+  const design = read("../DESIGN.md");
+  const section8 = design.slice(design.indexOf("## 8. 确认清单"), design.indexOf("## 9. 反馈文案"));
+  expect(section8.includes("保存网关策略"), "DESIGN.md 第 8 节缺「保存网关策略」这条确认登记");
+});
+
 check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {
   for (const file of [
     "src/components/pricing/cache-prices.tsx",
