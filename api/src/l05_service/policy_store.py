@@ -447,7 +447,7 @@ def policy_effective(config: dict) -> dict:
             "enabled": spec.api_key.enabled,
             "mode": spec.api_key.mode,
             "scheme": spec.api_key.scheme,
-            "storage": "unsalted sha256(key) key_hash（E11）",
+            "storage": "只存密钥的哈希（不可逆），明文不落库",
             "failure": spec.api_key.failure,
         },
         "local_rate_limit": {

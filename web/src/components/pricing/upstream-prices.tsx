@@ -673,13 +673,11 @@ export function UpstreamPricesSection() {
 
       {!canReadModels ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
-          当前账号没有 <span className="font-medium text-body">upstream_models:read</span>{" "}
-          权限，看不到上游进价账。
+          当前账号没有上游进价查看权限，看不到上游进价账。
         </p>
       ) : !canCost ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
-          当前账号没有 <span className="font-medium text-body">billing:cost</span>{" "}
-          权限：后端不会返回成本与倍率字段，本段只读；公开模型售价仍可在下方查看。
+          当前账号没有成本查看权限：后端不会返回成本与倍率字段，本段只读；公开模型售价仍可在下方查看。
         </p>
       ) : (
         <>
