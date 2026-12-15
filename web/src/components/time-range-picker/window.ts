@@ -5,7 +5,7 @@
  *     后端 F 契约：成对生效，payload range 回显 "custom"。
  */
 import { MAX_CUSTOM_SPAN_DAYS, MAX_CUSTOM_SPAN_MS } from "@/generated/contract";
-import { pad2 } from "@/lib/time";
+import { formatDateTime } from "@/lib/time";
 
 export type TimeWindowRange = "today" | "24h" | "7d" | "30d";
 
@@ -114,14 +114,6 @@ export function timeWindowKey(window: TimeWindow): Array<string | number> {
   return window.kind === "range" ? ["range", window.value] : ["custom", window.fromMs, window.toMs];
 }
 
-function stamp(ms: number): string {
-  const at = new Date(ms);
-  return (
-    `${at.getFullYear()}/${pad2(at.getMonth() + 1)}/${pad2(at.getDate())} ` +
-    `${pad2(at.getHours())}:${pad2(at.getMinutes())}:${pad2(at.getSeconds())}`
-  );
-}
-
 /**
  * 时间窗的本地起止毫秒：自定义窗原样返回；预设与后端 resolve_range 同口径
  * （api/src/l05_service/aggregates.py:178）——今天从本地 00:00 起；近 24 小时对齐整点后
@@ -155,10 +147,10 @@ export function timeWindowBounds(
 
 /**
  * 触发按钮/副标题用的区间文本：预设也展开成完整到「年 + 秒」的本地区间，
- * 分隔符固定为「至」（W9：用户要求「yyyy/MM/dd HH:mm:ss 至 yyyy/MM/dd HH:mm:ss」；
- * 预设与自定义同一展示口径）。
+ * 分隔符固定为「至」，两端时间走 lib/time 的单一出口（W16 票 158：全站只剩
+ * 规范 9.2 的 yyyy-mm-dd hh:mm:ss 一种写法；预设与自定义同一展示口径）。
  */
 export function timeWindowLabel(window: TimeWindow, now = Date.now()): string {
   const { fromMs, toMs } = timeWindowBounds(window, now);
-  return `${stamp(fromMs)} 至 ${stamp(toMs)}`;
+  return `${formatDateTime(fromMs, "local")} 至 ${formatDateTime(toMs, "local")}`;
 }
