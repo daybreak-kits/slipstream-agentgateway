@@ -20,6 +20,7 @@ import { usePermissions } from "@/lib/permissions";
 import { controlPlane } from "@/lib/control-plane";
 import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import type { RoleDefinition } from "@/lib/roles";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
@@ -181,6 +182,8 @@ export function RolesTab({
       meta: { sticky: "right" },
       cell: (cell) => {
         const role = cell.row.original;
+        // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+        const removing = removeRole.isPending && removeRole.variables === role.id;
         return (
           <div className="flex items-center gap-1.5">
             {role.builtin ? (
@@ -210,8 +213,14 @@ export function RolesTab({
               )
             )}
             {!role.builtin && canManageRoles && (
-              <ActionButton action="delete" size="sm" onClick={() => removeRole.mutate(role.id)}>
-                删除
+              <ActionButton
+                action="delete"
+                size="sm"
+                disabled={removing}
+                title={pendingTitle(removing)}
+                onClick={() => removeRole.mutate(role.id)}
+              >
+                {pendingLabel(removing, "删除")}
               </ActionButton>
             )}
           </div>

@@ -25,6 +25,7 @@ import { ResultCell, Table, TableWrap, TD, TH, THead, TR } from "@/components/ui
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import {
   SAVE_PENDING_LABEL,
   SaveSlowHint,
@@ -763,48 +764,55 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
             setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())
           }
           selectable
-          actions={(row) => (
-            <div className="flex gap-1">
-              {canTest ? (
+          actions={(row) => {
+            // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+            const deleting = del.isPending && del.variables?.id === row.id;
+            return (
+              <div className="flex gap-1">
+                {canTest ? (
+                  <ActionButton
+                    action="testConnection"
+                    size="sm"
+                    disabled={testKeys.isPending}
+                    title="只对该密钥发起一次最小鉴权请求"
+                    onClick={() => testKeys.mutate({ keyId: row.id })}
+                  >
+                    {rowTestLabel(testKeys.isPending, isKeyTestTarget(activeTarget, row.id))}
+                  </ActionButton>
+                ) : null}
                 <ActionButton
-                  action="testConnection"
+                  action="rename"
                   size="sm"
-                  disabled={testKeys.isPending}
-                  title="只对该密钥发起一次最小鉴权请求"
-                  onClick={() => testKeys.mutate({ keyId: row.id })}
+                  onClick={() => {
+                    setRenaming(keys.find((key) => key.id === row.id)!);
+                    setRenameLabel(row.label);
+                  }}
                 >
-                  {rowTestLabel(testKeys.isPending, isKeyTestTarget(activeTarget, row.id))}
+                  改名
                 </ActionButton>
-              ) : null}
-              <ActionButton
-                action="rename"
-                size="sm"
-                onClick={() => {
-                  setRenaming(keys.find((key) => key.id === row.id)!);
-                  setRenameLabel(row.label);
-                }}
-              >
-                改名
-              </ActionButton>
-              <ActionButton
-                action="replaceKey"
-                size="sm"
-                title="用新密钥替换这一把；旧密钥立即失效"
-                onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
-              >
-                替换
-              </ActionButton>
-              <ActionButton
-                action="delete"
-                size="sm"
-                disabled={keys.length <= 1}
-                title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
-                onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
-              >
-                删除
-              </ActionButton>
-            </div>
-          )}
+                <ActionButton
+                  action="replaceKey"
+                  size="sm"
+                  title="用新密钥替换这一把；旧密钥立即失效"
+                  onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
+                >
+                  替换
+                </ActionButton>
+                <ActionButton
+                  action="delete"
+                  size="sm"
+                  disabled={deleting || keys.length <= 1}
+                  title={pendingTitle(
+                    deleting,
+                    keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined,
+                  )}
+                  onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
+                >
+                  {pendingLabel(deleting, "删除")}
+                </ActionButton>
+              </div>
+            );
+          }}
         />
       )}
 

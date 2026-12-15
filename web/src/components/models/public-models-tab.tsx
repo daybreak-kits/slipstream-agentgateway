@@ -36,6 +36,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -210,54 +211,64 @@ export function PublicModelsTab() {
 
   // 行内动作（主表操作列与自动注册组共用一份）：复制公开名 + 编辑 + 关闭/启用 + 删除。
   // ADR-025：编辑+成员合并为整页编辑器入口；启停按钮的颜色/图标/文字已经表达状态（票82 不加徽章）。
-  const publicModelActions = (row: PublicModel) => (
-    <div className="flex gap-1">
-      <ActionButton
-        action="copy"
-        size="sm"
-        aria-label={"复制公开名 " + row.name}
-        title="复制公开名"
-        onClick={() => void copyText(row.name)}
-      >
-        复制
-      </ActionButton>
-      <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
-        编辑
-      </ActionButton>
-      {row.enabled ? (
+  const publicModelActions = (row: PublicModel) => {
+    // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+    const deleting = del.isPending && del.variables === row.id;
+    return (
+      <div className="flex gap-1">
         <ActionButton
-          action="disable"
+          action="copy"
           size="sm"
-          onClick={() =>
-            availability.mutate({
-              id: row.id,
-              action: "disable",
-              ...(row.version !== undefined ? { version: row.version } : {}),
-            })
-          }
+          aria-label={"复制公开名 " + row.name}
+          title="复制公开名"
+          onClick={() => void copyText(row.name)}
         >
-          关闭
+          复制
         </ActionButton>
-      ) : (
+        <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
+          编辑
+        </ActionButton>
+        {row.enabled ? (
+          <ActionButton
+            action="disable"
+            size="sm"
+            onClick={() =>
+              availability.mutate({
+                id: row.id,
+                action: "disable",
+                ...(row.version !== undefined ? { version: row.version } : {}),
+              })
+            }
+          >
+            关闭
+          </ActionButton>
+        ) : (
+          <ActionButton
+            action="enable"
+            size="sm"
+            onClick={() =>
+              availability.mutate({
+                id: row.id,
+                action: "enable",
+                ...(row.version !== undefined ? { version: row.version } : {}),
+              })
+            }
+          >
+            启用
+          </ActionButton>
+        )}
         <ActionButton
-          action="enable"
+          action="delete"
           size="sm"
-          onClick={() =>
-            availability.mutate({
-              id: row.id,
-              action: "enable",
-              ...(row.version !== undefined ? { version: row.version } : {}),
-            })
-          }
+          disabled={deleting}
+          title={pendingTitle(deleting)}
+          onClick={() => del.mutate(row.id)}
         >
-          启用
+          {pendingLabel(deleting, "删除")}
         </ActionButton>
-      )}
-      <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
-        删除
-      </ActionButton>
-    </div>
-  );
+      </div>
+    );
+  };
 
   const selectColumn: ModelColumn<PublicModel> = {
     key: "select",
@@ -453,6 +464,8 @@ export function PublicModelsTab() {
     );
   };
 
+  // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
+  const runningBatch = batch.isPending ? batch.variables?.action : undefined;
   const toolbarEnd = canWrite ? (
     <>
       {selected.size > 0 ? (
@@ -464,29 +477,33 @@ export function PublicModelsTab() {
             action="enable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
           >
-            批量启用
+            {pendingLabel(runningBatch === "enable", "批量启用")}
           </ActionButton>
           <ActionButton
             action="disable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
           >
-            批量关闭
+            {pendingLabel(runningBatch === "disable", "批量关闭")}
           </ActionButton>
           <ActionButton
             action="delete"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
           >
-            批量删除
+            {pendingLabel(runningBatch === "delete", "批量删除")}
           </ActionButton>
           <Button
             variant="ghost"
             size="sm"
             disabled={batch.isPending}
+            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
           >
             <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择

@@ -24,6 +24,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { queryOptions } from "@/lib/query-options";
 import { fmtInt, fmtMarkup, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -246,6 +247,8 @@ export function UpstreamModelsPanel({
       cell: (c) => {
         const row = c.row.original;
         if (!canWrite) return null;
+        // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+        const deleting = del.isPending && del.variables?.id === row.id;
         return (
           <div className="flex gap-1">
             <ActionButton
@@ -294,8 +297,14 @@ export function UpstreamModelsPanel({
                 解除
               </ActionButton>
             ) : null}
-            <ActionButton action="delete" size="sm" onClick={() => del.mutate(row)}>
-              删除
+            <ActionButton
+              action="delete"
+              size="sm"
+              disabled={deleting}
+              title={pendingTitle(deleting)}
+              onClick={() => del.mutate(row)}
+            >
+              {pendingLabel(deleting, "删除")}
             </ActionButton>
           </div>
         );
