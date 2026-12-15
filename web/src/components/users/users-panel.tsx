@@ -90,8 +90,8 @@ interface UsersPanelProps {
   /** 作用域内全部用户（后端树序） */
   nodes: UserTreeNode[];
   rootIds: readonly string[];
-  /** 角色下拉（roles:read 不可用时回退内置三角色） */
-  roles: Array<{ key: string; name: string }>;
+  /** 角色下拉（roles:read 不可用时回退内置三角色；description 供新建用户弹窗写明角色含义） */
+  roles: Array<{ key: string; name: string; description?: string }>;
   /** 登录账号是否具备全局层级（决定下拉里是否提供管理用户角色） */
   globalScope: boolean;
   /** 新建用户对话框的打开状态由用户管理页的页头「新建用户」持有（票 94，规范 8.2），
