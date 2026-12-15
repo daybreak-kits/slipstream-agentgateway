@@ -4972,6 +4972,73 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 159：空状态图标、页签工具条一致、说明就近 ----------
+check("票 159：404 页复用空状态原语并带图标", () => {
+  const source = read("src/pages/not-found.tsx");
+  includesAll(
+    source,
+    ['from "@/components/ui/empty"', "<Empty", "icon={SearchX}", "没有这个页面"],
+    "404 空状态",
+  );
+  expect(!source.includes("<h1"), "404 不再手写标题结构，统一走 Empty");
+});
+
+check("票 159：护栏页签两张空卡带图标", () => {
+  const source = read("src/components/governance/gateway-policies/guardrails-tab.tsx");
+  includesAll(source, ["icon={ShieldOff}", "from \"lucide-react\""], "护栏空卡图标");
+  // 编辑态与只读态各调用一次（第三处是定义本身）。
+  const calls = source.match(/emptyGuardCard\(/g) ?? [];
+  expect(calls.length === 3, `空卡要盖住编辑态与只读态两个分支，实际调用 ${calls.length - 1} 处`);
+  expect(
+    !source.includes("未配置；点击「编辑」添加。"),
+    "空卡不再用裸段落承担空状态",
+  );
+});
+
+check("票 159：网关策略三个页签工具条同骨架，不出现没有后端支撑的「恢复默认」", () => {
+  const tabs = {
+    policies: read("src/components/governance/gateway-policies/policies-tab.tsx"),
+    guardrails: read("src/components/governance/gateway-policies/guardrails-tab.tsx"),
+    mcp: read("src/components/governance/gateway-policies/mcp-tab.tsx"),
+  };
+  for (const [name, source] of Object.entries(tabs)) {
+    // MCP 没有重置接口；按票 159「不支持则三个页签都不给」，三个页签统一不给重置按钮。
+    expect(!source.includes("恢复默认"), `${name} 页签不应出现「恢复默认」`);
+    includesAll(source, ["原始 JSON", "ACTION_ICONS.edit", "编辑"], `${name} 页签工具条`);
+  }
+});
+
+check("票 159：用户管理用户页签有刷新，与角色页签一致", () => {
+  const source = read("src/components/users/users-panel.tsx");
+  includesAll(
+    source,
+    ["ACTION_ICONS.refresh", "刷新中…", "onClick={reload}", 'data-slot="users-refresh"'],
+    "用户页签刷新",
+  );
+});
+
+check("票 159：说明文字紧跟它描述的控件（配置版本开关、审计筛选）", () => {
+  const revisions = read("src/components/config-revisions/revisions-toolbar.tsx");
+  expect(
+    !revisions.includes("justify-between"),
+    "配置版本说明不能被 justify-between 推到整行另一端",
+  );
+  expect(
+    revisions.indexOf('data-slot="revisions-toolbar-hint"') > revisions.indexOf("</label>"),
+    "配置版本说明必须排在开关标签之后（同一行相邻）",
+  );
+  const audits = read("src/pages/audits.tsx");
+  expect(audits.includes('data-slot="audits-filter-hint"'), "审计筛选说明要有稳定落点");
+  expect(
+    !/ml-auto[^"\n]*">操作者 \/ 动作按子串匹配/.test(audits),
+    "审计工具条的说明不能被 ml-auto 推到整行另一端",
+  );
+  expect(
+    audits.indexOf('data-slot="audits-filter-hint"') < audits.indexOf("<FilterSelect"),
+    "审计筛选说明必须排在筛选条件之前（紧跟操作者/动作输入框）",
+  );
+});
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({
