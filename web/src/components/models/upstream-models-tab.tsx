@@ -26,7 +26,8 @@ import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
-import { ModelsTable, type ModelColumn } from "@/components/models/table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
@@ -244,10 +252,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     ...queryOptions.detail(),
   });
 
-  // 列定义挂在 useMemo 上（票 148）：ModelsTable 拿 columns 当依赖算可见列，
+  // 列定义挂在 useMemo 上（票 148）：DataTable 拿 columns 当依赖算可见列，
   // 每次渲染新建数组会连带整表列设置重算。依赖全是稳定的：权限、勾选、周期规则、
   // 公开状态上下文与行内动作（mutate 引用由 react-query 保证稳定）。
-  const columns = useMemo<ModelColumn<UpstreamModel>[]>(() => {
+  const columns = useMemo<TableColumn<UpstreamModel>[]>(() => {
     const toggleRow = (id: string) => {
       setSelected((prev) => {
         const next = new Set(prev);
@@ -258,7 +266,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     };
     const toggleAll = () =>
       setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-    const selectColumn: ModelColumn<UpstreamModel> = {
+    const selectColumn: TableColumn<UpstreamModel> = {
       key: "select",
       label: "选择",
       hideable: false,
@@ -352,7 +360,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               numeric: true,
               className: "whitespace-nowrap",
               cell: priceCell,
-            } as ModelColumn<UpstreamModel>,
+            } as TableColumn<UpstreamModel>,
           ]
         : []),
       {
@@ -449,7 +457,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                   </div>
                 );
               },
-            } as ModelColumn<UpstreamModel>,
+            } as TableColumn<UpstreamModel>,
           ]
         : []),
     ];
@@ -597,13 +605,14 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         关闭是人工长期措施，冷却到期自动恢复。
         {ENABLE_SEMANTICS_NOTE}
       </p>
-      <ModelsTable<UpstreamModel>
+      <DataTable<UpstreamModel>
         filterCount={activeTags.length}
         fill
+        // 容器自己留了 min-h-64 保底（票 86），表体不再叠一层 3 行下限（票 185 填满两档）。
+        fillFloor={false}
         columns={columns}
-        rows={rows}
+        data={rows}
         rowHeight="two-line"
-        totalCount={total}
         loading={q.isPending}
         error={q.isError ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
@@ -613,27 +622,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}
-        searchText={search}
-        onSearchChange={(value) => listState.setFilter("q", value)}
-        searchPlaceholder="搜索模型名、上游或类型"
-        typeFilter={{
-          value: typeValue,
-          onChange: (value) => listState.setFilter("type", value),
-          options: MODEL_TYPES,
-        }}
-        filters={
-          <FilterSelect
-            value={status}
-            onValueChange={(value) => listState.setFilter("status", value)}
-            options={STATUS_OPTIONS}
-            counts={statusCounts}
-            countGroup="enabled"
-            allValue="all"
-            label="按模型状态筛选"
-            className="w-28"
-          />
-        }
-        server={{
+        paging={{
+          mode: "server",
           offset,
           pageSize,
           total,
@@ -648,12 +638,44 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             search.trim() !== "" || typeValue !== SELECT_ALL_VALUE || status !== "all",
           onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
           onPageSizeChange: listState.setPageSize,
+          // 类型与状态筛选跟着搜索框排在工具条左侧（票 185 并入模型表的三件套）。
+          toolbar: (
+            <>
+              <Select
+                value={typeValue}
+                onValueChange={(value) => listState.setFilter("type", value)}
+              >
+                <SelectTrigger aria-label="按类型筛选" className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SELECT_ALL_VALUE}>全部类型</SelectItem>
+                  {MODEL_TYPES.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FilterSelect
+                value={status}
+                onValueChange={(value) => listState.setFilter("status", value)}
+                options={STATUS_OPTIONS}
+                counts={statusCounts}
+                countGroup="enabled"
+                allValue="all"
+                label="按模型状态筛选"
+                className="w-28"
+              />
+            </>
+          ),
+          toolbarEnd,
         }}
-        toolbarEnd={toolbarEnd}
         filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
         noMatch={
           activeTags.length > 0
             ? {
+                title: "没有匹配的模型",
                 description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
               }
             : undefined

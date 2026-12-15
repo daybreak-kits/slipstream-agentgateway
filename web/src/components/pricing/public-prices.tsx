@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { ResultCell } from "@/components/ui/table";
-import { PriceTable, type PriceColumn } from "@/components/pricing/table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { usePublicPrices } from "@/components/pricing/queries";
 import { controlPlane } from "@/lib/control-plane";
@@ -93,7 +94,7 @@ export function PublicPricesSection() {
         ? "公开模型售价加载失败"
         : null);
 
-  const columns: PriceColumn<PublicModelPrice>[] = [
+  const columns: TableColumn<PublicModelPrice>[] = [
     {
       key: "name",
       label: "公开模型",
@@ -170,7 +171,7 @@ export function PublicPricesSection() {
                 />
               );
             },
-          } as PriceColumn<PublicModelPrice>,
+          } as TableColumn<PublicModelPrice>,
         ]
       : []),
     {
@@ -201,25 +202,22 @@ export function PublicPricesSection() {
         </div>
       </div>
 
-      <PriceTable
+      <DataTable<PublicModelPrice>
         filterCount={searchText.trim() === "" ? 0 : 1}
         columns={columns}
-        rows={rows}
+        data={rows}
         rowHeight="two-line"
-        totalCount={total}
         loading={modelsQuery.isLoading}
         error={priceError}
         onRetry={() => {
           void modelsQuery.refetch();
           void pricesQuery.refetch();
         }}
-        sectionKey="public"
-        searchText={searchText}
-        onSearchChange={(value) => {
-          setSearchText(value);
-          setOffset(0);
-        }}
-        searchPlaceholder="搜索公开名"
+        // 票 185：页面键保持 slipstream.cols.pricing.<段>，旧三段共用 map 走迁移（票 182）。
+        storageKey="slipstream.cols.pricing.public"
+        storageLegacy={{ key: "slipstream.cols.pricing", section: "public" }}
+        // 票 174：纵向滚动归页面容器（pricing-tab），表体不自滚。
+        scroll="page"
         emptyText="还没有公开模型"
         emptyDescription="公开模型售价由成员上游价加权得出；先新建公开模型并选择成员，这里会自动出现。"
         emptyAction={
@@ -229,12 +227,13 @@ export function PublicPricesSection() {
             </Button>
           ) : undefined
         }
+        noMatch={{ title: "没有匹配的行" }}
         onClearFilters={() => {
           setSearchText("");
           setOffset(0);
         }}
-        rowKey={(price) => price.public_model_id}
-        server={{
+        paging={{
+          mode: "server",
           offset,
           pageSize,
           total,
@@ -259,6 +258,7 @@ export function PublicPricesSection() {
           },
         }}
       />
+
     </section>
   );
 }

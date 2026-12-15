@@ -4,26 +4,24 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ModelsTable, type ModelColumn } from "./table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 
 interface Row {
   id: string;
   name: string;
 }
 
-const columns: ModelColumn<Row>[] = [{ key: "name", label: "名称", cell: (row) => row.name }];
+const columns: TableColumn<Row>[] = [{ key: "name", label: "名称", cell: (row) => row.name }];
 
-/** SSR 渲染（node 环境没有 jsdom）：只验证布局类，交互由页面冒烟覆盖。 */
-function renderTable(props: Partial<ComponentProps<typeof ModelsTable<Row>>> = {}): string {
+/** SSR 渲染（node 环境没有 jsdom）：只验证布局类，交互由页面冒烟覆盖。
+ * 票 185：模型表并入通用数据表后，这组布局断言守着同一条回归线。 */
+function renderTable(props: Partial<ComponentProps<typeof DataTable<Row>>> = {}): string {
   return renderToStaticMarkup(
-    createElement(ModelsTable<Row>, {
+    createElement(DataTable<Row>, {
       columns,
-      rows: [{ id: "r1", name: "第一行" }],
-      totalCount: 1,
+      data: [{ id: "r1", name: "第一行" }],
       storageKey: "slipstream.cols.models-layout-test",
-      searchText: "",
-      onSearchChange: () => undefined,
-      searchPlaceholder: "搜索名称",
       emptyText: "没有数据",
       onClearFilters: () => undefined,
       ...props,
@@ -34,7 +32,7 @@ function renderTable(props: Partial<ComponentProps<typeof ModelsTable<Row>>> = {
 const read = (relative: string): string =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
-describe("ModelsTable 默认模式（票 86 回归：不传 fill 时渲染不变）", () => {
+describe("模型表默认模式（票 86 回归：不传 fill 时渲染不变）", () => {
   it("根节点仍是 space-y-2，表体仍是 table-responsive 自适应高度", () => {
     const html = renderTable();
     expect(html).toContain('class="space-y-2"');
@@ -51,13 +49,20 @@ describe("ModelsTable 默认模式（票 86 回归：不传 fill 时渲染不变
   });
 });
 
-describe("ModelsTable 填满模式（票 86 一屏布局）", () => {
-  it("根节点纵向 flex 吃满剩余高度，表体在 min-h-0 flex-1 区域内自己滚", () => {
+describe("模型表填满模式（票 86 一屏布局；票 185 填满两档）", () => {
+  it("根节点纵向 flex 吃满剩余高度，表体在 flex-1 区域内自己滚", () => {
     const html = renderTable({ fill: true });
     expect(html).toContain('class="flex h-full min-h-0 flex-1 flex-col gap-2"');
-    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    // 默认档保留 3 行保底（票 125）：min-h-48。
+    expect(html).toContain("min-h-48 flex-1 overflow-y-auto");
     expect(html).not.toContain("table-responsive");
     expect(html).not.toContain("space-y-2");
+  });
+
+  it("容器自己留了保底高度时传 fillFloor={false}，表体不再叠下限（模型页签 min-h-64）", () => {
+    const html = renderTable({ fill: true, fillFloor: false });
+    expect(html).toContain("min-h-0 flex-1 overflow-y-auto");
+    expect(html).not.toContain("min-h-48");
   });
 
   it("筛选行与分页条 shrink-0 固定在滚动区上下", () => {
@@ -158,7 +163,7 @@ describe("模型管理页三个页签的一屏布局接线（票 86）", () => {
 
   it("公开模型页签：主表吃剩余高度并内部滚动，自动注册组在主表下方自己滚", () => {
     expect(publicTab).toContain('className="flex min-h-0 flex-1 flex-col gap-3"');
-    expect(publicTab).toMatch(/<ModelsTable[\s\S]{0,120}?fill/);
+    expect(publicTab).toMatch(/<DataTable[\s\S]{0,120}?fill/);
     // 主表容器留保底高度：组展开时压缩主表而不是把页面撑出滚动条。
     expect(publicTab).toContain("min-h-64");
     // 组内列表自己滚，页面不整体滚。
@@ -168,7 +173,7 @@ describe("模型管理页三个页签的一屏布局接线（票 86）", () => {
 
   it("上游模型页签：说明行固定，表格填满并内部滚动", () => {
     expect(upstreamTab).toContain('className="flex min-h-0 flex-1 flex-col gap-3"');
-    expect(upstreamTab).toMatch(/<ModelsTable[\s\S]{0,120}?fill/);
+    expect(upstreamTab).toMatch(/<DataTable[\s\S]{0,120}?fill/);
   });
 
 });
@@ -177,16 +182,16 @@ describe("模型页列定义引用在渲染间稳定（票 148）", () => {
   const publicTab = read("./public-models-tab.tsx");
   const upstreamTab = read("./upstream-models-tab.tsx");
 
-  // 列定义是 ModelsTable 的 useMemo 依赖之一：每次渲染新建数组会让 visibleColumns 与
+  // 列定义是 DataTable 的 useMemo 依赖之一：每次渲染新建数组会让 visibleColumns 与
   // 整表列设置一起重算。两处都必须由 useMemo 产出，否则回到「每 30 秒轮询重建列定义」。
   it("公开模型页签的列定义来自 useMemo，不再每次渲染新建", () => {
     expect(publicTab).toMatch(/const columns = useMemo/);
-    expect(publicTab).not.toContain("const columns: ModelColumn<PublicModel>[] = [");
+    expect(publicTab).not.toContain("const columns: TableColumn<PublicModel>[] = [");
   });
 
   it("上游模型页签的列定义同样来自 useMemo", () => {
     expect(upstreamTab).toMatch(/const columns = useMemo/);
-    expect(upstreamTab).not.toContain("const columns: ModelColumn<UpstreamModel>[] = [");
+    expect(upstreamTab).not.toContain("const columns: TableColumn<UpstreamModel>[] = [");
   });
 
   it("自动组取数只有 loadAutoGroupPages 一处（并发与按需触发同源）", () => {

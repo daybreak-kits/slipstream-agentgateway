@@ -16,7 +16,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { ResultCell } from "@/components/ui/table";
-import { PriceTable, type PriceColumn } from "@/components/pricing/table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { controlPlane } from "@/lib/control-plane";
@@ -80,7 +81,7 @@ export function CachePricesSection() {
   const [editing, setEditing] = useState<UpstreamModel | null>(null);
   const [creating, setCreating] = useState(false);
 
-  const columns: PriceColumn<UpstreamModel>[] = [
+  const columns: TableColumn<UpstreamModel>[] = [
     {
       key: "model",
       label: "模型",
@@ -173,22 +174,19 @@ export function CachePricesSection() {
           权限，看不到缓存价。
         </p>
       ) : (
-        <PriceTable
+        <DataTable<UpstreamModel>
           filterCount={searchText.trim() === "" ? 0 : 1}
           columns={columns}
-          rows={rows}
+          data={rows}
           rowHeight="two-line"
-          totalCount={total}
           loading={modelsQuery.isLoading}
           error={error}
           onRetry={() => void modelsQuery.refetch()}
-          sectionKey="cache"
-          searchText={searchText}
-          onSearchChange={(value) => {
-            setSearchText(value);
-            setOffset(0);
-          }}
-          searchPlaceholder="搜索模型名或上游"
+          // 票 185：页面键保持 slipstream.cols.pricing.<段>，旧三段共用 map 走迁移（票 182）。
+          storageKey="slipstream.cols.pricing.cache"
+          storageLegacy={{ key: "slipstream.cols.pricing", section: "cache" }}
+          // 票 174：纵向滚动归页面容器（pricing-tab），表体不自滚。
+          scroll="page"
           emptyText="还没有上游模型"
           emptyDescription="缓存价属于上游模型；先在「模型管理 › 上游模型」登记模型，再回来设置缓存读写价。"
           emptyAction={
@@ -198,12 +196,13 @@ export function CachePricesSection() {
               </Button>
             ) : undefined
           }
+          noMatch={{ title: "没有匹配的行" }}
           onClearFilters={() => {
             setSearchText("");
             setOffset(0);
           }}
-          rowKey={(model) => model.id}
-          server={{
+          paging={{
+            mode: "server",
             offset,
             pageSize,
             total,
@@ -228,6 +227,7 @@ export function CachePricesSection() {
             },
           }}
         />
+
       )}
 
       {editing ? <CachePriceDialog model={editing} onClose={() => setEditing(null)} /> : null}

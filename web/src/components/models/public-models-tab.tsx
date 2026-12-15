@@ -22,7 +22,8 @@ import {
   publicModelsListQuery,
 } from "@/components/models/public-models-group";
 import { usePublicPrices } from "@/components/pricing/queries";
-import { ModelsTable, type ModelColumn } from "@/components/models/table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -268,7 +269,7 @@ export function PublicModelsTab() {
     [availability.mutate, del.isPending, del.mutate, del.variables, openEditor],
   );
 
-  const columns = useMemo<ModelColumn<PublicModel>[]>(() => {
+  const columns = useMemo<TableColumn<PublicModel>[]>(() => {
     const toggleRow = (id: string) => {
       setSelected((prev) => {
         const next = new Set(prev);
@@ -279,7 +280,7 @@ export function PublicModelsTab() {
     };
     const toggleAll = () =>
       setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-    const selectColumn: ModelColumn<PublicModel> = {
+    const selectColumn: TableColumn<PublicModel> = {
       key: "select",
       label: "选择",
       hideable: false,
@@ -446,7 +447,7 @@ export function PublicModelsTab() {
                   </Popover>
                 );
               },
-            } as ModelColumn<PublicModel>,
+            } as TableColumn<PublicModel>,
           ]
         : []),
       ...(canWrite
@@ -459,7 +460,7 @@ export function PublicModelsTab() {
               hideable: false,
               // 复制公开名（图标+短词）+ 编辑/关闭|启用/删除，与自动注册组的行内动作共用一份实现。
               cell: (row: PublicModel) => publicModelActions(row),
-            } as ModelColumn<PublicModel>,
+            } as TableColumn<PublicModel>,
           ]
         : []),
     ];
@@ -562,13 +563,14 @@ export function PublicModelsTab() {
       {/* 主表保底 16rem：组展开把剩余高度吃掉时，主表仍留得下筛选行 + 约三行表体 + 分页；
           组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
       <div className="flex min-h-64 flex-1 flex-col">
-        <ModelsTable<PublicModel>
+        <DataTable<PublicModel>
           filterCount={activeTags.length}
           fill
+          // 容器自己留了 min-h-64 保底（票 86），表体不再叠一层 3 行下限（票 185 填满两档）。
+          fillFloor={false}
           columns={columns}
-          rows={rows}
+          data={rows}
           rowHeight="two-line"
-          totalCount={total}
           loading={q.isPending}
           error={q.isError ? (q.error as Error).message : null}
           onRetry={() => void q.refetch()}
@@ -576,22 +578,6 @@ export function PublicModelsTab() {
           rowTone={modelRowTone}
           focusRow={focusId ? (row) => row.id === focusId : undefined}
           storageKey="slipstream.cols.models.public"
-          searchText={search}
-          onSearchChange={(value) => listState.setFilter("q", value)}
-          searchPlaceholder="搜索公开名或备注"
-          filters={
-            <FilterSelect
-              value={status}
-              onValueChange={(value) => listState.setFilter("status", value)}
-              options={STATUS_OPTIONS}
-              counts={statusCounts}
-              countGroup="enabled"
-              allValue="all"
-              label="按模型状态筛选"
-              className="w-28"
-            />
-          }
-          toolbarEnd={toolbarEnd}
           filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
           emptyText={autoGroupVisible(autoCount) ? "还没有手工新建的公开模型" : "还没有公开模型"}
           emptyDescription={
@@ -615,6 +601,7 @@ export function PublicModelsTab() {
                     currentFilterSentence(activeTags),
                 }
               : {
+                  title: "没有匹配的模型",
                   // 规范 6.7 / 11.3：筛选后为空要原样列出当前条件，并给清除筛选的出口。
                   description: filterEmptyDescription(
                     activeTags,
@@ -624,7 +611,8 @@ export function PublicModelsTab() {
           }
           onClearFilters={listState.clearFilters}
           onRowClick={canWrite ? openEditor : undefined}
-          server={{
+          paging={{
+            mode: "server",
             offset,
             pageSize,
             total,
@@ -639,6 +627,20 @@ export function PublicModelsTab() {
             onOffsetChange: (nextOffset) =>
               listState.setPage(Math.floor(nextOffset / pageSize) + 1),
             onPageSizeChange: listState.setPageSize,
+            // 状态筛选跟着搜索框排在工具条左侧（票 185 并入模型表的筛选插槽）。
+            toolbar: (
+              <FilterSelect
+                value={status}
+                onValueChange={(value) => listState.setFilter("status", value)}
+                options={STATUS_OPTIONS}
+                counts={statusCounts}
+                countGroup="enabled"
+                allValue="all"
+                label="按模型状态筛选"
+                className="w-28"
+              />
+            ),
+            toolbarEnd,
           }}
         />
       </div>

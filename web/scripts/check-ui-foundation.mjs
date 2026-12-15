@@ -824,7 +824,7 @@ check("术语：UI 文案统一「词元 / 花费」（src 下无 Tokens、无�
 });
 
 // ---------- 4. 表格列元数据与操作列冻结（W5 ticket 06；规范 6.4、7.7，DESIGN.md 第 10 节） ----------
-/** 走 DataTable/ModelsTable/PriceTable 且带行操作的文件：操作列必须声明 sticky:"right"（最后一列 + 尾部冻结）。 */
+/** 走 DataTable 且带行操作的文件：操作列必须声明 sticky:"right"（最后一列 + 尾部冻结）。 */
 const ACTION_COLUMN_FILES = [
   "src/pages/upstreams.tsx",
   "src/pages/client_keys.tsx",
@@ -877,8 +877,10 @@ check("表格列元数据：DataTable 的 align/sticky 头身同用，冻结列�
   expect(html.indexOf("操作") > html.indexOf("名称"), "操作列必须是最后一列");
 });
 
-check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结列在最后一列", async () => {
-  const { ModelsTable } = await load("/src/components/models/table.tsx");
+check("表格列元数据：TableColumn 形态（key/label/cell）同样头身同用，冻结列在最后一列", async () => {
+  const { DataTable } = await load("/src/components/data-table.tsx");
+  // 票 185：模型表与价目表并入通用数据表后，页面仍写 key/label/cell 这套列定义，
+  // 适配层必须把它折成同一个 ColumnDef（align/sticky/宽度都进 meta）。
   const columns = [
     { key: "name", label: "名称", className: "text-right", cell: () => "alpha" },
     {
@@ -891,14 +893,10 @@ check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结�
     },
   ];
   const html = render(
-    createElement(ModelsTable, {
+    createElement(DataTable, {
       columns,
-      rows: [{ id: "a" }],
-      totalCount: 1,
+      data: [{ id: "a" }],
       storageKey: "slipstream.test",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
       emptyText: "暂无数据",
       onClearFilters: () => {},
     }),
@@ -913,47 +911,14 @@ check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结�
   );
   expect(/<th[^>]*class="[^"]*align-middle/.test(html), "表头必须垂直居中（align-middle）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
-  expect(/<td[^>]*class="[^"]*h-8/.test(html), "模型表紧凑行高必须与表头同档（h-8）");
-  expect(html.indexOf("操作") > html.indexOf("名称"), "操作列必须是最后一列");
-});
-
-check("表格列元数据：PriceTable 的 align/sticky 头身同用，冻结列在最后一列", async () => {
-  const { PriceTable } = await load("/src/components/pricing/table.tsx");
-  const columns = [
-    { key: "name", label: "名称", cell: () => "alpha" },
-    {
-      key: "actions",
-      label: "操作",
-      hideable: false,
-      align: "right",
-      sticky: "right",
-      cell: () => "编辑",
-    },
-  ];
-  const html = render(
-    createElement(PriceTable, {
-      columns,
-      rows: [{ id: "a" }],
-      totalCount: 1,
-      sectionKey: "t",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
-      emptyText: "暂无数据",
-      onClearFilters: () => {},
-      rowKey: (row) => row.id,
-    }),
+  expect(
+    /<th[^>]*class="[^"]*h-10/.test(html) && /<td[^>]*class="[^"]*h-10/.test(html),
+    "表体行高必须与表头同档（h-10）",
   );
-  expect(/<th[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表头冻结列必须有 sticky right-0");
-  expect(/<td[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表体冻结列必须有 sticky right-0");
-  expect(/<th[^>]*class="[^"]*text-right/.test(html), "表头必须应用 align=right（头身同用）");
-  expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
-  expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
-  expect(/<td[^>]*class="[^"]*h-8/.test(html), "价目表紧凑行高必须与表头同档（h-8）");
   expect(html.indexOf("操作") > html.indexOf("名称"), "操作列必须是最后一列");
 });
 
-check("表格列元数据：三套表格共用 lib/table-columns 的 align/sticky 契约", () => {
+check("表格列元数据：所有表格共用 lib/table-columns 的 align/sticky 契约", () => {
   includesAll(
     read("src/lib/table-columns.ts"),
     [
@@ -967,16 +932,11 @@ check("表格列元数据：三套表格共用 lib/table-columns 的 align/stick
     ],
     "共享列元数据",
   );
-  for (const file of [
-    "src/components/data-table.tsx",
-    "src/components/models/table.tsx",
-    "src/components/pricing/table.tsx",
-  ]) {
-    expect(
-      /from "@\/lib\/table-columns"/.test(read(file)),
-      file + " 必须复用 @/lib/table-columns 的列元数据",
-    );
-  }
+  // 票 185：只剩 data-table.tsx 一套表格组件，列元数据只该在这里落地。
+  expect(
+    /from "@\/lib\/table-columns"/.test(read("src/components/data-table.tsx")),
+    "src/components/data-table.tsx 必须复用 @/lib/table-columns 的列元数据",
+  );
 });
 
 check('表格操作列：全站带行操作的表都声明 sticky:"right"，裸表复用冻结列类', () => {
@@ -1139,21 +1099,17 @@ check(
   },
 );
 
-check("ModelsTable：操作列同样右对齐贴边（justify-end + pr-2 + 默认右对齐）", async () => {
-  const { ModelsTable } = await load("/src/components/models/table.tsx");
+check("TableColumn 形态的操作列同样右对齐贴边（justify-end + pr-2 + 默认右对齐）", async () => {
+  const { DataTable } = await load("/src/components/data-table.tsx");
   const columns = [
     { key: "name", label: "名称", cell: () => "alpha" },
     { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
   ];
   const html = render(
-    createElement(ModelsTable, {
+    createElement(DataTable, {
       columns,
-      rows: [{ id: "a" }],
-      totalCount: 1,
+      data: [{ id: "a" }],
       storageKey: "slipstream.test",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
       emptyText: "暂无数据",
       onClearFilters: () => {},
     }),
@@ -1166,17 +1122,17 @@ check("ModelsTable：操作列同样右对齐贴边（justify-end + pr-2 + 默�
     html.lastIndexOf("<td", html.indexOf(">编辑<")),
     html.indexOf("</td>", html.indexOf(">编辑<")),
   );
-  expect(th.includes("text-right"), "ModelsTable 操作列表头必须右对齐");
-  expect(th.includes("pr-2"), "ModelsTable 末列表头必须收窄右 padding");
-  expect(td.includes("text-right"), "ModelsTable 操作列单元格必须右对齐");
-  expect(td.includes("pr-2"), "ModelsTable 末列单元格必须收窄右 padding");
+  expect(th.includes("text-right"), "操作列表头必须右对齐");
+  expect(th.includes("pr-2"), "末列表头必须收窄右 padding");
+  expect(td.includes("text-right"), "操作列单元格必须右对齐");
+  expect(td.includes("pr-2"), "末列单元格必须收窄右 padding");
   expect(
     td.includes("flex flex-nowrap justify-end"),
-    "ModelsTable 操作列内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）",
+    "操作列内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）",
   );
   expect(
     td.includes("bg-[var(--row-bg,var(--surface))]"),
-    "ModelsTable 冻结列单元格背景必须走行背景变量",
+    "冻结列单元格背景必须走行背景变量",
   );
 });
 
@@ -1286,20 +1242,16 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
   expect(busy.includes("min-w-14"), "结果出现后操作列按钮最小宽度不得丢失");
 });
 
-check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态下完全一致", async () => {
-  const { ModelsTable } = await load("/src/components/models/table.tsx");
+check("W8 t03：TableColumn 形态固定布局——列宽与操作列在两个状态下完全一致", async () => {
+  const { DataTable } = await load("/src/components/data-table.tsx");
   const { ResultCell } = await load("/src/components/ui/table.tsx");
   const { actionColumnWidth } = await load("/src/lib/table-columns.ts");
   const renderState = (hasResult, pending) =>
     render(
-      createElement(ModelsTable, {
+      createElement(DataTable, {
         layout: "fixed",
-        rows: [{ id: "a" }],
-        totalCount: 1,
+        data: [{ id: "a" }],
         storageKey: "slipstream.test",
-        searchText: "",
-        onSearchChange: () => {},
-        searchPlaceholder: "搜索",
         emptyText: "暂无数据",
         onClearFilters: () => {},
         columns: [
@@ -1336,7 +1288,7 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
   const busy = renderState(true, true);
   expect(
     /<table[^>]*class="[^"]*table-fixed/.test(idle),
-    "layout=fixed 的 ModelsTable 必须渲染 table-fixed 固定布局",
+    "layout=fixed 的 DataTable 必须渲染 table-fixed 固定布局",
   );
   const idleWidths = headerWidths(idle);
   const busyWidths = headerWidths(busy);
@@ -1427,7 +1379,7 @@ check(
 
 check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度估算，改内容自适应）", () => {
   // W9：页面不再传 layout="fixed"、不再用 actionColumnWidth 估算操作列；操作列统一
-  // meta.sticky="right"（DataTable/ModelsTable/PriceTable 自动追加 w-[1%] + whitespace-nowrap）。
+  // meta.sticky="right"（DataTable 自动追加 w-[1%] + whitespace-nowrap）。
   includesAll(read("src/pages/upstreams.tsx"), ['sticky: "right"', "ResultCell"], "上游路由表");
   expect(
     !read("src/pages/upstreams.tsx").includes("actionColumnWidth("),
@@ -1462,7 +1414,8 @@ check("W8 t07：价目页提供表格/JSON 双视图与常驻编辑入口（源�
     upstream,
     [
       "viewToggle={viewToggle}",
-      "jsonView={",
+      // 票 185：JSON 视图改走通用表的表体插槽（bodyView），价目表组件已并入 DataTable。
+      "bodyView={",
       "<PriceJsonView",
       'aria-label={"编辑 " + model.name + " 的价目"}',
       "onSave={() => {",
@@ -1479,24 +1432,24 @@ check("W8 t07：价目页提供表格/JSON 双视图与常驻编辑入口（源�
     !/className="text-2xs text-faint">-</.test(upstream),
     "操作列不得再用「-」空占位：编辑入口必须常驻",
   );
-  const table = read("src/components/pricing/table.tsx");
+  const table = read("src/components/data-table.tsx");
   includesAll(
     table,
     [
       "viewToggle?: ReactNode",
-      "jsonView?: ReactNode",
+      "bodyView?: ReactNode",
       'layout?: "auto" | "fixed"',
       "STABLE_ACTION_CELL_WRAPPER_CLASS",
       "tableColumnWidthStyle",
     ],
-    "PriceTable 双视图/固定布局 props",
+    "DataTable 双视图/固定布局 props",
   );
   const jsonView = read("src/components/pricing/price-json-view.tsx");
   includesAll(jsonView, ["保存 JSON", "JSON 校验未通过", "整批未生效"], "价目 JSON 编辑器");
 });
 
-check("W8 t07：PriceTable JSON 视图替换表体、表格视图默认不变（SSR 渲染）", async () => {
-  const { PriceTable } = await load("/src/components/pricing/table.tsx");
+check("W8 t07：表体插槽替换表体、默认视图不变（SSR 渲染；票 185 并入 DataTable）", async () => {
+  const { DataTable } = await load("/src/components/data-table.tsx");
   const columns = [
     { key: "name", label: "名称", cell: (row) => row.name },
     {
@@ -1511,39 +1464,44 @@ check("W8 t07：PriceTable JSON 视图替换表体、表格视图默认不变（
   ];
   const baseProps = {
     columns,
-    rows: [{ id: "a", name: "alpha" }],
-    totalCount: 1,
-    sectionKey: "gate-t07",
-    searchText: "",
-    onSearchChange: () => {},
-    searchPlaceholder: "搜索",
+    data: [{ id: "a", name: "alpha" }],
+    storageKey: "slipstream.gate-t07",
     emptyText: "暂无数据",
     onClearFilters: () => {},
-    rowKey: (row) => row.id,
+    paging: {
+      mode: "server",
+      offset: 0,
+      pageSize: 25,
+      total: 1,
+      onOffsetChange: () => {},
+      onPageSizeChange: () => {},
+      search: "",
+      onSearchChange: () => {},
+      searchPlaceholder: "搜索",
+    },
   };
   const jsonHtml = render(
-    createElement(PriceTable, {
+    createElement(DataTable, {
       ...baseProps,
-      view: "json",
       viewToggle: createElement("span", null, "表格 / JSON 切换"),
-      jsonView: createElement("div", { "data-testid": "price-json-editor" }, "价目 JSON 编辑器"),
+      bodyView: createElement("div", { "data-testid": "price-json-editor" }, "价目 JSON 编辑器"),
     }),
   );
-  expect(jsonHtml.includes("price-json-editor"), "JSON 视图必须渲染 jsonView 内容");
+  expect(jsonHtml.includes("price-json-editor"), "表体插槽必须渲染 bodyView 内容");
   expect(jsonHtml.includes("表格 / JSON 切换"), "视图切换控件必须在工具条渲染（列设置旁）");
   expect(!jsonHtml.includes("data-table-body"), "JSON 视图不得渲染表格表体");
   expect(!jsonHtml.includes('aria-label="搜索"'), "JSON 视图隐藏搜索框");
   expect(jsonHtml.includes("列设置"), "JSON 视图仍保留列设置占位按钮（切换控件位置不抖动）");
   expect(jsonHtml.includes('disabled=""'), "JSON 视图下列设置按钮必须禁用");
 
-  const tableHtml = render(createElement(PriceTable, { ...baseProps, view: "table" }));
+  const tableHtml = render(createElement(DataTable, { ...baseProps }));
   expect(
     tableHtml.includes("data-table-body"),
     "默认表格视图仍渲染表体（缓存价/公开价表行为不变）",
   );
   expect(tableHtml.includes('aria-label="搜索"'), "默认表格视图仍渲染搜索框");
 
-  const fixedHtml = render(createElement(PriceTable, { ...baseProps, layout: "fixed" }));
+  const fixedHtml = render(createElement(DataTable, { ...baseProps, layout: "fixed" }));
   expect(
     /<table[^>]*class="[^"]*table-fixed/.test(fixedHtml),
     "layout=fixed 的价目表必须渲染 table-fixed 固定布局",
@@ -1580,22 +1538,18 @@ check(
 );
 
 check(
-  "行色：ModelsTable 行级 rowTone——冷却微黄、关闭微灰，TR 同步 --row-bg 供冻结列着色",
+  "行色：行级 rowTone——冷却微黄、关闭微灰，TR 同步 --row-bg 供冻结列着色",
   async () => {
-    const { ModelsTable } = await load("/src/components/models/table.tsx");
-    const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
+    const { DataTable } = await load("/src/components/data-table.tsx");
+    const columns = [{ accessorKey: "name", header: "名称" }];
     const html = render(
-      createElement(ModelsTable, {
+      createElement(DataTable, {
         columns,
-        rows: [
+        data: [
           { id: "w", name: "冷却行标记" },
           { id: "n", name: "关闭行标记" },
         ],
-        totalCount: 2,
         storageKey: "slipstream.test",
-        searchText: "",
-        onSearchChange: () => {},
-        searchPlaceholder: "搜索",
         emptyText: "暂无数据",
         onClearFilters: () => {},
         rowTone: (row) => (row.id === "w" ? "warning" : "neutral"),
@@ -1613,34 +1567,6 @@ check(
     );
   },
 );
-
-check("置尾：ModelsTable 默认视图关闭行排在启用行之后（分页切片前分区）", async () => {
-  const { ModelsTable } = await load("/src/components/models/table.tsx");
-  const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
-  const html = render(
-    createElement(ModelsTable, {
-      columns,
-      rows: [
-        { id: "a", name: "甲启用" },
-        { id: "b", name: "乙关闭" },
-        { id: "c", name: "丙启用" },
-      ],
-      totalCount: 3,
-      storageKey: "slipstream.test",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
-      emptyText: "暂无数据",
-      onClearFilters: () => {},
-      closedLast: (row) => row.id === "b",
-    }),
-  );
-  const posA = html.indexOf("甲启用");
-  const posB = html.indexOf("乙关闭");
-  const posC = html.indexOf("丙启用");
-  expect(posA >= 0 && posB >= 0 && posC >= 0, "三行都必须渲染");
-  expect(posA < posC && posC < posB, "默认视图关闭行「乙」必须排在启用行「甲/丙」之后");
-});
 
 check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 置尾", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
@@ -1698,10 +1624,10 @@ check(
     // 只在 columns 数组里找状态列：筛选条（FilterTags）也用 key: "status" 表示「状态」这个
     // 筛选条件键（票 103 的命中数量，与 URL 参数同名），那是筛选不是表格列，不能误判。
     const columnRegion = (slice, tab) => {
-      // 票 148 起列定义挂在 useMemo 里（ModelsTable 拿 columns 当依赖算可见列），两种写法都认。
+      // 票 148 起列定义挂在 useMemo 里（表格拿 columns 当依赖算可见列），两种写法都认。
       const start = Math.max(
-        slice.indexOf("const columns: ModelColumn<"),
-        slice.indexOf("const columns = useMemo<ModelColumn<"),
+        slice.indexOf("const columns: TableColumn<"),
+        slice.indexOf("const columns = useMemo<TableColumn<"),
       );
       expect(start >= 0, tab + "：未找到 columns 定义");
       const arrayEnd = slice.indexOf("\n  ];", start);
@@ -1959,59 +1885,26 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
-  const text = read("src/components/pricing/table.tsx");
-  expect(text.includes("SortIndicator"), "价目表可排序列必须复用共享 SortIndicator");
+check("可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
+  const text = read("src/components/data-table.tsx");
+  expect(text.includes("SortIndicator"), "可排序列必须复用共享 SortIndicator");
   expect(
     !/import\s*\{[^}]*\bArrowUp\b[^}]*\}\s*from\s*"lucide-react"/.test(text),
-    "PriceTable 不得再从 lucide 引两态 ArrowUp/ArrowDown 做排序指示",
+    "DataTable 不得再从 lucide 引两态 ArrowUp/ArrowDown 做排序指示",
   );
-  // 票 53：改成服务端排序后，方向是先算出 direction 再传给 SortIndicator。
+  // 票 53：改成服务端排序后，方向是先算出 dir 再传给 SortIndicator。
   expect(
-    /<SortIndicator direction=\{direction\} \/>/.test(text),
+    /<SortIndicator direction=\{dir\} \/>/.test(text),
     "未排序态必须渲染 direction=false（常驻 ArrowUpDown），不能只在激活时出图标",
   );
   expect(
     text.includes(": false"),
-    "未排序分支必须回 false（两处：服务端列未激活、客户端列未激活）",
+    "未排序分支必须回 false（服务端列未激活、客户端列未激活）",
   );
 });
 
-check(
-  "PriceTable：sticky 操作列单元格内容由表格统一 flex justify-end 包装（与 DataTable/ModelsTable 同一机制）",
-  async () => {
-    const { PriceTable } = await load("/src/components/pricing/table.tsx");
-    const columns = [
-      { key: "name", label: "名称", cell: (row) => row.name },
-      { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
-    ];
-    const html = render(
-      createElement(PriceTable, {
-        columns,
-        rows: [{ id: "a", name: "alpha" }],
-        totalCount: 1,
-        sectionKey: "t11",
-        searchText: "",
-        onSearchChange: () => {},
-        searchPlaceholder: "搜索",
-        emptyText: "暂无数据",
-        onClearFilters: () => {},
-        rowKey: (row) => row.id,
-      }),
-    );
-    const td = html.slice(
-      html.lastIndexOf("<td", html.indexOf(">编辑<")),
-      html.indexOf("</td>", html.indexOf(">编辑<")),
-    );
-    expect(
-      td.includes("flex flex-nowrap justify-end"),
-      "PriceTable 操作列内容必须由表格统一 flex flex-nowrap justify-end 包装（W9：单行靠右），页面不再各自手写",
-    );
-  },
-);
-
-check("PriceTable：可排列表头常驻未排序 ArrowUpDown（SSR 渲染）", async () => {
-  const { PriceTable } = await load("/src/components/pricing/table.tsx");
+check("可排列表头常驻未排序 ArrowUpDown（SSR 渲染）", async () => {
+  const { DataTable } = await load("/src/components/data-table.tsx");
   const columns = [
     { key: "name", label: "名称", cell: (row) => row.name },
     {
@@ -2024,17 +1917,11 @@ check("PriceTable：可排列表头常驻未排序 ArrowUpDown（SSR 渲染）",
     { key: "note", label: "备注", cell: () => "-" },
   ];
   const html = render(
-    createElement(PriceTable, {
+    createElement(DataTable, {
       columns,
-      rows: [{ id: "a", name: "alpha", price: 2 }],
-      totalCount: 1,
-      sectionKey: "t11",
-      searchText: "",
-      onSearchChange: () => {},
-      searchPlaceholder: "搜索",
+      data: [{ id: "a", name: "alpha", price: 2 }],
       emptyText: "暂无数据",
       onClearFilters: () => {},
-      rowKey: (row) => row.id,
     }),
   );
   const priceTh = html.slice(
@@ -5479,8 +5366,8 @@ check(
   },
 );
 
-// 折叠只在通用工具条里实现一次：三个表格组件都挂它，页面只传已启用条数。
-const TOOLBAR_TABLES = ["src/components/data-table.tsx", "src/components/models/table.tsx", "src/components/pricing/table.tsx"];
+// 折叠只在通用工具条里实现一次：所有表格（票 185 起只剩 DataTable）都挂它，页面只传已启用条数。
+const TOOLBAR_TABLES = ["src/components/data-table.tsx"];
 for (const file of TOOLBAR_TABLES) {
   check("列表工具条折叠走通用件：" + file, () => {
     const source = read(file);
@@ -5515,7 +5402,7 @@ for (const [file, label] of TOOLBAR_PAGES) {
 // ---------- 18. 工具条与筛选行的控件同形（规范 4.2、5.1、5.2、3.2、7.4；票 178） ----------
 //
 // 第 17 节的尺寸混排棘轮只扫「同一文件里 size="sm" 前后 10 行」，抓不到跨文件的同一区域
-// （搜索框由 data-table.tsx / models/table.tsx 渲染，列设置按钮在页面里），也抓不到圆角、
+// （搜索框由 data-table.tsx 渲染，列设置按钮在页面里），也抓不到圆角、
 // 边框、字号三条同形要求。这里按「工具条区域」扫：<PageToolbar> 块，以及 toolbar /
 // toolbarStart / toolbarEnd / filters 这些属性值（值在别的文件里，但渲染进同一条工具条）。
 // 规则对齐规范 4.2：区域内有输入类控件时（区域来自工具条属性则视为有：同行必有搜索框），
@@ -5880,7 +5767,7 @@ check("PageToolbar 窄屏折叠开关用默认档 36（规范 4.2；票 178：�
 });
 
 check("价目表视图切换用默认档 ToggleGroup（规范 4.2、5.1；票 178）", () => {
-  // 视图切换节点在 upstream-prices.tsx，渲染进 pricing/table.tsx 的工具条（跨文件），
+  // 视图切换节点在 upstream-prices.tsx，渲染进 DataTable 的工具条（跨文件），
   // 区域扫描跟不过去，这里补一条定义处的形状断言。
   const source = read("src/components/pricing/upstream-prices.tsx");
   const start = source.indexOf("<ToggleGroup");
@@ -5893,11 +5780,7 @@ check("价目表视图切换用默认档 ToggleGroup（规范 4.2、5.1；票 17
 check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.9、19.1）", async () => {
   // 1) 三套表格不得再各立一套列定义/列显隐实现：列定义复用 lib/table-columns，
   //    列显隐读写只走 lib/column-settings（页面键 + 版本后缀 + 直存数组）。
-  const tables = [
-    "src/components/data-table.tsx",
-    "src/components/models/table.tsx",
-    "src/components/pricing/table.tsx",
-  ];
+  const tables = ["src/components/data-table.tsx"];
   for (const file of tables) {
     const source = read(file);
     expect(source.includes('from "@/lib/column-settings"'), file + " 必须用 lib/column-settings 读写列显隐");
@@ -5907,60 +5790,18 @@ check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.
     );
     expect(source.includes('from "@/lib/table-columns"'), file + " 必须复用 lib/table-columns 的列定义");
   }
-  expect(
-    /export type ModelColumn<T> = TableColumn<T>;/.test(read("src/components/models/table.tsx")),
-    "ModelColumn 必须统一成 lib/table-columns 的 TableColumn",
-  );
-  expect(
-    /export type PriceColumn<T> = TableColumn<T>;/.test(read("src/components/pricing/table.tsx")),
-    "PriceColumn 必须统一成 lib/table-columns 的 TableColumn",
-  );
-  const pricing = read("src/components/pricing/table.tsx");
-  expect(
-    pricing.includes('"slipstream.cols.pricing."'),
-    "价目页三段必须各走一个页面键 slipstream.cols.pricing.<段名>",
-  );
-  expect(!/ColsMap/.test(pricing), "价目页不得再保留三段共用一张 map 的存储实现");
-
-  // 2) 旧偏好迁移（票面：不能让用户的列显隐被重置）：旧 map 里本段隐藏的列，
-  //    迁移到本段页面键后必须仍然隐藏，并回写新键。
-  const { PriceTable } = await load("/src/components/pricing/table.tsx");
-  const store = new Map([["slipstream.cols.pricing", JSON.stringify({ upstream: ["cost"] })]]);
-  const globalWithStorage = globalThis;
-  const previousStorage = globalWithStorage.localStorage;
-  globalWithStorage.localStorage = {
-    getItem: (key) => store.get(key) ?? null,
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-  };
-  try {
-    const html = render(
-      createElement(PriceTable, {
-        columns: [
-          { key: "name", label: "名称", cell: () => "alpha" },
-          { key: "cost", label: "成本", cell: () => "COST:7" },
-        ],
-        rows: [{ id: "a", name: "alpha" }],
-        totalCount: 1,
-        sectionKey: "upstream",
-        searchText: "",
-        onSearchChange: () => {},
-        searchPlaceholder: "搜索",
-        emptyText: "暂无数据",
-        onClearFilters: () => {},
-        rowKey: (row) => row.id,
-      }),
-    );
-    expect(!html.includes("COST:7"), "旧 map 里隐藏的列迁移后必须仍然隐藏，不能重置成默认全显");
+  // 票 185：模型管理表与价目表已并入 DataTable，ModelColumn/PriceColumn 别名随之消失。
+  for (const [file, key] of [
+    ["src/components/pricing/upstream-prices.tsx", "slipstream.cols.pricing.upstream"],
+    ["src/components/pricing/public-prices.tsx", "slipstream.cols.pricing.public"],
+    ["src/components/pricing/cache-prices.tsx", "slipstream.cols.pricing.cache"],
+  ]) {
     expect(
-      store.get("slipstream.cols.pricing.upstream.v2") === JSON.stringify(["cost"]),
-      "迁移必须把旧 map 里本段的隐藏列回写到 slipstream.cols.pricing.upstream.v2，实际 " +
-        JSON.stringify(store.get("slipstream.cols.pricing.upstream.v2")),
+      read(file).includes('storageKey="' + key + '"'),
+      file + " 必须继续走页面键 " + key,
     );
-  } finally {
-    globalWithStorage.localStorage = previousStorage;
   }
+
 });
 
 // ---------- run ----------
