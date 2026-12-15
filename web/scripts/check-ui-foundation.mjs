@@ -911,9 +911,14 @@ check("表格列元数据：TableColumn 形态（key/label/cell）同样头身�
   );
   expect(/<th[^>]*class="[^"]*align-middle/.test(html), "表头必须垂直居中（align-middle）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
+  // 行高档位不在这里写死：紧凑档由 W16 C3 那条检查钉住（表头 h-8），
+  // 这里只守「表头与表体同档」（规范 4.3：同一表格内所有行高一致）。
+  const rowHeight = (markup) => (markup.match(/(?<![\w-])h-(8|9|10|11|12)(?![\w-])/) ?? [])[1] ?? "";
+  const headerHeight = rowHeight((html.match(/<th\s[^>]*class="[^"]*"/) ?? [])[0] ?? "");
+  const bodyHeight = rowHeight((html.match(/<td\s[^>]*class="[^"]*"/) ?? [])[0] ?? "");
   expect(
-    /<th[^>]*class="[^"]*h-10/.test(html) && /<td[^>]*class="[^"]*h-10/.test(html),
-    "表体行高必须与表头同档（h-10）",
+    headerHeight !== "" && headerHeight === bodyHeight,
+    "表体行高必须与表头同档（当前表头 h-" + headerHeight + " / 表体 h-" + bodyHeight + "）",
   );
   expect(html.indexOf("操作") > html.indexOf("名称"), "操作列必须是最后一列");
 });
@@ -979,6 +984,39 @@ check('表格操作列：全站带行操作的表都声明 sticky:"right"，裸�
       problems.push(file + "：单元格未使用 FROZEN_COLUMN_CELL_CLASS");
   }
   expect(problems.length === 0, "操作列冻结不完整：\n       " + problems.join("\n       "));
+});
+
+check("W16 C3：迁走表格的表头锁在紧凑档 h-8、表体行高与表头同档（规范 4.3、6.4）", async () => {
+  // 票 185 把模型表与价目表并入 DataTable 后，表头从紧凑档 h-8 漂到 h-10（40px），
+  // 表格容器高度多出 8px；维护者 2026-12-15 裁定恢复紧凑档，并把档位钉死，
+  // 防止再次漂移。这条断言在漂移状态下会红。
+  const { DataTable } = await load("/src/components/data-table.tsx");
+  const columns = [
+    { key: "name", label: "名称", cell: () => "alpha" },
+    { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
+  ];
+  const html = render(
+    createElement(DataTable, {
+      columns,
+      data: [{ id: "a" }],
+      storageKey: "slipstream.test",
+      emptyText: "暂无数据",
+    }),
+  );
+  const th = (html.match(/<th\s[^>]*class="[^"]*"/) ?? [])[0] ?? "";
+  const td = (html.match(/<td\s[^>]*class="[^"]*"/) ?? [])[0] ?? "";
+  expect(
+    /(?<![\w-])h-8(?![\w-])/.test(th),
+    "迁走表格的表头必须回到紧凑档 h-8（32）：" + th,
+  );
+  expect(
+    /(?<![\w-])h-8(?![\w-])/.test(td),
+    "表体行高必须与表头同档 h-8（规范 4.3：同一表格内所有行高一致）：" + td,
+  );
+  expect(
+    !/(?<![\w-])h-10(?![\w-])/.test(th + td),
+    "迁走表格不得回到 40 档（h-10）",
+  );
 });
 
 check("表格行节奏：表头/正文同高且垂直居中，行悬浮色与冻结列同步", async () => {
@@ -5826,6 +5864,21 @@ check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.
     expect(
       read(file).includes('storageKey="' + key + '"'),
       file + " 必须继续走页面键 " + key,
+    );
+  }
+  // 票 185 复核建议：三个价目页的 storageLegacy 接线也要进门禁。删掉任一页的
+  // 接线，列显隐的门禁与单测都照绿，用户的列显隐会被静默重置（旧的三段共用
+  // map 读不回来，新键又还没写过）。
+  for (const [file, section] of [
+    ["src/components/pricing/upstream-prices.tsx", "upstream"],
+    ["src/components/pricing/public-prices.tsx", "public"],
+    ["src/components/pricing/cache-prices.tsx", "cache"],
+  ]) {
+    expect(
+      read(file).includes(
+        'storageLegacy={{ key: "slipstream.cols.pricing", section: "' + section + '" }}',
+      ),
+      file + " 必须接上 storageLegacy（旧三段共用 map 迁移，票 182）：" + section,
     );
   }
 
