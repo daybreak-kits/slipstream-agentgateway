@@ -204,6 +204,24 @@ export function rowToneClass(tone?: TableRowTone): string | undefined {
   return tone ? ROW_TONE_BG_CLASS[tone] : undefined;
 }
 
+/**
+ * 定位行的底色（票 153）：列表页带 ?focus=<id> 落地时，指出是哪一行。
+ * 走 --accent（浅色 = primary-soft），与行状态色区分开：状态是事实，定位是一次性提示。
+ */
+export const FOCUSED_ROW_CLASS = "bg-accent";
+
+/** 定位行的内联样式：与行状态色同一条 --row-bg 通道，冻结列同步着色。 */
+export const FOCUSED_ROW_STYLE: CSSProperties = { "--row-bg": "var(--accent)" } as CSSProperties;
+
+/** 定位行的标记属性与选择器：scrollIntoView 与浏览器验收都认它。 */
+export const FOCUSED_ROW_ATTR = "data-row-focus";
+export const FOCUSED_ROW_SELECTOR = "[" + FOCUSED_ROW_ATTR + "='true']";
+
+/** 定位行的 TR 标记属性（两套表共用，避免各写一份字面量）。 */
+export function focusedRowProps(focused: boolean): { "data-row-focus"?: "true" } {
+  return focused ? { "data-row-focus": "true" } : {};
+}
+
 /** 行色对应的 TR 内联样式：把同一色调写进 --row-bg，冻结列（bg-[var(--row-bg,…)]）同步着色不断层。 */
 export function rowToneTrStyle(tone?: TableRowTone): CSSProperties | undefined {
   if (!tone) return undefined;

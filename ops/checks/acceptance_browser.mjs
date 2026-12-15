@@ -623,7 +623,7 @@ async function main() {
     return "行内测试跳转到 " + admin.page.url().replace(BASE_URL, "") + "，无 test-connection 请求";
   });
 
-  await test("upstream.route-model-test", "路由与模型：单模型测试 + 全部测试可取消 + 密钥选择 + 失败行会话内展示", async () => {
+  await test("upstream.route-model-test", "路由与模型：单模型测试 + 本页测试可取消 + 密钥选择 + 失败行会话内展示", async () => {
     const items = await listUpstreams();
     // 优先本地假上游（seed 里 127.0.0.1:8000 会快速连接失败），失败行几秒内可见；
     // 否则退回任意有模型的上游（真实上游/假 key 也会很快 401）。
@@ -661,14 +661,14 @@ async function main() {
     assert(/连通|失败|超时|连接失败/.test(probeText), "单模型测试未出现会话内结果徽章，当前：" + probeText);
     await admin.shot("upstream-model-probe-single");
 
-    // 全部测试：串行进度 + 取消入口；取消后保留部分结果并标明「已取消」。
-    const allButton = admin.page.getByRole("button", { name: "全部测试", exact: true }).first();
+    // 本页测试（票 133：服务端分页后只作用于当前页）：串行进度 + 取消入口；取消后保留部分结果并标明「已取消」。
+    const allButton = admin.page.getByRole("button", { name: "测试本页", exact: true }).first();
     await allButton.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-    assert((await allButton.count()) > 0, "缺少「全部测试」按钮");
+    assert((await allButton.count()) > 0, "缺少「测试本页」按钮");
     await allButton.click();
     const cancelButton = admin.page.getByRole("button", { name: /取消测试/ }).first();
     await cancelButton.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
-    assert((await cancelButton.count()) > 0, "全部测试没有运行中进度/取消入口");
+    assert((await cancelButton.count()) > 0, "本页测试没有运行中进度/取消入口");
     await cancelButton.click();
     const cancelled = admin.page.getByText(/已取消/).first();
     await cancelled.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
@@ -683,7 +683,7 @@ async function main() {
     await admin.page.waitForTimeout(300);
     const clearedText = await probeCell.innerText().catch(() => "");
     assert(!/连通|失败|超时|连接失败/.test(clearedText), "清空结果后仍残留探测徽章：" + clearedText);
-    return "单模型结果=" + probeText.replace(/\s+/g, " ").trim() + "；全部测试可取消、结果可清空";
+    return "单模型结果=" + probeText.replace(/\s+/g, " ").trim() + "；本页测试可取消、结果可清空";
   });
 
   await test("models.two-tabs", "模型管理用「上游模型/公开模型」两个 Tab 承载", async () => {

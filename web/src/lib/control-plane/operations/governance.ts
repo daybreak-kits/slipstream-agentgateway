@@ -61,16 +61,15 @@ export type McpServersResponse = McpServersOut;
 export type ValidateResult = ValidationResultOut;
 
 /**
- * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、恢复默认、基座网关试运行校验。
+ * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、基座网关试运行校验。
+ * 重置（DELETE）只在后端保留：MCP 没有重置接口，三个页签统一不给「恢复默认」（票 159）。
  * apply/配置版本留档归 config 域（保存链终点另有 POST /api/v1/config/apply）。
  */
 export interface GovernanceOperations {
   policies(options?: OperationOptions): Promise<PoliciesResponse>;
   savePolicies(config: PolicyConfigRequest, version?: number): Promise<PoliciesResponse>;
-  resetPolicies(version?: number): Promise<PoliciesResponse>;
   guardrails(options?: OperationOptions): Promise<GuardrailsResponse>;
   saveGuardrails(config: GuardrailConfigRequest, version?: number): Promise<GuardrailsResponse>;
-  resetGuardrails(version?: number): Promise<GuardrailsResponse>;
   mcpServers(options?: OperationOptions): Promise<McpServersResponse>;
   saveMcpServers(config: McpConfig, version?: number): Promise<McpServersResponse>;
   validatePolicies(config: PolicyConfigRequest): Promise<ValidateResult>;
