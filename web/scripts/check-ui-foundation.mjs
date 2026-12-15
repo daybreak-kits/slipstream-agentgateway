@@ -2111,6 +2111,40 @@ check("数字格式：吞吐与文件大小格式化也收敛到 lib/format", as
   expect(fmt.fmtFileSize(2 * 1024 * 1024) === "2.0 MB", "文件大小 MB 档一位小数");
 });
 
+check("数字格式：金额千分位、非零小占比 <0.1%、缺失值短横线（票 158）", async () => {
+  const fmt = await load("/src/lib/format.ts");
+  expect(
+    fmt.fmtMoney(1_234_567_890_000, "USD") === "$1,234,567.89",
+    "金额与计数同一套千分位分组",
+  );
+  expect(fmt.fmtMoneyAvg(1_234_567_890_000, "USD") === "$1,234,567.89", "汇总金额同样分组");
+  expect(
+    fmt.fmtMoneyExact(1_234_567_890_001, "USD") === "$1,234,567.890001",
+    "单笔金额分组且去尾零",
+  );
+  expect(fmt.fmtSignedMicro(-9_000_000_000, "USD") === "−$9,000.00", "账本变动分组");
+  // 0.04% 舍成 0.0% 会被读成「一点没有」；精确 0 仍是 0.0%。
+  expect(fmt.fmtPct(0.0004) === "<0.1%", "非零小占比写 <0.1%");
+  expect(fmt.fmtPctPoint(0.04) === "<0.1%", "已是百分数的小值同样写 <0.1%");
+  expect(fmt.fmtPct(0) === "0.0%", "精确 0 仍写 0.0%");
+  expect(fmt.fmtInt(undefined) === "-", "缺失值显示短横线");
+});
+
+check("时间格式：只走 lib/time 一个出口（规范 9.2 的连字符写法，票 158）", () => {
+  // calendar.tsx 的 toLocaleDateString 只写 data-day 属性，不是展示文本。
+  const allowed = new Set(["src/components/ui/calendar.tsx"]);
+  const bad = [];
+  for (const file of sourceFiles()) {
+    const path = rel(file);
+    if (allowed.has(path)) continue;
+    const text = readFileSync(file, "utf8");
+    // 斜杠拼日期（票 158 修掉的旧写法）与自带的日期本地化都算绕过单一出口。
+    if (/getFullYear\(\)\s*\}\s*\//.test(text) || /\.toLocaleDateString\(/.test(text))
+      bad.push(path);
+  }
+  expect(bad.length === 0, "以下文件绕过 lib/time 自拼时间：\n       " + bad.join("\n       "));
+});
+
 check("数字格式：组件/页面不得重复实现数字 formatter（lib/format 单一来源）", () => {
   const offenders = [];
   for (const file of sourceFiles()) {
