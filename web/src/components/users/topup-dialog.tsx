@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { currencySymbol, fmtMoney, parseYuanToMicro } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -23,9 +24,11 @@ interface TopupDialogProps {
   userName: string;
   open: boolean;
   pending: boolean;
+  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
-  onSubmit: (values: { amountMicro: number; note: string }) => void;
+  onSubmit: (values: { amountMicro: number; note: string; idempotencyKey: string }) => void;
 }
 
 /** 充值（ADR-023：充值入口在用户管理）：金额按元输入，提交折成 micro，写入账本。 */
@@ -33,17 +36,21 @@ export function TopupDialog({
   userName,
   open,
   pending,
+  submitLocked = false,
   errorText,
   onClose,
   onSubmit,
 }: TopupDialogProps) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  /** 每次打开算新的一轮：同一个金额重开弹框是另一笔充值，不能复用上一轮的键。 */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setAmount("");
     setNote("");
+    setRound((previous) => previous + 1);
   }, [open, userName]);
 
   const amountMicro = parseYuanToMicro(amount);
@@ -65,9 +72,12 @@ export function TopupDialog({
     description: "充值弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
+  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
+  const idempotencyKey = useIdempotencyKey(round + "|" + amountMicro + "|" + note.trim());
+
   const submit = () => {
     if (amountMicro === null) return;
-    onSubmit({ amountMicro, note: note.trim() });
+    onSubmit({ amountMicro, note: note.trim(), idempotencyKey });
   };
 
   return (
@@ -78,7 +88,11 @@ export function TopupDialog({
           if (!next) guard.requestClose();
         }}
       >
-        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+        <DialogContent
+          className="max-w-md"
+          onSubmit={submit}
+          submitDisabled={pending || submitLocked}
+        >
           <DialogHeader>
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
@@ -89,7 +103,7 @@ export function TopupDialog({
 
           <div className="space-y-3">
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant={submitLocked ? "warning" : "destructive"}>
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -154,7 +168,15 @@ export function TopupDialog({
               <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
                 取消
               </Button>
-              <Button onClick={submit} disabled={pending || amountMicro === null}>
+              <Button
+                onClick={submit}
+                disabled={pending || amountMicro === null || submitLocked}
+                title={
+                  submitLocked
+                    ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
+                    : undefined
+                }
+              >
                 {pending ? SAVE_PENDING_LABEL : "确认充值"}
               </Button>
             </span>

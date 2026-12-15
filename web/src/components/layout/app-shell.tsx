@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { RouteFallback } from "@/components/route-fallback";
+import { composeDetailTitle, DetailTitleProvider, useDetailTitle } from "@/lib/detail-title";
 import {
   Sheet,
   SheetContent,
@@ -16,6 +17,15 @@ import { NAV_LEAVES } from "./nav-items";
 const COLLAPSE_KEY = "slipstream.sidebar_collapsed";
 
 export function AppShell() {
+  // 详情页的标题要「页面名 · 对象名」（票 155）：详情页往这里递对象名，外壳只负责拼。
+  return (
+    <DetailTitleProvider>
+      <AppShellFrame />
+    </DetailTitleProvider>
+  );
+}
+
+function AppShellFrame() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === "1");
   // <lg 的 off-canvas 导航与桌面折叠是两套状态：折叠记忆只服务桌面，
   // 移动端每次进入默认关闭，不读取桌面 localStorage。
@@ -40,6 +50,8 @@ export function AppShell() {
       (item) => location.pathname === item.path || location.pathname.startsWith(item.path + "/"),
     )
     .sort((a, b) => b.path.length - a.path.length)[0];
+  // 详情页载入后把对象名递给外壳；没有详情时只用页面名。
+  const detailTitle = useDetailTitle();
 
   return (
     <div className="flex h-dvh overflow-hidden bg-bg">
@@ -67,7 +79,7 @@ export function AppShell() {
       </Sheet>
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
-          title={match?.label ?? "页面不存在"}
+          title={composeDetailTitle(match?.label ?? "页面不存在", detailTitle)}
           group={match?.group ?? ""}
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed((value) => !value)}

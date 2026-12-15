@@ -195,7 +195,7 @@ function UsageLine({ usage, canSeeCost }: { usage: PlaygroundUsage; canSeeCost: 
         <span key={part}>{part}</span>
       ))}
       {usage.estimated ? <Badge tone="neutral">用量估算</Badge> : null}
-      {!canSeeCost ? <span className="text-faint/80">成本需 billing:cost 权限</span> : null}
+      {!canSeeCost ? <span className="text-faint/80">成本需要成本查看权限</span> : null}
     </div>
   );
 }

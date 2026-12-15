@@ -67,6 +67,17 @@ export function unreadNotificationCount(
   return items.reduce((count, item) => (read.has(item.id) ? count : count + 1), 0);
 }
 
+/**
+ * 未读数（W16 票146）：徽章拿的是 id 列表，不必为了一个数字拉整份列表。
+ *
+ * 与 unreadNotificationCount 同口径——接口返回的 id 去掉本地已读的——所以
+ * 面板关闭（只有 count 请求）和打开（列表也到了）算出来的数字一致，不会跳变。
+ */
+export function unreadIdsNotRead(ids: readonly string[], readIds: readonly string[]): number {
+  const read = new Set(readIds);
+  return ids.reduce((count, id) => (read.has(id) ? count : count + 1), 0);
+}
+
 function load(): string[] {
   if (typeof window === "undefined") return [];
   try {

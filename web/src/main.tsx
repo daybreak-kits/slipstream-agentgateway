@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 
 import { App } from "./app";
+import { DirtyNavigationGuard } from "./components/layout/dirty-navigation-guard";
+import { SessionExpiryGuard } from "./components/layout/session-expiry-guard";
 import { Toaster } from "./components/ui/sonner";
 import { PermissionsProvider } from "./lib/permissions";
 import { ReportCurrencyProvider } from "./lib/report-currency";
@@ -28,7 +30,12 @@ createRoot(document.getElementById("root")!).render(
       <PermissionsProvider>
         <ReportCurrencyProvider>
           <BrowserRouter>
-            <App />
+            {/* 票 143：全站离页守卫（链接、刷新、后退/前进、程序化跳转与顶栏菜单）。 */}
+            <DirtyNavigationGuard>
+              <App />
+              {/* 票 145：401 不再整页跳转，会话失效在这里统一处理（有无未保存内容走不同路径）。 */}
+              <SessionExpiryGuard />
+            </DirtyNavigationGuard>
           </BrowserRouter>
         </ReportCurrencyProvider>
       </PermissionsProvider>

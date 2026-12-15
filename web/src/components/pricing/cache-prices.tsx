@@ -174,6 +174,7 @@ export function CachePricesSection() {
         </p>
       ) : (
         <PriceTable
+          filterCount={searchText.trim() === "" ? 0 : 1}
           columns={columns}
           rows={rows}
           rowHeight="two-line"

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { reportBatchResult } from "@/components/models/availability";
+import { reportBatchResult } from "@/lib/save-feedback/batch";
 import { controlPlane } from "@/lib/control-plane";
 import { announceSaveFailed } from "@/lib/save-feedback";
 import type { UpstreamModel } from "@/types";

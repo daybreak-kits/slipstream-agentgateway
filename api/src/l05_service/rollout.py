@@ -51,7 +51,7 @@ from l03_adapters.spi import (
 )
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
-from l05_service import audit, rendering
+from l05_service import audit, notification_cache, rendering
 from l05_service.gateway_addresses import admin_base_url
 
 logger = logging.getLogger(__name__)
@@ -146,6 +146,11 @@ class _ApplyQueue:
         try:
             yield
         finally:
+            # W16 ticket 146: every apply and every rollback passes through this
+            # one finally, and both change what the notification list derives
+            # from the revision and last-apply rows. Clearing on the failure path
+            # too, because a failed apply rewrites those rows as well.
+            notification_cache.clear_notification_cache()
             session.info.pop(_QUEUE_HELD_KEY, None)
             with self._condition:
                 self._busy = False

@@ -14,7 +14,6 @@ from l01_core.settings import get_settings
 from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
-from l04_repo.repository import UPSTREAM_REPO
 from l05_service import auth, auto_public, crud, list_facets, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
@@ -118,13 +117,6 @@ def _body(session: Session, upstream: UpstreamORM) -> dict:
         "version": upstream.version,
         "updated_at_ms": upstream.updated_at_ms,
     }
-
-
-def _load(session: Session, upstream_id: str) -> UpstreamORM:
-    upstream = UPSTREAM_REPO.get(session, upstream_id)
-    if upstream is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
-    return upstream
 
 
 @router.post(
@@ -238,7 +230,7 @@ def upstream_filter_counts(
     dependencies=[Depends(require("upstreams:read"))],
 )
 def list_keys(upstream_id: str, session: Session = Depends(session_of)) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     return {
         "items": upstream_ops.list_keys(session, upstream),
         "limit": upstream_ops.MAX_UPSTREAM_KEYS,
@@ -258,7 +250,7 @@ def add_key(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     row = upstream_ops.add_key(
         session,
         upstream,
@@ -287,7 +279,7 @@ def batch_delete_keys(
     A missing id or a set that would leave no key answers 409 CONFLICT and no key
     is deleted; the success response still reports every key as ok.
     """
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     result = upstream_ops.batch_delete_keys(
         session, upstream, ids=payload.ids, secret_box=_secret_box()
     )
@@ -324,7 +316,7 @@ def test_keys(
             key_ids = payload.keys
         elif payload.key_id is not None:
             key_ids = [payload.key_id]
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     result = upstream_ops.test_keys(
         session,
         upstream,
@@ -350,7 +342,7 @@ def replace_key(
     principal=Depends(require("upstreams:write")),
 ) -> dict:
     """Replace one credential atomically so the upstream never has zero keys."""
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     row = upstream_ops.replace_key(
         session,
         upstream,
@@ -377,7 +369,7 @@ def patch_key(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     fields = payload.model_dump(exclude_none=True)
     row = upstream_ops.update_key(
         session,
@@ -402,7 +394,7 @@ def delete_key(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     upstream_ops.delete_key(session, upstream, key_id, secret_box=_secret_box())
     save_and_apply(session, adapter, principal.username, reason="upstream-key-delete")
     return {"deleted": key_id}
@@ -418,7 +410,7 @@ def discover_models(
     payload: UpstreamProbeIn | None = None,
     session: Session = Depends(session_of),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     key_id = payload.key_id if payload else None
     result = upstream_ops.probe(
         session,
@@ -444,7 +436,7 @@ def import_models(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     result = upstream_ops.import_models(
         session,
         upstream,
@@ -476,7 +468,7 @@ def probe_models(
     before anything is sent. Results are read back from those usage events; no
     private probe table is used.
     """
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     model_ids = list(payload.model_ids)
     if payload.model_id:
         model_ids.insert(0, payload.model_id)
@@ -507,7 +499,7 @@ def model_test_results(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("upstream_models:read")),
 ) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     return model_test.latest_test_results(
         session,
         upstream,
@@ -553,7 +545,7 @@ def delete_upstream(
     "/{upstream_id}", response_model=UpstreamOut, dependencies=[Depends(require("upstreams:read"))]
 )
 def get_upstream(upstream_id: str, session: Session = Depends(session_of)) -> dict:
-    return _body(session, _load(session, upstream_id))
+    return _body(session, upstream_ops.get_upstream_or_404(session, upstream_id))
 
 
 @router.patch(
@@ -571,7 +563,7 @@ def patch_upstream(
     fields = payload.model_dump(exclude_none=True)
     # version is the precondition, never a stored column to setattr (甲-3).
     version = fields.pop("version", None)
-    row = _load(session, upstream_id)
+    row = upstream_ops.get_upstream_or_404(session, upstream_id)
     require_version(row, version, entity="上游")
     if "name" in fields:
         # ADR-023 #6 改名路径: an explicit non-blank name wins (duplicates are a
@@ -585,7 +577,7 @@ def patch_upstream(
     crud.update_upstream(session, upstream_id, fields=fields, secret_box=_secret_box())
     bump(row)
     save_and_apply(session, adapter, principal.username, reason="upstream-patch")
-    return _body(session, _load(session, upstream_id))
+    return _body(session, upstream_ops.get_upstream_or_404(session, upstream_id))
 
 
 @router.get(
@@ -594,7 +586,7 @@ def patch_upstream(
     dependencies=[Depends(require("transforms:read"))],
 )
 def get_transforms(upstream_id: str, session: Session = Depends(session_of)) -> dict:
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     if not upstream.transforms_json:
         return {"upstream_id": upstream_id, "transforms": None}
     return {"upstream_id": upstream_id, "transforms": json.loads(upstream.transforms_json)}
@@ -614,7 +606,7 @@ def put_transforms(
     version: int | None = None,
 ) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
-    upstream = _load(session, upstream_id)
+    upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     require_version(upstream, version, entity="上游")
     spec = parse_transforms(payload)
     canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)

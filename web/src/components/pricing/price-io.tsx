@@ -4,6 +4,7 @@ import { toast } from "@/lib/notify";
 import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,7 @@ import {
   type PriceImportErrorRow,
 } from "@/lib/pricing/document";
 import { formatDateTime, useTimezone } from "@/lib/time";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 /**
  * ADR-020 价目 JSON 导入导出端点（l06_api/routers_pricing_io.py），路径见 lib/api.ts
@@ -101,7 +103,8 @@ function ImportDialog({
   const [parseError, setParseError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<PriceImportErrorRow[] | null>(null);
   const [serverMessage, setServerMessage] = useState<string | null>(null);
-  // W4-G 确认校准：「开始导入」先出覆盖行数确认，再发请求。
+  // 票 140：导入会覆盖全量价目并触发补算补扣，Enter 直达与「开始导入」按钮都先过这处确认。
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   function chooseFile(file: File) {
     setRowErrors(null);
@@ -153,19 +156,32 @@ function ImportDialog({
     },
   });
 
+  // 票 144：「脏」是「已选文件且解析成功」。解析失败的文件关掉也不用重选，所以不拦。
+  const guard = useDialogDraftGuard({
+    dirty: parsed !== null,
+    onClose,
+    description: "已选文件还没导入，关闭后将丢失，需要重新选择。",
+  });
+
+  // 两条提交路径（Enter 与按钮）共用这一处，确认只有一道。
+  function requestImport() {
+    if (!parsed || importMutation.isPending) return;
+    setConfirmOpen(true);
+  }
+
+  const priceCount = parsed === null ? 0 : parsed.upstream_models.length;
+
   return (
     <>
       <Dialog
         open
         onOpenChange={(open) => {
-          if (!open) onClose();
+          if (!open) guard.requestClose();
         }}
       >
         <DialogContent
           className="max-w-2xl"
-          onSubmit={() => {
-            if (parsed) importMutation.mutate(parsed);
-          }}
+          onSubmit={requestImport}
           submitDisabled={!parsed || importMutation.isPending}
         >
           <DialogHeader>
@@ -255,20 +271,31 @@ function ImportDialog({
           ) : null}
 
           <DialogFooter>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
-            <Button
-              onClick={() => {
-                if (parsed) importMutation.mutate(parsed);
-              }}
-              disabled={!parsed || importMutation.isPending}
-            >
+            <Button onClick={requestImport} disabled={!parsed || importMutation.isPending}>
               {importMutation.isPending ? "导入中…" : "开始导入"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={"覆盖导入 " + priceCount + " 条价目？"}
+        description={
+          "将覆盖 " +
+          priceCount +
+          " 条价目并触发补算与补扣。补扣的笔数与金额取决于导入后的重算结果，确认框里不预先给出，导入完成后在成功提示里显示。"
+        }
+        confirmLabel="覆盖导入"
+        destructive
+        onConfirm={() => {
+          if (parsed) importMutation.mutate(parsed);
+        }}
+      />
+      {guard.confirmNode}
     </>
   );
 }

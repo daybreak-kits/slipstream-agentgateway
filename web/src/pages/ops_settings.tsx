@@ -528,14 +528,15 @@ function RuntimeSection({
     },
     enabled: canReadConfig,
   });
+  // 下发后立即重读运行态与最近一条修订，不等下一轮 15 秒轮询；超时的「刷新核对」也用它。
+  const refreshRuntime = () => {
+    void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: GATEWAY_RUNTIME_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["config-revisions", "latest"] });
+  };
   const apply = useMutation({
     mutationFn: () => controlPlane.config.apply("运营设置·失败后重试手动下发"),
-    onSuccess: () => {
-      // 下发后立即重读运行态与最近一条修订，不等下一轮 15 秒轮询。
-      void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: GATEWAY_RUNTIME_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: ["config-revisions", "latest"] });
-    },
+    onSuccess: refreshRuntime,
   });
   const applyFeedback = useSaveFeedback(apply, {
     idleButtonLabel: "手动下发",
@@ -550,8 +551,12 @@ function RuntimeSection({
           <Button
             variant="secondary"
             size="sm"
-            disabled={apply.isPending}
-            title="失败后重试用；成功保存会自动下发，不需要手动点"
+            disabled={apply.isPending || applyFeedback.locked}
+            title={
+              applyFeedback.locked
+                ? "请求超时后先点「刷新核对」，确认这次下发有没有生效"
+                : "失败后重试用；成功保存会自动下发，不需要手动点"
+            }
             onClick={() => {
               if (!apply.isPending) apply.mutate();
             }}
@@ -562,7 +567,7 @@ function RuntimeSection({
       }
     >
       <div className="space-y-4">
-        <SaveFeedback feedback={applyFeedback} />
+        <SaveFeedback feedback={applyFeedback} onReload={refreshRuntime} />
         {status.isPending ? (
           <div className="space-y-2">
             <Skeleton className="h-16 w-full" />

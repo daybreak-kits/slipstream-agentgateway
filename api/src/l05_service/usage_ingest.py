@@ -34,7 +34,7 @@ from l04_repo.orm import (
     UsageEventPayloadORM,
     UserORM,
 )
-from l05_service import money, pricing, report_cache
+from l05_service import money, notification_cache, pricing, report_cache
 from l05_service.attempts import enrich_usage_attempts
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
@@ -830,4 +830,7 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
         # W6 ticket 71: a 待补价 reprice rewrites cost/charge on historical
         # events, so a cached report no longer matches the books.
         report_cache.clear_report_cache()
+        # W16 ticket 146: a finished reprice removes the 待补价 notification, so
+        # the cached list is dropped instead of waiting for its TTL.
+        notification_cache.clear_notification_cache()
     return result
