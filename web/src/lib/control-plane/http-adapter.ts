@@ -124,7 +124,6 @@ import type {
 import type {
   ClientKeyFilterCountsQuery,
   FilterCounts,
-  LogFilterCountsQuery,
   PublicModelFilterCountsQuery,
   UpstreamFilterCountsQuery,
   UpstreamModelFilterCountsQuery,
@@ -1014,17 +1013,8 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
         path: base + "?" + params.toString(),
         options,
       });
-      return unwrapList(payload);
-    },
-    filterCounts: (query: LogFilterCountsQuery, options) => {
-      const params = new URLSearchParams({ query: query.query });
-      if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
-      if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
-      return request<FilterCounts>({
-        method: "GET",
-        path: base + "/filter-counts?" + params.toString(),
-        options,
-      });
+      // 计数随列表返回（票 147）：unwrapList 只保留列表四字段，这里把状态计数带上。
+      return { ...unwrapList(payload), filter_counts: payload.filter_counts };
     },
     authFailures: async (query: AuthFailureListQuery, options) => {
       const params = new URLSearchParams({
