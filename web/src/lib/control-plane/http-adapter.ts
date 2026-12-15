@@ -66,6 +66,7 @@ import type {
   CreatedUser,
   DeleteUserResult,
   PasswordSetResult,
+  UserBatchResult,
   UsersOperations,
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
@@ -966,6 +967,16 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
+    // 票 154：批量启停/充值一支（users:update），批量删除另一支（users:delete）——
+    // 两个端点分开是因为权限不同，权限列在契约总表里要各写各的。
+    batch: (body) =>
+      request<UserBatchResult>({ method: "PATCH", path: "/api/v1/users/batch", body }),
+    batchDelete: (ids) =>
+      request<UserBatchResult>({
+        method: "POST",
+        path: "/api/v1/users/batch-delete",
+        body: { ids },
+      }),
     setPassword: (id, body) =>
       request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
     topup: (id, body) =>
