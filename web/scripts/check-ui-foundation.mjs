@@ -896,7 +896,6 @@ check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结�
       rows: [{ id: "a" }],
       totalCount: 1,
       storageKey: "slipstream.test",
-      tabKey: "t",
       searchText: "",
       onSearchChange: () => {},
       searchPlaceholder: "搜索",
@@ -1152,7 +1151,6 @@ check("ModelsTable：操作列同样右对齐贴边（justify-end + pr-2 + 默�
       rows: [{ id: "a" }],
       totalCount: 1,
       storageKey: "slipstream.test",
-      tabKey: "t",
       searchText: "",
       onSearchChange: () => {},
       searchPlaceholder: "搜索",
@@ -1299,7 +1297,6 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
         rows: [{ id: "a" }],
         totalCount: 1,
         storageKey: "slipstream.test",
-        tabKey: "t",
         searchText: "",
         onSearchChange: () => {},
         searchPlaceholder: "搜索",
@@ -1596,7 +1593,6 @@ check(
         ],
         totalCount: 2,
         storageKey: "slipstream.test",
-        tabKey: "t",
         searchText: "",
         onSearchChange: () => {},
         searchPlaceholder: "搜索",
@@ -1631,7 +1627,6 @@ check("置尾：ModelsTable 默认视图关闭行排在启用行之后（分页�
       ],
       totalCount: 3,
       storageKey: "slipstream.test",
-      tabKey: "t",
       searchText: "",
       onSearchChange: () => {},
       searchPlaceholder: "搜索",
@@ -5893,6 +5888,79 @@ check("价目表视图切换用默认档 ToggleGroup（规范 4.2、5.1；票 17
   const attrs = source.slice(start, source.indexOf(">", start));
   expect(!/\bsize="sm"/.test(attrs), "价目表视图切换不得压到 32 档（与工具条里 36 的搜索框同排）");
   expect(!/(?<![\w-])rounded-md(?![\w-])/.test(attrs), "视图切换不得单独写菜单档圆角");
+});
+
+check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.9、19.1）", async () => {
+  // 1) 三套表格不得再各立一套列定义/列显隐实现：列定义复用 lib/table-columns，
+  //    列显隐读写只走 lib/column-settings（页面键 + 版本后缀 + 直存数组）。
+  const tables = [
+    "src/components/data-table.tsx",
+    "src/components/models/table.tsx",
+    "src/components/pricing/table.tsx",
+  ];
+  for (const file of tables) {
+    const source = read(file);
+    expect(source.includes('from "@/lib/column-settings"'), file + " 必须用 lib/column-settings 读写列显隐");
+    expect(
+      !/localStorage\s*\.\s*(get|set|remove)Item/.test(source),
+      file + " 不得再自己读写 localStorage（键名与格式只由 lib/column-settings 决定）",
+    );
+    expect(source.includes('from "@/lib/table-columns"'), file + " 必须复用 lib/table-columns 的列定义");
+  }
+  expect(
+    /export type ModelColumn<T> = TableColumn<T>;/.test(read("src/components/models/table.tsx")),
+    "ModelColumn 必须统一成 lib/table-columns 的 TableColumn",
+  );
+  expect(
+    /export type PriceColumn<T> = TableColumn<T>;/.test(read("src/components/pricing/table.tsx")),
+    "PriceColumn 必须统一成 lib/table-columns 的 TableColumn",
+  );
+  const pricing = read("src/components/pricing/table.tsx");
+  expect(
+    pricing.includes('"slipstream.cols.pricing."'),
+    "价目页三段必须各走一个页面键 slipstream.cols.pricing.<段名>",
+  );
+  expect(!/ColsMap/.test(pricing), "价目页不得再保留三段共用一张 map 的存储实现");
+
+  // 2) 旧偏好迁移（票面：不能让用户的列显隐被重置）：旧 map 里本段隐藏的列，
+  //    迁移到本段页面键后必须仍然隐藏，并回写新键。
+  const { PriceTable } = await load("/src/components/pricing/table.tsx");
+  const store = new Map([["slipstream.cols.pricing", JSON.stringify({ upstream: ["cost"] })]]);
+  const globalWithStorage = globalThis;
+  const previousStorage = globalWithStorage.localStorage;
+  globalWithStorage.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => {
+      store.set(key, value);
+    },
+  };
+  try {
+    const html = render(
+      createElement(PriceTable, {
+        columns: [
+          { key: "name", label: "名称", cell: () => "alpha" },
+          { key: "cost", label: "成本", cell: () => "COST:7" },
+        ],
+        rows: [{ id: "a", name: "alpha" }],
+        totalCount: 1,
+        sectionKey: "upstream",
+        searchText: "",
+        onSearchChange: () => {},
+        searchPlaceholder: "搜索",
+        emptyText: "暂无数据",
+        onClearFilters: () => {},
+        rowKey: (row) => row.id,
+      }),
+    );
+    expect(!html.includes("COST:7"), "旧 map 里隐藏的列迁移后必须仍然隐藏，不能重置成默认全显");
+    expect(
+      store.get("slipstream.cols.pricing.upstream.v2") === JSON.stringify(["cost"]),
+      "迁移必须把旧 map 里本段的隐藏列回写到 slipstream.cols.pricing.upstream.v2，实际 " +
+        JSON.stringify(store.get("slipstream.cols.pricing.upstream.v2")),
+    );
+  } finally {
+    globalWithStorage.localStorage = previousStorage;
+  }
 });
 
 // ---------- run ----------
