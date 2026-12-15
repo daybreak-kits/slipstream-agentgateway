@@ -1703,9 +1703,15 @@ check(
     // 只在 columns 数组里找状态列：筛选条（FilterTags）也用 key: "status" 表示「状态」这个
     // 筛选条件键（票 103 的命中数量，与 URL 参数同名），那是筛选不是表格列，不能误判。
     const columnRegion = (slice, tab) => {
-      const start = slice.indexOf("const columns: ModelColumn<");
+      // 票 148 起列定义挂在 useMemo 里（ModelsTable 拿 columns 当依赖算可见列），两种写法都认。
+      const start = Math.max(
+        slice.indexOf("const columns: ModelColumn<"),
+        slice.indexOf("const columns = useMemo<ModelColumn<"),
+      );
       expect(start >= 0, tab + "：未找到 columns 定义");
-      const end = slice.indexOf("\n  ];", start);
+      const arrayEnd = slice.indexOf("\n  ];", start);
+      const memoEnd = slice.indexOf("\n  }, [", start);
+      const end = arrayEnd >= 0 && (memoEnd < 0 || arrayEnd < memoEnd) ? arrayEnd : memoEnd;
       expect(end > start, tab + "：未找到 columns 数组结尾");
       return slice.slice(start, end);
     };
