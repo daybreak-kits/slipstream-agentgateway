@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ShieldOff } from "lucide-react";
 import { toast } from "@/lib/notify";
 
 import { CapabilityBadge, DirtyHint } from "./shared";
@@ -7,6 +7,7 @@ import { RawJsonEditor } from "@/components/governance/raw-json-editor";
 import { PageToolbar, SectionCard } from "@/components/governance/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Empty } from "@/components/ui/empty";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +20,6 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
-import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   parseJsonDocument,
@@ -27,7 +27,6 @@ import {
   type GuardrailConfig,
   type GuardrailsResponse,
 } from "@/lib/policies";
-import { SAVE_PENDING_LABEL, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 
 type Phase = "request" | "response";
 
@@ -75,8 +74,20 @@ function newWebhookGuard(): GuardConfig {
 
 /**
  * 网关策略·护栏 Tab：streaming + request/response 护栏列表（regex|webhook）。
- * 表单/原始 JSON 只改草稿；校验与保存统一走页级动作条。恢复默认不走草稿，保存后自动下发。
+ * 表单/原始 JSON 只改草稿；校验与保存统一走页级动作条，保存后自动下发。
  */
+/** 护栏空卡：与其它页签的空状态同骨架（图标 + 标题 + 说明），不用裸段落。 */
+function emptyGuardCard(phase: Phase, description: string) {
+  return (
+    <Empty
+      icon={ShieldOff}
+      title={`尚未配置${phase === "request" ? "请求" : "响应"}护栏`}
+      description={description}
+      className="gap-2 py-6"
+    />
+  );
+}
+
 export function GuardrailsTab({
   data,
   draft,
@@ -90,20 +101,9 @@ export function GuardrailsTab({
   canWrite: boolean;
   dirtyCount: number;
 }) {
-  const queryClient = useQueryClient();
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
   const [rawError, setRawError] = useState<string | undefined>(undefined);
-
-  const reset = useMutation({
-    mutationFn: () => controlPlane.governance.resetGuardrails(data.version).then(() => undefined),
-    onSuccess: () => {
-      announceSaveApplied("默认护栏已恢复，基座网关已确认");
-      void queryClient.invalidateQueries({ queryKey: ["guardrails"] });
-      void queryClient.invalidateQueries({ queryKey: ["config-status"] });
-    },
-    onError: (error) => announceSaveFailed(error),
-  });
 
   const config = data.config;
   const caps = data.capabilities;
@@ -436,21 +436,12 @@ export function GuardrailsTab({
               <Button variant="secondary" size="sm" onClick={startRaw}>
                 <ACTION_ICONS.rawJson className="h-3.5 w-3.5" /> 原始 JSON
               </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => reset.mutate()}
-                disabled={reset.isPending}
-              >
-                <ACTION_ICONS.restore className="h-3.5 w-3.5" />{" "}
-                {reset.isPending ? SAVE_PENDING_LABEL : "恢复默认"}
-              </Button>
               <Button variant="primary" size="sm" onClick={startEdit}>
                 <ACTION_ICONS.edit className="h-3.5 w-3.5" /> 编辑
               </Button>
             </>
           ) : editing ? (
-            <Button variant="ghost" size="sm" onClick={cancel} disabled={reset.isPending}>
+            <Button variant="ghost" size="sm" onClick={cancel}>
               取消
             </Button>
           ) : null}
@@ -524,7 +515,10 @@ export function GuardrailsTab({
               }
             >
               {draft[phase].length === 0 ? (
-                <p className="text-2xs text-faint">尚未配置 {phase} 护栏。</p>
+                emptyGuardCard(
+                  phase,
+                  "点「添加护栏」新增 regex 审核，或「添加 webhook 审核」。",
+                )
               ) : (
                 <div className="space-y-2">
                   {draft[phase].map((guard, index) => renderGuardEditor(phase, guard, index))}
@@ -557,7 +551,7 @@ export function GuardrailsTab({
                 actions={<Badge tone="info">{config[phase].length} 条</Badge>}
               >
                 {config[phase].length === 0 ? (
-                  <p className="text-2xs text-faint">未配置；点击「编辑」添加。</p>
+                  emptyGuardCard(phase, "点击「编辑」后添加 regex 或 webhook 审核。")
                 ) : (
                   <div className="space-y-2">
                     {config[phase].map((guard, index) => (
