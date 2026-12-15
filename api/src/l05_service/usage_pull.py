@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter, UsageCursor, probe_runtime
 from l04_repo.repository import JOB_USAGE_PULL, get_job, job_state, put_job_state
-from l05_service import report_cache
+from l05_service import notification_cache, report_cache
 from l05_service.gateway_addresses import admin_base_url
 from l05_service.rollout import save_and_apply
 from l05_service.usage_ingest import bill_events, ingest_usage_events
@@ -76,6 +76,10 @@ def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
     # the caller's commit is safe: a rollback only discards cache entries, it
     # never serves a stale one.
     report_cache.clear_report_cache()
+    # W16 ticket 146: a successful pull is one of the five events that changes
+    # what the notification list derives (待补价 count, usage-pull freshness,
+    # balances crossing the suspension line), so it also drops that list.
+    notification_cache.clear_notification_cache()
     return added
 
 

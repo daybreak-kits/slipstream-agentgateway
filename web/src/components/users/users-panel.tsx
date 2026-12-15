@@ -13,12 +13,14 @@ import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
-import { fmtMoney } from "@/lib/format";
+import { fmtInt, fmtMoney } from "@/lib/format";
+import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UserTreeNode } from "@/types";
@@ -31,7 +33,8 @@ import { describeApiError } from "./api-error";
 import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
 import { ChangePasswordDialog } from "./change-password-dialog";
-import { CreateUserDialog } from "./create-user-dialog";
+import { CreateUserDialog, type CreateUserValues } from "./create-user-dialog";
+import { createUserBody } from "./create-user-payload";
 import { EditUserDialog } from "./edit-user-dialog";
 import { LedgerDrawer } from "./ledger-drawer";
 import { OneTimeSecretDialog } from "./one-time-secret-dialog";
@@ -98,6 +101,8 @@ interface UsersPanelProps {
   canReadLedger: boolean;
   /** 用户树首次加载中 */
   loading: boolean;
+  /** 树查询是否正在刷新：顶部「刷新」按钮的加载态（列表视图另看 listQuery）。 */
+  refreshing: boolean;
   /** 任一变更成功后失效共享查询（树/密钥/账本） */
   onChanged: () => void;
 }
@@ -121,6 +126,7 @@ export function UsersPanel({
   canDelete,
   canReadLedger,
   loading,
+  refreshing,
   onChanged,
 }: UsersPanelProps) {
   const queryClient = useQueryClient();
@@ -150,6 +156,8 @@ export function UsersPanel({
     sortableColumns: SORTABLE_COLUMNS,
   });
   const { filters, sort, offset, pageSize } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const roleFilter = filters.role === "" ? null : filters.role;
   const sortParam = serverSortParam(sort);
   const listQuery = useQuery({
@@ -265,19 +273,8 @@ export function UsersPanel({
   );
 
   const createUser = useMutation({
-    mutationFn: (values: {
-      name: string;
-      username: string;
-      role: string;
-      parentUserId: string | null;
-    }) =>
-      controlPlane.users.create({
-        name: values.name,
-        ...(values.username !== "" ? { username: values.username } : {}),
-        role: values.role,
-        parent_user_id: values.parentUserId,
-        status: "active",
-      }),
+    // 请求体含初始余额（票 156）：留空由弹窗折成 0，随创建记一笔充值。
+    mutationFn: (values: CreateUserValues) => controlPlane.users.create(createUserBody(values)),
     onSuccess: (user) => {
       announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
       onCreateOpenChange(false);
@@ -451,7 +448,8 @@ export function UsersPanel({
       id: "keys",
       header: "密钥数",
       meta: { numeric: true },
-      cell: (cell) => <span>{cell.row.original.key_count ?? 0}</span>,
+      // 缺值显示「-」而不是 0（规范 9.3）：同表的层级列同样以「-」表示缺失。
+      cell: (cell) => <span className="tnum text-2sm">{fmtInt(cell.row.original.key_count)}</span>,
     },
     {
       id: "parent",
@@ -630,6 +628,17 @@ export function UsersPanel({
           {isList && listQuery.data?.total_capped ? " 以上" : ""} 位用户 ·
           {isList ? "列表查询走服务端分页/搜索/排序" : "树视图按层级展开"}
         </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          data-slot="users-refresh"
+          loading={loading || refreshing || listQuery.isFetching}
+          loadingLabel="刷新中…"
+          onClick={reload}
+        >
+          <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
+        </Button>
       </div>
 
       <ConflictNotice
@@ -659,9 +668,11 @@ export function UsersPanel({
         />
       ) : (
         <DataTable
+        filterCount={tagsForView.length}
           fill
           columns={columns}
           data={data}
+          focusRow={(row) => row.id === focusId}
           loading={isList ? listQuery.isPending : loading}
           error={isList && listQuery.isError ? (listQuery.error as Error).message : undefined}
           onRetry={isList ? () => void listQuery.refetch() : undefined}

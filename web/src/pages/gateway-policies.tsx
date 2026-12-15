@@ -16,6 +16,7 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SaveBar } from "@/components/ui/dirty-field";
 import { RequiredFieldsNote } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,7 +67,7 @@ export function GatewayPoliciesPage() {
   const [guardrailDraft, setGuardrailDraft] = useState<GuardrailConfig | null>(null);
   const [mcpDraft, setMcpDraft] = useState<McpDraftDocument | null>(null);
   const [validating, setValidating] = useState(false);
-  // W4-G 确认校准：保存前先出影响摘要确认（写入并等基座网关确认）。
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
   const dirtyPolicies =
     policies.data === undefined ? 0 : countDirtyPolicies(policies.data.config, policyDraft);
@@ -83,6 +84,14 @@ export function GatewayPoliciesPage() {
   const policyProblem = policyDraftProblem(policyDraft);
   // W4-G：三份草稿都挂页级，改了没保存就点侧栏离开 → 出确认框（hook 拦 <a> 与刷新）。
   const leaveGuard = useDirtyGuard(dirtyTotal > 0);
+
+  // 票 139（规范 10.3、10.6）：保存前出影响摘要确认——分区名与条数直接用保存栏
+  // 已经算好的三份计数，不另算一套；没有待保存改动时保存按钮本就禁用，不会走到这里。
+  const dirtyZones = [
+    { label: "流量策略", count: dirtyPolicies },
+    { label: "护栏", count: dirtyGuardrails },
+    { label: "MCP", count: dirtyMcp },
+  ].filter((zone) => zone.count > 0);
 
   const clearDrafts = () => {
     setPolicyDraft(null);
@@ -186,6 +195,10 @@ export function GatewayPoliciesPage() {
         return;
       }
     }
+    setConfirmSaveOpen(true);
+  };
+
+  const confirmSave = () => {
     save.mutate();
   };
 
@@ -364,6 +377,26 @@ export function GatewayPoliciesPage() {
           )}
         </SaveBar>
       )}
+
+      {/* 票 139：保存前的影响摘要（规范 10.3 普通确认、10.6 预览与影响摘要）。
+          说明里必须写明会立即影响线上流量——这一页的保存不是本地草稿，是下发。 */}
+      <ConfirmDialog
+        open={confirmSaveOpen}
+        onOpenChange={setConfirmSaveOpen}
+        title={"保存并下发 " + dirtyZones.length + " 个分区？"}
+        description={
+          <>
+            <span data-slot="save-confirm-zones">
+              {dirtyZones.map((zone) => zone.label + " " + zone.count + " 处").join(" · ")}
+            </span>
+            <span className="mt-1 block">
+              将下发到基座网关并立即影响线上流量；基座网关确认后配置版本才留档。
+            </span>
+          </>
+        }
+        confirmLabel="保存"
+        onConfirm={confirmSave}
+      />
 
       {leaveGuard}
     </div>

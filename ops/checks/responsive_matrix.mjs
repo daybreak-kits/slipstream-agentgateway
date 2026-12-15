@@ -625,7 +625,19 @@ async function assertNotificationCenterNarrow(page) {
     next_offset: null,
     unread_count: 1,
   };
+  // 票146：面板关着只该请求 /notifications/count，列表 GET 要到点开才发。两条路分开拦，
+  // 否则 count 会拿到列表信封（解析不出 unread_ids），且无法断言「关闭时不拉列表」。
+  const listRequests = [];
   await page.route("**/api/v1/notifications**", async (route) => {
+    if (route.request().url().includes("/api/v1/notifications/count")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ unread_count: 1, unread_ids: ["matrix-notification-1"] }),
+      });
+      return;
+    }
+    listRequests.push(route.request().url());
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -644,6 +656,13 @@ async function assertNotificationCenterNarrow(page) {
   try {
   const bell = page.getByRole("button", { name: /^通知/ });
   assert(await visible(bell), "375 下通知按钮不可见");
+  // 刷新完、面板还没开：列表一次都不该拉（票146 的「打开才拉」）。
+  assert(listRequests.length === 0, "面板关闭时仍在拉通知列表：" + listRequests.join("、"));
+  // 徽章数字来自 count 路由，口径与列表一致：刷新后首屏就该显示未读 1。
+  assert(
+    (await bell.getAttribute("aria-label")) === "通知，未读 1 条",
+    "关闭状态的徽章没吃 count 的未读数：" + (await bell.getAttribute("aria-label")),
+  );
   await bell.click();
   const panel = page.locator('[data-slot="notification-panel"]');
   await panel.waitFor({ state: "visible", timeout: 3000 });
@@ -663,6 +682,14 @@ async function assertNotificationCenterNarrow(page) {
   assert(scrollWidth <= 375, "面板打开后页面横向溢出：scrollWidth=" + scrollWidth);
 
   const row = page.locator('[data-slot="notification-row"]').first();
+  // 列表是点开后才请求的，所以要等它回来，不能指望面板一出现行就在。
+  await row.waitFor({ state: "visible", timeout: 5000 });
+  assert(listRequests.length === 1, "点开面板应当正好拉一次列表：" + listRequests.join("、"));
+  assert(
+    listRequests[0].includes("page_size=50"),
+    "列表请求没有降到 50 条：" + listRequests[0],
+  );
+  assert(!listRequests[0].includes("page_size=200"), "列表请求仍是 200 条：" + listRequests[0]);
   const rowTitle = row.locator('[data-slot="notification-title"]');
   const rowTime = row.locator('[data-slot="notification-time"]');
   const rowDesc = row.locator('[data-slot="notification-desc"]');
@@ -1943,7 +1970,7 @@ function assertIsolationPort(url) {
 /**
  * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
  * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
- * <md：页头说明收起；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ * <lg：页头说明收起（票 165 起按规范 14.2 是 1024）；表体在矮窗口至少留三行高度（表头 + 3×52）。
  */
 async function assertLogsNarrowHeight(page, width, height) {
   // 隔离站点没有真实使用日志；这里用路由拦截给 /logs 固定 30 行，布局断言才有表体可量。
@@ -2000,11 +2027,13 @@ async function assertLogsNarrowHeight(page, width, height) {
   try {
     await goto(page, "/logs");
     await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
-    const toggle = page.locator('[data-slot="logs-filters-toggle"]');
-    const filters = page.locator("#logs-filters");
+    // 票 162：折叠开关由通用工具条 PageToolbar 提供（全部列表页同一份实现）。
+    const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
+    const filters = page.locator('[data-slot="toolbar-filters"]');
     const pagination = page.locator('[data-slot="pagination"]');
-    const desc = page.locator('[data-slot="page-head-row"] + p');
+    const desc = page.locator('[data-slot="page-header-desc"]');
     if (width < 1024) {
+      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<lg）");
       assert(await visible(toggle), width + " 下缺少「筛选」折叠开关（<lg 应出现）");
       assert((await toggle.getAttribute("aria-expanded")) === "false", width + " 下筛选区应默认收起");
       assert(!(await filters.isVisible()), width + " 下收起态仍露出筛选输入区");
@@ -2014,11 +2043,11 @@ async function assertLogsNarrowHeight(page, width, height) {
       await toggle.click();
       assert(!(await filters.isVisible()), width + " 再次收起失败");
     } else {
+      assert(await desc.isVisible(), width + " 下页头说明应常显（≥lg）");
       assert(!(await visible(toggle)), width + " 下不该出现窄屏「筛选」开关（≥lg 常显）");
       assert(await filters.isVisible(), width + " 下筛选区应常显");
     }
     if (width < 768) {
-      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<md）");
       const box = await pagination.boundingBox();
       assert(box !== null && box.height <= 64, width + " 下紧凑分页应 ≤64px，实际 " + (box ? Math.round(box.height) : "null"));
       const text = (await pagination.innerText()).replace(/\s+/g, " ");

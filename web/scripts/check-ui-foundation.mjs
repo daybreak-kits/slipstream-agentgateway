@@ -553,6 +553,70 @@ check("壳层：侧栏 240/64、顶栏 64、内容区始终流式 + 24/32 paddin
   expect(!/max-w-|\bxxl:/.test(shell), "内容区不得再写 max-w-* 或 xxl: 变体（壳层始终流式）");
 });
 
+// ---------- 5b. 内容块限宽（票 164；规范 4.4、14.4；DESIGN.md 21.1）----------
+/** 取 data-slot 所在行前后各三行：属性可跨行、标签里还夹箭头函数，正则切不准单个 JSX 标签。 */
+const slotWindows = (source, slot) => {
+  const lines = source.split("\n");
+  return lines
+    .map((line, index) =>
+      line.includes('data-slot="' + slot + '"')
+        ? lines.slice(Math.max(index - 3, 0), index + 4).join("\n")
+        : "",
+    )
+    .filter(Boolean);
+};
+const expectSlotClass = (source, slot, token, label, count = 1) => {
+  const windows = slotWindows(source, slot);
+  expect(
+    windows.length === count,
+    label + "：data-slot=\"" + slot + "\" 应有 " + count + " 处，实际 " + windows.length,
+  );
+  for (const window of windows) {
+    expect(
+      /className=/.test(window) && window.includes(token),
+      label + "：该块未限宽（className 里缺 " + token + "）：" + window.replace(/\s+/g, " "),
+    );
+  }
+};
+
+check("内容块限宽：说明 ≤ 40em、表单字段行 ≤ 48em；表格与图表吃满（票 164）", () => {
+  // 说明文字在共用原语上收口（40em = CJK 约 40 字），页面不再各自写宽度。
+  const field = read("src/components/ui/field.tsx");
+  expectSlotClass(field, "required-fields-note", "max-w-[40em]", "必填说明");
+  expectSlotClass(field, "field-description", "max-w-[40em]", "字段说明");
+  expectSlotClass(
+    read("src/components/governance/panel.tsx"),
+    "section-description",
+    "max-w-[40em]",
+    "分组卡片说明",
+  );
+
+  // 上游连接页签：字段行（标志/别名、地址/协议风格、最终请求地址）≤ 48em。
+  // 源密钥里是表格，规范 14.4 要求吃满，所以限宽包在字段行上，不包 CardContent。
+  const connection = read("src/components/upstreams/connection-tab.tsx");
+  expectSlotClass(connection, "connection-field-rows", "max-w-3xl", "上游连接字段行");
+  expect(
+    !read("src/components/upstreams/keys-panel.tsx").includes("max-w-3xl"),
+    "源密钥表不得限宽（规范 14.4：表格吃满）",
+  );
+
+  // 上游详情「设置」页签：两张卡的内容行都限到 48em；危险区说明 40em。
+  const detail = read("src/pages/upstream_detail.tsx");
+  expectSlotClass(detail, "settings-field-rows", "max-w-3xl", "上游详情设置字段行", 2);
+  includesAll(detail, ['data-slot="settings-danger-note"', "max-w-[40em]"], "危险区说明");
+
+  // 公开模型编辑：基本信息三列与策略三卡是字段行；成员编排是表格，不限宽。
+  const publicModel = read("src/components/models/public-model-page.tsx");
+  expectSlotClass(publicModel, "basic-fields-grid", "max-w-3xl", "公开模型基本信息字段行");
+  expectSlotClass(publicModel, "strategy-cards", "max-w-3xl", "公开模型策略字段行");
+  includesAll(publicModel, ['data-slot="member-rules"', "max-w-[40em]"], "成员规则说明");
+
+  // 快速上手：每一步的说明与完成判据 40em；连接信息卡的说明同样收口。
+  const quickStart = read("src/pages/quick-start.tsx");
+  expectSlotClass(quickStart, "onboarding-step-text", "max-w-[40em]", "快速上手步骤说明");
+  expectSlotClass(quickStart, "connection-card-note", "max-w-[40em]", "快速上手连接说明");
+});
+
 // ---------- 6. 指标卡与图标语义（ticket 22：视觉打磨 1/2） ----------
 check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px 标签 + 12px 说明", async () => {
   const { MetricCard } = await load("/src/components/stat-card.tsx");
@@ -1888,7 +1952,6 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
   expect(text.includes("SortIndicator"), "价目表可排序列必须复用共享 SortIndicator");
@@ -2109,6 +2172,40 @@ check("数字格式：吞吐与文件大小格式化也收敛到 lib/format", as
   expect(fmt.fmtFileSize(800) === "800 B", "文件大小 B 档");
   expect(fmt.fmtFileSize(1536) === "1.5 KB", "文件大小 KB 档一位小数");
   expect(fmt.fmtFileSize(2 * 1024 * 1024) === "2.0 MB", "文件大小 MB 档一位小数");
+});
+
+check("数字格式：金额千分位、非零小占比 <0.1%、缺失值短横线（票 158）", async () => {
+  const fmt = await load("/src/lib/format.ts");
+  expect(
+    fmt.fmtMoney(1_234_567_890_000, "USD") === "$1,234,567.89",
+    "金额与计数同一套千分位分组",
+  );
+  expect(fmt.fmtMoneyAvg(1_234_567_890_000, "USD") === "$1,234,567.89", "汇总金额同样分组");
+  expect(
+    fmt.fmtMoneyExact(1_234_567_890_001, "USD") === "$1,234,567.890001",
+    "单笔金额分组且去尾零",
+  );
+  expect(fmt.fmtSignedMicro(-9_000_000_000, "USD") === "−$9,000.00", "账本变动分组");
+  // 0.04% 舍成 0.0% 会被读成「一点没有」；精确 0 仍是 0.0%。
+  expect(fmt.fmtPct(0.0004) === "<0.1%", "非零小占比写 <0.1%");
+  expect(fmt.fmtPctPoint(0.04) === "<0.1%", "已是百分数的小值同样写 <0.1%");
+  expect(fmt.fmtPct(0) === "0.0%", "精确 0 仍写 0.0%");
+  expect(fmt.fmtInt(undefined) === "-", "缺失值显示短横线");
+});
+
+check("时间格式：只走 lib/time 一个出口（规范 9.2 的连字符写法，票 158）", () => {
+  // calendar.tsx 的 toLocaleDateString 只写 data-day 属性，不是展示文本。
+  const allowed = new Set(["src/components/ui/calendar.tsx"]);
+  const bad = [];
+  for (const file of sourceFiles()) {
+    const path = rel(file);
+    if (allowed.has(path)) continue;
+    const text = readFileSync(file, "utf8");
+    // 斜杠拼日期（票 158 修掉的旧写法）与自带的日期本地化都算绕过单一出口。
+    if (/getFullYear\(\)\s*\}\s*\//.test(text) || /\.toLocaleDateString\(/.test(text))
+      bad.push(path);
+  }
+  expect(bad.length === 0, "以下文件绕过 lib/time 自拼时间：\n       " + bad.join("\n       "));
 });
 
 check("数字格式：组件/页面不得重复实现数字 formatter（lib/format 单一来源）", () => {
@@ -2358,7 +2455,6 @@ check(
     expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "输出速度与 RPM 图标必须区分");
   },
 );
-
 
 check(
   "看板比较行：对比卡面大数字；无上期也显示；±1% 用约等号且不冒充涨跌（票 117）",
@@ -3711,6 +3807,38 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
   );
 });
 
+check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留（规范 14.2）", async () => {
+  const { PageHeader } = await load("/src/components/layout/page-header.tsx");
+  // 不传 primaryAction 时渲染结果与改造前完全一致：动作仍平铺在同一个容器里，没有「更多」入口。
+  const legacy = render(
+    createElement(PageHeader, { title: "标题", actions: createElement("button", null, "新建") }),
+  );
+  expect(
+    legacy.includes('<div class="flex flex-wrap items-center gap-2"><button>新建</button></div>'),
+    "未传 primaryAction 的页头必须与改造前逐字一致（动作平铺、无「更多」入口）",
+  );
+  // 规范 14.2：页头说明 <lg 收起（1024），页头操作 <md 收进「更多」（768）。
+  const rendered = render(
+    createElement(PageHeader, {
+      title: "标题",
+      description: "说明",
+      actions: createElement("button", null, "次操作"),
+      primaryAction: createElement("button", null, "主操作"),
+    }),
+  );
+  const descTag = markedTag(rendered, 'data-slot="page-header-desc"');
+  expect(descTag.includes("max-lg:hidden"), "页头说明必须按 1024 收起（max-lg:hidden），当前：" + descTag);
+  expect(!descTag.includes("max-md:hidden"), "页头说明不得再按 768 收起（票 165 改成 1024）");
+  expect(
+    rendered.includes('data-slot="page-header-overflow"'),
+    "传了 primaryAction 时，其余动作要有「更多」入口（规范 14.2）",
+  );
+  expect(
+    rendered.indexOf("主操作") >= 0 && rendered.indexOf("次操作") >= 0,
+    "主操作与其余动作都要渲染",
+  );
+});
+
 check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
@@ -4612,6 +4740,32 @@ check("确认清单：批量删除/重置走普通确认并写明影响条数（
     "密钥面板批量删除确认",
   );
   expect(!keysPanel.includes("batchTestOpen"), "批量测试不删东西，不得加确认（票 97 / 规范 8.5）");
+  // 票 137 / DESIGN.md 第 8 节（2026-12-13 裁定）：单条删除公开模型、上游模型、连接密钥、
+  // 自定义角色维持行内直接执行，不弹确认。这六处一旦改成先弹框，本断言会红。
+  const singleDeleteSites = [
+    ["src/pages/roles.tsx", "removeRole.mutate(role.id)"],
+    ["src/pages/client_keys.tsx", "deleteKey.mutate(key.id)"],
+    [
+      "src/components/upstreams/keys-panel.tsx",
+      "del.mutate(keys.find((key) => key.id === row.id)!)",
+    ],
+    ["src/components/upstreams/models-panel.tsx", "del.mutate(row)"],
+    ["src/components/models/public-models-tab.tsx", "del.mutate(row.id)"],
+    ["src/components/models/upstream-models-tab.tsx", "del.mutate(row.id)"],
+  ];
+  for (const [file, call] of singleDeleteSites) {
+    const at = read(file).indexOf('action="delete"');
+    expect(at >= 0, file + " 缺少单条删除按钮");
+    const element = read(file).slice(at, at + 400);
+    expect(
+      element.includes(call),
+      file + " 单条删除应行内直接执行（" + call + "），不得改成先弹确认（DESIGN.md 第 8 节）",
+    );
+    expect(
+      !/set\w*(Delete|Remove)?\w*Target/.test(element),
+      file + " 单条删除不得接确认目标态（DESIGN.md 第 8 节）",
+    );
+  }
   const clientKeys = read("src/pages/client_keys.tsx");
   includesAll(
     clientKeys,
@@ -4638,6 +4792,52 @@ check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-0
     ['requireInput="回滚"', 'confirmLabel="回滚"', "请输入「回滚」二字确认"],
     "回滚强确认",
   );
+});
+
+check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6）", () => {
+  const page = read("src/pages/gateway-policies.tsx");
+  includesAll(
+    page,
+    [
+      'from "@/components/ui/confirm-dialog"',
+      "<ConfirmDialog",
+      "setConfirmSaveOpen(true)",
+      "将下发到基座网关并立即影响线上流量",
+      "disabled={dirtyTotal === 0",
+    ],
+    "网关策略保存确认",
+  );
+  // 分区的名字与条数直接复用保存栏已有的计数，不另算一套。
+  expect(
+    /const dirtyZones = \[[\s\S]{0,200}dirtyPolicies[\s\S]{0,200}dirtyGuardrails[\s\S]{0,200}dirtyMcp/.test(
+      page,
+    ),
+    "确认框的分区清单必须复用保存栏的 dirtyPolicies / dirtyGuardrails / dirtyMcp 计数",
+  );
+  // 保存路径必须经过确认：saveAll 只开确认框，save.mutate 只在确认框的回调里。
+  const saveAllStart = page.indexOf("const saveAll = () => {");
+  const saveAllEnd = page.indexOf("\n  };", saveAllStart);
+  expect(saveAllStart >= 0 && saveAllEnd > saveAllStart, "网关策略页缺 saveAll 保存入口");
+  const saveAllBody = page.slice(saveAllStart, saveAllEnd);
+  expect(
+    !saveAllBody.includes("save.mutate()"),
+    "saveAll 不得绕过确认直接提交（规范 23.4 第 3 步）",
+  );
+  const confirmStart = page.indexOf("const confirmSave = () => {");
+  const confirmEnd = page.indexOf("\n  };", confirmStart);
+  expect(confirmStart >= 0 && confirmEnd > confirmStart, "网关策略页缺确认后的提交入口");
+  expect(
+    page.slice(confirmStart, confirmEnd).includes("save.mutate()"),
+    "确认框的 onConfirm 才是 save.mutate 的调用点",
+  );
+  expect(
+    page.includes("onConfirm={confirmSave}"),
+    "确认框必须把 onConfirm 接到 confirmSave，而不是绕过确认",
+  );
+  // 设计登记：本票新增的确认档位写进 DESIGN.md 第 8 节。
+  const design = read("../DESIGN.md");
+  const section8 = design.slice(design.indexOf("## 8. 确认清单"), design.indexOf("## 9. 反馈文案"));
+  expect(section8.includes("保存网关策略"), "DESIGN.md 第 8 节缺「保存网关策略」这条确认登记");
 });
 
 check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {
@@ -4972,6 +5172,228 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 156：点击层次（初始余额 / 拉取模型弹窗；规范 8.1） ----------
+check("票 156：新建用户可填初始余额，提示随金额变化并随创建提交", () => {
+  const dialog = read("src/components/users/create-user-dialog.tsx");
+  includesAll(
+    dialog,
+    [
+      'id="create-user-balance"',
+      "initialBalanceMicroInput(balance)",
+      "留空表示 0",
+      "isBalanceInsufficient(balanceMicro ?? 0)",
+      "initialBalanceMicro: balanceMicro",
+    ],
+    "新建用户初始余额字段",
+  );
+  expect(
+    !dialog.includes('初始余额为 {fmtMoney(0, "USD")}'),
+    "提示不得固定写 0 元：金额要跟着输入框走，否则填了余额还提示 0",
+  );
+  const panel = read("src/components/users/users-panel.tsx");
+  includesAll(panel, ["createUserBody(values)"], "新建用户请求体");
+  const payload = read("src/components/users/create-user-payload.ts");
+  includesAll(
+    payload,
+    ["balance_micro: values.initialBalanceMicro", "parseYuanToMicroAllowZero"],
+    "初始余额提交到 balance_micro（留空 = 0）",
+  );
+});
+
+check("票 156：新建上游保存后不自动弹拉取模型，改到保存栏保存按钮左侧", () => {
+  const page = read("src/pages/upstream_detail.tsx");
+  expect(
+    !page.includes("openDiscover"),
+    "保存后不得再用路由 state 自动打开「拉取模型」，弹窗会挡住保存栏",
+  );
+  const fetchIdx = page.indexOf('action="fetchModels"');
+  const saveIdx = page.indexOf("loading={save.isPending}");
+  expect(fetchIdx > 0, "保存栏缺少「拉取模型」次要按钮");
+  expect(
+    fetchIdx > 0 && saveIdx > 0 && fetchIdx < saveIdx,
+    "「拉取模型」次要按钮必须排在保存按钮左侧",
+  );
+  includesAll(
+    page,
+    ['"先保存上游渠道，再拉取模型"', "disabled={isNew || !upstream || !canFetchModels}"],
+    "拉取模型按钮的禁用原因与权限门",
+  );
+  expect(/runKeyTest: true/.test(page), "保存后应自动跑一次逐把连通性测试（票 156 第三条）");
+});
+
+// ---------- 票 159：空状态图标、页签工具条一致、说明就近 ----------
+check("票 159：404 页复用空状态原语并带图标", () => {
+  const source = read("src/pages/not-found.tsx");
+  includesAll(
+    source,
+    ['from "@/components/ui/empty"', "<Empty", "icon={SearchX}", "没有这个页面"],
+    "404 空状态",
+  );
+  expect(!source.includes("<h1"), "404 不再手写标题结构，统一走 Empty");
+});
+
+check("票 159：护栏页签两张空卡带图标", () => {
+  const source = read("src/components/governance/gateway-policies/guardrails-tab.tsx");
+  includesAll(source, ["icon={ShieldOff}", "from \"lucide-react\""], "护栏空卡图标");
+  // 编辑态与只读态各调用一次（第三处是定义本身）。
+  const calls = source.match(/emptyGuardCard\(/g) ?? [];
+  expect(calls.length === 3, `空卡要盖住编辑态与只读态两个分支，实际调用 ${calls.length - 1} 处`);
+  expect(
+    !source.includes("未配置；点击「编辑」添加。"),
+    "空卡不再用裸段落承担空状态",
+  );
+});
+
+check("票 159：网关策略三个页签工具条同骨架，不出现没有后端支撑的「恢复默认」", () => {
+  const tabs = {
+    policies: read("src/components/governance/gateway-policies/policies-tab.tsx"),
+    guardrails: read("src/components/governance/gateway-policies/guardrails-tab.tsx"),
+    mcp: read("src/components/governance/gateway-policies/mcp-tab.tsx"),
+  };
+  for (const [name, source] of Object.entries(tabs)) {
+    // MCP 没有重置接口；按票 159「不支持则三个页签都不给」，三个页签统一不给重置按钮。
+    expect(!source.includes("恢复默认"), `${name} 页签不应出现「恢复默认」`);
+    includesAll(source, ["原始 JSON", "ACTION_ICONS.edit", "编辑"], `${name} 页签工具条`);
+  }
+});
+
+check("票 159：用户管理用户页签有刷新，与角色页签一致", () => {
+  const source = read("src/components/users/users-panel.tsx");
+  includesAll(
+    source,
+    ["ACTION_ICONS.refresh", "刷新中…", "onClick={reload}", 'data-slot="users-refresh"'],
+    "用户页签刷新",
+  );
+});
+
+check("票 159：说明文字紧跟它描述的控件（配置版本开关、审计筛选）", () => {
+  const revisions = read("src/components/config-revisions/revisions-toolbar.tsx");
+  expect(
+    !revisions.includes("justify-between"),
+    "配置版本说明不能被 justify-between 推到整行另一端",
+  );
+  expect(
+    revisions.indexOf('data-slot="revisions-toolbar-hint"') > revisions.indexOf("</label>"),
+    "配置版本说明必须排在开关标签之后（同一行相邻）",
+  );
+  const audits = read("src/pages/audits.tsx");
+  expect(audits.includes('data-slot="audits-filter-hint"'), "审计筛选说明要有稳定落点");
+  expect(
+    !/ml-auto[^"\n]*">操作者 \/ 动作按子串匹配/.test(audits),
+    "审计工具条的说明不能被 ml-auto 推到整行另一端",
+  );
+  expect(
+    audits.indexOf('data-slot="audits-filter-hint"') < audits.indexOf("<FilterSelect"),
+    "审计筛选说明必须排在筛选条件之前（紧跟操作者/动作输入框）",
+  );
+});
+// ---------- 票 165：浮层滚动归属与稳定滚动条槽位（规范 6.2） ----------
+/** 取一个组件定义块的源码：从 `const Name` 到 `Name.displayName`。 */
+const componentBlock = (source, name) =>
+  source.slice(source.indexOf("const " + name), source.indexOf(name + ".displayName"));
+/** 取渲染结果里带某个标记的开始标签。 */
+const markedTag = (html, marker) => {
+  const at = html.indexOf(marker);
+  if (at < 0) return "";
+  return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
+};
+
+check("W16 t165：弹窗标题栏与底栏固定，只有内容区滚动（规范 6.2）", () => {
+  const source = read("src/components/ui/dialog.tsx");
+  const content = componentBlock(source, "DialogContent");
+  const header = componentBlock(source, "DialogHeader");
+  const footer = componentBlock(source, "DialogFooter");
+  // 规范 6.2「浮层里的长内容：浮层内部滚动，标题栏与底栏固定」。
+  expect(
+    /sticky[\s\S]{0,60}top-0/.test(header),
+    "弹窗标题栏必须吸顶（sticky top-0），否则矮视口里标题随内容滚走",
+  );
+  expect(
+    /sticky[\s\S]{0,60}bottom-0/.test(footer),
+    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0），矮视口里提交按钮必须常驻",
+  );
+  expect(header.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
+  expect(footer.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
+  expect(
+    header.includes("-mx-6") && footer.includes("-mx-6"),
+    "吸顶/吸底条必须横跨 6 档内边距（-mx-6），否则滚动时两侧露缝",
+  );
+  expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
+});
+
+check("W16 t165：全站滚动区固定预留滚动条槽位（规范 6.2）", () => {
+  const css = read("src/index.css");
+  expect(
+    /main,\s*\[data-layer="modal"\]\s*\{[^}]*scrollbar-gutter:\s*stable/.test(css),
+    "滚动区（应用外壳 main 与浮层内容）必须固定预留滚动条槽位（scrollbar-gutter: stable）",
+  );
+  // 根元素永远不滚（外壳 h-dvh overflow-hidden），给 html 加只会永久空出一条。
+  expect(
+    !/^\s*html\s*\{[^}]*scrollbar-gutter/m.test(css),
+    "不要给 html 加 scrollbar-gutter：外壳不滚，只会永久空出一条",
+  );
+});
+// ---------- 票 162：工具条窄屏折叠（规范 14.2、DESIGN.md 21.1 的 14.2 行） ----------
+check(
+  "PageToolbar：窄屏收成一行「筛选（N）」，lg 起常显（规范 14.2 / 6.3 列表页工具条）",
+  async () => {
+    const { PageToolbar } = await load("/src/components/governance/panel.tsx");
+    const collapsed = render(
+      createElement(
+        PageToolbar,
+        { filterCount: 2 },
+        createElement("input", { "aria-label": "搜索" }),
+      ),
+    );
+    expect(collapsed.includes('data-slot="toolbar-filters-toggle"'), "缺少筛选折叠开关");
+    expect(collapsed.includes('aria-expanded="false"'), "默认必须折叠（aria-expanded=false）");
+    expect(collapsed.includes("筛选（2）"), "开关上必须写页面传入的已启用筛选条数");
+    expect(collapsed.includes('aria-controls="'), "开关必须通过 aria-controls 指向筛选区");
+    expect(
+      /class="[^"]*hidden lg:flex[^"]*"/.test(collapsed),
+      "折叠时筛选区在 <lg 隐藏、lg 起常显；实际：" + collapsed.slice(0, 240),
+    );
+    expect(collapsed.includes('aria-label="搜索"'), "筛选控件必须仍在同一棵树里（折叠只改显隐）");
+    const zero = render(createElement(PageToolbar, { filterCount: 0 }, "x"));
+    expect(!zero.includes("筛选（0）"), "0 条时开关不写括号数字");
+    const plain = render(createElement(PageToolbar, null, createElement("span", null, "x")));
+    expect(!plain.includes("toolbar-filters-toggle"), "不传 filterCount 的工具条保持常显");
+  },
+);
+
+// 折叠只在通用工具条里实现一次：三个表格组件都挂它，页面只传已启用条数。
+const TOOLBAR_TABLES = ["src/components/data-table.tsx", "src/components/models/table.tsx", "src/components/pricing/table.tsx"];
+for (const file of TOOLBAR_TABLES) {
+  check("列表工具条折叠走通用件：" + file, () => {
+    const source = read(file);
+    expect(source.includes("<PageToolbar"), "表格工具条必须用 PageToolbar（不在组件里自建折叠）");
+    expect(/\bfilterCount\b/.test(source), "必须把页面传入的 filterCount 继续交给 PageToolbar");
+    expect(!/filtersOpen|筛选（\$\{|ChevronDown/.test(source), "表格组件不得自建折叠状态与开关");
+  });
+}
+
+// 各列表页：不再自建筛选行，只把已启用筛选条数交给通用工具条。
+const TOOLBAR_PAGES = [
+  ["src/pages/upstreams.tsx", "上游渠道"],
+  ["src/pages/client_keys.tsx", "连接密钥"],
+  ["src/components/users/users-panel.tsx", "用户"],
+  ["src/pages/roles.tsx", "角色"],
+  ["src/pages/audits.tsx", "审计"],
+  ["src/pages/logs.tsx", "使用日志"],
+  ["src/components/models/public-models-tab.tsx", "公开模型"],
+  ["src/components/models/upstream-models-tab.tsx", "上游模型"],
+  ["src/components/pricing/upstream-prices.tsx", "上游进价"],
+  ["src/components/pricing/public-prices.tsx", "公开模型售价"],
+  ["src/components/pricing/cache-prices.tsx", "缓存价"],
+];
+for (const [file, label] of TOOLBAR_PAGES) {
+  check("列表页接入通用工具条折叠：" + label + "（" + file + "）", () => {
+    const source = read(file);
+    expect(/filterCount=\{[^}]+\}/.test(source), "必须传入已启用筛选条数（filterCount）");
+    expect(!/filtersOpen/.test(source), "页面不得自建窄屏折叠状态（改用通用工具条）");
+  });
+}
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({
