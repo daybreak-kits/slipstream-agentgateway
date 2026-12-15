@@ -64,12 +64,12 @@ export interface UsersOperations {
   batchDelete(ids: string[]): Promise<UserBatchResult>;
   /** PUT /api/v1/users/{id}/password：设置严格后代的新密码；目标已有会话注销。 */
   setPassword(id: string, body: UserPasswordSet): Promise<PasswordSetResult>;
-  /** POST /api/v1/users/{id}/balance：充值。 */
-  topup(id: string, body: BalanceTopup): Promise<BalanceResult>;
+  /** POST /api/v1/users/{id}/balance：充值（幂等键见票 172）。 */
+  topup(id: string, body: BalanceTopup, idempotencyKey?: string): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
-  adjust(id: string, body: BalanceAdjust): Promise<BalanceResult>;
+  adjust(id: string, body: BalanceAdjust, idempotencyKey?: string): Promise<BalanceResult>;
   /** POST /api/v1/users/{id}/balance/refund：按正金额退回一笔花费（kind=refund）。 */
-  refund(id: string, body: RefundInput): Promise<BalanceResult>;
+  refund(id: string, body: RefundInput, idempotencyKey?: string): Promise<BalanceResult>;
   /** GET /api/v1/ledger?user_id={id}：流水（合并后的唯一账本，服务端分页）。 */
   ledger(
     id: string,

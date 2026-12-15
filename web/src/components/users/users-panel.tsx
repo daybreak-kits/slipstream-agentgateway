@@ -334,12 +334,17 @@ export function UsersPanel({
   });
 
   const topup = useMutation({
-    mutationFn: (vars: { userId: string; amountMicro: number; note: string }) =>
-      controlPlane.users.topup(vars.userId, {
-        amount_micro: vars.amountMicro,
-        currency: "USD",
-        note: vars.note,
-      }),
+    mutationFn: (vars: {
+      userId: string;
+      amountMicro: number;
+      note: string;
+      idempotencyKey: string;
+    }) =>
+      controlPlane.users.topup(
+        vars.userId,
+        { amount_micro: vars.amountMicro, currency: "USD", note: vars.note },
+        vars.idempotencyKey,
+      ),
     onSuccess: (result, vars) => {
       const after = result.balance_after_micro ?? 0;
       const before = byId.get(vars.userId)?.balance_micro;
@@ -357,12 +362,17 @@ export function UsersPanel({
   });
 
   const adjust = useMutation({
-    mutationFn: (vars: { userId: string; deltaMicro: number; note: string }) =>
-      controlPlane.users.adjust(vars.userId, {
-        delta_micro: vars.deltaMicro,
-        currency: "USD",
-        note: vars.note,
-      }),
+    mutationFn: (vars: {
+      userId: string;
+      deltaMicro: number;
+      note: string;
+      idempotencyKey: string;
+    }) =>
+      controlPlane.users.adjust(
+        vars.userId,
+        { delta_micro: vars.deltaMicro, currency: "USD", note: vars.note },
+        vars.idempotencyKey,
+      ),
     onSuccess: (result, vars) => {
       const after = result.balance_after_micro ?? 0;
       const before = byId.get(vars.userId)?.balance_micro;
