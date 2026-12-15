@@ -183,6 +183,7 @@ gate_backend_perf_baseline() {
 gate_repo_route_audit() { node ops/checks/route-audit.mjs; }
 gate_repo_terminology() { node ops/checks/terminology_audit.mjs --strict; }
 gate_repo_gate_list_consistency() { node ops/checks/gate_list_consistency.mjs; }
+gate_repo_spec_consistency() { node ops/checks/spec_consistency.mjs; }
 
 gate_dir() {
   case "$1" in
@@ -215,6 +216,7 @@ PLAN=(
   repo-route-audit
   repo-terminology
   repo-gate-list-consistency
+  repo-spec-consistency
   backend-pytest
 )
 FAST_PLAN=(
