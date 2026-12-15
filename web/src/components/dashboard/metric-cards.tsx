@@ -15,19 +15,22 @@ import {
 import { METRIC_ICONS } from "@/lib/metric-icons";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { type TimeWindow } from "@/components/time-range-picker";
 
 import type { LatencyReportOut, ReportsOverviewOut } from "@/generated/contract";
 
-import {
-  buildComparisons,
-  comparisonPeriodSuffix,
-  type ComparisonFigures,
-} from "./comparison";
+import { buildComparisons, comparisonPeriodSuffix, type ComparisonFigures } from "./comparison";
+import { logsDrilldownPath } from "./drilldown";
 import type { TimeseriesReport } from "./report-types";
 
 interface DashboardKpisProps {
   data: TimeseriesReport | undefined;
   latency: LatencyReportOut | undefined;
+  /**
+   * 当前时间窗（W16 票 152）：八卡都是这个窗口的汇总，点开落到同一窗口的日志列表。
+   * 无 logs:read 时不渲染链接，卡片保持不可点，不把人送到 403。
+   */
+  timeWindow: TimeWindow;
   loading: boolean;
   error: unknown;
   onRetry: () => void;
@@ -65,6 +68,7 @@ interface DashboardKpisProps {
 export function DashboardKpis({
   data,
   latency,
+  timeWindow,
   loading,
   error,
   onRetry,
@@ -76,6 +80,8 @@ export function DashboardKpis({
   const { can } = usePermissions();
   const showCost = can("billing:cost");
   const showSpend = can("billing:spend");
+  // 下钻目标：卡面是整窗汇总，八卡同一目标（该窗口的日志列表），筛选与时间窗由 URL 带过去。
+  const drilldownHref = can("logs:read") ? logsDrilldownPath(timeWindow) : null;
 
   if (error) {
     return (
@@ -155,9 +161,7 @@ export function DashboardKpis({
       {comparisonErrorMessage && (
         <Alert variant="warning">
           <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>
-              环比对比值加载失败：{comparisonErrorMessage}。本期数字不受影响。
-            </span>
+            <span>环比对比值加载失败：{comparisonErrorMessage}。本期数字不受影响。</span>
             {onComparisonRetry && (
               <Button
                 variant="link"
@@ -178,6 +182,7 @@ export function DashboardKpis({
         )}
       >
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="请求量"
           value={loading ? undefined : fmtCompactCount(requests)}
           hint={`错误 ${fmtCompactCount(errorCount)} 次 · 错误率 ${requests > 0 ? fmtPct(errorCount / requests) : "-"}${comparisonPeriod}`}
@@ -188,6 +193,7 @@ export function DashboardKpis({
           comparisonPending={comparisonPending}
         />
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="词元"
           value={loading ? undefined : fmtCompactCount(totalTokens)}
           hint={`入 ${fmtCompactCount(inputTokens)}/出 ${fmtCompactCount(outputTokens)}${comparisonPeriod}`}
@@ -198,14 +204,14 @@ export function DashboardKpis({
           comparisonPending={comparisonPending}
         />
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="缓存"
           value={loading ? undefined : cacheTokens > 0 ? fmtCompactCount(cacheTokens) : "无缓存"}
           hint={
             loading
               ? undefined
-              : (cacheFraction === null
-                  ? "无缓存"
-                  : `命中率 ${fmtPct(cacheFraction)}`) + comparisonPeriod
+              : (cacheFraction === null ? "无缓存" : `命中率 ${fmtPct(cacheFraction)}`) +
+                comparisonPeriod
           }
           icon={METRIC_ICONS.cache.icon}
           tone={METRIC_ICONS.cache.tone}
@@ -215,6 +221,7 @@ export function DashboardKpis({
         />
         {showSpend && (
           <MetricCard
+            href={drilldownHref ?? undefined}
             label="费用"
             value={loading || charge === undefined ? undefined : fmtMoney(charge, currency)}
             hint={
@@ -231,6 +238,7 @@ export function DashboardKpis({
         )}
         {showCost && (
           <MetricCard
+            href={drilldownHref ?? undefined}
             label="成本 · 毛利率"
             value={loading || cost === undefined ? undefined : fmtMoney(cost, currency)}
             hint={
@@ -246,6 +254,7 @@ export function DashboardKpis({
           />
         )}
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="平均输出速度"
           value={loading ? undefined : fmtThroughputRate(speedTps)}
           hint={
@@ -264,6 +273,7 @@ export function DashboardKpis({
           comparisonPending={comparisonPending}
         />
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="RPM 请求/分"
           value={loading ? undefined : fmtRpm(rpm)}
           hint={`活跃 ${fmtInt(activeMinutes)} 分钟 · 最高峰 ${fmtRpm(peakRpm)}${comparisonPeriod}`}
@@ -274,6 +284,7 @@ export function DashboardKpis({
           comparisonPending={comparisonPending}
         />
         <MetricCard
+          href={drilldownHref ?? undefined}
           label="TPM 词元/分"
           value={loading ? undefined : fmtCompactCount(tpm)}
           hint={`最高峰 ${fmtCompactCount(peakTpm)} 词元/分${comparisonPeriod}`}

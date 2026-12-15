@@ -36,6 +36,50 @@ export const TIME_WINDOW_LABEL: Record<TimeWindowRange, string> = {
   "30d": "近 30 天",
 };
 
+/**
+ * 时间窗进 URL（W16 票 152，规范 13 URL 即状态）：键名与日志页同一套
+ * （components/logs/query.ts 的 LogFilterValues），看板与日志页分享出来的地址是一个形态。
+ * 预设窗只写 window=<值>；自定义窗写 window=custom 与毫秒 from/to。
+ */
+export const TIME_WINDOW_PARAM = "window";
+export const TIME_WINDOW_FROM_PARAM = "from";
+export const TIME_WINDOW_TO_PARAM = "to";
+
+/** 时间窗 → URL 查询键值对（预设窗不写 from/to）。 */
+export function timeWindowQuery(window: TimeWindow): Array<[string, string]> {
+  if (window.kind === "range") return [[TIME_WINDOW_PARAM, window.value]];
+  return [
+    [TIME_WINDOW_PARAM, "custom"],
+    [TIME_WINDOW_FROM_PARAM, String(window.fromMs)],
+    [TIME_WINDOW_TO_PARAM, String(window.toMs)],
+  ];
+}
+
+/** URL 查询参数 → 时间窗；缺失或非法（不认的预设名、自定义窗毫秒不成对）回落 fallback。 */
+export function readTimeWindow(params: URLSearchParams, fallback: TimeWindow): TimeWindow {
+  const name = params.get(TIME_WINDOW_PARAM);
+  if (name === "custom") {
+    const fromMs = Number(params.get(TIME_WINDOW_FROM_PARAM));
+    const toMs = Number(params.get(TIME_WINDOW_TO_PARAM));
+    if (Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs > 0 && toMs > fromMs) {
+      return { kind: "custom", fromMs, toMs };
+    }
+    return fallback;
+  }
+  const known = TIME_WINDOW_RANGES.find((item) => item.value === name);
+  return known ? { kind: "range", value: known.value } : fallback;
+}
+
+/** 把时间窗写回查询参数副本：保留其它参数，先清掉上一窗留下的 from/to。 */
+export function withTimeWindow(params: URLSearchParams, window: TimeWindow): URLSearchParams {
+  const next = new URLSearchParams(params);
+  next.delete(TIME_WINDOW_PARAM);
+  next.delete(TIME_WINDOW_FROM_PARAM);
+  next.delete(TIME_WINDOW_TO_PARAM);
+  for (const [key, value] of timeWindowQuery(window)) next.append(key, value);
+  return next;
+}
+
 /** 本周一 00:00（浏览器本地时区；周从周一开始）。 */
 export function startOfWeekMs(now = Date.now()): number {
   const day = new Date(now);
