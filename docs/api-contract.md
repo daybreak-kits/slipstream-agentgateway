@@ -494,7 +494,7 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?} |
-| PATCH | /api/v1/users/batch | users:update | 批量启用/关闭/充值 {ids（1–200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch） |
+| PATCH | /api/v1/users/batch | users:update | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch） |
 | POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义） |
 | GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
 | GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
