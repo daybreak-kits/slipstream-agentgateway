@@ -42,6 +42,26 @@ describe("createHttpLogs", () => {
     expect(params.get("has_error")).toBe("true");
   });
 
+  it("列表响应里的状态计数原样带出（票 147：计数与列表同一次请求）", async () => {
+    const request: HttpRequester = async <T>() =>
+      ({
+        items: [],
+        total: 6,
+        total_capped: false,
+        next_offset: null,
+        filter_counts: { groups: [{ key: "status", counts: { __all__: 6, ok: 2 } }] },
+      }) as T;
+    const page = await createHttpLogs(request).list({
+      query: "",
+      pageSize: 50,
+      offset: 0,
+      sort: "started_at_ms",
+      order: "desc",
+    });
+    expect(page.total).toBe(6);
+    expect(page.filter_counts.groups[0]?.counts.__all__).toBe(6);
+  });
+
   it("缺省的可选过滤不写进查询串", async () => {
     const { calls, request } = capture();
     await createHttpLogs(request).list({
