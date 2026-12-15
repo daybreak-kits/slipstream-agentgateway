@@ -40,7 +40,6 @@ from l06_api.deps import SESSION_COOKIE
 TEST_DB = "sqlite:///:memory:"
 DEMO_PASSWORD = "Adm1n-pw-2026"
 TEST_TMP_ROOT = Path(__file__).resolve().parents[1]
-TEST_TEMP_ROOT = TEST_TMP_ROOT / ".tmp-pytest-temp"
 
 
 def _rmtree_retry(path: str, attempts: int = 12, delay: float = 0.05) -> None:
@@ -198,22 +197,27 @@ def _writable_process_temp(_cleanup_repo_local_test_dirs):
     已有 ACL 的目录，子进程（seed 脚本）也继承同一位置。
     """
 
-    TEST_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
-    previous = {name: os.environ.get(name) for name in ("TEMP", "TMP")}
-    previous_tempdir = tempfile.tempdir
-    os.environ["TEMP"] = str(TEST_TEMP_ROOT)
-    os.environ["TMP"] = str(TEST_TEMP_ROOT)
-    tempfile.tempdir = str(TEST_TEMP_ROOT)
-    try:
-        yield
-    finally:
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-        tempfile.tempdir = previous_tempdir
-        _rmtree_retry(str(TEST_TEMP_ROOT))
+    # 每个进程一份，并挂上活目录锁：共用一份时先收尾的 worker 会 rmtree 掉
+    # 别的 worker 正在用的目录，SQLite 取临时文件随即报 unable to open database file
+    # （2026-12-15 全量门禁 -n 8 实测：test_usage_ingest_queries 的 500 行批量）。
+    process_temp_root = TEST_TMP_ROOT / (".tmp-pytest-temp-" + uuid4().hex[:8])
+    process_temp_root.mkdir(parents=True, exist_ok=True)
+    with _hold_dir_lock(process_temp_root):
+        previous = {name: os.environ.get(name) for name in ("TEMP", "TMP")}
+        previous_tempdir = tempfile.tempdir
+        os.environ["TEMP"] = str(process_temp_root)
+        os.environ["TMP"] = str(process_temp_root)
+        tempfile.tempdir = str(process_temp_root)
+        try:
+            yield
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            tempfile.tempdir = previous_tempdir
+    _rmtree_retry(str(process_temp_root))
 
 
 @pytest.fixture(scope="session", autouse=True)
