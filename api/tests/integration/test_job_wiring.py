@@ -98,7 +98,7 @@ def test_status_check_job_failure_does_not_kill_the_runner(
     import asyncio
     import logging
 
-    from l07_jobs import status_notice
+    from l07_jobs import status_check
     from l07_jobs.runner import JobRunner
 
     _, factory = engine_and_sessionmaker
@@ -106,14 +106,14 @@ def test_status_check_job_failure_does_not_kill_the_runner(
     def _explode(*args, **kwargs):
         raise RuntimeError("status check exploded")
 
-    monkeypatch.setattr(status_notice, "run_status_check", _explode)
+    monkeypatch.setattr(status_check, "run_status_check", _explode)
     ran_after_failure = []
 
     async def _healthy_job():
         ran_after_failure.append(True)
 
     runner = JobRunner()
-    runner.register("daily_status_check", status_notice.make_status_check_job(factory), 0.01)
+    runner.register("daily_status_check", status_check.make_status_check_job(factory), 0.01)
     runner.register("after_failure", _healthy_job, 0.01)
 
     async def _scenario():
@@ -271,7 +271,7 @@ def test_next_local_midnight_lands_on_the_next_local_midnight():
 
 def test_status_check_job_runs_once_per_local_day(engine_and_sessionmaker, monkeypatch):
     _, factory = engine_and_sessionmaker
-    from l07_jobs import status_notice as job_module
+    from l07_jobs import status_check as job_module
 
     calls = {"n": 0}
 
