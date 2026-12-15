@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -28,6 +28,36 @@ export interface TableColumnLayoutMeta {
   /** 固定布局列宽（CSS 长度，如 "10rem"、"18.25%"）：table-fixed 下由 `tableColumnWidthStyle`
    * 写进表头内联样式，列宽只由列定义决定、不随单元格内容或状态变化（W8 t03）。 */
   width?: string;
+}
+
+/** 三套表格共用的列定义（票 182）：键、标题、单元格渲染、是否可隐藏、是否可排序、
+ * 排序取值、对齐、冻结、宽度都在这一套字段上，别处不再各立一套接口。
+ *
+ * ModelsTable 与 PriceTable 直接用 `TableColumn<T>` 声明列；DataTable 的页面列仍按 TanStack
+ * 的 ColumnDef 写（页面调用不动），组件内部用 `toTableColumnSpec` 把列适配成同一套字段。 */
+export interface TableColumnSpec<T = unknown> extends TableColumnLayoutMeta {
+  /** 列 id：列显隐、排序、单元格包装都按它找列。 */
+  key: string;
+  /** 列设置菜单里的名称；缺省时该列不进列设置菜单（DataTable 的表头是函数、又没给 meta.label 的情形）。 */
+  label?: string;
+  /** false = 勾选列/操作列等固定列，不进列设置菜单，也不能被隐藏。 */
+  hideable?: boolean;
+  /** 可排序列（规范 7.7）：点击表头循环 升 → 降 → 取消；服务端模式的排序列名见 sortKey。 */
+  sortable?: boolean;
+  /** 客户端排序取值；null（未配价等）恒排在最后。 */
+  sortValue?: (row: T) => number | string | null;
+  /** 服务端模式的排序列名；缺省用 key。 */
+  sortKey?: string;
+}
+
+/** 页面直接声明的完整列定义：在 TableColumnSpec 之上补齐标题与单元格渲染。 */
+export interface TableColumn<T> extends TableColumnSpec<T> {
+  /** 列设置菜单里的名称，也是默认表头文案。 */
+  label: string;
+  /** 复杂表头（多行、图标等）；缺省渲染 label。 */
+  header?: ReactNode;
+  /** 单元格渲染。 */
+  cell: (row: T) => ReactNode;
 }
 
 const ALIGN_CLASS: Record<TableColumnAlign, string> = {
