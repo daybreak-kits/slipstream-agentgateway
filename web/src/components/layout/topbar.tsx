@@ -41,6 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
 import { API_BASE_LABEL } from "@/lib/control-plane";
+import { useRequestLeave } from "@/lib/leave-request";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -78,13 +79,19 @@ export function Topbar({
   const navigate = useNavigate();
   const [passwordOpen, setPasswordOpen] = useState(false);
 
-  const onLogout = () => {
+  // 顶栏是程序化跳转：用户设置与退出登录都过共享脏状态通道（票 143），
+  // 有未保存改动时先问「放弃修改？」，确认后才离开或登出。
+  const requestLeave = useRequestLeave();
+
+  const performLogout = () => {
     void logoutAdmin().then(() => {
       queryClient.clear();
       navigate("/login", { replace: true });
       toast.success("已退出登录", { description: "已回到登录页，本机会话已撤销" });
     });
   };
+
+  const onLogout = () => requestLeave(performLogout);
 
   /** 选中即写服务端偏好（与 settings.tsx 同端点）；写失败时本机 localStorage 已生效，仅提示。 */
   const onThemeChange = (next: string) => {
@@ -205,7 +212,7 @@ export function Topbar({
                 </Badge>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate("/settings")}>
+              <DropdownMenuItem onClick={() => requestLeave(() => navigate("/settings"))}>
                 <UserRound />
                 用户设置
               </DropdownMenuItem>
