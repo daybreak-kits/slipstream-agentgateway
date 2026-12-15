@@ -989,9 +989,8 @@ async function assertRolloutTable(page, width, fixtures, spec) {
     overflowX: getComputedStyle(node).overflowX,
   }));
   assert(dims.overflowX === "auto" || dims.overflowX === "scroll", spec.label + "容器不是横向滚动容器");
-  if (width < 1024 && spec.expectOverflow !== false) {
-    assert(dims.scrollWidth > dims.clientWidth + 1, width + " 下" + spec.label + "没有横向滚动（scroll=" + dims.scrollWidth + " client=" + dims.clientWidth + "）");
-  }
+  // 窄屏不强制横滚：装得下就没有横滚（集成后连接密钥表 768 恰好装下）。
+  // 窄屏要守的是「数据列没被裁掉」，由下面的 assertNarrowTable 负责。
   // 操作列目标：优先 spec.rowText 的行，否则全表第一个操作按钮；无按钮列（价目）只锚行。
   const rows = wrap.locator("tbody tr");
   const rowLocator = spec.rowText ? rows.filter({ hasText: spec.rowText }).first() : null;
@@ -2161,7 +2160,14 @@ async function assertLogsNarrowHeight(page, width, height) {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ items, total: 30, total_capped: false, next_offset: null }),
+      // 集成后日志列表响应带 filter_counts（票 165），桩缺这个字段会在页面上抛 TypeError。
+      body: JSON.stringify({
+        items,
+        total: 30,
+        total_capped: false,
+        next_offset: null,
+        filter_counts: { groups: [] },
+      }),
     });
   });
   try {
