@@ -20,7 +20,7 @@
  *
  * 用法：node ops/checks/spec_consistency.mjs
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -250,8 +250,18 @@ const cited = [
 // 第 25 章是变更记录，会原样引用历史写法，不参与计数。
 const body = spec.slice(0, spec.indexOf("## 25. "));
 const s33 = section(spec, "### 3.3 ", "### 3.4 ");
-const s44 = section(spec, "### 4.4 ", "## 5. ");
 const s07 = section(spec, "### 0.7 ", "### 0.8 ");
+
+// —— 票 170：取值表（SPEC-REVIEW E 的 20 组写死取值只有一个出处）——
+// 0.11 缺失时不抛错，让断言报红而不是脚本崩。
+const VALUES_HEADING = "### 0.11 ";
+const valuesStart = spec.indexOf(VALUES_HEADING);
+const valuesEnd = valuesStart < 0 ? -1 : spec.indexOf("\n## 1. ", valuesStart);
+const values =
+  valuesStart < 0 ? "" : spec.slice(valuesStart, valuesEnd < 0 ? spec.length : valuesEnd);
+const s01 = section(spec, "### 0.1 ", "### 0.2 ");
+const s92 = section(spec, "### 9.2 ", "### 9.3 ");
+const s141 = section(spec, "### 14.1 ", "### 14.2 ");
 const s151 = section(spec, "### 15.1 ", "### 15.2 ");
 const s201 = section(spec, "### 20.1 ", "### 20.2 ");
 const s202 = section(spec, "### 20.2 ", "### 20.3 ");
@@ -263,7 +273,7 @@ const dedupChecks = [
   ["B1 点击预算只在 8.1", countOf(body, "4 次点击") === 1],
   ["B2 热区数值不再用无空格的 24×24 / 44×44 复述", !body.includes("24×24") && !body.includes("44×44")],
   ["B4 搜索防抖只在 17.4", countOf(body, "防抖 250 至 300ms") === 1],
-  ["B5 行长像素只在 4.4", countOf(body, "680") === 1 && s44.includes("680 至 760")],
+  ["B5 行长像素只在取值表", countOf(body, "680") === 1 && values.includes("680 至 760")],
   ["B5 3.2 与 20.2 不写像素行长", !s32.includes("680") && !s202.includes("680")],
   ["B6/B10 0.7 只指向 23.1 与 23.3", s07.includes("23.1") && s07.includes("23.3") && !s07.includes("token 与组件")],
   ["B7 20.1 不重复通用取值", !/\d+px/.test(s201)],
@@ -278,6 +288,84 @@ checks.push(...dedupChecks);
 if (duplicated.length > 0) {
   for (const [sentence, places] of duplicated) console.log("重复：" + places.join("、") + " → " + sentence);
 }
+
+// —— 票 170：20 组取值只有一个出处（规范 0.6 与 0.11、19.4 的 G-20）——
+// single：该值在正文只出现一次，且落在 0.11 的取值表里；
+// gone：旧写法已从正文消失（区间改单值、按百分比现算的退场时长）；
+// homeNot：原小节里的旧表头或旧行已搬走，原小节改为指向 0.11。
+const VALUE_GROUPS = [
+  { id: 1, clause: "2.2", home: ["### 2.2 ", "### 2.3 "], single: ["#667085"], homeNot: ["#f8fafc", "`--primary-soft`"], rows: 14 },
+  { id: 2, clause: "2.3", home: ["### 2.3 ", "### 2.4 "], single: ["#dcfce7"], homeNot: ["#fee2e2", "| neutral（中性/停用/未知）"], rows: 6 },
+  { id: 3, clause: "2.5", home: ["### 2.5 ", "### 2.6 "], single: ["`chart-slot-count`"], homeNot: ["6 槽"], rows: 2 },
+  { id: 4, clause: "3.1", home: ["### 3.1 ", "### 3.2 "], single: ["`font-mono`"], homeNot: ["JetBrains Mono", "Noto Sans SC"], rows: 3 },
+  { id: 5, clause: "3.2", home: ["### 3.2 ", "### 3.3 "], single: ["60 / 64"], homeNot: ["| `text-base` | 14 / 22 |", "48 / 52"], gone: ["12 至 24", "16 至 60"], rows: 12 },
+  { id: 6, clause: "4.1", home: ["### 4.1 ", "### 4.2 "], single: ["0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128"], homeNot: ["| 图标与文字 | 6 至 8 |", "| 卡片内边距 | 16（紧凑）/ 20 至 24（默认） |"], rows: 10 },
+  { id: 7, clause: "4.2", home: ["### 4.2 ", "### 4.3 "], single: ["`control-coarse`"], homeNot: ["| `sm` | 32px |", "| `md`（默认） | 36px |"], rows: 5 },
+  { id: 8, clause: "4.3", home: ["### 4.3 ", "### 4.4 "], single: ["`row-two-line`"], homeNot: ["| `dense` | 32px |", "| `default` | 40px |"], rows: 4 },
+  { id: 9, clause: "4.4", home: ["### 4.4 ", "## 5. "], single: ["680 至 760"], homeNot: ["| 应用型 | 流式，不设上限，由外壳内边距约束 |", "1200 至 1280"], rows: 6 },
+  { id: 10, clause: "5.1", home: ["### 5.1 ", "### 5.2 "], single: ["9999"], homeNot: ["| `radius-xs` | 4 |", "| `radius-lg` | 12 |"], rows: 7 },
+  { id: 11, clause: "5.4", home: ["### 5.4 ", "## 6. "], single: ["| 80 |"], homeNot: ["| sticky | 10 |", "| modal | 60 |"], rows: 8 },
+  { id: 12, clause: "6.1", home: ["### 6.1 ", "### 6.2 "], single: ["56 至 64px"], homeNot: ["240px", "< 768"], rows: 3 },
+  { id: 13, clause: "6.7", home: ["### 6.7 ", "### 6.8 "], single: ["25、50、100、200"], homeNot: ["3 至 5 个", "最多 6 列"], rows: 5 },
+  { id: 14, clause: "6.8", home: ["### 6.8 ", "## 7. "], single: ["5 至 9 张"], homeNot: ["首屏卡片 5 至 9 张"], rows: 2 },
+  { id: 15, clause: "10.2", home: ["### 10.2 ", "### 10.3 "], single: ["3 至 4 秒"], homeNot: ["同时最多显示 **3 条**", "5 至 8 秒"], rows: 5 },
+  { id: 16, clause: "15.5", home: ["### 15.5 ", "## 16. "], single: ["3 次/秒"], homeNot: ["200%", "5 秒的动画"], rows: 4 },
+  { id: 17, clause: "16.1", home: ["### 16.1 ", "### 16.2 "], single: ["150ms"], homeNot: ["| `motion-standard` | 200ms |", "退场 | 进场的"], gone: ["120 至 150ms", "约 70%"], rows: 9 },
+  { id: 18, clause: "17.1", home: ["### 17.1 ", "### 17.2 "], single: ["2.5s"], homeNot: ["| INP（交互到下一帧） | ≤ 200ms |", "200KB"], rows: 6 },
+  { id: 19, clause: "20.2", home: ["### 20.2 ", "### 20.3 "], single: ["18px（小屏 16）"], homeNot: ["行高 1.7", "1 至 1.5em"], rows: 4 },
+  { id: 20, clause: "20.5", home: ["### 20.5 ", "### 20.6 "], single: ["360 至 420px"], homeNot: ["360 至 420"], rows: 2 },
+];
+
+function groupBlock(id) {
+  const start = values.indexOf("**G" + id + " ");
+  if (start < 0) return "";
+  const rest = values.slice(start);
+  let end = rest.length;
+  for (const stop of ["\n**G", "\n---"]) {
+    const at = rest.indexOf(stop);
+    if (at > 0) end = Math.min(end, at);
+  }
+  return rest.slice(0, end);
+}
+
+const valueChecks = [
+  ["0.11 取值表存在", values.length > 0],
+  ["0.1 按两层文件写", s01.includes("两层") && !s01.includes("三层文件")],
+  ["0.1 写明通用规范加项目登记、AGENTS.md 只是入口", s01.includes("本规范") && s01.includes("`DESIGN.md`") && s01.includes("入口")],
+  ["9.2 仍在正文，时间格式没有搬进取值表", s92.includes("yyyy-mm-dd hh:mm:ss") && !values.includes("yyyy-mm-dd")],
+  ["14.1 仍是就地维护的断点表", s141.includes("| `sm` | 640 |") && s141.includes("| `2xl` | 1536 |") && !values.includes("| `sm` |")],
+  [
+    "没有新建参考主题文件",
+    !spec.includes("参考主题") &&
+      readdirSync(join(repoRoot, "docs"))
+        .filter((name) => name.endsWith(".md") && name !== "UI-DESIGN-SPEC.md")
+        .every(
+          (name) => !readFileSync(join(repoRoot, "docs", name), "utf8").includes("| 名称 | 取值 | 适用处 |"),
+        ),
+  ],
+];
+{
+  for (const g of VALUE_GROUPS) {
+    valueChecks.push(["取值表有 G" + g.id, values.includes("**G" + g.id + " ")]);
+    valueChecks.push([
+      "G" + g.id + " 的表格行数没少：" + g.rows,
+      (groupBlock(g.id).match(/^\| /gm) || []).length === g.rows,
+    ]);
+    const home = section(spec, g.home[0], g.home[1]);
+    valueChecks.push([g.clause + " 指向 0.11 取值表", home.includes("0.11")]);
+    for (const v of g.single) {
+      valueChecks.push(["G" + g.id + " 的取值在表里：" + v, values.includes(v)]);
+      valueChecks.push(["G" + g.id + " 的取值正文只出现一次：" + v, countOf(body, v) === 1]);
+    }
+    for (const v of g.homeNot || []) {
+      valueChecks.push([g.clause + " 不再复述：" + v, !home.includes(v)]);
+    }
+    for (const v of g.gone || []) {
+      valueChecks.push([g.clause + " 的旧写法已删除：" + v, !body.includes(v)]);
+    }
+  }
+}
+checks.push(...valueChecks);
 
 function countOf(text, needle) {
   return text.split(needle).length - 1;
