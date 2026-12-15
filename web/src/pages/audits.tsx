@@ -314,45 +314,9 @@ export function AuditLogsPage() {
         <AuthFailuresPanel />
       ) : (
         <>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Input
-              className="w-44"
-              aria-label="按操作者筛选"
-              placeholder="操作者（子串）"
-              value={actorDraft}
-              onChange={(event) => setActorDraft(event.target.value)}
-              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-            />
-            <Input
-              className="w-56"
-              aria-label="按动作筛选"
-              placeholder="动作（子串）"
-              value={actionDraft}
-              onChange={(event) => setActionDraft(event.target.value)}
-              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-            />
-            <FilterSelect
-              value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
-              onValueChange={(value) =>
-                listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
-              }
-              options={CATEGORY_FILTER_OPTIONS}
-              counts={categoryCounts}
-              countGroup="category"
-              allValue={SELECT_ALL_VALUE}
-              label="按分类筛选"
-              className="w-40"
-            />
-            <Button variant="secondary" size="md" onClick={applyFilters}>
-              筛选
-            </Button>
-            <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
-          </div>
-
           <DataTable
             fill
+            filterCount={activeTags.length}
             columns={columns}
             data={data?.items}
             loading={isPending}
@@ -377,6 +341,50 @@ export function AuditLogsPage() {
             storageKey="slipstream.cols.audits"
             paging={{
               mode: "server",
+              toolbar: (
+                <>
+                  <Input
+                    className="w-44"
+                    aria-label="按操作者筛选"
+                    placeholder="操作者（子串）"
+                    value={actorDraft}
+                    onChange={(event) => setActorDraft(event.target.value)}
+                    onKeyDown={(event) =>
+                      runAuditFilterInteraction("keydown", event.key, applyFilters)
+                    }
+                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                  />
+                  <Input
+                    className="w-56"
+                    aria-label="按动作筛选"
+                    placeholder="动作（子串）"
+                    value={actionDraft}
+                    onChange={(event) => setActionDraft(event.target.value)}
+                    onKeyDown={(event) =>
+                      runAuditFilterInteraction("keydown", event.key, applyFilters)
+                    }
+                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                  />
+                  <span className="text-2xs text-faint" data-slot="audits-filter-hint">
+                    操作者 / 动作按子串匹配，回车或失焦应用
+                  </span>
+                  <FilterSelect
+                    value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
+                    onValueChange={(value) =>
+                      listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
+                    }
+                    options={CATEGORY_FILTER_OPTIONS}
+                    counts={categoryCounts}
+                    countGroup="category"
+                    allValue={SELECT_ALL_VALUE}
+                    label="按分类筛选"
+                    className="w-40"
+                  />
+                  <Button variant="secondary" size="md" onClick={applyFilters}>
+                    筛选
+                  </Button>
+                </>
+              ),
               offset: listState.offset,
               pageSize,
               total: data?.total ?? 0,

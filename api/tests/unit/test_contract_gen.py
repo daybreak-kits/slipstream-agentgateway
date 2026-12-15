@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,13 +16,14 @@ GENERATOR = REPO_ROOT / "ops" / "contract" / "gen_ts.py"
 DOC = REPO_ROOT / "docs" / "api-contract.md"
 
 
-def _run(*args: str) -> subprocess.CompletedProcess[str]:
+def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(GENERATOR), *args],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
@@ -40,6 +43,33 @@ def _copy_doc(tmp_path: Path) -> Path:
 def test_generated_contract_is_current() -> None:
     result = _run("--check")
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_generator_keeps_its_throwaway_database_out_of_the_repo_root(
+    tmp_path: Path,
+) -> None:
+    """TEMP/TMP/TMPDIR 都不可用时 tempfile 退回 cwd；生成器的临时库不能因此落在仓库根。"""
+    gen_ts = _load_generator()
+    scratch = gen_ts.SCRATCH_DIR
+    # 落点必须在仓库内被忽略的目录里，不能是 cwd，也不能是系统临时目录
+    assert (REPO_ROOT / "api") in scratch.parents
+    assert scratch.name.startswith(".tmp-")
+    assert "dir=SCRATCH_DIR" in inspect.getsource(gen_ts._build_app)
+
+    missing = str(tmp_path / "no-such-temp")
+    env = {**os.environ, "TMPDIR": missing, "TEMP": missing, "TMP": missing}
+    residue_before = set(REPO_ROOT.glob("slipstream-contract-*"))
+
+    result = _run(
+        "--output",
+        str(tmp_path / "contract.ts"),
+        "--doc-output",
+        str(_copy_doc(tmp_path)),
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert set(REPO_ROOT.glob("slipstream-contract-*")) - residue_before == set()
 
 
 def test_generator_is_deterministic_and_has_the_revision_enum() -> None:

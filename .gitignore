@@ -64,9 +64,14 @@ ops/experiments/ag-lab/.e20-tmp/
 /web/.scratch/
 /api/pytest-of-*/
 /api/.tmp-*/
-# 测试临时库：契约测试在 cwd 建 slipstream-contract-*.sqlite，并发跑测还会留下 journal
+# 测试临时库：契约生成器改在 api/.tmp-contract-* 下建库并退出时删除（票 181），
+# 下面几条兜底，防止今后再有脚本把库写进仓库根
 *.sqlite
 *.sqlite-journal
 /slipstream-contract-*.sqlite
 /api/tmp*
+
+# 本机工具目录（票 181）：.dsh/ 是命令审查规则，.codegraph/ 是代码索引，都不入库
+/.dsh/
+/.codegraph/
 

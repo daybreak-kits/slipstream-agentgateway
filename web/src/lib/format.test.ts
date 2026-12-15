@@ -8,10 +8,13 @@ import * as formatModule from "./format";
 import {
   currencySymbol,
   fmtCompactCount,
+  fmtInt,
   fmtMoney,
   fmtMoneyAvg,
   fmtMoneyExact,
   fmtMs,
+  fmtPct,
+  fmtPctPoint,
   fmtPricePerM,
   fmtSignedMicro,
   fmtSpan,
@@ -114,6 +117,37 @@ describe("日志单笔金额按实际精度显示（W11 票 79）", () => {
     expect(fmtMoneyAvg(13_450, "USD")).toBe("$0.01");
     expect(fmtMoneyAvg(500_000, "USD")).toBe("$0.50");
     expect(fmtMoneyAvg(null, "USD")).toBe("-");
+  });
+});
+
+describe("数字口径统一（W16 票 158：金额千分位、非零小占比、缺失值）", () => {
+  it("金额与计数同一套千分位分组规则", () => {
+    expect(fmtMoney(1_234_567_890_000, "USD")).toBe("$1,234,567.89");
+    expect(fmtMoney(1_234_567_000, "USD")).toBe("$1,234.57");
+    expect(fmtMoneyAvg(1_234_567_890_000, "USD")).toBe("$1,234,567.89");
+    // 去尾零与分组共存：整数部分分组、小数部分该去的零照去。
+    expect(fmtMoneyExact(1_234_567_890_001, "USD")).toBe("$1,234,567.890001");
+    expect(fmtMoneyExact(1_234_567_890_000, "USD")).toBe("$1,234,567.89");
+    // 账本变动同属金额，同一套分组。
+    expect(fmtSignedMicro(-9_000_000_000, "USD")).toBe("−$9,000.00");
+  });
+
+  it("小于显示精度的非零占比写「<0.1%」，精确 0 仍是「0.0%」", () => {
+    expect(fmtPct(0.0004)).toBe("<0.1%");
+    expect(fmtPctPoint(0.04)).toBe("<0.1%");
+    expect(fmtPct(0)).toBe("0.0%");
+    expect(fmtPctPoint(0)).toBe("0.0%");
+    // 到达显示精度的值照常四舍五入。
+    expect(fmtPct(0.004)).toBe("0.4%");
+    expect(fmtPctPoint(12.34)).toBe("12.3%");
+  });
+
+  it("缺失值统一显示短横线，不渲染成 0 / NaN / 空串", () => {
+    expect(fmtInt(undefined)).toBe("-");
+    expect(fmtInt(null)).toBe("-");
+    expect(fmtMoney(undefined, "USD")).toBe("-");
+    expect(fmtPct(undefined)).toBe("-");
+    expect(fmtPctPoint(Number.NaN)).toBe("-");
   });
 });
 

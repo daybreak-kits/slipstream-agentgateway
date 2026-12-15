@@ -68,114 +68,117 @@ export function ConnectionTab({
           <CardTitle className="text-2sm">连接信息</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-0">
-          {/* 表单顶部必填说明（规范 12）：星号见「连接地址」与（新建时的）「源密钥」标签。 */}
-          <RequiredFieldsNote />
-          {/* 标志/别名同排（md+）：name 是唯一「上游标志」（重名 422），alias 是仅展示的上游别名。 */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="up-name">上游标志</FieldLabel>
-              <Input
-                id="up-name"
-                value={draft.name}
-                onChange={(e) => onDraftChange({ name: e.target.value })}
-                placeholder={isNew ? "留空则按连接地址自动生成（如 www-abc-com-8080）" : ""}
-                aria-invalid={nameError ? true : undefined}
-              />
-              <FieldDescription>
-                {isNew
-                  ? "可自由填写或留空：留空时标志按连接地址（host:port）自动生成。"
-                  : "标志可修改且唯一，保存时随配置一起提交；与其他上游重名会被 422 拒绝。"}
-              </FieldDescription>
-              <FieldError data-slot="upstream-name-error">{nameError}</FieldError>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="up-alias">上游别名</FieldLabel>
-              <Input
-                id="up-alias"
-                value={draft.alias}
-                onChange={(e) => onDraftChange({ alias: e.target.value })}
-                placeholder="可选：仅用于展示"
-                aria-label="上游别名"
-              />
-              <FieldDescription>
-                展示用的友好名称，可为空；不影响路由，也不是上游身份。
-              </FieldDescription>
-            </Field>
-          </div>
-
-          {/* 地址/协议风格同排（md+）。 */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field required>
-              <FieldLabel htmlFor="up-base-url">连接地址</FieldLabel>
-              <Input
-                id="up-base-url"
-                value={draft.baseUrl}
-                onChange={(e) => onDraftChange({ baseUrl: e.target.value })}
-                placeholder="https://api.example.com/v1"
-                className="font-mono"
-              />
-              <FieldDescription>
-                上游服务的基准地址；末尾加 # 表示精确端点，不再拼接任何路径。
-              </FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel>协议风格</FieldLabel>
-              <Select
-                value={draft.apiStyle}
-                onValueChange={(value) => onDraftChange({ apiStyle: value })}
-              >
-                <SelectTrigger aria-label="协议风格">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {API_STYLE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {draft.apiStyle === "auto" ? (
+          {/* 字段行限宽 48em（规范 14.4 / DESIGN.md 21.1）；源密钥是表格，留在包外吃满。 */}
+          <div className="max-w-3xl space-y-4" data-slot="connection-field-rows">
+            {/* 表单顶部必填说明（规范 12）：星号见「连接地址」与（新建时的）「源密钥」标签。 */}
+            <RequiredFieldsNote />
+            {/* 标志/别名同排（md+）：name 是唯一「上游标志」（重名 422），alias 是仅展示的上游别名。 */}
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="up-name">上游标志</FieldLabel>
+                <Input
+                  id="up-name"
+                  value={draft.name}
+                  onChange={(e) => onDraftChange({ name: e.target.value })}
+                  placeholder={isNew ? "留空则按连接地址自动生成（如 www-abc-com-8080）" : ""}
+                  aria-invalid={nameError ? true : undefined}
+                />
                 <FieldDescription>
-                  保存 / 探测时自动识别 OpenAI · Responses · Anthropic ·
-                  Gemini，命中后落为具体风格。
+                  {isNew
+                    ? "可自由填写或留空：留空时标志按连接地址（host:port）自动生成。"
+                    : "标志可修改且唯一，保存时随配置一起提交；与其他上游重名会被 422 拒绝。"}
                 </FieldDescription>
-              ) : (
-                <FieldDescription>
-                  {styleOption?.hint ?? "按所选协议风格拼接请求路径与鉴权头。"}
-                </FieldDescription>
-              )}
-              {!isNew && upstream ? (
-                <FieldDescription>
-                  当前生效风格：{API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}
-                  {upstream.api_style_source === "auto" ? "（自动探测）" : "（手动指定）"}
-                </FieldDescription>
-              ) : null}
-            </Field>
-          </div>
+                <FieldError data-slot="upstream-name-error">{nameError}</FieldError>
+              </Field>
 
-          <Field>
-            <FieldLabel>最终请求地址</FieldLabel>
-            <div className="space-y-1 rounded-md bg-surface-2/60 px-3 py-2">
-              <div className="flex items-start gap-2 text-2xs">
-                <span className="w-16 shrink-0 pt-0.5 text-faint">对话补全</span>
-                <span className="tnum min-w-0 flex-1 break-all font-mono text-body">
-                  {baseUrl === "" ? "-" : chatUrlFor(baseUrl, draft.apiStyle)}
-                </span>
-              </div>
-              <div className="flex items-start gap-2 text-2xs">
-                <span className="w-16 shrink-0 pt-0.5 text-faint">模型列表</span>
-                <span className="tnum min-w-0 flex-1 break-all font-mono text-body">
-                  {baseUrl === "" ? "-" : modelsUrlFor(baseUrl, draft.apiStyle)}
-                </span>
-              </div>
+              <Field>
+                <FieldLabel htmlFor="up-alias">上游别名</FieldLabel>
+                <Input
+                  id="up-alias"
+                  value={draft.alias}
+                  onChange={(e) => onDraftChange({ alias: e.target.value })}
+                  placeholder="可选：仅用于展示"
+                  aria-label="上游别名"
+                />
+                <FieldDescription>
+                  展示用的友好名称，可为空；不影响路由，也不是上游身份。
+                </FieldDescription>
+              </Field>
             </div>
-            <FieldDescription>
-              由连接地址与协议风格推导的预览；实际拼接以服务端探测为准。
-            </FieldDescription>
-          </Field>
+
+            {/* 地址/协议风格同排（md+）。 */}
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field required>
+                <FieldLabel htmlFor="up-base-url">连接地址</FieldLabel>
+                <Input
+                  id="up-base-url"
+                  value={draft.baseUrl}
+                  onChange={(e) => onDraftChange({ baseUrl: e.target.value })}
+                  placeholder="https://api.example.com/v1"
+                  className="font-mono"
+                />
+                <FieldDescription>
+                  上游服务的基准地址；末尾加 # 表示精确端点，不再拼接任何路径。
+                </FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel>协议风格</FieldLabel>
+                <Select
+                  value={draft.apiStyle}
+                  onValueChange={(value) => onDraftChange({ apiStyle: value })}
+                >
+                  <SelectTrigger aria-label="协议风格">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {API_STYLE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {draft.apiStyle === "auto" ? (
+                  <FieldDescription>
+                    保存 / 探测时自动识别 OpenAI · Responses · Anthropic ·
+                    Gemini，命中后落为具体风格。
+                  </FieldDescription>
+                ) : (
+                  <FieldDescription>
+                    {styleOption?.hint ?? "按所选协议风格拼接请求路径与鉴权头。"}
+                  </FieldDescription>
+                )}
+                {!isNew && upstream ? (
+                  <FieldDescription>
+                    当前生效风格：{API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}
+                    {upstream.api_style_source === "auto" ? "（自动探测）" : "（手动指定）"}
+                  </FieldDescription>
+                ) : null}
+              </Field>
+            </div>
+
+            <Field>
+              <FieldLabel>最终请求地址</FieldLabel>
+              <div className="space-y-1 rounded-md bg-surface-2/60 px-3 py-2">
+                <div className="flex items-start gap-2 text-2xs">
+                  <span className="w-16 shrink-0 pt-0.5 text-faint">对话补全</span>
+                  <span className="tnum min-w-0 flex-1 break-all font-mono text-body">
+                    {baseUrl === "" ? "-" : chatUrlFor(baseUrl, draft.apiStyle)}
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 text-2xs">
+                  <span className="w-16 shrink-0 pt-0.5 text-faint">模型列表</span>
+                  <span className="tnum min-w-0 flex-1 break-all font-mono text-body">
+                    {baseUrl === "" ? "-" : modelsUrlFor(baseUrl, draft.apiStyle)}
+                  </span>
+                </div>
+              </div>
+              <FieldDescription>
+                由连接地址与协议风格推导的预览；实际拼接以服务端探测为准。
+              </FieldDescription>
+            </Field>
+          </div>
 
           <Field required={isNew}>
             <FieldLabel>源密钥</FieldLabel>

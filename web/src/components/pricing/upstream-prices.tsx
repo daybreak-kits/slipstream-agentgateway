@@ -690,6 +690,7 @@ export function UpstreamPricesSection() {
             </Alert>
           ) : null}
           <PriceTable
+            filterCount={(searchText.trim() === "" ? 0 : 1) + (unpricedOnly ? 1 : 0)}
             columns={columns}
             rows={models}
             rowHeight="two-line"
