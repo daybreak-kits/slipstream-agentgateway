@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   flexRender,
@@ -10,7 +17,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { Settings2 } from "lucide-react";
+import { ListFilter, Settings2 } from "lucide-react";
 
 import { PageToolbar } from "@/components/governance/panel";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -30,7 +37,11 @@ import { PAGE_SIZE_OPTIONS, Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortIndicator } from "@/components/ui/sort-indicator";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
-import { readHiddenColumns, writeHiddenColumns } from "@/lib/column-settings";
+import {
+  readHiddenColumns,
+  writeHiddenColumns,
+  type ColumnSettingsLegacy,
+} from "@/lib/column-settings";
 import {
   ACTION_CELL_WRAPPER_CLASS,
   FOCUSED_ROW_CLASS,
@@ -44,6 +55,7 @@ import {
   tableColumnHeaderClass,
   tableColumnWidthStyle,
   TWO_LINE_ROW_CLASS,
+  type TableColumn,
   type TableColumnLayoutMeta,
   type TableColumnSpec,
   type TableRowHeight,
@@ -148,6 +160,60 @@ function toTableColumnSpec<T>(
     width: meta?.width,
   };
 }
+/**
+ * 列定义两种形态（票 185，三套表格合并）：页面可以直接写 TableColumn（key/label/cell，模型表与
+ * 价目表原来就这么写），也可以继续写 TanStack 的 ColumnDef。这里把前者折成后者，表格内部只认
+ * 一种列，排序/列显隐/单元格包装都走同一条路。
+ */
+function isPlainColumn<T>(def: ColumnDef<T, unknown> | TableColumn<T>): def is TableColumn<T> {
+  return "key" in def && "cell" in def;
+}
+
+/** TableColumn → ColumnDef：id 取 key（列显隐、服务端排序列名都按它），align/sticky/width 等进 meta。 */
+function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<T, unknown> {
+  if (!isPlainColumn(def)) return def;
+  const plain = def;
+  const sortValue = plain.sortValue;
+  const meta: DataTableMeta = {
+    label: plain.label,
+    hideable: plain.hideable,
+    align: plain.align,
+    numeric: plain.numeric,
+    sticky: plain.sticky,
+    className: plain.className,
+    headerClassName: plain.headerClassName,
+    width: plain.width,
+  };
+  return {
+    id: plain.key,
+    header: () => plain.header ?? plain.label,
+    cell: (context) => plain.cell(context.row.original),
+    // 缺省不可排（客户端排序要显式声明 sortable）；服务端模式的排序列名由页面另给。
+    enableSorting: plain.sortable === true,
+    // TanStack 只给有 accessor 的列开放排序（getCanSort 末尾是 !!column.accessorFn）；
+    // TableColumn 把取值交给 sortValue/cell，这里补一个整行 accessor 让排序可用。
+    ...(plain.sortable === true ? { accessorFn: (row: T) => row } : {}),
+    ...(sortValue
+      ? {
+          sortingFn: (a, b) => {
+            const left = sortValue(a.original);
+            const right = sortValue(b.original);
+            if (left === right) return 0;
+            // 缺值（未配价等）恒排最后：升序降序都不该把空行顶到最前。
+            if (left === null) return 1;
+            if (right === null) return -1;
+            return left < right ? -1 : 1;
+          },
+        }
+      : {}),
+    meta,
+  };
+}
+
+/** 行点击排除区（票 185 统一口径）：行内控件自己处理点击，不冒泡成「打开整行」。
+ * 模型表的勾选框/行内按钮、公开模型表的编辑按钮都靠它，通用表的调用点同样受益。 */
+const ROW_CLICK_EXCLUDE = "button,a,input,label,[role='checkbox'],[role='menuitem']";
+
 /** 分页模式：client 在当前数据里切页；server 只展示当前页，翻页/换档位交给调用方。 */
 export type DataTablePaging =
   | { mode: "client" }
@@ -180,10 +246,13 @@ export type DataTablePaging =
       toolbar?: ReactNode;
       /** 工具条右端的页面主操作（如「新建密钥」）：与列设置同排靠右，不留空档。 */
       toolbarEnd?: ReactNode;
+      /** 除搜索框外还有生效中的筛选（工具条控件/地址参数）。当前页为空且它为真时，
+       * 空态说「没有匹配」并给清除出口，而不是「暂无数据」（票 185 并入模型表口径）。 */
+      hasActiveFilters?: boolean;
     };
 
 /**
- * 列定义 meta 契约：align/sticky 与 ModelsTable/PriceTable 共用 lib/table-columns（头身同用），
+ * 列定义 meta 契约：align/sticky 复用 lib/table-columns（头身同用，所有表格共用一套），
  * 另带列设置菜单信息（DESIGN.md 第 10 节）。
  */
 export interface DataTableMeta extends TableColumnLayoutMeta {
@@ -193,8 +262,11 @@ export interface DataTableMeta extends TableColumnLayoutMeta {
   hideable?: boolean;
 }
 
+/** 页面可写的列定义：TanStack ColumnDef，或三套表格共用的 TableColumn（票 182/185）。 */
+type ColumnInput<T> = ColumnDef<T, unknown> | TableColumn<T>;
+
 interface DataTableProps<T> {
-  columns: ColumnDef<T, unknown>[];
+  columns: ColumnInput<T>[];
   data: T[] | undefined;
   loading?: boolean;
   /** 请求失败信息；非空时显示错误态（带重试），不再误报「暂无数据」 */
@@ -251,6 +323,28 @@ interface DataTableProps<T> {
    * 不传时保持既有自适应高度（table-responsive 上限），几十处调用不受影响。
    */
   fill?: boolean;
+  /** 填满模式下的表体下限（票 125 起的 3 行保底，默认开）。模型页签的容器自己留了 min-h-64，
+   * 表体再加下限会在矮窗口里顶出两层滚动条，所以它们传 false（票 185 并入的「填满两档」）。 */
+  fillFloor?: boolean;
+  /**
+   * 纵向滚动归属（票 174 / 185）：
+   * - "self"（默认）：表体在自己的容器里滚，表头吸顶；
+   * - "page"：表体不自滚（min-h-64 占位），由页面容器统一滚（价目页三个分段的唯一滚动容器）。
+   */
+  scroll?: "self" | "page";
+  /** 无匹配空态（票 185 并入模型表）：有筛选条件而当前为空时的说法与出口；
+   * 缺省「没有匹配的数据 / 换个关键词，或清除筛选查看全部。」。普通空态仍用 emptyText。 */
+  noMatch?: { title?: string; description?: string };
+  /** 「清除筛选」回调：无匹配空态里的出口；不传则客户端模式下只清空表内搜索。 */
+  onClearFilters?: () => void;
+  /** 旧版列显隐存储键（票 182 迁移）：价目页三段原来共用一张按段存的 map。 */
+  storageLegacy?: ColumnSettingsLegacy;
+  /** 表体替换槽位（票 185，价目页 JSON 视图走它）：非空时表体与分页换成它，
+   * 搜索框与行尾动作让位（那时的工具条只剩页面自己的提示），列设置禁用
+   * （这个视图没有列可配）。工具条左侧仍渲染 paging.toolbar。 */
+  bodyView?: ReactNode;
+  /** 视图切换控件（如价目页「表格 / JSON」）：排在列设置左边。 */
+  viewToggle?: ReactNode;
 }
 
 /** 全站统一的表格封装：排序 / 全局筛选 / 分页 / 空态 / 加载骨架。 */
@@ -279,15 +373,26 @@ export function DataTable<T>({
   layout = "auto",
   rowHeight = "default",
   fill = false,
+  fillFloor = true,
+  scroll = "self",
+  noMatch,
+  onClearFilters,
+  storageLegacy,
+  bodyView,
+  viewToggle,
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
+  /** 列定义折成一种形态：页面写 TableColumn 或 ColumnDef 都行（票 185）。 */
+  const columnDefs = useMemo(() => columns.map(toColumnDef), [columns]);
+  /** 表体被页面视图顶替（价目 JSON 视图）：搜索、行尾动作、列设置都让位给它。 */
+  const bodyReplaced = bodyView !== undefined;
   /** 表体滚动区：定位行按地址滚进它里面（不按 document 找，避免多表页面串行）。 */
   const rootRef = useRef<HTMLDivElement>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
-    readHiddenColumns(storageKey, defaultHidden),
+    readHiddenColumns(storageKey, defaultHidden, storageLegacy),
   );
   const serverPaging = paging?.mode === "server" ? paging : undefined;
   /** 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。 */
@@ -305,8 +410,8 @@ export function DataTable<T>({
 
   // 稳定的单元格/表头包装器：列定义可以每次渲染都新建，但 React 看到的组件类型不变，
   // 单元格里的输入框因此不会被卸载重建（详见 stableColumnRenderer 注释）。
-  const latestColumnsRef = useRef<ColumnDef<T, unknown>[]>(columns);
-  latestColumnsRef.current = columns;
+  const latestColumnsRef = useRef<ColumnDef<T, unknown>[]>(columnDefs);
+  latestColumnsRef.current = columnDefs;
   const renderersRef = useRef(new Map<string, CellRenderer>());
   const renderHeader = (columnId: string) =>
     stableColumnRenderer(renderersRef.current, latestColumnsRef, "header", columnId);
@@ -341,7 +446,7 @@ export function DataTable<T>({
 
   const table = useReactTable({
     data: orderedData ?? EMPTY_ROWS,
-    columns,
+    columns: columnDefs,
     state: {
       sorting,
       globalFilter,
@@ -412,6 +517,15 @@ export function DataTable<T>({
     writeHiddenColumns(storageKey, defaultHidden);
   };
 
+  // 无匹配空态（票 185）：当前页为空且有筛选条件时，说「没有匹配」并给清除出口，
+  // 别让「暂无数据」把「筛得太狠」说成「没有数据」。
+  const filtering = serverPaging
+    ? serverPaging.hasActiveFilters === true || (serverPaging.search ?? "").trim() !== ""
+    : globalFilter.trim() !== "";
+  const showNoMatch =
+    !loading && !error && table.getRowModel().rows.length === 0 && filtering;
+  const clearFilters = onClearFilters ?? (() => setGlobalFilter(""));
+
   const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;
   const serverToolbar = serverPaging?.toolbar;
   const serverToolbarEnd = serverPaging?.toolbarEnd;
@@ -442,8 +556,14 @@ export function DataTable<T>({
   /** 列设置菜单：就地渲染与 portal 挂载用同一份，行为（持久化键、菜单项、恢复默认）只有一套。 */
   const columnSettingsMenu = hasColumnSettings ? (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="secondary" aria-label="列设置">
+      <DropdownMenuTrigger asChild disabled={bodyReplaced}>
+        {/* 表体被页面视图顶替时没有列可配（如价目 JSON 视图）：禁用并写明原因（规范 6.6）。 */}
+        <Button
+          variant="secondary"
+          aria-label="列设置"
+          disabled={bodyReplaced}
+          title={bodyReplaced ? "JSON 视图下没有可配置的列" : undefined}
+        >
           <Settings2 className="h-3.5 w-3.5" /> 列设置
         </Button>
       </DropdownMenuTrigger>
@@ -467,30 +587,40 @@ export function DataTable<T>({
 
   return (
     <div ref={rootRef} className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
-      {showServerSearch ||
+      {(showServerSearch && !bodyReplaced) ||
       serverToolbar !== undefined ||
-      serverToolbarEnd !== undefined ||
+      (!bodyReplaced && serverToolbarEnd !== undefined) ||
+      viewToggle !== undefined ||
       (filterPlaceholder !== undefined && serverPaging === undefined) ||
       (hasColumnSettings && columnSettingsPortal === undefined) ? (
         <PageToolbar
+          // 填满模式下工具条是 flex 列里的固定行，不跟着内容压扁（票 86 起的老口径）。
+          className={fill ? "shrink-0" : undefined}
           filterCount={filterCount}
           actions={
-            serverToolbarEnd !== undefined ||
+            (!bodyReplaced && serverToolbarEnd !== undefined) ||
+            viewToggle !== undefined ||
             (hasColumnSettings && columnSettingsPortal === undefined) ? (
-              <>
-                {serverToolbarEnd}
+              // 行尾动作区可能有好几组（批量条 + 视图切换 + 列设置）：窄屏换行，别挤出工具条。
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {bodyReplaced ? null : serverToolbarEnd}
+                {viewToggle}
                 {columnSettingsPortal === undefined ? columnSettingsMenu : null}
-              </>
+              </div>
             ) : undefined
           }
         >
-          {showServerSearch ? (
+          {showServerSearch && !bodyReplaced ? (
             <Input
               aria-label={serverPaging?.searchPlaceholder ?? "搜索"}
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder={serverPaging?.searchPlaceholder ?? "搜索"}
-              className={serverPaging?.searchGrow ? "min-w-40 max-w-3xl flex-1" : "max-w-64"}
+              // 票 185：同时给 w-64 与 max-w-64。Input 基础类自带 w-full（百分比宽度），
+              // 在 flex-wrap 工具条里和右侧一两百像素的动作区挤在一起时，百分比宽度会让
+              // 整组收缩、筛选控件被挤到第二行（票 185 在 1920 截图上发现）。w-64 是确定的
+              // 16rem；max-w-64 保留为既有契约（单测与设计登记都按它写）。
+              className={serverPaging?.searchGrow ? "min-w-40 max-w-3xl flex-1" : "w-64 max-w-64"}
             />
           ) : null}
           {serverToolbar}
@@ -523,12 +653,22 @@ export function DataTable<T>({
           不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。
           票 80 填满模式：不再用 table-responsive 的 max-height，改由 flex-1 min-h-0
           吃掉剩余高度，表格在容器内滚（横向滚动仍在容器内），分页贴在容器外底部。 */}
+      {bodyView ?? (
+        <>
       <TableWrap
         className={cn(
           "rounded-lg border border-border bg-surface",
           // 票 125：填满模式再给表体一个 3 行下限（表头 40 + 3×52）；矮窗口（手机横屏 412 高）
           // 里 flex-1 会把表体压到几十像素，加了下限后由 main 整页滚动，至少露出表头与三行。
-          fill ? "min-h-48 flex-1 overflow-y-auto" : "table-responsive overflow-y-auto",
+          // 票 185：容器自己留了保底（模型页签 min-h-64）时传 fillFloor=false，避免两层滚动。
+          fill
+            ? fillFloor
+              ? "min-h-48 flex-1 overflow-y-auto"
+              : "min-h-0 flex-1 overflow-y-auto"
+            : // 票 174 / 185：价目页由页面容器统一滚（唯一纵向滚动容器），表体不自滚。
+              scroll === "page"
+              ? "min-h-64"
+              : "table-responsive overflow-y-auto",
         )}
       >
         <Table fixed={fixedLayout}>
@@ -613,6 +753,21 @@ export function DataTable<T>({
                   </div>
                 </td>
               </tr>
+            ) : showNoMatch ? (
+              <tr>
+                <td colSpan={table.getVisibleLeafColumns().length}>
+                  <Empty
+                    icon={ListFilter}
+                    title={noMatch?.title ?? "没有匹配的数据"}
+                    description={noMatch?.description ?? "换个关键词，或清除筛选查看全部。"}
+                    action={
+                      <Button variant="secondary" size="sm" onClick={clearFilters}>
+                        清除筛选
+                      </Button>
+                    }
+                  />
+                </td>
+              </tr>
             ) : table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={table.getVisibleLeafColumns().length}>
@@ -634,7 +789,15 @@ export function DataTable<T>({
                       twoLine && TWO_LINE_ROW_CLASS,
                     )}
                     style={focused ? FOCUSED_ROW_STYLE : rowToneTrStyle(tone)}
-                    onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                    onClick={
+                      onRowClick
+                        ? (event: MouseEvent<HTMLTableRowElement>) => {
+                            // 票 185：行内控件（勾选框/链接/按钮/菜单项）自己处理点击，不冒泡成行点击。
+                            if ((event.target as HTMLElement).closest(ROW_CLICK_EXCLUDE)) return;
+                            onRowClick(row.original);
+                          }
+                        : undefined
+                    }
                   >
                     {row.getVisibleCells().map((cell) => {
                       const cellMeta = cell.column.columnDef.meta as DataTableMeta | undefined;
@@ -697,6 +860,8 @@ export function DataTable<T>({
           onPageSizeChange={(size) => table.setPageSize(size)}
           className={cn("rounded-lg border border-border bg-surface", fill && "shrink-0")}
         />
+      )}
+        </>
       )}
     </div>
   );

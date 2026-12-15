@@ -2,7 +2,7 @@
  * 列显隐存储（DESIGN.md 第 10 节；票 182 统一口径）。
  *
  * 一种格式：页面键（slipstream.cols.<page>）+ 版本后缀（.v<版本>）+ 直存隐藏列 key 数组。
- * DataTable / ModelsTable / PriceTable 三套表格都走这里，不再各写一份读写。
+ * 所有表格（票 185 起只剩 DataTable 一套）都走这里，不再各写一份读写。
  *
  * 版本后缀沿用票 92 的约定：默认露出列变了就升版，旧版键不读（直接换一套默认列）。
  * 升版时只改本文件的 COLUMN_SETTINGS_VERSION，调用方的页面键保持 slipstream.cols.<page>。

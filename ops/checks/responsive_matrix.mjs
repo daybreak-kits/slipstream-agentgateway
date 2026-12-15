@@ -946,7 +946,7 @@ async function ensureRolloutSeeded(page, fixtures) {
   rolloutSeeded = true;
 }
 
-/* W6 ticket 10：模型表数据惰性播种。「登记模型」入口是 ModelsTable 的空态 CTA——
+/* W6 ticket 10：模型表数据惰性播种。「登记模型」入口是模型表（票 185 起为 DataTable）的空态 CTA——
  * 表格非空时消失，所以抽屉测试必须在空表下跑；模型表断言首次执行时才播种行
  * （无空格长名保证窄屏必然横滚；最后一个上游模型关闭，供「关闭行默认置尾」断言）。 */
 let modelsSeeded = false;

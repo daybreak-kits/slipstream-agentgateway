@@ -88,7 +88,7 @@
 
 | 位置 | 属于哪一类 | 做法 |
 |---|---|---|
-| 列表页的表格表体 | 表格表体 | `<DataTable fill>` 与 `<ModelsTable fill>`：表体 `min-h-0 flex-1 overflow-y-auto`，分页条 `shrink-0` |
+| 列表页的表格表体 | 表格表体 | `<DataTable fill>`（票 185 起所有表格只有它）：表体 `min-h-48 flex-1 overflow-y-auto`（`fillFloor={false}` 时 `min-h-0`），分页条 `shrink-0` |
 | 侧栏导航树 | 固定高度的侧栏 | 侧栏自身滚动 |
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
@@ -241,7 +241,7 @@
 | Card | `web/src/components/ui/card.tsx` |
 | PageHeader、PageShell | `web/src/components/layout/page-header.tsx`、`components/layout/app-shell.tsx` |
 | Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar`（入参 `filterCount`：传了才在 `<lg` 收起成一行「筛选（N）」开关，不传保持常显，见第 21 节 14.2 行，票 162） |
-| DataTable | `web/src/components/data-table.tsx`（`fill`、`rowHeight`、列设置） |
+| DataTable | `web/src/components/data-table.tsx`（唯一表格，票 185 并入原 `ModelsTable` 与 `PriceTable`）：`fill`/`fillFloor`/`scroll`、`rowHeight`、列设置、`bodyView` 表体插槽、`noMatch` 无匹配空态、`storageLegacy` 旧键迁移 |
 | DataState | 没有统一的四态容器；空态与错误态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`（第 21 节） |
 | EmptyState、ErrorState、Skeleton | `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；`web/src/components/ui/empty.tsx`；`ui/skeleton.tsx` |
 | ConfirmDialog | `web/src/components/ui/confirm-dialog.tsx` |
@@ -299,8 +299,8 @@
 | E-05 | `web/src/components/layout/notification-center.tsx` 的通知行 | 整行可点打开详情，行内没有第二个动作；Button 会压成按钮盒并改变行高 | 维护者 | 2026-12-09 | 不设 |
 | E-06 | `web/src/components/models/modelsdev-bind-dialog.tsx` 的候选卡 | 整块可点的列表项语义（键盘上下选、回车确认），按钮原语会打断这套导航 | 维护者 | 2026-12-09 | 不设 |
 | E-07 | `web/src/components/transforms/transforms-editor.tsx` 的规则摘要行与段落页签导航 | 整行展开折叠 + `aria-current` 的导航语义，不需要按钮盒 | 维护者 | 2026-12-09 | 不设 |
-| E-08 | `web/src/components/data-table.tsx:616`、`web/src/components/pricing/table.tsx:426`、`web/src/components/models/table.tsx:432` 的表体空态 | 表体空态与表头、`min-h-48` 下限同处一个滚动区，补图标会把空态行推出 3 行下限、把吸顶表头挤出视口；标题、说明与操作仍在（规范 11.3 第 2 至 4 项），只省第 1 项的图标 | 维护者 | 2026-12-15 | 下一次改表体高度或空态排版时 |
-| E-09 | `web/src/components/data-table.tsx:532` 的 `min-h-48 flex-1`（填满模式表体） | 一屏配方要求分页条常驻在表体之外、表体吃剩余高度；数据少时按规范 6.2 第 6 步收缩到内容高度，分页条会浮在半空，所以 1 行数据时表格盒仍占满剩余高度（6.2 第 6 步在此让位，行高不拉伸） | 维护者 | 2026-12-15 | 一屏配方改版时 |
+| E-08 | `web/src/components/data-table.tsx:767` 的表体空态 | 表体空态与表头、`min-h-48` 下限同处一个滚动区，补图标会把空态行推出 3 行下限、把吸顶表头挤出视口；标题、说明与操作仍在（规范 11.3 第 2 至 4 项），只省第 1 项的图标 | 维护者 | 2026-12-15 | 下一次改表体高度或空态排版时 |
+| E-09 | `web/src/components/data-table.tsx:662` 的 `min-h-48 flex-1`（填满模式表体） | 一屏配方要求分页条常驻在表体之外、表体吃剩余高度；数据少时按规范 6.2 第 6 步收缩到内容高度，分页条会浮在半空，所以 1 行数据时表格盒仍占满剩余高度（6.2 第 6 步在此让位，行高不拉伸） | 维护者 | 2026-12-15 | 一屏配方改版时 |
 | E-10 | `web/src/components/governance/gateway-policies/policies-tab.tsx` 的 `grid gap-3 lg:grid-cols-2` 行（CORS 开关与来源/暴露头同排） | 短的开关块与长的多行文本块并排，靠网格 `stretch` 等高，空洞落在卡片内部；规范 6.5 的取舍顺序要求先改内容、再改结构，拆开这组同源字段会让 CORS 的开关与取值分成两处 | 维护者 | 2026-12-15 | 下一波网关策略表单改版时 |
 | E-11 | `web/src/components/layout/topbar.tsx:139` 的面包屑 | 只在顶栏一处使用，与顶栏的两级导航布局耦合（规范 19.1「出现 1 次留在原位置」）；抽成 19.2 的 `Breadcrumb` 会为单个调用点多一层 | 维护者 | 2026-12-15 | 第二处需要面包屑时（按 19.1 抽离） |
 | E-12 | `web/src/components/dashboard/chart-theme.ts:9` 的 `seriesVar` | 槽位取模复用：第 17 个系列回到第 1 槽，与规范 2.5「不许循环复用槽位」相抵。当前 16 槽未耗尽（成员与模型最多 8 个系列），取模只作兜底；超限时按 2.5 先合并成「其他」或拆图 | 维护者 | 2026-12-15 | 首次出现超过 16 个系列的图表前 |

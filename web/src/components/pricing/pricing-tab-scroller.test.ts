@@ -4,32 +4,30 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { PriceTable, type PriceColumn } from "./table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 
 interface Row {
   id: string;
   name: string;
 }
 
-const columns: PriceColumn<Row>[] = [{ key: "name", label: "名称", cell: (row) => row.name }];
+const columns: TableColumn<Row>[] = [{ key: "name", label: "名称", cell: (row) => row.name }];
 
-/** SSR 渲染（node 环境没有 jsdom）：只看布局类，交互由页面冒烟覆盖。 */
+/** SSR 渲染（node 环境没有 jsdom）：只看布局类，交互由页面冒烟覆盖。
+ * 票 185：价目表并入通用数据表后，单滚动区靠 scroll="page" 表达。 */
 function renderTable(): string {
   return renderToStaticMarkup(
-    createElement(PriceTable<Row>, {
+    createElement(DataTable<Row>, {
       columns,
-      rows: [
+      data: [
         { id: "r1", name: "第一行" },
         { id: "r2", name: "第二行" },
       ],
-      totalCount: 2,
-      sectionKey: "upstream",
-      searchText: "",
-      onSearchChange: () => undefined,
-      searchPlaceholder: "搜索模型",
+      storageKey: "slipstream.cols.pricing-scroller-test",
+      scroll: "page",
       emptyText: "没有数据",
       onClearFilters: () => undefined,
-      rowKey: (row) => row.id,
     }),
   );
 }
@@ -44,11 +42,12 @@ function verticalScrollerCount(markup: string): number {
   return VERTICAL_SCROLL_CLASSES.filter((name) => markup.includes(name)).length;
 }
 
-describe("价目表格（票 174：单滚动区，表体不自滚）", () => {
+describe("价目表格（票 174：单滚动区，表体不自滚；票 185 并入通用数据表）", () => {
   it("表体不再自带纵向滚动，也不再套 table-responsive 的视口上限", () => {
     const html = renderTable();
     expect(html).not.toContain("table-responsive");
     expect(html).not.toContain("overflow-y-auto");
+    expect(html).not.toContain("flex-1 overflow-y-auto");
   });
 
   it("表体保留保底高度，矮窗口下不塌成两三行", () => {

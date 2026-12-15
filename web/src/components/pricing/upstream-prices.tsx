@@ -14,7 +14,8 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { PriceJsonView } from "@/components/pricing/price-json-view";
-import { PriceTable, type PriceColumn } from "@/components/pricing/table";
+import { DataTable } from "@/components/data-table";
+import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
@@ -344,7 +345,7 @@ export function UpstreamPricesSection() {
     );
   }
 
-  const columns: PriceColumn<UpstreamModel>[] = [
+  const columns: TableColumn<UpstreamModel>[] = [
     {
       key: "select",
       label: "选择",
@@ -688,36 +689,20 @@ export function UpstreamPricesSection() {
               </AlertDescription>
             </Alert>
           ) : null}
-          <PriceTable
+          <DataTable<UpstreamModel>
             filterCount={(searchText.trim() === "" ? 0 : 1) + (unpricedOnly ? 1 : 0)}
             columns={columns}
-            rows={models}
+            data={models}
             rowHeight="two-line"
-            totalCount={total}
             loading={modelsQuery.isLoading}
             error={modelError}
             onRetry={() => void modelsQuery.refetch()}
-            sectionKey="upstream"
-            searchText={searchText}
-            onSearchChange={(value) => {
-              setSearchText(value);
-              setOffset(0);
-            }}
-            searchPlaceholder="搜索模型名或上游"
-            toolbarStart={
-              <label className="flex h-8 items-center gap-2 text-2sm text-body">
-                <Switch
-                  checked={unpricedOnly}
-                  onCheckedChange={(checked) => {
-                    setUnpricedOnly(checked);
-                    setOffset(0);
-                  }}
-                  aria-label="只看未配价"
-                />
-                只看未配价
-              </label>
-            }
-            toolbarEnd={batchBar}
+            // 票 185：价目表并入通用数据表，页面键仍是 slipstream.cols.pricing.<段>，
+            // 旧的三段共用 map 走 storageLegacy 迁移一次（票 182 口径）。
+            storageKey="slipstream.cols.pricing.upstream"
+            storageLegacy={{ key: "slipstream.cols.pricing", section: "upstream" }}
+            // 票 174：纵向滚动归页面容器（pricing-tab 是唯一滚动容器），表体不自滚。
+            scroll="page"
             emptyText={unpricedOnly ? "所有上游模型都已配价" : "还没有上游模型"}
             emptyDescription={
               unpricedOnly
@@ -735,14 +720,34 @@ export function UpstreamPricesSection() {
                 </Button>
               )
             }
+            noMatch={{ title: "没有匹配的行" }}
             onClearFilters={() => {
               setSearchText("");
               setUnpricedOnly(false);
               setOffset(0);
               setSelected(new Set());
             }}
-            rowKey={(model) => model.id}
-            server={{
+            viewToggle={viewToggle}
+            bodyView={
+              view === "json" ? (
+                <PriceJsonView
+                  text={jsonText}
+                  issues={jsonIssues}
+                  serverMessage={importError}
+                  serverRows={importRowErrors}
+                  rowCount={jsonDocument?.upstream_models.length ?? 0}
+                  saving={importJson.isPending}
+                  saveBlocker={jsonSaveBlocker}
+                  onChange={(text) => applyJsonText(text)}
+                  onSave={() => {
+                    if (jsonDocument !== null) importJson.mutate(jsonDocument);
+                  }}
+                  onReload={() => reloadJsonFromTable()}
+                />
+              ) : undefined
+            }
+            paging={{
+              mode: "server",
               offset,
               pageSize,
               total,
@@ -765,26 +770,29 @@ export function UpstreamPricesSection() {
                 setPageSize(size);
                 setOffset(0);
               },
+              // JSON 视图下工具条左侧换成整份文件的说明（票 185 并入的表体插槽口径）。
+              toolbar:
+                view === "json" ? (
+                  <p className="text-2xs text-faint">
+                    JSON 视图：直接编辑整份价目文件，保存走整批导入（任一行有误则整批不生效）。
+                  </p>
+                ) : (
+                  <label className="flex h-8 items-center gap-2 text-2sm text-body">
+                    <Switch
+                      checked={unpricedOnly}
+                      onCheckedChange={(checked) => {
+                        setUnpricedOnly(checked);
+                        setOffset(0);
+                      }}
+                      aria-label="只看未配价"
+                    />
+                    只看未配价
+                  </label>
+                ),
+              toolbarEnd: batchBar,
             }}
-            view={view}
-            viewToggle={viewToggle}
-            jsonView={
-              <PriceJsonView
-                text={jsonText}
-                issues={jsonIssues}
-                serverMessage={importError}
-                serverRows={importRowErrors}
-                rowCount={jsonDocument?.upstream_models.length ?? 0}
-                saving={importJson.isPending}
-                saveBlocker={jsonSaveBlocker}
-                onChange={(text) => applyJsonText(text)}
-                onSave={() => {
-                  if (jsonDocument !== null) importJson.mutate(jsonDocument);
-                }}
-                onReload={() => reloadJsonFromTable()}
-              />
-            }
           />
+
         </>
       )}
 
