@@ -330,6 +330,8 @@ def log_detail(
         currency=(row.charge_currency or row.cost_currency or ""),
         attempts=attempts,
         provider_name=provider_name or "",
+        # 票 175：上游错误体在诊断附件里（不新增表），单行也走同一条取出路径。
+        upstream_error_body=log_search.error_bodies(session, [event_id]).get(event_id, ""),
     )
 
 

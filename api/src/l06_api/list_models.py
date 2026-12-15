@@ -316,6 +316,9 @@ class LogItemOut(BaseModel):
     has_error: bool
     has_payload: bool
     error: str
+    #: 票 175：上游错误响应内容（脱敏、截断到 8 KB 的明文），取自诊断附件；
+    #: 空串表示这次请求没取到，由界面写成「上游未返回响应内容」。
+    upstream_error_body: str
     #: 结果分类（ADR-053）：timeout / client_abort / upstream_error，空串是不归类。
     result_kind: str
     attempts_count: int

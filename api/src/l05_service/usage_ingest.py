@@ -380,7 +380,11 @@ def _ingest_batch(
                 ingested_at_ms=stamp,
             )
         )
-        if event.has_payload and event.raw_json:
+        # Ticket 175: the gate is "a captured body *or* a captured error body".
+        # Touching only the has_payload flag would leave every failure invisible
+        # under the default configuration (metadata mode), which is exactly the
+        # case the ticket is about.
+        if (event.has_payload or event.upstream_error_body) and event.raw_json:
             payload = _payload_value(event.raw_json)
             session.add(
                 UsageEventPayloadORM(

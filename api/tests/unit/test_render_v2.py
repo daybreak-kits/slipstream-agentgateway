@@ -840,6 +840,8 @@ def test_access_log_observes_each_attempts_model_and_outcome():
         "attempt_status": "upstreamCalls.map(c, string(c.response.code))",
         "attempt_targets": "upstreamCalls.map(c, c.target)",
         "attempt_errors": "upstreamCalls.map(c, string(c.error))",
+        # 票 175：只在上游返回 4xx/5xx 时取响应体前缀，成功响应不落正文。
+        "upstream_error_body": 'response.code >= 400 ? response.bodyPrefix : ""',
     }
     # The tag is a CEL string literal, not an identifier; AG would otherwise
     # treat glm-5.3 as a CEL expression and reject the config.

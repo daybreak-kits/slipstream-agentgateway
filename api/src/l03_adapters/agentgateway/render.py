@@ -560,6 +560,16 @@ def _render_access_log(ir: GatewayIR) -> tuple[dict, dict]:
                 "attempt_status": "upstreamCalls.map(c, string(c.response.code))",
                 "attempt_targets": "upstreamCalls.map(c, c.target)",
                 "attempt_errors": "upstreamCalls.map(c, string(c.error))",
+                # Ticket 175: the upstream error body. AG passes an upstream
+                # 4xx/5xx response through unchanged, so the downstream body
+                # prefix is the upstream error body (ruling 2026-12-15). The
+                # ternary keeps successful responses out: AG returns bytes as
+                # base64 and buffers the body (maxBufferSize, 32 MiB inside LLM
+                # processing) as soon as the expression references it, so the
+                # captured payload is bounded here, redacted and cut to 8 KB by
+                # the adapter before anything is stored. It rides the access-log
+                # attribute channel only: no new table, no payload switch needed.
+                "upstream_error_body": 'response.code >= 400 ? response.bodyPrefix : ""',
             },
         }
     }

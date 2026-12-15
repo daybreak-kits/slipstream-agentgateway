@@ -410,6 +410,14 @@ class AgentgatewayAdapter:
                     verified=True,
                 ),
                 Capability(
+                    "observe.upstream_error_body",
+                    True,
+                    "1.8.0",
+                    "accessLog.add 可读 response.bodyPrefix（base64）；4xx/5xx 时随请求"
+                    "属性回流上游错误响应内容，1.7 上同类表达式曾静默失效（E19）",
+                    verified=True,
+                ),
+                Capability(
                     "llm.rerank",
                     True,
                     "1.8.0",
