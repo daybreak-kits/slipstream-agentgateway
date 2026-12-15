@@ -32,6 +32,11 @@
  *      三态主题切换与持久化、登录框三档宽度 360/400/420（W10 review-14 收窄）、密码显隐 aria-pressed、
  *      登录失败错误区固定 h-10 按钮零位移 + 字段标红 + 详情进通知中心、
  *      667×375 横屏提交按钮免滚可见可点、登录成功/失败流程回归。
+ *   10. （票 166）五类此前没进矩阵的页面：设置 / 运营设置 / 快速上手 / 模型试验 /
+ *       上游详情——逐档（八档）打开断言 h1 对得上、不出现文档级横向滚动（规范 14.3），
+ *       模型试验窄屏还断言参数面板排在对话区之前且首屏可达（用户故事 35）。
+ *       页面清单是脚本里的 MATRIX_PAGES，静态检查
+ *       `web/src/lib/responsive-matrix-coverage.test.ts` 断言五条路由在列。
  *
  * 运行：
  *   node ops/checks/responsive_matrix.mjs                 # 自动在 3777 起隔离站点
@@ -88,6 +93,49 @@ const VIEWPORTS = [
   // W14 票 111/113（规范 14.4）：2560 一档，加断言「外壳流式铺满、限宽下沉到内容块、指标卡按 14.2 的列数阶梯（1536 起 6 列封顶）」。
   // 票 167：6 列封顶之后视口再变宽只把卡片变宽，断言用当时的列数算单卡宽（见 assertUltrawide）。
   { label: "2560", width: 2560, height: 1440 },
+];
+
+/**
+ * 票 166：矩阵的显式页面清单。
+ *
+ * 审计里多个窄屏问题落在「设置、运营设置、快速上手、模型试验、上游详情」这五类页面上，
+ * 而矩阵此前根本没打开过它们。清单是这份覆盖的单一事实来源：主循环按它逐个打开页面，
+ * 静态检查 `web/src/lib/responsive-matrix-coverage.test.ts` 读它断言五条路由在列
+ * （矩阵只出报告、CI 里 report-only，不能自己当那条阻塞检查）。
+ *
+ * heading 是页面 h1 文案：断言它出现才能区分「页面渲染」与「落到 404 / 登录页」。
+ * `/upstreams/:id` 是模板路径，运行时用夹具里刚建的渠道 id 替换。
+ */
+const MATRIX_PAGES = [
+  { id: "settings", path: "/settings/profile", heading: "用户设置", label: "设置" },
+  { id: "ops-settings", path: "/ops-settings", heading: "运营设置", label: "运营设置" },
+  { id: "quick-start", path: "/", heading: "快速上手", label: "快速上手" },
+  { id: "playground", path: "/playground", heading: "模型试验", label: "模型试验" },
+  { id: "upstream-detail", path: "/upstreams/:id", heading: null, label: "上游详情" },
+];
+
+/**
+ * 票 166：窄三档（375/768/1536）历史上那 14 条既有失败——夹具与离线网关环境问题，
+ * 无人认领（open-work-2026-12-08 A-7）。票面要求把它们作为「具名已知失败」单列一节，
+ * 不当成新缺陷去追。这里只登记成因与归属；是否复现以本次报告里的实际结果为准。
+ */
+const KNOWN_NARROW_FAILURES = [
+  { id: "runtime.console", cause: "`/api/v1/upstream-models` 播种 30s 超时后前端 404 资源报 console error", owner: "夹具/离线网关（open-work A-7）" },
+  { id: "public-edit.375", cause: "`[data-slot=\"public-model-page\"]` 8s 超时（publicModelId 未播种）", owner: "矩阵夹具（open-work A-7）" },
+  { id: "public-edit.768", cause: "`[data-slot=\"public-model-page\"]` 8s 超时（publicModelId 未播种）", owner: "矩阵夹具（open-work A-7）" },
+  { id: "public-edit.1536", cause: "`[data-slot=\"public-model-page\"]` 8s 超时（publicModelId 未播种）", owner: "矩阵夹具（open-work A-7）" },
+  { id: "public-edit.regression", cause: "公开模型保存回归依赖同一夹具，随播种超时失败", owner: "矩阵夹具（open-work A-7）" },
+  { id: "member-board.375", cause: "成员编排候选依赖上游模型播种（POST /api/v1/upstream-models 30s 超时）", owner: "矩阵夹具（open-work A-7）" },
+  { id: "member-board.1536", cause: "同上，300 候选大列表拿不到数据", owner: "矩阵夹具（open-work A-7）" },
+  // 票 166 实测：入口已可达（票 165 把窄屏动作收进「更多操作」），失败下沉到下一层——
+  // 窄屏分流视图里按名字取不到「公开模型」阶段芯片。属看板分流组件，待另开票裁定。
+  { id: "flow-search.375", cause: "窄屏分流视图取不到「公开模型」阶段芯片（click 15s 超时）", owner: "看板分流（未认领）" },
+  { id: "flow-search.1536", cause: "同上", owner: "矩阵夹具（open-work A-7）" },
+  { id: "drawer.375", cause: "上游模型抽屉依赖已播种的上游模型行", owner: "矩阵夹具（open-work A-7）" },
+  { id: "drawer.768", cause: "同上", owner: "矩阵夹具（open-work A-7）" },
+  { id: "models-table.upstream.375", cause: "上游模型表无行可断言（播种超时）", owner: "矩阵夹具（open-work A-7）" },
+  { id: "models-table.upstream.768", cause: "同上", owner: "矩阵夹具（open-work A-7）" },
+  { id: "models-table.public.768", cause: "公开模型表无行可断言（publicModelId 未播种）", owner: "矩阵夹具（open-work A-7）" },
 ];
 
 const PLAYWRIGHT_TIMEOUT = 15_000;
@@ -328,6 +376,13 @@ async function shot(page, name) {
 // 单卡宽 = (内容宽 − (列数−1)×gap) / 列数，所以 1920 与 2560 两档列数相同、宽度不同。
 async function assertUltrawide(page, width, height) {
   await goto(page, "/dashboard");
+  // 票 166：八张指标卡由八条报表查询各自落地，settle 之后仍可能只到齐一部分——
+  // 先把「8 张卡都在」等出来再量几何，否则量到的是加载中的骨架（实测会数到 1 张）。
+  await page
+    .waitForFunction(() => document.querySelectorAll('[data-slot="metric-card-body"]').length >= 8, null, {
+      timeout: 15_000,
+    })
+    .catch(() => {});
   const doc = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
@@ -340,8 +395,11 @@ async function assertUltrawide(page, width, height) {
     if (!col) return null;
     const mainBox = main.getBoundingClientRect();
     const colBox = col.getBoundingClientRect();
-    const body = document.querySelector('[data-slot="metric-card-body"]');
-    const cards = body ? [...body.parentElement.parentElement.children] : [];
+    // 票 152 起指标卡可点下钻：卡片根下多了一层 `<a>`，不能再按「body 的祖父」
+    // 数卡（会数到 1）。改成从每张卡的 body 找回它的 Card 根。
+    const cards = [...document.querySelectorAll('[data-slot="metric-card-body"]')].map(
+      (node) => node.closest('[data-slot="card"]') ?? node,
+    );
     const rows = new Map();
     for (const card of cards) {
       const top = Math.round(card.getBoundingClientRect().top);
@@ -349,10 +407,15 @@ async function assertUltrawide(page, width, height) {
     }
     return {
       mainWidth: Math.round(mainBox.width),
+      // 票 166：clientWidth 不含滚动条，内容列真正能用的宽度以它为准——
+      // 用 border-box 宽度减内边距会在经典滚动条（15px）下恒差一个滚动条宽度。
+      mainClientWidth: main.clientWidth,
       colWidth: Math.round(colBox.width),
       maxWidth: getComputedStyle(col).maxWidth,
       leftGap: Math.round(colBox.left - mainBox.left),
-      rightGap: Math.round(mainBox.right - colBox.right),
+      // 票 166：右边界取 main 的内容盒右缘（mainBox.left + clientWidth），
+      // 不含经典滚动条那 15px，否则右间距恒比左间距大一个滚动条宽度。
+      rightGap: Math.round(mainBox.left + main.clientWidth - colBox.right),
       cardCount: cards.length,
       cardWidths: [...new Set(cards.map((card) => Math.round(card.getBoundingClientRect().width)))],
       rowCounts: [...rows.values()],
@@ -361,8 +424,8 @@ async function assertUltrawide(page, width, height) {
   assert(layout, width + " 下找不到主内容列（main > div）");
   assert(layout.maxWidth === "none", width + " 下内容 max-width 应为 none（外壳流式）：" + layout.maxWidth);
   assert(
-    Math.abs(layout.colWidth - (layout.mainWidth - 64)) <= 1,
-    width + " 下内容列未铺满主区域：内容 " + layout.colWidth + "，主区域 " + layout.mainWidth + " − 64 内边距",
+    Math.abs(layout.colWidth - (layout.mainClientWidth - 64)) <= 1,
+    width + " 下内容列未铺满主区域：内容 " + layout.colWidth + "，主区域 " + layout.mainClientWidth + " − 64 内边距",
   );
   assert(
     Math.abs(layout.leftGap - 32) <= 1 && Math.abs(layout.rightGap - 32) <= 1,
@@ -869,6 +932,18 @@ async function assertTable(page, width, height, fixtures) {
 
 /** W6 ticket 10：模型管理两张表（上游 / 公开）的表格专项——窄屏横滚、冻结操作列可操作、
  * 操作列按钮贴近表格右边缘（≤16px）、关闭行默认置尾。复用票 09 的 table-responsive 与冻结列基建。 */
+/** 票 162/166：<lg 工具条筛选区默认收起（规范 14.2），搜索框在折叠区里。
+ * 先把工具条展开再操作，否则 fill 打在不可见元素上会超时。 */
+async function openToolbarFilters(page, width) {
+  if (width >= 1024) return;
+  const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
+  if (!(await visible(toggle))) return;
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+    await page.locator('[data-slot="toolbar-filters"]').waitFor({ state: "visible", timeout: 5000 });
+  }
+}
+
 async function assertModelsTable(page, width, fixtures, tabKey) {
   await ensureModelsSeeded(page, fixtures);
   // W11 票82 起 /models 默认落在公开模型页签，上游模型表必须显式带 ?tab=upstream（票 123）。
@@ -889,6 +964,7 @@ async function assertModelsTable(page, width, fixtures, tabKey) {
   if (tabKey === "public") {
     // W10 列表默认每页 25 行；公开模型里有自动注册项，播种行可能落到第 2 页。
     // 用服务端搜索把目标行拉回当前页，避免测试依赖总行数。
+    await openToolbarFilters(page, width);
     await page.getByPlaceholder("搜索公开名或备注").fill(modelName);
     await page.waitForTimeout(400);
   }
@@ -1496,6 +1572,13 @@ async function assertFlowSearch(page, width, fixtures) {
   // 1. 看板不再有独立「请求链路」面板；「查看分流」入口移到页头仍可达。
   assert((await page.getByText("请求链路", { exact: true }).count()) === 0, "看板仍渲染独立请求链路面板");
   const entry = page.getByRole("button", { name: "查看分流" });
+  // 票 165（规范 14.2）：<md 页头只留主操作，其余动作收进「更多操作」菜单。
+  // 这里断言的是入口可达，不是字面常显——先从菜单里展开再点。
+  if (!(await visible(entry))) {
+    const overflow = page.locator('[data-slot="page-header-overflow"]');
+    assert(await visible(overflow), width + " 页头缺少「查看分流」入口，也没有「更多操作」菜单");
+    await overflow.click();
+  }
   assert(await visible(entry), width + " 页头缺少「查看分流」入口");
   await entry.click();
   const canvas = page.locator('[role="img"][aria-label*="桑基"]');
@@ -2019,11 +2102,20 @@ async function assertLogsNarrowHeight(page, width, height) {
     currency: "USD",
     estimate: false,
   }));
+  // 票 147 起日志列表响应必带 filter_counts：页面的状态下拉直接读
+  // `logsQuery.data.filter_counts.groups`，桩里缺这个字段会让整页抛错（票 163 报的
+  // logs.mobile.* 七档与 runtime.console 全红）。这里按后端 routers_ops.py 的真实形状给
+  // 30 条全成功的数据：status 组 + 五个状态类的命中数（filter_counts_payload 保留 0）。
+  const filterCounts = {
+    groups: [
+      { key: "status", counts: { __all__: 30, error: 0, ok: 30, "2xx": 30, "4xx": 0, "5xx": 0 } },
+    ],
+  };
   await page.route(/\/api\/v1\/logs(\?[^/]*)?$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ items, total: 30, total_capped: false, next_offset: null }),
+      body: JSON.stringify({ items, total: 30, total_capped: false, next_offset: null, filter_counts: filterCounts }),
     });
   });
   try {
@@ -2075,6 +2167,68 @@ async function assertLogsNarrowHeight(page, width, height) {
   } finally {
     await page.unroute(/\/api\/v1\/logs(\?[^/]*)?$/);
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 票 166：五类页面进矩阵（设置 / 运营设置 / 快速上手 / 模型试验 / 上游详情）
+ * ------------------------------------------------------------------ */
+
+/** 页面清单里的模板路径换成夹具里的真实 id。 */
+function resolveMatrixPath(spec, fixtures) {
+  return spec.path === "/upstreams/:id" ? "/upstreams/" + fixtures.upstreamId : spec.path;
+}
+
+/**
+ * 打开页面并断言「渲染的确实是这一页」（h1 对得上，不是 404/登录页），
+ * 且不出现文档级横向滚动（规范 14.3：横向滚动只允许发生在表格容器内部）。
+ */
+async function assertPageCoverage(page, spec, width, height, fixtures) {
+  const target = resolveMatrixPath(spec, fixtures);
+  await goto(page, target);
+  const heading = page.locator("h1").first();
+  assert(await visible(heading), spec.label + " 页没有可见 h1（可能落到登录页或 404）：" + target);
+  const text = (await heading.innerText()).trim();
+  const expected = spec.heading ?? fixtures.upstreamName;
+  assert(text.includes(expected), spec.label + " 页 h1 是「" + text + "」，期望含「" + expected + "」");
+  const doc = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  assert(
+    doc.scrollWidth <= doc.clientWidth + 1,
+    width + " 下" + spec.label + "页横向溢出（规范 14.3）：scrollWidth " + doc.scrollWidth + " > clientWidth " + doc.clientWidth,
+  );
+  await shot(page, width + "-page-" + spec.id);
+  return "h1「" + text + "」· 无横向溢出（" + doc.scrollWidth + "=" + doc.clientWidth + "）";
+}
+
+/**
+ * 票 166（用户故事 35）：模型试验窄屏把参数面板排到首屏——手机上不必先滚过整个
+ * 对话区与会话列表。桌面三栏顺序不变（会话 / 对话 / 参数）。
+ */
+async function assertPlaygroundNarrow(page, width, height) {
+  await goto(page, "/playground");
+  const params = page.locator('[data-slot="playground-params"]');
+  const chat = page.locator('[data-slot="playground-chat"]');
+  assert(await visible(params), width + " 下找不到参数面板（data-slot=playground-params）");
+  assert(await visible(chat), width + " 下找不到对话区（data-slot=playground-chat）");
+  const pbox = await params.boundingBox();
+  const cbox = await chat.boundingBox();
+  assert(pbox !== null && cbox !== null, width + " 下量不到参数面板/对话区位置");
+  if (width < 1024) {
+    assert(
+      pbox.y < cbox.y,
+      width + " 下参数面板应排在对话区之前：参数 y=" + Math.round(pbox.y) + "，对话 y=" + Math.round(cbox.y),
+    );
+    assert(pbox.y < height - 120, width + " 下参数面板首屏不可达：y=" + Math.round(pbox.y) + "，视口高 " + height);
+    const title = params.getByText("参数", { exact: true }).first();
+    const tbox = (await title.count()) > 0 ? await title.boundingBox() : null;
+    assert(tbox !== null && tbox.y + tbox.height <= height, width + " 下参数面板标题不在首屏内");
+    await shot(page, width + "-playground-params-first");
+    return "参数面板 y=" + Math.round(pbox.y) + " 在对话区 y=" + Math.round(cbox.y) + " 之前，标题首屏可见（视口高 " + height + "）";
+  }
+  assert(cbox.x < pbox.x, width + " 下桌面三栏顺序变了：对话 x=" + Math.round(cbox.x) + "，参数 x=" + Math.round(pbox.x));
+  return "桌面三栏：对话 x=" + Math.round(cbox.x) + " 在参数 x=" + Math.round(pbox.x) + " 左侧";
 }
 
 async function main() {
@@ -2194,6 +2348,14 @@ async function main() {
       await test("table." + label, label + " 表格横滚 + 冻结操作列可达", async () => {
         return await assertTable(page, width, height, fixtures);
       });
+      // 票 166：此前完全没进矩阵的五类页面（设置/运营设置/快速上手/模型试验/上游详情）。
+      for (const spec of MATRIX_PAGES) {
+        await test("page." + spec.id + "." + label, label + " " + spec.label + "页渲染且无横向溢出", () =>
+          assertPageCoverage(page, spec, width, height, fixtures));
+      }
+      // 票 166（用户故事 35）：模型试验窄屏参数面板首屏可达；桌面三栏顺序不变。
+      await test("playground.order." + label, label + " 模型试验参数面板排布（窄屏首屏 / 桌面三栏）", () =>
+        assertPlaygroundNarrow(page, width, height));
       // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
       await test("logs.mobile." + label, label + " 日志窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
         assertLogsNarrowHeight(page, width, height));
@@ -2297,6 +2459,13 @@ function writeReport() {
   lines.push("- Base：" + baseUrl());
   lines.push("- 视口：" + VIEWPORTS.map((item) => item.width + "×" + item.height).join(" / "));
   lines.push("- 结果：PASS " + pass + " / FAIL " + fail + " / 共 " + results.length);
+  lines.push(
+    "- 已知失败复现：" +
+      KNOWN_NARROW_FAILURES.filter((known) => results.some((row) => row.id === known.id && row.status === "fail")).length +
+      " / " +
+      KNOWN_NARROW_FAILURES.length +
+      "（窄三档夹具与环境问题，见本节末「已知失败」）",
+  );
   lines.push("- 隔离站点日志：" + (serverLog ? "`" + rel(serverLog) + "`" : "未启动（--base-url）"));
   lines.push("");
   lines.push("| 检查 | 结果 | 说明 |");
@@ -2305,6 +2474,24 @@ function writeReport() {
     const detail = row.status === "fail" ? row.detail : row.detail || "";
     lines.push("| " + row.id + " | " + (row.status === "pass" ? "PASS" : "FAIL") + " | " + detail.replace(/\|/g, "/").replace(/\n/g, " ") + " |");
   }
+  lines.push("");
+  lines.push("## 已知失败（窄三档，具名）");
+  lines.push("");
+  lines.push(
+    "票 166：窄三档（375/768/1536）那组既有失败是夹具与离线网关环境问题、无人认领" +
+      "（open-work-2026-12-08 A-7），本波不追、也不当作合入阻塞。逐条对本次实跑结果：",
+  );
+  lines.push("");
+  lines.push("| 用例 | 成因 | 归属 | 本次结果 |");
+  lines.push("| --- | --- | --- | --- |");
+  for (const known of KNOWN_NARROW_FAILURES) {
+    const row = results.find((item) => item.id === known.id);
+    const state =
+      row === undefined ? "本次未跑到" : row.status === "fail" ? "复现（已知，不算新缺陷）" : "本次 PASS（未复现）";
+    lines.push("| " + known.id + " | " + known.cause + " | " + known.owner + " | " + state + " |");
+  }
+  lines.push("");
+  lines.push("表外出现的新失败按上面的 FAIL 行逐条查，不要塞回这张表。");
   lines.push("");
   lines.push("## 证据");
   lines.push("");
