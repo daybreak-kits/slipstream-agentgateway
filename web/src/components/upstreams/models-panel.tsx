@@ -363,8 +363,10 @@ export function UpstreamModelsPanel({
     },
   ];
 
+  // 票 135（规范 6.2 判定顺序第 5 条）：这一页只有一张主表，面板吃满页签内容区的高度，
+  // 只让表体滚；根节点自己不滚，也不给表格套第二层滚动。
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-2xs text-faint">
           已接入 <span className="tnum">{total}</span> 个模型；公开模型通过成员引用这里的行。
@@ -481,6 +483,7 @@ export function UpstreamModelsPanel({
       </div>
 
       <DataTable
+        fill
         columns={columns}
         data={rows}
         rowHeight="two-line"
