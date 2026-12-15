@@ -26,6 +26,10 @@ import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import {
   ACTION_CELL_WRAPPER_CLASS,
+  FOCUSED_ROW_CLASS,
+  FOCUSED_ROW_SELECTOR,
+  FOCUSED_ROW_STYLE,
+  focusedRowProps,
   rowToneClass,
   rowToneTrStyle,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
@@ -117,6 +121,9 @@ interface ModelsTableProps<T> {
   /** W6 ticket 10（user story 41/43）：行状态底色（neutral=关闭微灰 / warning=冷却微黄），
    * 冻结列经 --row-bg 同步着色。冷却行只变色不置尾。 */
   rowTone?: (row: T) => TableRowTone | undefined;
+  /** 票 153：定位行判据（与 DataTable 同名同义）。页面把地址里的 ?focus=<id> 变成行判据，
+   * 命中的行标色并滚进可视区；当前页没有命中时在筛选行下方说明「不在当前页」。 */
+  focusRow?: (row: T) => boolean;
   /** W8 t03：固定列宽布局（table-fixed）。列定义用 width 声明宽度，操作列按钮固定最小宽度；
    * 不传保持原 auto 布局（页面行为不变）。 */
   layout?: "auto" | "fixed";
@@ -181,6 +188,7 @@ export function ModelsTable<T>({
   onRowClick,
   closedLast,
   rowTone,
+  focusRow,
   layout = "auto",
   server,
   rowHeight = "default",
@@ -188,6 +196,8 @@ export function ModelsTable<T>({
 }: ModelsTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
+  /** 表体滚动区：定位行按地址滚进它里面。 */
+  const rootRef = useRef<HTMLDivElement>(null);
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
     readHiddenCols(storageKey, defaultHidden),
   );
@@ -247,6 +257,15 @@ export function ModelsTable<T>({
   const pageRows = server
     ? rows
     : orderedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // 票 153：定位行只看当前页的渲染行（翻页/筛选把定位行挡在外面时，「不在当前页」才准确）。
+  const focusedRowPresent = pageRows.some((row) => focusRow?.(row) === true);
+  useEffect(() => {
+    if (!focusedRowPresent) return;
+    rootRef.current?.querySelector<HTMLElement>(FOCUSED_ROW_SELECTOR)?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [focusedRowPresent, pageRows]);
+
   const colCount = visibleColumns.length;
   const noMatch = server
     ? rows.length === 0 && ((serverSearch ?? "").trim() !== "" || server.hasActiveFilters === true)
@@ -258,7 +277,7 @@ export function ModelsTable<T>({
   };
 
   return (
-    <div className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
+    <div ref={rootRef} className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
       <PageToolbar filterCount={filterCount} className={cn(fill && "shrink-0")}>
         <Input
           value={searchValue}
@@ -314,6 +333,12 @@ export function ModelsTable<T>({
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。
           fill 模式（票 86）不再用 table-responsive 的 max-height，改由 flex-1 min-h-0 吃掉剩余高度。 */}
       {filterTags ?? null}
+      {/* 票 153：带了定位参数但当前页没有那条记录，说清为什么，而不是让深链看起来失效。 */}
+      {focusRow !== undefined && pageRows.length > 0 && !focusedRowPresent ? (
+        <p className="text-2xs text-faint">
+          定位的记录不在当前页：可能被筛选、翻页或时间窗挡住，调整筛选后再试。
+        </p>
+      ) : null}
       <TableWrap
         className={cn(
           "rounded-lg border border-border bg-surface",
@@ -410,15 +435,18 @@ export function ModelsTable<T>({
             ) : (
               pageRows.map((row, index) => {
                 const tone = rowTone?.(row);
+                // 票 153：定位行盖过行状态色——定位是这一次的意图，状态还在状态列里。
+                const focused = focusRow?.(row) === true;
                 return (
                   <TR
                     key={(row as { id?: string }).id ?? index}
+                    {...focusedRowProps(focused)}
                     className={cn(
                       onRowClick ? "cursor-pointer" : undefined,
-                      rowToneClass(tone),
+                      focused ? FOCUSED_ROW_CLASS : rowToneClass(tone),
                       twoLine && TWO_LINE_ROW_CLASS,
                     )}
-                    style={rowToneTrStyle(tone)}
+                    style={focused ? FOCUSED_ROW_STYLE : rowToneTrStyle(tone)}
                     onClick={
                       onRowClick
                         ? (event) => {

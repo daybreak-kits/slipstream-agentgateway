@@ -59,6 +59,7 @@ import { usePermissions } from "@/lib/permissions";
 import { useTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -121,6 +122,8 @@ export function LogsPage() {
     sortableColumns: LOG_FILTER_MODEL_SORT_COLUMNS,
   });
   const { filters, sort: urlSort, offset, pageSize } = listState;
+  /** 命令面板 / 告警卡的定位参数（票 153 / 157）：地址带 ?focus=<event_id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const filtersKey = JSON.stringify(filters);
   /** 已应用的筛选（来自 URL）：请求参数、标签、空态都以它为准。 */
   // URL 状态每次解析都是新对象；依赖必须落到原始值上，否则 applied 每渲染一次就变，
@@ -646,6 +649,7 @@ export function LogsPage() {
           fill
           columns={columns}
           data={logsQuery.data?.items}
+          focusRow={(row) => row.event_id === focusId}
           rowHeight="two-line"
           loading={logsQuery.isPending}
           emptyText="当前页没有记录"
