@@ -138,6 +138,9 @@ export interface AuditLogOut {
   id: string;
   actor: string;
   action: string;
+  action_label: string;
+  target_name: string;
+  actor_name: string;
   category: string;
   target: string;
   detail: string;
