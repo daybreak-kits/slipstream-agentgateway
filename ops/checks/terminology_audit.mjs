@@ -348,6 +348,17 @@ const RULES = [
     allow: () => true,
     suggestion: "区间统一用「至」（如 1 至 128、P50 至 P95）；注释、归档、ADR 原文豁免",
   },
+  {
+    // 票 160：界面上不露实现细节。这几种写法本身对管理员没有意义：时长格式名、配置键
+    // 路径、哈希算法名、内部权限串。文案里要说「时长写法」「只存密钥哈希」这类人话，
+    // 原始配置键只在必要处括注（例如「原始 JSON 里的 port」）。
+    id: "developer-jargon",
+    severity: "error",
+    pattern: /humantime|mcp\.port|unsalted sha256|billing:cost|micro 记账/gi,
+    allow: () => true,
+    suggestion:
+      "改说人话：humantime→时长写法（如 60s）；mcp.port→mcp 端口；unsalted sha256→只存密钥哈希；micro 记账→按最小单位记账；billing:cost→成本查看权限",
+  },
 ];
 
 const SKIP_MODULE_SPECIFIER = /^(@\/|\.{1,2}\/|node:|https?:)/;
@@ -671,9 +682,14 @@ const OLD_TERM_LINE_EXEMPTIONS = [
 
 const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__", ".logs"]);
 
+/** 后端用例在仓库内建的临时目录（api/.tmp-ag-test-<rand>）：不是文档，且跑完可能被沙箱留在原地。 */
+function isTestTempDir(name) {
+  return name.startsWith(".tmp-ag-test-") || name.startsWith("pytest-cache-files-");
+}
+
 function collectMarkdown(dir, out) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (SKIP_DOC_DIRS.has(entry.name)) continue;
+    if (SKIP_DOC_DIRS.has(entry.name) || isTestTempDir(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectMarkdown(full, out);
@@ -1015,6 +1031,25 @@ check(
   "当前失效 " + staleOldTermExemptions.length + " 条",
 );
 
+const JARGON_SELF_TEST_UI = `// 注释里的 humantime 不是文案
+export const HINT = "时长写法，如 60s 或 500ms";
+export const BAD_HINT = "humantime 字符串（如 60s）；port 是 mcp.port。";
+export const BAD_SPEND = "近 30 天 · 上游成本（billing:cost）";
+`;
+
+const jargonSelfTestHits = copyFindingsFor(JARGON_SELF_TEST_UI, "self-test/jargon.tsx").findings.filter(
+  (f) => f.rule === "developer-jargon",
+);
+check(
+  "jargon-selftest-ui",
+  "负向自证：界面文案里写 humantime / mcp.port / billing:cost 会被拦（同一行两处），注释与中文替代不误报（票 160）",
+  jargonSelfTestHits.length === 3 &&
+    jargonSelfTestHits[0].line === 3 &&
+    jargonSelfTestHits[1].line === 3 &&
+    jargonSelfTestHits[2].line === 4,
+  JSON.stringify(jargonSelfTestHits.map((f) => f.line + ":" + f.match)),
+);
+
 if (selfTestOnly) {
   const failed = checks.filter((c) => !c.ok);
   for (const c of checks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
@@ -1030,7 +1065,7 @@ if (selfTestOnly) {
  * 5. 输出
  * ------------------------------------------------------------------ */
 
-const IS_SELF_TEST_CHECK = /^old-term-selftest/;
+const IS_SELF_TEST_CHECK = /^(old-term|jargon)-selftest/;
 const selfTestChecks = checks.filter((c) => IS_SELF_TEST_CHECK.test(c.id));
 const assetChecks = checks.filter((c) => !IS_SELF_TEST_CHECK.test(c.id));
 const assetFailed = assetChecks.filter((c) => !c.ok);
@@ -1173,7 +1208,7 @@ if (asJson) {
   console.log("# 页面 title 与 logo 资产");
   for (const c of assetChecks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
   console.log("");
-  console.log("# 负向自证（旧称规则每次都要证明自己拦得住）");
+  console.log("# 负向自证（每条规则每次都要证明自己拦得住）");
   for (const c of selfTestChecks) console.log((c.ok ? "✓ " : "✗ ") + c.title + (c.ok ? "" : " —— " + c.detail));
   console.log("");
   console.log(

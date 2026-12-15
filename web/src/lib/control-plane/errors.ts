@@ -11,6 +11,9 @@
 /** 没有 HTTP 响应时的 status（网络错误/超时）。 */
 export const NO_HTTP_STATUS = 0;
 
+/** 写请求超时的错误码：服务端可能已经处理完，结果不确定（票 141）。 */
+export const TIMEOUT_ERROR_CODE = "timeout";
+
 /** 统一错误载荷：后端 FastAPI 错误中间件输出的 {code, message, request_id, details}。 */
 export interface ApiErrorPayload {
   code?: string;
@@ -210,9 +213,17 @@ export function networkError(message: string): ApiError {
 export function timeoutError(path: string, timeoutMs: number): ApiError {
   return new ApiError(
     NO_HTTP_STATUS,
-    "timeout",
+    TIMEOUT_ERROR_CODE,
     path + " 超过 " + Math.round(timeoutMs / 1000) + "s 未响应",
   );
+}
+
+/**
+ * 写请求超时判定（票 141）：status=0 且 code=timeout。超时不是「没有生效」，
+ * 而是「结果不确定」——充值、退款、调账、重置密钥这类非幂等写重试会重复记账。
+ */
+export function isTimeoutError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === TIMEOUT_ERROR_CODE;
 }
 
 /** AbortError 判定：外部取消（切区间/换页/组件卸载）是控制流，不是业务错误。 */

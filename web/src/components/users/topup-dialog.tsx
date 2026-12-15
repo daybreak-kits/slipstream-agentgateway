@@ -23,6 +23,8 @@ interface TopupDialogProps {
   userName: string;
   open: boolean;
   pending: boolean;
+  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
   onSubmit: (values: { amountMicro: number; note: string }) => void;
@@ -33,6 +35,7 @@ export function TopupDialog({
   userName,
   open,
   pending,
+  submitLocked = false,
   errorText,
   onClose,
   onSubmit,
@@ -78,7 +81,11 @@ export function TopupDialog({
           if (!next) guard.requestClose();
         }}
       >
-        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+        <DialogContent
+          className="max-w-md"
+          onSubmit={submit}
+          submitDisabled={pending || submitLocked}
+        >
           <DialogHeader>
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
@@ -89,7 +96,7 @@ export function TopupDialog({
 
           <div className="space-y-3">
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant={submitLocked ? "warning" : "destructive"}>
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -154,7 +161,15 @@ export function TopupDialog({
               <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
                 取消
               </Button>
-              <Button onClick={submit} disabled={pending || amountMicro === null}>
+              <Button
+                onClick={submit}
+                disabled={pending || amountMicro === null || submitLocked}
+                title={
+                  submitLocked
+                    ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
+                    : undefined
+                }
+              >
                 {pending ? SAVE_PENDING_LABEL : "确认充值"}
               </Button>
             </span>

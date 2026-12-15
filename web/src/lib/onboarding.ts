@@ -49,7 +49,7 @@ export function onboardingSteps(
     steps.push({
       key: "upstream",
       title: "接入一个上游",
-      description: "新建上游渠道并导入至少一个模型；保存后会自动拉取模型并抛出导入框。",
+      description: "新建上游渠道并导入至少一个模型；保存后自动测一遍密钥连通性，模型用保存栏的「拉取模型」导入。",
       criteria: "至少一个启用的上游，且导入了模型",
       done: status.upstreams_enabled > 0 && status.imported_models_total > 0,
     });
