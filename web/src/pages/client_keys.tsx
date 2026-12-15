@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtMs } from "@/lib/format";
 import { useIdempotencyKey } from "@/lib/idempotency-key";
@@ -167,12 +168,18 @@ export function ClientKeysPage() {
     {
       accessorKey: "name",
       header: "名称",
-      // 规范 6.7：标识列冻结在最左；窄屏下冻结操作列会吃掉大半宽度，
-      // 名称列给最小可读宽度，避免中文被压成一字一行。
+      // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走，
+      // 窄屏另有列宽上限与省略（identifier 的上限机制）。
       meta: { width: "9rem", identifier: true },
-      cell: (cell) => (
-        <span className="font-medium text-title">{cell.row.original.name ?? "未命名密钥"}</span>
-      ),
+      cell: (cell) => {
+        const name = cell.row.original.name ?? "未命名密钥";
+        // 窄屏这一列会被上限截断，全文走 hover-info 看全。
+        return (
+          <HoverInfo side="top" align="start" label={"密钥名称 " + name} content={name}>
+            <span className="font-medium text-title">{name}</span>
+          </HoverInfo>
+        );
+      },
     },
     {
       accessorKey: "mask",
@@ -322,6 +329,8 @@ export function ClientKeysPage() {
       <DataTable
         filterCount={activeTags.length}
         fill
+        // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+        density="regular"
         columns={columns}
         data={qKeys.data?.items ?? []}
         focusRow={focusId ? (row) => row.id === focusId : undefined}

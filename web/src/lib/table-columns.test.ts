@@ -5,7 +5,8 @@ import {
   ACTION_COLUMN_SIZING_CLASS,
   FROZEN_COLUMN_CELL_CLASS,
   FROZEN_COLUMN_HEADER_CLASS,
-  NARROW_IDENTIFIER_CAP_CLASS,
+  NARROW_COLUMN_CAP_CLASS,
+  NARROW_IDENTIFIER_MAX_WIDTH,
   NARROW_IDENTIFIER_MIN_WIDTH,
   RESULT_CELL_LINE_COUNT,
   RESULT_CELL_SLOT_CLASS,
@@ -27,11 +28,18 @@ describe("固定表格布局原语（W8 t03）", () => {
     expect(TABLE_FIXED_LAYOUT_CLASS).toBe("table-fixed");
   });
 
-  it("列宽元数据：fixed 布局写固定 width，auto 布局写 minWidth 让列随内容变宽；未声明宽度不产生样式", () => {
+  it("列宽元数据：fixed 布局写固定 width；auto 布局不再声明下限，声明宽度改作窄屏上限", () => {
     expect(tableColumnWidthStyle({ width: "10rem" }, "fixed")).toEqual({ width: "10rem" });
-    expect(tableColumnWidthStyle({ width: "10rem" }, "auto")).toEqual({ minWidth: "10rem" });
+    // 维护者 2026-12-15 裁定 §3.3 取消列宽声明下限：auto 布局不再写 minWidth。
+    expect(tableColumnWidthStyle({ width: "10rem" }, "auto")).toEqual({
+      "--col-narrow-min": "10rem",
+      "--col-narrow-max": "10rem",
+    });
     // 默认 auto（W9 起全站默认自适应布局）
-    expect(tableColumnWidthStyle({ width: "10rem" })).toEqual({ minWidth: "10rem" });
+    expect(tableColumnWidthStyle({ width: "10rem" })).toEqual({
+      "--col-narrow-min": "10rem",
+      "--col-narrow-max": "10rem",
+    });
     expect(tableColumnWidthStyle({ align: "right" })).toBeUndefined();
     expect(tableColumnWidthStyle(undefined)).toBeUndefined();
   });
@@ -140,21 +148,34 @@ describe("窄屏不冻结与标识列硬上限（票 176）", () => {
 
   it("标识列在窄屏有硬上限（手机档更紧），头身同用截断类", () => {
     // sm–lg 用列自己的声明宽度，<sm 用统一收紧的手机档（375 容器 326 放不下 13rem）。
-    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("sm:max-lg:[max-width:var(--col-narrow-max)]");
-    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("max-sm:[max-width:var(--col-narrow-min)]");
+    expect(NARROW_COLUMN_CAP_CLASS).toContain("sm:max-lg:[max-width:var(--col-narrow-max)]");
+    expect(NARROW_COLUMN_CAP_CLASS).toContain("max-sm:[max-width:var(--col-narrow-min)]");
     expect(tableColumnWidthStyle({ identifier: true, width: "13rem" }, "auto")).toEqual({
-      "--col-ident-min": "13rem",
       "--col-narrow-max": "13rem",
       "--col-narrow-min": NARROW_IDENTIFIER_MIN_WIDTH,
     });
-    // 下限只在 ≥lg 生效（lg:min-width），否则写死的下限会把窄屏列顶回声明宽度。
-    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("lg:[min-width:var(--col-ident-min)]");
-    // 非标识列只有下限，宽屏与窄屏都一样。
-    expect(tableColumnWidthStyle({ sticky: "right", width: "8rem" })).toEqual({ minWidth: "8rem" });
-    expect(tableColumnHeaderClass({ identifier: true })).toContain(NARROW_IDENTIFIER_CAP_CLASS);
-    expect(tableColumnCellClass({ identifier: true })).toContain(NARROW_IDENTIFIER_CAP_CLASS);
+    // 取消下限（§3.3）：不再有 lg:min-width，宽屏按内容自适应。
+    expect(NARROW_COLUMN_CAP_CLASS).not.toContain("lg:[min-width:var(--col-ident-min)]");
+    // 标识列没声明宽度时上限变量也必须有取值，否则上限、截断与看全都不生效。
+    expect(tableColumnWidthStyle({ identifier: true }, "auto")).toEqual({
+      "--col-narrow-max": NARROW_IDENTIFIER_MAX_WIDTH,
+      "--col-narrow-min": NARROW_IDENTIFIER_MIN_WIDTH,
+    });
+    expect(tableColumnHeaderClass({ identifier: true })).toContain(NARROW_COLUMN_CAP_CLASS);
+    expect(tableColumnCellClass({ identifier: true })).toContain(NARROW_COLUMN_CAP_CLASS);
     // 操作列不套标识列上限。
-    expect(tableColumnCellClass({ sticky: "right" })).not.toContain(NARROW_IDENTIFIER_CAP_CLASS);
+    expect(tableColumnCellClass({ sticky: "right" })).not.toContain(NARROW_COLUMN_CAP_CLASS);
+  });
+
+  it("声明宽度的普通列同样只作窄屏上限：宽屏按内容自适应，窄屏截断并有上限值", () => {
+    expect(tableColumnWidthStyle({ width: "8rem" })).toEqual({
+      "--col-narrow-min": "8rem",
+      "--col-narrow-max": "8rem",
+    });
+    expect(tableColumnHeaderClass({ width: "8rem" })).toContain(NARROW_COLUMN_CAP_CLASS);
+    expect(tableColumnCellClass({ width: "8rem" })).toContain(NARROW_COLUMN_CAP_CLASS);
+    // 没有声明宽度的列不套上限类（没有上限就没有截断）。
+    expect(tableColumnCellClass({ align: "left" })).not.toContain(NARROW_COLUMN_CAP_CLASS);
   });
 });
 

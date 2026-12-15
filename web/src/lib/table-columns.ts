@@ -19,7 +19,7 @@ export interface TableColumnLayoutMeta {
   align?: TableColumnAlign;
   /** 数值列（金额/数量/百分比）：表头与表体同时右对齐并加 .tnum 等宽数字，页面不再手写。 */
   numeric?: boolean;
-  /** 标识列（名称/编号，各表第一列）：默认左对齐，并拿窄屏列宽上限（NARROW_IDENTIFIER_CAP_CLASS）。
+  /** 标识列（名称/编号，各表第一列）：默认左对齐，并拿窄屏列宽上限（NARROW_COLUMN_CAP_CLASS）。
    * 不冻结：标识列随表格横向滚动（维护者 2026-12-15 裁定，取消 W13 票 92 的左冻结）。
    */
   identifier?: boolean;
@@ -86,19 +86,22 @@ export const FROZEN_COLUMN_HEADER_CLASS =
   "lg:sticky lg:right-0 lg:z-[var(--z-sticky-head)] lg:pr-2 lg:bg-surface-2 lg:shadow-[inset_1px_0_0_var(--border)]";
 
 /**
- * 标识列在窄屏的硬上限（票 176，规范 6.2 第 4 条）：
- * auto 布局下 width 只是下限，长名称会把标识列撑到比容器还宽（375 实测 867px / 容器 326px），
- * 于是「左冻结 + 右冻结」中间一列数据都看不到。窄屏（<lg）取消两端冻结后，标识列还要有上限，
- * 溢出的名称省略：<sm 用 --col-narrow-min 这一档手机宽度（375 容器只有 326，声明宽度 11–13rem
- * 会让第二列直接出界），sm–lg 用列自己的声明宽度（--col-narrow-max 由 tableColumnWidthStyle
- * 写到 th/td）。宽屏不加这类，仍按票 161 随内容自适应、不截断。
+ * 窄屏列宽上限（票 176，规范 6.2 第 4 条；维护者 2026-12-15 裁定 §3.3 取消列宽声明下限）：
+ * 列宽按内容自适应，声明宽度不再当下限（那会让窄屏下的列占掉可用宽度），改作窄屏上限：
+ * <sm 用 --col-narrow-min 这一档手机宽度（375 容器只有 326），sm–lg 用列自己的声明宽度
+ * （--col-narrow-max，由 tableColumnWidthStyle 写到 th/td）。超出上限的内容截断成省略号，
+ * 看全靠 hover-info 原语（悬停 / 触屏轻点）。宽屏（≥lg）不限，仍按票 161 随内容自适应、不截断。
+ * 这两个变量必须永远有取值：缺一个，上限、截断与看全都不生效。
  */
 /** <sm（手机竖屏）标识列的硬上限：375 容器 326，11–13rem 的声明宽度放不下一列数据。 */
 export const NARROW_IDENTIFIER_MIN_WIDTH = "6rem";
 
-export const NARROW_IDENTIFIER_CAP_CLASS =
+/** 标识列没声明宽度时的窄屏上限（sm–lg）：与有声明的标识列同一档量级。 */
+export const NARROW_IDENTIFIER_MAX_WIDTH = "11rem";
+
+export const NARROW_COLUMN_CAP_CLASS =
   "max-lg:overflow-hidden max-lg:text-ellipsis max-sm:[max-width:var(--col-narrow-min)] " +
-  "sm:max-lg:[max-width:var(--col-narrow-max)] lg:[min-width:var(--col-ident-min)]";
+  "sm:max-lg:[max-width:var(--col-narrow-max)]";
 
 /**
  * 操作列单元格内容的统一包装（W6 ticket 10 / user story 38）：表格组件对 sticky 列的
@@ -149,26 +152,33 @@ export const RESULT_CELL_LINE_COUNT = 2;
 
 /**
  * 列宽 → 表头内联样式。fixed 布局把 width 写成固定列宽（table-fixed 取首行表头宽度）；
- * auto 布局（W9 默认）改用 minWidth：列可以随内容变宽（自适应），但不会被压得比声明值更窄。
- * 未声明 width 时不出样式，列宽完全由内容与容器宽度决定。
+ * auto 布局（W9 默认）不再声明下限：列宽按内容自适应（维护者 2026-12-15 裁定 §3.3 取消列宽
+ * 声明下限），声明宽度改作窄屏上限（--col-narrow-max），由 NARROW_COLUMN_CAP_CLASS 在
+ * <lg 生效并截断成省略号。
+ * 上限的两个变量必须永远有取值：标识列没声明宽度时也给出缺省上限，否则上限、截断与看全
+ * 都不生效（裁剪 class 里的 var() 落空，列既不截断也没有看全的途径）。
  */
 export function tableColumnWidthStyle(
   meta?: TableColumnLayoutMeta,
   layout: "auto" | "fixed" = "auto",
 ): CSSProperties | undefined {
-  if (!meta?.width) return undefined;
-  if (layout === "fixed") return { width: meta.width };
-  // 票 176：标识列在 sm–lg 的窄屏上限取列自己的声明宽度（NARROW_IDENTIFIER_CAP_CLASS 读
-  // --col-narrow-max）；<sm 统一收紧到 --col-narrow-min（见 NARROW_IDENTIFIER_MIN_WIDTH）。
-  // 同一份声明因此同时给出「宽屏下限（自适应）」。其它列只有下限。
-  // 标识列的下限也必须走变量：窄屏要允许它缩到上限以内，写死 minWidth 会把列顶回声明宽度。
-  return meta.identifier
-    ? ({
-        "--col-ident-min": meta.width,
-        "--col-narrow-max": meta.width,
-        "--col-narrow-min": NARROW_IDENTIFIER_MIN_WIDTH,
-      } as CSSProperties)
-    : { minWidth: meta.width };
+  if (layout === "fixed") return meta?.width ? { width: meta.width } : undefined;
+  const declared = meta?.width;
+  // 标识列：<sm 收紧到手机宽度（--col-narrow-min），sm–lg 取列自己的声明宽度（--col-narrow-max）。
+  if (meta?.identifier) {
+    return {
+      "--col-narrow-min": NARROW_IDENTIFIER_MIN_WIDTH,
+      "--col-narrow-max": declared ?? NARROW_IDENTIFIER_MAX_WIDTH,
+    } as CSSProperties;
+  }
+  // 其它列：声明宽度只作窄屏上限（<sm 与 sm–lg 同档），≥lg 随内容自适应。
+  if (declared) {
+    return {
+      "--col-narrow-min": declared,
+      "--col-narrow-max": declared,
+    } as CSSProperties;
+  }
+  return undefined;
 }
 
 /**
@@ -207,7 +217,7 @@ export function tableColumnHeaderClass(meta?: TableColumnLayoutMeta): string | u
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
-    meta.identifier && NARROW_IDENTIFIER_CAP_CLASS,
+    (meta.identifier || meta.width) && NARROW_COLUMN_CAP_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_HEADER_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,
@@ -221,7 +231,7 @@ export function tableColumnCellClass(meta?: TableColumnLayoutMeta): string | und
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
-    meta.identifier && NARROW_IDENTIFIER_CAP_CLASS,
+    (meta.identifier || meta.width) && NARROW_COLUMN_CAP_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_CELL_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,

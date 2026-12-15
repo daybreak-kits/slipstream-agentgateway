@@ -279,19 +279,26 @@ export function HoverInfo({
   // （顶栏状态按钮），也可能在链接里（指标卡、日志行）。Slot 合并事件时子元素的
   // onClick 先跑（状态按钮会当场导航），而且 React 18 把 onClick 代理在根上，
   // 只有元素上的原生捕获监听能在事件冒到根之前拦下它。
-  React.useEffect(() => {
-    const element = triggerRef.current;
-    if (!element) return;
-    const swallowOpeningClick = (event: MouseEvent) => {
-      const deadline = suppressClickUntil.current;
-      if (!swallowsTouchOpenClick(deadline, Date.now())) return;
-      suppressClickUntil.current = 0;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-    element.addEventListener("click", swallowOpeningClick, true);
-    return () => element.removeEventListener("click", swallowOpeningClick, true);
+  const swallowOpeningClick = React.useCallback((event: MouseEvent) => {
+    const deadline = suppressClickUntil.current;
+    if (!swallowsTouchOpenClick(deadline, Date.now())) return;
+    suppressClickUntil.current = 0;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, []);
+
+  // 监听挂在触发元素上，触发元素被替换时（内容换行、列表重排）监听必须跟着换：
+  // 这里用 callback ref 挂载与卸载。原先只在挂载时挂一次，元素换掉后新元素不再吞这次
+  // click，轻点打开浮层的同时又执行了底层跳转，浮层等于永远看不到。
+  const triggerElementRef = React.useRef<HTMLElement | null>(null);
+  const attachTrigger = React.useCallback(
+    (element: HTMLElement | null) => {
+      triggerElementRef.current?.removeEventListener("click", swallowOpeningClick, true);
+      triggerElementRef.current = element;
+      if (element) element.addEventListener("click", swallowOpeningClick, true);
+    },
+    [swallowOpeningClick],
+  );
 
   const handleFocus = (event: React.FocusEvent<HTMLElement>) => {
     if (inert) return;
@@ -316,7 +323,10 @@ export function HoverInfo({
 
   const trigger = (
     <Slot
-      ref={triggerRef}
+      ref={(node: HTMLElement | null) => {
+        triggerRef.current = node;
+        attachTrigger(node);
+      }}
       className={cn(
         "cursor-help",
         className,

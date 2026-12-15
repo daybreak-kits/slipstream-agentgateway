@@ -300,7 +300,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(usersPanel).toContain('params.set("view", "list")');
   });
 
-  it("用户表标识列冻结在最左（规范 6.7）", () => {
+  it("用户表标识列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
     expect(usersPanel).toContain('meta: { identifier: true, width: "13rem" }');
     expect(usersPanel).toContain('id: "user"');
   });
@@ -316,7 +316,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(roles).not.toContain("filterPlaceholder=");
   });
 
-  it("角色表标识列冻结（规范 6.7）", () => {
+  it("角色表标识列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
     expect(roles).toContain('meta: { identifier: true, width: "9rem" }');
   });
 
@@ -346,7 +346,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(audits).toContain("按分类筛选");
   });
 
-  it("审计表时间列冻结在最左（规范 6.7）", () => {
+  it("审计表时间列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
     expect(audits).toContain('meta: { className: "tnum", identifier: true, width: "12rem" }');
     expect(authPanel).toContain('meta: { identifier: true, width: "12rem" }');
   });

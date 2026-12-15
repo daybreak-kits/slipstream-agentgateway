@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
@@ -242,22 +243,30 @@ export function UpstreamsPage() {
       accessorKey: "name",
       header: "上游标志",
       enableSorting: false,
-      // W13 票 92（规范 6.7）：上游标志是标识列（唯一 + 详情链接），冻结在数据列最左；
-      // 宽度下限 13rem + 不换行——open-bigmodel-cn 这类长标志必须整行显示，不能折成两行
-      //（维护者 2026-12-06 批注）。auto 布局下 width 写的是 min-width，长名可继续变宽。
+      // 上游标志是标识列（唯一 + 详情链接），在最左但不冻结（维护者 2026-12-15 裁定）；
+      // 13rem + 不换行——open-bigmodel-cn 这类长标志必须整行显示，不能折成两行
+      //（维护者 2026-12-06 批注）。13rem 现在是窄屏上限（§3.3 取消列宽声明下限）：
+      // 宽屏随内容变宽，窄屏超出上限才省略，全文走 hover-info 看全。
       meta: { identifier: true, width: "13rem", className: "whitespace-nowrap" },
       cell: ({ row }) => {
         const item = row.original;
         return (
           <div>
             <div className="flex items-center gap-2">
-              <Link
-                to={"/upstreams/" + item.id}
-                className="font-medium text-primary-text hover:underline"
-                onClick={(event) => event.stopPropagation()}
+              <HoverInfo
+                side="top"
+                align="start"
+                label={"上游标志 " + item.name}
+                content={item.name}
               >
-                {item.name}
-              </Link>
+                <Link
+                  to={"/upstreams/" + item.id}
+                  className="font-medium text-primary-text hover:underline"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {item.name}
+                </Link>
+              </HoverInfo>
               {!item.enabled ? <StatusBadge tone="warning">已关闭</StatusBadge> : null}
             </div>
           </div>
@@ -431,6 +440,8 @@ export function UpstreamsPage() {
       <DataTable
         filterCount={activeTags.length}
         fill
+        // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+        density="regular"
         columns={columns}
         data={rows}
         rowHeight="two-line"

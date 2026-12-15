@@ -11,6 +11,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { describeApiError } from "@/components/users/api-error";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
@@ -118,9 +119,17 @@ export function RolesTab({
     {
       accessorKey: "key",
       header: "标识",
-      // 标识列冻结在数据列最左（规范 6.7）：横向滚动时角色标识始终可见。
+      // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
       meta: { identifier: true, width: "9rem" },
-      cell: (cell) => <span className="font-mono text-2xs text-body">{cell.row.original.key}</span>,
+      cell: (cell) => {
+        const key = cell.row.original.key;
+        // 窄屏这一列会被上限截断，全文走 hover-info 看全。
+        return (
+          <HoverInfo side="top" align="start" label={"角色标识 " + key} content={key}>
+            <span className="font-mono text-2xs text-body">{key}</span>
+          </HoverInfo>
+        );
+      },
     },
     {
       accessorKey: "name",
@@ -189,16 +198,16 @@ export function RolesTab({
           <div className="flex items-center gap-1.5">
             {role.builtin ? (
               // 内置角色只读入口：不要求 roles:write（查看权限摘要不是写操作）
-              <Button
-                variant="ghost"
+              <ActionButton
+                action="view"
                 size="sm"
                 onClick={() => {
                   setEditingRole(role);
                   setDrawerOpen(true);
                 }}
               >
-                <ACTION_ICONS.view className="h-3.5 w-3.5" /> 查看权限
-              </Button>
+                查看权限
+              </ActionButton>
             ) : (
               canManageRoles && (
                 <ActionButton
@@ -298,6 +307,8 @@ export function RolesTab({
         <DataTable
         filterCount={activeTags.length}
           fill
+          // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+          density="regular"
           columns={columns}
           data={pagedRoles}
           focusRow={focusId ? (role) => role.id === focusId : undefined}

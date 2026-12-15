@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import type { AuthFailureOut } from "@/generated/contract";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -46,11 +47,15 @@ export function AuthFailuresPanel() {
         header: "时间",
         // 时间列是这行审计的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
         meta: { identifier: true, width: "12rem" },
-        cell: ({ row }) => (
-          <span className="font-mono text-2xs text-faint">
-            {formatDateTime(row.original.started_at_ms, mode)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const time = formatDateTime(row.original.started_at_ms, mode);
+          // 窄屏这一列会被上限截断（<sm 收到手机档），全文走 hover-info 看全。
+          return (
+            <HoverInfo side="top" align="start" label={"发生时间 " + time} content={time}>
+              <span className="font-mono text-2xs text-faint">{time}</span>
+            </HoverInfo>
+          );
+        },
       },
       {
         id: "source",
@@ -113,6 +118,8 @@ export function AuthFailuresPanel() {
       </div>
       <DataTable
         fill
+        // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+        density="regular"
         columns={columns}
         data={query.data?.items}
         loading={query.isPending}

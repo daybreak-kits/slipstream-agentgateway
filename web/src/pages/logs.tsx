@@ -653,6 +653,8 @@ export function LogsPage() {
       ) : (
         <DataTable
           fill
+          // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+          density="regular"
           columns={columns}
           data={logsQuery.data?.items}
           focusRow={focusId ? (row) => row.event_id === focusId : undefined}

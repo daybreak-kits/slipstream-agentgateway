@@ -151,7 +151,8 @@ function toTableColumnSpec<T>(
     hideable: meta?.hideable,
     // TanStack 的 enableSorting 缺省为「可排」；服务端模式的排序列清单由页面另给。
     sortable: def.enableSorting !== false,
-    sortKey: key,
+    // 服务端排序的列名：列声明的 sortKey 优先（列 id 与后端字段不同名时用它），缺省用列 id。
+    sortKey: meta?.sortKey ?? key,
     align: meta?.align,
     numeric: meta?.numeric,
     sticky: meta?.sticky,
@@ -180,6 +181,9 @@ function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<
     align: plain.align,
     numeric: plain.numeric,
     sticky: plain.sticky,
+    // 服务端排序的列名必须一起折进来：漏掉它，列 id 与后端排序字段不同名的列（价目表模型列
+    // key=model / 后端字段=name）在服务端排序判定里永远命中不了，表头点不动（票 185 回归）。
+    sortKey: plain.sortKey,
     // 标识列标记必须一起折进来：漏掉它，第一列就没有窄屏列宽上限（375 实测 268px，把其它列挤出屏）。
     identifier: plain.identifier,
     className: plain.className,
@@ -214,7 +218,17 @@ function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<
 
 /** 行点击排除区（票 185 统一口径）：行内控件自己处理点击，不冒泡成「打开整行」。
  * 模型表的勾选框/行内按钮、公开模型表的编辑按钮都靠它，通用表的调用点同样受益。 */
-const ROW_CLICK_EXCLUDE = "button,a,input,label,[role='checkbox'],[role='menuitem']";
+export const ROW_CLICK_EXCLUDE = "button,a,input,label,[role='checkbox'],[role='menuitem']";
+
+/**
+ * 点击目标是不是落在行内控件上（勾选框/链接/按钮/菜单项）。
+ * 落在上面就由控件自己处理，不冒泡成「打开整行」（上游列表的行内链接 + 整行点击同存时靠它）。
+ */
+export function isRowClickExcluded(target: EventTarget | null): boolean {
+  const element = target as Element | null;
+  if (!element || typeof element.closest !== "function") return false;
+  return element.closest(ROW_CLICK_EXCLUDE) !== null;
+}
 
 /** 分页模式：client 在当前数据里切页；server 只展示当前页，翻页/换档位交给调用方。 */
 export type DataTablePaging =
@@ -262,6 +276,8 @@ export interface DataTableMeta extends TableColumnLayoutMeta {
   label?: string;
   /** false = 不进列设置菜单（勾选列等固定列）。 */
   hideable?: boolean;
+  /** 服务端排序用的列名（后端排序字段）；缺省用列 id。列 id 与后端字段不同名时必须显式给。 */
+  sortKey?: string;
 }
 
 /** 页面可写的列定义：TanStack ColumnDef，或三套表格共用的 TableColumn（票 182/185）。 */
@@ -320,6 +336,14 @@ interface DataTableProps<T> {
   /** W10 票67：两行式列表的行高 52px；默认保持单行 h-9（36px）。 */
   rowHeight?: TableRowHeight;
   /**
+   * 行距档位（票 185 回归）：表头与表体同档，compact = h-8（32px）、regular = h-10（40px）。
+   * 票 185 把模型表与价目表并进 DataTable 时，两张表的表头从紧凑档 h-8 漂到 h-10 且没有
+   * 登记口径变化；维护者 2026-12-15 裁定恢复紧凑档。默认走紧凑档（h-8）；
+   * 票 185 之前就是 h-10 的表（日志、上游渠道、角色、审计、连接密钥、用户、配置版本等）
+   * 显式声明 density="regular"，视觉与合并前一致。
+   */
+  density?: "compact" | "regular";
+  /**
    * W11 票 80：填满剩余高度模式。根节点变纵向 flex，表格容器 min-h-0 flex-1
    * 在自己的区域内滚动（表头吸顶），分页固定在滚动区外侧底部。
    * 不传时保持既有自适应高度（table-responsive 上限），几十处调用不受影响。
@@ -374,6 +398,7 @@ export function DataTable<T>({
   focusRow,
   layout = "auto",
   rowHeight = "default",
+  density = "compact",
   fill = false,
   fillFloor = true,
   scroll = "self",
@@ -385,6 +410,8 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
+  /** 紧凑档：表头与表体同档 h-8（32px），与票 185 合并前的旧组件基线一致。 */
+  const compact = density === "compact";
   /** 列定义折成一种形态：页面写 TableColumn 或 ColumnDef 都行（票 185）。 */
   const columnDefs = useMemo(() => columns.map(toColumnDef), [columns]);
   /** 表体被页面视图顶替（价目 JSON 视图）：搜索、行尾动作、列设置都让位给它。 */
@@ -495,6 +522,12 @@ export function DataTable<T>({
     [columnSpecs],
   );
 
+  /** 列 id → 列规格：服务端排序的列名（sortKey）从这一份取，列定义只写一次。 */
+  const columnSpecByKey = useMemo(
+    () => new Map(columnSpecs.map((spec) => [spec.key, spec])),
+    [columnSpecs],
+  );
+
   // 列设置强制（DESIGN.md 第 10 节）：有可隐藏列却不给 storageKey，勾选状态会静默不持久化。
   // 不直接禁用，只在本实例首个命中时 console.warn 一次，提醒接入页补 key（A2 扫尾票清零）。
   const warnedNoStorageKey = useRef(false);
@@ -521,11 +554,18 @@ export function DataTable<T>({
 
   // 无匹配空态（票 185）：当前页为空且有筛选条件时，说「没有匹配」并给清除出口，
   // 别让「暂无数据」把「筛得太狠」说成「没有数据」。
+  // 服务端模式的筛选在页面侧：表格里的 setGlobalFilter 清不掉它。页面没给 onClearFilters 时
+  // 不渲染这个分支（那个按钮点了没反应，是死按钮），退回页面自己的 emptyText 与出口——
+  // 上游渠道、连接密钥、角色、配置版本、用户五页的定制空态就是这样保住的（票 185 回归）。
   const filtering = serverPaging
     ? serverPaging.hasActiveFilters === true || (serverPaging.search ?? "").trim() !== ""
     : globalFilter.trim() !== "";
   const showNoMatch =
-    !loading && !error && table.getRowModel().rows.length === 0 && filtering;
+    !loading &&
+    !error &&
+    table.getRowModel().rows.length === 0 &&
+    filtering &&
+    (serverPaging === undefined || onClearFilters !== undefined);
   const clearFilters = onClearFilters ?? (() => setGlobalFilter(""));
 
   const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;
@@ -678,14 +718,19 @@ export function DataTable<T>({
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((header) => {
+                  const meta = header.column.columnDef.meta as DataTableMeta | undefined;
+                  // 服务端排序按「后端排序字段名」判定：列 id 与后端字段不同名时用列声明的
+                  // sortKey（价目表模型列 key=model / 后端字段=name）。漏掉它，表头点不动。
+                  const sortColumnId =
+                    columnSpecByKey.get(header.column.id)?.sortKey ?? header.column.id;
                   // 服务端排序只允许后端清单里的列（点了不支持的列后端会 422）。
                   const serverSortable =
                     serverPaging !== undefined &&
                     serverPaging.onSortChange !== undefined &&
-                    (serverPaging.sortableColumns ?? []).includes(header.column.id);
+                    (serverPaging.sortableColumns ?? []).includes(sortColumnId);
                   const canSort = serverPaging ? serverSortable : header.column.getCanSort();
                   const dir = serverPaging
-                    ? serverPaging.sort?.columnId === header.column.id
+                    ? serverPaging.sort?.columnId === sortColumnId
                       ? serverPaging.sort.direction
                       : false
                     : header.column.getIsSorted();
@@ -693,11 +738,10 @@ export function DataTable<T>({
                     ? canSort
                       ? () =>
                           serverPaging.onSortChange?.(
-                            nextServerSort(serverPaging.sort, header.column.id),
+                            nextServerSort(serverPaging.sort, sortColumnId),
                           )
                       : undefined
                     : header.column.getToggleSortingHandler();
-                  const meta = header.column.columnDef.meta as DataTableMeta | undefined;
                   return (
                     <TH
                       key={header.id}
@@ -708,6 +752,7 @@ export function DataTable<T>({
                       style={tableColumnWidthStyle(meta, layout)}
                       className={cn(
                         "sticky top-0 z-[var(--z-sticky)] bg-surface-2",
+                        compact && "h-8",
                         canSort && "cursor-pointer hover:text-body",
                         tableColumnHeaderClass(meta),
                       )}
@@ -733,8 +778,9 @@ export function DataTable<T>({
                         col.columnDef.meta as DataTableMeta | undefined,
                         layout,
                       )}
-                      className={tableColumnCellClass(
-                        col.columnDef.meta as DataTableMeta | undefined,
+                      className={cn(
+                        tableColumnCellClass(col.columnDef.meta as DataTableMeta | undefined),
+                        compact && "h-8",
                       )}
                     >
                       <Skeleton className="h-4 w-full max-w-40" />
@@ -795,7 +841,7 @@ export function DataTable<T>({
                       onRowClick
                         ? (event: MouseEvent<HTMLTableRowElement>) => {
                             // 票 185：行内控件（勾选框/链接/按钮/菜单项）自己处理点击，不冒泡成行点击。
-                            if ((event.target as HTMLElement).closest(ROW_CLICK_EXCLUDE)) return;
+                            if (isRowClickExcluded(event.target)) return;
                             onRowClick(row.original);
                           }
                         : undefined
@@ -809,7 +855,7 @@ export function DataTable<T>({
                           key={cell.id}
                           // 票 176：标识列的窄屏上限写在 td 上（列宽由内容约束，th 的 max-width 管不到表体）。
                           style={tableColumnWidthStyle(cellMeta, layout)}
-                          className={tableColumnCellClass(cellMeta)}
+                          className={cn(tableColumnCellClass(cellMeta), compact && "h-8")}
                         >
                           {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。
                             W8 t03：固定布局下按钮再固定最小宽度，文案在「测试 / 测试中」间切换不改变列宽。 */}

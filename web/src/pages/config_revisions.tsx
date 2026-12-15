@@ -419,6 +419,8 @@ export function ConfigRevisionsTab() {
       <SaveFeedback className="shrink-0" feedback={retryFeedback} />
       <DataTable
         fill
+        // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+        density="regular"
         columns={columns}
         data={q.data?.items ?? []}
         loading={q.isPending}

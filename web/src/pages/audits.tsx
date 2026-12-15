@@ -6,10 +6,12 @@ import { useSearchParams } from "react-router-dom";
 import { AuthFailuresPanel } from "@/components/audits/auth-failures-panel";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/layout/page-header";
+import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { FilterSelect } from "@/components/ui/filter-select";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { Input } from "@/components/ui/input";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { useFilterCounts } from "@/lib/use-filter-counts";
@@ -24,7 +26,6 @@ import {
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 import { isoMs } from "@/lib/format";
-import { ACTION_ICONS } from "@/lib/icons";
 import { withTabParam } from "@/lib/page-tabs";
 import { usePermissions } from "@/lib/permissions";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
@@ -125,7 +126,15 @@ export function auditColumns({
       header: "时间",
       // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
       meta: { className: "tnum", identifier: true, width: "12rem" },
-      cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
+      cell: (c) => {
+        const time = formatDateTime(isoMs(c.row.original.created_at), timezone);
+        // 窄屏这一列会被上限截断（<sm 收到手机档），全文走 hover-info 看全。
+        return (
+          <HoverInfo side="top" align="start" label={"发生时间 " + time} content={time}>
+            <span>{time}</span>
+          </HoverInfo>
+        );
+      },
     },
     {
       accessorKey: "actor",
@@ -174,9 +183,11 @@ export function auditColumns({
       enableSorting: false,
       meta: { sticky: "right" },
       cell: (c) => (
-        <Button variant="ghost" size="sm" onClick={() => openDetail(c.row.original)}>
-          <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
-        </Button>
+        // 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
+        // 不再自拼「图标 + 文字」的普通按钮。
+        <ActionButton action="view" onClick={() => openDetail(c.row.original)}>
+          详情
+        </ActionButton>
       ),
     },
   ];
@@ -317,6 +328,8 @@ export function AuditLogsPage() {
           <DataTable
             fill
             filterCount={activeTags.length}
+            // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+            density="regular"
             columns={columns}
             data={data?.items}
             loading={isPending}
