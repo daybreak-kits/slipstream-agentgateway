@@ -14,6 +14,11 @@ fixtures to pin the semantics:
   None rather than a misleading 0; the W4-F ``all`` block replays the same
   nearest-rank read over every window event with no pairing filter (p50/p75/p95
   only) so the log page can anchor semantic colour on the full calibre;
+  **all three latency calibres count chat-type events only** (ticket 180):
+  an event enters a quantile only when its upstream model row resolves and is
+  not embedding/rerank - fast embedding and rerank traffic skews every rank,
+  and an unresolvable type cannot prove it is chat; the flat overview quantiles
+  follow the same filter. Excluded samples are not counted or shown;
 * ranges are today/24h/7d/30d/365d and bucket boundaries follow the report
   timezone from settings.timezone (default Asia/Shanghai). SQLite strftime
   cannot apply IANA rules, so the SQL groups on integer keys of LOCAL wall
@@ -52,6 +57,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
+from l02_domain.models import ModelType
 from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.repository import get_settings_row
 from l05_service import prices
@@ -455,6 +461,7 @@ def _subset_values(
     params: dict,
     subsets: dict[str, tuple[str, Iterable[int]]],
     visible_ids: frozenset[str] | None = None,
+    joins: str = "",
 ) -> dict[str, dict[int, int | None]]:
     """Every requested rank of every calibre out of ONE sort of the window.
 
@@ -468,8 +475,10 @@ def _subset_values(
     the per-calibre passes used (same NULL placement per dialect).
 
     ``subsets`` maps a name to ``(predicate, ranks)``; the predicate selects
-    the rows a calibre counts over ("1=1" is the whole window). Returns
-    ``{name: {rank: value}}`` with None for a NULL landing on a rank.
+    the rows a calibre counts over ("1=1" is the whole window). ``joins`` adds
+    the FROM-side joins the predicates need (the chat-only filter joins the
+    upstream model book). Returns ``{name: {rank: value}}`` with None for a NULL
+    landing on a rank.
     """
     if column not in _QUANTILE_COLUMNS:
         raise ValueError(f"column not allowed in quantile queries: {column}")
@@ -493,7 +502,7 @@ def _subset_values(
     rows = _execute(
         session,
         f"WITH ranked AS (SELECT e.{column} AS v,{','.join(columns)}"
-        f" FROM gateway_usage_events e WHERE {where})"
+        f" FROM gateway_usage_events e{joins} WHERE {where})"
         f" SELECT {', '.join(f'rn_{i}, f_{i}' for i in range(len(wanted)))}, v"
         f" FROM ranked WHERE {' OR '.join(conditions)}",
         params,
@@ -550,6 +559,23 @@ def _rounded_ranks(count: int, fractions: Sequence[float]) -> dict[float, int]:
 
 #: One usage event is a *paired* latency sample only when both figures exist.
 _PAIRED_PREDICATE = "e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
+
+#: 延迟分位只统计 chat 类型（票 180，维护者 2026-12-15 裁定）。embedding 与 rerank
+#: 极快又高频，混进分位会把首字延迟与请求耗时的各档拉得完全失真；只排除显式标成
+#: 这两类的事件，其余类型（含默认的 chat）照旧进分位。关联不到上游模型行的事件
+#: 证明不了是 chat，同样不进——否则证明不了来源的样本会继续把分位拉偏。
+#: 类型取自上游模型表已有的 model_type 字段（l04_repo.orm.UpstreamModelORM，默认 chat）。
+LATENCY_EXCLUDED_MODEL_TYPES: tuple[str, ...] = (
+    ModelType.EMBEDDING.value,
+    ModelType.RERANK.value,
+)
+#: LEFT JOIN，所以关联不到上游模型行时 um.* 为 NULL、比较结果为 NULL 而非真：
+#: 判定不出类型的事件被同一个谓词排除，不需要第二条条件。
+_CHAT_MODEL_JOIN = " LEFT JOIN upstream_models um ON um.id = e.upstream_model_id"
+_CHAT_ONLY_PREDICATE = (
+    "um.model_type NOT IN"
+    f" ({', '.join(repr(model_type) for model_type in LATENCY_EXCLUDED_MODEL_TYPES)})"
+)
 
 #: 输出速度的取样口径，与日志页的 `log_search._throughput_tps` 一致：
 #: 只有流式请求才有「生成窗」（总耗时减首字耗时），非流式拿不到首字时刻，
@@ -615,6 +641,12 @@ def overview_bundle(
     Every number is identical to the per-calibre queries it replaces; the
     parity suites replay the legacy position reads and the pure-Python
     reference over the same fixtures.
+
+    The three latency calibres (paired, all-sample, legacy flat) count chat
+    events only (ticket 180): the sample counts and both ranked passes share
+    one chat-only window predicate, so embedding/rerank rows and events whose
+    upstream model row does not resolve never reach a quantile, while the
+    counters above stay unfiltered.
     """
     ensure_report_indexes(session)
     window, params = _window_where(from_ms, to_ms, visible_ids)
@@ -629,6 +661,7 @@ def overview_bundle(
         paired_samples,
         duration_positive,
         ttft_positive,
+        chat_samples,
         speed_samples,
         speed_tokens,
         speed_ms,
@@ -639,27 +672,35 @@ def overview_bundle(
         f" COALESCE(SUM(e.cache_read_tokens), 0), COALESCE(SUM(e.cache_write_tokens), 0),"
         f" {_ERROR_COUNT_SQL},"
         f" COUNT(DISTINCT (e.started_at_ms) / {_MINUTE_MS}),"
-        f" COALESCE(SUM(CASE WHEN {_PAIRED_PREDICATE} THEN 1 ELSE 0 END), 0),"
-        f" COALESCE(SUM(CASE WHEN e.duration_ms > 0 THEN 1 ELSE 0 END), 0),"
-        f" COALESCE(SUM(CASE WHEN e.time_to_first_token_ms > 0 THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_CHAT_ONLY_PREDICATE} AND {_PAIRED_PREDICATE}"
+        f" THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_CHAT_ONLY_PREDICATE} AND e.duration_ms > 0"
+        f" THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_CHAT_ONLY_PREDICATE} AND e.time_to_first_token_ms > 0"
+        f" THEN 1 ELSE 0 END), 0),"
+        f" COALESCE(SUM(CASE WHEN {_CHAT_ONLY_PREDICATE} THEN 1 ELSE 0 END), 0),"
         f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE} THEN 1 ELSE 0 END), 0),"
         f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE} THEN e.output_tokens ELSE 0 END), 0),"
         f" COALESCE(SUM(CASE WHEN {_SPEED_PREDICATE}"
         f" THEN e.duration_ms - e.time_to_first_token_ms ELSE 0 END), 0)"
-        f" FROM gateway_usage_events e WHERE {window}",
+        f" FROM gateway_usage_events e{_CHAT_MODEL_JOIN} WHERE {window}",
         params,
         visible_ids,
     ).one()
     all_samples = int(requests)
+    chat_total = int(chat_samples)
     paired = int(paired_samples)
-    all_ranks = _quantile_ranks(all_samples, min_samples, _ALL_FRACTIONS)
+    all_ranks = _quantile_ranks(chat_total, min_samples, _ALL_FRACTIONS)
     paired_ranks = _quantile_ranks(paired, min_samples, _PAIRED_FRACTIONS)
     flat_duration = _rounded_ranks(int(duration_positive), (0.5, 0.95))
     flat_ttft = _rounded_ranks(int(ttft_positive), (0.5,))
+    # 三套口径共用同一个 chat-only 窗口：embedding / rerank 与判不出类型的事件
+    # 在任何一套里都不出现（票 180）。
+    latency_window = f"{window} AND {_CHAT_ONLY_PREDICATE}"
     durations = _subset_values(
         session,
         "duration_ms",
-        window,
+        latency_window,
         params,
         {
             "all": ("1=1", all_ranks.values()),
@@ -667,11 +708,12 @@ def overview_bundle(
             "positive": ("e.duration_ms > 0", flat_duration.values()),
         },
         visible_ids,
+        _CHAT_MODEL_JOIN,
     )
     ttfts = _subset_values(
         session,
         "time_to_first_token_ms",
-        window,
+        latency_window,
         params,
         {
             "all": ("1=1", all_ranks.values()),
@@ -679,6 +721,7 @@ def overview_bundle(
             "positive": ("e.time_to_first_token_ms > 0", flat_ttft.values()),
         },
         visible_ids,
+        _CHAT_MODEL_JOIN,
     )
 
     def block(
@@ -721,9 +764,9 @@ def overview_bundle(
             "ttft": block(paired, _PAIRED_FRACTIONS, paired_ranks, ttfts, "paired"),
             "total": block(paired, _PAIRED_FRACTIONS, paired_ranks, durations, "paired"),
             "all": {
-                "samples": all_samples,
-                "ttft": block(all_samples, _ALL_FRACTIONS, all_ranks, ttfts, "all"),
-                "total": block(all_samples, _ALL_FRACTIONS, all_ranks, durations, "all"),
+                "samples": chat_total,
+                "ttft": block(chat_total, _ALL_FRACTIONS, all_ranks, ttfts, "all"),
+                "total": block(chat_total, _ALL_FRACTIONS, all_ranks, durations, "all"),
             },
             # 平均输出速度 = 区间内所有流式样本的输出词元总和 ÷ 生成秒数总和
             # （token 加权，不是每条 tps 的算术平均：慢请求词元少，算术平均会被
@@ -781,7 +824,9 @@ def latency_report(
     a real total duration even though its ttft is 0, so excluding it would
     skew the tone anchors); it carries p50/p75/p95 only. Each block applies the
     min_samples rule independently, and below it every quantile of that block
-    is None rather than a misleading 0.
+    is None rather than a misleading 0. All blocks count chat-type events only
+    (ticket 180); the average output speed is not a quantile and keeps its own
+    calibre.
 
     W6 ticket 71: every calibre of one column is ranked in a single sort
     (overview_bundle), so the two blocks cost two passes instead of four.

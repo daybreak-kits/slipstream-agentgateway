@@ -5,7 +5,8 @@ money-visibility middleware, so a caller without billing:cost/billing:spend
 gets responses with the keys absent rather than null):
 
 * GET /api/v1/reports/overview   - legacy flat summary + latency block + error/active minutes
-* GET /api/v1/reports/latency    - paired p50/p75/p95/p99 + W4-F all-sample p50/p75/p95
+* GET /api/v1/reports/latency    - paired p50/p75/p95/p99 + W4-F all-sample p50/p75/p95,
+  chat-type events only (ticket 180)
 * GET /api/v1/reports/timeseries - range/bucket/dimension/metric(s)/topN + members
 * GET /api/v1/reports/heatmap    - 7d weekday×hour or 30d/365d date×hour matrix
 * GET /api/v1/reports/flow       - five stages user→key→model→upstream model→upstream
@@ -359,6 +360,10 @@ def latency(
     addition - the same window with no pairing filter, p50/p75/p95 - which the
     log page uses to anchor its latency semantic colour (DESIGN.md 第 13 节).
     Below five samples each calibre nulls its own quantiles independently.
+
+    票 180：每个分位（含 overview 的扁平值）只统计 chat 类型——上游模型行解析得到
+    且类型不是 embedding / rerank 的事件才进分位，判不出类型的同样不进；被排除的
+    样本数不统计也不展示。
 
     Window resolution: an explicit from_ms/to_ms pair overrides the range enum
     with payload "range" reading "custom"; exactly one of the pair is still a

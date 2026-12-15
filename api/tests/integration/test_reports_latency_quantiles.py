@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import event, text
 
+from conftest import seed_chat_upstream_model
 from l04_repo.orm import GatewayUsageEventORM
 from l05_service import aggregates
 
@@ -27,6 +28,8 @@ DAY_MS = 86_400_000
 
 def _seed(factory, rows: list[dict]) -> None:
     with factory() as session:
+        # 票 180：分位只统计 chat 类型，样本必须 join 得到 chat 上游模型行。
+        model_id = seed_chat_upstream_model(session)
         for index, spec in enumerate(rows):
             session.add(
                 GatewayUsageEventORM(
@@ -39,6 +42,7 @@ def _seed(factory, rows: list[dict]) -> None:
                     public_model="nebula-chat-1",
                     upstream_model="nebula-01",
                     upstream_name="青岚云",
+                    upstream_model_id=model_id,
                     input_tokens=10,
                     output_tokens=5,
                     total_tokens=15,

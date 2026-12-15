@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from conftest import seed_chat_upstream_model
 from l04_repo.orm import GatewayUsageEventORM, UserORM
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -39,6 +40,8 @@ def _seed(factory, events: list[dict]) -> None:
             session.add(
                 UserORM(id="usr_t12", name="晓岚", balance_micro=50_000_000, created_at_ms=AT)
             )
+        # 票 180：分位只统计 chat 类型，样本必须 join 得到 chat 上游模型行。
+        model_id = seed_chat_upstream_model(session)
         for spec in events:
             event_id = spec["event_id"]
             at_ms = spec["at_ms"]
@@ -54,6 +57,7 @@ def _seed(factory, events: list[dict]) -> None:
                     public_model="nebula-chat-1",
                     upstream_model="nebula-01",
                     upstream_name="青岚云",
+                    upstream_model_id=model_id,
                     input_tokens=10,
                     output_tokens=5,
                     total_tokens=15,

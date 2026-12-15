@@ -501,6 +501,36 @@ def login_cookies(engine_and_sessionmaker):
     return _login
 
 
+def seed_chat_upstream_model(session, *, model_id: str = "umdl_chat") -> str:
+    """Upstream + one chat-typed upstream model row; returns the model id.
+
+    票 180：延迟分位只统计 chat 类型，事件必须能 join 到一条 chat 上游模型行才进
+    分位（关联不到 = 判不出类型 = 不进）。报表类用例的事件大多只关心数值，用这个
+    助手把「这条事件是 chat」补上，省得每个用例自己建三张行。
+    """
+    if session.get(UpstreamModelORM, model_id) is None:
+        upstream_id = "ups_" + model_id
+        if session.get(UpstreamORM, upstream_id) is None:
+            session.add(
+                UpstreamORM(
+                    id=upstream_id,
+                    name="upstream-" + model_id,
+                    base_url="https://upstream.example/v1",
+                    created_at_ms=0,
+                )
+            )
+        session.add(
+            UpstreamModelORM(
+                id=model_id,
+                upstream_id=upstream_id,
+                name=model_id,
+                model_type="chat",
+                created_at_ms=0,
+            )
+        )
+    return model_id
+
+
 def seed_channel(engine, session_factory, *, transforms=None) -> dict:
     """Seed upstream(+transforms) + model chain + one user/key; returns ids.
 

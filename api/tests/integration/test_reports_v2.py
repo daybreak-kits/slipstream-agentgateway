@@ -12,7 +12,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from tests.conftest import _app_client, make_admin, new_session_token
+from tests.conftest import (
+    _app_client,
+    make_admin,
+    new_session_token,
+    seed_chat_upstream_model,
+)
 
 from l04_repo.orm import GatewayUsageEventORM, UserORM
 from l04_repo.repository import ensure_settings_row
@@ -75,6 +80,7 @@ def _add_event(
     currency: str = "CNY",
     http_status: int = 200,
     charge_user: str = "usr_t12",
+    umodel_id: str | None = None,
 ) -> None:
     session.add(
         GatewayUsageEventORM(
@@ -87,6 +93,7 @@ def _add_event(
             public_model=public,
             upstream_model=upstream,
             upstream_name=provider,
+            upstream_model_id=umodel_id,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=input_tokens + output_tokens,
@@ -128,6 +135,8 @@ def _seed(factory, events: list[dict]) -> None:
                     created_at_ms=AT,
                 )
             )
+        # 票 180：延迟分位只统计 chat 类型，事件要 join 得到 chat 上游模型行。
+        seed_chat_upstream_model(session)
         for spec in events:
             _add_event(session, **spec)
         session.commit()
@@ -139,6 +148,7 @@ def _seed_own_event(factory, user_id: str, event_id: str) -> None:
         ensure_settings_row(session).report_currency = "CNY"
         if session.get(UserORM, user_id) is None:
             session.add(UserORM(id=user_id, name=user_id, created_at_ms=AT))
+        seed_chat_upstream_model(session)
         _add_event(session, event_id=event_id, at_ms=AT - 1000, charge_user=user_id)
         session.commit()
 
@@ -294,12 +304,30 @@ def test_latency_paired_samples_and_nearest_rank(client, engine_and_sessionmaker
     _seed(
         factory,
         [
-            {"event_id": f"evt_p{i}", "at_ms": AT - (i + 1) * 1000, "ttft": ttft, "duration": dur}
+            {
+                "event_id": f"evt_p{i}",
+                "at_ms": AT - (i + 1) * 1000,
+                "ttft": ttft,
+                "duration": dur,
+                "umodel_id": "umdl_chat",
+            }
             for i, (ttft, dur) in enumerate([(10, 100), (20, 200), (30, 300), (40, 400), (50, 500)])
         ]
         + [
-            {"event_id": "evt_unpaired_ttft", "at_ms": AT - 6000, "ttft": 0, "duration": 999},
-            {"event_id": "evt_unpaired_total", "at_ms": AT - 7000, "ttft": 7, "duration": 0},
+            {
+                "event_id": "evt_unpaired_ttft",
+                "at_ms": AT - 6000,
+                "ttft": 0,
+                "duration": 999,
+                "umodel_id": "umdl_chat",
+            },
+            {
+                "event_id": "evt_unpaired_total",
+                "at_ms": AT - 7000,
+                "ttft": 7,
+                "duration": 0,
+                "umodel_id": "umdl_chat",
+            },
         ],
     )
     body = client.get("/api/v1/reports/latency?range=7d").json()
@@ -331,6 +359,7 @@ def test_latency_hides_quantiles_below_min_samples(client, engine_and_sessionmak
                 "at_ms": AT - (i + 1) * 1000,
                 "ttft": 10 + i,
                 "duration": 100 + i,
+                "umodel_id": "umdl_chat",
             }
             for i in range(4)
         ],
