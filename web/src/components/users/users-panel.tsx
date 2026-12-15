@@ -27,6 +27,8 @@ import type { UserTreeNode } from "@/types";
 
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { isTimeoutError } from "@/lib/control-plane/errors";
+
 import { describeApiError } from "./api-error";
 import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
@@ -823,8 +825,16 @@ export function UsersPanel({
         userName={topupUser?.name ?? ""}
         open={topupUser !== null}
         pending={topup.isPending}
+        submitLocked={isTimeoutError(topup.error)}
         errorText={topup.error ? saveFailureReason(topup.error) : null}
-        onClose={() => setTopupUser(null)}
+        onClose={() => {
+          // 超时关窗 = 刷新核对：重读列表（余额与流水），并清掉超时锁（票 141）。
+          if (topup.error) {
+            topup.reset();
+            reload();
+          }
+          setTopupUser(null);
+        }}
         onSubmit={(values) => {
           if (topupUser === null) return;
           topup.mutate({ userId: topupUser.id, ...values });
@@ -835,8 +845,18 @@ export function UsersPanel({
         userName={adjustUser?.name ?? ""}
         open={adjustUser !== null}
         pending={adjust.isPending}
+        submitLocked={isTimeoutError(adjust.error)}
         errorText={adjust.error ? saveFailureReason(adjust.error) : null}
-        onClose={() => setAdjustUser(null)}
+        onClose={() => {
+          if (adjust.error) {
+            adjust.reset();
+            reload();
+            if (adjustUser !== null) {
+              void queryClient.invalidateQueries({ queryKey: ["user-ledger", adjustUser.id] });
+            }
+          }
+          setAdjustUser(null);
+        }}
         onSubmit={(values) => {
           if (adjustUser === null) return;
           adjust.mutate({ userId: adjustUser.id, ...values });

@@ -362,7 +362,12 @@ export function GatewayPoliciesPage() {
                 loading={saving}
                 loadingLabel={saveFeedback.buttonLabel}
                 onClick={saveAll}
-                disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+                disabled={dirtyTotal === 0 || busy || policyProblem !== null || saveFeedback.locked}
+                title={
+                  saveFeedback.locked
+                    ? "请求超时后先点上方「刷新核对」，确认服务端有没有写入再保存"
+                    : undefined
+                }
               >
                 <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}
               </Button>
