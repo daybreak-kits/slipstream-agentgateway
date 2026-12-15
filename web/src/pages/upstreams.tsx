@@ -16,6 +16,7 @@ import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
+import { fmtInt } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
@@ -304,7 +305,7 @@ export function UpstreamsPage() {
       meta: { numeric: true, width: "11rem" },
       cell: ({ row }) => {
         const keyCount = row.original.key_count ?? 0;
-        if (keyCount > 0) return <span className="tnum text-2sm">{keyCount}</span>;
+        if (keyCount > 0) return <span className="tnum text-2sm">{fmtInt(keyCount)}</span>;
         // 旧库未迁移：密钥仍在退役列 api_key_enc，读取路径不再回退伪造「默认密钥」行（item 7）。
         // 警告收进同一行 + title：两行式表格行高必须保持 52（W10 票67），不能把说明撑成第三行。
         return (
@@ -326,7 +327,8 @@ export function UpstreamsPage() {
       header: "模型数",
       enableSorting: false,
       meta: { numeric: true, width: "4.5rem" },
-      cell: ({ row }) => <span className="tnum text-2sm">{row.original.model_count ?? 0}</span>,
+      // 缺值显示「-」，不把未返回的模型数渲染成 0（规范 9.3）。
+      cell: ({ row }) => <span className="tnum text-2sm">{fmtInt(row.original.model_count)}</span>,
     },
     {
       id: "probe",
@@ -427,6 +429,7 @@ export function UpstreamsPage() {
           票 92：筛选、排序、页码与每页条数不再自持 state，统一由 useListUrlState 读写 URL；
           server 分页模式只下发当前页；筛选标签紧贴结果上方，空结果原样列出当前条件。 */}
       <DataTable
+        filterCount={activeTags.length}
         fill
         columns={columns}
         data={rows}

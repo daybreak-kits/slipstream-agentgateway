@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -92,6 +92,8 @@ export function UpstreamDetailPage() {
   const location = useLocation();
   const { can } = usePermissions();
   const canWrite = can("upstreams:write");
+  // 拉取模型写入的是上游模型（upstream_models:write），与连接表单的写权限不是同一个键。
+  const canFetchModels = can("upstream_models:write");
   const { mode: timezone } = useTimezone();
 
   const upstreamQ = useQuery({
@@ -121,15 +123,11 @@ export function UpstreamDetailPage() {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
 
-  // 票 64：新建上游保存成功后自动打开「拉取模型弹窗」——弹窗打开即拉取，
-  // 把「保存 → 切页签 → 拉取 → 导入」压成一次；state 只读一次，读完清掉。
-  const openDiscoverAfterCreate =
-    (location.state as { openDiscover?: boolean } | null)?.openDiscover === true;
-  useEffect(() => {
-    if (!openDiscoverAfterCreate || isNew) return;
-    setDiscoverOpen(true);
-    navigate(location.pathname + location.search, { replace: true, state: null });
-  }, [openDiscoverAfterCreate, isNew, location.pathname, location.search, navigate]);
+  // 票 156：新建保存后不再自动弹「拉取模型」（弹窗会挡住保存栏），改由保存栏的次要按钮
+  // 手动打开；保存后只自动跑一次逐把连通性测试。state 只读一次，读完清掉。
+  const runKeyTestAfterCreate =
+    (location.state as { runKeyTest?: boolean } | null)?.runKeyTest === true;
+  const keyTestTriggered = useRef(false);
 
   // 会话内模型探测（路由与模型 Tab）：状态挂在页面，切换页签不丢结果、不落库。
   const modelProbe = useModelProbe(id);
@@ -248,13 +246,14 @@ export function UpstreamDetailPage() {
       if (isNew) {
         announceSaveApplied(
           "上游渠道已创建；首把密钥已随创建提交" +
-            (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : ""),
+            (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "") +
+            "，正在逐把测试密钥连通性…",
         );
         void qc.invalidateQueries({ queryKey: ["upstreams"] });
-        // 保存成功顺带把模型拉起来：详情页读到这个 state 就打开导入弹窗。
+        // 票 156：保存后自动跑一次逐把连通性测试；详情页读到这个 state 就触发。
         navigate("/upstreams/" + row.id, {
           replace: true,
-          state: { openDiscover: true },
+          state: { runKeyTest: true },
         });
         return;
       }
@@ -292,13 +291,16 @@ export function UpstreamDetailPage() {
     describeApplied: ({ failedKeys }) =>
       isNew
         ? "上游渠道已创建；首把密钥已随创建提交" +
-          (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "")
+          (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "") +
+          "，正在逐把测试密钥连通性…"
         : "改动已写入并下发，基座网关已确认",
   });
 
   // ── 测试连接：逐把测（ADR-026 ③），每把密钥按 base_url 发最小鉴权请求 ──
   const test = useMutation({
-    mutationFn: () => controlPlane.upstreams.testKeys(id, { api_style: draft.apiStyle }),
+    // 票 156：自动跑的那次按已保存行显式给协议风格，避免草稿尚未回填时误用默认值。
+    mutationFn: (apiStyle?: string) =>
+      controlPlane.upstreams.testKeys(id, { api_style: apiStyle ?? draft.apiStyle }),
     onSuccess: (result) => {
       setKeyTests(result);
       const okCount = result.items.filter((item) => item.ok).length;
@@ -318,6 +320,7 @@ export function UpstreamDetailPage() {
       }
       void qc.invalidateQueries({ queryKey: ["upstream-keys", id] });
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const requestTest = () => {
@@ -329,6 +332,16 @@ export function UpstreamDetailPage() {
     }
     test.mutate();
   };
+
+  // 票 156：保存（创建）后自动跑一次逐把连通性测试。进行中由「测试连接」的「测试中…」
+  // 与保存提示承担反馈；只触发一次，触发即清掉路由 state，避免回退或刷新时重跑。
+  useEffect(() => {
+    if (!runKeyTestAfterCreate || isNew || !upstream) return;
+    if (keyTestTriggered.current) return;
+    keyTestTriggered.current = true;
+    navigate(location.pathname + location.search, { replace: true, state: null });
+    test.mutate(upstream.api_style);
+  }, [runKeyTestAfterCreate, isNew, upstream, location.pathname, location.search, navigate, test]);
 
   // ── 启用开关：已存上游立即写库（可逆不确认）；新建只改草稿 ──
   const toggleEnabled = useMutation({
@@ -531,7 +544,7 @@ export function UpstreamDetailPage() {
             <CardHeader>
               <CardTitle className="text-2sm">上游信息</CardTitle>
             </CardHeader>
-            <CardContent className="pt-0">
+            <CardContent className="max-w-3xl pt-0" data-slot="settings-field-rows">
               <InfoRow label="ID">
                 <span className="tnum font-mono text-2xs">{upstream?.id ?? "保存后生成"}</span>
               </InfoRow>
@@ -589,8 +602,8 @@ export function UpstreamDetailPage() {
               <CardHeader>
                 <CardTitle className="text-2sm text-danger-text">危险区</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2 pt-0">
-                <p className="text-2xs text-faint">
+              <CardContent className="max-w-3xl space-y-2 pt-0" data-slot="settings-field-rows">
+                <p className="max-w-[40em] text-2xs text-faint" data-slot="settings-danger-note">
                   删除会连带移除该上游的全部密钥、上游模型与探测记录，删除后无法恢复；被公开模型引用的上游会被拒绝删除。
                 </p>
                 <Button
@@ -618,7 +631,8 @@ export function UpstreamDetailPage() {
       </div>
 
       {/* 贴底常驻操作栏（规范 6.3 / 12，票 95）：页头不再放保存；左侧页面级次要动作
-          「测试连接」，右侧唯一主操作「保存」。保存中当前按钮内显示进度、不可重复提交。 */}
+          「测试连接」，右侧主操作「保存」与它左侧的次要动作「拉取模型」（票 156）。
+          保存中当前按钮内显示进度、不可重复提交。 */}
       <SaveBar
         className="shrink-0"
         left={
@@ -641,6 +655,23 @@ export function UpstreamDetailPage() {
           </div>
         }
       >
+        {/* 票 156：「拉取模型」由「保存后自动弹出」改为保存栏的次要按钮，位置在保存按钮左侧。 */}
+        <ActionButton
+          action="fetchModels"
+          variant="secondary"
+          size="lg"
+          disabled={isNew || !upstream || !canFetchModels}
+          title={
+            isNew
+              ? "先保存上游渠道，再拉取模型"
+              : !canFetchModels
+                ? "当前角色没有「维护上游模型」权限：请联系管理员开通后再试。"
+                : "按连接地址探测该上游的模型列表，勾选后导入"
+          }
+          onClick={() => setDiscoverOpen(true)}
+        >
+          拉取模型
+        </ActionButton>
         <Button
           size="lg"
           loading={save.isPending}

@@ -1970,7 +1970,7 @@ function assertIsolationPort(url) {
 /**
  * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
  * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
- * <md：页头说明收起；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ * <lg：页头说明收起（票 165 起按规范 14.2 是 1024）；表体在矮窗口至少留三行高度（表头 + 3×52）。
  */
 async function assertLogsNarrowHeight(page, width, height) {
   // 隔离站点没有真实使用日志；这里用路由拦截给 /logs 固定 30 行，布局断言才有表体可量。
@@ -2027,11 +2027,13 @@ async function assertLogsNarrowHeight(page, width, height) {
   try {
     await goto(page, "/logs");
     await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
-    const toggle = page.locator('[data-slot="logs-filters-toggle"]');
-    const filters = page.locator("#logs-filters");
+    // 票 162：折叠开关由通用工具条 PageToolbar 提供（全部列表页同一份实现）。
+    const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
+    const filters = page.locator('[data-slot="toolbar-filters"]');
     const pagination = page.locator('[data-slot="pagination"]');
-    const desc = page.locator('[data-slot="page-head-row"] + p');
+    const desc = page.locator('[data-slot="page-header-desc"]');
     if (width < 1024) {
+      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<lg）");
       assert(await visible(toggle), width + " 下缺少「筛选」折叠开关（<lg 应出现）");
       assert((await toggle.getAttribute("aria-expanded")) === "false", width + " 下筛选区应默认收起");
       assert(!(await filters.isVisible()), width + " 下收起态仍露出筛选输入区");
@@ -2041,11 +2043,11 @@ async function assertLogsNarrowHeight(page, width, height) {
       await toggle.click();
       assert(!(await filters.isVisible()), width + " 再次收起失败");
     } else {
+      assert(await desc.isVisible(), width + " 下页头说明应常显（≥lg）");
       assert(!(await visible(toggle)), width + " 下不该出现窄屏「筛选」开关（≥lg 常显）");
       assert(await filters.isVisible(), width + " 下筛选区应常显");
     }
     if (width < 768) {
-      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<md）");
       const box = await pagination.boundingBox();
       assert(box !== null && box.height <= 64, width + " 下紧凑分页应 ≤64px，实际 " + (box ? Math.round(box.height) : "null"));
       const text = (await pagination.innerText()).replace(/\s+/g, " ");

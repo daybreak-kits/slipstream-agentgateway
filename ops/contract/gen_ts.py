@@ -47,6 +47,10 @@ _SKIP_SCHEMAS = re.compile(r"^HTTPValidationError$")
 #: OpenAPI cannot express generics, so they are folded into one emitted `ListEnvelope<T>`
 #: (shape: api/src/l06_api/list_support.py) instead of emitting per-model aliases.
 _ENVELOPE_SCHEMA = re.compile(r"^ListEnvelope_(?P<model>[A-Za-z0-9_]+)_$")
+#: 契约生成器的临时库落点：仓库内、被 .gitignore 的 /api/.tmp-*/ 覆盖的目录。
+#: 不用 tempfile.gettempdir()：TEMP/TMP/TMPDIR 都不可用时它会退回 cwd，把库建到仓库根
+#: （票 181 清掉的 27 个 slipstream-contract-*.sqlite 就是这么来的）。
+SCRATCH_DIR = REPO_ROOT / "api" / ".tmp-contract"
 
 
 def _add_src_to_path() -> None:
@@ -76,6 +80,7 @@ def _build_app() -> Any:
     """Build the app on a throwaway SQLite file; never touch the dev database."""
     _add_src_to_path()
 
+    import atexit
     import os
     import tempfile
 
@@ -84,11 +89,18 @@ def _build_app() -> Any:
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    fd, path = tempfile.mkstemp(prefix="slipstream-contract-", suffix=".sqlite")
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(
+        prefix="slipstream-contract-", suffix=".sqlite", dir=SCRATCH_DIR
+    )
     os.close(fd)
+    for leftover in (path, path + "-journal"):
+        atexit.register(Path(leftover).unlink, missing_ok=True)
     engine = create_engine("sqlite:///" + path, future=True)
     init_db(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
+    # 退出时先关连接池再删文件（atexit 后进先出）
+    atexit.register(engine.dispose)
     return create_app(session_factory=factory, init_tables=False)
 
 
