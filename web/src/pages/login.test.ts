@@ -102,8 +102,12 @@ describe("登录页的安全提示（票 150）", () => {
   it("被送回登录页时说清是别处登录顶下来的，不只说「请重新登录」", () => {
     bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
     const html = render({ entry: "/login?session=expired" });
-    expect(html).toContain('data-slot="login-session-ended"');
-    expect(html).toContain("在别处登录");
-    expect(html).toContain("重新登录");
+    // 只认被踢提示自己那一块：登录页底部还有一条单会话策略，同样提到「在别处登录」，
+    // 整页断言会被它顶过去（票 150 负向自证时发现，改文案不会变红）。
+    const ended =
+      html.match(/<div[^>]*data-slot="login-session-ended"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
+    expect(ended).not.toBe("");
+    expect(ended).toContain("在别处登录");
+    expect(ended).toContain("重新登录");
   });
 });
