@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { currentStepKey, type OnboardingStep } from "@/lib/onboarding";
 
-import { OnboardingStepList } from "./quick-start";
+import { DefaultPasswordNotice, OnboardingStepList } from "./quick-start";
 
 const step = (key: OnboardingStep["key"], done: boolean): OnboardingStep => ({
   key,
@@ -45,5 +45,16 @@ describe("快速上手页只留一个主按钮（票 96，规范 7.2）", () => 
     expect(currentStepKey([step("upstream", true), step("topup", false), step("key", false)])).toBe("topup");
     expect(currentStepKey([step("upstream", true), step("topup", true)])).toBeNull();
     expect(currentStepKey([])).toBeNull();
+  });
+});
+describe("快速上手页的默认口令提醒不写明文值（票 150）", () => {
+  it("只说「仍在使用默认口令」，把口令值留在库里", () => {
+    const html = renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(DefaultPasswordNotice)),
+    );
+    expect(html).toContain("仍在使用默认口令");
+    expect(html).toContain("/settings/profile");
+    // 出厂默认值 "admin" 不该出现在这条提醒里。
+    expect(html).not.toMatch(/admin/i);
   });
 });
