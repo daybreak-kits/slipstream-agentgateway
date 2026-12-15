@@ -657,6 +657,7 @@ export function UsersPanel({
         />
       ) : (
         <DataTable
+        filterCount={tagsForView.length}
           fill
           columns={columns}
           data={data}

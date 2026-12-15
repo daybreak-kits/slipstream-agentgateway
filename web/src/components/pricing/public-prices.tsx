@@ -202,6 +202,7 @@ export function PublicPricesSection() {
       </div>
 
       <PriceTable
+        filterCount={searchText.trim() === "" ? 0 : 1}
         columns={columns}
         rows={rows}
         rowHeight="two-line"
