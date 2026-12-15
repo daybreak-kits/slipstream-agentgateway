@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -51,6 +52,8 @@ export function BalanceAdjustDialog({
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  // 票 140：扣减（负数）会把余额扣成负数，提交前先确认。
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -72,6 +75,10 @@ export function BalanceAdjustDialog({
   const submit = () => {
     setTouched(true);
     if (deltaMicro === null || deltaMicro === 0) return;
+    if (deltaMicro < 0) {
+      setConfirmOpen(true);
+      return;
+    }
     onSubmit({ deltaMicro, note: note.trim() });
   };
 
@@ -140,6 +147,18 @@ export function BalanceAdjustDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="扣减余额？"
+        description="这笔调整是扣减（负数），会立即记入余额流水。余额流水只追加、不改写；写错只能再记一条反向调整冲正。"
+        confirmLabel="记账"
+        destructive
+        onConfirm={() => {
+          if (deltaMicro === null || deltaMicro === 0) return;
+          onSubmit({ deltaMicro, note: note.trim() });
+        }}
+      />
       {guard.confirmNode}
     </>
   );
