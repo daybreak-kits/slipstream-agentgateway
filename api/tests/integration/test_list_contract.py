@@ -207,7 +207,7 @@ def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
                     name="scoped-" + str(index),
                     created_at_ms=index,
                 )
-                for index in range(1, 4)
+                for index in range(1, 30)
             ]
             + [
                 UpstreamModelORM(
@@ -225,22 +225,29 @@ def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
     ).json()
     assert all(item["upstream_id"] == ids["upstream_id"] for item in scoped["items"])
     assert "other-1" not in _names(scoped)
-    # 面板的分页条与「已接入 N 个模型」都取这个 total：必须只数本上游。
-    assert scoped["total"] == len(scoped["items"]) == 4
+    # 面板的分页条与「已接入 N 个模型」都取这个 total：必须只数本上游（1 条种子 + 29 条）。
+    assert scoped["total"] == 30
 
-    page = client.get(
+    first = client.get(
         "/api/v1/upstream-models",
-        params={"upstream_id": ids["upstream_id"], "page_size": 2, "offset": 2},
+        params={"upstream_id": ids["upstream_id"], "page_size": 25},
     ).json()
-    assert page["total"] == 4
-    assert len(page["items"]) == 2
+    assert first["total"] == 30
+    assert len(first["items"]) == 25
 
     last = client.get(
         "/api/v1/upstream-models",
-        params={"upstream_id": ids["upstream_id"], "page_size": 2, "offset": 4},
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 25},
     ).json()
-    assert last["total"] == 4
-    assert last["items"] == []
+    assert last["total"] == 30
+    assert len(last["items"]) == 5
+    # 翻到最后一页之后是空的，页码不会越界返回数据。
+    beyond = client.get(
+        "/api/v1/upstream-models",
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 50},
+    ).json()
+    assert beyond["total"] == 30
+    assert beyond["items"] == []
 
 
 def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
