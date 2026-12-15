@@ -4972,6 +4972,67 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 162：工具条窄屏折叠（规范 14.2、DESIGN.md 21.1 的 14.2 行） ----------
+check(
+  "PageToolbar：窄屏收成一行「筛选（N）」，lg 起常显（规范 14.2 / 6.3 列表页工具条）",
+  async () => {
+    const { PageToolbar } = await load("/src/components/governance/panel.tsx");
+    const collapsed = render(
+      createElement(
+        PageToolbar,
+        { filterCount: 2 },
+        createElement("input", { "aria-label": "搜索" }),
+      ),
+    );
+    expect(collapsed.includes('data-slot="toolbar-filters-toggle"'), "缺少筛选折叠开关");
+    expect(collapsed.includes('aria-expanded="false"'), "默认必须折叠（aria-expanded=false）");
+    expect(collapsed.includes("筛选（2）"), "开关上必须写页面传入的已启用筛选条数");
+    expect(collapsed.includes('aria-controls="'), "开关必须通过 aria-controls 指向筛选区");
+    expect(
+      /class="[^"]*hidden lg:flex[^"]*"/.test(collapsed),
+      "折叠时筛选区在 <lg 隐藏、lg 起常显；实际：" + collapsed.slice(0, 240),
+    );
+    expect(collapsed.includes('aria-label="搜索"'), "筛选控件必须仍在同一棵树里（折叠只改显隐）");
+    const zero = render(createElement(PageToolbar, { filterCount: 0 }, "x"));
+    expect(!zero.includes("筛选（0）"), "0 条时开关不写括号数字");
+    const plain = render(createElement(PageToolbar, null, createElement("span", null, "x")));
+    expect(!plain.includes("toolbar-filters-toggle"), "不传 filterCount 的工具条保持常显");
+  },
+);
+
+// 折叠只在通用工具条里实现一次：三个表格组件都挂它，页面只传已启用条数。
+const TOOLBAR_TABLES = ["src/components/data-table.tsx", "src/components/models/table.tsx", "src/components/pricing/table.tsx"];
+for (const file of TOOLBAR_TABLES) {
+  check("列表工具条折叠走通用件：" + file, () => {
+    const source = read(file);
+    expect(source.includes("<PageToolbar"), "表格工具条必须用 PageToolbar（不在组件里自建折叠）");
+    expect(/filterCount/.test(source), "必须把页面传入的 filterCount 继续交给 PageToolbar");
+    expect(!/filtersOpen|筛选（\$\{|ChevronDown/.test(source), "表格组件不得自建折叠状态与开关");
+  });
+}
+
+// 各列表页：不再自建筛选行，只把已启用筛选条数交给通用工具条。
+const TOOLBAR_PAGES = [
+  ["src/pages/upstreams.tsx", "上游渠道"],
+  ["src/pages/client_keys.tsx", "连接密钥"],
+  ["src/components/users/users-panel.tsx", "用户"],
+  ["src/pages/roles.tsx", "角色"],
+  ["src/pages/audits.tsx", "审计"],
+  ["src/pages/logs.tsx", "使用日志"],
+  ["src/components/models/public-models-tab.tsx", "公开模型"],
+  ["src/components/models/upstream-models-tab.tsx", "上游模型"],
+  ["src/components/pricing/upstream-prices.tsx", "上游进价"],
+  ["src/components/pricing/public-prices.tsx", "公开模型售价"],
+  ["src/components/pricing/cache-prices.tsx", "缓存价"],
+];
+for (const [file, label] of TOOLBAR_PAGES) {
+  check("列表页接入通用工具条折叠：" + label + "（" + file + "）", () => {
+    const source = read(file);
+    expect(/filterCount=\{[^}]+\}/.test(source), "必须传入已启用筛选条数（filterCount）");
+    expect(!/filtersOpen/.test(source), "页面不得自建窄屏折叠状态（改用通用工具条）");
+  });
+}
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({

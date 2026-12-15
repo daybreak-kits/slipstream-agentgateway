@@ -2000,8 +2000,9 @@ async function assertLogsNarrowHeight(page, width, height) {
   try {
     await goto(page, "/logs");
     await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
-    const toggle = page.locator('[data-slot="logs-filters-toggle"]');
-    const filters = page.locator("#logs-filters");
+    // 票 162：折叠开关由通用工具条 PageToolbar 提供（全部列表页同一份实现）。
+    const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
+    const filters = page.locator('[data-slot="toolbar-filters"]');
     const pagination = page.locator('[data-slot="pagination"]');
     const desc = page.locator('[data-slot="page-head-row"] + p');
     if (width < 1024) {

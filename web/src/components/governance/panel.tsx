@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { AlertCircle, Inbox } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { AlertCircle, ChevronDown, Inbox, ListFilter } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -44,13 +44,59 @@ interface PageToolbarProps {
   actions?: ReactNode;
   /** 追加布局类（票 81：一屏布局里工具条要 shrink-0，不再参与收缩）。 */
   className?: string;
+  /**
+   * 已启用筛选条数：传了才在窄屏（<lg）把筛选区收成一行「筛选（N）」开关（规范 14.2）。
+   * 不传则保持常显，非列表页不受影响。
+   */
+  filterCount?: number;
+  /** 筛选区容器的追加类（多行筛选区传 block w-full space-y-4 之类）。 */
+  bodyClassName?: string;
 }
 
-/** 表格上方的工具条：左侧计数/说明，右侧主操作。 */
-export function PageToolbar({ children, actions, className }: PageToolbarProps) {
+/**
+ * 列表页工具条：左侧计数/筛选，右侧主操作（规范 6.3 列表页骨架）。
+ *
+ * 票 162：窄屏折叠只在这里实现一次，各列表页只传 filterCount（规范 14.2）。
+ */
+export function PageToolbar({
+  children,
+  actions,
+  className,
+  filterCount,
+  bodyClassName,
+}: PageToolbarProps) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const collapsible = filterCount !== undefined;
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
-      {children}
+      {collapsible ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="lg:hidden"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          data-slot="toolbar-filters-toggle"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <ListFilter className="h-3.5 w-3.5" />
+          筛选{filterCount > 0 ? `（${filterCount}）` : ""}
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+        </Button>
+      ) : null}
+      <div
+        id={bodyId}
+        data-slot="toolbar-filters"
+        className={cn(
+          "flex flex-wrap items-center gap-2",
+          collapsible && (open ? "max-lg:w-full" : "hidden lg:flex"),
+          bodyClassName,
+        )}
+      >
+        {children}
+      </div>
       {actions !== undefined && <div className="ml-auto flex items-center gap-1.5">{actions}</div>}
     </div>
   );

@@ -284,6 +284,7 @@ export function RolesTab({
         />
       ) : (
         <DataTable
+        filterCount={activeTags.length}
           fill
           columns={columns}
           data={pagedRoles}
