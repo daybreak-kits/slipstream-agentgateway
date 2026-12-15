@@ -148,6 +148,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   attemptsCount={attemptsCount}
                   totalDurationMs={item.duration_ms}
                   resultKind={item.result_kind}
+                  upstreamErrorBody={item.upstream_error_body}
                 />
               ) : null}
             </div>

@@ -49,17 +49,12 @@ LOGGER = logging.getLogger("slipstream.jobs")
 #: Retention is a daily housekeeping task, not a per-minute one.
 LOG_CLEANUP_INTERVAL_S = 24 * 3600
 
-RETENTION_KEY = "log_retention_days"
-AUDIT_RETENTION_KEY = "audit_retention_days"
-
 #: jobs row recording the last-run local date (restart/multi-replica gate).
 LOG_CLEANUP_LAST_RUN_KEY = "last_run_date"
 
 __all__ = [
-    "AUDIT_RETENTION_KEY",
     "LOG_CLEANUP_INTERVAL_S",
     "LOG_CLEANUP_LAST_RUN_KEY",
-    "RETENTION_KEY",
     "cleanup_job",
     "make_cleanup_job",
 ]

@@ -101,10 +101,16 @@ def test_frontend_role_constants_only_contain_new_keys() -> None:
     assert option_keys == ["admin", "customer", "reseller"]
 
     # 演示 fixtures 已随批次 4 删除；这里只保留仍在产线代码里的兜底与文案。
-    for dialog in ("edit-user-dialog.tsx", "create-user-dialog.tsx"):
-        text = _read(WEB_SRC / "components" / "users" / dialog)
-        assert '?? "customer"' in text, dialog
-        assert '?? "user"' not in text, dialog
+    # 票 151 起新建用户弹窗的默认角色收成一个常量（初值、重置、脏基线同源），
+    # 不再用「roles[0] ?? "customer"」的兜底写法；编辑弹窗仍按当前用户角色回落。
+    create_dialog = _read(WEB_SRC / "components" / "users" / "create-user-dialog.tsx")
+    assert 'DEFAULT_NEW_USER_ROLE = "customer"' in create_dialog
+    assert "useState<string>(DEFAULT_NEW_USER_ROLE)" in create_dialog
+    assert '?? "user"' not in create_dialog
+
+    edit_dialog = _read(WEB_SRC / "components" / "users" / "edit-user-dialog.tsx")
+    assert '?? "customer"' in edit_dialog
+    assert '?? "user"' not in edit_dialog
 
     playground = _read(WEB_SRC / "pages" / "playground.tsx")
     assert 'role === "owner"' not in playground
