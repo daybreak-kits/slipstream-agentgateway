@@ -17,6 +17,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
+import { BALANCE_ADJUST_ACTION_LABEL } from "./balance";
+
 interface BalanceAdjustDialogProps {
   userName: string;
   open: boolean;
@@ -40,8 +42,8 @@ function parseSignedYuanToMicro(input: string): number | null {
 }
 
 /**
- * 调整余额（POST /api/v1/users/{id}/balance/adjust）：delta 可正可负，写入账本；
- * 与充值（只进不出）分开，用于纠错/回收等场景。
+ * 调账（POST /api/v1/users/{id}/balance/adjust）：delta 可正可负，写入账本；
+ * 与充值（只进不出）分开，用于纠错/回收等场景。界面名统一「调账」（票 157）。
  */
 export function BalanceAdjustDialog({
   userName,
@@ -72,7 +74,7 @@ export function BalanceAdjustDialog({
   const guard = useDialogDraftGuard({
     dirty: delta !== "" || note !== "",
     onClose,
-    description: "调整余额弹框里已填的金额与备注不会提交，关闭后将丢失。",
+    description: "调账弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
   const submit = () => {
@@ -99,7 +101,7 @@ export function BalanceAdjustDialog({
           submitDisabled={pending || submitLocked}
         >
           <DialogHeader>
-            <DialogTitle>调整余额 · {userName}</DialogTitle>
+            <DialogTitle>{BALANCE_ADJUST_ACTION_LABEL} · {userName}</DialogTitle>
             <DialogDescription>
               输入带符号金额：正数入账、负数扣减；扣减可把余额变为负数。
             </DialogDescription>

@@ -30,7 +30,12 @@ import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row"
 import { isTimeoutError } from "@/lib/control-plane/errors";
 
 import { describeApiError } from "./api-error";
-import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
+import {
+  BALANCE_ADJUST_ACTION_LABEL,
+  BALANCE_SHORTAGE_LABEL,
+  isBalanceInsufficient,
+  recoveredFromShortage,
+} from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
 import { ChangePasswordDialog } from "./change-password-dialog";
 import { CreateUserDialog, type CreateUserValues } from "./create-user-dialog";
@@ -38,7 +43,7 @@ import { createUserBody } from "./create-user-payload";
 import { EditUserDialog } from "./edit-user-dialog";
 import { LedgerDrawer } from "./ledger-drawer";
 import { OneTimeSecretDialog } from "./one-time-secret-dialog";
-import { resolvePasswordChangeMode } from "./password-change";
+import { PASSWORD_ACTION_LABELS, resolvePasswordChangeMode } from "./password-change";
 import { TopupDialog } from "./topup-dialog";
 import { buildTreeRows, isStrictDescendant } from "./tree";
 
@@ -111,7 +116,7 @@ interface UsersPanelProps {
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
  * 操作显隐一律查权限键（规范 7.10 RBAC 红线，键值逐一对应后端 require）：
- * 充值/调整余额/编辑/启闭 = users:update；给下级设置密码也需 users:update；
+ * 充值/调账/编辑/启闭 = users:update；给下级设置密码也需 users:update；
  * 自己的密码走旧密码验证（不要求 users:update）；流水 = ledger:read，删除 = users:delete。
  */
 export function UsersPanel({
@@ -484,8 +489,8 @@ export function UsersPanel({
               </ActionButton>
             )}
             {/* W6 ticket 11：操作列单行不换行（票 10 防回潮规则）后，多操作在基础档放不下
-                （实测冻结列宽 > 375 视口，贴边失效）。余额/流水 sm 起显示；基础档保留
-                充值/改密/编辑/删除，启停收进「编辑」弹窗（user story 28 的窄屏策略）。 */}
+                （实测冻结列宽 > 375 视口，贴边失效）。调账/流水 sm 起显示；基础档保留
+                充值/密码/编辑/删除，启停收进「编辑」弹窗（user story 28 的窄屏策略）。 */}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
@@ -493,7 +498,7 @@ export function UsersPanel({
                   size="sm"
                   onClick={() => setAdjustUser(user)}
                 >
-                  余额
+                  {BALANCE_ADJUST_ACTION_LABEL}
                 </ActionButton>
               </span>
             )}
@@ -509,8 +514,8 @@ export function UsersPanel({
               </span>
             )}
             {passwordMode !== null && (
-              // 改密是账号自助入口（user story：用户管理里能找到自己的改密），
-              // 不像余额/流水那样在基础档收起；375 仍保留，避免手机上只能去顶栏找。
+              // 密码入口：自己的改密是账号自助入口（user story：用户管理里能找到自己的改密），
+              // 不像调账/流水那样在基础档收起；375 仍保留，避免手机上只能去顶栏找。
               <ActionButton
                 action="resetKey"
                 size="sm"
@@ -523,11 +528,11 @@ export function UsersPanel({
                   }
                 }}
               >
-                改密
+                {PASSWORD_ACTION_LABELS[passwordMode]}
               </ActionButton>
             )}
-            {/* 基础档操作列只放 4 个图标：充值/改密/编辑/删除。启停收进「编辑」弹窗
-                （编辑里本就有状态选择），给改密让出位置；sm 起恢复独立启停按钮。 */}
+            {/* 基础档操作列只放 4 个图标：充值/密码/编辑/删除。启停收进「编辑」弹窗
+                （编辑里本就有状态选择），给密码按钮让出位置；sm 起恢复独立启停按钮。 */}
             {canUpdate && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 {disabledNow ? (
