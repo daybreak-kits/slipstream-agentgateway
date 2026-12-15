@@ -137,10 +137,7 @@ const dedupChecks = [
 
 // 跨章重复的整句：同一句话在两张不同的章里各写一遍，就是两个出处。
 const duplicated = findCrossChapterDuplicates(spec);
-dedupChecks.push([
-  "全文没有跨章重复的整句",
-  duplicated.length === 0 && true,
-]);
+dedupChecks.push(["全文没有跨章重复的整句", duplicated.length === 0]);
 
 checks.push(...dedupChecks);
 if (duplicated.length > 0) {
