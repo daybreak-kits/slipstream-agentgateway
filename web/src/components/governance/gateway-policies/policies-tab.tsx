@@ -568,7 +568,7 @@ export function PoliciesTab({
                 </Field>
                 <Field
                   label="启用健康标记与驱逐（llm.models[].health）"
-                  hint="表达式单独配置不会驱逐主层；E16/E17：必须带 consecutive_failures。"
+                  hint="只配表达式不会驱逐主层：必须同时填连续失败次数（至少 1）。"
                 >
                   <Switch
                     aria-label="启用健康标记与驱逐"
@@ -594,7 +594,7 @@ export function PoliciesTab({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field
                     label="attempts（首次之后的尝试次数，1-10）"
-                    hint="E16：attempts=2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试。"
+                    hint="填 2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试。"
                     required
                   >
                     <Input
@@ -646,7 +646,7 @@ export function PoliciesTab({
                       </SelectContent>
                     </Select>
                   </Field>
-                  <Field label="backoff 自定义（覆盖下拉值）" hint="humantime，如 150ms / 3s">
+                  <Field label="退避时长自定义（覆盖下拉值）" hint="时长写法，如 150ms / 3s">
                     <Input
                       aria-label="backoff 自定义"
                       value={draft.retry.backoff}
@@ -665,7 +665,7 @@ export function PoliciesTab({
               {draft.retry !== null && (
                 <Field
                   label="重试状态码（400-599，支持区间）"
-                  hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按 attempts 重试；含 4xx 时必须同时启用健康组，否则不能保存（ADR-024 成对规则）。"
+                  hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按上面的尝试次数重试；含 4xx 时必须同时启用健康组，否则不能保存（成对规则）。"
                   required
                 >
                   <RetryCodesField
@@ -733,7 +733,7 @@ export function PoliciesTab({
                   </Field>
                   <Field
                     label="consecutive_failures（>=1）"
-                    hint="连续失败几次后驱逐；E16/E17：表达式单独配置不会换组。"
+                    hint="连续失败几次后驱逐；只配表达式不会换组。"
                     required
                   >
                     <Input
@@ -755,7 +755,7 @@ export function PoliciesTab({
                       disabled={!caps.health.supported}
                     />
                   </Field>
-                  <Field label="duration / restore_health" hint="驱逐时长（可空）与恢复阈值。">
+                  <Field label="驱逐时长与恢复阈值" hint="驱逐时长（可空）与恢复阈值。">
                     <div className="flex gap-1.5">
                       <Input
                         aria-label="health duration"
@@ -877,11 +877,11 @@ export function PoliciesTab({
               <p className="text-2xs text-faint">未配置超时（AG 默认）。</p>
             ) : (
               <div className="space-y-2">
-                <Fact label="requestTimeout">{data.effective.timeout.request_timeout || "-"}</Fact>
-                <Fact label="backendRequestTimeout">
+                <Fact label="请求超时">{data.effective.timeout.request_timeout || "-"}</Fact>
+                <Fact label="后端请求超时">
                   {data.effective.timeout.backend_request_timeout || "-"}
                 </Fact>
-                <Fact label="responseIdleTimeout">
+                <Fact label="响应空闲超时">
                   {data.effective.timeout.response_idle_timeout || "-"}
                 </Fact>
               </div>
