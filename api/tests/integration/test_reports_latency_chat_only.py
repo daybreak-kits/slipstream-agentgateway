@@ -1,9 +1,10 @@
 """票 180：延迟分位只统计 chat 类型。
 
 三套口径（配对样本、全样本、旧版扁平值）都只收「能证明是 chat」的事件：上游模型行
-解析得到，且 model_type 不是 embedding / rerank。embedding 与 rerank 极快又高频，
-混进来会把各档分位拉得完全失真；关联不到上游模型行的事件同样证明不了是 chat，
-一并排除（维护者 2026-12-15 裁定）。不设首字时间阈值，分位算法本身不变。
+解析得到，且 model_type 明确是 chat（白名单，维护者 2026-12-15 裁定）。embedding 与
+rerank 极快又高频，混进来会把各档分位拉得完全失真；image_generation、audio_tts 等其它
+类型同样不该与对话模型的延迟混在一起；关联不到上游模型行的事件证明不了是 chat，
+一并排除。不设首字时间阈值，分位算法本身不变。
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ def seeded(engine_and_sessionmaker):
             ("um_chat", "nebula-chat", "chat"),
             ("um_embed", "nebula-embed", "embedding"),
             ("um_rerank", "nebula-rerank", "rerank"),
+            ("um_image", "nebula-image", "image_generation"),
         ):
             session.add(
                 UpstreamModelORM(
@@ -128,6 +130,23 @@ def test_embedding_and_rerank_never_enter_any_calibre(seeded):
         "p95_ms": 5000,
     }
     # 旧版扁平值（round(f*(n-1)) 索引法）同样只数 chat。
+    assert got["flat"] == {"latency_p50_ms": 3000, "latency_p95_ms": 5000, "ttft_p50_ms": 300}
+
+
+def test_other_non_chat_model_types_never_enter_any_calibre(seeded):
+    """白名单口径：image_generation 这类「不是 embedding/rerank 也不是 chat」同样不进分位。"""
+    noise = [
+        {"event_id": f"evt_image{i}", "umodel": "um_image", "ttft": 7, "duration": 70}
+        for i in range(20)
+    ]
+    _seed(seeded, _chat_rows() + noise)
+
+    with seeded() as session:
+        got = _numbers(session)
+
+    assert got["latency"]["paired_samples"] == 5
+    assert got["latency"]["ttft"]["p50_ms"] == 300
+    assert got["latency"]["all"]["samples"] == 5
     assert got["flat"] == {"latency_p50_ms": 3000, "latency_p95_ms": 5000, "ttft_p50_ms": 300}
 
 

@@ -560,22 +560,16 @@ def _rounded_ranks(count: int, fractions: Sequence[float]) -> dict[float, int]:
 #: One usage event is a *paired* latency sample only when both figures exist.
 _PAIRED_PREDICATE = "e.time_to_first_token_ms > 0 AND e.duration_ms > 0"
 
-#: 延迟分位只统计 chat 类型（票 180，维护者 2026-12-15 裁定）。embedding 与 rerank
-#: 极快又高频，混进分位会把首字延迟与请求耗时的各档拉得完全失真；只排除显式标成
-#: 这两类的事件，其余类型（含默认的 chat）照旧进分位。关联不到上游模型行的事件
-#: 证明不了是 chat，同样不进——否则证明不了来源的样本会继续把分位拉偏。
+#: 延迟分位只统计 chat 类型（票 180，维护者 2026-12-15 裁定：白名单，不是黑名单）。
+#: embedding、rerank 极快又高频，混进分位会把首字延迟与请求耗时的各档拉得完全失真；
+#: image_generation、audio_tts、video 等其它类型同理不该与对话模型的延迟混在一起。
+#: 因此只有 model_type 明确为 chat 的成对样本参与计算，其它类型一律不进。
 #: 类型取自上游模型表已有的 model_type 字段（l04_repo.orm.UpstreamModelORM，默认 chat）。
-LATENCY_EXCLUDED_MODEL_TYPES: tuple[str, ...] = (
-    ModelType.EMBEDDING.value,
-    ModelType.RERANK.value,
-)
-#: LEFT JOIN，所以关联不到上游模型行时 um.* 为 NULL、比较结果为 NULL 而非真：
+LATENCY_MODEL_TYPE: str = ModelType.CHAT.value
+#: LEFT JOIN，所以关联不到上游模型行时 um.* 为 NULL、等值比较为 NULL 而非真：
 #: 判定不出类型的事件被同一个谓词排除，不需要第二条条件。
 _CHAT_MODEL_JOIN = " LEFT JOIN upstream_models um ON um.id = e.upstream_model_id"
-_CHAT_ONLY_PREDICATE = (
-    "um.model_type NOT IN"
-    f" ({', '.join(repr(model_type) for model_type in LATENCY_EXCLUDED_MODEL_TYPES)})"
-)
+_CHAT_ONLY_PREDICATE = f"um.model_type = '{LATENCY_MODEL_TYPE}'"
 
 #: 输出速度的取样口径，与日志页的 `log_search._throughput_tps` 一致：
 #: 只有流式请求才有「生成窗」（总耗时减首字耗时），非流式拿不到首字时刻，

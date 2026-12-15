@@ -146,7 +146,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         })}
       </div>
       <p className="mt-3 text-2xs text-faint">
-        {`分位只统计 chat 类型的成对样本（ttft > 0 且 duration > 0，共 ${fmtInt(data?.paired_samples ?? 0)} 条）：embedding 与 rerank 不进任何分位，避免把快模型与失败/空响应算进延迟`}
+        {`分位只统计 chat 类型的成对样本（model_type 为 chat、ttft > 0 且 duration > 0，共 ${fmtInt(data?.paired_samples ?? 0)} 条）：embedding、rerank、image_generation 等其它模型类型与判不出类型的样本都不进任何分位，避免把非对话模型与失败/空响应算进延迟`}
       </p>
     </ChartCard>
   );
