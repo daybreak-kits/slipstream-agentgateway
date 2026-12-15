@@ -22,8 +22,12 @@ const QUANTILES = [
 
 type QuantileKey = (typeof QUANTILES)[number]["key"];
 
-/** 行网格模板（表头与两行共用同一模板，列天然对齐）。 */
-const GRID_COLUMNS = { gridTemplateColumns: "minmax(110px, 170px) repeat(4, minmax(0, 1fr))" };
+/**
+ * 桌面网格模板（表头与两行共用同一模板，列天然对齐）。
+ * 票 177：只在 md 及以上生效——375 下首列 110–170px 加四列等分每列只剩约 7px，
+ * 数值与「样本不足」会互相压字、末列被卡片右缘裁掉。窄屏改用两行两列（见下方渲染）。
+ */
+const DESKTOP_COLUMNS = "md:grid-cols-[minmax(110px,170px)_repeat(4,minmax(0,1fr))]";
 
 function quantileOf(block: LatencyBlockOut | undefined, key: QuantileKey): number | null {
   if (!block) return null;
@@ -61,9 +65,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
 
   const visibleMax = Math.max(
     0,
-    ...rows.flatMap((row) =>
-      QUANTILES.map((quantile) => quantileOf(row.block, quantile.key) ?? 0),
-    ),
+    ...rows.flatMap((row) => QUANTILES.map((quantile) => quantileOf(row.block, quantile.key) ?? 0)),
   );
   const scaleMax = Math.max(data?.total?.p99_ms ?? 0, visibleMax);
 
@@ -80,7 +82,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         aria-label="延迟分位横条图：首字延迟与请求耗时的 P50 / P75 / P95 / P99，比例尺为请求耗时 P99"
         className="space-y-3"
       >
-        <div className="grid gap-x-5" style={GRID_COLUMNS}>
+        <div className={`hidden gap-x-5 md:grid ${DESKTOP_COLUMNS}`}>
           <span aria-hidden="true" />
           {QUANTILES.map((quantile) => (
             <span key={quantile.key} className="text-2xs text-faint">
@@ -91,39 +93,54 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         {rows.map((row) => {
           const values = QUANTILES.map((quantile) => quantileOf(row.block, quantile.key));
           return (
-            <div key={row.key} className="grid gap-x-5" style={GRID_COLUMNS}>
+            <div key={row.key} className={`grid gap-x-5 gap-y-2 ${DESKTOP_COLUMNS}`}>
               <div className="min-w-0">
                 <span className="block truncate text-2sm text-body">{row.label}</span>
                 <span className="block text-2xs text-faint">{row.hint}</span>
               </div>
-              {QUANTILES.map((quantile, index) => {
-                const value = values[index] ?? null;
-                return (
-                  <div key={quantile.key} className="min-w-0 space-y-1">
-                    {value === null ? (
-                      <span
-                        className="text-2xs text-faint"
-                        title={`样本不足（${row.block?.samples ?? 0}/${data?.min_samples ?? 5}），暂不展示分位`}
-                      >
-                        样本不足
-                      </span>
-                    ) : (
-                      <span className="tnum text-2sm text-title">{fmtSeconds(value)}</span>
-                    )}
-                    <div className="h-1.5 rounded-control bg-surface-2">
-                      {value !== null && scaleMax > 0 && (
-                        <div
-                          className="h-full rounded-control"
-                          style={{
-                            width: `${Math.min(100, Math.max(2, Math.round((value / scaleMax) * 100)))}%`,
-                            backgroundColor: row.color,
-                          }}
-                        />
+              {/* 窄屏：四个分位合成两行两列，每格自带分位标签（表头行窄屏收起）；
+                  md 起 md:contents 让四格重新落回五列网格，桌面布局不变。 */}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 md:contents">
+                {QUANTILES.map((quantile, index) => {
+                  const value = values[index] ?? null;
+                  return (
+                    <div
+                      key={quantile.key}
+                      data-slot="latency-quantile"
+                      className="min-w-0 space-y-1"
+                    >
+                      <span className="block text-2xs text-faint md:hidden">{quantile.label}</span>
+                      {value === null ? (
+                        <span
+                          data-slot="latency-quantile-value"
+                          className="text-2xs text-faint"
+                          title={`样本不足（${row.block?.samples ?? 0}/${data?.min_samples ?? 5}），暂不展示分位`}
+                        >
+                          样本不足
+                        </span>
+                      ) : (
+                        <span
+                          data-slot="latency-quantile-value"
+                          className="tnum text-2sm text-title"
+                        >
+                          {fmtSeconds(value)}
+                        </span>
                       )}
+                      <div data-slot="latency-scale" className="h-1.5 rounded-control bg-surface-2">
+                        {value !== null && scaleMax > 0 && (
+                          <div
+                            className="h-full rounded-control"
+                            style={{
+                              width: `${Math.min(100, Math.max(2, Math.round((value / scaleMax) * 100)))}%`,
+                              backgroundColor: row.color,
+                            }}
+                          />
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           );
         })}
