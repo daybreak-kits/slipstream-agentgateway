@@ -3,8 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   ACTION_CELL_WRAPPER_CLASS,
   ACTION_COLUMN_SIZING_CLASS,
+  FROZEN_COLUMN_CELL_CLASS,
+  FROZEN_COLUMN_HEADER_CLASS,
   FROZEN_COLUMN_LEFT_CELL_CLASS,
   FROZEN_COLUMN_LEFT_HEADER_CLASS,
+  NARROW_IDENTIFIER_CAP_CLASS,
+  NARROW_IDENTIFIER_MIN_WIDTH,
   RESULT_CELL_LINE_COUNT,
   RESULT_CELL_SLOT_CLASS,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
@@ -95,14 +99,15 @@ describe("标识列左侧冻结（票 92，规范 6.7 / G-11）", () => {
     const header = tableColumnHeaderClass({ sticky: "left" });
     const cell = tableColumnCellClass({ sticky: "left" });
     for (const classes of [header, cell]) {
-      expect(classes).toContain("sticky left-0");
-      expect(classes).toContain("shadow-[inset_-1px_0_0_var(--border)]");
+      // 票 176：左冻结只在 ≥lg 生效。
+      expect(classes).toContain("lg:sticky lg:left-0");
+      expect(classes).toContain("lg:shadow-[inset_-1px_0_0_var(--border)]");
     }
     // 表头层级高于表体、表体只有自身列层级；底色分别跟随表头行与行底色变量。
-    expect(header).toContain("z-[var(--z-sticky-head)]");
-    expect(header).toContain("bg-surface-2");
-    expect(cell).toContain("z-[var(--z-sticky-column)]");
-    expect(cell).toContain("bg-[var(--row-bg,var(--surface))]");
+    expect(header).toContain("lg:z-[var(--z-sticky-head)]");
+    expect(header).toContain("lg:bg-surface-2");
+    expect(cell).toContain("lg:z-[var(--z-sticky-column)]");
+    expect(cell).toContain("lg:bg-[var(--row-bg,var(--surface))]");
     expect(header).toContain(FROZEN_COLUMN_LEFT_HEADER_CLASS);
     expect(cell).toContain(FROZEN_COLUMN_LEFT_CELL_CLASS);
     // 不能把右侧冻结的「贴右边」类串混进左侧冻结。
@@ -120,11 +125,51 @@ describe("标识列左侧冻结（票 92，规范 6.7 / G-11）", () => {
   it("右侧冻结（操作列）的既有规则不受影响", () => {
     const header = tableColumnHeaderClass({ sticky: "right" });
     const cell = tableColumnCellClass({ sticky: "right" });
-    expect(header).toContain("sticky right-0");
-    expect(header).toContain("z-[var(--z-sticky-head)]");
-    expect(cell).toContain("sticky right-0");
+    expect(header).toContain("lg:sticky lg:right-0");
+    expect(header).toContain("lg:z-[var(--z-sticky-head)]");
+    expect(cell).toContain("lg:sticky lg:right-0");
     expect(cell).toContain(ACTION_COLUMN_SIZING_CLASS);
     expect(cell).toContain("text-right");
+  });
+});
+
+/**
+ * 票 176：窄屏（<lg）取消两端冻结、标识列按声明宽度设硬上限。
+ * 依据规范 6.2 第 4 条（一个容器只滚一个轴）与 6.7（标识列在最左）——窄屏冻结列会吃满容器宽，
+ * 数据列一列都看不见；冻结只在宽屏生效，宽屏仍按票 161 随内容自适应（不截断）。
+ */
+describe("窄屏不冻结与标识列硬上限（票 176）", () => {
+  it("冻结只在 ≥lg 生效：四个冻结常量的每个工具类都带 lg: 前缀", () => {
+    const frozen = [
+      FROZEN_COLUMN_CELL_CLASS,
+      FROZEN_COLUMN_HEADER_CLASS,
+      FROZEN_COLUMN_LEFT_CELL_CLASS,
+      FROZEN_COLUMN_LEFT_HEADER_CLASS,
+    ];
+    for (const classes of frozen) {
+      for (const utility of classes.split(" ")) {
+        expect(utility.startsWith("lg:")).toBe(true);
+      }
+    }
+  });
+
+  it("标识列在窄屏有硬上限（手机档更紧），头身同用截断类", () => {
+    // sm–lg 用列自己的声明宽度，<sm 用统一收紧的手机档（375 容器 326 放不下 13rem）。
+    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("sm:max-lg:[max-width:var(--col-narrow-max)]");
+    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("max-sm:[max-width:var(--col-narrow-min)]");
+    expect(tableColumnWidthStyle({ sticky: "left", width: "13rem" }, "auto")).toEqual({
+      "--col-ident-min": "13rem",
+      "--col-narrow-max": "13rem",
+      "--col-narrow-min": NARROW_IDENTIFIER_MIN_WIDTH,
+    });
+    // 下限只在 ≥lg 生效（lg:min-width），否则写死的下限会把窄屏列顶回声明宽度。
+    expect(NARROW_IDENTIFIER_CAP_CLASS).toContain("lg:[min-width:var(--col-ident-min)]");
+    // 非标识列只有下限，宽屏与窄屏都一样。
+    expect(tableColumnWidthStyle({ sticky: "right", width: "8rem" })).toEqual({ minWidth: "8rem" });
+    expect(tableColumnHeaderClass({ sticky: "left" })).toContain(NARROW_IDENTIFIER_CAP_CLASS);
+    expect(tableColumnCellClass({ sticky: "left" })).toContain(NARROW_IDENTIFIER_CAP_CLASS);
+    // 操作列不套标识列上限。
+    expect(tableColumnCellClass({ sticky: "right" })).not.toContain(NARROW_IDENTIFIER_CAP_CLASS);
   });
 });
 

@@ -8,9 +8,20 @@ import {
 } from "@/lib/table-columns";
 import { cn } from "@/lib/utils";
 
-export function TableWrap({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+/**
+ * 表体滚动区（规范 6.2 第 4 条 + 票 176）：一个容器只滚一个轴。
+ * 外层接调用方的 className（table-responsive 的限高，或 fill 的 flex-1 + overflow-y-auto），只负责纵向；
+ * 内层是唯一的横向滚动容器，纵向用 clip——clip 不建立滚动容器，所以吸顶表头（sticky top-0）
+ * 仍然贴在外层上，而冻结列贴的是内层（横向滚动容器），两者可以同时成立。
+ * 票 176 前两层都滚纵轴，内层滚动条永远不出（表头也就不吸顶）。
+ */
+export function TableWrap({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div data-slot="table-wrap" className={cn("w-full overflow-x-auto", className)} {...rest} />
+    <div className={cn("w-full", className)} {...rest}>
+      <div data-slot="table-wrap" className="w-full overflow-x-auto overflow-y-clip">
+        {children}
+      </div>
+    </div>
   );
 }
 

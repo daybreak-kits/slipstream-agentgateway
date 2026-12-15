@@ -93,7 +93,9 @@ export function PageToolbar({
         data-slot="toolbar-filters"
         className={cn(
           "flex flex-wrap items-center gap-2",
-          collapsible && (open ? "max-lg:w-full" : "hidden lg:flex"),
+          // 折叠用 max-lg:hidden：调用方可能自带 display 类（日志表单传 block），
+          // 裸 hidden 会被后写的调用方类顶掉（票 176 在矩阵用例里发现）。
+          collapsible && (open ? "max-lg:w-full" : "max-lg:hidden lg:flex"),
           bodyClassName,
         )}
       >
