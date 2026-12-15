@@ -35,6 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { useSetDetailTitle } from "@/lib/detail-title";
 import { ApiError } from "@/lib/control-plane/errors";
 import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -135,6 +136,8 @@ export function UpstreamDetailPage() {
   const modelProbe = useModelProbe(id);
 
   const upstream = upstreamQ.data ?? null;
+  // 票 155：顶栏标题跟随当前详情（「上游渠道 · 名称」），新建态不跟。
+  useSetDetailTitle(isNew ? null : (upstream?.name ?? null));
 
   // 首次载入（以及新建保存后 replace 到真实 id）时以服务端行为准重置草稿。
   const loadedId = upstream?.id;

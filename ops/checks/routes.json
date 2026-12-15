@@ -87,12 +87,18 @@
       "page": "models",
       "component": "ModelsPage",
       "title": "模型管理",
-      "permission": "public_models:read",
+      "permission": [
+        "public_models:read",
+        "upstream_models:read"
+      ],
       "nav": {
         "section": "配置",
         "icon": "Layers",
         "order": 2,
-        "permission": "public_models:read"
+        "permission": [
+          "public_models:read",
+          "upstream_models:read"
+        ]
       },
       "tabs": [
         {
@@ -111,7 +117,7 @@
           "permission": "upstream_models:read"
         }
       ],
-      "note": "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型"
+      "note": "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型；票155 路由与侧栏改为任一模型读权限即可进页面（默认页签随权限落到第一个可见项）"
     },
     {
       "path": "/models/public/:id",

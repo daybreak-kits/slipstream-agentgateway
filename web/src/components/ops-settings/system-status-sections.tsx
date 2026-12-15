@@ -9,6 +9,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import { ConfigRevisionLink } from "@/components/layout/config-revision-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -452,10 +453,16 @@ export function RecentApplySection({
           ) : null}
         </div>
       )}
-      {canRead && revision ? (
-        <p className="text-2xs text-faint">
-          基座网关确认：{applyConfirmationText(lastApplyConfirmed)}
-        </p>
+      {canRead ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-faint">
+          {revision ? <span>基座网关确认：{applyConfirmationText(lastApplyConfirmed)}</span> : null}
+          {/* 票 155：版本历史从这里也能进，与顶栏徽章同一个去处。 */}
+          <ConfigRevisionLink
+            latest={revision ?? null}
+            pending={loading}
+            label="查看配置版本历史"
+          />
+        </div>
       ) : null}
     </PanelSection>
   );
@@ -509,8 +516,8 @@ export function RunInfoSection({ items }: { items: SettingsItem[] }) {
     >
       {runInfo.length === 0 ? (
         <p className="text-2xs text-faint">
-          用户平台未下发运行参数键（gateway_artifact_path / usage_poll_interval_s / client_key_length
-          / price_version）。
+          用户平台未下发运行参数键（gateway_artifact_path / usage_poll_interval_s /
+          client_key_length / price_version）。
         </p>
       ) : (
         <TableWrap className="rounded-md border border-border">

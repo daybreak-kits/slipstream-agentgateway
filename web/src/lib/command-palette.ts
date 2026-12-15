@@ -4,6 +4,7 @@
  * 放在 lib 而不是组件文件：组件文件只导出组件（react-refresh/only-export-components），
  * 纯函数留在这里给页面和单测共用。动作组与各列表页页头的新建入口一一对应。
  */
+import { permissionAllows, type PermissionSpec } from "@/routes";
 
 /** 命令面板的一条命中：对象或动作。detail 是右侧的类型标注。 */
 export interface SearchHit {
@@ -22,8 +23,11 @@ export function filterHits(hits: SearchHit[], query: string): SearchHit[] {
 }
 
 interface PaletteAction extends SearchHit {
-  /** 与对应列表页页头上的新建入口一致：这些权限全部具备才出现（规范 7.10）。 */
-  permissions: string[];
+  /**
+   * 与对应列表页页头上的新建入口一致：每一项都要满足，字符串按键判、
+   * 数组里任一满足即可（票 155：页面入口本身就是「任一模型读」）。
+   */
+  permissions: readonly PermissionSpec[];
 }
 
 /**
@@ -54,8 +58,8 @@ const PALETTE_ACTIONS: PaletteAction[] = [
     detail: "模型管理 · 上游模型",
     path: "/models?tab=upstream&new=1",
     keywords: "登记 新建 创建 添加 上游模型 模型 model",
-    // 页面要求能打开 /models（public_models:read）且能登记上游模型（upstream_models:write）。
-    permissions: ["public_models:read", "upstream_models:write"],
+    // 页面要求能打开 /models（任一模型读权限，票 155）且能登记上游模型（upstream_models:write）。
+    permissions: [["public_models:read", "upstream_models:read"], "upstream_models:write"],
   },
   {
     id: "action-new-user",
@@ -96,7 +100,7 @@ export const ACTION_GROUP_HEADING = "动作";
 /** 当前账号可用的动作（按页面入口的权限条件过滤，规范 7.10）。 */
 export function paletteActions(can: (permission: string) => boolean): SearchHit[] {
   return PALETTE_ACTIONS.filter((action) =>
-    action.permissions.every((permission) => can(permission)),
+    action.permissions.every((permission) => permissionAllows(permission, can)),
   ).map((action) => ({
     id: action.id,
     label: action.label,

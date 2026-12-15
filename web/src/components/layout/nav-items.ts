@@ -15,8 +15,10 @@ import {
 import {
   NAV_SECTION_ORDER,
   ROUTES,
+  permissionAllows,
   type NavIconName,
   type NavPlacement,
+  type PermissionSpec,
   type RouteDef,
 } from "@/routes";
 
@@ -24,8 +26,8 @@ export interface NavItem {
   path: string;
   label: string;
   icon: LucideIcon;
-  /** 需要的权限键；缺省表示登录即可见。后端仍是最终裁决者。 */
-  permission?: string;
+  /** 需要的权限键（可传多个键，任一满足即可见）；缺省表示登录即可见。后端仍是最终裁决者。 */
+  permission?: PermissionSpec;
   /** 二级导航：点击父项后出现在左侧，随父项激活而展开（ticket 16）。 */
   children?: NavItem[];
 }
@@ -102,7 +104,7 @@ export const NAV_SECTIONS: NavSection[] = NAV_SECTION_ORDER.map((title) => ({
 export function visibleNavSections(can: (permission: string) => boolean): NavSection[] {
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.permission === undefined || can(item.permission)),
+    items: section.items.filter((item) => permissionAllows(item.permission, can)),
   })).filter((section) => section.items.length > 0);
 }
 
