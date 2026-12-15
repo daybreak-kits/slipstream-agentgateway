@@ -17,17 +17,36 @@ vi.mock("@/lib/bootstrap", () => ({
   useBootstrap: () => bootstrap.state,
 }));
 
+/** 登录动作与口令提示都走 control-plane；静态渲染只验接线，不真发请求。 */
+vi.mock("@/lib/auth", () => ({
+  LOGIN_NOTICE_QUERY_KEY: ["auth", "login-notice"],
+  fetchLoginNotice: async () => ({ default_password: false }),
+  loginAdmin: async () => ({ kind: "error", message: "测试里不提交表单" }),
+  logoutAdmin: async () => {},
+}));
+
+import { LOGIN_NOTICE_QUERY_KEY } from "@/lib/auth";
+
 import { LoginPage } from "./login";
 
-function render(): string {
+interface RenderOptions {
+  /** 塞进缓存的提示判定；不传表示还没有结果。 */
+  notice?: boolean;
+  entry?: string;
+}
+
+function render(options: RenderOptions = {}): string {
   const client = new QueryClient();
+  if (options.notice !== undefined) {
+    client.setQueryData(LOGIN_NOTICE_QUERY_KEY, { default_password: options.notice });
+  }
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
       createElement(
         MemoryRouter,
-        { initialEntries: ["/login"] },
+        { initialEntries: [options.entry ?? "/login"] },
         createElement(LoginPage),
       ),
     ),
@@ -48,5 +67,43 @@ describe("登录页区分后端故障与未登录（票 145）", () => {
     const html = render();
     expect(html).toContain("用户名");
     expect(html).not.toContain("后端暂时不可用");
+  });
+});
+
+describe("登录页的安全提示（票 150）", () => {
+  it("仍用默认口令时在表单前给出强提示", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ notice: true });
+    expect(html).toContain('data-slot="login-default-password"');
+    expect(html).toContain("仍在使用默认口令");
+    // 表单仍然在：提示不拦人登录。
+    expect(html).toContain("用户名");
+  });
+
+  it("口令改过之后同一位置什么都不画", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ notice: false });
+    expect(html).not.toContain("login-default-password");
+    expect(html).not.toContain("仍在使用默认口令");
+  });
+
+  it("判定还没回来时不画提示（不先喊再收回）", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    expect(render()).not.toContain("仍在使用默认口令");
+  });
+
+  it("登录页说明单会话策略", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render();
+    expect(html).toContain('data-slot="login-session-policy"');
+    expect(html).toContain("同一账号只允许一处登录");
+  });
+
+  it("被送回登录页时说清是别处登录顶下来的，不只说「请重新登录」", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ entry: "/login?session=expired" });
+    expect(html).toContain('data-slot="login-session-ended"');
+    expect(html).toContain("在别处登录");
+    expect(html).toContain("重新登录");
   });
 });
