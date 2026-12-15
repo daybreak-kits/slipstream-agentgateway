@@ -18,7 +18,6 @@ import { fmtInt, fmtMoney } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { reportBatchResult } from "@/lib/save-feedback/batch";
-import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
