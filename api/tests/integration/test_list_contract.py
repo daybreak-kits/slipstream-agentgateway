@@ -189,6 +189,67 @@ def test_upstream_model_list_lists_banned_rows_last_unless_sorted(client, engine
     assert names[0] == "aaa-off"
 
 
+# --- W16 票133: 上游详情「路由与模型」按上游过滤 + 服务端分页（页面不再取全量再客户端筛）
+
+
+def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
+    client, engine_and_sessionmaker
+):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    _add_upstream(factory, upstream_id="ups_other", name="Other-Lake")
+    with factory() as session:
+        session.add_all(
+            [
+                UpstreamModelORM(
+                    id="umdl_scoped_" + str(index),
+                    upstream_id=ids["upstream_id"],
+                    name="scoped-" + str(index),
+                    created_at_ms=index,
+                )
+                for index in range(1, 30)
+            ]
+            + [
+                UpstreamModelORM(
+                    id="umdl_other",
+                    upstream_id="ups_other",
+                    name="other-1",
+                    created_at_ms=10,
+                )
+            ]
+        )
+        session.commit()
+
+    scoped = client.get(
+        "/api/v1/upstream-models", params={"upstream_id": ids["upstream_id"]}
+    ).json()
+    assert all(item["upstream_id"] == ids["upstream_id"] for item in scoped["items"])
+    assert "other-1" not in _names(scoped)
+    # 面板的分页条与「已接入 N 个模型」都取这个 total：必须只数本上游（1 条种子 + 29 条）。
+    assert scoped["total"] == 30
+
+    first = client.get(
+        "/api/v1/upstream-models",
+        params={"upstream_id": ids["upstream_id"], "page_size": 25},
+    ).json()
+    assert first["total"] == 30
+    assert len(first["items"]) == 25
+
+    last = client.get(
+        "/api/v1/upstream-models",
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 25},
+    ).json()
+    assert last["total"] == 30
+    assert len(last["items"]) == 5
+    # 翻到最后一页之后是空的，页码不会越界返回数据。
+    beyond = client.get(
+        "/api/v1/upstream-models",
+        params={"upstream_id": ids["upstream_id"], "page_size": 25, "offset": 50},
+    ).json()
+    assert beyond["total"] == 30
+    assert beyond["items"] == []
+
+
 def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
