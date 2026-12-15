@@ -87,15 +87,17 @@ export function PageToolbar({
           <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
         </Button>
       ) : null}
-      {/* 票 166：折叠类必须排在调用方的 bodyClassName 之后——tailwind-merge 只留最后一个
-          display 类，日志页传的 `block` 会把 `hidden` 顶掉，窄屏收起态照样露出筛选区。 */}
+      {/* 票 166/176：折叠类排在 bodyClassName 之后，且用 `max-lg:hidden` 而非裸 `hidden`。
+          日志页给表单传了 `block`：裸 `hidden` 与它同层级，谁后写谁生效，收起态会照样露出筛选区。 */}
       <div
         id={bodyId}
         data-slot="toolbar-filters"
         className={cn(
           "flex flex-wrap items-center gap-2",
           bodyClassName,
-          collapsible && (open ? "max-lg:w-full" : "hidden lg:flex"),
+          // 折叠用 max-lg:hidden 而不是裸 hidden：调用方可能自带 display 类（日志表单传 block），
+          // 裸 hidden 与它同层级、谁在后谁生效，展开/收起会失灵（票 176 在矩阵用例里发现）。
+          collapsible && (open ? "max-lg:w-full" : "max-lg:hidden lg:flex"),
         )}
       >
         {children}

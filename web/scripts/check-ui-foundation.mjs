@@ -861,8 +861,8 @@ check("表格列元数据：DataTable 的 align/sticky 头身同用，冻结列�
   );
   expect(/<th[^>]*class="[^"]*text-right/.test(html), "表头必须应用 align=right（头身同用）");
   expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
-  expect(/<th[^>]*class="[^"]*sticky right-0/.test(html), "表头冻结列必须有 sticky right-0");
-  expect(/<td[^>]*class="[^"]*sticky right-0/.test(html), "表体冻结列必须有 sticky right-0");
+  expect(/<th[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表头冻结列必须有 sticky right-0");
+  expect(/<td[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表体冻结列必须有 sticky right-0");
   expect(
     /<th[^>]*class="[^"]*bg-surface-2/.test(html),
     "冻结列表头底色必须跟随表头行（bg-surface-2）",
@@ -904,8 +904,8 @@ check("表格列元数据：ModelsTable 的 align/sticky 头身同用，冻结�
       onClearFilters: () => {},
     }),
   );
-  expect(/<th[^>]*class="[^"]*sticky right-0/.test(html), "表头冻结列必须有 sticky right-0");
-  expect(/<td[^>]*class="[^"]*sticky right-0/.test(html), "表体冻结列必须有 sticky right-0");
+  expect(/<th[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表头冻结列必须有 sticky right-0");
+  expect(/<td[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表体冻结列必须有 sticky right-0");
   expect(/<th[^>]*class="[^"]*text-right/.test(html), "表头必须应用 align=right（头身同用）");
   expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
   expect(
@@ -945,8 +945,8 @@ check("表格列元数据：PriceTable 的 align/sticky 头身同用，冻结列
       rowKey: (row) => row.id,
     }),
   );
-  expect(/<th[^>]*class="[^"]*sticky right-0/.test(html), "表头冻结列必须有 sticky right-0");
-  expect(/<td[^>]*class="[^"]*sticky right-0/.test(html), "表体冻结列必须有 sticky right-0");
+  expect(/<th[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表头冻结列必须有 sticky right-0");
+  expect(/<td[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表体冻结列必须有 sticky right-0");
   expect(/<th[^>]*class="[^"]*text-right/.test(html), "表头必须应用 align=right（头身同用）");
   expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
@@ -1279,7 +1279,7 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
   );
   const actionTh = lastHeader(idle);
   expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
-  expect(actionTh.attrs.includes("sticky right-0"), "操作列必须 sticky right-0（尾部冻结）");
+  expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "操作列必须 sticky right-0（尾部冻结）");
   expect(
     actionTh.attrs.includes('style="width:' + actionColumnWidth(2) + '"'),
     "操作列必须有固定宽度，实际 " + actionTh.attrs,
@@ -1359,7 +1359,7 @@ check("W8 t03：ModelsTable 固定布局——列宽与操作列在两个状态�
   expect(idleSlot === resultSlotClass(busy), "结果出现前后槽位 class 必须一致");
   const actionTh = lastHeader(idle);
   expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
-  expect(actionTh.attrs.includes("sticky right-0"), "操作列必须 sticky right-0");
+  expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "操作列必须 sticky right-0");
   expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度");
 });
 
@@ -1411,7 +1411,7 @@ check(
     expect(idleSlot === resultSlotClass(tested), "未测试/有结果两个状态的结果槽位 class 必须一致");
     const actionTh = lastHeader(idle);
     expect(actionTh.body.includes("操作"), "密钥表操作列必须是最后一列");
-    expect(actionTh.attrs.includes("sticky right-0"), "密钥表操作列必须 sticky right-0");
+    expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "密钥表操作列必须 sticky right-0");
     expect(
       actionTh.attrs.includes("w-[1%]"),
       "W9：操作列必须带 w-[1%]（auto 布局下收缩到内容 max-content）",

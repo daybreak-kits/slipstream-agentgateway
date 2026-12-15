@@ -392,7 +392,11 @@ export function ModelsTable<T>({
               Array.from({ length: 5 }, (_, i) => (
                 <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                   {visibleColumns.map((col) => (
-                    <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                    <TD
+                      key={col.key}
+                      style={tableColumnWidthStyle(col, layout)}
+                      className={cn("h-8 py-0.5", tableColumnCellClass(col))}
+                    >
                       <Skeleton className="h-4 w-full max-w-40" />
                     </TD>
                   ))}
@@ -464,7 +468,12 @@ export function ModelsTable<T>({
                     }
                   >
                     {visibleColumns.map((col) => (
-                      <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                      <TD
+                        key={col.key}
+                        // 票 176：标识列的窄屏上限写在 td 上（列宽由内容约束）。
+                        style={tableColumnWidthStyle(col, layout)}
+                        className={cn("h-8 py-0.5", tableColumnCellClass(col))}
+                      >
                         {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。 */}
                         {col.sticky === "right" ? (
                           <div

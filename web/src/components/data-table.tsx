@@ -588,6 +588,10 @@ export function DataTable<T>({
                   {table.getVisibleLeafColumns().map((col) => (
                     <TD
                       key={col.id}
+                      style={tableColumnWidthStyle(
+                        col.columnDef.meta as DataTableMeta | undefined,
+                        layout,
+                      )}
                       className={tableColumnCellClass(
                         col.columnDef.meta as DataTableMeta | undefined,
                       )}
@@ -637,7 +641,12 @@ export function DataTable<T>({
                       const cellMeta = cell.column.columnDef.meta as DataTableMeta | undefined;
                       const content = flexRender(renderCell(cell.column.id), cell.getContext());
                       return (
-                        <TD key={cell.id} className={tableColumnCellClass(cellMeta)}>
+                        <TD
+                          key={cell.id}
+                          // 票 176：标识列的窄屏上限写在 td 上（列宽由内容约束，th 的 max-width 管不到表体）。
+                          style={tableColumnWidthStyle(cellMeta, layout)}
+                          className={tableColumnCellClass(cellMeta)}
+                        >
                           {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。
                             W8 t03：固定布局下按钮再固定最小宽度，文案在「测试 / 测试中」间切换不改变列宽。 */}
                           {cellMeta?.sticky === "right" ? (
