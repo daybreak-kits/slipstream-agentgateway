@@ -46,7 +46,13 @@ from l05_service.suspension import SUSPEND_THRESHOLD_MICRO
 BALANCE_LINK = "/users"
 #: 配置版本是网关策略的第四个页签（W10 票62 把原 /config-revisions 独立页并了进来）。
 CONFIG_LINK = "/gateway-policies?tab=revisions"
-LOG_LINK = "/logs"
+#: 日志类通知落到日志页时带上页面自己的筛选参数（票 157）：参数名与合法取值同源，
+#: 见 web/src/components/logs/query.ts 的 LOG_FILTER_DEFAULTS / LOG_FILTER_WINDOW_VALUES /
+#: LOG_FILTER_STATUS_VALUES，由 web/src/lib/backend-links.test.ts 逐条校验。
+#: 归属缺失的用量事件是成功请求（只是没归到模型上），按状态筛反而会把它们藏起来，
+#: 所以这条只收窄时间窗、取最宽的预设；回流失败才按「全部错误」筛。
+LOG_LINK = "/logs?window=30d"
+LOG_ERROR_LINK = "/logs?window=24h&status=error"
 #: 价目是模型管理的第三个页签（W10 票62 把原 /pricing 独立页并了进来）。
 PRICING_LINK = "/models?tab=pricing"
 RUNTIME_LINK = "/ops-settings/runtime"
@@ -387,7 +393,7 @@ def _usage_pull(session: Session, offline: bool, current: int) -> Notification |
             title="日志回流从未成功",
             summary="日志回流从未成功，用量与计费数据可能不完整。",
             at_ms=at_ms or current,
-            link=LOG_LINK,
+            link=LOG_ERROR_LINK,
         )
     if current - last_success > USAGE_PULL_TIMEOUT_MS:
         return Notification(
@@ -396,7 +402,7 @@ def _usage_pull(session: Session, offline: bool, current: int) -> Notification |
             title="日志回流超时",
             summary=f"日志回流超时：上次成功 {ms_to_iso(last_success)}，已超过 5 分钟。",
             at_ms=last_success,
-            link=LOG_LINK,
+            link=LOG_ERROR_LINK,
         )
     return None
 

@@ -764,6 +764,7 @@ export interface LogItemOut {
   has_error: boolean;
   has_payload: boolean;
   error: string;
+  upstream_error_body: string;
   result_kind: string;
   attempts_count: number;
   has_attempts: boolean;
@@ -775,6 +776,14 @@ export interface LogItemOut {
   charge_micro: number | null;
   currency: string;
   estimate: boolean;
+}
+
+export interface LogListEnvelope {
+  items: LogItemOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+  filter_counts: FilterCountsOut;
 }
 
 export interface LogPayloadOut {
@@ -796,6 +805,10 @@ export interface LogQueryTokenOut {
 export interface LoginIn {
   username: string;
   password: string;
+}
+
+export interface LoginNoticeOut {
+  default_password: boolean;
 }
 
 export interface LoginOut {
@@ -2087,6 +2100,24 @@ export interface UsagePullResultOut {
   pulled_at: string;
   last_success_at_ms: number;
   last_success_at: string;
+}
+
+export interface UserBatchResultOut {
+  action: string;
+  changed: string[];
+  missing: string[];
+  failed: BatchFailureOut[];
+}
+
+export interface UserBulk {
+  ids: string[];
+  action: string;
+  amount_micro?: number | null;
+  note?: string | null;
+}
+
+export interface UserBulkDelete {
+  ids: string[];
 }
 
 export interface UserCreate {

@@ -120,7 +120,7 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
       expect(source).toContain("useListUrlState(");
       expect(source).toContain("filterTags={<FilterTags");
       expect(source).toContain("onClearAll={listState.clearFilters}");
-      expect(source).toContain("listState.setFilter(\"q\", value)");
+      expect(source).toContain('listState.setFilter("q", value)');
       expect(source).toContain("listState.setSort");
     }
     expect(publicTab).toContain("filterEmptyDescription(");
@@ -148,7 +148,6 @@ describe("模型管理页三个页签的一屏布局接线（票 86）", () => {
   const modelsPage = read("../../pages/models.tsx");
   const publicTab = read("./public-models-tab.tsx");
   const upstreamTab = read("./upstream-models-tab.tsx");
-  const pricingTab = read("../pricing/pricing-tab.tsx");
 
   it("页面根节点是纵向 flex，页头固定，Tabs 走填满模式", () => {
     expect(modelsPage).toContain('className="flex h-full min-h-0 flex-col gap-4"');
@@ -172,11 +171,27 @@ describe("模型管理页三个页签的一屏布局接线（票 86）", () => {
     expect(upstreamTab).toMatch(/<ModelsTable[\s\S]{0,120}?fill/);
   });
 
-  it("价目页签：三段价目在页签内部滚动，表格高度受控", () => {
-    expect(pricingTab).toContain('className="flex min-h-0 flex-1 flex-col gap-3"');
-    expect(pricingTab).toContain('data-slot="pricing-sections"');
-    expect(pricingTab).toContain("overflow-y-auto");
-    // 表体高度压到视口比例，避免三段表格把第一段分页顶出屏幕。
-    expect(pricingTab).toContain("table-responsive");
+});
+
+describe("模型页列定义引用在渲染间稳定（票 148）", () => {
+  const publicTab = read("./public-models-tab.tsx");
+  const upstreamTab = read("./upstream-models-tab.tsx");
+
+  // 列定义是 ModelsTable 的 useMemo 依赖之一：每次渲染新建数组会让 visibleColumns 与
+  // 整表列设置一起重算。两处都必须由 useMemo 产出，否则回到「每 30 秒轮询重建列定义」。
+  it("公开模型页签的列定义来自 useMemo，不再每次渲染新建", () => {
+    expect(publicTab).toMatch(/const columns = useMemo/);
+    expect(publicTab).not.toContain("const columns: ModelColumn<PublicModel>[] = [");
+  });
+
+  it("上游模型页签的列定义同样来自 useMemo", () => {
+    expect(upstreamTab).toMatch(/const columns = useMemo/);
+    expect(upstreamTab).not.toContain("const columns: ModelColumn<UpstreamModel>[] = [");
+  });
+
+  it("自动组取数只有 loadAutoGroupPages 一处（并发与按需触发同源）", () => {
+    expect(publicTab).toContain("loadAutoGroupPages(");
+    // 组件里不再自己拼串行分页链。
+    expect(publicTab).not.toContain("for (const offset of autoPageOffsets");
   });
 });

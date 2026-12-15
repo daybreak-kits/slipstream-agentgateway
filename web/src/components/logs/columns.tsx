@@ -15,10 +15,10 @@ import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatc
 import { RequestAttemptChainPopover } from "@/components/logs/request-attempt-chain";
 import { resultKindLabel, resultKindText } from "@/components/logs/result-kind";
 import type { LogRow } from "@/components/logs/types";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { fmtInt, fmtMoneyExact, fmtPct, fmtThroughputRate } from "@/lib/format";
-import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, type TimezoneMode } from "@/lib/time";
 
 /**
@@ -148,6 +148,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   attemptsCount={attemptsCount}
                   totalDurationMs={item.duration_ms}
                   resultKind={item.result_kind}
+                  upstreamErrorBody={item.upstream_error_body}
                 />
               ) : null}
             </div>
@@ -169,11 +170,13 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <div className="min-w-0">
-          <p className="max-w-30 truncate text-2sm text-body" title={row.original.user_name}>
+          {/* 票 161：标识符按内容自适应，只留足够宽的边界（max-w-60），不再用 truncate 裁掉值。
+              英文名字用 break-words（只有放不下时才断），完整值走 title 与文本选择复制。 */}
+          <p className="max-w-60 break-words text-2sm text-body" title={row.original.user_name}>
             {row.original.user_name || "-"}
           </p>
           <p
-            className="max-w-30 truncate font-mono text-2xs text-faint"
+            className="max-w-60 break-all font-mono text-2xs text-faint"
             title={row.original.user_id}
           >
             {row.original.user_id}
@@ -187,7 +190,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <span
-          className="block max-w-35 truncate font-mono text-2xs text-body"
+          className="block max-w-60 break-words font-mono text-2xs text-body"
           title={row.original.api_key_label || row.original.api_key_id}
         >
           {row.original.api_key_label || "-"}
@@ -306,15 +309,15 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     enableSorting: false,
     meta: { sticky: "right" },
     cell: ({ row }) => (
-      <Button
-        variant="ghost"
-        size="sm"
+      // 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
+      // 不再自拼「图标 + 文字」的普通按钮，否则 375 与 768 下这一列会把表宽吃掉一大块。
+      <ActionButton
+        action="view"
         aria-label={"查看 " + row.original.event_id + " 详情"}
         onClick={() => onOpen(row.original)}
       >
-        <ACTION_ICONS.view className="h-3.5 w-3.5" />
         详情
-      </Button>
+      </ActionButton>
     ),
   });
 

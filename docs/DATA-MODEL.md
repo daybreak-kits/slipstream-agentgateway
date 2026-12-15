@@ -18,7 +18,7 @@
 | 组 | 表 |
 |---|---|
 | 配置（9） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings` |
-| 运行（6） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs` |
+| 运行（7） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys` |
 | 记录（2） | `config_revisions`、`audit_logs` |
 
 ## 配置
@@ -275,6 +275,21 @@
 - 任务名：`usage_pull`、`log_cleanup`、`models_dev_sync`、`daily_status_check`。
 - 写/读：`l04_repo/repository.py` 与各 `l05_service`/`l07_jobs` 模块；系统状态页读取。
 - 上限：`recent_runs_json` 每任务 50 条。
+
+### `idempotency_keys` 幂等键（重要写的存根，保留 24 小时）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键 |
+| `actor_id` | 发起写的人（`users.id`，外键，级联删） |
+| `key`、`operation` | 请求头 `Idempotency-Key` 的值、操作名（`balance.topup` / `balance.adjust` / `balance.refund` / `api-key.rotate`） |
+| `fingerprint` | 目标与请求体的 sha256：同一个键配不同请求体判 409 |
+| `response_json` | 第一次成功写入的响应；重复提交原样重放它 |
+| `created_at_ms`、`expires_at_ms` | 写入时间、过期时间（24 小时） |
+
+- 唯一：`(actor_id, key)`，键按操作者隔离。
+- 写：`l05_service/idempotency.py`；四类非幂等写（`l06_api/routers_apikeys.py`）在记账或换密钥之前认领，行与业务写入同一事务提交，写入失败时一起回滚。
+- 保留期 24 小时：写入时顺手删掉过期行，规模由 24 小时内的写量封顶（ADR-033 第 12 条）。
 
 ## 记录
 

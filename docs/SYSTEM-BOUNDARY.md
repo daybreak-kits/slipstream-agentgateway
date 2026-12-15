@@ -50,7 +50,7 @@
 | 能力词表、说明文案、版本限制 | `describe()` + `capability_note(key)` | 中性 capability key + 适配器提供的文案 |
 | 健康/版本/漂移语义 | `status()` / `health()` | `DataPlaneStatus` / `HealthSnapshot` |
 | 上游探测出口知识 | 适配器私有实现或后续 probe 端口 | 中性探测结果 |
-| 地址连通性探测端点 | `AddressProbe.probe_address()` | `AddressProbeResult`（中性探测结果） |
+| 地址连通性探测端点 | `probe_address()`（可选方法） | `AddressProbeResult`（中性探测结果） |
 
 能力键使用中性词表（如 `routing.priority_failover`、`observe.request_log`、`usage.read_events`、`mcp.targets`）。基座网关配置路径（如 `llm.policies.*`、`frontendPolicies.*`）只能作为适配器内部映射，不能成为系统 API 或 UI 的键。
 

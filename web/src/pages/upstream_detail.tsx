@@ -35,6 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { useSetDetailTitle } from "@/lib/detail-title";
 import { ApiError } from "@/lib/control-plane/errors";
 import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -133,6 +134,8 @@ export function UpstreamDetailPage() {
   const modelProbe = useModelProbe(id);
 
   const upstream = upstreamQ.data ?? null;
+  // 票 155：顶栏标题跟随当前详情（「上游渠道 · 名称」），新建态不跟。
+  useSetDetailTitle(isNew ? null : (upstream?.name ?? null));
 
   // 首次载入（以及新建保存后 replace 到真实 id）时以服务端行为准重置草稿。
   const loadedId = upstream?.id;
@@ -426,6 +429,10 @@ export function UpstreamDetailPage() {
     <span className="text-faint">-</span>
   );
 
+  // 票 135（规范 6.2 判定顺序第 5 条）：路由与模型页签里只有一张主表，高度交给面板、滚动交给表体；
+  // 其余页签内容更长，仍由正文内容区整体滚动（详情页骨架，规范 6.3）。
+  const routingTab = activeTab === "routing";
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* 页面骨架（规范 6.3 表单页 / 应用型）：页头与页签固定，正文内容区自己滚动，贴底保存栏常驻。 */}
@@ -503,8 +510,12 @@ export function UpstreamDetailPage() {
       />
       </div>
 
-      {/* 正文内容区：页签内容在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* 正文内容区：一般页签在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
+      <div
+        className={
+          routingTab ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto"
+        }
+      >
       {activeTab === "connection" ? (
         <ConnectionTab
           isNew={isNew}

@@ -174,6 +174,8 @@ Add-Gate "checks-responsive-matrix" "" "node" @("ops/checks/responsive_matrix.mj
 Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
 Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
+Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
+Add-Gate "repo-list-contract" "" "node" @("ops/checks/list_contract_gate.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(
@@ -198,6 +200,8 @@ $Plan = @(
   "repo-route-audit",
   "repo-terminology",
   "repo-gate-list-consistency",
+  "repo-spec-consistency",
+  "repo-list-contract",
   "backend-pytest",
   "backend-pytest-serial"
 )
@@ -208,7 +212,8 @@ $FastPlan = @(
   "frontend-lint",
   "frontend-test",
   "repo-route-audit",
-  "repo-terminology"
+  "repo-terminology",
+  "repo-list-contract"
 )
 
 if ($Mode -eq "fast") {

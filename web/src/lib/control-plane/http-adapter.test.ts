@@ -8,6 +8,8 @@ vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() 
 import { toast } from "@/lib/notify";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
 
+import { clearSessionEnded, sessionEndedPending } from "@/lib/session-expired";
+
 import { ApiError } from "./errors";
 import {
   createHttpClientKeys,
@@ -251,7 +253,11 @@ describe("createHttpRequester", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("401 抛 ApiError 且不上报（统一跳登录由 transport 处理）", async () => {
+  it("401 抛 ApiError、不上报，也不整页跳登录，只广播会话失效（票 145）", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", {
+      location: { pathname: "/logs", search: "?page=2", hash: "", assign },
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -266,8 +272,12 @@ describe("createHttpRequester", () => {
     );
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(401);
+    // 不整页跳转：正在填的表单不能被清掉；由壳层决定先确认还是直接回登录页。
+    expect(assign).not.toHaveBeenCalled();
+    expect(sessionEndedPending()).toEqual({ code: "UNAUTHORIZED" });
     expect(toast.error).not.toHaveBeenCalled();
     expect(pushErrorNotificationOnce).not.toHaveBeenCalled();
+    clearSessionEnded();
   });
 
   it("GET 失败按同因去重记录（不弹 toast），写操作失败弹 toast", async () => {
@@ -486,6 +496,43 @@ describe("用户域 HTTP adapter 的余额动作（票 63）", () => {
         note: "调用失败退还",
       },
     });
+  });
+});
+
+describe("重要写的幂等键（票 172）", () => {
+  it("给了幂等键就随请求头发出，没给就不带这个头", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: 1 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const request = createHttpRequester({ baseUrl: "" });
+
+    await request({ method: "POST", path: "/api/v1/x", body: {}, idempotencyKey: "key-1" });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/x",
+      expect.objectContaining({
+        headers: { "Content-Type": "application/json", "Idempotency-Key": "key-1" },
+      }),
+    );
+
+    await request({ method: "POST", path: "/api/v1/x", body: {} });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/x",
+      expect.objectContaining({ headers: { "Content-Type": "application/json" } }),
+    );
+  });
+
+  it("充值、调整与重置密钥把键透传给传输层", async () => {
+    const { calls, request } = capture({ balance_after_micro: 1, id: "k", key: "sk-x", note: "" });
+    const users = createHttpUsers(request);
+    await users.topup("u1", { amount_micro: 1 }, "topup-key");
+    await users.adjust("u1", { delta_micro: -1 }, "adjust-key");
+    const keys = createHttpClientKeys(request);
+    await keys.rotate("k1", "rotate-key");
+
+    expect(calls.map((call) => call.idempotencyKey)).toEqual([
+      "topup-key",
+      "adjust-key",
+      "rotate-key",
+    ]);
   });
 });
 

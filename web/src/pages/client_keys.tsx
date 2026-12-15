@@ -14,6 +14,7 @@ import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtMs } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { ACTION_ICONS } from "@/lib/icons";
 import { OneTimeSecretDialog } from "@/components/users/one-time-secret-dialog";
@@ -91,6 +92,9 @@ export function ClientKeysPage() {
   const [renameTarget, setRenameTarget] = useState<ApiKey | null>(null);
   /** 重置密钥的确认目标（ADR-053：重置属于不可逆操作，先确认再提交）。 */
   const [resetTarget, setResetTarget] = useState<ApiKey | null>(null);
+  /** 票 172：每次打开重置确认算一轮，同一轮的重试共用一个幂等键，重开则换新键。 */
+  const [resetRound, setResetRound] = useState(0);
+  const resetKey = useIdempotencyKey(resetRound + "|" + (resetTarget?.id ?? ""));
   /** rotate 返回的新明文：仅弹窗存活期可见，关闭即不再持有 */
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
   /** 签发（W6 流程 2 补口）：弹窗与一次性明文都在共享组件里，本页只开关。 */
@@ -140,7 +144,8 @@ export function ClientKeysPage() {
   });
 
   const rotate = useMutation({
-    mutationFn: (keyId: string) => controlPlane.clientKeys.rotate(keyId),
+    mutationFn: (vars: { keyId: string; idempotencyKey: string }) =>
+      controlPlane.clientKeys.rotate(vars.keyId, vars.idempotencyKey),
     onSuccess: (data) => {
       setRotatedSecret(data.key);
       announceSaveApplied("密钥已重置，旧密钥材料已失效；新密钥已弹出，请当场复制");
@@ -226,7 +231,14 @@ export function ClientKeysPage() {
             <ActionButton action="rename" size="sm" onClick={() => setRenameTarget(key)}>
               改名
             </ActionButton>
-            <ActionButton action="resetKey" size="sm" onClick={() => setResetTarget(key)}>
+            <ActionButton
+              action="resetKey"
+              size="sm"
+              onClick={() => {
+                setResetRound((previous) => previous + 1);
+                setResetTarget(key);
+              }}
+            >
               重置
             </ActionButton>
             <ActionButton
@@ -362,7 +374,7 @@ export function ClientKeysPage() {
               countGroup="status"
               allValue="all"
               label="密钥状态"
-              className="h-8 w-28"
+              className="w-28"
             />
           ),
         }}
@@ -408,7 +420,9 @@ export function ClientKeysPage() {
         confirmLabel="重置密钥"
         destructive
         onConfirm={() => {
-          if (resetTarget !== null) rotate.mutate(resetTarget.id);
+          if (resetTarget !== null) {
+            rotate.mutate({ keyId: resetTarget.id, idempotencyKey: resetKey });
+          }
         }}
       />
 

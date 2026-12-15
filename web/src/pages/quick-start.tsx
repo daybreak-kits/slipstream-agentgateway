@@ -160,8 +160,13 @@ export function OnboardingStepList({
   );
 }
 
-/** 一行提醒：还在用默认口令（只对管理用户出现）。不是清单里的一步，也不拦人。 */
-function DefaultPasswordNotice() {
+/**
+ * 一行提醒：还在用默认口令（只对管理用户出现）。不是清单里的一步，也不拦人。
+ *
+ * 票 150：不写口令值。这一句出现在快速上手页，写出来等于把登录方式印在
+ * 任何看得到屏幕的人眼前；判定来自启动接口的 default_password。
+ */
+export function DefaultPasswordNotice() {
   return (
     <div
       className="flex flex-wrap items-center gap-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text"
@@ -169,7 +174,7 @@ function DefaultPasswordNotice() {
     >
       <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
-        安全提醒：管理员还在用默认口令 admin。请到{" "}
+        安全提醒：管理员账号仍在使用默认口令。请到{" "}
         <Link className="underline underline-offset-2 hover:no-underline" to="/settings/profile">
           用户设置 › 个人资料 › 修改密码
         </Link>{" "}

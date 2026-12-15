@@ -571,7 +571,7 @@ export function UpstreamPricesSection() {
         <span className="text-2xs text-faint">
           已选 <span className="tnum font-medium text-title">{selected.size}</span>
         </span>
-        <Button size="sm" disabled={save.isPending} onClick={() => setBatchOpen(true)}>
+        <Button disabled={save.isPending} onClick={() => setBatchOpen(true)}>
           <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
         </Button>
       </>
@@ -619,7 +619,6 @@ export function UpstreamPricesSection() {
       <ToggleGroup
         type="single"
         variant="secondary"
-        size="sm"
         value={view}
         onValueChange={(next) => changeView(next === "json" ? "json" : "table")}
         aria-label="价目视图"

@@ -33,7 +33,7 @@ const DESTRUCTIVE_FILES: [string, number][] = [
   ["../pages/client_keys.tsx", 1],
   ["../pages/roles.tsx", 1],
   ["../components/upstreams/keys-panel.tsx", 1],
-  ["../components/upstreams/models-panel.tsx", 1],
+  ["../components/upstreams/models-panel.tsx", 2],
   ["../components/models/public-models-tab.tsx", 2],
   ["../components/models/upstream-models-tab.tsx", 2],
 ];
@@ -41,6 +41,8 @@ const DESTRUCTIVE_FILES: [string, number][] = [
 const BATCH_FILES = [
   "../components/models/public-models-tab.tsx",
   "../components/models/upstream-models-tab.tsx",
+  // 票 134：上游详情模型面板补了同样的批量条。
+  "../components/upstreams/models-panel.tsx",
 ];
 
 describe("提交中口径的文案（规范 7.3 / 7.5 / 10.1 第 1 条）", () => {

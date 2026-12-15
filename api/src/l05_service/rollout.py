@@ -236,8 +236,8 @@ def _same_content(adapter: DataPlaneAdapter, left: str, right: str) -> bool:
 
     Ticket 57: content equality decides whether a save archives a revision. The
     driver owns what its own state is (AG rewrites `config.session.key` on load),
-    so the comparison runs through the optional `ConfigTextAccess` port and
-    falls back to byte equality for drivers without one.
+    so the comparison runs through the driver's optional `normalize_config` method
+    and falls back to byte equality for drivers without one.
     """
     return normalize_config(adapter, left) == normalize_config(adapter, right)
 

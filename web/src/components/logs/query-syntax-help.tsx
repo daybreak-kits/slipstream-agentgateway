@@ -1,7 +1,6 @@
 import { BookOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { Table, TD, TH, THead, TR } from "@/components/ui/table";
 import type { LogQuerySyntaxOut } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
@@ -42,10 +42,15 @@ export function QuerySyntaxHelp() {
 
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        <BookOpen className="h-3.5 w-3.5" />
-        查询语法
-      </Button>
+      {/* 票 179：查询语法是帮助不是操作，收成关键词框旁的图标按钮（规范 7.2、19.2）。 */}
+      <IconButton
+        variant="secondary"
+        aria-label="查看查询语法"
+        title="查询语法"
+        onClick={() => setOpen(true)}
+      >
+        <BookOpen aria-hidden="true" />
+      </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
           <DialogHeader>
@@ -98,8 +103,9 @@ export function QuerySyntaxHelp() {
               <p className="mt-1 text-faint">
                 多个条件同时满足才会返回；status 只接受 3 位状态码或 1xx 至 5xx，latency / ttft
                 后必须是毫秒整数， cache 后是 0 至 100 的百分比。结果分类用 result:timeout /
-                result:client_abort / result:upstream_error，三类互斥按根因归类，也都算进「全部错误」；
-                状态码为 0 的行按分类显示，未命中已知样例的行显示「未归类」。语法写错时后端返回 422
+                result:client_abort /
+                result:upstream_error，三类互斥按根因归类，也都算进「全部错误」； 状态码为 0
+                的行按分类显示，未命中已知样例的行显示「未归类」。语法写错时后端返回 422
                 并指出具体位置。
               </p>
             </div>

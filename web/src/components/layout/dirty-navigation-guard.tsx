@@ -14,16 +14,23 @@ import {
   DIRTY_GUARD_CONFIRM_LABEL,
   DIRTY_GUARD_DESCRIPTION,
   DIRTY_GUARD_TITLE,
+  blocksLeave,
   dirtyDescription,
   isDirty,
 } from "@/lib/dirty-state";
-import { LeaveRequestContext } from "@/lib/leave-request";
+import { LeaveRequestContext, type LeaveRequestOptions } from "@/lib/leave-request";
 
-type PendingLeave = { description: string; run: () => void };
+type PendingLeave = { title?: string; description: string; run: () => void };
 
 /** 浏览器地址（含查询与哈希）。 */
 function currentUrl(): string {
   return window.location.pathname + window.location.search + window.location.hash;
+}
+
+/** 站内链接的目标路径；站外链接没有可比对的目标，按「离开本页」处理。 */
+function linkPathname(href: string): string | undefined {
+  if (!href.startsWith("/")) return undefined;
+  return parsePath(href).pathname;
 }
 
 /**
@@ -42,7 +49,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
     const target = currentUrl();
     const restored = previous;
-    if (!isDirty() || restored === null || restored.url === target) {
+    if (!blocksLeave(parsePath(target).pathname) || restored === null || restored.url === target) {
       previous = { url: target, state: window.history.state };
       return;
     }
@@ -58,6 +65,7 @@ export interface DirtyNavigationGuardProps {
 /**
  * 全局脏守卫（票 143，挂在 AppShell）：<a> 点击、刷新/关闭、浏览器前进后退与
  * 程序化跳转都先过共享脏状态通道；确认文案与页面级守卫、弹窗草稿守卫同一套。
+ * 分量级守卫可以放行同页地址前缀（票 144），这类跳转不弹确认。
  */
 export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
   const location = useLocation();
@@ -82,13 +90,24 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
     };
   }, []);
 
-  const requestLeave = useCallback((run: () => void) => {
-    if (leavingRef.current || !isDirty()) {
-      run();
-      return;
-    }
-    setPending({ description: dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION, run });
-  }, []);
+  // 第二个参数既可以是目标路径（票 144：分量级守卫按前缀放行），
+  // 也可以是确认框文案（票 145：会话失效要说明原因）。
+  const requestLeave = useCallback(
+    (run: () => void, target?: string | LeaveRequestOptions) => {
+      const targetPathname = typeof target === "string" ? target : undefined;
+      const options = typeof target === "string" ? undefined : target;
+      if (leavingRef.current || !blocksLeave(targetPathname)) {
+        run();
+        return;
+      }
+      setPending({
+        title: options?.title,
+        description: options?.description ?? dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
+        run,
+      });
+    },
+    [],
+  );
 
   // 刷新/关闭标签页：浏览器自己的确认框，文案由浏览器决定，这里只负责触发。
   useEffect(() => {
@@ -112,6 +131,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
       if (anchor.getAttribute("target") === "_blank") return;
       const href = anchor.getAttribute("href") ?? "";
       if (href === "" || href.startsWith("#")) return;
+      if (!blocksLeave(linkPathname(href))) return;
       event.preventDefault();
       event.stopPropagation();
       // 延后到本次点击事件派发结束再挂确认框：Radix AlertDialog 在打开它的那次
@@ -128,7 +148,8 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
   }, []);
 
   // 程序化跳转：换掉 NavigationContext 里的 navigator，navigate()/Link 都先过通道。
-  // 同一路径的跳转（切页签、改查询参数）不算离开页面，直接放行。
+  // 同一路径的跳转（切页签、改查询参数）不算离开页面，直接放行；分区级守卫放行
+  // 的地址前缀（同页其它页签）也直接放行。
   const guardedNavigation = useMemo(() => {
     const navigator = navigation.navigator;
     const guard = (to: Parameters<typeof navigator.push>[0], run: () => void) => {
@@ -137,7 +158,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
         run();
         return;
       }
-      requestLeave(run);
+      requestLeave(run, targetPathname);
     };
     return {
       ...navigation,
@@ -162,7 +183,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
           onOpenChange={(open) => {
             if (!open) setPending(null);
           }}
-          title={DIRTY_GUARD_TITLE}
+          title={pending?.title ?? DIRTY_GUARD_TITLE}
           description={pending?.description ?? DIRTY_GUARD_DESCRIPTION}
           confirmLabel={DIRTY_GUARD_CONFIRM_LABEL}
           destructive

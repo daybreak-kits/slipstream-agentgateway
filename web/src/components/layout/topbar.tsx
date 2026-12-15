@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { GlobalSearch } from "@/components/global-search";
+import { ConfigRevisionLink } from "@/components/layout/config-revision-link";
 import { roleLabel } from "@/components/governance/roles";
 import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { NotificationCenter } from "@/components/layout/notification-center";
@@ -37,11 +38,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
 import { API_BASE_LABEL } from "@/lib/control-plane";
 import { useRequestLeave } from "@/lib/leave-request";
+import { SINGLE_SESSION_POLICY } from "@/lib/session-expired";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -152,18 +153,11 @@ export function Topbar({
           {API_BASE_LABEL.replace("https://", "").replace("http://", "")}
         </span>
         {can("config:read") ? (
-          <span className="hidden items-center gap-1.5 text-2sm text-body xl:flex">
-            配置版本
-            {bootstrap.isPending ? (
-              <Skeleton className="h-4 w-24" />
-            ) : latest ? (
-              <Badge tone="primary" className="tnum" title={latest.id}>
-                {latest.id.slice(0, 8)}
-              </Badge>
-            ) : (
-              <Badge tone="warning">未知</Badge>
-            )}
-          </span>
+          <ConfigRevisionLink
+            latest={latest}
+            pending={bootstrap.isPending}
+            className="hidden xl:inline-flex"
+          />
         ) : null}
         {can("settings:read") ? <TopbarRuntimeStatus /> : null}
         <GlobalSearch />
@@ -221,6 +215,16 @@ export function Topbar({
                 修改密码
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              {/* 票 150：单会话策略得在账号自己看得见的地方说一次。 */}
+              <DropdownMenuLabel
+                className="font-normal"
+                data-slot="topbar-session-policy"
+              >
+                <span className="block whitespace-normal text-2xs leading-5 text-faint">
+                  {SINGLE_SESSION_POLICY}
+                </span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
               <DropdownMenuItem className="text-danger-text" onClick={onLogout}>
                 <LogOut />
                 退出登录
@@ -258,12 +262,7 @@ function TopbarOverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton
-          variant="ghost"
-          className="md:hidden"
-          title="更多操作"
-          aria-label="更多操作"
-        >
+        <IconButton variant="ghost" className="md:hidden" title="更多操作" aria-label="更多操作">
           <MoreHorizontal />
         </IconButton>
       </DropdownMenuTrigger>

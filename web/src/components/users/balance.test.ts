@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  BALANCE_ADJUST_ACTION_LABEL,
   BALANCE_INSUFFICIENT_MICRO,
   BALANCE_SHORTAGE_HINT,
   BALANCE_SHORTAGE_LABEL,
@@ -33,8 +35,26 @@ describe("余额不足阈值", () => {
     expect(recoveredFromShortage(10_001, 20_000)).toBe(false);
   });
 
+  it("行内动作名是「调账」，与「充值」分开（票 157）", () => {
+    expect(BALANCE_ADJUST_ACTION_LABEL).toBe("调账");
+  });
+
   it("文案包含票面要求的字样", () => {
     expect(BALANCE_SHORTAGE_LABEL).toContain("余额不足，调用已停");
     expect(BALANCE_SHORTAGE_HINT).toContain("充值");
+  });
+});
+
+/**
+ * 用户表行内按钮（票 157）：动作名必须从常量来，页面不许再写死旧名。
+ * 只测常量值挡不住「页面改回去」——这里按源码接线钉住。
+ */
+describe("用户表行内调账按钮的文案来源", () => {
+  const source = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
+
+  it("按钮渲染调账常量，名字只有一处定义", () => {
+    expect(source).toMatch(/\{BALANCE_ADJUST_ACTION_LABEL\}/);
+    expect(source).not.toContain("调整余额");
+    expect(source).not.toMatch(/^\s*余额$/m);
   });
 });

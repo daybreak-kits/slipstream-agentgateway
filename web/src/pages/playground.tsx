@@ -466,6 +466,12 @@ export function PlaygroundPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // 票 173：离开页面（切页/关标签）时中断在途流。只停本地状态不行：请求还挂着，
+  // 上游继续生成，来回切页会堆僵尸流。回来时那条半截回复按「已停止」落盘。
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const next = [...attachments];

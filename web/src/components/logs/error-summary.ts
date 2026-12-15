@@ -9,6 +9,30 @@ import { resultKindLabel } from "./result-kind";
 /** 折叠行错误摘要的最大长度：摘要只用来扫读，全文在展开详情里。 */
 const ERROR_SUMMARY_MAX_CHARS = 60;
 
+/** 上游没有返回内容时的统一文案（票 175 用户故事 2：让「取不到」是句真话）。 */
+export const UPSTREAM_BODY_ABSENT_TEXT = "上游未返回响应内容";
+
+/**
+ * 上游响应内容的全文出口（票 175）：详情抽屉与展开区给全文，空值给缺失文案。
+ * 内容是服务层从诊断附件里取出的已脱敏、已截断（8 KB）明文，前端不再加工。
+ */
+export function upstreamBodyText(body: string | null | undefined): string {
+  const text = (body ?? "").trim();
+  return text || UPSTREAM_BODY_ABSENT_TEXT;
+}
+
+/**
+ * 列表行摘要里的上游响应片段：压成一行，沿用摘要长度上限（60）。
+ * 取不到时返回空串，由调用方决定是否显示缺失文案（列表行不占位）。
+ */
+export function upstreamBodySummary(body: string | null | undefined): string {
+  const oneLine = (body ?? "").replace(/\s+/g, " ").trim();
+  if (!oneLine) return "";
+  return oneLine.length > ERROR_SUMMARY_MAX_CHARS
+    ? oneLine.slice(0, ERROR_SUMMARY_MAX_CHARS - 1) + "…"
+    : oneLine;
+}
+
 /** 失败尝试的一行摘要：状态码或结果分类 + 上游错误类型/文案，超过上限截断（全文在展开详情）。 */
 export function attemptFailureSummary(
   status: number | null | undefined,

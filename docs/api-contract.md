@@ -494,6 +494,8 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?} |
+| PATCH | /api/v1/users/batch | users:update | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch） |
+| POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义） |
 | GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
 | GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
 | GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
@@ -721,7 +723,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | cost_micro / margin_micro / charge_micro / currency | 三账金额 + 币种（受 §0.5 字段级权限约束，缺权限键缺失） |
 | estimate | true：token 数为估算口径（cache 折叠进 input，stage B 待核） |
 
-`has_error` 字段、`has_error` 查询参数与 `/api/v1/logs/filter-counts` 的 error/ok 计数共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」）。
+`has_error` 字段、`has_error` 查询参数与列表响应 `filter_counts` 的 error/ok 计数（票 147 起随 `GET /api/v1/logs` 返回，独立计数端点已删）共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」）。
 
 注意：`GET /api/v1/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
 
@@ -945,7 +947,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：103 条路径 / 134 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：105 条路径 / 136 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -962,6 +964,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/auth-failures` | List Auth Failures | `auth_failures:read` |
 | POST | `/api/v1/auth/change-password` | Change Password | 无 |
 | POST | `/api/v1/auth/login` | Login | 无 |
+| GET | `/api/v1/auth/login-notice` | Login Notice | 无 |
 | POST | `/api/v1/auth/logout` | Logout | 无 |
 | GET | `/api/v1/auth/me` | Me | 无 |
 | PATCH | `/api/v1/auth/me` | Update Me | 无 |
@@ -987,7 +990,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/health` | Health | 无 |
 | GET | `/api/v1/ledger` | List Ledger | `ledger:read` |
 | GET | `/api/v1/logs` | Search Logs | `logs:read` |
-| GET | `/api/v1/logs/filter-counts` | Log Filter Counts | `logs:read` |
 | GET | `/api/v1/logs/query-syntax` | Log Query Syntax | `logs:read` |
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
@@ -1073,6 +1075,8 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
+| PATCH | `/api/v1/users/batch` | Batch Users | `users:update` |
+| POST | `/api/v1/users/batch-delete` | Batch Delete Users | `users:delete` |
 | GET | `/api/v1/users/filter-counts` | User Filter Counts | `users:read` |
 | GET | `/api/v1/users/tree` | User Tree View | `users:read` |
 | GET | `/api/v1/users/{user_id}` | Get User | `users:read` |

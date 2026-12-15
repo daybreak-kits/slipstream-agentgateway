@@ -39,6 +39,8 @@ const ROW: LogRow = {
   has_error: false,
   has_payload: true,
   error: "",
+  // 票 175 的契约新增字段：失败请求的上游响应内容（成功行为空串）。
+  upstream_error_body: "",
   attempts_count: 1,
   has_attempts: false,
   last_failure_status: null,
@@ -179,6 +181,38 @@ describe("状态列的结果分类（ADR-053 / W13 票 102）", () => {
   });
 });
 
+describe("长标识符列宽自适应（W16 票 161）", () => {
+  // 标识符按内容自适应：不再用单元格级 max-width + truncate 把值截掉；
+  // 上限只留一个足够宽的边界（max-w-60），超长按规范 3.4 断行并保留 title。
+  const LONG_ID = "userc6bd8be6865a4e2f9a1c3b7d0e";
+  const LONG_NAME = "qianxin-platform-operator";
+  const LONG_KEY = "qianxin-platform-production-key";
+
+  it("用户列：用户名与用户 ID 不再截断，完整值、title 与宽度上限同时在线", () => {
+    const html = renderCell("user", { user_name: LONG_NAME, user_id: LONG_ID });
+    // 完整值留在 DOM 里（复制取到的是原值），悬停 title 也是原值。
+    expect(html).toContain(LONG_NAME);
+    expect(html).toContain(LONG_ID);
+    expect(html).toContain('title="' + LONG_NAME + '"');
+    expect(html).toContain('title="' + LONG_ID + '"');
+    // 截断硬上限已去掉：不允许 truncate / max-w-30 这类视觉裁切。
+    expect(html).not.toContain("truncate");
+    expect(html).not.toContain("max-w-30");
+    // 去截断后仍有上限，且长 ID 按 3.4 断行（break-all），不撑破表格。
+    expect(html).toContain("max-w-60");
+    expect(html).toContain("break-all");
+  });
+
+  it("密钥列：同样去截断、保留上限与 title", () => {
+    const html = renderCell("key", { api_key_label: LONG_KEY });
+    expect(html).toContain(LONG_KEY);
+    expect(html).toContain('title="' + LONG_KEY + '"');
+    expect(html).not.toContain("truncate");
+    expect(html).not.toContain("max-w-35");
+    expect(html).toContain("max-w-60");
+  });
+});
+
 describe("默认露出 6 列，次要列收进列设置（规范 6.7 / W13 票 102）", () => {
   beforeEach(() => {
     stubLocalStorage({});
@@ -207,5 +241,19 @@ describe("默认露出 6 列，次要列收进列设置（规范 6.7 / W13 票 1
   it("被列设置隐藏的列不再渲染", () => {
     stubLocalStorage({ "slipstream.cols.logs.v2": JSON.stringify(["throughput"]) });
     expect(renderTable()).not.toContain("输出速度");
+  });
+});
+
+describe("行操作在窄屏收成图标（规范 7.11 / 14.2，票 163）", () => {
+  it("操作列走 ui/action-button：文字在 lg 以下收起，可访问名点名到具体那一行", () => {
+    const html = renderCell("actions");
+    // 可访问名：收成图标后读屏与自动化仍能点到具体行（规范 7.2 / 15.4）。
+    expect(html).toContain('aria-label="查看 evt_1 详情"');
+    const label = html.match(/<span class="([^"]*)">详情<\/span>/);
+    expect(label, "文字仍留在 DOM 里，只由断点决定是否可见").not.toBeNull();
+    expect(label?.[1]).toContain("hidden");
+    expect(label?.[1]).toContain("lg:inline");
+    // 640 至 1023 那一档也要收（票 163 的缺口），所以不能是 sm 档的字面量。
+    expect(label?.[1]).not.toContain("sm:inline");
   });
 });

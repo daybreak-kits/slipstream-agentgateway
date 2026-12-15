@@ -117,12 +117,6 @@ def descendant_ids(session: Session, root_id: str) -> list[str]:
     return order
 
 
-def descendants(session: Session, root_id: str) -> list[UserORM]:
-    """ORM rows of `root_id` and its descendants, breadth-first."""
-    rows = {row.id: row for row in session.scalars(select(UserORM)).all()}
-    return [rows[user_id] for user_id in descendant_ids(session, root_id) if user_id in rows]
-
-
 def snapshot(session: Session) -> dict:
     """Tree metrics for the whole table: depth, direct children, subtree size."""
     rows = list(session.scalars(select(UserORM)).all())

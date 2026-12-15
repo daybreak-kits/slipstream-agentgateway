@@ -1,11 +1,11 @@
-"""SQLAlchemy 2.0 ORM models for the W2 target schema (17 tables).
+"""SQLAlchemy 2.0 ORM models for the W2 target schema (18 tables).
 
 Source of truth: docs/plans/w10-w2-target-schema.md. Groups:
 
 - 配置 (9, editable/versioned): upstreams, upstream_models, public_models,
   model_targets, availability_rules, users, api_keys, admin_roles, settings
-- 运行 (6): gateway_usage_events, usage_event_payloads, request_attempts,
-  ledger_entries, admin_sessions, jobs
+- 运行 (7): gateway_usage_events, usage_event_payloads, request_attempts,
+  ledger_entries, admin_sessions, jobs, idempotency_keys
 - 记录 (2): config_revisions, audit_logs
 
 Conventions (target-schema §3):
@@ -628,6 +628,36 @@ class JobORM(Base):
     state_json: Mapped[str] = mapped_column(Text, default="{}")
     recent_runs_json: Mapped[str] = mapped_column(Text, default="[]")
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class IdempotencyKeyORM(Base):
+    """重要写的一次性存根（票 172 / ADR-033 修订注记）：幂等键到第一次结果。
+
+    四类非幂等写（充值、退款、调账、重置密钥）要求请求头带幂等键。同一个
+    操作者用同一个键重复提交时，服务端返回第一次的响应，不再写账本也不
+    再次下发；键配不同请求体判 409。行只在写入提交时留下，所以「写入失败
+    后重试」仍然是一次干净的重做。
+
+    保留期 24 小时（写入时顺手删掉过期行），比任何一次人工核对的窗口都
+    长，又不至于让表无限增长。
+    """
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint("actor_id", "key", name="uq_idempotency_keys_actor_key"),
+        Index("ix_idempotency_keys_expires", "expires_at_ms"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    #: 发起写的人（users.id，ADR-019 统一用户表）；键按操作者隔离。
+    actor_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(128))
+    operation: Mapped[str] = mapped_column(String(64))
+    #: 请求体与目标的 sha256：同一个键配不同请求体判 409。
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    response_json: Mapped[str] = mapped_column(Text, default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 # ---------------------------------------------------------------- 记录
