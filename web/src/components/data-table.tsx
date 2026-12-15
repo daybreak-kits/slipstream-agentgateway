@@ -180,6 +180,8 @@ function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<
     align: plain.align,
     numeric: plain.numeric,
     sticky: plain.sticky,
+    // 标识列标记必须一起折进来：漏掉它，第一列就没有窄屏列宽上限（375 实测 268px，把其它列挤出屏）。
+    identifier: plain.identifier,
     className: plain.className,
     headerClassName: plain.headerClassName,
     width: plain.width,

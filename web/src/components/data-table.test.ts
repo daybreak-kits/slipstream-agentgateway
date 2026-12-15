@@ -432,4 +432,18 @@ describe("票 185：三套表格合并后的共用能力（模型表 / 价目表
       expect(store.get("slipstream.cols.pricing.upstream.v2")).toBe(JSON.stringify(["price"]));
     });
   });
+
+  it("TableColumn 的 identifier 折进 meta：标识列拿到窄屏上限，且不产生左冻结（维护者 2026-12-15）", () => {
+    const html = render({
+      columns: [
+        { key: "name", label: "名称", cell: () => "甲", identifier: true, width: "13rem" },
+        { key: "other", label: "其它", cell: () => "乙" },
+      ],
+      data: [{ id: "r1", name: "甲" }],
+    });
+    // 上层 TableColumn 一旦漏折 identifier，375 档第一列就没有上限（实测 268px，把其它列挤出屏）。
+    expect(html).toContain("max-sm:[max-width:var(--col-narrow-min)]");
+    expect(html).toContain("--col-narrow-min");
+    expect(html).not.toContain("lg:sticky lg:left-0");
+  });
 });
