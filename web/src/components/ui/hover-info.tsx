@@ -275,17 +275,23 @@ export function HoverInfo({
     suppressClickUntil.current = opening ? Date.now() + TOUCH_OPEN_SWALLOW_MS : 0;
   };
 
-  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
-    const deadline = suppressClickUntil.current;
-    if (!swallowsTouchOpenClick(deadline, Date.now())) {
+  // 打开浮层的那一下 click 必须在捕获阶段吞掉：触发元素自己可能挂了 onClick
+  // （顶栏状态按钮），也可能在链接里（指标卡、日志行）。Slot 合并事件时子元素的
+  // onClick 先跑（状态按钮会当场导航），而且 React 18 把 onClick 代理在根上，
+  // 只有元素上的原生捕获监听能在事件冒到根之前拦下它。
+  React.useEffect(() => {
+    const element = triggerRef.current;
+    if (!element) return;
+    const swallowOpeningClick = (event: MouseEvent) => {
+      const deadline = suppressClickUntil.current;
+      if (!swallowsTouchOpenClick(deadline, Date.now())) return;
       suppressClickUntil.current = 0;
-      return;
-    }
-    // 这一次 click 就是刚才打开浮层的那一下轻点：只留详情，不触发链接/行跳转。
-    suppressClickUntil.current = 0;
-    event.preventDefault();
-    event.stopPropagation();
-  };
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    element.addEventListener("click", swallowOpeningClick, true);
+    return () => element.removeEventListener("click", swallowOpeningClick, true);
+  }, []);
 
   const handleFocus = (event: React.FocusEvent<HTMLElement>) => {
     if (inert) return;
@@ -324,7 +330,6 @@ export function HoverInfo({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onPointerDown={handlePointerDown}
-      onClick={handleClick}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}

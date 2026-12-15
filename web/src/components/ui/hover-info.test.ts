@@ -29,8 +29,8 @@ describe("HoverInfo：触屏轻点先看详情", () => {
 
   it("触发元素确实挂上了 click 拦截（不是只加了个没人用的纯函数）", () => {
     const source = readFileSync(fileURLToPath(new URL("./hover-info.tsx", import.meta.url)), "utf8");
-    expect(source).toContain("onClick={handleClick}");
-    expect(source).toContain("event.preventDefault();");
+    expect(source).toContain('addEventListener("click", swallowOpeningClick, true)');
+    expect(source).toContain("event.stopImmediatePropagation();");
     expect(source).toContain("Date.now() + TOUCH_OPEN_SWALLOW_MS");
   });
 });
