@@ -1946,9 +1946,15 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
     text.includes("rowTone={modelRowTone}"),
     "上游详情模型表必须复用 modelRowTone（关闭微灰/冷却微黄，语义不另起一套）",
   );
+  // 票 133：面板改服务端分页后置尾由后端默认排序负责（routers_models.list_upstream_models
+  // 的 closed_last），客户端不再传 closedLast；行色仍复用 modelRowTone。
   expect(
-    text.includes("closedLast={modelRowRank}"),
-    "上游详情模型表必须复用 modelRowRank（关闭置尾、冷却不置尾）",
+    !text.includes("closedLast="),
+    "上游详情模型表不得再传 closedLast：置尾已由后端默认排序负责（票 133）",
+  );
+  expect(
+    text.includes("rowTone={modelRowTone}"),
+    "上游详情模型表必须复用 modelRowTone（关闭微灰/冷却微黄，语义不另起一套）",
   );
 });
 
