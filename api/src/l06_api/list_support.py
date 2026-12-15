@@ -187,10 +187,12 @@ class FilterCountsOut(BaseModel):
 
     Counts are a separate answer to a separate question ("what would each option
     give?") and are fetched apart from the page so they can never delay or
-    reshape the list (W13 ticket 103, ADR-053). An empty groups list means the
-    counts are unknown - the log list answers that way once its total hits the
-    10000 cap - and the console then hides the numbers instead of showing a zero
-    it did not measure (spec 6.7).
+    reshape the list (W13 ticket 103, ADR-053). The log list is the exception:
+    its status counts ride on the list response (ticket 147) because both used to
+    pay the same capped scan. An empty groups list means the counts are unknown -
+    the log list answers that way once its total hits the 10000 cap - and the
+    console then hides the numbers instead of showing a zero it did not measure
+    (spec 6.7).
     """
 
     groups: list[FilterCountGroupOut]

@@ -339,7 +339,6 @@ export function RolesTab({
             toolbarEnd: (
               <Button
                 variant="secondary"
-                size="sm"
                 loading={rolesQ.isFetching}
                 loadingLabel="刷新中…"
                 onClick={() => void rolesQ.refetch()}

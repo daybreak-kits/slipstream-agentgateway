@@ -5,7 +5,7 @@ Seams under test:
 * ``l05_service.status_notice.apply_check_result`` - the persisted notice store:
   one notice per problem, 24h dedup, recovery re-arms, unknown keeps state
   (time is injected, so the state machine is pinned exactly);
-* ``l07_jobs.status_notice.run_status_check`` - the daily job body: active
+* ``l07_jobs.status_check.run_status_check`` - the daily job body: active
   revision hash vs the adapter status port, backend version vs the web build
   meta, unknown-when-unavailable semantics;
 * ``GET /api/v1/system-status`` - the wire the notification center polls.
@@ -26,7 +26,7 @@ from l05_service.status_notice import (
     apply_check_result,
     read_status,
 )
-from l07_jobs.status_notice import run_status_check
+from l07_jobs.status_check import run_status_check
 
 #: Fixed clock base so dedup windows are exact (2026-11-21T00:05:00Z).
 T0 = 1_795_219_500_000
@@ -303,7 +303,7 @@ def test_missing_frontend_build_is_unknown(engine_and_sessionmaker, tmp_path):
 
 
 def test_frontend_build_version_reader_parses_the_meta(tmp_path):
-    from l07_jobs.status_notice import frontend_build_version
+    from l07_jobs.status_check import frontend_build_version
 
     dist = _dist_with_version(tmp_path, "0.1.0")
     assert frontend_build_version(dist) == "0.1.0"

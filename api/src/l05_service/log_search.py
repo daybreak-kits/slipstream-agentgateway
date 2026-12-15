@@ -6,6 +6,7 @@ module owns what a log search means (tokens, visibility, sorting, row facts).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from sqlalchemy import and_, case, func, select
@@ -20,6 +21,7 @@ from l04_repo.orm import (
     PublicModelORM,
     UpstreamModelORM,
     UpstreamORM,
+    UsageEventPayloadORM,
     UserORM,
 )
 from l04_repo.paging import CappedCount, capped_count, fetch_page
@@ -28,6 +30,39 @@ from l05_service.attempts import AttemptChainSummary, attempt_summaries
 from l05_service.log_result import RESULT_KINDS
 
 _MIN_GENERATION_MS = 100
+
+#: 票 175：上游错误体在诊断附件（attributes_json）里的键。渲染层的访问日志表达式
+#: 写的也是这个键；服务层不许导入适配器（S2 守卫），两侧一致由单元测试锁定。
+ERROR_BODY_ATTR = "upstream_error_body"
+
+
+def error_bodies(session: Session, event_ids: list[str]) -> dict[str, str]:
+    """失败请求的上游错误体，按批从诊断附件里取（一次查询，不逐行加载）。
+
+    附件里的正文是适配器入库前已经脱敏并截断到 8 KB 的明文，这里只负责取出；
+    没有取到（成功请求、旧数据、正文开关关闭前的行）不返回键。
+    """
+    if not event_ids:
+        return {}
+    rows = session.execute(
+        select(UsageEventPayloadORM.event_id, UsageEventPayloadORM.payload).where(
+            UsageEventPayloadORM.event_id.in_(event_ids)
+        )
+    ).all()
+    bodies: dict[str, str] = {}
+    for event_id, payload in rows:
+        attrs = log_facts.raw_of(payload).get("attributes_json")
+        if isinstance(attrs, str):
+            try:
+                attrs = json.loads(attrs)
+            except ValueError:
+                continue
+        if not isinstance(attrs, dict):
+            continue
+        body = attrs.get(ERROR_BODY_ATTR)
+        if isinstance(body, str) and body:
+            bodies[event_id] = body
+    return bodies
 
 
 def _throughput_tps(row: GatewayUsageEventORM, *, is_stream: bool) -> float | None:
@@ -104,6 +139,8 @@ def _log_page_items(
     ) = _model_reference_maps(session)
     # Ticket 04: one grouped request_attempts read for the whole page (never N+1).
     attempts_by_key = attempt_summaries(session, [row.correlation_key for row in rows])
+    # 票 175：上游错误体只对失败行有意义，按页一次性取（附件表另一次查询）。
+    bodies = error_bodies(session, [row.event_id for row in rows if (row.http_status or 0) >= 400])
     items = []
     for row in rows:
         public_id = public_ids_by_name.get(row.public_model, "")
@@ -122,6 +159,7 @@ def _log_page_items(
                 provider_name=upstream_names_by_id.get(
                     provider_base_id(row.upstream_name or ""), ""
                 ),
+                upstream_error_body=bodies.get(row.event_id, ""),
             )
         )
     return items
@@ -138,12 +176,15 @@ def log_item(
     currency: str,
     attempts: AttemptChainSummary | None = None,
     provider_name: str = "",
+    upstream_error_body: str = "",
 ) -> dict:
     """One record as the UI consumes it; the drawer reuses this exact shape.
 
-    Every fact is a neutral column (ADR-029): requested model, streaming,
-    error text and the payload flag were normalized by the adapter at ingest,
-    so nothing here reads the raw diagnostic attachment.
+    Every product fact is a neutral column (ADR-029): requested model, streaming,
+    error text and the payload flag were normalized by the adapter at ingest.
+    The one exception is the upstream error body (ticket 175): it rides the
+    diagnostic attachment (no new table), so the caller batch-loads it and hands
+    the decoded text in here.
     """
     user_id, user_name, api_key_label = identity
     stream = log_facts.stream_verdict(row)
@@ -203,6 +244,8 @@ def log_item(
         "result_kind": result_kind,
         "has_payload": bool(row.has_payload),
         "error": error,
+        # 票 175：上游返回了什么（脱敏、截断到 8 KB 的明文）；空串表示没取到。
+        "upstream_error_body": upstream_error_body,
         "attempts_count": attempts.count if attempts is not None else 0,
         "has_attempts": attempts is not None and attempts.count > 0,
         "last_failure_status": failure.status_code if failure is not None else None,
@@ -244,6 +287,9 @@ class LogPage:
     items: list[dict]
     count: CappedCount
     has_more: bool
+    # The status control's numbers ride on the page (ticket 147): in the default
+    # view they share the page's own count instead of a second 10,001-row walk.
+    status_counts: LogStatusCounts | None = None
 
 
 def search_logs(
@@ -294,6 +340,16 @@ def search_logs(
     )
     # Usage events are the reference big table: count stops at TOTAL_CAP.
     count = capped_count(session, count_stmt)
+    # Ticket 147: unless the request itself carries a status/result condition,
+    # the list's clauses ARE the counts view's base clauses, so the status
+    # control is measured from this one count. A request that does carry one has
+    # two legitimate bases (its own total and the "only this option" numbers), so
+    # the dimension-dropped count runs there and only there.
+    status_counts = (
+        _status_counts(session, clauses, needs_identity, count)
+        if not parsed.statuses and not parsed.result_kinds and has_error is None
+        else status_filter_counts(session, principal, query=query, from_ms=from_ms, to_ms=to_ms)
+    )
     page_stmt = _log_join(select(GatewayUsageEventORM), identity=needs_identity)
     # Python's stable sort reverses only the primary key: rows tying on it keep
     # the v1 baseline order (started_at desc, event_id desc). Money/token sorts
@@ -315,7 +371,12 @@ def search_logs(
             GatewayUsageEventORM.event_id.desc(),
         )
     rows, has_more = fetch_page(session, page_stmt, limit=limit, offset=off)
-    return LogPage(items=_log_page_items(session, rows), count=count, has_more=has_more)
+    return LogPage(
+        items=_log_page_items(session, rows),
+        count=count,
+        has_more=has_more,
+        status_counts=status_counts,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,7 +432,16 @@ def status_filter_counts(
     count_stmt = _log_join(select(GatewayUsageEventORM.event_id), identity=needs_identity).where(
         *clauses
     )
-    count = capped_count(session, count_stmt)
+    return _status_counts(session, clauses, needs_identity, capped_count(session, count_stmt))
+
+
+def _status_counts(
+    session: Session,
+    clauses: list,
+    needs_identity: bool,
+    count: CappedCount,
+) -> LogStatusCounts | None:
+    """One row of per-option sums over the clauses, plus the base total that measured them."""
     if count.capped:
         return None
     http_status = func.coalesce(GatewayUsageEventORM.http_status, 0)

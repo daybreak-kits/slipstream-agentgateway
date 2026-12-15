@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { resolvePasswordChangeMode, validatePasswordChange } from "./password-change";
+import {
+  PASSWORD_ACTION_LABELS,
+  resolvePasswordChangeMode,
+  validatePasswordChange,
+} from "./password-change";
 
 describe("validatePasswordChange", () => {
   it("self 需要旧密码并校验新密码", () => {
@@ -64,6 +69,24 @@ describe("validatePasswordChange", () => {
         confirmPassword: "samepass-1",
       }),
     ).toBe("新密码不能与旧密码相同");
+  });
+});
+
+describe("PASSWORD_ACTION_LABELS", () => {
+  it("自己的改密叫「改密」，重置他人密码叫「重置密码」（票 157）", () => {
+    expect(PASSWORD_ACTION_LABELS.self).toBe("改密");
+    expect(PASSWORD_ACTION_LABELS.descendant).toBe("重置密码");
+  });
+
+  it("两种动作不同名：同一个词不能既指自助改密又指重置他人密码", () => {
+    expect(PASSWORD_ACTION_LABELS.self).not.toBe(PASSWORD_ACTION_LABELS.descendant);
+  });
+
+  it("用户表行内按钮按模式取名字，不再固定写「改密」（票 157）", () => {
+    const source = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(/\{PASSWORD_ACTION_LABELS\[passwordMode\]\}/);
+    // 固定文案会让「重置他人密码」显示成「改密」，正是本票要修的缺陷。
+    expect(source).not.toMatch(/^\s*改密$/m);
   });
 });
 

@@ -671,4 +671,7 @@ def test_sql_search_matches_v1(case, engine_and_sessionmaker):
         expected = _legacy_search(session, **case)
     response = browser.get("/api/v1/logs", params={"page_size": 25, **case})
     assert response.status_code == 200, response.text
-    assert response.json() == expected
+    payload = response.json()
+    # 票 147 让列表响应顺带返回状态计数；对等性只比搜索本身，计数另有 test_logs_filter_counts。
+    payload.pop("filter_counts", None)
+    assert payload == expected

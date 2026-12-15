@@ -39,6 +39,8 @@ const ROW: LogRow = {
   has_error: false,
   has_payload: true,
   error: "",
+  // 票 175 的契约新增字段：失败请求的上游响应内容（成功行为空串）。
+  upstream_error_body: "",
   attempts_count: 1,
   has_attempts: false,
   last_failure_status: null,
@@ -239,5 +241,19 @@ describe("默认露出 6 列，次要列收进列设置（规范 6.7 / W13 票 1
   it("被列设置隐藏的列不再渲染", () => {
     stubLocalStorage({ "slipstream.cols.logs.v2": JSON.stringify(["throughput"]) });
     expect(renderTable()).not.toContain("输出速度");
+  });
+});
+
+describe("行操作在窄屏收成图标（规范 7.11 / 14.2，票 163）", () => {
+  it("操作列走 ui/action-button：文字在 lg 以下收起，可访问名点名到具体那一行", () => {
+    const html = renderCell("actions");
+    // 可访问名：收成图标后读屏与自动化仍能点到具体行（规范 7.2 / 15.4）。
+    expect(html).toContain('aria-label="查看 evt_1 详情"');
+    const label = html.match(/<span class="([^"]*)">详情<\/span>/);
+    expect(label, "文字仍留在 DOM 里，只由断点决定是否可见").not.toBeNull();
+    expect(label?.[1]).toContain("hidden");
+    expect(label?.[1]).toContain("lg:inline");
+    // 640 至 1023 那一档也要收（票 163 的缺口），所以不能是 sm 档的字面量。
+    expect(label?.[1]).not.toContain("sm:inline");
   });
 });

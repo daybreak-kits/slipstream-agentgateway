@@ -7,6 +7,12 @@ export const BALANCE_INSUFFICIENT_MICRO = 10_000;
 
 export const BALANCE_SHORTAGE_LABEL = "余额不足，调用已停";
 
+/**
+ * 行内按钮名（规范 9.4，票 157）：差额可正可负地改余额是「调账」，
+ * 与「充值」是两件事（按钮原来叫「余额」，读起来像只读数字）。
+ */
+export const BALANCE_ADJUST_ACTION_LABEL = "调账";
+
 export const BALANCE_SHORTAGE_HINT = "这个用户的连接密钥要等充值后才能调用。";
 
 export function isBalanceInsufficient(balanceMicro: number | null | undefined): boolean {

@@ -284,11 +284,11 @@ export function ModelsTable<T>({
           onChange={(event) => onSearchInput(event.target.value)}
           placeholder={server?.searchPlaceholder ?? searchPlaceholder}
           aria-label="搜索"
-          className="h-8 w-56"
+          className="w-56"
         />
         {typeFilter ? (
           <Select value={typeFilter.value} onValueChange={typeFilter.onChange}>
-            <SelectTrigger aria-label="按类型筛选" className="h-8 w-40">
+            <SelectTrigger aria-label="按类型筛选" className="w-40">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -306,7 +306,7 @@ export function ModelsTable<T>({
           {toolbarEnd}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="secondary" size="sm" aria-label="列设置">
+              <Button variant="secondary" aria-label="列设置">
                 <Settings2 className="h-3.5 w-3.5" /> 列设置
               </Button>
             </DropdownMenuTrigger>

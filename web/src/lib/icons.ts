@@ -84,7 +84,7 @@ export const ACTION_ICONS = {
   issueKey: KeyRound,
   /** 充值 */
   recharge: Wallet,
-  /** 调整余额（差额可正可负，区别于充值 Wallet） */
+  /** 调账（差额可正可负，区别于充值 Wallet） */
   adjustBalance: Coins,
   /** 新建用户 */
   addUser: UserPlus,

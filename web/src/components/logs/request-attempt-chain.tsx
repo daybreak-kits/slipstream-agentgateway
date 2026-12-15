@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import type { LogAttemptOut } from "@/generated/contract";
 import { fmtSeconds } from "@/lib/format";
 
-import { attemptFailureSummary } from "./error-summary";
+import { attemptFailureSummary, upstreamBodySummary, upstreamBodyText } from "./error-summary";
 import { statusTone } from "./format";
 import {
   attemptResultKind,
@@ -84,12 +84,18 @@ export function RequestAttemptChain({
   attempts,
   totalDurationMs,
   resultKind,
+  upstreamErrorBody,
 }: {
   attempts: LogAttemptOut[];
   /** 行总耗时；缺省时用各次尝试耗时之和。 */
   totalDurationMs?: number;
   /** 请求级结果分类（日志行的 result_kind）：链头显示，空串不显示。 */
   resultKind?: string | null;
+  /**
+   * 票 175：这次请求拿到的上游错误响应内容。给了（含空串）才显示，空串写缺失文案；
+   * 不给表示调用方另有全文出口（详情抽屉自己那一块），链里不重复。
+   */
+  upstreamErrorBody?: string | null;
 }) {
   if (attempts.length === 0) return <NoChainRecord />;
   const totalMs =
@@ -117,6 +123,8 @@ export function RequestAttemptChain({
       <ol className="space-y-1">
         {attempts.map((attempt) => {
           const failed = attemptFailed(attempt);
+          // 票 175：上游响应内容只在失败轮露，折叠行给一段摘要，展开区给全文。
+          const bodySummary = failed ? upstreamBodySummary(upstreamErrorBody) : "";
           const upstreamLabel = attemptUpstreamLabel(attempt);
           const attemptKind = attemptResultKind(attempt);
           const row = (
@@ -154,6 +162,16 @@ export function RequestAttemptChain({
                   {attempt.error_message || attemptErrorSummary(attempt)}
                 </span>
               ) : null}
+              {failed && bodySummary ? (
+                // 票 175：折叠行带一段上游响应内容，长度沿用摘要上限，全文在展开区。
+                <span
+                  className="min-w-0 max-w-64 truncate text-body"
+                  data-slot="attempt-upstream-body"
+                  title={upstreamBodyText(upstreamErrorBody)}
+                >
+                  {"上游响应：" + bodySummary}
+                </span>
+              ) : null}
               <span className="ml-auto tnum text-body">{fmtSeconds(attempt.duration_ms ?? 0)}</span>
             </>
           );
@@ -188,6 +206,14 @@ export function RequestAttemptChain({
                       {"错误：" +
                         (attempt.error_message || attemptErrorSummary(attempt) || "未记录错误详情")}
                     </p>
+                    {upstreamErrorBody !== undefined ? (
+                      <p
+                        className="mt-1 whitespace-pre-wrap break-all font-mono text-2xs text-body"
+                        data-slot="attempt-upstream-body-full"
+                      >
+                        {"上游响应：" + upstreamBodyText(upstreamErrorBody)}
+                      </p>
+                    ) : null}
                     <p className="mt-1 break-all font-mono text-2xs text-faint">
                       {"上游 ID：" + (attempt.upstream_id || "-")}
                     </p>
@@ -226,11 +252,14 @@ export function RequestAttemptChainPopover({
   attemptsCount,
   totalDurationMs,
   resultKind,
+  upstreamErrorBody,
 }: {
   eventId: string;
   attemptsCount: number;
   totalDurationMs?: number;
   resultKind?: string | null;
+  /** 票 175：列表行没有别的全文出口，上游响应内容随链一起给。 */
+  upstreamErrorBody?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const attemptsQuery = useLogAttempts(eventId, open);
@@ -276,6 +305,7 @@ export function RequestAttemptChainPopover({
             attempts={attempts}
             totalDurationMs={totalDurationMs}
             resultKind={resultKind}
+            upstreamErrorBody={upstreamErrorBody}
           />
         )}
       </PopoverContent>

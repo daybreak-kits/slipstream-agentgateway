@@ -76,7 +76,6 @@ export function PageToolbar({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
           className="lg:hidden"
           aria-expanded={open}
           aria-controls={bodyId}

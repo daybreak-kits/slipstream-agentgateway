@@ -304,7 +304,7 @@ def test_the_has_error_field_uses_the_same_predicate_as_the_filter(client, engin
     assert set(_items(client, {"has_error": "false"})) == set(items) - failed_ids
 
     # 状态下拉的失败/成功计数与同一个谓词一致（票 103 的计数）。
-    counts = client.get("/api/v1/logs/filter-counts").json()["groups"][0]["counts"]
+    counts = client.get("/api/v1/logs").json()["filter_counts"]["groups"][0]["counts"]
     assert counts[FILTER_COUNT_ALL_KEY] == len(items)
     assert counts["error"] == len(failed_ids)
     assert counts["ok"] == len(items) - len(failed_ids)

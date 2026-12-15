@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
+
+import { BALANCE_ADJUST_ACTION_LABEL } from "./balance";
 
 interface BalanceAdjustDialogProps {
   userName: string;
@@ -25,7 +28,7 @@ interface BalanceAdjustDialogProps {
   submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
-  onSubmit: (values: { deltaMicro: number; note: string }) => void;
+  onSubmit: (values: { deltaMicro: number; note: string; idempotencyKey: string }) => void;
 }
 
 /** 输入带符号金额（元），折成带符号 micro；非法输入回 null（$、¥ 前缀由 format 负责剥）。 */
@@ -40,8 +43,8 @@ function parseSignedYuanToMicro(input: string): number | null {
 }
 
 /**
- * 调整余额（POST /api/v1/users/{id}/balance/adjust）：delta 可正可负，写入账本；
- * 与充值（只进不出）分开，用于纠错/回收等场景。
+ * 调账（POST /api/v1/users/{id}/balance/adjust）：delta 可正可负，写入账本；
+ * 与充值（只进不出）分开，用于纠错/回收等场景。界面名统一「调账」（票 157）。
  */
 export function BalanceAdjustDialog({
   userName,
@@ -55,6 +58,8 @@ export function BalanceAdjustDialog({
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  /** 每次打开算新的一轮：同一个金额重开弹框是另一笔调整，不能复用上一轮的键。 */
+  const [round, setRound] = useState(0);
   // 票 140：扣减（负数）会把余额扣成负数，提交前先确认。
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -63,6 +68,7 @@ export function BalanceAdjustDialog({
     setDelta("");
     setNote("");
     setTouched(false);
+    setRound((previous) => previous + 1);
   }, [open, userName]);
 
   const deltaMicro = parseSignedYuanToMicro(delta);
@@ -72,8 +78,11 @@ export function BalanceAdjustDialog({
   const guard = useDialogDraftGuard({
     dirty: delta !== "" || note !== "",
     onClose,
-    description: "调整余额弹框里已填的金额与备注不会提交，关闭后将丢失。",
+    description: "调账弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
+
+  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
+  const idempotencyKey = useIdempotencyKey(round + "|" + deltaMicro + "|" + note.trim());
 
   const submit = () => {
     setTouched(true);
@@ -82,7 +91,7 @@ export function BalanceAdjustDialog({
       setConfirmOpen(true);
       return;
     }
-    onSubmit({ deltaMicro, note: note.trim() });
+    onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
   };
 
   return (
@@ -99,7 +108,7 @@ export function BalanceAdjustDialog({
           submitDisabled={pending || submitLocked}
         >
           <DialogHeader>
-            <DialogTitle>调整余额 · {userName}</DialogTitle>
+            <DialogTitle>{BALANCE_ADJUST_ACTION_LABEL} · {userName}</DialogTitle>
             <DialogDescription>
               输入带符号金额：正数入账、负数扣减；扣减可把余额变为负数。
             </DialogDescription>
@@ -171,7 +180,7 @@ export function BalanceAdjustDialog({
         destructive
         onConfirm={() => {
           if (deltaMicro === null || deltaMicro === 0) return;
-          onSubmit({ deltaMicro, note: note.trim() });
+          onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
         }}
       />
       {guard.confirmNode}

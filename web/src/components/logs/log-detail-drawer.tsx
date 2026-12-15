@@ -26,7 +26,7 @@ import { formatDateTime } from "@/lib/time";
 import type { IntervalTimezone } from "@/lib/time";
 
 import { upstreamLabel } from "./format";
-import { rowErrorText } from "./error-summary";
+import { rowErrorText, upstreamBodyText } from "./error-summary";
 import { LogStatusBadge } from "./log-status-badge";
 import { RequestAttemptChain } from "./request-attempt-chain";
 import { resultKindText } from "./result-kind";
@@ -202,6 +202,11 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
             </Alert>
           ) : null}
 
+          <UpstreamResponseSection
+            httpStatus={view.http_status}
+            body={view.upstream_error_body}
+          />
+
           <TraceChainSection
             eventId={view.event_id}
             hasAttempts={row.has_attempts}
@@ -347,6 +352,32 @@ function TraceChainSection({
         />
       )}
     </CollapsibleSection>
+  );
+}
+
+/**
+ * 票 175：失败请求的上游响应内容。独立成块，不挂在路由链上（单次失败的请求不渲染
+ * 路由链，链也会被首屏收起），取不到时写清「上游未返回响应内容」而不是留空。
+ * 正文由服务层从诊断附件取出并已脱敏、截断到 8 KB，前端只负责展示。
+ */
+export function UpstreamResponseSection({
+  httpStatus,
+  body,
+}: {
+  httpStatus?: number | null;
+  body?: string | null;
+}) {
+  if ((httpStatus ?? 0) < 400) return null;
+  return (
+    <section className="space-y-1" aria-label="上游响应">
+      <h3 className="text-xs font-medium text-title">上游响应</h3>
+      <p
+        className="whitespace-pre-wrap break-all rounded-md border border-border bg-surface-2 px-3 py-2 font-mono text-2xs text-body"
+        data-slot="upstream-error-body"
+      >
+        {upstreamBodyText(body)}
+      </p>
+    </section>
   );
 }
 

@@ -9,8 +9,14 @@ import { useDirtySource } from "@/lib/dirty-state";
  * 刷新/关闭、浏览器前进后退与程序化跳转统一由路由内的 DirtyNavigationGuard
  * （main.tsx）处理，顶栏读到的也是同一个标记。返回值保留（恒为 null）只是为了
  * 不改动调用点的渲染写法。
+ *
+ * allowWithin：分区级守卫在本页内部的地址前缀，同页其它页签照常切换（票 144）。
  */
-export function useDirtyGuard(dirty: boolean, description?: string): ReactNode {
-  useDirtySource(dirty, description);
+export function useDirtyGuard(
+  dirty: boolean,
+  description?: string,
+  allowWithin?: string,
+): ReactNode {
+  useDirtySource(dirty, description, allowWithin);
   return null;
 }

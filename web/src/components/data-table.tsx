@@ -444,7 +444,7 @@ export function DataTable<T>({
   const columnSettingsMenu = hasColumnSettings ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" size={columnSettingsPortal ? "md" : "sm"} aria-label="列设置">
+        <Button variant="secondary" aria-label="列设置">
           <Settings2 className="h-3.5 w-3.5" /> 列设置
         </Button>
       </DropdownMenuTrigger>

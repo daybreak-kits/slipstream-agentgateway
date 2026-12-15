@@ -13,10 +13,11 @@ acknowledgements, the role catalogue and the console session payloads.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from l05_service.settings_schema import Theme
 from l06_api.list_models import UserOut
+from l06_api.responses.common import BatchFailureOut
 
 
 class UserCreatedOut(UserOut):
@@ -35,6 +36,19 @@ class UserTreeOut(BaseModel):
     root_ids: list[str]
     total: int
     nodes: list[UserOut]
+
+
+class UserBatchResultOut(BaseModel):
+    """PATCH /api/v1/users/batch: 逐行回执（删除走整批预检，拒绝时是 409 而不是这个形状）。
+
+    changed 含「本来就是这个状态」的行：请求的终态已经成立，控制台可以照常报
+    「已启用 N 个」；failed 一行一条，message 就是单条动作会给出的那句话。
+    """
+
+    action: str
+    changed: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    failed: list[BatchFailureOut] = Field(default_factory=list)
 
 
 class UserDeletedOut(BaseModel):
@@ -149,6 +163,16 @@ class LoginOut(BaseModel):
 
     user: AuthUserOut
     expires_in: int
+
+
+class LoginNoticeOut(BaseModel):
+    """GET /api/v1/auth/login-notice: what the login page may warn about before login.
+
+    A boolean and nothing else: this answer is readable without a session, so it
+    must not carry a username, a password, or any deployment detail.
+    """
+
+    default_password: bool
 
 
 class LogoutOut(BaseModel):
