@@ -301,7 +301,7 @@ function SpendSection() {
         </p>
       </SettingsTile>
       {showCost && (
-        <SettingsTile title="成本" hint="近 30 天 · 上游成本（billing:cost）">
+        <SettingsTile title="成本" hint="近 30 天 · 上游成本（需成本查看权限）">
           <p className="tnum text-metric font-semibold text-title">
             {stats.cost_micro === null || stats.cost_micro === undefined
               ? "-"
@@ -342,8 +342,8 @@ function SpendSection() {
         className="md:col-span-3 xl:col-span-6"
       >
         <p className="text-2xs text-faint">
-          金额按整数 micro 记账（1 单位 = 1,000,000 micro），界面按报表币种保留两位小数。
-          成本与毛利字段只在具备 billing:cost 时由后端返回；无权限时接口里没有这些键。
+          金额按整数最小单位记账（1 个货币单位 = 1,000,000 最小单位），界面按报表币种保留两位小数。
+          成本与毛利只对有成本查看权限的账号返回；无权限时接口里没有这两个字段。
         </p>
       </SettingsTile>
     </SettingsGrid>

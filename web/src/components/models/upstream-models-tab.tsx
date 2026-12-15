@@ -38,6 +38,7 @@ import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
@@ -94,6 +95,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const typeValue = listState.filters.type;
   const status = listState.filters.status;
   const { offset, pageSize, sort } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const sortParam = serverSortParam(sort);
   // 状态命中数（票 103）：后端按状态分组、保留关键词与类型；与列表分开请求，不阻塞列表。
   const statusCounts = useFilterCounts({
@@ -546,6 +549,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         {ENABLE_SEMANTICS_NOTE}
       </p>
       <ModelsTable<UpstreamModel>
+        filterCount={activeTags.length}
         fill
         columns={columns}
         rows={rows}
@@ -556,6 +560,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
+        focusRow={(row) => row.id === focusId}
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}
