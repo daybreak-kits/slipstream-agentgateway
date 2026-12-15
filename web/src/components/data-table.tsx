@@ -31,6 +31,10 @@ import { SortIndicator } from "@/components/ui/sort-indicator";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import {
   ACTION_CELL_WRAPPER_CLASS,
+  FOCUSED_ROW_CLASS,
+  FOCUSED_ROW_SELECTOR,
+  FOCUSED_ROW_STYLE,
+  focusedRowProps,
   rowToneClass,
   rowToneTrStyle,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
@@ -232,6 +236,9 @@ interface DataTableProps<T> {
   /** W6 ticket 10（user story 41/43）：行状态底色（neutral=关闭微灰 / warning=冷却微黄 /
    * danger=失败浅红，票 61），冻结列经 --row-bg 同步着色。 */
   rowTone?: (row: T) => TableRowTone | undefined;
+  /** 票 153：定位行判据。页面把地址里的 ?focus=<id> 变成行判据，命中的行标色并滚进可视区；
+   * 当前页没有命中时在表头上方说明「不在当前页」（只有传了本参数才出现，其它页面不变）。 */
+  focusRow?: (row: T) => boolean;
   /** W8 t03：固定列宽布局（table-fixed）。列定义用 meta.width 声明宽度，操作列按钮固定最小宽度，
    * 单元格内容/状态变化不再改变列宽；不传保持原 auto 布局（页面行为不变）。 */
   layout?: "auto" | "fixed";
@@ -266,12 +273,15 @@ export function DataTable<T>({
   columnSettingsPortal,
   closedLast,
   rowTone,
+  focusRow,
   layout = "auto",
   rowHeight = "default",
   fill = false,
 }: DataTableProps<T>) {
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
+  /** 表体滚动区：定位行按地址滚进它里面（不按 document 找，避免多表页面串行）。 */
+  const rootRef = useRef<HTMLDivElement>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
@@ -412,6 +422,18 @@ export function DataTable<T>({
     }
     setColumnSettingsHost(document.getElementById(columnSettingsPortal));
   }, [columnSettingsPortal]);
+  // 票 153：地址带着 ?focus=<id> 时，把命中的行滚进表体可视区（表体自己就是滚动容器）。
+  // 只看当前页的渲染行：翻页/筛选把定位行挡在外面时，「不在当前页」才是准确说法。
+  const focusedRowPresent = table
+    .getRowModel()
+    .rows.some((row) => focusRow?.(row.original) === true);
+  useEffect(() => {
+    if (!focusedRowPresent) return;
+    rootRef.current?.querySelector<HTMLElement>(FOCUSED_ROW_SELECTOR)?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [focusedRowPresent, data]);
+
   const hasColumnSettings = storageKey !== undefined && hideableColumns.length > 0;
   /** 列设置菜单：就地渲染与 portal 挂载用同一份，行为（持久化键、菜单项、恢复默认）只有一套。 */
   const columnSettingsMenu = hasColumnSettings ? (
@@ -440,7 +462,7 @@ export function DataTable<T>({
   ) : null;
 
   return (
-    <div className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
+    <div ref={rootRef} className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
       {showServerSearch ||
       serverToolbar !== undefined ||
       serverToolbarEnd !== undefined ||
@@ -479,6 +501,16 @@ export function DataTable<T>({
         : null}
       {/* 已选条件标签（规范 6.7）：紧贴结果上方，移除单个条件或全部清除都在标签行内完成。 */}
       {filterTags ?? null}
+      {/* 票 153：带了定位参数但当前页没有那条记录，说清为什么而不是让用户以为深链失效。 */}
+      {focusRow !== undefined &&
+      !loading &&
+      !error &&
+      table.getRowModel().rows.length > 0 &&
+      !focusedRowPresent ? (
+        <p className="text-2xs text-faint">
+          定位的记录不在当前页：可能被筛选、翻页或时间窗挡住，调整筛选后再试。
+        </p>
+      ) : null}
       {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：滚动区高度自适应视口（起步公式 17rem），
           不设最小高度——数据少时表格随内容收缩，不整块留白；表头在该容器内吸顶。
           票 80 填满模式：不再用 table-responsive 的 max-height，改由 flex-1 min-h-0
@@ -578,15 +610,18 @@ export function DataTable<T>({
             ) : (
               table.getRowModel().rows.map((row) => {
                 const tone = rowTone?.(row.original);
+                // 票 153：定位行盖过行状态色——定位是这一次的意图，状态还在状态列里。
+                const focused = focusRow?.(row.original) === true;
                 return (
                   <TR
                     key={row.id}
+                    {...focusedRowProps(focused)}
                     className={cn(
                       onRowClick ? "cursor-pointer" : undefined,
-                      rowToneClass(tone),
+                      focused ? FOCUSED_ROW_CLASS : rowToneClass(tone),
                       twoLine && TWO_LINE_ROW_CLASS,
                     )}
-                    style={rowToneTrStyle(tone)}
+                    style={focused ? FOCUSED_ROW_STYLE : rowToneTrStyle(tone)}
                     onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   >
                     {row.getVisibleCells().map((cell) => {

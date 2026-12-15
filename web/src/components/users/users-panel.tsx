@@ -19,6 +19,7 @@ import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UserTreeNode } from "@/types";
@@ -148,6 +149,8 @@ export function UsersPanel({
     sortableColumns: SORTABLE_COLUMNS,
   });
   const { filters, sort, offset, pageSize } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const roleFilter = filters.role === "" ? null : filters.role;
   const sortParam = serverSortParam(sort);
   const listQuery = useQuery({
@@ -660,6 +663,7 @@ export function UsersPanel({
           fill
           columns={columns}
           data={data}
+          focusRow={(row) => row.id === focusId}
           loading={isList ? listQuery.isPending : loading}
           error={isList && listQuery.isError ? (listQuery.error as Error).message : undefined}
           onRetry={isList ? () => void listQuery.refetch() : undefined}
