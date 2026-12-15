@@ -625,7 +625,19 @@ async function assertNotificationCenterNarrow(page) {
     next_offset: null,
     unread_count: 1,
   };
+  // 票146：面板关着只该请求 /notifications/count，列表 GET 要到点开才发。两条路分开拦，
+  // 否则 count 会拿到列表信封（解析不出 unread_ids），且无法断言「关闭时不拉列表」。
+  const listRequests = [];
   await page.route("**/api/v1/notifications**", async (route) => {
+    if (route.request().url().includes("/api/v1/notifications/count")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ unread_count: 1, unread_ids: ["matrix-notification-1"] }),
+      });
+      return;
+    }
+    listRequests.push(route.request().url());
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -644,6 +656,13 @@ async function assertNotificationCenterNarrow(page) {
   try {
   const bell = page.getByRole("button", { name: /^通知/ });
   assert(await visible(bell), "375 下通知按钮不可见");
+  // 刷新完、面板还没开：列表一次都不该拉（票146 的「打开才拉」）。
+  assert(listRequests.length === 0, "面板关闭时仍在拉通知列表：" + listRequests.join("、"));
+  // 徽章数字来自 count 路由，口径与列表一致：刷新后首屏就该显示未读 1。
+  assert(
+    (await bell.getAttribute("aria-label")) === "通知，未读 1 条",
+    "关闭状态的徽章没吃 count 的未读数：" + (await bell.getAttribute("aria-label")),
+  );
   await bell.click();
   const panel = page.locator('[data-slot="notification-panel"]');
   await panel.waitFor({ state: "visible", timeout: 3000 });
@@ -663,6 +682,14 @@ async function assertNotificationCenterNarrow(page) {
   assert(scrollWidth <= 375, "面板打开后页面横向溢出：scrollWidth=" + scrollWidth);
 
   const row = page.locator('[data-slot="notification-row"]').first();
+  // 列表是点开后才请求的，所以要等它回来，不能指望面板一出现行就在。
+  await row.waitFor({ state: "visible", timeout: 5000 });
+  assert(listRequests.length === 1, "点开面板应当正好拉一次列表：" + listRequests.join("、"));
+  assert(
+    listRequests[0].includes("page_size=50"),
+    "列表请求没有降到 50 条：" + listRequests[0],
+  );
+  assert(!listRequests[0].includes("page_size=200"), "列表请求仍是 200 条：" + listRequests[0]);
   const rowTitle = row.locator('[data-slot="notification-title"]');
   const rowTime = row.locator('[data-slot="notification-time"]');
   const rowDesc = row.locator('[data-slot="notification-desc"]');

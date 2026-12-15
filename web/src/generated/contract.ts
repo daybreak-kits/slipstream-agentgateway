@@ -1000,6 +1000,11 @@ export interface MySpendOut {
   by_model: SpendDimensionOut[];
 }
 
+export interface NotificationCountOut {
+  unread_count: number;
+  unread_ids: string[];
+}
+
 export interface NotificationListOut {
   items: NotificationOut[];
   total: number;
