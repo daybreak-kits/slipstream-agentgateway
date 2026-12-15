@@ -30,6 +30,7 @@ from l06_api.responses.apikeys import (
     AuthMeOut,
     AuthUserOut,
     ChangePasswordOut,
+    LoginNoticeOut,
     LoginOut,
     LogoutOut,
     UserPreferencesOut,
@@ -66,6 +67,16 @@ class PreferencesIn(BaseModel):
 
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else ""
+
+
+@router.get("/api/v1/auth/login-notice", response_model=LoginNoticeOut)
+def login_notice(session: Session = Depends(session_of)) -> dict:
+    """Let the login page warn about a shipped default password before anyone logs in.
+
+    Readable without a session on purpose (the warning has to precede the form),
+    which is why the answer is one boolean: see EXEMPT_PATHS in auth_middleware.
+    """
+    return {"default_password": auth.any_admin_uses_default_password(session)}
 
 
 @router.post("/api/v1/auth/login", response_model=LoginOut)

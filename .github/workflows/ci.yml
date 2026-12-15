@@ -218,6 +218,9 @@ jobs:
       - name: Spec consistency (0.2 vs 0.6 priority chain)
         run: node ops/checks/spec_consistency.mjs
 
+      - name: List contract (paging total, single scroller, bulk actions)
+        run: node ops/checks/list_contract_gate.mjs
+
   # ---------------------------------------------------------------------------
   # 真实基座网关：下载钉住的 1.7.0 Linux 二进制并跑依赖二进制的测试。
   # 下载失败就让任务失败，不跳过；不做哈希校验（票 32 明确）。

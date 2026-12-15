@@ -11,6 +11,13 @@ export type { AdminIdentity, LoginOutcome } from "./control-plane/operations/aut
 
 import type { LoginOutcome } from "./control-plane/operations/auth";
 
+/** 登录页的免登录提示（票 150）：管理员是否仍在用出厂默认口令。 */
+export const LOGIN_NOTICE_QUERY_KEY = ["auth", "login-notice"] as const;
+
+export async function fetchLoginNotice(): Promise<{ default_password: boolean }> {
+  return controlPlane.auth.loginNotice();
+}
+
 /** 账号密码登录：成功后后端设置 httpOnly 会话 cookie，前端不再持有 token。 */
 export function loginAdmin(username: string, password: string): Promise<LoginOutcome> {
   return controlPlane.auth.login(username, password);
