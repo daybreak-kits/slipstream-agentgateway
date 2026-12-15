@@ -72,7 +72,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
   return (
     <ChartCard
       title="延迟分位"
-      subtitle={`${timeWindowLabel(window)} · 成对样本 ${fmtInt(data?.paired_samples ?? 0)} 条；每桶样本 < ${data?.min_samples ?? 5} 条时不出分位`}
+      subtitle={`${timeWindowLabel(window)} · 只统计 chat 类型的成对样本 ${fmtInt(data?.paired_samples ?? 0)} 条；每桶样本 < ${data?.min_samples ?? 5} 条时不出分位`}
       loading={loading}
       error={error}
       onRetry={onRetry}
@@ -146,7 +146,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
         })}
       </div>
       <p className="mt-3 text-2xs text-faint">
-        {`分位只统计 ttft > 0 且 duration > 0 的成对样本（共 ${fmtInt(data?.paired_samples ?? 0)} 条），避免把失败/空响应算进延迟`}
+        {`分位只统计 chat 类型的成对样本（ttft > 0 且 duration > 0，共 ${fmtInt(data?.paired_samples ?? 0)} 条）：embedding 与 rerank 不进任何分位，避免把快模型与失败/空响应算进延迟`}
       </p>
     </ChartCard>
   );
