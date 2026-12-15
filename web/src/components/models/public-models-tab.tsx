@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { toast } from "@/lib/notify";
@@ -18,7 +18,7 @@ import {
   autoGroupExpanded,
   autoGroupTitle,
   autoGroupVisible,
-  autoPageOffsets,
+  loadAutoGroupPages,
   publicModelsListQuery,
 } from "@/components/models/public-models-group";
 import { usePublicPrices } from "@/components/pricing/queries";
@@ -134,6 +134,8 @@ export function PublicModelsTab() {
     pages: 1,
   });
   const autoPages = autoPaging.key === autoQueryKey ? autoPaging.pages : 1;
+  const autoSearching = search.trim() !== "";
+  const autoExpanded = autoGroupExpanded(search, autoExpandedByUser);
   const autoListQuery = (offset: number) =>
     publicModelsListQuery({
       pageSize: AUTO_PAGE_SIZE,
@@ -144,26 +146,23 @@ export function PublicModelsTab() {
       enabled: enabledFilter,
     });
   const qAuto = useQuery({
-    queryKey: ["public-models", "auto", search, status, sortParam, autoPages],
+    // 展开与否决定取几行：折叠只取首页（total 供组标题计数），展开才取其余档位，
+    // 所以它也进 key——否则展开后拿到的仍是折叠时那一条缓存。
+    queryKey: ["public-models", "auto", search, status, sortParam, autoPages, autoExpanded],
     ...queryOptions.poll("standard", "list"),
-    queryFn: async () => {
-      // page_size 只接受 25/50/100/200（deps.page_params 会拒绝其它档位），
-      // 「加载更多」必须用 offset 逐页累加，不能把 page_size 乘大。
-      const first = await controlPlane.models.listPublicModels(autoListQuery(0));
-      const items = [...first.items];
-      for (const offset of autoPageOffsets(first.total, autoPages, AUTO_PAGE_SIZE)) {
-        if (offset === 0) continue;
-        const next = await controlPlane.models.listPublicModels(autoListQuery(offset));
-        if (next.items.length === 0) break;
-        items.push(...next.items);
-      }
-      return { items, total: first.total, total_capped: first.total_capped, next_offset: null };
-    },
+    // page_size 只接受 25/50/100/200（deps.page_params 会拒绝其它档位），
+    // 「加载更多」只能靠 offset 逐页累加，不能把 page_size 乘大；
+    // 各档位互不依赖，全部并发发出（票 148，见 loadAutoGroupPages）。
+    queryFn: () =>
+      loadAutoGroupPages(
+        autoPages,
+        AUTO_PAGE_SIZE,
+        (offset) => controlPlane.models.listPublicModels(autoListQuery(offset)),
+        autoExpanded,
+      ),
   });
   const autoRows = qAuto.data?.items ?? [];
   const autoCount = qAuto.data?.total ?? 0;
-  const autoSearching = search.trim() !== "";
-  const autoExpanded = autoGroupExpanded(search, autoExpandedByUser);
   // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）；
   // 票 53 后端补口：只按当前页 id 取价，不再整包拉全量。
   const qPrices = usePublicPrices(
@@ -191,16 +190,6 @@ export function PublicModelsTab() {
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
-  const toggleRow = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
@@ -210,253 +199,280 @@ export function PublicModelsTab() {
     onError: (error) => announceSaveFailed(error),
   });
 
-  const openEditor = (row: PublicModel) => navigate("/models/public/" + row.id);
+  const openEditor = useCallback(
+    (row: PublicModel) => navigate("/models/public/" + row.id),
+    [navigate],
+  );
 
   // 行内动作（主表操作列与自动注册组共用一份）：复制公开名 + 编辑 + 关闭/启用 + 删除。
   // ADR-025：编辑+成员合并为整页编辑器入口；启停按钮的颜色/图标/文字已经表达状态（票82 不加徽章）。
-  const publicModelActions = (row: PublicModel) => {
-    // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
-    const deleting = del.isPending && del.variables === row.id;
-    return (
-      <div className="flex gap-1">
-        <ActionButton
-          action="copy"
-          size="sm"
-          aria-label={"复制公开名 " + row.name}
-          title="复制公开名"
-          onClick={() => void copyText(row.name)}
-        >
-          复制
-        </ActionButton>
-        <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
-          编辑
-        </ActionButton>
-        {row.enabled ? (
+  const publicModelActions = useCallback(
+    (row: PublicModel) => {
+      // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+      const deleting = del.isPending && del.variables === row.id;
+      return (
+        <div className="flex gap-1">
           <ActionButton
-            action="disable"
+            action="copy"
             size="sm"
-            onClick={() =>
-              availability.mutate({
-                id: row.id,
-                action: "disable",
-                ...(row.version !== undefined ? { version: row.version } : {}),
-              })
-            }
+            aria-label={"复制公开名 " + row.name}
+            title="复制公开名"
+            onClick={() => void copyText(row.name)}
           >
-            关闭
+            复制
           </ActionButton>
-        ) : (
-          <ActionButton
-            action="enable"
-            size="sm"
-            onClick={() =>
-              availability.mutate({
-                id: row.id,
-                action: "enable",
-                ...(row.version !== undefined ? { version: row.version } : {}),
-              })
-            }
-          >
-            启用
+          <ActionButton action="edit" size="sm" onClick={() => openEditor(row)}>
+            编辑
           </ActionButton>
-        )}
-        <ActionButton
-          action="delete"
-          size="sm"
-          disabled={deleting}
-          title={pendingTitle(deleting)}
-          onClick={() => del.mutate(row.id)}
-        >
-          {pendingLabel(deleting, "删除")}
-        </ActionButton>
-      </div>
-    );
-  };
-
-  const selectColumn: ModelColumn<PublicModel> = {
-    key: "select",
-    label: "选择",
-    hideable: false,
-    width: "2.5rem",
-    header: (
-      <Checkbox
-        checked={allSelected ? true : someSelected ? "indeterminate" : false}
-        onCheckedChange={() => toggleAll()}
-        aria-label="全选当前列表"
-      />
-    ),
-    cell: (row) => (
-      <Checkbox
-        checked={selected.has(row.id)}
-        onCheckedChange={() => toggleRow(row.id)}
-        aria-label={"选择 " + row.name}
-      />
-    ),
-  };
-
-  const columns: ModelColumn<PublicModel>[] = [
-    ...(canWrite ? [selectColumn] : []),
-    {
-      key: "name",
-      label: "公开模型",
-      sortable: true,
-      // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
-      sticky: "left",
-      width: "13rem",
-      cell: (row) => (
-        <div className="min-w-0">
-          {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span
-              className="tnum min-w-0 max-w-56 truncate font-medium text-title"
-              title={row.name}
+          {row.enabled ? (
+            <ActionButton
+              action="disable"
+              size="sm"
+              onClick={() =>
+                availability.mutate({
+                  id: row.id,
+                  action: "disable",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })
+              }
             >
-              {row.name}
-            </span>
-            <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
-          </div>
-          <div className="truncate text-2xs text-faint" title={row.note || undefined}>
-            {row.note || "-"}
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "routing",
-      label: "策略",
-      // W8 票06：列里只留徽章；长解释进统一悬浮详情（hover/键盘/触屏三路可读），
-      // 不再用第二行说明撑高表格行。
-      cell: (row) => {
-        const routing = ROUTING_LABELS[asRoutingMode(row.routing_mode)];
-        return (
-          <HoverInfo
-            side="top"
-            align="start"
-            label={"策略说明：" + routing.label}
-            content={
-              <div className="space-y-1">
-                <div className="font-medium">{routing.label}</div>
-                <div>{routing.desc}</div>
-              </div>
-            }
+              关闭
+            </ActionButton>
+          ) : (
+            <ActionButton
+              action="enable"
+              size="sm"
+              onClick={() =>
+                availability.mutate({
+                  id: row.id,
+                  action: "enable",
+                  ...(row.version !== undefined ? { version: row.version } : {}),
+                })
+              }
+            >
+              启用
+            </ActionButton>
+          )}
+          <ActionButton
+            action="delete"
+            size="sm"
+            disabled={deleting}
+            title={pendingTitle(deleting)}
+            onClick={() => del.mutate(row.id)}
           >
-            <Badge tone="primary">{routing.label}</Badge>
-          </HoverInfo>
-        );
-      },
+            {pendingLabel(deleting, "删除")}
+          </ActionButton>
+        </div>
+      );
     },
-    {
-      key: "price",
-      label: "售价（入 / 出）",
-      width: "11rem",
-      numeric: true,
-      className: "whitespace-nowrap",
-      // W10 票44：售价来自公开模型派生价（public_models:read），不暴露成本/毛利。
-      cell: (row) => {
-        const price = priceByPublic.get(row.id);
-        if (!price || !price.available) return <span className="text-faint">-</span>;
-        return (
-          <div className="space-y-0.5 text-2sm">
-            <div>
-              <span className="mr-1.5 text-2xs text-faint">入</span>
-              {fmtPriceAmount(price.price_input_per_1m, price.currency)}
+    [availability.mutate, del.isPending, del.mutate, del.variables, openEditor],
+  );
+
+  const columns = useMemo<ModelColumn<PublicModel>[]>(() => {
+    const toggleRow = (id: string) => {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    };
+    const toggleAll = () =>
+      setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+    const selectColumn: ModelColumn<PublicModel> = {
+      key: "select",
+      label: "选择",
+      hideable: false,
+      width: "2.5rem",
+      header: (
+        <Checkbox
+          checked={allSelected ? true : someSelected ? "indeterminate" : false}
+          onCheckedChange={() => toggleAll()}
+          aria-label="全选当前列表"
+        />
+      ),
+      cell: (row) => (
+        <Checkbox
+          checked={selected.has(row.id)}
+          onCheckedChange={() => toggleRow(row.id)}
+          aria-label={"选择 " + row.name}
+        />
+      ),
+    };
+
+    return [
+      ...(canWrite ? [selectColumn] : []),
+      {
+        key: "name",
+        label: "公开模型",
+        sortable: true,
+        // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+        sticky: "left",
+        width: "13rem",
+        cell: (row) => (
+          <div className="min-w-0">
+            {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="tnum min-w-0 max-w-56 truncate font-medium text-title"
+                title={row.name}
+              >
+                {row.name}
+              </span>
+              <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
             </div>
-            <div>
-              <span className="mr-1.5 text-2xs text-faint">出</span>
-              {fmtPriceAmount(price.price_output_per_1m, price.currency)}
+            <div className="truncate text-2xs text-faint" title={row.note || undefined}>
+              {row.note || "-"}
             </div>
           </div>
-        );
+        ),
       },
-    },
-    ...(canReadUpstreamModels
-      ? [
-          {
-            key: "members",
-            label: "成员",
-            numeric: true,
-            // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
-            cell: (row) => {
-              const targets = row.targets ?? [];
-              // 票 53：成员数用后端返回的 target_count，不用当前页 targets 的长度兜底。
-              const count = row.target_count ?? 0;
-              return (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 gap-1 px-1.5"
-                      aria-label={"查看 " + row.name + " 的成员"}
+      {
+        key: "routing",
+        label: "策略",
+        // W8 票06：列里只留徽章；长解释进统一悬浮详情（hover/键盘/触屏三路可读），
+        // 不再用第二行说明撑高表格行。
+        cell: (row) => {
+          const routing = ROUTING_LABELS[asRoutingMode(row.routing_mode)];
+          return (
+            <HoverInfo
+              side="top"
+              align="start"
+              label={"策略说明：" + routing.label}
+              content={
+                <div className="space-y-1">
+                  <div className="font-medium">{routing.label}</div>
+                  <div>{routing.desc}</div>
+                </div>
+              }
+            >
+              <Badge tone="primary">{routing.label}</Badge>
+            </HoverInfo>
+          );
+        },
+      },
+      {
+        key: "price",
+        label: "售价（入 / 出）",
+        width: "11rem",
+        numeric: true,
+        className: "whitespace-nowrap",
+        // W10 票44：售价来自公开模型派生价（public_models:read），不暴露成本/毛利。
+        cell: (row) => {
+          const price = priceByPublic.get(row.id);
+          if (!price || !price.available) return <span className="text-faint">-</span>;
+          return (
+            <div className="space-y-0.5 text-2sm">
+              <div>
+                <span className="mr-1.5 text-2xs text-faint">入</span>
+                {fmtPriceAmount(price.price_input_per_1m, price.currency)}
+              </div>
+              <div>
+                <span className="mr-1.5 text-2xs text-faint">出</span>
+                {fmtPriceAmount(price.price_output_per_1m, price.currency)}
+              </div>
+            </div>
+          );
+        },
+      },
+      ...(canReadUpstreamModels
+        ? [
+            {
+              key: "members",
+              label: "成员",
+              numeric: true,
+              // 只显示计数；点击图标查看成员明细，避免长模型名把列撑开。
+              cell: (row) => {
+                const targets = row.targets ?? [];
+                // 票 53：成员数用后端返回的 target_count，不用当前页 targets 的长度兜底。
+                const count = row.target_count ?? 0;
+                return (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-1.5"
+                        aria-label={"查看 " + row.name + " 的成员"}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <ACTION_ICONS.members className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="tnum">{fmtInt(count)}</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="end"
+                      className="w-80"
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <ACTION_ICONS.members className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="tnum">{fmtInt(count)}</span>
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    align="end"
-                    className="w-80"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <div className="mb-2 text-2sm font-medium text-title">成员 · {count}</div>
-                    {targets.length === 0 ? (
-                      <p className="text-2xs text-faint">暂无成员</p>
-                    ) : (
-                      <ul className="space-y-1.5">
-                        {targets.map((target) => (
-                          <li
-                            key={target.id}
-                            className="flex items-baseline justify-between gap-3 text-2sm"
-                          >
-                            {/* 票82：成员名按「上游名/模型名」显示（后端 ModelTargetOut 已分两段给出），
-                                长名截断后悬停看全；不按名字猜上游。 */}
-                            <span
-                              className="min-w-0 truncate text-body"
-                              title={memberChipLabel(
-                                target.upstream_name,
-                                target.upstream_model_name || target.upstream_model_id,
-                              )}
+                      <div className="mb-2 text-2sm font-medium text-title">成员 · {count}</div>
+                      {targets.length === 0 ? (
+                        <p className="text-2xs text-faint">暂无成员</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {targets.map((target) => (
+                            <li
+                              key={target.id}
+                              className="flex items-baseline justify-between gap-3 text-2sm"
                             >
-                              {memberChipLabel(
-                                target.upstream_name,
-                                target.upstream_model_name || target.upstream_model_id,
-                              )}
-                            </span>
-                            <span className="shrink-0 text-2xs text-faint">
-                              优先级 <span className="tnum">{target.priority}</span>
-                              {target.weight ? (
-                                <>
-                                  {" "}
-                                  · 权重 <span className="tnum">{target.weight}</span>
-                                </>
-                              ) : null}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </PopoverContent>
-                </Popover>
-              );
-            },
-          } as ModelColumn<PublicModel>,
-        ]
-      : []),
-    ...(canWrite
-      ? [
-          {
-            key: "actions",
-            label: "操作",
-            // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
-            sticky: "right",
-            hideable: false,
-            // 复制公开名（图标+短词）+ 编辑/关闭|启用/删除，与自动注册组的行内动作共用一份实现。
-            cell: (row: PublicModel) => publicModelActions(row),
-          } as ModelColumn<PublicModel>,
-        ]
-      : []),
-  ];
+                              {/* 票82：成员名按「上游名/模型名」显示（后端 ModelTargetOut 已分两段给出），
+                                长名截断后悬停看全；不按名字猜上游。 */}
+                              <span
+                                className="min-w-0 truncate text-body"
+                                title={memberChipLabel(
+                                  target.upstream_name,
+                                  target.upstream_model_name || target.upstream_model_id,
+                                )}
+                              >
+                                {memberChipLabel(
+                                  target.upstream_name,
+                                  target.upstream_model_name || target.upstream_model_id,
+                                )}
+                              </span>
+                              <span className="shrink-0 text-2xs text-faint">
+                                优先级 <span className="tnum">{target.priority}</span>
+                                {target.weight ? (
+                                  <>
+                                    {" "}
+                                    · 权重 <span className="tnum">{target.weight}</span>
+                                  </>
+                                ) : null}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </PopoverContent>
+                  </Popover>
+                );
+              },
+            } as ModelColumn<PublicModel>,
+          ]
+        : []),
+      ...(canWrite
+        ? [
+            {
+              key: "actions",
+              label: "操作",
+              // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
+              sticky: "right",
+              hideable: false,
+              // 复制公开名（图标+短词）+ 编辑/关闭|启用/删除，与自动注册组的行内动作共用一份实现。
+              cell: (row: PublicModel) => publicModelActions(row),
+            } as ModelColumn<PublicModel>,
+          ]
+        : []),
+    ];
+  }, [
+    allSelected,
+    canReadUpstreamModels,
+    canWrite,
+    priceByPublic,
+    publicModelActions,
+    rows,
+    selected,
+    someSelected,
+  ]);
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
     // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
@@ -598,7 +614,10 @@ export function PublicModelsTab() {
                 }
               : {
                   // 规范 6.7 / 11.3：筛选后为空要原样列出当前条件，并给清除筛选的出口。
-                  description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
+                  description: filterEmptyDescription(
+                    activeTags,
+                    "换个关键词，或清除筛选查看全部。",
+                  ),
                 }
           }
           onClearFilters={listState.clearFilters}
