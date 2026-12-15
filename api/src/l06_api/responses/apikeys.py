@@ -165,6 +165,16 @@ class LoginOut(BaseModel):
     expires_in: int
 
 
+class LoginNoticeOut(BaseModel):
+    """GET /api/v1/auth/login-notice: what the login page may warn about before login.
+
+    A boolean and nothing else: this answer is readable without a session, so it
+    must not carry a username, a password, or any deployment detail.
+    """
+
+    default_password: bool
+
+
 class LogoutOut(BaseModel):
     """POST /api/v1/auth/logout: idempotent acknowledgement."""
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, Monitor, Moon, Sun } from "lucide-react";
 import { toast } from "@/lib/notify";
@@ -8,13 +8,15 @@ import { useTheme, type Theme } from "@/lib/theme";
 
 import { Alert } from "@/components/ui/alert";
 import { BootstrapError } from "@/components/auth/bootstrap-error";
+import { LoginNotice } from "@/components/auth/login-notice";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { loginAdmin } from "@/lib/auth";
+import { LOGIN_NOTICE_QUERY_KEY, fetchLoginNotice, loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
-import { sessionEndedMessage } from "@/lib/session-expired";
+import { queryOptions } from "@/lib/query-options";
+import { SINGLE_SESSION_POLICY, sessionEndedMessage } from "@/lib/session-expired";
 import { cn } from "@/lib/utils";
 
 /** 只接受站内绝对路径，避免 ?next=//evil 造成开放重定向。 */
@@ -146,6 +148,13 @@ export function LoginPage() {
   const bootstrap = useBootstrap();
   // 票 145：会话失效被壳层送回来时带 session=expired，登录页说清原因（票 150 接手细化文案）。
   const sessionExpired = new URLSearchParams(location.search).get("session") === "expired";
+  // 票 150：默认口令提示来自免登录读口；读不到就不提示，登录本身不受影响。
+  const notice = useQuery({
+    queryKey: LOGIN_NOTICE_QUERY_KEY,
+    queryFn: fetchLoginNotice,
+    retry: false,
+    ...queryOptions.live(),
+  });
 
   if (bootstrap.data) return <Navigate to={next} replace />;
 
@@ -282,6 +291,7 @@ export function LoginPage() {
               </div>
             ) : (
               <>
+            <LoginNotice defaultPassword={notice.data?.default_password ?? null} />
             {sessionExpired ? (
               <Alert variant="warning" className="mb-4" data-slot="login-session-ended">
                 <span className="block text-sm leading-6">{sessionEndedMessage()}</span>
@@ -349,6 +359,12 @@ export function LoginPage() {
                 </div>
               </div>
             </form>
+            <p
+              data-slot="login-session-policy"
+              className="mt-3 text-center text-2xs leading-5 text-faint"
+            >
+              {SINGLE_SESSION_POLICY}
+            </p>
             <p
               data-slot="login-hint"
               title={LOGIN_HINT}
