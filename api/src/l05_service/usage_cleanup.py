@@ -26,7 +26,6 @@ is dropped from the queue only after a count proves no matching event is left.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -63,7 +62,6 @@ __all__ = [
     "cleanup_pending",
     "pending_scopes",
     "queue_event_cleanup",
-    "queue_many",
 ]
 
 
@@ -225,12 +223,3 @@ def cleanup_pending(
         session.commit()
     totals["scopes_left"] = len(left)
     return totals
-
-
-def queue_many(session: Session, scopes: Iterable[tuple[str, str, str]]) -> int:
-    """Queue several (column, value, label) scopes; returns how many were new."""
-    queued = 0
-    for column, value, label in scopes:
-        if queue_event_cleanup(session, column=column, value=value, label=label):
-            queued += 1
-    return queued

@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { controlPlane } from "@/lib/control-plane";
 import { toast } from "@/lib/notify";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 import {
   PASSWORD_MIN_LENGTH,
@@ -99,6 +100,13 @@ export function ChangePasswordDialog({
     onClose();
   };
 
+  // 票 144：填了任一密码框后，Esc、遮罩与「取消」都先问一句「放弃修改？」。
+  const guard = useDialogDraftGuard({
+    dirty: oldPassword !== "" || newPassword !== "" || confirmPassword !== "",
+    onClose: close,
+    description: "已输入的密码不会提交，关闭后将丢失。",
+  });
+
   const submit = () => {
     const error = validatePasswordChange({
       mode,
@@ -121,8 +129,7 @@ export function ChangePasswordDialog({
   // 其他框保持正常。文案本身由 validatePasswordChange 统一给（哪一步 + 为什么）。
   const oldInvalid = mode === "self" && formError !== null && oldPassword.trim() === "";
   const newInvalid =
-    formError !== null &&
-    (newPassword.length < PASSWORD_MIN_LENGTH || newPassword === oldPassword);
+    formError !== null && (newPassword.length < PASSWORD_MIN_LENGTH || newPassword === oldPassword);
   const confirmInvalid =
     formError !== null &&
     newPassword.length >= PASSWORD_MIN_LENGTH &&
@@ -130,116 +137,119 @@ export function ChangePasswordDialog({
     newPassword !== confirmPassword;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-    >
-      <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={save.isPending}>
-        <DialogHeader>
-          <DialogTitle>{mode === "self" ? "修改密码" : "设置新密码"}</DialogTitle>
-          <DialogDescription>
-            {mode === "self"
-              ? "验证旧密码后设置新密码（至少 " +
-                PASSWORD_MIN_LENGTH +
-                " 位）；保存后其他已登录会话全部吊销，当前会话保留。"
-              : "为「" +
-                userName +
-                "」设置新密码（至少 " +
-                PASSWORD_MIN_LENGTH +
-                " 位），不需要旧密码；保存后该账号的已有会话全部注销。"}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
+        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={save.isPending}>
+          <DialogHeader>
+            <DialogTitle>{mode === "self" ? "修改密码" : "设置新密码"}</DialogTitle>
+            <DialogDescription>
+              {mode === "self"
+                ? "验证旧密码后设置新密码（至少 " +
+                  PASSWORD_MIN_LENGTH +
+                  " 位）；保存后其他已登录会话全部吊销，当前会话保留。"
+                : "为「" +
+                  userName +
+                  "」设置新密码（至少 " +
+                  PASSWORD_MIN_LENGTH +
+                  " 位），不需要旧密码；保存后该账号的已有会话全部注销。"}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-3">
-          {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
-          <RequiredFieldsNote />
-          {formError !== null && (
-            <Alert variant="destructive" id="change-password-error">
-              <span>{formError}</span>
-            </Alert>
-          )}
+          <div className="space-y-3">
+            {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
+            <RequiredFieldsNote />
+            {formError !== null && (
+              <Alert variant="destructive" id="change-password-error">
+                <span>{formError}</span>
+              </Alert>
+            )}
 
-          {mode === "self" && (
+            {mode === "self" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="change-password-old">
+                  旧密码
+                  <RequiredMark className="ml-0.5" />
+                </Label>
+                <PasswordInput
+                  id="change-password-old"
+                  autoComplete="current-password"
+                  aria-invalid={oldInvalid ? true : undefined}
+                  aria-describedby={oldInvalid ? "change-password-error" : undefined}
+                  value={oldPassword}
+                  onChange={(event) => {
+                    setOldPassword(event.target.value);
+                    if (formError !== null) setFormError(null);
+                  }}
+                  disabled={save.isPending}
+                />
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <Label htmlFor="change-password-old">
-                旧密码
+              <Label htmlFor="change-password-new">
+                新密码
                 <RequiredMark className="ml-0.5" />
               </Label>
               <PasswordInput
-                id="change-password-old"
-                autoComplete="current-password"
-                aria-invalid={oldInvalid ? true : undefined}
-                aria-describedby={oldInvalid ? "change-password-error" : undefined}
-                value={oldPassword}
+                id="change-password-new"
+                autoComplete="new-password"
+                aria-invalid={newInvalid ? true : undefined}
+                aria-describedby={newInvalid ? "change-password-error" : undefined}
+                value={newPassword}
                 onChange={(event) => {
-                  setOldPassword(event.target.value);
+                  setNewPassword(event.target.value);
+                  if (formError !== null) setFormError(null);
+                }}
+                disabled={save.isPending}
+              />
+              <p className="text-2xs text-faint">
+                至少 {PASSWORD_MIN_LENGTH} 位；建议混合大小写、数字与符号。
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="change-password-confirm">
+                确认新密码
+                <RequiredMark className="ml-0.5" />
+              </Label>
+              <PasswordInput
+                id="change-password-confirm"
+                autoComplete="new-password"
+                aria-invalid={confirmInvalid ? true : undefined}
+                aria-describedby={confirmInvalid ? "change-password-error" : undefined}
+                value={confirmPassword}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
                   if (formError !== null) setFormError(null);
                 }}
                 disabled={save.isPending}
               />
             </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="change-password-new">
-              新密码
-              <RequiredMark className="ml-0.5" />
-            </Label>
-            <PasswordInput
-              id="change-password-new"
-              autoComplete="new-password"
-              aria-invalid={newInvalid ? true : undefined}
-              aria-describedby={newInvalid ? "change-password-error" : undefined}
-              value={newPassword}
-              onChange={(event) => {
-                setNewPassword(event.target.value);
-                if (formError !== null) setFormError(null);
-              }}
-              disabled={save.isPending}
-            />
-            <p className="text-2xs text-faint">
-              至少 {PASSWORD_MIN_LENGTH} 位；建议混合大小写、数字与符号。
-            </p>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="change-password-confirm">
-              确认新密码
-              <RequiredMark className="ml-0.5" />
-            </Label>
-            <PasswordInput
-              id="change-password-confirm"
-              autoComplete="new-password"
-              aria-invalid={confirmInvalid ? true : undefined}
-              aria-describedby={confirmInvalid ? "change-password-error" : undefined}
-              value={confirmPassword}
-              onChange={(event) => {
-                setConfirmPassword(event.target.value);
-                if (formError !== null) setFormError(null);
-              }}
-              disabled={save.isPending}
-            />
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="secondary" onClick={close} disabled={save.isPending}>
-            取消
-          </Button>
-          <Button
-            variant="primary"
-            onClick={submit}
-            loading={save.isPending}
-            loadingLabel="保存中…"
-            disabled={!filled}
-            title={filled ? undefined : "先填完这一页的密码输入框"}
-          >
-            保存新密码
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={save.isPending}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={submit}
+              loading={save.isPending}
+              loadingLabel="保存中…"
+              disabled={!filled}
+              title={filled ? undefined : "先填完这一页的密码输入框"}
+            >
+              保存新密码
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
+    </>
   );
 }

@@ -80,12 +80,19 @@ describe("命令面板动作组的权限过滤（规范 7.10）", () => {
     ).toContain("新建公开模型");
   });
 
-  it("登记上游模型只在能打开模型管理（public_models:read）时出现", () => {
+  it("登记上游模型跟着页面口径走：任一模型读权限 + 上游模型写（票 155）", () => {
+    // 光有写权限还是打不开 /models，所以不出现。
     expect(paletteActions(allow("upstream_models:write")).map((action) => action.label)).toEqual(
       [],
     );
+    // 页面能靠公开模型读或上游模型读打开，两种都该出现。
     expect(
       paletteActions(allow("public_models:read", "upstream_models:write")).map(
+        (action) => action.label,
+      ),
+    ).toEqual(["登记上游模型"]);
+    expect(
+      paletteActions(allow("upstream_models:read", "upstream_models:write")).map(
         (action) => action.label,
       ),
     ).toEqual(["登记上游模型"]);

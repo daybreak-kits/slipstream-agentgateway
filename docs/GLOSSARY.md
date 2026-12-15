@@ -160,7 +160,7 @@
 
 金额一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；货币 `currency` 取 CNY/USD，系统默认 USD，显示时折算成哪种货币见「报表币种」。按天汇总在查询时现算，没有预聚合的日表。
 
-表结构的三条规则（ADR-033）：别的表要引用的内容单独成表并声明外键，只跟着父行走、没有任何表引用的才放进父行的 JSON 列；每张表都要有读方；会增长的表都要有上限或保留期。重设计后共 17 张表：配置 9 张（`upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`），运行 6 张（`gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`），记录 2 张（`config_revisions`、`audit_logs`）。详见 ADR-033。
+表结构的三条规则（ADR-033）：别的表要引用的内容单独成表并声明外键，只跟着父行走、没有任何表引用的才放进父行的 JSON 列；每张表都要有读方；会增长的表都要有上限或保留期。重设计后共 17 张表：配置 9 张（`upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`），运行 6 张（`gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`），记录 2 张（`config_revisions`、`audit_logs`）。详见 ADR-033。票 172 改判后新增 `idempotency_keys`（运行组第 7 张，重要写的幂等键与第一次结果，保留 24 小时），现共 18 张表：配置 9 张、运行 7 张、记录 2 张；改判见 ADR-033 修订注记的改判段。
 
 
 ## 6. 下发

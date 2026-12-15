@@ -118,7 +118,7 @@ def _repository_alias_map(source: str, class_names: Iterable[str]) -> dict[str, 
 
     Top-level functions and assignments are the two ways business code touches
     a table through `l04_repo/repository.py`: a typed accessor such as
-    `get_job` or a CRUD binding such as `JOB_REPO`. The closure is transitive
+    `get_job` or a CRUD binding such as `UPSTREAM_REPO`. The closure is transitive
     so `job_state -> get_job` also counts as a hook.
     """
     names = set(class_names)

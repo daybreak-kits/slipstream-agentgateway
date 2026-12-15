@@ -17,6 +17,8 @@ _effective_position re-anchors the cursor when the log no longer supports it.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import os
@@ -26,6 +28,7 @@ from typing import Any
 
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.models import UsageAttemptFact, UsageEvent
+from l02_domain.redaction import redacted_body_prefix
 from l03_adapters.agentgateway.correlation import attempt_key
 from l03_adapters.agentgateway.providers import PROTOCOL_PROVIDER_NAMES
 from l03_adapters.spi import UsageCursor, UsagePage
@@ -271,6 +274,16 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
     keys = row.keys()
     raw = dict(row)
     attrs = _attributes_of(raw)
+    error_body = _error_body_prefix(attrs)
+    if ERROR_BODY_ATTR in attrs and isinstance(raw.get("attributes_json"), str):
+        # The diagnostic attachment keeps readable bytes only: redacted plain
+        # text in place of the base64 prefix, and no key at all on rows that
+        # captured nothing (successful responses render an empty string).
+        if error_body:
+            attrs[ERROR_BODY_ATTR] = error_body
+        else:
+            attrs.pop(ERROR_BODY_ATTR)
+        raw["attributes_json"] = json.dumps(attrs, ensure_ascii=False)
     requested_model = _requested_model(raw)
     request_model = _request_model(row)
     response_model = _response_model(row)
@@ -312,6 +325,7 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         http_method=str(attrs.get("http.method") or ""),
         user_agent_name=str(raw.get("user_agent_name") or attrs.get("user_agent.name") or ""),
         has_payload=bool(raw.get("has_payload")),
+        upstream_error_body=error_body,
         raw_json=json.dumps(raw, ensure_ascii=False, default=str),
         # Wire flags decide the streaming verdict; without any explicit signal the
         # verdict stays None and the system falls back to its own TTFT rule.
@@ -325,6 +339,38 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
         # try. 1.7 rows and rows without the access log degrade to no facts.
         attempt_facts=_attempt_facts(attrs),
     )
+
+
+#: Ticket 175: the rendered access-log expression captures the downstream body
+#: prefix here when the response is a 4xx/5xx (the gateway passes upstream error
+#: responses through unchanged, so the prefix *is* the upstream error body).
+ERROR_BODY_ATTR = "upstream_error_body"
+
+
+def _decode_wire_bytes(value: str) -> str:
+    """CEL `bytes` reach the SQLite log as base64; anything else is kept verbatim."""
+    try:
+        decoded = base64.b64decode(value, validate=True).decode("utf-8", "replace")
+    except (binascii.Error, ValueError):
+        return value
+    # A base64-looking plain-text body would decode into replacement characters;
+    # keep the wire text then instead of showing mojibake to an operator.
+    if "\ufffd" in decoded and "\ufffd" not in value:
+        return value
+    return decoded
+
+
+def _error_body_prefix(attrs: dict) -> str:
+    """The error body as text, redacted and cut to 8 KB (ticket 175).
+
+    Returns "" when the attribute is absent or empty (successful responses
+    render an empty string on purpose), so the caller can treat presence and
+    emptiness the same way.
+    """
+    value = attrs.get(ERROR_BODY_ATTR)
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    return redacted_body_prefix(_decode_wire_bytes(value))
 
 
 #: Mixed-form AG request logs carry the client-requested public model here; the

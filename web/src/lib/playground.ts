@@ -186,11 +186,17 @@ function isPlaygroundMessage(value: unknown): value is PlaygroundMessage {
   );
 }
 
-/** 落盘前的序列化：去掉「正在流式」这类临时状态，并截断到上限条数。 */
+/**
+ * 落盘前的序列化：去掉「正在流式」这类临时状态，并截断到上限条数。
+ *
+ * 在途的回复落盘时记为「已停止」（票 173）：流不会跨页面续传，再回来时它只能是
+ * 半截的已停止回复，不能显示成正常完成。
+ */
 export function serializePlaygroundHistory(messages: PlaygroundMessage[]): string {
-  const trimmed = messages.slice(-PLAYGROUND_HISTORY_LIMIT).map((message) => ({
-    ...message,
-    streaming: false,
-  }));
+  const trimmed = messages.slice(-PLAYGROUND_HISTORY_LIMIT).map((message) =>
+    message.streaming
+      ? { ...message, streaming: false, stopped: true }
+      : { ...message, streaming: false },
+  );
   return JSON.stringify(trimmed);
 }

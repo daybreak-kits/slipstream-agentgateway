@@ -3,7 +3,7 @@
  *
  * 页面不 import 本文件的传输层细节；只通过组合根（control-plane/index.ts）拿到
  * 一个 ControlPlane。本文件同时承载：
- *  - 请求管道（fetch、超时、401 跳登录、失败反馈：查询去重进通知中心 / 写操作 toast）；
+ *  - 请求管道（fetch、超时、401 广播会话失效、失败反馈：查询去重进通知中心 / 写操作 toast）；
  *  - 各领域操作的真实实现（URL/query/body 组装、响应信封归一）；
  *  - 展示用用户平台地址 API_BASE_LABEL。
  *
@@ -56,6 +56,8 @@ import type {
   UserTreeNode,
 } from "@/types";
 
+import { notifySessionEnded } from "@/lib/session-expired";
+
 import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiError } from "./errors";
 import type { ControlPlane } from "./operations";
 import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
@@ -66,6 +68,7 @@ import type {
   CreatedUser,
   DeleteUserResult,
   PasswordSetResult,
+  UserBatchResult,
   UsersOperations,
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
@@ -125,7 +128,6 @@ import type {
 import type {
   ClientKeyFilterCountsQuery,
   FilterCounts,
-  LogFilterCountsQuery,
   PublicModelFilterCountsQuery,
   UpstreamFilterCountsQuery,
   UpstreamModelFilterCountsQuery,
@@ -159,6 +161,8 @@ export interface HttpRequest {
   path: string;
   body?: unknown;
   options?: OperationOptions;
+  /** 票 172：重要写的幂等键，随请求头发给后端，重复提交只生效一次。 */
+  idempotencyKey?: string;
 }
 
 /**
@@ -214,14 +218,6 @@ export function reportNetworkFailure(title: string, description: string, isQuery
   pushErrorNotificationOnce({ title, description, dedupeKey: "network|" + title });
 }
 
-/** 401 统一跳登录页并带回跳地址；登录页自身不跳，避免死循环。 */
-function redirectToLogin(): void {
-  if (typeof window === "undefined") return;
-  if (window.location.pathname === "/login") return;
-  const next = encodeURIComponent(window.location.pathname + window.location.search);
-  window.location.assign("/login?next=" + next);
-}
-
 /** 真实 fetch 管道：AbortController 透传 + 超时 + 错误归一 + 失败反馈。 */
 export function createHttpRequester(options: { baseUrl?: string } = {}): HttpRequester {
   const baseUrl = options.baseUrl ?? API_BASE;
@@ -231,7 +227,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
    * Playground 页面自己提示「生成失败」，transport 不再重复 toast/跳登录。
    */
   async function send(
-    { method, path, body, options: opts }: HttpRequest,
+    { method, path, body, options: opts, idempotencyKey }: HttpRequest,
     feedback: boolean,
   ): Promise<Response> {
     const isQuery = method === "GET";
@@ -257,7 +253,9 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
         signal: controller.signal,
         // httpOnly 会话 cookie 是唯一凭据；跨端口 Vite 源需要 include。
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: idempotencyKey
+          ? { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey }
+          : { "Content-Type": "application/json" },
       });
     } catch (error) {
       if (external?.aborted) throw error; // 外部取消（切区间/换页）：静默，由调用方处理
@@ -279,7 +277,8 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     }
     if (res.status === 401) {
       const err = await apiErrorFromResponse(res);
-      if (feedback) redirectToLogin();
+      // 票 145：401 只广播会话失效。整页跳转会把正在填的表单清空，先交给壳层判断。
+      if (feedback) notifySessionEnded(err.code);
       throw err;
     }
     if (!res.ok) {
@@ -916,8 +915,13 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
       }),
     setStatus: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id) + "/status", body }),
     rename: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id), body }),
-    rotate: (id) =>
-      request<ApiKeyRotatedOut>({ method: "POST", path: one(id) + "/rotate", body: {} }),
+    rotate: (id, idempotencyKey) =>
+      request<ApiKeyRotatedOut>({
+        method: "POST",
+        path: one(id) + "/rotate",
+        body: {},
+        idempotencyKey,
+      }),
     remove: (id) => request<void>({ method: "DELETE", path: one(id) }),
     reveal: (id) =>
       request<ApiKeyRevealedOut>({ method: "POST", path: one(id) + "/reveal", body: {} }),
@@ -957,17 +961,38 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
+    // 票 154：批量启停/充值一支（users:update），批量删除另一支（users:delete）——
+    // 两个端点分开是因为权限不同，权限列在契约总表里要各写各的。
+    batch: (body) =>
+      request<UserBatchResult>({ method: "PATCH", path: "/api/v1/users/batch", body }),
+    batchDelete: (ids) =>
+      request<UserBatchResult>({
+        method: "POST",
+        path: "/api/v1/users/batch-delete",
+        body: { ids },
+      }),
     setPassword: (id, body) =>
       request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
-    topup: (id, body) =>
-      request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
-    adjust: (id, body) =>
-      request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
-    refund: (id, body) =>
+    topup: (id, body, idempotencyKey) =>
+      request<BalanceResult>({
+        method: "POST",
+        path: one(id) + "/balance",
+        body,
+        idempotencyKey,
+      }),
+    adjust: (id, body, idempotencyKey) =>
+      request<BalanceResult>({
+        method: "POST",
+        path: one(id) + "/balance/adjust",
+        body,
+        idempotencyKey,
+      }),
+    refund: (id, body, idempotencyKey) =>
       request<BalanceResult>({
         method: "POST",
         path: one(id) + "/balance/refund",
         body: { ...body, user_id: id },
+        idempotencyKey,
       }),
     ledger: async (id, query, options) => {
       // 票 54：流水只有一份账本 GET /api/v1/ledger，按 user_id 过滤（旧的
@@ -1005,17 +1030,8 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
         path: base + "?" + params.toString(),
         options,
       });
-      return unwrapList(payload);
-    },
-    filterCounts: (query: LogFilterCountsQuery, options) => {
-      const params = new URLSearchParams({ query: query.query });
-      if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
-      if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
-      return request<FilterCounts>({
-        method: "GET",
-        path: base + "/filter-counts?" + params.toString(),
-        options,
-      });
+      // 计数随列表返回（票 147）：unwrapList 只保留列表四字段，这里把状态计数带上。
+      return { ...unwrapList(payload), filter_counts: payload.filter_counts };
     },
     authFailures: async (query: AuthFailureListQuery, options) => {
       const params = new URLSearchParams({
@@ -1109,7 +1125,8 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
         method: "POST",
         path: "/api/v1/playground/stream",
         body: chatRequest,
-        // 流式请求不设总超时（模型可能思考很久），取消由调用方 signal 控制。
+        // 流式请求不设总超时（模型可能思考很久）：首字节/空闲超时由调用方在
+        // lib/chat/send-turn 里用 signal 控制（票 173），这里只管取消。
         options: { signal: options?.signal, timeoutMs: options?.timeoutMs ?? 0 },
       });
       return responseTextChunks(response);

@@ -24,6 +24,7 @@ import {
   type PriceImportErrorRow,
 } from "@/lib/pricing/document";
 import { formatDateTime, useTimezone } from "@/lib/time";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 /**
  * ADR-020 价目 JSON 导入导出端点（l06_api/routers_pricing_io.py），路径见 lib/api.ts
@@ -155,6 +156,13 @@ function ImportDialog({
     },
   });
 
+  // 票 144：「脏」是「已选文件且解析成功」。解析失败的文件关掉也不用重选，所以不拦。
+  const guard = useDialogDraftGuard({
+    dirty: parsed !== null,
+    onClose,
+    description: "已选文件还没导入，关闭后将丢失，需要重新选择。",
+  });
+
   // 两条提交路径（Enter 与按钮）共用这一处，确认只有一道。
   function requestImport() {
     if (!parsed || importMutation.isPending) return;
@@ -168,7 +176,7 @@ function ImportDialog({
       <Dialog
         open
         onOpenChange={(open) => {
-          if (!open) onClose();
+          if (!open) guard.requestClose();
         }}
       >
         <DialogContent
@@ -263,7 +271,7 @@ function ImportDialog({
           ) : null}
 
           <DialogFooter>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
             <Button onClick={requestImport} disabled={!parsed || importMutation.isPending}>
@@ -287,6 +295,7 @@ function ImportDialog({
           if (parsed) importMutation.mutate(parsed);
         }}
       />
+      {guard.confirmNode}
     </>
   );
 }

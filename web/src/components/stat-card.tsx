@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, EqualApproximately, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import {
   comparisonDirection,
@@ -35,6 +36,11 @@ export interface MetricCardProps {
   error?: string | null;
   onRetry?: () => void;
   onClick?: () => void;
+  /**
+   * 下钻目标（W16 票 152）：给定时整张卡是一个站内链接（真 <a>，可新标签打开、
+   * 焦点环与键盘行为都由浏览器给），与 onClick 互斥——导航就是链接，不要用 role=button 冒充。
+   */
+  href?: string;
   active?: boolean;
   className?: string;
 }
@@ -56,21 +62,86 @@ export function MetricCard({
   error,
   onRetry,
   onClick,
+  href,
   active = false,
   className,
 }: MetricCardProps) {
   const Icon = icon;
   const clickable = typeof onClick === "function";
+  const interactive = clickable || href !== undefined;
+  const cardClass = cn(
+    "min-w-0",
+    interactive && "cursor-pointer transition-colors hover:border-border-strong",
+    active && "border-primary/40 ring-1 ring-primary/30",
+    className,
+  );
+
+  const body = (
+    <div data-slot="metric-card-body" className="flex items-start gap-3 p-4">
+      {Icon && (
+        // 图标方块 = ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg）；
+        // 形状由 icon 决定、颜色由分类 tone 决定，配合右侧标签文字双编码。
+        <IconBadge icon={Icon} tone={tone} size="md" className="rounded-control" />
+      )}
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="truncate text-xs text-muted-foreground">{label}</div>
+        {error ? (
+          <div className="flex items-center gap-2">
+            <span className="text-2sm text-danger-text">加载失败</span>
+            {onRetry && (
+              <Button
+                variant="link"
+                onClick={onRetry}
+                className="h-auto p-0 text-2xs underline underline-offset-2"
+              >
+                重试
+              </Button>
+            )}
+          </div>
+        ) : loading || value === undefined ? (
+          <Skeleton className="h-6 w-24" />
+        ) : (
+          <div className="flex min-w-0 items-baseline gap-2">
+            <div className="tnum truncate text-metric font-semibold leading-tight text-title">
+              {value}
+            </div>
+            {trend && <TrendChip trend={trend} />}
+          </div>
+        )}
+        {!error && !loading && value !== undefined && (comparisonPending || comparison) && (
+          <div data-slot="metric-card-comparison">
+            {comparisonPending ? (
+              <Skeleton className="h-3 w-24" />
+            ) : (
+              comparison && <ComparisonLine comparison={comparison} />
+            )}
+          </div>
+        )}
+        {hint !== undefined && (
+          // 说明文字两行截断：完整文案走统一悬浮详情（hover/键盘/触屏都能读，
+          // 原生 title 只有鼠标能用，键盘与触屏读不到）。
+          <HoverInfo content={hint}>
+            <div className="tnum line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
+          </HoverInfo>
+        )}
+      </div>
+    </div>
+  );
+
+  if (href !== undefined) {
+    return (
+      <Card size="compact" className={cardClass}>
+        <Link to={href} className="block">
+          {body}
+        </Link>
+      </Card>
+    );
+  }
 
   return (
     <Card
       size="compact"
-      className={cn(
-        "min-w-0",
-        clickable && "cursor-pointer transition-colors hover:border-border-strong",
-        active && "border-primary/40 ring-1 ring-primary/30",
-        className,
-      )}
+      className={cardClass}
       onClick={onClick}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
@@ -85,55 +156,7 @@ export function MetricCard({
           : undefined
       }
     >
-      <div data-slot="metric-card-body" className="flex items-start gap-3 p-4">
-        {Icon && (
-          // 图标方块 = ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg）；
-          // 形状由 icon 决定、颜色由分类 tone 决定，配合右侧标签文字双编码。
-          <IconBadge icon={Icon} tone={tone} size="md" className="rounded-control" />
-        )}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="truncate text-xs text-muted-foreground">{label}</div>
-          {error ? (
-            <div className="flex items-center gap-2">
-              <span className="text-2sm text-danger-text">加载失败</span>
-              {onRetry && (
-                <Button
-                  variant="link"
-                  onClick={onRetry}
-                  className="h-auto p-0 text-2xs underline underline-offset-2"
-                >
-                  重试
-                </Button>
-              )}
-            </div>
-          ) : loading || value === undefined ? (
-            <Skeleton className="h-6 w-24" />
-          ) : (
-            <div className="flex min-w-0 items-baseline gap-2">
-              <div className="tnum truncate text-metric font-semibold leading-tight text-title">
-                {value}
-              </div>
-              {trend && <TrendChip trend={trend} />}
-            </div>
-          )}
-          {!error && !loading && value !== undefined && (comparisonPending || comparison) && (
-            <div data-slot="metric-card-comparison">
-              {comparisonPending ? (
-                <Skeleton className="h-3 w-24" />
-              ) : (
-                comparison && <ComparisonLine comparison={comparison} />
-              )}
-            </div>
-          )}
-          {hint !== undefined && (
-            // 说明文字两行截断：完整文案走统一悬浮详情（hover/键盘/触屏都能读，
-            // 原生 title 只有鼠标能用，键盘与触屏读不到）。
-            <HoverInfo content={hint}>
-              <div className="tnum line-clamp-2 text-2xs leading-snug text-faint">{hint}</div>
-            </HoverInfo>
-          )}
-        </div>
-      </div>
+      {body}
     </Card>
   );
 }

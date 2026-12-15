@@ -202,6 +202,7 @@ frontendPolicies:
       attempt_status: "upstreamCalls.map(c, string(c.response.code))"
       attempt_targets: "upstreamCalls.map(c, c.target)"
       attempt_errors: "upstreamCalls.map(c, string(c.error))"
+      upstream_error_body: "response.code >= 400 ? response.bodyPrefix : \"\""
   tracing:
     host: "127.0.0.1:4318"
     protocol: http

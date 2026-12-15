@@ -10,7 +10,7 @@
  * 存量反向引用维护者已定「只登记、不修」，写在下面的 ALLOWED 里：命中清单只提示，
  * 清单外新增即失败；清单里有已经消失的行也失败（避免清单腐烂）。条数同步登记在
  * DESIGN.md 第 20 节（G-10 存量基线）：
- *   - 13 行是 `lib` 反过来引用 `components`（9 个文件，其中 7 行是纯类型导入），
+ *   - 13 行是 `lib` 反过来引用 `components`（8 个文件，其中 7 行是纯类型导入；`use-dirty-guard` 那行随票 144 的通道改造消失，票 154 又加了 `ui/button`），
  *     交底 §3.4 已登记；
  *   - 懒加载路由表 `src/page-modules.ts` 引用 `@/pages/*`（W10 票 66 的组合根）已按
  *     ADR-053 移到 `web/src/` 根目录（路由层），`lib` 不再反向引用 `pages`，
@@ -41,11 +41,12 @@ const ALLOWED = new Set([
   "src/lib/control-plane/operations/users.ts|@/components/governance/types",
   "src/lib/metric-icons.ts|@/components/ui/icon-badge",
   "src/lib/save-feedback/save-feedback.tsx|@/components/ui/alert",
+  // 批量回执（票 154）的重试/关闭按钮复用了原语，与上面同一个文件。
+  "src/lib/save-feedback/save-feedback.tsx|@/components/ui/button",
   "src/lib/save-feedback/save-feedback.tsx|@/components/ui/conflict-notice",
   "src/lib/save-feedback/save-feedback.tsx|@/components/ui/spinner",
   "src/lib/save-feedback/slow-hint.tsx|@/components/ui/spinner",
   "src/lib/use-dialog-draft-guard.tsx|@/components/ui/confirm-dialog",
-  "src/lib/use-dirty-guard.tsx|@/components/ui/confirm-dialog",
 ]);
 
 /** 递归列出 src 下的源码文件；测试文件不算生产代码。 */

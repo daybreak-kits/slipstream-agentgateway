@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { DashboardKpis } from "@/components/dashboard/metric-cards";
@@ -19,7 +19,12 @@ import {
   useReportsOverview,
   useReportsTimeseries,
 } from "@/components/dashboard/use-reports";
-import { TimeRangePicker, type TimeWindow } from "@/components/time-range-picker";
+import {
+  TimeRangePicker,
+  readTimeWindow,
+  withTimeWindow,
+  type TimeWindow,
+} from "@/components/time-range-picker";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -33,11 +38,21 @@ import { Button } from "@/components/ui/button";
  * W11 票 84：页面贴住视口恰好一屏（票 80 地基）——页头固定，其余卡片在下方滚动区里滚；
  * 趋势指标默认词元（顺序 词元 → 请求 → 费用），右栏三块共用 260px 轨道见 trend-panel。
  */
+// 默认近 24 小时（2026-12-09 用户裁定）：操作看的是当天与最近一轮，7 天把今日涨幅摊薄。
+const DEFAULT_TIME_WINDOW: TimeWindow = { kind: "range", value: "24h" };
+
 export function DashboardPage() {
   const [params, setParams] = useSearchParams();
   const view = parseChartView(params.get("tab"));
-  // 默认近 24 小时（2026-12-09 用户裁定）：操作看的是当天与最近一轮，7 天把今日涨幅摊薄。
-  const [timeWindow, setTimeWindow] = useState<TimeWindow>({ kind: "range", value: "24h" });
+  // 时间窗进 URL（W16 票 152，规范 13 URL 即状态）：刷新、收藏与分享后还在；
+  // 键名与日志页同一套（window / from / to），默认窗口不写参数，地址保持干净。
+  const timeWindow = useMemo(() => readTimeWindow(params, DEFAULT_TIME_WINDOW), [params]);
+  const setTimeWindow = useCallback(
+    (next: TimeWindow) => {
+      setParams(withTimeWindow(params, next), { replace: true });
+    },
+    [params, setParams],
+  );
   const [dimension, setDimension] = useState<TrendDimension>("combo");
   // W11 票 84：打开看板默认看词元（用户口径：词元指标放第一位）。
   const [metric, setMetric] = useState<TrendMetric>("tokens");
@@ -97,6 +112,7 @@ export function DashboardPage() {
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
         <DashboardKpis
           data={series.data}
+          timeWindow={timeWindow}
           latency={latency.data}
           loading={series.isPending}
           error={series.isError ? series.error : undefined}
