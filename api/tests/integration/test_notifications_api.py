@@ -274,12 +274,13 @@ def test_every_source_becomes_one_typed_notification(client, engine_and_sessionm
     assert attribution["type"] == "runtime"
     assert attribution["title"] == "归属缺失"
     assert "3 组" in attribution["summary"]
-    assert attribution["link"] == "/logs"
+    # 票 157：日志类通知不再只落列表，带日志页自己的筛选参数（归属缺失只收窄时间窗）。
+    assert attribution["link"] == "/logs?window=30d"
 
     pull = by_id["runtime:usage_pull"]
     assert pull["type"] == "runtime"
     assert pull["title"] == "日志回流超时"
-    assert pull["link"] == "/logs"
+    assert pull["link"] == "/logs?window=24h&status=error"
 
 
 def test_failure_streak_stays_visible_after_a_skip(client, engine_and_sessionmaker):
