@@ -1118,7 +1118,8 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
         method: "POST",
         path: "/api/v1/playground/stream",
         body: chatRequest,
-        // 流式请求不设总超时（模型可能思考很久），取消由调用方 signal 控制。
+        // 流式请求不设总超时（模型可能思考很久）：首字节/空闲超时由调用方在
+        // lib/chat/send-turn 里用 signal 控制（票 173），这里只管取消。
         options: { signal: options?.signal, timeoutMs: options?.timeoutMs ?? 0 },
       });
       return responseTextChunks(response);
