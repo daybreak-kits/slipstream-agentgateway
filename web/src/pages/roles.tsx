@@ -300,7 +300,7 @@ export function RolesTab({
           fill
           columns={columns}
           data={pagedRoles}
-          focusRow={(role) => role.id === focusId}
+          focusRow={focusId ? (role) => role.id === focusId : undefined}
           rowHeight="two-line"
           loading={rolesQ.isPending}
           emptyText={activeTags.length > 0 ? "没有匹配的角色" : "还没有角色"}

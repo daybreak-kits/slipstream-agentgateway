@@ -324,7 +324,7 @@ export function ClientKeysPage() {
         fill
         columns={columns}
         data={qKeys.data?.items ?? []}
-        focusRow={(row) => row.id === focusId}
+        focusRow={focusId ? (row) => row.id === focusId : undefined}
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}

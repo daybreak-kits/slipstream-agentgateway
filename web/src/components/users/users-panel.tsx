@@ -846,7 +846,7 @@ export function UsersPanel({
           fill
           columns={columns}
           data={data}
-          focusRow={(row) => row.id === focusId}
+          focusRow={focusId ? (row) => row.id === focusId : undefined}
           loading={isList ? listQuery.isPending : loading}
           error={isList && listQuery.isError ? (listQuery.error as Error).message : undefined}
           onRetry={isList ? () => void listQuery.refetch() : undefined}

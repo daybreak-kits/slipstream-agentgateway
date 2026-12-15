@@ -609,7 +609,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
-        focusRow={(row) => row.id === focusId}
+        focusRow={focusId ? (row) => row.id === focusId : undefined}
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}

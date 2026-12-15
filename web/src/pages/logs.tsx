@@ -655,7 +655,7 @@ export function LogsPage() {
           fill
           columns={columns}
           data={logsQuery.data?.items}
-          focusRow={(row) => row.event_id === focusId}
+          focusRow={focusId ? (row) => row.event_id === focusId : undefined}
           rowHeight="two-line"
           loading={logsQuery.isPending}
           emptyText="当前页没有记录"
