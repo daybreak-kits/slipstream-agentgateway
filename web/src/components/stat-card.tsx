@@ -102,9 +102,20 @@ export function MetricCard({
           <Skeleton className="h-6 w-24" />
         ) : (
           <div className="flex min-w-0 items-baseline gap-2">
-            <div className="tnum truncate text-metric font-semibold leading-tight text-title">
-              {value}
-            </div>
+            {typeof value === "string" ? (
+              // 窄屏 2 列时数值会被 truncate 成「164.8…」：给一份完整详情，
+              // 鼠标悬停、键盘聚焦、触屏轻点都能看全（票 177 观察、维护者 2026-12-15 裁定保留 2 列）。
+              <HoverInfo
+                content={label + "：" + value}
+                className="tnum truncate text-metric font-semibold leading-tight text-title"
+              >
+                <div>{value}</div>
+              </HoverInfo>
+            ) : (
+              <div className="tnum truncate text-metric font-semibold leading-tight text-title">
+                {value}
+              </div>
+            )}
             {trend && <TrendChip trend={trend} />}
           </div>
         )}
@@ -181,7 +192,9 @@ function ComparisonLine({ comparison }: { comparison: MetricComparison }) {
           <span className="sr-only">约等于</span>
         </>
       )}
-      <span className="tnum truncate">{comparisonText(comparison)}</span>
+      <HoverInfo content={comparisonText(comparison)} className="tnum truncate">
+        <span>{comparisonText(comparison)}</span>
+      </HoverInfo>
     </div>
   );
 }
