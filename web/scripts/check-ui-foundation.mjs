@@ -5458,6 +5458,384 @@ for (const [file, label] of TOOLBAR_PAGES) {
   });
 }
 
+// ---------- 18. 工具条与筛选行的控件同形（规范 4.2、5.1、5.2、3.2、7.4；票 178） ----------
+//
+// 第 17 节的尺寸混排棘轮只扫「同一文件里 size="sm" 前后 10 行」，抓不到跨文件的同一区域
+// （搜索框由 data-table.tsx / models/table.tsx 渲染，列设置按钮在页面里），也抓不到圆角、
+// 边框、字号三条同形要求。这里按「工具条区域」扫：<PageToolbar> 块，以及 toolbar /
+// toolbarStart / toolbarEnd / filters 这些属性值（值在别的文件里，但渲染进同一条工具条）。
+// 规则对齐规范 4.2：区域内有输入类控件时（区域来自工具条属性则视为有：同行必有搜索框），
+// 区域内控件不得再显式压到 32 档、菜单档圆角、12/13 号字。
+const TOOLBAR_REGION_PROPS = ["toolbar", "toolbarStart", "toolbarEnd", "filters"];
+const TOOLBAR_INPUT_TAGS = new Set([
+  "Input",
+  "Textarea",
+  "Select",
+  "SelectTrigger",
+  "FilterSelect",
+  "AsyncCombobox",
+  "TimeRangePicker",
+  "CommandInput",
+  "PasswordInput",
+]);
+const TOOLBAR_CONTROL_TAGS = new Set([
+  "Button",
+  "IconButton",
+  "ActionButton",
+  "Toggle",
+  "ToggleGroup",
+  "ToggleGroupItem",
+  "Input",
+  "Textarea",
+  "Select",
+  "SelectTrigger",
+  "FilterSelect",
+  "AsyncCombobox",
+  "TimeRangePicker",
+  "CommandInput",
+  "PasswordInput",
+]);
+const TOOLBAR_SIZE_PROP_TAGS = new Set([
+  "Button",
+  "IconButton",
+  "ActionButton",
+  "Toggle",
+  "ToggleGroup",
+  "ToggleGroupItem",
+]);
+
+const skipQuotedText = (text, index) => {
+  const quote = text[index];
+  let i = index + 1;
+  while (i < text.length) {
+    if (text[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (text[i] === quote) return i + 1;
+    i += 1;
+  }
+  return i;
+};
+
+/** 从 ( 或 { 起切片到配对的 ) 或 }，跳过字符串、模板串与注释。 */
+const balancedSlice = (text, index) => {
+  const open = text[index];
+  const close = open === "(" ? ")" : "}";
+  let depth = 0;
+  let i = index;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'" || ch === "\u0060") {
+      i = skipQuotedText(text, i);
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "/") {
+      const end = text.indexOf("\n", i);
+      i = end === -1 ? text.length : end;
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 2;
+      continue;
+    }
+    if (ch === open) depth += 1;
+    else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+    i += 1;
+  }
+  return text.length;
+};
+
+/** 列出文本里的 JSX 开标签：{ tag, start, attrs }，属性是标签内原文。 */
+const jsxOpenTags = (text) => {
+  const tags = [];
+  const re = /<([A-Z][A-Za-z0-9]*)/g;
+  let match;
+  while ((match = re.exec(text))) {
+    const tag = match[1];
+    let i = match.index + match[0].length;
+    const attrsStart = i;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '"' || ch === "'" || ch === "\u0060") {
+        i = skipQuotedText(text, i);
+        continue;
+      }
+      if (ch === "{") {
+        i = balancedSlice(text, i);
+        continue;
+      }
+      if (ch === ">") break;
+      i += 1;
+    }
+    tags.push({ tag, start: match.index, attrs: text.slice(attrsStart, i) });
+  }
+  return tags;
+};
+
+/** 从 start 往前找第一处缩进比 indent 更浅的行首：表达式值的结束位置。 */
+const dedentEnd = (text, start, indent) => {
+  const re = /\n[ ]*(?=[^\s])/g;
+  re.lastIndex = start;
+  let match;
+  while ((match = re.exec(text))) {
+    const spaces = /^[ ]*/.exec(text.slice(match.index + 1))[0].length;
+    if (spaces < indent) return match.index;
+  }
+  return text.length;
+};
+
+const toolbarRegions = (text) => {
+  const regions = [];
+  const blockRe = /<PageToolbar\b/g;
+  let match;
+  while ((match = blockRe.exec(text))) {
+    const start = match.index;
+    const close = text.indexOf("</PageToolbar>", start);
+    const end = close === -1 ? text.length : close + "</PageToolbar>".length;
+    regions.push({ start, end, fromProp: false });
+    blockRe.lastIndex = end;
+  }
+  const propRe = new RegExp("\\b(?:" + TOOLBAR_REGION_PROPS.join("|") + ")\\s*[:=]\\s*", "g");
+  while ((match = propRe.exec(text))) {
+    const at = match.index + match[0].length;
+    if (text[at] === "(" || text[at] === "{") {
+      regions.push({ start: at, end: balancedSlice(text, at), fromProp: true });
+      propRe.lastIndex = at + 1;
+      continue;
+    }
+    // 值不是括号表达式（toolbarEnd: 选中数 > 0 ? (…) : undefined）：
+    // 取到下一行缩进变浅为止，再在切片里找 JSX 开标签。
+    const lineStart = text.lastIndexOf("\n", match.index) + 1;
+    const indent = match.index - lineStart;
+    const end = dedentEnd(text, at, indent);
+    regions.push({ start: at, end, fromProp: true });
+    propRe.lastIndex = Math.max(end, at + 1);
+  }
+  return regions;
+};
+
+const classNameAttr = (attrs) => {
+  const match = attrs.match(/\bclassName=(?:"([^"]*)"|\{([\s\S]*?)\})/);
+  if (match === null) return null;
+  return match[1] ?? match[2] ?? null;
+};
+
+const lineAt = (text, index) => text.slice(0, index).split(/\r?\n/).length;
+
+/** 同文件里 const IDENT = 初始化表达式的切片：工具条里写 {columnSettingsMenu} 这类引用时跟进去。 */
+const localInitializers = (text) => {
+  const map = new Map();
+  const re = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=/g;
+  let match;
+  while ((match = re.exec(text))) {
+    let i = match.index + match[0].length;
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    let end;
+    if (text[i] === "(" || text[i] === "{") {
+      end = balancedSlice(text, i);
+    } else {
+      let j = i;
+      while (j < text.length) {
+        const ch = text[j];
+        if (ch === '"' || ch === "'" || ch === "\u0060") {
+          j = skipQuotedText(text, j);
+          continue;
+        }
+        if (ch === ";") break;
+        j += 1;
+      }
+      end = j;
+    }
+    map.set(match[1], { start: i, end });
+    re.lastIndex = end;
+  }
+  return map;
+};
+
+const toolbarShapeHits = () => {
+  const hits = [];
+  const seen = new Set();
+  for (const file of uiSourceFiles()) {
+    const source = read(file);
+    const initializers = localInitializers(source);
+    for (const region of toolbarRegions(source)) {
+      const body = source.slice(region.start, region.end);
+      const tags = jsxOpenTags(body);
+      // 规范 4.2：只有和输入类控件同排时才强制 36；工具条属性值一定与搜索框同排。
+      const besideInput = region.fromProp || tags.some((tag) => TOOLBAR_INPUT_TAGS.has(tag.tag));
+      if (!besideInput) continue;
+      // 区域里引用的同文件常量（{columnSettingsMenu}）其 JSX 也渲染在同一区域里，跟一层。
+      const bodies = [{ start: region.start, end: region.end }];
+      for (const ref of body.matchAll(/\{\s*([A-Za-z_$][\w$]*)\s*\}/g)) {
+        const init = initializers.get(ref[1]);
+        if (init !== undefined) bodies.push(init);
+      }
+      for (const sub of bodies) {
+        for (const tag of jsxOpenTags(source.slice(sub.start, sub.end))) {
+          if (!TOOLBAR_CONTROL_TAGS.has(tag.tag)) continue;
+          const problems = [];
+          if (TOOLBAR_SIZE_PROP_TAGS.has(tag.tag)) {
+            if (/\bsize="sm"/.test(tag.attrs)) problems.push('显式 32 档 size="sm"');
+            else if (/\bsize=\{[^}]*"sm"/.test(tag.attrs)) problems.push("显式 32 档 size={…sm}");
+            // ActionButton 的原语默认是 sm（32，行内操作档），工具条里必须显式要 md。
+            else if (tag.tag === "ActionButton" && !/\bsize="md"/.test(tag.attrs)) {
+              problems.push('ActionButton 默认 32 档，工具条里要写 size="md"');
+            }
+          }
+          const className = classNameAttr(tag.attrs) ?? "";
+          if (/(?<![\w-])h-8(?![\w-])/.test(className)) problems.push("32 档 h-8");
+          if (/(?<![\w-])rounded-md(?![\w-])/.test(className)) problems.push("菜单档圆角 rounded-md（8）");
+          if (/(?<![\w-])(?:text-2xs|text-2sm)(?![\w-])/.test(className)) {
+            problems.push("12/13 号字");
+          }
+          if (problems.length === 0) continue;
+          const line = lineAt(source, sub.start + tag.start);
+          const key = file + ":" + line + ":" + problems.join(",");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          hits.push({ file, line, snippet: tag.tag + "：" + problems.join("、") });
+        }
+      }
+    }
+  }
+  return hits;
+};
+
+check("工具条与筛选行：控件同形（36 档 + control 圆角 + 强边框 + 14 号字；规范 4.2、5.1、5.2、3.2、7.4）", () => {
+  const hits = toolbarShapeHits();
+  expect(
+    hits.length === 0,
+    "工具条区域内仍有不同形的控件（规范 4.2「同一区域同一档」、5.1 圆角档、7.4 输入类控件）：\n" +
+      hits.map((hit) => hit.file + ":" + hit.line + " " + hit.snippet).join("\n"),
+  );
+});
+
+// 控件形状只在原语里定义一次：调用点删掉覆盖后，形状由这里守住。
+const controlClassName = (html, tag) => {
+  const match = html.match(new RegExp("<" + tag + "\\b[^>]*\\bclass=\"([^\"]*)\""));
+  expect(match !== null, "渲染结果里找不到 <" + tag + "> 的 class：" + html.slice(0, 240));
+  return match[1];
+};
+
+/** 尺寸、圆角、字号：按钮与输入类控件共用的「同形」部分。 */
+const assertBoxShape = (label, className) => {
+  const has = (re) => re.test(className);
+  expect(has(/(?<![\w-])h-9(?![\w-])/), label + " 必须 36 高（h-9）；实际 " + className);
+  expect(
+    has(/(?<![\w-])rounded-control(?![\w-])/),
+    label + " 圆角必须走 control 档（6）；实际 " + className,
+  );
+  expect(has(/(?<![\w-])text-sm(?![\w-])/), label + " 字号必须是 14（text-sm）；实际 " + className);
+  expect(
+    !/(?<![\w-])(?:text-2xs|text-2sm)(?![\w-])/.test(className),
+    label + " 不得用 12/13 号字；实际 " + className,
+  );
+  expect(
+    !/(?<![\w-])rounded-md(?![\w-])/.test(className),
+    label + " 不得用菜单档圆角 rounded-md（8）；实际 " + className,
+  );
+};
+
+/** 输入类控件：在同形之外还要强边框（规范 5.2）。 */
+const assertControlShape = (label, className) => {
+  assertBoxShape(label, className);
+  expect(
+    /(?<![\w-])border-border-strong(?![\w-])/.test(className),
+    label + " 必须用强边框（规范 5.2）；实际 " + className,
+  );
+};
+
+check("控件原语同形：Input / SelectTrigger / Textarea / AsyncCombobox / ToggleGroupItem（规范 3.2、4.2、5.1、5.2、7.4）", async () => {
+  const ui = await load("/src/components/ui/index.ts").catch(() => null);
+  const { Input } = ui ?? (await load("/src/components/ui/input.tsx"));
+  assertControlShape("Input", controlClassName(render(createElement(Input, { "aria-label": "x" })), "input"));
+
+  const { Select, SelectTrigger, SelectValue } = await load("/src/components/ui/select.tsx");
+  const selectHtml = render(
+    createElement(Select, null, createElement(SelectTrigger, null, createElement(SelectValue, null))),
+  );
+  assertControlShape("SelectTrigger", controlClassName(selectHtml, "button"));
+
+  const { Textarea } = await load("/src/components/ui/textarea.tsx");
+  const textareaClass = controlClassName(
+    render(createElement(Textarea, { "aria-label": "x" })),
+    "textarea",
+  );
+  expect(
+    /(?<![\w-])rounded-control(?![\w-])/.test(textareaClass),
+    "Textarea 圆角必须走 control 档；实际 " + textareaClass,
+  );
+  expect(
+    /(?<![\w-])border-border-strong(?![\w-])/.test(textareaClass),
+    "Textarea 必须用强边框；实际 " + textareaClass,
+  );
+  expect(/(?<![\w-])text-sm(?![\w-])/.test(textareaClass), "Textarea 字号必须是 14；实际 " + textareaClass);
+
+  const { AsyncCombobox } = await load("/src/components/ui/async-combobox.tsx");
+  const comboboxHtml = render(
+    createElement(AsyncCombobox, {
+      value: "",
+      onChange: () => {},
+      load: () => Promise.resolve({ items: [], next_offset: null }),
+      getValue: (item) => String(item),
+      getLabel: (item) => String(item),
+      placeholder: "占位",
+      ariaLabel: "异步下拉",
+    }),
+  );
+  assertControlShape("AsyncCombobox 触发器", controlClassName(comboboxHtml, "button"));
+
+  const { ToggleGroup, ToggleGroupItem } = await load("/src/components/ui/toggle-group.tsx");
+  const toggleHtml = render(
+    createElement(
+      ToggleGroup,
+      { type: "single", "aria-label": "视图" },
+      createElement(ToggleGroupItem, { value: "a" }, "A"),
+    ),
+  );
+  assertBoxShape("ToggleGroupItem（默认档）", controlClassName(toggleHtml, "button"));
+  const borderedToggleHtml = render(
+    createElement(
+      ToggleGroup,
+      { type: "single", variant: "secondary", "aria-label": "视图" },
+      createElement(ToggleGroupItem, { value: "a" }, "A"),
+    ),
+  );
+  assertControlShape("ToggleGroupItem（secondary 档）", controlClassName(borderedToggleHtml, "button"));
+});
+
+check("PageToolbar 窄屏折叠开关用默认档 36（规范 4.2；票 178：折叠行 32 与展开后 36 开合跳档）", async () => {
+  const { PageToolbar } = await load("/src/components/governance/panel.tsx");
+  const html = render(
+    createElement(
+      PageToolbar,
+      { filterCount: 1 },
+      createElement("input", { "aria-label": "搜索" }),
+    ),
+  );
+  const toggle = html.match(/<button\b[^>]*data-slot="toolbar-filters-toggle"[^>]*>/);
+  expect(toggle !== null, "找不到折叠开关按钮");
+  const className = (toggle[0].match(/class="([^"]*)"/) ?? [])[1] ?? "";
+  expect(/(?<![\w-])h-9(?![\w-])/.test(className), "折叠开关必须 36 高（与展开后的筛选行同档）；实际 " + className);
+  expect(!/(?<![\w-])h-8(?![\w-])/.test(className), "折叠开关不得压到 32 档；实际 " + className);
+});
+
+check("价目表视图切换用默认档 ToggleGroup（规范 4.2、5.1；票 178）", () => {
+  // 视图切换节点在 upstream-prices.tsx，渲染进 pricing/table.tsx 的工具条（跨文件），
+  // 区域扫描跟不过去，这里补一条定义处的形状断言。
+  const source = read("src/components/pricing/upstream-prices.tsx");
+  const start = source.indexOf("<ToggleGroup");
+  expect(start !== -1, "找不到价目表视图切换的 ToggleGroup");
+  const attrs = source.slice(start, source.indexOf(">", start));
+  expect(!/\bsize="sm"/.test(attrs), "价目表视图切换不得压到 32 档（与工具条里 36 的搜索框同排）");
+  expect(!/(?<![\w-])rounded-md(?![\w-])/.test(attrs), "视图切换不得单独写菜单档圆角");
+});
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({
