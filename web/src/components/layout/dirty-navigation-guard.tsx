@@ -14,6 +14,7 @@ import {
   DIRTY_GUARD_CONFIRM_LABEL,
   DIRTY_GUARD_DESCRIPTION,
   DIRTY_GUARD_TITLE,
+  blocksLeave,
   dirtyDescription,
   isDirty,
 } from "@/lib/dirty-state";
@@ -24,6 +25,12 @@ type PendingLeave = { description: string; run: () => void };
 /** 浏览器地址（含查询与哈希）。 */
 function currentUrl(): string {
   return window.location.pathname + window.location.search + window.location.hash;
+}
+
+/** 站内链接的目标路径；站外链接没有可比对的目标，按「离开本页」处理。 */
+function linkPathname(href: string): string | undefined {
+  if (!href.startsWith("/")) return undefined;
+  return parsePath(href).pathname;
 }
 
 /**
@@ -42,7 +49,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
     const target = currentUrl();
     const restored = previous;
-    if (!isDirty() || restored === null || restored.url === target) {
+    if (!blocksLeave(parsePath(target).pathname) || restored === null || restored.url === target) {
       previous = { url: target, state: window.history.state };
       return;
     }
@@ -58,6 +65,7 @@ export interface DirtyNavigationGuardProps {
 /**
  * 全局脏守卫（票 143，挂在 AppShell）：<a> 点击、刷新/关闭、浏览器前进后退与
  * 程序化跳转都先过共享脏状态通道；确认文案与页面级守卫、弹窗草稿守卫同一套。
+ * 分量级守卫可以放行同页地址前缀（票 144），这类跳转不弹确认。
  */
 export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
   const location = useLocation();
@@ -82,8 +90,8 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
     };
   }, []);
 
-  const requestLeave = useCallback((run: () => void) => {
-    if (leavingRef.current || !isDirty()) {
+  const requestLeave = useCallback((run: () => void, targetPathname?: string) => {
+    if (leavingRef.current || !blocksLeave(targetPathname)) {
       run();
       return;
     }
@@ -112,6 +120,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
       if (anchor.getAttribute("target") === "_blank") return;
       const href = anchor.getAttribute("href") ?? "";
       if (href === "" || href.startsWith("#")) return;
+      if (!blocksLeave(linkPathname(href))) return;
       event.preventDefault();
       event.stopPropagation();
       // 延后到本次点击事件派发结束再挂确认框：Radix AlertDialog 在打开它的那次
@@ -128,7 +137,8 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
   }, []);
 
   // 程序化跳转：换掉 NavigationContext 里的 navigator，navigate()/Link 都先过通道。
-  // 同一路径的跳转（切页签、改查询参数）不算离开页面，直接放行。
+  // 同一路径的跳转（切页签、改查询参数）不算离开页面，直接放行；分区级守卫放行
+  // 的地址前缀（同页其它页签）也直接放行。
   const guardedNavigation = useMemo(() => {
     const navigator = navigation.navigator;
     const guard = (to: Parameters<typeof navigator.push>[0], run: () => void) => {
@@ -137,7 +147,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
         run();
         return;
       }
-      requestLeave(run);
+      requestLeave(run, targetPathname);
     };
     return {
       ...navigation,

@@ -24,6 +24,7 @@ import {
   useSaveProfile,
 } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
+import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { cn } from "@/lib/utils";
 import { controlPlane } from "@/lib/control-plane";
 import { PageHeader } from "@/components/layout/page-header";
@@ -58,6 +59,12 @@ function ProfileSection() {
     if (me?.name) setName(me.name);
   }, [me?.name]);
 
+  const current = me;
+  const trimmed = name.trim();
+  // 票 144：脏标记挂在本分区上，改的是显示名；只拦离开用户设置，同页其它页签照常切换。
+  const dirty = current != null && trimmed.length > 0 && trimmed !== current.name;
+  useDirtyGuard(dirty, "显示名改动还没保存，离开后将丢失。", "/settings");
+
   if (isPending)
     return (
       <SettingsGrid>
@@ -67,7 +74,6 @@ function ProfileSection() {
       </SettingsGrid>
     );
 
-  const current = me;
   if (!current) {
     return (
       <SettingsGrid>
@@ -83,9 +89,6 @@ function ProfileSection() {
       </SettingsGrid>
     );
   }
-
-  const trimmed = name.trim();
-  const dirty = trimmed.length > 0 && trimmed !== current.name;
 
   return (
     <SettingsGrid>
@@ -194,7 +197,10 @@ function ThemeSection() {
         onError: (error) =>
           toast.error("主题已在本机生效，但保存到用户设置失败", {
             description: error.message,
-            action: { label: "重试", onClick: () => save.mutate({ ...prefs.preferences, theme: next }) },
+            action: {
+              label: "重试",
+              onClick: () => save.mutate({ ...prefs.preferences, theme: next }),
+            },
           }),
       },
     );
