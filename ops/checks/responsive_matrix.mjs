@@ -2455,16 +2455,23 @@ async function assertCoarsePointer(page) {
     }
     await goto(touchPage, "/users");
     const metrics = await touchPage.evaluate(() => {
+      // 行选择框（role=checkbox）不在 44×44 的「动作按钮」口径里：它的视觉尺寸是 16×16，
+      // 热区由 index.css 的 ::after 扩到 44×44（票 176 复核），量它的边框盒只会量到 16px。
       const button = Array.from(document.querySelectorAll("main button")).find((node) => {
+        if (node.getAttribute("role") === "checkbox") return false;
         const rect = node.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== "hidden";
       });
+      const selectTh = Array.from(document.querySelectorAll("main thead th")).find((th) =>
+        th.querySelector('button[role="checkbox"]'),
+      );
       const cell = document.querySelector("main tbody td");
       const coarse = matchMedia("(pointer: coarse)").matches;
       return {
         coarse,
         button: button ? { width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height } : null,
         cell: cell ? cell.getBoundingClientRect().height : 0,
+        selectColumn: selectTh ? selectTh.getBoundingClientRect().width : 0,
       };
     });
     assert(metrics.coarse, "hasTouch/isMobile + CDP 均未能模拟 (pointer: coarse)，触控断言无法生效");
@@ -2472,6 +2479,11 @@ async function assertCoarsePointer(page) {
     assert(metrics.button.height >= 43.5, "粗指针按钮高度 <44px：" + metrics.button.height);
     assert(metrics.button.width >= 43.5, "粗指针按钮宽度 <44px：" + metrics.button.width);
     assert(metrics.cell >= 39.5, "粗指针表格行高 <40px：" + metrics.cell);
+    // 票 176 复核：勾选列曾因 44px 的 min-width 撑到 68px，375 档吃掉一列可见数据。
+    assert(
+      metrics.selectColumn <= 48,
+      "粗指针勾选列宽 >48px（勾选框不该撑宽控制列）：" + metrics.selectColumn,
+    );
     // 票 176：触摸拖动必须真的滚动表格（旧报告的「拖不动」在 375 上要能自证已修好）。
     const scrollStart = await touchPage.evaluate(() => {
       const wrap = document.querySelector('[data-slot="table-wrap"]');

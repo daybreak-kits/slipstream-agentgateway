@@ -257,3 +257,13 @@ describe("行操作在窄屏收成图标（规范 7.11 / 14.2，票 163）", () 
     expect(label?.[1]).not.toContain("sm:inline");
   });
 });
+
+describe("窄屏不塌列（W16 票 176 复核）", () => {
+  // auto 布局下用户列会塌到 42px，16 字的 ID 逐字换行，375 与 768 每行 377px（50 行 19030px）。
+  // 给列一个声明下限（meta.width → minWidth），让 ID 两行内读完；宽屏仍按内容自适应。
+  it("用户列有声明宽度下限，窄屏不会被压成逐字换行", () => {
+    const column = columns().find((item) => item.id === "user");
+    const width = (column?.meta as { width?: string } | undefined)?.width;
+    expect(width, "用户列缺少 meta.width，窄屏会被压到 min-content").toBe("7rem");
+  });
+});

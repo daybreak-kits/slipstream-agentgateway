@@ -168,6 +168,9 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       id: "user",
       header: "用户",
       enableSorting: false,
+      // 票 176 复核：auto 布局下这一列会塌到 42px，16 字的用户 ID 按 break-all 逐字换行，
+      // 375 与 768 的每行高 377px（50 行表 19030px）。给一个下限让 ID 两行内读完。
+      meta: { width: "7rem" },
       cell: ({ row }) => (
         <div className="min-w-0">
           {/* 票 161：标识符按内容自适应，只留足够宽的边界（max-w-60），不再用 truncate 裁掉值。

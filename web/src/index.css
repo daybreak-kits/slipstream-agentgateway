@@ -595,6 +595,22 @@
     min-width: 2.75rem;
   }
 
+  /* 表格行选择框（票 176 复核）：勾选框视觉保持 16×16，热区用伪元素扩到 44×44（规范 15.3）。
+     直接给 44px 宽会把选择列撑到 68px，375 档每张表因此少一列可见数据（公开模型实测差 1.7px）。 */
+  button[role="checkbox"],
+  [role="button"][role="checkbox"] {
+    position: relative;
+    min-width: 1rem;
+    min-height: 1rem;
+  }
+
+  button[role="checkbox"]::after,
+  [role="button"][role="checkbox"]::after {
+    content: "";
+    position: absolute;
+    inset: -0.875rem;
+  }
+
   th,
   td {
     height: 2.5rem;
