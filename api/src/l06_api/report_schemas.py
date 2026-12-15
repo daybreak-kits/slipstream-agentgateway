@@ -45,7 +45,7 @@ HeatmapMetric = Literal["tokens", "cost_micro", "charge_micro"]
 
 
 class LatencyBlockOut(BaseModel):
-    """配对样本分位块（ttft>0 且 duration>0）；样本不足 5 条时各分位为 None。"""
+    """配对样本分位块（ttft>0 且 duration>0）；只统计 chat 类型，样本不足 5 条时各分位为 None。"""
 
     samples: int
     p50_ms: int | None
@@ -55,7 +55,7 @@ class LatencyBlockOut(BaseModel):
 
 
 class AllSamplesBlockOut(BaseModel):
-    """全样本分位块（W4-F）：不过滤 ttft>0 配对，只回 p50/p75/p95。"""
+    """全样本分位块（W4-F）：不过滤 ttft>0 配对，只统计 chat 类型，只回 p50/p75/p95。"""
 
     samples: int
     p50_ms: int | None
@@ -64,7 +64,7 @@ class AllSamplesBlockOut(BaseModel):
 
 
 class AllSamplesLatencyOut(BaseModel):
-    """all 口径：同一窗口内全部事件的 TTFT / 总耗时。"""
+    """all 口径：同一窗口内全部 chat 事件的 TTFT / 总耗时。"""
 
     samples: int
     ttft: AllSamplesBlockOut
@@ -134,7 +134,12 @@ class ReportsOverviewOut(OverviewPeriodOut):
 
 
 class LatencyReportOut(BaseModel):
-    """GET /api/v1/reports/latency 响应（W4-F：配对块 + all 全样本块）。"""
+    """GET /api/v1/reports/latency 响应（W4-F：配对块 + all 全样本块）。
+
+    三套分位口径（配对样本、全样本、overview 的扁平值）只统计 chat 类型：上游模型行
+    解析得到且类型不是 embedding / rerank 的事件才进分位，判不出类型的同样不进
+    （票 180，维护者 2026-12-15 裁定）；被排除的样本数不统计也不展示。
+    """
 
     range: FlowReportRange
     from_ms: int

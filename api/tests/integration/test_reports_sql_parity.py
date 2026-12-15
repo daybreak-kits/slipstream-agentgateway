@@ -494,20 +494,43 @@ def _legacy_build_flow(data: _LegacyReportData, *, metric: str = "requests") -> 
     }
 
 
+def _chat_model_ids(session) -> set[str]:
+    """票 180 的 chat 口径：上游模型行可解析且类型不是 embedding / rerank。
+
+    关联不到上游模型行的事件不在集合里——证明不了是 chat，分位不收。
+    """
+    excluded = set(aggregates.LATENCY_EXCLUDED_MODEL_TYPES)
+    return {
+        row.id
+        for row in session.scalars(select(UpstreamModelORM)).all()
+        if row.model_type not in excluded
+    }
+
+
+def _latency_rows(session, rows: list[GatewayUsageEventORM]) -> list[GatewayUsageEventORM]:
+    chat_ids = _chat_model_ids(session)
+    return [row for row in rows if row.upstream_model_id in chat_ids]
+
+
 def _legacy_latency_report(
-    events: list[GatewayUsageEventORM], *, min_samples: int = aggregates.MIN_PERCENTILE_SAMPLES
+    events: list[GatewayUsageEventORM],
+    *,
+    chat_ids: set[str],
+    min_samples: int = aggregates.MIN_PERCENTILE_SAMPLES,
 ) -> dict:
+    # 票 180：三套分位口径只统计 chat 类型；平均输出速度不是分位，口径不变。
+    quantile_events = [event for event in events if event.upstream_model_id in chat_ids]
     paired = [
         (event.time_to_first_token_ms, event.duration_ms)
-        for event in events
+        for event in quantile_events
         if (event.time_to_first_token_ms or 0) > 0 and (event.duration_ms or 0) > 0
     ]
     ttft = [first for first, _total in paired]
     totals = [total for _first, total in paired]
-    # W4-F all-sample calibre: every window event, no pairing filter, and only
-    # the p50/p75/p95 tone anchors (no p99 read on this block).
-    every_ttft = [int(event.time_to_first_token_ms or 0) for event in events]
-    every_total = [int(event.duration_ms or 0) for event in events]
+    # W4-F all-sample calibre: every chat-only window event, no pairing filter,
+    # and only the p50/p75/p95 tone anchors (no p99 read on this block).
+    every_ttft = [int(event.time_to_first_token_ms or 0) for event in quantile_events]
+    every_total = [int(event.duration_ms or 0) for event in quantile_events]
     # 平均输出速度（W14）与 aggregates._SPEED_PREDICATE 同一口径：流式（is_stream 为空按
     # ttft>0 判，log_facts.stream_verdict）、有输出词元、生成窗 = 总耗时 − 首字 ≥ 100ms。
     speed_samples = [
@@ -639,7 +662,10 @@ def _legacy_overview(session: Session, from_ms: int, to_ms: int) -> dict:
     rows = list(session.scalars(select(GatewayUsageEventORM)).all())
     if to_ms:
         rows = [r for r in rows if (from_ms or 0) <= r.started_at_ms < to_ms]
-    durations = sorted(r.duration_ms for r in rows if r.duration_ms)
+    # 票 180：三套分位口径都只统计 chat 类型（扁平值也在内）。
+    chat_ids = _chat_model_ids(session)
+    latency_rows = _latency_rows(session, rows)
+    durations = sorted(r.duration_ms for r in latency_rows if r.duration_ms)
 
     def quantile(values: list[int], fraction: float) -> int:
         if not values:
@@ -669,9 +695,10 @@ def _legacy_overview(session: Session, from_ms: int, to_ms: int) -> dict:
         "latency_p50_ms": quantile(durations, 0.5),
         "latency_p95_ms": quantile(durations, 0.95),
         "ttft_p50_ms": quantile(
-            sorted(r.time_to_first_token_ms for r in rows if r.time_to_first_token_ms), 0.5
+            sorted(r.time_to_first_token_ms for r in latency_rows if r.time_to_first_token_ms),
+            0.5,
         ),
-        "latency": _legacy_latency_report(rows),
+        "latency": _legacy_latency_report(rows, chat_ids=chat_ids),
         "estimate_note": aggregates.ESTIMATE_NOTE,
     }
 
@@ -697,6 +724,16 @@ def seeded(engine_and_sessionmaker, monkeypatch):
         )
         session.add(
             UpstreamModelORM(id="um_ghost", upstream_id="ups_b", name="orphan-um", created_at_ms=AT)
+        )
+        # 票 180：embedding 事件与关联不到上游模型行的事件都不进任何延迟分位。
+        session.add(
+            UpstreamModelORM(
+                id="um_embed",
+                upstream_id="ups_a",
+                name="nebula-embed",
+                model_type="embedding",
+                created_at_ms=AT,
+            )
         )
         session.add(PublicModelORM(id="pm_a", name="nebula-chat-1", created_at_ms=AT))
         session.add(PublicModelORM(id="pm_b", name="nebula-chat-2", created_at_ms=AT))
@@ -749,6 +786,7 @@ def seeded(engine_and_sessionmaker, monkeypatch):
             outp=5,
             cache_read=0,
             cache_write=0,
+            umodel_id: str | None = "um_a",
         ):
             row = GatewayUsageEventORM(
                 event_id=event_id,
@@ -760,6 +798,7 @@ def seeded(engine_and_sessionmaker, monkeypatch):
                 public_model=public,
                 upstream_model=upstream,
                 upstream_name=provider,
+                upstream_model_id=umodel_id,
                 api_key_id=key_id,
                 input_tokens=inp,
                 output_tokens=outp,
@@ -950,6 +989,10 @@ def seeded(engine_and_sessionmaker, monkeypatch):
                 inp=3,
                 outp=2,
             )
+        # 票 180 的噪声样本：embedding 极快、判不出类型的极慢，数值极端到混进分位
+        # 就会明显移动各档；它们仍是窗口内事件（计数与金额照旧计入）。
+        event("e_embed", _local_ms(2026, 3, 10, 8, 0), umodel_id="um_embed", ttft=1, duration=5)
+        event("e_untyped", _local_ms(2026, 3, 10, 8, 1), umodel_id=None, ttft=999, duration=99_999)
         # unpaired: ttft only / duration only / both zero
         event("e_unp_ttft", _local_ms(2026, 3, 9, 7, 0), ttft=50, duration=0)
         event("e_unp_dur", _local_ms(2026, 3, 9, 7, 1), ttft=0, duration=500)
@@ -1133,16 +1176,17 @@ def test_latency_matches_legacy_and_p75(seeded):
                 )
             ).all()
         )
-        legacy = _legacy_latency_report(rows)
+        latency_rows = _latency_rows(session, rows)
+        legacy = _legacy_latency_report(rows, chat_ids=_chat_model_ids(session))
         sql = aggregates.latency_report(session, from_ms=from_ms, to_ms=to_ms)
     paired_ttft = sorted(
         r.time_to_first_token_ms
-        for r in rows
+        for r in latency_rows
         if (r.time_to_first_token_ms or 0) > 0 and (r.duration_ms or 0) > 0
     )
     paired_total = sorted(
         r.duration_ms
-        for r in rows
+        for r in latency_rows
         if (r.time_to_first_token_ms or 0) > 0 and (r.duration_ms or 0) > 0
     )
     assert sql["paired_samples"] == legacy["paired_samples"] == len(paired_ttft) > 0
