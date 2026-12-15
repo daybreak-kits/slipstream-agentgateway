@@ -806,6 +806,10 @@ export interface LoginIn {
   password: string;
 }
 
+export interface LoginNoticeOut {
+  default_password: boolean;
+}
+
 export interface LoginOut {
   user: AuthUserOut;
   expires_in: number;
