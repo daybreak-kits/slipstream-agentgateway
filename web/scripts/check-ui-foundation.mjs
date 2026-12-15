@@ -4612,6 +4612,32 @@ check("确认清单：批量删除/重置走普通确认并写明影响条数（
     "密钥面板批量删除确认",
   );
   expect(!keysPanel.includes("batchTestOpen"), "批量测试不删东西，不得加确认（票 97 / 规范 8.5）");
+  // 票 137 / DESIGN.md 第 8 节（2026-12-13 裁定）：单条删除公开模型、上游模型、连接密钥、
+  // 自定义角色维持行内直接执行，不弹确认。这六处一旦改成先弹框，本断言会红。
+  const singleDeleteSites = [
+    ["src/pages/roles.tsx", "removeRole.mutate(role.id)"],
+    ["src/pages/client_keys.tsx", "deleteKey.mutate(key.id)"],
+    [
+      "src/components/upstreams/keys-panel.tsx",
+      "del.mutate(keys.find((key) => key.id === row.id)!)",
+    ],
+    ["src/components/upstreams/models-panel.tsx", "del.mutate(row)"],
+    ["src/components/models/public-models-tab.tsx", "del.mutate(row.id)"],
+    ["src/components/models/upstream-models-tab.tsx", "del.mutate(row.id)"],
+  ];
+  for (const [file, call] of singleDeleteSites) {
+    const at = read(file).indexOf('action="delete"');
+    expect(at >= 0, file + " 缺少单条删除按钮");
+    const element = read(file).slice(at, at + 400);
+    expect(
+      element.includes(call),
+      file + " 单条删除应行内直接执行（" + call + "），不得改成先弹确认（DESIGN.md 第 8 节）",
+    );
+    expect(
+      !/set\w*(Delete|Remove)?\w*Target/.test(element),
+      file + " 单条删除不得接确认目标态（DESIGN.md 第 8 节）",
+    );
+  }
   const clientKeys = read("src/pages/client_keys.tsx");
   includesAll(
     clientKeys,
