@@ -1,15 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+
+import type { TimeWindow } from "@/components/time-range-picker";
 
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { PermissionsProvider } from "@/lib/permissions";
-import type {
-  LatencyReportOut,
-  OverviewPeriodOut,
-  ReportsOverviewOut,
-} from "@/generated/contract";
+import type { LatencyReportOut, OverviewPeriodOut, ReportsOverviewOut } from "@/generated/contract";
 
 import { DashboardKpis } from "./metric-cards";
 import type { TimeseriesReport } from "./report-types";
@@ -120,14 +119,36 @@ function renderKpis(props: KpisProps): string {
   return renderToStaticMarkup(tree);
 }
 
+const DEFAULT_WINDOW: TimeWindow = { kind: "range", value: "24h" };
+
 const baseProps: KpisProps = {
   data: TIMESERIES,
   latency: LATENCY,
+  timeWindow: DEFAULT_WINDOW,
   loading: false,
   error: null,
   onRetry: () => {},
   overview: overviewWith(PREVIOUS),
 };
+
+/** 指定权限渲染（下钻链接要 logs:read；链接需要路由上下文）。 */
+function renderKpisWith(permissions: string[], props: KpisProps): string {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(BOOTSTRAP_QUERY_KEY, {
+    ...BOOTSTRAP,
+    user: { ...BOOTSTRAP.user, permissions },
+  });
+  const tree: ReactNode = createElement(
+    QueryClientProvider,
+    { client },
+    createElement(
+      PermissionsProvider,
+      null,
+      createElement(MemoryRouter, null, createElement(DashboardKpis, props)),
+    ),
+  );
+  return renderToStaticMarkup(tree);
+}
 
 /** 卡片正文按 data-slot 切开：每张卡的对比行只跟自己的指标语义有关。 */
 function cardChunk(html: string, label: string): string {
@@ -226,6 +247,7 @@ describe("八卡对比行", () => {
     const html = renderKpis({
       data: TIMESERIES,
       latency: LATENCY,
+      timeWindow: DEFAULT_WINDOW,
       loading: false,
       error: null,
       onRetry: () => {},
@@ -234,5 +256,34 @@ describe("八卡对比行", () => {
     expect(html.includes("无上期数据对比")).toBe(false);
     expect(html.includes("环比")).toBe(false);
     expect(html.includes("1.10K")).toBe(true); // requests=1,100 ≥1,000 进位（fmtCompactCount）
+  });
+});
+
+/**
+ * 八卡下钻（W16 票 152，规范 8.1 点击预算 / 13 URL 即状态）：
+ * 卡面是整窗汇总，八卡同一目标——该时间窗的使用日志；时间窗由 URL 带过去，落地即按窗筛。
+ */
+describe("八卡下钻", () => {
+  it("有 logs:read 时八张卡都是到该窗口日志列表的链接", () => {
+    const html = renderKpisWith(["logs:read", "billing:spend", "billing:cost"], {
+      ...baseProps,
+      timeWindow: { kind: "range", value: "7d" },
+    });
+    expect((html.match(/href="\/logs\?window=7d"/g) ?? []).length).toBe(8);
+  });
+
+  it("自定义窗把毫秒 from/to 一起带过去", () => {
+    const html = renderKpisWith(["logs:read"], {
+      ...baseProps,
+      timeWindow: { kind: "custom", fromMs: 1_700_000_000_000, toMs: 1_700_003_600_000 },
+    });
+    expect(
+      html.includes('href="/logs?window=custom&amp;from=1700000000000&amp;to=1700003600000"'),
+    ).toBe(true);
+  });
+
+  it("没有 logs:read 时不给链接（不把人送到 403）", () => {
+    const html = renderKpisWith(["billing:spend", "billing:cost"], baseProps);
+    expect(html.includes('href="/logs')).toBe(false);
   });
 });

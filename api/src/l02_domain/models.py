@@ -167,4 +167,3 @@ class RuntimeInfo:
     def unavailable(cls) -> RuntimeInfo:
         """The SPI default: 无法确认（管理接口关掉，或驱动不提供探测）。"""
         return cls()
-

@@ -46,7 +46,7 @@ from l07_jobs.log_cleanup import LOG_CLEANUP_INTERVAL_S, make_cleanup_job
 from l07_jobs.models_dev_sync import MODELS_DEV_INTERVAL_S, make_models_dev_job
 from l07_jobs.reconcile import RECONCILE_INTERVAL_S, make_reconcile_job
 from l07_jobs.runner import JobRunner
-from l07_jobs.status_notice import STATUS_CHECK_INTERVAL_S, make_status_check_job
+from l07_jobs.status_check import STATUS_CHECK_INTERVAL_S, make_status_check_job
 from l07_jobs.usage_cleanup import make_usage_cleanup_job
 from l07_jobs.usage_pull import make_pull_job
 

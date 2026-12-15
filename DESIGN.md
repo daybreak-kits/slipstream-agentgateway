@@ -92,7 +92,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
-| 模型页「价目」页签 | 登记例外 | 三张表各自带分页，滚动收进 `data-slot="pricing-sections"` 容器，每段表体上限 `min(var(--table-responsive-max-height), 30vh)`（ADR-050） |
+| 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
 
 一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条固定一行、不横向滚动，放不下时文字截断并在悬停或键盘聚焦时显示完整页签名（规范 8.2）；`TabBar` 统一了页签页与运营设置、用户设置的子导航（ADR-053；W13 票 96 对齐）。
 
@@ -101,7 +101,7 @@
 - Toaster：右上，偏移 top 80、right 16（顶栏 64 加间距 16），同屏最多 3 条，关闭按钮常驻。取值在 `web/src/lib/toast-policy.ts`。
 - 时长：成功与信息类 3 秒；错误类与警示类 8 秒（ADR-052）。撤回：不提供。
 - 错误与警示类提示带一个动作，标签封闭为「重试」「查看详情」，取值与类型在 `web/src/lib/toast-policy.ts`，入口是 `web/src/lib/notify.ts` 的 `notify.error()` 与 `notify.warning()`（规范 10.2）。成功与信息类不开放动作。
-- 通知中心只收需要处理的事：数据源 `GET /api/v1/notifications`，三类筛选（配置、计费、运行），已读状态只存浏览器（`slipstream.notification-read.v1`，最多 500 条），每 60 秒拉取。登录成功、保存成功、复制成功只弹提示，不进通知中心（ADR-044）。
+- 通知中心只收需要处理的事：数据源 `GET /api/v1/notifications`，三类筛选（配置、计费、运行），已读状态只存浏览器（`slipstream.notification-read.v1`，最多 500 条）。按需拉取：面板关闭时只每 60 秒取一次计数 `GET /api/v1/notifications/count`（只为顶栏徽章），列表在点开面板时才请求、每次 50 条；徽章与面板用同一份 id 列表算未读，两态数字一致。登录成功、保存成功、复制成功只弹提示，不进通知中心（ADR-044）。
 - 保存生效的等待提示：`SAVE_SLOW_AFTER_MS = 1000`，超过 1 秒显示「正在等基座网关确认，最长 30 秒」。
 
 ## 8. 确认清单
@@ -115,10 +115,15 @@
   - 重置连接密钥：写明重置的是 1 把密钥的材料、旧材料立即失效、使用它的客户端会收到 401、新密钥只显示一次。
   - 重置用户密码：写明影响 1 个账号、旧密码立即失效、该账号已登录的会话全部注销。
   - 删除上游模型的周期冷却规则（`web/src/components/models/upstream-model-drawer.tsx`）。
+  - 保存网关策略（`web/src/pages/gateway-policies.tsx`）：确认框列出待保存的分区数与分区名（直接复用保存栏的三份计数），写明将下发到基座网关并立即影响线上流量。
+  - 导入价目 JSON（`web/src/components/pricing/price-io.tsx`）：确认框写明将覆盖 N 条价目并触发补算与补扣，N 取文件里的价目条数；补扣笔数与金额以导入结果为准，确认框不写具体笔数。Enter 直达与「开始导入」按钮两条路径走同一处确认。
+  - 余额调整的扣减（负数）（`web/src/components/users/balance-adjust-dialog.tsx`）：确认框写明余额流水只追加、不改写，写错只能再记一条反向调整冲正。正数入账不弹确认。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。
-- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥目前也直接执行、无确认（行内入口，是否升普通确认待维护者裁定）。
-- 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。文案必须写明关闭后将丢失（ADR-044）。
+  - 批量删除用户：说明写明条数与后果（软删除、余额与流水保留存档），输入「删除」二字才能确认；选中里只要有一个删不掉（根用户或有下级），整批都不删（`web/src/components/users/users-panel.tsx`，票 154）。
+- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥与自定义角色（`web/src/pages/roles.tsx`）直接执行、无确认（行内入口）。2026-12-13 维护者裁定：这四类不升级普通确认，误点即生效的风险保留。
+- 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。页面注册的脏标记统一进共享通道（`web/src/lib/dirty-state.ts`），链接、刷新、浏览器后退与前进、程序化跳转与顶栏菜单由 `web/src/components/layout/dirty-navigation-guard.tsx` 拦截（票 143）。文案必须写明关闭后将丢失（ADR-044）。
+- 关掉一次性密钥弹窗会丢掉没复制下来的明文（创建用户的初始密码、重置连接密钥后的新明文），同样不属于业务操作确认：没点过「复制」时，关闭按钮、Esc、遮罩三条路径都先问「关闭后将无法再次查看这个密钥，确定关闭？」，复制成功过则直接关闭。与上一条共用 `useDialogDraftGuard`（`web/src/components/users/one-time-secret-dialog.tsx`）。
 
 ## 9. 反馈文案
 
@@ -126,6 +131,7 @@
 
 - 保存按钮标签：`保存` → `正在生效` → `已生效` 或 `这次没有生效`。与规范 10.4 的写法不同，以这里为准，登记为项目偏离。失败时按钮旁保留原因，不把错误只放在提示里。
 - 失败文案以「这次没有生效」开头，后面接后端给的中文原因；后端只给了状态码时用中文兜底。
+- 写请求超时是第五种态，不算失败：文案「请求超时，服务端可能已生效；请先刷新核对再决定是否重试」，提交按钮在刷新核对前禁用并写明原因。按现有超时错误码（无 HTTP 状态且 `code = "timeout"`）判定（票 141）。
 - 后台延迟写明：报表页标题旁写「数据随用量回流更新（默认 10 秒，可在运营设置调整）」。日志页不写回流周期（2026-12-09 裁定：这条信息不展示，延迟只在空态说明「刚发出的请求可能还没到」）。
 - 只读字段写明由谁决定、去哪里改。例如模型试验的「思考等级（只读）」注明由模型登记决定，按钮是「去模型管理」。
 - 四类反馈：版本冲突（409）说明别人已经改过，并给「加载最新内容」；重名指明字段与值，挂在字段旁；请求写错（422）逐行列出「字段：原因」；改价后的成功提示写明补算条数、补扣金额、余额不足已停用的用户数。余额不足时列表显示「余额不足，调用已停」。
@@ -156,7 +162,7 @@
 
 ## 12. 数字格式
 
-单一来源是 `web/src/lib/format.ts`，页面不得自写 `toFixed`、`toLocaleString`。括号里是对应的函数名。
+单一来源有两个：数字走格式化模块 `web/src/lib/format.ts`，时间走时间模块 `web/src/lib/time.tsx`。页面不得自写 `toFixed`、`toLocaleString`，也不得自己拼日期字符串。括号里是对应的函数名。
 
 | 场景 | 规则 |
 |---|---|
@@ -164,14 +170,17 @@
 | 计数、词元、TPM（看板指标卡） | ≥1,000 进位 `fmtCompactCount`：K 起、每档到「下一档 SI 值 ×10」才升级（10,000.00K → 10.00M），档内 2 位小数千分位（1,845.75K 不升 1.85M）；金额不进位（维护者 2026-12-08 口径） |
 | 图表轴 | 只有坐标轴允许 K / M / B 紧凑格式，只留整数（`fmtCount`） |
 | RPM | 2 位小数（`fmtRpm`） |
-| 百分比 | 1 位小数；`fmtPct` 收 0 至 1 的比例，`fmtPctPoint` 收已经是百分数的值 |
+| 百分比 | 1 位小数；`fmtPct` 收 0 至 1 的比例，`fmtPctPoint` 收已经是百分数的值；非零但不足 0.1% 的写 `<0.1%`，精确 0 写 `0.0%` |
 | 缓存命中率 | 缓 ÷（入 + 缓），口径见词表 §5 |
-| 金额（表格、汇总、指标卡） | 2 位小数（`fmtMoney`）；未配置显示「-」，不渲染 0 |
+| 金额（表格、汇总、指标卡） | 2 位小数并带千分位分组（`fmtMoney`），分组规则与计数同一套；未配置显示「-」，不渲染 0 |
+| 账本变动 | 正负号在货币符号之前，金额同 `fmtMoney` 分组（`fmtSignedMicro`） |
 | 单请求金额 | 最多 6 位小数，去掉末尾 0（`fmtMoneyExact`） |
 | 均值与汇总 | 2 位小数（`fmtMoneyAvg`） |
 | 单价 | 2 位小数；小于 0.01 时升到 4 位（`fmtPriceAmount`、`fmtPricePerM`、`fmtUnitPriceMicro`） |
 | 延迟 | 秒，2 位小数 |
 | 吞吐 | 1 位小数加 `t/s`（`fmtThroughputRate`）；100 及以上取整并千分位；不进位（日志表格与看板卡同源）；无法计算显示「-」 |
+| 时间 | 唯一写法 `yyyy-mm-dd hh:mm:ss`（`formatDateTime`，规范 9.2）；区间用「至」连接，看板副标题与各列表页选择器按钮共用 `timeWindowLabel`，不得另写斜杠格式 |
+| 缺失值 | 统一显示 `-`，不显示 0、空串、`NaN`、`null` |
 
 ## 13. 语义色与延迟分位色
 
@@ -190,6 +199,8 @@
 操作入口的显隐只看权限键（`usePermissions().can(...)`），不看角色名或实体类型（规范 7.10）。后端另行校验。
 
 权限键目录在后端：`api/src/l05_service/rbac.py` 的 `Permission(...)` 条目，共 38 个（2026-12-06 核对；分组是主数据 8、流量治理 4、治理 7、计费 6、用量 4、账号 8、模型试验 1），词表 §7 记的也是 38 个。前端没有集中的目录，各处直接写键名，经 `web/src/components/auth/require-permission.tsx` 与 `usePermissions().can(...)` 判断。
+
+一处入口可以由几个权限键共同决定：`routes.ts` 的 `PermissionSpec`（一个键，或一组键）表达「任一满足即放行」，判定只走 `permissionAllows(spec, can)` 这一个实现，路由守卫、侧栏、页签与命令面板同一口径；页面权限必须与页签权限同宽，不能出现进得了页签却进不了页面（票 155，规范 7.10）。
 
 ## 16. 目录映射与命名
 
@@ -227,7 +238,7 @@
 | Badge、StatusBadge | `web/src/components/ui/badge.tsx`、`web/src/components/ui/status-badge.tsx`（状态用 `StatusBadge`：tone 映射语义色，带文字加状态圆点） |
 | Card | `web/src/components/ui/card.tsx` |
 | PageHeader、PageShell | `web/src/components/layout/page-header.tsx`、`components/layout/app-shell.tsx` |
-| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar` |
+| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar`（入参 `filterCount`：传了才在 `<lg` 收起成一行「筛选（N）」开关，不传保持常显，见第 21 节 14.2 行，票 162） |
 | DataTable | `web/src/components/data-table.tsx`（`fill`、`rowHeight`、列设置） |
 | DataState | 没有统一的四态容器；空态与错误态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`（第 21 节） |
 | EmptyState、ErrorState、Skeleton | `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；`web/src/components/ui/empty.tsx`；`ui/skeleton.tsx` |
@@ -252,6 +263,7 @@
 | RequiredMark、RequiredFieldsNote | `web/src/components/ui/field.tsx` | 必填标记与必填说明：`required` 字段标签后加星号，表单顶部统一写「* 为必填项」（规范 12） |
 | 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；默认每页 50（规范 6.7，公共件常量 `DEFAULT_LIST_PAGE_SIZE`，与后端默认一致）；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
 | 命令面板动作组 | `web/src/lib/command-palette.ts`、`web/src/components/global-search.tsx` | 命令面板最前一组「动作」，与各列表页页头的新建入口一一对应；没有权限的动作不渲染（规范 8.1、7.10） |
+| 详情页标题跟随 | `web/src/lib/detail-title.ts` | 详情页载入后把对象名递给外壳，顶栏标题成为「页面名 · 对象名」；新建态、加载中与卸载后回落到页面名（票 155，规范 8.2、13） |
 | 类型列短标签 | 通用做法（日志列表见 `web/src/components/logs/columns.tsx`；其余列表页同） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |
 | ConflictNotice | `web/src/components/ui/conflict-notice.tsx` | 409 版本冲突：说明并给「加载最新内容」 |
 | Alert | `web/src/components/ui/alert.tsx` | 页内提示条（错误、警示、信息） |
@@ -265,6 +277,7 @@
 | TimeRangePicker | `web/src/components/time-range-picker/time-range-picker.tsx` | 时间范围选择，带快捷项 |
 | GlobalSearch | `web/src/components/global-search.tsx` | 顶栏全局搜索（⌘K） |
 | NotificationCenter | `web/src/components/layout/notification-center.tsx` | 顶栏通知中心（第 7 节） |
+| ConfigRevisionLink | `web/src/components/layout/config-revision-link.tsx` | 配置版本入口：顶栏徽章与运营设置「最近一次下发」共用，可点并落到网关策略的配置版本页签，读中给骨架、无版本时显示「未知」但照样可点（票 155，规范 8.2、13） |
 | ErrorBoundary | `web/src/components/error-boundary.tsx` | 渲染错误兜底，按页重置 |
 | RouteFallback | `web/src/components/route-fallback.tsx` | 路由懒加载的加载态 |
 | RawJsonEditor | `web/src/components/governance/raw-json-editor.tsx` | 治理面板的原始 JSON 编辑 |
@@ -340,7 +353,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 | 10.4 保存按钮文案 | `保存` → `保存中…` → `已保存` | `保存` → `正在生效` → `已生效` / `这次没有生效` | 保存后要等基座网关下发确认；写「已保存」会让人以为已经生效（ADR-044） |
 | 14.4 超宽屏 | 加列或加栏，不拉宽控件；不给具体数值 | 外壳始终流式（内容区不写 `max-w-`）：内容列 = 主区域减两侧 32；限宽下沉到内容块：正文与说明 ≤ 40em、表单字段行与搜索框 ≤ 48em（`max-w-3xl`），表格、图表、看板吃满；指标卡 2/3/4/6 列（640/1024/1536） | 限宽是阅读体裁的约束，不是响应式的约束：WCAG 1.4.8 只管文本块；Atlassian/Carbon/Primer 也都把上限放在内容层。2560 下 1536 封顶会把搜索框拉成 2038px 长条，证明上限放错了层（票 113、ADR-055） |
 | 19.2 四态容器 | 最小集含 `DataState` | 维持 W12 的等价登记，不另建 `DataState` | 表格四态已收在 `DataTable` 一处，空态与错误态在 `governance/panel.tsx`；再建容器层会两套并存 |
-| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动 | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125，规范 15.3） |
+| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动。适用页面：上游渠道、连接密钥、用户、角色、审计日志、使用日志、公开模型、上游模型、上游进价、公开模型售价、缓存价（各自的工具条都走 `PageToolbar` 并传 `filterCount`） | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125、票 162，规范 15.3） |
 | 7.11 图标尺寸 | 四档 12（配 `text-xs`）、16（配 `text-sm` / `text-base`）、20（配 `text-lg` / `text-xl`）、24（配 `text-2xl` 及以上） | 图标取 `1em`，与同排文字同宽：`text-xs` 12 → 12、`text-sm` 14 → 14、`text-lg` 18 → 18；token 是 `--icon-size`，由原语给到图标 | 图标与文字同高同宽，看起来是同一行文字的一部分；按字号定尺寸省掉四档映射，换字号不用逐个改图标；调用点不再写 `h-3 w-3`（票 120） |
 
 规范 6.7 的列数上限（承载信息的数据列最多 6 列；序号列、勾选列与操作列是控制列，不计入）已是规范的默认值，不另登记。14.1 断点不登记项目档位：全站只用 Tailwind 默认五档，ADR-055 已撤回 ADR-054 的 `xxl`。

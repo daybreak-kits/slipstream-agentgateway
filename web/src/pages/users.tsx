@@ -19,11 +19,22 @@ import { RolesTab } from "@/pages/roles";
 const TREE_KEY = ["admin-user-tree"] as const;
 const ROLES_KEY = ["admin-roles"] as const;
 
-/** roles:read 不可用（或列表为空）时的兜底：内置三角色仍是合法的 role 值。 */
+/**
+ * roles:read 不可用（或列表为空）时的兜底：内置三角色仍是合法的 role 值。
+ * 说明与后端 BUILTIN_ROLES 的 description 同文案（新建用户弹窗用它写明选中角色的含义）。
+ */
 const BUILTIN_ROLE_OPTIONS = [
-  { key: "admin", name: "管理用户" },
-  { key: "customer", name: "客户" },
-  { key: "reseller", name: "分销商" },
+  { key: "admin", name: "管理用户", description: "拥有全部权限，可维护角色、管理员与所有配置" },
+  {
+    key: "customer",
+    name: "客户",
+    description: "只看自己的日志、账本、报表与花费，可试用模型",
+  },
+  {
+    key: "reseller",
+    name: "分销商",
+    description: "在客户基础上可创建下级客户并查看子树花费",
+  },
 ];
 
 /**
@@ -78,7 +89,11 @@ export function UsersPage() {
     queryKey: ROLES_KEY,
     queryFn: async () => {
       const fetched = await fetchRoles();
-      return fetched.map((item) => ({ key: item.key, name: item.name }));
+      return fetched.map((item) => ({
+        key: item.key,
+        name: item.name,
+        description: item.description,
+      }));
     },
     // 没有 roles:read 的账号（分销商/客户）用内置角色兜底，不去请求会 403 的列表，
     // 否则用户管理页一进来就在控制台留一条权限错误（票 69 整波验收）。
@@ -175,6 +190,7 @@ export function UsersPage() {
             canDelete={canDelete}
             canReadLedger={canReadLedger}
             loading={tree.isPending}
+            refreshing={tree.isFetching}
             onChanged={invalidateShared}
           />
         )}

@@ -147,6 +147,7 @@ def test_balance_topup_books_ledger_and_user(client, engine_and_sessionmaker):
     top = client.post(
         f"/api/v1/users/{ids['user_id']}/balance",
         json={"amount_micro": 500, "note": "recharge"},
+        headers={"Idempotency-Key": "test-topup-1"},
     )
     assert top.status_code == 200
     assert top.json()["balance_after_micro"] == 50_000_500

@@ -23,11 +23,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
-from l01_core.ids import new_id
-from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import (
-    AuditLogORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
@@ -38,6 +35,7 @@ from l04_repo.repository import (
     UPSTREAM_MODEL_REPO,
 )
 from l05_service import (
+    audit,
     auto_public,
     crud,
     list_facets,
@@ -107,16 +105,13 @@ MODEL_TARGET_SORTS = {"priority": ModelTargetORM.priority}
 
 
 def _audit_adopt(session: Session, *, actor: str, entity_id: str, detail: str) -> None:
-    session.add(
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=actor,
-            action="adopt_modelsdev",
-            entity_type="upstream_model",
-            entity_id=entity_id,
-            detail_json=detail,
-            created_at_ms=now_ms(),
-        )
+    audit.write_audit(
+        session,
+        actor=actor,
+        action="adopt_modelsdev",
+        entity_type="upstream_model",
+        entity_id=entity_id,
+        detail_json=detail,
     )
 
 
@@ -744,16 +739,13 @@ def clear_modelsdev_binding(
         "model": row.modelsdev_model,
     }
     models_dev.clear_binding(row)
-    session.add(
-        AuditLogORM(
-            id=new_id("aud"),
-            actor=principal.username or principal.admin_id,
-            action="unbind_modelsdev",
-            entity_type="upstream_model",
-            entity_id=row.id,
-            detail_json=json.dumps(previous, ensure_ascii=False, sort_keys=True),
-            created_at_ms=now_ms(),
-        )
+    audit.write_audit(
+        session,
+        actor=principal.username or principal.admin_id,
+        action="unbind_modelsdev",
+        entity_type="upstream_model",
+        entity_id=row.id,
+        detail_json=json.dumps(previous, ensure_ascii=False, sort_keys=True),
     )
     target_count = int(
         session.scalar(

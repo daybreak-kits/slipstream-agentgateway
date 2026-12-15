@@ -6,12 +6,15 @@ import { toast } from "@/lib/notify";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { useTheme, type Theme } from "@/lib/theme";
 
+import { Alert } from "@/components/ui/alert";
+import { BootstrapError } from "@/components/auth/bootstrap-error";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
+import { sessionEndedMessage } from "@/lib/session-expired";
 import { cn } from "@/lib/utils";
 
 /** 只接受站内绝对路径，避免 ?next=//evil 造成开放重定向。 */
@@ -141,6 +144,8 @@ export function LoginPage() {
 
   // 票 66：登录状态来自启动接口（未登录返回 null），登录页不再单独探测 auth/me。
   const bootstrap = useBootstrap();
+  // 票 145：会话失效被壳层送回来时带 session=expired，登录页说清原因（票 150 接手细化文案）。
+  const sessionExpired = new URLSearchParams(location.search).get("session") === "expired";
 
   if (bootstrap.data) return <Navigate to={next} replace />;
 
@@ -264,6 +269,24 @@ export function LoginPage() {
             <p className="login-landscape-hide mb-3 text-2xs text-faint lg:hidden">
               大模型请求路由控制台
             </p>
+            {bootstrap.isError ? (
+              <div data-slot="login-bootstrap-error" className="mt-2">
+                <BootstrapError
+                  title="后端暂时不可用"
+                  description="启动接口没有响应，无法确认你的登录状态。后端恢复后点重试即可继续，不需要重新输入密码。"
+                  onRetry={() => {
+                    void bootstrap.refetch();
+                  }}
+                  retrying={bootstrap.isFetching}
+                />
+              </div>
+            ) : (
+              <>
+            {sessionExpired ? (
+              <Alert variant="warning" className="mb-4" data-slot="login-session-ended">
+                <span className="block text-sm leading-6">{sessionEndedMessage()}</span>
+              </Alert>
+            ) : null}
             <form onSubmit={submit}>
               <div data-slot="login-card">
                 <h1 className="text-h1 font-semibold tracking-tight text-title">登录</h1>
@@ -333,6 +356,8 @@ export function LoginPage() {
             >
               {LOGIN_HINT}
             </p>
+              </>
+            )}
           </section>
         </main>
       </div>

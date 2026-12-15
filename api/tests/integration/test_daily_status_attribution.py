@@ -12,7 +12,7 @@ from tests.conftest import seed_channel
 
 from l04_repo.orm import GatewayUsageEventORM, UpstreamModelORM
 from l05_service.status_notice import read_status
-from l07_jobs.status_notice import (
+from l07_jobs.status_check import (
     CHECK_ATTRIBUTION_MISSING,
     CHECK_UNPRICED_MODELS,
     run_status_check,

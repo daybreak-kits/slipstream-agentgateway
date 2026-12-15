@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -14,15 +15,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 interface BalanceAdjustDialogProps {
   userName: string;
   open: boolean;
   pending: boolean;
+  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
-  onSubmit: (values: { deltaMicro: number; note: string }) => void;
+  onSubmit: (values: { deltaMicro: number; note: string; idempotencyKey: string }) => void;
 }
 
 /** 输入带符号金额（元），折成带符号 micro；非法输入回 null（$、¥ 前缀由 format 负责剥）。 */
@@ -44,6 +48,7 @@ export function BalanceAdjustDialog({
   userName,
   open,
   pending,
+  submitLocked = false,
   errorText,
   onClose,
   onSubmit,
@@ -51,12 +56,17 @@ export function BalanceAdjustDialog({
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  /** 每次打开算新的一轮：同一个金额重开弹框是另一笔调整，不能复用上一轮的键。 */
+  const [round, setRound] = useState(0);
+  // 票 140：扣减（负数）会把余额扣成负数，提交前先确认。
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setDelta("");
     setNote("");
     setTouched(false);
+    setRound((previous) => previous + 1);
   }, [open, userName]);
 
   const deltaMicro = parseSignedYuanToMicro(delta);
@@ -69,10 +79,17 @@ export function BalanceAdjustDialog({
     description: "调整余额弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
+  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
+  const idempotencyKey = useIdempotencyKey(round + "|" + deltaMicro + "|" + note.trim());
+
   const submit = () => {
     setTouched(true);
     if (deltaMicro === null || deltaMicro === 0) return;
-    onSubmit({ deltaMicro, note: note.trim() });
+    if (deltaMicro < 0) {
+      setConfirmOpen(true);
+      return;
+    }
+    onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
   };
 
   return (
@@ -83,7 +100,11 @@ export function BalanceAdjustDialog({
           if (!next) guard.requestClose();
         }}
       >
-        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+        <DialogContent
+          className="max-w-md"
+          onSubmit={submit}
+          submitDisabled={pending || submitLocked}
+        >
           <DialogHeader>
             <DialogTitle>调整余额 · {userName}</DialogTitle>
             <DialogDescription>
@@ -93,7 +114,7 @@ export function BalanceAdjustDialog({
 
           <div className="space-y-3">
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant={submitLocked ? "warning" : "destructive"}>
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -134,12 +155,32 @@ export function BalanceAdjustDialog({
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
-            <Button onClick={submit} disabled={pending || deltaMicro === null || deltaMicro === 0}>
+            <Button
+              onClick={submit}
+              disabled={pending || deltaMicro === null || deltaMicro === 0 || submitLocked}
+              title={
+                submitLocked
+                  ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
+                  : undefined
+              }
+            >
               {pending ? "提交中…" : "确认调整"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="扣减余额？"
+        description="这笔调整是扣减（负数），会立即记入余额流水。余额流水只追加、不改写；写错只能再记一条反向调整冲正。"
+        confirmLabel="记账"
+        destructive
+        onConfirm={() => {
+          if (deltaMicro === null || deltaMicro === 0) return;
+          onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
+        }}
+      />
       {guard.confirmNode}
     </>
   );

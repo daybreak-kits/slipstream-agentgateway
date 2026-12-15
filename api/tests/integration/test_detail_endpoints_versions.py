@@ -270,7 +270,9 @@ def test_user_and_client_key_versions(client, engine_and_sessionmaker):
         json={"version": status_now, "status": "disabled"},
     )
     assert disabled.status_code == 200, disabled.text
-    rotated = client.post(f"/api/v1/api-keys/{ids['key_id']}/rotate")
+    rotated = client.post(
+        f"/api/v1/api-keys/{ids['key_id']}/rotate", headers={"Idempotency-Key": "test-rotate-2"}
+    )
     assert rotated.status_code == 200, rotated.text
     assert client.get(f"/api/v1/api-keys/{ids['key_id']}").json()["version"] == status_now + 2
 

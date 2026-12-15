@@ -5,7 +5,7 @@
  * 手工编排的模型留在主表（继续服务端分页/搜索/排序），自动注册的直连别名收进默认折叠的组。
  * 这里只做纯函数，vitest（public-models-group.test.ts）直接断言，组件只负责渲染。
  */
-import type { ListQuery } from "@/lib/control-plane/types";
+import type { ListEnvelope, ListQuery } from "@/lib/control-plane/types";
 
 /** 自动注册组标题：数量取服务端 total（不是当前页条数）。 */
 export function autoGroupTitle(count: number): string {
@@ -49,6 +49,35 @@ export function autoPageOffsets(total: number, pages: number, pageSize = 200): n
   const offsets: number[] = [];
   for (let offset = 0; offset < wanted; offset += pageSize) offsets.push(offset);
   return offsets;
+}
+
+/**
+ * 自动组取数（票 148）：首页给出 total，其余档位**并发**取，不再一页回来才发下一页。
+ *
+ * 触发条件：
+ * - 折叠时不取行（组不渲染），只取首页拿 total 供组标题计数；
+ * - 展开时（含搜索强制展开）才按 `pages` 取其余档位，一次全部发出；
+ * - 只有「加载更多」把 `pages` 抬高一档时才会多取一页，条件不变不重取。
+ *
+ * 结果与串行版逐字一致：行按 offset 升序拼接，total 取首页，next_offset 恒为 null。
+ */
+export async function loadAutoGroupPages<T>(
+  pages: number,
+  pageSize: number,
+  loadPage: (offset: number) => Promise<ListEnvelope<T>>,
+  expanded: boolean,
+): Promise<ListEnvelope<T>> {
+  const first = await loadPage(0);
+  const offsets = expanded
+    ? autoPageOffsets(first.total, pages, pageSize).filter((offset) => offset !== 0)
+    : [];
+  const rest = await Promise.all(offsets.map((offset) => loadPage(offset)));
+  return {
+    items: [...first.items, ...rest.flatMap((page) => page.items)],
+    total: first.total,
+    total_capped: first.total_capped,
+    next_offset: null,
+  };
 }
 
 /**

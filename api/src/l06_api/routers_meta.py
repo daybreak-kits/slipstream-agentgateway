@@ -656,11 +656,21 @@ def list_audit_logs(
         tiebreak=AuditLogORM.id,
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
+    # 显示名与原始值一起返回：界面读 name，筛选与排障读原值（票 160）。
+    names = audit.display_names(
+        session,
+        [(row.entity_type or "", row.entity_id or "") for row in rows]
+        + [("user", row.actor or "") for row in rows],
+    )
     items = [
         {
             "id": row.id,
             "actor": row.actor or "",
             "action": row.action or "",
+            "action_label": audit.action_label(row.entity_type or "", row.action or ""),
+            "target_name": names.get((row.entity_type or "", row.entity_id or ""), "")
+            or (row.entity_id or ""),
+            "actor_name": names.get(("user", row.actor or ""), "") or (row.actor or ""),
             "category": audit.category_of(row.entity_type or ""),
             "target": row.entity_id or "",
             "detail": row.detail_json or "",

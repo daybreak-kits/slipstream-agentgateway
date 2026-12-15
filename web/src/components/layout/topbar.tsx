@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { GlobalSearch } from "@/components/global-search";
+import { ConfigRevisionLink } from "@/components/layout/config-revision-link";
 import { roleLabel } from "@/components/governance/roles";
 import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { NotificationCenter } from "@/components/layout/notification-center";
@@ -37,10 +38,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
 import { API_BASE_LABEL } from "@/lib/control-plane";
+import { useRequestLeave } from "@/lib/leave-request";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -78,13 +79,19 @@ export function Topbar({
   const navigate = useNavigate();
   const [passwordOpen, setPasswordOpen] = useState(false);
 
-  const onLogout = () => {
+  // 顶栏是程序化跳转：用户设置与退出登录都过共享脏状态通道（票 143），
+  // 有未保存改动时先问「放弃修改？」，确认后才离开或登出。
+  const requestLeave = useRequestLeave();
+
+  const performLogout = () => {
     void logoutAdmin().then(() => {
       queryClient.clear();
       navigate("/login", { replace: true });
       toast.success("已退出登录", { description: "已回到登录页，本机会话已撤销" });
     });
   };
+
+  const onLogout = () => requestLeave(performLogout);
 
   /** 选中即写服务端偏好（与 settings.tsx 同端点）；写失败时本机 localStorage 已生效，仅提示。 */
   const onThemeChange = (next: string) => {
@@ -145,18 +152,11 @@ export function Topbar({
           {API_BASE_LABEL.replace("https://", "").replace("http://", "")}
         </span>
         {can("config:read") ? (
-          <span className="hidden items-center gap-1.5 text-2sm text-body xl:flex">
-            配置版本
-            {bootstrap.isPending ? (
-              <Skeleton className="h-4 w-24" />
-            ) : latest ? (
-              <Badge tone="primary" className="tnum" title={latest.id}>
-                {latest.id.slice(0, 8)}
-              </Badge>
-            ) : (
-              <Badge tone="warning">未知</Badge>
-            )}
-          </span>
+          <ConfigRevisionLink
+            latest={latest}
+            pending={bootstrap.isPending}
+            className="hidden xl:inline-flex"
+          />
         ) : null}
         {can("settings:read") ? <TopbarRuntimeStatus /> : null}
         <GlobalSearch />
@@ -205,7 +205,7 @@ export function Topbar({
                 </Badge>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate("/settings")}>
+              <DropdownMenuItem onClick={() => requestLeave(() => navigate("/settings"))}>
                 <UserRound />
                 用户设置
               </DropdownMenuItem>
@@ -251,12 +251,7 @@ function TopbarOverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton
-          variant="ghost"
-          className="md:hidden"
-          title="更多操作"
-          aria-label="更多操作"
-        >
+        <IconButton variant="ghost" className="md:hidden" title="更多操作" aria-label="更多操作">
           <MoreHorizontal />
         </IconButton>
       </DropdownMenuTrigger>

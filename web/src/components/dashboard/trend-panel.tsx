@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Layers, ScrollText } from "lucide-react";
 import { BarChart, LineChart } from "echarts/charts";
 import { AxisPointerComponent, GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
@@ -16,8 +17,10 @@ import { seriesVar, useChartPalette } from "./chart-theme";
 import { EChart } from "./echart";
 import { FlowChart } from "./flow-chart";
 import { useReportsFlow } from "./use-reports";
-import { MemberPanel } from "./member-panel";
+import { memberDrilldownPath } from "./drilldown";
+import { MemberPanel, type MemberDrilldown } from "./member-panel";
 import { RAIL_SPLIT, RAIL_WIDTH } from "./rail";
+import { buildTrendSeries } from "./trend-series";
 import {
   CHART_VIEWS,
   FLOW_STAGES,
@@ -25,6 +28,7 @@ import {
   availableTrendMetrics,
   resolveTrendMetric,
   type ChartView,
+  type TimeseriesMember,
   type TimeseriesReport,
   type TrendDimension,
   type TrendMetric,
@@ -139,27 +143,9 @@ interface TrendPlotProps {
   kind: "bar" | "area";
 }
 
-interface TrendSeries {
-  name: string;
-  type: "bar" | "line";
-  data: number[];
-  stack?: string;
-  barMaxWidth?: number;
-  smooth?: boolean;
-  symbol?: string;
-  itemStyle: { color: string };
-  lineStyle?: { width: number; color: string };
-  areaStyle?: { color: string; opacity: number };
-}
-
 /** 柱形堆叠 / 面积分层：两图共用同一份分桶数据与 16 槽色板；费用指标改画成本/花费双系列。 */
 function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
   const palette = useChartPalette();
-  // 成员序号先建 Map，替代 map 内 findIndex 的 O(n²)（F1 性能修）。
-  const indexById = useMemo(
-    () => new Map(report.members.map((member, index) => [member.id, index] as const)),
-    [report.members],
-  );
   const isMoney = metric === "money";
   const hasVisibleMember = report.members.some(
     (member) => member.total > 0 && !hidden.includes(member.id),
@@ -170,64 +156,7 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
     const labels = report.points.map((point) => point.label);
     const axisFormat = (value: number) =>
       isMoney ? compactMoney(value, report.currency) : fmtCount(value);
-    const series: TrendSeries[] = isMoney
-      ? [
-          {
-            name: "成本",
-            type: line ? "line" : "bar",
-            data: report.points.map((point) => point.cost_micro ?? 0),
-            ...(line
-              ? {
-                  smooth: true,
-                  symbol: "none",
-                  lineStyle: { width: 1.5, color: palette.series[0] ?? palette.primary },
-                  areaStyle: { color: palette.series[0] ?? palette.primary, opacity: 0.16 },
-                  itemStyle: { color: palette.series[0] ?? palette.primary },
-                }
-              : {
-                  barMaxWidth: 26,
-                  itemStyle: { color: palette.series[0] ?? palette.primary },
-                }),
-          },
-          {
-            name: "花费",
-            type: line ? "line" : "bar",
-            data: report.points.map((point) => point.charge_micro ?? 0),
-            ...(line
-              ? {
-                  smooth: true,
-                  symbol: "none",
-                  lineStyle: { width: 1.5, color: palette.series[1] ?? palette.primary },
-                  areaStyle: { color: palette.series[1] ?? palette.primary, opacity: 0.16 },
-                  itemStyle: { color: palette.series[1] ?? palette.primary },
-                }
-              : {
-                  barMaxWidth: 26,
-                  itemStyle: { color: palette.series[1] ?? palette.primary },
-                }),
-          },
-        ]
-      : report.members
-          .filter((member) => member.total > 0 && !hidden.includes(member.id))
-          .map((member) => {
-            const slot = indexById.get(member.id) ?? 0;
-            const color =
-              palette.series[slot % palette.series.length] ?? palette.series[0] ?? palette.primary;
-            return {
-              name: member.label,
-              type: line ? "line" : "bar",
-              data: report.points.map((point) => point.values[member.id] ?? 0),
-              ...(line
-                ? {
-                    smooth: true,
-                    symbol: "none",
-                    lineStyle: { width: 1.5, color },
-                    areaStyle: { color, opacity: 0.16 },
-                    itemStyle: { color },
-                  }
-                : { stack: "all", barMaxWidth: 26, itemStyle: { color } }),
-            };
-          });
+    const series = buildTrendSeries(report, metric, hidden, kind, palette);
 
     return {
       animation: false,
@@ -276,7 +205,7 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
       },
       series,
     };
-  }, [palette, report, isMoney, kind, hidden, indexById, metric]);
+  }, [palette, report, isMoney, kind, hidden, metric]);
 
   if (!isMoney && !hasVisibleMember) {
     return <Empty title="已隐藏全部成员" description="在右侧成员列点一下即可重新显示。" />;
@@ -333,6 +262,18 @@ export function TrendPanel({
   const [onlyChain, setOnlyChain] = useState(false);
   const [fullNodeCount, setFullNodeCount] = useState(0);
   const windowKey = timeWindowKey(window).join("|");
+
+  // 成员行下钻（W16 票 152）：维度决定落到哪个页面。公开模型与上游渠道落到使用日志的
+  // model/upstream 筛选，上游模型落到模型管理页的上游模型页签（日志页的 upstream 指渠道，
+  // 筛不到上游模型的行情）；无目标页读权限、或成员是折叠出来的「其他」时不给入口。
+  const memberDrilldown = useMemo<MemberDrilldown>(() => {
+    const hrefFor = (member: TimeseriesMember) =>
+      memberDrilldownPath(member, dimension, { window, can });
+    // 图标与 routes.ts 登记的页面图标同一个（使用日志 ScrollText、模型管理 Layers）。
+    return dimension === "upstream"
+      ? { label: "在模型管理中查看", icon: Layers, hrefFor }
+      : { label: "在使用日志中查看", icon: ScrollText, hrefFor };
+  }, [dimension, window, can]);
 
   // 换维度/区间后成员集合、分流轴的隐藏集合与搜索状态都没有意义，一并重置。
   useEffect(() => {
@@ -520,6 +461,7 @@ export function TrendPanel({
                 interactive={effectiveMetric !== "money"}
                 onToggle={toggleMember}
                 onShowAll={() => setHidden([])}
+                drilldown={memberDrilldown}
               />
             </div>
           )}
