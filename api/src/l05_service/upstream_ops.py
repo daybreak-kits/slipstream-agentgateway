@@ -83,7 +83,7 @@ _ANTHROPIC_VERSION = "2023-06-01"
 # Ticket 05 model probe: one minimal chat per stored model, serial, no persistence.
 
 
-def _upstream(session: Session, upstream_id: str) -> UpstreamORM:
+def get_upstream_or_404(session: Session, upstream_id: str) -> UpstreamORM:
     upstream = UPSTREAM_REPO.get(session, upstream_id)
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
@@ -1174,7 +1174,7 @@ def upstream_delete_blocker(session: Session, upstream: UpstreamORM) -> AppError
 
 def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> None:
     """Delete an upstream unless a public model target references one of its models."""
-    upstream = _upstream(session, upstream_id)
+    upstream = get_upstream_or_404(session, upstream_id)
     models = list(
         session.scalars(
             select(UpstreamModelORM).where(UpstreamModelORM.upstream_id == upstream.id)
