@@ -466,6 +466,341 @@ async function assertUltrawide(page, width, height) {
     "px、无横向滚动（视口高 " + height + "）";
 }
 
+/* 票 177（规范 6.8、14.2、14.3）：看板窄屏。
+ * 修前实测（375）：分位卡是「首列 110–170px + 四列等分 + 20px 列缝」的固定网格，
+ * 每列只剩 7px——8 个数字互相压字、末列被卡片右缘裁掉 24px、表头 P50..P99 挤成一团；
+ * 页头窄屏动作簇没有宽度约束，主操作按内容撑到 411px，「更多操作」整颗落在视口外（x=381..427）；
+ * 热力图 24 个小时列被压到 5px，小时标签在格子上叠字。
+ * 判据按「读得清」写：每个数值落在自己格子里、格子容得下「样本不足」、不互相压、
+ * 不出卡片内容区；页头动作都在视口内；热力图格子有可读宽度（窄屏允许卡片内横滚）。
+ * 数据来自 ensureFlowSeeded 直接写进矩阵库的 10 条调用事件（成对样本 ≥ min_samples）。 */
+async function assertDashboardNarrow(page, width, height, fixtures) {
+  await ensureFlowSeeded(page, fixtures);
+  await goto(page, "/dashboard");
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll('[data-slot="metric-card-body"]').length >= 8,
+      null,
+      {
+        timeout: 15_000,
+      },
+    )
+    .catch(() => {});
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll('[data-slot="latency-quantile"]').length ===
+        8,
+      null,
+      {
+        timeout: 15_000,
+      },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(600);
+
+  const doc = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  assert(
+    doc.scrollWidth <= doc.clientWidth + 1,
+    width + " 下整页横向溢出：" + doc.scrollWidth + " > " + doc.clientWidth,
+  );
+
+  // 1. 页头动作：时间区间与其余动作都在视口内；<md 时主操作与「更多」同处一行。
+  const head = await page.evaluate(() => {
+    const rect = (el) => {
+      const b = el.getBoundingClientRect();
+      return {
+        x: Math.round(b.x),
+        y: Math.round(b.y),
+        w: Math.round(b.width),
+        h: Math.round(b.height),
+        right: Math.round(b.right),
+      };
+    };
+    const row = document.querySelector('[data-slot="page-head-row"]');
+    const buttons = [...row.querySelectorAll("button")]
+      .filter((el) => el.getBoundingClientRect().width > 0)
+      .map((el) => ({
+        label: el.getAttribute("aria-label") || el.textContent.trim(),
+        box: rect(el),
+      }));
+    const picker = row.querySelector('button[aria-label^="时间区间"]');
+    const narrow = document.querySelector(
+      '[data-slot="page-header-narrow-actions"]',
+    );
+    return {
+      buttons,
+      picker: picker
+        ? {
+            box: rect(picker),
+            scrollW: picker.scrollWidth,
+            clientW: picker.clientWidth,
+          }
+        : null,
+      narrowVisible: narrow ? narrow.getBoundingClientRect().width > 0 : false,
+      viewport: document.documentElement.clientWidth,
+    };
+  });
+  assert(head.picker, width + " 页头缺少时间区间选择器");
+  for (const button of head.buttons) {
+    assert(
+      button.box.x >= 0 && button.box.right <= head.viewport + 1,
+      width +
+        " 页头动作「" +
+        button.label +
+        "」出视口：x " +
+        button.box.x +
+        ".." +
+        button.box.right +
+        "（视口 " +
+        head.viewport +
+        "）",
+    );
+  }
+  assert(
+    head.picker.scrollW <= head.picker.clientW + 1,
+    width +
+      " 时间区间选择器文字溢出按钮：" +
+      head.picker.scrollW +
+      " > " +
+      head.picker.clientW,
+  );
+  if (width < 768) {
+    const more = head.buttons.find((button) => button.label === "更多操作");
+    assert(
+      head.narrowVisible && more,
+      width + " 窄屏页头缺少「更多操作」入口（规范 14.2）",
+    );
+    assert(
+      Math.abs(more.box.y - head.picker.box.y) <= 2,
+      width +
+        " 窄屏「更多操作」与时间区间掉成了两行：" +
+        more.box.y +
+        " / " +
+        head.picker.box.y,
+    );
+  }
+
+  // 2. 分位卡：8 个数值各自落在格子里、格子容得下「样本不足」、不压字、不出内容区。
+  const card = await page.evaluate(() => {
+    const rect = (el) => {
+      const b = el.getBoundingClientRect();
+      return {
+        x: Math.round(b.x),
+        y: Math.round(b.y),
+        w: Math.round(b.width),
+        h: Math.round(b.height),
+        right: Math.round(b.right),
+      };
+    };
+    const group = document.querySelector('[aria-label^="延迟分位横条图"]');
+    if (!group) return null;
+    return {
+      group: rect(group),
+      card: rect(group.closest('[data-slot="card"]')),
+      text: group.textContent.replace(/\s+/g, " ").trim(),
+      cells: [...group.querySelectorAll('[data-slot="latency-quantile"]')].map(
+        (cell) => {
+          const value = cell.querySelector(
+            '[data-slot="latency-quantile-value"]',
+          );
+          const scale = cell.querySelector('[data-slot="latency-scale"]');
+          return {
+            box: rect(cell),
+            value: value
+              ? { text: value.textContent.trim(), box: rect(value) }
+              : null,
+            scaleHeight: scale
+              ? Math.round(scale.getBoundingClientRect().height)
+              : 0,
+          };
+        },
+      ),
+    };
+  });
+  assert(card, width + " 看板找不到延迟分位卡");
+  assert(
+    card.cells.length === 8,
+    width + " 分位格子不是 8 个：" + card.cells.length,
+  );
+  for (const [index, cell] of card.cells.entries()) {
+    assert(
+      cell.value,
+      width + " 第 " + (index + 1) + " 个分位格没有数值或「样本不足」",
+    );
+    assert(
+      /^(\d+(\.\d+)?s|样本不足)$/.test(cell.value.text),
+      width +
+        " 第 " +
+        (index + 1) +
+        " 个分位格内容不是数值：" +
+        cell.value.text,
+    );
+    assert(
+      cell.box.w >= 48,
+      width +
+        " 第 " +
+        (index + 1) +
+        " 个分位格只有 " +
+        cell.box.w +
+        "px，容不下「样本不足」（需 ≥48）",
+    );
+    assert(
+      cell.value.box.x >= cell.box.x - 1 &&
+        cell.value.box.right <= cell.box.right + 1,
+      width +
+        " 第 " +
+        (index + 1) +
+        " 个分位数值跑出自己格子：" +
+        cell.value.box.x +
+        ".." +
+        cell.value.box.right +
+        " vs 格 " +
+        cell.box.x +
+        ".." +
+        cell.box.right,
+    );
+    assert(
+      cell.value.box.x >= card.group.x - 1 &&
+        cell.value.box.right <= card.group.right + 1,
+      width +
+        " 第 " +
+        (index + 1) +
+        " 个分位数值出卡片内容区：" +
+        cell.value.box.right +
+        " > " +
+        card.group.right,
+    );
+    assert(
+      cell.scaleHeight > 0,
+      width + " 第 " + (index + 1) + " 个分位格缺少比例尺横条",
+    );
+  }
+  const valueRows = new Map();
+  for (const cell of card.cells) {
+    const key = Math.round(cell.value.box.y / 4);
+    const bucket = valueRows.get(key) || [];
+    bucket.push(cell.value.box);
+    valueRows.set(key, bucket);
+  }
+  for (const [key, boxes] of valueRows) {
+    boxes.sort((a, b) => a.x - b.x);
+    for (let i = 1; i < boxes.length; i += 1) {
+      assert(
+        boxes[i - 1].right <= boxes[i].x + 1,
+        width +
+          " 分位数值互相压字（行 " +
+          key +
+          "）：" +
+          boxes[i - 1].right +
+          " > " +
+          boxes[i].x,
+      );
+    }
+  }
+  for (const label of ["首字延迟", "请求耗时", "P50", "P75", "P95", "P99"]) {
+    assert(
+      card.text.includes(label),
+      width + " 分位卡丢了「" + label + "」（票面要求语义不变）",
+    );
+  }
+
+  // 3. 热力图：有数据时格子要读得清；<md 允许在卡片内横滚，md 起不许出现横向滚动。
+  const heat = await page.evaluate(() => {
+    const box = document.querySelector(
+      '[role="img"][aria-label*="时段热力图"]',
+    );
+    if (!box) return { present: false };
+    // 票 177：窄屏横滚容器由组件用 data-slot 标出，别按「父节点里第一个能滚的」猜。
+    const scroller = box.closest('[data-slot="heatmap-scroll"]');
+    const rows = [...box.querySelectorAll(":scope > div > div")];
+    const firstRowCells = rows[0]
+      ? [...rows[0].children]
+          .slice(1, 4)
+          .map((el) => Math.round(el.getBoundingClientRect().width))
+      : [];
+    const header = box.previousElementSibling;
+    const headerCells = header
+      ? [...header.children]
+          .slice(1, 4)
+          .map((el) => Math.round(el.getBoundingClientRect().width))
+      : [];
+    return {
+      present: true,
+      rowCount: rows.length,
+      cellWidths: firstRowCells,
+      headerWidths: headerCells,
+      scrollWidth: scroller ? scroller.scrollWidth : 0,
+      clientWidth: scroller ? scroller.clientWidth : 0,
+    };
+  });
+  assert(
+    heat.present,
+    width + " 看板热力图没有渲染（矩阵应已播种 10 条调用事件）",
+  );
+  assert(
+    heat.rowCount >= 2,
+    width + " 热力图只剩 " + heat.rowCount + " 行（7D 应有 7 行）",
+  );
+  const minCell = Math.min(...heat.cellWidths, ...heat.headerWidths);
+  assert(
+    minCell >= 10,
+    width + " 热力图格子被压到 " + minCell + "px（需 ≥10，否则小时标签叠字）",
+  );
+  if (width >= 768) {
+    assert(
+      heat.scrollWidth <= heat.clientWidth + 1,
+      width +
+        " 热力图在桌面档不该横滚：" +
+        heat.scrollWidth +
+        " > " +
+        heat.clientWidth,
+    );
+  }
+
+  // 4. 「查看分流」入口：<md 收在「更多操作」里，展开后必须在视口内可点。
+  const entry = page.getByRole("button", { name: "查看分流" });
+  if (!(await visible(entry))) {
+    const overflow = page.locator('[data-slot="page-header-overflow"]');
+    assert(
+      await visible(overflow),
+      width + " 页头既没有「查看分流」也没有「更多操作」",
+    );
+    await overflow.click();
+  }
+  assert(await visible(entry), width + " 「查看分流」入口不可见");
+  assertInViewport(
+    await boxOf(entry),
+    width,
+    height,
+    width + " 「查看分流」入口",
+  );
+  await page.keyboard.press("Escape");
+  await closeOverlay(page);
+
+  await shot(page, width + "-dashboard-narrow");
+  return (
+    "分位格 " +
+    card.cells[0].box.w +
+    "px/格、" +
+    valueRows.size +
+    " 行不压字；页头动作 " +
+    head.buttons.length +
+    " 个都在视口内" +
+    (width < 768 ? "且同处一行" : "") +
+    "；热力图 " +
+    heat.rowCount +
+    " 行、格子 " +
+    minCell +
+    "px（横滚 " +
+    (heat.scrollWidth > heat.clientWidth + 1 ? "有" : "无") +
+    "）；整页无横向溢出"
+  );
+}
 async function goto(page, target) {
   const response = await page.goto(baseUrl() + target, { waitUntil: "domcontentloaded", timeout: 30_000 });
   await settle(page, { quietMs: 350 });
@@ -2359,6 +2694,11 @@ async function main() {
       // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
       await test("logs.mobile." + label, label + " 日志窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
         assertLogsNarrowHeight(page, width, height));
+      // 票 177：看板窄屏（375/768）——8 个分位数字、页头动作、热力图读得清。
+      if (width === 375 || width === 768) {
+        await test("dashboard.narrow." + label, label + " 看板窄屏：分位数字完整可读、页头动作与热力图不出屏", () =>
+          assertDashboardNarrow(page, width, height, fixtures));
+      }
       await test("dialog." + label, label + " 弹窗不超出视口且内容可滚", async () => {
         return await assertDialog(page, width, height);
       });
