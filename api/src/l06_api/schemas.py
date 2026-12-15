@@ -172,6 +172,35 @@ class UserUpdate(BaseModel):
     status: str | None = Field(default=None, pattern=r"^(active|disabled)$")
 
 
+class UserBulk(BaseModel):
+    """PATCH /api/v1/users/batch: 批量启用/关闭/充值（票 154）。
+
+    一次请求一批：`ids` 与模型批量同口径（1..200，保序去重后处理）；`action`
+    是白名单，金额只对 topup 有意义（每位选中用户各加同一金额）。删除不在
+    这里：它要 users:delete，走 POST /api/v1/users/batch-delete。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(min_length=1, max_length=200)
+    action: str = Field(pattern=r"^(enable|disable|topup)$")
+    #: topup 必填（>0）；其它动作忽略。
+    amount_micro: int | None = Field(default=None, gt=0)
+    note: str | None = None
+
+
+class UserBulkDelete(BaseModel):
+    """POST /api/v1/users/batch-delete: 批量软删除（票 154）。
+
+    整批预检：一行不可删或一个 id 已不存在就整批都不删（409），所以这里只
+    要一组 id，没有动作字段。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(min_length=1, max_length=200)
+
+
 class UserPasswordSet(BaseModel):
     """Set a strict descendant's new password (permission users:update); never self."""
 

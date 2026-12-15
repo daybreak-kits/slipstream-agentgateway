@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { formatDateTime } from "@/lib/time";
 
-import { timeWindowBounds, timeWindowEquals, timeWindowLabel, type TimeWindow } from "./window";
+import {
+  readTimeWindow,
+  timeWindowBounds,
+  timeWindowEquals,
+  timeWindowLabel,
+  timeWindowQuery,
+  withTimeWindow,
+  type TimeWindow,
+} from "./window";
 
 /** 本地时区构造（格式化/比较都按浏览器本地时区，与构造方式无关）。 */
 function at(
@@ -97,8 +105,7 @@ describe("timeWindowBounds：本地起止毫秒", () => {
 
 describe("timeWindowLabel：完整区间（预设与自定义同口径、W16 票 158 收口到连字符）", () => {
   /** 唯一展示形状：YYYY-MM-DD HH:mm:ss 至 YYYY-MM-DD HH:mm:ss，两端都到秒（规范 9.2）。 */
-  const FULL_RANGE =
-    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 至 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+  const FULL_RANGE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 至 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
   it("自定义窗显示 YYYY-MM-DD HH:mm:ss 至 YYYY-MM-DD HH:mm:ss", () => {
     const label = timeWindowLabel({
@@ -164,5 +171,59 @@ describe("timeWindowLabel：完整区间（预设与自定义同口径、W16 票
     expect(timeWindowLabel({ kind: "custom", fromMs, toMs })).toBe(
       `${formatDateTime(fromMs, "local")} 至 ${formatDateTime(toMs, "local")}`,
     );
+  });
+});
+
+describe("时间窗进 URL（票 152，规范 13 URL 即状态）", () => {
+  it("预设窗只写 window=<值>，不写 from/to", () => {
+    expect(timeWindowQuery({ kind: "range", value: "7d" })).toEqual([["window", "7d"]]);
+  });
+
+  it("自定义窗写 window=custom 与毫秒 from/to（与日志页同形）", () => {
+    expect(timeWindowQuery({ kind: "custom", fromMs: 1, toMs: 2 })).toEqual([
+      ["window", "custom"],
+      ["from", "1"],
+      ["to", "2"],
+    ]);
+  });
+
+  it("读回：预设与自定义窗都能还原（刷新后还在）", () => {
+    const preset = new URLSearchParams("window=30d");
+    expect(readTimeWindow(preset, { kind: "range", value: "24h" })).toEqual({
+      kind: "range",
+      value: "30d",
+    });
+
+    const written = new URLSearchParams(
+      timeWindowQuery({ kind: "custom", fromMs: 1_700_000_000_000, toMs: 1_700_003_600_000 }),
+    );
+    expect(readTimeWindow(written, { kind: "range", value: "24h" })).toEqual({
+      kind: "custom",
+      fromMs: 1_700_000_000_000,
+      toMs: 1_700_003_600_000,
+    });
+  });
+
+  it("非法或缺失时回落默认窗：不认的预设名、自定义窗毫秒不成对、from ≥ to", () => {
+    const fallback: TimeWindow = { kind: "range", value: "24h" };
+    expect(readTimeWindow(new URLSearchParams(""), fallback)).toEqual(fallback);
+    expect(readTimeWindow(new URLSearchParams("window=nope"), fallback)).toEqual(fallback);
+    expect(readTimeWindow(new URLSearchParams("window=custom&from=10"), fallback)).toEqual(
+      fallback,
+    );
+    expect(readTimeWindow(new URLSearchParams("window=custom&from=10&to=5"), fallback)).toEqual(
+      fallback,
+    );
+  });
+
+  it("改窗时保留其它参数、并清掉上一窗留下的 from/to", () => {
+    const start = new URLSearchParams("tab=flow&window=custom&from=10&to=20&other=1");
+    const preset = withTimeWindow(start, { kind: "range", value: "today" });
+    expect(preset.toString()).toBe("tab=flow&other=1&window=today");
+
+    const custom = withTimeWindow(preset, { kind: "custom", fromMs: 30, toMs: 40 });
+    expect(custom.toString()).toBe("tab=flow&other=1&window=custom&from=30&to=40");
+    // 原参数对象不被就地改写
+    expect(start.get("window")).toBe("custom");
   });
 });

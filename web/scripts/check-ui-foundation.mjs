@@ -1703,9 +1703,15 @@ check(
     // 只在 columns 数组里找状态列：筛选条（FilterTags）也用 key: "status" 表示「状态」这个
     // 筛选条件键（票 103 的命中数量，与 URL 参数同名），那是筛选不是表格列，不能误判。
     const columnRegion = (slice, tab) => {
-      const start = slice.indexOf("const columns: ModelColumn<");
+      // 票 148 起列定义挂在 useMemo 里（ModelsTable 拿 columns 当依赖算可见列），两种写法都认。
+      const start = Math.max(
+        slice.indexOf("const columns: ModelColumn<"),
+        slice.indexOf("const columns = useMemo<ModelColumn<"),
+      );
       expect(start >= 0, tab + "：未找到 columns 定义");
-      const end = slice.indexOf("\n  ];", start);
+      const arrayEnd = slice.indexOf("\n  ];", start);
+      const memoEnd = slice.indexOf("\n  }, [", start);
+      const end = arrayEnd >= 0 && (memoEnd < 0 || arrayEnd < memoEnd) ? arrayEnd : memoEnd;
       expect(end > start, tab + "：未找到 columns 数组结尾");
       return slice.slice(start, end);
     };
@@ -3684,6 +3690,18 @@ check("发送路径：页面校验用所选模型登记值，面板说明与用�
     ],
     "前端发送白名单必须覆盖后端 schema/relay 的全部标准参数（后端由 pytest 钉住）",
   );
+});
+
+check("离开模型试验页：卸载时中断在途流，半截回复按已停止落盘（W15 票 173）", () => {
+  // 只停本地状态不中断请求会留下僵尸流（规范 17.4：取消过期请求）。卸载清理里
+  // 必须 abort 在途请求；半截回复落盘时记为已停止，回来不能看着像正常完成。
+  // 只扫源码文本：真实行为由 lib/chat/send-turn.test.ts 的超时用例与浏览器验收覆盖。
+  const abortsOnUnmount = read("src/pages/playground.tsx")
+    .replace(/\s+/g, "")
+    .includes("return()=>abortRef.current?.abort()");
+  expect(abortsOnUnmount, "页面卸载必须 abort 在途流（票 173）");
+  const lib = read("src/lib/playground.ts").replace(/\s+/g, "");
+  expect(lib.includes("stopped:true"), "在途回复落盘时必须标记为已停止（票 173）");
 });
 
 // ---------- 九、公开模型编辑页紧凑布局与脏标记（W6 ticket 14）----------

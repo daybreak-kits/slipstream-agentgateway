@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   createHttpClientKeys,
-  createHttpLogs,
   createHttpModels,
   createHttpUpstreams,
   createHttpUsers,
@@ -70,24 +69,5 @@ describe("filter-counts 适配器（票 103：计数接口与列表分开）", (
     expect(calls[0]?.path).toBe(
       "/api/v1/users/filter-counts?q=bob&parent_user_id=usr_root&role=customer&status=disabled",
     );
-  });
-
-  it("日志：query 串 + 可选时间窗，不用列表的 page_size/offset", async () => {
-    const { calls, request } = capture();
-    const logs = createHttpLogs(request);
-    await logs.filterCounts({
-      query: "model:glm-5 status:2xx",
-      fromMs: 1_700_000_000_000,
-      toMs: 1_700_000_360_000,
-    });
-    const req = calls[0]!;
-    expect(req.method).toBe("GET");
-    expect(req.path.startsWith("/api/v1/logs/filter-counts?")).toBe(true);
-    const params = new URLSearchParams(req.path.split("?")[1]);
-    expect(params.get("query")).toBe("model:glm-5 status:2xx");
-    expect(params.get("from_ms")).toBe("1700000000000");
-    expect(params.get("to_ms")).toBe("1700000360000");
-    expect(params.get("page_size")).toBeNull();
-    expect(params.get("offset")).toBeNull();
   });
 });

@@ -18,6 +18,11 @@ reminder is pushed into the notification center via ``GET /api/v1/system-status`
 Registering here means the job follows SLIPSTREAM_JOBS_ENABLED like the other
 in-process jobs; failures are JobRunner-visible (logged, loop keeps running)
 and never affect service startup.
+
+The notice store it feeds is l05_service/status_notice.py: that module owns the
+store and the wire payload, so it keeps the status_notice name. This module is
+only the daily check and is named for the check, so the two layers no longer
+carry the same file name.
 """
 
 from __future__ import annotations

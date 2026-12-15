@@ -174,6 +174,7 @@ Add-Gate "checks-responsive-matrix" "" "node" @("ops/checks/responsive_matrix.mj
 Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
 Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
+Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(
@@ -198,6 +199,7 @@ $Plan = @(
   "repo-route-audit",
   "repo-terminology",
   "repo-gate-list-consistency",
+  "repo-spec-consistency",
   "backend-pytest",
   "backend-pytest-serial"
 )

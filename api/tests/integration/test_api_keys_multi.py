@@ -87,7 +87,9 @@ def test_rotate_refreshes_last_used_at(client, engine_and_sessionmaker):
     before = {
         row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()["items"]
     }[key_id]
-    rotated = client.post(f"/api/v1/api-keys/{key_id}/rotate")
+    rotated = client.post(
+        f"/api/v1/api-keys/{key_id}/rotate", headers={"Idempotency-Key": "test-rotate-1"}
+    )
     assert rotated.status_code == 200, rotated.text
     after = {
         row["id"]: row["last_used_at_ms"] for row in client.get("/api/v1/api-keys").json()["items"]
