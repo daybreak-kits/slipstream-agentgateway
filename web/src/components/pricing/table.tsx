@@ -277,7 +277,7 @@ export function PriceTable<T>({
               onChange={(event) => onSearchInput(event.target.value)}
               placeholder={server?.searchPlaceholder ?? searchPlaceholder}
               aria-label="搜索"
-              className="h-8 w-56"
+              className="w-56"
             />
             {toolbarStart}
           </>
@@ -289,7 +289,6 @@ export function PriceTable<T>({
             <DropdownMenuTrigger asChild>
               <Button
                 variant="secondary"
-                size="sm"
                 aria-label="列设置"
                 disabled={jsonViewMode}
                 title={jsonViewMode ? "JSON 视图下没有可配置的列" : undefined}

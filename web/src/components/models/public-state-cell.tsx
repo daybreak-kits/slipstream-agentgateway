@@ -104,7 +104,7 @@ export function PublicStateBatchButtons({
       <ActionButton
         action="enable"
         variant="secondary"
-        size="sm"
+        size="md"
         disabled={disabled || mutation.isPending || toPublic.ids.length === 0}
         title={hint(toPublic, "设为公开")}
         onClick={() => run(toPublic)}
@@ -114,7 +114,7 @@ export function PublicStateBatchButtons({
       <ActionButton
         action="disable"
         variant="secondary"
-        size="sm"
+        size="md"
         disabled={disabled || mutation.isPending || toInternal.ids.length === 0}
         title={hint(toInternal, "设为隐藏")}
         onClick={() => run(toInternal)}

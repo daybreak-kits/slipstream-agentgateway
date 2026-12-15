@@ -397,7 +397,7 @@ describe("使用日志：筛选区按份数分栏，列设置并入第二行操�
 
   it("第二行关键词弹性占满（≤48em），操作组靠右吃满同一份卡片内宽", () => {
     expect(text).toContain('className="ml-auto flex flex-wrap items-center gap-2"');
-    expect(text).toContain('"h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs"');
+    expect(text).toContain('"h-9 min-w-56 max-w-3xl flex-1 font-mono text-sm"');
   });
 
   it("列设置入口落在第二行按钮组末尾，由 DataTable portal 渲染", () => {

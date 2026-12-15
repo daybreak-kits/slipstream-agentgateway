@@ -498,6 +498,7 @@ export function UpstreamsPage() {
                 <ActionButton
                   action="enable"
                   variant="secondary"
+                  size="md"
                   disabled={batch.isPending || !canWrite}
                   onClick={() => batch.mutate({ ids: Array.from(selected), action: "enable" })}
                 >
@@ -506,6 +507,7 @@ export function UpstreamsPage() {
                 <ActionButton
                   action="disable"
                   variant="secondary"
+                  size="md"
                   disabled={batch.isPending || !canWrite}
                   onClick={() => batch.mutate({ ids: Array.from(selected), action: "disable" })}
                 >
@@ -513,6 +515,7 @@ export function UpstreamsPage() {
                 </ActionButton>
                 <ActionButton
                   action="delete"
+                  size="md"
                   disabled={batch.isPending || !canWrite}
                   onClick={() => setBatchDeleteOpen(true)}
                 >
@@ -520,7 +523,6 @@ export function UpstreamsPage() {
                 </ActionButton>
                 <Button
                   variant="ghost"
-                  size="sm"
                   disabled={batch.isPending}
                   onClick={() => setSelected(new Set())}
                 >
