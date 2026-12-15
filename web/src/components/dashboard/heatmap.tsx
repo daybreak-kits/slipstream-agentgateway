@@ -41,6 +41,14 @@ function rowHeightFor(rowCount: number): number {
 }
 
 const GRID_TEMPLATE = `${LABEL_WIDTH}px repeat(24, minmax(0, 1fr))`;
+/**
+ * 票 177：375 下卡片内容只有 278px，24 个小时列被压到 5px（小时标签在格子上叠字）。
+ * 窄屏给网格一个可读下限并在卡片内横滚：24 列 × 12px + 23 个 4px 列缝 + 64px 行标签。
+ * md 起下限归零，桌面布局不变。
+ */
+const MIN_CELL_WIDTH = 12;
+const COLUMN_GAP = 4;
+const MIN_GRID_WIDTH = LABEL_WIDTH + 24 * MIN_CELL_WIDTH + 23 * COLUMN_GAP;
 
 /**
  * 聚合行（W4-B）：date_hour 的日期行在前端折叠成周/月行——30D 按自然周（周一为首，
@@ -276,103 +284,114 @@ export function HeatmapCard() {
     >
       {data && (
         <div className="space-y-2">
-          <div className="grid items-center gap-x-1" style={{ gridTemplateColumns: GRID_TEMPLATE }}>
-            <span aria-hidden="true" />
-            {data.columns.map((column) => (
-              <span key={column.key} className="text-center text-2xs text-faint">
-                {Number(column.key) % 3 === 0 ? column.label : ""}
-              </span>
-            ))}
-          </div>
-          {aggregated ? (
-            // 聚合模式：行数 ≤13，整列 flex 渲染、行高自适应铺满定框，零滚动。
-            <div
-              className="overflow-hidden pr-1"
-              style={{ height: FRAME_HEIGHT }}
-              role="img"
-              aria-label={`时段热力图：${range === "365d" ? "按月" : "按周"}聚合，${aggRowCount} 行 × 24 列`}
-            >
-              <div className="flex flex-col" style={{ gap: AGG_ROW_GAP, height: FRAME_HEIGHT }}>
-                {aggregated.map((row) => (
-                  <div
-                    key={row.key}
-                    className="grid min-h-0 flex-1 items-center gap-x-1"
-                    style={{ gridTemplateColumns: GRID_TEMPLATE }}
-                  >
-                    <span className="truncate text-2xs text-faint" title={row.coverage}>
-                      {row.label}
-                    </span>
-                    {row.values.map((value, hour) => {
-                      const column = data.columns[hour];
+          {/* 票 177：窄屏只在卡片内横滚热力图网格，卡片自身不超出视口。 */}
+          <div
+            data-slot="heatmap-scroll"
+            className="-mx-1 overflow-x-auto px-1 md:mx-0 md:overflow-x-visible md:px-0"
+          >
+            <div className="space-y-2" style={{ minWidth: MIN_GRID_WIDTH }}>
+              <div
+                className="grid items-center gap-x-1"
+                style={{ gridTemplateColumns: GRID_TEMPLATE }}
+              >
+                <span aria-hidden="true" />
+                {data.columns.map((column) => (
+                  <span key={column.key} className="text-center text-2xs text-faint">
+                    {Number(column.key) % 3 === 0 ? column.label : ""}
+                  </span>
+                ))}
+              </div>
+              {aggregated ? (
+                // 聚合模式：行数 ≤13，整列 flex 渲染、行高自适应铺满定框，零滚动。
+                <div
+                  className="overflow-hidden pr-1"
+                  style={{ height: FRAME_HEIGHT }}
+                  role="img"
+                  aria-label={`时段热力图：${range === "365d" ? "按月" : "按周"}聚合，${aggRowCount} 行 × 24 列`}
+                >
+                  <div className="flex flex-col" style={{ gap: AGG_ROW_GAP, height: FRAME_HEIGHT }}>
+                    {aggregated.map((row) => (
+                      <div
+                        key={row.key}
+                        className="grid min-h-0 flex-1 items-center gap-x-1"
+                        style={{ gridTemplateColumns: GRID_TEMPLATE }}
+                      >
+                        <span className="truncate text-2xs text-faint" title={row.coverage}>
+                          {row.label}
+                        </span>
+                        {row.values.map((value, hour) => {
+                          const column = data.columns[hour];
+                          return (
+                            <span
+                              key={`${row.key}-${column?.key ?? hour}`}
+                              title={aggCellTitle(row, column?.label ?? "", value)}
+                              className={
+                                value > 0
+                                  ? "block rounded-badge bg-primary"
+                                  : "block rounded-badge bg-surface-2"
+                              }
+                              style={{
+                                height: aggCellH,
+                                ...(value > 0 ? { opacity: cellOpacity(value) } : {}),
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  ref={frameRef}
+                  onScroll={onScroll}
+                  className="overflow-y-auto pr-1"
+                  style={{ height: FRAME_HEIGHT }}
+                  role="img"
+                  aria-label={`时段热力图：星期 × 小时，${rowCount} 行 × 24 列`}
+                >
+                  <div className="relative" style={{ height: contentHeight }}>
+                    {visibleRows.map((row, offset) => {
+                      const rowIndex = firstRow + offset;
                       return (
-                        <span
-                          key={`${row.key}-${column?.key ?? hour}`}
-                          title={aggCellTitle(row, column?.label ?? "", value)}
-                          className={
-                            value > 0
-                              ? "block rounded-badge bg-primary"
-                              : "block rounded-badge bg-surface-2"
-                          }
+                        <div
+                          key={row.key}
+                          className="absolute inset-x-0 grid items-center gap-x-1"
                           style={{
-                            height: aggCellH,
-                            ...(value > 0 ? { opacity: cellOpacity(value) } : {}),
+                            top: rowIndex * rowH,
+                            height: rowH,
+                            gridTemplateColumns: GRID_TEMPLATE,
                           }}
-                        />
+                        >
+                          <span className="truncate text-2xs text-faint" title={row.label}>
+                            {row.label}
+                          </span>
+                          {row.values.map((value, hour) => {
+                            const column = data.columns[hour];
+                            return (
+                              <span
+                                key={`${row.key}-${column?.key ?? hour}`}
+                                title={cellTitle(row.label, column?.label ?? "", value)}
+                                className={
+                                  value > 0
+                                    ? "block rounded-badge bg-primary"
+                                    : "block rounded-badge bg-surface-2"
+                                }
+                                style={{
+                                  height: Math.max(MIN_ROW_H - 2, rowH - 2),
+                                  ...(value > 0 ? { opacity: cellOpacity(value) } : {}),
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
                       );
                     })}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
             </div>
-          ) : (
-            <div
-              ref={frameRef}
-              onScroll={onScroll}
-              className="overflow-y-auto pr-1"
-              style={{ height: FRAME_HEIGHT }}
-              role="img"
-              aria-label={`时段热力图：星期 × 小时，${rowCount} 行 × 24 列`}
-            >
-              <div className="relative" style={{ height: contentHeight }}>
-                {visibleRows.map((row, offset) => {
-                  const rowIndex = firstRow + offset;
-                  return (
-                    <div
-                      key={row.key}
-                      className="absolute inset-x-0 grid items-center gap-x-1"
-                      style={{
-                        top: rowIndex * rowH,
-                        height: rowH,
-                        gridTemplateColumns: GRID_TEMPLATE,
-                      }}
-                    >
-                      <span className="truncate text-2xs text-faint" title={row.label}>
-                        {row.label}
-                      </span>
-                      {row.values.map((value, hour) => {
-                        const column = data.columns[hour];
-                        return (
-                          <span
-                            key={`${row.key}-${column?.key ?? hour}`}
-                            title={cellTitle(row.label, column?.label ?? "", value)}
-                            className={
-                              value > 0
-                                ? "block rounded-badge bg-primary"
-                                : "block rounded-badge bg-surface-2"
-                            }
-                            style={{
-                              height: Math.max(MIN_ROW_H - 2, rowH - 2),
-                              ...(value > 0 ? { opacity: cellOpacity(value) } : {}),
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
             <div className="flex items-center gap-1.5">
               <span>少</span>

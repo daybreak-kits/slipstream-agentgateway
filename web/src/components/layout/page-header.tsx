@@ -47,8 +47,13 @@ export function PageHeader({
         </h1>
         {primaryAction ? (
           <>
-            {/* 规范 14.2：<md 只留主操作，其余动作收进「更多」；两档用同一份节点渲染，保持顺序。 */}
-            <div className="flex items-center gap-2 md:hidden">
+            {/* 规范 14.2：<md 只留主操作，其余动作收进「更多」；两档用同一份节点渲染，保持顺序。
+                票 177（规范 14.2/14.3）：动作簇要能被挤窄——min-w-0 允许收缩、max-w-full 把宽度
+                夹在页头行内，否则主操作按内容宽度撑出 411px，<375 时「更多」整颗掉到视口外。 */}
+            <div
+              className="flex min-w-0 max-w-full items-center gap-2 md:hidden"
+              data-slot="page-header-narrow-actions"
+            >
               {primaryAction}
               {actions ? (
                 <DropdownMenu>
