@@ -169,7 +169,7 @@ export function ClientKeysPage() {
       header: "名称",
       // 规范 6.7：标识列冻结在最左；窄屏下冻结操作列会吃掉大半宽度，
       // 名称列给最小可读宽度，避免中文被压成一字一行。
-      meta: { width: "9rem", sticky: "left" },
+      meta: { width: "9rem", identifier: true },
       cell: (cell) => (
         <span className="font-medium text-title">{cell.row.original.name ?? "未命名密钥"}</span>
       ),

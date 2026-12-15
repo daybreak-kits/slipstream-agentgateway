@@ -119,7 +119,7 @@ export function RolesTab({
       accessorKey: "key",
       header: "标识",
       // 标识列冻结在数据列最左（规范 6.7）：横向滚动时角色标识始终可见。
-      meta: { sticky: "left", width: "9rem" },
+      meta: { identifier: true, width: "9rem" },
       cell: (cell) => <span className="font-mono text-2xs text-body">{cell.row.original.key}</span>,
     },
     {

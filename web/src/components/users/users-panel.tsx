@@ -518,7 +518,7 @@ export function UsersPanel({
       id: "user",
       header: "用户名称",
       // 标识列冻结在数据列最左（规范 6.7 / 6.4 第 8 条）：横向滚动时名称始终可见。
-      meta: { sticky: "left", width: "13rem" },
+      meta: { identifier: true, width: "13rem" },
       accessorFn: (row) => row.name,
       cell: (cell) =>
         renderName(

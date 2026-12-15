@@ -67,7 +67,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       header: "日期时间",
       enableSorting: false,
       // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）；标识列冻结在最左。
-      meta: { className: "tnum", sticky: "left", width: "11rem" },
+      meta: { className: "tnum", identifier: true, width: "11rem" },
       cell: ({ row }) => {
         const item = row.original;
         const status = item.http_status;

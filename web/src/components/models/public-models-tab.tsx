@@ -308,7 +308,7 @@ export function PublicModelsTab() {
         label: "公开模型",
         sortable: true,
         // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
-        sticky: "left",
+        identifier: true,
         width: "13rem",
         cell: (row) => (
           <div className="min-w-0">

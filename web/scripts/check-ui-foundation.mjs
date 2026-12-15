@@ -939,6 +939,25 @@ check("表格列元数据：所有表格共用 lib/table-columns 的 align/stick
   );
 });
 
+check("标识列不冻结：全站不再出现 sticky:left，标识列改用 identifier 标记", () => {
+  // 维护者 2026-12-15 裁定：第一列固定死会吃掉可见宽度，全部表格的第一列都随横向滚动走。
+  const sources = sourceFiles()
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  const frozenLeft = sources.filter((item) => /sticky:\s*"left"/.test(item.text)).map((item) => rel(item.file));
+  expect(
+    frozenLeft.length === 0,
+    "以下文件仍把标识列冻结在左边（应改成 identifier: true）：" + frozenLeft.join("、"),
+  );
+  const lib = read("src/lib/table-columns.ts");
+  expect(!/FROZEN_COLUMN_LEFT|sticky === "left"/.test(lib), "共享列元数据里不得保留左冻结分支");
+  const identifiers = sources.filter((item) => /identifier:\s*true/.test(item.text));
+  expect(
+    identifiers.length >= 8,
+    "标识列标记 identifier: true 的文件数偏少（应覆盖全部带标识列的表格），实际 " + identifiers.length,
+  );
+});
+
 check('表格操作列：全站带行操作的表都声明 sticky:"right"，裸表复用冻结列类', () => {
   const problems = [];
   for (const file of ACTION_COLUMN_FILES) {

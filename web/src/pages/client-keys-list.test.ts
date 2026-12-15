@@ -46,7 +46,7 @@ describe("连接密钥列表对齐（票 93）", () => {
   });
 
   it("标识列冻结在最左；服务端搜索不再用无效的 filterPlaceholder", () => {
-    expect(source).toContain('meta: { width: "9rem", sticky: "left" }');
+    expect(source).toContain('meta: { width: "9rem", identifier: true }');
     expect(source).not.toContain("filterPlaceholder");
   });
 });

@@ -135,7 +135,7 @@ describe("日志表格列（W11 票 79 / W13 票 102）", () => {
 
   it("标识列（日期时间）冻结在最左，宽度走 token 档", () => {
     const datetime = columns().find((column) => column.id === "datetime");
-    expect(datetime?.meta).toMatchObject({ sticky: "left", width: "11rem" });
+    expect(datetime?.meta).toMatchObject({ identifier: true, width: "11rem" });
   });
 
   it("输出速度按 42.3 t/s 显示，无值回占位符", () => {

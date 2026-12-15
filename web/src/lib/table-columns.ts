@@ -6,10 +6,12 @@ import { cn } from "@/lib/utils";
  * 表格列元数据（规范 7.7 与 DESIGN.md 第 10 节 + W5 D1 + W13 票 92）：
  * 所有表格（票 185 起只剩 DataTable 一套）共用同一套「对齐 align / 冻结 sticky」口径，
  * 列定义只声明语义，具体类名由本模块统一给出，避免三套表格各自手写导致头身不一致或漏冻结。
- * sticky 两端封闭：left = 标识列冻结在数据列最左（规范 6.7），right = 操作列冻结在尾部。
+ * sticky 只剩一端：right = 操作列冻结在尾部。标识列不再冻结（维护者 2026-12-15 裁定：
+ * 第一列固定死会吃掉窄屏可见宽度，全部表格的第一列都随横向滚动走），改用 identifier 标记
+ * 拿窄屏列宽上限与默认左对齐。
  */
 export type TableColumnAlign = "left" | "center" | "right";
-export type TableColumnSticky = "left" | "right";
+export type TableColumnSticky = "right";
 
 /** 列布局元数据：表格组件把它同时应用到 th 与 td（头身同用）。 */
 export interface TableColumnLayoutMeta {
@@ -17,9 +19,12 @@ export interface TableColumnLayoutMeta {
   align?: TableColumnAlign;
   /** 数值列（金额/数量/百分比）：表头与表体同时右对齐并加 .tnum 等宽数字，页面不再手写。 */
   numeric?: boolean;
-  /** 冻结列（Excel 冻结窗格语义）：left = 标识列（名称/编号）冻结在数据列最左；
-   * right = 操作列（最后一列）冻结在尾部。只在 ≥lg 生效（票 176：窄屏两端冻结会吃满容器宽，
-   * 数据列一列都看不到），<lg 取消冻结、按普通列随内容横向滚动。 */
+  /** 标识列（名称/编号，各表第一列）：默认左对齐，并拿窄屏列宽上限（NARROW_IDENTIFIER_CAP_CLASS）。
+   * 不冻结：标识列随表格横向滚动（维护者 2026-12-15 裁定，取消 W13 票 92 的左冻结）。
+   */
+  identifier?: boolean;
+  /** 冻结列（Excel 冻结窗格语义）：right = 操作列（最后一列）冻结在尾部。
+   * 只在 ≥lg 生效（票 176：窄屏冻结会吃满容器宽，数据列一列都看不到），<lg 取消冻结、按普通列随内容横向滚动。 */
   sticky?: TableColumnSticky;
   /** 追加到 th 与 td 的类（对齐/字号等逃生通道；常规对齐优先用 align）。 */
   className?: string;
@@ -79,18 +84,6 @@ export const FROZEN_COLUMN_CELL_CLASS =
 /** 冻结列表头：底色跟随表头行（bg-surface-2），层级高于吸顶表头，横向滚动时压住其它表头；末列同样收窄右 padding。 */
 export const FROZEN_COLUMN_HEADER_CLASS =
   "lg:sticky lg:right-0 lg:z-[var(--z-sticky-head)] lg:pr-2 lg:bg-surface-2 lg:shadow-[inset_1px_0_0_var(--border)]";
-
-/**
- * 标识列左侧冻结（W13 票 92，规范 6.7）：名称/编号列冻结在数据列最左，横向滚动时始终可见。
- * 与右侧操作列同一套机制：不透明底色（--row-bg，无行色回落 --surface）+ 列层级 + 分割阴影；
- * 分割线画在列的右缘（inset_-1px），因为冻结列贴在左边界、右侧才是与滚动内容的分界。
- */
-export const FROZEN_COLUMN_LEFT_CELL_CLASS =
-  "lg:sticky lg:left-0 lg:z-[var(--z-sticky-column)] lg:bg-[var(--row-bg,var(--surface))] lg:shadow-[inset_-1px_0_0_var(--border)] lg:group-hover:bg-[var(--row-hover)]";
-
-/** 左侧冻结列表头：底色跟随表头行（bg-surface-2），层级高于吸顶表头，横向滚动时压住其它表头。 */
-export const FROZEN_COLUMN_LEFT_HEADER_CLASS =
-  "lg:sticky lg:left-0 lg:z-[var(--z-sticky-head)] lg:bg-surface-2 lg:shadow-[inset_-1px_0_0_var(--border)]";
 
 /**
  * 标识列在窄屏的硬上限（票 176，规范 6.2 第 4 条）：
@@ -169,7 +162,7 @@ export function tableColumnWidthStyle(
   // --col-narrow-max）；<sm 统一收紧到 --col-narrow-min（见 NARROW_IDENTIFIER_MIN_WIDTH）。
   // 同一份声明因此同时给出「宽屏下限（自适应）」。其它列只有下限。
   // 标识列的下限也必须走变量：窄屏要允许它缩到上限以内，写死 minWidth 会把列顶回声明宽度。
-  return meta.sticky === "left"
+  return meta.identifier
     ? ({
         "--col-ident-min": meta.width,
         "--col-narrow-max": meta.width,
@@ -199,7 +192,7 @@ export function tableColumnAlignClass(align?: TableColumnAlign): string | undefi
  * 操作列右冻结与数值列默认右对齐；显式 align 永远优先，头身同侧。 */
 function resolvedAlign(meta: TableColumnLayoutMeta): TableColumnAlign | undefined {
   if (meta.align) return meta.align;
-  if (meta.sticky === "left") return "left";
+  if (meta.identifier) return "left";
   return meta.sticky === "right" || meta.numeric === true ? "right" : undefined;
 }
 
@@ -214,8 +207,7 @@ export function tableColumnHeaderClass(meta?: TableColumnLayoutMeta): string | u
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
-    meta.sticky === "left" && FROZEN_COLUMN_LEFT_HEADER_CLASS,
-    meta.sticky === "left" && NARROW_IDENTIFIER_CAP_CLASS,
+    meta.identifier && NARROW_IDENTIFIER_CAP_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_HEADER_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,
@@ -229,8 +221,7 @@ export function tableColumnCellClass(meta?: TableColumnLayoutMeta): string | und
   return cn(
     tableColumnAlignClass(resolvedAlign(meta)),
     numericClass(meta),
-    meta.sticky === "left" && FROZEN_COLUMN_LEFT_CELL_CLASS,
-    meta.sticky === "left" && NARROW_IDENTIFIER_CAP_CLASS,
+    meta.identifier && NARROW_IDENTIFIER_CAP_CLASS,
     meta.sticky === "right" && FROZEN_COLUMN_CELL_CLASS,
     meta.sticky === "right" && ACTION_COLUMN_SIZING_CLASS,
     meta.className,

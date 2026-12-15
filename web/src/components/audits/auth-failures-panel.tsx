@@ -45,7 +45,7 @@ export function AuthFailuresPanel() {
         id: "started_at",
         header: "时间",
         // 时间列是这行审计的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
-        meta: { sticky: "left", width: "12rem" },
+        meta: { identifier: true, width: "12rem" },
         cell: ({ row }) => (
           <span className="font-mono text-2xs text-faint">
             {formatDateTime(row.original.started_at_ms, mode)}

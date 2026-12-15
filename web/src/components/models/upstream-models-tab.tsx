@@ -295,7 +295,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         label: "模型 / 上游",
         sortable: true,
         // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
-        sticky: "left",
+        identifier: true,
         width: "13rem",
         cell: (row) => {
           const periodic = periodicRules.get(row.id);

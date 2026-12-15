@@ -245,7 +245,7 @@ export function UpstreamsPage() {
       // W13 票 92（规范 6.7）：上游标志是标识列（唯一 + 详情链接），冻结在数据列最左；
       // 宽度下限 13rem + 不换行——open-bigmodel-cn 这类长标志必须整行显示，不能折成两行
       //（维护者 2026-12-06 批注）。auto 布局下 width 写的是 min-width，长名可继续变宽。
-      meta: { sticky: "left", width: "13rem", className: "whitespace-nowrap" },
+      meta: { identifier: true, width: "13rem", className: "whitespace-nowrap" },
       cell: ({ row }) => {
         const item = row.original;
         return (

@@ -124,7 +124,7 @@ export function auditColumns({
       accessorKey: "created_at",
       header: "时间",
       // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
-      meta: { className: "tnum", sticky: "left", width: "12rem" },
+      meta: { className: "tnum", identifier: true, width: "12rem" },
       cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
     },
     {

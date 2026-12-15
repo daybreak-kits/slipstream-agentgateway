@@ -115,7 +115,7 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
 
   it("两个模型页签的标识列冻结在最左", () => {
     for (const source of [publicTab, upstreamTab]) {
-      expect(source).toContain('sticky: "left"');
+      expect(source).toContain('identifier: true');
       expect(source).toContain('width: "13rem"');
     }
   });
@@ -143,7 +143,7 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
     expect(clientKeysPage).toContain("setIssueOpen(true)");
     expect(clientKeysPage).toContain("useListUrlState(");
     expect(clientKeysPage).toContain("filterTags={<FilterTags");
-    expect(clientKeysPage).toContain('sticky: "left"');
+    expect(clientKeysPage).toContain('identifier: true');
     // 新建入口不再挂在表格工具条上（只留页头这一个）。
     expect(clientKeysPage).not.toContain("toolbarEnd:");
   });

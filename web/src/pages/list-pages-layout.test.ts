@@ -207,7 +207,7 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
     expect(nameStart).toBeGreaterThan(-1);
     expect(aliasStart).toBeGreaterThan(nameStart);
     const nameColumn = text.slice(nameStart, aliasStart);
-    expect(nameColumn).toContain('sticky: "left"');
+    expect(nameColumn).toContain('identifier: true');
     expect(nameColumn).toContain('width: "13rem"');
     expect(nameColumn).toContain("whitespace-nowrap");
     // 选择列在标识列左边，操作列仍是最右的冻结列（照现状顺序）。
@@ -301,7 +301,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("用户表标识列冻结在最左（规范 6.7）", () => {
-    expect(usersPanel).toContain('meta: { sticky: "left", width: "13rem" }');
+    expect(usersPanel).toContain('meta: { identifier: true, width: "13rem" }');
     expect(usersPanel).toContain('id: "user"');
   });
 
@@ -317,7 +317,7 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("角色表标识列冻结（规范 6.7）", () => {
-    expect(roles).toContain('meta: { sticky: "left", width: "9rem" }');
+    expect(roles).toContain('meta: { identifier: true, width: "9rem" }');
   });
 
   it("审计视图页签写进地址 ?tab=auth，无权限深链清理参数（规范 8.2）", () => {
@@ -347,8 +347,8 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("审计表时间列冻结在最左（规范 6.7）", () => {
-    expect(audits).toContain('meta: { className: "tnum", sticky: "left", width: "12rem" }');
-    expect(authPanel).toContain('meta: { sticky: "left", width: "12rem" }');
+    expect(audits).toContain('meta: { className: "tnum", identifier: true, width: "12rem" }');
+    expect(authPanel).toContain('meta: { identifier: true, width: "12rem" }');
   });
 
   it("认证失败面板四态齐全：loading + error + onRetry，页码进 URL（规范 11 / 13）", () => {
