@@ -18,6 +18,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortIndicator } from "@/components/ui/sort-indicator";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
+import { readHiddenColumns, writeHiddenColumns } from "@/lib/column-settings";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import {
   ACTION_CELL_WRAPPER_CLASS,
@@ -26,59 +27,22 @@ import {
   tableColumnHeaderClass,
   tableColumnWidthStyle,
   TWO_LINE_ROW_CLASS,
-  type TableColumnLayoutMeta,
+  type TableColumn,
   type TableRowHeight,
 } from "@/lib/table-columns";
 import { nextServerSort, serverPageIndex, type ServerTablePaging } from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
-/** 列显隐持久化（DESIGN.md 第 10 节）：key=slipstream.cols.pricing，按段存隐藏列 key 数组。 */
-const COLS_STORAGE_KEY = "slipstream.cols.pricing";
+/** 列显隐持久化（DESIGN.md 第 10 节，票 182）：三段各有自己的页面键
+ * slipstream.cols.pricing.<section>，存储格式与 DataTable/ModelsTable 相同（lib/column-settings）。
+ * 旧版三段共用一张 map（slipstream.cols.pricing），读到就一次性迁移到各自的页面键。 */
+const PRICING_COLUMNS_KEY_PREFIX = "slipstream.cols.pricing.";
+const PRICING_LEGACY_COLUMNS_KEY = "slipstream.cols.pricing";
 
-type ColsMap = Record<string, string[]>;
-
-function readHiddenCols(sectionKey: string): string[] {
-  try {
-    const raw = localStorage.getItem(COLS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    const entry = (parsed as ColsMap | null)?.[sectionKey];
-    return Array.isArray(entry) ? entry.filter((item) => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeHiddenCols(sectionKey: string, hidden: string[]): void {
-  try {
-    let map: ColsMap = {};
-    const raw = localStorage.getItem(COLS_STORAGE_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") map = parsed as ColsMap;
-    }
-    map[sectionKey] = hidden;
-    localStorage.setItem(COLS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // 存储不可用（隐私模式）时列设置只在当前会话生效
-  }
-}
-
-/** 价目页列定义：align/sticky 与 DataTable/ModelsTable 共用 lib/table-columns。 */
-export interface PriceColumn<T> extends TableColumnLayoutMeta {
-  key: string;
-  /** 列设置菜单里的名称；表头默认渲染它，需要单位副行等复杂表头时用 header 覆盖。 */
-  label: string;
-  header?: ReactNode;
-  cell: (row: T) => ReactNode;
-  /** 可排序列（规范 7.7 与 DESIGN.md 第 10 节）：点击表头循环 升 → 降 → 取消。 */
-  sortable?: boolean;
-  /** 排序取值；null（未配价等）恒排在最后（客户端模式）。 */
-  sortValue?: (row: T) => number | string | null;
-  /** 服务端模式的排序列名；缺省用 key。 */
-  sortKey?: string;
-  hideable?: boolean;
-}
+/** 价目页列定义（票 182）：与 DataTable/ModelsTable 共用 lib/table-columns 的 TableColumn
+ * （键 / 标题 / 单元格渲染 / 是否可隐藏 / 是否可排序 / 排序取值 / 对齐 / 冻结 / 宽度）。
+ * 仍导出 PriceColumn 这个名字，页面调用无需改动。 */
+export type PriceColumn<T> = TableColumn<T>;
 
 /** 服务端模式（票 53）：表格只显示当前页，翻页/搜索/排序都交给页面请求。 */
 export interface PriceTableServer extends ServerTablePaging {
@@ -98,7 +62,8 @@ interface PriceTableProps<T> {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  /** 列显隐持久化的段内条目（slipstream.cols.pricing 下的 key） */
+  /** 价目页的一段（upstream / public / cache）：列显隐页面键为 slipstream.cols.pricing.<段名>，
+   * 三段各存各的，不再共用一张 map（票 182）。 */
   sectionKey: string;
   searchText: string;
   onSearchChange: (value: string) => void;
@@ -169,7 +134,10 @@ export function PriceTable<T>({
   const jsonViewMode = view === "json";
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
-  const [hiddenCols, setHiddenCols] = useState<string[]>(() => readHiddenCols(sectionKey));
+  const columnsPageKey = PRICING_COLUMNS_KEY_PREFIX + sectionKey;
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
+    readHiddenColumns(columnsPageKey, [], { key: PRICING_LEGACY_COLUMNS_KEY, section: sectionKey }),
+  );
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [pageIndex, setPageIndex] = useState(1);
@@ -208,13 +176,13 @@ export function PriceTable<T>({
   const toggleCol = (key: string) => {
     setHiddenCols((prev) => {
       const next = prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key];
-      writeHiddenCols(sectionKey, next);
+      writeHiddenColumns(columnsPageKey, next);
       return next;
     });
   };
   const resetCols = () => {
     setHiddenCols([]);
-    writeHiddenCols(sectionKey, []);
+    writeHiddenColumns(columnsPageKey, []);
   };
 
   const sortedRows = useMemo(() => {

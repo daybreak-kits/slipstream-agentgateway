@@ -159,7 +159,7 @@ describe("DataTable 两行式行高（W10 票67）", () => {
   });
 });
 
-describe("列设置存储键升版与默认隐藏列（票 92）", () => {
+describe("列设置存储键升版与默认隐藏列（票 92，迁移语义见票 182）", () => {
   const hideableColumns = [
     { accessorKey: "name", header: "名称" },
     {
@@ -216,15 +216,11 @@ describe("列设置存储键升版与默认隐藏列（票 92）", () => {
     );
   });
 
-  it("只有旧键时不沿用旧设置，defaultHidden 照常生效", () => {
-    withStorage({ "slipstream.cols.test": JSON.stringify([]) }, () => {
-      const html = render({
-        columns: hideableColumns,
-        data,
-        storageKey: "slipstream.cols.test",
-        defaultHidden: ["keyCount"],
-      });
+  it("只有旧键时迁移到新键并沿用旧设置，不重置用户的列显隐（票 182）", () => {
+    withStorage({ "slipstream.cols.test": JSON.stringify(["keyCount"]) }, (store) => {
+      const html = render({ columns: hideableColumns, data, storageKey: "slipstream.cols.test" });
       expect(html).not.toContain("KEYCOUNT:3");
+      expect(store.get("slipstream.cols.test.v2")).toBe(JSON.stringify(["keyCount"]));
     });
   });
 

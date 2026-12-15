@@ -30,6 +30,7 @@ import { PAGE_SIZE_OPTIONS, Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortIndicator } from "@/components/ui/sort-indicator";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
+import { readHiddenColumns, writeHiddenColumns } from "@/lib/column-settings";
 import {
   ACTION_CELL_WRAPPER_CLASS,
   FOCUSED_ROW_CLASS,
@@ -44,6 +45,7 @@ import {
   tableColumnWidthStyle,
   TWO_LINE_ROW_CLASS,
   type TableColumnLayoutMeta,
+  type TableColumnSpec,
   type TableRowHeight,
   type TableRowTone,
 } from "@/lib/table-columns";
@@ -112,44 +114,39 @@ function stableColumnRenderer(
   return renderer;
 }
 
-/**
- * 列设置存储键版本（W13 票 92）：默认露出列变了（次要列收进列设置），旧设置里的「隐藏列 id 集合」
- * 不再对应新的默认列——直接沿用会让用户看不到新默认列，或继续藏起本该露出的列。
- * 升版后只读写新键、旧键不读；版本号只在本文件拼一次，11 个列表传的
- * storageKey="slipstream.cols.<page>" 保持不动。
- */
-const COLUMN_SETTINGS_VERSION = 2;
-
 /** 默认隐藏列为空时的稳定引用：不让内联数组每次渲染都变成新值。 */
 const EMPTY_HIDDEN_COLUMNS: string[] = [];
 
-function columnSettingsKey(storageKey: string): string {
-  return storageKey + ".v" + COLUMN_SETTINGS_VERSION;
-}
-
-/** 列显隐持久化：JSON 字符串数组（隐藏列 id）；无存储或无记录时回落到 defaultHidden；
- * 存储不可用（隐私模式）时只在当前会话生效。 */
-function readHiddenCols(storageKey: string | undefined, defaultHidden: string[]): string[] {
-  if (!storageKey) return defaultHidden;
-  try {
-    const raw = localStorage.getItem(columnSettingsKey(storageKey));
-    if (!raw) return defaultHidden;
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item) => typeof item === "string")
-      : defaultHidden;
-  } catch {
-    return defaultHidden;
-  }
-}
-
-function writeHiddenCols(storageKey: string | undefined, hidden: string[]): void {
-  if (!storageKey) return;
-  try {
-    localStorage.setItem(columnSettingsKey(storageKey), JSON.stringify(hidden));
-  } catch {
-    // 存储不可用（隐私模式）时列设置只在当前会话生效
-  }
+/**
+ * 列定义适配（票 182）：DataTable 的页面列按 TanStack 的 ColumnDef 写，这里把它折成三套表格
+ * 共用的 TableColumnSpec（键 / 标题 / 是否可隐藏 / 是否可排序 / 排序取值 / 对齐 / 冻结 / 宽度）。
+ * 列设置菜单与列显隐只认这一套字段，页面调用不变；列显隐存储走 lib/column-settings。
+ */
+function toTableColumnSpec<T>(
+  def: ColumnDef<T, unknown>,
+  key: string,
+  columnLabels?: Record<string, string>,
+): TableColumnSpec<T> {
+  const meta = def.meta as DataTableMeta | undefined;
+  const header = def.header;
+  const label =
+    meta?.label ??
+    columnLabels?.[key] ??
+    (typeof header === "string" && header.length > 0 ? header : undefined);
+  return {
+    key,
+    label,
+    hideable: meta?.hideable,
+    // TanStack 的 enableSorting 缺省为「可排」；服务端模式的排序列清单由页面另给。
+    sortable: def.enableSorting !== false,
+    sortKey: key,
+    align: meta?.align,
+    numeric: meta?.numeric,
+    sticky: meta?.sticky,
+    className: meta?.className,
+    headerClassName: meta?.headerClassName,
+    width: meta?.width,
+  };
 }
 /** 分页模式：client 在当前数据里切页；server 只展示当前页，翻页/换档位交给调用方。 */
 export type DataTablePaging =
@@ -216,8 +213,8 @@ interface DataTableProps<T> {
   pageSize?: (typeof PAGE_SIZE_OPTIONS)[number];
   /** 不传等价于 `{mode:"client"}`，保持既有页面行为不变 */
   paging?: DataTablePaging;
-  /** 列显隐持久化（DESIGN.md 第 10 节）：localStorage key 存隐藏列 id 数组，如 slipstream.cols.audits；
-   * 真实读写键由本组件追加版本后缀（票 92 升版），调用页不用改。 */
+  /** 列显隐持久化用的页面键（DESIGN.md 第 10 节），如 slipstream.cols.audits：key 是页面键，
+   * 真实存储键（加版本后缀 .v2）与格式由 lib/column-settings 统一决定（票 92 升版 / 票 182 统一）。 */
   storageKey?: string;
   /** 默认隐藏列（W13 票 92）：默认露出列有上限（规范 6.7），次要列默认收进列设置；
    * 用户没动过列设置（或存储不可用）时按它隐藏，恢复默认也回到这组列。 */
@@ -290,7 +287,7 @@ export function DataTable<T>({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
-    readHiddenCols(storageKey, defaultHidden),
+    readHiddenColumns(storageKey, defaultHidden),
   );
   const serverPaging = paging?.mode === "server" ? paging : undefined;
   /** 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。 */
@@ -369,25 +366,27 @@ export function DataTable<T>({
     initialState: serverPaging ? undefined : { pagination: { pageSize } },
   });
 
-  // 列设置菜单的可隐藏列：取全部叶子列（含已隐藏的，否则隐藏列会从菜单消失、勾不回来），
+  // 列定义适配后取可隐藏列（票 182）：叶子列全取（含已隐藏的，否则隐藏列会从菜单消失、勾不回来），
   // 排除操作列（id=actions）与 meta.hideable=false 的列；
   // 表头为函数时用 meta.label / columnLabels 补展示名，都没有则不进菜单。
   // 注意与 storageKey 解耦：可隐列是否存在只看列定义本身，菜单是否渲染、是否告警才看 storageKey。
-  const hideableColumns = useMemo(() => {
-    const result: Array<{ id: string; label: string }> = [];
-    for (const column of table.getAllLeafColumns()) {
-      if (column.id === "actions") continue;
-      const meta = column.columnDef.meta as DataTableMeta | undefined;
-      if (meta?.hideable === false) continue;
-      const header = column.columnDef.header;
-      const label =
-        meta?.label ??
-        columnLabels?.[column.id] ??
-        (typeof header === "string" && header.length > 0 ? header : undefined);
-      if (label) result.push({ id: column.id, label });
-    }
-    return result;
-  }, [columnLabels, table]);
+  const columnSpecs = useMemo(
+    () =>
+      table
+        .getAllLeafColumns()
+        .map((column) => toTableColumnSpec(column.columnDef, column.id, columnLabels)),
+    [columnLabels, table],
+  );
+
+  const hideableColumns = useMemo(
+    () =>
+      columnSpecs
+        .filter(
+          (spec) => spec.key !== "actions" && spec.hideable !== false && spec.label !== undefined,
+        )
+        .map((spec) => ({ id: spec.key, label: spec.label as string })),
+    [columnSpecs],
+  );
 
   // 列设置强制（DESIGN.md 第 10 节）：有可隐藏列却不给 storageKey，勾选状态会静默不持久化。
   // 不直接禁用，只在本实例首个命中时 console.warn 一次，提醒接入页补 key（A2 扫尾票清零）。
@@ -404,13 +403,13 @@ export function DataTable<T>({
   const toggleColumn = (id: string) => {
     setHiddenCols((prev) => {
       const nextHidden = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
-      writeHiddenCols(storageKey, nextHidden);
+      writeHiddenColumns(storageKey, nextHidden);
       return nextHidden;
     });
   };
   const resetColumns = () => {
     setHiddenCols(defaultHidden);
-    writeHiddenCols(storageKey, defaultHidden);
+    writeHiddenColumns(storageKey, defaultHidden);
   };
 
   const showServerSearch = serverPaging !== undefined && serverPaging.onSearchChange !== undefined;

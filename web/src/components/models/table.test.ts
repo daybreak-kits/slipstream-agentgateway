@@ -110,3 +110,34 @@ describe("ModelsTable 空态", () => {
     expect(html).not.toContain("没有匹配的模型");
   });
 });
+
+describe("列显隐存储格式统一（票 182）", () => {
+  /** node 环境没有 localStorage：按用例注入内存实现，观察真实读写键。 */
+  function withStorage<T>(entries: Record<string, string>, fn: (store: Map<string, string>) => T): T {
+    const store = new Map(Object.entries(entries));
+    const globalWithStorage = globalThis as unknown as { localStorage?: unknown };
+    const previous = globalWithStorage.localStorage;
+    globalWithStorage.localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    try {
+      return fn(store);
+    } finally {
+      globalWithStorage.localStorage = previous;
+    }
+  }
+
+  it("旧键（裸数组、无版本后缀）的列显隐迁移到新键后仍生效", () => {
+    withStorage({ "slipstream.test.models": JSON.stringify(["targets"]) }, (store) => {
+      const html = render({ rows: [{ id: "m1", name: "glm" }], totalCount: 1 });
+      expect(html).toContain("名称");
+      expect(html).not.toContain("被引用");
+      // 迁移只回写新键，旧键保留（回滚可读）。
+      expect(store.get("slipstream.test.models.v2")).toBe(JSON.stringify(["targets"]));
+      expect(store.get("slipstream.test.models")).toBe(JSON.stringify(["targets"]));
+    });
+  });
+});
