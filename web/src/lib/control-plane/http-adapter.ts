@@ -3,7 +3,7 @@
  *
  * 页面不 import 本文件的传输层细节；只通过组合根（control-plane/index.ts）拿到
  * 一个 ControlPlane。本文件同时承载：
- *  - 请求管道（fetch、超时、401 跳登录、失败反馈：查询去重进通知中心 / 写操作 toast）；
+ *  - 请求管道（fetch、超时、401 广播会话失效、失败反馈：查询去重进通知中心 / 写操作 toast）；
  *  - 各领域操作的真实实现（URL/query/body 组装、响应信封归一）；
  *  - 展示用用户平台地址 API_BASE_LABEL。
  *
@@ -55,6 +55,8 @@ import type {
   UserTreeResponse,
   UserTreeNode,
 } from "@/types";
+
+import { notifySessionEnded } from "@/lib/session-expired";
 
 import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiError } from "./errors";
 import type { ControlPlane } from "./operations";
@@ -216,14 +218,6 @@ export function reportNetworkFailure(title: string, description: string, isQuery
   pushErrorNotificationOnce({ title, description, dedupeKey: "network|" + title });
 }
 
-/** 401 统一跳登录页并带回跳地址；登录页自身不跳，避免死循环。 */
-function redirectToLogin(): void {
-  if (typeof window === "undefined") return;
-  if (window.location.pathname === "/login") return;
-  const next = encodeURIComponent(window.location.pathname + window.location.search);
-  window.location.assign("/login?next=" + next);
-}
-
 /** 真实 fetch 管道：AbortController 透传 + 超时 + 错误归一 + 失败反馈。 */
 export function createHttpRequester(options: { baseUrl?: string } = {}): HttpRequester {
   const baseUrl = options.baseUrl ?? API_BASE;
@@ -283,7 +277,8 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     }
     if (res.status === 401) {
       const err = await apiErrorFromResponse(res);
-      if (feedback) redirectToLogin();
+      // 票 145：401 只广播会话失效。整页跳转会把正在填的表单清空，先交给壳层判断。
+      if (feedback) notifySessionEnded(err.code);
       throw err;
     }
     if (!res.ok) {

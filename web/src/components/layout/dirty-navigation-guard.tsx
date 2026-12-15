@@ -17,9 +17,9 @@ import {
   dirtyDescription,
   isDirty,
 } from "@/lib/dirty-state";
-import { LeaveRequestContext } from "@/lib/leave-request";
+import { LeaveRequestContext, type LeaveRequestOptions } from "@/lib/leave-request";
 
-type PendingLeave = { description: string; run: () => void };
+type PendingLeave = { title?: string; description: string; run: () => void };
 
 /** 浏览器地址（含查询与哈希）。 */
 function currentUrl(): string {
@@ -82,12 +82,16 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
     };
   }, []);
 
-  const requestLeave = useCallback((run: () => void) => {
+  const requestLeave = useCallback((run: () => void, options?: LeaveRequestOptions) => {
     if (leavingRef.current || !isDirty()) {
       run();
       return;
     }
-    setPending({ description: dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION, run });
+    setPending({
+      title: options?.title,
+      description: options?.description ?? dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
+      run,
+    });
   }, []);
 
   // 刷新/关闭标签页：浏览器自己的确认框，文案由浏览器决定，这里只负责触发。
@@ -162,7 +166,7 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
           onOpenChange={(open) => {
             if (!open) setPending(null);
           }}
-          title={DIRTY_GUARD_TITLE}
+          title={pending?.title ?? DIRTY_GUARD_TITLE}
           description={pending?.description ?? DIRTY_GUARD_DESCRIPTION}
           confirmLabel={DIRTY_GUARD_CONFIRM_LABEL}
           destructive

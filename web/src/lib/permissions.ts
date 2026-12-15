@@ -16,6 +16,11 @@ export interface PermissionApi {
   can: (permission: string) => boolean;
   canAny: (...permissions: string[]) => boolean;
   isPending: boolean;
+  /** 启动接口本身失败（网络/5xx）：与「未登录」分开处理，不跳登录页（票 145）。 */
+  isError: boolean;
+  /** 错误态里点过重试、请求还在途中（按钮显示进行中）。 */
+  isRetrying: boolean;
+  retry: () => void;
 }
 
 const NO_PERMISSIONS: PermissionApi = {
@@ -24,6 +29,9 @@ const NO_PERMISSIONS: PermissionApi = {
   can: () => false,
   canAny: () => false,
   isPending: true,
+  isError: false,
+  isRetrying: false,
+  retry: () => {},
 };
 
 const PermissionsContext = createContext<PermissionApi>(NO_PERMISSIONS);
@@ -42,9 +50,22 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     (...items: string[]) => items.some((permission) => permissions.includes(permission)),
     [permissions],
   );
+  const retry = useCallback(() => {
+    void bootstrap.refetch();
+  }, [bootstrap.refetch]);
   const value = useMemo<PermissionApi>(
-    () => ({ me, permissions, can, canAny, isPending: bootstrap.isPending }),
-    [me, permissions, can, canAny, bootstrap.isPending],
+    () => ({
+      me,
+      permissions,
+      can,
+      canAny,
+      isPending: bootstrap.isPending,
+      isError: bootstrap.isError,
+      // 失败后重试时 status 仍是 error，只有 isFetching 会变：用它表达「重试中」。
+      isRetrying: bootstrap.isFetching && !bootstrap.isPending,
+      retry,
+    }),
+    [me, permissions, can, canAny, bootstrap.isPending, bootstrap.isError, bootstrap.isFetching, retry],
   );
   // 本文件是 .ts（无 JSX 运行时），Provider 用 createElement 等价表达
   return createElement(PermissionsContext.Provider, { value }, children);
