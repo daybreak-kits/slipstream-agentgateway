@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -70,7 +71,18 @@ export function PageHeader({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">
                     <DropdownMenuLabel>更多操作</DropdownMenuLabel>
-                    {actions}
+                    {/* 收进菜单的动作必须由 DropdownMenuItem 接管：直接渲染裸按钮时 Radix
+                        不认为「选中了一项」，菜单不关、整页留在 aria-hidden 里，
+                        窄屏下阶段芯片等按无障碍名字取不到（票 165 补，矩阵 flow-search.375）。 */}
+                    {Children.toArray(actions).map((action, index) =>
+                      isValidElement(action) ? (
+                        <DropdownMenuItem key={index} asChild>
+                          {action}
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem key={index}>{action}</DropdownMenuItem>
+                      ),
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

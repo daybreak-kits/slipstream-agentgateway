@@ -93,6 +93,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
+| 模型页「公开模型」自动分组的候选列表 | 登记例外（同一表单里可勾选的候选，条目数随自动注册行增长） | 只在这一处竖向滚动：`data-slot="auto-models-list"` 带 `max-h-72`，外层表单整页滚动 |
 | 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
 
 一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条固定一行、不横向滚动，放不下时文字截断并在悬停或键盘聚焦时显示完整页签名（规范 8.2）；`TabBar` 统一了页签页与运营设置、用户设置的子导航（ADR-053；W13 票 96 对齐）。

@@ -3769,6 +3769,14 @@ check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留
     rendered.indexOf("主操作") >= 0 && rendered.indexOf("次操作") >= 0,
     "主操作与其余动作都要渲染",
   );
+  // 收进「更多」的动作必须由 DropdownMenuItem 接管：直接渲染裸按钮时 Radix 不认为
+  // 「选中了一项」，菜单不关、整页留在 aria-hidden，窄屏下按无障碍名字取不到里面的控件
+  // （矩阵 flow-search.375 实测：阶段芯片 click 15 秒超时）。
+  includesAll(
+    read("src/components/layout/page-header.tsx"),
+    ["<DropdownMenuItem key={index} asChild>"],
+    "收进「更多」的动作",
+  );
 });
 
 check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
