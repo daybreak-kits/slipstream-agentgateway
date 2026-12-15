@@ -5126,6 +5126,55 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 156：点击层次（初始余额 / 拉取模型弹窗；规范 8.1） ----------
+check("票 156：新建用户可填初始余额，提示随金额变化并随创建提交", () => {
+  const dialog = read("src/components/users/create-user-dialog.tsx");
+  includesAll(
+    dialog,
+    [
+      'id="create-user-balance"',
+      "initialBalanceMicroInput(balance)",
+      "留空表示 0",
+      "isBalanceInsufficient(balanceMicro ?? 0)",
+      "initialBalanceMicro: balanceMicro",
+    ],
+    "新建用户初始余额字段",
+  );
+  expect(
+    !dialog.includes('初始余额为 {fmtMoney(0, "USD")}'),
+    "提示不得固定写 0 元：金额要跟着输入框走，否则填了余额还提示 0",
+  );
+  const panel = read("src/components/users/users-panel.tsx");
+  includesAll(panel, ["createUserBody(values)"], "新建用户请求体");
+  const payload = read("src/components/users/create-user-payload.ts");
+  includesAll(
+    payload,
+    ["balance_micro: values.initialBalanceMicro", "parseYuanToMicroAllowZero"],
+    "初始余额提交到 balance_micro（留空 = 0）",
+  );
+});
+
+check("票 156：新建上游保存后不自动弹拉取模型，改到保存栏保存按钮左侧", () => {
+  const page = read("src/pages/upstream_detail.tsx");
+  expect(
+    !page.includes("openDiscover"),
+    "保存后不得再用路由 state 自动打开「拉取模型」，弹窗会挡住保存栏",
+  );
+  const fetchIdx = page.indexOf('action="fetchModels"');
+  const saveIdx = page.indexOf("loading={save.isPending}");
+  expect(fetchIdx > 0, "保存栏缺少「拉取模型」次要按钮");
+  expect(
+    fetchIdx > 0 && saveIdx > 0 && fetchIdx < saveIdx,
+    "「拉取模型」次要按钮必须排在保存按钮左侧",
+  );
+  includesAll(
+    page,
+    ['"先保存上游渠道，再拉取模型"', "disabled={isNew || !upstream || !canFetchModels}"],
+    "拉取模型按钮的禁用原因与权限门",
+  );
+  expect(/runKeyTest: true/.test(page), "保存后应自动跑一次逐把连通性测试（票 156 第三条）");
+});
+
 // ---------- 票 159：空状态图标、页签工具条一致、说明就近 ----------
 check("票 159：404 页复用空状态原语并带图标", () => {
   const source = read("src/pages/not-found.tsx");
