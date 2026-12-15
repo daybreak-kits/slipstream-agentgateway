@@ -5238,7 +5238,7 @@ for (const file of TOOLBAR_TABLES) {
   check("列表工具条折叠走通用件：" + file, () => {
     const source = read(file);
     expect(source.includes("<PageToolbar"), "表格工具条必须用 PageToolbar（不在组件里自建折叠）");
-    expect(/filterCount/.test(source), "必须把页面传入的 filterCount 继续交给 PageToolbar");
+    expect(/\bfilterCount\b/.test(source), "必须把页面传入的 filterCount 继续交给 PageToolbar");
     expect(!/filtersOpen|筛选（\$\{|ChevronDown/.test(source), "表格组件不得自建折叠状态与开关");
   });
 }
