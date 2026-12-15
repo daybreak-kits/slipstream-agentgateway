@@ -4972,6 +4972,35 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 156：点击层次（初始余额 / 拉取模型弹窗；规范 8.1） ----------
+check("票 156：新建用户可填初始余额，提示随金额变化并随创建提交", () => {
+  const dialog = read("src/components/users/create-user-dialog.tsx");
+  includesAll(
+    dialog,
+    [
+      'id="create-user-balance"',
+      "initialBalanceMicroInput(balance)",
+      "留空表示 0",
+      "isBalanceInsufficient(balanceMicro ?? 0)",
+      "initialBalanceMicro: balanceMicro",
+    ],
+    "新建用户初始余额字段",
+  );
+  expect(
+    !dialog.includes('初始余额为 {fmtMoney(0, "USD")}'),
+    "提示不得固定写 0 元：金额要跟着输入框走，否则填了余额还提示 0",
+  );
+  const panel = read("src/components/users/users-panel.tsx");
+  includesAll(panel, ["createUserBody(values)"], "新建用户请求体");
+  const payload = read("src/components/users/create-user-payload.ts");
+  includesAll(
+    payload,
+    ["balance_micro: values.initialBalanceMicro", "parseYuanToMicroAllowZero"],
+    "初始余额提交到 balance_micro（留空 = 0）",
+  );
+});
+
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({

@@ -29,7 +29,8 @@ import { describeApiError } from "./api-error";
 import { BALANCE_SHORTAGE_LABEL, isBalanceInsufficient, recoveredFromShortage } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
 import { ChangePasswordDialog } from "./change-password-dialog";
-import { CreateUserDialog } from "./create-user-dialog";
+import { CreateUserDialog, type CreateUserValues } from "./create-user-dialog";
+import { createUserBody } from "./create-user-payload";
 import { EditUserDialog } from "./edit-user-dialog";
 import { LedgerDrawer } from "./ledger-drawer";
 import { OneTimeSecretDialog } from "./one-time-secret-dialog";
@@ -263,19 +264,8 @@ export function UsersPanel({
   );
 
   const createUser = useMutation({
-    mutationFn: (values: {
-      name: string;
-      username: string;
-      role: string;
-      parentUserId: string | null;
-    }) =>
-      controlPlane.users.create({
-        name: values.name,
-        ...(values.username !== "" ? { username: values.username } : {}),
-        role: values.role,
-        parent_user_id: values.parentUserId,
-        status: "active",
-      }),
+    // 请求体含初始余额（票 156）：留空由弹窗折成 0，随创建记一笔充值。
+    mutationFn: (values: CreateUserValues) => controlPlane.users.create(createUserBody(values)),
     onSuccess: (user) => {
       announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
       onCreateOpenChange(false);
