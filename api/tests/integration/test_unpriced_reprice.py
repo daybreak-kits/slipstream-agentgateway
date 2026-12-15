@@ -22,13 +22,14 @@ from l04_repo.orm import (
     LedgerEntryORM,
     UserORM,
 )
-from l05_service import usage_ingest
+from l05_service import notification_cache, usage_ingest
 from l05_service.client_keys import issue_client_key
 from l05_service.rendering import build_render_plan
 from l06_api.deps import get_adapter
 
 PATCH_URL = "/api/v1/upstream-models/umdl_test"
 IMPORT_URL = "/api/v1/prices/import"
+COUNT_URL = "/api/v1/notifications/count"
 
 
 def _add_user_key(factory, user_id: str, balance_micro: int) -> str:
@@ -272,3 +273,25 @@ def test_unpriced_worklist_moves_to_the_log_filter(client, engine_and_sessionmak
         row.charge_status = "ok"
         session.commit()
     assert client.get("/api/v1/logs", params={"query": "billing:unpriced"}).json()["items"] == []
+
+
+def test_a_finished_reprice_drops_the_cached_notification_list(client, engine_and_sessionmaker):
+    """W16 ticket 146: 补价完成 is one of the five events that invalidate now."""
+    engine, factory = engine_and_sessionmaker
+    seed = seed_channel(engine, factory)
+    _unpriced_event(factory, seed, "evt_cache_unpriced", key_id=seed["key_id"])
+    _use_mock_adapter(client)
+
+    before = client.get(COUNT_URL).json()["unread_count"]
+    assert before >= 1, "待补价的事件应当在通知里"
+    assert notification_cache.size() == 1
+
+    response = client.patch(
+        PATCH_URL,
+        json={"cost_input_per_1m": "10", "cost_output_per_1m": "0"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["reprice"]["events"] == 1
+
+    assert notification_cache.size() == 0, "补价完成后必须清掉通知缓存"
+    assert client.get(COUNT_URL).json()["unread_count"] == before - 1
