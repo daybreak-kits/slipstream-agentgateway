@@ -4846,6 +4846,19 @@ check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-0
   );
 });
 
+// ---------- 票 154：整批删除用户是强确认（规范 10.3） ----------
+check("票 154：整批删除用户是强确认，要输入「删除」（规范 10.3）", () => {
+  const panel = read("src/components/users/users-panel.tsx");
+  const start = panel.indexOf("batchDelete.mutate");
+  expect(start >= 0, "未找到批量删除的提交点（票 154）");
+  const region = panel.slice(Math.max(0, start - 900), start);
+  includesAll(
+    region,
+    ['requireInput="删除"', 'confirmLabel="删除用户"', "整批都不会删除"],
+    "批量删除强确认",
+  );
+});
+
 // ---------- 票 140：价目导入与余额扣减先给影响范围（规范 10.3、10.6） ----------
 check("票 140：价目导入与余额扣减在执行前给出影响范围（规范 10.3、10.6）", () => {
   const priceIo = read("src/components/pricing/price-io.tsx");
