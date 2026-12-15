@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,7 +21,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.spi import DataPlaneAdapter
-from l04_repo.orm import ApiKeyORM, UserORM
+from l04_repo.orm import ApiKeyORM, IdempotencyKeyORM, UserORM
 from l04_repo.paging import CappedCount
 from l05_service import (
     audit,
@@ -28,6 +29,7 @@ from l05_service import (
     balances,
     client_keys,
     crud,
+    idempotency,
     list_facets,
     rbac,
     roles,
@@ -198,6 +200,33 @@ def _visible_key(session: Session, principal, key_id: str) -> ApiKeyORM:
         raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     user_tree.get_visible(session, principal, row.user_id)
     return row
+
+
+def _claim_idempotency(
+    session: Session,
+    request: Request,
+    principal: auth.Principal,
+    *,
+    operation: str,
+    user_id: str,
+    body: BaseModel | None,
+) -> tuple[IdempotencyKeyORM, dict | None]:
+    """Claim the request's idempotency key (票 172); a replay returns the first response.
+
+    The key travels in the raw request header rather than a declared Header
+    parameter: the four writes keep their current OpenAPI shape, and the
+    generated contract stays byte-identical.
+    """
+    return idempotency.begin(
+        session,
+        raw_key=request.headers.get(idempotency.IDEMPOTENCY_HEADER),
+        actor_id=principal.admin_id,
+        operation=operation,
+        fingerprint=idempotency.request_fingerprint(
+            target=f"{operation}:{user_id}",
+            body=body.model_dump() if body is not None else {},
+        ),
+    )
 
 
 # ---------------------------------------------------------------- users
@@ -513,12 +542,18 @@ def set_user_password(
 def topup_balance(
     user_id: str,
     payload: BalanceTopup,
+    request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("users:update")),
 ) -> dict:
     """Prepaid top-up (ADR-007: 预付余额) + one re-render so the bucket tracks it."""
     user_tree.get_visible(session, principal, user_id)
+    claim, replayed = _claim_idempotency(
+        session, request, principal, operation="balance.topup", user_id=user_id, body=payload
+    )
+    if replayed is not None:
+        return replayed
     row = balances.record_topup(
         session,
         user_id=user_id,
@@ -527,9 +562,11 @@ def topup_balance(
         created_by=principal.username,
         note=payload.note,
     )
+    result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    idempotency.remember(claim, result)
     # W10 票 56：充值保存即生效；确认不到就回滚这笔充值并返回 502。
     save_and_apply(session, adapter, principal.username, reason="balance-topup")
-    return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    return result
 
 
 @router.post(
@@ -540,10 +577,16 @@ def topup_balance(
 def adjust_balance(
     user_id: str,
     payload: BalanceAdjust,
+    request: Request,
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:update")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
+    claim, replayed = _claim_idempotency(
+        session, request, principal, operation="balance.adjust", user_id=user_id, body=payload
+    )
+    if replayed is not None:
+        return replayed
     row = balances.record_adjust(
         session,
         user_id=user_id,
@@ -552,8 +595,10 @@ def adjust_balance(
         created_by=principal.username,
         note=payload.note,
     )
+    result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    idempotency.remember(claim, result)
     session.commit()
-    return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    return result
 
 
 @router.post(
@@ -564,10 +609,16 @@ def adjust_balance(
 def refund_balance(
     user_id: str,
     payload: RefundCreate,
+    request: Request,
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:update")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
+    claim, replayed = _claim_idempotency(
+        session, request, principal, operation="balance.refund", user_id=user_id, body=payload
+    )
+    if replayed is not None:
+        return replayed
     row = balances.record_refund(
         session,
         user_id=user_id,
@@ -578,8 +629,10 @@ def refund_balance(
         created_by=principal.username,
         note=payload.note,
     )
+    result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    idempotency.remember(claim, result)
     session.commit()
-    return {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
+    return result
 
 
 # ---------------------------------------------------------------- api keys
@@ -828,6 +881,7 @@ def patch_key_status(
 )
 def rotate_key(
     key_id: str,
+    request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("apikeys:write")),
@@ -835,8 +889,14 @@ def rotate_key(
     """ADR-023: rotate renews key material once; the old hash stops validating.
 
     W7 B 方案：重置同样按 user scope 鉴权（path 仍是 REST 风格，无 user 段）。
+    重放那次提交拿到的是第一次生成的新密钥，密钥不会再换一次。
     """
     current = _visible_key(session, principal, key_id)
+    claim, replayed = _claim_idempotency(
+        session, request, principal, operation="api-key.rotate", user_id=key_id, body=None
+    )
+    if replayed is not None:
+        return replayed
     issued = client_keys.rotate_client_key(session, key_id, _box())
     # Rotating material is a manual write: the row's version moves with it.
     bump(current)
@@ -848,13 +908,15 @@ def rotate_key(
         entity_id=key_id,
         detail_json="",
     )
-    save_and_apply(session, adapter, principal.username, reason="key-rotate")
-    return {
+    result = {
         "id": issued.key_id,
         "key": issued.plaintext,
         "key_hash": issued.key_hash,
         "note": "previous material stops working after this apply; store the new value now",
     }
+    idempotency.remember(claim, result)
+    save_and_apply(session, adapter, principal.username, reason="key-rotate")
+    return result
 
 
 @router.post(
