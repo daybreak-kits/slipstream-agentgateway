@@ -79,6 +79,7 @@ import type {
   UsagePullResult,
 } from "./operations/system";
 import type {
+  NotificationCount,
   NotificationList,
   NotificationListQuery,
   NotificationsOperations,
@@ -788,11 +789,6 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
         path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
         body: { config },
       }),
-    resetPolicies: (version?: number) =>
-      request<PoliciesResponse>({
-        method: "DELETE",
-        path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
-      }),
     guardrails: (options) =>
       request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
     saveGuardrails: (config: GuardrailConfig, version?: number) =>
@@ -800,11 +796,6 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
         method: "PUT",
         path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
         body: { config },
-      }),
-    resetGuardrails: (version?: number) =>
-      request<GuardrailsResponse>({
-        method: "DELETE",
-        path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
       }),
     mcpServers: (options) =>
       request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
@@ -1165,9 +1156,15 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
         method: "GET",
         path:
           "/api/v1/notifications?page_size=" +
-          (query.pageSize ?? 100) +
+          (query.pageSize ?? 50) +
           "&offset=" +
           (query.offset ?? 0),
+        options,
+      }),
+    count: (options) =>
+      request<NotificationCount>({
+        method: "GET",
+        path: "/api/v1/notifications/count",
         options,
       }),
   };

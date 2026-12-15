@@ -135,7 +135,10 @@ describe("票 81：页头与工具条固定，不参与收缩", () => {
     expect(text).toContain("<TabBar");
     expect(text).toContain('ariaLabel="审计视图"');
     expect(text).not.toContain('role="tablist"');
-    expect(text).toContain('className="flex shrink-0 flex-wrap items-center gap-2"');
+    // 票 162：筛选行不再由页面自建，改由列表工具条承载（计数走 filterCount）。
+    expect(text).not.toContain('className="flex shrink-0 flex-wrap items-center gap-2"');
+    expect(text).toContain("filterCount={activeTags.length}");
+    expect(text).toContain("toolbar:");
   });
 
   it("上游列表页的只读提示固定；筛选控件改为 DataTable 工具条承载（票 92）", () => {
@@ -268,8 +271,10 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(headers[0]).toContain("新建角色");
     expect(headers[0]).toContain("setUserCreateOpen(true)");
     expect(headers[0]).toContain("setRoleCreateOpen(true)");
-    // 工具条不再自建新建按钮（动作统一在页头）。
-    expect(usersPanel).not.toContain('className="ml-auto"');
+    // 工具条只承载筛选与视图切换（票 162 的 filterCount）；面板内的「新建用户」只留在空态，
+    // 入口动作统一在页头（票 94），计数条右侧是「刷新」（票 159）。
+    expect(usersPanel).toContain("filterCount={tagsForView.length}");
+    expect(usersPanel).not.toMatch(/toolbar:\s*\(\s*<Button/);
   });
 
   it("?new=1 读完删参数，按当前页签打开对应对话框；权限未定时先等（规范 8.2）", () => {

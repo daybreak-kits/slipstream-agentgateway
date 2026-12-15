@@ -2,11 +2,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { visibleNavSections } from "@/components/layout/nav-items";
 import { Command } from "@/components/ui/command";
 import {
   composePaletteGroups,
   filterHits,
   paletteActions,
+  paletteObjectPath,
+  paletteOpsActions,
+  palettePageLinks,
+  paletteShortcut,
   type PaletteGroup,
   type SearchHit,
 } from "@/lib/command-palette";
@@ -14,7 +19,8 @@ import {
 import { PaletteGroupList } from "./global-search";
 
 /**
- * 票 96 第二段：命令面板「动作」一组（规范 8.1 / 7.10）。
+ * 票 96 第二段：命令面板「动作」一组；票 153 补「运维」「跳到页面」两组与对象直达地址。
+ * （规范 8.1 / 7.10 / 13）
  * 命令面板只在打开时才挂载分组，SSR 打不开状态，所以直接测两件事：
  * 纯函数 paletteActions 的权限过滤与 ?new=1 深链，以及 PaletteGroupList 的分组渲染结构。
  */
@@ -149,26 +155,30 @@ describe("命令面板分组组装（动作组排最前，产物进渲染层）"
     },
   ];
 
-  it("第一组是「动作」，动作在前、对象分组在后", () => {
+  it("三组固定入口在前（动作、运维、跳到页面），对象分组在后", () => {
     const groups = composePaletteGroups("", () => true, objectGroups);
-    expect(groups.map((group) => group.heading)).toEqual(["动作", "上游"]);
+    expect(groups.map((group) => group.heading)).toEqual(["动作", "运维", "跳到页面", "上游"]);
     expect(groups[0]?.items.map((item) => item.label)).toEqual(ALL_LABELS);
-    expect(groups[1]?.items.map((item) => item.label)).toEqual(["openai-main"]);
+    expect(groups[3]?.items.map((item) => item.label)).toEqual(["openai-main"]);
   });
 
-  it("无权限时动作组为空，对象分组照旧（整组不渲染交给渲染层）", () => {
+  it("无权限时三组固定入口都为空，对象分组照旧（整组不渲染交给渲染层）", () => {
     const groups = composePaletteGroups("", () => false, objectGroups);
-    expect(groups[0]).toEqual({ heading: "动作", items: [] });
-    expect(groups[1]?.items).toHaveLength(1);
+    expect(groups.slice(0, 3).map((group) => group.items)).toEqual([[], [], []]);
+    expect(groups[3]?.items).toHaveLength(1);
     const html = renderGroups(groups);
     expect(html).not.toContain("动作");
+    expect(html).not.toContain("运维");
+    expect(html).not.toContain("跳到页面");
     expect(html).toContain("openai-main");
   });
 
-  it("query 同时过滤动作与对象", () => {
+  it("query 同时过滤固定入口与对象", () => {
     const groups = composePaletteGroups("模型", () => true, objectGroups);
     expect(groups[0]?.items.map((item) => item.label)).toEqual(["新建公开模型", "登记上游模型"]);
     expect(groups[1]?.items).toEqual([]);
+    expect(groups[2]?.items.map((item) => item.label)).toEqual(["模型管理", "模型试验"]);
+    expect(groups[3]?.items).toEqual([]);
   });
 });
 
@@ -183,5 +193,125 @@ describe("命令面板动作组的渲染（规范 8.1：按对象类型分组、
     expect(html).toContain("模型管理 · 上游模型");
     expect(html).toContain("用户管理 · 角色");
     expect(renderGroups([{ heading: "动作", items: [] }])).not.toContain("动作");
+  });
+});
+
+describe("对象命中的落地地址（票 153：直达对象页，否则列表页 + 定位参数）", () => {
+  it("有详情路由的直达对象页：上游、有写权限的公开模型", () => {
+    expect(paletteObjectPath.upstream("u1")).toBe("/upstreams/u1");
+    expect(paletteObjectPath.publicModel("p1", true)).toBe("/models/public/p1");
+  });
+
+  it("没有详情路由的五类落到列表页，带上 focus 与落地页认识的页签/视图", () => {
+    expect(paletteObjectPath.upstreamModel("m1")).toBe("/models?tab=upstream&focus=m1");
+    // 公开模型详情要求写权限（规范 7.10）：没有就不深链，退回页签定位。
+    expect(paletteObjectPath.publicModel("p1", false)).toBe("/models?tab=public&focus=p1");
+    expect(paletteObjectPath.clientKey("k1")).toBe("/client-keys?focus=k1");
+    expect(paletteObjectPath.user("u1")).toBe("/users?view=list&focus=u1");
+    expect(paletteObjectPath.role("r1")).toBe("/users?tab=roles&focus=r1");
+  });
+});
+
+describe("跳到页面组（票 153：与侧栏可见页面一一对应）", () => {
+  const sidebarPaths = (can: (permission: string) => boolean) =>
+    visibleNavSections(can).flatMap((section) => section.items.map((item) => item.path));
+
+  it("权限齐全时就是侧栏的全部页面，顺序与路径都一致", () => {
+    expect(palettePageLinks(() => true).map((page) => page.path)).toEqual(
+      sidebarPaths(() => true),
+    );
+  });
+
+  it("按同一套权限过滤：无权限的页面不出现", () => {
+    const can = allow("users:read");
+    const paths = palettePageLinks(can).map((page) => page.path);
+    expect(paths).toEqual(sidebarPaths(can));
+    expect(paths).toContain("/users");
+    expect(paths).not.toContain("/upstreams");
+    expect(palettePageLinks(() => false)).toEqual([]);
+  });
+
+  it("参数化路由跳父路径，不占侧栏的旧入口不在其中", () => {
+    const paths = palettePageLinks(() => true).map((page) => page.path);
+    expect(paths).toContain("/ops-settings");
+    expect(paths).not.toContain("/settings");
+    expect(paths.some((path) => path.includes(":"))).toBe(false);
+  });
+});
+
+describe("运维动作组（票 153 / 规范 7.10）", () => {
+  const labels = (granted: string[]) => paletteOpsActions(allow(...granted)).map((a) => a.label);
+
+  it("权限齐全时给齐四条，落到各自动作所在的页签", () => {
+    expect(
+      Object.fromEntries(paletteOpsActions(() => true).map((action) => [action.label, action.path])),
+    ).toEqual({
+      充值: "/users?view=list",
+      改价: "/models?tab=pricing",
+      回滚配置版本: "/gateway-policies?tab=revisions",
+      手动下发配置: "/ops-settings/runtime",
+    });
+  });
+
+  it("充值是用户管理的写操作：只有 users:read 不出现", () => {
+    expect(labels(["users:read"])).not.toContain("充值");
+    expect(labels(["users:read", "users:update"])).toContain("充值");
+  });
+
+  it("改价要能开价目页签，且至少有成本价或售价之一的写权限", () => {
+    expect(labels(["public_models:read", "upstream_models:read"])).not.toContain("改价");
+    expect(
+      labels(["public_models:read", "upstream_models:read", "upstream_models:write"]),
+    ).toContain("改价");
+    expect(
+      labels(["public_models:read", "upstream_models:read", "public_models:write"]),
+    ).toContain("改价");
+  });
+
+  it("回滚与手动下发都要 config:write，只读权限整条不出现", () => {
+    expect(labels(["policies:read", "config:read"])).not.toContain("回滚配置版本");
+    expect(labels(["policies:read", "config:read", "config:write"])).toContain("回滚配置版本");
+    expect(labels(["settings:read"])).not.toContain("手动下发配置");
+    expect(labels(["settings:read", "config:write"])).toContain("手动下发配置");
+  });
+
+  it("一条权限都没有时整组为空", () => {
+    expect(paletteOpsActions(() => false)).toEqual([]);
+  });
+});
+
+describe("斜杠聚焦搜索（规范 8.1）", () => {
+  const press = (
+    key: string,
+    mods: Partial<{ meta: boolean; ctrl: boolean; alt: boolean }> = {},
+  ) => ({
+    key,
+    metaKey: mods.meta ?? false,
+    ctrlKey: mods.ctrl ?? false,
+    altKey: mods.alt ?? false,
+  });
+  const page = { tagName: "BODY" };
+
+  it("斜杠在任何非输入处打开面板并聚焦搜索", () => {
+    expect(paletteShortcut(press("/"), page)).toBe("focus");
+  });
+
+  it("输入框、文本域、下拉与可编辑区域里斜杠是打字，不抢", () => {
+    for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
+      expect(paletteShortcut(press("/"), { tagName })).toBeNull();
+    }
+    expect(paletteShortcut(press("/"), { tagName: "DIV", isContentEditable: true })).toBeNull();
+  });
+
+  it("带修饰键的斜杠让给浏览器", () => {
+    expect(paletteShortcut(press("/", { meta: true }), page)).toBeNull();
+    expect(paletteShortcut(press("/", { ctrl: true }), page)).toBeNull();
+    expect(paletteShortcut(press("/", { alt: true }), page)).toBeNull();
+  });
+
+  it("⌘K / Ctrl+K 开关面板，在输入框里也能用", () => {
+    expect(paletteShortcut(press("k", { meta: true }), page)).toBe("toggle");
+    expect(paletteShortcut(press("K", { ctrl: true }), { tagName: "INPUT" })).toBe("toggle");
+    expect(paletteShortcut(press("k"), page)).toBeNull();
   });
 });

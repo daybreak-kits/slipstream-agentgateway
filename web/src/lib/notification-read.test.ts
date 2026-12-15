@@ -6,6 +6,7 @@ import {
   markRead,
   parseReadIds,
   serializeReadIds,
+  unreadIdsNotRead,
   unreadNotificationCount,
 } from "./notification-read";
 
@@ -35,6 +36,18 @@ describe("通知已读状态（票 69）", () => {
     expect(unreadNotificationCount(items, ["a"])).toBe(1);
     expect(unreadNotificationCount(items, ["a", "b"])).toBe(0);
     expect(unreadNotificationCount(items, ["old"])).toBe(2);
+  });
+
+  it("徽章用 count 的 id 列表算未读，与列表同口径（票146）", () => {
+    const ids = ["config:not_applied", "billing:unpriced", "runtime:gateway_offline"];
+    expect(unreadIdsNotRead(ids, [])).toBe(3);
+    expect(unreadIdsNotRead(ids, ["billing:unpriced"])).toBe(2);
+    expect(unreadIdsNotRead(ids, ["old", ...ids])).toBe(0);
+    // 与列表口径一致：同一批 id 与已读集合，两种算法得同一个数。
+    const items = ids.map((id) => ({ id }));
+    expect(unreadIdsNotRead(ids, ["billing:unpriced"])).toBe(
+      unreadNotificationCount(items, ["billing:unpriced"]),
+    );
   });
 
   it("标为已读把 id 放到最前并去重，超出上限丢最旧", () => {

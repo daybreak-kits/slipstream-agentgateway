@@ -5,6 +5,8 @@ export {
   SAVE_PENDING_LABEL,
   SAVE_SLOW_AFTER_MS,
   SAVE_SLOW_HINT,
+  SAVE_UNCERTAIN_TEXT,
+  SAVE_UNCERTAIN_TITLE,
   isSlowPending,
   saveButtonLabel,
   saveFailureReason,

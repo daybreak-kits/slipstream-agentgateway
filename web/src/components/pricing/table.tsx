@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ListFilter, Settings2 } from "lucide-react";
 
+import { PageToolbar } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -106,6 +107,8 @@ interface PriceTableProps<T> {
   toolbarStart?: ReactNode;
   /** 筛选行尾内容（批量操作区），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
+  /** 已启用筛选条数（票 162）：<lg 时工具条收成一行「筛选（N）」开关（规范 14.2）。 */
+  filterCount?: number;
   emptyText: string;
   /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
   emptyDescription?: ReactNode;
@@ -150,6 +153,7 @@ export function PriceTable<T>({
   searchPlaceholder,
   toolbarStart,
   toolbarEnd,
+  filterCount,
   emptyText,
   emptyDescription,
   emptyAction,
@@ -261,7 +265,7 @@ export function PriceTable<T>({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <PageToolbar filterCount={filterCount}>
         {jsonViewMode ? (
           <p className="text-2xs text-faint">
             JSON 视图：直接编辑整份价目文件，保存走整批导入（任一行有误则整批不生效）。
@@ -312,7 +316,7 @@ export function PriceTable<T>({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
+      </PageToolbar>
       {jsonViewMode ? (
         jsonView
       ) : (
