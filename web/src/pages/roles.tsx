@@ -21,6 +21,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
 import type { RoleDefinition } from "@/lib/roles";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
 const ROLES_KEY = ["roles"] as const;
@@ -229,6 +230,8 @@ export function RolesTab({
     sortableColumns: ROLE_SORTABLE_COLUMNS,
   });
   const { filters, sort, offset, pageSize } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const activeTags: FilterTag[] = [];
   if (filters.q.trim() !== "") {
     activeTags.push({
@@ -284,9 +287,11 @@ export function RolesTab({
         />
       ) : (
         <DataTable
+        filterCount={activeTags.length}
           fill
           columns={columns}
           data={pagedRoles}
+          focusRow={(role) => role.id === focusId}
           rowHeight="two-line"
           loading={rolesQ.isPending}
           emptyText={activeTags.length > 0 ? "没有匹配的角色" : "还没有角色"}

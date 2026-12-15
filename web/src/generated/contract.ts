@@ -138,6 +138,9 @@ export interface AuditLogOut {
   id: string;
   actor: string;
   action: string;
+  action_label: string;
+  target_name: string;
+  actor_name: string;
   category: string;
   target: string;
   detail: string;
@@ -998,6 +1001,11 @@ export interface MySpendOut {
   series: SpendPointOut[];
   by_user: SpendDimensionOut[];
   by_model: SpendDimensionOut[];
+}
+
+export interface NotificationCountOut {
+  unread_count: number;
+  unread_ids: string[];
 }
 
 export interface NotificationListOut {

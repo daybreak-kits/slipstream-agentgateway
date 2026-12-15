@@ -135,7 +135,7 @@ const DialogContent = React.forwardRef<
           }}
           className={cn(
             // 移动端左右各留 16px；高度受视口约束并由内容区滚动，避免短视口/横屏裁掉提交按钮。
-            "fixed left-[50%] top-[50%] z-[var(--z-modal)] grid max-h-[min(calc(100dvh-2rem),48rem)] w-[min(42rem,calc(100vw_-_2rem))] max-w-lg grid-cols-[minmax(0,1fr)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain border bg-surface p-6 shadow-lg duration-200 ease-standard data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
+            "fixed left-[50%] top-[50%] z-[var(--z-modal)] flex flex-col max-h-[min(calc(100dvh-2rem),48rem)] w-[min(42rem,calc(100vw_-_2rem))] max-w-lg [&>*]:min-w-0 translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain border bg-surface p-6 shadow-lg duration-200 ease-standard data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
             className,
           )}
           {...props}
@@ -156,14 +156,28 @@ const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />
+  <div
+    data-slot="dialog-header"
+    // 票 165（规范 6.2）：浮层里的长内容只在内容区滚，标题栏吸顶常驻。
+    // -mt-6 把标题栏顶到内边距上沿，pt-6/pb-4 保住原来的视觉留白，
+    // -mb-4 抵掉内容区的 gap-4，滚动时内容不会从标题下沿透出一条。
+    className={cn(
+      "sticky top-0 z-[var(--z-sticky)] -mx-6 -mt-6 -mb-4 flex flex-col space-y-1.5 bg-surface px-6 pt-6 pb-4 text-center sm:text-left",
+      className,
+    )}
+    {...props}
+  />
 );
 DialogHeader.displayName = "DialogHeader";
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     data-slot="dialog-footer"
-    className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+    // 票 165（规范 6.2）：底栏吸底，矮视口/横屏里提交按钮常驻。
+    className={cn(
+      "sticky bottom-0 z-[var(--z-sticky)] -mx-6 -mb-6 -mt-4 flex flex-col-reverse gap-2 bg-surface px-6 pt-4 pb-6 sm:flex-row sm:justify-end",
+      className,
+    )}
     {...props}
   />
 );

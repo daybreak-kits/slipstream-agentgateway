@@ -24,6 +24,7 @@ import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/sav
 import { serverSortParam } from "@/lib/table-server";
 import type { TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ApiKey } from "@/types";
 import { PageHeader } from "@/components/layout/page-header";
@@ -51,6 +52,8 @@ export function ClientKeysPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("apikeys:write");
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
 
   // 票 93（规范 6.7 / 13）：搜索、状态筛选、排序、页码、每页条数都进 URL。
   const listState = useListUrlState({
@@ -295,9 +298,11 @@ export function ClientKeysPage() {
       ) : null}
 
       <DataTable
+        filterCount={activeTags.length}
         fill
         columns={columns}
         data={qKeys.data?.items ?? []}
+        focusRow={(row) => row.id === focusId}
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}

@@ -127,11 +127,12 @@ export function fmtRpm(n: number | null | undefined): string {
 
 /**
  * 百分比（DESIGN.md 第 12 节 / W5-D2）：入参是 0–1 的比例，固定 1 位小数。
- * 例如 0.4148 → 41.5%；缺值/非有限值回「—」。
+ * 例如 0.4148 → 41.5%；缺值/非有限值回「-」。
+ * 非零但小于显示精度的值写「<0.1%」（W16 票 158）：占比 0.4% 写成 0.0% 会被读成「一点没有」。
  */
 export function fmtPct(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "-";
-  return (n * 100).toFixed(1) + "%";
+  return pctText(n * 100, n);
 }
 
 /**
@@ -140,7 +141,14 @@ export function fmtPct(n: number | null | undefined): string {
  */
 export function fmtPctPoint(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "-";
-  return n.toFixed(1) + "%";
+  return pctText(n, n);
+}
+
+/** 百分比唯一实现：到精度照常四舍五入，非零却舍成 0.0 的写「<0.1%」。 */
+function pctText(pct: number, source: number): string {
+  const text = pct.toFixed(1);
+  if ((text !== "0.0" && text !== "-0.0") || source === 0) return text + "%";
+  return (pct < 0 ? "-" : "") + "<0.1%";
 }
 
 /** 吞吐（词元/s）：≥100 取整并千分位，<100 保留 1 位小数；无输出回「—」。 */
@@ -196,7 +204,22 @@ function trimTrailingZeros(text: string): string {
   return text.replace(/\.?0+$/, "");
 }
 
-/** 金额格式化唯一出口：固定小数位数，或去掉末尾 0 的「精确」口径。 */
+/** 金额位数固定，formatter 按位数缓存（Intl 构造成本高，表格每格都会调）。 */
+const moneyFmts = new Map<number, Intl.NumberFormat>();
+
+function moneyFormatter(digits: number): Intl.NumberFormat {
+  const cached = moneyFmts.get(digits);
+  if (cached) return cached;
+  // 分组与计数同一套规则（zh-CN，千分位逗号）：金额和计数同表时不能一行有逗号一行没有。
+  const formatter = new Intl.NumberFormat("zh-CN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  moneyFmts.set(digits, formatter);
+  return formatter;
+}
+
+/** 金额格式化唯一出口：固定小数位数（带千分位分组），或去掉末尾 0 的「精确」口径。 */
 function moneyText(
   micro: number | null | undefined,
   currency: string | null | undefined,
@@ -206,13 +229,13 @@ function moneyText(
   if (micro === null || micro === undefined || !Number.isFinite(micro)) return "-";
   const value = micro / 1_000_000;
   const sign = value < 0 ? "-" : "";
-  const text = Math.abs(value).toFixed(digits);
+  const text = moneyFormatter(digits).format(Math.abs(value));
   return sign + currencySymbol(currency) + (trimZeros ? trimTrailingZeros(text) : text);
 }
 
 /**
- * 金额（DESIGN.md 第 12 节 / W5-D2）：表格、汇总、KPI 一律 2 位小数，负数符号在货币符号之前；
- * 缺值回「—」，不把未配置渲染成 0。
+ * 金额（DESIGN.md 第 12 节 / W5-D2）：表格、汇总、KPI 一律 2 位小数并带千分位分组，
+ * 负数符号在货币符号之前；缺值回「-」，不把未配置渲染成 0。
  */
 export function fmtMoney(micro: number | null | undefined, currency?: string | null): string {
   return moneyText(micro, currency, 2);
@@ -236,17 +259,18 @@ export function fmtMoneyAvg(micro: number | null | undefined, currency?: string 
   return moneyText(micro, currency, 2);
 }
 
-/** 金额的紧凑刻度（y 轴）：1.2K → 1K / 3.4M → 3M 元（轴标签只留整数）。 */
+/** 金额的紧凑刻度（y 轴）：1.2K → 1K / 3.4M → 3M 元（轴标签只留整数，不进 fmtMoney 的分组口径）。 */
 export function compactMoney(micro: number, currency?: string | null): string {
   if (!Number.isFinite(micro)) return "-";
   return currencySymbol(currency) + fmtCount(Math.round(micro / 1_000));
 }
 
-/** 账本变动：正数带 +，负数带 −（真减号，配合 .tnum 对齐）；符号跟随币种。 */
+/** 账本变动：正数带 +，负数带 −（真减号，配合 .tnum 对齐）；符号跟随币种，金额同 fmtMoney 分组。 */
 export function fmtSignedMicro(delta: number, currency?: string | null): string {
   const symbol = currencySymbol(currency);
-  if (delta === 0) return symbol + "0.00";
-  return (delta > 0 ? "+" : "−") + symbol + (Math.abs(delta) / 1_000_000).toFixed(2);
+  const text = moneyFormatter(2).format(Math.abs(delta) / 1_000_000);
+  if (delta === 0) return symbol + text;
+  return (delta > 0 ? "+" : "−") + symbol + text;
 }
 
 /** 去掉金额输入里的符号/代码：$、¥、€ 或 CNY/USD 前缀都接受，也接受不带符号。 */

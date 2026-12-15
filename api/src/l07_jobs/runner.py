@@ -39,6 +39,7 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.logging import setup_logging
 from l01_core.timeutil import ms_to_iso
 from l04_repo.repository import get_job
+from l05_service import notification_cache
 from l05_service.jobs_status import decode_runs
 
 LOGGER = logging.getLogger("slipstream.jobs")
@@ -234,6 +235,11 @@ class JobRunner:
                     row.recent_runs_json = json.dumps(recent, ensure_ascii=False)
                     row.updated_at_ms = max(int(record["finished_at_ms"]), 0)
                     session.commit()
+                    # W16 ticket 146: the job row just changed status, and the
+                    # notification list derives its 任务失败 / 回流超时 items from
+                    # exactly these columns. Only the committed branch clears -
+                    # a rollback above left the rows untouched.
+                    notification_cache.clear_notification_cache()
             except Exception:  # external boundary: a broken DB must not stop the loop
                 LOGGER.exception("job %s run record could not be persisted", name)
                 after, next_due, last_status = self._next_state(
