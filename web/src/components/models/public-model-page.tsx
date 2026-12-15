@@ -200,7 +200,7 @@ export function PublicModelPageView({
         description="名称、备注与启用三列并排；与策略、成员一起在同一个事务里提交。"
       >
         <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-slot="basic-fields-grid">
+          <div className="grid max-w-3xl grid-cols-1 gap-3 md:grid-cols-3" data-slot="basic-fields-grid">
             <div data-slot="field-name" className="min-w-0">
               <DirtyField
                 dirty={dirty.isDirtyField("name")}
@@ -277,7 +277,7 @@ export function PublicModelPageView({
               value={form.routing_mode}
               onValueChange={(value) => onFormChange({ routing_mode: value as RoutingMode })}
               // W9：三张策略卡等宽等高（grid items-stretch + 卡片 h-full），每张都带一句短说明。
-              className="grid grid-cols-1 items-stretch gap-2 md:grid-cols-3"
+              className="grid max-w-3xl grid-cols-1 items-stretch gap-2 md:grid-cols-3"
               data-slot="strategy-cards"
             >
               {(Object.keys(ROUTING_LABELS) as RoutingMode[]).map((modeKey) => (
@@ -312,7 +312,7 @@ export function PublicModelPageView({
           resetLabel="撤销成员编排"
         >
           <div className="space-y-3">
-            <p className="text-2xs text-faint" data-slot="member-rules">
+            <p className="max-w-[40em] text-2xs text-faint" data-slot="member-rules">
               规则：至少保留 1
               个成员；成员不可重复；条件路由模式下只有末位成员可以留空条件（兜底）。
             </p>

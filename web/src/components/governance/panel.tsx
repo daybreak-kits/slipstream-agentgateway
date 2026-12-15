@@ -27,7 +27,9 @@ export function SectionCard({
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-title">{title}</h3>
           {description !== undefined && (
-            <div className="mt-0.5 text-2xs text-faint">{description}</div>
+            <div className="mt-0.5 max-w-[40em] text-2xs text-faint" data-slot="section-description">
+              {description}
+            </div>
           )}
         </div>
         {actions !== undefined && (

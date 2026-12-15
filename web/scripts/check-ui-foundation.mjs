@@ -553,6 +553,70 @@ check("壳层：侧栏 240/64、顶栏 64、内容区始终流式 + 24/32 paddin
   expect(!/max-w-|\bxxl:/.test(shell), "内容区不得再写 max-w-* 或 xxl: 变体（壳层始终流式）");
 });
 
+// ---------- 5b. 内容块限宽（票 164；规范 4.4、14.4；DESIGN.md 21.1）----------
+/** 取 data-slot 所在行前后各三行：属性可跨行、标签里还夹箭头函数，正则切不准单个 JSX 标签。 */
+const slotWindows = (source, slot) => {
+  const lines = source.split("\n");
+  return lines
+    .map((line, index) =>
+      line.includes('data-slot="' + slot + '"')
+        ? lines.slice(Math.max(index - 3, 0), index + 4).join("\n")
+        : "",
+    )
+    .filter(Boolean);
+};
+const expectSlotClass = (source, slot, token, label, count = 1) => {
+  const windows = slotWindows(source, slot);
+  expect(
+    windows.length === count,
+    label + "：data-slot=\"" + slot + "\" 应有 " + count + " 处，实际 " + windows.length,
+  );
+  for (const window of windows) {
+    expect(
+      /className=/.test(window) && window.includes(token),
+      label + "：该块未限宽（className 里缺 " + token + "）：" + window.replace(/\s+/g, " "),
+    );
+  }
+};
+
+check("内容块限宽：说明 ≤ 40em、表单字段行 ≤ 48em；表格与图表吃满（票 164）", () => {
+  // 说明文字在共用原语上收口（40em = CJK 约 40 字），页面不再各自写宽度。
+  const field = read("src/components/ui/field.tsx");
+  expectSlotClass(field, "required-fields-note", "max-w-[40em]", "必填说明");
+  expectSlotClass(field, "field-description", "max-w-[40em]", "字段说明");
+  expectSlotClass(
+    read("src/components/governance/panel.tsx"),
+    "section-description",
+    "max-w-[40em]",
+    "分组卡片说明",
+  );
+
+  // 上游连接页签：字段行（标志/别名、地址/协议风格、最终请求地址）≤ 48em。
+  // 源密钥里是表格，规范 14.4 要求吃满，所以限宽包在字段行上，不包 CardContent。
+  const connection = read("src/components/upstreams/connection-tab.tsx");
+  expectSlotClass(connection, "connection-field-rows", "max-w-3xl", "上游连接字段行");
+  expect(
+    !read("src/components/upstreams/keys-panel.tsx").includes("max-w-3xl"),
+    "源密钥表不得限宽（规范 14.4：表格吃满）",
+  );
+
+  // 上游详情「设置」页签：两张卡的内容行都限到 48em；危险区说明 40em。
+  const detail = read("src/pages/upstream_detail.tsx");
+  expectSlotClass(detail, "settings-field-rows", "max-w-3xl", "上游详情设置字段行", 2);
+  includesAll(detail, ['data-slot="settings-danger-note"', "max-w-[40em]"], "危险区说明");
+
+  // 公开模型编辑：基本信息三列与策略三卡是字段行；成员编排是表格，不限宽。
+  const publicModel = read("src/components/models/public-model-page.tsx");
+  expectSlotClass(publicModel, "basic-fields-grid", "max-w-3xl", "公开模型基本信息字段行");
+  expectSlotClass(publicModel, "strategy-cards", "max-w-3xl", "公开模型策略字段行");
+  includesAll(publicModel, ['data-slot="member-rules"', "max-w-[40em]"], "成员规则说明");
+
+  // 快速上手：每一步的说明与完成判据 40em；连接信息卡的说明同样收口。
+  const quickStart = read("src/pages/quick-start.tsx");
+  expectSlotClass(quickStart, "onboarding-step-text", "max-w-[40em]", "快速上手步骤说明");
+  expectSlotClass(quickStart, "connection-card-note", "max-w-[40em]", "快速上手连接说明");
+});
+
 // ---------- 6. 指标卡与图标语义（ticket 22：视觉打磨 1/2） ----------
 check("MetricCard：36 图标方块 + 分类 tint 底色 + 20px 数值 + 13px 标签 + 12px 说明", async () => {
   const { MetricCard } = await load("/src/components/stat-card.tsx");
