@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sendTurn, type ChatStreamTransport, type ChatTurnRequest } from "./send-turn";
 import type { PlaygroundChatRequest } from "@/lib/control-plane/operations/playground";
@@ -18,6 +18,23 @@ function fakeTransport(frames: string[], captured: Captured[]): ChatStreamTransp
     captured.push({ request, options });
     async function* source() {
       for (const chunk of frames) yield chunk;
+    }
+    return source();
+  };
+}
+
+/** 假 transport：先吐一段文本（null 表示一帧都不吐），然后一直挂着，直到 signal 被取消才 reject。 */
+function stallingTransport(prefix: string | null): ChatStreamTransport {
+  return async (_request, options) => {
+    async function* source() {
+      if (prefix !== null) yield prefix;
+      await new Promise<never>((_resolve, reject) => {
+        const signal = options?.signal;
+        if (!signal) return;
+        const fail = () => reject(signal.reason);
+        if (signal.aborted) fail();
+        else signal.addEventListener("abort", fail, { once: true });
+      });
     }
     return source();
   };
@@ -182,5 +199,63 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     expect(outcome.reasoning).toBe("秘密");
     expect(outcome.thinkingLabel).toBe("think 标签");
     expect(seen[seen.length - 1]).toBe("正文");
+  });
+
+  it("空闲超时：已出内容后长时间没有新帧就中断，保留已收内容并给可重试的原因", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = sendTurn(
+        baseRequest({ idleTimeoutMs: 1000, firstByteTimeoutMs: 10_000 }),
+        stallingTransport(frame({ id: "req_6", choices: [{ delta: { content: "你" } }] })),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(1100);
+      const outcome = await pending;
+      expect(outcome.status).toBe("error");
+      expect(outcome.content).toBe("你");
+      expect(outcome.sawDone).toBe(false);
+      expect(outcome.usage).toBeNull();
+      expect(outcome.error).toContain("1 秒没有收到新内容");
+      expect(outcome.error).toContain("重试");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("用户先停：等首帧期间手动停止按已停止算，不报超时", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const pending = sendTurn(
+        baseRequest({ signal: controller.signal, idleTimeoutMs: 1000, firstByteTimeoutMs: 60_000 }),
+        stallingTransport(null),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(2000);
+      const outcome = await pending;
+      expect(outcome.status).toBe("aborted");
+      expect(outcome.error).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("首字节超时：迟迟没有首帧也中断，不会无限等", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = sendTurn(
+        baseRequest({ firstByteTimeoutMs: 5000, idleTimeoutMs: 1000 }),
+        stallingTransport(null),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5100);
+      const outcome = await pending;
+      expect(outcome.status).toBe("error");
+      expect(outcome.content).toBe("");
+      expect(outcome.error).toContain("没有收到任何内容");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -21,8 +21,9 @@ export function PricingTab() {
 
   // W11 票86 一屏布局：页签条与说明行固定，三段价目（上游进价 / 缓存价 / 公开售价）
   // 在页签内部的滚动区里排布——三段表格不可能同时塞进一屏，所以把滚动收进页签，
-  // main 不再整页滚动（来回切页签 main.clientHeight 恒定）；每张表自己的表体滚动与
-  // 横向滚动仍在表格内部，分页跟随各自分段。
+  // main 不再整页滚动（来回切页签 main.clientHeight 恒定）。
+  // 票 174（规范 6.2 判定第 5 步）：一页多表由内容区滚动，表体不再各自压高度自滚，
+  // 竖向滚动容器只有下面这一个；表体各自保底 min-h-64，横向滚动仍留在表格内部。
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -38,7 +39,7 @@ export function PricingTab() {
 
       <div
         data-slot="pricing-sections"
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [&_.table-responsive]:max-h-[min(var(--table-responsive-max-height),30vh)]"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
       >
         <UpstreamPricesSection />
         {canReadPrices ? (

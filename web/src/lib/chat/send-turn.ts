@@ -16,6 +16,17 @@ import { describeThinking, splitInlineThinking } from "./thinking";
 import { buildUsage, estimateTokens } from "./usage";
 import type { ChatUsage, PlaygroundUsage, ThinkingCarrier } from "./types";
 
+/**
+ * 首字节超时：从发出请求到收到第一段文本的上限（票 173）。
+ *
+ * 它不是总时长上限：模型可能思考很久，流式接口不设总超时；这里只管「多久一点
+ * 回音都没有」视为死流。给得比空闲超时宽。
+ */
+export const STREAM_FIRST_BYTE_TIMEOUT_MS = 180_000;
+
+/** 空闲超时：已经开始出内容后，两段内容之间允许的最长间隔（票 173）。 */
+export const STREAM_IDLE_TIMEOUT_MS = 60_000;
+
 /** 取 SSE 文本分片的传输函数；默认走 control-plane，测试注入假实现。 */
 export type ChatStreamTransport = (
   request: PlaygroundChatRequest,
@@ -37,7 +48,12 @@ export interface ChatTurnRequest {
   maxOutputTokens?: number | null;
   /** false = 前端收完整段再一次性渲染（端点仍是 SSE）。 */
   stream?: boolean;
+  /** 外部取消（停止按钮、离开页面）：中断在途流。 */
   signal?: AbortSignal;
+  /** 首字节超时（毫秒）；默认 STREAM_FIRST_BYTE_TIMEOUT_MS。 */
+  firstByteTimeoutMs?: number;
+  /** 空闲超时（毫秒）；默认 STREAM_IDLE_TIMEOUT_MS。 */
+  idleTimeoutMs?: number;
   /** 累积可见正文（内联思考已剥离）。 */
   onDelta?: (text: string) => void;
   /** 累积思考内容。 */
@@ -94,6 +110,26 @@ export function describeChatError(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return "请求失败，请稍后重试";
+}
+
+/** 流式超时（票 173）：与用户主动停止区分开，页面按失败处理并给「重试」。 */
+class ChatStreamTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChatStreamTimeoutError";
+  }
+}
+
+function secondsText(ms: number): string {
+  return Math.max(1, Math.round(ms / 1000)) + " 秒";
+}
+
+function firstByteTimeoutMessage(ms: number): string {
+  return "等待模型响应超时：" + secondsText(ms) + "没有收到任何内容，请重试或换一个模型";
+}
+
+function idleTimeoutMessage(ms: number): string {
+  return "生成中断：" + secondsText(ms) + "没有收到新内容，可能上游已断开，可以重试";
 }
 
 function isAbortError(reason: unknown): boolean {
@@ -179,12 +215,46 @@ export async function sendTurn(
     reasoning: rawReasoning,
   });
 
+  // 取消与超时（票 173，规范 17.4）：用户停止、离开页面（外部 signal）与首字节/
+  // 空闲超时都收敛到同一个内部 controller，一起中断 fetch 与读流；总时长仍不设限。
+  const firstByteMs = request.firstByteTimeoutMs ?? STREAM_FIRST_BYTE_TIMEOUT_MS;
+  const idleMs = request.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS;
+  const controller = new AbortController();
+  const external = request.signal;
+  const forwardAbort = () => controller.abort(external?.reason);
+  if (external) {
+    if (external.aborted) forwardAbort();
+    else external.addEventListener("abort", forwardAbort, { once: true });
+  }
+  const timeout: { current: ChatStreamTimeoutError | null } = { current: null };
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const arm = (ms: number, reason: () => ChatStreamTimeoutError) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timeout.current = reason();
+      controller.abort(timeout.current);
+    }, ms);
+  };
+  const disarm = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    external?.removeEventListener("abort", forwardAbort);
+  };
+
   try {
+    arm(firstByteMs, () => new ChatStreamTimeoutError(firstByteTimeoutMessage(firstByteMs)));
     const stream = await transport(body, {
-      signal: request.signal,
+      signal: controller.signal,
       timeoutMs: 0,
     });
-    for await (const event of parseSseEvents(stream)) {
+    // 收到任何一段文本（含保活帧）都算上游还活着：计时器从首字节口径换成空闲口径。
+    const watched = (async function* () {
+      for await (const chunk of stream) {
+        arm(idleMs, () => new ChatStreamTimeoutError(idleTimeoutMessage(idleMs)));
+        yield chunk;
+      }
+    })();
+    for await (const event of parseSseEvents(watched)) {
       switch (event.type) {
         case "request-id":
           requestId = event.requestId;
@@ -218,7 +288,10 @@ export async function sendTurn(
     }
   } catch (error) {
     const live = partial();
-    const aborted = request.signal?.aborted === true || isAbortError(error);
+    // 用户自己停的，哪怕同一刻也触发了超时，按「已停止」算。
+    const stoppedByUser = external?.aborted === true;
+    const timedOut = stoppedByUser ? null : timeout.current;
+    const aborted = stoppedByUser || (timedOut === null && isAbortError(error));
     return {
       status: aborted ? "aborted" : "error",
       content: live.content,
@@ -232,8 +305,10 @@ export async function sendTurn(
       finishReason,
       sawDone,
       usage: null,
-      error: aborted ? null : describeChatError(error),
+      error: aborted ? null : (timedOut?.message ?? describeChatError(error)),
     };
+  } finally {
+    disarm();
   }
 
   const finished = splitInlineThinking(rawContent, true);

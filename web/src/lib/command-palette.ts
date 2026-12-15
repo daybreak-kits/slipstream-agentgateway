@@ -5,9 +5,8 @@
  * 纯函数留在这里给页面和单测共用。动作组与各列表页页头的新建入口一一对应；
  * 运维组与那一处的真实运维入口一一对应；跳页面组与侧栏可见页面一一对应。
  */
-
 import { listFocusPath } from "@/lib/list-focus";
-import { NAV_SECTION_ORDER, ROUTES } from "@/routes";
+import { NAV_SECTION_ORDER, permissionAllows, ROUTES } from "@/routes";
 
 /** 命令面板的一条命中：对象或动作。detail 是右侧的类型标注。 */
 export interface SearchHit {
@@ -36,7 +35,8 @@ interface PaletteAction extends SearchHit {
 function actionVisible(action: PaletteAction, can: (permission: string) => boolean): boolean {
   return (
     action.permissions.every((permission) => can(permission)) &&
-    (action.anyPermissions === undefined || action.anyPermissions.some((permission) => can(permission)))
+    (action.anyPermissions === undefined ||
+      action.anyPermissions.some((permission) => can(permission)))
   );
 }
 
@@ -78,8 +78,9 @@ const PALETTE_ACTIONS: PaletteAction[] = [
     detail: "模型管理 · 上游模型",
     path: "/models?tab=upstream&new=1",
     keywords: "登记 新建 创建 添加 上游模型 模型 model",
-    // 页面要求能打开 /models（public_models:read）且能登记上游模型（upstream_models:write）。
-    permissions: ["public_models:read", "upstream_models:write"],
+    // 页面要求能打开 /models（任一模型读权限，票 155）且能登记上游模型（upstream_models:write）。
+    permissions: ["upstream_models:write"],
+    anyPermissions: ["public_models:read", "upstream_models:read"],
   },
   {
     id: "action-new-user",
@@ -204,10 +205,7 @@ function navRankIndex(section: string): number {
  */
 export function palettePageLinks(can: (permission: string) => boolean): SearchHit[] {
   return ROUTES.filter((route) => route.nav !== undefined)
-    .filter((route) => {
-      const permission = route.nav?.permission;
-      return permission === undefined || can(permission);
-    })
+    .filter((route) => permissionAllows(route.nav?.permission, can))
     .sort((a, b) => {
       const left = a.nav!;
       const right = b.nav!;
@@ -247,10 +245,7 @@ export function paletteShortcut(
   if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return null;
   const tag = target?.tagName?.toLowerCase();
   const editing =
-    target?.isContentEditable === true ||
-    tag === "input" ||
-    tag === "textarea" ||
-    tag === "select";
+    target?.isContentEditable === true || tag === "input" || tag === "textarea" || tag === "select";
   return editing ? null : "focus";
 }
 

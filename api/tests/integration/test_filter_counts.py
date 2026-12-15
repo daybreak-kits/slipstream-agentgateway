@@ -201,6 +201,15 @@ def _counts(client, path: str, **params) -> dict[str, dict[str, int]]:
     return {group["key"]: group["counts"] for group in payload["groups"]}
 
 
+def _log_counts(client, **params) -> dict[str, int]:
+    """The log status control's counts ride on the list (ticket 147)."""
+    response = client.get("/api/v1/logs", params={"page_size": 25, **params})
+    assert response.status_code == 200, response.text
+    groups = response.json()["filter_counts"]["groups"]
+    assert [group["key"] for group in groups] == ["status"]
+    return groups[0]["counts"]
+
+
 def _list_total(client, path: str, **params) -> int:
     response = client.get(path, params={"page_size": 25, **params})
     assert response.status_code == 200, response.text
@@ -295,7 +304,7 @@ def test_log_status_counts_drop_the_whole_status_dimension(client, engine_and_se
     """Response status and result class are one dimension: both drop, keyword stays."""
     _, factory = engine_and_sessionmaker
     _seed(factory)
-    counts = _counts(client, "/api/v1/logs/filter-counts")["status"]
+    counts = _log_counts(client)
     assert counts == {
         FILTER_COUNT_ALL_KEY: 6,
         "ok": 2,
@@ -309,10 +318,10 @@ def test_log_status_counts_drop_the_whole_status_dimension(client, engine_and_se
     }
 
     # A status token in the free-text query belongs to the dimension and is dropped.
-    same = _counts(client, "/api/v1/logs/filter-counts", query="status:2xx")["status"]
+    same = _log_counts(client, query="status:2xx")
     assert same == counts
     # A model token is another dimension: it narrows every count.
-    narrowed = _counts(client, "/api/v1/logs/filter-counts", query="model:pub-a")["status"]
+    narrowed = _log_counts(client, query="model:pub-a")
     assert narrowed[FILTER_COUNT_ALL_KEY] == 2
     assert narrowed["ok"] == 2
     assert narrowed["2xx"] == 2
@@ -332,9 +341,78 @@ def test_log_counts_are_withheld_when_the_total_is_capped(
         "capped_count",
         lambda session, statement, cap=10_000: CappedCount(total=cap, capped=True),
     )
-    response = client.get("/api/v1/logs/filter-counts")
+    response = client.get("/api/v1/logs")
     assert response.status_code == 200, response.text
-    assert response.json() == {"groups": []}
+    assert response.json()["filter_counts"] == {"groups": []}
+
+
+def test_log_list_computes_the_status_counts_once_per_filter_change(
+    client, engine_and_sessionmaker, monkeypatch
+) -> None:
+    """Ticket 147: the list total and the status counts share one capped count.
+
+    The two endpoints used to count the same base twice on every filter change.
+    The list now carries the counts, so one request walks the 10,001-row cap once
+    and both numbers come out of that one count.
+    """
+    _, factory = engine_and_sessionmaker
+    _seed(factory)
+    expected = _log_counts(client)
+    calls: list[int] = []
+    real = log_search.capped_count
+
+    def counting(session, statement, cap=10_000):
+        calls.append(cap)
+        return real(session, statement, cap=cap)
+
+    monkeypatch.setattr(log_search, "capped_count", counting)
+    response = client.get("/api/v1/logs")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(calls) == 1
+    counts = body["filter_counts"]["groups"][0]["counts"]
+    assert counts[FILTER_COUNT_ALL_KEY] == body["total"]
+    assert counts == expected
+
+    # The "all" bucket IS the list's count, not a second count of the same rows:
+    # a sentinel total shows up in both numbers.
+    monkeypatch.setattr(
+        log_search,
+        "capped_count",
+        lambda session, statement, cap=10_000: CappedCount(total=42, capped=False),
+    )
+    sentinel = client.get("/api/v1/logs").json()
+    assert sentinel["total"] == 42
+    assert sentinel["filter_counts"]["groups"][0]["counts"][FILTER_COUNT_ALL_KEY] == 42
+
+
+def test_log_list_keeps_the_status_dimension_dropped_when_a_status_is_selected(
+    client, engine_and_sessionmaker
+) -> None:
+    """The numbers still answer "only this option": a status: token narrows the total only."""
+    _, factory = engine_and_sessionmaker
+    _seed(factory)
+    body = client.get("/api/v1/logs", params={"query": "status:2xx"}).json()
+    assert body["total"] == 2
+    counts = body["filter_counts"]["groups"][0]["counts"]  # dimension dropped, total not
+    assert counts[FILTER_COUNT_ALL_KEY] == 6
+    assert counts["2xx"] == 2
+
+
+def test_log_list_withholds_the_counts_when_the_total_is_capped(
+    client, engine_and_sessionmaker, monkeypatch
+) -> None:
+    """Same rule as the counts endpoint: unknown is empty groups, never a zero."""
+    _, factory = engine_and_sessionmaker
+    _seed(factory)
+    monkeypatch.setattr(
+        log_search,
+        "capped_count",
+        lambda session, statement, cap=10_000: CappedCount(total=cap, capped=True),
+    )
+    body = client.get("/api/v1/logs").json()
+    assert body["total_capped"] is True
+    assert body["filter_counts"] == {"groups": []}
 
 
 LIST_WITH_COUNTS = [
@@ -343,7 +421,6 @@ LIST_WITH_COUNTS = [
     ("/api/v1/public-models/filter-counts", "/api/v1/public-models"),
     ("/api/v1/api-keys/filter-counts", "/api/v1/api-keys"),
     ("/api/v1/users/filter-counts", "/api/v1/users"),
-    ("/api/v1/logs/filter-counts", "/api/v1/logs"),
 ]
 
 
@@ -373,7 +450,6 @@ def test_counts_are_not_shadowed_by_the_parametrized_routes(
         "/api/v1/upstream-models/filter-counts",
         "/api/v1/public-models/filter-counts",
         "/api/v1/api-keys/filter-counts",
-        "/api/v1/logs/filter-counts",
     ):
         response = client.get(path)
         assert response.status_code == 200, path + " -> " + response.text
