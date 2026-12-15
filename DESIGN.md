@@ -116,12 +116,12 @@
   - 重置连接密钥：写明重置的是 1 把密钥的材料、旧材料立即失效、使用它的客户端会收到 401、新密钥只显示一次。
   - 重置用户密码：写明影响 1 个账号、旧密码立即失效、该账号已登录的会话全部注销。
   - 删除上游模型的周期冷却规则（`web/src/components/models/upstream-model-drawer.tsx`）。
-  - 保存网关策略（`web/src/pages/gateway-policies.tsx`）：确认框列出待保存的分区数与分区名（直接复用保存栏的三份计数），写明将下发到基座网关并立即影响线上流量。
   - 导入价目 JSON（`web/src/components/pricing/price-io.tsx`）：确认框写明将覆盖 N 条价目并触发补算与补扣，N 取文件里的价目条数；补扣笔数与金额以导入结果为准，确认框不写具体笔数。Enter 直达与「开始导入」按钮两条路径走同一处确认。
   - 余额调整的扣减（负数）（`web/src/components/users/balance-adjust-dialog.tsx`）：确认框写明余额流水只追加、不改写，写错只能再记一条反向调整冲正。正数入账不弹确认。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。
   - 批量删除用户：说明写明条数与后果（软删除、余额与流水保留存档），输入「删除」二字才能确认；选中里只要有一个删不掉（根用户或有下级），整批都不删（`web/src/components/users/users-panel.tsx`，票 154）。
+  - 保存网关策略（`web/src/pages/gateway-policies.tsx`）：确认框列出待保存的分区数与分区名（直接复用保存栏的三份计数），写明将下发到基座网关并立即影响线上流量，输入「下发」二字才能确认。2026-12-15 维护者裁定由普通确认升为强确认（票 139）。
 - 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥与自定义角色（`web/src/pages/roles.tsx`）直接执行、无确认（行内入口）。2026-12-13 维护者裁定：这四类不升级普通确认，误点即生效的风险保留。
 - 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。页面注册的脏标记统一进共享通道（`web/src/lib/dirty-state.ts`），链接、刷新、浏览器后退与前进、程序化跳转与顶栏菜单由 `web/src/components/layout/dirty-navigation-guard.tsx` 拦截（票 143）。文案必须写明关闭后将丢失（ADR-044）。
 - 关掉一次性密钥弹窗会丢掉没复制下来的明文（创建用户的初始密码、重置连接密钥后的新明文），同样不属于业务操作确认：没点过「复制」时，关闭按钮、Esc、遮罩三条路径都先问「关闭后将无法再次查看这个密钥，确定关闭？」，复制成功过则直接关闭。与上一条共用 `useDialogDraftGuard`（`web/src/components/users/one-time-secret-dialog.tsx`）。
@@ -347,6 +347,14 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 另有一条票 178 补的跨文件检查（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 第 18 节，检查「工具条与筛选行：控件同形（36 档 + control 圆角 + 强边框 + 14 号字；规范 4.2、5.1、5.2、3.2、7.4）」「控件原语同形：Input / SelectTrigger / Textarea / AsyncCombobox / ToggleGroupItem」「PageToolbar 窄屏折叠开关用默认档 36」「价目表视图切换用默认档 ToggleGroup」。区域取 `<PageToolbar>` 块与 `toolbar` / `toolbarStart` / `toolbarEnd` / `filters` 属性值（后四者是跨文件：同排的搜索框由 `data-table.tsx`、`models/table.tsx` 在别的文件渲染），区域内出现输入类控件时（区域来自工具条属性则视为有），控件不得再显式压到 32 档、菜单档圆角 8、12/13 号字；`ActionButton` 的原语默认是 32（行内操作档），工具条里必须显式写 `size="md"`。形状只在原语里定义一次：`Input`、`SelectTrigger`、`Textarea`、`AsyncCombobox` 触发器与 `ToggleGroupItem` 的渲染结果断言 36 高、control 圆角、强边框、14 号字。未覆盖：跨文件的视图切换节点（`pricing/table.tsx` 里的 `{viewToggle}`）区域扫描跟不过去，另在定义处补一条断言；真实像素与视觉仍靠浏览器实测（票 178 的 1920 截图）。
 
 另有一条票 104 补的残留扫描（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 检查「阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）」：`web/src/index.css` 不得再定义 `shadow-xs`，实现文件不得再写 `shadow-xs`、`focus-visible:outline-hidden` / `focus-visible:outline-none` 与 `focus-visible:ring-*`；焦点环只由 `index.css` 的全局 `:focus-visible` 外描边提供（原语不再自画 inset ring）。
+
+另有一条票 136 补的列表契约检查（不占 G 编号）：`ops/checks/list_contract_gate.mjs`（门禁 `repo-list-contract`），三条静态结构检查，只读源码、不需要浏览器与构建产物：
+
+- **检查一 · 列表行数与后端总数一致**（规范 7.7、13、17.6）：被覆盖的列表必须走服务端分页（`paging={{ mode: "server" }}` 或表格的 `server={{ … }}`）、总数取后端 `total`、有 `onOffsetChange` / `onPageSizeChange`、翻页参数进 `queryKey`、不对当前页做客户端切片；分页与筛选进 URL 的列表还要 `useListUrlState` 与 `pageSizeOptions: PAGE_SIZE_OPTIONS`。
+- **检查二 · 单页只留一条竖向滚动**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，未登记的滚动容器上限 1 个，主表接了 `fill` 的页面必须为 0 个；例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区），登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
+- **检查三 · 大数据量列表有批量动作**（规范 7.7、10.3）：选择列（`aria-label="全选当前列表"`）、按选中数出现的批量条、批量删除走 `ConfirmDialog`、批量请求带上选中的 id。
+
+覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
 
 ## 21. 原语差异与项目取值
 

@@ -38,7 +38,7 @@ import type {
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
 import type { LedgerEntry } from "@/components/governance/types";
 import type { SettingsSchemaPayload } from "@/components/governance/settings-schema";
-import type { MyModelOut, SelfPasswordChange } from "@/generated/contract";
+import type { LoginNoticeOut, MyModelOut, SelfPasswordChange } from "@/generated/contract";
 import type {
   ApiKey,
   AuditLogList,
@@ -666,6 +666,13 @@ export function createHttpAuth(): AuthOperations {
       } catch {
         // 网络失败时不阻塞前端退出；cookie 会在下次请求时过期。
       }
+    },
+    loginNotice: async (): Promise<LoginNoticeOut> => {
+      const response = await fetch(base + "/api/v1/auth/login-notice", {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("读取登录提示失败：HTTP " + String(response.status));
+      return (await response.json()) as LoginNoticeOut;
     },
   };
 }

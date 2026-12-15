@@ -8,6 +8,12 @@
  *   - 两节都写明 0.3 的八条红线不接受例外；
  *   - 0.6 指明规则档与默认值档的例外按 0.2 的分档处理，不另立一套。
  *
+ * 票 169 的冗余收敛也在这里兜住（规范 0.6「同一件事只允许一个出处」、第 22 章）：
+ *   - 第 22 章 22.1 至 22.6 的每一项只写条款号与证据类型，不复述规则原文；
+ *   - 22 章引用的每个条款号在正文里都存在；
+ *   - 全文没有跨章重复的整句（同一句话在两章各写一遍即违规）；
+ *   - B1、B2、B4、B5、B8 的数值只在保留的那一节出现（8.1、15.3、17.4、4.4、2.4）。
+ *
  * 票 168 补的五个缺口分支也在这里兜住（D1 数据少时的表格、D2 等高与空洞、
  * D3/D19 空状态图标、D4 19.2 最小集、D9 色板槽数）：分支被删、被改成
  * 「如果有」这类可选写法，或者 DESIGN.md 的取值/例外登记没跟上，都在这里变红。
@@ -224,6 +230,88 @@ const registryChecks = [
 checks.push(...registryChecks);
 
 checks.push(...gapChecks);
+
+// —— 票 169：冗余收敛（B1–B10，规范 0.6 与第 22 章）——
+const checklist = section(spec, "## 22. ", "### 22.7 ")
+  .split("\n")
+  .filter((line) => line.startsWith("- [ ] "));
+const INDEX_LINE = /^- \[ \] [\d.、\s]+：\s*[^。]*$/;
+
+// 章节号存在性：`## 5.` 或 `### 0.4 `
+const hasClause = (n) =>
+  new RegExp("^(?:## " + n.replace(/\./g, "\\.") + "\\.|### " + n.replace(/\./g, "\\.") + " )", "m").test(spec);
+const cited = [
+  ...new Set(
+    checklist
+      .flatMap((line) => line.replace(/^- \[ \] /, "").split("：")[0].match(/\d+(?:\.\d+)?/g) ?? []),
+  ),
+];
+
+// 第 25 章是变更记录，会原样引用历史写法，不参与计数。
+const body = spec.slice(0, spec.indexOf("## 25. "));
+const s33 = section(spec, "### 3.3 ", "### 3.4 ");
+const s44 = section(spec, "### 4.4 ", "## 5. ");
+const s07 = section(spec, "### 0.7 ", "### 0.8 ");
+const s151 = section(spec, "### 15.1 ", "### 15.2 ");
+const s201 = section(spec, "### 20.1 ", "### 20.2 ");
+const s202 = section(spec, "### 20.2 ", "### 20.3 ");
+const s32 = section(spec, "### 3.2 ", "### 3.3 ");
+
+const dedupChecks = [
+  ["22.1–22.6 的每一项只写条款号与证据类型", checklist.length > 0 && checklist.every((line) => INDEX_LINE.test(line))],
+  ["22 章引用的条款号都在正文里存在", cited.length > 0 && cited.every(hasClause)],
+  ["B1 点击预算只在 8.1", countOf(body, "4 次点击") === 1],
+  ["B2 热区数值不再用无空格的 24×24 / 44×44 复述", !body.includes("24×24") && !body.includes("44×44")],
+  ["B4 搜索防抖只在 17.4", countOf(body, "防抖 250 至 300ms") === 1],
+  ["B5 行长像素只在 4.4", countOf(body, "680") === 1 && s44.includes("680 至 760")],
+  ["B5 3.2 与 20.2 不写像素行长", !s32.includes("680") && !s202.includes("680")],
+  ["B6/B10 0.7 只指向 23.1 与 23.3", s07.includes("23.1") && s07.includes("23.3") && !s07.includes("token 与组件")],
+  ["B7 20.1 不重复通用取值", !/\d+px/.test(s201)],
+  ["B8 15.1 只指向 2.4", s151.includes("2.4") && !s151.includes("4.5:1")],
+];
+
+// 跨章重复的整句：同一句话在两张不同的章里各写一遍，就是两个出处。
+const duplicated = findCrossChapterDuplicates(spec);
+dedupChecks.push(["全文没有跨章重复的整句", duplicated.length === 0]);
+
+checks.push(...dedupChecks);
+if (duplicated.length > 0) {
+  for (const [sentence, places] of duplicated) console.log("重复：" + places.join("、") + " → " + sentence);
+}
+
+function countOf(text, needle) {
+  return text.split(needle).length - 1;
+}
+
+function findCrossChapterDuplicates(text) {
+  const seen = new Map();
+  let chapter = "";
+  let inFence = false;
+  let inLog = false;
+  for (const raw of text.split("\n")) {
+    if (raw.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    const heading = /^## (\d+)\./.exec(raw);
+    if (heading) {
+      chapter = heading[1];
+      inLog = chapter === "25";
+    }
+    if (inFence || inLog) continue;
+    const line = raw.trim();
+    if (line.length === 0 || line.startsWith("|")) continue;
+    for (const part of line.split(/[。；]/)) {
+      const sentence = part.trim().replace(/^[-*] /, "");
+      if (sentence.length < 16) continue;
+      if (!seen.has(sentence)) seen.set(sentence, new Set());
+      seen.get(sentence).add(chapter);
+    }
+  }
+  return [...seen.entries()]
+    .filter(([, chapters]) => chapters.size > 1)
+    .map(([sentence, chapters]) => [sentence, [...chapters]]);
+}
 
 const failed = checks.filter(([, ok]) => !ok);
 for (const [name, ok] of checks) console.log((ok ? "PASS " : "FAIL ") + name);

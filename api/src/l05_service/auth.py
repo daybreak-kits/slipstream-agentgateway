@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
-from l01_core.settings import get_settings
+from l01_core.settings import DEV_ADMIN_PASSWORD, get_settings
 from l01_core.timeutil import now_ms
 from l04_repo.orm import AdminSessionORM, UserORM
 from l05_service import rbac, roles
@@ -401,3 +401,37 @@ def ensure_bootstrap_admin(session: Session) -> bool:
     root.updated_at_ms = now_ms()
     session.flush()
     return True
+
+
+#: Memoised answer to "is an enabled admin still on the shipped default?".
+#: Keyed by a fingerprint of the active admins' password hashes, so a password
+#: change invalidates it. scrypt is deliberately slow and this question is
+#: answered on a page nobody has logged in to yet; re-probing every request
+#: would hand anonymous callers a CPU lever.
+#: ponytail: one process-local slot; a multi-worker deployment probes once per
+#: worker. Move to a shared cache only if this endpoint ever gets hot.
+_default_password_probe: tuple[str, bool] | None = None
+
+
+def any_admin_uses_default_password(session: Session) -> bool:
+    """True while an enabled admin still signs in with the shipped default (W16 票 150).
+
+    The password value never leaves this function: the login page renders a
+    warning before anyone logs in, so all it may learn is a boolean.
+    """
+    global _default_password_probe
+    hashes = sorted(
+        session.scalars(
+            select(UserORM.password_hash).where(
+                UserORM.role == rbac.BUILTIN_ROLE_ADMIN,
+                UserORM.status == "active",
+            )
+        )
+    )
+    fingerprint = hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest()
+    cached = _default_password_probe
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
+    result = any(verify_password(DEV_ADMIN_PASSWORD, stored) for stored in hashes)
+    _default_password_probe = (fingerprint, result)
+    return result
