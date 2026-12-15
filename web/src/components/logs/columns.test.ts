@@ -39,6 +39,8 @@ const ROW: LogRow = {
   has_error: false,
   has_payload: true,
   error: "",
+  // 票 175 的契约新增字段：失败请求的上游响应内容（成功行为空串）。
+  upstream_error_body: "",
   attempts_count: 1,
   has_attempts: false,
   last_failure_status: null,

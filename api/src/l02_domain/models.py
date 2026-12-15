@@ -102,6 +102,9 @@ class UsageEvent:
     http_method: str = ""
     user_agent_name: str = ""
     has_payload: bool = False
+    #: 票 175：上游错误响应内容（下游响应体前缀，已由适配器脱敏并截断到 8 KB）。
+    #: 不是产品事实而是诊断附件的一部分；空串表示这次请求没取到。
+    upstream_error_body: str = ""
     raw_json: str = ""
     # Adapter-verdicted streaming: True/False when a wire flag decided, None when
     # no explicit signal exists (the system then falls back to its TTFT rule).
