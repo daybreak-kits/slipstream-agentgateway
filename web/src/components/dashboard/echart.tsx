@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts/core";
 
+import { applyChartOption, type EChartsOption } from "./chart-option";
+
 type EChartsInstance = ReturnType<typeof echarts.init>;
-type EChartsOption = Parameters<EChartsInstance["setOption"]>[0];
 
 export interface EChartProps {
   /** echarts option；null 表示清空画布（如分流图隐藏到不足两段）。 */
@@ -14,7 +15,7 @@ export interface EChartProps {
 /**
  * 看板共用的 echarts 画布（W5 票65）：只负责实例生命周期与尺寸，不碰 option。
  * - 容器挂载时 init，ResizeObserver 跟着卡片宽度变化 resize；
- * - option 变化用 notMerge 整体替换，避免柱/线序列数量变化时残留旧系列；
+ * - option 变化只按固定 id 替换 series（replaceMerge），换时间窗不整图重建；
  * - 卸载 dispose，主题切换由调用方把 palette 读出的具体颜色放进 option。
  */
 export function EChart({ option, ariaLabel, className }: EChartProps) {
@@ -39,8 +40,7 @@ export function EChart({ option, ariaLabel, className }: EChartProps) {
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || chart.isDisposed()) return;
-    if (option) chart.setOption(option, { notMerge: true });
-    else chart.clear();
+    applyChartOption(chart, option);
   }, [element, option]);
 
   return <div ref={setElement} className={className} role="img" aria-label={ariaLabel} />;
