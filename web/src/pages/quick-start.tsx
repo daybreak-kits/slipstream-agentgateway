@@ -204,7 +204,7 @@ function StepRow({
       >
         {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
       </span>
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 max-w-[40em] flex-1 space-y-1" data-slot="onboarding-step-text">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-title">{step.title}</span>
           <StatusBadge tone={step.done ? "success" : "neutral"}>
@@ -288,7 +288,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
               </li>
             ))}
           </ul>
-          <p className="text-2xs text-faint">
+          <p className="max-w-[40em] text-2xs text-faint" data-slot="connection-card-note">
             请求需带 <span className="font-mono">Authorization: Bearer sk-ss-…</span>， model
             填公开模型名；示例在签发密钥后的弹窗里按这把密钥填好。
           </p>

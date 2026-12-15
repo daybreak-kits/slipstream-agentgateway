@@ -9,6 +9,14 @@ The list is newest first and the router pages it with the shared W3 envelope.
 ``unread_count``` is the number of items that still need attention: this
 endpoint has no read state, so it equals the total (the console may render it
 as a badge; ticket 69 wires the UI).
+
+W16 ticket 146 takes the cost out of the two scans over the usage table and the
+user table: the 待补价 count stops at the shared cap, its newest timestamp is one
+indexed row instead of `max()` over every match, and the suspended-account check
+is a WHERE clause with a bounded name sample instead of loading every active user
+and filtering in Python. The whole collection then sits behind
+`notification_cache` (30 s TTL), which the five write paths that can change an
+item clear immediately.
 """
 
 from __future__ import annotations
@@ -21,16 +29,17 @@ from sqlalchemy.orm import Session
 
 from l01_core.timeutil import ms_to_iso, now_ms
 from l04_repo.orm import ApiKeyORM, ConfigRevisionORM, GatewayUsageEventORM, JobORM, UserORM
+from l04_repo.paging import capped_count
 from l04_repo.repository import (
     JOB_DAILY_STATUS_CHECK,
     JOB_FX_SYNC,
     JOB_RECONCILE,
     JOB_USAGE_PULL,
 )
-from l05_service import runtime_status, status_notice
+from l05_service import notification_cache, runtime_status, status_notice
 from l05_service.jobs_status import JOB_LABELS, USAGE_PULL_TIMEOUT_MS, read_job_state, recent_runs
 from l05_service.rollout import RevisionStatus, TriggerKind
-from l05_service.suspension import is_suspended
+from l05_service.suspension import SUSPEND_THRESHOLD_MICRO
 
 #: Notification categories the console colors and filters by.
 
@@ -43,6 +52,9 @@ PRICING_LINK = "/models?tab=pricing"
 RUNTIME_LINK = "/ops-settings/runtime"
 #: 汇率取不到 jumps straight to the ops-settings fx section (ticket 68).
 FX_LINK = "/ops-settings/fx"
+
+#: How many suspended account names one notification spells out before "等 N 个".
+SUSPENDED_NAMES = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +81,11 @@ class Notification:
 
 def _short(text: Any, limit: int = 200) -> str:
     return " ".join(str(text or "").split())[:limit]
+
+
+def _cap_suffix(capped: bool) -> str:
+    """A capped count means "at least this many", so it never prints as exact."""
+    return "+" if capped else ""
 
 
 def _config_failures(session: Session) -> list[Notification]:
@@ -203,40 +220,58 @@ def _job_failures(session: Session) -> list[Notification]:
 
 
 def _balance_suspended(session: Session) -> Notification | None:
-    # Only accounts that actually hold an active key: an operator login with a
-    # zero wallet is not "suspended", because no key of theirs got disabled.
-    statement = (
-        select(UserORM)
-        .join(ApiKeyORM, ApiKeyORM.user_id == UserORM.id)
-        .where(UserORM.status == "active", ApiKeyORM.status == "active")
-        .distinct()
+    """Suspended accounts, decided by the database rather than in Python.
+
+    Only accounts that actually hold an active key: an operator login with a
+    zero wallet is not "suspended", because no key of theirs got disabled. The
+    suspension line is the same constant the data-plane render uses, so it is a
+    WHERE clause here (W16 ticket 146); the count stops at the shared cap and
+    only three names are read, instead of loading every active user.
+    """
+    has_active_key = select(ApiKeyORM.user_id).where(ApiKeyORM.status == "active")
+    statement = select(UserORM).where(
+        UserORM.status == "active",
+        func.coalesce(UserORM.balance_micro, 0) <= SUSPEND_THRESHOLD_MICRO,
+        UserORM.id.in_(has_active_key),
     )
-    users = list(session.scalars(statement).all())
-    suspended = [user for user in users if is_suspended(user.balance_micro)]
-    if not suspended:
+    total = capped_count(session, statement)
+    if total.total <= 0:
         return None
-    names = "、".join(user.name or user.id for user in suspended[:3])
-    more = f" 等 {len(suspended)} 个" if len(suspended) > 3 else ""
+    named = list(
+        session.scalars(
+            statement.order_by(UserORM.updated_at_ms.desc()).limit(SUSPENDED_NAMES)
+        ).all()
+    )
+    names = "、".join(user.name or user.id for user in named)
+    more = (
+        f" 等 {total.total}{_cap_suffix(total.capped)} 个" if total.total > SUSPENDED_NAMES else ""
+    )
     return Notification(
         id="billing:balance_suspended",
         type="billing",
         title="余额不足已停用",
         summary=f"余额不足已停用：{names}{more}用户，充值后自动恢复调用。",
-        at_ms=max(int(user.updated_at_ms or 0) for user in suspended),
+        at_ms=int(named[0].updated_at_ms or 0),
         link=BALANCE_LINK,
     )
 
 
 def _unpriced(session: Session) -> Notification | None:
+    """Waiting requests: capped count, bounded sample, one indexed newest row.
+
+    The count is the shared capped form (at most cap + 1 rows walked), so a
+    million-row table costs the same as a thousand when enough rows wait; the
+    newest timestamp is the first row of a backward walk on the indexed
+    `started_at_ms`, not `max()` over every match (W16 ticket 146).
+    """
     clause = or_(
         GatewayUsageEventORM.cost_status == "unpriced",
         GatewayUsageEventORM.charge_status == "unpriced",
     )
-    count = int(
-        session.scalar(select(func.count()).select_from(GatewayUsageEventORM).where(clause)) or 0
-    )
-    if count <= 0:
+    total = capped_count(session, select(GatewayUsageEventORM.event_id).where(clause))
+    if total.total <= 0:
         return None
+    count = f"{total.total}{_cap_suffix(total.capped)}"
     models = list(
         session.scalars(
             select(GatewayUsageEventORM.requested_model)
@@ -246,7 +281,13 @@ def _unpriced(session: Session) -> Notification | None:
         ).all()
     )
     at_ms = int(
-        session.scalar(select(func.max(GatewayUsageEventORM.completed_at_ms)).where(clause)) or 0
+        session.scalar(
+            select(GatewayUsageEventORM.started_at_ms)
+            .where(clause)
+            .order_by(GatewayUsageEventORM.started_at_ms.desc())
+            .limit(1)
+        )
+        or 0
     )
     suffix = f"（{'、'.join(models)}）" if models else ""
     return Notification(
@@ -395,3 +436,21 @@ def collect(state: Any, session: Session, now: int | None = None) -> list[Notifi
             items.append(extra)
     items.sort(key=lambda item: (-item.at_ms, item.id))
     return items
+
+
+def collect_cached(state: Any, session: Session, now: int | None = None) -> list[Notification]:
+    """`collect` behind the process-local TTL cache (W16 ticket 146).
+
+    The routes read through here so a console polling once a minute does not pay
+    for the usage-table scans once a minute. The runtime probe is inside the same
+    cached list on purpose: it is one more fact the list is derived from, and the
+    ticket puts the whole collection behind the cache. Nothing mutates the stored
+    list - a fresh list is returned on both the hit and the miss path.
+    """
+    current = now_ms() if now is None else int(now)
+    cached = notification_cache.NOTIFICATION_CACHE.get(current)
+    if cached is not None:
+        return list(cached)
+    items = collect(state, session, current)
+    notification_cache.NOTIFICATION_CACHE.put(current, items)
+    return list(items)

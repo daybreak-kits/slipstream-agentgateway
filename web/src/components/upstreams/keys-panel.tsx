@@ -25,13 +25,17 @@ import { ResultCell, Table, TableWrap, TD, TH, THead, TR } from "@/components/ui
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import {
   SAVE_PENDING_LABEL,
+  SAVE_UNCERTAIN_TEXT,
+  SAVE_UNCERTAIN_TITLE,
   SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
   announceSavePartial,
 } from "@/lib/save-feedback";
+import { isTimeoutError } from "@/lib/control-plane/errors";
 import { usePermissions } from "@/lib/permissions";
 import {
   ACTION_COLUMN_SIZING_CLASS,
@@ -144,10 +148,13 @@ function BatchPasteDialog({
 /** 单条添加弹窗（两态共用）：密钥 + 备注；密钥平权，无主备概念（ADR-026）。 */
 function AddKeyDialog({
   busy,
+  locked = false,
   onConfirm,
   onClose,
 }: {
   busy: boolean;
+  /** 上一次提交超时：结果不确定，锁定提交直到用户刷新核对（票 141）。 */
+  locked?: boolean;
   onConfirm: (label: string, apiKey: string) => void;
   onClose: () => void;
 }) {
@@ -171,9 +178,9 @@ function AddKeyDialog({
         <DialogContent
           className="max-w-md"
           onSubmit={() => {
-            if (ready) onConfirm(label.trim(), apiKey.trim());
+            if (ready && !locked) onConfirm(label.trim(), apiKey.trim());
           }}
-          submitDisabled={!ready || busy}
+          submitDisabled={!ready || busy || locked}
         >
           <DialogHeader>
             <DialogTitle>添加密钥</DialogTitle>
@@ -207,6 +214,11 @@ function AddKeyDialog({
               />
             </div>
           </div>
+          {locked ? (
+            <p role="alert" className="text-2xs leading-snug text-warning-text">
+              {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+            </p>
+          ) : null}
           <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
@@ -215,8 +227,14 @@ function AddKeyDialog({
             <Button
               loading={busy}
               loadingLabel={SAVE_PENDING_LABEL}
-              disabled={!ready}
-              title={ready ? undefined : "先填写 API Key"}
+              disabled={!ready || locked}
+              title={
+                locked
+                  ? "上次提交超时：先关闭窗口刷新密钥列表，核对后再决定是否重试"
+                  : ready
+                    ? undefined
+                    : "先填写 API Key"
+              }
               onClick={() => onConfirm(label.trim(), apiKey.trim())}
             >
               保存
@@ -233,11 +251,14 @@ function AddKeyDialog({
 function ReplaceKeyDialog({
   row,
   busy,
+  locked = false,
   onConfirm,
   onClose,
 }: {
   row: UpstreamKey;
   busy: boolean;
+  /** 上一次提交超时：结果不确定，锁定提交直到用户刷新核对（票 141）。 */
+  locked?: boolean;
   onConfirm: (label: string, apiKey: string) => void;
   onClose: () => void;
 }) {
@@ -260,9 +281,9 @@ function ReplaceKeyDialog({
         <DialogContent
           className="max-w-md"
           onSubmit={() => {
-            if (ready) onConfirm(label.trim(), apiKey.trim());
+            if (ready && !locked) onConfirm(label.trim(), apiKey.trim());
           }}
-          submitDisabled={!ready || busy}
+          submitDisabled={!ready || busy || locked}
         >
           <DialogHeader>
             <DialogTitle>替换密钥</DialogTitle>
@@ -299,6 +320,11 @@ function ReplaceKeyDialog({
               旧密钥明文不可恢复；如果新密钥还未在上游开通，请先取消。
             </p>
           </div>
+          {locked ? (
+            <p role="alert" className="text-2xs leading-snug text-warning-text">
+              {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+            </p>
+          ) : null}
           <SaveSlowHint pending={busy} />
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
@@ -307,8 +333,14 @@ function ReplaceKeyDialog({
             <Button
               loading={busy}
               loadingLabel={SAVE_PENDING_LABEL}
-              disabled={!ready}
-              title={ready ? undefined : "先填写新 API Key"}
+              disabled={!ready || locked}
+              title={
+                locked
+                  ? "上次提交超时：先关闭窗口刷新密钥列表，核对后再决定是否重试"
+                  : ready
+                    ? undefined
+                    : "先填写新 API Key"
+              }
               onClick={() => onConfirm(label.trim(), apiKey.trim())}
             >
               确认替换
@@ -763,64 +795,86 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
             setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())
           }
           selectable
-          actions={(row) => (
-            <div className="flex gap-1">
-              {canTest ? (
+          actions={(row) => {
+            // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+            const deleting = del.isPending && del.variables?.id === row.id;
+            return (
+              <div className="flex gap-1">
+                {canTest ? (
+                  <ActionButton
+                    action="testConnection"
+                    size="sm"
+                    disabled={testKeys.isPending}
+                    title="只对该密钥发起一次最小鉴权请求"
+                    onClick={() => testKeys.mutate({ keyId: row.id })}
+                  >
+                    {rowTestLabel(testKeys.isPending, isKeyTestTarget(activeTarget, row.id))}
+                  </ActionButton>
+                ) : null}
                 <ActionButton
-                  action="testConnection"
+                  action="rename"
                   size="sm"
-                  disabled={testKeys.isPending}
-                  title="只对该密钥发起一次最小鉴权请求"
-                  onClick={() => testKeys.mutate({ keyId: row.id })}
+                  onClick={() => {
+                    setRenaming(keys.find((key) => key.id === row.id)!);
+                    setRenameLabel(row.label);
+                  }}
                 >
-                  {rowTestLabel(testKeys.isPending, isKeyTestTarget(activeTarget, row.id))}
+                  改名
                 </ActionButton>
-              ) : null}
-              <ActionButton
-                action="rename"
-                size="sm"
-                onClick={() => {
-                  setRenaming(keys.find((key) => key.id === row.id)!);
-                  setRenameLabel(row.label);
-                }}
-              >
-                改名
-              </ActionButton>
-              <ActionButton
-                action="replaceKey"
-                size="sm"
-                title="用新密钥替换这一把；旧密钥立即失效"
-                onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
-              >
-                替换
-              </ActionButton>
-              <ActionButton
-                action="delete"
-                size="sm"
-                disabled={keys.length <= 1}
-                title={keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined}
-                onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
-              >
-                删除
-              </ActionButton>
-            </div>
-          )}
+                <ActionButton
+                  action="replaceKey"
+                  size="sm"
+                  title="用新密钥替换这一把；旧密钥立即失效"
+                  onClick={() => setReplacing(keys.find((key) => key.id === row.id)!)}
+                >
+                  替换
+                </ActionButton>
+                <ActionButton
+                  action="delete"
+                  size="sm"
+                  disabled={deleting || keys.length <= 1}
+                  title={pendingTitle(
+                    deleting,
+                    keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined,
+                  )}
+                  onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
+                >
+                  {pendingLabel(deleting, "删除")}
+                </ActionButton>
+              </div>
+            );
+          }}
         />
       )}
 
       {adding ? (
         <AddKeyDialog
           busy={add.isPending}
+          locked={isTimeoutError(add.error)}
           onConfirm={(label, apiKey) => add.mutate({ label, apiKey })}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            // 超时关窗 = 刷新核对：重读密钥列表并清掉超时锁（票 141）。
+            if (add.error) {
+              add.reset();
+              refresh();
+            }
+            setAdding(false);
+          }}
         />
       ) : null}
       {replacing ? (
         <ReplaceKeyDialog
           row={replacing}
           busy={replace.isPending}
+          locked={isTimeoutError(replace.error)}
           onConfirm={(label, apiKey) => replace.mutate({ row: replacing, label, apiKey })}
-          onClose={() => setReplacing(null)}
+          onClose={() => {
+            if (replace.error) {
+              replace.reset();
+              refresh();
+            }
+            setReplacing(null);
+          }}
         />
       ) : null}
       {batching ? (

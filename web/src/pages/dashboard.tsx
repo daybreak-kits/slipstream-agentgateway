@@ -78,22 +78,20 @@ export function DashboardPage() {
           </>
         }
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => {
-                setView("flow");
-                document
-                  .getElementById("trend-panel")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-            >
-              查看分流
-            </Button>
-            <TimeRangePicker value={timeWindow} onChange={setTimeWindow} />
-          </>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => {
+              setView("flow");
+              document
+                .getElementById("trend-panel")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
+            查看分流
+          </Button>
         }
+        primaryAction={<TimeRangePicker value={timeWindow} onChange={setTimeWindow} />}
       />
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">

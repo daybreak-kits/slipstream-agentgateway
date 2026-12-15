@@ -18,6 +18,7 @@ import { FlowChart } from "./flow-chart";
 import { useReportsFlow } from "./use-reports";
 import { MemberPanel } from "./member-panel";
 import { RAIL_SPLIT, RAIL_WIDTH } from "./rail";
+import { buildTrendSeries } from "./trend-series";
 import {
   CHART_VIEWS,
   FLOW_STAGES,
@@ -139,27 +140,9 @@ interface TrendPlotProps {
   kind: "bar" | "area";
 }
 
-interface TrendSeries {
-  name: string;
-  type: "bar" | "line";
-  data: number[];
-  stack?: string;
-  barMaxWidth?: number;
-  smooth?: boolean;
-  symbol?: string;
-  itemStyle: { color: string };
-  lineStyle?: { width: number; color: string };
-  areaStyle?: { color: string; opacity: number };
-}
-
 /** 柱形堆叠 / 面积分层：两图共用同一份分桶数据与 16 槽色板；费用指标改画成本/花费双系列。 */
 function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
   const palette = useChartPalette();
-  // 成员序号先建 Map，替代 map 内 findIndex 的 O(n²)（F1 性能修）。
-  const indexById = useMemo(
-    () => new Map(report.members.map((member, index) => [member.id, index] as const)),
-    [report.members],
-  );
   const isMoney = metric === "money";
   const hasVisibleMember = report.members.some(
     (member) => member.total > 0 && !hidden.includes(member.id),
@@ -170,64 +153,7 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
     const labels = report.points.map((point) => point.label);
     const axisFormat = (value: number) =>
       isMoney ? compactMoney(value, report.currency) : fmtCount(value);
-    const series: TrendSeries[] = isMoney
-      ? [
-          {
-            name: "成本",
-            type: line ? "line" : "bar",
-            data: report.points.map((point) => point.cost_micro ?? 0),
-            ...(line
-              ? {
-                  smooth: true,
-                  symbol: "none",
-                  lineStyle: { width: 1.5, color: palette.series[0] ?? palette.primary },
-                  areaStyle: { color: palette.series[0] ?? palette.primary, opacity: 0.16 },
-                  itemStyle: { color: palette.series[0] ?? palette.primary },
-                }
-              : {
-                  barMaxWidth: 26,
-                  itemStyle: { color: palette.series[0] ?? palette.primary },
-                }),
-          },
-          {
-            name: "花费",
-            type: line ? "line" : "bar",
-            data: report.points.map((point) => point.charge_micro ?? 0),
-            ...(line
-              ? {
-                  smooth: true,
-                  symbol: "none",
-                  lineStyle: { width: 1.5, color: palette.series[1] ?? palette.primary },
-                  areaStyle: { color: palette.series[1] ?? palette.primary, opacity: 0.16 },
-                  itemStyle: { color: palette.series[1] ?? palette.primary },
-                }
-              : {
-                  barMaxWidth: 26,
-                  itemStyle: { color: palette.series[1] ?? palette.primary },
-                }),
-          },
-        ]
-      : report.members
-          .filter((member) => member.total > 0 && !hidden.includes(member.id))
-          .map((member) => {
-            const slot = indexById.get(member.id) ?? 0;
-            const color =
-              palette.series[slot % palette.series.length] ?? palette.series[0] ?? palette.primary;
-            return {
-              name: member.label,
-              type: line ? "line" : "bar",
-              data: report.points.map((point) => point.values[member.id] ?? 0),
-              ...(line
-                ? {
-                    smooth: true,
-                    symbol: "none",
-                    lineStyle: { width: 1.5, color },
-                    areaStyle: { color, opacity: 0.16 },
-                    itemStyle: { color },
-                  }
-                : { stack: "all", barMaxWidth: 26, itemStyle: { color } }),
-            };
-          });
+    const series = buildTrendSeries(report, metric, hidden, kind, palette);
 
     return {
       animation: false,
@@ -276,7 +202,7 @@ function TrendPlot({ report, metric, hidden, kind }: TrendPlotProps) {
       },
       series,
     };
-  }, [palette, report, isMoney, kind, hidden, indexById, metric]);
+  }, [palette, report, isMoney, kind, hidden, metric]);
 
   if (!isMoney && !hasVisibleMember) {
     return <Empty title="已隐藏全部成员" description="在右侧成员列点一下即可重新显示。" />;

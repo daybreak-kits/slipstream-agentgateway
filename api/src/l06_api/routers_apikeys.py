@@ -33,8 +33,9 @@ from l05_service import (
     roles,
     user_tree,
 )
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import batch_delete_refused, bump, require_version
 from l05_service.rollout import save_and_apply
+from l05_service.upstream_ops import unique_ids
 from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
@@ -53,6 +54,7 @@ from l06_api.responses.apikeys import (
     ApiKeyRevealedOut,
     ApiKeyRotatedOut,
     BalanceChangeOut,
+    UserBatchResultOut,
     UserCreatedOut,
     UserDeletedOut,
     UserPasswordOut,
@@ -65,6 +67,8 @@ from l06_api.schemas import (
     BalanceAdjust,
     BalanceTopup,
     RefundCreate,
+    UserBulk,
+    UserBulkDelete,
     UserCreate,
     UserPasswordSet,
     UserUpdate,
@@ -386,6 +390,198 @@ def user_tree_view(
         "root_ids": root_ids,
         "total": len(nodes),
         "nodes": nodes,
+    }
+
+
+def _batch_row_failure(user_id: str, name: str, error: AppError) -> dict:
+    return {
+        "id": user_id,
+        "name": name,
+        "code": error.code.value,
+        "message": error.message,
+        "details": error.details,
+    }
+
+
+def _batch_load(
+    session: Session, principal: auth.Principal, ids: list[str]
+) -> tuple[list[UserORM], list[str], list[dict]]:
+    """Split ids into visible rows / stale ids / per-row failures.
+
+    A stale id only ever lands in missing: unlike the single-row routes the
+    batch endpoint answers 200 and reports it, so one leftover page does not
+    fail a whole selection.
+    """
+    rows: list[UserORM] = []
+    missing: list[str] = []
+    failed: list[dict] = []
+    for user_id in ids:
+        try:
+            rows.append(user_tree.get_visible(session, principal, user_id))
+        except AppError as error:
+            if error.code == ErrorCode.NOT_FOUND:
+                missing.append(user_id)
+            else:
+                failed.append(_batch_row_failure(user_id, user_id, error))
+    return rows, missing, failed
+
+
+def _delete_user_batch(
+    session: Session, rows: list[UserORM], missing: list[str], failed: list[dict]
+) -> dict:
+    """Soft-delete the whole selection or nothing (same contract as model batch).
+
+    Every row is checked first (root stays, a row with direct children stays);
+    one blocker or one stale id rejects the batch with 409 and nothing is
+    written, so a half-deleted subtree can never happen.
+    """
+    root = user_tree.root_user(session)
+    tree = user_tree.snapshot(session)
+    deletable: list[UserORM] = []
+    for row in rows:
+        if root is not None and row.id == root.id:
+            failed.append(
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "code": ErrorCode.CONFLICT.value,
+                    "message": "根用户不可删除",
+                }
+            )
+            continue
+        if tree["nodes"][row.id]["direct_children"] > 0:
+            failed.append(
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "code": ErrorCode.CONFLICT.value,
+                    "message": "请先迁移或删除该用户的下级",
+                }
+            )
+            continue
+        deletable.append(row)
+    if failed or missing:
+        raise batch_delete_refused("用户", failed, missing)
+    for row in deletable:
+        row.status = "deleted"
+        bump(row)
+    session.commit()
+    return {
+        "action": "delete",
+        "changed": [row.id for row in deletable],
+        "missing": [],
+        "failed": [],
+    }
+
+
+@router.patch(
+    "/api/v1/users/batch",
+    response_model=UserBatchResultOut,
+    dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
+)
+def batch_users(
+    payload: UserBulk,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal: auth.Principal = Depends(require("users:update")),
+) -> dict:
+    """批量启用 / 关闭 / 充值（票 154）：一次请求一批，逐条回执。
+
+    删除不在这一支：它要 users:delete 而不是 users:update（条款 7.10），
+    所以另有 POST /api/v1/users/batch-delete。启停与充值逐条执行：不存在的
+    id 进 missing，被拒绝的行进 failed 并带上单条动作的那句话，其余行照常
+    生效。充值是每位选中用户各加同一金额，一次下发（reason=balance-topup-batch）。
+
+    路由必须声明在 /api/v1/users/{user_id} 之前，否则 batch 会被当成 id。
+    """
+    if payload.action == "topup" and payload.amount_micro is None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "批量充值要写明每位用户加多少",
+            details={"field": "amount_micro"},
+        )
+    rows, missing, failed = _batch_load(session, principal, unique_ids(payload.ids))
+    if payload.action == "topup":
+        assert payload.amount_micro is not None  # 上面已经拦掉 None
+        return _topup_user_batch(
+            session, adapter, principal, rows, missing, failed, payload.amount_micro, payload.note
+        )
+    return _status_user_batch(session, rows, missing, failed, payload.action)
+
+
+@router.post(
+    "/api/v1/users/batch-delete",
+    response_model=UserBatchResultOut,
+    dependencies=[Depends(require("users:delete"))],
+)
+def batch_delete_users(
+    payload: UserBulkDelete,
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("users:delete")),
+) -> dict:
+    """批量软删除（票 154）：整批预检，一行不可删就整批都不删。
+
+    用 POST 而不是 DELETE：批量删除要带一组 id，仓库里同类端点是
+    POST /api/v1/upstreams/{id}/keys/batch-delete。没有 apply_queue_turn：
+    软删除只改库，不推数据面配置。
+    """
+    rows, missing, failed = _batch_load(session, principal, unique_ids(payload.ids))
+    return _delete_user_batch(session, rows, missing, failed)
+
+
+def _status_user_batch(
+    session: Session, rows: list[UserORM], missing: list[str], failed: list[dict], action: str
+) -> dict:
+    target = "active" if action == "enable" else "disabled"
+    root = user_tree.root_user(session)
+    changed: list[str] = []
+    for row in rows:
+        # 与单条 PATCH 同一条规则：根用户不可停用。
+        if target == "disabled" and root is not None and row.id == root.id:
+            failed.append(
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "code": ErrorCode.VALIDATION_ERROR.value,
+                    "message": "根用户不可停用",
+                }
+            )
+            continue
+        changed.append(row.id)
+        if row.status != target:
+            row.status = target
+            bump(row)
+    session.commit()
+    return {"action": action, "changed": changed, "missing": missing, "failed": failed}
+
+
+def _topup_user_batch(
+    session: Session,
+    adapter: DataPlaneAdapter,
+    principal: auth.Principal,
+    rows: list[UserORM],
+    missing: list[str],
+    failed: list[dict],
+    amount_micro: int,
+    note: str | None,
+) -> dict:
+    for row in rows:
+        balances.record_topup(
+            session,
+            user_id=row.id,
+            amount_micro=amount_micro,
+            currency="USD",
+            created_by=principal.username,
+            note=note or "批量充值",
+        )
+    if rows:
+        # 保存即生效：确认不到就整批回滚（与单条充值同一条路）。
+        save_and_apply(session, adapter, principal.username, reason="balance-topup-batch")
+    return {
+        "action": "topup",
+        "changed": [row.id for row in rows],
+        "missing": missing,
+        "failed": failed,
     }
 
 

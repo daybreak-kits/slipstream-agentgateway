@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +21,8 @@ interface BalanceAdjustDialogProps {
   userName: string;
   open: boolean;
   pending: boolean;
+  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
   onSubmit: (values: { deltaMicro: number; note: string }) => void;
@@ -44,6 +47,7 @@ export function BalanceAdjustDialog({
   userName,
   open,
   pending,
+  submitLocked = false,
   errorText,
   onClose,
   onSubmit,
@@ -51,6 +55,8 @@ export function BalanceAdjustDialog({
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  // 票 140：扣减（负数）会把余额扣成负数，提交前先确认。
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -72,6 +78,10 @@ export function BalanceAdjustDialog({
   const submit = () => {
     setTouched(true);
     if (deltaMicro === null || deltaMicro === 0) return;
+    if (deltaMicro < 0) {
+      setConfirmOpen(true);
+      return;
+    }
     onSubmit({ deltaMicro, note: note.trim() });
   };
 
@@ -83,7 +93,11 @@ export function BalanceAdjustDialog({
           if (!next) guard.requestClose();
         }}
       >
-        <DialogContent className="max-w-md" onSubmit={submit} submitDisabled={pending}>
+        <DialogContent
+          className="max-w-md"
+          onSubmit={submit}
+          submitDisabled={pending || submitLocked}
+        >
           <DialogHeader>
             <DialogTitle>调整余额 · {userName}</DialogTitle>
             <DialogDescription>
@@ -93,7 +107,7 @@ export function BalanceAdjustDialog({
 
           <div className="space-y-3">
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant={submitLocked ? "warning" : "destructive"}>
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -134,12 +148,32 @@ export function BalanceAdjustDialog({
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消
             </Button>
-            <Button onClick={submit} disabled={pending || deltaMicro === null || deltaMicro === 0}>
+            <Button
+              onClick={submit}
+              disabled={pending || deltaMicro === null || deltaMicro === 0 || submitLocked}
+              title={
+                submitLocked
+                  ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
+                  : undefined
+              }
+            >
               {pending ? "提交中…" : "确认调整"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="扣减余额？"
+        description="这笔调整是扣减（负数），会立即记入余额流水。余额流水只追加、不改写；写错只能再记一条反向调整冲正。"
+        confirmLabel="记账"
+        destructive
+        onConfirm={() => {
+          if (deltaMicro === null || deltaMicro === 0) return;
+          onSubmit({ deltaMicro, note: note.trim() });
+        }}
+      />
       {guard.confirmNode}
     </>
   );

@@ -3,6 +3,8 @@ import type {
   BalanceChangeOut,
   BalanceTopup,
   RefundCreate,
+  UserBatchResultOut,
+  UserBulk,
   UserCreate,
   UserCreatedOut,
   UserDeletedOut,
@@ -31,6 +33,9 @@ export type PasswordSetResult = UserPasswordOut;
 /** 删除（软删）结果。 */
 export type DeleteUserResult = UserDeletedOut;
 
+/** 批量动作的回执：changed=生效的 id、missing=已不存在、failed=逐条被拒的原因（票 154）。 */
+export type UserBatchResult = UserBatchResultOut;
+
 /**
  * 统一用户表（ADR-019）操作：列表/树/CRUD/余额/密码/流水。
  * 分页、树展开与权限键判定留在适配器与页面；这里只给域语义。
@@ -53,6 +58,10 @@ export interface UsersOperations {
   update(id: string, body: UserUpdate): Promise<UserTreeNode>;
   /** DELETE /api/v1/users/{id}：软删除，余额与流水留档。 */
   remove(id: string): Promise<DeleteUserResult>;
+  /** PATCH /api/v1/users/batch：批量启用/关闭/充值（一位同额），一次请求一批、逐条回执。 */
+  batch(body: UserBulk): Promise<UserBatchResult>;
+  /** POST /api/v1/users/batch-delete：整批软删除；一行不可删或一个 id 已不存在就整批都不删（409）。 */
+  batchDelete(ids: string[]): Promise<UserBatchResult>;
   /** PUT /api/v1/users/{id}/password：设置严格后代的新密码；目标已有会话注销。 */
   setPassword(id: string, body: UserPasswordSet): Promise<PasswordSetResult>;
   /** POST /api/v1/users/{id}/balance：充值。 */
