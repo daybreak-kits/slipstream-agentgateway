@@ -3709,6 +3709,38 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
   );
 });
 
+check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留（规范 14.2）", async () => {
+  const { PageHeader } = await load("/src/components/layout/page-header.tsx");
+  // 不传 primaryAction 时渲染结果与改造前完全一致：动作仍平铺在同一个容器里，没有「更多」入口。
+  const legacy = render(
+    createElement(PageHeader, { title: "标题", actions: createElement("button", null, "新建") }),
+  );
+  expect(
+    legacy.includes('<div class="flex flex-wrap items-center gap-2"><button>新建</button></div>'),
+    "未传 primaryAction 的页头必须与改造前逐字一致（动作平铺、无「更多」入口）",
+  );
+  // 规范 14.2：页头说明 <lg 收起（1024），页头操作 <md 收进「更多」（768）。
+  const rendered = render(
+    createElement(PageHeader, {
+      title: "标题",
+      description: "说明",
+      actions: createElement("button", null, "次操作"),
+      primaryAction: createElement("button", null, "主操作"),
+    }),
+  );
+  const descTag = markedTag(rendered, 'data-slot="page-header-desc"');
+  expect(descTag.includes("max-lg:hidden"), "页头说明必须按 1024 收起（max-lg:hidden），当前：" + descTag);
+  expect(!descTag.includes("max-md:hidden"), "页头说明不得再按 768 收起（票 165 改成 1024）");
+  expect(
+    rendered.includes('data-slot="page-header-overflow"'),
+    "传了 primaryAction 时，其余动作要有「更多」入口（规范 14.2）",
+  );
+  expect(
+    rendered.indexOf("主操作") >= 0 && rendered.indexOf("次操作") >= 0,
+    "主操作与其余动作都要渲染",
+  );
+});
+
 check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
