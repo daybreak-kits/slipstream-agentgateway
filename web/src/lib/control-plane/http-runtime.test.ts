@@ -56,4 +56,19 @@ describe("运行态与通知 HTTP adapter（票 60）", () => {
       path: "/api/v1/notifications?page_size=100&offset=0",
     });
   });
+
+  it("通知只数不拉列表：count 走 /notifications/count，list 默认 50 条（票146）", async () => {
+    const payload = { unread_count: 1, unread_ids: ["n1"] };
+    const { calls, request } = capture(payload);
+    const notifications = createHttpNotifications(request);
+
+    await expect(notifications.count()).resolves.toEqual(payload);
+    expect(calls[0]).toMatchObject({ method: "GET", path: "/api/v1/notifications/count" });
+
+    await notifications.list();
+    expect(calls[1]).toMatchObject({
+      method: "GET",
+      path: "/api/v1/notifications?page_size=50&offset=0",
+    });
+  });
 });

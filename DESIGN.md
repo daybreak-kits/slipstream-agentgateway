@@ -101,7 +101,7 @@
 - Toaster：右上，偏移 top 80、right 16（顶栏 64 加间距 16），同屏最多 3 条，关闭按钮常驻。取值在 `web/src/lib/toast-policy.ts`。
 - 时长：成功与信息类 3 秒；错误类与警示类 8 秒（ADR-052）。撤回：不提供。
 - 错误与警示类提示带一个动作，标签封闭为「重试」「查看详情」，取值与类型在 `web/src/lib/toast-policy.ts`，入口是 `web/src/lib/notify.ts` 的 `notify.error()` 与 `notify.warning()`（规范 10.2）。成功与信息类不开放动作。
-- 通知中心只收需要处理的事：数据源 `GET /api/v1/notifications`，三类筛选（配置、计费、运行），已读状态只存浏览器（`slipstream.notification-read.v1`，最多 500 条），每 60 秒拉取。登录成功、保存成功、复制成功只弹提示，不进通知中心（ADR-044）。
+- 通知中心只收需要处理的事：数据源 `GET /api/v1/notifications`，三类筛选（配置、计费、运行），已读状态只存浏览器（`slipstream.notification-read.v1`，最多 500 条）。按需拉取：面板关闭时只每 60 秒取一次计数 `GET /api/v1/notifications/count`（只为顶栏徽章），列表在点开面板时才请求、每次 50 条；徽章与面板用同一份 id 列表算未读，两态数字一致。登录成功、保存成功、复制成功只弹提示，不进通知中心（ADR-044）。
 - 保存生效的等待提示：`SAVE_SLOW_AFTER_MS = 1000`，超过 1 秒显示「正在等基座网关确认，最长 30 秒」。
 
 ## 8. 确认清单

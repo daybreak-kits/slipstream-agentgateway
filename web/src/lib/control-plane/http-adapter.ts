@@ -78,6 +78,7 @@ import type {
   UsagePullResult,
 } from "./operations/system";
 import type {
+  NotificationCount,
   NotificationList,
   NotificationListQuery,
   NotificationsOperations,
@@ -1154,9 +1155,15 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
         method: "GET",
         path:
           "/api/v1/notifications?page_size=" +
-          (query.pageSize ?? 100) +
+          (query.pageSize ?? 50) +
           "&offset=" +
           (query.offset ?? 0),
+        options,
+      }),
+    count: (options) =>
+      request<NotificationCount>({
+        method: "GET",
+        path: "/api/v1/notifications/count",
         options,
       }),
   };
