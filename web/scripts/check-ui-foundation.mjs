@@ -2953,12 +2953,12 @@ check("详情页 URL 参数：?tab=routing 定位「路由与模型」，非法�
   );
 });
 
-check("路由与模型面板：单模型/全部测试 + 内置测试凭据 + 串行进度可取消 + 结果写入日志", () => {
+check("路由与模型面板：服务端分页 + 单模型/本页测试 + 内置测试凭据 + 串行进度可取消 + 结果写入日志", () => {
   const panel = read("src/components/upstreams/models-panel.tsx");
   includesAll(
     panel,
     [
-      "全部测试",
+      "测试本页",
       "拉取模型",
       "测试结果",
       "测试专用",
@@ -2971,6 +2971,32 @@ check("路由与模型面板：单模型/全部测试 + 内置测试凭据 + 串
     ],
     "路由与模型面板接线",
   );
+  // 票 133：列表改服务端分页。原来只取第一页再按 upstream_id 客户端过滤，400 个模型只能看到 25 行。
+  includesAll(
+    panel,
+    [
+      "useListUrlState",
+      "listUpstreamModels({",
+      "filters: { upstream_id: upstream.id }",
+      'mode: "server"',
+      "onPageSizeChange: listState.setPageSize",
+      "const total = q.data?.total ?? 0",
+    ],
+    "上游模型面板服务端分页接线",
+  );
+  expect(
+    !panel.includes(".filter((model) => model.upstream_id"),
+    "不得再客户端按 upstream_id 过滤（过滤交给请求参数）",
+  );
+  expect(
+    !panel.includes('filterPlaceholder="搜索模型名"'),
+    "服务端模式用表格的服务端搜索入参，不再传客户端筛选占位",
+  );
+  expect(
+    panel.includes('已接入 <span className="tnum">{total}</span> 个模型'),
+    "表头「已接入 N 个模型」必须取后端 total",
+  );
+  expect(!panel.includes("全部测试"), "「全部测试」只作用于当前页，文案已改为「测试本页」");
   // 逐模型 POST models/probe、会话状态与取消在探测模块里；结果/进度组件在 view 模块（面板只组合）。
   const probe = read("src/components/upstreams/model-probe.ts");
   includesAll(
