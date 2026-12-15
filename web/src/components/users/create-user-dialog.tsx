@@ -27,6 +27,16 @@ import { initialBalanceMicroInput } from "./create-user-payload";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 
+/**
+ * 新建用户的默认角色：内置「客户」的 key（后端 BUILTIN_ROLE_CUSTOMER 的同值字面量，
+ * 前端拿不到后端常量）。维护者 2026-12-13 裁定：默认按普通用户给权限。
+ * 不能取角色列表第一项：列表顺序是「管理用户 → 客户 → 分销商」，第一项是管理员。
+ */
+export const DEFAULT_NEW_USER_ROLE = "customer";
+
+/** 选中的角色没填说明时的兜底（自定义角色可以不写说明）。 */
+const ROLE_MEANING_FALLBACK = "该角色没有填写说明，权限明细见「角色」页签。";
+
 export interface CreateUserValues {
   name: string;
   /** 留空 = 后端按用户名称派生（ADR-019：username 唯一且不可改，创建后无法再改） */
@@ -41,7 +51,7 @@ interface CreateUserDialogProps {
   open: boolean;
   pending: boolean;
   errorText: string | null;
-  roles: Array<{ key: string; name: string }>;
+  roles: Array<{ key: string; name: string; description?: string }>;
   parents: Array<{ id: string; name: string; depth: number }>;
   onClose: () => void;
   onSubmit: (values: CreateUserValues) => void;
@@ -59,7 +69,7 @@ export function CreateUserDialog({
 }: CreateUserDialogProps) {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState<string>(DEFAULT_NEW_USER_ROLE);
   const [parentId, setParentId] = useState<string>(SELECT_NONE_VALUE);
   const [balance, setBalance] = useState("");
   const [touched, setTouched] = useState(false);
@@ -68,19 +78,11 @@ export function CreateUserDialog({
     if (!open) return;
     setName("");
     setUsername("");
-    setRole("");
+    setRole(DEFAULT_NEW_USER_ROLE);
     setParentId(SELECT_NONE_VALUE);
     setBalance("");
     setTouched(false);
   }, [open]);
-
-  // 角色列表异步到达（或当前选中项不在列表里）时兜底一次初值
-  useEffect(() => {
-    if (!open) return;
-    if (role === "" || !roles.some((item) => item.key === role)) {
-      setRole(roles[0]?.key ?? "customer");
-    }
-  }, [open, roles, role]);
 
   // 票 156：留空 = 0；填了非法金额时挡住提交，并在输入框下写清原因。
   const balanceMicro = initialBalanceMicroInput(balance);
@@ -92,17 +94,18 @@ export function CreateUserDialog({
         "」不是有效金额：请输入 0 或正数，最多 6 位小数，可带 $ / ¥ / CNY / USD。";
   const nameInvalid = touched && name.trim().length === 0;
   // 打开时的初始值就是基线：改了名称/登录帐户/角色/上级才算脏（Esc 与「取消」先确认放弃）。
-  const initialRole = roles[0]?.key ?? "customer";
+  // 初值与基线取同一个常量，角色列表到达前后没有跳变。
   const baseline = open
-    ? { name: "", username: "", role: initialRole, parentId: SELECT_NONE_VALUE, balance: "" }
+    ? {
+        name: "",
+        username: "",
+        role: DEFAULT_NEW_USER_ROLE,
+        parentId: SELECT_NONE_VALUE,
+        balance: "",
+      }
     : null;
-  const { isDirty } = useDirtyFields(baseline, {
-    name,
-    username,
-    role: role === "" ? initialRole : role,
-    parentId,
-    balance,
-  });
+  const { isDirty } = useDirtyFields(baseline, { name, username, role, parentId, balance });
+  const selectedRole = roles.find((item) => item.key === role);
   const guard = useDialogDraftGuard({
     dirty: isDirty,
     onClose,
@@ -227,7 +230,11 @@ export function CreateUserDialog({
                 <RequiredMark className="ml-0.5" />
               </Label>
               <Select value={role} onValueChange={setRole}>
-                <SelectTrigger id="create-user-role" className="w-full">
+                <SelectTrigger
+                  id="create-user-role"
+                  className="w-full"
+                  aria-describedby="create-user-role-hint"
+                >
                   <SelectValue placeholder="选择角色" />
                 </SelectTrigger>
                 <SelectContent>
@@ -238,6 +245,9 @@ export function CreateUserDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <p id="create-user-role-hint" className="text-2xs text-faint">
+                {selectedRole?.description ?? ROLE_MEANING_FALLBACK}
+              </p>
             </div>
 
             <div className="space-y-1.5">
