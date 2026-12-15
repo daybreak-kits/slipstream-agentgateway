@@ -411,7 +411,9 @@ export function LogsPage() {
             折叠后仍能重读当前页，否则窄屏只有翻页一条路。 */}
         <PageToolbar
           filterCount={activeTags.length}
-          bodyClassName="block w-full space-y-4"
+          // 只给宽度：别再传 block/space-y-4——block 会顶掉 PageToolbar 的 "hidden lg:flex"，
+          // 窄屏折叠就失效了（票 179 实测）。
+          bodyClassName="w-full"
           actions={
             <Button
               type="button"
@@ -429,14 +431,16 @@ export function LogsPage() {
             </Button>
           }
         >
-          {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
-            4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          {/* 票 179：两行共用同一张栅格（规范 6.4 第 7 条、6.7），右端对齐由列轨给。
+            第一行：时间范围固定一档宽（时间标签长度固定，换窗不跳宽），四个下拉各吃一份
+            剩余宽度并允许收缩——minmax(0,1fr) 让长选项在控件内截断，既不把整行拉满，
+            也不被挤成 1/6。窄屏沿用票 162 的两列换行（时间范围独占一行，下拉两两换行）。 */}
+          <div className="grid w-full grid-cols-2 gap-3 lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]">
             <TimeRangePicker
               value={draft.window}
               onChange={(window) => updateDraft({ window })}
               highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
-              className="col-span-2 w-full [&>button]:w-full"
+              className="col-span-2 w-full lg:col-span-1 lg:w-44 [&>button]:w-full"
             />
             <AsyncCombobox
               value={draft.model}
@@ -452,7 +456,6 @@ export function LogsPage() {
               ariaLabel="按公开模型筛选"
               selectedLabel={modelLabels[draft.model] ?? draft.model}
               highlighted={draft.model !== appliedDraft.model}
-              className="w-full"
             />
             <AsyncCombobox
               value={draft.upstream}
@@ -469,7 +472,6 @@ export function LogsPage() {
               ariaLabel="按上游渠道筛选"
               selectedLabel={upstreamLabels[draft.upstream] ?? draft.upstream}
               highlighted={draft.upstream !== appliedDraft.upstream}
-              className="w-full"
             />
             <AsyncCombobox
               value={draft.user}
@@ -486,7 +488,6 @@ export function LogsPage() {
               ariaLabel="按用户筛选"
               selectedLabel={userLabels[draft.user] ?? draft.user}
               highlighted={draft.user !== appliedDraft.user}
-              className="w-full"
             />
             <Select
               value={draft.status}
@@ -505,62 +506,71 @@ export function LogsPage() {
                 票 103：每个选项后带当前筛选下的命中条数，0 条的选项禁用。 */}
               <GroupedSelectContent leading={countedStatus.leading} groups={countedStatus.groups} />
             </Select>
-          </div>
 
-          {/* 第二行：关键词弹性占满（≤48em，规范 4.4），操作组靠右，右端与第一行严格对齐。
-            列设置挂到本行按钮组末尾（portal 占位节点），DataTable 工具条不再为它单独留一行。 */}
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              value={draft.keyword}
-              onChange={(event) => updateDraft({ keyword: event.target.value })}
-              placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
-              className={cn(
-                "h-9 min-w-56 max-w-3xl flex-1 font-mono text-sm",
-                draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
-              )}
-              aria-label="关键词或查询语法"
-            />
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <QuerySyntaxHelp />
-              <Button type="button" variant="secondary" onClick={reset}>
-                <ACTION_ICONS.restore className="h-3.5 w-3.5" />
-                重置
-              </Button>
-              {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
+            {/* 第二行：吃满同一张栅格的整行轨——关键词弹性占满（≤48em，规范 4.4），操作组靠右；
+            右端与第一行严格对齐由列轨给，不再手写靠右（票 179）。查询语法是帮助不是操作，
+            收成关键词框旁的图标按钮（规范 7.2）。列设置挂到本行按钮组末尾（portal 占位节点），
+            DataTable 工具条不再为它单独留一行。 */}
+            <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
+                <Input
+                  value={draft.keyword}
+                  onChange={(event) => updateDraft({ keyword: event.target.value })}
+                  placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
+                  className={cn(
+                    "h-9 min-w-0 max-w-3xl flex-1",
+                    draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
+                  )}
+                  aria-label="关键词或查询语法"
+                />
+                <QuerySyntaxHelp />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 重置只清「已启用」的筛选：没有已启用条件时不占位置（票 179）。 */}
+                {activeTags.length > 0 ? (
+                  <Button type="button" variant="secondary" onClick={reset}>
+                    <ACTION_ICONS.restore className="h-3.5 w-3.5" />
+                    重置
+                  </Button>
+                ) : null}
+                {/* W7-D6：查询按钮默认白底（与普通操作按钮同级）；只有筛选有未应用变化时才变强调色，
                 查询成功后 applied 与 draft 对齐，自动恢复白底。 */}
-              <Button
-                type="submit"
-                variant={dirty ? "primary" : "secondary"}
-                data-slot="logs-query-button"
-              >
-                <Search className="h-3.5 w-3.5" />
-                查询
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={refresh}
-                disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
-                title={
-                  canPull
-                    ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
-                    : "重读当前页日志"
-                }
-              >
-                {pullUsage.isPending ? (
-                  <Spinner size="sm" />
-                ) : logsQuery.isFetching && !canPull ? (
-                  <Spinner size="sm" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                {pullUsage.isPending ? "正在拉取…" : "刷新"}
-              </Button>
-              <div id="logs-column-settings" className="flex items-center" />
+                <Button
+                  type="submit"
+                  variant={dirty ? "primary" : "secondary"}
+                  data-slot="logs-query-button"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  查询
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={refresh}
+                  disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+                  title={
+                    canPull
+                      ? "立即向基座网关拉取一次使用日志（POST /api/v1/usage/pull）"
+                      : "重读当前页日志"
+                  }
+                >
+                  {pullUsage.isPending ? (
+                    <Spinner size="sm" />
+                  ) : logsQuery.isFetching && !canPull ? (
+                    <Spinner size="sm" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {pullUsage.isPending ? "正在拉取…" : "刷新"}
+                </Button>
+                <div id="logs-column-settings" className="flex items-center" />
+              </div>
             </div>
-          </div>
 
-          {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
+            {queryError ? (
+              <p className="col-span-full text-2sm text-danger-text">{queryError}</p>
+            ) : null}
+          </div>
         </PageToolbar>
       </form>
 
