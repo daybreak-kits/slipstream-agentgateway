@@ -461,6 +461,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <ActionButton
             action="enable"
             variant="secondary"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
@@ -470,6 +471,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <ActionButton
             action="disable"
             variant="secondary"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
@@ -487,12 +489,13 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             />
           ) : null}
           {canCost ? (
-            <Button variant="secondary" size="sm" onClick={() => setBatchPrice(true)}>
+            <Button variant="secondary" onClick={() => setBatchPrice(true)}>
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
             </Button>
           ) : null}
           <ActionButton
             action="delete"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
@@ -501,7 +504,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           </ActionButton>
           <Button
             variant="ghost"
-            size="sm"
             disabled={batch.isPending}
             title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
@@ -521,7 +523,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
       </span>
       <Button
         variant="secondary"
-        size="sm"
         loading={syncModelsDev.isPending}
         loadingLabel="同步中…"
         title="拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
@@ -598,7 +599,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             countGroup="enabled"
             allValue="all"
             label="按模型状态筛选"
-            className="h-8 w-28"
+            className="w-28"
           />
         }
         server={{

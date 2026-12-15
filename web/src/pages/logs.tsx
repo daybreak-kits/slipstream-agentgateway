@@ -419,7 +419,6 @@ export function LogsPage() {
             <Button
               type="button"
               variant="secondary"
-              size="sm"
               className="lg:hidden"
               onClick={refresh}
               disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
@@ -519,7 +518,7 @@ export function LogsPage() {
               onChange={(event) => updateDraft({ keyword: event.target.value })}
               placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
               className={cn(
-                "h-9 min-w-56 max-w-3xl flex-1 font-mono text-2xs",
+                "h-9 min-w-56 max-w-3xl flex-1 font-mono text-sm",
                 draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
               )}
               aria-label="关键词或查询语法"

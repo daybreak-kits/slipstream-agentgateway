@@ -479,6 +479,7 @@ export function PublicModelsTab() {
           <ActionButton
             action="enable"
             variant="secondary"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
@@ -488,6 +489,7 @@ export function PublicModelsTab() {
           <ActionButton
             action="disable"
             variant="secondary"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
@@ -496,6 +498,7 @@ export function PublicModelsTab() {
           </ActionButton>
           <ActionButton
             action="delete"
+            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
@@ -504,7 +507,6 @@ export function PublicModelsTab() {
           </ActionButton>
           <Button
             variant="ghost"
-            size="sm"
             disabled={batch.isPending}
             title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
@@ -570,7 +572,7 @@ export function PublicModelsTab() {
               countGroup="enabled"
               allValue="all"
               label="按模型状态筛选"
-              className="h-8 w-28"
+              className="w-28"
             />
           }
           toolbarEnd={toolbarEnd}
