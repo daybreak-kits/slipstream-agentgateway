@@ -4111,7 +4111,9 @@ check("密钥弹窗：只有复制与关闭两个同尺寸按钮，复制反馈�
   expect(/<Button[^>]*>\s*复制\s*<\/Button>/.test(src), "缺少复制按钮（主操作，default 尺寸）");
   expect(/<Button[^>]*>\s*关闭\s*<\/Button>/.test(src), "缺少关闭按钮（ghost 变体，default 尺寸）");
   expect(src.includes('toast.success("已复制")'), "复制成功文案必须是「已复制」");
-  expect(!src.includes("useState"), "关闭即失效：弹窗不得在前端缓存明文");
+  // 票 142 起用 useState 只记「复制成功过」的布尔值；明文仍不得进状态（关闭即失效）。
+  expect(!/useState(<[^>]+>)?\(\s*secret\s*\)/.test(src), "关闭即失效：弹窗不得在前端缓存明文");
+  expect(!/setSecret\(/.test(src), "关闭即失效：弹窗不得在前端缓存明文");
   const clientKeys = read("src/pages/client_keys.tsx");
   expect(!clientKeys.includes("showRecopy"), "调用方不得再传 showRecopy");
 });
