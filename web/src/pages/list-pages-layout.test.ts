@@ -462,3 +462,34 @@ describe("使用日志：筛选区是一张栅格，两行右端由列轨对齐�
     expect(text).toContain("toast.warning");
   });
 });
+
+/**
+ * 票 153 的定位参数（?focus=<id>）在六个列表页上的接线契约。
+ *
+ * 坑：`focusRow` 收到的是一个判据函数，传 `(row) => row.id === focusId` 时，
+ * focusId 为 null 也仍然「是个函数」，DataTable 就当成已有定位目标，于是没带
+ * 定位参数时每一页都挂一条「定位的记录不在当前页」的假提示（隔离站实测）。
+ * 因此判据必须整体按 focusId 有无来传：没有参数就是 undefined。
+ */
+describe("列表页定位参数：没带 focus 时不得进入定位态", () => {
+  const cases: [string, string][] = [
+    ["src/pages/client_keys.tsx", "row.id === focusId"],
+    ["src/pages/logs.tsx", "row.event_id === focusId"],
+    ["src/pages/roles.tsx", "role.id === focusId"],
+    ["src/components/users/users-panel.tsx", "row.id === focusId"],
+    ["src/components/models/public-models-tab.tsx", "row.id === focusId"],
+    ["src/components/models/upstream-models-tab.tsx", "row.id === focusId"],
+  ];
+
+  for (const [file, predicate] of cases) {
+    it(file + " 的 focusRow 以 focusId 为条件", () => {
+      const text = read("../" + file.replace(/^src\//, ""));
+      // 判据必须整体挂在 focusId 上：没给定位参数时传 undefined，DataTable 才不进定位态。
+      expect(text).toContain("focusRow={focusId ? (");
+      expect(text).toContain(predicate + " : undefined}");
+      // 反向：出现无条件的 focusRow={(x) => ...} 就是回退到假提示的写法。
+      expect(text).not.toMatch(/focusRow=\{\(\w+\) => /);
+    });
+  }
+});
+

@@ -574,7 +574,7 @@ export function PublicModelsTab() {
           onRetry={() => void q.refetch()}
           // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
           rowTone={modelRowTone}
-          focusRow={(row) => row.id === focusId}
+          focusRow={focusId ? (row) => row.id === focusId : undefined}
           storageKey="slipstream.cols.models.public"
           searchText={search}
           onSearchChange={(value) => listState.setFilter("q", value)}

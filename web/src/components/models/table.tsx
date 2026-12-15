@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
+import { readHiddenColumns, writeHiddenColumns } from "@/lib/column-settings";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import {
   ACTION_CELL_WRAPPER_CLASS,
@@ -37,7 +38,7 @@ import {
   tableColumnHeaderClass,
   tableColumnWidthStyle,
   TWO_LINE_ROW_CLASS,
-  type TableColumnLayoutMeta,
+  type TableColumn,
   type TableRowHeight,
   type TableRowTone,
 } from "@/lib/table-columns";
@@ -48,20 +49,10 @@ import { PageToolbar } from "@/components/governance/panel";
 import { cn } from "@/lib/utils";
 import { ListFilter, Settings2 } from "lucide-react";
 
-/** 列定义：align/sticky 与 DataTable/PriceTable 共用 lib/table-columns；hideable 默认 true。 */
-export interface ModelColumn<T> extends TableColumnLayoutMeta {
-  key: string;
-  /** 列设置菜单里的名称；表头默认渲染它，需要更复杂表头时用 header 覆盖。 */
-  label: string;
-  header?: ReactNode;
-  cell: (row: T) => ReactNode;
-  /** false = 勾选列/操作列等固定列，不进列设置菜单。 */
-  hideable?: boolean;
-  /** 服务端模式：这一列可排序（后端排序列见 sortKey）。 */
-  sortable?: boolean;
-  /** 后端的排序列名；缺省用 key。 */
-  sortKey?: string;
-}
+/** 列定义（票 182）：三套表格共用 lib/table-columns 的 TableColumn（键 / 标题 / 单元格渲染 /
+ * 是否可隐藏 / 是否可排序 / 排序取值 / 对齐 / 冻结 / 宽度），hideable 默认 true。
+ * 仍导出 ModelColumn 这个名字，页面调用无需改动。 */
+export type ModelColumn<T> = TableColumn<T>;
 
 /** 服务端模式（票 53）：表格只显示当前页，翻页/搜索/排序都交给页面请求。 */
 export interface ModelTableServer extends ServerTablePaging {
@@ -81,7 +72,8 @@ interface ModelsTableProps<T> {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  /** 列显隐持久化键：localStorage 里直接存隐藏列 key 数组（票 93 起与 DataTable 同口径，一表一键）。 */
+  /** 列显隐持久化用的页面键（如 slipstream.cols.upstream-models）：存储格式与 DataTable 相同，
+   * 真实键由 lib/column-settings 追加版本后缀，存隐藏列 key 数组（票 93 / 票 182）。 */
   storageKey: string;
   /** 未写过列设置时的默认隐藏列；「恢复默认」回到这一组（票 93，上限见规范 6.7）。 */
   defaultHidden?: string[];
@@ -141,26 +133,6 @@ interface ModelsTableProps<T> {
 
 const EMPTY_HIDDEN: string[] = [];
 
-function readHiddenCols(storageKey: string, defaultHidden: string[]): string[] {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return defaultHidden;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return defaultHidden;
-    return parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    return defaultHidden;
-  }
-}
-
-function writeHiddenCols(storageKey: string, hidden: string[]): void {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(hidden));
-  } catch {
-    // 存储不可用（隐私模式）时列设置只在当前会话生效
-  }
-}
-
 /** 模型管理页专用表格（DESIGN.md 第 10 节）：筛选行 + 行尾批量区、列显隐、sticky 表头、
  * 紧凑行高、无数据/无匹配双空态 + 清除筛选 CTA、分页。 */
 export function ModelsTable<T>({
@@ -199,7 +171,7 @@ export function ModelsTable<T>({
   /** 表体滚动区：定位行按地址滚进它里面。 */
   const rootRef = useRef<HTMLDivElement>(null);
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
-    readHiddenCols(storageKey, defaultHidden),
+    readHiddenColumns(storageKey, defaultHidden),
   );
   const [pageIndex, setPageIndex] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
@@ -233,13 +205,13 @@ export function ModelsTable<T>({
   const toggleCol = (key: string) => {
     setHiddenCols((prev) => {
       const next = prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key];
-      writeHiddenCols(storageKey, next);
+      writeHiddenColumns(storageKey, next);
       return next;
     });
   };
   const resetCols = () => {
     setHiddenCols(defaultHidden);
-    writeHiddenCols(storageKey, defaultHidden);
+    writeHiddenColumns(storageKey, defaultHidden);
   };
 
   const totalPages = server
@@ -392,7 +364,11 @@ export function ModelsTable<T>({
               Array.from({ length: 5 }, (_, i) => (
                 <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                   {visibleColumns.map((col) => (
-                    <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                    <TD
+                      key={col.key}
+                      style={tableColumnWidthStyle(col, layout)}
+                      className={cn("h-8 py-0.5", tableColumnCellClass(col))}
+                    >
                       <Skeleton className="h-4 w-full max-w-40" />
                     </TD>
                   ))}
@@ -464,7 +440,12 @@ export function ModelsTable<T>({
                     }
                   >
                     {visibleColumns.map((col) => (
-                      <TD key={col.key} className={cn("h-8 py-0.5", tableColumnCellClass(col))}>
+                      <TD
+                        key={col.key}
+                        // 票 176：标识列的窄屏上限写在 td 上（列宽由内容约束）。
+                        style={tableColumnWidthStyle(col, layout)}
+                        className={cn("h-8 py-0.5", tableColumnCellClass(col))}
+                      >
                         {/* W6 ticket 10：操作列（sticky 尾列）内容统一 flex justify-end 贴右边缘。 */}
                         {col.sticky === "right" ? (
                           <div

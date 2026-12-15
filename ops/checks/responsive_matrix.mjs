@@ -1251,23 +1251,28 @@ async function assertTable(page, width, height, fixtures) {
   await row.scrollIntoViewIfNeeded();
   const edit = row.getByRole("button", { name: "编辑" }).first();
   assert(await visible(edit), width + " 下测试用户行没有可点的编辑按钮");
-  await wrap.evaluate((node) => { node.scrollLeft = 0; });
-  await page.waitForTimeout(200);
-  const startBox = await boxOf(edit);
-  assert(startBox.x >= -0.5, width + " 下操作列左缘出屏（滚动到最左时）");
-  assert(startBox.x + startBox.width <= width + 0.5, width + " 下操作列右缘出屏（冻结列失效）");
-  await assertClickableAtCenter(page, edit, "表格操作列");
+  // 票 176：<lg 取消两端冻结——可见数据列 ≥3、标识列随内容滚走、操作列只在最右可达。
+  const narrow = width < 1024 ? await assertNarrowTable(wrap, width, "用户表") : "";
+  if (width >= 1024) {
+    await wrap.evaluate((node) => { node.scrollLeft = 0; });
+    await page.waitForTimeout(200);
+    const startBox = await boxOf(edit);
+    assert(startBox.x >= -0.5, width + " 下操作列左缘出屏（滚动到最左时）");
+    assert(startBox.x + startBox.width <= width + 0.5, width + " 下操作列右缘出屏（冻结列失效）");
+  }
   await wrap.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
   await page.waitForTimeout(200);
   const endBox = await boxOf(edit);
   assert(endBox.x >= -0.5 && endBox.x + endBox.width <= width + 0.5, width + " 下操作列在横向滚动后不可达");
+  await assertClickableAtCenter(page, edit, "表格操作列");
   await shot(page, width + "-table");
-  return "表格 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth + "，操作列滚动前后均可达";
+  return "表格 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth + "，操作列滚动前后均可达" +
+    (narrow ? "，窄屏 " + narrow : "");
 }
 
 /** W6 ticket 10：模型管理两张表（上游 / 公开）的表格专项——窄屏横滚、冻结操作列可操作、
  * 操作列按钮贴近表格右边缘（≤16px）、关闭行默认置尾。复用票 09 的 table-responsive 与冻结列基建。 */
-/** 票 162/166：<lg 工具条筛选区默认收起（规范 14.2），搜索框在折叠区里。
+/** 票 162/166/176：<lg 工具条筛选区默认收起（规范 14.2），搜索框在折叠区里。
  * 先把工具条展开再操作，否则 fill 打在不可见元素上会超时。 */
 async function openToolbarFilters(page, width) {
   if (width >= 1024) return;
@@ -1309,12 +1314,18 @@ async function assertModelsTable(page, width, fixtures, tabKey) {
   await row.scrollIntoViewIfNeeded();
   const edit = row.getByRole("button", { name: "编辑" }).first();
   assert(await visible(edit), width + " 下" + (tabKey === "public" ? "公开" : "上游") + "模型行没有可点的编辑按钮");
-  await wrap.evaluate((node) => { node.scrollLeft = 0; });
+  // 票 176：<lg 取消两端冻结（可见数据列 ≥3），操作列只在滚到最右时可达。
+  const narrow = width < 1024 ? await assertNarrowTable(wrap, width, tabKey === "public" ? "公开模型表" : "上游模型表") : "";
+  if (width >= 1024) {
+    await wrap.evaluate((node) => { node.scrollLeft = 0; });
+    await page.waitForTimeout(200);
+    const startBox = await boxOf(edit);
+    assert(startBox.x >= -0.5 && startBox.x + startBox.width <= width + 0.5, width + " 下" + (tabKey === "public" ? "公开" : "上游") + "模型操作列滚动到最左时不可见（冻结列失效）");
+  }
+  await wrap.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
   await page.waitForTimeout(200);
-  const startBox = await boxOf(edit);
-  assert(startBox.x >= -0.5 && startBox.x + startBox.width <= width + 0.5, width + " 下" + (tabKey === "public" ? "公开" : "上游") + "模型操作列滚动到最左时不可见（冻结列失效）");
   await assertClickableAtCenter(page, edit, (tabKey === "public" ? "公开" : "上游") + "模型操作列");
-  // 贴边：最后一个可交互元素的右缘与滚动容器右缘的距离 ≤16px（pr-2 = 8px 基线）。
+  // 贴边：最后一个可交互元素的右缘与滚动容器右缘的距离 ≤16px（pr-2 = 8px 基线）；滚到最右才量（窄屏不冻结）。
   const edgeGap = await wrap.evaluate((node) => {
     const lastRow = node.querySelector("tbody tr:last-child");
     const buttons = lastRow ? Array.from(lastRow.querySelectorAll("td:last-child button")) : [];
@@ -1340,7 +1351,8 @@ async function assertModelsTable(page, width, fixtures, tabKey) {
   return (
     (tabKey === "public" ? "公开" : "上游") +
     "模型表 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth +
-    "，操作列贴边 " + Math.round(edgeGap) + "px，冻结列滚动前后可操作"
+    "，操作列贴边 " + Math.round(edgeGap) + "px，冻结列滚动前后可操作" +
+    (narrow ? "，窄屏 " + narrow : "")
   );
 }
 
@@ -1376,9 +1388,8 @@ async function assertRolloutTable(page, width, fixtures, spec) {
     overflowX: getComputedStyle(node).overflowX,
   }));
   assert(dims.overflowX === "auto" || dims.overflowX === "scroll", spec.label + "容器不是横向滚动容器");
-  if (width < 1024 && spec.expectOverflow !== false) {
-    assert(dims.scrollWidth > dims.clientWidth + 1, width + " 下" + spec.label + "没有横向滚动（scroll=" + dims.scrollWidth + " client=" + dims.clientWidth + "）");
-  }
+  // 窄屏不强制横滚：装得下就没有横滚（集成后连接密钥表 768 恰好装下）。
+  // 窄屏要守的是「数据列没被裁掉」，由下面的 assertNarrowTable 负责。
   // 操作列目标：优先 spec.rowText 的行，否则全表第一个操作按钮；无按钮列（价目）只锚行。
   const rows = wrap.locator("tbody tr");
   const rowLocator = spec.rowText ? rows.filter({ hasText: spec.rowText }).first() : null;
@@ -1391,17 +1402,26 @@ async function assertRolloutTable(page, width, fixtures, spec) {
     return spec.label + " 空表：容器横滚契约已验，无数据行可量冻结/贴边";
   }
   await actionTarget.scrollIntoViewIfNeeded();
+  // 票 176：<lg 取消两端冻结——可见数据列 ≥3、标识列滚走、操作列只在最右可达。
+  const narrow = width < 1024
+    ? await assertNarrowTable(wrap, width, spec.label, spec.narrowVisibleColumns ?? 3)
+    : "";
   if (spec.actionButton) {
-    await wrap.evaluate((node) => { node.scrollLeft = 0; });
-    await page.waitForTimeout(200);
-    const startBox = await boxOf(actionTarget);
-    assert(startBox.x >= -0.5 && startBox.x + startBox.width <= width + 0.5, width + " 下" + spec.label + "操作列滚动到最左时不可见（冻结列失效）");
-    await assertClickableAtCenter(page, actionTarget, spec.label + "操作列");
+    if (width >= 1024) {
+      await wrap.evaluate((node) => { node.scrollLeft = 0; });
+      await page.waitForTimeout(200);
+      const startBox = await boxOf(actionTarget);
+      assert(startBox.x >= -0.5 && startBox.x + startBox.width <= width + 0.5, width + " 下" + spec.label + "操作列滚动到最左时不可见（冻结列失效）");
+    }
     await wrap.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
     await page.waitForTimeout(200);
     const endBox = await boxOf(actionTarget);
     assert(endBox.x >= -0.5 && endBox.x + endBox.width <= width + 0.5, width + " 下" + spec.label + "操作列在横向滚动后不可达");
+    await assertClickableAtCenter(page, actionTarget, spec.label + "操作列");
   }
+  // 贴边在滚到最右后量：窄屏不冻结，操作列只在末端出现。
+  await wrap.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+  await page.waitForTimeout(150);
   // 贴边：末行操作单元格内最右内容的右缘与滚动容器右缘距离 ≤16px（无按钮时量任意内容元素）。
   const edgeGap = await wrap.evaluate((node) => {
     const lastRow = node.querySelector("tbody tr:last-child");
@@ -1425,8 +1445,81 @@ async function assertRolloutTable(page, width, fixtures, spec) {
   return (
     spec.label + " scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth +
     "，操作列贴边 " + Math.round(edgeGap) + "px" +
-    (spec.actionButton ? "，冻结列滚动前后可点" : "")
+    (spec.actionButton ? "，冻结列滚动前后可点" : "") +
+    (narrow ? "，窄屏 " + narrow : "")
   );
+}
+
+/**
+ * 票 176（规范 6.2 第 4 条）：窄屏（<lg）取消两端冻结后的横滚契约。
+ * 修复前两端冻结列吃满 326px 容器（用户管理左冻结 867 + 操作列 214），数据列可见 0；
+ * 现在要求：滚到最左时至少 3 列数据同屏完整可见、标识列不是冻住的（滚到最右会滚走）、
+ * 操作列只在最右可达。表格本身不溢出（行内容窄）时只验可见列数。
+ */
+async function assertNarrowTable(wrap, width, label, minVisible = 3) {
+  const probe = await wrap.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    const row = node.querySelector("tbody tr");
+    if (!row) return null;
+    const measure = () =>
+      Array.from(row.children).map((cell) => {
+        const box = cell.getBoundingClientRect();
+        return {
+          left: Math.round(box.left - rect.left),
+          right: Math.round(box.right - rect.left),
+          width: Math.round(box.width),
+        };
+      });
+    node.scrollLeft = 0;
+    const atStart = measure();
+    node.scrollLeft = node.scrollWidth;
+    const atEnd = measure();
+    node.scrollLeft = 0;
+    const headers = Array.from(node.querySelectorAll("thead th")).map((th) =>
+      (th.textContent || "").trim(),
+    );
+    return {
+      container: Math.round(rect.width),
+      overflow: Math.round(node.scrollWidth - node.clientWidth),
+      cells: atStart,
+      cellsAtEnd: atEnd,
+      headers,
+      lastAtEnd: atEnd[atEnd.length - 1] || null,
+    };
+  });
+  assert(probe !== null, label + " 没有可量的数据行");
+  if (process.env.W6_MATRIX_DEBUG) console.log(label + " probe " + JSON.stringify(probe));
+  // 末列是操作/控制列，不参与「数据列」计数（票 176 的 3 列口径是数据列）。
+  const dataCells = probe.cells.slice(0, -1);
+  const visible = dataCells.filter(
+    (cell) => cell.left >= -0.5 && cell.right <= probe.container + 0.5,
+  );
+  const widths = dataCells.map((cell, index) => (probe.headers[index] || index) + " " + cell.width).join("+");
+  assert(
+    visible.length >= minVisible,
+    width + " 下" + label + "同屏可见数据列只有 " + visible.length + " 列（要求 ≥" + minVisible +
+      "；容器 " + probe.container + "px，实测列宽 " + widths + "）",
+  );
+  if (probe.overflow > 1) {
+    // 不按「第一列」判冻结：表首可能还有勾选/序号列，标识列不是第 0 个单元格。
+    // 直接数滚到最右时还有多少数据格左缘贴在容器左缘（sticky left 会一直贴 0）。
+    const pinnedNames = probe.cellsAtEnd
+      .map((cell, index) => ({ cell, header: probe.headers[index] || "#" + index }))
+      .filter(({ cell }, index) => index < probe.cellsAtEnd.length - 1 && cell.left >= -0.5 && cell.left <= 1.5)
+      .map(({ cell, header }) => header + "(左缘 " + cell.left + "px)");
+    assert(
+      pinnedNames.length === 0,
+      width + " 下" + label + "有列仍冻结在最左（滚到最右后仍贴在容器左缘：" + pinnedNames.join("、") +
+        "；窄屏所有列都该随内容滚走）",
+    );
+    // 操作列自己的内容可能比容器还宽（640 下按钮带文字时 578px），此时只要求滚到最右后贴右缘。
+    assert(
+      probe.lastAtEnd.right >= probe.container - 2 && probe.lastAtEnd.right <= probe.container + 2,
+      width + " 下" + label + "操作列没有贴到右缘（右缘 " + probe.lastAtEnd.right + "px / 容器 " +
+        probe.container + "px）",
+    );
+  }
+  return "可见数据列 " + visible.length + "/" + dataCells.length + "（" + widths + "）";
 }
 
 /** W6 ticket 11：连接密钥表显式排序尊重排序——默认视图关闭密钥置尾；
@@ -2363,8 +2456,46 @@ async function assertCoarsePointer(page) {
     assert(metrics.button.height >= 43.5, "粗指针按钮高度 <44px：" + metrics.button.height);
     assert(metrics.button.width >= 43.5, "粗指针按钮宽度 <44px：" + metrics.button.width);
     assert(metrics.cell >= 39.5, "粗指针表格行高 <40px：" + metrics.cell);
+    // 票 176：触摸拖动必须真的滚动表格（旧报告的「拖不动」在 375 上要能自证已修好）。
+    const scrollStart = await touchPage.evaluate(() => {
+      const wrap = document.querySelector('[data-slot="table-wrap"]');
+      if (!wrap) return null;
+      wrap.scrollLeft = 0;
+      return { scrollLeft: wrap.scrollLeft, scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth };
+    });
+    assert(scrollStart !== null, "触控页找不到表格滚动容器");
+    assert(
+      scrollStart.scrollWidth > scrollStart.clientWidth + 1,
+      "375 触控页表格没有横向溢出，触摸拖动检查失去意义（scroll=" + scrollStart.scrollWidth + " client=" + scrollStart.clientWidth + "）",
+    );
+    const wrapBox = await touchPage.locator('[data-slot="table-wrap"]').first().boundingBox();
+    assert(wrapBox !== null, "触控页表格滚动容器不可见");
+    const touchGesture = await touchContext.newCDPSession(touchPage);
+    const gestureY = Math.round(wrapBox.y + Math.min(wrapBox.height / 2, 60));
+    try {
+      await touchGesture.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: Math.round(wrapBox.x + wrapBox.width - 40), y: gestureY }],
+      });
+      for (let step = 1; step <= 6; step += 1) {
+        await touchGesture.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: Math.round(wrapBox.x + wrapBox.width - 40 - step * 25), y: gestureY }],
+        });
+        await touchPage.waitForTimeout(30);
+      }
+      await touchGesture.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await touchGesture.detach().catch(() => {});
+    }
+    await touchPage.waitForTimeout(300);
+    const scrollEnd = await touchPage.evaluate(() => {
+      const wrap = document.querySelector('[data-slot="table-wrap"]');
+      return wrap ? Math.round(wrap.scrollLeft) : null;
+    });
+    assert(scrollEnd !== null && scrollEnd > 1, "375 触摸拖动后表格 scrollLeft 仍为 " + scrollEnd + "（表格拖不动）");
     await shot(touchPage, "375-coarse-pointer");
-    return "粗指针按钮 " + Math.round(metrics.button.width) + "×" + Math.round(metrics.button.height) + "，行高 " + Math.round(metrics.cell);
+    return "粗指针按钮 " + Math.round(metrics.button.width) + "×" + Math.round(metrics.button.height) + "，行高 " + Math.round(metrics.cell) + "，触摸拖动 scrollLeft 0→" + scrollEnd;
   } finally {
     await touchContext.close().catch(() => {});
   }
@@ -2458,13 +2589,26 @@ async function assertLogsNarrowHeight(page, width, height) {
     await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
     // 票 162：折叠开关由通用工具条 PageToolbar 提供（全部列表页同一份实现）。
     const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
-    const filters = page.locator('[data-slot="toolbar-filters"]');
+    // 折叠区按 aria-controls 精确锚定：页面上可能有第二处 toolbar-filters（抽屉等），
+    // 只靠 data-slot 会量到别的元素。
+    const filtersId = await toggle.getAttribute("aria-controls");
+    const filters = filtersId ? page.locator("#" + filtersId) : page.locator('[data-slot="toolbar-filters"]');
     const pagination = page.locator('[data-slot="pagination"]');
     const desc = page.locator('[data-slot="page-header-desc"]');
     if (width < 1024) {
       assert(!(await desc.isVisible()), width + " 下页头说明应收起（<lg）");
       assert(await visible(toggle), width + " 下缺少「筛选」折叠开关（<lg 应出现）");
       assert((await toggle.getAttribute("aria-expanded")) === "false", width + " 下筛选区应默认收起");
+      if (process.env.W6_MATRIX_DEBUG) {
+        console.log("DEBUG filters " + JSON.stringify({
+          id: filtersId,
+          count: await page.locator('[data-slot="toolbar-filters"]').count(),
+          toggleCount: await page.locator('[data-slot="toolbar-filters-toggle"]').count(),
+          cls: await filters.getAttribute("class"),
+          display: await filters.evaluate((node) => getComputedStyle(node).display),
+          box: await filters.boundingBox(),
+        }));
+      }
       assert(!(await filters.isVisible()), width + " 下收起态仍露出筛选输入区");
       await toggle.click();
       assert((await toggle.getAttribute("aria-expanded")) === "true", width + " 展开后 aria-expanded 未更新");
@@ -2485,7 +2629,13 @@ async function assertLogsNarrowHeight(page, width, height) {
     }
     const metrics = await page.evaluate(() => {
       const table = document.querySelector("table");
-      const scroller = table ? table.parentElement : null;
+      if (!table) return null;
+      // 票 176 起表格是两层：内层 table-wrap 只滚横轴（overflow-y: clip），纵向滚动在它的父级
+      // （table-responsive 的限高或 fill 的 flex-1）。表体高度要量真正的纵向滚动容器。
+      let scroller = table.parentElement;
+      while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
+        scroller = scroller.parentElement;
+      }
       if (!scroller) return null;
       const sbox = scroller.getBoundingClientRect();
       const rows = [...document.querySelectorAll('[data-testid="data-table-body"] tr')].filter((tr) => {
@@ -2497,8 +2647,27 @@ async function assertLogsNarrowHeight(page, width, height) {
     assert(metrics !== null, width + " 下找不到表体滚动容器");
     assert(metrics.scroller >= 140, width + " 下表体被压到 " + metrics.scroller + "px（应 ≥140，约表头+3 行）");
     assert(metrics.rows >= 2, width + " 下表体完整可见行数 " + metrics.rows + "（应 ≥2）");
+    // 截图放在横滚与可见列断言之前：断言失败时也要留下当时的样子（修复前对照图就是靠这个取的）。
     await shot(page, width + "-logs-narrow-height");
-    return (width < 1024 ? "开关收起/展开可用" : "开关不出现、筛选常显") + " · 表体 " + metrics.scroller + "px · 完整行 " + metrics.rows + " · 分页 " + (width < 768 ? "紧凑" : "常规");
+    // 票 176：日志表进横滚用例——修复前矩阵里日志表从未渲染过，横滚与窄屏可见列没人验。
+    const logsWrap = page.locator('[data-slot="table-wrap"]:visible').first();
+    const logsScroll = await logsWrap.evaluate((node) => ({
+      scrollWidth: node.scrollWidth,
+      clientWidth: node.clientWidth,
+      overflowX: getComputedStyle(node).overflowX,
+    }));
+    assert(logsScroll.overflowX === "auto" || logsScroll.overflowX === "scroll", "日志表容器不是横向滚动容器");
+    let logsNarrow = "";
+    if (width < 1024) {
+      assert(
+        logsScroll.scrollWidth > logsScroll.clientWidth + 1,
+        width + " 下日志表没有横向滚动（scroll=" + logsScroll.scrollWidth + " client=" + logsScroll.clientWidth + "）",
+      );
+      // 日志表：「模型」列随模型名（204px）属内容宽，本票只给标识列设上限，375 下因此是 2 列。
+      logsNarrow = await assertNarrowTable(logsWrap, width, "日志表", 2);
+    }
+    return (width < 1024 ? "开关收起/展开可用" : "开关不出现、筛选常显") + " · 表体 " + metrics.scroller + "px · 完整行 " + metrics.rows + " · 分页 " + (width < 768 ? "紧凑" : "常规") +
+      (logsNarrow ? " · 日志表 " + logsNarrow : "");
   } finally {
     await page.unroute(/\/api\/v1\/logs(\?[^/]*)?$/);
   }
@@ -2692,7 +2861,7 @@ async function main() {
       await test("playground.order." + label, label + " 模型试验参数面板排布（窄屏首屏 / 桌面三栏）", () =>
         assertPlaygroundNarrow(page, width, height));
       // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
-      await test("logs.mobile." + label, label + " 日志窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
+      await test("logs.mobile." + label, label + " 日志表横滚 + 可见数据列 + 窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
         assertLogsNarrowHeight(page, width, height));
       // 票 177：看板窄屏（375/768）——8 个分位数字、页头动作、热力图读得清。
       if (width === 375 || width === 768) {
@@ -2743,11 +2912,15 @@ async function main() {
             key: "roles", path: "/users?tab=roles", label: "角色表", actionButton: "查看权限",
             // 角色行内容窄，768 下本就放得下：只要求容器可横滚，不强制溢出。
             expectOverflow: false,
+            // 375 下「名称」列内容自带长描述（288px），本票不截它：只保证标识列 + 至少 1 列可见。
+            narrowVisibleColumns: 1,
           }));
         await test("rollout-table.pricing." + label, label + " 价目表横滚 + 操作列贴边", () =>
           assertRolloutTable(page, width, fixtures, {
             key: "pricing", path: "/models?tab=pricing", label: "价目表", actionButton: null,
             rowText: fixtures.upstreamModelName, seedModels: true,
+            // 价目表「模型」列没有标识列语义、宽度随模型名（593px），本票不改它。
+            narrowVisibleColumns: 1,
           }));
         await test("rollout-table.config-revisions." + label, label + " 配置版本表横滚 + 冻结操作列贴边", () =>
           assertRolloutTable(page, width, fixtures, {
