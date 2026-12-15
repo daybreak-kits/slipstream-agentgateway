@@ -1389,7 +1389,7 @@ lib / hooks（被所有层引用，自身不引用任何 UI 或 features）
 | `Card` | ui | 卡片边界唯一实现（`size` 仅 `default` / `compact`） |
 | `PageHeader` / `PageShell` | patterns / layout | 页头与页面模板 |
 | `Toolbar` | patterns | 工具条（筛选、批量、列设置） |
-| `DataTable` | patterns | 表格（排序、分页、列设置、sticky、两行式） |
+| `DataTable` | patterns | 唯一表格（排序、分页、列设置、sticky、两行式、`fill` 填满模式、`bodyView` 表体插槽；模型管理与价目三表都并入它） |
 | `DataState` | patterns | 四态容器 |
 | `EmptyState` / `ErrorState` / `Skeleton` | patterns | 四态的内容组件 |
 | `ConfirmDialog` | patterns | 确认弹窗（三档） |
