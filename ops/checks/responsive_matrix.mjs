@@ -1504,10 +1504,21 @@ async function assertNarrowTable(wrap, width, label, minVisible = 3) {
   );
   if (probe.overflow > 1) {
     // 不按「第一列」判冻结：表首可能还有勾选/序号列，标识列不是第 0 个单元格。
-    // 直接数滚到最右时还有多少数据格左缘贴在容器左缘（sticky left 会一直贴 0）。
+    // 判据是「滚到最右后左缘贴 0 且滚动前后位置没动」（sticky left 会一直贴 0）；
+    // 只看贴 0 会误伤：溢出不多时中间某列滚到底也可能正好落在左缘（审计表 768 的分类列）。
     const pinnedNames = probe.cellsAtEnd
-      .map((cell, index) => ({ cell, header: probe.headers[index] || "#" + index }))
-      .filter(({ cell }, index) => index < probe.cellsAtEnd.length - 1 && cell.left >= -0.5 && cell.left <= 1.5)
+      .map((cell, index) => ({
+        cell,
+        start: probe.cells[index] || cell,
+        header: probe.headers[index] || "#" + index,
+      }))
+      .filter(
+        ({ cell, start }, index) =>
+          index < probe.cellsAtEnd.length - 1 &&
+          cell.left >= -0.5 &&
+          cell.left <= 1.5 &&
+          Math.abs(cell.left - start.left) < 2,
+      )
       .map(({ cell, header }) => header + "(左缘 " + cell.left + "px)");
     assert(
       pinnedNames.length === 0,
