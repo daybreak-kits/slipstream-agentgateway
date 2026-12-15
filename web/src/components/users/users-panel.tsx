@@ -11,6 +11,7 @@ import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
@@ -485,7 +486,9 @@ export function UsersPanel({
       style={level === undefined ? undefined : { paddingLeft: level * 14 }}
     >
       {level !== undefined && level > 0 && <span className="text-2xs text-faint">└</span>}
-      <div className="min-w-0 truncate font-medium text-title">{user.name}</div>
+      <HoverInfo side="top" align="start" label={"用户 " + user.name} content={user.name}>
+        <div className="min-w-0 truncate font-medium text-title">{user.name}</div>
+      </HoverInfo>
     </div>
   );
 
@@ -517,7 +520,7 @@ export function UsersPanel({
     {
       id: "user",
       header: "用户名称",
-      // 标识列冻结在数据列最左（规范 6.7 / 6.4 第 8 条）：横向滚动时名称始终可见。
+      // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
       meta: { identifier: true, width: "13rem" },
       accessorFn: (row) => row.name,
       cell: (cell) =>
@@ -844,6 +847,8 @@ export function UsersPanel({
         <DataTable
         filterCount={tagsForView.length}
           fill
+          // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
+          density="regular"
           columns={columns}
           data={data}
           focusRow={focusId ? (row) => row.id === focusId : undefined}

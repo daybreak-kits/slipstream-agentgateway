@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  *   1. 唯一主操作「新建密钥」在页头右侧，页面认识 ?new=1（读一次后从地址去掉）；
  *   2. 筛选 / 排序 / 页码 / 每页条数进 URL；
  *   3. 已选筛选以标签展示、可单个移除并清除全部；
- *   4. 标识列（名称）冻结在最左。
+ *   4. 标识列（名称）在最左，用 identifier 标记（不再左冻结）。
  */
 const source = readFileSync(new URL("./client_keys.tsx", import.meta.url), "utf8");
 
@@ -45,7 +45,7 @@ describe("连接密钥列表对齐（票 93）", () => {
     expect(source).toContain("listState.clearFilters");
   });
 
-  it("标识列冻结在最左；服务端搜索不再用无效的 filterPlaceholder", () => {
+  it("标识列在最左并用 identifier 标记（不冻结）；服务端搜索不再用无效的 filterPlaceholder", () => {
     expect(source).toContain('meta: { width: "9rem", identifier: true }');
     expect(source).not.toContain("filterPlaceholder");
   });

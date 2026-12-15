@@ -307,19 +307,18 @@ export function PublicModelsTab() {
         key: "name",
         label: "公开模型",
         sortable: true,
-        // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+        // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
         identifier: true,
         width: "13rem",
         cell: (row) => (
           <div className="min-w-0">
             {/* W7 t10：与上游模型同一口径——关闭的公开模型在名字旁出状态图标。 */}
             <div className="flex min-w-0 items-center gap-1.5">
-              <span
-                className="tnum min-w-0 max-w-56 truncate font-medium text-title"
-                title={row.name}
-              >
-                {row.name}
-              </span>
+              <HoverInfo side="top" align="start" label={"模型 " + row.name} content={row.name}>
+                <span className="tnum min-w-0 max-w-56 truncate font-medium text-title">
+                  {row.name}
+                </span>
+              </HoverInfo>
               <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
             </div>
             <div className="truncate text-2xs text-faint" title={row.note || undefined}>

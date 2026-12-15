@@ -33,4 +33,14 @@ describe("HoverInfo：触屏轻点先看详情", () => {
     expect(source).toContain("event.stopImmediatePropagation();");
     expect(source).toContain("Date.now() + TOUCH_OPEN_SWALLOW_MS");
   });
+
+  it("监听跟着触发元素走：元素被替换时先摘旧监听再挂新监听", () => {
+    const source = readFileSync(fileURLToPath(new URL("./hover-info.tsx", import.meta.url)), "utf8");
+    // 只在挂载时挂一次的话，触发元素被替换后新元素不再吞那次 click，
+    // 轻点打开浮层的同时又执行了底层跳转，浮层等于永远看不到。
+    expect(source).toContain("attachTrigger(node)");
+    expect(source).toContain(
+      'triggerElementRef.current?.removeEventListener("click", swallowOpeningClick, true)',
+    );
+  });
 });

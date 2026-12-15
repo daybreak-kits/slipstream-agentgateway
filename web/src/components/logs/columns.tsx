@@ -55,7 +55,7 @@ export interface LogColumnSpec {
 /**
  * 日志列表列定义（W13 票 102）：
  * - 排序交给 DataTable 的服务端排序（paging.sort/sortableColumns），列头只给文案；
- * - 日期时间列冻结在最左（规范 6.7：标识列在最左并冻结），默认露 6 列；
+ * - 日期时间列在最左（维护者 2026-12-15 裁定取消左冻结，用 identifier 标记），默认露 6 列；
  * - 状态列与尝试链显示结果分类（超时/客户端断开/上游错误，未命中样例显示未归类）。
  */
 // 列定义导出给列测试直接渲染（列表页只负责数据与筛选）。
@@ -66,7 +66,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       id: "datetime",
       header: "日期时间",
       enableSorting: false,
-      // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）；标识列冻结在最左。
+      // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）；标识列在最左，不冻结。
       meta: { className: "tnum", identifier: true, width: "11rem" },
       cell: ({ row }) => {
         const item = row.original;
@@ -75,7 +75,17 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
         const openable = status >= 400 || resultKindLabel(item.result_kind) !== "";
         return (
           <div className="min-w-0 whitespace-nowrap">
-            <p className="tnum text-2sm text-body">{formatDateTime(item.started_at_ms, mode)}</p>
+            {/* 窄屏这一列会被上限截断（--col-narrow-min / --col-narrow-max），全文走 hover-info 看全。 */}
+            <p className="tnum text-2sm text-body">
+              <HoverInfo
+                side="top"
+                align="start"
+                label={"请求时间 " + formatDateTime(item.started_at_ms, mode)}
+                content={formatDateTime(item.started_at_ms, mode)}
+              >
+                {formatDateTime(item.started_at_ms, mode)}
+              </HoverInfo>
+            </p>
             <p>
               {openable ? (
                 <Button
@@ -142,7 +152,9 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
                   />
                 </HoverInfo>
               ) : null}
-              {item.has_attempts && attemptsCount > 1 ? (
+              {/* 票 175 回归：门槛按「有尝试」判定，不按次数。单次失败（attempts_count=1）
+                  的行同样要能看到上游响应内容——按 attemptsCount > 1 判定时单次失败永远打不开。 */}
+              {item.has_attempts && attemptsCount >= 1 ? (
                 <RequestAttemptChainPopover
                   eventId={item.event_id}
                   attemptsCount={attemptsCount}
@@ -169,23 +181,34 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       header: "用户",
       enableSorting: false,
       // 票 176 复核：auto 布局下这一列会塌到 42px，16 字的用户 ID 按 break-all 逐字换行，
-      // 375 与 768 的每行高 377px（50 行表 19030px）。给一个下限让 ID 两行内读完。
-      meta: { width: "7rem" },
-      cell: ({ row }) => (
-        <div className="min-w-0">
-          {/* 票 161：标识符按内容自适应，只留足够宽的边界（max-w-60），不再用 truncate 裁掉值。
-              英文名字用 break-words（只有放不下时才断），完整值走 title 与文本选择复制。 */}
-          <p className="max-w-60 break-words text-2sm text-body" title={row.original.user_name}>
-            {row.original.user_name || "-"}
-          </p>
-          <p
-            className="max-w-60 break-all font-mono text-2xs text-faint"
-            title={row.original.user_id}
+      // 375 与 768 的每行高 377px（50 行表 19030px）。原先靠「下限」顶住，维护者 2026-12-15
+      // 裁定取消列宽声明下限（§3.3）：7rem 改作窄屏上限（identifier 的上限机制），列宽随内容
+      // 自适应，超出上限的部分截断，全文走 hover-info 看全。
+      meta: { width: "7rem", identifier: true },
+      cell: ({ row }) => {
+        const userName = row.original.user_name || "-";
+        const userId = row.original.user_id;
+        return (
+          <HoverInfo
+            side="top"
+            align="start"
+            label={"用户 " + userName + "（" + userId + "）"}
+            content={
+              <div className="max-w-60 space-y-1">
+                {/* 票 161：标识符按内容自适应，只留足够宽的边界（max-w-60），不再用 truncate 裁掉值。
+                    英文名字用 break-words（只有放不下时才断）。 */}
+                <div className="break-words">{userName}</div>
+                <div className="break-all font-mono">{userId}</div>
+              </div>
+            }
           >
-            {row.original.user_id}
-          </p>
-        </div>
-      ),
+            <div className="min-w-0">
+              <p className="max-w-60 break-words text-2sm text-body">{userName}</p>
+              <p className="max-w-60 break-all font-mono text-2xs text-faint">{userId}</p>
+            </div>
+          </HoverInfo>
+        );
+      },
     },
     {
       id: "key",

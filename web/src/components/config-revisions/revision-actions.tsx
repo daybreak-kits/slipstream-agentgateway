@@ -1,10 +1,11 @@
-import { Button } from "@/components/ui/button";
-import { ACTION_ICONS } from "@/lib/icons";
+import { ActionButton } from "@/components/ui/action-button";
 import type { ConfigRevision } from "@/types";
 
 /**
  * 配置版本行的行内操作（票 61）：失败的下发多一个「重试」——等于按当前保存的
  * 配置手动下发一次，走和保存同一套反馈；其余行只有「详情」。
+ * 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
+ * 不再自拼「图标 + 文字」的普通按钮。
  */
 export function RevisionActions({
   row,
@@ -23,19 +24,18 @@ export function RevisionActions({
   return (
     <div className="flex flex-nowrap items-center justify-end gap-1">
       {row.status === "failed" && canRetry ? (
-        <Button
-          variant="ghost"
-          size="sm"
+        <ActionButton
+          action="refresh"
           disabled={retryPending}
           title="按当前保存的配置手动下发一次"
           onClick={() => onRetry(row)}
         >
-          <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> {retryPending ? "重试中" : "重试"}
-        </Button>
+          {retryPending ? "重试中" : "重试"}
+        </ActionButton>
       ) : null}
-      <Button variant="ghost" size="sm" onClick={() => onOpen(row)}>
-        <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
-      </Button>
+      <ActionButton action="view" onClick={() => onOpen(row)}>
+        详情
+      </ActionButton>
     </div>
   );
 }

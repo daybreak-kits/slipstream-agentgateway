@@ -1,10 +1,34 @@
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DataTable } from "./data-table";
 import type { TableColumn } from "@/lib/table-columns";
+
+/**
+ * 捕获表格渲染出来的表头与行属性：排序与行点击的处理器就在这两处。
+ * 源码正则断言不构成行为证据（票 185 回归），组件级用例直接调用组件真实产出的处理器。
+ */
+const captured = vi.hoisted(() => ({
+  headers: [] as Array<Record<string, unknown>>,
+  rows: [] as Array<Record<string, unknown>>,
+}));
+vi.mock("@/components/ui/table", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/table")>();
+  const react = await import("react");
+  return {
+    ...actual,
+    TH: (props: ComponentProps<typeof actual.TH>) => {
+      captured.headers.push(props as unknown as Record<string, unknown>);
+      return react.createElement(actual.TH, props);
+    },
+    TR: (props: ComponentProps<typeof actual.TR>) => {
+      captured.rows.push(props as unknown as Record<string, unknown>);
+      return react.createElement(actual.TR, props);
+    },
+  };
+});
 
 interface Row {
   id: string;
@@ -17,6 +41,46 @@ const Table = DataTable<Row>;
 /** SSR 渲染（node 环境没有 jsdom）：只验证首屏结构与文案，交互仍由页面冒烟覆盖。 */
 function render(props: Parameters<typeof Table>[0]): string {
   return renderToStaticMarkup(createElement(Table, props));
+}
+
+/**
+ * 最小 DOM 替身：node 环境没有 jsdom，closest 只按标签名与 role 匹配
+ * （ROW_CLICK_EXCLUDE 就是标签名与 [role='…'] 两类选择器）。
+ */
+interface FakeElement {
+  tagName: string;
+  role?: string;
+  parent: FakeElement | null;
+  closest(selector: string): FakeElement | null;
+}
+
+function fakeElement(
+  tagName: string,
+  role?: string,
+  parent: FakeElement | null = null,
+): FakeElement {
+  const element: FakeElement = {
+    tagName: tagName.toUpperCase(),
+    role,
+    parent,
+    closest(selector: string) {
+      const parts = selector.split(",").map((part) => part.trim());
+      let node: FakeElement | null = element;
+      while (node) {
+        for (const part of parts) {
+          const roleMatch = /^\[role='(.+)'\]$/.exec(part);
+          if (roleMatch) {
+            if (node.role === roleMatch[1]) return node;
+          } else if (node.tagName === part.toUpperCase()) {
+            return node;
+          }
+        }
+        node = node.parent;
+      }
+      return null;
+    },
+  };
+  return element;
 }
 
 /** node 环境没有 localStorage：按用例注入一个最小的内存实现，观察真实读写键。 */
@@ -171,10 +235,36 @@ describe("DataTable 两行式行高（W10 票67）", () => {
     expect(html).toContain("table-row-two-line");
   });
 
-  it("默认是单行 40px（h-10，规范 4.3），不改成两行式", () => {
+  it("默认是紧凑档 32px（h-8，票 185 恢复的紧凑档），不改成两行式", () => {
     const html = render({ columns, data: rows });
-    expect(html).toContain("h-10");
+    expect(html).toContain("h-8");
     expect(html).not.toContain("table-row-two-line");
+  });
+});
+
+describe("行距档位（票 185 回归：迁走表格的表头从紧凑档 h-8 漂到 h-10）", () => {
+  const rows = [{ id: "r1", name: "甲" }];
+
+  /** 只看表头与表体的行高档位（分页条里的按钮也是 h-8，不能整段 HTML 匹配）。 */
+  function tiers(html: string): { th: string; td: string } {
+    return {
+      th: (html.match(/<th\s[^>]*class="[^"]*"/) ?? [])[0] ?? "",
+      td: (html.match(/<td\s[^>]*class="[^"]*"/) ?? [])[0] ?? "",
+    };
+  }
+
+  it("默认是紧凑档：表头与表体同档 h-8（与合并前基线一致）", () => {
+    const { th, td } = tiers(render({ columns, data: rows }));
+    expect(/(?<![\w-])h-8(?![\w-])/.test(th)).toBe(true);
+    expect(/(?<![\w-])h-8(?![\w-])/.test(td)).toBe(true);
+    expect(/(?<![\w-])h-10(?![\w-])/.test(th + td)).toBe(false);
+  });
+
+  it("density=regular：表头与表体同档 h-10（票 185 之前就是这一档的表）", () => {
+    const { th, td } = tiers(render({ columns, data: rows, density: "regular" }));
+    expect(/(?<![\w-])h-10(?![\w-])/.test(th)).toBe(true);
+    expect(/(?<![\w-])h-10(?![\w-])/.test(td)).toBe(true);
+    expect(/(?<![\w-])h-8(?![\w-])/.test(th + td)).toBe(false);
   });
 });
 
@@ -411,10 +501,107 @@ describe("票 185：三套表格合并后的共用能力（模型表 / 价目表
     expect(html).toContain('title="JSON 视图下没有可配置的列"');
   });
 
+  it("服务端排序按列声明的 sortKey 判定：列 id 与后端字段不同名的列也能点表头", () => {
+    captured.headers.length = 0;
+    const sorts: Array<{ columnId: string; direction: "asc" | "desc" } | null> = [];
+    render({
+      // 价目表的模型列：列 id 是 model，后端排序字段是 name。
+      columns: [{ key: "model", label: "模型", sortable: true, sortKey: "name", cell: () => "甲" }],
+      data: [],
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 0,
+        sort: null,
+        sortableColumns: ["name"],
+        onSortChange: (next) => sorts.push(next),
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+    });
+    const header = captured.headers[0];
+    expect(header).toBeDefined();
+    // 表头可点：处理器交给页面，页面拿到的排序状态用后端字段名（sortKey），不是列 id。
+    const toggle = header?.onClick as (() => void) | undefined;
+    expect(toggle).toBeTypeOf("function");
+    toggle?.();
+    expect(sorts).toEqual([{ columnId: "name", direction: "asc" }]);
+  });
+
+  it("服务端模式没有 onClearFilters 时不渲染「没有匹配」分支，退回页面自己的空态", () => {
+    const html = render({
+      columns,
+      data: [],
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 0,
+        search: "zzz",
+        onSearchChange: () => undefined,
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+      emptyText: "没有匹配的上游渠道",
+      emptyDescription: "换个关键词，或清除筛选条件重试。",
+      noMatch: { title: "没有匹配的数据" },
+    });
+    // 页面自己的空态与出口留着。
+    expect(html).toContain("没有匹配的上游渠道");
+    expect(html).not.toContain("没有匹配的数据");
+    // 不渲染那个点了没反应的「清除筛选」按钮（服务端模式下表格清不掉页面侧的筛选）。
+    expect(html).not.toContain(">清除筛选<");
+  });
+
+  it("页面给了 onClearFilters 才渲染「没有匹配」分支与清除出口", () => {
+    const html = render({
+      columns,
+      data: [],
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 0,
+        search: "zzz",
+        onSearchChange: () => undefined,
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+      emptyText: "还没有配价",
+      noMatch: { title: "没有匹配的数据" },
+      onClearFilters: () => undefined,
+    });
+    expect(html).toContain("没有匹配的数据");
+    expect(html).toContain("清除筛选");
+    expect(html).not.toContain("还没有配价");
+  });
+
   it("行点击统一排除行内控件（勾选框/链接/按钮/菜单项不冒泡成行点击）", () => {
-    const source = readFileSync(new URL("./data-table.tsx", import.meta.url), "utf8");
-    expect(source).toContain("ROW_CLICK_EXCLUDE");
-    expect(source).toContain("closest(ROW_CLICK_EXCLUDE)");
+    captured.rows.length = 0;
+    const clicked: string[] = [];
+    render({
+      columns: [
+        { key: "name", label: "名称", cell: () => "甲" },
+        { key: "actions", label: "操作", hideable: false, sticky: "right", cell: () => "编辑" },
+      ],
+      data: [{ id: "r1", name: "甲" }],
+      onRowClick: (row) => clicked.push(row.id),
+    });
+    const row = captured.rows.find((props) => typeof props.onClick === "function");
+    const handler = row?.onClick as ((event: { target: unknown }) => void) | undefined;
+    expect(handler).toBeTypeOf("function");
+    // 行内链接：自己处理点击，不冒泡成整行跳转。
+    handler?.({ target: fakeElement("a", undefined, fakeElement("td", undefined, fakeElement("tr"))) });
+    expect(clicked).toHaveLength(0);
+    // 行内勾选框与菜单项同样排除。
+    handler?.({
+      target: fakeElement("span", "checkbox", fakeElement("td", undefined, fakeElement("tr"))),
+    });
+    expect(clicked).toHaveLength(0);
+    // 普通单元格：触发整行跳转。
+    handler?.({ target: fakeElement("td", undefined, fakeElement("tr")) });
+    expect(clicked).toEqual(["r1"]);
   });
 
   it("价目旧分段 map 可经 storageLegacy 迁移到分段页面键（票 182 / 185）", () => {

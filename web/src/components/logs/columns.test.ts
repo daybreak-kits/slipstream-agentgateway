@@ -1,5 +1,6 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DataTable } from "@/components/data-table";
@@ -133,7 +134,7 @@ describe("日志表格列（W11 票 79 / W13 票 102）", () => {
     ]);
   });
 
-  it("标识列（日期时间）冻结在最左，宽度走 token 档", () => {
+  it("标识列（日期时间）在最左并用 identifier 标记（不冻结），宽度走 token 档", () => {
     const datetime = columns().find((column) => column.id === "datetime");
     expect(datetime?.meta).toMatchObject({ identifier: true, width: "11rem" });
   });
@@ -188,13 +189,15 @@ describe("长标识符列宽自适应（W16 票 161）", () => {
   const LONG_NAME = "qianxin-platform-operator";
   const LONG_KEY = "qianxin-platform-production-key";
 
-  it("用户列：用户名与用户 ID 不再截断，完整值、title 与宽度上限同时在线", () => {
+  it("用户列：用户名与用户 ID 不再截断，完整值、hover-info 看全与宽度上限同时在线", () => {
     const html = renderCell("user", { user_name: LONG_NAME, user_id: LONG_ID });
-    // 完整值留在 DOM 里（复制取到的是原值），悬停 title 也是原值。
+    // 完整值留在 DOM 里（复制取到的是原值）。
     expect(html).toContain(LONG_NAME);
     expect(html).toContain(LONG_ID);
-    expect(html).toContain('title="' + LONG_NAME + '"');
-    expect(html).toContain('title="' + LONG_ID + '"');
+    // 窄屏这一列会被上限截断（裁定 §3.3），看全走 hover-info 原语（悬停 / 触屏轻点），
+    // 不再用原生 title——触屏与键盘读不到原生 title。
+    expect(html).toContain('data-hover-info="trigger"');
+    expect(html).toContain('aria-label="用户 ' + LONG_NAME + "（" + LONG_ID + '）"');
     // 截断硬上限已去掉：不允许 truncate / max-w-30 这类视觉裁切。
     expect(html).not.toContain("truncate");
     expect(html).not.toContain("max-w-30");
@@ -210,6 +213,43 @@ describe("长标识符列宽自适应（W16 票 161）", () => {
     expect(html).not.toContain("truncate");
     expect(html).not.toContain("max-w-35");
     expect(html).toContain("max-w-60");
+  });
+});
+
+/**
+ * 票 175 回归：单次失败（attempts_count=1）的行也要能看到上游响应内容。
+ * 列表入口的门槛原先按「尝试次数 > 1」判定，单次失败永远打不开。
+ */
+describe("单次失败也能打开路由链（票 175 回归）", () => {
+  /** 模型格里的路由链 popover 走 useQuery，SSR 渲染要补 QueryClientProvider。 */
+  function renderModelCell(overrides: Partial<LogRow>): string {
+    const column = columns().find((item) => item.id === "model");
+    if (!column || typeof column.cell !== "function") throw new Error("模型列不存在");
+    const render = column.cell as unknown as (ctx: { row: { original: LogRow } }) => ReactNode;
+    return renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        render({ row: { original: { ...ROW, ...overrides } } }),
+      ),
+    );
+  }
+
+  it("attempts_count=1 的失败行仍渲染路由链入口（上游响应内容就在链里）", () => {
+    const html = renderModelCell({
+      attempts_count: 1,
+      has_attempts: true,
+      http_status: 502,
+      upstream_error_body: "upstream said no",
+    });
+    expect(html).toContain("log-attempts-trigger");
+    expect(html).toContain("尝试 1 次");
+    expect(html).toContain("查看 1 次尝试的路由链");
+  });
+
+  it("没有尝试记录的行不渲染入口", () => {
+    const html = renderModelCell({ attempts_count: 0, has_attempts: false });
+    expect(html).not.toContain("log-attempts-trigger");
   });
 });
 

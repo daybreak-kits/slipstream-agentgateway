@@ -35,6 +35,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
+import { HoverInfo } from "@/components/ui/hover-info";
 import {
   Select,
   SelectContent,
@@ -294,7 +295,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         key: "name",
         label: "模型 / 上游",
         sortable: true,
-        // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+        // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
         identifier: true,
         width: "13rem",
         cell: (row) => {
@@ -304,12 +305,11 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               {/* W7 t10：状态列删除后，状态由「行底色 + 操作文案 + 名字旁图标」表达；
                 图标只在非正常状态出现（normal 不出图标也不留占位）。 */}
               <div className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className="tnum min-w-0 max-w-56 truncate font-medium text-title"
-                  title={row.name}
-                >
-                  {row.name}
-                </span>
+                <HoverInfo side="top" align="start" label={"模型 " + row.name} content={row.name}>
+                  <span className="tnum min-w-0 max-w-56 truncate font-medium text-title">
+                    {row.name}
+                  </span>
+                </HoverInfo>
                 <StatusIcon
                   kind={modelStatusKind(row)}
                   cooldownUntilMs={coolingUntil(row)}

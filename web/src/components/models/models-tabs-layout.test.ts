@@ -113,7 +113,7 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
     expect(publicTab).not.toContain("defaultHidden=");
   });
 
-  it("两个模型页签的标识列冻结在最左", () => {
+  it("两个模型页签的标识列在最左并用 identifier 标记（不冻结）", () => {
     for (const source of [publicTab, upstreamTab]) {
       expect(source).toContain('identifier: true');
       expect(source).toContain('width: "13rem"');
@@ -133,7 +133,7 @@ describe("模型管理页列表对齐（票 93：规范 6.7 / 8.2 / 13 / 18）",
     expect(upstreamTab).toContain("filterEmptyDescription(");
   });
 
-  it("连接密钥列表：新建进页头、?new=1 打开弹窗、筛选与排序进 URL、标识列冻结", () => {
+  it("连接密钥列表：新建进页头、?new=1 打开弹窗、筛选与排序进 URL、标识列在最左", () => {
     expect(clientKeysPage).toContain("新建密钥");
     expect(clientKeysPage).toContain(
       'import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query"',

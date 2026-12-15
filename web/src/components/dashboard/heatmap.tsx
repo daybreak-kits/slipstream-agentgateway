@@ -43,8 +43,9 @@ function rowHeightFor(rowCount: number): number {
 const GRID_TEMPLATE = `${LABEL_WIDTH}px repeat(24, minmax(0, 1fr))`;
 /**
  * 票 177：375 下卡片内容只有 278px，24 个小时列被压到 5px（小时标签在格子上叠字）。
- * 窄屏给网格一个可读下限并在卡片内横滚：24 列 × 12px + 23 个 4px 列缝 + 64px 行标签。
- * md 起下限归零，桌面布局不变。
+ * 给网格一个可读下限并在卡片内横滚：24 列 × 12px + 23 个 4px 列缝 + 64px 行标签。
+ * 下限对所有档位都生效（代码里没有 md 覆盖）；md 起卡片本身比这个下限宽，桌面布局不变，
+ * 横滚也在 md 起关掉（见 heatmap-scroll 的 md:overflow-x-visible）。
  */
 const MIN_CELL_WIDTH = 12;
 const COLUMN_GAP = 4;

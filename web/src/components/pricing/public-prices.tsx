@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HoverInfo } from "@/components/ui/hover-info";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { ResultCell } from "@/components/ui/table";
 import { DataTable } from "@/components/data-table";
@@ -157,9 +158,14 @@ export function PublicPricesSection() {
               return (
                 <ResultCell
                   primary={
-                    <span className="min-w-0 truncate text-body" title={summary || undefined}>
-                      {summary || "-"}
-                    </span>
+                    <HoverInfo
+                      side="top"
+                      align="start"
+                      label="成员构成"
+                      content={summary || "-"}
+                    >
+                      <span className="min-w-0 truncate text-body">{summary || "-"}</span>
+                    </HoverInfo>
                   }
                   secondary={
                     price.priced_members +
