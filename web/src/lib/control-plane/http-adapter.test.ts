@@ -8,6 +8,8 @@ vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() 
 import { toast } from "@/lib/notify";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
 
+import { clearSessionEnded, sessionEndedPending } from "@/lib/session-expired";
+
 import { ApiError } from "./errors";
 import {
   createHttpClientKeys,
@@ -251,7 +253,11 @@ describe("createHttpRequester", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("401 抛 ApiError 且不上报（统一跳登录由 transport 处理）", async () => {
+  it("401 抛 ApiError、不上报，也不整页跳登录，只广播会话失效（票 145）", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", {
+      location: { pathname: "/logs", search: "?page=2", hash: "", assign },
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -266,8 +272,12 @@ describe("createHttpRequester", () => {
     );
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(401);
+    // 不整页跳转：正在填的表单不能被清掉；由壳层决定先确认还是直接回登录页。
+    expect(assign).not.toHaveBeenCalled();
+    expect(sessionEndedPending()).toEqual({ code: "UNAUTHORIZED" });
     expect(toast.error).not.toHaveBeenCalled();
     expect(pushErrorNotificationOnce).not.toHaveBeenCalled();
+    clearSessionEnded();
   });
 
   it("GET 失败按同因去重记录（不弹 toast），写操作失败弹 toast", async () => {
