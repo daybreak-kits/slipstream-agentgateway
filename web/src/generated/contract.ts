@@ -2081,6 +2081,24 @@ export interface UsagePullResultOut {
   last_success_at: string;
 }
 
+export interface UserBatchResultOut {
+  action: string;
+  changed: string[];
+  missing: string[];
+  failed: BatchFailureOut[];
+}
+
+export interface UserBulk {
+  ids: string[];
+  action: string;
+  amount_micro?: number | null;
+  note?: string | null;
+}
+
+export interface UserBulkDelete {
+  ids: string[];
+}
+
 export interface UserCreate {
   name: string;
   username?: string | null;
