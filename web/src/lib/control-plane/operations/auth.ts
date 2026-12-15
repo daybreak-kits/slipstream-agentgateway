@@ -1,4 +1,4 @@
-import type { AuthUserOut } from "@/generated/contract";
+import type { AuthUserOut, LoginNoticeOut } from "@/generated/contract";
 
 /** 登录响应里 user 的形状（permissions 由 RBAC 填充）。 */
 export type AdminIdentity = AuthUserOut;
@@ -15,4 +15,9 @@ export type LoginOutcome = { kind: "ok"; user: AdminIdentity } | { kind: "error"
 export interface AuthOperations {
   login(username: string, password: string): Promise<LoginOutcome>;
   logout(): Promise<void>;
+  /**
+   * 登录页的免登录提示（票 150）：管理员是否仍在用出厂默认口令。
+   * 只回一布尔，不夹带口令值或账号名。
+   */
+  loginNotice(): Promise<LoginNoticeOut>;
 }

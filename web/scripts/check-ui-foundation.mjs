@@ -4898,6 +4898,7 @@ check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6
       "<ConfirmDialog",
       "setConfirmSaveOpen(true)",
       "将下发到基座网关并立即影响线上流量",
+      'requireInput="下发"',
       "disabled={dirtyTotal === 0",
     ],
     "网关策略保存确认",
@@ -4932,7 +4933,17 @@ check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6
   // 设计登记：本票新增的确认档位写进 DESIGN.md 第 8 节。
   const design = read("../DESIGN.md");
   const section8 = design.slice(design.indexOf("## 8. 确认清单"), design.indexOf("## 9. 反馈文案"));
-  expect(section8.includes("保存网关策略"), "DESIGN.md 第 8 节缺「保存网关策略」这条确认登记");
+  // 2026-12-15 维护者裁定：升为强确认，登记必须在「强确认」档里，不能留在普通确认。
+  const strongStart = section8.indexOf("强确认（");
+  const strongSection = section8.slice(strongStart, section8.indexOf("可直接执行（", strongStart));
+  expect(
+    strongSection.includes("保存网关策略"),
+    "DESIGN.md 第 8 节把「保存网关策略」登记在强确认档（2026-12-15 维护者裁定）",
+  );
+  expect(
+    strongSection.includes("输入「下发」"),
+    "强确认必须写明输入「下发」二字才放行",
+  );
 });
 
 check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {

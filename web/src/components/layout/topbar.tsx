@@ -42,6 +42,7 @@ import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
 import { API_BASE_LABEL } from "@/lib/control-plane";
 import { useRequestLeave } from "@/lib/leave-request";
+import { SINGLE_SESSION_POLICY } from "@/lib/session-expired";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
@@ -213,6 +214,16 @@ export function Topbar({
                 <KeyRound />
                 修改密码
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {/* 票 150：单会话策略得在账号自己看得见的地方说一次。 */}
+              <DropdownMenuLabel
+                className="font-normal"
+                data-slot="topbar-session-policy"
+              >
+                <span className="block whitespace-normal text-2xs leading-5 text-faint">
+                  {SINGLE_SESSION_POLICY}
+                </span>
+              </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem className="text-danger-text" onClick={onLogout}>
                 <LogOut />

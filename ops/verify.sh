@@ -184,6 +184,7 @@ gate_repo_route_audit() { node ops/checks/route-audit.mjs; }
 gate_repo_terminology() { node ops/checks/terminology_audit.mjs --strict; }
 gate_repo_gate_list_consistency() { node ops/checks/gate_list_consistency.mjs; }
 gate_repo_spec_consistency() { node ops/checks/spec_consistency.mjs; }
+gate_repo_list_contract() { node ops/checks/list_contract_gate.mjs; }
 
 gate_dir() {
   case "$1" in
@@ -217,6 +218,7 @@ PLAN=(
   repo-terminology
   repo-gate-list-consistency
   repo-spec-consistency
+  repo-list-contract
   backend-pytest
 )
 FAST_PLAN=(
@@ -227,6 +229,7 @@ FAST_PLAN=(
   frontend-test
   repo-route-audit
   repo-terminology
+  repo-list-contract
 )
 
 if [ "$MODE" = fast ]; then

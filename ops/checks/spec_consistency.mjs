@@ -8,6 +8,12 @@
  *   - 两节都写明 0.3 的八条红线不接受例外；
  *   - 0.6 指明规则档与默认值档的例外按 0.2 的分档处理，不另立一套。
  *
+ * 票 169 的冗余收敛也在这里兜住（规范 0.6「同一件事只允许一个出处」、第 22 章）：
+ *   - 第 22 章 22.1 至 22.6 的每一项只写条款号与证据类型，不复述规则原文；
+ *   - 22 章引用的每个条款号在正文里都存在；
+ *   - 全文没有跨章重复的整句（同一句话在两章各写一遍即违规）；
+ *   - B1、B2、B4、B5、B8 的数值只在保留的那一节出现（8.1、15.3、17.4、4.4、2.4）。
+ *
  * 票 168 补的五个缺口分支也在这里兜住（D1 数据少时的表格、D2 等高与空洞、
  * D3/D19 空状态图标、D4 19.2 最小集、D9 色板槽数）：分支被删、被改成
  * 「如果有」这类可选写法，或者 DESIGN.md 的取值/例外登记没跟上，都在这里变红。
@@ -29,7 +35,8 @@ const TIER_REF = "规则档与默认值档的例外按 0.2 的分档处理";
 function section(text, heading, nextHeading) {
   const start = text.indexOf(heading);
   if (start < 0) throw new Error("规范里找不到小节：" + heading);
-  const end = nextHeading === null ? text.length : text.indexOf(nextHeading, start);
+  const end =
+    nextHeading === null ? text.length : text.indexOf(nextHeading, start);
   if (end < 0) throw new Error("规范里找不到小节结束标记：" + nextHeading);
   return text.slice(start, end);
 }
@@ -78,17 +85,233 @@ const gapChecks = [
   ["2.5 写明槽数由项目定", s25.includes("色板槽数由项目定")],
   ["2.5 写明超限合并规则", s25.includes("「其他」")],
   // 变更记录与项目登记
-  ["第 25 章登记第十一轮调整", ch25.includes("第十一轮调整（2026-12-15，票 168")],
+  [
+    "第 25 章登记第十一轮调整",
+    ch25.includes("第十一轮调整（2026-12-15，票 168"),
+  ],
   ["DESIGN.md 第 21 节登记 2.5 的槽数取值", design21.includes("2.5 色板槽数")],
   ["DESIGN.md 第 21 节登记 6.2 的少行口径", design21.includes("6.2 数据少时")],
   ["DESIGN.md 第 19 节登记表体空态例外", design19.includes("表体空态")],
   ["DESIGN.md 第 19 节登记填满模式表体例外", design19.includes("min-h-48")],
-  ["DESIGN.md 第 19 节登记并排卡片空洞例外", design19.includes("policies-tab.tsx")],
+  [
+    "DESIGN.md 第 19 节登记并排卡片空洞例外",
+    design19.includes("policies-tab.tsx"),
+  ],
   ["DESIGN.md 第 19 节登记面包屑内联例外", design19.includes("topbar.tsx")],
   ["DESIGN.md 第 19 节登记槽位取模例外", design19.includes("chart-theme.ts")],
 ];
 
+// —— 票 171：登记缺口逐条有归属、例外表五项齐全、决策记录范围与实际一致 ——
+const s10Start = design.indexOf("## 10. 表格与卡片");
+const design10 =
+  s10Start < 0
+    ? ""
+    : design.slice(s10Start, design.indexOf("## 11. 看板八卡", s10Start));
+const s22Start = design.indexOf("## 22. SPEC-REVIEW 登记缺口的归属");
+const s22 = s22Start < 0 ? "" : design.slice(s22Start);
+const decisions = readFileSync(join(repoRoot, "docs/DECISIONS.md"), "utf8");
+const adrCount = (decisions.match(/^## ADR-\d+ /gm) ?? []).length;
+
+/** 表格行拆成单元格：按未转义的竖线拆（表格里的 \| 是正文）。 */
+const isRule = (line) => cells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
+const cells = (line) =>
+  line
+    .split(/(?<!\\)\|/)
+    .slice(1, -1)
+    .map((cell) => cell.trim());
+
+/** 第 22 节的表格：| 编号 | 落点 | */
+const rows22 = s22
+  .split("\n")
+  .filter((line) => line.startsWith("| ") && !line.startsWith("| 编号") && !isRule(line))
+  .map(cells);
+
+/** 落点写成 §19 E-17 / §21.1 / §12（可带括号说明）。 */
+function pointerExists(pointer) {
+  const m = /^§(\d+(?:\.\d+)?)(?: (E-\d+))?/.exec(pointer);
+  if (!m) return false;
+  const head = m[1].includes(".") ? "### " + m[1] + " " : "## " + m[1] + ". ";
+  if (!design.includes(head)) return false;
+  if (m[2] && !design19.includes("| " + m[2] + " |")) return false;
+  return true;
+}
+
+const severityRows19 = design19
+  .split("\n")
+  .filter((line) => line.startsWith("| E-"))
+  .map(cells);
+
+const gapOwners = [
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
+  "F13",
+  "F14",
+  "F15",
+  "F16",
+  "I1",
+  "I2",
+  "I3",
+  "I4",
+];
+
+const registryChecks = [
+  [
+    "第 22 节列出 F1 至 F16 与 I1 至 I4 共 20 条",
+    gapOwners.every((id) => rows22.some(([key]) => key === id)),
+  ],
+  ["第 22 节没有多出的条目", rows22.length === gapOwners.length],
+  [
+    "第 22 节每条落点都指到存在的小节或例外编号",
+    rows22.length > 0 &&
+      rows22.every(([, to]) => {
+        const pointers = (to ?? "").match(/§\d+(?:\.\d+)?(?: E-\d+)?/g) ?? [];
+        return pointers.length > 0 && pointers.every(pointerExists);
+      }),
+  ],
+  ["第 19 节例外表有编号列", design19.includes("| 编号 | 位置 |")],
+  [
+    "第 19 节每条例外都有 E-编号",
+    severityRows19.length > 0 &&
+      severityRows19.every((row) => /^E-\d+$/.test(row[0] ?? "")),
+  ],
+  [
+    "第 19 节例外编号不重复",
+    new Set(severityRows19.map((row) => row[0])).size === severityRows19.length,
+  ],
+  [
+    "第 19 节每条例外五项齐全（位置、原因、负责人、日期、到期复查）",
+    severityRows19.length > 0 &&
+      severityRows19.every(
+        (row) =>
+          row.length === 6 && row.slice(1).every((cell) => cell.length > 0),
+      ),
+  ],
+  [
+    "决策记录首行的编号范围与实际条数一致",
+    adrCount > 0 &&
+      new RegExp("ADR-001(…|至)ADR-0" + String(adrCount).padStart(2, "0")).test(
+        decisions.split("\n")[0],
+      ),
+  ],
+  [
+    "README 与 DELIVERY 的决策记录范围与实际条数一致",
+    ["README.md", "docs/DELIVERY.md"].every((file) => {
+      const line = readFileSync(join(repoRoot, file), "utf8")
+        .split("\n")
+        .find((l) => /ADR-001 至 ADR-\d+/.test(l));
+      return (
+        line !== undefined &&
+        line.includes("ADR-001 至 ADR-0" + String(adrCount).padStart(2, "0"))
+      );
+    }),
+  ],
+  [
+    "DESIGN.md 21.1 写明指标卡 6 列封顶后允许随视口变宽",
+    design21.includes("指标卡维持 6 列封顶，允许随视口变宽"),
+  ],
+  [
+    "DESIGN.md 10 节不再用代码注释代替例外登记",
+    design10 !== "" &&
+      !design10.includes("代码注释里写明") &&
+      design10.includes("第 19 节"),
+  ],
+];
+
+checks.push(...registryChecks);
+
 checks.push(...gapChecks);
+
+// —— 票 169：冗余收敛（B1–B10，规范 0.6 与第 22 章）——
+const checklist = section(spec, "## 22. ", "### 22.7 ")
+  .split("\n")
+  .filter((line) => line.startsWith("- [ ] "));
+const INDEX_LINE = /^- \[ \] [\d.、\s]+：\s*[^。]*$/;
+
+// 章节号存在性：`## 5.` 或 `### 0.4 `
+const hasClause = (n) =>
+  new RegExp("^(?:## " + n.replace(/\./g, "\\.") + "\\.|### " + n.replace(/\./g, "\\.") + " )", "m").test(spec);
+const cited = [
+  ...new Set(
+    checklist
+      .flatMap((line) => line.replace(/^- \[ \] /, "").split("：")[0].match(/\d+(?:\.\d+)?/g) ?? []),
+  ),
+];
+
+// 第 25 章是变更记录，会原样引用历史写法，不参与计数。
+const body = spec.slice(0, spec.indexOf("## 25. "));
+const s33 = section(spec, "### 3.3 ", "### 3.4 ");
+const s44 = section(spec, "### 4.4 ", "## 5. ");
+const s07 = section(spec, "### 0.7 ", "### 0.8 ");
+const s151 = section(spec, "### 15.1 ", "### 15.2 ");
+const s201 = section(spec, "### 20.1 ", "### 20.2 ");
+const s202 = section(spec, "### 20.2 ", "### 20.3 ");
+const s32 = section(spec, "### 3.2 ", "### 3.3 ");
+
+const dedupChecks = [
+  ["22.1–22.6 的每一项只写条款号与证据类型", checklist.length > 0 && checklist.every((line) => INDEX_LINE.test(line))],
+  ["22 章引用的条款号都在正文里存在", cited.length > 0 && cited.every(hasClause)],
+  ["B1 点击预算只在 8.1", countOf(body, "4 次点击") === 1],
+  ["B2 热区数值不再用无空格的 24×24 / 44×44 复述", !body.includes("24×24") && !body.includes("44×44")],
+  ["B4 搜索防抖只在 17.4", countOf(body, "防抖 250 至 300ms") === 1],
+  ["B5 行长像素只在 4.4", countOf(body, "680") === 1 && s44.includes("680 至 760")],
+  ["B5 3.2 与 20.2 不写像素行长", !s32.includes("680") && !s202.includes("680")],
+  ["B6/B10 0.7 只指向 23.1 与 23.3", s07.includes("23.1") && s07.includes("23.3") && !s07.includes("token 与组件")],
+  ["B7 20.1 不重复通用取值", !/\d+px/.test(s201)],
+  ["B8 15.1 只指向 2.4", s151.includes("2.4") && !s151.includes("4.5:1")],
+];
+
+// 跨章重复的整句：同一句话在两张不同的章里各写一遍，就是两个出处。
+const duplicated = findCrossChapterDuplicates(spec);
+dedupChecks.push(["全文没有跨章重复的整句", duplicated.length === 0]);
+
+checks.push(...dedupChecks);
+if (duplicated.length > 0) {
+  for (const [sentence, places] of duplicated) console.log("重复：" + places.join("、") + " → " + sentence);
+}
+
+function countOf(text, needle) {
+  return text.split(needle).length - 1;
+}
+
+function findCrossChapterDuplicates(text) {
+  const seen = new Map();
+  let chapter = "";
+  let inFence = false;
+  let inLog = false;
+  for (const raw of text.split("\n")) {
+    if (raw.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    const heading = /^## (\d+)\./.exec(raw);
+    if (heading) {
+      chapter = heading[1];
+      inLog = chapter === "25";
+    }
+    if (inFence || inLog) continue;
+    const line = raw.trim();
+    if (line.length === 0 || line.startsWith("|")) continue;
+    for (const part of line.split(/[。；]/)) {
+      const sentence = part.trim().replace(/^[-*] /, "");
+      if (sentence.length < 16) continue;
+      if (!seen.has(sentence)) seen.set(sentence, new Set());
+      seen.get(sentence).add(chapter);
+    }
+  }
+  return [...seen.entries()]
+    .filter(([, chapters]) => chapters.size > 1)
+    .map(([sentence, chapters]) => [sentence, [...chapters]]);
+}
 
 const failed = checks.filter(([, ok]) => !ok);
 for (const [name, ok] of checks) console.log((ok ? "PASS " : "FAIL ") + name);

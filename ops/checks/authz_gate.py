@@ -4,7 +4,8 @@
 W10 ticket 49 (甲-6). The gate builds the real FastAPI app on a throwaway SQLite
 file, reads the published operation inventory (app.openapi()["paths"]), and sends
 one credential-free request to every operation under /api/. The only exemptions
-are the three paths the contract allows: login, logout and health.
+are the four paths the contract allows: login, logout, health and the credential-free
+login notice (票 150：登录页在拿到会话前要判断是否仍在用默认口令，只能读一个布尔).
 
 The gate also proves it can fail. After the real inventory passes it registers a
 new /api/ probe operation, exempts it from the session middleware the same way a
@@ -41,7 +42,12 @@ if str(API_SRC) not in sys.path:
 
 #: Exact paths that must keep working without a session (contract 甲-1/甲-6).
 WHITELIST = frozenset(
-    {"/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/health"}
+    {
+        "/api/v1/auth/login",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/login-notice",
+        "/api/v1/health",
+    }
 )
 
 #: Operations that appear in the OpenAPI path item; "parameters" and friends are not.

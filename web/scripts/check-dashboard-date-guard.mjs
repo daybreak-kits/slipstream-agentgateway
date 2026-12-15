@@ -121,9 +121,15 @@ check("logs 页：latency 查询接同一扇门，422 不再静默（可见错�
 
 check("看板默认近 24 小时，预设窗口与后端 resolve_range 同口径（ADR-057）", async () => {
   const dashboard = read("src/pages/dashboard.tsx");
+  // 票 152 起时间窗由 URL 参数承载，默认值单列成常量：断言直接盯常量与读取点，
+  // 不再绑 useState 形态（形态换过两次，绑形态的断言只是在描述实现）。
   expect(
-    /useState<TimeWindow>\(\{\s*kind: "range",\s*value: "24h"\s*\}\)/.test(dashboard),
-    "看板时间窗初值必须是近 24 小时（2026-12-09 维护者裁定），实际未命中",
+    /const DEFAULT_TIME_WINDOW: TimeWindow = \{\s*kind: "range",\s*value: "24h"\s*\}/.test(dashboard),
+    "看板默认时间窗常量必须是近 24 小时（2026-12-09 维护者裁定），实际未命中",
+  );
+  expect(
+    /readTimeWindow\(params,\s*DEFAULT_TIME_WINDOW\)/.test(dashboard),
+    "看板必须用 DEFAULT_TIME_WINDOW 作为 readTimeWindow 的兜底，不得另写一份初值",
   );
   const { timeWindowBounds, dayStartMs, hourStartMs } = await load("/src/components/time-range-picker/window.ts");
   const now = FIXED_NOW;

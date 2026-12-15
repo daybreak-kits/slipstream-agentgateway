@@ -395,6 +395,7 @@ export function GatewayPoliciesPage() {
           </>
         }
         confirmLabel="保存"
+        requireInput="下发"
         onConfirm={confirmSave}
       />
 

@@ -13,8 +13,16 @@ export interface SessionEndedEvent {
   code: string;
 }
 
+/**
+ * 失效原因（票 150）：后端 401 只有 UNAUTHORIZED 一个码，区分不了「过期」与
+ * 「在别处登录」；所以先说可能的原因，再说下一步，不假装确定。
+ */
 export const SESSION_ENDED_MESSAGE =
-  "登录状态已失效：可能已过期，或在其他设备登录后被顶下线。请重新登录。";
+  "登录状态已失效：可能是你的账号在别处登录后被顶下线，也可能是登录状态已过期。请重新登录。";
+
+/** 单会话策略（票 150）：登录页与顶栏用户菜单共用同一句，后端见 auth.create_session。 */
+export const SINGLE_SESSION_POLICY =
+  "同一账号只允许一处登录：在别处登录会把这里的登录顶下线。";
 
 let pending: SessionEndedEvent | null = null;
 const listeners = new Set<(event: SessionEndedEvent) => void>();
