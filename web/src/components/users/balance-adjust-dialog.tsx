@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 interface BalanceAdjustDialogProps {
@@ -22,7 +23,7 @@ interface BalanceAdjustDialogProps {
   pending: boolean;
   errorText: string | null;
   onClose: () => void;
-  onSubmit: (values: { deltaMicro: number; note: string }) => void;
+  onSubmit: (values: { deltaMicro: number; note: string; idempotencyKey: string }) => void;
 }
 
 /** 输入带符号金额（元），折成带符号 micro；非法输入回 null（$、¥ 前缀由 format 负责剥）。 */
@@ -51,12 +52,15 @@ export function BalanceAdjustDialog({
   const [delta, setDelta] = useState("");
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
+  /** 每次打开算新的一轮：同一个金额重开弹框是另一笔调整，不能复用上一轮的键。 */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setDelta("");
     setNote("");
     setTouched(false);
+    setRound((previous) => previous + 1);
   }, [open, userName]);
 
   const deltaMicro = parseSignedYuanToMicro(delta);
@@ -69,10 +73,13 @@ export function BalanceAdjustDialog({
     description: "调整余额弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
+  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
+  const idempotencyKey = useIdempotencyKey(round + "|" + deltaMicro + "|" + note.trim());
+
   const submit = () => {
     setTouched(true);
     if (deltaMicro === null || deltaMicro === 0) return;
-    onSubmit({ deltaMicro, note: note.trim() });
+    onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
   };
 
   return (

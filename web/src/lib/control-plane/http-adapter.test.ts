@@ -489,6 +489,43 @@ describe("用户域 HTTP adapter 的余额动作（票 63）", () => {
   });
 });
 
+describe("重要写的幂等键（票 172）", () => {
+  it("给了幂等键就随请求头发出，没给就不带这个头", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: 1 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const request = createHttpRequester({ baseUrl: "" });
+
+    await request({ method: "POST", path: "/api/v1/x", body: {}, idempotencyKey: "key-1" });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/x",
+      expect.objectContaining({
+        headers: { "Content-Type": "application/json", "Idempotency-Key": "key-1" },
+      }),
+    );
+
+    await request({ method: "POST", path: "/api/v1/x", body: {} });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/x",
+      expect.objectContaining({ headers: { "Content-Type": "application/json" } }),
+    );
+  });
+
+  it("充值、调整与重置密钥把键透传给传输层", async () => {
+    const { calls, request } = capture({ balance_after_micro: 1, id: "k", key: "sk-x", note: "" });
+    const users = createHttpUsers(request);
+    await users.topup("u1", { amount_micro: 1 }, "topup-key");
+    await users.adjust("u1", { delta_micro: -1 }, "adjust-key");
+    const keys = createHttpClientKeys(request);
+    await keys.rotate("k1", "rotate-key");
+
+    expect(calls.map((call) => call.idempotencyKey)).toEqual([
+      "topup-key",
+      "adjust-key",
+      "rotate-key",
+    ]);
+  });
+});
+
 describe("配置版本 HTTP adapter 的路径与载荷（票 61）", () => {
   it("列表的触发原因筛选走后端查询串", async () => {
     const { calls, request } = capture({

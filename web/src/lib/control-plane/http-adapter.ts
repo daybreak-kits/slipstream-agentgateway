@@ -158,6 +158,8 @@ export interface HttpRequest {
   path: string;
   body?: unknown;
   options?: OperationOptions;
+  /** 票 172：重要写的幂等键，随请求头发给后端，重复提交只生效一次。 */
+  idempotencyKey?: string;
 }
 
 /**
@@ -230,7 +232,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
    * Playground 页面自己提示「生成失败」，transport 不再重复 toast/跳登录。
    */
   async function send(
-    { method, path, body, options: opts }: HttpRequest,
+    { method, path, body, options: opts, idempotencyKey }: HttpRequest,
     feedback: boolean,
   ): Promise<Response> {
     const isQuery = method === "GET";
@@ -256,7 +258,9 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
         signal: controller.signal,
         // httpOnly 会话 cookie 是唯一凭据；跨端口 Vite 源需要 include。
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: idempotencyKey
+          ? { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey }
+          : { "Content-Type": "application/json" },
       });
     } catch (error) {
       if (external?.aborted) throw error; // 外部取消（切区间/换页）：静默，由调用方处理
@@ -925,8 +929,13 @@ export function createHttpClientKeys(request: HttpRequester): ClientKeysOperatio
       }),
     setStatus: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id) + "/status", body }),
     rename: (id, body) => request<ApiKey>({ method: "PATCH", path: one(id), body }),
-    rotate: (id) =>
-      request<ApiKeyRotatedOut>({ method: "POST", path: one(id) + "/rotate", body: {} }),
+    rotate: (id, idempotencyKey) =>
+      request<ApiKeyRotatedOut>({
+        method: "POST",
+        path: one(id) + "/rotate",
+        body: {},
+        idempotencyKey,
+      }),
     remove: (id) => request<void>({ method: "DELETE", path: one(id) }),
     reveal: (id) =>
       request<ApiKeyRevealedOut>({ method: "POST", path: one(id) + "/reveal", body: {} }),
@@ -968,15 +977,26 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
     setPassword: (id, body) =>
       request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
-    topup: (id, body) =>
-      request<BalanceResult>({ method: "POST", path: one(id) + "/balance", body }),
-    adjust: (id, body) =>
-      request<BalanceResult>({ method: "POST", path: one(id) + "/balance/adjust", body }),
-    refund: (id, body) =>
+    topup: (id, body, idempotencyKey) =>
+      request<BalanceResult>({
+        method: "POST",
+        path: one(id) + "/balance",
+        body,
+        idempotencyKey,
+      }),
+    adjust: (id, body, idempotencyKey) =>
+      request<BalanceResult>({
+        method: "POST",
+        path: one(id) + "/balance/adjust",
+        body,
+        idempotencyKey,
+      }),
+    refund: (id, body, idempotencyKey) =>
       request<BalanceResult>({
         method: "POST",
         path: one(id) + "/balance/refund",
         body: { ...body, user_id: id },
+        idempotencyKey,
       }),
     ledger: async (id, query, options) => {
       // 票 54：流水只有一份账本 GET /api/v1/ledger，按 user_id 过滤（旧的
