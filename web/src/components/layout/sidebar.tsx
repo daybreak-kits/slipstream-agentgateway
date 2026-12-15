@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { permissionAllows } from "@/routes";
 import { visibleNavSections } from "./nav-items";
 
 const APP_VERSION = "v0.1.0";
@@ -88,8 +89,8 @@ export function Sidebar({
               <ul className="space-y-0.5">
                 {section.items.map((item) => {
                   // 二级导航：父项被激活（点击运营设置）后，子项在左侧展开。
-                  const children = (item.children ?? []).filter(
-                    (child) => child.permission === undefined || can(child.permission),
+                  const children = (item.children ?? []).filter((child) =>
+                    permissionAllows(child.permission, can),
                   );
                   const expanded =
                     !collapsed &&

@@ -18,6 +18,18 @@
       "path": "/api/v1/auth/me",
       "reason": "界面已改走启动接口 GET /api/v1/bootstrap（票 66），这条路只剩运维冒烟 smoke_api.py、浏览器验收 acceptance_browser.mjs 与后端集成测试在探测会话；PATCH /api/v1/auth/me（改显示名）仍在用，所以路径保留。",
       "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/policies",
+      "reason": "恢复默认策略：票 159 移除了网关策略页签的「恢复默认」入口（审计要求界面不再提供一键重置），适配器同时删掉 resetPolicies；后端保留该操作供 API 与脚本按文档契约调用（docs/api-contract.md 与 api/tests/integration/test_policies_api.py 覆盖）。",
+      "consumer": "API 调用方与脚本（界面入口已随票 159 移除）"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/guardrails",
+      "reason": "恢复默认护栏：同上，票 159 移除了界面「恢复默认」入口并删掉 resetGuardrails；后端契约与集成测试仍在，保留供 API 调用。",
+      "consumer": "API 调用方与脚本（界面入口已随票 159 移除）"
     }
   ]
 }

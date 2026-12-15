@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -167,18 +168,25 @@ describe("系统状态分区（票 60 乙-4）", () => {
     expect(html).toContain("展开最近运行");
   });
 
-  it("最近一次下发显示操作人与结果", () => {
+  it("最近一次下发显示操作人与结果，并给出配置版本入口（票 155）", () => {
     const html = renderToStaticMarkup(
-      createElement(RecentApplySection, {
-        revision,
-        canRead: true,
-        lastApplyConfirmed: true,
-      }),
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(RecentApplySection, {
+          revision,
+          canRead: true,
+          lastApplyConfirmed: true,
+        }),
+      ),
     );
     expect(html).toContain("ops-admin");
     expect(html).toContain("人工");
     expect(html).toContain("已生效");
     expect(html).toContain("基座网关已确认");
+    // 入口与顶栏徽章同一个去处：网关策略的配置版本页签。
+    expect(html).toContain('href="/gateway-policies?tab=revisions"');
+    expect(html).toContain("查看配置版本历史");
   });
 
   it("尝试链从未收到时显示「还没收到过」，收到后显示时间", () => {

@@ -68,6 +68,7 @@ import type {
   CreatedUser,
   DeleteUserResult,
   PasswordSetResult,
+  UserBatchResult,
   UsersOperations,
 } from "./operations/users";
 import type { AdminIdentity, AuthOperations, LoginOutcome } from "./operations/auth";
@@ -127,7 +128,6 @@ import type {
 import type {
   ClientKeyFilterCountsQuery,
   FilterCounts,
-  LogFilterCountsQuery,
   PublicModelFilterCountsQuery,
   UpstreamFilterCountsQuery,
   UpstreamModelFilterCountsQuery,
@@ -952,6 +952,16 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
+    // 票 154：批量启停/充值一支（users:update），批量删除另一支（users:delete）——
+    // 两个端点分开是因为权限不同，权限列在契约总表里要各写各的。
+    batch: (body) =>
+      request<UserBatchResult>({ method: "PATCH", path: "/api/v1/users/batch", body }),
+    batchDelete: (ids) =>
+      request<UserBatchResult>({
+        method: "POST",
+        path: "/api/v1/users/batch-delete",
+        body: { ids },
+      }),
     setPassword: (id, body) =>
       request<PasswordSetResult>({ method: "PUT", path: one(id) + "/password", body }),
     topup: (id, body) =>
@@ -1000,17 +1010,8 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
         path: base + "?" + params.toString(),
         options,
       });
-      return unwrapList(payload);
-    },
-    filterCounts: (query: LogFilterCountsQuery, options) => {
-      const params = new URLSearchParams({ query: query.query });
-      if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
-      if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
-      return request<FilterCounts>({
-        method: "GET",
-        path: base + "/filter-counts?" + params.toString(),
-        options,
-      });
+      // 计数随列表返回（票 147）：unwrapList 只保留列表四字段，这里把状态计数带上。
+      return { ...unwrapList(payload), filter_counts: payload.filter_counts };
     },
     authFailures: async (query: AuthFailureListQuery, options) => {
       const params = new URLSearchParams({
@@ -1104,7 +1105,8 @@ export function createHttpPlayground(request: HttpRequester): PlaygroundOperatio
         method: "POST",
         path: "/api/v1/playground/stream",
         body: chatRequest,
-        // 流式请求不设总超时（模型可能思考很久），取消由调用方 signal 控制。
+        // 流式请求不设总超时（模型可能思考很久）：首字节/空闲超时由调用方在
+        // lib/chat/send-turn 里用 signal 控制（票 173），这里只管取消。
         options: { signal: options?.signal, timeoutMs: options?.timeoutMs ?? 0 },
       });
       return responseTextChunks(response);
