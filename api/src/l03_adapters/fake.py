@@ -21,7 +21,7 @@ from typing import Any
 
 from l01_core.timeutil import now_ms
 from l02_domain.ir import GatewayIR, TransformsSpec
-from l02_domain.models import RequestAttempt, UsageEvent
+from l02_domain.models import UsageEvent
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.sample_replay import replay_transform_sample
 from l03_adapters.spi import (
@@ -339,12 +339,3 @@ class FakeAdapter:
             request_prompt_json=request_prompt_json,
             response_completion_json=response_completion_json,
         )
-
-    def seed_usage(self, events: Sequence[UsageEvent]) -> None:
-        self._usage_events = tuple(events)
-
-    def emit_attempts(self, attempts: Sequence[RequestAttempt]) -> int:
-        """Test seam: hand normalized attempts to the attached sink (if any)."""
-        if self._telemetry_sink is None:
-            return 0
-        return int(self._telemetry_sink(attempts))

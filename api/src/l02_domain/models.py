@@ -46,76 +46,6 @@ class ModelType(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class Upstream:
-    id: str
-    name: str
-    base_url: str
-    api_style: str
-    alias: str = ""
-    api_key_ciphertext: str = ""
-    transforms_json: str = ""
-    max_buffer_bytes: int = 2097152
-    enabled: bool = True
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class UpstreamModel:
-    """Prices live on the upstream model row (input/output/cache + markup), not here."""
-
-    id: str
-    upstream_id: str
-    name: str
-    model_type: str
-    enabled: bool = True
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class PublicModel:
-    """Alias layer only: never auto-exposed from upstream model names."""
-
-    id: str
-    name: str
-    enabled: bool = True
-    note: str = ""
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class ModelTarget:
-    id: str
-    public_model_id: str
-    upstream_model_id: str
-    priority: int
-    enabled: bool = True
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class User:
-    id: str
-    name: str
-    balance_micro: int = 0
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class AvailabilityRule:
-    """One unavailability measure over a scope (ADR-004: single table, two kinds)."""
-
-    id: str
-    kind: str
-    scope: str
-    scope_id: str
-    recurrence: str | None = None
-    expires_at_ms: int | None = None
-    schedule_json: str | None = None
-    note: str = ""
-    created_at_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class UsageAttemptFact:
     """One upstream try recovered from the AG 1.8 access log (upstreamCalls).
 
@@ -237,20 +167,3 @@ class RuntimeInfo:
     def unavailable(cls) -> RuntimeInfo:
         """The SPI default: 无法确认（管理接口关掉，或驱动不提供探测）。"""
         return cls()
-
-
-@dataclass(frozen=True, slots=True)
-class LedgerEntry:
-    """One balance delta (charge|topup|refund|adjust) with the post-entry balance."""
-
-    id: str
-    user_id: str
-    kind: str
-    delta_micro: int
-    balance_after_micro: int
-    currency: str = "USD"
-    ref_type: str = ""
-    ref_id: str | None = None
-    note: str = ""
-    created_by: str = ""
-    created_at_ms: int = 0

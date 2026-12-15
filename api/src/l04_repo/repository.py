@@ -49,10 +49,6 @@ class CrudRepository(Generic[T]):
     def get(self, session: Session, entity_id: str) -> T | None:
         return session.get(self._orm_class, entity_id)
 
-    def list_all(self, session: Session, *, limit: int = 200, offset: int = 0) -> list[T]:
-        stmt = select(self._orm_class).limit(limit).offset(offset)
-        return list(session.scalars(stmt).all())
-
     def add(self, session: Session, obj: T) -> T:
         session.add(obj)
         session.flush()
@@ -61,12 +57,6 @@ class CrudRepository(Generic[T]):
     def delete(self, session: Session, obj: T) -> None:
         session.delete(obj)
         session.flush()
-
-    def set_fields(self, obj: T, fields: dict[str, Any]) -> T:
-        """Apply a whitelist-checked field dict; callers own validation."""
-        for key, value in fields.items():
-            setattr(obj, key, value)
-        return obj
 
     def count(self, session: Session) -> int:
         return len(list(session.scalars(select(self._orm_class)).all()))
@@ -128,4 +118,3 @@ USER_REPO: CrudRepository[UserORM] = CrudRepository(UserORM)
 AVAILABILITY_REPO: CrudRepository[AvailabilityRuleORM] = CrudRepository(AvailabilityRuleORM)
 REVISION_REPO: CrudRepository[ConfigRevisionORM] = CrudRepository(ConfigRevisionORM)
 AUDIT_REPO: CrudRepository[AuditLogORM] = CrudRepository(AuditLogORM)
-JOB_REPO: CrudRepository[JobORM] = CrudRepository(JobORM)
