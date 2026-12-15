@@ -22,6 +22,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { queryOptions } from "@/lib/query-options";
 import { loadPublicModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { typeaheadQuery } from "@/lib/async-options";
+import { useSetDetailTitle } from "@/lib/detail-title";
 import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
@@ -73,6 +74,8 @@ export function PublicModelEditor({ id }: { id: string }) {
     ...(isNew ? {} : queryOptions.poll("standard", "detail")),
   });
   const model = isNew ? NEW_PUBLIC_MODEL : (q.data ?? null);
+  // 票 155：顶栏标题跟随当前详情（「公开模型 · 名称」），新建态不跟。
+  useSetDetailTitle(isNew ? null : (model?.name ?? null));
   // 成员候选改为服务端搜索（票 53）：每次 25 条、可翻下一页，不再一次取 200 条。
   const loadCandidates = async ({ query, offset, pageSize, signal }: AsyncComboboxLoadArgs) =>
     controlPlane.models.listUpstreamModels(

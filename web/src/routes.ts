@@ -14,6 +14,30 @@
  * 新增页面 = 这里加一条 + app.tsx 的 PAGE_MODULES 加一个 loader（tsc 强制）+ nav-items 无需改。
  */
 
+/**
+ * 权限表达：一个键，或一组键（任一满足即通过）。
+ *
+ * 票 155：模型管理页的页签权限本来就是「公开模型读或上游模型读」，
+ * 路由与侧栏却只认公开模型读，只有上游模型读的账号进不了页面。
+ * 这里把「任一满足」做成一种可传的类型，路由、侧栏与命令面板共用同一判定。
+ */
+export type PermissionSpec = string | readonly string[];
+
+/** 权限判定的唯一实现：缺省放行；字符串按键判，数组任一满足即放行。 */
+export function permissionAllows(
+  spec: PermissionSpec | undefined,
+  can: (permission: string) => boolean,
+): boolean {
+  if (spec === undefined) return true;
+  if (typeof spec === "string") return can(spec);
+  return spec.some((permission) => can(permission));
+}
+
+/** 权限的展示写法（守卫的「没有访问权限」提示用）。 */
+export function permissionText(spec: PermissionSpec): string {
+  return typeof spec === "string" ? spec : spec.join(" 或 ");
+}
+
 /** 侧栏图标名（nav-items.ts 的 NAV_ICONS 必须几何级覆盖）。 */
 export type NavIconName =
   | "FlaskConical"
@@ -75,8 +99,8 @@ export interface NavPlacement {
   label?: string;
   /** 导航指向的路径；参数化路由（/ops-settings/:section）指向父路径 /ops-settings */
   path?: string;
-  /** 侧栏可见所需权限；缺省表示登录即可见 */
-  permission?: string;
+  /** 侧栏可见所需权限（可传多个键，任一满足即显示）；缺省表示登录即可见 */
+  permission?: PermissionSpec;
   /** 同组内排序（升序） */
   order: number;
 }
@@ -91,8 +115,8 @@ export interface RouteDef {
   component: string;
   /** 固定 props（旧入口重定向页的 section） */
   props?: Record<string, string>;
-  /** 路由级权限守卫（RequirePermission）；缺省不守，后端仍是最终裁决者 */
-  permission?: string;
+  /** 路由级权限守卫（RequirePermission）：一个键或一组键，任一满足即放行；缺省不守，后端仍是最终裁决者 */
+  permission?: PermissionSpec;
   /** 页面标题：导航文案 / 页头 / 审计标签的默认值 */
   title: string;
   nav?: NavPlacement;
@@ -178,8 +202,14 @@ export const ROUTES: RouteDef[] = [
     page: "models",
     component: "ModelsPage",
     title: "模型管理",
-    permission: "public_models:read",
-    nav: { section: "配置", icon: "Layers", order: 2, permission: "public_models:read" },
+    // 票 155：路由与侧栏跟着页签走——公开模型读或上游模型读任一满足即可进页面。
+    permission: ["public_models:read", "upstream_models:read"],
+    nav: {
+      section: "配置",
+      icon: "Layers",
+      order: 2,
+      permission: ["public_models:read", "upstream_models:read"],
+    },
     // W11 票82：公开模型排第一并成为默认页签（最常用），旧书签 ?tab=upstream / ?tab=pricing 继续可用。
     tabs: [
       { key: "public", label: "公开模型", permission: "public_models:read" },
@@ -187,7 +217,7 @@ export const ROUTES: RouteDef[] = [
       // 价目看的是同一批上游模型行（W2 起价目就在上游模型行上），没有上游模型读权限就看不到。
       { key: "pricing", label: "价目", permission: "upstream_models:read" },
     ],
-    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型",
+    note: "ticket 10：上游模型 / 公开模型两个 Tab；W10 票44 客户只渲染公开模型页签（售价随公开模型读）；W10 票62 价目并入第三个页签（?tab=pricing）；W11 票82 顺序改为 公开模型 → 上游模型 → 价目，默认公开模型；票155 路由与侧栏改为任一模型读权限即可进页面（默认页签随权限落到第一个可见项）",
   },
   {
     path: "/models/public/:id",

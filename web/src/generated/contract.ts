@@ -138,6 +138,9 @@ export interface AuditLogOut {
   id: string;
   actor: string;
   action: string;
+  action_label: string;
+  target_name: string;
+  actor_name: string;
   category: string;
   target: string;
   detail: string;
@@ -774,6 +777,14 @@ export interface LogItemOut {
   estimate: boolean;
 }
 
+export interface LogListEnvelope {
+  items: LogItemOut[];
+  total: number;
+  total_capped: boolean;
+  next_offset: number | null;
+  filter_counts: FilterCountsOut;
+}
+
 export interface LogPayloadOut {
   event_id: string;
   request_prompt_json: string;
@@ -998,6 +1009,11 @@ export interface MySpendOut {
   series: SpendPointOut[];
   by_user: SpendDimensionOut[];
   by_model: SpendDimensionOut[];
+}
+
+export interface NotificationCountOut {
+  unread_count: number;
+  unread_ids: string[];
 }
 
 export interface NotificationListOut {
@@ -2079,6 +2095,24 @@ export interface UsagePullResultOut {
   pulled_at: string;
   last_success_at_ms: number;
   last_success_at: string;
+}
+
+export interface UserBatchResultOut {
+  action: string;
+  changed: string[];
+  missing: string[];
+  failed: BatchFailureOut[];
+}
+
+export interface UserBulk {
+  ids: string[];
+  action: string;
+  amount_micro?: number | null;
+  note?: string | null;
+}
+
+export interface UserBulkDelete {
+  ids: string[];
 }
 
 export interface UserCreate {

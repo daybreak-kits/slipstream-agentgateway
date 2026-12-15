@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 import { queryOptions } from "@/lib/query-options";
@@ -36,8 +36,10 @@ import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
+import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
@@ -58,6 +60,35 @@ const STATUS_FILTER_VALUES: readonly string[] = STATUS_OPTIONS.map((option) => o
 const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
 
+/** 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
+ * 纯函数提到模块级：列定义要挂 useMemo，不能把每次渲染新建的闭包塞进依赖（票 148）。 */
+function priceCell(row: UpstreamModel) {
+  const unpriced =
+    (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
+  return (
+    <div className="space-y-0.5 text-2sm tnum">
+      {unpriced ? (
+        <div className="text-faint">未设置</div>
+      ) : (
+        <div
+          className="whitespace-nowrap"
+          title={
+            "入 " +
+            fmtPricePerM(row.cost_input_per_1m) +
+            " / 出 " +
+            fmtPricePerM(row.cost_output_per_1m)
+          }
+        >
+          {fmtPricePerM(row.cost_input_per_1m)} / {fmtPricePerM(row.cost_output_per_1m)}
+        </div>
+      )}
+      <div className="whitespace-nowrap text-2xs text-faint">
+        倍率 {fmtMarkup(row.markup)} · 缓存 {fmtPricePerM(row.cache_read_per_1m)}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- 上游模型 Tab
 
 export interface UpstreamModelsTabProps {
@@ -77,7 +108,11 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const batch = useBatchMutation("upstream");
   const publicState = usePublicStateMutation();
   const rulesQuery = useAvailabilityRulesQuery(can("availability:read"));
-  const periodicRules = periodicByRow(rulesQuery.data, "upstream_model");
+  // 周期规则按行索引（票 148）：列定义的依赖要稳定，不能每次渲染新建 Map。
+  const periodicRules = useMemo(
+    () => periodicByRow(rulesQuery.data, "upstream_model"),
+    [rulesQuery.data],
+  );
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除上游模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
@@ -94,6 +129,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const typeValue = listState.filters.type;
   const status = listState.filters.status;
   const { offset, pageSize, sort } = listState;
+  /** 命令面板的定位参数（票 153）：地址带 ?focus=<id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const sortParam = serverSortParam(sort);
   // 状态命中数（票 103）：后端按状态分组、保留关键词与类型；与列表分开请求，不阻塞列表。
   const statusCounts = useFilterCounts({
@@ -127,13 +164,18 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   });
   // 票 83：「公开状态」只看公开模型写权限——它与上游模型/渠道的启用互相独立，
   // 未启用只让切换置灰，不影响其它能力。
-  const upstreamEnabledById = new Map(
-    (qUpstreams.data ?? []).map((row) => [row.id, row.enabled] as const),
+  // 两者都进列定义依赖：引用一稳，列定义才不会每 30 秒轮询重建一次。
+  const upstreamEnabledById = useMemo(
+    () => new Map((qUpstreams.data ?? []).map((row) => [row.id, row.enabled] as const)),
+    [qUpstreams.data],
   );
-  const publicStateContext: PublicStateContext = {
-    canWrite: canPublicState,
-    upstreamEnabled: (upstreamId) => upstreamEnabledById.get(upstreamId) ?? false,
-  };
+  const publicStateContext = useMemo<PublicStateContext>(
+    () => ({
+      canWrite: canPublicState,
+      upstreamEnabled: (upstreamId: string) => upstreamEnabledById.get(upstreamId) ?? false,
+    }),
+    [canPublicState, upstreamEnabledById],
+  );
   const [drawer, setDrawer] = useState<{ open: boolean; initial: UpstreamModel | null }>({
     open: false,
     initial: null,
@@ -154,15 +196,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
-  const toggleRow = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
     onSuccess: () => {
@@ -211,219 +244,231 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     ...queryOptions.detail(),
   });
 
-  // 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
-  const priceCell = (row: UpstreamModel) => {
-    const unpriced =
-      (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
-    return (
-      <div className="space-y-0.5 text-2sm tnum">
-        {unpriced ? (
-          <div className="text-faint">未设置</div>
-        ) : (
-          <div
-            className="whitespace-nowrap"
-            title={
-              "入 " +
-              fmtPricePerM(row.cost_input_per_1m) +
-              " / 出 " +
-              fmtPricePerM(row.cost_output_per_1m)
-            }
-          >
-            {fmtPricePerM(row.cost_input_per_1m)} / {fmtPricePerM(row.cost_output_per_1m)}
-          </div>
-        )}
-        <div className="whitespace-nowrap text-2xs text-faint">
-          倍率 {fmtMarkup(row.markup)} · 缓存 {fmtPricePerM(row.cache_read_per_1m)}
-        </div>
-      </div>
-    );
-  };
-
-  const selectColumn: ModelColumn<UpstreamModel> = {
-    key: "select",
-    label: "选择",
-    hideable: false,
-    // W8 t03：固定布局下改由 width 声明列宽（w-10 在 table-fixed 下不生效）。
-    width: "2.5rem",
-    header: (
-      <Checkbox
-        checked={allSelected ? true : someSelected ? "indeterminate" : false}
-        onCheckedChange={() => toggleAll()}
-        aria-label="全选当前列表"
-      />
-    ),
-    cell: (row) => (
-      <Checkbox
-        checked={selected.has(row.id)}
-        onCheckedChange={() => toggleRow(row.id)}
-        aria-label={"选择 " + row.name}
-      />
-    ),
-  };
-
-  const columns: ModelColumn<UpstreamModel>[] = [
-    ...(canWrite ? [selectColumn] : []),
-    {
-      key: "name",
-      label: "模型 / 上游",
-      sortable: true,
-      // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
-      sticky: "left",
-      width: "13rem",
-      cell: (row) => {
-        const periodic = periodicRules.get(row.id);
-        return (
-          <div>
-            {/* W7 t10：状态列删除后，状态由「行底色 + 操作文案 + 名字旁图标」表达；
-                图标只在非正常状态出现（normal 不出图标也不留占位）。 */}
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span
-                className="tnum min-w-0 max-w-56 truncate font-medium text-title"
-                title={row.name}
-              >
-                {row.name}
-              </span>
-              <StatusIcon
-                kind={modelStatusKind(row)}
-                cooldownUntilMs={coolingUntil(row)}
-                schedule={periodic ? ruleSummary(periodic) : undefined}
-              />
-            </div>
-            <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
-          </div>
-        );
-      },
-    },
-    {
-      key: "type",
-      label: "类型 / 来源",
-      width: "9rem",
-      cell: (row) => (
-        <div className="space-y-1">
-          <Badge tone="info">{row.model_type}</Badge>
-          <div className="text-2xs text-faint">
-            {TYPE_SOURCE_LABELS[asModelTypeSource(row.model_type_source)]}
-          </div>
-          {isImageType(row.model_type) ? (
-            <div className="text-2xs text-warning-text">AG 不记词元，无法计费</div>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: "public",
-      label: "公开状态",
-      width: "11rem",
-      // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
-      cell: (row) => (
-        <PublicStateCell
-          row={row}
-          context={publicStateContext}
-          pending={publicState.isPending}
-          onToggle={(request) => publicState.mutate(request)}
+  // 列定义挂在 useMemo 上（票 148）：ModelsTable 拿 columns 当依赖算可见列，
+  // 每次渲染新建数组会连带整表列设置重算。依赖全是稳定的：权限、勾选、周期规则、
+  // 公开状态上下文与行内动作（mutate 引用由 react-query 保证稳定）。
+  const columns = useMemo<ModelColumn<UpstreamModel>[]>(() => {
+    const toggleRow = (id: string) => {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    };
+    const toggleAll = () =>
+      setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+    const selectColumn: ModelColumn<UpstreamModel> = {
+      key: "select",
+      label: "选择",
+      hideable: false,
+      // W8 t03：固定布局下改由 width 声明列宽（w-10 在 table-fixed 下不生效）。
+      width: "2.5rem",
+      header: (
+        <Checkbox
+          checked={allSelected ? true : someSelected ? "indeterminate" : false}
+          onCheckedChange={() => toggleAll()}
+          aria-label="全选当前列表"
         />
       ),
-    },
-    ...(canCost
-      ? [
-          {
-            key: "price",
-            label: "价格（入 / 出）",
-            width: "11rem",
-            numeric: true,
-            className: "whitespace-nowrap",
-            cell: priceCell,
-          } as ModelColumn<UpstreamModel>,
-        ]
-      : []),
-    {
-      key: "params",
-      label: "参数",
-      width: "12rem",
-      // W7 t09：列里只留输入/输出上限；模态、能力、思考档位进悬浮详情。
-      cell: (row) => <ModelParamsCell row={row} />,
-    },
-    {
-      key: "targets",
-      label: "被引用",
-      width: "4.5rem",
-      numeric: true,
-      cell: (row) => <span className="text-2sm">{fmtInt(row.target_count ?? 0)}</span>,
-    },
-    ...(canWrite
-      ? [
-          {
-            key: "actions",
-            label: "操作",
-            // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
-            sticky: "right",
-            hideable: false,
-            // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
-            cell: (row: UpstreamModel) => (
-              <div className="flex gap-1">
-                <ActionButton
-                  action="edit"
-                  size="sm"
-                  onClick={() => setDrawer({ open: true, initial: row })}
+      cell: (row) => (
+        <Checkbox
+          checked={selected.has(row.id)}
+          onCheckedChange={() => toggleRow(row.id)}
+          aria-label={"选择 " + row.name}
+        />
+      ),
+    };
+
+    return [
+      ...(canWrite ? [selectColumn] : []),
+      {
+        key: "name",
+        label: "模型 / 上游",
+        sortable: true,
+        // 规范 6.7：标识列冻结在最左，横向滚动时始终可见。
+        sticky: "left",
+        width: "13rem",
+        cell: (row) => {
+          const periodic = periodicRules.get(row.id);
+          return (
+            <div>
+              {/* W7 t10：状态列删除后，状态由「行底色 + 操作文案 + 名字旁图标」表达；
+                图标只在非正常状态出现（normal 不出图标也不留占位）。 */}
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className="tnum min-w-0 max-w-56 truncate font-medium text-title"
+                  title={row.name}
                 >
-                  编辑
-                </ActionButton>
-                {row.enabled ? (
-                  <ActionButton
-                    action="disable"
-                    size="sm"
-                    onClick={() =>
-                      availability.mutate({
-                        id: row.id,
-                        action: "disable",
-                        ...(row.version !== undefined ? { version: row.version } : {}),
-                      })
-                    }
-                  >
-                    关闭
-                  </ActionButton>
-                ) : (
-                  <ActionButton
-                    action="enable"
-                    size="sm"
-                    onClick={() =>
-                      availability.mutate({
-                        id: row.id,
-                        action: "enable",
-                        ...(row.version !== undefined ? { version: row.version } : {}),
-                      })
-                    }
-                  >
-                    启用
-                  </ActionButton>
-                )}
-                {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
+                  {row.name}
+                </span>
+                <StatusIcon
+                  kind={modelStatusKind(row)}
+                  cooldownUntilMs={coolingUntil(row)}
+                  schedule={periodic ? ruleSummary(periodic) : undefined}
+                />
+              </div>
+              <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
+            </div>
+          );
+        },
+      },
+      {
+        key: "type",
+        label: "类型 / 来源",
+        width: "9rem",
+        cell: (row) => (
+          <div className="space-y-1">
+            <Badge tone="info">{row.model_type}</Badge>
+            <div className="text-2xs text-faint">
+              {TYPE_SOURCE_LABELS[asModelTypeSource(row.model_type_source)]}
+            </div>
+            {isImageType(row.model_type) ? (
+              <div className="text-2xs text-warning-text">AG 不记词元，无法计费</div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: "public",
+        label: "公开状态",
+        width: "11rem",
+        // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
+        cell: (row) => (
+          <PublicStateCell
+            row={row}
+            context={publicStateContext}
+            pending={publicState.isPending}
+            onToggle={(request) => publicState.mutate(request)}
+          />
+        ),
+      },
+      ...(canCost
+        ? [
+            {
+              key: "price",
+              label: "价格（入 / 出）",
+              width: "11rem",
+              numeric: true,
+              className: "whitespace-nowrap",
+              cell: priceCell,
+            } as ModelColumn<UpstreamModel>,
+          ]
+        : []),
+      {
+        key: "params",
+        label: "参数",
+        width: "12rem",
+        // W7 t09：列里只留输入/输出上限；模态、能力、思考档位进悬浮详情。
+        cell: (row) => <ModelParamsCell row={row} />,
+      },
+      {
+        key: "targets",
+        label: "被引用",
+        width: "4.5rem",
+        numeric: true,
+        cell: (row) => <span className="text-2sm">{fmtInt(row.target_count ?? 0)}</span>,
+      },
+      ...(canWrite
+        ? [
+            {
+              key: "actions",
+              label: "操作",
+              // 操作列 = 最后一列 + 尾部冻结（W5 D1）：sticky 由 lib/table-columns 同时上 th 与 td。
+              sticky: "right",
+              hideable: false,
+              // 最多 5 个 dense 操作按钮（编辑/关闭|启用/解除/删除/周期），列宽按按钮数固定。
+              cell: (row: UpstreamModel) => {
+                // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
+                const deleting = del.isPending && del.variables === row.id;
+                return (
+                  <div className="flex gap-1">
+                    <ActionButton
+                      action="edit"
+                      size="sm"
+                      onClick={() => setDrawer({ open: true, initial: row })}
+                    >
+                      编辑
+                    </ActionButton>
+                    {row.enabled ? (
+                      <ActionButton
+                        action="disable"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "disable",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        关闭
+                      </ActionButton>
+                    ) : (
+                      <ActionButton
+                        action="enable"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "enable",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        启用
+                      </ActionButton>
+                    )}
+                    {/* ADR-025 + ticket 02：冷却中行内只保留一个「解除」（不再同时出现「冷却」），
               单次规则删除；命中周期窗口时后端只跳过本窗口并保留周期规则。
               ticket 11：设置冷却收进编辑抽屉，行内只保留「解除」快捷入口。 */}
-                {isCooling(row) ? (
-                  <ActionButton
-                    action="releaseCooldown"
-                    size="sm"
-                    onClick={() =>
-                      availability.mutate({
-                        id: row.id,
-                        action: "release",
-                        ...(row.version !== undefined ? { version: row.version } : {}),
-                      })
-                    }
-                  >
-                    解除
-                  </ActionButton>
-                ) : null}
-                <ActionButton action="delete" size="sm" onClick={() => del.mutate(row.id)}>
-                  删除
-                </ActionButton>
-              </div>
-            ),
-          } as ModelColumn<UpstreamModel>,
-        ]
-      : []),
-  ];
+                    {isCooling(row) ? (
+                      <ActionButton
+                        action="releaseCooldown"
+                        size="sm"
+                        onClick={() =>
+                          availability.mutate({
+                            id: row.id,
+                            action: "release",
+                            ...(row.version !== undefined ? { version: row.version } : {}),
+                          })
+                        }
+                      >
+                        解除
+                      </ActionButton>
+                    ) : null}
+                    <ActionButton
+                      action="delete"
+                      size="sm"
+                      disabled={deleting}
+                      title={pendingTitle(deleting)}
+                      onClick={() => del.mutate(row.id)}
+                    >
+                      {pendingLabel(deleting, "删除")}
+                    </ActionButton>
+                  </div>
+                );
+              },
+            } as ModelColumn<UpstreamModel>,
+          ]
+        : []),
+    ];
+  }, [
+    allSelected,
+    availability.mutate,
+    canCost,
+    canWrite,
+    del.isPending,
+    del.mutate,
+    del.variables,
+    periodicRules,
+    publicState.mutate,
+    publicState.isPending,
+    publicStateContext,
+    rows,
+    selected,
+    someSelected,
+  ]);
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
     // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
@@ -434,6 +479,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     );
   };
 
+  // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
+  const runningBatch = batch.isPending ? batch.variables?.action : undefined;
   // W4-H：「同步 models.dev」是常驻工具条动作（不依赖勾选），与批量按钮并存。
   const toolbarEnd = canWrite ? (
     <>
@@ -446,17 +493,19 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             action="enable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
           >
-            批量启用
+            {pendingLabel(runningBatch === "enable", "批量启用")}
           </ActionButton>
           <ActionButton
             action="disable"
             variant="secondary"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
           >
-            批量关闭
+            {pendingLabel(runningBatch === "disable", "批量关闭")}
           </ActionButton>
           {/* 票 83：批量公开/隐藏与启用互相独立，只对当前页选中的行生效（要按行状态判定）。 */}
           {canPublicState ? (
@@ -476,14 +525,16 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <ActionButton
             action="delete"
             disabled={batch.isPending}
+            title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
           >
-            批量删除
+            {pendingLabel(runningBatch === "delete", "批量删除")}
           </ActionButton>
           <Button
             variant="ghost"
             size="sm"
             disabled={batch.isPending}
+            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
             onClick={() => setSelected(new Set())}
           >
             <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
@@ -546,6 +597,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         {ENABLE_SEMANTICS_NOTE}
       </p>
       <ModelsTable<UpstreamModel>
+        filterCount={activeTags.length}
         fill
         columns={columns}
         rows={rows}
@@ -556,6 +608,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
+        focusRow={(row) => row.id === focusId}
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}
@@ -592,8 +645,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           searchPlaceholder: "搜索模型名或上游",
           hasActiveFilters:
             search.trim() !== "" || typeValue !== SELECT_ALL_VALUE || status !== "all",
-          onOffsetChange: (nextOffset) =>
-            listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
           onPageSizeChange: listState.setPageSize,
         }}
         toolbarEnd={toolbarEnd}

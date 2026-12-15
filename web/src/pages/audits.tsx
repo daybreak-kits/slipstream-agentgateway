@@ -27,7 +27,7 @@ import { isoMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { withTabParam } from "@/lib/page-tabs";
 import { usePermissions } from "@/lib/permissions";
-import { formatDateTime, useTimezone } from "@/lib/time";
+import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
 import type { AuditLog } from "@/types";
@@ -44,9 +44,11 @@ import type { AuditLog } from "@/types";
 
 /** detail JSON 美化：只在抽屉目标变化时算一次；非 JSON 原样展示。 */
 function prettyDetail(raw: string): string {
-  if (!raw || raw.trim().length === 0) return "（无详情）";
+  const text = (raw ?? "").trim();
+  // 票 160：没有详情（或写的是空对象）显示短横线，不把 {} 当内容给人看。
+  if (text === "" || text === "{}" || text === "[]") return "-";
   try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
+    return JSON.stringify(JSON.parse(text), null, 2);
   } catch {
     return raw;
   }
@@ -85,11 +87,13 @@ function AuditDetailDrawer({
       <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden">
         <SheetHeader className="border-b border-border px-4 py-3">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
-            <span className="font-mono">{row?.action ?? "-"}</span>
-            <Badge tone="neutral">{row?.actor ?? "-"}</Badge>
+            {/* 票 160：标题读中文动作名，原始动作值留给 tooltip 与按动作筛选。 */}
+            <span title={row?.action ?? ""}>{row?.action_label || row?.action || "-"}</span>
+            <Badge tone="neutral">{row?.actor_name || row?.actor || "-"}</Badge>
           </SheetTitle>
           <SheetDescription className="text-2xs">
-            对象 {row?.target || "-"} · {formatDateTime(isoMs(row?.created_at), timezone)}
+            对象 {row?.target_name || row?.target || "-"} ·{" "}
+            {formatDateTime(isoMs(row?.created_at), timezone)}
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -101,6 +105,81 @@ function AuditDetailDrawer({
       </SheetContent>
     </Sheet>
   );
+}
+
+/**
+ * 列定义（票 160）：动作、对象、操作者都读后端给的显示名，原始值挂在 title 上。
+ * 抽成导出函数是为了在 vitest 里直接断言单元格渲染结果（不需要起整页与网络）。
+ * 「详情摘要」列已撤：原始 JSON 只在详情抽屉里看，列表不铺一屏截断的 JSON。
+ */
+export function auditColumns({
+  timezone,
+  openDetail,
+}: {
+  timezone: TimezoneMode;
+  openDetail: (row: AuditLog) => void;
+}): ColumnDef<AuditLog, unknown>[] {
+  return [
+    {
+      accessorKey: "created_at",
+      header: "时间",
+      // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
+      meta: { className: "tnum", sticky: "left", width: "12rem" },
+      cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
+    },
+    {
+      accessorKey: "actor",
+      header: "操作者",
+      cell: (c) => {
+        const actor = c.row.original.actor || "";
+        return <span title={actor}>{c.row.original.actor_name || actor || "-"}</span>;
+      },
+    },
+    {
+      accessorKey: "category",
+      header: "分类",
+      cell: (c) => (
+        <Badge tone="neutral">
+          {CATEGORY_LABELS[c.row.original.category] ?? c.row.original.category}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: "action",
+      header: "动作",
+      cell: (c) => {
+        const action = c.row.original.action || "";
+        return (
+          <span className="text-2xs text-title" title={action}>
+            {c.row.original.action_label || action}
+          </span>
+        );
+      },
+    },
+    {
+      accessorKey: "target",
+      header: "对象",
+      cell: (c) => {
+        const target = c.row.original.target || "";
+        return (
+          <span className="text-2xs text-body" title={target}>
+            {c.row.original.target_name || target || "-"}
+          </span>
+        );
+      },
+    },
+    {
+      id: "actions",
+      header: "操作",
+      enableSorting: false,
+      meta: { sticky: "right" },
+      cell: (c) => (
+        <Button variant="ghost" size="sm" onClick={() => openDetail(c.row.original)}>
+          <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
+        </Button>
+      ),
+    },
+  ];
 }
 
 export function AuditLogsPage() {
@@ -204,53 +283,7 @@ export function AuditLogsPage() {
     setDrawerOpen(true);
   };
 
-  const columns: ColumnDef<AuditLog, unknown>[] = [
-    {
-      accessorKey: "created_at",
-      header: "时间",
-      // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
-      meta: { className: "tnum", sticky: "left", width: "12rem" },
-      cell: (c) => <span>{formatDateTime(isoMs(c.row.original.created_at), timezone)}</span>,
-    },
-    { accessorKey: "actor", header: "操作者" },
-    {
-      accessorKey: "category",
-      header: "分类",
-      cell: (c) => <Badge tone="neutral">{CATEGORY_LABELS[c.row.original.category] ?? c.row.original.category}</Badge>,
-    },
-    {
-      accessorKey: "action",
-      header: "动作",
-      cell: (c) => <span className="font-mono text-2xs text-title">{c.row.original.action}</span>,
-    },
-    {
-      accessorKey: "target",
-      header: "对象",
-      cell: (c) => (
-        <span className="font-mono text-2xs text-body">{c.row.original.target || "-"}</span>
-      ),
-    },
-    {
-      accessorKey: "detail",
-      header: "详情摘要",
-      cell: (c) => (
-        <span className="block max-w-64 truncate text-2xs text-faint">
-          {c.row.original.detail || "-"}
-        </span>
-      ),
-    },
-    {
-      id: "actions",
-      header: "操作",
-      enableSorting: false,
-      meta: { sticky: "right" },
-      cell: (c) => (
-        <Button variant="ghost" size="sm" onClick={() => openDetail(c.row.original)}>
-          <ACTION_ICONS.view className="h-3.5 w-3.5" /> 详情
-        </Button>
-      ),
-    },
-  ];
+  const columns = auditColumns({ timezone, openDetail });
 
   return (
     // 票 81 一屏布局：页头、视图页签与筛选行固定在上方；两个视图各占一个填满的面板，
@@ -281,45 +314,9 @@ export function AuditLogsPage() {
         <AuthFailuresPanel />
       ) : (
         <>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Input
-              className="w-44"
-              aria-label="按操作者筛选"
-              placeholder="操作者（子串）"
-              value={actorDraft}
-              onChange={(event) => setActorDraft(event.target.value)}
-              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-            />
-            <Input
-              className="w-56"
-              aria-label="按动作筛选"
-              placeholder="动作（子串）"
-              value={actionDraft}
-              onChange={(event) => setActionDraft(event.target.value)}
-              onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
-              onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-            />
-            <FilterSelect
-              value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
-              onValueChange={(value) =>
-                listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
-              }
-              options={CATEGORY_FILTER_OPTIONS}
-              counts={categoryCounts}
-              countGroup="category"
-              allValue={SELECT_ALL_VALUE}
-              label="按分类筛选"
-              className="w-40"
-            />
-            <Button variant="secondary" size="md" onClick={applyFilters}>
-              筛选
-            </Button>
-            <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
-          </div>
-
           <DataTable
             fill
+            filterCount={activeTags.length}
             columns={columns}
             data={data?.items}
             loading={isPending}
@@ -344,6 +341,50 @@ export function AuditLogsPage() {
             storageKey="slipstream.cols.audits"
             paging={{
               mode: "server",
+              toolbar: (
+                <>
+                  <Input
+                    className="w-44"
+                    aria-label="按操作者筛选"
+                    placeholder="操作者（子串）"
+                    value={actorDraft}
+                    onChange={(event) => setActorDraft(event.target.value)}
+                    onKeyDown={(event) =>
+                      runAuditFilterInteraction("keydown", event.key, applyFilters)
+                    }
+                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                  />
+                  <Input
+                    className="w-56"
+                    aria-label="按动作筛选"
+                    placeholder="动作（子串）"
+                    value={actionDraft}
+                    onChange={(event) => setActionDraft(event.target.value)}
+                    onKeyDown={(event) =>
+                      runAuditFilterInteraction("keydown", event.key, applyFilters)
+                    }
+                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                  />
+                  <span className="text-2xs text-faint" data-slot="audits-filter-hint">
+                    操作者 / 动作按子串匹配，回车或失焦应用
+                  </span>
+                  <FilterSelect
+                    value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
+                    onValueChange={(value) =>
+                      listState.setFilter("category", value === SELECT_ALL_VALUE ? "" : value)
+                    }
+                    options={CATEGORY_FILTER_OPTIONS}
+                    counts={categoryCounts}
+                    countGroup="category"
+                    allValue={SELECT_ALL_VALUE}
+                    label="按分类筛选"
+                    className="w-40"
+                  />
+                  <Button variant="secondary" size="md" onClick={applyFilters}>
+                    筛选
+                  </Button>
+                </>
+              ),
               offset: listState.offset,
               pageSize,
               total: data?.total ?? 0,

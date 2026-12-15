@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ListFilter, Settings2 } from "lucide-react";
 
+import { PageToolbar } from "@/components/governance/panel";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -106,6 +107,8 @@ interface PriceTableProps<T> {
   toolbarStart?: ReactNode;
   /** 筛选行尾内容（批量操作区），不得插入新块挤动布局 */
   toolbarEnd?: ReactNode;
+  /** 已启用筛选条数（票 162）：<lg 时工具条收成一行「筛选（N）」开关（规范 14.2）。 */
+  filterCount?: number;
   emptyText: string;
   /** 空态原因与下一步（票 69）：列表为空时解释为什么空、接下来做什么。 */
   emptyDescription?: ReactNode;
@@ -150,6 +153,7 @@ export function PriceTable<T>({
   searchPlaceholder,
   toolbarStart,
   toolbarEnd,
+  filterCount,
   emptyText,
   emptyDescription,
   emptyAction,
@@ -261,7 +265,7 @@ export function PriceTable<T>({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <PageToolbar filterCount={filterCount}>
         {jsonViewMode ? (
           <p className="text-2xs text-faint">
             JSON 视图：直接编辑整份价目文件，保存走整批导入（任一行有误则整批不生效）。
@@ -312,13 +316,15 @@ export function PriceTable<T>({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
+      </PageToolbar>
       {jsonViewMode ? (
         jsonView
       ) : (
         <>
-          {/* 表体内部滚动（规范 6.2 与 DESIGN.md 第 10 节）：高度公式与 DataTable 一致（17rem 起步，不设最小高度）。 */}
-          <TableWrap className="table-responsive overflow-y-auto rounded-lg border border-border bg-surface">
+          {/* 票 174（规范 6.2 判定第 5 步）：价目页签是一页多表，滚动收在页签内容区一处，
+              表体不再自带 table-responsive 的视口上限与纵向滚动，只保底 min-h-64；
+              横向滚动（TableWrap 的 overflow-x-auto）仍留在表格自身。 */}
+          <TableWrap className="min-h-64 rounded-lg border border-border bg-surface">
             <Table fixed={fixedLayout}>
               <THead>
                 <tr>

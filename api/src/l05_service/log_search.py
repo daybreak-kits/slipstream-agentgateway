@@ -244,6 +244,9 @@ class LogPage:
     items: list[dict]
     count: CappedCount
     has_more: bool
+    # The status control's numbers ride on the page (ticket 147): in the default
+    # view they share the page's own count instead of a second 10,001-row walk.
+    status_counts: LogStatusCounts | None = None
 
 
 def search_logs(
@@ -294,6 +297,16 @@ def search_logs(
     )
     # Usage events are the reference big table: count stops at TOTAL_CAP.
     count = capped_count(session, count_stmt)
+    # Ticket 147: unless the request itself carries a status/result condition,
+    # the list's clauses ARE the counts view's base clauses, so the status
+    # control is measured from this one count. A request that does carry one has
+    # two legitimate bases (its own total and the "only this option" numbers), so
+    # the dimension-dropped count runs there and only there.
+    status_counts = (
+        _status_counts(session, clauses, needs_identity, count)
+        if not parsed.statuses and not parsed.result_kinds and has_error is None
+        else status_filter_counts(session, principal, query=query, from_ms=from_ms, to_ms=to_ms)
+    )
     page_stmt = _log_join(select(GatewayUsageEventORM), identity=needs_identity)
     # Python's stable sort reverses only the primary key: rows tying on it keep
     # the v1 baseline order (started_at desc, event_id desc). Money/token sorts
@@ -315,7 +328,12 @@ def search_logs(
             GatewayUsageEventORM.event_id.desc(),
         )
     rows, has_more = fetch_page(session, page_stmt, limit=limit, offset=off)
-    return LogPage(items=_log_page_items(session, rows), count=count, has_more=has_more)
+    return LogPage(
+        items=_log_page_items(session, rows),
+        count=count,
+        has_more=has_more,
+        status_counts=status_counts,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,7 +389,16 @@ def status_filter_counts(
     count_stmt = _log_join(select(GatewayUsageEventORM.event_id), identity=needs_identity).where(
         *clauses
     )
-    count = capped_count(session, count_stmt)
+    return _status_counts(session, clauses, needs_identity, capped_count(session, count_stmt))
+
+
+def _status_counts(
+    session: Session,
+    clauses: list,
+    needs_identity: bool,
+    count: CappedCount,
+) -> LogStatusCounts | None:
+    """One row of per-option sums over the clauses, plus the base total that measured them."""
     if count.capped:
         return None
     http_status = func.coalesce(GatewayUsageEventORM.http_status, 0)

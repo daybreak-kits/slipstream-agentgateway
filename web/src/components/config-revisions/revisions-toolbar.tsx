@@ -15,7 +15,7 @@ export function RevisionsToolbar({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1", className)}>
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
       <label className="flex items-center gap-2 text-2sm text-body">
         <Switch
           checked={showAll}

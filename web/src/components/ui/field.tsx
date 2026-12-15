@@ -120,7 +120,7 @@ function RequiredFieldsNote({ className, ...props }: React.ComponentProps<"p">) 
   return (
     <p
       data-slot="required-fields-note"
-      className={cn("text-2xs text-faint", className)}
+      className={cn("max-w-[40em] text-2xs text-faint", className)}
       {...props}
     >
       * 为必填项
@@ -185,7 +185,7 @@ function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="field-description"
       className={cn(
-        "text-faint text-sm font-normal leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
+        "max-w-[40em] text-faint text-sm font-normal leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
         "nth-last-2:-mt-1 last:mt-0 [[data-variant=legend]+&]:-mt-1.5",
         "[&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4",
         className,

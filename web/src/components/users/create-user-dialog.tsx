@@ -22,9 +22,20 @@ import {
 } from "@/components/ui/select";
 import { fmtMoney } from "@/lib/format";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
-import { BALANCE_SHORTAGE_HINT } from "./balance";
+import { BALANCE_SHORTAGE_HINT, isBalanceInsufficient } from "./balance";
+import { initialBalanceMicroInput } from "./create-user-payload";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
+
+/**
+ * 新建用户的默认角色：内置「客户」的 key（后端 BUILTIN_ROLE_CUSTOMER 的同值字面量，
+ * 前端拿不到后端常量）。维护者 2026-12-13 裁定：默认按普通用户给权限。
+ * 不能取角色列表第一项：列表顺序是「管理用户 → 客户 → 分销商」，第一项是管理员。
+ */
+export const DEFAULT_NEW_USER_ROLE = "customer";
+
+/** 选中的角色没填说明时的兜底（自定义角色可以不写说明）。 */
+const ROLE_MEANING_FALLBACK = "该角色没有填写说明，权限明细见「角色」页签。";
 
 export interface CreateUserValues {
   name: string;
@@ -32,13 +43,15 @@ export interface CreateUserValues {
   username: string;
   role: string;
   parentUserId: string | null;
+  /** 初始余额（micro，票 156）：输入框留空时为 0，随创建记一笔充值。 */
+  initialBalanceMicro: number;
 }
 
 interface CreateUserDialogProps {
   open: boolean;
   pending: boolean;
   errorText: string | null;
-  roles: Array<{ key: string; name: string }>;
+  roles: Array<{ key: string; name: string; description?: string }>;
   parents: Array<{ id: string; name: string; depth: number }>;
   onClose: () => void;
   onSubmit: (values: CreateUserValues) => void;
@@ -56,39 +69,43 @@ export function CreateUserDialog({
 }: CreateUserDialogProps) {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState<string>(DEFAULT_NEW_USER_ROLE);
   const [parentId, setParentId] = useState<string>(SELECT_NONE_VALUE);
+  const [balance, setBalance] = useState("");
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setName("");
     setUsername("");
-    setRole("");
+    setRole(DEFAULT_NEW_USER_ROLE);
     setParentId(SELECT_NONE_VALUE);
+    setBalance("");
     setTouched(false);
   }, [open]);
 
-  // 角色列表异步到达（或当前选中项不在列表里）时兜底一次初值
-  useEffect(() => {
-    if (!open) return;
-    if (role === "" || !roles.some((item) => item.key === role)) {
-      setRole(roles[0]?.key ?? "customer");
-    }
-  }, [open, roles, role]);
-
+  // 票 156：留空 = 0；填了非法金额时挡住提交，并在输入框下写清原因。
+  const balanceMicro = initialBalanceMicroInput(balance);
+  const balanceProblem =
+    balanceMicro !== null
+      ? null
+      : "「" +
+        balance.trim().slice(0, 20) +
+        "」不是有效金额：请输入 0 或正数，最多 6 位小数，可带 $ / ¥ / CNY / USD。";
   const nameInvalid = touched && name.trim().length === 0;
   // 打开时的初始值就是基线：改了名称/登录帐户/角色/上级才算脏（Esc 与「取消」先确认放弃）。
-  const initialRole = roles[0]?.key ?? "customer";
+  // 初值与基线取同一个常量，角色列表到达前后没有跳变。
   const baseline = open
-    ? { name: "", username: "", role: initialRole, parentId: SELECT_NONE_VALUE }
+    ? {
+        name: "",
+        username: "",
+        role: DEFAULT_NEW_USER_ROLE,
+        parentId: SELECT_NONE_VALUE,
+        balance: "",
+      }
     : null;
-  const { isDirty } = useDirtyFields(baseline, {
-    name,
-    username,
-    role: role === "" ? initialRole : role,
-    parentId,
-  });
+  const { isDirty } = useDirtyFields(baseline, { name, username, role, parentId, balance });
+  const selectedRole = roles.find((item) => item.key === role);
   const guard = useDialogDraftGuard({
     dirty: isDirty,
     onClose,
@@ -97,14 +114,19 @@ export function CreateUserDialog({
 
   const submit = () => {
     setTouched(true);
-    if (name.trim().length === 0) return;
+    if (name.trim().length === 0 || balanceMicro === null) return;
     onSubmit({
       name: name.trim(),
       username: username.trim(),
       role,
       parentUserId: parentId === SELECT_NONE_VALUE ? null : parentId,
+      initialBalanceMicro: balanceMicro,
     });
   };
+
+  // 按钮禁用时把原因写在旁边（规范 7.5 / 12）：先填名称，再看金额是否有效。
+  const submitBlockedReason =
+    name.trim().length === 0 ? "先填写用户名称" : (balanceProblem ?? undefined);
 
   return (
     <>
@@ -168,10 +190,37 @@ export function CreateUserDialog({
               <p className="text-2xs text-faint">登录帐户唯一且不可修改（ADR-019）。</p>
             </div>
 
-            <Alert variant="warning">
+            <div className="space-y-1.5">
+              <Label htmlFor="create-user-balance">初始余额（元，可选）</Label>
+              <Input
+                id="create-user-balance"
+                value={balance}
+                onChange={(event) => setBalance(event.target.value)}
+                placeholder="留空表示 0"
+                inputMode="decimal"
+                disabled={pending}
+                autoComplete="off"
+                aria-invalid={balanceProblem !== null}
+                aria-describedby={balanceProblem !== null ? "create-user-balance-error" : undefined}
+              />
+              {balanceProblem !== null ? (
+                <p id="create-user-balance-error" className="text-2xs text-danger-text" role="alert">
+                  {balanceProblem}
+                </p>
+              ) : (
+                <p className="text-2xs text-faint">留空表示 0；填了金额会随创建记一笔充值。</p>
+              )}
+            </div>
+
+            {/* 提示随字段动态显示当前金额（票 156）：不再固定写 0，余额不足时的说明照旧保留。 */}
+            <Alert variant={isBalanceInsufficient(balanceMicro ?? 0) ? "warning" : "info"}>
               <div className="space-y-1">
-                <div className="font-medium">新用户初始余额为 {fmtMoney(0, "USD")}</div>
-                <div className="text-2sm">{BALANCE_SHORTAGE_HINT}</div>
+                <div className="font-medium">
+                  新用户初始余额为 {fmtMoney(balanceMicro ?? 0, "USD")}
+                </div>
+                {isBalanceInsufficient(balanceMicro ?? 0) ? (
+                  <div className="text-2sm">{BALANCE_SHORTAGE_HINT}</div>
+                ) : null}
               </div>
             </Alert>
 
@@ -181,7 +230,11 @@ export function CreateUserDialog({
                 <RequiredMark className="ml-0.5" />
               </Label>
               <Select value={role} onValueChange={setRole}>
-                <SelectTrigger id="create-user-role" className="w-full">
+                <SelectTrigger
+                  id="create-user-role"
+                  className="w-full"
+                  aria-describedby="create-user-role-hint"
+                >
                   <SelectValue placeholder="选择角色" />
                 </SelectTrigger>
                 <SelectContent>
@@ -192,6 +245,9 @@ export function CreateUserDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <p id="create-user-role-hint" className="text-2xs text-faint">
+                {selectedRole?.description ?? ROLE_MEANING_FALLBACK}
+              </p>
             </div>
 
             <div className="space-y-1.5">
@@ -220,8 +276,8 @@ export function CreateUserDialog({
               onClick={submit}
               loading={pending}
               loadingLabel="创建中…"
-              disabled={name.trim().length === 0}
-              title={name.trim().length === 0 ? "先填写用户名称" : undefined}
+              disabled={submitBlockedReason !== undefined}
+              title={submitBlockedReason}
             >
               创建用户
             </Button>

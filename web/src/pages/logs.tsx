@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FileText, ListFilter, RefreshCw, Search } from "lucide-react";
+import { FileText, ListFilter, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { LatencyReportOut } from "@/generated/contract";
 
 import { DataTable } from "@/components/data-table";
+import { PageToolbar } from "@/components/governance/panel";
 import {
   buildLogColumns,
   LOG_COLUMN_LABELS,
@@ -57,7 +58,8 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { useTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { useFilterCounts } from "@/lib/use-filter-counts";
+import { lookupFilterCounts } from "@/lib/filter-counts";
+import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -120,6 +122,8 @@ export function LogsPage() {
     sortableColumns: LOG_FILTER_MODEL_SORT_COLUMNS,
   });
   const { filters, sort: urlSort, offset, pageSize } = listState;
+  /** 命令面板 / 告警卡的定位参数（票 153 / 157）：地址带 ?focus=<event_id> 时把那一行标出来。 */
+  const focusId = useListFocusId();
   const filtersKey = JSON.stringify(filters);
   /** 已应用的筛选（来自 URL）：请求参数、标签、空态都以它为准。 */
   // URL 状态每次解析都是新对象；依赖必须落到原始值上，否则 applied 每渲染一次就变，
@@ -145,9 +149,6 @@ export function LogsPage() {
   const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
-  // 票 125：窄屏（<lg）筛选区默认收起，手机竖屏一屏放不下「页头 + 两行筛选 + 表体」。
-  // 桌面始终展开；展开态里的一切行为与原来一致。
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
@@ -162,37 +163,6 @@ export function LogsPage() {
 
   const applied = useMemo(() => makeApplied(appliedDraft), [appliedDraft]);
 
-  // 状态下拉的命中数（票 103）：口径是「只选这一项、其余筛选不变」——后端丢掉状态/结果
-  // 分类这一维度，保留已应用的时间窗与关键词；总数封顶（10000）时后端不返回计数，
-  // 这里就整组不显示数字，不拿 0 冒充。计数跟着 applied（已查询条件）走，不跟草稿走。
-  const statusCounts = useFilterCounts({
-    queryKey: ["logs", "filter-counts", applied.query, applied.from_ms ?? 0, applied.to_ms ?? 0],
-    load: () =>
-      controlPlane.logs.filterCounts({
-        query: applied.query,
-        ...(applied.from_ms === undefined ? {} : { fromMs: applied.from_ms }),
-        ...(applied.to_ms === undefined ? {} : { toMs: applied.to_ms }),
-      }),
-  });
-  const countedStatus = useMemo(
-    () => ({
-      leading: [
-        {
-          ...STATUS_ALL_OPTION,
-          count: statusCounts.countOf("status", STATUS_ALL_OPTION.value),
-          alwaysEnabled: true,
-        },
-      ],
-      groups: STATUS_GROUPS.map((group) => ({
-        label: group.label,
-        options: group.options.map((option) => ({
-          ...option,
-          count: statusCounts.countOf("status", option.value),
-        })),
-      })),
-    }),
-    [statusCounts],
-  );
   // URL 里的筛选被外部改动（前进后退、点标签移除、清除全部）时，未提交草稿作废。
   useEffect(() => {
     setDraftState(null);
@@ -234,6 +204,34 @@ export function LogsPage() {
     placeholderData: keepPreviousData,
   });
 
+  // 状态下拉的命中数（票 103）：口径是「只选这一项、其余筛选不变」——后端丢掉状态/结果
+  // 分类这一维度，保留已应用的时间窗与关键词；总数封顶（10000）时后端不返回计数，
+  // 这里就整组不显示数字，不拿 0 冒充。计数跟着 applied（已查询条件）走，不跟草稿走。
+  // 票 147：计数随列表响应一起来（默认视图下与列表总数同一次计数），不再另发一次请求；
+  // 翻页时 keepPreviousData 保留上一页的计数，不会闪成没有数字。
+  const statusCounts = useMemo(
+    () => lookupFilterCounts(logsQuery.data?.filter_counts.groups),
+    [logsQuery.data],
+  );
+  const countedStatus = useMemo(
+    () => ({
+      leading: [
+        {
+          ...STATUS_ALL_OPTION,
+          count: statusCounts.countOf("status", STATUS_ALL_OPTION.value),
+          alwaysEnabled: true,
+        },
+      ],
+      groups: STATUS_GROUPS.map((group) => ({
+        label: group.label,
+        options: group.options.map((option) => ({
+          ...option,
+          count: statusCounts.countOf("status", option.value),
+        })),
+      })),
+    }),
+    [statusCounts],
+  );
   // 耗时语义色的分位锚（W4-F）：与 /api/v1/logs 同窗口并发拉取。窗口缺省时不传
   // from/to（后端缺省=全时段）；取 all 块——全样本、不过滤 ttft>0 配对，非流式
   // 行的真实耗时也参与锚定（DESIGN.md 第 13 节：延迟分位色）。
@@ -408,40 +406,30 @@ export function LogsPage() {
         description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
       <form onSubmit={submit} className="shrink-0 rounded-lg border border-border bg-surface p-3">
-        {/* 票 125：<lg 只留一行汇总。按钮上的数字是当前生效的筛选条数（与表体上的条件标签同源）；
-            右侧保留「刷新」——折叠后仍要能重读当前页，否则窄屏只有翻页一条路。 */}
-        <div className="mb-3 flex items-center justify-between gap-2 lg:hidden">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            aria-expanded={filtersOpen}
-            aria-controls="logs-filters"
-            data-slot="logs-filters-toggle"
-            onClick={() => setFiltersOpen((open) => !open)}
-          >
-            <ListFilter className="h-3.5 w-3.5" />
-            筛选{activeTags.length > 0 ? `（${activeTags.length}）` : ""}
-            <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", filtersOpen && "rotate-180")}
-            />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={refresh}
-            disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
-          >
-            {pullUsage.isPending || (logsQuery.isFetching && !canPull) ? (
-              <Spinner size="sm" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            刷新
-          </Button>
-        </div>
-        <div id="logs-filters" className={filtersOpen ? "space-y-4" : "hidden space-y-4 lg:block"}>
+        {/* 票 162：折叠改由通用工具条统一实现（PageToolbar，规范 14.2）；
+            这里只交出已启用条数，与表体上的条件标签同源。右侧「刷新」放在 actions，
+            折叠后仍能重读当前页，否则窄屏只有翻页一条路。 */}
+        <PageToolbar
+          filterCount={activeTags.length}
+          bodyClassName="block w-full space-y-4"
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="lg:hidden"
+              onClick={refresh}
+              disabled={canPull ? pullUsage.isPending : logsQuery.isFetching}
+            >
+              {pullUsage.isPending || (logsQuery.isFetching && !canPull) ? (
+                <Spinner size="sm" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              刷新
+            </Button>
+          }
+        >
           {/* 两行都吃满卡片内宽、右端对齐（规范 6.4 第 7 条）：第一行 6 份——时间范围 2 份、
             4 个下拉各 1 份；窄屏两列换行（时间范围独占一行，下拉两两换行），不横向溢出。 */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -574,7 +562,7 @@ export function LogsPage() {
           </div>
 
           {queryError ? <p className="text-2sm text-danger-text">{queryError}</p> : null}
-        </div>
+        </PageToolbar>
       </form>
 
       {latencyQuery.isError && (
@@ -658,6 +646,7 @@ export function LogsPage() {
           fill
           columns={columns}
           data={logsQuery.data?.items}
+          focusRow={(row) => row.event_id === focusId}
           rowHeight="two-line"
           loading={logsQuery.isPending}
           emptyText="当前页没有记录"
