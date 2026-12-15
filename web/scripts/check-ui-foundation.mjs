@@ -4640,6 +4640,36 @@ check("回滚旧版本是强确认：要输入「回滚」（规范 10.3；ADR-0
   );
 });
 
+// ---------- 票 140：价目导入与余额扣减先给影响范围（规范 10.3、10.6） ----------
+check("票 140：价目导入与余额扣减在执行前给出影响范围（规范 10.3、10.6）", () => {
+  const priceIo = read("src/components/pricing/price-io.tsx");
+  includesAll(
+    priceIo,
+    [
+      'confirmLabel="覆盖导入"',
+      " 条价目并触发补算与补扣",
+      "setConfirmOpen(true)",
+      "onSubmit={requestImport}",
+      "onClick={requestImport}",
+    ],
+    "价目导入确认",
+  );
+  // Enter（DialogContent 的 onSubmit）与「开始导入」按钮都只能进 requestImport：
+  // 提交只剩确认框里一处 mutate，任何一条路径绕过确认都会把计数顶到 2。
+  const importCalls = priceIo.match(/importMutation\.mutate\(/g) ?? [];
+  expect(
+    importCalls.length === 1,
+    "价目导入只允许确认框里一处提交，实际 " + importCalls.length + " 处（票 140）",
+  );
+
+  const balance = read("src/components/users/balance-adjust-dialog.tsx");
+  includesAll(
+    balance,
+    ['余额流水只追加、不改写', "反向调整冲正", "deltaMicro < 0", 'confirmLabel="记账"'],
+    "余额扣减确认",
+  );
+});
+
 check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留手写「保存中…」）", () => {
   for (const file of [
     "src/components/pricing/cache-prices.tsx",
