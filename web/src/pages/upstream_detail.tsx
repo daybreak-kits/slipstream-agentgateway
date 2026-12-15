@@ -429,6 +429,10 @@ export function UpstreamDetailPage() {
     <span className="text-faint">-</span>
   );
 
+  // 票 135（规范 6.2 判定顺序第 5 条）：路由与模型页签里只有一张主表，高度交给面板、滚动交给表体；
+  // 其余页签内容更长，仍由正文内容区整体滚动（详情页骨架，规范 6.3）。
+  const routingTab = activeTab === "routing";
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* 页面骨架（规范 6.3 表单页 / 应用型）：页头与页签固定，正文内容区自己滚动，贴底保存栏常驻。 */}
@@ -506,8 +510,12 @@ export function UpstreamDetailPage() {
       />
       </div>
 
-      {/* 正文内容区：页签内容在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* 正文内容区：一般页签在这里滚动；保存栏在它下面常驻，内容不会从栏底透出。 */}
+      <div
+        className={
+          routingTab ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto"
+        }
+      >
       {activeTab === "connection" ? (
         <ConnectionTab
           isNew={isNew}

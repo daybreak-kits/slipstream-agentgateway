@@ -363,7 +363,26 @@ describe("票 81：例外页保持整页滚动", () => {
   it("上游详情 / 改写规则编辑没有接入一屏布局", () => {
     const detail = read("./upstream_detail.tsx");
     expect(detail).not.toContain('className="flex h-full min-h-0 flex-col gap-4"');
-    expect(jsxElements(detail, "DataTable").some((table) => hasProp(table, "fill"))).toBe(false);
+  });
+});
+
+describe("票 135：上游详情的模型面板只留一条滚动区", () => {
+  // 规范 6.2 判定顺序第 5 条：一页只有一张主表时表格填满剩余高度。
+  it("模型面板的表格接一屏配方：面板根是 flex 列，表格传 fill", () => {
+    const panel = read("../components/upstreams/models-panel.tsx");
+    expect(panel).toContain('className="flex min-h-0 flex-1 flex-col gap-3"');
+    const tables = jsxElements(panel, "DataTable");
+    expect(tables.length).toBeGreaterThan(0);
+    for (const table of tables) {
+      expect(hasProp(table, "fill")).toBe(true);
+    }
+  });
+
+  it("上游详情的页签内容区不再给模型面板套一层滚动", () => {
+    const detail = read("./upstream_detail.tsx");
+    expect(detail).toContain(
+      'routingTab ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto"',
+    );
   });
 });
 
