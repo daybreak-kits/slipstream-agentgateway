@@ -544,7 +544,7 @@ export function UpstreamDetailPage() {
             <CardHeader>
               <CardTitle className="text-2sm">上游信息</CardTitle>
             </CardHeader>
-            <CardContent className="pt-0">
+            <CardContent className="max-w-3xl pt-0" data-slot="settings-field-rows">
               <InfoRow label="ID">
                 <span className="tnum font-mono text-2xs">{upstream?.id ?? "保存后生成"}</span>
               </InfoRow>
@@ -602,8 +602,8 @@ export function UpstreamDetailPage() {
               <CardHeader>
                 <CardTitle className="text-2sm text-danger-text">危险区</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2 pt-0">
-                <p className="text-2xs text-faint">
+              <CardContent className="max-w-3xl space-y-2 pt-0" data-slot="settings-field-rows">
+                <p className="max-w-[40em] text-2xs text-faint" data-slot="settings-danger-note">
                   删除会连带移除该上游的全部密钥、上游模型与探测记录，删除后无法恢复；被公开模型引用的上游会被拒绝删除。
                 </p>
                 <Button

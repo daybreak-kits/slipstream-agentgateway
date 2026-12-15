@@ -117,7 +117,7 @@
   - 删除上游模型的周期冷却规则（`web/src/components/models/upstream-model-drawer.tsx`）。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。
-- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥目前也直接执行、无确认（行内入口，是否升普通确认待维护者裁定）。
+- 可直接执行（可逆，或影响面小到不值得打断）：启用、停用、切换视图、保存草稿等可逆操作；单条删除公开模型、上游模型、连接密钥与自定义角色（`web/src/pages/roles.tsx`）直接执行、无确认（行内入口）。2026-12-13 维护者裁定：这四类不升级普通确认，误点即生效的风险保留。
 - 不属于业务操作确认、予以保留的一项：关闭或切换会丢掉未保存的改动时，先问一句「放弃修改？」。它有五处实现：两个共享钩子（`useDialogDraftGuard`、`useDirtyGuard`），加三处页面自己写的确认（`web/src/components/models/upstream-model-drawer.tsx`、`web/src/components/roles/role-drawer.tsx`、`web/src/pages/upstream_detail.tsx` 切页签时）。文案必须写明关闭后将丢失（ADR-044）。
 
 ## 9. 反馈文案
@@ -227,7 +227,7 @@
 | Badge、StatusBadge | `web/src/components/ui/badge.tsx`、`web/src/components/ui/status-badge.tsx`（状态用 `StatusBadge`：tone 映射语义色，带文字加状态圆点） |
 | Card | `web/src/components/ui/card.tsx` |
 | PageHeader、PageShell | `web/src/components/layout/page-header.tsx`、`components/layout/app-shell.tsx` |
-| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar` |
+| Toolbar | `web/src/components/governance/panel.tsx` 的 `PageToolbar`（入参 `filterCount`：传了才在 `<lg` 收起成一行「筛选（N）」开关，不传保持常显，见第 21 节 14.2 行，票 162） |
 | DataTable | `web/src/components/data-table.tsx`（`fill`、`rowHeight`、列设置） |
 | DataState | 没有统一的四态容器；空态与错误态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`（第 21 节） |
 | EmptyState、ErrorState、Skeleton | `web/src/components/governance/panel.tsx` 的 `EmptyState`、`ErrorState`；`web/src/components/ui/empty.tsx`；`ui/skeleton.tsx` |
@@ -340,7 +340,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 | 10.4 保存按钮文案 | `保存` → `保存中…` → `已保存` | `保存` → `正在生效` → `已生效` / `这次没有生效` | 保存后要等基座网关下发确认；写「已保存」会让人以为已经生效（ADR-044） |
 | 14.4 超宽屏 | 加列或加栏，不拉宽控件；不给具体数值 | 外壳始终流式（内容区不写 `max-w-`）：内容列 = 主区域减两侧 32；限宽下沉到内容块：正文与说明 ≤ 40em、表单字段行与搜索框 ≤ 48em（`max-w-3xl`），表格、图表、看板吃满；指标卡 2/3/4/6 列（640/1024/1536） | 限宽是阅读体裁的约束，不是响应式的约束：WCAG 1.4.8 只管文本块；Atlassian/Carbon/Primer 也都把上限放在内容层。2560 下 1536 封顶会把搜索框拉成 2038px 长条，证明上限放错了层（票 113、ADR-055） |
 | 19.2 四态容器 | 最小集含 `DataState` | 维持 W12 的等价登记，不另建 `DataState` | 表格四态已收在 `DataTable` 一处，空态与错误态在 `governance/panel.tsx`；再建容器层会两套并存 |
-| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动 | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125，规范 15.3） |
+| 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动。适用页面：上游渠道、连接密钥、用户、角色、审计日志、使用日志、公开模型、上游模型、上游进价、公开模型售价、缓存价（各自的工具条都走 `PageToolbar` 并传 `filterCount`） | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125、票 162，规范 15.3） |
 | 7.11 图标尺寸 | 四档 12（配 `text-xs`）、16（配 `text-sm` / `text-base`）、20（配 `text-lg` / `text-xl`）、24（配 `text-2xl` 及以上） | 图标取 `1em`，与同排文字同宽：`text-xs` 12 → 12、`text-sm` 14 → 14、`text-lg` 18 → 18；token 是 `--icon-size`，由原语给到图标 | 图标与文字同高同宽，看起来是同一行文字的一部分；按字号定尺寸省掉四档映射，换字号不用逐个改图标；调用点不再写 `h-3 w-3`（票 120） |
 
 规范 6.7 的列数上限（承载信息的数据列最多 6 列；序号列、勾选列与操作列是控制列，不计入）已是规范的默认值，不另登记。14.1 断点不登记项目档位：全站只用 Tailwind 默认五档，ADR-055 已撤回 ADR-054 的 `xxl`。
