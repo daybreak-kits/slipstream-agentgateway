@@ -13,7 +13,7 @@ import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
-import { fmtMoney } from "@/lib/format";
+import { fmtInt, fmtMoney } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
@@ -453,7 +453,8 @@ export function UsersPanel({
       id: "keys",
       header: "密钥数",
       meta: { numeric: true },
-      cell: (cell) => <span>{cell.row.original.key_count ?? 0}</span>,
+      // 缺值显示「-」而不是 0（规范 9.3）：同表的层级列同样以「-」表示缺失。
+      cell: (cell) => <span className="tnum text-2sm">{fmtInt(cell.row.original.key_count)}</span>,
     },
     {
       id: "parent",
