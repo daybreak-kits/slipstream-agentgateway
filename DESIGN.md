@@ -262,7 +262,7 @@
 | ActionButton | `web/src/components/ui/action-button.tsx` | 行内与工具条动作：动词映射图标与语义色（第 13 节） |
 | StatusIcon | `web/src/components/ui/status-icon.tsx` | 模型与密钥状态：图标加悬停说明，用语义色 |
 | IconBadge | `web/src/components/ui/icon-badge.tsx` | 指标卡与卡片标题的图标底座 |
-| HoverInfo | `web/src/components/ui/hover-info.tsx` | 图标旁的点开与悬停说明 |
+| HoverInfo | `web/src/components/ui/hover-info.tsx` | 图标旁的点开与悬停说明；触屏轻点先开详情、第二下才执行底层动作（卡片是链接、表格行是跳转行时，浮层不会被同一次轻点抢先导航走） |
 | DirtyField、DirtySummary、DirtySaveButton、DirtyFooter | `web/src/components/ui/dirty-field.tsx` | 脏字段标记、待保存计数、撤销与保存 |
 | SaveBar | `web/src/components/ui/dirty-field.tsx` | 表单页贴底常驻操作栏：左侧放摘要或次要操作（如测试连接），右侧放主保存；不带脏计数时用它，带计数用 `DirtyFooter`（规范 6.3 表单页骨架、第 12 章；ADR-053） |
 | FilterTags | `web/src/components/ui/filter-tags.tsx` | 列表结果上方的已选条件标签：每个可单独移除（移除按钮独立可聚焦、24×24、有可访问名称），末尾「清除全部」；空数组不渲染（规范 6.7 / 7.6 / 15.3） |

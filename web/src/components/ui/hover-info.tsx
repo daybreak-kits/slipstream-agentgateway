@@ -25,6 +25,24 @@ import { cn } from "@/lib/utils";
 export const HOVER_INFO_DELAY_MS = 250;
 /** 关闭延时（毫秒）：鼠标从触发元素移向浮层的缓冲，避免"路过即消失"。 */
 const CLOSE_DELAY_MS = 120;
+/**
+ * 触屏轻点打开浮层后，同一次 tap 的 click 在这个窗口内不算「要执行底层动作」。
+ *
+ * 触发元素常常在可点击的祖先里（指标卡整卡是链接、表格行是跳转行）。触屏没有 hover，
+ * 轻点时 pointerdown 打开浮层，紧接着浏览器补一个 click，祖先的链接就把人带走了——
+ * 浮层等于永远看不到。这里的口径是：轻点先看详情，第二次轻点才执行底层动作。
+ */
+export const TOUCH_OPEN_SWALLOW_MS = 700;
+
+/**
+ * 这一次 click 是不是「刚用来打开浮层的那一次轻点」。
+ *
+ * 纯函数：deadline 为 0 表示上一次 pointerdown 没有打开浮层（例如第二下是关闭），
+ * 此时 click 照常放行，底层链接/行跳转得以执行。
+ */
+export function swallowsTouchOpenClick(deadline: number, now: number): boolean {
+  return deadline !== 0 && now <= deadline;
+}
 /** 浮层与视口边缘的最小间距。 */
 const VIEWPORT_MARGIN = 8;
 /** 浮层与触发元素的间距。 */
@@ -89,6 +107,8 @@ export function HoverInfo({
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const openTimer = React.useRef<number | null>(null);
   const closeTimer = React.useRef<number | null>(null);
+  /** 触屏打开浮层那一刻的 click 截止时间（0 = 没有要吞掉的那一次 click）。 */
+  const suppressClickUntil = React.useRef(0);
   const [open, setOpen] = React.useState(false);
   const [mounted, setMounted] = React.useState(false);
   const panelId = React.useId();
@@ -248,7 +268,23 @@ export function HoverInfo({
     if (inert || event.pointerType === "mouse") return;
     // 触屏/笔没有 hover：轻点开合。
     clearTimers();
-    setOpen((previous) => !previous);
+    const opening = !open;
+    setOpen(opening);
+    // 打开的那一下不能顺带执行底层动作（否则卡片链接先跳走，浮层看不到）；
+    // 关闭的那一下放行，第二下轻点才导航/展开行。
+    suppressClickUntil.current = opening ? Date.now() + TOUCH_OPEN_SWALLOW_MS : 0;
+  };
+
+  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
+    const deadline = suppressClickUntil.current;
+    if (!swallowsTouchOpenClick(deadline, Date.now())) {
+      suppressClickUntil.current = 0;
+      return;
+    }
+    // 这一次 click 就是刚才打开浮层的那一下轻点：只留详情，不触发链接/行跳转。
+    suppressClickUntil.current = 0;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const handleFocus = (event: React.FocusEvent<HTMLElement>) => {
@@ -288,6 +324,7 @@ export function HoverInfo({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onPointerDown={handlePointerDown}
+      onClick={handleClick}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
