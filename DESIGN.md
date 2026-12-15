@@ -48,7 +48,7 @@
 | 规范 3.2 级别 | 规范值 | 本项目类名或 token | 说明 |
 |---|---|---|---|
 | `text-xs` | 12/16 | `--text-2xs` | 名称不同，值一致；用于说明、徽章、表头 |
-| `text-sm` | 13/20 | `--text-2sm` | 名称不同，值一致 |
+| `text-sm` | 13/20 | `--text-2sm` | 名称不同，值一致；只用于说明与次要标签，输入类控件不用它（规范 3.2 要求输入框文字与按钮同字号，落点见 21.1 的 4.2 行） |
 | `text-base` | 14/22 | `text-sm` | 值一致（`--text-sm--line-height` 改成 22px）；控制台正文、输入框文字、按钮用它 |
 | `text-md` | 16/24 | `text-base` | 名称不同，值一致；用于卡片标题、空状态标题、文本域的移动端 |
 | `text-lg` | 18/28 | `text-lg` | 一致；弹窗标题用它 |
@@ -187,7 +187,7 @@
 两套机制，不混用。
 
 - 语义色五档（成功、警示、信息、危险、中性）：token 三件套在 `web/src/index.css`，映射在 `web/src/lib/semantic-tone.ts`，页面不得自拼裸色。
-- 动作语义色：`web/src/lib/icons.ts` 的 `ACTION_TONES`。启用是成功，关闭与冷却是警示，解除是成功，测试是信息，删除是危险，其余中性。行内动作统一用 `ui/action-button`，图标加文字双编码。
+- 动作语义色：`web/src/lib/icons.ts` 的 `ACTION_TONES`。启用是成功，关闭与冷却是警示，解除是成功，测试是信息，删除是危险，其余中性。行内动作统一用 `ui/action-button`，图标加文字双编码；`sm` 档（表格行内操作）在 `lg`（1024）以下只留图标，文字仍留在 DOM 里，可访问名走 `aria-label` 与 `title`（票 163，规范 7.11 与 14.2）。
 - 延迟分位色（只用于日志耗时的竖色条）：不锁死毫秒值，按当前时间窗的分位数动态锚定，≤P50 绿、P50 至 P95 黄、>P95 红。实现在 `web/src/components/logs/latency-tone.ts`，分位数来自报表延迟接口的 `all` 块。
 
 ## 14. 上游密钥状态
@@ -246,6 +246,11 @@
 | FormField | `web/src/components/ui/field.tsx`（`Field` 的 `required` 在标签后加星号；表单顶部写「* 为必填项」） |
 | Toaster 与 notify() | `web/src/components/ui/sonner.tsx`、`web/src/lib/notify.ts` |
 | MetricCard | `web/src/components/stat-card.tsx` |
+| Pagination | `web/src/components/ui/pagination.tsx`（服务端与客户端分页共用，每页条数选项在 `PAGE_SIZE_OPTIONS`） |
+| DateRangePicker | `web/src/components/time-range-picker/time-range-picker.tsx`（带快捷项；单日期字段暂用原生日期输入，出现第二处再按 19.1 抽离） |
+| ColumnSettings | 内置在 `web/src/components/data-table.tsx` 的列设置菜单（每表一个 `storageKey`，带「恢复默认」，第 10 节） |
+| CommandPalette | `web/src/lib/command-palette.ts` 的动作与对象清单 + `web/src/components/global-search.tsx` 的浮层 |
+| Breadcrumb | `web/src/components/layout/topbar.tsx` 内联（仅顶栏一处使用，未抽成组件，第 19 节例外） |
 
 ### 18.2 最小集之外的公共组件
 
@@ -267,15 +272,12 @@
 | 类型列短标签 | 通用做法（日志列表见 `web/src/components/logs/columns.tsx`；其余列表页同） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |
 | ConflictNotice | `web/src/components/ui/conflict-notice.tsx` | 409 版本冲突：说明并给「加载最新内容」 |
 | Alert | `web/src/components/ui/alert.tsx` | 页内提示条（错误、警示、信息） |
-| Pagination | `web/src/components/ui/pagination.tsx` | 服务端分页条，贴在表格底部 |
 | SortIndicator | `web/src/components/ui/sort-indicator.tsx` | 表头排序箭头（规范 7.7） |
 | Spinner | `web/src/components/ui/spinner.tsx` | 等待中的旋转图标 |
 | CodeBlock | `web/src/components/ui/code-block.tsx` | 只读代码与 JSON 展示 |
 | ToggleGroup、Toggle | `web/src/components/ui/toggle-group.tsx`、`ui/toggle.tsx` | 少量选项的单选与多选切换（主题、时间粒度） |
 | SectionCard | `web/src/components/governance/panel.tsx` | 页内分区卡片：标题、说明、右上角动作 |
 | SettingsTile、SettingsGrid | `web/src/components/settings/tile.tsx` | 设置页的磁贴与网格（12 内边距的例外见第 19 节） |
-| TimeRangePicker | `web/src/components/time-range-picker/time-range-picker.tsx` | 时间范围选择，带快捷项 |
-| GlobalSearch | `web/src/components/global-search.tsx` | 顶栏全局搜索（⌘K） |
 | NotificationCenter | `web/src/components/layout/notification-center.tsx` | 顶栏通知中心（第 7 节） |
 | ConfigRevisionLink | `web/src/components/layout/config-revision-link.tsx` | 配置版本入口：顶栏徽章与运营设置「最近一次下发」共用，可点并落到网关策略的配置版本页签，读中给骨架、无版本时显示「未知」但照样可点（票 155，规范 8.2、13） |
 | ErrorBoundary | `web/src/components/error-boundary.tsx` | 渲染错误兜底，按页重置 |
@@ -296,6 +298,11 @@
 | `web/src/components/layout/notification-center.tsx` 的通知行 | 整行可点打开详情，行内没有第二个动作；Button 会压成按钮盒并改变行高 | 维护者 | 2026-12-09 | 不设 |
 | `web/src/components/models/modelsdev-bind-dialog.tsx` 的候选卡 | 整块可点的列表项语义（键盘上下选、回车确认），按钮原语会打断这套导航 | 维护者 | 2026-12-09 | 不设 |
 | `web/src/components/transforms/transforms-editor.tsx` 的规则摘要行与段落页签导航 | 整行展开折叠 + `aria-current` 的导航语义，不需要按钮盒 | 维护者 | 2026-12-09 | 不设 |
+| `web/src/components/data-table.tsx:616`、`web/src/components/pricing/table.tsx:426`、`web/src/components/models/table.tsx:432` 的表体空态 | 表体空态与表头、`min-h-48` 下限同处一个滚动区，补图标会把空态行推出 3 行下限、把吸顶表头挤出视口；标题、说明与操作仍在（规范 11.3 第 2 至 4 项），只省第 1 项的图标 | 维护者 | 2026-12-15 | 下一次改表体高度或空态排版时 |
+| `web/src/components/data-table.tsx:532` 的 `min-h-48 flex-1`（填满模式表体） | 一屏配方要求分页条常驻在表体之外、表体吃剩余高度；数据少时按规范 6.2 第 6 步收缩到内容高度，分页条会浮在半空，所以 1 行数据时表格盒仍占满剩余高度（6.2 第 6 步在此让位，行高不拉伸） | 维护者 | 2026-12-15 | 一屏配方改版时 |
+| `web/src/components/governance/gateway-policies/policies-tab.tsx` 的 `grid gap-3 lg:grid-cols-2` 行（CORS 开关与来源/暴露头同排） | 短的开关块与长的多行文本块并排，靠网格 `stretch` 等高，空洞落在卡片内部；规范 6.5 的取舍顺序要求先改内容、再改结构，拆开这组同源字段会让 CORS 的开关与取值分成两处 | 维护者 | 2026-12-15 | 下一波网关策略表单改版时 |
+| `web/src/components/layout/topbar.tsx:139` 的面包屑 | 只在顶栏一处使用，与顶栏的两级导航布局耦合（规范 19.1「出现 1 次留在原位置」）；抽成 19.2 的 `Breadcrumb` 会为单个调用点多一层 | 维护者 | 2026-12-15 | 第二处需要面包屑时（按 19.1 抽离） |
+| `web/src/components/dashboard/chart-theme.ts:9` 的 `seriesVar` | 槽位取模复用：第 17 个系列回到第 1 槽，与规范 2.5「不许循环复用槽位」相抵。当前 16 槽未耗尽（成员与模型最多 8 个系列），取模只作兜底；超限时按 2.5 先合并成「其他」或拆图 | 维护者 | 2026-12-15 | 首次出现超过 16 个系列的图表前 |
 
 ## 20. 检查映射
 
@@ -328,7 +335,9 @@
 
 G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。G-01、G-02、G-03 已在票 90 补上全站扫描与按文件棘轮，落点见上表。
 
-另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 1 处 / 1 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完后下调；剩下的是 `web/src/components/governance/gateway-policies/guardrails-tab.tsx`：行内操作按钮与同区的 `Select` 触发器同为 32，±10 行的粗判仍算一处。未覆盖：靠原语默认值隐式定高的组合、跨文件同一区域的混排。
+另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 1 处 / 1 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完后下调；剩下的是 `web/src/components/governance/gateway-policies/guardrails-tab.tsx`：行内操作按钮与同区的 `Select` 触发器同为 32，±10 行的粗判仍算一处。未覆盖：靠原语默认值隐式定高的组合；跨文件同一区域的混排由下面票 178 补的检查覆盖。
+
+另有一条票 178 补的跨文件检查（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 第 18 节，检查「工具条与筛选行：控件同形（36 档 + control 圆角 + 强边框 + 14 号字；规范 4.2、5.1、5.2、3.2、7.4）」「控件原语同形：Input / SelectTrigger / Textarea / AsyncCombobox / ToggleGroupItem」「PageToolbar 窄屏折叠开关用默认档 36」「价目表视图切换用默认档 ToggleGroup」。区域取 `<PageToolbar>` 块与 `toolbar` / `toolbarStart` / `toolbarEnd` / `filters` 属性值（后四者是跨文件：同排的搜索框由 `data-table.tsx`、`models/table.tsx` 在别的文件渲染），区域内出现输入类控件时（区域来自工具条属性则视为有），控件不得再显式压到 32 档、菜单档圆角 8、12/13 号字；`ActionButton` 的原语默认是 32（行内操作档），工具条里必须显式写 `size="md"`。形状只在原语里定义一次：`Input`、`SelectTrigger`、`Textarea`、`AsyncCombobox` 触发器与 `ToggleGroupItem` 的渲染结果断言 36 高、control 圆角、强边框、14 号字。未覆盖：跨文件的视图切换节点（`pricing/table.tsx` 里的 `{viewToggle}`）区域扫描跟不过去，另在定义处补一条断言；真实像素与视觉仍靠浏览器实测（票 178 的 1920 截图）。
 
 另有一条票 104 补的残留扫描（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 检查「阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）」：`web/src/index.css` 不得再定义 `shadow-xs`，实现文件不得再写 `shadow-xs`、`focus-visible:outline-hidden` / `focus-visible:outline-none` 与 `focus-visible:ring-*`；焦点环只由 `index.css` 的全局 `:focus-visible` 外描边提供（原语不再自画 inset ring）。
 
@@ -355,6 +364,10 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 | 14.4 超宽屏 | 加列或加栏，不拉宽控件；不给具体数值 | 外壳始终流式（内容区不写 `max-w-`）：内容列 = 主区域减两侧 32；限宽下沉到内容块：正文与说明 ≤ 40em、表单字段行与搜索框 ≤ 48em（`max-w-3xl`），表格、图表、看板吃满；指标卡 2/3/4/6 列（640/1024/1536），6 列封顶，再宽的视口只把卡片变宽、不加列（规范 14.2 的阶梯、14.4） | 限宽是阅读体裁的约束，不是响应式的约束：WCAG 1.4.8 只管文本块；Atlassian/Carbon/Primer 也都把上限放在内容层。2560 下 1536 封顶会把搜索框拉成 2038px 长条，证明上限放错了层（票 113、ADR-055） |
 | 19.2 四态容器 | 最小集含 `DataState` | 维持 W12 的等价登记，不另建 `DataState` | 表格四态已收在 `DataTable` 一处，空态与错误态在 `governance/panel.tsx`；再建容器层会两套并存 |
 | 14.2 窄屏列表高度 | 只给各档行为，不给具体像素 | `<lg` 工具条筛选收起为一行「筛选（已启用条数）」开关 + 刷新；`<md` 分页只留 总计 + 上一页 / 下一页 + 「第 x / y 页」，页头说明收起；填满模式的表体在矮窗口保底 `min-h-48`（表头 + 3 行），不够时由 `main` 整页滚动。适用页面：上游渠道、连接密钥、用户、角色、审计日志、使用日志、公开模型、上游模型、上游进价、公开模型售价、缓存价（各自的工具条都走 `PageToolbar` 并传 `filterCount`） | 412 高的手机横屏上，筛选区 + 分页曾占满首屏，表体只剩几十像素；控件不缩小，因为 15.3 要求触控目标 44×44（票 125、票 162，规范 15.3） |
+| 4.2 控件尺寸 | 默认 md 36；sm 32 只给表格行内操作、筛选芯片、旁边没有输入类控件的一组次要按钮；同一工具条内不得 32 与 36 混排 | 工具条与筛选行里的控件一律 36：调用点不传 `size="sm"`、也不写 `h-8`；批量操作条（选中行后出现的那一组）同样 36，`ActionButton` 显式写 `size="md"`；`sm` 只留给表格行内操作与筛选芯片 | 同一行里 32 与 36 混排，基线对不齐、行高会跳；模型表与价目表原先保留 32 档，但同一工具条里的搜索框是 36，留着就无法自圆（票 178 裁定统一 36） |
 | 7.11 图标尺寸 | 四档 12（配 `text-xs`）、16（配 `text-sm` / `text-base`）、20（配 `text-lg` / `text-xl`）、24（配 `text-2xl` 及以上） | 图标取 `1em`，与同排文字同宽：`text-xs` 12 → 12、`text-sm` 14 → 14、`text-lg` 18 → 18；token 是 `--icon-size`，由原语给到图标 | 图标与文字同高同宽，看起来是同一行文字的一部分；按字号定尺寸省掉四档映射，换字号不用逐个改图标；调用点不再写 `h-3 w-3`（票 120） |
+| 2.5 色板槽数 | 最多 6 色，超限合并成「其他」或拆图；槽数由项目定 | 16 槽：`--chart-1` 至 `--chart-16`，浅色与深色各一套（`web/src/index.css`），槽数常量 `SERIES_SLOT_COUNT = 16`（`web/src/components/dashboard/chart-theme.ts`） | 看板成员与模型最多 8 条并排、每条都要单独读数，6 槽会把两条并成「其他」，比较就得来回悬停；16 槽未耗尽，超限时按 2.5 合并或拆图（票 168；该条原为待裁定，按推荐写，维护者确认后落库） |
+| 6.2 数据少时的表格高度 | 不足 10 行按内容高度，保底「表头 + 3 行」 | 行数与下限同规范：填满模式表体的 `min-h-48`（表头 40 + 3×52）就是「表头 + 3 行」；但表体仍吃满剩余高度，未按内容收缩（第 19 节例外） | 一屏配方的分页条要常驻表体之外，收缩表体高度会让分页条浮在半空（票 80、票 125、票 168） |
+| 11.3 空态图标 | 卡片内小区域空态在高度 < 16rem 且非本页唯一空态时可省图标 | 阈值沿用 16rem；`Empty` 的默认 `py-12` 留白与这条对齐，图表卡、会话列表这类小区域按豁免走 | 小区域补图标会把「一行说明」的空块撑到两倍高（票 168） |
 
 规范 6.7 的列数上限（承载信息的数据列最多 6 列；序号列、勾选列与操作列是控制列，不计入）已是规范的默认值，不另登记。14.1 断点不登记项目档位：全站只用 Tailwind 默认五档，ADR-055 已撤回 ADR-054 的 `xxl`。

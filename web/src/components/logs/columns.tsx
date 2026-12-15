@@ -15,10 +15,10 @@ import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatc
 import { RequestAttemptChainPopover } from "@/components/logs/request-attempt-chain";
 import { resultKindLabel, resultKindText } from "@/components/logs/result-kind";
 import type { LogRow } from "@/components/logs/types";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { fmtInt, fmtMoneyExact, fmtPct, fmtThroughputRate } from "@/lib/format";
-import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, type TimezoneMode } from "@/lib/time";
 
 /**
@@ -307,15 +307,15 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     enableSorting: false,
     meta: { sticky: "right" },
     cell: ({ row }) => (
-      <Button
-        variant="ghost"
-        size="sm"
+      // 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
+      // 不再自拼「图标 + 文字」的普通按钮，否则 375 与 768 下这一列会把表宽吃掉一大块。
+      <ActionButton
+        action="view"
         aria-label={"查看 " + row.original.event_id + " 详情"}
         onClick={() => onOpen(row.original)}
       >
-        <ACTION_ICONS.view className="h-3.5 w-3.5" />
         详情
-      </Button>
+      </ActionButton>
     ),
   });
 

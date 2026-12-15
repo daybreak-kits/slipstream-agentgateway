@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import {
+  LOG_FILTER_DEFAULTS,
+  LOG_FILTER_STATUS_VALUES,
+  LOG_FILTER_WINDOW_VALUES,
+} from "../components/logs/query";
 import { ROUTES } from "../routes";
 
 /**
@@ -21,18 +26,47 @@ function backendLinks(): Array<{ name: string; target: string }> {
   return links;
 }
 
+/**
+ * 日志页筛选参数的唯一来源（票 157）：键就是 URL 参数名（lib/list-url-state），
+ * 枚举筛选的合法取值也用页面自己的常量，这里不复制一份。
+ */
+const LOG_FILTER_KEYS = Object.keys(LOG_FILTER_DEFAULTS) as string[];
+const LOG_FILTER_ALLOWED: Record<string, readonly string[]> = {
+  window: LOG_FILTER_WINDOW_VALUES,
+  status: LOG_FILTER_STATUS_VALUES,
+};
+
 describe("后端下发的站内链接都能落到真实页面", () => {
   const links = backendLinks();
 
-  it("至少解析到通知中心的 6 个链接常量", () => {
+  it("至少解析到通知中心的 7 个链接常量", () => {
     expect(links.map((link) => link.name)).toEqual([
       "BALANCE_LINK",
       "CONFIG_LINK",
       "LOG_LINK",
+      "LOG_ERROR_LINK",
       "PRICING_LINK",
       "RUNTIME_LINK",
       "FX_LINK",
     ]);
+  });
+
+  it("日志类通知落到日志页时带页面能识别的筛选（票 157）", () => {
+    const logLinks = links.filter((link) => link.target.split("?")[0] === "/logs");
+    expect(logLinks.length, "没有日志类通知链接").toBeGreaterThan(0);
+    for (const { name, target } of logLinks) {
+      const query = target.split("?")[1] ?? "";
+      const params = new URLSearchParams(query);
+      // 只落列表等于把用户丢回去重找：时间窗必须有，且取日志页现有预设。
+      expect(params.get("window"), name + " 缺时间窗筛选：" + target).not.toBeNull();
+      for (const [key, value] of params) {
+        expect(LOG_FILTER_KEYS, name + " 带了日志页没有的筛选参数：" + key).toContain(key);
+        const allowed = LOG_FILTER_ALLOWED[key];
+        if (allowed) {
+          expect(allowed, name + " 的 " + key + " 不是日志页合法取值：" + value).toContain(value);
+        }
+      }
+    }
   });
 
   it.each(links)("$name → $target 命中路由与页签", ({ target }) => {
