@@ -495,15 +495,14 @@ def _legacy_build_flow(data: _LegacyReportData, *, metric: str = "requests") -> 
 
 
 def _chat_model_ids(session) -> set[str]:
-    """票 180 的 chat 口径：上游模型行可解析且类型不是 embedding / rerank。
+    """票 180 的 chat 口径：上游模型行的类型明确为 chat（白名单，判不出类型不收）。
 
-    关联不到上游模型行的事件不在集合里——证明不了是 chat，分位不收。
+    关联不到上游模型行的事件不在集合里，证明不了是 chat，分位不收。
     """
-    excluded = set(aggregates.LATENCY_EXCLUDED_MODEL_TYPES)
     return {
         row.id
         for row in session.scalars(select(UpstreamModelORM)).all()
-        if row.model_type not in excluded
+        if row.model_type == aggregates.LATENCY_MODEL_TYPE
     }
 
 
