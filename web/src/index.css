@@ -411,6 +411,14 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* 票 165（规范 6.2）：滚动区固定预留滚动条槽位——滚动条出现或消失时内容左边界不动。
+     滚动区只有两处：应用外壳的 main（含登录页）与浮层内容（弹窗、抽屉）。
+     不给 html 加：外壳是 h-dvh + overflow-hidden，根元素永远不滚，加了只会永久空出一条。 */
+  main,
+  [data-layer="modal"] {
+    scrollbar-gutter: stable;
+  }
+
   svg text {
     font-family: var(--font-sans);
   }

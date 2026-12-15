@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
+import { MoreHorizontal } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,16 +19,21 @@ import { cn } from "@/lib/utils";
  * 容器变化，与 actions 宽度彻底解耦。此前说明与 actions 同行互斥占宽，脏态
  * 徽章变宽会把说明挤到折行、页头增高、整页 +20px 位移（responsive_matrix
  * public-edit.* 预置回归）。静态页说明仍 text-pretty 自然换行（e5ecfa2 意图）。
+ * W16 票 165（规范 14.2）：说明行 <lg 收起；动作多于一个时用 primaryAction
+ * 指定常驻主操作，其余动作 <md 收进「更多」菜单。不传 primaryAction 的页头
+ * 渲染结果与改造前逐字一致（check-ui-foundation 4.7 有断言锁住）。
  */
 export function PageHeader({
   title,
   description,
   actions,
+  primaryAction,
   className,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  primaryAction?: ReactNode;
   className?: string;
 }) {
   return (
@@ -32,13 +45,46 @@ export function PageHeader({
         >
           {title}
         </h1>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {primaryAction ? (
+          <>
+            {/* 规范 14.2：<md 只留主操作，其余动作收进「更多」；两档用同一份节点渲染，保持顺序。 */}
+            <div className="flex items-center gap-2 md:hidden">
+              {primaryAction}
+              {actions ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      aria-label="更多操作"
+                      title="更多操作"
+                      data-slot="page-header-overflow"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuLabel>更多操作</DropdownMenuLabel>
+                    {actions}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </div>
+            <div className="hidden items-center gap-2 md:flex">
+              {actions}
+              {primaryAction}
+            </div>
+          </>
+        ) : actions ? (
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        ) : null}
       </div>
       {description ? (
         <p
-          // 票 125：<md（手机与窄窗）收起说明行，给列表表体让出高度；
+          // 票 165（规范 14.2）：<lg（1024）收起说明行，给列表表体让出高度；
           // 标题自带 title 提示，说明的完整文案在 tooltip 里仍可读。
-          className="max-w-[76ch] text-pretty text-sm leading-5 text-faint max-md:hidden"
+          data-slot="page-header-desc"
+          className="max-w-[76ch] text-pretty text-sm leading-5 text-faint max-lg:hidden"
           title={typeof description === "string" ? description : undefined}
         >
           {description}

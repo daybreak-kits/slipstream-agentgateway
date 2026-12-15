@@ -1888,7 +1888,6 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
   expect(text.includes("SortIndicator"), "价目表可排序列必须复用共享 SortIndicator");
@@ -2358,7 +2357,6 @@ check(
     expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "输出速度与 RPM 图标必须区分");
   },
 );
-
 
 check(
   "看板比较行：对比卡面大数字；无上期也显示；±1% 用约等号且不冒充涨跌（票 117）",
@@ -3711,6 +3709,38 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
   );
 });
 
+check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留（规范 14.2）", async () => {
+  const { PageHeader } = await load("/src/components/layout/page-header.tsx");
+  // 不传 primaryAction 时渲染结果与改造前完全一致：动作仍平铺在同一个容器里，没有「更多」入口。
+  const legacy = render(
+    createElement(PageHeader, { title: "标题", actions: createElement("button", null, "新建") }),
+  );
+  expect(
+    legacy.includes('<div class="flex flex-wrap items-center gap-2"><button>新建</button></div>'),
+    "未传 primaryAction 的页头必须与改造前逐字一致（动作平铺、无「更多」入口）",
+  );
+  // 规范 14.2：页头说明 <lg 收起（1024），页头操作 <md 收进「更多」（768）。
+  const rendered = render(
+    createElement(PageHeader, {
+      title: "标题",
+      description: "说明",
+      actions: createElement("button", null, "次操作"),
+      primaryAction: createElement("button", null, "主操作"),
+    }),
+  );
+  const descTag = markedTag(rendered, 'data-slot="page-header-desc"');
+  expect(descTag.includes("max-lg:hidden"), "页头说明必须按 1024 收起（max-lg:hidden），当前：" + descTag);
+  expect(!descTag.includes("max-md:hidden"), "页头说明不得再按 768 收起（票 165 改成 1024）");
+  expect(
+    rendered.includes('data-slot="page-header-overflow"'),
+    "传了 primaryAction 时，其余动作要有「更多」入口（规范 14.2）",
+  );
+  expect(
+    rendered.indexOf("主操作") >= 0 && rendered.indexOf("次操作") >= 0,
+    "主操作与其余动作都要渲染",
+  );
+});
+
 check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
@@ -4998,6 +5028,53 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 165：浮层滚动归属与稳定滚动条槽位（规范 6.2） ----------
+/** 取一个组件定义块的源码：从 `const Name` 到 `Name.displayName`。 */
+const componentBlock = (source, name) =>
+  source.slice(source.indexOf("const " + name), source.indexOf(name + ".displayName"));
+/** 取渲染结果里带某个标记的开始标签。 */
+const markedTag = (html, marker) => {
+  const at = html.indexOf(marker);
+  if (at < 0) return "";
+  return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
+};
+
+check("W16 t165：弹窗标题栏与底栏固定，只有内容区滚动（规范 6.2）", () => {
+  const source = read("src/components/ui/dialog.tsx");
+  const content = componentBlock(source, "DialogContent");
+  const header = componentBlock(source, "DialogHeader");
+  const footer = componentBlock(source, "DialogFooter");
+  // 规范 6.2「浮层里的长内容：浮层内部滚动，标题栏与底栏固定」。
+  expect(
+    /sticky[\s\S]{0,60}top-0/.test(header),
+    "弹窗标题栏必须吸顶（sticky top-0），否则矮视口里标题随内容滚走",
+  );
+  expect(
+    /sticky[\s\S]{0,60}bottom-0/.test(footer),
+    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0），矮视口里提交按钮必须常驻",
+  );
+  expect(header.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
+  expect(footer.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
+  expect(
+    header.includes("-mx-6") && footer.includes("-mx-6"),
+    "吸顶/吸底条必须横跨 6 档内边距（-mx-6），否则滚动时两侧露缝",
+  );
+  expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
+});
+
+check("W16 t165：全站滚动区固定预留滚动条槽位（规范 6.2）", () => {
+  const css = read("src/index.css");
+  expect(
+    /main,\s*\[data-layer="modal"\]\s*\{[^}]*scrollbar-gutter:\s*stable/.test(css),
+    "滚动区（应用外壳 main 与浮层内容）必须固定预留滚动条槽位（scrollbar-gutter: stable）",
+  );
+  // 根元素永远不滚（外壳 h-dvh overflow-hidden），给 html 加只会永久空出一条。
+  expect(
+    !/^\s*html\s*\{[^}]*scrollbar-gutter/m.test(css),
+    "不要给 html 加 scrollbar-gutter：外壳不滚，只会永久空出一条",
+  );
+});
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({
