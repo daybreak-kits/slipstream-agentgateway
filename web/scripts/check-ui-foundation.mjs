@@ -1888,7 +1888,6 @@ check("上游详情模型表：重复状态列删除，行色与置尾复用模�
   );
 });
 
-
 check("PriceTable：可排序列换共享三态 SortIndicator，两态 ArrowUp/ArrowDown 移除", () => {
   const text = read("src/components/pricing/table.tsx");
   expect(text.includes("SortIndicator"), "价目表可排序列必须复用共享 SortIndicator");
@@ -2358,7 +2357,6 @@ check(
     expect(METRIC_ICONS.latency.icon !== METRIC_ICONS.rpm.icon, "输出速度与 RPM 图标必须区分");
   },
 );
-
 
 check(
   "看板比较行：对比卡面大数字；无上期也显示；±1% 用约等号且不冒充涨跌（票 117）",
@@ -4972,6 +4970,53 @@ check("票 131：渠道没有模型时，改写规则给一条不阻塞保存的
     "无模型提示不得计入阻塞保存的问题数",
   );
 });
+// ---------- 票 165：浮层滚动归属与稳定滚动条槽位（规范 6.2） ----------
+/** 取一个组件定义块的源码：从 `const Name` 到 `Name.displayName`。 */
+const componentBlock = (source, name) =>
+  source.slice(source.indexOf("const " + name), source.indexOf(name + ".displayName"));
+/** 取渲染结果里带某个标记的开始标签。 */
+const markedTag = (html, marker) => {
+  const at = html.indexOf(marker);
+  if (at < 0) return "";
+  return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
+};
+
+check("W16 t165：弹窗标题栏与底栏固定，只有内容区滚动（规范 6.2）", () => {
+  const source = read("src/components/ui/dialog.tsx");
+  const content = componentBlock(source, "DialogContent");
+  const header = componentBlock(source, "DialogHeader");
+  const footer = componentBlock(source, "DialogFooter");
+  // 规范 6.2「浮层里的长内容：浮层内部滚动，标题栏与底栏固定」。
+  expect(
+    /sticky[\s\S]{0,60}top-0/.test(header),
+    "弹窗标题栏必须吸顶（sticky top-0），否则矮视口里标题随内容滚走",
+  );
+  expect(
+    /sticky[\s\S]{0,60}bottom-0/.test(footer),
+    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0），矮视口里提交按钮必须常驻",
+  );
+  expect(header.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
+  expect(footer.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
+  expect(
+    header.includes("-mx-6") && footer.includes("-mx-6"),
+    "吸顶/吸底条必须横跨 6 档内边距（-mx-6），否则滚动时两侧露缝",
+  );
+  expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
+});
+
+check("W16 t165：全站滚动区固定预留滚动条槽位（规范 6.2）", () => {
+  const css = read("src/index.css");
+  expect(
+    /main,\s*\[data-layer="modal"\]\s*\{[^}]*scrollbar-gutter:\s*stable/.test(css),
+    "滚动区（应用外壳 main 与浮层内容）必须固定预留滚动条槽位（scrollbar-gutter: stable）",
+  );
+  // 根元素永远不滚（外壳 h-dvh overflow-hidden），给 html 加只会永久空出一条。
+  expect(
+    !/^\s*html\s*\{[^}]*scrollbar-gutter/m.test(css),
+    "不要给 html 加 scrollbar-gutter：外壳不滚，只会永久空出一条",
+  );
+});
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({
