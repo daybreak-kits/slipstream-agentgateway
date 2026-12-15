@@ -169,11 +169,13 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <div className="min-w-0">
-          <p className="max-w-30 truncate text-2sm text-body" title={row.original.user_name}>
+          {/* 票 161：标识符按内容自适应，只留足够宽的边界（max-w-60），不再用 truncate 裁掉值。
+              英文名字用 break-words（只有放不下时才断），完整值走 title 与文本选择复制。 */}
+          <p className="max-w-60 break-words text-2sm text-body" title={row.original.user_name}>
             {row.original.user_name || "-"}
           </p>
           <p
-            className="max-w-30 truncate font-mono text-2xs text-faint"
+            className="max-w-60 break-all font-mono text-2xs text-faint"
             title={row.original.user_id}
           >
             {row.original.user_id}
@@ -187,7 +189,7 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       enableSorting: false,
       cell: ({ row }) => (
         <span
-          className="block max-w-35 truncate font-mono text-2xs text-body"
+          className="block max-w-60 break-words font-mono text-2xs text-body"
           title={row.original.api_key_label || row.original.api_key_id}
         >
           {row.original.api_key_label || "-"}
