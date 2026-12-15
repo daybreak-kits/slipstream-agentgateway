@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-table";
 import { Settings2 } from "lucide-react";
 
+import { PageToolbar } from "@/components/governance/panel";
 import { ACTION_ICONS } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -220,6 +221,9 @@ interface DataTableProps<T> {
   /** 已选筛选条件标签槽位（W13 票 92，规范 6.7）：渲染在工具条下方、结果上方；
    * 内容由页面用 FilterTags 构造，DataTable 只负责摆位。 */
   filterTags?: ReactNode;
+  /** 已启用筛选条数（票 162）：交给通用工具条，<lg 时收起成一行「筛选（N）」开关（规范 14.2）。
+   * 不传则工具条常显，未接入折叠的页面行为不变。 */
+  filterCount?: number;
   /** 列设置菜单的展示名：表头为函数/自定义节点时用它补充（键为列 id） */
   columnLabels?: Record<string, string>;
   /** 列设置菜单挂到页面指定节点（DOM id），如日志页筛选行的操作组（列设置与筛选同处一块按钮区）。
@@ -262,6 +266,7 @@ export function DataTable<T>({
   storageKey,
   defaultHidden = EMPTY_HIDDEN_COLUMNS,
   filterTags,
+  filterCount,
   columnLabels,
   columnSettingsPortal,
   closedLast,
@@ -446,7 +451,18 @@ export function DataTable<T>({
       serverToolbarEnd !== undefined ||
       (filterPlaceholder !== undefined && serverPaging === undefined) ||
       (hasColumnSettings && columnSettingsPortal === undefined) ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <PageToolbar
+          filterCount={filterCount}
+          actions={
+            serverToolbarEnd !== undefined ||
+            (hasColumnSettings && columnSettingsPortal === undefined) ? (
+              <>
+                {serverToolbarEnd}
+                {columnSettingsPortal === undefined ? columnSettingsMenu : null}
+              </>
+            ) : undefined
+          }
+        >
           {showServerSearch ? (
             <Input
               aria-label={serverPaging?.searchPlaceholder ?? "搜索"}
@@ -465,14 +481,7 @@ export function DataTable<T>({
               className="max-w-64"
             />
           ) : null}
-          {serverToolbarEnd !== undefined ||
-          (hasColumnSettings && columnSettingsPortal === undefined) ? (
-            <div className="ml-auto flex items-center gap-2">
-              {serverToolbarEnd}
-              {columnSettingsPortal === undefined ? columnSettingsMenu : null}
-            </div>
-          ) : null}
-        </div>
+        </PageToolbar>
       ) : null}
       {columnSettingsPortal !== undefined && columnSettingsHost !== null
         ? createPortal(columnSettingsMenu, columnSettingsHost)

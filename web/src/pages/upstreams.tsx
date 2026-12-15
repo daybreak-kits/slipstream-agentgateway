@@ -429,6 +429,7 @@ export function UpstreamsPage() {
           票 92：筛选、排序、页码与每页条数不再自持 state，统一由 useListUrlState 读写 URL；
           server 分页模式只下发当前页；筛选标签紧贴结果上方，空结果原样列出当前条件。 */}
       <DataTable
+        filterCount={activeTags.length}
         fill
         columns={columns}
         data={rows}

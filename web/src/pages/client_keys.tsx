@@ -295,6 +295,7 @@ export function ClientKeysPage() {
       ) : null}
 
       <DataTable
+        filterCount={activeTags.length}
         fill
         columns={columns}
         data={qKeys.data?.items ?? []}
