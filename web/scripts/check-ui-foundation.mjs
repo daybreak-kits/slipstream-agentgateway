@@ -4011,18 +4011,35 @@ check(
 );
 
 // ---------- 2026-12-09 使用日志：筛选两行同宽 + 列设置归位 ----------
-check("使用日志：筛选按份数分栏两行同宽，列设置并入按钮组、回流说明下线", () => {
+check("使用日志：筛选区一张栅格、两行同轨，列设置并入按钮组、回流说明下线", () => {
   const page = read("src/pages/logs.tsx");
   includesAll(
     page,
     [
-      "grid grid-cols-2 gap-3 lg:grid-cols-6",
-      "col-span-2 w-full",
+      "lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]",
+      "lg:w-44",
+      "col-span-full",
       'id="logs-column-settings"',
       'columnSettingsPortal="logs-column-settings"',
     ],
     "日志筛选区",
   );
+  expect(!page.includes("lg:grid-cols-6"), "第一行不得回到 6 份固定分栏（票 179）");
+  expect(!page.includes("ml-auto"), "第二行右端对齐不得手写靠右（票 179：由同一张栅格的列轨给）");
+  expect(!page.includes("font-mono"), "关键词框不得再用等宽字体（票 179：与输入类控件一致）");
+  // 两行必须在同一张栅格里：第二行掉到栅格外就成了并列的兄弟，右端对齐随之失效。
+  const gridAt = page.indexOf('<div className="grid w-full');
+  const rowTwoAt = page.indexOf("col-span-full");
+  expect(gridAt > 0 && rowTwoAt > gridAt, "第二行必须落在第一行的栅格内（票 179）");
+  expect(!page.slice(gridAt, rowTwoAt).includes("</div>"), "第二行前不得提前闭合栅格（票 179）");
+  // PageToolbar 用 "hidden lg:flex" 折叠筛选区；bodyClassName 里写显示类会把 hidden 顶掉。
+  const bodyClasses = ((page.match(/bodyClassName="([^"]*)"/) || [])[1] || "").split(" ").filter(Boolean);
+  for (const displayClass of ["block", "flex", "grid", "inline", "inline-flex", "hidden"]) {
+    expect(
+      !bodyClasses.includes(displayClass),
+      "bodyClassName 不得带显示类（会顶掉工具条的折叠，票 179）",
+    );
+  }
   // 用户裁定（2026-12-09）：回流周期与上次回流时间不展示，只在空态说明「刚发出的请求可能还没到」。
   expect(!page.includes("LogsPullNote"), "日志页不得再渲染回流说明（组件已删）");
   expect(!page.includes("回流"), "日志页不得再出现「回流」字样");
