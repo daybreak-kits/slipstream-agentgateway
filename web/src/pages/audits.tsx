@@ -300,6 +300,9 @@ export function AuditLogsPage() {
               onKeyDown={(event) => runAuditFilterInteraction("keydown", event.key, applyFilters)}
               onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
             />
+            <span className="text-2xs text-faint" data-slot="audits-filter-hint">
+              操作者 / 动作按子串匹配，回车或失焦应用
+            </span>
             <FilterSelect
               value={filters.category === "" ? SELECT_ALL_VALUE : filters.category}
               onValueChange={(value) =>
@@ -315,7 +318,6 @@ export function AuditLogsPage() {
             <Button variant="secondary" size="md" onClick={applyFilters}>
               筛选
             </Button>
-            <span className="ml-auto text-2xs text-faint">操作者 / 动作按子串匹配，回车或失焦应用</span>
           </div>
 
           <DataTable

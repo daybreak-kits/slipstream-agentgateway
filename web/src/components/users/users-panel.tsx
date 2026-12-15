@@ -14,6 +14,7 @@ import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtMoney } from "@/lib/format";
+import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
@@ -96,6 +97,8 @@ interface UsersPanelProps {
   canReadLedger: boolean;
   /** 用户树首次加载中 */
   loading: boolean;
+  /** 树查询是否正在刷新：顶部「刷新」按钮的加载态（列表视图另看 listQuery）。 */
+  refreshing: boolean;
   /** 任一变更成功后失效共享查询（树/密钥/账本） */
   onChanged: () => void;
 }
@@ -119,6 +122,7 @@ export function UsersPanel({
   canDelete,
   canReadLedger,
   loading,
+  refreshing,
   onChanged,
 }: UsersPanelProps) {
   const queryClient = useQueryClient();
@@ -628,6 +632,17 @@ export function UsersPanel({
           {isList && listQuery.data?.total_capped ? " 以上" : ""} 位用户 ·
           {isList ? "列表查询走服务端分页/搜索/排序" : "树视图按层级展开"}
         </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          data-slot="users-refresh"
+          loading={loading || refreshing || listQuery.isFetching}
+          loadingLabel="刷新中…"
+          onClick={reload}
+        >
+          <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
+        </Button>
       </div>
 
       <ConflictNotice
