@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,23 @@ TIMEOUT_TEXT = "upstream call failed: Connect: deadline has elapsed"
 REFUSED_TEXT = "upstream call failed: Connect: Connection refused (os error 111)"
 ABORT_TEXT_18 = "client disconnected before response"
 ABORT_TEXT_17 = "request did not complete"
+
+
+def _run_backfill(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """按固定编码跑回填脚本：脚本打印中文，父进程不指定编码时按 locale 解码会炸。
+
+    子进程用 PYTHONIOENCODING 钉住输出编码，父进程用 encoding 钉住解码编码，
+    两边都不再受运行环境里的编码变量影响。
+    """
+    return subprocess.run(
+        [sys.executable, str(BACKFILL), *args],
+        cwd=str(API_ROOT),
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
 
 
 def _kind(http_status: int, *, error: str = "", attempts: tuple[AttemptFacts, ...] = ()) -> str:
@@ -489,13 +507,7 @@ def test_the_backfill_command_runs_against_a_database_url_and_exits_zero():
         factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False, future=True)
         _seed_history(factory)
         url = engine.url.render_as_string(hide_password=False)
-        completed = subprocess.run(
-            [sys.executable, str(BACKFILL), "--database-url", url],
-            cwd=str(API_ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        completed = _run_backfill(["--database-url", url])
         assert completed.returncode == 0, completed.stderr
         assert RESULT_TIMEOUT in completed.stdout
         assert REFUSED_TEXT in completed.stdout
@@ -506,18 +518,7 @@ def test_the_backfill_command_runs_against_a_database_url_and_exits_zero():
 def test_the_backfill_command_exits_non_zero_when_the_database_is_unreachable():
     # A directory is not a database file: opening it fails, so the script must
     # stop with a non-zero exit code instead of a traceback.
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(BACKFILL),
-            "--database-url",
-            "sqlite:///" + str(API_ROOT),
-        ],
-        cwd=str(API_ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = _run_backfill(["--database-url", "sqlite:///" + str(API_ROOT)])
     assert completed.returncode != 0, completed.stdout
 
 
@@ -584,13 +585,7 @@ def test_the_backfill_cli_defaults_to_filling_only_empty_rows() -> None:
     module = _load_backfill()
     assert module.parse_args([]).recalculate_all is False
     assert module.parse_args(["--all"]).recalculate_all is True
-    completed = subprocess.run(
-        [sys.executable, str(BACKFILL), "--help"],
-        cwd=str(API_ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = _run_backfill(["--help"])
     assert completed.returncode == 0, completed.stderr
     assert "只补" in completed.stdout
     assert "--all" in completed.stdout
@@ -603,12 +598,6 @@ def test_the_backfill_command_recalculates_classified_rows_with_all() -> None:
         _seed_history(factory)
         url = engine.url.render_as_string(hide_password=False)
         for extra in ([], ["--all"]):
-            completed = subprocess.run(
-                [sys.executable, str(BACKFILL), "--database-url", url, *extra],
-                cwd=str(API_ROOT),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = _run_backfill(["--database-url", url, *extra])
             assert completed.returncode == 0, completed.stderr
         assert _kinds(factory)["evt_h_timeout"] == RESULT_TIMEOUT

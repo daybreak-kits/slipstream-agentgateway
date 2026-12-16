@@ -40,6 +40,8 @@ def _env(db_path: Path) -> dict[str, str]:
         "SLIPSTREAM_SECRET_KEY": "test-secret",
         "SLIPSTREAM_AG_CONFIG_DIR": str(db_path.parent / "ag-config"),
         "SLIPSTREAM_STATE_DIR": str(db_path.parent / "state"),
+        # 子进程输出编码钉成 UTF-8，父进程按同一编码解码（脚本打印中文）。
+        "PYTHONIOENCODING": "utf-8",
     }
 
 
@@ -58,6 +60,7 @@ def _seed(db_path: Path) -> subprocess.CompletedProcess[str]:
         env=_env(db_path),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=300,
         check=False,
     )
