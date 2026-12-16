@@ -1268,7 +1268,7 @@ async function assertTable(page, width, height, fixtures) {
   assert(endBox.x >= -0.5 && endBox.x + endBox.width <= width + 0.5, width + " 下操作列在横向滚动后不可达");
   await assertClickableAtCenter(page, edit, "表格操作列");
   await shot(page, width + "-table");
-  return "表格 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth + "，操作列滚动前后均可达" +
+  return "表格 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth + "，操作列滚动到最右可达" +
     (narrow ? "，窄屏 " + narrow : "");
 }
 
@@ -1353,7 +1353,7 @@ async function assertModelsTabTable(page, width, fixtures, tabKey) {
   return (
     (tabKey === "public" ? "公开" : "上游") +
     "模型表 scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth +
-    "，操作列贴边 " + Math.round(edgeGap) + "px，冻结列滚动前后可操作" +
+    "，操作列贴边 " + Math.round(edgeGap) + "px，滚动到最右可操作" +
     (narrow ? "，窄屏 " + narrow : "")
   );
 }
@@ -1404,7 +1404,7 @@ async function assertRolloutTable(page, width, fixtures, spec) {
     return spec.label + " 空表：容器横滚契约已验，无数据行可量冻结/贴边";
   }
   await actionTarget.scrollIntoViewIfNeeded();
-  // 票 176：<lg 取消两端冻结——可见数据列 ≥3、标识列滚走、操作列只在最右可达。
+  // 票 176：<lg 取消两端冻结——标识列随内容滚走、操作列只在最右可达；可见列数只作读数。
   const narrow = width < 1024
     ? await assertNarrowTable(wrap, width, spec.label)
     : "";
@@ -1447,7 +1447,7 @@ async function assertRolloutTable(page, width, fixtures, spec) {
   return (
     spec.label + " scroll/client=" + dims.scrollWidth + "/" + dims.clientWidth +
     "，操作列贴边 " + Math.round(edgeGap) + "px" +
-    (spec.actionButton ? "，冻结列滚动前后可点" : "") +
+    (spec.actionButton ? "，操作列滚动到最右可达" : "") +
     (narrow ? "，窄屏 " + narrow : "")
   );
 }
@@ -1456,9 +1456,10 @@ async function assertRolloutTable(page, width, fixtures, spec) {
  * 窄屏（<lg）表格的结构性不变量（维护者 2026-12-15 裁定；票 176 复核）。
  *
  * 「同屏可见数据列 ≥N」的口径作废：列有宽有窄是正常的，拿固定列数当门禁只会
- * 逼着实现去凑列宽。判据换成用户能不能拿到信息、能不能正常操作，三条都可自动判定：
+ * 逼着实现去凑列宽。判据换成用户能不能拿到信息、能不能正常操作：
  *   1. 数据区非零：控制列与操作列合计宽度不超过容器可视宽度，容器里必须留出数据区；
- *   2. 操作可达：操作列在窄屏始终可见可点，不需要横滚才能操作；
+ *   2. 操作可达：窄屏不冻结操作列（维护者 2026-12-16 裁定：<lg 冻结会吃掉数据区，
+ *      操作列改为 lg 以上才冻结），但滚到最右后操作列必须完整落在容器内、里面有可点的控件；
  *   3. 信息有出路：被截断的单元格必须有看全貌的途径（title / 悬停看全原语）。
  * 规范 6.7：控制列（行选择、勾选）不计入数据列，可见列数只作报告里的读数。
  */
@@ -1536,11 +1537,13 @@ async function assertNarrowTable(wrap, width, label) {
     width + " 下" + label + "容器里没有数据区（容器 " + probe.container + "px；实测列宽 " + widths + "）",
   );
 
-  // 2. 操作可达：操作列不用横滚就在容器可视范围内，并且点得动。
+  // 2. 操作可达：窄屏不冻结操作列，滚到最右后它必须完整落在容器内，并且点得动。
+  const actionAtEnd = probe.lastAtEnd;
   assert(
-    action.right <= probe.container + 2 && action.left >= -2,
-    width + " 下" + label + "操作列不在容器可视范围内（左 " + action.left + " / 右 " + action.right +
-      " / 容器 " + probe.container + "px），窄屏必须不用横滚就能操作",
+    actionAtEnd !== null && actionAtEnd.left >= -2 && actionAtEnd.right <= probe.container + 2,
+    width + " 下" + label + "横向滚动到底后操作列不在容器内（左 " +
+      (actionAtEnd ? actionAtEnd.left : "?") + " / 右 " + (actionAtEnd ? actionAtEnd.right : "?") +
+      " / 容器 " + probe.container + "px）",
   );
   assert(action.clickable, width + " 下" + label + "操作列里没有可点的控件");
 

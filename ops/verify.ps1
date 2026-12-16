@@ -103,8 +103,8 @@ if ($env:PYTHONPATH) {
 $Npm = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
 $Npx = if (Get-Command npx.cmd -ErrorAction SilentlyContinue) { "npx.cmd" } else { "npx" }
 
-# ---- 仓库外的临时目录（构建产物 + 每道门禁的日志） --------------------------
-$WorkDir = Join-Path ([System.IO.Path]::GetTempPath()) ("slipstream-verify-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+# ---- 仓库内的临时目录（构建产物 + 每道门禁的日志） --------------------------
+$WorkDir = Join-Path ((Join-Path $Root ".scratch\tmp")) ("slipstream-verify-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 $BuildDir = Join-Path $WorkDir "build"
 $LogDir = Join-Path $WorkDir "logs"
 New-Item -ItemType Directory -Force -Path $BuildDir, $LogDir | Out-Null
@@ -166,7 +166,7 @@ Add-Gate "frontend-contract-semantic-dirty" "web" "node" @("scripts/check-semant
 Add-Gate "frontend-contract-flow-search" "web" "node" @("scripts/check-flow-search.mjs")
 Add-Gate "frontend-contract-dependency-direction" "web" "node" @("scripts/check-dependency-direction.mjs")
 Add-Gate "frontend-contract-dashboard-date" "web" "node" @("scripts/check-dashboard-date-guard.mjs")
-# 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
+# 红线：不覆盖 web/dist。产物写仓库内 .scratch/tmp 下的临时目录，包体检查读同一个目录。
 Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "--emptyOutDir")
 Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
 # 响应式矩阵：8 档视口逐个断言布局（本机要有 Edge 或 Chrome；没有就在门禁里跳过）。
@@ -430,7 +430,7 @@ switch ($Mode) {
 Write-Host ("仓库：" + $Root)
 Write-Host ("解释器：" + $Python)
 if ($Mode -ne "fast") {
-  Write-Host ("构建目录：" + $BuildDir + "（仓库外，成功后删除）")
+  Write-Host ("构建目录：" + $BuildDir + "（仓库内 .scratch/tmp，成功后删除）")
 }
 if ($sawPerf) {
   Write-Host "追加：性能基准（--perf）"
