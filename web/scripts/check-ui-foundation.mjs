@@ -1212,7 +1212,6 @@ const lastHeader = (html) => {
 check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时列宽、结果槽位、操作列不变", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
   const { ResultCell } = await load("/src/components/ui/table.tsx");
-  const { actionColumnWidth } = await load("/src/lib/table-columns.ts");
   const renderState = (hasResult, pending) =>
     render(
       createElement(DataTable, {
@@ -1238,7 +1237,7 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
             id: "actions",
             header: "操作",
             enableSorting: false,
-            meta: { sticky: "right", hideable: false, width: actionColumnWidth(2) },
+            meta: { sticky: "right", hideable: false, width: "9.75rem" },
             cell: () =>
               createElement(
                 "button",
@@ -1292,7 +1291,7 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
   expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
   expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "操作列必须 sticky right-0（尾部冻结）");
   expect(
-    actionTh.attrs.includes('style="width:' + actionColumnWidth(2) + '"'),
+    actionTh.attrs.includes('style="width:9.75rem"'),
     "操作列必须有固定宽度，实际 " + actionTh.attrs,
   );
   expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度（按钮文案变化不抖）");
@@ -1302,7 +1301,6 @@ check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时�
 check("W8 t03：TableColumn 形态固定布局——列宽与操作列在两个状态下完全一致", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
   const { ResultCell } = await load("/src/components/ui/table.tsx");
-  const { actionColumnWidth } = await load("/src/lib/table-columns.ts");
   const renderState = (hasResult, pending) =>
     render(
       createElement(DataTable, {
@@ -1330,7 +1328,7 @@ check("W8 t03：TableColumn 形态固定布局——列宽与操作列在两个�
             label: "操作",
             hideable: false,
             sticky: "right",
-            width: actionColumnWidth(2),
+            width: "9.75rem",
             cell: () =>
               createElement(
                 "button",
@@ -1435,19 +1433,13 @@ check(
 );
 
 check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度估算，改内容自适应）", () => {
-  // W9：页面不再传 layout="fixed"、不再用 actionColumnWidth 估算操作列；操作列统一
-  // meta.sticky="right"（DataTable 自动追加 w-[1%] + whitespace-nowrap）。
+  // W9：页面不再传 layout="fixed"；操作列统一 meta.sticky="right"
+  // （DataTable 自动追加 w-[1%] + whitespace-nowrap，按内容 max-content 收缩）。
   includesAll(read("src/pages/upstreams.tsx"), ['sticky: "right"', "ResultCell"], "上游路由表");
-  expect(
-    !read("src/pages/upstreams.tsx").includes("actionColumnWidth("),
-    "上游路由表不得再用 actionColumnWidth 固定操作列",
-  );
   const modelsPanel = read("src/components/upstreams/models-panel.tsx");
   includesAll(modelsPanel, ['sticky: "right"', "ResultCell"], "路由与模型表");
-  expect(!modelsPanel.includes("actionColumnWidth("), "路由与模型表不得再用 actionColumnWidth");
   const models = readModels();
   includesAll(models, ['sticky: "right"'], "模型表");
-  expect(!models.includes("actionColumnWidth("), "模型表不得再用 actionColumnWidth");
   expect(!models.includes('layout="fixed"'), "模型表不得再传 layout=fixed（W9 全站 auto）");
   includesAll(
     read("src/components/upstreams/keys-panel.tsx"),
@@ -1457,10 +1449,6 @@ check("W9：密钥/路由/模型表接线 auto 布局原语（放弃固定宽度
   expect(
     !read("src/components/upstreams/keys-panel.tsx").includes("<Table fixed"),
     "密钥表必须走 auto 布局（不得再 fixed）",
-  );
-  expect(
-    !read("src/components/upstreams/keys-panel.tsx").includes("actionColumnWidth("),
-    "密钥表不得再用 actionColumnWidth",
   );
 });
 
@@ -5864,21 +5852,6 @@ check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.
     expect(
       read(file).includes('storageKey="' + key + '"'),
       file + " 必须继续走页面键 " + key,
-    );
-  }
-  // 票 185 复核建议：三个价目页的 storageLegacy 接线也要进门禁。删掉任一页的
-  // 接线，列显隐的门禁与单测都照绿，用户的列显隐会被静默重置（旧的三段共用
-  // map 读不回来，新键又还没写过）。
-  for (const [file, section] of [
-    ["src/components/pricing/upstream-prices.tsx", "upstream"],
-    ["src/components/pricing/public-prices.tsx", "public"],
-    ["src/components/pricing/cache-prices.tsx", "cache"],
-  ]) {
-    expect(
-      read(file).includes(
-        'storageLegacy={{ key: "slipstream.cols.pricing", section: "' + section + '" }}',
-      ),
-      file + " 必须接上 storageLegacy（旧三段共用 map 迁移，票 182）：" + section,
     );
   }
 

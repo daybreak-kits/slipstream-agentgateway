@@ -184,7 +184,6 @@ export function CachePricesSection() {
           onRetry={() => void modelsQuery.refetch()}
           // 票 185：页面键保持 slipstream.cols.pricing.<段>，旧三段共用 map 走迁移（票 182）。
           storageKey="slipstream.cols.pricing.cache"
-          storageLegacy={{ key: "slipstream.cols.pricing", section: "cache" }}
           // 票 174：纵向滚动归页面容器（pricing-tab），表体不自滚。
           scroll="page"
           emptyText="还没有上游模型"

@@ -181,18 +181,6 @@ export function tableColumnWidthStyle(
   return undefined;
 }
 
-/**
- * 操作列固定宽度（W8 t03）：按行内按钮数量换算，保证结果/按钮文案变化时操作列宽度恒定。
- * - 带图标 dense ActionButton 自然宽 4rem（图标 14 + 间距 8 + 2 汉字 26 + 左右 padding 16）；
- * - 纯文字 dense 按钮传 buttonWidthRem=3.5（密钥表）；
- * - 间距 0.25rem（gap-1）、单元格左右 padding 1.5rem（px-3 + 冻结列 pr-2 的余量）。
- */
-export function actionColumnWidth(buttonCount: number, buttonWidthRem = 4): string {
-  const count = Math.max(1, Math.trunc(buttonCount));
-  const width = count * buttonWidthRem + (count - 1) * 0.25 + 1.5;
-  return String(Math.round(width * 100) / 100).replace(/\.0+$/, "") + "rem";
-}
-
 /** 列的对齐类：th 与 td 共用，保证头身同侧。 */
 export function tableColumnAlignClass(align?: TableColumnAlign): string | undefined {
   return align ? ALIGN_CLASS[align] : undefined;

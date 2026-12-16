@@ -40,7 +40,6 @@ import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import {
   readHiddenColumns,
   writeHiddenColumns,
-  type ColumnSettingsLegacy,
 } from "@/lib/column-settings";
 import {
   ACTION_CELL_WRAPPER_CLASS,
@@ -363,8 +362,6 @@ interface DataTableProps<T> {
   noMatch?: { title?: string; description?: string };
   /** 「清除筛选」回调：无匹配空态里的出口；不传则客户端模式下只清空表内搜索。 */
   onClearFilters?: () => void;
-  /** 旧版列显隐存储键（票 182 迁移）：价目页三段原来共用一张按段存的 map。 */
-  storageLegacy?: ColumnSettingsLegacy;
   /** 表体替换槽位（票 185，价目页 JSON 视图走它）：非空时表体与分页换成它，
    * 搜索框与行尾动作让位（那时的工具条只剩页面自己的提示），列设置禁用
    * （这个视图没有列可配）。工具条左侧仍渲染 paging.toolbar。 */
@@ -404,7 +401,6 @@ export function DataTable<T>({
   scroll = "self",
   noMatch,
   onClearFilters,
-  storageLegacy,
   bodyView,
   viewToggle,
 }: DataTableProps<T>) {
@@ -421,7 +417,7 @@ export function DataTable<T>({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [hiddenCols, setHiddenCols] = useState<string[]>(() =>
-    readHiddenColumns(storageKey, defaultHidden, storageLegacy),
+    readHiddenColumns(storageKey, defaultHidden),
   );
   const serverPaging = paging?.mode === "server" ? paging : undefined;
   /** 服务端搜索的本地草稿：输入即改草稿，防抖 300ms 后再交给页面发请求。 */

@@ -268,7 +268,7 @@ describe("行距档位（票 185 回归：迁走表格的表头从紧凑档 h-8 
   });
 });
 
-describe("列设置存储键升版与默认隐藏列（票 92，迁移语义见票 182）", () => {
+describe("列设置存储键升版与默认隐藏列（票 92；2026-12-16 裁定不做旧键兼容）", () => {
   const hideableColumns = [
     { accessorKey: "name", header: "名称" },
     {
@@ -305,14 +305,6 @@ describe("列设置存储键升版与默认隐藏列（票 92，迁移语义见�
         expect(html).not.toContain("KEYCOUNT:3");
       },
     );
-  });
-
-  it("只有旧键时迁移到新键并沿用旧设置，不重置用户的列显隐（票 182）", () => {
-    withStorage({ "slipstream.cols.test": JSON.stringify(["keyCount"]) }, (store) => {
-      const html = render({ columns: hideableColumns, data, storageKey: "slipstream.cols.test" });
-      expect(html).not.toContain("KEYCOUNT:3");
-      expect(store.get("slipstream.cols.test.v2")).toBe(JSON.stringify(["keyCount"]));
-    });
   });
 
   it("不传 storageKey 时 defaultHidden 仍在当前会话生效", () => {
@@ -602,22 +594,6 @@ describe("票 185：三套表格合并后的共用能力（模型表 / 价目表
     // 普通单元格：触发整行跳转。
     handler?.({ target: fakeElement("td", undefined, fakeElement("tr")) });
     expect(clicked).toEqual(["r1"]);
-  });
-
-  it("价目旧分段 map 可经 storageLegacy 迁移到分段页面键（票 182 / 185）", () => {
-    withStorage({ "slipstream.cols.pricing": JSON.stringify({ upstream: ["price"] }) }, (store) => {
-      const html = render({
-        columns: [
-          { key: "name", label: "名称", cell: () => "甲" },
-          { key: "price", label: "单价", cell: () => "PRICE:9.9" },
-        ],
-        data: [{ id: "r1", name: "甲" }],
-        storageKey: "slipstream.cols.pricing.upstream",
-        storageLegacy: { key: "slipstream.cols.pricing", section: "upstream" },
-      });
-      expect(html).not.toContain("PRICE:9.9");
-      expect(store.get("slipstream.cols.pricing.upstream.v2")).toBe(JSON.stringify(["price"]));
-    });
   });
 
   it("TableColumn 的 identifier 折进 meta：标识列拿到窄屏上限，且不产生左冻结（维护者 2026-12-15）", () => {

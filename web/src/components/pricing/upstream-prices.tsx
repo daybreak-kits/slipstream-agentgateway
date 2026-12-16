@@ -698,9 +698,8 @@ export function UpstreamPricesSection() {
             error={modelError}
             onRetry={() => void modelsQuery.refetch()}
             // 票 185：价目表并入通用数据表，页面键仍是 slipstream.cols.pricing.<段>，
-            // 旧的三段共用 map 走 storageLegacy 迁移一次（票 182 口径）。
+            // 页面键 slipstream.cols.pricing.<段>，列显隐只读新键（无旧格式兼容层）。
             storageKey="slipstream.cols.pricing.upstream"
-            storageLegacy={{ key: "slipstream.cols.pricing", section: "upstream" }}
             // 票 174：纵向滚动归页面容器（pricing-tab 是唯一滚动容器），表体不自滚。
             scroll="page"
             emptyText={unpricedOnly ? "所有上游模型都已配价" : "还没有上游模型"}

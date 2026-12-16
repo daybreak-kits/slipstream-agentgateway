@@ -12,7 +12,6 @@ import {
   RESULT_CELL_SLOT_CLASS,
   STABLE_ACTION_CELL_WRAPPER_CLASS,
   TABLE_FIXED_LAYOUT_CLASS,
-  actionColumnWidth,
   tableColumnCellClass,
   tableColumnHeaderClass,
   tableColumnWidthStyle,
@@ -58,21 +57,6 @@ describe("固定表格布局原语（W8 t03）", () => {
     expect(STABLE_ACTION_CELL_WRAPPER_CLASS.startsWith(ACTION_CELL_WRAPPER_CLASS)).toBe(true);
     // dense 按钮 3.5rem：足够「测试」「测试中」两种文案，图标+短词按钮自然宽 4rem 不受限
     expect(STABLE_ACTION_CELL_WRAPPER_CLASS).toContain("[&_button]:min-w-14");
-  });
-
-  it("操作列宽度按按钮数与按钮最小宽换算（间距 0.25rem + 单元格 padding 1.5rem）", () => {
-    // 带图标 dense ActionButton：4rem
-    expect(actionColumnWidth(3)).toBe("14rem");
-    expect(actionColumnWidth(4)).toBe("18.25rem");
-    expect(actionColumnWidth(5)).toBe("22.5rem");
-    // 纯文字 dense 按钮（密钥表）：3.5rem
-    expect(actionColumnWidth(3, 3.5)).toBe("12.5rem");
-    // 按钮越多列越宽，非法数量按 1 个按钮兜底
-    expect(Number.parseFloat(actionColumnWidth(5))).toBeGreaterThan(
-      Number.parseFloat(actionColumnWidth(4)),
-    );
-    expect(actionColumnWidth(0)).toBe(actionColumnWidth(1));
-    expect(actionColumnWidth(-3)).toBe(actionColumnWidth(1));
   });
 
   it("结果列固定两行槽位：两行高度写死，空槽也占位，行高不随结果出现变化", () => {
