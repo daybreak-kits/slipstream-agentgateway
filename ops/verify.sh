@@ -181,8 +181,8 @@ gate_repo_gate_list_consistency() { node ops/checks/gate_list_consistency.mjs; }
 gate_repo_spec_consistency() { node ops/checks/spec_consistency.mjs; }
 gate_repo_list_contract() { node ops/checks/list_contract_gate.mjs; }
 gate_repo_reference_integrity() { node ops/checks/reference_integrity.mjs; }
-# 共享实例端口守卫：探针不许默认打 3700/3600/8000（登录会吊销该账号其他会话，把人踢下线）。
-gate_repo_shared_port_guard() { node ops/checks/shared_port_guard.mjs; }
+# 隔离目标守卫：探针不许把固定端口写成默认目标（必须自起隔离站点或显式 --base-url）。
+gate_repo_isolated_target_guard() { node ops/checks/isolated_target_guard.mjs; }
 
 gate_dir() {
   case "$1" in
@@ -218,7 +218,7 @@ PLAN=(
   repo-spec-consistency
   repo-list-contract
   repo-reference-integrity
-  repo-shared-port-guard
+  repo-isolated-target-guard
   backend-pytest
 )
 FAST_PLAN=(
@@ -230,7 +230,7 @@ FAST_PLAN=(
   repo-route-audit
   repo-terminology
   repo-list-contract
-  repo-shared-port-guard
+  repo-isolated-target-guard
 )
 
 if [ "$MODE" = fast ]; then

@@ -32,18 +32,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertIsolatedTarget, attachConsoleCollector, launchBrowser, loadPlaywright, login, parseCred, parseFlags, stamp, DEFAULT_CREDS } from "./lib/cli.mjs";
+import { attachConsoleCollector, launchBrowser, loadPlaywright, login, parseCred, parseFlags, stamp, DEFAULT_CREDS } from "./lib/cli.mjs";
+import { startIsolatedSite } from "./lib/isolated_site.mjs";
 import { auditPages, labelForPath, loadRouteTable } from "./lib/routes.mjs";
 import { settle as settleShared } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
 const flags = parseFlags(process.argv.slice(2));
-const BASE = (flags.get("base-url") || process.env.AUDIT_BASE_URL || "http://localhost:3700").replace(/\/$/, "");
-const API = (flags.get("api-url") || process.env.AUDIT_API_URL || "http://localhost:3700").replace(/\/$/, "");
-const ALLOW_SHARED = flags.has("allow-shared") || process.env.W6_ALLOW_SHARED === "1";
-assertIsolatedTarget(BASE, { allow: ALLOW_SHARED, label: "审计站" });
-assertIsolatedTarget(API, { allow: ALLOW_SHARED, label: "审计 API" });
+// 不给默认端口：没传 --base-url 就由脚本自己起隔离站点（临时 SQLite + 空闲端口）。
+let BASE = (flags.get("base-url") || process.env.AUDIT_BASE_URL || "").replace(/\/$/, "");
+let API = (flags.get("api-url") || process.env.AUDIT_API_URL || "").replace(/\/$/, "");
 const HEADED = flags.has("headed");
 const STRICT = flags.has("strict");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "msedge";
@@ -1134,6 +1133,31 @@ function writeReport(status) {
 
 async function main() {
   console.log("# Slipstream 全站交互审计");
+  // 没显式给目标就自己起一套：临时 SQLite + 空闲端口，不默认指向任何已存在的实例。
+  let site = null;
+  if (!BASE) {
+    site = await startIsolatedSite({
+      apiRoot: path.join(ROOT, "api"),
+      distDir: flags.get("dist") || process.env.AUDIT_DIST || path.join(ROOT, "web", "dist"),
+      outDir: OUT,
+      admin: ADMIN_CRED,
+      // seed_demo.py 目前在空库上会因 event_id 撞主键失败（票 197），先不灌演示数据。
+      seedDemo: false,
+      label: "interaction",
+    });
+    BASE = site.baseUrl;
+    API = site.baseUrl;
+    console.log("隔离站点：" + BASE + "（自起，临时 SQLite）");
+    process.on("exit", () => site.stop());
+  }
+  try {
+    await runAudit();
+  } finally {
+    if (site) site.stop();
+  }
+}
+
+async function runAudit() {
   console.log("管理台 " + BASE + " · 用户平台 " + API + " · 每页上限 " + MAX_CONTROLS + (STRICT ? " · strict" : ""));
   const pw = await loadPlaywright();
   if (!pw) {
@@ -1231,7 +1255,7 @@ async function main() {
   console.log("\nSUMMARY pages=" + pages.length + " controls=" + stats.controls + " exercised=" + stats.exercised + " disabled=" + stats.disabled + " disappeared=" + stats.disappeared + " dialogs=" + dialogs.length + " issues=" + issues.length + " hard=" + hard.length + " strict=" + STRICT);
   const exitCode = envError ? 2 : fatal ? 1 : hard.length > 0 ? 1 : STRICT && strictFails.length > 0 ? 1 : 0;
   console.log("REPORT " + path.relative(ROOT, OUT).replace(/\\/g, "/") + "/report.md");
-  process.exit(exitCode);
+  process.exitCode = exitCode;
 }
 
 main().catch((error) => {

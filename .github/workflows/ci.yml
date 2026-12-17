@@ -233,8 +233,8 @@ jobs:
       - name: Reference integrity (gate scripts must not pin deleted exports/keys)
         run: node ops/checks/reference_integrity.mjs
 
-      - name: Shared-port guard (probes must not log into 3700/3600/8000 by default)
-        run: node ops/checks/shared_port_guard.mjs
+      - name: Isolated-target guard (probes must not pin a fixed port as the default target)
+        run: node ops/checks/isolated_target_guard.mjs
 
   # ---------------------------------------------------------------------------
   # 真实基座网关：下载钉住的 1.7.0 Linux 二进制并跑依赖二进制的测试。

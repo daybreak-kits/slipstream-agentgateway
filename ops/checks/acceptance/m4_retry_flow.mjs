@@ -29,7 +29,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertIsolatedTarget } from "../lib/cli.mjs";
+import { freePort } from "../lib/isolated_site.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..", "..");
@@ -40,15 +40,14 @@ const AG_CFG = path.join(API_DIR, ".data_store", "ag-config");
 const CFG_PATH = path.join(AG_CFG, "config.yaml");
 const MOCK_PRIMARY_PORT = 8911;
 const MOCK_BACKUP_PORT = 8912;
-const API = "http://127.0.0.1:3700";
+// 运行期用空闲端口自起控制面，绝不默认占用 3700（那可能是别人正在看的实例）。
+let API = "";
+// isolated-target: allow 基座网关的监听端口由 app 渲染的 agentgateway 配置决定（3600）；
+// 运行前 requireFreePort 保证只在端口空闲时启动，绝不抢占别人正在跑的网关。
 const AG_URL = "http://127.0.0.1:3600";
 const ADMIN = { username: "admin", password: "admin" };
-// 本脚本会在 3700/3600 上起自己的服务并 killPort 抢端口：3600 是部门共享基座网关，
-// 3700 是别人正在看的用户平台，抢了就等于把人踢下线（登录还会吊销该账号其他会话）。
-// 所以默认拒绝，显式 --allow-shared 才动；在共享机上跑请改用独立端口。
-const ALLOW_SHARED = process.argv.includes("--allow-shared");
-assertIsolatedTarget(API, { allow: ALLOW_SHARED, label: "M4 用户平台" });
-assertIsolatedTarget(AG_URL, { allow: ALLOW_SHARED, label: "M4 基座网关" });
+// 3700/3600 上可能是别人正在用的用户平台与部门共享网关（我们自己调模型也走 3600）。
+// 本脚本要独占这两个端口起自己的服务，所以只允许在它们**空闲**时运行——绝不 killPort 抢。
 
 function stamp() {
   const d = new Date();
@@ -100,6 +99,28 @@ function killTree(child) {
     spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { env: BASE_ENV });
   } catch (e) {}
 }
+/** 端口是否有人在听（只探测，不杀）。 */
+function portBusy(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const done = (busy) => {
+      socket.destroy();
+      resolve(busy);
+    };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    setTimeout(() => done(false), 800);
+  });
+}
+
+async function requireFreePort(port, label) {
+  if (!(await portBusy(port))) return;
+  throw new Error(
+    "端口 " + port + "（" + label + "）已被占用：本脚本要独占它起自己的服务，绝不 killPort 抢占别人的实例。" +
+      "请在没有共享实例的机器上跑，或先确认占用者可以被停。",
+  );
+}
+
 function killPort(port) {
   try {
     const r = spawnSync("cmd", ["/c", "netstat -ano | findstr :" + port], { env: BASE_ENV, encoding: "utf8" });
@@ -291,8 +312,9 @@ async function run() {
   if (!fs.existsSync(path.join(WEB_DIR, "dist", "index.html"))) {
     throw new Error("web/dist 未构建，请先在 web/ 运行 npm run build");
   }
-  killPort(3600);
-  killPort(3700);
+  // 共享端口只检查不抢占：有人占着就说明这台机器上跑着别人的实例，直接退出。
+  await requireFreePort(3_600, "基座网关（部门共享）");
+  await requireFreePort(3_700, "用户平台（可能是别人正在看的实例）");
   killPort(MOCK_PRIMARY_PORT);
   killPort(MOCK_BACKUP_PORT);
   const srv1 = await startMock(MOCK_PRIMARY_PORT, "primary");
@@ -304,7 +326,9 @@ async function run() {
   check("seed.demo", true, "seed_demo.py");
 
   const apiLog = fs.openSync(path.join(OUT, "api.log"), "w");
-  const apiProc = spawn(PY, ["-m", "uvicorn", "l06_api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", "3700"], {
+  const apiPort = Number(process.env.M4_API_PORT || 0) || (await freePort(3780, 3899));
+  API = "http://127.0.0.1:" + apiPort;
+  const apiProc = spawn(PY, ["-m", "uvicorn", "l06_api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", String(apiPort)], {
     cwd: API_DIR,
     env: BASE_ENV,
     stdio: ["ignore", apiLog, apiLog],
@@ -470,7 +494,7 @@ finally {
   }
   for (const c of children) killTree(c);
   killPort(3600);
-  killPort(3700);
+  killPort(Number(new URL(API).port) || 0);
 }
 const ok = writeReport(failure);
 console.log("RESULT " + JSON.stringify({ ok, pass: checks.filter((c) => c.status === "PASS").length, fail: checks.filter((c) => c.status === "FAIL").length, out: OUT }));

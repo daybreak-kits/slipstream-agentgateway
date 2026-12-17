@@ -37,7 +37,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertIsolatedTarget, launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
+import { launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
+import { startIsolatedSite } from "./lib/isolated_site.mjs";
 import { openSession } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -48,12 +49,10 @@ const ROOT = path.resolve(HERE, "..", "..");
  * ------------------------------------------------------------------ */
 
 const flags = parseFlags(process.argv.slice(2));
-const BASE_URL = (flags.get("base-url") || process.env.ACCEPTANCE_BASE_URL || "http://localhost:3700").replace(/\/$/, "");
-const API_URL = (flags.get("api-url") || process.env.ACCEPTANCE_API_URL || "http://localhost:3700").replace(/\/$/, "");
-// 共享实例上登录会吊销该管理员的其他会话，把正在看的人踢下线；默认拒绝，--allow-shared 才放行。
-const ALLOW_SHARED = flags.has("allow-shared") || process.env.W6_ALLOW_SHARED === "1";
-assertIsolatedTarget(BASE_URL, { allow: ALLOW_SHARED, label: "验收站" });
-assertIsolatedTarget(API_URL, { allow: ALLOW_SHARED, label: "验收 API" });
+// 不给默认端口：没传 --base-url 就由脚本自己起隔离站点（临时 SQLite + 空闲端口）。
+// 端口写死过 http://localhost:3700，那是维护者正在用的平台，登录会吊销他的会话。
+let BASE_URL = (flags.get("base-url") || process.env.ACCEPTANCE_BASE_URL || "").replace(/\/$/, "");
+let API_URL = (flags.get("api-url") || process.env.ACCEPTANCE_API_URL || "").replace(/\/$/, "");
 const STRICT = flags.has("strict");
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
@@ -219,6 +218,31 @@ function writeReport(infraError) {
 
 async function main() {
   console.log("# Slipstream 浏览器验收");
+  // 没显式给目标就自己起一套：临时 SQLite + 空闲端口，绝不默认指向别人正在用的实例。
+  let site = null;
+  if (!BASE_URL) {
+    site = await startIsolatedSite({
+      apiRoot: path.join(ROOT, "api"),
+      distDir: flags.get("dist") || process.env.ACCEPTANCE_DIST || path.join(ROOT, "web", "dist"),
+      outDir: OUT,
+      admin: ADMIN_CRED,
+      // seed_demo.py 目前在空库上会因 event_id 撞主键失败（票 197），先不灌演示数据。
+      seedDemo: false,
+      label: "acceptance",
+    });
+    BASE_URL = site.baseUrl;
+    API_URL = site.baseUrl;
+    console.log("隔离站点：" + BASE_URL + "（自起，临时 SQLite）");
+    process.on("exit", () => site.stop());
+  }
+  try {
+    await runAcceptance();
+  } finally {
+    if (site) site.stop();
+  }
+}
+
+async function runAcceptance() {
   console.log("管理台 " + BASE_URL + " · 用户平台 " + API_URL + " · 证据 " + meta.artifacts);
   console.log("");
 
@@ -1321,7 +1345,7 @@ async function main() {
   }
   if (counts.pending > 0 && !STRICT) console.log("PENDING 是已知未合并 ticket 的目标态检查；发布前用 --strict 复查。");
   const failed = counts.fail > 0 || (STRICT && (counts.pending > 0 || counts.skip > 0));
-  process.exit(failed ? 1 : 0);
+  if (failed) process.exitCode = 1;
 }
 
 main().catch((error) => {

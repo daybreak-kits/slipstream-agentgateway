@@ -48,7 +48,9 @@ function writeJson(file, payload) {
 
 async function main() {
   const flags = parseFlags();
-  const base = String(flags.get("base") || "http://127.0.0.1:3810").replace(/\/$/, "");
+  // 不设默认目标：这是对「某个正在运行的环境」量性能，端口由调用者显式给出。
+  const base = String(flags.get("base") || process.env.PERF_BASE_URL || "").replace(/\/$/, "");
+  if (!base) throw new Error("缺少目标：用 --base http://127.0.0.1:<端口> 指向你要测的环境（没有默认值，避免误测别人的实例）");
   const runs = Math.max(1, Number(flags.get("runs") || 10));
   const user = String(flags.get("user") || "perf-admin");
   const pass = String(flags.get("pass") || "perf-admin-2026");
