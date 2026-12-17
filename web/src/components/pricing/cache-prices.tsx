@@ -25,7 +25,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { typeaheadQuery } from "@/lib/async-options";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { fmtPricePerM } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -201,8 +201,7 @@ export function CachePricesSection() {
             setSearchText("");
             setOffset(0);
           }}
-          paging={{
-            mode: "server",
+          paging={serverPaging({
             offset,
             pageSize,
             total,
@@ -225,7 +224,7 @@ export function CachePricesSection() {
               setPageSize(size);
               setOffset(0);
             },
-          }}
+          })}
         />
 
       )}

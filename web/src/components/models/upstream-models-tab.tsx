@@ -27,12 +27,13 @@ import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { DataTable } from "@/components/data-table";
+import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
@@ -47,7 +48,7 @@ import {
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
-import { serverSortParam } from "@/lib/table-server";
+import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -204,8 +205,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const total = q.data?.total ?? 0;
   const totalCapped = q.data?.total_capped ?? false;
 
-  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
-  const someSelected = selected.size > 0 && !allSelected;
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removeUpstreamModel(id),
     onSuccess: () => {
@@ -267,28 +266,15 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
       });
     };
     const toggleAll = () =>
-      setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-    const selectColumn: TableColumn<UpstreamModel> = {
-      key: "select",
-      label: "选择",
-      hideable: false,
-      // W8 t03：固定布局下改由 width 声明列宽（w-10 在 table-fixed 下不生效）。
-      width: "2.5rem",
-      header: (
-        <Checkbox
-          checked={allSelected ? true : someSelected ? "indeterminate" : false}
-          onCheckedChange={() => toggleAll()}
-          aria-label="全选当前列表"
-        />
-      ),
-      cell: (row) => (
-        <Checkbox
-          checked={selected.has(row.id)}
-          onCheckedChange={() => toggleRow(row.id)}
-          aria-label={"选择 " + row.name}
-        />
-      ),
-    };
+      setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
+    const selectColumn = selectionColumn<UpstreamModel>({
+      rows,
+      selected,
+      rowId: (row) => row.id,
+      rowName: (row) => row.name,
+      onToggleAll: toggleAll,
+      onToggleRow: (row) => toggleRow(row.id),
+    });
 
     return [
       ...(canWrite ? [selectColumn] : []),
@@ -463,7 +449,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         : []),
     ];
   }, [
-    allSelected,
     availability.mutate,
     canCost,
     canWrite,
@@ -476,7 +461,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     publicStateContext,
     rows,
     selected,
-    someSelected,
   ]);
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
@@ -494,30 +478,30 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const toolbarEnd = canWrite ? (
     <>
       {selected.size > 0 ? (
-        <>
-          <span className="text-2xs text-faint">
-            已选 <span className="tnum font-medium text-title">{selected.size}</span>
-          </span>
-          <ActionButton
+        <BulkBar
+          count={selected.size}
+          disabled={batch.isPending}
+          disabledReason={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
+          onClear={() => setSelected(new Set())}
+        >
+          <BulkBarAction
             action="enable"
             variant="secondary"
-            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("enable")}
           >
             {pendingLabel(runningBatch === "enable", "批量启用")}
-          </ActionButton>
-          <ActionButton
+          </BulkBarAction>
+          <BulkBarAction
             action="disable"
             variant="secondary"
-            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => runBatch("disable")}
           >
             {pendingLabel(runningBatch === "disable", "批量关闭")}
-          </ActionButton>
+          </BulkBarAction>
           {/* 票 83：批量公开/隐藏与启用互相独立，只对当前页选中的行生效（要按行状态判定）。 */}
           {canPublicState ? (
             <PublicStateBatchButtons
@@ -533,24 +517,15 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
             </Button>
           ) : null}
-          <ActionButton
+          <BulkBarAction
             action="delete"
-            size="md"
             disabled={batch.isPending}
             title={pendingTitle(batch.isPending)}
             onClick={() => setBatchDeleteOpen(true)}
           >
             {pendingLabel(runningBatch === "delete", "批量删除")}
-          </ActionButton>
-          <Button
-            variant="ghost"
-            disabled={batch.isPending}
-            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
-            onClick={() => setSelected(new Set())}
-          >
-            <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
-          </Button>
-        </>
+          </BulkBarAction>
+        </BulkBar>
       ) : null}
       <span className="text-2xs text-faint">
         {modelsDevStatus.data?.fetched_at_ms
@@ -623,8 +598,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         storageKey="slipstream.cols.models.upstream"
         // 规范 6.7 列上限：默认露出含操作列 7 / 不含操作列 6；「被引用」是次要计数值，进列设置。
         defaultHidden={["targets"]}
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset,
           pageSize,
           total,
@@ -635,9 +609,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           search,
           onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索模型名或上游",
-          hasActiveFilters:
-            search.trim() !== "" || typeValue !== SELECT_ALL_VALUE || status !== "all",
-          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          hasActiveFilters: activeTags.length > 0,
+          onPageChange: listState.setPage,
           onPageSizeChange: listState.setPageSize,
           // 类型与状态筛选跟着搜索框排在工具条左侧（票 185 并入模型表的三件套）。
           toolbar: (
@@ -671,16 +644,12 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
             </>
           ),
           toolbarEnd,
-        }}
+        })}
         filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
-        noMatch={
-          activeTags.length > 0
-            ? {
-                title: "没有匹配的模型",
-                description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
-              }
-            : undefined
-        }
+        noMatch={{
+          title: "没有匹配的模型",
+          description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选查看全部。"),
+        }}
         emptyText="还没有登记上游模型"
         emptyDescription={
           (qUpstreams.data?.length ?? 0) === 0

@@ -13,7 +13,7 @@ import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { usePublicPrices } from "@/components/pricing/queries";
 import { controlPlane } from "@/lib/control-plane";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { fmtPriceAmount } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import type { PublicModel, PublicModelPrice } from "@/types";
@@ -238,8 +238,7 @@ export function PublicPricesSection() {
           setSearchText("");
           setOffset(0);
         }}
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset,
           pageSize,
           total,
@@ -262,7 +261,7 @@ export function PublicPricesSection() {
             setPageSize(size);
             setOffset(0);
           },
-        }}
+        })}
       />
 
     </section>

@@ -89,11 +89,13 @@ const LISTS = [
 function checkPaging(list) {
   const text = source(list.module);
   const missing = [];
+  // 票 193：服务端分页统一由 lib/table-server 的 serverPaging 拼装（含 hasActiveFilters），
+  // 页面自己不再写 mode: "server" 与 offset↔页码换算。
   const serverPaging =
-    /mode:\s*"server"/.test(text) || /server=\{\{/.test(text);
+    /serverPaging\(\{/.test(text) || /server=\{\{/.test(text);
   if (!serverPaging) missing.push("分页不是服务端模式");
   if (!/\.data\?\.total/.test(text)) missing.push("总数没取后端 total");
-  if (!/onOffsetChange:/.test(text)) missing.push("没有翻页回调");
+  if (!/onOffsetChange:|onPageChange:/.test(text)) missing.push("没有翻页回调");
   if (!/onPageSizeChange:/.test(text)) missing.push("没有每页条数回调");
   // offset / pageSize 进 queryKey，翻页才会重新取数（否则只是本地切片）。
   if (!/queryKey:\s*\[[^\]]*\boffset\b[^\]]*\]/.test(text))
@@ -253,13 +255,25 @@ const BULK_TARGETS = [
   { id: "用户管理 · 用户列表", module: "web/src/components/users/users-panel.tsx" },
 ];
 
+// 选择列表头（默认 aria「全选当前列表」）收在 table-selection 里，页面只接线（票 193）：
+// 单独核对共享组件，逐页只核对是否用了它。
+const selectionComponent = source("web/src/components/table-selection.tsx");
+if (
+  /headerLabel = "全选当前列表"/.test(selectionComponent) &&
+  /aria-label=\{headerLabel\}/.test(selectionComponent)
+) {
+  pass(3, "选择列共享组件", "表头默认带「全选当前列表」的 aria-label");
+} else {
+  fail(3, "选择列共享组件", "共享选择列没有「全选当前列表」的默认 aria-label");
+}
+
 function checkBulk(target) {
   const text = source(target.module);
   const missing = [];
   if (!/useState<Set<string>>\(/.test(text))
     missing.push("没有整页共用的选中集合");
-  if (!/selectColumn/.test(text) || !/aria-label="全选当前列表"/.test(text))
-    missing.push("没有全选当前列表的选择列");
+  if (!/selectionColumn[<(]/.test(text) || !/onToggleAll:/.test(text))
+    missing.push("没有全选当前列表的选择列（selectionColumn）");
   if (!/selected(?:\.size|Rows\.length)\s*>\s*0/.test(text))
     missing.push("批量操作条没有按选中数出现");
   if (!/批量删除/.test(text)) missing.push("没有批量删除");

@@ -17,6 +17,7 @@ import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { usePermissions } from "@/lib/permissions";
+import { serverPaging } from "@/lib/table-server";
 import { controlPlane } from "@/lib/control-plane";
 import { ROLES_QUERY_KEY, deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
@@ -324,31 +325,27 @@ export function RolesTab({
           focusRow={focusId ? (role) => role.id === focusId : undefined}
           rowHeight="two-line"
           loading={rolesQ.isPending}
-          emptyText={activeTags.length > 0 ? "没有匹配的角色" : "还没有角色"}
-          emptyDescription={
-            activeTags.length > 0
-              ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
-              : "角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
-          }
+          emptyText="还没有角色"
+          emptyDescription="角色决定登录账号能看哪些页面、点哪些按钮；内置三角色之外，按岗位新建一个。"
           emptyAction={
-            activeTags.length > 0 ? (
-              <Button variant="secondary" size="sm" onClick={() => listState.clearFilters()}>
-                清除筛选
-              </Button>
-            ) : canManageRoles ? (
+            canManageRoles ? (
               <Button variant="secondary" size="sm" onClick={() => onCreateOpenChange(true)}>
                 新建角色
               </Button>
             ) : undefined
           }
+          noMatch={{
+            title: "没有匹配的角色",
+            description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。"),
+          }}
+          onClearFilters={() => listState.clearFilters()}
           filterTags={<FilterTags tags={activeTags} onClearAll={() => listState.clearFilters()} />}
           storageKey="slipstream.cols.roles"
-          paging={{
-            mode: "server",
+          paging={serverPaging({
             offset,
             pageSize,
             total: sortedRoles.length,
-            onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            onPageChange: listState.setPage,
             onPageSizeChange: (size) => listState.setPageSize(size),
             sort,
             onSortChange: (next) => listState.setSort(next),
@@ -357,6 +354,7 @@ export function RolesTab({
             onSearchChange: (value) => listState.setFilter("q", value),
             searchPlaceholder: "筛选名称 / 标识",
             searchGrow: true,
+            hasActiveFilters: activeTags.length > 0,
             toolbarEnd: (
               <Button
                 variant="secondary"
@@ -367,7 +365,7 @@ export function RolesTab({
                 <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
               </Button>
             ),
-          }}
+          })}
         />
       )}
 

@@ -10,6 +10,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { queryOptions } from "@/lib/query-options";
 import type { TableColumn } from "@/lib/table-columns";
+import { serverPaging } from "@/lib/table-server";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
@@ -130,15 +131,14 @@ export function AuthFailuresPanel() {
         emptyText="暂无认证失败记录"
         emptyDescription="网关在连接密钥认证阶段拒绝的请求会出现在这里；没有记录说明当前时间段没有认证失败。"
         storageKey="slipstream.cols.auth-failures"
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset: listState.offset,
           pageSize,
           total: query.data?.total ?? 0,
           totalCapped: query.data?.total_capped ?? false,
-          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageChange: listState.setPage,
           onPageSizeChange: (size) => listState.setPageSize(size),
-        }}
+        })}
       />
     </section>
   );

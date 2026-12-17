@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { DetailRow } from "@/components/ui/detail-row";
 import {
   Sheet,
   SheetContent,
@@ -540,10 +541,9 @@ function FieldGrid({ items }: { items: Array<[string, ReactNode]> }) {
   return (
     <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
       {items.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-2xs text-faint">{label}</dt>
-          <dd className="mt-0.5 break-all text-2sm text-body">{value}</dd>
-        </div>
+        <DetailRow key={label} layout="stack" label={label}>
+          {value}
+        </DetailRow>
       ))}
     </dl>
   );

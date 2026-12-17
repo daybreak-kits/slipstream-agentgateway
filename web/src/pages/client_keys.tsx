@@ -23,7 +23,7 @@ import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
-import { serverSortParam } from "@/lib/table-server";
+import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { type TableColumn, type TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
@@ -343,34 +343,32 @@ export function ClientKeysPage() {
         loading={qKeys.isPending}
         error={qKeys.isError ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}
-        emptyText={activeTags.length > 0 ? "没有匹配的密钥" : "还没有连接密钥"}
-        emptyDescription={
-          activeTags.length > 0
-            ? filterEmptyDescription(activeTags, "换个名称或掩码，或者清除筛选看全部密钥。")
-            : "连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
-        }
+        emptyText="还没有连接密钥"
+        emptyDescription="连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
         emptyAction={
-          activeTags.length > 0 ? (
-            <Button variant="secondary" size="sm" onClick={listState.clearFilters}>
-              清除筛选
-            </Button>
-          ) : canWrite ? (
+          canWrite ? (
             <Button variant="secondary" size="sm" onClick={() => setIssueOpen(true)}>
               新建密钥
             </Button>
           ) : undefined
         }
+        noMatch={{
+          title: "没有匹配的密钥",
+          description: filterEmptyDescription(
+            activeTags,
+            "换个名称或掩码，或者清除筛选看全部密钥。",
+          ),
+        }}
+        onClearFilters={listState.clearFilters}
         filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
         storageKey="slipstream.cols.client-keys"
         rowTone={keyRowTone}
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset,
           pageSize,
           total: qKeys.data?.total ?? 0,
           totalCapped: qKeys.data?.total_capped ?? false,
-          onOffsetChange: (nextOffset) =>
-            listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageChange: listState.setPage,
           onPageSizeChange: listState.setPageSize,
           sort,
           onSortChange: listState.setSort,
@@ -380,6 +378,8 @@ export function ClientKeysPage() {
           searchPlaceholder: "搜索名称 / 掩码",
           // 客户只有「新建密钥 + 列设置」两个动作：工具条右侧不留空位，让搜索框伸展（R02-010）。
           searchGrow: true,
+          // 有无筛选只传一个判定：空态文案与清除出口由 DataTable 统一分派（票 193）。
+          hasActiveFilters: activeTags.length > 0,
           toolbar: (
             <FilterSelect
               value={statusFilter}
@@ -392,7 +392,7 @@ export function ClientKeysPage() {
               className="w-28"
             />
           ),
-        }}
+        })}
       />
 
       <IssueKeyDialog

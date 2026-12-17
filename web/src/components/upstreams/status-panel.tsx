@@ -1,9 +1,9 @@
 import { Check, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { controlPlane } from "@/lib/control-plane";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import {
@@ -18,15 +18,6 @@ import {
   type ProbeStep,
   type UpstreamRow,
 } from "./shared";
-
-function StatusRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-b border-border py-2 last:border-b-0">
-      <span className="w-24 shrink-0 pt-0.5 text-2xs text-faint">{label}</span>
-      <div className="min-w-0 flex-1 text-2sm text-body">{children}</div>
-    </div>
-  );
-}
 
 /** 探测步骤人话化：每行「图标 协议 GET /v1/models · 212ms」，失败行附降级说明。 */
 function ProbeStepsList({ steps }: { steps: ProbeStep[] }) {
@@ -124,7 +115,8 @@ export function UpstreamStatusPanel({
         <CardTitle className="text-2sm">连接状态</CardTitle>
       </CardHeader>
       <CardContent className="space-y-1 pt-0">
-        <StatusRow label="最近探测">
+        <DetailList className="space-y-1">
+        <DetailRow label="最近探测">
           {probe || summary ? (
             <span className="flex flex-wrap items-center gap-2">
               <Badge tone={status.tone}>{status.label}</Badge>
@@ -135,22 +127,22 @@ export function UpstreamStatusPanel({
           ) : (
             <span className="text-faint">-</span>
           )}
-        </StatusRow>
-        <StatusRow label="耗时">
+        </DetailRow>
+        <DetailRow label="耗时">
           {latencyMs !== undefined ? (
             <span className="tnum">{latencyMs} ms</span>
           ) : (
             <span className="text-faint">-</span>
           )}
-        </StatusRow>
-        <StatusRow label="最近测试">
+        </DetailRow>
+        <DetailRow label="最近测试">
           {testedAtMs > 0 ? (
             <span className="tnum">{formatDateTime(testedAtMs, timezone)}</span>
           ) : (
             <span className="text-faint">-</span>
           )}
-        </StatusRow>
-        <StatusRow label="已识别协议">
+        </DetailRow>
+        <DetailRow label="已识别协议">
           {protocol ? (
             <span className="flex flex-wrap items-center gap-2">
               <Badge tone="info">{API_STYLE_LABELS[protocol] ?? protocol}</Badge>
@@ -163,11 +155,11 @@ export function UpstreamStatusPanel({
           ) : (
             <span className="text-faint">-</span>
           )}
-        </StatusRow>
-        <StatusRow label="鉴权方式">
+        </DetailRow>
+        <DetailRow label="鉴权方式">
           <span>{authStyleLabel(protocol)}</span>
-        </StatusRow>
-        <StatusRow label="逐把测试">
+        </DetailRow>
+        <DetailRow label="逐把测试">
           {keyTests && keyTests.items.length === 0 ? (
             <span className="text-faint">没有可测试的密钥</span>
           ) : testedRows.length > 0 ? (
@@ -198,22 +190,23 @@ export function UpstreamStatusPanel({
           ) : (
             <span className="text-faint">-</span>
           )}
-        </StatusRow>
+        </DetailRow>
         {hasSteps ? (
-          <StatusRow label="探测步骤">
+          <DetailRow label="探测步骤">
             <div>
               <ProbeStepsList steps={probeSteps} />
               <StepDetailList steps={probeSteps} />
             </div>
-          </StatusRow>
+          </DetailRow>
         ) : null}
         {probe?.message ? (
-          <StatusRow label="结果说明">
+          <DetailRow label="结果说明">
             <span className={probe?.status === "ok" ? "text-body" : "text-danger-text"}>
               {probe.message}
             </span>
-          </StatusRow>
+          </DetailRow>
         ) : null}
+        </DetailList>
         {showDraftHint ? (
           <p className="pt-1 text-2xs text-warning-text">
             连接地址已修改未保存；测试连接与获取模型使用已保存的地址执行。

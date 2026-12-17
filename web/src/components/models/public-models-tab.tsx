@@ -23,11 +23,12 @@ import {
 } from "@/components/models/public-models-group";
 import { usePublicPrices } from "@/components/pricing/queries";
 import { DataTable } from "@/components/data-table";
+import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
 import { FilterTags, currentFilterSentence, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
@@ -38,7 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { controlPlane } from "@/lib/control-plane";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
-import { serverSortParam } from "@/lib/table-server";
+import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -189,8 +190,6 @@ export function PublicModelsTab() {
   // 主表与自动组都没命中时不传覆盖，原文案逐字不变。
   const autoOnlyMatch = autoSearching && rows.length === 0 && autoRows.length > 0;
 
-  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
-  const someSelected = selected.size > 0 && !allSelected;
   const del = useMutation({
     mutationFn: (id: string) => controlPlane.models.removePublicModel(id),
     onSuccess: () => {
@@ -279,27 +278,15 @@ export function PublicModelsTab() {
       });
     };
     const toggleAll = () =>
-      setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
-    const selectColumn: TableColumn<PublicModel> = {
-      key: "select",
-      label: "选择",
-      hideable: false,
-      width: "2.5rem",
-      header: (
-        <Checkbox
-          checked={allSelected ? true : someSelected ? "indeterminate" : false}
-          onCheckedChange={() => toggleAll()}
-          aria-label="全选当前列表"
-        />
-      ),
-      cell: (row) => (
-        <Checkbox
-          checked={selected.has(row.id)}
-          onCheckedChange={() => toggleRow(row.id)}
-          aria-label={"选择 " + row.name}
-        />
-      ),
-    };
+      setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
+    const selectColumn = selectionColumn<PublicModel>({
+      rows,
+      selected,
+      rowId: (row) => row.id,
+      rowName: (row) => row.name,
+      onToggleAll: toggleAll,
+      onToggleRow: (row) => toggleRow(row.id),
+    });
 
     return [
       ...(canWrite ? [selectColumn] : []),
@@ -464,14 +451,12 @@ export function PublicModelsTab() {
         : []),
     ];
   }, [
-    allSelected,
     canReadUpstreamModels,
     canWrite,
     priceByPublic,
     publicModelActions,
     rows,
     selected,
-    someSelected,
   ]);
 
   const runBatch = (action: "enable" | "disable" | "delete") => {
@@ -485,54 +470,42 @@ export function PublicModelsTab() {
 
   // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
   const runningBatch = batch.isPending ? batch.variables?.action : undefined;
-  const toolbarEnd = canWrite ? (
-    <>
-      {selected.size > 0 ? (
-        <>
-          <span className="text-2xs text-faint">
-            已选 <span className="tnum font-medium text-title">{selected.size}</span>
-          </span>
-          <ActionButton
-            action="enable"
-            variant="secondary"
-            size="md"
-            disabled={batch.isPending}
-            title={pendingTitle(batch.isPending)}
-            onClick={() => runBatch("enable")}
-          >
-            {pendingLabel(runningBatch === "enable", "批量启用")}
-          </ActionButton>
-          <ActionButton
-            action="disable"
-            variant="secondary"
-            size="md"
-            disabled={batch.isPending}
-            title={pendingTitle(batch.isPending)}
-            onClick={() => runBatch("disable")}
-          >
-            {pendingLabel(runningBatch === "disable", "批量关闭")}
-          </ActionButton>
-          <ActionButton
-            action="delete"
-            size="md"
-            disabled={batch.isPending}
-            title={pendingTitle(batch.isPending)}
-            onClick={() => setBatchDeleteOpen(true)}
-          >
-            {pendingLabel(runningBatch === "delete", "批量删除")}
-          </ActionButton>
-          <Button
-            variant="ghost"
-            disabled={batch.isPending}
-            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
-            onClick={() => setSelected(new Set())}
-          >
-            <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
-          </Button>
-        </>
-      ) : null}
-    </>
-  ) : null;
+  const toolbarEnd =
+    canWrite && selected.size > 0 ? (
+      <BulkBar
+        count={selected.size}
+        disabled={batch.isPending}
+        disabledReason={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
+        onClear={() => setSelected(new Set())}
+      >
+        <BulkBarAction
+          action="enable"
+          variant="secondary"
+          disabled={batch.isPending}
+          title={pendingTitle(batch.isPending)}
+          onClick={() => runBatch("enable")}
+        >
+          {pendingLabel(runningBatch === "enable", "批量启用")}
+        </BulkBarAction>
+        <BulkBarAction
+          action="disable"
+          variant="secondary"
+          disabled={batch.isPending}
+          title={pendingTitle(batch.isPending)}
+          onClick={() => runBatch("disable")}
+        >
+          {pendingLabel(runningBatch === "disable", "批量关闭")}
+        </BulkBarAction>
+        <BulkBarAction
+          action="delete"
+          disabled={batch.isPending}
+          title={pendingTitle(batch.isPending)}
+          onClick={() => setBatchDeleteOpen(true)}
+        >
+          {pendingLabel(runningBatch === "delete", "批量删除")}
+        </BulkBarAction>
+      </BulkBar>
+    ) : null;
 
   // 规范 6.7：已选筛选以标签展示、可单个移除，也能一次清除全部。
   const activeTags: FilterTag[] = [];
@@ -610,8 +583,7 @@ export function PublicModelsTab() {
           }
           onClearFilters={listState.clearFilters}
           onRowClick={canWrite ? openEditor : undefined}
-          paging={{
-            mode: "server",
+          paging={serverPaging({
             offset,
             pageSize,
             total,
@@ -622,9 +594,8 @@ export function PublicModelsTab() {
             search,
             onSearchChange: (value) => listState.setFilter("q", value),
             searchPlaceholder: "搜索公开名或备注",
-            hasActiveFilters: search.trim() !== "" || status !== "all",
-            onOffsetChange: (nextOffset) =>
-              listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            hasActiveFilters: activeTags.length > 0,
+            onPageChange: listState.setPage,
             onPageSizeChange: listState.setPageSize,
             // 状态筛选跟着搜索框排在工具条左侧（票 185 并入模型表的筛选插槽）。
             toolbar: (
@@ -640,7 +611,7 @@ export function PublicModelsTab() {
               />
             ),
             toolbarEnd,
-          }}
+          })}
         />
       </div>
       {/* W11 票82：自动注册行收成一个默认折叠的组——手工编排的模型在前，自动行在组里；

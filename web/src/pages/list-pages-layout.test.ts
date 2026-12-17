@@ -318,7 +318,8 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
     expect(roles).toContain("useListUrlState(");
     expect(roles).toContain("ROLE_SORTABLE_COLUMNS");
     expect(roles).toContain("pagedRoles");
-    expect(roles).toContain('mode: "server"');
+    // 服务端分页由 lib/table-server 的 serverPaging 唯一拼装（票 193）。
+    expect(roles).toContain("serverPaging(");
     expect(roles).toContain("filterTags={");
     expect(roles).toContain("清除筛选");
     // 客户端全局筛选改为受控的 URL 搜索（同一份状态驱动标签与地址）。
