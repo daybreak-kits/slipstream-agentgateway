@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from l01_core.timeutil import now_ms
 from l02_domain.models import AttemptSink, RequestAttempt, UsageAttemptFact, UsageEvent
 from l04_repo.orm import GatewayUsageEventORM, RequestAttemptORM, UpstreamORM
+from l05_service.log_result import attempt_failed
 
 _DAY_MS = 86_400_000
 
@@ -272,10 +273,13 @@ def attempt_summaries(
 ) -> dict[str, AttemptChainSummary]:
     """Read request_attempts for one page in ONE query and aggregate per request.
 
-    Returns count + the last failed attempt (highest attempt_no whose outcome is
-    error or whose status is 4xx/5xx) keyed by correlation_key. Callers expose
-    count + those failure facts, so the log list never degrades into one attempts
-    query per row (N+1) and the service layer never composes UI copy.
+    Returns count + the last failed attempt (highest attempt_no that
+    log_result.attempt_failed() scores as an upstream rejection/error) keyed by
+    correlation_key. Client-abort text is not an upstream failure, so it never
+    becomes last_failure_* (ticket 192); the row's result_kind carries that fact
+    separately. Callers expose count + those failure facts, so the log list never
+    degrades into one attempts query per row (N+1) and the service layer never
+    composes UI copy.
     """
     keys = list(dict.fromkeys(key for key in correlation_keys if key))
     if not keys:
@@ -296,7 +300,11 @@ def attempt_summaries(
     failures: dict[str, AttemptFailure] = {}
     for key, attempt_no, status_code, error_type, error_message, outcome in rows:
         counts[key] = counts.get(key, 0) + 1
-        failed = outcome == "error" or (status_code is not None and status_code >= 400)
+        failed = attempt_failed(
+            outcome=outcome or "",
+            status_code=status_code,
+            error_message=error_message or "",
+        )
         if not failed:
             continue
         previous = failures.get(key)

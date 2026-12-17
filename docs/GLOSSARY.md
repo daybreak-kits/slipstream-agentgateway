@@ -151,7 +151,8 @@
 | 报表币种 Report Currency | 运营设置（`settings.report_currency`） | 看板、报表与账本把金额折算成哪种货币显示；默认美元，运营在运营设置·系统参数里改；改之前新币种必须先有汇率，没有就 422 并说明 | 不是账本的记账货币：流水与余额按原货币记录，不随它变化；金额符号全站只从这一处取（`currencySymbol`） |
 | 汇率来源 Fx Source | `settings` 的汇率列（`fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json`、`fx_rates_json`） | 折算比率从哪里来：运营在运营设置·汇率分区手动填写，或配置一个汇率接口由后台任务自动获取（按字段路径或正则取值；正则最长 200 个字符、不接受嵌套量词、匹配超时按取不到）；取不到时沿用上一次并记进任务运行记录 | 汇率一律按「1 单位该币种折合多少美元」记，报表折算经美元中转；汇率同步是机器写入，不改配置行版本号 |
 | 速率 RPM / TPM | 报表 totals | RPM = 请求数 ÷ 活跃分钟；TPM = 词元总数 ÷ 活跃分钟；活跃分钟 = 有请求的独立分钟数（报表时区）。RPM 保留 2 位小数、TPM 为千分位整数（`fmtRpm` / `fmtInt`）；「最高峰」= 窗口内单分钟最大值 | 不是瞬时速率；分母是活跃分钟不是时间窗长度 |
-| 缓存命中率 Cache Hit | 派生（GLOSSARY §5 词元口径） | 缓 ÷（入 + 缓），入为扣除缓存后的净输入；展示 1 位小数百分比（`fmtPct` / `fmtPctPoint`）；无缓存显示「无缓存」 | 分母不含出词元 |
+| 缓存命中率 Cache Hit | 派生（GLOSSARY §5 词元口径） | 缓 ÷（入 + 缓），入为扣除缓存后的净输入；缓 = `cache_read` + `cache_write`（票 190）；比值按四舍五入（half-up，away from zero）取 1 位小数百分比（`fmtPctPoint`）；无缓存显示「无缓存」 | 分母不含出词元；展示与 `cache>` 筛选用同一个取整结果，不再另算一套 |
+| 失败请求 Failed Request | 派生（`http_status`） | HTTP 状态不在 200 至 299 即失败（含 304 等 3xx）；200 至 299（含 206）都是成功。看板 `error_count`、日志行 `has_error`、`has_error` 筛选与状态计数共用 `log_query.failed_request_clause` / `is_failed_row`；200 但流式中断保留错误文案，不算失败 | 不是「有报错原文」；计费仍只对 `http_status = 200` 计（billing.md §6），与失败请求口径是两件事 |
 | 尝试次数 Attempts | `request_attempts` 行数 | 一次请求的逐次上游尝试次数；展示为千分位整数（`fmtInt`，与计数同口径），无记录为 0 且 UI 显示「无链路记录」 | 不是请求数；1 请求可对应 N 次尝试（ADR-028） |
 | 原始附件 Payload | `usage_event_payloads` | 用量事件带来的原始内容，单独成表，按请求日志保留天数清理；事件本身长期保留 | 不是用量事件：检索与报表用的事件列都在 `gateway_usage_events` 上 |
 | 设置 Settings | `settings`（只有一行） | 运营设置、网关策略、护栏、MCP 与当前汇率都在这一行，各段分别记版本号；取代旧键值表 `app_settings` 与汇率表 | 用户的个人设置在 `users.preferences_json`，不在这一行 |

@@ -1409,6 +1409,7 @@ export interface ReportTotalsOut {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  cache_ratio: number | null;
   tokens: number;
   cost_micro: number;
   charge_micro: number;

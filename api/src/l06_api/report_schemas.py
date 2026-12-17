@@ -163,6 +163,8 @@ class ReportTotalsOut(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
+    #: 票 190：窗口缓存命中率（%，含 cache_write、half-up）；无缓存时为 null。
+    cache_ratio: float | None
     tokens: int
     cost_micro: int = 0
     charge_micro: int = 0
