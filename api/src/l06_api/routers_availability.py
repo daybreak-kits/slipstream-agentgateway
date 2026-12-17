@@ -27,7 +27,14 @@ from l05_service import availability
 from l05_service.availability import report_timezone, rule_is_active
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
-from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
+from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
+    apply_queue_turn,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_models import AvailabilityRuleOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -97,7 +104,7 @@ def create_rule(
 @router.get("", response_model=ListEnvelope[AvailabilityRuleOut])
 def list_rules(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

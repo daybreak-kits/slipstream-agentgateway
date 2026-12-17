@@ -42,7 +42,7 @@ import { serverSortParam } from "@/lib/table-server";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
-import { PAGE_SIZE_TIERS } from "@/generated/contract";
+import { MAX_PAGE_SIZE } from "@/lib/page-size";
 import { fmtInt, fmtPriceAmount } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -51,7 +51,7 @@ import { cn } from "@/lib/utils";
 import type { PublicModel, PublicModelPrice } from "@/types";
 
 /** 自动组每页条数：取分页档位上限（后端只接受 25/50/100/200）。 */
-const AUTO_PAGE_SIZE = PAGE_SIZE_TIERS[PAGE_SIZE_TIERS.length - 1] ?? 200;
+const AUTO_PAGE_SIZE = MAX_PAGE_SIZE;
 
 /** 状态筛选（票 103：选项后带命中条数）；「全部」保持原有「不按状态过滤」的行为。 */
 const STATUS_OPTIONS = [

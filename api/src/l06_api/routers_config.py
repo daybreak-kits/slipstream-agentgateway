@@ -14,7 +14,14 @@ from l03_adapters.spi import current_config_text, normalize_config
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
 from l05_service.rollout import Rollout, TriggerKind, save_and_apply
-from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
+from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
+    apply_queue_turn,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_support import (
     ListEnvelope,
     contains_ci,
@@ -214,7 +221,7 @@ def diff_revisions(
 def list_revisions(
     session: Session = Depends(session_of),
     _principal: Principal = Depends(require("config:read")),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

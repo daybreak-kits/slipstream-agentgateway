@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
-import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
+import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { ResultCell } from "@/components/ui/table";
 import { DataTable } from "@/components/data-table";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
@@ -39,7 +39,7 @@ export function PublicPricesSection() {
 
   const [searchText, setSearchText] = useState("");
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sort, setSort] = useState<ServerSortState | null>({
     columnId: "name",
     direction: "asc",

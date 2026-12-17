@@ -46,6 +46,7 @@ from l05_service import (
 from l05_service.concurrency import require_section_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
     apply_queue_turn,
     current_principal,
     get_adapter,
@@ -601,7 +602,7 @@ def connection_info(
 )
 def list_audit_logs(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",
