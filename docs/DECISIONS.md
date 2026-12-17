@@ -1487,6 +1487,10 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 1. **默认 `-n 8`**（`PYTEST_WORKERS` 可调），全套约 7 分钟。不用 `-n auto`：worker 越多，仓库内临时目录与端口竞争越频繁，8 是实测没有新增假红的档位。
 2. **只把三条真正依赖「独占仓库/实时调度」的用例挪出并行**：契约生成物扫描、边界词表扫描（两者扫全仓，且 `api/tests/conftest.py` 的临时目录建在仓库内）、playground 首字节不阻塞事件循环（依赖调度时序）。其余失败一律当真的修，不靠 deselect 消失。
 3. **串行补跑是独立门禁** `backend-pytest-serial`，失败即失败；PostgreSQL 那遍也带 `-n 8`。
+   *（票 195 订正，2026-12-17）* 「独立门禁」这一条已撤：两个 verify 脚本当时就是一个有、一个没有这个门禁，
+   同一条规则写在两个地方本来就分叉。现在并行与串行补跑是**同一个门禁的两个阶段**（并行 → 串行，失败即失败），
+   参数只来自 `ops/checks/pytest-plan.json`；`backend-pytest-serial` 这个名字不再出现在门禁表里，
+   worker 数、deselect 清单、串行补跑清单也都只在该数据文件维护。
 4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `ops/checks/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。
 
 ## ADR-062 手动重试确认同一份内容后，「最近一次下发」回到已确认

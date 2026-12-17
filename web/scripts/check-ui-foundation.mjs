@@ -9,7 +9,8 @@
  *
  * 规范 19.4 的检查映射见 DESIGN.md 第 20 节。本脚本负责的编号与条款：
  *   G-04 部分  原生控件：行内编辑流、成员行等处复用 ui 原语（规范 0.3、7.9、18.2；不是全站扫描）
- *   G-05 部分  图标按钮 aria-label 与 outline:none：只覆盖关键控件（规范 15.2、15.4；非全站扫描，outline 未拦）
+ *   G-05 部分  图标按钮 aria-label：只覆盖关键控件（规范 15.2、7.2）；
+ *              outline:none 全站扫描（规范 15.2、15.4；判定在 outline-suppression.mjs）
  *   G-06 部分  label 与禁用原因：只覆盖冷却面板、受保护账号、只读原因等具体位置（规范 7.5、12）
  *   G-09       数字与格式化单一来源（规范 3.3、9.2、9.3；取值见 DESIGN.md 第 12 节）
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
@@ -33,6 +34,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { createServer } from "vite";
 
+import { findOutlineSuppressions, OUTLINE_ALLOWLIST, staleAllowlistEntries } from "./outline-suppression.mjs";
+import {
+  deriveActionTables,
+  deriveIdentifierMarks,
+  deriveRawActionTables,
+} from "./table-surfaces.mjs";
+
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = (...p) => join(webRoot, "src", ...p);
 const read = (p) => readFileSync(join(webRoot, p), "utf8");
@@ -44,6 +52,13 @@ const sourceFiles = (dir = src()) =>
     const full = join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(full);
     return /\.(?:ts|tsx)$/.test(entry.name) ? [full] : [];
+  });
+/** 递归列出 src 下的样式文件：`outline: none` 既可能写成 Tailwind 类，也可能直接写在 CSS 里。 */
+const styleFiles = (dir = src()) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return styleFiles(full);
+    return /\.css$/.test(entry.name) ? [full] : [];
   });
 const rel = (p) => relative(webRoot, p).replaceAll("\\", "/");
 
@@ -126,6 +141,13 @@ check("index.css：语义色 token（三层基底 + 主色/状态色/焦点）",
       "--danger-text:",
       "--danger-soft:",
       "--info:",
+      // 票 195：取值只在 check-semantic-dirty 断（一处），这里只断名字存在；
+      // 两个脚本都要覆盖同一批令牌，改名才会两边同时红。
+      "--info-text:",
+      "--info-soft:",
+      "--neutral:",
+      "--neutral-text:",
+      "--neutral-soft:",
       "--focus-ring:",
     ],
     "语义色",
@@ -442,6 +464,34 @@ check("Button：控件高度阶梯（规范 4.2）sm 32 / md 36 / lg 40 + 图标
   expect(/h-9[^"]*w-9|w-9[^"]*h-9/.test(icon), "图标按钮必须 36×36（h-9 w-9）");
   expect(icon.includes('aria-label="刷新"'), "图标按钮必须带可读名称（规范 7.2 / 19.2）");
   expect(icon.includes('title="刷新"'), "图标按钮 title 缺省跟随 aria-label");
+});
+
+check("G-05：全站不得写没有替代样式的 outline: none（规范 15.2、15.4）", () => {
+  // 票 195：此前脚本头部声称覆盖，全库没有规则（假绿）。判定在 outline-suppression.mjs，
+  // 这里对 web/src 全站（含 CSS）跑一遍：Tailwind 的 outline-none 与原生 outline: none/0 都拦，
+  // 放行 outline-hidden（透明外描边，焦点环仍在）；确需关掉描边的登记进 OUTLINE_ALLOWLIST。
+  const files = [...sourceFiles(), ...styleFiles()].map((file) => ({
+    path: rel(file),
+    text: readFileSync(file, "utf8"),
+  }));
+  const hits = findOutlineSuppressions(files);
+  expect(
+    hits.length === 0,
+    "这些地方把焦点描边关掉了且没有替代样式（改 outline-hidden，或补替代焦点样式后登记进 OUTLINE_ALLOWLIST）：\n       " +
+      hits.map((hit) => hit.path + ":" + hit.line + "（" + hit.match + "）").join("\n       "),
+  );
+  const stale = staleAllowlistEntries(files);
+  expect(
+    stale.length === 0,
+    "OUTLINE_ALLOWLIST 里这些登记已经失效（目标不在了），删掉登记：" +
+      stale.map((entry) => entry.path + "（" + entry.match + "）").join("、"),
+  );
+  const missingReason = OUTLINE_ALLOWLIST.filter((entry) => !entry.reason);
+  expect(
+    missingReason.length === 0,
+    "OUTLINE_ALLOWLIST 每条都要写清「替代的焦点样式是什么」：" +
+      missingReason.map((entry) => entry.path).join("、"),
+  );
 });
 
 check("Empty：图标圆底 + 标题 + 说明 + 动作", async () => {
@@ -812,38 +862,16 @@ check("页面接线：upstream_detail 用 MetricCard + 统一图标映射", () =
   );
 });
 
-check("术语：UI 文案统一「词元 / 花费」（src 下无 Tokens、无「收费」）", () => {
-  const bad = [];
-  for (const file of sourceFiles()) {
-    const text = readFileSync(file, "utf8");
-    if (/(^|[^A-Za-z_])Tokens/.test(text)) bad.push(rel(file) + "：Tokens");
-    if (text.includes("收费")) bad.push(rel(file) + "：收费");
-    if (/[\u4e00-\u9fa5]\s*tokens/.test(text)) bad.push(rel(file) + "：中文串里的 tokens");
-  }
-  expect(bad.length === 0, "仍有旧术语：\n       " + bad.join("\n       "));
-});
 
 // ---------- 4. 表格列元数据与操作列冻结（W5 ticket 06；规范 6.4、7.7，DESIGN.md 第 10 节） ----------
-/** 走 DataTable 且带行操作的文件：操作列必须声明 sticky:"right"（最后一列 + 尾部冻结）。 */
-const ACTION_COLUMN_FILES = [
-  "src/pages/upstreams.tsx",
-  "src/pages/client_keys.tsx",
-  "src/pages/audits.tsx",
-  "src/pages/config_revisions.tsx",
-  "src/components/logs/columns.tsx",
-  "src/pages/roles.tsx",
-  "src/components/users/users-panel.tsx",
-  "src/components/upstreams/models-panel.tsx",
-  "src/components/models/upstream-models-tab.tsx",
-  "src/components/models/public-models-tab.tsx",
-  "src/components/pricing/upstream-prices.tsx",
-  "src/components/pricing/cache-prices.tsx",
-];
-/** 不走三套表格组件的裸表但带行操作：必须复用共享冻结列类（窄屏横向滚动时同样冻结）。 */
-const RAW_ACTION_TABLE_FILES = [
-  "src/components/upstreams/keys-panel.tsx",
-  "src/components/governance/gateway-policies/mcp-tab.tsx",
-];
+/**
+ * 带行操作的表与裸表清单都由源码派生（票 195）：不再手抄 12 + 2 项——那清单漏一个文件，
+ * 新加的表格就静默漏检。派生规则见 scripts/table-surfaces.mjs（有 vitest 用例）。
+ */
+const tableSources = () =>
+  sourceFiles()
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .map((file) => ({ path: rel(file), text: readFileSync(file, "utf8") }));
 
 check("表格列元数据：列定义只有 TableColumn 一种形态，align/sticky 头身同用，冻结列在最后一列", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
@@ -943,32 +971,67 @@ check("标识列不冻结：全站不再出现 sticky:left，标识列改用 ide
   );
   const lib = read("src/lib/table-columns.ts");
   expect(!/FROZEN_COLUMN_LEFT|sticky === "left"/.test(lib), "共享列元数据里不得保留左冻结分支");
-  const identifiers = sources.filter((item) => /identifier:\s*true/.test(item.text));
+  // 票 195：不再用「文件数 >= 8」这种阈值冒充覆盖检查（阈值既挡不住新表漏标，也会因为
+  // 合并而假红）。改为派生集合 + 原语行为断言：标记必须落在渲染表格的文件里，且
+  // identifier 真的会拿到窄屏列宽上限与默认左对齐（见下一条）。
+  const tableFiles = new Set([
+    ...deriveActionTables(sources.map((item) => ({ path: rel(item.file), text: item.text }))).map(
+      (table) => table.path,
+    ),
+    ...sources
+      .filter((item) => /<table[\s>]|<Table[\s>]|<DataTable[\s\n]/.test(item.text))
+      .map((item) => rel(item.file)),
+  ]);
+  const marks = deriveIdentifierMarks(sources.map((item) => ({ path: rel(item.file), text: item.text })));
+  expect(marks.length > 0, "全站没有任何 identifier: true 标记（标识列改用 identifier 标记后不该为空）");
+  const stray = marks.filter((mark) => !tableFiles.has(mark.path));
   expect(
-    identifiers.length >= 8,
-    "标识列标记 identifier: true 的文件数偏少（应覆盖全部带标识列的表格），实际 " + identifiers.length,
+    stray.length === 0,
+    "identifier 标记只能出现在渲染表格的文件里：" + stray.map((mark) => mark.path).join("、"),
+  );
+});
+
+check("标识列：identifier 标记真的拿到窄屏上限与默认左对齐（规范 6.2、7.7）", async () => {
+  // 标记本身没有意义，效果由 lib/table-columns 给出：没效果的标记等于没标（票 195 删掉
+  // 「标识列文件数 >= 8」之后，用这条行为断言钉住「标记 = 上限 + 左对齐」）。
+  const { tableColumnCellClass, tableColumnWidthStyle } = await load("/src/lib/table-columns.ts");
+  const cell = tableColumnCellClass({ identifier: true }) ?? "";
+  expect(cell.includes("text-left"), "标识列默认左对齐：" + cell);
+  expect(cell.includes("max-lg:text-ellipsis"), "标识列必须有窄屏省略号（截断看全的入口）：" + cell);
+  const style = tableColumnWidthStyle({ identifier: true, width: "9rem" }) ?? {};
+  expect(style["--col-narrow-min"] === "6rem", "标识列的手机上限固定 --col-narrow-min=6rem：" + JSON.stringify(style));
+  expect(style["--col-narrow-max"] === "9rem", "标识列的 sm–lg 上限取列自己的声明宽度：" + JSON.stringify(style));
+  const fallback = tableColumnWidthStyle({ identifier: true }) ?? {};
+  expect(
+    fallback["--col-narrow-max"] === "11rem",
+    "标识列没声明宽度时也要有上限（否则截断与看全都不生效）：" + JSON.stringify(fallback),
   );
 });
 
 check('表格操作列：全站带行操作的表都声明 sticky:"right"，裸表复用冻结列类', () => {
+  // 票 195：清单从源码派生（table-surfaces.mjs），新增页自动纳入，不再手抄。
+  const sources = tableSources();
   const problems = [];
-  for (const file of ACTION_COLUMN_FILES) {
-    const text = read(file);
-    const actions = (text.match(/(?:id|key): "actions"/g) ?? []).length;
+  for (const table of deriveActionTables(sources)) {
+    const text = sources.find((source) => source.path === table.path)?.text ?? "";
     const sticky = (text.match(/sticky: "right"/g) ?? []).length;
-    if (actions === 0) problems.push(file + "：未找到 id/key: actions 列");
-    else if (sticky < actions)
+    if (sticky < table.actions)
       problems.push(
-        file + '：操作列缺少 sticky: "right"（' + actions + " 列 / " + sticky + " 声明）",
+        table.path +
+          '：操作列缺少 sticky: "right"（' +
+          table.actions +
+          " 列 / " +
+          sticky +
+          " 声明）",
       );
   }
-  for (const file of RAW_ACTION_TABLE_FILES) {
-    const text = read(file);
-    if (!text.includes('from "@/lib/table-columns"')) problems.push(file + "：未复用共享冻结列类");
+  for (const table of deriveRawActionTables(sources)) {
+    const text = sources.find((source) => source.path === table.path)?.text ?? "";
+    if (!text.includes('from "@/lib/table-columns"')) problems.push(table.path + "：未复用共享冻结列类");
     if (!text.includes("FROZEN_COLUMN_HEADER_CLASS"))
-      problems.push(file + "：表头未使用 FROZEN_COLUMN_HEADER_CLASS");
+      problems.push(table.path + "：表头未使用 FROZEN_COLUMN_HEADER_CLASS");
     if (!text.includes("FROZEN_COLUMN_CELL_CLASS"))
-      problems.push(file + "：单元格未使用 FROZEN_COLUMN_CELL_CLASS");
+      problems.push(table.path + "：单元格未使用 FROZEN_COLUMN_CELL_CLASS");
   }
   expect(problems.length === 0, "操作列冻结不完整：\n       " + problems.join("\n       "));
 });
@@ -3008,7 +3071,8 @@ check("原语复用：脏表单底栏不透明、进度用 ui/spinner；冷却�
 });
 
 // ---------- 8. 公开模型成员编排术语：上游渠道/模型（W5 ticket 14） ----------
-check("成员编排：展示名统一「上游渠道/模型」，术语不单用「渠道」", async () => {
+// 票 195：术语判定只留 ops/checks/terminology_audit.mjs（bare-channel 规则），这条只管成员编排结构。
+check("成员编排：展示名统一「上游渠道/模型」", async () => {
   const { memberChipLabel } = await load("/src/components/models/member-chip.ts");
   expect(
     memberChipLabel("zai-01", "glm-5.3") === "zai-01/glm-5.3",
@@ -3052,7 +3116,8 @@ check("成员编排：展示名统一「上游渠道/模型」，术语不单用
       .filter((line) => !line.includes("model_type +"))
       .join("\n");
     expect(!scanned.includes('" · "'), file + " 仍在用「模型名 · 上游名」拼接成员名");
-    expect(!/(?<!上游)渠道/.test(text), file + " 出现单用「渠道」，UI 文案必须写「上游渠道」");
+    // 票 195：这里不再自己判「单用渠道」——术语只由 ops/checks/terminology_audit.mjs 的
+    // bare-channel 规则负责（它只扫字面量、跳过测试，判定口径与词表同源）。
   }
 });
 
