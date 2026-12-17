@@ -1,4 +1,4 @@
-# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
 # 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
 # Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
 # 用法与 ops/verify.sh 一致：
@@ -135,25 +135,12 @@ Add-Gate "backend-ruff-format" "api" $Python @("-m", "ruff", "format", "--check"
 Add-Gate "backend-mypy-ratchet" "" $Python @("ops/checks/mypy_ratchet.py")
 Add-Gate "backend-import-lint" "" $Python @("ops/checks/import_lint.py")
 Add-Gate "backend-schema-gates" "" $Python @("ops/checks/schema_gates.py")
-# 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
-# 票 129：整套用例并行跑（8 进程），三条并发下不成立的用例单独串行补跑——它们扫仓库
-# 全量文件或依赖实时调度，而测试临时目录在仓库内，并行时会被别的 worker 的文件干扰。
-# 票 130：三组用例并发下不成立（扫仓库全量文件、起 gen_ts 子进程、依赖实时调度），
-# 并行档 deselect，backend-pytest-serial 串行补跑。
-$PytestDeselect = @(
-  "--deselect", "tests/unit/test_boundary_vocabulary_gate.py",
-  "--deselect", "tests/unit/test_contract_gen.py",
-  "--deselect", "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
-)
-$PytestSerial = @(
-  "-m", "pytest",
-  "tests/unit/test_boundary_vocabulary_gate.py",
-  "tests/unit/test_contract_gen.py",
-  "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
-)
-Add-Gate "backend-pytest" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect) @("SLIPSTREAM_TEST_DATABASE_URL")
-Add-Gate "backend-pytest-serial" "api" $Python $PytestSerial @("SLIPSTREAM_TEST_DATABASE_URL")
-Add-Gate "backend-pytest-postgres" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect)
+# 票 195：pytest 参数只有一处（ops/checks/pytest-plan.json），由 ops/checks/pytest_plan.py
+# 解析并执行：并行档（-n，PYTEST_WORKERS 可调）+ deselect 三条，再串行补跑同一份清单。
+# 默认那遍必须是 SQLite（档位里 unset SLIPSTREAM_TEST_DATABASE_URL），--full 再加跑
+# PostgreSQL 那遍；两遍参数与 ops/verify.sh 完全相同。
+Add-Gate "backend-pytest" "api" $Python @("$Root/ops/checks/pytest_plan.py", "run", "sqlite") @("SLIPSTREAM_TEST_DATABASE_URL")
+Add-Gate "backend-pytest-postgres" "api" $Python @("$Root/ops/checks/pytest_plan.py", "run", "postgres")
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
 Add-Gate "repo-authz-gate" "" $Python @("ops/checks/authz_gate.py")
@@ -176,6 +163,7 @@ Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--s
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
 Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
 Add-Gate "repo-list-contract" "" "node" @("ops/checks/list_contract_gate.mjs")
+Add-Gate "repo-reference-integrity" "" "node" @("ops/checks/reference_integrity.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(
@@ -202,8 +190,8 @@ $Plan = @(
   "repo-gate-list-consistency",
   "repo-spec-consistency",
   "repo-list-contract",
-  "backend-pytest",
-  "backend-pytest-serial"
+  "repo-reference-integrity",
+  "backend-pytest"
 )
 $FastPlan = @(
   "backend-ruff-check",
