@@ -474,7 +474,6 @@ export function UpstreamsPage() {
               countGroup="enabled"
               allValue="all"
               label="按状态筛选"
-              className="w-28"
             />
           ),
           // 批量动作只在有选中行时出现，避免工具条右端留空档（R02-010）。

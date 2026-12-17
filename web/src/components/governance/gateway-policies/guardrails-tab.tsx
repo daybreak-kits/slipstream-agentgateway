@@ -186,7 +186,7 @@ export function GuardrailsTab({
             value={guard.kind}
             onValueChange={(value) => setGuardKind(phase, index, value as "regex" | "webhook")}
           >
-            <SelectTrigger className="h-8 w-32">
+            <SelectTrigger className="w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -202,7 +202,7 @@ export function GuardrailsTab({
               })
             }
           >
-            <SelectTrigger className="h-8 w-28">
+            <SelectTrigger className="w-28">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -251,7 +251,7 @@ export function GuardrailsTab({
                   })
                 }
               >
-                <SelectTrigger className="h-8">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -301,7 +301,7 @@ export function GuardrailsTab({
                         })
                       }
                     >
-                      <SelectTrigger className="h-8 w-32">
+                      <SelectTrigger className="w-32">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -320,7 +320,7 @@ export function GuardrailsTab({
                           })
                         }
                       >
-                        <SelectTrigger className="h-8 w-56">
+                        <SelectTrigger className="w-56">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -335,7 +335,7 @@ export function GuardrailsTab({
                       <Input
                         value={rule.pattern}
                         placeholder="secret-[0-9]+"
-                        className="h-8 max-w-xs font-mono text-xs"
+                        className="max-w-xs font-mono text-xs"
                         onChange={(event) =>
                           updateGuard(phase, index, (item) => {
                             const next = [...(item.rules ?? [])];

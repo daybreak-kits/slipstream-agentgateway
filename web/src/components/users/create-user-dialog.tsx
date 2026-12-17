@@ -148,7 +148,7 @@ export function CreateUserDialog({
             {/* 表单顶部必填说明（规范 12）：只有「用户名称」「角色」必填，其余可选。 */}
             <RequiredFieldsNote />
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant="danger">
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -156,7 +156,7 @@ export function CreateUserDialog({
             <div className="space-y-1.5">
               <Label htmlFor="create-user-name">
                 用户名称
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <Input
                 id="create-user-name"
@@ -227,7 +227,7 @@ export function CreateUserDialog({
             <div className="space-y-1.5">
               <Label htmlFor="create-user-role">
                 角色
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <Select value={role} onValueChange={setRole}>
                 <SelectTrigger

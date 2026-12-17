@@ -64,7 +64,7 @@ export function RevisionDiffPanel({
             左侧是基准，右侧是这条版本；绿色表示右侧新增的行，红色表示右侧删除的行。
           </p>
           {error !== null ? (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertTitle>对比没做成</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>

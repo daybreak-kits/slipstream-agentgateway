@@ -86,7 +86,7 @@ export function DashboardKpis({
   if (error) {
     return (
       <div className="space-y-2">
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>
             {error instanceof Error ? error.message : "指标加载失败，请稍后重试"}
           </AlertDescription>

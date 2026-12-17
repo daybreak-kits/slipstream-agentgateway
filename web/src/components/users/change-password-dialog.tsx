@@ -164,7 +164,7 @@ export function ChangePasswordDialog({
             {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
             <RequiredFieldsNote />
             {formError !== null && (
-              <Alert variant="destructive" id="change-password-error">
+              <Alert variant="danger" id="change-password-error">
                 <span>{formError}</span>
               </Alert>
             )}
@@ -173,7 +173,7 @@ export function ChangePasswordDialog({
               <div className="space-y-1.5">
                 <Label htmlFor="change-password-old">
                   旧密码
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <PasswordInput
                   id="change-password-old"
@@ -193,7 +193,7 @@ export function ChangePasswordDialog({
             <div className="space-y-1.5">
               <Label htmlFor="change-password-new">
                 新密码
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <PasswordInput
                 id="change-password-new"
@@ -215,7 +215,7 @@ export function ChangePasswordDialog({
             <div className="space-y-1.5">
               <Label htmlFor="change-password-confirm">
                 确认新密码
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <PasswordInput
                 id="change-password-confirm"

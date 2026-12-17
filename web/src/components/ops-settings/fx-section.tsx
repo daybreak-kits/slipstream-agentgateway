@@ -246,7 +246,7 @@ export function FxSection({
                 onValueChange={(value) => setForm({ ...form, mode: value })}
                 disabled={!canWrite}
               >
-                <SelectTrigger className="h-8">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -263,7 +263,7 @@ export function FxSection({
               hint="http(s) 绝对地址，可带查询参数；不能含账号密码或锚点。取不到时沿用上一次的汇率。"
             >
               <Input
-                className="h-8 font-mono"
+                className="font-mono"
                 placeholder="https://fx.example.com/rates?key=…"
                 aria-label="汇率接口地址"
                 value={form.apiUrl}
@@ -280,7 +280,7 @@ export function FxSection({
                 onValueChange={(value) => setForm({ ...form, extractMode: value })}
                 disabled={!canWrite || form.mode !== "api"}
               >
-                <SelectTrigger className="h-8">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -324,7 +324,7 @@ export function FxSection({
                   <div key={row.currency} className="flex flex-wrap items-center gap-2">
                     <span className="w-14 font-mono text-2sm text-title">{row.currency}</span>
                     <Input
-                      className="h-8 w-40 tnum"
+                      className="w-40 tnum"
                       aria-label={row.currency + " 汇率"}
                       placeholder="例如 0.138889"
                       value={row.rate}
@@ -353,7 +353,7 @@ export function FxSection({
             {canWrite && (
               <div className="flex flex-wrap items-center gap-2">
                 <Input
-                  className="h-8 w-28 font-mono uppercase"
+                  className="w-28 font-mono uppercase"
                   aria-label="新增币种代码"
                   placeholder="CNY"
                   value={newCurrency}

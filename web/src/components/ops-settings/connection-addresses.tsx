@@ -177,7 +177,7 @@ export function ConnectionAddressesTile({
               >
                 <div className="space-y-1.5">
                   <Input
-                    className="h-8 font-mono"
+                    className="font-mono"
                     placeholder={field.placeholder}
                     value={values[field.key]}
                     disabled={!canWrite}

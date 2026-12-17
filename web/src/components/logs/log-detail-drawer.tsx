@@ -195,7 +195,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
           </div>
 
           {rowErrorText(view) ? (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertTitle>请求失败</AlertTitle>
               <AlertDescription className="break-all font-mono text-2xs">
                 {rowErrorText(view)}
@@ -260,7 +260,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
               </div>
             </div>
           ) : detailQuery.isError ? (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertTitle>详情加载失败</AlertTitle>
               <AlertDescription className="space-y-2">
                 <p>{detailQuery.error instanceof Error ? detailQuery.error.message : "未知错误"}</p>

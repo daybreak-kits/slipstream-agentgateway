@@ -151,7 +151,8 @@ export function Pagination({
           >
             <SelectTrigger
               aria-label="每页行数"
-              className="h-8 w-auto min-w-14 gap-1 rounded-md border-border bg-surface px-2 py-0 text-xs text-title"
+              size="sm"
+              className="w-auto min-w-14 gap-1 rounded-md border-border bg-surface px-2 py-0 text-xs text-title"
             >
               <SelectValue />
             </SelectTrigger>
@@ -178,7 +179,8 @@ export function Pagination({
               }
             }}
             onBlur={applyJump}
-            className="h-8 w-14 rounded-md px-2 py-0 text-center text-xs tabular-nums"
+            size="sm"
+            className="w-14 rounded-md px-2 py-0 text-center text-xs tabular-nums"
           />
           <span>页</span>
         </label>

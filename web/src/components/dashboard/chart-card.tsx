@@ -58,7 +58,7 @@ export function ChartCard({
       <CardContent>
         {error ? (
           <div className="space-y-2 py-6">
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertTitle>加载失败</AlertTitle>
               <AlertDescription>{errorMessage(error)}</AlertDescription>
             </Alert>

@@ -451,7 +451,8 @@ describe("使用日志：筛选区是一张栅格，两行右端由列轨对齐�
   });
 
   it("关键词框不再等宽、不再压字号，与输入类控件一致（规范 7.4）", () => {
-    expect(block).toContain('"h-9 min-w-0 max-w-3xl flex-1"');
+    expect(block).toContain('"min-w-0 max-w-3xl flex-1"');
+    expect(block).not.toContain('"h-9 min-w-0');
     expect(block).not.toContain("font-mono");
   });
 
@@ -509,4 +510,3 @@ describe("列表页定位参数：没带 focus 时不得进入定位态", () => 
     });
   }
 });
-

@@ -19,6 +19,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  FieldTitle,
   RequiredFieldsNote,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -65,7 +66,7 @@ export function ConnectionTab({
     <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
       <Card className="min-w-0">
         <CardHeader>
-          <CardTitle className="text-2sm">连接信息</CardTitle>
+          <CardTitle>连接信息</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-0">
           {/* 字段行限宽 48em（规范 14.4 / DESIGN.md 21.1）；源密钥是表格，留在包外吃满。 */}
@@ -98,7 +99,6 @@ export function ConnectionTab({
                   value={draft.alias}
                   onChange={(e) => onDraftChange({ alias: e.target.value })}
                   placeholder="可选：仅用于展示"
-                  aria-label="上游别名"
                 />
                 <FieldDescription>
                   展示用的友好名称，可为空；不影响路由，也不是上游身份。
@@ -123,12 +123,12 @@ export function ConnectionTab({
               </Field>
 
               <Field>
-                <FieldLabel>协议风格</FieldLabel>
+                <FieldLabel htmlFor="up-api-style">协议风格</FieldLabel>
                 <Select
                   value={draft.apiStyle}
                   onValueChange={(value) => onDraftChange({ apiStyle: value })}
                 >
-                  <SelectTrigger aria-label="协议风格">
+                  <SelectTrigger id="up-api-style">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -159,7 +159,7 @@ export function ConnectionTab({
             </div>
 
             <Field>
-              <FieldLabel>最终请求地址</FieldLabel>
+              <FieldTitle>最终请求地址</FieldTitle>
               <div className="space-y-1 rounded-md bg-surface-2/60 px-3 py-2">
                 <div className="flex items-start gap-2 text-2xs">
                   <span className="w-16 shrink-0 pt-0.5 text-faint">对话补全</span>
@@ -181,7 +181,7 @@ export function ConnectionTab({
           </div>
 
           <Field required={isNew}>
-            <FieldLabel>源密钥</FieldLabel>
+            <FieldTitle>源密钥</FieldTitle>
             {isNew ? (
               <PendingKeysPanel keys={pendingKeys} onChange={onPendingKeysChange} />
             ) : upstream ? (
@@ -203,7 +203,7 @@ export function ConnectionTab({
         />
         <Card>
           <CardHeader>
-            <CardTitle className="text-2sm">模型</CardTitle>
+            <CardTitle>模型</CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
             <div className="flex items-center justify-between gap-2">

@@ -174,7 +174,7 @@ export function EditUserDialog({
           <div className="space-y-3">
             <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
             {errorText !== null && (
-              <Alert variant="destructive">
+              <Alert variant="danger">
                 <span>{errorText}</span>
               </Alert>
             )}
@@ -190,7 +190,7 @@ export function EditUserDialog({
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-name">
                   用户名称
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <Input
                   id="edit-user-name"
@@ -218,7 +218,7 @@ export function EditUserDialog({
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-role">
                   角色
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <Select value={role} onValueChange={setRole}>
                   <SelectTrigger id="edit-user-role" className="w-full">
@@ -243,7 +243,7 @@ export function EditUserDialog({
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-parent">
                   上级用户
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <Select value={parentId} onValueChange={setParentId}>
                   <SelectTrigger id="edit-user-parent" className="w-full">
@@ -271,7 +271,7 @@ export function EditUserDialog({
               <div className="space-y-1.5">
                 <Label htmlFor="edit-user-status">
                   状态
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <Select
                   value={status}

@@ -5936,6 +5936,258 @@ check("数值单一出口：停用线、每页条数、总数封顶、筛选哨�
   );
 });
 
+// ---------- 票 194：外观统一（徽章 / 方形控件 / 表单标签 / 控件盒 / 筛选宽 / 页头 / 空态） ----------
+check(
+  "票194 徽章：Badge 与 StatusBadge 同为 4px，tone→token 只在 semantic-tone 一张表",
+  async () => {
+    const badge = read("src/components/ui/badge.tsx");
+    const status = read("src/components/ui/status-badge.tsx");
+    const alert = read("src/components/ui/alert.tsx");
+    const tone = read("src/lib/semantic-tone.ts");
+    includesAll(badge, ["rounded-badge", "TONE_BADGE"], "Badge");
+    includesAll(status, ["rounded-badge", "TONE_BADGE"], "StatusBadge");
+    includesAll(tone, ["BADGE_TONES", "TONE_BADGE", "TONE_DOT", "TONE_ALERT"], "semantic-tone");
+    expect(
+      !badge.includes("rounded-sm"),
+      "Badge 不得再写 rounded-sm（6px）；徽章统一 rounded-badge（4px）",
+    );
+    expect(
+      !badge.includes("bg-success-soft"),
+      "Badge 不得再自带 tone→token 表，必须取 semantic-tone",
+    );
+    expect(
+      !status.includes("const DOT_BG"),
+      "StatusBadge 不得再维护第二张 tone→token 表（圆点色归 semantic-tone）",
+    );
+    expect(
+      !alert.includes("destructive"),
+      "Alert 的变体名必须与 tone 表对齐为 danger，不得保留 destructive",
+    );
+    expect(tone.includes("destructive") === false, "semantic-tone 不登记 destructive");
+    const destructiveCalls = sourceFiles()
+      .filter((file) => /variant="destructive"/.test(readFileSync(file, "utf8")))
+      .map(rel);
+    expect(
+      destructiveCalls.length === 0,
+      '仍在使用 Alert variant="destructive"：' + destructiveCalls.join("、"),
+    );
+  },
+);
+
+check(
+  "票194 IconBadge：并入 Button 尺寸档（sm 32 / md 36 / lg 40）与 6px 圆角，调用点不覆盖",
+  async () => {
+    const { IconBadge } = await load("/src/components/ui/icon-badge.tsx");
+    const { Activity } = await import("lucide-react");
+    const box = (size) => render(createElement(IconBadge, { icon: Activity, size }));
+    const small = box("sm");
+    expect(
+      /h-8[^"]*w-8|w-8[^"]*h-8/.test(small),
+      "sm 必须是 32×32（h-8 w-8）：" + small.slice(0, 180),
+    );
+    expect(small.includes("rounded-control"), "圆角必须 rounded-control（6px）");
+    expect(!small.includes("rounded-md"), "不得再用 rounded-md（8px）");
+    expect(/h-9[^"]*w-9/.test(box("md")), "md 必须是 36×36（h-9 w-9）");
+    expect(/h-10[^"]*w-10/.test(box("lg")), "lg 必须是 40×40（h-10 w-10）");
+    const statCard = read("src/components/stat-card.tsx");
+    expect(
+      !/<IconBadge[^>]*className=/.test(statCard),
+      "调用点不得再用 className 覆盖 IconBadge 的盒子尺寸/圆角",
+    );
+  },
+);
+
+check("票194 必填星号：偏移只在 FieldLabel/RequiredMark 一处，调用点不再写 ml-0.5", async () => {
+  const field = read("src/components/ui/field.tsx");
+  includesAll(field, ["useId", "htmlFor", "-ml-1"], "ui/field");
+  const overrides = sourceFiles()
+    .filter((file) => /<RequiredMark[^>]*className="[^"]*ml-0\.5/.test(readFileSync(file, "utf8")))
+    .map(rel);
+  expect(
+    overrides.length === 0,
+    "必填星号偏移必须只在 FieldLabel 一处定义，调用点仍在写 ml-0.5：" + overrides.join("、"),
+  );
+  expect(
+    !existsSync(src("components", "models", "field.tsx")),
+    "models/field.tsx 必须删除，统一到 ui/field",
+  );
+  const oldImport = sourceFiles()
+    .filter((file) => readFileSync(file, "utf8").includes('from "@/components/models/field"'))
+    .map(rel);
+  expect(oldImport.length === 0, "仍引用已删除的 models/field：" + oldImport.join("、"));
+});
+
+check(
+  "票194 表单标签：Field 注入 id，FieldLabel 必须有 htmlFor；governance 收敛到 ui/field",
+  async () => {
+    const { Field } = await load("/src/components/ui/field.tsx");
+    const { createElement: h } = await import("react");
+    const labeled = render(h(Field, { label: "名称", hint: "说明" }, h("input", { value: "" })));
+    const inputId = (labeled.match(/<input[^>]*id="([^"]+)"/) || [])[1];
+    const labelFor = (labeled.match(/<label[^>]*for="([^"]+)"/) || [])[1];
+    expect(
+      Boolean(inputId) && inputId === labelFor,
+      "Field 必须把 useId 注入控件并把 FieldLabel 的 htmlFor 指向它：" + labeled,
+    );
+    const fieldLabelTags = sourceFiles().flatMap((file) => {
+      const text = readFileSync(file, "utf8");
+      return [...text.matchAll(/<FieldLabel\b[^>]*>/g)].map((match) => ({
+        file: rel(file),
+        tag: match[0],
+      }));
+    });
+    const missing = fieldLabelTags.filter(({ tag }) => !tag.includes("htmlFor="));
+    expect(
+      missing.length === 0,
+      "FieldLabel 必须显式给 htmlFor：" + missing.map((item) => item.file).join("、"),
+    );
+    const shared = read("src/components/governance/gateway-policies/shared.tsx");
+    expect(
+      shared.includes('from "@/components/ui/field"'),
+      "governance 的 Field 必须收敛到 ui/field",
+    );
+    expect(!shared.includes("<Label"), "governance shared 不得再手写 Label 版 Field");
+    const connection = read("src/components/upstreams/connection-tab.tsx");
+    expect(
+      !connection.includes('htmlFor="up-alias"\n                aria-label="上游别名"'),
+      "同一输入不得同时给 htmlFor 与重复 aria-label",
+    );
+    expect(
+      !/aria-label="上游别名"/.test(connection),
+      "上游别名的可访问名只来自可见 label，删除重复 aria-label",
+    );
+    includesAll(
+      connection,
+      ['htmlFor="up-api-style"', 'id="up-api-style"'],
+      "协议风格 label/控件关联",
+    );
+  },
+);
+
+check("票194 控件盒模型：四个原语共用一处盒常量，调用点不再手写 h-8/h-9", async () => {
+  const box = read("src/components/ui/control-box.ts");
+  includesAll(box, ["CONTROL_BOX", "CONTROL_HEIGHT", "CONTROL_PADDING"], "共享盒常量");
+  for (const file of [
+    "src/components/ui/input.tsx",
+    "src/components/ui/select.tsx",
+    "src/components/ui/textarea.tsx",
+    "src/components/ui/async-combobox.tsx",
+  ]) {
+    includesAll(read(file), ["@/components/ui/control-box", "CONTROL_BOX"], file);
+  }
+  // 逐标签块扫描：不能写 /<Input[^>]*>/——属性里的箭头函数 `=>` 会提前截断，
+  // className 落在截断之后，h-8/h-9 就会漏检（2026-12-18 实测）。
+  const controlBlockHasHeight = (text) => {
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!/<(?:Input|SelectTrigger|Textarea)\b/.test(lines[i])) continue;
+      let block = lines[i];
+      let j = i;
+      while (j < lines.length && !/\/>/.test(lines[j]) && !/^\s*>\s*$/.test(lines[j])) {
+        j += 1;
+        if (j < lines.length) block += "\n" + lines[j];
+      }
+      if (/\bh-(?:8|9)\b/.test(block)) return true;
+      i = j;
+    }
+    return false;
+  };
+  const heightOffenders = sourceFiles()
+    .filter((file) => !/\.test\.(?:ts|tsx)$/.test(file))
+    .filter((file) => controlBlockHasHeight(readFileSync(file, "utf8")))
+    .map(rel);
+  expect(
+    heightOffenders.length === 0,
+    "控件高度只能由原语档位决定，调用点不得手写 h-8/h-9：" +
+      [...new Set(heightOffenders)].join("、"),
+  );
+});
+
+check("票194 筛选框宽度：单一档位来源，筛选调用点不写 w-28/w-40/w-44/w-56", async () => {
+  const source = read("src/components/ui/filter-control.tsx");
+  includesAll(
+    source,
+    ["FILTER_CONTROL_WIDTH", "w-28", "w-40", "w-44", "w-56", "FilterControl"],
+    "筛选宽度档位",
+  );
+  const filterFiles = [
+    "src/pages/audits.tsx",
+    "src/pages/client_keys.tsx",
+    "src/pages/upstreams.tsx",
+    "src/components/users/users-panel.tsx",
+    "src/components/models/public-models-tab.tsx",
+    "src/components/models/upstream-models-tab.tsx",
+  ];
+  for (const file of filterFiles) {
+    const text = read(file);
+    const hit = text.match(/(?<![\w-])w-(?:28|40|44|56)\b/);
+    expect(!hit, file + " 仍在筛选调用点写死宽度：" + (hit ? hit[0] : ""));
+  }
+});
+
+check("票194 页头：PageHeader 增加返回槽与标题旁槽，标题走 text-h1；两处自绘页头收敛", async () => {
+  const { PageHeader } = await load("/src/components/layout/page-header.tsx");
+  const html = render(
+    createElement(PageHeader, {
+      title: "标题",
+      back: createElement("a", { href: "#back" }, "返回列表"),
+      titleExtra: createElement("span", null, "徽章"),
+      actions: createElement("button", { type: "button" }, "新建"),
+    }),
+  );
+  includesAll(
+    html,
+    ['data-slot="page-header-back"', 'data-slot="page-header-title-extra"', "text-h1"],
+    "PageHeader 槽位",
+  );
+  const upstream = read("src/pages/upstream_detail.tsx");
+  includesAll(upstream, ["PageHeader", "back="], "上游详情页头");
+  expect(
+    !upstream.includes("text-lg font-semibold text-title"),
+    "上游详情标题不得再自绘 text-lg，必须走 PageHeader 的 text-h1",
+  );
+  const publicPage = read("src/components/models/public-model-page.tsx");
+  includesAll(publicPage, ["PageHeader"], "公开模型页头");
+  expect(!/<h1\b/.test(publicPage), "公开模型页头不得再自绘 h1");
+});
+
+check("票194 空态：governance / data-table / models-panel 统一 Empty", async () => {
+  const governance = read("src/components/governance/panel.tsx");
+  includesAll(governance, ['from "@/components/ui/empty"', "<Empty"], "governance EmptyState");
+  expect(!governance.includes("Inbox aria-hidden"), "governance 不得再手写空态图标与标题结构");
+  const table = read("src/components/data-table.tsx");
+  const emptyTags = [...table.matchAll(/<Empty\b[^>]*>/g)].map((match) => match[0]);
+  expect(emptyTags.length >= 2, "DataTable 的空态必须走 Empty");
+  expect(
+    emptyTags.every((tag) => tag.includes("icon=")),
+    "表体空态是整页空态，每个 Empty 都要有图标（规范 11.3）",
+  );
+  const modelsPanel = read("src/components/upstreams/models-panel.tsx");
+  includesAll(modelsPanel, ['from "@/components/ui/empty"', "<Empty"], "models-panel 空态");
+  expect(
+    !modelsPanel.includes("rounded-lg border border-dashed"),
+    "models-panel 不得再手写虚线空态容器",
+  );
+});
+
+check("票194 上游详情：删除「其他设置」里重复的启用开关", async () => {
+  const upstream = read("src/pages/upstream_detail.tsx");
+  expect(!upstream.includes("其他设置副本"), "上游详情不得保留自称「其他设置副本」的重复启用开关");
+  const switches = [...upstream.matchAll(/aria-label="启用该上游渠道"/g)].length;
+  expect(switches === 2, "启用开关只留页头一个（已存/新建两分支共 2 处），实际 " + switches);
+});
+
+check("票194 卡片标题：CardTitle 字号只留一档（默认 text-base）", () => {
+  const offenders = sourceFiles().flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    return [...text.matchAll(/<CardTitle\b[^>]*>/g)]
+      .filter((match) => /\btext-(?:2sm|sm|lg|xl|2xl)\b/.test(match[0]))
+      .map((match) => rel(file) + " → " + match[0]);
+  });
+  expect(offenders.length === 0, "CardTitle 不得再按场景改字号：" + offenders.join("；"));
+});
+
+
 // ---------- run ----------
 const failures = [];
 server = await createServer({

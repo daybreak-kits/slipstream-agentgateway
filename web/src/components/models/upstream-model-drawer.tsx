@@ -17,8 +17,7 @@ import {
   type PeriodicCooldownInput,
 } from "@/components/models/cooldown-panel";
 import { cooldownModeState } from "@/components/models/cooldown-state";
-import { Field } from "@/components/models/field";
-import { RequiredFieldsNote } from "@/components/ui/field";
+import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
   asModelTypeSource,
@@ -614,13 +613,13 @@ export function UpstreamModelDrawer({
                   dirty={isDirtyField("upstream_id")}
                   onReset={() => resetField("upstream_id")}
                 >
-                  <Field label="所属上游" required>
+                  <Field label="所属上游" required htmlFor="upstream-model-upstream">
                     <Select
                       value={form.upstream_id}
                       disabled={initial !== null}
                       onValueChange={(v) => setForm({ ...form, upstream_id: v })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="upstream-model-upstream">
                         <SelectValue placeholder="选择上游" />
                       </SelectTrigger>
                       <SelectContent>
@@ -647,12 +646,12 @@ export function UpstreamModelDrawer({
                   dirty={isDirtyField("model_type")}
                   onReset={() => resetField("model_type")}
                 >
-                  <Field label="类型">
+                  <Field label="类型" htmlFor="upstream-model-type">
                     <Select
                       value={form.model_type}
                       onValueChange={(v) => setForm({ ...form, model_type: v })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="upstream-model-type">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -669,14 +668,18 @@ export function UpstreamModelDrawer({
                   dirty={isDirtyField("model_type_source")}
                   onReset={() => resetField("model_type_source")}
                 >
-                  <Field label="类型来源" hint="旧系统 default / upstream / manual">
+                  <Field
+                    label="类型来源"
+                    hint="旧系统 default / upstream / manual"
+                    htmlFor="upstream-model-type-source"
+                  >
                     <Select
                       value={form.model_type_source}
                       onValueChange={(v) =>
                         setForm({ ...form, model_type_source: v as ModelTypeSource })
                       }
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="upstream-model-type-source">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

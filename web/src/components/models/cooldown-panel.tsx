@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Field } from "@/components/models/field";
+import { Field } from "@/components/ui/field";
 import {
   buildScheduleJson,
   COOLDOWN_PRESETS,
@@ -367,12 +367,16 @@ export function PeriodicCooldownFields({
           ))}
         </div>
       ) : null}
-      <Field label="重复方式" hint="单次冷却请切到「单次冷却」模式；这里设置按天/周/月循环的窗口">
+      <Field
+        label="重复方式"
+        hint="单次冷却请切到「单次冷却」模式；这里设置按天/周/月循环的窗口"
+        htmlFor="cooldown-repeat-mode"
+      >
         <Select
           value={recurrence}
           onValueChange={(value) => setRecurrence(value as Exclude<CooldownRecurrence, "once">)}
         >
-          <SelectTrigger aria-label="周期冷却重复方式">
+          <SelectTrigger id="cooldown-repeat-mode">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

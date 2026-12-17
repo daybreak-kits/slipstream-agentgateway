@@ -194,7 +194,7 @@ export function ParamsPanel({
     <TooltipProvider delayDuration={0}>
       <Card className="flex h-full min-h-0 flex-col">
         <CardHeader className="flex-row items-center gap-2 pb-2">
-          <CardTitle className="text-sm">参数</CardTitle>
+          <CardTitle>参数</CardTitle>
           <Badge tone={value.streaming ? "primary" : "neutral"} className="ml-auto">
             {value.streaming ? "流式" : "整段"}
           </Badge>
@@ -392,7 +392,7 @@ export function ParamsPanel({
                   }
                   disabled={disabled}
                 >
-                  <SelectTrigger id="playground-response-format" className="h-7 px-1.5 text-2xs">
+                  <SelectTrigger id="playground-response-format" size="sm" className="px-1.5 text-2xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -463,7 +463,7 @@ export function ParamsPanel({
                     onValueChange={(next) => patch({ thinkingMode: next as ReasoningLevel })}
                     disabled={disabled}
                   >
-                    <SelectTrigger id="playground-thinking" className="h-7 px-1.5 text-2xs">
+                    <SelectTrigger id="playground-thinking" size="sm" className="px-1.5 text-2xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

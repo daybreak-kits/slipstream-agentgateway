@@ -17,6 +17,7 @@ import { useOverflow } from "@/components/ui/use-overflow";
 import { appendOptionPage, TYPEAHEAD_PAGE_SIZE } from "@/lib/async-options";
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import { cn } from "@/lib/utils";
+import { CONTROL_BOX, CONTROL_HEIGHT, CONTROL_PADDING } from "@/components/ui/control-box";
 
 export interface AsyncComboboxLoadArgs {
   /** 关键词（已去首尾空白）；空串表示不过滤。 */
@@ -198,7 +199,10 @@ export function AsyncCombobox<T>({
                   aria-label={ariaLabel ?? placeholder}
                   disabled={disabled}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2 rounded-control border border-border-strong bg-surface px-3 text-left text-sm text-title transition-colors hover:bg-surface-2 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex w-full items-center gap-2 text-left hover:bg-surface-2 focus-visible:border-primary",
+                    CONTROL_BOX,
+                    CONTROL_HEIGHT,
+                    CONTROL_PADDING,
                     highlighted && "filter-dirty border-warning",
                   )}
                 >

@@ -165,7 +165,7 @@ export function DiscoverModelsDialog({
                   <div className="flex items-center gap-2">
                     <Label>导入类型</Label>
                     <Select value={modelType} onValueChange={setModelType}>
-                      <SelectTrigger className="h-8 w-52" aria-label="导入类型">
+                      <SelectTrigger className="w-52" aria-label="导入类型">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -182,7 +182,7 @@ export function DiscoverModelsDialog({
                     onChange={(e) => setFilter(e.target.value)}
                     placeholder="按模型名过滤"
                     aria-label="按模型名过滤"
-                    className="h-8 max-w-56"
+                    className="max-w-56"
                   />
                 </div>
                 <label className="flex items-center gap-2 text-2sm text-body">

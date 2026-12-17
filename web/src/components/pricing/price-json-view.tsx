@@ -93,7 +93,7 @@ export function PriceJsonView({
       ) : null}
 
       {issues.length > 0 ? (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertTitle>JSON 校验未通过（{issues.length} 处）</AlertTitle>
           <AlertDescription>
             <ul className="list-disc space-y-0.5 pl-4">
@@ -111,7 +111,7 @@ export function PriceJsonView({
       ) : null}
 
       {serverMessage !== null || (serverRows !== null && serverRows.length > 0) ? (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertTitle>{serverMessage ?? "价目 JSON 保存失败"}</AlertTitle>
           <AlertDescription>
             {serverRows !== null && serverRows.length > 0 ? (

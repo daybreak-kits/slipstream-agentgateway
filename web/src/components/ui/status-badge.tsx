@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactNode } from "react";
 
-import { TONE_SOFT_BG, TONE_TEXT, type SemanticTone } from "@/lib/semantic-tone";
+import { TONE_BADGE, TONE_DOT, type SemanticTone } from "@/lib/semantic-tone";
 import { cn } from "@/lib/utils";
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -9,15 +9,6 @@ export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   /** 状态文字：状态必须文字 + 图形双编码，不能只靠颜色（规范 2.3 / 7.6）。 */
   children: ReactNode;
 }
-
-/** 状态圆点用的实色档（与文字同色系，--success 等图标用色）。 */
-const DOT_BG: Record<SemanticTone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  danger: "bg-danger",
-  info: "bg-info",
-  neutral: "bg-neutral",
-};
 
 /**
  * 状态徽章（规范 7.6 / 19.2，票 91）。
@@ -32,13 +23,12 @@ export function StatusBadge({ tone, className, children, ...rest }: StatusBadgeP
       data-tone={tone}
       className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap rounded-badge px-1.5 py-0.5 text-2xs font-medium",
-        TONE_SOFT_BG[tone],
-        TONE_TEXT[tone],
+        TONE_BADGE[tone],
         className,
       )}
       {...rest}
     >
-      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT_BG[tone])} />
+      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />
       {children}
     </span>
   );

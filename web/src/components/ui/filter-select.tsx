@@ -6,6 +6,7 @@ import {
   SelectValue,
   type SelectOptionItem,
 } from "@/components/ui/select";
+import { FilterControl, type FilterControlWidth } from "@/components/ui/filter-control";
 import type { FilterCountLookup } from "@/lib/filter-counts";
 
 /** 有限集合筛选的一个选项（值 + 文案，不出现在 URL 之外的语义由页面定义）。 */
@@ -26,6 +27,8 @@ export interface FilterSelectProps {
   allValue?: string;
   /** 无障碍名称，如「按状态筛选」。 */
   label: string;
+  /** 宽度档（见 FilterControl）：默认 xs（w-28），调用点不再写 w-*。 */
+  width?: FilterControlWidth;
   className?: string;
 }
 
@@ -44,6 +47,7 @@ export function FilterSelect({
   countGroup,
   allValue,
   label,
+  width = "xs",
   className,
 }: FilterSelectProps) {
   const items: SelectOptionItem[] = options.map((option) => ({
@@ -53,13 +57,15 @@ export function FilterSelect({
     alwaysEnabled: option.value === allValue,
   }));
   return (
-    <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger className={className} aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectOptions options={items} />
-      </SelectContent>
-    </Select>
+    <FilterControl width={width} className={className}>
+      <Select value={value} onValueChange={onValueChange}>
+        <SelectTrigger aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectOptions options={items} />
+        </SelectContent>
+      </Select>
+    </FilterControl>
   );
 }

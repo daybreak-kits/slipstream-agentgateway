@@ -192,7 +192,7 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
           ) : null}
 
           {rowErrors.length > 0 ? (
-            <Alert variant="destructive" data-slot="batch-price-row-errors">
+            <Alert variant="danger" data-slot="batch-price-row-errors">
               <AlertTitle>整批没有生效，请按行修正</AlertTitle>
               <AlertDescription>
                 <ul className="space-y-0.5">
@@ -219,7 +219,7 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
               reloading={reloading}
             />
           ) : error !== null ? (
-            <Alert variant="destructive" data-slot="batch-price-error">
+            <Alert variant="danger" data-slot="batch-price-error">
               <AlertTitle>这次没有生效</AlertTitle>
               <AlertDescription>{saveFailureReason(error)}</AlertDescription>
             </Alert>

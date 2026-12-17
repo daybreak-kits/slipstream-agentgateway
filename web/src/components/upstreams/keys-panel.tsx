@@ -194,7 +194,7 @@ function AddKeyDialog({
             <div className="space-y-1">
               <Label htmlFor="up-key-secret">
                 API Key
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <PasswordInput
                 id="up-key-secret"
@@ -297,7 +297,7 @@ function ReplaceKeyDialog({
             <div className="space-y-1">
               <Label htmlFor="up-key-replace-secret">
                 新 API Key
-                <RequiredMark className="ml-0.5" />
+                <RequiredMark />
               </Label>
               <PasswordInput
                 id="up-key-replace-secret"

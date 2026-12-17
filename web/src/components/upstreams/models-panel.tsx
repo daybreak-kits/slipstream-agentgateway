@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LockKeyhole } from "lucide-react";
 import {
   coolingUntil,
   isCooling,
@@ -19,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Empty } from "@/components/ui/empty";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
@@ -524,9 +526,10 @@ export function UpstreamModelsPanel({
 /** 未保存草稿占位：路由与模型 / 请求与响应两个 Tab 在新建时不可用。 */
 export function LockedTabNotice({ subject }: { subject: string }) {
   return (
-    <div className="rounded-lg border border-dashed border-border bg-surface-2/40 px-6 py-12 text-center">
-      <p className="text-2sm text-body">先保存上游渠道，再配置{subject}</p>
-      <p className="mt-1 text-2xs text-faint">路由与模型、改写规则都挂在已保存的上游上。</p>
-    </div>
+    <Empty
+      icon={LockKeyhole}
+      title={"先保存上游渠道，再配置" + subject}
+      description="路由与模型、改写规则都挂在已保存的上游上。"
+    />
   );
 }

@@ -896,7 +896,6 @@ export function UsersPanel({
                         countGroup="status"
                         allValue="all"
                         label="用户状态"
-                        className="w-28"
                       />
                       <FilterSelect
                         value={roleFilter ?? SELECT_ALL_VALUE}
@@ -911,7 +910,6 @@ export function UsersPanel({
                         countGroup="role"
                         allValue={SELECT_ALL_VALUE}
                         label="用户角色"
-                        className="w-32"
                       />
                     </>
                   ),

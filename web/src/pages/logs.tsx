@@ -492,7 +492,7 @@ export function LogsPage() {
             >
               <SelectTrigger
                 className={cn(
-                  "h-9 w-full",
+                  "w-full",
                   draft.status !== appliedDraft.status && "filter-dirty border-warning",
                 )}
                 aria-label="按状态筛选"
@@ -515,7 +515,7 @@ export function LogsPage() {
                   onChange={(event) => updateDraft({ keyword: event.target.value })}
                   placeholder="关键词，或输入 user: / key: / status: / result: / latency&gt; / cache&gt; / stream: 等语法；空格分隔多个条件"
                   className={cn(
-                    "h-9 min-w-0 max-w-3xl flex-1",
+                    "min-w-0 max-w-3xl flex-1",
                     draft.keyword !== appliedDraft.keyword && "filter-dirty border-warning",
                   )}
                   aria-label="关键词或查询语法"

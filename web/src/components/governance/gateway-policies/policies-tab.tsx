@@ -102,10 +102,12 @@ function GlobalRulesField({
 
 /** codes 自由输入：支持逗号/空格分隔与 a-b 区间；输入过程中保留原文不抖动。 */
 function RetryCodesField({
+  id,
   codes,
   onChange,
   disabled,
 }: {
+  id: string;
   codes: readonly string[];
   onChange: (codes: string[]) => void;
   disabled?: boolean;
@@ -121,7 +123,7 @@ function RetryCodesField({
   }, [normalized]);
   return (
     <Input
-      aria-label="retry codes"
+      id={id}
       placeholder="429, 500-504"
       className="font-mono text-xs"
       value={text}
@@ -257,7 +259,6 @@ export function PoliciesTab({
               <div className="flex items-center justify-between gap-2">
                 <Field label="启用基座网关 CORS（llm.policies.cors）">
                   <Switch
-                    aria-label="启用基座网关 CORS"
                     checked={draft.cors.enabled}
                     onCheckedChange={(checked) =>
                       update((next) => {
@@ -307,7 +308,6 @@ export function PoliciesTab({
               </Field>
               <Field label="预检缓存 maxAge（秒，留空不渲染）">
                 <Input
-                  aria-label="预检缓存 maxAge（秒）"
                   value={draft.cors.max_age ?? ""}
                   inputMode="numeric"
                   onChange={(event) =>
@@ -336,7 +336,6 @@ export function PoliciesTab({
             <div className="flex flex-wrap items-end gap-4">
               <Field label="启用连接密钥校验">
                 <Switch
-                  aria-label="启用连接密钥校验"
                   checked={draft.api_key.enabled}
                   onCheckedChange={(checked) =>
                     update((next) => {
@@ -346,7 +345,7 @@ export function PoliciesTab({
                   disabled={!caps.api_key.supported}
                 />
               </Field>
-              <Field label="模式（仅支持 strict）">
+              <Field label="模式（仅支持 strict）" htmlFor="policy-api-key-mode">
                 <Select
                   value={draft.api_key.mode}
                   onValueChange={(value) =>
@@ -356,7 +355,7 @@ export function PoliciesTab({
                   }
                   disabled={!caps.api_key.supported}
                 >
-                  <SelectTrigger className="w-40">
+                  <SelectTrigger id="policy-api-key-mode" className="w-40">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -376,7 +375,6 @@ export function PoliciesTab({
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="每分钟请求数（留空 = 不渲染）">
                 <Input
-                  aria-label="每分钟请求数"
                   value={draft.local_rate_limit.requests_per_minute ?? ""}
                   inputMode="numeric"
                   onChange={(event) =>
@@ -395,7 +393,6 @@ export function PoliciesTab({
               </Field>
               <Field label="每分钟词元数（留空 = 不渲染）">
                 <Input
-                  aria-label="每分钟词元数"
                   value={draft.local_rate_limit.tokens_per_minute ?? ""}
                   inputMode="numeric"
                   onChange={(event) =>
@@ -525,7 +522,6 @@ export function PoliciesTab({
                   hint="渲染为顶层 policies[] 的 route 级 retry（target internal/llm:request），不写入 llm.policies。"
                 >
                   <Switch
-                    aria-label="启用请求内重试"
                     checked={draft.retry !== null}
                     onCheckedChange={(checked) =>
                       update((next) => {
@@ -548,7 +544,6 @@ export function PoliciesTab({
                   hint="只配表达式不会驱逐主层：必须同时填连续失败次数（至少 1）。"
                 >
                   <Switch
-                    aria-label="启用健康标记与驱逐"
                     checked={draft.health !== null}
                     onCheckedChange={(checked) =>
                       update((next) => {
@@ -575,7 +570,6 @@ export function PoliciesTab({
                     required
                   >
                     <Input
-                      aria-label="attempts"
                       inputMode="numeric"
                       value={draft.retry.attempts}
                       onChange={(event) =>
@@ -593,7 +587,7 @@ export function PoliciesTab({
                       disabled={!caps.retry.supported}
                     />
                   </Field>
-                  <Field label="backoff（重试间隔）">
+                  <Field label="backoff（重试间隔）" htmlFor="policy-retry-backoff">
                     <Select
                       value={
                         BACKOFF_OPTIONS.includes(
@@ -610,7 +604,7 @@ export function PoliciesTab({
                       }
                       disabled={!caps.retry.supported}
                     >
-                      <SelectTrigger className="w-40">
+                      <SelectTrigger id="policy-retry-backoff" className="w-40">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -625,7 +619,6 @@ export function PoliciesTab({
                   </Field>
                   <Field label="退避时长自定义（覆盖下拉值）" hint="时长写法，如 150ms / 3s">
                     <Input
-                      aria-label="backoff 自定义"
                       value={draft.retry.backoff}
                       onChange={(event) =>
                         update((next) => {
@@ -644,8 +637,10 @@ export function PoliciesTab({
                   label="重试状态码（400-599，支持区间）"
                   hint="逗号或空格分隔，可写区间：429, 500-504。返回这些状态码时按上面的尝试次数重试；含 4xx 时必须同时启用健康组，否则不能保存（成对规则）。"
                   required
+                  htmlFor="policy-retry-codes"
                 >
                   <RetryCodesField
+                    id="policy-retry-codes"
                     codes={draft.retry.codes ?? []}
                     disabled={!caps.retry.supported}
                     onChange={(codes) =>
@@ -660,7 +655,11 @@ export function PoliciesTab({
 
               {draft.health !== null && (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="unhealthy_expression（预设）" hint="判定上游不健康的表达式。">
+                  <Field
+                    label="unhealthy_expression（预设）"
+                    hint="判定上游不健康的表达式。"
+                    htmlFor="policy-health-expression"
+                  >
                     <Select
                       value={
                         HEALTH_EXPRESSION_PRESETS.includes(
@@ -681,7 +680,7 @@ export function PoliciesTab({
                       }
                       disabled={!caps.health.supported}
                     >
-                      <SelectTrigger className="w-full">
+                      <SelectTrigger id="policy-health-expression" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -697,7 +696,6 @@ export function PoliciesTab({
                   </Field>
                   <Field label="表达式（可自定义 CEL）" required>
                     <Input
-                      aria-label="unhealthy_expression"
                       value={draft.health.unhealthy_expression}
                       onChange={(event) =>
                         update((next) => {
@@ -714,7 +712,6 @@ export function PoliciesTab({
                     required
                   >
                     <Input
-                      aria-label="consecutive_failures"
                       inputMode="numeric"
                       value={draft.health.consecutive_failures}
                       onChange={(event) =>
@@ -732,10 +729,14 @@ export function PoliciesTab({
                       disabled={!caps.health.supported}
                     />
                   </Field>
-                  <Field label="驱逐时长与恢复阈值" hint="驱逐时长（可空）与恢复阈值。">
+                  <Field
+                    label="驱逐时长与恢复阈值"
+                    hint="驱逐时长（可空）与恢复阈值。"
+                    htmlFor="policy-health-duration"
+                  >
                     <div className="flex gap-1.5">
                       <Input
-                        aria-label="health duration"
+                        id="policy-health-duration"
                         placeholder="60s"
                         value={draft.health.duration}
                         onChange={(event) =>

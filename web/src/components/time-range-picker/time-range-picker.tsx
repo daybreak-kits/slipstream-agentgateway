@@ -270,7 +270,8 @@ export function TimeRangePicker({
                       aria-invalid={draftError !== null}
                       value={startTime}
                       onChange={(event) => chooseTime(event.target.value, endTime)}
-                      className={cn("h-8 flex-1 px-2 text-xs", draftError && "border-danger")}
+                      size="sm"
+                      className={cn("flex-1 px-2 text-xs", draftError && "border-danger")}
                     />
                   </div>
                   <div className="flex items-center gap-2">
@@ -281,7 +282,8 @@ export function TimeRangePicker({
                       aria-invalid={draftError !== null}
                       value={endTime}
                       onChange={(event) => chooseTime(startTime, event.target.value)}
-                      className={cn("h-8 flex-1 px-2 text-xs", draftError && "border-danger")}
+                      size="sm"
+                      className={cn("flex-1 px-2 text-xs", draftError && "border-danger")}
                     />
                   </div>
                 </div>

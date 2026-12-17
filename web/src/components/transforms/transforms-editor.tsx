@@ -81,7 +81,7 @@ function ReadOnlyBlock({ title, lines }: { title: string; lines: string[] }) {
   return (
     <Card size="compact" className="border-border bg-surface-2/40">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-2sm">
+        <CardTitle className="flex items-center gap-2">
           {title}
           <Badge tone="neutral">只读</Badge>
         </CardTitle>
@@ -142,7 +142,7 @@ function ParamExpressionsEditor({
   return (
     <Card size="compact">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle className="text-2sm">参数表达式</CardTitle>
+        <CardTitle>参数表达式</CardTitle>
         <Badge tone={rows.length > 0 ? "primary" : "neutral"} className="tnum">
           {rows.length}
         </Badge>
@@ -298,7 +298,7 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
   return (
     <Card>
       <CardHeader className="flex items-center justify-between">
-        <CardTitle className="text-2sm">
+        <CardTitle>
           {config.title}
           <span className="tnum ml-2 text-2xs font-normal text-faint">
             {String(rules.length)} 行
@@ -876,7 +876,7 @@ export function TransformsDocumentEditor({
         </span>
       </div>
       {issues.length > 0 && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>
             <div className="font-medium">
               有 {String(issues.length)} 处校验问题，预览与保存已禁用
@@ -952,7 +952,7 @@ export function TransformsDocumentEditor({
               className="font-mono text-2xs"
             />
             {jsonIssues.length > 0 && (
-              <Alert variant="destructive">
+              <Alert variant="danger">
                 <AlertDescription>
                   <div className="font-medium">
                     JSON 校验未通过（{String(jsonIssues.length)} 处）
@@ -1193,7 +1193,7 @@ export function TransformsEditor({
       <SaveFeedback feedback={saveFeedback} className="mb-2" />
 
       {saveRejection.length > 0 && (
-        <Alert variant="destructive" data-slot="transforms-save-rejection">
+        <Alert variant="danger" data-slot="transforms-save-rejection">
           <AlertDescription>
             <p className="font-medium">
               基座网关拒绝了这份配置，未保存（旧配置继续服务）。下面是校验器原文，按行修正后重新保存：
@@ -1220,7 +1220,7 @@ export function TransformsEditor({
       {preview && (
         <Card size="compact">
           <CardHeader className="flex items-center justify-between">
-            <CardTitle className="text-2sm">编译预览</CardTitle>
+            <CardTitle>编译预览</CardTitle>
             <Badge tone="info">不落库</Badge>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -1248,7 +1248,7 @@ export function TransformsEditor({
 
       <Card>
         <CardHeader className="flex items-center justify-between">
-          <CardTitle className="text-2sm">样例测试</CardTitle>
+          <CardTitle>样例测试</CardTitle>
           <Badge tone="neutral">不访问上游 · 不落库</Badge>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -1290,7 +1290,7 @@ export function TransformsEditor({
           </div>
 
           {sampleErrors.length > 0 && (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertDescription>
                 <div className="font-medium">样例格式有误，未执行回放</div>
                 <div className="mt-1 space-y-0.5">

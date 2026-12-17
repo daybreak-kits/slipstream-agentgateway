@@ -113,7 +113,7 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
           </AlertDescription>
         </Alert>
       ) : !runtime.online ? (
-        <Alert variant="destructive" data-slot="gateway-offline">
+        <Alert variant="danger" data-slot="gateway-offline">
           <AlertTitle>基座网关离线，运行状态降级</AlertTitle>
           <AlertDescription className="text-2xs">
             经网关的请求会失败，配置是否生效无法确认；已生效的旧配置仍留在网关侧。恢复网关后这里会在
@@ -121,7 +121,7 @@ export function GatewayStatusSection({ runtime }: { runtime: GatewayRuntime | nu
           </AlertDescription>
         </Alert>
       ) : runtime.config_state === "abnormal" ? (
-        <Alert variant="destructive" data-slot="gateway-config-abnormal">
+        <Alert variant="danger" data-slot="gateway-config-abnormal">
           <AlertTitle>基座网关在线但配置没有生效</AlertTitle>
           <AlertDescription className="text-2xs">
             这是最需要处理的情况：请求能进网关，但新配置没有生效。请检查下方最近一次下发与最后报错，
@@ -446,7 +446,7 @@ export function RecentApplySection({
             <span>{applyConfirmationText(lastApplyConfirmed)}</span>
           </div>
           {revision.status === "failed" && revision.error_detail ? (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertTitle>最近一次下发失败</AlertTitle>
               <AlertDescription className="text-2xs">{revision.error_detail}</AlertDescription>
             </Alert>
