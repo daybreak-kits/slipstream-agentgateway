@@ -2,12 +2,7 @@ import { TriangleAlert } from "lucide-react";
 
 import type { AllSamplesLatencyOut } from "@/generated/contract";
 
-import {
-  cacheHitFraction,
-  cacheRatioText,
-  channelModelLabel,
-  marginFraction,
-} from "@/components/logs/format";
+import { cacheRatioText, channelModelLabel, marginFraction } from "@/components/logs/format";
 import { LatencyLine } from "@/components/logs/latency-line";
 import { LogStatusBadge } from "@/components/logs/log-status-badge";
 import { logModelMismatch, MODEL_MISMATCH_HINT } from "@/components/logs/mismatch";
@@ -220,20 +215,17 @@ export function buildLogColumns(spec: LogColumnSpec): TableColumn<LogRow>[] {
       cell: (row) => {
         const item = row;
         const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
-        const cacheFraction = cacheHitFraction(
-          item.input_tokens,
-          item.cache_read_tokens,
-          item.cache_write_tokens,
-        );
+        // 列表列与详情抽屉读同一个后端 cache_ratio（票 190），前端不再自算公式。
+        const cacheRatio = item.cache_ratio;
         return (
           <div className="whitespace-nowrap tnum">
             <p className="text-2sm text-body">
               入{fmtInt(item.input_tokens)} / 出{fmtInt(item.output_tokens)}
             </p>
             <p className="mt-0.5 text-2xs text-faint">
-              {cacheFraction === null
+              {cacheRatio === null
                 ? "无缓存"
-                : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheFraction)}
+                : "缓 " + fmtInt(cacheTotal) + " · " + cacheRatioText(cacheRatio)}
             </p>
           </div>
         );

@@ -142,6 +142,21 @@ describe("日志表格列（W11 票 79 / W13 票 102）", () => {
     expect(empty).toContain(">-<");
   });
 
+  it("词元列读后端下发的 cache_ratio（与详情抽屉同源），无缓存才写「无缓存」", () => {
+    // 行字段给 12.5；若前端还按 input/cache 自算会得到 6.3（1/16）。列必须读后端值。
+    const html = renderCell("tokens", {
+      input_tokens: 16,
+      cache_read_tokens: 1,
+      cache_write_tokens: 0,
+      cache_ratio: 12.5,
+    });
+    expect(html).toContain("比例 12.5%");
+    expect(html).not.toContain("比例 6.3%");
+
+    const noCache = renderCell("tokens", { cache_ratio: null });
+    expect(noCache).toContain("无缓存");
+  });
+
   it("单笔金额按精确口径显示，整分金额不带末尾零", () => {
     const html = renderCell("money");
     // 花费 13450 micro 不能被舍成 $0.01；成本 10000 micro 也不显示成 $0.010000。

@@ -315,8 +315,9 @@ class LogItemOut(BaseModel):
     cache_ratio: float | None
     throughput_tps: float | None
     is_stream: bool
-    #: 失败请求标记：与列表的 has_error 筛选同一谓词（报错原文非空、结果分类非空、
-    #: 响应状态 ≥ 400 三者任一；W13 票 101 统一），4xx/5xx 无适配器原文也为 true。
+    #: 失败请求标记：与列表的 has_error 筛选同一谓词（响应状态不在 200 至 299；
+    #: 票 191 统一），304 等 3xx 算失败，206 属 2xx 算成功；200 但流式中断保留
+    #: 错误文案、不算失败。
     has_error: bool
     has_payload: bool
     error: str
