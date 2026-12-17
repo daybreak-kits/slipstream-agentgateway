@@ -10,7 +10,7 @@
  * 存量反向引用维护者已定「只登记、不修」，写在下面的 ALLOWED 里：命中清单只提示，
  * 清单外新增即失败；清单里有已经消失的行也失败（避免清单腐烂）。条数同步登记在
  * DESIGN.md 第 20 节（G-10 存量基线）：
- *   - 13 行是 `lib` 反过来引用 `components`（8 个文件，其中 7 行是纯类型导入；`use-dirty-guard` 那行随票 144 的通道改造消失，票 154 又加了 `ui/button`），
+ *   - 11 行是 `lib` 反过来引用 `components`（7 个文件，其中 5 行是纯类型导入；`use-dirty-guard` 那行随票 144 的通道改造消失，票 154 又加了 `ui/button`；票 196 删掉 `http-adapter.ts` 与 `operations/users.ts` 对 `governance/types` 的两行类型引用），
  *     交底 §3.4 已登记；
  *   - 懒加载路由表 `src/page-modules.ts` 引用 `@/pages/*`（W10 票 66 的组合根）已按
  *     ADR-053 移到 `web/src/` 根目录（路由层），`lib` 不再反向引用 `pages`，
@@ -32,13 +32,11 @@ const expect = (condition, message) => {
 
 /** 允许清单：`引用方|被引用的模块标识`，只登记不修（见文件头与 DESIGN.md 第 20 节）。 */
 const ALLOWED = new Set([
-  // lib 反向引用 components：13 行 / 9 个文件，其中 7 行是纯类型导入（交底 §3.4 已登记）。
+  // lib 反向引用 components：11 行 / 7 个文件，其中 5 行是纯类型导入（交底 §3.4 已登记）。
   "src/lib/chat/models.ts|@/components/ui/async-combobox",
   "src/lib/control-plane/http-adapter.ts|@/components/logs/types",
-  "src/lib/control-plane/http-adapter.ts|@/components/governance/types",
   "src/lib/control-plane/http-adapter.ts|@/components/governance/settings-schema",
   "src/lib/control-plane/operations/logs.ts|@/components/logs/types",
-  "src/lib/control-plane/operations/users.ts|@/components/governance/types",
   "src/lib/metric-icons.ts|@/components/ui/icon-badge",
   "src/lib/save-feedback/save-feedback.tsx|@/components/ui/alert",
   // 批量回执（票 154）的重试/关闭按钮复用了原语，与上面同一个文件。

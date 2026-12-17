@@ -16,3 +16,18 @@ export const KIND_TONE: Record<LedgerKind, "success" | "info" | "warning" | "neu
   refund: "warning",
   adjust: "neutral",
 };
+
+/** 契约里 kind 是自由字符串（LedgerEntryOut.kind: string），界面只认词表四值。 */
+function isLedgerKind(value: string): value is LedgerKind {
+  return (LEDGER_KINDS as readonly string[]).includes(value);
+}
+
+/** 账本行的类型文案：词表外的值原样显示，后端新增枚举时不白屏（票 196）。 */
+export function ledgerKindLabel(kind: string): string {
+  return isLedgerKind(kind) ? KIND_LABEL[kind] : kind || "未知";
+}
+
+/** 账本行的类型色调：词表外的值落中性。 */
+export function ledgerKindTone(kind: string): "success" | "info" | "warning" | "neutral" {
+  return isLedgerKind(kind) ? KIND_TONE[kind] : "neutral";
+}
