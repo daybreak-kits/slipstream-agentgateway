@@ -408,9 +408,19 @@ function main() {
   const failures = [];
   try {
     const plan = JSON.parse(read("ops/checks/pytest-plan.json"));
+    const ps1Raw = read("ops/verify.ps1");
+    // verify.ps1 必带 UTF-8 BOM：PowerShell 5.1 没有 BOM 就按 ANSI 读整份脚本，中文注释
+    // 会让解析器报几十个语法错误、入口根本起不来。2026-12-17（票 189）与 12-18（共享端口守卫）
+    // 各丢过一次，都是「整文件重写」的工具把 BOM 吃掉，所以钉在这里。
+    if (!ps1Raw.startsWith("\uFEFF")) {
+      throw new Error(
+        "ops/verify.ps1 丢了 UTF-8 BOM：PowerShell 5.1 会按 ANSI 读整份脚本并解析失败。" +
+          "修法：写回时保留 BOM（Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), body])），不要用会重写编码的编辑器整篇覆盖。",
+      );
+    }
     const { analysis, differences } = checkAll({
       sh: read("ops/verify.sh"),
-      ps1: read("ops/verify.ps1"),
+      ps1: ps1Raw,
       ci: read(".github/workflows/ci.yml"),
       plan,
     });
