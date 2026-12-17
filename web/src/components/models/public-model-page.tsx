@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -19,6 +18,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { DirtyField, DirtySaveButton, DirtySummary, SaveBar } from "@/components/ui/dirty-field";
 import { RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -60,15 +60,6 @@ export interface PublicModelPageViewProps {
   onResetField: (field: keyof PublicModelForm) => void;
   onResetAll: () => void;
   onSave: () => void;
-}
-
-function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-b border-border py-1.5 last:border-b-0">
-      <span className="w-20 shrink-0 text-2xs text-faint">{label}</span>
-      <div className="min-w-0 flex-1 text-2sm text-body">{children}</div>
-    </div>
-  );
 }
 
 export function PublicModelPageView({
@@ -360,35 +351,37 @@ export function PublicModelPageView({
           />
         </summary>
         <div className="min-w-0 border-t border-border px-4 py-2" data-slot="public-model-summary">
-          <SummaryRow label="模型 ID">
+          <DetailList>
+          <DetailRow label="模型 ID">
             <span className="break-all font-mono text-2xs">
               {model.id === "new" ? "保存后生成" : model.id}
             </span>
-          </SummaryRow>
-          <SummaryRow label="渲染策略">
+          </DetailRow>
+          <DetailRow label="渲染策略">
             <div className="font-medium">{routing.label}</div>
             <div className="text-2xs text-faint">{routing.desc}</div>
-          </SummaryRow>
-          <SummaryRow label="成员构成">
+          </DetailRow>
+          <DetailRow label="成员构成">
             {form.members.length} 个成员
             {form.members.length > 0
               ? "；" + layerPriorities.length + " 个优先级层（" + layerPriorities.join(" / ") + "）"
               : ""}
             {form.routing_mode === "failover" ? "；按优先级数值小优先逐层尝试" : null}
-          </SummaryRow>
+          </DetailRow>
           {form.routing_mode === "conditional" ? (
-            <SummaryRow label="末位兜底">
+            <DetailRow label="末位兜底">
               {fallbackLabel !== null
                 ? fallbackLabel + "（条件留空）"
                 : "缺少兜底：末位成员必须留空条件"}
-            </SummaryRow>
+            </DetailRow>
           ) : null}
-          <SummaryRow label="启用状态">
+          <DetailRow label="启用状态">
             {statusText}。公开模型只支持启用/关闭；可用性措施（冷却）挂在上游模型（ADR-025）。
-          </SummaryRow>
-          <SummaryRow label="创建时间">
+          </DetailRow>
+          <DetailRow label="创建时间">
             {model.id === "new" ? "保存后生成" : formatDateTime(model.created_at_ms, mode)}
-          </SummaryRow>
+          </DetailRow>
+          </DetailList>
         </div>
       </details>
 

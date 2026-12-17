@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { SaveBar } from "@/components/ui/dirty-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -71,15 +72,6 @@ function draftEquals(a: UpstreamDraft, b: UpstreamDraft): boolean {
     a.baseUrl === b.baseUrl &&
     a.apiStyle === b.apiStyle &&
     a.enabled === b.enabled
-  );
-}
-
-function InfoRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-b border-border py-2 last:border-b-0">
-      <span className="w-24 shrink-0 pt-0.5 text-2xs text-faint">{label}</span>
-      <div className="min-w-0 flex-1 text-2sm text-body">{children}</div>
-    </div>
   );
 }
 
@@ -556,45 +548,51 @@ export function UpstreamDetailPage() {
               <CardTitle className="text-2sm">上游信息</CardTitle>
             </CardHeader>
             <CardContent className="max-w-3xl pt-0" data-slot="settings-field-rows">
-              <InfoRow label="ID">
-                <span className="tnum font-mono text-2xs">{upstream?.id ?? "保存后生成"}</span>
-              </InfoRow>
-              <InfoRow label="状态">
-                {isNew ? (
-                  <StatusBadge tone="warning">草稿</StatusBadge>
-                ) : (
-                  <StatusBadge tone={upstream?.enabled ? "success" : "neutral"}>
-                    {upstream?.enabled ? "启用" : "关闭"}
-                  </StatusBadge>
-                )}
-              </InfoRow>
-              <InfoRow label="协议风格">
-                {upstream ? (
-                  <span className="flex items-center gap-2">
-                    <Badge tone="info">
-                      {API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}
-                    </Badge>
-                    {upstream.api_style_source === "auto" ? (
-                      <Badge tone="neutral">自动探测</Badge>
-                    ) : null}
+              <DetailList>
+                <DetailRow label="ID">
+                  <span className="tnum font-mono text-2xs">
+                    {upstream?.id ?? "保存后生成"}
                   </span>
-                ) : (
-                  <span>
-                    {draft.apiStyle === "auto"
-                      ? "自动探测"
-                      : (API_STYLE_LABELS[draft.apiStyle] ?? draft.apiStyle)}
-                    （保存时生效）
-                  </span>
-                )}
-              </InfoRow>
-              <InfoRow label="最近探测">{probeRow}</InfoRow>
-              <InfoRow label="创建时间">
-                {upstream?.created_at_ms ? (
-                  <span className="tnum">{formatDateTime(upstream.created_at_ms, timezone)}</span>
-                ) : (
-                  <span className="text-faint">-</span>
-                )}
-              </InfoRow>
+                </DetailRow>
+                <DetailRow label="状态">
+                  {isNew ? (
+                    <StatusBadge tone="warning">草稿</StatusBadge>
+                  ) : (
+                    <StatusBadge tone={upstream?.enabled ? "success" : "neutral"}>
+                      {upstream?.enabled ? "启用" : "关闭"}
+                    </StatusBadge>
+                  )}
+                </DetailRow>
+                <DetailRow label="协议风格">
+                  {upstream ? (
+                    <span className="flex items-center gap-2">
+                      <Badge tone="info">
+                        {API_STYLE_LABELS[upstream.api_style] ?? upstream.api_style}
+                      </Badge>
+                      {upstream.api_style_source === "auto" ? (
+                        <Badge tone="neutral">自动探测</Badge>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span>
+                      {draft.apiStyle === "auto"
+                        ? "自动探测"
+                        : (API_STYLE_LABELS[draft.apiStyle] ?? draft.apiStyle)}
+                      （保存时生效）
+                    </span>
+                  )}
+                </DetailRow>
+                <DetailRow label="最近探测">{probeRow}</DetailRow>
+                <DetailRow label="创建时间">
+                  {upstream?.created_at_ms ? (
+                    <span className="tnum">
+                      {formatDateTime(upstream.created_at_ms, timezone)}
+                    </span>
+                  ) : (
+                    <span className="text-faint">-</span>
+                  )}
+                </DetailRow>
+              </DetailList>
               {!isNew ? (
                 <div className="flex items-center justify-between gap-3 pt-2">
                   <span className="text-2sm text-body">启用开关</span>

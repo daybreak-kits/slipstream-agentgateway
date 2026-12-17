@@ -6,7 +6,7 @@ import { PublicModelEditor } from "@/components/models/public-model-editor";
 import { PublicModelsTab } from "@/components/models/public-models-tab";
 import { PricingTab } from "@/components/pricing/pricing-tab";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { TabBar } from "@/components/ui/tabs";
 import { UpstreamModelsTab } from "@/components/models/upstream-models-tab";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePageTab } from "@/lib/use-page-tab";
@@ -59,23 +59,37 @@ export function ModelsPage() {
         description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型；价目挂在同一批上游模型行上。"
         actions={headerActions}
       />
-      <Tabs
-        fill
-        value={active}
-        onValueChange={setTab}
-        items={tabs.map((tab) => ({
-          key: tab.key,
-          label: tab.label,
-          content:
-            tab.key === "pricing" ? (
-              <PricingTab />
-            ) : tab.key === "public" ? (
-              <PublicModelsTab />
-            ) : (
-              <UpstreamModelsTab newRequest={newRequest} />
-            ),
-        }))}
-      />
+      {/* 票 193 / 规范 8.2：页面页签统一 TabBar（受控、保挂载）——三个页签都保持挂载、
+          只切换显示类；切回来时筛选、翻页与面板内状态都还在（与用户管理页同一做法）。 */}
+      <div className="flex h-full min-h-0 flex-1 flex-col gap-3">
+        <TabBar
+          ariaLabel="模型管理分区"
+          items={tabs.map(({ key, label }) => ({ key, label }))}
+          value={active}
+          onValueChange={setTab}
+        />
+        <div
+          className={
+            active === "public" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"
+          }
+        >
+          <PublicModelsTab />
+        </div>
+        <div
+          className={
+            active === "upstream" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"
+          }
+        >
+          <UpstreamModelsTab newRequest={newRequest} />
+        </div>
+        <div
+          className={
+            active === "pricing" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"
+          }
+        >
+          <PricingTab />
+        </div>
+      </div>
     </div>
   );
 }

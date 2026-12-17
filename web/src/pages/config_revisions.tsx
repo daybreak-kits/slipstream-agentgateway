@@ -8,6 +8,7 @@ import { DataTable } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import {
   Sheet,
@@ -36,6 +37,7 @@ import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
+import { serverPaging } from "@/lib/table-server";
 import { revisionStatusMeta } from "@/lib/revision-status";
 import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
@@ -168,21 +170,30 @@ function RevisionDetailDrawer({
         <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
           <section className="space-y-1.5">
             <p className="text-2xs font-medium text-title">变更摘要</p>
-            <dl className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-1 text-2xs">
-              <dt className="text-faint">操作人</dt>
-              <dd className="text-body">{row?.operator || "-"}</dd>
-              <dt className="text-faint">备注</dt>
-              <dd className="text-body">{row?.reason || "-"}</dd>
-              <dt className="text-faint">触发</dt>
-              <dd className="text-body">
+            <DetailList className="gap-y-1 text-2xs">
+              <DetailRow label="操作人" dense divided={false} valueSize="xs">
+                {row?.operator || "-"}
+              </DetailRow>
+              <DetailRow label="备注" dense divided={false} valueSize="xs">
+                {row?.reason || "-"}
+              </DetailRow>
+              <DetailRow label="触发" dense divided={false} valueSize="xs">
                 {revisionTriggerLabel(row?.trigger)}
                 <span className="ml-1 text-faint">{revisionTriggerDescription(row?.trigger)}</span>
-              </dd>
-              <dt className="text-faint">适配器</dt>
-              <dd className="font-mono text-body">{row?.adapter_id || "-"}</dd>
-              <dt className="text-faint">上一版本</dt>
-              <dd className="tnum font-mono text-body">{row?.previous_revision_id ?? "-"}</dd>
-            </dl>
+              </DetailRow>
+              <DetailRow label="适配器" dense divided={false} valueSize="xs" valueClassName="font-mono">
+                {row?.adapter_id || "-"}
+              </DetailRow>
+              <DetailRow
+                label="上一版本"
+                dense
+                divided={false}
+                valueSize="xs"
+                valueClassName="tnum font-mono"
+              >
+                {row?.previous_revision_id ?? "-"}
+              </DetailRow>
+            </DetailList>
           </section>
 
           <section className="space-y-1.5">
@@ -462,8 +473,7 @@ export function ConfigRevisionsTab() {
           )
         }
         storageKey="slipstream.cols.config-revisions"
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset,
           pageSize,
           total: q.data?.total ?? 0,
@@ -485,7 +495,7 @@ export function ConfigRevisionsTab() {
             setOffset(0);
           },
           searchPlaceholder: "搜索版本 / 操作人 / 备注",
-        }}
+        })}
       />
       <RevisionDetailDrawer row={detailRow} open={drawerOpen} onOpenChange={setDrawerOpen} />
     </div>

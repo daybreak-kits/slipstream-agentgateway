@@ -27,6 +27,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { isoMs } from "@/lib/format";
 import { withTabParam } from "@/lib/page-tabs";
 import { usePermissions } from "@/lib/permissions";
+import { serverPaging } from "@/lib/table-server";
 import { type TableColumn } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -252,7 +253,6 @@ export function AuditLogsPage() {
     // 应用时整组写（空值会从地址里删掉），等价于票 53 的 setActor/setAction + 回第一页。
     listState.setFilters(auditFilterValues({ actor: actorDraft, action: actionDraft }));
   };
-  const filtered = filters.actor !== "" || filters.action !== "" || filters.category !== "";
   const activeTags: FilterTag[] = [];
   if (filters.category !== "") {
     activeTags.push({
@@ -344,25 +344,18 @@ export function AuditLogsPage() {
             loading={isPending}
             error={isError ? (error as Error).message : null}
             onRetry={() => void refetch()}
-            emptyText={filtered ? "没有匹配的审计记录" : "没有审计记录"}
-            emptyDescription={
-              filtered
-                ? filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。")
-                : "管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
-            }
-            emptyAction={
-              filtered ? (
-                <Button variant="secondary" size="sm" onClick={() => listState.clearFilters()}>
-                  清除筛选
-                </Button>
-              ) : undefined
-            }
+            emptyText="没有审计记录"
+            emptyDescription="管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
+            noMatch={{
+              title: "没有匹配的审计记录",
+              description: filterEmptyDescription(activeTags, "换个关键词，或清除筛选条件重试。"),
+            }}
+            onClearFilters={() => listState.clearFilters()}
             filterTags={
               <FilterTags tags={activeTags} onClearAll={() => listState.clearFilters()} />
             }
             storageKey="slipstream.cols.audits"
-            paging={{
-              mode: "server",
+            paging={serverPaging({
               toolbar: (
                 <>
                   <Input
@@ -410,9 +403,10 @@ export function AuditLogsPage() {
               offset: listState.offset,
               pageSize,
               total: data?.total ?? 0,
-              onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+              onPageChange: listState.setPage,
               onPageSizeChange: (size) => listState.setPageSize(size),
-            }}
+              hasActiveFilters: activeTags.length > 0,
+            })}
           />
         </>
       )}

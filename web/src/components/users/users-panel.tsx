@@ -4,8 +4,8 @@ import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
+import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
@@ -19,8 +19,9 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { reportBatchResult } from "@/lib/save-feedback/batch";
 import { usePermissions } from "@/lib/permissions";
-import { serverSortParam } from "@/lib/table-server";
+import { serverPaging, serverSortParam } from "@/lib/table-server";
 import type { TableColumn, TableRowTone } from "@/lib/table-columns";
+import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -415,9 +416,6 @@ export function UsersPanel({
       return next.size === prev.size ? prev : next;
     });
   }, [selectableRows]);
-  const allSelected =
-    selectableRows.length > 0 && selectableRows.every((row) => selected.has(row.id));
-  const someSelected = selected.size > 0 && !allSelected;
   const toggleRow = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -426,7 +424,7 @@ export function UsersPanel({
       return next;
     });
   const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(selectableRows.map((row) => row.id)));
+    setSelected(selectionAfterToggleAll(selectableRows, selected, (row) => row.id));
 
   /** 批量启停/充值（票 154）：一次请求一批，回执逐条写清谁生效、谁已不存在、谁被拒。 */
   const batchAction = useMutation({
@@ -482,27 +480,15 @@ export function UsersPanel({
 
   // 勾选列（票 154）：冻结只给标识列与操作列，勾选列不冻结、不进列设置；
   // 已删除的行留空（不可再操作），表头是全选当前视图里可选的行。
-  const selectColumn: TableColumn<UserTreeNode> = {
-    key: "select",
-    label: "选择",
-    hideable: false,
-    width: "2.5rem",
-    header: (
-      <Checkbox
-        checked={allSelected ? true : someSelected ? "indeterminate" : false}
-        onCheckedChange={() => toggleAll()}
-        aria-label="全选当前列表"
-      />
-    ),
-    cell: (row) =>
-      row.status === "deleted" ? null : (
-        <Checkbox
-          checked={selected.has(row.id)}
-          onCheckedChange={() => toggleRow(row.id)}
-          aria-label={"选择 " + row.name}
-        />
-      ),
-  };
+  const selectColumn = selectionColumn<UserTreeNode>({
+    rows: selectableRows,
+    selected,
+    rowId: (row) => row.id,
+    rowName: (row) => row.name,
+    onToggleAll: toggleAll,
+    onToggleRow: (row) => toggleRow(row.id),
+    renderCell: (row, checkbox) => (row.status === "deleted" ? null : checkbox),
+  });
 
   const columns: TableColumn<UserTreeNode>[] = [
     ...(canUpdate || canDelete ? [selectColumn] : []),
@@ -745,67 +731,59 @@ export function UsersPanel({
       </div>
 
       {/* 票 154：勾选后出现批量条（树视图与列表通用）。动作按权限显形：
-          启停/充值要 users:update，删除要 users:delete（规范 7.10）。 */}
+          启停/充值要 users:update，删除要 users:delete（规范 7.10）。
+          树视图没有 DataTable 工具条可挂，所以这条用 standalone 变体留在表格上方。 */}
       {selected.size > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1.5">
-          <span className="text-2xs text-faint">
-            已选 <span className="tnum font-medium text-title">{selected.size}</span> 位用户
-          </span>
-          {canUpdate && (
-            <>
-              <ActionButton
-                action="enable"
-                variant="secondary"
-                size="sm"
-                disabled={batchPending}
-                title={batchPending ? batchPendingReason : undefined}
-                onClick={() => batchAction.mutate({ action: "enable" })}
-              >
-                批量启用
-              </ActionButton>
-              <ActionButton
-                action="disable"
-                variant="secondary"
-                size="sm"
-                disabled={batchPending}
-                title={batchPending ? batchPendingReason : undefined}
-                onClick={() => batchAction.mutate({ action: "disable" })}
-              >
-                批量关闭
-              </ActionButton>
-              <ActionButton
-                action="recharge"
-                variant="secondary"
-                size="sm"
-                disabled={batchPending}
-                title={batchPending ? batchPendingReason : undefined}
-                onClick={() => setBatchTopupOpen(true)}
-              >
-                批量充值
-              </ActionButton>
-            </>
-          )}
-          {canDelete && (
-            <ActionButton
-              action="delete"
-              size="sm"
+      <BulkBar
+        count={selected.size}
+        unit="位用户"
+        variant="standalone"
+        disabled={batchPending}
+        disabledReason={batchPendingReason}
+        onClear={() => setSelected(new Set())}
+      >
+        {canUpdate && (
+          <>
+            <BulkBarAction
+              action="enable"
+              variant="secondary"
               disabled={batchPending}
               title={batchPending ? batchPendingReason : undefined}
-              onClick={() => setBatchDeleteOpen(true)}
+              onClick={() => batchAction.mutate({ action: "enable" })}
             >
-              批量删除
-            </ActionButton>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
+              批量启用
+            </BulkBarAction>
+            <BulkBarAction
+              action="disable"
+              variant="secondary"
+              disabled={batchPending}
+              title={batchPending ? batchPendingReason : undefined}
+              onClick={() => batchAction.mutate({ action: "disable" })}
+            >
+              批量关闭
+            </BulkBarAction>
+            <BulkBarAction
+              action="recharge"
+              variant="secondary"
+              disabled={batchPending}
+              title={batchPending ? batchPendingReason : undefined}
+              onClick={() => setBatchTopupOpen(true)}
+            >
+              批量充值
+            </BulkBarAction>
+          </>
+        )}
+        {canDelete && (
+          <BulkBarAction
+            action="delete"
             disabled={batchPending}
             title={batchPending ? batchPendingReason : undefined}
-            onClick={() => setSelected(new Set())}
+            onClick={() => setBatchDeleteOpen(true)}
           >
-            <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
-          </Button>
-        </div>
+            批量删除
+          </BulkBarAction>
+        )}
+      </BulkBar>
       )}
 
       <ConflictNotice
@@ -892,14 +870,13 @@ export function UsersPanel({
           rowTone={userRowTone}
           paging={
             isList
-              ? {
-                  mode: "server",
+              ? serverPaging({
                   offset,
                   pageSize,
                   total: listQuery.data?.total ?? 0,
                   totalCapped: listQuery.data?.total_capped ?? false,
-                  onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
-                  onPageSizeChange: (size) => listState.setPageSize(size),
+                  onPageChange: listState.setPage,
+                  onPageSizeChange: listState.setPageSize,
                   sort,
                   onSortChange: (next) => listState.setSort(next),
                   sortableColumns: [...SORTABLE_COLUMNS],
@@ -907,6 +884,8 @@ export function UsersPanel({
                   onSearchChange: (value) => listState.setFilter("q", value),
                   searchPlaceholder: "搜索用户名 / 登录帐户",
                   searchGrow: true,
+                  // 空态含视图/角色的语义（树视图「没有该角色的用户」+ 新建出口），
+                  // 暂不并入 DataTable 的 noMatch 分派（票 193 的遗留，见交底）。
                   toolbar: (
                     <>
                       <FilterSelect
@@ -936,7 +915,7 @@ export function UsersPanel({
                       />
                     </>
                   ),
-                }
+                })
               : undefined
           }
         />

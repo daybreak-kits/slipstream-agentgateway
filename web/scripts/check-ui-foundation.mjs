@@ -2788,7 +2788,9 @@ check("路由与模型面板：服务端分页 + 单模型/本页测试 + 内置
       "useListUrlState",
       "listUpstreamModels({",
       "filters: { upstream_id: upstream.id }",
-      'mode: "server"',
+      // 票 193：服务端分页对象统一由 lib/table-server 的 serverPaging 拼装。
+      "serverPaging({",
+      "onPageChange: listState.setPage",
       "onPageSizeChange: listState.setPageSize",
       "const total = q.data?.total ?? 0",
     ],

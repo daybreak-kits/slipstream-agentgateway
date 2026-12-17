@@ -7,7 +7,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
@@ -15,12 +14,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { PriceJsonView } from "@/components/pricing/price-json-view";
 import { DataTable } from "@/components/data-table";
+import { selectionColumn } from "@/components/table-selection";
+import { BulkBar, BulkBarButton } from "@/components/ui/bulk-bar";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/page-size";
-import { serverSortParam, type ServerSortState } from "@/lib/table-server";
+import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { fmtPriceAmount, fmtUnitPriceMicro } from "@/lib/format";
@@ -159,8 +160,6 @@ export function UpstreamPricesSection() {
     pageDirty,
     "离开将丢失未保存的价目修改；Enter 或「保存」可先落盘。",
   );
-  const allSelected = models.length > 0 && models.every((model) => selected.has(model.id));
-  const someSelected = selected.size > 0 && !allSelected;
 
   const save = useMutation({
     mutationFn: ({ model, draft }: { model: UpstreamModel; draft: Draft }) =>
@@ -346,27 +345,18 @@ export function UpstreamPricesSection() {
   }
 
   const columns: TableColumn<UpstreamModel>[] = [
-    {
-      key: "select",
-      label: "选择",
-      hideable: false,
-      width: "2.5rem",
+    selectionColumn<UpstreamModel>({
+      rows: models,
+      selected,
+      rowId: (model) => model.id,
+      rowName: (model) => model.name,
+      onToggleAll: toggleAll,
+      onToggleRow: (model, checked) => toggleRow(model, checked),
+      // 批量只作用当前页的筛选结果。
+      headerLabel: "全选当前筛选结果",
+      // 价目表是固定布局，表头沿用 w-9 的窄档。
       headerClassName: "w-9",
-      header: (
-        <Checkbox
-          checked={allSelected ? true : someSelected ? "indeterminate" : false}
-          onCheckedChange={() => toggleAll()}
-          aria-label="全选当前筛选结果"
-        />
-      ),
-      cell: (model) => (
-        <Checkbox
-          checked={selected.has(model.id)}
-          onCheckedChange={(checked) => toggleRow(model, checked === true)}
-          aria-label={"选择 " + model.name}
-        />
-      ),
-    },
+    }),
     {
       key: "model",
       label: "模型",
@@ -568,14 +558,11 @@ export function UpstreamPricesSection() {
 
   const batchBar =
     canEdit && selected.size > 0 ? (
-      <>
-        <span className="text-2xs text-faint">
-          已选 <span className="tnum font-medium text-title">{selected.size}</span>
-        </span>
-        <Button disabled={save.isPending} onClick={() => setBatchOpen(true)}>
+      <BulkBar count={selected.size}>
+        <BulkBarButton disabled={save.isPending} onClick={() => setBatchOpen(true)}>
           <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
-        </Button>
-      </>
+        </BulkBarButton>
+      </BulkBar>
     ) : null;
 
   // JSON 导入语义是「null / 空串 = 不改」，表达不了表格的「清空价格」；有这种待保存草稿时
@@ -745,8 +732,7 @@ export function UpstreamPricesSection() {
                 />
               ) : undefined
             }
-            paging={{
-              mode: "server",
+            paging={serverPaging({
               offset,
               pageSize,
               total,
@@ -789,7 +775,7 @@ export function UpstreamPricesSection() {
                   </label>
                 ),
               toolbarEnd: batchBar,
-            }}
+            })}
           />
 
         </>
