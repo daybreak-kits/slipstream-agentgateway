@@ -216,13 +216,15 @@ export function parseCiWorkflow(text) {
 
 /** 三处入口的解析结果（纯函数：测试直接喂 fixture 文本）。 */
 export function analyzeGateSources({ sh, ps1, ci }) {
+  // verify.ps1 必带 UTF-8 BOM（PowerShell 5.1 依赖它）；BOM 不是命令的一部分，解析前摘掉。
+  const stripBom = (text) => text.replace(/^\uFEFF/u, "");
   const sources = [
-    { id: "ops/verify.ps1", label: "ops/verify.ps1", ...analyzeText(parseVerifyPs1(ps1)) },
-    { id: "ops/verify.sh", label: "ops/verify.sh", ...analyzeText(parseVerifySh(sh)) },
+    { id: "ops/verify.ps1", label: "ops/verify.ps1", ...analyzeText(parseVerifyPs1(stripBom(ps1))) },
+    { id: "ops/verify.sh", label: "ops/verify.sh", ...analyzeText(parseVerifySh(stripBom(sh))) },
     {
       id: ".github/workflows/ci.yml",
       label: ".github/workflows/ci.yml",
-      ...analyzeText(parseCiWorkflow(ci), { lineContinuation: true }),
+      ...analyzeText(parseCiWorkflow(stripBom(ci))),
     },
   ];
   const scriptNames = [...new Set(sources.flatMap((source) => [...source.scripts]))].sort();
