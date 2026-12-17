@@ -10,7 +10,6 @@ import type {
   BootstrapGatewayOut,
   GatewayRuntimeOut,
   JobOut,
-  StartupCheckOut,
   StartupOut,
   SystemStatusOut,
   UsagePullOut,
@@ -29,9 +28,6 @@ export type GatewayRuntime = BootstrapGatewayOut;
  * 挪到这里（字段名不变）；system-status 里内嵌的 runtime 块不含这三项。
  */
 export type GatewayRuntimeDetail = GatewayRuntimeOut;
-
-/** 启动自检的单条结果。 */
-export type StartupCheck = StartupCheckOut;
 
 /** 进程启动时的检查报告；非启动流程为 null。 */
 export type StartupStatus = StartupOut;

@@ -6,7 +6,7 @@
  * - 只有摘要的记录不能回滚、不能对比；自动调整的记录按 ADR-037 不作为回滚目标。
  * - 回滚与重试都走保存反馈的封装，这里只放它们的结果文案与请求原因。
  */
-import type { TriggerKind } from "@/generated/contract";
+import { TriggerKind } from "@/generated/contract";
 import type { SemanticTone } from "@/lib/semantic-tone";
 import type { ConfigRevision } from "@/types";
 
@@ -25,8 +25,11 @@ const TRIGGER_DESCRIPTIONS: Record<TriggerKind, string> = {
   rollback: "回滚：把基座网关切回旧版本后新生成的留档版本",
 };
 
+/** 触发原因的取值集合来自生成契约（票 196）：手抄三值会在后端加枚举时静默漏识别。 */
+const TRIGGER_KINDS: readonly string[] = Object.values(TriggerKind);
+
 function isTriggerKind(value: string | null | undefined): value is TriggerKind {
-  return value === "manual" || value === "auto" || value === "rollback";
+  return typeof value === "string" && TRIGGER_KINDS.includes(value);
 }
 
 const TRIGGER_TONES: Record<TriggerKind, SemanticTone> = {

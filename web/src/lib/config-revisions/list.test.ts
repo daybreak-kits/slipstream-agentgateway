@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +11,14 @@ import {
   rollbackAppliedDescription,
   SUMMARY_ONLY_LABEL,
 } from "./list";
+
+describe("触发原因词表只有一份（票 196）", () => {
+  it("识别集合来自生成的 TriggerKind 常量，不再手抄三值", () => {
+    const source = readFileSync(new URL("./list.ts", import.meta.url), "utf8");
+    expect(source).toContain("Object.values(TriggerKind)");
+    expect(source).not.toContain('value === "manual"');
+  });
+});
 
 describe("配置版本列表的默认范围（票 61）", () => {
   it("默认只列人工下发的版本：trigger=manual 走后端筛选", () => {

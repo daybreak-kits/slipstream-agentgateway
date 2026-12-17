@@ -41,27 +41,6 @@ export interface CatalogItem {
   status_message?: string;
 }
 
-export interface RequestLog {
-  id: string;
-  request_id: string;
-  api_key_label: string;
-  requested_model: string;
-  upstream_name: string;
-  upstream_model: string;
-  response_model: string;
-  http_status: number;
-  error_code: string | null;
-  prompt_tokens: number;
-  completion_tokens: number;
-  cached_tokens: number;
-  cost_usd: number;
-  ttft_ms: number | null;
-  total_ms: number;
-  throughput_tps: number | null;
-  usage_estimated: boolean;
-  created_at: number;
-}
-
 /** 最近使用的模型名（本地存储，仅用于对话框排序）。 */
 export const PLAYGROUND_RECENT_MODELS_KEY = "slipstream.playground.recentModels.v1";
 export const PLAYGROUND_RECENT_MODELS_LIMIT = 8;
