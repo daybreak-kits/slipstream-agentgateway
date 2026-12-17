@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from l04_repo.paging import CappedCount
 from l05_service.notifications import collect_cached
-from l06_api.deps import page_params, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, page_params, session_of
 from l06_api.list_support import envelope
 
 router = APIRouter(tags=["meta"])
@@ -61,7 +61,7 @@ class NotificationCountOut(BaseModel):
 def list_notifications(
     request: Request,
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> NotificationListOut:
     """Current notifications, newest first, paged with the shared W3 envelope.

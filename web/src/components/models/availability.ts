@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { controlPlane } from "@/lib/control-plane";
+import { MAX_PAGE_SIZE } from "@/lib/page-size";
 import { queryOptions } from "@/lib/query-options";
 import { ApiError } from "@/lib/control-plane/errors";
 import type { AvailabilityPatchIn } from "@/lib/control-plane/operations/models";
@@ -124,7 +125,7 @@ export function scopeOf(kind: "upstream" | "public"): string {
 
 async function fetchAvailabilityRules(): Promise<AvailabilityRule[]> {
   // 规则表是全量投影（周期规则/托管规则都要参与互斥判断）：按 25/50/100/200 档循环取完。
-  const pageSize = 200;
+  const pageSize = MAX_PAGE_SIZE;
   const items: AvailabilityRule[] = [];
   let offset = 0;
   for (;;) {

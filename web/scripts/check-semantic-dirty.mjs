@@ -9,7 +9,7 @@
  * 规范 19.4 的检查映射见 DESIGN.md 第 20 节。本脚本负责的编号与条款：
  *   G-01 部分  裸值：只对 HoverInfo 一个组件扫魔法色值（规范 0.4、2.3；不是全站扫描，存量见第 20 节）
  *   G-04 部分  原生控件：行内编辑流等处不得手写 <button>（规范 0.3、7.9、18.2；不是全站扫描）
- *   G-05 部分  图标按钮 aria-label 与 outline:none：只覆盖关键控件（规范 15.2、15.4）
+ *   G-05 部分  图标按钮 aria-label：只覆盖关键控件（规范 15.2、7.2；outline:none 的全站扫描在 check-ui-foundation）
  *   G-06 部分  label 与禁用原因：只覆盖冷却面板、受保护账号、只读原因等具体位置（规范 7.5、12）
  *   toast 时长与关闭按钮：规范 10.2、ADR-052（不在 19.4 的 G 编号里；取值见 DESIGN.md 第 7 节；
  *     notify 的接线行为由 src/lib/notify.test.ts 的 vitest 行为断言覆盖，本脚本只保留 Toaster 接线）

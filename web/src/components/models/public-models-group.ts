@@ -6,6 +6,7 @@
  * 这里只做纯函数，vitest（public-models-group.test.ts）直接断言，组件只负责渲染。
  */
 import type { ListEnvelope, ListQuery } from "@/lib/control-plane/types";
+import { MAX_PAGE_SIZE } from "@/lib/page-size";
 
 /** 自动注册组标题：数量取服务端 total（不是当前页条数）。 */
 export function autoGroupTitle(count: number): string {
@@ -44,7 +45,11 @@ export interface PublicModelsQueryArgs {
  * `page_size` 只接受 25/50/100/200（后端 `deps.page_params` 会拒绝其它档位），
  * 所以翻页只能靠 `offset` 累加：`pages` 决定总共要看多少行，偏移按页宽切出来。
  */
-export function autoPageOffsets(total: number, pages: number, pageSize = 200): number[] {
+export function autoPageOffsets(
+  total: number,
+  pages: number,
+  pageSize: number = MAX_PAGE_SIZE,
+): number[] {
   const wanted = Math.min(Math.max(total, 0), Math.max(1, pages) * pageSize);
   const offsets: number[] = [];
   for (let offset = 0; offset < wanted; offset += pageSize) offsets.push(offset);

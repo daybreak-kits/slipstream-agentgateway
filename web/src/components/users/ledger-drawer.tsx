@@ -27,7 +27,7 @@ import {
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
+import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -201,7 +201,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
   const [refundOpen, setRefundOpen] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_LIST_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const ledger = useQuery({
     queryKey: ["user-ledger", userId, kind, offset, pageSize],
     queryFn: async () =>

@@ -17,10 +17,7 @@ from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l04_repo.orm import ApiKeyORM, UserORM
-
-#: 0.01 USD in micro-currency: the same line that disables a connection key
-#: (ADR-040 #3). A balance at or below it cannot pay for a test call.
-MIN_BALANCE_MICRO = 10_000
+from l05_service.suspension import SUSPEND_THRESHOLD_MICRO, is_balance_usable
 
 NO_KEY_MESSAGE = "必须先创建密钥才能测试"
 INSUFFICIENT_BALANCE_MESSAGE = "余额不足"
@@ -58,7 +55,7 @@ def operator_test_credentials(session: Session, user_id: str) -> tuple[ApiKeyORM
             details={"reason": "no_active_key", "user_id": user_id},
         )
     balance = user.balance_micro or 0
-    if balance <= MIN_BALANCE_MICRO:
+    if not is_balance_usable(balance):
         raise AppError(
             ErrorCode.CONFLICT,
             INSUFFICIENT_BALANCE_MESSAGE,
@@ -66,7 +63,7 @@ def operator_test_credentials(session: Session, user_id: str) -> tuple[ApiKeyORM
                 "reason": "insufficient_balance",
                 "user_id": user_id,
                 "balance_micro": balance,
-                "min_balance_micro": MIN_BALANCE_MICRO,
+                "min_balance_micro": SUSPEND_THRESHOLD_MICRO,
             },
         )
     plaintext = AesGcmBox(get_settings().secret_key).decrypt(key.key_enc)

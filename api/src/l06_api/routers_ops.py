@@ -32,7 +32,7 @@ from l05_service.attempts import (
 from l05_service.gateway_addresses import internal_base_url
 from l05_service.models_dev import user_model_parameters
 from l05_service.testing_access import operator_test_credentials
-from l06_api.deps import get_adapter, page_params, require, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, get_adapter, page_params, require, session_of
 from l06_api.list_models import AuthFailureOut, LogItemOut
 from l06_api.list_support import (
     FilterCountGroupOut,
@@ -113,7 +113,7 @@ def search_logs(
     order: str = "",
     has_error: bool | None = None,
     result_kind: str = "",
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> LogListEnvelope:
     """Log search with field tokens + free-text keyword (all AND-combined).
@@ -168,7 +168,7 @@ def list_auth_failures(
     principal: auth.Principal = Depends(require("auth_failures:read")),
     from_ms: int = 0,
     to_ms: int = 0,
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> ListEnvelope[AuthFailureOut]:
     """Gateway client-key authentication failures, newest first.

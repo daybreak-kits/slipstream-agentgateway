@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from l05_service.models_dev import user_model_parameters
-from l06_api.deps import current_principal, page_params, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, current_principal, page_params, session_of
 from l06_api.list_support import ListEnvelope, parse_sort
 from l06_api.schemas import MyModelOut
 
@@ -27,7 +27,7 @@ router = APIRouter(tags=["my"])
 def my_models(
     session: Session = Depends(session_of),
     principal=Depends(current_principal),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

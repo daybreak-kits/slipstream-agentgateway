@@ -7,7 +7,8 @@
  *   2. 存在独立的 echarts chunk，且不在首包里（按需加载，不预加载）；
  *   3. 至少 N 个 JS chunk，证明路由级 lazy 生效（不是单文件打包）；
  *   4. 任何单个 chunk gzip 不超过 400KB（避免拆完还有巨无霸）；首包默认 512KB（2026-12-15 维护者裁定，原 220KB）；
- *   5. 数据看板这一页（首包 + 看板路由依赖 + 看板内动态加载的毛利块）压缩后 ≤500KB；
+ *   5. 数据看板这一页（首包 + 看板路由依赖 + 看板内动态加载的毛利块）压缩后不超过看板预算
+ *      （默认值见 bundle-budget.mjs）；
  *   6. 构建产物与 package.json 里都没有 recharts（图表库只剩 echarts）。
  *
  * 用法：
@@ -17,14 +18,18 @@
  *   node scripts/check-bundle.mjs --dir <构建目录>  # 同上，显式写法
  * 不给目录时仍读 web/dist，行为不变。目录参数可以是相对当前工作目录的路径。
  * 阈值可用环境变量覆盖：BUNDLE_MAX_FIRST_LOAD_KB / BUNDLE_MIN_CHUNKS /
- * BUNDLE_MAX_CHUNK_KB / BUNDLE_DASHBOARD_MAX_KB（默认 500）。
+ * BUNDLE_MAX_CHUNK_KB / BUNDLE_DASHBOARD_MAX_KB（看板默认值见 bundle-budget.mjs）。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-import { analyzeDashboardBudget, findChartLibraryLeftovers } from "./bundle-budget.mjs";
+import {
+  DEFAULT_DASHBOARD_MAX_KB,
+  analyzeDashboardBudget,
+  findChartLibraryLeftovers,
+} from "./bundle-budget.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -46,11 +51,12 @@ const distDir = explicitDir ? resolve(explicitDir) : join(here, "..", "dist");
 // 2026-12-15 维护者裁定：首包阈值由 220KB 调到 512KB。W15/W16 整批加的外壳能力
 // （脏守卫、会话失效、登录警示、批量条、详情页标题）累积到 222.6KB，按 220 卡着会把
 // 所有后续票都堵在门禁上；512 保留「一个大依赖被拉进首屏」这类量级回归的拦截力，
-// 但不再约束逐 KB 的渐进。charts 走 lazy、单 chunk ≤400KB、看板页 ≤500KB 三条仍然生效。
+// 但不再约束逐 KB 的渐进。charts 走 lazy、单 chunk ≤400KB、看板页 ≤ 预算三条仍然生效。
 const maxFirstLoadKb = Number(process.env.BUNDLE_MAX_FIRST_LOAD_KB ?? 512);
 const minChunks = Number(process.env.BUNDLE_MIN_CHUNKS ?? 20);
 const maxChunkKb = Number(process.env.BUNDLE_MAX_CHUNK_KB ?? 400);
-const maxDashboardKb = Number(process.env.BUNDLE_DASHBOARD_MAX_KB ?? 500);
+// 看板预算不在这里写默认值：唯一默认值在 bundle-budget.mjs（票 189）。
+const maxDashboardKb = Number(process.env.BUNDLE_DASHBOARD_MAX_KB ?? DEFAULT_DASHBOARD_MAX_KB);
 
 const kb = (bytes) => Math.round((bytes / 1024) * 10) / 10;
 const gz = (file) => kb(gzipSync(readFileSync(file), { level: 9 }).length);

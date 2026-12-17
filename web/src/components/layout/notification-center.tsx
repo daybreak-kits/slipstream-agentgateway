@@ -25,6 +25,7 @@ import {
   unreadIdsNotRead,
   useReadNotificationIds,
 } from "@/lib/notification-read";
+import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { queryOptions } from "@/lib/query-options";
 import { cn } from "@/lib/utils";
 
@@ -135,7 +136,7 @@ export function NotificationCenter() {
   });
   const notifications = useQuery({
     queryKey: ["notifications"],
-    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: 50 }, { signal }),
+    queryFn: ({ signal }) => controlPlane.notifications.list({ pageSize: DEFAULT_PAGE_SIZE }, { signal }),
     // 打开才拉：查询带轮询间隔，关着的时候一次请求都不该发出去。
     enabled: open,
     // 用 live 档（每次挂载都取、不缓存）：notification 档的 30 秒 staleTime 会让

@@ -16,7 +16,7 @@
 #   SLIPSTREAM_TEST_DATABASE_URL   --full 时若已设置，默认那遍 pytest 之后再用它跑一遍 PostgreSQL
 #   AG_BINARY                      --full 时若已设置（或找到 ops/experiments/ag-lab/bin-e14/agentgateway.exe），
 #                                  追加依赖基座网关二进制的测试；--perf 时用它量「保存到生效」的真实那次
-#   BUNDLE_DASHBOARD_MAX_KB        数据看板这一页压缩后的预算（默认 500KB；包体检查读它，超了失败）
+#   BUNDLE_DASHBOARD_MAX_KB        数据看板这一页压缩后的预算（默认值见 web/scripts/bundle-budget.mjs；包体检查读它，超了失败）
 #   SLIPSTREAM_PERF_DATABASE_URL   --perf 时若已设置，直接拿它当基准库（不设置就现造一个临时库，量完删）
 
 $ErrorActionPreference = "Continue"
@@ -31,7 +31,7 @@ function Show-Usage {
 用法：ops/verify.ps1 [--fast | --full] [--perf] [--report-only]
 
   （无参数）  默认：后端规范/格式/类型零新增/分层检查/表结构三闸门/SQLite 全部测试、生成物检查、
-              前端类型/规范/单测/三项契约检查/构建与包体检查（含数据看板 ≤500KB）、
+              前端类型/规范/单测/三项契约检查/构建与包体检查（含数据看板体积预算）、
               路由审计、术语门禁严格模式
   --fast      只跑快的几项，给提交前钩子用（目标 1 分钟以内）：
               ruff check、ruff format --check、npm typecheck、npm lint、npm test、
@@ -135,25 +135,12 @@ Add-Gate "backend-ruff-format" "api" $Python @("-m", "ruff", "format", "--check"
 Add-Gate "backend-mypy-ratchet" "" $Python @("ops/checks/mypy_ratchet.py")
 Add-Gate "backend-import-lint" "" $Python @("ops/checks/import_lint.py")
 Add-Gate "backend-schema-gates" "" $Python @("ops/checks/schema_gates.py")
-# 默认那遍必须是 SQLite：把外部给的 PostgreSQL 地址摘掉，--full 再加跑一遍。
-# 票 129：整套用例并行跑（8 进程），三条并发下不成立的用例单独串行补跑——它们扫仓库
-# 全量文件或依赖实时调度，而测试临时目录在仓库内，并行时会被别的 worker 的文件干扰。
-# 票 130：三组用例并发下不成立（扫仓库全量文件、起 gen_ts 子进程、依赖实时调度），
-# 并行档 deselect，backend-pytest-serial 串行补跑。
-$PytestDeselect = @(
-  "--deselect", "tests/unit/test_boundary_vocabulary_gate.py",
-  "--deselect", "tests/unit/test_contract_gen.py",
-  "--deselect", "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
-)
-$PytestSerial = @(
-  "-m", "pytest",
-  "tests/unit/test_boundary_vocabulary_gate.py",
-  "tests/unit/test_contract_gen.py",
-  "tests/integration/test_dataplane_contract.py::test_playground_slow_first_byte_does_not_block_the_event_loop"
-)
-Add-Gate "backend-pytest" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect) @("SLIPSTREAM_TEST_DATABASE_URL")
-Add-Gate "backend-pytest-serial" "api" $Python $PytestSerial @("SLIPSTREAM_TEST_DATABASE_URL")
-Add-Gate "backend-pytest-postgres" "api" $Python (@("-m", "pytest", "-n", "8") + $PytestDeselect)
+# 票 195：pytest 参数只有一处（ops/checks/pytest-plan.json），由 ops/checks/pytest_plan.py
+# 解析并执行：并行档（-n，PYTEST_WORKERS 可调）+ deselect 三条，再串行补跑同一份清单。
+# 默认那遍必须是 SQLite（档位里 unset SLIPSTREAM_TEST_DATABASE_URL），--full 再加跑
+# PostgreSQL 那遍；两遍参数与 ops/verify.sh 完全相同。
+Add-Gate "backend-pytest" "api" $Python @("$Root/ops/checks/pytest_plan.py", "run", "sqlite") @("SLIPSTREAM_TEST_DATABASE_URL")
+Add-Gate "backend-pytest-postgres" "api" $Python @("$Root/ops/checks/pytest_plan.py", "run", "postgres")
 # 生成物检查只看退出码：脚本启动时的告警走 stderr，不算失败。
 Add-Gate "generated-contract" "" $Python @("ops/contract/gen_ts.py", "--check")
 Add-Gate "repo-authz-gate" "" $Python @("ops/checks/authz_gate.py")
@@ -176,6 +163,7 @@ Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--s
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
 Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
 Add-Gate "repo-list-contract" "" "node" @("ops/checks/list_contract_gate.mjs")
+Add-Gate "repo-reference-integrity" "" "node" @("ops/checks/reference_integrity.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(
@@ -202,8 +190,8 @@ $Plan = @(
   "repo-gate-list-consistency",
   "repo-spec-consistency",
   "repo-list-contract",
-  "backend-pytest",
-  "backend-pytest-serial"
+  "repo-reference-integrity",
+  "backend-pytest"
 )
 $FastPlan = @(
   "backend-ruff-check",

@@ -6,6 +6,8 @@
  * 完成/未完成。纯函数，页面与单测共用同一套判定。
  */
 
+import { SUSPEND_THRESHOLD_MICRO } from "@/generated/contract";
+
 import type { OnboardingStatus } from "./control-plane/operations/onboarding";
 
 /** 步骤标识：与交底的四步一一对应。 */
@@ -33,8 +35,11 @@ export interface OnboardingAbilities {
   canPlayground: boolean;
 }
 
-/** 余额线的产品口径：0.01 USD（与后端 suspension 同一行）。 */
-export const BALANCE_LINE_COPY = "余额高于 0.01 USD";
+/**
+ * 余额线的产品口径：0.01 USD（与后端 suspension 同一行）。
+ * 金额由停用线 micro 折算（票 189）：改阈值，文案跟着变。
+ */
+export const BALANCE_LINE_COPY = `余额高于 ${SUSPEND_THRESHOLD_MICRO / 1_000_000} USD`;
 
 /** 「余额不足」时给客户的那句话（交底原文）。 */
 export const CUSTOMER_TOPUP_HINT = "余额不足时调用会返回 401，请联系管理员充值。";
