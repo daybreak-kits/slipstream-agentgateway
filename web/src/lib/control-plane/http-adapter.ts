@@ -29,6 +29,7 @@ import type {
   LogQuerySyntaxOut,
   HeatmapReportOut,
   LatencyReportOut,
+  LedgerEntryOut,
   ModelsDevCandidatesOut,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
@@ -36,7 +37,6 @@ import type {
   TimeseriesReportOut,
 } from "@/generated/contract";
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
-import type { LedgerEntry } from "@/components/governance/types";
 import type { SettingsSchemaPayload } from "@/components/governance/settings-schema";
 import type { LoginNoticeOut, MyModelOut, SelfPasswordChange } from "@/generated/contract";
 import type {
@@ -114,7 +114,6 @@ import type {
   MarginReport,
   ReportWindow,
   ReportsOperations,
-  RevisionLike,
   TimeseriesQuery,
 } from "./operations/reports";
 import type {
@@ -612,15 +611,6 @@ export function createHttpReports(request: HttpRequester): ReportsOperations {
         options,
       });
     },
-
-    revisions: async (query, options) => {
-      const payload = await request<RevisionLike[] | ListEnvelope<RevisionLike>>({
-        method: "GET",
-        path: "/api/v1/config/revisions" + listQueryString(query),
-        options,
-      });
-      return unwrapList(payload);
-    },
   };
 }
 
@@ -1005,7 +995,7 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     ledger: async (id, query, options) => {
       // 票 54：流水只有一份账本 GET /api/v1/ledger，按 user_id 过滤（旧的
       // /users/{id}/ledger 在票 50 已并进合并后的账本接口）。
-      const payload = await request<LedgerEntry[] | ListEnvelope<LedgerEntry>>({
+      const payload = await request<LedgerEntryOut[] | ListEnvelope<LedgerEntryOut>>({
         method: "GET",
         path:
           "/api/v1/ledger" +

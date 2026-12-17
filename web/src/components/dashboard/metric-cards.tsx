@@ -1,13 +1,13 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/stat-card";
-import { cacheHitFraction } from "@/components/logs/format";
 import {
   fmtCompactCount,
   fmtFixed,
   fmtInt,
   fmtMoney,
   fmtPct,
+  fmtPctPoint,
   fmtRpm,
   fmtSpan,
   fmtThroughputRate,
@@ -107,12 +107,9 @@ export function DashboardKpis({
   const outputTokens = totals?.output_tokens ?? 0;
   const totalTokens = totals?.tokens ?? inputTokens + cacheTokens + outputTokens;
   const activeMinutes = totals?.active_minutes ?? 0;
-  // 缓存命中率 = 缓 ÷（入 + 缓）＝ 缓 ÷ 折算 input（GLOSSARY §5，复用 logs 口径公式）
-  const cacheFraction = cacheHitFraction(
-    totals?.input_tokens ?? 0,
-    totals?.cache_read_tokens ?? 0,
-    totals?.cache_write_tokens ?? 0,
-  );
+  // 缓存命中率由后端按同一处算法下发（票 190：含 cache_write、half-up），
+  // 前端不再保留第二套公式；无缓存时后端给 null。
+  const cacheRatio = totals?.cache_ratio ?? null;
 
   const charge = totals?.charge_micro;
   const cost = totals?.cost_micro;
@@ -210,7 +207,7 @@ export function DashboardKpis({
           hint={
             loading
               ? undefined
-              : (cacheFraction === null ? "无缓存" : `命中率 ${fmtPct(cacheFraction)}`) +
+              : (cacheRatio === null ? "无缓存" : `命中率 ${fmtPctPoint(cacheRatio)}`) +
                 comparisonPeriod
           }
           icon={METRIC_ICONS.cache.icon}

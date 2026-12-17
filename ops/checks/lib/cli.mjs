@@ -115,6 +115,31 @@ export async function submitLogin(page, cred) {
   await page.click('button[type="submit"]');
 }
 
+/** 共享实例端口：3700 用户平台、3600 基座网关、8000 旧入口。
+ *
+ * 这些端口上跑的是别人正在看的实例，登录会调用 auth.revoke_other_sessions 把
+ * 该管理员的其他会话全部吊销——等于把正在用的人踢下线（2026-12-18 实测：
+ * 一个 headless 探针每 ~70s 登录一次 3700，admin_sessions 里连续 16 条互相吊销）。
+ * 探针一律走隔离端口；确需打共享实例时必须显式 --allow-shared，让意图留在命令行里。
+ */
+export const SHARED_PORTS = [3700, 3600, 8000];
+
+export function assertIsolatedTarget(url, { allow = false, label = "目标" } = {}) {
+  let port = 0;
+  try {
+    port = Number(new URL(url).port);
+  } catch {
+    return;
+  }
+  if (!SHARED_PORTS.includes(port) || allow) return;
+  throw new Error(
+    label + " 指向共享实例端口 " + port + "（" + url + "）。" +
+      "登录会吊销该账号其他会话，把正在使用该实例的人踢下线。" +
+      "请改用隔离端口（响应式矩阵 3777、独立后端 3789 等）；" +
+      "确需打共享实例时显式加 --allow-shared。",
+  );
+}
+
 /** 等登录结果：离开 /login 即成功；停留在登录页且有错误文案即失败。 */
 export async function waitLoginOutcome(page, { timeoutMs = 12000 } = {}) {
   const deadline = Date.now() + timeoutMs;

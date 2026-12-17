@@ -24,7 +24,7 @@ from l04_repo.orm import (
     UserORM,
 )
 from l05_service.log_facts import cache_ratio, identity_of, identity_tables, raw_of
-from l05_service.log_query import parse_log_query
+from l05_service.log_query import is_failed_row, parse_log_query
 from l05_service.log_search import log_item
 from l06_api.deps import SESSION_COOKIE
 
@@ -410,6 +410,35 @@ def _seed(factory) -> None:
                         created_at_ms=_T,
                     )
                 )
+        # 票 190：缓存命中率的平局样本与含 cache_write 的样本。平局行显示 6.3
+        # （input=16、read=1），筛选 cache>6.3 必须命中它；含 write 的行 30.0
+        # （250 read + 50 write / 1000 input）钉住 write 计入分子。
+        for event_id, offset, input_tokens, cache_read, cache_write in (
+            ("evt_cache_tie", -6500, 16, 1, 0),
+            ("evt_cache_write", -5500, 1000, 250, 50),
+        ):
+            session.add(
+                GatewayUsageEventORM(
+                    event_id=event_id,
+                    started_at_ms=_T + offset,
+                    completed_at_ms=_T + offset + 10,
+                    duration_ms=10,
+                    time_to_first_token_ms=0,
+                    http_status=200,
+                    public_model="flagship",
+                    upstream_model="glm-5.3",
+                    upstream_name="testv",
+                    api_key_id="key_alice",
+                    input_tokens=input_tokens,
+                    output_tokens=0,
+                    total_tokens=input_tokens,
+                    cache_read_tokens=cache_read,
+                    cache_write_tokens=cache_write,
+                    error="",
+                    has_payload=False,
+                    is_stream=False,
+                )
+            )
         session.flush()
         money = [
             ("co_stream", "evt_stream", "co_stream", 800, "CNY", "ok"),
@@ -542,21 +571,9 @@ def _legacy_search(
     if to_ms:
         rows = [r for r in rows if r.started_at_ms < to_ms]
     if has_error is not None:
-        # Failed-request口径 (W3 票53 + W13 票101): a 4xx/5xx row counts as failed
-        # even without adapter error text, and a row with a result class counts
-        # too; has_error=false is the complement.
-        if has_error:
-            rows = [
-                r
-                for r in rows
-                if bool(r.error) or bool(r.result_kind) or (r.http_status or 0) >= 400
-            ]
-        else:
-            rows = [
-                r
-                for r in rows
-                if not bool(r.error) and not bool(r.result_kind) and (r.http_status or 0) < 400
-            ]
+        # Failed-request口径 (票 191): HTTP 状态不在 200 至 299 即失败；这里直接用
+        # 行级纯函数当参照，端点侧走 SQL 谓词，两者相等就是「同一处定义」的证明。
+        rows = [r for r in rows if is_failed_row(http_status=r.http_status) is has_error]
     reverse = order == "desc"
 
     def _cost_amount(row) -> int:
@@ -633,6 +650,10 @@ _CASES = [
     {"query": "ttft>500"},
     {"query": "cache>10"},
     {"query": "cache>0"},
+    {"query": "cache>6.3"},
+    {"query": "cache>6.35"},
+    {"query": "cache>29.9"},
+    {"query": "cache>30"},
     {"query": "user:alice status:200"},
     {"query": "alice"},
     {"query": "ALICE"},

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelModelLabel } from "@/components/logs/format";
+import { cacheRatioText, channelModelLabel } from "@/components/logs/format";
 
 describe("channelModelLabel", () => {
   it("渠道名加在模型名前面", () => {
@@ -19,5 +19,14 @@ describe("channelModelLabel", () => {
   it("模型缺失回 -", () => {
     expect(channelModelLabel("qianxin", "")).toBe("-");
     expect(channelModelLabel("qianxin", null)).toBe("-");
+  });
+});
+
+describe("cacheRatioText", () => {
+  it("读后端下发的百分数（0–100），无缓存回「无缓存」", () => {
+    // 后端 cache_ratio 已是百分数：6.3 就是 6.3%，不能再乘 100。
+    expect(cacheRatioText(6.3)).toBe("比例 6.3%");
+    expect(cacheRatioText(0)).toBe("比例 0.0%");
+    expect(cacheRatioText(null)).toBe("无缓存");
   });
 });

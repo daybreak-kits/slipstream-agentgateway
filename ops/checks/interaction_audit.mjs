@@ -32,7 +32,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { attachConsoleCollector, launchBrowser, loadPlaywright, login, parseCred, parseFlags, stamp, DEFAULT_CREDS } from "./lib/cli.mjs";
+import { assertIsolatedTarget, attachConsoleCollector, launchBrowser, loadPlaywright, login, parseCred, parseFlags, stamp, DEFAULT_CREDS } from "./lib/cli.mjs";
 import { auditPages, labelForPath, loadRouteTable } from "./lib/routes.mjs";
 import { settle as settleShared } from "./lib/session.mjs";
 
@@ -41,6 +41,9 @@ const ROOT = path.resolve(HERE, "..", "..");
 const flags = parseFlags(process.argv.slice(2));
 const BASE = (flags.get("base-url") || process.env.AUDIT_BASE_URL || "http://localhost:3700").replace(/\/$/, "");
 const API = (flags.get("api-url") || process.env.AUDIT_API_URL || "http://localhost:3700").replace(/\/$/, "");
+const ALLOW_SHARED = flags.has("allow-shared") || process.env.W6_ALLOW_SHARED === "1";
+assertIsolatedTarget(BASE, { allow: ALLOW_SHARED, label: "审计站" });
+assertIsolatedTarget(API, { allow: ALLOW_SHARED, label: "审计 API" });
 const HEADED = flags.has("headed");
 const STRICT = flags.has("strict");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "msedge";

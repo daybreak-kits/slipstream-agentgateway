@@ -29,6 +29,8 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertIsolatedTarget } from "../lib/cli.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..", "..");
 const API_DIR = path.join(ROOT, "api");
@@ -41,6 +43,12 @@ const MOCK_BACKUP_PORT = 8912;
 const API = "http://127.0.0.1:3700";
 const AG_URL = "http://127.0.0.1:3600";
 const ADMIN = { username: "admin", password: "admin" };
+// 本脚本会在 3700/3600 上起自己的服务并 killPort 抢端口：3600 是部门共享基座网关，
+// 3700 是别人正在看的用户平台，抢了就等于把人踢下线（登录还会吊销该账号其他会话）。
+// 所以默认拒绝，显式 --allow-shared 才动；在共享机上跑请改用独立端口。
+const ALLOW_SHARED = process.argv.includes("--allow-shared");
+assertIsolatedTarget(API, { allow: ALLOW_SHARED, label: "M4 用户平台" });
+assertIsolatedTarget(AG_URL, { allow: ALLOW_SHARED, label: "M4 基座网关" });
 
 function stamp() {
   const d = new Date();

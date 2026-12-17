@@ -11,8 +11,13 @@ import {
   announceSaveFailed,
 } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
-import { KIND_LABEL, KIND_TONE, LEDGER_KINDS } from "@/components/governance/ledger-meta";
-import type { LedgerEntry } from "@/components/governance/types";
+import {
+  KIND_LABEL,
+  LEDGER_KINDS,
+  ledgerKindLabel,
+  ledgerKindTone,
+} from "@/components/governance/ledger-meta";
+import type { LedgerEntryOut } from "@/generated/contract";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -308,13 +313,13 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
                 </TR>
               </THead>
               <tbody>
-                {entries.map((entry: LedgerEntry) => (
+                {entries.map((entry: LedgerEntryOut) => (
                   <TR key={entry.id}>
                     <TD className="tnum whitespace-nowrap text-2xs">
                       {fmtMs(entry.created_at_ms)}
                     </TD>
                     <TD>
-                      <Badge tone={KIND_TONE[entry.kind]}>{KIND_LABEL[entry.kind]}</Badge>
+                      <Badge tone={ledgerKindTone(entry.kind)}>{ledgerKindLabel(entry.kind)}</Badge>
                     </TD>
                     <TD
                       className={

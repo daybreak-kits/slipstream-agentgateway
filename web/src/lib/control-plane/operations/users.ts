@@ -2,6 +2,7 @@ import type {
   BalanceAdjust,
   BalanceChangeOut,
   BalanceTopup,
+  LedgerEntryOut,
   RefundCreate,
   UserBatchResultOut,
   UserBulk,
@@ -12,7 +13,6 @@ import type {
   UserPasswordSet,
   UserUpdate,
 } from "@/generated/contract";
-import type { LedgerEntry } from "@/components/governance/types";
 import type { UserTreeResponse, UserTreeNode } from "@/types";
 
 import type { FilterCounts, UserFilterCountsQuery } from "./filter-counts";
@@ -75,5 +75,5 @@ export interface UsersOperations {
     id: string,
     query?: ListQuery,
     options?: OperationOptions,
-  ): Promise<ListEnvelope<LedgerEntry>>;
+  ): Promise<ListEnvelope<LedgerEntryOut>>;
 }

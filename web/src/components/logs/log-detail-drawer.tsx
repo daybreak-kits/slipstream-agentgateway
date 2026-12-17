@@ -171,7 +171,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
             <span className="text-faint">→</span>
             <span className="text-sm text-body">{upstreamLabel(view)}</span>
             {view.is_stream ? <Badge tone="info">流式</Badge> : null}
-            {view.cache_ratio ? (
+            {view.cache_ratio !== null ? (
               <Badge tone="info">缓存 {fmtPctPoint(view.cache_ratio)}</Badge>
             ) : null}
             <span className="ml-auto text-2xs text-faint">

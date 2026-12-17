@@ -107,17 +107,18 @@ def _is_known_sample(text: str) -> bool:
     return _text_hits(text, TIMEOUT_TEXT_MARKERS) or _is_client_abort_text(text)
 
 
-def _attempt_failed(fact: AttemptFacts) -> bool:
-    """这次尝试被上游拒绝或报错了吗。
+def attempt_failed(*, outcome: str, status_code: int | None, error_message: str) -> bool:
+    """这次尝试被上游拒绝或报错了吗（票 192 的唯一判定）。
 
     只有客户端断开原文的尝试不算上游失败：适配层看到有报错原文就把 outcome
-    记成 error，但那说的是调用方走了，不是上游拒绝。
+    记成 error，但那说的是调用方走了，不是上游拒绝。结果分类（本模块）与
+    「上次失败」（l05_service.attempts）都调用这一处，不再各判一次。
     """
-    if fact.status_code is not None and fact.status_code >= 400:
+    if status_code is not None and status_code >= 400:
         return True
-    message = (fact.error_message or "").strip()
+    message = (error_message or "").strip()
     if not message:
-        return (fact.outcome or "").lower() == "error"
+        return (outcome or "").lower() == "error"
     return not _is_client_abort_text(message)
 
 
@@ -155,7 +156,18 @@ def classify_log_result(
         for text in ([request_text] if failed_request and request_text else []) + attempt_texts
         if text and not _is_known_sample(text)
     ]
-    if any(_attempt_failed(fact) for fact in facts) or unmatched or http_status >= 500:
+    if (
+        any(
+            attempt_failed(
+                status_code=fact.status_code,
+                error_message=fact.error_message,
+                outcome=fact.outcome,
+            )
+            for fact in facts
+        )
+        or unmatched
+        or http_status >= 500
+    ):
         return LogResult(RESULT_UPSTREAM_ERROR, unmatched[0] if unmatched else "")
 
     # 3) 客户端断开：请求没有最终响应，原文说调用方提前走了。

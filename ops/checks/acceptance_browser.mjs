@@ -37,7 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
+import { assertIsolatedTarget, launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
 import { openSession } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -50,6 +50,10 @@ const ROOT = path.resolve(HERE, "..", "..");
 const flags = parseFlags(process.argv.slice(2));
 const BASE_URL = (flags.get("base-url") || process.env.ACCEPTANCE_BASE_URL || "http://localhost:3700").replace(/\/$/, "");
 const API_URL = (flags.get("api-url") || process.env.ACCEPTANCE_API_URL || "http://localhost:3700").replace(/\/$/, "");
+// 共享实例上登录会吊销该管理员的其他会话，把正在看的人踢下线；默认拒绝，--allow-shared 才放行。
+const ALLOW_SHARED = flags.has("allow-shared") || process.env.W6_ALLOW_SHARED === "1";
+assertIsolatedTarget(BASE_URL, { allow: ALLOW_SHARED, label: "验收站" });
+assertIsolatedTarget(API_URL, { allow: ALLOW_SHARED, label: "验收 API" });
 const STRICT = flags.has("strict");
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";

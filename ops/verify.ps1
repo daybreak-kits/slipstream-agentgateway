@@ -164,6 +164,7 @@ Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consiste
 Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
 Add-Gate "repo-list-contract" "" "node" @("ops/checks/list_contract_gate.mjs")
 Add-Gate "repo-reference-integrity" "" "node" @("ops/checks/reference_integrity.mjs")
+Add-Gate "repo-shared-port-guard" "" "node" @("ops/checks/shared_port_guard.mjs")
 
 # ---- 计划 -------------------------------------------------------------------
 $Plan = @(
@@ -191,6 +192,7 @@ $Plan = @(
   "repo-spec-consistency",
   "repo-list-contract",
   "repo-reference-integrity",
+  "repo-shared-port-guard",
   "backend-pytest"
 )
 $FastPlan = @(
@@ -201,7 +203,8 @@ $FastPlan = @(
   "frontend-test",
   "repo-route-audit",
   "repo-terminology",
-  "repo-list-contract"
+  "repo-list-contract",
+  "repo-shared-port-guard"
 )
 
 if ($Mode -eq "fast") {

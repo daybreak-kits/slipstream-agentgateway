@@ -27,17 +27,6 @@ export interface LogSort {
 export const DEFAULT_LOG_SORT: LogSort = { field: "started_at", order: "desc" };
 
 /**
- * 表头点击循环：未排此列 → 升；已升 → 降；已降 → 取消（回默认时间倒序）。
- * 时间列的「降」本身就是默认态，所以从降再点回升，循环不落空。
- */
-export function cycleLogSort(current: LogSort, field: LogSortField): LogSort {
-  if (current.field !== field) return { field, order: "asc" };
-  if (current.order === "asc") return { field, order: "desc" };
-  if (field === "started_at") return { field: "started_at", order: "asc" };
-  return DEFAULT_LOG_SORT;
-}
-
-/**
  * 状态下拉：响应状态五态（全部错误 / 全部成功走 has_error，2XX·4XX·5XX 走 status:）
  * 加三类结果分类（result: token，见 result-kind.ts）。
  */
@@ -356,15 +345,4 @@ export function draftToFilterValues(draft: LogFilterDraft): LogFilterValues {
     };
   }
   return { ...common, window: draft.window.value, from: "", to: "" };
-}
-
-/** URL 筛选状态里是否有起作用的筛选（不含时间窗，口径同 hasActiveLogFilters）。 */
-export function hasActiveFilterValues(filters: LogFilterValues): boolean {
-  return (
-    filters.model !== LOG_FILTER_DEFAULTS.model ||
-    filters.upstream !== LOG_FILTER_DEFAULTS.upstream ||
-    filters.user !== LOG_FILTER_DEFAULTS.user ||
-    filters.status !== LOG_FILTER_DEFAULTS.status ||
-    filters.keyword.trim() !== ""
-  );
 }
