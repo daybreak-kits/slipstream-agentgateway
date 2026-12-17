@@ -1,5 +1,4 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useCallback, useState } from "react";
 import { CopyKeyButton } from "@/components/keys/copy-key-button";
 import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
@@ -25,7 +24,7 @@ import { usePermissions } from "@/lib/permissions";
 import { loadClientKeyLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { SaveSlowHint, announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { serverSortParam } from "@/lib/table-server";
-import type { TableRowTone } from "@/lib/table-columns";
+import { type TableColumn, type TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -164,15 +163,18 @@ export function ClientKeysPage() {
     onError: (error) => announceSaveFailed(error),
   });
 
-  const columns: ColumnDef<ApiKey, unknown>[] = [
+  const columns: TableColumn<ApiKey>[] = [
     {
-      accessorKey: "name",
-      header: "名称",
+      key: "name",
+      label: "名称",
       // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走，
       // 窄屏另有列宽上限与省略（identifier 的上限机制）。
-      meta: { width: "9rem", identifier: true },
-      cell: (cell) => {
-        const name = cell.row.original.name ?? "未命名密钥";
+      width: "9rem",
+      identifier: true,
+      sortable: true,
+      sortValue: (row) => row.name,
+      cell: (row) => {
+        const name = row.name ?? "未命名密钥";
         // 窄屏这一列会被上限截断，全文走 hover-info 看全。
         return (
           <HoverInfo side="top" align="start" label={"密钥名称 " + name} content={name}>
@@ -182,39 +184,43 @@ export function ClientKeysPage() {
       },
     },
     {
-      accessorKey: "mask",
-      header: "密钥",
-      cell: (cell) => (
+      key: "mask",
+      label: "密钥",
+      sortable: true,
+      sortValue: (row) => row.mask,
+      cell: (row) => (
         <span className="inline-flex items-center gap-1">
-          <span className="font-mono text-2xs tnum">{cell.row.original.mask}</span>
-          {canWrite && <CopyKeyButton keyId={cell.row.original.id} />}
+          <span className="font-mono text-2xs tnum">{row.mask}</span>
+          {canWrite && <CopyKeyButton keyId={row.id} />}
         </span>
       ),
     },
     {
-      accessorKey: "last_used_at_ms",
-      header: "最后使用",
-      meta: { className: "text-right tnum" },
-      cell: (cell) => {
-        const usedAt = cell.row.original.last_used_at_ms;
+      key: "last_used_at_ms",
+      label: "最后使用",
+      className: "text-right tnum",
+      sortable: true,
+      sortValue: (row) => row.last_used_at_ms,
+      cell: (row) => {
+        const usedAt = row.last_used_at_ms;
         return <span className="tnum text-2xs">{usedAt ? fmtMs(usedAt) : "-"}</span>;
       },
     },
     {
-      accessorKey: "created_at_ms",
-      header: "创建时间",
-      meta: { className: "text-right tnum" },
-      cell: (cell) => (
-        <span className="tnum text-2xs">{fmtMs(cell.row.original.created_at_ms)}</span>
-      ),
+      key: "created_at_ms",
+      label: "创建时间",
+      className: "text-right tnum",
+      sortable: true,
+      sortValue: (row) => row.created_at_ms,
+      cell: (row) => <span className="tnum text-2xs">{fmtMs(row.created_at_ms)}</span>,
     },
     {
-      id: "actions",
-      header: "操作",
-      meta: { sticky: "right" },
-      cell: (cell) => {
+      key: "actions",
+      label: "操作",
+      sticky: "right",
+      cell: (row) => {
         if (!canWrite) return <span className="text-2xs text-faint">只读</span>;
-        const key = cell.row.original;
+        const key = row;
         const active = key.status === "active";
         // 票 138：删除没有确认框（规范 10.3 单条删除口径），提交中必须禁用，否则连点发两次写请求。
         const deleting = deleteKey.isPending && deleteKey.variables === key.id;

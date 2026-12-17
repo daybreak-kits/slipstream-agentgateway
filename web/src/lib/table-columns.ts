@@ -35,11 +35,11 @@ export interface TableColumnLayoutMeta {
   width?: string;
 }
 
-/** 三套表格共用的列定义（票 182）：键、标题、单元格渲染、是否可隐藏、是否可排序、
+/** 全站表格共用的列定义（票 182）：键、标题、单元格渲染、是否可隐藏、是否可排序、
  * 排序取值、对齐、冻结、宽度都在这一套字段上，别处不再各立一套接口。
  *
- * 页面既可以直接用 `TableColumn<T>` 声明列，也可以按 TanStack
- * 的 ColumnDef 写（页面调用不动），组件内部用 `toTableColumnSpec` 把列适配成同一套字段。 */
+ * 页面一律用 `TableColumn<T>` 声明列（维护者 2026-12-16 裁定：DataTable 不再对外
+ * 适配 TanStack 的 ColumnDef）；组件内部把它折成表格引擎用的列定义。 */
 export interface TableColumnSpec<T = unknown> extends TableColumnLayoutMeta {
   /** 列 id：列显隐、排序、单元格包装都按它找列。 */
   key: string;
@@ -47,9 +47,11 @@ export interface TableColumnSpec<T = unknown> extends TableColumnLayoutMeta {
   label?: string;
   /** false = 勾选列/操作列等固定列，不进列设置菜单，也不能被隐藏。 */
   hideable?: boolean;
-  /** 可排序列（规范 7.7）：点击表头循环 升 → 降 → 取消；服务端模式的排序列名见 sortKey。 */
+  /** 可排序列（规范 7.7）：点击表头循环 升 → 降 → 取消；客户端排序要配 sortValue，
+   * 服务端模式的排序列名见 sortKey。 */
   sortable?: boolean;
-  /** 客户端排序取值；null（未配价等）恒排在最后。 */
+  /** 客户端排序取值（表头可点、首次排序方向与全局筛选都按它判定）；缺值（null，未配价等）
+   * 升序降序都排在最后。服务端排序的列不用给。 */
   sortValue?: (row: T) => number | string | null;
   /** 服务端模式的排序列名；缺省用 key。 */
   sortKey?: string;

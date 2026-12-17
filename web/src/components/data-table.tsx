@@ -56,7 +56,6 @@ import {
   TWO_LINE_ROW_CLASS,
   type TableColumn,
   type TableColumnLayoutMeta,
-  type TableColumnSpec,
   type TableRowHeight,
   type TableRowTone,
 } from "@/lib/table-columns";
@@ -72,20 +71,6 @@ const EMPTY_ROWS: never[] = [];
 /** 单元格/表头渲染函数。 */
 type CellRenderer = (context: unknown) => ReactNode;
 
-/** 与 TanStack 列 id 同口径解析列定义 id（table-core createColumn）：
- * 显式 id 优先，其次 accessorKey（"." 置换为 "_"），再次字符串表头；accessorFn 无 id 会被 TanStack 拒绝。 */
-function columnDefId(def: unknown, index: number): string {
-  const d = def as { id?: unknown; accessorKey?: unknown; header?: unknown };
-  if (typeof d.id === "string" && d.id.length > 0) return d.id;
-  if (typeof d.accessorKey === "string" && d.accessorKey.length > 0) {
-    return typeof String.prototype.replaceAll === "function"
-      ? d.accessorKey.replaceAll(".", "_")
-      : d.accessorKey.replace(/\./g, "_");
-  }
-  if (typeof d.header === "string" && d.header.length > 0) return d.header;
-  return String(index);
-}
-
 /** 列定义里的 cell/header 通常是页面里新建的行内箭头函数：每次渲染身份都变。
  * flexRender 会把函数当作组件类型渲染，函数身份一变 React 就卸载并重建整个单元格子树——
  * 单元格里的输入框会在每次输入时被替换（价目管理的成本单价输入框因此每敲一个字符就丢焦点，
@@ -96,7 +81,7 @@ function columnDefId(def: unknown, index: number): string {
  * （W4-A1 冒烟实测：隐藏「最近探测」后操作列整列渲染成探测列）。 */
 function stableColumnRenderer(
   cache: Map<string, CellRenderer>,
-  latestColumns: { current: unknown[] },
+  latestColumns: { current: { id?: string; header?: unknown; cell?: unknown }[] },
   kind: "header" | "cell",
   columnId: string,
 ): CellRenderer {
@@ -104,22 +89,10 @@ function stableColumnRenderer(
   const cached = cache.get(cacheKey);
   if (cached) return cached;
   const renderer: CellRenderer = (context) => {
-    const index = latestColumns.current.findIndex((def, i) => columnDefId(def, i) === columnId);
-    const column =
-      index >= 0
-        ? (latestColumns.current[index] as Record<string, unknown> | undefined)
-        : undefined;
+    const column = latestColumns.current.find((def) => def.id === columnId);
     const render = column ? column[kind] : undefined;
     if (typeof render === "function") return (render as CellRenderer)(context);
-    if (render !== undefined && render !== null) return render as ReactNode;
-    // W6 ticket 10：列没有自定义 cell 时回退 TanStack 默认行为——渲染 accessor 取到的值，
-    // 不再整列空白（配置版本「操作人」就是只有 accessorKey + header 的列）。
-    if (kind === "cell") {
-      const value = (context as { getValue?: () => unknown }).getValue?.();
-      if (value == null || typeof value === "object") return null;
-      return value as ReactNode;
-    }
-    return null;
+    return (render ?? null) as ReactNode;
   };
   cache.set(cacheKey, renderer);
   return renderer;
@@ -129,50 +102,11 @@ function stableColumnRenderer(
 const EMPTY_HIDDEN_COLUMNS: string[] = [];
 
 /**
- * 列定义适配（票 182）：DataTable 的页面列按 TanStack 的 ColumnDef 写，这里把它折成三套表格
- * 共用的 TableColumnSpec（键 / 标题 / 是否可隐藏 / 是否可排序 / 排序取值 / 对齐 / 冻结 / 宽度）。
- * 列设置菜单与列显隐只认这一套字段，页面调用不变；列显隐存储走 lib/column-settings。
+ * 列定义只有一种形态（维护者 2026-12-16 裁定：不再对外适配 TanStack 的 ColumnDef）：
+ * 页面一律写 TableColumn（key/label/cell），这里把它折成表格内部用的 ColumnDef，
+ * 排序/列显隐/单元格包装都走同一条路。
  */
-function toTableColumnSpec<T>(
-  def: ColumnDef<T, unknown>,
-  key: string,
-  columnLabels?: Record<string, string>,
-): TableColumnSpec<T> {
-  const meta = def.meta as DataTableMeta | undefined;
-  const header = def.header;
-  const label =
-    meta?.label ??
-    columnLabels?.[key] ??
-    (typeof header === "string" && header.length > 0 ? header : undefined);
-  return {
-    key,
-    label,
-    hideable: meta?.hideable,
-    // TanStack 的 enableSorting 缺省为「可排」；服务端模式的排序列清单由页面另给。
-    sortable: def.enableSorting !== false,
-    // 服务端排序的列名：列声明的 sortKey 优先（列 id 与后端字段不同名时用它），缺省用列 id。
-    sortKey: meta?.sortKey ?? key,
-    align: meta?.align,
-    numeric: meta?.numeric,
-    sticky: meta?.sticky,
-    className: meta?.className,
-    headerClassName: meta?.headerClassName,
-    width: meta?.width,
-  };
-}
-/**
- * 列定义两种形态（票 185，三套表格合并）：页面可以直接写 TableColumn（key/label/cell，模型表与
- * 价目表原来就这么写），也可以继续写 TanStack 的 ColumnDef。这里把前者折成后者，表格内部只认
- * 一种列，排序/列显隐/单元格包装都走同一条路。
- */
-function isPlainColumn<T>(def: ColumnDef<T, unknown> | TableColumn<T>): def is TableColumn<T> {
-  return "key" in def && "cell" in def;
-}
-
-/** TableColumn → ColumnDef：id 取 key（列显隐、服务端排序列名都按它），align/sticky/width 等进 meta。 */
-function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<T, unknown> {
-  if (!isPlainColumn(def)) return def;
-  const plain = def;
+function toColumnDef<T>(plain: TableColumn<T>): ColumnDef<T, unknown> {
   const sortValue = plain.sortValue;
   const meta: DataTableMeta = {
     label: plain.label,
@@ -195,21 +129,14 @@ function toColumnDef<T>(def: ColumnDef<T, unknown> | TableColumn<T>): ColumnDef<
     cell: (context) => plain.cell(context.row.original),
     // 缺省不可排（客户端排序要显式声明 sortable）；服务端模式的排序列名由页面另给。
     enableSorting: plain.sortable === true,
-    // TanStack 只给有 accessor 的列开放排序（getCanSort 末尾是 !!column.accessorFn）；
-    // TableColumn 把取值交给 sortValue/cell，这里补一个整行 accessor 让排序可用。
-    ...(plain.sortable === true ? { accessorFn: (row: T) => row } : {}),
+    // accessor 返回标量（sortValue），不能返回整行：TanStack 的全局筛选与「首次点击方向」都按
+    // 列值判定，返回整行对象会让该列退出筛选（搜索框变成死控件）、字符串列首次点击变成降序
+    // （2026-12-16 实测：canGlobalFilter=false、getAutoSortDir 返回 desc）。
+    // 缺值（未配价等）折成 undefined 交给 sortUndefined: "last"：升序降序都排在最后。
+    // 非空值不另写比较函数：缺省 sortingFn 就是 TanStack 的 auto（字符串不区分大小写、含数字按
+    // 自然序，数值按大小），与页面原来写 ColumnDef 时的口径一致。
     ...(sortValue
-      ? {
-          sortingFn: (a, b) => {
-            const left = sortValue(a.original);
-            const right = sortValue(b.original);
-            if (left === right) return 0;
-            // 缺值（未配价等）恒排最后：升序降序都不该把空行顶到最前。
-            if (left === null) return 1;
-            if (right === null) return -1;
-            return left < right ? -1 : 1;
-          },
-        }
+      ? { accessorFn: (row: T) => sortValue(row) ?? undefined, sortUndefined: "last" }
       : {}),
     meta,
   };
@@ -279,11 +206,8 @@ export interface DataTableMeta extends TableColumnLayoutMeta {
   sortKey?: string;
 }
 
-/** 页面可写的列定义：TanStack ColumnDef，或三套表格共用的 TableColumn（票 182/185）。 */
-type ColumnInput<T> = ColumnDef<T, unknown> | TableColumn<T>;
-
 interface DataTableProps<T> {
-  columns: ColumnInput<T>[];
+  columns: TableColumn<T>[];
   data: T[] | undefined;
   loading?: boolean;
   /** 请求失败信息；非空时显示错误态（带重试），不再误报「暂无数据」 */
@@ -314,8 +238,6 @@ interface DataTableProps<T> {
   /** 已启用筛选条数（票 162）：交给通用工具条，<lg 时收起成一行「筛选（N）」开关（规范 14.2）。
    * 不传则工具条常显，未接入折叠的页面行为不变。 */
   filterCount?: number;
-  /** 列设置菜单的展示名：表头为函数/自定义节点时用它补充（键为列 id） */
-  columnLabels?: Record<string, string>;
   /** 列设置菜单挂到页面指定节点（DOM id），如日志页筛选行的操作组（列设置与筛选同处一块按钮区）。
    * 传了之后 DataTable 工具条不再渲染列设置，也不为它留空行；不传保持原行为（其它页面不变）。
    * 按钮档位随挂载点从 sm 升到 md，与筛选行里的输入/按钮同档（规范 4.2）。 */
@@ -388,7 +310,6 @@ export function DataTable<T>({
   defaultHidden = EMPTY_HIDDEN_COLUMNS,
   filterTags,
   filterCount,
-  columnLabels,
   columnSettingsPortal,
   closedLast,
   rowTone,
@@ -408,7 +329,7 @@ export function DataTable<T>({
   const twoLine = rowHeight === "two-line";
   /** 紧凑档：表头与表体同档 h-8（32px），与票 185 合并前的旧组件基线一致。 */
   const compact = density === "compact";
-  /** 列定义折成一种形态：页面写 TableColumn 或 ColumnDef 都行（票 185）。 */
+  /** 页面列（TableColumn）折成表格内部用的 ColumnDef。 */
   const columnDefs = useMemo(() => columns.map(toColumnDef), [columns]);
   /** 表体被页面视图顶替（价目 JSON 视图）：搜索、行尾动作、列设置都让位给它。 */
   const bodyReplaced = bodyView !== undefined;
@@ -496,16 +417,20 @@ export function DataTable<T>({
     initialState: serverPaging ? undefined : { pagination: { pageSize } },
   });
 
-  // 列定义适配后取可隐藏列（票 182）：叶子列全取（含已隐藏的，否则隐藏列会从菜单消失、勾不回来），
-  // 排除操作列（id=actions）与 meta.hideable=false 的列；
-  // 表头为函数时用 meta.label / columnLabels 补展示名，都没有则不进菜单。
+  // 可隐藏列（票 182）：全部列都取（含已隐藏的，否则隐藏列会从菜单消失、勾不回来），
+  // 排除操作列（key=actions）与 hideable=false 的列。
   // 注意与 storageKey 解耦：可隐列是否存在只看列定义本身，菜单是否渲染、是否告警才看 storageKey。
   const columnSpecs = useMemo(
     () =>
-      table
-        .getAllLeafColumns()
-        .map((column) => toTableColumnSpec(column.columnDef, column.id, columnLabels)),
-    [columnLabels, table],
+      columns.map((column) => ({
+        key: column.key,
+        label: column.label,
+        hideable: column.hideable,
+        sortable: column.sortable,
+        // 服务端排序的列名：列声明的 sortKey 优先（列 id 与后端字段不同名时用它），缺省用列 key。
+        sortKey: column.sortKey ?? column.key,
+      })),
+    [columns],
   );
 
   const hideableColumns = useMemo(

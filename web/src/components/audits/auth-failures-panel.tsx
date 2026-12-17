@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo } from "react";
 
 import type { AuthFailureOut } from "@/generated/contract";
@@ -10,6 +9,7 @@ import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { queryOptions } from "@/lib/query-options";
+import type { TableColumn } from "@/lib/table-columns";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
@@ -40,15 +40,16 @@ export function AuthFailuresPanel() {
     if (page > maxPage) listState.setPage(maxPage);
   }, [page, pageSize, query.data, listState]);
 
-  const columns = useMemo<ColumnDef<AuthFailureOut, unknown>[]>(
+  const columns = useMemo<TableColumn<AuthFailureOut>[]>(
     () => [
       {
-        id: "started_at",
-        header: "时间",
+        key: "started_at",
+        label: "时间",
         // 时间列是这行审计的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
-        meta: { identifier: true, width: "12rem" },
-        cell: ({ row }) => {
-          const time = formatDateTime(row.original.started_at_ms, mode);
+        identifier: true,
+        width: "12rem",
+        cell: (row) => {
+          const time = formatDateTime(row.started_at_ms, mode);
           // 窄屏这一列会被上限截断（<sm 收到手机档），全文走 hover-info 看全。
           return (
             <HoverInfo side="top" align="start" label={"发生时间 " + time} content={time}>
@@ -58,39 +59,39 @@ export function AuthFailuresPanel() {
         },
       },
       {
-        id: "source",
-        header: "来源",
-        cell: ({ row }) => (
-          <span className="font-mono text-2xs">{row.original.source_addr || "-"}</span>
+        key: "source",
+        label: "来源",
+        cell: (row) => (
+          <span className="font-mono text-2xs">{row.source_addr || "-"}</span>
         ),
       },
       {
-        id: "request",
-        header: "请求",
-        cell: ({ row }) => (
+        key: "request",
+        label: "请求",
+        cell: (row) => (
           <span className="font-mono text-2xs">
-            {row.original.http_method || "-"} {row.original.http_path || "-"}
+            {row.http_method || "-"} {row.http_path || "-"}
           </span>
         ),
       },
       {
-        id: "user_agent",
-        header: "User-Agent",
-        cell: ({ row }) => (
-          <span className="block max-w-88 truncate" title={row.original.user_agent_name}>
-            {row.original.user_agent_name || "-"}
+        key: "user_agent",
+        label: "User-Agent",
+        cell: (row) => (
+          <span className="block max-w-88 truncate" title={row.user_agent_name}>
+            {row.user_agent_name || "-"}
           </span>
         ),
       },
       {
-        id: "error",
-        header: "失败原因",
-        cell: ({ row }) => (
+        key: "error",
+        label: "失败原因",
+        cell: (row) => (
           <span
             className="block max-w-96 truncate text-danger-text"
-            title={row.original.error}
+            title={row.error}
           >
-            {row.original.error || "-"}
+            {row.error || "-"}
           </span>
         ),
       },
@@ -129,13 +130,6 @@ export function AuthFailuresPanel() {
         emptyText="暂无认证失败记录"
         emptyDescription="网关在连接密钥认证阶段拒绝的请求会出现在这里；没有记录说明当前时间段没有认证失败。"
         storageKey="slipstream.cols.auth-failures"
-        columnLabels={{
-          started_at: "时间",
-          source: "来源",
-          request: "请求",
-          user_agent: "User-Agent",
-          error: "失败原因",
-        }}
         paging={{
           mode: "server",
           offset: listState.offset,

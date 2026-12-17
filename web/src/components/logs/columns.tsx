@@ -1,5 +1,4 @@
 import { TriangleAlert } from "lucide-react";
-import type { ColumnDef } from "@tanstack/react-table";
 
 import type { AllSamplesLatencyOut } from "@/generated/contract";
 
@@ -19,6 +18,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { fmtInt, fmtMoneyExact, fmtPct, fmtThroughputRate } from "@/lib/format";
+import type { TableColumn } from "@/lib/table-columns";
 import { formatDateTime, type TimezoneMode } from "@/lib/time";
 
 /**
@@ -26,19 +26,6 @@ import { formatDateTime, type TimezoneMode } from "@/lib/time";
  * 抽出的原因：DESIGN.md 第 18 节登记「类型列短标签」等落点本就指向 components/logs/columns.tsx，
  * 且列定义与列测试同处 components/logs（与其他列表页一致）。
  */
-
-/** DataTable 列设置菜单的展示名（表头是函数/自定义节点时需要显式给出）。 */
-// 列注册表要能被列测试直接断言（DataTable 的列设置菜单按 id 取展示名）。
-export const LOG_COLUMN_LABELS: Record<string, string> = {
-  datetime: "日期时间",
-  model: "模型",
-  user: "用户",
-  key: "密钥",
-  money: "费用",
-  tokens: "词元",
-  throughput: "输出速度",
-  duration: "耗时",
-};
 
 /** 默认收进列设置的次要列（W13 票 102 / 规范 6.7：默认露 6 列）。 */
 export const LOG_DEFAULT_HIDDEN_COLUMNS = ["key", "tokens", "throughput"];
@@ -59,17 +46,18 @@ export interface LogColumnSpec {
  * - 状态列与尝试链显示结果分类（超时/客户端断开/上游错误，未命中样例显示未归类）。
  */
 // 列定义导出给列测试直接渲染（列表页只负责数据与筛选）。
-export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>[] {
+export function buildLogColumns(spec: LogColumnSpec): TableColumn<LogRow>[] {
   const { mode, onOpen, canCost, canSpend, latencyAll } = spec;
-  const columns: ColumnDef<LogRow, unknown>[] = [
+  const columns: TableColumn<LogRow>[] = [
     {
-      id: "datetime",
-      header: "日期时间",
-      enableSorting: false,
+      key: "datetime",
+      label: "日期时间",
       // 日期时间保持左对齐，但数字列必须等宽（W10 票67 数值列口径）；标识列在最左，不冻结。
-      meta: { className: "tnum", identifier: true, width: "11rem" },
-      cell: ({ row }) => {
-        const item = row.original;
+      className: "tnum",
+      identifier: true,
+      width: "11rem",
+      cell: (row) => {
+        const item = row;
         const status = item.http_status;
         const badge = <LogStatusBadge status={status} resultKind={item.result_kind} />;
         const openable = status >= 400 || resultKindLabel(item.result_kind) !== "";
@@ -107,15 +95,14 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       },
     },
     {
-      id: "model",
+      key: "model",
+      label: "模型",
       // 两行式（D4）：第一行=客户端请求的公开模型，第二行=实际响应的上游模型，中间轻分割。
       // W7-D6：独立「尝试」列删除——attempts_count > 0 时在模型旁放分叉图标，点开路由链
       // popover（懒加载，与详情抽屉同一份数据）；无尝试的行不再渲染占位。
       // requested_model 缺失时只显示实际上游模型，不再渲染输入框样式的占位文案（W7 US 33）。
-      header: "模型",
-      enableSorting: false,
-      cell: ({ row }) => {
-        const item = row.original;
+      cell: (row) => {
+        const item = row;
         const attemptsCount = item.attempts_count ?? 0;
         const mismatch = logModelMismatch(item);
         return (
@@ -177,17 +164,17 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       },
     },
     {
-      id: "user",
-      header: "用户",
-      enableSorting: false,
+      key: "user",
+      label: "用户",
       // 票 176 复核：auto 布局下这一列会塌到 42px，16 字的用户 ID 按 break-all 逐字换行，
       // 375 与 768 的每行高 377px（50 行表 19030px）。原先靠「下限」顶住，维护者 2026-12-15
       // 裁定取消列宽声明下限（§3.3）：7rem 改作窄屏上限（identifier 的上限机制），列宽随内容
       // 自适应，超出上限的部分截断，全文走 hover-info 看全。
-      meta: { width: "7rem", identifier: true },
-      cell: ({ row }) => {
-        const userName = row.original.user_name || "-";
-        const userId = row.original.user_id;
+      width: "7rem",
+      identifier: true,
+      cell: (row) => {
+        const userName = row.user_name || "-";
+        const userId = row.user_id;
         return (
           <HoverInfo
             side="top"
@@ -211,15 +198,14 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
       },
     },
     {
-      id: "key",
-      header: "密钥",
-      enableSorting: false,
-      cell: ({ row }) => (
+      key: "key",
+      label: "密钥",
+      cell: (row) => (
         <span
           className="block max-w-60 break-words font-mono text-2xs text-body"
-          title={row.original.api_key_label || row.original.api_key_id}
+          title={row.api_key_label || row.api_key_id}
         >
-          {row.original.api_key_label || "-"}
+          {row.api_key_label || "-"}
         </span>
       ),
     },
@@ -227,12 +213,12 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
 
   columns.push(
     {
-      id: "tokens",
-      header: "词元",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
-        const item = row.original;
+      key: "tokens",
+      label: "词元",
+      numeric: true,
+      align: "left",
+      cell: (row) => {
+        const item = row;
         const cacheTotal = item.cache_read_tokens + item.cache_write_tokens;
         const cacheFraction = cacheHitFraction(
           item.input_tokens,
@@ -256,25 +242,25 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
     {
       // W11 票 79：输出速度 = 输出词元 ÷（请求耗时 − 首字耗时），后端已算好 throughput_tps；
       // 非流式/缺首字耗时时为 null，显示「-」而不是 0。
-      id: "throughput",
-      header: "输出速度",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => (
+      key: "throughput",
+      label: "输出速度",
+      numeric: true,
+      align: "left",
+      cell: (row) => (
         <span
           className="whitespace-nowrap tnum text-2sm text-body"
           title="输出速度 = 输出词元 ÷（请求耗时 − 首字耗时）"
         >
-          {fmtThroughputRate(row.original.throughput_tps)}
+          {fmtThroughputRate(row.throughput_tps)}
         </span>
       ),
     },
     {
-      id: "duration",
-      header: "耗时",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
+      key: "duration",
+      label: "耗时",
+      numeric: true,
+      align: "left",
+      cell: (row) => {
         const anchors = latencyAll;
         return (
           <div
@@ -283,13 +269,13 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
           >
             <LatencyLine
               label="首字"
-              value={row.original.time_to_first_token_ms}
+              value={row.time_to_first_token_ms}
               p75={anchors?.ttft.p75_ms}
               p95={anchors?.ttft.p95_ms}
             />
             <LatencyLine
               label="耗时"
-              value={row.original.duration_ms}
+              value={row.duration_ms}
               p75={anchors?.total.p75_ms}
               p95={anchors?.total.p95_ms}
             />
@@ -301,12 +287,12 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
 
   if (canCost || canSpend) {
     columns.push({
-      id: "money",
-      header: "费用",
-      enableSorting: false,
-      meta: { numeric: true, align: "left" },
-      cell: ({ row }) => {
-        const item = row.original;
+      key: "money",
+      label: "费用",
+      numeric: true,
+      align: "left",
+      cell: (row) => {
+        const item = row;
         const marginPct = marginFraction(item.margin_micro, item.charge_micro);
         return (
           // W5-D2：费用列两行（金额 + 明细）；W11 票 79：单笔金额按 micro 的真实精度显示
@@ -330,17 +316,16 @@ export function buildLogColumns(spec: LogColumnSpec): ColumnDef<LogRow, unknown>
   }
 
   columns.push({
-    id: "actions",
-    header: "查看详情",
-    enableSorting: false,
-    meta: { sticky: "right" },
-    cell: ({ row }) => (
+    key: "actions",
+    label: "查看详情",
+    sticky: "right",
+    cell: (row) => (
       // 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
       // 不再自拼「图标 + 文字」的普通按钮，否则 375 与 768 下这一列会把表宽吃掉一大块。
       <ActionButton
         action="view"
-        aria-label={"查看 " + row.original.event_id + " 详情"}
-        onClick={() => onOpen(row.original)}
+        aria-label={"查看 " + row.event_id + " 详情"}
+        onClick={() => onOpen(row)}
       >
         详情
       </ActionButton>

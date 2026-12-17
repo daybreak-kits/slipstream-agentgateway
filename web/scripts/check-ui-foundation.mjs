@@ -845,42 +845,10 @@ const RAW_ACTION_TABLE_FILES = [
   "src/components/governance/gateway-policies/mcp-tab.tsx",
 ];
 
-check("表格列元数据：DataTable 的 align/sticky 头身同用，冻结列在最后一列", async () => {
+check("表格列元数据：列定义只有 TableColumn 一种形态，align/sticky 头身同用，冻结列在最后一列", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
-  const columns = [
-    { accessorKey: "name", header: "名称", meta: { align: "right" } },
-    {
-      id: "actions",
-      header: "操作",
-      meta: { sticky: "right", hideable: false },
-      cell: () => "编辑",
-    },
-  ];
-  const html = render(
-    createElement(DataTable, { columns, data: [{ name: "alpha" }], emptyText: "暂无数据" }),
-  );
-  expect(/<th[^>]*class="[^"]*text-right/.test(html), "表头必须应用 align=right（头身同用）");
-  expect(/<td[^>]*class="[^"]*text-right/.test(html), "表体必须应用 align=right（头身同用）");
-  expect(/<th[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表头冻结列必须有 sticky right-0");
-  expect(/<td[^>]*class="[^"]*(?:lg:)?sticky[^"]*right-0/.test(html), "表体冻结列必须有 sticky right-0");
-  expect(
-    /<th[^>]*class="[^"]*bg-surface-2/.test(html),
-    "冻结列表头底色必须跟随表头行（bg-surface-2）",
-  );
-  expect(
-    /<td[^>]*class="[^"]*bg-\[var\(--row-bg,var\(--surface\)\)\]/.test(html),
-    "冻结列单元格必须是不透明底色（行背景变量 --row-bg，默认回落 --surface）",
-  );
-  expect(html.includes("shadow-[inset_1px_0_0_var(--border)]"), "冻结列必须有左侧分割阴影");
-  expect(/<th[^>]*class="[^"]*align-middle/.test(html), "表头必须垂直居中（align-middle）");
-  expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
-  expect(html.indexOf("操作") > html.indexOf("名称"), "操作列必须是最后一列");
-});
-
-check("表格列元数据：TableColumn 形态（key/label/cell）同样头身同用，冻结列在最后一列", async () => {
-  const { DataTable } = await load("/src/components/data-table.tsx");
-  // 票 185：模型表与价目表并入通用数据表后，页面仍写 key/label/cell 这套列定义，
-  // 适配层必须把它折成同一个 ColumnDef（align/sticky/宽度都进 meta）。
+  // 维护者 2026-12-16 裁定：DataTable 不再对外适配 TanStack 的 ColumnDef，页面一律写
+  // TableColumn（key/label/cell，align/sticky/宽度摊平在列定义上）。
   const columns = [
     { key: "name", label: "名称", className: "text-right", cell: () => "alpha" },
     {
@@ -911,6 +879,11 @@ check("表格列元数据：TableColumn 形态（key/label/cell）同样头身�
   );
   expect(/<th[^>]*class="[^"]*align-middle/.test(html), "表头必须垂直居中（align-middle）");
   expect(/<td[^>]*class="[^"]*align-middle/.test(html), "表体必须垂直居中（align-middle）");
+  expect(
+    /<th[^>]*class="[^"]*bg-surface-2/.test(html),
+    "冻结列表头底色必须跟随表头行（bg-surface-2）",
+  );
+  expect(html.includes("shadow-[inset_1px_0_0_var(--border)]"), "冻结列必须有左侧分割阴影");
   // 行高档位不在这里写死：紧凑档由 W16 C3 那条检查钉住（表头 h-8），
   // 这里只守「表头与表体同档」（规范 4.3：同一表格内所有行高一致）。
   const rowHeight = (markup) => (markup.match(/(?<![\w-])h-(8|9|10|11|12)(?![\w-])/) ?? [])[1] ?? "";
@@ -941,6 +914,20 @@ check("表格列元数据：所有表格共用 lib/table-columns 的 align/stick
   expect(
     /from "@\/lib\/table-columns"/.test(read("src/components/data-table.tsx")),
     "src/components/data-table.tsx 必须复用 @/lib/table-columns 的列元数据",
+  );
+});
+
+check("列定义只有 TableColumn 一种形态：除 data-table.tsx 外不得引入 @tanstack/react-table", () => {
+  // 维护者 2026-12-16 裁定：DataTable 不再对外适配 TanStack 的 ColumnDef，页面一律写 TableColumn。
+  const offenders = sourceFiles()
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }))
+    .filter((item) => item.text.includes('from "@tanstack/react-table"'))
+    .map((item) => rel(item.file));
+  expect(
+    offenders.length === 1 && /data-table\.tsx$/.test(offenders[0]),
+    "只有 src/components/data-table.tsx 可以引入 @tanstack/react-table（页面列定义一律写 TableColumn），实际：" +
+      (offenders.join("、") || "无"),
   );
 });
 
@@ -1038,35 +1025,11 @@ check("表格行节奏：表头/正文同高且垂直居中，行悬浮色与冻
 });
 
 // ---------- 4.5 表格规范（W6 ticket 10） ----------
-check(
-  "DataTable：无自定义 cell 时回退渲染 accessor 默认值（修配置版本操作人整列空白）",
-  async () => {
-    const { DataTable } = await load("/src/components/data-table.tsx");
-    const columns = [
-      { accessorKey: "operator", header: "操作人" },
-      { accessorKey: "count", header: "计数" },
-    ];
-    const html = render(
-      createElement(DataTable, {
-        columns,
-        data: [{ operator: "admin", count: 3 }],
-        emptyText: "暂无数据",
-      }),
-    );
-    expect(
-      /<td[^>]*>admin<\/td>/.test(html),
-      "无自定义 cell 的列必须回退渲染 accessorKey 取到的字符串值",
-    );
-    expect(/<td[^>]*>3<\/td>/.test(html), "数字默认值也要渲染（0 等假值不得被丢掉）");
-  },
-);
-
 check("配置版本：版本列左对齐且表头与内容一致（不再整列右对齐）", () => {
   const text = read("src/pages/config_revisions.tsx");
-  const column = text.slice(
-    text.indexOf('accessorKey: "id"'),
-    text.indexOf("operator", text.indexOf('accessorKey: "id"')),
-  );
+  const columnsStart = text.indexOf("const columns: TableColumn<");
+  const idStart = text.indexOf('key: "id"', columnsStart);
+  const column = text.slice(idStart, text.indexOf("operator", idStart));
   expect(column.length > 0 && column.includes("版本"), "未找到版本列定义");
   expect(!column.includes("text-right"), "版本列不得强制右对齐（user story 46：头身左对齐一致）");
   expect(column.includes("tnum"), "版本列保留 tnum 等宽数字");
@@ -1101,8 +1064,14 @@ check(
   async () => {
     const { DataTable } = await load("/src/components/data-table.tsx");
     const columns = [
-      { accessorKey: "name", header: "名称" },
-      { accessorKey: "id", header: "编号", enableSorting: false },
+      {
+        key: "name",
+        label: "名称",
+        sortable: true,
+        sortValue: (row) => row.name,
+        cell: (row) => row.name,
+      },
+      { key: "id", label: "编号", cell: (row) => row.id },
     ];
     const html = render(
       createElement(DataTable, { columns, data: [{ name: "a", id: "1" }], emptyText: "暂无" }),
@@ -1116,42 +1085,6 @@ check(
     expect(
       read("src/components/data-table.tsx").includes("aria-sort"),
       "激活排序列的 th 必须设置 aria-sort",
-    );
-  },
-);
-
-check(
-  "表格操作列：sticky 列默认右对齐（头身同侧）、单元格内容 justify-end、末列收窄 padding 贴右边缘",
-  async () => {
-    const { DataTable } = await load("/src/components/data-table.tsx");
-    const columns = [
-      { accessorKey: "name", header: "名称" },
-      {
-        id: "actions",
-        header: "操作",
-        enableSorting: false,
-        meta: { sticky: "right", hideable: false },
-        cell: () => "编辑",
-      },
-    ];
-    const html = render(
-      createElement(DataTable, { columns, data: [{ name: "a" }], emptyText: "暂无" }),
-    );
-    const thStart = html.lastIndexOf("<th", html.indexOf(">操作<"));
-    const th = html.slice(thStart, html.indexOf("</th>", html.indexOf(">操作<")));
-    const tdStart = html.lastIndexOf("<td", html.indexOf(">编辑<"));
-    const td = html.slice(tdStart, html.indexOf("</td>", html.indexOf(">编辑<")));
-    expect(th.includes("text-right"), "操作列表头必须右对齐（sticky 列默认 right，头身同侧）");
-    expect(th.includes("pr-2"), "末列表头必须收窄右 padding（贴边节奏）");
-    expect(td.includes("text-right"), "操作列单元格必须右对齐");
-    expect(td.includes("pr-2"), "末列单元格必须收窄右 padding（最后一个按钮贴近右边缘）");
-    expect(
-      td.includes("flex flex-nowrap justify-end"),
-      "操作列单元格内容必须 flex flex-nowrap justify-end 靠右（W9：单行不换行）",
-    );
-    expect(
-      td.includes("bg-[var(--row-bg,var(--surface))]"),
-      "冻结列单元格背景必须走行背景变量 --row-bg（行色时无白底断层），默认回落 --surface",
     );
   },
 );
@@ -1209,96 +1142,7 @@ const lastHeader = (html) => {
   return headers[headers.length - 1] ?? { attrs: "", body: "" };
 };
 
-check("W8 t03：DataTable 固定布局——结果出现/按钮文案变化时列宽、结果槽位、操作列不变", async () => {
-  const { DataTable } = await load("/src/components/data-table.tsx");
-  const { ResultCell } = await load("/src/components/ui/table.tsx");
-  const renderState = (hasResult, pending) =>
-    render(
-      createElement(DataTable, {
-        layout: "fixed",
-        data: [{ name: "alpha" }],
-        emptyText: "暂无数据",
-        columns: [
-          { accessorKey: "name", header: "名称" },
-          {
-            id: "probe",
-            header: "最近探测",
-            enableSorting: false,
-            meta: { width: "10rem" },
-            cell: () =>
-              createElement(ResultCell, {
-                primary: hasResult
-                  ? createElement("span", null, "连通")
-                  : createElement("span", { className: "text-faint" }, "-"),
-                secondary: hasResult ? "2026-11-22 20:00:00" : undefined,
-              }),
-          },
-          {
-            id: "actions",
-            header: "操作",
-            enableSorting: false,
-            meta: { sticky: "right", hideable: false, width: "9.75rem" },
-            cell: () =>
-              createElement(
-                "button",
-                { type: "button", className: "h-8 rounded-control border px-2" },
-                pending ? "测试中" : "测试",
-              ),
-          },
-        ],
-      }),
-    );
-  const idle = renderState(false, false);
-  const busy = renderState(true, true);
-  expect(
-    /<table[^>]*class="[^"]*table-fixed/.test(idle),
-    "layout=fixed 的 DataTable 必须渲染 table-fixed 固定布局",
-  );
-  expect(
-    /<table[^>]*class="[^"]*table-fixed/.test(
-      render(
-        createElement(DataTable, {
-          columns: [{ accessorKey: "name", header: "名称" }],
-          data: [{ name: "a" }],
-          emptyText: "暂无",
-        }),
-      ),
-    ) === false,
-    "未声明 layout=fixed 的 DataTable 必须保持原布局（不改变其它页面）",
-  );
-  const idleWidths = headerWidths(idle);
-  const busyWidths = headerWidths(busy);
-  expect(
-    idleWidths.length === 2,
-    "声明的两列必须把宽度写进表头样式，实际 " + JSON.stringify(idleWidths),
-  );
-  expect(
-    idleWidths.join("|") === busyWidths.join("|"),
-    "结果出现/按钮文案变化不得改变列宽：" + idleWidths.join("|") + " vs " + busyWidths.join("|"),
-  );
-  const idleSlot = resultSlotClass(idle);
-  expect(
-    idleSlot.includes("grid-rows-[1.375rem_1.125rem]"),
-    "结果列必须是固定两行槽位，实际 " + idleSlot,
-  );
-  expect(idleSlot === resultSlotClass(busy), "结果出现前后槽位 class 必须一致");
-  expect(
-    (idle.match(/data-slot="result-cell"/g) ?? []).length === 1 &&
-      idle.includes("block truncate text-2xs"),
-    "没有结果时也必须渲染第二行占位，行高不塌缩",
-  );
-  const actionTh = lastHeader(idle);
-  expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
-  expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "操作列必须 sticky right-0（尾部冻结）");
-  expect(
-    actionTh.attrs.includes('style="width:9.75rem"'),
-    "操作列必须有固定宽度，实际 " + actionTh.attrs,
-  );
-  expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度（按钮文案变化不抖）");
-  expect(busy.includes("min-w-14"), "结果出现后操作列按钮最小宽度不得丢失");
-});
-
-check("W8 t03：TableColumn 形态固定布局——列宽与操作列在两个状态下完全一致", async () => {
+check("W8 t03：固定布局——结果出现/按钮文案变化时列宽、结果槽位、操作列不变", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
   const { ResultCell } = await load("/src/components/ui/table.tsx");
   const renderState = (hasResult, pending) =>
@@ -1361,10 +1205,32 @@ check("W8 t03：TableColumn 形态固定布局——列宽与操作列在两个�
     "结果列必须是固定两行槽位，实际 " + idleSlot,
   );
   expect(idleSlot === resultSlotClass(busy), "结果出现前后槽位 class 必须一致");
+  expect(
+    (idle.match(/data-slot="result-cell"/g) ?? []).length === 1 &&
+      idle.includes("block truncate text-2xs"),
+    "没有结果时也必须渲染第二行占位，行高不塌缩",
+  );
   const actionTh = lastHeader(idle);
   expect(actionTh.body.includes("操作"), "操作列必须是最后一列");
   expect(/(?:lg:)?sticky/.test(actionTh.attrs) && actionTh.attrs.includes("right-0"), "操作列必须 sticky right-0");
-  expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度");
+  expect(
+    actionTh.attrs.includes('style="width:9.75rem"'),
+    "操作列必须有固定宽度，实际 " + actionTh.attrs,
+  );
+  expect(idle.includes("min-w-14"), "固定布局操作列的按钮必须有固定最小宽度（按钮文案变化不抖）");
+  expect(busy.includes("min-w-14"), "结果出现后操作列按钮最小宽度不得丢失");
+  expect(
+    /<table[^>]*class="[^"]*table-fixed/.test(
+      render(
+        createElement(DataTable, {
+          columns: [{ key: "name", label: "名称", cell: (row) => row.name }],
+          data: [{ id: "a", name: "alpha" }],
+          emptyText: "暂无",
+        }),
+      ),
+    ) === false,
+    "未声明 layout=fixed 的 DataTable 必须保持原布局（不改变其它页面）",
+  );
 });
 
 check(
@@ -1586,7 +1452,7 @@ check(
   "行色：行级 rowTone——冷却微黄、关闭微灰，TR 同步 --row-bg 供冻结列着色",
   async () => {
     const { DataTable } = await load("/src/components/data-table.tsx");
-    const columns = [{ accessorKey: "name", header: "名称" }];
+    const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
     const html = render(
       createElement(DataTable, {
         columns,
@@ -1615,7 +1481,7 @@ check(
 
 check("置尾：DataTable 客户端默认（未排序）视图支持 closedLast 置尾", async () => {
   const { DataTable } = await load("/src/components/data-table.tsx");
-  const columns = [{ accessorKey: "name", header: "名称" }];
+  const columns = [{ key: "name", label: "名称", cell: (row) => row.name }];
   const html = render(
     createElement(DataTable, {
       columns,
@@ -1847,8 +1713,11 @@ check(
 
 check("连接密钥：状态列只表达启停 → 删除重复状态列；关闭行微灰", () => {
   const text = read("src/pages/client_keys.tsx");
+  // 列定义只有 TableColumn 一种形态：只看 columns 数组（筛选标签也用 key: "status"，不能误判）。
+  const columnsStart = text.indexOf("const columns: TableColumn<");
+  const columns = text.slice(columnsStart, text.indexOf("\n  ];", columnsStart));
   expect(
-    !text.includes('accessorKey: "status"'),
+    columnsStart > -1 && !columns.includes('key: "status"') && !columns.includes('label: "状态"'),
     "连接密钥状态列只表达启停（启用/关闭徽标与操作列启停按钮重复），必须删除（user story 40）",
   );
   expect(
@@ -1859,11 +1728,13 @@ check("连接密钥：状态列只表达启停 → 删除重复状态列；关�
 
 check("用户管理：状态列删除（与操作列启停重复）——状态由行底色 + 操作文案表达", () => {
   const text = read("src/components/users/users-panel.tsx");
+  // 列定义只有 TableColumn 一种形态：只看 columns 数组（筛选标签也用 key: "status"，不能误判）。
+  const columnsStart = text.indexOf("const columns: TableColumn<");
+  const columns = text.slice(columnsStart, text.indexOf("\n  ];", columnsStart));
   expect(
-    !text.includes('accessorKey: "status"'),
-    "用户表不得保留状态列（与操作列启停按钮重复；spec C11）",
+    columnsStart > -1 && !columns.includes('key: "status"') && !columns.includes('label: "状态"'),
+    "用户表不得保留状态列（与操作列启停按钮重复；spec C11）；列设置菜单里也不得再有「状态」项",
   );
-  expect(!text.includes('status: "状态"'), "列设置菜单里不得再有「状态」项（列已删）");
   // 关闭用户默认置尾由服务端做（页面只把默认排序 null 交给服务端）：行为由 list-url-state /
   // table-server 的单测覆盖，这里不再跟 useListUrlState( / serverSortParam(sort) 的实现形状。
   expect(
@@ -1886,7 +1757,7 @@ check("用户管理：状态列删除（与操作列启停重复）——状态�
 
 check("上游渠道：状态列已下线（与操作列启停重复），状态由行底色 + 操作文案 + 名称徽标表达", () => {
   const text = read("src/pages/upstreams.tsx");
-  expect(!text.includes('accessorKey: "enabled"'), "上游渠道表不得有状态列");
+  expect(!text.includes('key: "enabled"'), "上游渠道表不得有状态列");
   expect(
     text.includes("rowTone={upstreamRowTone}"),
     "上游渠道表必须传 rowTone={upstreamRowTone}（关闭行微灰）",
@@ -1911,7 +1782,7 @@ check("上游渠道：server 分页模式由服务端置尾，页面不再分区
 check("上游详情模型表：重复状态列删除，行色与置尾复用模型可用性语义", () => {
   const text = read("src/components/upstreams/models-panel.tsx");
   expect(
-    !text.includes('accessorKey: "enabled"'),
+    !text.includes('key: "enabled"'),
     "上游详情模型表状态列只表达启停（enabled 徽标与操作列启停按钮重复），必须删除",
   );
   expect(
@@ -2660,9 +2531,9 @@ check(
     const columns = read("src/components/logs/columns.tsx");
     includesAll(columns, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
     for (const source of [page, columns]) {
-      expect(!source.includes('id: "attempts"'), "独立尝试列必须删除");
-      expect(!source.includes('header: "尝试"'), "不得再有「尝试」表头");
-      expect(!source.includes('attempts: "尝试"'), "列设置不得再有尝试列展示名");
+      // 列定义只有 TableColumn 一种形态：列 id 写 key，表头与列设置展示名同源写 label。
+      expect(!source.includes('key: "attempts"'), "独立尝试列必须删除");
+      expect(!source.includes('label: "尝试"'), "不得再有「尝试」表头（列设置展示名同源）");
       expect(!source.includes("请求模型未记录"), "requested_model 缺失不得回退到占位文案");
     }
     const drawer = read("src/components/logs/log-detail-drawer.tsx");
@@ -4411,7 +4282,12 @@ check("接线：两处模型表同一参数列口径，旧的堆叠摘要下线"
     "旧的堆叠摘要函数必须下线（否则两套口径并存）",
   );
   expect(models.includes('label: "参数"'), "模型管理页参数列表头必须是「参数」");
-  expect(panel.includes('header: "参数"'), "上游详情模型表参数列表头必须是「参数」");
+  const paramsStart = panel.indexOf('key: "params"');
+  const paramsColumn = panel.slice(paramsStart, panel.indexOf('key: "', paramsStart + 1));
+  expect(
+    paramsStart > -1 && paramsColumn.includes('label: "参数"'),
+    "上游详情模型表参数列表头必须是「参数」",
+  );
 });
 
 // ---------- 11b. 公开模型策略列（W8 票06）：只留徽章，长解释进 hover ----------

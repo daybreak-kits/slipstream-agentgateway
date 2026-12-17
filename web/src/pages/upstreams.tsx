@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
@@ -23,7 +22,11 @@ import { formatDateTime, useTimezone } from "@/lib/time";
 import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
-import { ACTION_COLUMN_SIZING_CLASS, type TableRowTone } from "@/lib/table-columns";
+import {
+  ACTION_COLUMN_SIZING_CLASS,
+  type TableColumn,
+  type TableRowTone,
+} from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import {
@@ -214,42 +217,44 @@ export function UpstreamsPage() {
   const noMatch = total === 0 && filtered;
 
   /** DataTable 列定义：对齐镜像走 meta.className（头身同用）；操作列冻结走 sticky right-0（四期 §2）。 */
-  const columns: ColumnDef<UpstreamRow, unknown>[] = [
+  const columns: TableColumn<UpstreamRow>[] = [
     {
-      id: "select",
-      enableSorting: false,
+      key: "select",
+      label: "选择",
       // W8 t03：固定布局下各列宽度写进列定义（body 宽 0 不参与分配），名称列吸收剩余宽度。
-      meta: { hideable: false, width: "2.5rem" },
-      header: () => (
+      hideable: false,
+      width: "2.5rem",
+      // 勾选列表头是个控件节点（不是文字），label 只作列设置菜单的备用名，这一列不进菜单。
+      header: (
         <Checkbox
           checked={allSelected ? true : someSelected ? "indeterminate" : false}
           onCheckedChange={() => toggleAll()}
           aria-label="全选当前页"
         />
       ),
-      cell: ({ row }) => (
+      cell: (row) => (
         // 阻止冒泡到行点击（整行进入编辑），勾选框只管选择。
         <span className="block" onClick={(event) => event.stopPropagation()}>
           <Checkbox
-            checked={selected.has(row.original.id)}
-            onCheckedChange={() => toggleRow(row.original.id)}
-            aria-label={"选择 " + row.original.name}
+            checked={selected.has(row.id)}
+            onCheckedChange={() => toggleRow(row.id)}
+            aria-label={"选择 " + row.name}
           />
         </span>
       ),
     },
     {
-      id: "name",
-      accessorKey: "name",
-      header: "上游标志",
-      enableSorting: false,
+      key: "name",
+      label: "上游标志",
       // 上游标志是标识列（唯一 + 详情链接），在最左但不冻结（维护者 2026-12-15 裁定）；
       // 13rem + 不换行——open-bigmodel-cn 这类长标志必须整行显示，不能折成两行
       //（维护者 2026-12-06 批注）。13rem 现在是窄屏上限（§3.3 取消列宽声明下限）：
       // 宽屏随内容变宽，窄屏超出上限才省略，全文走 hover-info 看全。
-      meta: { identifier: true, width: "13rem", className: "whitespace-nowrap" },
-      cell: ({ row }) => {
-        const item = row.original;
+      identifier: true,
+      width: "13rem",
+      className: "whitespace-nowrap",
+      cell: (row) => {
+        const item = row;
         return (
           <div>
             <div className="flex items-center gap-2">
@@ -275,13 +280,11 @@ export function UpstreamsPage() {
     },
     {
       // W7 t04（US 11/50）：上游别名仅展示、可为空；与标志（name）在列表/详情/搜索口径一致。
-      id: "alias",
-      accessorKey: "alias",
-      header: "上游别名",
-      enableSorting: false,
-      meta: { width: "5rem" },
-      cell: ({ row }) => {
-        const alias = (row.original.alias ?? "").trim();
+      key: "alias",
+      label: "上游别名",
+      width: "5rem",
+      cell: (row) => {
+        const alias = (row.alias ?? "").trim();
         return alias === "" ? (
           <span className="text-faint">-</span>
         ) : (
@@ -290,30 +293,25 @@ export function UpstreamsPage() {
       },
     },
     {
-      id: "type",
-      accessorKey: "api_style",
-      header: "类型",
-      enableSorting: false,
+      key: "type",
+      label: "类型",
       // 维护者 2026-12-06 批注：类型只是分类标签，不需要固定 8rem，也不要被全称标签撑宽——
       // 列表里用短标签（shared.API_STYLE_SHORT，表单/详情仍用全称），列宽复用操作列的
       // max-content 口径（w-[1%] + 不换行），剩余宽度让给标识列。
-      meta: { className: ACTION_COLUMN_SIZING_CLASS },
-      cell: ({ row }) => {
+      className: ACTION_COLUMN_SIZING_CLASS,
+      cell: (row) => {
         const label =
-          API_STYLE_SHORT[row.original.api_style] ??
-          API_STYLE_LABELS[row.original.api_style] ??
-          row.original.api_style;
+          API_STYLE_SHORT[row.api_style] ?? API_STYLE_LABELS[row.api_style] ?? row.api_style;
         return <Badge tone="info">{label}</Badge>;
       },
     },
     {
-      id: "keyCount",
-      accessorKey: "key_count",
-      header: "密钥数",
-      enableSorting: false,
-      meta: { numeric: true, width: "11rem" },
-      cell: ({ row }) => {
-        const keyCount = row.original.key_count ?? 0;
+      key: "keyCount",
+      label: "密钥数",
+      numeric: true,
+      width: "11rem",
+      cell: (row) => {
+        const keyCount = row.key_count ?? 0;
         if (keyCount > 0) return <span className="tnum text-2sm">{fmtInt(keyCount)}</span>;
         // 旧库未迁移：密钥仍在退役列 api_key_enc，读取路径不再回退伪造「默认密钥」行（item 7）。
         // 警告收进同一行 + title：两行式表格行高必须保持 52（W10 票67），不能把说明撑成第三行。
@@ -331,22 +329,20 @@ export function UpstreamsPage() {
       },
     },
     {
-      id: "modelCount",
-      accessorKey: "model_count",
-      header: "模型数",
-      enableSorting: false,
-      meta: { numeric: true, width: "4.5rem" },
+      key: "modelCount",
+      label: "模型数",
+      numeric: true,
+      width: "4.5rem",
       // 缺值显示「-」，不把未返回的模型数渲染成 0（规范 9.3）。
-      cell: ({ row }) => <span className="tnum text-2sm">{fmtInt(row.original.model_count)}</span>,
+      cell: (row) => <span className="tnum text-2sm">{fmtInt(row.model_count)}</span>,
     },
     {
-      id: "probe",
-      header: "最近探测",
-      enableSorting: false,
-      meta: { width: "10rem" },
+      key: "probe",
+      label: "最近探测",
+      width: "10rem",
       // W8 t03：无探测/有探测共用固定两行槽位——最近探测出现时行高与列宽不变。
-      cell: ({ row }) => {
-        const probe = row.original.last_probe;
+      cell: (row) => {
+        const probe = row.last_probe;
         if (!probe) return <ResultCell primary={<span className="text-faint">-</span>} />;
         const probeStatus = probeStatusView(probe.status);
         return (
@@ -364,18 +360,15 @@ export function UpstreamsPage() {
       },
     },
     {
-      id: "actions",
-      header: "操作",
-      enableSorting: false,
-      meta: {
-        // 操作列 = 最后一列 + 尾部冻结（规范 7.7 与 DESIGN.md 第 10 节 / W5 D1）：align/sticky 由 lib/table-columns
-        // 统一给 th 与 td 上类（不透明底 + 左分割阴影 + 行悬浮同步），窄屏横向滚动时仍可见。
-        hideable: false,
-        sticky: "right",
-        // W9：不估算固定列宽——auto 布局按真实按钮组内容 max-content 收缩。
-      },
-      cell: ({ row }) => {
-        const item = row.original;
+      key: "actions",
+      label: "操作",
+      // 操作列 = 最后一列 + 尾部冻结（规范 7.7 与 DESIGN.md 第 10 节 / W5 D1）：align/sticky 由 lib/table-columns
+      // 统一给 th 与 td 上类（不透明底 + 左分割阴影 + 行悬浮同步），窄屏横向滚动时仍可见。
+      hideable: false,
+      sticky: "right",
+      // W9：不估算固定列宽——auto 布局按真实按钮组内容 max-content 收缩。
+      cell: (row) => {
+        const item = row;
         // 阻止冒泡到行点击：按钮动作不触发整行进入编辑。
         return (
           <div className="flex gap-1" onClick={(event) => event.stopPropagation()}>

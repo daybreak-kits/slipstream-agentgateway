@@ -33,9 +33,23 @@ vi.mock("@/components/ui/table", async (importOriginal) => {
 interface Row {
   id: string;
   name: string;
+  /** 密钥数：列设置用例的第二列用；其它用例的数据里没有这个字段。 */
+  keyCount?: number;
 }
 
-const columns = [{ accessorKey: "name", header: "名称" }];
+/**
+ * 页面列一律写 TableColumn（维护者 2026-12-16 裁定：DataTable 不再对外适配 TanStack 的
+ * ColumnDef）：key = 列 id、label = 表头文案、cell 收到行对象；原来能排的列补 sortable + sortValue。
+ */
+const columns: TableColumn<Row>[] = [
+  {
+    key: "name",
+    label: "名称",
+    cell: (row) => row.name,
+    sortable: true,
+    sortValue: (row) => row.name,
+  },
+];
 const Table = DataTable<Row>;
 
 /** SSR 渲染（node 环境没有 jsdom）：只验证首屏结构与文案，交互仍由页面冒烟覆盖。 */
@@ -192,8 +206,20 @@ describe("DataTable 服务端模式（票 52）", () => {
   it("服务端排序只在 sortableColumns 里的列上出现可点表头", () => {
     const html = render({
       columns: [
-        { accessorKey: "name", header: "名称" },
-        { accessorKey: "id", header: "编号" },
+        {
+          key: "name",
+          label: "名称",
+          cell: (row) => row.name,
+          sortable: true,
+          sortValue: (row) => row.name,
+        },
+        {
+          key: "id",
+          label: "编号",
+          cell: (row) => row.id,
+          sortable: true,
+          sortValue: (row) => row.id,
+        },
       ],
       data: [],
       paging: {
@@ -269,15 +295,23 @@ describe("行距档位（票 185 回归：迁走表格的表头从紧凑档 h-8 
 });
 
 describe("列设置存储键升版与默认隐藏列（票 92；2026-12-16 裁定不做旧键兼容）", () => {
-  const hideableColumns = [
-    { accessorKey: "name", header: "名称" },
+  const hideableColumns: TableColumn<Row>[] = [
     {
-      accessorKey: "keyCount",
-      header: "密钥数",
-      cell: (ctx: { getValue: () => unknown }) => `KEYCOUNT:${String(ctx.getValue())}`,
+      key: "name",
+      label: "名称",
+      cell: (row) => row.name,
+      sortable: true,
+      sortValue: (row) => row.name,
+    },
+    {
+      key: "keyCount",
+      label: "密钥数",
+      cell: (row) => `KEYCOUNT:${String(row.keyCount)}`,
+      sortable: true,
+      sortValue: (row) => row.keyCount ?? null,
     },
   ];
-  const data = [{ id: "r1", name: "上游甲", keyCount: 3 }];
+  const data: Row[] = [{ id: "r1", name: "上游甲", keyCount: 3 }];
 
   it("defaultHidden 的列默认不渲染，但仍出现在列设置菜单里（否则勾不回来）", () => {
     withStorage({}, () => {

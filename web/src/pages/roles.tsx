@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
@@ -23,6 +22,7 @@ import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib
 import { fmtInt } from "@/lib/format";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import type { RoleDefinition } from "@/lib/roles";
+import { type TableColumn } from "@/lib/table-columns";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
@@ -115,14 +115,17 @@ export function RolesTab({
     },
   });
 
-  const columns: ColumnDef<RoleDefinition, unknown>[] = [
+  const columns: TableColumn<RoleDefinition>[] = [
     {
-      accessorKey: "key",
-      header: "标识",
+      key: "key",
+      label: "标识",
       // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
-      meta: { identifier: true, width: "9rem" },
-      cell: (cell) => {
-        const key = cell.row.original.key;
+      identifier: true,
+      width: "9rem",
+      sortable: true,
+      sortValue: (row) => row.key,
+      cell: (row) => {
+        const key = row.key;
         // 窄屏这一列会被上限截断，全文走 hover-info 看全。
         return (
           <HoverInfo side="top" align="start" label={"角色标识 " + key} content={key}>
@@ -132,33 +135,40 @@ export function RolesTab({
       },
     },
     {
-      accessorKey: "name",
-      header: "名称",
-      cell: (cell) => (
+      key: "name",
+      label: "名称",
+      sortable: true,
+      sortValue: (row) => row.name,
+      cell: (row) => (
         <div className="min-w-0">
-          <div className="truncate font-medium text-title">{cell.row.original.name}</div>
-          {cell.row.original.description !== "" && (
-            <div className="truncate text-2xs text-faint">{cell.row.original.description}</div>
+          <div className="truncate font-medium text-title">{row.name}</div>
+          {row.description !== "" && (
+            <div className="truncate text-2xs text-faint">{row.description}</div>
           )}
         </div>
       ),
     },
     {
-      accessorKey: "builtin",
-      header: "类型",
-      cell: (cell) =>
-        cell.row.original.builtin ? (
+      key: "builtin",
+      label: "类型",
+      sortable: true,
+      // 原 accessor 取的是布尔值：排序取值转成 1/0（布尔不可比较）。
+      sortValue: (row) => Number(row.builtin),
+      cell: (row) =>
+        row.builtin ? (
           <Badge tone="primary">内置</Badge>
         ) : (
           <Badge tone="neutral">自定义</Badge>
         ),
     },
     {
-      accessorKey: "member_count",
-      header: "成员数",
-      meta: { numeric: true },
-      cell: (cell) => {
-        const role = cell.row.original;
+      key: "member_count",
+      label: "成员数",
+      numeric: true,
+      sortable: true,
+      sortValue: (row) => row.member_count,
+      cell: (row) => {
+        const role = row;
         if (!canBrowseUsers) return <span className="tnum">{fmtInt(role.member_count)}</span>;
         return (
           <Button
@@ -174,11 +184,11 @@ export function RolesTab({
       },
     },
     {
-      id: "permissions",
-      header: "权限数",
-      meta: { numeric: true },
-      cell: (cell) => {
-        const role = cell.row.original;
+      key: "permissions",
+      label: "权限数",
+      numeric: true,
+      cell: (row) => {
+        const role = row;
         return (
           <span className="tnum">
             {role.all_permissions ? "全部" : fmtInt(role.permissions.length)}
@@ -187,11 +197,11 @@ export function RolesTab({
       },
     },
     {
-      id: "actions",
-      header: "操作",
-      meta: { sticky: "right" },
-      cell: (cell) => {
-        const role = cell.row.original;
+      key: "actions",
+      label: "操作",
+      sticky: "right",
+      cell: (row) => {
+        const role = row;
         // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
         const removing = removeRole.isPending && removeRole.variables === role.id;
         return (

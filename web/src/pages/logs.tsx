@@ -5,11 +5,7 @@ import type { LatencyReportOut } from "@/generated/contract";
 
 import { DataTable } from "@/components/data-table";
 import { PageToolbar } from "@/components/governance/panel";
-import {
-  buildLogColumns,
-  LOG_COLUMN_LABELS,
-  LOG_DEFAULT_HIDDEN_COLUMNS,
-} from "@/components/logs/columns";
+import { buildLogColumns, LOG_DEFAULT_HIDDEN_COLUMNS } from "@/components/logs/columns";
 import { LogDetailDrawer } from "@/components/logs/log-detail-drawer";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import {
@@ -663,7 +659,6 @@ export function LogsPage() {
           emptyText="当前页没有记录"
           storageKey="slipstream.cols.logs"
           columnSettingsPortal="logs-column-settings"
-          columnLabels={LOG_COLUMN_LABELS}
           defaultHidden={LOG_DEFAULT_HIDDEN_COLUMNS}
           filterTags={<FilterTags tags={activeTags} onClearAll={reset} />}
           paging={{

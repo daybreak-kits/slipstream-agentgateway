@@ -1,11 +1,11 @@
-import { createElement, Fragment, type ReactNode } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DataTable } from "@/components/data-table";
 import type { LogRow } from "@/components/logs/types";
-import { LOG_COLUMN_LABELS, buildLogColumns } from "@/components/logs/columns";
+import { buildLogColumns } from "@/components/logs/columns";
 
 /** 一行金额非整分的日志：charge 13450 micro（$0.01345）、cost 10000 micro（$0.01）。 */
 const ROW: LogRow = {
@@ -70,13 +70,10 @@ function columns() {
 
 /** 只渲染某一列的单元格（表格其余列与页面无关）。 */
 function renderCell(id: string, overrides: Partial<LogRow> = {}): string {
-  const column = columns().find((item) => item.id === id);
+  const column = columns().find((item) => item.key === id);
   if (!column) throw new Error("列 " + id + " 不存在");
-  const template = column.cell;
-  if (typeof template !== "function") throw new Error("列 " + id + " 没有自定义单元格");
-  const render = template as unknown as (ctx: { row: { original: LogRow } }) => ReactNode;
   return renderToStaticMarkup(
-    createElement(Fragment, null, render({ row: { original: { ...ROW, ...overrides } } })),
+    createElement(Fragment, null, column.cell({ ...ROW, ...overrides })),
   );
 }
 
@@ -104,7 +101,6 @@ function renderTable(hidden: string[] = DEFAULT_HIDDEN): string {
       columns: columns(),
       data: [ROW],
       storageKey: "slipstream.cols.logs",
-      columnLabels: LOG_COLUMN_LABELS,
       defaultHidden: hidden,
       paging: {
         mode: "server" as const,
@@ -120,8 +116,8 @@ function renderTable(hidden: string[] = DEFAULT_HIDDEN): string {
 
 describe("日志表格列（W11 票 79 / W13 票 102）", () => {
   it("列顺序按交底 9.2：日期时间、模型、用户、耗时、费用、操作，且登记列设置标签", () => {
-    expect(LOG_COLUMN_LABELS.throughput).toBe("输出速度");
-    expect(columns().map((column) => column.id)).toEqual([
+    expect(columns().find((column) => column.key === "throughput")?.label).toBe("输出速度");
+    expect(columns().map((column) => column.key)).toEqual([
       "datetime",
       "model",
       "user",
@@ -135,8 +131,8 @@ describe("日志表格列（W11 票 79 / W13 票 102）", () => {
   });
 
   it("标识列（日期时间）在最左并用 identifier 标记（不冻结），宽度走 token 档", () => {
-    const datetime = columns().find((column) => column.id === "datetime");
-    expect(datetime?.meta).toMatchObject({ identifier: true, width: "11rem" });
+    const datetime = columns().find((column) => column.key === "datetime");
+    expect(datetime).toMatchObject({ identifier: true, width: "11rem" });
   });
 
   it("输出速度按 42.3 t/s 显示，无值回占位符", () => {
@@ -223,14 +219,13 @@ describe("长标识符列宽自适应（W16 票 161）", () => {
 describe("单次失败也能打开路由链（票 175 回归）", () => {
   /** 模型格里的路由链 popover 走 useQuery，SSR 渲染要补 QueryClientProvider。 */
   function renderModelCell(overrides: Partial<LogRow>): string {
-    const column = columns().find((item) => item.id === "model");
-    if (!column || typeof column.cell !== "function") throw new Error("模型列不存在");
-    const render = column.cell as unknown as (ctx: { row: { original: LogRow } }) => ReactNode;
+    const column = columns().find((item) => item.key === "model");
+    if (!column) throw new Error("模型列不存在");
     return renderToStaticMarkup(
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        render({ row: { original: { ...ROW, ...overrides } } }),
+        column.cell({ ...ROW, ...overrides }),
       ),
     );
   }
@@ -300,10 +295,9 @@ describe("行操作在窄屏收成图标（规范 7.11 / 14.2，票 163）", () 
 
 describe("窄屏不塌列（W16 票 176 复核）", () => {
   // auto 布局下用户列会塌到 42px，16 字的 ID 逐字换行，375 与 768 每行 377px（50 行 19030px）。
-  // 给列一个声明下限（meta.width → minWidth），让 ID 两行内读完；宽屏仍按内容自适应。
+  // 给列一个声明下限（列定义上的 width），让 ID 两行内读完；宽屏仍按内容自适应。
   it("用户列有声明宽度下限，窄屏不会被压成逐字换行", () => {
-    const column = columns().find((item) => item.id === "user");
-    const width = (column?.meta as { width?: string } | undefined)?.width;
-    expect(width, "用户列缺少 meta.width，窄屏会被压到 min-content").toBe("7rem");
+    const column = columns().find((item) => item.key === "user");
+    expect(column?.width, "用户列缺少声明宽度，窄屏会被压成 min-content").toBe("7rem");
   });
 });

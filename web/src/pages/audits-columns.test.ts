@@ -1,8 +1,7 @@
-import type { ColumnDef } from "@tanstack/react-table";
-import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { type TableColumn } from "@/lib/table-columns";
 import { auditColumns } from "@/pages/audits";
 import type { AuditLog } from "@/types";
 
@@ -30,27 +29,26 @@ function makeRow(overrides: Partial<AuditLog> = {}): AuditLog {
   };
 }
 
-function column(header: string): ColumnDef<AuditLog, unknown> {
+/** 列按 label（列设置菜单里的名字）取；表头文案与列 id 都由列定义自己带。 */
+function column(label: string): TableColumn<AuditLog> {
   const found = auditColumns({ timezone: "local", openDetail: () => {} }).find(
-    (item) => item.header === header,
+    (item) => item.label === label,
   );
-  if (!found) throw new Error("没有这一列：" + header);
+  if (!found) throw new Error("没有这一列：" + label);
   return found;
 }
 
-function renderCell(header: string, row: AuditLog): string {
-  const cell = column(header).cell as unknown as (ctx: {
-    row: { original: AuditLog };
-  }) => ReactElement | null;
-  return renderToStaticMarkup(cell({ row: { original: row } }));
+/** 单元格渲染：列定义直接吃行对象（不再是 TanStack 的 cell context）。 */
+function renderCell(label: string, row: AuditLog): string {
+  return renderToStaticMarkup(column(label).cell(row));
 }
 
 describe("票 160：审计表的列可读", () => {
   it("不再有详情摘要列：原始 JSON 只留在详情抽屉里", () => {
-    const headers = auditColumns({ timezone: "local", openDetail: () => {} }).map(
-      (item) => item.header,
+    const labels = auditColumns({ timezone: "local", openDetail: () => {} }).map(
+      (item) => item.label,
     );
-    expect(headers).not.toContain("详情摘要");
+    expect(labels).not.toContain("详情摘要");
   });
 
   it("动作列显示中文名，原始动作值挂在 title 上", () => {

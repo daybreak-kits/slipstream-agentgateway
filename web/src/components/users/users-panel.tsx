@@ -1,5 +1,4 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/data-table";
@@ -21,7 +20,7 @@ import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/li
 import { reportBatchResult } from "@/lib/save-feedback/batch";
 import { usePermissions } from "@/lib/permissions";
 import { serverSortParam } from "@/lib/table-server";
-import type { TableRowTone } from "@/lib/table-columns";
+import type { TableColumn, TableRowTone } from "@/lib/table-columns";
 import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -80,17 +79,6 @@ const ALL_ROLE_OPTION = { value: SELECT_ALL_VALUE, label: "全部角色" };
 function userRowTone(user: UserTreeNode): TableRowTone | undefined {
   return user.status === "active" ? undefined : "neutral";
 }
-
-const COLUMN_LABELS: Record<string, string> = {
-  select: "选择",
-  user: "用户名称",
-  username: "登录帐户",
-  role: "角色",
-  balance_micro: "余额",
-  keys: "密钥数",
-  parent: "层级",
-  actions: "操作",
-};
 
 interface UsersPanelProps {
   /** 作用域内全部用户（后端树序） */
@@ -494,65 +482,67 @@ export function UsersPanel({
 
   // 勾选列（票 154）：冻结只给标识列与操作列，勾选列不冻结、不进列设置；
   // 已删除的行留空（不可再操作），表头是全选当前视图里可选的行。
-  const selectColumn: ColumnDef<UserTreeNode, unknown> = {
-    id: "select",
-    enableSorting: false,
-    meta: { hideable: false, width: "2.5rem" },
-    header: () => (
+  const selectColumn: TableColumn<UserTreeNode> = {
+    key: "select",
+    label: "选择",
+    hideable: false,
+    width: "2.5rem",
+    header: (
       <Checkbox
         checked={allSelected ? true : someSelected ? "indeterminate" : false}
         onCheckedChange={() => toggleAll()}
         aria-label="全选当前列表"
       />
     ),
-    cell: ({ row }) =>
-      row.original.status === "deleted" ? null : (
+    cell: (row) =>
+      row.status === "deleted" ? null : (
         <Checkbox
-          checked={selected.has(row.original.id)}
-          onCheckedChange={() => toggleRow(row.original.id)}
-          aria-label={"选择 " + row.original.name}
+          checked={selected.has(row.id)}
+          onCheckedChange={() => toggleRow(row.id)}
+          aria-label={"选择 " + row.name}
         />
       ),
   };
 
-  const columns: ColumnDef<UserTreeNode, unknown>[] = [
+  const columns: TableColumn<UserTreeNode>[] = [
     ...(canUpdate || canDelete ? [selectColumn] : []),
     {
-      id: "user",
-      header: "用户名称",
+      key: "user",
+      label: "用户名称",
       // 标识列在最左但不冻结（维护者 2026-12-15 裁定取消左冻结）：横向滚动时随表格走。
-      meta: { identifier: true, width: "13rem" },
-      accessorFn: (row) => row.name,
-      cell: (cell) =>
-        renderName(
-          cell.row.original,
-          view === "tree" ? treeLevel.get(cell.row.original.id) : undefined,
-        ),
+      identifier: true,
+      width: "13rem",
+      sortable: true,
+      sortValue: (row) => row.name,
+      cell: (row) =>
+        renderName(row, view === "tree" ? treeLevel.get(row.id) : undefined),
     },
     {
-      accessorKey: "username",
-      header: "登录帐户",
-      cell: (cell) => (
-        <span className="font-mono text-2sm text-muted-foreground">
-          {cell.row.original.username}
-        </span>
+      key: "username",
+      label: "登录帐户",
+      sortable: true,
+      sortValue: (row) => row.username,
+      cell: (row) => (
+        <span className="font-mono text-2sm text-muted-foreground">{row.username}</span>
       ),
     },
     {
-      accessorKey: "role",
-      header: "角色",
-      cell: (cell) => (
-        <span className="text-2sm">
-          {roleName.get(cell.row.original.role) ?? cell.row.original.role}
-        </span>
+      key: "role",
+      label: "角色",
+      sortable: true,
+      sortValue: (row) => row.role,
+      cell: (row) => (
+        <span className="text-2sm">{roleName.get(row.role) ?? row.role}</span>
       ),
     },
     {
-      accessorKey: "balance_micro",
-      header: "余额",
-      meta: { numeric: true },
-      cell: (cell) => {
-        const user = cell.row.original;
+      key: "balance_micro",
+      label: "余额",
+      numeric: true,
+      sortable: true,
+      sortValue: (row) => row.balance_micro,
+      cell: (row) => {
+        const user = row;
         const shortage = user.status !== "deleted" && isBalanceInsufficient(user.balance_micro);
         return (
           <div className="flex items-center justify-end gap-1.5">
@@ -563,27 +553,27 @@ export function UsersPanel({
       },
     },
     {
-      id: "keys",
-      header: "密钥数",
-      meta: { numeric: true },
+      key: "keys",
+      label: "密钥数",
+      numeric: true,
       // 缺值显示「-」而不是 0（规范 9.3）：同表的层级列同样以「-」表示缺失。
-      cell: (cell) => <span className="tnum text-2sm">{fmtInt(cell.row.original.key_count)}</span>,
+      cell: (row) => <span className="tnum text-2sm">{fmtInt(row.key_count)}</span>,
     },
     {
-      id: "parent",
-      header: "层级",
-      cell: (cell) => {
-        const parentId = cell.row.original.parent_user_id;
+      key: "parent",
+      label: "层级",
+      cell: (row) => {
+        const parentId = row.parent_user_id;
         const parent = parentId === null ? undefined : byId.get(parentId);
         return <span className="text-2sm text-muted-foreground">{parent?.name ?? "-"}</span>;
       },
     },
     {
-      id: "actions",
-      header: "操作",
-      meta: { sticky: "right" },
-      cell: (cell) => {
-        const user = cell.row.original;
+      key: "actions",
+      label: "操作",
+      sticky: "right",
+      cell: (row) => {
+        const user = row;
         if (user.status === "deleted") return <span className="text-2xs text-faint">已删除</span>;
         const isRoot = rootIds.includes(user.id);
         const isSelf = me?.id === user.id;
@@ -899,7 +889,6 @@ export function UsersPanel({
             />
           }
           storageKey="slipstream.cols.users"
-          columnLabels={COLUMN_LABELS}
           rowTone={userRowTone}
           paging={
             isList

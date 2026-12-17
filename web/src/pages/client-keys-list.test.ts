@@ -46,7 +46,13 @@ describe("连接密钥列表对齐（票 93）", () => {
   });
 
   it("标识列在最左并用 identifier 标记（不冻结）；服务端搜索不再用无效的 filterPlaceholder", () => {
-    expect(source).toContain('meta: { width: "9rem", identifier: true }');
+    // 列布局元数据摊平到列定义上（TableColumn），不再有 meta 包装；两处都必须落在名称列里。
+    const columnsStart = source.indexOf("TableColumn<");
+    const nameStart = source.indexOf('key: "name"', columnsStart);
+    const nameColumn = source.slice(nameStart, source.indexOf('key: "', nameStart + 1));
+    expect(nameStart).toBeGreaterThan(-1);
+    expect(nameColumn).toContain('width: "9rem"');
+    expect(nameColumn).toContain("identifier: true");
     expect(source).not.toContain("filterPlaceholder");
   });
 });

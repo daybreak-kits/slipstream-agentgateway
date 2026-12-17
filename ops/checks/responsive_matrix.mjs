@@ -1622,6 +1622,54 @@ async function assertClientKeysRollout(page, width, fixtures) {
   return "默认视图关闭密钥置尾；名称升序后关闭密钥回到字典序位置（尊重排序），三态图标随点击切换";
 }
 
+/**
+ * 2026-12-16 列定义统一回归：页面列一律写 TableColumn 之后，DataTable 给列挂的 accessor 必须是
+ * 标量（sortValue）。返回整行对象会让该列退出 TanStack 全局筛选（搜索框变成死控件），也会让
+ * 字符串列首次点击排序变成降序。这两条在真实浏览器里钉住：用户树视图的客户端筛选与首次排序方向。
+ * 只在 ≥1024 断言：更窄的档位工具条会把筛选收进「筛选（N）」开关，输入框不在首屏。
+ */
+async function assertUsersClientFilter(page, width, fixtures) {
+  await ensureRolloutSeeded(page, fixtures);
+  await goto(page, "/users");
+  const input = page.getByPlaceholder("筛选用户名称 / 登录帐户");
+  if (!(await visible(input))) {
+    const tree = page.getByRole("button", { name: /树/ });
+    if (await visible(tree)) await tree.click();
+  }
+  await input.waitFor({ state: "visible", timeout: 10_000 });
+  const body = page.locator('[data-testid="data-table-body"]');
+  const before = await body.locator("tr").count();
+  assert(before > 1, width + " 用户树视图行数不足，无法验证筛选（" + before + " 行）");
+  const keyword = fixtures.rollout.closedUsername;
+  await input.fill(keyword);
+  await page.waitForTimeout(300);
+  const after = await body.locator("tr").count();
+  assert(
+    after >= 1 && after < before,
+    width + " 客户端筛选没有按列值过滤：输入 " + keyword + " 前后行数 " + before + " → " + after,
+  );
+  const firstRow = await body.locator("tr").first().innerText();
+  assert(
+    firstRow.includes(keyword),
+    width + " 筛选后首行不含关键词 " + keyword + "：" + firstRow.slice(0, 120),
+  );
+  await input.fill("");
+  await page.waitForTimeout(300);
+  const restored = await body.locator("tr").count();
+  assert(restored === before, width + " 清空筛选后行数没有恢复：" + before + " → " + restored);
+  // 首次点击字符串列必须是升序：accessor 返回整行对象时 TanStack 的 getAutoSortDir 会判成降序。
+  // 用 DOM 派发点击：表头可能被尾部冻结的操作列表头盖住，命中测试不在这条用例的验证范围里。
+  const header = page.locator("th", { hasText: "用户名称" }).first();
+  await header.evaluate((node) => node.click());
+  await page.waitForTimeout(300);
+  const ariaSort = await page.locator("th", { hasText: "用户名称" }).first().getAttribute("aria-sort");
+  assert(
+    ariaSort === "ascending",
+    width + " 用户名称列首次点击必须是升序（aria-sort=ascending），实际 " + ariaSort,
+  );
+  return "客户端筛选按列值过滤（" + before + " → " + after + " 行，清空恢复），用户名称首次点击升序";
+}
+
 /** W6 ticket 11：用户表列表视图——关闭用户置尾（树视图不参与置尾，由源码契约钉住）。 */
 async function assertUsersRollout(page, width, fixtures) {
   await ensureRolloutSeeded(page, fixtures);
@@ -2993,6 +3041,11 @@ async function main() {
       // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
       await test("logs.mobile." + label, label + " 日志表横滚 + 可见数据列 + 窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
         assertLogsNarrowHeight(page, width, height));
+      // 2026-12-16 列定义统一回归：客户端筛选按列值过滤 + 字符串列首次点击升序。
+      if (width >= 1024) {
+        await test("users.client-filter." + label, label + " 用户树视图客户端筛选按列值过滤 + 首次点击升序（列定义统一回归）", () =>
+          assertUsersClientFilter(page, width, fixtures));
+      }
       // 票 177：看板窄屏（375/768）——8 个分位数字、页头动作、热力图读得清。
       if (width === 375 || width === 768) {
         await test("dashboard.narrow." + label, label + " 看板窄屏：分位数字完整可读、页头动作与热力图不出屏", () =>

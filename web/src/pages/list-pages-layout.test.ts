@@ -14,6 +14,14 @@ import { describe, expect, it } from "vitest";
  */
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), "utf8");
 
+/** 取某一列的源码片段：从列定义声明起找它的 key，到下一列的 key 为止（列定义只有 TableColumn 一种形态）。 */
+function columnSource(text: string, key: string): string {
+  const start = text.indexOf(`key: "${key}"`, text.indexOf("TableColumn<"));
+  if (start < 0) return "";
+  const end = text.indexOf('key: "', start + 1);
+  return text.slice(start, end < 0 ? text.length : end);
+}
+
 /** 取出一个 JSX 元素（含自闭合标签）的源码片段。 */
 function jsxElements(text: string, tag: string): string[] {
   const out: string[] = [];
@@ -202,8 +210,8 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
   });
 
   it("上游标志是左冻结的标识列：sticky left + 宽度下限 13rem + 不换行（长名不折两行）", () => {
-    const nameStart = text.indexOf('id: "name"');
-    const aliasStart = text.indexOf('id: "alias"');
+    const nameStart = text.indexOf('key: "name"');
+    const aliasStart = text.indexOf('key: "alias"');
     expect(nameStart).toBeGreaterThan(-1);
     expect(aliasStart).toBeGreaterThan(nameStart);
     const nameColumn = text.slice(nameStart, aliasStart);
@@ -211,20 +219,20 @@ describe("票 92：列表公共件在上游渠道列表落地（规范 6.7 / 8.2
     expect(nameColumn).toContain('width: "13rem"');
     expect(nameColumn).toContain("whitespace-nowrap");
     // 选择列在标识列左边，操作列仍是最右的冻结列（照现状顺序）。
-    expect(text.indexOf('id: "select"')).toBeLessThan(nameStart);
-    expect(text.indexOf('id: "actions"')).toBeGreaterThan(aliasStart);
+    expect(text.indexOf('key: "select"')).toBeLessThan(nameStart);
+    expect(text.indexOf('key: "actions"')).toBeGreaterThan(aliasStart);
     expect(text).toContain('sticky: "right"');
   });
 
   it("类型列按内容宽度收缩，不再占固定 8rem（维护者批注）", () => {
-    const typeStart = text.indexOf('id: "type"');
-    const keyCountStart = text.indexOf('id: "keyCount"');
+    const typeStart = text.indexOf('key: "type"');
+    const keyCountStart = text.indexOf('key: "keyCount"');
     expect(typeStart).toBeGreaterThan(-1);
     const typeColumn = text.slice(typeStart, keyCountStart);
     expect(typeColumn).not.toContain('width: "8rem"');
     expect(typeColumn).toContain("ACTION_COLUMN_SIZING_CLASS");
     // 全称标签（Anthropic Messages）会撑到约 150px；列表用 shared.API_STYLE_SHORT 短名（Anthropic）后约 92-100px。
-    expect(typeColumn).toMatch(/API_STYLE_SHORT\[row\.original\.api_style\]/);
+    expect(typeColumn).toMatch(/API_STYLE_SHORT\[row\.api_style\]/);
   });
 
   it("默认露出 7 列：密钥数默认收进列设置（规范 6.7）；列设置存储键由 DataTable 升版", () => {
@@ -301,8 +309,9 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("用户表标识列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
-    expect(usersPanel).toContain('meta: { identifier: true, width: "13rem" }');
-    expect(usersPanel).toContain('id: "user"');
+    const userColumn = columnSource(usersPanel, "user");
+    expect(userColumn).toContain("identifier: true");
+    expect(userColumn).toContain('width: "13rem"');
   });
 
   it("角色列表：筛选/排序/页码写进 URL，用 DataTable 的 server 分页渲染本地切片（规范 13）", () => {
@@ -317,7 +326,9 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("角色表标识列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
-    expect(roles).toContain('meta: { identifier: true, width: "9rem" }');
+    const keyColumn = columnSource(roles, "key");
+    expect(keyColumn).toContain("identifier: true");
+    expect(keyColumn).toContain('width: "9rem"');
   });
 
   it("审计视图页签写进地址 ?tab=auth，无权限深链清理参数（规范 8.2）", () => {
@@ -347,8 +358,13 @@ describe("票 94：用户 / 角色 / 审计列表对齐（规范 6.7 / 8.2 / 13�
   });
 
   it("审计表时间列在最左并用 identifier 标记（维护者 2026-12-15 裁定不冻结）", () => {
-    expect(audits).toContain('meta: { className: "tnum", identifier: true, width: "12rem" }');
-    expect(authPanel).toContain('meta: { identifier: true, width: "12rem" }');
+    const auditsTime = columnSource(audits, "created_at");
+    expect(auditsTime).toContain('className: "tnum"');
+    expect(auditsTime).toContain("identifier: true");
+    expect(auditsTime).toContain('width: "12rem"');
+    const panelTime = columnSource(authPanel, "started_at");
+    expect(panelTime).toContain("identifier: true");
+    expect(panelTime).toContain('width: "12rem"');
   });
 
   it("认证失败面板四态齐全：loading + error + onRetry，页码进 URL（规范 11 / 13）", () => {

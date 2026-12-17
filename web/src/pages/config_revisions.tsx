@@ -1,5 +1,4 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useCallback, useEffect, useState } from "react";
 
 import { RevisionActions } from "@/components/config-revisions/revision-actions";
@@ -40,7 +39,7 @@ import { usePermissions } from "@/lib/permissions";
 import { revisionStatusMeta } from "@/lib/revision-status";
 import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
-import type { TableRowTone } from "@/lib/table-columns";
+import { type TableColumn, type TableRowTone } from "@/lib/table-columns";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import type { ConfigRevision } from "@/types";
 
@@ -337,65 +336,79 @@ export function ConfigRevisionsTab() {
   const rowTone = (row: ConfigRevision): TableRowTone | undefined =>
     row.status === "failed" ? "danger" : undefined;
 
-  const columns: ColumnDef<ConfigRevision, unknown>[] = [
+  const columns: TableColumn<ConfigRevision>[] = [
     {
-      accessorKey: "id",
-      header: "版本",
+      key: "id",
+      label: "版本",
       // W6 ticket 10（user story 46）：版本列头身左对齐一致，只保留等宽数字。
-      meta: { className: "tnum" },
-      cell: (c) => <span className="tnum">{c.row.original.id}</span>,
+      className: "tnum",
+      sortable: true,
+      sortValue: (row) => row.id,
+      cell: (row) => <span className="tnum">{row.id}</span>,
     },
     {
-      accessorKey: "trigger",
-      header: "触发",
-      cell: (c) => (
-        <Badge tone={revisionTriggerTone(c.row.original.trigger)}>
-          {revisionTriggerLabel(c.row.original.trigger)}
-        </Badge>
+      key: "trigger",
+      label: "触发",
+      sortable: true,
+      sortValue: (row) => row.trigger,
+      cell: (row) => (
+        <Badge tone={revisionTriggerTone(row.trigger)}>{revisionTriggerLabel(row.trigger)}</Badge>
       ),
     },
-    { accessorKey: "operator", header: "操作人" },
     {
-      accessorKey: "status",
-      header: "状态",
-      cell: (c) => {
-        const meta = revisionStatusMeta(c.row.original.status);
+      key: "operator",
+      label: "操作人",
+      sortable: true,
+      sortValue: (row) => row.operator,
+      // 这一列原来没有自定义 cell：表格回退渲染 accessor 取到的值（操作人原样透出）。
+      cell: (row) => row.operator,
+    },
+    {
+      key: "status",
+      label: "状态",
+      sortable: true,
+      sortValue: (row) => row.status,
+      cell: (row) => {
+        const meta = revisionStatusMeta(row.status);
         return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
       },
     },
     {
-      accessorKey: "created_at_ms",
-      header: "时间",
-      meta: { className: "text-right tnum" },
-      cell: (c) => <span className="tnum text-2xs">{fmtMs(c.row.original.created_at_ms)}</span>,
+      key: "created_at_ms",
+      label: "时间",
+      className: "text-right tnum",
+      sortable: true,
+      sortValue: (row) => row.created_at_ms,
+      cell: (row) => <span className="tnum text-2xs">{fmtMs(row.created_at_ms)}</span>,
     },
     {
-      accessorKey: "reason",
-      header: "备注",
-      cell: (c) => (
+      key: "reason",
+      label: "备注",
+      sortable: true,
+      sortValue: (row) => row.reason,
+      cell: (row) => (
         <span className="block max-w-80 truncate text-2xs text-faint">
-          {c.row.original.reason || "-"}
-          {!c.row.original.has_full_content && (
+          {row.reason || "-"}
+          {!row.has_full_content && (
             <span className="ml-1 text-warning-text">{SUMMARY_ONLY_LABEL}</span>
           )}
         </span>
       ),
     },
     {
-      id: "actions",
-      header: "操作",
-      enableSorting: false,
-      meta: { sticky: "right" },
-      cell: (c) => (
+      key: "actions",
+      label: "操作",
+      sticky: "right",
+      cell: (row) => (
         <RevisionActions
-          row={c.row.original}
+          row={row}
           canRetry={canWrite}
-          retryPending={retry.isPending && retry.variables?.id === c.row.original.id}
-          onOpen={(row) => {
-            setDetailRow(row);
+          retryPending={retry.isPending && retry.variables?.id === row.id}
+          onOpen={(next) => {
+            setDetailRow(next);
             setDrawerOpen(true);
           }}
-          onRetry={(row) => retry.mutate(row)}
+          onRetry={(next) => retry.mutate(next)}
         />
       ),
     },

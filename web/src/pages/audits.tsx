@@ -1,5 +1,4 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -28,6 +27,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { isoMs } from "@/lib/format";
 import { withTabParam } from "@/lib/page-tabs";
 import { usePermissions } from "@/lib/permissions";
+import { type TableColumn } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { auditFilterValues, runAuditFilterInteraction } from "@/pages/audits-filters";
@@ -119,15 +119,19 @@ export function auditColumns({
 }: {
   timezone: TimezoneMode;
   openDetail: (row: AuditLog) => void;
-}): ColumnDef<AuditLog, unknown>[] {
+}): TableColumn<AuditLog>[] {
   return [
     {
-      accessorKey: "created_at",
-      header: "时间",
+      key: "created_at",
+      label: "时间",
       // 时间列是审计行的锚点：冻结在数据列最左（规范 6.7），横向滚动时仍能看到。
-      meta: { className: "tnum", identifier: true, width: "12rem" },
-      cell: (c) => {
-        const time = formatDateTime(isoMs(c.row.original.created_at), timezone);
+      className: "tnum",
+      identifier: true,
+      width: "12rem",
+      sortable: true,
+      sortValue: (row) => row.created_at,
+      cell: (row) => {
+        const time = formatDateTime(isoMs(row.created_at), timezone);
         // 窄屏这一列会被上限截断（<sm 收到手机档），全文走 hover-info 看全。
         return (
           <HoverInfo side="top" align="start" label={"发生时间 " + time} content={time}>
@@ -137,55 +141,60 @@ export function auditColumns({
       },
     },
     {
-      accessorKey: "actor",
-      header: "操作者",
-      cell: (c) => {
-        const actor = c.row.original.actor || "";
-        return <span title={actor}>{c.row.original.actor_name || actor || "-"}</span>;
+      key: "actor",
+      label: "操作者",
+      sortable: true,
+      sortValue: (row) => row.actor,
+      cell: (row) => {
+        const actor = row.actor || "";
+        return <span title={actor}>{row.actor_name || actor || "-"}</span>;
       },
     },
     {
-      accessorKey: "category",
-      header: "分类",
-      cell: (c) => (
-        <Badge tone="neutral">
-          {CATEGORY_LABELS[c.row.original.category] ?? c.row.original.category}
-        </Badge>
+      key: "category",
+      label: "分类",
+      sortable: true,
+      sortValue: (row) => row.category,
+      cell: (row) => (
+        <Badge tone="neutral">{CATEGORY_LABELS[row.category] ?? row.category}</Badge>
       ),
     },
     {
-      accessorKey: "action",
-      header: "动作",
-      cell: (c) => {
-        const action = c.row.original.action || "";
+      key: "action",
+      label: "动作",
+      sortable: true,
+      sortValue: (row) => row.action,
+      cell: (row) => {
+        const action = row.action || "";
         return (
           <span className="text-2xs text-title" title={action}>
-            {c.row.original.action_label || action}
+            {row.action_label || action}
           </span>
         );
       },
     },
     {
-      accessorKey: "target",
-      header: "对象",
-      cell: (c) => {
-        const target = c.row.original.target || "";
+      key: "target",
+      label: "对象",
+      sortable: true,
+      sortValue: (row) => row.target,
+      cell: (row) => {
+        const target = row.target || "";
         return (
           <span className="text-2xs text-body" title={target}>
-            {c.row.original.target_name || target || "-"}
+            {row.target_name || target || "-"}
           </span>
         );
       },
     },
     {
-      id: "actions",
-      header: "操作",
-      enableSorting: false,
-      meta: { sticky: "right" },
-      cell: (c) => (
+      key: "actions",
+      label: "操作",
+      sticky: "right",
+      cell: (row) => (
         // 票 163：行内动作走 ui/action-button 的既有收纳规则（sm 档在 lg 以下只留图标），
         // 不再自拼「图标 + 文字」的普通按钮。
-        <ActionButton action="view" onClick={() => openDetail(c.row.original)}>
+        <ActionButton action="view" onClick={() => openDetail(row)}>
           详情
         </ActionButton>
       ),

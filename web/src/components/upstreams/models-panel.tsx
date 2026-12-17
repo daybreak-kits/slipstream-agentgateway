@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
 import {
   coolingUntil,
   isCooling,
@@ -32,6 +31,7 @@ import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
 import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
+import type { TableColumn } from "@/lib/table-columns";
 import { serverSortParam } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ModelTestResultItem } from "@/lib/control-plane/operations/upstreams";
@@ -165,21 +165,24 @@ export function UpstreamModelsPanel({
     onError: (error) => announceSaveFailed(error),
   });
 
-  const selectColumn: ColumnDef<UpstreamModel, unknown> = {
-    id: "select",
-    header: () => (
+  const selectColumn: TableColumn<UpstreamModel> = {
+    key: "select",
+    label: "选择",
+    // 勾选列是固定列：表头是节点没有菜单名，hideable=false 让它不进列设置菜单。
+    hideable: false,
+    width: "2.5rem",
+    header: (
       <Checkbox
         checked={allSelected ? true : someSelected ? "indeterminate" : false}
         onCheckedChange={() => toggleAll()}
         aria-label="全选当前列表"
       />
     ),
-    meta: { width: "2.5rem" },
-    cell: (c) => (
+    cell: (row) => (
       <Checkbox
-        checked={selected.has(c.row.original.id)}
-        onCheckedChange={() => toggleRow(c.row.original.id)}
-        aria-label={"选择 " + c.row.original.name}
+        checked={selected.has(row.id)}
+        onCheckedChange={() => toggleRow(row.id)}
+        aria-label={"选择 " + row.name}
       />
     ),
   };
@@ -202,37 +205,38 @@ export function UpstreamModelsPanel({
   // 票 138：提交中禁用并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
   const runningBatch = batch.isPending ? batch.variables?.action : undefined;
 
-  const columns: ColumnDef<UpstreamModel, unknown>[] = [
+  const columns: TableColumn<UpstreamModel>[] = [
     ...(batchPerms.showSelection ? [selectColumn] : []),
     {
-      accessorKey: "name",
-      header: "上游模型",
+      key: "name",
+      label: "上游模型",
       // W7 t10：与模型管理页同一口径——非正常状态的名字旁出状态图标（normal 不出图标）。
-      cell: (c) => (
+      sortable: true,
+      sortValue: (row) => row.name,
+      cell: (row) => (
         <span className="inline-flex items-center gap-1.5">
-          <span className="tnum font-medium text-title">{c.row.original.name}</span>
-          <StatusIcon
-            kind={modelStatusKind(c.row.original)}
-            cooldownUntilMs={coolingUntil(c.row.original)}
-          />
+          <span className="tnum font-medium text-title">{row.name}</span>
+          <StatusIcon kind={modelStatusKind(row)} cooldownUntilMs={coolingUntil(row)} />
         </span>
       ),
     },
     {
-      accessorKey: "model_type",
-      header: "类型",
+      key: "model_type",
+      label: "类型",
       // W8 t03：table-fixed 下由列定义写死宽度，内容（型号长短）不再改变列宽。
-      meta: { width: "8rem" },
-      cell: (c) => <Badge tone="info">{c.row.original.model_type}</Badge>,
+      width: "8rem",
+      sortable: true,
+      sortValue: (row) => row.model_type,
+      cell: (row) => <Badge tone="info">{row.model_type}</Badge>,
     },
     {
-      id: "public",
-      header: "公开状态",
-      meta: { width: "11rem" },
+      key: "public",
+      label: "公开状态",
+      width: "11rem",
       // 票 83：公开 = 有启用的直连别名（对外可直调）；切换复用公开模型批量接口。
-      cell: (c) => (
+      cell: (row) => (
         <PublicStateCell
-          row={c.row.original}
+          row={row}
           context={publicStateContext}
           pending={publicState.isPending}
           onToggle={(request) => publicState.mutate(request)}
@@ -240,30 +244,30 @@ export function UpstreamModelsPanel({
       ),
     },
     {
-      id: "params",
-      header: "参数",
-      meta: { width: "12rem" },
+      key: "params",
+      label: "参数",
+      width: "12rem",
       // W7 t09：与模型管理页同一口径——列里只留输入/输出上限，其余进悬浮详情。
-      cell: (c) => <ModelParamsCell row={c.row.original} />,
+      cell: (row) => <ModelParamsCell row={row} />,
     },
     {
-      id: "price",
-      header: "进价（入 · 出 · 倍率）",
-      meta: { numeric: true, width: "10rem" },
-      cell: (c) => (
+      key: "price",
+      label: "进价（入 · 出 · 倍率）",
+      numeric: true,
+      width: "10rem",
+      cell: (row) => (
         <span className="tnum text-2sm text-body">
-          {fmtPricePerM(c.row.original.cost_input_per_1m)} ·{" "}
-          {fmtPricePerM(c.row.original.cost_output_per_1m)} · {fmtMarkup(c.row.original.markup)}
+          {fmtPricePerM(row.cost_input_per_1m)} ·{" "}
+          {fmtPricePerM(row.cost_output_per_1m)} · {fmtMarkup(row.markup)}
         </span>
       ),
     },
     {
-      id: "probe",
-      header: "测试结果",
-      meta: { width: "11rem" },
+      key: "probe",
+      label: "测试结果",
+      width: "11rem",
       // W8 t03：三态共用固定两行槽位（运行中/无结果/有结果），结果出现时行高与列宽不变。
-      cell: (c) => {
-        const row = c.row.original;
+      cell: (row) => {
         if (probe.session.running && probe.session.currentModelId === row.id) {
           return <ResultCell primary={<Badge tone="info">测试中…</Badge>} />;
         }
@@ -291,12 +295,11 @@ export function UpstreamModelsPanel({
       },
     },
     {
-      id: "actions",
-      header: "操作",
+      key: "actions",
+      label: "操作",
       // W9：auto 布局操作列按内容 max-content 收缩（按钮组真实宽度）。
-      meta: { sticky: "right" },
-      cell: (c) => {
-        const row = c.row.original;
+      sticky: "right",
+      cell: (row) => {
         if (!canWrite) return null;
         // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
         const deleting = del.isPending && del.variables?.id === row.id;
