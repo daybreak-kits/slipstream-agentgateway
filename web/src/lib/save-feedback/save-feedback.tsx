@@ -94,7 +94,7 @@ export function SaveFeedback({
   }
 
   return (
-    <Alert variant="destructive" className={className}>
+    <Alert variant="danger" className={className}>
       <AlertTitle>{failedTitle}</AlertTitle>
       <AlertDescription>{feedback.failureReason ?? SAVE_FAILURE_FALLBACK}</AlertDescription>
     </Alert>

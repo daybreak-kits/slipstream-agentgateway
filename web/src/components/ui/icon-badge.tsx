@@ -26,7 +26,7 @@ const TONE_CLASS: Record<IconTone, string> = {
 };
 
 const SIZE_CLASS = {
-  sm: "h-7 w-7",
+  sm: "h-8 w-8",
   md: "h-9 w-9",
   lg: "h-10 w-10",
 } as const;
@@ -50,8 +50,9 @@ export function IconBadge({
 }) {
   return (
     <span
+      data-slot="icon-badge"
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-md",
+        "flex shrink-0 items-center justify-center rounded-control",
         TONE_CLASS[tone],
         SIZE_CLASS[size],
         className,

@@ -607,7 +607,6 @@ export function PublicModelsTab() {
                 countGroup="enabled"
                 allValue="all"
                 label="按模型状态筛选"
-                className="w-28"
               />
             ),
             toolbarEnd,

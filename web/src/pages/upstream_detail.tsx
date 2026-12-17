@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/layout/page-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { DetailList, DetailRow } from "@/components/ui/detail-row";
@@ -429,44 +430,50 @@ export function UpstreamDetailPage() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* 页面骨架（规范 6.3 表单页 / 应用型）：页头与页签固定，正文内容区自己滚动，贴底保存栏常驻。 */}
       <div className="shrink-0 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm" className="gap-1.5">
-          <Link to="/upstreams">
-            <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
-          </Link>
-        </Button>
-        <h1 className="text-lg font-semibold text-title">
-          {isNew ? draft.name.trim() || "新建上游渠道" : (upstream?.name ?? "")}
-        </h1>
-        {/* 上游别名（展示名）跟随草稿实时展示；为空不占位（US 11/50）。 */}
-        {draft.alias.trim() !== "" ? (
-          <span className="text-2sm text-faint">{draft.alias.trim()}</span>
-        ) : null}
-        {headerBadge}
-        <div className="ml-auto flex flex-wrap items-center gap-3">
-          {!isNew ? (
-            <label className="flex items-center gap-2 text-2sm text-body">
-              <Switch
-                checked={draft.enabled}
-                disabled={toggleEnabled.isPending || !canWrite}
-                onCheckedChange={(value) => toggleEnabled.mutate(value)}
-                aria-label="启用该上游渠道"
-              />
-              {draft.enabled ? "已启用" : "已关闭"}
-            </label>
-          ) : (
-            <label className="flex items-center gap-2 text-2sm text-body">
-              <Switch
-                checked={draft.enabled}
-                disabled={!canWrite}
-                onCheckedChange={(value) => onDraftChange({ enabled: value })}
-                aria-label="启用该上游渠道"
-              />
-              {draft.enabled ? "保存后启用" : "保存后关闭"}
-            </label>
-          )}
-        </div>
-      </div>
+        <PageHeader
+          back={
+            <Button asChild variant="ghost" size="sm" className="gap-1.5">
+              <Link to="/upstreams">
+                <ArrowLeft className="h-3.5 w-3.5" /> 返回列表
+              </Link>
+            </Button>
+          }
+          title={isNew ? draft.name.trim() || "新建上游渠道" : (upstream?.name ?? "")}
+          titleExtra={
+            <>
+              {/* 上游别名（展示名）跟随草稿实时展示；为空不占位（US 11/50）。 */}
+              {draft.alias.trim() !== "" ? (
+                <span className="min-w-0 max-w-full truncate text-2sm text-faint">
+                  {draft.alias.trim()}
+                </span>
+              ) : null}
+              {headerBadge}
+            </>
+          }
+          actions={
+            !isNew ? (
+              <label className="flex items-center gap-2 text-2sm text-body">
+                <Switch
+                  checked={draft.enabled}
+                  disabled={toggleEnabled.isPending || !canWrite}
+                  onCheckedChange={(value) => toggleEnabled.mutate(value)}
+                  aria-label="启用该上游渠道"
+                />
+                {draft.enabled ? "已启用" : "已关闭"}
+              </label>
+            ) : (
+              <label className="flex items-center gap-2 text-2sm text-body">
+                <Switch
+                  checked={draft.enabled}
+                  disabled={!canWrite}
+                  onCheckedChange={(value) => onDraftChange({ enabled: value })}
+                  aria-label="启用该上游渠道"
+                />
+                {draft.enabled ? "保存后启用" : "保存后关闭"}
+              </label>
+            )
+          }
+        />
       {!canWrite && (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           只读账号：保存、启停、测试连接和密钥管理需要 upstreams:write
@@ -545,7 +552,7 @@ export function UpstreamDetailPage() {
         <div className="grid gap-3 xl:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle className="text-2sm">上游信息</CardTitle>
+              <CardTitle>上游信息</CardTitle>
             </CardHeader>
             <CardContent className="max-w-3xl pt-0" data-slot="settings-field-rows">
               <DetailList>
@@ -593,23 +600,12 @@ export function UpstreamDetailPage() {
                   )}
                 </DetailRow>
               </DetailList>
-              {!isNew ? (
-                <div className="flex items-center justify-between gap-3 pt-2">
-                  <span className="text-2sm text-body">启用开关</span>
-                  <Switch
-                    checked={draft.enabled}
-                    disabled={toggleEnabled.isPending || !canWrite}
-                    onCheckedChange={(value) => toggleEnabled.mutate(value)}
-                    aria-label="启用该上游渠道（其他设置副本）"
-                  />
-                </div>
-              ) : null}
             </CardContent>
           </Card>
           {!isNew ? (
             <Card className="border-danger/40">
               <CardHeader>
-                <CardTitle className="text-2sm text-danger-text">危险区</CardTitle>
+                <CardTitle className="text-danger-text">危险区</CardTitle>
               </CardHeader>
               <CardContent className="max-w-3xl space-y-2 pt-0" data-slot="settings-field-rows">
                 <p className="max-w-[40em] text-2xs text-faint" data-slot="settings-danger-note">

@@ -81,7 +81,7 @@ export function MetricCard({
       {Icon && (
         // 图标方块 = ui/icon-badge 的轻盈分类 tint（--badge-*-bg/fg）；
         // 形状由 icon 决定、颜色由分类 tone 决定，配合右侧标签文字双编码。
-        <IconBadge icon={Icon} tone={tone} size="md" className="rounded-control" />
+        <IconBadge icon={Icon} tone={tone} size="md" />
       )}
       <div className="min-w-0 flex-1 space-y-1">
         <div className="truncate text-xs text-muted-foreground">{label}</div>

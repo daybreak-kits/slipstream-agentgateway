@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
 import { StatusBadge } from "@/components/ui/status-badge";
-import { RequiredMark } from "@/components/ui/field";
-import { Label } from "@/components/ui/label";
 import type { CapabilityInfo } from "@/lib/policies";
+
+/** 表单字段统一走 ui/field：label/id 关联、必填星号与说明只在原语里实现一次。 */
+export { Field } from "@/components/ui/field";
 
 /** 网关策略三 Tab 的共用小件（只放组件，保证 react-refresh 可用）。 */
 
@@ -22,30 +23,6 @@ export function TransportBadgeNote({ supported }: { supported: boolean }) {
     <StatusBadge tone="success">MCP 已启用</StatusBadge>
   ) : (
     <StatusBadge tone="warning">MCP 不支持</StatusBadge>
-  );
-}
-
-export function Field({
-  label,
-  hint,
-  required = false,
-  children,
-}: {
-  label: string;
-  hint?: ReactNode;
-  /** 必填字段（规范 12）：标签后补「*」，页头另放一行「* 为必填项」。 */
-  required?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1">
-      <Label className="text-2xs text-body">
-        {label}
-        {required ? <RequiredMark className="ml-0.5" /> : null}
-      </Label>
-      {children}
-      {hint !== undefined && <p className="text-2xs text-faint">{hint}</p>}
-    </div>
   );
 }
 

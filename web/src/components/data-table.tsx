@@ -17,7 +17,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { ListFilter, Settings2 } from "lucide-react";
+import { Inbox, ListFilter, Settings2 } from "lucide-react";
 
 import { PageToolbar } from "@/components/governance/panel";
 import { ACTION_ICONS } from "@/lib/icons";
@@ -712,7 +712,12 @@ export function DataTable<T>({
             ) : table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={table.getVisibleLeafColumns().length}>
-                  <Empty text={emptyText} description={emptyDescription} action={emptyAction} />
+                  <Empty
+                    icon={Inbox}
+                    text={emptyText}
+                    description={emptyDescription}
+                    action={emptyAction}
+                  />
                 </td>
               </tr>
             ) : (

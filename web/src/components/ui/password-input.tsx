@@ -5,7 +5,9 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-export type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type">;
+export type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size"> & {
+  size?: "sm" | "md";
+};
 
 /**
  * 密码输入框（规范 12 / 票 95）：右侧常驻「显示 / 隐藏密码」切换，明文只在本地切换。

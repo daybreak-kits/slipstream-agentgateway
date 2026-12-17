@@ -29,23 +29,55 @@ export function PageHeader({
   description,
   actions,
   primaryAction,
+  back,
+  titleExtra,
+  children,
   className,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
   primaryAction?: ReactNode;
+  /** 返回槽：放在标题行最前（跨页返回、回到列表）。 */
+  back?: ReactNode;
+  /** 标题旁槽：与标题同一行、紧跟标题的状态/差异徽章。 */
+  titleExtra?: ReactNode;
+  /** 页头下方的附加内容（如保存反馈），与说明行同列。 */
+  children?: ReactNode;
   className?: string;
 }) {
   return (
-    <header className={cn("space-y-1", className)}>
-      <div className="flex flex-wrap items-end justify-between gap-x-3" data-slot="page-head-row">
-        <h1
-          className="min-w-0 flex-1 truncate text-h1 font-semibold tracking-tight text-title"
-          title={title}
-        >
-          {title}
-        </h1>
+    <header data-slot="page-head" className={cn("space-y-1", className)}>
+      <div
+        className="flex flex-wrap items-start justify-between gap-x-3 md:items-end"
+        data-slot="page-head-row"
+      >
+        {back ? (
+          <div data-slot="page-header-back" className="flex shrink-0 items-center">
+            {back}
+          </div>
+        ) : null}
+        {titleExtra ? (
+          <div
+            data-slot="page-header-title-extra"
+            className="flex min-w-40 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
+          >
+            <h1
+              className="min-w-40 max-w-full truncate text-h1 font-semibold tracking-tight text-title"
+              title={title}
+            >
+              {title}
+            </h1>
+            {titleExtra}
+          </div>
+        ) : (
+          <h1
+            className="min-w-40 flex-1 truncate text-h1 font-semibold tracking-tight text-title"
+            title={title}
+          >
+            {title}
+          </h1>
+        )}
         {primaryAction ? (
           <>
             {/* 规范 14.2：<md 只留主操作，其余动作收进「更多」；两档用同一份节点渲染，保持顺序。
@@ -107,6 +139,7 @@ export function PageHeader({
           {description}
         </p>
       ) : null}
+      {children}
     </header>
   );
 }

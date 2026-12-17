@@ -192,7 +192,7 @@ export function RoleDrawer({
 
           <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
           {errorText !== null && (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <span>{errorText}</span>
             </Alert>
           )}
@@ -209,7 +209,7 @@ export function RoleDrawer({
               <div className="space-y-1.5">
                 <Label htmlFor="role-name">
                   角色名称
-                  <RequiredMark className="ml-0.5" />
+                  <RequiredMark />
                 </Label>
                 <Input
                   id="role-name"

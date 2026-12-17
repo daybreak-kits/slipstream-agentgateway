@@ -4,6 +4,7 @@ import * as React from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 
+import { CONTROL_BOX, CONTROL_HEIGHTS, CONTROL_PADDING } from "@/components/ui/control-box";
 import { cn } from "@/lib/utils";
 
 const Select = SelectPrimitive.Root;
@@ -12,16 +13,25 @@ const SelectGroup = SelectPrimitive.Group;
 
 const SelectValue = SelectPrimitive.Value;
 
+export type SelectTriggerProps = React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
+  /** 高度档（规范 4.2）：md 36（默认）/ sm 32（表格行内、分页等紧凑处）。 */
+  size?: "sm" | "md";
+};
+
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
+  SelectTriggerProps
+>(({ className, children, size = "md", ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
+    data-slot="select-trigger"
     className={cn(
       // 控件尺寸与边框（规范 7.4 / 4.2 / 2.2）：36 高、强边框、圆角走 control 档、无阴影；
       // 聚焦描边由 index.css 的全局 :focus-visible 给（2px 外描边，偏移 2px）。
-      "flex h-9 w-full items-center justify-between whitespace-nowrap rounded-control border border-border-strong bg-surface px-3 py-2 text-sm data-[placeholder]:text-faint disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      "flex w-full items-center justify-between whitespace-nowrap py-2 data-[placeholder]:text-faint [&>span]:line-clamp-1",
+      CONTROL_BOX,
+      CONTROL_HEIGHTS[size],
+      CONTROL_PADDING,
       className,
     )}
     {...props}

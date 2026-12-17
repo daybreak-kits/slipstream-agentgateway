@@ -2,6 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { AlertCircle, CheckCircle2, Info, TriangleAlert } from "lucide-react";
 import { forwardRef, type HTMLAttributes } from "react";
 
+import { TONE_ALERT, type SemanticTone } from "@/lib/semantic-tone";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
@@ -9,23 +10,23 @@ const alertVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-border bg-surface-2 text-body",
-        info: "border-info bg-info-soft text-info-text",
-        destructive: "border-danger bg-danger-soft text-danger-text",
-        warning: "border-warning bg-warning-soft text-warning-text",
-        success: "border-success bg-success-soft text-success-text",
+        neutral: TONE_ALERT.neutral,
+        info: TONE_ALERT.info,
+        danger: TONE_ALERT.danger,
+        warning: TONE_ALERT.warning,
+        success: TONE_ALERT.success,
       },
     },
     defaultVariants: {
-      variant: "default",
+      variant: "neutral",
     },
   },
 );
 
-const icons = {
-  default: Info,
+const icons: Record<SemanticTone, typeof Info> = {
+  neutral: Info,
   info: Info,
-  destructive: AlertCircle,
+  danger: AlertCircle,
   warning: TriangleAlert,
   success: CheckCircle2,
 } as const;
@@ -34,8 +35,8 @@ export interface AlertProps
   extends HTMLAttributes<HTMLDivElement>, VariantProps<typeof alertVariants> {}
 
 export const Alert = forwardRef<HTMLDivElement, AlertProps>(
-  ({ className, variant = "default", children, ...props }, ref) => {
-    const Icon = icons[variant ?? "default"];
+  ({ className, variant = "neutral", children, ...props }, ref) => {
+    const Icon = icons[variant ?? "neutral"];
     return (
       <div
         ref={ref}

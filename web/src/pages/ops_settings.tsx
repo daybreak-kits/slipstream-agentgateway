@@ -336,7 +336,7 @@ function SystemField({
             onValueChange={onChange}
             disabled={disabled}
           >
-            <SelectTrigger className="h-8">
+            <SelectTrigger>
               <SelectValue placeholder="选择值" />
             </SelectTrigger>
             <SelectContent>
@@ -350,7 +350,7 @@ function SystemField({
         ) : (
           <div className="flex items-center gap-1.5">
             <Input
-              className={cn("h-8 tnum", field.kind === "text" && "font-mono")}
+              className={cn("tnum", field.kind === "text" && "font-mono")}
               aria-label={field.label}
               value={value}
               inputMode={field.kind === "number" ? "numeric" : "text"}

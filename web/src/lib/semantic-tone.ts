@@ -36,6 +36,41 @@ export const TONE_BORDER: Record<SemanticTone, string> = {
   neutral: "border-neutral",
 };
 
+/** 状态圆点的实色档（与文字同色系，--success 等图标用色）。 */
+export const TONE_DOT: Record<SemanticTone, string> = {
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-danger",
+  info: "bg-info",
+  neutral: "bg-neutral",
+};
+
+/**
+ * 徽章可用的语气：语义五档 + 品牌 primary（分类标签，如路由策略）。
+ * 徽章底色与文字只能从这里取，Badge / StatusBadge 共用一张表。
+ */
+export const BADGE_TONES = [...SEMANTIC_TONES, "primary"] as const;
+
+export type BadgeTone = (typeof BADGE_TONES)[number];
+
+export const TONE_BADGE: Record<BadgeTone, string> = {
+  success: "bg-success-soft text-success-text",
+  warning: "bg-warning-soft text-warning-text",
+  danger: "bg-danger-soft text-danger-text",
+  info: "bg-info-soft text-info-text",
+  neutral: "bg-neutral-soft text-neutral-text",
+  primary: "bg-primary-soft text-primary",
+};
+
+/** 提示条（Alert）：边框 + 浅底 + 文字三件套，同样只在这一张表里映射。 */
+export const TONE_ALERT: Record<SemanticTone, string> = {
+  success: "border-success bg-success-soft text-success-text",
+  warning: "border-warning bg-warning-soft text-warning-text",
+  danger: "border-danger bg-danger-soft text-danger-text",
+  info: "border-info bg-info-soft text-info-text",
+  neutral: "border-border bg-surface-2 text-body",
+};
+
 export function toneText(tone: SemanticTone): string {
   return TONE_TEXT[tone];
 }

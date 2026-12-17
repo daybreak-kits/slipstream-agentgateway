@@ -389,7 +389,6 @@ export function ClientKeysPage() {
               countGroup="status"
               allValue="all"
               label="密钥状态"
-              className="w-28"
             />
           ),
         })}

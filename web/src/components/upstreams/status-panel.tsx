@@ -112,7 +112,7 @@ export function UpstreamStatusPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-2sm">连接状态</CardTitle>
+        <CardTitle>连接状态</CardTitle>
       </CardHeader>
       <CardContent className="space-y-1 pt-0">
         <DetailList className="space-y-1">

@@ -2,8 +2,8 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { SectionCard } from "@/components/governance/panel";
+import { PageHeader } from "@/components/layout/page-header";
 import { availabilityText, availabilityTone } from "@/components/models/availability";
-import { Field } from "@/components/models/field";
 import { conditionalFallback, memberLabeler } from "@/components/models/member-chip";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { MemberChipFlow } from "@/components/models/member-chip-flow";
@@ -20,7 +20,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { DirtyField, DirtySaveButton, DirtySummary, SaveBar } from "@/components/ui/dirty-field";
-import { RequiredFieldsNote } from "@/components/ui/field";
+import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SAVE_PENDING_LABEL, SaveFeedback, type SaveFeedbackController } from "@/lib/save-feedback";
@@ -121,51 +121,36 @@ export function PublicModelPageView({
       </Link>
 
       {/* sticky 页头：只放名称、分类与状态；保存与未保存数量在页面底部的常驻操作栏。 */}
-      <header
-        data-slot="page-head"
+      <PageHeader
         className="shrink-0 border-b border-border bg-surface px-4 pb-3 pt-2"
-      >
-        <div className="space-y-1">
-          <div
-            className="flex flex-wrap items-end justify-between gap-x-3"
-            data-slot="page-head-row"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <h1
-                className="min-w-0 truncate text-h1 font-semibold tracking-tight text-title"
-                title={form.name.trim() || model.name || "新建公开模型"}
-              >
-                {form.name.trim() || model.name || "新建公开模型"}
-              </h1>
-              {/* W9：成员差异条数紧挨公开模型名（不进页头右侧动作区）。 */}
-              {memberDiffCount > 0 ? (
-                <Badge
-                  tone="warning"
-                  className="tnum shrink-0"
-                  data-slot="member-diff-count"
-                  title="成员草稿相对已保存版本的差异条数"
-                >
-                  成员已修改 {memberDiffCount} 项
-                </Badge>
-              ) : null}
-            </div>
-            {/* 页头只留标识：分类与状态徽章；保存移到底部常驻操作栏（规范 6.3 / 12，票 95）。 */}
-            <div className="flex flex-wrap items-center gap-2" data-slot="page-head-badges">
-              <Badge tone="primary">{routing.label}</Badge>
-              <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
-            </div>
+        title={form.name.trim() || model.name || "新建公开模型"}
+        titleExtra={
+          memberDiffCount > 0 ? (
+            <Badge
+              tone="warning"
+              className="tnum shrink-0"
+              data-slot="member-diff-count"
+              title="成员草稿相对已保存版本的差异条数"
+            >
+              成员已修改 {memberDiffCount} 项
+            </Badge>
+          ) : null
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2" data-slot="page-head-badges">
+            <Badge tone="primary">{routing.label}</Badge>
+            <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
           </div>
-          <p className="max-w-[76ch] text-pretty text-sm leading-5 text-faint">
-            公开模型 · 一次保存提交基本信息、策略、启用与成员；服务端单事务，失败整页回滚。
-          </p>
-          <SaveFeedback
-            feedback={feedback}
-            onReload={onReloadLatest}
-            reloading={reloadingLatest}
-            className="mt-2"
-          />
-        </div>
-      </header>
+        }
+        description="公开模型 · 一次保存提交基本信息、策略、启用与成员；服务端单事务，失败整页回滚。"
+      >
+        <SaveFeedback
+          feedback={feedback}
+          onReload={onReloadLatest}
+          reloading={reloadingLatest}
+          className="mt-2"
+        />
+      </PageHeader>
 
       {/* 表单顶部必填说明（规范 12）：本页只有「名称」必填，星号见字段标签。 */}
       <RequiredFieldsNote className="shrink-0" />

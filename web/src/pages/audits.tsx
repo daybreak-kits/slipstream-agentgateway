@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { FilterSelect } from "@/components/ui/filter-select";
+import { FilterControl } from "@/components/ui/filter-control";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { Input } from "@/components/ui/input";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
@@ -358,28 +359,30 @@ export function AuditLogsPage() {
             paging={serverPaging({
               toolbar: (
                 <>
-                  <Input
-                    className="w-44"
-                    aria-label="按操作者筛选"
-                    placeholder="操作者（子串）"
-                    value={actorDraft}
-                    onChange={(event) => setActorDraft(event.target.value)}
-                    onKeyDown={(event) =>
-                      runAuditFilterInteraction("keydown", event.key, applyFilters)
-                    }
-                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-                  />
-                  <Input
-                    className="w-56"
-                    aria-label="按动作筛选"
-                    placeholder="动作（子串）"
-                    value={actionDraft}
-                    onChange={(event) => setActionDraft(event.target.value)}
-                    onKeyDown={(event) =>
-                      runAuditFilterInteraction("keydown", event.key, applyFilters)
-                    }
-                    onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
-                  />
+                  <FilterControl width="md">
+                    <Input
+                      aria-label="按操作者筛选"
+                      placeholder="操作者（子串）"
+                      value={actorDraft}
+                      onChange={(event) => setActorDraft(event.target.value)}
+                      onKeyDown={(event) =>
+                        runAuditFilterInteraction("keydown", event.key, applyFilters)
+                      }
+                      onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                    />
+                  </FilterControl>
+                  <FilterControl width="lg">
+                    <Input
+                      aria-label="按动作筛选"
+                      placeholder="动作（子串）"
+                      value={actionDraft}
+                      onChange={(event) => setActionDraft(event.target.value)}
+                      onKeyDown={(event) =>
+                        runAuditFilterInteraction("keydown", event.key, applyFilters)
+                      }
+                      onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
+                    />
+                  </FilterControl>
                   <span className="text-2xs text-faint" data-slot="audits-filter-hint">
                     操作者 / 动作按子串匹配，回车或失焦应用
                   </span>
@@ -393,7 +396,7 @@ export function AuditLogsPage() {
                     countGroup="category"
                     allValue={SELECT_ALL_VALUE}
                     label="按分类筛选"
-                    className="w-40"
+                    width="sm"
                   />
                   <Button variant="secondary" size="md" onClick={applyFilters}>
                     筛选

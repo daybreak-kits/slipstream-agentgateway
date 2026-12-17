@@ -137,7 +137,7 @@ function RefundDialog({
 
           <div className="space-y-3">
             {refund.error !== null && (
-              <Alert variant={uncertain ? "warning" : "destructive"}>
+              <Alert variant={uncertain ? "warning" : "danger"}>
                 <span>
                   {uncertain
                     ? SAVE_UNCERTAIN_TITLE + "，" + SAVE_UNCERTAIN_TEXT
@@ -247,7 +247,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
               setOffset(0);
             }}
           >
-            <SelectTrigger className="h-8 w-40">
+            <SelectTrigger className="w-40">
               <SelectValue placeholder="全部类型" />
             </SelectTrigger>
             <SelectContent>

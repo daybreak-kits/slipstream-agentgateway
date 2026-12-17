@@ -36,6 +36,7 @@ import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FilterSelect } from "@/components/ui/filter-select";
+import { FilterControl } from "@/components/ui/filter-control";
 import { FilterTags, filterEmptyDescription, type FilterTag } from "@/components/ui/filter-tags";
 import { HoverInfo } from "@/components/ui/hover-info";
 import {
@@ -615,22 +616,24 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           // 类型与状态筛选跟着搜索框排在工具条左侧（票 185 并入模型表的三件套）。
           toolbar: (
             <>
-              <Select
-                value={typeValue}
-                onValueChange={(value) => listState.setFilter("type", value)}
-              >
-                <SelectTrigger aria-label="按类型筛选" className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SELECT_ALL_VALUE}>全部类型</SelectItem>
-                  {MODEL_TYPES.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <FilterControl width="sm">
+                <Select
+                  value={typeValue}
+                  onValueChange={(value) => listState.setFilter("type", value)}
+                >
+                  <SelectTrigger aria-label="按类型筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SELECT_ALL_VALUE}>全部类型</SelectItem>
+                    {MODEL_TYPES.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FilterControl>
               <FilterSelect
                 value={status}
                 onValueChange={(value) => listState.setFilter("status", value)}
@@ -639,7 +642,6 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                 countGroup="enabled"
                 allValue="all"
                 label="按模型状态筛选"
-                className="w-28"
               />
             </>
           ),

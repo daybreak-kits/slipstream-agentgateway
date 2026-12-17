@@ -116,7 +116,7 @@ export function BalanceAdjustDialog({
 
           <div className="space-y-3">
             {errorText !== null && (
-              <Alert variant={submitLocked ? "warning" : "destructive"}>
+              <Alert variant={submitLocked ? "warning" : "danger"}>
                 <span>{errorText}</span>
               </Alert>
             )}
