@@ -56,6 +56,7 @@ import { useTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { lookupFilterCounts } from "@/lib/filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
+import { serverPaging } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -661,8 +662,7 @@ export function LogsPage() {
           columnSettingsPortal="logs-column-settings"
           defaultHidden={LOG_DEFAULT_HIDDEN_COLUMNS}
           filterTags={<FilterTags tags={activeTags} onClearAll={reset} />}
-          paging={{
-            mode: "server",
+          paging={serverPaging({
             offset,
             pageSize,
             total: logsQuery.data?.total ?? 0,
@@ -682,10 +682,9 @@ export function LogsPage() {
               const field = LOG_SORT_FIELD_BY_COLUMN[next.columnId];
               listState.setSort(field ? { columnId: field, direction: next.direction } : next);
             },
-            onOffsetChange: (nextOffset) =>
-              listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+            onPageChange: listState.setPage,
             onPageSizeChange: (size) => listState.setPageSize(size),
-          }}
+          })}
         />
       )}
 

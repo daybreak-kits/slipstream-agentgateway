@@ -61,7 +61,11 @@ import {
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
-import { nextServerSort, serverPageIndex as pageIndexOf } from "@/lib/table-server";
+import {
+  nextServerSort,
+  serverPageIndex as pageIndexOf,
+  type DataTablePaging,
+} from "@/lib/table-server";
 import { cn } from "@/lib/utils";
 
 /** 稳定的空数据引用：`data ?? []` 每次渲染都会新建数组，会让 TanStack Table
@@ -157,42 +161,8 @@ export function isRowClickExcluded(target: EventTarget | null): boolean {
   return element.closest(ROW_CLICK_EXCLUDE) !== null;
 }
 
-/** 分页模式：client 在当前数据里切页；server 只展示当前页，翻页/换档位交给调用方。 */
-export type DataTablePaging =
-  | { mode: "client" }
-  | {
-      mode: "server";
-      offset: number;
-      pageSize: number;
-      total: number;
-      /** 后端封顶（票 52）：总数数到 1 万就停，分页条显示「1 万条以上」。 */
-      totalCapped?: boolean;
-      onOffsetChange: (offset: number) => void;
-      onPageSizeChange: (pageSize: number) => void;
-      /** 服务端排序：只展示当前排序方向，点表头把新状态交回页面（页面再发请求）。 */
-      sort?: { columnId: string; direction: "asc" | "desc" } | null;
-      onSortChange?: (sort: { columnId: string; direction: "asc" | "desc" } | null) => void;
-      /** 允许点击排序的列 id（不在后端清单里的列点了会 422，所以必须显式列出）。 */
-      sortableColumns?: string[];
-      /** 服务端搜索：受控值 + 防抖回调；页面负责把关键词放进请求并重置 offset。 */
-      search?: string;
-      onSearchChange?: (query: string) => void;
-      searchPlaceholder?: string;
-      /**
-       * 搜索框伸展填满工具条剩余宽度（默认限宽 max-w-64），上限 max-w-3xl(48rem)——
-       * 规范 4.4/14.4：外壳流式后单行控件也要有上限，2560 下不许拉成 2000px 长条。
-       * 动作少的角色（例如客户的连接密钥页只有「新建密钥 + 列设置」）没有批量条可占位，
-       * 让搜索框吃掉空位，右侧就不留白（W10 票62 / R02-010）。
-       */
-      searchGrow?: boolean;
-      /** 页面自己的筛选控件（下拉/时间范围等）：变化后由页面发请求，表格只负责摆位。 */
-      toolbar?: ReactNode;
-      /** 工具条右端的页面主操作（如「新建密钥」）：与列设置同排靠右，不留空档。 */
-      toolbarEnd?: ReactNode;
-      /** 除搜索框外还有生效中的筛选（工具条控件/地址参数）。当前页为空且它为真时，
-       * 空态说「没有匹配」并给清除出口，而不是「暂无数据」（票 185 并入模型表口径）。 */
-      hasActiveFilters?: boolean;
-    };
+/** 分页模式的类型与拼装（serverPaging）都在 lib/table-server：页面与表格共用一份契约。 */
+export type { DataTablePaging } from "@/lib/table-server";
 
 /**
  * 列定义 meta 契约：align/sticky 复用 lib/table-columns（头身同用，所有表格共用一套），
@@ -478,7 +448,8 @@ export function DataTable<T>({
   // 别让「暂无数据」把「筛得太狠」说成「没有数据」。
   // 服务端模式的筛选在页面侧：表格里的 setGlobalFilter 清不掉它。页面没给 onClearFilters 时
   // 不渲染这个分支（那个按钮点了没反应，是死按钮），退回页面自己的 emptyText 与出口——
-  // 上游渠道、连接密钥、角色、配置版本、用户五页的定制空态就是这样保住的（票 185 回归）。
+  // 配置版本、用户两页的定制空态就是这样保住的（票 185 回归）。有筛选判定的列表（上游渠道、
+  // 连接密钥、角色、审计）由页面传 hasActiveFilters + noMatch + onClearFilters（票 193）。
   const filtering = serverPaging
     ? serverPaging.hasActiveFilters === true || (serverPaging.search ?? "").trim() !== ""
     : globalFilter.trim() !== "";

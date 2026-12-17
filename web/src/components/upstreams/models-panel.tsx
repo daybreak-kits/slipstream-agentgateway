@@ -13,10 +13,11 @@ import { usePublicStateMutation, type PublicStateContext } from "@/components/mo
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { DataTable } from "@/components/data-table";
+import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusIcon } from "@/components/ui/status-icon";
@@ -32,7 +33,7 @@ import { formatDateTime, useTimezone } from "@/lib/time";
 import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
 import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
 import type { TableColumn } from "@/lib/table-columns";
-import { serverSortParam } from "@/lib/table-server";
+import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import type { ModelTestResultItem } from "@/lib/control-plane/operations/upstreams";
 import { ModelProbeBadge, ModelProbeProgress } from "./model-probe-view";
@@ -129,8 +130,6 @@ export function UpstreamModelsPanel({
   // 票 133：分页条与表头总数取后端 total，不再用已取回的行数。
   const total = q.data?.total ?? 0;
   const selectedRows = rows.filter((row) => selected.has(row.id));
-  const allSelected = rows.length > 0 && selectedRows.length === rows.length;
-  const someSelected = selectedRows.length > 0 && !allSelected;
   const toggleRow = (id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -139,7 +138,7 @@ export function UpstreamModelsPanel({
       return next;
     });
   };
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+  const toggleAll = () => setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
   const summary = probeSummary(probe.session);
   const finished = !probe.session.running && probe.session.total > 0;
   const persistedByModel = useMemo(
@@ -165,27 +164,14 @@ export function UpstreamModelsPanel({
     onError: (error) => announceSaveFailed(error),
   });
 
-  const selectColumn: TableColumn<UpstreamModel> = {
-    key: "select",
-    label: "选择",
-    // 勾选列是固定列：表头是节点没有菜单名，hideable=false 让它不进列设置菜单。
-    hideable: false,
-    width: "2.5rem",
-    header: (
-      <Checkbox
-        checked={allSelected ? true : someSelected ? "indeterminate" : false}
-        onCheckedChange={() => toggleAll()}
-        aria-label="全选当前列表"
-      />
-    ),
-    cell: (row) => (
-      <Checkbox
-        checked={selected.has(row.id)}
-        onCheckedChange={() => toggleRow(row.id)}
-        aria-label={"选择 " + row.name}
-      />
-    ),
-  };
+  const selectColumn = selectionColumn<UpstreamModel>({
+    rows,
+    selected,
+    rowId: (row) => row.id,
+    rowName: (row) => row.name,
+    onToggleAll: toggleAll,
+    onToggleRow: (row) => toggleRow(row.id),
+  });
 
   // 票 134：批量只作用当前页的选中项（票 133 的服务端分页），翻页后不跨页带入。
   const selectedIds = selectedRows.map((row) => row.id);
@@ -397,67 +383,6 @@ export function UpstreamModelsPanel({
         ) : null}
       </div>
 
-      {/* 票 134：批量条只在有选中行时出现；两类批量各按自己的权限键显形。 */}
-      {batchPerms.showSelection && selectedRows.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
-          <span className="text-2xs text-faint">
-            已选 <span className="tnum font-medium text-title">{selectedRows.length}</span>{" "}
-            个（当前页）
-          </span>
-          {batchPerms.upstreamActions ? (
-            <>
-              <ActionButton
-                action="enable"
-                variant="secondary"
-                size="sm"
-                disabled={batch.isPending}
-                title={pendingTitle(batch.isPending)}
-                onClick={() => runBatch("enable")}
-              >
-                {pendingLabel(runningBatch === "enable", "批量启用")}
-              </ActionButton>
-              <ActionButton
-                action="disable"
-                variant="secondary"
-                size="sm"
-                disabled={batch.isPending}
-                title={pendingTitle(batch.isPending)}
-                onClick={() => runBatch("disable")}
-              >
-                {pendingLabel(runningBatch === "disable", "批量关闭")}
-              </ActionButton>
-              <ActionButton
-                action="delete"
-                size="sm"
-                disabled={batch.isPending}
-                title={pendingTitle(batch.isPending)}
-                onClick={() => setBatchDeleteOpen(true)}
-              >
-                {pendingLabel(runningBatch === "delete", "批量删除")}
-              </ActionButton>
-            </>
-          ) : null}
-          {batchPerms.publicState ? (
-            <PublicStateBatchButtons
-              rows={selectedRows}
-              context={publicStateContext}
-              mutation={publicState}
-              disabled={batch.isPending || availability.isPending}
-              onDone={() => setSelected(new Set())}
-            />
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={batch.isPending}
-            title={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
-            onClick={() => setSelected(new Set())}
-          >
-            清除选择
-          </Button>
-        </div>
-      ) : null}
-
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
         <span className="text-2xs text-faint">
           测试请求使用内置“测试专用”凭据，结果写入使用日志。
@@ -497,8 +422,7 @@ export function UpstreamModelsPanel({
         onRetry={() => void q.refetch()}
         emptyText="还没有登记模型；先点「拉取模型」探测导入，或手动添加"
         // 票 133：服务端分页——翻页、换档位、搜索、排序都回写 URL 并发新请求，表格只画当前页。
-        paging={{
-          mode: "server",
+        paging={serverPaging({
           offset,
           pageSize,
           total,
@@ -508,9 +432,63 @@ export function UpstreamModelsPanel({
           search,
           onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索模型名",
-          onOffsetChange: (nextOffset) => listState.setPage(Math.floor(nextOffset / pageSize) + 1),
+          onPageChange: listState.setPage,
           onPageSizeChange: listState.setPageSize,
-        }}
+          // 票 134 / 规范 7.7：批量条挂在工具条行尾，只在有选中行且有一类批量权限时出现。
+          toolbarEnd:
+            batchPerms.showSelection && selectedRows.length > 0 ? (
+              <BulkBar
+                count={selectedRows.length}
+                unit="个"
+                currentPage
+                disabled={batch.isPending}
+                disabledReason={
+                  batch.isPending ? "批量操作提交中，完成后再改选择" : undefined
+                }
+                onClear={() => setSelected(new Set())}
+              >
+                {batchPerms.upstreamActions ? (
+                  <>
+                    <BulkBarAction
+                      action="enable"
+                      variant="secondary"
+                      disabled={batch.isPending}
+                      title={pendingTitle(batch.isPending)}
+                      onClick={() => runBatch("enable")}
+                    >
+                      {pendingLabel(runningBatch === "enable", "批量启用")}
+                    </BulkBarAction>
+                    <BulkBarAction
+                      action="disable"
+                      variant="secondary"
+                      disabled={batch.isPending}
+                      title={pendingTitle(batch.isPending)}
+                      onClick={() => runBatch("disable")}
+                    >
+                      {pendingLabel(runningBatch === "disable", "批量关闭")}
+                    </BulkBarAction>
+                    <BulkBarAction
+                      action="delete"
+                      disabled={batch.isPending}
+                      title={pendingTitle(batch.isPending)}
+                      onClick={() => setBatchDeleteOpen(true)}
+                    >
+                      {pendingLabel(runningBatch === "delete", "批量删除")}
+                    </BulkBarAction>
+                  </>
+                ) : null}
+                {batchPerms.publicState ? (
+                  <PublicStateBatchButtons
+                    rows={selectedRows}
+                    context={publicStateContext}
+                    mutation={publicState}
+                    disabled={batch.isPending || availability.isPending}
+                    onDone={() => setSelected(new Set())}
+                  />
+                ) : null}
+              </BulkBar>
+            ) : undefined,
+        })}
         storageKey="slipstream.cols.upstream-models"
         // W6 ticket 11：与模型管理两表同一套行语义——关闭行微灰、冷却行微黄；
         // 状态列只表达启停已删除（启停按钮在操作列），冷却态经行色与「解除」按钮呈现。

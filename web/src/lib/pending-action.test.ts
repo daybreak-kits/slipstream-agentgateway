@@ -7,12 +7,16 @@ import { SUBMIT_PENDING_TITLE, pendingLabel, pendingTitle } from "./pending-acti
 const read = (relative: string): string =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
-/** 把源码切成一个个 <ActionButton …>…</ActionButton> 块（不含开头标签的自闭合写法）。 */
+/**
+ * 把源码切成一个个提交按钮块（不含开头标签的自闭合写法）。
+ * 批量条的按钮是 BulkBarAction（票 193 把计数/档位收进 BulkBar）：它和 ActionButton
+ * 提交的是同一批 batch 变更，提交中口径必须一起守。
+ */
 function actionButtonBlocks(source: string): string[] {
   return source
-    .split("<ActionButton")
+    .split(/<(?:ActionButton|BulkBarAction)/)
     .slice(1)
-    .map((chunk) => chunk.split("</ActionButton>")[0] ?? "");
+    .map((chunk) => chunk.split(/<\/(?:ActionButton|BulkBarAction)>/)[0] ?? "");
 }
 
 /** 每个 <ActionButton action="delete"> 元素（到 </ActionButton> 为止）的源码块。 */

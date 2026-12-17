@@ -6,7 +6,7 @@ import { PublicModelEditor } from "@/components/models/public-model-editor";
 import { PublicModelsTab } from "@/components/models/public-models-tab";
 import { PricingTab } from "@/components/pricing/pricing-tab";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { TabBar } from "@/components/ui/tabs";
 import { UpstreamModelsTab } from "@/components/models/upstream-models-tab";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePageTab } from "@/lib/use-page-tab";
@@ -59,23 +59,23 @@ export function ModelsPage() {
         description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型；价目挂在同一批上游模型行上。"
         actions={headerActions}
       />
-      <Tabs
-        fill
-        value={active}
-        onValueChange={setTab}
-        items={tabs.map((tab) => ({
-          key: tab.key,
-          label: tab.label,
-          content:
-            tab.key === "pricing" ? (
-              <PricingTab />
-            ) : tab.key === "public" ? (
-              <PublicModelsTab />
-            ) : (
-              <UpstreamModelsTab newRequest={newRequest} />
-            ),
-        }))}
-      />
+      {/* 票 193 / 规范 8.2：页面页签统一 TabBar（受控）。
+          只挂当前页签的内容：并排挂三块会让隐藏页签的表格留在 DOM 里——响应式矩阵里
+          [data-slot="table-wrap"] / 工具条「筛选」变成多个（375/768 四例 strict violation），
+          隐藏的表格也照发请求；切页签时本来也按旧行为重取，状态不跨页签保留。 */}
+      <div className="flex h-full min-h-0 flex-1 flex-col gap-3">
+        <TabBar
+          ariaLabel="模型管理分区"
+          items={tabs.map(({ key, label }) => ({ key, label }))}
+          value={active}
+          onValueChange={setTab}
+        />
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {active === "public" ? <PublicModelsTab /> : null}
+          {active === "upstream" ? <UpstreamModelsTab newRequest={newRequest} /> : null}
+          {active === "pricing" ? <PricingTab /> : null}
+        </div>
+      </div>
     </div>
   );
 }
