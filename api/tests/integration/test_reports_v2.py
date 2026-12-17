@@ -980,6 +980,8 @@ def test_cache_token_totals_in_overview_and_timeseries(client, engine_and_sessio
         body = client.get(url).json()
         assert body["totals"]["cache_read_tokens"] == 350, url
         assert body["totals"]["cache_write_tokens"] == 10, url
+        # 票 190：窗口缓存命中率也由后端同一处算法下发（含 write、half-up）。
+        assert body["totals"]["cache_ratio"] == 92.3, url
     # legacy totals keys stay intact next to the new ones
     assert body["totals"]["input_tokens"] == 390
     assert body["totals"]["requests"] == 3

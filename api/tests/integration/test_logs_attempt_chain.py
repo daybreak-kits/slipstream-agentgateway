@@ -206,6 +206,75 @@ def test_successful_request_with_failed_attempts_keeps_error_empty(client, engin
     assert item["last_failure_status"] == 500
 
 
+def test_client_abort_text_never_becomes_the_last_failed_attempt(client, engine_and_sessionmaker):
+    """票 192：断开原文不算上游失败，不进 last_failure_*；上游 502 仍进。
+
+    适配层看到有报错原文就把 outcome 记成 error，但那说的是调用方走了。同一响应
+    的 result_kind=client_abort 是独立字段；「上次失败」只记录真正的上游失败。
+    """
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        # 先写尝试再入库：入库算 result_kind 时读的就是这批尝试事实。
+        assert (
+            record_attempts(
+                session,
+                [
+                    _attempt(
+                        "tr_abort_only",
+                        1,
+                        status=None,
+                        outcome="error",
+                        error_message="client disconnected before response",
+                    ),
+                    _attempt(
+                        "tr_abort_then_502",
+                        1,
+                        status=None,
+                        outcome="error",
+                        error_message="request did not complete",
+                    ),
+                    _attempt(
+                        "tr_abort_then_502",
+                        2,
+                        status=502,
+                        outcome="error",
+                        error_type="502",
+                    ),
+                ],
+            )
+            == 3
+        )
+        assert (
+            ingest_usage_events(
+                session,
+                [
+                    _event(
+                        "evt_abort_only",
+                        status=0,
+                        correlation_key="tr_abort_only",
+                        error="client disconnected before response",
+                    ),
+                    _event("evt_abort_then_502", status=502, correlation_key="tr_abort_then_502"),
+                ],
+            )
+            == 2
+        )
+        session.commit()
+
+    items = _items(client)
+    abort = items["evt_abort_only"]
+    # 分类仍是客户端断开（独立字段），但不算「上次失败」。
+    assert abort["result_kind"] == "client_abort"
+    assert abort["attempts_count"] == 1
+    assert abort["last_failure_status"] is None
+    assert abort["last_failure_error_type"] == ""
+    assert abort["last_failure_error_message"] == ""
+
+    upstream = items["evt_abort_then_502"]
+    assert upstream["last_failure_status"] == 502
+    assert upstream["last_failure_error_type"] == "502"
+
+
 def test_list_page_batches_attempt_counts_per_row(client, engine_and_sessionmaker):
     """一页多行按 correlation_key 各自取到自己的尝试数，不串行。"""
     _, factory = engine_and_sessionmaker

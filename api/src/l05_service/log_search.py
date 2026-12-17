@@ -235,12 +235,9 @@ def log_item(
         "throughput_tps": _throughput_tps(row, is_stream=stream),
         "is_stream": stream,
         # The same predicate as the has_error filter and the status counts
-        # (log_query.is_failed_row): error text, result class, or http_status >= 400.
-        # A classified failure counts even without text on the event row, and a
-        # 4xx/5xx counts even when the adapter stored no text at all.
-        "has_error": log_query.is_failed_row(
-            http_status=row.http_status, error=error, result_kind=result_kind
-        ),
+        # (log_query.is_failed_row): the HTTP status is outside 200–299. Error
+        # text on a 200 row stays in "error" but does not make it a failed request.
+        "has_error": log_query.is_failed_row(http_status=row.http_status),
         "result_kind": result_kind,
         "has_payload": bool(row.has_payload),
         "error": error,

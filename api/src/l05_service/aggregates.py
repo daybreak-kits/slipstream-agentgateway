@@ -30,9 +30,11 @@ fixtures to pin the semantics:
 * money is integer micro converted into the report currency through the latest
   fx snapshot with the shared round-half-up rule; a currency without a rate is
   excluded from the sum (contributes 0) and listed in fx_missing;
-* error_count counts http_status != 200 (the billing definition of a failed
-  request, billing.md §6); active_minutes counts distinct LOCAL minutes that
-  contain at least one event, failures included;
+* error_count is rendered from the same definition the log page uses
+  (l05_service.log_query.failed_request_clause(): HTTP status outside 200 至 299,
+  plus 206, ticket 191; a 200 whose stream broke keeps its error text but is not
+  failed); active_minutes counts distinct LOCAL minutes that contain at least one
+  event, failures included;
 * peak_rpm / peak_tpm are the busiest single LOCAL minute's request count and
   token sum (GLOSSARY §5 「最高峰」): MAX over the per-minute GROUP BY, collapsed
   inside one SQL statement on the same minute key as active_minutes.
@@ -60,7 +62,7 @@ from l01_core.timeutil import now_ms
 from l02_domain.models import ModelType
 from l04_repo.orm import ApiKeyORM, UserORM
 from l04_repo.repository import get_settings_row
-from l05_service import prices
+from l05_service import log_facts, log_query, prices
 
 MIN_PERCENTILE_SAMPLES = 5
 DEFAULT_TIMEZONE = "Asia/Shanghai"
@@ -113,7 +115,11 @@ _MEMBER_EXPR = {
 }
 _MEMBER_PREFIX = {"combo": "model:", "upstream": "upstream:", "channel": "channel:"}
 
-_ERROR_COUNT_SQL = "COALESCE(SUM(CASE WHEN e.http_status <> 200 THEN 1 ELSE 0 END), 0)"
+#: Ticket 191: the dashboard's failed-request count is the log page's definition,
+#: rendered for raw SQL from log_query (no second predicate lives here).
+_ERROR_COUNT_SQL = (
+    f"COALESCE(SUM(CASE WHEN {log_query.failed_request_sql('e')} THEN 1 ELSE 0 END), 0)"
+)
 _AGG_FIELDS: tuple[str, ...] = (
     "requests",
     "input_tokens",
@@ -1163,6 +1169,14 @@ def build_timeseries(
             "output_tokens": totals["output_tokens"],
             "cache_read_tokens": totals["cache_read_tokens"],
             "cache_write_tokens": totals["cache_write_tokens"],
+            # Ticket 190: the window's cache hit rate uses the same backend
+            # algorithm as the log row field (write included, half-up); the
+            # dashboard card reads it instead of keeping a second frontend formula.
+            "cache_ratio": log_facts.cache_ratio_of(
+                totals["input_tokens"],
+                totals["cache_read_tokens"],
+                totals["cache_write_tokens"],
+            ),
             "tokens": totals["tokens"],
             "cost_micro": totals["cost_micro"],
             "charge_micro": totals["charge_micro"],

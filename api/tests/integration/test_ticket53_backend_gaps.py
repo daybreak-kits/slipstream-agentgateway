@@ -5,10 +5,9 @@
 2. GET /api/v1/prices/public-models is a list envelope with q/sort/page/id filters.
 3. UserOut carries key_count (disabled keys included) so the user page stops
    aggregating keys client-side.
-4. has_error=true means "failed request": 4xx/5xx without an error text count
-   too. W13 ticket 101 unified the definition: the response field has_error and
-   the has_error filter are the same predicate (error text, result class, or
-   http_status >= 400), so a 4xx/5xx row now reports has_error=true as well..
+4. has_error=true means "failed request": the HTTP status is outside 200 至 299
+   (206 also counts; ticket 191), so a 4xx/5xx row without an error text counts.
+   The response field has_error and the has_error filter are the same predicate.
 """
 
 from __future__ import annotations
@@ -162,13 +161,14 @@ def test_failed_request_filter_includes_http_errors_without_error_text(
     )
 
     failed = _items_by_id(client.get("/api/v1/logs", params={"has_error": "true"}).json())
-    assert set(failed) == {"evt_error_text", "evt_401", "evt_500"}
+    assert set(failed) == {"evt_401", "evt_500"}
     # W13 ticket 101: the field and the filter are one predicate, so a 4xx/5xx row
-    # is has_error=true even though no adapter error text exists on it.
+    # is has_error=true even though no adapter error text exists on it. 票 191: a
+    # 200 row with an error text is not a failed request.
     assert failed["evt_401"]["error"] == ""
     assert failed["evt_401"]["has_error"] is True
     assert failed["evt_500"]["has_error"] is True
-    assert failed["evt_error_text"]["has_error"] is True
 
     clean = _items_by_id(client.get("/api/v1/logs", params={"has_error": "false"}).json())
-    assert set(clean) == {"evt_ok"}
+    assert set(clean) == {"evt_ok", "evt_error_text"}
+    assert clean["evt_error_text"]["has_error"] is False

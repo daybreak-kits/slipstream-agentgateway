@@ -28,7 +28,20 @@ from dataclasses import dataclass
 from dataclasses import field as dc_field
 from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import Integer, Text, and_, case, column, func, literal, or_, select, table, text
+from sqlalchemy import (
+    Integer,
+    Text,
+    and_,
+    case,
+    column,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    table,
+    text,
+)
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM, UsageEventPayloadORM, UserORM
@@ -341,14 +354,18 @@ def _masked_key_label_expr():
 
 
 def _cache_min_clause(min_ratio: float):
-    """cache>N with the ledger's ratio, in portable integer arithmetic.
+    """cache>N compares the SAME rounded value the row field displays.
 
-    The legacy SQL rounded the percentage to one decimal (half away from zero)
-    and then compared with the threshold. The same value is computed as
-    round(cached*1000/denominator) using integer division, which SQLite and
-    PostgreSQL both truncate identically; no CASE or ROUND call is needed.
+    log_facts.cache_ratio_tenths() computes floor(cache*1000/denominator + 0.5)
+    for the display (cache = read + write, half away from zero, ticket 190).
+    The integer expression below is that same tenths value rendered in SQL:
+    SQLite and PostgreSQL both truncate integer division identically, so the
+    filter and the displayed percentage cannot disagree on a tie. The parity
+    suite (test_logs_sql_parity) and the cache>N tie case pin the equivalence.
     """
-    cached = func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0)
+    cached = func.coalesce(GatewayUsageEventORM.cache_read_tokens, 0) + func.coalesce(
+        GatewayUsageEventORM.cache_write_tokens, 0
+    )
     prompt = func.coalesce(GatewayUsageEventORM.input_tokens, 0)
     denominator = func.nullif(prompt + func.cast(cached > prompt, Integer) * cached, 0)
     rounded_tenths = (cached * 2000 + denominator) / (2 * denominator)
@@ -356,43 +373,82 @@ def _cache_min_clause(min_ratio: float):
     return and_(cached > 0, rounded_tenths >= threshold)
 
 
-def failed_request_clause():
-    """The one definition of "failed request" for rows, filters and counts.
+#: 失败请求口径（票 191，维护者 2026-12-17 裁定）：HTTP 状态不在 200–299 即失败；
+#: 票面的用例另外点名 206 Partial Content 计入失败（只交付了部分响应，不是完整
+#: 成功）。看板、日志行字段、日志筛选与状态计数都从这一对定义出发；计费仍只按
+#: http_status == 200 计（billing.md §6），那是另一件事。
+FAILED_STATUS_FLOOR = 200
+FAILED_STATUS_CEILING = 300
+PARTIAL_CONTENT_STATUS = 206
 
-    A row is a failed request when the adapter stored an error text, when the row
-    carries a result class (a client abort can leave its text on the attempt
-    chain, not on the event row), or when the response status itself is 4xx/5xx.
-    The three parts are ORed, so a 4xx/5xx row without any adapter text counts too
-    — that is what the console's "all errors" option promises. The response field
-    has_error is is_failed_row() over the same columns, so field, filter and the
-    status counts cannot drift apart (W13 ticket 101; ticket 53 introduced the
-    status part).
+
+def _failed_status_condition(status):
+    """The single definition, as a SQL expression over any status column.
+
+    Status outside 200 至 299 is failed, and the ticket's case additionally
+    counts 206 Partial Content as failed (a partial response is not a complete
+    success).
+
+    failed_request_clause() feeds it the ORM column, failed_request_sql() feeds a
+    lightweight alias for the raw-SQL report aggregates, so the board and the log
+    page are renderings of this one expression (ticket 191).
     """
     return or_(
-        GatewayUsageEventORM.error != "",
-        GatewayUsageEventORM.result_kind != "",
-        func.coalesce(GatewayUsageEventORM.http_status, 0) >= 400,
+        status < FAILED_STATUS_FLOOR,
+        status >= FAILED_STATUS_CEILING,
+        status == PARTIAL_CONTENT_STATUS,
     )
+
+
+def failed_request_clause():
+    """The one SQL definition of "failed request": status outside 200 至 299, or 206.
+
+    Ruling 2026-12-17 (ticket 191): a request whose HTTP status is not 2xx is a
+    failed request; the ticket's case names 206 as failed too (partial content,
+    not a complete success). A 200 response whose stream broke keeps its error
+    text but is not counted as failed; 304 is failed. has_error, the has_error
+    filter, the status counts and the dashboard's error_count all derive from
+    this predicate (ticket 101 introduced the single-predicate rule, this ticket
+    replaced the predicate itself).
+    """
+    status = func.coalesce(GatewayUsageEventORM.http_status, 0)
+    return _failed_status_condition(status)
 
 
 def succeeded_request_clause():
     """Exact complement of failed_request_clause() over the same NOT NULL columns."""
-    return and_(
-        GatewayUsageEventORM.error == "",
-        GatewayUsageEventORM.result_kind == "",
-        func.coalesce(GatewayUsageEventORM.http_status, 0) < 400,
-    )
+    status = func.coalesce(GatewayUsageEventORM.http_status, 0)
+    return not_(_failed_status_condition(status))
 
 
-def is_failed_row(*, http_status: int | None, error: str, result_kind: str) -> bool:
+def is_failed_row(*, http_status: int | None) -> bool:
     """Python twin of failed_request_clause() for one already-loaded row.
 
     log_item() reports the response field has_error with this, so "has_error=true
     as a filter" and "has_error in the row" are the same predicate by
     construction; a row with NULL http_status (only possible outside the current
-    schema) reads as status 0, exactly like the SQL coalesce.
+    schema) reads as status 0, exactly like the SQL coalesce — and 0 is outside
+    200 至 299, so it counts as failed.
     """
-    return bool(error) or bool(result_kind) or int(http_status or 0) >= 400
+    status = int(http_status or 0)
+    return (
+        status < FAILED_STATUS_FLOOR
+        or status >= FAILED_STATUS_CEILING
+        or status == PARTIAL_CONTENT_STATUS
+    )
+
+
+def failed_request_sql(alias: str = "e") -> str:
+    """SQL twin of failed_request_clause() for the raw-SQL report aggregates.
+
+    aggregates._ERROR_COUNT_SQL interpolates this text, so the dashboard's
+    error_count is built from the same definition as the log predicate instead
+    of carrying its own "http_status <> 200" (ticket 191). The parity test
+    compares this SQL path with is_failed_row() on every seeded row.
+    """
+    status = func.coalesce(table(alias, column("http_status")).c.http_status, 0)
+    compiled = _failed_status_condition(status).compile(compile_kwargs={"literal_binds": True})
+    return f"({compiled})"
 
 
 def filter_clauses(
@@ -458,11 +514,11 @@ def filter_clauses(
         clauses.append(ttft > parsed.min_ttft)
     if parsed.min_cache_ratio >= 0:
         clauses.append(_cache_min_clause(parsed.min_cache_ratio))
-    # Failed-request filter (tickets 53 + 101): one predicate, shared with the
-    # response field has_error (log_item -> is_failed_row) and the status counts
-    # (log_search.status_filter_counts). 4xx/5xx counts even without adapter text,
-    # and a result class counts too, so "all errors" also covers a client abort
-    # whose text lives only on the attempt chain.
+    # Failed-request filter (tickets 53 + 101 + 191): one predicate, shared with
+    # the response field has_error (log_item -> is_failed_row) and the status
+    # counts (log_search.status_filter_counts). A status outside 200–299 counts
+    # even without adapter text; a 200 row keeps its error text but is not a
+    # failed request.
     if has_error is True:
         clauses.append(failed_request_clause())
     elif has_error is False:

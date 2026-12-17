@@ -4,9 +4,10 @@ Flow: data-plane request logs -> gateway_usage_events (immutable facts,
 idempotent by event_id) + usage_event_payloads (raw attachment) -> the cost and
 charge column groups on the same event row -> ledger charge deduction -> user
 balance. Cache tokens fold into input for both groups (the conservative rule);
-every report carries the estimate note. Failed requests (http_status != 200) get
-a cost group of 0 with tokens preserved and no charge group: only successful
-requests bill the user. Unpriced groups keep a NULL amount (never a silent 0)
+every report carries the estimate note. Responses other than 200 get a cost group
+of 0 with tokens preserved and no charge group: only http_status 200 bills the
+user (the board's failed-request count is a different, wider definition —
+log_query.failed_request_clause). Unpriced groups keep a NULL amount (never a silent 0)
 and surface through the log list's billing:unpriced filter (GET /api/v1/unpriced
 was retired with the automatic re-price path).
 """

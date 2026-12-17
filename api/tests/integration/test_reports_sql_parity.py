@@ -30,7 +30,7 @@ from l04_repo.orm import (
     UpstreamORM,
     UserORM,
 )
-from l05_service import aggregates, log_facts, money, prices
+from l05_service import aggregates, log_facts, log_query, money, prices
 from l05_service.prices import margin_report
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -1038,6 +1038,7 @@ def _strip_new_fields(payload: dict) -> dict:
     # test_new_fields_match_direct_computation instead (hand-computed seed values).
     payload["totals"].pop("cache_read_tokens", None)
     payload["totals"].pop("cache_write_tokens", None)
+    payload["totals"].pop("cache_ratio", None)
     payload["totals"].pop("peak_rpm", None)
     payload["totals"].pop("peak_tpm", None)
     return payload
@@ -1246,7 +1247,7 @@ def test_new_fields_match_direct_computation(seeded):
             tz=TZ,
         )
         stats = aggregates.overview_stats(session, from_ms=from_ms, to_ms=to_ms)
-    expected_errors = sum(1 for r in rows if r.http_status != 200)
+    expected_errors = sum(1 for r in rows if log_query.is_failed_row(http_status=r.http_status))
     expected_minutes = len({r.started_at_ms // 60_000 for r in rows})
     # per-LOCAL-minute sums; Asia/Shanghai has a whole-minute offset so the
     # epoch-minute key equals the SQL local-minute key (same shortcut the

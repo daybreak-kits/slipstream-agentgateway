@@ -290,7 +290,8 @@ def test_the_has_error_field_uses_the_same_predicate_as_the_filter(client, engin
     """W13 票 101 收尾：行字段 has_error 与 has_error 筛选、状态计数是同一个谓词。
 
     票 53 的旧口径里字段只表示「有报错原文」，筛选却还把 4xx/5xx 算成失败；
-    W13 统一成「原文非空 / 结果分类非空 / 响应状态 ≥ 400 任一」。
+    W13 统一成同一谓词，票 191 把谓词换成「HTTP 状态不在 200 至 299（206 也计入）」：
+    200 带原文不再算失败，无状态码的客户端断开仍算失败。
     """
     _, factory = engine_and_sessionmaker
     _seed(
@@ -311,11 +312,13 @@ def test_the_has_error_field_uses_the_same_predicate_as_the_filter(client, engin
             _event("evt_zero", status=0),
         ],
     )
-    failed_ids = {"evt_text", "evt_429_textless", "evt_500_textless", "evt_abort_textless"}
+    failed_ids = {"evt_429_textless", "evt_500_textless", "evt_abort_textless", "evt_zero"}
     items = _items(client)
     assert {event_id for event_id, item in items.items() if item["has_error"]} == failed_ids
-    # 字段不等于「有原文」：429 那行字段为真而 error 仍是空串。
+    # 字段不等于「有原文」：429 那行字段为真而 error 仍是空串；200 带原文反而不算失败。
     assert items["evt_429_textless"]["error"] == ""
+    assert items["evt_text"]["has_error"] is False
+    assert items["evt_text"]["error"] == "boom"
 
     # 字段与筛选两个方向都等价，不是各算各的。
     assert set(_items(client, {"has_error": "true"})) == failed_ids

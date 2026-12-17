@@ -69,6 +69,7 @@ function report(labels: string[], members: TimeseriesMember[], rows: number[][])
       output_tokens: 0,
       cache_read_tokens: 0,
       cache_write_tokens: 0,
+      cache_ratio: null,
       tokens: 0,
       cost_micro: 0,
       charge_micro: 0,
