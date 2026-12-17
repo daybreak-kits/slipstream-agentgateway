@@ -21,6 +21,7 @@ import { ListFilter, Settings2 } from "lucide-react";
 
 import { PageToolbar } from "@/components/governance/panel";
 import { ACTION_ICONS } from "@/lib/icons";
+import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -304,7 +305,7 @@ export function DataTable<T>({
   emptyAction,
   filterPlaceholder,
   onRowClick,
-  pageSize = 50,
+  pageSize = DEFAULT_PAGE_SIZE,
   paging,
   storageKey,
   defaultHidden = EMPTY_HIDDEN_COLUMNS,

@@ -17,7 +17,8 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:z
 
 const GZIP_LEVEL = 9;
 const BROTLI_QUALITY = 11;
-const DEFAULT_MAX_KB = 500;
+/** 数据看板这一页的默认预算（KB）：全仓唯一默认值（票 189），check-bundle 与 perf_baseline 都读它。 */
+export const DEFAULT_DASHBOARD_MAX_KB = 500;
 
 const kb = (bytes) => Math.round((bytes / 1024) * 10) / 10;
 const baseName = (url) => url.split("/").pop();
@@ -116,7 +117,7 @@ function encodedBytes(assetsDir, name, encoding) {
  * @param {{maxKb?: number}} [options]
  */
 export function analyzeDashboardBudget(distDir, options = {}) {
-  const maxKb = Number(options.maxKb ?? DEFAULT_MAX_KB);
+  const maxKb = Number(options.maxKb ?? DEFAULT_DASHBOARD_MAX_KB);
   if (!Number.isFinite(maxKb) || maxKb <= 0) {
     throw new Error(`数据看板预算阈值不合法：${maxKb}（BUNDLE_DASHBOARD_MAX_KB）`);
   }

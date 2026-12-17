@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
 from l05_service import prices, pricing
-from l06_api.deps import ensure_window_pair, page_params, require, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, ensure_window_pair, page_params, require, session_of
 from l06_api.list_models import PublicModelPriceOut
 from l06_api.list_support import ListEnvelope, envelope, parse_sort
 from l06_api.responses.ops import MarginReportOut
@@ -84,7 +84,7 @@ def _sort_public_prices(rows: list[dict], key: str, descending: bool) -> list[di
 )
 def public_model_prices(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

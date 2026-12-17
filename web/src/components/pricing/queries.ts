@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { controlPlane } from "@/lib/control-plane";
+import { MAX_PAGE_SIZE } from "@/lib/page-size";
 
 /**
  * 价目页共享 query key：改价/导入后统一失效。key 与模型管理、日志等页面保持同源，
@@ -33,8 +34,8 @@ export function usePublicPrices(enabled: boolean, ids?: string[]) {
       (
         await controlPlane.prices.publicModelPrices(
           idKey === ""
-            ? { pageSize: 200 }
-            : { pageSize: 200, filters: { ids: idKey } },
+            ? { pageSize: MAX_PAGE_SIZE }
+            : { pageSize: MAX_PAGE_SIZE, filters: { ids: idKey } },
         )
       ).items,
     enabled: enabled && idKey !== "",

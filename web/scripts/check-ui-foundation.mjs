@@ -4383,16 +4383,20 @@ check("G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>", (
 });
 
 // ---------- 2026-12-09 列表默认每页条数（规范 6.7；W13 审计次要 1） ----------
-check("列表默认每页条数：客户端分页默认取 DEFAULT_LIST_PAGE_SIZE(50)，不拿档位首位当默认", () => {
+check("列表默认每页条数：客户端分页默认取后端下发的 DEFAULT_PAGE_SIZE，不拿档位首位当默认", () => {
   const lib = read("src/lib/list-url-state.ts");
-  expect(lib.includes("DEFAULT_LIST_PAGE_SIZE = 50"), "DEFAULT_LIST_PAGE_SIZE 必须是 50（规范 6.7）");
+  expect(
+    lib.includes('from "@/lib/page-size"') &&
+      lib.includes("options.defaultPageSize ?? DEFAULT_PAGE_SIZE"),
+    "默认每页条数必须取 @/lib/page-size 的 DEFAULT_PAGE_SIZE（值来自后端 deps.py，经生成契约下发，票 189；规范 6.7）",
+  );
   // 档位数组首位是 25（给用户手选用）；当默认值会把 7 个列表页的分页悄悄退回 25。
   const offenders = sourceFiles()
     .filter((file) => /useState\(\s*PAGE_SIZE_OPTIONS\[0\]\s*\)/.test(readFileSync(file, "utf8")))
     .map(rel);
   expect(
     offenders.length === 0,
-    "默认每页条数必须取 DEFAULT_LIST_PAGE_SIZE，不得用 PAGE_SIZE_OPTIONS[0]：" + offenders.join("、"),
+    "默认每页条数必须取 DEFAULT_PAGE_SIZE，不得用 PAGE_SIZE_OPTIONS[0]：" + offenders.join("、"),
   );
 });
 
@@ -5756,6 +5760,113 @@ check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.
     );
   }
 
+});
+
+// ---------- 18. 数值单一出口（票 189 / 规范 3.3） ----------
+// 跨端共用的数只有一个出口：后端常量 -> ops/contract/gen_ts.py -> src/generated/contract.ts。
+// web 侧再写一遍这个数，就多开了一个能独立改的口子（维护者 2026-12-17 裁定）。
+// 扫描 src 下的非测试、非生成源码；测试里的样本值模拟 wire 数据，不算第二份实现。
+check("数值单一出口：停用线、每页条数、总数封顶、筛选哨兵与看板预算只认生成常量", () => {
+  const contract = read("src/generated/contract.ts");
+  for (const name of [
+    "DEFAULT_PAGE_SIZE",
+    "LIST_TOTAL_CAP",
+    "SUSPEND_THRESHOLD_MICRO",
+    "FILTER_COUNT_ALL_KEY",
+  ]) {
+    expect(
+      new RegExp("export const " + name + "\\b").test(contract),
+      "src/generated/contract.ts 缺出口 " +
+        name +
+        "：跑 python ops/contract/gen_ts.py 重新生成（数字真源在 api/src，不要手改生成物）",
+    );
+  }
+  const pageSizeModule = read("src/lib/page-size.ts");
+  expect(
+    /MAX_PAGE_SIZE\s*=\s*PAGE_SIZE_TIERS\.at\(-1\)/.test(pageSizeModule),
+    "src/lib/page-size.ts 的 MAX_PAGE_SIZE 必须由 PAGE_SIZE_TIERS 末档派生（档位表来自后端），不要写数字",
+  );
+
+  const factNames = [
+    "DEFAULT_PAGE_SIZE",
+    "MAX_PAGE_SIZE",
+    "LIST_TOTAL_CAP",
+    "SUSPEND_THRESHOLD_MICRO",
+    "BALANCE_INSUFFICIENT_MICRO",
+    "MIN_BALANCE_MICRO",
+    "FILTER_COUNT_ALL_KEY",
+    "SELECT_ALL_VALUE",
+  ].join("|");
+  const rules = [
+    {
+      // pageSize / page_size 后面直接跟档位数字：默认档与取全量档不许写死。
+      pattern: /\bpage_?[sS]ize\b\s*(?::|=|\?\?)\s*(?:50|200)\b/,
+      fix:
+        "页宽改用 @/generated/contract 的 DEFAULT_PAGE_SIZE，或 @/lib/page-size 的 MAX_PAGE_SIZE" +
+        "（取全量 = PAGE_SIZE_TIERS 末档）；后端只接受档位表里的值",
+    },
+    {
+      pattern: new RegExp("\\b(?:" + factNames + ")\\s*=\\s*(?:[0-9]|[\"'])"),
+      fix:
+        "这些名字只能从 @/generated/contract 导入、或由它派生；数字真源在 api/src，" +
+        "经 ops/contract/gen_ts.py 下发（不要自己赋值字面量）",
+    },
+    {
+      pattern: /["'][^"'\n]*1 万[^"'\n]*["']/,
+      fix: "封顶文案改用 listTotalLabel()（按 LIST_TOTAL_CAP 折算「万」），不要另写「1 万」",
+    },
+    {
+      pattern: /["']__all__["']/,
+      fix:
+        "「全部」桶用 SELECT_ALL_VALUE（src/lib/select-sentinels.ts）或 FILTER_COUNT_ALL_KEY；" +
+        "值由 list_support.FILTER_COUNT_ALL_KEY 经生成契约下发",
+    },
+    {
+      pattern: /balance[a-zA-Z_]*\s*(?:<=|<|>=|>)\s*10_?000\b/,
+      fix: "余额线用生成的 SUSPEND_THRESHOLD_MICRO（suspension.py 唯一真源），不要比较手写数字",
+    },
+  ];
+  const offenders = [];
+  for (const file of sourceFiles()) {
+    const path = rel(file);
+    if (path.includes("/generated/") || /\.test\.tsx?$/.test(path)) continue;
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (const [index, line] of lines.entries()) {
+      for (const rule of rules) {
+        if (rule.pattern.test(line)) offenders.push(path + ":" + (index + 1) + " → " + rule.fix);
+      }
+    }
+  }
+  expect(offenders.length === 0, "web 侧又写了一遍跨端的数：\n  " + offenders.join("\n  "));
+
+  // 看板体积预算：唯一默认值在 web/scripts/bundle-budget.mjs，其余三处只能引用它。
+  const budgetRules = [
+    [
+      "scripts/check-bundle.mjs",
+      /BUNDLE_DASHBOARD_MAX_KB\s*\?\?\s*\d/,
+      "不要自带数字兜底：env 原样交给 analyzeDashboardBudget，默认值只在 bundle-budget.mjs",
+    ],
+    [
+      "../.github/workflows/ci.yml",
+      /BUNDLE_DASHBOARD_MAX_KB:\s*"?\d+/,
+      "CI 不要覆盖看板预算：不设 BUNDLE_DASHBOARD_MAX_KB 就用 bundle-budget.mjs 的默认值",
+    ],
+    [
+      "../ops/checks/perf_baseline.py",
+      /TARGET_BUNDLE_KB\s*=\s*\d+/,
+      "perf_baseline 的看板目标不要另写数字：读 check-bundle --json 的 thresholds.maxDashboardKb",
+    ],
+  ];
+  const budgetDuplicates = [];
+  for (const [file, pattern, fix] of budgetRules) {
+    if (pattern.test(readFileSync(join(webRoot, file), "utf8"))) {
+      budgetDuplicates.push(file + " → " + fix);
+    }
+  }
+  expect(
+    budgetDuplicates.length === 0,
+    "看板体积预算出现第二份默认值：\n  " + budgetDuplicates.join("\n  "),
+  );
 });
 
 // ---------- run ----------

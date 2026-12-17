@@ -106,7 +106,7 @@ def onboarding(
         upstreams_enabled=upstreams_enabled,
         imported_models_total=imported_models_total,
         # Exactly the suspension line: at or below it the account cannot call.
-        balance_ok=balance_micro > suspension.SUSPEND_THRESHOLD_MICRO,
+        balance_ok=suspension.is_balance_usable(balance_micro),
         active_keys=active_keys,
         has_requests=has_requests,
     )

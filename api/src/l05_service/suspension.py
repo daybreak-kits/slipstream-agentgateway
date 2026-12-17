@@ -21,6 +21,16 @@ def is_suspended(balance_micro: int | None) -> bool:
     return int(balance_micro or 0) <= SUSPEND_THRESHOLD_MICRO
 
 
+def is_balance_usable(balance_micro: int | None) -> bool:
+    """True when the balance is above the line, so a call can still be paid for.
+
+    The one non-negated way to ask the question: callers must not write
+    `balance > SUSPEND_THRESHOLD_MICRO` themselves, or the predicate and its
+    hand-written negation drift apart.
+    """
+    return not is_suspended(balance_micro)
+
+
 @dataclass(frozen=True, slots=True)
 class BalanceCrossings:
     """Users that crossed the line during one billing/re-pricing pass."""

@@ -18,6 +18,7 @@ import { HoverInfo } from "@/components/ui/hover-info";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { ACTION_ICONS } from "@/lib/icons";
+import { MAX_PAGE_SIZE } from "@/lib/page-size";
 import { useUpstreams } from "@/lib/use-upstreams";
 import { cn } from "@/lib/utils";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -329,7 +330,7 @@ function MemberCandidateList({
         const page = await loadRef.current({
           query: "",
           offset,
-          pageSize: 200,
+          pageSize: MAX_PAGE_SIZE,
           signal: controller.signal,
         });
         if (!mountedRef.current || controller.signal.aborted) return;
