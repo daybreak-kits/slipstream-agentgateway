@@ -6,7 +6,7 @@
 3. UserOut carries key_count (disabled keys included) so the user page stops
    aggregating keys client-side.
 4. has_error=true means "failed request": the HTTP status is outside 200 至 299
-   (206 also counts; ticket 191), so a 4xx/5xx row without an error text counts.
+   (ticket 191), so a 4xx/5xx row without an error text counts.
    The response field has_error and the has_error filter are the same predicate.
 """
 

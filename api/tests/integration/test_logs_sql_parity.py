@@ -571,7 +571,7 @@ def _legacy_search(
     if to_ms:
         rows = [r for r in rows if r.started_at_ms < to_ms]
     if has_error is not None:
-        # Failed-request口径 (票 191): HTTP 状态不在 200 至 299（206 也计入）即失败；这里直接用
+        # Failed-request口径 (票 191): HTTP 状态不在 200 至 299 即失败；这里直接用
         # 行级纯函数当参照，端点侧走 SQL 谓词，两者相等就是「同一处定义」的证明。
         rows = [r for r in rows if is_failed_row(http_status=r.http_status) is has_error]
     reverse = order == "desc"

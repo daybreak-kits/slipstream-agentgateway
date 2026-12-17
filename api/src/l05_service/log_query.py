@@ -36,7 +36,6 @@ from sqlalchemy import (
     column,
     func,
     literal,
-    not_,
     or_,
     select,
     table,
@@ -373,22 +372,17 @@ def _cache_min_clause(min_ratio: float):
     return and_(cached > 0, rounded_tenths >= threshold)
 
 
-#: 失败请求口径（票 191，维护者 2026-12-17 裁定）：HTTP 状态不在 200–299 即失败；
-#: 票面的用例另外点名 206 Partial Content 计入失败（只交付了部分响应，不是完整
-#: 成功）。看板、日志行字段、日志筛选与状态计数都从这一对定义出发；计费仍只按
-#: http_status == 200 计（billing.md §6），那是另一件事。
+#: 失败请求口径（票 191，维护者 2026-12-17 裁定）：HTTP 状态不在 200 至 299 即失败；
+#: 200 至 299（含 206）都是成功。看板、日志行字段、日志筛选与状态计数都从这一处
+#: 定义出发；计费仍只按 http_status == 200 计（billing.md §6），那是另一件事。
 FAILED_STATUS_FLOOR = 200
 FAILED_STATUS_CEILING = 300
-PARTIAL_CONTENT_STATUS = 206
 
 
 def _failed_status_condition(status):
     """The single definition, as a SQL expression over any status column.
 
-    Status outside 200 至 299 is failed, and the ticket's case additionally
-    counts 206 Partial Content as failed (a partial response is not a complete
-    success).
-
+    Status outside 200 至 299 is failed; 200 至 299 (including 206) is success.
     failed_request_clause() feeds it the ORM column, failed_request_sql() feeds a
     lightweight alias for the raw-SQL report aggregates, so the board and the log
     page are renderings of this one expression (ticket 191).
@@ -396,20 +390,19 @@ def _failed_status_condition(status):
     return or_(
         status < FAILED_STATUS_FLOOR,
         status >= FAILED_STATUS_CEILING,
-        status == PARTIAL_CONTENT_STATUS,
     )
 
 
 def failed_request_clause():
-    """The one SQL definition of "failed request": status outside 200 至 299, or 206.
+    """The one SQL definition of "failed request": status outside 200 至 299.
 
     Ruling 2026-12-17 (ticket 191): a request whose HTTP status is not 2xx is a
-    failed request; the ticket's case names 206 as failed too (partial content,
-    not a complete success). A 200 response whose stream broke keeps its error
-    text but is not counted as failed; 304 is failed. has_error, the has_error
-    filter, the status counts and the dashboard's error_count all derive from
-    this predicate (ticket 101 introduced the single-predicate rule, this ticket
-    replaced the predicate itself).
+    failed request; 206 (also 2xx) is success, 304 (3xx) is failed. A 200
+    response whose stream broke keeps its error text but is not counted as
+    failed. has_error, the has_error filter, the status counts and the
+    dashboard's error_count all derive from this predicate (ticket 101
+    introduced the single-predicate rule, this ticket replaced the predicate
+    itself).
     """
     status = func.coalesce(GatewayUsageEventORM.http_status, 0)
     return _failed_status_condition(status)
@@ -418,7 +411,10 @@ def failed_request_clause():
 def succeeded_request_clause():
     """Exact complement of failed_request_clause() over the same NOT NULL columns."""
     status = func.coalesce(GatewayUsageEventORM.http_status, 0)
-    return not_(_failed_status_condition(status))
+    return and_(
+        status >= FAILED_STATUS_FLOOR,
+        status < FAILED_STATUS_CEILING,
+    )
 
 
 def is_failed_row(*, http_status: int | None) -> bool:
@@ -431,11 +427,7 @@ def is_failed_row(*, http_status: int | None) -> bool:
     200 至 299, so it counts as failed.
     """
     status = int(http_status or 0)
-    return (
-        status < FAILED_STATUS_FLOOR
-        or status >= FAILED_STATUS_CEILING
-        or status == PARTIAL_CONTENT_STATUS
-    )
+    return status < FAILED_STATUS_FLOOR or status >= FAILED_STATUS_CEILING
 
 
 def failed_request_sql(alias: str = "e") -> str:

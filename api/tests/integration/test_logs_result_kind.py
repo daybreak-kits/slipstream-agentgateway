@@ -290,7 +290,7 @@ def test_the_has_error_field_uses_the_same_predicate_as_the_filter(client, engin
     """W13 票 101 收尾：行字段 has_error 与 has_error 筛选、状态计数是同一个谓词。
 
     票 53 的旧口径里字段只表示「有报错原文」，筛选却还把 4xx/5xx 算成失败；
-    W13 统一成同一谓词，票 191 把谓词换成「HTTP 状态不在 200 至 299（206 也计入）」：
+    W13 统一成同一谓词，票 191 把谓词换成「HTTP 状态不在 200 至 299」：
     200 带原文不再算失败，无状态码的客户端断开仍算失败。
     """
     _, factory = engine_and_sessionmaker

@@ -1,8 +1,8 @@
-"""票 191：失败请求只有一个定义——HTTP 状态不在 200 至 299 即失败，票面另把 206 计入失败。
+"""票 191：失败请求只有一个定义——HTTP 状态不在 200 至 299 即失败。
 
 看板（overview / timeseries 的 error_count）、日志行字段 has_error、has_error
 筛选与状态计数必须给出同一批行。200 但流式中断（带报错原文/结果分类）不算失败；
-206/304 算失败（票面用例点名 206：只交付了部分响应，不是完整成功）。
+200 至 299（含 206）都是成功，304 等 3xx 仍算失败。
 """
 
 from __future__ import annotations
@@ -10,17 +10,16 @@ from __future__ import annotations
 from l01_core.timeutil import now_ms
 from l04_repo.orm import GatewayUsageEventORM
 
-#: 按票面口径算失败的行：不在 200 至 299，或 206；含 304 与没有最终响应的 0。
+#: 按口径算失败的行：不在 200 至 299；含 304 与没有最终响应的 0。
 FAILED = {
-    "evt_206",
     "evt_304",
     "evt_400",
     "evt_500",
     "evt_zero_error",
     "evt_zero_bare",
 }
-#: 成功口径的行：200 至 299 且不是 206；200 但流式中断仍成功（错误文案保留）。
-SUCCESS = {"evt_200", "evt_204", "evt_299", "evt_200_interrupted"}
+#: 成功口径的行：200 至 299（含 206）；200 但流式中断仍成功（错误文案保留）。
+SUCCESS = {"evt_200", "evt_204", "evt_206", "evt_299", "evt_200_interrupted"}
 
 
 def _seed(factory) -> None:
@@ -95,6 +94,17 @@ def test_the_row_field_uses_status_outside_200_299(client, engine_and_sessionmak
     assert interrupted["result_kind"] == "client_abort"
 
 
+def test_304_fails_and_206_succeeds(client, engine_and_sessionmaker):
+    """维护者口径：只有 200 至 299 成功；206 在 2xx 内成功，304 在 3xx 仍失败。"""
+    _, factory = engine_and_sessionmaker
+    _seed(factory)
+    items = _items(client)
+    assert items["evt_206"]["has_error"] is False
+    assert items["evt_304"]["has_error"] is True
+    assert "evt_206" not in _filtered(client, True)
+    assert "evt_304" in _filtered(client, True)
+
+
 def test_the_filter_and_status_counts_agree_with_the_row_field(client, engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     _seed(factory)
@@ -103,8 +113,7 @@ def test_the_filter_and_status_counts_agree_with_the_row_field(client, engine_an
     counts = _status_counts(client)
     assert counts["error"] == len(FAILED)
     assert counts["ok"] == len(SUCCESS)
-    # 2xx 是响应状态区间（仍含 206），ok 是成功口径（206 按票面算失败）。
-    assert counts["2xx"] == len(SUCCESS) + 1
+    assert counts["2xx"] == len(SUCCESS)
 
 
 def test_dashboard_error_count_uses_the_same_definition(client, engine_and_sessionmaker):

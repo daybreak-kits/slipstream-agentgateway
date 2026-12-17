@@ -32,9 +32,9 @@ fixtures to pin the semantics:
   excluded from the sum (contributes 0) and listed in fx_missing;
 * error_count is rendered from the same definition the log page uses
   (l05_service.log_query.failed_request_clause(): HTTP status outside 200 至 299,
-  plus 206, ticket 191; a 200 whose stream broke keeps its error text but is not
-  failed); active_minutes counts distinct LOCAL minutes that contain at least one
-  event, failures included;
+  ticket 191; a 200 whose stream broke keeps its error text but is not failed);
+  active_minutes counts distinct LOCAL minutes that contain at least one event,
+  failures included;
 * peak_rpm / peak_tpm are the busiest single LOCAL minute's request count and
   token sum (GLOSSARY §5 「最高峰」): MAX over the per-minute GROUP BY, collapsed
   inside one SQL statement on the same minute key as active_minutes.

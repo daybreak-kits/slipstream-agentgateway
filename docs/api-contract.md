@@ -589,7 +589,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
 报表六接口（ADR-022）一律 SQL GROUP BY 聚合，分位为 `ORDER BY <col> LIMIT 1 OFFSET k` 取位查询；
 `gateway_usage_events.started_at_ms` 有索引。区间 = today/24h/7d/30d/365d（本地时区口径，
 `tz` 参数可显式指定，缺省取运营设置）；`bucket=auto` 按 range 选 hour/day。
-`error_count` 口径 = HTTP 状态不在 200 至 299 的失败请求（票 191：206 也计入，200 但流式中断不计入；看板与日志共用 `log_query.failed_request_clause` 这一处定义；billing.md §6 的计费门槛是另一件事）；`active_minutes` =
+`error_count` 口径 = HTTP 状态不在 200 至 299 的失败请求（票 191：200 至 299 为成功，200 但流式中断不计入；看板与日志共用 `log_query.failed_request_clause` 这一处定义；billing.md §6 的计费门槛是另一件事）；`active_minutes` =
 区间内出现过事件的去重分钟数（**含失败请求**；报表时区墙钟分钟）。
 
 **响应契约（ticket 03）**：v2 五个报表端点（overview/latency/timeseries/heatmap/flow）与
@@ -697,7 +697,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 ### 4.4 日志
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求（谓词与行字段 has_error 一致：HTTP 状态不在 200 至 299，206 也计入；200 但流式中断保留错误文案、不算失败；票 191） |
+| GET | /api/v1/logs?query=&from_ms=&to_ms=&page_size=&offset=&sort=&order=&has_error= | 请求日志检索 → {total, items, next_offset}；query 支持 `model:x` / `upstream:x` / `user:x` / `key:x` / `status:200`（三位码）/ `status:4xx\|5xx\|2xx…`（区间）/ `billing:unpriced`（成本或收费仍待补价）/ `latency>ms` / `latency<ms` / `ttft>ms` / `cache>pct` / `stream:true\|false` + 关键词；`user:` 匹配 **user_id 或用户名**（`key:` 已含 user_id），坏 token 一律 422；sort ∈ started_at（默认）/duration_ms/**total_tokens**/cost_micro/charge_micro（按钱排序需对应金额权限），order ∈ asc/desc（默认 desc），has_error=bool 过滤失败请求（谓词与行字段 has_error 一致：HTTP 状态不在 200 至 299；200 但流式中断保留错误文案、不算失败；票 191） |
 | GET | /api/v1/logs/{event_id} | 单条详情（与列表行同形；正文走 `/payload` 端口，原始 wire 行不出参）；出参带 `correlation_key`（跨日志与尝试链的中性关联键，ADR-028/029） |
 | GET | /api/v1/logs/{event_id}/payload | ADR-021 正文读取：设置键 `ag_access_log_llm=full` 时 AG 把 prompt/补全正文落到 `request_log_payloads`，本端点只读取回（AG SQLite 只读连接 + schema 校验）；无该行或正文未存档 → 404；响应过 §0.5 金额脱敏 |
 | GET | /api/v1/auth-failures?from_ms=&to_ms=&page_size=&offset= | 权限 `auth_failures:read`（仅管理员）。AG 客户端认证失败审计，按 started_at_ms 倒序；item={event_id,started_at_ms,completed_at_ms,duration_ms,http_status,source_addr,http_method,http_path,user_agent_name,error,trace_id}；没有模型/用户/词元/金额，不含请求体；默认 /api/v1/logs 排除这些行。 |
@@ -719,11 +719,11 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | input_tokens / output_tokens / total_tokens / cache_read_tokens / cache_write_tokens | 词元五列（缓存列原始值，未并入输入） |
 | cache_ratio | 缓存命中率（%，`cache = cache_read + cache_write`；containment 口径：cached ≤ input 时分母=input；四舍五入 half-up 到 1 位小数；显示与 `cache>` 筛选用同一个值，票 190） |
 | throughput_tps / is_stream | 输出速度与是否流式（流式=适配器判定列，无判定时回退 ttft>0；吞吐仅流式且有生成窗口时给值） |
-| has_error / has_payload / error | 失败请求标记（与 `has_error` 筛选、状态计数同一谓词：HTTP 状态不在 200 至 299，206 也计入；200 但流式中断保留错误文案、不算失败；不是「有报错原文」）/ 正文存档标记 / 归一化错误文本（适配器采集时归一，只含日志原文，不回填尝试摘要；摘要见 `last_failure_*` 与前端拼装） |
+| has_error / has_payload / error | 失败请求标记（与 `has_error` 筛选、状态计数同一谓词：HTTP 状态不在 200 至 299；200 但流式中断保留错误文案、不算失败；不是「有报错原文」）/ 正文存档标记 / 归一化错误文本（适配器采集时归一，只含日志原文，不回填尝试摘要；摘要见 `last_failure_*` 与前端拼装） |
 | cost_micro / margin_micro / charge_micro / currency | 三账金额 + 币种（受 §0.5 字段级权限约束，缺权限键缺失） |
 | estimate | true：token 数为估算口径（cache 折叠进 input，stage B 待核） |
 
-`has_error` 字段、`has_error` 查询参数与列表响应 `filter_counts` 的 error/ok 计数（票 147 起随 `GET /api/v1/logs` 返回，独立计数端点已删）共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`；看板 `aggregates._ERROR_COUNT_SQL` 由同处的 `failed_request_sql` 生成），口径 = HTTP 状态不在 200 至 299（206 也计入；200 但流式中断不算失败），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」；票 191 换掉了谓词本身）。
+`has_error` 字段、`has_error` 查询参数与列表响应 `filter_counts` 的 error/ok 计数（票 147 起随 `GET /api/v1/logs` 返回，独立计数端点已删）共用同一谓词（`api/src/l05_service/log_query.py` 的 `failed_request_clause` / `is_failed_row`；看板 `aggregates._ERROR_COUNT_SQL` 由同处的 `failed_request_sql` 生成），口径 = HTTP 状态不在 200 至 299（200 但流式中断不算失败），三者不会各算各的（W13 票 101 收尾；票 53 起筛选取的是「失败请求」而不是「有错误原文」；票 191 换掉了谓词本身）。
 
 注意：`GET /api/v1/logs` 的列表行是**动态 dict**，`requested_model / correlation_key / attempts_count / has_attempts / last_failure_status / last_failure_error_type / last_failure_error_message` 不进入 `web/src/generated/contract.ts`（gen_ts 只覆盖 Pydantic 响应模型）；这些字段由本表 + pytest（`api/tests/integration/test_logs_requested_model.py` 等）与实际响应约束，不要声称契约生成检查覆盖了它们。
 

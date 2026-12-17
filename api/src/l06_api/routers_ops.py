@@ -125,8 +125,8 @@ def search_logs(
     removed stream: token is now plain text). result_kind is the same filter as
     the dropdown sends (W13 ticket 101, ADR-053); has_error true is the "all
     errors" option: the same predicate as the row field has_error (HTTP status
-    outside 200–299, ticket 191), so 206/304 count and a 200 whose stream broke
-    keeps its error text without counting as failed.
+    outside 200 至 299, ticket 191), so 304 counts, 206 (2xx) does not, and a 200
+    whose stream broke keeps its error text without counting as failed.
     Malformed tokens are 422, never 500. Rows carry the merged columns the UI
     renders: identity (user + masked key), streaming flag, throughput, cache
     ratio, cost/charge/margin and the error text. The usage-event table is the
