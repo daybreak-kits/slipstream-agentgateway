@@ -89,8 +89,13 @@ describe("批量条只有一个来源（规范 7.7 / 4.2）", () => {
 });
 
 describe("详情字段行只有一个来源", () => {
-  it("标签列宽只在 detail-row 里写一次", () => {
-    expect(filesMatching(/grid-cols-\[6rem_1fr\]/)).toEqual(["components/ui/detail-row.tsx"]);
+  it("标签列宽只在 detail-row 里写一次（间距标尺 w-24，不写裸 rem）", () => {
+    expect(
+      filesMatching(/w-24 shrink-0 pt-0\.5 text-2xs text-faint/),
+    ).toEqual(["components/ui/detail-row.tsx"]);
+    expect(source("components/ui/detail-row.tsx")).toContain(
+      'const LABEL_CLASS = "w-24 shrink-0 pt-0.5 text-2xs text-faint"',
+    );
   });
 
   it("旧的 InfoRow / StatusRow / SummaryRow 不再存在", () => {
@@ -213,8 +218,8 @@ describe("共享实现的外形（SSR）", () => {
       ),
     );
     expect(html).toContain("<dl");
-    expect(html).toContain("grid-cols-[6rem_1fr]");
-    expect(html).toContain('class="pt-0.5 text-2xs text-faint">ID</dt>');
+    expect(html).toContain('class="flex items-start gap-3 py-2 border-b border-border last:border-b-0"');
+    expect(html).toContain('class="w-24 shrink-0 pt-0.5 text-2xs text-faint">ID</dt>');
   });
 
   it("详情行 stack：标签在上、值在下（日志抽屉的字段网格）", () => {

@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils";
  * （HTML 允许 dl 下用 div 分组）；字段之间的分隔线归 DetailRow 的 divided，
  * 行距由 DetailList 的 className（space-y-*）给，和各自原来的间距一致。
  */
-const LABEL_COLUMN_CLASS = "grid-cols-[6rem_1fr]";
-const INLINE_ROW_CLASS = "grid items-start gap-3";
+/** 标签列宽：间距标尺的 w-24（96px）。全站详情行的标签列只认这一档。 */
+const LABEL_CLASS = "w-24 shrink-0 pt-0.5 text-2xs text-faint";
+const INLINE_ROW_CLASS = "flex items-start gap-3";
 const STACK_ROW_CLASS = "min-w-0";
 
 export function DetailList({
@@ -64,16 +65,15 @@ export function DetailRow({
     <div
       className={cn(
         INLINE_ROW_CLASS,
-        LABEL_COLUMN_CLASS,
         dense ? "py-0" : "py-2",
         divided && "border-b border-border last:border-b-0",
         className,
       )}
     >
-      <dt className="pt-0.5 text-2xs text-faint">{label}</dt>
+      <dt className={LABEL_CLASS}>{label}</dt>
       <dd
         className={cn(
-          "min-w-0 text-body",
+          "min-w-0 flex-1 text-body",
           valueSize === "sm" ? "text-2sm" : "text-2xs",
           valueClassName,
         )}

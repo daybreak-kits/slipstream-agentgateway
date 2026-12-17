@@ -154,13 +154,15 @@ describe("模型管理页三个页签的一屏布局接线（票 86）", () => {
   const publicTab = read("./public-models-tab.tsx");
   const upstreamTab = read("./upstream-models-tab.tsx");
 
-  it("页面根节点是纵向 flex，页头固定，页签用 TabBar 保挂载", () => {
+  it("页面根节点是纵向 flex，页头固定，页签用 TabBar 且只挂当前页签", () => {
     expect(modelsPage).toContain('className="flex h-full min-h-0 flex-col gap-4"');
     expect(modelsPage).toContain("shrink-0");
-    // 票 193：三个页签都保持挂载，只切显示类；切回来时面板内状态还在。
+    // 票 193：页面页签统一 TabBar；只挂当前页签的内容——隐藏页签的表格留在 DOM 里会让
+    // [data-slot="table-wrap"] 与工具条「筛选」出现多份（响应式矩阵 375/768 四例）。
     expect(modelsPage).toContain("<TabBar");
     expect(modelsPage).toContain('ariaLabel="模型管理分区"');
-    expect(modelsPage).toMatch(/active === "public"[\s\S]{0,100}?"hidden"/);
+    expect(modelsPage).toMatch(/active === "public" \? <PublicModelsTab/);
+    expect(modelsPage).not.toContain('"hidden"');
   });
 
   it("公开模型页签：主表吃剩余高度并内部滚动，自动注册组在主表下方自己滚", () => {
