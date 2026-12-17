@@ -3138,7 +3138,20 @@ check("错误通知去重：同因失败窗口内只产生一条通知", async (
   );
   expect(first === true && dup === false, "窗口内同因失败必须去重（第二次不落新通知）");
   expect(other === true, "不同原因的失败各记一条");
-  expect(store.getNotificationsSnapshot().length === 2, "一次失败只产生一条通知");
+  // 2026-12-17：本机通知列表随票 69 删除（通知中心只读后端），同一事实的第二套
+  // 已读/未读因此一并删除；这里改为钉住「不得加回来」，而不是钉住列表条数。
+  expect(
+    typeof store.unreadNotificationCount === "undefined" &&
+      typeof store.getNotificationsSnapshot === "undefined",
+    "已读/未读只属于 notification-read.ts，notification-store 不得再导出第二套",
+  );
+  // 本机通知历史（slipstream.notifications.v1）随票 69 删除：通知中心只读服务端派生的
+  // 通知。浏览器检查不再读这个键，这里静态钉住「不得再写」——回退会立刻红。
+  const storeSource = read("src/lib/notification-store.ts");
+  expect(
+    !storeSource.includes("localStorage") && !storeSource.includes("notifications.v1"),
+    "notification-store 不得再写本机通知历史（票 69：通知中心只读服务端）",
+  );
   const afterWindow = push(
     { title: "查询失败", description: "INTERNAL_ERROR：w", dedupeKey: key },
     1_000 + store.ERROR_DEDUPE_WINDOW_MS + 1,
@@ -4099,7 +4112,7 @@ check("登录页：错误区固定预留高度——字段 aria-invalid 标红�
   expect(page.includes("border-danger"), "出错字段必须有 danger 红边（border-danger）");
   expect(
     page.includes("pushErrorNotificationOnce"),
-    "登录失败详情必须进通知中心（复用票07 pushErrorNotificationOnce）",
+    "登录失败必须经 lib/notification-store 单一入口去重（票 69 起不再写本机通知历史）",
   );
   expect(
     page.includes('from "@/lib/notification-store"'),
@@ -4821,12 +4834,24 @@ const readBaseline = (path) => {
   return JSON.parse(readFileSync(path, "utf8"));
 };
 
+/**
+ * 这一行是注释吗（2026-12-17）：此前逐行正则不看注释，于是 ui/textarea.tsx 里
+ * 「不再用 min-h-[60px] 硬凑高度」这句说明被记成存量 1 处裸值，基线跟着钉住一个
+ * 并不存在的实现。与 check-dashboard-date-guard、ops/checks/list_contract_gate
+ * 同口径：剥掉整行注释与块注释的每一行，字符串与 JSX 文案里的内容不动。
+ */
+const isCommentLine = (line) => {
+  const t = line.trim();
+  return t.startsWith("//") || t.startsWith("/*") || t.startsWith("*") || t.startsWith("*/");
+};
+
 /** 扫视觉裸值（规范 0.4 口径），返回命中明细。 */
 const bareValueHits = () => {
   const hits = [];
   for (const file of uiSourceFiles()) {
     const lines = read(file).split(/\r?\n/);
     lines.forEach((line, index) => {
+      if (isCommentLine(line)) return;
       if (file !== "src/pages/login.tsx") {
         for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
           hits.push({ file, line: index + 1, snippet: match[0] });

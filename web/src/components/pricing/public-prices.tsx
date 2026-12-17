@@ -8,6 +8,7 @@ import { HoverInfo } from "@/components/ui/hover-info";
 import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/list-url-state";
 import { ResultCell } from "@/components/ui/table";
 import { DataTable } from "@/components/data-table";
+import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { usePublicPrices } from "@/components/pricing/queries";
@@ -244,7 +245,7 @@ export function PublicPricesSection() {
           total,
           totalCapped,
           sort,
-          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          sortableColumns: [...MODEL_SORTABLE_COLUMNS],
           onSortChange: (next) => {
             setSort(next);
             setOffset(0);

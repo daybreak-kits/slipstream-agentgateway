@@ -15,6 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { PriceJsonView } from "@/components/pricing/price-json-view";
 import { DataTable } from "@/components/data-table";
+import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
@@ -752,7 +753,7 @@ export function UpstreamPricesSection() {
               total,
               totalCapped,
               sort,
-              sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+              sortableColumns: [...MODEL_SORTABLE_COLUMNS],
               onSortChange: (next) => {
                 setSort(next);
                 setOffset(0);

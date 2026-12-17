@@ -46,7 +46,7 @@ import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { fmtInt, fmtPriceAmount } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
-import { rowToneClass } from "@/lib/table-columns";
+import { MODEL_SORTABLE_COLUMNS, rowToneClass } from "@/lib/table-columns";
 import { cn } from "@/lib/utils";
 import type { PublicModel, PublicModelPrice } from "@/types";
 
@@ -86,7 +86,7 @@ export function PublicModelsTab() {
     filterDefaults: { q: "", status: "all" },
     filterValues: { status: STATUS_FILTER_VALUES },
     pageSizeOptions: PAGE_SIZE_OPTIONS,
-    sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+    sortableColumns: MODEL_SORTABLE_COLUMNS,
   });
   const search = listState.filters.q;
   const status = listState.filters.status;
@@ -617,7 +617,7 @@ export function PublicModelsTab() {
             total,
             totalCapped,
             sort,
-            sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+            sortableColumns: [...MODEL_SORTABLE_COLUMNS],
             onSortChange: listState.setSort,
             search,
             onSearchChange: (value) => listState.setFilter("q", value),

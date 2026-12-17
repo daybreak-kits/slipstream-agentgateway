@@ -27,6 +27,7 @@ import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { DataTable } from "@/components/data-table";
+import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
@@ -132,7 +133,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     filterDefaults: { q: "", type: SELECT_ALL_VALUE, status: "all" },
     filterValues: { status: STATUS_FILTER_VALUES },
     pageSizeOptions: PAGE_SIZE_OPTIONS,
-    sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+    sortableColumns: MODEL_SORTABLE_COLUMNS,
   });
   const search = listState.filters.q;
   const typeValue = listState.filters.type;
@@ -629,7 +630,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           total,
           totalCapped,
           sort,
-          sortableColumns: ["name", "created_at_ms", "updated_at_ms"],
+          sortableColumns: [...MODEL_SORTABLE_COLUMNS],
           onSortChange: listState.setSort,
           search,
           onSearchChange: (value) => listState.setFilter("q", value),

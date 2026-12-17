@@ -21,6 +21,13 @@ export interface RolePatchInput {
   version?: number;
 }
 
+/**
+ * GET /api/v1/roles 的缓存键。角色清单有两个读者（角色页、用户页的角色下拉），
+ * 必须共用同一个键：此前用户页另建 ["admin-roles"] 且 staleTime 为 Infinity，
+ * 改完角色名后下拉仍显示旧名（2026-12-17 合并）。
+ */
+export const ROLES_QUERY_KEY = ["roles"] as const;
+
 /** GET /api/v1/permissions：分组权限注册表。 */
 export function fetchPermissionGroups(): Promise<PermissionGroup[]> {
   return controlPlane.roles.permissions();

@@ -2427,7 +2427,7 @@ async function assertLoginPasswordToggle(width) {
 }
 
 /** 错误零位移（照票 14 手法）：提交前后逐像素量按钮/错误区矩形；同时断言字段标红、
- * aria-invalid、详情进通知中心（slipstream.notifications.v1 是通知中心的唯一数据源）。 */
+ * aria-invalid、且不回退为写本机通知历史（票 69 起通知中心只读服务端）。 */
 async function assertLoginErrorZeroShift(width, height) {
   const { context, loginPage } = await openLoginContext(width, height);
   try {
@@ -2474,16 +2474,12 @@ async function assertLoginErrorZeroShift(width, height) {
       height,
       "错误出现后的提交按钮",
     );
-    const notifications = await loginPage.evaluate(() => JSON.parse(localStorage.getItem("slipstream.notifications.v1") || "[]"));
-    const entry = notifications.find((item) => item.kind === "error" && item.title === "登录失败");
-    assert(entry, "登录失败必须写入通知中心历史（slipstream.notifications.v1 缺「登录失败」条目）");
+    // 票 69 起通知中心只读 GET /api/v1/notifications（服务端按事实派生），登录失败只留在
+    // 页内错误区；本机不再保存通知历史（静态断言在 check-ui-foundation 里钉住不允许写）。
     const inlineError = (await loginPage.locator('[data-slot="login-error"] p').first().innerText()).trim();
-    assert(
-      typeof entry.description === "string" && entry.description.includes(inlineError),
-      "通知中心详情必须包含内联错误全文（内联：「" + inlineError + "」）",
-    );
+    assert(inlineError.length > 0, "登录失败必须在页内错误区给出服务端原文");
     await shot(loginPage, "login-error-zero-shift-" + width);
-    return "按钮/错误区逐像素零位移，错误区恒 40px，字段红色系边框+aria-invalid，详情进通知中心";
+    return "按钮/错误区逐像素零位移，错误区恒 40px，字段红色系边框+aria-invalid，未写本机通知历史";
   } finally {
     await context.close().catch(() => {});
   }

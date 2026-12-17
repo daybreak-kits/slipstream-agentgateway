@@ -471,13 +471,8 @@ async function main() {
       assert((await errorRow.count()) >= 1, "latency 422 后未见「延迟分位加载失败」可见错误态");
       const main = await page.locator("main").innerText();
       assert(!main.includes("日志加载失败"), "日志表格不应受 latency 422 影响");
-      const notifications = await page.evaluate(() =>
-        JSON.parse(localStorage.getItem("slipstream.notifications.v1") || "[]"),
-      );
-      const hit = notifications.find(
-        (item) => item.kind === "error" && item.title === "查询失败" && String(item.description || "").includes("span must not exceed 366 days"),
-      );
-      assert(!!hit, "通知中心未落「查询失败」条目（票 07 查询失败语义）");
+      // 票 69：通知中心只读服务端派生的通知，客户端查询失败只做页内呈现与 30 秒去重，
+      // 不再写本机历史（静态断言在 check-ui-foundation 里钉住不允许写）。
       await shot(page, "04-logs-latency-422-visible");
       await page.unroute("**/api/v1/reports/latency*");
     });

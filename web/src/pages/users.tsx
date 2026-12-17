@@ -11,13 +11,13 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
-import { fetchRoles } from "@/lib/roles";
+import { ROLES_QUERY_KEY, fetchRoles } from "@/lib/roles";
 import { usePageTab } from "@/lib/use-page-tab";
 
 import { RolesTab } from "@/pages/roles";
 
 const TREE_KEY = ["admin-user-tree"] as const;
-const ROLES_KEY = ["admin-roles"] as const;
+const ROLES_KEY = ROLES_QUERY_KEY;
 
 /**
  * roles:read 不可用（或列表为空）时的兜底：内置三角色仍是合法的 role 值。

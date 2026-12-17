@@ -18,7 +18,7 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { usePermissions } from "@/lib/permissions";
 import { controlPlane } from "@/lib/control-plane";
-import { deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
+import { ROLES_QUERY_KEY, deleteRole, fetchPermissionGroups, fetchRoles, updateRole } from "@/lib/roles";
 import { fmtInt } from "@/lib/format";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import type { RoleDefinition } from "@/lib/roles";
@@ -26,7 +26,7 @@ import { type TableColumn } from "@/lib/table-columns";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
-const ROLES_KEY = ["roles"] as const;
+const ROLES_KEY = ROLES_QUERY_KEY;
 const PERMISSIONS_KEY = ["permission-groups"] as const;
 
 /** 页内手动分页的可排序列（角色是客户端全量数据，排序在本页完成）。 */

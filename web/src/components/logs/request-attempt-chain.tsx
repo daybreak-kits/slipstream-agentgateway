@@ -11,6 +11,7 @@ import { fmtSeconds } from "@/lib/format";
 import { attemptFailureSummary, upstreamBodySummary, upstreamBodyText } from "./error-summary";
 import { statusTone } from "./format";
 import {
+  attemptFailed,
   attemptResultKind,
   resultKindLabel,
   resultKindTone,
@@ -23,10 +24,6 @@ const NO_CHAIN_RECORD_TEXT = "无链路记录";
 
 function attemptTone(status: number | null | undefined): ReturnType<typeof statusTone> {
   return status === null || status === undefined ? "neutral" : statusTone(status);
-}
-
-function attemptFailed(attempt: LogAttemptOut): boolean {
-  return attempt.outcome === "error" || (attempt.status_code ?? 0) >= 400;
 }
 
 /** 折叠行错误摘要：最后一次尝试的错误类型/文案压成一行（拼装规则见 error-summary）。 */

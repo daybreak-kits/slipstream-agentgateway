@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BALANCE_INSUFFICIENT_MICRO } from "@/components/users/balance";
 import { currencySymbol, fmtMoney, parseYuanToMicro } from "@/lib/format";
 import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
@@ -97,7 +98,7 @@ export function TopupDialog({
             <DialogTitle>充值 · {userName}</DialogTitle>
             <DialogDescription>
               充值会写入账本并下发基座网关；余额不足时调用返回 401，与密钥写错时的表现相同，充值回到{" "}
-              {fmtMoney(10_000, "USD")} 以上后恢复。
+              {fmtMoney(BALANCE_INSUFFICIENT_MICRO, "USD")} 以上后恢复。
             </DialogDescription>
           </DialogHeader>
 

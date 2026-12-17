@@ -277,3 +277,11 @@ export function rowToneTrStyle(tone?: TableRowTone): CSSProperties | undefined {
   if (!tone) return undefined;
   return { "--row-bg": `var(${ROW_TONE_CSS_VAR[tone]})` } as CSSProperties;
 }
+
+/**
+ * 模型类列表（公开模型、上游模型、公开售价、缓存价、上游进价）的服务端排序字段。
+ *
+ * 五个页面共用这一份「可按名称 / 创建时间 / 更新时间排序」的约定；2026-12-17 之前
+ * 同一个数组在七处各写一遍。传给 DataTable 时展开成可变数组（它要求 string[]）。
+ */
+export const MODEL_SORTABLE_COLUMNS: readonly string[] = ["name", "created_at_ms", "updated_at_ms"];
