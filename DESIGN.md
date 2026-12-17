@@ -270,7 +270,7 @@
 | FilterSelect | `web/src/components/ui/filter-select.tsx`（选项与计数渲染在 `web/src/components/ui/select.tsx` 的 `SelectOptions` / `SelectItem`） | 有限集合筛选下拉：选项名后显示命中数（右对齐、等宽数字、弱化色），计数由 `components/ui/select.tsx` 的 `count` 插槽渲染；0 条的选项禁用并显示 `0`（`alwaysEnabled` 的「全部」项除外），禁用项用 `aria-describedby` 说明「当前条件下没有匹配」；选项的可访问名含命中数（`名称（N）`，计数未知时只有名称），计数未知时 `count` 为 `undefined`、不显示数字。计数与列表分开请求，随其它筛选变化（规范 6.7 / 7.9；票 103）；日志页是例外：状态计数随列表响应一起返回，不再单独请求（票 147） |
 | PasswordInput | `web/src/components/ui/password-input.tsx` | 密码与密钥值的显示切换：右侧眼睛按钮在明文与掩码之间切换，`aria-pressed` 表达当前状态（规范 7.4、15.2） |
 | RequiredMark、RequiredFieldsNote | `web/src/components/ui/field.tsx` | 必填标记与必填说明：`required` 字段标签后加星号，表单顶部统一写「* 为必填项」（规范 12） |
-| 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；默认每页 50（规范 6.7，公共件常量 `DEFAULT_LIST_PAGE_SIZE`，与后端默认一致）；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
+| 列表 URL 状态 | `web/src/lib/list-url-state.ts`、`web/src/lib/use-list-url-state.ts` | 列表的页码、每页条数、排序与筛选写入 URL（`page` / `pageSize` / `sort=列id.asc`）：默认值不写、非法值回落默认；默认每页 50（规范 6.7，公共件常量 `DEFAULT_PAGE_SIZE`：值来自后端 `deps.py`，经生成契约下发，票 189）；筛选、排序、每页条数变化回第 1 页。树/列表等视图切换也写进 URL；客户端过滤排序的列表按临时口径：本地过滤排序切片 + 服务端分页渲染（规范 13） |
 | 命令面板动作组 | `web/src/lib/command-palette.ts`、`web/src/components/global-search.tsx` | 命令面板最前一组「动作」，与各列表页页头的新建入口一一对应；没有权限的动作不渲染（规范 8.1、7.10） |
 | 详情页标题跟随 | `web/src/lib/detail-title.ts` | 详情页载入后把对象名递给外壳，顶栏标题成为「页面名 · 对象名」；新建态、加载中与卸载后回落到页面名（票 155，规范 8.2、13） |
 | 类型列短标签 | 通用做法（日志列表见 `web/src/components/logs/columns.tsx`；其余列表页同） | 类型列不写长句，用分类短标签（`Badge`）表达；完整说明放悬停或详情（规范 6.4、7.6） |

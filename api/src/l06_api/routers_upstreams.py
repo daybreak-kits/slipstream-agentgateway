@@ -17,7 +17,14 @@ from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l05_service import auth, auto_public, crud, list_facets, model_test, upstream_ops
 from l05_service.concurrency import bump, require_version
 from l05_service.rollout import save_and_apply
-from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
+from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
+    apply_queue_turn,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_models import UpstreamOut
 from l06_api.list_support import (
     FilterCountGroupOut,
@@ -153,7 +160,7 @@ def create_upstream(
 )
 def list_upstreams(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

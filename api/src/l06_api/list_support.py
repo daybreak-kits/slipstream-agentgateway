@@ -149,10 +149,10 @@ def envelope(
 
 
 #: Counts key of the "all" option of a filter dimension - the bucket that answers
-#: "no condition on this dimension". It matches SELECT_ALL_VALUE in the web
-#: client (lib/select-sentinels.ts) so wire and UI share one vocabulary, and it
-#: cannot collide with a real value (statuses are words, a custom role key is a
-#: plain [a-z][a-z0-9_]* word).
+#: "no condition on this dimension". This is the one definition: ops/contract/gen_ts.py
+#: exports it into the web contract and lib/select-sentinels.ts reads it from there
+#: (ticket 189), so wire and UI share one vocabulary, and it cannot collide with a
+#: real value (statuses are words, a custom role key is a plain [a-z][a-z0-9_]* word).
 FILTER_COUNT_ALL_KEY = "__all__"
 
 

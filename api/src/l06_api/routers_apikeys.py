@@ -38,7 +38,14 @@ from l05_service import (
 from l05_service.concurrency import batch_delete_refused, bump, require_version
 from l05_service.rollout import save_and_apply
 from l05_service.upstream_ops import unique_ids
-from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
+from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
+    apply_queue_turn,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_models import ApiKeyOut, UserOut
 from l06_api.list_support import (
     FilterCountGroupOut,
@@ -297,7 +304,7 @@ def create_user(
 def list_users(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:read")),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",
@@ -887,7 +894,7 @@ def issue_key(
 def list_keys(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("apikeys:read")),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

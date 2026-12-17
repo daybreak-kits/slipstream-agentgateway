@@ -26,7 +26,7 @@ from l04_repo.orm import (
     UserORM,
 )
 from l05_service import auto_public, model_test, usage_ingest
-from l05_service.testing_access import MIN_BALANCE_MICRO
+from l05_service.suspension import SUSPEND_THRESHOLD_MICRO
 from l06_api import routers_ops
 from l06_api.app import create_app
 from l06_api.deps import SESSION_COOKIE, get_adapter
@@ -181,7 +181,7 @@ def test_playground_insufficient_balance_is_a_clear_conflict_and_sends_nothing(
 ):
     _, factory = engine_and_sessionmaker
     client = _app_client(factory)
-    user_id, key = _login(factory, client, balance_micro=MIN_BALANCE_MICRO)
+    user_id, key = _login(factory, client, balance_micro=SUSPEND_THRESHOLD_MICRO)
 
     response = client.post("/api/v1/playground/stream", json=STREAM_BODY)
 
@@ -192,8 +192,8 @@ def test_playground_insufficient_balance_is_a_clear_conflict_and_sends_nothing(
     assert body["details"] == {
         "reason": "insufficient_balance",
         "user_id": user_id,
-        "balance_micro": MIN_BALANCE_MICRO,
-        "min_balance_micro": MIN_BALANCE_MICRO,
+        "balance_micro": SUSPEND_THRESHOLD_MICRO,
+        "min_balance_micro": SUSPEND_THRESHOLD_MICRO,
     }
     assert relay_spy == []
     with factory() as session:
@@ -315,7 +315,7 @@ def test_model_test_insufficient_balance_is_409_and_sends_nothing(
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     client, plane = _probe_client(factory, monkeypatch, [])
-    _login(factory, client, balance_micro=MIN_BALANCE_MICRO)
+    _login(factory, client, balance_micro=SUSPEND_THRESHOLD_MICRO)
 
     response = client.post(
         f"/api/v1/upstreams/{ids['upstream_id']}/models/probe",

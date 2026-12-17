@@ -1,4 +1,4 @@
-import type { ListEnvelope as ContractListEnvelope } from "@/generated/contract";
+import { LIST_TOTAL_CAP, type ListEnvelope as ContractListEnvelope } from "@/generated/contract";
 
 /** 用户平台 typed operations 的公共类型。 */
 
@@ -8,8 +8,11 @@ export interface OperationOptions {
   timeoutMs?: number;
 }
 
-/** 列表总数封顶（票 52 / W3）：使用日志、账本这类大表数到 1 万就停，total 的含义变为「不少于」。 */
-export const LIST_TOTAL_CAP = 10_000;
+/**
+ * 列表总数封顶（票 52 / W3）：使用日志、账本这类大表数到上限就停，total 的含义变为「不少于」。
+ * 数字真源在 api/src/l04_repo/paging.py（TOTAL_CAP），经 ops/contract/gen_ts.py 下发（票 189）。
+ */
+export { LIST_TOTAL_CAP };
 
 /**
  * 列表信封（W3 甲-2 的统一响应）：每个列表接口都回这个形状。

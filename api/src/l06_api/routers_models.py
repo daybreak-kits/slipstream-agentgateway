@@ -57,7 +57,14 @@ from l05_service.model_params import (
     decode_parameters,
 )
 from l05_service.rollout import save_and_apply
-from l06_api.deps import apply_queue_turn, get_adapter, page_params, require, session_of
+from l06_api.deps import (
+    DEFAULT_PAGE_SIZE,
+    apply_queue_turn,
+    get_adapter,
+    page_params,
+    require,
+    session_of,
+)
 from l06_api.list_models import ModelTargetOut, PublicModelOut, UpstreamModelOut
 from l06_api.list_support import (
     FilterCountGroupOut,
@@ -325,7 +332,7 @@ def create_upstream_model(
 )
 def list_upstream_models(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",
@@ -819,7 +826,7 @@ def create_public_model(
 )
 def list_public_models(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",
@@ -1066,7 +1073,7 @@ def delete_public_model(
 @router.get("/api/v1/model-targets", response_model=ListEnvelope[ModelTargetOut])
 def list_model_targets(
     session: Session = Depends(session_of),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",

@@ -165,9 +165,10 @@ def apply_queue_turn(
 def page_params(page_size: int = DEFAULT_PAGE_SIZE, offset: int = 0) -> tuple[int, int]:
     """Tiered page sizes only: 25/50/100/200, default 50 (lead decision 6)."""
     if page_size not in ALLOWED_PAGE_SIZES:
+        tiers = "、".join(str(size) for size in ALLOWED_PAGE_SIZES)
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
-            "page_size: 只接受 25、50、100、200",
+            f"page_size: 只接受 {tiers}",
             details={"page_size": page_size},
         )
     if offset < 0:

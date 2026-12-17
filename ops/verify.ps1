@@ -1,4 +1,4 @@
-﻿# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
+# 本文件必须保存为 UTF-8 with BOM + CRLF：PowerShell 5.1 的 here-string 与中文输出都依赖它。
 # 用编辑器改完请确认 BOM 还在，否则脚本会解析失败（「string is missing the terminator」）。
 # Slipstream 本地门禁（Windows）：一条命令跑完全部质量门禁。
 # 用法与 ops/verify.sh 一致：
@@ -16,7 +16,7 @@
 #   SLIPSTREAM_TEST_DATABASE_URL   --full 时若已设置，默认那遍 pytest 之后再用它跑一遍 PostgreSQL
 #   AG_BINARY                      --full 时若已设置（或找到 ops/experiments/ag-lab/bin-e14/agentgateway.exe），
 #                                  追加依赖基座网关二进制的测试；--perf 时用它量「保存到生效」的真实那次
-#   BUNDLE_DASHBOARD_MAX_KB        数据看板这一页压缩后的预算（默认 500KB；包体检查读它，超了失败）
+#   BUNDLE_DASHBOARD_MAX_KB        数据看板这一页压缩后的预算（默认值见 web/scripts/bundle-budget.mjs；包体检查读它，超了失败）
 #   SLIPSTREAM_PERF_DATABASE_URL   --perf 时若已设置，直接拿它当基准库（不设置就现造一个临时库，量完删）
 
 $ErrorActionPreference = "Continue"
@@ -31,7 +31,7 @@ function Show-Usage {
 用法：ops/verify.ps1 [--fast | --full] [--perf] [--report-only]
 
   （无参数）  默认：后端规范/格式/类型零新增/分层检查/表结构三闸门/SQLite 全部测试、生成物检查、
-              前端类型/规范/单测/三项契约检查/构建与包体检查（含数据看板 ≤500KB）、
+              前端类型/规范/单测/三项契约检查/构建与包体检查（含数据看板体积预算）、
               路由审计、术语门禁严格模式
   --fast      只跑快的几项，给提交前钩子用（目标 1 分钟以内）：
               ruff check、ruff format --check、npm typecheck、npm lint、npm test、

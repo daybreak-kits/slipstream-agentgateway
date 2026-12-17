@@ -69,7 +69,8 @@ TARGET_DASHBOARD_MS = 1_000
 TARGET_SAVE_MS = 2_000
 TARGET_HOME_MS = 1_000
 TARGET_DELETE_MS = 2_000
-TARGET_BUNDLE_KB = 500
+#: 看板一页的预算不在这里写：唯一默认值在 web/scripts/bundle-budget.mjs，
+#: check-bundle 的 --json 报告把它带回 thresholds.maxDashboardKb（票 189）。
 
 DAY_MS = 86_400_000
 LEGACY_MODEL_NAME = "legacy-history-001"
@@ -464,13 +465,21 @@ def _measure_save(
     )
 
 
+def _dashboard_budget(report: dict[str, Any]) -> float | None:
+    """Budget the bundle check actually applied (one source: bundle-budget.mjs)."""
+    threshold = (report.get("thresholds") or {}).get("maxDashboardKb")
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        return None
+    return float(threshold)
+
+
 def _measure_bundle(args: argparse.Namespace) -> Row:
     if not CHECK_BUNDLE.is_file():
         return Row(
             key="bundle",
             label="数据看板一页压缩后下载量",
             unit="KB",
-            target=TARGET_BUNDLE_KB,
+            target=None,
             group="bundle",
             skipped="web/scripts/check-bundle.mjs 不存在",
         )
@@ -479,7 +488,7 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
             key="bundle",
             label="数据看板一页压缩后下载量",
             unit="KB",
-            target=TARGET_BUNDLE_KB,
+            target=None,
             group="bundle",
             skipped="构建产物不存在：" + str(args.bundle_dir) + "（先 npm run build）",
         )
@@ -489,7 +498,7 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
             key="bundle",
             label="数据看板一页压缩后下载量",
             unit="KB",
-            target=TARGET_BUNDLE_KB,
+            target=None,
             group="bundle",
             skipped="本机没有 node",
         )
@@ -507,11 +516,13 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
             key="bundle",
             label="数据看板一页压缩后下载量",
             unit="KB",
-            target=TARGET_BUNDLE_KB,
+            target=None,
             group="bundle",
             skipped="check-bundle.mjs 没给出 JSON："
             + (completed.stderr or completed.stdout)[-300:],
         )
+    # 预算跟着包体检查实际用的那个走（默认值在 bundle-budget.mjs），不再另写一份。
+    budget = _dashboard_budget(report)
     dashboard = report.get("dashboard") or {}
     size = dashboard.get("brotliKb", dashboard.get("gzipKb"))
     if size is None:
@@ -519,7 +530,7 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
             key="bundle",
             label="数据看板一页压缩后下载量",
             unit="KB",
-            target=TARGET_BUNDLE_KB,
+            target=None,
             group="bundle",
             skipped="包体检查结果里没有 dashboard 尺寸",
         )
@@ -527,7 +538,7 @@ def _measure_bundle(args: argparse.Namespace) -> Row:
         key="bundle",
         label="数据看板一页压缩后下载量",
         unit="KB",
-        target=TARGET_BUNDLE_KB,
+        target=budget,
         group="bundle",
         values=[float(size)],
         note="读 W5 包体检查（brotli）结果，构建目录 " + str(report.get("buildDir", "")),
@@ -1136,10 +1147,15 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(work, ignore_errors=True)
     failures = _evaluate(rows, args.target_factor)
     _print_table(rows, args.target_factor)
+    # 看板预算取自包体检查的报告（唯一默认值在 bundle-budget.mjs）；跳过的行没有它。
+    bundle_target = next((row.target for row in rows if row.key == "bundle"), None)
+    bundle_text = (
+        f"{bundle_target:g} KB（随包体检查预算）" if bundle_target is not None else "按包体检查预算"
+    )
     print(
         f"目标：列表翻页 {TARGET_LIST_MS} ms、数据看板 {TARGET_DASHBOARD_MS} ms、"
         f"保存到生效 {TARGET_SAVE_MS} ms、首页可操作 {TARGET_HOME_MS} ms、"
-        f"看板一页 {TARGET_BUNDLE_KB} KB、删模型 {TARGET_DELETE_MS} ms；"
+        f"看板一页 {bundle_text}、删模型 {TARGET_DELETE_MS} ms；"
         f"阈值系数 {args.target_factor:g}"
     )
     for row in rows:
@@ -1164,7 +1180,7 @@ def main(argv: list[str] | None = None) -> int:
                 "dashboard_ms": TARGET_DASHBOARD_MS,
                 "save_ms": TARGET_SAVE_MS,
                 "home_ms": TARGET_HOME_MS,
-                "bundle_kb": TARGET_BUNDLE_KB,
+                "bundle_kb": bundle_target,
                 "delete_ms": TARGET_DELETE_MS,
             },
             "items": [row.as_dict(args.target_factor) for row in rows],

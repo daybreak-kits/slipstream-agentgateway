@@ -56,6 +56,7 @@ import type {
   UserTreeNode,
 } from "@/types";
 
+import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { notifySessionEnded } from "@/lib/session-expired";
 
 import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiError } from "./errors";
@@ -1169,7 +1170,7 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
         method: "GET",
         path:
           "/api/v1/notifications?page_size=" +
-          (query.pageSize ?? 50) +
+          (query.pageSize ?? DEFAULT_PAGE_SIZE) +
           "&offset=" +
           (query.offset ?? 0),
         options,

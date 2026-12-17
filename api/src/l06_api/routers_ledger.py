@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from l04_repo.orm import LedgerEntryORM
 from l04_repo.paging import CappedCount, capped_count
 from l05_service import auth, money, prices, user_tree
-from l06_api.deps import page_params, require, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, page_params, require, session_of
 from l06_api.list_models import LedgerEntryOut
 from l06_api.list_support import (
     ListEnvelope,
@@ -85,7 +85,7 @@ def _ledger_row(row, report_currency: str, rates: dict[str, int]) -> dict:
 def list_ledger(
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("ledger:read")),
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
     q: str = "",
     sort: str = "",
