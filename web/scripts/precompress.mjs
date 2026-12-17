@@ -9,7 +9,7 @@
  * 用法：
  *   npm run build                     # build = vite build && precompress，默认 web/dist
  *   node scripts/precompress.mjs      # 同上，只跑预压缩
- *   node scripts/precompress.mjs <构建目录>        # 构建到仓库外临时目录时用
+ *   node scripts/precompress.mjs <构建目录>        # 构建到仓库内 .scratch/tmp 临时目录时用
  *   node scripts/precompress.mjs --dir <构建目录>
  *   node scripts/precompress.mjs --json           # 机器可读的逐文件体积
  * 目录参数可以是相对当前工作目录的路径。

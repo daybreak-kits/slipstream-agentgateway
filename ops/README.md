@@ -39,7 +39,7 @@ powershell -File ops/verify.ps1 --perf --report-only
 约定：
 
 - **首错即停**：任何一道门禁失败立刻停，打印是哪一道、退出码、该步日志末尾与日志路径，退出码非零。修好再重跑。
-- **构建不覆盖 `web/dist`**：构建输出到仓库外的临时目录（成功即删，失败保留日志），包体检查读同一个目录；`web/scripts/check-bundle.mjs` 支持显式目录参数。
+- **构建不覆盖 `web/dist`**：构建输出到仓库内 `.scratch/tmp` 的临时目录（成功即删，失败保留日志），包体检查读同一个目录；`web/scripts/check-bundle.mjs` 支持显式目录参数。
 - **解释器自动探测**：Windows 用 `api/.venv/Scripts/python.exe`，否则 `api/.venv/bin/python`，都没有就用 `python3`；从仓库根跑的 Python 脚本会带上 `PYTHONPATH=api/src`。
 - **默认那遍是 SQLite**：即使外部设了 `SLIPSTREAM_TEST_DATABASE_URL`，默认模式的 pytest 也会把它摘掉；PostgreSQL 只在 `--full` 里另跑一遍。
 - **`--full` 的两个条件在启动时判定**，跳过会写进表格并说明原因：`SLIPSTREAM_TEST_DATABASE_URL` 未设置就跳过 PostgreSQL；`AG_BINARY` 未设置且找不到 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 就跳过二进制测试。
@@ -99,7 +99,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `frontend-contract-ui-foundation` | `cd web && node scripts/check-ui-foundation.mjs` | ~10s | 界面基础契约：指标卡、表格、弹窗、登录页、图标库与分页定位等 157 条（SSR DOM + 源码契约），另含 G-01 视觉裸值、G-02 动效属性、G-03 渐变文字与发光彩色阴影、玻璃拟态、规范 4.2 尺寸混排四条按文件基线只减不增的棘轮，以及阴影只有三档、焦点环只由全局外描边提供的残留扫描（规范 5.3、7.3、15.2；票 104） | 断言名是中文的，按名字找对应组件；改产品交互时同步改契约，别删断言了事 |
 | `frontend-contract-semantic-dirty` | `cd web && node scripts/check-semantic-dirty.mjs` | ~1s | 语义化与脏标记契约（保存态、只读、未保存数量等） | 按失败断言名找页面；脏标记要走统一的表单状态，不要页面各自为政 |
 | `frontend-contract-flow-search` | `cd web && node scripts/check-flow-search.mjs` | ~1s | 看板分流图搜索闭包（方向性、计数、空搜索） | 按断言名看 `web/src/lib/reports/flow-search.ts`；闭包要沿祖先与后代单向 BFS，兄弟分支不得入链 |
-| `frontend-build` | `cd web && npx vite build --outDir <仓库外临时目录> --emptyOutDir` | ~8s | 生产构建能过 | 看 vite 报错；本机 agent 沙箱里 esbuild 可能删不掉自己的临时文件（`remove ...: Access is denied`），把 `node_modules/@esbuild/win32-x64/esbuild.exe` 复制到普通目录再设 `ESBUILD_BINARY_PATH` 指过去即可（沙箱专有，不是项目问题） |
+| `frontend-build` | `cd web && npx vite build --outDir <仓库内 .scratch/tmp 临时目录> --emptyOutDir` | ~8s | 生产构建能过 | 看 vite 报错；本机 agent 沙箱里 esbuild 可能删不掉自己的临时文件（`remove ...: Access is denied`），把 `node_modules/@esbuild/win32-x64/esbuild.exe` 复制到普通目录再设 `ESBUILD_BINARY_PATH` 指过去即可（沙箱专有，不是项目问题） |
 | `frontend-bundle-check` | `cd web && node scripts/check-bundle.mjs <构建目录>` | ~1s | 包体：首包 gzip ≤512KB（2026-12-15 维护者裁定，原 220KB）、独立 echarts 按需 chunk、JS chunk ≥20、单 chunk gzip ≤400KB、数据看板这一页压缩后 ≤500KB（br，含首包+看板依赖+毛利块），且产物与 package.json 里没有 recharts | 首包超了就别把大依赖拉进首屏（echarts 走 lazy）；chunk 不够说明路由级 lazy 掉了；单 chunk 太大就拆 vendor；看板页超了先查是否又把图表库/大依赖拉进看板，毛利块必须是动态 chunk。阈值可用 `BUNDLE_MAX_FIRST_LOAD_KB` / `BUNDLE_MIN_CHUNKS` / `BUNDLE_MAX_CHUNK_KB` / `BUNDLE_DASHBOARD_MAX_KB` 覆盖，但别为了绿而调 |
 | `repo-route-audit` | `node ops/checks/route-audit.mjs` | <1s | `web/src/routes.ts` 与 `ops/checks/routes.json` 逐字一致，动态路由/权限/标题对得上 | 改过路由就 `cd web && npm run routes:json` 重新生成清单再提交；权限或标题对不上按提示补齐 |
 | `repo-terminology` | `node ops/checks/terminology_audit.mjs --strict` | ~2s | 术语与品牌资产：词元、连接密钥、上游密钥、公开模型、上游模型、成员等；旧称「控制面/数据面」在界面文案与现行 docs 里出现即 error（W10 票 72，ADR-045 第 7 条：控制面→用户平台，数据面→基座网关）；`--strict` 时 warn 也失败 | 按提示改文案（界面文案才算，`*.test.ts`/`__tests__` 已排除）；基线 `ops/checks/terminology_baseline.json` 只减不增；旧称的整份豁免与逐行豁免写在脚本里的 `OLD_TERM_DOC_EXEMPTIONS` / `OLD_TERM_LINE_EXEMPTIONS`（历史文档不回写，逐行豁免失效会以 warn 报出来）；`--self-test` 只跑负向自证（fixture 里写旧称必须报错） |
@@ -135,6 +135,6 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 ## 证据与清理约定
 
 - `.logs/` 只保留被文档引用的最新批次（当前：`acceptance/20261118-202505`、`interaction/20261118-183422`），其余运行记录可随时删除；它们本来就不入库。
-- `ops/verify` 的构建产物与逐步日志都在仓库外的临时目录：成功即删，失败保留并在结尾打印路径。
+- `ops/verify` 的构建产物与逐步日志都在仓库内 `.scratch/tmp` 的临时目录：成功即删，失败保留并在结尾打印路径。
 - 临时探针脚本不要提交到仓库：放 `.logs/` 用完即删；新增稳定脚本才放 `checks/`。
 - `experiments/ag-lab/evidence/` 是历史实验原始证据，新增架构改造不需要往这里加。

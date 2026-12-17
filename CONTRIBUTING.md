@@ -5,7 +5,7 @@
 ## 开始之前
 
 - 仓库分四块：`api`（FastAPI 后端，分层 l01 至 l07）、`web`（React + Vite 前端）、`ops`（开发期门禁与证据，不是运行时模块）、`docs`（现行文档与决策记录）。
-- 红线：不要读写 `api/.data_store/` 里的真实库；不要占 `3700`/`3600`/`8000` 端口跑常驻服务；不要覆盖 `web/dist`（构建输出到仓库外临时目录）；不要把 `.env`、日志、截图、证据文件提交进来；不要改 agentgateway 源码。
+- 红线：不要读写 `api/.data_store/` 里的真实库；不要占 `3700`/`3600`/`8000` 端口跑常驻服务；不要覆盖 `web/dist`（构建输出到仓库内 `.scratch/tmp` 临时目录）；不要把 `.env`、日志、截图、证据文件提交进来；不要改 agentgateway 源码。
 - 文档口径：术语按 [docs/GLOSSARY.md](docs/GLOSSARY.md)，架构裁定按 [docs/DECISIONS.md](docs/DECISIONS.md)，系统与基座网关的边界按 [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md)。
 
 ## 准备环境

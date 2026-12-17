@@ -9,7 +9,7 @@
 #
 # 行为：逐道门禁执行，任何一道失败立即停止，指出是哪一道并打印它日志的末尾；结尾打印
 # 「门禁 / 耗时 / 结果」表格。Windows 用 ops/verify.ps1，两者行为一致。
-# 构建输出到仓库外的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
+# 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
 # 环境：
 #   SLIPSTREAM_TEST_DATABASE_URL   --full 时若已设置，默认那遍 pytest 之后再用它跑一遍 PostgreSQL
@@ -96,16 +96,23 @@ fi
 # 从仓库根目录跑的 Python 脚本要能 import api/src。
 export PYTHONPATH="$API_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
 
-# ---- 仓库外的临时目录（构建产物 + 每道门禁的日志） --------------------------
-tmp_root="${TMPDIR:-/tmp}"
-if command -v cygpath >/dev/null 2>&1; then
-  # Git Bash：/tmp 不是 Windows 程序能直接吃的路径，换成 C:/... 形式交给 vite。
-  tmp_root="$(cygpath -m "$tmp_root")"
-fi
+# ---- 仓库内的临时目录（构建产物 + 每道门禁的日志） --------------------------
+# 与 ops/verify.ps1 同一口径：放在仓库内 .scratch/tmp（.scratch 不入库）。
+# 本机系统临时目录跑不动时也能跑：esbuild 删不掉自己的临时文件、SQLite 打不开库，
+# 这两样都要求工作目录在仓库内。
+tmp_root="$ROOT/.scratch/tmp"
+mkdir -p "$tmp_root" || {
+  echo "建不了临时目录（$tmp_root）" >&2
+  exit 2
+}
 WORK_DIR="$(mktemp -d "$tmp_root/slipstream-verify.XXXXXX")" || {
   echo "建不了临时目录（$tmp_root）" >&2
   exit 2
 }
+if command -v cygpath >/dev/null 2>&1; then
+  # Git Bash：Windows 程序（vite/esbuild）只吃 C:/... 形式的路径。
+  WORK_DIR="$(cygpath -m "$WORK_DIR")"
+fi
 BUILD_DIR="$WORK_DIR/build"
 LOG_DIR="$WORK_DIR/logs"
 mkdir -p "$BUILD_DIR" "$LOG_DIR"
@@ -159,7 +166,7 @@ gate_frontend_contract_dependency_direction() { node scripts/check-dependency-di
 # 看板 366 天上限的静态门禁（契约值 → 选择器前置校验）；浏览器网络证据另见
 # ops/checks/dashboard_date_guard.mjs（验收证据，不进默认门禁）。
 gate_frontend_contract_dashboard_date() { node scripts/check-dashboard-date-guard.mjs; }
-# 红线：不覆盖 web/dist。产物写仓库外临时目录，包体检查读同一个目录。
+# 红线：不覆盖 web/dist。产物写仓库内 .scratch/tmp 临时目录，包体检查读同一个目录。
 gate_frontend_build() { npx vite build --outDir "$BUILD_DIR" --emptyOutDir; }
 # 响应式矩阵（票 127）：隔离站点 + 真浏览器，吃本轮 frontend-build 的产物目录。
 gate_checks_responsive_matrix() { node ops/checks/responsive_matrix.mjs --dist "$BUILD_DIR"; }
@@ -377,7 +384,7 @@ esac
 echo "仓库：$ROOT"
 echo "解释器：$PY"
 if [ "$MODE" != fast ]; then
-  echo "构建目录：$BUILD_DIR（仓库外，成功后删除）"
+  echo "构建目录：$BUILD_DIR（仓库内 .scratch/tmp，成功后删除）"
 fi
 if [ "${#SKIP_ROWS[@]}" -gt 0 ]; then
   for row in "${SKIP_ROWS[@]}"; do

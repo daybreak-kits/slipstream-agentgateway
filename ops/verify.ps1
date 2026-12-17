@@ -10,7 +10,7 @@
 #
 # 行为：逐道门禁执行，任何一道失败立即停止，指出是哪一道并打印它日志的末尾；结尾打印
 # 「门禁 / 耗时 / 结果」表格。类 Unix 用 ops/verify.sh，两者行为一致。
-# 构建输出到仓库外的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
+# 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
 # 环境：
 #   SLIPSTREAM_TEST_DATABASE_URL   --full 时若已设置，默认那遍 pytest 之后再用它跑一遍 PostgreSQL
