@@ -677,7 +677,7 @@ const OLD_TERM_LINE_EXEMPTIONS = [
   { file: "docs/GLOSSARY.md", line: 12, reason: "词条专门写「原称数据面，旧名作废」" },
   { file: "docs/plans/w10-w7-wrap-up.md", line: 12, reason: "交底正文把旧称本身作为改名对象引用" },
   { file: "docs/plans/w10-w7-wrap-up.md", line: 26, reason: "交底正文写明旧称与新称的对应关系" },
-  { file: "ops/README.md", line: 105, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
+  { file: "ops/README.md", line: 104, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
 ];
 
 const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__", ".logs"]);

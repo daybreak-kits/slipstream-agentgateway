@@ -64,7 +64,8 @@ jobs:
           cache-dependency-path: api/pyproject.toml
 
       - name: Install the API and the dev tools
-        run: python -m pip install -e ./api pytest pytest-asyncio ruff mypy
+        # pytest-xdist 是票 130 的并行档依赖，本地门禁同参数（ops/checks/pytest-plan.json）。
+        run: python -m pip install -e ./api pytest pytest-asyncio pytest-xdist ruff mypy
 
       # 票 32 要求健康后先建 pg_trgm。W2 的迁移会在每个私有库里建扩展，这里先在
       # 维护库里建好，同时也证明服务容器确实可连。
@@ -95,11 +96,20 @@ jobs:
         working-directory: api
         run: python -m ruff format --check src tests scripts
 
-      - name: Run the backend test suite
-        working-directory: api
+      # 票 195：pytest 参数只有一处（ops/checks/pytest-plan.json），档位名与本地门禁相同。
+      # 此前这里直接 `python -m pytest`（第三种写法：没有并行档，也没有 deselect），
+      # 与两个本地脚本对着同一个 commit 可能给出不同结论。
+      - name: Run the backend test suite (SQLite)
+        if: matrix.database == 'sqlite'
         env:
-          PYTHONPATH: src
-        run: python -m pytest
+          PYTHONPATH: api/src
+        run: python ops/checks/pytest_plan.py run sqlite
+
+      - name: Run the backend test suite (PostgreSQL)
+        if: matrix.database == 'postgres'
+        env:
+          PYTHONPATH: api/src
+        run: python ops/checks/pytest_plan.py run postgres
 
   # ---------------------------------------------------------------------------
   # 前端：类型、规范、单测、五项契约检查、构建与包体检查。
@@ -219,6 +229,9 @@ jobs:
 
       - name: List contract (paging total, single scroller, bulk actions)
         run: node ops/checks/list_contract_gate.mjs
+
+      - name: Reference integrity (gate scripts must not pin deleted exports/keys)
+        run: node ops/checks/reference_integrity.mjs
 
   # ---------------------------------------------------------------------------
   # 真实基座网关：下载钉住的 1.7.0 Linux 二进制并跑依赖二进制的测试。
