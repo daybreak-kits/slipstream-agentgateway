@@ -318,3 +318,192 @@
 
 可复现产物：`api/tests/integration/test_ag_error_body_capture.py`（起隔离网关与本地上游，读网关自己的日志库断言捕获值有界且凭据已遮；无二进制时跳过）。
 
+## 9. 界面质询第三批（198–220，2026-12-18 质询，2026-12-19 回填）
+
+来源：维护者 2026-12-18 的 13 项界面 / 交互 / 功能质询（8 张截图）与三轮逐条裁定。需求口径见 `.scratch/system-overhaul/spec-w16-ui-grill-2026-12-18.md`，票面在 `.scratch/system-overhaul/issues/` 下的 198–220（199、204 已分别并入 198、203，号退役不复用；220 是共享前置）。本节只收证据快照与跨票口径，票面只引用规范条款号。
+
+**已核实的前提**分两类，不要混为一谈：网关二进制实测（钉住的 1.8 二进制）只有两项，即注入写法成立、预检不校验 CEL 语义；前端静态核查两项，即撤销票 175 入口后上游响应正文仍有入口（抽屉那一路）、弹窗内联可行（原语可组合）。改名全量影响面、直通段落地影响面、注入的协议与消息形态边界、规范条款与门禁落点，由只读子代理核，结论已回填票面与规格。**三路子代理没有跑门禁脚本、构建与测试**，「哪条会红」是静态推断；注入实验那一路只写 `.scratch/tmp/inject-probe/`。
+
+**2026-12-19 裁定**（维护者口径）：
+
+1. 改写直通只放开请求体与响应体两段，请求头与响应头保持结构化——保护头拦截因此天然保留，不需要为直通文本另造判据。
+2. 上游详情里已存在的「密钥管理」字样（指管上游密钥的能力）不改：客户端调用方密钥与上游密钥不在一个层次，区分得开。
+3. docs/plans 下的历史交底不回写（历史记录冻结），改为把该目录整份补进术语门禁的整份豁免表（功能性豁免），让口径自洽（口径见本节第二轮修订第 7 条；归档清单只是报告里打印的清单、不是扫描开关，本条已被该条取代）。
+4. 两处改名另立 ADR 写清楚，不回写旧 ADR 原文。
+
+**2026-12-19 第二轮口径修订（复审后定）**：
+
+1. 登录页提示槽位绝对定位叠在登录卡片上方、不占布局流；规范 20.5 的措辞改写归票 198（改成「错误文案出现时不得推动表单布局」），不放票 210，避免规范与实现出现中间态；20.5 是「提示区不得预留空位」的唯一出处，票 210 新增的 6.9 只写区块结构，不重复这一项。
+2. 票 198 删除前端调用层后，端点清单门禁的豁免理由统一写「控制台登录页已改为顶部单槽位，不再经该接口取数；接口保留供运维与自动化脚本直连查询登录公告」。
+3. 票 200 裸值只清色值、字号与阴影；宽度类一律不动（登录框三档加介绍面板一块共 4 处），基线从 7 下调到 4。
+4. 「固定色值」口径 = 十六进制、rgb()/rgba()、Tailwind 固定调色板类；扫描范围是全站页面与业务组件源码（例外按设计登记第 19 节；令牌定义文件与令牌单测不在范围内），现状只有登录页 6 处命中，缺陷形态由登录页提供。
+5. 票 201 落点为改密码弹窗、角色抽屉、上游密钥面板、护栏页签四处表单；不新增间距 token，也不在调用点拼类名覆盖原语档位。
+6. 票 202 修在命令面板输入框这一层，弹层与下拉两处复用同时受益；不改弹层容器。
+7. 票 203 的 docs/plans 走术语门禁的**整份豁免表**（功能性豁免），并连带删掉只服务 docs/plans 的两条逐行豁免；「归档清单」只是报告里打印的清单、不是扫描开关，不采用。
+8. 票 205「已关闭」= 状态 closed，不含 cooling；验收按「界面路径上不再产生探测请求」写，后端接口入参约束不变；禁用原因必须是可见文字。
+9. 票 206 断言分区卡片内容区的计算样式内边距大于 0，不量两元素像素差；修在分区卡片这一层，不改卡片内容原语本体；根节点加 `data-slot="section-card"` 供用例与 G-21 定位。票 206 自带一条浏览器用例（量数值），票 210 的 G-21 对应那条只查结构存在、不量数值，两者层级不同、不重复锁。
+10. 票 207 当前模型行与徽标的数据来源是按模型名查一次公开模型。
+11. 票 208 口径改为「时间控件参与第一行栅格并占两列」，不再以「与关键词输入框等宽」为验收口径；宽屏断言覆盖桌面栅格生效的全部档位，写死为 1024 / 1280 / 1536 / 1920 / 2560 五档，不挑档；若参与栅格后区间仍被截断，先占三列、仍不行退回固定宽度并写回执。
+12. 票 209 判定为「有尝试记录 且 尝试次数大于 1」；入口限定为列表行模型格里的分叉图标，抽屉那一路保留。
+13. 票 210 的门禁新分节追加到界面基础门禁脚本末尾（现末尾是第 18 节，追加后是第 19 节），不插中间；G-21 两条断言为分隔线后必须有内容间距（缺陷形态来自票 206）与提示区不得预留空位（缺陷形态来自票 198，对应条款 20.5），两条都只查结构存在、不量数值；门禁说明里的检查块数按脚本末行实际值写（票 200 也往同一脚本加检查，不写死 212）；「板块有边界与标题」只进 6.9 条款、不配门禁（没有缺陷形态，不满足 19.4 的新增前提）。
+14. 票 211 承载位用顶层独立键，值为整段表达式，空则不写键；IR 必须带这两个字段；承载位要动九处（IR、存储编解码、存储编解码与全局策略侧的两处「空判定」、编译器、渲染挂载、请求与响应模型、前端文档模型、契约重生成与契约文档）；前端「改写段」这个派生类型必须把两个直通键排除在外；上游详情页改写编辑器不接受响应体直通，这条保存期拒绝由票 211 在校验层定死；两个直通键在票 211 两层都拒绝响应体直通，票 217 接上全局级时放开全局那条；全局改写规则里请求体直通与条件行同块时后端也拒；平台只做 JSON 结构校验（不写表达式解析器）；失去保护清单是段卡常驻静态文字，不加确认弹窗。
+15. 票 212 只做标签与草稿语义：JSON 视图标签改「JSON 规则」，会失败的检查是这条标签文案断言；承载位、互斥语义与 schema 用例归票 211；改写编辑器与前端文档模型同文件串行链是 211 → 212 → 217 → 218。
+16. 票 217 响应体直通只在全局级提供，上游级隐藏开关并写明生效位置；只对非流式请求生效。
+17. 票 218 导入读进草稿由用户再保存，导出不新增后端端点，导出形状用包装式。
+18. 票 216 的排序与置尾都在服务端（前端只改候选加载函数一处参数）：排序与置尾都走服务端、跨页一致；置尾口径是「可用性状态非 normal 的行排最后」（冷却中与封禁生效都算），置尾集合必须逐行按可用性视图算（不能用封禁关闭集合或窗口跳过集合代替）；候选只按启用位过滤，封禁生效的行启用位仍为真、仍会进候选；显式排序会让服务端既有的关闭行置尾失效，置尾必须随排序一起在服务端补上；模型名排序参数加在模型试验的候选加载函数里。删除「最近使用会置顶」文案与只写不读的记录归票 207。
+19. 票 213/214 注入按入站端点限定（只 chat 端点），不按上游协议；注入独立成条 system，不合并进客户那条；标记只留固定标记、去掉内容摘要，幂等靠「标记命中即整条替换为当前注入内容」；注入与上游自有请求体改写同槽互斥，保存期拒绝并写明原因；注入挂不挂不按上游风格筛（渲染不看风格），所有上游风格在 chat 端点上都会注入，协议维度只实测 openai 一家；客户已有 system 时上游收到两条 system，形态由票 219 用回显夹具钉住，只接受单条 system 的供应商属人工实测风险；互斥两个保存入口都拒（先有请求体改写后开注入、先开注入后保存改写规则，文案相同）；开关放在网关策略页的「流量策略」页签。
+20. 票 215 预设文本后端单份、由策略有效态接口下发，四档各自可编辑，页面显示生效档与所有被自定义的档；四档用下拉（策略保存后下发）；存储字段是挡位枚举（默认 off），不是布尔；三段预设文本由票 214 给出初稿并落在后端常量里，都是中性默认文本（lite 一句最短约束、full 完整骨架、ultra 在 full 上加强，不写第三方品牌名或维护者私用词）。
+21. 票 219 用例落在真实网关契约测试目录；回显夹具必须先加请求体字段，否则用例会退化成只断言状态码；原生协议端点按票 214 的口径钉成「不注入」的常驻断言。
+22. **共享前置（版本对齐）由票 220 承接**：持续集成里的真实网关任务钉的是 1.7.0（`.github/workflows/ci.yml:21`、任务名 `:245`），本波全部注入实测都在 1.8.0 上做，且那句「与 Dockerfile 保持一致」的注释与实际不符（`Dockerfile:13`、`docker-compose.yml:23`、`README.md:3` 都是 1.8.0）。票 211 与 214 各自阻塞在票 220 上，217 与 219 随链传递，不再四张票重复改同一个文件。
+23. **本波同文件串行清单**：登录页（198 → 200 → 201）、浏览器验收脚本（202 → 203 → 205 → 207，都在同一份验收脚本里）、响应式矩阵（198 → 208）、改写编辑器与前端文档模型（211 → 212 → 217 → 218）、设计登记（200 与 203 都在 210 之前）、改写编解码校验层（211 → 214）；票 203 与票 205 的浏览器用例都要上游数据，排队在票 197 之后（自起站点的种子在票 197 修好前灌不进去）。
+24. **回执十项**：W16 回执在七项之上追加第 8、9、10 项（所属页面族、用到的 token 与组件、四态证据）；涉及异步数据区域的票必须写明四态怎么取证。
+25. **风险项（不写成常驻用例）**：客户已有 system 时上游会收到两条 system（第一条是注入条），只接受单条 system 的供应商要不要保留属人工实测风险，真实凭据不进测试。
+26. **票 220（共享前置）**：持续集成真实网关版本对齐到 1.8.0；票 211、214 阻塞在它上面，217、219 随链传递。
+
+### 第 9 节附录 · 证据快照（198 至 219）
+
+行号是 2026-12-19 的静态快照，会随代码漂移；落地时以当前代码为准。
+
+**203（改名全量影响面，只读核查）**
+
+- 页签标题唯一来源 `web/src/components/upstreams/shared.ts:184`（页签表 `UPSTREAM_TABS` 的 label，页签 key 与路由参数不动）；`web/src/pages/upstream_detail.tsx:197`、`:502` 只用这张表，没有字面量。
+- 改名一的断言与文档：`web/scripts/check-ui-foundation.mjs:2783`（四页签文案数组）、`:2817`、`:2822`、`:2823`（检查名称与消息）；`ops/checks/acceptance_browser.mjs:606`、`:610`、`:613`；`docs/ACCEPTANCE.md:12`、`:149`、`:204`（同句两处）、`:253`；`docs/GLOSSARY.md:212`。设计登记文件全文没有「连接与模型」，不触及。
+- 改名二：路由标题 `web/src/routes.ts:245` 是唯一来源，侧栏、面包屑与页头标题都由它派生（`web/src/lib/nav-items.ts:85`、`:118`；`web/src/components/topbar.tsx:140`；`web/src/components/app-shell.tsx:44`），没有第二处硬编码。
+- 改名二另需显式改的界面位置：`web/src/pages/client_keys.tsx:297`（页头标题）、`web/src/components/global-search.tsx:189`（命令面板分组标题）、`web/src/lib/command-palette.ts:105`（「新建密钥」的所属页面）、`web/src/pages/ops_settings.tsx:293`（用户可见说明）。
+- 生成物：`ops/checks/routes.json:150` 由 `ops/checks/route-audit.mjs:65` 逐字比对，改完要重跑 `cd web && npm run routes:json`。
+- 改名二会真的变红的断言：`ops/checks/acceptance_browser.mjs:1067`（侧栏标签数组）、`web/src/lib/navigation-contract.test.ts:137`、`:162`、`:170`、`:182`；`ops/checks/acceptance_browser.mjs:1062` 只是检查名称。
+- 只进报错消息的标签（改名不会让脚本变红）：`ops/checks/acceptance/w13_t93_list_alignment.mjs:138`、`:208`、`:237`、`:340`、`:344`、`:421`；`ops/checks/acceptance/w7_status_columns.mjs:488`、`:511`；`ops/checks/acceptance/w7_dialog_keyboard.mjs:274`；`ops/checks/acceptance/w7_key_copy.mjs:132`。
+- 改名二现行文档：`docs/ACCEPTANCE.md:144`、`:273`；`docs/GLOSSARY.md:206`、`:211`、`:219`；`docs/DELIVERY.md:20`、`:21`；`DESIGN.md:22`、`:383`；`docs/DEPLOY-DOCKER.md:149`（同行的「客户端密钥」是已废词，一并改）；`README.md:134`。
+- 不改的判定：领域词保留（凭据本身、弹窗标题与说明、看板维度名、审计动作名、错误消息、参数名）；权限键 `apikeys:read` / `apikeys:write`、接口路径 `/api/v1/api-keys`、表名 `api_keys` 都不含中文，不需要数据迁移。
+- 撞词：全仓唯一已存在的「密钥管理」在 `web/src/pages/upstream_detail.tsx:479`（指管上游密钥的能力），按 2026-12-19 裁定不改。
+- 术语门禁：`ops/checks/terminology_audit.mjs:306`、`:314` 的禁用词表不含「密钥管理」「连接与密钥」，两个新名安全；决策记录与归档目录属归档（`:604-607`、`:668-671`），不回写。
+- 归档命中（不改）：决策记录 30 处（含 ADR-023 的四页签旧名）、归档目录 12 份文件。
+- **门禁口径缺口**：`docs/plans/**` 16 份交底共 44 处命中，既不在 `terminology_audit.mjs:590-602` 的现行清单，也不在 `:604-607` 的归档清单与 `:668-671` 的豁免里；按裁定整份补进术语门禁的整份豁免表（功能性豁免），并连带删掉只服务 docs/plans 的两条逐行豁免。
+
+**211 / 212 / 217 / 218（直通段落地影响面，只读核查）**
+
+- 全仓没有既有的直通字段、渲染分支或端点：检索 `transform|改写|raw|passthrough|直通` 命中 128 个文件逐一筛过。唯一已有的原样文本入口是参数表达式（存 `api/src/l02_domain/transforms_codec.py:183-222`、空则不写该键 `:297-302`、编译原样透传 `:306-310`；契约定性见 `docs/contracts/transforms-compiler.md:100-104`）。
+- 挂载点：`api/src/l03_adapters/agentgateway/render.py:392`、`:404-418`（模型级三个挂载点）、`:738-740`（全局级）、`:123-127`（产物头注释里的挂载点说明）。
+- 平台三类拒绝的判据全部作用在编译后的结构上：`render.py:220-225`（模型级条件行）、`:228-233`（模型级响应体规则）、`:250-251` 与 `transforms.py:33-36`（全局条件行与无条件行混用）；保存期副本 `api/src/l03_adapters/agentgateway/adapter.py:109-125`。直通文本不经过这些判据，剩下的把关只有网关二进制预检（`api/src/l03_adapters/agentgateway/apply.py:90-107`，失败即「未写入任何文件（旧配置继续服务）」）。
+- 保护头：真源 `api/src/l02_domain/ir.py:52-62`（9 个头），后端唯一拦截点 `transforms_codec.py:112-117`（判据只吃 `name` 与 `target_name`，不检查 `source_name`）；前端第二份清单与拦截点 `web/src/lib/transforms/document.ts:101-116`、`:292-294`；编辑器徽标 `web/src/components/transforms/transforms-editor.tsx:490-491`；集成用例 `api/tests/integration/test_api.py:90-100`。**策略页可编辑的受保护头列表（`web/src/components/governance/gateway-policies/policies-tab.tsx:482-486` → `policy_store.py:211-215` → `ir.py:358`）并不被编解码器消费**，拦截只看模块常量。
+- 预览与样例回放只走结构化路径（`adapter.py:550-562`、`api/src/l03_adapters/sample_replay.py`），直通段不反映。
+- 新增承载位要动的四处：存储编解码 `transforms_codec.py:225-252`、`:287-303`；全局请求模型 `api/src/l06_api/schemas.py:727-746`（拒绝未知字段，且没有参数表达式键）；响应模型 `api/src/l06_api/responses/upstreams.py:162-212` 与 `responses/ops.py:105-108`；前端文档模型 `web/src/types.ts:87-106` 与 `web/src/lib/transforms/document.ts:388-390`、`:604-627`。后端模型变了要重跑 `ops/contract/gen_ts.py` 重生成 `web/src/generated/contract.ts`。
+- 渲染字节级锚点：`api/tests/contract/test_ag_render_golden.py` 与夹具 `api/tests/contract/fixtures/ag_1_7_full_config.yaml`（含四段规则与全局变换块）、`api/tests/integration/test_render_snapshot.py`；直通段一旦改变产物形状，夹具必然要更新。
+- 保存与回滚：上游级先写库再下发（`api/src/l06_api/routers_upstreams.py:619-624`）、全局级先预检再写库（`api/src/l06_api/routers_policies.py:154-185`），失败都整体回滚（`api/src/l05_service/rollout.py:307-309`、`:351-354`）；内容未变不新增版本（`:314-329`），被网关校验拒绝不记失败版本（`:351-368`）。
+- JSON 视图现状：视图切换 `transforms-editor.tsx:855-878`；序列化 `document.ts:656-670`；反序列化 `document.ts:604-627`（顶层未知键报「未知字段」、段不是数组报「段必须是数组」）；规则级校验 `document.ts:495-514`；非法 JSON 保留用户文本、不覆盖已加载的合法文档（`document.ts:431-435`、编辑器 `transforms-editor.tsx:824-846`）；JSON 问题只在 JSON 视图下阻塞保存（`:806`、`:1075-1078`、`:905-918`）。**JSON 视图对原始文本没有承载位。**
+- 导入导出先例：后端 `api/src/l06_api/routers_pricing_io.py`、前端 `web/src/components/pricing/price-io.tsx`（导出 Blob 加下载链接、导入隐藏文件框加形状检查加二次确认加脏守卫）、页内 JSON 编辑器 `web/src/components/pricing/price-json-view.tsx`、形状校验 `web/src/lib/pricing/document.ts`。改写侧现在只有读取、保存、预览、样例四个端点（`api/src/l06_api/routers_upstreams.py:591-682`；客户端 `web/src/lib/control-plane/operations/upstreams.ts:124-129`）。
+- 会受影响的既有用例：`api/tests/unit/test_transforms_codec.py:17-32`、`:54-68`、`:120-125`、`:145-212`；`api/tests/unit/test_transforms_compiler.py:159-176`、`:237-251`；`api/tests/unit/test_render_v2.py:436-454`、`:663-702`、`:936`；`api/tests/integration/test_api.py:162-190`；`web/src/lib/transforms/document.test.ts:130-136`、`:254-297`、`:364-413`、`:426-448`、`:480-503`；界面门禁 `web/scripts/check-ui-foundation.mjs:4558-4588`（把前端文案与后端文案钉成同一条修法，任何一方改措辞两边同时红）、`:5186-5204`。
+- 既有版本口径不一致（非本波引入）：渲染层多处文档字符串写 1.7，`transforms.py:34` 的混用提示与 `adapter.py:115` 写 1.8。
+
+**213 / 214 / 219（注入边界，真实网关实测）**
+
+实验目录 `.scratch/tmp/inject-probe/`（结论 `CONCLUSIONS.md`、配置 `config-probe.yaml`、网关日志 `gateway.out.log`、访问日志库 `probe-inject.db`、回显证据 `evidence-gateway/` 与 `evidence-upstream/`）。二进制 `ops/experiments/ag-lab/bin-e14/agentgateway.exe`（自报 1.8.0），回显上游 8101、网关 3701、管理 3935；实验结束后进程与端口已清空。
+
+- responses 会被误改：无条件注入加 responses 请求返回 503、上游收不到请求（`gateway.out.log:15`：变换表达式执行失败，报没有 messages 键）；按请求路径限定后 responses 返回 200 且原样透传（`evidence-upstream/req-03.json`），chat 正常注入（`req-04.json`）。
+- 变量边界：请求路径与请求体 JSON 可用；提示词变量在变换阶段不可用（503，`gateway.out.log:26`），只在日志阶段可用（`gateway.out.log:32` 的附加字段含注入内容）。
+- 多模态 content 数组：「包含」判断不报错但恒假（`req-05.json`），标记判定必须先判类型是字符串（安全写法 `req-06.json` 保留数组）。
+- 工具消息：正常 tools 与 tool 消息结构全保留（`req-07.json`）；标记落在 assistant 上时整条替换会丢工具调用（`req-08.json`），落在 tool 上会丢工具调用标识与名称（`req-09.json`）；只对 system 字符串做匹配并合并字段的写法结构完整（`req-10.json`）。
+- 流式：SSE 正常结束（`req-12.json`）；8 次耗时中位数非流式 13.469ms 对 13.922ms、流式 32.198ms 对 25.245ms，未见注入引入额外延迟。
+- 计量与日志：同一请求输入用量 base 26、注入后 42（`gateway.out.log:31`、`:32`）；访问日志库里的请求提示词、附加字段与请求体都含注入后的内容。
+- 合并式写法的实测结论（第一轮）：无 system 时新建（`req-52.json`，`gateway.out.log:66`）、已有 system 时合并进客户那条、已有同标记不重复（`req-53.json`，`:67`）、已有旧标记不同内容不替换（`req-54.json`，`:68`）。第二轮三臂对照把最后一条限定为只对实验草稿表达式成立：合并式推荐写法与独立成条写法都能替换旧标记。生产口径是独立成条加标记命中即整条替换，两支都已实测（`INDEPENDENT-PROBE.md`、`indep-case-summary.json`；临时实验目录、持续集成不跑），常驻运行时用例由票 219 钉。
+- 「不成立或需额外处理的消息形态」清单见 `.scratch/tmp/inject-probe/CONCLUSIONS.md:37-80`；下面抄的推荐写法是独立成条版（第二轮实测通过），早先抄在这里的合并式写法已被它取代。
+
+推荐写法（独立成条，2026-12-19 第二轮实测 8 条用例全过；挂在模型级请求变换的请求体上，标记与正文按票 214 的实际内容替换）：
+
+```yaml
+requestTransformation:
+  body: >-
+    request.path == "/v1/chat/completions" ? toJson(json(request.body).with(b, b.merge({"messages": b["messages"].exists(m, m["role"] == "system" && type(m["content"]) == type("") && m["content"].contains("SLIPSTREAM-PROMPT-GUARD")) ? b["messages"].map(m, m["role"] == "system" && type(m["content"]) == type("") && m["content"].contains("SLIPSTREAM-PROMPT-GUARD") ? m.merge({"content": "SLIPSTREAM-PROMPT-GUARD full-text"}) : m) : [{"role": "system", "content": "SLIPSTREAM-PROMPT-GUARD full-text"}] + b["messages"]}))) : request.body
+```
+
+该写法下幂等四态（均已实测）：无 system 无标记 → 新建一条独立 system 排在最前；客户已有 system 无标记 → 客户那条原样保留，另加一条独立 system 排在最前；同标记同内容 → 替换结果与当前内容相同，不重复；旧标记不同内容 → 那条带标记的 system 的内容被整条替换为当前注入内容（不是追加、不是跳过）。
+
+三臂对照（同一进程、同一请求体、同一上游，2026-12-19 第二轮）：独立成条写法与早先的合并式推荐写法都能替换旧标记，只有实验里的草稿表达式不替换。独立成条的代价是客户已有 system 时上游会收到两条 system（同一请求的输入用量比合并式略高），只接受单条 system 的供应商要显式权衡，属人工实测风险（真实凭据不进测试），两条 system 的形态由票 219 用回显夹具钉住。
+
+已知不成立或需额外处理：非精确 chat 路径不注入；多条 system 会重复插入或替换；system 的 content 是数组时不识别并会另建一条；system 里除标记外还有业务指令时整条内容被替换；user / assistant / tool / 多模态消息里的标记不清理（为保住工具结构的有意取舍）；developer 角色不识别；缺 messages 或畸形 JSON 会 503；超大请求体超出缓冲上限会失败。
+
+**200 / 210（规范与门禁落点，只读核查）**
+
+- 条款落点：新增 2.7（第 2 章末，现 2.6 末在 `docs/UI-DESIGN-SPEC.md:403`）与 6.9（第 6 章末，现 6.8 末在 `:693`）；第 12 章没有小节编号体系，只能追加条目；门禁表末行 G-20 在 `:1439`；变更记录在 `:1743`。
+- 条款归属：规范 20.5 的措辞改写归票 198（改成「错误文案出现时不得推动表单布局」），票 210 不动 20.5，避免规范与实现出现中间态。
+- 门禁编号 G-21；新增检查必须先在缺陷形态下失败过。脚本落点：新增独立分节追加到脚本末尾，并同步脚本头部的编号映射注释。
+- 登记：两套门禁入口与持续集成已登记该脚本，不需要动；要动设计登记第 20 节的检查映射（`DESIGN.md:317-341`）、设计登记首行的版本轮次枚举（补第十二轮（票 169）与第十三轮（W16））与 `ops/README.md:98`（写的条数已过期；口径是脚本末行打印的检查块数，主会话实测 210/210 checks passed；票 200 与票 210 都往该脚本加检查，实施时按落地后的实际末行数字写，不写死 212）。
+- **盲区**：裸值扫描按文件名跳过登录页（`web/scripts/check-ui-foundation.mjs:4929`），票 200 要清的固定色值与硬编码渐变不在现行门禁口径内，**去掉豁免不足以成立**，必须新增一条独立的固定色值扫描（覆盖十六进制、`rgb()`/`rgba()`、Tailwind 固定调色板类含白黑系；范围沿用界面门禁现成的界面源码清单 `uiSourceFiles()`，即全部页面与组件源码、排除全部测试文件与令牌文件），实施顺序见票 200；现状命中三处：登录页介绍面、`web/src/components/dashboard/trend-panel.tsx:110` 的 `border-white/10`、`web/src/components/layout/notification-center.tsx:172` 的 `text-white`（前一次核查漏了白黑系，以此为准）；基线比较在 `:4958`；该文件计入基线的 7 处拆开是 4 处宽度类、2 处 10px 字号、1 处阴影（`ops/checks/ui_bare_values_baseline.json`），票 200 只清字号与阴影，基线降到 4；设计登记记的「40 处 / 23 文件」（`DESIGN.md:323`、`:370`）与基线实际（39 处 / 22 文件）已不一致。
+- 与「零占位」冲突的既有断言：错误区固定 40px 的三条（界面门禁 `web/scripts/check-ui-foundation.mjs:4167-4236`、响应式矩阵、登录渐变验收）；底部常驻说明文字的固定高度不属于提示块，保留不动。
+- 「分隔线后必须有内容间距」与「不得存在固定配色区域」现有断言为零，满足新增检查的前提。
+
+**215（挡位与界面落点，只读核查）**
+
+- 预设文本与各档自定义覆盖由策略有效态接口下发：有效态由 `api/src/l05_service/policy_store.py:431` 的 `policy_effective` 组装，响应模型在 `api/src/l06_api/responses/ops.py:104`（现有块里已有改写默认值一组）；本票在同一层新增注入挡位一组，改完要重跑 `ops/contract/gen_ts.py` 重生成前端契约。
+- 自定义覆盖存策略配置本身（与既有策略字段同一处），预设文本是代码里的常量、不进策略配置；两者放在同一个响应块里一次取全。
+- 挡位下拉用既有的下拉原语，落点在网关策略页的注入配置区（与票 214 的最小开关同一处，票 215 落地后删掉那个最小开关）。
+- 核验接缝是浏览器：四档可下拉切换并下发、预设可编辑覆盖、页面写明生效档与所有被自定义的档、没有更新按钮（负向断言）、禁用与错误写明原因；切档后旧注入内容被替换由真实网关或回显夹具断言。
+
+**界面缺陷票逐条证据快照（198、201、202、205、206、207、208、209）**
+
+- **198**　证据：`web/src/pages/login.tsx:349`（登录页固定高度错误容器 `login-error`，`h-10` 常驻占位，没有错误时也占位）
+- **198**　证据：`web/src/components/auth/login-notice.tsx:15`（登录页默认口令提示组件 `LoginNotice`，渲染在表单上方且挂 `login-landscape-hide`）
+- **198**　证据：`web/src/pages/login.tsx:152`（登录页取登录提示的查询；查询键与请求函数在 `web/src/lib/auth.ts:15` 与 `:17`，请求层实现在 `web/src/lib/control-plane/http-adapter.ts:661`，渲染在 `web/src/pages/login.tsx:294`）
+- **198**　证据：`web/scripts/check-ui-foundation.mjs:4167`（界面门禁断言块「登录页：错误区固定预留高度」，要求错误区必须是 `h-10`）
+- **198**　证据：`web/scripts/check-ui-foundation.mjs:4236`（界面门禁 SSR 断言「错误区与底部提示区必须始终渲染（无错误时也占位）」）
+- **198**　证据：`ops/checks/responsive_matrix.mjs:2456`（响应式矩阵登录失败零位移用例钉死「错误区固定高度应为 40px」）
+- **198**　证据：`ops/checks/acceptance/w7_login_gradient.mjs:892`（登录渐变验收的固定槽契约用例钉死「错误区固定高度应为 40px」）
+- **198**　证据：`ops/checks/endpoint_inventory.py:728`（端点清单门禁：接口清单里有、界面没调用又不在白名单里即失败；删掉前端调用层后该操作要进 `ops/checks/endpoint_whitelist.json` 并写明理由）
+
+- **201**　证据：`web/src/pages/login.tsx:305`（登录页两个输入框的手写标签间距 `space-y-1`）
+- **201**　证据：`web/src/components/users/change-password-dialog.tsx:173`（改密码弹窗三处手写标签间距 `space-y-1.5`）
+- **201**　证据：`web/src/components/roles/role-drawer.tsx:209`（角色抽屉的手写标签间距 `space-y-1.5`）
+- **201**　证据：`web/src/components/upstreams/keys-panel.tsx:194`（上游密钥面板的手写标签间距 `space-y-1`）
+- **201**　证据：`web/src/components/governance/gateway-policies/guardrails-tab.tsx:232`（护栏页签的手写标签间距 `space-y-1`，标签没有关联属性）
+- **201**　证据：`web/src/components/ui/field.tsx:121`（表单原语给唯一子控件自动注入 id 的判据 `canInject`；注入发生在 `:129`，所以换原语会改掉密码框外层包裹元素被指向的关系）
+- **201**　证据：`ops/checks/responsive_matrix.mjs:844`、`ops/checks/acceptance/w7_login_gradient.mjs:68`、`ops/checks/interaction_audit.mjs:1031`、`ops/checks/lib/cli.mjs:113`、`ops/checks/acceptance/w7_key_copy.mjs:209`、`ops/checks/acceptance/w7_hover_info.mjs:282`、`ops/checks/acceptance/m4_retry_flow.mjs:274`、`ops/checks/acceptance/w7_model_params.mjs:447`、`ops/checks/dashboard_date_guard.mjs:498`（10 个文件共 38 行把 `#login-username` 与 `#login-password` 当选择器，这两个 id 必须原样保留；2026-12-20 递归统计 `ops/checks` 与 `web/scripts` 下的全部脚本所得）
+
+- **202**　证据：`web/src/components/ui/command.tsx:38`（命令面板输入框原语 `CommandInput`，描边空间要留在这一层）
+- **202**　证据：`web/src/components/global-search.tsx:255`（全局搜索弹层复用 `CommandInput`）
+- **202**　证据：`web/src/components/ui/async-combobox.tsx:235`（异步组合框的下拉复用 `CommandInput`）
+- **202**　证据：`web/src/components/ui/command.tsx:26` 与 `:123`（`CommandDialog` 与 `CommandShortcut` 只有定义与导出，全仓没有外部调用；按票面只报不改）
+
+- **205**　证据：`web/src/components/upstreams/models-panel.tsx:380`（「测试本页」把当前页全部行交给探测，已关闭的模型也在其中）
+- **205**　证据：`web/src/components/upstreams/models-panel.tsx:299`（行内「测试」按钮，按钮文案在 `:303`）
+- **205**　证据：`web/src/components/upstreams/model-probe.ts:20`（探测会话状态 `ModelProbeSession`；归约在 `:53`，会话状态挂在 `:160`）
+- **205**　证据：`ops/checks/acceptance_browser.mjs:677`（既有浏览器用例取表格第一行点行内「测试」，第一行是已关闭行时按钮禁用会超时）
+- **205**　证据：`web/src/components/upstreams/models-panel.tsx:390`（页面提示写「测试请求使用内置“测试专用”凭据」）
+- **205**　证据：`README.md:43`（根 README 的同一口径文案）
+- **205**　证据：`docs/DELIVERY.md:358`（后端实际口径：改用操作人自己的第一把有效连接密钥；「测试专用」内置凭据已退役，见 `docs/GLOSSARY.md:53`）
+
+- **206**　证据：`web/src/components/governance/panel.tsx:18`（分区卡片原语 `SectionCard`；标题分隔线在 `:27`，内容区在 `:40`）
+- **206**　证据：`web/src/components/ui/card.tsx:105`（`CardContent` 的类名是 `cardPadding(size)` 加 `pt-0`，内容区上内边距为 0）
+- **206**　证据：`web/src/components/models/public-model-page.tsx:174`（公开模型编辑页）
+- **206**　证据：`web/src/pages/ops_settings.tsx:546`（运营设置页）
+- **206**　证据：`web/src/components/ops-settings/fx-section.tsx:220`（运营设置的汇率分区）
+- **206**　证据：`web/src/components/governance/gateway-policies/policies-tab.tsx:235`（网关策略的流量策略页签）
+- **206**　证据：`web/src/components/governance/gateway-policies/guardrails-tab.tsx:454`（网关策略的护栏页签）
+- **206**　证据：`web/src/components/governance/gateway-policies/mcp-tab.tsx:251`（网关策略的 MCP 页签）
+- **206**　证据：`web/prototype/ultrawide/main.tsx:186`（超宽屏原型页，用生产组件与假数据）
+- **206**　证据：`web/src/pages/config_revisions.tsx`（网关策略的「配置版本」页签全文没有 `SectionCard`，不在这七处里）
+
+- **207**　证据：`web/src/components/playground/model-dialog.tsx:69`（模型选择弹窗里列表是下拉组合框，点开才出列表，不在弹窗内）
+- **207**　证据：`web/src/components/playground/model-dialog.tsx:114`（当前模型行在弹窗底部；`:120` 的徽标按 `picked?.name === value` 判定，`picked` 只在下拉里选中过才有值，所以打开弹窗时误报「未选择」）
+- **207**　证据：`web/src/components/config-revisions/diff-panel.tsx:48`、`web/src/pages/logs.tsx:442`、`web/src/components/keys/issue-key-dialog.tsx:110`、`web/src/components/pricing/cache-prices.tsx:313`、`web/src/components/playground/model-dialog.tsx:69`、`web/src/components/models/member-chip-flow.tsx:680`（下拉组合框的六处复用）
+- **207**　证据：`web/src/lib/chat/models.ts:15`（候选加载函数 `loadChatModels`，服务端按关键词分页返回）
+- **207**　证据：`web/src/lib/async-options.ts:10`（关键词归一化工具 `typeaheadQuery`）
+- **207**　证据：`web/src/lib/playground.ts:45`（最近使用记录的存储键）与 `:65`（写入函数 `rememberPlaygroundModel`）；读取函数 `loadRecentPlaygroundModels`（`:49`）只被写入函数自己调用，没有排序用途的读取方——这条删除归票 207）
+
+- **208**　证据：`web/src/pages/logs.tsx:435`（筛选区第一行栅格 `lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]`）
+- **208**　证据：`web/src/pages/logs.tsx:440`（时间控件写死 `lg:w-44`）
+- **208**　证据：`web/src/pages/logs.tsx:432`（源码注释「时间范围固定一档宽、换窗不跳宽」）
+- **208**　证据：`web/src/pages/list-pages-layout.test.ts:412-417`（页面布局单测「第一行单行弹性排布」用例逐字钉死旧形状：`:413` 栅格模板、`:414` 写死宽度类、`:416` 与 `:417` 两条负向断言）
+
+- **209**　证据：`web/src/components/logs/columns.tsx:139`（列表行模型格的判定 `item.has_attempts && attemptsCount >= 1`）
+- **209**　证据：`web/src/components/logs/request-attempt-chain.tsx:272`（分叉图标与 popover 入口）
+- **209**　证据：`web/src/components/logs/log-detail-drawer.tsx:349`（抽屉里的路由链）与 `:373`（抽屉里的上游响应块）
+- **209**　证据：`web/scripts/check-ui-foundation.mjs:2598`（界面门禁断言源码含 `has_attempts`）
+- **209**　证据：`ops/checks/acceptance/w7_logs_filters_attempts.mjs:366`（浏览器验收断言分叉图标数等于带尝试链行数；该用例的尝试链来自它自带的夹具，即两条链各 2 次尝试，不读演示种子，所以改判定后不会自己变红，必须先补一条单次尝试的链）
+- **209**　证据：`web/src/components/logs/columns.test.ts:248`（票 175 为单次失败加的用例：尝试 1 次仍渲染路由链入口）
+
+- **216**　证据：`api/src/l06_api/routers_models.py:106`（公开模型列表的排序键 `PUBLIC_MODEL_SORTS`：name、created_at_ms、updated_at_ms）
+- **216**　证据：`api/src/l06_api/routers_models.py:849`（默认排序 `created_at_ms` 升序，带 id 兜底）
+- **216**　证据：`api/src/l06_api/routers_models.py:860`（显式排序时 `strict_sort` 为真，服务端既有的关闭行置尾失效，见 `:864-871`）
+- **216**　证据：`api/src/l06_api/routers_models.py:216`（每行响应里的可用性状态 `availability`；状态取值 normal、cooling、closed 见 `api/src/l05_service/availability.py:89`，封禁生效与关闭都归 closed，见 `:812` 起的 `_row_view`）
+- **216**　证据：`web/src/lib/chat/models.ts:21`（候选加载只按启用位过滤 `filters: { enabled: true }`）
+
