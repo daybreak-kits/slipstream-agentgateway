@@ -57,6 +57,19 @@
 | `text-2xl` | 24/32 | `--text-h1` | 名称不同，值一致；页面标题用它 |
 | `text-3xl` 及以上 | 30/36 起 | 不用 | 应用型站点没有展示型大字 |
 
+登录介绍面的面板语义 token（W16 票 200，规范 2.1 组件层；定义在 `web/src/index.css`，浅色 / 深色各一套，随主题切换）。介绍面（登录页左栏）原来用内联硬编码渐变与白色系调色板类，票 200 起全部改走这组 token：浅色与深色各自成面，构图不变。`--login-aside-bg` 是面板渐变最深的一端，也是对比度单测背景集合的成员：正文四档对它 ≥4.5:1、状态点（`--primary` 与 `--login-aside-accent-2`）对它 ≥3:1，用例在 `web/src/lib/design-tokens.test.ts`；渐变其余各端由它与 `--surface` 调和，浅色只往更浅、深色只往更深，实际渲染的对比度不会比 token 本身更差。
+
+| token | 浅色 | 深色 | 用途 |
+|---|---|---|---|
+| `--login-aside-bg` | #f0f4ff | #1e1b4b | 面板底（渐变最深端；对比度断言的背景） |
+| `--login-aside-glow` | #c7d2fe | #ffffff | 面内柔光（`login-aside-face` 的顶层径向柔光） |
+| `--login-aside-line` | rgb(79 70 229 / 0.16) | rgb(255 255 255 / 0.12) | 面板内边线（信号盒与分隔线） |
+| `--login-aside-chip` | rgb(79 70 229 / 0.05) | rgb(255 255 255 / 0.05) | 面板内信号盒底 |
+| `--login-aside-dim` | rgb(79 70 229 / 0.30) | rgb(255 255 255 / 0.25) | 面板内弱装饰点 |
+| `--login-aside-grid` | rgb(79 70 229 / 0.07) | rgb(255 255 255 / 0.06) | 面板蓝图网格线（`login-aside-grid`） |
+| `--login-aside-accent-2` | #0f766e | #5eead4 | 面板青色状态点（品牌靛蓝点直接用 `--primary`） |
+| `--login-edge-shadow` | rgb(15 23 42 / 0.14) | rgb(0 0 0 / 0.65) | 右栏左缘分离投影的颜色（偏移在 `login-form-edge` 一处） |
+
 ## 3. 技术栈
 
 与规范 0.9 的推荐一致，没有等价替换：
@@ -78,7 +91,7 @@
 
 只登记一处：
 
-- 登录页（`web/src/pages/login.tsx`）：全宽左右分栏，左侧是品牌色渐层加多层静态柔光，右侧是无卡片的登录表单。验收以截图取样为准，用例在 `ops/checks/acceptance/w7_login_gradient.mjs`，静态断言在 `web/scripts/check-ui-foundation.mjs` 的登录断言组。
+- 登录页（`web/src/pages/login.tsx`）：全宽左右分栏，左侧是介绍面（面板语义 token 随主题，浅色与深色各自成面，取值见第 2 节的 `--login-aside-*`），右侧是无卡片的登录表单。票 200 起：介绍面不再有固定配色区域，不走第 19 节的固定配色例外，界面门禁对该页也没有按文件豁免（G-01 十六进制与 G-03 的按文件豁免均已移除）；页面仍允许 2.6 清单之外的做法的部分只剩根容器的多层静态柔光（`login-gradient`，随主题、克制上限见验收阈值）。验收以截图取样为准，用例在 `ops/checks/acceptance/w7_login_gradient.mjs`（含票 200 的介绍面随主题取样用例），静态断言在 `web/scripts/check-ui-foundation.mjs` 的登录断言组与 G-01 固定色值扫描。
 
 其余页面没有登记品牌方向，按规范 2.6 执行。另有两处渐变不属于品牌方向：看板分流图的连线渐变（`web/src/components/dashboard/flow-chart.tsx`，透明度 0.26）和 1px 网格背景线（`web/src/index.css`）。它们是装饰性渐变，按 23.5 由维护者裁决保留，正式例外登记在第 19 节 E-16。
 
@@ -320,9 +333,9 @@
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
-| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」 | 新增 | 扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 与登录页的品牌配色（设计登记第 5 节）除外。存量 40 处 / 23 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦 |
+| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」；同脚本第 14b 节，检查「G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1；19.4 的 G-01）」 | 新增 | 裸值扫描扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 除外。存量 36 处 / 22 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 200 收紧：登录页 7 → 4，只剩宽度类；票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦。**固定色值扫描**（票 200 补的独立扫描，覆盖现行裸值口径不含的形态）：独立十六进制色值、`rgb()`/`rgba()`（含 Tailwind 任意值里 `_rgba(` 形态）、Tailwind 固定调色板类（含白黑系与 `/透明度` 或 `/[透明度]` 任意值变体，如 `text-white`、`border-white/10`、`bg-white/[0.045]`）；项目自己的语义令牌类不算命中：`web/src/lib/semantic-tone.ts` 的 `border-neutral`、`bg-neutral` 与 Tailwind 的 neutral 家族同名，但没有色阶数字、是项目令牌类，匹配口径要求带色阶数字（`neutral-500` 算命中，`bg-neutral`、`border-neutral`、`bg-neutral-soft` 不算）；范围沿用界面门禁的界面源码清单（全部页面与组件源码，排除全部测试文件与令牌文件 `index.css`）；例外按第 19 节已登记的条目（票 200 清完为零条，登记失效同样失败）。登录页的十六进制按文件豁免已随票 200 移除（实施顺序：先色值 token 化、再去豁免、最后降基线） |
 | G-02 | `web/scripts/check-ui-foundation.mjs` 第 15 节，检查「G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）」 | 新增 | 禁 `transition-all`、过渡或动画 `width` / `height` / `top` / `left` / `margin`、`animate-bounce`、`hover:scale-*`；CSS 里的 `transition: all` 与动画布局属性的 `@keyframes` 一并算。存量 0：票 95、96 把最后 2 处 `transition-[width]` 清掉后，脚本的 `G02_STOCK` 已清空（第 21 节「16.2 动效属性」随之删掉）。清单外新增失败，登记失效（实现改掉后没删登记）也失败，免得留下死登记。未覆盖：`transition-colors` 等非动画属性的过渡不逐条校验，靠禁表兜底 |
-| G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页 `web/src/pages/login.tsx` 是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），按文件豁免。除豁免外全仓零命中。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
+| G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页原按文件豁免，已随票 200 移除（介绍面跟随主题后，主题切换器的玻璃拟态删除、主按钮承托阴影收进三档，全仓零命中，不再按文件豁免）。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
 | G-04 | `web/scripts/check-semantic-dirty.mjs` 组「9. 公开模型成员编排 chip 流」的检查「行内编辑流不得手写 <button>」；`web/scripts/check-ui-foundation.mjs` 里各「原语复用」「不得手写」类检查（如「原语复用：脏表单底栏不透明…」） | 保留（部分覆盖） | 不是全站扫描，只钉住已知会分裂的调用点；表格的 `<tbody>`、`TR`、`TD`、`TH` 与隐藏的 `<input type="file">` 是第 19 节登记的结构性例外。全站棘轮待裁定 |
 | G-05 | `web/scripts/check-ui-foundation.mjs`：关键控件的 `aria-label` 断言（如「Sidebar：主导航带 aria-label 与折叠态可读名称」、表格搜索框、价目表编辑按钮）+ 全站 `outline: none` 扫描（判定在 `web/scripts/outline-suppression.mjs`，有 vitest 用例） | 保留（`aria-label` 部分覆盖；`outline` 全站覆盖） | `aria-label` 仍只覆盖关键控件；`outline: none` 已全站扫描（Tailwind `outline-none` 与原生 `outline: none/0`，放行 `outline-hidden`），有替代焦点样式的例外只能逐条登记进 `OUTLINE_ALLOWLIST` 并写清替代样式，登记失效会被报出来（票 195：此前两处脚本头部都声称覆盖，实际没有规则） |
 | G-06 | `web/scripts/check-semantic-dirty.mjs` 组「6b. 上游模型满高抽屉与冷却互斥」的互斥原因与只读原因；`web/scripts/check-ui-foundation.mjs` 组「十、公开模型成员编排行内编辑与分组候选」里各 `disabled` 字段的中文提示 | 保留（部分覆盖） | 只覆盖登记过的具体位置（冷却面板、受保护账号、只读原因、按策略禁用的字段），没有全站 label 关联检查。全站扫描待裁定 |
@@ -367,7 +380,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 |---|---|---|
 | 19.2 最小集 | 含 `DataState` | 没有统一的四态容器：空状态与错误状态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`，其余靠各表的 `DataTable` 的 `emptyDescription`（第 18.1 节与第 20 节 G-07） |
 | 7.11 图标尺寸 | 四档：12、16、20、24 | 已改为 1em 与同排文字同宽（21.1 登记）；`IconButton` 走 `--icon-size`，不再逐个映射四档 |
-| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 40 处（23 个文件），按文件记在 `ops/checks/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 90 处 `[var(--…)]`、19 处栅格模板、15 处选择器变体，按规范 0.4 不算 |
+| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 36 处（22 个文件，票 200 收紧：登录页 7 → 4，只剩宽度类），按文件记在 `ops/checks/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 85 处 `[var(--…)]`、20 处栅格模板、15 处选择器变体（2026-12-21 实测），按规范 0.4 不算；固定色值（十六进制、rgb()/rgba()、Tailwind 固定调色板类）另由 G-01 的固定色值扫描拦为全仓零命中（第 20 节 G-01 行） |
 
 ### 21.1 项目取值（ADR-053 第二轮）
 

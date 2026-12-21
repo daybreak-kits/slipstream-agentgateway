@@ -107,7 +107,7 @@ function seriesTooltipHtml(
     head +
     `<ul class="space-y-0.5">${items}</ul>` +
     (rest > 0 ? `<div class="mt-1 text-[var(--tooltip-fg-muted)]">另有 ${rest} 个成员</div>` : "") +
-    `<div class="mt-1 flex items-baseline justify-between gap-2 border-t border-white/10 pt-1"><span class="text-[var(--tooltip-fg-muted)]">合计</span><span class="tnum tabular-nums">${escapeHtml(formatMetric(total, metric, currency))}</span></div>` +
+    `<div class="mt-1 flex items-baseline justify-between gap-2 border-t border-[var(--tooltip-border)] pt-1"><span class="text-[var(--tooltip-fg-muted)]">合计</span><span class="tnum tabular-nums">${escapeHtml(formatMetric(total, metric, currency))}</span></div>` +
     `</div>`
   );
 }

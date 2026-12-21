@@ -169,7 +169,7 @@ export function NotificationCenter() {
         >
           <Bell />
           {unread > 0 ? (
-            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white">
+            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-primary-on">
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}

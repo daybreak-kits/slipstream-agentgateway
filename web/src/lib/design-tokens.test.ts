@@ -95,7 +95,7 @@ const THEMES = [
   { name: "深色", selector: DARK },
 ] as const;
 
-const BACKGROUNDS = ["--bg", "--surface", "--surface-2", "--row-hover"] as const;
+const BACKGROUNDS = ["--bg", "--surface", "--surface-2", "--row-hover", "--login-aside-bg"] as const;
 const TEXT_TOKENS = ["--text-title", "--text-body", "--text-muted", "--text-faint"] as const;
 const TONES = ["success", "warning", "danger", "info", "neutral"] as const;
 
@@ -134,6 +134,18 @@ describe("设计令牌：语义五档三件套（规范 2.3 / 2.4）", () => {
         const ratio = contrast(color(selector, `--${tone}-text`), color(selector, background));
         expect(ratio, `${tone} 对 ${background}`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+});
+
+describe("设计令牌：登录介绍面（规范 2.1 / 2.4；票 200）", () => {
+  // 介绍面的状态点（品牌主色的上游入口点与面板青点）直接落在介绍面底上，
+  // 按规范 2.4「图形元素对相邻背景 ≥3:1」校验；正文四档对 --login-aside-bg 的
+  // ≥4.5:1 已在上面「背景集合」的循环里随 --login-aside-bg 一并覆盖。
+  it.each(THEMES)("$name 主题：介绍面上的状态点 ≥ 3:1", ({ selector }) => {
+    for (const accent of ["--primary", "--login-aside-accent-2"]) {
+      const ratio = contrast(color(selector, accent), color(selector, "--login-aside-bg"));
+      expect(ratio, accent + " 对 --login-aside-bg").toBeGreaterThanOrEqual(3);
     }
   });
 });

@@ -9,6 +9,8 @@
  *      类名（口径：截图取样 + 计算样式，不看类名是否存在）。
  *   2. 层次一致且克制：三态下渐变层数与每层几何一致；采样色至少三簇可分辨（多层）；
  *      任意两采样点的差异不得越过克制上限（无突兀色块）；单点不得高饱和。
+ *      票 200：介绍面改为面板语义 token 跟随主题后，外圈采样带横跨介绍面与右栏两种
+ *      面板底色，克制上限随之放宽（见 RESTRAIN_MAX 注释），可见下限不变。
  *   3. 不压过表单：正文文字（text-title）压在渐变上的对比度 ≥ 4.5:1，次级文字
  *      （text-faint）≥ 3:1，提交按钮文字与按钮底色 ≥ 4.5:1（WCAG AA 口径）。
  *   4. 布局零位移：开/关渐变时登录框、输入、按钮、主题切换、顶部提示槽位（票 198）、
@@ -16,6 +18,8 @@
  *   5. W6 t12 固定槽契约（票 198 改写）：提示区 20px、登录框三档宽度
  *      360/400/420（W10 review-14 收窄，2026-11-29）、密码显隐、三态主题切换器，
  *      另加顶部单槽位契约——同时只一条、零占位、默认口令提示不再出现。
+ *   6. 介绍面随主题（票 200）：浅色成浅面、深色成深面，两态面板取样差 ≥ 下限且方向
+ *      正确（浅色更亮）；介绍面仍是固定配色时该用例必红。
  *
  * 运行：
  *   node ops/checks/acceptance/w7_login_gradient.mjs               # 自起隔离站点：API 3902 + web 3903
@@ -54,16 +58,24 @@ const BASE_URL = (flags.get("base-url") || "").replace(/\/$/, "");
 const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "acceptance", "w7-login-" + stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 
-/* 验收口径常量（0–255 RGB 标度 / WCAG 对比度）。 */
+/* 验收口径常量（0–255 RGB 标度 / WCAG 对比度）。
+ * 票 200 阈值校准：介绍面改为面板语义 token 跟随主题后，外圈采样带横跨「介绍面面板底
+ * 与右栏底」两种面板色——深色主题下面板底（--login-aside-bg #1e1b4b）与右栏底
+ * （--bg #0b0f19）本来就该是两个面，实测最大 ΔRGB 73（改前固定配色形态是 208/205 的
+ * 突兀色块）。克制上限放宽到 96：既容纳「两个面板各自成面」，仍能把 1.5 倍于它的
+ * 跳变判成突兀色块；可见下限不动（两态实测 30/73，远高于 14）。
+ * 强度比同步下调到 0.35（实测浅色 30 / 深色 73 ≈ 0.41）：浅色的采样差现在主要来自
+ * 介绍面柔光而不是被右栏不透明底盖住的根渐变，「各态各自看得见」改由 VISIBLE_MIN
+ * 与介绍面用例（ASIDE_THEME_MIN_DIFF）分头把守，强度比只作相对护栏。 */
 const VISIBLE_MIN = 14; // 肉眼可见下限：采样点之间的最大通道差低于此值视为「看不出渐变」（≈5.5% 标度）
-const RESTRAIN_MAX = 48; // 克制上限：超过此值视为出现突兀色块（不再是低饱和柔光）
+const RESTRAIN_MAX = 96; // 克制上限：超过此值视为出现突兀色块（不再是低饱和柔光）
 const CHROMA_MAX = 70; // 单点最大通道差（色度）上限：低饱和
 const CONTRAST_BODY_MIN = 4.5; // 正文压在渐变上的对比度（WCAG AA）
 const CONTRAST_MUTED_MIN = 3.0; // 次级文字压在渐变上的对比度下限
 const CONTRAST_BUTTON_MIN = 4.5; // 提交按钮文字与按钮底色
 const MIN_COLOR_CLUSTERS = 3; // 至少三簇可分辨颜色（多层柔光的可见层次）
 const CLUSTER_MIN_DIFF = 4; // 计入「可分辨簇」的最小两两差异
-const THEME_SPREAD_RATIO_MIN = 0.5; // 浅色底的渐变强度不得只剩深色底的一半（否则等于看不见）
+const THEME_SPREAD_RATIO_MIN = 0.35; // 浅色底的渐变强度不得只剩深色底的三分之一以上（相对护栏）
 
 /* 零位移量测点：登录框 + 表单 + 顶部提示槽位（票 198）+ 主题切换（W6 t12 的像素契约）。 */
 const GEOMETRY_SLOTS = [
@@ -89,6 +101,8 @@ const CARD_WIDTH_TIERS = [
   { width: 768, height: 1024, expect: 400 },
   { width: 1536, height: 864, expect: 420 },
 ];
+
+const ASIDE_THEME_MIN_DIFF = 60; // 介绍面浅/深取样差下限：低于它说明两态没有各自成面（票 200）
 
 const results = [];
 /** 三态之间的强度对照（浅色底不得把渐变洗没）。 */
@@ -671,7 +685,9 @@ async function runChecks(base) {
     });
 
     await test("gradient.contrast.light", "浅色主题：渐变不压过文字与按钮（正文 ≥4.5:1、次级 ≥3:1、按钮 ≥4.5:1）", async () => {
-      const headline = 'p.text-3xl';
+      // 票 200：标题选择器从 p.text-3xl 修正为登录卡内的 h1——review-9 改版后 text-3xl
+      // 只剩介绍面的标题，表单侧正文标题是 [data-slot="login-card"] h1（text-title）。
+      const headline = '[data-slot="login-card"] h1';
       const sub = 'p.text-sm.text-faint';
       const hint = '[data-slot="login-hint"]';
       await enableSubmit(light.page);
@@ -747,7 +763,8 @@ async function runChecks(base) {
     });
 
     await test("gradient.contrast.dark", "深色主题：渐变不压过文字与按钮", async () => {
-      const headline = 'p.text-3xl';
+      // 票 200：同浅色用例——标题选择器修正为登录卡内的 h1。
+      const headline = '[data-slot="login-card"] h1';
       const sub = 'p.text-sm.text-faint';
       const hint = '[data-slot="login-hint"]';
       await enableSubmit(dark.page);
@@ -798,6 +815,48 @@ async function runChecks(base) {
   } finally {
     await system.context.close().catch(() => {});
   }
+
+  /* —— 介绍面随主题（票 200）：浅色与深色各自成面，面板取样明显不同 —— */
+  await test("gradient.aside.themes", "介绍面随主题（票 200）：浅色成浅面、深色成深面，两态取样明显不同", async () => {
+    const sampleAsideFace = async (theme) => {
+      const session = await openLoginPage(browser, base, { width: 1440, height: 900 });
+      try {
+        if (theme === "深色") {
+          const switched = await switchTheme(session.page, "深色");
+          assert(switched.dark, "点「深色」后 html 未切 .dark");
+        }
+        await shot(session.page, "gradient-aside-" + (theme === "深色" ? "dark" : "light"));
+        const box = await session.page.locator('[data-slot="login-aside"]').boundingBox();
+        assert(box, "找不到介绍面元素（data-slot=login-aside）");
+        // 隐藏介绍面的内容层（网格与文字两个直接子元素），只对面板底色取样。
+        const handle = await session.page.addStyleTag({
+          content: '[data-slot="login-aside"] > div { visibility: hidden !important; }',
+        });
+        try {
+          const region = [{ name: "aside-face", x: box.x, y: box.y, w: box.width, h: box.height }];
+          const result = await sampleRegions(session.page, region);
+          return result.samples[0].rgb;
+        } finally {
+          await handle.evaluate((node) => node.remove()).catch(() => {});
+        }
+      } finally {
+        await session.context.close().catch(() => {});
+      }
+    };
+    const light = await sampleAsideFace("浅色");
+    const dark = await sampleAsideFace("深色");
+    const diff = rgbDiff(light, dark);
+    assert(
+      diff >= ASIDE_THEME_MIN_DIFF,
+      "介绍面浅色/深色取样差 " + diff + " < " + ASIDE_THEME_MIN_DIFF +
+        "：两态没有各自成面（浅色 " + light.join(",") + " / 深色 " + dark.join(",") + "）",
+    );
+    assert(
+      relativeLuminance(light) > relativeLuminance(dark),
+      "介绍面在浅色主题反而比深色主题深（浅色 " + light.join(",") + " / 深色 " + dark.join(",") + "）",
+    );
+    return "浅色 " + light.join(",") + " / 深色 " + dark.join(",") + " · ΔRGB " + diff;
+  });
 
   /* —— 三态强度一致：浅色底不得把渐变洗没 —— */
   await test("gradient.theme.consistent", "浅色底的渐变强度不得只剩深色底的一半（三态层次一致）", async () => {

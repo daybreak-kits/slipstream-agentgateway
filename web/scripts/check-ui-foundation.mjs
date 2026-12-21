@@ -16,7 +16,8 @@
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
  *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
  *   G-19       功能图标只从唯一登记的 lucide-react 导入（已知图标库黑名单 + 裸包名 icon/feather 启发式 + package.json 依赖过滤）、web/src 无自写 <svg>（规范 7.11；见第 12 节）
- *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）
+ *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）；
+ *              另含固定色值全站扫描（十六进制、rgb()/rgba()、Tailwind 固定调色板类含白黑系；规范 0.3 第 1 条、0.4、2.1；见第 14b 节）
  *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
  *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
  *   残留清理   阴影只用三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104）
@@ -4902,7 +4903,8 @@ check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留�
 //
 // 口径（规范 0.4）：扫 #色值、[Npx]、[Nrem]、[Nms]、duration-[…]、不带 token 的 z-[…] 与 shadow-[…]。
 // 三类不算：[var(--…)]、栅格模板（grid-cols-[…] 一类）、选择器变体（data-[…]/has-[…] 一类）。
-// token 文件 web/src/index.css 除外；登录页的品牌配色除外（设计登记第 5 节登记过）。
+// token 文件 web/src/index.css 除外。登录页的十六进制按文件豁免已随票 200 移除
+// （色值 token 化之后才移除豁免，实施顺序见票面）。
 // 棘轮：ops/checks/ui_bare_values_baseline.json 记每个文件的存量处数；超出基线即失败，
 // 变少只提示「可以收紧基线」，不失败（分批清理，口径同术语门禁的棘轮）。
 // 重写基线：node scripts/check-ui-foundation.mjs --update-baseline
@@ -4948,10 +4950,8 @@ const bareValueHits = () => {
     const lines = read(file).split(/\r?\n/);
     lines.forEach((line, index) => {
       if (isCommentLine(line)) return;
-      if (file !== "src/pages/login.tsx") {
-        for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
-          hits.push({ file, line: index + 1, snippet: match[0] });
-        }
+      for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
+        hits.push({ file, line: index + 1, snippet: match[0] });
       }
       for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
         const base = match[1].split(":").pop();
@@ -4989,6 +4989,61 @@ const compareToBaseline = (counts, baseline) => {
     if (count < allowed) shrunk.push(`${file}：${count} 处，基线 ${allowed} 处`);
   }
   return { over, shrunk };
+};
+
+// ---------- 14b. G-01 固定色值扫描（规范 0.3 第 1 条、0.4、2.1；19.4 的 G-01） ----------
+//
+// 现行裸值口径只有独立十六进制与方括号尺寸，rgb()/rgba() 与 Tailwind 固定调色板类都不在
+// 其中，拦不住登录页介绍面的内联硬编码渐变（票 200）。这里按设计登记第 20 节 G-01 行登记的
+// 口径补一条独立的固定色值扫描，覆盖三类：
+//   · 独立十六进制色值（同 G-01 现行口径）；
+//   · rgb()/rgba()（含 Tailwind 任意值里下划线形态的 _rgba(，如 shadow-[…_rgba(…)]）；
+//   · Tailwind 固定调色板类（含白黑系与 /透明度、/[透明度] 任意值变体，如 text-white、
+//     border-white/10、bg-white/[0.045]）。
+// 项目自己的语义令牌类不算命中：web/src/lib/semantic-tone.ts 的 border-neutral、bg-neutral
+// 与 Tailwind neutral 家族同名，但没有色阶数字、是项目令牌类——匹配口径要求带色阶数字
+// （neutral-500 算命中，bg-neutral、border-neutral、bg-neutral-soft 不算）。
+// 范围沿用第 14 节的 uiSourceFiles()（全部页面与组件源码，排除全部测试文件与令牌文件
+// src/index.css），不另写清单；测试文件里的十六进制因此不会被误报。
+// 例外按设计登记第 19 节已登记的条目：固定配色例外登记在这里（票 200 清完后为零条），
+// 登记失效（实现清掉后没删登记）同样失败。
+const FIXED_COLOR_STOCK = [];
+
+const FIXED_HEX = /(?<![\w#])#[0-9a-fA-F]{3,8}\b/g;
+const FIXED_RGBFN = /(?<![a-zA-Z])rgba?\(/g;
+const FIXED_PALETTE_FAMILY =
+  "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const FIXED_PALETTE_OPACITY = "(?:\\/(?:\\d{1,3}|\\[[^\\]]+\\]))?";
+const FIXED_PALETTE_CLASS = new RegExp(
+  "(?<![\\w/-])((?:[a-z][\\w-]*:)*-?(?:text|bg|border|ring|fill|stroke|from|to|via|decoration|divide|outline|accent|caret|placeholder|shadow))-((?:white|black)" +
+    FIXED_PALETTE_OPACITY +
+    "|(?:" +
+    FIXED_PALETTE_FAMILY +
+    ")-\\d{2,3}" +
+    FIXED_PALETTE_OPACITY +
+    ")(?![\\w-])",
+  "g",
+);
+
+/** 扫固定色值（设计登记第 20 节 G-01 行的登记口径），返回命中明细。 */
+const fixedColorHits = () => {
+  const hits = [];
+  for (const file of uiSourceFiles()) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, index) => {
+      if (isCommentLine(line)) return;
+      for (const match of line.matchAll(FIXED_HEX)) {
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+      for (const match of line.matchAll(FIXED_RGBFN)) {
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+      for (const match of line.matchAll(FIXED_PALETTE_CLASS)) {
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+    });
+  }
+  return hits;
 };
 
 // ---------- 15. G-02 动效属性（规范 16.2、16.3；19.4 的 G-02） ----------
@@ -5053,9 +5108,10 @@ const g02Hits = () => {
 // ---------- 16. G-03 渐变文字、发光彩色阴影、卡片玻璃拟态（规范 2.6；19.4 的 G-03） ----------
 //
 // 禁 bg-clip-text（渐变文字）、禁发光与彩色阴影（不带 token 的 shadow/drop-shadow 任意值）、
-// 禁普通卡片的 backdrop-blur。登录页是登记了品牌方向的页面（设计登记第 5 节、规范 2.6），
-// 按文件豁免。
-const G03_EXEMPT_FILES = ["src/pages/login.tsx"];
+// 禁普通卡片的 backdrop-blur。登录页的按文件豁免已随票 200 移除：介绍面跟随主题后该页
+// 不再有 bg-clip-text、backdrop-blur 与不带 token 的阴影任意值（主题切换器的玻璃拟态与
+// 主按钮承托阴影分别随本票删除、收进三档），不再按文件豁免。
+const G03_EXEMPT_FILES = [];
 
 const g03Hits = () => {
   const hits = [];
@@ -5148,6 +5204,27 @@ check("G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   console.log(`     · G-01 存量 ${total} 处 / ${counts.size} 个文件（基线 ${Object.values(baseline).reduce((sum, count) => sum + count, 0)} 处）`);
   if (shrunk.length > 0) console.log("     · G-01 可以收紧基线：" + shrunk.join("；"));
+});
+
+check("G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1；19.4 的 G-01）", () => {
+  const hits = fixedColorHits();
+  const unknown = hits.filter(
+    (hit) => !FIXED_COLOR_STOCK.some((stock) => stock.file === hit.file && stock.snippet === hit.snippet),
+  );
+  expect(
+    unknown.length === 0,
+    "固定色值只允许设计登记第 19 节已登记的例外：\n" +
+      unknown.map((hit) => `${hit.file}:${hit.line} ${hit.snippet}`).join("\n"),
+  );
+  const stale = FIXED_COLOR_STOCK.filter(
+    (stock) => !hits.some((hit) => hit.file === stock.file && hit.snippet === stock.snippet),
+  );
+  expect(
+    stale.length === 0,
+    "固定配色例外登记已失效（实现已清掉），请同步删登记：\n" +
+      stale.map((stock) => `${stock.file} ${stock.snippet}`).join("\n"),
+  );
+  console.log(`     · 固定色值存量 ${hits.length} 处（例外 ${FIXED_COLOR_STOCK.length} 条）`);
 });
 
 check("G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）", () => {

@@ -44,7 +44,7 @@ function ThemeSwitcher() {
       data-slot="login-theme"
       role="group"
       aria-label="主题"
-      className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 backdrop-blur-sm sm:right-6 sm:top-6"
+      className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 sm:right-6 sm:top-6"
     >
       {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
         <IconButton
@@ -77,25 +77,27 @@ const CAPABILITIES = [
 /**
  * 左侧品牌面板的自绘链路图：结构比插画重要——调用入口、路由层、
  * 多条上游通道和底部计费信号，让登录页第一眼就说清产品在做什么。
+ * 票 200：取色全部走语义 token（面板线色/盒底随主题，状态点用品牌主色与面板青点），
+ * 构图与文字内容不变。
  */
 function RouteSignal() {
   const upstreams = ["OpenAI", "Anthropic", "自建通道"];
   return (
     <div
       aria-hidden="true"
-      className="mt-9 max-w-[30rem] rounded-xl border border-white/10 bg-white/[0.045] p-4"
+      className="mt-9 max-w-[30rem] rounded-xl border border-login-aside-line bg-login-aside-chip p-4"
     >
-      <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em] text-white/45">
+      <div className="flex items-center justify-between text-2xs font-medium uppercase tracking-[0.16em] text-faint">
         <span>Request in</span>
         <span>Route · retry · meter</span>
         <span>Upstreams</span>
       </div>
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2.5">
-          <p className="text-2xs text-white/50">调用入口</p>
-          <p className="mt-1 text-sm font-medium text-white">公开模型</p>
+        <div className="rounded-lg border border-login-aside-line bg-login-aside-chip px-3 py-2.5">
+          <p className="text-2xs text-faint">调用入口</p>
+          <p className="mt-1 text-sm font-medium text-title">公开模型</p>
         </div>
-        <div className="flex flex-col items-center gap-1 text-white/35">
+        <div className="flex flex-col items-center gap-1 text-faint">
           <ArrowRight className="size-3.5" />
           <ArrowRight className="size-3.5" />
         </div>
@@ -103,22 +105,22 @@ function RouteSignal() {
           {upstreams.map((name, index) => (
             <div
               key={name}
-              className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5"
+              className="flex items-center gap-2 rounded-lg border border-login-aside-line bg-login-aside-chip px-3 py-1.5"
             >
-              <span className="size-1.5 rounded-full bg-[#a5b4fc]" />
-              <span className="flex-1 text-2xs text-white/75">{name}</span>
-              <span className="font-mono text-[10px] text-white/35">0{index + 1}</span>
+              <span className="size-1.5 rounded-full bg-primary" />
+              <span className="flex-1 text-2xs text-muted-foreground">{name}</span>
+              <span className="font-mono text-2xs text-faint">0{index + 1}</span>
             </div>
           ))}
         </div>
       </div>
-      <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-3">
-        <span className="size-1.5 rounded-full bg-[#5eead4]" />
-        <span className="text-2xs text-white/55">故障转移</span>
-        <span className="size-1 rounded-full bg-white/25" />
-        <span className="text-2xs text-white/55">健康驱逐</span>
-        <span className="size-1 rounded-full bg-white/25" />
-        <span className="text-2xs text-white/55">用量入账</span>
+      <div className="mt-4 flex items-center gap-3 border-t border-login-aside-line pt-3">
+        <span className="size-1.5 rounded-full bg-login-aside-accent-2" />
+        <span className="text-2xs text-muted-foreground">故障转移</span>
+        <span className="size-1 rounded-full bg-login-aside-dim" />
+        <span className="text-2xs text-muted-foreground">健康驱逐</span>
+        <span className="size-1 rounded-full bg-login-aside-dim" />
+        <span className="text-2xs text-muted-foreground">用量入账</span>
       </div>
     </div>
   );
@@ -133,6 +135,8 @@ function RouteSignal() {
  * 票 198：提示收敛为顶部单槽位（绝对定位叠在登录卡片上方、不占布局流，
  * 任何时刻最多一条，优先级：登录错误 > 会话失效），默认口令提示与它的
  * 前端调用层一并移除（后端接口保留）。
+ * 票 200：介绍面跟随主题——取色走面板语义 token（index.css 的 --login-aside-*，
+ * 浅色与深色各自成面），本文件不再有固定色值、字号与阴影裸值（宽度类按票面保留）。
  */
 export function LoginPage() {
   const navigate = useNavigate();
@@ -189,21 +193,15 @@ export function LoginPage() {
     >
       <ThemeSwitcher />
       <div className="relative flex min-h-full w-full flex-1">
+        {/* 票 200：介绍面跟随主题——login-aside-face 的面板 token 浅色与深色各自成面，
+            文字换语义色三档（title / muted-foreground / faint），构图与文字内容不变。 */}
         <aside
-          className="relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-white lg:flex xl:px-16"
-          style={{
-            background:
-              "radial-gradient(60% 55% at 20% 18%, rgba(255,255,255,.16), transparent 70%), radial-gradient(45% 60% at 85% 80%, rgba(129,140,248,.25), transparent 70%), linear-gradient(155deg, #4f46e5 0%, #3730a3 55%, #1e1b4b 100%)",
-          }}
+          data-slot="login-aside"
+          className="login-aside-face relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-title lg:flex xl:px-16"
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-[0.12]"
-            style={{
-              backgroundImage:
-                "linear-gradient(rgba(255,255,255,.45) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.45) 1px, transparent 1px)",
-              backgroundSize: "32px 32px",
-            }}
+            className="login-aside-grid pointer-events-none absolute inset-0"
           />
           <div className="relative z-10 flex h-full flex-col justify-between pr-8">
             <div className="flex items-center gap-3">
@@ -211,36 +209,36 @@ export function LoginPage() {
                 src="/logo-v10-contrast.svg"
                 alt=""
                 aria-hidden="true"
-                className="h-10 w-10 shrink-0 opacity-90 brightness-0 invert"
+                className="h-10 w-10 shrink-0 opacity-90 dark:brightness-0 dark:invert"
               />
               <div className="leading-tight">
-                <p className="text-sm font-semibold tracking-tight text-white">驭流</p>
-                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-white/70">
+                <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
+                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   Slipstream
                 </p>
               </div>
             </div>
 
             <div className="my-10">
-              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-white/65">
+              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-faint">
                 模型接口网关
               </p>
-              <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-white xl:text-4xl">
+              <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-title xl:text-4xl">
                 把每一次调用，
                 <br />
                 送进正确的通道。
               </h1>
-              <p className="mt-4 max-w-md text-sm leading-6 text-white/75">
+              <p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground">
                 从公开模型到上游渠道，再到真实后端模型：路由、重试、观测和计费，在同一条链路里完成。
               </p>
 
               <ul className="mt-8 space-y-4">
                 {CAPABILITIES.map(([number, title, description]) => (
                   <li key={number} className="flex gap-3">
-                    <span className="mt-0.5 font-mono text-2xs text-white/60">{number}</span>
+                    <span className="mt-0.5 font-mono text-2xs text-faint">{number}</span>
                     <div>
-                      <p className="text-sm font-medium text-white">{title}</p>
-                      <p className="mt-0.5 text-2xs leading-5 text-white/70">{description}</p>
+                      <p className="text-sm font-medium text-title">{title}</p>
+                      <p className="mt-0.5 text-2xs leading-5 text-muted-foreground">{description}</p>
                     </div>
                   </li>
                 ))}
@@ -249,14 +247,11 @@ export function LoginPage() {
               <RouteSignal />
             </div>
 
-            <p className="font-mono text-2xs text-white/50">SLIPSTREAM · ROUTE CONTROL</p>
+            <p className="font-mono text-2xs text-faint">SLIPSTREAM · ROUTE CONTROL</p>
           </div>
         </aside>
 
-        <main
-          className="relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12"
-          style={{ boxShadow: "-30px 0 60px -36px rgba(0,0,0,.65)" }}
-        >
+        <main className="login-form-edge relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12">
           {/* 票 198：顶部单槽位。绝对定位叠在登录卡片上方，不占布局流；定位祖先是
               main（登录页已有的相对定位容器）。出现与消失不做动画（规范 16.2 不动画
               top/left；登录页按设计登记是静态页，界面门禁禁止动效类）。
@@ -364,8 +359,9 @@ export function LoginPage() {
                       </IconButton>
                     </div>
                   </div>
-                  {/* 票 198：表单内不再有错误容器——错误文字由顶部单槽位承载，无提示零占位。 */}
-                  <div className="rounded-control shadow-[0_20px_40px_-8px_rgba(15,23,42,.38)]">
+                  {/* 票 198：表单内不再有错误容器——错误文字由顶部单槽位承载，无提示零占位。
+                      票 200：主按钮的承托阴影收进三档（规范 5.3，原任意值阴影随本票移除）。 */}
+                  <div className="rounded-control shadow-lg">
                     <Button type="submit" className="w-full" disabled={busy}>
                       {busy ? "登录中…" : "登录"}
                     </Button>

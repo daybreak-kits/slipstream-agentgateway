@@ -119,6 +119,12 @@
   --color-focus-ring: var(--focus-ring);
   --color-overlay: var(--overlay);
 
+  /* 登录介绍面（票 200）：面板 token 经样式工具生成 Tailwind 类（border/bg-login-aside-*）。 */
+  --color-login-aside-line: var(--login-aside-line);
+  --color-login-aside-chip: var(--login-aside-chip);
+  --color-login-aside-dim: var(--login-aside-dim);
+  --color-login-aside-accent-2: var(--login-aside-accent-2);
+
   /* shadcn 别名层：组件源码（bg-background / text-muted-foreground / border-input …）直接可用 */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -233,6 +239,20 @@
   --login-green: #4ade80;
   --login-amber: #fbbf24;
   --login-indigo: #a5b4fc;
+
+  /* 登录介绍面（W16 票 200）：左栏介绍面的面板语义 token，随主题切换（规范 2.1 组件层；
+   * 取值登记见 DESIGN.md 第 2 节）。--login-aside-bg 是面板渐变最深的一端，也是对比度
+   * 单测背景集合的成员：正文四档对它 ≥4.5:1、状态点对它 ≥3:1（用例在
+   * web/src/lib/design-tokens.test.ts）。渐变其余各端由它与 --surface 调和——浅色只往更浅、
+   * 深色只往更深，实际渲染的对比度不会比 token 本身更差。 */
+  --login-aside-bg: #f0f4ff;
+  --login-aside-glow: #c7d2fe;
+  --login-aside-line: rgb(79 70 229 / 0.16);
+  --login-aside-chip: rgb(79 70 229 / 0.05);
+  --login-aside-dim: rgb(79 70 229 / 0.30);
+  --login-aside-grid: rgb(79 70 229 / 0.07);
+  --login-aside-accent-2: #0f766e;
+  --login-edge-shadow: rgb(15 23 42 / 0.14);
 
   /* 图表 16 槽（浅色） */
   --chart-1: #2563eb;
@@ -356,6 +376,16 @@
   --overlay: rgba(11, 15, 23, 0.72);
   --tooltip-fg: #e5e7eb;
   --tooltip-fg-muted: rgba(229, 231, 235, 0.55);
+
+  /* 登录介绍面（W16 票 200）：深色主题的介绍面取值，口径见 :root 同名 token 的注释。 */
+  --login-aside-bg: #1e1b4b;
+  --login-aside-glow: #ffffff;
+  --login-aside-line: rgb(255 255 255 / 0.12);
+  --login-aside-chip: rgb(255 255 255 / 0.05);
+  --login-aside-dim: rgb(255 255 255 / 0.25);
+  --login-aside-grid: rgb(255 255 255 / 0.06);
+  --login-aside-accent-2: #5eead4;
+  --login-edge-shadow: rgb(0 0 0 / 0.65);
 
   --chart-1: #60a5fa;
   --chart-2: #2dd4bf;
@@ -546,6 +576,43 @@
       transparent 72%
     ),
     linear-gradient(180deg, color-mix(in oklab, var(--surface-2) 45%, transparent), transparent 72%);
+}
+
+/* W16 票 200：介绍面背景。与 login-gradient 同一套写法：多层静态柔光，颜色全部走
+ * 语义 token，浅色与深色各自成面（介绍面原有的内联硬编码渐变与白色系调色板类已随
+ * 票 200 移除）。构图不变：两层径向柔光 + 155deg 三段承托，与原布局逐层对应。 */
+@utility login-aside-face {
+  background-image:
+    radial-gradient(
+      60% 55% at 20% 18%,
+      color-mix(in oklab, var(--login-aside-glow) 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      45% 60% at 85% 80%,
+      color-mix(in oklab, var(--primary) 25%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in oklab, var(--login-aside-bg) 72%, var(--surface)) 0%,
+      color-mix(in oklab, var(--login-aside-bg) 88%, var(--surface)) 55%,
+      var(--login-aside-bg) 100%
+    );
+}
+
+/* W16 票 200：介绍面的蓝图网格（原 32px 白色网格线，线色与透明度收进 token，随主题换色）。 */
+@utility login-aside-grid {
+  background-image:
+    linear-gradient(var(--login-aside-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--login-aside-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* W16 票 200：右栏左缘的分离投影（原内联 boxShadow）。颜色随主题走 token，
+ * 偏移只在 token 文件这一处定义。 */
+@utility login-form-edge {
+  box-shadow: -30px 0 60px -36px var(--login-edge-shadow);
 }
 
 /* W6 票12：矮视口（667×375 横屏）压缩登录页——隐藏装饰行，提交按钮免滚可见
