@@ -10,9 +10,8 @@ import {
   DirtyFooter,
   DirtySaveButton,
 } from "@/components/ui/dirty-field";
-import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Sheet,
   SheetContent,
@@ -201,16 +200,15 @@ export function RoleDrawer({
           <RequiredFieldsNote />
 
           <div className="space-y-3">
+            {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
+                必填星号由 required 自动补。id 被 w7_dirty_field 等验收脚本当选择器，原样保留。 */}
             <DirtyField
               dirty={isDirtyField("name")}
               onReset={() => resetField("name")}
               resetLabel="撤销角色名称"
             >
-              <div className="space-y-1.5">
-                <Label htmlFor="role-name">
-                  角色名称
-                  <RequiredMark />
-                </Label>
+              <Field required>
+                <FieldLabel htmlFor="role-name">角色名称</FieldLabel>
                 <Input
                   id="role-name"
                   value={name}
@@ -222,11 +220,11 @@ export function RoleDrawer({
                   aria-describedby={nameInvalid ? "role-name-error" : undefined}
                 />
                 {nameInvalid && (
-                  <p id="role-name-error" className="text-2xs text-danger-text" role="alert">
+                  <FieldError id="role-name-error">
                     角色名称不能为空：它是授权页与用户列表里显示的角色名，填写后才能保存。
-                  </p>
+                  </FieldError>
                 )}
-              </div>
+              </Field>
             </DirtyField>
 
             <DirtyField
@@ -235,8 +233,10 @@ export function RoleDrawer({
               resetLabel="撤销角色标识"
             >
               {isCreate ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="role-key">角色标识（可选）</Label>
+                <Field
+                  label="角色标识（可选）"
+                  hint="标识创建后不可修改，用户表的 role 字段存的就是它。"
+                >
                   <Input
                     id="role-key"
                     value={key}
@@ -247,15 +247,11 @@ export function RoleDrawer({
                     autoComplete="off"
                     className="font-mono"
                   />
-                  <p className="text-2xs text-faint">
-                    标识创建后不可修改，用户表的 role 字段存的就是它。
-                  </p>
-                </div>
+                </Field>
               ) : (
-                <div className="space-y-1.5">
-                  <Label htmlFor="role-key">角色标识</Label>
+                <Field label="角色标识">
                   <Input id="role-key" value={role?.key ?? ""} disabled className="font-mono" />
-                </div>
+                </Field>
               )}
             </DirtyField>
 
@@ -264,8 +260,7 @@ export function RoleDrawer({
               onReset={() => resetField("description")}
               resetLabel="撤销角色描述"
             >
-              <div className="space-y-1.5">
-                <Label htmlFor="role-description">描述</Label>
+              <Field label="描述">
                 <Textarea
                   id="role-description"
                   value={description}
@@ -275,7 +270,7 @@ export function RoleDrawer({
                   disabled={pending || readOnly}
                   placeholder="这个角色负责什么"
                 />
-              </div>
+              </Field>
             </DirtyField>
 
             <DirtyField

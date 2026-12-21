@@ -1051,6 +1051,54 @@ async function runChecks(base) {
       await session.context.close().catch(() => {});
     }
   });
+
+  /* —— 票 201：标签与输入框的间距收敛到表单原语 —— */
+  // 档位不写死数值：直接量渲染出来的 [data-slot="field"] 的 rowGap（原语档位的实时值），
+  // 再量标签下缘到输入框上缘的实际像素差，两者必须一致。登录页退回手写标签间距
+  // （没有字段块、或间距被调用点改掉）时这里变红。
+  await test("form.label-input.gap", "票 201：登录表单走表单原语——标签与输入框的间距等于 Field 档位，密码标签指向输入框本身", async () => {
+    const session = await openLoginPage(browser, base, { width: 1440, height: 900 });
+    try {
+      const rows = await session.page.evaluate(() => {
+        return Array.from(
+          document.querySelectorAll('[data-slot="login-card"] [data-slot="field"]'),
+        ).map((field) => {
+          const label = field.querySelector('[data-slot="field-label"]');
+          const htmlFor = label ? label.getAttribute("for") : null;
+          const control = htmlFor ? document.getElementById(htmlFor) : null;
+          return {
+            htmlFor,
+            labelTag: label ? label.tagName : "",
+            controlTag: control ? control.tagName : "",
+            controlInsideField: control ? field.contains(control) : false,
+            gap: label && control ? control.getBoundingClientRect().top - label.getBoundingClientRect().bottom : null,
+            rowGap: parseFloat(getComputedStyle(field).rowGap),
+          };
+        });
+      });
+      assert(rows.length === 2, "登录表单应有 2 个表单原语字段块（用户名、密码），实际 " + rows.length + " 个——原语档位未生效（票 201）");
+      for (const row of rows) {
+        assert(row.labelTag === "LABEL", "字段标签必须由表单原语渲染成 <label>");
+        assert(
+          Boolean(row.htmlFor) && row.controlTag === "INPUT",
+          "标签必须经 for 指向 <input> 本身（密码框不得指向显隐按钮的外层包裹元素），实际 for=" + row.htmlFor + " → " + (row.controlTag || "无"),
+        );
+        assert(row.controlInsideField, "被指向的输入框必须在字段块内部");
+        assert(
+          row.gap !== null && Math.abs(row.gap - row.rowGap) <= 0.75,
+          "标签与输入框的实际间距 " + row.gap + "px ≠ 表单原语档位 " + row.rowGap + "px（登录页不得手写标签间距，票 201）",
+        );
+      }
+      assert(
+        Math.abs(rows[0].gap - rows[1].gap) <= 0.75,
+        "两个字段的标签间距必须同一档：" + rows[0].gap + "px vs " + rows[1].gap + "px",
+      );
+      await shot(session.page, "label-input-gap");
+      return "2 个字段实测 " + rows.map((row) => Math.round(row.gap * 100) / 100 + "px（原语档位 " + row.rowGap + "px，for→#" + row.htmlFor + "）").join("、");
+    } finally {
+      await session.context.close().catch(() => {});
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ *

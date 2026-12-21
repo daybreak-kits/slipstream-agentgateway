@@ -8,9 +8,9 @@ import { useTheme, type Theme } from "@/lib/theme";
 
 import { BootstrapError } from "@/components/auth/bootstrap-error";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
 import { TONE_ALERT } from "@/lib/semantic-tone";
@@ -316,8 +316,12 @@ export function LoginPage() {
                 <h1 className="text-h1 font-semibold tracking-tight text-title">登录</h1>
                 <p className="mt-1 text-sm text-faint">使用管理用户账号进入控制台。</p>
                 <div className="mt-5 space-y-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="login-username">用户名</Label>
+                  {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field
+                      的档位，调用点不拼类名覆盖。两个字段的 id 被 10 个验收与门禁脚本当作
+                      选择器，必须原样保留；显式 htmlFor 让标签指向输入框本身——密码框的
+                      唯一子元素是显隐按钮的外层包裹元素，不指定会被原语指到包裹上。
+                      登录错误仍由顶部单槽位承载（票 198），不用原语的字段级错误。 */}
+                  <Field label="用户名" htmlFor="login-username">
                     <Input
                       id="login-username"
                       value={username}
@@ -327,9 +331,8 @@ export function LoginPage() {
                       aria-invalid={Boolean(error)}
                       className={error ? "border-danger focus-visible:border-danger" : undefined}
                     />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="login-password">密码</Label>
+                  </Field>
+                  <Field label="密码" htmlFor="login-password">
                     <div className="relative">
                       <Input
                         id="login-password"
@@ -358,7 +361,7 @@ export function LoginPage() {
                         )}
                       </IconButton>
                     </div>
-                  </div>
+                  </Field>
                   {/* 票 198：表单内不再有错误容器——错误文字由顶部单槽位承载，无提示零占位。
                       票 200：主按钮的承托阴影收进三档（规范 5.3，原任意值阴影随本票移除）。 */}
                   <div className="rounded-control shadow-lg">

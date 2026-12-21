@@ -9,8 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -176,6 +176,10 @@ export function GuardrailsTab({
     // 响应文档里 rules/scope 可省略（后端按默认值补齐）；编辑器一律按空数组处理。
     const rules = guard.rules ?? [];
     const scopes = guard.scope ?? [];
+    // 票 201：Select 与组头不落单个 DOM 节点，按 phase+index 给稳定 id 补关联
+    // （规范 12：label 经 htmlFor 或 aria-labelledby 关联）。
+    const failureModeId = "guard-" + phase + "-" + index + "-failure-mode";
+    const rulesLabelId = "guard-" + phase + "-" + index + "-rules-label";
     return (
       <div key={phase + "-" + index} className="space-y-2 rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -229,8 +233,9 @@ export function GuardrailsTab({
 
         {guard.kind === "webhook" ? (
           <div className="grid gap-2 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label className="text-2xs text-body">审核服务 host（不能带路径）</Label>
+            {/* 票 201：标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
+                单个 Input 子控件由原语自动注入 id，补上原先缺失的标签关联。 */}
+            <Field label="审核服务 host（不能带路径）">
               <Input
                 value={guard.webhook_target}
                 placeholder="https://audit.example"
@@ -240,9 +245,8 @@ export function GuardrailsTab({
                   })
                 }
               />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-2xs text-body">失败模式</Label>
+            </Field>
+            <Field label="失败模式" htmlFor={failureModeId}>
               <Select
                 value={guard.failure_mode}
                 onValueChange={(value) =>
@@ -251,7 +255,7 @@ export function GuardrailsTab({
                   })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id={failureModeId}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -259,16 +263,21 @@ export function GuardrailsTab({
                   <SelectItem value="failOpen">failOpen 审核失败放行</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
             <p className="text-2xs text-faint sm:col-span-2">
               webhook 固定检查 systemPrompt + messages，不支持 scope；target 只接受 host。
             </p>
           </div>
         ) : (
           <>
-            <div className="space-y-1.5">
+            {/* 票 201：「规则」是带动作按钮的组头，不是字段标签（同角色抽屉的权限组头），
+                走组标题 + role=group/aria-labelledby（规范 12 的关联要求），间距归 Field
+                档位；组内行距保持紧凑，不属标签与控件的间距。 */}
+            <Field>
               <div className="flex items-center justify-between">
-                <Label className="text-2xs text-body">规则（内置敏感信息或自定义正则）</Label>
+                <h3 id={rulesLabelId} className="text-sm font-semibold text-title">
+                  规则（内置敏感信息或自定义正则）
+                </h3>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -281,119 +290,124 @@ export function GuardrailsTab({
                   添加规则
                 </Button>
               </div>
-              {rules.length === 0 && (
-                <p className="text-2xs text-danger-text">regex 护栏至少需要一条规则。</p>
-              )}
-              {rules.map((rule, ruleIndex) => {
-                const builtinMode = Boolean(rule.builtin);
-                return (
-                  <div key={ruleIndex} className="flex flex-wrap items-center gap-1.5">
-                    <Select
-                      value={builtinMode ? "builtin" : "pattern"}
-                      onValueChange={(value) =>
-                        updateGuard(phase, index, (item) => {
-                          const next = [...(item.rules ?? [])];
-                          next[ruleIndex] =
-                            value === "builtin"
-                              ? { pattern: "", builtin: "ssn" }
-                              : { pattern: "", builtin: "" };
-                          item.rules = next;
-                        })
-                      }
-                    >
-                      <SelectTrigger className="w-32">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="builtin">内置敏感信息</SelectItem>
-                        <SelectItem value="pattern">自定义正则</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {builtinMode ? (
+              <div role="group" aria-labelledby={rulesLabelId} className="space-y-1.5">
+                {rules.length === 0 && (
+                  <p className="text-2xs text-danger-text">regex 护栏至少需要一条规则。</p>
+                )}
+                {rules.map((rule, ruleIndex) => {
+                  const builtinMode = Boolean(rule.builtin);
+                  return (
+                    <div key={ruleIndex} className="flex flex-wrap items-center gap-1.5">
                       <Select
-                        value={rule.builtin}
+                        value={builtinMode ? "builtin" : "pattern"}
                         onValueChange={(value) =>
                           updateGuard(phase, index, (item) => {
                             const next = [...(item.rules ?? [])];
-                            next[ruleIndex] = { pattern: "", builtin: value };
+                            next[ruleIndex] =
+                              value === "builtin"
+                                ? { pattern: "", builtin: "ssn" }
+                                : { pattern: "", builtin: "" };
                             item.rules = next;
                           })
                         }
                       >
-                        <SelectTrigger className="w-56">
+                        <SelectTrigger className="w-32">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {BUILTINS.map((builtin) => (
-                            <SelectItem key={builtin.value} value={builtin.value}>
-                              {builtin.label}
-                            </SelectItem>
-                          ))}
+                          <SelectItem value="builtin">内置敏感信息</SelectItem>
+                          <SelectItem value="pattern">自定义正则</SelectItem>
                         </SelectContent>
                       </Select>
-                    ) : (
-                      <Input
-                        value={rule.pattern}
-                        placeholder="secret-[0-9]+"
-                        className="max-w-xs font-mono text-xs"
-                        onChange={(event) =>
+                      {builtinMode ? (
+                        <Select
+                          value={rule.builtin}
+                          onValueChange={(value) =>
+                            updateGuard(phase, index, (item) => {
+                              const next = [...(item.rules ?? [])];
+                              next[ruleIndex] = { pattern: "", builtin: value };
+                              item.rules = next;
+                            })
+                          }
+                        >
+                          <SelectTrigger className="w-56">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {BUILTINS.map((builtin) => (
+                              <SelectItem key={builtin.value} value={builtin.value}>
+                                {builtin.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          value={rule.pattern}
+                          placeholder="secret-[0-9]+"
+                          className="max-w-xs font-mono text-xs"
+                          onChange={(event) =>
+                            updateGuard(phase, index, (item) => {
+                              const next = [...(item.rules ?? [])];
+                              next[ruleIndex] = { pattern: event.target.value, builtin: "" };
+                              item.rules = next;
+                            })
+                          }
+                        />
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
                           updateGuard(phase, index, (item) => {
-                            const next = [...(item.rules ?? [])];
-                            next[ruleIndex] = { pattern: event.target.value, builtin: "" };
-                            item.rules = next;
+                            item.rules = (item.rules ?? []).filter((_, at) => at !== ruleIndex);
                           })
                         }
-                      />
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        updateGuard(phase, index, (item) => {
-                          item.rules = (item.rules ?? []).filter((_, at) => at !== ruleIndex);
-                        })
-                      }
-                    >
-                      移除
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-2xs text-body">检查范围 scope</Label>
-              <div className="flex flex-wrap gap-3">
-                {SCOPES.map((scope) => {
-                  const checked = scopes.includes(scope.value);
-                  return (
-                    <label
-                      key={scope.value}
-                      className="flex items-center gap-1.5 text-2xs text-body"
-                    >
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={(value) =>
-                          updateGuard(phase, index, (item) => {
-                            const currentScope = item.scope ?? [];
-                            item.scope =
-                              value === true
-                                ? [...currentScope, scope.value]
-                                : currentScope.filter((entry) => entry !== scope.value);
-                          })
-                        }
-                      />
-                      <span className="font-mono">{scope.label}</span>
-                    </label>
+                      >
+                        移除
+                      </Button>
+                    </div>
                   );
                 })}
               </div>
-            </div>
+            </Field>
+            {/* 票 201：scope 是勾选组的字段标签——子元素用 Fragment（组控件不落单个
+                DOM 节点），原语不给唯一子控件注入 id，改挂 role=group + aria-labelledby
+                的组关联（规范 12），间距归 Field 档位。 */}
+            <Field label="检查范围 scope">
+              <>
+                <div className="flex flex-wrap gap-3">
+                  {SCOPES.map((scope) => {
+                    const checked = scopes.includes(scope.value);
+                    return (
+                      <label
+                        key={scope.value}
+                        className="flex items-center gap-1.5 text-2xs text-body"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(value) =>
+                            updateGuard(phase, index, (item) => {
+                              const currentScope = item.scope ?? [];
+                              item.scope =
+                                value === true
+                                  ? [...currentScope, scope.value]
+                                  : currentScope.filter((entry) => entry !== scope.value);
+                            })
+                          }
+                        />
+                        <span className="font-mono">{scope.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            </Field>
           </>
         )}
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label className="text-2xs text-body">拒绝状态码（可选，4xx/5xx）</Label>
+          <Field label="拒绝状态码（可选，4xx/5xx）">
             <Input
               value={guard.rejection_status === 0 ? "" : String(guard.rejection_status)}
               inputMode="numeric"
@@ -405,9 +419,8 @@ export function GuardrailsTab({
                 })
               }
             />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-2xs text-body">拒绝响应体（可选）</Label>
+          </Field>
+          <Field label="拒绝响应体（可选）">
             <Input
               value={guard.rejection_body}
               placeholder="blocked by policy"
@@ -417,7 +430,7 @@ export function GuardrailsTab({
                 })
               }
             />
-          </div>
+          </Field>
         </div>
       </div>
     );

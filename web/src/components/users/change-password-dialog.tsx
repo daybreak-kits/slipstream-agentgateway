@@ -11,8 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { RequiredFieldsNote, RequiredMark } from "@/components/ui/field";
-import { Label } from "@/components/ui/label";
+import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { controlPlane } from "@/lib/control-plane";
 import { toast } from "@/lib/notify";
@@ -169,12 +168,11 @@ export function ChangePasswordDialog({
               </Alert>
             )}
 
+            {/* 票 201：三个密码框的字段结构走表单原语（规范 4.1 / 12 / 7.9），标签与
+                控件的间距归 Field 档位；必填星号由 required 自动补。错误仍是弹窗顶部
+                的 Alert（change-password-error），经 aria-describedby 关联到框。 */}
             {mode === "self" && (
-              <div className="space-y-1.5">
-                <Label htmlFor="change-password-old">
-                  旧密码
-                  <RequiredMark />
-                </Label>
+              <Field required label="旧密码">
                 <PasswordInput
                   id="change-password-old"
                   autoComplete="current-password"
@@ -187,14 +185,14 @@ export function ChangePasswordDialog({
                   }}
                   disabled={save.isPending}
                 />
-              </div>
+              </Field>
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="change-password-new">
-                新密码
-                <RequiredMark />
-              </Label>
+            <Field
+              required
+              label="新密码"
+              hint={"至少 " + PASSWORD_MIN_LENGTH + " 位；建议混合大小写、数字与符号。"}
+            >
               <PasswordInput
                 id="change-password-new"
                 autoComplete="new-password"
@@ -207,16 +205,9 @@ export function ChangePasswordDialog({
                 }}
                 disabled={save.isPending}
               />
-              <p className="text-2xs text-faint">
-                至少 {PASSWORD_MIN_LENGTH} 位；建议混合大小写、数字与符号。
-              </p>
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="change-password-confirm">
-                确认新密码
-                <RequiredMark />
-              </Label>
+            <Field required label="确认新密码">
               <PasswordInput
                 id="change-password-confirm"
                 autoComplete="new-password"
@@ -229,7 +220,7 @@ export function ChangePasswordDialog({
                 }}
                 disabled={save.isPending}
               />
-            </div>
+            </Field>
           </div>
 
           <DialogFooter>

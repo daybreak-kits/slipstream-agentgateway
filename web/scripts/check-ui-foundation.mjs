@@ -4260,6 +4260,53 @@ check("登录页 SSR：渐变根容器、三档宽度列、提示槽位零占位
   );
 });
 
+// ---------- 票 201：表单标签间距收敛到表单原语（规范 4.1 / 12 / 7.9 / 19.1） ----------
+// 标签与输入之间的间距只有表单原语（ui/field）一档：登录页与四处仍手写标签间距的表单
+// （改密弹窗、角色抽屉、上游密钥面板、护栏页签）全部走 Field，调用点不拼类名覆盖档位。
+// 这里只钉结构；细节数值归默认值档，不配数值门禁（2026-12-18 裁定）。真实渲染出的间距
+// 是否等于原语档位由浏览器验收用例量（ops/checks/acceptance/w7_login_gradient.mjs）。
+check("表单标签间距：登录页与四处表单的字段走表单原语，不再手写标签间距（票 201）", () => {
+  const callSites = [
+    "src/pages/login.tsx",
+    "src/components/users/change-password-dialog.tsx",
+    "src/components/roles/role-drawer.tsx",
+    "src/components/upstreams/keys-panel.tsx",
+    "src/components/governance/gateway-policies/guardrails-tab.tsx",
+  ];
+  for (const file of callSites) {
+    const source = read(file);
+    expect(
+      /import\s*\{[^}]*\bField\b[^}]*\}\s*from\s*"@\/components\/ui\/field"/.test(source),
+      file + "：字段标签必须走表单原语（从 ui/field 引入 Field）",
+    );
+    // 只看 Field 的开标签（[^>] 止于第一个 >），避免跨行 JSX 把子元素的 className 误算进来。
+    const fieldTags = source.match(/<Field\b[^>]*>/g) ?? [];
+    expect(
+      fieldTags.every((tag) => !/\bclassName=/.test(tag)),
+      file + "：不得在调用点给 Field 拼类名覆盖原语档位（间距归原语，规范 7.9）",
+    );
+    expect(
+      !/<Label[\s>]/.test(source),
+      file + "：手写 Label 结构已换成表单原语（红线 7：替换后不允许新旧并存）",
+    );
+    expect(
+      !/className="[^"]*\bspace-y-1\b[^"]*"[^>]*>\s*<(Label|FieldLabel)\b/.test(source),
+      file + "：不得再手写标签与控件之间的间距（票 201）",
+    );
+  }
+  const login = read("src/pages/login.tsx");
+  includesAll(
+    login,
+    ['label="用户名"', 'label="密码"', 'htmlFor="login-username"', 'htmlFor="login-password"'],
+    "登录页两个字段必须走 Field 的 label 写法并显式指定关联（密码框标签要指向输入框本身，不指向显隐按钮的外层包裹元素）",
+  );
+  includesAll(
+    login,
+    ['id="login-username"', 'id="login-password"'],
+    "登录页输入框 id 必须原样保留（10 个验收与门禁脚本按它定位）",
+  );
+});
+
 // ---------- 10. 统一悬浮详情 HoverInfo（W7 ticket 08） ----------
 // spec「交互与界面-参数」：hover / 键盘 focus / 触屏轻点三路打开同一内容；portal 到页面顶层；
 // 视口碰撞自动翻转/收拢；有可访问名称；禁用与空值是稳定态；关闭后焦点回到触发元素。
