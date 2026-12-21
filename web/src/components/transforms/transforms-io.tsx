@@ -363,7 +363,8 @@ function TransformsImportDialog({
             <p className="text-2xs text-faint">「导入草稿」暂不可用：{disabledReason}。</p>
           ) : null}
 
-          <DialogFooter>
+          {/* 吸底底栏默认 -mb-6/pb-6 会被滚动容器内容盒顶住而向上压住上方内容；收回下边距与下内边距，留白交给弹窗 p-6。 */}
+          <DialogFooter className="mb-0 pb-0">
             <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>

@@ -6105,6 +6105,23 @@ check("W16 t165：弹窗标题栏与底栏固定，只有内容区滚动（规�
   expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
 });
 
+check("W16 t218：导入改写规则弹窗收回吸顶/吸底条负边距，直通警告不被底栏遮挡（规范 6.2）", () => {
+  const source = read("src/components/transforms/transforms-io.tsx");
+  const header = markedTag(source, "<DialogHeader");
+  const footer = markedTag(source, "<DialogFooter");
+  // 票 165 的吸顶/吸底条用负边距横跨 DialogContent 的 p-6；内容不满一屏时负边距会被滚动容器
+  // 内容盒顶住，标题/底栏向上压住正文，底栏白底会盖住正常态直通警告与盒子底边框。
+  expect(/\bmt-0\b/.test(header), "导入弹窗标题栏须加 mt-0，抵掉 DialogHeader 默认 -mt-6");
+  expect(
+    /\bmb-0\b/.test(footer) && /\bpb-0\b/.test(footer),
+    "导入弹窗底栏须加 mb-0 pb-0，抵掉 DialogFooter 默认 -mb-6/pb-6，否则白底底栏会盖住上方内容",
+  );
+  expect(
+    source.includes('data-slot="transforms-import-raw-warning"'),
+    "正常态必须保留直通表达式未校验警告",
+  );
+});
+
 check("W16 t165：全站滚动区固定预留滚动条槽位（规范 6.2）", () => {
   const css = read("src/index.css");
   expect(
