@@ -11,10 +11,11 @@
  *      任意两采样点的差异不得越过克制上限（无突兀色块）；单点不得高饱和。
  *   3. 不压过表单：正文文字（text-title）压在渐变上的对比度 ≥ 4.5:1，次级文字
  *      （text-faint）≥ 3:1，提交按钮文字与按钮底色 ≥ 4.5:1（WCAG AA 口径）。
- *   4. 布局零位移：开/关渐变时登录框、输入、按钮、主题切换、错误槽、提示槽逐像素
- *      一致；375/768/1440 三档无横向溢出。
- *   5. W6 t12 固定槽契约未破坏：错误区 40px、提示区 20px、登录框三档宽度
- *      360/400/420（W10 review-14 收窄，2026-11-29）、密码显隐、三态主题切换器。
+ *   4. 布局零位移：开/关渐变时登录框、输入、按钮、主题切换、顶部提示槽位（票 198）、
+ *      提示槽逐像素一致；375/768/1440 三档无横向溢出。
+ *   5. W6 t12 固定槽契约（票 198 改写）：提示区 20px、登录框三档宽度
+ *      360/400/420（W10 review-14 收窄，2026-11-29）、密码显隐、三态主题切换器，
+ *      另加顶部单槽位契约——同时只一条、零占位、默认口令提示不再出现。
  *
  * 运行：
  *   node ops/checks/acceptance/w7_login_gradient.mjs               # 自起隔离站点：API 3902 + web 3903
@@ -43,6 +44,9 @@ const API_ROOT = path.join(ROOT, "api");
 const flags = parseFlags(process.argv.slice(2));
 const API_PORT = Number(flags.get("api-port") || process.env.W7_LOGIN_API_PORT || 3902);
 const WEB_PORT = Number(flags.get("web-port") || process.env.W7_LOGIN_WEB_PORT || 3903);
+/* 站点静态资源目录：默认仓库内 web/dist；传 --dist 指向临时构建目录，
+ * 免得验收为跑自己而去覆盖仓库内的 dist（与响应式矩阵的 --dist 同一口径）。 */
+const DIST_DIR = path.resolve(flags.get("dist") || process.env.W7_LOGIN_DIST || path.join(WEB_ROOT, "dist"));
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const REUSE = Boolean(flags.get("base-url"));
@@ -61,7 +65,7 @@ const MIN_COLOR_CLUSTERS = 3; // 至少三簇可分辨颜色（多层柔光的�
 const CLUSTER_MIN_DIFF = 4; // 计入「可分辨簇」的最小两两差异
 const THEME_SPREAD_RATIO_MIN = 0.5; // 浅色底的渐变强度不得只剩深色底的一半（否则等于看不见）
 
-/* 零位移量测点：登录框 + 表单 + 固定槽 + 主题切换（W6 t12 的像素契约）。 */
+/* 零位移量测点：登录框 + 表单 + 顶部提示槽位（票 198）+ 主题切换（W6 t12 的像素契约）。 */
 const GEOMETRY_SLOTS = [
   ["login-root", '[data-slot="login-root"]'],
   ["login-card", '[data-slot="login-card"]'],
@@ -69,7 +73,7 @@ const GEOMETRY_SLOTS = [
   ["login-password", "#login-password"],
   ["login-password-toggle", '[data-slot="login-password-toggle"]'],
   ["login-submit", 'button[type="submit"]'],
-  ["login-error", '[data-slot="login-error"]'],
+  ["login-notice", '[data-slot="login-notice"]'],
   ["login-hint", '[data-slot="login-hint"]'],
   ["login-theme", '[data-slot="login-theme"]'],
 ];
@@ -167,9 +171,9 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
-/** web 站点：静态托管 web/dist，并把 /api 反代到隔离 API（保持 cookie 同源）。 */
+/** web 站点：静态托管构建产物目录（默认 web/dist，可 --dist 覆盖），并把 /api 反代到隔离 API（保持 cookie 同源）。 */
 function startWebServer(port, apiPort) {
-  const dist = path.join(WEB_ROOT, "dist");
+  const dist = DIST_DIR;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1:" + port);
     if (url.pathname.startsWith("/api")) {
@@ -213,9 +217,9 @@ async function startIsolatedSite() {
   if (API_PORT === 3700 || API_PORT === 3600 || WEB_PORT === 3700 || WEB_PORT === 3600) {
     throw new CheckError("拒绝在 3700/3600 上运行（必须使用隔离端口 3902/3903）");
   }
-  const distIndex = path.join(WEB_ROOT, "dist", "index.html");
+  const distIndex = path.join(DIST_DIR, "index.html");
   if (!fs.existsSync(distIndex)) {
-    throw new CheckError("web/dist 不存在：先 cd web && npx vite build");
+    throw new CheckError("构建产物不存在（" + DIST_DIR + "）：先 cd web && npx vite build，或用 --dist 指向构建目录");
   }
   const serverDir = path.join(OUT, "server");
   fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
@@ -229,7 +233,7 @@ async function startIsolatedSite() {
     SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
     SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
     SLIPSTREAM_AG_DB_PATH: path.join(serverDir, "ag-config", "ag-data.db"),
-    SLIPSTREAM_WEB_DIST_DIR: path.join(WEB_ROOT, "dist"),
+    SLIPSTREAM_WEB_DIST_DIR: DIST_DIR,
     SLIPSTREAM_JOBS_ENABLED: "0",
     SLIPSTREAM_ADMIN_USERNAME: "admin",
     SLIPSTREAM_ADMIN_PASSWORD: "admin",
@@ -719,7 +723,7 @@ async function runChecks(base) {
         document.querySelector('[data-slot="login-root"]').style.removeProperty("background-image");
       });
       await light.page.waitForTimeout(150);
-      return "登录框/输入/按钮/主题切换/错误槽/提示槽 " + GEOMETRY_SLOTS.length + " 个量测点全部一致";
+      return "登录框/输入/按钮/主题切换/顶部提示槽/提示槽 " + GEOMETRY_SLOTS.length + " 个量测点全部一致";
     });
   } finally {
     await light.context.close().catch(() => {});
@@ -870,30 +874,106 @@ async function runChecks(base) {
     }
   });
 
-  /* —— W6 t12 固定槽契约未破坏 —— */
-  await test("gradient.w6-contract", "W6 t12 契约未破坏：错误区 40px、提示区 20px、登录框三档宽度 360/400/420（W10 review-14 收窄）", async () => {
+  /* —— W6 t12 固定槽契约（票 198 改写）+ 顶部单槽位契约 —— */
+  await test("gradient.w6-contract", "W6 t12 契约未破坏：提示区 20px、登录框三档宽度 360/400/420（W10 review-14 收窄）；票 198 顶部单槽位：零占位、同时只一条、默认口令提示不再出现", async () => {
     const session = await openLoginPage(browser, base, { width: 640, height: 900 });
     const details = [];
     try {
       const slots = await session.page.evaluate(() => {
-        const area = document.querySelector('[data-slot="login-error"]');
         const hint = document.querySelector('[data-slot="login-hint"]');
         const toggle = document.querySelector('[data-slot="login-password-toggle"]');
         const password = document.querySelector("#login-password");
         const switcher = document.querySelector('[data-slot="login-theme"]');
         return {
-          errorHeight: area ? getComputedStyle(area).height : "",
           hintHeight: hint ? getComputedStyle(hint).height : "",
           togglePressed: toggle ? toggle.getAttribute("aria-pressed") : "",
           passwordType: password ? password.getAttribute("type") : "",
           themeOptions: switcher ? switcher.querySelectorAll("button").length : 0,
         };
       });
-      assert(Math.round(parseFloat(slots.errorHeight)) === 40, "错误区固定高度应为 40px，实际 " + slots.errorHeight);
       assert(Math.round(parseFloat(slots.hintHeight)) === 20, "提示区固定高度应为 20px，实际 " + slots.hintHeight);
       assert(slots.togglePressed === "false", "密码显隐按钮初始 aria-pressed 应为 false，实际 " + slots.togglePressed);
       assert(slots.passwordType === "password", "密码框默认应隐藏，实际 type=" + slots.passwordType);
       assert(slots.themeOptions === 3, "主题切换器应有 3 个选项，实际 " + slots.themeOptions);
+
+      /* —— 票 198：顶部单槽位（同时只一条 + 零占位） —— */
+      // 零占位：无提示时槽位不得渲染；页面上不得再有默认口令提示。
+      assert(
+        (await session.page.locator('[data-slot="login-notice"]').count()) === 0,
+        "无提示时登录页不得渲染顶部提示槽位（零占位）",
+      );
+      assert(
+        !(await session.page.content()).includes("默认口令"),
+        "登录页不得再出现默认口令提示（票 198）",
+      );
+      const formRects = () =>
+        session.page.evaluate(() => {
+          const rect = (node) => {
+            if (!node) return null;
+            const box = node.getBoundingClientRect();
+            return {
+              x: Math.round(box.x * 100) / 100,
+              y: Math.round(box.y * 100) / 100,
+              w: Math.round(box.width * 100) / 100,
+              h: Math.round(box.height * 100) / 100,
+            };
+          };
+          return {
+            card: rect(document.querySelector('[data-slot="login-card"]')),
+            submit: rect(document.querySelector('button[type="submit"]')),
+          };
+        });
+      const formBefore = await formRects();
+      // 隔离站点的管理员账号由本脚本 startIsolatedSite 播种（SLIPSTREAM_ADMIN_USERNAME/PASSWORD，
+      // 值见上方 env），这里用错误口令触发一次真实的登录失败。
+      await session.page.fill("#login-username", "admin");
+      await session.page.fill("#login-password", "w7-gradient-wrong-password");
+      await session.page.click('button[type="submit"]');
+      const notice = session.page.locator('[data-slot="login-notice"]');
+      await notice.waitFor({ state: "visible", timeout: 10_000 });
+      await session.page.waitForTimeout(300);
+      const formAfter = await formRects();
+      const drift = (label, left, right) =>
+        JSON.stringify(left) === JSON.stringify(right) ? "" : label + " " + JSON.stringify(left) + " → " + JSON.stringify(right) + "；";
+      const moved = drift("登录框", formBefore.card, formAfter.card) + drift("提交按钮", formBefore.submit, formAfter.submit);
+      assert(moved === "", "顶部槽位出现后表单位移（零占位：槽位不得推动表单）：" + moved.trim());
+      // 同时只一条：槽位唯一，内容是服务端错误原文，不带会话失效文案。
+      assert((await notice.count()) === 1, "提示槽位必须只有一个（同时只一条）");
+      const errorText = (await notice.innerText()).trim();
+      assert(errorText.length > 0, "登录失败必须在顶部槽位给出服务端原文");
+      assert(!errorText.includes("在别处登录"), "登录错误在场时不得显示会话失效文案（优先级：登录错误 > 会话失效）");
+      await shot(session.page, "w6-contract-notice-single-slot");
+      details.push("单槽位零位移");
+      // 优先级：会话失效与登录错误同时具备时只显示登录错误。
+      await session.page.goto(base + "/login?session=expired", { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await session.page.locator('[data-slot="login-card"]').waitFor({ state: "visible", timeout: 20_000 });
+      const expiredSlot = session.page.locator('[data-slot="login-notice"]');
+      await expiredSlot.waitFor({ state: "visible", timeout: 10_000 });
+      assert(
+        (await expiredSlot.innerText()).includes("在别处登录"),
+        "会话失效时顶部槽位必须显示被踢原因",
+      );
+      await session.page.fill("#login-username", "admin");
+      await session.page.fill("#login-password", "w7-gradient-wrong-password-2");
+      await session.page.click('button[type="submit"]');
+      await session.page.waitForFunction(
+        () => {
+          const el = document.querySelector('[data-slot="login-notice"]');
+          const text = ((el && el.textContent) || "").trim();
+          return text.length > 0 && !text.includes("在别处登录");
+        },
+        null,
+        { timeout: 10_000 },
+      );
+      assert((await expiredSlot.count()) === 1, "登录错误与会话失效同时具备时槽位仍必须只有一个");
+      const priorityText = (await expiredSlot.innerText()).trim();
+      assert(
+        priorityText.length > 0 && !priorityText.includes("在别处登录"),
+        "两提示同时具备时必须只显示登录错误（实际：" + priorityText + "）",
+      );
+      await shot(session.page, "w6-contract-notice-priority");
+      details.push("优先级登录错误>会话失效");
+
       for (const tier of CARD_WIDTH_TIERS) {
         await session.page.setViewportSize({ width: tier.width, height: tier.height });
         await session.page.waitForTimeout(250);
@@ -907,7 +987,7 @@ async function runChecks(base) {
         );
         details.push(tier.width + "→" + Math.round(width));
       }
-      return "错误区 40px · 提示区 20px · 密码显隐 · 三态切换 · 登录框 " + details.join("、");
+      return "提示区 20px · 密码显隐 · 三态切换 · 登录框 " + details.join("、") + " · 顶部单槽位零占位/同时只一条";
     } finally {
       await session.context.close().catch(() => {});
     }

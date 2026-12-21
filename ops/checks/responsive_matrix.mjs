@@ -2322,8 +2322,9 @@ async function assertMemberBoard(page, width, fixtures) {
 }
 
 /* W6 ticket 12：登录页专项——三态主题（复用全站 slipstream.theme 存储）、登录框三档
- * 宽度（360/400/420，W10 review-14 收窄）、密码显隐、错误零位移（错误区固定 h-10 + 字段 aria-invalid +
- * 失败详情进通知中心）、667×375 横屏免滚可见提交按钮、成功/失败流程回归。
+ * 宽度（360/400/420，W10 review-14 收窄）、密码显隐、错误零位移（票 198：错误进顶部
+ * 单槽位、表单零位移、槽位矮视口可见 + 字段 aria-invalid + 失败详情进通知中心）、
+ * 667×375 横屏免滚可见提交按钮、成功/失败流程回归。
  * 全部跑在未登录的独立上下文里，不污染主矩阵的已登录会话。 */
 async function openLoginContext(width, height) {
   const context = await browser.newContext({
@@ -2426,8 +2427,9 @@ async function assertLoginPasswordToggle(width) {
   }
 }
 
-/** 错误零位移（照票 14 手法）：提交前后逐像素量按钮/错误区矩形；同时断言字段标红、
- * aria-invalid、且不回退为写本机通知历史（票 69 起通知中心只读服务端）。 */
+/** 错误零位移（照票 14 手法）：提交前后逐像素量登录框/按钮矩形；错误文字由顶部单槽位
+ * 承载（票 198，不占布局流），槽位出现不得推动表单；同时断言字段标红、aria-invalid、
+ * 且不回退为写本机通知历史（票 69 起通知中心只读服务端）。 */
 async function assertLoginErrorZeroShift(width, height) {
   const { context, loginPage } = await openLoginContext(width, height);
   try {
@@ -2438,24 +2440,26 @@ async function assertLoginErrorZeroShift(width, height) {
           const box = node.getBoundingClientRect();
           return { x: box.x, y: box.y, w: box.width, h: box.height };
         };
-        const area = document.querySelector('[data-slot="login-error"]');
         const input = document.querySelector("#login-username");
         return {
+          card: rect(document.querySelector('[data-slot="login-card"]')),
           button: rect(document.querySelector('button[type="submit"]')),
-          area: rect(area),
-          areaHeight: area ? getComputedStyle(area).height : "",
           borderColor: input ? getComputedStyle(input).borderColor : "",
           ariaInvalid: input ? input.getAttribute("aria-invalid") : "",
         };
       });
+    // 零占位：无提示时顶部槽位不得渲染，表单不因提示有无而预留空间（票 198）。
+    assert(
+      (await loginPage.locator('[data-slot="login-notice"]').count()) === 0,
+      width + " 无提示时登录页不得渲染提示槽位（零占位）",
+    );
     await loginPage.fill("#login-username", ADMIN_CRED.user);
     await loginPage.fill("#login-password", "matrix-wrong-password-" + Date.now().toString(36));
     await loginPage.waitForTimeout(150);
     const before = await rectsOf();
     assert(before.ariaInvalid !== "true", "提交前输入框不应已标红（aria-invalid 提前置位）");
-    assert(Math.round(parseFloat(before.areaHeight)) === 40, "错误区固定高度应为 40px（h-10），实际 " + before.areaHeight);
     await loginPage.click('button[type="submit"]');
-    await loginPage.locator('[data-slot="login-error"] p').first().waitFor({ state: "visible", timeout: 10_000 });
+    await loginPage.locator('[data-slot="login-notice"]').waitFor({ state: "visible", timeout: 10_000 });
     await loginPage.waitForTimeout(300);
     const after = await rectsOf();
     assert(after.ariaInvalid === "true", "登录失败后用户名输入框必须 aria-invalid=true（user story 49）");
@@ -2464,10 +2468,11 @@ async function assertLoginErrorZeroShift(width, height) {
       rgb.length >= 3 && rgb[0] > rgb[1] && rgb[0] > rgb[2] && after.borderColor !== before.borderColor,
       "出错字段边框必须是红色系且相对正常态有变化（正常 " + before.borderColor + " → 失败 " + after.borderColor + "）",
     );
+    // 零位移：顶部槽位出现前后，登录框与提交按钮的位置必须不变（槽位不占布局流）。
     const shift = (label, left, right) =>
       JSON.stringify(left) === JSON.stringify(right) ? "" : label + " " + JSON.stringify(left) + " → " + JSON.stringify(right) + "；";
-    const shifts = shift("提交按钮", before.button, after.button) + shift("错误区", before.area, after.area);
-    assert(shifts === "", width + " 登录失败后布局位移（按钮必须零位移）：" + shifts.trim());
+    const shifts = shift("登录框", before.card, after.card) + shift("提交按钮", before.button, after.button);
+    assert(shifts === "", width + " 登录失败后表单位移（顶部槽位不得推动表单）：" + shifts.trim());
     assertInViewport(
       { x: after.button.x, y: after.button.y, width: after.button.w, height: after.button.h },
       width,
@@ -2475,11 +2480,16 @@ async function assertLoginErrorZeroShift(width, height) {
       "错误出现后的提交按钮",
     );
     // 票 69 起通知中心只读 GET /api/v1/notifications（服务端按事实派生），登录失败只留在
-    // 页内错误区；本机不再保存通知历史（静态断言在 check-ui-foundation 里钉住不允许写）。
-    const inlineError = (await loginPage.locator('[data-slot="login-error"] p').first().innerText()).trim();
-    assert(inlineError.length > 0, "登录失败必须在页内错误区给出服务端原文");
+    // 顶部槽位；本机不再保存通知历史（静态断言在 check-ui-foundation 里钉住不允许写）。
+    const notice = loginPage.locator('[data-slot="login-notice"]');
+    assert((await notice.count()) === 1, width + " 提示槽位必须只有一个（同时只一条，票 198）");
+    const slotText = (await notice.innerText()).trim();
+    assert(slotText.length > 0, "登录失败必须在顶部提示槽位给出服务端原文");
+    // 槽位文字必须完整落在视口内（矮视口下不被根容器裁切）。
+    const slotBox = await boxOf(notice);
+    assertInViewport(slotBox, width, height, "顶部提示槽位");
     await shot(loginPage, "login-error-zero-shift-" + width);
-    return "按钮/错误区逐像素零位移，错误区恒 40px，字段红色系边框+aria-invalid，未写本机通知历史";
+    return "表单/按钮逐像素零位移，错误进顶部单槽位（零占位、槽位完整可见），字段红色系边框+aria-invalid，未写本机通知历史";
   } finally {
     await context.close().catch(() => {});
   }
@@ -2493,8 +2503,17 @@ async function assertLoginLandscapeSubmit() {
     const box = await boxOf(submit);
     assertInViewport(box, 667, 375, "横屏提交按钮");
     await assertClickableAtCenter(loginPage, submit, "横屏提交按钮");
+    // 票 198：横屏矮视口（触发 max-height:480px 压缩）下触发一次登录错误，
+    // 顶部槽位文字必须完整可见，不被根容器裁切；槽位不继承 login-landscape-hide。
+    await loginPage.fill("#login-username", ADMIN_CRED.user);
+    await loginPage.fill("#login-password", "matrix-landscape-wrong-" + Date.now().toString(36));
+    await loginPage.click('button[type="submit"]');
+    const notice = loginPage.locator('[data-slot="login-notice"]');
+    await notice.waitFor({ state: "visible", timeout: 10_000 });
+    assert((await notice.innerText()).trim().length > 0, "横屏登录失败后顶部槽位必须带错误文字");
+    assertInViewport(await boxOf(notice), 667, 375, "横屏顶部提示槽位");
     await shot(loginPage, "login-landscape-667x375");
-    return "提交按钮 y=" + Math.round(box.y) + "…" + Math.round(box.y + box.height) + " 免滚可见可点（user story 33）";
+    return "提交按钮免滚可见可点（user story 33）；登录错误槽位在横屏矮视口完整可见（票 198）";
   } finally {
     await context.close().catch(() => {});
   }
@@ -2503,13 +2522,13 @@ async function assertLoginLandscapeSubmit() {
 async function assertLoginFlowRegression() {
   const { context, loginPage } = await openLoginContext(768, 1024);
   try {
-    // 失败流程：内联错误可见（固定区文案），不推挤布局。
+    // 失败流程：错误可见（顶部单槽位文案），不推挤布局。
     await loginPage.fill("#login-username", ADMIN_CRED.user);
     await loginPage.fill("#login-password", "matrix-not-the-password");
     await loginPage.click('button[type="submit"]');
-    const inline = loginPage.locator('[data-slot="login-error"] p').first();
+    const inline = loginPage.locator('[data-slot="login-notice"]');
     await inline.waitFor({ state: "visible", timeout: 10_000 });
-    assert((await inline.innerText()).trim().length > 0, "登录失败必须显示内联错误文案");
+    assert((await inline.innerText()).trim().length > 0, "登录失败必须在顶部槽位显示错误文案");
     // 成功流程：正确凭据后离开 /login 进入控制台。
     await loginPage.fill("#login-username", ADMIN_CRED.user);
     await loginPage.fill("#login-password", ADMIN_CRED.pass);
@@ -2973,8 +2992,11 @@ async function main() {
   await test("login.theme.1536", "1536 登录页三态主题切换与持久化", () => assertLoginTheme(1536, 864));
   await test("login.widths", "登录框三档宽度 360/400/420（640/768/1536 实测，W10 review-14 收窄）", () => assertLoginWidths());
   await test("login.password-toggle", "375 登录页密码显隐切换与 aria-pressed", () => assertLoginPasswordToggle(375));
-  await test("login.error-zero-shift", "375 登录失败错误区固定、按钮零位移、字段标红、详情进通知中心", () =>
+  await test("login.error-zero-shift", "375 登录失败表单零位移、错误进顶部单槽位、字段标红、详情进通知中心", () =>
     assertLoginErrorZeroShift(375, 667));
+  // 票 198：矮视口横屏（高 375，触发 max-height:480px 压缩）下槽位文字必须完整可见。
+  await test("login.error-zero-shift.landscape", "667×375 横屏登录失败槽位可见、表单零位移（max-height:480px 档）", () =>
+    assertLoginErrorZeroShift(667, 375));
   await test("login.landscape", "667×375 横屏提交按钮免滚可见可点", () => assertLoginLandscapeSubmit());
   await test("login.flow.regression", "登录成功与失败流程回归", () => assertLoginFlowRegression());
 

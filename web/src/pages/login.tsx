@@ -1,21 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, Eye, EyeOff, Monitor, Moon, Sun } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/notify";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { useTheme, type Theme } from "@/lib/theme";
 
-import { Alert } from "@/components/ui/alert";
 import { BootstrapError } from "@/components/auth/bootstrap-error";
-import { LoginNotice } from "@/components/auth/login-notice";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { LOGIN_NOTICE_QUERY_KEY, fetchLoginNotice, loginAdmin } from "@/lib/auth";
+import { loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
-import { queryOptions } from "@/lib/query-options";
+import { TONE_ALERT } from "@/lib/semantic-tone";
 import { SINGLE_SESSION_POLICY, sessionEndedMessage } from "@/lib/session-expired";
 import { cn } from "@/lib/utils";
 
@@ -130,8 +128,11 @@ function RouteSignal() {
  * 登录页（review-9）：全屏左右分栏，左侧品牌色面垂直分栏，右侧登录表单
  * 直接落在页面背景上，不使用卡片容器。左栏承担品牌与产品解释，右栏只做登录。
  *
- * 保留 W6/W7 契约：三态主题、密码显隐、错误固定槽、底部提示固定槽、
- * 登录框三档宽度 360/400/420、矮视口压缩，以及 data-slot 验收槽位。
+ * 保留 W6/W7 契约：三态主题、密码显隐、底部提示固定槽、登录框三档宽度
+ * 360/400/420、矮视口压缩，以及 data-slot 验收槽位。
+ * 票 198：提示收敛为顶部单槽位（绝对定位叠在登录卡片上方、不占布局流，
+ * 任何时刻最多一条，优先级：登录错误 > 会话失效），默认口令提示与它的
+ * 前端调用层一并移除（后端接口保留）。
  */
 export function LoginPage() {
   const navigate = useNavigate();
@@ -148,13 +149,9 @@ export function LoginPage() {
   const bootstrap = useBootstrap();
   // 票 145：会话失效被壳层送回来时带 session=expired，登录页说清原因（票 150 接手细化文案）。
   const sessionExpired = new URLSearchParams(location.search).get("session") === "expired";
-  // 票 150：默认口令提示来自免登录读口；读不到就不提示，登录本身不受影响。
-  const notice = useQuery({
-    queryKey: LOGIN_NOTICE_QUERY_KEY,
-    queryFn: fetchLoginNotice,
-    retry: false,
-    ...queryOptions.live(),
-  });
+  // 票 198：单槽位优先级——登录错误压过会话失效，无提示时槽位不渲染（零占位）。
+  const noticeTone: "danger" | "warning" | null =
+    error !== null ? "danger" : sessionExpired ? "warning" : null;
 
   if (bootstrap.data) return <Navigate to={next} replace />;
 
@@ -171,7 +168,7 @@ export function LoginPage() {
     setBusy(false);
     if (outcome.kind === "error") {
       setError(outcome.message);
-      // 错误在页面内固定错误区展示（票07 去重）；票69 起不再写通知中心，不插推挤块（user story 49）。
+      // 错误文案由顶部单槽位承载（票 198，不推动表单布局）；详情仍进通知中心去重。
       pushErrorNotificationOnce({
         title: "登录失败",
         description: outcome.message,
@@ -260,6 +257,34 @@ export function LoginPage() {
           className="relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12"
           style={{ boxShadow: "-30px 0 60px -36px rgba(0,0,0,.65)" }}
         >
+          {/* 票 198：顶部单槽位。绝对定位叠在登录卡片上方，不占布局流；定位祖先是
+              main（登录页已有的相对定位容器）。出现与消失不做动画（规范 16.2 不动画
+              top/left；登录页按设计登记是静态页，界面门禁禁止动效类）。
+              不挂 login-landscape-hide——横屏矮视口下登录错误必须可见。 */}
+          {noticeTone ? (
+            <div
+              data-slot="login-notice"
+              aria-live="polite"
+              className="absolute inset-x-0 top-16 z-30 flex justify-center px-5 sm:px-8 lg:px-12"
+            >
+              <div
+                data-slot={noticeTone === "warning" ? "login-session-ended" : undefined}
+                className={cn(
+                  "flex w-full items-start gap-2.5 rounded-control border px-3.5 py-2.5 sm:max-w-md",
+                  TONE_ALERT[noticeTone],
+                )}
+              >
+                {noticeTone === "danger" ? (
+                  <AlertCircle aria-hidden="true" className="mt-1 size-4 shrink-0" />
+                ) : (
+                  <TriangleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
+                )}
+                <p className="text-sm leading-6">
+                  {noticeTone === "danger" ? error : sessionEndedMessage()}
+                </p>
+              </div>
+            </div>
+          ) : null}
           <section className="mx-auto w-full min-w-0 max-w-[360px] md:max-w-[400px] 2xl:max-w-[420px]">
             <div className="login-landscape-hide mb-6 flex items-center gap-3 lg:hidden">
               <img
@@ -291,12 +316,6 @@ export function LoginPage() {
               </div>
             ) : (
               <>
-            <LoginNotice defaultPassword={notice.data?.default_password ?? null} />
-            {sessionExpired ? (
-              <Alert variant="warning" className="mb-4" data-slot="login-session-ended">
-                <span className="block text-sm leading-6">{sessionEndedMessage()}</span>
-              </Alert>
-            ) : null}
             <form onSubmit={submit}>
               <div data-slot="login-card">
                 <h1 className="text-h1 font-semibold tracking-tight text-title">登录</h1>
@@ -345,12 +364,7 @@ export function LoginPage() {
                       </IconButton>
                     </div>
                   </div>
-                  {/* 错误区固定预留 h-10：错误出现时按钮零位移（user story 50）；错误就地展示，不写通知中心。 */}
-                  <div data-slot="login-error" aria-live="polite" className="h-10 overflow-hidden">
-                    {error ? (
-                      <p className="line-clamp-2 text-sm text-danger-text">{error}</p>
-                    ) : null}
-                  </div>
+                  {/* 票 198：表单内不再有错误容器——错误文字由顶部单槽位承载，无提示零占位。 */}
                   <div className="rounded-control shadow-[0_20px_40px_-8px_rgba(15,23,42,.38)]">
                     <Button type="submit" className="w-full" disabled={busy}>
                       {busy ? "登录中…" : "登录"}

@@ -4164,16 +4164,32 @@ check("登录页：密码显隐切换——Eye/EyeOff 图标按钮带 aria-press
   expect(page.includes('showPassword ? "隐藏密码" : "显示密码"'), "可访问名必须随显隐状态切换");
 });
 
-check("登录页：错误区固定预留高度——字段 aria-invalid 标红、详情进通知中心", () => {
+check("登录页：顶部提示单槽位——不占布局流、零占位、字段 aria-invalid 标红、详情进通知中心", () => {
   const page = read("src/pages/login.tsx");
-  const errorTag = loginTagOf(page, "login-error");
+  const slotTag = loginTagOf(page, "login-notice");
   expect(
-    /\bh-10\b/.test(errorTag),
-    "错误区必须固定 h-10 高度（错误出现时按钮零位移，user story 50）",
+    /\babsolute\b/.test(slotTag),
+    "提示槽位必须绝对定位叠在登录卡片上方（不占布局流，票 198）",
   );
   expect(
-    errorTag.includes('aria-live="polite"'),
-    "错误区必须 aria-live=polite（出现时播报，不抢焦点）",
+    !/\bh-10\b/.test(slotTag) && !page.includes('data-slot="login-error"'),
+    "表单内不得再有固定高度的错误容器（无提示零占位，票 198）",
+  );
+  expect(
+    !slotTag.includes("login-landscape-hide"),
+    "提示槽位不得继承矮视口隐藏规则 login-landscape-hide（横屏下登录错误必须可见）",
+  );
+  expect(
+    slotTag.includes('aria-live="polite"'),
+    "提示槽位必须 aria-live=polite（出现时播报，不抢焦点）",
+  );
+  expect(
+    !/LoginNotice|login-notice\.tsx|default_password/.test(page),
+    "登录页不得再渲染默认口令提示（票 198：组件与调用层一并删除）",
+  );
+  expect(
+    page.includes("noticeTone === \"danger\""),
+    "提示单槽位优先级：登录错误必须压过会话失效（同一时刻只渲染一条）",
   );
   expect(
     (page.match(/aria-invalid=\{Boolean\(error\)\}/g) ?? []).length >= 2,
@@ -4222,7 +4238,7 @@ check("登录页：登录框三档宽度 360/400/420（收窄后）+ 矮视口�
   );
 });
 
-check("登录页 SSR：渐变根容器、三档宽度列、错误区/提示区始终渲染（预留空间）", async () => {
+check("登录页 SSR：渐变根容器、三档宽度列、提示槽位零占位（无提示不渲染，底部提示常驻）", async () => {
   const html = await renderLogin();
   expect(html.includes("login-gradient"), "登录页根容器必须有 login-gradient");
   expect(
@@ -4231,9 +4247,10 @@ check("登录页 SSR：渐变根容器、三档宽度列、错误区/提示区�
       html.includes("2xl:max-w-[420px]"),
     "登录框列必须带三档宽度类（渲染输出可见，不只源码声明）",
   );
+  expect(html.includes('data-slot="login-hint"'), "底部常驻提示必须始终渲染（固定高度不属于提示块，保留）");
   expect(
-    html.includes('data-slot="login-error"') && html.includes('data-slot="login-hint"'),
-    "错误区与底部提示区必须始终渲染（无错误时也占位）",
+    !html.includes('data-slot="login-notice"'),
+    "无提示时顶部槽位不得渲染（零占位：不再预留空间，票 198）",
   );
 });
 
