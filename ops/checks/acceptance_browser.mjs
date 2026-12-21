@@ -137,15 +137,37 @@ function summary() {
 /**
  * 会话（登录 / 访问 / 断言 / 取证）全部在 lib/session.mjs，这里只给它本脚本的配置。
  * 截图通过 evidence 回调登记到当前用例的证据列表（test() 每条都会重置 currentEvidence）。
+ *
+ * 目标地址必须在调用时才取：BASE_URL / API_URL 由 main() 在起了隔离站点之后才赋值，
+ * 模块加载时抄走的是空串，openSession 会一路回落到 lib/session.mjs 的 DEFAULT_BASE，
+ * 等于绕过自起站点去打 3700（票 197）。
  */
-const SESSION_OPTIONS = {
-  base: BASE_URL,
-  apiBase: API_URL,
-  consoleIgnore: CONSOLE_IGNORE,
-  textIgnore: TEXT_IGNORE,
-  outDir: OUT,
-  evidence: (file) => currentEvidence.push(file),
-};
+function sessionOptions() {
+  return {
+    base: BASE_URL,
+    apiBase: API_URL,
+    consoleIgnore: CONSOLE_IGNORE,
+    textIgnore: TEXT_IGNORE,
+    outDir: OUT,
+    evidence: (file) => currentEvidence.push(file),
+  };
+}
+
+/**
+ * 开一个只打「本次目标」的会话。openSession 对空 base 会静默回落到默认地址，
+ * 所以开完要核对它实际解析到的目标；对不上就停跑，而不是去登录别的实例。
+ */
+async function openTargetedSession(browser, role) {
+  if (!BASE_URL) throw new Error("没有可测目标：默认由脚本自起隔离站点，或显式传 --base-url");
+  const expectedApi = API_URL || BASE_URL;
+  const session = await openSession(browser, { role, ...sessionOptions() });
+  if (session.base !== BASE_URL || session.apiBase !== expectedApi) {
+    throw new Error(
+      "会话目标与本次目标不一致，停跑：base=" + session.base + " apiBase=" + session.apiBase + "，应为 " + BASE_URL,
+    );
+  }
+  return session;
+}
 
 /**
  * 焦点描边量测（票 202；规范 15.2、0.3 第 5 条）。
@@ -382,7 +404,7 @@ async function runAcceptance() {
     process.exit(2);
   }
 
-  const admin = await openSession(browser, { role: "admin", ...SESSION_OPTIONS });
+  const admin = await openTargetedSession(browser, "admin");
   admin.cred = ADMIN_CRED;
 
   /** 已删入口/错误地址的统一判定：404 页文案（各页面版本略有差异，合并一处维护）。 */
@@ -1217,7 +1239,7 @@ async function runAcceptance() {
   });
 
   /* ---------- 客户 ---------- */
-  const user = await openSession(browser, { role: "customer", ...SESSION_OPTIONS });
+  const user = await openTargetedSession(browser, "customer");
   user.cred = USER_CRED;
   let userLoggedIn = false;
 
@@ -1283,7 +1305,7 @@ async function runAcceptance() {
     return "permissions " + permissions.length + " 项 · cost 403 · charge 200";
   });
 
-  const agent = await openSession(browser, { role: "reseller", ...SESSION_OPTIONS });
+  const agent = await openTargetedSession(browser, "reseller");
   agent.cred = AGENT_CRED;
   await test("agent.permissions", "分销商可管用户但看不到成本", async () => {
     const outcome = await agent.login(AGENT_CRED);
