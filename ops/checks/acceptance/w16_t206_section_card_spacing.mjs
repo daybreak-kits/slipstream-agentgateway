@@ -142,6 +142,44 @@ async function assertSectionCardContentSpacing(session, route, label, waitSelect
   return readout.length + " 张分区卡片，paddingTop " + readout.map((card) => card.topPadding).join("/") + "px";
 }
 
+/**
+ * 回归：卡片内容原语本体未改（票 206 验收项）。分区卡片只覆写自己的内容区间距，
+ * 普通卡片（Card + CardHeader + CardContent，如看板 ChartCard）的内容区仍保留
+ * 原语的 pt-0（计算样式上内边距 0），不随本票一起变大。
+ */
+async function assertPlainCardContentUnchanged(session, route, label) {
+  const page = session.page;
+  await page.goto(session.base + route, { waitUntil: "domcontentloaded" });
+  await settle(page, { quietMs: 400 });
+  await page
+    .locator('[data-slot="card"] [data-slot="card-content"]:visible')
+    .first()
+    .waitFor({ state: "visible", timeout: 15000 });
+
+  const readout = await page.evaluate(() => {
+    const isVisible = (element) =>
+      typeof element.checkVisibility === "function"
+        ? element.checkVisibility()
+        : element.offsetParent !== null || element.getClientRects().length > 0;
+    const contents = [...document.querySelectorAll('[data-slot="card"] [data-slot="card-content"]')].filter(isVisible);
+    return contents.map((content) => {
+      const card = content.closest('[data-slot="card"]');
+      const title = card?.querySelector("h3")?.textContent?.trim() || "";
+      const topPadding = Number.parseFloat(getComputedStyle(content).paddingTop);
+      return { title, topPadding };
+    });
+  });
+  assert(readout.length >= 1, label + "：页面上没有可见的普通卡片内容区（data-slot=card-content）");
+  for (const card of readout) {
+    assert(
+      Number.isFinite(card.topPadding) && card.topPadding === 0,
+      label + "「" + card.title + "」：普通卡片内容区计算样式上内边距为 " + card.topPadding + "px，应保持卡片内容原语的 pt-0 不变（票 206）",
+    );
+    measurements.push(label + "「" + card.title + "」普通卡片内容区 paddingTop = " + card.topPadding + "px");
+  }
+  return readout.length + " 张普通卡片，paddingTop " + readout.map((card) => card.topPadding).join("/") + "px";
+}
+
 async function runChecks(base) {
   const session = await openAdminSession(base);
 
@@ -150,7 +188,7 @@ async function runChecks(base) {
   assert(publicModels[0], "种子数据里没有公开模型（隔离站点 seed_demo 失败？）");
   const publicModelId = String(publicModels[0].id);
 
-  await test("section-card.content-top-padding", "分区卡片内容区计算样式上内边距大于 0（六处抽查，不量像素差）", async () => {
+  await test("section-card.content-top-padding", "分区卡片内容区计算样式上内边距大于 0，普通卡片内容原语保持 pt-0（六处抽查，不量像素差）", async () => {
     const notes = [];
     notes.push("公开模型编辑：" + (await assertSectionCardContentSpacing(session, "/models/public/" + publicModelId, "公开模型编辑")));
     notes.push("运营设置·系统状态：" + (await assertSectionCardContentSpacing(session, "/ops-settings/runtime", "运营设置-系统状态")));
@@ -158,6 +196,7 @@ async function runChecks(base) {
     notes.push("网关策略·流量策略：" + (await assertSectionCardContentSpacing(session, "/gateway-policies", "网关策略-流量策略")));
     notes.push("网关策略·护栏：" + (await assertSectionCardContentSpacing(session, "/gateway-policies?tab=guardrails", "网关策略-护栏")));
     notes.push("网关策略·MCP：" + (await assertSectionCardContentSpacing(session, "/gateway-policies?tab=mcp", "网关策略-MCP")));
+    notes.push("看板普通卡片（内容原语未改）：" + (await assertPlainCardContentUnchanged(session, "/dashboard", "看板")));
     return notes.join("；");
   });
 
