@@ -428,16 +428,22 @@ export function LogsPage() {
             </Button>
           }
         >
-          {/* 票 179：两行共用同一张栅格（规范 6.4 第 7 条、6.7），右端对齐由列轨给。
-            第一行：时间范围固定一档宽（时间标签长度固定，换窗不跳宽），四个下拉各吃一份
-            剩余宽度并允许收缩——minmax(0,1fr) 让长选项在控件内截断，既不把整行拉满，
-            也不被挤成 1/6。窄屏沿用票 162 的两列换行（时间范围独占一行，下拉两两换行）。 */}
+          {/* 票 179/208：两行共用同一张栅格（规范 6.4 第 4、7 条、6.7），右端对齐由列轨给。
+            第一行：时间范围 + 四个下拉（auto + 四份 minmax(0,1fr)，允许收缩、不把整行拉满）。
+            票 208 裁定先让时间范围参与栅格（lg:grid-cols-6，占两列→占三列），但浏览器实测
+            占两列时 1024/1280 档可用文本只有 148px / 234px、占三列时 1024 档 264px，都装不下
+            「yyyy-mm-dd hh:mm:ss 至 yyyy-mm-dd hh:mm:ss」（文本 287px）；占三列从 1280 档起
+            装得下，但第一行只剩时间 + 3 个下拉、状态下拉换行，行结构已坏。按票面回退口径
+            退回固定一档宽：lg:w-96 = 384px 可用文本 287px（完整可见），换窗不跳宽（票 179
+            的取舍随之回归）；代价是 1024 档四个下拉各约 62px（见票 208 回执）。
+            换窗不做过渡（规范 16.2：width 不动画）。窄屏沿用票 162 的两列换行
+            （时间范围独占一行，下拉两两换行）。 */}
           <div className="grid w-full grid-cols-2 gap-3 lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]">
             <TimeRangePicker
               value={draft.window}
               onChange={(window) => updateDraft({ window })}
               highlighted={!timeWindowEquals(draft.window, appliedDraft.window)}
-              className="col-span-2 w-full lg:col-span-1 lg:w-44 [&>button]:w-full"
+              className="col-span-2 w-full lg:col-span-1 lg:w-96 [&>button]:w-full"
             />
             <AsyncCombobox
               value={draft.model}

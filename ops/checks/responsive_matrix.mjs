@@ -37,6 +37,11 @@
  *       模型试验窄屏还断言参数面板排在对话区之前且首屏可达（用户故事 35）。
  *       页面清单是脚本里的 MATRIX_PAGES，静态检查
  *       `web/src/lib/responsive-matrix-coverage.test.ts` 断言五条路由在列。
+ *   11. （票 208）宽屏筛选行专项（1024/1280/1536/1920/2560 五档，桌面栅格生效的全部档位，
+ *       不挑档）：日志时间控件起止区间文本无截断（用户目标）、宽度恒为固定一档宽
+ *       384px（占两列/占三列实测装不下后按票面回退口径退回固定宽度，换窗不跳宽）、
+ *       时间控件与四个下拉同处第一行、控件宽度变化不挂 width/all 过渡（规范 16.2）。
+ *       已知代价：1024 档四个下拉各约 62px（票 208 回执已记）。
  *
  * 运行：
  *   node ops/checks/responsive_matrix.mjs                 # 自动在 3777 起隔离站点
@@ -2665,12 +2670,14 @@ function assertIsolationPort(url) {
 }
 
 /**
- * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
- * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
- * <lg：页头说明收起（票 165 起按规范 14.2 是 1024）；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ * 日志列表桩（票 125/208 共用）：隔离站点没有真实使用日志，路由拦截给 /logs 固定 30 行，
+ * 布局断言才有表体可量。票 147 起日志列表响应必带 filter_counts：页面的状态下拉直接读
+ * `logsQuery.data.filter_counts.groups`，桩里缺这个字段会让整页抛错（票 163 报的
+ * logs.mobile.* 七档与 runtime.console 全红）。这里按后端 routers_ops.py 的真实形状给
+ * 30 条全成功的数据：status 组 + 五个状态类的命中数（filter_counts_payload 保留 0）。
+ * 调用方负责在 finally 里 page.unroute 同一路由。
  */
-async function assertLogsNarrowHeight(page, width, height) {
-  // 隔离站点没有真实使用日志；这里用路由拦截给 /logs 固定 30 行，布局断言才有表体可量。
+async function routeLogsStub(page) {
   const now = Date.now();
   const items = Array.from({ length: 30 }, (_, index) => ({
     event_id: "matrix-log-" + index,
@@ -2714,10 +2721,6 @@ async function assertLogsNarrowHeight(page, width, height) {
     currency: "USD",
     estimate: false,
   }));
-  // 票 147 起日志列表响应必带 filter_counts：页面的状态下拉直接读
-  // `logsQuery.data.filter_counts.groups`，桩里缺这个字段会让整页抛错（票 163 报的
-  // logs.mobile.* 七档与 runtime.console 全红）。这里按后端 routers_ops.py 的真实形状给
-  // 30 条全成功的数据：status 组 + 五个状态类的命中数（filter_counts_payload 保留 0）。
   const filterCounts = {
     groups: [
       { key: "status", counts: { __all__: 30, error: 0, ok: 30, "2xx": 30, "4xx": 0, "5xx": 0 } },
@@ -2730,6 +2733,15 @@ async function assertLogsNarrowHeight(page, width, height) {
       body: JSON.stringify({ items, total: 30, total_capped: false, next_offset: null, filter_counts: filterCounts }),
     });
   });
+}
+
+/**
+ * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
+ * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
+ * <lg：页头说明收起（票 165 起按规范 14.2 是 1024）；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ */
+async function assertLogsNarrowHeight(page, width, height) {
+  await routeLogsStub(page);
   try {
     await goto(page, "/logs");
     await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
@@ -2814,6 +2826,99 @@ async function assertLogsNarrowHeight(page, width, height) {
     }
     return (width < 1024 ? "开关收起/展开可用" : "开关不出现、筛选常显") + " · 表体 " + metrics.scroller + "px · 完整行 " + metrics.rows + " · 分页 " + (width < 768 ? "紧凑" : "常规") +
       (logsNarrow ? " · 日志表 " + logsNarrow : "");
+  } finally {
+    await page.unroute(/\/api\/v1\/logs(\?[^/]*)?$/);
+  }
+}
+
+/**
+ * 票 208：宽屏筛选行专项（≥lg 五档 1024/1280/1536/1920/2560，桌面栅格生效的全部档位，
+ * 不挑档——宽屏此前没有任何筛选行断言）。
+ *
+ * 口径沿革：票 208 先按裁定让时间控件参与第一行栅格（lg:grid-cols-6，占两列→占三列），
+ * 浏览器实测占两列时 1024/1280 档可用文本只有 148px / 234px，占三列时 1024 档 264px，
+ * 都装不下 41 字的起止区间（文本 287px；占三列从 1280 档起装得下，但第一行只剩
+ * 时间 + 3 个下拉、状态下拉换行，行结构已坏），于是走到票面回退口径的终点「退回固定
+ * 宽度」：lg:w-96 = 384px（可用文本 287px）。
+ * 因此本用例断言的是回退后的形状：
+ *   1. 起止区间文本无截断（scrollWidth 不大于 clientWidth）——用户目标，票面明说不为栅格牺牲它；
+ *   2. 时间控件宽度恒为 384px（w-96）：每个档位都断言同一常量，换窗不跳宽（票 179 取舍随回退回归），
+ *      回到装不下区间的旧一档宽（176px）或参与栅格（宽度随档位变）都会红；
+ *   3. 时间控件与四个下拉同处第一行（ui/select 附带的 sr-only 原生 select 按 position 排除）；
+ *   4. 宽度变化不挂 width/all 过渡（规范 16.2）。
+ * 已知代价（回执已记）：1024 档四个下拉各约 62px。
+ */
+async function assertLogsFilterRowGrid(page, width) {
+  await routeLogsStub(page);
+  try {
+    await goto(page, "/logs");
+    await page.locator("tbody tr").first().waitFor({ timeout: PLAYWRIGHT_TIMEOUT });
+    const trigger = page.getByRole("button", { name: /^时间区间：/ });
+    assert(await visible(trigger), width + " 下找不到时间区间触发按钮");
+    const metrics = await trigger.evaluate((node) => {
+      const wrap = node.parentElement; // 栅格项：TimeRangePicker 的根节点
+      const grid = wrap.parentElement; // 筛选区第一行栅格
+      const gs = getComputedStyle(grid);
+      const tracks = gs.gridTemplateColumns.split(" ").map(parseFloat).filter((n) => n > 0);
+      const label = node.querySelector("span");
+      const wrapBox = wrap.getBoundingClientRect();
+      // ui/select 的 Select 在栅格里附带一个 sr-only 的原生 <select>（绝对定位、1×1），
+      // 它不是真正的栅格项，量第一行时按 position 排除（否则第一行会多数一个）。
+      const inFlow = [...grid.children].filter(
+        (child) => getComputedStyle(child).position !== "absolute",
+      );
+      const children = inFlow.map((child) => child.getBoundingClientRect());
+      return {
+        trackCount: tracks.length,
+        restTracks: tracks.slice(1),
+        wrapWidth: Math.round(wrapBox.width * 10) / 10,
+        firstRowCount: children.filter((box) => Math.abs(box.top - wrapBox.top) <= 1).length,
+        buttonWidth: Math.round(node.getBoundingClientRect().width * 10) / 10,
+        transitionProperty: getComputedStyle(node).transitionProperty,
+        labelScroll: label ? label.scrollWidth : -1,
+        labelClient: label ? label.clientWidth : -1,
+        childDebug: inFlow.map((child) => ({
+          tag: child.tagName,
+          cls: String(child.className).slice(0, 60),
+          top: Math.round(child.getBoundingClientRect().top),
+        })),
+      };
+    });
+    if (process.env.W6_MATRIX_DEBUG) {
+      console.log("DEBUG filter-row children " + JSON.stringify(metrics.childDebug));
+    }
+    assert(
+      metrics.labelScroll <= metrics.labelClient + 1,
+      width + " 时间区间被截断（文本 " + metrics.labelScroll + "px > 可见 " + metrics.labelClient + "px）——区间完整可见是票 208 的用户目标",
+    );
+    assert(
+      Math.abs(metrics.wrapWidth - 384) <= 2,
+      width + " 时间控件应固定一档宽 384px（lg:w-96，换窗不跳宽），实测 " + metrics.wrapWidth + "px",
+    );
+    assert(
+      Math.abs(metrics.buttonWidth - metrics.wrapWidth) <= 2,
+      width + " 触发按钮应撑满栅格项（[&>button]:w-full），按钮 " + metrics.buttonWidth + "px / 项 " + metrics.wrapWidth + "px",
+    );
+    assert(
+      metrics.trackCount === 5,
+      width + " 第一行栅格应为 auto + 四轨（5 轨），实测 " + metrics.trackCount + " 轨",
+    );
+    assert(
+      metrics.restTracks.every((t) => Math.abs(t - metrics.restTracks[0]) <= 0.5),
+      width + " 四个下拉的轨应等宽，实测 " + metrics.restTracks.join("/"),
+    );
+    assert(
+      metrics.firstRowCount === 5,
+      width + " 第一行应有 5 个筛选项（时间控件 + 四个下拉）同处一行，实测 " + metrics.firstRowCount,
+    );
+    assert(
+      !/\b(width|all)\b/.test(metrics.transitionProperty),
+      width + " 时间控件不得动画宽度（规范 16.2），transition-property=" + metrics.transitionProperty,
+    );
+    await shot(page, width + "-logs-filter-row");
+    return (
+      "固定一档宽 " + metrics.wrapWidth + "px · 区间文本 " + metrics.labelScroll + "px ≤ 可见 " + metrics.labelClient + "px（无截断）· 第一行 " + metrics.firstRowCount + " 项 · 下拉轨 " + Math.round(metrics.restTracks[0]) + "px"
+    );
   } finally {
     await page.unroute(/\/api\/v1\/logs(\?[^/]*)?$/);
   }
@@ -3059,6 +3164,12 @@ async function main() {
       // 票 125：手机高度收口（筛选收起 / 紧凑分页 / 表体三行下限）。
       await test("logs.mobile." + label, label + " 日志表横滚 + 可见数据列 + 窄屏高度（筛选收起、紧凑分页、表体三行）", () =>
         assertLogsNarrowHeight(page, width, height));
+      // 票 208：宽屏筛选行专项——时间控件固定一档宽（占两列/占三列实测装不下后按票面回退口径落地）、区间完整可见。
+      // 档位写死为桌面栅格生效的全部五档（1024/1280/1536/1920/2560），不挑档。
+      if (width >= 1024) {
+        await test("logs.filter-row." + label, label + " 日志时间控件固定一档宽 384px、区间完整可见、五个筛选项同处第一行", () =>
+          assertLogsFilterRowGrid(page, width));
+      }
       // 2026-12-16 列定义统一回归：客户端筛选按列值过滤 + 字符串列首次点击升序。
       if (width >= 1024) {
         await test("users.client-filter." + label, label + " 用户树视图客户端筛选按列值过滤 + 首次点击升序（列定义统一回归）", () =>

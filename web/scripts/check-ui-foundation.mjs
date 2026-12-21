@@ -3905,21 +3905,23 @@ check(
   },
 );
 
-// ---------- 2026-12-09 使用日志：筛选两行同宽 + 列设置归位 ----------
+// ---------- 2026-12-09 使用日志：筛选两行同轨 + 列设置归位；票 208 时间控件回退口径 ----------
 check("使用日志：筛选区一张栅格、两行同轨，列设置并入按钮组、回流说明下线", () => {
   const page = read("src/pages/logs.tsx");
   includesAll(
     page,
     [
+      // 票 208：占两列/占三列实测装不下区间后按回退口径固定一档宽——固定宽只允许 lg:w-96。
       "lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]",
-      "lg:w-44",
+      "lg:w-96",
       "col-span-full",
       'id="logs-column-settings"',
       'columnSettingsPortal="logs-column-settings"',
     ],
     "日志筛选区",
   );
-  expect(!page.includes("lg:grid-cols-6"), "第一行不得回到 6 份固定分栏（票 179）");
+  // 票 208：装不下起止区间的旧一档宽（w-44 家族，176px）不得回流；任何断点前缀都算命中。
+  expect(!page.includes("w-44"), "时间控件不得回到装不下区间的一档宽 w-44（票 208 回退口径：固定宽只允许 lg:w-96）");
   expect(!page.includes("ml-auto"), "第二行右端对齐不得手写靠右（票 179：由同一张栅格的列轨给）");
   expect(!page.includes("font-mono"), "关键词框不得再用等宽字体（票 179：与输入类控件一致）");
   // 两行必须在同一张栅格里：第二行掉到栅格外就成了并列的兄弟，右端对齐随之失效。

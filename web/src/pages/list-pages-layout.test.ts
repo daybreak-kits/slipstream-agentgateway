@@ -409,12 +409,19 @@ describe("使用日志：筛选区是一张栅格，两行右端由列轨对齐�
   const block = text.slice(text.indexOf("<PageToolbar"), text.indexOf("</PageToolbar>"));
   const help = read("../components/logs/query-syntax-help.tsx");
 
-  it("第一行单行弹性排布：时间范围固定一档宽，四个下拉各吃一份剩余宽度且可收缩", () => {
+  it("时间控件经占两列/占三列实测装不下后，按票 208 回退口径固定一档宽且区间完整可见（规范 6.4 第 7 条）", () => {
+    // 回退形状 = 票 179 的第一行栅格（auto + 四份 1fr），时间控件固定一档宽。
+    // 固定宽只允许 lg:w-96（384px）：浏览器实测占两列时 1024/1280 档可用文本只有
+    // 148px / 234px、占三列 1024 档 264px，都装不下 41 字的起止区间（文本 287px）；
+    // 回退口径的终点是「固定宽 + 区间完整可见」。
     expect(block).toContain("lg:grid-cols-[auto_repeat(4,minmax(0,1fr))]");
-    expect(block).toContain('"col-span-2 w-full lg:col-span-1 lg:w-44 [&>button]:w-full"');
-    // 两条老病根：整行 6 份固定分栏（四个下拉被挤成 1/6）、时间范围窄屏之外被拉满整行。
-    expect(block).not.toContain("lg:grid-cols-6");
-    expect(block).not.toContain('"col-span-2 w-full [&>button]:w-full"');
+    expect(block).toContain('"col-span-2 w-full lg:col-span-1 lg:w-96 [&>button]:w-full"');
+    // 负向：装不下区间的旧写死宽度类不得回流（含任意断点前缀——子串判定把 lg:w-44 一并拦住）。
+    for (const fixedWidth of ["w-28", "w-40", "w-44", "w-56"]) {
+      expect(block).not.toContain(fixedWidth);
+    }
+    // 换窗宽度不做过渡（规范 16.2：width 不可动画，transition-all 禁用）。
+    expect(block).not.toMatch(/transition-(?:all|\[width\])/);
   });
 
   it("第二行吃同一张栅格的整行轨，右端对齐由列轨给，不再手写靠右", () => {
