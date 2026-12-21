@@ -1,0 +1,55 @@
+# rate limits are global request/token rules; limiter state resets on restart. Per-user prepaid balances are NOT rendered as buckets - AG 1.7 has one maxTokens per rule (E12), so the control-plane ledger is authoritative
+# client auth failures return plain-text 401 'authentication failed' (E4); every provider MUST carry its own apiKey file - without it AG forwards the client Authorization header to the upstream verbatim (E17 security red line)
+# failover priority is numeric SMALL first; equal priorities form one group, groups are tried in ascending order. Layer switching is P2C/probabilistic inside one group and never happens after the first response byte (a failed stream is truncated, E14/E17). In-request group switch needs retry + health marks (ADR-024)
+# transforms: request transforms mount on llm.models[].requestTransformation; response header rules on llm.models[].responseHeaders; only the global llm.policies.transformations surface carries conditional rows. Raw request-body passthrough (票 211, ADR-067) rides requestTransformation.body verbatim; raw response-body passthrough (票 217) is global-only on llm.policies.transformations.response.body - one body mount key per phase, structured rows and raw text are either/or per segment
+gateways:
+  default:
+    port: 3600
+llm:
+  gateways: default
+  providers:
+    - name: ups_a
+      provider: openai
+      params:
+        baseUrl: "https://api.example.com/v1"
+        apiKey:
+          file: keys/ups_a.key
+  models:
+    - name: umdl_a
+      provider:
+        reference: ups_a
+      visibility: internal
+      params:
+        model: "glm-5.3"
+      tls:
+        hostname: api.example.com
+        root: "ca/certifi-ca.pem"
+      responseHeaders:
+        remove:
+          - server
+          - "x-powered-by"
+  virtualModels:
+    - name: flagship
+      routing:
+        failover:
+          targets:
+            - model: umdl_a
+              priority: 0
+  policies:
+    transformations:
+      response:
+        set:
+          x-slipstream-raw: "\"on\""
+        body: "toJson(json(response.body).with(b, b.merge({\"x-slipstream\": \"raw-applied\"})))"
+config:
+  adminAddr: "127.0.0.1:15000"
+  statsAddr: "127.0.0.1:15020"
+  readinessAddr: "127.0.0.1:15021"
+  session:
+    key: 5daadbd2411dea0995deb417f7033664cf4a6cc2926c6de362d7afc85b157a4c
+frontendPolicies:
+  tracing:
+    host: "127.0.0.1:4318"
+    protocol: http
+    path: /v1/traces
+    randomSampling: "true"

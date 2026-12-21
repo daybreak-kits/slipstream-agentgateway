@@ -756,15 +756,36 @@ def test_global_request_body_raw_mounts_on_the_policy_transformations_block():
 
 
 def test_global_response_body_raw_render_is_pinned_for_ticket_217():
-    """票 217 复用同一条通路：渲染层已支持响应体直通（保存期放开由 217 负责）。"""
+    """票 217 复用同一条通路：全局响应体直通挂 response.body，与响应头规则同相位共存。"""
+    from l02_domain.ir import HeaderRule
+
+    ir = _ir(
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(
+                response_headers=(HeaderRule(op="update", name="x-slipstream-raw", value="on"),),
+                response_body_raw="response.body",
+            )
+        )
+    )
+    cfg = render_config(ir, 3600)
+    transformations = cfg["llm"]["policies"]["transformations"]
+    assert transformations["response"] == {
+        "set": {"x-slipstream-raw": '"on"'},
+        "body": "response.body",
+    }
+    assert "conditional" not in transformations
+
+
+def test_adapter_validate_accepts_global_response_body_raw():
+    """票 217：保存期副本（adapter.validate）接受全局响应体直通，不报错。"""
+    adapter = AgentgatewayAdapter(config_dir="unused")
     ir = _ir(
         policies=PoliciesSpec(
             global_transformations=TransformsSpec(response_body_raw="response.body")
         )
     )
-    cfg = render_config(ir, 3600)
-    transformations = cfg["llm"]["policies"]["transformations"]
-    assert transformations["response"] == {"body": "response.body"}
+    result = adapter.validate(ir)
+    assert result.ok, result.errors
 
 
 def test_global_raw_body_with_conditional_rows_hits_the_existing_mix_gate():

@@ -17,6 +17,9 @@ import pytest
 from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
 
 FIXTURE = Path(__file__).parents[1] / "contract" / "fixtures" / "ag_1_7_full_config.yaml"
+RESPONSE_RAW_FIXTURE = (
+    Path(__file__).parents[1] / "contract" / "fixtures" / "ag_1_8_global_response_body_raw.yaml"
+)
 
 
 def _find_binary() -> str | None:
@@ -49,6 +52,13 @@ def _run_validate(config_text: str, tmp_path: Path) -> subprocess.CompletedProce
 
 def test_representative_config_passes_pinned_validate_only(tmp_path: Path) -> None:
     result = _run_validate(FIXTURE.read_text(encoding="utf-8"), tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "valid" in (result.stdout + result.stderr).lower()
+
+
+def test_global_response_body_raw_config_passes_pinned_validate_only(tmp_path: Path) -> None:
+    """票 217：全局响应体直通与响应头规则共存的配置通过钉住二进制的 --validate-only。"""
+    result = _run_validate(RESPONSE_RAW_FIXTURE.read_text(encoding="utf-8"), tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "valid" in (result.stdout + result.stderr).lower()
 

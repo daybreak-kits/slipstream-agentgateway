@@ -6,9 +6,9 @@ happens in l03_adapters. Invariants enforced here: protected headers rejected
 loudly, unconditional fallback rows must come last per segment, the verb
 vocabulary is the unified ADR-009 set for all four segments, and (票 211,
 ADR-067) the segment-level either/or: a body segment is either structured rows
-or the raw passthrough expression, never both. The response-body raw key is
-rejected at save time with two wordings - the permanent one for the upstream
-drawer, a temporary one for the global block until 票 217 opens it.
+or the raw passthrough expression, never both. Response-body raw passthrough
+is global-only (票 217): the global rewrite rules block accepts it, the
+upstream detail drawer save rejects it with a permanent message.
 """
 
 from __future__ import annotations
@@ -48,10 +48,10 @@ REQUEST_BODY_RAW_KEY = "request_body_raw"
 RESPONSE_BODY_RAW_KEY = "response_body_raw"
 RAW_KEYS = (REQUEST_BODY_RAW_KEY, RESPONSE_BODY_RAW_KEY)
 #: Where the rules are being parsed: the upstream drawer (model-level) or the
-#: global rewrite rules block (llm.policies.transformations). The response-body
-#: raw key is rejected at both levels in 票 211 with two different wordings; the
-#: permanent one stays, the temporary one is deleted when 票 217 opens the global
-#: response-body passthrough.
+#: global rewrite rules block (llm.policies.transformations). Request-body raw
+#: passthrough is accepted at both levels; response-body raw passthrough is
+#: global-only (票 217, ADR-067) because the model-level response mount has no
+#: body field - the upstream save rejects it permanently.
 LEVEL_UPSTREAM = "upstream"
 LEVEL_GLOBAL = "global"
 #: agentgateway treats transformation keys as literal top-level payload fields;
@@ -271,15 +271,8 @@ def _parse_raw_expression(key: str, payload: dict) -> str:
     return raw.strip()
 
 
-def _reject_response_body_raw(level: str) -> None:
-    """票 211：响应体直通两层都拒，两句文案分开（ADR-067 口径修订）。"""
-    if level == LEVEL_GLOBAL:
-        # 票 211 的临时拒绝：票 217 接上全局级时把这一段整段删掉。
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "响应体直通暂不接受保存，界面开关未接入",
-            details={"key": RESPONSE_BODY_RAW_KEY},
-        )
+def _reject_upstream_response_body_raw() -> None:
+    """票 211 / 217：响应体直通只在全局级提供，上游详情页保存期拒绝（永久文案）。"""
     raise AppError(
         ErrorCode.VALIDATION_ERROR,
         "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效",
@@ -330,7 +323,8 @@ def parse_transforms(
 
     ``level`` selects the saving surface: the upstream drawer (model-level,
     default) or the global rewrite rules block. The segment-level either/or
-    (structured rows vs raw passthrough text) is enforced here for both.
+    (structured rows vs raw passthrough text) is enforced here for both;
+    response-body raw passthrough is accepted only at the global level (票 217).
     票 214：``injection_on`` 开启时，本级带请求体改写（行或直通）即拒绝——
     先看本级有没有请求体改写、再看模型级有没有开注入；``location`` 让错误
     指明冲突位置（上游入口传上游名，全局入口不传用默认位置名）。
@@ -344,8 +338,8 @@ def parse_transforms(
         )
     request_body_raw = _parse_raw_expression(REQUEST_BODY_RAW_KEY, payload)
     response_body_raw = _parse_raw_expression(RESPONSE_BODY_RAW_KEY, payload)
-    if response_body_raw:
-        _reject_response_body_raw(level)
+    if response_body_raw and level != LEVEL_GLOBAL:
+        _reject_upstream_response_body_raw()
     request_body = parse_body_rules("request_body", payload.get("request_body", []))
     response_body = parse_body_rules("response_body", payload.get("response_body", []))
     if injection_on and (request_body or request_body_raw):

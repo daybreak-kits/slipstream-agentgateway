@@ -346,6 +346,9 @@ def compile_warnings(spec: TransformsSpec) -> list[str]:
         for rule in _segment_rules(spec, segment):
             if segment == "response_body":
                 warnings.append(STREAM_NOTE + " [" + segment + " " + rule.path + "]")
+    # 票 217：响应体直通同样只对非流式请求生效；直通文本没有路径，单独给一条提示。
+    if spec.response_body_raw:
+        warnings.append(STREAM_NOTE + " [response_body_raw]")
     if spec.request_body_raw or spec.response_body_raw:
         warnings.append(RAW_PASSTHROUGH_PREVIEW_NOTE)
     if spec.request_params:

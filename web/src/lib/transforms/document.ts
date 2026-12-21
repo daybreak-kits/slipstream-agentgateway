@@ -148,22 +148,24 @@ export function isBlankRule(rule: Partial<TransformRule> | null | undefined): bo
   return RULE_TEXT_FIELDS.every((field) => String(rule[field] ?? "").trim() === "");
 }
 
-/** 票 211：直通段的段名 → 顶层独立键；请求体段是第一个用例，响应体段由票 217 接上。 */
+/** 票 211 / 217：直通段的段名 → 顶层独立键；请求体段两层级可用，响应体段只在全局级可用。 */
 export const RAW_PASSTHROUGH_KEYS = {
   request_body: "request_body_raw",
   response_body: "response_body_raw",
 } as const satisfies Record<string, "request_body_raw" | "response_body_raw">;
 
 /**
- * 段级二选一的入口判定（票 211）：直通开关只出现在允许的段上。
- * 头两段永不直通（保护头拦截因此天然成立）；响应体段在本票两层都拒（票 217 放开全局）。
+ * 段级二选一的入口判定（票 211 / 217）：直通开关只出现在允许的段上。
+ * 头两段永不直通（保护头拦截因此天然成立）；请求体段两层级都提供；
+ * 响应体段只在全局级提供（模型级渲染不出响应体，上游详情页隐藏开关并写明生效位置）。
  */
 export function rawPassthroughEnabled(
   section: TransformSection,
   level: "upstream" | "global",
 ): boolean {
-  if (section !== "request_body") return false;
-  return level === "upstream" || level === "global";
+  if (section === "request_body") return level === "upstream" || level === "global";
+  if (section === "response_body") return level === "global";
+  return false;
 }
 
 /** 直通文本是否已配置（空白视为未配置，与后端「空则不写键」同口径）。 */

@@ -42,6 +42,12 @@ from l02_domain.ir import (
 from l03_adapters.agentgateway.render import render_artifact
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ag_1_7_full_config.yaml"
+#: 票 217：全局级响应体直通不能和条件行同块（AG 1.8 的 untagged enum），所以独立
+#: 一份金样钉住 llm.policies.transformations.response.body 与响应头规则共存的字节形状。
+RESPONSE_RAW_FIXTURE = Path(__file__).parent / "fixtures" / "ag_1_8_global_response_body_raw.yaml"
+RESPONSE_BODY_RAW_EXPRESSION = (
+    'toJson(json(response.body).with(b, b.merge({"x-slipstream": "raw-applied"})))'
+)
 #: 票 214：注入开态的黄金夹具（关态就是上面的既有夹具：ir 不带注入）。
 INJECTION_ON_FIXTURE = Path(__file__).parent / "fixtures" / "ag_1_8_prompt_injection_on.yaml"
 
@@ -199,7 +205,43 @@ def golden_ir() -> GatewayIR:
     )
 
 
-def test_rendered_config_matches_the_golden_fixture(monkeypatch):
+def response_raw_golden_ir() -> GatewayIR:
+    """票 217：全局响应体直通与同相位响应头规则共存的最小金样 IR。"""
+    return GatewayIR(
+        revision="rev_golden_response_raw",
+        upstreams=(
+            UpstreamSpec(
+                id="ups_a",
+                base_url="https://api.example.com/v1",
+                api_style="openai_chat",
+                key_file="keys/ups_a.key",
+            ),
+        ),
+        models=(
+            UpstreamModelSpec(
+                id="umdl_a",
+                upstream_id="ups_a",
+                upstream_model_name="glm-5.3",
+                model_type="chat",
+            ),
+        ),
+        public_models=(
+            PublicModelSpec(
+                name="flagship",
+                targets=(TargetSpec(id="mt_a", upstream_model_id="umdl_a", priority=0),),
+            ),
+        ),
+        api_keys=(),
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(
+                response_headers=(HeaderRule(op="update", name="x-slipstream-raw", value="on"),),
+                response_body_raw=RESPONSE_BODY_RAW_EXPRESSION,
+            ),
+        ),
+    )
+
+
+def _render_golden(ir: GatewayIR, monkeypatch) -> str:
     from l01_core.settings import reset_settings_cache
     from l03_adapters.agentgateway import telemetry
 
@@ -209,12 +251,26 @@ def test_rendered_config_matches_the_golden_fixture(monkeypatch):
     reset_settings_cache()
     telemetry.set_export_enabled(True)
     try:
-        artifact = render_artifact(golden_ir(), llm_port=3600)
+        return render_artifact(ir, llm_port=3600).content
     finally:
         telemetry.set_export_enabled(False)
         reset_settings_cache()
+
+
+def test_rendered_config_matches_the_golden_fixture(monkeypatch):
+    content = _render_golden(golden_ir(), monkeypatch)
     assert FIXTURE.exists(), f"missing golden fixture: {FIXTURE}"
-    assert artifact.content == FIXTURE.read_text(encoding="utf-8")
+    assert content == FIXTURE.read_text(encoding="utf-8")
+
+
+def test_global_response_body_raw_matches_the_golden_fixture(monkeypatch):
+    """票 217：全局响应体直通 + 响应头规则同块的渲染形状按黄金夹具钉住。"""
+    content = _render_golden(response_raw_golden_ir(), monkeypatch)
+    assert RESPONSE_RAW_FIXTURE.exists(), f"missing golden fixture: {RESPONSE_RAW_FIXTURE}"
+    assert content == RESPONSE_RAW_FIXTURE.read_text(encoding="utf-8")
+    assert content.count("transformations:") >= 1
+    for key in ("response:", "set:", "x-slipstream-raw", "body:"):
+        assert key in content, key
 
 
 def test_golden_contract_has_the_ag_1_7_sections():

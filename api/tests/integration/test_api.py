@@ -282,7 +282,7 @@ def test_upstream_transforms_request_body_raw_roundtrip_and_rejections(
     assert mixed.status_code == 422
     assert "该段只能二选一" in mixed.json()["message"]
 
-    # 响应体直通键即拒（永久文案，票 217 不另立判定）。
+    # 响应体直通键在上游级即拒（永久文案，票 217 只在全局级开放）。
     rejected = client.put(
         f"/api/v1/upstreams/{upstream_id}/transforms", json={"response_body_raw": "response.body"}
     )

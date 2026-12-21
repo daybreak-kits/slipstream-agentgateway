@@ -130,8 +130,9 @@ TRANSFORMS_NOTE = (
     "header rules on llm.models[].responseHeaders; only the global "
     "llm.policies.transformations surface carries conditional rows. Raw "
     "request-body passthrough (票 211, ADR-067) rides requestTransformation.body "
-    "verbatim - one body mount key per phase, structured rows and raw text are "
-    "either/or per segment"
+    "verbatim; raw response-body passthrough (票 217) is global-only on "
+    "llm.policies.transformations.response.body - one body mount key per phase, "
+    "structured rows and raw text are either/or per segment"
 )
 
 

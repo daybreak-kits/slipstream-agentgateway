@@ -567,7 +567,7 @@ describe("原始改写直通（票 211，段级二选一）", () => {
     expect(blank).toBe(legacyText);
     const blankParsed = parseTransformsJson(blank);
     expect(blankParsed.document?.request_body_raw ?? "").toBe("");
-    // 响应体直通键同样进 JSON 视图（保存期拒绝在两层后端，票 217 放开全局那条）。
+    // 响应体直通键同样进 JSON 视图（全局级后端接受，上游级保存期拒绝）。
     const withResponseRaw = parseTransformsJson(
       JSON.stringify({ response_body_raw: "response.body" }),
     );
@@ -653,13 +653,33 @@ describe("原始改写直通（票 211，段级二选一）", () => {
     expect(filtered.response_body_raw ?? "").toBe("");
   });
 
-  it("直通入口只给请求体段：头两段与响应体段都没有（票 211）", () => {
+  it("直通入口按段与层级开放：请求体两层级，响应体只给全局，头两段永不直通（票 211 / 217）", () => {
     for (const level of ["upstream", "global"] as const) {
       expect(rawPassthroughEnabled("request_headers", level)).toBe(false);
       expect(rawPassthroughEnabled("response_headers", level)).toBe(false);
       expect(rawPassthroughEnabled("request_body", level)).toBe(true);
-      expect(rawPassthroughEnabled("response_body", level)).toBe(false);
     }
+    expect(rawPassthroughEnabled("response_body", "upstream")).toBe(false);
+    expect(rawPassthroughEnabled("response_body", "global")).toBe(true);
+  });
+
+  it("响应体直通与同段结构化行二选一，契约行与编辑态文档往返保留（票 217）", () => {
+    const document: UpstreamTransforms = {
+      request_headers: [],
+      request_body: [],
+      response_headers: [],
+      response_body: [bodyRule()],
+      response_body_raw: "response.body",
+    };
+    const issues = documentIssues(document);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.section).toBe("response_body");
+    expect(issues[0]?.message).toContain("该段只能二选一");
+    const fixed: UpstreamTransforms = { ...document, response_body: [] };
+    expect(documentIssues(fixed)).toEqual([]);
+    const roundTrip = rulesFromDocument(documentFromRules({ response_body_raw: "response.body" }));
+    expect(roundTrip?.response_body_raw).toBe("response.body");
+    expect(roundTrip?.response_body).toEqual([]);
   });
 });
 

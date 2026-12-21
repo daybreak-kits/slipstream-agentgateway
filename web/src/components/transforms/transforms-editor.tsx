@@ -130,15 +130,22 @@ interface SectionEditorProps {
   applyErrors?: readonly string[];
 }
 
-/** 直通段的常驻静态文字（票 211）：期望形状、失去保护清单与预览语义，一次写全。 */
+/** 直通段的常驻静态文字（票 211 / 217）：期望形状、失去保护清单与预览语义，一次写全。 */
 function RawPassthroughNotes({ config }: { config: TransformSectionMeta }) {
+  const isResponseBody = config.section === "response_body";
   return (
     <div className="space-y-1 text-2xs text-faint" data-slot="transforms-raw-passthrough-notes">
       <p>
-        期望形状：整段{config.title.replace(/改写$/, "")}表达式，不是字段片段；表达式求值的结果就是发给上游的整段正文。
+        期望形状：整段{config.title.replace(/改写$/, "")}表达式，不是字段片段；表达式求值的结果就是
+        {isResponseBody ? "返回给客户端的整段响应正文" : "发给上游的整段正文"}。
         直通文本由您直接写基座网关的变换文本：用户平台只做 JSON
         结构校验，表达式语法由下发前的网关预检把关，语义由运行时兜底。
       </p>
+      {isResponseBody && (
+        <p data-slot="transforms-raw-response-stream-note">
+          响应体改写只对非流式请求生效：流式请求跳过改写并记录 rewrite_skipped=stream。
+        </p>
+      )}
       <p>
         切到原始改写直通后，本段不再受这些平台校验保护：动作词表与条件比较的枚举校验、动作路径的数组下标拦截、
         无条件行末位的顺序校验、预览与样例回放的逐行模拟。
@@ -418,7 +425,11 @@ function SectionEditor({
               spellCheck={false}
               rows={8}
               value={rawText}
-              placeholder='例：toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+              placeholder={
+                config.section === "response_body"
+                  ? '例：toJson(json(response.body).with(b, b.merge({"x-trace": "rewritten"})))'
+                  : '例：toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+              }
               onChange={(event) => onRawTextChange(event.target.value)}
               className="font-mono text-2xs"
             />
@@ -900,7 +911,7 @@ export function TransformsDocumentEditor({
   onBlockingIssuesChange?: (count: number) => void;
   /** 上游渠道已登记的模型数（只有上游编辑器知道；全局规则卡不传）。 */
   upstreamModelCount?: number;
-  /** 编辑层级（票 211）：决定直通入口与段卡说明（上游详情页不接受响应体直通）。 */
+  /** 编辑层级（票 211 / 217）：决定直通入口与段卡说明（响应体直通只在全局级提供）。 */
   level?: "upstream" | "global";
   /** 初始展开的段（界面门禁与调用方用）；缺省第一个段。 */
   initialSection?: TransformSection;

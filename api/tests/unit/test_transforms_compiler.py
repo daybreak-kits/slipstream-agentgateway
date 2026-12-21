@@ -279,7 +279,7 @@ def test_request_body_raw_compiles_verbatim_into_the_phase_mount_key():
 
 
 def test_response_body_raw_compiles_verbatim_into_the_response_mount_key():
-    """票 211 两层都拒响应体直通，所以直接构造 IR 验证编译挂载（票 217 复用不返工）。"""
+    """票 211 / 217：响应体直通文本原样挂到全局 response.body（全局级保存期已接受）。"""
     from l02_domain.ir import TransformsSpec
 
     out = compile_transforms(TransformsSpec(response_body_raw="response.body"))
@@ -336,6 +336,18 @@ def test_compile_warnings_name_the_passthrough_preview_semantics():
         parse_transforms({"request_body": [{"op": "update", "path": "t", "value": "1"}]})
     )
     assert all("不求值" not in warning for warning in structured_only)
+
+
+def test_compile_warnings_stream_only_for_response_body_raw():
+    """票 217：响应体直通只对非流式请求生效，预览注记要单独给出这条提示。"""
+    from l02_domain.ir import TransformsSpec
+
+    warnings = compile_warnings(TransformsSpec(response_body_raw="response.body"))
+    assert any(
+        "non-streaming" in warning and "response_body_raw" in warning for warning in warnings
+    )
+    # 提示里的「不求值」语义同样覆盖响应体直通。
+    assert any("不求值" in warning and "原样" in warning for warning in warnings)
 
 
 # ---------------------------------------------------------------------------

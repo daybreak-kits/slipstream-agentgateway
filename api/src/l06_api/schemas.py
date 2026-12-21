@@ -726,10 +726,11 @@ class TransformRuleConfig(BaseModel):
 class GlobalRulesConfig(BaseModel):
     """llm.policies.transformations rows (ticket 124); semantic checks live in the codec.
 
-    票 211 (ADR-067): the segment-level raw passthrough rides two top-level keys.
-    They must exist on this strict model (extra="forbid") or a global save with
-    a passthrough expression is rejected as an unknown field before the codec
-    ever sees it; the response copy inherits them via StoredTransformationsConfig.
+    票 211 / 217 (ADR-067): the segment-level raw passthrough rides two top-level
+    keys. They must exist on this strict model (extra="forbid") or a global save
+    with a passthrough expression is rejected as an unknown field before the
+    codec ever sees it; the response copy inherits them via
+    StoredTransformationsConfig. Response-body raw passthrough is global-only.
     """
 
     model_config = ConfigDict(extra="forbid")

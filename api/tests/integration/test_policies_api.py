@@ -546,15 +546,76 @@ def test_global_rules_request_body_raw_saves_and_roundtrips(client):
     assert got["request_body"] == []
 
 
-def test_global_rules_response_body_raw_rejected_with_temporary_wording(client):
-    """全局响应体直通在票 211 是临时拒绝（文案只在后端报错里，票 217 放开时整段删掉）。"""
-    payload = _policy_body(transformations={"global_rules": {"response_body_raw": "response.body"}})
+def test_global_rules_response_body_raw_saves_and_roundtrips(client):
+    """票 217：全局响应体直通经严格模型保存并读回（票 211 的临时拒绝已撤掉）。"""
+    raw = 'toJson(json(response.body).with(b, b.merge({"x-slipstream": "on"})))'
+    payload = _policy_body(transformations={"global_rules": {"response_body_raw": raw}})
+    saved = client.put("/api/v1/policies", json=payload)
+    assert saved.status_code == 200, saved.text
+    got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
+    assert got["response_body_raw"] == raw
+    assert got["response_body"] == []
+
+
+def test_global_rules_response_body_raw_coexists_with_response_headers(client):
+    """票 217：响应体直通与同相位的响应头规则挂在不同字段，保存与读回都保留。"""
+    raw = 'toJson(json(response.body).with(b, b.merge({"x-slipstream": "on"})))'
+    payload = _policy_body(
+        transformations={
+            "global_rules": {
+                "response_body_raw": raw,
+                "response_headers": [{"op": "update", "name": "x-slipstream-raw", "value": "on"}],
+            }
+        }
+    )
+    saved = client.put("/api/v1/policies", json=payload)
+    assert saved.status_code == 200, saved.text
+    got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
+    assert got["response_body_raw"] == raw
+    assert got["response_headers"][0]["name"] == "x-slipstream-raw"
+    assert got["response_body"] == []
+
+
+def test_global_rules_response_body_raw_with_structured_rows_rejected(client):
+    """票 217：全局响应体段的结构化行与直通文本同时非空，保存被拒「该段只能二选一」。"""
+    payload = _policy_body(
+        transformations={
+            "global_rules": {
+                "response_body_raw": "response.body",
+                "response_body": [{"op": "update", "path": "usage", "value": "x"}],
+            }
+        }
+    )
     rejected = client.put("/api/v1/policies", json=payload)
     assert rejected.status_code == 422, rejected.text
-    assert "响应体直通暂不接受保存，界面开关未接入" in rejected.json()["message"]
-    # 拒绝不写库：读回没有该键。
+    assert "该段只能二选一" in rejected.json()["message"]
     got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
     assert got is None or got.get("response_body_raw", "") == ""
+
+
+def test_global_rules_response_body_raw_with_conditional_rows_rejected(client):
+    """票 217：全局响应体直通与条件行同块混用，沿用既有混用判据拒绝。"""
+    payload = _policy_body(
+        transformations={
+            "global_rules": {
+                "response_body_raw": "response.body",
+                "response_headers": [
+                    {
+                        "op": "update",
+                        "name": "x-slipstream-raw",
+                        "value": "on",
+                        "conditions": [{"field": "x-mode", "mode": "full", "value": "golden"}],
+                    }
+                ],
+            }
+        }
+    )
+    rejected = client.put("/api/v1/policies", json=payload)
+    assert rejected.status_code == 422, rejected.text
+    body = rejected.json()
+    assert "策略配置未通过基座网关校验，未保存" in body["message"]
+    errors = "；".join(body["details"]["errors"])
+    assert "条件行与无条件行只能二选一" in errors, errors
 
 
 def test_global_rules_request_body_raw_with_conditional_rows_rejected(client):

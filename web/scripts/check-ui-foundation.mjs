@@ -4709,9 +4709,10 @@ check("全局改写规则（票 124）：卡片入口、二选一提示、混用
   );
 });
 
-// ---------- 12c. 段级二选一与原始改写直通（票 211） ----------
-// 三条都会失败的检查：头两段（以及本票的响应体段）不得出现直通入口；直通段卡必须常驻
-// 给出失去保护清单与期望形状；预检/下发失败的原因要显示在段卡上（不只留在通知里）。
+// ---------- 12c. 段级二选一与原始改写直通（票 211 / 217） ----------
+// 会失败的检查：头两段永不直通、请求体两层级可直通、响应体只给全局级（上游详情页
+// 隐藏开关并写明生效位置）；直通段卡常驻失去保护清单与期望形状、响应体直通单独提示
+// 只对非流式请求生效；预检/下发失败的原因要显示在段卡上（不只留在通知里）。
 const RAW_EDITOR_DOCUMENT = {
   request_headers: [],
   request_body: [],
@@ -4719,7 +4720,7 @@ const RAW_EDITOR_DOCUMENT = {
   response_body: [],
 };
 
-check("票 211：直通入口只给请求体段——头两段与响应体段都没有（会失败的检查）", async () => {
+check("票 217：直通入口按段与层级——响应体只给全局，头两段与上游级响应体没有（会失败的检查）", async () => {
   const { TransformsDocumentEditor } = await load("/src/components/transforms/transforms-editor.tsx");
   const { rawPassthroughEnabled } = await load("/src/lib/transforms/document.ts");
   for (const level of ["upstream", "global"]) {
@@ -4731,30 +4732,73 @@ check("票 211：直通入口只给请求体段——头两段与响应体段都
       rawPassthroughEnabled("response_headers", level) === false,
       "响应头段不得有直通入口（保护头拦截因此天然成立，票 211）",
     );
-    expect(
-      rawPassthroughEnabled("response_body", level) === false,
-      "响应体段在本票不接直通入口（两层保存期拒绝；票 217 放开全局那条）",
-    );
     expect(rawPassthroughEnabled("request_body", level) === true, "请求体段必须有直通入口");
   }
-  // 渲染行为：逐段渲染，断言「原始改写直通」切换项只出现在请求体段。
-  for (const section of ["request_headers", "request_body", "response_headers", "response_body"]) {
-    const html = render(
-      createElement(TransformsDocumentEditor, {
-        value: RAW_EDITOR_DOCUMENT,
-        onChange: () => {},
-        initialSection: section,
-      }),
-    );
-    if (section === "request_body") {
-      expect(html.includes("原始改写直通"), "请求体段缺「原始改写直通」切换项（票 211）");
-    } else {
-      expect(
-        !html.includes("原始改写直通"),
-        section + " 段出现了「原始改写直通」入口：头两段不提供直通，响应体段由票 217 接上",
+  expect(
+    rawPassthroughEnabled("response_body", "upstream") === false,
+    "上游详情页不得提供响应体直通开关（模型级渲染不出响应体，票 217）",
+  );
+  expect(
+    rawPassthroughEnabled("response_body", "global") === true,
+    "网关策略 › 流量策略 › 全局改写规则必须提供响应体直通开关（票 217）",
+  );
+  // 渲染行为：逐段、逐层级渲染，断言「原始改写直通」切换项只出现在允许的位置。
+  for (const level of ["upstream", "global"]) {
+    for (const section of ["request_headers", "request_body", "response_headers", "response_body"]) {
+      const html = render(
+        createElement(TransformsDocumentEditor, {
+          value: RAW_EDITOR_DOCUMENT,
+          onChange: () => {},
+          initialSection: section,
+          level,
+        }),
       );
+      const allowed =
+        section === "request_body" || (section === "response_body" && level === "global");
+      if (allowed) {
+        expect(
+          html.includes("原始改写直通"),
+          level + " 级的 " + section + " 段缺「原始改写直通」切换项（票 217）",
+        );
+      } else {
+        expect(
+          !html.includes("原始改写直通"),
+          level + " 级的 " + section + " 段出现了「原始改写直通」入口（票 217）",
+        );
+      }
+      if (level === "upstream" && section === "response_body") {
+        expect(
+          html.includes("响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效"),
+          "上游详情页响应体段卡必须写明生效位置（票 217）",
+        );
+      }
     }
   }
+});
+
+check("票 217：响应体直通段单独提示只对非流式请求生效，失去保护清单常驻（会失败的检查）", async () => {
+  const { TransformsDocumentEditor } = await load("/src/components/transforms/transforms-editor.tsx");
+  const html = render(
+    createElement(TransformsDocumentEditor, {
+      value: { ...RAW_EDITOR_DOCUMENT, response_body_raw: "response.body" },
+      onChange: () => {},
+      initialSection: "response_body",
+      level: "global",
+    }),
+  );
+  includesAll(
+    html,
+    [
+      "只对非流式请求生效",
+      "不再受这些平台校验保护",
+      "预检通过不等于运行时不报错",
+      "保护头拦截不受影响",
+    ],
+    "响应体直通段卡的静态文字",
+  );
+  // 失去保护清单仍是常驻静态文字：不加确认弹窗、不登记确认清单。
+  const source = read("src/components/transforms/transforms-editor.tsx");
+  expect(!source.includes("ConfirmDialog"), "直通段不得引入确认弹窗（票 211 / 217）");
 });
 
 check("票 211：直通段卡常驻给出失去保护清单与期望形状（会失败的检查）", async () => {

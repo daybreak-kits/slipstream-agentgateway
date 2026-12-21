@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from l01_core.errors import AppError
+from l02_domain.ir import TransformsSpec
 from l02_domain.transforms_codec import (
     parse_transforms,
     transforms_from_json,
@@ -235,10 +236,10 @@ def test_request_body_raw_roundtrip_and_absent_key_for_legacy_documents():
 
 
 def test_response_body_raw_is_carried_by_the_storage_encoder():
-    """两个直通键都铺进存储与 IR（票 217 复用同一条通路）；保存期拒绝在编解码校验层。
+    """两个直通键都铺进存储与 IR（票 217 复用同一条通路）；上游存储列真出现该键时读回拒绝。
 
-    票 211 两层都拒响应体直通，所以这个键进不了任何一层存储；编码器与 IR 仍要
-    能承载它（直接构造 IR 验证）。上游存储列真出现该键时，读回会用永久文案大声拒绝。
+    上游详情页不接受响应体直通（票 211 定死的永久文案，票 217 不另立判定），
+    全局级的放开由 parse_transforms(level="global") 与下面的用例钉住。
     """
     from l02_domain.ir import TransformsSpec
 
@@ -250,11 +251,7 @@ def test_response_body_raw_is_carried_by_the_storage_encoder():
 
 
 def test_structured_rows_and_raw_text_same_segment_rejected():
-    """同一段的结构化行与直通文本同时非空：后端拒绝并写清「该段只能二选一」。
-
-    响应体段在票 211 被「出现响应体直通键即拒」的两层拒绝先拦下（永久/临时文案），
-    它自己的二选一判定在票 217 放开全局后才会成为可达路径——代码里两条判定都在。
-    """
+    """同一段的结构化行与直通文本同时非空：后端拒绝并写清「该段只能二选一」。"""
     with pytest.raises(AppError) as excinfo:
         parse_transforms(
             {
@@ -269,9 +266,11 @@ def test_structured_rows_and_raw_text_same_segment_rejected():
             {
                 "response_body": [{"op": "update", "path": "usage", "value": "x"}],
                 "response_body_raw": "response.body",
-            }
+            },
+            level="global",
         )
-    assert "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效" in excinfo.value.message
+    assert "该段只能二选一" in excinfo.value.message
+    assert "response_body" in excinfo.value.message
 
 
 def test_response_body_raw_rejected_at_upstream_level_with_permanent_wording():
@@ -284,11 +283,23 @@ def test_response_body_raw_rejected_at_upstream_level_with_permanent_wording():
     assert parsed.response_body[0].path == "a"
 
 
-def test_response_body_raw_rejected_at_global_level_with_temporary_wording():
-    """全局改写规则的响应体直通在票 211 是临时拒绝（文案只进后端报错；票 217 放开）。"""
-    with pytest.raises(AppError) as excinfo:
-        parse_transforms({"response_body_raw": "response.body"}, level="global")
-    assert "响应体直通暂不接受保存，界面开关未接入" in excinfo.value.message
+def test_response_body_raw_accepted_at_global_level_and_roundtrips():
+    """票 217：全局改写规则接受响应体直通（票 211 的临时拒绝整段删掉），空则不写键。"""
+    raw = 'toJson(json(response.body).with(b, b.merge({"x-slipstream": "on"})))'
+    spec = parse_transforms({"response_body_raw": raw}, level="global")
+    assert spec.response_body_raw == raw
+    assert spec.response_body == ()
+    encoded = transforms_to_json(spec)
+    assert '"response_body_raw"' in encoded
+    blank = transforms_to_json(parse_transforms({"response_body_raw": "   "}, level="global"))
+    assert "response_body_raw" not in blank
+
+
+def test_response_body_raw_alone_does_not_collapse_to_an_empty_spec():
+    """只配响应体直通不配结构化行时，整份解析不得返回空规格（票 217，全局级）。"""
+    spec = parse_transforms({"response_body_raw": "response.body"}, level="global")
+    assert spec.response_body_raw == "response.body"
+    assert spec != TransformsSpec()
 
 
 def test_request_body_raw_alone_does_not_collapse_to_an_empty_spec():
