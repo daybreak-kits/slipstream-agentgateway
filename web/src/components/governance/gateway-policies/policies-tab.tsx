@@ -38,26 +38,32 @@ import {
   rulesFromDocument,
 } from "@/lib/transforms/document";
 
-/** 全局改写规则的只读摘要：按段报条数，未配置的段不出现。 */
+/** 全局改写规则的只读摘要：按段报条数，直通文本单独点名，未配置的段不出现。 */
 function describeGlobalRules(raw: PolicyConfig["transformations"]["global_rules"]): string {
   const document = documentFromRules(raw);
   const parts = TRANSFORM_SECTIONS.filter((meta) => document[meta.section].length > 0).map(
     (meta) => meta.title + " " + String(document[meta.section].length) + " 条",
   );
+  if (String(document.request_body_raw ?? "").trim() !== "") parts.push("请求体原始改写直通");
+  if (String(document.response_body_raw ?? "").trim() !== "") parts.push("响应体原始改写直通");
   return parts.length > 0 ? parts.join("，") : "未配置（不下发 llm.policies.transformations）";
 }
 
 /**
  * 全局改写规则的受控容器：空白占位行只存在本地 document，写回草稿前过滤（票 124）。
  * 未配置时先给入口按钮；编辑器打开后即使清空也保持可用，直到重新进入编辑态。
+ * 票 211：level="global" 让段级二选一的直通入口按全局层级行事；保存期预检失败的原因
+ * 显示在段卡上（不只留在通知里）。
  */
 function GlobalRulesField({
   value,
   disabled,
+  applyErrors,
   onChange,
 }: {
   value: PolicyConfig["transformations"]["global_rules"];
   disabled: boolean;
+  applyErrors?: readonly string[];
   onChange: (next: PolicyConfig["transformations"]["global_rules"]) => void;
 }) {
   const [document, setDocument] = useState(() => documentFromRules(value));
@@ -92,6 +98,8 @@ function GlobalRulesField({
     <TransformsDocumentEditor
       value={document}
       disabled={disabled}
+      level="global"
+      applyErrors={applyErrors}
       onChange={(next) => {
         setDocument(next);
         onChange(rulesFromDocument(next));
@@ -153,12 +161,15 @@ export function PoliciesTab({
   onDraftChange,
   canWrite,
   dirtyCount,
+  saveErrorLines = [],
 }: {
   data: PoliciesResponse;
   draft: PolicyConfig | null;
   onDraftChange: (draft: PolicyConfig | null) => void;
   canWrite: boolean;
   dirtyCount: number;
+  /** 页级保存（预检/下发）失败的原因行：进全局改写规则段卡，不只留在通知里（票 211）。 */
+  saveErrorLines?: readonly string[];
 }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
@@ -502,6 +513,7 @@ export function PoliciesTab({
             <GlobalRulesField
               value={draft.transformations.global_rules}
               disabled={!caps.transformations.supported}
+              applyErrors={saveErrorLines}
               onChange={(next) =>
                 update((current) => {
                   current.transformations.global_rules = next;

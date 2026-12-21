@@ -523,6 +523,8 @@ export interface GlobalRulesConfig {
   request_body?: TransformRuleConfig[];
   response_headers?: TransformRuleConfig[];
   response_body?: TransformRuleConfig[];
+  request_body_raw?: string;
+  response_body_raw?: string;
 }
 
 export interface GuardIn {
@@ -2081,6 +2083,8 @@ export interface UpstreamTransformsOut {
   response_headers: TransformRuleOut[];
   response_body: TransformRuleOut[];
   request_params: ParamExpressionOut[];
+  request_body_raw: string;
+  response_body_raw: string;
 }
 
 export interface UpstreamTransformsResponseOut {

@@ -210,3 +210,99 @@ def test_request_params_reject_duplicates_and_empty_expression():
 def test_request_params_alone_do_not_collapse_to_an_empty_spec():
     spec = parse_transforms({"request_params": [{"field": "top_p", "expression": "1.0"}]})
     assert spec.request_params and spec.request_body == ()
+
+
+RAW_REQUEST_EXPRESSION = (
+    'json(request.body).with(b, b.merge({"temperature": 0.0})) == null '
+    '? request.body : toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+)
+
+
+def test_request_body_raw_roundtrip_and_absent_key_for_legacy_documents():
+    """票 211（ADR-067）：直通文本进 IR 与存储；空则不写键，老文档字节不变。"""
+    spec = parse_transforms({"request_body_raw": RAW_REQUEST_EXPRESSION})
+    assert spec.request_body_raw == RAW_REQUEST_EXPRESSION
+    assert spec.request_body == ()
+    raw = transforms_to_json(spec)
+    assert '"request_body_raw"' in raw
+    assert transforms_from_json(raw) == spec
+    # 空白文本等于未配置：不写该键，结构与老文档一致。
+    blank = transforms_to_json(parse_transforms({"request_body_raw": "   "}))
+    assert "request_body_raw" not in blank
+    legacy = parse_transforms({"request_body": [{"op": "delete", "path": "x-flag"}]})
+    assert "request_body_raw" not in transforms_to_json(legacy)
+    assert "response_body_raw" not in transforms_to_json(legacy)
+
+
+def test_response_body_raw_is_carried_by_the_storage_encoder():
+    """两个直通键都铺进存储与 IR（票 217 复用同一条通路）；保存期拒绝在编解码校验层。
+
+    票 211 两层都拒响应体直通，所以这个键进不了任何一层存储；编码器与 IR 仍要
+    能承载它（直接构造 IR 验证）。上游存储列真出现该键时，读回会用永久文案大声拒绝。
+    """
+    from l02_domain.ir import TransformsSpec
+
+    raw = transforms_to_json(TransformsSpec(response_body_raw="response.body"))
+    assert '"response_body_raw"' in raw
+    with pytest.raises(AppError) as excinfo:
+        transforms_from_json(raw)
+    assert "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效" in excinfo.value.message
+
+
+def test_structured_rows_and_raw_text_same_segment_rejected():
+    """同一段的结构化行与直通文本同时非空：后端拒绝并写清「该段只能二选一」。
+
+    响应体段在票 211 被「出现响应体直通键即拒」的两层拒绝先拦下（永久/临时文案），
+    它自己的二选一判定在票 217 放开全局后才会成为可达路径——代码里两条判定都在。
+    """
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms(
+            {
+                "request_body": [{"op": "update", "path": "temperature", "value": "0.2"}],
+                "request_body_raw": RAW_REQUEST_EXPRESSION,
+            }
+        )
+    assert "该段只能二选一" in excinfo.value.message
+    assert "request_body" in excinfo.value.message
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms(
+            {
+                "response_body": [{"op": "update", "path": "usage", "value": "x"}],
+                "response_body_raw": "response.body",
+            }
+        )
+    assert "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效" in excinfo.value.message
+
+
+def test_response_body_raw_rejected_at_upstream_level_with_permanent_wording():
+    """上游详情页改写编辑器不接受响应体直通：保存期拒绝（永久文案，票 217 不另立判定）。"""
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"response_body_raw": "response.body"})
+    assert "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效" in excinfo.value.message
+    # 结构化的响应体行不受影响：模型级渲染的既有能力拒绝（adapter）不在这里。
+    parsed = parse_transforms({"response_body": [{"op": "update", "path": "a", "value": "b"}]})
+    assert parsed.response_body[0].path == "a"
+
+
+def test_response_body_raw_rejected_at_global_level_with_temporary_wording():
+    """全局改写规则的响应体直通在票 211 是临时拒绝（文案只进后端报错；票 217 放开）。"""
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"response_body_raw": "response.body"}, level="global")
+    assert "响应体直通暂不接受保存，界面开关未接入" in excinfo.value.message
+
+
+def test_request_body_raw_alone_does_not_collapse_to_an_empty_spec():
+    """空判定（2026-12-20 核实）：只配直通不配结构化行时，整份解析不得返回空规格。"""
+    spec = parse_transforms({"request_body_raw": RAW_REQUEST_EXPRESSION})
+    # 塌缩成 TransformsSpec() 会让 transforms_to_json 写出 "{}"，直通文本被静默丢弃。
+    assert spec.request_body_raw == RAW_REQUEST_EXPRESSION
+
+
+def test_raw_key_must_be_a_string():
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"request_body_raw": ["not", "a", "string"]})
+    assert "request_body_raw" in excinfo.value.message
+    assert "字符串" in excinfo.value.message
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms({"response_body_raw": 123}, level="global")
+    assert "response_body_raw" in excinfo.value.message

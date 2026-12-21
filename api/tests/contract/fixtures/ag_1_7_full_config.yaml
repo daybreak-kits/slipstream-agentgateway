@@ -1,10 +1,11 @@
 # rate limits are global request/token rules; limiter state resets on restart. Per-user prepaid balances are NOT rendered as buckets - AG 1.7 has one maxTokens per rule (E12), so the control-plane ledger is authoritative
 # client auth failures return plain-text 401 'authentication failed' (E4); every provider MUST carry its own apiKey file - without it AG forwards the client Authorization header to the upstream verbatim (E17 security red line)
 # failover priority is numeric SMALL first; equal priorities form one group, groups are tried in ascending order. Layer switching is P2C/probabilistic inside one group and never happens after the first response byte (a failed stream is truncated, E14/E17). In-request group switch needs retry + health marks (ADR-024)
-# transforms: request transforms mount on llm.models[].requestTransformation; response header rules on llm.models[].responseHeaders; only the global llm.policies.transformations surface carries conditional rows
+# transforms: request transforms mount on llm.models[].requestTransformation; response header rules on llm.models[].responseHeaders; only the global llm.policies.transformations surface carries conditional rows. Raw request-body passthrough (票 211, ADR-067) rides requestTransformation.body verbatim - one body mount key per phase, structured rows and raw text are either/or per segment
 # retry: request retry renders as a route-level policies[] entry targeting the implicit LLM route (internal/llm:request); llm.policies rejects retry. 4xx codes only switch layers together with health.eviction, and the switch happens on the attempt AFTER the mark (attempts >= 2, E16/E17)
 # health: every model renders unhealthyExpression + eviction; expression-only health breaks eviction (E16/E17)
 # transforms present on upstream ups_a
+# transforms present on upstream ups_b
 # mcp: 1 top-level target(s); not inside llm
 gateways:
   default:
@@ -77,6 +78,7 @@ llm:
         eviction:
           consecutiveFailures: 1
       requestTransformation:
+        body: "toJson(json(request.body).with(b, b.merge({\"temperature\": 0.0})))"
         set:
           X-Slipstream-Model: "\"claude-sonnet-4-5\""
       responseHeaders:

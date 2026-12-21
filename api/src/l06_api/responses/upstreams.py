@@ -195,6 +195,11 @@ class UpstreamTransformsOut(BaseModel):
     response_body: list[TransformRuleOut] = Field(default_factory=list)
     #: Per-model CEL overrides; absent from older documents, hence the default.
     request_params: list[ParamExpressionOut] = Field(default_factory=list)
+    #: Segment-level raw passthrough (票 211, ADR-067); empty in older documents
+    #: (the key is omitted), hence the default. Without these fields the GET
+    #: would silently swallow the key after a save ("保存成功但读回没有").
+    request_body_raw: str = ""
+    response_body_raw: str = ""
 
 
 class UpstreamTransformsResponseOut(BaseModel):

@@ -16,6 +16,7 @@ import {
   isProtectedHeader,
   paramValidation,
   parseTransformsJson,
+  rawPassthroughEnabled,
   ruleValidation,
   rulesFromDocument,
   withoutBlankRules,
@@ -529,5 +530,133 @@ describe("参数表达式（票 126，llm.models[].transformation）", () => {
     expect(documentIssues(withParams([{ field: "messages.0.role", expression: "1" }]))).toHaveLength(
       1,
     );
+  });
+});
+
+describe("原始改写直通（票 211，段级二选一）", () => {
+  const rawExpression =
+    'json(request.body).with(b, b.merge({"temperature": 0.0})) == null ? request.body : toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))';
+
+  it("JSON 视图能承载直通段且往返一致；空则不写键，老文档字节不变", () => {
+    const withRaw = parseTransformsJson(JSON.stringify({ request_body_raw: rawExpression }));
+    expect(withRaw.issues).toEqual([]);
+    expect(withRaw.document?.request_body_raw).toBe(rawExpression);
+    expect(withRaw.document?.response_body_raw ?? "").toBe("");
+    expect(withRaw.document?.request_body).toEqual([]);
+
+    const text = formatTransformsJson(withRaw.document as UpstreamTransforms);
+    expect(text).toContain('"request_body_raw"');
+    const reparsed = parseTransformsJson(text);
+    expect(reparsed.issues).toEqual([]);
+    expect(reparsed.document).toEqual(withRaw.document);
+    expect(formatTransformsJson(reparsed.document as UpstreamTransforms)).toBe(text);
+
+    // 空白直通等于未配置：不写该键，读写一轮后字节不变。
+    const legacy: UpstreamTransforms = {
+      request_headers: [headerRule()],
+      request_body: [],
+      response_headers: [],
+      response_body: [],
+    };
+    const legacyText = formatTransformsJson(legacy);
+    expect(legacyText).not.toContain("request_body_raw");
+    expect(legacyText).not.toContain("response_body_raw");
+    const blank = formatTransformsJson({ ...legacy, request_body_raw: "   " });
+    expect(blank).toBe(legacyText);
+    const blankParsed = parseTransformsJson(blank);
+    expect(blankParsed.document?.request_body_raw ?? "").toBe("");
+    // 响应体直通键同样进 JSON 视图（保存期拒绝在两层后端，票 217 放开全局那条）。
+    const withResponseRaw = parseTransformsJson(
+      JSON.stringify({ response_body_raw: "response.body" }),
+    );
+    expect(withResponseRaw.document?.response_body_raw).toBe("response.body");
+    expect(
+      formatTransformsJson(withResponseRaw.document as UpstreamTransforms),
+    ).toContain('"response_body_raw"');
+  });
+
+  it("直通键不是改写段：不会变成两个新段或未知字段", () => {
+    // 派生陷阱（2026-12-20 核实）：两个直通键进了响应模型后必须排除在「改写段」之外。
+    expect(TRANSFORM_SECTIONS.map((meta) => meta.section)).toEqual([
+      "request_headers",
+      "request_body",
+      "response_headers",
+      "response_body",
+    ]);
+    const parsed = parseTransformsJson(JSON.stringify({ request_body_raw: "request.body" }));
+    expect(parsed.issues).toEqual([]);
+    expect(Array.isArray(parsed.document?.request_body_raw)).toBe(false);
+    expect(parsed.document?.request_body).toEqual([]);
+    // 非字符串的直通值按非法处理。
+    const bad = parseTransformsJson(JSON.stringify({ request_body_raw: ["x"] }));
+    expect(bad.document).toBeNull();
+    expect(bad.issues[0]?.message).toContain("字符串");
+  });
+
+  it("同一段的结构化行与直通文本同时非空：文档校验给出「该段只能二选一」并阻塞保存", () => {
+    const document: UpstreamTransforms = {
+      request_headers: [],
+      request_body: [bodyRule()],
+      response_headers: [],
+      response_body: [],
+      request_body_raw: rawExpression,
+    };
+    const issues = documentIssues(document);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.section).toBe("request_body");
+    expect(issues[0]?.message).toContain("该段只能二选一");
+    // 清空其一即恢复合法。
+    const fixed: UpstreamTransforms = { ...document, request_body: [] };
+    expect(documentIssues(fixed)).toEqual([]);
+  });
+
+  it("全局混用判定把直通文本算作无条件行", () => {
+    const conditional = {
+      request_body: [
+        {
+          op: "update" as const,
+          path: "max_tokens",
+          value: "777",
+          conditions: [{ field: "model", mode: "full" as const, value: "glm-5.3" }],
+        },
+      ],
+      request_headers: [],
+      response_headers: [],
+      response_body: [],
+    };
+    expect(globalRulesMixed({ ...conditional, request_body_raw: rawExpression })).toBe(true);
+    expect(globalRulesMixed({ ...conditional, request_body_raw: "" })).toBe(false);
+  });
+
+  it("契约行与编辑态文档往返携带直通键", () => {
+    const rows = { request_body_raw: rawExpression };
+    const document = documentFromRules(rows);
+    expect(document.request_body_raw).toBe(rawExpression);
+    expect(rulesFromDocument(document)?.request_body_raw).toBe(rawExpression);
+    // 全空收敛为 null（与结构化行同一口径）。
+    expect(rulesFromDocument(documentFromRules({ request_body_raw: "  " }))).toBeNull();
+  });
+
+  it("withoutBlankRules 保留非空直通文本并裁掉空白", () => {
+    const document: UpstreamTransforms = {
+      request_headers: [],
+      request_body: [],
+      response_headers: [],
+      response_body: [],
+      request_body_raw: "  request.body  ",
+      response_body_raw: "   ",
+    };
+    const filtered = withoutBlankRules(document);
+    expect(filtered.request_body_raw).toBe("request.body");
+    expect(filtered.response_body_raw ?? "").toBe("");
+  });
+
+  it("直通入口只给请求体段：头两段与响应体段都没有（票 211）", () => {
+    for (const level of ["upstream", "global"] as const) {
+      expect(rawPassthroughEnabled("request_headers", level)).toBe(false);
+      expect(rawPassthroughEnabled("response_headers", level)).toBe(false);
+      expect(rawPassthroughEnabled("request_body", level)).toBe(true);
+      expect(rawPassthroughEnabled("response_body", level)).toBe(false);
+    }
   });
 });

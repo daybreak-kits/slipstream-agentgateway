@@ -34,6 +34,22 @@ GLOBAL_MIX_MESSAGE = (
     "AG 1.8 的 llm.policies.transformations 是 untagged enum，条件行与无条件行只能二选一："
     "请把无条件行改到模型级改写动作（上游渠道 › 改写规则），这里只保留条件行"
 )
+#: 票 211 (ADR-067): the raw passthrough text rides the SAME body mount key the
+#: structured rows compile into, one per phase - which is exactly why a segment
+#: cannot hold both at once (the codec rejects the either/or violation; this
+#: ValueError is the render-layer backstop for directly-built IRs).
+RAW_SEGMENT_CONFLICT_MESSAGE = (
+    "该段只能二选一：结构化规则行与原始改写直通文本不能同段并存"
+    "（每个相位只有一个请求体挂载键，两者并存无法渲染）"
+)
+#: Preview/sample-replay semantics for the raw passthrough (票 211): the text is
+#: NOT evaluated by the preview or the sample replay (they only walk structured
+#: rows), but it does appear verbatim in the rendered product shown by preview.
+RAW_PASSTHROUGH_PREVIEW_NOTE = (
+    "原始改写直通段在预览与样例回放中不求值（这两处只走结构化路径），"
+    "但这段文本会原样出现在下发产物里；语法把关只有网关预检，"
+    "预检通过不等于运行时不报错"
+)
 
 
 def _cel_string(value: str) -> str:
@@ -269,19 +285,31 @@ def _segment_rules(spec: TransformsSpec, segment: str) -> tuple:
 
 
 def compile_transforms(spec: TransformsSpec) -> dict:
-    """Structured rules -> transformations dict; deterministic row-order emission."""
+    """Structured rules -> transformations dict; deterministic row-order emission.
+
+    票 211 (ADR-067): the raw passthrough expression for a body segment passes
+    through VERBATIM onto the phase's single body mount key
+    (requestTransformation.body / policies.transformations.request.body). A
+    segment holding both structured rows and raw text is a render-layer error
+    even though the codec already rejects it at save time.
+    """
     out: dict = {}
     for phase in ("request", "response"):
         bucket: dict = {}
         header_rules = _segment_rules(spec, phase + "_headers")
         body_rules = _segment_rules(spec, phase + "_body")
+        raw_body = getattr(spec, phase + "_body_raw")
+        if raw_body and body_rules:
+            raise ValueError(RAW_SEGMENT_CONFLICT_MESSAGE)
         unconditional_headers = tuple(r for r in header_rules if not r.conditions)
         unconditional_body = tuple(r for r in body_rules if not r.conditions)
         if unconditional_headers:
             bucket.update(
                 _merge_header_ops([_header_rule_ops(rule, phase) for rule in unconditional_headers])
             )
-        if unconditional_body:
+        if raw_body:
+            bucket["body"] = raw_body
+        elif unconditional_body:
             bucket["body"] = _body_expression(unconditional_body, phase)
         if bucket:
             out[phase] = bucket
@@ -318,6 +346,8 @@ def compile_warnings(spec: TransformsSpec) -> list[str]:
         for rule in _segment_rules(spec, segment):
             if segment == "response_body":
                 warnings.append(STREAM_NOTE + " [" + segment + " " + rule.path + "]")
+    if spec.request_body_raw or spec.response_body_raw:
+        warnings.append(RAW_PASSTHROUGH_PREVIEW_NOTE)
     if spec.request_params:
         warnings.append(PARAM_RUNTIME_NOTE)
     return warnings

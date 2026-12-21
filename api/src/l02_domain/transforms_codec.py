@@ -3,8 +3,12 @@
 Parses/validates the JSON storage form into IR types. AG nouns stay out: this
 module speaks the contract vocabulary (segments, ops, conditions); CEL emission
 happens in l03_adapters. Invariants enforced here: protected headers rejected
-loudly, unconditional fallback rows must come last per segment, and the verb
-vocabulary is the unified ADR-009 set for all four segments.
+loudly, unconditional fallback rows must come last per segment, the verb
+vocabulary is the unified ADR-009 set for all four segments, and (票 211,
+ADR-067) the segment-level either/or: a body segment is either structured rows
+or the raw passthrough expression, never both. The response-body raw key is
+rejected at save time with two wordings - the permanent one for the upstream
+drawer, a temporary one for the global block until 票 217 opens it.
 """
 
 from __future__ import annotations
@@ -35,6 +39,20 @@ BODY_INDEX_UNSUPPORTED = (
 SEGMENTS = ("request_headers", "request_body", "response_headers", "response_body")
 #: Non-segment storage key: per-model CEL overrides (llm.models[].transformation).
 PARAM_KEY = "request_params"
+#: Non-segment storage keys for the segment-level raw passthrough (票 211,
+#: ADR-067): the whole-body transformation expression written directly in the
+#: gateway's language. Top-level independent keys, same convention as the param
+#: expressions: omitted when empty so legacy documents stay byte-identical.
+REQUEST_BODY_RAW_KEY = "request_body_raw"
+RESPONSE_BODY_RAW_KEY = "response_body_raw"
+RAW_KEYS = (REQUEST_BODY_RAW_KEY, RESPONSE_BODY_RAW_KEY)
+#: Where the rules are being parsed: the upstream drawer (model-level) or the
+#: global rewrite rules block (llm.policies.transformations). The response-body
+#: raw key is rejected at both levels in 票 211 with two different wordings; the
+#: permanent one stays, the temporary one is deleted when 票 217 opens the global
+#: response-body passthrough.
+LEVEL_UPSTREAM = "upstream"
+LEVEL_GLOBAL = "global"
 #: agentgateway treats transformation keys as literal top-level payload fields;
 #: dotted or bracketed names silently create a new key instead of nesting.
 _PARAM_FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -222,23 +240,84 @@ def _parse_param_expressions(raw: object) -> tuple[ParamExpression, ...]:
     return tuple(rows)
 
 
-def parse_transforms(payload: dict) -> TransformsSpec:
-    """Validate the v2 storage form; raises AppError with readable reasons."""
-    unknown = [key for key in payload if key not in SEGMENTS + (PARAM_KEY,)]
+def _parse_raw_expression(key: str, payload: dict) -> str:
+    """One raw passthrough key: a whole-segment expression string, blank = unset.
+
+    The platform does no expression parsing (there is no CEL parser here on
+    purpose): syntax is gated by the gateway precheck, semantics by the runtime.
+    """
+    raw = payload.get(key)
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"{key} 必须是字符串：整段变换表达式原文（不是结构化行数组）",
+            details={"key": key},
+        )
+    return raw.strip()
+
+
+def _reject_response_body_raw(level: str) -> None:
+    """票 211：响应体直通两层都拒，两句文案分开（ADR-067 口径修订）。"""
+    if level == LEVEL_GLOBAL:
+        # 票 211 的临时拒绝：票 217 接上全局级时把这一段整段删掉。
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "响应体直通暂不接受保存，界面开关未接入",
+            details={"key": RESPONSE_BODY_RAW_KEY},
+        )
+    raise AppError(
+        ErrorCode.VALIDATION_ERROR,
+        "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效",
+        details={"key": RESPONSE_BODY_RAW_KEY},
+    )
+
+
+def parse_transforms(payload: dict, *, level: str = LEVEL_UPSTREAM) -> TransformsSpec:
+    """Validate the v2 storage form; raises AppError with readable reasons.
+
+    ``level`` selects the saving surface: the upstream drawer (model-level,
+    default) or the global rewrite rules block. The segment-level either/or
+    (structured rows vs raw passthrough text) is enforced here for both.
+    """
+    unknown = [key for key in payload if key not in SEGMENTS + (PARAM_KEY,) + RAW_KEYS]
     if unknown:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
             f"未知的规则段 {unknown}（可选 {list(SEGMENTS)}）",
             details={"unknown": unknown, "known": list(SEGMENTS)},
         )
+    request_body_raw = _parse_raw_expression(REQUEST_BODY_RAW_KEY, payload)
+    response_body_raw = _parse_raw_expression(RESPONSE_BODY_RAW_KEY, payload)
+    if response_body_raw:
+        _reject_response_body_raw(level)
+    request_body = parse_body_rules("request_body", payload.get("request_body", []))
+    response_body = parse_body_rules("response_body", payload.get("response_body", []))
+    if request_body_raw and request_body:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "request_body 该段只能二选一：结构化规则行与原始改写直通文本同时非空；"
+            "请清空其一（直通文本是整段请求体表达式，不能与结构化行叠加）",
+            details={"segment": "request_body"},
+        )
+    if response_body_raw and response_body:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "response_body 该段只能二选一：结构化规则行与原始改写直通文本同时非空；"
+            "请清空其一（直通文本是整段响应体表达式，不能与结构化行叠加）",
+            details={"segment": "response_body"},
+        )
     spec = TransformsSpec(
         request_headers=parse_header_rules("request_headers", payload.get("request_headers", [])),
         response_headers=parse_header_rules(
             "response_headers", payload.get("response_headers", [])
         ),
-        request_body=parse_body_rules("request_body", payload.get("request_body", [])),
-        response_body=parse_body_rules("response_body", payload.get("response_body", [])),
+        request_body=request_body,
+        response_body=response_body,
         request_params=_parse_param_expressions(payload.get(PARAM_KEY)),
+        request_body_raw=request_body_raw,
+        response_body_raw=response_body_raw,
     )
     empty = not any(
         (
@@ -247,6 +326,8 @@ def parse_transforms(payload: dict) -> TransformsSpec:
             spec.response_headers,
             spec.response_body,
             spec.request_params,
+            spec.request_body_raw,
+            spec.response_body_raw,
         )
     )
     return TransformsSpec() if empty else spec
@@ -300,4 +381,9 @@ def transforms_to_json(spec: TransformsSpec | None) -> str:
         payload[PARAM_KEY] = [
             {"field": row.field, "expression": row.expression} for row in spec.request_params
         ]
+    # Same convention for the raw passthrough keys: omitted when empty.
+    if spec.request_body_raw:
+        payload[REQUEST_BODY_RAW_KEY] = spec.request_body_raw
+    if spec.response_body_raw:
+        payload[RESPONSE_BODY_RAW_KEY] = spec.response_body_raw
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

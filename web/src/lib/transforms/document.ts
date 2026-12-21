@@ -7,6 +7,8 @@
  * canonical wire 字段（与后端 transforms_codec.py 对齐）：
  * - 头规则：op / name / value / source_name / target_name / regex / replacement / conditions
  * - 体规则：op / path / value / source_path / target_path / regex / replacement / conditions
+ * - 直通键（票 211）：request_body_raw / response_body_raw，顶层独立键，值为整段表达式；
+ *   空则不写键（与后端同口径），同段与结构化行二选一。
  * 注意后端 copy 的源/目标字段在头与体上不同名；旧前端把头 copy 写成 source_path、
  * 体 copy 只写 path，后端要么 422 要么编译成空目标，这里统一收敛到 canonical 形状。
  */
@@ -146,6 +148,34 @@ export function isBlankRule(rule: Partial<TransformRule> | null | undefined): bo
   return RULE_TEXT_FIELDS.every((field) => String(rule[field] ?? "").trim() === "");
 }
 
+/** 票 211：直通段的段名 → 顶层独立键；请求体段是第一个用例，响应体段由票 217 接上。 */
+export const RAW_PASSTHROUGH_KEYS = {
+  request_body: "request_body_raw",
+  response_body: "response_body_raw",
+} as const satisfies Record<string, "request_body_raw" | "response_body_raw">;
+
+/**
+ * 段级二选一的入口判定（票 211）：直通开关只出现在允许的段上。
+ * 头两段永不直通（保护头拦截因此天然成立）；响应体段在本票两层都拒（票 217 放开全局）。
+ */
+export function rawPassthroughEnabled(
+  section: TransformSection,
+  level: "upstream" | "global",
+): boolean {
+  if (section !== "request_body") return false;
+  return level === "upstream" || level === "global";
+}
+
+/** 直通文本是否已配置（空白视为未配置，与后端「空则不写键」同口径）。 */
+export function rawPassthroughText(
+  document: UpstreamTransforms,
+  section: TransformSection,
+): string {
+  if (section === "request_body") return String(document.request_body_raw ?? "").trim();
+  if (section === "response_body") return String(document.response_body_raw ?? "").trim();
+  return "";
+}
+
 /** 预览/保存前按段过滤空白占位行；不改动传入的文档。 */
 export function withoutBlankRules(document: UpstreamTransforms): UpstreamTransforms {
   const next = {} as UpstreamTransforms;
@@ -153,6 +183,10 @@ export function withoutBlankRules(document: UpstreamTransforms): UpstreamTransfo
     next[meta.section] = (document[meta.section] ?? []).filter((rule) => !isBlankRule(rule));
   }
   next.request_params = (document.request_params ?? []).filter((row) => !isBlankParamRow(row));
+  for (const section of ["request_body", "response_body"] as const) {
+    const text = rawPassthroughText(document, section);
+    if (text) next[RAW_PASSTHROUGH_KEYS[section]] = text;
+  }
   return next;
 }
 
@@ -246,13 +280,24 @@ export function documentFromRules(raw: GlobalRulesConfig | null | undefined): Up
       })),
     }));
   }
+  // 票 211：直通文本与结构化行走同一份文档（JSON 视图与可视化都读写它）。
+  for (const section of ["request_body", "response_body"] as const) {
+    const key = RAW_PASSTHROUGH_KEYS[section];
+    const value = String(raw?.[key] ?? "").trim();
+    if (value) document[key] = value;
+  }
   return document;
 }
 
 /** 编辑态文档 → 契约行：丢弃空白占位行，只带上当前动作用到的字段。 */
 export function rulesFromDocument(document: UpstreamTransforms): GlobalRulesConfig | null {
   const normalized = withoutBlankRules(document);
-  if (TRANSFORM_SECTIONS.every((meta) => normalized[meta.section].length === 0)) return null;
+  if (
+    TRANSFORM_SECTIONS.every((meta) => normalized[meta.section].length === 0) &&
+    !hasRawPassthrough(normalized)
+  ) {
+    return null;
+  }
   const payload: GlobalRulesConfig = {};
   for (const meta of TRANSFORM_SECTIONS) {
     payload[meta.section] = normalized[meta.section].map((rule) => {
@@ -278,6 +323,10 @@ export function rulesFromDocument(document: UpstreamTransforms): GlobalRulesConf
       }
       return row;
     });
+  }
+  for (const section of ["request_body", "response_body"] as const) {
+    const text = rawPassthroughText(normalized, section);
+    if (text) payload[RAW_PASSTHROUGH_KEYS[section]] = text;
   }
   return payload;
 }
@@ -342,9 +391,18 @@ export function hasUnconditionalRows(document: UpstreamTransforms): boolean {
   );
 }
 
-/** 全局改写规则混用条件行与无条件行：AG 1.7 的 llm.policies.transformations 是 untagged enum，只能二选一。 */
+/** 是否配了直通文本（票 211）：直通文本占着该相位的 body 挂载键，算无条件行。 */
+export function hasRawPassthrough(document: UpstreamTransforms): boolean {
+  return (
+    rawPassthroughText(document, "request_body") !== "" ||
+    rawPassthroughText(document, "response_body") !== ""
+  );
+}
+
+/** 全局改写规则混用条件行与无条件行：AG 1.7 的 llm.policies.transformations 是 untagged enum，只能二选一。
+ * 票 211：直通文本占同一相位的 body 挂载键，与条件行同块即混用（沿用这一条判据）。 */
 export function globalRulesMixed(document: UpstreamTransforms): boolean {
-  return hasConditionalRows(document) && hasUnconditionalRows(document);
+  return hasConditionalRows(document) && (hasUnconditionalRows(document) || hasRawPassthrough(document));
 }
 
 export interface TransformIssue {
@@ -367,6 +425,17 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
         if (message) issues.push({ section: meta.section, index, message });
       });
     });
+    // 票 211：同一段的结构化行与直通文本同时非空，保存会被后端拒；前端同规则先行拦下。
+    const raw = rawPassthroughText(document, meta.section);
+    const structuredRows = (document[meta.section] ?? []).filter((rule) => !isBlankRule(rule));
+    if (raw !== "" && structuredRows.length > 0) {
+      issues.push({
+        section: meta.section,
+        message:
+          "该段只能二选一：结构化规则行与原始改写直通文本同时非空；清空其一后再保存" +
+          "（直通文本是整段表达式，不能与结构化行叠加）",
+      });
+    }
   }
   const seen = new Set<string>();
   (document.request_params ?? []).forEach((row) => {
@@ -387,6 +456,8 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
 
 const SEGMENT_KEYS = TRANSFORM_SECTIONS.map((meta) => meta.section);
 const PARAM_KEY = "request_params";
+/** 票 211：两个直通键在 JSON 视图有承载位（顶层独立键，不是段、不是未知字段）。 */
+const RAW_KEY_SET = new Set<string>(Object.values(RAW_PASSTHROUGH_KEYS));
 const PARAM_ROW_KEYS = new Set(["field", "expression"]);
 
 const HEADER_RULE_KEYS = new Set([
@@ -602,7 +673,7 @@ export function parseTransformsJson(text: string): ParseTransformsResult {
     return { document: null, issues: [{ message: "JSON 顶层必须是对象" }] };
   }
   for (const key of Object.keys(parsed)) {
-    if (key !== PARAM_KEY && !(SEGMENT_KEYS as readonly string[]).includes(key)) {
+    if (key !== PARAM_KEY && !(SEGMENT_KEYS as readonly string[]).includes(key) && !RAW_KEY_SET.has(key)) {
       sink.push("未知字段：" + key);
     }
   }
@@ -626,6 +697,18 @@ export function parseTransformsJson(text: string): ParseTransformsResult {
     document[meta.section] = rules;
   }
   document.request_params = parseParams(parsed[PARAM_KEY], sink);
+  // 直通键：值必须是字符串；空白视为未配置（与后端「空则不写键」同口径）。
+  for (const section of ["request_body", "response_body"] as const) {
+    const key = RAW_PASSTHROUGH_KEYS[section];
+    const value = parsed[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string") {
+      sink.push(key + " 必须是字符串：整段变换表达式原文（不是结构化行数组）", section);
+      continue;
+    }
+    const text = value.trim();
+    if (text) document[key] = text;
+  }
   return issues.length > 0 ? { document: null, issues } : { document, issues };
 }
 
@@ -666,5 +749,10 @@ export function formatTransformsJson(document: UpstreamTransforms): string {
   }));
   // 与后端 transforms_to_json 同口径：没有参数表达式时不写这个键，旧文档字节不变。
   if (params.length > 0) payload[PARAM_KEY] = params;
+  // 直通键同口径：空则不写键；非空时输出整段表达式原文。
+  for (const section of ["request_body", "response_body"] as const) {
+    const text = rawPassthroughText(normalized, section);
+    if (text) payload[RAW_PASSTHROUGH_KEYS[section]] = text;
+  }
   return JSON.stringify(payload, null, 2);
 }

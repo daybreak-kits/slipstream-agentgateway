@@ -128,6 +128,14 @@ class TransformsSpec:
     #: Per-model CEL entries; not a rewrite segment, so they never participate
     #: in the conditional/fallback ordering rules.
     request_params: tuple[ParamExpression, ...] = ()
+    #: Segment-level raw passthrough (票 211, ADR-067): the whole-body expression
+    #: a user writes directly in gateway transformation syntax. One segment is
+    #: EITHER structured rows OR this raw text - never both (codec enforces the
+    #: either/or; the compiler mounts it verbatim on the phase's body key).
+    #: Empty means "not configured": the storage key is omitted so documents
+    #: written before this field stay byte-identical after a read-modify-write.
+    request_body_raw: str = ""
+    response_body_raw: str = ""
 
 
 @dataclass(frozen=True, slots=True)

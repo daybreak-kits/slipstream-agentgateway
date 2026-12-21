@@ -123,7 +123,10 @@ RETRY_NOTE = (
 TRANSFORMS_NOTE = (
     "request transforms mount on llm.models[].requestTransformation; response "
     "header rules on llm.models[].responseHeaders; only the global "
-    "llm.policies.transformations surface carries conditional rows"
+    "llm.policies.transformations surface carries conditional rows. Raw "
+    "request-body passthrough (票 211, ADR-067) rides requestTransformation.body "
+    "verbatim - one body mount key per phase, structured rows and raw text are "
+    "either/or per segment"
 )
 
 
@@ -226,8 +229,11 @@ def _model_transforms(upstream) -> tuple[dict, dict, dict]:
     request = compiled.get("request") or {}
     response = compiled.get("response") or {}
     if "body" in response:
+        # Covers both carriers of a response-body entry: structured rows and the
+        # raw passthrough text (票 211). The codec rejects the raw key at the
+        # upstream save gate, so this is the render-layer backstop.
         raise ValueError(
-            "AG 1.7 的 llm.models[].responseHeaders 不能表达 response_body 规则"
+            "AG 1.7 的 llm.models[].responseHeaders 不能表达 response_body 规则或响应体直通"
             f"（上游 {upstream.id}）；请移到 {GLOBAL_ENTRY_PATH}"
             "（llm.policies.transformations）"
         )

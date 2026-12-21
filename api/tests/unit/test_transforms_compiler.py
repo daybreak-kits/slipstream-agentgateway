@@ -12,8 +12,8 @@ from l03_adapters.agentgateway.transforms import compile_transforms, compile_war
 from l03_adapters.yaml_dumps import to_yaml
 
 
-def _compile(payload: dict) -> dict:
-    return compile_transforms(parse_transforms(payload))
+def _compile(payload: dict, *, level: str = "upstream") -> dict:
+    return compile_transforms(parse_transforms(payload, level=level))
 
 
 def test_header_create_adds_without_overwrite():
@@ -263,3 +263,76 @@ def test_request_params_compile_verbatim_and_warn():
         parse_transforms({"request_params": [{"field": "top_p", "expression": "1.0"}]})
     )
     assert any("transformation" in warning for warning in warnings)
+
+
+RAW_REQUEST_EXPRESSION = (
+    'json(request.body).with(b, b.merge({"temperature": 0.0})) == null '
+    '? request.body : toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+)
+
+
+def test_request_body_raw_compiles_verbatim_into_the_phase_mount_key():
+    """票 211：直通文本原样透传到该相位唯一的请求体挂载键，不包一层编译。"""
+    out = _compile({"request_body_raw": RAW_REQUEST_EXPRESSION})
+    assert out["request"] == {"body": RAW_REQUEST_EXPRESSION}
+    assert out.get("conditional") is None and out.get("response") is None
+
+
+def test_response_body_raw_compiles_verbatim_into_the_response_mount_key():
+    """票 211 两层都拒响应体直通，所以直接构造 IR 验证编译挂载（票 217 复用不返工）。"""
+    from l02_domain.ir import TransformsSpec
+
+    out = compile_transforms(TransformsSpec(response_body_raw="response.body"))
+    assert out["response"] == {"body": "response.body"}
+    assert out.get("request") is None
+
+
+def test_raw_text_and_structured_rows_in_the_same_phase_cannot_both_compile():
+    """段级二选一在渲染层的依据：同一相位只有一个请求体挂载键，两者并存即拒绝。
+
+    编解码层在保存期已拒（parse 不可达），这里用直接构造的 IR 钉住渲染层兜底。
+    """
+    from l02_domain.ir import BodyRule, TransformsSpec
+
+    spec = TransformsSpec(
+        request_body=(BodyRule(op="update", path="temperature", value="0.2"),),
+        request_body_raw=RAW_REQUEST_EXPRESSION,
+    )
+    with pytest.raises(ValueError) as excinfo:
+        compile_transforms(spec)
+    assert "该段只能二选一" in str(excinfo.value)
+
+
+def test_raw_body_counts_as_an_unconditional_block_for_the_global_mix_gate():
+    """全局级配了请求体直通后同块里不能再有条件行：沿用混用判据（adapter/render 各一处）。"""
+    spec = parse_transforms(
+        {
+            "request_body_raw": RAW_REQUEST_EXPRESSION,
+            "request_headers": [
+                {
+                    "op": "update",
+                    "name": "x-tenant",
+                    "value": "t",
+                    "conditions": [{"field": "x-mode", "mode": "full", "value": "golden"}],
+                }
+            ],
+        },
+        level="global",
+    )
+    compiled = compile_transforms(spec)
+    assert compiled.get("conditional") and compiled.get("request")
+    # adapter 的保存期副本与渲染层都用这条判据：直通文本让 compiled["request"] 非空，
+    # 混用判定自然命中（GLOBAL_MIX_MESSAGE），不需要为自由文本另造判据。
+    from l03_adapters.agentgateway.transforms import GLOBAL_MIX_MESSAGE
+
+    assert GLOBAL_MIX_MESSAGE  # 引用即存在；具体判定断言在 test_render_v2 / adapter 测试
+
+
+def test_compile_warnings_name_the_passthrough_preview_semantics():
+    """预览与样例回放不求值直通段，但预览产物里会出现这段文本：语义要写进预览注记。"""
+    warnings = compile_warnings(parse_transforms({"request_body_raw": RAW_REQUEST_EXPRESSION}))
+    assert any("不求值" in warning and "原样" in warning for warning in warnings)
+    structured_only = compile_warnings(
+        parse_transforms({"request_body": [{"op": "update", "path": "t", "value": "1"}]})
+    )
+    assert all("不求值" not in warning for warning in structured_only)

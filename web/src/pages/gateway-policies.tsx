@@ -22,6 +22,7 @@ import { RequiredFieldsNote } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
+import { ApiError } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import { SaveFeedback, announceSaveFailed, useSaveFeedback } from "@/lib/save-feedback";
@@ -185,6 +186,9 @@ export function GatewayPoliciesPage() {
   });
   const saving = save.isPending;
   const busy = validating || saving;
+  // 票 211：保存（预检/下发）失败的原因行进全局改写规则段卡，不只留在通知里。
+  const saveErrorLines =
+    save.isError && save.error instanceof ApiError ? save.error.errorLines() : [];
 
   const saveAll = () => {
     if (save.isPending) return;
@@ -296,6 +300,7 @@ export function GatewayPoliciesPage() {
             onDraftChange={setPolicyDraft}
             canWrite={canWrite}
             dirtyCount={dirtyPolicies}
+            saveErrorLines={saveErrorLines}
           />
         </div>
         <div className={tab === "guardrails" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>

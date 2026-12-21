@@ -427,9 +427,9 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 | POST | /api/v1/upstreams/{id}/discover-models | upstreams:write | **模型拉取**：拉取候选模型清单，不自动建记录；响应同样带协议探测三字段 |
 | POST | /api/v1/upstreams/{id}/import-models | upstreams:write | body {names, model_type}，创建缺失的上游模型 |
 | PATCH | /api/v1/upstreams/batch | upstreams:write | body {ids, action: enable\|disable\|delete}；逐项处理，被引用的删除单独失败 |
-| GET | /api/v1/upstreams/{id}/transforms | transforms:read | 返回 `{upstream_id, transforms}`，transforms 为 4 段规则或 `null` |
-| PUT | /api/v1/upstreams/{id}/transforms | transforms:write | 整体替换 4 段规则 |
-| POST | /api/v1/upstreams/{id}/transforms/preview | transforms:read | body 为 4 段完整规则（本段用草稿覆盖）→ `{upstream_id, before, after, skipped, notes}`；不落库 |
+| GET | /api/v1/upstreams/{id}/transforms | transforms:read | 返回 `{upstream_id, transforms}`，transforms 为 4 段规则（另含参数表达式 `request_params` 与两个直通键 `request_body_raw` / `response_body_raw`，空则不出现该键）或 `null` |
+| PUT | /api/v1/upstreams/{id}/transforms | transforms:write | 整体替换 4 段规则；同段结构化行与直通文本同时非空 422「该段只能二选一」，出现 `response_body_raw` 即 422（响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效） |
+| POST | /api/v1/upstreams/{id}/transforms/preview | transforms:read | body 为 4 段完整规则（另含直通键；本段用草稿覆盖）→ `{upstream_id, before, after, skipped, notes}`；直通段不求值但 `after` 里原样出现这段文本；不落库 |
 | POST | /api/v1/upstreams/{id}/transforms/sample | transforms:read | **样例回放**：body `{transforms, request:{headers, body}, response:{headers, body}}`（`extra=forbid`，body 任意 JSON）→ `{upstream_id, before, after, diff}`；`diff` 为 `{segment, kind, path, op, before, after}` 字段级差异。用同一 codec 在内存中应用当前草稿规则，不访问上游、不落库、不写审计 |
 
 权限对照（易写错，ticket 17 核对）：`test-connection`、`keys/test`、`discover-models`、`import-models`、上游 `batch` 都是 `upstreams:write`；逐模型 `models/probe` 是 `upstream_models:write`（权限注册表注释里的 `model_write` 即该键，ticket 05）；`transforms` 为 `transforms:read` / `transforms:write`；上游密钥 CRUD 为 `upstreams:write`。
@@ -455,7 +455,10 @@ AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 
 
 - `body` 路径**不设白名单**，含 `model` / `stream` 在内都可改，风险由管理员承担（W2）；
 - 系统默认动作只有两条响应头 `delete`（`server`、`x-powered-by`），不再注入 `response.code < 400`
-  的响应体默认条件（W1）。
+  的响应体默认条件（W1）；
+- 请求体段可整体切到「原始改写直通」（票 211，ADR-067）：`request_body_raw` 是整段表达式
+  （空则不写该键），与该段结构化行二选一；平台只做 JSON 结构校验，语法由网关预检把关；
+  头两段不提供直通，响应体直通键两层都拒（票 217 放开全局那条）。
 
 ### 3.3 模型三层
 | 方法 | 路径 | 权限 | 说明 |

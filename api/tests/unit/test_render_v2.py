@@ -701,6 +701,122 @@ def test_model_level_conditional_or_response_body_transform_raises():
         render_config(ir, 3600)
 
 
+RAW_REQUEST_EXPRESSION = (
+    'json(request.body).with(b, b.merge({"temperature": 0.0})) == null '
+    '? request.body : toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+)
+
+
+def test_request_body_raw_mounts_verbatim_on_request_transformation():
+    """票 211：上游级请求体直通原样挂到 llm.models[].requestTransformation.body。"""
+    ir = _ir(
+        upstreams=(
+            UpstreamSpec(
+                id="ups_a",
+                base_url="https://api.example.com/v1",
+                api_style="openai_chat",
+                key_file="keys/ups_a.key",
+                transforms=TransformsSpec(request_body_raw=RAW_REQUEST_EXPRESSION),
+            ),
+        )
+    )
+    cfg = render_config(ir, 3600)
+    for model in cfg["llm"]["models"]:
+        assert model["requestTransformation"] == {"body": RAW_REQUEST_EXPRESSION}
+
+
+def test_upstream_response_body_raw_is_rejected_at_render_time():
+    """上游级响应体直通无处挂载（responseHeaders 没有 body）：渲染层大声拒绝。"""
+    ir = _ir(
+        upstreams=(
+            UpstreamSpec(
+                id="ups_a",
+                base_url="https://api.example.com/v1",
+                api_style="openai_chat",
+                key_file="keys/ups_a.key",
+                transforms=TransformsSpec(response_body_raw="response.body"),
+            ),
+        )
+    )
+    with pytest.raises(ValueError, match="response_body"):
+        render_config(ir, 3600)
+
+
+def test_global_request_body_raw_mounts_on_the_policy_transformations_block():
+    """全局级请求体直通挂到 llm.policies.transformations.request.body（同一条通路）。"""
+    ir = _ir(
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(request_body_raw=RAW_REQUEST_EXPRESSION)
+        )
+    )
+    cfg = render_config(ir, 3600)
+    transformations = cfg["llm"]["policies"]["transformations"]
+    assert transformations["request"] == {"body": RAW_REQUEST_EXPRESSION}
+    assert "conditional" not in transformations
+
+
+def test_global_response_body_raw_render_is_pinned_for_ticket_217():
+    """票 217 复用同一条通路：渲染层已支持响应体直通（保存期放开由 217 负责）。"""
+    ir = _ir(
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(response_body_raw="response.body")
+        )
+    )
+    cfg = render_config(ir, 3600)
+    transformations = cfg["llm"]["policies"]["transformations"]
+    assert transformations["response"] == {"body": "response.body"}
+
+
+def test_global_raw_body_with_conditional_rows_hits_the_existing_mix_gate():
+    """全局级配了请求体直通后同块里就不能再有条件行：沿用混用判据（渲染层）。"""
+    from l02_domain.ir import HeaderRule, RewriteCondition
+    from l03_adapters.agentgateway.transforms import GLOBAL_MIX_MESSAGE
+
+    ir = _ir(
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(
+                request_body_raw=RAW_REQUEST_EXPRESSION,
+                request_headers=(
+                    HeaderRule(
+                        op="update",
+                        name="x-tenant",
+                        value="t",
+                        conditions=(RewriteCondition(field="x-mode", mode="full", value="g"),),
+                    ),
+                ),
+            )
+        )
+    )
+    with pytest.raises(ValueError) as excinfo:
+        render_config(ir, 3600)
+    assert GLOBAL_MIX_MESSAGE in str(excinfo.value)
+
+
+def test_adapter_validate_reports_the_global_raw_body_mix():
+    """保存期副本（adapter.validate）：直通文本算「无条件行」，混用即报。"""
+    from l02_domain.ir import HeaderRule, RewriteCondition
+
+    adapter = AgentgatewayAdapter(config_dir="unused")
+    ir = _ir(
+        policies=PoliciesSpec(
+            global_transformations=TransformsSpec(
+                request_body_raw=RAW_REQUEST_EXPRESSION,
+                request_headers=(
+                    HeaderRule(
+                        op="update",
+                        name="x-tenant",
+                        value="t",
+                        conditions=(RewriteCondition(field="x-mode", mode="full", value="g"),),
+                    ),
+                ),
+            )
+        )
+    )
+    result = adapter.validate(ir)
+    assert not result.ok
+    assert any("二选一" in error for error in result.errors)
+
+
 def test_adapter_validate_accepts_route_retry_and_warns_max_buffer():
     """M3: route-level retry/health are supported; attempts=1 gets an E16 warning."""
     adapter = AgentgatewayAdapter(config_dir="unused")

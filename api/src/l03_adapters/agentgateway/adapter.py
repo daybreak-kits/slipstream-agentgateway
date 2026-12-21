@@ -115,8 +115,9 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
             )
         if "body" in (compiled.get("response") or {}):
             errors.append(
-                f"上游 {upstream.id} 的 response_body 规则无法放在 llm.models[].responseHeaders；"
-                f"请改配 {GLOBAL_ENTRY_PATH}（llm.policies.transformations）"
+                f"上游 {upstream.id} 的 response_body 规则或响应体直通无法放在 "
+                f"llm.models[].responseHeaders；请改配 {GLOBAL_ENTRY_PATH}"
+                "（llm.policies.transformations）"
             )
     if ir.policies.global_transformations is not None:
         compiled = compile_transforms(ir.policies.global_transformations)

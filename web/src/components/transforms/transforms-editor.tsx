@@ -35,6 +35,8 @@ import {
   isProtectedHeader,
   paramValidation,
   parseTransformsJson,
+  rawPassthroughEnabled,
+  rawPassthroughText,
   ruleValidation,
   transformOpLabel,
   withoutBlankRules,
@@ -118,6 +120,35 @@ interface SectionEditorProps {
   config: TransformSectionMeta;
   rules: TransformRule[];
   onChange: (rules: TransformRule[]) => void;
+  /** 段级二选一（票 211）：本段当前的直通文本（空白＝未配置）。 */
+  rawText: string;
+  onRawTextChange: (text: string) => void;
+  /** 编辑层级：上游详情页（模型级）或网关策略的全局改写规则。 */
+  level: "upstream" | "global";
+  /** 预检或下发失败的原因（基座网关校验器原文）：显示在段卡上，不只留在通知里。 */
+  applyErrors?: readonly string[];
+}
+
+/** 直通段的常驻静态文字（票 211）：期望形状、失去保护清单与预览语义，一次写全。 */
+function RawPassthroughNotes({ config }: { config: TransformSectionMeta }) {
+  return (
+    <div className="space-y-1 text-2xs text-faint" data-slot="transforms-raw-passthrough-notes">
+      <p>
+        期望形状：整段{config.title.replace(/改写$/, "")}表达式，不是字段片段；表达式求值的结果就是发给上游的整段正文。
+        直通文本由您直接写基座网关的变换文本：用户平台只做 JSON
+        结构校验，表达式语法由下发前的网关预检把关，语义由运行时兜底。
+      </p>
+      <p>
+        切到原始改写直通后，本段不再受这些平台校验保护：动作词表与条件比较的枚举校验、动作路径的数组下标拦截、
+        无条件行末位的顺序校验、预览与样例回放的逐行模拟。
+      </p>
+      <p>
+        保护头拦截不受影响：请求头与响应头两段不提供直通，仍只走结构化规则。
+        预检通过不等于运行时不报错：变换表达式在运行时才由基座网关求值；
+        预览与样例回放不求值直通段，但这段文本会原样出现在预览产物与下发配置里。
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -206,11 +237,29 @@ function ParamExpressionsEditor({
   );
 }
 
-function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
+function SectionEditor({
+  config,
+  rules,
+  onChange,
+  rawText,
+  onRawTextChange,
+  level,
+  applyErrors = [],
+}: SectionEditorProps) {
   const kind = config.kind;
   const [renameSrc, setRenameSrc] = useState("");
   const [renameDst, setRenameDst] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  // 段级二选一（票 211）：切换组是本地视图状态；直通文本是否非空才是文档事实。
+  const rawEnabled = rawPassthroughEnabled(config.section, level);
+  const [rawMode, setRawMode] = useState(rawText.trim() !== "");
+  const hasStructuredRows = rules.some((rule) => !isBlankRule(rule));
+  const conflict = rawText.trim() !== "" && hasStructuredRows;
+  // 上游详情页不接受响应体直通（保存期拒绝在编解码校验层）：段卡写明生效位置。
+  const responseBodyNotice =
+    level === "upstream" && config.section === "response_body"
+      ? "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效"
+      : null;
 
   const update = (index: number, patch: Partial<TransformRule>) => {
     onChange(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
@@ -301,17 +350,81 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
         <CardTitle>
           {config.title}
           <span className="tnum ml-2 text-2xs font-normal text-faint">
-            {String(rules.length)} 行
+            {rules.length} 行
             {invalidCount > 0 ? " · " + String(invalidCount) + " 行无效" : ""}
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {applyErrors.length > 0 && (
+          <Alert variant="danger" data-slot="transforms-segment-apply-errors">
+            <AlertDescription>
+              <p className="font-medium">
+                基座网关没有接受这次保存（预检或下发失败，未写入任何文件，旧配置继续服务）。按行修正后重新保存：
+              </p>
+              <ul className="mt-1 space-y-0.5 font-mono text-2xs">
+                {applyErrors.map((line, index) => (
+                  <li key={index} className="break-all">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         {config.fixedNotice && (
           <div className="rounded-md bg-warning-soft px-3 py-2 text-2xs text-warning-text">
             {config.fixedNotice}
           </div>
         )}
+        {responseBodyNotice && (
+          <div className="rounded-md bg-surface-2/60 px-3 py-2 text-2xs text-body">
+            {responseBodyNotice}
+          </div>
+        )}
+        {rawEnabled && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup
+              type="single"
+              variant="secondary"
+              size="sm"
+              value={rawMode ? "raw" : "structured"}
+              onValueChange={(next) => {
+                if (next === "raw" || next === "structured") setRawMode(next === "raw");
+              }}
+              aria-label={config.title + "的编辑方式"}
+            >
+              <ToggleGroupItem value="structured">结构化规则</ToggleGroupItem>
+              <ToggleGroupItem value="raw">原始改写直通</ToggleGroupItem>
+            </ToggleGroup>
+            <span className="text-2xs text-faint">
+              同一段二选一：结构化规则行与原始改写直通文本不能同时保存。
+            </span>
+          </div>
+        )}
+        {conflict && (
+          <Alert variant="danger" data-slot="transforms-segment-conflict">
+            <AlertDescription>
+              该段只能二选一：结构化规则行与原始改写直通文本同时非空，保存会被拒绝。
+              清空直通文本或删除本段的结构化规则行后重试。
+            </AlertDescription>
+          </Alert>
+        )}
+        {rawMode && rawEnabled ? (
+          <div className="space-y-2" data-slot="transforms-raw-passthrough">
+            <Textarea
+              aria-label={config.title + "的原始改写直通文本"}
+              spellCheck={false}
+              rows={8}
+              value={rawText}
+              placeholder='例：toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+              onChange={(event) => onRawTextChange(event.target.value)}
+              className="font-mono text-2xs"
+            />
+            <RawPassthroughNotes config={config} />
+          </div>
+        ) : (
+          <>
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-surface-2/50 p-2">
           <span className="text-2xs text-faint">重命名（生成 copy + delete 两行）：</span>
           <Input
@@ -687,6 +800,8 @@ function SectionEditor({ config, rules, onChange }: SectionEditorProps) {
             空白占位行不参与预览/保存校验；同段顺序即生效顺序，无条件行必须排在末位。
           </span>
         </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );
@@ -770,6 +885,9 @@ export function TransformsDocumentEditor({
   disabled = false,
   onBlockingIssuesChange,
   upstreamModelCount,
+  level = "upstream",
+  initialSection,
+  applyErrors = [],
 }: {
   value: UpstreamTransforms;
   onChange: (next: UpstreamTransforms) => void;
@@ -779,14 +897,22 @@ export function TransformsDocumentEditor({
   onBlockingIssuesChange?: (count: number) => void;
   /** 上游渠道已登记的模型数（只有上游编辑器知道；全局规则卡不传）。 */
   upstreamModelCount?: number;
+  /** 编辑层级（票 211）：决定直通入口与段卡说明（上游详情页不接受响应体直通）。 */
+  level?: "upstream" | "global";
+  /** 初始展开的段（界面门禁与调用方用）；缺省第一个段。 */
+  initialSection?: TransformSection;
+  /** 预检或下发失败的原因（校验器原文）：显示在当前段卡上。 */
+  applyErrors?: readonly string[];
 }) {
-  const [activeSection, setActiveSection] = useState<TransformSection>("request_headers");
+  const [activeSection, setActiveSection] = useState<TransformSection>(
+    initialSection ?? "request_headers",
+  );
   const [view, setView] = useState<"visual" | "json">("visual");
   const [jsonText, setJsonText] = useState("");
   const [jsonIssues, setJsonIssues] = useState<TransformIssue[]>([]);
 
   const issues = useMemo(() => documentIssues(value), [value]);
-  // 四段改写与参数表达式都按 `llm.models[]` 条目扇出：渠道没有模型时整个文档
+  // 四段改写、参数表达式与直通文本都按 `llm.models[]` 条目扇出：渠道没有模型时整个文档
   // 渲染不出内容，网关的 --validate-only 也就查不出其中的 CEL 错误。
   const configured = useMemo(() => {
     const filtered = withoutBlankRules(value);
@@ -795,7 +921,9 @@ export function TransformsDocumentEditor({
         filtered.request_body.length +
         filtered.response_headers.length +
         filtered.response_body.length +
-        (filtered.request_params?.length ?? 0) >
+        (filtered.request_params?.length ?? 0) +
+        String(filtered.request_body_raw ?? "").length +
+        String(filtered.response_body_raw ?? "").length >
       0
     );
   }, [value]);
@@ -809,6 +937,12 @@ export function TransformsDocumentEditor({
 
   const setSection = (section: TransformSection, rules: TransformRule[]) => {
     onChange({ ...value, [section]: rules });
+  };
+
+  /** 直通文本写回同一份文档（空白即未配置，保存前由 withoutBlankRules 收口）。 */
+  const setRawText = (section: TransformSection, text: string) => {
+    if (section === "request_body") onChange({ ...value, request_body_raw: text });
+    if (section === "response_body") onChange({ ...value, response_body_raw: text });
   };
 
   /** 视图切换：可视化 → JSON 时从当前文档重新序列化；JSON 有错则保留用户文本便于修正。 */
@@ -1006,6 +1140,10 @@ export function TransformsDocumentEditor({
             config={activeCfg}
             rules={value[activeCfg.section]}
             onChange={(rules) => setSection(activeCfg.section, rules)}
+            rawText={rawPassthroughText(value, activeCfg.section)}
+            onRawTextChange={(text) => setRawText(activeCfg.section, text)}
+            level={level}
+            applyErrors={applyErrors}
           />
           <ParamExpressionsEditor
             rows={value.request_params ?? []}
@@ -1215,6 +1353,7 @@ export function TransformsEditor({
         onChange={setDraft}
         onBlockingIssuesChange={setBlockingIssues}
         upstreamModelCount={modelCount.data}
+        applyErrors={saveRejection}
       />
 
       {preview && (

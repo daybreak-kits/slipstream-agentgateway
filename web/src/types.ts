@@ -84,8 +84,11 @@ export type AuditLog = AuditLogOut;
 /** 审计列表是分页信封（items/total/total_capped/next_offset）。 */
 export type AuditLogList = ListEnvelope<AuditLogOut>;
 
-/** 改写规则的 4 个作用段；键名与网关配置一致（request_params 不是段，见下）。 */
-export type TransformSection = Exclude<keyof UpstreamTransformsOut, "request_params">;
+/** 改写规则的 4 个作用段；键名与网关配置一致（request_params 与两个直通键都不是段，见下）。 */
+export type TransformSection = Exclude<
+  keyof UpstreamTransformsOut,
+  "request_params" | "request_body_raw" | "response_body_raw"
+>;
 /** 契约 v2：头与体共用同一套动作词表（由后端 TransformOp 生成）。 */
 export type TransformOp = TransformRuleOut["op"];
 export type ConditionMode = RewriteConditionOut["mode"];
@@ -100,6 +103,10 @@ export type UpstreamTransforms = Record<TransformSection, TransformRule[]> & {
   /** 参数表达式（票 126）：本渠道每条模型条目自己的顶层字段 CEL，下发为
    * llm.models[].transformation；空/缺省表示不下发。不是改写段，不参与条件与顺序规则。 */
   request_params?: ParamExpression[];
+  /** 原始改写直通（票 211，ADR-067）：整段请求体 / 响应体变换表达式，顶层独立键。
+   * 不是改写段；与同段结构化行二选一（同时非空时前端与后端都拒绝）。空/缺省表示未配置。 */
+  request_body_raw?: string;
+  response_body_raw?: string;
 };
 /** 参数表达式的一行：field 是顶层请求字段（temperature、max_tokens、model），
  * expression 是按请求求值的 CEL；改别的层级请用条件改写行。 */

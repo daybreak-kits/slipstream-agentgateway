@@ -438,3 +438,54 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
 
     status = client.get("/api/v1/config/status").json()
     assert status["active_revision"]["id"] == revision_id
+
+
+def test_global_rules_request_body_raw_saves_and_roundtrips(client):
+    """票 211：全局级请求体直通经严格模型保存并读回（不加键会报未知字段）。"""
+    raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+    payload = _policy_body(transformations={"global_rules": {"request_body_raw": raw}})
+    saved = client.put("/api/v1/policies", json=payload)
+    assert saved.status_code == 200, saved.text
+    got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
+    assert got["request_body_raw"] == raw
+    assert got["request_body"] == []
+
+
+def test_global_rules_response_body_raw_rejected_with_temporary_wording(client):
+    """全局响应体直通在票 211 是临时拒绝（文案只在后端报错里，票 217 放开时整段删掉）。"""
+    payload = _policy_body(transformations={"global_rules": {"response_body_raw": "response.body"}})
+    rejected = client.put("/api/v1/policies", json=payload)
+    assert rejected.status_code == 422, rejected.text
+    assert "响应体直通暂不接受保存，界面开关未接入" in rejected.json()["message"]
+    # 拒绝不写库：读回没有该键。
+    got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
+    assert got is None or got.get("response_body_raw", "") == ""
+
+
+def test_global_rules_request_body_raw_with_conditional_rows_rejected(client):
+    """票 211：全局级请求体直通与条件行同块混用，后端沿用既有混用判据拒绝并写清原因。"""
+    raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+    payload = _policy_body(
+        transformations={
+            "global_rules": {
+                "request_body_raw": raw,
+                "request_headers": [
+                    {
+                        "op": "update",
+                        "name": "x-tenant",
+                        "value": "t",
+                        "conditions": [{"field": "x-mode", "mode": "full", "value": "golden"}],
+                    }
+                ],
+            }
+        }
+    )
+    rejected = client.put("/api/v1/policies", json=payload)
+    assert rejected.status_code == 422, rejected.text
+    body = rejected.json()
+    assert "策略配置未通过基座网关校验，未保存" in body["message"]
+    errors = "；".join(body["details"]["errors"])
+    assert "条件行与无条件行只能二选一" in errors, errors
+    # 拒绝不写库。
+    got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
+    assert got is None or got.get("request_body_raw", "") == ""

@@ -61,6 +61,13 @@ def golden_ir() -> GatewayIR:
                 base_url="https://api.anthropic.com/v1",
                 api_style="anthropic_messages",
                 key_file="keys/ups_b.key",
+                # 票 211（ADR-067）：请求体直通是段级二选一的第一个用例——黄金夹具
+                # 钉住直通文本原样挂到 requestTransformation.body 的字节形状。
+                transforms=TransformsSpec(
+                    request_body_raw=(
+                        'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+                    )
+                ),
             ),
         ),
         models=(

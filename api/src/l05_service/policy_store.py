@@ -225,16 +225,23 @@ def _global_transform_spec(raw: object) -> TransformsSpec | None:
     """Global rewrite rows -> IR spec (ticket 124); None when nothing is configured.
 
     Parsing goes through the storage codec so the policies PUT rejects bad rows
-    with the same segment/row wording as the upstream drawer.
+    with the same segment/row wording as the upstream drawer (level="global" is
+    what makes the 票 211 temporary response-body rejection fire here). The
+    "configured" check must count the raw passthrough keys too (票 211,
+    2026-12-20 核实): a rules block with only a raw request-body expression would
+    otherwise collapse to None and the text would be silently dropped.
     """
     if not isinstance(raw, dict) or not raw:
         return None
-    spec = parse_transforms(raw)
+    spec = parse_transforms(raw, level="global")
     configured = (
         spec.request_headers,
         spec.request_body,
         spec.response_headers,
         spec.response_body,
+        spec.request_params,
+        spec.request_body_raw,
+        spec.response_body_raw,
     )
     return spec if any(configured) else None
 

@@ -187,3 +187,57 @@ def test_upstream_transforms_request_params_roundtrip_and_field_validation(
     rejected = client.put(f"/api/v1/upstreams/{upstream_id}/transforms", json=bad)
     assert rejected.status_code == 422
     assert "顶层字段" in rejected.json()["message"]
+
+
+def test_upstream_transforms_request_body_raw_roundtrip_and_rejections(
+    client, engine_and_sessionmaker
+):
+    """票 211：请求体直通端到端（上游编辑器）；响应体直通在该层被永久拒绝。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    upstream_id = ids["upstream_id"]
+    raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+
+    saved = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body_raw": raw}
+    )
+    assert saved.status_code == 200, saved.text
+    got = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    assert got["request_body_raw"] == raw
+    assert got["request_body"] == []
+    assert got["response_body_raw"] == ""
+
+    # 同一段结构化行与直通文本同时非空：后端拒绝并写清「该段只能二选一」。
+    mixed = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms",
+        json={
+            "request_body_raw": raw,
+            "request_body": [{"op": "update", "path": "t", "value": "1"}],
+        },
+    )
+    assert mixed.status_code == 422
+    assert "该段只能二选一" in mixed.json()["message"]
+
+    # 响应体直通键即拒（永久文案，票 217 不另立判定）。
+    rejected = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms", json={"response_body_raw": "response.body"}
+    )
+    assert rejected.status_code == 422
+    assert "响应体改写只在网关策略 › 流量策略 › 全局改写规则里生效" in rejected.json()["message"]
+
+    # 预览不求值直通段，但预览产物里会出现这段文本。
+    preview = client.post(
+        f"/api/v1/upstreams/{upstream_id}/transforms/preview", json={"request_body_raw": raw}
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["after"]["request"] == {"body": raw}
+    assert any("不求值" in note and "原样" in note for note in body["notes"])
+
+    # 空直通清空后读回没有该键（空则不写键）。
+    cleared = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body_raw": "  "}
+    )
+    assert cleared.status_code == 200
+    gone = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()
+    assert gone["transforms"] is None or gone["transforms"].get("request_body_raw", "") == ""

@@ -724,7 +724,13 @@ class TransformRuleConfig(BaseModel):
 
 
 class GlobalRulesConfig(BaseModel):
-    """llm.policies.transformations rows (ticket 124); semantic checks live in the codec."""
+    """llm.policies.transformations rows (ticket 124); semantic checks live in the codec.
+
+    票 211 (ADR-067): the segment-level raw passthrough rides two top-level keys.
+    They must exist on this strict model (extra="forbid") or a global save with
+    a passthrough expression is rejected as an unknown field before the codec
+    ever sees it; the response copy inherits them via StoredTransformationsConfig.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -732,6 +738,10 @@ class GlobalRulesConfig(BaseModel):
     request_body: list[TransformRuleConfig] = Field(default_factory=list)
     response_headers: list[TransformRuleConfig] = Field(default_factory=list)
     response_body: list[TransformRuleConfig] = Field(default_factory=list)
+    #: Whole-segment transformation expressions; empty means not configured and
+    #: the storage key is omitted (same convention as the param expressions).
+    request_body_raw: str = ""
+    response_body_raw: str = ""
 
 
 class TransformationsConfig(BaseModel):
