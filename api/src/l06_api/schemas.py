@@ -821,6 +821,19 @@ class HealthConfig(BaseModel):
     restore_health: int = Field(default=0, ge=0)
 
 
+class PromptInjectionConfig(BaseModel):
+    """票 214（ADR-068）：提示词注入挡位。存储字段是挡位枚举（默认 off），不是布尔。
+
+    off = 不注入；本票的最小开关就是 off 与非 off（开写 lite），票 215 换界面
+    形状（下拉 + 预设编辑）时不动这个存储形状。注入范围按入站端点定（只 chat
+    端点），由渲染层的表达式限定，这里只承载挡位。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    gear: Literal["off", "lite", "full", "ultra"] = "off"
+
+
 class PolicyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -831,6 +844,7 @@ class PolicyConfig(BaseModel):
     transformations: TransformationsConfig = Field(default_factory=TransformationsConfig)
     retry: RetryConfig | None = None
     health: HealthConfig | None = None
+    prompt_injection: PromptInjectionConfig = Field(default_factory=PromptInjectionConfig)
 
 
 class PolicyConfigIn(BaseModel):

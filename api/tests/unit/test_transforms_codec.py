@@ -306,3 +306,84 @@ def test_raw_key_must_be_a_string():
     with pytest.raises(AppError) as excinfo:
         parse_transforms({"response_body_raw": 123}, level="global")
     assert "response_body_raw" in excinfo.value.message
+
+
+# ---------------------------------------------------------------------------
+# 票 214（ADR-068）：请求体改写 vs 模型级提示词注入的同槽互斥（保存期判定）。
+# 与票 211 的「该段只能二选一」是同一校验层的两条不同规则：作用域不同、文案不同
+# （「该段只能二选一」 vs 「请先移除其一」），共用 parse_transforms 这一个入口。
+# ---------------------------------------------------------------------------
+
+
+BODY_ROW = {"op": "update", "path": "temperature", "value": "0.2"}
+RAW_BODY = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+
+
+def test_injection_on_rejects_request_body_rows_at_the_upstream_entrance():
+    """注入开启时，上游入口保存请求体改写行被拒：文案写「请先移除其一」并指明位置。"""
+    with pytest.raises(AppError) as excinfo:
+        parse_transforms(
+            {"request_body": [BODY_ROW]}, injection_on=True, location="上游 echo（改写规则）"
+        )
+    assert "请先移除其一" in excinfo.value.message
+    assert "上游 echo（改写规则）" in excinfo.value.message
+
+
+def test_injection_on_rejects_request_body_raw_at_both_levels():
+    """直通文本同样占请求体挂载键：上游与全局两个层级都拒。"""
+    for level in ("upstream", "global"):
+        with pytest.raises(AppError) as excinfo:
+            parse_transforms(
+                {"request_body_raw": RAW_BODY},
+                level=level,
+                injection_on=True,
+                location="上游 echo（改写规则）",
+            )
+        assert "请先移除其一" in excinfo.value.message
+
+
+def test_injection_off_keeps_accepting_request_body_rewrites():
+    """默认挡 off：请求体改写照常保存，互斥不误伤。"""
+    spec = parse_transforms({"request_body": [BODY_ROW]})
+    assert spec.request_body[0].path == "temperature"
+    spec = parse_transforms({"request_body_raw": RAW_BODY})
+    assert spec.request_body_raw == RAW_BODY
+
+
+def test_injection_on_accepts_documents_without_request_body_rewrite():
+    """注入开启时，只配头改写/参数表达式/响应体改写的文档不受影响。"""
+    spec = parse_transforms(
+        {
+            "request_headers": [{"op": "update", "name": "x-trace", "value": "t"}],
+            "response_headers": [{"op": "delete", "name": "x-debug"}],
+            "request_params": [{"field": "temperature", "expression": "0.1"}],
+        },
+        injection_on=True,
+        location="上游 echo（改写规则）",
+    )
+    assert spec.request_headers[0].name == "x-trace"
+
+
+def test_request_body_rewrite_in_detects_rows_and_raw_from_stored_payload():
+    """策略保存入口扫已存上游用：结构化行与直通文本都算请求体改写，其余不算。"""
+    from l02_domain.transforms_codec import request_body_rewrite_in
+
+    assert request_body_rewrite_in({"request_body": [BODY_ROW]}) is True
+    assert request_body_rewrite_in({"request_body_raw": RAW_BODY}) is True
+    assert request_body_rewrite_in({"request_body_raw": "   "}) is False
+    assert (
+        request_body_rewrite_in({"request_headers": [{"op": "update", "name": "a", "value": "b"}]})
+        is False
+    )
+    assert request_body_rewrite_in({}) is False
+    assert request_body_rewrite_in(None) is False
+    assert request_body_rewrite_in("not-a-dict") is False
+
+
+def test_injection_conflict_message_lists_every_conflict_location():
+    """两个保存入口的文案同源：多个冲突位置逐一点名，只含一条规则文案。"""
+    from l02_domain.transforms_codec import injection_conflict_message
+
+    message = injection_conflict_message(["位置甲", "位置乙"])
+    assert "请先移除其一" in message
+    assert "位置甲" in message and "位置乙" in message

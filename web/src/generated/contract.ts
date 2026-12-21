@@ -1178,6 +1178,7 @@ export interface PolicyConfig {
   transformations?: TransformationsConfig;
   retry?: RetryConfig | null;
   health?: HealthConfig | null;
+  prompt_injection?: PromptInjectionConfig;
 }
 
 export interface PolicyConfigIn {
@@ -1192,6 +1193,7 @@ export interface PolicyConfigOut {
   transformations: StoredTransformationsConfig;
   retry: StoredRetryConfig | null;
   health: HealthConfig | null;
+  prompt_injection: PromptInjectionConfig;
 }
 
 export interface PolicyCountsOut {
@@ -1322,6 +1324,10 @@ export interface ProbeSummaryOut {
 
 export interface ProfileIn {
   name: string;
+}
+
+export interface PromptInjectionConfig {
+  gear?: "off" | "lite" | "full" | "ultra";
 }
 
 export interface PublicModelCreate {

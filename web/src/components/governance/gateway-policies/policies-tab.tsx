@@ -6,6 +6,7 @@ import {
   BACKOFF_OPTIONS,
   DEFAULT_HEALTH_EXPRESSION,
   DEFAULT_RETRY_CODES,
+  GLOBAL_RULES_LOCATION,
   HEALTH_EXPRESSION_PRESETS,
   policyDraftProblem,
 } from "./helpers";
@@ -59,11 +60,13 @@ function GlobalRulesField({
   value,
   disabled,
   applyErrors,
+  injectionOn,
   onChange,
 }: {
   value: PolicyConfig["transformations"]["global_rules"];
   disabled: boolean;
   applyErrors?: readonly string[];
+  injectionOn: boolean;
   onChange: (next: PolicyConfig["transformations"]["global_rules"]) => void;
 }) {
   const [document, setDocument] = useState(() => documentFromRules(value));
@@ -100,11 +103,48 @@ function GlobalRulesField({
       disabled={disabled}
       level="global"
       applyErrors={applyErrors}
+      injectionOn={injectionOn}
+      injectionLocation={GLOBAL_RULES_LOCATION}
       onChange={(next) => {
         setDocument(next);
         onChange(rulesFromDocument(next));
       }}
     />
+  );
+}
+
+/**
+ * 票 214：提示词注入的作用范围与代价说明（编辑态与只读态共用）。
+ * 按入站端点限定（不是按上游协议）；协议维度只实测 openai；
+ * 独立成条不覆盖客户 system；与请求体改写互斥；输入用量增加但账本口径不变。
+ */
+function PromptInjectionScopeNotes() {
+  return (
+    <ul className="space-y-0.5 text-2xs text-faint" data-slot="prompt-injection-scope">
+      <li>
+        · 注入范围按入站端点定：只注入走 chat 端点（/v1/chat/completions）的入站请求；responses
+        端点不注入；原生 messages、原生 generateContent 端点本轮不注入。
+      </li>
+      <li>
+        · 不按上游风格筛选：所有上游风格在 chat 端点都会注入（auto 落库前已解析为具体风格）；
+        协议维度只实测了 openai，anthropic 与 gemini 未实测。
+      </li>
+      <li>
+        · 注入独立成条：命中固定标记的 system 消息只替换其内容（内容变了就替换为当前注入内容）；
+        没有标记时在消息最前新建一条独立 system，客户已有的 system 原样保留，重复请求不重复注入。
+      </li>
+      <li>
+        · 与请求体改写互斥：同一上游既配请求体改写规则（含原始改写直通）又开注入时，保存会被拒绝并提示「请先移除其一」；
+        不做静默覆盖，也不串联。
+      </li>
+      <li>
+        · 注入会增加输入用量；账本与日志口径不变（仍按真实上游调用计）。
+      </li>
+      <li>
+        · 最小开关：打开写入 lite 预设，关闭写入 off；保存后下发即生效。注入内容首行是固定标记
+        SLIPSTREAM-PROMPT-GUARD。
+      </li>
+    </ul>
   );
 }
 
@@ -179,6 +219,8 @@ export function PoliciesTab({
   const caps = data.capabilities;
   const editing = draft !== null;
   const draftProblem = policyDraftProblem(draft);
+  const draftInjectionGear = draft?.prompt_injection?.gear ?? "off";
+  const storedInjectionGear = config.prompt_injection?.gear ?? "off";
 
   const startEdit = () => {
     onDraftChange(structuredClone(config));
@@ -514,12 +556,38 @@ export function PoliciesTab({
               value={draft.transformations.global_rules}
               disabled={!caps.transformations.supported}
               applyErrors={saveErrorLines}
+              injectionOn={draftInjectionGear !== "off"}
               onChange={(next) =>
                 update((current) => {
                   current.transformations.global_rules = next;
                 })
               }
             />
+          </SectionCard>
+
+          <SectionCard
+            title="提示词注入"
+            description={data.notes.prompt_injection}
+          >
+            <div className="space-y-3" data-slot="prompt-injection">
+              <Field
+                label="启用提示词注入（最小开关：开 = lite，关 = off）"
+                hint="开写 lite 预设、关写 off；保存后下发即生效。"
+              >
+                <Switch
+                  checked={draftInjectionGear !== "off"}
+                  onCheckedChange={(checked) =>
+                    update((next) => {
+                      next.prompt_injection = { gear: checked ? "lite" : "off" };
+                    })
+                  }
+                />
+              </Field>
+              <div className="text-2xs text-faint">
+                当前挡位：<span className="font-mono">{draftInjectionGear}</span>
+              </div>
+              <PromptInjectionScopeNotes />
+            </div>
           </SectionCard>
 
           <SectionCard
@@ -900,6 +968,22 @@ export function PoliciesTab({
                   {data.effective.transforms_defaults.body_editable_paths}
                 </span>
               </Fact>
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="提示词注入"
+            description={data.notes.prompt_injection}
+          >
+            <div className="space-y-2" data-slot="prompt-injection">
+              <Fact label="当前挡位">
+                {storedInjectionGear === "off" ? (
+                  <StatusBadge tone="neutral">off（未启用）</StatusBadge>
+                ) : (
+                  <StatusBadge tone="success">{storedInjectionGear}</StatusBadge>
+                )}
+              </Fact>
+              <PromptInjectionScopeNotes />
             </div>
           </SectionCard>
 

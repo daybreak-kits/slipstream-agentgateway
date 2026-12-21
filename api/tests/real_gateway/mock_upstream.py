@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
@@ -38,12 +38,18 @@ class Behaviour:
 
 @dataclass(frozen=True, slots=True)
 class UpstreamCall:
-    """One request that really reached a mock upstream."""
+    """One request that really reached a mock upstream.
+
+    票 214：回显夹具补记请求体（``body``）——注入的运行时用例与票 219 的边界
+    用例都要断言上游收到的请求体结构（messages 形态、标记、数组保留），只记
+    路径/模型/流式/通道四项会让用例退化成只断言状态码。
+    """
 
     lane: str
     model: str
     stream: bool
     path: str
+    body: dict[str, Any] = field(default_factory=dict)
 
 
 def _usage(behaviour: Behaviour) -> dict[str, int]:
@@ -128,13 +134,16 @@ class MockUpstreams:
 
             def _handle_post(self) -> None:
                 parsed = urlsplit(self.path)
-                if not parsed.path.rstrip("/").endswith("/chat/completions"):
-                    self._json(404, {"error": {"message": "unknown path " + parsed.path}})
-                    return
                 body = self._read_json()
                 model = str(body.get("model") or "")
                 stream = bool(body.get("stream"))
-                owner._record(UpstreamCall(lane=lane, model=model, stream=stream, path=parsed.path))
+                # 票 214：先记录再分发，非 chat 路径（如 /v1/responses）也有回显证据。
+                owner._record(
+                    UpstreamCall(lane=lane, model=model, stream=stream, path=parsed.path, body=body)
+                )
+                if not parsed.path.rstrip("/").endswith("/chat/completions"):
+                    self._json(404, {"error": {"message": "unknown path " + parsed.path}})
+                    return
                 behaviour = owner._behaviours.get(model)
                 if behaviour is None:
                     self._json(404, {"error": {"message": "unknown model " + model}})

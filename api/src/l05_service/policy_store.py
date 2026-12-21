@@ -17,9 +17,11 @@ from dataclasses import replace
 from sqlalchemy.orm import Session
 
 from l01_core.cors import cors_origins
+from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l02_domain.ir import (
     MCP_TRANSPORTS,
+    PROMPT_INJECTION_GEARS,
     ApiKeyPolicySpec,
     CorsPolicySpec,
     GatewayIR,
@@ -32,6 +34,7 @@ from l02_domain.ir import (
     McpTargetSpec,
     PoliciesSpec,
     PromptGuardSpec,
+    PromptInjectionSpec,
     RegexRuleSpec,
     RetryPolicySpec,
     TimeoutPolicySpec,
@@ -79,6 +82,9 @@ DEFAULT_POLICY_CONFIG: dict = {
     },
     "retry": None,
     "health": None,
+    # 票 214（ADR-068）：提示词注入挡位（off / lite / full / ultra，默认 off）。
+    # 存储字段是挡位枚举，不是布尔；最小开关写 lite（票 215 换界面形状不动存储）。
+    "prompt_injection": {"gear": "off"},
 }
 
 DEFAULT_GUARDRAIL_CONFIG: dict = {
@@ -218,7 +224,33 @@ def policies_spec_from_config(config: dict) -> PoliciesSpec:
         timeout=TimeoutPolicySpec(*timeout_values) if any(timeout_values) else None,
         retry=_retry_spec(config.get("retry")),
         health=_health_spec(config.get("health")),
+        prompt_injection=_prompt_injection_spec(config.get("prompt_injection")),
     )
+
+
+def _prompt_injection_spec(raw: object) -> PromptInjectionSpec | None:
+    """注入挡位：off/缺省不渲染；未知挡位是文档错误，拒绝而不是忽略（票 214）。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            'prompt_injection 必须是对象：{"gear": ...}（挡位可选 '
+            f"{list(PROMPT_INJECTION_GEARS)}）",
+        )
+    gear = str(raw.get("gear") or "off")
+    if gear not in PROMPT_INJECTION_GEARS:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"注入挡位不支持：{gear}（可选 {list(PROMPT_INJECTION_GEARS)}）",
+        )
+    return None if gear == "off" else PromptInjectionSpec(gear=gear)
+
+
+def prompt_injection_enabled(session: Session) -> bool:
+    """注入是否开启（挡位非 off）——上游改写保存入口的互斥判据共用这一处。"""
+    config, _ = load_policy_config(session)
+    return _prompt_injection_spec(config.get("prompt_injection")) is not None
 
 
 def _global_transform_spec(raw: object) -> TransformsSpec | None:
@@ -548,6 +580,7 @@ __all__ = [
     "policy_effective",
     "policies_spec_from_config",
     "prompt_guard_from_config",
+    "prompt_injection_enabled",
     "reset_config",
     "save_guardrail_config",
     "save_mcp_config",

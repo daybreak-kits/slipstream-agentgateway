@@ -7,7 +7,10 @@ tests/integration/test_ag_validate.py.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from l02_domain.ir import (
     AccessLogSpec,
@@ -25,6 +28,7 @@ from l02_domain.ir import (
     PoliciesSpec,
     PromptCachingSpec,
     PromptGuardSpec,
+    PromptInjectionSpec,
     PublicModelSpec,
     RegexRuleSpec,
     RetryPolicySpec,
@@ -38,6 +42,8 @@ from l02_domain.ir import (
 from l03_adapters.agentgateway.render import render_artifact
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ag_1_7_full_config.yaml"
+#: 票 214：注入开态的黄金夹具（关态就是上面的既有夹具：ir 不带注入）。
+INJECTION_ON_FIXTURE = Path(__file__).parent / "fixtures" / "ag_1_8_prompt_injection_on.yaml"
 
 
 def golden_ir() -> GatewayIR:
@@ -251,3 +257,104 @@ def test_golden_contract_has_the_ag_1_7_sections():
         "when:",
     ):
         assert key in content, key
+
+
+def prompt_injection_on_ir() -> GatewayIR:
+    """票 214 开态 IR：注入开（full 挡）。
+
+    请求体改写与注入共用模型级唯一的请求体挂载键（保存期互斥由编解码层拒），
+    所以开态 IR 里移除两条上游的请求体改写，只保留头改写；这同时钉住渲染合并点
+    「上游没有请求体改写规则时也要生成注入块」这一支。
+    """
+    base = golden_ir()
+    ups_a = replace(
+        base.upstreams[0],
+        transforms=TransformsSpec(
+            request_headers=(HeaderRule(op="update", name="x-trace", value="slipstream"),),
+            response_headers=(HeaderRule(op="delete", name="x-internal-debug"),),
+        ),
+    )
+    ups_b = replace(base.upstreams[1], transforms=None)
+    return replace(
+        base,
+        upstreams=(ups_a, ups_b),
+        policies=replace(base.policies, prompt_injection=PromptInjectionSpec(gear="full")),
+    )
+
+
+def _render_for_golden(ir: GatewayIR, monkeypatch) -> str:
+    from l01_core.settings import reset_settings_cache
+    from l03_adapters.agentgateway import telemetry
+
+    monkeypatch.setenv("SLIPSTREAM_SECRET_KEY", "golden-secret")
+    reset_settings_cache()
+    telemetry.set_export_enabled(True)
+    try:
+        return render_artifact(ir, llm_port=3600).content
+    finally:
+        telemetry.set_export_enabled(False)
+        reset_settings_cache()
+
+
+def test_prompt_injection_off_renders_no_injection_block(monkeypatch):
+    """关态（off，默认挡）：渲染产物不带注入块——字节级黄金夹具的关态。"""
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    content = _render_for_golden(golden_ir(), monkeypatch)
+    assert content == FIXTURE.read_text(encoding="utf-8")
+    assert PROMPT_INJECTION_MARKER not in content
+    assert injection_body_expression(prompt_injection_preset("lite")) not in content
+
+
+def _fixture_injection_expressions(content: str) -> list[str]:
+    """从黄金夹具里取每个模型条目 requestTransformation.body 的表达式原文（反转义）。
+
+    渲染器把长表达式输出成单行带引号标量（``\\`` → ``\\\\``、``"`` → ``\\"``），
+    这里按同一套转义还原成 CEL 原文，供逐字节比对。
+    """
+    out: list[str] = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('body: "') and "/v1/chat/completions" in stripped:
+            escaped = stripped[len('body: "') : -1]
+            out.append(escaped.replace("\\\\", "\x00").replace('\\"', '"').replace("\x00", "\\"))
+    return out
+
+
+def test_prompt_injection_on_render_matches_the_golden_fixture(monkeypatch):
+    """会失败的检查（二）落点：开态黄金夹具钉住注入表达式的字节形状。
+
+    夹具里的表达式用 ``m.merge({"content": ...})`` 只替换带标记那条 system 的
+    内容字段——带工具调用的请求注入后工具结构完整；改回整条重建消息对象则字节
+    比对红。端点限定与字符串类型判据同夹具钉住（另两条会失败的检查）。
+    """
+    from l03_adapters.agentgateway.injection import (
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    content = _render_for_golden(prompt_injection_on_ir(), monkeypatch)
+    assert INJECTION_ON_FIXTURE.exists(), f"missing golden fixture: {INJECTION_ON_FIXTURE}"
+    assert content == INJECTION_ON_FIXTURE.read_text(encoding="utf-8")
+    # 字节比对已覆盖；再把夹具里的表达式还原成 CEL 原文逐字节核对，评审与
+    # 负向自证可直接定位三处护栏（端点限定 / 先判字符串 / 只换 content 字段）。
+    expressions = _fixture_injection_expressions(content)
+    assert len(expressions) == 2  # 两个模型条目都生成注入块
+    expected = injection_body_expression(prompt_injection_preset("full"))
+    for expression in expressions:
+        assert expression == expected
+    assert content.count("requestTransformation:") == 2  # 两个模型条目都生成注入块
+
+
+def test_prompt_injection_and_body_rewrite_cannot_render_together():
+    """渲染层兜底（保存期互斥由编解码层拒）：直建 IR 同时带请求体改写与注入即拒绝。"""
+    conflicting = golden_ir()
+    policies = replace(conflicting.policies, prompt_injection=PromptInjectionSpec(gear="full"))
+    conflicting = replace(conflicting, policies=policies)
+    with pytest.raises(ValueError) as excinfo:
+        render_artifact(conflicting, llm_port=3600)
+    assert "请先移除其一" in str(excinfo.value)

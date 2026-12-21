@@ -5,7 +5,11 @@ import {
   documentFromRules,
   documentIssues,
   globalRulesMixed,
+  injectionConflictIssues,
 } from "@/lib/transforms/document";
+
+/** 全局改写规则在冲突文案里的位置名（与后端 GLOBAL_BODY_LOCATION 同文案）。 */
+export const GLOBAL_RULES_LOCATION = "网关策略 › 流量策略 › 全局改写规则";
 
 /** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
 
@@ -109,8 +113,15 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
   // 全局改写规则：AG 1.8 的 llm.policies.transformations 是 untagged enum，条件行与
   // 无条件行只能二选一；行内问题也在这里拦下，错误指明段名与行号（与后端 422 同规则）。
   const globalRules = config.transformations?.global_rules ?? null;
+  const injectionOn = (config.prompt_injection?.gear ?? "off") !== "off";
   if (globalRules) {
     const document = documentFromRules(globalRules);
+    const injectionConflict = injectionConflictIssues(
+      document,
+      injectionOn,
+      GLOBAL_RULES_LOCATION,
+    )[0];
+    if (injectionConflict) return injectionConflict.message;
     if (globalRulesMixed(document)) {
       return (
         "全局改写规则：条件规则与非条件规则不能同时保存。" +
@@ -141,7 +152,7 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** 流量策略的「修改 N 处」：按顶层配置组计数（cors/鉴权/限流/超时/改写/重试/健康）。 */
+/** 流量策略的「修改 N 处」：按顶层配置组计数（cors/鉴权/限流/超时/改写/重试/健康/注入）。 */
 const POLICY_GROUP_KEYS = [
   "cors",
   "api_key",
@@ -150,6 +161,7 @@ const POLICY_GROUP_KEYS = [
   "transformations",
   "retry",
   "health",
+  "prompt_injection",
 ] as const;
 
 export function countDirtyPolicies(base: PolicyConfig, draft: PolicyConfig | null): number {

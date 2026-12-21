@@ -405,6 +405,37 @@ export function globalRulesMixed(document: UpstreamTransforms): boolean {
   return hasConditionalRows(document) && (hasUnconditionalRows(document) || hasRawPassthrough(document));
 }
 
+/** 本级有没有请求体改写（结构化行或直通文本）——票 214 互斥提示的判据，与后端
+ * transforms_codec.request_body_rewrite_in 同口径。 */
+export function hasRequestBodyRewrite(document: UpstreamTransforms): boolean {
+  const rows = (document.request_body ?? []).some((rule) => !isBlankRule(rule));
+  return rows || rawPassthroughText(document, "request_body") !== "";
+}
+
+/**
+ * 票 214：注入开启时请求体改写与模型级注入共用模型级唯一的请求体挂载键，
+ * 保存会被后端拒（文案同款「请先移除其一」，与 transforms_codec 的互斥判定
+ * 同一条规则）。文档模型先给提示，不等保存报错；注入状态由调用方传入
+ * （策略页知道自己草稿的挡位），这里不做取数，不新增异步区域。
+ */
+export function injectionConflictIssues(
+  document: UpstreamTransforms,
+  injectionOn: boolean,
+  location = "当前改写规则",
+): TransformIssue[] {
+  if (!injectionOn || !hasRequestBodyRewrite(document)) return [];
+  return [
+    {
+      section: "request_body",
+      message:
+        "请求体改写与提示词注入共用同一个请求体挂载键，只能保留其一：" +
+        "请先移除其一（冲突位置：" +
+        location +
+        "）",
+    },
+  ];
+}
+
 export interface TransformIssue {
   /** 文档级问题没有段；规则级问题带段与原始行号（0-based，含空白行）。 */
   section?: TransformSection;
@@ -413,7 +444,10 @@ export interface TransformIssue {
 }
 
 /** 整份文档校验：忽略空白占位行，返回所有非空白行的问题。 */
-export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
+export function documentIssues(
+  document: UpstreamTransforms,
+  options?: { injectionOn?: boolean; injectionLocation?: string },
+): TransformIssue[] {
   const issues: TransformIssue[] = [];
   for (const meta of TRANSFORM_SECTIONS) {
     (document[meta.section] ?? []).forEach((rule, index) => {
@@ -437,6 +471,10 @@ export function documentIssues(document: UpstreamTransforms): TransformIssue[] {
       });
     }
   }
+  // 票 214：注入开启时请求体改写与模型级注入共用同一个请求体挂载键。
+  issues.push(
+    ...injectionConflictIssues(document, options?.injectionOn === true, options?.injectionLocation),
+  );
   const seen = new Set<string>();
   (document.request_params ?? []).forEach((row) => {
     if (isBlankParamRow(row)) return;

@@ -57,9 +57,14 @@ from l02_domain.ir import (
 )
 from l02_domain.redaction import MAX_ERROR_BODY_BYTES
 from l02_domain.retry_codes import expand_retry_codes
+from l02_domain.transforms_codec import injection_conflict_message
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
 from l03_adapters.agentgateway.deployment import get_deployment
+from l03_adapters.agentgateway.injection import (
+    injection_body_expression,
+    prompt_injection_preset,
+)
 from l03_adapters.agentgateway.providers import PROVIDER_BY_API_STYLE
 from l03_adapters.agentgateway.transforms import (
     GLOBAL_ENTRY_PATH,
@@ -374,6 +379,7 @@ def _render_model(
     health,
     *,
     attempt_observability: bool,
+    injection_body: str = "",
 ) -> dict:
     entry: dict = {
         "name": model.id,
@@ -396,6 +402,12 @@ def _render_model(
             f"AG 1.7 没有 modelAliases 配置面，上游模型 {model.id} 的 aliases 无法渲染"
         )
     request, response, params = _model_transforms(upstream)
+    if injection_body:
+        # 票 214（ADR-068）：注入占模型级唯一的请求体挂载键。上游没有请求体改写
+        # 规则时也要生成注入块（保存期互斥由编解码层拒；这里兜底直建 IR 的并存）。
+        if "body" in request:
+            raise ValueError(injection_conflict_message([f"上游 {upstream.id}（改写规则）"]))
+        request["body"] = injection_body
     if attempt_observability:
         # json.dumps supplies the CEL string literal quotes; AG then stores the
         # bare model name in the attempt fact (verified against AG 1.8).
@@ -693,6 +705,13 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     # attempt header would be an outbound leak with no consumer.
     logging_block, frontend_policies = _render_access_log(ir)
     attempt_observability = bool(logging_block)
+    # 票 214（ADR-068）：注入挡位 off/None 不渲染；开启时每个模型条目都挂同一条
+    # chat 端点限定的注入表达式（运行时由 request.path 决定注入是否发生）。
+    injection_body = ""
+    if ir.policies.prompt_injection is not None:
+        injection_body = injection_body_expression(
+            prompt_injection_preset(ir.policies.prompt_injection.gear)
+        )
     models: list[dict] = []
     for model in ir.models:
         matched_upstream = upstream_by_id.get(model.upstream_id)
@@ -706,6 +725,7 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
                 default_deletes,
                 ir.policies.health,
                 attempt_observability=attempt_observability,
+                injection_body=injection_body,
             )
         )
     if ir.model_aliases:
@@ -806,6 +826,13 @@ def render_comments(ir: GatewayIR) -> list[str]:
     ]
     if ir.policies.retry is not None:
         comments.append(f"retry: {RETRY_NOTE}")
+    if ir.policies.prompt_injection is not None:
+        # 票 214：注入走模型级 requestTransformation.body，表达式按入站端点限定到 chat。
+        comments.append(
+            "prompt injection: each llm.models[] carries the chat-endpoint-qualified "
+            "requestTransformation.body injection (ADR-068); body rewrites on the same "
+            "upstream are mutually exclusive at save time"
+        )
     if ir.policies.health is not None:
         comments.append(
             "health: every model renders unhealthyExpression + eviction; "

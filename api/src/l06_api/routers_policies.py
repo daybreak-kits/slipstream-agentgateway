@@ -9,12 +9,20 @@ revision in the normal rollout history without pressing 下发.
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
+from l02_domain.transforms_codec import (
+    GLOBAL_BODY_LOCATION,
+    injection_body_conflict_error,
+    injection_conflict_message,
+    request_body_rewrite_in,
+)
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import ApiKeyORM, PublicModelORM, UpstreamORM, UserORM
 from l05_service.concurrency import require_section_version
@@ -83,6 +91,10 @@ NOTES = {
         "random_sampling 必须为开才产生尝试记录（默认 false，E19）"
     ),
     "transformations": "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅用户平台记录",
+    "prompt_injection": (
+        "提示词注入走模型级请求变换（requestTransformation.body），只注入走 chat 端点的入站请求；"
+        "与同一上游的请求体改写互斥（请先移除其一）；存储字段为挡位枚举，默认 off"
+    ),
     "guardrails_webhook": "webhook 护栏仅 reject/audit，target 只能是 host（无路径），不支持 scope",
     "mcp_http": "基座网关拒收 http 变体；只支持 sse/stdio，http 会在保存时被 422 拒绝",
 }
@@ -139,6 +151,34 @@ def _ensure_valid(
         )
 
 
+def _prompt_injection_conflicts(session: Session, config: dict) -> list[str]:
+    """票 214 互斥（策略保存入口）：注入开启时列出请求体改写的冲突位置。
+
+    先看本级（这份策略文档的全局改写规则）有没有请求体改写，再扫已存上游：
+    注入按入站端点对全部上游生效，任何一个上游配了请求体改写都冲突。粒度是
+    单个上游，错误逐一点名（不按整份策略一刀切）；判定与文案都在改写编解码层
+    （「请先移除其一」），这里只做扫描接线。
+    """
+    injection = config.get("prompt_injection")
+    gear = str(injection.get("gear") or "off") if isinstance(injection, dict) else "off"
+    if gear == "off":
+        return []
+    conflicts: list[str] = []
+    global_rules = (config.get("transformations") or {}).get("global_rules")
+    if isinstance(global_rules, dict) and request_body_rewrite_in(global_rules):
+        conflicts.append(GLOBAL_BODY_LOCATION)
+    for row in session.scalars(select(UpstreamORM).order_by(UpstreamORM.name)).all():
+        if not row.transforms_json:
+            continue
+        try:
+            stored = json.loads(row.transforms_json)
+        except ValueError:
+            continue
+        if request_body_rewrite_in(stored):
+            conflicts.append(f"上游 {row.name}（改写规则）")
+    return conflicts
+
+
 @router.get(
     "/api/v1/policies",
     response_model=PoliciesOut,
@@ -170,6 +210,11 @@ def update_policies(
         entity_id="settings/policy",
     )
     config = payload.config.model_dump()
+    # 票 214：互斥两个方向都拦——先有请求体改写、后在策略里打开注入（或改挡位）
+    # 也要拒；文案与上游保存入口相同（「请先移除其一」）。
+    conflicts = _prompt_injection_conflicts(session, config)
+    if conflicts:
+        raise injection_body_conflict_error(conflicts)
     guardrail_config, _ = load_guardrail_config(session)
     mcp_config, _ = load_mcp_config(session)
     _ensure_valid(
@@ -221,7 +266,12 @@ def validate_policies(payload: PolicyConfigIn, session: Session = Depends(sessio
         mcp_config=mcp_config,
         adapter=make_adapter(get_settings()),
     )
-    return {"ok": result.ok, "errors": list(result.errors), "warnings": list(result.warnings)}
+    errors = list(result.errors)
+    # 票 214：校验端点与保存入口同一互斥判定，冲突位置进 errors 而不是 422。
+    conflicts = _prompt_injection_conflicts(session, payload.config.model_dump())
+    if conflicts:
+        errors.append(injection_conflict_message(conflicts))
+    return {"ok": result.ok and not conflicts, "errors": errors, "warnings": list(result.warnings)}
 
 
 def _guardrail_payload(session: Session, config: dict, updated_at_ms: int) -> dict:

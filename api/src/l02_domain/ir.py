@@ -61,6 +61,10 @@ PROTECTED_HEADERS = (
     "x-request-id",
 )
 
+#: 票 214（ADR-068）：提示词注入挡位枚举。存储字段是挡位（默认 off），不是布尔；
+#: off 不渲染注入，其余挡位选后端预设文本（l03_adapters.agentgateway.injection）。
+PROMPT_INJECTION_GEARS = ("off", "lite", "full", "ultra")
+
 
 @dataclass(frozen=True, slots=True)
 class RewriteCondition:
@@ -419,6 +423,18 @@ class ModelAliasSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class PromptInjectionSpec:
+    """票 214（ADR-068）：模型级提示词注入，挂在模型级请求变换的请求体挂载键上。
+
+    gear 是挡位枚举（off / lite / full / ultra，存储默认 off）；None 表示
+    "not configured"（off）且不渲染。注入范围按入站端点定（只 chat 端点），
+    不按上游协议定；注入挂不挂不按上游风格筛——渲染不看上游风格。
+    """
+
+    gear: str = "off"
+
+
+@dataclass(frozen=True, slots=True)
 class PoliciesSpec:
     """Everything the control plane enforces besides routing (M4 block 1)."""
 
@@ -439,6 +455,8 @@ class PoliciesSpec:
     remote_rate_limit: RemoteRateLimitPolicySpec | None = None
     # ADR-021: global access-log/payload switch (metadata | full).
     access_log: AccessLogSpec | None = None
+    # 票 214（ADR-068）：模型级提示词注入；off/None 不渲染。
+    prompt_injection: PromptInjectionSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)

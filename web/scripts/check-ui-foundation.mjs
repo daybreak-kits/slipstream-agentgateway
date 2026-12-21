@@ -4845,6 +4845,97 @@ check("票 212：改写 JSON 视图入口保留且标签是「JSON 规则」（�
   );
 });
 
+// ---------- 12e. 提示词注入最小开关与互斥提示（票 214） ----------
+// 票 215 换界面形状（挡位下拉 + 预设编辑）时，这一组检查随最小开关一并删除。
+check("票 214：提示词注入最小开关、作用范围说明与互斥提示（会失败的检查）", async () => {
+  const tab = read("src/components/governance/gateway-policies/policies-tab.tsx");
+  includesAll(
+    tab,
+    [
+      'title="提示词注入"',
+      'data-slot="prompt-injection"',
+      "启用提示词注入（最小开关：开 = lite，关 = off）",
+      'gear: checked ? "lite" : "off"',
+      "开写 lite 预设、关写 off",
+      "只注入走 chat 端点（/v1/chat/completions）的入站请求；responses",
+      "端点不注入；原生 messages、原生 generateContent 端点本轮不注入。",
+      "所有上游风格在 chat 端点都会注入",
+      "anthropic 与 gemini 未实测",
+      "命中固定标记的 system 消息只替换其内容",
+      "客户已有的 system 原样保留",
+      "请先移除其一",
+    ],
+    "流量策略页的提示词注入最小开关与作用范围说明",
+  );
+  expect(
+    (tab.match(/title="提示词注入"/g) || []).length === 2,
+    "提示词注入卡要同时在编辑态与只读态出现（两处 title）",
+  );
+  // 文档模型与全局策略门禁都接上互斥提示：注入开启 + 请求体改写 → 「请先移除其一」。
+  const conflictDocument = {
+    ...RAW_EDITOR_DOCUMENT,
+    request_body: [{ op: "update", path: "temperature", value: "0.2", conditions: [] }],
+  };
+  const { TransformsDocumentEditor } = await load("/src/components/transforms/transforms-editor.tsx");
+  const htmlOn = render(
+    createElement(TransformsDocumentEditor, {
+      value: conflictDocument,
+      onChange: () => {},
+      initialSection: "request_body",
+      injectionOn: true,
+      injectionLocation: "网关策略 › 流量策略 › 全局改写规则",
+    }),
+  );
+  includesAll(
+    htmlOn,
+    [
+      "请求体改写与提示词注入共用同一个请求体挂载键",
+      "请先移除其一",
+      "网关策略 › 流量策略 › 全局改写规则",
+    ],
+    "注入开启时改写编辑器的互斥提示",
+  );
+  const htmlOff = render(
+    createElement(TransformsDocumentEditor, {
+      value: conflictDocument,
+      onChange: () => {},
+      initialSection: "request_body",
+      injectionOn: false,
+    }),
+  );
+  expect(!htmlOff.includes("请先移除其一"), "注入关闭时不应出现请求体改写互斥提示");
+  const { policyDraftProblem } = await load(
+    "/src/components/governance/gateway-policies/helpers.ts",
+  );
+  const baseConfig = {
+    retry: null,
+    health: null,
+    transformations: {
+      global_rules: {
+        request_body: [{ op: "update", path: "temperature", value: "0.2", conditions: [] }],
+      },
+    },
+  };
+  const problemOn = policyDraftProblem({
+    ...baseConfig,
+    prompt_injection: { gear: "lite" },
+  });
+  expect(
+    typeof problemOn === "string" && problemOn.includes("请先移除其一"),
+    "策略保存门禁必须在注入开启且有请求体改写时返回「请先移除其一」，实际：" + String(problemOn),
+  );
+  expect(
+    policyDraftProblem({ ...baseConfig, prompt_injection: { gear: "off" } }) === null,
+    "注入关闭时同一份全局改写规则不应被互斥门禁拦住",
+  );
+  // 上游编辑器读取策略挡位，先给互斥提示；后端两个保存入口仍是权威拦截。
+  includesAll(
+    read("src/components/transforms/transforms-editor.tsx"),
+    ["injectionOn={injectionOn}", 'injectionLocation="上游详情 › 改写规则"'],
+    "上游改写编辑器接上注入状态",
+  );
+});
+
 // ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
 // 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
 // 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码

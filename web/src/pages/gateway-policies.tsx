@@ -358,6 +358,7 @@ export function GatewayPoliciesPage() {
                 loadingLabel="校验中…"
                 onClick={() => void validateAll()}
                 disabled={dirtyTotal === 0 || busy || policyProblem !== null}
+                title={policyProblem !== null ? "流量策略暂不能保存：" + policyProblem : undefined}
               >
                 <ACTION_ICONS.dryRun className="h-3.5 w-3.5" /> 试运行校验
               </Button>
@@ -371,7 +372,9 @@ export function GatewayPoliciesPage() {
                 title={
                   saveFeedback.locked
                     ? "请求超时后先点上方「刷新核对」，确认服务端有没有写入再保存"
-                    : undefined
+                    : policyProblem !== null
+                      ? "流量策略暂不能保存：" + policyProblem
+                      : undefined
                 }
               >
                 <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}

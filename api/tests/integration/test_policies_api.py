@@ -190,6 +190,101 @@ def test_delete_policies_restores_defaults(client):
     assert body["updated_at_ms"] > 0
 
 
+# ---------------------------------------------------------------------------
+# 票 214（ADR-068）：提示词注入挡位与「请求体改写 vs 注入」的保存期互斥（策略入口）。
+# ---------------------------------------------------------------------------
+
+
+def test_policies_gear_defaults_to_off_and_roundtrips(client):
+    body = client.get("/api/v1/policies").json()
+    assert body["config"]["prompt_injection"] == {"gear": "off"}
+    assert body["defaults"]["prompt_injection"] == {"gear": "off"}
+
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["prompt_injection"] == {"gear": "lite"}
+    again = client.get("/api/v1/policies").json()
+    assert again["config"]["prompt_injection"] == {"gear": "lite"}
+
+
+def test_put_policies_rejects_unknown_injection_gear(client):
+    response = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "mega"}))
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_put_policies_rejects_injection_while_an_upstream_has_body_rewrite(
+    client, engine_and_sessionmaker
+):
+    """方向一：先有上游请求体改写、后开注入（或改挡位）要拒，文案指明冲突位置。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    upstream_id = ids["upstream_id"]
+    body_rows = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms",
+        json={"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]},
+    )
+    assert body_rows.status_code == 200, body_rows.text
+
+    rejected = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
+    assert rejected.status_code == 422, rejected.text
+    assert "请先移除其一" in rejected.json()["message"]
+    assert "upstream-example" in rejected.json()["message"]
+    assert rejected.json()["details"]["errors"] == [rejected.json()["message"]]
+
+    # 挡位改动（lite -> full）同样过互斥：仍被拒。
+    again = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "full"}))
+    assert again.status_code == 422
+
+    # 移除其一后照常保存：上游改写清空（改回只配响应头），策略保存 200。
+    cleared = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms",
+        json={"request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}]},
+    )
+    assert cleared.status_code == 200, cleared.text
+    ok = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["config"]["prompt_injection"]["gear"] == "lite"
+
+
+def test_put_policies_rejects_injection_with_global_body_rewrite_in_same_document(client):
+    """本级判定：同一份策略文档里全局改写规则带请求体改写 + 注入开启 → 拒。"""
+    payload = {
+        "config": {
+            "prompt_injection": {"gear": "lite"},
+            "transformations": {
+                "global_rules": {
+                    "request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]
+                }
+            },
+        }
+    }
+    response = client.put("/api/v1/policies", json=payload)
+    assert response.status_code == 422, response.text
+    assert "请先移除其一" in response.json()["message"]
+    assert "全局改写规则" in response.json()["message"]
+    assert response.json()["details"]["errors"] == [response.json()["message"]]
+
+
+def test_validate_policies_reports_injection_conflict_without_raising(
+    client, engine_and_sessionmaker
+):
+    """校验端点与保存入口同一互斥判定：冲突进 errors，ok=False。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    client.put(
+        f"/api/v1/upstreams/{ids['upstream_id']}/transforms",
+        json={"request_body_raw": 'toJson(json(request.body).with(b, b.merge({"t": 1})))'},
+    )
+    response = client.post(
+        "/api/v1/policies/validate", json=_policy_body(prompt_injection={"gear": "lite"})
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert any("请先移除其一" in error for error in body["errors"])
+
+
 def test_customer_cannot_write_policies(client, login_cookies):
     response = client.put(
         "/api/v1/policies",

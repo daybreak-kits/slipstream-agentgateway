@@ -336,3 +336,83 @@ def test_compile_warnings_name_the_passthrough_preview_semantics():
         parse_transforms({"request_body": [{"op": "update", "path": "t", "value": "1"}]})
     )
     assert all("不求值" not in warning for warning in structured_only)
+
+
+# ---------------------------------------------------------------------------
+# 票 214（ADR-068）：模型级提示词注入。三条会失败的检查之一落在这里：
+# 注入表达式必须按入站端点精确限定到 chat，去掉限定则下面这条断言红
+# （responses 请求运行时 503 的表现只在真实网关联调里作佐证，不进单测）。
+# ---------------------------------------------------------------------------
+
+
+def test_prompt_injection_expression_is_qualified_to_the_chat_endpoint():
+    """会失败的检查（一）：编译产物带 chat 端点限定（按入站端点，不按上游协议）。"""
+    from l03_adapters.agentgateway.injection import (
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    for gear in ("lite", "full", "ultra"):
+        expr = injection_body_expression(prompt_injection_preset(gear))
+        assert expr.startswith(
+            'request.path == "/v1/chat/completions" ? toJson(json(request.body)'
+        ), (gear, expr)
+        assert expr.endswith(": request.body"), (gear, expr)
+
+
+def test_prompt_injection_preset_first_line_is_the_fixed_marker():
+    """三段预设首行是固定标记，标记不带内容摘要；off 不是预设挡位。"""
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        prompt_injection_preset,
+    )
+
+    for gear in ("lite", "full", "ultra"):
+        preset = prompt_injection_preset(gear)
+        assert preset.splitlines()[0] == PROMPT_INJECTION_MARKER, (gear, preset)
+        assert len(preset.splitlines()) >= 2, (gear, preset)
+    with pytest.raises(ValueError):
+        prompt_injection_preset("off")
+    with pytest.raises(ValueError):
+        prompt_injection_preset("nope")
+
+
+def test_prompt_injection_expression_guards_type_before_contains():
+    """会失败的检查（三）：先判 content 是字符串，再判包含；去掉类型判据则本单测红。
+
+    票面 2026-12-21 实施期实测标注（待维护者确认）：钉住的 1.8.0 上合法多模态
+    content 数组的包含判断恒假（content 为纯字符串数组会在进入变换前被网关 400
+    拒绝），去掉类型判据后真实网关多模态用例不会红；因此这条会失败的检查落点
+    定在本编译器单测，真实网关
+    test_multimodal_system_content_array_is_not_misjudged_as_injected 只钉行为。
+    """
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    expr = injection_body_expression(prompt_injection_preset("full"))
+    marker_literal = json.dumps(PROMPT_INJECTION_MARKER, ensure_ascii=False)
+    guard = (
+        'm["role"] == "system" && type(m["content"]) == type("") && m["content"].contains('
+        + marker_literal
+        + ")"
+    )
+    assert expr.count(guard) == 2, expr  # exists 判定与 map 替换各一处
+    # 只替换带标记那条消息的 content 字段，不整条重建消息对象（工具结构不丢）。
+    assert 'm.merge({"content":' in expr, expr
+    assert '"role": m["role"]' not in expr, expr
+
+
+def test_prompt_injection_expression_escapes_the_preset_for_cel():
+    """预设文本经 CEL 字符串字面量转义进表达式：换行是 \\n 转义，不破坏单行表达式。"""
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    expr = injection_body_expression(prompt_injection_preset("full"))
+    assert "\n" not in expr, "表达式必须保持单行：换行只能以 \\n 转义出现在字符串字面量里"
+    assert PROMPT_INJECTION_MARKER in expr

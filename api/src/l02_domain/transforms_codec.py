@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import asdict
 
 from l01_core.errors import AppError, ErrorCode
@@ -56,6 +57,18 @@ LEVEL_GLOBAL = "global"
 #: agentgateway treats transformation keys as literal top-level payload fields;
 #: dotted or bracketed names silently create a new key instead of nesting.
 _PARAM_FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+#: 票 214（ADR-068）：请求体改写与模型级注入共用模型级唯一的请求体挂载键
+#: （requestTransformation.body），保存期互斥。与票 211 的「该段只能二选一」是
+#: 同一校验层的两条不同规则：作用域不同（那条管同一段的结构化行 vs 直通文本，
+#: 这条管请求体改写 vs 模型级注入）、文案不同（「该段只能二选一」 vs
+#: 「请先移除其一」），共用 parse_transforms 这一个校验入口，不合并成一条。
+INJECTION_BODY_CONFLICT_MESSAGE = (
+    "请求体改写与提示词注入共用同一个请求体挂载键，只能保留其一："
+    "请先移除其一（冲突位置：{location}）"
+)
+#: 互斥判定里「本级」的位置名（上游入口传具体上游名，全局入口用这条）。
+UPSTREAM_BODY_LOCATION = "上游详情 › 改写规则"
+GLOBAL_BODY_LOCATION = "网关策略 › 流量策略 › 全局改写规则"
 
 
 def _is_protected(name: str) -> bool:
@@ -274,12 +287,53 @@ def _reject_response_body_raw(level: str) -> None:
     )
 
 
-def parse_transforms(payload: dict, *, level: str = LEVEL_UPSTREAM) -> TransformsSpec:
+def request_body_rewrite_in(payload: object) -> bool:
+    """本级有没有请求体改写（结构化行或直通文本）——票 214 互斥的第一步判定。
+
+    输入是存储形状（transforms_json 解出的 dict）；接受任意输入，非 dict 与
+    空白直通都算「没有」，让扫描调用方不用先做形状防御。
+    """
+    if not isinstance(payload, dict):
+        return False
+    raw = payload.get(REQUEST_BODY_RAW_KEY)
+    if isinstance(raw, str) and raw.strip():
+        return True
+    return bool(payload.get("request_body"))
+
+
+def injection_conflict_message(locations: Sequence[str]) -> str:
+    """两个保存入口共用的互斥文案：逐一点名冲突位置，只含这一条规则文案。"""
+    return INJECTION_BODY_CONFLICT_MESSAGE.format(location="；".join(locations))
+
+
+def injection_body_conflict_error(locations: Sequence[str]) -> AppError:
+    """票 214 互斥的保存期拒绝（上游入口 raise；策略入口用 message 组装校验结果）。
+
+    details.errors 与其它校验错误同形，前端保存反馈与段卡会逐行展示。
+    """
+    message = injection_conflict_message(locations)
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        message,
+        details={"errors": [message], "locations": list(locations), "segment": "request_body"},
+    )
+
+
+def parse_transforms(
+    payload: dict,
+    *,
+    level: str = LEVEL_UPSTREAM,
+    injection_on: bool = False,
+    location: str = "",
+) -> TransformsSpec:
     """Validate the v2 storage form; raises AppError with readable reasons.
 
     ``level`` selects the saving surface: the upstream drawer (model-level,
     default) or the global rewrite rules block. The segment-level either/or
     (structured rows vs raw passthrough text) is enforced here for both.
+    票 214：``injection_on`` 开启时，本级带请求体改写（行或直通）即拒绝——
+    先看本级有没有请求体改写、再看模型级有没有开注入；``location`` 让错误
+    指明冲突位置（上游入口传上游名，全局入口不传用默认位置名）。
     """
     unknown = [key for key in payload if key not in SEGMENTS + (PARAM_KEY,) + RAW_KEYS]
     if unknown:
@@ -294,6 +348,9 @@ def parse_transforms(payload: dict, *, level: str = LEVEL_UPSTREAM) -> Transform
         _reject_response_body_raw(level)
     request_body = parse_body_rules("request_body", payload.get("request_body", []))
     response_body = parse_body_rules("response_body", payload.get("response_body", []))
+    if injection_on and (request_body or request_body_raw):
+        default_location = GLOBAL_BODY_LOCATION if level == LEVEL_GLOBAL else UPSTREAM_BODY_LOCATION
+        raise injection_body_conflict_error([location or default_location])
     if request_body_raw and request_body:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
