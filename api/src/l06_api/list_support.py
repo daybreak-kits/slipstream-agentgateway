@@ -114,8 +114,9 @@ def order_by_stable(
 
     ``closed_last`` is the optional boolean expression that marks a closed row
     (W6 票10 「关闭的行排在最后」): when given it sorts first, before the chosen
-    column. Callers pass it only for the default view, so an explicit
-    sort/order stays a strict column sort.
+    column. Callers pass it for the default view only, so an explicit sort/order
+    stays a strict column sort - except the public-model list, which keeps its
+    non-normal rows last under an explicit name sort as well (W16 票216).
     """
     primary = column.desc() if descending else column.asc()
     tie = tiebreak.desc() if descending else tiebreak.asc()

@@ -111,6 +111,9 @@
 - 关闭行置尾（W6 票10）：`upstreams` / `upstream-models` / `public-models` / `users` /
   `api-keys` 五个列表在不带 `sort` 时把关闭的行排在最后（停用、或因 ban 规则关闭的模型行、
   非 active 的用户/密钥）；请求一旦带 `sort`（或 `order`），严格按请求的列与方向排序，不再置尾。
+  例外是 `public-models` 按模型名排序（`sort=name.asc|desc`，W16 票216）：置尾照旧，口径是
+  「可用性状态非 normal」（`cooling` 与 `closed` 都算，逐行按可用性视图判），排序与置尾一起在
+  服务端成立、跨页一致；按 `created_at_ms` / `updated_at_ms` 显式排序时仍是严格排序。
 
 ### 0.4 金额
 - 一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；货币 `currency`

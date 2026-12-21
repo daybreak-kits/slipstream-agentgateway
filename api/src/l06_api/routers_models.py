@@ -50,6 +50,7 @@ from l05_service.availability import (
     AvailabilitySnapshot,
     ban_closed_ids,
     evaluate,
+    non_normal_enabled_public_model_ids,
 )
 from l05_service.concurrency import bump, require_version
 from l05_service.model_enablement import set_model_enabled
@@ -839,8 +840,10 @@ def list_public_models(
     """Public models: q over name/note, enabled/auto_generated filters, server sort.
 
     Sort keys: name、created_at_ms、updated_at_ms (default created_at_ms.asc,
-    id tie-break). Total is exact (configuration table). Without an explicit
-    sort/order rows the console paints CLOSED (disabled, or banned) are last.
+    id tie-break). Total is exact (configuration table). Rows whose availability
+    is not normal (cooling, or closed because disabled or banned) are last in the
+    default view and under an explicit name sort alike, so server-side pages stay
+    consistent (W16 ticket 216); the other explicit sorts stay strict column sorts.
     """
     limit, off = page_params(page_size, offset)
     key, descending = parse_sort(
@@ -856,8 +859,10 @@ def list_public_models(
         statement = statement.where(PublicModelORM.auto_generated.is_(auto_generated))
     count = exact_count(session, statement)
     availability = evaluate(session)
-    _, closed_public = ban_closed_ids(availability)
     strict_sort = bool((sort or "").strip() or (order or "").strip())
+    # 票 216：按模型名排序（含默认视图）时，可用性状态非 normal 的行排在最后。排序与置尾
+    # 一起在服务端成立，翻页才一致；置尾集合逐行按可用性视图算，只对候选集求一次。
+    tail_non_normal = not strict_sort or key == "name"
     statement = order_by_stable(
         statement,
         column=PUBLIC_MODEL_SORTS[key],
@@ -865,10 +870,12 @@ def list_public_models(
         tiebreak=PublicModelORM.id,
         closed_last=(
             None
-            if strict_sort
+            if not tail_non_normal
             else or_(
                 PublicModelORM.enabled.is_(False),
-                PublicModelORM.id.in_(sorted(closed_public)),
+                PublicModelORM.id.in_(
+                    sorted(non_normal_enabled_public_model_ids(session, statement, availability))
+                ),
             )
         ),
     )

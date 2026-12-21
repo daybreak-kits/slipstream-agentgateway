@@ -5,7 +5,14 @@ from __future__ import annotations
 from tests.conftest import seed_channel
 
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ApiKeyORM, PublicModelORM, UpstreamModelORM, UpstreamORM, UserORM
+from l04_repo.orm import (
+    ApiKeyORM,
+    AvailabilityRuleORM,
+    PublicModelORM,
+    UpstreamModelORM,
+    UpstreamORM,
+    UserORM,
+)
 
 
 def _add_upstream(
@@ -250,7 +257,10 @@ def test_upstream_model_list_filters_by_upstream_id_with_server_paging(
     assert beyond["items"] == []
 
 
-def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_and_sessionmaker):
+def test_public_model_list_lists_closed_rows_last_in_default_view_and_name_sort(
+    client, engine_and_sessionmaker
+):
+    """W10 关闭置尾 + W16 票216：置尾口径是「可用性状态非 normal」，按模型名显式排序时照样成立。"""
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)
     with factory() as session:
@@ -259,22 +269,185 @@ def test_public_model_list_lists_banned_rows_last_unless_sorted(client, engine_a
                 PublicModelORM(id="pmdl_zzz", name="zzz-on", created_at_ms=2),
                 PublicModelORM(id="pmdl_off", name="aaa-off", enabled=False, created_at_ms=1),
                 PublicModelORM(id="pmdl_banned", name="mmm-banned", created_at_ms=3),
+                PublicModelORM(id="pmdl_cooling", name="kkk-cooling", created_at_ms=4),
+                PublicModelORM(id="pmdl_skipped", name="jjj-skipped", created_at_ms=5),
             ]
         )
         session.commit()
+    _seed_legacy_public_model_rules(factory, cooling="pmdl_cooling", skipped="pmdl_skipped")
     banned = client.post(
         "/api/v1/availability-rules",
         json={"kind": "ban", "scope": "public_model", "scope_id": "pmdl_banned"},
     )
     assert banned.status_code == 201, banned.text
 
+    # enabled=True but banned counts as closed, exactly like the console row colour;
+    # 窗口被跳过的行是 normal，不跟着置尾。
     default = client.get("/api/v1/public-models").json()
-    assert default["items"][0]["name"] == "zzz-on"
-    assert [item["name"] for item in default["items"][-2:]] == ["aaa-off", "mmm-banned"]
-    assert {item["availability"]["state"] for item in default["items"][-2:]} == {"closed"}
+    assert _names(default) == [
+        "zzz-on",
+        "jjj-skipped",
+        "flagship",
+        "aaa-off",
+        "mmm-banned",
+        "kkk-cooling",
+    ]
+    tail_states = [item["availability"]["state"] for item in default["items"][-3:]]
+    assert tail_states == ["closed", "closed", "cooling"]
 
+    # W16 票216：显式按模型名排序不再取消置尾；normal 行在前、非 normal 行按名字排在后面。
     by_name = client.get("/api/v1/public-models", params={"sort": "name.asc"}).json()
-    assert _names(by_name) == ["aaa-off", "flagship", "mmm-banned", "zzz-on"]
+    assert _names(by_name) == [
+        "flagship",
+        "jjj-skipped",
+        "zzz-on",
+        "aaa-off",
+        "kkk-cooling",
+        "mmm-banned",
+    ]
+
+    # 其余列的显式排序仍是严格的列排序（W10 列表契约）：关闭行回到创建时间的位置。
+    by_created = client.get("/api/v1/public-models", params={"sort": "created_at_ms.asc"}).json()
+    assert _names(by_created) == [
+        "aaa-off",
+        "zzz-on",
+        "mmm-banned",
+        "kkk-cooling",
+        "jjj-skipped",
+        "flagship",
+    ]
+
+
+# --- W16 票216: 公开模型列表按模型名排序时，可用性状态非 normal 的行排在最后（跨页一致）
+
+
+def _seed_legacy_public_model_rules(factory, *, cooling: str, skipped: str) -> None:
+    """一条冷却中的历史行、一条周期冷却窗口已被跳过的行。
+
+    接口按 ADR-027 拒绝给公开模型设冷却，这两种状态只能来自旧库，所以规则直接写库：
+    评估器对前者给出 cooling，对后者给出 normal（窗口跳过是「这次可用」，不是措施生效）。
+    """
+    moment = now_ms()
+    with factory() as session:
+        session.add_all(
+            [
+                AvailabilityRuleORM(
+                    id="rule_216_cooling",
+                    kind="cooldown",
+                    scope="public_model",
+                    scope_id=cooling,
+                    recurrence="once",
+                    expires_at_ms=moment + 3_600_000,
+                    created_at_ms=moment,
+                ),
+                AvailabilityRuleORM(
+                    id="rule_216_skipped",
+                    kind="cooldown",
+                    scope="public_model",
+                    scope_id=skipped,
+                    recurrence="daily",
+                    schedule_json='{"windows":[{"start":"00:00","end":"00:00"}]}',
+                    skip_until_ms=moment + 3_600_000,
+                    skip_set_at_ms=moment,
+                    created_at_ms=moment,
+                ),
+            ]
+        )
+        session.commit()
+
+
+def _seed_public_models_by_vendor(factory) -> None:
+    """两家供应商各 12 条启用的公开模型，创建顺序与模型名顺序相反。
+
+    名字只用小写字母：数据库排序规则与前端不同，纯字母的名字在各方言下顺序一致，
+    断言按后端实际返回的顺序写，不用本地化比较反推。
+    """
+    alpha = ["alpha" + letter for letter in "abcdefghijkl"]
+    zeta = ["zeta" + letter for letter in "mnopqrstuvwx"]
+    with factory() as session:
+        session.add_all(
+            PublicModelORM(id=f"pmdl_216_{index}", name=name, created_at_ms=1000 - index)
+            for index, name in enumerate(zeta[::-1] + alpha[::-1])
+        )
+        session.commit()
+
+
+def test_public_model_list_keeps_non_normal_rows_last_under_explicit_name_sort_across_pages(
+    client, engine_and_sessionmaker
+):
+    """W16 票216：显式按模型名排序时，非 normal 的行仍然排在最后，翻页后仍然成立。
+
+    服务端分页下客户端排序只在当前页内生效，所以「按模型名排序 + 可用性置尾」必须
+    一起在服务端成立：第 1 页不出现非 normal 行，末页的非 normal 行全部排在 normal 行
+    之后。候选只按启用位过滤：被封禁的行启用位仍为真，请求里带 enabled=true 照样进候选。
+
+    置尾集合逐行按可用性状态算：冷却中的历史行也置尾，周期冷却窗口被跳过的行是
+    normal、不置尾——既不是「封禁关闭集合」，也不是「窗口跳过的模型集合」。
+    """
+    engine, factory = engine_and_sessionmaker
+    seed_channel(engine, factory)
+    _seed_public_models_by_vendor(factory)
+    with factory() as session:
+        session.add_all(
+            PublicModelORM(id="pmdl_216_" + name, name=name, created_at_ms=2000 + index)
+            for index, name in enumerate(("aaa", "aab", "aac", "aad"))
+        )
+        session.commit()
+    _seed_legacy_public_model_rules(factory, cooling="pmdl_216_aac", skipped="pmdl_216_aad")
+    for name in ("aaa", "aab"):
+        banned = client.post(
+            "/api/v1/availability-rules",
+            json={"kind": "ban", "scope": "public_model", "scope_id": "pmdl_216_" + name},
+        )
+        assert banned.status_code == 201, banned.text
+
+    first = client.get(
+        "/api/v1/public-models",
+        params={"sort": "name.asc", "enabled": "true", "page_size": 25},
+    ).json()
+    second = client.get(
+        "/api/v1/public-models",
+        params={"sort": "name.asc", "enabled": "true", "page_size": 25, "offset": 25},
+    ).json()
+
+    assert first["total"] == 29
+    assert first["next_offset"] == 25
+    assert _names(first) == [
+        "aad",
+        "alphaa",
+        "alphab",
+        "alphac",
+        "alphad",
+        "alphae",
+        "alphaf",
+        "alphag",
+        "alphah",
+        "alphai",
+        "alphaj",
+        "alphak",
+        "alphal",
+        "flagship",
+        "zetam",
+        "zetan",
+        "zetao",
+        "zetap",
+        "zetaq",
+        "zetar",
+        "zetas",
+        "zetat",
+        "zetau",
+        "zetav",
+        "zetaw",
+    ]
+    assert {item["availability"]["state"] for item in first["items"]} == {"normal"}
+    assert second["next_offset"] is None
+    assert _names(second) == ["zetax", "aaa", "aab", "aac"]
+    assert [item["availability"]["state"] for item in second["items"]] == [
+        "normal",
+        "closed",
+        "closed",
+        "cooling",
+    ]
 
 
 def test_user_list_puts_inactive_rows_last_unless_sorted(client, engine_and_sessionmaker):

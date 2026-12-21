@@ -11,14 +11,17 @@ import { typeaheadQuery } from "@/lib/async-options";
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { PublicModel } from "@/types";
 
-/** 游乐场模型候选：只列启用的公开模型；关键词与 offset 交给服务端。 */
+/**
+ * 模型试验的模型候选：只列启用的公开模型，按模型名向服务端要排序；关键词与 offset 交给服务端。
+ * 可用性状态非 normal 的行由服务端随排序一起置尾（票 216），客户端只排当前页、跨页会乱。
+ */
 export async function loadChatModels({
   query,
   offset,
   signal,
 }: AsyncComboboxLoadArgs): Promise<ListEnvelope<PublicModel>> {
   return controlPlane.models.listPublicModels(
-    { ...typeaheadQuery(query, offset), filters: { enabled: true } },
+    { ...typeaheadQuery(query, offset), sort: "name.asc", filters: { enabled: true } },
     { signal },
   );
 }

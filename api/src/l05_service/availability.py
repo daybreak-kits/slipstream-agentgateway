@@ -48,7 +48,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
@@ -137,10 +137,19 @@ class AvailabilitySnapshot:
         )
 
     def public_model_view(self, row: PublicModelORM) -> AvailabilityView:
+        return self.public_model_state(row.id, enabled=bool(row.enabled))
+
+    def public_model_state(self, scope_id: str, *, enabled: bool) -> AvailabilityView:
+        """``public_model_view`` for a row known only by id and enabled bit.
+
+        List ordering needs the state of every candidate row before the page is
+        fetched (W16 ticket 216); reading two columns instead of whole ORM rows
+        keeps that pass cheap while the criterion stays this one view.
+        """
         return _row_view(
             scope=SCOPE_PUBLIC_MODEL,
-            scope_id=row.id,
-            enabled=row.enabled,
+            scope_id=scope_id,
+            enabled=enabled,
             cooldown_until_ms=0,
             now_ms=self.now_ms,
             rules_by_scope=self.rules_by_scope,
@@ -495,6 +504,30 @@ def ban_closed_ids(
         elif scope == SCOPE_PUBLIC_MODEL:
             closed_public.add(scope_id)
     return frozenset(closed_models), frozenset(closed_public)
+
+
+def non_normal_enabled_public_model_ids(
+    session: Session, candidates: Select, snapshot: AvailabilitySnapshot
+) -> frozenset[str]:
+    """Ids of the *enabled* candidate public models whose availability is not normal.
+
+    The tail set of the public-model list when it is sorted by name (W16 ticket
+    216, GLOSSARY 「可用性状态非 normal 置尾」). Unlike ``ban_closed_ids`` it is
+    decided row by row through the availability view, so a cooling row is tailed
+    too, and a row whose cooldown window was skipped is normal and stays in place.
+    Disabled rows are left out on purpose: the list marks those by the ``enabled``
+    column in SQL, which keeps this id list down to the rule-affected rows. Only
+    the id and enabled columns are read - no ORM row is built for the candidate set.
+    """
+    rows = session.execute(
+        candidates.with_only_columns(PublicModelORM.id, PublicModelORM.enabled)
+    ).all()
+    return frozenset(
+        row.id
+        for row in rows
+        if row.enabled
+        and snapshot.public_model_state(row.id, enabled=True).state is not AvailabilityState.NORMAL
+    )
 
 
 def create_rule(
