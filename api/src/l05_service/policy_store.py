@@ -41,6 +41,13 @@ from l02_domain.ir import (
     TransformsPolicySpec,
     TransformsSpec,
 )
+from l02_domain.prompt_injection import (
+    PROMPT_INJECTION_MARKER,
+    PROMPT_INJECTION_PRESET_GEARS,
+    prompt_injection_override_problem,
+    prompt_injection_overrides,
+    prompt_injection_preset,
+)
 from l02_domain.transforms_codec import parse_transforms
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.spi import DataPlaneAdapter
@@ -229,7 +236,7 @@ def policies_spec_from_config(config: dict) -> PoliciesSpec:
 
 
 def _prompt_injection_spec(raw: object) -> PromptInjectionSpec | None:
-    """注入挡位：off/缺省不渲染；未知挡位是文档错误，拒绝而不是忽略（票 214）。"""
+    """注入挡位与当前档覆盖：off/缺省不渲染；未知挡位是文档错误，拒绝而不是忽略（票 214/215）。"""
     if raw is None:
         return None
     if not isinstance(raw, dict):
@@ -244,7 +251,54 @@ def _prompt_injection_spec(raw: object) -> PromptInjectionSpec | None:
             ErrorCode.VALIDATION_ERROR,
             f"注入挡位不支持：{gear}（可选 {list(PROMPT_INJECTION_GEARS)}）",
         )
-    return None if gear == "off" else PromptInjectionSpec(gear=gear)
+    if gear == "off":
+        return None
+    override = prompt_injection_overrides(raw).get(gear, "")
+    if override:
+        # 存储经 schema 校验；这里兜住历史/手写文档，错误文案与 schema 同源（l02）。
+        problem = prompt_injection_override_problem(gear, override)
+        if problem is not None:
+            raise AppError(ErrorCode.VALIDATION_ERROR, problem)
+    return PromptInjectionSpec(gear=gear, override=override)
+
+
+def prompt_injection_effective(config: dict) -> dict:
+    """票 215：策略有效态里的注入一组——生效档、固定标记、三段预设与全部自定义覆盖。
+
+    预设文本来自 l02_domain 的单份常量（不进策略配置）；自定义覆盖来自策略配置
+    的 prompt_injection.overrides。两者放在同一个响应块里一次取全，前端不另存。
+    """
+    raw = config.get("prompt_injection")
+    if not isinstance(raw, dict):
+        raw = {}
+    gear = str(raw.get("gear") or "off")
+    if gear not in PROMPT_INJECTION_GEARS:
+        gear = "off"
+    overrides = prompt_injection_overrides(raw)
+    gears = []
+    for preset_gear in PROMPT_INJECTION_PRESET_GEARS:
+        preset = prompt_injection_preset(preset_gear)
+        override = overrides.get(preset_gear, "")
+        gears.append(
+            {
+                "gear": preset_gear,
+                "preset": preset,
+                "override": override,
+                "customized": preset_gear in overrides,
+                "effective_text": override or preset,
+            }
+        )
+    customized = [
+        preset_gear for preset_gear in PROMPT_INJECTION_PRESET_GEARS if preset_gear in overrides
+    ]
+    active_text = overrides.get(gear) or prompt_injection_preset(gear) if gear != "off" else None
+    return {
+        "gear": gear,
+        "marker": PROMPT_INJECTION_MARKER,
+        "gears": gears,
+        "customized": customized,
+        "active_text": active_text,
+    }
 
 
 def prompt_injection_enabled(session: Session) -> bool:
@@ -541,6 +595,7 @@ def policy_effective(config: dict) -> dict:
             if spec.health
             else None
         ),
+        "prompt_injection": prompt_injection_effective(config),
     }
 
 
@@ -581,6 +636,7 @@ __all__ = [
     "policy_effective",
     "policies_spec_from_config",
     "prompt_guard_from_config",
+    "prompt_injection_effective",
     "prompt_injection_enabled",
     "reset_config",
     "save_guardrail_config",

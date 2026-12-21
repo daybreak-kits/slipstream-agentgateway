@@ -22,6 +22,11 @@ from pydantic import (
 )
 
 from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES, MCPServerTransport
+from l02_domain.prompt_injection import (
+    PROMPT_INJECTION_PRESET_GEARS,
+    prompt_injection_override_problem,
+    prompt_injection_preset,
+)
 from l05_service import availability
 from l05_service.rollout import RevisionStatus, TriggerKind
 from l05_service.settings_schema import Theme, WidgetKind
@@ -823,16 +828,40 @@ class HealthConfig(BaseModel):
 
 
 class PromptInjectionConfig(BaseModel):
-    """票 214（ADR-068）：提示词注入挡位。存储字段是挡位枚举（默认 off），不是布尔。
+    """票 214 / 215（ADR-068）：提示词注入挡位与各档自定义覆盖。
 
-    off = 不注入；本票的最小开关就是 off 与非 off（开写 lite），票 215 换界面
-    形状（下拉 + 预设编辑）时不动这个存储形状。注入范围按入站端点定（只 chat
-    端点），由渲染层的表达式限定，这里只承载挡位。
+    存储字段是挡位枚举（默认 off），不是布尔；自定义覆盖存策略配置本身，只对
+    有预设文本的 lite / full / ultra 三档生效，off 档没有内容。预设文本是
+    l02_domain.prompt_injection 的单份常量、不进本配置；覆盖文本首行必须保留
+    固定标记（幂等判定依赖它），空白与恰好等于预设原文的覆盖不落盘、不算自定义。
     """
 
     model_config = ConfigDict(extra="forbid")
 
     gear: Literal["off", "lite", "full", "ultra"] = "off"
+    #: 各档自定义覆盖全文（键为 lite / full / ultra）；空映射不序列化，存储形状
+    #: 保持票 214 的 {"gear": ...}，只有真正自定义过的档才带 overrides。
+    overrides: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+
+    @field_validator("overrides")
+    @classmethod
+    def _validate_overrides(cls, value: dict[str, str]) -> dict[str, str]:
+        normalized: dict[str, str] = {}
+        for gear, text in value.items():
+            if gear not in PROMPT_INJECTION_PRESET_GEARS:
+                raise ValueError(
+                    f"注入覆盖只对 {list(PROMPT_INJECTION_PRESET_GEARS)} 生效，"
+                    "off 档表示不注入、没有覆盖文本"
+                )
+            if not text.strip():
+                continue
+            problem = prompt_injection_override_problem(gear, text)
+            if problem is not None:
+                raise ValueError(problem)
+            if text == prompt_injection_preset(gear):
+                continue
+            normalized[gear] = text
+        return normalized
 
 
 class PolicyConfig(BaseModel):

@@ -197,6 +197,15 @@ def _set_gear(client: TestClient, gear: str) -> None:
     assert saved.status_code == 200, saved.text
 
 
+def _set_injection(client: TestClient, gear: str, overrides: dict[str, str] | None = None) -> None:
+    """挡位与各档自定义覆盖一起保存（不传 overrides 即清空）。"""
+    block: dict[str, Any] = {"gear": gear}
+    if overrides:
+        block["overrides"] = overrides
+    saved = client.put("/api/v1/policies", json={"config": {"prompt_injection": block}})
+    assert saved.status_code == 200, saved.text
+
+
 _ENV_KEYS = (
     "AG_BINARY",
     "SLIPSTREAM_AG_BINARY",
@@ -467,6 +476,37 @@ def test_gear_change_replaces_the_injected_content(gateway_run: GatewayRun) -> N
     call = _chat_calls(gateway_run)[-1]
     assert _systems(call.body) == [{"role": "system", "content": prompt_injection_preset("full")}]
     _set_gear(client, "lite")  # 还原挡位，后续用例不受影响
+
+
+def test_custom_override_is_injected_and_gear_change_replaces_it(gateway_run: GatewayRun) -> None:
+    """票 215 验收：自定义覆盖存策略配置并下发；切档后旧档注入内容不再残留。"""
+    client = gateway_run.client
+    lite_custom = PROMPT_INJECTION_MARKER + "\n自定义 lite 覆盖：只回答订单相关问题。"
+    full_custom = PROMPT_INJECTION_MARKER + "\n自定义 full 覆盖：先给结论，再给依据。"
+    overrides = {"lite": lite_custom, "full": full_custom}
+    _set_injection(client, "lite", overrides)
+    status, _ = _chat(
+        gateway_run.llm_port,
+        gateway_run.api_key,
+        gateway_run.model,
+        [{"role": "user", "content": "hello override"}],
+    )
+    assert status == 200, status
+    call = _chat_calls(gateway_run)[-1]
+    assert _systems(call.body) == [{"role": "system", "content": lite_custom}]
+
+    _set_injection(client, "full", overrides)
+    status, _ = _chat(
+        gateway_run.llm_port,
+        gateway_run.api_key,
+        gateway_run.model,
+        [{"role": "user", "content": "hello override"}],
+    )
+    assert status == 200, status
+    call = _chat_calls(gateway_run)[-1]
+    assert _systems(call.body) == [{"role": "system", "content": full_custom}]
+    assert lite_custom not in json.dumps(call.body, ensure_ascii=False)
+    _set_injection(client, "off")
 
 
 def test_streaming_request_is_injected_and_sse_completes(gateway_run: GatewayRun) -> None:

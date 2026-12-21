@@ -11,6 +11,7 @@ import {
   countDirtyMcp,
   countDirtyPolicies,
   policyDraftProblem,
+  promptInjectionGuide,
   type McpDraftDocument,
 } from "@/components/governance/gateway-policies/helpers";
 import { PageHeader } from "@/components/layout/page-header";
@@ -82,7 +83,12 @@ export function GatewayPoliciesPage() {
       : countDirtyMcp({ servers: mcpServers.data.servers, port: mcpServers.data.port }, mcpDraft);
   const dirtyTotal = dirtyPolicies + dirtyGuardrails + dirtyMcp;
   // ADR-024 成对规则的前端门禁：4xx codes + 不完整健康组时禁止校验/保存。
-  const policyProblem = policyDraftProblem(policyDraft);
+  // 票 215：提示词注入覆盖的首行标记校验需要有效态下发的标记（前端不另存）。
+  const injectionGuide =
+    policies.data === undefined
+      ? undefined
+      : promptInjectionGuide(policies.data.effective.prompt_injection);
+  const policyProblem = policyDraftProblem(policyDraft, { promptInjection: injectionGuide });
   // W4-G：三份草稿都挂页级，改了没保存就点侧栏离开 → 出确认框（hook 拦 <a> 与刷新）。
   const leaveGuard = useDirtyGuard(dirtyTotal > 0);
 
@@ -193,7 +199,7 @@ export function GatewayPoliciesPage() {
   const saveAll = () => {
     if (save.isPending) return;
     if (policyDraft !== null) {
-      const problem = policyDraftProblem(policyDraft);
+      const problem = policyDraftProblem(policyDraft, { promptInjection: injectionGuide });
       if (problem !== null) {
         announceSaveFailed(new Error(problem));
         return;
@@ -226,7 +232,7 @@ export function GatewayPoliciesPage() {
 
   if (pending) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-slot="gateway-policies-loading">
         <Skeleton className="h-4 w-72" />
         <Skeleton className="h-44 w-full" />
         <Skeleton className="h-44 w-full" />
@@ -301,6 +307,7 @@ export function GatewayPoliciesPage() {
             canWrite={canWrite}
             dirtyCount={dirtyPolicies}
             saveErrorLines={saveErrorLines}
+            onReload={() => void policies.refetch()}
           />
         </div>
         <div className={tab === "guardrails" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
@@ -399,6 +406,9 @@ export function GatewayPoliciesPage() {
             </span>
             <span className="mt-1 block">
               将下发到基座网关并立即影响线上流量；基座网关确认后配置版本才留档。
+            </span>
+            <span className="mt-1 block" data-slot="save-confirm-prompt-injection">
+              提示词注入：切档会改变每个 chat 请求的输入用量。
             </span>
           </>
         }

@@ -406,6 +406,29 @@ def test_prompt_injection_on_render_matches_the_golden_fixture(monkeypatch):
     assert content.count("requestTransformation:") == 2  # 两个模型条目都生成注入块
 
 
+def test_prompt_injection_override_replaces_the_preset_in_every_rendered_model(monkeypatch):
+    """票 215：当前档有自定义覆盖时，渲染产物用覆盖全文而不是预设原文。"""
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    override = PROMPT_INJECTION_MARKER + "\n自定义覆盖：只回答与订单相关的问题。"
+    base = prompt_injection_on_ir()
+    policies = replace(
+        base.policies,
+        prompt_injection=PromptInjectionSpec(gear="full", override=override),
+    )
+    content = _render_for_golden(replace(base, policies=policies), monkeypatch)
+    expressions = _fixture_injection_expressions(content)
+    assert len(expressions) == 2
+    expected = injection_body_expression(override)
+    for expression in expressions:
+        assert expression == expected
+    assert injection_body_expression(prompt_injection_preset("full")) not in content
+
+
 def test_prompt_injection_and_body_rewrite_cannot_render_together():
     """渲染层兜底（保存期互斥由编解码层拒）：直建 IR 同时带请求体改写与注入即拒绝。"""
     conflicting = golden_ir()

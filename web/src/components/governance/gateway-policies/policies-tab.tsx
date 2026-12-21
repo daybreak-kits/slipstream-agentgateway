@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ShieldAlert } from "lucide-react";
 import { toast } from "@/lib/notify";
 
 import { CapabilityBadge, Chips, DirtyHint, Fact, Field } from "./shared";
@@ -8,12 +9,18 @@ import {
   DEFAULT_RETRY_CODES,
   GLOBAL_RULES_LOCATION,
   HEALTH_EXPRESSION_PRESETS,
+  PROMPT_INJECTION_GEAR_OPTIONS,
   policyDraftProblem,
+  promptInjectionDraftProblem,
+  promptInjectionGuide,
+  promptInjectionOverrideProblem,
+  type PromptInjectionGear,
 } from "./helpers";
 import { RawJsonEditor } from "@/components/governance/raw-json-editor";
 import { PageToolbar, SectionCard } from "@/components/governance/panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
+import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -113,8 +120,42 @@ function GlobalRulesField({
   );
 }
 
+/** 票 215：把有效态里的全部自定义档列出来（不只第一档）；没有则说明全部用预设。 */
+function PromptInjectionCustomizedBadges({ gears }: { gears: readonly string[] }) {
+  if (gears.length === 0) {
+    return <span className="text-faint">无（全部使用后端预设文本）</span>;
+  }
+  return (
+    <span className="flex flex-wrap gap-1" data-slot="prompt-injection-customized">
+      {gears.map((gear) => (
+        <StatusBadge key={gear} tone="warning">
+          {gear} 已自定义
+        </StatusBadge>
+      ))}
+    </span>
+  );
+}
+
+/** 票 215：预设文本走策略有效态接口；拿不到预设时给空态与下一步（规范 11.3）。 */
+function PromptInjectionEmpty({ onReload }: { onReload?: () => void }) {
+  return (
+    <div data-slot="prompt-injection-empty">
+      <Empty
+        icon={ShieldAlert}
+        title="后端没有下发提示词注入预设文本"
+        description="策略有效态响应里没有 lite、full、ultra 三档的预设文本，因此无法选择挡位或编辑覆盖。请重新加载策略；若仍为空，请检查用户平台版本。"
+        action={
+          <Button variant="secondary" size="sm" onClick={() => onReload?.()}>
+            <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 重新加载策略
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 /**
- * 票 214：提示词注入的作用范围与代价说明（编辑态与只读态共用）。
+ * 票 214 / 215：提示词注入的作用范围、协议实测边界与代价说明（编辑态与只读态共用）。
  * 按入站端点限定（不是按上游协议）；协议维度只实测 openai；
  * 独立成条不覆盖客户 system；与请求体改写互斥；输入用量增加但账本口径不变。
  */
@@ -141,8 +182,7 @@ function PromptInjectionScopeNotes() {
         · 注入会增加输入用量；账本与日志口径不变（仍按真实上游调用计）。
       </li>
       <li>
-        · 最小开关：打开写入 lite 预设，关闭写入 off；保存后下发即生效。注入内容首行是固定标记
-        SLIPSTREAM-PROMPT-GUARD。
+        · 挡位用下拉选择：off 表示不注入；切到 lite / full / ultra 后按该档文本注入（有自定义覆盖用覆盖，否则用后端下发的预设文本）。预设文本随用户平台版本单份发布，本页不做联网拉取或版本更新。
       </li>
     </ul>
   );
@@ -202,6 +242,7 @@ export function PoliciesTab({
   canWrite,
   dirtyCount,
   saveErrorLines = [],
+  onReload,
 }: {
   data: PoliciesResponse;
   draft: PolicyConfig | null;
@@ -210,6 +251,8 @@ export function PoliciesTab({
   dirtyCount: number;
   /** 页级保存（预检/下发）失败的原因行：进全局改写规则段卡，不只留在通知里（票 211）。 */
   saveErrorLines?: readonly string[];
+  /** 预设文本空态里的「重新加载策略」：重新拉取策略有效态（票 215）。 */
+  onReload?: () => void;
 }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
@@ -218,9 +261,24 @@ export function PoliciesTab({
   const config = data.config;
   const caps = data.capabilities;
   const editing = draft !== null;
-  const draftProblem = policyDraftProblem(draft);
-  const draftInjectionGear = draft?.prompt_injection?.gear ?? "off";
-  const storedInjectionGear = config.prompt_injection?.gear ?? "off";
+  const injectionEffective = data.effective.prompt_injection;
+  const injectionGears = injectionEffective.gears;
+  const injectionGuide = promptInjectionGuide(injectionEffective);
+  const storedInjectionGear = injectionEffective.gear;
+  const draftInjectionGear: PromptInjectionGear =
+    draft?.prompt_injection?.gear ?? storedInjectionGear;
+  const draftOverrides = draft?.prompt_injection?.overrides ?? {};
+  const draftCustomized = injectionGears
+    .filter((item) => {
+      const value = draftOverrides[item.gear];
+      return value !== undefined && value !== item.preset;
+    })
+    .map((item) => item.gear);
+  const draftProblem = policyDraftProblem(draft, { promptInjection: injectionGuide });
+  const injectionProblem = promptInjectionDraftProblem(draft, injectionGuide);
+  // 重试卡只展示非注入类问题；注入覆盖的问题就近显示在注入卡里，不重复。
+  const retryCardProblem =
+    draftProblem !== null && draftProblem !== injectionProblem ? draftProblem : null;
 
   const startEdit = () => {
     onDraftChange(structuredClone(config));
@@ -244,6 +302,43 @@ export function PoliciesTab({
     const next = structuredClone(draft);
     mutate(next);
     onDraftChange(next);
+  };
+
+  /** 切换挡位只改 gear，各档的自定义覆盖原样保留在草稿里。 */
+  const setInjectionGear = (gear: PromptInjectionGear) => {
+    update((next) => {
+      const current = next.prompt_injection ?? { gear: "off" };
+      next.prompt_injection = { ...current, gear };
+    });
+  };
+
+  /** 写某档覆盖：改回与预设逐字相同则清掉该档覆盖（不算自定义）。 */
+  const setInjectionOverride = (gear: string, text: string, preset: string) => {
+    update((next) => {
+      const current = next.prompt_injection ?? { gear: "off" };
+      const overrides = { ...(current.overrides ?? {}) };
+      if (text === preset) delete overrides[gear];
+      else overrides[gear] = text;
+      const updated: NonNullable<PolicyConfig["prompt_injection"]> = {
+        gear: current.gear ?? "off",
+      };
+      if (Object.keys(overrides).length > 0) updated.overrides = overrides;
+      next.prompt_injection = updated;
+    });
+  };
+
+  /** 撤销某档覆盖（草稿回到后端预设文本；保存后才清掉已存覆盖）。 */
+  const resetInjectionOverride = (gear: string) => {
+    update((next) => {
+      const current = next.prompt_injection ?? { gear: "off" };
+      const overrides = { ...(current.overrides ?? {}) };
+      delete overrides[gear];
+      const updated: NonNullable<PolicyConfig["prompt_injection"]> = {
+        gear: current.gear ?? "off",
+      };
+      if (Object.keys(overrides).length > 0) updated.overrides = overrides;
+      next.prompt_injection = updated;
+    });
   };
 
   const applyRaw = () => {
@@ -570,22 +665,161 @@ export function PoliciesTab({
             description={data.notes.prompt_injection}
           >
             <div className="space-y-3" data-slot="prompt-injection">
-              <Field
-                label="启用提示词注入（最小开关：开 = lite，关 = off）"
-                hint="开写 lite 预设、关写 off；保存后下发即生效。"
-              >
-                <Switch
-                  checked={draftInjectionGear !== "off"}
-                  onCheckedChange={(checked) =>
-                    update((next) => {
-                      next.prompt_injection = { gear: checked ? "lite" : "off" };
-                    })
-                  }
-                />
-              </Field>
-              <div className="text-2xs text-faint">
-                当前挡位：<span className="font-mono">{draftInjectionGear}</span>
+              <div className="space-y-1.5" data-slot="prompt-injection-summary">
+                <Fact label="当前生效档（已保存）">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge tone={storedInjectionGear === "off" ? "neutral" : "success"}>
+                      {storedInjectionGear === "off" ? "off（不注入）" : storedInjectionGear}
+                    </StatusBadge>
+                    <span className="text-2xs text-faint" data-slot="prompt-injection-draft-gear">
+                      草稿挡位：<span className="font-mono">{draftInjectionGear}</span>
+                      （保存下发后生效）
+                    </span>
+                  </span>
+                </Fact>
+                <Fact label="已自定义的档（已保存，全部）">
+                  <PromptInjectionCustomizedBadges gears={injectionEffective.customized} />
+                </Fact>
+                {draftCustomized.join("|") !== injectionEffective.customized.join("|") ? (
+                  <Fact label="草稿中的自定义档（保存后生效，全部）">
+                    <PromptInjectionCustomizedBadges gears={draftCustomized} />
+                  </Fact>
+                ) : null}
               </div>
+
+              {injectionGears.length === 0 ? (
+                <PromptInjectionEmpty onReload={onReload} />
+              ) : (
+                <>
+                  <Field
+                    label="提示词注入挡位"
+                    hint="off 表示不注入；lite / full / ultra 用下拉选择，保存下发后立即生效。"
+                    htmlFor="policy-prompt-injection-gear"
+                  >
+                    <Select
+                      value={draftInjectionGear}
+                      onValueChange={(value) => setInjectionGear(value as PromptInjectionGear)}
+                    >
+                      <SelectTrigger id="policy-prompt-injection-gear" className="w-56">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PROMPT_INJECTION_GEAR_OPTIONS.map((gear) => (
+                          <SelectItem key={gear} value={gear}>
+                            {gear === "off"
+                              ? "off（不注入）"
+                              : gear === "lite"
+                                ? "lite（最短约束）"
+                                : gear === "full"
+                                  ? "full（完整骨架）"
+                                  : "ultra（加强约束）"}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <p className="text-2xs text-faint">
+                    固定标记（首行判据）：<span className="font-mono" data-slot="prompt-injection-marker">{injectionEffective.marker}</span>。预设文本由用户平台单份下发，本页不另存；要改内容请直接编辑对应档的覆盖。
+                  </p>
+                  {injectionProblem !== null ? (
+                    <p
+                      role="alert"
+                      className="rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text"
+                      data-slot="prompt-injection-error"
+                    >
+                      无法保存：{injectionProblem}
+                    </p>
+                  ) : null}
+                  <div className="space-y-3" data-slot="prompt-injection-gears">
+                    {injectionGears.map((item) => {
+                      const rawOverride = Object.prototype.hasOwnProperty.call(
+                        draftOverrides,
+                        item.gear,
+                      )
+                        ? draftOverrides[item.gear]
+                        : undefined;
+                      const text = rawOverride ?? item.preset;
+                      const customized = rawOverride !== undefined && rawOverride !== item.preset;
+                      const savedUnchanged = item.customized && rawOverride === item.override;
+                      const problem = customized
+                        ? promptInjectionOverrideProblem(item.gear, rawOverride, injectionGuide)
+                        : null;
+                      const inputId = "policy-prompt-injection-" + item.gear;
+                      const errorId = "policy-prompt-injection-error-" + item.gear;
+                      return (
+                        <div
+                          key={item.gear}
+                          className="space-y-1.5"
+                          data-slot={"prompt-injection-gear-" + item.gear}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-2xs text-body">{item.gear}</span>
+                              {customized ? (
+                                <StatusBadge tone="warning">
+                                  {savedUnchanged ? "已自定义（覆盖）" : "草稿已自定义"}
+                                </StatusBadge>
+                              ) : item.customized ? (
+                                <StatusBadge tone="neutral">草稿已撤销覆盖（保存后恢复预设）</StatusBadge>
+                              ) : (
+                                <StatusBadge tone="neutral">使用后端预设</StatusBadge>
+                              )}
+                            </span>
+                            {customized ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => resetInjectionOverride(item.gear)}
+                                title={"撤销 " + item.gear + " 档的覆盖，回到后端下发的预设文本（保存后生效）"}
+                              >
+                                <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 撤销覆盖
+                              </Button>
+                            ) : null}
+                          </div>
+                          <Field
+                            label={item.gear + " 档注入文本"}
+                            hint={
+                              customized
+                                ? "当前是自定义覆盖，保存后写入策略配置；点「撤销覆盖」回到后端的预设文本。首行必须保留固定标记 " +
+                                  injectionEffective.marker +
+                                  "。"
+                                : "当前显示后端下发的预设文本；直接修改即成该档的自定义覆盖（存策略配置）。首行必须保留固定标记 " +
+                                  injectionEffective.marker +
+                                  "。"
+                            }
+                            htmlFor={inputId}
+                          >
+                            <Textarea
+                              id={inputId}
+                              data-slot={"prompt-injection-text-" + item.gear}
+                              value={text}
+                              onChange={(event) =>
+                                setInjectionOverride(item.gear, event.target.value, item.preset)
+                              }
+                              className="min-h-24 font-mono text-xs"
+                              aria-invalid={problem !== null ? true : undefined}
+                              aria-describedby={problem !== null ? errorId : undefined}
+                            />
+                          </Field>
+                          {problem !== null ? (
+                            <p
+                              id={errorId}
+                              role="alert"
+                              className="text-2xs text-warning-text"
+                              data-slot={"prompt-injection-error-" + item.gear}
+                            >
+                              无法保存：{problem}
+                            </p>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-2xs text-faint" data-slot="prompt-injection-off-note">
+                    off 档不注入任何内容，没有预设文本或覆盖文本；可编辑覆盖的是 lite、full、ultra 三档。
+                  </p>
+                </>
+              )}
               <PromptInjectionScopeNotes />
             </div>
           </SectionCard>
@@ -851,9 +1085,9 @@ export function PoliciesTab({
                 </div>
               )}
 
-              {draftProblem !== null && (
+              {retryCardProblem !== null && (
                 <p className="rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-2xs text-warning-text">
-                  无法保存：{draftProblem}
+                  无法保存：{retryCardProblem}
                 </p>
               )}
 
@@ -976,13 +1210,36 @@ export function PoliciesTab({
             description={data.notes.prompt_injection}
           >
             <div className="space-y-2" data-slot="prompt-injection">
-              <Fact label="当前挡位">
-                {storedInjectionGear === "off" ? (
-                  <StatusBadge tone="neutral">off（未启用）</StatusBadge>
-                ) : (
-                  <StatusBadge tone="success">{storedInjectionGear}</StatusBadge>
-                )}
+              <Fact label="当前生效档">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <StatusBadge tone={storedInjectionGear === "off" ? "neutral" : "success"}>
+                    {storedInjectionGear === "off" ? "off（未启用）" : storedInjectionGear}
+                  </StatusBadge>
+                  {storedInjectionGear !== "off" &&
+                  injectionEffective.customized.includes(storedInjectionGear) ? (
+                    <StatusBadge tone="warning">当前档使用自定义覆盖</StatusBadge>
+                  ) : null}
+                </span>
               </Fact>
+              <Fact label="已自定义的档（全部）">
+                <PromptInjectionCustomizedBadges gears={injectionEffective.customized} />
+              </Fact>
+              {injectionGears.length === 0 ? (
+                <PromptInjectionEmpty onReload={onReload} />
+              ) : injectionEffective.active_text !== null ? (
+                <Fact label={"当前实际注入文本（" + storedInjectionGear + " 档）"}>
+                  <pre
+                    data-slot="prompt-injection-active-text"
+                    className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface-2 px-2.5 py-1.5 font-mono text-2xs text-body"
+                  >
+                    {injectionEffective.active_text}
+                  </pre>
+                </Fact>
+              ) : (
+                <p className="text-2xs text-faint" data-slot="prompt-injection-off-note">
+                  off 档不注入任何内容，没有预设文本或覆盖文本；可编辑覆盖的是 lite、full、ultra 三档。
+                </p>
+              )}
               <PromptInjectionScopeNotes />
             </div>
           </SectionCard>

@@ -1,5 +1,5 @@
 import { ApiError } from "@/lib/control-plane/errors";
-import type { GuardrailConfig, McpServerConfig, PolicyConfig } from "@/lib/policies";
+import type { GuardrailConfig, McpServerConfig, PoliciesResponse, PolicyConfig } from "@/lib/policies";
 import {
   TRANSFORM_SECTIONS,
   documentFromRules,
@@ -10,6 +10,87 @@ import {
 
 /** 全局改写规则在冲突文案里的位置名（与后端 GLOBAL_BODY_LOCATION 同文案）。 */
 export const GLOBAL_RULES_LOCATION = "网关策略 › 流量策略 › 全局改写规则";
+
+/** 票 215：提示词注入四档挡位（下拉顺序固定：off 在前）；预设文本只有后三档。 */
+export const PROMPT_INJECTION_GEAR_OPTIONS = ["off", "lite", "full", "ultra"] as const;
+export type PromptInjectionGear = (typeof PROMPT_INJECTION_GEAR_OPTIONS)[number];
+export const PROMPT_INJECTION_PRESET_GEARS = ["lite", "full", "ultra"] as const;
+export type PromptInjectionPresetGear = (typeof PROMPT_INJECTION_PRESET_GEARS)[number];
+
+/** 有效态响应里的注入一组：标记与三段预设都从后端下发，前端不另存第二份。 */
+export interface PromptInjectionGuide {
+  marker: string;
+  presets: Partial<Record<PromptInjectionPresetGear, string>>;
+}
+
+export function promptInjectionGuide(
+  effective: PoliciesResponse["effective"]["prompt_injection"],
+): PromptInjectionGuide {
+  const presets: Partial<Record<PromptInjectionPresetGear, string>> = {};
+  for (const item of effective.gears) presets[item.gear] = item.preset;
+  return { marker: effective.marker, presets };
+}
+
+function isPromptInjectionPresetGear(gear: string): gear is PromptInjectionPresetGear {
+  return (PROMPT_INJECTION_PRESET_GEARS as readonly string[]).includes(gear);
+}
+
+/**
+ * 单档覆盖文本的校验：只允许 lite / full / ultra；非空；首行保留固定标记（幂等判据）。
+ * 返回第一条阻断说明，null = 合法；与后端 PromptInjectionConfig 的校验同源同文案。
+ */
+export function promptInjectionOverrideProblem(
+  gear: string,
+  text: string,
+  guide?: PromptInjectionGuide,
+): string | null {
+  if (!isPromptInjectionPresetGear(gear)) {
+    return (
+      "提示词注入：只有 lite、full、ultra 三档有可覆盖的预设文本；" +
+      gear +
+      " 档没有覆盖文本（off 档表示不注入）。请删除该档覆盖后再保存。"
+    );
+  }
+  const marker = guide?.marker ?? "";
+  if (text.trim() === "") {
+    return (
+      "提示词注入：" +
+      gear +
+      " 档覆盖文本不能为空。请填写文本并在首行保留固定标记" +
+      (marker !== "" ? " " + marker : "") +
+      "，或点该档的「撤销覆盖」恢复预设文本。"
+    );
+  }
+  const preset = guide?.presets[gear];
+  if (preset !== undefined && text === preset) return null;
+  if (marker !== "") {
+    const firstLine = (text.split(/\r?\n/, 1)[0] ?? "").trim();
+    if (firstLine !== marker) {
+      return (
+        "提示词注入：" +
+        gear +
+        " 档覆盖文本首行必须是固定标记 " +
+        marker +
+        "（幂等判定依赖它）。请把标记放回首行，或点该档的「撤销覆盖」恢复预设文本。"
+      );
+    }
+  }
+  return null;
+}
+
+/** 草稿里所有覆盖文本的校验：未知档位、空文本、首行缺标记都拦在保存前。 */
+export function promptInjectionDraftProblem(
+  config: PolicyConfig | null,
+  guide?: PromptInjectionGuide,
+): string | null {
+  if (config === null) return null;
+  const overrides = config.prompt_injection?.overrides ?? {};
+  for (const [gear, text] of Object.entries(overrides)) {
+    const problem = promptInjectionOverrideProblem(gear, text, guide);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
 
 /** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
 
@@ -71,7 +152,10 @@ export function retryCodesHit4xx(codes: readonly string[]): boolean {
  * 前端成对校验（ADR-024）：返回第一条阻断说明，null = 可以保存。
  * 后端仍是权威（422 details.errors），这里只拦明显违规以免多跑一次往返。
  */
-export function policyDraftProblem(config: PolicyConfig | null): string | null {
+export function policyDraftProblem(
+  config: PolicyConfig | null,
+  options?: { promptInjection?: PromptInjectionGuide },
+): string | null {
   if (config === null) return null;
   const retry = config.retry;
   // 响应文档里 retry/health 的组内字段是可选形状（后端按默认值补齐）；这里按缺省值校验，
@@ -136,7 +220,8 @@ export function policyDraftProblem(config: PolicyConfig | null): string | null {
       return "全局改写规则：" + at + issue.message;
     }
   }
-  return null;
+  // 票 215：提示词注入覆盖（各档文本首行固定标记 / off 不存覆盖 / 空白覆盖）。
+  return promptInjectionDraftProblem(config, options?.promptInjection);
 }
 
 export function describeError(error: unknown): string {

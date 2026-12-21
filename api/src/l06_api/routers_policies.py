@@ -93,6 +93,8 @@ NOTES = {
     "transformations": "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅用户平台记录",
     "prompt_injection": (
         "提示词注入走模型级请求变换（requestTransformation.body），只注入走 chat 端点的入站请求；"
+        "挡位用下拉（off / lite / full / ultra），各档可编辑自定义覆盖，"
+        "预设文本由用户平台单份随版本发布、本页不做联网拉取或版本更新；"
         "与同一上游的请求体改写互斥（请先移除其一）；存储字段为挡位枚举，默认 off"
     ),
     "guardrails_webhook": "webhook 护栏仅 reject/audit，target 只能是 host（无路径），不支持 scope",

@@ -137,6 +137,26 @@ class PolicyEffectiveHealthOut(BaseModel):
     restore_health: int
 
 
+class PolicyEffectivePromptInjectionGearOut(BaseModel):
+    """票 215：一档的预设文本、自定义覆盖与自定义标记（同块一次取全）。"""
+
+    gear: Literal["lite", "full", "ultra"]
+    preset: str
+    override: str
+    customized: bool
+    effective_text: str
+
+
+class PolicyEffectivePromptInjectionOut(BaseModel):
+    """票 215：提示词注入有效态——生效档、固定标记、三段预设与全部自定义覆盖。"""
+
+    gear: Literal["off", "lite", "full", "ultra"]
+    marker: str
+    gears: list[PolicyEffectivePromptInjectionGearOut]
+    customized: list[str]
+    active_text: str | None
+
+
 class PolicyEffectiveOut(BaseModel):
     """Human-readable preview of what the data plane will receive."""
 
@@ -149,6 +169,7 @@ class PolicyEffectiveOut(BaseModel):
     guardrails: PolicyEffectiveGuardrailsOut
     retry: PolicyEffectiveRetryOut | None
     health: PolicyEffectiveHealthOut | None
+    prompt_injection: PolicyEffectivePromptInjectionOut
 
 
 class PolicyCapabilitiesOut(BaseModel):

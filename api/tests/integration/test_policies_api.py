@@ -7,9 +7,13 @@ these tests pin both the happy path (stored + rendered) and the refusal path
 
 from __future__ import annotations
 
+import json
+
+import pytest
 from sqlalchemy import select
 from tests.conftest import seed_channel
 
+from l02_domain.prompt_injection import PROMPT_INJECTION_MARKER, prompt_injection_preset
 from l04_repo.orm import ConfigRevisionORM
 
 
@@ -283,6 +287,160 @@ def test_validate_policies_reports_injection_conflict_without_raising(
     body = response.json()
     assert body["ok"] is False
     assert any("请先移除其一" in error for error in body["errors"])
+
+
+# ---------------------------------------------------------------------------
+# 票 215：提示词注入四档挡位、各档自定义覆盖与策略有效态里的注入一组。
+# ---------------------------------------------------------------------------
+
+
+def test_policies_effective_prompt_injection_carries_presets_and_marker_in_one_block(client):
+    """预设文本由后端单份下发：有效态同一块里取全三段预设、标记与自定义状态。"""
+    body = client.get("/api/v1/policies").json()
+    block = body["effective"]["prompt_injection"]
+    assert block["gear"] == "off"
+    assert block["marker"] == PROMPT_INJECTION_MARKER
+    assert [item["gear"] for item in block["gears"]] == ["lite", "full", "ultra"]
+    for item in block["gears"]:
+        assert item["preset"] == prompt_injection_preset(item["gear"])
+        assert item["preset"].splitlines()[0] == PROMPT_INJECTION_MARKER
+        assert item["override"] == ""
+        assert item["customized"] is False
+        assert item["effective_text"] == item["preset"]
+    assert block["customized"] == []
+    assert block["active_text"] is None
+    # 预设文本是代码常量，不进策略配置；存储仍是票 214 的挡位枚举形状。
+    assert body["config"]["prompt_injection"] == {"gear": "off"}
+
+
+def test_policies_prompt_injection_overrides_roundtrip_and_list_every_customized_gear(client):
+    """各档覆盖存策略配置本身；有效态一次列全所有被自定义的档（不只一档）。"""
+    lite_custom = PROMPT_INJECTION_MARKER + "\n自定义 lite：只回答订单相关问题。"
+    ultra_custom = PROMPT_INJECTION_MARKER + "\n自定义 ultra：逐条核对条款并在越界时拒绝。"
+    payload = _policy_body(
+        prompt_injection={
+            "gear": "lite",
+            "overrides": {"lite": lite_custom, "ultra": ultra_custom},
+        }
+    )
+    saved = client.put("/api/v1/policies", json=payload)
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {
+        "gear": "lite",
+        "overrides": {"lite": lite_custom, "ultra": ultra_custom},
+    }
+    # 预设正文不写进策略配置（否则会出现第二份，随代码发布漂移）。
+    stored = json.dumps(body["config"], ensure_ascii=False)
+    for gear in ("lite", "full", "ultra"):
+        assert prompt_injection_preset(gear) not in stored
+
+    block = body["effective"]["prompt_injection"]
+    assert block["gear"] == "lite"
+    assert block["customized"] == ["lite", "ultra"]
+    by_gear = {item["gear"]: item for item in block["gears"]}
+    assert by_gear["lite"]["override"] == lite_custom
+    assert by_gear["lite"]["customized"] is True
+    assert by_gear["lite"]["effective_text"] == lite_custom
+    assert by_gear["lite"]["preset"] == prompt_injection_preset("lite")
+    assert by_gear["full"]["override"] == ""
+    assert by_gear["full"]["customized"] is False
+    assert by_gear["full"]["effective_text"] == prompt_injection_preset("full")
+    assert by_gear["ultra"]["override"] == ultra_custom
+    assert by_gear["ultra"]["customized"] is True
+    assert block["active_text"] == lite_custom
+
+    again = client.get("/api/v1/policies").json()
+    assert again["config"]["prompt_injection"] == body["config"]["prompt_injection"]
+    assert again["effective"]["prompt_injection"] == block
+
+
+def test_policies_prompt_injection_off_keeps_customized_list_but_no_active_text(client):
+    """off 档不注入（生效文本为空），但页面仍要看到已自定义的档供切档使用。"""
+    custom = PROMPT_INJECTION_MARKER + "\n自定义 full：先给结论再给依据。"
+    saved = client.put(
+        "/api/v1/policies",
+        json=_policy_body(prompt_injection={"gear": "off", "overrides": {"full": custom}}),
+    )
+    assert saved.status_code == 200, saved.text
+    block = saved.json()["effective"]["prompt_injection"]
+    assert block["gear"] == "off"
+    assert block["customized"] == ["full"]
+    assert block["active_text"] is None
+    assert {item["gear"]: item["override"] for item in block["gears"]}["full"] == custom
+
+
+def test_policies_prompt_injection_blank_or_preset_identical_override_is_not_customized(client):
+    """空白或与预设逐字相同的覆盖不算自定义，也不落存储形状（保持 {gear}）。"""
+    saved = client.put(
+        "/api/v1/policies",
+        json=_policy_body(
+            prompt_injection={
+                "gear": "full",
+                "overrides": {
+                    "lite": "   ",
+                    "full": prompt_injection_preset("full"),
+                    "ultra": "",
+                },
+            }
+        ),
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {"gear": "full"}
+    block = body["effective"]["prompt_injection"]
+    assert block["customized"] == []
+    assert block["active_text"] == prompt_injection_preset("full")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        (
+            {"off": PROMPT_INJECTION_MARKER + "\n不应允许给 off 存覆盖"},
+            "off 档表示不注入、没有覆盖文本",
+        ),
+        (
+            {"lite": "覆盖文本首行不是固定标记"},
+            "首行必须是固定标记 " + PROMPT_INJECTION_MARKER,
+        ),
+        (
+            {"full": "抬头\n" + PROMPT_INJECTION_MARKER + "\n标记不在首行"},
+            "首行必须是固定标记 " + PROMPT_INJECTION_MARKER,
+        ),
+        (
+            {"mega": PROMPT_INJECTION_MARKER + "\n未知档位"},
+            "注入覆盖只对",
+        ),
+    ],
+)
+def test_put_policies_rejects_invalid_prompt_injection_override(client, overrides, expected):
+    """覆盖校验走 422：字段名 + 原因（含怎么改），不静默丢弃。"""
+    response = client.put(
+        "/api/v1/policies",
+        json=_policy_body(prompt_injection={"gear": "lite", "overrides": overrides}),
+    )
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "VALIDATION_ERROR"
+    errors = "；".join(body["details"]["errors"])
+    assert "prompt_injection.overrides" in errors
+    assert expected in errors
+
+
+def test_validate_policies_rejects_invalid_prompt_injection_override(client):
+    response = client.post(
+        "/api/v1/policies/validate",
+        json=_policy_body(
+            prompt_injection={
+                "gear": "lite",
+                "overrides": {"lite": "缺少固定标记首行"},
+            }
+        ),
+    )
+    assert response.status_code == 422, response.text
+    errors = "；".join(response.json()["details"]["errors"])
+    assert "首行必须是固定标记" in errors
 
 
 def test_customer_cannot_write_policies(client, login_cookies):

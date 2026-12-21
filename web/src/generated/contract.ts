@@ -1240,6 +1240,23 @@ export interface PolicyEffectiveOut {
   guardrails: PolicyEffectiveGuardrailsOut;
   retry: PolicyEffectiveRetryOut | null;
   health: PolicyEffectiveHealthOut | null;
+  prompt_injection: PolicyEffectivePromptInjectionOut;
+}
+
+export interface PolicyEffectivePromptInjectionGearOut {
+  gear: "lite" | "full" | "ultra";
+  preset: string;
+  override: string;
+  customized: boolean;
+  effective_text: string;
+}
+
+export interface PolicyEffectivePromptInjectionOut {
+  gear: "off" | "lite" | "full" | "ultra";
+  marker: string;
+  gears: PolicyEffectivePromptInjectionGearOut[];
+  customized: string[];
+  active_text: string | null;
 }
 
 export interface PolicyEffectiveRateLimitOut {
@@ -1328,6 +1345,7 @@ export interface ProfileIn {
 
 export interface PromptInjectionConfig {
   gear?: "off" | "lite" | "full" | "ultra";
+  overrides?: Record<string, string>;
 }
 
 export interface PublicModelCreate {

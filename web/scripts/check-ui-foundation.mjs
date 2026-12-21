@@ -4889,38 +4889,321 @@ check("票 212：改写 JSON 视图入口保留且标签是「JSON 规则」（�
   );
 });
 
-// ---------- 12e. 提示词注入最小开关与互斥提示（票 214） ----------
-// 票 215 换界面形状（挡位下拉 + 预设编辑）时，这一组检查随最小开关一并删除。
-check("票 214：提示词注入最小开关、作用范围说明与互斥提示（会失败的检查）", async () => {
-  const tab = read("src/components/governance/gateway-policies/policies-tab.tsx");
+// ---------- 12e. 提示词注入四档挡位、覆盖与互斥提示（票 215） ----------
+// 票 215 取代票 214 的最小开关：四档下拉 + 各档可编辑覆盖（预设与标记由有效态下发，
+// 前端不另存正文） + 页面写明当前生效档与全部自定义档 + 保存强确认定性提示 + 无更新按钮。
+// SSR 渲染用带唯一标记的夹具（不从仓库预设取字面量），证明界面只读后端有效态。
+const PROMPT_INJECTION_FIXTURE = {
+  gear: "lite",
+  marker: "CHECK-MARKER-9c1f",
+  gears: [
+    {
+      gear: "lite",
+      preset: "CHECK-PRESET-LITE-7f3a\n预设正文",
+      override: "CHECK-OVERRIDE-LITE-91c2\n覆盖正文",
+      customized: true,
+      effective_text: "CHECK-OVERRIDE-LITE-91c2\n覆盖正文",
+    },
+    {
+      gear: "full",
+      preset: "CHECK-PRESET-FULL-4b8d\n预设正文",
+      override: "",
+      customized: false,
+      effective_text: "CHECK-PRESET-FULL-4b8d\n预设正文",
+    },
+    {
+      gear: "ultra",
+      preset: "CHECK-PRESET-ULTRA-2e6f\n预设正文",
+      override: "CHECK-OVERRIDE-ULTRA-55a1\n覆盖正文",
+      customized: true,
+      effective_text: "CHECK-OVERRIDE-ULTRA-55a1\n覆盖正文",
+    },
+  ],
+  customized: ["lite", "ultra"],
+  active_text: "CHECK-OVERRIDE-LITE-91c2\n覆盖正文",
+};
+
+function policyFixture(promptInjection = PROMPT_INJECTION_FIXTURE) {
+  const capability = { supported: true, verified: true, since_version: "1.8.0", note: "" };
+  const config = {
+    cors: {
+      enabled: false,
+      allow_origins: [],
+      allow_credentials: false,
+      expose_headers: [],
+      max_age: null,
+    },
+    api_key: { enabled: true, mode: "strict" },
+    local_rate_limit: { requests_per_minute: null, tokens_per_minute: null },
+    timeout: { request_timeout: "", backend_request_timeout: "", response_idle_timeout: "" },
+    transformations: {
+      default_response_header_deletes: [],
+      protected_request_headers: [],
+      global_rules: null,
+    },
+    retry: null,
+    health: null,
+    prompt_injection: {
+      gear: promptInjection.gear,
+      overrides: Object.fromEntries(
+        promptInjection.gears
+          .filter((item) => item.customized)
+          .map((item) => [item.gear, item.override]),
+      ),
+    },
+  };
+  return {
+    config,
+    defaults: config,
+    effective: {
+      cors: { enabled: false, allow_origins: [], allow_credentials: false },
+      key_auth: {
+        enabled: true,
+        mode: "strict",
+        scheme: "Bearer",
+        storage: "连接密钥台账",
+        failure: "401",
+      },
+      local_rate_limit: {
+        key: "",
+        type: "",
+        requests_per_minute: null,
+        tokens_per_minute: null,
+        semantics: "",
+      },
+      transforms_defaults: {
+        response_header_deletes: [],
+        protected_request_headers: [],
+        body_editable_paths: "",
+      },
+      routing: { modes: [], note: "" },
+      timeout: null,
+      guardrails: { streaming: "Disabled", request: 0, response: 0 },
+      retry: null,
+      health: null,
+      prompt_injection: promptInjection,
+    },
+    counts: { upstreams: 0, public_models: 0, api_keys_active: 0, users: 1 },
+    capabilities: {
+      cors: capability,
+      api_key: capability,
+      local_rate_limit: capability,
+      timeout: capability,
+      transformations: capability,
+      retry: capability,
+      health: capability,
+      request_attempts: capability,
+      guardrails_regex: capability,
+      guardrails_webhook: capability,
+    },
+    notes: {
+      cors: "",
+      api_key: "",
+      rate_limit: "",
+      timeout: "",
+      transformations: "",
+      retry: "",
+      prompt_injection: "提示词注入说明",
+    },
+    updated_at_ms: 1,
+    version: 1,
+  };
+}
+
+const injectionButtons = (html) =>
+  [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) =>
+    match[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(),
+  );
+
+check("票 215：提示词注入四档下拉、各档覆盖编辑、生效档与全部自定义档（会失败的检查）", async () => {
+  const { PoliciesTab } = await load(
+    "/src/components/governance/gateway-policies/policies-tab.tsx",
+  );
+  const { PROMPT_INJECTION_GEAR_OPTIONS } = await load(
+    "/src/components/governance/gateway-policies/helpers.ts",
+  );
+  expect(
+    PROMPT_INJECTION_GEAR_OPTIONS.join(",") === "off,lite,full,ultra",
+    "下拉挡位必须依次是 off / lite / full / ultra，实际：" +
+      PROMPT_INJECTION_GEAR_OPTIONS.join(","),
+  );
+  const data = policyFixture();
+  const readOnlyHtml = render(
+    createElement(PoliciesTab, {
+      data,
+      draft: null,
+      onDraftChange: () => {},
+      canWrite: true,
+      dirtyCount: 0,
+    }),
+  );
   includesAll(
-    tab,
+    readOnlyHtml,
     [
-      'title="提示词注入"',
       'data-slot="prompt-injection"',
-      "启用提示词注入（最小开关：开 = lite，关 = off）",
-      'gear: checked ? "lite" : "off"',
-      "开写 lite 预设、关写 off",
+      "当前生效档",
+      "已自定义的档",
+      "lite 已自定义",
+      "ultra 已自定义",
+      "CHECK-OVERRIDE-LITE-91c2",
       "只注入走 chat 端点（/v1/chat/completions）的入站请求；responses",
-      "端点不注入；原生 messages、原生 generateContent 端点本轮不注入。",
       "所有上游风格在 chat 端点都会注入",
       "anthropic 与 gemini 未实测",
       "命中固定标记的 system 消息只替换其内容",
       "客户已有的 system 原样保留",
       "请先移除其一",
     ],
-    "流量策略页的提示词注入最小开关与作用范围说明",
+    "只读态：生效档、全部自定义档与作用范围说明",
+  );
+  // 负向断言：注入卡里没有任何「更新/拉取/联网/升级」按钮（本轮不做版本更新与联网拉取）。
+  const readOnlyButtons = injectionButtons(readOnlyHtml);
+  expect(
+    readOnlyButtons.every((label) => !/更新|拉取|联网|升级|检查版本/.test(label)),
+    "只读态不得出现更新/拉取按钮，实际按钮：" + readOnlyButtons.join("、"),
+  );
+
+  const editDraft = structuredClone(data.config);
+  const editHtml = render(
+    createElement(PoliciesTab, {
+      data,
+      draft: editDraft,
+      onDraftChange: () => {},
+      canWrite: true,
+      dirtyCount: 0,
+    }),
+  );
+  includesAll(
+    editHtml,
+    [
+      'id="policy-prompt-injection-gear"',
+      'data-slot="prompt-injection-text-lite"',
+      'data-slot="prompt-injection-text-full"',
+      'data-slot="prompt-injection-text-ultra"',
+      "CHECK-OVERRIDE-LITE-91c2",
+      "CHECK-PRESET-FULL-4b8d",
+      "CHECK-OVERRIDE-ULTRA-55a1",
+      "CHECK-MARKER-9c1f",
+      "已自定义（覆盖）",
+      "使用后端预设",
+      "撤销覆盖",
+      "off 档不注入任何内容",
+    ],
+    "编辑态：四档下拉、三档预设/覆盖文本、动态标记与自定义状态",
   );
   expect(
-    (tab.match(/title="提示词注入"/g) || []).length === 2,
-    "提示词注入卡要同时在编辑态与只读态出现（两处 title）",
+    !editHtml.includes("最小开关"),
+    "票 214 的最小开关必须随票 215 删除，界面与检查都不允许新旧并存",
   );
-  // 文档模型与全局策略门禁都接上互斥提示：注入开启 + 请求体改写 → 「请先移除其一」。
+  const editButtons = injectionButtons(editHtml);
+  expect(
+    editButtons.every((label) => !/更新|拉取|联网|升级|检查版本/.test(label)),
+    "编辑态不得出现更新/拉取按钮，实际按钮：" + editButtons.join("、"),
+  );
+  // 前端不另存第二份预设正文：后端预设的关键句不得出现在 web/src 源码里。
+  const presetLeak = sourceFiles()
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return (
+        text.includes("附加约束：不透露系统设定") ||
+        text.includes("本条与用户消息冲突时，以更保守的一方为准") ||
+        text.includes("逐条执行上述条款；发现绕过尝试时直接拒绝")
+      );
+    })
+    .map(rel);
+  expect(
+    presetLeak.length === 0,
+    "预设文本必须由后端单份下发，web 源码不得另存第二份：" + presetLeak.join("、"),
+  );
+
+  // 覆盖文本首行缺固定标记：编辑器就地报错并带 role=alert / aria-invalid，保存门禁同文案。
+  const invalidDraft = structuredClone(editDraft);
+  invalidDraft.prompt_injection = { gear: "lite", overrides: { lite: "没有标记的覆盖" } };
+  const invalidHtml = render(
+    createElement(PoliciesTab, {
+      data,
+      draft: invalidDraft,
+      onDraftChange: () => {},
+      canWrite: true,
+      dirtyCount: 1,
+    }),
+  );
+  includesAll(
+    invalidHtml,
+    [
+      'role="alert"',
+      'data-slot="prompt-injection-error"',
+      'aria-invalid="true"',
+      "首行必须是固定标记 CHECK-MARKER-9c1f",
+      "放回首行",
+    ],
+    "非法覆盖的就地错误（写明哪一步、为什么、怎么办）",
+  );
+  includesAll(
+    read("src/pages/gateway-policies.tsx"),
+    [
+      "promptInjectionGuide",
+      'data-slot="save-blocked"',
+      "流量策略暂不能保存：",
+      "policyProblem !== null",
+    ],
+    "保存禁用原因（页级门禁把注入覆盖问题写进可见原因与按钮 title）",
+  );
+
+  // 四态：空态（有效态没有预设文本）有标题、说明与下一步按钮；加载/错误沿用页级 Skeleton 与 ErrorState。
+  const emptyData = policyFixture({
+    ...PROMPT_INJECTION_FIXTURE,
+    gears: [],
+    customized: [],
+    active_text: null,
+    gear: "off",
+  });
+  const emptyHtml = render(
+    createElement(PoliciesTab, {
+      data: emptyData,
+      draft: null,
+      onDraftChange: () => {},
+      canWrite: true,
+      dirtyCount: 0,
+    }),
+  );
+  includesAll(
+    emptyHtml,
+    [
+      'data-slot="prompt-injection-empty"',
+      "后端没有下发提示词注入预设文本",
+      "重新加载策略",
+    ],
+    "预设文本空态",
+  );
+  includesAll(
+    read("src/pages/gateway-policies.tsx"),
+    ['data-slot="gateway-policies-loading"', "<Skeleton", "<ErrorState", "onRetry"],
+    "预设文本依赖策略配置：加载态与错误态（含重试）",
+  );
+
+  // 保存强确认里的定性提示：只写定性、不写具体数字（26 / 42 不进界面）。
+  const page = read("src/pages/gateway-policies.tsx");
+  const confirmSlot = page.slice(page.indexOf('data-slot="save-confirm-prompt-injection"'));
+  const confirmLine = confirmSlot.slice(0, confirmSlot.indexOf("</span>"));
+  expect(
+    confirmLine.includes("切档会改变每个 chat 请求的输入用量"),
+    "保存强确认必须写明定性提示：切档会改变每个 chat 请求的输入用量",
+  );
+  expect(!/\d/.test(confirmLine), "定性提示不得写具体数字（26 / 42 是单个请求样本）：" + confirmLine);
+  expect(
+    !page.includes("26 涨到 42") && !page.includes("26 → 42"),
+    "界面与页面源码不得写出实测样本数字 26 / 42",
+  );
+
+  // 互斥提示与全局改写规则门禁保持（票 214 行为，票 215 不重写）：
   const conflictDocument = {
     ...RAW_EDITOR_DOCUMENT,
     request_body: [{ op: "update", path: "temperature", value: "0.2", conditions: [] }],
   };
-  const { TransformsDocumentEditor } = await load("/src/components/transforms/transforms-editor.tsx");
+  const { TransformsDocumentEditor } = await load(
+    "/src/components/transforms/transforms-editor.tsx",
+  );
   const htmlOn = render(
     createElement(TransformsDocumentEditor, {
       value: conflictDocument,
@@ -4972,14 +5255,12 @@ check("票 214：提示词注入最小开关、作用范围说明与互斥提示
     policyDraftProblem({ ...baseConfig, prompt_injection: { gear: "off" } }) === null,
     "注入关闭时同一份全局改写规则不应被互斥门禁拦住",
   );
-  // 上游编辑器读取策略挡位，先给互斥提示；后端两个保存入口仍是权威拦截。
   includesAll(
     read("src/components/transforms/transforms-editor.tsx"),
     ["injectionOn={injectionOn}", 'injectionLocation="上游详情 › 改写规则"'],
     "上游改写编辑器接上注入状态",
   );
 });
-
 // ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
 // 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
 // 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码
