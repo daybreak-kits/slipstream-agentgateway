@@ -228,10 +228,11 @@ describe("长标识符列宽自适应（W16 票 161）", () => {
 });
 
 /**
- * 票 175 回归：单次失败（attempts_count=1）的行也要能看到上游响应内容。
- * 列表入口的门槛原先按「尝试次数 > 1」判定，单次失败永远打不开。
+ * 票 209：入口门槛是「有尝试记录 且 尝试次数大于 1」。尝试等于 1 时完全不显示
+ * （图标与次数统计都不渲染）。票 175 的「单次失败也要从列表行看上游响应」随 2026-12-18
+ * 裁定撤销；抽屉那一路（路由链与上游响应块）保留，单次失败仍能从详情抽屉看到上游响应正文。
  */
-describe("单次失败也能打开路由链（票 175 回归）", () => {
+describe("尝试入口只在有尝试记录且次数大于 1 时出现（票 209）", () => {
   /** 模型格里的路由链 popover 走 useQuery，SSR 渲染要补 QueryClientProvider。 */
   function renderModelCell(overrides: Partial<LogRow>): string {
     const column = columns().find((item) => item.key === "model");
@@ -245,21 +246,27 @@ describe("单次失败也能打开路由链（票 175 回归）", () => {
     );
   }
 
-  it("attempts_count=1 的失败行仍渲染路由链入口（上游响应内容就在链里）", () => {
+  it("尝试 1 次的行不渲染入口", () => {
     const html = renderModelCell({
       attempts_count: 1,
       has_attempts: true,
       http_status: 502,
       upstream_error_body: "upstream said no",
     });
-    expect(html).toContain("log-attempts-trigger");
-    expect(html).toContain("尝试 1 次");
-    expect(html).toContain("查看 1 次尝试的路由链");
+    expect(html).not.toContain("log-attempts-trigger");
+    expect(html).not.toContain("尝试 1 次");
   });
 
   it("没有尝试记录的行不渲染入口", () => {
     const html = renderModelCell({ attempts_count: 0, has_attempts: false });
     expect(html).not.toContain("log-attempts-trigger");
+  });
+
+  it("尝试超过 1 次的行行为不变：入口与次数统计照常", () => {
+    const html = renderModelCell({ attempts_count: 2, has_attempts: true });
+    expect(html).toContain("log-attempts-trigger");
+    expect(html).toContain("尝试 2 次");
+    expect(html).toContain("查看 2 次尝试的路由链");
   });
 });
 

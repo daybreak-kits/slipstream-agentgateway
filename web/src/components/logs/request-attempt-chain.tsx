@@ -241,7 +241,8 @@ export function RequestAttemptChain({
 }
 
 /**
- * 日志模型格旁的分叉图标（W7-D6）：只有存在尝试的行才渲染；图标 + aria-label（纯图标
+ * 日志模型格旁的分叉图标（W7-D6）：只有有尝试记录且尝试次数大于 1 的行才渲染
+ * （票 209：单次尝试不显示入口，详情抽屉那一路保留）；图标 + aria-label（纯图标
  * 按钮惯例），点开才请求路由链（懒加载），数据与详情抽屉共用同一 query key。
  */
 export function RequestAttemptChainPopover({

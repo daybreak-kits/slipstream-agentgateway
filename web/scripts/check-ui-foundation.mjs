@@ -2575,7 +2575,7 @@ check("日志路由链：无 attempts 显示「无链路记录」，不伪造链
 });
 
 check(
-  "日志页：模型格 attempts>0 分叉图标开 popover，独立尝试列删除（W7 ticket 06 接线）",
+  "日志页：模型格「有尝试记录且次数>1」分叉图标开 popover，独立尝试列删除（W7 ticket 06 接线；票 209 调整门槛）",
   async () => {
     const { RequestAttemptChainPopover } = await load(
       "/src/components/logs/request-attempt-chain.tsx",
@@ -2595,7 +2595,12 @@ check(
     const page = read("src/pages/logs.tsx");
     // 列定义在 components/logs/columns.tsx（票 5 抽取）：接线与删除都要看这两份来源。
     const columns = read("src/components/logs/columns.tsx");
+    // 票 209：门槛是「有尝试记录 且 尝试次数大于 1」——has_attempts 字段引用必须保留在判定里。
     includesAll(columns, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
+    expect(
+      !columns.includes("attemptsCount >= 1"),
+      "票 209：入口门槛不得再按「次数 ≥ 1」判定，单次尝试的行不显示入口",
+    );
     for (const source of [page, columns]) {
       // 列定义只有 TableColumn 一种形态：列 id 写 key，表头与列设置展示名同源写 label。
       expect(!source.includes('key: "attempts"'), "独立尝试列必须删除");

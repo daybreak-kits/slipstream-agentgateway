@@ -1,5 +1,5 @@
 /**
- * ops/checks 共享：隔离站点（临时 SQLite + 临时 ag-config 的 API + 静态托管 web/dist 并反代 /api）。
+ * ops/checks 共享：隔离站点（临时 SQLite + 临时 ag-config 的 API + 静态托管构建产物目录并反代 /api）。
  *
  * W7 的浏览器验收脚本都按同一套流程起站点：seed_demo.py → uvicorn → 静态站点反代。
  * 这段流程只有一份实现（脚本之间不再各抄一份），脚本只声明端口、库文件名、密钥与管理员账号。
@@ -41,6 +41,9 @@ export function pythonExecutable(apiRoot) {
  * @param {object} options
  * @param {string} options.apiRoot  api 包根目录（跑 seed_demo.py 与 uvicorn）
  * @param {string} options.webRoot  web 包根目录（提供 web/dist 静态资源）
+ * @param {string} [options.distDir] 构建产物目录；默认 webRoot/dist。传临时构建目录，
+ *                                   免得验收为跑自己而去覆盖仓库内的 dist（与
+ *                                   w7_login_gradient.mjs、responsive_matrix.mjs 的 --dist 同一口径）
  * @param {number} options.apiPort  隔离 API 端口（不得是 3700/3600）
  * @param {number} options.webPort  隔离 web 端口（不得是 3700/3600）
  * @param {string} options.outDir    证据目录；server 子目录放库文件与日志
@@ -51,6 +54,7 @@ export function pythonExecutable(apiRoot) {
  */
 export function createIsolatedSite(options) {
   const { apiRoot, webRoot, apiPort, webPort, outDir, dbName, secretKey, adminCred, afterSeed } = options;
+  const dist = options.distDir ? path.resolve(options.distDir) : path.join(webRoot, "dist");
   let apiProc = null;
   let webServer = null;
   let serverLog = "";
@@ -78,9 +82,8 @@ export function createIsolatedSite(options) {
     throw new Error("隔离站点未在 " + timeoutMs + "ms 内就绪：" + lastError + "\n" + tailLog());
   }
 
-  /** web 站点：静态托管 web/dist，并把 /api 反代到隔离 API（保持 cookie 同源）。 */
+  /** web 站点：静态托管构建产物目录（默认 web/dist），并把 /api 反代到隔离 API（保持 cookie 同源）。 */
   function startWebServer(port, targetPort) {
-    const dist = path.join(webRoot, "dist");
     const server = http.createServer((req, res) => {
       const url = new URL(req.url || "/", "http://127.0.0.1:" + port);
       if (url.pathname.startsWith("/api")) {
@@ -130,9 +133,9 @@ export function createIsolatedSite(options) {
     if (apiPort === 3700 || apiPort === 3600 || webPort === 3700 || webPort === 3600) {
       throw new Error("拒绝在 3700/3600 上运行（必须使用隔离端口 " + apiPort + "/" + webPort + "）");
     }
-    const distIndex = path.join(webRoot, "dist", "index.html");
+    const distIndex = path.join(dist, "index.html");
     if (!fs.existsSync(distIndex)) {
-      throw new Error("web/dist 不存在：先 cd web && npx vite build");
+      throw new Error("构建产物不存在（" + dist + "）：先 cd web && npx vite build，或把 distDir 指向构建目录");
     }
     const serverDir = path.join(outDir, "server");
     fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
@@ -146,7 +149,7 @@ export function createIsolatedSite(options) {
       SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
       SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
       SLIPSTREAM_AG_DB_PATH: path.join(serverDir, "ag-config", "ag-data.db"),
-      SLIPSTREAM_WEB_DIST_DIR: path.join(webRoot, "dist"),
+      SLIPSTREAM_WEB_DIST_DIR: dist,
       SLIPSTREAM_JOBS_ENABLED: "0",
       SLIPSTREAM_ADMIN_USERNAME: adminCred.user,
       SLIPSTREAM_ADMIN_PASSWORD: adminCred.pass,

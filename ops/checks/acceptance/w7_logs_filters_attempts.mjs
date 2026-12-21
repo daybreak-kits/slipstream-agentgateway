@@ -9,7 +9,8 @@
  *      查询后恢复默认（US 26/28）；
  *   3. 改动的筛选输入框出现黄色边框（warning），未改动输入框不变；查询后恢复（US 27）；
  *   4. 独立「尝试」列删除（US 29）；
- *   5. 分叉图标只在 attempts_count > 0 的模型格出现（US 30）；
+ *   5. 分叉图标只在「有尝试记录 且 attempts_count > 1」的模型格出现；尝试等于 1 时完全不
+ *      显示（US 30 的门槛按票 209 收紧）；
  *   6. 点图标开 popover：每行模型/状态/耗时；点尝试行展开错误详情——长错误全文在
  *      展开区可见（US 31/32）；
  *   7. 键盘可打开 popover 并展开尝试行（Testing Decisions 键盘用例）；
@@ -22,10 +23,13 @@
  *   node ops/checks/acceptance/w7_logs_filters_attempts.mjs --base-url http://127.0.0.1:3901
  *   node ops/checks/acceptance/w7_logs_filters_attempts.mjs --headed
  *
- * 前提：web/dist 已构建（cd web && npx vite build）。脚本自管 seed/服务进程，结束后全部清理；
+ * 前提：构建产物已就绪——默认读仓库内 web/dist，但验收可传 --dist 指向临时构建目录
+ * （cd web && npx vite build --outDir <临时目录> --emptyOutDir），免得为跑验收去覆盖仓库内的 dist。
+ * 脚本自管 seed/服务进程，结束后全部清理；
  * 使用临时 SQLite 与临时 ag-config，绝不触碰 3700/3600 与主仓库工作树。
  * seed 不含尝试链/requested_model 缺失行：夹具直接写入临时 SQLite（seed 后、起服务前），
- * 事件挪进默认 24h 窗口并排到页首，保证断言稳定。
+ * 事件挪进默认 24h 窗口并排到页首，保证断言稳定。夹具给三条链：a、b 各 2 次尝试，
+ * c 只有 1 次尝试（票 209：单次尝试的行不得出现分叉图标，没有这条链该用例在缺陷形态下不会红）。
  *
  * 退出码：0 全部 PASS；1 有 FAIL；2 环境/依赖未就绪。
  * 证据：ops/checks/.logs/acceptance/w7-logs-filters-<时间戳>/（report.md + *.png，.logs/ 不入库）。
@@ -48,6 +52,9 @@ const API_ROOT = path.join(ROOT, "api");
 const flags = parseFlags(process.argv.slice(2));
 const API_PORT = Number(flags.get("api-port") || process.env.W7_LOGS_API_PORT || 3900);
 const WEB_PORT = Number(flags.get("web-port") || process.env.W7_LOGS_WEB_PORT || 3901);
+/* 站点静态资源目录：默认仓库内 web/dist；传 --dist 指向临时构建目录，
+ * 免得验收为跑自己而去覆盖仓库内的 dist（与响应式矩阵的 --dist 同一口径）。 */
+const DIST_DIR = path.resolve(flags.get("dist") || process.env.W7_LOGS_DIST || path.join(WEB_ROOT, "dist"));
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const REUSE = Boolean(flags.get("base-url"));
@@ -125,17 +132,25 @@ conn = sqlite3.connect(db)
 cur = conn.cursor()
 cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='request_attempts'")
 assert cur.fetchone(), "request_attempts table missing"
-cur.execute("SELECT event_id, requested_model, upstream_model FROM gateway_usage_events WHERE requested_model != '' AND upstream_model != '' ORDER BY started_at_ms DESC LIMIT 2")
+cur.execute("SELECT event_id, requested_model, upstream_model FROM gateway_usage_events WHERE requested_model != '' AND upstream_model != '' ORDER BY started_at_ms DESC LIMIT 3")
 rows = cur.fetchall()
-assert len(rows) == 2, "seed rows missing: " + str(len(rows))
-(event_a, req_a, _up_a), (event_b, _req_b, up_b) = rows
-cur.execute("UPDATE gateway_usage_events SET correlation_key='fx_chain_a', started_at_ms=?, duration_ms=1500, http_status=200, error='' WHERE event_id=?", (now - 60_000, event_a))
-cur.execute("UPDATE gateway_usage_events SET correlation_key='fx_chain_b', started_at_ms=?, requested_model='', duration_ms=900, http_status=200, error='' WHERE event_id=?", (now - 120_000, event_b))
+assert len(rows) == 3, "seed rows missing: " + str(len(rows))
+(event_a, req_a, _up_a), (event_b, _req_b, up_b), (event_c, _req_c, up_c) = rows
+# 种子把「今天」事件收紧到 now-duration-60s 起（seed_demo.py 的 now 钳制），一批种子行
+# 会排到 now-60s 之后紧跟夹具行。夹具行要排到页首（fork.gating 只断言前 10 行），
+# 必须比所有种子行新，取 now-6s/16s/26s。
+started_a = now - 6_000
+started_b = now - 16_000
+started_c = now - 26_000
+cur.execute("UPDATE gateway_usage_events SET correlation_key='fx_chain_a', started_at_ms=?, completed_at_ms=?, duration_ms=1500, http_status=200, error='' WHERE event_id=?", (started_a, started_a + 1500, event_a))
+cur.execute("UPDATE gateway_usage_events SET correlation_key='fx_chain_b', started_at_ms=?, completed_at_ms=?, requested_model='', duration_ms=900, http_status=200, error='' WHERE event_id=?", (started_b, started_b + 900, event_b))
+cur.execute("UPDATE gateway_usage_events SET correlation_key='fx_chain_c', started_at_ms=?, completed_at_ms=?, duration_ms=400, http_status=502, error='upstream 502 from fx_chain_c' WHERE event_id=?", (started_c, started_c + 400, event_c))
 attempt_rows = [
-    ("fx_chain_a", 1, "fx-up-a1", req_a, 500, "500", LONG_A, now - 61_000, 600, "error"),
-    ("fx_chain_a", 2, "fx-up-a2", req_a, 200, "", "", now - 60_400, 900, "ok"),
-    ("fx_chain_b", 1, "fx-up-b1", up_b, 503, "503", LONG_B, now - 121_000, 700, "error"),
-    ("fx_chain_b", 2, "fx-up-b2", up_b, 200, "", "", now - 120_300, 200, "ok"),
+    ("fx_chain_a", 1, "fx-up-a1", req_a, 500, "500", LONG_A, started_a - 600, 600, "error"),
+    ("fx_chain_a", 2, "fx-up-a2", req_a, 200, "", "", started_a + 600, 900, "ok"),
+    ("fx_chain_b", 1, "fx-up-b1", up_b, 503, "503", LONG_B, started_b - 700, 700, "error"),
+    ("fx_chain_b", 2, "fx-up-b2", up_b, 200, "", "", started_b + 200, 200, "ok"),
+    ("fx_chain_c", 1, "fx-up-c1", up_c, 502, "502", "upstream 502 bad gateway (w7-logs-fixture-c)", started_c, 400, "error"),
 ]
 for key, no, ref, model, status, etype, emsg, started, dur, outcome in attempt_rows:
     cur.execute(
@@ -149,6 +164,7 @@ with open(out, "w", encoding="utf-8") as fh:
     json.dump({
         "event_a": event_a, "requested_model_a": req_a,
         "event_b": event_b, "upstream_model_b": up_b,
+        "event_c": event_c, "upstream_model_c": up_c,
         "long_error_a": LONG_A, "long_error_b": LONG_B,
     }, fh, ensure_ascii=False)
 print("fixture ok")
@@ -166,6 +182,7 @@ print("fixture ok")
 const isolatedSite = createIsolatedSite({
   apiRoot: API_ROOT,
   webRoot: WEB_ROOT,
+  distDir: DIST_DIR,
   apiPort: API_PORT,
   webPort: WEB_PORT,
   outDir: OUT,
@@ -358,13 +375,15 @@ async function runChecks(session, fixture) {
     return "表头 " + JSON.stringify(headers);
   });
 
-  await test("fork.gating", "分叉图标只在 attempts_count > 0 的模型格出现（US 30）", async () => {
+  await test("fork.gating", "分叉图标只在「有尝试记录 且 attempts_count > 1」的模型格出现；尝试等于 1 时完全不显示（US 30，票 209）", async () => {
     await openLogs(session);
     const items = (await logsPage(session)).slice(0, 10);
-    const withChain = items.filter((item) => (item.attempts_count ?? 0) > 0);
-    assert(withChain.length >= 2, "夹具应提供 ≥2 行带尝试链的日志，实际 " + withChain.length);
+    const withChain = items.filter((item) => (item.attempts_count ?? 0) > 1);
+    assert(withChain.length >= 2, "夹具应提供 ≥2 行尝试超过 1 次的日志，实际 " + withChain.length);
+    const singleAttempt = items.filter((item) => (item.attempts_count ?? 0) === 1);
+    assert(singleAttempt.length >= 1, "夹具应提供 ≥1 行单次尝试的日志（票 209 的门槛断言依赖它），实际 " + singleAttempt.length);
     const triggerCount = await page.locator(TRIGGER).count();
-    assert(triggerCount === withChain.length, "分叉图标数量应等于带链行数 " + withChain.length + "，实际 " + triggerCount);
+    assert(triggerCount === withChain.length, "分叉图标数量应等于尝试超过 1 次的行数 " + withChain.length + "，实际 " + triggerCount);
     const triggerEventIds = await page.evaluate(
       (sel) => [...document.querySelectorAll(sel)].map((el) => el.getAttribute("data-event-id")),
       TRIGGER,
@@ -372,14 +391,20 @@ async function runChecks(session, fixture) {
     for (const item of withChain) {
       assert(
         triggerEventIds.includes(item.event_id),
-        "带链行 " + item.event_id + "（attempts_count=" + item.attempts_count + "）应有分叉图标，实际触发器：" + JSON.stringify(triggerEventIds),
+        "尝试超过 1 次的行 " + item.event_id + "（attempts_count=" + item.attempts_count + "）应有分叉图标，实际触发器：" + JSON.stringify(triggerEventIds),
+      );
+    }
+    for (const item of singleAttempt) {
+      assert(
+        !triggerEventIds.includes(item.event_id),
+        "单次尝试行 " + item.event_id + "（attempts_count=1）不得出现分叉图标（票 209），实际触发器：" + JSON.stringify(triggerEventIds),
       );
     }
     for (const item of items.filter((row) => (row.attempts_count ?? 0) === 0)) {
       assert(!triggerEventIds.includes(item.event_id), "无链行 " + item.event_id + " 不得出现分叉图标");
     }
     await shot(page, "logs-fork-gating");
-    return triggerCount + " 个图标 = 带链行 " + withChain.length;
+    return triggerCount + " 个图标 = 尝试超过 1 次的行 " + withChain.length + "（单次尝试行 " + singleAttempt.length + " 无图标）";
   });
 
   await test("popover.content", "点分叉图标开 popover：每行模型/状态/耗时；点尝试行展开错误全文（US 31/32）", async () => {
@@ -556,6 +581,8 @@ async function main() {
       requested_model_a: "",
       event_b: process.env.W7_LOGS_EVENT_B || "",
       upstream_model_b: process.env.W7_LOGS_UPSTREAM_B || "",
+      event_c: process.env.W7_LOGS_EVENT_C || "",
+      upstream_model_c: process.env.W7_LOGS_UPSTREAM_C || "",
       long_error_a: process.env.W7_LOGS_LONG_ERR_A || "",
       long_error_b: "",
     };

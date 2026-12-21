@@ -14,7 +14,14 @@ interface SectionCardProps {
   className?: string;
 }
 
-/** 分组卡片：标题 + 说明 + 右上角动作 + 内容；用于设置分组与权限矩阵。 */
+/**
+ * 分区卡片：标题 + 说明 + 右上角动作 + 内容；用于设置分组与权限矩阵。
+ *
+ * 票 206：标题分隔线与下方内容之间留出间距——CardContent 原语本体带 pt-0（7.8 的
+ * 卡片结构），在这里覆盖回间距阶梯档位（4.1 的区块级档 16）；修在这一层，不动
+ * ui/card（改原语本体会波及所有卡片）。根节点 data-slot="section-card" 供浏览器
+ * 用例与 G-21 结构断言定位。
+ */
 export function SectionCard({
   title,
   description,
@@ -23,7 +30,7 @@ export function SectionCard({
   className,
 }: SectionCardProps) {
   return (
-    <Card size="compact" className={cn("overflow-hidden", className)}>
+    <Card size="compact" data-slot="section-card" className={cn("overflow-hidden", className)}>
       <div className="flex flex-wrap items-start gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-title">{title}</h3>
@@ -37,7 +44,7 @@ export function SectionCard({
           <div className="ml-auto flex items-center gap-1.5">{actions}</div>
         )}
       </div>
-      <CardContent>{children}</CardContent>
+      <CardContent className="pt-4">{children}</CardContent>
     </Card>
   );
 }

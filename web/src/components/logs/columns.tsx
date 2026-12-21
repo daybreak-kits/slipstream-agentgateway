@@ -93,8 +93,9 @@ export function buildLogColumns(spec: LogColumnSpec): TableColumn<LogRow>[] {
       key: "model",
       label: "模型",
       // 两行式（D4）：第一行=客户端请求的公开模型，第二行=实际响应的上游模型，中间轻分割。
-      // W7-D6：独立「尝试」列删除——attempts_count > 0 时在模型旁放分叉图标，点开路由链
-      // popover（懒加载，与详情抽屉同一份数据）；无尝试的行不再渲染占位。
+      // W7-D6：独立「尝试」列删除——有尝试记录且 attempts_count > 1 时在模型旁放分叉图标
+      // （票 209：单次尝试不显示入口），点开路由链 popover（懒加载，与详情抽屉同一份数据）；
+      // 无尝试与单次尝试的行不再渲染占位。
       // requested_model 缺失时只显示实际上游模型，不再渲染输入框样式的占位文案（W7 US 33）。
       cell: (row) => {
         const item = row;
@@ -134,9 +135,10 @@ export function buildLogColumns(spec: LogColumnSpec): TableColumn<LogRow>[] {
                   />
                 </HoverInfo>
               ) : null}
-              {/* 票 175 回归：门槛按「有尝试」判定，不按次数。单次失败（attempts_count=1）
-                  的行同样要能看到上游响应内容——按 attemptsCount > 1 判定时单次失败永远打不开。 */}
-              {item.has_attempts && attemptsCount >= 1 ? (
+              {/* 票 209：门槛按「有尝试记录 且 尝试次数大于 1」判定，尝试等于 1 时完全不显示
+                  （图标与次数统计都不渲染）。单次失败的请求仍能从详情抽屉看到上游响应正文——
+                  抽屉那一路（路由链与上游响应块）保留，票 175 的列表行入口随 2026-12-18 裁定撤销。 */}
+              {item.has_attempts && attemptsCount > 1 ? (
                 <RequestAttemptChainPopover
                   eventId={item.event_id}
                   attemptsCount={attemptsCount}
