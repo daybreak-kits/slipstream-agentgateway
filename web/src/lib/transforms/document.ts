@@ -557,15 +557,13 @@ function parseConditions(
   index: number,
 ): RewriteCondition[] {
   if (raw === undefined) return [];
-  const prefix = TRANSFORM_SECTIONS.find((meta) => meta.section === section)?.title ?? section;
-  const at = prefix + "第 " + String(index + 1) + " 条：";
   if (!Array.isArray(raw)) {
-    sink.push(at + "conditions 必须是数组", section, index);
+    sink.push("conditions 必须是数组", section, index);
     return [];
   }
   const conditions: RewriteCondition[] = [];
   raw.forEach((item, conditionIndex) => {
-    const conditionAt = at + "条件 " + String(conditionIndex + 1) + " ";
+    const conditionAt = "条件 " + String(conditionIndex + 1) + " ";
     if (!isPlainObject(item)) {
       sink.push(conditionAt + "必须是对象", section, index);
       return;
@@ -598,15 +596,14 @@ function parseRule(
 ): TransformRule | null {
   const meta = TRANSFORM_SECTIONS.find((item) => item.section === section);
   const kind = meta?.kind ?? "header";
-  const prefix = (meta?.title ?? section) + "第 " + String(index + 1) + " 条：";
   if (!isPlainObject(raw)) {
-    sink.push(prefix + "规则必须是对象", section, index);
+    sink.push("规则必须是对象", section, index);
     return null;
   }
   const allowed = kind === "header" ? HEADER_RULE_KEYS : BODY_RULE_KEYS;
   for (const key of Object.keys(raw)) {
     if (!allowed.has(key)) {
-      sink.push(prefix + "未知字段 " + key, section, index);
+      sink.push("未知字段 " + key, section, index);
     }
   }
   // 与可视化视图一致：JSON 里粘贴的空白占位行（{} 或默认 update 空行）静默丢弃。
@@ -615,12 +612,12 @@ function parseRule(
   for (const field of textFields) {
     const value = raw[field];
     if (value !== undefined && typeof value !== "string") {
-      sink.push(prefix + field + " 必须是字符串", section, index);
+      sink.push(field + " 必须是字符串", section, index);
     }
   }
   const conditions = parseConditions(raw.conditions, sink, section, index);
   if (!isTransformOp(raw.op)) {
-    sink.push(prefix + (raw.op === undefined ? "动作 op 必填" : "动作 op 无效"), section, index);
+    sink.push(raw.op === undefined ? "动作 op 必填" : "动作 op 无效", section, index);
     return null;
   }
   const rule: TransformRule = { op: raw.op, conditions };
@@ -633,11 +630,11 @@ function parseRule(
   if (isBlankRule(rule)) return null;
   const validation = ruleValidation(rule, section);
   if (validation.message) {
-    sink.push(prefix + validation.message, section, index);
+    sink.push(validation.message, section, index);
     return null;
   }
   validation.conditionMessages.forEach((message) => {
-    if (message) sink.push(prefix + message, section, index);
+    if (message) sink.push(message, section, index);
   });
   return rule;
 }
@@ -692,26 +689,10 @@ function parseParams(raw: unknown, sink: JsonIssueSink): ParamExpression[] {
  * 解析 JSON 视图文本：schema（顶层/段/规则/条件键）、必填（op、目标、条件字段与值）、
  * 类型（字符串字段）与保护头都在这里校验；空白占位行静默丢弃，与可视化视图一致。
  */
-export function parseTransformsJson(text: string): ParseTransformsResult {
-  const issues: TransformIssue[] = [];
-  const sink: JsonIssueSink = {
-    issues,
-    push: (message, section, index) => issues.push({ section, index, message }),
-  };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    return {
-      document: null,
-      issues: [
-        { message: "JSON 解析失败：" + (error instanceof Error ? error.message : String(error)) },
-      ],
-    };
-  }
-  if (!isPlainObject(parsed)) {
-    return { document: null, issues: [{ message: "JSON 顶层必须是对象" }] };
-  }
+function parseDocumentObject(
+  parsed: Record<string, unknown>,
+  sink: JsonIssueSink,
+): UpstreamTransforms {
   for (const key of Object.keys(parsed)) {
     if (key !== PARAM_KEY && !(SEGMENT_KEYS as readonly string[]).includes(key) && !RAW_KEY_SET.has(key)) {
       sink.push("未知字段：" + key);
@@ -749,6 +730,34 @@ export function parseTransformsJson(text: string): ParseTransformsResult {
     const text = value.trim();
     if (text) document[key] = text;
   }
+  return document;
+}
+
+/**
+ * 解析 JSON 视图文本：schema（顶层/段/规则/条件键）、必填（op、目标、条件字段与值）、
+ * 类型（字符串字段）与保护头都在这里校验；空白占位行静默丢弃，与可视化视图一致。
+ */
+export function parseTransformsJson(text: string): ParseTransformsResult {
+  const issues: TransformIssue[] = [];
+  const sink: JsonIssueSink = {
+    issues,
+    push: (message, section, index) => issues.push({ section, index, message }),
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    return {
+      document: null,
+      issues: [
+        { message: "JSON 解析失败：" + (error instanceof Error ? error.message : String(error)) },
+      ],
+    };
+  }
+  if (!isPlainObject(parsed)) {
+    return { document: null, issues: [{ message: "JSON 顶层必须是对象" }] };
+  }
+  const document = parseDocumentObject(parsed, sink);
   return issues.length > 0 ? { document: null, issues } : { document, issues };
 }
 
@@ -778,6 +787,11 @@ function canonicalRule(rule: TransformRule, kind: "header" | "body"): Record<str
 
 /** 文档 → JSON 视图文本：丢掉空白占位行，按 wire 形状与稳定 key 顺序输出。 */
 export function formatTransformsJson(document: UpstreamTransforms): string {
+  return JSON.stringify(transformsDocumentWire(document), null, 2);
+}
+
+/** 规则文档的 wire 对象（与 formatTransformsJson 同形状；供导出包装复用）。 */
+function transformsDocumentWire(document: UpstreamTransforms): Record<string, unknown> {
   const normalized = withoutBlankRules(document);
   const payload: Record<string, unknown> = {};
   for (const meta of TRANSFORM_SECTIONS) {
@@ -794,5 +808,221 @@ export function formatTransformsJson(document: UpstreamTransforms): string {
     const text = rawPassthroughText(normalized, section);
     if (text) payload[RAW_PASSTHROUGH_KEYS[section]] = text;
   }
-  return JSON.stringify(payload, null, 2);
+  return payload;
+}
+
+/** 票 218：改写规则导出文件的包装版本号（版本号与导出时间在外层，不写进规则文档本身）。 */
+export const TRANSFORMS_EXPORT_SCHEMA_VERSION = 1;
+export const TRANSFORMS_EXPORT_DOCUMENT_KEY = "transforms";
+export const TRANSFORMS_EXPORT_TIME_KEY = "exported_at_ms";
+
+/**
+ * 票 218：导出文件是包装式——版本号与导出时间在外层，内层 transforms 是整份规则文档。
+ * 不往规则文档本身加版本键（会污染存储形状并与直通承载位耦合）。
+ */
+export function formatTransformsExport(
+  document: UpstreamTransforms,
+  exportedAtMs: number = Date.now(),
+): string {
+  return JSON.stringify(
+    {
+      schema_version: TRANSFORMS_EXPORT_SCHEMA_VERSION,
+      [TRANSFORMS_EXPORT_TIME_KEY]: exportedAtMs,
+      [TRANSFORMS_EXPORT_DOCUMENT_KEY]: transformsDocumentWire(document),
+    },
+    null,
+    2,
+  );
+}
+
+/** 导出文件名口径：slipstream-transforms-<层级>-<UTC 日期>.json（与价目导出同用 UTC 日期）。 */
+export function transformsExportFileName(
+  level: "upstream" | "global",
+  exportedAtMs: number,
+): string {
+  const date = new Date(exportedAtMs).toISOString().slice(0, 10);
+  return "slipstream-transforms-" + level + "-" + date + ".json";
+}
+
+/** 票 218：导入文件里的一处问题；坐标是「段名 + 行号」（顶层/外层问题用「外层」「规则文档」）。 */
+export interface TransformImportIssue {
+  section?: TransformSection;
+  /** 段内从 0 起的行号；段级或顶层问题缺省。 */
+  index?: number;
+  /** 错误坐标：段名 + 行号，如「请求体改写 第 2 行」。 */
+  coordinate: string;
+  /** 不含坐标的原因。 */
+  message: string;
+  /** 坐标 + 原因，直接给界面展示。 */
+  label: string;
+}
+
+export interface ParseTransformsImportResult {
+  /** 有任何问题时为 null：导入不覆盖编辑器草稿。 */
+  document: UpstreamTransforms | null;
+  schemaVersion: number | null;
+  exportedAtMs: number | null;
+  issues: TransformImportIssue[];
+}
+
+const EXPORT_OUTER_KEYS = new Set<string>([
+  "schema_version",
+  TRANSFORMS_EXPORT_TIME_KEY,
+  TRANSFORMS_EXPORT_DOCUMENT_KEY,
+]);
+const BARE_DOCUMENT_KEYS = [
+  ...SEGMENT_KEYS,
+  PARAM_KEY,
+  ...Object.values(RAW_PASSTHROUGH_KEYS),
+];
+
+function importIssue(
+  coordinate: string,
+  message: string,
+  section?: TransformSection,
+  index?: number,
+): TransformImportIssue {
+  return {
+    ...(section ? { section } : {}),
+    ...(index !== undefined ? { index } : {}),
+    coordinate,
+    message,
+    label: coordinate + "：" + message,
+  };
+}
+
+/** 从 JSON.parse 的错误里取大致行号（Chrome/Node 带 position 时）；取不到就归到「文件」。 */
+function jsonErrorLine(text: string, message: string): number | null {
+  const match = /position (\d+)/i.exec(message);
+  if (!match) return null;
+  const position = Number(match[1]);
+  if (!Number.isFinite(position) || position < 0) return null;
+  return text.slice(0, position).split(/\r?\n/).length;
+}
+
+function importIssuesFromTransformIssues(issues: TransformIssue[]): TransformImportIssue[] {
+  return issues.map((issue) => {
+    if (issue.section) {
+      const title =
+        TRANSFORM_SECTIONS.find((meta) => meta.section === issue.section)?.title ?? issue.section;
+      if (issue.index !== undefined) {
+        return importIssue(
+          title + " 第 " + String(issue.index + 1) + " 行",
+          issue.message,
+          issue.section,
+          issue.index,
+        );
+      }
+      return importIssue(title, issue.message, issue.section);
+    }
+    // 参数表达式的行坐标已经写在 message 前缀里（它不属于四段）。
+    const paramMatch = /^参数表达式第 (\d+) 行：(.+)$/.exec(issue.message);
+    if (paramMatch) {
+      return importIssue("参数表达式 第 " + String(paramMatch[1]) + " 行", paramMatch[2] ?? "");
+    }
+    return importIssue("规则文档", issue.message);
+  });
+}
+
+/**
+ * 票 218：解析改写规则导入文件（包装式：外层 schema_version、exported_at_ms，内层 transforms）。
+ * 只做 JSON 结构、键形状与规则字段校验（与 JSON 视图共用同一份文档模型与校验）：
+ * 原始改写直通文本是网关表达式，平台没有表达式解析器，这里只检查它是字符串、不校验语法语义。
+ * 失败时坐标给「段名 + 行号」，不产出 document（调用方不覆盖草稿）。
+ */
+export function parseTransformsImport(text: string): ParseTransformsImportResult {
+  const fail = (
+    issues: TransformImportIssue[],
+    schemaVersion: number | null = null,
+    exportedAtMs: number | null = null,
+  ): ParseTransformsImportResult => ({ document: null, schemaVersion, exportedAtMs, issues });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const line = jsonErrorLine(text, message);
+    return fail([
+      importIssue(line === null ? "文件" : "第 " + String(line) + " 行", "JSON 解析失败：" + message),
+    ]);
+  }
+  if (!isPlainObject(parsed)) {
+    return fail([
+      importIssue(
+        "外层",
+        "顶层必须是对象：需要包装式改写规则文件（外层含 schema_version、exported_at_ms、transforms）",
+      ),
+    ]);
+  }
+  const issues: TransformImportIssue[] = [];
+  for (const key of Object.keys(parsed)) {
+    if (!EXPORT_OUTER_KEYS.has(key)) {
+      issues.push(
+        importIssue(
+          "外层",
+          "未知字段：" + key + "（外层只允许 schema_version、exported_at_ms、transforms）",
+        ),
+      );
+    }
+  }
+  let schemaVersion: number | null = null;
+  const version = parsed.schema_version;
+  if (version === undefined) {
+    issues.push(
+      importIssue(
+        "外层",
+        "缺 schema_version：请选择从改写规则导出的包装式 JSON（版本号与导出时间在外层，规则文档在内层 transforms）",
+      ),
+    );
+  } else if (typeof version !== "number" || !Number.isInteger(version)) {
+    issues.push(importIssue("外层", "schema_version 必须是整数"));
+  } else if (version !== TRANSFORMS_EXPORT_SCHEMA_VERSION) {
+    issues.push(
+      importIssue(
+        "外层",
+        "不支持的 schema_version：" +
+          String(version) +
+          "（当前仅支持 " +
+          String(TRANSFORMS_EXPORT_SCHEMA_VERSION) +
+          "）",
+      ),
+    );
+  } else {
+    schemaVersion = version;
+  }
+  let exportedAtMs: number | null = null;
+  const exportedAt = parsed[TRANSFORMS_EXPORT_TIME_KEY];
+  if (exportedAt !== undefined) {
+    if (typeof exportedAt !== "number" || !Number.isInteger(exportedAt) || exportedAt < 0) {
+      issues.push(importIssue("外层", "exported_at_ms 必须是整数毫秒时间戳"));
+    } else {
+      exportedAtMs = exportedAt;
+    }
+  }
+  const inner = parsed[TRANSFORMS_EXPORT_DOCUMENT_KEY];
+  if (inner === undefined) {
+    const looksBare = BARE_DOCUMENT_KEYS.some((key) => key in parsed);
+    issues.push(
+      importIssue(
+        "外层",
+        "缺 transforms 对象：请选择包装式改写规则文件" +
+          (looksBare
+            ? "；不要直接导入裸规则文档，导出文件把规则文档放在 transforms 里"
+            : ""),
+      ),
+    );
+  } else if (!isPlainObject(inner)) {
+    issues.push(importIssue("外层", "transforms 必须是对象：内层放整份规则文档"));
+  }
+  if (issues.length > 0 || !isPlainObject(inner)) return fail(issues, schemaVersion, exportedAtMs);
+  const documentIssues: TransformIssue[] = [];
+  const sink: JsonIssueSink = {
+    issues: documentIssues,
+    push: (message, section, index) => documentIssues.push({ section, index, message }),
+  };
+  const document = parseDocumentObject(inner, sink);
+  if (documentIssues.length > 0) {
+    return fail(importIssuesFromTransformIssues(documentIssues), schemaVersion, exportedAtMs);
+  }
+  return { document, schemaVersion, exportedAtMs, issues: [] };
 }

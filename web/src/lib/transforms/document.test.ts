@@ -10,6 +10,7 @@ import {
   documentIssues,
   emptyParamRow,
   emptyTransformRule,
+  formatTransformsExport,
   formatTransformsJson,
   globalRulesMixed,
   hasRequestBodyRewrite,
@@ -17,10 +18,12 @@ import {
   isBlankRule,
   isProtectedHeader,
   paramValidation,
+  parseTransformsImport,
   parseTransformsJson,
   rawPassthroughEnabled,
   ruleValidation,
   rulesFromDocument,
+  transformsExportFileName,
   withoutBlankRules,
 } from "./document";
 
@@ -759,5 +762,157 @@ describe("注入与请求体改写互斥（票 214）", () => {
     expect(issues.some((issue) => issue.message.includes("该段只能二选一"))).toBe(true);
     expect(issues.some((issue) => issue.message.includes("请先移除其一"))).toBe(true);
     expect(issues).toHaveLength(2);
+  });
+});
+
+describe("导入导出（票 218）", () => {
+  const exportedAtMs = 1730000000000;
+  const document = (): UpstreamTransforms => ({
+    request_headers: [headerRule()],
+    request_body: [bodyRule()],
+    response_headers: [],
+    response_body: [],
+    request_params: [{ field: "temperature", expression: "0.2" }],
+    request_body_raw: "request.body",
+  });
+
+  it("导出是包装式：版本号与导出时间在外层，规则文档在内层且不混入版本键", () => {
+    const text = formatTransformsExport(document(), exportedAtMs);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(parsed)).toEqual(["schema_version", "exported_at_ms", "transforms"]);
+    expect(parsed.schema_version).toBe(1);
+    expect(parsed.exported_at_ms).toBe(exportedAtMs);
+    expect(typeof parsed.transforms).toBe("object");
+    expect(parsed.transforms).not.toBeNull();
+    const inner = parsed.transforms as Record<string, unknown>;
+    expect(inner.schema_version).toBeUndefined();
+    expect(inner.exported_at_ms).toBeUndefined();
+    expect(inner.request_headers).toEqual([
+      { op: "update", name: "x-trace", conditions: [], value: "1" },
+    ]);
+    expect(inner.request_body_raw).toBe("request.body");
+    expect(inner.request_params).toEqual([{ field: "temperature", expression: "0.2" }]);
+    // 规则文档本体仍与 JSON 视图同形状（不把包装字段写进文档模型）。
+    expect(inner).toEqual(JSON.parse(formatTransformsJson(document())));
+  });
+
+  it("导出文件名口径：slipstream-transforms-<层级>-<UTC 日期>.json", () => {
+    expect(transformsExportFileName("upstream", exportedAtMs)).toBe(
+      "slipstream-transforms-upstream-2024-10-27.json",
+    );
+    expect(transformsExportFileName("global", exportedAtMs)).toBe(
+      "slipstream-transforms-global-2024-10-27.json",
+    );
+  });
+
+  it("导入读导出文件：包装式往返一致，直通键随文档带入且不校验表达式", () => {
+    const exported = formatTransformsExport(document(), exportedAtMs);
+    const result = parseTransformsImport(exported);
+    expect(result.issues).toEqual([]);
+    expect(result.schemaVersion).toBe(1);
+    expect(result.exportedAtMs).toBe(exportedAtMs);
+    expect(result.document).toEqual(withoutBlankRules(document()));
+
+    const raw = parseTransformsImport(
+      JSON.stringify({
+        schema_version: 1,
+        exported_at_ms: exportedAtMs,
+        transforms: { request_body_raw: "this is not a valid CEL expression !!" },
+      }),
+    );
+    expect(raw.issues).toEqual([]);
+    expect(raw.document?.request_body_raw).toBe("this is not a valid CEL expression !!");
+  });
+
+  it("非法文件报「段名 + 行号」：第 2 行的问题坐标是「请求体改写 第 2 行」", () => {
+    const result = parseTransformsImport(
+      JSON.stringify({
+        schema_version: 1,
+        exported_at_ms: exportedAtMs,
+        transforms: {
+          request_headers: [{ op: "update", name: "x-trace", value: "1", conditions: [] }],
+          request_body: [
+            { op: "update", path: "temperature", value: "0.2", conditions: [] },
+            { op: "update", path: "", value: "1", conditions: [] },
+          ],
+        },
+      }),
+    );
+    expect(result.document).toBeNull();
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toMatchObject({
+      section: "request_body",
+      index: 1,
+      coordinate: "请求体改写 第 2 行",
+    });
+    expect(result.issues[0]?.label).toBe("请求体改写 第 2 行：缺目标路径");
+  });
+
+  it("非法文件报「段名 + 行号」：保护头与参数表达式同样带坐标", () => {
+    const header = parseTransformsImport(
+      JSON.stringify({
+        schema_version: 1,
+        transforms: {
+          request_headers: [{ op: "update", name: "Authorization", value: "x", conditions: [] }],
+        },
+      }),
+    );
+    expect(header.document).toBeNull();
+    expect(header.issues[0]?.coordinate).toBe("请求头改写 第 1 行");
+    expect(header.issues[0]?.label).toContain("保护头");
+
+    const params = parseTransformsImport(
+      JSON.stringify({
+        schema_version: 1,
+        transforms: { request_params: [{ field: "messages.0.role", expression: "1" }] },
+      }),
+    );
+    expect(params.document).toBeNull();
+    expect(params.issues[0]?.coordinate).toBe("参数表达式 第 1 行");
+    expect(params.issues[0]?.label).toContain("顶层字段");
+  });
+
+  it("形状校验：JSON 解析失败、裸规则文档、缺版本号/内层文档、未知字段都拒绝", () => {
+    const malformed = parseTransformsImport('{"schema_version": 1, ');
+    expect(malformed.document).toBeNull();
+    expect(malformed.issues[0]?.label).toContain("JSON 解析失败");
+
+    const bare = parseTransformsImport(JSON.stringify({ request_headers: [] }));
+    expect(bare.document).toBeNull();
+    expect(bare.issues[0]?.coordinate).toBe("外层");
+    expect(bare.issues[0]?.label).toContain("transforms");
+
+    const noVersion = parseTransformsImport(JSON.stringify({ transforms: {} }));
+    expect(noVersion.document).toBeNull();
+    expect(noVersion.issues[0]?.label).toContain("schema_version");
+
+    const wrongVersion = parseTransformsImport(
+      JSON.stringify({ schema_version: 2, transforms: {} }),
+    );
+    expect(wrongVersion.document).toBeNull();
+    expect(wrongVersion.issues[0]?.label).toContain("不支持的 schema_version");
+
+    const badTime = parseTransformsImport(
+      JSON.stringify({ schema_version: 1, exported_at_ms: "yesterday", transforms: {} }),
+    );
+    expect(badTime.document).toBeNull();
+    expect(badTime.issues[0]?.label).toContain("exported_at_ms");
+
+    const unknownOuter = parseTransformsImport(
+      JSON.stringify({ schema_version: 1, transforms: {}, meta: {} }),
+    );
+    expect(unknownOuter.document).toBeNull();
+    expect(unknownOuter.issues[0]?.label).toContain("未知字段");
+
+    const nonObjectInner = parseTransformsImport(JSON.stringify({ schema_version: 1, transforms: [] }));
+    expect(nonObjectInner.document).toBeNull();
+    expect(nonObjectInner.issues[0]?.label).toContain("transforms");
+
+    const unknownInner = parseTransformsImport(
+      JSON.stringify({ schema_version: 1, transforms: { headers: [] } }),
+    );
+    expect(unknownInner.document).toBeNull();
+    expect(unknownInner.issues[0]?.coordinate).toBe("规则文档");
+    expect(unknownInner.issues[0]?.label).toContain("未知字段");
   });
 });

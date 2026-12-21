@@ -131,6 +131,7 @@
   - 重置用户密码：写明影响 1 个账号、旧密码立即失效、该账号已登录的会话全部注销。
   - 删除上游模型的周期冷却规则（`web/src/components/models/upstream-model-drawer.tsx`）。
   - 导入价目 JSON（`web/src/components/pricing/price-io.tsx`）：确认框写明将覆盖 N 条价目并触发补算与补扣，N 取文件里的价目条数；补扣笔数与金额以导入结果为准，确认框不写具体笔数。Enter 直达与「开始导入」按钮两条路径走同一处确认。
+  - 导入改写规则 JSON（`web/src/components/transforms/transforms-io.tsx`）：确认框写明将用文件里的规则覆盖当前编辑器草稿（其中未保存的修改无法恢复）、导入只写进草稿不会直接保存或下发且还要点保存，以及原始改写直通表达式错误在导入阶段不可检出。Enter 与「导入草稿」按钮两条路径走同一处确认（票 218）。
   - 余额调整的扣减（负数）（`web/src/components/users/balance-adjust-dialog.tsx`）：确认框写明余额流水只追加、不改写，写错只能再记一条反向调整冲正。正数入账不弹确认。
 - 强确认（影响面大，写明后果并要求输入对象名或动词）：
   - 回滚配置到旧版本：输入「回滚」二字才能确认（`web/src/pages/config_revisions.tsx`）。

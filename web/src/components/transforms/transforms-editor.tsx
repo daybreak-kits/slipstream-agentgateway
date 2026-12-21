@@ -46,6 +46,7 @@ import {
 } from "@/lib/transforms/document";
 import { formatSampleValue, parseHeaderLines, parseJsonSample } from "@/lib/transforms/sample";
 import { cn } from "@/lib/utils";
+import { TransformsIoActions } from "./transforms-io";
 import type {
   ConditionMode,
   ParamExpression,
@@ -966,6 +967,15 @@ export function TransformsDocumentEditor({
     if (section === "response_body") onChange({ ...value, response_body_raw: text });
   };
 
+  /** 票 218：导入只写进草稿（与可视化视图同源）；JSON 视图里未应用的手改按既有语义保留。 */
+  const applyImportedDocument = (next: UpstreamTransforms) => {
+    onChange(next);
+    if (view === "json" && jsonIssues.length === 0) {
+      setJsonText(formatTransformsJson(next));
+      setJsonIssues([]);
+    }
+  };
+
   /** 视图切换：可视化 → JSON 时从当前文档重新序列化；JSON 有错则保留用户文本便于修正。 */
   const changeView = (next: "visual" | "json") => {
     if (next === view) return;
@@ -1029,6 +1039,12 @@ export function TransformsDocumentEditor({
             ? "JSON 合法时立即同步到同一份规则文档；非法只提示，不覆盖已加载文档。"
             : "可视化与 JSON 共用同一份规则文档，切换视图不丢未保存状态。"}
         </span>
+        <TransformsIoActions
+          value={value}
+          disabled={disabled}
+          level={level}
+          onImport={applyImportedDocument}
+        />
       </div>
       {issues.length > 0 && (
         <Alert variant="danger">
