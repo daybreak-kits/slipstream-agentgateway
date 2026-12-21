@@ -147,8 +147,104 @@ const SESSION_OPTIONS = {
   evidence: (file) => currentEvidence.push(file),
 };
 
+/**
+ * 焦点描边量测（票 202；规范 15.2、0.3 第 5 条）。
+ *
+ * 量法：输入框必须已被键盘聚焦、描边确实出现；取描边外沿（边框盒各边外扩「描边宽度 + 偏移」），
+ * 要求四边都落在各级裁切祖先（overflow 不是 visible 的父级，量到弹层为止）的可见范围内。
+ * 只量输入框自身的边框盒会漏掉被裁掉的描边；鼠标点进时描边不一定出现，量了会假绿。
+ * 先等弹层进场动画结束：动画期间的缩放会让余量读数失真。
+ */
+async function measureFocusRing(input) {
+  await input.evaluate(async (el) => {
+    const pending = [];
+    for (let node = el; node; node = node.parentElement) {
+      for (const animation of node.getAnimations()) {
+        // 循环动画（加载指示一类）等不到结束，跳过。
+        if (animation.effect && animation.effect.getTiming().iterations === Infinity) continue;
+        pending.push(animation.finished.catch(() => {}));
+      }
+    }
+    await Promise.race([Promise.all(pending), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    return true;
+  });
+  return await input.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const width = parseFloat(style.outlineWidth);
+    const offset = parseFloat(style.outlineOffset);
+    const shown = style.outlineStyle !== "none" && width > 0;
+    const grow = shown ? width + offset : 0;
+    const rect = el.getBoundingClientRect();
+    const ring = { top: rect.top - grow, right: rect.right + grow, bottom: rect.bottom + grow, left: rect.left - grow };
+    const clip = { top: -Infinity, right: Infinity, bottom: Infinity, left: -Infinity };
+    let clippers = 0;
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const computed = getComputedStyle(node);
+      const clipsX = computed.overflowX !== "visible";
+      const clipsY = computed.overflowY !== "visible";
+      if (clipsX || clipsY) {
+        // 裁切发生在内边距盒（边框内侧）；滚动条占的那一条也不算可见范围。
+        const box = node.getBoundingClientRect();
+        const top = box.top + node.clientTop;
+        const left = box.left + node.clientLeft;
+        if (clipsY) {
+          clip.top = Math.max(clip.top, top);
+          clip.bottom = Math.min(clip.bottom, top + node.clientHeight);
+        }
+        if (clipsX) {
+          clip.left = Math.max(clip.left, left);
+          clip.right = Math.min(clip.right, left + node.clientWidth);
+        }
+        clippers += 1;
+      }
+      if (node.getAttribute("role") === "dialog") break;
+    }
+    const round = (value) => Math.round(value * 10) / 10;
+    const margin = {
+      top: round(ring.top - clip.top),
+      right: round(clip.right - ring.right),
+      bottom: round(clip.bottom - ring.bottom),
+      left: round(ring.left - clip.left),
+    };
+    return {
+      focused: document.activeElement === el,
+      focusVisible: el.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: width,
+      outlineOffset: offset,
+      margin,
+      clippers,
+    };
+  });
+}
 
+const RING_SIDE_NAMES = { top: "上", right: "右", bottom: "下", left: "左" };
 
+function describeFocusRing(ring) {
+  return (
+    "描边 " + ring.outlineWidth + "px / 偏移 " + ring.outlineOffset + "px，四边到可见范围的余量 " +
+    Object.keys(RING_SIDE_NAMES).map((side) => RING_SIDE_NAMES[side] + " " + ring.margin[side]).join(" / ") + " px"
+  );
+}
+
+/** 描边量测的判定：焦点在、描边出现、四边余量都不为负（留 0.5px 给亚像素取整）。 */
+function assertFocusRingInside(ring, label) {
+  assert(
+    ring.focused && ring.focusVisible,
+    label + "：焦点不在搜索框上，或不是键盘进入（:focus-visible 不成立），量不到焦点描边",
+  );
+  assert(
+    ring.outlineStyle !== "none" && ring.outlineWidth > 0,
+    label + "：键盘聚焦后焦点描边没有出现（outline-style " + ring.outlineStyle + "）",
+  );
+  const clipped = Object.keys(RING_SIDE_NAMES).filter((side) => ring.margin[side] < -0.5);
+  assert(
+    clipped.length === 0,
+    label + "：焦点描边被裁切（" + clipped.map((side) => RING_SIDE_NAMES[side] + "边").join("、") + "，规范 15.2）。" +
+      describeFocusRing(ring),
+  );
+  return describeFocusRing(ring);
+}
 
 
 
@@ -361,15 +457,35 @@ async function runAcceptance() {
     return adminLinks.map((l) => l.label + "(" + l.href + ")").join(" ");
   });
 
-  await test("shell.command-palette", "Ctrl+K 全局搜索可打开、搜索并 Esc 关闭", async () => {
+  await test("shell.command-palette", "Ctrl+K 全局搜索可打开、搜索并 Esc 关闭；搜索框焦点描边四边不被弹层裁切", async () => {
     await admin.ensureAuthed();
     await admin.visit("/", "全局概览");
     const from = admin.consoleErrors.length;
+    // 自起站点没有演示数据（票 197 修好种子前灌不进去）：先确认有一个名字含 glm 的
+    // 可搜对象，保证「搜索 glm 有命中」这半段在任何空站点上都可复现。
+    const listed = await admin.page.request.get(API_URL + "/api/v1/upstreams?page_size=200", { headers: { Accept: "application/json" } });
+    assert(listed.status() === 200, "上游列表返回 " + listed.status());
+    const upstreams = ((await listed.json()) || {}).items || [];
+    if (!upstreams.some((row) => String(row.name || "").includes("glm"))) {
+      const created = await admin.page.request.post(API_URL + "/api/v1/upstreams", {
+        headers: { Accept: "application/json" },
+        data: {
+          name: "glm-搜索探针上游",
+          base_url: "http://127.0.0.1:9/v1",
+          api_style: "openai_chat",
+          api_key: "sk-probe-search-only",
+        },
+      });
+      assert(created.status() === 201 || created.status() === 200, "创建搜索探针上游失败：" + created.status());
+    }
+    // 票 202：描边量测要键盘进入（Ctrl+K 落焦），鼠标点进会假绿；先量描边再打字。
     await admin.page.keyboard.press("Control+k");
     const dialog = admin.page.getByRole("dialog");
     await dialog.waitFor({ state: "visible", timeout: 8000 });
     const input = dialog.getByPlaceholder(/搜索上游/);
     await input.waitFor({ state: "visible", timeout: 5000 });
+    const ring = assertFocusRingInside(await measureFocusRing(input), "全局搜索弹层");
+    await admin.shot("shell-command-palette-focus-ring");
     await input.fill("glm");
     await admin.page.waitForTimeout(900);
     const text = await dialog.innerText();
@@ -381,7 +497,25 @@ async function runAcceptance() {
     await admin.page.waitForTimeout(400);
     assert((await admin.page.getByRole("dialog").count()) === 0, "Esc 未能关闭全局搜索");
     admin.assertNoNewErrors(from, "全局搜索");
-    return "Ctrl+K 打开搜索，glm 有命中，Esc 关闭";
+    return "Ctrl+K 打开搜索，glm 有命中，Esc 关闭；" + ring;
+  });
+
+  await test("shell.combobox-focus-ring", "异步组合框下拉：键盘进入后搜索框焦点描边四边不被裁切（票 202）", async () => {
+    await admin.ensureAuthed();
+    await admin.visit("/logs", "使用日志");
+    const from = admin.consoleErrors.length;
+    const trigger = admin.page.getByRole("combobox", { name: "按公开模型筛选" }).first();
+    await trigger.waitFor({ state: "visible", timeout: 10000 });
+    // 键盘进入：聚焦触发器后按 Enter 打开下拉（触发器只在点击、Enter、空格时打开，方向键不开）。
+    await trigger.focus();
+    await admin.page.keyboard.press("Enter");
+    const search = admin.page.getByPlaceholder("搜索公开模型名").first();
+    await search.waitFor({ state: "visible", timeout: 5000 });
+    const ring = assertFocusRingInside(await measureFocusRing(search), "组合框下拉");
+    await admin.shot("shell-combobox-focus-ring");
+    await admin.page.keyboard.press("Escape");
+    admin.assertNoNewErrors(from, "组合框下拉");
+    return ring;
   });
 
   await test("shell.theme-toggle", "顶栏主题切换在浅色/深色/跟随系统间生效", async () => {

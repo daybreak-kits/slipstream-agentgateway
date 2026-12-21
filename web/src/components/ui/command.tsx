@@ -39,7 +39,9 @@ const CommandInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
 >(({ className, ...props }, ref) => (
-  <div className="flex items-center border-b px-3" cmdk-input-wrapper="">
+  // py-1：给焦点描边留出空间（规范 15.2、4.1）。全局焦点描边画在边框盒外 2px、再偏移 2px，
+  // 复用它的弹层与下拉都裁切溢出，不留这 4px，顶部描边会被容器裁掉（票 202）。
+  <div className="flex items-center border-b px-3 py-1" cmdk-input-wrapper="">
     <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
     <CommandPrimitive.Input
       ref={ref}
