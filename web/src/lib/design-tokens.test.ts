@@ -95,7 +95,7 @@ const THEMES = [
   { name: "深色", selector: DARK },
 ] as const;
 
-const BACKGROUNDS = ["--bg", "--surface", "--surface-2", "--row-hover", "--login-aside-bg"] as const;
+const BACKGROUNDS = ["--bg", "--surface", "--surface-2", "--row-hover"] as const;
 const TEXT_TOKENS = ["--text-title", "--text-body", "--text-muted", "--text-faint"] as const;
 const TONES = ["success", "warning", "danger", "info", "neutral"] as const;
 
@@ -139,13 +139,44 @@ describe("设计令牌：语义五档三件套（规范 2.3 / 2.4）", () => {
 });
 
 describe("设计令牌：登录介绍面（规范 2.1 / 2.4；票 200）", () => {
-  // 介绍面的状态点（品牌主色的上游入口点与面板青点）直接落在介绍面底上，
-  // 按规范 2.4「图形元素对相邻背景 ≥3:1」校验；正文四档对 --login-aside-bg 的
-  // ≥4.5:1 已在上面「背景集合」的循环里随 --login-aside-bg 一并覆盖。
-  it.each(THEMES)("$name 主题：介绍面上的状态点 ≥ 3:1", ({ selector }) => {
+  /**
+   * 介绍面实际渲染的底色是「线性承托底 + 两层径向柔光 + 蓝图网格 + 信号盒半透明底」的叠加。
+   * 渐变 / 半透明底会把底色往文字对比不利的方向推（浅色压深、深色提亮），只测纯
+   * --login-aside-bg 会得到假绿，所以这里按最坏叠加算：两层径向都取全强度，网格与信号盒
+   * 按两层交叉叠加（网格横竖各一道、信号盒嵌套两层），颜色与强度都从 token / 工具类读取。
+   */
+  function asideWorstBackground(selector: string): Color {
+    const base = color(selector, "--login-aside-bg");
+    const primaryPct = Number.parseFloat(token(selector, "--login-aside-primary-strength")) / 100;
+    const glowPct = Number.parseFloat(token(selector, "--login-aside-glow-strength")) / 100;
+    let bg = composite({ ...color(selector, "--primary"), a: primaryPct }, base);
+    bg = composite({ ...color(selector, "--login-aside-glow"), a: glowPct }, bg);
+    const grid = color(selector, "--login-aside-grid");
+    bg = composite({ ...grid, a: 1 - (1 - grid.a) ** 2 }, bg);
+    const chip = color(selector, "--login-aside-chip");
+    bg = composite({ ...chip, a: 1 - (1 - chip.a) ** 2 }, bg);
+    return bg;
+  }
+
+  it("介绍面工具类必须读取主题强度 token，不得在工具类里写死百分比", () => {
+    const face = CSS.match(/@utility login-aside-face\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(face).toContain("var(--login-aside-glow) var(--login-aside-glow-strength)");
+    expect(face).toContain("var(--primary) var(--login-aside-primary-strength)");
+  });
+
+  it.each(THEMES)("$name 主题：介绍面三档文字对最坏叠加底色 ≥ 4.5:1", ({ selector }) => {
+    const background = asideWorstBackground(selector);
+    for (const text of ["--login-aside-title", "--login-aside-muted", "--login-aside-faint"]) {
+      const ratio = contrast(color(selector, text), background);
+      expect(ratio, `${text} 对介绍面最坏叠加底色`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(THEMES)("$name 主题：介绍面上的状态点对最坏叠加底色 ≥ 3:1", ({ selector }) => {
+    const background = asideWorstBackground(selector);
     for (const accent of ["--primary", "--login-aside-accent-2"]) {
-      const ratio = contrast(color(selector, accent), color(selector, "--login-aside-bg"));
-      expect(ratio, accent + " 对 --login-aside-bg").toBeGreaterThanOrEqual(3);
+      const ratio = contrast(color(selector, accent), background);
+      expect(ratio, `${accent} 对介绍面最坏叠加底色`).toBeGreaterThanOrEqual(3);
     }
   });
 });

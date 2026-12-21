@@ -1042,7 +1042,7 @@ async function auditLogin(browser) {
   }
   stats.exercised += exercised;
   await page.waitForTimeout(1200);
-  const errorText = await page.locator("p.text-danger-text").first().innerText().catch(() => "");
+  const errorText = await page.locator('[data-slot="login-notice"][data-tone="danger"]').first().innerText().catch(() => "");
   if (!errorText) addIssue(label, "interaction", "错误密码提交后没有错误提示");
   if (!new URL(page.url()).pathname.startsWith("/login")) addIssue(label, "interaction", "错误密码竟然登录成功");
   const hasForm = (await page.locator("#login-username").count()) > 0;
@@ -1140,7 +1140,7 @@ async function main() {
       apiRoot: path.join(ROOT, "api"),
       distDir: flags.get("dist") || process.env.AUDIT_DIST || path.join(ROOT, "web", "dist"),
       outDir: OUT,
-      admin: ADMIN_CRED,
+      admin: ADMIN,
       // seed_demo.py 目前在空库上会因 event_id 撞主键失败（票 197），先不灌演示数据。
       seedDemo: false,
       label: "interaction",

@@ -44,7 +44,7 @@ function ThemeSwitcher() {
       data-slot="login-theme"
       role="group"
       aria-label="主题"
-      className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 sm:right-6 sm:top-6"
+      className="absolute right-4 top-4 z-[var(--z-topbar)] flex items-center gap-1 rounded-control border border-border bg-surface/85 p-1 sm:right-6 sm:top-6"
     >
       {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
         <IconButton
@@ -87,17 +87,17 @@ function RouteSignal() {
       aria-hidden="true"
       className="mt-9 max-w-[30rem] rounded-xl border border-login-aside-line bg-login-aside-chip p-4"
     >
-      <div className="flex items-center justify-between text-2xs font-medium uppercase tracking-[0.16em] text-faint">
+      <div className="flex items-center justify-between text-2xs font-medium uppercase tracking-[0.16em] text-login-aside-faint">
         <span>Request in</span>
         <span>Route · retry · meter</span>
         <span>Upstreams</span>
       </div>
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <div className="rounded-lg border border-login-aside-line bg-login-aside-chip px-3 py-2.5">
-          <p className="text-2xs text-faint">调用入口</p>
-          <p className="mt-1 text-sm font-medium text-title">公开模型</p>
+          <p className="text-2xs text-login-aside-faint">调用入口</p>
+          <p className="mt-1 text-sm font-medium text-login-aside-title">公开模型</p>
         </div>
-        <div className="flex flex-col items-center gap-1 text-faint">
+        <div className="flex flex-col items-center gap-1 text-login-aside-faint">
           <ArrowRight className="size-3.5" />
           <ArrowRight className="size-3.5" />
         </div>
@@ -108,19 +108,19 @@ function RouteSignal() {
               className="flex items-center gap-2 rounded-lg border border-login-aside-line bg-login-aside-chip px-3 py-1.5"
             >
               <span className="size-1.5 rounded-full bg-primary" />
-              <span className="flex-1 text-2xs text-muted-foreground">{name}</span>
-              <span className="font-mono text-2xs text-faint">0{index + 1}</span>
+              <span className="flex-1 text-2xs text-login-aside-muted">{name}</span>
+              <span className="font-mono text-2xs text-login-aside-faint">0{index + 1}</span>
             </div>
           ))}
         </div>
       </div>
       <div className="mt-4 flex items-center gap-3 border-t border-login-aside-line pt-3">
         <span className="size-1.5 rounded-full bg-login-aside-accent-2" />
-        <span className="text-2xs text-muted-foreground">故障转移</span>
+        <span className="text-2xs text-login-aside-muted">故障转移</span>
         <span className="size-1 rounded-full bg-login-aside-dim" />
-        <span className="text-2xs text-muted-foreground">健康驱逐</span>
+        <span className="text-2xs text-login-aside-muted">健康驱逐</span>
         <span className="size-1 rounded-full bg-login-aside-dim" />
-        <span className="text-2xs text-muted-foreground">用量入账</span>
+        <span className="text-2xs text-login-aside-muted">用量入账</span>
       </div>
     </div>
   );
@@ -136,7 +136,8 @@ function RouteSignal() {
  * 任何时刻最多一条，优先级：登录错误 > 会话失效），默认口令提示与它的
  * 前端调用层一并移除（后端接口保留）。
  * 票 200：介绍面跟随主题——取色走面板语义 token（index.css 的 --login-aside-*，
- * 浅色与深色各自成面），本文件不再有固定色值、字号与阴影裸值（宽度类按票面保留）。
+ * 浅色与深色各自成面；文字用面板专属前景三档 text-login-aside-*，不套全站 --text-*），
+ * 本文件不再有固定色值、字号与阴影裸值（宽度类按票面保留）。
  */
 export function LoginPage() {
   const navigate = useNavigate();
@@ -194,16 +195,17 @@ export function LoginPage() {
       <ThemeSwitcher />
       <div className="relative flex min-h-full w-full flex-1">
         {/* 票 200：介绍面跟随主题——login-aside-face 的面板 token 浅色与深色各自成面，
-            文字换语义色三档（title / muted-foreground / faint），构图与文字内容不变。 */}
+            文字用面板专属前景三档（title / muted / faint，按最坏叠加底色校过对比度），
+            构图与文字内容不变。 */}
         <aside
           data-slot="login-aside"
-          className="login-aside-face relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-title lg:flex xl:px-16"
+          className="login-aside-face relative hidden min-h-full w-[56%] shrink-0 flex-col justify-between overflow-hidden px-12 py-10 text-login-aside-title lg:flex xl:px-16"
         >
           <div
             aria-hidden="true"
             className="login-aside-grid pointer-events-none absolute inset-0"
           />
-          <div className="relative z-10 flex h-full flex-col justify-between pr-8">
+          <div className="relative z-[var(--z-sticky)] flex h-full flex-col justify-between pr-8">
             <div className="flex items-center gap-3">
               <img
                 src="/logo-v10-contrast.svg"
@@ -212,33 +214,33 @@ export function LoginPage() {
                 className="h-10 w-10 shrink-0 opacity-90 dark:brightness-0 dark:invert"
               />
               <div className="leading-tight">
-                <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                <p className="text-sm font-semibold tracking-tight text-login-aside-title">驭流</p>
+                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-login-aside-muted">
                   Slipstream
                 </p>
               </div>
             </div>
 
             <div className="my-10">
-              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-faint">
+              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-login-aside-faint">
                 模型接口网关
               </p>
-              <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-title xl:text-4xl">
+              <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-login-aside-title xl:text-4xl">
                 把每一次调用，
                 <br />
                 送进正确的通道。
               </h1>
-              <p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground">
+              <p className="mt-4 max-w-md text-sm leading-6 text-login-aside-muted">
                 从公开模型到上游渠道，再到真实后端模型：路由、重试、观测和计费，在同一条链路里完成。
               </p>
 
               <ul className="mt-8 space-y-4">
                 {CAPABILITIES.map(([number, title, description]) => (
                   <li key={number} className="flex gap-3">
-                    <span className="mt-0.5 font-mono text-2xs text-faint">{number}</span>
+                    <span className="mt-0.5 font-mono text-2xs text-login-aside-faint">{number}</span>
                     <div>
-                      <p className="text-sm font-medium text-title">{title}</p>
-                      <p className="mt-0.5 text-2xs leading-5 text-muted-foreground">{description}</p>
+                      <p className="text-sm font-medium text-login-aside-title">{title}</p>
+                      <p className="mt-0.5 text-2xs leading-5 text-login-aside-muted">{description}</p>
                     </div>
                   </li>
                 ))}
@@ -247,11 +249,11 @@ export function LoginPage() {
               <RouteSignal />
             </div>
 
-            <p className="font-mono text-2xs text-faint">SLIPSTREAM · ROUTE CONTROL</p>
+            <p className="font-mono text-2xs text-login-aside-faint">SLIPSTREAM · ROUTE CONTROL</p>
           </div>
         </aside>
 
-        <main className="login-form-edge relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:bg-bg lg:px-12">
+        <main className="relative flex min-h-full min-w-0 flex-1 items-center justify-center bg-transparent px-5 py-10 sm:px-8 lg:border-l lg:border-border lg:bg-bg lg:px-12">
           {/* 票 198：顶部单槽位。绝对定位叠在登录卡片上方，不占布局流；定位祖先是
               main（登录页已有的相对定位容器）。出现与消失不做动画（规范 16.2 不动画
               top/left；登录页按设计登记是静态页，界面门禁禁止动效类）。
@@ -259,8 +261,9 @@ export function LoginPage() {
           {noticeTone ? (
             <div
               data-slot="login-notice"
+              data-tone={noticeTone}
               aria-live="polite"
-              className="absolute inset-x-0 top-16 z-30 flex justify-center px-5 sm:px-8 lg:px-12"
+              className="absolute inset-x-0 top-16 z-[var(--z-topbar)] flex justify-center px-5 sm:px-8 lg:px-12"
             >
               <div
                 data-slot={noticeTone === "warning" ? "login-session-ended" : undefined}

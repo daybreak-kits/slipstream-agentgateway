@@ -198,7 +198,9 @@ async function measureFocusRing(input) {
     const grow = shown ? width + offset : 0;
     const rect = el.getBoundingClientRect();
     const ring = { top: rect.top - grow, right: rect.right + grow, bottom: rect.bottom + grow, left: rect.left - grow };
-    const clip = { top: -Infinity, right: Infinity, bottom: Infinity, left: -Infinity };
+    // 可见范围至少是视口本身（裁切到视口外的描边同样不可见）；不能从 ±Infinity 起算，
+    // 否则元素没有裁切祖先时四边余量恒为 Infinity，裁切断言永远不可能失败（规范 19.4）。
+    const clip = { top: 0, right: window.innerWidth, bottom: window.innerHeight, left: 0 };
     let clippers = 0;
     for (let node = el.parentElement; node; node = node.parentElement) {
       const computed = getComputedStyle(node);
@@ -245,7 +247,8 @@ const RING_SIDE_NAMES = { top: "上", right: "右", bottom: "下", left: "左" }
 function describeFocusRing(ring) {
   return (
     "描边 " + ring.outlineWidth + "px / 偏移 " + ring.outlineOffset + "px，四边到可见范围的余量 " +
-    Object.keys(RING_SIDE_NAMES).map((side) => RING_SIDE_NAMES[side] + " " + ring.margin[side]).join(" / ") + " px"
+    Object.keys(RING_SIDE_NAMES).map((side) => RING_SIDE_NAMES[side] + " " + ring.margin[side]).join(" / ") +
+    " px，裁切祖先 " + ring.clippers + " 个"
   );
 }
 
@@ -258,6 +261,12 @@ function assertFocusRingInside(ring, label) {
   assert(
     ring.outlineStyle !== "none" && ring.outlineWidth > 0,
     label + "：键盘聚焦后焦点描边没有出现（outline-style " + ring.outlineStyle + "）",
+  );
+  // 票 202：这组断言的缺陷形态就是「描边被裁切」，所以必须真的量到至少一个裁切祖先
+  // （Command / 弹层容器的 overflow-hidden）；没有裁切祖先说明量测口径失效，不能算通过。
+  assert(
+    ring.clippers > 0,
+    label + "：描边量测没有找到任何裁切祖先（overflow 非 visible），无法证明不被裁切（规范 19.4）",
   );
   const clipped = Object.keys(RING_SIDE_NAMES).filter((side) => ring.margin[side] < -0.5);
   assert(

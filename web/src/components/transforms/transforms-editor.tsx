@@ -929,6 +929,10 @@ export function TransformsDocumentEditor({
   const [view, setView] = useState<"visual" | "json">("visual");
   const [jsonText, setJsonText] = useState("");
   const [jsonIssues, setJsonIssues] = useState<TransformIssue[]>([]);
+  // 票 218：导入替换的是整份草稿，SectionEditor 的 rawMode 是挂载时从 rawText 初始化的
+  // 本地视图状态（行 264）；不改 key 重建的话，导入直通文本会被「结构化规则」视图藏住，
+  // 导入结构化规则也会被旧的 raw 视图藏住。每次导入递增 epoch，让当前段按新文档重新挂载。
+  const [importEpoch, setImportEpoch] = useState(0);
 
   const issues = useMemo(
     () => documentIssues(value, { injectionOn, injectionLocation }),
@@ -970,6 +974,7 @@ export function TransformsDocumentEditor({
   /** 票 218：导入只写进草稿（与可视化视图同源）；JSON 视图里未应用的手改按既有语义保留。 */
   const applyImportedDocument = (next: UpstreamTransforms) => {
     onChange(next);
+    setImportEpoch((epoch) => epoch + 1);
     if (view === "json" && jsonIssues.length === 0) {
       setJsonText(formatTransformsJson(next));
       setJsonIssues([]);
@@ -1173,7 +1178,7 @@ export function TransformsDocumentEditor({
             })}
           </nav>
           <SectionEditor
-            key={activeCfg.section}
+            key={activeCfg.section + ":" + String(importEpoch)}
             config={activeCfg}
             rules={value[activeCfg.section]}
             onChange={(rules) => setSection(activeCfg.section, rules)}

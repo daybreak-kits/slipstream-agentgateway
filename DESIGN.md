@@ -40,7 +40,7 @@
 | 规范条款 | 规范推荐值 | 本项目 token | 本项目取值 |
 |---|---|---|---|
 | 2.2 弱文字 | `text-subtle` #64748b / #8b98ab | `--text-faint` | #667085 / #8b98ab。浅色不取规范值：#64748b 在次级面 #f1f5f9 上只有 4.34:1，达不到 2.4 的 4.5:1；#667085 是 4.54:1（用例在 `web/src/lib/design-tokens.test.ts`） |
-| 5.4 层级 | 六档：sticky 10、dropdown 40、overlay 50、modal 60、toast 70、tooltip 80 | `--z-sticky-column`、`--z-sticky-head`、`--z-topbar` | 9、11、30。这三档是布局内部的排序，规范没有对应档位：冻结列表头 9 排在吸顶表头（10 / 11）之下，顶栏 30 要盖住页内吸顶与冻结列、又必须低于下拉 40 与遮罩 50。10 这一档（`--z-sticky`）现在只用于页内吸顶：弹窗的页头与页脚（`web/src/components/ui/dialog.tsx`）、表内分组吸顶行（`web/src/components/data-table.tsx`）、脏表单底栏（`web/src/components/ui/dirty-field.tsx`）；9 与 11 只在表格内部区分冻结列与吸顶表头，命名语义不重叠。对外新增浮层仍只用规范的六档；这三档按 0.5 登记在第 19 节 E-14 |
+| 5.4 层级 | 六档：sticky 10、dropdown 40、overlay 50、modal 60、toast 70、tooltip 80 | `--z-sticky-column`、`--z-sticky-head`、`--z-topbar` | 9、11、30。这三档是布局内部的排序，规范没有对应档位：冻结列表头 9 排在吸顶表头（10 / 11）之下，顶栏 30 要盖住页内吸顶与冻结列、又必须低于下拉 40 与遮罩 50。10 这一档（`--z-sticky`）用于页内吸顶与同层内部内容：弹窗的页头与页脚（`web/src/components/ui/dialog.tsx`）、表内分组吸顶行（`web/src/components/data-table.tsx`）、脏表单底栏（`web/src/components/ui/dirty-field.tsx`）、日志详情抽屉页头（`web/src/components/logs/log-detail-drawer.tsx`）、日历焦点日（`web/src/components/ui/calendar.tsx`）、登录页介绍面内容层（`web/src/pages/login.tsx`）；`--z-topbar` 30 用于顶栏以及登录页顶部浮层（主题切换器与顶部提示槽位，`web/src/pages/login.tsx`）；9 与 11 只在表格内部区分冻结列与吸顶表头，命名语义不重叠。对外新增浮层仍只用规范的六档；这三档按 0.5 登记在第 19 节 E-14 |
 
 层级与时长的变量名与规范的对应（取值一致，只是名字不同）：`--z-sticky` 10、`--z-dropdown` 40、`--z-overlay` 50、`--z-modal` 60、`--z-toast` 70、`--z-tooltip` 80；`--motion-micro` 150ms、`--motion-standard` 200ms、`--motion-emphasis` 300ms、`--motion-exit` 140ms（退场约为进场的 70%，规范 16.1），`--ease-standard` 是 `cubic-bezier(0.2, 0, 0, 1)`、`--ease-exit` 是 `ease-in`。
 
@@ -57,18 +57,22 @@
 | `text-2xl` | 24/32 | `--text-h1` | 名称不同，值一致；页面标题用它 |
 | `text-3xl` 及以上 | 30/36 起 | 不用 | 应用型站点没有展示型大字 |
 
-登录介绍面的面板语义 token（W16 票 200，规范 2.1 组件层；定义在 `web/src/index.css`，浅色 / 深色各一套，随主题切换）。介绍面（登录页左栏）原来用内联硬编码渐变与白色系调色板类，票 200 起全部改走这组 token：浅色与深色各自成面，构图不变。`--login-aside-bg` 是面板渐变最深的一端，也是对比度单测背景集合的成员：正文四档对它 ≥4.5:1、状态点（`--primary` 与 `--login-aside-accent-2`）对它 ≥3:1，用例在 `web/src/lib/design-tokens.test.ts`；渐变其余各端由它与 `--surface` 调和，浅色只往更浅、深色只往更深，实际渲染的对比度不会比 token 本身更差。
+登录介绍面的面板语义 token（W16 票 200，规范 2.1 组件层；定义在 `web/src/index.css`，浅色 / 深色各一套，随主题切换）。介绍面（登录页左栏）原来用内联硬编码渐变与白色系调色板类，票 200 起全部改走这组 token：浅色与深色各自成面，构图不变。面板底色是线性承托、两层径向柔光、蓝图网格与半透明信号盒的叠加；渐变与半透明层会改变底色（浅色压深、深色提亮），因此文字不套全站 `--text-*`，改用面板专属前景三档 `--login-aside-title` / `--login-aside-muted` / `--login-aside-faint`，两层径向的强度也按主题取 token。对比度单测在 `web/src/lib/design-tokens.test.ts`：按最坏叠加（底 + 两层径向全强度 + 两层网格 + 两层信号盒）计算，面板前景三档 ≥4.5:1、状态点（`--primary` 与 `--login-aside-accent-2`）≥3:1；只测纯 `--login-aside-bg` 会假绿，已不再作为对比度背景。右栏左缘不再用裸偏移投影，浅色/深色统一走 `lg:border-l lg:border-border` 分隔。
 
 | token | 浅色 | 深色 | 用途 |
 |---|---|---|---|
-| `--login-aside-bg` | #f0f4ff | #1e1b4b | 面板底（渐变最深端；对比度断言的背景） |
+| `--login-aside-bg` | #f0f4ff | #1e1b4b | 面板底（线性承托的基端） |
 | `--login-aside-glow` | #c7d2fe | #ffffff | 面内柔光（`login-aside-face` 的顶层径向柔光） |
+| `--login-aside-glow-strength` | 10% | 3% | 顶层柔光的叠加强度（`login-aside-face` 读取，单测按最坏叠加计） |
+| `--login-aside-primary-strength` | 18% | 8% | 主色径向柔光的叠加强度（`login-aside-face` 读取，单测按最坏叠加计） |
 | `--login-aside-line` | rgb(79 70 229 / 0.16) | rgb(255 255 255 / 0.12) | 面板内边线（信号盒与分隔线） |
-| `--login-aside-chip` | rgb(79 70 229 / 0.05) | rgb(255 255 255 / 0.05) | 面板内信号盒底 |
+| `--login-aside-chip` | rgb(79 70 229 / 0.03) | rgb(255 255 255 / 0.02) | 面板内信号盒底 |
 | `--login-aside-dim` | rgb(79 70 229 / 0.30) | rgb(255 255 255 / 0.25) | 面板内弱装饰点 |
-| `--login-aside-grid` | rgb(79 70 229 / 0.07) | rgb(255 255 255 / 0.06) | 面板蓝图网格线（`login-aside-grid`） |
+| `--login-aside-grid` | rgb(79 70 229 / 0.05) | rgb(255 255 255 / 0.03) | 面板蓝图网格线（`login-aside-grid`） |
 | `--login-aside-accent-2` | #0f766e | #5eead4 | 面板青色状态点（品牌靛蓝点直接用 `--primary`） |
-| `--login-edge-shadow` | rgb(15 23 42 / 0.14) | rgb(0 0 0 / 0.65) | 右栏左缘分离投影的颜色（偏移在 `login-form-edge` 一处） |
+| `--login-aside-title` | #0f172a | #f1f5f9 | 面板标题文字（面板专属前景，`text-login-aside-title`） |
+| `--login-aside-muted` | #1f2937 | #e2e8f0 | 面板正文与说明文字（`text-login-aside-muted`） |
+| `--login-aside-faint` | #334155 | #cbd5e1 | 面板弱文字（`text-login-aside-faint`） |
 
 ## 3. 技术栈
 
@@ -321,7 +325,7 @@
 | E-11 | `web/src/components/layout/topbar.tsx:139` 的面包屑 | 只在顶栏一处使用，与顶栏的两级导航布局耦合（规范 19.1「出现 1 次留在原位置」）；抽成 19.2 的 `Breadcrumb` 会为单个调用点多一层 | 维护者 | 2026-12-15 | 第二处需要面包屑时（按 19.1 抽离） |
 | E-12 | `web/src/components/dashboard/chart-theme.ts:9` 的 `seriesVar` | 槽位取模复用：第 17 个系列回到第 1 槽，与规范 2.5「不许循环复用槽位」相抵。当前 16 槽未耗尽（成员与模型最多 8 个系列），取模只作兜底；超限时按 2.5 先合并成「其他」或拆图 | 维护者 | 2026-12-15 | 首次出现超过 16 个系列的图表前 |
 | E-13 | 第 3 行的规范出处与版本口径 | 项目按 0.10 复制了一份规范留档，但这一份在本仓库内被持续修改（第十、十一轮调整），与「以出处为准」不同；本项目在这一份上维护，版本口径按第 25 章的轮次记 | 维护者 | 2026-12-15 | 通用规范接住这些调整后复查 |
-| E-14 | 第 2 节的层级 `--z-sticky-column` 9、`--z-sticky-head` 11、`--z-topbar` 30 | 5.4 的六档没有这三档：冻结列表头要排在吸顶表头之下，顶栏要盖住页内吸顶又必须低于下拉与遮罩，属布局内部的排序；新增层级按 5.4 必须先登记才能进 | 维护者 | 2026-12-15 | 不设（结构性例外） |
+| E-14 | 第 2 节的层级 `--z-sticky-column` 9、`--z-sticky-head` 11、`--z-topbar` 30 | 5.4 的六档没有这三档：冻结列表头要排在吸顶表头之下，顶栏要盖住页内吸顶又必须低于下拉与遮罩；登录页没有顶栏，其顶部浮层（主题切换器、顶部提示槽位）沿用 30 档以盖住页内内容，属布局内部的排序；新增层级按 5.4 必须先登记才能进 | 维护者 | 2026-12-15 | 不设（结构性例外） |
 | E-15 | 第 9 节的保存按钮文案（`保存` → `正在生效` → `已生效` / `这次没有生效`） | 10.4 属规则档；保存后要等基座网关下发确认，写「已保存」会让人以为已经生效（ADR-044） | 维护者 | 2026-12-15 | 规范 10.4 接受「生效」语义时复查 |
 | E-16 | 看板分流图连线渐变（`web/src/components/dashboard/flow-chart.tsx`）与 1px 网格背景线（`web/src/index.css`） | 23.5 要求装饰性渐变的引入由人工裁决；这两处是装饰、不是品牌方向，维护者裁决保留（2026-12-15），所以不能按「不属于品牌方向」绕开 23.5 | 维护者 | 2026-12-15 | 下一波看板视觉改版时 |
 | E-17 | 登录页 `web/src/pages/login.tsx` 的族内骨架 | 归表单页，但没有页头与底部操作栏：首屏只做登录一件事，底栏会与登录按钮重复；6.3 允许的族内差异只有可选区的有无，这里动了骨架，属例外 | 维护者 | 2026-12-15 | 登录页加第二步（如二次验证）时复查 |
@@ -334,7 +338,7 @@
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
-| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」；同脚本第 14b 节，检查「G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1；19.4 的 G-01）」 | 新增 | 裸值扫描扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 除外。存量 36 处 / 22 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 200 收紧：登录页 7 → 4，只剩宽度类；票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦。**固定色值扫描**（票 200 补的独立扫描，覆盖现行裸值口径不含的形态）：独立十六进制色值、`rgb()`/`rgba()`（含 Tailwind 任意值里 `_rgba(` 形态）、Tailwind 固定调色板类（含白黑系与 `/透明度` 或 `/[透明度]` 任意值变体，如 `text-white`、`border-white/10`、`bg-white/[0.045]`）；项目自己的语义令牌类不算命中：`web/src/lib/semantic-tone.ts` 的 `border-neutral`、`bg-neutral` 与 Tailwind 的 neutral 家族同名，但没有色阶数字、是项目令牌类，匹配口径要求带色阶数字（`neutral-500` 算命中，`bg-neutral`、`border-neutral`、`bg-neutral-soft` 不算）；范围沿用界面门禁的界面源码清单（全部页面与组件源码，排除全部测试文件与令牌文件 `index.css`）；例外按第 19 节已登记的条目（票 200 清完为零条，登记失效同样失败）。登录页的十六进制按文件豁免已随票 200 移除（实施顺序：先色值 token 化、再去豁免、最后降基线） |
+| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」；同脚本第 14b 节，检查「G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1；19.4 的 G-01）」 | 新增 | 裸值扫描扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]`、裸数字 `z-N`（如 `z-30`）与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 除外。存量 36 处 / 22 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 200 收紧：登录页 7 → 4，只剩宽度类；票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦。**固定色值扫描**（票 200 补的独立扫描，覆盖现行裸值口径不含的形态）：独立十六进制色值、`rgb()`/`rgba()`（含 Tailwind 任意值里 `_rgba(` 形态）、Tailwind 固定调色板类（含白黑系与 `/透明度` 或 `/[透明度]` 任意值变体，如 `text-white`、`border-white/10`、`bg-white/[0.045]`）；项目自己的语义令牌类不算命中：`web/src/lib/semantic-tone.ts` 的 `border-neutral`、`bg-neutral` 与 Tailwind 的 neutral 家族同名，但没有色阶数字、是项目令牌类，匹配口径要求带色阶数字（`neutral-500` 算命中，`bg-neutral`、`border-neutral`、`bg-neutral-soft` 不算）；范围沿用界面门禁的界面源码清单（全部页面与组件源码，排除全部测试文件与令牌文件 `index.css`）；例外按第 19 节已登记的条目（票 200 清完为零条，登记失效同样失败）。登录页的十六进制按文件豁免已随票 200 移除（实施顺序：先色值 token 化、再去豁免、最后降基线） |
 | G-02 | `web/scripts/check-ui-foundation.mjs` 第 15 节，检查「G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）」 | 新增 | 禁 `transition-all`、过渡或动画 `width` / `height` / `top` / `left` / `margin`、`animate-bounce`、`hover:scale-*`；CSS 里的 `transition: all` 与动画布局属性的 `@keyframes` 一并算。存量 0：票 95、96 把最后 2 处 `transition-[width]` 清掉后，脚本的 `G02_STOCK` 已清空（第 21 节「16.2 动效属性」随之删掉）。清单外新增失败，登记失效（实现改掉后没删登记）也失败，免得留下死登记。未覆盖：`transition-colors` 等非动画属性的过渡不逐条校验，靠禁表兜底 |
 | G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页原按文件豁免，已随票 200 移除（介绍面跟随主题后，主题切换器的玻璃拟态删除、主按钮承托阴影收进三档，全仓零命中，不再按文件豁免）。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
 | G-04 | `web/scripts/check-semantic-dirty.mjs` 组「9. 公开模型成员编排 chip 流」的检查「行内编辑流不得手写 <button>」；`web/scripts/check-ui-foundation.mjs` 里各「原语复用」「不得手写」类检查（如「原语复用：脏表单底栏不透明…」） | 保留（部分覆盖） | 不是全站扫描，只钉住已知会分裂的调用点；表格的 `<tbody>`、`TR`、`TD`、`TH` 与隐藏的 `<input type="file">` 是第 19 节登记的结构性例外。全站棘轮待裁定 |

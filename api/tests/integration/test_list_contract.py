@@ -379,10 +379,10 @@ def test_public_model_list_keeps_non_normal_rows_last_under_explicit_name_sort_a
 
     服务端分页下客户端排序只在当前页内生效，所以「按模型名排序 + 可用性置尾」必须
     一起在服务端成立：第 1 页不出现非 normal 行，末页的非 normal 行全部排在 normal 行
-    之后。候选只按启用位过滤：被封禁的行启用位仍为真，请求里带 enabled=true 照样进候选。
+    之后。候选只按启用位过滤：被关闭的行启用位仍为真，请求里带 enabled=true 照样进候选。
 
     置尾集合逐行按可用性状态算：冷却中的历史行也置尾，周期冷却窗口被跳过的行是
-    normal、不置尾——既不是「封禁关闭集合」，也不是「窗口跳过的模型集合」。
+    normal、不置尾——既不是「关闭生效集合」，也不是「窗口跳过的模型集合」。
     """
     engine, factory = engine_and_sessionmaker
     seed_channel(engine, factory)

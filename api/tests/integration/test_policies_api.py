@@ -14,7 +14,7 @@ from sqlalchemy import select
 from tests.conftest import seed_channel
 
 from l02_domain.prompt_injection import PROMPT_INJECTION_MARKER, prompt_injection_preset
-from l04_repo.orm import ConfigRevisionORM
+from l04_repo.orm import ConfigRevisionORM, SettingsORM
 
 
 def _policy_body(**overrides) -> dict:
@@ -699,9 +699,44 @@ def test_global_rules_request_body_raw_saves_and_roundtrips(client):
     payload = _policy_body(transformations={"global_rules": {"request_body_raw": raw}})
     saved = client.put("/api/v1/policies", json=payload)
     assert saved.status_code == 200, saved.text
+    saved_global = saved.json()["config"]["transformations"]["global_rules"]
+    assert saved_global["request_body_raw"] == raw
+    assert "response_body_raw" not in saved_global
     got = client.get("/api/v1/policies").json()["config"]["transformations"]["global_rules"]
     assert got["request_body_raw"] == raw
+    assert "response_body_raw" not in got
     assert got["request_body"] == []
+
+
+def test_global_rules_empty_raw_keys_and_default_prompt_injection_are_not_written(
+    client, engine_and_sessionmaker
+):
+    """票 211 / 214 / 215：空直通键与默认 off 注入不落盘，读响应仍给出默认形状。"""
+    payload = _policy_body(
+        timeout={"request_timeout": "10s"},
+        transformations={
+            "global_rules": {"request_headers": [{"op": "update", "name": "x-trace", "value": "1"}]}
+        },
+    )
+    saved = client.put("/api/v1/policies", json=payload)
+    assert saved.status_code == 200, saved.text
+    presented = saved.json()["config"]
+    assert presented["prompt_injection"] == {"gear": "off"}
+    got = presented["transformations"]["global_rules"]
+    assert "request_body_raw" not in got
+    assert "response_body_raw" not in got
+    assert got["request_headers"][0]["name"] == "x-trace"
+
+    engine, factory = engine_and_sessionmaker
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert "prompt_injection" not in stored
+    stored_global = stored["transformations"]["global_rules"]
+    assert "request_body_raw" not in stored_global
+    assert "response_body_raw" not in stored_global
+    assert stored_global["request_body"] == []
+    assert stored_global["request_headers"][0]["name"] == "x-trace"
 
 
 def test_global_rules_response_body_raw_saves_and_roundtrips(client):

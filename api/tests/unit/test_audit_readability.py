@@ -136,6 +136,11 @@ def test_policy_notes_explain_in_plain_chinese(client) -> None:
     assert "humantime" not in timeout_note
     assert "60s/500ms" not in timeout_note
     assert "毫秒" in timeout_note or "时长" in timeout_note
+    # 系统边界 §2 / §6.2：策略说明不得暴露基座网关配置路径或模型级 wire 字段名。
+    injection_note = body["notes"]["prompt_injection"]
+    assert "requestTransformation" not in injection_note
+    assert "llm.policies" not in injection_note
+    assert "chat 端点" in injection_note
 
     storage = body["effective"]["key_auth"]["storage"]
     assert "sha256" not in storage

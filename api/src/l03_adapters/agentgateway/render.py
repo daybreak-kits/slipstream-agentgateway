@@ -709,9 +709,11 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     # 票 214 / 215（ADR-068）：注入挡位 off/None 不渲染；开启时每个模型条目都挂同一条
     # chat 端点限定的注入表达式（运行时由 request.path 决定注入是否发生）。当前档配了
     # 自定义覆盖就用覆盖全文，否则用 l02_domain 的单份预设（先判空串，避免空覆盖落渲染）。
+    # off 必须按挡位判断（不能只看 is not None）：PromptInjectionSpec 的默认 gear 是 off，
+    # 带残留覆盖的 off IR 若只判非 None 会把注入渲染出去。
     injection_body = ""
-    if ir.policies.prompt_injection is not None:
-        injection_spec = ir.policies.prompt_injection
+    injection_spec = ir.policies.prompt_injection
+    if injection_spec is not None and injection_spec.gear != "off":
         injection_body = injection_body_expression(
             injection_spec.override or prompt_injection_preset(injection_spec.gear)
         )
@@ -829,7 +831,8 @@ def render_comments(ir: GatewayIR) -> list[str]:
     ]
     if ir.policies.retry is not None:
         comments.append(f"retry: {RETRY_NOTE}")
-    if ir.policies.prompt_injection is not None:
+    injection_spec = ir.policies.prompt_injection
+    if injection_spec is not None and injection_spec.gear != "off":
         # 票 214：注入走模型级 requestTransformation.body，表达式按入站端点限定到 chat。
         comments.append(
             "prompt injection: each llm.models[] carries the chat-endpoint-qualified "

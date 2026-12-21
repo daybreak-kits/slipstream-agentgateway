@@ -745,9 +745,11 @@ class GlobalRulesConfig(BaseModel):
     response_headers: list[TransformRuleConfig] = Field(default_factory=list)
     response_body: list[TransformRuleConfig] = Field(default_factory=list)
     #: Whole-segment transformation expressions; empty means not configured and
-    #: the storage key is omitted (same convention as the param expressions).
-    request_body_raw: str = ""
-    response_body_raw: str = ""
+    #: the storage key is omitted (same convention as the param expressions and
+    #: the upstream storage codec: old documents stay byte-identical after a
+    #: read/write roundtrip — tickets 211 / 217 / 218).
+    request_body_raw: str = Field(default="", exclude_if=lambda value: not value)
+    response_body_raw: str = Field(default="", exclude_if=lambda value: not value)
 
 
 class TransformationsConfig(BaseModel):
@@ -874,7 +876,13 @@ class PolicyConfig(BaseModel):
     transformations: TransformationsConfig = Field(default_factory=TransformationsConfig)
     retry: RetryConfig | None = None
     health: HealthConfig | None = None
-    prompt_injection: PromptInjectionConfig = Field(default_factory=PromptInjectionConfig)
+    #: off 且没有自定义覆盖（默认态）不落盘也不写回响应里的存储形状：老策略文档
+    #: 读写一轮后不会被补出 {"gear": "off"}；读接口/策略响应经 policy_store 补齐默认值，
+    #: 对外仍能看到默认 off（票 211 / 214 / 215 / 218 的空值不写键约定）。
+    prompt_injection: PromptInjectionConfig = Field(
+        default_factory=PromptInjectionConfig,
+        exclude_if=lambda value: value.gear == "off" and not value.overrides,
+    )
 
 
 class PolicyConfigIn(BaseModel):

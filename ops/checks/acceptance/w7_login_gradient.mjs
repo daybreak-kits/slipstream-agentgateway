@@ -859,7 +859,7 @@ async function runChecks(base) {
   });
 
   /* —— 三态强度一致：浅色底不得把渐变洗没 —— */
-  await test("gradient.theme.consistent", "浅色底的渐变强度不得只剩深色底的一半（三态层次一致）", async () => {
+  await test("gradient.theme.consistent", "浅色底的渐变强度不得低于深色底的 35%（三态层次一致）", async () => {
     assert(themeSpread.light > 0 && themeSpread.dark > 0, "缺少三态强度读数：" + JSON.stringify(themeSpread));
     const ratio = themeSpread.light / themeSpread.dark;
     assert(

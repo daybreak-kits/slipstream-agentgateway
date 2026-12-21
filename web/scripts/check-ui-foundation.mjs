@@ -72,6 +72,45 @@ const includesAll = (haystack, needles, label) => {
   const missing = needles.filter((needle) => !haystack.includes(needle));
   expect(missing.length === 0, label + " 缺少：" + missing.join("、"));
 };
+/** 去掉 JS/TS 注释（保留字符串与模板串）：源码契约断言必须只看真实代码，不能被注释骗过。 */
+const stripComments = (source) => {
+  let output = "";
+  let index = 0;
+  let quote = null;
+  while (index < source.length) {
+    const ch = source[index];
+    if (quote !== null) {
+      output += ch;
+      if (ch === "\\") {
+        output += source[index + 1] ?? "";
+        index += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      output += ch;
+      index += 1;
+      continue;
+    }
+    if (ch === "/" && source[index + 1] === "/") {
+      while (index < source.length && source[index] !== "\n") index += 1;
+      continue;
+    }
+    if (ch === "/" && source[index + 1] === "*") {
+      index += 2;
+      while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) index += 1;
+      index += 2;
+      continue;
+    }
+    output += ch;
+    index += 1;
+  }
+  return output;
+};
 
 // ---------- 1. 构建入口与品牌资产 ----------
 check("index.html：页签标题为「驭流 Slipstream · 模型接口网关」", () => {
@@ -2595,12 +2634,30 @@ check(
     );
     const page = read("src/pages/logs.tsx");
     // 列定义在 components/logs/columns.tsx（票 5 抽取）：接线与删除都要看这两份来源。
-    const columns = read("src/components/logs/columns.tsx");
-    // 票 209：门槛是「有尝试记录 且 尝试次数大于 1」——has_attempts 字段引用必须保留在判定里。
+    // 去掉注释再断言，避免注释里保留旧门槛/旧类名把检查骗绿。
+    const columns = stripComments(read("src/components/logs/columns.tsx"));
+    // 票 209：门槛是「有尝试记录 且 尝试次数大于 1」——判定式本身必须同时含 has_attempts 与 > 1，
+    // 只保留 has_attempts 或改成 attemptsCount > 0 / >= 1 都必须失败。
     includesAll(columns, ["RequestAttemptChainPopover", "has_attempts"], "日志页模型格分叉图标接线");
+    const attemptGate = columns.match(
+      /\{\s*([^{}]*\bhas_attempts\b[^{}]*?)\?\s*\(\s*<RequestAttemptChainPopover\b/s,
+    );
     expect(
-      !columns.includes("attemptsCount >= 1"),
-      "票 209：入口门槛不得再按「次数 ≥ 1」判定，单次尝试的行不显示入口",
+      attemptGate !== null,
+      "票 209：分叉图标入口必须由包含 has_attempts 的条件守卫（如 {item.has_attempts && attemptsCount > 1 ? <RequestAttemptChainPopover …>}）",
+    );
+    const attemptCondition = attemptGate[1];
+    expect(
+      /\bhas_attempts\b/.test(attemptCondition),
+      "票 209：入口判定必须引用 has_attempts（无尝试记录的行不得显示入口）",
+    );
+    expect(
+      /attemptsCount\s*>\s*1\b|attemptsCount\s*>=\s*2\b/.test(attemptCondition),
+      "票 209：入口判定必须同时要求尝试次数大于 1（不得只判 has_attempts 或按 ≥1 / >0 判定）",
+    );
+    expect(
+      !/attemptsCount\s*(?:>=\s*1\b|>\s*0\b)/.test(columns),
+      "票 209：入口门槛不得再按「次数 ≥ 1」或「> 0」判定，单次尝试的行不显示入口",
     );
     for (const source of [page, columns]) {
       // 列定义只有 TableColumn 一种形态：列 id 写 key，表头与列设置展示名同源写 label。
@@ -3907,7 +3964,8 @@ check(
 
 // ---------- 2026-12-09 使用日志：筛选两行同轨 + 列设置归位；票 208 时间控件回退口径 ----------
 check("使用日志：筛选区一张栅格、两行同轨，列设置并入按钮组、回流说明下线", () => {
-  const page = read("src/pages/logs.tsx");
+  // 去掉注释再断言：票 208 的说明注释里也写出了 lg:w-96 等类名，不能拿注释当实现证据。
+  const page = stripComments(read("src/pages/logs.tsx"));
   includesAll(
     page,
     [
@@ -4214,6 +4272,32 @@ check("登录页：顶部提示单槽位——不占布局流、零占位、字�
   );
 });
 
+check("登录页：介绍面文字只走面板前景 token，右缘无裸偏移投影（规范 0.3 / 2.4 / 5.3）", () => {
+  const page = read("src/pages/login.tsx");
+  const asideStart = page.indexOf("<aside");
+  const asideEnd = page.indexOf("</aside>", asideStart);
+  expect(asideStart >= 0 && asideEnd > asideStart, "找不到登录页介绍面 <aside> 结构");
+  const aside = page.slice(asideStart, asideEnd + "</aside>".length);
+  includesAll(
+    aside,
+    ["text-login-aside-title", "text-login-aside-muted", "text-login-aside-faint"],
+    "介绍面面板专属前景 token（按最坏叠加底色校对比度，不套全站 --text-*）",
+  );
+  expect(
+    !/text-(?:title|muted-foreground|faint)\b/.test(aside),
+    "介绍面文字不得再套全站 text-title / text-muted-foreground / text-faint（渐变与半透明底会拉低对比度，票 200 / 2.4）",
+  );
+  expect(
+    !page.includes("login-form-edge"),
+    "右栏左缘不得再用 login-form-edge 自定义投影（裸偏移 box-shadow 违反规范 5.3 / 0.3）",
+  );
+  const css = read("src/index.css");
+  expect(
+    !css.includes("login-form-edge") && !css.includes("--login-edge-shadow"),
+    "index.css 不得保留已删除的 login-form-edge / --login-edge-shadow",
+  );
+});
+
 check("登录页：底部提示区预留固定空间——单行省略、hover 显示完整详情", () => {
   const page = read("src/pages/login.tsx");
   const hintTag = loginTagOf(page, "login-hint");
@@ -4276,17 +4360,62 @@ check("表单标签间距：登录页与四处表单的字段走表单原语，�
     "src/components/governance/gateway-policies/guardrails-tab.tsx",
   ];
   for (const file of callSites) {
-    const source = read(file);
+    const source = stripComments(read(file));
     expect(
       /import\s*\{[^}]*\bField\b[^}]*\}\s*from\s*"@\/components\/ui\/field"/.test(source),
       file + "：字段标签必须走表单原语（从 ui/field 引入 Field）",
     );
     // 只看 Field 的开标签（[^>] 止于第一个 >），避免跨行 JSX 把子元素的 className 误算进来。
-    const fieldTags = source.match(/<Field\b[^>]*>/g) ?? [];
+    const fieldTags = (source.match(/<Field\b[^>]*>/g) ?? []).map((tag) =>
+      tag.replace(/\s+/g, " ").trim(),
+    );
+    expect(fieldTags.length > 0, file + "：必须实际使用 Field 原语（票 201，空集合不得让 every 恒真）");
     expect(
       fieldTags.every((tag) => !/\bclassName=/.test(tag)),
       file + "：不得在调用点给 Field 拼类名覆盖原语档位（间距归原语，规范 7.9）",
     );
+    // 除「有 Field」外，字段数量与标签写法也钉死：整段退回手写 Label 或删掉某个 Field 必须失败。
+    const requiredFields = {
+      "src/pages/login.tsx": [
+        '<Field label="用户名" htmlFor="login-username">',
+        '<Field label="密码" htmlFor="login-password">',
+      ],
+      "src/components/users/change-password-dialog.tsx": [
+        '<Field required label="旧密码">',
+        'startsWith:<Field required label="新密码"',
+        '<Field required label="确认新密码">',
+      ],
+      "src/components/roles/role-drawer.tsx": [
+        "<Field required>",
+        'startsWith:<Field label="角色标识（可选）"',
+        '<Field label="角色标识">',
+        '<Field label="描述">',
+      ],
+      "src/components/upstreams/keys-panel.tsx": [
+        '<Field required label="API Key">',
+        '<Field label="备注（选填）">',
+        '<Field required label="新 API Key">',
+        '<Field label="备注">',
+        '<Field label="备注">',
+      ],
+      "src/components/governance/gateway-policies/guardrails-tab.tsx": [
+        '<Field label="审核服务 host（不能带路径）">',
+        '<Field label="失败模式" htmlFor={failureModeId}>',
+        "<Field>",
+        '<Field label="检查范围 scope">',
+        '<Field label="拒绝状态码（可选，4xx/5xx）">',
+        '<Field label="拒绝响应体（可选）">',
+      ],
+    }[file];
+    expect(requiredFields, file + "：缺少票 201 的字段原语清单");
+    const remaining = [...fieldTags];
+    for (const expected of requiredFields) {
+      const startsWith = expected.startsWith("startsWith:");
+      const needle = startsWith ? expected.slice("startsWith:".length) : expected;
+      const at = remaining.findIndex((tag) => (startsWith ? tag.startsWith(needle) : tag === needle));
+      expect(at >= 0, file + "：字段原语调用缺失或退回手写（票 201）：" + needle);
+      remaining.splice(at, 1);
+    }
     expect(
       !/<Label[\s>]/.test(source),
       file + "：手写 Label 结构已换成表单原语（红线 7：替换后不允许新旧并存）",
@@ -5553,7 +5682,7 @@ check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留�
 
 // ---------- 14. G-01 视觉裸值（规范 0.4；19.4 的 G-01）：按文件基线，只减不增 ----------
 //
-// 口径（规范 0.4）：扫 #色值、[Npx]、[Nrem]、[Nms]、duration-[…]、不带 token 的 z-[…] 与 shadow-[…]。
+// 口径（规范 0.4）：扫 #色值、[Npx]、[Nrem]、[Nms]、duration-[…]、不带 token 的 z-[…]、裸数字 z-N 与 shadow-[…]。
 // 三类不算：[var(--…)]、栅格模板（grid-cols-[…] 一类）、选择器变体（data-[…]/has-[…] 一类）。
 // token 文件 web/src/index.css 除外。登录页的十六进制按文件豁免已随票 200 移除
 // （色值 token 化之后才移除豁免，实施顺序见票面）。
@@ -5603,6 +5732,10 @@ const bareValueHits = () => {
     lines.forEach((line, index) => {
       if (isCommentLine(line)) return;
       for (const match of line.matchAll(/(?<![\w#])#[0-9a-fA-F]{3,8}\b/g)) {
+        hits.push({ file, line: index + 1, snippet: match[0] });
+      }
+      // 裸数字层级类（如 z-30、-z-10）：层级只能走 token（z-[var(--z-*)]，规范 5.4 / 0.4）。
+      for (const match of line.matchAll(/(?<![\w-])-?z-\d+\b/g)) {
         hits.push({ file, line: index + 1, snippet: match[0] });
       }
       for (const match of line.matchAll(ARBITRARY_VALUE_CLASS)) {
@@ -6119,6 +6252,26 @@ check("W16 t218：导入改写规则弹窗收回吸顶/吸底条负边距，直�
   expect(
     source.includes('data-slot="transforms-import-raw-warning"'),
     "正常态必须保留直通表达式未校验警告",
+  );
+});
+
+check("W16 t218：导入后可视化段卡按新草稿重建，直通模式与导入文档同源（会失败的检查）", () => {
+  const source = read("src/components/transforms/transforms-editor.tsx");
+  includesAll(
+    source,
+    [
+      "const [rawMode, setRawMode] = useState(rawText.trim() !== \"\")",
+      "const [importEpoch, setImportEpoch] = useState(0)",
+      "setImportEpoch((epoch) => epoch + 1)",
+      'key={activeCfg.section + ":" + String(importEpoch)}',
+    ],
+    "SectionEditor 的 rawMode 在导入后按新文档初始化的接线",
+  );
+  expect(
+    /const applyImportedDocument = \(next: UpstreamTransforms\) => \{[\s\S]*?onChange\(next\);[\s\S]*?setImportEpoch\(\(epoch\) => epoch \+ 1\);/.test(
+      source,
+    ),
+    "applyImportedDocument 必须在写入新草稿后递增 importEpoch，让当前段按新草稿重建（否则导入直通文本被结构化视图藏住，票 218）",
   );
 });
 

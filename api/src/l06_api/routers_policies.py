@@ -40,6 +40,7 @@ from l05_service.policy_store import (
     load_policy_config,
     mcp_capabilities,
     mcp_spec_from_config,
+    normalize_policy_config,
     policy_capabilities,
     policy_effective,
     reset_config,
@@ -92,7 +93,7 @@ NOTES = {
     ),
     "transformations": "默认响应头删除按 ADR-010 追加在用户规则之后；保护头仅用户平台记录",
     "prompt_injection": (
-        "提示词注入走模型级请求变换（requestTransformation.body），只注入走 chat 端点的入站请求；"
+        "提示词注入只对走 chat 端点的入站请求生效；"
         "挡位用下拉（off / lite / full / ultra），各档可编辑自定义覆盖，"
         "预设文本由用户平台单份随版本发布、本页不做联网拉取或版本更新；"
         "与同一上游的请求体改写互斥（请先移除其一）；存储字段为挡位枚举，默认 off"
@@ -117,10 +118,12 @@ def _counts(session: Session) -> PolicyCountsOut:
 
 def _policy_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
     adapter = make_adapter(get_settings())
+    # Storage omits empty/default values; response still exposes the effective default shape.
+    presented = normalize_policy_config(config)
     return {
-        "config": config,
+        "config": presented,
         "defaults": DEFAULT_POLICY_CONFIG,
-        "effective": policy_effective(config),
+        "effective": policy_effective(presented),
         "counts": _counts(session),
         "capabilities": policy_capabilities(adapter),
         "notes": NOTES,

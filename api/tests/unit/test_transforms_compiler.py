@@ -322,10 +322,26 @@ def test_raw_body_counts_as_an_unconditional_block_for_the_global_mix_gate():
     compiled = compile_transforms(spec)
     assert compiled.get("conditional") and compiled.get("request")
     # adapter 的保存期副本与渲染层都用这条判据：直通文本让 compiled["request"] 非空，
-    # 混用判定自然命中（GLOBAL_MIX_MESSAGE），不需要为自由文本另造判据。
+    # 混用判定必须真的拒绝并给出 GLOBAL_MIX_MESSAGE，不能只引用常量。
+    from l02_domain.ir import GatewayIR, PoliciesSpec
+    from l03_adapters.agentgateway.adapter import AgentgatewayAdapter
+    from l03_adapters.agentgateway.render import render_config
     from l03_adapters.agentgateway.transforms import GLOBAL_MIX_MESSAGE
 
-    assert GLOBAL_MIX_MESSAGE  # 引用即存在；具体判定断言在 test_render_v2 / adapter 测试
+    ir = GatewayIR(
+        revision="r1",
+        upstreams=(),
+        models=(),
+        public_models=(),
+        api_keys=(),
+        policies=PoliciesSpec(global_transformations=spec),
+    )
+    with pytest.raises(ValueError) as excinfo:
+        render_config(ir, 3600)
+    assert GLOBAL_MIX_MESSAGE in str(excinfo.value)
+    validation = AgentgatewayAdapter(config_dir="unused").validate(ir)
+    assert not validation.ok
+    assert GLOBAL_MIX_MESSAGE in validation.errors
 
 
 def test_compile_warnings_name_the_passthrough_preview_semantics():

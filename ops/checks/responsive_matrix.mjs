@@ -30,7 +30,7 @@
  *      与 min-[…]/max-[…] 裸断点；图表/表格响应式容器 token 必须在位。
  *   9. （W6 ticket 12）登录页专项（未登录独立上下文）：375/667×375/768/1536 四档
  *      三态主题切换与持久化、登录框三档宽度 360/400/420（W10 review-14 收窄）、密码显隐 aria-pressed、
- *      登录失败错误区固定 h-10 按钮零位移 + 字段标红 + 详情进通知中心、
+ *      顶部单槽位提示零占位、不推挤表单（登录失败旧固定错误容器已随票 198 删除）、
  *      667×375 横屏提交按钮免滚可见可点、登录成功/失败流程回归。
  *   10. （票 166）五类此前没进矩阵的页面：设置 / 运营设置 / 快速上手 / 模型试验 /
  *       上游详情——逐档（八档）打开断言 h1 对得上、不出现文档级横向滚动（规范 14.3），
@@ -852,7 +852,7 @@ async function login(page) {
   const deadline = Date.now() + 45_000; // 冷服务器首登要加载全部懒 chunk，15s 会误报超时
   while (Date.now() < deadline) {
     if (!new URL(page.url()).pathname.startsWith("/login")) return;
-    const error = await page.locator("p.text-danger-text").first().innerText().catch(() => "");
+    const error = await page.locator('[data-slot="login-notice"][data-tone="danger"]').first().innerText().catch(() => "");
     if (error) throw new MatrixError("登录失败：" + error);
     await page.waitForTimeout(200);
   }
@@ -2874,7 +2874,13 @@ async function assertLogsFilterRowGrid(page, width) {
         wrapWidth: Math.round(wrapBox.width * 10) / 10,
         firstRowCount: children.filter((box) => Math.abs(box.top - wrapBox.top) <= 1).length,
         buttonWidth: Math.round(node.getBoundingClientRect().width * 10) / 10,
+        // 票 208：lg:w-96 挂在 TimeRangePicker 的根节点（wrap）上，transition 断言必须同时量
+        // 栅格项根节点与触发按钮，不能只量按钮。duration 一并取——浏览器初始态
+        // transition-property 是 all 但 duration 为 0s，不能把无过渡的初始值当成违规。
+        wrapTransitionProperty: getComputedStyle(wrap).transitionProperty,
+        wrapTransitionDuration: getComputedStyle(wrap).transitionDuration,
         transitionProperty: getComputedStyle(node).transitionProperty,
+        transitionDuration: getComputedStyle(node).transitionDuration,
         labelScroll: label ? label.scrollWidth : -1,
         labelClient: label ? label.clientWidth : -1,
         childDebug: inFlow.map((child) => ({
@@ -2911,9 +2917,26 @@ async function assertLogsFilterRowGrid(page, width) {
       metrics.firstRowCount === 5,
       width + " 第一行应有 5 个筛选项（时间控件 + 四个下拉）同处一行，实测 " + metrics.firstRowCount,
     );
+    // 过渡检查：transition-property 含 width / all 且对应 duration > 0 才算真的在动画宽度。
+    const animatesLayout = (property, duration) => {
+      const props = String(property).split(",").map((part) => part.trim());
+      const durations = String(duration).split(",").map((part) => parseFloat(part) || 0);
+      return props.some((prop, index) => {
+        const seconds = durations.length > 0 ? durations[Math.min(index, durations.length - 1)] : 0;
+        if (!(seconds > 0)) return false;
+        return prop === "all" || prop === "width";
+      });
+    };
+    const transitionOffenders = [
+      { who: "时间控件栅格项", property: metrics.wrapTransitionProperty, duration: metrics.wrapTransitionDuration },
+      { who: "时间区间触发按钮", property: metrics.transitionProperty, duration: metrics.transitionDuration },
+    ].filter((entry) => animatesLayout(entry.property, entry.duration));
     assert(
-      !/\b(width|all)\b/.test(metrics.transitionProperty),
-      width + " 时间控件不得动画宽度（规范 16.2），transition-property=" + metrics.transitionProperty,
+      transitionOffenders.length === 0,
+      width + " 时间控件不得动画宽度（规范 16.2），" +
+        transitionOffenders
+          .map((entry) => entry.who + " transition-property=" + entry.property + " / duration=" + entry.duration)
+          .join("；"),
     );
     await shot(page, width + "-logs-filter-row");
     return (

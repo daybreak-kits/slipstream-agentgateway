@@ -121,7 +121,7 @@ export async function waitLoginOutcome(page, { timeoutMs = 12000 } = {}) {
   while (Date.now() < deadline) {
     const url = new URL(page.url());
     if (!url.pathname.startsWith("/login")) return { ok: true };
-    const err = page.locator("p.text-danger-text");
+    const err = page.locator('[data-slot="login-notice"][data-tone="danger"]');
     if ((await err.count()) > 0) {
       const message = (await err.first().innerText()).trim();
       if (message) return { ok: false, message };

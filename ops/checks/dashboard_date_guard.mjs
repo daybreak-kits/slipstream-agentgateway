@@ -501,7 +501,7 @@ async function login(page, base) {
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
     if (!new URL(page.url()).pathname.startsWith("/login")) return;
-    const error = await page.locator("p.text-danger-text").first().innerText().catch(() => "");
+    const error = await page.locator('[data-slot="login-notice"][data-tone="danger"]').first().innerText().catch(() => "");
     if (error) throw new GuardError("登录失败：" + error);
     await page.waitForTimeout(200);
   }

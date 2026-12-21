@@ -38,6 +38,7 @@ from l06_api.schemas import (
     McpServerIn,
     PolicyConfig,
     PolicyCountsOut,
+    PromptInjectionConfig,
     RegexRuleIn,
     RetryConfig,
     TimeoutConfig,
@@ -230,6 +231,9 @@ class PolicyConfigOut(PolicyConfig):
         default_factory=StoredTransformationsConfig
     )
     retry: StoredRetryConfig | None = None
+    # 存储形状省略默认 off（exclude_if 在写入模型上），响应仍必须给出完整默认形状，
+    # 所以这里重新声明去掉 exclude_if（票 214 / 215）。
+    prompt_injection: PromptInjectionConfig = Field(default_factory=PromptInjectionConfig)
 
 
 class StoredRegexRule(RegexRuleIn):

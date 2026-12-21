@@ -592,10 +592,64 @@ describe("原始改写直通（票 211，段级二选一）", () => {
     expect(parsed.issues).toEqual([]);
     expect(Array.isArray(parsed.document?.request_body_raw)).toBe(false);
     expect(parsed.document?.request_body).toEqual([]);
-    // 非字符串的直通值按非法处理。
+    // 非字符串的直通值按非法处理，并带段 + 行坐标（票 218 / 27）。
     const bad = parseTransformsJson(JSON.stringify({ request_body_raw: ["x"] }));
     expect(bad.document).toBeNull();
     expect(bad.issues[0]?.message).toContain("字符串");
+    expect(bad.issues[0]).toMatchObject({ section: "request_body", index: 0 });
+  });
+
+  it("JSON 视图与导入都把同段结构化行 + 直通文本按非法处理（只报错不产出草稿）", () => {
+    const jsonConflict = parseTransformsJson(
+      JSON.stringify({
+        request_body: [{ op: "update", path: "temperature", value: "0.2", conditions: [] }],
+        request_body_raw: rawExpression,
+      }),
+    );
+    expect(jsonConflict.document).toBeNull();
+    expect(
+      jsonConflict.issues.some(
+        (issue) =>
+          issue.section === "request_body" &&
+          issue.index === 0 &&
+          issue.message.includes("该段只能二选一"),
+      ),
+    ).toBe(true);
+
+    const responseConflict = parseTransformsJson(
+      JSON.stringify({
+        response_body: [{ op: "update", path: "x", value: "1", conditions: [] }],
+        response_body_raw: "response.body",
+      }),
+    );
+    expect(responseConflict.document).toBeNull();
+    expect(
+      responseConflict.issues.some(
+        (issue) =>
+          issue.section === "response_body" &&
+          issue.index === 0 &&
+          issue.message.includes("该段只能二选一"),
+      ),
+    ).toBe(true);
+
+    const importConflict = parseTransformsImport(
+      JSON.stringify({
+        schema_version: 1,
+        exported_at_ms: 1730000000000,
+        transforms: {
+          request_body: [{ op: "update", path: "x", value: "1", conditions: [] }],
+          request_body_raw: "request.body",
+        },
+      }),
+    );
+    expect(importConflict.document).toBeNull();
+    expect(importConflict.issues).toHaveLength(1);
+    expect(importConflict.issues[0]).toMatchObject({
+      section: "request_body",
+      index: 0,
+      coordinate: "请求体改写 第 1 行",
+    });
+    expect(importConflict.issues[0]?.label).toContain("该段只能二选一");
   });
 
   it("同一段的结构化行与直通文本同时非空：文档校验给出「该段只能二选一」并阻塞保存", () => {
@@ -773,7 +827,7 @@ describe("导入导出（票 218）", () => {
     response_headers: [],
     response_body: [],
     request_params: [{ field: "temperature", expression: "0.2" }],
-    request_body_raw: "request.body",
+    response_body_raw: "response.body",
   });
 
   it("导出是包装式：版本号与导出时间在外层，规则文档在内层且不混入版本键", () => {
@@ -790,7 +844,7 @@ describe("导入导出（票 218）", () => {
     expect(inner.request_headers).toEqual([
       { op: "update", name: "x-trace", conditions: [], value: "1" },
     ]);
-    expect(inner.request_body_raw).toBe("request.body");
+    expect(inner.response_body_raw).toBe("response.body");
     expect(inner.request_params).toEqual([{ field: "temperature", expression: "0.2" }]);
     // 规则文档本体仍与 JSON 视图同形状（不把包装字段写进文档模型）。
     expect(inner).toEqual(JSON.parse(formatTransformsJson(document())));
@@ -914,5 +968,16 @@ describe("导入导出（票 218）", () => {
     expect(unknownInner.document).toBeNull();
     expect(unknownInner.issues[0]?.coordinate).toBe("规则文档");
     expect(unknownInner.issues[0]?.label).toContain("未知字段");
+
+    const badRawType = parseTransformsImport(
+      JSON.stringify({ schema_version: 1, transforms: { request_body_raw: ["x"] } }),
+    );
+    expect(badRawType.document).toBeNull();
+    expect(badRawType.issues[0]).toMatchObject({
+      section: "request_body",
+      index: 0,
+      coordinate: "请求体改写 第 1 行",
+    });
+    expect(badRawType.issues[0]?.label).toContain("字符串");
   });
 });

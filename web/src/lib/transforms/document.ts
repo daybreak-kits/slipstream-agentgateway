@@ -706,7 +706,7 @@ function parseDocumentObject(
       continue;
     }
     if (!Array.isArray(segment)) {
-      sink.push(meta.title + "必须是数组", meta.section);
+      sink.push(meta.title + "必须是数组", meta.section, 0);
       document[meta.section] = [];
       continue;
     }
@@ -724,11 +724,28 @@ function parseDocumentObject(
     const value = parsed[key];
     if (value === undefined) continue;
     if (typeof value !== "string") {
-      sink.push(key + " 必须是字符串：整段变换表达式原文（不是结构化行数组）", section);
+      sink.push(key + " 必须是字符串：整段变换表达式原文（不是结构化行数组）", section, 0);
       continue;
     }
     const text = value.trim();
     if (text) document[key] = text;
+  }
+  // 票 211 / 212 / 218：同一段的结构化规则行与原始改写直通文本只能二选一。
+  // 这里必须拦下（JSON 视图只报错不覆盖草稿，导入直接拒绝），不能等保存时报错。
+  for (const section of ["request_body", "response_body"] as const) {
+    const key = RAW_PASSTHROUGH_KEYS[section];
+    const rawText = typeof parsed[key] === "string" ? parsed[key].trim() : "";
+    if (!rawText) continue;
+    const rows = document[section] ?? [];
+    const firstRow = rows.findIndex((rule) => !isBlankRule(rule));
+    if (firstRow >= 0) {
+      sink.push(
+        "该段只能二选一：结构化规则行与原始改写直通文本同时非空；清空其一后再保存" +
+          "（直通文本是整段表达式，不能与结构化行叠加）",
+        section,
+        firstRow,
+      );
+    }
   }
   return document;
 }
@@ -913,7 +930,8 @@ function importIssuesFromTransformIssues(issues: TransformIssue[]): TransformImp
           issue.index,
         );
       }
-      return importIssue(title, issue.message, issue.section);
+      // 票 218 的契约是「段名 + 行号」：段级问题统一归到该段第 1 行，不能只给段名。
+      return importIssue(title + " 第 1 行", issue.message, issue.section, 0);
     }
     // 参数表达式的行坐标已经写在 message 前缀里（它不属于四段）。
     const paramMatch = /^参数表达式第 (\d+) 行：(.+)$/.exec(issue.message);

@@ -429,6 +429,28 @@ def test_prompt_injection_override_replaces_the_preset_in_every_rendered_model(m
     assert injection_body_expression(prompt_injection_preset("full")) not in content
 
 
+def test_prompt_injection_gear_off_never_renders_injection_or_comment(monkeypatch):
+    """票 214 / 215：gear=off 的 IR（默认挡或带残留覆盖）不渲染注入块，也不写注入注释。"""
+    from l03_adapters.agentgateway.injection import (
+        PROMPT_INJECTION_MARKER,
+        injection_body_expression,
+        prompt_injection_preset,
+    )
+
+    override = PROMPT_INJECTION_MARKER + "\n自定义覆盖：off 挡也不应渲染。"
+    for spec in (
+        PromptInjectionSpec(),
+        PromptInjectionSpec(gear="off", override=override),
+    ):
+        base = golden_ir()
+        policies = replace(base.policies, prompt_injection=spec)
+        content = _render_for_golden(replace(base, policies=policies), monkeypatch)
+        assert content == FIXTURE.read_text(encoding="utf-8")
+        assert PROMPT_INJECTION_MARKER not in content
+        assert injection_body_expression(prompt_injection_preset("lite")) not in content
+        assert "prompt injection:" not in content
+
+
 def test_prompt_injection_and_body_rewrite_cannot_render_together():
     """渲染层兜底（保存期互斥由编解码层拒）：直建 IR 同时带请求体改写与注入即拒绝。"""
     conflicting = golden_ir()

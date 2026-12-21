@@ -130,6 +130,16 @@ def _load(session: Session, key: str, default: dict) -> tuple[dict, int]:
     return _merge(default, stored), row.updated_at_ms
 
 
+def normalize_policy_config(config: dict) -> dict:
+    """Fill defaults for API responses without writing those defaults back to storage.
+
+    Storage omits empty/default values (raw passthrough keys, default prompt
+    injection block); read responses keep exposing the effective default shape
+    (e.g. prompt_injection={"gear": "off"}) so the UI and contract do not change.
+    """
+    return _merge(DEFAULT_POLICY_CONFIG, config)
+
+
 def load_policy_config(session: Session) -> tuple[dict, int]:
     return _load(session, POLICY_KEY, DEFAULT_POLICY_CONFIG)
 
