@@ -358,7 +358,12 @@ def test_compile_warnings_stream_only_for_response_body_raw():
 
 
 def test_prompt_injection_expression_is_qualified_to_the_chat_endpoint():
-    """会失败的检查（一）：编译产物带 chat 端点限定（按入站端点，不按上游协议）。"""
+    """会失败的检查（一）：编译产物带 chat 端点限定（按入站端点，不按上游协议）。
+
+    else 分支返回 ``null``（不替换请求体）：写 ``request.body`` 会让 1.8.0 原生
+    Gemini 路由（模型在 URL 路径、请求体未缓冲）求值时报 ``No such key: body``
+    并 503；真实网关边界用例钉这条行为，这里钉编译产物形态防止退回。
+    """
     from l03_adapters.agentgateway.injection import (
         injection_body_expression,
         prompt_injection_preset,
@@ -369,7 +374,7 @@ def test_prompt_injection_expression_is_qualified_to_the_chat_endpoint():
         assert expr.startswith(
             'request.path == "/v1/chat/completions" ? toJson(json(request.body)'
         ), (gear, expr)
-        assert expr.endswith(": request.body"), (gear, expr)
+        assert expr.endswith(": null"), (gear, expr)
 
 
 def test_prompt_injection_preset_first_line_is_the_fixed_marker():
