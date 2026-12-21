@@ -4764,6 +4764,36 @@ check("票 211：预检或下发失败的原因显示在段卡（不只出现在
   );
 });
 
+// ---------- 12d. JSON 视图标签中文化（票 212） ----------
+// 会失败的检查：JSON 视图入口保留不动（与「可视化」并列的可见切换器），只把标签从
+// 开发者说法「JSON」中文化为「JSON 规则」；切换项可访问名跟随可见标签（WCAG 2.5.3，
+// 规范 15 以 AA 为底线）。草稿语义保持不重写：非法 JSON 只记问题不覆盖已加载文档、
+// JSON 问题只在 JSON 视图下阻塞保存、切回可视化提示未应用条数——由
+// src/lib/transforms/document.test.ts 与编辑器现有实现兜住，本票不改这些行为。
+check("票 212：改写 JSON 视图入口保留且标签是「JSON 规则」（会失败的检查）", async () => {
+  const { TransformsDocumentEditor } = await load("/src/components/transforms/transforms-editor.tsx");
+  const html = render(
+    createElement(TransformsDocumentEditor, {
+      value: RAW_EDITOR_DOCUMENT,
+      onChange: () => {},
+      initialSection: "request_headers",
+    }),
+  );
+  expect(
+    html.includes('aria-label="编辑方式"'),
+    "JSON 视图入口不得重做：仍要与「可视化」并成同一个可见并列切换器（票 212）",
+  );
+  expect(html.includes(">可视化</button>"), "并列切换器的「可视化」项缺失（票 212 只改 JSON 项标签）");
+  expect(
+    html.includes(">JSON 规则</button>"),
+    "JSON 视图的标签必须是「JSON 规则」，不得再是开发者说法「JSON」（票 212）",
+  );
+  expect(
+    html.includes('aria-label="JSON 规则编辑"'),
+    "切换项可访问名必须跟随可见标签、含「JSON 规则」二字（WCAG 2.5.3，规范 15）",
+  );
+});
+
 // ---------- 13. 分页的定位祖先（规范 15.4 / G-13） ----------
 // 分页导航里的 sr-only 状态段是 position:absolute；外层 <nav> 一旦丢掉定位，它就
 // 相对整页定位、滚动时跑到别处。这里按 JSX 结构取 <nav> 的开始标签断言，不做源码

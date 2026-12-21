@@ -999,8 +999,8 @@ export function TransformsDocumentEditor({
           <ToggleGroupItem value="visual" aria-label="可视化编辑">
             可视化
           </ToggleGroupItem>
-          <ToggleGroupItem value="json" aria-label="JSON 编辑">
-            JSON
+          <ToggleGroupItem value="json" aria-label="JSON 规则编辑">
+            JSON 规则
           </ToggleGroupItem>
         </ToggleGroup>
         <span className="text-2xs text-faint">
