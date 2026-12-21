@@ -4307,6 +4307,57 @@ check("表单标签间距：登录页与四处表单的字段走表单原语，�
     ['id="login-username"', 'id="login-password"'],
     "登录页输入框 id 必须原样保留（10 个验收与门禁脚本按它定位）",
   );
+  expect(
+    !/<FieldError\b/.test(login),
+    "登录表单不得用表单原语的字段级错误承载登录错误（错误仍由顶部单槽位承载，票 198 / 201）",
+  );
+
+  // 四处收敛表单的标签关联与控件 id 原样保留（规范 12；票 201 实现提示）。
+  const changePassword = read("src/components/users/change-password-dialog.tsx");
+  includesAll(
+    changePassword,
+    ['id="change-password-old"', 'id="change-password-new"', 'id="change-password-confirm"'],
+    "改密码弹窗三个输入框 id 必须保留（Field 按子控件 id 关联标签）",
+  );
+  const roleDrawer = read("src/components/roles/role-drawer.tsx");
+  includesAll(
+    roleDrawer,
+    [
+      "<Field required>",
+      '<FieldLabel htmlFor="role-name">角色名称</FieldLabel>',
+      'id="role-name"',
+      'id="role-key"',
+      'id="role-description"',
+    ],
+    "角色抽屉必须走 Field/FieldLabel 并保留 name/key/description 的 id 关联",
+  );
+  const keysPanel = read("src/components/upstreams/keys-panel.tsx");
+  includesAll(
+    keysPanel,
+    [
+      'id="up-key-secret"',
+      'id="up-key-label"',
+      'id="up-key-replace-secret"',
+      'id="up-key-replace-label"',
+      'id="up-key-rename"',
+    ],
+    "上游密钥面板添加/替换/重命名三弹窗输入框 id 必须保留（Field 按子控件 id 关联标签）",
+  );
+  const guardrails = read("src/components/governance/gateway-policies/guardrails-tab.tsx");
+  includesAll(
+    guardrails,
+    [
+      '<Field label="审核服务 host（不能带路径）">',
+      '<Field label="失败模式" htmlFor={failureModeId}>',
+      "<SelectTrigger id={failureModeId}>",
+      '<Field label="检查范围 scope">',
+      'role="group" aria-labelledby={rulesLabelId}',
+      "<h3 id={rulesLabelId}",
+      '<Field label="拒绝状态码（可选，4xx/5xx）">',
+      '<Field label="拒绝响应体（可选）">',
+    ],
+    "护栏页签：各字段走 Field，失败模式经 htmlFor/id 关联，规则组头经 h3 + role=group/aria-labelledby 关联（补上原先缺失的标签关联，规范 12）",
+  );
 });
 
 // ---------- 10. 统一悬浮详情 HoverInfo（W7 ticket 08） ----------
