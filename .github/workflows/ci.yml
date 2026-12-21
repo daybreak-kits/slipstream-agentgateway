@@ -18,7 +18,7 @@ permissions:
 
 env:
   # 钉住的基座网关版本，与 Dockerfile 的 ARG AG_VERSION 保持一致。
-  AG_VERSION: "1.7.0"
+  AG_VERSION: "1.8.0"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -237,12 +237,12 @@ jobs:
         run: node ops/checks/isolated_target_guard.mjs
 
   # ---------------------------------------------------------------------------
-  # 真实基座网关：下载钉住的 1.7.0 Linux 二进制并跑依赖二进制的测试。
+  # 真实基座网关：下载钉住的 1.8.0 Linux 二进制并跑依赖二进制的测试。
   # 下载失败就让任务失败，不跳过；不做哈希校验（票 32 明确）。
   # gh-proxy 回退与 Dockerfile 第 26 至 28 行保持一致。
   # ---------------------------------------------------------------------------
   real-gateway:
-    name: real-gateway (agentgateway 1.7.0)
+    name: real-gateway (agentgateway 1.8.0)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
